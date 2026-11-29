@@ -97,7 +97,8 @@ def test_allowed_forms_pass(source: str) -> None:
             id="n-orientations-keyword",
         ),
         pytest.param(
-            '@pytest.mark.parametrize(("L", "n_orientations"), [(4, 6)])\ndef f(L, n_orientations): ...\n',
+            '@pytest.mark.parametrize(("L", "n_orientations"), [(4, 6)])\n'
+            "def f(L, n_orientations): ...\n",
             1,
             "parametrize entry n_orientations = 6",
             id="both-names",
