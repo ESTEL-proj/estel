@@ -40,7 +40,8 @@ def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
 def _running(shape: tuple[int, ...]) -> Any:
     """Running data of ``shape`` (n_batch, Nc, N1, N2), as a synthesis builds them."""
     data = Data2D(np.zeros(shape[1:]), pbc=True)
-    return _running_data(data, shape, estel.backend._registry.current_backend())
+    backend = estel.backend._registry.current_backend()
+    return _running_data(Data2D, data._meta(), shape, data.array.dtype, data.array.device, backend)
 
 
 def _definition(x: np.ndarray) -> np.ndarray:

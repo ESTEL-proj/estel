@@ -253,7 +253,9 @@ def test_fields_stay_on_the_device_of_the_data(backend: Backend, tmp_path: Path)
         return
     data = Data2D(_maps(), pbc=True)
     device = device_of(data.array)
-    running = _running_data(data, (2, 1, N, N), backend)
+    running = _running_data(
+        Data2D, data._meta(), (2, 1, N, N), data.array.dtype, data.array.device, backend
+    )
     assert device_of(_start(backend, "gaussian", 0, running, "float64")) == device
     run = estel.synthesize_from_maps(
         data, max_iter=2, checkpoint_every=1, checkpoint_dir=tmp_path, **SMALL

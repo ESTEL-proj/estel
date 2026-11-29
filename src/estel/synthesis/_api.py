@@ -38,7 +38,7 @@ from ..spectra._estimators import build_spectrum_plan_2d
 from ..statistics._arrays import device_of
 from ..statistics._grid import FAMILIES
 from ..statistics._statistics import _NO_REDUCTION, STStatistics
-from ..wavelets._operator import build_wavelet_plan, default_scales_cartesian
+from ..wavelets._operator import default_scales_cartesian
 from . import _checkpoints
 from ._init import gaussian_start, standardize_target, unstandardize
 from ._loss import WEIGHTS, Objective, flatten
@@ -262,29 +262,15 @@ def synthesize_from_maps(
             f"{data.n_batch}, or mean_field=True."
         )
     shape = _running_shape(running_shape, type(data), data.shape[2:])
-    dtype = default_dtype()
     setup = _maps_setup(
         backend, data, (n_batch, data.n_channels, *shape), mean_field, with_ps, options
     )
-    running = setup.running
-    settings = {
-        **_settings(
-            "maps",
-            backend,
-            dtype,
-            running,
-            setup.running_op,
-            mean_field,
-            max_iter,
-            history_size,
-            lr,
-        ),
-        "target_sha256": _sha256(backend, setup.objective.target),
-    }
-    u, losses, n_evals, converged, written, start = _optimize(
+    settings = _settings(
+        "maps", backend, setup.objective, setup.running_op, max_iter, history_size, lr
+    )
+    run = _optimize(
         backend,
         setup.objective,
-        running,
         init,
         seed,
         settings,
@@ -292,20 +278,18 @@ def synthesize_from_maps(
         checkpoint_dir,
         resume_from,
     )
-    field = unstandardize(u, setup.standardized.mean, setup.standardized.std)
-    field = _drop_axes(field, n_batch, drop_channel=ndim == 2)
-    return _result(field, losses, n_evals, converged, written, settings, start, resume_from)
+    field = unstandardize(run.u, setup.standardized.mean, setup.standardized.std)
+    return _result(_drop_axes(field, n_batch, drop_channel=ndim == 2), run, settings, resume_from)
 
 
 class _MapsSetup(NamedTuple):
-    """What ``synthesize_from_maps`` builds before L-BFGS: the loss, the operators, the running
-    data and the standardisation of the target. With the target's shape, the two operators are
-    one."""
+    """What ``synthesize_from_maps`` builds before L-BFGS: the loss, which holds the running
+    data (``objective.template``), the operators and the standardisation of the target. With
+    the target's shape, the two operators are one."""
 
     objective: Objective
     target_op: STOperator
     running_op: STOperator
-    running: Data
     standardized: Standardized
 
 
@@ -328,28 +312,30 @@ def _maps_setup(
     synthesis standardises the target itself (M-SYN-TARGET), and STL's running operator does not
     standardise. They take J and, with the spectrum, the number of bins: the smaller of the two
     fields' defaults, each from its own size, whatever J (STL: the smaller
-    ``get_CS_op().n_bins``); J_min 0, and the estimator ``fft`` of periodic fields. J is
-    resolved before the operators are built, and both, with their spectrum, receive it: with the
-    target's shape, the default of the geometry, as its wavelet plan computes it (M-DEF,
-    M-DEF-HEALPIX)."""
+    ``get_CS_op().n_bins``); J_min 0, and the estimator ``fft`` of periodic fields. With
+    another running shape, J and the number of bins are resolved before the operators are
+    built, and both receive them; with the target's shape and no J given, the one operator
+    takes the defaults of the geometry itself (M-DEF, M-DEF-HEALPIX), which are then the
+    smaller of the two."""
     filtered = data._nyquist_filter(data.array)
     standardized = standardize_target(backend, filtered, mean_field)
     target_data = data.with_array(standardized.x)
-    running = _running_data(data, running_shape, backend)
+    running = _running_data(
+        type(data), data._meta(), running_shape, data.array.dtype, data.array.device, backend
+    )
     J = options.get("J")  # noqa: N806 (maths.md notation)
     if J is None and running.shape[2:] != target_data.shape[2:]:
         # Another running shape, on 2D data only (OP-101): the smaller of the two defaults.
         J = min(default_scales_cartesian(target_data), default_scales_cartesian(running))  # noqa: N806
-    elif J is None:
-        # The default J of the geometry (M-DEF, M-DEF-HEALPIX), as STOperator computes it.
-        J = build_wavelet_plan(target_data).J  # noqa: N806
+    # The number of bins: the smaller of the two fields' defaults, whatever J (M-SYN-OPS); with
+    # the target's shape and the default J, the one operator's own default.
     spectrum: dict[str, Any] = (
         {
             "compute_PS": True,
             "n_bins": min(_default_n_bins_2d(target_data), _default_n_bins_2d(running)),
         }
-        if with_spectrum
-        else {"compute_PS": False}
+        if with_spectrum and J is not None
+        else {"compute_PS": with_spectrum}
     )
     target_op = STOperator(target_data, J, standardize=False, **spectrum)
     target_stats = target_op.apply(target_data, norm="self", ref_batch_mean=mean_field)
@@ -369,7 +355,7 @@ def _maps_setup(
         keep_batch_dim=False,
         divisor=1,
     )
-    return _MapsSetup(objective, target_op, running_op, running, standardized)
+    return _MapsSetup(objective, target_op, running_op, standardized)
 
 
 def synthesize_from_stats(
@@ -432,11 +418,8 @@ def synthesize_from_stats(
         )
     plan = stats._plan
     if not isinstance(plan, STPlanSingleDomain):
-        raise NotImplementedError(
-            "synthesize_from_stats: these are the statistics of a tensor product; syntheses on "
-            "tensor products are not part of ESTEL 1.0.0, which synthesises 2D data and "
-            "full-sky HEALPix fields (maths.md section 5). Pass the statistics of estel.Data2D "
-            "or estel.DataHealpix maps, computed with estel.STOperator."
+        raise _error_tensor_prod(
+            "synthesize_from_stats", "these are the statistics of a tensor product"
         )
     backend = _check_backend(stats._backend)
     if plan.geometry._geometry not in _GEOMETRIES:
@@ -487,19 +470,15 @@ def synthesize_from_stats(
             f"Pass n_batch={n_target}, or compute the statistics with ref_batch_mean=True."
         )
     shape = _running_shape(running_shape, plan.geometry, plan.spatial_shape)
-    dtype = default_dtype()
     # The running fields: the geometry and the static metadata of the statistics (plan.meta),
     # periodic and without mask. On a partial HEALPix sky pbc follows cell_ids, and is False.
-    template = plan.geometry._from_parts(
-        backend.xp.zeros(
-            (n_batch, plan.n_channels, *shape),
-            dtype=_xp_dtype(backend, dtype),
-            device=device_of(stats.full_grid("mean")),
-        ),
-        None,
-        True,
-        backend.name,
+    template = _running_data(
+        plan.geometry,
         plan.meta,
+        (n_batch, plan.n_channels, *shape),
+        getattr(backend.xp, default_dtype()),
+        device_of(stats.full_grid("mean")),
+        backend,
     )
     _check_periodic(template, "the data of these statistics")
     # With the spectrum, its number of bins and J_min are those of the statistics (OP-76); its J
@@ -515,27 +494,20 @@ def synthesize_from_stats(
         cross_matrix=plan.cross_matrix,
         **spectrum,
     )
-    target_vector = backend.stop_gradient(flatten(stats, mean_field, True))
     objective = Objective(
         template=template,
         plan=running_op.plan,
         filters=running_op.filters,
         reference=stats._reference,
-        target=target_vector,
+        target=backend.stop_gradient(flatten(stats, mean_field, True)),
         mean_field=mean_field,
         keep_batch_dim=True,
         divisor=n_target if mean_field else 1,
     )
-    settings = {
-        **_settings(
-            "stats", backend, dtype, template, running_op, mean_field, max_iter, history_size, lr
-        ),
-        "target_sha256": _sha256(backend, target_vector),
-    }
-    u, losses, n_evals, converged, written, start = _optimize(
+    settings = _settings("stats", backend, objective, running_op, max_iter, history_size, lr)
+    run = _optimize(
         backend,
         objective,
-        template,
         "gaussian" if init is None else init,
         seed,
         settings,
@@ -543,33 +515,49 @@ def synthesize_from_stats(
         checkpoint_dir,
         resume_from,
     )
+    u = run.u
     if stats._standardization is not None:
         mean, std = stats._standardization
         if mean_field:
             mean, std = backend.xp.mean(mean, axis=0), backend.xp.mean(std, axis=0)
         u = unstandardize(u, mean, std)
-    field = _drop_axes(u, n_batch, drop_channel=plan.n_channels == 1)
-    return _result(field, losses, n_evals, converged, written, settings, start, resume_from)
+    return _result(
+        _drop_axes(u, n_batch, drop_channel=plan.n_channels == 1), run, settings, resume_from
+    )
 
 
 # ---------------------------------------------------------------------- the driver
 
 
+class _Run(NamedTuple):
+    """What :func:`_optimize` returns: u, the running field as L-BFGS leaves it, before any
+    de-standardisation (M-SYN-INIT, M-SYN-OUT); the loss
+    after each iteration; the evaluations counted by L-BFGS; whether the run converged; the
+    checkpoint files written; and the seed of the start (``seed``, or that of the checkpoint
+    resumed)."""
+
+    u: Any
+    losses: NDArray[Any]
+    n_evals: int
+    converged: bool
+    written: tuple[str, ...]
+    seed: int
+
+
 def _optimize(
     backend: Backend,
     objective: Objective,
-    running: Data,
     init: Any,
     seed: int,
     settings: dict[str, Any],
     every: int | None,
     directory: str | os.PathLike[str] | None,
     resume_from: str | os.PathLike[str] | None,
-) -> tuple[Any, NDArray[Any], int, bool, tuple[str, ...], dict[str, Any]]:
-    """Run L-BFGS (M-SYN-LBFGS) in chunks between checkpoints, each resuming from the state
-    of the last, with what is left of the iterations and of the evaluation budget: the
-    iterates are those of a single call. Returns u, the losses, the evaluations, whether the
-    run converged, the files written and the start (seed or checkpoint)."""
+) -> _Run:
+    """Run L-BFGS (M-SYN-LBFGS) on the running data of ``objective`` in chunks between
+    checkpoints, each resuming from the state of the last, with what is left of the
+    iterations and of the evaluation budget: the iterates are those of a single call."""
+    running = objective.template
     max_iter = _positive_int("max_iter", settings["max_iter"])
     every = _checkpoint_settings(every, directory)
     budget = max_iter * 5 // 4
@@ -620,7 +608,7 @@ def _optimize(
             )
             written.append(str(path))
     all_losses = np.concatenate(losses) if losses else np.zeros((0,))
-    return x, all_losses, evals, converged, tuple(written), {"seed": seed}
+    return _Run(x, all_losses, evals, converged, tuple(written), seed)
 
 
 def _start(backend: Backend, init: Any, seed: int, running: Data, dtype: Any) -> Any:
@@ -665,21 +653,26 @@ def _start(backend: Backend, init: Any, seed: int, running: Data, dtype: Any) ->
 
 
 def _refuse_tensor_prod(value: object, function: str, name: str) -> None:
-    """Syntheses on tensor products are not part of ESTEL 1.0.0: refused before any other
-    check, with their own error. Read from the geometry the class declares, as L2 knows the
-    mother class only (Part I, §2.4)."""
+    """Syntheses on tensor products are not part of ESTEL 1.0.0: tensor-product data are
+    refused before any other check, with their own error. Read from the geometry the class
+    declares, as L2 knows the mother class only (Part I, §2.4)."""
     if isinstance(value, Data) and value._geometry == "tensor_prod":
-        advice = (
-            "Pass estel.Data2D or estel.DataHealpix maps, or a single 2D field as an array."
-            if function == "synthesize_from_maps"
-            else "Pass the statistics of estel.Data2D or estel.DataHealpix maps, computed with "
-            "estel.STOperator."
-        )
-        raise NotImplementedError(
-            f"{function}: the {name} is a DataTensorProd; syntheses on tensor products are not "
-            "part of ESTEL 1.0.0, which synthesises 2D data and full-sky HEALPix fields "
-            f"(maths.md section 5). {advice}"
-        )
+        raise _error_tensor_prod(function, f"the {name} is a DataTensorProd")
+
+
+def _error_tensor_prod(function: str, what: str) -> NotImplementedError:
+    """The one error of a synthesis on a tensor product, tensor-product data or their
+    statistics: ``what`` says which was given."""
+    advice = (
+        "Pass estel.Data2D or estel.DataHealpix maps, or a single 2D field as an array."
+        if function == "synthesize_from_maps"
+        else "Pass the statistics of estel.Data2D or estel.DataHealpix maps, computed with "
+        "estel.STOperator."
+    )
+    return NotImplementedError(
+        f"{function}: {what}; syntheses on tensor products are not part of ESTEL 1.0.0, which "
+        f"synthesises 2D data and full-sky HEALPix fields (maths.md section 5). {advice}"
+    )
 
 
 def _target_data(target: Any) -> tuple[Data, int]:
@@ -782,10 +775,6 @@ def _running_shape(
     return int(shape[0]), int(shape[1])
 
 
-def _xp_dtype(backend: Backend, dtype: str) -> Any:
-    return getattr(backend.xp, dtype)
-
-
 def _fits(operator: STOperator, data: Data) -> bool:
     """Whether ``operator`` computes the statistics of ``data``: the check of its plan
     (``STPlan._check_data``: geometry, shape, ``pbc``, mask and static metadata)."""
@@ -796,11 +785,19 @@ def _fits(operator: STOperator, data: Data) -> bool:
     return True
 
 
-def _running_data(target: Data, shape: tuple[int, ...], backend: Backend) -> Data:
-    """Periodic data of the running fields' shape, of the target's geometry and its static
-    metadata (``Data._meta``), without mask."""
-    zeros = backend.xp.zeros(shape, dtype=target.array.dtype, device=target.array.device)
-    return type(target)._from_parts(zeros, None, True, backend.name, target._meta())
+def _running_data(
+    geometry: type[Data],
+    meta: Any,
+    shape: tuple[int, ...],
+    dtype: Any,
+    device: Any,
+    backend: Backend,
+) -> Data:
+    """Periodic data of the running fields' shape, without mask, of ``geometry`` and its static
+    metadata ``meta`` (``Data._meta``: the target's from maps, ``plan.meta`` from statistics),
+    zeros of ``dtype`` on ``device``."""
+    zeros = backend.xp.zeros(shape, dtype=dtype, device=device)
+    return geometry._from_parts(zeros, None, True, backend.name, meta)
 
 
 def _checkpoint_settings(every: object, directory: object) -> int | None:
@@ -815,23 +812,25 @@ def _checkpoint_settings(every: object, directory: object) -> int | None:
 def _settings(
     entry: str,
     backend: Backend,
-    dtype: str,
-    running: Data,
+    objective: Objective,
     operator: STOperator,
-    mean_field: bool,
     max_iter: int,
     history_size: int,
     lr: float,
 ) -> dict[str, Any]:
+    """The settings of a run, shared by both entries: those a resumed run must share with the
+    run that wrote its checkpoint (``_SAME_RUN``), the hash of the target's vector last, and the
+    rest of the manifest."""
     if not isinstance(lr, int | float) or isinstance(lr, bool) or not lr > 0:
         raise ValueError(f"lr={lr!r}: pass a positive step size (STL's: 1.0).")
+    running = objective.template
     spectrum = operator.plan._spectrum_plan
     return {
         "entry": entry,
         "backend": backend.name,
-        "dtype": dtype,
+        "dtype": default_dtype(),
         "running_shape": list(running.shape),
-        "mean_field": bool(mean_field),
+        "mean_field": bool(objective.mean_field),
         "J": operator.J,
         "L": operator.L,
         "spectrum": None if spectrum is None else spectrum.content(),
@@ -844,6 +843,7 @@ def _settings(
         # The pre-filter of M-SYN-NYQ, on 2D data only, tested on the tag as the spectrum: no
         # band-limit on HEALPix in 1.0.0 (OP-77); LF24 updates this line when it brings one.
         "prefilter_nyquist": running._geometry == "2d",
+        "target_sha256": _sha256(backend, objective.target),
     }
 
 
@@ -877,18 +877,13 @@ def _drop_axes(field: Any, n_batch: int, drop_channel: bool) -> Any:
 
 
 def _result(
-    field: Any,
-    losses: NDArray[Any],
-    n_evals: int,
-    converged: bool,
-    written: tuple[str, ...],
-    settings: dict[str, Any],
-    start: dict[str, Any],
-    resume_from: str | os.PathLike[str] | None,
+    field: Any, run: _Run, settings: dict[str, Any], resume_from: str | os.PathLike[str] | None
 ) -> SynthesisResult:
+    """The result of a run: ``field``, the fields the entry de-standardised and gave STL's axes
+    (M-SYN-OUT), what L-BFGS returned, and the manifest of the run."""
     manifest = {
         **{k: v for k, v in settings.items() if k != "target_sha256"},
-        **start,
+        "seed": run.seed,
         "device": str(device_of(field)),
         "resumed_from": None if resume_from is None else str(Path(resume_from)),
         "estel": importlib.metadata.version("estel"),
@@ -897,9 +892,9 @@ def _result(
     }
     return SynthesisResult._create(
         field=field,
-        losses=losses,
-        n_evals=n_evals,
-        converged=converged,
-        checkpoints=written,
+        losses=run.losses,
+        n_evals=run.n_evals,
+        converged=run.converged,
+        checkpoints=run.written,
         manifest=manifest,
     )
