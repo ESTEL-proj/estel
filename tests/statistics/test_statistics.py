@@ -34,8 +34,8 @@ from estel import (
 from estel.backend._protocol import Backend, DType
 from estel.io import _schema
 from estel.scattering._plan import STPlanSingleDomain
-from estel.statistics._statistics import statistics_of
 from tests._backends import backend_name
+from tests._statistics import statistics_of
 
 pytestmark = pytest.mark.maths("M-NORM", "M-RED-ISO", "M-RED-ANG", "M-RED-SCALE", "M-FLAT")
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")

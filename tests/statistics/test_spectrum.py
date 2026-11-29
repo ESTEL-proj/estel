@@ -28,7 +28,7 @@ from estel.backend import _registry
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
 from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics._arrays import constant
-from estel.statistics._statistics import statistics_of
+from tests._statistics import statistics_of
 from tests.parity._compare import assert_parity, load_fixture, read_manifest
 from tests.statistics.test_layout import _static_elements
 from tests.statistics.test_tensor_prod import _buffer, _flat

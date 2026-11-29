@@ -35,7 +35,7 @@ from estel.scattering._plan import (
 )
 from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics._arrays import constant
-from estel.statistics._statistics import statistics_of
+from tests._statistics import statistics_of
 from tests.parity._compare import assert_parity, full_grid, load_fixture, read_manifest
 from tests.statistics.test_layout import _static_elements
 

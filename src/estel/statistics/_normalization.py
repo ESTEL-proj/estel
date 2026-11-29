@@ -652,21 +652,34 @@ def _divide_single_domain(
         first = xp.take(sigma, constant(backend, a, var, "int32"), axis=1)  # (Nr, n, L)
         second = xp.take(sigma, constant(backend, b, var, "int32"), axis=1)
         shape = layout.grid(name).orientations
-        axes = _SIGMA_ORIENTATIONS[name]
-
-        def along(factor: Any, axis: int) -> Any:
-            return xp.reshape(
-                factor, (n_ref, n, *(L if i == axis else 1 for i in range(len(shape))))
-            )
-
-        product = along(first, axes[0]) * along(second, axes[1])
-        if name == "S1":
-            product = xp.sqrt(product)
-        divisor = xp.reshape(xp.broadcast_to(product, (n_ref, n, *shape)), (n_ref, n, -1, 1))
+        divisor = _divisor(xp, name, first, second, shape, len(shape))
         return lambda dense, *_: dense / divisor
 
     scale = {name: divided(name) for name in tables.rows}
     return apply(backend, buffer, tables.transform, scale, chunks)
+
+
+def _divisor(
+    xp: Any, name: str, first: Any, second: Any, shape: tuple[int, ...], n_groups: int
+) -> Any:
+    """The divisor of the chunks of the family ``name`` whose two factors, the rows of sigma
+    read for each chunk, are ``first`` and ``second``, ``(Nr, n, *row)``: each laid along its
+    group of orientation axes (``_SIGMA_ORIENTATIONS``) among the ``n_groups`` of the family,
+    their product (its square root for S1) broadcast to the orientation shape ``shape``, then
+    flattened, ``(Nr, n, n_orientations, 1)``. A group is one orientation axis on single-domain
+    data, one axis per block in a tensor product (maths.md M-NORM, M-NORM-TENSORPROD)."""
+    n_ref, n = int(first.shape[0]), int(first.shape[1])
+    axes = _SIGMA_ORIENTATIONS[name]
+
+    def along(factor: Any, group: int) -> Any:
+        ones = (1,) * (len(factor.shape) - 2)
+        laid = (s for g in range(n_groups) for s in (factor.shape[2:] if g == group else ones))
+        return xp.reshape(factor, (n_ref, n, *laid))
+
+    product = along(first, axes[0]) * along(second, axes[1])
+    if name == "S1":
+        product = xp.sqrt(product)
+    return xp.reshape(xp.broadcast_to(product, (n_ref, n, *shape)), (n_ref, n, -1, 1))
 
 
 # ---------------------------------------------------------------------- tensor products
@@ -762,33 +775,9 @@ def _divide_tensor_prod(
         n_groups = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}[name]
         divisors = []
         for (_, shape), (a, b) in zip(groups, factors[name], strict=True):
-            row_shape = shape[:n_blocks]
-            n = int(a.shape[0])
-
-            def along(
-                factor: Any, group: int, n: int = n, ones: tuple[int, ...] = (1,) * n_blocks
-            ) -> Any:
-                return xp.reshape(
-                    factor,
-                    (
-                        n_ref,
-                        n,
-                        *(
-                            s
-                            for g in range(n_groups)
-                            for s in (factor.shape[2:] if g == group else ones)
-                        ),
-                    ),
-                )
-
-            first = rows_of(a, row_shape)
+            first = rows_of(a, shape[:n_blocks])
             second = rows_of(b, shape[n_blocks * axes[1] : n_blocks * (axes[1] + 1)])
-            product = along(first, axes[0]) * along(second, axes[1])
-            if name == "S1":
-                product = xp.sqrt(product)
-            divisors.append(
-                xp.reshape(xp.broadcast_to(product, (n_ref, n, *shape)), (n_ref, n, -1, 1))
-            )
+            divisors.append(_divisor(xp, name, first, second, shape, n_groups))
         return lambda dense, group: dense / divisors[group]
 
     scale = {name: divided(name) for name in tables.rows}
@@ -833,15 +822,7 @@ def check_reference_single_domain(
             "operator with the same J, L and channels; their size, mask and pbc may differ "
             "(maths.md M-NORM)."
         )
-    with_scale: NDArray[np.bool_] = np.any(reference.present, axis=1)
-    missing = [c for c in plan.pairs.auto if not with_scale[c]]
-    if missing:
-        raise ValueError(
-            f"the reference has no normalisation scale for channel(s) {missing}, which this "
-            "operator normalises (they have auto statistics in cross_matrix): compute "
-            "the reference with their diagonal entries set, so that it holds their auto "
-            "statistics (maths.md M-NORM, M-CHAN, OP-30)."
-        )
+    _check_channel_scales(reference, plan.pairs)
     if plan.spectrum is not None:
         _check_spectrum(reference, plan.spectrum, plan.pairs)
     _check_batch_and_dtype(reference, n_batch, dtype)
@@ -915,8 +896,18 @@ def check_reference_tensor_prod(
             "product with the same blocks, J, L, low-pass flags and channels; the sizes and the "
             "periodicity of its blocks may differ (maths.md M-NORM-TENSORPROD, M-LP)."
         )
+    _check_channel_scales(reference, plan.pairs)
+    _check_batch_and_dtype(reference, n_batch, dtype)
+
+
+def _check_channel_scales(reference: _NormReference, pairs: ChannelPairs) -> None:
+    """Raise unless ``reference`` holds a normalisation scale for every channel a plan whose
+    channel pairs are ``pairs`` normalises, each channel with auto statistics (maths.md M-NORM,
+    OP-30), single-domain or a tensor product: a channel has a scale if sigma exists at one of
+    its scales, whatever their number of axes."""
+    n_channels = int(reference.present.shape[0])
     with_scale = np.asarray(reference.present.reshape(n_channels, -1).any(axis=1), dtype=bool)
-    missing = [c for c in plan.pairs.auto if not with_scale[c]]
+    missing = [c for c in pairs.auto if not with_scale[c]]
     if missing:
         raise ValueError(
             f"the reference has no normalisation scale for channel(s) {missing}, which this "
@@ -924,7 +915,6 @@ def check_reference_tensor_prod(
             "the reference with their diagonal entries set, so that it holds their auto "
             "statistics (maths.md M-NORM, M-CHAN, OP-30)."
         )
-    _check_batch_and_dtype(reference, n_batch, dtype)
 
 
 def _check_batch_and_dtype(reference: _NormReference, n_batch: int, dtype: Any) -> None:
