@@ -15,7 +15,7 @@
 | --- | --- |
 | Scattering-transform statistics | Numbers that summarise a field from its responses to wavelets of several scales and orientations, and from the interactions between those responses |
 | S1, S2, S3, S4 | The families of statistics: mean modulus and energy of the wavelet responses (S1, S2), and correlations between scales (S3, S4) |
-| Wavelet | A filter that selects a band of scales and an orientation (M-WAV-2D) |
+| Wavelet | A filter that selects a band of scales and an orientation (M-WAV-2D, M-WAV-1D, M-WAV-HEALPIX) |
 | Smoothing kernel | s, the filter of one downsampling step (M-SMOOTH-2D, M-SMOOTH-1D) |
 | Low-pass filter (φ) | φ\_J, the filter that keeps only the scales larger than those of the wavelets, the effective filter of scale J (M-LP); realised in STL and 1.0.0 as the cascade of the smoothing kernels; never used for s |
 | Box term | The statistics of the low-passed field, with its mean removed |
@@ -27,7 +27,7 @@
 | HEALPix | The pixelisation of the sphere into 12 · nside² pixels of equal area, nside = 2^depth, in NESTED order; ESTEL's argument is `depth` (M-DATA-HEALPIX) |
 | Power spectrum (PS) | The energy of a 2D field in radial bins of frequency, for each pair of channels (M-PS-2D) |
 | Standardisation | Each map centred and scaled by its masked mean and standard deviation before the transform, on by default in ESTEL (M-STD) |
-| Normalisation, reference | The statistics divided by scales taken from a reference, the auto S2 and the auto spectra of each channel: of the statistics themselves with `norm="self"`, stored or passed with `norm="ref"`, none with `norm="none"` (M-NORM) |
+| Normalisation, reference | The statistics divided by scales taken from a reference, the var, the auto S2 and the auto spectra of each channel: of the statistics themselves with `norm="self"`, stored or passed with `norm="ref"`, none with `norm="none"` (M-NORM) |
 | Synthesis | Generating a new field whose statistics match a target |
 | Backend | The numerical library that runs the computation: PyTorch, JAX |
 | Primitive (L0) | One of the twenty-odd low-level functions every backend must provide |
