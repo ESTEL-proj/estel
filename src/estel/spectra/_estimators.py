@@ -211,10 +211,16 @@ class SpectrumEstimatorFilters2D(NamedTuple):
     """``nan_mask`` and ``pbc_nan_mask`` on data with missing pixels: ``(N₁, N₂)``, the valid
     pixels (bool); ``None`` otherwise. The denominator of the filling mean, their number, is in
     the plan (``SpectrumEstimatorPlan2D.n_valid``)."""
-    pairs: tuple[Any, ...]
-    """The channel pairs (c₁, c₂) of the spectrum, in the order of the chunks of ``"PS"``, int32
-    ``(n_pairs,)``: ``fft``, two indices, the channels c₁ and c₂ of each pair; otherwise one, the
-    entry c₁ Nc + c₂ of each pair in the flattened Gram matrix ``(Nc, Nc)``."""
+    first: Any
+    """``fft``: ``(n_pairs,)`` int32, the channel c₁ of each pair (c₁, c₂) of the spectrum, in
+    the order of the chunks of ``"PS"``; ``None`` otherwise."""
+    second: Any
+    """``fft``: ``(n_pairs,)`` int32, the channel c₂ of each pair, in the same order; ``None``
+    otherwise."""
+    entries: Any
+    """The band estimators: ``(n_pairs,)`` int32, the entry c₁ Nc + c₂ of each pair in the
+    flattened Gram matrix ``(Nc, Nc)`` of :func:`estimate_bands_2d`, in the same order; ``None``
+    for ``fft``."""
 
 
 def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_] | None) -> None:
@@ -243,7 +249,7 @@ def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_]
     # The observed pixels inside each M_b, from its rows and columns: no (n_b, N₁, N₂) table,
     # which the filters build once.
     rows, cols = bins.hard_mask_sides()
-    observed = ((rows.astype(np.float64) @ valid.astype(np.float64)) * cols).sum(axis=1)
+    observed = (np.matmul(rows.astype(np.float64), valid.astype(np.float64)) * cols).sum(axis=1)
     empty = np.flatnonzero(observed == 0.0)
     if empty.size:
         raise ValueError(
@@ -315,13 +321,20 @@ def build_spectrum_filters_2d(
     filling = estimator in ("nan_mask", "pbc_nan_mask") and valid is not None
     if estimator == "fft":
         return SpectrumEstimatorFilters2D(
-            modes=real(modes), pixels=None, valid=None, pairs=(index(first), index(second))
+            modes=real(modes),
+            pixels=None,
+            valid=None,
+            first=index(first),
+            second=index(second),
+            entries=None,
         )
     return SpectrumEstimatorFilters2D(
         modes=complex_(modes),
         pixels=real(pixels),
         valid=backend.asarray(valid, "bool", device) if filling else None,
-        pairs=(index(first * n_channels + second),),
+        first=None,
+        second=None,
+        entries=index(first * n_channels + second),
     )
 
 
@@ -330,12 +343,11 @@ def build_spectrum_filters_2d(
 
 def estimate_fft_2d(backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D) -> Any:
     """``fft`` (periodic, no missing pixel): ``(Nb, n_pairs, n_b)``, the spectrum of each pair
-    of ``filters.pairs`` of the field ``x`` ``(Nb, Nc, N₁, N₂)``."""
+    (``filters.first``, ``filters.second``) of the field ``x`` ``(Nb, Nc, N₁, N₂)``."""
     xp = backend.xp
     spectrum = xp.fft.rfft2(x, norm="ortho")  # (Nb, Nc, N1, K2)
-    first, second = filters.pairs
-    a = xp.take(spectrum, first, axis=1)
-    b = xp.take(spectrum, second, axis=1)
+    a = xp.take(spectrum, filters.first, axis=1)
+    b = xp.take(spectrum, filters.second, axis=1)
     product = xp.real(a) * xp.real(b) + xp.imag(a) * xp.imag(b)  # Re(a conj(b))
     n_batch, n_pairs = int(product.shape[0]), int(product.shape[1])
     rows = xp.reshape(product, (n_batch, n_pairs, -1))
@@ -367,13 +379,14 @@ def _filled_2d(backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, n_
 def estimate_bands_2d(
     backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, n_valid: int
 ) -> Any:
-    """``pbc_mask``, ``nan_mask`` and ``pbc_nan_mask``, told apart by their tables only:
-    ``(Nb, n_pairs, n_b)``, Σ_n P_b(n) f_{b,c₁}(n) f_{b,c₂}(n) for each pair of
-    ``filters.pairs``, P_b the weights of the pixels (``filters.pixels``). With missing pixels
-    (``filters.valid``), each map is first filled with the mean of its ``n_valid`` valid pixels.
-    In the Gram form, as the second layer (Part III, §19.3): per batch element and bin, one
-    matrix product of the weighted band maps of every channel with the band maps, ``(Nc, Nc)``,
-    then the entries of the pairs; no copy of the band maps per pair."""
+    """``pbc_mask``, ``nan_mask`` and ``pbc_nan_mask``, told apart by their filters (the
+    weights of the pixels, the valid pixels) and the plan's ``n_valid``: ``(Nb, n_pairs, n_b)``,
+    Σ_n P_b(n) f_{b,c₁}(n) f_{b,c₂}(n) for each pair (``filters.entries``), P_b the weights of
+    the pixels (``filters.pixels``). With missing pixels (``filters.valid``), each map is first
+    filled with the mean of its ``n_valid`` valid pixels. In the Gram form, as the second layer
+    (Part III, §19.3): per batch element and bin, one matrix product of the weighted band maps
+    of every channel with the band maps, ``(Nc, Nc)``, then the entries of the pairs; no copy of
+    the band maps per pair."""
     xp = backend.xp
     x = _filled_2d(backend, x, filters, n_valid)
     n1, n2 = int(x.shape[-2]), int(x.shape[-1])
@@ -383,8 +396,7 @@ def estimate_bands_2d(
     weighted = xp.reshape(bands * filters.pixels[:, None], (n_batch, n_bins, n_channels, -1))
     rows = xp.reshape(bands, (n_batch, n_bins, n_channels, -1))
     gram = backend.matmul(weighted, xp.permute_dims(rows, (0, 1, 3, 2)))  # (Nb, n_b, Nc, Nc)
-    (entries,) = filters.pairs
-    found = xp.take(xp.reshape(gram, (n_batch, n_bins, -1)), entries, axis=2)
+    found = xp.take(xp.reshape(gram, (n_batch, n_bins, -1)), filters.entries, axis=2)
     return xp.permute_dims(found, (0, 2, 1))  # (Nb, n_pairs, n_b)
 
 
@@ -392,7 +404,7 @@ def spectrum_floats_2d(
     backend: Backend, x: Any, spectrum: SpectrumEstimatorPlan2D, filters: SpectrumEstimatorFilters2D
 ) -> Any:
     """The floats of the family ``"PS"`` in a buffer, ``(Nb, n_pairs · n_b)``: the spectrum of
-    each channel pair of ``filters.pairs``, in this order (that of the chunks of ``"PS"`` in the
+    each channel pair of the filters, in this order (that of the chunks of ``"PS"`` in the
     layout), each followed by its n_b bins, one float each. ``x`` is the field
     ``(Nb, Nc, N₁, N₂)``, its missing pixels never read; ``spectrum`` is the plan of the
     spectrum: its estimator and the denominator of the filling mean."""
