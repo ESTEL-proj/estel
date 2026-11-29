@@ -111,6 +111,17 @@ def test_large_L_fails(source: str, line: int, found: str) -> None:  # noqa: N80
     assert "allow-large-L: #<issue>" in hits[0].message()
 
 
+def test_every_name_of_a_parametrize_is_read() -> None:
+    source = (
+        '@pytest.mark.parametrize(("L", "n_orientations"), [(8, 6)])\n'
+        "def f(L, n_orientations): ...\n"
+    )
+    assert [(h.where, h.found) for h in check_python(source, "tests/t.py")] == [
+        ("tests/t.py:1", "parametrize entry L = 8"),
+        ("tests/t.py:1", "parametrize entry n_orientations = 6"),
+    ]
+
+
 def test_marker_without_issue_fails() -> None:
     hits = check_python("x = 1  # allow-large-L: 133\n", "tests/t.py")
     assert [(h.where, h.found) for h in hits] == [("tests/t.py:1", "allow-large-L")]

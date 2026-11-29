@@ -17,13 +17,15 @@ literal above 4:
 * a dictionary key ``"L"`` (``{"J": 2, "L": 8}``) or a TOML field ``L`` (``L = 8``);
 * an entry of a ``pytest.mark.parametrize`` over a name ``L``, alone or among other names.
 
-The name ``n_orientations``, the number of orientations in the tests of the banks
-(``bump_steerable_2d(n_orientations, size)``), is read in each of these forms as ``L`` is.
+The name ``n_orientations``, the number of orientations in the tests of the banks, is read in
+each of these forms as ``L`` is (``n_orientations=8``, ``@pytest.mark.parametrize(
+"n_orientations", [1, 8])``).
 
 A list of integers, L per block of a tensor product (``L=[4, 2]``), is checked integer by
 integer: a 1D block cannot exceed 2, so the limit of the 2D blocks applies to all. The tool does
 not know the dimension, so a 1D L above 4 fails too; the library refuses it anyway. An L computed
-from a variable is not detected: the written rule covers it.
+from a variable, or passed as a positional argument (``bump_steerable_2d(8, 5)``), is not
+detected: the written rule covers it.
 
 A line that carries ``# allow-large-L: #<issue>`` passes. The marker without an issue number
 fails, wherever it is.
@@ -55,8 +57,8 @@ TOML_FILES = ("bench/cases.toml",)
 MARKER_WORD = "allow-large-L"
 MARKER_RE = re.compile(r"#\s*allow-large-L:\s*#\d+\b")
 
-# A TOML field L (bare or quoted key, also inside an inline table) whose value is an integer or
-# a one-line list.
+# A TOML field L or n_orientations (bare or quoted key, also inside an inline table) whose value
+# is an integer or a one-line list.
 TOML_FIELD_RE = re.compile(
     r"""(?:^|[{,])\s*(?P<name>L|n_orientations|"(?:L|n_orientations)"|'(?:L|n_orientations)')"""
     r"""\s*=\s*(?P<value>\[[^\]]*\]|[+]?\d[\d_]*)"""
