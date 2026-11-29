@@ -425,7 +425,7 @@ def test_downsample_maps_are_the_steps_of_stls_downsample() -> None:
     ("method", "args", "message"),
     [
         ("downsample_maps", (2,), "levels 0"),
-        ("downsample_maps", (0, (1,)), r"history=\(1,\)"),
+        ("downsample_maps", (0, (1,)), "first-layer data convolved at scale j are downsampled"),
         ("downsample_maps", (1, (0, 1)), r"second-layer data, convolved twice, are never"),
         ("invalid", ((0, 1), 0), r"read at the level of scale 1, 1, not at level 0"),
     ],

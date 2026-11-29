@@ -225,8 +225,9 @@ def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dt
     the power spectrum (task T4.1), against the oracle with the same defaults (M-ORDER, M-STD,
     M-PS-2D), in both dtypes: every family, ``PS`` included, and the moments removed,
     ``mean_pre_std`` and ``std_pre_std``. Tolerances of Part I, §5.2 (``tests/_tolerances.py``),
-    ``atol`` relative to the largest value; ``mean``, zero in theory, with the scale of the
-    standardised data, 1."""
+    ``atol`` relative to the largest value. ``mean``, zero in theory, is a sum of values that
+    cancel: its rounding is relative to the largest standardised value it averages, so its
+    ``atol`` is the ``rtol`` of §5.2 times that value."""
     field = 3.0 + 2.0 * _field((1, 2) + (32,) * cls.ndim)
     data = cls(field, pbc=True)
     operator = STOperator(data, 2)
@@ -241,7 +242,12 @@ def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dt
     assert operator.L == L
     oracle = spec.spec_apply(field, cls.ndim, True, None, 2, L, norm="none", compute_PS=ps)
     rtol, atol = ROUNDING[dtype]
-    np.testing.assert_allclose(values.pop("mean"), oracle["mean"], rtol=rtol, atol=atol)
+    axes = tuple(range(2, field.ndim))
+    standardised = (field - field.mean(axis=axes, keepdims=True)) / field.std(
+        axis=axes, keepdims=True
+    )
+    mean_atol = rtol * float(np.abs(standardised).max())
+    np.testing.assert_allclose(values.pop("mean"), oracle["mean"], rtol=rtol, atol=mean_atol)
     for key, value in values.items():
         expected = np.asarray(oracle[key])
         scale = float(np.nanmax(np.abs(expected)))
@@ -370,7 +376,8 @@ def test_the_normalisation_is_chosen_at_apply(option: dict[str, Any]) -> None:
 
 
 def test_compute_ps() -> None:
-    """The spectrum is computed by default on 2D data (task T4.1), and not on 1D data (LF23)."""
+    """The spectrum is computed by default on 2D data (task T4.1), and refused on 1D data
+    (LF23)."""
     data = Data2D(_field((16, 16)), pbc=True)
     stats = STOperator(data, 2).apply(data, norm="none")
     assert stats._layout.names[-1] == "PS"
@@ -420,6 +427,8 @@ def test_defaults_follow_m_def() -> None:
     ids=["pbc", "size", "mask", "geometry"],
 )
 def test_apply_refuses_data_of_another_plan(other: Callable[[], Data]) -> None:
+    """Data whose plan differs from the operator's (periodicity, size, mask, geometry) are
+    refused by ``apply``, which says to build a new operator."""
     operator = _operator(Data2D(_field((2, 16, 16)), pbc=True), 2)
     with pytest.raises(ValueError, match="build a new STOperator"):
         operator.apply(other(), norm="none")

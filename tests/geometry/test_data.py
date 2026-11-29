@@ -249,18 +249,19 @@ def test_with_array_checks_shape_and_backend(backend: Backend, dtype: DType) -> 
         data.with_array(np.zeros((1, 1, 4, 4)))
 
 
+@pytest.mark.parametrize("pbc", [False, True])
 @pytest.mark.parametrize("empty", [False, True], ids=["copy", "empty"])
-def test_copy_keeps_the_mask_and_pbc(backend: Backend, empty: bool) -> None:
+def test_copy_keeps_the_mask_and_pbc(backend: Backend, empty: bool, pbc: bool) -> None:
     """``copy()`` copies the array and ``copy(empty=True)`` fills it with zeros; both keep the
-    mask and ``pbc`` of the data, here masked and not periodic."""
+    mask and ``pbc`` of the data, here masked, periodic or not."""
     mask = np.zeros((4, 4), dtype=bool)
     mask[1, 2] = True
-    data = Data2D(_field((2, 4, 4)), mask=mask, pbc=False)
+    data = Data2D(_field((2, 4, 4)), mask=mask, pbc=pbc)
     copied = data.copy(empty=empty)
     assert copied.array is not data.array
     expected = np.zeros(data.shape) if empty else _np(backend, data.array)
     np.testing.assert_array_equal(_np(backend, copied.array), expected)
-    assert copied.pbc is False
+    assert copied.pbc is pbc
     assert copied.mask is not None
     np.testing.assert_array_equal(copied.mask, mask)
 
