@@ -128,9 +128,9 @@ def build_spectrum_plan_2d(
     spatial_shape: tuple[int, ...],
     geometry: type[Data],
     J: int | None,  # noqa: N803 (maths.md notation)
-    n_bins: Any,
-    Jmin: Any,  # noqa: N803 (STL's name)
-    method: Any = "auto",
+    n_bins: object,
+    Jmin: object,  # noqa: N803 (STL's name)
+    method: object = "auto",
     pbc: bool = True,
     mask: NDArray[np.bool_] | None = None,
 ) -> SpectrumEstimatorPlan2D:
@@ -277,14 +277,14 @@ _COMPLEX: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}
 
 
 def build_spectrum_filters_2d(
-    spectrum: Any,
+    spectrum: SpectrumEstimatorPlan2D,
     mask: NDArray[np.bool_] | None,
     backend: Backend,
     dtype: FloatDType,
     device: Any,
 ) -> SpectrumEstimatorFilters2D:
-    """The :class:`SpectrumEstimatorFilters2D` of ``spectrum`` (:class:`SpectrumEstimatorPlan2D`)
-    for data with the missing pixels ``mask`` (True = missing, or ``None``), on ``backend`` in
+    """The :class:`SpectrumEstimatorFilters2D` of the plan of the spectrum ``spectrum`` for data
+    with the missing pixels ``mask`` (True = missing, or ``None``), on ``backend`` in
     ``dtype`` on ``device``: cast once (Part I, §3.1, rules 4 and 7)."""
     bins = spectrum.bins()
     estimator = spectrum.method
@@ -434,14 +434,14 @@ _ESTIMATE_2D = {
 def spectrum_floats_2d(
     backend: Backend,
     x: Any,
-    spectrum: Any,
+    spectrum: SpectrumEstimatorPlan2D,
     filters: SpectrumEstimatorFilters2D,
     pairs: tuple[tuple[int, int], ...],
 ) -> Any:
     """The floats of the family ``"PS"`` in a buffer, ``(Nb, n_pairs · n_b)``: the spectrum of
     each pair of ``pairs``, in this order (that of the chunks of ``"PS"`` in the layout), each
     followed by its n_b bins, one float each. ``x`` is the field ``(Nb, Nc, N₁, N₂)``, its missing
-    pixels never read; ``spectrum`` is the plan of the spectrum (:class:`SpectrumEstimatorPlan2D`):
-    its estimator and the denominator of the filling mean."""
+    pixels never read; ``spectrum`` is the plan of the spectrum: its estimator and the
+    denominator of the filling mean."""
     found = _ESTIMATE_2D[spectrum.method](backend, x, filters, pairs, spectrum.n_valid)
     return backend.xp.reshape(found, (int(found.shape[0]), -1))
