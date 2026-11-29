@@ -60,7 +60,7 @@ These rules hold for every version of ESTEL, from the first commit of step 1 onw
 - **Precondition: STL's licence.** ESTEL ports STL code (Part II, §12), so it is a derivative of STL and inherits its terms. Before the first public release, STL's licence is confirmed in writing; if the STL-Dev repositories carry none, every STL author, and their employer where it owns the code, agrees to Apache-2.0. The same holds for the STL-Dev-MPI Rust code reused in step 2. STL's copyright line goes into `NOTICE`. Funding contracts are checked for any required licence.
 - **Dependencies stay permissive.** Runtime dependencies are MIT, BSD or Apache-2.0, as all of them are today. GPL code is never imported by the package nor ported into it: healpy (GPL-2) remains a test-only cross-check of the oracle, and the JAX backend does not use jax-healpy (GPL-3).
 - **Rust wheels (step 2).** `estel-rust` wheels statically link their Rust crates, and so redistribute them: `cargo-deny` in CI rejects copyleft crates, `cargo-about` generates the third-party notices shipped in each wheel, and no GPL compiled library (FFTW, ducc0) is linked. Dual MIT OR Apache-2.0, the Rust convention, stays an option if the crates are published on crates.io.
-- **Contributions** are accepted under Apache-2.0 with a DCO sign-off checked in CI, so that the origin of every change stays traceable.
+- **Contributions** are accepted under Apache-2.0 with a DCO sign-off checked in CI, so that the origin of every change stays traceable. The check is set up before pull requests are opened to anyone but the administrators, at the latest at the end of step 2 (card W8; Part IV, §22, P0-01).
 
 ### 1.6 Supported versions and dependencies
 
@@ -239,6 +239,7 @@ Each rule is enforced by a mechanical check — `import-linter` contracts and a 
 | `estel._spec` imports NumPy only, and nothing from `estel` | import-linter "independence" contract |
 | No `type(x).__name__ ==` comparisons, no assignment to `__class__` | AST check |
 | No in-place array mutation in L1/L2 (`x[...] =`, `out=`, `.add_`, `inplace=True`, `x += y`, `del x[...]`, `__setitem__`). The NumPy modules that build the static plan (tag N in Part II, §12) are exempt from this rule only, through an explicit list in the checker: they run once, at construction, and are never traced or differentiated | AST check |
+| No contraction in L1 and L2, `spectra` included, but through the L0 primitive `matmul`, which runs at the highest precision on JAX: no `@`, and no `matmul`, `einsum`, `tensordot` or other contraction on a receiver other than NumPy and the backend (P5-06, #233) | AST check (`tools/check_layers.py`) |
 | CI workflows: every action pinned to a full commit SHA with its version as a comment; every checkout with `persist-credentials: false`; an explicit top-level `permissions:` block (review rule E5). Dependabot proposes the updates of pinned actions | `tools/check_workflows.py` |
 | **Public vs internal.** Public names are exactly those listed in `api/manifest.json` and exported from `estel/__init__.py`. Internal functions live in private modules, named with a leading underscore (`spectra/_estimators.py`), with plain names inside; internal methods of public classes start with an underscore | `tools/api_manifest.py --check` fails if a name is reachable without an underscore, outside a private module, and not in the manifest |
 | **Names.** Every internal name follows the tree of geometries (§2.4.1) | the rules a tool can decide: `tools/check_retired_names.py`, with the table `tools/renamed_names.toml` (T7.2); the others in review |
@@ -265,7 +266,7 @@ Every internal name follows the tree of geometries (§2.3.1). `tools/check_retir
 8. **"geometry"** names a node of the tree, and, in the fixed phrases "L1 geometry" and "geometry hooks", the layer and the hooks a geometry provides; the tables of pixels are "tables" or "stencils", and the shapes of the levels of the pyramid are "levels".
 9. **Maths IDs** read `M-<TOPIC>[-<VARIANT>]*[-<GEOMETRY>]*`, the geometry in the forms of rule 2 (`1D`, `2D`, `HEALPIX`, `TENSORPROD`), digits in a topic only for named quantities (S1 to S4, W1). Phase P7 changed `-HPX` into `-HEALPIX`, `-TP` into `-TENSORPROD` and `M-CONV-2D` into `M-CONV`; which bare IDs are general is decided with the structure of `docs/maths.md` (W7). An ID defined in `docs/maths_step2.md` takes this form when it enters `docs/maths.md`.
 10. **"planar"** is retired: "Cartesian" for 1D and 2D grids, "single-domain" for what is not a tensor product; so are its synonyms "single geometry" and "plain geometry". In prose it survives only in a quote of STL or STL-Dev-MPI, followed by "(STL's word)".
-11. **Messages** name public names only.
+11. **Messages** name public names only. A message that only an inconsistency of ESTEL can trigger opens with "an internal inconsistency of ESTEL: report it as a bug, with …"; after that phrase it may name internal objects, for the developer who fixes it.
 
 ## 3. Numerical coding rules
 
@@ -307,7 +308,7 @@ x_coarse = geometry.downsample(x, level)           # a new object; x is untouche
 
 - **Every step returns a value.** Results are collected in Python lists and stacked once. The loops run over the static index sets of the plan — scales and levels, a few dozen iterations — so JAX unrolls them when it traces the code.
 - **Data objects are never modified.** Downsampling and filtering return new objects (`with_array`). This does not keep old arrays alive: once nothing refers to them, their memory is freed; under `jax.jit` the compiler reuses buffers itself; and when gradients are needed, autograd keeps the intermediate arrays in either style. Peak memory is measured against STL's on the benchmark cases in phase P2.
-- **The statistics are gathered once, at the end, into the compact buffer.** One static gather, whose indices are built in NumPy with the plan, places the stacked values of the loop in the compact layout: every coefficient STL computes and only those, with no NaN (Part III, §19). No full-grid tensor is built in the computation. The full-grid view, with NaN where no coefficient exists, is built on demand for `full_grid` by one out-of-place primitive, `scatter_to_grid(values, index, shape, fill)` (Part II, §12.3; Part III, §19.5). Its inverse, `gather_from_grid(grid, index)`, reads the existing coefficients back.
+- **The statistics are gathered once, at the end, into the compact buffer.** One static gather, whose indices are built in NumPy with the plan, places the stacked values of the loop in the compact layout: every coefficient STL computes and only those, with no NaN (Part III, §19). No full-grid tensor is built in the computation. The full-grid view, with NaN where no coefficient exists, is built on demand for `full_grid` by one out-of-place primitive, `scatter_to_grid(values, index, shape, fill)` (Part II, §12.3; Part III, §19.5).
 - **Missing data are weights.** Means are computed as `sum(w * x) / sum(w)` with w equal to 0 or 1, never as `x[mask]` or `nanmean`, so that every shape stays fixed. The denominators `sum(w)` depend only on the static masks, so they are computed once, in the plan.
 
 The cost is negligible. Under `jax.jit`, the compiler reuses memory itself; in PyTorch, stacking costs one copy at the end, small beside the convolutions. Since T2.12, the second-layer means are computed by contraction, in the Gram form, instead of building the full product first, which lowers the memory peak further (Part III, §19.3).
@@ -441,7 +442,7 @@ Calibration, written in `TOLERANCES.md`: run every backend, device and dtype on 
 
 ### 5.3 Protection of reference values
 
-- **CODEOWNERS** makes human review mandatory on the protected paths:
+- **CODEOWNERS** names the reviewers of the protected paths, and a maintainer merges every pull request that touches one; the rules of the repository do not enforce a code owner's approval until at least the end of step 2a (Part IV, §22, P0-02):
   - reference data and tolerances: `tests/reference/**`, `tests/tolerances.toml`;
   - the reference counters: `src/estel/_reference.py`;
   - the STL parity fixtures: `tests/parity/fixtures/**`;
@@ -455,7 +456,7 @@ Calibration, written in `TOLERANCES.md`: run every backend, device and dtype on 
 - **Every protected file starts with a banner**, for example: `AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. Read docs/policy/VERSIONING.md.`
 - **`tests/reference/MANIFEST.sha256`** is checked in CI. From 1.0.0, a PR that changes any reference file without bumping `STATISTICS_REFERENCE`, with CODEOWNER approval, fails; before 1.0.0 the change is only reported.
 - **CI fails if the number of tests drops**, or if a new `skip` or `xfail` appears without the `test-change` label. These are the usual ways an agent "fixes" a red test.
-- **Nightly mutation testing** (`mutmut`) on L2 measures how strong the tests are.
+- **Mutation testing** (`mutmut`) on L2 measures how strong the tests are: a one-off study, not a nightly run (card W9; Part IV, §22, P0-01).
 
 ### 5.4 Test speed: the fast and the full tier
 
@@ -513,7 +514,7 @@ Tier 1 is set up after 1.0.0. The scheduler, the container runtime and the netwo
 
 | Bump | When | Who decides |
 | --- | --- | --- |
-| **MAJOR** | a breaking interface change: a removed or renamed function or argument, a changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0 (§1.3); a new geometry. Whether a change of statistics values also forces a major is decided case by case with the maintainers | humans (CODEOWNER approval) |
+| **MAJOR** | a breaking interface change: a removed or renamed function or argument, a changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0 (§1.3); a new geometry (whether it stays a major is settled among the first tasks of step 2: Part IV, §22, P0-05). Whether a change of statistics values also forces a major is decided case by case with the maintainers | humans (CODEOWNER approval) |
 | **MINOR** | new features, including step-2 features and new engine configurations; a significant benchmark gain (§6.3), including making an engine the default for a configuration | automatic; humans set the `bench` label for benchmark-driven minors |
 | **PATCH** | bug fixes that leave reference values unchanged; refactors; docs | automatic |
 
@@ -528,7 +529,7 @@ Both are recorded in every saved result (its run manifest), shown in the release
 
 How the two steps map onto versions:
 
-- **Before 1.0.0** versions are 0.x and nothing is gated by reference values. Pull requests merge when CI passes, except on protected paths (§5.3). The three CODEOWNERS — Erwan Allys (GitHub `Eralys`), Jean-Marc Delouis (`jmdelouis`) and Pablo Richard (`pablo-richard`) — review step 1 as a whole at its end, before the freeze; the AI review is an advisory aid throughout.
+- **Before 1.0.0** versions are 0.x and nothing is gated by reference values. Pull requests merge when CI passes, except on protected paths, which a maintainer merges (§5.3). The three CODEOWNERS — Erwan Allys (GitHub `Eralys`), Jean-Marc Delouis (`jmdelouis`) and Pablo Richard (`pablo-richard`) — review step 1 as a whole at its end, before the freeze; the independent review of each pull request (§7.3) is an advisory aid throughout.
 - **1.0.0** is the end of step 1: parity with STL, references signed off by the three CODEOWNERS.
 - **Step 2.** Every entry of step 2, in step 2a as in step 2b, lands on `main` as the new behaviour when it is done, and ships in the next release, a 1.x minor; step 2b ends with 2.0.0. Each release drops the previous defaults at once: no behaviour of STL is kept. A pull request that changes values regenerates the references and bumps `STATISTICS_REFERENCE`, with CODEOWNER approval as every change of reference, and removes the STL parity tests it breaks, a decision its approval records (AGENTS.md, golden rules 1 and 2). So users may see the statistics change in several 1.x releases; step 2a is done when its last entry has shipped (Part III, §19.13).
 
@@ -558,7 +559,7 @@ Each PR adds a news fragment `changes/<PR>.<major|minor|patch>.md` (towncrier). 
 | minor | auto-merge when CI passes; benchmark-driven minors after a human sets the `bench` label |
 | major, or a bumped reference counter | CODEOWNER approval — the human in the loop — then merge |
 
-The AI review (the GRID4EARTH rubric adapted to ESTEL, §8.3) runs on every PR, posts comments and **never blocks**. Every rule that can be checked mechanically must therefore be a CI check (§2.4, §5.3). Branch protection: `main` protected, required checks = tier 0 (and tier 1 once it exists), linear history, one topic per PR (rule E1).
+Before opening its pull request, every author launches an independent reviewer, which applies the review rules (the GRID4EARTH rubric adapted to ESTEL, §8.3) to the diff and **never blocks**; the description of the pull request lists each finding and what was done (`AGENTS.md`, golden rule 17). An AI review in CI, a safety net once auto-merge starts at 1.0.0, is card W10. Every rule that can be checked mechanically must therefore be a CI check (§2.4, §5.3). Branch protection: `main` protected, required checks = tier 0 (and tier 1 once it exists), linear history, one topic per PR (rule E1).
 
 ## 8. Context files for agents
 
@@ -581,7 +582,7 @@ The golden rules are the top of `AGENTS.md`, their only copy: every session read
 
 ### 8.3 Review rules
 
-`docs/agents/review_rules.md` adapts the GRID4EARTH review rubric. It states every rule in full, in ESTEL's own words, so that agents need nothing else; the GRID4EARTH repository carries no licence, so its text is credited, not copied. The rules kept:
+`docs/agents/review_rules.md` adapts the GRID4EARTH review rubric; the independent reviewer of each pull request applies it (§7.3). It states every rule in full, in ESTEL's own words, so that agents need nothing else; the GRID4EARTH repository carries no licence, so its text is credited, not copied. The rules kept:
 
 - **Adopted as is:** A1, A3, A6, A7, A8 (which keeps component separation and inverse problems out of the core), A9, A10, B1, B3–B10, C1–C5, C7–C10, D1–D7, D9–D12, E1–E3, E5.
 - **Adapted:** A4 (healpix-geo terminology, for `DataHealpix` only), A11 (one dtype contract, applied to Python).
@@ -595,7 +596,9 @@ The golden rules are the top of `AGENTS.md`, their only copy: every session read
   - X6 sync between mathematics, oracle and tests;
   - X7 version impact;
   - X8 errors an agent can act on;
-  - X9 step discipline.
+  - X9 step discipline;
+  - X10 public or internal;
+  - X11 names: what §2.4.1 leaves to review.
 
 ### 8.4 Tuning prompts
 

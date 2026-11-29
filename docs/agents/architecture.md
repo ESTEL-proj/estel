@@ -14,7 +14,7 @@ Summary of [Part I, §2 — Architecture](../transfer/part1.md#2-architecture). 
 └── TensorProd                        a product of SingleDomain blocks (Cartesian; Healpix with LF9)
 ```
 
-Every family of classes follows this tree, and the suffix of every internal name is the smallest node that covers what it does; the hierarchy of classes, the classes planned by the register and the rule of names are in Part I, §2.3.1 and §2.4.1. Phase P7 brings the code to them; until a task of P7 is merged, the code it concerns keeps its former names.
+Every family of classes follows this tree, and the suffix of every internal name is the smallest node that covers what it does; the hierarchy of classes, the classes planned by the register and the rule of names are in Part I, §2.3.1 and §2.4.1. Since phase P7 (27 November 2026), the code follows them.
 
 ## Layers ([§2.1](../transfer/part1.md#21-layers))
 

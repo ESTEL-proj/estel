@@ -32,7 +32,7 @@
 | Implicit differentiation | Differentiating the solution of an optimisation problem with respect to its parameters, through the implicit function theorem |
 | L-BFGS | A quasi-Newton optimiser, used for syntheses |
 | Gram matrix | The matrix of all pairwise inner products of a set of vectors; a covariance matrix is one |
-| Full-grid view | The statistics laid out on the complete grid of indices, with NaN where no coefficient exists. Built by scatter\_to\_grid; gather\_from\_grid reads the existing coefficients back |
+| Full-grid view | The statistics laid out on the complete grid of indices, with NaN where no coefficient exists. Built by scatter\_to\_grid |
 | Compact layout | Storage of the statistics as one flat buffer holding only the existing coefficients |
 | Oracle (`_spec`) | A deliberately simple implementation of the mathematics, independent of the library, that produces reference values |
 | Reference values | Stored outputs of fixed inputs, which the library must reproduce within tolerance |

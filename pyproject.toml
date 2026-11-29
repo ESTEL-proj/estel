@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "estel"
 version = "0.0.0"
 description = "ESTEL — Estel is a Scattering Transform Exquisite Library. The successor of STL."
-readme = "AGENTS.md"
+readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
