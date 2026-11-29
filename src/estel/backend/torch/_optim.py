@@ -7,10 +7,11 @@ Part II, §12.9). The optimizer keeps its history between steps, so the iterates
 a single ``step`` with ``max_iter`` iterations and ``max_eval`` evaluations. Each ``step`` opens
 by evaluating the loss and its gradient at the current iterate, the point the line search of the
 previous step accepted and already evaluated. The driver keeps the points evaluated in the
-current step and in the one before, with their loss and gradient, and serves an evaluation, the
-opening one or the loss read at the end of a run, from them when its point is bitwise one of
-them. The loss and its gradient are thus computed once per point, with the values a single
-``step`` computes. The stopping rules are torch's own, checked between iterations:
+current step, and the point the step before accepted, with their loss and gradient, and serves
+an evaluation, the opening one or the loss read at the end of a run, from them when its point
+has the values of one of them (``torch.equal``). The loss and its gradient are thus computed
+once per point, with the values a single ``step`` computes. The stopping rules are torch's own,
+checked between iterations:
 
 * the largest gradient component at the current iterate is at most ``tolerance_grad``;
 * the last step, ``max |t · d|``, is at most ``tolerance_change``;
@@ -102,17 +103,18 @@ def lbfgs(
 
     # Loss at each iterate: values[0] at x0, values[i] after iteration i.
     values: list[torch.Tensor] = []
-    # The points evaluated in the current step and in the one before, with their loss and
-    # gradient (see the module docstring): the point a line search accepts is one of its own.
+    # The points evaluated in the current step, and the point the step before accepted, with
+    # their loss and gradient (see the module docstring): the point a line search accepts is
+    # one of those it evaluated, or the point it started from.
     current: list[_Evaluation] = []
-    previous: list[_Evaluation] = []
+    accepted: list[_Evaluation] = []
 
     def evaluated() -> _Evaluation | None:
-        return next((e for e in current + previous if torch.equal(x, e[0])), None)
+        return next((e for e in current + accepted if torch.equal(x, e[0])), None)
 
     def evaluate() -> torch.Tensor:
-        """The loss at ``x``, its gradient in ``x.grad``: computed, or read when ``x`` was
-        evaluated in this step or the one before."""
+        """The loss at ``x``, its gradient in ``x.grad``: computed, or read when ``x`` has the
+        values of a point evaluated in this step or accepted by the one before."""
         found = evaluated()
         if found is not None:
             x.grad = None if found[2] is None else found[2].clone()
@@ -124,12 +126,15 @@ def lbfgs(
         return loss
 
     def loss_at_x() -> torch.Tensor:
-        """The loss at ``x``, read when ``x`` was evaluated in this step or the one before."""
+        """The loss at ``x``, read when ``x`` has the values of a point evaluated in this step
+        or accepted by the one before."""
         found = evaluated()
         return _loss(fun, x) if found is None else found[1].clone()
 
     def closure_for_step() -> Callable[[], torch.Tensor]:
-        previous[:] = current
+        # Of the step that ends, keep only the point it accepted, where the new step opens.
+        found = evaluated()
+        accepted[:] = [] if found is None else [found]
         current.clear()
         first_call = True
 
@@ -142,16 +147,16 @@ def lbfgs(
                 values.append(loss.detach().clone())
                 # torch keeps the loss before the last iteration as "prev_loss", also in a
                 # resumed state, so a resumed run stops where an uninterrupted one would.
-                previous = history.get("prev_loss")
-                if previous is not None and abs(float(loss.detach()) - previous) < tolerance_change:
+                before = history.get("prev_loss")
+                if before is not None and abs(float(loss.detach()) - before) < tolerance_change:
                     raise _ConvergedError
             return loss
 
         return closure
 
     # The line search of each iteration may use what is left of the budget, as in a single
-    # step. The evaluation that opens each of our steps re-reads the current iterate, kept from
-    # the step before, and is not counted, except the first of a new run, which is torch's
+    # step. The evaluation that opens each of our steps re-reads the current iterate, accepted
+    # by the step before, and is not counted, except the first of a new run, which is torch's
     # evaluation at x0.
     used = 0
     converged = True  # False when the run stops on max_iter or on the budget
