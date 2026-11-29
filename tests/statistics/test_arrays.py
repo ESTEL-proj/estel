@@ -101,9 +101,32 @@ def test_no_traced_conversion_is_kept(backend: Backend) -> None:
     np.testing.assert_array_equal(backend.to_numpy(concrete + again), table)
 
 
+def test_the_default_placement_follows_the_backend(backend: Backend) -> None:
+    """``default_placement`` follows the backend's own default device, so an entry kept for a
+    ``like`` without a device is not given once that default changes: PyTorch's
+    ``torch.device`` context (here ``"meta"``), JAX's ``jax.default_device``."""
+    outside = constant(backend, TABLE, None, "int32")
+    if backend.name == "torch":
+        import torch
+
+        with torch.device("meta"):
+            inside = constant(backend, TABLE, None, "int32")
+        assert inside.device.type == "meta"
+    else:
+        import jax
+
+        with jax.default_device(jax.devices("cpu")[0]):
+            assert _registry.default_placement("jax") is not None
+            inside = constant(backend, TABLE, None, "int32")
+    assert inside is not outside
+    assert constant(backend, TABLE, None, "int32") is outside
+
+
 def test_a_table_converted_under_the_gradient_is_kept(backend: Backend) -> None:
     """Inside ``Backend.value_and_grad`` (no trace to compile: JAX's ``grad``, PyTorch's
-    ``torch.func``) a conversion is a plain array: it is kept, and the gradient is right."""
+    ``torch.func``) a conversion is a plain array: it is kept, and the gradient is right. On JAX
+    the ``like`` is a tracer without a device (the key holds the default placement); on PyTorch
+    a wrapped tensor that names its device."""
     weights = np.array([1.0, 2.0, 3.0])
 
     def scalar(x: Any) -> Any:
