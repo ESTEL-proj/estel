@@ -318,6 +318,12 @@ def _observed_on_the_edge() -> NDArray[np.float64]:
             id="null-bin-of-pbc-nan-mask",
         ),
         pytest.param(
+            # 8 x 8, J = 2, 30 bins: the border of bins 24 to 29 is N_max = 4 (P4-06).
+            lambda: spec.spec_spectra_2d(np.ones((8, 8)), False, J=2, n_bins=30),
+            "bin 24: its border of 4 pixels covers the whole image",
+            id="border-covers-the-image",
+        ),
+        pytest.param(
             lambda: common.spec_normalize(
                 {"PS": np.ones((1, 1, 1, 6))}, {"sigma_PS": np.ones((1, 1, 4))}
             ),

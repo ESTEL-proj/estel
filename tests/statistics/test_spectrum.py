@@ -350,9 +350,23 @@ def test_an_operator_rebuilt_from_statistics_computes_the_spectrum(
         ),
         # J = 1, so that the scattering statistics take the odd size (M-DATA-2D).
         pytest.param((32, 31), {"J": 1}, ValueError, r"even sizes.*OP-20", id="odd"),
-        pytest.param((32, 32), {"n_bins": 0}, ValueError, r"n_bins=0: pass a positive", id="bins"),
-        pytest.param((32, 32), {"n_bins": 4.0}, TypeError, r"n_bins=4\.0: pass", id="bins-type"),
-        pytest.param((32, 32), {"Jmin": 0.5}, TypeError, r"Jmin=0\.5: pass", id="Jmin-type"),
+        pytest.param(
+            (32, 32),
+            {"n_bins": 0},
+            ValueError,
+            r"n_bins=0: pass a positive.*compute_PS=False",
+            id="bins",
+        ),
+        pytest.param(
+            (32, 32),
+            {"n_bins": 4.0},
+            TypeError,
+            r"n_bins=4\.0: pass.*compute_PS=False",
+            id="bins-type",
+        ),
+        pytest.param(
+            (32, 32), {"Jmin": 0.5}, TypeError, r"Jmin=0\.5: pass.*compute_PS=False", id="Jmin-type"
+        ),
     ],
 )
 def test_plan_refuses_a_spectrum_it_cannot_compute(
