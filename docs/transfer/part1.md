@@ -442,7 +442,7 @@ Calibration, written in `TOLERANCES.md`: run every backend, device and dtype on 
 
 ### 5.3 Protection of reference values
 
-- **CODEOWNERS** names the human reviewers of the protected paths; the rules of the repository do not require their approval until at least the end of step 2a (Part IV, §22, P0-02):
+- **CODEOWNERS** names the reviewers of the protected paths, and a maintainer merges every pull request that touches one; the rules of the repository do not enforce a code owner's approval until at least the end of step 2a (Part IV, §22, P0-02):
   - reference data and tolerances: `tests/reference/**`, `tests/tolerances.toml`;
   - the reference counters: `src/estel/_reference.py`;
   - the STL parity fixtures: `tests/parity/fixtures/**`;
@@ -529,7 +529,7 @@ Both are recorded in every saved result (its run manifest), shown in the release
 
 How the two steps map onto versions:
 
-- **Before 1.0.0** versions are 0.x and nothing is gated by reference values. Pull requests merge when CI passes, except on protected paths (§5.3). The three CODEOWNERS — Erwan Allys (GitHub `Eralys`), Jean-Marc Delouis (`jmdelouis`) and Pablo Richard (`pablo-richard`) — review step 1 as a whole at its end, before the freeze; the independent review of each pull request (§7.3) is an advisory aid throughout.
+- **Before 1.0.0** versions are 0.x and nothing is gated by reference values. Pull requests merge when CI passes, except on protected paths, which a maintainer merges (§5.3). The three CODEOWNERS — Erwan Allys (GitHub `Eralys`), Jean-Marc Delouis (`jmdelouis`) and Pablo Richard (`pablo-richard`) — review step 1 as a whole at its end, before the freeze; the independent review of each pull request (§7.3) is an advisory aid throughout.
 - **1.0.0** is the end of step 1: parity with STL, references signed off by the three CODEOWNERS.
 - **Step 2.** Every entry of step 2, in step 2a as in step 2b, lands on `main` as the new behaviour when it is done, and ships in the next release, a 1.x minor; step 2b ends with 2.0.0. Each release drops the previous defaults at once: no behaviour of STL is kept. A pull request that changes values regenerates the references and bumps `STATISTICS_REFERENCE`, with CODEOWNER approval as every change of reference, and removes the STL parity tests it breaks, a decision its approval records (AGENTS.md, golden rules 1 and 2). So users may see the statistics change in several 1.x releases; step 2a is done when its last entry has shipped (Part III, §19.13).
 

@@ -24,7 +24,7 @@ Tier 0 (GitHub-hosted CPU, ≤ 15 min) on every push and PR. Tier 1 (cluster GPU
 
 ## During step 1 (before 1.0.0)
 
-PRs merge when CI passes. CODEOWNERS names the reviewers of the protected paths; the rules of the repository do not require their approval until at least the end of step 2a (Part I, §5.3). The three CODEOWNERS review step 1 as a whole at its end, from the parity reports and test results of each phase.
+PRs merge when CI passes. CODEOWNERS names the reviewers of the protected paths, and a maintainer merges every pull request that touches one; the rules of the repository do not enforce a code owner's approval until at least the end of step 2a (Part I, §5.3; Part IV, §22, P0-02). The three CODEOWNERS review step 1 as a whole at its end, from the parity reports and test results of each phase.
 
 ## Independent review
 
