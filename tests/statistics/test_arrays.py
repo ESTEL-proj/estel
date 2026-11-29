@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from estel.backend._protocol import Backend
+from estel.backend._protocol import Backend, DType
 from estel.statistics import _arrays
 from estel.statistics._arrays import CACHED_BYTES, constant, device_of
 
@@ -42,7 +42,7 @@ def test_an_equal_table_gives_the_kept_array(backend: Backend) -> None:
 
 
 SAME_BYTES = np.array([1, 2], dtype=np.int32)
-OTHER_KEYS: dict[str, tuple[NDArray[Any], NDArray[Any], str]] = {
+OTHER_KEYS: dict[str, tuple[NDArray[Any], NDArray[Any], DType]] = {
     "content": (TABLE, TABLE + 1, "int32"),
     "shape": (TABLE, TABLE.reshape(3, 2), "int32"),
     "source-dtype": (SAME_BYTES, SAME_BYTES.view(np.float32), "float64"),
@@ -53,23 +53,27 @@ OTHER_KEYS: dict[str, tuple[NDArray[Any], NDArray[Any], str]] = {
 
 @pytest.mark.parametrize("case", OTHER_KEYS.values(), ids=OTHER_KEYS.keys())
 def test_another_key_gives_another_array(
-    case: tuple[NDArray[Any], NDArray[Any], str], backend: Backend
+    case: tuple[NDArray[Any], NDArray[Any], DType], backend: Backend
 ) -> None:
     """Another content, shape or source dtype (the same bytes), or an array whose source or
     conversion exceeds ``CACHED_BYTES``, gives another array, with its own values."""
     first, second, kind = case
     like = backend.asarray(np.zeros(3), "float64")
-    kept = constant(backend, first, like, kind)  # type: ignore[arg-type]
-    other = constant(backend, second, like, kind)  # type: ignore[arg-type]
+    kept = constant(backend, first, like, kind)
+    other = constant(backend, second, like, kind)
     assert other is not kept
     np.testing.assert_array_equal(backend.to_numpy(other), second.astype(kind))
 
 
-def test_another_dtype_or_no_device_gives_another_array(backend: Backend) -> None:
-    """Another target dtype gives another array; a ``like`` that names no device (the
-    backend's default device, which may change) is never kept."""
+def test_another_target_dtype_gives_another_array(backend: Backend) -> None:
+    """The same table converted to another dtype is another array."""
     like = backend.asarray(np.zeros(3), "float64")
     assert constant(backend, TABLE, like, "float64") is not constant(backend, TABLE, like, "int32")
+
+
+def test_a_like_without_a_device_is_never_kept(backend: Backend) -> None:
+    """A ``like`` that names no device (the backend's default device, which may change) gives
+    a new array at every call."""
     on_default = constant(backend, TABLE, None, "int32")
     assert on_default is not constant(backend, TABLE, None, "int32")
     np.testing.assert_array_equal(backend.to_numpy(on_default), TABLE)

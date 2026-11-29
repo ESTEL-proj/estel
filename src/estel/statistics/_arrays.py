@@ -59,7 +59,10 @@ def constant(backend: Backend, array: NDArray[Any], like: Any, dtype: DType | No
     kind: DType = dtype if dtype is not None else "bool"
     source = np.asarray(array)
     device = device_of(like)
-    largest = source.size * max(source.dtype.itemsize, np.dtype(kind).itemsize)
+    try:
+        largest = source.size * max(source.dtype.itemsize, np.dtype(kind).itemsize)
+    except TypeError:  # not a dtype: the backend's message lists those it accepts
+        return backend.asarray(source, kind, device)
     if device is None or source.dtype.kind not in "biufc" or largest > CACHED_BYTES:
         return backend.asarray(source, kind, device)
     try:
