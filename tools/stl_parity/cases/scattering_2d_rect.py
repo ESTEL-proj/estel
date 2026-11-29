@@ -3,10 +3,10 @@ II, §14.2, §14.4; finding P2A-13 of the final review of step 1; maths.md M-DAT
 M-DOWN-MASK, M-MASK, M-BORDER, OP-13).
 
 ``scattering_2d`` and ``statistics_2d`` compare ESTEL with STL on square grids only, where the
-two spatial axes cannot be told apart. A grid of 32 × 64 pixels, the smallest that keeps J = 3 and
+two spatial axes cannot be told apart. A grid of 32 x 64 pixels, the smallest that keeps J = 3 and
 the default L = 4 of the square cases, has two different axes: each downsampling halves each of
-them, the borders are cut on each of them, and a border too large for the coarsest level, 8 × 16
-at J = 3, is reduced from the shorter axis, ⌊(min N − 1)/2⌋, and applied to both (M-BORDER,
+them, the borders are cut on each of them, and a border too large for the coarsest level, 8 x 16
+at J = 3, is reduced from the shorter axis, ⌊(min N - 1)/2⌋, and applied to both (M-BORDER,
 OP-13). Two configurations: periodic, and open with missing values, a seeded scatter and a hole
 that is not centred, so that the masks of M-MASK are downsampled along both axes (M-DOWN-MASK)
 and the border reduction acts too; there, some means of the coarsest level have no valid pixel
