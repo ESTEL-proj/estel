@@ -175,9 +175,10 @@ def _auto(s1: NDArray[Any]) -> NDArray[Any]:
     return np.stack([s1[:, c, c] for c in range(s1.shape[1])], axis=1)
 
 
+@pytest.mark.parametrize("norm", ["none", "self"])
 @pytest.mark.parametrize("a", [2.5, -1.7], ids=["positive", "negative"])
 @pytest.mark.parametrize("case", _cases(Case(1, False, True, "operator", J=2)))
-def test_scaling(case: Case, a: float) -> None:
+def test_scaling(case: Case, a: float, norm: str) -> None:
     """x → a·x. Without normalisation: mean ∝ a; var, S2 and S4 ∝ a²; the auto S1 ∝ |a|;
     S3 ∝ a·|a|. With ``norm="self"``: var, the auto S1, S2 and S4 unchanged, S3 multiplied by
     the sign of a, and mean, which M-NORM does not normalise, ∝ a. The cross S1 is left out
@@ -186,12 +187,12 @@ def test_scaling(case: Case, a: float) -> None:
     scale = abs(a) * float(np.std(fields))
     powers = {"mean": a, "var": a * a, "S1": abs(a), "S2": a * a, "S3": a * abs(a), "S4": a * a}
     normalized = {"mean": a, "var": 1.0, "S1": 1.0, "S2": 1.0, "S3": float(np.sign(a)), "S4": 1.0}
-    for norm, factors in (("none", powers), ("self", normalized)):
-        base = _statistics(case, fields, mask, norm=norm)
-        scaled = _statistics(case, a * fields, mask, norm=norm)
-        expected = {family: factors[family] * base[family] for family in FAMILIES}
-        scaled["S1"], expected["S1"] = _auto(scaled["S1"]), _auto(expected["S1"])
-        _assert_equal(scaled, expected, scale)
+    factors = powers if norm == "none" else normalized
+    base = _statistics(case, fields, mask, norm=norm)
+    scaled = _statistics(case, a * fields, mask, norm=norm)
+    expected = {family: factors[family] * base[family] for family in FAMILIES}
+    scaled["S1"], expected["S1"] = _auto(scaled["S1"]), _auto(expected["S1"])
+    _assert_equal(scaled, expected, scale)
 
 
 @pytest.mark.parametrize(

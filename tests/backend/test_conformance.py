@@ -28,6 +28,7 @@ import numpy as np
 import pytest
 
 from estel.backend._protocol import Backend, DType
+from tests._tolerances import COMPLEX, ROUNDING
 
 # The L0 conformance suite runs in both dtypes in the fast tier (precision against NumPy
 # float64, dtype propagation through every primitive) and on JAX (Part I, §5.4).
@@ -36,8 +37,6 @@ pytestmark = [pytest.mark.dtype, pytest.mark.jax_smoke]
 Array = Any
 NDArray = np.ndarray[Any, Any]
 
-TOLERANCES = {"float32": (1e-4, 1e-6), "float64": (1e-10, 1e-12)}
-COMPLEX_OF: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}
 
 # M-SMOOTH-2D: the smoothing kernel of the downsampling, separable; its 1D factor (M-SMOOTH-1D).
 H_1D = np.array([-0.04853, 0.05664, 0.49189, 0.49189, 0.05664, -0.04853])
@@ -59,7 +58,7 @@ def assert_close(backend: Backend, actual: Array, expected: NDArray, dtype: DTyp
     got = backend.to_numpy(actual)
     expected = np.asarray(expected)
     assert got.shape == expected.shape, f"shape {got.shape}, expected {expected.shape}"
-    rtol, atol = TOLERANCES[dtype]
+    rtol, atol = ROUNDING[dtype]
     finite = np.abs(expected[np.isfinite(expected)])
     scale = max(1.0, float(finite.max())) if finite.size else 1.0
     np.testing.assert_allclose(got, expected, rtol=rtol, atol=atol * scale, equal_nan=True)
@@ -249,7 +248,7 @@ LINEAR_CASES = [
         lambda b, x, dt: b.complex_to_real_pairs(
             b.matmul(
                 b.real_pairs_to_complex(x),
-                _asarray(b, MM_B(dt) * COMPLEX_FACTOR, COMPLEX_OF[dt]),
+                _asarray(b, MM_B(dt) * COMPLEX_FACTOR, COMPLEX[dt]),
             )
         ),
         lambda x, dt: pairs(np.matmul(unpairs(x), MM_B(dt) * COMPLEX_FACTOR)),
@@ -660,7 +659,7 @@ class TestConvAxes:
         assert_close(backend, y, np.zeros(expected), dtype)
 
     def test_rejects_complex(self, backend: Backend, dtype: DType) -> None:
-        z = backend.asarray(np.ones((5, 5), dtype=complex), COMPLEX_OF[dtype])
+        z = backend.asarray(np.ones((5, 5), dtype=complex), COMPLEX[dtype])
         k = backend.asarray(np.ones((3, 3)), dtype)
         with pytest.raises(TypeError, match="one call for each"):
             backend.conv_axes(z, k, [0, 1])
@@ -705,7 +704,7 @@ class TestMatmul:
         """Σ_k a[..., p, k] b[..., k, q], without conjugation; batch axes of length 1 broadcast."""
         a = draw((2, 1, 3, 4), dtype, 31) + 1j * draw((2, 1, 3, 4), dtype, 32)
         b = draw((5, 4, 2), dtype, 33) - 1j * draw((5, 4, 2), dtype, 34)
-        cdt = COMPLEX_OF[dtype]
+        cdt = COMPLEX[dtype]
         y = backend.matmul(backend.asarray(a, cdt), backend.asarray(b, cdt))
         expected = np.matmul(a, b)
         assert expected.shape == (2, 5, 3, 2)
@@ -714,7 +713,7 @@ class TestMatmul:
     def test_rejects_mixed_dtypes_and_integers(self, backend: Backend, dtype: DType) -> None:
         a = backend.asarray(np.ones((2, 3)), dtype)
         with pytest.raises(TypeError, match="share one dtype"):
-            backend.matmul(a, backend.asarray(np.ones((3, 2)), COMPLEX_OF[dtype]))
+            backend.matmul(a, backend.asarray(np.ones((3, 2)), COMPLEX[dtype]))
         with pytest.raises(TypeError, match="floating array"):
             backend.matmul(a, backend.asarray(np.ones((3, 2), dtype=np.int64), "int64"))
 
@@ -854,7 +853,7 @@ class TestSparse:
         np.testing.assert_array_equal(read, v.astype(dtype))
 
     def test_scatter_complex_fill(self, backend: Backend, dtype: DType) -> None:
-        cdtype = COMPLEX_OF[dtype]
+        cdtype = COMPLEX[dtype]
         v = np.array([1 + 2j, 3 - 1j])
         grid = backend.to_numpy(
             backend.scatter_to_grid(
@@ -896,7 +895,7 @@ class TestSparse:
 
 class TestComplexPairs:
     def test_dtypes_and_values(self, backend: Backend, dtype: DType) -> None:
-        cdtype = COMPLEX_OF[dtype]
+        cdtype = COMPLEX[dtype]
         z = unpairs(draw((3, 2, 2), dtype, 15))
         r = backend.complex_to_real_pairs(backend.asarray(z, cdtype))
         assert backend.to_numpy(r).dtype == np.dtype(dtype)
@@ -906,7 +905,7 @@ class TestComplexPairs:
         np.testing.assert_array_equal(back, z.astype(cdtype))
 
     def test_rejects(self, backend: Backend, dtype: DType) -> None:
-        cdtype = COMPLEX_OF[dtype]
+        cdtype = COMPLEX[dtype]
         with pytest.raises(TypeError, match="complex64 or complex128"):
             backend.complex_to_real_pairs(backend.asarray(np.ones(3), dtype))
         with pytest.raises(TypeError, match="one call for each"):
@@ -960,7 +959,7 @@ class TestDifferentiation:
 
     def test_rejects_complex_and_non_scalar(self, backend: Backend, dtype: DType) -> None:
         xp = backend.xp
-        cdtype = COMPLEX_OF[dtype]
+        cdtype = COMPLEX[dtype]
         z = backend.asarray(np.ones(3, dtype=complex), cdtype)
         x = backend.asarray(np.ones(3), dtype)
         with pytest.raises(TypeError):
@@ -1096,7 +1095,7 @@ class TestLbfgs:
         )
         a, b = rounded(A_LSQ, dtype), rounded(B_LSQ, dtype)
         solution = np.linalg.lstsq(a, b, rcond=None)[0]
-        rtol = TOLERANCES[dtype][0]
+        rtol = ROUNDING[dtype][0]
         np.testing.assert_allclose(
             backend.to_numpy(result.x), solution, rtol=100 * rtol, atol=100 * rtol
         )  # an optimum is reached to √ε of the loss: rtol of §5.2 times the condition number
@@ -1198,7 +1197,7 @@ class TestLbfgs:
         with pytest.raises(TypeError):
             backend.lbfgs(
                 fun,
-                backend.asarray(np.zeros(5), COMPLEX_OF[dtype]),
+                backend.asarray(np.zeros(5), COMPLEX[dtype]),
                 max_iter=5,
                 history_size=5,
                 **common,

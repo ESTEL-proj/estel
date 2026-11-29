@@ -20,10 +20,12 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from estel import Data, Data1D, Data2D, STOperator, STStatistics, _config
+import estel
+from estel import Data, Data1D, Data2D, STOperator, STOperatorTensorProd, STStatistics, _config
 from estel._spec import cartesian as spec
 from estel.backend._protocol import Backend, DType
 from estel.scattering._plan import STPlanSingleDomain, channel_pairs
+from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN", "M-MEAN")
 FAMILIES = ("S1", "S2", "S3", "S4")
@@ -216,20 +218,32 @@ def test_apply_is_pure_and_batch_elements_are_independent(backend: Backend, dtyp
         np.testing.assert_allclose(single[key][0], value[1], rtol=rtol, atol=rtol, err_msg=key)
 
 
+@pytest.mark.dtype
 @pytest.mark.parametrize("cls", [Data2D, Data1D])
-def test_standardize_is_on_by_default(cls: type[Data2D] | type[Data1D], dtype: str) -> None:
-    """``standardize=True`` by default (OP-120): ``mean`` 0 and ``var`` 1 up to rounding
-    (M-ORDER), and the moments removed kept with the statistics."""
+def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dtype: str) -> None:
+    """The default path, ``STOperator(data, J)``: ``standardize=True`` (OP-120) and, on 2D data,
+    the power spectrum (task T4.1), against the oracle with the same defaults (M-ORDER, M-STD,
+    M-PS-2D), in both dtypes: every family, ``PS`` included, and the moments removed,
+    ``mean_pre_std`` and ``std_pre_std``. Tolerances of Part I, §5.2 (``tests/_tolerances.py``),
+    ``atol`` relative to the largest value; ``mean``, zero in theory, with the scale of the
+    standardised data, 1."""
     field = 3.0 + 2.0 * _field((1, 2) + (32,) * cls.ndim)
     data = cls(field, pbc=True)
     operator = STOperator(data, 2)
     assert operator.standardize
-    values = _numpy(operator.apply(data, norm="none"))
-    rtol = 1e-5 if dtype == "float32" else 1e-12
-    np.testing.assert_allclose(values["mean"], 0.0, atol=10 * rtol)
-    np.testing.assert_allclose(values["var"], 1.0, rtol=10 * rtol)
-    axes = tuple(range(2, field.ndim))
-    np.testing.assert_allclose(values["mean_pre_std"], field.mean(axis=axes), rtol=rtol)
+    stats = operator.apply(data, norm="none")
+    values = _numpy(stats)
+    ps = cls is Data2D
+    if ps:
+        values["PS"] = np.asarray(stats.full_grid("PS"))
+    assert ("PS" in stats._layout.names) is ps
+    oracle = spec.spec_apply(field, cls.ndim, True, None, 2, operator.L, norm="none", compute_PS=ps)
+    rtol, atol = ROUNDING[dtype]
+    np.testing.assert_allclose(values.pop("mean"), oracle["mean"], rtol=rtol, atol=atol)
+    for key, value in values.items():
+        expected = np.asarray(oracle[key])
+        scale = float(np.nanmax(np.abs(expected)))
+        np.testing.assert_allclose(value, expected, rtol=rtol, atol=atol * scale, err_msg=key)
 
 
 def test_a_constant_map_has_nan_statistics_when_standardized() -> None:
@@ -294,38 +308,83 @@ def test_gradients_are_finite_with_missing_values(
     direction = backend.asarray(np.where(mask, 0.0, 1.0) * np.ones(data.shape), dtype)
     hessian_v = backend.to_numpy(backend.hvp(loss, data.array, direction))
     assert np.isfinite(hessian_v).all()
+    np.testing.assert_array_equal(hessian_v[..., mask], 0.0)
 
 
 # ---------------------------------------------------------------------- errors
 
 
-def test_the_normalisation_is_chosen_at_apply() -> None:
+def _built() -> STOperator:
+    return _operator(Data2D(_field((16, 16)), pbc=True), 2)
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (lambda: STOperator(_field((16, 16)), 2), "STOperator takes a Data object"),
+        (lambda: STOperator.from_statistics(_field((4,))), "STOperator.from_statistics takes"),
+        (
+            lambda: STOperatorTensorProd.from_statistics(_field((4,))),
+            "STOperatorTensorProd.from_statistics takes",
+        ),
+        (
+            lambda: estel.functional.scattering(
+                Data2D(_field((16, 16)), pbc=True), _built().filters, _built().plan
+            ),
+            "the plan and the filters of a scattering operator",
+        ),
+    ],
+    ids=["constructor", "from_statistics", "from_statistics tensor product", "functional"],
+)
+def test_what_is_not_data_plan_or_statistics_is_refused(
+    call: Callable[[], Any], message: str
+) -> None:
+    """Each entry point says what it takes when given something else: the constructor a Data
+    object, ``from_statistics`` statistics, ``functional.scattering`` the plan and the filters of
+    an operator, here swapped."""
+    with pytest.raises(TypeError, match=message):
+        call()
+
+
+@pytest.mark.parametrize(
+    "option", [{"norm": "self"}, {"ref_batch_mean": True}], ids=["norm", "ref_batch_mean"]
+)
+def test_the_normalisation_is_chosen_at_apply(option: dict[str, Any]) -> None:
     """``norm`` and ``ref_batch_mean`` are arguments of ``apply``, not of the constructor (task
     T2.19); the errors of ``apply`` are tested with the valid cases, in
     ``tests/statistics/test_statistics.py``."""
     data = Data2D(_field((16, 16)), pbc=True)
-    for option in ({"norm": "self"}, {"ref_batch_mean": True}):
-        with pytest.raises(TypeError, match="unexpected keyword"):
-            STOperator(data, 2, compute_PS=False, **option)
+    with pytest.raises(TypeError, match="unexpected keyword"):
+        STOperator(data, 2, compute_PS=False, **option)
     assert "norm" not in repr(_operator(data, 2))
 
 
 def test_compute_ps() -> None:
-    """The spectrum is computed by default on 2D data (task T4.1), and only with it do its
-    options act (decisions on #148)."""
+    """The spectrum is computed by default on 2D data (task T4.1), and not on 1D data (LF23)."""
     data = Data2D(_field((16, 16)), pbc=True)
     stats = STOperator(data, 2).apply(data, norm="none")
     assert stats._layout.names[-1] == "PS"
     plain = STOperator(data, 2, compute_PS=False).apply(data, norm="none")
     assert "PS" not in plain._layout.names
-    for option in ({"n_bins": 5}, {"Jmin": 1}, {"spectrum_method": "fft"}):
-        with pytest.raises(ValueError, match=r"act only on the power spectrum"):
-            STOperator(data, 2, compute_PS=False, **option)
-        with pytest.raises(ValueError, match=r"act only on the power spectrum"):
-            STOperator(Data1D(_field((32,)), pbc=True), 2, **option)
     with pytest.raises(ValueError, match="LF23"):
         STOperator(Data1D(_field((32,)), pbc=True), 2, compute_PS=True)
     STOperator(Data1D(_field((32,)), pbc=True), 2, compute_PS=False)
+
+
+@pytest.mark.parametrize("cls", [Data2D, Data1D])
+@pytest.mark.parametrize(
+    "option",
+    [{"n_bins": 5}, {"Jmin": 1}, {"spectrum_method": "fft"}],
+    ids=["n_bins", "Jmin", "spectrum_method"],
+)
+def test_the_options_of_the_spectrum_need_the_spectrum(
+    cls: type[Data2D] | type[Data1D], option: dict[str, Any]
+) -> None:
+    """The options of the spectrum act only with it (decisions on #148): refused without it, on
+    2D data with ``compute_PS=False``, on 1D data, which have none, by default."""
+    data = cls(_field((16,) * cls.ndim), pbc=True)
+    with pytest.raises(ValueError, match=r"act only on the power spectrum"):
+        STOperator(data, 2, **({"compute_PS": False} if cls is Data2D else {}), **option)
 
 
 def test_defaults_follow_m_def() -> None:
@@ -339,17 +398,25 @@ def test_defaults_follow_m_def() -> None:
         _operator(Data1D(_field((32,)), pbc=True), 2, L=3)
 
 
+@pytest.mark.parametrize(
+    "other",
+    [
+        lambda: Data2D(_field((2, 16, 16)), pbc=False),
+        lambda: Data2D(_field((2, 32, 32)), pbc=True),
+        lambda: Data2D(_field((2, 16, 16)), mask=_hole(16, 2), pbc=True),
+        lambda: Data1D(_field((2, 16)), pbc=True),
+    ],
+    ids=["pbc", "size", "mask", "geometry"],
+)
+def test_apply_refuses_data_of_another_plan(other: Callable[[], Data]) -> None:
+    operator = _operator(Data2D(_field((2, 16, 16)), pbc=True), 2)
+    with pytest.raises(ValueError, match="build a new STOperator"):
+        operator.apply(other(), norm="none")
+
+
 def test_apply_refuses_other_data(dtype: str) -> None:
     data = Data2D(_field((2, 16, 16)), pbc=True)
     operator = _operator(data, 2)
-    for other in (
-        Data2D(_field((2, 16, 16)), pbc=False),
-        Data2D(_field((2, 32, 32)), pbc=True),
-        Data2D(_field((2, 16, 16)), mask=_hole(16, 2), pbc=True),
-        Data1D(_field((2, 16)), pbc=True),
-    ):
-        with pytest.raises(ValueError, match="build a new STOperator"):
-            operator.apply(other, norm="none")
     with pytest.raises(TypeError, match="Data object"):
         operator.apply(_field((2, 16, 16)), norm="none")  # type: ignore[arg-type]
     other_dtype = "float64" if dtype == "float32" else "float32"

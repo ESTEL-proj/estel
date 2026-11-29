@@ -14,6 +14,8 @@ import estel
 from estel import Data, Data1D, Data2D
 from estel._config import default_dtype
 from estel.backend._protocol import Backend, DType
+from estel.data._base import geometry_class
+from tests._tolerances import COMPLEX
 
 
 def _np(backend: Backend, x: Any) -> np.ndarray:
@@ -96,9 +98,8 @@ def test_backend_arrays_keep_their_dtype(backend: Backend, dtype: DType) -> None
 def test_complex_data_are_rejected(backend: Backend, dtype: DType) -> None:
     with pytest.raises(TypeError, match="real"):
         Data2D(np.ones((4, 4), dtype=complex), pbc=True)
-    complex_dtype: DType = "complex64" if dtype == "float32" else "complex128"
     with pytest.raises(TypeError, match="float32 or float64"):
-        Data2D(backend.asarray(np.ones((4, 4)), complex_dtype), pbc=True)
+        Data2D(backend.asarray(np.ones((4, 4)), COMPLEX[dtype]), pbc=True)
 
 
 def test_none_and_strings_are_rejected() -> None:
@@ -118,7 +119,7 @@ def test_pbc_must_be_an_explicit_boolean(pbc: Any) -> None:
 
 
 def test_pbc_has_no_default() -> None:
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="keyword-only argument: 'pbc'"):
         Data2D(np.zeros((4, 4)))  # type: ignore[call-arg]
 
 
@@ -131,6 +132,13 @@ def test_pbc_is_stored_as_a_bool(pbc: Any) -> None:
 def test_the_mother_class_has_no_geometry() -> None:
     with pytest.raises(TypeError, match=r"Data1D or estel\.Data2D"):
         Data(np.zeros((4, 4)), pbc=True)
+
+
+def test_an_unknown_geometry_name_is_refused() -> None:
+    """A file naming a geometry no Data subclass declares (``STStatistics.load``) is refused,
+    with the names known."""
+    with pytest.raises(ValueError, match=r"geometry '3d'; known geometries: .*'2d'"):
+        geometry_class("3d")
 
 
 # ---------------------------------------------------------------------- masks
@@ -215,7 +223,7 @@ def test_data_are_immutable() -> None:
         data.pbc = False  # type: ignore[misc]
     with pytest.raises(AttributeError, match="immutable"):
         data._array = None
-    with pytest.raises(AttributeError):
+    with pytest.raises(AttributeError, match="immutable: its attributes stay set"):
         del data._pbc
 
 
@@ -241,15 +249,20 @@ def test_with_array_checks_shape_and_backend(backend: Backend, dtype: DType) -> 
         data.with_array(np.zeros((1, 1, 4, 4)))
 
 
-def test_copy(backend: Backend) -> None:
-    data = Data2D(_field((2, 4, 4)), pbc=True)
-    copied = data.copy()
+@pytest.mark.parametrize("empty", [False, True], ids=["copy", "empty"])
+def test_copy_keeps_the_mask_and_pbc(backend: Backend, empty: bool) -> None:
+    """``copy()`` copies the array and ``copy(empty=True)`` fills it with zeros; both keep the
+    mask and ``pbc`` of the data, here masked and not periodic."""
+    mask = np.zeros((4, 4), dtype=bool)
+    mask[1, 2] = True
+    data = Data2D(_field((2, 4, 4)), mask=mask, pbc=False)
+    copied = data.copy(empty=empty)
     assert copied.array is not data.array
-    np.testing.assert_array_equal(_np(backend, copied.array), _np(backend, data.array))
-    empty = data.copy(empty=True)
-    assert empty.shape == data.shape
-    np.testing.assert_array_equal(_np(backend, empty.array), 0.0)
-    assert (copied.pbc, copied.mask) == (data.pbc, data.mask)
+    expected = np.zeros(data.shape) if empty else _np(backend, data.array)
+    np.testing.assert_array_equal(_np(backend, copied.array), expected)
+    assert copied.pbc is False
+    assert copied.mask is not None
+    np.testing.assert_array_equal(copied.mask, mask)
 
 
 # ---------------------------------------------------------------------- slicing
@@ -276,10 +289,22 @@ def test_getitem_keeps_the_metadata() -> None:
     assert item.pbc is False
 
 
-@pytest.mark.parametrize("key", [(0, 0, 0), Ellipsis, [0, 1], 1.5, True])
-def test_getitem_refuses_spatial_and_fancy_indexing(key: Any) -> None:
+@pytest.mark.parametrize(
+    ("key", "message"),
+    [
+        ((0, 0, 0), r"selects batch elements and channels only: use data\[b\]"),
+        (Ellipsis, "select batch elements and channels with ints or slices"),
+        ([0, 1], "select batch elements and channels with ints or slices"),
+        (1.5, "select batch elements and channels with ints or slices"),
+        (True, "select batch elements and channels with ints or slices"),
+    ],
+    ids=["spatial", "ellipsis", "list", "float", "bool"],
+)
+def test_getitem_refuses_spatial_and_fancy_indexing(key: Any, message: str) -> None:
+    """A third index would select spatial pixels, which the mask forbids; each other key is
+    refused by the axis it indexes."""
     data = Data2D(_field((3, 2, 4, 4)), pbc=True)
-    with pytest.raises(IndexError):
+    with pytest.raises(IndexError, match=message):
         data[key]
 
 

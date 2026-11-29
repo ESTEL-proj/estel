@@ -27,6 +27,7 @@ from estel.data import _healpix
 from estel.functional import _scattering
 from estel.io import _schema
 from estel.wavelets import _operator_healpix
+from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-DATA-HEALPIX", "M-DEF-HEALPIX", "M-MEAN")
 DISC = np.arange(40, 150)
@@ -188,12 +189,10 @@ def test_statistics_go_through_a_file_and_back_to_their_operator(tmp_path: Path)
         rebuilt.apply(other)
 
 
-# Batches against one batch: the starting values of Part I, §5.2 (docs/agents/testing.md),
-# (rtol, atol) with atol relative to the largest value, as the conformance suite of the backends
-# uses them; tests/tolerances.toml does not exist yet (T8.1). The gradient sums the contributions
-# of each row in another order, and on JAX the compiled program of the batches may order the sums
-# of a row differently: rounding only. On PyTorch the statistics are equal bit for bit.
-ROUNDING = {"float32": (1e-4, 1e-6), "float64": (1e-10, 1e-12)}
+# Batches against one batch: the starting values of Part I, §5.2 (``tests/_tolerances.py``).
+# The gradient sums the contributions of each row in another order, and on JAX the compiled
+# program of the batches may order the sums of a row differently: rounding only. On PyTorch the
+# statistics are equal bit for bit.
 
 
 def test_stencils_gathered_by_batches_equal_one_batch(
