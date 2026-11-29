@@ -113,8 +113,9 @@ def reference_of(ref: object, norm: str) -> _NormReference | None:
 
 
 def held_reference(ref: object) -> _NormReference:
-    """The reference held by ``ref``, statistics computed with ``norm="self"``: the one place
-    where the reference of statistics, optional on ``STStatistics``, is narrowed."""
+    """The reference held by ``ref``, statistics computed with ``norm="self"``, narrowed from
+    the optional reference of ``STStatistics``: for statistics a user passes as a reference, and
+    for those the syntheses compute with ``norm="self"``."""
     if not isinstance(ref, STStatistics):
         raise TypeError(
             f'ref: pass STStatistics computed with norm="self", got {type(ref).__name__}.'

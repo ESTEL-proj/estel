@@ -354,7 +354,7 @@ def _maps_setup(
     )
     target_op = STOperator(target_data, J, standardize=False, **spectrum)
     target_stats = target_op.apply(target_data, norm="self", ref_batch_mean=mean_field)
-    reference = held_reference(target_stats)
+    reference = held_reference(target_stats)  # norm="self" holds one: never raises here
     running_op = (
         target_op
         if _fits(target_op, running)
