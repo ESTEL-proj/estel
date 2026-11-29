@@ -65,14 +65,15 @@ from ._loop import (
     _divide_level,
     compact_buffer,
     field_moments,
-    first_layer_means,
+    first_layer_floats,
+    first_layer_sums,
     gram_chunk_sums,
     gram_sums,
 )
 from ._tensor_prod import LoopTensorProd, ScaleTensorProd
 
 if TYPE_CHECKING:
-    from ._plan import STPlanTensorProd
+    from ._plan import ChannelPairs, STPlanTensorProd
 
 # ---------------------------------------------------------------------- the loop
 
@@ -112,7 +113,7 @@ def values_tensor_prod(
             w = xp.astype(centred, _complex_of(backend, w))
         u = modulus(w)
         window = None if info.window is None else tuple(slice(a, b) for a, b in info.window)
-        floats = first_layer_means(
+        floats = _first_layer_means(
             backend, w, u, window, info.denominator, plan.pairs, info.pairs, info.orientations, axes
         )
         s12 = {name: [*s12[name], floats[name]] for name in s12}
@@ -126,13 +127,15 @@ def values_tensor_prod(
     for j3, cross, gram in _second_layer_grams(backend, wavelets, plan, moduli, band, filters):
         second = loop.second(j3)
         rows = GramRows(
-            second.s3_rows,
-            filters.s3_denominators[j3],
-            filters.s4_rows[j3],
-            filters.s4_denominators[j3],
+            s3_rows=second.s3_rows,
+            s3_taken=filters.s3_rows[j3],
+            s3_denominators=filters.s3_denominators[j3],
+            s4_corners=filters.s4_corners[j3],
+            s4_offsets=filters.s4_offsets[j3],
+            s4_denominators=filters.s4_denominators[j3],
         )
         n_arms = len(second.arms)
-        sums = gram_chunk_sums(backend, cross, gram, rows, plan.L, n_arms, plan.n_channels, False)
+        sums = gram_chunk_sums(backend, cross, gram, rows, plan.L, n_arms, plan.n_channels)
         for item, value in zip(sums, _divide_level(backend, sums, _loop._global_sum), strict=True):
             s34 = {**s34, item.family: [*s34[item.family], value]}
 
@@ -187,6 +190,33 @@ def _first_layer(
         return out
 
     return stage(0, (), (0,) * n_blocks, x)
+
+
+def _first_layer_means(
+    backend: Backend,
+    w: Any,
+    u: Any,
+    weights: Any,
+    denominator: float,
+    channels: ChannelPairs,
+    pairs: tuple[tuple[int, int], ...],
+    orientations: tuple[int, ...],
+    axes: tuple[int, ...],
+) -> dict[str, Any]:
+    """The divided S1 and S2 means of one scale of a tensor product, as the floats of their
+    segments (``_loop.first_layer_sums``, one ``_loop._global_sum``, then
+    ``_loop.first_layer_floats``). ``w`` and ``u`` are W_j x and its modulus, ``(Nb,
+    *orientations reversed, Nc, *spatial)``, one orientation axis per block in reverse block
+    order (``orientations`` in C order); ``weights`` the window of the means."""
+    n_o = math.prod(orientations)
+    spatial = tuple(int(n) for n in w.shape[len(w.shape) - len(axes) :])
+    shape = (int(w.shape[0]), n_o, channels.n_channels, *spatial)
+    xp = backend.xp
+    pending = first_layer_sums(
+        xp.reshape(w, shape), xp.reshape(u, shape), weights, denominator, channels, axes
+    )
+    divided = _divide_level(backend, pending, _loop._global_sum)
+    return first_layer_floats(backend, divided, channels, pairs, orientations)
 
 
 # ---------------------------------------------------------------------- second layer

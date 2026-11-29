@@ -237,9 +237,11 @@ def _second_layer(
         with_s4,
     )
     rows = GramRows(
-        gather_single_domain(plan).s3_rows[j3],
-        filters.s3_denominators[j3],
-        filters.s4_rows[j3],
-        filters.s4_denominators[j3],
+        s3_rows=gather_single_domain(plan).s3_rows[j3],
+        s3_taken=None,
+        s3_denominators=filters.s3_denominators[j3],
+        s4_corners=filters.s4_corners[j3],
+        s4_offsets=filters.s4_offsets[j3],
+        s4_denominators=filters.s4_denominators[j3],
     )
-    return gram_chunk_sums(backend, cross, gram, rows, (L,), n_arms, n_channels, True)
+    return gram_chunk_sums(backend, cross, gram, rows, (L,), n_arms, n_channels)

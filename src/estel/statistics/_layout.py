@@ -30,8 +30,10 @@ with the number of chunks and of orientations, never with the number of coeffici
 
 * :func:`gather_single_domain` and :func:`gather_tensor_prod`: from the sums of the scattering
   loops to the buffer of their layout: the rows of the Gram products of each scale j3 that are
-  the chunks of its S3 and S4 segments, one ``take`` per family and scale, and the packing of
-  the dense S4 chunks into their floats (:func:`pack`);
+  the chunks of its S3 and S4 segments (read by ``scattering._loop.gram_chunk_sums``: S4 by one
+  ``take`` per scale, S3 by one slice per arm for single-domain data and by one ``take`` per
+  scale for tensor products), and the packing of the dense S4 chunks into their floats
+  (:func:`pack`);
 * :class:`FloatMap`: from one buffer to another, family by family: a copy, or the chunks of a
   family read as dense arrays ``(Nb, n_chunks, n_orientations, 2)`` (re, im; :func:`unpack`),
   gathered or combined across chunks, transformed on their orientations, and written back

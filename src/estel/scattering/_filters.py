@@ -32,6 +32,7 @@ from ..spectra._estimators import SpectrumEstimatorFilters2D, build_spectrum_fil
 from ..statistics._layout import ChunkTables, gather_single_domain, gather_tensor_prod
 from ..wavelets._operator import MeanWeights, WaveletFilters
 from ..wavelets._operator_tensor_prod import build_wavelet_filters_tensor_prod
+from ._loop import gram_corners
 from ._tensor_prod import ScaleTensorProd
 
 if TYPE_CHECKING:
@@ -65,8 +66,11 @@ class _FilterFieldsSingleDomain(NamedTuple):
     """Per scale j3 of ``plan.second_layer``, the denominators of the chunks of its S3
     segment, in the order of the buffer, in the operator's dtype (their rows, static, are read
     from ``statistics._layout.gather_single_domain``; Part III, §19.3, §19.9; task T3.7)."""
-    s4_rows: Mapping[int, Any]
-    """Per j3, the rows of its S4 Gram product that are the chunks of its segment (int32)."""
+    s4_corners: Mapping[int, Any]
+    """Per j3, the corners of the chunks of its S4 segment in its Gram product, and
+    :attr:`s4_offsets` the offsets of their orientations (int32; ``scattering._loop.gram_corners``,
+    from the rows of ``statistics._layout.gather_single_domain``)."""
+    s4_offsets: Mapping[int, Any]
     s4_denominators: Mapping[int, Any]
     """Per j3, their denominators."""
     s4_pack: ChunkTables
@@ -148,6 +152,10 @@ def build_filters_single_domain(
         return backend.asarray(np.asarray(a).astype(np.int32), "int32", device)
 
     gather = gather_single_domain(plan)
+    corners = {
+        j3: gram_corners(rows, (plan.L,), len(plan.second_layer[j3].arms), plan.n_channels)
+        for j3, rows in gather.s4_rows.items()
+    }
     return STFiltersSingleDomain(
         wavelets=plan.wavelets._build_filters(backend_name, dtype, device, tables),
         valid=None if plan.mask is None else boolean(~plan.mask),
@@ -158,7 +166,8 @@ def build_filters_single_domain(
             for j3, maps in plan.second_layer.items()
         },
         s3_denominators={j3: real(d) for j3, d in gather.s3_denominators.items()},
-        s4_rows={j3: index(rows) for j3, rows in gather.s4_rows.items()},
+        s4_corners={j3: index(corners[j3][0]) for j3 in corners},
+        s4_offsets={j3: index(corners[j3][1]) for j3 in corners},
         s4_denominators={j3: real(d) for j3, d in gather.s4_denominators.items()},
         s4_pack=(index(gather.s4.within), index(gather.s4.kinds), index(gather.s4.starts)),
         spectrum=None
@@ -180,10 +189,15 @@ class _FilterFieldsTensorProd(NamedTuple):
     ``(n_arms, *shape of the block)``, or ``None`` (``SecondLayerScale.arm_crops``)."""
     band_crops: dict[ScaleTensorProd, tuple[Any, ...]]
     """Per wavelet scale j3, per block, the crop of the band map, or ``None``."""
+    s3_rows: dict[ScaleTensorProd, Any]
+    """Per j3, the rows of the S3 sums that are the chunks of its segment (int32)."""
     s3_denominators: dict[ScaleTensorProd, Any]
-    """Per j3, the denominators of the chunks of its S3 segment, in the operator's dtype (their
-    rows, static, are read from the plan: ``SecondLayerScale.s3_rows``)."""
-    s4_rows: dict[ScaleTensorProd, Any]
+    """Per j3, their denominators, in the operator's dtype."""
+    s4_corners: dict[ScaleTensorProd, Any]
+    """Per j3, the corners of the chunks of its S4 segment in its Gram product, and
+    :attr:`s4_offsets` the offsets of their orientations (int32;
+    ``scattering._loop.gram_corners``, from ``SecondLayerScale.s4_rows``)."""
+    s4_offsets: dict[ScaleTensorProd, Any]
     s4_denominators: dict[ScaleTensorProd, Any]
     s4_pack: ChunkTables
     """The tables of the packing of S4 into its floats (``statistics._layout.pack``)."""
@@ -220,13 +234,18 @@ def build_filters_tensor_prod(
         return backend.asarray(np.asarray(a).astype(np.int32), "int32", device)
 
     second = loop.second_layer
+    corners = {
+        s.j3: gram_corners(s.s4_rows, tuple(plan.L), len(s.arms), plan.n_channels) for s in second
+    }
     pack = gather_tensor_prod(plan)
     return STFiltersTensorProd(
         wavelets=build_wavelet_filters_tensor_prod(plan.wavelets, backend_name, dtype, device),
         arm_crops={s.j3: tuple(real(c) for c in s.arm_crops) for s in second},
         band_crops={s.j3: tuple(real(c) for c in s.band_crops) for s in second},
+        s3_rows={s.j3: index(s.s3_rows) for s in second},
         s3_denominators={s.j3: real(s.s3_denominators) for s in second},
-        s4_rows={s.j3: index(s.s4_rows) for s in second},
+        s4_corners={s.j3: index(corners[s.j3][0]) for s in second},
+        s4_offsets={s.j3: index(corners[s.j3][1]) for s in second},
         s4_denominators={s.j3: real(s.s4_denominators) for s in second},
         s4_pack=(index(pack.within), index(pack.kinds), index(pack.starts)),
     )
