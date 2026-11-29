@@ -17,11 +17,25 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar, cast
+from typing import Any, Generic, Protocol, TypeVar
 
 import numpy as np
 
-A = TypeVar("A")
+
+class _Array(Protocol):
+    """What these checks read of an array of any backend."""
+
+    @property
+    def dtype(self) -> object: ...
+
+    @property
+    def ndim(self) -> int: ...
+
+    @property
+    def shape(self) -> Sequence[int]: ...
+
+
+A = TypeVar("A", bound=_Array)
 
 # NumPy dtype kinds, from narrowest to widest: asarray may widen the kind, never narrow it.
 KIND_RANK = {"b": 0, "u": 1, "i": 1, "f": 2, "c": 3}
@@ -38,11 +52,11 @@ class ArrayChecks(Generic[A]):
 
     array_type: type[A]
     type_name: str
-    real_dtypes: tuple[Any, ...]
-    complex_dtypes: tuple[Any, ...]
-    index_dtypes: tuple[Any, ...]
+    real_dtypes: tuple[object, ...]
+    complex_dtypes: tuple[object, ...]
+    index_dtypes: tuple[object, ...]
 
-    def array(self, x: Any, what: str) -> A:
+    def array(self, x: object, what: str) -> A:
         if not isinstance(x, self.array_type):
             raise TypeError(
                 f"{what} must be a {self.type_name}, got {type(x).__name__}. Convert NumPy "
@@ -50,8 +64,8 @@ class ArrayChecks(Generic[A]):
             )
         return x
 
-    def real(self, value: Any, what: str) -> A:
-        x: Any = self.array(value, what)
+    def real(self, value: object, what: str) -> A:
+        x = self.array(value, what)
         if x.dtype in self.complex_dtypes:
             raise TypeError(
                 f"{what} is {x.dtype}, but this primitive takes real floating arrays. Split "
@@ -60,45 +74,45 @@ class ArrayChecks(Generic[A]):
             )
         if x.dtype not in self.real_dtypes:
             raise TypeError(f"{what} is {x.dtype}: pass a float32 or float64 array.")
-        return cast(A, x)
+        return x
 
-    def floating(self, value: Any, what: str) -> A:
-        x: Any = self.array(value, what)
+    def floating(self, value: object, what: str) -> A:
+        x = self.array(value, what)
         if x.dtype not in self.real_dtypes + self.complex_dtypes:
             raise TypeError(
                 f"{what} is {x.dtype}: pass a floating array (float32, float64, complex64 or "
                 "complex128)."
             )
-        return cast(A, x)
+        return x
 
-    def index(self, value: Any, what: str) -> A:
-        x: Any = self.array(value, what)
+    def index(self, value: object, what: str) -> A:
+        x = self.array(value, what)
         if x.dtype not in self.index_dtypes:
             raise TypeError(f"{what} is {x.dtype}: index arrays must be int32 or int64.")
-        return cast(A, x)
+        return x
 
-    def complex_to_real_pairs(self, value: Any) -> A:
-        z: Any = self.array(value, "z")
+    def complex_to_real_pairs(self, value: object) -> A:
+        z = self.array(value, "z")
         if z.dtype not in self.complex_dtypes:
             raise TypeError(f"z is {z.dtype}: complex_to_real_pairs takes complex64 or complex128.")
-        return cast(A, z)
+        return z
 
     # ------------------------------------------------------------ differentiation
 
-    def real_primals(self, arrays: Sequence[Any], what: str) -> None:
+    def real_primals(self, arrays: Sequence[object], what: str) -> None:
         named = [(f"{what}[{i}]", self.real(a, f"{what}[{i}]")) for i, a in enumerate(arrays)]
         if named:
             same_dtype(*named)
 
-    def real_output(self, fn: Callable[..., Any]) -> Callable[..., Any]:
-        def checked(*args: Any) -> Any:
+    def real_output(self, fn: Callable[..., Any]) -> Callable[..., A]:
+        def checked(*args: Any) -> A:
             return self.real(fn(*args), "the output of fn")
 
         return checked
 
-    def real_scalar(self, fn: Callable[..., Any]) -> Callable[..., Any]:
-        def checked(*args: Any) -> Any:
-            value: Any = self.real(fn(*args), "the value of fn")
+    def real_scalar(self, fn: Callable[..., Any]) -> Callable[..., A]:
+        def checked(*args: Any) -> A:
+            value = self.real(fn(*args), "the value of fn")
             if value.ndim != 0:
                 raise ValueError(
                     f"fn returns shape {tuple(value.shape)}; it must return a 0-d real array. "
@@ -109,7 +123,7 @@ class ArrayChecks(Generic[A]):
         return checked
 
 
-def same_dtype(*named: tuple[str, Any]) -> None:
+def same_dtype(*named: tuple[str, _Array]) -> None:
     dtypes = {x.dtype for _, x in named}
     if len(dtypes) > 1:
         detail = ", ".join(f"{name} is {x.dtype}" for name, x in named)
