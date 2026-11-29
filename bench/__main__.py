@@ -54,8 +54,14 @@ TIMEOUT_SECONDS = 45 * 60
 # (T6.1), this comparison is what validates the gradients of an optimisation.
 MAIN_GRADIENT_RTOL = 1e-4
 MAIN_REF = "origin/main"
-SCHEMA = 3  # 2: the runs of ``main`` (``tree``) and the check against them (``check_main``);
-# 3: the time of the first call of each measure; the comparisons of two commits (``comparison``)
+SCHEMA = 4  # 2: the runs of ``main`` (``tree``) and the check against them (``check_main``);
+# 3: the time of the first call of each measure; the comparisons of two commits (``comparison``);
+# 4: the check against STL says how its gradient was compared (``gradient``) and counts the
+# non-finite values of both gradients (P2B-11); the spectrum of the default path (P2B-04)
+GRADIENT_COMPARED = "compared with STL's, recorded, not enforced (Part II, §14.3)"
+GRADIENT_IMPOSSIBLE = "impossible (STL's gradient non-finite)"
+# How the check against STL compared the gradient (``gradient``): STL's gradient finite at every
+# pixel, or not, as through its store_ref reference on the default path (P2B-11).
 COMPARE_ROUNDS = 5
 # What a comparison measures: the name of its ratio, and the value in a run.
 COMPARE_MEASURES = ("build", "forward", "gradient", "memory", "build_peak", "peak")
@@ -104,8 +110,11 @@ def check_against_stl(
     otherwise. The gradient of the loss is compared too, and the largest difference is returned,
     relative to the largest gradient of STL: §14.3 sets no tolerance for it in float32, so it is
     recorded, not enforced. STL's operator is built with ``replace_nan_value=None``, so its
-    gradient is finite with missing data too (maths.md OP-60); should it still have non-finite
-    values, nothing is compared there, and the number of such pixels is returned.
+    gradient is finite with missing data too (maths.md OP-60). Where STL's gradient still has
+    non-finite values (through the reference of ``store_ref`` on the default path, P2B-11), the
+    comparison of the gradient is impossible: it is marked so (``gradient``,
+    :data:`GRADIENT_IMPOSSIBLE`), with the number of such pixels, and the run reports it
+    (:func:`stl_gradient_notes`); nothing is compared on the other pixels.
     """
     scale = float(np.sqrt(np.max(expected["var"])))
     for name in (*compared_families(case, actual, expected), "vector"):
@@ -119,17 +128,45 @@ def check_against_stl(
                 f"times of this run measure a wrong computation (Part I, §6.3). {error}"
             ) from None
     stl_gradient = expected["gradient"]
-    finite = np.isfinite(stl_gradient)
+    not_finite = int((~np.isfinite(stl_gradient)).sum())
     gradient_error = None
-    if finite.any():
-        largest = float(np.abs(stl_gradient[finite]).max())
-        difference = float(np.abs(actual["gradient"][finite] - stl_gradient[finite]).max())
+    if not_finite:
+        gradient = GRADIENT_IMPOSSIBLE
+    else:
+        gradient = GRADIENT_COMPARED
+        largest = float(np.abs(stl_gradient).max())
+        difference = float(np.abs(actual["gradient"] - stl_gradient).max())
         gradient_error = difference / largest if largest > 0 else None
     return {
         "statistics": f"equal to STL's within the {dtype} parity tolerances (Part II, §14.3)",
+        "gradient": gradient,
         "gradient_relative_error": gradient_error,
-        "stl_gradient_not_finite": int((~finite).sum()),
+        "stl_gradient_not_finite": not_finite,
+        "stl_gradient_pixels": int(stl_gradient.size),
+        "estel_gradient_not_finite": int((~np.isfinite(actual["gradient"])).sum()),
     }
+
+
+def stl_gradient_notes(runs: list[dict[str, Any]]) -> list[str]:
+    """One line per case whose comparison of the gradient with STL's was impossible, naming the
+    case, the number of pixels where STL's gradient is not finite, and where ESTEL's is not
+    (P2B-11), the most of its runs."""
+    found: dict[str, tuple[int, int, int]] = {}
+    for run in runs:
+        check = run.get("check")
+        if isinstance(check, dict) and check.get("gradient") == GRADIENT_IMPOSSIBLE:
+            counts = (
+                check["stl_gradient_not_finite"],
+                check["stl_gradient_pixels"],
+                check["estel_gradient_not_finite"],
+            )
+            known = found.get(run["case"], counts)
+            found[run["case"]] = (counts[0], counts[1], max(counts[2], known[2]))
+    return [
+        f"{case}: the comparison of the gradient with STL's is {GRADIENT_IMPOSSIBLE}: STL's "
+        f"gradient is non-finite at {bad} of {pixels} pixels, ESTEL's at {estel}."
+        for case, (bad, pixels, estel) in found.items()
+    ]
 
 
 def _relative_difference(actual: NDArray[Any], expected: NDArray[Any]) -> float | None:
@@ -700,6 +737,8 @@ def run_comparison(args: argparse.Namespace) -> Path:
         "the last round, relative to the largest value of A:"
     )
     print(format_main_differences(differences))
+    for note in stl_gradient_notes(runs):
+        print(note)
     _warn_power(described.get("native", {}).get("power") or _power())
     print(f"Results written to {path.relative_to(REPO) if path.is_relative_to(REPO) else path}")
     return path
@@ -806,6 +845,8 @@ def run_benchmark(args: argparse.Namespace) -> Path:
     checked = [case for case in selected if not case.estel_only]
     if checked:
         print(f"\nEvery ESTEL run equals STL within the {settings.dtype} parity tolerances.")
+    for note in stl_gradient_notes(runs):
+        print(note)
     for case in selected:
         if case.estel_only:
             print(f"{case.name}: {estel_only(case)}.")
