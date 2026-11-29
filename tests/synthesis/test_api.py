@@ -14,6 +14,7 @@ error a synthesis raises there instead.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -322,6 +323,42 @@ MAPS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
     "init-shape": (ValueError, "broadcast", _maps, {"init": np.zeros((3, N, N))}),
     "running-shape": (ValueError, "running_shape", _maps, {"running_shape": (N,)}),
     "no-checkpoint": (FileNotFoundError, "checkpoint", _maps, {"resume_from": "no_such.npz"}),
+    "stats": (
+        TypeError,
+        r"takes maps; to start from statistics, use estel\.synthesize_from_stats",
+        _stats,
+        {},
+    ),
+    "n-batch-zero": (ValueError, r"n_batch=0: pass an int of at least 1", _maps, {"n_batch": 0}),
+    "mean-field": (TypeError, r"mean_field=1: pass True or False", _maps, {"mean_field": 1}),
+    "max-iter": (ValueError, r"max_iter=0: pass an int of at least 1", _maps, {"max_iter": 0}),
+    "history-size": (
+        ValueError,
+        r"history_size=0: pass an int of at least 1",
+        _maps,
+        {"history_size": 0},
+    ),
+    "checkpoint-every": (
+        ValueError,
+        r"checkpoint_every=0: pass an int of at least 1",
+        _maps,
+        {"checkpoint_every": 0, "checkpoint_dir": "never_written"},
+    ),
+    "lr": (ValueError, r"lr=0\.0: pass a positive step size", _maps, {"lr": 0.0}),
+    "init-name": (ValueError, r"init='uniform': pass \"gaussian\"", _maps, {"init": "uniform"}),
+    "seed": (TypeError, r"seed=1\.5: pass an int", _maps, {"seed": 1.5}),
+    "init-complex": (
+        TypeError,
+        "init: pass real numbers",
+        _maps,
+        {"init": np.zeros((N, N), dtype=np.complex128)},
+    ),
+    "init-nan": (
+        ValueError,
+        r"init has NaN or infinite values.*LF47.*Pass finite values",
+        _maps,
+        {"init": np.full((N, N), np.nan)},
+    ),
 }
 
 
@@ -333,7 +370,7 @@ def test_maps_errors_say_what_to_do(backend: Backend, case: str) -> None:
         return
     error, match, target, options = MAPS_ERRORS[case]
     with pytest.raises(error, match=match):
-        estel.synthesize_from_maps(target(), max_iter=1, **{**SMALL, **options})
+        estel.synthesize_from_maps(target(), **{"max_iter": 1, **SMALL, **options})
 
 
 @pytest.mark.parametrize(
@@ -379,6 +416,12 @@ def _statistics_of(data: Any) -> Any:
     return STOperator(data, 1).apply(data, norm="self")
 
 
+def _stats_tensor_prod() -> Any:
+    """The statistics of a tensor product of one periodic 2D block."""
+    product = estel.DataTensorProd(_maps(), [Data2D], pbc=[True])
+    return estel.STOperatorTensorProd(product, [2]).apply(product, norm="self")
+
+
 STATS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
     "not-self": (ValueError, 'norm="self"', _raw_stats, {}),
     "reduced": (ValueError, "reduced", lambda: _stats().reduce(iso=True), {}),
@@ -414,6 +457,19 @@ STATS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
         lambda: _statistics_of(Data1D(_maps()[0, 0, 0], pbc=True)),
         {},
     ),
+    "tensor-prod": (
+        NotImplementedError,
+        r"these are the statistics of a tensor product.*Pass the statistics of estel\.Data2D",
+        _stats_tensor_prod,
+        {},
+    ),
+    "map-by-map": (
+        ValueError,
+        r"mean_field=False compares the statistics map by map, so n_batch \(1\) must be the Nb "
+        r"of the statistics \(2\).*Pass n_batch=2, or mean_field=True",
+        _stats,
+        {"mean_field": False},
+    ),
 }
 
 
@@ -434,6 +490,57 @@ def test_stats_errors_say_what_to_do(backend: Backend, case: str) -> None:
 def test_results_are_not_built() -> None:
     with pytest.raises(TypeError, match="returned by"):
         estel.SynthesisResult()
+
+
+def test_results_are_immutable_and_summarised(backend: Backend) -> None:
+    """A result refuses a new attribute value, and its ``repr`` gives the shape of the field,
+    the two counts, the final loss and whether the run converged."""
+    if _unavailable(backend):
+        return
+    result = estel.synthesize_from_maps(_maps()[0, 0], max_iter=1, **SMALL)
+    with pytest.raises(AttributeError, match="immutable"):
+        result.field = None  # type: ignore[misc]  # the refused assignment is what is tested
+    assert repr(result) == (
+        f"SynthesisResult(field shape=({N}, {N}), n_iter=1, n_evals={result.n_evals}, "
+        f"final loss={float(result.losses[-1])}, converged=False)"
+    )
+
+
+def _not_npz(path: Path) -> None:
+    path.write_text("not a checkpoint")
+
+
+def _other_format(path: Path) -> None:
+    np.savez(path, manifest=np.array('{"format": 99}'))
+
+
+@pytest.mark.parametrize(
+    ("write", "match"),
+    [
+        pytest.param(
+            _not_npz,
+            "is not a synthesis checkpoint.*Pass a file written by a synthesis",
+            id="not-npz",
+        ),
+        pytest.param(
+            _other_format,
+            r"checkpoint format 99; this version of ESTEL reads format 1\. Resume it with the "
+            "version of ESTEL that wrote it",
+            id="other-format",
+        ),
+    ],
+)
+def test_checkpoint_files_that_do_not_resume(
+    backend: Backend, tmp_path: Path, write: Callable[[Path], None], match: str
+) -> None:
+    """``resume_from`` refuses a file that is not a checkpoint, and a checkpoint of another
+    format, each saying what to do."""
+    if _unavailable(backend):
+        return
+    path = tmp_path / "checkpoint_000001.npz"
+    write(path)
+    with pytest.raises(ValueError, match=match):
+        estel.synthesize_from_maps(_maps()[0, 0], max_iter=2, resume_from=path, **SMALL)
 
 
 # ---------------------------------------------------------------- the power spectrum (T4.5)
