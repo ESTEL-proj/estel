@@ -816,7 +816,7 @@ def _settings(
 ) -> dict[str, Any]:
     if not isinstance(lr, int | float) or isinstance(lr, bool) or not lr > 0:
         raise ValueError(f"lr={lr!r}: pass a positive step size (STL's: 1.0).")
-    spectrum = operator.plan._spectrum
+    spectrum = operator.plan._spectrum_plan
     return {
         "entry": entry,
         "backend": backend.name,

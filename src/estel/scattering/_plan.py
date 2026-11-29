@@ -259,7 +259,7 @@ class STPlan(_SharedFields):
     # call where they would branch on the class of the plan: _operator_name, a constant of the
     # class; _check_data, _build_filters and _values, for the computation; _layout,
     # _check_reference and _self_reference, for the normalisation; _content, for the files;
-    # _spectrum and the constants _full_grid_limit, _select_axes and _reducible, for the
+    # _spectrum_plan and the constants _full_grid_limit, _select_axes and _reducible, for the
     # accessors of STStatistics. Each implementation calls the function of its geometry.
 
     __slots__ = ()
@@ -282,9 +282,9 @@ class STPlan(_SharedFields):
     M-NORM-TENSORPROD, OP-44; LF26)."""
 
     @property
-    def _spectrum(self) -> SpectrumEstimatorPlan2D | None:
+    def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
         """The plan of the 2D power spectrum of the statistics, or ``None`` without it (maths.md
-        §1.9)."""
+        M-PS-2D)."""
         raise NotImplementedError
 
     def __hash__(self) -> int:
@@ -435,7 +435,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
     _reducible: ClassVar[bool] = True
 
     @property
-    def _spectrum(self) -> SpectrumEstimatorPlan2D | None:
+    def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
         return self.spectrum
 
     def _check_data(self, data: Data, filters: STFilters) -> None:
@@ -780,7 +780,7 @@ class STPlanTensorProd(STPlan):
     _reducible: ClassVar[bool] = False
 
     @property
-    def _spectrum(self) -> SpectrumEstimatorPlan2D | None:
+    def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
         return None  # ESTEL 1.0.0 has no spectrum of a tensor product
 
     geometry: type[Data]

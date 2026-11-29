@@ -229,7 +229,7 @@ class STStatistics:
         float64 array: one entry per position of the axis ``bin``, those kept by ``select``.
         Statistics without the spectrum raise, and so do those whose axis ``bin`` an integer
         dropped (``select(bin=b)``): select ``bin=[b]`` to keep the axis."""
-        spectrum = self._plan._spectrum
+        spectrum = self._plan._spectrum_plan
         if spectrum is None or "PS" not in self._layout.names:
             hint = (
                 "compute them with compute_PS=True (2D data)"
