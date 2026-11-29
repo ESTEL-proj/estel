@@ -8,11 +8,11 @@ statistics of a channel without auto statistics after normalisation (OP-30: ``ap
 to normalise them, so only statistics normalised by an earlier version and read from a file
 hold them), and the harmonics of ``scale_cosine`` built from missing scales (M-RED-SCALE).
 Every one of them is known when the operator is built, from the plan alone, and depends on
-the channels and the scales only:
-:class:`FamilyGrid` records them by chunks, one row per channel pair and scale combination where
-coefficients exist, each holding the dense array of its orientations (Part III, §19.4; task
-T3.7). ``present``, where the layout has an entry, is built from them on demand: nothing absent
-is stored, so no NaN reaches a reduction or a gradient (Part I, §3.1, rule 3).
+the channels and the scales only: :class:`FamilyGrid` records them by chunks, one row per
+channel pair and scale combination where coefficients exist, each holding the dense array of
+its orientations (Part III, §19.4; task T3.7). ``present``, where the layout has an entry, is
+built from them on demand: nothing absent is stored, so no NaN reaches a reduction or a
+gradient (Part I, §3.1, rule 3).
 
 The axes have names, used by ``STStatistics.select`` (Part II, §12.7):
 
