@@ -859,7 +859,10 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         object.__setattr__(self, "_filters", filters)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        raise AttributeError("WaveletOperatorSingleDomain is immutable: build a new one instead.")
+        raise AttributeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            "WaveletOperatorSingleDomain is immutable: build a new one instead."
+        )
 
     @classmethod
     def from_parts(
@@ -1037,6 +1040,7 @@ class WaveletOperatorSingleDomain(WaveletOperator):
     def _arrays(self, function: str) -> WaveletFilters:
         if self._filters is None:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"WaveletOperatorSingleDomain.{function}: this operator holds its static part "
                 "only. Bind the arrays too: WaveletOperatorSingleDomain.from_parts(data, plan, "
                 "filters), with filters = plan._build_filters(backend, dtype, device)."
@@ -1051,6 +1055,8 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         expected = self._plan.level_shapes[level]
         if len(shape) < 2 + ndim or shape[-ndim:] != expected:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback, "
+                "the shape of the data, J and L. "
                 f"WaveletOperatorSingleDomain.{function}: the array has shape {shape}, but a map "
                 f"at level {level} is (Nb, Nc, ..., {', '.join(str(n) for n in expected)}). Bring "
                 f"it to level {level} first, one downsample step per level."

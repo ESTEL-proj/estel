@@ -84,6 +84,7 @@ class DataCartesian(Data):
         """Set the metadata of :meth:`_meta` on a new object (from :meth:`_set`)."""
         if meta:
             raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{type(self).__name__} has no static metadata beyond its mask and pbc; got "
                 f"{meta!r}. Pass meta=() or the _meta() of an object of the same class."
             )

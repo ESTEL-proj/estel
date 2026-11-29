@@ -347,14 +347,21 @@ def _reference_tables(
     grid = layout.grid("S2")
     real = grid.real | ~grid.exists
     if (var < 0).any() or (s2 < 0).any() or not real[grid.kinds[s2]].all():
-        raise ValueError("the reference reads a real auto S2 at every sigma it holds.")
+        raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the shape of the data, "
+            "J, L and cross_matrix. The reference reads a real auto S2 at every sigma it holds."
+        )
     starts = layout.chunk_starts("S2")[s2]
     if blocks is None:
         s2_floats = (starts[:, None] + np.arange(n_orientations)).reshape(-1)
     else:
         sizes = [int(np.prod(s, dtype=np.int64)) for s in shapes]
         if [int(grid.floats_per_kind[k]) for k in grid.kinds[s2]] != sizes:
-            raise ValueError("the reference reads a whole auto S2 chunk at every sigma it holds.")
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the blocks and "
+                "shape of the data, J, L and cross_matrix. The reference reads a whole auto S2 "
+                "chunk at every sigma it holds."
+            )
         s2_floats = np.concatenate(
             [np.zeros(0, dtype=np.int64)]
             + [start + np.arange(size) for start, size in zip(starts.tolist(), sizes, strict=True)]
@@ -428,7 +435,11 @@ def _spectrum_tables(layout: Layout, data: bytes) -> NDArray[np.int64]:
     chunks = _chunks_at(layout, "PS", np.concatenate([channels, channels], axis=1))
     grid = layout.grid("PS")
     if (chunks < 0).any() or not grid.real[grid.kinds[chunks]].all():
-        raise ValueError("the reference reads a real auto spectrum at every channel it holds.")
+        raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the shape of the data, "
+            "n_bins and cross_matrix. The reference reads a real auto spectrum at every channel "
+            "it holds."
+        )
     n_bins = grid.n_orientations
     starts = layout.chunk_starts("PS")[chunks]
     found: NDArray[np.int64] = (starts[:, None] + np.arange(n_bins)).reshape(-1).astype(np.int64)
@@ -503,7 +514,11 @@ def _norm_tables(
             continue
         if grid.name == "PS":
             if spectrum is None:
-                raise ValueError("the power spectrum is normalised by a reference that has it.")
+                raise ValueError(
+                    "an internal inconsistency of ESTEL: report it as a bug, with the shape of "
+                    "the data, n_bins and the reference. The power spectrum is normalised by a "
+                    "reference that has it."
+                )
             ps_rank = _ranks(np.frombuffer(spectrum, dtype=bool))
             a, b = ps_rank[chunks[:, 0]], ps_rank[chunks[:, 1]]
             kept = np.flatnonzero((a >= 0) & (b >= 0))
@@ -533,7 +548,11 @@ def _norm_tables(
     for name, (a, _) in factors.items():
         n = transform.layout.grid(name).n_chunks
         if n != a.shape[0]:
-            raise ValueError(f"{name}: the normalisation keeps {n} chunks, not {a.shape[0]}.")
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the shape of the "
+                f"data, J, L and cross_matrix. {name}: the normalisation keeps {n} chunks, not "
+                f"{a.shape[0]}."
+            )
     return _NormTables(transform=transform, rows=factors)
 
 
