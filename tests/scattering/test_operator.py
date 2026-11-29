@@ -227,7 +227,7 @@ def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dt
     ``mean_pre_std`` and ``std_pre_std``. Tolerances of Part I, §5.2 (``tests/_tolerances.py``),
     ``atol`` relative to the largest value. ``mean``, zero in theory, is a sum of values that
     cancel: its rounding is relative to the largest standardised value it averages, so its
-    ``atol`` is the ``rtol`` of §5.2 times that value."""
+    ``atol`` is the ``atol`` of §5.2 times that value."""
     field = 3.0 + 2.0 * _field((1, 2) + (32,) * cls.ndim)
     data = cls(field, pbc=True)
     operator = STOperator(data, 2)
@@ -246,7 +246,7 @@ def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dt
     standardised = (field - field.mean(axis=axes, keepdims=True)) / field.std(
         axis=axes, keepdims=True
     )
-    mean_atol = rtol * float(np.abs(standardised).max())
+    mean_atol = atol * float(np.abs(standardised).max())
     np.testing.assert_allclose(values.pop("mean"), oracle["mean"], rtol=rtol, atol=mean_atol)
     for key, value in values.items():
         expected = np.asarray(oracle[key])
