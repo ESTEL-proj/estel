@@ -105,6 +105,7 @@ The primitives are written against the Python Array API standard, through `array
 | --- | --- | --- |
 | `_protocol.py` | A `typing.Protocol` listing every primitive, with its shapes, dtypes and edge cases in the docstring. This file is the contract | 1 |
 | `_registry.py` | `get_backend()`, `set_backend()`, and the lookup from an array to its backend, to detect mixing | 1 |
+| `_checks.py` | The argument checks of every primitive, written once for every backend: the same checks, in the same order, with the same messages. It imports no backend | 1 |
 | `torch/` | PyTorch implementation, including the HEALPix operations of step 1 (Part II, §9.3) and the `torch.optim.LBFGS` wrapper | 1 |
 | `jax/` | JAX implementation (experimental from P1); `optax.lbfgs` in step 2 | 1 |
 
