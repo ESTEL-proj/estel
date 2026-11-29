@@ -184,13 +184,13 @@ def test_wavelets_and_data_may_use_the_geometry_hooks(tmp_path: Path) -> None:
         pytest.param(
             "src/estel/spectra/_estimators.py",
             "y = xp.matmul(a, b)\n",
-            "calls `xp.matmul`, a contraction outside the L0 primitive `matmul`",
+            "uses `xp.matmul`, a contraction outside the L0 primitive `matmul`",
             id="contraction-xp-matmul-in-spectra",
         ),
         pytest.param(
             "src/estel/data/_moments.py",
             "g = backend.xp.einsum('ij,jk->ik', a, b)\n",
-            "calls `backend.xp.einsum`",
+            "uses `backend.xp.einsum`",
             id="contraction-einsum",
         ),
         pytest.param(
@@ -198,6 +198,30 @@ def test_wavelets_and_data_may_use_the_geometry_hooks(tmp_path: Path) -> None:
             "y = x.tensordot(k, 1)\n",
             "Write it as `backend.matmul(a, b)`",
             id="contraction-method-on-an-array",
+        ),
+        pytest.param(
+            "src/estel/statistics/_normalization.py",
+            "y = backend.xp.linalg.matmul(a, b)\n",
+            "uses `backend.xp.linalg.matmul`",
+            id="contraction-array-api-linalg",
+        ),
+        pytest.param(
+            "src/estel/data/_moments.py",
+            "y = x.matmul(y)\n",
+            "uses `x.matmul`",
+            id="contraction-matmul-method",
+        ),
+        pytest.param(
+            "src/estel/scattering/_loop.py",
+            "product = operator.matmul\n",
+            "uses `operator.matmul`",
+            id="contraction-operator-module-not-called",
+        ),
+        pytest.param(
+            "src/estel/spectra/_bins.py",
+            "from operator import matmul\n",
+            "imports `matmul` from `operator`",
+            id="contraction-import",
         ),
         pytest.param(
             "src/estel/statistics/_layout.py",
@@ -265,7 +289,10 @@ def test_in_place_allowed_outside_l1_l2(tmp_path: Path, source: str) -> None:
 def test_contractions_allowed_through_the_primitive_numpy_and_l0(tmp_path: Path) -> None:
     """The L0 primitive and NumPy (the plan builders) may contract in L1 and L2; L0 and the
     oracle are outside the rule."""
-    l2 = "y = backend.matmul(a, b)\nz = np.matmul(a, b)\nw = numpy.einsum('i,i', a, a)\n"
+    l2 = (
+        "y = backend.matmul(a, b)\nv = self._backend.matmul(a, b)\nz = np.matmul(a, b)\n"
+        "w = numpy.einsum('i,i', a, a)\nfrom numpy import tensordot\n"
+    )
     outside = "y = a @ b\nz = jnp.matmul(a, b, precision=p)\n"
     files = {
         "src/estel/spectra/_estimators.py": l2,

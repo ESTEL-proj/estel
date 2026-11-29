@@ -21,11 +21,11 @@ runs every one at full precision (finding P5-06 of the final review):
 
 * the operator ``@`` (``a @ b``, ``a @= b``), which cannot tell a NumPy array from an array of a
   backend: write ``np.matmul`` for NumPy, ``backend.matmul`` otherwise;
-* a call of ``einsum``, ``tensordot``, ``vecdot``, ``dot`` or ``inner`` on anything but
-  ``np`` or ``numpy`` (the plan builders, in NumPy, may);
-* a call of ``matmul`` on an array namespace: ``xp``, an attribute ``.xp``, ``jnp``, ``torch``
-  or ``jax``. ``matmul`` on ``np`` or on a backend object is allowed; a method call on an array
-  (``x.matmul(y)``) is not seen.
+* the attribute ``matmul``, ``einsum``, ``tensordot``, ``vecdot``, ``dot`` or ``inner``, called
+  or not, on anything but ``np`` or ``numpy`` (the plan builders, in NumPy, may) or a name or
+  attribute ending in ``backend`` or ``_backend`` (the L0 primitive, ``backend.matmul``):
+  ``xp.matmul``, ``xp.linalg.matmul``, ``x.matmul(y)`` and ``operator.matmul`` are all reported;
+* the import of one of these names from any module but NumPy (``from operator import matmul``).
 
 Outside ``data`` and ``wavelets``, no use of a hook of filtering or downsampling (§2.3):
 
@@ -45,7 +45,6 @@ import ast
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
 
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = Path("src/estel")
@@ -54,7 +53,7 @@ GEOMETRY_LAYERS = ("data", "wavelets")
 CONTRACTION_LAYERS = (*FUNCTIONAL_LAYERS, "spectra")
 CONTRACTIONS = ("matmul", "einsum", "tensordot", "vecdot", "dot", "inner")
 NUMPY_NAMES = ("np", "numpy")
-NAMESPACE_NAMES = ("xp", "jnp", "torch", "jax")
+BACKEND_NAMES = ("backend", "_backend")
 GEOMETRY_HOOKS = ("_conv", "_downsample", "_crop_weights", "_lowpass")
 
 CLASS_NAME = (
@@ -89,9 +88,13 @@ CONTRACTION_OPERATOR = (
     "arrays (finding P5-06; Part II, §12.3)."
 )
 CONTRACTION_CALL = (
-    "calls `{expr}`, a contraction outside the L0 primitive `matmul`, which runs it at full "
+    "uses `{expr}`, a contraction outside the L0 primitive `matmul`, which runs it at full "
     "precision. Write it as `backend.matmul(a, b)` (moving or reshaping axes first), or use "
     "NumPy (`np.{name}`) in a plan builder (finding P5-06; Part II, §12.3)."
+)
+CONTRACTION_IMPORT = (
+    "imports `{name}` from `{module}`, a contraction outside the L0 primitive `matmul`. Call "
+    "`backend.matmul(a, b)`, or `np.{name}` in a plan builder (finding P5-06; Part II, §12.3)."
 )
 GEOMETRY_HOOK = (
     "uses the geometry hook `{name}` outside estel.wavelets and estel.data. Only the wavelet "
@@ -145,21 +148,15 @@ def _is_setattr_class(node: ast.Call) -> bool:
     return any(isinstance(arg, ast.Constant) and arg.value == "__class__" for arg in node.args)
 
 
-def _is_namespace(node: ast.expr) -> bool:
-    """``xp``, ``jnp``, ``torch``, ``jax``, or an attribute ``.xp`` (``backend.xp``)."""
-    if isinstance(node, ast.Name):
-        return node.id in NAMESPACE_NAMES
-    return isinstance(node, ast.Attribute) and node.attr == "xp"
-
-
-def _is_contraction_call(node: ast.Call) -> bool:
-    func = node.func
-    if not (isinstance(func, ast.Attribute) and func.attr in CONTRACTIONS):
+def _is_contraction(node: ast.Attribute) -> bool:
+    """``<receiver>.matmul`` (or another contraction) on a receiver other than NumPy and the
+    backend object."""
+    if node.attr not in CONTRACTIONS:
         return False
-    receiver = func.value
-    if isinstance(receiver, ast.Name) and receiver.id in NUMPY_NAMES:
-        return False
-    return func.attr != "matmul" or _is_namespace(receiver)
+    receiver = node.value
+    if isinstance(receiver, ast.Name):
+        return receiver.id not in (*NUMPY_NAMES, *BACKEND_NAMES)
+    return not (isinstance(receiver, ast.Attribute) and receiver.attr in BACKEND_NAMES)
 
 
 def _flatten_targets(target: ast.expr) -> list[ast.expr]:
@@ -237,7 +234,17 @@ class _Checker(ast.NodeVisitor):
         self._check_targets([i.optional_vars for i in node.items if i.optional_vars is not None])
         self.generic_visit(node)
 
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        module = node.module or ""
+        if self.contraction and module.split(".")[0] not in NUMPY_NAMES:
+            for alias in node.names:
+                if alias.name in CONTRACTIONS:
+                    self._report(node, CONTRACTION_IMPORT.format(name=alias.name, module=module))
+        self.generic_visit(node)
+
     def visit_Attribute(self, node: ast.Attribute) -> None:
+        if self.contraction and _is_contraction(node):
+            self._report(node, CONTRACTION_CALL.format(expr=ast.unparse(node), name=node.attr))
         if not self.geometry and node.attr in GEOMETRY_HOOKS:
             self._report(node, GEOMETRY_HOOK.format(name=node.attr))
         self.generic_visit(node)
@@ -245,9 +252,6 @@ class _Checker(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         if _is_setattr_class(node):
             self._report(node, CLASS_ASSIGN)
-        if self.contraction and _is_contraction_call(node):
-            name = cast(ast.Attribute, node.func).attr
-            self._report(node, CONTRACTION_CALL.format(expr=ast.unparse(node.func), name=name))
         if not self.geometry and isinstance(node.func, ast.Name) and node.func.id == "getattr":
             for arg in node.args[1:2]:
                 if isinstance(arg, ast.Constant) and arg.value in GEOMETRY_HOOKS:

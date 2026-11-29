@@ -226,22 +226,36 @@ def _small_operator(case: str) -> tuple[estel.Data, Any]:
         return data, estel.STOperatorTensorProd(data, [2, 2], [4, 2])
 
 
-@pytest.mark.parametrize(
-    "case", ["2d-fft-spectrum", "2d-masked-band-spectrum", "healpix", "tensor-prod"]
-)
+# The contraction each case must reach, by the shape of its output and whether it is complex:
+# the projection of the fft estimator (Nb, n_pairs, n_b), the Gram form of the band estimators
+# (n_b, Nc, Nc), the HEALPix kernel (Nb, L · Nc, Npix, 2) at the first level, and the Gram
+# products of the second layer (complex), so that a site dropped from the primitive cannot hide
+# behind the contractions of another (``gather_weighted``'s own ``einsum`` on HEALPix).
+SITES: dict[str, list[tuple[tuple[int, ...], bool]]] = {
+    "2d-fft-spectrum": [((1, 1, 4), False), ((4, 8, 8), True)],
+    "2d-masked-band-spectrum": [((4, 1, 1), False), ((4, 4, 4), True)],
+    "healpix": [((1, 4, 768, 2), False), ((4, 8, 8), True)],
+    "tensor-prod": [((8, 32, 32), True)],
+}
+
+
+@pytest.mark.parametrize("case", sorted(SITES))
 def test_every_contraction_runs_at_the_highest_precision(case: str) -> None:
     """Every ``dot_general`` of the statistics and of their gradient carries
     ``Precision.HIGHEST``, so that no contraction runs in bfloat16 or TF32 passes on an
-    accelerator: L1 and L2 contract only through the primitive ``matmul`` (finding P5-06). The
-    Gram products of the second layer, the HEALPix kernel and the spectrum's projections and
-    Gram form are all reached."""
+    accelerator: L1 and L2 contract only through the primitive ``matmul`` (finding P5-06). Each
+    case first finds the contractions of its sites (``SITES``): the Gram products of the second
+    layer, the HEALPix kernel, and the spectrum's projection and Gram form."""
     data, operator = _small_operator(case)
 
     def loss(x: Any) -> Any:
         return jax.numpy.sum(operator.apply(data.with_array(x)).to_vector() ** 2)
 
     dots = _dot_generals(jax.make_jaxpr(jax.value_and_grad(loss))(data.array).jaxpr)
-    assert dots, f"{case}: no contraction traced; the test no longer reaches the primitive"
+    outputs = [eqn.outvars[0].aval for eqn in dots]
+    found = {(tuple(a.shape), bool(np.issubdtype(a.dtype, np.complexfloating))) for a in outputs}
+    missing = [site for site in SITES[case] if site not in found]
+    assert not missing, f"{case}: contractions not traced, (shape, complex): {missing}"
     highest = (jax.lax.Precision.HIGHEST, jax.lax.Precision.HIGHEST)
     loose = [str(eqn) for eqn in dots if eqn.params["precision"] != highest]
     assert not loose, f"{case}: contractions below the highest precision: {loose[:3]}"
