@@ -13,15 +13,22 @@ from typing import Any
 import numpy as np
 import pytest
 import torch
-from torch._subclasses.fake_tensor import FakeTensorMode
 
 from estel.backend.torch._primitives import TorchBackend
 from estel.statistics import _arrays
 from estel.statistics._arrays import constant
 
+
+def _fake_tensor_mode() -> Any:
+    # A private module of torch, imported here so that a move fails this case only.
+    from torch._subclasses.fake_tensor import FakeTensorMode
+
+    return FakeTensorMode()
+
+
 MODES: dict[str, Callable[[], Any]] = {
     "inference-mode": torch.inference_mode,
-    "fake-tensor": FakeTensorMode,
+    "fake-tensor": _fake_tensor_mode,
 }
 
 
