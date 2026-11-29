@@ -2,14 +2,13 @@
 
 The tables made when a map is applied (``map_tables``, ``_vector_tables``, the divisors of the
 normalisation) are converted once per content, backend, device and dtype, not at every call; a
-conversion valid only in the context that made it (a tracer of a JAX trace, an inference tensor
-or a ``FakeTensor`` of PyTorch) is never kept. Marked ``jax_smoke``: the tracer rule concerns
-JAX, whose fast tier runs only such tests.
+conversion valid only in the context that made it (a tracer of a JAX trace here; an inference
+tensor or a ``FakeTensor`` of PyTorch in ``test_arrays_torch.py``) is never kept. Marked
+``jax_smoke``: the tracer rule concerns JAX, whose fast tier runs only such tests.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -137,33 +136,3 @@ def test_a_table_converted_under_the_gradient_is_kept(backend: Backend) -> None:
     _, gradient = backend.value_and_grad(scalar)(x)
     assert _arrays._converted.cache_info()[:2] == (1, 1)  # one hit, one miss
     np.testing.assert_array_equal(backend.to_numpy(gradient), weights)
-
-
-def _inference(torch: Any) -> Any:
-    return torch.inference_mode()
-
-
-def _fake(torch: Any) -> Any:
-    from torch._subclasses.fake_tensor import FakeTensorMode
-
-    return FakeTensorMode()
-
-
-@pytest.mark.parametrize("mode", [_inference, _fake], ids=["inference-mode", "fake-tensor"])
-def test_no_tensor_of_a_torch_mode_is_kept(mode: Callable[[Any], Any], backend: Backend) -> None:
-    """A table converted inside ``torch.inference_mode`` (an inference tensor) or a
-    ``FakeTensorMode`` of ``torch.compile`` (a ``FakeTensor``) is not kept: converted again
-    outside, it is a plain tensor, through which a gradient flows."""
-    if backend.name != "torch":
-        pytest.skip("inference tensors and FakeTensors are PyTorch's")
-    import torch
-
-    weights = np.array([1.0, 2.0, 3.0])
-    with mode(torch):
-        constant(backend, weights, torch.zeros(3, dtype=torch.float64), "float64")
-    again = constant(backend, weights, torch.zeros(3, dtype=torch.float64), "float64")
-    assert type(again) is torch.Tensor
-    assert not again.is_inference()
-    x = torch.ones(3, dtype=torch.float64, requires_grad=True)
-    (x * again).sum().backward()  # type: ignore[no-untyped-call]
-    np.testing.assert_array_equal(x.grad.numpy(), weights)  # type: ignore[union-attr]
