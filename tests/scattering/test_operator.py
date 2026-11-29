@@ -434,6 +434,20 @@ def test_apply_refuses_data_of_another_plan(other: Callable[[], Data]) -> None:
         operator.apply(other(), norm="none")
 
 
+@pytest.mark.parametrize("entry", ["apply", "functional"])
+def test_doubly_wrong_data_raise_the_error_of_the_normalisation_first(entry: str) -> None:
+    """The data are checked once per call, after the normalisation, through ``apply`` as
+    through ``functional.scattering``: data of another plan with an invalid ``norm`` raise the
+    error of ``norm`` on both paths."""
+    operator = _operator(Data2D(_field((16, 16)), pbc=True), 2)
+    other = Data2D(_field((32, 32)), pbc=True)
+    with pytest.raises(ValueError, match="norm='bad': pass one of"):
+        if entry == "apply":
+            operator.apply(other, norm="bad")
+        else:
+            estel.functional.scattering(other, operator.plan, operator.filters, norm="bad")
+
+
 def test_apply_refuses_other_data(dtype: str) -> None:
     data = Data2D(_field((2, 16, 16)), pbc=True)
     operator = _operator(data, 2)
