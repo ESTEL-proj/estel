@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from estel.backend import _registry
 from estel.backend._protocol import Backend, DType
 from estel.statistics import _arrays
 from estel.statistics._arrays import CACHED_BYTES, constant, device_of
@@ -71,12 +72,16 @@ def test_another_target_dtype_gives_another_array(backend: Backend) -> None:
     assert constant(backend, TABLE, like, "float64") is not constant(backend, TABLE, like, "int32")
 
 
-def test_a_like_without_a_device_is_never_kept(backend: Backend) -> None:
-    """A ``like`` that names no device (the backend's default device, which may change) gives
-    a new array at every call."""
+def test_a_like_without_a_device_is_kept_per_default_placement(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ``like`` that names no device (a JAX tracer under ``jax.grad``) gives the kept array
+    while the backend's default placement stays, and another one once it changes."""
     on_default = constant(backend, TABLE, None, "int32")
-    assert on_default is not constant(backend, TABLE, None, "int32")
+    assert constant(backend, TABLE, None, "int32") is on_default
     np.testing.assert_array_equal(backend.to_numpy(on_default), TABLE)
+    monkeypatch.setattr(_registry, "default_placement", lambda name: "elsewhere")
+    assert constant(backend, TABLE, None, "int32") is not on_default
 
 
 def test_no_traced_conversion_is_kept(backend: Backend) -> None:
@@ -94,6 +99,21 @@ def test_no_traced_conversion_is_kept(backend: Backend) -> None:
     again = constant(backend, table, concrete, "int32")
     assert device_of(again) is not None
     np.testing.assert_array_equal(backend.to_numpy(concrete + again), table)
+
+
+def test_a_table_converted_under_the_gradient_is_kept(backend: Backend) -> None:
+    """Inside ``Backend.value_and_grad`` (no trace to compile: JAX's ``grad``, PyTorch's
+    ``torch.func``) a conversion is a plain array: it is kept, and the gradient is right."""
+    weights = np.array([1.0, 2.0, 3.0])
+
+    def scalar(x: Any) -> Any:
+        return backend.xp.sum(x * constant(backend, weights, x, "float64"))
+
+    x = backend.asarray(np.ones(3), "float64")
+    backend.value_and_grad(scalar)(x)
+    _, gradient = backend.value_and_grad(scalar)(x)
+    assert _arrays._converted.cache_info()[:2] == (1, 1)  # one hit, one miss
+    np.testing.assert_array_equal(backend.to_numpy(gradient), weights)
 
 
 def _inference(torch: Any) -> Any:

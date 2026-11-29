@@ -285,6 +285,16 @@ def is_plain(x: object) -> bool:
     return False
 
 
+def default_placement(name: str) -> object:
+    """Where the backend ``name`` puts an array converted without a device (``asarray`` with
+    ``device=None``), as a hashable value that changes when that place does: PyTorch's default
+    device (``torch.set_default_device``), or JAX's (``jax.default_device``; ``None`` for its
+    first device, fixed once JAX has started). Never imports a backend."""
+    if name == "torch":
+        return sys.modules["torch"].get_default_device()
+    return sys.modules["jax"].config.jax_default_device
+
+
 def check_backend(expected: str, *arrays: object, owner: str = "this operator") -> None:
     """Raise :class:`BackendMismatchError` if an array of ``arrays`` belongs to a backend
     other than ``expected``, the backend ``owner`` was built with. Arrays of no backend

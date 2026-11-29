@@ -50,9 +50,10 @@ def constant(backend: Backend, array: NDArray[Any], like: Any, dtype: DType | No
 
     The conversion of an array of at most :data:`CACHED_BYTES` is kept, keyed by its content,
     the backend, the device and the dtype (P2B-02): the tables made when a map is applied are
-    then converted once, not at every call, and stay arguments of the compiled maps. Never kept:
-    a conversion for a ``like`` that names no device (the backend's default device, which may
-    change; a JAX tracer), and a result that is not a plain array of its backend
+    then converted once, not at every call, and stay arguments of the compiled maps. For a
+    ``like`` that names no device (a JAX tracer, under ``jax.grad`` for example), the key holds
+    where the backend puts such a conversion (``_registry.default_placement``), which may
+    change. Never kept: a result that is not a plain array of its backend
     (``_registry.is_plain``), valid only in the context that made it: a tracer inside a JAX
     trace, an inference tensor inside ``torch.inference_mode``, a ``FakeTensor`` inside
     ``torch.compile``."""
@@ -63,11 +64,12 @@ def constant(backend: Backend, array: NDArray[Any], like: Any, dtype: DType | No
         largest = source.size * max(source.dtype.itemsize, np.dtype(kind).itemsize)
     except TypeError:  # not a dtype: the backend's message lists those it accepts
         return backend.asarray(source, kind, device)
-    if device is None or source.dtype.kind not in "biufc" or largest > CACHED_BYTES:
+    if source.dtype.kind not in "biufc" or largest > CACHED_BYTES:
         return backend.asarray(source, kind, device)
+    place = _registry.default_placement(backend.name) if device is None else None
     try:
         return _converted(
-            backend.name, device, kind, source.dtype.str, source.shape, source.tobytes()
+            backend.name, device, place, kind, source.dtype.str, source.shape, source.tobytes()
         )
     except _NotKeptError as not_kept:
         return not_kept.value
@@ -84,10 +86,17 @@ class _NotKeptError(Exception):
 
 @functools.lru_cache(maxsize=CACHED_ARRAYS)
 def _converted(
-    name: str, device: Any, kind: DType, dtype: str, shape: tuple[int, ...], data: bytes
+    name: str,
+    device: Any,
+    place: object,
+    kind: DType,
+    dtype: str,
+    shape: tuple[int, ...],
+    data: bytes,
 ) -> Any:
     """The array of ``data`` (NumPy ``dtype``, ``shape``) on the backend ``name`` (its
-    registered instance, the one :func:`constant` is given) and ``device``, as ``kind``; raises
+    registered instance, the one :func:`constant` is given) and ``device`` (``None``: the
+    default placement ``place``, part of the key only), as ``kind``; raises
     :class:`_NotKeptError` with it when it is not a plain array of its backend, so that
     ``lru_cache`` does not keep it."""
     source = np.frombuffer(data, dtype=np.dtype(dtype)).reshape(shape)
