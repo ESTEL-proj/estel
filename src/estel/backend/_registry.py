@@ -271,6 +271,30 @@ def backend_of(x: object) -> str | None:
     return None
 
 
+def is_plain(x: object) -> bool:
+    """Whether ``x`` is a plain array of its backend, valid outside the context that made it: a
+    ``torch.Tensor`` of that exact class and not an inference tensor (``torch.inference_mode``),
+    or a ``jax.Array`` that is not a tracer. ``False`` for anything else: a subclass such as a
+    ``FakeTensor`` of ``torch.compile``, a tracer, a NumPy array. Never imports a backend."""
+    torch = sys.modules.get("torch")
+    if torch is not None and isinstance(x, torch.Tensor):
+        return type(x) is torch.Tensor and not x.is_inference()
+    jax = sys.modules.get("jax")
+    if jax is not None and isinstance(x, jax.Array):
+        return not isinstance(x, jax.core.Tracer)
+    return False
+
+
+def default_placement(name: str) -> object:
+    """Where the backend ``name`` puts an array converted without a device (``asarray`` with
+    ``device=None``), as a hashable value that changes when that place does: PyTorch's default
+    device (``torch.set_default_device``), or JAX's (``jax.default_device``; ``None`` for its
+    first device, fixed once JAX has started). Never imports a backend."""
+    if name == "torch":
+        return sys.modules["torch"].get_default_device()
+    return sys.modules["jax"].config.jax_default_device
+
+
 def check_backend(expected: str, *arrays: object, owner: str = "this operator") -> None:
     """Raise :class:`BackendMismatchError` if an array of ``arrays`` belongs to a backend
     other than ``expected``, the backend ``owner`` was built with. Arrays of no backend
