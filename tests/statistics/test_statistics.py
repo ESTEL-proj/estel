@@ -268,6 +268,27 @@ def test_reduce_errors_and_axis_names() -> None:
     assert {g.name: g.axes for g in angular._grids}["S3"][-2:] == ("hl2", "hl3")
 
 
+@pytest.mark.parametrize("position", [1, [1]], ids=["int", "list"])
+@pytest.mark.parametrize(
+    ("axis", "reduction", "message"),
+    [
+        ("l", {"iso": True}, r"reduce\(iso=True\): S1 lacks some of its orientation axes l "),
+        ("l2", {"angular_fourier": True}, r"reduce\(angular_fourier=True\): S3 lacks"),
+        ("j1", {"iso": True, "scale_cosine": True}, r"reduce\(scale_cosine=True\): S4 lacks"),
+    ],
+    ids=["l-iso", "l2-angular_fourier", "j1-scale_cosine"],
+)
+def test_reduce_after_select_along_its_axes(
+    position: Any, axis: str, reduction: dict[str, bool], message: str
+) -> None:
+    """A reduction along an axis that select restricted raises the error of reduce, whether
+    the int dropped the axis or the list kept one position of it (Part II, §12.7)."""
+    data = Data2D(_field((1, 1, 16, 16)), pbc=True)
+    stats = _operator(data, 2).apply(data)
+    with pytest.raises(ValueError, match=message):
+        stats.select(**{axis: position}).reduce(**reduction)
+
+
 def test_iso_is_the_sum_of_m_red_iso(dtype: str) -> None:
     """iso S1 is the mean over l; iso S3 at d is (1/L) Σ_{l2} S3[.., l2, l2 + d mod L]
     (M-RED-ISO), written here with NumPy."""
