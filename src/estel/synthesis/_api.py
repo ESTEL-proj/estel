@@ -20,7 +20,7 @@ import importlib.metadata
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, NamedTuple, cast
+from typing import Any, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -430,14 +430,14 @@ def synthesize_from_stats(
             f"synthesize_from_stats takes STStatistics, got {type(stats).__name__}; to start "
             "from maps, use estel.synthesize_from_maps."
         )
-    if stats._plan.geometry._geometry == "tensor_prod":
+    plan = stats._plan
+    if not isinstance(plan, STPlanSingleDomain):
         raise NotImplementedError(
             "synthesize_from_stats: these are the statistics of a tensor product; syntheses on "
             "tensor products are not part of ESTEL 1.0.0, which synthesises 2D data and "
             "full-sky HEALPix fields (maths.md section 5). Pass the statistics of estel.Data2D "
             "or estel.DataHealpix maps, computed with estel.STOperator."
         )
-    plan = cast(STPlanSingleDomain, stats._plan)  # single-domain: a tensor product raised above
     backend = _check_backend(stats._backend)
     if plan.geometry._geometry not in _GEOMETRIES:
         raise ValueError(
@@ -816,8 +816,7 @@ def _settings(
 ) -> dict[str, Any]:
     if not isinstance(lr, int | float) or isinstance(lr, bool) or not lr > 0:
         raise ValueError(f"lr={lr!r}: pass a positive step size (STL's: 1.0).")
-    # Syntheses are single-domain: a tensor product was refused above.
-    spectrum = cast(STPlanSingleDomain, operator.plan).spectrum
+    spectrum = operator.plan._spectrum
     return {
         "entry": entry,
         "backend": backend.name,

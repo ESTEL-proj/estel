@@ -76,15 +76,6 @@ class _Reductions(NamedTuple):
 
 _NO_REDUCTION = _Reductions()
 
-_FULL_GRID_LIMIT_TENSOR_PROD = 2 * 1024**3
-"""The largest full-grid view of the statistics of a tensor product, in bytes, batch included,
-in its dtype (Part II, §12.7; Part IV, §22, "No role for the full grid in tensor products"):
-beyond it ``full_grid`` raises. Internal and temporary: removed after 1.0.0 (LF65)."""
-
-_SELECT_TENSOR_PROD = ("c", "c1", "c2")
-"""The axes ``select`` takes on the statistics of a tensor product, with ``family`` and the
-shorthand ``channel``: the channels only (Part II, §12.7; naming the blocks is LF44)."""
-
 
 class STStatistics:
     """Scattering statistics: what ``STOperator.apply`` and ``estel.functional.scattering``
@@ -213,16 +204,17 @@ class STStatistics:
             ``"mean"``, ``"var"``, ``"S1"`` … ``"S4"`` or ``"PS"``.
         """
         grid = self._grid(family)
-        if self._plan.geometry._geometry == "tensor_prod":
+        limit = self._plan._full_grid_limit
+        if limit is not None:
             n_batch = int(self._buffer.shape[0])
             itemsize = int(np.dtype(dtype_name(self._buffer)).itemsize)
             size = compact.full_grid_bytes(self._layout, grid.name, n_batch, itemsize)
-            if size > _FULL_GRID_LIMIT_TENSOR_PROD:
+            if size > limit:
                 raise ValueError(
                     f"full_grid({family!r}): the full-grid view of this tensor product would take "
                     f"{size / 1024**3:.2f} GiB ({n_batch} batch element(s), shape "
                     f"{grid.shape}), more than the "
-                    f"{_FULL_GRID_LIMIT_TENSOR_PROD / 1024**3:.0f} GiB that "
+                    f"{limit / 1024**3:.0f} GiB that "
                     "full_grid builds for a tensor product. Use to_vector(), which holds the "
                     "coefficients alone, or select(family=..., channel=(a, b)) to reduce the "
                     "view first (LF65)."
@@ -237,7 +229,7 @@ class STStatistics:
         float64 array: one entry per position of the axis ``bin``, those kept by ``select``.
         Statistics without the spectrum raise, and so do those whose axis ``bin`` an integer
         dropped (``select(bin=b)``): select ``bin=[b]`` to keep the axis."""
-        spectrum = getattr(self._plan, "spectrum", None)
+        spectrum = self._plan._spectrum
         if spectrum is None or "PS" not in self._layout.names:
             hint = (
                 "compute them with compute_PS=True (2D data)"
@@ -279,9 +271,9 @@ class STStatistics:
         """
         names = self._family_names(family)
         index = _expand_channel(index)
-        tensor_prod = self._plan.geometry._geometry == "tensor_prod"
-        if tensor_prod:
-            others = sorted(a for a in index if a not in _SELECT_TENSOR_PROD)
+        selectable = self._plan._select_axes
+        if selectable is not None:
+            others = sorted(a for a in index if a not in selectable)
             if others:
                 raise ValueError(
                     f"select({', '.join(f'{a}=...' for a in others)}): on the statistics of a "
@@ -295,16 +287,16 @@ class STStatistics:
         def named(grid: FamilyGrid) -> tuple[str, ...]:
             """The axes of ``grid`` that select names: on a tensor product, its channels only,
             the axes of the blocks having no public name yet (LF44)."""
-            if not tensor_prod:
+            if selectable is None:
                 return grid.axes
-            return tuple(a for a in grid.axes if a in _SELECT_TENSOR_PROD)
+            return tuple(a for a in grid.axes if a in selectable)
 
         chosen = [g for g in self._grids if g.name in names]
         valid = sorted({a for g in chosen for a in named(g)})
         blocks = (
             "; on a tensor product, the scale and orientation axes of the blocks have no name "
             "yet, LF44"
-            if tensor_prod
+            if selectable is not None
             else ""
         )
         for axis in index:
@@ -432,7 +424,7 @@ class STStatistics:
         scale_harmonics, dj : int or None
             Between 1 and J, and J by default.
         """
-        if self._plan.geometry._geometry == "tensor_prod":
+        if not self._plan._reducible:
             raise ValueError(
                 "reduce(): the reductions iso, angular_fourier and scale_cosine are written for "
                 "one scale and one orientation axis per layer, and are not defined on the "

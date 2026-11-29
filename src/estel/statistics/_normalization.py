@@ -42,6 +42,7 @@ from ._layout import (
     FloatMap,
     Layout,
     MapTables,
+    _Grouped,
     apply,
     chunk_index,
     make_map,
@@ -677,10 +678,9 @@ def _groups_tensor_prod(
     the order it passes them: the positions of their chunks (``None`` for all) and their
     orientation shape."""
     part = next(p for p in tables.transform.parts if p.name == name)
-    groups = getattr(part, "groups", None)
-    if groups is None:
+    if not isinstance(part, _Grouped):
         return ((None, tables.transform.layout.grid(name).orientations),)
-    return tuple((g.rows, g.orientations) for g in groups)
+    return tuple((g.rows, g.orientations) for g in part.groups)
 
 
 def _factor_tables_tensor_prod(
