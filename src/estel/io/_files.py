@@ -13,17 +13,29 @@ import numpy as np
 
 
 def write_npz(path: str | os.PathLike[str], members: Mapping[str, Any]) -> None:
-    """Write the arrays ``members`` as one ``.npz`` archive at the exact path ``path``, without
-    pickle, through ``<path>.partial``, renamed onto ``path`` once complete (``os.replace``): an
-    interrupted write leaves ``path`` as it was, never a truncated archive, and removes its
-    partial file."""
+    """Write the arrays ``members`` as one ``.npz`` archive at the exact path ``path``, through
+    ``<path>.partial``, renamed onto ``path`` once complete (``os.replace``).
+
+    A write that fails or is interrupted in this process (an exception, ``KeyboardInterrupt``)
+    leaves ``path`` as it was, never a truncated archive, and removes the partial file it opened;
+    nothing is synced to disk, so a power loss may still lose the new archive. The rename makes
+    ``path`` a new file: a symbolic link at ``path`` is replaced, not followed, and the file takes
+    the default mode. The members are NumPy arrays; the readers load them without pickle."""
     target = os.fspath(path)
     partial = target + ".partial"
     try:
-        with open(partial, "wb") as handle:
+        handle = open(partial, "wb")  # noqa: SIM115 (closed below, before the rename)
+    except FileNotFoundError as error:
+        directory = os.path.dirname(os.path.abspath(target))
+        raise FileNotFoundError(
+            f"cannot write {target}: the directory {directory} does not exist. Create it first, "
+            "or write to an existing directory."
+        ) from error
+    try:
+        with handle:
             np.savez(handle, **members)
         os.replace(partial, target)
     except BaseException:
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(OSError):
             os.remove(partial)
         raise
