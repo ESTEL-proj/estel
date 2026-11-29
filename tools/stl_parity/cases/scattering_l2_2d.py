@@ -20,7 +20,7 @@ Runs STL's scattering operator (``ST_Operator.apply``) without normalisation and
   ``S4`` (STL's full grids, complex128, NaN where STL computes no coefficient).
 
 Runs in the parity container, with the interpreter of the `master` environment, through
-`make parity-fixtures CASES=scattering_2d_l2` (tools/stl_parity/make_fixtures.py). It imports STL,
+`make parity-fixtures CASES=scattering_l2_2d` (tools/stl_parity/make_fixtures.py). It imports STL,
 never `estel`.
 """
 

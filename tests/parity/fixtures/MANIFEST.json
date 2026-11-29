@@ -3053,8 +3053,8 @@
     },
     "sha256": "cd01a1964c7a4b5bac861ae5802f159be1a7bf0d25f819dedc1b7a993dee121c"
   },
-  "scattering_2d_l2.npz": {
-    "case": "tools/stl_parity/cases/scattering_2d_l2.py",
+  "scattering_l2_2d.npz": {
+    "case": "tools/stl_parity/cases/scattering_l2_2d.py",
     "stl_branch": "master",
     "stl_commit": "8eaf7691d55f3c3441cde9b95f1f80eb17aa8014",
     "image_id": "sha256:b9005e58949c40858cd4b696727d7532d2302285acdf7e8257a9df3bc217ef86",
@@ -3229,8 +3229,8 @@
     },
     "sha256": "696af9335ff90b417e2e5920d5353436a47643282fbb99614299ff78c4a545ab"
   },
-  "scattering_2d_rect.npz": {
-    "case": "tools/stl_parity/cases/scattering_2d_rect.py",
+  "scattering_rect_2d.npz": {
+    "case": "tools/stl_parity/cases/scattering_rect_2d.py",
     "stl_branch": "master",
     "stl_commit": "8eaf7691d55f3c3441cde9b95f1f80eb17aa8014",
     "image_id": "sha256:b9005e58949c40858cd4b696727d7532d2302285acdf7e8257a9df3bc217ef86",

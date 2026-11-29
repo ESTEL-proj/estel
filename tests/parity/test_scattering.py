@@ -7,8 +7,8 @@ statistics, without normalisation and without spectrum, for each configuration o
 with every pair, a custom ``cross_matrix``, standardised data, L = 2 in 1D, and a deep
 open configuration where some means have no valid pixel. Two more 2D fixtures of STL `master`
 (finding P2A-13 of the final review of step 1) leave the square grids at L = 4 of the others:
-``scattering_2d_l2``, L = 2 (the steerable constant c_L / c_4, the angular power and the
-orientations of M-WAV-2D; OP-9, OP-22), and ``scattering_2d_rect``, a 32 x 64 grid (each axis
+``scattering_l2_2d``, L = 2 (the steerable constant c_L / c_4, the angular power and the
+orientations of M-WAV-2D; OP-9, OP-22), and ``scattering_rect_2d``, a 32 x 64 grid (each axis
 downsampled, cropped and masked on its own, the border reduced from the shorter one; OP-13),
 periodic and open, the open rectangle with missing values. ESTEL's ``STOperator`` is
 built with the same parameters on the stored input, ``standardize`` as STL's, and applied
@@ -42,8 +42,8 @@ from tests.parity._compare import assert_parity, load_fixture, read_manifest
 CASES: dict[str, type[Data]] = {
     "scattering_2d": Data2D,
     "scattering_1d": Data1D,
-    "scattering_2d_l2": Data2D,
-    "scattering_2d_rect": Data2D,
+    "scattering_l2_2d": Data2D,
+    "scattering_rect_2d": Data2D,
 }
 CASES_T24 = ("scattering_2d", "scattering_1d")
 """The fixtures of task T2.4, whose configurations cover the cells of §14.4 that T2.4 owns."""
@@ -151,11 +151,11 @@ def test_fixtures_cover_the_cells_of_t24() -> None:
 def test_fixtures_of_p2a_13_leave_the_square_grids_at_l4() -> None:
     """The two fixtures of finding P2A-13 exercise what they are named for: L = 2, and a
     rectangular grid with missing values, each with an open configuration (OP-13)."""
-    l2 = _parameters("scattering_2d_l2")
+    l2 = _parameters("scattering_l2_2d")
     assert l2["L"] == 2
     assert any(not c["pbc"] for c in l2["configs"].values())
-    rect = _parameters("scattering_2d_rect")
-    fixture = load_fixture("scattering_2d_rect")
+    rect = _parameters("scattering_rect_2d")
+    fixture = load_fixture("scattering_rect_2d")
     shapes = {tuple(fixture[f"{name}_field"].shape[2:]) for name in rect["configs"]}
     assert all(n1 != n2 for n1, n2 in shapes), shapes
     assert any("mask" in c and not c["pbc"] for c in rect["configs"].values())

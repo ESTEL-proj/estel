@@ -24,7 +24,7 @@ Runs STL's scattering operator (``ST_Operator.apply``) without normalisation and
 
 The mask is passed to STL explicitly (``mask_full_res``), as in ``scattering_2d``. Runs in the
 parity container, with the interpreter of the `master` environment, through
-`make parity-fixtures CASES=scattering_2d_rect` (tools/stl_parity/make_fixtures.py). It imports
+`make parity-fixtures CASES=scattering_rect_2d` (tools/stl_parity/make_fixtures.py). It imports
 STL, never `estel`.
 """
 
