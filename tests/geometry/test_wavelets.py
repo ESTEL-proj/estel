@@ -27,7 +27,7 @@ from estel.wavelets._checks import _check_zero_sum
 pytestmark = pytest.mark.maths("M-WAV-2D", "M-WAV-1D", "M-SMOOTH-2D", "M-SMOOTH-1D")
 
 
-@pytest.mark.parametrize("n_orientations", [1, 2, 3, 4, 8, 16])
+@pytest.mark.parametrize("n_orientations", [1, 2, 3, 4, 8, 16])  # allow-large-L: #133
 @pytest.mark.parametrize("size", [3, KERNEL_SIZE_CARTESIAN, 7])
 def test_bump_steerable_2d_shape_dtype_and_zero_mean(n_orientations: int, size: int) -> None:
     kernels = bump_steerable_2d(n_orientations, size)
@@ -82,7 +82,7 @@ def _assert_zero_sum(kernels: np.ndarray, ndim: int) -> None:
     _check_zero_sum(kernels, ndim, "test bank")
 
 
-@pytest.mark.parametrize("n_orientations", [1, 2, 3, 4, 8, 16])
+@pytest.mark.parametrize("n_orientations", [1, 2, 3, 4, 8, 16])  # allow-large-L: #133
 @pytest.mark.parametrize("size", [3, KERNEL_SIZE_CARTESIAN, 7, 31])
 def test_every_2d_band_pass_kernel_is_zero_sum(n_orientations: int, size: int) -> None:
     _assert_zero_sum(bump_steerable_2d(n_orientations, size), ndim=2)
