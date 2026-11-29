@@ -100,6 +100,13 @@ def _corner() -> NDArray[np.bool_]:
     return mask
 
 
+def _pixel() -> NDArray[np.bool_]:
+    """One missing pixel of an 8 x 8 map."""
+    mask = np.zeros((8, 8), dtype=bool)
+    mask[3, 4] = True
+    return mask
+
+
 def _frame() -> NDArray[np.bool_]:
     """Only the outermost ring of a 16 x 16 map is observed: inside no border (β_b ≥ 3)."""
     mask = np.ones((16, 16), dtype=bool)
@@ -162,6 +169,23 @@ def _frame() -> NDArray[np.bool_]:
             r"image.*fewer bins \(n_bins\), or pass compute_PS=False",
             id="pbc-mask-border-covers-the-image",
         ),
+        # The same with one missing pixel: pbc_nan_mask, and nan_mask, which uses no border, named.
+        pytest.param(
+            lambda: Data2D(_field((1, 1, 8, 8)), mask=_pixel(), pbc=False),
+            {"J": 2, "n_bins": 30},
+            ValueError,
+            r"'pbc_nan_mask': the border of bin\(s\) \[24, 25, 26, 27, 28, 29\] covers the "
+            r'whole image.*spectrum_method="nan_mask", or pass compute_PS=False',
+            id="pbc-nan-mask-border-covers-the-image",
+        ),
+        # nan_mask has no border: the same data and bins build.
+        pytest.param(
+            lambda: Data2D(_field((1, 1, 8, 8)), mask=_pixel(), pbc=False),
+            {"J": 2, "n_bins": 30, "spectrum_method": "nan_mask"},
+            None,
+            None,
+            id="nan-mask-without-border",
+        ),
         pytest.param(lambda: _data_2d(), {"J": 3.0}, TypeError, r"J=3\.0", id="J-type"),
     ],
 )
@@ -172,11 +196,13 @@ def test_construction_errors_say_what_to_do(
     The errors of other data (1D, tensor products, HEALPix: LF23, LF24), of ``cross_matrix``,
     ``norm`` and ``n_bins`` are in ``tests/scattering/`` and ``tests/statistics/``."""
     example = data()
-    if error is None:
-        _operator(example, **options)
-        return
-    with pytest.raises(error, match=match):
-        _operator(example, **options)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13 on 8 x 8: tested with the plan
+        if error is None:
+            _operator(example, **options)
+            return
+        with pytest.raises(error, match=match):
+            _operator(example, **options)
 
 
 def test_statistics_of_the_spectrum_alone() -> None:

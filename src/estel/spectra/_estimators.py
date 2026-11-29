@@ -142,10 +142,10 @@ def build_spectrum_plan_2d(
     not 2D (LF23, LF24), on an odd size (OP-20), when J_min is not between 0 and J - 2 (OP-93), on a
     number of bins that is not a positive integer (a ``TypeError`` when ``Jmin`` or ``n_bins`` is
     not an integer, a ``ValueError`` when it is out of range), on an unknown ``method``, on ``fft``
-    or ``pbc_mask`` with missing pixels, and, for ``pbc_mask``, ``nan_mask`` and ``pbc_nan_mask``,
-    on a bin without an observed pixel inside its border (:func:`check_bins_2d`). The errors that
-    the data or the options cause say how to leave the spectrum out (``compute_PS=False``, golden
-    rule 8)."""
+    or ``pbc_mask`` with missing pixels, on a bin whose border covers the image (``pbc_mask``,
+    ``pbc_nan_mask``), and on a bin without an observed pixel inside its border (``pbc_nan_mask``;
+    :func:`check_bins_2d`). The errors that the data or the options cause say how to leave the
+    spectrum out (``compute_PS=False``, golden rule 8)."""
     if geometry._geometry != "2d":
         raise ValueError(spectrum_only_2d(geometry.__name__, "pass compute_PS=False."))
     if any(n % 2 for n in spatial_shape):
@@ -218,24 +218,27 @@ def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_]
     """Raise, at construction, when a bin of the band estimator ``estimator`` has no pixel to
     average (maths.md §1.9): its border β_b covers the whole image, 2 β_b ≥ min(N₁, N₂), so that
     its hard mask M_b is null (``pbc_mask``, ``pbc_nan_mask``; where STL divides 0 by 0), or no
-    pixel inside it is observed (``pbc_nan_mask``, ``nan_mask``; where STL raises at ``apply``).
-    ``valid`` is the valid pixels, ``None`` without missing pixels. Each message says how to
-    leave the spectrum out. The hard masks are built only with missing pixels."""
-    if estimator in ("pbc_mask", "pbc_nan_mask"):
-        covered = np.flatnonzero(2 * bins.borders >= min(bins.spatial_shape))
-        if covered.size:
-            raise ValueError(
-                f"spectrum estimator {estimator!r}: the border of bin(s) {covered.tolist()} "
-                "covers the whole image, so they have no pixel to average (maths.md §1.9): use a "
-                "larger image, fewer bins (n_bins), or pass compute_PS=False."
-            )
-    if estimator not in ("nan_mask", "pbc_nan_mask") or valid is None:
+    pixel inside it is observed (``pbc_nan_mask``; where STL raises at ``apply``). ``valid`` is
+    the valid pixels, ``None`` without missing pixels. ``nan_mask`` has no border, and its data
+    have an observed pixel (``Data`` refuses a mask without one). Each message says how to leave
+    the spectrum out; with missing pixels, it names ``nan_mask``, which uses no border. The hard
+    masks are built only with missing pixels."""
+    if estimator not in ("pbc_mask", "pbc_nan_mask"):
         return
-    masks = bins.hard_masks() if estimator == "pbc_nan_mask" else np.ones((1, *valid.shape))
-    observed = (masks * valid.astype(np.float64)[None]).sum(axis=(1, 2))
-    empty = np.arange(bins.n_bins) if not observed.any() else np.flatnonzero(observed == 0.0)
+    missing = valid is not None and not valid.all()
+    other = 'spectrum_method="nan_mask", ' if missing else ""
+    covered = np.flatnonzero(2 * bins.borders >= min(bins.spatial_shape))
+    if covered.size:
+        raise ValueError(
+            f"spectrum estimator {estimator!r}: the border of bin(s) {covered.tolist()} covers the "
+            "whole image, so they have no pixel to average (maths.md §1.9): use a larger image, "
+            f"fewer bins (n_bins), {other}or pass compute_PS=False."
+        )
+    if estimator != "pbc_nan_mask" or valid is None:
+        return
+    observed = (bins.hard_masks() * valid.astype(np.float64)[None]).sum(axis=(1, 2))
+    empty = np.flatnonzero(observed == 0.0)
     if empty.size:
-        other = 'spectrum_method="nan_mask", ' if estimator == "pbc_nan_mask" else ""
         raise ValueError(
             f"spectrum estimator {estimator!r}: bin(s) {empty.tolist()} have no observed pixel "
             "inside their border, so there is nothing to average (maths.md §1.9): use larger "
