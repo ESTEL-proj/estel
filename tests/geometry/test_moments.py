@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 
 from estel.backend._protocol import Backend, DType
 from estel.data import _moments
-from estel.data._moments import cov_valid, divide, gram_sum, mean_valid, modulus, standardize
+from estel.data._moments import cov_sum_valid, divide, gram_sum, modulus, standardize, sum_valid
 from tests._tolerances import COMPLEX
 
 # Precision tests against NumPy float64: float32 runs in the fast tier too (Part I, §5.4).
@@ -80,21 +80,28 @@ def test_divide_is_stls_regularized_division(backend: Backend, dtype: DType) -> 
 
 
 def test_mean_and_cov_over_valid_pixels(backend: Backend, dtype: DType) -> None:
+    """The weighted sums of the loop, divided by the number of valid pixels, as the loop divides
+    them: the mean and the raw second moment ``⟨x · conj(y)⟩`` over the valid pixels (M-NOT,
+    M-MOM), complex and real."""
     rng = np.random.default_rng(2)
     x, y = _complex(rng, (2, 3, 6, 7)), _complex(rng, (2, 3, 6, 7))
     w = _weights(rng, (6, 7))
     valid = w > 0
     weights = backend.asarray(w, dtype)
     kind = COMPLEX[dtype]
-    got_mean = mean_valid(backend.asarray(x, kind), weights, float(w.sum()), (-2, -1))
-    got_cov = cov_valid(
-        backend.asarray(x, kind), backend.asarray(y, kind), weights, w.sum(), (-2, -1)
+    got_mean = sum_valid(backend.asarray(x, kind), weights, (-2, -1)) / w.sum()
+    got_cov = (
+        cov_sum_valid(backend.asarray(x, kind), backend.asarray(y, kind), weights, (-2, -1))
+        / w.sum()
     )
     np.testing.assert_allclose(backend.to_numpy(got_mean), x[..., valid].mean(-1), rtol=RTOL[dtype])
     expected = (x * np.conj(y))[..., valid].mean(-1)
     np.testing.assert_allclose(backend.to_numpy(got_cov), expected, rtol=RTOL[dtype])
-    real = cov_valid(
-        backend.asarray(x.real, dtype), backend.asarray(y.real, dtype), weights, w.sum(), (-2, -1)
+    real = (
+        cov_sum_valid(
+            backend.asarray(x.real, dtype), backend.asarray(y.real, dtype), weights, (-2, -1)
+        )
+        / w.sum()
     )
     np.testing.assert_allclose(
         backend.to_numpy(real), (x.real * y.real)[..., valid].mean(-1), rtol=10 * RTOL[dtype]

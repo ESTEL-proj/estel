@@ -25,7 +25,7 @@ for j3 in range(J): ...
     S4[:, :, :, j1, j2, j3] = cov(U[j1, j3], U[j2, j3])
 
 # ESTEL: compute, collect, assemble
-values = [cov_valid(u[j1, j3], u[j2, j3], plan.weights[j3])
+values = [cov_sum_valid(u[j1, j3], u[j2, j3], weights[j3]) / count[j3]
           for (j1, j2, j3) in plan.s4_triples]     # static list, built in NumPy
 s4 = xp.stack(values, axis=-1)
 x_coarse = geometry.downsample(x, level)           # new object; x untouched

@@ -9,14 +9,14 @@ second order (Part I, §3.2.3):
   exact zeros (zero-filled missing pixels, constant regions) give no NaN in the gradients;
 * :func:`divide`: STL's ``divide(x, y, epsilon, pow)``, ``x / (y + ε)^pow``, used by the cross
   S1 terms with ``y = |x|``, ``ε = 1e-8`` and ``pow = 1/2`` (M-S1, OP-16);
-* :func:`sum_valid` and :func:`cov_sum_valid`: the weighted sums, before the division, which the
-  loop adds across the partitions of the data (``_global_sum``) and then divides;
+* :func:`sum_valid` and :func:`cov_sum_valid`: the weighted sums of the means of M-NOT, before
+  the division by their denominator, which the loop adds across the partitions of the data
+  (``_global_sum``) and then divides. The weights are the windows of the plan
+  (``MeanWeights``): missing pixels and border crops are weights, never boolean indexing (Part I,
+  §3.1.1). ``cov_sum_valid`` sums the raw second moment ``x · conj(y)``, as STL's ``cov`` (M-MOM,
+  OP-11, OP-36);
 * :func:`gram_sum`: the sums over the pixels of every product of two maps of a set, as one
   matrix product (maths_step2.md M-GRAM): the second-layer sums of a level;
-* :func:`mean_valid` and :func:`cov_valid`: the mean of M-NOT, ``sum(w · a) / sum(w)`` over the
-  spatial axes, with the weights and the denominator of the plan (``MeanWeights``): missing
-  pixels and border crops are weights, never boolean indexing (Part I, §3.1.1). ``cov_valid``
-  is the raw second moment ``⟨x · conj(y)⟩``, as STL's ``cov`` (M-MOM, OP-11, OP-36);
 * :func:`standardize`: STL's ``standardize`` with ``mean_field=False`` (M-MOM).
 
 The weights are 0 wherever a pixel does not enter the mean, so the values there must be finite:
@@ -88,7 +88,8 @@ def crop(x: Any, window: Any) -> Any:
 
 def sum_valid(x: Any, weights: Any, axes: Sequence[int]) -> Any:
     """The sum of ``x`` over the pixels of a window, along ``axes``, the spatial axes: the
-    numerator of :func:`mean_valid`, before the division by the denominator.
+    numerator of a mean of M-NOT, ``sum(w · x) / sum(w)``, before the division by its
+    denominator.
 
     ``weights`` is the window, in one of its three kinds (maths_step2.md M-WIN; Part III,
     §19.12, point 1): ``None``, every pixel, a plain sum; a tuple of slices, one per spatial
@@ -108,7 +109,8 @@ def sum_valid(x: Any, weights: Any, axes: Sequence[int]) -> Any:
 
 def cov_sum_valid(x: Any, y: Any, weights: Any, axes: Sequence[int]) -> Any:
     """The sum of ``x · conj(y)`` over the pixels of a window (see :func:`sum_valid`): the
-    numerator of :func:`cov_valid`. ``x`` and ``y`` have the same spatial shape."""
+    numerator of the raw second moment ``⟨x · conj(y)⟩`` (M-MOM). ``x`` and ``y`` have the same
+    spatial shape."""
     xp = _backend(x).xp
     if isinstance(weights, tuple):
         x, y, weights = crop(x, weights), crop(y, weights), None
@@ -161,30 +163,6 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     of_b = of_a if b is None else blocks(b)
     parts = [xp.astype(product(x, y), wide) for x, y in zip(of_a, of_b, strict=True)]
     return xp.astype(xp.sum(xp.stack(parts, axis=0), axis=0), a.dtype)
-
-
-def mean_valid(x: Any, weights: Any, denominator: float, axes: Sequence[int]) -> Any:
-    """The mean of ``x`` over the valid pixels: ``sum(weights · x, axes) / denominator``
-    (maths.md M-NOT, M-MEAN).
-
-    ``weights`` is the window of the mean (:func:`sum_valid`): the real array of the plan (1
-    where a pixel enters the mean, 0 on the border crop and on invalid pixels;
-    ``MeanWeights.weights``), broadcast against the trailing ``axes`` of ``x``, or, for a
-    window without missing values, a tuple of slices or ``None``; ``denominator`` is the number
-    of its pixels, a Python float computed once in the plan
-    (``MeanWeights.denominator``). ``x`` must be finite where the weights are 0.
-    """
-    return sum_valid(x, weights, axes) / denominator
-
-
-def cov_valid(x: Any, y: Any, weights: Any, denominator: float, axes: Sequence[int]) -> Any:
-    """The raw second moment ``⟨x · conj(y)⟩`` over the valid pixels (maths.md M-NOT, M-MOM).
-
-    STL's ``cov``, which subtracts no mean (OP-11, OP-36): M2(x, y), not the covariance. The
-    centred covariance of step 2 adds first moments (LF33, Part III, §20.11). ``x`` and ``y``
-    broadcast together; for a real ``y``, ``conj(y) = y``.
-    """
-    return cov_sum_valid(x, y, weights, axes) / denominator
 
 
 def _identity(x: Any) -> Any:
