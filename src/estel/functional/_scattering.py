@@ -200,7 +200,7 @@ def apply_operator(
     ``held`` normalises, and its absence is an error; with ``norm="self"`` the operator keeps the
     reference of the result, replacing the one it held with a ``UserWarning`` at the line that
     calls ``apply``; with ``norm="none"`` it keeps the one it held. The data are checked once,
-    by :func:`compute`, after the normalisation, as in :func:`scattering`."""
+    by :func:`compute`, after the checks of ``norm``, ``ref_batch_mean`` and ``ref`` here."""
     check_normalization(norm, ref_batch_mean)
     plan._check_normalization(norm)  # before asking for a reference it could not use
     reference = reference_of(ref, norm)
