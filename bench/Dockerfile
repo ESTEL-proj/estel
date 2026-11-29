@@ -15,7 +15,7 @@ FROM ${PARITY_IMAGE}
 
 RUN uv pip install --quiet --python /opt/venv/master/bin/python array-api-compat==1.16.0
 
-COPY pyproject.toml AGENTS.md LICENSE NOTICE /opt/estel/
+COPY pyproject.toml README.md LICENSE NOTICE /opt/estel/
 COPY src/estel /opt/estel/src/estel
 RUN uv pip install --quiet --python /opt/venv/master/bin/python --no-deps /opt/estel
 
