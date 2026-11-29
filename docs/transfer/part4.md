@@ -9,7 +9,7 @@
 
 ## 21. Critical review: failure modes
 
-The plan is sound in its core: a frozen skeleton, versions tied to reference values, applications kept downstream, backends kept out of the classes, an agent-readable context, and now a two-step development that separates reproducing STL from extending it. The risks below are where it can still fail, ordered by severity, each with its mitigation.
+The plan is sound in its core: a frozen skeleton, a reference counter tied to the values, applications kept downstream, backends kept out of the classes, an agent-readable context, and now a two-step development that separates reproducing STL from extending it. The risks below are where it can still fail, ordered by severity, each with its mitigation.
 
 | # | Failure mode | Why it happens here | Mitigation | Status |
 | --- | --- | --- | --- | --- |
@@ -261,5 +261,5 @@ Every decision from 4 November 2026 on, in order: one row per decision, with its
 | 29 November 2026 | P2A-12 | OP-7 without a card | The better estimator than `nan_mask` near the edges of a mask, which OP-7 defers to step 2, gets a card. A tool check that an open point deferring to a card is cited back by that card comes with the tools wave | `docs/register/LF78.md` |
 | 29 November 2026 | P5-06 | Contractions at full precision on JAX | One L0 primitive, `matmul`, at the highest precision on JAX; a rule of `tools/check_layers.py` forbids any other contraction in L1 and L2 | Part I, §2.4; Part II, §12.3; #233 |
 | 29 November 2026 | P1-03 | The gain of #230, decomposed | No step-1 fix. On JAX, #230's gain is the contraction form (the forward pass ×0.040, with the gradient ×0.107); halving the entries adds ×0.839 with the gradient and ×0.789 on the memory. On PyTorch, `einsum` is slower (×1.07) | Part III, §19.14 |
-| 29 November 2026 | P2A-13 | 2D parity beyond L = 4 on square grids | Two parity cases with STL before T8.1: 2D with L = 2 (32 × 32, J = 3), and a 32 × 64 grid (J = 3) | #235 |
+| 29 November 2026 | P2A-13 | 2D parity at L = 2 and on a rectangular grid | Two parity cases with STL before T8.1: 2D with L = 2 (32 × 32, J = 3), and a 32 × 64 grid (the default J and J = 3) | #235 |
 | 29 November 2026 | P7-12 | Messages of an internal inconsistency | A message that only an inconsistency of ESTEL can trigger opens with "an internal inconsistency of ESTEL: report it as a bug, with …", and may then name internal objects: its reader is a developer, and the agreed phrase tells a user what to do. The API wave aligns the messages on this form (P5-04, P2B-10), and rewrites with public names those a user can reach | Part I, §2.4.1 (rule 11); `docs/agents/review_rules.md` (X11) |
