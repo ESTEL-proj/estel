@@ -266,7 +266,7 @@ Every internal name follows the tree of geometries (§2.3.1). `tools/check_retir
 8. **"geometry"** names a node of the tree, and, in the fixed phrases "L1 geometry" and "geometry hooks", the layer and the hooks a geometry provides; the tables of pixels are "tables" or "stencils", and the shapes of the levels of the pyramid are "levels".
 9. **Maths IDs** read `M-<TOPIC>[-<VARIANT>]*[-<GEOMETRY>]*`, the geometry in the forms of rule 2 (`1D`, `2D`, `HEALPIX`, `TENSORPROD`), digits in a topic only for named quantities (S1 to S4, W1). Phase P7 changed `-HPX` into `-HEALPIX`, `-TP` into `-TENSORPROD` and `M-CONV-2D` into `M-CONV`; which bare IDs are general is decided with the structure of `docs/maths.md` (W7). An ID defined in `docs/maths_step2.md` takes this form when it enters `docs/maths.md`.
 10. **"planar"** is retired: "Cartesian" for 1D and 2D grids, "single-domain" for what is not a tensor product; so are its synonyms "single geometry" and "plain geometry". In prose it survives only in a quote of STL or STL-Dev-MPI, followed by "(STL's word)".
-11. **Messages** name public names only.
+11. **Messages** name public names only. A message that only an inconsistency of ESTEL can trigger opens with "an internal inconsistency of ESTEL: report it as a bug, with …"; after that phrase it may name internal objects, for the developer who fixes it.
 
 ## 3. Numerical coding rules
 

@@ -151,4 +151,5 @@ These apply in `rust/`, whose local `AGENTS.md` repeats them:
   what the name does, read from its body, in bare modules too (rules 2 and 3); two geometries form a final
   run, from the block to the product (rule 4); a type that generic code names is a base, never a concrete
   class of one geometry (rule 5); "geometry" names a node of the tree, tables are "tables" or
-  "stencils", levels "levels" (rule 8); messages name public names only (rule 11).
+  "stencils", levels "levels" (rule 8); messages name public names only, except after the opening "an internal inconsistency of
+  ESTEL: report it as a bug" (rule 11).
