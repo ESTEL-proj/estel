@@ -32,7 +32,12 @@ from numpy.typing import NDArray
 from .._config import FloatDType
 from ..backend import _registry
 from ..spectra._estimators import SpectrumEstimatorFilters2D, build_spectrum_filters_2d
-from ..statistics._layout import ChunkTables, gather_single_domain, gather_tensor_prod
+from ..statistics._layout import (
+    ChunkTables,
+    gather_single_domain,
+    gather_tensor_prod,
+    spectrum_pairs,
+)
 from ..wavelets._operator import MeanWeights, WaveletFilters
 from ..wavelets._operator_tensor_prod import build_wavelet_filters_tensor_prod
 from ._loop import gram_corners
@@ -181,7 +186,15 @@ def build_filters_single_domain(
         s4_pack=(index(gather.s4.within), index(gather.s4.kinds), index(gather.s4.starts)),
         spectrum=None
         if plan.spectrum is None
-        else build_spectrum_filters_2d(plan.spectrum, plan.mask, backend, dtype, device),
+        else build_spectrum_filters_2d(
+            plan.spectrum,
+            plan.mask,
+            spectrum_pairs(plan._layout()),
+            plan.n_channels,
+            backend,
+            dtype,
+            device,
+        ),
         _plan_key=plan._key,
     )
 

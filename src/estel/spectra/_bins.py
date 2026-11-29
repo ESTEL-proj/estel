@@ -166,17 +166,21 @@ class SpectrumBins2D:
         found: NDArray[np.float64] = np.where(inside[None], self.windows[:, index], 0.0)
         return found
 
+    def hard_mask_sides(self) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+        """The two factors of the hard border masks, ``(n_b, N₁)`` and ``(n_b, N₂)``: the rows
+        β_b ≤ n₁ < N₁ - β_b and the columns β_b ≤ n₂ < N₂ - β_b of each bin, so that
+        M_b(n₁, n₂) is their product."""
+        n1, n2 = self.spatial_shape
+        borders = self.borders[:, None]
+        rows, cols = np.arange(n1)[None], np.arange(n2)[None]
+        return (rows >= borders) & (rows < n1 - borders), (cols >= borders) & (cols < n2 - borders)
+
     def hard_masks(self) -> NDArray[np.float64]:
         """``(n_b, N₁, N₂)``: the hard border mask M_b of each bin, 1 where β_b ≤ n₁ < N₁ - β_b
         and β_b ≤ n₂ < N₂ - β_b, 0 elsewhere (maths.md §1.9; the smooth mask is not
         transferred)."""
-        n1, n2 = self.spatial_shape
-        rows, cols = np.arange(n1), np.arange(n2)
-        masks = [
-            ((rows >= b) & (rows < n1 - b))[:, None] & ((cols >= b) & (cols < n2 - b))[None, :]
-            for b in self.borders.tolist()
-        ]
-        return np.stack(masks).astype(np.float64)
+        rows, cols = self.hard_mask_sides()
+        return (rows[:, :, None] & cols[:, None, :]).astype(np.float64)
 
 
 def _read_only(array: NDArray[Any]) -> NDArray[Any]:

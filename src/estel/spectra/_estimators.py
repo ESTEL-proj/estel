@@ -17,11 +17,11 @@ With x̂ = ``rfft2(x, norm="ortho")`` and the pairs (c₁, c₂), c₁ ≤ c₂,
 * :func:`estimate_fft_2d`: PS_b = Σ_m w(m) W_b(round(|m|)) Re(x̂_{c₁}(m) conj(x̂_{c₂}(m))) / Z_b,
   over the modes m = (k₁, k₂) of the half plane, which is Σ_k N_k W_b(k) P(k) / Z_b with the
   radial average P(k) of §1.9, the sum over the modes of each radial frequency taken once;
-* the band maps f_b = ``irfft2(x̂ √W_b)`` and the weighted sums of their products:
-  :func:`estimate_pbc_mask_2d` (the hard border mask M_b), :func:`estimate_nan_mask_2d` (the
-  observed pixels O, after the missing pixels of each map are filled with the mean of its valid
-  pixels) and :func:`estimate_pbc_nan_mask_2d` (M_b O, after the same filling); each weight carries
-  its prefactor N_pix / (Σ_n weight · Z_b).
+* :func:`estimate_bands_2d`: the band maps f_b = ``irfft2(x̂ √W_b)`` and the weighted sums of
+  their products, the weights told apart by the estimator: the hard border mask M_b
+  (``pbc_mask``), the observed pixels O, after the missing pixels of each map are filled with
+  the mean of its valid pixels (``nan_mask``), and M_b O, after the same filling
+  (``pbc_nan_mask``); each weight carries its prefactor N_pix / (Σ_n weight · Z_b).
 
 Only the real part of the cross spectra is computed (OP-19). The missing pixels are static,
 those of the mask of the data, one map shared by every batch element and channel, read when
@@ -39,7 +39,6 @@ from numpy.typing import NDArray
 from .._config import FloatDType
 from ..backend._protocol import Backend, DType
 from ..data._base import Data
-from ..statistics._arrays import constant
 from ._bins import SpectrumBins2D, log_gaussian_bins_2d
 
 ESTIMATORS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
@@ -212,6 +211,10 @@ class SpectrumEstimatorFilters2D(NamedTuple):
     """``nan_mask`` and ``pbc_nan_mask`` on data with missing pixels: ``(N₁, N₂)``, the valid
     pixels (bool); ``None`` otherwise. The denominator of the filling mean, their number, is in
     the plan (``SpectrumEstimatorPlan2D.n_valid``)."""
+    pairs: tuple[Any, ...]
+    """The channel pairs (c₁, c₂) of the spectrum, in the order of the chunks of ``"PS"``, int32
+    ``(n_pairs,)``: ``fft``, two indices, the channels c₁ and c₂ of each pair; otherwise one, the
+    entry c₁ Nc + c₂ of each pair in the flattened Gram matrix ``(Nc, Nc)``."""
 
 
 def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_] | None) -> None:
@@ -221,8 +224,9 @@ def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_]
     pixel inside it is observed (``pbc_nan_mask``; where STL raises at ``apply``). ``valid`` is
     the valid pixels, ``None`` without missing pixels. ``nan_mask`` has no border, and its data
     have an observed pixel (``Data`` refuses a mask without one). Each message says how to leave
-    the spectrum out; with missing pixels, it names ``nan_mask``, which uses no border. The hard
-    masks are built only with missing pixels."""
+    the spectrum out; with missing pixels, it names ``nan_mask``, which uses no border. No hard
+    mask is built: the borders, and with missing pixels the rows and columns of each mask,
+    suffice."""
     if estimator not in ("pbc_mask", "pbc_nan_mask"):
         return
     missing = valid is not None and not valid.all()
@@ -236,7 +240,10 @@ def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_]
         )
     if estimator != "pbc_nan_mask" or valid is None:
         return
-    observed = (bins.hard_masks() * valid.astype(np.float64)[None]).sum(axis=(1, 2))
+    # The observed pixels inside each M_b, from its rows and columns: no (n_b, N₁, N₂) table,
+    # which the filters build once.
+    rows, cols = bins.hard_mask_sides()
+    observed = ((rows.astype(np.float64) @ valid.astype(np.float64)) * cols).sum(axis=1)
     empty = np.flatnonzero(observed == 0.0)
     if empty.size:
         raise ValueError(
@@ -247,28 +254,26 @@ def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_]
 
 
 def static_tables_2d(
-    estimator: str,
-    modes: NDArray[np.float64],
-    mode_weights: NDArray[np.float64],
-    norm: NDArray[np.float64],
-    hard_masks: NDArray[np.float64],
-    valid: NDArray[np.bool_] | None,
+    estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_] | None
 ) -> tuple[NDArray[np.float64], NDArray[np.float64] | None]:
-    """The two float tables of :class:`SpectrumEstimatorFilters2D` for ``estimator``, in NumPy
-    float64: ``modes`` is W_b at each mode of the half plane (``SpectrumBins2D.mode_windows``),
-    ``mode_weights`` w(k₁, k₂), ``norm`` Z_b, ``hard_masks`` the M_b ``(n_b, N₁, N₂)``, ``valid``
-    the valid pixels (``None`` without missing pixels). Every bin has a pixel to average: the plan
-    checked it (:func:`check_bins_2d`)."""
+    """The two float tables of :class:`SpectrumEstimatorFilters2D` for ``estimator`` on the bins
+    ``bins``, in NumPy float64; ``valid`` is the valid pixels (``None`` without missing pixels).
+    The hard masks M_b are built here only, for ``pbc_mask`` and ``pbc_nan_mask``. Every bin has
+    a pixel to average: the plan checked it (:func:`check_bins_2d`)."""
+    modes = bins.mode_windows()  # W_b at each mode of the half plane
     n_bins = int(modes.shape[0])
     if estimator == "fft":
-        found = mode_weights[None] * modes / norm[:, None, None]
+        found = bins.mode_weights[None] * modes / bins.norm[:, None, None]
         return found.reshape(n_bins, -1), None
-    weights = hard_masks if estimator in ("pbc_mask", "pbc_nan_mask") else np.ones_like(hard_masks)
+    if estimator in ("pbc_mask", "pbc_nan_mask"):
+        weights = bins.hard_masks()
+    else:
+        weights = np.ones((n_bins, *bins.spatial_shape))
     if estimator in ("nan_mask", "pbc_nan_mask") and valid is not None:
         weights = weights * valid.astype(np.float64)[None]
     totals = weights.sum(axis=(1, 2))
     n_pix = float(weights.shape[1] * weights.shape[2])
-    pixels = weights * (n_pix / (totals * norm))[:, None, None]
+    pixels = weights * (n_pix / (totals * bins.norm))[:, None, None]
     return np.sqrt(modes), pixels
 
 
@@ -279,24 +284,22 @@ _COMPLEX: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}
 def build_spectrum_filters_2d(
     spectrum: SpectrumEstimatorPlan2D,
     mask: NDArray[np.bool_] | None,
+    pairs: tuple[tuple[int, int], ...],
+    n_channels: int,
     backend: Backend,
     dtype: FloatDType,
     device: Any,
 ) -> SpectrumEstimatorFilters2D:
     """The :class:`SpectrumEstimatorFilters2D` of the plan of the spectrum ``spectrum`` for data
-    with the missing pixels ``mask`` (True = missing, or ``None``), on ``backend`` in
-    ``dtype`` on ``device``: cast once (Part I, §3.1, rules 4 and 7)."""
-    bins = spectrum.bins()
+    with the missing pixels ``mask`` (True = missing, or ``None``) and ``n_channels`` channels,
+    whose spectrum is that of the channel pairs ``pairs`` (in the order of the chunks of
+    ``"PS"``), on ``backend`` in ``dtype`` on ``device``: cast once (Part I, §3.1, rules 4
+    and 7)."""
     estimator = spectrum.method
     valid = None if mask is None else ~np.asarray(mask, dtype=bool)
-    modes, pixels = static_tables_2d(
-        estimator,
-        bins.mode_windows(),
-        bins.mode_weights,
-        bins.norm,
-        bins.hard_masks() if estimator != "fft" else np.zeros((0, 1, 1)),
-        valid,
-    )
+    modes, pixels = static_tables_2d(estimator, spectrum.bins(), valid)
+    first = np.array([c1 for c1, _ in pairs], dtype=np.int32)
+    second = np.array([c2 for _, c2 in pairs], dtype=np.int32)
 
     def real(a: NDArray[Any] | None) -> Any:
         return None if a is None else backend.asarray(np.asarray(a, np.float64), dtype, device)
@@ -306,36 +309,31 @@ def build_spectrum_filters_2d(
         # would double the peak memory of the build.
         return backend.asarray(np.asarray(a, np.float64), _COMPLEX[dtype], device)
 
+    def index(a: NDArray[np.int32]) -> Any:
+        return backend.asarray(a, "int32", device)
+
     filling = estimator in ("nan_mask", "pbc_nan_mask") and valid is not None
+    if estimator == "fft":
+        return SpectrumEstimatorFilters2D(
+            modes=real(modes), pixels=None, valid=None, pairs=(index(first), index(second))
+        )
     return SpectrumEstimatorFilters2D(
-        modes=real(modes) if estimator == "fft" else complex_(modes),
+        modes=complex_(modes),
         pixels=real(pixels),
         valid=backend.asarray(valid, "bool", device) if filling else None,
+        pairs=(index(first * n_channels + second),),
     )
 
 
 # ---------------------------------------------------------------------- the estimators
 
 
-def _pair_index(backend: Backend, pairs: tuple[tuple[int, int], ...], like: Any) -> tuple[Any, Any]:
-    first = np.array([c1 for c1, _ in pairs], dtype=np.int64)
-    second = np.array([c2 for _, c2 in pairs], dtype=np.int64)
-    return constant(backend, first, like, "int32"), constant(backend, second, like, "int32")
-
-
-def estimate_fft_2d(
-    backend: Backend,
-    x: Any,
-    filters: SpectrumEstimatorFilters2D,
-    pairs: tuple[tuple[int, int], ...],
-    n_valid: int,
-) -> Any:
+def estimate_fft_2d(backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D) -> Any:
     """``fft`` (periodic, no missing pixel): ``(Nb, n_pairs, n_b)``, the spectrum of each pair
-    of ``pairs`` of the field ``x`` ``(Nb, Nc, N₁, N₂)``. The estimators share one signature:
-    ``n_valid``, the denominator of the filling mean, is read by those that fill."""
+    of ``filters.pairs`` of the field ``x`` ``(Nb, Nc, N₁, N₂)``."""
     xp = backend.xp
     spectrum = xp.fft.rfft2(x, norm="ortho")  # (Nb, Nc, N1, K2)
-    first, second = _pair_index(backend, pairs, filters.modes)
+    first, second = filters.pairs
     a = xp.take(spectrum, first, axis=1)
     b = xp.take(spectrum, second, axis=1)
     product = xp.real(a) * xp.real(b) + xp.imag(a) * xp.imag(b)  # Re(a conj(b))
@@ -348,7 +346,7 @@ def _bands_2d(
     backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, shape: tuple[int, int]
 ) -> Any:
     """The band maps f_b of every map: ``(Nb, n_b, Nc, N₁, N₂)``, the bin before the channel, so
-    that the Gram product of :func:`_band_sums_2d` needs no copy."""
+    that the Gram product of :func:`estimate_bands_2d` needs no copy."""
     xp = backend.xp
     spectrum = xp.fft.rfft2(x, norm="ortho")
     return xp.fft.irfft2(spectrum[:, None] * filters.modes[:, None], s=shape, norm="ortho")
@@ -366,17 +364,18 @@ def _filled_2d(backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, n_
     return xp.where(valid, kept, xp.broadcast_to(mean, x.shape))
 
 
-def _band_sums_2d(
-    backend: Backend,
-    x: Any,
-    filters: SpectrumEstimatorFilters2D,
-    pairs: tuple[tuple[int, int], ...],
+def estimate_bands_2d(
+    backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, n_valid: int
 ) -> Any:
-    """Σ_n P_b(n) f_{b,c₁}(n) f_{b,c₂}(n) for each pair of ``pairs``: ``(Nb, n_pairs, n_b)``. In
-    the Gram form, as the second layer (Part III, §19.3): per batch element and bin, one matrix
-    product of the weighted band maps of every channel with the band maps, ``(Nc, Nc)``, then
-    the entries of ``pairs``; no copy of the band maps per pair."""
+    """``pbc_mask``, ``nan_mask`` and ``pbc_nan_mask``, told apart by their tables only:
+    ``(Nb, n_pairs, n_b)``, Σ_n P_b(n) f_{b,c₁}(n) f_{b,c₂}(n) for each pair of
+    ``filters.pairs``, P_b the weights of the pixels (``filters.pixels``). With missing pixels
+    (``filters.valid``), each map is first filled with the mean of its ``n_valid`` valid pixels.
+    In the Gram form, as the second layer (Part III, §19.3): per batch element and bin, one
+    matrix product of the weighted band maps of every channel with the band maps, ``(Nc, Nc)``,
+    then the entries of the pairs; no copy of the band maps per pair."""
     xp = backend.xp
+    x = _filled_2d(backend, x, filters, n_valid)
     n1, n2 = int(x.shape[-2]), int(x.shape[-1])
     n_batch, n_channels = int(x.shape[0]), int(x.shape[1])
     n_bins = int(filters.pixels.shape[0])
@@ -384,64 +383,21 @@ def _band_sums_2d(
     weighted = xp.reshape(bands * filters.pixels[:, None], (n_batch, n_bins, n_channels, -1))
     rows = xp.reshape(bands, (n_batch, n_bins, n_channels, -1))
     gram = backend.matmul(weighted, xp.permute_dims(rows, (0, 1, 3, 2)))  # (Nb, n_b, Nc, Nc)
-    flat = np.array([c1 * n_channels + c2 for c1, c2 in pairs], dtype=np.int64)
-    index = constant(backend, flat, filters.pixels, "int32")
-    found = xp.take(xp.reshape(gram, (n_batch, n_bins, -1)), index, axis=2)
+    (entries,) = filters.pairs
+    found = xp.take(xp.reshape(gram, (n_batch, n_bins, -1)), entries, axis=2)
     return xp.permute_dims(found, (0, 2, 1))  # (Nb, n_pairs, n_b)
 
 
-def estimate_pbc_mask_2d(
-    backend: Backend,
-    x: Any,
-    filters: SpectrumEstimatorFilters2D,
-    pairs: tuple[tuple[int, int], ...],
-    n_valid: int,
-) -> Any:
-    """``pbc_mask`` (non-periodic, no missing pixel): ``(Nb, n_pairs, n_b)``."""
-    return _band_sums_2d(backend, x, filters, pairs)
-
-
-def estimate_nan_mask_2d(
-    backend: Backend,
-    x: Any,
-    filters: SpectrumEstimatorFilters2D,
-    pairs: tuple[tuple[int, int], ...],
-    n_valid: int,
-) -> Any:
-    """``nan_mask`` (periodic, missing pixels): ``(Nb, n_pairs, n_b)``."""
-    return _band_sums_2d(backend, _filled_2d(backend, x, filters, n_valid), filters, pairs)
-
-
-def estimate_pbc_nan_mask_2d(
-    backend: Backend,
-    x: Any,
-    filters: SpectrumEstimatorFilters2D,
-    pairs: tuple[tuple[int, int], ...],
-    n_valid: int,
-) -> Any:
-    """``pbc_nan_mask`` (non-periodic, missing pixels): ``(Nb, n_pairs, n_b)``."""
-    return _band_sums_2d(backend, _filled_2d(backend, x, filters, n_valid), filters, pairs)
-
-
-_ESTIMATE_2D = {
-    "fft": estimate_fft_2d,
-    "pbc_mask": estimate_pbc_mask_2d,
-    "nan_mask": estimate_nan_mask_2d,
-    "pbc_nan_mask": estimate_pbc_nan_mask_2d,
-}
-
-
 def spectrum_floats_2d(
-    backend: Backend,
-    x: Any,
-    spectrum: SpectrumEstimatorPlan2D,
-    filters: SpectrumEstimatorFilters2D,
-    pairs: tuple[tuple[int, int], ...],
+    backend: Backend, x: Any, spectrum: SpectrumEstimatorPlan2D, filters: SpectrumEstimatorFilters2D
 ) -> Any:
     """The floats of the family ``"PS"`` in a buffer, ``(Nb, n_pairs · n_b)``: the spectrum of
-    each pair of ``pairs``, in this order (that of the chunks of ``"PS"`` in the layout), each
-    followed by its n_b bins, one float each. ``x`` is the field ``(Nb, Nc, N₁, N₂)``, its missing
-    pixels never read; ``spectrum`` is the plan of the spectrum: its estimator and the
-    denominator of the filling mean."""
-    found = _ESTIMATE_2D[spectrum.method](backend, x, filters, pairs, spectrum.n_valid)
+    each channel pair of ``filters.pairs``, in this order (that of the chunks of ``"PS"`` in the
+    layout), each followed by its n_b bins, one float each. ``x`` is the field
+    ``(Nb, Nc, N₁, N₂)``, its missing pixels never read; ``spectrum`` is the plan of the
+    spectrum: its estimator and the denominator of the filling mean."""
+    if spectrum.method == "fft":
+        found = estimate_fft_2d(backend, x, filters)
+    else:
+        found = estimate_bands_2d(backend, x, filters, spectrum.n_valid)
     return backend.xp.reshape(found, (int(found.shape[0]), -1))
