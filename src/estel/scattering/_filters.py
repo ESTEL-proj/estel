@@ -93,7 +93,8 @@ class STFilters:
     backend, dtype and device; it has no public field.
     """
 
-    # The filters of each geometry are a subclass, internal to ESTEL, and a named tuple:
+    # The filters of each geometry are a subclass, internal to ESTEL, and a frozen dataclass
+    # registered as a pytree, whose static part is the key of the plan they were built from:
     # STFiltersSingleDomain for single-domain data, STFiltersTensorProd for tensor products
     # (Part II, §12.6). Its one hook, _any_array, gives their backend and dtype; the plan builds
     # them (STPlan._build_filters; issue #144).
@@ -268,8 +269,7 @@ def build_filters_tensor_prod(
 
 def _register_filters(cls: type[STFiltersSingleDomain] | type[STFiltersTensorProd]) -> None:
     """Register the filters ``cls`` as a pytree on every backend: its arrays the children, in
-    the order of its fields, the leaves of the named tuple it replaces; the key of its plan the
-    static part, compared, never traced."""
+    the order of its fields; the key of its plan the static part, compared, never traced."""
     names = tuple(f.name for f in fields(cls) if f.name != "_plan_key")
 
     def flatten(filters: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:

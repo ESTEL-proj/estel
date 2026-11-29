@@ -636,20 +636,33 @@ def test_functional_scattering_is_apply(backend: Backend) -> None:
     )
 
 
-def test_functional_scattering_refuses_the_filters_of_another_plan() -> None:
+def _masked_16(corner: int) -> Data2D:
+    mask = np.zeros((16, 16), dtype=bool)
+    mask[corner : corner + 2, corner : corner + 2] = True
+    return Data2D(_field((1, 1, 16, 16)), mask=mask, pbc=True)
+
+
+@pytest.mark.parametrize(
+    ("data_of_plan", "J_of_plan", "data_of_filters", "J_of_filters"),
+    [
+        (lambda: Data2D(_field((1, 1, 16, 16)), pbc=True), 3, None, 2),
+        (lambda: _masked_16(0), 2, lambda: _masked_16(8), 2),
+    ],
+    ids=["other-J", "other-mask"],
+)
+def test_functional_scattering_refuses_the_filters_of_another_plan(
+    data_of_plan: Callable[[], Data],
+    J_of_plan: int,  # noqa: N803 (maths.md notation)
+    data_of_filters: Callable[[], Data] | None,
+    J_of_filters: int,  # noqa: N803
+) -> None:
     """The filters keep the key of their plan: those of another operator of the same class, of
     another J or another mask, raise a clear error before the loop, not a raw crash in it."""
-    data = Data2D(_field((1, 1, 16, 16)), pbc=True)
-    masks = np.zeros((2, 16, 16), dtype=bool)
-    masks[0, :2, :2] = masks[1, 8:10, 8:10] = True
-    masked = [Data2D(_field((1, 1, 16, 16)), mask=m, pbc=True) for m in masks]
-    cases = (
-        (data, _operator(data, 3).plan, _operator(data, 2).filters),
-        (masked[0], _operator(masked[0], 2).plan, _operator(masked[1], 2).filters),
-    )
-    for data_of_plan, plan, filters in cases:
-        with pytest.raises(ValueError, match="these filters were not built from this plan"):
-            estel.functional.scattering(data_of_plan, plan, filters)
+    data = data_of_plan()
+    other = data if data_of_filters is None else data_of_filters()
+    plan, filters = _operator(data, J_of_plan).plan, _operator(other, J_of_filters).filters
+    with pytest.raises(ValueError, match="these filters were not built from this plan"):
+        estel.functional.scattering(data, plan, filters)
 
 
 def test_plan_and_filters_are_opaque_and_static() -> None:
