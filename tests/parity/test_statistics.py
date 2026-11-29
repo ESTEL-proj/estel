@@ -113,9 +113,9 @@ class _Run:
             self.operator = STOperator(target, J, L, **options)
         if _without_a_diagonal(case, name):
             # ESTEL refuses to normalise a channel without its diagonal entry (OP-30; asserted
-            # by test_normalisation_without_a_diagonal_raises), STL gives NaN: its normalisation
-            # tables, which a reference read from a file written before still meets, run on the
-            # raw buffers of the two fields (statistics_of).
+            # by test_normalisation_without_a_diagonal_raises), STL gives NaN: the normalisation
+            # tables of such statistics, which a file written by an earlier version may hold,
+            # run on the raw buffers of the two fields (statistics_of).
             plan = self.operator.plan
             self.stored = statistics_of(
                 self.operator.apply(target, norm="none")._buffer,
