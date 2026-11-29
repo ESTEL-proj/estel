@@ -237,7 +237,9 @@ def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dt
     if ps:
         values["PS"] = np.asarray(stats.full_grid("PS"))
     assert ("PS" in stats._layout.names) is ps
-    oracle = spec.spec_apply(field, cls.ndim, True, None, 2, operator.L, norm="none", compute_PS=ps)
+    L = 4 if ps else 1  # noqa: N806 (maths.md notation): the default L (M-DEF)
+    assert operator.L == L
+    oracle = spec.spec_apply(field, cls.ndim, True, None, 2, L, norm="none", compute_PS=ps)
     rtol, atol = ROUNDING[dtype]
     np.testing.assert_allclose(values.pop("mean"), oracle["mean"], rtol=rtol, atol=atol)
     for key, value in values.items():
@@ -321,15 +323,23 @@ def _built() -> STOperator:
 @pytest.mark.parametrize(
     ("call", "message"),
     [
-        (lambda: STOperator(_field((16, 16)), 2), "STOperator takes a Data object"),
-        (lambda: STOperator.from_statistics(_field((4,))), "STOperator.from_statistics takes"),
         (
-            lambda: STOperatorTensorProd.from_statistics(_field((4,))),
+            lambda: STOperator(_field((16, 16)), 2),  # type: ignore[arg-type]
+            "STOperator takes a Data object",
+        ),
+        (
+            lambda: STOperator.from_statistics(_field((4,))),  # type: ignore[arg-type]
+            "STOperator.from_statistics takes",
+        ),
+        (
+            lambda: STOperatorTensorProd.from_statistics(_field((4,))),  # type: ignore[arg-type]
             "STOperatorTensorProd.from_statistics takes",
         ),
         (
             lambda: estel.functional.scattering(
-                Data2D(_field((16, 16)), pbc=True), _built().filters, _built().plan
+                Data2D(_field((16, 16)), pbc=True),
+                _built().filters,  # type: ignore[arg-type]
+                _built().plan,  # type: ignore[arg-type]
             ),
             "the plan and the filters of a scattering operator",
         ),
@@ -383,8 +393,9 @@ def test_the_options_of_the_spectrum_need_the_spectrum(
     """The options of the spectrum act only with it (decisions on #148): refused without it, on
     2D data with ``compute_PS=False``, on 1D data, which have none, by default."""
     data = cls(_field((16,) * cls.ndim), pbc=True)
+    without: dict[str, Any] = {"compute_PS": False} if cls is Data2D else {}
     with pytest.raises(ValueError, match=r"act only on the power spectrum"):
-        STOperator(data, 2, **({"compute_PS": False} if cls is Data2D else {}), **option)
+        STOperator(data, 2, **without, **option)
 
 
 def test_defaults_follow_m_def() -> None:
