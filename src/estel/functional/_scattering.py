@@ -202,6 +202,7 @@ def apply_operator(
     calls ``apply``; with ``norm="none"`` it keeps the one it held."""
     check_data(data, plan, filters)
     check_normalization(norm, ref_batch_mean)
+    plan._check_normalization(norm)  # before asking for a reference it could not use
     reference = reference_of(ref, norm)
     if reference is None and norm == "ref":
         reference = held

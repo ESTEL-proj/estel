@@ -31,6 +31,7 @@ from numpy.typing import NDArray
 
 from estel import Data1D, Data2D, STOperator, STStatistics, _config
 from estel.backend._protocol import DType
+from estel.statistics._statistics import statistics_of
 from tests.parity._compare import assert_parity, load_fixture, read_manifest
 
 CASES: dict[str, type[Data2D] | type[Data1D]] = {"statistics_2d": Data2D, "statistics_1d": Data1D}
@@ -76,14 +77,14 @@ def _without_a_diagonal(case: str, name: str) -> bool:
     return matrix is not None and not np.diag(np.array(matrix, dtype=bool)).all()
 
 
-def _configs(normalisable: bool = True) -> list[Any]:
-    """The configurations compared with STL (``normalisable``), or those ESTEL refuses to
-    normalise (``test_normalisation_without_a_diagonal_raises``)."""
+def _configs(without_a_diagonal: bool | None = None) -> list[Any]:
+    """Every configuration, all compared with STL; with ``without_a_diagonal``, only those whose
+    ``cross_matrix`` leaves a channel without its diagonal entry (True), or the others."""
     return [
         pytest.param(case, name, marks=MARKS.get((case, name), ()))
         for case in sorted(CASES)
         for name in _parameters(case)["configs"]
-        if _without_a_diagonal(case, name) != normalisable
+        if without_a_diagonal is None or _without_a_diagonal(case, name) == without_a_diagonal
     ]
 
 
@@ -110,6 +111,21 @@ class _Run:
             # STL's store_ref, load_ref and norm_batch_mean are ESTEL's norm="self", norm="ref"
             # and ref_batch_mean: one operator applied with each, as in STL (task T2.19).
             self.operator = STOperator(target, J, L, **options)
+        if _without_a_diagonal(case, name):
+            # ESTEL refuses to normalise a channel without its diagonal entry (OP-30; asserted
+            # by test_normalisation_without_a_diagonal_raises), STL gives NaN: its normalisation
+            # tables, which a reference read from a file written before still meets, run on the
+            # raw buffers of the two fields (statistics_of).
+            plan = self.operator.plan
+            self.stored = statistics_of(
+                self.operator.apply(target, norm="none")._buffer,
+                plan,
+                norm="self",
+                ref_batch_mean=config["norm_batch_mean"],
+            )
+            raw = self.operator.apply(other, norm="none")._buffer
+            self.loaded = statistics_of(raw, plan, self.stored._reference, norm="ref")
+        else:
             self.stored = self.operator.apply(
                 target, norm="self", ref_batch_mean=config["norm_batch_mean"]
             )
@@ -148,7 +164,7 @@ def _run(case: str, name: str, dtype: DType) -> _Run:
 @pytest.mark.parametrize(("case", "name"), _configs())
 def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
     run = _run(case, name, dtype)
-    reference = run.operator._reference
+    reference = run.stored._reference
     assert reference is not None
     var_ref = run.expected(name, "var_ref")
     assert_parity(np.asarray(reference.var), var_ref, dtype)
@@ -182,7 +198,7 @@ def test_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
     assert_parity(np.asarray(reduced), run.expected(name, "vector_reduced"), dtype)
 
 
-@pytest.mark.parametrize(("case", "name"), _configs(normalisable=False))
+@pytest.mark.parametrize(("case", "name"), _configs(without_a_diagonal=True))
 def test_normalisation_without_a_diagonal_raises(case: str, name: str) -> None:
     """A ``cross_matrix`` that leaves channel 1 without its diagonal entry: STL's normalised
     cross statistics of that channel are NaN (the fixture), ESTEL raises before computing, with

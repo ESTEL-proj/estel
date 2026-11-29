@@ -612,6 +612,8 @@ def test_normalisation_needs_the_diagonal_of_every_channel(
         operator.apply(data)
     with pytest.raises(ValueError, match=message):
         operator.apply(data, ref=reference, norm="ref")
+    with pytest.raises(ValueError, match=message):  # before asking for a reference
+        operator.apply(data, norm="ref")
     with pytest.raises(ValueError, match=message):
         estel.functional.scattering(data, plan, filters)
     with pytest.raises(ValueError, match=message):

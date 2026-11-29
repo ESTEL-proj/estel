@@ -80,7 +80,8 @@ class STOperator:
         A boolean ``(Nc, Nc)`` array: the diagonal entry of a channel asks for its auto
         statistics, the entry ``[c1, c2]``, c1 < c2, for the cross statistics of the pair; the
         entries below the diagonal are ignored. By default every pair, the upper
-        triangle (M-CHAN, M-DEF). Every channel must appear in at least one pair (OP-30).
+        triangle (M-CHAN, M-DEF). Every channel must appear in at least one pair, and
+        ``norm="self"`` and ``norm="ref"`` need the diagonal entry of every channel (OP-30).
     compute_PS : bool or None
         Whether the statistics hold the 2D power spectrum, the family ``"PS"`` (maths.md §1.9):
         True by default for 2D data, unavailable for 1D data (LF23) and HEALPix data (LF24) in
