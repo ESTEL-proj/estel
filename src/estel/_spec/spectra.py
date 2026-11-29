@@ -35,6 +35,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from .common import _channel_pairs
+
 Array = NDArray[Any]
 
 METHODS_2D = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
@@ -239,17 +241,6 @@ def _promote_2d(array: Any) -> Array:
     return out
 
 
-def _pairs(cross_matrix: Any, n_channels: int) -> NDArray[np.bool_]:
-    """The boolean ``(Nc, Nc)`` matrix of the pairs c1 ≤ c2 (M-CHAN, OP-94): by default the upper
-    triangle, every pair c1 ≤ c2; the entries below the diagonal are ignored."""
-    if cross_matrix is None:
-        return np.triu(np.ones((n_channels, n_channels), dtype=bool))
-    matrix = np.triu(np.asarray(cross_matrix, dtype=bool))
-    if matrix.shape != (n_channels, n_channels):
-        raise ValueError(f"cross_matrix must have shape ({n_channels}, {n_channels}) (M-CHAN).")
-    return matrix
-
-
 def _hard_mask_2d(n1: int, n2: int, border: int) -> Array:
     """M_b, the hard border mask: 1 where β ≤ n₁ < N₁ - β and β ≤ n₂ < N₂ - β, 0 elsewhere."""
     rows = (np.arange(n1) >= border) & (np.arange(n1) < n1 - border)
@@ -272,7 +263,8 @@ def spec_spectra_2d(
     ``array`` is ``(N1, N2)``, ``(Nc, N1, N2)`` or ``(Nb, Nc, N1, N2)``, real, NaN at its missing
     pixels; ``J``, ``Jmin`` and ``n_bins`` set the bins (``spec_spectrum_bins_2d``), ``method`` the
     estimator (``spec_spectrum_method_2d``), ``cross_matrix`` the pairs c1 ≤ c2 (every pair by
-    default, OP-94). With x̂ = FFT2(x) / √(N1 N2) on the full plane and N_pix = N1 N2:
+    default, OP-94; a channel in no pair raises, M-CHAN). With x̂ = FFT2(x) / √(N1 N2) on the
+    full plane and N_pix = N1 N2:
 
     - ``fft``: P(k) = (1/N_k) Σ_{round(|**k**|)=k} Re(x̂_{c1}(**k**) conj(x̂_{c2}(**k**))), then
       PS_b = Σ_k N_k W_b(k) P(k) / Z_b;
@@ -303,7 +295,7 @@ def spec_spectra_2d(
             f"the data have missing pixels, which the estimator {chosen!r} does not accept "
             '(M-PS-2D); use "nan_mask" or "pbc_nan_mask", or "auto".'
         )
-    pairs = _pairs(cross_matrix, nc)
+    pairs = _channel_pairs(cross_matrix, nc)
     n_max, n_b = bins["N_max"], bins["n_bins"]
     windows, norm, n_modes = bins["windows"], bins["norm"], bins["n_modes"]
     index = _radial_index_2d(n1, n2)
