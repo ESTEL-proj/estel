@@ -1,5 +1,7 @@
 # Part III — Step 2: later developments
 
+<!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
+
 [Back to the overview](overview.md)
 
 Nothing in this part is implemented before 1.0.0. It is documented now for two reasons: so that step 1 reserves the right interfaces (Part II, §9.4), and so that each development starts from an agreed design rather than from an agent's improvisation. Each item lands on `main` as the new behaviour when it is done, and ships in the next 1.x release; step 2b ends with ESTEL 2.0.0. Each release drops the previous defaults at once (§19.13; Part I, §7.1). The phases of step 2a order its items (§16); the order of the others is not fixed.

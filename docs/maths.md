@@ -1,5 +1,7 @@
 # maths.md — Mathematics of step 1
 
+<!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
+
 [Back to the overview](transfer/overview.md)
 
 **Status:** draft, 16 November 2026. Sections 1 (2D, reviewed against `master`) and 2 (1D) are written from the STL code by reading it, and checked numerically by the oracle `estel._spec`, which agrees with ESTEL to the parity tolerance (task T2.6); ESTEL itself agrees with STL's fixtures. Section 3 (tensor products) is checked against STL's code (task T3.0), and numerically by the oracle, which agrees with STL's parity fixtures to the parity tolerance (tasks T3.3 and T3.4). Section 4 (HEALPix) is checked against STL's code, and numerically where it says so (task T5.0), its scattering loop against that of `master` and against section 1 (task T5.2). Section 1.9 (the power spectrum) is checked against STL's code, entry by entry, and numerically in the parity container (task T4.0). Section 5 (syntheses) is checked against STL's code for periodic syntheses, and numerically where it says so (task T6.0), and for full-sky HEALPix syntheses without the prefilter and without the spectrum (task T5.2); its non-periodic and masked parts come after 1.0.0 (Part III, §16, LF47). It has no oracle: the syntheses are validated against STL's trajectory and by their own tests (task T6.1; Part IV, §22).
@@ -336,7 +338,7 @@ S_4[c_1,c_2,j_1,j_2,j_3,\ell_1,\ell_2,\ell_3] = \Big\langle \big(\psi_{\ell_3} \
 - Conjugate duplicates at j₁ = j₂ inside S4 are also stored. This is the canonical-set question, LF20. **⚠ OP-14**
 - **Storage type.** S1 to S4 are stored as complex numbers, including the auto S1 and S2, which are real; `mean` and `var` are real.
 - **Spectrum.** PS is stored as S1 and S2: c₁ ≤ c₂ only, (c₂, c₁) NaN, complex numbers with a null imaginary part; inside the scattering operator it has the pairs of the statistics, and STL's spectrum operator alone defaults to the auto spectra only (§1.9). **⚠ OP-94**
-- **Channels without auto-statistics.** A channel whose diagonal entry of `cross_matrix` is False, but which appears in a cross pair, has no auto S1 or S2; with `norm="self"` (STL's `store_ref`), its normalisation then gives NaN, and STL only warns. A channel in no pair at all is an error. **⚠ OP-30**
+- **Channels without auto-statistics.** A channel whose diagonal entry of `cross_matrix` is False, but which appears in a cross pair, has no auto S1 or S2. Its statistics are computed without normalisation; `norm="self"` and `norm="ref"` raise. A channel in no pair at all is an error. **⚠ OP-30**
 - **Default pairs.** When `cross_matrix` (STL's `compute_cross_matrix`) is not given, STL's code uses the upper triangle of the Nc × Nc matrix: every pair c₁ ≤ c₂, so all auto and all cross terms. STL's docstring says "auto-statistics only"; ESTEL follows the code. **⚠ OP-38**
 - **Source:** `_compute_and_store_cross_cov` (`redundant_channels`), `ST_Operator.apply`.
 
@@ -548,7 +550,7 @@ Automatic, when the operator is built, from the example data. `pbc=None` counts 
 
 - **Construction.** STL's scattering operator always builds its spectrum operator, even with `compute_PS=False`, passing it J when J is given, and `n_bins`, `spectrum_method` and `Jmin` when they are given. **⚠ OP-93** ESTEL's `STOperator` builds its spectrum only when `compute_PS=True`, over the band of its J, given or by default (see "Range"); ESTEL has no spectrum operator alone (decisions of 26 November 2026 on #191). J = 1 with `compute_PS=False` is accepted, and with `compute_PS=True` a J < 2 + J\_min raises a clear error at construction, which says to pass `compute_PS=False` or to use a larger image. When the spectrum is not computed (`compute_PS=False`, or data that are not 2D), a value of `n_bins`, `Jmin` or `spectrum_method` other than its default raises a clear error, which says that these options act only with `compute_PS=True` (decisions of the maintainer on #148).
 - **Field.** The spectrum is computed on the field at full resolution, after the standardisation when `standardize` is set (M-STD). **Checked:** with `standardize=True` it equals the spectrum of the standardised field to 2.5e-16, and differs from that of the raw field by 93 % of its largest value.
-- **Normalisation** (M-NORM): σᴾˢ\_c(b) = √PS\_ref\[c, c, b\], per batch element, or of the batch mean of PS\_ref\[c, c, b\] with `ref_batch_mean=True`. A channel without auto spectrum gives NaN normalised cross spectra (OP-30). **Checked:** `norm="self"`, `norm="self"` with the batch mean and `norm="ref"` on another field give the formula bit for bit; the stored reference has shape (Nb, Nc, n\_b), and (1, Nc, n\_b) with the batch mean.
+- **Normalisation** (M-NORM): σᴾˢ\_c(b) = √PS\_ref\[c, c, b\], per batch element, or of the batch mean of PS\_ref\[c, c, b\] with `ref_batch_mean=True`. A channel without auto spectrum cannot be normalised: `norm="self"` and `norm="ref"` raise (OP-30). **Checked:** `norm="self"`, `norm="self"` with the batch mean and `norm="ref"` on another field give the formula bit for bit; the stored reference has shape (Nb, Nc, n\_b), and (1, Nc, n\_b) with the batch mean.
 - **Reductions.** `iso`, `angular_fourier` and `scale_cosine` leave the spectrum as it is (read in `to_iso`, `to_angular_ft`, `to_scale_ft`).
 - **Flattening** (M-FLAT): the spectrum comes last, after S4. **Checked:** for the five cases above, the complex vector ends with the finite entries of PS in row-major order, and the real vector with their real parts (one real number each).
 
@@ -638,7 +640,7 @@ Grouped in three categories: (A) points that affect values or correctness, (B) c
 | OP-20 | The spectrum code requires even sizes (inverse FFT width): the three band-map estimators fail when the last size is odd; STL computes `fft` on any size (§1.9) | decided on #148: in 1.0.0 the spectrum requires even sizes for every estimator, `fft` included, with a clear error at construction; LF61, OP-97 | differs |
 | OP-21 | Spectrum border mask at 60 % of the point-spread energy, hard by default | reproduce; LF7 | reproduced |
 | OP-22 | Orientation convention: θ\_ℓ = πℓ/L + π/2 from axis 1 | reproduce, document | reproduced |
-| OP-30 | A channel with cross statistics but no auto statistics gets NaN after `norm="self"` normalisation (STL's `store_ref`); STL only warns | reproduce, document | reproduced |
+| OP-30 | A channel with cross statistics but no auto statistics (no diagonal entry in `cross_matrix`) has no normalisation scale: STL's normalised cross statistics are NaN, with a warning | ESTEL raises before computing with `norm="self"` and `norm="ref"`, naming the channels; `norm="none"` computes them (decision of 29 November 2026, Part II, §9.2); step 2 may compute the missing auto statistics for the reference instead (LF79) | differs |
 | OP-32 | The per-level energy partition P of STL's kernels is only close to 1. Measured on the 5-tap kernels: in 1D, within 0.1 of 1 up to ω = 3π/4, falling to 0.23 at the Nyquist frequency; in 2D (L = 4, J = 5, with φ\_J), Λ lies between 0.22 and 1.76 in the disc of radius π, is anisotropic (more energy on the diagonals than on the axes), and is close to 0 in the corners of the frequency square | reproduce, document; LF22 | reproduced |
 | OP-33 | Gain convention: the analytic wavelets have a maximum gain of 1, so on real data they measure half the energy of their band; Λ counts both signs to compensate. Normalised statistics do not depend on it | reproduce, document | reproduced |
 | OP-34 | Tensor products (M-LP): the low-pass filter of a block is dropped, with a warning, when the block size is not divisible by 2^(J\_a), because STL obtains it by one more downsampling than the coarsest wavelet | reproduce, document; LF6 | reproduced |
@@ -1288,7 +1290,7 @@ The user-level functions build two operators, one for the target and one for the
 
 ### 5.8 What ESTEL adds
 
-Checkpoints (Part II, §9.2 and §12.9): the state of the optimiser, the running field and the key are saved every `checkpoint_every` iterations, and a run resumed from a checkpoint continues the same trajectory on the same device. No STL counterpart.
+Checkpoints (Part II, §9.2 and §12.9): the state of the optimiser, the running field and the seed are saved every `checkpoint_every` iterations, and a run resumed from a checkpoint continues the same trajectory on the same device. No STL counterpart.
 
 ### 5.9 Open points found in the synthesis code
 

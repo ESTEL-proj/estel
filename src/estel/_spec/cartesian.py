@@ -1,3 +1,4 @@
+# AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
 """The oracle for Cartesian data, 1D and 2D grids: sections 1 (2D) and 2 (1D) of
 ``docs/maths.md``.
 

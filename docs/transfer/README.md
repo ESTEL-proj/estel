@@ -1,5 +1,7 @@
 # The ESTEL specification
 
+<!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
+
 From draft 0.4 (12 November 2026), this folder and [`docs/maths.md`](../maths.md) are the reference specification of ESTEL step 1. They are edited here, in the repository; there is no other copy to export from.
 
 ## Files

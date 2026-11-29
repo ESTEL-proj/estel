@@ -1,5 +1,7 @@
 # Part IV — Review and decisions
 
+<!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
+
 [Back to the overview](overview.md)
 
 ## Contents of this part
@@ -263,3 +265,6 @@ Every decision from 4 November 2026 on, in order: one row per decision, with its
 | 29 November 2026 | P1-03 | The gain of #230, decomposed | No step-1 fix. On JAX, #230's gain is the contraction form (the forward pass ×0.040, with the gradient ×0.107); halving the entries adds ×0.839 with the gradient and ×0.789 on the memory. On PyTorch, `einsum` is slower (×1.07) | Part III, §19.14 |
 | 29 November 2026 | P2A-13 | 2D parity at L = 2 and on a rectangular grid | Two parity cases with STL before T8.1: 2D with L = 2 (32 × 32, J = 3), and a 32 × 64 grid (the default J and J = 3) | #235 |
 | 29 November 2026 | P7-12 | Messages of an internal inconsistency | A message that only an inconsistency of ESTEL can trigger opens with "an internal inconsistency of ESTEL: report it as a bug, with …", and may then name internal objects: its reader is a developer, and the agreed phrase tells a user what to do. The API wave aligns the messages on this form (P5-04, P2B-10), and rewrites with public names those a user can reach | Part I, §2.4.1 (rule 11); `docs/agents/review_rules.md` (X11) |
+| 29 November 2026 | OP-30 | `cross_matrix` without a diagonal entry | A normalisation (`norm="self"` or `"ref"`) of a channel that has no diagonal entry in `cross_matrix` raises at `apply`, before computing; `norm="none"` computes. A deliberate departure from STL under Part II, §9.2: STL's normalised cross terms are NaN. Computing the missing auto statistics for the reference is card LF79 | `docs/maths.md` §1.7 (M-CHAN), §1.9, §1.11 (OP-30); `docs/register/LF79.md`; #245 |
+| 29 November 2026 | P2B-01 | The hooks of `STPlan`; an exemption of T3.8 | The hooks of `STPlan` are now twelve: `_full_grid_limit`, `_select_axes`, `_reducible` and `_spectrum_plan` join the eight of T3.8. The `isinstance` on the plan in `synthesize_from_stats` (`synthesis/_api.py`) is an exemption of T3.8 (#144, point 3): it checks a user's input once, with a clear error, and is temporary | Part II, §12.6; #243 |
+| 29 November 2026 | P2B-08 | `SCHEMA_VERSION` at the release | `SCHEMA_VERSION` is reset to 1 at the 1.0.0 release: no file written before 1.0.0 needs to be read after it; the history of the versions stays in git and in `changes/` | Part II, §15.2 (T8.2); `src/estel/io/_schema.py`; `docs/agents/storage.md` |

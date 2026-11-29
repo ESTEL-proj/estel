@@ -31,7 +31,8 @@ class Checkpoint:
     """What a checkpoint file holds."""
 
     field: NDArray[Any]
-    """u, ``(n_batch, Nc, N1, N2)``, in the standardised units of the target."""
+    """u, ``(n_batch, Nc, N1, N2)`` on 2D data and ``(n_batch, Nc, Npix)`` on HEALPix data, in the
+    standardised units of the target."""
     losses: NDArray[Any]
     """The loss after each iteration so far."""
     state: LbfgsState

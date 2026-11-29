@@ -1,3 +1,4 @@
+# AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
 """The oracle for HEALPix data: section 4 of ``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather

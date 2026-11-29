@@ -32,27 +32,7 @@ from numpy.typing import NDArray
 from .._reference import STATISTICS_REFERENCE, SYNTHESIS_REFERENCE
 
 SCHEMA_VERSION = 10
-"""The version of the schema written by this version of ESTEL. Version 2 renamed the values of
-``norm`` (``"none"``, ``"self"``, ``"ref"``), ``ref_batch_mean`` and the reductions
-(``angular_fourier``, ``scale_cosine``); version 3 stores the statistics in the compact layout
-(Part III, §19; task T2.15): the buffer, its layout, and the compact scales of the
-normalisation reference; version 4 stores the layout by chunks (task T3.7): one row per channel
-pair and scale combination, the buffer unchanged; version 5 adds the statistics of tensor
-products (task T3.6): their blocks, J, L and low-pass flags, the orientation shape of each kind
-of chunk, and the blocks of the reference, the content of single-domain statistics unchanged;
-version 6 adds the 2D power spectrum (task T4.4): the parameters of the spectrum in the plan
-(``None`` without it), the family ``"PS"`` in the layout, and the spectrum scales of the reference
-with their channels and bins; version 7 adds the spectrum operator (task T4.1): the estimator of the
-spectrum in the plan (``"method"``), and the statistics of ``SpectrumOperator``, the family
-``"PS"`` alone, with their plan (``"operator": "SpectrumOperator"``) and a reference without
-scattering scales; version 8 adds the statistics of HEALPix data (task T5.6): the static
-metadata of the data in the plan of ``STOperator`` (``"meta"``: ``{}`` for 1D and 2D data,
-``{"depth": ...}`` for HEALPix data, with the array ``plan__cell_ids`` on a partial sky);
-version 9 drops the format of ``SpectrumOperator``, removed (task T4.6), the content of the
-statistics of ``STOperator`` unchanged; version 10 moves ``norm`` and ``ref_batch_mean`` from
-the plan to the statistics (``"normalization"``), since one operator serves every normalisation,
-chosen at each call of ``apply`` (task T2.19). Files of earlier versions, those written by
-``SpectrumOperator`` among them, are not read."""
+"""The version of the schema this version of ESTEL writes; files of another version are refused."""
 
 META = "__meta__"
 """The name of the member holding the JSON document."""
