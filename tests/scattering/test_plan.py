@@ -81,7 +81,7 @@ def test_levels_and_their_shapes(ndim: int) -> None:
     assert plan.scale_levels == plan.wavelets.scale_levels == plan.scales == (0, 1, 2, 3)
     assert plan.levels == (0, 1, 2, 3)
     assert plan.wavelets.level_shapes == tuple((32 // 2**d,) * ndim for d in range(4))
-    assert (plan.J, plan.L, plan.kernel_size, plan.ndim) == (4, 1, 5, ndim)
+    assert (plan.J, plan.L, plan.wavelets.kernel_size, plan.ndim) == (4, 1, 5, ndim)
     assert plan.spatial_shape == (32,) * ndim
     assert plan.pbc is False
     # Every mean is taken at the level of the last convolution of its operands.
@@ -463,7 +463,9 @@ def test_plan_is_hashable_and_compares_by_its_inputs() -> None:
 
 def test_plan_is_immutable() -> None:
     plan = _plan(_data(2, 32, pbc=False), 3)
-    with pytest.raises(AttributeError, match="cannot assign to field 'J'"):
+    with pytest.raises(AttributeError, match="cannot assign to field 'n_channels'"):
+        plan.n_channels = 2  # type: ignore[misc]
+    with pytest.raises(AttributeError, match=r"property 'J' .* has no setter"):
         plan.J = 2  # type: ignore[misc]
     with pytest.raises(TypeError, match="does not support item assignment"):
         plan.s3[(0, 0)] = plan.s3[(0, 1)]  # type: ignore[index]
