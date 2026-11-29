@@ -915,7 +915,7 @@ class WaveletOperatorSingleDomain(WaveletOperator):
     # ------------------------------------------------------------------ static rules
 
     def mean_weights(
-        self, means: Mapping[_K, tuple[Sequence[History], int]]
+        self, means: Mapping[_K, tuple[Sequence[History], int]], stacklevel: int = 1
     ) -> dict[_K, MeanWeights | None]:
         """The weights of the means ``means``: for each key, the histories of the operands of
         a (co)variance (the scales of their convolutions) and the level it is taken at
@@ -928,7 +928,8 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         "Covariances"). A mean with no pixel left has ``None`` (OP-3). Means with the same
         level, border and invalid pixels share one weights array, so that the weights are
         stored once per distinct level, border and mask. NumPy only: called once, when a plan
-        is built.
+        is built. ``stacklevel`` places the warning, as for ``warnings.warn``, from the caller
+        of this method: 1 for that caller, 2 for its caller.
         """
         plan = self._plan
         borders = {
@@ -940,7 +941,7 @@ class WaveletOperatorSingleDomain(WaveletOperator):
             warnings.simplefilter("always")
             crops = {pair: self._data._crop_weights(*pair) for pair in needed}
         if caught:
-            warnings.warn(caught[0].message, stacklevel=3)
+            warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
         masks = plan.masks
         invalid = {
             key: None
