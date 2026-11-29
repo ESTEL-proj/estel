@@ -155,6 +155,26 @@ def _axes(axes: Sequence[int], ndim: int) -> list[int]:
     return normalized
 
 
+def _check_matmul_shapes(a: tuple[int, ...], b: tuple[int, ...]) -> None:
+    if len(a) < 2 or len(b) < 2:
+        raise ValueError(
+            f"matmul takes arrays with at least two axes, (..., P, K) and (..., K, Q); got "
+            f"shapes {a} and {b}. Add an axis of length 1 for a vector."
+        )
+    if a[-1] != b[-2]:
+        raise ValueError(
+            f"matmul contracts the last axis of a with the second to last of b; got shapes {a} "
+            f"and {b}, whose lengths {a[-1]} and {b[-2]} differ."
+        )
+    try:
+        np.broadcast_shapes(a[:-2], b[:-2])
+    except ValueError as error:
+        raise ValueError(
+            f"matmul: the leading axes of shapes {a} and {b} do not broadcast; give them equal "
+            "lengths or length 1."
+        ) from error
+
+
 def _x64_enabled() -> bool:
     return bool(jax.config.read("jax_enable_x64"))  # type: ignore[no-untyped-call]
 
@@ -383,6 +403,15 @@ class JaxBackend:
             tuple(range(len(pre), n_lead)),
             tuple(range(y.ndim - len(post), y.ndim)),
         )
+
+    # ------------------------------------------------------------ contraction
+
+    def matmul(self, a: jax.Array, b: jax.Array) -> jax.Array:
+        a = _floating(a, "a")
+        b = _floating(b, "b")
+        _same_dtype(("a", a), ("b", b))
+        _check_matmul_shapes(tuple(a.shape), tuple(b.shape))
+        return jnp.matmul(a, b, precision=lax.Precision.HIGHEST)
 
     # ------------------------------------------------------------ sparse operations
 

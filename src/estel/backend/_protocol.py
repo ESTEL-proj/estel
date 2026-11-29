@@ -242,6 +242,38 @@ class Backend(Protocol):
         """
         ...
 
+    # ------------------------------------------------------------ contraction
+
+    def matmul(self, a: Array, b: Array) -> Array:
+        """The matrix product of ``a`` and ``b``, at the full precision of their dtype.
+
+        Every contraction of L1 and L2 goes through this primitive (``tools/check_layers.py``
+        forbids ``xp.matmul``, ``einsum``, ``tensordot`` and ``@`` there), so that none runs at a
+        reduced precision: on accelerators, JAX computes a float32 product in bfloat16 or TF32
+        passes unless asked for the highest precision (finding P5-06 of the final review).
+
+        Shapes:
+            As ``matmul`` of the Array API: ``a`` is ``(..., P, K)`` and ``b`` ``(..., K, Q)``,
+            both with at least two axes; the leading axes broadcast; the result is
+            ``(..., P, Q)``.
+        Dtypes:
+            ``a`` and ``b`` share one floating dtype, real or complex; the result has it.
+        Values:
+            ``y[..., p, q] = Σ_k a[..., p, k] · b[..., k, q]``, no conjugation. On JAX, with
+            ``precision=lax.Precision.HIGHEST``, as :meth:`conv_axes`; on PyTorch, the plain
+            product (TF32 on NVIDIA GPUs is a matter of the register's card LF62). On CPU both
+            are the product of the default precision, bit for bit. The Gram products of the
+            second layer (M-S3, M-S4), the HEALPix kernel (M-CONV-HEALPIX) and the projections
+            of the spectrum (M-PS-2D) use it.
+        Gradients:
+            Bilinear in ``a`` and ``b``; differentiable with respect to both, to any order.
+        Edge cases:
+            Inputs with fewer than two axes, contracted lengths that differ, or leading axes that
+            do not broadcast raise ``ValueError``; mixed dtypes and integer or boolean arrays
+            raise ``TypeError``.
+        """
+        ...
+
     # ------------------------------------------------------------ sparse operations
 
     def gather_weighted(

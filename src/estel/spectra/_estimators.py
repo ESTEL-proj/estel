@@ -320,7 +320,7 @@ def estimate_fft_2d(
     product = xp.real(a) * xp.real(b) + xp.imag(a) * xp.imag(b)  # Re(a conj(b))
     n_batch, n_pairs = int(product.shape[0]), int(product.shape[1])
     rows = xp.reshape(product, (n_batch, n_pairs, -1))
-    return xp.matmul(rows, xp.permute_dims(filters.modes, (1, 0)))
+    return backend.matmul(rows, xp.permute_dims(filters.modes, (1, 0)))
 
 
 def _bands_2d(
@@ -362,7 +362,7 @@ def _band_sums_2d(
     bands = _bands_2d(backend, x, filters, (n1, n2))  # (Nb, n_b, Nc, N1, N2)
     weighted = xp.reshape(bands * filters.pixels[:, None], (n_batch, n_bins, n_channels, -1))
     rows = xp.reshape(bands, (n_batch, n_bins, n_channels, -1))
-    gram = xp.matmul(weighted, xp.permute_dims(rows, (0, 1, 3, 2)))  # (Nb, n_b, Nc, Nc)
+    gram = backend.matmul(weighted, xp.permute_dims(rows, (0, 1, 3, 2)))  # (Nb, n_b, Nc, Nc)
     flat = np.array([c1 * n_channels + c2 for c1, c2 in pairs], dtype=np.int64)
     index = constant(backend, flat, filters.pixels, "int32")
     found = xp.take(xp.reshape(gram, (n_batch, n_bins, -1)), index, axis=2)

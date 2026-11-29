@@ -25,6 +25,7 @@ PRIMITIVES = (
     "to_numpy",
     "pad",
     "conv_axes",
+    "matmul",
     "gather_weighted",
     "segment_sum",
     "scatter_to_grid",

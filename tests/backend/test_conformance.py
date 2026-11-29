@@ -165,6 +165,8 @@ K_4D = _fixed((2, 2, 2, 2), 24)
 X_CONV = _fixed((2, 7, 6), 25)
 GW_WEIGHT = _fixed((4, 2, 3), 26)
 X_GW = _fixed((2, 7, 3), 27)
+MM_A = _fixed((2, 3, 4), 28)
+MM_B = _fixed((4, 5), 29)
 COMPLEX_FACTOR = 0.6 - 1.3j
 
 
@@ -228,6 +230,29 @@ LINEAR_CASES = [
         (3, 4, 3, 3, 2),
         lambda b, x, dt: b.conv_axes(x, _asarray(b, K_4D(dt), dt), [0, 1, 2, 3]),
         lambda x, dt: np_conv(x, K_4D(dt), [0, 1, 2, 3]),
+    ),
+    Linear(
+        "matmul-in-a-batched",
+        (2, 3, 4),
+        lambda b, x, dt: b.matmul(x, _asarray(b, MM_B(dt), dt)),
+        lambda x, dt: np.matmul(x, MM_B(dt)),
+    ),
+    Linear(
+        "matmul-in-b",
+        (4, 5),
+        lambda b, y, dt: b.matmul(_asarray(b, MM_A(dt), dt), y),
+        lambda y, dt: np.matmul(MM_A(dt), y),
+    ),
+    Linear(
+        "matmul-complex",
+        (2, 3, 4, 2),
+        lambda b, x, dt: b.complex_to_real_pairs(
+            b.matmul(
+                b.real_pairs_to_complex(x),
+                _asarray(b, MM_B(dt) * COMPLEX_FACTOR, COMPLEX_OF[dt]),
+            )
+        ),
+        lambda x, dt: pairs(np.matmul(unpairs(x), MM_B(dt) * COMPLEX_FACTOR)),
     ),
     Linear(
         "down-m-down",
@@ -673,6 +698,46 @@ class TestConvAxes:
         k = backend.asarray(np.ones(k_shape), dtype)
         with pytest.raises(ValueError, match=match):
             backend.conv_axes(x, k, axes, stride)
+
+
+class TestMatmul:
+    def test_no_conjugation_and_broadcast_batch(self, backend: Backend, dtype: DType) -> None:
+        """Σ_k a[..., p, k] b[..., k, q], without conjugation; batch axes of length 1 broadcast."""
+        a = draw((2, 1, 3, 4), dtype, 31) + 1j * draw((2, 1, 3, 4), dtype, 32)
+        b = draw((5, 4, 2), dtype, 33) - 1j * draw((5, 4, 2), dtype, 34)
+        cdt = COMPLEX_OF[dtype]
+        y = backend.matmul(backend.asarray(a, cdt), backend.asarray(b, cdt))
+        expected = np.matmul(a, b)
+        assert expected.shape == (2, 5, 3, 2)
+        assert_close(backend, backend.complex_to_real_pairs(y), pairs(expected), dtype)
+
+    def test_rejects_mixed_dtypes_and_integers(self, backend: Backend, dtype: DType) -> None:
+        a = backend.asarray(np.ones((2, 3)), dtype)
+        with pytest.raises(TypeError, match="share one dtype"):
+            backend.matmul(a, backend.asarray(np.ones((3, 2)), COMPLEX_OF[dtype]))
+        with pytest.raises(TypeError, match="floating array"):
+            backend.matmul(a, backend.asarray(np.ones((3, 2), dtype=np.int64), "int64"))
+
+    @pytest.mark.parametrize(
+        ("a_shape", "b_shape", "match"),
+        [
+            ((3,), (3, 2), "at least two axes"),
+            ((2, 3), (4, 2), "lengths 3 and 4 differ"),
+            ((2, 2, 3), (3, 3, 2), "do not broadcast"),
+        ],
+    )
+    def test_rejects_shapes(
+        self,
+        backend: Backend,
+        dtype: DType,
+        a_shape: tuple[int, ...],
+        b_shape: tuple[int, ...],
+        match: str,
+    ) -> None:
+        a = backend.asarray(np.ones(a_shape), dtype)
+        b = backend.asarray(np.ones(b_shape), dtype)
+        with pytest.raises(ValueError, match=match):
+            backend.matmul(a, b)
 
 
 # ------------------------------------------------------------------ sparse operations
