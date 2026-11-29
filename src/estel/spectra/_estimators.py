@@ -37,7 +37,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .._config import FloatDType
-from ..backend._protocol import Backend
+from ..backend._protocol import Backend, DType
 from ..data._base import Data
 from ..statistics._arrays import constant
 from ._bins import SpectrumBins2D, log_gaussian_bins_2d
@@ -199,13 +199,15 @@ def build_spectrum_plan_2d(
 
 
 class SpectrumEstimatorFilters2D(NamedTuple):
-    """The static arrays of the spectrum on the backend, in the operator's dtype (maths.md
-    §1.9): built once by :func:`build_spectrum_filters_2d`. A named tuple, so a pytree whose
-    leaves are the arrays."""
+    """The static arrays of the spectrum on the backend, in the operator's dtype, or its complex
+    dtype for the table that multiplies the Fourier modes of the band estimators (maths.md §1.9):
+    built once by :func:`build_spectrum_filters_2d`. A named tuple, so a pytree whose leaves are
+    the arrays."""
 
     modes: Any
     """``fft``: ``(n_b, N₁ · (N₂/2 + 1))``, w(m) W_b(round(|m|)) / Z_b at each mode m = (k₁, k₂).
-    Otherwise: ``(n_b, N₁, N₂/2 + 1)``, √W_b(round(|m|)), 0 beyond N_max."""
+    Otherwise: ``(n_b, N₁, N₂/2 + 1)``, √W_b(round(|m|)), 0 beyond N_max, complex (zero imaginary
+    part), so that its product with the Fourier modes of the field casts nothing at each call."""
     pixels: Any
     """The band estimators: ``(n_b, N₁, N₂)``, the weight of each pixel with its prefactor,
     M_b N_pix / (Σ_n M_b · Z_b), or with O in place of (or times) M_b; ``None`` for ``fft``."""
@@ -249,6 +251,10 @@ def static_tables_2d(
     return np.sqrt(modes), pixels
 
 
+_COMPLEX: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}
+"""The complex dtype of each real dtype of the operator."""
+
+
 def build_spectrum_filters_2d(
     spectrum: Any,
     mask: NDArray[np.bool_] | None,
@@ -274,9 +280,12 @@ def build_spectrum_filters_2d(
     def real(a: NDArray[Any] | None) -> Any:
         return None if a is None else backend.asarray(np.asarray(a, np.float64), dtype, device)
 
+    def complex_(a: NDArray[Any]) -> Any:
+        return backend.asarray(np.asarray(a, np.complex128), _COMPLEX[dtype], device)
+
     filling = estimator in ("nan_mask", "pbc_nan_mask") and valid is not None
     return SpectrumEstimatorFilters2D(
-        modes=real(modes),
+        modes=real(modes) if estimator == "fft" else complex_(modes),
         pixels=real(pixels),
         valid=backend.asarray(valid, "bool", device) if filling else None,
     )
