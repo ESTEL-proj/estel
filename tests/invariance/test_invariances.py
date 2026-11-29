@@ -151,7 +151,7 @@ def _statistics(
     if case.ndim == 2:
         settings["compute_PS"] = False
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13, OP-30: tested elsewhere
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested elsewhere
         operator = STOperator(data, case.J, ORIENTATIONS[case.ndim], **settings)
         if case.via == "operator":
             values = operator.apply(data, norm=norm)

@@ -4,8 +4,10 @@ exists (Part II, §12.7; Part III, §19.5; maths.md M-CHAN, M-MEAN, M-FLAT; task
 The statistics are stored in the compact layout (``_layout.py``); their full-grid views are
 STL's full-grid tensors, NaN where no coefficient exists: the structural NaN (j1 ≤ j2 ≤ j3,
 the channel pairs not computed, M-CHAN), the means with no valid pixel (OP-3), the cross
-statistics of a channel without auto statistics after normalisation (OP-30), and the harmonics
-of ``scale_cosine`` built from missing scales (M-RED-SCALE). Every one of them is known when
+statistics of a channel without auto statistics after normalisation (OP-30: ``apply`` refuses
+to normalise them, so only statistics normalised by an earlier version and read from a file,
+or built by ``statistics_of``, hold them), and the harmonics of ``scale_cosine`` built from
+missing scales (M-RED-SCALE). Every one of them is known when
 the operator is built, from the plan alone, and depends on the channels and the scales only:
 :class:`FamilyGrid` records them by chunks, one row per channel pair and scale combination where
 coefficients exist, each holding the dense array of its orientations (Part III, §19.4; task

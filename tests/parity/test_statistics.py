@@ -31,6 +31,7 @@ from numpy.typing import NDArray
 
 from estel import Data1D, Data2D, STOperator, STStatistics, _config
 from estel.backend._protocol import DType
+from estel.statistics._statistics import statistics_of
 from tests.parity._compare import assert_parity, load_fixture, read_manifest
 
 CASES: dict[str, type[Data2D] | type[Data1D]] = {"statistics_2d": Data2D, "statistics_1d": Data1D}
@@ -69,11 +70,21 @@ def _parameters(case: str) -> dict[str, Any]:
     return parameters
 
 
-def _configs() -> list[Any]:
+def _without_a_diagonal(case: str, name: str) -> bool:
+    """Whether the ``cross_matrix`` of the configuration leaves a channel without its diagonal
+    entry: ESTEL refuses to normalise it (M-CHAN, OP-30), where STL gives NaN."""
+    matrix = _parameters(case)["configs"][name].get("cross_matrix")
+    return matrix is not None and not np.diag(np.array(matrix, dtype=bool)).all()
+
+
+def _configs(without_a_diagonal: bool | None = None) -> list[Any]:
+    """Every configuration, all compared with STL; with ``without_a_diagonal``, only those whose
+    ``cross_matrix`` leaves a channel without its diagonal entry (True), or the others."""
     return [
         pytest.param(case, name, marks=MARKS.get((case, name), ()))
         for case in sorted(CASES)
         for name in _parameters(case)["configs"]
+        if without_a_diagonal is None or _without_a_diagonal(case, name) == without_a_diagonal
     ]
 
 
@@ -96,10 +107,25 @@ class _Run:
         }
         J, L = config["J"], config.get("L", parameters["L"])  # noqa: N806
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13, OP-30: tested elsewhere
+            warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested elsewhere
             # STL's store_ref, load_ref and norm_batch_mean are ESTEL's norm="self", norm="ref"
             # and ref_batch_mean: one operator applied with each, as in STL (task T2.19).
             self.operator = STOperator(target, J, L, **options)
+        if _without_a_diagonal(case, name):
+            # ESTEL refuses to normalise a channel without its diagonal entry (OP-30; asserted
+            # by test_normalisation_without_a_diagonal_raises), STL gives NaN: the normalisation
+            # tables of such statistics, which a file written by an earlier version may hold,
+            # run on the raw buffers of the two fields (statistics_of).
+            plan = self.operator.plan
+            self.stored = statistics_of(
+                self.operator.apply(target, norm="none")._buffer,
+                plan,
+                norm="self",
+                ref_batch_mean=config["norm_batch_mean"],
+            )
+            raw = self.operator.apply(other, norm="none")._buffer
+            self.loaded = statistics_of(raw, plan, self.stored._reference, norm="ref")
+        else:
             self.stored = self.operator.apply(
                 target, norm="self", ref_batch_mean=config["norm_batch_mean"]
             )
@@ -138,7 +164,7 @@ def _run(case: str, name: str, dtype: DType) -> _Run:
 @pytest.mark.parametrize(("case", "name"), _configs())
 def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
     run = _run(case, name, dtype)
-    reference = run.operator._reference
+    reference = run.stored._reference
     assert reference is not None
     var_ref = run.expected(name, "var_ref")
     assert_parity(np.asarray(reference.var), var_ref, dtype)
@@ -170,6 +196,31 @@ def test_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
     assert_parity(np.asarray(run.stored.to_vector()), run.expected(name, "vector"), dtype)
     reduced = run.reduced["iso_angular_scale"].to_vector()
     assert_parity(np.asarray(reduced), run.expected(name, "vector_reduced"), dtype)
+
+
+@pytest.mark.parametrize(("case", "name"), _configs(without_a_diagonal=True))
+def test_normalisation_without_a_diagonal_raises(case: str, name: str) -> None:
+    """A ``cross_matrix`` that leaves channel 1 without its diagonal entry: STL's normalised
+    cross statistics of that channel are NaN (the fixture), ESTEL raises before computing, with
+    ``norm="self"`` and with ``norm="ref"`` (a deliberate difference, OP-30), and computes them
+    with ``norm="none"``."""
+    parameters = _parameters(case)
+    config = parameters["configs"][name]
+    fixture = load_fixture(case)
+    cls = CASES[case]
+    target = cls(fixture[f"{name}_field"], pbc=config["pbc"])
+    matrix = np.array(config["cross_matrix"], dtype=bool)
+    J, L = config["J"], config.get("L", parameters["L"])  # noqa: N806
+    options: dict[str, Any] = {"compute_PS": False if cls.ndim == 2 else None}
+    operator = STOperator(target, J, L, cross_matrix=matrix, **options)
+    reference = STOperator(target, J, L, cross_matrix=matrix | np.eye(3, dtype=bool), **options)
+    stats = reference.apply(target)
+    message = r'norm="(self|ref)" needs the S2 of each channel alone; channel\(s\) \[1\] have no'
+    with pytest.raises(ValueError, match=message):
+        operator.apply(target, norm="self")
+    with pytest.raises(ValueError, match=message):
+        operator.apply(target, ref=stats, norm="ref")
+    assert np.isfinite(np.asarray(operator.apply(target, norm="none").to_vector())).all()
 
 
 def test_fixtures_cover_the_cells_of_t25() -> None:

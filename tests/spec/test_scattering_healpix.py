@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import functools
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -117,18 +118,18 @@ def _check(
     reference, ``norm="ref"`` on ``other``, and each chain of reductions with its vector. The
     oracle runs twice, on the target without normalisation and on ``other`` with
     ``norm="ref"``; the rest is derived from the first result, function by function. ``mask``
-    ``None`` with NaN in a single map lets both infer it (M-DATA-HEALPIX)."""
+    ``None`` with NaN in a single map lets both infer it (M-DATA-HEALPIX). A ``cross_matrix``
+    that leaves a channel without its diagonal entry is compared without normalisation, and
+    both refuse to normalise it, with the same error (M-CHAN, OP-30)."""
     options: dict[str, Any] = {"cross_matrix": cross_matrix, "standardize": standardize}
     sky: dict[str, Any] = {"depth": depth, "cell_ids": cell_ids}
     data, second = DataHealpix(target, mask=mask, **sky), DataHealpix(other, mask=mask, **sky)
     assert (data.mask is None) == (second.mask is None)
     assert data.mask is None or np.array_equal(data.mask, np.asarray(second.mask))
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-30: tested with the plan
+        warnings.simplefilter("ignore", UserWarning)  # OP-3: tested with the plan
         operator = STOperator(data, J, **options)
         raw = operator.apply(data, norm="none")
-        stored = operator.apply(data, norm="self", ref_batch_mean=ref_batch_mean)
-        loaded = operator.apply(second, norm="ref")
 
     def oracle(array: NDArray[np.float64], **more: Any) -> dict[str, Any]:
         return spec.spec_apply_healpix(array, 1 << depth, cell_ids, mask, J, 4, **options, **more)
@@ -137,6 +138,11 @@ def _check(
     scale = float(np.sqrt(np.nanmax(expected["var"])))
     _compare(raw, expected, scale)
     assert_parity(np.asarray(raw.to_vector()), expected["vector"])
+    if cross_matrix is not None and not np.diag(cross_matrix).all():
+        _check_refused(operator, data, oracle, target, expected)
+        return
+    stored = operator.apply(data, norm="self", ref_batch_mean=ref_batch_mean)
+    loaded = operator.apply(second, norm="ref")
     if standardize:
         assert raw._standardization is not None
         for key, removed in zip(("mean_pre_std", "std_pre_std"), raw._standardization, strict=True):
@@ -153,6 +159,24 @@ def _check(
         expected_reduced = _reduced(normalized, chain)
         _compare(reduced, expected_reduced, scale)
         assert_parity(np.asarray(reduced.to_vector()), expected_reduced["vector"])
+
+
+def _check_refused(
+    operator: STOperator,
+    data: DataHealpix,
+    oracle: Callable[..., dict[str, Any]],
+    target: NDArray[np.float64],
+    raw: dict[str, Any],
+) -> None:
+    """``norm="self"`` and ``norm="ref"`` raise, in ESTEL and in the oracle, the same error: a
+    channel has no diagonal entry in ``cross_matrix`` (M-CHAN, OP-30)."""
+    message = r'norm="(self|ref)" needs the S2 of each channel alone; channel\(s\) \[1\] have no'
+    with pytest.raises(ValueError, match=message):
+        operator.apply(data, norm="self")
+    with pytest.raises(ValueError, match=message):
+        oracle(target, norm="self")
+    with pytest.raises(ValueError, match=message):
+        oracle(target, norm="ref", ref=common.spec_reference(raw))
 
 
 def _fields(nc: int, npix: int) -> tuple[NDArray[np.float64], NDArray[np.float64]]:

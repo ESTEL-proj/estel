@@ -26,6 +26,7 @@ from estel import Data1D, Data2D, DataHealpix, STOperator, _config
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_filter
 from estel.statistics._arrays import device_of
+from estel.statistics._statistics import statistics_of
 from estel.synthesis import _checkpoints
 from estel.synthesis._api import _maps_setup, _running_data, _start
 from estel.synthesis._init import standardize_target
@@ -422,6 +423,15 @@ def _stats_tensor_prod() -> Any:
     return estel.STOperatorTensorProd(product, [2]).apply(product, norm="self")
 
 
+def _cross_only_stats() -> Any:
+    """Statistics normalised with channel 1 without its diagonal entry, as a file written before
+    ESTEL refused to normalise them (OP-30) may hold: built from the raw buffer."""
+    data = Data2D(_maps(n_channels=2), pbc=True)
+    operator = STOperator(data, 2, cross_matrix=np.array([[True, True], [False, False]]))
+    raw = operator.apply(data, norm="none")._buffer
+    return statistics_of(raw, operator.plan, norm="self", ref_batch_mean=True)
+
+
 STATS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
     "not-self": (ValueError, 'norm="self"', _raw_stats, {}),
     "reduced": (ValueError, "reduced", lambda: _stats().reduce(iso=True), {}),
@@ -432,6 +442,12 @@ STATS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
         {"n_batch": 3},
     ),
     "maps": (TypeError, "synthesize_from_maps", _maps, {}),
+    "channel-without-diagonal": (
+        ValueError,
+        r"channel\(s\) \[1\] without their diagonal entry in cross_matrix.*every diagonal entry",
+        _cross_only_stats,
+        {},
+    ),
     "selected": (
         ValueError,
         r"reduced or selected.*stats\.select\(\['mean', 'var', 'S1', 'S2', 'S3', 'S4'\]\)",

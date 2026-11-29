@@ -27,7 +27,6 @@ capabilities of the engine in the engine registry, which in 1.0.0 holds only ``"
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Sequence
 from typing import Any, ClassVar, TypeVar
 
@@ -81,7 +80,8 @@ class STOperator:
         A boolean ``(Nc, Nc)`` array: the diagonal entry of a channel asks for its auto
         statistics, the entry ``[c1, c2]``, c1 < c2, for the cross statistics of the pair; the
         entries below the diagonal are ignored. By default every pair, the upper
-        triangle (M-CHAN, M-DEF). Every channel must appear in at least one pair (OP-30).
+        triangle (M-CHAN, M-DEF). Every channel must appear in at least one pair, and
+        ``norm="self"`` and ``norm="ref"`` need the diagonal entry of every channel (OP-30).
     compute_PS : bool or None
         Whether the statistics hold the 2D power spectrum, the family ``"PS"`` (maths.md §1.9):
         True by default for 2D data, unavailable for 1D data (LF23) and HEALPix data (LF24) in
@@ -149,7 +149,6 @@ class STOperator:
             stacklevel=2,  # OP-3 and OP-13 at the line that builds the operator
         )
         plan.wavelets.bank()  # validates L for the geometry (M-WAV-1D)
-        _warn_channels_without_auto(plan)
         self._setup(plan, data.backend, default_dtype(), default_device(), engine, None, tables)
 
     @classmethod
@@ -246,8 +245,9 @@ class STOperator:
         """The statistics of ``data`` (maths.md §1.6 to 1.8, §3), as ``STStatistics``, normalised
         as chosen at this call (M-NORM).
 
-        A channel of ``cross_matrix`` without auto statistics has no normalisation scale: its
-        normalised cross statistics are NaN, which the constructor warns of (OP-30).
+        A channel of ``cross_matrix`` without auto statistics has no normalisation scale:
+        ``norm="self"`` and ``norm="ref"`` raise, and ``norm="none"`` computes its cross
+        statistics (M-CHAN, OP-30).
 
         Parameters
         ----------
@@ -375,7 +375,6 @@ class STOperatorTensorProd(STOperator):
         )
         for block in plan.wavelets.blocks:
             block.bank()  # validates L for the geometry of the block (M-WAV-1D)
-        _warn_channels_without_auto(plan)
         self._setup(plan, data.backend, default_dtype(), default_device(), engine, None)
 
     @property
@@ -419,20 +418,3 @@ def _as_numpy(matrix: Any) -> Any:
     """``cross_matrix`` as NumPy when it is an array of a backend."""
     name = _registry.backend_of(matrix)
     return matrix if name is None else _registry.backend_named(name).to_numpy(matrix)
-
-
-def _warn_channels_without_auto(plan: STPlan) -> None:
-    """STL's warning of the channels without auto statistics (maths.md M-CHAN, OP-30), given
-    once, at construction, which knows the channel pairs; the normalisation is chosen later, at
-    each call, so the warning says what happens if the statistics are normalised. It covers
-    every path, ``apply``, ``estel.functional.scattering`` and the syntheses."""
-    missing = [c for c in range(plan.n_channels) if c not in plan.pairs.auto]
-    if missing:
-        warnings.warn(
-            f"cross_matrix: channel(s) {missing} have no auto statistics, so no "
-            "normalisation scale: if the statistics are normalised (norm='self' or 'ref'), "
-            "their cross coefficients are NaN (maths.md M-CHAN, OP-30). Set their diagonal "
-            "entries to normalise them.",
-            UserWarning,
-            stacklevel=3,
-        )

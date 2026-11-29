@@ -295,6 +295,25 @@ class STPlan(_SharedFields):
             return NotImplemented
         return type(self) is type(other) and self._key == other._key
 
+    def _check_normalization(self, norm: str) -> None:
+        """Raise unless the statistics of this plan can be normalised by ``norm``: ``"self"``
+        and ``"ref"`` divide every coefficient by the scales of its channels, the auto S2 (and,
+        with the spectrum, the auto spectrum) of each channel alone (maths.md M-NORM, M-CHAN),
+        so every channel needs its diagonal entry in ``cross_matrix``. ``"none"`` needs none.
+        One check for every geometry, before the values, unlike STL, whose cross coefficients
+        of such a channel come out NaN (OP-30)."""
+        if norm == "none":
+            return
+        missing = [c for c in range(self.n_channels) if c not in self.pairs.auto]
+        if missing:
+            spectrum = " and the power spectrum" if self._spectrum_plan is not None else ""
+            raise ValueError(
+                f'norm="{norm}" needs the S2{spectrum} of each channel alone; channel(s) '
+                f"{missing} have no diagonal entry in cross_matrix (maths.md M-NORM, M-CHAN, "
+                "OP-30). Set their diagonal entries, cross_matrix[c, c] = True, or pass "
+                'norm="none".'
+            )
+
     def _check_data(self, data: Data, filters: STFilters) -> None:
         """Raise unless ``filters`` are those of a plan of this geometry and ``data`` the data
         this plan was built for: its geometry, spatial shape and ``pbc``, and its mask or its

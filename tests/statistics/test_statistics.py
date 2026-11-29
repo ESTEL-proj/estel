@@ -21,10 +21,20 @@ import pytest
 from numpy.typing import NDArray
 
 import estel
-from estel import Data, Data1D, Data2D, STOperator, STStatistics, _config
+from estel import (
+    Data,
+    Data1D,
+    Data2D,
+    DataTensorProd,
+    STOperator,
+    STOperatorTensorProd,
+    STStatistics,
+    _config,
+)
 from estel.backend._protocol import Backend, DType
 from estel.io import _schema
 from estel.scattering._plan import STPlanSingleDomain
+from estel.statistics._statistics import statistics_of
 from tests._backends import backend_name
 
 pytestmark = pytest.mark.maths("M-NORM", "M-RED-ISO", "M-RED-ANG", "M-RED-SCALE", "M-FLAT")
@@ -47,7 +57,7 @@ def _field(shape: tuple[int, ...], seed: int = 0) -> NDArray[np.float64]:
 def _operator(data: Data, J: int, **kwargs: Any) -> STOperator:  # noqa: N803
     options: dict[str, Any] = {"compute_PS": False if data.ndim == 2 else None}
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13, OP-30
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13
         return STOperator(data, J, **{**options, **kwargs})
 
 
@@ -79,14 +89,14 @@ def _check_layout(stats: STStatistics) -> None:
 
 
 def test_layout_predicts_every_nan() -> None:
-    """Structural NaN, empty means (OP-3), channels without auto statistics after normalisation
-    (OP-30), missing scales of scale_cosine: all static, through every operation."""
+    """Structural NaN, empty means (OP-3), a channel without auto statistics (OP-30), which only
+    ``norm="none"`` computes, missing scales of scale_cosine: all static, through every
+    operation."""
     data = _masked_2d(nc=3)
-    matrix = np.array([[True, False, True], [False, False, True], [False, False, True]])
-    for norm in ("none", "self"):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)  # OP-30, tested below
-            stats = _operator(data, 4, cross_matrix=matrix).apply(data, norm=norm)
+    cross_only = np.array([[True, False, True], [False, False, True], [False, False, True]])
+    every_auto = cross_only | np.eye(3, dtype=bool)
+    for matrix, norm in ((cross_only, "none"), (every_auto, "self")):
+        stats = _operator(data, 4, cross_matrix=matrix).apply(data, norm=norm)
         assert isinstance(stats._plan, STPlanSingleDomain)
         assert stats._plan.empty_s3_pairs
         for reduced in (
@@ -100,11 +110,11 @@ def test_layout_predicts_every_nan() -> None:
             stats.select("S4", channel=(0, 2), l1=1),
         ):
             _check_layout(reduced)
-    # OP-30: after normalisation, the cross statistics of channel 1 do not exist.
-    s1 = stats._grids[2]
-    assert s1.name == "S1"
-    assert not s1.present[1, 2].any()
-    assert s1.present[0, 2].all()
+        # The cross S1 of channel 1 exist in both: raw, and normalised by its own scale.
+        s1 = stats._grids[2]
+        assert s1.name == "S1"
+        assert s1.present[1, 2].all()
+        assert s1.present[0, 2].all()
 
 
 # ---------------------------------------------------------------------- full_grid and select
@@ -534,12 +544,17 @@ def test_reference_of_another_plan_is_refused(
     message: str,
 ) -> None:
     """A reference without the J, L or channels the operator normalises raises, through
-    ``apply`` and ``functional.scattering``, naming what differs."""
+    ``apply`` and ``functional.scattering``, naming what differs. A reference without the scale
+    of a channel cannot come from ``apply`` any more (OP-30), but a file written before may hold
+    one: it is built here from the raw buffer, as such a file would be read."""
     source = Data2D(_field((1, nc, 32, 32)), pbc=True)
     cross = None if matrix is None else np.array(matrix)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-30
-        reference = _operator(source, J, L=L, cross_matrix=cross).apply(source)
+    operator = _operator(source, J, L=L, cross_matrix=cross)
+    if cross is None:
+        reference = operator.apply(source)
+    else:
+        raw = operator.apply(source, norm="none")._buffer
+        reference = statistics_of(raw, operator.plan, norm="self")
     data = Data2D(_field((1, 2, 32, 32), seed=1), pbc=True)
     loading = _operator(data, 3)
     with pytest.raises(ValueError, match=message):
@@ -548,19 +563,61 @@ def test_reference_of_another_plan_is_refused(
         estel.functional.scattering(data, loading.plan, loading.filters, ref=reference, norm="ref")
 
 
-def test_channels_without_auto_statistics_warn_at_construction() -> None:
-    """OP-30: the constructor, which knows the channel pairs, warns once that the cross
-    coefficients of a channel without auto statistics are NaN if the statistics are normalised;
-    no call warns again, whatever its normalisation (task T2.19, decisions on #192)."""
-    data = Data2D(_field((1, 3, 16, 16)), pbc=True)
+@pytest.mark.parametrize(
+    ("make", "spectrum"),
+    [
+        (lambda m: STOperator(Data2D(_field((1, 3, 16, 16)), pbc=True), 2, cross_matrix=m), True),
+        (
+            lambda m: STOperator(
+                Data2D(_field((1, 3, 16, 16)), pbc=True), 2, cross_matrix=m, compute_PS=False
+            ),
+            False,
+        ),
+        (
+            lambda m: STOperatorTensorProd(
+                DataTensorProd(_field((1, 3, 8, 8, 8)), [Data2D, Data1D], pbc=[True, True]),
+                [1, 1],
+                cross_matrix=m,
+            ),
+            False,
+        ),
+    ],
+    ids=["2d-spectrum", "2d", "tensor-product"],
+)
+def test_normalisation_needs_the_diagonal_of_every_channel(
+    make: Callable[[NDArray[np.bool_]], STOperator], spectrum: bool
+) -> None:
+    """OP-30, unlike STL: ``norm="self"`` and ``norm="ref"`` divide by the auto S2 (and the auto
+    spectrum) of each channel, so a channel without its diagonal entry raises before computing,
+    through ``apply`` and ``functional.scattering``, saying what to do; ``norm="none"`` computes
+    its cross statistics. The constructor no longer warns."""
     matrix = np.array([[True, False, True], [False, False, True], [False, False, True]])
-    with pytest.warns(UserWarning, match=r"channel\(s\) \[1\].*if the statistics are normalised"):
-        operator = STOperator(data, 2, cross_matrix=matrix, compute_PS=False)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        operator.apply(data, norm="none")
-        stats = operator.apply(data)
-        estel.functional.scattering(data, operator.plan, operator.filters, ref=stats, norm="ref")
+        operator = make(matrix)
+        data: Data = Data2D(_field((1, 3, 16, 16)), pbc=True)
+        if isinstance(operator, STOperatorTensorProd):
+            data = DataTensorProd(_field((1, 3, 8, 8, 8)), [Data2D, Data1D], pbc=[True, True])
+        raw = operator.apply(data, norm="none")
+    assert np.isfinite(_numpy(raw.full_grid("S1"))[0, 1, 2]).any()  # beside structural NaN
+    reference = make(matrix | np.eye(3, dtype=bool)).apply(data)
+    alone = "S2 and the power spectrum" if spectrum else "S2"
+    message = (
+        rf'norm="(self|ref)" needs the {alone} of each channel alone; channel\(s\) \[1\] have '
+        r"no diagonal entry in cross_matrix .* Set their diagonal entries, cross_matrix\[c, c\] "
+        r'= True, or pass norm="none"\.$'
+    )
+    plan, filters = operator.plan, operator.filters
+    with pytest.raises(ValueError, match=message):
+        operator.apply(data)
+    with pytest.raises(ValueError, match=message):
+        operator.apply(data, ref=reference, norm="ref")
+    with pytest.raises(ValueError, match=message):  # before asking for a reference
+        operator.apply(data, norm="ref")
+    with pytest.raises(ValueError, match=message):
+        estel.functional.scattering(data, plan, filters)
+    with pytest.raises(ValueError, match=message):
+        estel.functional.scattering(data, plan, filters, ref=reference, norm="ref")
 
 
 @pytest.mark.slow

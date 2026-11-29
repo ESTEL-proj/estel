@@ -141,12 +141,6 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     }
     target, other = arrays[f"{name}_field"], arrays[f"{name}_ref_field"]
 
-    store = cartesian.spec_apply(target, 2, pbc, mask, config["J"], 4, norm="self", **options)
-    reference = store["reference"]
-    load = cartesian.spec_apply(
-        other, 2, pbc, mask, config["J"], 4, norm="ref", ref=reference, **options
-    )
-
     method = spec.spec_spectrum_method_2d(
         mask is not None, pbc, config.get("spectrum_method", "auto")
     )
@@ -155,6 +149,28 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     raw = spec.spec_spectra_2d(x, pbc, J, Jmin, config.get("n_bins"), method, cross_matrix)
     assert raw["bins"]["n_bins"] == n_bins
     assert_parity(raw["PS"], arrays[f"{name}_raw_PS"])
+
+    if cross_matrix is not None and not np.diag(np.array(cross_matrix, dtype=bool)).all():
+        # A channel without its diagonal entry: STL's normalised statistics of its pairs are
+        # NaN (the fixture); the oracle, as ESTEL, refuses to normalise (M-CHAN, OP-30).
+        unnormalised = cartesian.spec_apply(
+            target, 2, pbc, mask, config["J"], 4, norm="none", **options
+        )
+        message = r"needs the S2 and the power spectrum of each channel alone; channel\(s\) \[0\]"
+        with pytest.raises(ValueError, match=message):
+            cartesian.spec_apply(target, 2, pbc, mask, config["J"], 4, norm="self", **options)
+        with pytest.raises(ValueError, match=message):
+            cartesian.spec_apply(
+                other, 2, pbc, mask, config["J"], 4, norm="ref",
+                ref=common.spec_reference(unnormalised), **options,
+            )  # fmt: skip
+        return
+
+    store = cartesian.spec_apply(target, 2, pbc, mask, config["J"], 4, norm="self", **options)
+    reference = store["reference"]
+    load = cartesian.spec_apply(
+        other, 2, pbc, mask, config["J"], 4, norm="ref", ref=reference, **options
+    )
 
     for prefix, out, field in (("store", store, target), ("load", load, other)):
         data, invalid = cartesian.spec_data(field, 2, J, mask, pbc)

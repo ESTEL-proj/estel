@@ -803,8 +803,8 @@ def check_reference_single_domain(
 
     The reference must have the J, L and number of channels of the plan, and a normalisation
     scale sigma for every channel the plan normalises: each channel with auto statistics in the
-    plan. A channel the plan meets only in cross pairs has no scale under ``norm="self"`` either,
-    and its coefficients stay NaN when the reference has none (OP-30). The size, the mask and
+    plan; a plan with a channel met only in cross pairs is not normalised at all
+    (``STPlan._check_normalization``, OP-30). The size, the mask and
     the periodicity of the data the reference comes from are free: the syntheses normalise by
     the reference of a target of another size. A scale the reference lacks because its mask
     left it empty gives NaN, as in STL (OP-3). The batch is 1 or that of the data, as STL

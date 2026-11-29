@@ -166,7 +166,7 @@ class _Run:
         other = _data(arrays[f"{name}_ref_field"], config["pbc"], mask)
         batch_mean = config["norm_batch_mean"]
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13, OP-30: tested elsewhere
+            warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested elsewhere
             self.store_op = STOperator(
                 target,
                 config["J"],
@@ -189,7 +189,16 @@ def _marks(name: str) -> Any:
     return pytest.param(name, marks=(pytest.mark.dtype,) if name == "periodic" else ())
 
 
-@pytest.mark.parametrize("name", [_marks(n) for n in _statistics_configs()])
+def _without_a_diagonal(name: str) -> bool:
+    """Whether the ``cross_matrix`` of the configuration leaves a channel without its diagonal
+    entry: ESTEL refuses to normalise it (M-CHAN, OP-30), where STL gives NaN."""
+    matrix = _statistics_configs()[name].get("cross_matrix")
+    return matrix is not None and not np.diag(np.array(matrix, dtype=bool)).all()
+
+
+@pytest.mark.parametrize(
+    "name", [_marks(n) for n in _statistics_configs() if not _without_a_diagonal(n)]
+)
 def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None:
     """``STOperator`` with the spectrum: the estimator, the positions, ``store`` and ``load`` of
     every family, the three references and the four vectors (maths.md §1.9, M-NORM, M-FLAT)."""
@@ -218,3 +227,30 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
         dtype,
     )
     assert_parity(_numpy(run.load._to_complex_vector()), arrays[f"{name}_load_vector"], dtype)
+
+
+@pytest.mark.parametrize("name", [n for n in _statistics_configs() if _without_a_diagonal(n)])
+def test_normalisation_without_a_diagonal_raises(name: str, dtype: DType) -> None:
+    """A ``cross_matrix`` that leaves channel 0 without its diagonal entry: STL's normalised
+    spectrum of the pair (0, 1) is NaN (the fixture), ESTEL raises before computing, with
+    ``norm="self"`` and ``norm="ref"`` (a deliberate difference, OP-30); with ``norm="none"`` its
+    estimator and raw spectrum are STL's."""
+    config = _statistics_configs()[name]
+    arrays = _arrays(STATISTICS)
+    target = _data(arrays[f"{name}_field"], config["pbc"], None)
+    matrix = np.array(config["cross_matrix"], dtype=bool)
+    options: dict[str, Any] = {"standardize": False}
+    operator = STOperator(target, config["J"], 4, cross_matrix=matrix, **options)
+    full = STOperator(
+        target, config["J"], 4, cross_matrix=matrix | np.eye(2, dtype=bool), **options
+    )
+    message = r"needs the S2 and the power spectrum of each channel alone; channel\(s\) \[0\]"
+    with pytest.raises(ValueError, match=message):
+        operator.apply(target, norm="self")
+    with pytest.raises(ValueError, match=message):
+        operator.apply(target, ref=full.apply(target), norm="ref")
+    spectrum = operator.plan._spectrum_plan
+    assert spectrum is not None
+    assert ESTIMATORS.index(spectrum.method) == int(arrays[f"{name}_ps_method"][0])
+    raw = operator.apply(target, norm="none").full_grid("PS")
+    assert_parity(_numpy(raw), arrays[f"{name}_raw_PS"], dtype)

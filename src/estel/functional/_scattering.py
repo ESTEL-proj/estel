@@ -169,6 +169,7 @@ def compute(
     included), then the one path after them (``statistics._statistics.finish``). A
     ``norm="ref"`` reference, required, is checked once, before the values, by the plan."""
     check_data(data, plan, filters)
+    plan._check_normalization(norm)
     if norm == "ref":
         if reference is None:
             raise ValueError(
@@ -201,6 +202,7 @@ def apply_operator(
     calls ``apply``; with ``norm="none"`` it keeps the one it held."""
     check_data(data, plan, filters)
     check_normalization(norm, ref_batch_mean)
+    plan._check_normalization(norm)  # before asking for a reference it could not use
     reference = reference_of(ref, norm)
     if reference is None and norm == "ref":
         reference = held

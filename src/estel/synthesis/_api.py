@@ -451,6 +451,15 @@ def synthesize_from_stats(
             'a synthesis needs the reference of norm="self" (M-SYN-TARGET). Compute them '
             'with STOperator(...).apply(data, norm="self").'
         )
+    without_auto = [c for c in range(plan.n_channels) if c not in plan.pairs.auto]
+    if without_auto:
+        raise ValueError(
+            f"synthesize_from_stats: these statistics were normalised with channel(s) "
+            f"{without_auto} without their diagonal entry in cross_matrix, which ESTEL no longer "
+            "normalises (maths.md M-NORM, M-CHAN, OP-30): such statistics come only from a file "
+            "written by an earlier version. Compute them again with every diagonal entry of "
+            'cross_matrix set, STOperator(data, cross_matrix=...).apply(data, norm="self").'
+        )
     families = {g.name for g in stats._grids}
     # Statistics that hold PS hold it with the plan of its spectrum, which the running operator
     # takes; without PS, the loss leaves the spectrum out.
