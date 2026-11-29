@@ -24,8 +24,8 @@ Tier 0 (GitHub-hosted CPU, ≤ 15 min) on every push and PR. Tier 1 (cluster GPU
 
 ## During step 1 (before 1.0.0)
 
-PRs merge when CI passes, except on protected paths, which always need CODEOWNER approval. The three CODEOWNERS review step 1 as a whole at its end, from the parity reports and test results of each phase.
+PRs merge when CI passes. CODEOWNERS names the reviewers of the protected paths; the rules of the repository do not require their approval until at least the end of step 2a (Part I, §5.3). The three CODEOWNERS review step 1 as a whole at its end, from the parity reports and test results of each phase.
 
-## AI review
+## Independent review
 
-The adapted GRID4EARTH rubric (`docs/agents/review_rules.md`) runs on every PR, posts comments and never blocks. Every rule that can be checked mechanically is a CI check instead.
+Before opening a PR, its author launches an independent reviewer, which applies the adapted GRID4EARTH rubric (`docs/agents/review_rules.md`) and never blocks; the description lists each finding and what was done (`AGENTS.md`, golden rule 17). An AI review in CI is card W10. Every rule that can be checked mechanically is a CI check instead.

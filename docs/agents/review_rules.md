@@ -2,12 +2,14 @@
 
 <!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
 
-The AI review applies these rules to every pull request. It comments and never blocks; every rule that can be
-checked mechanically is also a CI check (Part I, §2.4 and §5.3 of `docs/transfer/part1.md`).
+Before opening a pull request, its author launches an independent reviewer, a fresh agent that applies
+these rules to the diff (`AGENTS.md`, golden rule 17); an AI review in CI is card W10 of the register.
+The review never blocks; every rule that can be checked mechanically is also a CI check (Part I, §2.4
+and §5.3 of `docs/transfer/part1.md`).
 
 These rules are written for ESTEL. Their structure and many of their ideas come from the GRID4EARTH review
 rubric for healpix-geo and xdggs (github.com/GRID4EARTH/review-rules, commit `d38b775`); the IDs are kept so
-that the two can be compared. Rules that only made sense for healpix-geo are dropped; rules X1 to X10 are
+that the two can be compared. Rules that only made sense for healpix-geo are dropped; rules X1 to X11 are
 specific to ESTEL.
 
 Each finding names its rule ID and a severity:
@@ -144,3 +146,9 @@ These apply in `rust/`, whose local `AGENTS.md` repeats them:
   experimental JAX backend; STL is reproduced as it is, and where it fails ESTEL raises a clear error (Part II, §9.2).
 - **X10. Public or internal.** New names are either in `api/manifest.json` or private: in a private module, or
   with a leading underscore (Part I, §2.4).
+- **X11. Names.** Part I, §2.4.1 gives the rule of names; `tools/check_retired_names.py` checks what a tool
+  can decide. Review checks the rest: the suffix is the smallest node of the tree of geometries that covers
+  what the name does, read from its body, in bare modules too (rules 2 and 3); two geometries form a final
+  run, from the block to the product (rule 4); a type that generic code names is a base, never a concrete
+  class of one geometry (rule 5); "geometry" names a node of the tree, tables are "tables" or
+  "stencils", levels "levels" (rule 8); messages name public names only (rule 11).
