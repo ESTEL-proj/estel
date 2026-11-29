@@ -120,6 +120,23 @@ def _channel_pairs(cross_matrix: Any, n_channels: int) -> NDArray[np.bool_]:
     return matrix
 
 
+def _check_normalization(cross_matrix: Any, norm: str, spectrum: bool = False) -> None:
+    """Raise unless ``norm`` can normalise the statistics of ``cross_matrix`` (M-NORM, M-CHAN):
+    ``"self"`` and ``"ref"`` divide by the auto S2 (and, with the ``spectrum``, the auto
+    spectrum) of each channel alone, so every channel needs its diagonal entry; ``"none"``
+    needs none. The error of the library, word for word (OP-30)."""
+    if norm == "none" or cross_matrix is None:
+        return
+    missing = [int(c) for c in np.flatnonzero(~np.diag(np.asarray(cross_matrix, dtype=bool)))]
+    if missing:
+        alone = " and the power spectrum" if spectrum else ""
+        raise ValueError(
+            f'norm="{norm}" needs the S2{alone} of each channel alone; channel(s) {missing} '
+            "have no diagonal entry in cross_matrix (maths.md M-NORM, M-CHAN, OP-30). Set their "
+            'diagonal entries, cross_matrix[c, c] = True, or pass norm="none".'
+        )
+
+
 # ---------------------------------------------------------------------- normalisation
 
 

@@ -603,6 +603,7 @@ def spec_apply_tensor_prod(
         raise ValueError('norm="self" takes no reference (M-NORM).')
     if norm == "ref" and ref is None:
         raise ValueError('norm="ref" needs a reference (M-NORM).')
+    common._check_normalization(cross_matrix, norm)
 
     x, n_scales, n_orient, periodic = spec_data_tensor_prod(array, blocks, pbc, J, L)  # 1
     flags = spec_lowpass_tensor_prod(blocks, x.shape[2:], n_scales, lowpass)

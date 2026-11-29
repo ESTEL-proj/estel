@@ -37,6 +37,7 @@ from .common import (
     Mask,
     Statistics,
     _channel_pairs,
+    _check_normalization,
     _union,
     spec_angular_fourier,
     spec_flatten,
@@ -566,6 +567,7 @@ def spec_apply(
         raise ValueError('norm="self" takes no reference (M-NORM).')
     if norm == "ref" and ref is None:
         raise ValueError('norm="ref" needs a reference (M-NORM).')
+    _check_normalization(cross_matrix, norm, bool(compute_PS))
     if scale_cosine and not iso:
         raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE).")
     if compute_PS and ndim != 2:

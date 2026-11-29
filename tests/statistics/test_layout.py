@@ -44,18 +44,19 @@ def _field(shape: tuple[int, ...], seed: int = 0) -> NDArray[np.float64]:
 def _apply(data: Data, J: int, norm: str = "self", **kwargs: Any) -> STStatistics:  # noqa: N803
     options: dict[str, Any] = {"compute_PS": False if data.ndim == 2 else None}
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13, OP-30
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13
         return STOperator(data, J, **{**options, **kwargs}).apply(data, norm=norm)
 
 
 @functools.lru_cache(maxsize=8)
 def _statistics_2d(dtype: str, backend: str) -> STStatistics:
-    """2D, not periodic, a mask with empty means, cross channels and a channel without auto
-    statistics (OP-30); built once per dtype and backend."""
+    """2D, not periodic, a mask with empty means, cross channels, ``norm="self"``; built once
+    per dtype and backend. Channel 0 is not crossed with channel 1. A channel without auto
+    statistics is not normalised (OP-30): it is the case ``2d-norm-none``."""
     mask = np.zeros((32, 32), dtype=bool)
     mask[14:17, 14:18] = True
     masked = Data2D(_field((2, 3, 32, 32)), mask=mask, pbc=False)
-    matrix = np.array([[True, False, True], [False, False, True], [False, False, True]])
+    matrix = np.array([[True, False, True], [False, True, True], [False, False, True]])
     return _apply(masked, 3, cross_matrix=matrix)
 
 
@@ -65,9 +66,13 @@ def _line(norm: str | None) -> STStatistics:
 
 
 def _masked_without_norm() -> STStatistics:
+    """As ``_statistics_2d``, without normalisation, where channel 1 has cross statistics only
+    (OP-30): the one normalisation that computes them."""
     mask = np.zeros((32, 32), dtype=bool)
     mask[14:17, 14:18] = True
-    return _apply(Data2D(_field((2, 3, 32, 32)), mask=mask, pbc=False), 3, norm="none")
+    matrix = np.array([[True, False, True], [False, False, True], [False, False, True]])
+    data = Data2D(_field((2, 3, 32, 32)), mask=mask, pbc=False)
+    return _apply(data, 3, norm="none", cross_matrix=matrix)
 
 
 CASES: dict[str, Callable[[STStatistics], STStatistics]] = {
@@ -84,7 +89,8 @@ CASES: dict[str, Callable[[STStatistics], STStatistics]] = {
     ),
 }
 """1D and 2D, periodic and not, a mask with empty means, cross channels, a channel without
-auto statistics (OP-30), each normalisation, then the selection and every reduction."""
+auto statistics (OP-30, without normalisation), each normalisation, then the selection and
+every reduction."""
 
 
 def _case(name: str, dtype: str) -> STStatistics:

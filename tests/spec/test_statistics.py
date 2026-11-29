@@ -137,7 +137,9 @@ def _check_case(
     The oracle runs on the target without normalisation and on the second field with
     ``norm="ref"``; the ``norm="self"`` statistics are derived from the first result. With
     ``through_apply`` each chain of reductions is one more run of ``spec_apply``; without it,
-    the chain is derived from the first result too, which keeps the fast cases short."""
+    the chain is derived from the first result too, which keeps the fast cases short. A
+    ``cross_matrix`` that leaves a channel without its diagonal entry is compared without
+    normalisation, and both refuse to normalise it, with the same error (M-CHAN, OP-30)."""
     target, other = _fields(ndim, nb, nc)
     mask = _mask(ndim) if masked else None
     cls = GEOMETRIES[ndim]
@@ -149,11 +151,9 @@ def _check_case(
         return spec.spec_apply(array, ndim, pbc, mask, J, L, **options, **more)
 
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13, OP-30: tested elsewhere
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested elsewhere
         operator = STOperator(data, J, L, **estel_options)
         raw = operator.apply(data, norm="none")
-        stored = operator.apply(data, norm="self", ref_batch_mean=ref_batch_mean)
-        loaded = operator.apply(second, norm="ref")
 
     expected = oracle(target, norm="none", flatten=True)
     scale = float(np.sqrt(np.max(expected["var"])))
@@ -169,6 +169,19 @@ def _check_case(
         assert raw._standardization is not None
         for key, removed in zip(("mean_pre_std", "std_pre_std"), raw._standardization, strict=True):
             assert_parity(np.asarray(removed), expected[key])
+    if cross_matrix is not None and not np.diag(cross_matrix).all():
+        message = r'norm="(self|ref)" needs the S2 of each channel alone; channel\(s\) \[1\]'
+        with pytest.raises(ValueError, match=message):
+            operator.apply(data, norm="self", ref_batch_mean=ref_batch_mean)
+        with pytest.raises(ValueError, match=message):
+            oracle(target, norm="self", ref_batch_mean=ref_batch_mean)
+        with pytest.raises(ValueError, match=message):
+            oracle(other, norm="ref", ref=common.spec_reference(expected, ref_batch_mean))
+        return
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested elsewhere
+        stored = operator.apply(data, norm="self", ref_batch_mean=ref_batch_mean)
+        loaded = operator.apply(second, norm="ref")
 
     # norm="self": the reference, and the statistics divided by it (M-NORM).
     reference = common.spec_reference(expected, ref_batch_mean)

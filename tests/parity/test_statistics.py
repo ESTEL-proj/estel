@@ -69,11 +69,21 @@ def _parameters(case: str) -> dict[str, Any]:
     return parameters
 
 
-def _configs() -> list[Any]:
+def _without_a_diagonal(case: str, name: str) -> bool:
+    """Whether the ``cross_matrix`` of the configuration leaves a channel without its diagonal
+    entry: ESTEL refuses to normalise it (M-CHAN, OP-30), where STL gives NaN."""
+    matrix = _parameters(case)["configs"][name].get("cross_matrix")
+    return matrix is not None and not np.diag(np.array(matrix, dtype=bool)).all()
+
+
+def _configs(normalisable: bool = True) -> list[Any]:
+    """The configurations compared with STL (``normalisable``), or those ESTEL refuses to
+    normalise (``test_normalisation_without_a_diagonal_raises``)."""
     return [
         pytest.param(case, name, marks=MARKS.get((case, name), ()))
         for case in sorted(CASES)
         for name in _parameters(case)["configs"]
+        if _without_a_diagonal(case, name) != normalisable
     ]
 
 
@@ -96,7 +106,7 @@ class _Run:
         }
         J, L = config["J"], config.get("L", parameters["L"])  # noqa: N806
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13, OP-30: tested elsewhere
+            warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested elsewhere
             # STL's store_ref, load_ref and norm_batch_mean are ESTEL's norm="self", norm="ref"
             # and ref_batch_mean: one operator applied with each, as in STL (task T2.19).
             self.operator = STOperator(target, J, L, **options)
@@ -170,6 +180,31 @@ def test_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
     assert_parity(np.asarray(run.stored.to_vector()), run.expected(name, "vector"), dtype)
     reduced = run.reduced["iso_angular_scale"].to_vector()
     assert_parity(np.asarray(reduced), run.expected(name, "vector_reduced"), dtype)
+
+
+@pytest.mark.parametrize(("case", "name"), _configs(normalisable=False))
+def test_normalisation_without_a_diagonal_raises(case: str, name: str) -> None:
+    """A ``cross_matrix`` that leaves channel 1 without its diagonal entry: STL's normalised
+    cross statistics of that channel are NaN (the fixture), ESTEL raises before computing, with
+    ``norm="self"`` and with ``norm="ref"`` (a deliberate difference, OP-30), and computes them
+    with ``norm="none"``."""
+    parameters = _parameters(case)
+    config = parameters["configs"][name]
+    fixture = load_fixture(case)
+    cls = CASES[case]
+    target = cls(fixture[f"{name}_field"], pbc=config["pbc"])
+    matrix = np.array(config["cross_matrix"], dtype=bool)
+    J, L = config["J"], config.get("L", parameters["L"])  # noqa: N806
+    options: dict[str, Any] = {"compute_PS": False if cls.ndim == 2 else None}
+    operator = STOperator(target, J, L, cross_matrix=matrix, **options)
+    reference = STOperator(target, J, L, cross_matrix=matrix | np.eye(3, dtype=bool), **options)
+    stats = reference.apply(target)
+    message = r'norm="(self|ref)" needs the S2 of each channel alone; channel\(s\) \[1\] have no'
+    with pytest.raises(ValueError, match=message):
+        operator.apply(target, norm="self")
+    with pytest.raises(ValueError, match=message):
+        operator.apply(target, ref=stats, norm="ref")
+    assert np.isfinite(np.asarray(operator.apply(target, norm="none").to_vector())).all()
 
 
 def test_fixtures_cover_the_cells_of_t25() -> None:

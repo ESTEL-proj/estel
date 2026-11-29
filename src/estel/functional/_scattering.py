@@ -169,6 +169,7 @@ def compute(
     included), then the one path after them (``statistics._statistics.finish``). A
     ``norm="ref"`` reference, required, is checked once, before the values, by the plan."""
     check_data(data, plan, filters)
+    plan._check_normalization(norm)
     if norm == "ref":
         if reference is None:
             raise ValueError(
