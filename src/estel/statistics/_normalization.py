@@ -42,6 +42,7 @@ from ._layout import (
     FloatMap,
     Layout,
     MapTables,
+    _Grouped,
     apply,
     chunk_index,
     make_map,
@@ -81,11 +82,12 @@ class SpectrumReference(NamedTuple):
     """n_b, J and J_min."""
 
 
-def spectrum_reference_of(spectrum: Any, pairs: Any) -> SpectrumReference:
-    """The :class:`SpectrumReference` of the spectrum of a plan
-    (``spectra._estimators.SpectrumEstimatorPlan2D``) whose channel pairs are ``pairs``
-    (``scattering._plan.ChannelPairs``): σᴾˢ exists for the channels with an auto spectrum, the True
-    diagonal entries of ``cross_matrix``."""
+def spectrum_reference_of(
+    spectrum: SpectrumEstimatorPlan2D, pairs: ChannelPairs
+) -> SpectrumReference:
+    """The :class:`SpectrumReference` of the spectrum ``spectrum`` of a plan whose channel pairs
+    are ``pairs``: σᴾˢ exists for the channels with an auto spectrum, the True diagonal entries
+    of ``cross_matrix``."""
     present = np.isin(np.arange(pairs.n_channels), np.asarray(pairs.auto, dtype=np.int64))
     present.flags.writeable = False
     return SpectrumReference(
@@ -677,10 +679,9 @@ def _groups_tensor_prod(
     the order it passes them: the positions of their chunks (``None`` for all) and their
     orientation shape."""
     part = next(p for p in tables.transform.parts if p.name == name)
-    groups = getattr(part, "groups", None)
-    if groups is None:
+    if not isinstance(part, _Grouped):
         return ((None, tables.transform.layout.grid(name).orientations),)
-    return tuple((g.rows, g.orientations) for g in groups)
+    return tuple((g.rows, g.orientations) for g in part.groups)
 
 
 def _factor_tables_tensor_prod(

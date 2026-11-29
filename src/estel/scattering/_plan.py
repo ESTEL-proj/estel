@@ -258,8 +258,9 @@ class STPlan(_SharedFields):
     # subclass, so that the operator, estel.functional.scattering and STStatistics make one
     # call where they would branch on the class of the plan: _operator_name, a constant of the
     # class; _check_data, _build_filters and _values, for the computation; _layout,
-    # _check_reference and _self_reference, for the normalisation; _content, for the files.
-    # Each implementation calls the function of its geometry.
+    # _check_reference and _self_reference, for the normalisation; _content, for the files;
+    # _spectrum_plan and the constants _full_grid_limit, _select_axes and _reducible, for the
+    # accessors of STStatistics. Each implementation calls the function of its geometry.
 
     __slots__ = ()
     _key: tuple[Any, ...]
@@ -267,6 +268,24 @@ class STPlan(_SharedFields):
     _operator_name: ClassVar[str]
     """The name of the operator of this geometry, for the messages: ``"STOperator"`` or
     ``"STOperatorTensorProd"``."""
+    _full_grid_limit: ClassVar[int | None]
+    """The largest full-grid view ``STStatistics.full_grid`` builds, in bytes, batch included,
+    in the dtype of the statistics, or ``None`` for no limit. A tensor product has one (Part IV,
+    §22, "No role for the full grid in tensor products"), internal and temporary: removed after
+    1.0.0 (LF65)."""
+    _select_axes: ClassVar[tuple[str, ...] | None]
+    """The axes ``STStatistics.select`` takes, with ``family`` and the shorthand ``channel``, or
+    ``None`` for every axis of each family. On a tensor product, the channels only: naming the
+    scale and orientation axes of the blocks is LF44."""
+    _reducible: ClassVar[bool]
+    """Whether ``STStatistics.reduce`` is defined: not on a tensor product (maths.md
+    M-NORM-TENSORPROD, OP-44; LF26)."""
+
+    @property
+    def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
+        """The plan of the 2D power spectrum of the statistics, or ``None`` without it (maths.md
+        M-PS-2D)."""
+        raise NotImplementedError
 
     def __hash__(self) -> int:
         return hash(self._key)
@@ -411,6 +430,13 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
     ``_PlanFieldsSingleDomain``."""
 
     _operator_name: ClassVar[str] = "STOperator"
+    _full_grid_limit: ClassVar[int | None] = None
+    _select_axes: ClassVar[tuple[str, ...] | None] = None
+    _reducible: ClassVar[bool] = True
+
+    @property
+    def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
+        return self.spectrum
 
     def _check_data(self, data: Data, filters: STFilters) -> None:
         if not isinstance(filters, STFiltersSingleDomain):
@@ -749,6 +775,13 @@ class STPlanTensorProd(STPlan):
     """
 
     _operator_name: ClassVar[str] = "STOperatorTensorProd"
+    _full_grid_limit: ClassVar[int | None] = 2 * 1024**3
+    _select_axes: ClassVar[tuple[str, ...] | None] = ("c", "c1", "c2")
+    _reducible: ClassVar[bool] = False
+
+    @property
+    def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
+        return None  # ESTEL 1.0.0 has no spectrum of a tensor product
 
     geometry: type[Data]
     """``DataTensorProd``."""
