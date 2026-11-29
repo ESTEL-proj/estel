@@ -15,6 +15,7 @@ from estel import Data, Data1D, Data2D
 from estel._config import default_dtype
 from estel.backend._protocol import Backend, DType
 from estel.data._base import geometry_class
+from estel.data._cartesian import DataCartesian
 from tests._tolerances import COMPLEX
 
 
@@ -129,9 +130,17 @@ def test_pbc_is_stored_as_a_bool(pbc: Any) -> None:
     assert data.pbc is bool(pbc)
 
 
-def test_the_mother_class_has_no_geometry() -> None:
-    with pytest.raises(TypeError, match=r"Data1D or estel\.Data2D"):
-        Data(np.zeros((4, 4)), pbc=True)
+@pytest.mark.parametrize("cls", [Data, DataCartesian], ids=["Data", "DataCartesian"])
+def test_a_class_without_geometry_is_not_built(cls: type[Data]) -> None:
+    """``Data`` and the internal ``DataCartesian`` have no geometry: the message names the
+    public geometries to build instead, and no internal name (Part I, §2.4.1, rule 11)."""
+    with pytest.raises(TypeError, match=r"no geometry") as raised:
+        cls(np.zeros((4, 4)), pbc=True)
+    message = str(raised.value)
+    for name in ("Data1D", "Data2D", "DataHealpix", "DataTensorProd"):
+        assert f"estel.{name}" in message
+    assert "DataCartesian" not in message
+    assert "mother class" not in message
 
 
 def test_an_unknown_geometry_name_is_refused() -> None:

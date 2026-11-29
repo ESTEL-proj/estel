@@ -56,7 +56,7 @@ from numpy.typing import NDArray
 from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data, DownsampleWeights
-from ..data._cartesian import Data1D
+from ..data._cartesian import Data1D, DataCartesian
 from ..data._tensor_prod import DataTensorProd
 from ._banks_cartesian import KERNEL_SIZE_CARTESIAN, _check_size_cartesian
 from ._operator import (
@@ -134,7 +134,14 @@ class WaveletPlanTensorProd(WaveletPlan):
         of those of its blocks; the scattering loop multiplies a map by them block by block.
         NumPy only: called when a plan is built."""
         plan = self.blocks[block]
-        return plan.geometry._crop_weights_along(
+        geometry = plan.geometry
+        if not issubclass(geometry, DataCartesian):  # the blocks of 1.0.0 are Data1D and Data2D
+            raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                f"Block {block} of this tensor product is {geometry.__name__}; the blocks of "
+                "1.0.0 are Data1D and Data2D (maths.md M-DATA-TENSORPROD)."
+            )
+        return geometry._crop_weights_along(
             plan.spatial_shape, level, border, owner=f"DataTensorProd (block {block})"
         )
 
