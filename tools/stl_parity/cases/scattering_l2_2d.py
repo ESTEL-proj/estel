@@ -1,12 +1,12 @@
 """Parity case: the vanilla scattering statistics of STL `master` on 2D data with L = 2 (Part II,
 §14.2, §14.4; finding P2A-13 of the final review of step 1; maths.md M-WAV-2D, OP-9, OP-22, OP-13).
 
-``scattering_2d`` and ``statistics_2d`` compare ESTEL with STL at L = 4 only. With another L, the
-2D bank changes in three ways that only L = 4 hides: the steerable constant c_L / c_4 that scales
-every kernel (M-WAV-2D), the angular power cos^(L-1) φ with the width factor tuned for L = 4 alone
-(OP-9), and the orientations θ_l = π l / L + π / 2 (OP-22). L = 2 is the smallest L that changes
-all three and still has two orientations, so that S3 and S4 keep their orientation pairs (l2, l3)
-and triples (l1, l2, l3). Two configurations, the smallest that read every coefficient: periodic,
+``scattering_2d`` and ``statistics_2d`` compare ESTEL with STL at L = 4 only. With another L,
+the 2D bank changes in three ways that tests at L = 4 cannot see: the steerable constant
+c_L / c_4 that scales every kernel (M-WAV-2D), the angular power cos^(L-1) φ with the width
+factor tuned for L = 4 alone (OP-9), and the orientations θ_l = π l / L + π / 2 (OP-22). L = 2 is
+the smallest L that changes all three and still has two orientations, so that S3 and S4 keep their
+orientation pairs (l2, l3) and triples (l1, l2, l3). Two configurations, the smallest that read every coefficient: periodic,
 and open, where the borders of S3 and S4 are too large for the coarsest level, 8 x 8 at J = 3,
 and are reduced as STL does (OP-13). One batch element and one channel: the channel pairs do not
 depend on L, and ``scattering_2d`` covers them.

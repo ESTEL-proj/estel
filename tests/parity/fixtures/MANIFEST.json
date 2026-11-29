@@ -3238,9 +3238,9 @@
       "L": 4,
       "threshold": 0.33,
       "masks": {
-        "scatter_hole": {
+        "hole": {
           "seed": 3,
-          "scatter_fraction": 0.03,
+          "scatter_fraction": 0.0,
           "hole": [
             [
               9,
@@ -3259,7 +3259,6 @@
             32,
             64
           ],
-          "J": 3,
           "Nb": 1,
           "Nc": 1,
           "pbc": true,
@@ -3275,7 +3274,7 @@
           "Nc": 1,
           "pbc": false,
           "seed": 81,
-          "mask": "scatter_hole"
+          "mask": "hole"
         }
       }
     },
@@ -3427,7 +3426,7 @@
         ]
       }
     },
-    "sha256": "1b1721f4b85e91f2593b6c38258a87814f38939ce3d08747a12ed6085cdd4d55"
+    "sha256": "93961ccc3d83026d79a2a704b6af5e4eca74cbb95150e70b096e5a0b240b8468"
   },
   "scattering_tensor_prod.npz": {
     "case": "tools/stl_parity/cases/scattering_tensor_prod.py",

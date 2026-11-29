@@ -1,5 +1,6 @@
 """Parity of the vanilla scattering statistics with STL (task T2.4, issue #16; maths.md M-MOM,
-M-W1, M-S1 to M-S4, M-CHAN, M-MEAN; OP-3, OP-26, OP-27, OP-30).
+M-W1, M-S1 to M-S4, M-CHAN, M-MEAN; OP-3, OP-26, OP-27, OP-30; and, with finding P2A-13,
+M-WAV-2D, M-DEF, M-DOWN-MASK, M-BORDER, OP-9, OP-13, OP-22).
 
 The fixtures ``scattering_2d`` (STL `master`) and ``scattering_1d`` (STL `2D+1D`) hold STL's
 statistics, without normalisation and without spectrum, for each configuration of their case
@@ -9,8 +10,9 @@ open configuration where some means have no valid pixel. Two more 2D fixtures of
 (finding P2A-13 of the final review of step 1) leave the square grids at L = 4 of the others:
 ``scattering_l2_2d``, L = 2 (the steerable constant c_L / c_4, the angular power and the
 orientations of M-WAV-2D; OP-9, OP-22), and ``scattering_rect_2d``, a 32 x 64 grid (each axis
-downsampled, cropped and masked on its own, the border reduced from the shorter one; OP-13),
-periodic and open, the open rectangle with missing values. ESTEL's ``STOperator`` is
+downsampled and masked, the default J and a border too large for the coarsest level both read
+from the shorter axis, one width cropped on both; M-DEF, OP-13), periodic and open, the open
+rectangle with missing values. ESTEL's ``STOperator`` is
 built with the same parameters on the stored input, ``standardize`` as STL's, and applied
 with ``norm="none"`` (STL's ``vanilla``),
 and every family of the ``STStatistics`` it returns is compared with ``assert_parity``: same
@@ -48,7 +50,10 @@ CASES: dict[str, type[Data]] = {
 CASES_T24 = ("scattering_2d", "scattering_1d")
 """The fixtures of task T2.4, whose configurations cover the cells of §14.4 that T2.4 owns."""
 FAMILIES = ("var", "S1", "S2", "S3", "S4")
-pytestmark = pytest.mark.maths("M-MOM", "M-W1", "M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN", "M-MEAN")
+pytestmark = pytest.mark.maths(
+    "M-MOM", "M-W1", "M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN", "M-MEAN", "M-WAV-2D", "M-DEF",
+    "M-DOWN-MASK", "M-BORDER",
+)  # fmt: skip
 # Tiers (Part I, §5.4): the 64 x 64, J = 4 configuration is large, so slow; one representative
 # configuration per dimension also runs in float32, and the 2D one on JAX. The 2D periodic cases
 # of the parity tests share one xdist worker (``--dist loadgroup``), where JAX compiles their
@@ -95,7 +100,7 @@ def _statistics(
         warnings.simplefilter("ignore", UserWarning)  # OP-3 and OP-13, tested in tests/scattering
         operator = STOperator(
             data,
-            config["J"],
+            config.get("J"),  # None: the default J (M-DEF), for a configuration without one
             config.get("L", parameters["L"]),
             standardize=config.get("standardize", False),
             cross_matrix=None if matrix is None else np.array(matrix, dtype=bool),
@@ -150,12 +155,21 @@ def test_fixtures_cover_the_cells_of_t24() -> None:
 
 def test_fixtures_of_p2a_13_leave_the_square_grids_at_l4() -> None:
     """The two fixtures of finding P2A-13 exercise what they are named for: L = 2, and a
-    rectangular grid with missing values, each with an open configuration (OP-13)."""
+    rectangular grid with the default J and with missing values; each open configuration has the
+    coefficients whose border is reduced (OP-13), S3 and S4 at the coarsest level, finite, so that
+    they are compared on their values, and the open rectangle every S3 and S4 across scales."""
     l2 = _parameters("scattering_l2_2d")
     assert l2["L"] == 2
-    assert any(not c["pbc"] for c in l2["configs"].values())
+    assert np.isfinite(load_fixture("scattering_l2_2d")["open_S3"][..., 2, 2, :, :]).all()
     rect = _parameters("scattering_rect_2d")
     fixture = load_fixture("scattering_rect_2d")
     shapes = {tuple(fixture[f"{name}_field"].shape[2:]) for name in rect["configs"]}
     assert all(n1 != n2 for n1, n2 in shapes), shapes
-    assert any("mask" in c and not c["pbc"] for c in rect["configs"].values())
+    assert "J" not in rect["configs"]["periodic"]
+    assert "mask" in rect["configs"]["masked_open"]
+    assert not rect["configs"]["masked_open"]["pbc"]
+    s3, s4 = fixture["masked_open_S3"], fixture["masked_open_S4"]
+    j = np.arange(s3.shape[3])
+    assert np.isfinite(s3[..., j[:, None] <= j[None, :], :, :]).all()  # every j2 <= j3
+    assert np.isfinite(s4[..., 0, 1, 2, :, :, :]).all()  # three scales
+    assert np.isfinite(s4[..., 2, 2, 2, :, :, :]).all()  # the coarsest level
