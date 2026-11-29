@@ -26,10 +26,10 @@ from estel import Data1D, Data2D, DataHealpix, STOperator, _config
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_filter
 from estel.statistics._arrays import device_of
-from estel.statistics._statistics import statistics_of
 from estel.synthesis import _checkpoints
 from estel.synthesis._api import _maps_setup, _running_data, _start
 from estel.synthesis._init import standardize_target
+from tests._statistics import statistics_of
 
 pytestmark = pytest.mark.maths(
     "M-SYN-TARGET", "M-SYN-INIT", "M-SYN-NYQ", "M-SYN-LOSS", "M-SYN-LBFGS", "M-SYN-OUT", "M-SYN-OPS"
