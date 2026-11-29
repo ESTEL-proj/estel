@@ -226,11 +226,13 @@ def _small_operator(case: str) -> tuple[estel.Data, Any]:
         return data, estel.STOperatorTensorProd(data, [2, 2], [4, 2])
 
 
-# The contraction each case must reach, by the shape of its output and whether it is complex:
-# the projection of the fft estimator (Nb, n_pairs, n_b), the Gram form of the band estimators
-# (n_b, Nc, Nc), the HEALPix kernel (Nb, L · Nc, Npix, 2) at the first level, and the Gram
-# products of the second layer (complex), so that a site dropped from the primitive cannot hide
-# behind the contractions of another (``gather_weighted``'s own ``einsum`` on HEALPix).
+# The contraction each case must reach, by the shape of the output of its ``dot_general`` (JAX
+# drops the batch axes of length 1, here Nb = 1) and whether it is complex: the projection of the
+# fft estimator (Nb, n_pairs, n_b), the Gram form of the band estimators (n_b, Nc, Nc), the
+# HEALPix kernel of the second-layer convolution at the first level (Nb, n_arms · L · Nc,
+# L · Npix, 2), and the Gram products of the second layer (complex), so that a site dropped from
+# the primitive cannot hide behind the contractions of another (``gather_weighted``'s own
+# ``einsum`` on HEALPix).
 SITES: dict[str, list[tuple[tuple[int, ...], bool]]] = {
     "2d-fft-spectrum": [((1, 1, 4), False), ((4, 8, 8), True)],
     "2d-masked-band-spectrum": [((4, 1, 1), False), ((4, 4, 4), True)],
@@ -255,7 +257,11 @@ def test_every_contraction_runs_at_the_highest_precision(case: str) -> None:
     outputs = [eqn.outvars[0].aval for eqn in dots]
     found = {(tuple(a.shape), bool(np.issubdtype(a.dtype, np.complexfloating))) for a in outputs}
     missing = [site for site in SITES[case] if site not in found]
-    assert not missing, f"{case}: contractions not traced, (shape, complex): {missing}"
+    assert not missing, (
+        f"{case}: contractions not traced, (shape, complex): {missing}. Either the case no longer "
+        "reaches its site, or the site no longer calls backend.matmul: update SITES or "
+        "_small_operator, or route the site through the primitive."
+    )
     highest = (jax.lax.Precision.HIGHEST, jax.lax.Precision.HIGHEST)
     loose = [str(eqn) for eqn in dots if eqn.params["precision"] != highest]
     assert not loose, f"{case}: contractions below the highest precision: {loose[:3]}"

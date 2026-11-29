@@ -248,9 +248,10 @@ class Backend(Protocol):
         """The matrix product of ``a`` and ``b``, at the full precision of their dtype.
 
         Every contraction of L1 and L2 goes through this primitive (``tools/check_layers.py``
-        forbids ``xp.matmul``, ``einsum``, ``tensordot`` and ``@`` there), so that none runs at a
-        reduced precision: on accelerators, JAX computes a float32 product in bfloat16 or TF32
-        passes unless asked for the highest precision (finding P5-06 of the final review).
+        forbids there ``@`` and every other contraction, ``xp.matmul`` included), so that none
+        runs at a reduced precision: on accelerators, JAX computes a float32 product in bfloat16
+        or TF32 passes unless asked for the highest precision (finding P5-06 of the final
+        review).
 
         Shapes:
             As ``matmul`` of the Array API: ``a`` is ``(..., P, K)`` and ``b`` ``(..., K, Q)``,

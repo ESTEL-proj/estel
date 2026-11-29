@@ -218,6 +218,24 @@ def test_wavelets_and_data_may_use_the_geometry_hooks(tmp_path: Path) -> None:
             id="contraction-operator-module-not-called",
         ),
         pytest.param(
+            "src/estel/scattering/_loop_tensor_prod.py",
+            "y = current_backend().matmul(a, b)\n",
+            "uses `current_backend().matmul`",
+            id="contraction-on-a-call",
+        ),
+        pytest.param(
+            "src/estel/spectra/_estimators.py",
+            "y = xp.vdot(a, b)\n",
+            "uses `xp.vdot`",
+            id="contraction-vdot",
+        ),
+        pytest.param(
+            "src/estel/data/_healpix.py",
+            "from ..backend import matmul\n",
+            "imports `matmul` from `..backend`",
+            id="contraction-relative-import",
+        ),
+        pytest.param(
             "src/estel/spectra/_bins.py",
             "from operator import matmul\n",
             "imports `matmul` from `operator`",

@@ -21,10 +21,13 @@ runs every one at full precision (finding P5-06 of the final review):
 
 * the operator ``@`` (``a @ b``, ``a @= b``), which cannot tell a NumPy array from an array of a
   backend: write ``np.matmul`` for NumPy, ``backend.matmul`` otherwise;
-* the attribute ``matmul``, ``einsum``, ``tensordot``, ``vecdot``, ``dot`` or ``inner``, called
-  or not, on anything but ``np`` or ``numpy`` (the plan builders, in NumPy, may) or a name or
-  attribute ending in ``backend`` or ``_backend`` (the L0 primitive, ``backend.matmul``):
-  ``xp.matmul``, ``xp.linalg.matmul``, ``x.matmul(y)`` and ``operator.matmul`` are all reported;
+* an attribute named after a contraction (``CONTRACTIONS``: ``matmul``, ``einsum``,
+  ``tensordot``, ``vecdot``, ``vdot``, ``matvec``, ``vecmat``, ``multi_dot``, ``dot``, ``inner``,
+  PyTorch's ``mm``, ``bmm`` and ``mv``, and the dunders of ``@``), called or not, on anything but
+  ``np`` or ``numpy`` (the plan builders, in NumPy, may) or a name or attribute named
+  ``backend`` or ``_backend`` (the L0 primitive, ``backend.matmul``): ``xp.matmul``,
+  ``xp.linalg.matmul``, ``x.matmul(y)`` and ``operator.matmul`` are all reported. The rule trusts
+  these names: rebinding ``backend`` to a namespace, or ``getattr(xp, "matmul")``, escapes it;
 * the import of one of these names from any module but NumPy (``from operator import matmul``).
 
 Outside ``data`` and ``wavelets``, no use of a hook of filtering or downsampling (§2.3):
@@ -51,7 +54,25 @@ PACKAGE = Path("src/estel")
 FUNCTIONAL_LAYERS = ("data", "wavelets", "scattering", "statistics", "synthesis", "functional")
 GEOMETRY_LAYERS = ("data", "wavelets")
 CONTRACTION_LAYERS = (*FUNCTIONAL_LAYERS, "spectra")
-CONTRACTIONS = ("matmul", "einsum", "tensordot", "vecdot", "dot", "inner")
+CONTRACTIONS = (
+    "matmul",
+    "einsum",
+    "tensordot",
+    "vecdot",
+    "vdot",
+    "matvec",
+    "vecmat",
+    "multi_dot",
+    "dot",
+    "inner",
+    "mm",
+    "bmm",
+    "mv",
+    "imatmul",
+    "__matmul__",
+    "__rmatmul__",
+    "__imatmul__",
+)
 NUMPY_NAMES = ("np", "numpy")
 BACKEND_NAMES = ("backend", "_backend")
 GEOMETRY_HOOKS = ("_conv", "_downsample", "_crop_weights", "_lowpass")
@@ -235,7 +256,7 @@ class _Checker(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        module = node.module or ""
+        module = "." * node.level + (node.module or "")
         if self.contraction and module.split(".")[0] not in NUMPY_NAMES:
             for alias in node.names:
                 if alias.name in CONTRACTIONS:
