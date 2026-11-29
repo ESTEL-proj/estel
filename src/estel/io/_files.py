@@ -25,11 +25,13 @@ def write_npz(path: str | os.PathLike[str], members: Mapping[str, Any]) -> None:
     partial = target + ".partial"
     try:
         handle = open(partial, "wb")  # noqa: SIM115 (closed below, before the rename)
-    except FileNotFoundError as error:
+    except (FileNotFoundError, NotADirectoryError) as error:
         directory = os.path.dirname(os.path.abspath(target))
-        raise FileNotFoundError(
-            f"cannot write {target}: the directory {directory} does not exist. Create it first, "
-            "or write to an existing directory."
+        raise type(error)(
+            error.errno,
+            f"cannot write {target}: the directory {directory} does not exist (or a file stands "
+            "in its path). Create it first, or write to an existing directory",
+            target,
         ) from error
     try:
         with handle:
