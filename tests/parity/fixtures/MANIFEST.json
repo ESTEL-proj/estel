@@ -3053,6 +3053,382 @@
     },
     "sha256": "cd01a1964c7a4b5bac861ae5802f159be1a7bf0d25f819dedc1b7a993dee121c"
   },
+  "scattering_2d_l2.npz": {
+    "case": "tools/stl_parity/cases/scattering_2d_l2.py",
+    "stl_branch": "master",
+    "stl_commit": "8eaf7691d55f3c3441cde9b95f1f80eb17aa8014",
+    "image_id": "sha256:b9005e58949c40858cd4b696727d7532d2302285acdf7e8257a9df3bc217ef86",
+    "parameters": {
+      "L": 2,
+      "threshold": 0.33,
+      "configs": {
+        "periodic": {
+          "shape": [
+            32,
+            32
+          ],
+          "J": 3,
+          "Nb": 1,
+          "Nc": 1,
+          "pbc": true,
+          "seed": 70
+        },
+        "open": {
+          "shape": [
+            32,
+            32
+          ],
+          "J": 3,
+          "Nb": 1,
+          "Nc": 1,
+          "pbc": false,
+          "seed": 71
+        }
+      }
+    },
+    "torch_default_dtype": "float64",
+    "arrays": {
+      "open_S1": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          2
+        ]
+      },
+      "open_S2": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          2
+        ]
+      },
+      "open_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          3,
+          2,
+          2
+        ]
+      },
+      "open_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          3,
+          3,
+          2,
+          2,
+          2
+        ]
+      },
+      "open_field": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1,
+          32,
+          32
+        ]
+      },
+      "open_mean": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "open_var": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "periodic_S1": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          2
+        ]
+      },
+      "periodic_S2": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          2
+        ]
+      },
+      "periodic_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          3,
+          2,
+          2
+        ]
+      },
+      "periodic_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          3,
+          3,
+          2,
+          2,
+          2
+        ]
+      },
+      "periodic_field": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1,
+          32,
+          32
+        ]
+      },
+      "periodic_mean": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "periodic_var": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      }
+    },
+    "sha256": "696af9335ff90b417e2e5920d5353436a47643282fbb99614299ff78c4a545ab"
+  },
+  "scattering_2d_rect.npz": {
+    "case": "tools/stl_parity/cases/scattering_2d_rect.py",
+    "stl_branch": "master",
+    "stl_commit": "8eaf7691d55f3c3441cde9b95f1f80eb17aa8014",
+    "image_id": "sha256:b9005e58949c40858cd4b696727d7532d2302285acdf7e8257a9df3bc217ef86",
+    "parameters": {
+      "L": 4,
+      "threshold": 0.33,
+      "masks": {
+        "scatter_hole": {
+          "seed": 3,
+          "scatter_fraction": 0.03,
+          "hole": [
+            [
+              9,
+              16
+            ],
+            [
+              37,
+              50
+            ]
+          ]
+        }
+      },
+      "configs": {
+        "periodic": {
+          "shape": [
+            32,
+            64
+          ],
+          "J": 3,
+          "Nb": 1,
+          "Nc": 1,
+          "pbc": true,
+          "seed": 80
+        },
+        "masked_open": {
+          "shape": [
+            32,
+            64
+          ],
+          "J": 3,
+          "Nb": 1,
+          "Nc": 1,
+          "pbc": false,
+          "seed": 81,
+          "mask": "scatter_hole"
+        }
+      }
+    },
+    "torch_default_dtype": "float64",
+    "arrays": {
+      "masked_open_S1": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          4
+        ]
+      },
+      "masked_open_S2": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          4
+        ]
+      },
+      "masked_open_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          3,
+          4,
+          4
+        ]
+      },
+      "masked_open_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          3,
+          3,
+          4,
+          4,
+          4
+        ]
+      },
+      "masked_open_field": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1,
+          32,
+          64
+        ]
+      },
+      "masked_open_mask": {
+        "dtype": "float64",
+        "shape": [
+          32,
+          64
+        ]
+      },
+      "masked_open_mean": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "masked_open_var": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "periodic_S1": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          4
+        ]
+      },
+      "periodic_S2": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          4
+        ]
+      },
+      "periodic_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          3,
+          4,
+          4
+        ]
+      },
+      "periodic_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          3,
+          3,
+          3,
+          4,
+          4,
+          4
+        ]
+      },
+      "periodic_field": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1,
+          32,
+          64
+        ]
+      },
+      "periodic_mean": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "periodic_var": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      }
+    },
+    "sha256": "1b1721f4b85e91f2593b6c38258a87814f38939ce3d08747a12ed6085cdd4d55"
+  },
   "scattering_tensor_prod.npz": {
     "case": "tools/stl_parity/cases/scattering_tensor_prod.py",
     "stl_branch": "2D+1D",
