@@ -10,19 +10,17 @@ The geometry hooks apply the static tables of each level that the wavelet operat
 (``estel.wavelets._operator_healpix``), built in NumPy with the plan from the tables of
 ``estel.wavelets._tables_healpix`` (T5.1), whose layout they follow:
 
-* ``_conv``: the stencils with ``gather_weighted``, then the product with ``kernel``, as real
-  pairs (M-CONV-HEALPIX; Part I, §3.1, rule 6); the wavelet operator folds the kernel of
-  M-WAV-HEALPIX into the tables (task T5.7), so that ``gather_weighted`` gives the real pairs at
-  once and the product is the identity;
+* ``_conv``: the stencils with ``gather_weighted``, the kernel of M-WAV-HEALPIX folded into
+  them by the wavelet operator (task T5.7), so that ``gather_weighted`` gives the convolution as
+  real pairs at once (M-CONV-HEALPIX; Part I, §3.1, rule 6);
 * ``_downsample``: the decimation with ``gather_weighted`` then ``segment_sum`` (M-DOWN-HEALPIX),
   normalised as M-DOWN-MASK with a mask;
 * ``_crop_weights``: no border (M-MASK-HEALPIX), every pixel of the level.
 
-Each application is one function of a range of output pixels (:func:`_stencil_rows`,
-:func:`_decimation_rows`), called here once on all of them. The stencils are gathered by
-batches of :data:`_STENCIL_BATCH_ROWS` rows inside the L0 primitive (``gather_weighted``,
-``batch_rows``; task T5.7), so that the interpolated values of the stencils are never
-materialised whole; the decimation, whose gathered values are its output, is gathered at once.
+The stencils are gathered by batches of :data:`_STENCIL_BATCH_ROWS` rows inside the L0
+primitive (``gather_weighted``, ``batch_rows``; task T5.7), so that the interpolated values of
+the stencils are never materialised whole (:func:`_stencil_rows`); the decimation, whose
+gathered values are its output, is gathered at once (:func:`_decimation_rows`).
 
 ``data`` does not import ``wavelets``: the tables come in as :class:`ConvTablesHealpix` and
 :class:`DownTablesHealpix`, named tuples of backend arrays, built by the wavelet operator.
@@ -59,25 +57,18 @@ _PARTITION_ADVICE = (
 
 class ConvTablesHealpix(NamedTuple):
     """The static tables of ``DataHealpix._conv`` at one level, backend arrays built by the
-    wavelet operator from ``stencils_healpix`` and ``kernel_weights_healpix`` (Part II, §12.5).
-
-    The convolution is ``gather_weighted`` with ``index`` and ``weight``, then the product with
-    ``kernel``: the stencils ``(L, Npix, K², 4)`` (stencil point, neighbour) and the kernel of
-    M-WAV-HEALPIX as real pairs ``(K², 2)``; or, as the wavelet operator builds them since task
-    T5.7, the kernel folded into the tables, weights ``(L, Npix, 2, M)`` (real and imaginary
-    parts, the M distinct pixels a row reads), the index ``(L, Npix, 1, M)`` shared by both
-    parts, and the identity ``(2, 2)``.
+    wavelet operator from ``stencils_healpix`` and ``kernel_weights_healpix`` (Part II, §12.5),
+    the kernel of M-WAV-HEALPIX folded into the stencils (task T5.7): the convolution is
+    ``gather_weighted`` with ``index`` and ``weight``, as real pairs.
     """
 
     index: Any
-    """The positions of the pixels read, in the pixels of the level, int32,
-    ``(L, Npix, Q, M)``, or ``(L, Npix, 1, M)`` shared by the Q entries of a row: gauge,
-    pixel, then (Q, M) as above."""
+    """The positions of the pixels read, in the pixels of the level, int32, ``(L, Npix, 1, M)``:
+    gauge, pixel, then the M distinct pixels a row reads, one row shared by the real and the
+    imaginary parts."""
     weight: Any
-    """Their weights, real, of the operator's dtype, ``(L, Npix, Q, M)``."""
-    kernel: Any
-    """The real product applied after the gather, ``(Q, 2)``: the kernel of M-WAV-HEALPIX as real
-    pairs, or the identity when it is folded into the tables."""
+    """Their weights, real, of the operator's dtype, ``(L, Npix, 2, M)``: the real part, then the
+    imaginary part of the kernel, folded into the interpolation weights."""
 
 
 class DownTablesHealpix(NamedTuple):
@@ -310,15 +301,14 @@ class DataHealpix(Data):
             )
         backend = _registry.backend_named(self._backend)
         xp = backend.xp
-        everything = slice(0, int(x.shape[-1]))
         if _is_complex(xp, x):
-            re = _stencil_rows(backend, xp.real(x), tables, everything)
-            im = _stencil_rows(backend, xp.imag(x), tables, everything)
+            re = _stencil_rows(backend, xp.real(x), tables)
+            im = _stencil_rows(backend, xp.imag(x), tables)
             pairs = xp.stack(
                 [re[..., 0] - im[..., 1], re[..., 1] + im[..., 0]], axis=-1
             )  # (Nb, Nc, L, Npix, 2)
         else:
-            pairs = _stencil_rows(backend, x, tables, everything)
+            pairs = _stencil_rows(backend, x, tables)
         # (Nb, Nc, L, Npix, 2) -> (Nb, L, Nc, Npix, 2): the orientation after the batch axis.
         return backend.real_pairs_to_complex(xp.permute_dims(pairs, (0, 2, 1, 3, 4)))
 
@@ -346,10 +336,9 @@ class DataHealpix(Data):
         if valid is not None:
             x = xp.where(valid, x, xp.zeros_like(x))
         n_out = self._n_pixels(level + 1)
-        entries = slice(0, int(tables.segment_ids.shape[0]))
 
         def step(a: Any) -> Any:
-            return _decimation_rows(backend, a, tables, entries, 0, n_out)
+            return _decimation_rows(backend, a, tables, n_out)
 
         if _is_complex(xp, x):
             out = backend.real_pairs_to_complex(
@@ -417,43 +406,29 @@ real and imaginary parts), are materialised one batch at a time. An internal con
 option (Part IV, §22); STL's ``TorchConv`` works by 16384 pixels too."""
 
 
-def _stencil_rows(backend: Any, x: Any, tables: ConvTablesHealpix, pixels: slice) -> Any:
-    """The convolution of the real map ``x``, ``(..., Npix)``, at the output pixels ``pixels``
-    of the level, as real pairs ``(..., L, n, 2)``, n the number of these pixels (M-CONV-HEALPIX,
-    step 4): ``gather_weighted``, then one real product with ``tables.kernel`` (the identity
-    when the kernel is folded into the tables). The rows are gathered by batches of
-    :data:`_STENCIL_BATCH_ROWS`, inside ``gather_weighted`` (task T5.7)."""
+def _stencil_rows(backend: Any, x: Any, tables: ConvTablesHealpix) -> Any:
+    """The convolution of the real map ``x``, ``(..., Npix)``, as real pairs
+    ``(..., L, Npix, 2)`` (M-CONV-HEALPIX, step 4): ``gather_weighted`` with the stencils, the
+    kernel folded into them. The rows are gathered by batches of :data:`_STENCIL_BATCH_ROWS`,
+    inside ``gather_weighted`` (task T5.7)."""
     xp = backend.xp
-    index, weight = tables.index[:, pixels], tables.weight[:, pixels]
-    n_l, n, q, m = (int(s) for s in weight.shape)
+    n_l, n, q, m = (int(s) for s in tables.weight.shape)
     z = backend.gather_weighted(
         x,
         -1,
-        xp.reshape(index, (n_l * n, int(index.shape[2]), m)),
-        xp.reshape(weight, (n_l * n, q, m)),
+        xp.reshape(tables.index, (n_l * n, 1, m)),
+        xp.reshape(tables.weight, (n_l * n, q, m)),
         batch_rows=_STENCIL_BATCH_ROWS,
-    )  # (..., L · n, Q)
-    y = backend.matmul(z, tables.kernel)  # (..., L · n, 2)
-    return xp.reshape(y, (*tuple(int(s) for s in y.shape[:-2]), n_l, n, 2))
+    )  # (..., L · Npix, 2)
+    return xp.reshape(z, (*tuple(int(s) for s in z.shape[:-2]), n_l, n, q))
 
 
-def _decimation_rows(
-    backend: Any,
-    x: Any,
-    tables: DownTablesHealpix,
-    entries: slice,
-    first_segment: int,
-    num_segments: int,
-) -> Any:
-    """The decimation of the real map ``x``, ``(..., Npix)``, at ``num_segments`` coarse
-    pixels from ``first_segment`` on, whose entries of the CSR tables are ``entries``
-    (M-DOWN-HEALPIX): ``gather_weighted`` then ``segment_sum``. One function of a range of output
-    pixels; not batched, since its gathered values are its output (task T5.7, issue #168)."""
-    z = backend.gather_weighted(x, -1, tables.index[entries], tables.weight[entries])[..., 0]
-    segments = tables.segment_ids[entries]
-    if first_segment:
-        segments = segments - first_segment
-    return backend.segment_sum(z, -1, segments, num_segments)
+def _decimation_rows(backend: Any, x: Any, tables: DownTablesHealpix, num_segments: int) -> Any:
+    """The decimation of the real map ``x``, ``(..., Npix)``, to its ``num_segments`` coarse
+    pixels (M-DOWN-HEALPIX): ``gather_weighted`` then ``segment_sum``, not batched, since its
+    gathered values are its output (task T5.7, issue #168)."""
+    z = backend.gather_weighted(x, -1, tables.index, tables.weight)[..., 0]
+    return backend.segment_sum(z, -1, tables.segment_ids, num_segments)
 
 
 # ---------------------------------------------------------------------- validation
