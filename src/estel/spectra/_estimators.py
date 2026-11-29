@@ -281,7 +281,9 @@ def build_spectrum_filters_2d(
         return None if a is None else backend.asarray(np.asarray(a, np.float64), dtype, device)
 
     def complex_(a: NDArray[Any]) -> Any:
-        return backend.asarray(np.asarray(a, np.complex128), _COMPLEX[dtype], device)
+        # The real float64 table cast to the complex dtype in one copy: a complex128 temporary
+        # would double the peak memory of the build.
+        return backend.asarray(np.asarray(a, np.float64), _COMPLEX[dtype], device)
 
     filling = estimator in ("nan_mask", "pbc_nan_mask") and valid is not None
     return SpectrumEstimatorFilters2D(
