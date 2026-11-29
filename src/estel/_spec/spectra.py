@@ -285,8 +285,9 @@ def spec_spectra_2d(
     - ``pbc_nan_mask``: as ``pbc_mask``, with M_b O in place of M_b, after the same filling.
 
     Data with missing pixels given to ``fft`` or ``pbc_mask``, no observed pixel for ``nan_mask``
-    or ``pbc_nan_mask``, and a bin whose M_b O is null everywhere for ``pbc_nan_mask`` raise a
-    ``ValueError``.
+    or ``pbc_nan_mask``, a bin whose border β_b covers the whole image (M_b null everywhere) for
+    ``pbc_mask`` or ``pbc_nan_mask``, and a bin whose M_b O is null everywhere for
+    ``pbc_nan_mask`` raise a ``ValueError``.
 
     Only the real part of the cross spectra is computed (OP-19). Returns ``PS``, ``method`` (the
     estimator used) and ``bins`` (the result of ``spec_spectrum_bins_2d``).
@@ -352,6 +353,15 @@ def spec_spectra_2d(
             weight = observed
         else:  # pbc_nan_mask
             weight = _hard_mask_2d(n1, n2, int(bins["borders"][b])) * observed
+        if (
+            chosen in ("pbc_mask", "pbc_nan_mask")
+            and not _hard_mask_2d(n1, n2, int(bins["borders"][b])).any()
+        ):
+            raise ValueError(
+                f"bin {b}: its border of {bins['borders'][b]} pixels covers the whole image, so "
+                f"the estimator {chosen!r} has nothing to average (M-PS-2D); use a larger image or "
+                "fewer bins."
+            )
         if chosen == "pbc_nan_mask" and not weight.any():
             raise ValueError(
                 f"bin {b}: no observed pixel lies inside its border of {bins['borders'][b]} "

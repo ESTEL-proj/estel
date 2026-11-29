@@ -134,22 +134,33 @@ def _frame() -> NDArray[np.bool_]:
             lambda: _data_2d(),
             {"spectrum_method": "anafast"},
             ValueError,
-            "'auto', 'fft'",
+            r"'auto', 'fft'.*compute_PS=False",
             id="method",
         ),
         pytest.param(
             lambda: Data2D(_field((1, 1, 32, 32)), mask=_corner(), pbc=True),
             {"spectrum_method": "fft"},
             ValueError,
-            "nan_mask",
+            r'spectrum_method="nan_mask".*compute_PS=False',
             id="fft-with-missing-pixels",
         ),
         pytest.param(
             lambda: Data2D(_field((1, 1, 16, 16)), mask=_frame(), pbc=False),
             {},
             ValueError,
-            r"bin\(s\) \[0, 1, 2, 3\] have no observed pixel inside their border",
+            r"bin\(s\) \[0, 1, 2, 3\] have no observed pixel inside their border.*"
+            r'spectrum_method="nan_mask", or pass compute_PS=False',
             id="pbc-nan-mask-empty-bin",
+        ),
+        # 8 x 8, J = 2, 30 bins: the border of bins 24 to 29 is N_max = 4, without a missing
+        # pixel (P4-06).
+        pytest.param(
+            lambda: Data2D(_field((1, 1, 8, 8)), pbc=False),
+            {"J": 2, "n_bins": 30},
+            ValueError,
+            r"'pbc_mask': the border of bin\(s\) \[24, 25, 26, 27, 28, 29\] covers the whole "
+            r"image.*fewer bins \(n_bins\), or pass compute_PS=False",
+            id="pbc-mask-border-covers-the-image",
         ),
         pytest.param(lambda: _data_2d(), {"J": 3.0}, TypeError, r"J=3\.0", id="J-type"),
     ],

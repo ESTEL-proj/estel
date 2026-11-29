@@ -56,8 +56,8 @@ def choose_estimator(method: object, pbc: bool, has_missing: bool) -> str:
     pixels raises, at construction, where STL raises at ``apply`` (OP-98)."""
     if not isinstance(method, str) or method not in METHODS:
         raise ValueError(
-            f"spectrum method {method!r}: pass one of {', '.join(repr(m) for m in METHODS)} "
-            "(maths.md §1.9)."
+            f"spectrum_method={method!r}: pass one of {', '.join(repr(m) for m in METHODS)}, or "
+            "pass compute_PS=False (maths.md §1.9)."
         )
     if method == "auto":
         if has_missing:
@@ -66,7 +66,8 @@ def choose_estimator(method: object, pbc: bool, has_missing: bool) -> str:
     if method in ("fft", "pbc_mask") and has_missing:
         raise ValueError(
             f"the spectrum estimator {method!r} does not accept missing pixels, and these data "
-            'have some (maths.md §1.9): pass "nan_mask" or "pbc_nan_mask", or "auto".'
+            'have some (maths.md §1.9): pass spectrum_method="nan_mask", "pbc_nan_mask" or '
+            '"auto", or pass compute_PS=False.'
         )
     return method
 
@@ -141,9 +142,10 @@ def build_spectrum_plan_2d(
     not 2D (LF23, LF24), on an odd size (OP-20), when J_min is not between 0 and J - 2 (OP-93), on a
     number of bins that is not a positive integer (a ``TypeError`` when ``Jmin`` or ``n_bins`` is
     not an integer, a ``ValueError`` when it is out of range), on an unknown ``method``, on ``fft``
-    or ``pbc_mask`` with missing pixels, and on a bin of ``pbc_nan_mask`` without an observed pixel
-    inside its border. The errors that the data or the options cause say how to leave the spectrum
-    out (``compute_PS=False``, golden rule 8)."""
+    or ``pbc_mask`` with missing pixels, and, for ``pbc_mask``, ``nan_mask`` and ``pbc_nan_mask``,
+    on a bin without an observed pixel inside its border (:func:`check_bins_2d`). The errors that
+    the data or the options cause say how to leave the spectrum out (``compute_PS=False``, golden
+    rule 8)."""
     if geometry._geometry != "2d":
         raise ValueError(spectrum_only_2d(geometry.__name__, "pass compute_PS=False."))
     if any(n % 2 for n in spatial_shape):
@@ -154,7 +156,10 @@ def build_spectrum_plan_2d(
     n_max = min(spatial_shape) // 2
     j_ps = int(np.floor(np.log2(n_max))) - 1 if J is None else int(J)
     if isinstance(Jmin, bool) or not isinstance(Jmin, int | np.integer):
-        raise TypeError(f"Jmin={Jmin!r}: pass an integer, 0 by default (maths.md §1.9).")
+        raise TypeError(
+            f"Jmin={Jmin!r}: pass an integer, 0 by default, or pass compute_PS=False (maths.md "
+            "§1.9)."
+        )
     if not 0 <= int(Jmin) <= j_ps - 2:
         raise ValueError(
             f"Jmin={Jmin} with J = {j_ps}: the power spectrum needs 0 ≤ Jmin ≤ J - 2 (maths.md "
@@ -162,8 +167,8 @@ def build_spectrum_plan_2d(
             "J)."
         )
     bins_advice = (
-        "pass a positive integer, or None for max(4, round(3 (J - 1 - Jmin))) bins, about three "
-        "per octave (maths.md §1.9)."
+        "pass a positive integer, None for max(4, round(3 (J - 1 - Jmin))) bins, about three per "
+        "octave, or compute_PS=False (maths.md §1.9)."
     )
     if n_bins is None:
         found = max(4, round(3 * (j_ps - 1 - int(Jmin))))
@@ -182,16 +187,8 @@ def build_spectrum_plan_2d(
         spatial_shape=tuple(int(n) for n in spatial_shape),
         n_valid=int(np.prod(spatial_shape)) if mask is None else int((~mask).sum()),
     )
-    if estimator == "pbc_nan_mask":
-        bins = plan.bins()
-        static_tables_2d(  # raises on a bin without an observed pixel inside its border
-            estimator,
-            bins.mode_windows(),
-            bins.mode_weights,
-            bins.norm,
-            bins.hard_masks(),
-            None if mask is None else ~mask,
-        )
+    if estimator != "fft":
+        check_bins_2d(estimator, plan.bins(), None if mask is None else ~mask)
     return plan
 
 
@@ -217,6 +214,35 @@ class SpectrumEstimatorFilters2D(NamedTuple):
     the plan (``SpectrumEstimatorPlan2D.n_valid``)."""
 
 
+def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_] | None) -> None:
+    """Raise, at construction, when a bin of the band estimator ``estimator`` has no pixel to
+    average (maths.md §1.9): its border β_b covers the whole image, 2 β_b ≥ min(N₁, N₂), so that
+    its hard mask M_b is null (``pbc_mask``, ``pbc_nan_mask``; where STL divides 0 by 0), or no
+    pixel inside it is observed (``pbc_nan_mask``, ``nan_mask``; where STL raises at ``apply``).
+    ``valid`` is the valid pixels, ``None`` without missing pixels. Each message says how to
+    leave the spectrum out. The hard masks are built only with missing pixels."""
+    if estimator in ("pbc_mask", "pbc_nan_mask"):
+        covered = np.flatnonzero(2 * bins.borders >= min(bins.spatial_shape))
+        if covered.size:
+            raise ValueError(
+                f"spectrum estimator {estimator!r}: the border of bin(s) {covered.tolist()} "
+                "covers the whole image, so they have no pixel to average (maths.md §1.9): use a "
+                "larger image, fewer bins (n_bins), or pass compute_PS=False."
+            )
+    if estimator not in ("nan_mask", "pbc_nan_mask") or valid is None:
+        return
+    masks = bins.hard_masks() if estimator == "pbc_nan_mask" else np.ones((1, *valid.shape))
+    observed = (masks * valid.astype(np.float64)[None]).sum(axis=(1, 2))
+    empty = np.arange(bins.n_bins) if not observed.any() else np.flatnonzero(observed == 0.0)
+    if empty.size:
+        other = 'spectrum_method="nan_mask", ' if estimator == "pbc_nan_mask" else ""
+        raise ValueError(
+            f"spectrum estimator {estimator!r}: bin(s) {empty.tolist()} have no observed pixel "
+            "inside their border, so there is nothing to average (maths.md §1.9): use larger "
+            f"data, fewer missing pixels, {other}or pass compute_PS=False."
+        )
+
+
 def static_tables_2d(
     estimator: str,
     modes: NDArray[np.float64],
@@ -228,9 +254,8 @@ def static_tables_2d(
     """The two float tables of :class:`SpectrumEstimatorFilters2D` for ``estimator``, in NumPy
     float64: ``modes`` is W_b at each mode of the half plane (``SpectrumBins2D.mode_windows``),
     ``mode_weights`` w(k₁, k₂), ``norm`` Z_b, ``hard_masks`` the M_b ``(n_b, N₁, N₂)``, ``valid``
-    the valid pixels (``None`` without missing pixels). Raises when a bin has no observed pixel
-    inside its border (``pbc_nan_mask``; maths.md §1.9), at construction, where STL raises at
-    ``apply``."""
+    the valid pixels (``None`` without missing pixels). Every bin has a pixel to average: the plan
+    checked it (:func:`check_bins_2d`)."""
     n_bins = int(modes.shape[0])
     if estimator == "fft":
         found = mode_weights[None] * modes / norm[:, None, None]
@@ -239,13 +264,6 @@ def static_tables_2d(
     if estimator in ("nan_mask", "pbc_nan_mask") and valid is not None:
         weights = weights * valid.astype(np.float64)[None]
     totals = weights.sum(axis=(1, 2))
-    empty = np.flatnonzero(totals == 0.0)
-    if empty.size:
-        raise ValueError(
-            f"spectrum estimator {estimator!r}: bin(s) {empty.tolist()} have no observed pixel "
-            "inside their border, so there is nothing to average (maths.md §1.9); use larger "
-            'data, fewer missing pixels, or the estimator "nan_mask".'
-        )
     n_pix = float(weights.shape[1] * weights.shape[2])
     pixels = weights * (n_pix / (totals * norm))[:, None, None]
     return np.sqrt(modes), pixels
