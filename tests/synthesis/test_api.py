@@ -483,6 +483,34 @@ def test_number_of_bins_is_the_smaller_default(
     assert result.manifest["spectrum"] == {**SPECTRUM, "n_bins": n_bins}
 
 
+@pytest.mark.parametrize(
+    ("target_side", "running_shape"),
+    [
+        pytest.param(32, (16, 16), id="smaller-running"),
+        pytest.param(16, (32, 32), id="larger-running"),
+    ],
+)
+def test_default_j_is_the_smaller_default(
+    backend: Backend, target_side: int, running_shape: tuple[int, int]
+) -> None:
+    """Without ``st_kwargs``, a synthesis whose running fields have another shape than the
+    target takes the smaller of the two default J, each from its own size (M-SYN-OPS; M-DEF:
+    ⌊log₂ min(N₁, N₂)⌋ - 2, 3 at 32 x 32 and 2 at 16 x 16): J = 2 for both operators,
+    whichever field is the smaller (STL: the ``min`` of the two operators' J; finding P6-02 of
+    the final review)."""
+    target = np.random.default_rng(4).standard_normal((target_side, target_side))
+    data = Data2D(target, pbc=True)
+    setup = _maps_setup(backend, data, (1, 1, *running_shape), True, False, {})
+    assert setup.running_op is not setup.target_op
+    assert (setup.target_op.J, setup.running_op.J) == (2, 2)
+    if _unavailable(backend):
+        return
+    result = estel.synthesize_from_maps(
+        target, running_shape=running_shape, max_iter=1, compute_PS=False
+    )
+    assert result.manifest["J"] == 2
+
+
 def test_from_stats_with_the_spectrum_takes_its_settings(backend: Backend) -> None:
     """From statistics that hold the spectrum, computed with J_min = 1, the running operator
     takes J, the number of bins and J_min of the statistics, and the estimator ``fft`` (OP-76);
