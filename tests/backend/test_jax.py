@@ -231,8 +231,8 @@ def _small_operator(case: str) -> tuple[estel.Data, Any]:
 # fft estimator (Nb, n_pairs, n_b), the Gram form of the band estimators (n_b, Nc, Nc), and the
 # Gram products of the second layer (complex), so that a site dropped from the primitive cannot
 # hide behind the contractions of another (``gather_weighted``'s own ``einsum`` on HEALPix). The
-# HEALPix convolution has no contraction of its own: its kernel is folded into the stencils
-# (cleanup E, P5-03).
+# HEALPix convolution has no contraction outside ``gather_weighted``: its kernel is folded into
+# the stencils (finding P5-03).
 SITES: dict[str, list[tuple[tuple[int, ...], bool]]] = {
     "2d-fft-spectrum": [((1, 1, 4), False), ((4, 8, 8), True)],
     "2d-masked-band-spectrum": [((4, 1, 1), False), ((4, 4, 4), True)],
