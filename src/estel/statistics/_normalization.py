@@ -50,7 +50,8 @@ from ._layout import (
 )
 
 if TYPE_CHECKING:
-    from ..scattering._plan import STPlanSingleDomain, STPlanTensorProd
+    from ..scattering._plan import ChannelPairs, STPlanSingleDomain, STPlanTensorProd
+    from ..spectra._estimators import SpectrumEstimatorPlan2D
 
 
 NORMS = ("self", "ref", "none")
@@ -822,16 +823,16 @@ def check_reference_single_domain(
             "statistics (maths.md M-NORM, M-CHAN, OP-30)."
         )
     if plan.spectrum is not None:
-        _check_spectrum(reference, plan)
+        _check_spectrum(reference, plan.spectrum, plan.pairs)
     _check_batch_and_dtype(reference, n_batch, dtype)
 
 
-def _check_spectrum(reference: _NormReference, plan: Any) -> None:
-    """Raise unless ``reference`` holds σᴾˢ for the power spectrum of ``plan`` (maths.md M-NORM,
-    §1.9), the plan of ``STOperator``: the same n_b, J and J_min, and σᴾˢ for every channel
-    with an auto spectrum."""
-    spectrum = plan.spectrum
-    assert spectrum is not None
+def _check_spectrum(
+    reference: _NormReference, spectrum: SpectrumEstimatorPlan2D, pairs: ChannelPairs
+) -> None:
+    """Raise unless ``reference`` holds σᴾˢ for the power spectrum ``spectrum`` of a plan of
+    ``STOperator`` whose channel pairs are ``pairs`` (maths.md M-NORM, §1.9): the same n_b, J
+    and J_min, and σᴾˢ for every channel with an auto spectrum."""
     expected = SpectrumParameters(spectrum.n_bins, spectrum.J, spectrum.Jmin)
     if reference.spectrum is None:
         raise ValueError(
@@ -851,7 +852,7 @@ def _check_spectrum(reference: _NormReference, plan: Any) -> None:
             "statistics computed by an operator with the same n_bins, J and Jmin of the "
             "spectrum; their size, mask and pbc may differ (maths.md M-NORM, §1.9)."
         )
-    missing = [c for c in plan.pairs.auto if not reference.spectrum.present[c]]
+    missing = [c for c in pairs.auto if not reference.spectrum.present[c]]
     if missing:
         raise ValueError(
             f"the reference has no spectrum scale for channel(s) {missing}, which have an auto "

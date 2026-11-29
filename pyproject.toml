@@ -78,7 +78,13 @@ include = ["*.py", "*.pyi"]
 extend-exclude = ["docs"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "N", "PT"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "N", "PT", "S101"]
+
+[tool.ruff.lint.per-file-ignores]
+# No `assert` in the package, the oracle included: `python -O` strips them. A check a user can
+# trigger raises an error that says what to do; an invariant narrows its type where it is
+# decided. Tests, tools and benchmarks assert freely.
+"!src/estel/**" = ["S101"]
 
 [tool.mypy]
 python_version = "3.11"
