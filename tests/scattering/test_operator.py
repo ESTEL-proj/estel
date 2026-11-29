@@ -441,11 +441,15 @@ def test_doubly_wrong_data_raise_the_error_of_the_normalisation_first(entry: str
     error of ``norm`` on both paths."""
     operator = _operator(Data2D(_field((16, 16)), pbc=True), 2)
     other = Data2D(_field((32, 32)), pbc=True)
+    call: Callable[[], Any] = (
+        (lambda: operator.apply(other, norm="bad"))
+        if entry == "apply"
+        else (
+            lambda: estel.functional.scattering(other, operator.plan, operator.filters, norm="bad")
+        )
+    )
     with pytest.raises(ValueError, match="norm='bad': pass one of"):
-        if entry == "apply":
-            operator.apply(other, norm="bad")
-        else:
-            estel.functional.scattering(other, operator.plan, operator.filters, norm="bad")
+        call()
 
 
 def test_apply_refuses_other_data(dtype: str) -> None:
