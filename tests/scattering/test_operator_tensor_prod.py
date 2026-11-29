@@ -181,6 +181,8 @@ def test_arguments_are_checked_at_construction() -> None:
         DataTensorProd(np.full((8, 8, 8), np.nan), [Data2D, Data1D], pbc=[True, True])
     with pytest.raises(ValueError, match=r"no power spectrum in ESTEL 1.0.0"):
         STOperatorTensorProd(data, compute_PS=True)
+    with pytest.raises(TypeError, match=r"compute_PS=1: pass None \(the default\) or False"):
+        STOperatorTensorProd(data, compute_PS=1)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match=r'pass "ST"'):
         STOperatorTensorProd(data, lowpass="PS")
     with pytest.raises(ValueError, match=r'pass "ST"'):

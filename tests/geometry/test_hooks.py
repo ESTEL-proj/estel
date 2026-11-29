@@ -25,14 +25,13 @@ from estel.wavelets._banks_cartesian import (
     bump_steerable_2d,
     smoothing_kernel_cartesian,
 )
+from tests._tolerances import COMPLEX, ROUNDING
 
-TOLERANCES = {"float32": (1e-4, 1e-6), "float64": (1e-10, 1e-12)}
-COMPLEX: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}
 GEOMETRIES = {2: Data2D, 1: Data1D}
 
 
 def _assert_close(backend: Backend, actual: Any, expected: NDArray[Any], dtype: str) -> None:
-    rtol, atol = TOLERANCES[dtype]
+    rtol, atol = ROUNDING[dtype]
     got = np.asarray(backend.to_numpy(actual))
     assert got.shape == expected.shape
     scale = float(np.abs(expected).max()) or 1.0
@@ -205,19 +204,19 @@ def test_pre_filter_of_syntheses_is_the_hook_of_2d_data(backend: Backend) -> Non
 
 
 @pytest.mark.maths("M-BORDER")
+@pytest.mark.parametrize("pbc", [False, True])
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 @pytest.mark.parametrize(("level", "border"), [(0, 0), (0, 2), (1, 3), (2, 1)])
-def test_crop_weights_remove_border_pixels(ndim: int, level: int, border: int) -> None:
+def test_crop_weights_remove_border_pixels(ndim: int, level: int, border: int, pbc: bool) -> None:
     """0 on ``border`` pixels at both ends of every spatial axis at ``level``, 1 elsewhere
     (STL ``_crop``), whatever ``pbc``: the plan passes a border of 0 for periodic data."""
-    for pbc in (False, True):
-        weights = _geometry(ndim, 32, pbc)._crop_weights(level, border)
-        n = 32 // 2**level
-        axis = np.zeros(n)
-        axis[border : n - border] = 1.0
-        expected = axis if ndim == 1 else np.multiply.outer(axis, axis)
-        assert weights.dtype == np.float64
-        np.testing.assert_array_equal(weights, expected)
+    weights = _geometry(ndim, 32, pbc)._crop_weights(level, border)
+    n = 32 // 2**level
+    axis = np.zeros(n)
+    axis[border : n - border] = 1.0
+    expected = axis if ndim == 1 else np.multiply.outer(axis, axis)
+    assert weights.dtype == np.float64
+    np.testing.assert_array_equal(weights, expected)
 
 
 @pytest.mark.maths("M-BORDER")

@@ -19,6 +19,7 @@ from estel.data._base import DownsampleWeights
 from estel.data._healpix import _StaticCellIds
 from estel.synthesis._api import _running_data
 from estel.wavelets._operator import WaveletOperatorSingleDomain, build_wavelet_plan
+from tests._tolerances import COMPLEX
 
 pytestmark = pytest.mark.maths("M-DATA-HEALPIX")
 
@@ -222,7 +223,7 @@ def test_the_hooks_keep_the_dtype(
     """The data, the tables and the results of ``_conv`` and ``_downsample`` are in the run's
     dtype (Part I, §3.1, rule 7): weights cast from float64, indices int32."""
     monkeypatch.setattr(_config, "_dtype", dtype)
-    complex_dtype = {"float32": "complex64", "float64": "complex128"}[dtype]
+    complex_dtype = COMPLEX[dtype]
     data = DataHealpix(_field(48, (1, 2)))
     operator = WaveletOperatorSingleDomain(data, 2)
     filters = operator.filters

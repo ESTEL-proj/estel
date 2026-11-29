@@ -301,21 +301,26 @@ def test_defaults_equal_the_oracle(ndim: int) -> None:
     assert np.array_equal(plan.cross_matrix, np.triu(np.ones((2, 2), dtype=bool)))
 
 
+@pytest.mark.parametrize("lead", [(), (3,), (2, 3)], ids=["map", "Nb", "Nb-Nc"])
 @pytest.mark.parametrize("ndim", [2, 1], ids=["2d", "1d"])
-def test_data_are_promoted_as_in_the_oracle(ndim: int) -> None:
-    """M-DATA-2D, M-DATA-1D: the promotion to ``(Nb, Nc, *spatial)`` (OP-29) and the mask read
-    from the NaN of a single map (OP-26)."""
+def test_data_are_promoted_as_in_the_oracle(ndim: int, lead: tuple[int, ...]) -> None:
+    """M-DATA-2D, M-DATA-1D: the promotion to ``(Nb, Nc, *spatial)`` (OP-29) of a single map,
+    of a batch of maps and of a batch of multi-channel maps."""
     cls, n = GEOMETRIES[ndim], SIZES[ndim]
-    rng = np.random.default_rng(0)
-    for lead in ((), (3,), (2, 3)):
-        array = rng.normal(size=(*lead, *(n,) * ndim))
-        promoted, mask = spec.spec_data(array, ndim, 2, pbc=True)
-        data = cls(array, pbc=True)
-        assert data.shape == promoted.shape
-        assert np.array_equal(np.asarray(data.array), promoted)
-        assert data.mask is None
-        assert mask is None
-    holes = rng.normal(size=(n,) * ndim)
+    array = np.random.default_rng(0).normal(size=(*lead, *(n,) * ndim))
+    promoted, mask = spec.spec_data(array, ndim, 2, pbc=True)
+    data = cls(array, pbc=True)
+    assert data.shape == promoted.shape
+    assert np.array_equal(np.asarray(data.array), promoted)
+    assert data.mask is None
+    assert mask is None
+
+
+@pytest.mark.parametrize("ndim", [2, 1], ids=["2d", "1d"])
+def test_the_mask_is_read_from_nan_as_in_the_oracle(ndim: int) -> None:
+    """M-DATA-2D, M-DATA-1D: the mask read from the NaN of a single map (OP-26)."""
+    cls, n = GEOMETRIES[ndim], SIZES[ndim]
+    holes = np.random.default_rng(0).normal(size=(n,) * ndim)
     holes[(3,) * ndim] = np.nan
     _, mask = spec.spec_data(holes, ndim, 2, pbc=False)
     found = cls(holes, pbc=False).mask

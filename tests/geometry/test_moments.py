@@ -14,11 +14,11 @@ from numpy.typing import NDArray
 from estel.backend._protocol import Backend, DType
 from estel.data import _moments
 from estel.data._moments import cov_valid, divide, gram_sum, mean_valid, modulus, standardize
+from tests._tolerances import COMPLEX
 
 # Precision tests against NumPy float64: float32 runs in the fast tier too (Part I, §5.4).
 pytestmark = [pytest.mark.maths("M-MEAN", "M-MOM"), pytest.mark.dtype]
 RTOL = {"float32": 1e-5, "float64": 1e-12}
-COMPLEX: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}
 
 
 def _complex(rng: np.random.Generator, shape: tuple[int, ...]) -> NDArray[np.complex128]:
@@ -32,19 +32,22 @@ def _weights(rng: np.random.Generator, shape: tuple[int, ...]) -> NDArray[np.flo
     return w
 
 
-def test_modulus_is_abs(backend: Backend, dtype: DType) -> None:
+@pytest.mark.parametrize("complex_input", [True, False], ids=["complex", "real"])
+def test_modulus_is_abs(backend: Backend, dtype: DType, complex_input: bool) -> None:
     rng = np.random.default_rng(0)
     z = _complex(rng, (3, 8))
     z[0, :3] = 0.0
-    for values, kind in ((z, COMPLEX[dtype]), (z.real, dtype)):
-        got = backend.to_numpy(modulus(backend.asarray(values, kind)))
-        assert str(got.dtype) == dtype
-        np.testing.assert_allclose(got, np.abs(values), rtol=RTOL[dtype], atol=0)
+    values, kind = (z, COMPLEX[dtype]) if complex_input else (z.real, dtype)
+    got = backend.to_numpy(modulus(backend.asarray(values, kind)))
+    assert str(got.dtype) == dtype
+    np.testing.assert_allclose(got, np.abs(values), rtol=RTOL[dtype], atol=0)
 
 
 def test_modulus_has_finite_derivatives_at_zero(backend: Backend, dtype: DType) -> None:
     """The double ``where`` of Part I, §3.2.3: gradient and Hessian-vector product finite, and
-    zero, where the argument is exactly 0."""
+    zero, where the argument is exactly 0. Elsewhere, the Hessian of |z| applied to v is
+    (v - u (u . v)) / |z|, u = z / |z|: with v = (1, 1), (0.448, 0.336) at z = (1.5, -2) and
+    (2, 0) at z = (0, 0.5)."""
     x = np.array([0.0, 0.0, 1.5, -2.0, 0.0, 0.5])
 
     def f(a: Any) -> Any:
@@ -56,10 +59,11 @@ def test_modulus_has_finite_derivatives_at_zero(backend: Backend, dtype: DType) 
     grad = backend.to_numpy(grad)
     assert np.isfinite(grad).all()
     np.testing.assert_array_equal(grad[:2], 0.0)
-    hessian_v = backend.to_numpy(
-        backend.hvp(f, backend.asarray(x, dtype), backend.asarray(x, dtype))
-    )
+    direction = backend.asarray(np.ones_like(x), dtype)
+    hessian_v = backend.to_numpy(backend.hvp(f, backend.asarray(x, dtype), direction))
     assert np.isfinite(hessian_v).all()
+    np.testing.assert_array_equal(hessian_v[:2], 0.0)
+    np.testing.assert_allclose(hessian_v[2:], [0.448, 0.336, 2.0, 0.0], rtol=RTOL[dtype], atol=0)
     np.testing.assert_allclose(
         float(backend.to_numpy(value)), 3.0, rtol=RTOL[dtype]
     )  # 0 + 2.5 + 0.5
@@ -97,9 +101,10 @@ def test_mean_and_cov_over_valid_pixels(backend: Backend, dtype: DType) -> None:
     )
 
 
+@pytest.mark.parametrize("with_other", [False, True], ids=["self", "other"])
 @pytest.mark.parametrize("block", [5, 13, 100])
 def test_gram_sum_is_the_matrix_product_by_blocks(
-    backend: Backend, dtype: DType, block: int, monkeypatch: pytest.MonkeyPatch
+    backend: Backend, dtype: DType, block: int, with_other: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """maths_step2.md M-GRAM: ``a b^H`` over the pixels, and ``a a^H`` without ``b``; the same
     values whether the 13 pixels are cut in blocks with a remainder (5), in one block (13) or
@@ -108,14 +113,12 @@ def test_gram_sum_is_the_matrix_product_by_blocks(
     rng = np.random.default_rng(1)
     a, b = _complex(rng, (2, 3, 4, 13)), _complex(rng, (2, 3, 2, 13))
     maps, other = backend.asarray(a, COMPLEX[dtype]), backend.asarray(b, COMPLEX[dtype])
-    for got, expected in (
-        (gram_sum(maps), a @ np.conj(np.swapaxes(a, -1, -2))),
-        (gram_sum(maps, other), a @ np.conj(np.swapaxes(b, -1, -2))),
-    ):
-        assert str(backend.to_numpy(got).dtype) == COMPLEX[dtype]
-        np.testing.assert_allclose(
-            backend.to_numpy(got), expected, rtol=RTOL[dtype], atol=RTOL[dtype]
-        )
+    if with_other:
+        got, expected = gram_sum(maps, other), a @ np.conj(np.swapaxes(b, -1, -2))
+    else:
+        got, expected = gram_sum(maps), a @ np.conj(np.swapaxes(a, -1, -2))
+    assert str(backend.to_numpy(got).dtype) == COMPLEX[dtype]
+    np.testing.assert_allclose(backend.to_numpy(got), expected, rtol=RTOL[dtype], atol=RTOL[dtype])
 
 
 def test_standardize_as_stl(backend: Backend, dtype: DType) -> None:

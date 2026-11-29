@@ -38,11 +38,10 @@ from estel.wavelets._operator_tensor_prod import (
     build_wavelet_plan_tensor_prod,
 )
 from tests._backends import backend_name
+from tests._tolerances import COMPLEX, ROUNDING
 
 jax_only = pytest.mark.skipif(backend_name() != "jax", reason="names JAX's vmap")
 
-TOLERANCES = {"float32": (1e-4, 1e-6), "float64": (1e-10, 1e-12)}
-COMPLEX: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}
 SIZES: dict[type[Data], tuple[int, ...]] = {Data2D: (16, 16), Data1D: (8,)}
 
 
@@ -51,7 +50,7 @@ def _field(shape: tuple[int, ...], seed: int = 0) -> NDArray[np.float64]:
 
 
 def _assert_close(backend: Backend, actual: Any, expected: Any, dtype: str) -> None:
-    rtol, atol = TOLERANCES[dtype]
+    rtol, atol = ROUNDING[dtype]
     got, want = backend.to_numpy(actual), backend.to_numpy(expected)
     assert got.shape == want.shape
     scale = float(np.abs(want).max()) or 1.0

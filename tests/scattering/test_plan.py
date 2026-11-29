@@ -288,6 +288,15 @@ def test_windows_have_a_kind(ndim: int) -> None:
     masked = _plan(_data(ndim, n, False, _sparse_mask(ndim, n)), 3, L=1)
     assert (masked.moments.kind, masked.first_layer[0].kind) == ("weights", "weights")
     assert masked.first_layer[0].box is None
+    # Level 1 keeps no missing pixel: the slice of the data without missing values, again.
+    assert masked.first_layer[1].kind == "slice"
+    assert masked.first_layer[1].box == plan.first_layer[1].box
+    for found in _all_means(masked):  # weights exactly where the valid pixels are no rectangle
+        valid = np.argwhere(found.weights > 0)
+        rectangle = np.zeros(found.weights.shape)
+        bounds = zip(valid.min(0), valid.max(0) + 1, strict=True)
+        rectangle[tuple(slice(*b) for b in bounds)] = 1
+        assert (found.kind == "weights") is not np.array_equal(rectangle, found.weights)
     for found in (*_all_means(plan), *_all_means(masked)):
         if found.box is not None:
             inside = np.zeros(found.weights.shape)
@@ -409,12 +418,28 @@ def test_downsample_maps_are_the_steps_of_stls_downsample() -> None:
     np.testing.assert_array_equal(step[0], ~maps.wav_invalid[(1, 0)])
     np.testing.assert_array_equal(step[1], maps.wav_reweight[(2, 0)])
     assert _plan(_data(2, 64, pbc=False), 3).wavelets.downsample_maps(1, history=(1,)) is None
-    with pytest.raises(ValueError, match="levels 0"):
-        plan.wavelets.downsample_maps(2)
-    with pytest.raises(ValueError, match=r"history=\(1,\)"):
-        plan.wavelets.downsample_maps(0, history=(1,))
-    with pytest.raises(ValueError, match="second-layer data"):
-        plan.wavelets.downsample_maps(1, history=(0, 1))
+
+
+@pytest.mark.maths("M-DOWN-MASK", "M-MASK")
+@pytest.mark.parametrize(
+    ("method", "args", "message"),
+    [
+        ("downsample_maps", (2,), "levels 0"),
+        ("downsample_maps", (0, (1,)), "first-layer data convolved at scale j are downsampled"),
+        ("downsample_maps", (1, (0, 1)), r"second-layer data, convolved twice, are never"),
+        ("invalid", ((0, 1), 0), r"read at the level of scale 1, 1, not at level 0"),
+    ],
+    ids=["level past the last", "first layer before its scale", "second layer", "invalid"],
+)
+def test_maps_asked_at_a_wrong_level_are_refused(
+    method: str, args: tuple[Any, ...], message: str
+) -> None:
+    """The masks of a level are asked with the history of the data: a downsampling past the last
+    level, of first-layer data before the level of their scale, or of second-layer data, and the
+    invalid pixels of second-layer data away from the level of their second scale."""
+    plan = _plan(_data(2, 64, pbc=False, mask=_sparse_mask(2, 64)), 3)
+    with pytest.raises(ValueError, match=message):
+        getattr(plan.wavelets, method)(*args)
 
 
 # ---------------------------------------------------------------------- static, hashable
@@ -438,9 +463,9 @@ def test_plan_is_hashable_and_compares_by_its_inputs() -> None:
 
 def test_plan_is_immutable() -> None:
     plan = _plan(_data(2, 32, pbc=False), 3)
-    with pytest.raises(AttributeError):
+    with pytest.raises(AttributeError, match="cannot assign to field 'J'"):
         plan.J = 2  # type: ignore[misc]
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="does not support item assignment"):
         plan.s3[(0, 0)] = plan.s3[(0, 1)]  # type: ignore[index]
     with pytest.raises(ValueError, match="read-only"):
         plan.moments.weights[0, 0] = 0.0
