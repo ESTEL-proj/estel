@@ -6,10 +6,10 @@ the 2D bank changes in three ways that tests at L = 4 cannot see: the steerable 
 c_L / c_4 that scales every kernel (M-WAV-2D), the angular power cos^(L-1) φ with the width
 factor tuned for L = 4 alone (OP-9), and the orientations θ_l = π l / L + π / 2 (OP-22). L = 2 is
 the smallest L that changes all three and still has two orientations, so that S3 and S4 keep their
-orientation pairs (l2, l3) and triples (l1, l2, l3). Two configurations, the smallest that read every coefficient: periodic,
-and open, where the borders of S3 and S4 are too large for the coarsest level, 8 x 8 at J = 3,
-and are reduced as STL does (OP-13). One batch element and one channel: the channel pairs do not
-depend on L, and ``scattering_2d`` covers them.
+orientation pairs (l2, l3) and triples (l1, l2, l3). Two configurations, the smallest that read
+every coefficient: periodic, and open, where the borders of S3 and S4 are too large for the
+coarsest level, 8 x 8 at J = 3, and are reduced as STL does (OP-13). One batch element and one
+channel: the channel pairs do not depend on L, and ``scattering_2d`` covers them.
 
 Runs STL's scattering operator (``ST_Operator.apply``) without normalisation and without spectrum
 (``norm="vanilla"``, ``compute_PS=False``) on seeded fields, and stores, for each configuration
