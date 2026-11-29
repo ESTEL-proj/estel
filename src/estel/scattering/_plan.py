@@ -239,27 +239,27 @@ class _SharedFields:
 
 
 class STPlan(_SharedFields):
-    """The static description of a scattering transform: an opaque object (Part II, §12.6).
+    """The static description of a scattering transform: an opaque object.
 
     Get it from ``STOperator.plan`` or ``STOperatorTensorProd.plan`` and pass it, with the
     operator's filters, to ``estel.functional.scattering``. It is immutable and hashable, so
-    that JAX can take it as a static argument; it has no public field. The plan of each
-    geometry is a subclass, internal to ESTEL: :class:`STPlanSingleDomain` for single-domain
-    data (1D, 2D and HEALPix), :class:`STPlanTensorProd` for tensor products (task T3.2). Two
-    plans are equal, and hash equal, when they are of one class and were built from the same
-    parameters and the same static metadata of the data (geometry, spatial shape, ``pbc``, mask,
-    number of channels; on HEALPix, ``depth`` and ``cell_ids``; for a tensor product, its
-    blocks), so that they hold the same values.
-
-    **Hooks** (Part I, §2.3; Part II, §12.6; issue #144). What depends on the geometry goes
-    through a small, fixed set of internal hooks, declared here and implemented by each
-    subclass, so that the operator, ``estel.functional.scattering`` and ``STStatistics`` make
-    one call where they would branch on the class of the plan: :attr:`_operator_name`, a
-    constant of the class; :meth:`_check_data`, :meth:`_build_filters` and :meth:`_values`,
-    for the computation; :meth:`_layout`,
-    :meth:`_check_reference` and :meth:`_self_reference`, for the normalisation;
-    :meth:`_content`, for the files. Each implementation calls the function of its geometry.
+    that JAX can take it as a static argument; it has no public field. Two plans are equal, and
+    hash equal, when they were built for the same kind of data, from the same parameters and the
+    same static metadata of the data (geometry, spatial shape, ``pbc``, mask, number of
+    channels; on HEALPix, ``depth`` and ``cell_ids``; for a tensor product, its blocks), so that
+    they hold the same values.
     """
+
+    # The plan of each geometry is a subclass, internal to ESTEL: STPlanSingleDomain for
+    # single-domain data (1D, 2D and HEALPix), STPlanTensorProd for tensor products (task T3.2).
+    #
+    # Hooks (Part I, §2.3; Part II, §12.6; issue #144). What depends on the geometry goes
+    # through a small, fixed set of internal hooks, declared here and implemented by each
+    # subclass, so that the operator, estel.functional.scattering and STStatistics make one
+    # call where they would branch on the class of the plan: _operator_name, a constant of the
+    # class; _check_data, _build_filters and _values, for the computation; _layout,
+    # _check_reference and _self_reference, for the normalisation; _content, for the files.
+    # Each implementation calls the function of its geometry.
 
     __slots__ = ()
     _key: tuple[Any, ...]

@@ -1,5 +1,7 @@
 """ESTEL: scattering-transform statistics and simple syntheses."""
 
+from importlib import metadata as _metadata
+
 from . import _reference, functional
 from ._config import set_default_device, set_default_dtype
 from .backend._registry import get_backend, set_backend
@@ -13,18 +15,23 @@ from .scattering._plan import STPlan
 from .statistics._statistics import STStatistics
 from .synthesis._api import SynthesisResult, synthesize_from_maps, synthesize_from_stats
 
+__version__: str = _metadata.version("estel")
+"""The version of the installed package, as ``pyproject.toml`` declares it, read from the
+package's metadata."""
+
 # The counters are set in _reference.py, which tools/version_impact.py reads; they are bound here
 # so that their docstrings, which a module constant can only carry where it is assigned, are on
-# the API reference (D12; issue #190).
+# the API reference (D12; issue #190). Their rules: Part I, §7.1 and §7.2.
 STATISTICS_REFERENCE: int = _reference.STATISTICS_REFERENCE
 """The reference counter of the statistics, an integer never reset: it increases by one
 whenever any statistic value changes, so that within one value the statistics are unchanged up
-to the tolerances of ESTEL's tests (Part I, §7.1). It becomes 1 at the 1.0.0 freeze."""
+to the tolerances of ESTEL's tests. It becomes 1 at the 1.0.0 freeze."""
 
 SYNTHESIS_REFERENCE: int = _reference.SYNTHESIS_REFERENCE
 """The reference counter of the syntheses, an integer never reset: it increases by one whenever
-the reference synthesis trajectories change, as ``STATISTICS_REFERENCE`` does for the statistics
-(Part I, §7.2). It becomes 1 at the 1.0.0 freeze."""
+the reference synthesis trajectories change, as ``STATISTICS_REFERENCE`` does for the
+statistics. It stays 0 until the first reference syntheses exist, after 1.0.0, and then becomes
+1."""
 
 __all__ = [
     "STATISTICS_REFERENCE",
@@ -40,6 +47,7 @@ __all__ = [
     "STPlan",
     "STStatistics",
     "SynthesisResult",
+    "__version__",
     "functional",
     "get_backend",
     "set_backend",

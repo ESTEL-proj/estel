@@ -88,7 +88,7 @@ shorthand ``channel``: the channels only (Part II, §12.7; naming the blocks is 
 
 class STStatistics:
     """Scattering statistics: what ``STOperator.apply`` and ``estel.functional.scattering``
-    return (Part II, §12.7).
+    return.
 
     The families are ``"mean"``, ``"var"``, ``"S1"``, ``"S2"``, ``"S3"`` and ``"S4"`` (maths.md
     M-MOM, M-S1 to M-S4), and ``"PS"``, the 2D power spectrum, when the operator computes it
@@ -195,15 +195,13 @@ class STStatistics:
     # ------------------------------------------------------------------ reading
 
     def full_grid(self, family: str) -> Any:
-        """The tensor of ``family`` in its full grid shape, NaN where no coefficient exists
-        (Part II, §12.7).
+        """The tensor of ``family`` in its full grid shape, NaN where no coefficient exists.
 
         Without reduction or selection the shapes are: ``(Nb, Nc)`` for mean and var,
         ``(Nb, Nc, Nc, J, L)`` for S1 and S2, ``(Nb, Nc, Nc, J, J, L, L)`` for S3,
         ``(Nb, Nc, Nc, J, J, J, L, L, L)`` for S4 and ``(Nb, Nc, Nc, n_bins)`` for PS; mean and
         var are real, S1 to S4 and PS complex, the coefficients that are real by construction
-        with an imaginary part 0. The view is built
-        on demand from the compact storage (Part III, §19.5).
+        with an imaginary part 0. The view is built on demand from the compact storage.
 
         On the statistics of a tensor product, each scale and orientation axis is one axis per
         block (maths.md M-S-TENSORPROD), and a view over 2 GiB, batch included, is refused: read the
@@ -234,12 +232,11 @@ class STStatistics:
     @property
     def bin_centers(self) -> NDArray[np.float64]:
         """The centres of the bins of the power spectrum ``"PS"``, the coordinate of its axis
-        ``bin``, in cycles per pixel: c_b / (2 N_max) (maths.md §1.9;
-        Part II, §12.7; M-PS-2D). At equal J, J_min and number of bins they do not depend on the
-        size of the map. A read-only NumPy float64 array: one entry per position of the axis
-        ``bin``, those kept by ``select``. Statistics without the spectrum raise, and so do those
-        whose axis ``bin`` an integer dropped (``select(bin=b)``; Part II, §12.7): select
-        ``bin=[b]`` to keep the axis."""
+        ``bin``, in cycles per pixel: c_b / (2 N_max) (maths.md §1.9, M-PS-2D). At equal J,
+        J_min and number of bins they do not depend on the size of the map. A read-only NumPy
+        float64 array: one entry per position of the axis ``bin``, those kept by ``select``.
+        Statistics without the spectrum raise, and so do those whose axis ``bin`` an integer
+        dropped (``select(bin=b)``): select ``bin=[b]`` to keep the axis."""
         spectrum = getattr(self._plan, "spectrum", None)
         if spectrum is None or "PS" not in self._layout.names:
             hint = (
@@ -263,8 +260,7 @@ class STStatistics:
         return centers
 
     def select(self, family: str | Sequence[str] | None = None, **index: Any) -> STStatistics:
-        """The statistics restricted to ``family`` and along the named axes of ``index``
-        (Part II, §12.7).
+        """The statistics restricted to ``family`` and along the named axes of ``index``.
 
         A family that does not have every named axis is left out of the result:
         ``select(j3=2)`` returns S3 and S4 restricted to j3 = 2, without mean, var, S1, S2 or
@@ -330,8 +326,7 @@ class STStatistics:
         return self._replace(*_mapped(self._backend_object(), self._buffer, transform))
 
     def to_vector(self, mask_st: Any = None) -> Any:
-        """The statistics as one flat real vector, for losses (Part II, §12.7; maths.md
-        M-FLAT).
+        """The statistics as one flat real vector, for losses (maths.md M-FLAT).
 
         Families in the order mean, var, S1, S2, S3, S4, then PS when they hold it; within each,
         every batch element in turn, then the coefficients in the order of the full grid,

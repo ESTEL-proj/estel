@@ -143,8 +143,8 @@ class DataHealpix(Data):
     ``pbc`` is a read-only property, True on a full sky and False with ``cell_ids``.
 
     ``ndim`` is 1: it counts the spatial axes of the array, and the pixels lie on one axis,
-    though the sphere is a 2D surface. The geometry is tested by its tag, ``_geometry``
-    (``"healpix"``), never by ``ndim``.
+    though the sphere is a 2D surface. Test the geometry with ``isinstance(data, DataHealpix)``,
+    never with ``ndim``.
 
     Parameters
     ----------

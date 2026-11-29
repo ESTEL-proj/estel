@@ -100,8 +100,8 @@ class STOperator:
         ``Jmin`` and ``spectrum_method`` act only with the spectrum: another value than their
         default without it raises, naming LF23 or LF24 on data without a spectrum.
     engine : str
-        The engine that runs the computation (Part II, §9.4): ``"python"``, the only engine of
-        1.0.0.
+        The engine that runs the computation: ``"python"``, the only engine of 1.0.0; the
+        argument is reserved for the engines of later versions.
     """
 
     _plan: STPlan
@@ -294,17 +294,15 @@ class STOperator:
 
 class STOperatorTensorProd(STOperator):
     """The scattering operator of a tensor product of Cartesian geometries: the scattering
-    statistics mean, var and S1 to S4 with multi-index scales (maths.md §3, M-S-TENSORPROD;
-    Part II, §12.6; task T3.2).
+    statistics mean, var and S1 to S4 with multi-index scales (maths.md §3, M-S-TENSORPROD).
 
-    A subclass of :class:`STOperator` (Part I, §2.3; Part II, §12.6): it redefines its
-    construction (J and L per block, ``lowpass``), ``lowpass``, ``__repr__`` and the plan that
-    :meth:`from_statistics` takes, and inherits the rest, ``apply`` (and with it the
-    normalisation chosen at each call), ``from_statistics``, ``plan``, ``filters``, ``J``, ``L``
-    and ``standardize``. Its plan and filters, subclasses of ``STPlan`` and ``STFilters``,
-    carry the hooks of its loop: the index sets, the levels and the two layers
-    (``_loop_tensor_prod``). Its statistics are stored in the compact layout of tensor
-    products; their full grid is a view built on demand, for small cases only.
+    A subclass of :class:`STOperator`: it redefines its construction (J and L per block,
+    ``lowpass``), ``lowpass``, ``__repr__`` and the plan that :meth:`from_statistics` takes,
+    and inherits the rest, ``apply`` (and with it the normalisation chosen at each call),
+    ``from_statistics``, ``plan``, ``filters``, ``J``, ``L`` and ``standardize``. Its plan and
+    filters, subclasses of ``STPlan`` and ``STFilters``, carry what its loop needs: the index
+    sets, the levels and the two layers. Its statistics are stored in the compact layout of
+    tensor products; their full grid is a view built on demand, for small cases only.
 
     Parameters
     ----------
@@ -330,8 +328,8 @@ class STOperatorTensorProd(STOperator):
         ``None`` (the default) or ``False``: tensor products have no power spectrum in ESTEL
         1.0.0 (LF23).
     engine : str
-        The engine that runs the computation (Part II, §9.4): ``"python"``, the only engine of
-        1.0.0.
+        The engine that runs the computation: ``"python"``, the only engine of 1.0.0; the
+        argument is reserved for the engines of later versions.
     """
 
     _plan_type = STPlanTensorProd

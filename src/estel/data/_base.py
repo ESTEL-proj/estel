@@ -65,7 +65,8 @@ class Data:
         (``Data1D.ndim``, ``Data2D.ndim``, ``DataHealpix.ndim``), those of every block for a
         tensor product (``DataTensorProd.ndim``). It counts axes and does not name the geometry:
         ``DataHealpix.ndim`` is 1, its pixels lying on one axis, though the sphere is a 2D
-        surface. The geometry is the tag the class declares, ``_geometry``."""
+        surface. Test the geometry with ``isinstance`` on the data classes, never with
+        ``ndim``."""
         raise NotImplementedError
 
     _nan_threshold: ClassVar[float]

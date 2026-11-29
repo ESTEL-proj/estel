@@ -1,4 +1,4 @@
-"""Pure functions behind the operators (Part II, §12.6; tasks T2.5, T4.6).
+"""Pure functions behind the operators.
 
 ``estel.functional.scattering(data, plan, filters, ref=None)`` is the pure function behind
 ``STOperator.apply``, the power spectrum included, public for users of ``jit``, ``grad`` and
