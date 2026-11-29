@@ -5,9 +5,12 @@ with the same messages (which the conformance suite matches), so they live here,
 module imports no backend: what differs between backends, the array type and its dtypes, is
 passed in. A neutral module, not a backend importing another (``backend/AGENTS.md``).
 
-``ArrayChecks`` checks the arrays and their dtypes; each function named after a primitive
+``ArrayChecks`` checks the arrays and their dtypes. A function named after a primitive
 (``pad``, ``conv_axes``, ...) makes that primitive's other checks, on shapes and Python values,
-after its arrays are checked.
+once its arrays are checked; ``same_dtype``, ``normalized_axis``, ``normalized_axes`` and
+``flat_index`` serve several of them, and ``already_registered`` writes the message of a
+second pytree registration. One computation is neutral too, so it is here:
+``gather_in_row_blocks``, the batching of ``gather_weighted`` by rows.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ class ArrayChecks(Generic[A]):
     """The checks of a backend's arrays: its array class (``type_name`` in messages) and its
     dtypes of each kind, as its arrays report them."""
 
-    array_type: type
+    array_type: type[A]
     type_name: str
     real_dtypes: tuple[Any, ...]
     complex_dtypes: tuple[Any, ...]
@@ -45,7 +48,7 @@ class ArrayChecks(Generic[A]):
                 f"{what} must be a {self.type_name}, got {type(x).__name__}. Convert NumPy "
                 "arrays with backend.asarray(np_array, dtype) first."
             )
-        return cast(A, x)
+        return x
 
     def real(self, value: Any, what: str) -> A:
         x: Any = self.array(value, what)
@@ -73,6 +76,12 @@ class ArrayChecks(Generic[A]):
         if x.dtype not in self.index_dtypes:
             raise TypeError(f"{what} is {x.dtype}: index arrays must be int32 or int64.")
         return cast(A, x)
+
+    def complex_to_real_pairs(self, value: Any) -> A:
+        z: Any = self.array(value, "z")
+        if z.dtype not in self.complex_dtypes:
+            raise TypeError(f"z is {z.dtype}: complex_to_real_pairs takes complex64 or complex128.")
+        return cast(A, z)
 
     # ------------------------------------------------------------ differentiation
 
@@ -243,10 +252,10 @@ def matmul(a: tuple[int, ...], b: tuple[int, ...]) -> None:
 
 
 def gather_weighted(
-    ndim: int,
+    x_shape: tuple[int, ...],
+    axis: int,
     index_shape: tuple[int, ...],
     weight_shape: tuple[int, ...],
-    axis: int,
     batch_rows: int | None,
 ) -> int:
     """The checks of ``gather_weighted`` on the shapes of its arrays; the axis, normalized."""
@@ -261,7 +270,7 @@ def gather_weighted(
             f"index {index_shape} and weight {weight_shape} must have one shape (P, Q, M), or "
             "index (P, 1, M) shared by the Q entries of each row: a padded CSR stencil."
         )
-    ax = normalized_axis(axis, ndim)
+    ax = normalized_axis(axis, len(x_shape))
     if batch_rows is not None and batch_rows < 1:
         raise ValueError(f"batch_rows must be at least 1, or None for every row; got {batch_rows}.")
     return ax
@@ -290,7 +299,7 @@ def gather_in_row_blocks(
 
 
 def segment_sum(
-    shape: tuple[int, ...], ids_shape: tuple[int, ...], axis: int, num_segments: int
+    shape: tuple[int, ...], axis: int, ids_shape: tuple[int, ...], num_segments: int
 ) -> int:
     """The checks of ``segment_sum`` on the shapes of ``x`` and ``segment_ids``; the axis,
     normalized."""

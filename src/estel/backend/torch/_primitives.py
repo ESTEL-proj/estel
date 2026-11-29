@@ -61,7 +61,7 @@ class TorchKey:
 # ------------------------------------------------------------------ argument checks
 
 
-_CHECKS = _checks.ArrayChecks[torch.Tensor](
+_CHECKS = _checks.ArrayChecks(
     torch.Tensor,
     "torch.Tensor",
     real_dtypes=_REAL_FLOATING,
@@ -249,7 +249,7 @@ class TorchBackend:
         index = _index(index, "index")
         _checks.same_dtype(("x", x), ("weight", weight))
         ax = _checks.gather_weighted(
-            x.ndim, tuple(index.shape), tuple(weight.shape), axis, batch_rows
+            tuple(x.shape), axis, tuple(index.shape), tuple(weight.shape), batch_rows
         )
         return _checks.gather_in_row_blocks(_gather_rows, _cat, x, ax, index, weight, batch_rows)
 
@@ -258,7 +258,7 @@ class TorchBackend:
     ) -> torch.Tensor:
         x = _floating(x, "x")
         segment_ids = _index(segment_ids, "segment_ids")
-        ax = _checks.segment_sum(tuple(x.shape), tuple(segment_ids.shape), axis, num_segments)
+        ax = _checks.segment_sum(tuple(x.shape), axis, tuple(segment_ids.shape), num_segments)
         shape = (*x.shape[:ax], num_segments, *x.shape[ax + 1 :])
         zeros = torch.zeros(shape, dtype=x.dtype, device=x.device)
         return zeros.index_add(ax, segment_ids, x)
@@ -292,9 +292,7 @@ class TorchBackend:
     # ------------------------------------------------------------ complex values
 
     def complex_to_real_pairs(self, z: torch.Tensor) -> torch.Tensor:
-        z = _tensor(z, "z")
-        if z.dtype not in _COMPLEX:
-            raise TypeError(f"z is {z.dtype}: complex_to_real_pairs takes complex64 or complex128.")
+        z = _CHECKS.complex_to_real_pairs(z)
         return torch.stack((z.real, z.imag), dim=-1)
 
     def real_pairs_to_complex(self, r: torch.Tensor) -> torch.Tensor:
