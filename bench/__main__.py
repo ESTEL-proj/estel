@@ -78,16 +78,19 @@ class BenchError(RuntimeError):
 def compared_families(
     case: str, actual: dict[str, NDArray[Any]], expected: dict[str, NDArray[Any]]
 ) -> tuple[str, ...]:
-    """The families the checks compare: those of the scattering, and the power spectrum
-    ``"PS"`` when the case computes it (its default path, P2B-04). Raises ``BenchError`` when
-    only one side holds it."""
-    if ("PS" in actual) != ("PS" in expected):
+    """The families the checks compare: those of the scattering and, when the case computes
+    the power spectrum (its default path, P2B-04), ``"PS"`` as normalised and ``"PS_raw"``,
+    the spectrum without normalisation: with one channel ``"PS"`` is 1 at every bin (maths.md
+    M-NORM), so ``"PS_raw"`` is what checks its values. Raises ``BenchError`` when only one
+    side holds them."""
+    spectrum = ("PS", "PS_raw")
+    if any((name in actual) != (name in expected) for name in spectrum):
         raise BenchError(
             f"case {case!r}: one run holds the power spectrum and the other does not, so they "
             "did not compute the same case: run both with the same bench/ (cases.toml and "
             "the harness)."
         )
-    return FAMILIES + (("PS",) if "PS" in expected else ())
+    return FAMILIES + tuple(name for name in spectrum if name in expected)
 
 
 def check_against_stl(

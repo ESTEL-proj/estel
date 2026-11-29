@@ -84,6 +84,15 @@ class Run:
             built()
         self._norm = "self" if case.defaults else "none"
         self._families = FAMILIES + (("PS",) if case.defaults else ())
+        if case.defaults:
+            method = self.operator.plan.spectrum.method
+            if method != case.spectrum_method:
+                raise ValueError(
+                    f"case {case.name!r}: STOperator chose the estimator {method!r} for the "
+                    f"power spectrum, not {case.spectrum_method!r} as bench/cases.toml says, "
+                    "so the case no longer times the path it was added for: check the automatic "
+                    "choice of the estimator (maths.md §1.9), or add a case for the new one."
+                )
         target_data = _data(inputs, inputs.target_field)
         # The first call of the operator: on JAX it compiles the loop (task T2.13).
         start = time.perf_counter()
@@ -129,9 +138,16 @@ class Run:
 
     def arrays(self, statistics: Any, loss_and_gradient: Any) -> dict[str, NDArray[Any]]:
         """The results of the two calls as NumPy arrays: each family in STL's full-grid shape,
-        the flat vector, the loss and its gradient."""
+        the flat vector, the loss and its gradient. On the default path, also ``PS_raw``, the
+        power spectrum of the field without normalisation, computed here, outside the timed
+        calls: normalised by its own reference, the spectrum of one channel is 1 at every bin
+        (maths.md M-NORM), which would compare nothing."""
         to_numpy = self._backend.to_numpy
         out = {family: to_numpy(statistics.full_grid(family)) for family in self._families}
+        if self._norm == "self":
+            # norm="none" leaves the reference the operator holds as it is.
+            raw = self.operator.apply(self.data, norm="none")
+            out["PS_raw"] = to_numpy(raw.full_grid("PS"))
         out["vector"] = to_numpy(statistics.to_vector())
         loss, gradient = loss_and_gradient
         out["loss"] = np.asarray(to_numpy(loss))

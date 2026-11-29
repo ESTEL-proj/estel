@@ -45,7 +45,9 @@ class Case:
     NESTED ordering (task T5.7), measured on ESTEL only, with missing pixels in discs of the
     angular radii ``mask_discs``, in degrees. With ``defaults``, a 2D case runs the default path
     of ``STOperator``: the power spectrum and the standardisation on, applied with
-    ``norm="self"`` (P2B-04); the other cases run without them, with ``norm="none"``."""
+    ``norm="self"`` (P2B-04), the spectrum computed by the estimator ``spectrum_method``, which
+    both libraries must choose by themselves; the other cases run without them, with
+    ``norm="none"``."""
 
     name: str
     shape: tuple[int, ...]
@@ -61,6 +63,7 @@ class Case:
     geometry: str = "2D"
     mask_discs: tuple[float, ...] = ()
     defaults: bool = False
+    spectrum_method: str = ""
 
     @property
     def tensor_prod(self) -> bool:
@@ -93,7 +96,16 @@ def _case(name: str, spec: dict[str, Any]) -> Case:
 
 # Fields of :class:`Case` added after the first cases, left out of the description, and so of
 # the digest, of the cases that keep their default: their earlier results stay comparable.
-_LATER_FIELDS = {"blocks": (), "geometry": "2D", "mask_discs": (), "defaults": False}
+_LATER_FIELDS = {
+    "blocks": (),
+    "geometry": "2D",
+    "mask_discs": (),
+    "defaults": False,
+    "spectrum_method": "",
+}
+
+SPECTRUM_METHODS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
+"""The estimators of the power spectrum (maths.md §1.9), the values of ``spectrum_method``."""
 
 
 @dataclass(frozen=True)
@@ -138,6 +150,12 @@ def load_cases(path: Path = CASES_FILE) -> tuple[Settings, dict[str, Case]]:
                 f"{path}: case {case.name!r} has defaults = true, the default path of "
                 "STOperator on 2D data (the power spectrum on), checked against STL: remove it "
                 "from a tensor product or a HEALPix case."
+            )
+        if case.defaults != (case.spectrum_method in SPECTRUM_METHODS):
+            raise ValueError(
+                f"{path}: case {case.name!r}: a case with defaults = true names the estimator "
+                f"of its power spectrum, spectrum_method, one of {SPECTRUM_METHODS}, and a case "
+                "without it names none."
             )
         holes = case.mask_discs if case.healpix else case.mask_holes
         if bool(holes) != (case.mask_seed is not None):

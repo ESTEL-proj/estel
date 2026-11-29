@@ -25,10 +25,18 @@ STL), with `norm="none"`. The first four and `2d-default-256` are 2D:
 **The default path** (finding P2B-04 of the final review of step 1). A case with
 `defaults = true` runs `STOperator` with its defaults on 2D data, the power spectrum and the
 standardisation on, applied with `norm="self"`; STL runs the same, with `compute_PS=True`,
-`standardize=True` and `norm="store_ref"`, and the check against STL (and against `main`)
-compares the power spectrum `PS` as well. It is non-periodic, where the spectrum's estimator
-(`pbc_mask`) costs about a fifth of the forward pass at 256 × 256 and above, against under 1 %
-on a periodic field; the reasons for its size are in `cases.toml`.
+`standardize=True` and `norm="store_ref"`. The case names the estimator of its spectrum
+(`spectrum_method`, here `pbc_mask`), and each run stops if its library chooses another, so
+that a change of the automatic choice cannot change silently what is timed. The checks against
+STL and against `main` compare the spectrum twice: `PS`, as the statistics hold it, and
+`PS_raw`, the spectrum of the standardised field without normalisation, computed after the
+timed calls (ESTEL's `apply(norm="none")`, STL's `apply(norm="vanilla", standardize=True)`).
+`PS_raw` is the one that checks its values: with one channel, `norm="self"` divides the spectrum
+by its own reference, so `PS` is 1 at every bin on both sides (maths.md M-NORM), and the
+spectrum's terms of the vector and of the loss are about 0, so the comparison of the gradient
+does not see the spectrum's backward pass either. It is non-periodic, where the spectrum's
+estimator costs about a fifth of the forward pass at 256 × 256 and above, against under 1 % on
+a periodic field; the reasons for its size are in `cases.toml`.
 
 **Tensor products** (task T3.2, issue #23). A case with `blocks` (for example
 `blocks = ["2D", "1D"]`, `shape = [N, N, T]`) is a tensor product, with one `J`, `L` and `pbc` per

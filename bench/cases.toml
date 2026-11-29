@@ -99,8 +99,10 @@ mask_discs = [21, 19, 16, 13, 10]
 [cases.2d-default-256]
 # Added with the final review of step 1 (finding P2B-04): the default path of STOperator on 2D
 # data, which no other case runs: the power spectrum on (its estimator chosen from pbc and the
-# mask, here pbc_mask), standardize=True, apply with norm="self"; STL computes the same, with
-# compute_PS=True, standardize=True and norm="store_ref". Non-periodic and without mask, where
+# mask: here pbc_mask, which the harness checks on both sides), standardize=True, apply with
+# norm="self"; STL computes the same, with compute_PS=True, standardize=True and
+# norm="store_ref". With one channel the normalised spectrum is 1 at every bin (M-NORM), so the
+# check compares the spectrum without normalisation too (PS_raw). Non-periodic, no mask, where
 # the spectrum costs: on the forward pass it adds 6 % at 64 x 64 (J = 4), 8 % at 128 x 128
 # (J = 5), 23 % at 256 x 256 (J = 6) and 19 % at 512 x 512 (J = 7), against under 1 % at
 # 512 x 512 on a periodic field (PyTorch, one thread, medians of interleaved runs, final review
@@ -114,3 +116,4 @@ pbc = false
 seed = 13
 target_seed = 14
 defaults = true
+spectrum_method = "pbc_mask"

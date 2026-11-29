@@ -9,7 +9,9 @@ measured processes and the container never run here.
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -189,37 +191,121 @@ def test_harness_measures_a_tiny_healpix_sky(
     assert not arrays["gradient"][..., inputs.mask].any()  # missing pixels are not read
 
 
-def test_harness_runs_the_default_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A case with ``defaults`` (P2B-04): STOperator's defaults on 2D data, ``norm="self"``; its
-    power spectrum is compared, and a run that lacks it is refused. ``defaults`` on a case that
-    STL does not run is refused when the cases are loaded."""
-    monkeypatch.setattr(_config, "_dtype", "float32")
-    case = Case(
-        name="tiny-default", shape=(32, 32), channels=1, J=2, L=4, pbc=False, seed=1,
-        target_seed=2, defaults=True,
-    )  # fmt: skip
-    path = tmp_path / "tiny-default.npz"
+# The default path (P2B-04): non-periodic and without mask, so its spectrum is pbc_mask's.
+TINY_DEFAULT = Case(
+    name="tiny-default", shape=(32, 32), channels=1, J=2, L=4, pbc=False, seed=1, target_seed=2,
+    defaults=True, spectrum_method="pbc_mask",
+)  # fmt: skip
+
+
+def _measured(case: Case, tmp_path: Path) -> dict[str, Any]:
+    """The arrays of one ESTEL run of ``case``, in float32."""
+    path = tmp_path / f"{case.name}-{case.seed}.npz"
     write_inputs(case, "float32", path)
     measurements, arrays = measure("estel", read_inputs(path), warmup=1, repeats=1)
     assert measurements["loss"] > 0
-    assert arrays["PS"].shape[:3] == (1, 1, 1)
-    assert np.isclose(arrays["var"], 1.0).all()  # norm="self": var / var_ref
+    return arrays
+
+
+def test_harness_runs_the_default_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A case with ``defaults``: STOperator's defaults on 2D data, ``norm="self"``. With one
+    channel the normalised spectrum is 1 at every bin (maths.md M-NORM), so the run records
+    the spectrum without normalisation too, which is not."""
+    monkeypatch.setattr(_config, "_dtype", "float32")
+    arrays = _measured(TINY_DEFAULT, tmp_path)
+    assert np.allclose(arrays["PS"], 1.0, atol=1e-5)
+    assert arrays["PS_raw"].shape == arrays["PS"].shape
+    assert not np.allclose(arrays["PS_raw"], 1.0, rtol=0.1)
     check = check_against_stl("tiny-default", arrays, arrays, "float32")
     assert check["gradient_relative_error"] == 0
-    wrong = {**arrays, "PS": arrays["PS"] * (1 + 1e-3)}
-    with pytest.raises(BenchError, match="ESTEL's PS differs from STL's"):
+
+
+def test_the_spectrum_is_checked_on_its_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The spectrum of another field, a real output of the harness, fails both checks, while
+    the normalised spectrum of both fields is 1 at every bin: only ``PS_raw`` sees it."""
+    monkeypatch.setattr(_config, "_dtype", "float32")
+    arrays = _measured(TINY_DEFAULT, tmp_path)
+    swapped = Case(**{**asdict(TINY_DEFAULT), "seed": 2, "target_seed": 1})
+    other = _measured(swapped, tmp_path)
+    np.testing.assert_allclose(other["PS"], arrays["PS"], atol=1e-5)
+    wrong = {**arrays, "PS_raw": other["PS_raw"]}
+    with pytest.raises(BenchError, match="ESTEL's PS_raw differs from STL's"):
         check_against_stl("tiny-default", wrong, arrays, "float32")
-    without = {name: value for name, value in arrays.items() if name != "PS"}
+    with pytest.raises(BenchError, match="PS_raw differs from that of main"):
+        check_against_main("tiny-default", wrong, arrays, "float32")
+
+
+@pytest.mark.parametrize("check", [check_against_stl, check_against_main], ids=["stl", "main"])
+@pytest.mark.parametrize("missing", ["PS", "PS_raw"])
+def test_a_run_without_the_spectrum_is_refused(check: Any, missing: str) -> None:
+    """Two runs of which only one holds the spectrum did not compute the same case: refused
+    before any value is compared."""
+    arrays = {"var": np.ones((1, 1)), "PS": np.ones((1, 1, 1, 4)), "PS_raw": np.ones((1, 1, 1, 4))}
+    without = {name: value for name, value in arrays.items() if name != missing}
     with pytest.raises(BenchError, match="one run holds the power spectrum"):
-        check_against_main("tiny-default", without, arrays, "float32")
-    cases = tmp_path / "cases.toml"
-    cases.write_text(
-        '[settings]\ndtype = "float32"\ndevice = "cpu"\nthreads = 1\nwarmup = 1\nrepeats = 1\n'
-        '[cases.sky]\ngeometry = "healpix"\nshape = [192]\nchannels = 1\nJ = 2\nL = 4\n'
-        "pbc = true\nseed = 1\ntarget_seed = 2\ndefaults = true\n"
-    )
-    with pytest.raises(ValueError, match="remove it from a tensor product or a HEALPix case"):
-        load_cases(cases)
+        check("tiny-default", without, arrays, "float32")
+
+
+_SETTINGS = '[settings]\ndtype = "float32"\ndevice = "cpu"\nthreads = 1\nwarmup = 1\nrepeats = 1\n'
+_PLANE = "[cases.c]\nshape = [32, 32]\nchannels = 1\nJ = 2\nL = 4\npbc = false\nseed = 1\n"
+
+
+@pytest.mark.parametrize(
+    ("case", "error"),
+    [
+        pytest.param(
+            _PLANE + 'target_seed = 2\ndefaults = true\nspectrum_method = "pbc_mask"\n',
+            None,
+            id="valid",
+        ),
+        pytest.param(
+            '[cases.c]\ngeometry = "healpix"\nshape = [192]\nchannels = 1\nJ = 2\nL = 4\n'
+            'pbc = true\nseed = 1\ntarget_seed = 2\ndefaults = true\nspectrum_method = "fft"\n',
+            "remove it from a tensor product or a HEALPix case",
+            id="healpix",
+        ),
+        pytest.param(
+            _PLANE + "target_seed = 2\ndefaults = true\n",
+            "names the estimator of its power spectrum",
+            id="no-estimator",
+        ),
+        pytest.param(
+            _PLANE + 'target_seed = 2\ndefaults = true\nspectrum_method = "welch"\n',
+            "names the estimator of its power spectrum",
+            id="unknown-estimator",
+        ),
+        pytest.param(
+            _PLANE + 'target_seed = 2\nspectrum_method = "pbc_mask"\n',
+            "names the estimator of its power spectrum",
+            id="estimator-without-defaults",
+        ),
+    ],
+)
+def test_the_default_path_is_checked_when_the_cases_load(
+    tmp_path: Path, case: str, error: str | None
+) -> None:
+    path = tmp_path / "cases.toml"
+    path.write_text(_SETTINGS + case)
+    if error is None:
+        assert load_cases(path)[1]["c"].spectrum_method == "pbc_mask"
+        return
+    with pytest.raises(ValueError, match=error):
+        load_cases(path)
+
+
+def test_an_estimator_other_than_the_cases_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change of the automatic choice of the estimator cannot change silently what the case
+    times: the run stops, naming both estimators."""
+    monkeypatch.setattr(_config, "_dtype", "float32")
+    case = Case(**{**asdict(TINY_DEFAULT), "spectrum_method": "fft"})
+    path = tmp_path / "fft.npz"
+    write_inputs(case, "float32", path)
+    with pytest.raises(ValueError, match=r"chose the estimator 'pbc_mask' .* not 'fft'"):
+        measure("estel", read_inputs(path), warmup=1, repeats=1)
 
 
 def test_earlier_cases_keep_their_digest(tmp_path: Path) -> None:
