@@ -43,7 +43,11 @@ class Case:
     axis order; task T3.2), with one J, one L and one ``pbc`` per block, measured on ESTEL
     only; with ``geometry = "healpix"``, a full sky of ``shape = [12 · 4^depth]`` pixels in the
     NESTED ordering (task T5.7), measured on ESTEL only, with missing pixels in discs of the
-    angular radii ``mask_discs``, in degrees."""
+    angular radii ``mask_discs``, in degrees. With ``defaults``, a 2D case runs the default path
+    of ``STOperator``: the power spectrum and the standardisation on, applied with
+    ``norm="self"`` (P2B-04), the spectrum computed by the estimator ``spectrum_method``, which
+    both libraries must choose by themselves; the other cases run without them, with
+    ``norm="none"``."""
 
     name: str
     shape: tuple[int, ...]
@@ -58,6 +62,8 @@ class Case:
     blocks: tuple[str, ...] = ()
     geometry: str = "2D"
     mask_discs: tuple[float, ...] = ()
+    defaults: bool = False
+    spectrum_method: str = ""
 
     @property
     def tensor_prod(self) -> bool:
@@ -90,7 +96,16 @@ def _case(name: str, spec: dict[str, Any]) -> Case:
 
 # Fields of :class:`Case` added after the first cases, left out of the description, and so of
 # the digest, of the cases that keep their default: their earlier results stay comparable.
-_LATER_FIELDS = {"blocks": (), "geometry": "2D", "mask_discs": ()}
+_LATER_FIELDS = {
+    "blocks": (),
+    "geometry": "2D",
+    "mask_discs": (),
+    "defaults": False,
+    "spectrum_method": "",
+}
+
+SPECTRUM_METHODS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
+"""The estimators of the power spectrum (maths.md §1.9), the values of ``spectrum_method``."""
 
 
 @dataclass(frozen=True)
@@ -129,6 +144,18 @@ def load_cases(path: Path = CASES_FILE) -> tuple[Settings, dict[str, Case]]:
             raise ValueError(
                 f"{path}: case {case.name!r} is a tensor product, which has no missing values "
                 "in ESTEL 1.0.0 (LF8): remove mask_seed and mask_holes."
+            )
+        if case.defaults and case.estel_only:
+            raise ValueError(
+                f"{path}: case {case.name!r} has defaults = true, the default path of "
+                "STOperator on 2D data (the power spectrum on), checked against STL: remove it "
+                "from a tensor product or a HEALPix case."
+            )
+        if case.defaults != (case.spectrum_method in SPECTRUM_METHODS):
+            raise ValueError(
+                f"{path}: case {case.name!r}: a case with defaults = true names the estimator "
+                f"of its power spectrum, spectrum_method, one of {SPECTRUM_METHODS}, and a case "
+                "without it names none."
             )
         holes = case.mask_discs if case.healpix else case.mask_holes
         if bool(holes) != (case.mask_seed is not None):
@@ -173,7 +200,7 @@ def input_mask(case: Case) -> NDArray[np.bool_] | None:
     if case.mask_seed is None:
         return None
     if case.healpix:
-        return _mask_healpix(case)
+        return _mask_healpix(case, case.mask_seed)
     rng = np.random.default_rng(case.mask_seed)
     missing = np.zeros(case.shape, dtype=bool)
     for side in case.mask_holes:
@@ -256,12 +283,12 @@ def _centres_healpix(case: Case) -> NDArray[np.float64]:
     return np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], axis=-1)
 
 
-def _mask_healpix(case: Case) -> NDArray[np.bool_]:
+def _mask_healpix(case: Case, seed: int) -> NDArray[np.bool_]:
     """The missing pixels of a HEALPix case: discs of the angular radii ``mask_discs``, in
-    degrees, centred on directions drawn uniformly on the sphere by a seeded draw, drawn again
-    while a disc overlaps one already placed; a pixel is missing when its centre is in a disc."""
-    assert case.mask_seed is not None
-    rng = np.random.default_rng(case.mask_seed)
+    degrees, centred on directions drawn uniformly on the sphere by a draw seeded with ``seed``
+    (the case's ``mask_seed``), drawn again while a disc overlaps one already placed; a pixel is
+    missing when its centre is in a disc."""
+    rng = np.random.default_rng(seed)
     centres = _centres_healpix(case)
     placed: list[tuple[NDArray[np.float64], float]] = []
     missing = np.zeros(case.shape[0], dtype=bool)
