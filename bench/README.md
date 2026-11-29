@@ -132,7 +132,9 @@ against finite differences instead (`tests/differentiation/test_scattering.py`).
 gradient has a non-finite value, the comparison of the gradient is marked impossible in the
 results (`gradient`: "impossible (STL's gradient non-finite)", with `stl_gradient_not_finite` of
 `stl_gradient_pixels` pixels and no `gradient_relative_error`), and the report says so in one
-line per case; nothing is compared on the other pixels.
+line per case, with the count of non-finite values of ESTEL's gradient beside STL's
+(`estel_gradient_not_finite`, recorded with every check); nothing is compared on the other
+pixels.
 
 STL's results stay in `bench/results/.work/` (ignored by git), so that a later native run is
 checked without the container. They are used only for inputs with the same digest.

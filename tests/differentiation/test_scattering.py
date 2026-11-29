@@ -196,8 +196,9 @@ DEFAULT_PATH_RTOL = 1e-6
 most 3.0e-10 relatively on the case of the test, and by at most 7.0e-9 on 32 x 32 and 64 x 64
 log-normal maps with J = 3 and 4 and five random unit directions each (final review of step 1,
 P2B-11): truncation (h²) and round-off (1e-16 / h) both stay below 1e-8. 1e-6 leaves a margin of
-100 or more, and is far below a missing term of the gradient: on the case of the test above,
-dropping the term through the reference changes the derivative by more than 1e-3."""
+100 or more, and is far below a missing term of the gradient: on the case of the test, dropping
+the term through the reference (a fixed reference, ``norm="ref"``) moves the derivative along its
+three directions by 11 % to 228 %."""
 
 
 def test_the_default_path_matches_finite_differences(backend: Backend) -> None:
@@ -208,14 +209,20 @@ def test_the_default_path_matches_finite_differences(backend: Backend) -> None:
     directions against central differences. STL's gradient through its ``store_ref``
     reference is not finite on this path (its full grids hold NaN where no coefficient exists,
     divided by the reference in the backward pass); ESTEL's compact layout stores no such
-    coefficient, so this is the check of its gradient there."""
+    coefficient, so this is the check of its gradient there. With one channel, ``norm="self"``
+    makes var, the auto S2 and the spectrum 1 on both fields, and the standardisation makes
+    mean 0, so their terms of the loss are 0 up to rounding: the spectrum's backward pass is
+    checked here for finiteness only (it enters the gradient as 0 times its derivative), and the
+    derivative checked is that of S1, S3 and S4, through the standardisation and the
+    reference."""
     data = Data2D(np.random.default_rng(0).standard_normal((1, 1, 32, 32)) + 0.2, pbc=False)
     target_data = Data2D(np.random.default_rng(1).standard_normal((1, 1, 32, 32)), pbc=False)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-13 at J = 3: tested with the plan
         operator = estel.STOperator(data, 3)  # every other option at its default
     plan = cast(Any, operator.plan)
-    assert plan.standardize and plan.spectrum.method == "pbc_mask"
+    assert plan.standardize
+    assert plan.spectrum.method == "pbc_mask"
     pure = estel.functional.scattering
     target = backend.stop_gradient(
         pure(target_data, operator.plan, operator.filters, norm="self").to_vector()

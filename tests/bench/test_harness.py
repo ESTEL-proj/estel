@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 import pytest
 from bench.__main__ import (
+    GRADIENT_COMPARED,
     GRADIENT_IMPOSSIBLE,
     BenchError,
     check_against_main,
@@ -223,17 +224,17 @@ def test_a_non_finite_stl_gradient_is_reported(
     stl = {**arrays, "gradient": gradient}
     check = check_against_stl("tiny", arrays, stl, "float32")
     assert (check["stl_gradient_not_finite"], check["stl_gradient_pixels"]) == (not_finite, 1024)
+    assert check["estel_gradient_not_finite"] == 0
     notes = stl_gradient_notes([{"case": "tiny", "check": check}, {"case": "tiny", "check": check}])
     if not_finite:
         assert check["gradient"] == GRADIENT_IMPOSSIBLE
         assert check["gradient_relative_error"] is None
         assert notes == [
-            f"tiny: the comparison of the gradient with STL's is {GRADIENT_IMPOSSIBLE}: at "
-            f"{not_finite} of 1024 pixels (STL's gradient through its store_ref reference, "
-            "P2B-11)."
+            f"tiny: the comparison of the gradient with STL's is {GRADIENT_IMPOSSIBLE}: STL's "
+            f"gradient is non-finite at {not_finite} of 1024 pixels, ESTEL's at 0."
         ]
     else:
-        assert check["gradient"] != GRADIENT_IMPOSSIBLE
+        assert check["gradient"] == GRADIENT_COMPARED
         assert check["gradient_relative_error"] == 0
         assert notes == []
 
