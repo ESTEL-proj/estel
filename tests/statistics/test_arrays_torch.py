@@ -1,7 +1,8 @@
 """The conversions ``constant`` never keeps on PyTorch (final review of step 1, P2B-02): an
 inference tensor of ``torch.inference_mode``, which would break a later backward pass, and a
 ``FakeTensor`` of ``torch.compile``'s ``FakeTensorMode``, which would reach later real calls.
-On an explicit ``TorchBackend``, as ``tests/backend/test_torch.py``: these tensors are PyTorch's.
+On an explicit ``TorchBackend``, as ``tests/backend/test_torch.py``: these tensors are PyTorch's;
+collected in the torch run only (``conftest.py``), the JAX job having no PyTorch.
 The other rules of the cache are in ``test_arrays.py``, on both backends.
 """
 
