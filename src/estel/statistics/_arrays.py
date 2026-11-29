@@ -34,11 +34,14 @@ def dtype_name(x: Any) -> DType:
 
 
 CACHED_BYTES = 16 * 1024
-"""The largest NumPy array, in bytes, whose conversion :func:`constant` keeps (P2B-02): every
-static table of the statistics, of the spectrum and of the loop takes at most 2 KiB."""
+"""The largest array, in bytes, NumPy source or converted, whose conversion :func:`constant`
+keeps (P2B-02): every static table of the statistics, of the spectrum and of the loop takes at
+most 2 KiB."""
 CACHED_ARRAYS = 1024
 """The most conversions :func:`constant` keeps, the least recently used dropped first: at most
-16 MiB of backend memory, against about 15 KB for the tables of one operator."""
+16 MiB of backend memory on each device, the converted arrays, and as much host memory, their
+keys, against about 15 KB for the tables of one operator. Kept for the whole process: on a GPU
+they stay resident."""
 
 
 def constant(backend: Backend, array: NDArray[Any], like: Any, dtype: DType | None = None) -> Any:
@@ -47,25 +50,29 @@ def constant(backend: Backend, array: NDArray[Any], like: Any, dtype: DType | No
 
     The conversion of an array of at most :data:`CACHED_BYTES` is kept, keyed by its content,
     the backend, the device and the dtype (P2B-02): the tables made when a map is applied are
-    then converted once, not at every call, and stay arguments of the compiled maps. Nothing
-    without a device is kept: neither a conversion for a ``like`` that names none (the backend's
-    default device, which may change; a JAX tracer), nor a result that has none (inside a JAX
-    trace, a tracer of that trace only)."""
+    then converted once, not at every call, and stay arguments of the compiled maps. Never kept:
+    a conversion for a ``like`` that names no device (the backend's default device, which may
+    change; a JAX tracer), and a result that is not a plain array of its backend
+    (``_registry.is_plain``), valid only in the context that made it: a tracer inside a JAX
+    trace, an inference tensor inside ``torch.inference_mode``, a ``FakeTensor`` inside
+    ``torch.compile``."""
     kind: DType = dtype if dtype is not None else "bool"
     source = np.asarray(array)
     device = device_of(like)
-    if device is None or source.dtype.kind not in "biufc" or source.nbytes > CACHED_BYTES:
+    largest = source.size * max(source.dtype.itemsize, np.dtype(kind).itemsize)
+    if device is None or source.dtype.kind not in "biufc" or largest > CACHED_BYTES:
         return backend.asarray(source, kind, device)
     try:
         return _converted(
             backend.name, device, kind, source.dtype.str, source.shape, source.tobytes()
         )
-    except _TracedError as traced:
-        return traced.value
+    except _NotKeptError as not_kept:
+        return not_kept.value
 
 
-class _TracedError(Exception):
-    """Raised by :func:`_converted` to return a traced conversion without keeping it."""
+class _NotKeptError(Exception):
+    """Raised by :func:`_converted` to return a conversion without keeping it: control flow,
+    not an error (``lru_cache`` keeps no call that raises)."""
 
     def __init__(self, value: Any) -> None:
         super().__init__()
@@ -76,11 +83,12 @@ class _TracedError(Exception):
 def _converted(
     name: str, device: Any, kind: DType, dtype: str, shape: tuple[int, ...], data: bytes
 ) -> Any:
-    """The array of ``data`` (NumPy ``dtype``, ``shape``) on the backend ``name`` and
-    ``device``, as ``kind``; raises :class:`_TracedError` with it when it has no device (a
-    tracer), so that ``lru_cache`` does not keep it."""
+    """The array of ``data`` (NumPy ``dtype``, ``shape``) on the backend ``name`` (its
+    registered instance, the one :func:`constant` is given) and ``device``, as ``kind``; raises
+    :class:`_NotKeptError` with it when it is not a plain array of its backend, so that
+    ``lru_cache`` does not keep it."""
     source = np.frombuffer(data, dtype=np.dtype(dtype)).reshape(shape)
     value = _registry.backend_named(name).asarray(source, kind, device)
-    if device_of(value) is None:
-        raise _TracedError(value)
+    if not _registry.is_plain(value):
+        raise _NotKeptError(value)
     return value
