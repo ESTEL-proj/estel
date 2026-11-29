@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 import pytest
 from bench.__main__ import (
+    GRADIENT_IMPOSSIBLE,
     BenchError,
     check_against_main,
     check_against_stl,
@@ -26,6 +27,7 @@ from bench.__main__ import (
     format_main_differences,
     format_table,
     results_path,
+    stl_gradient_notes,
 )
 from bench._cases import Case, input_mask, load_cases, read_inputs, write_inputs
 from bench.worker import measure
@@ -205,6 +207,35 @@ def _measured(case: Case, tmp_path: Path) -> dict[str, Any]:
     measurements, arrays = measure("estel", read_inputs(path), warmup=1, repeats=1)
     assert measurements["loss"] > 0
     return arrays
+
+
+@pytest.mark.parametrize("not_finite", [0, 1, 1024], ids=["finite", "one-pixel", "every-pixel"])
+def test_a_non_finite_stl_gradient_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, not_finite: int
+) -> None:
+    """Where STL's gradient has a non-finite value, as on the default path through its
+    store_ref reference (P2B-11), the comparison of the gradient is marked impossible and the
+    report names the case and the count; with a finite gradient it is compared, unreported."""
+    monkeypatch.setattr(_config, "_dtype", "float32")
+    arrays = _measured(Case(**{**asdict(TINY), "mask_seed": None, "mask_holes": ()}), tmp_path)
+    gradient = arrays["gradient"].copy()
+    gradient.reshape(-1)[:not_finite] = np.nan
+    stl = {**arrays, "gradient": gradient}
+    check = check_against_stl("tiny", arrays, stl, "float32")
+    assert (check["stl_gradient_not_finite"], check["stl_gradient_pixels"]) == (not_finite, 1024)
+    notes = stl_gradient_notes([{"case": "tiny", "check": check}, {"case": "tiny", "check": check}])
+    if not_finite:
+        assert check["gradient"] == GRADIENT_IMPOSSIBLE
+        assert check["gradient_relative_error"] is None
+        assert notes == [
+            f"tiny: the comparison of the gradient with STL's is {GRADIENT_IMPOSSIBLE}: at "
+            f"{not_finite} of 1024 pixels (STL's gradient through its store_ref reference, "
+            "P2B-11)."
+        ]
+    else:
+        assert check["gradient"] != GRADIENT_IMPOSSIBLE
+        assert check["gradient_relative_error"] == 0
+        assert notes == []
 
 
 def test_harness_runs_the_default_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

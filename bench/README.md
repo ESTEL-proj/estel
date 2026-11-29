@@ -124,9 +124,15 @@ the largest difference, relative to STL's largest gradient, is recorded with eac
 `replace_nan_value=None`, as STL's syntheses build it: with its default, NaN, the coarse pixels
 declared invalid hold NaN values, and its gradient on `planar-masked` is NaN at every valid pixel
 although its statistics are finite (`docs/maths.md`, OP-60). With `None` its statistics are the
-same bit for bit and its gradient is finite, so the gradient of every case is compared. Should
-STL's gradient still have non-finite values, nothing is compared there and the pixels are counted
-(`stl_gradient_not_finite`, 0 in every case today).
+same bit for bit and its gradient is finite. On the default path (`2d-default-256`) STL's
+gradient is non-finite at every pixel (P2B-11): its full grids hold NaN where no coefficient
+exists, and `store_ref` divides them by a reference that is part of the computation, so the
+backward pass meets 0 · NaN; ESTEL stores no such coefficient, and its gradient there is checked
+against finite differences instead (`tests/differentiation/test_scattering.py`). Whenever STL's
+gradient has a non-finite value, the comparison of the gradient is marked impossible in the
+results (`gradient`: "impossible (STL's gradient non-finite)", with `stl_gradient_not_finite` of
+`stl_gradient_pixels` pixels and no `gradient_relative_error`), and the report says so in one
+line per case; nothing is compared on the other pixels.
 
 STL's results stay in `bench/results/.work/` (ignored by git), so that a later native run is
 checked without the container. They are used only for inputs with the same digest.

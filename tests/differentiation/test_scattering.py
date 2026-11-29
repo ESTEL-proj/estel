@@ -15,8 +15,9 @@ of the values: about 1e-10 for h = 1e-6. The comparisons are at ``rtol = 1e-6`` 
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -186,3 +187,50 @@ def test_norm_self_differentiates_the_reference_and_norm_ref_does_not(backend: B
         np.testing.assert_allclose(
             backend.to_numpy(value), backend.to_numpy(self_normalized(x)), rtol=1e-12, atol=1e-12
         )
+
+
+DEFAULT_PATH_STEP = 1e-4
+"""The step of :func:`test_the_default_path_matches_finite_differences`, along unit directions."""
+DEFAULT_PATH_RTOL = 1e-6
+"""Its tolerance. At this step the directional derivative and the central difference differ by at
+most 3.0e-10 relatively on the case of the test, and by at most 7.0e-9 on 32 x 32 and 64 x 64
+log-normal maps with J = 3 and 4 and five random unit directions each (final review of step 1,
+P2B-11): truncation (h²) and round-off (1e-16 / h) both stay below 1e-8. 1e-6 leaves a margin of
+100 or more, and is far below a missing term of the gradient: on the case of the test above,
+dropping the term through the reference changes the derivative by more than 1e-3."""
+
+
+def test_the_default_path_matches_finite_differences(backend: Backend) -> None:
+    """The gradient of the loss ``||to_vector(S(x)) - t||²`` on the default path of
+    ``STOperator`` on 2D data, the one the benchmark case ``2d-default-256`` differentiates:
+    the power spectrum on (here ``pbc_mask``), ``standardize=True``, ``norm="self"``,
+    non-periodic (P2B-11; maths.md M-NORM, §1.9, M-STD). Its derivative along three seeded unit
+    directions against central differences. STL's gradient through its ``store_ref``
+    reference is not finite on this path (its full grids hold NaN where no coefficient exists,
+    divided by the reference in the backward pass); ESTEL's compact layout stores no such
+    coefficient, so this is the check of its gradient there."""
+    data = Data2D(np.random.default_rng(0).standard_normal((1, 1, 32, 32)) + 0.2, pbc=False)
+    target_data = Data2D(np.random.default_rng(1).standard_normal((1, 1, 32, 32)), pbc=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # OP-13 at J = 3: tested with the plan
+        operator = estel.STOperator(data, 3)  # every other option at its default
+    plan = cast(Any, operator.plan)
+    assert plan.standardize and plan.spectrum.method == "pbc_mask"
+    pure = estel.functional.scattering
+    target = backend.stop_gradient(
+        pure(target_data, operator.plan, operator.filters, norm="self").to_vector()
+    )
+
+    def loss(array: Any) -> Any:
+        stats = pure(data.with_array(array), operator.plan, operator.filters, norm="self")
+        return backend.xp.sum((stats.to_vector() - target) ** 2)
+
+    x = data.array
+    _, gradient = backend.value_and_grad(loss)(x)
+    assert np.isfinite(backend.to_numpy(gradient)).all()
+    for seed in (1, 2, 3):
+        v = direction_like(backend, x, seed=seed)
+        v = v / float(np.linalg.norm(backend.to_numpy(v)))
+        derivative = float(backend.to_numpy(backend.xp.sum(gradient * v)))
+        difference = float(_central_difference(backend, loss, x, v, step=DEFAULT_PATH_STEP))
+        np.testing.assert_allclose(derivative, difference, rtol=DEFAULT_PATH_RTOL)
