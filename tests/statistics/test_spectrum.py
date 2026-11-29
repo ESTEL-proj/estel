@@ -398,6 +398,7 @@ def test_spectrum_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -
     n_coefficients = grid.n_chunks * grid.n_orientations
     assert (n_coefficients, int(np.prod(grid.shape))) == (576, 864)
     present = _grid.auto_scales_single_domain(plan)
+    assert plan.spectrum is not None
     spectrum = _normalization.spectrum_reference_of(plan.spectrum, plan.pairs).present.tobytes()
     tables = _normalization._norm_tables(
         layout, present.shape, present.tobytes(), plan.L, None, spectrum
