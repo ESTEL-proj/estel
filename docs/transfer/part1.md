@@ -1,5 +1,7 @@
 # Part I — ESTEL general rules
 
+<!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
+
 [Back to the overview](overview.md)
 
 These rules hold for every version of ESTEL, from the first commit of step 1 onwards. They will move, almost unchanged, into the ESTEL reference document.
@@ -31,7 +33,7 @@ These rules hold for every version of ESTEL, from the first commit of step 1 onw
 
 ### 1.1 Purpose and scope
 
-- **What ESTEL does.** It computes scattering-transform statistics and provides simple built-in syntheses. Each synthesis function links to a tuning guide (§8.4). Deeper customisation happens in the user's own code, through the public API, never by changing library defaults.
+- **What ESTEL does.** It computes scattering-transform statistics and provides simple built-in syntheses. Each synthesis function links to a tuning guide (§8.4), from W4 (step 2b). Deeper customisation happens in the user's own code, through the public API, never by changing library defaults.
 - **What ESTEL does not do.** Component separation, inverse problems and other applications live in separate repositories that depend on ESTEL (review rule A8: respect the library boundary). ESTEL gives them what they need — in particular statistics differentiable to second order (§3.2) — as a stable public API.
 - **Real-space wavelets only.** ESTEL uses wavelet kernels in pixel space. The Fourier-space implementation of STL is not carried over; Fourier transforms remain only where a spectrum estimator needs them.
 
@@ -71,8 +73,6 @@ These rules hold for every version of ESTEL, from the first commit of step 1 onw
 ## 2. Architecture
 
 ### 2.1 Layers
-
-&#91;embedded content: ESTEL layers · frontend to L0, with the static plan, the oracle and the engines\]
 
 The engine layer hands each computation to one engine. Inside the Python engine, each layer calls only the one below it, and the static plan feeds L1 and L2. The oracle produces the reference values that the outputs of every engine are tested against.
 
@@ -453,7 +453,7 @@ Calibration, written in `TOLERANCES.md`: run every backend, device and dtype on 
   - context files: `AGENTS.md`, `CLAUDE.md`, their mirrors, `docs/agents/review_rules.md`;
   - infrastructure: `.github/**`, `tools/make_reference.py`, `bench/thresholds.toml`;
   - in step 2, the engine ABI header and capability schema.
-- **Every protected file starts with a banner**, for example: `AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. Read docs/policy/VERSIONING.md.`
+- **Banners.** `AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.`, in a comment, opens `AGENTS.md`, the nested `AGENTS.md`, `docs/policy/`, `docs/agents/review_rules.md`, `docs/maths.md`, every file of `docs/transfer/`, `src/estel/_reference.py` and the five modules of `src/estel/_spec/`; the register cards, `CLAUDE.md` and `docs/maths_step2.md` carry none, and `.github/` none but the generated mirror of `AGENTS.md`. The banners only warn: the protection rests on the list of protected paths of `AGENTS.md` (golden rule 2), `CODEOWNERS` and the maintainer's merge.
 - **`tests/reference/MANIFEST.sha256`** is checked in CI. From 1.0.0, a PR that changes any reference file without bumping `STATISTICS_REFERENCE`, with CODEOWNER approval, fails; before 1.0.0 the change is only reported.
 - **CI fails if the number of tests drops**, or if a new `skip` or `xfail` appears without the `test-change` label. These are the usual ways an agent "fixes" a red test.
 - **Mutation testing** (`mutmut`) on L2 measures how strong the tests are: a one-off study, not a nightly run (card W9; Part IV, §22, P0-01).
@@ -584,7 +584,7 @@ The golden rules are the top of `AGENTS.md`, their only copy: every session read
 
 `docs/agents/review_rules.md` adapts the GRID4EARTH review rubric; the independent reviewer of each pull request applies it (§7.3). It states every rule in full, in ESTEL's own words, so that agents need nothing else; the GRID4EARTH repository carries no licence, so its text is credited, not copied. The rules kept:
 
-- **Adopted as is:** A1, A3, A6, A7, A8 (which keeps component separation and inverse problems out of the core), A9, A10, B1, B3–B10, C1–C5, C7–C10, D1–D7, D9–D12, E1–E3, E5.
+- **Adopted as is:** A1, A3, A6, A7, A8 (which keeps component separation and inverse problems out of the core), A9, A10, B1, B3–B10, C1–C5, C7–C11, D1–D7, D9–D12, E1–E3, E5.
 - **Adapted:** A4 (healpix-geo terminology, for `DataHealpix` only), A11 (one dtype contract, applied to Python).
 - **For the Rust engine:** A5, B2, C6, D8 and E4 apply in the `rust/` directory of the repository (Part III, §18.2). A2 is specific to healpix-geo and dropped.
 - **Added, ESTEL section:**
@@ -602,7 +602,7 @@ The golden rules are the top of `AGENTS.md`, their only copy: every session read
 
 ### 8.4 Tuning prompts
 
-The "properly located prompts" of ESTEL's philosophy live in `docs/agents/tuning/` and are linked from the docstring of every function they concern ("Tuning: see …"). There is one file per theme: synthesis, scales and memory, masks and borders, power spectrum. Each file has three parts:
+From W4 (step 2b), the "properly located prompts" of ESTEL's philosophy live in `docs/agents/tuning/` and are linked from the docstring of every function they concern ("Tuning: see …"). There is one file per theme: synthesis, scales and memory, masks and borders, power spectrum. Each file has three parts:
 
 - **Knobs:** the parameters, their effect, and what they cost.
 - **Symptoms to knobs:** for example, pixel-scale noise growing during a synthesis, a lost daily cycle, negative spectrum bins, a memory error.

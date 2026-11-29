@@ -46,7 +46,7 @@ The tests run in parallel, in `pytest-xdist` workers (`make test`; `PYTEST_WORKE
 
 ## Tolerances ([§5.2](../transfer/part1.md#52-tolerances))
 
-`tests/tolerances.toml` (protected) has one entry per dtype, device class and family. Comparisons use **normalised** coefficients (divided by the reference S2 scale). Starting values: float64 CPU rtol 1e-10 / atol 1e-12; float64 GPU 1e-9 / 1e-11; float32 1e-4 / 1e-6. A test with an explicit tolerance must cite this table.
+`tests/tolerances.toml` (protected), created by T8.1, has one entry per dtype, device class and family; until then the values are those of Part I, §5.2, in `tests/_tolerances.py`. Comparisons use **normalised** coefficients (divided by the reference S2 scale). Starting values: float64 CPU rtol 1e-10 / atol 1e-12; float64 GPU 1e-9 / 1e-11; float32 1e-4 / 1e-6. A test with an explicit tolerance must cite this table.
 
 ## Protection ([§5.3](../transfer/part1.md#53-protection-of-reference-values))
 

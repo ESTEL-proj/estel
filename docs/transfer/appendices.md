@@ -1,5 +1,7 @@
 # Appendices
 
+<!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
+
 [Back to the overview](overview.md)
 
 ## Contents of this tab
@@ -13,13 +15,19 @@
 | --- | --- |
 | Scattering-transform statistics | Numbers that summarise a field from its responses to wavelets of several scales and orientations, and from the interactions between those responses |
 | S1, S2, S3, S4 | The families of statistics: mean modulus and energy of the wavelet responses (S1, S2), and correlations between scales (S3, S4) |
-| Wavelet, low-pass filter (φ) | A wavelet selects a band of scales and an orientation; the low-pass filter keeps only the largest scales |
+| Wavelet | A filter that selects a band of scales and an orientation (M-WAV-2D, M-WAV-1D, M-WAV-HEALPIX) |
 | Smoothing kernel | s, the filter of one downsampling step (M-SMOOTH-2D, M-SMOOTH-1D) |
-| Low-pass filter | φ\_J, the effective filter of scale J (M-LP); realised in STL and 1.0.0 as the cascade of the smoothing kernels; never used for s |
+| Low-pass filter (φ) | φ\_J, the filter that keeps only the scales larger than those of the wavelets, the effective filter of scale J (M-LP); realised in STL and 1.0.0 as the cascade of the smoothing kernels; never used for s |
 | Box term | The statistics of the low-passed field, with its mean removed |
 | Tensor product, block | A field defined on several domains at once (space × time, space × depth); each domain is a block, with its own wavelets |
 | pbc | Periodic boundary conditions: whether a domain wraps around |
 | NaN mask | The set of missing pixels, handled as weights |
+| Channel | One of the Nc fields analysed together, the second axis of the data (Nb, Nc, …); `cross_matrix` selects the pairs of channels (M-DATA-2D, M-CHAN) |
+| Orientation | One of the L directions of the 2D wavelets, θ\_ℓ = πℓ/L + π/2, ℓ = 0 … L−1, in [π/2, 3π/2): STL's convention (M-WAV-2D, OP-22) |
+| HEALPix | The pixelisation of the sphere into 12 · nside² pixels of equal area, nside = 2^depth, in NESTED order; ESTEL's argument is `depth` (M-DATA-HEALPIX) |
+| Power spectrum (PS) | The energy of a 2D field in radial bins of frequency, for each pair of channels (M-PS-2D) |
+| Standardisation | Each map centred and scaled by its masked mean and standard deviation before the transform, on by default in ESTEL (M-STD) |
+| Normalisation, reference | The statistics divided by scales taken from a reference, the var, the auto S2 and the auto spectra of each channel: of the statistics themselves with `norm="self"`, stored or passed with `norm="ref"`, none with `norm="none"` (M-NORM) |
 | Synthesis | Generating a new field whose statistics match a target |
 | Backend | The numerical library that runs the computation: PyTorch, JAX |
 | Primitive (L0) | One of the twenty-odd low-level functions every backend must provide |
@@ -56,7 +64,7 @@
 - STL-Dev: [github.com/STL-Proj/STL-Dev](https://github.com/STL-Proj/STL-Dev), branches [`master`](https://github.com/STL-Proj/STL-Dev/tree/master), [`2D+1D`](https://github.com/STL-Proj/STL-Dev/tree/2D%2B1D) and [`HealpixUpdate`](https://github.com/STL-Proj/STL-Dev/tree/HealpixUpdate).
 - STL-Dev-MPI, commit `6f0f870`, private repository (access on request to its author).
 - STOC deliverable 1, *Development of the code* (block approach), 30 October 2026.
-- [ESTEL: proposal for integrating the Rust engines of STL-Dev-MPI](https://claude.ai/artifact/JoNB1adBaYoMW3PgK5Xd6k), 5 November 2026.
+- ESTEL: proposal for integrating the Rust engines of STL-Dev-MPI (private document, available on request), 5 November 2026.
 - GRID4EARTH review rules: [github.com/GRID4EARTH/review-rules](https://github.com/GRID4EARTH/review-rules).
 - healpix-analyse: [pypi.org/project/healpix-analyse](https://pypi.org/project/healpix-analyse/).
 

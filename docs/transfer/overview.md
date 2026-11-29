@@ -1,10 +1,10 @@
 # ESTEL: structure proposal and critical review
 
+<!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
+
 Nov 6, 2026 · @Erwan Allys
 
 **ESTEL — Estel is a Scattering Transform Exquisite Library**. The successor of STL.
-
-&#91;image: ESTEL — Estel is a Scattering Transform Exquisite Library\]
 
 This is the specification of ESTEL, kept in the repository (`docs/transfer/README.md`). It changes only through pull requests; its history is the history of the repository, and its decisions are in the log (Part IV, §22).
 
@@ -63,8 +63,6 @@ ESTEL is a Python library for **scattering-transform statistics**. These statist
 - **Step 1 — transfer (ESTEL 1.0.0).** Import only what STL already does, and reproduce its results exactly, in a framework where ESTEL and STL can be compared number by number. Nothing new enters the mathematics.
 - **Step 2 — extension (ESTEL 1.x, then 2.0.0).** Add new capabilities: a stable JAX backend (experimental from step 1), the Rust engine, with GPU and MPI support, and new mathematics. Step 2 has two parts: step 2a corrects and stabilises the mathematics, with a benchmark properly developed; step 2b brings the advanced optimisations and the Rust engine, and ends with ESTEL 2.0.0. Each entry ships, as the new behaviour, in the next 1.x release once it is done, and each release drops the previous defaults at once.
 - **Step 3 — the long term.** The developments left for later.
-
-&#91;embedded content: ESTEL development · from the STL sources to the reference document\]
 
 The structure is designed **now** for step 2, even though step 1 implements only the results of STL. Every interface that step 2 needs is reserved in 1.0.0: the backend layer, the engine interface, the arguments for distributed data, and an access to the statistics that does not depend on how they are stored. Step 2 can then add code without breaking any user's program.
 

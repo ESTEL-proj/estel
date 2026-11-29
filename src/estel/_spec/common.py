@@ -1,3 +1,4 @@
+# AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
 """The oracle of what every geometry shares: the means, the moments, the standardisation, the
 channel pairs, the normalisation, the reductions and the flattening of ``docs/maths.md``.
 

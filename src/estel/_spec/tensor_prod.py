@@ -1,3 +1,4 @@
+# AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
 """The oracle for tensor products: section 3 of ``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather

@@ -1,3 +1,4 @@
+# AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
 """The oracle of the 2D power spectrum: section 1.9 of ``docs/maths.md`` (M-PS-2D).
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather
