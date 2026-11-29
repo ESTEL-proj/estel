@@ -652,24 +652,24 @@ def _divide_single_domain(
         first = xp.take(sigma, constant(backend, a, var, "int32"), axis=1)  # (Nr, n, L)
         second = xp.take(sigma, constant(backend, b, var, "int32"), axis=1)
         shape = layout.grid(name).orientations
-        divisor = _divisor(xp, name, first, second, shape, len(shape))
+        divisor = _divisor(xp, name, first, second, shape)
         return lambda dense, *_: dense / divisor
 
     scale = {name: divided(name) for name in tables.rows}
     return apply(backend, buffer, tables.transform, scale, chunks)
 
 
-def _divisor(
-    xp: Any, name: str, first: Any, second: Any, shape: tuple[int, ...], n_groups: int
-) -> Any:
+def _divisor(xp: Any, name: str, first: Any, second: Any, shape: tuple[int, ...]) -> Any:
     """The divisor of the chunks of the family ``name`` whose two factors, the rows of sigma
     read for each chunk, are ``first`` and ``second``, ``(Nr, n, *row)``: each laid along its
-    group of orientation axes (``_SIGMA_ORIENTATIONS``) among the ``n_groups`` of the family,
-    their product (its square root for S1) broadcast to the orientation shape ``shape``, then
-    flattened, ``(Nr, n, n_orientations, 1)``. A group is one orientation axis on single-domain
-    data, one axis per block in a tensor product (maths.md M-NORM, M-NORM-TENSORPROD)."""
+    group of orientation axes (``_SIGMA_ORIENTATIONS``), their product (its square root for S1)
+    broadcast to the orientation shape ``shape``, then flattened, ``(Nr, n, n_orientations,
+    1)``. A group is one orientation axis on single-domain data, one axis per block in a tensor
+    product (maths.md M-NORM, M-NORM-TENSORPROD)."""
     n_ref, n = int(first.shape[0]), int(first.shape[1])
     axes = _SIGMA_ORIENTATIONS[name]
+    # The orientation groups of the family: l; l2, l3; l1, l2, l3.
+    n_groups = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}[name]
 
     def along(factor: Any, group: int) -> Any:
         ones = (1,) * (len(factor.shape) - 2)
@@ -771,13 +771,11 @@ def _divide_tensor_prod(
             return lambda dense, *_: dense / divisor
         groups = _groups_tensor_prod(tables, name)
         axes = _SIGMA_ORIENTATIONS[name]
-        # The orientation groups of the family, one axis per block each: l; l2, l3; l1, l2, l3.
-        n_groups = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}[name]
         divisors = []
         for (_, shape), (a, b) in zip(groups, factors[name], strict=True):
             first = rows_of(a, shape[:n_blocks])
             second = rows_of(b, shape[n_blocks * axes[1] : n_blocks * (axes[1] + 1)])
-            divisors.append(_divisor(xp, name, first, second, shape, n_groups))
+            divisors.append(_divisor(xp, name, first, second, shape))
         return lambda dense, group: dense / divisors[group]
 
     scale = {name: divided(name) for name in tables.rows}
@@ -901,10 +899,9 @@ def check_reference_tensor_prod(
 
 
 def _check_channel_scales(reference: _NormReference, pairs: ChannelPairs) -> None:
-    """Raise unless ``reference`` holds a normalisation scale for every channel a plan whose
-    channel pairs are ``pairs`` normalises, each channel with auto statistics (maths.md M-NORM,
-    OP-30), single-domain or a tensor product: a channel has a scale if sigma exists at one of
-    its scales, whatever their number of axes."""
+    """Raise unless ``reference`` holds sigma at one scale at least for every channel of
+    ``pairs.auto``, the channels the plan normalises (maths.md M-NORM, M-CHAN, OP-30), on
+    single-domain data or a tensor product."""
     n_channels = int(reference.present.shape[0])
     with_scale = np.asarray(reference.present.reshape(n_channels, -1).any(axis=1), dtype=bool)
     missing = [c for c in pairs.auto if not with_scale[c]]
