@@ -775,6 +775,34 @@ def test_save_and_load_round_trip(tmp_path: Path, dtype: str) -> None:
     assert rebuilt._dtype == dtype
 
 
+def test_an_interrupted_save_leaves_the_file_as_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``save`` writes ``<path>.partial``, renamed onto ``path`` once complete (P2B-06): a
+    write that fails midway leaves an earlier file whole and readable, creates no file at a new
+    path, and removes its partial file."""
+    data = Data1D(_field((1, 1, 32)), pbc=True)
+    stats = _operator(data, 2).apply(data)
+    path = tmp_path / "stats.npz"
+    stats.save(path)
+    before = path.read_bytes()
+
+    def failing(handle: Any, **members: Any) -> None:
+        handle.write(b"PK\x03\x04 the start of an archive")
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(np, "savez", failing)
+    for target in (path, tmp_path / "new.npz"):
+        with pytest.raises(OSError, match="no space left"):
+            stats.save(target)
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["stats.npz"]
+    np.testing.assert_array_equal(
+        _numpy(STStatistics.load(path).to_vector()), _numpy(stats.to_vector())
+    )
+
+
 def test_load_checks_the_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = Data1D(_field((1, 1, 32)), pbc=True)
     stats = _operator(data, 2).apply(data)
