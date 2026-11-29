@@ -247,7 +247,7 @@ The "Origin" column points to the STL code being ported; "new" means there is no
 | `.copy(empty=False)`, `.__getitem__` (batch and channel slicing only) | F |  | `Base_DataClass.copy`, `__getitem__` |
 | `.with_array(new_array)` | F | Functional replacement of in-place updates | replaces `inplace=True` |
 | `modulus(x)`, `divide(x, y, eps, pow)` | I | Safe modulus and the regularised division of STL, differentiable twice (Part I, §3.2.3) | `modulus`, `divide` |
-| `mean_valid(x, weights, axes)`, `cov_valid(x, y, weights, axes)` | I | Weighted means over valid pixels, one implementation for every geometry; the denominators are precomputed in the plan. `cov_valid` returns the raw second moment in 1.0.0, as STL; it accepts optional first moments, used by the centred covariances of step 2 (LF33) | `mean`, `cov`, `square_mean` of each wavelet operator (three copies) |
+| `sum_valid(x, weights, axes)`, `cov_sum_valid(x, y, weights, axes)` | I | Weighted sums over valid pixels, one implementation for every geometry; the loop divides them by the denominators precomputed in the plan. `cov_sum_valid` sums the raw second moment in 1.0.0, as STL; the centred covariances of step 2 (LF33) add first moments | `mean`, `cov`, `square_mean` of each wavelet operator (three copies) |
 | `standardize`, `unstandardize` | I |  | `standardize` |
 | `propagate_mask_conv(mask, footprint)` | I | An output is masked when its kernel footprint touches a masked input | `_build_reweighting_maps…`, `_find_mask` |
 | `DataCartesian._spatial_axes()` | G | Axes the geometry acts on | the `# conv_dims dependant` markers |

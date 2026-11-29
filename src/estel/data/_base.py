@@ -98,8 +98,9 @@ class Data:
         cls = type(self)
         if not hasattr(cls, "_geometry"):
             raise TypeError(
-                f"{cls.__name__} is the mother class and has no geometry: build a geometry "
-                "instead, estel.Data1D or estel.Data2D, or estel.DataHealpix."
+                "this class of data has no geometry and is never built itself: build a "
+                "geometry instead, estel.Data1D, estel.Data2D or estel.DataHealpix, or a tensor "
+                "product of 1D and 2D blocks, estel.DataTensorProd."
             )
         if not isinstance(pbc, bool | np.bool_):
             raise TypeError(
@@ -419,49 +420,6 @@ class Data:
             f"{type(self).__name__} has no pre-filter of syntheses: the syntheses of ESTEL 1.0.0 "
             "are of 2D data and of full-sky HEALPix fields (maths.md section 5). Synthesise "
             "estel.Data2D or estel.DataHealpix maps instead."
-        )
-
-    # The same three operations along given axes of an array, for a geometry that is a block of
-    # a tensor product (``DataTensorProd``, maths.md M-NOT-TENSORPROD): the tensor product
-    # dispatches its hooks to them, along the axes of each block, without moving any axis (Part II,
-    # §12.4).
-
-    @classmethod
-    def _conv_along(
-        cls, x: Any, tables: Any, *, axes: tuple[int, ...], pbc: bool, backend: str, owner: str
-    ) -> Any:
-        """:meth:`_conv` of this geometry along ``axes`` of ``x``: the orientation axis of the
-        result right after the batch axis, ``(Nb, L, Nc, ...)``."""
-        raise NotImplementedError(
-            f"{owner}: {cls.__name__} cannot be a block of a tensor product; the blocks of 1.0.0 "
-            "are Data1D and Data2D (maths.md M-DATA-TENSORPROD)."
-        )
-
-    @classmethod
-    def _downsample_along(
-        cls,
-        x: Any,
-        weights: DownsampleWeights,
-        *,
-        axes: tuple[int, ...],
-        pbc: bool,
-        backend: str,
-        owner: str,
-    ) -> Any:
-        """:meth:`_downsample` of this geometry along ``axes`` of ``x``."""
-        raise NotImplementedError(
-            f"{owner}: {cls.__name__} cannot be a block of a tensor product; the blocks of 1.0.0 "
-            "are Data1D and Data2D (maths.md M-DATA-TENSORPROD)."
-        )
-
-    @classmethod
-    def _crop_weights_along(
-        cls, shape: tuple[int, ...], level: int, border: int, *, owner: str
-    ) -> NDArray[np.float64]:
-        """:meth:`_crop_weights` of this geometry on a grid of full-resolution ``shape``."""
-        raise NotImplementedError(
-            f"{owner}: {cls.__name__} cannot be a block of a tensor product; the blocks of 1.0.0 "
-            "are Data1D and Data2D (maths.md M-DATA-TENSORPROD)."
         )
 
 

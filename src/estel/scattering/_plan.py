@@ -214,9 +214,11 @@ class _SharedFields:
 
     __slots__ = ()
 
-    geometry: type[Data]
-    """The geometry of the data, the Data subclass the plan was built for."""
     if TYPE_CHECKING:  # read-only here: each subclass declares its own type, int or tuple
+
+        @property
+        def geometry(self) -> type[Data]:
+            """The geometry of the data, the Data subclass the plan was built for."""
 
         @property
         def J(self) -> int | tuple[int, ...]:  # noqa: N802 (maths.md notation)
@@ -364,24 +366,6 @@ class _PlanFieldsSingleDomain:
     """The fields of :class:`STPlan`, internal to ESTEL (the plan is public and
     opaque)."""
 
-    geometry: type[Data]
-    """The geometry of the data, the Data subclass the plan was built for."""
-    J: int
-    """The number of scales."""
-    L: int
-    """The number of orientations."""
-    kernel_size: int
-    """K, the size of the wavelet kernels on every spatial axis."""
-    ndim: int
-    """The number of spatial axes of the geometry."""
-    spatial_shape: tuple[int, ...]
-    """The spatial shape of the data at full resolution."""
-    pbc: bool
-    """Whether the boundary conditions are periodic."""
-    mask: NDArray[np.bool_] | None
-    """The missing values of the data (True = missing), read-only, or ``None``."""
-    nan_threshold: float
-    """τ of the geometry (M-DOWN-MASK, OP-12)."""
     n_channels: int
     """Nc, fixed when the plan is built."""
     cross_matrix: NDArray[np.bool_]
@@ -394,13 +378,6 @@ class _PlanFieldsSingleDomain:
     """The static part of the wavelet operator (Part I, §2.3): the levels and their shapes, the
     low-pass filter and how it is realised, the masks and reweighting maps, and the rules of
     borders and masks."""
-    scale_levels: tuple[int, ...]
-    """For each scale ``j`` of :attr:`scales`, the resolution level at which it is computed
-    (``wavelets.scale_levels``): level d = j in 1.0.0. The loop and the wavelet operator read
-    it here; nothing derives a level from a scale otherwise."""
-    levels: tuple[int, ...]
-    """The resolution levels of the loop, in execution order: 0 … the largest of
-    :attr:`scale_levels` (0 … J-1 in 1.0.0)."""
     scales: tuple[int, ...]
     """The index set of S1 and S2: the scales 0 … J-1."""
     s3_pairs: tuple[tuple[int, int], ...]
@@ -452,6 +429,62 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
     _full_grid_limit: ClassVar[int | None] = None
     _select_axes: ClassVar[tuple[str, ...] | None] = None
     _reducible: ClassVar[bool] = True
+
+    # What the code reads of the wavelet plan through this plan, read there: the plan holds no
+    # copy of the fields of its ``wavelets``.
+
+    @property
+    def geometry(self) -> type[Data]:
+        """The geometry of the data, the Data subclass the plan was built for."""
+        return self.wavelets.geometry
+
+    @property
+    def J(self) -> int:  # noqa: N802 (maths.md notation)
+        """The number of scales."""
+        return self.wavelets.J
+
+    @property
+    def L(self) -> int:  # noqa: N802
+        """The number of orientations."""
+        return self.wavelets.L
+
+    @property
+    def ndim(self) -> int:
+        """The number of spatial axes of the geometry."""
+        return self.wavelets.ndim
+
+    @property
+    def spatial_shape(self) -> tuple[int, ...]:
+        """The spatial shape of the data at full resolution."""
+        return self.wavelets.spatial_shape
+
+    @property
+    def pbc(self) -> bool:
+        """Whether the boundary conditions are periodic."""
+        return self.wavelets.pbc
+
+    @property
+    def mask(self) -> NDArray[np.bool_] | None:
+        """The missing values of the data (True = missing), read-only, or ``None``."""
+        return self.wavelets.mask
+
+    @property
+    def nan_threshold(self) -> float:
+        """τ of the geometry (M-DOWN-MASK, OP-12)."""
+        return self.wavelets.nan_threshold
+
+    @property
+    def scale_levels(self) -> tuple[int, ...]:
+        """For each scale ``j`` of :attr:`scales`, the resolution level at which it is computed
+        (``wavelets.scale_levels``): level d = j in 1.0.0. The loop and the wavelet operator
+        read it here; nothing derives a level from a scale otherwise."""
+        return self.wavelets.scale_levels
+
+    @property
+    def levels(self) -> tuple[int, ...]:
+        """The resolution levels of the loop, in execution order: 0 … the largest of
+        :attr:`scale_levels` (0 … J-1 in 1.0.0)."""
+        return self.wavelets.levels
 
     @property
     def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
@@ -521,7 +554,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
             "geometry": self.geometry._geometry,
             "J": self.J,
             "L": self.L,
-            "kernel_size": self.kernel_size,
+            "kernel_size": self.wavelets.kernel_size,
             "spatial_shape": list(self.spatial_shape),
             "pbc": self.pbc,
             "nan_threshold": self.nan_threshold,
@@ -620,7 +653,6 @@ def build_plan_with_tables_single_domain(
     _check_standardize(standardize)
     pairs = channel_pairs(matrix)
     spectrum = _spectrum_single_domain(wavelets, J, compute_PS, n_bins, Jmin, spectrum_method)
-    levels = wavelets.levels
     scale_levels = wavelets.scale_levels
     scales = tuple(range(wavelets.J))
     s3_pairs = tuple((j2, j3) for j3 in scales for j2 in range(j3 + 1))
@@ -656,22 +688,11 @@ def build_plan_with_tables_single_domain(
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
 
     plan = STPlanSingleDomain(
-        geometry=wavelets.geometry,
-        J=wavelets.J,
-        L=wavelets.L,
-        kernel_size=wavelets.kernel_size,
-        ndim=wavelets.ndim,
-        spatial_shape=wavelets.spatial_shape,
-        pbc=wavelets.pbc,
-        mask=wavelets.mask,
-        nan_threshold=wavelets.nan_threshold,
         n_channels=data.n_channels,
         cross_matrix=matrix,
         pairs=pairs,
         standardize=bool(standardize),
         wavelets=wavelets,
-        scale_levels=scale_levels,
-        levels=levels,
         scales=scales,
         s3_pairs=s3_pairs,
         s4_triples=s4_triples,

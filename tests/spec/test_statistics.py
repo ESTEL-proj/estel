@@ -289,7 +289,7 @@ def test_defaults_equal_the_oracle(ndim: int) -> None:
     found = {
         "J": operator.J,
         "L": operator.L,
-        "K": plan.kernel_size,
+        "K": plan.wavelets.kernel_size,
         "nan_threshold": plan.nan_threshold,
         # The normalisation is chosen at apply: its defaults are those of M-DEF.
         "norm": APPLY.parameters["norm"].default,

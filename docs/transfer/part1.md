@@ -300,7 +300,7 @@ data.downsample(inplace=True)
 
 ```python
 # ESTEL: compute, collect, assemble
-values = [cov_valid(u[j1, j3], u[j2, j3], plan.weights[j3])
+values = [cov_sum_valid(u[j1, j3], u[j2, j3], weights[j3]) / count[j3]
           for (j1, j2, j3) in plan.s4_triples]     # static list, built in NumPy
 s4 = xp.stack(values, axis=-1)                     # one array, no write
 x_coarse = geometry.downsample(x, level)           # a new object; x is untouched
