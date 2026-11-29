@@ -713,7 +713,10 @@ class TestSparse:
         """An index shared by the Q entries of a row (finding P5-01 of the final review) gives
         the values of NumPy inside a compiled program too, with and without axes after the
         gathered one. Two leading axes and 48 x 16 entries, as the HEALPix convolution has:
-        there XLA on CPU miscompiled the broadcast form in float32 under ``jax.jit``."""
+        there XLA on CPU miscompiled the broadcast form in float32 under ``jax.jit``. Only
+        ``post=()`` reproduces that error with the broadcast form (relative error 1.32 under
+        ``jax.jit`` in float32; ``post=(2,)`` gives about 1e-7), so the guard runs in float32, the
+        full tier only: the fast tier of JAX runs float64."""
         rng = np.random.default_rng(29)
         index = rng.integers(0, 16, size=(48, 1, 16))
         x, weight = draw((1, 3, 16, *post), dtype, 30), draw((48, 2, 16), dtype, 31)

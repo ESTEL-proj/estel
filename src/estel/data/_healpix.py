@@ -411,9 +411,9 @@ class DataHealpix(Data):
 
 _STENCIL_BATCH_ROWS = 1 << 14
 """Rows of the stencil tables (gauge, pixel) that ``gather_weighted`` interpolates at once
-(task T5.7, issue #168): the values read, Q · M per row and map, are materialised one batch
-at a time. An internal constant, not an option (Part IV, §22); STL's ``TorchConv`` works
-by 16384 pixels too."""
+(task T5.7, issue #168): the values read, M per row and map (one row of index shared by the
+real and imaginary parts), are materialised one batch at a time. An internal constant, not an
+option (Part IV, §22); STL's ``TorchConv`` works by 16384 pixels too."""
 
 
 def _stencil_rows(backend: Any, x: Any, tables: ConvTablesHealpix, pixels: slice) -> Any:

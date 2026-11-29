@@ -93,7 +93,7 @@ def _gather_rows(x: jax.Array, ax: int, index: jax.Array, weight: jax.Array) -> 
     taken = jnp.take(x, index.reshape(-1), axis=ax)
     if q != weight.shape[1]:  # (..., P, M, *post) -> (..., *post, P, M), then (..., P, Q, *post)
         rows = jnp.moveaxis(taken.reshape(*x.shape[:ax], p, m, *post), (ax, ax + 1), (-2, -1))
-        y = jnp.einsum("...pm,pqm->...pq", rows, weight)
+        y = jnp.einsum("...pm,pqm->...pq", rows, weight, precision=lax.Precision.HIGHEST)
         return jnp.moveaxis(y, (-2, -1), (ax, ax + 1))
     taken = taken.reshape(*x.shape[:ax], p, q, m, *post)
     w = weight.reshape(p, q, m, *([1] * len(post)))
