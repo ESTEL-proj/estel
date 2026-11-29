@@ -618,8 +618,8 @@ def spec_apply_tensor_prod(
     )
     out["reference"] = None
     if norm != "none":  # 5
-        reference = common.spec_reference(out, ref_batch_mean) if norm == "self" else ref
-        assert reference is not None
+        # ref is None exactly with norm="self", checked above (M-NORM).
+        reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {**spec_normalize_tensor_prod(out, reference, n_scales), "reference": reference}
     if flatten:  # 6
         out["vector"] = common.spec_flatten(out, flatten_complex=True)

@@ -31,6 +31,7 @@ from ..backend import _registry
 from ..backend._protocol import Backend, LbfgsState
 from ..data._base import Data, geometry_class
 from ..data._moments import Standardized
+from ..functional._scattering import held_reference
 from ..scattering._operator import STOperator
 from ..scattering._plan import STPlanSingleDomain, resolve_compute_ps
 from ..spectra._estimators import build_spectrum_plan_2d
@@ -353,8 +354,7 @@ def _maps_setup(
     )
     target_op = STOperator(target_data, J, standardize=False, **spectrum)
     target_stats = target_op.apply(target_data, norm="self", ref_batch_mean=mean_field)
-    reference = target_stats._reference
-    assert reference is not None  # norm="self"
+    reference = held_reference(target_stats)  # norm="self" holds one: never raises here
     running_op = (
         target_op
         if _fits(target_op, running)
@@ -453,7 +453,9 @@ def synthesize_from_stats(
             'with STOperator(...).apply(data, norm="self").'
         )
     families = {g.name for g in stats._grids}
-    with_spectrum = "PS" in families
+    # Statistics that hold PS hold it with the plan of its spectrum, which the running operator
+    # takes; without PS, the loss leaves the spectrum out.
+    spectrum_plan = plan.spectrum if "PS" in families else None
     if stats._reductions != _NO_REDUCTION or families - {"PS"} != set(_FAMILIES):
         raise ValueError(
             "synthesize_from_stats: these statistics are reduced or selected; a synthesis "
@@ -495,9 +497,8 @@ def synthesize_from_stats(
     # With the spectrum, its number of bins and J_min are those of the statistics (OP-76); its J
     # is the operator's, and the estimator of the periodic running fields is fft.
     spectrum: dict[str, Any] = {"compute_PS": False}
-    if with_spectrum:
-        assert plan.spectrum is not None  # statistics that hold PS have the plan of its spectrum
-        spectrum = {"compute_PS": True, "n_bins": plan.spectrum.n_bins, "Jmin": plan.spectrum.Jmin}
+    if spectrum_plan is not None:
+        spectrum = {"compute_PS": True, "n_bins": spectrum_plan.n_bins, "Jmin": spectrum_plan.Jmin}
     running_op = STOperator(
         template,
         plan.J,

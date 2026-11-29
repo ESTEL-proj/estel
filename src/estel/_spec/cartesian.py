@@ -593,8 +593,8 @@ def spec_apply(
         )["PS"]
     out["reference"] = None
     if norm != "none":  # 6
-        reference = spec_reference(out, ref_batch_mean) if norm == "self" else ref
-        assert reference is not None
+        # ref is None exactly with norm="self", checked above (M-NORM).
+        reference = spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {**spec_normalize(out, reference), "reference": reference}
     if iso:  # 7
         out = spec_iso(out)

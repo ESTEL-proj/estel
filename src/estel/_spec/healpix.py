@@ -863,8 +863,8 @@ def spec_apply_healpix(
     )
     out["reference"] = None
     if norm != "none":  # 5
-        reference = common.spec_reference(out, ref_batch_mean) if norm == "self" else ref
-        assert reference is not None
+        # ref is None exactly with norm="self", checked above (M-NORM).
+        reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {**common.spec_normalize(out, reference), "reference": reference}
     if iso:  # 6
         out = common.spec_iso(out)
