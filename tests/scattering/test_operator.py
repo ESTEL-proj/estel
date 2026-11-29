@@ -13,6 +13,7 @@ values, and the errors of the constructor and of ``apply``. The statistics are r
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -105,6 +106,34 @@ def test_full_grids_have_stls_shapes_dtypes_and_nan(
         j1, j2, j3 = index
         s4 = values["S4"][:, :, :, j1, j2, j3]
         assert np.isfinite(s4).all() if j1 <= j2 <= j3 else np.isnan(s4).all()
+
+
+def _open_masked_2d() -> Data2D:
+    mask = np.zeros((32, 32), dtype=bool)
+    mask[14:17, 14:18] = True
+    return Data2D(_field((32, 32)), mask=mask, pbc=False)
+
+
+@pytest.mark.parametrize(
+    ("message", "data", "J"),
+    [
+        ("have no pixel left", _open_masked_2d, 3),
+        ("too small for a border crop", lambda: Data1D(_field((16,)), pbc=False), 4),
+    ],
+    ids=["OP-3", "OP-13"],
+)
+def test_warnings_of_the_plan_point_at_the_line_that_builds_the_operator(
+    message: str,
+    data: Callable[[], Data],
+    J: int,  # noqa: N803 (maths.md notation)
+) -> None:
+    """The warnings of the empty means (OP-3) and of a border too large for the grid (OP-13),
+    given while the plan is built, point at the user's line, not inside ESTEL."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        STOperator(data(), J, compute_PS=False)
+    assert any(message in str(w.message) for w in caught), message
+    assert all(w.filename == __file__ for w in caught), [(w.filename, w.lineno) for w in caught]
 
 
 def test_empty_means_are_nan_and_the_rest_finite() -> None:

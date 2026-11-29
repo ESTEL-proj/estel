@@ -507,6 +507,7 @@ def build_plan_single_domain(
     n_bins: int | None = None,
     Jmin: int = 0,  # noqa: N803 (STL's name)
     spectrum_method: str = "auto",
+    stacklevel: int = 1,
 ) -> STPlanSingleDomain:
     """The plan of :func:`build_plan_with_tables_single_domain`, without the tables of its
     wavelets."""
@@ -521,6 +522,7 @@ def build_plan_single_domain(
         n_bins=n_bins,
         Jmin=Jmin,
         spectrum_method=spectrum_method,
+        stacklevel=stacklevel + 1,
     )[0]
 
 
@@ -536,6 +538,7 @@ def build_plan_with_tables_single_domain(
     n_bins: int | None = None,
     Jmin: int = 0,  # noqa: N803 (STL's name)
     spectrum_method: str = "auto",
+    stacklevel: int = 1,
 ) -> tuple[STPlanSingleDomain, Any]:
     """The :class:`STPlanSingleDomain` of a scattering transform with ``J`` scales and ``L``
     orientations on data with the geometry, spatial shape, ``pbc``, mask and number of channels
@@ -549,7 +552,8 @@ def build_plan_with_tables_single_domain(
     divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8), and when a whole family of statistics has
     no mean with a valid pixel (M-MEAN, OP-3). Warns once when some means have no valid pixel,
     listing them (their coefficients are NaN, OP-3), and once when a border is too large for the
-    grid and is reduced (M-BORDER, OP-13).
+    grid and is reduced (M-BORDER, OP-13). ``stacklevel`` places these warnings, as for
+    ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller.
 
     With ``compute_PS``, the statistics also hold the 2D power spectrum (``None``: on 2D data
     only, the default of ``STOperator``), with ``n_bins`` bins,
@@ -598,10 +602,11 @@ def build_plan_with_tables_single_domain(
         },
     }
     candidates = WaveletOperatorSingleDomain.from_parts(data, wavelets).mean_weights(
-        {key: (histories, level) for key, (_, histories, level) in means.items()}
+        {key: (histories, level) for key, (_, histories, level) in means.items()},
+        stacklevel=stacklevel + 1,
     )
     weights = {key: w for key, w in candidates.items() if w is not None}
-    _check_empty_single_domain(means, weights)
+    _check_empty_single_domain(means, weights, stacklevel + 1)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
 
@@ -1041,11 +1046,14 @@ def _mean_family_single_domain(key: Any) -> str:
 
 
 def _check_empty_single_domain(
-    means: Mapping[Any, tuple[str, tuple[History, ...], int]], weights: Mapping[Any, MeanWeights]
+    means: Mapping[Any, tuple[str, tuple[History, ...], int]],
+    weights: Mapping[Any, MeanWeights],
+    stacklevel: int,
 ) -> None:
     """Raise if a whole family has no mean with a valid pixel; otherwise warn once, listing the
-    means that have none, whose coefficients are NaN (M-MEAN, OP-3). One advice for every
-    geometry (the amendment to decision 2 on #167)."""
+    means that have none, whose coefficients are NaN (M-MEAN, OP-3), ``stacklevel`` placing the
+    warning from the caller of this function. One advice for every geometry (the amendment to
+    decision 2 on #167)."""
     empty = [key for key in means if key not in weights]
     if not empty:
         return
@@ -1067,5 +1075,5 @@ def _check_empty_single_domain(
         f"so their coefficients are NaN and are not computed (maths.md M-MEAN, OP-3): "
         f"{listed}. {advice}",
         UserWarning,
-        stacklevel=3,
+        stacklevel=stacklevel + 1,
     )

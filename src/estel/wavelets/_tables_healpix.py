@@ -300,8 +300,8 @@ def _bind_support(
     if not np.all(total > 0):
         # The stencil centre is the pixel centre, read with weight 1 by the pixel itself.
         raise RuntimeError(
-            "stencils_healpix: a stencil centre reads no pixel of cell_ids; this is a bug of "
-            "ESTEL, please report it with cell_ids and depth."
+            "an internal inconsistency of ESTEL: report it as a bug, with cell_ids and depth. "
+            "stencils_healpix: a stencil centre reads no pixel of cell_ids."
         )
     positions: NDArray[np.int64] = np.where(present, pos, 0)
     return positions, w / total, empty
@@ -504,8 +504,8 @@ def decimation_healpix(cell_ids: ArrayLike | None, depth: int) -> DecimationHeal
         # healpix-analyse's fallbacks (uniform weights, or a zero row) cannot be reached: every
         # coarse pixel has a fine child within rho of its centre.
         raise RuntimeError(
-            "decimation_healpix: a coarse pixel has no fine pixel within the radius; this is a "
-            "bug of ESTEL, please report it with cell_ids and depth."
+            "an internal inconsistency of ESTEL: report it as a bug, with cell_ids and depth. "
+            "decimation_healpix: a coarse pixel has no fine pixel within the radius."
         )
     w = w / row_sum[rows]
     return DecimationHealpix(

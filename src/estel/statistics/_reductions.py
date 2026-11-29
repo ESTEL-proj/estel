@@ -60,7 +60,11 @@ def _orientation_positions(grid: FamilyGrid, names: tuple[str, ...]) -> int:
     positions = tuple(grid.axis(n) for n in names)
     last = len(grid.axes)
     if positions != tuple(range(last - len(names), last)) or positions[0] < grid.n_chunk_axes:
-        raise ValueError(f"{grid.name}: the orientation axes {names} must be the last axes.")
+        raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the calls of select "
+            f"and reduce, J and L. {grid.name}: the orientation axes {names} must be the last "
+            "axes."
+        )
     return positions[0] - grid.n_chunk_axes
 
 
@@ -315,9 +319,15 @@ def scale_cosine(layout: Layout, n_scales: int, harmonics: int, dj: int) -> Floa
         n = len(before)
         first = grid.axis(before[0])
         if tuple(grid.axis(name) for name in before) != tuple(range(first, first + n)):
-            raise ValueError(f"{grid.name}: the scale axes {before} must be consecutive.")
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the calls of select "
+                f"and reduce, J and L. {grid.name}: the scale axes {before} must be consecutive."
+            )
         if first + n > grid.n_chunk_axes:
-            raise ValueError(f"{grid.name}: the scale axes {before} must be chunk axes.")
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the calls of select "
+                f"and reduce, J and L. {grid.name}: the scale axes {before} must be chunk axes."
+            )
         table, valid = _scale_table(J, dj, n)  # (j1, *differences)
         n_differences = dj ** (n - 1)
         table = table.reshape(J, n_differences)

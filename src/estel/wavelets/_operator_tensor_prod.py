@@ -181,6 +181,7 @@ def build_wavelet_plan_tensor_prod(
     function: 1 for that caller, 2 for its caller."""
     if not isinstance(data, DataTensorProd):
         raise TypeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"WaveletOperatorTensorProd takes a DataTensorProd, got {type(data).__name__}; for "
             "1D and 2D data, use WaveletOperatorSingleDomain."
         )
@@ -347,7 +348,10 @@ class WaveletOperatorTensorProd(WaveletOperator):
         object.__setattr__(self, "_filters", filters)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        raise AttributeError("WaveletOperatorTensorProd is immutable: build a new one instead.")
+        raise AttributeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            "WaveletOperatorTensorProd is immutable: build a new one instead."
+        )
 
     @classmethod
     def from_parts(
@@ -363,6 +367,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         only."""
         if not isinstance(data, DataTensorProd):
             raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"WaveletOperatorTensorProd takes a DataTensorProd, got {type(data).__name__}; "
                 "for 1D and 2D data, use WaveletOperatorSingleDomain."
             )
@@ -557,6 +562,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
     def _arrays(self, function: str) -> tuple[WaveletFilters, ...]:
         if self._filters is None:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"WaveletOperatorTensorProd.{function}: this operator holds its static part "
                 "only. Bind the arrays too: WaveletOperatorTensorProd.from_parts(data, plan, "
                 "filters), with filters = build_wavelet_filters_tensor_prod(plan, backend, "
@@ -568,6 +574,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
         n = len(self._plan.blocks)
         if isinstance(block, bool) or not isinstance(block, Integral) or not 0 <= int(block) < n:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback and "
+                "the blocks of the data. "
                 f"WaveletOperatorTensorProd.{function}(block={block!r}): pass a block index, "
                 f"0 ≤ block < {n}."
             )
@@ -584,6 +592,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
         shape = tuple(int(n) for n in x.shape)
         if len(shape) < minimum + ndim or shape[-ndim:] != expected:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback, "
+                "the blocks and shape of the data, J and L. "
                 f"WaveletOperatorTensorProd.{function}: the array has shape {shape}, but a map "
                 f"at level {level} is (Nb, Nc, ..., {', '.join(str(n) for n in expected)}). "
                 "Bring it to that level first, one downsample step per block and level."

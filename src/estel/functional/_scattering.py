@@ -135,6 +135,11 @@ def check_data(data: object, plan: STPlan, filters: STFilters) -> None:
     backend = _registry.backend_of(filters._any_array) or ""
     _registry.check_backend(backend, data.array, owner="these filters")
     plan._check_data(data, filters)
+    if filters._plan_key != plan._key:
+        raise ValueError(
+            "these filters were not built from this plan: pass op.plan and op.filters of the "
+            f"same {plan._operator_name}."
+        )
     if data.n_channels != plan.n_channels:
         raise ValueError(
             f"the data have {data.n_channels} channel(s), but the operator was built for "

@@ -592,10 +592,10 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
         expected = [tuple(int(v) for v in r) for r in layout.grid(name).chunks.tolist()]
         if chunks != expected:
             raise RuntimeError(
-                f"{name}: the scattering loop of estel.STOperator computes {len(chunks)} chunks, "
-                f"and its statistics hold {len(expected)}, or in another order, an internal "
-                "inconsistency of ESTEL: report it as a bug, with the shape of the data, J, L "
-                "and cross_matrix."
+                "an internal inconsistency of ESTEL: report it as a bug, with the shape of the "
+                f"data, J, L and cross_matrix. {name}: the scattering loop of estel.STOperator "
+                f"computes {len(chunks)} chunks, and its statistics hold {len(expected)}, or in "
+                "another order."
             )
 
     def table(found: list[tuple[int, float]], at: int, dtype: Any) -> NDArray[Any]:
@@ -650,10 +650,10 @@ def gather_tensor_prod(plan: STPlanTensorProd) -> Pack:
         expected = [tuple(int(v) for v in r) for r in layout.grid(name).chunks.tolist()]
         if rows != expected:
             raise RuntimeError(
-                f"{name}: the scattering loop of estel.STOperatorTensorProd computes {len(rows)} "
-                f"chunks, and its statistics hold {len(expected)}, or in another order "
-                f"({n_blocks} block(s)), an internal inconsistency of ESTEL: report it as a bug, "
-                "with the blocks, the shape of the data, J, L and cross_matrix."
+                "an internal inconsistency of ESTEL: report it as a bug, with the blocks, the "
+                f"shape of the data, J, L and cross_matrix. {name}: the scattering loop of "
+                f"estel.STOperatorTensorProd computes {len(rows)} chunks, and its statistics hold "
+                f"{len(expected)}, or in another order ({n_blocks} block(s))."
             )
     return pack_spec(layout, "S4")
 
@@ -669,9 +669,9 @@ def _shape_of(grid: FamilyGrid, chunks: NDArray[np.int64]) -> tuple[int, ...]:
     shapes = {grid.kind_shape(int(k)) for k in np.unique(grid.kinds[np.asarray(chunks)])}
     if len(shapes) > 1:
         raise ValueError(
-            f"{grid.name}: one step on these statistics reads chunks of several orientation "
-            "shapes, an internal inconsistency of ESTEL: report it as a bug, with the method "
-            "called and the blocks, J and L of the data."
+            "an internal inconsistency of ESTEL: report it as a bug, with the method called and "
+            f"the blocks, J and L of the data. {grid.name}: one step on these statistics reads "
+            "chunks of several orientation shapes."
         )
     return shapes.pop() if shapes else grid.orientations
 

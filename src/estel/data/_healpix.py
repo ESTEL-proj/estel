@@ -218,6 +218,7 @@ class DataHealpix(Data):
     def _set_meta(self, meta: tuple[Any, ...]) -> None:
         if len(meta) != 2:
             raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"DataHealpix needs its depth and cell_ids to be rebuilt, got meta={meta!r}: "
                 "pass the _meta() of a DataHealpix, data._meta(), to _from_parts."
             )

@@ -225,7 +225,7 @@ class STStatistics:
                     f"{_FULL_GRID_LIMIT_TENSOR_PROD / 1024**3:.0f} GiB that "
                     "full_grid builds for a tensor product. Use to_vector(), which holds the "
                     "coefficients alone, or select(family=..., channel=(a, b)) to reduce the "
-                    "view first (Part II, §12.7; LF65)."
+                    "view first (LF65)."
                 )
         return compact.full_grid(self._backend_object(), self._buffer, self._layout, grid.name)
 
@@ -252,7 +252,7 @@ class STStatistics:
         if "bin" not in grid.axes:
             raise ValueError(
                 "bin_centers: the axis bin was dropped by select(bin=b); select it with a list, "
-                "bin=[b], to keep the axis and its centre (Part II, §12.7)."
+                "select(bin=[b]), to keep the axis and its centre."
             )
         positions = np.asarray(grid.coords[grid.axis("bin")], dtype=np.int64)
         centers: NDArray[np.float64] = spectrum.bins().centers_cycles[positions]

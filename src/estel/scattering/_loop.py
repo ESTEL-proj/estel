@@ -330,9 +330,9 @@ def gram_chunk_sums(
             pairs = np.unique(table % (nc * nc))
             if not np.array_equal(table, (pairs[:, None] + np.array(arms) * nc * nc).ravel()):
                 raise RuntimeError(
-                    "the S3 chunks of a scale of the scattering loop are not every arm for every "
-                    "channel pair, an internal inconsistency of ESTEL: report it as a bug, with "
-                    "the shape of the data, J, L and cross_matrix."
+                    "an internal inconsistency of ESTEL: report it as a bug, with the shape of "
+                    "the data, J, L and cross_matrix. The S3 chunks of a scale of the scattering "
+                    "loop are not every arm for every channel pair."
                 )
             # [Nb, l3, arm, l2, c1, c2]: one arm at a time, each moved to [Nb, c1, c2, l2, l3]
             # before the arms are stacked, [Nb, c1, c2, arm, l2, l3], then the pairs kept.

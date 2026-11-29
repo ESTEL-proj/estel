@@ -298,9 +298,12 @@ class FamilyGrid:
         return self.axes.index(name)
 
     def is_complete(self, names: Sequence[str], size: int) -> bool:
-        """Whether every axis of ``names`` holds all of its ``size`` original positions, in
-        order: what a reduction along them needs."""
-        return all(self.coords[self.axis(n)] == tuple(range(size)) for n in names)
+        """Whether every axis of ``names`` is still an axis, ``select`` with an int having
+        dropped none, and holds all of its ``size`` original positions, in order: what a
+        reduction along them needs."""
+        return all(
+            n in self.axes and self.coords[self.axis(n)] == tuple(range(size)) for n in names
+        )
 
 
 def corner(shape: tuple[int, ...], orientations: tuple[int, ...]) -> NDArray[np.int64]:
