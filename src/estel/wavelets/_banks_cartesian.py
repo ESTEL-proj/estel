@@ -130,7 +130,7 @@ def _fourier_bump_steerable_2d(n_orientations: int, n: int = FOURIER_GRID) -> ND
         rotation = np.array(
             [[math.cos(theta), -math.sin(theta)], [math.sin(theta), math.cos(theta)]]
         )
-        q = grid @ rotation  # row vector times R(theta_l)
+        q = np.matmul(grid, rotation)  # row vector times R(theta_l)
         radial = _bump(np.abs(np.hypot(q[..., 0], q[..., 1]) - xi0) / xi0, WIDTH_FACTOR_2D)
         phi = np.arctan2(q[..., 1], q[..., 0])
         angular = np.where(np.abs(phi) < math.pi / 2, np.cos(phi) ** (n_orientations - 1), 0.0)

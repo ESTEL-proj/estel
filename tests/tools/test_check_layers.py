@@ -1,5 +1,6 @@
-"""tools/check_layers.py fails on class-name tests, ``__class__`` writes, in-place updates, and
-geometry hooks used outside ``estel.wavelets`` and ``estel.data``."""
+"""tools/check_layers.py fails on class-name tests, ``__class__`` writes, in-place updates,
+contractions outside the L0 primitive ``matmul`` in L1 and L2, and geometry hooks used outside
+``estel.wavelets`` and ``estel.data``."""
 
 from __future__ import annotations
 
@@ -181,6 +182,78 @@ def test_wavelets_and_data_may_use_the_geometry_hooks(tmp_path: Path) -> None:
             id="syntax-error",
         ),
         pytest.param(
+            "src/estel/spectra/_estimators.py",
+            "y = xp.matmul(a, b)\n",
+            "uses `xp.matmul`, a contraction outside the L0 primitive `matmul`",
+            id="contraction-xp-matmul-in-spectra",
+        ),
+        pytest.param(
+            "src/estel/data/_moments.py",
+            "g = backend.xp.einsum('ij,jk->ik', a, b)\n",
+            "uses `backend.xp.einsum`",
+            id="contraction-einsum",
+        ),
+        pytest.param(
+            "src/estel/wavelets/_operator.py",
+            "y = x.tensordot(k, 1)\n",
+            "Write it as `backend.matmul(a, b)`",
+            id="contraction-method-on-an-array",
+        ),
+        pytest.param(
+            "src/estel/statistics/_normalization.py",
+            "y = backend.xp.linalg.matmul(a, b)\n",
+            "uses `backend.xp.linalg.matmul`",
+            id="contraction-array-api-linalg",
+        ),
+        pytest.param(
+            "src/estel/data/_moments.py",
+            "y = x.matmul(y)\n",
+            "uses `x.matmul`",
+            id="contraction-matmul-method",
+        ),
+        pytest.param(
+            "src/estel/scattering/_loop.py",
+            "product = operator.matmul\n",
+            "uses `operator.matmul`",
+            id="contraction-operator-module-not-called",
+        ),
+        pytest.param(
+            "src/estel/scattering/_loop_tensor_prod.py",
+            "y = current_backend().matmul(a, b)\n",
+            "uses `current_backend().matmul`",
+            id="contraction-on-a-call",
+        ),
+        pytest.param(
+            "src/estel/spectra/_estimators.py",
+            "y = xp.vdot(a, b)\n",
+            "uses `xp.vdot`",
+            id="contraction-vdot",
+        ),
+        pytest.param(
+            "src/estel/data/_healpix.py",
+            "from ..backend import matmul\n",
+            "imports `matmul` from `..backend`",
+            id="contraction-relative-import",
+        ),
+        pytest.param(
+            "src/estel/spectra/_bins.py",
+            "from operator import matmul\n",
+            "imports `matmul` from `operator`",
+            id="contraction-import",
+        ),
+        pytest.param(
+            "src/estel/statistics/_layout.py",
+            "y = a @ b\n",
+            "uses `@`, a contraction",
+            id="contraction-operator",
+        ),
+        pytest.param(
+            "src/estel/scattering/_loop.py",
+            "a @= b\n",
+            "`np.matmul(a, b)` for NumPy arrays",
+            id="contraction-augassign",
+        ),
+        pytest.param(
             "src/estel/scattering/_loop.py",
             "w = data._conv(x, kernels, 0)\n",
             "uses the geometry hook `_conv` outside estel.wavelets and estel.data",
@@ -228,6 +301,23 @@ def test_in_place_allowed_outside_l1_l2(tmp_path: Path, source: str) -> None:
     for path in ("src/estel/backend/torch/_conv.py", "src/estel/_spec/cartesian.py"):
         write(tmp_path, {path: source})
     code, _, err = check(fake_repo(tmp_path))
+    assert code == 0, err
+
+
+def test_contractions_allowed_through_the_primitive_numpy_and_l0(tmp_path: Path) -> None:
+    """The L0 primitive and NumPy (the plan builders) may contract in L1 and L2; L0 and the
+    oracle are outside the rule."""
+    l2 = (
+        "y = backend.matmul(a, b)\nv = self._backend.matmul(a, b)\nz = np.matmul(a, b)\n"
+        "w = numpy.einsum('i,i', a, a)\nfrom numpy import tensordot\n"
+    )
+    outside = "y = a @ b\nz = jnp.matmul(a, b, precision=p)\n"
+    files = {
+        "src/estel/spectra/_estimators.py": l2,
+        "src/estel/backend/jax/_ops.py": outside,
+        "src/estel/_spec/healpix.py": outside,
+    }
+    code, _, err = check(fake_repo(tmp_path, files))
     assert code == 0, err
 
 

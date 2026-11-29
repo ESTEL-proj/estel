@@ -16,6 +16,20 @@ In L1 and L2 (``data``, ``wavelets``, ``scattering``, ``statistics``, ``synthesi
 * a call to a method whose name ends in ``_`` (``.add_()``, ``.copy_()``), dunders excepted;
 * an ``inplace=`` keyword argument other than ``inplace=False``.
 
+In L1 and L2, ``spectra`` included, no contraction outside the L0 primitive ``matmul``, which
+runs every one at full precision (finding P5-06 of the final review):
+
+* the operator ``@`` (``a @ b``, ``a @= b``), which cannot tell a NumPy array from an array of a
+  backend: write ``np.matmul`` for NumPy, ``backend.matmul`` otherwise;
+* an attribute named after a contraction (``CONTRACTIONS``: ``matmul``, ``einsum``,
+  ``tensordot``, ``vecdot``, ``vdot``, ``matvec``, ``vecmat``, ``multi_dot``, ``dot``, ``inner``,
+  PyTorch's ``mm``, ``bmm`` and ``mv``, and the dunders of ``@``), called or not, on anything but
+  ``np`` or ``numpy`` (the plan builders, in NumPy, may) or a name or attribute named
+  ``backend`` or ``_backend`` (the L0 primitive, ``backend.matmul``): ``xp.matmul``,
+  ``xp.linalg.matmul``, ``x.matmul(y)`` and ``operator.matmul`` are all reported. The rule trusts
+  these names: rebinding ``backend`` to a namespace, or ``getattr(xp, "matmul")``, escapes it;
+* the import of one of these names from any module but NumPy (``from operator import matmul``).
+
 Outside ``data`` and ``wavelets``, no use of a hook of filtering or downsampling (§2.3):
 
 * an attribute named ``_conv``, ``_downsample``, ``_crop_weights`` or ``_lowpass``, called or
@@ -39,6 +53,28 @@ REPO = Path(__file__).resolve().parents[1]
 PACKAGE = Path("src/estel")
 FUNCTIONAL_LAYERS = ("data", "wavelets", "scattering", "statistics", "synthesis", "functional")
 GEOMETRY_LAYERS = ("data", "wavelets")
+CONTRACTION_LAYERS = (*FUNCTIONAL_LAYERS, "spectra")
+CONTRACTIONS = (
+    "matmul",
+    "einsum",
+    "tensordot",
+    "vecdot",
+    "vdot",
+    "matvec",
+    "vecmat",
+    "multi_dot",
+    "dot",
+    "inner",
+    "mm",
+    "bmm",
+    "mv",
+    "imatmul",
+    "__matmul__",
+    "__rmatmul__",
+    "__imatmul__",
+)
+NUMPY_NAMES = ("np", "numpy")
+BACKEND_NAMES = ("backend", "_backend")
 GEOMETRY_HOOKS = ("_conv", "_downsample", "_crop_weights", "_lowpass")
 
 CLASS_NAME = (
@@ -66,6 +102,20 @@ OUT_KEYWORD = (
 INPLACE_METHOD = (
     "calls `.{name}()`, an in-place method. Call the out-of-place L0 primitive and use the "
     "value it returns (Part I, §3.1, rule 1)."
+)
+CONTRACTION_OPERATOR = (
+    "uses `@`, a contraction that runs at a reduced precision on accelerators with JAX. Call "
+    "the L0 primitive `backend.matmul(a, b)` for arrays of a backend, `np.matmul(a, b)` for NumPy "
+    "arrays (finding P5-06; Part II, §12.3)."
+)
+CONTRACTION_CALL = (
+    "uses `{expr}`, a contraction outside the L0 primitive `matmul`, which runs it at full "
+    "precision. Write it as `backend.matmul(a, b)` (moving or reshaping axes first), or use "
+    "NumPy (`np.{name}`) in a plan builder (finding P5-06; Part II, §12.3)."
+)
+CONTRACTION_IMPORT = (
+    "imports `{name}` from `{module}`, a contraction outside the L0 primitive `matmul`. Call "
+    "`backend.matmul(a, b)`, or `np.{name}` in a plan builder (finding P5-06; Part II, §12.3)."
 )
 GEOMETRY_HOOK = (
     "uses the geometry hook `{name}` outside estel.wavelets and estel.data. Only the wavelet "
@@ -119,6 +169,17 @@ def _is_setattr_class(node: ast.Call) -> bool:
     return any(isinstance(arg, ast.Constant) and arg.value == "__class__" for arg in node.args)
 
 
+def _is_contraction(node: ast.Attribute) -> bool:
+    """``<receiver>.matmul`` (or another contraction) on a receiver other than NumPy and the
+    backend object."""
+    if node.attr not in CONTRACTIONS:
+        return False
+    receiver = node.value
+    if isinstance(receiver, ast.Name):
+        return receiver.id not in (*NUMPY_NAMES, *BACKEND_NAMES)
+    return not (isinstance(receiver, ast.Attribute) and receiver.attr in BACKEND_NAMES)
+
+
 def _flatten_targets(target: ast.expr) -> list[ast.expr]:
     if isinstance(target, ast.Tuple | ast.List):
         return [leaf for elt in target.elts for leaf in _flatten_targets(elt)]
@@ -128,10 +189,13 @@ def _flatten_targets(target: ast.expr) -> list[ast.expr]:
 
 
 class _Checker(ast.NodeVisitor):
-    def __init__(self, path: Path, functional: bool, geometry: bool = True) -> None:
+    def __init__(
+        self, path: Path, functional: bool, geometry: bool = True, contraction: bool = False
+    ) -> None:
         self.path = path
         self.functional = functional
         self.geometry = geometry
+        self.contraction = contraction
         self.violations: list[Violation] = []
 
     def _report(self, node: ast.AST, message: str) -> None:
@@ -163,7 +227,14 @@ class _Checker(ast.NodeVisitor):
             self._check_targets([node.target])
         self.generic_visit(node)
 
+    def visit_BinOp(self, node: ast.BinOp) -> None:
+        if self.contraction and isinstance(node.op, ast.MatMult):
+            self._report(node, CONTRACTION_OPERATOR)
+        self.generic_visit(node)
+
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        if self.contraction and isinstance(node.op, ast.MatMult):
+            self._report(node, CONTRACTION_OPERATOR)
         target = node.target
         if isinstance(target, ast.Attribute) and target.attr == "__class__":
             self._report(target, CLASS_ASSIGN)
@@ -184,7 +255,17 @@ class _Checker(ast.NodeVisitor):
         self._check_targets([i.optional_vars for i in node.items if i.optional_vars is not None])
         self.generic_visit(node)
 
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        module = "." * node.level + (node.module or "")
+        if self.contraction and module.split(".")[0] not in NUMPY_NAMES:
+            for alias in node.names:
+                if alias.name in CONTRACTIONS:
+                    self._report(node, CONTRACTION_IMPORT.format(name=alias.name, module=module))
+        self.generic_visit(node)
+
     def visit_Attribute(self, node: ast.Attribute) -> None:
+        if self.contraction and _is_contraction(node):
+            self._report(node, CONTRACTION_CALL.format(expr=ast.unparse(node), name=node.attr))
         if not self.geometry and node.attr in GEOMETRY_HOOKS:
             self._report(node, GEOMETRY_HOOK.format(name=node.attr))
         self.generic_visit(node)
@@ -239,6 +320,13 @@ def is_functional_layer(rel: Path) -> bool:
     return first in FUNCTIONAL_LAYERS or (len(rel.parts) == 1 and rel.stem in FUNCTIONAL_LAYERS)
 
 
+def is_contraction_layer(rel: Path) -> bool:
+    """Whether ``rel`` (relative to ``src/estel``) belongs to L1 or L2, ``spectra`` included,
+    where contractions go through the L0 primitive ``matmul``."""
+    first = rel.parts[0]
+    return first in CONTRACTION_LAYERS or (len(rel.parts) == 1 and rel.stem in CONTRACTION_LAYERS)
+
+
 def is_geometry_layer(rel: Path) -> bool:
     """Whether ``rel`` (relative to ``src/estel``) belongs to ``data`` or ``wavelets``, which
     may use the hooks of filtering and downsampling."""
@@ -246,16 +334,17 @@ def is_geometry_layer(rel: Path) -> bool:
 
 
 def check_source(
-    source: str, path: Path, functional: bool, geometry: bool = True
+    source: str, path: Path, functional: bool, geometry: bool = True, contraction: bool = False
 ) -> list[Violation]:
-    """Violations in one module; ``functional`` enables the L1/L2 in-place rules, and
-    ``geometry=False`` the rule on the hooks of filtering and downsampling."""
+    """Violations in one module; ``functional`` enables the L1/L2 in-place rules,
+    ``geometry=False`` the rule on the hooks of filtering and downsampling, and ``contraction``
+    the rule on contractions."""
     try:
         tree = ast.parse(source, filename=str(path))
     except SyntaxError as error:
         message = f"cannot be parsed ({error.msg}). Fix the syntax error first."
         return [Violation(path, error.lineno or 0, (error.offset or 1) - 1, message)]
-    checker = _Checker(path, functional, geometry)
+    checker = _Checker(path, functional, geometry, contraction)
     checker.visit(tree)
     return sorted(checker.violations, key=lambda v: (v.line, v.col))
 
@@ -272,6 +361,7 @@ def check(root: Path) -> tuple[list[Violation], int]:
             path.relative_to(root),
             is_functional_layer(rel),
             is_geometry_layer(rel),
+            is_contraction_layer(rel),
         )
     return violations, len(files)
 

@@ -222,7 +222,7 @@ def log_gaussian_bins_2d(
     log_k = np.log(np.where(ks > 0, ks, 1.0))
     windows = np.exp(-((log_k[None, :] - log_centers[:, None]) ** 2) / (2.0 * widths[:, None] ** 2))
     windows[:, 0] = 0.0
-    norm = windows @ n_modes
+    norm = np.matmul(windows, n_modes)
 
     return SpectrumBins2D(
         spatial_shape=(n1, n2),
@@ -249,7 +249,7 @@ def _borders_2d(windows: NDArray[np.float64], n_max: int) -> NDArray[np.int64]:
     √W_b (OP-96)."""
     grid = np.arange(n_max + 1, dtype=np.float64)
     kernel = bessel_j0(math.pi * np.outer(grid, grid) / n_max)  # [rho, k]
-    g = (math.pi / (2.0 * n_max**2)) * (windows * grid[None, :]) @ kernel.T  # (n_b, rho)
+    g = np.matmul((math.pi / (2.0 * n_max**2)) * (windows * grid[None, :]), kernel.T)  # (n_b, rho)
     energy = 2.0 * math.pi * grid[None, :] * g**2
     steps = 0.5 * (energy[:, 1:] + energy[:, :-1])
     cumulative = np.concatenate([np.zeros((windows.shape[0], 1)), np.cumsum(steps, axis=1)], axis=1)

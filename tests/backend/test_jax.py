@@ -1,7 +1,8 @@
 """What the conformance suite cannot say without naming JAX (task T1.3, issue #10).
 
 The backend-neutral checks are in ``test_conformance.py``; these pin the JAX choices: ``jit``
-is ``jax.jit`` and every primitive traces under it (Part I, §3.1); 64-bit dtypes need JAX's
+is ``jax.jit`` and every primitive traces under it (Part I, §3.1); every contraction of the
+statistics runs at ``Precision.HIGHEST`` (finding P5-06); 64-bit dtypes need JAX's
 64-bit mode, which the backend never switches itself; keys work for every seed, whatever the
 64-bit mode; ``register_pytree`` registers with ``jax.tree_util``, so that ``jax.vmap`` maps
 over the children (task T2.9).
@@ -12,12 +13,14 @@ Collected only when ``ESTEL_TEST_BACKEND=jax``, which switches the 64-bit mode o
 from __future__ import annotations
 
 import sys
+import warnings
 from typing import Any
 
 import jax
 import numpy as np
 import pytest
 
+import estel
 from estel.backend._protocol import Backend, DType
 from estel.backend.jax._primitives import JaxBackend, _backends_started
 from tests.backend.test_conformance import (
@@ -183,3 +186,82 @@ class TestRegisterPytree:
         assert type(out) is pair
         assert out.label == "label"
         assert_close(backend, out.a, a * b[:, None], dtype)
+
+
+# ------------------------------------------------------------------ precision of contractions
+
+
+def _dot_generals(jaxpr: Any) -> list[Any]:
+    """The ``dot_general`` equations of ``jaxpr`` and of every jaxpr nested in it."""
+    found = []
+    for eqn in jaxpr.eqns:
+        if eqn.primitive.name == "dot_general":
+            found.append(eqn)
+        for param in eqn.params.values():
+            for sub in param if isinstance(param, tuple | list) else (param,):
+                inner = getattr(sub, "jaxpr", sub)
+                if hasattr(inner, "eqns"):
+                    found += _dot_generals(inner)
+    return found
+
+
+def _small_operator(case: str) -> tuple[estel.Data, Any]:
+    field = np.random.default_rng(0).standard_normal
+    data: estel.Data
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # defaults of small configurations
+        if case == "2d-fft-spectrum":
+            data = estel.Data2D(field((16, 16)), pbc=True)
+            return data, estel.STOperator(data, 2, 4)
+        if case == "2d-masked-band-spectrum":
+            array = field((16, 16))
+            array[3:6, 4:7] = np.nan
+            data = estel.Data2D(array, pbc=False)
+            return data, estel.STOperator(data, 2, 4)
+        if case == "healpix":
+            data = estel.DataHealpix(field((12 * 4**2,)))
+            return data, estel.STOperator(data, 2)
+        blocks = [estel.Data2D, estel.Data1D]
+        data = estel.DataTensorProd(field((1, 1, 8, 8, 8)), blocks, pbc=[True, True])
+        return data, estel.STOperatorTensorProd(data, [2, 2], [4, 2])
+
+
+# The contraction each case must reach, by the shape of the output of its ``dot_general`` (JAX
+# drops the batch axes of length 1, here Nb = 1) and whether it is complex: the projection of the
+# fft estimator (Nb, n_pairs, n_b), the Gram form of the band estimators (n_b, Nc, Nc), the
+# HEALPix kernel of the second-layer convolution at the first level (Nb, n_arms · L · Nc,
+# L · Npix, 2), and the Gram products of the second layer (complex), so that a site dropped from
+# the primitive cannot hide behind the contractions of another (``gather_weighted``'s own
+# ``einsum`` on HEALPix).
+SITES: dict[str, list[tuple[tuple[int, ...], bool]]] = {
+    "2d-fft-spectrum": [((1, 1, 4), False), ((4, 8, 8), True)],
+    "2d-masked-band-spectrum": [((4, 1, 1), False), ((4, 4, 4), True)],
+    "healpix": [((1, 4, 768, 2), False), ((4, 8, 8), True)],
+    "tensor-prod": [((8, 32, 32), True)],
+}
+
+
+@pytest.mark.parametrize("case", sorted(SITES))
+def test_every_contraction_runs_at_the_highest_precision(case: str) -> None:
+    """Every ``dot_general`` of the statistics and of their gradient carries
+    ``Precision.HIGHEST``, so that no contraction runs in bfloat16 or TF32 passes on an
+    accelerator: L1 and L2 contract only through the primitive ``matmul`` (finding P5-06). Each
+    case first finds the contractions of its sites (``SITES``): the Gram products of the second
+    layer, the HEALPix kernel, and the spectrum's projection and Gram form."""
+    data, operator = _small_operator(case)
+
+    def loss(x: Any) -> Any:
+        return jax.numpy.sum(operator.apply(data.with_array(x)).to_vector() ** 2)
+
+    dots = _dot_generals(jax.make_jaxpr(jax.value_and_grad(loss))(data.array).jaxpr)
+    outputs = [eqn.outvars[0].aval for eqn in dots]
+    found = {(tuple(a.shape), bool(np.issubdtype(a.dtype, np.complexfloating))) for a in outputs}
+    missing = [site for site in SITES[case] if site not in found]
+    assert not missing, (
+        f"{case}: contractions not traced, (shape, complex): {missing}. Either the case no longer "
+        "reaches its site, or the site no longer calls backend.matmul: update SITES or "
+        "_small_operator, or route the site through the primitive."
+    )
+    highest = (jax.lax.Precision.HIGHEST, jax.lax.Precision.HIGHEST)
+    loose = [str(eqn) for eqn in dots if eqn.params["precision"] != highest]
+    assert not loose, f"{case}: contractions below the highest precision: {loose[:3]}"

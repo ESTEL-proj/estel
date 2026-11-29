@@ -432,7 +432,7 @@ def _stencil_rows(backend: Any, x: Any, tables: ConvTablesHealpix, pixels: slice
         xp.reshape(weight, (n_l * n, q, m)),
         batch_rows=_STENCIL_BATCH_ROWS,
     )  # (..., L · n, Q)
-    y = xp.matmul(z, tables.kernel)  # (..., L · n, 2)
+    y = backend.matmul(z, tables.kernel)  # (..., L · n, 2)
     return xp.reshape(y, (*tuple(int(s) for s in y.shape[:-2]), n_l, n, 2))
 
 

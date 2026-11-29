@@ -137,11 +137,12 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     slice per block would fill it once per block. In double precision, and on a backend without
     double precision (JAX in its 32-bit mode), it is one product.
     """
-    xp = _backend(a).xp
+    backend = _backend(a)
+    xp = backend.xp
     other = a if b is None else b
 
     def product(x: Any, y: Any) -> Any:
-        return xp.matmul(x, xp.conj(xp.matrix_transpose(y)))
+        return backend.matmul(x, xp.conj(xp.matrix_transpose(y)))
 
     wide = xp.result_type(xp.complex128)  # complex64 on JAX in its 32-bit mode
     n = int(a.shape[-1])
