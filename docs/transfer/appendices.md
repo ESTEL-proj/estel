@@ -23,8 +23,8 @@
 | pbc | Periodic boundary conditions: whether a domain wraps around |
 | NaN mask | The set of missing pixels, handled as weights |
 | Channel | One of the Nc fields analysed together, the second axis of the data (Nb, Nc, …); `cross_matrix` selects the pairs of channels (M-DATA-2D, M-CHAN) |
-| Orientation | One of the L directions of the wavelets, ℓ = 0 … L−1, covering [0, π) (M-NOT, M-WAV-2D) |
-| HEALPix | The pixelisation of the sphere into 12 `nside`² pixels of equal area, in NESTED order (M-DATA-HEALPIX) |
+| Orientation | One of the L directions of the 2D wavelets, θ\_ℓ = πℓ/L + π/2, ℓ = 0 … L−1, in [π/2, 3π/2): STL's convention (M-WAV-2D, OP-22) |
+| HEALPix | The pixelisation of the sphere into 12 · nside² pixels of equal area, nside = 2^depth, in NESTED order; ESTEL's argument is `depth` (M-DATA-HEALPIX) |
 | Power spectrum (PS) | The energy of a 2D field in radial bins of frequency, for each pair of channels (M-PS-2D) |
 | Standardisation | Each map centred and scaled by its masked mean and standard deviation before the transform, on by default in ESTEL (M-STD) |
 | Normalisation, reference | The statistics divided by scales taken from a reference, the auto S2 and the auto spectra of each channel: of the statistics themselves with `norm="self"`, stored or passed with `norm="ref"`, none with `norm="none"` (M-NORM) |

@@ -53,7 +53,7 @@ Something found during step 1 that belongs to a later step (2a, 2b or 3) becomes
 
 ## Queue
 
-17 entries: 17 need a human, 0 can be treated.
+18 entries: 18 need a human, 0 can be treated.
 
 ### Needs a human
 
@@ -70,6 +70,7 @@ Something found during step 1 that belongs to a later step (2a, 2b or 3) becomes
 | [LF77](LF77.md) | Syntheses that need a second operator: size, periodicity | — | whether the second operator of a synthesis whose running field differs from its target in what the plan fixes (its size, its periodicity) is a problem: its build time and memory, the reference passed from one to the other; if it is, how one operator could serve several sizes or periodicities | Structure |
 | [LF78](LF78.md) | A spectrum estimator without the leak of nan_mask | — | whether to replace the filling of `nan_mask` by an estimator that does not leak near the edges of a mask, and which one; whether it changes the default estimator of periodic data with missing pixels | Mathematical choice |
 | [LF79](LF79.md) | Every cross term normalised, without a diagonal entry | — | whether to compute the auto S2 and auto spectra that the normalisation needs when `cross_matrix` lacks their diagonal entry; the route: (A) auto chunks held in the layout and not returned, or (B) a second path carrying the auto quantities from the loop to the reference | Mathematical choice |
+| [LF80](LF80.md) | 2D wavelet orientations in [0, π) | — | whether to change the convention, after measuring which values change | Mathematical choice |
 | [W5](W5.md) | Notation of the maths tab harmonised | — | for each remark R-N01 to R-N18 of issue #71 except R-N10: its recommendation, or another choice; the single table of symbols (R-N18) | Work that is not a feature |
 | [W6](W6.md) | Vocabulary of the code harmonised | — | for each remark R-V01 to R-V10 of issue #72: its recommendation, or another choice | Work that is not a feature |
 | [W7](W7.md) | Structure of maths.md and of the specification | — | for each remark R-S03, R-S04, R-S06 and R-S09 of issue #73: its recommendation, or another choice; whether the remarks apply to the transfer document, archived after 1.0.0, or to `docs/maths.md` and the reference document only | Work that is not a feature |
