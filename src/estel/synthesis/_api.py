@@ -71,7 +71,7 @@ _SAME_RUN = (
 
 
 class SynthesisResult:
-    """The result of ``synthesize_from_maps`` or ``synthesize_from_stats`` (Part II, §12.9).
+    """The result of ``synthesize_from_maps`` or ``synthesize_from_stats``.
 
     Read :attr:`field`, the synthesised fields; :attr:`losses`, the loss after each iteration;
     :attr:`n_iter` and :attr:`n_evals`, the iterations and the evaluations of the loss, which
@@ -221,13 +221,12 @@ def synthesize_from_maps(
         The iterations of L-BFGS of the whole run, those before ``resume_from`` included; the
         evaluations of the loss are capped at ⌊5 x ``max_iter`` / 4⌋ (M-SYN-LBFGS, OP-74).
     history_size : int
-        The correction pairs L-BFGS keeps: 50 by default (M-SYN-LBFGS; decision of the
-        maintainer on #28).
+        The correction pairs L-BFGS keeps: 50 by default (M-SYN-LBFGS).
     lr : float
         The step size of L-BFGS: 1.0 by default (M-SYN-LBFGS).
     seed : int
-        The seed of the Gaussian start (Part I, §3.1, rule 5). ESTEL has no global seed
-        (OP-55).
+        The seed of the Gaussian start, 0 by default: every random draw of ESTEL takes an
+        explicit seed, and ESTEL has no global seed (OP-55).
     st_kwargs : mapping or None
         Options of the scattering operators: ``J`` only, by default the smaller of the default
         J of the target and of the synthesised fields (max(1, depth - 1) on HEALPix data,

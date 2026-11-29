@@ -184,6 +184,9 @@
     "estel.SynthesisResult.n_iter": {
       "kind": "property"
     },
+    "estel.__version__": {
+      "kind": "constant"
+    },
     "estel.functional.scattering": {
       "kind": "function",
       "signature": "(data: Data, plan: STPlan, filters: STFilters, ref: STStatistics | None=None, *, norm: str='self', ref_batch_mean: bool=False) -> STStatistics"

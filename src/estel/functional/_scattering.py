@@ -60,7 +60,7 @@ def scattering(
     behind ``STOperator.apply`` and ``STOperatorTensorProd.apply``, one function for both.
 
     ``STPlan`` and ``STFilters`` are the types of the plan and filters of either operator: those
-    of a tensor product are their subclasses (task T3.2).
+    of a tensor product are their subclasses.
 
     Parameters
     ----------
