@@ -197,7 +197,8 @@ def test_construction_errors_say_what_to_do(
     ``norm`` and ``n_bins`` are in ``tests/scattering/`` and ``tests/statistics/``."""
     example = data()
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13 on 8 x 8: tested with the plan
+        # The scattering warnings of the 8 x 8 cases, OP-3 and OP-13: tested with the plan.
+        warnings.filterwarnings("ignore", r".*\bOP-(3|13)\b", UserWarning)
         if error is None:
             _operator(example, **options)
             return
