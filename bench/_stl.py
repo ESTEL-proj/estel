@@ -7,8 +7,10 @@ Runs in the parity container, with the interpreter of the `master` environment
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.metadata
+import io
 import subprocess
 import time
 from collections.abc import Callable
@@ -72,12 +74,18 @@ class Run:
             # finite values at the missing pixels, which are not read.
             options["mask_full_res"] = self._data_cls(array=torch.from_numpy(inputs.mask))
         self.data = self._data_cls(array=self._field, pbc=case.pbc)
+        # The default path of ESTEL (P2B-04) in STL's terms: the spectrum, the standardisation
+        # (off by default in STL, on in ESTEL: maths.md OP-120) and store_ref, ESTEL's
+        # norm="self"; the other cases run without them, with STL's vanilla, ESTEL's "none".
+        self._norm = "store_ref" if case.defaults else "vanilla"
+        self._standardize = case.defaults
+        self._families = FAMILIES + (("PS",) if case.defaults else ())
         start = time.perf_counter()
         self.operator = self.data.get_ST_op(
             J=case.J,
             L=case.L,
-            norm="vanilla",
-            compute_PS=False,
+            norm=self._norm,
+            compute_PS=case.defaults,
             downsample_nan_weight_threshold=NAN_THRESHOLD,
             # As STL's syntheses pass it: the coarse pixels declared invalid keep their value
             # instead of NaN, so the gradient stays finite; the statistics do not change, since
@@ -89,7 +97,16 @@ class Run:
         if built is not None:
             built()
         target_data = self._data_cls(array=torch.from_numpy(inputs.target_field), pbc=case.pbc)
-        self._target = self._vector(self.operator.apply(target_data)).detach()
+        self._target = self._vector(self._apply(target_data)).detach()
+
+    def _apply(self, data: Any) -> Any:
+        """``ST_Operator.apply`` with the normalisation and the standardisation of the case.
+        With store_ref STL prints a message at each call, when it replaces its reference:
+        not shown."""
+        if self._norm == "vanilla":
+            return self.operator.apply(data)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self.operator.apply(data, norm=self._norm, standardize=self._standardize)
 
     @staticmethod
     def _vector(statistics: Any) -> Any:
@@ -98,12 +115,12 @@ class Run:
 
     def forward(self) -> Any:
         """``ST_Operator.apply`` on the field: the statistics."""
-        return self.operator.apply(self.data)
+        return self._apply(self.data)
 
     def gradient(self) -> Any:
         """The loss ``||to_flatten(S(x)) - t||²`` and its gradient with respect to the field."""
         field = self._field.clone().requires_grad_()
-        statistics = self.operator.apply(self._data_cls(array=field, pbc=self._pbc))
+        statistics = self._apply(self._data_cls(array=field, pbc=self._pbc))
         loss = ((self._vector(statistics) - self._target) ** 2).sum()
         loss.backward()
         return loss.detach(), field.grad
@@ -111,7 +128,7 @@ class Run:
     def arrays(self, statistics: Any, loss_and_gradient: Any) -> dict[str, NDArray[Any]]:
         """The results of the two calls as NumPy arrays: each family, the flat vector, the loss
         and its gradient."""
-        out = {family: getattr(statistics, family).detach().numpy() for family in FAMILIES}
+        out = {family: getattr(statistics, family).detach().numpy() for family in self._families}
         out["vector"] = self._vector(statistics).detach().numpy()
         loss, gradient = loss_and_gradient
         out["loss"] = np.asarray(loss.numpy())

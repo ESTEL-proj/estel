@@ -31,8 +31,8 @@ def configure(backend: str, dtype: str, device: str, threads: int) -> dict[str, 
         return {"torch": torch.__version__}
     import jax
 
-    # JAX's CPU thread pool has no setting of its own: the measured times on JAX are not yet at a
-    # fixed number of threads. Measuring JAX (compile time, jit, threads) is T2.13's.
+    # JAX's CPU thread pool has no setting of its own: the times measured on JAX are not at a
+    # fixed number of threads.
     return {"jax": jax.__version__}
 
 
@@ -72,6 +72,9 @@ class Run:
                 self.operator = estel.STOperatorTensorProd(
                     self.data, list(J), list(L), standardize=False
                 )
+            elif case.defaults:
+                # The default path (P2B-04): the power spectrum and the standardisation on.
+                self.operator = estel.STOperator(self.data, J, L)
             else:
                 self.operator = estel.STOperator(
                     self.data, J, L, standardize=False, compute_PS=False
@@ -79,24 +82,38 @@ class Run:
             self.build_seconds = time.perf_counter() - start
         if built is not None:
             built()
+        self._norm = "self" if case.defaults else "none"
+        self._families = FAMILIES + (("PS",) if case.defaults else ())
         target_data = _data(inputs, inputs.target_field)
         # The first call of the operator: on JAX it compiles the loop (task T2.13).
         start = time.perf_counter()
-        first = self._done(self.operator.apply(target_data, norm="none"))
+        first = self._done(self._apply(target_data))
         self.first_apply_seconds = time.perf_counter() - start
         target = self._backend.stop_gradient(first.to_vector())
         xp = self._backend.xp
-        operator, data = self.operator, self.data
+        apply, data = self._apply, self.data
 
         def loss(array: Any) -> Any:
-            vector = operator.apply(data.with_array(array), norm="none").to_vector()
+            vector = apply(data.with_array(array)).to_vector()
             return xp.sum((vector - target) ** 2)
 
         self._value_and_grad = self._backend.value_and_grad(loss)
 
+    def _apply(self, data: estel.Data) -> Any:
+        """``STOperator.apply`` with the normalisation of the case. With ``norm="self"`` each
+        call after the first replaces the reference the operator holds, with a warning (maths.md
+        M-NORM): expected here, so not shown."""
+        if self._norm == "none":
+            return self.operator.apply(data, norm="none")
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore", message="STOperator.apply: norm=", category=UserWarning
+            )
+            return self.operator.apply(data, norm=self._norm)
+
     def forward(self) -> Any:
         """``STOperator.apply`` on the field: the statistics."""
-        return self._done(self.operator.apply(self.data, norm="none"))
+        return self._done(self._apply(self.data))
 
     def gradient(self) -> Any:
         """The loss ``||to_vector(S(x)) - t||²`` and its gradient with respect to the field."""
@@ -114,7 +131,7 @@ class Run:
         """The results of the two calls as NumPy arrays: each family in STL's full-grid shape,
         the flat vector, the loss and its gradient."""
         to_numpy = self._backend.to_numpy
-        out = {family: to_numpy(statistics.full_grid(family)) for family in FAMILIES}
+        out = {family: to_numpy(statistics.full_grid(family)) for family in self._families}
         out["vector"] = to_numpy(statistics.to_vector())
         loss, gradient = loss_and_gradient
         out["loss"] = np.asarray(to_numpy(loss))

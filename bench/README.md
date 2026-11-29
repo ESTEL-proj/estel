@@ -8,9 +8,9 @@ and this benchmark shows its gain.
 
 ## Cases
 
-[`cases.toml`](cases.toml) holds them. All are on CPU, in float32, one batch element, without
-power spectrum, without standardisation (`standardize=False`, as STL), `norm="none"`; the first
-four are 2D:
+[`cases.toml`](cases.toml) holds them. All are on CPU, in float32, one batch element; all but
+`2d-default-256` run without power spectrum, without standardisation (`standardize=False`, as
+STL), with `norm="none"`. The first four and `2d-default-256` are 2D:
 
 | Case | Field | J, L | Borders | Missing pixels |
 | --- | --- | --- | --- | --- |
@@ -20,6 +20,15 @@ four are 2D:
 | `planar-open` | 512 × 512, one channel | 7, 4 | non-periodic | none |
 | `tensor-prod-2d1d-64` | 2D+1D, 64 × 64 × 32, one channel (ESTEL only) | (4, 3), (4, 2) | periodic | none |
 | `healpix-masked-64` | HEALPix full sky, `nside` 64, 49,152 pixels, one channel (ESTEL only) | 5, 4 | none (full sky, `pbc = true`) | 10.0 %, five discs of radii 21° to 10° |
+| `2d-default-256` | 256 × 256, one channel, the default path of `STOperator` | 6, 4 | non-periodic | none |
+
+**The default path** (finding P2B-04 of the final review of step 1). A case with
+`defaults = true` runs `STOperator` with its defaults on 2D data, the power spectrum and the
+standardisation on, applied with `norm="self"`; STL runs the same, with `compute_PS=True`,
+`standardize=True` and `norm="store_ref"`, and the check against STL (and against `main`)
+compares the power spectrum `PS` as well. It is non-periodic, where the spectrum's estimator
+(`pbc_mask`) costs about a fifth of the forward pass at 256 × 256 and above, against under 1 %
+on a periodic field; the reasons for its size are in `cases.toml`.
 
 **Tensor products** (task T3.2, issue #23). A case with `blocks` (for example
 `blocks = ["2D", "1D"]`, `shape = [N, N, T]`) is a tensor product, with one `J`, `L` and `pbc` per
@@ -74,7 +83,8 @@ Times are wall times: one warm-up run, then the median of 5 runs; every run is k
 results. The number of threads is fixed (`threads` in `cases.toml`, 4) and recorded.
 
 STL runs the same cases and the same loss through its own functions ([`_stl.py`](_stl.py)):
-`ST_Operator.apply` with `norm="vanilla"`, `to_flatten(flatten_complex=True)`, `backward`. It
+`ST_Operator.apply` with `norm="vanilla"` (`norm="store_ref"` and `standardize=True` on the
+default path), `to_flatten(flatten_complex=True)`, `backward`. It
 computes in the dtype of its input, float32 here, and stores S1 to S4 in complex128.
 
 ## Environments

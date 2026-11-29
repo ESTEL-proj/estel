@@ -37,11 +37,12 @@ TINY = Case(
 )  # fmt: skip
 
 
-def test_cases_file_holds_the_six_cases() -> None:
+def test_cases_file_holds_the_seven_cases() -> None:
     settings, cases = load_cases()
     assert (settings.dtype, settings.device) == ("float32", "cpu")
     assert (settings.warmup, settings.repeats) == (1, 5)
     assert sorted(cases) == [
+        "2d-default-256",
         "healpix-masked-64",
         "planar-cross",
         "planar-masked",
@@ -74,7 +75,13 @@ def test_cases_file_holds_the_six_cases() -> None:
     assert sky.estel_only
     assert not sky.tensor_prod
     assert (sky.shape, sky.depth, sky.J, sky.L, sky.channels) == ((49152,), 6, 5, 4, 1)
-    two_d = ("planar-cross", "planar-masked", "planar-open", "planar-periodic")  # the 2D cases
+    # P2B-04: the default path of STOperator, non-periodic, checked against STL; the only case
+    # with defaults.
+    default = cases["2d-default-256"]
+    assert (default.shape, default.J, default.L, default.pbc) == ((256, 256), 6, 4, False)
+    assert input_mask(default) is None
+    assert [name for name, case in cases.items() if case.defaults] == ["2d-default-256"]
+    two_d = ("planar-cross", "planar-masked", "planar-open", "planar-periodic", "2d-default-256")
     assert not any(cases[name].estel_only for name in two_d)
 
 
@@ -182,12 +189,46 @@ def test_harness_measures_a_tiny_healpix_sky(
     assert not arrays["gradient"][..., inputs.mask].any()  # missing pixels are not read
 
 
+def test_harness_runs_the_default_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A case with ``defaults`` (P2B-04): STOperator's defaults on 2D data, ``norm="self"``; its
+    power spectrum is compared, and a run that lacks it is refused. ``defaults`` on a case that
+    STL does not run is refused when the cases are loaded."""
+    monkeypatch.setattr(_config, "_dtype", "float32")
+    case = Case(
+        name="tiny-default", shape=(32, 32), channels=1, J=2, L=4, pbc=False, seed=1,
+        target_seed=2, defaults=True,
+    )  # fmt: skip
+    path = tmp_path / "tiny-default.npz"
+    write_inputs(case, "float32", path)
+    measurements, arrays = measure("estel", read_inputs(path), warmup=1, repeats=1)
+    assert measurements["loss"] > 0
+    assert arrays["PS"].shape[:3] == (1, 1, 1)
+    assert np.isclose(arrays["var"], 1.0).all()  # norm="self": var / var_ref
+    check = check_against_stl("tiny-default", arrays, arrays, "float32")
+    assert check["gradient_relative_error"] == 0
+    wrong = {**arrays, "PS": arrays["PS"] * (1 + 1e-3)}
+    with pytest.raises(BenchError, match="ESTEL's PS differs from STL's"):
+        check_against_stl("tiny-default", wrong, arrays, "float32")
+    without = {name: value for name, value in arrays.items() if name != "PS"}
+    with pytest.raises(BenchError, match="one run holds the power spectrum"):
+        check_against_main("tiny-default", without, arrays, "float32")
+    cases = tmp_path / "cases.toml"
+    cases.write_text(
+        '[settings]\ndtype = "float32"\ndevice = "cpu"\nthreads = 1\nwarmup = 1\nrepeats = 1\n'
+        '[cases.sky]\ngeometry = "healpix"\nshape = [192]\nchannels = 1\nJ = 2\nL = 4\n'
+        "pbc = true\nseed = 1\ntarget_seed = 2\ndefaults = true\n"
+    )
+    with pytest.raises(ValueError, match="remove it from a tensor product or a HEALPix case"):
+        load_cases(cases)
+
+
 def test_earlier_cases_keep_their_digest(tmp_path: Path) -> None:
-    """The fields added to the cases with T3.2 and T5.7 stay out of the description of the
-    cases that do not use them, so the inputs of the earlier results keep their digest."""
+    """The fields added to the cases with T3.2, T5.7 and P2B-04 stay out of the description of
+    the cases that do not use them, so the inputs of the earlier results keep their digest."""
     digest = write_inputs(TINY, "float32", tmp_path / "tiny.npz")
     description = str(np.load(tmp_path / "tiny.npz")["description"])
-    assert not {"blocks", "geometry", "mask_discs"} & set(json.loads(description)["case"])
+    found = set(json.loads(description)["case"])
+    assert not {"blocks", "geometry", "mask_discs", "defaults"} & found
     assert read_inputs(tmp_path / "tiny.npz").digest == digest
 
 

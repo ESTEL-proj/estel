@@ -4,10 +4,12 @@
 # They judge the optimisations of step 1 (T2.12 to T2.15) before and after: changing a case makes
 # the earlier results of bench/results/ incomparable, so cases are added, not edited.
 #
-# Every case has one batch element, no power spectrum, standardize=False and norm="none", and
-# measures the forward pass, the forward pass with the gradient of a loss, and the peak resident
-# memory. The four 2D cases are measured against STL; a case with `blocks` is a tensor
-# product, with one J, L and pbc per block, measured on ESTEL only (task T3.2).
+# Every case has one batch element, and measures the forward pass, the forward pass with the
+# gradient of a loss, and the peak resident memory. Every case runs without power spectrum,
+# with standardize=False and norm="none", except a case with `defaults = true`, which runs the
+# default path of STOperator: the power spectrum and the standardisation on, norm="self". The
+# 2D cases are measured against STL; a case with `blocks` is a tensor product, with one J, L and
+# pbc per block, measured on ESTEL only (task T3.2).
 
 [settings]
 dtype = "float32"   # the default of ESTEL; STL follows the dtype of its input
@@ -93,3 +95,22 @@ target_seed = 11
 # draw.
 mask_seed = 12
 mask_discs = [21, 19, 16, 13, 10]
+
+[cases.2d-default-256]
+# Added with the final review of step 1 (finding P2B-04): the default path of STOperator on 2D
+# data, which no other case runs: the power spectrum on (its estimator chosen from pbc and the
+# mask, here pbc_mask), standardize=True, apply with norm="self"; STL computes the same, with
+# compute_PS=True, standardize=True and norm="store_ref". Non-periodic and without mask, where
+# the spectrum costs: on the forward pass it adds 6 % at 64 x 64 (J = 4), 8 % at 128 x 128
+# (J = 5), 23 % at 256 x 256 (J = 6) and 19 % at 512 x 512 (J = 7), against under 1 % at
+# 512 x 512 on a periodic field (PyTorch, one thread, medians of interleaved runs, final review
+# of 28 November 2026). 256 x 256 is the smallest size where it reaches its share at 512 x 512,
+# far above the noise floor of the comparison mode (about 2.5 %).
+shape = [256, 256]
+channels = 1
+J = 6
+L = 4
+pbc = false
+seed = 13
+target_seed = 14
+defaults = true
