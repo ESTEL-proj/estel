@@ -17,10 +17,15 @@ literal above 4:
 * a dictionary key ``"L"`` (``{"J": 2, "L": 8}``) or a TOML field ``L`` (``L = 8``);
 * an entry of a ``pytest.mark.parametrize`` over a name ``L``, alone or among other names.
 
+The name ``n_orientations``, the number of orientations in the tests of the banks, is read in
+each of these forms as ``L`` is (``n_orientations=8``, ``@pytest.mark.parametrize(
+"n_orientations", [1, 8])``).
+
 A list of integers, L per block of a tensor product (``L=[4, 2]``), is checked integer by
 integer: a 1D block cannot exceed 2, so the limit of the 2D blocks applies to all. The tool does
 not know the dimension, so a 1D L above 4 fails too; the library refuses it anyway. An L computed
-from a variable is not detected: the written rule covers it.
+from a variable, or passed as a positional argument (``bump_steerable_2d(8, 5)``), is not
+detected: the written rule covers it.
 
 A line that carries ``# allow-large-L: #<issue>`` passes. The marker without an issue number
 fails, wherever it is.
@@ -43,7 +48,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 
 MAX_L = 4
-NAME = "L"
+NAMES = ("L", "n_orientations")
+"""The names of the number of orientations, read in every form below."""
 
 PYTHON_DIRS = ("tests", "bench", "tools/stl_parity/cases")
 TOML_FILES = ("bench/cases.toml",)
@@ -51,9 +57,12 @@ TOML_FILES = ("bench/cases.toml",)
 MARKER_WORD = "allow-large-L"
 MARKER_RE = re.compile(r"#\s*allow-large-L:\s*#\d+\b")
 
-# A TOML field L (bare or quoted key, also inside an inline table) whose value is an integer or
-# a one-line list.
-TOML_FIELD_RE = re.compile(r"""(?:^|[{,])\s*(?:L|"L"|'L')\s*=\s*(\[[^\]]*\]|[+]?\d[\d_]*)""")
+# A TOML field L or n_orientations (bare or quoted key, also inside an inline table) whose value
+# is an integer or a one-line list.
+TOML_FIELD_RE = re.compile(
+    r"""(?:^|[{,])\s*(?P<name>L|n_orientations|"(?:L|n_orientations)"|'(?:L|n_orientations)')"""
+    r"""\s*=\s*(?P<value>\[[^\]]*\]|[+]?\d[\d_]*)"""
+)
 TOML_INT_RE = re.compile(r"[+]?\d[\d_]*")
 
 ADVICE = (
@@ -113,21 +122,22 @@ def _call_argument(call: ast.Call, position: int, keyword: str) -> ast.expr | No
     return next((k.value for k in call.keywords if k.arg == keyword), None)
 
 
-def _parametrize_values(call: ast.Call) -> list[ast.expr]:
-    """The values given to the name L by each entry of a parametrize."""
+def _parametrize_values(call: ast.Call) -> list[tuple[str, ast.expr]]:
+    """The values given to each name of NAMES by each entry of a parametrize, with that name."""
     names_node = _call_argument(call, 0, "argnames")
     entries = _call_argument(call, 1, "argvalues")
     names = _parametrize_names(names_node) if names_node is not None else None
-    if names is None or NAME not in names or not isinstance(entries, ast.List | ast.Tuple):
+    if names is None or not isinstance(entries, ast.List | ast.Tuple):
         return []
-    index, values = names.index(NAME), []
+    checked = [(index, name) for index, name in enumerate(names) if name in NAMES]
+    values: list[tuple[str, ast.expr]] = []
     for entry in entries.elts:
         fields: list[ast.expr]
         if isinstance(entry, ast.Call):
             # pytest.param(value, ..., id=...): its positional arguments are the entry.
             func = entry.func
-            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
-            if name != "param":
+            called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+            if called != "param":
                 continue
             fields = list(entry.args)
         elif len(names) == 1:
@@ -137,14 +147,14 @@ def _parametrize_values(call: ast.Call) -> list[ast.expr]:
         else:
             continue
         if len(fields) == len(names):
-            values.append(fields[index])
+            values += [(name, fields[index]) for index, name in checked]
     return values
 
 
-def _assigned_values(target: ast.expr, value: ast.expr) -> list[ast.expr]:
-    """The values an assignment ``target = value`` gives to the name L."""
+def _assigned_values(target: ast.expr, value: ast.expr) -> list[tuple[str, ast.expr]]:
+    """The values an assignment ``target = value`` gives to a name of NAMES, with that name."""
     if isinstance(target, ast.Name):
-        return [value] if target.id == NAME else []
+        return [(target.id, value)] if target.id in NAMES else []
     if (
         isinstance(target, ast.Tuple | ast.List)
         and isinstance(value, ast.Tuple | ast.List)
@@ -158,22 +168,26 @@ def _assigned_values(target: ast.expr, value: ast.expr) -> list[ast.expr]:
 
 
 def _python_candidates(tree: ast.AST) -> list[tuple[str, ast.expr]]:
-    """Each value given to L in ``tree``, with the form that gives it."""
+    """Each value given to a name of NAMES in ``tree``, with the form that gives it."""
     found: list[tuple[str, ast.expr]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                found += [("assignment L = {}", v) for v in _assigned_values(target, node.value)]
+                found += [
+                    (f"assignment {n} = {{}}", v) for n, v in _assigned_values(target, node.value)
+                ]
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            found += [("assignment L = {}", v) for v in _assigned_values(node.target, node.value)]
-        elif isinstance(node, ast.keyword) and node.arg == NAME:
-            found.append(("keyword argument L={}", node.value))
+            found += [
+                (f"assignment {n} = {{}}", v) for n, v in _assigned_values(node.target, node.value)
+            ]
+        elif isinstance(node, ast.keyword) and node.arg in NAMES:
+            found.append((f"keyword argument {node.arg}={{}}", node.value))
         elif isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values, strict=True):
-                if isinstance(key, ast.Constant) and key.value == NAME:
-                    found.append(('dictionary key "L": {}', value))
+                if isinstance(key, ast.Constant) and key.value in NAMES:
+                    found.append((f'dictionary key "{key.value}": {{}}', value))
         elif isinstance(node, ast.Call) and _is_parametrize(node):
-            found += [("parametrize entry L = {}", v) for v in _parametrize_values(node)]
+            found += [(f"parametrize entry {n} = {{}}", v) for n, v in _parametrize_values(node)]
     return found
 
 
@@ -239,9 +253,9 @@ def check_toml(source: str, rel: str) -> list[Hit]:
         if MARKER_RE.search(comment):
             continue
         for match in TOML_FIELD_RE.finditer(code):
-            value = match.group(1)
+            name, value = match.group("name").strip("\"'"), match.group("value")
             if any(int(v.replace("_", "")) > MAX_L for v in TOML_INT_RE.findall(value)):
-                hits.append(Hit(f"{rel}:{number}", f"TOML field L = {value}"))
+                hits.append(Hit(f"{rel}:{number}", f"TOML field {name} = {value}"))
     return hits
 
 

@@ -32,6 +32,12 @@ def test_repository_passes() -> None:
         pytest.param("J, L = 5, 4\nL: int = 4\nL = [4, 2]\n", id="assignments"),
         pytest.param("L = n_orientations\nJ, L = sizes\nop.L = 8\n", id="assigned-variable"),
         pytest.param("J, L = 5, 8  # allow-large-L: #133\n", id="assignment-marker"),
+        pytest.param("k = bump_steerable_2d(n_orientations=4, size=5)\n", id="n-orientations"),
+        pytest.param(
+            '@pytest.mark.parametrize("n_orientations", [1, 8, 16])  # allow-large-L: #133\n'
+            "def f(n_orientations): ...\n",
+            id="n-orientations-marker",
+        ),
     ],
 )
 def test_allowed_forms_pass(source: str) -> None:
@@ -78,12 +84,42 @@ def test_allowed_forms_pass(source: str) -> None:
             "keyword argument L=8",
             id="marker-without-issue",
         ),
+        pytest.param(
+            '@pytest.mark.parametrize("n_orientations", [1, 4, 8])\ndef f(n_orientations): ...\n',
+            1,
+            "parametrize entry n_orientations = 8",
+            id="n-orientations-param",
+        ),
+        pytest.param(
+            "k = bump_steerable_2d(n_orientations=16, size=5)\n",
+            1,
+            "keyword argument n_orientations=16",
+            id="n-orientations-keyword",
+        ),
+        pytest.param(
+            '@pytest.mark.parametrize(("L", "n_orientations"), [(4, 6)])\n'
+            "def f(L, n_orientations): ...\n",
+            1,
+            "parametrize entry n_orientations = 6",
+            id="both-names",
+        ),
     ],
 )
 def test_large_L_fails(source: str, line: int, found: str) -> None:  # noqa: N802
     hits = [h for h in check_python(source, "tests/t.py") if h.found != "allow-large-L"]
     assert [(h.where, h.found) for h in hits] == [(f"tests/t.py:{line}", found)]
     assert "allow-large-L: #<issue>" in hits[0].message()
+
+
+def test_every_name_of_a_parametrize_is_read() -> None:
+    source = (
+        '@pytest.mark.parametrize(("L", "n_orientations"), [(8, 6)])\n'
+        "def f(L, n_orientations): ...\n"
+    )
+    assert [(h.where, h.found) for h in check_python(source, "tests/t.py")] == [
+        ("tests/t.py:1", "parametrize entry L = 8"),
+        ("tests/t.py:1", "parametrize entry n_orientations = 6"),
+    ]
 
 
 def test_marker_without_issue_fails() -> None:
@@ -102,6 +138,11 @@ def test_marker_without_issue_fails() -> None:
         pytest.param('a = { "L" = 6 }\n', [("b.toml:1", "TOML field L = 6")], id="inline"),
         pytest.param("L = [4, 8]\n", [("b.toml:1", "TOML field L = [4, 8]")], id="per-block"),
         pytest.param("L = 8  # allow-large-L\n", [("b.toml:1", "allow-large-L")], id="no-issue"),
+        pytest.param(
+            "n_orientations = 8\n",
+            [("b.toml:1", "TOML field n_orientations = 8")],
+            id="n-orientations",
+        ),
     ],
 )
 def test_toml(source: str, hits: list[tuple[str, str]]) -> None:
