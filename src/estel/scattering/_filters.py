@@ -14,14 +14,17 @@ argument rather than baked in (Part I, §3.1, rules 4 and 7).
 ``STFilters`` is public as a name only (Part II, §12.6): users get it from an operator's
 ``filters`` and pass it to ``estel.functional.scattering``. It is the base class of the filters
 of each geometry: :class:`STFiltersSingleDomain`, whose fields are those of the private base class
-``_FilterFieldsSingleDomain``, and :class:`STFiltersTensorProd` (task T3.2). Each is a named tuple,
-so JAX takes it as a pytree whose leaves are the arrays.
+``_FilterFieldsSingleDomain``, and :class:`STFiltersTensorProd` (task T3.2). Each is a frozen
+dataclass registered as a pytree (:func:`_register_filters`) whose leaves are the arrays, in the
+order of its fields, and whose static part is the key of the plan it was built from
+(``STPlan._key``): ``estel.functional.scattering`` refuses filters built from another plan.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, NamedTuple
+from dataclasses import dataclass, field, fields
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -39,7 +42,8 @@ if TYPE_CHECKING:
     from ._plan import STPlanSingleDomain, STPlanTensorProd
 
 
-class _FilterFieldsSingleDomain(NamedTuple):
+@dataclass(frozen=True, eq=False)
+class _FilterFieldsSingleDomain:
     """The fields of :class:`STFilters`, internal to ESTEL."""
 
     wavelets: WaveletFilters
@@ -95,6 +99,8 @@ class STFilters:
     # them (STPlan._build_filters; issue #144).
 
     __slots__ = ()
+    _plan_key: tuple[Any, ...]
+    """The key of the plan the filters were built from (``STPlan._key``): static, never a leaf."""
 
     @property
     def _any_array(self) -> Any:
@@ -103,12 +109,13 @@ class STFilters:
         raise NotImplementedError
 
 
+@dataclass(frozen=True, eq=False)
 class STFiltersSingleDomain(_FilterFieldsSingleDomain, STFilters):
     """The :class:`STFilters` of single-domain data, 1D, 2D and HEALPix (``STOperator.filters``),
     built by :func:`build_filters_single_domain`; its fields are those of
-    ``_FilterFieldsSingleDomain``."""
+    ``_FilterFieldsSingleDomain``, and the key of its plan."""
 
-    __slots__ = ()
+    _plan_key: tuple[Any, ...] = field(kw_only=True, repr=False)
 
     @property
     def _any_array(self) -> Any:
@@ -174,13 +181,15 @@ def build_filters_single_domain(
         spectrum=None
         if plan.spectrum is None
         else build_spectrum_filters_2d(plan.spectrum, plan.mask, backend, dtype, device),
+        _plan_key=plan._key,
     )
 
 
 # ---------------------------------------------------------------------- tensor products
 
 
-class _FilterFieldsTensorProd(NamedTuple):
+@dataclass(frozen=True, eq=False)
+class _FilterFieldsTensorProd:
     """The fields of :class:`STFiltersTensorProd`, internal to ESTEL."""
 
     wavelets: tuple[WaveletFilters, ...]
@@ -204,14 +213,15 @@ class _FilterFieldsTensorProd(NamedTuple):
     """The tables of the packing of S4 into its floats (``statistics._layout.pack``)."""
 
 
+@dataclass(frozen=True, eq=False)
 class STFiltersTensorProd(_FilterFieldsTensorProd, STFilters):
     """The :class:`STFilters` of a tensor product (Part II, §12.6; task T3.2): what
     ``STOperatorTensorProd.filters`` gives. Backend arrays in the operator's dtype, built once
-    from the plan (:func:`build_filters_tensor_prod`); a named tuple, so that JAX takes it as a
-    pytree whose leaves are the arrays. Its tables grow with the chunks of the segments and
-    with the pixels of one block, never with the coefficients."""
+    from the plan (:func:`build_filters_tensor_prod`); a pytree whose leaves are the arrays and
+    whose static part is the key of its plan (:func:`_register_filters`). Its tables grow with
+    the chunks of the segments and with the pixels of one block, never with the coefficients."""
 
-    __slots__ = ()
+    _plan_key: tuple[Any, ...] = field(kw_only=True, repr=False)
 
     @property
     def _any_array(self) -> Any:
@@ -249,4 +259,27 @@ def build_filters_tensor_prod(
         s4_offsets={s.j3: index(corners[s.j3][1]) for s in second},
         s4_denominators={s.j3: real(s.s4_denominators) for s in second},
         s4_pack=(index(pack.within), index(pack.kinds), index(pack.starts)),
+        _plan_key=plan._key,
     )
+
+
+# ---------------------------------------------------------------------- pytrees
+
+
+def _register_filters(cls: type[STFiltersSingleDomain] | type[STFiltersTensorProd]) -> None:
+    """Register the filters ``cls`` as a pytree on every backend: its arrays the children, in
+    the order of its fields, the leaves of the named tuple it replaces; the key of its plan the
+    static part, compared, never traced."""
+    names = tuple(f.name for f in fields(cls) if f.name != "_plan_key")
+
+    def flatten(filters: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+        return tuple(getattr(filters, name) for name in names), filters._plan_key
+
+    def unflatten(aux: tuple[Any, ...], children: tuple[Any, ...]) -> Any:
+        return cls(*children, _plan_key=aux)
+
+    _registry.register_pytree(cls, flatten, unflatten)
+
+
+_register_filters(STFiltersSingleDomain)
+_register_filters(STFiltersTensorProd)

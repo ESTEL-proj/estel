@@ -615,6 +615,22 @@ def test_functional_scattering_is_apply(backend: Backend) -> None:
     )
 
 
+def test_functional_scattering_refuses_the_filters_of_another_plan() -> None:
+    """The filters keep the key of their plan: those of another operator of the same class, of
+    another J or another mask, raise a clear error before the loop, not a raw crash in it."""
+    data = Data2D(_field((1, 1, 16, 16)), pbc=True)
+    masks = np.zeros((2, 16, 16), dtype=bool)
+    masks[0, :2, :2] = masks[1, 8:10, 8:10] = True
+    masked = [Data2D(_field((1, 1, 16, 16)), mask=m, pbc=True) for m in masks]
+    cases = (
+        (data, _operator(data, 3).plan, _operator(data, 2).filters),
+        (masked[0], _operator(masked[0], 2).plan, _operator(masked[1], 2).filters),
+    )
+    for data_of_plan, plan, filters in cases:
+        with pytest.raises(ValueError, match="these filters were not built from this plan"):
+            estel.functional.scattering(data_of_plan, plan, filters)
+
+
 def test_plan_and_filters_are_opaque_and_static() -> None:
     data = Data2D(_field((1, 2, 16, 16)), pbc=True)
     first, second = _operator(data, 2), _operator(data, 2)
