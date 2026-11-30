@@ -153,6 +153,7 @@ These apply in `rust/`, whose local `AGENTS.md` repeats them:
   class of one geometry (rule 5); "geometry" names a node of the tree, tables are "tables" or
   "stencils", levels "levels" (rule 8). Rule 11: the tool refuses a literal message that names an internal
   object without the opening "an internal inconsistency of ESTEL: report it as a bug"; review checks
-  what it cannot see: names built at run time (`type(self).__name__`) or that read as English words, and
+  what it cannot see: names built at run time (`type(self).__name__`) or that read as English words,
+  messages it does not follow (a local variable, an exception a helper returns, `assert`), and
   that a message with the opening is really out of reach of the public API (a user's call reaching it
   gets public names and what to do instead).

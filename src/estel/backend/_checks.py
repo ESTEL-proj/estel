@@ -417,9 +417,8 @@ def register_pytree(cls: Any) -> None:
 
 def already_registered(cls: type, library: str) -> str:
     return (
-        "an internal inconsistency of ESTEL: report it as a bug, with the traceback, unless your "
-        "own code registered this class as a pytree. "
-        f"register_pytree: {cls.__module__}.{cls.__qualname__} is already registered as a "
-        f"pytree with {library}, and a registration cannot be undone. Register each class "
-        "once, at set-up: estel.backend._registry.register_pytree does it for every backend."
+        f"{cls.__module__}.{cls.__qualname__} is already registered as a pytree with {library}, "
+        "and a registration cannot be undone: ESTEL registers its classes itself when "
+        "estel.set_backend (or the first use of a backend) loads the backend. Remove your own "
+        "registration of this class."
     )

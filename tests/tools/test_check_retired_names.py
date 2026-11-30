@@ -688,6 +688,9 @@ def messages(body: str) -> dict[str, str]:
             'raise ValueError("call downsample(level=1) first.")', "downsample", id="call"
         ),
         pytest.param(
+            'raise ValueError("call plan.downsample(1) first.")', "downsample", id="qualified"
+        ),
+        pytest.param(
             "raise ValueError(WARNING.format(levels=x))", "WaveletPlanCartesian", id="format"
         ),
         pytest.param("raise ValueError(_phrase(x))", "build_levels", id="helper"),
@@ -723,6 +726,10 @@ def test_a_message_naming_an_internal_object_fails(tmp_path: Path, body: str, na
             messages('raise ValueError("the plan has one axis(es) per level.")'), id="words"
         ),
         pytest.param(messages('raise ValueError(f"{type(x).__name__} is wrong.")'), id="run-time"),
+        pytest.param(
+            messages('raise ValueError("convert it with np.downsample(x) first.")'),
+            id="another-package",
+        ),
         pytest.param(
             {
                 **messages('raise ValueError("x")'),

@@ -241,7 +241,8 @@ class Layout:
                     raise ValueError(
                         f"{grid.name}: a segment of the layout counts another number of floats "
                         "than its chunks hold. Statistics read by STStatistics.load come from a "
-                        "damaged file: save them again; otherwise report it as a bug of ESTEL."
+                        "damaged file: recompute them and save them again; otherwise report it as "
+                        "a bug of ESTEL."
                     )
                 offset += segment.n_floats
                 chunk = stop

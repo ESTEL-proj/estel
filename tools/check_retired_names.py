@@ -36,7 +36,7 @@ backticked names right after "STL's") and the phrase "vanilla ScatCov"; for a na
   as a bug, with …" (:func:`check_messages`). It reads string literals, the constant parts of
   f-strings, concatenations, module constants, ``.format`` and the functions that return a
   string; a name counts when it reads as an identifier (an underscore, two capitalised words or
-  capitals only) or as a call;
+  capitals only) or as a call (not one of another package, ``np.asarray(…)``);
 * rule 7: the closed lists below; nothing else is exempt;
 * rule 6, through the table ``tools/renamed_names.toml``: one row per name renamed because it
   broke the rule, with the task that renamed it. A violation with no row fails; a row done whose
@@ -47,10 +47,11 @@ backticked names right after "STL's") and the phrase "vanilla ScatCov"; for a na
 And the import contracts of ``pyproject.toml`` may lose no module: every module they name
 exists, or is in ``RESERVED_MODULES``.
 
-The meaning of a suffix, rules 4, 5 and 8, and what rule 11 asks beyond the text of a message
-(names built at run time, names that are English words, and whether a message that opens with
-the phrase is really out of reach of the public API) are left to review
-(``docs/agents/review_rules.md``, X11).
+The meaning of a suffix, rules 4, 5 and 8, and what rule 11 asks beyond the literal text of a
+message (names built at run time or that read as English words, messages the reader does not
+follow, listed in :func:`check_messages`, and whether a message that opens with the phrase is
+really out of reach of the public API) are left to review (``docs/agents/review_rules.md``,
+X11).
 
 Usage::
 
@@ -1219,8 +1220,9 @@ INTERNAL_PHRASE = "an internal inconsistency of ESTEL: report it as a bug, with"
 """The opening of a message that only an inconsistency of ESTEL can trigger (rule 11)."""
 MANIFEST = "api/manifest.json"
 IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# A name written as a call, ``downsample(level=…)``; not a plural marker, "axis(es)".
-CALLED_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\((?!e?s\))")
+# A name written as a call, with what qualifies it, ``backend.asarray(…)``, ``downsample(…)``;
+# not a plural marker, "axis(es)".
+CALLED_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*)\((?!e?s\))")
 SIGNATURE_PARAMETER_RE = re.compile(r"[(,]\s*\**([A-Za-z_]\w*)\s*[:=,)]")
 
 
@@ -1234,9 +1236,9 @@ def public_names(root: Path) -> set[str]:
     """Every word of the public names of ``api/manifest.json`` and of their signatures'
     parameters: what a message may name (rule 11)."""
     path = root / MANIFEST
+    found: set[str] = set()
     if not path.exists():
-        return {"estel"}
-    found = {"estel", "self", "cls"}
+        return found
     for name, entry in json.loads(path.read_text())["public"].items():
         found.update(name.split("."))
         found.update(SIGNATURE_PARAMETER_RE.findall(entry.get("signature", "")))
@@ -1294,8 +1296,12 @@ def check_messages(root: Path, modules: dict[str, ModuleInfo]) -> list[str]:
     the internal names are every definition and module of ``src/estel/`` that
     ``api/manifest.json`` does not list, and a message names one when it reads as an identifier
     (``_shaped``) or as a call. Left to review: names built at run time
-    (``type(self).__name__``), names that are English words, and whether a message that opens
-    with the phrase is really out of reach of the public API."""
+    (``type(self).__name__``); names that read as English words, single-word classes such as
+    ``Layout`` included; a message held in a local variable, passed as another argument than
+    the first, or raised as an exception a helper returns; ``assert`` messages; and whether a
+    message that opens with the phrase is really out of reach of the public API. Constants and
+    helpers are found by their bare name across ``src/estel/``. A call qualified by something
+    that is neither ESTEL nor one of its names (``np.asarray(…)``) is not ESTEL's."""
     public = public_names(root)
     internal: set[str] = set()
     for module, info in modules.items():
@@ -1324,7 +1330,11 @@ def check_messages(root: Path, modules: dict[str, ModuleInfo]) -> list[str]:
             if not message or message.startswith(INTERNAL_PHRASE):
                 continue
             named = {n for n in IDENTIFIER_RE.findall(message) if n in internal and _shaped(n)}
-            named |= {n for n in CALLED_RE.findall(message) if n in internal}
+            for called in CALLED_RE.findall(message):
+                *qualifier, name = called.split(".")
+                ours = not qualifier or qualifier[0] in internal | public | {"estel"}
+                if ours and name in internal:
+                    named.add(name)
             if named:
                 errors.append(
                     f"{info.rel}:{call.lineno}: rule 11 (Part I, §2.4.1): the message names "
