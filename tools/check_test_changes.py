@@ -4,12 +4,14 @@
 These are the usual ways an agent "fixes" a red test (risk F2, Part IV, §21; golden rule 2).
 Two checks, against the merge base of ``--base`` and ``HEAD``:
 
-* **The number of tests.** The tests of the full tier are collected (``pytest --collect-only``),
-  on PyTorch and on JAX, for the base and for the head; a test counts once, whatever the backends
-  it runs on. Fewer tests on the head fails. The base is read from git (``git archive``) into a
-  temporary directory and collected with its own ``src/``, in the environment of the head. When a
-  tree cannot be collected, the check is skipped with a note: a head that does not collect fails
-  the test jobs anyway.
+* **The number of tests.** The tests of the full tier are collected (``pytest --collect-only``)
+  for the base and for the head, on PyTorch and on JAX, each backend compared on its own: fewer
+  tests on the head, on either backend, fails. The base is read from git (``git archive``) into
+  a temporary directory and collected with its own ``src/``, in the environment of the head. A
+  base that cannot be collected (a PR that removes a dependency its tests import, say) fails too;
+  a head that cannot be collected is a note, since the test jobs fail on it anyway. The tests of
+  the base that the head no longer has are listed, even when their number holds (renamed,
+  replaced).
 * **New skips and xfails** in ``tests/``: every ``skip``, ``skipif``, ``xfail`` and
   ``importorskip`` of ``pytest``, ``pytest.mark`` or ``unittest``, marker or call, every use of a
   module-level name bound to one (``jax_only = pytest.mark.skipif(...)``), and every statement
@@ -18,7 +20,16 @@ Two checks, against the merge base of ``--base`` and ``HEAD``:
   on the base is new, and so is a changed reason.
 
 With the label ``test-change``, what would fail is printed as a note: the PR description then
-says why (a test of removed code, a merge of duplicates, a backend-only test).
+says why (a test of removed code, a merge of duplicates, a backend-only test). An agent asks a
+maintainer for the label; it does not set it itself.
+
+What the guards cannot see: a test replaced by another (the number holds; the replaced one is
+listed); a skip moved from one test to another, or an alias such as ``jax_only`` used once less
+in one module and once more in another (same key, same count); skips imported under another name
+(``from pytest import mark``), ``raise unittest.SkipTest``, an alias imported from another
+module; deselection outside ``tests/`` (``-k``, ``--deselect`` or ``--ignore`` in the
+``Makefile``); a test of the fast tier marked ``slow`` (it still runs in the full tier); an
+early ``return`` or a weakened assertion. Review reads for those.
 
 CI runs it on every pull request, in the job "make check" (``.github/workflows/tier0.yml``);
 locally, outside the sandbox of an agent (it starts pytest four times)::
@@ -53,8 +64,8 @@ SHOWN = 10  # test IDs listed in a message
 ADVICE = (
     "Never delete, skip or xfail a test to make CI pass (AGENTS.md, golden rule 2): fix the "
     "code or the test. If the change is intended (a test of removed code, a merge of "
-    "duplicates, a test that only one backend can run), say why in the PR description and add "
-    f"the label `{LABEL}` (Part I, §5.3)."
+    "duplicates, a test that only one backend can run), say why in the PR description and ask "
+    f"a maintainer for the label `{LABEL}` (Part I, §5.3)."
 )
 
 
@@ -78,11 +89,14 @@ def extract(root: Path, rev: str, dest: Path) -> None:
     """Write the tree of ``rev`` under ``dest``: the tests import more than ``src/`` (``tools/``,
     ``bench/``)."""
     archive = subprocess.run(
-        ["git", "archive", "--format=tar", rev],
-        cwd=root,
-        capture_output=True,
-        check=True,
+        ["git", "archive", "--format=tar", rev], cwd=root, capture_output=True, check=False
     )
+    if archive.returncode != 0:
+        raise SystemExit(
+            f"check_test_changes: `git archive {rev}` failed: "
+            f"{archive.stderr.decode(errors='replace').strip()}. Run the tool in a git checkout "
+            "that holds the base branch (CI checks out with fetch-depth: 0)."
+        )
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
         tar.extractall(dest, filter="data")
 
@@ -109,20 +123,14 @@ def collect(root: Path, backend: str) -> set[str] | None:
     return {line for line in lines[:end] if "::" in line}
 
 
-def _test_ids(roots: Iterable[Path]) -> list[set[str] | None]:
-    """The tests of each root, on every backend at once; None for a root that does not
-    collect on one of them."""
+def _test_ids(roots: Iterable[Path]) -> list[dict[str, set[str] | None]]:
+    """The tests of each root on each backend (None where pytest cannot collect them), the four
+    collections run side by side."""
     roots = list(roots)
     jobs = [(root, backend) for root in roots for backend in BACKENDS]
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        found = list(pool.map(lambda job: collect(*job), jobs))
-    ids: list[set[str] | None] = []
-    for index in range(len(roots)):
-        union: set[str] | None = set()
-        for part in found[index * len(BACKENDS) : (index + 1) * len(BACKENDS)]:
-            union = None if union is None or part is None else union | part
-        ids.append(union)
-    return ids
+        found = dict(zip(jobs, pool.map(lambda job: collect(*job), jobs), strict=True))
+    return [{backend: found[root, backend] for backend in BACKENDS} for root in roots]
 
 
 def _is_skip(node: ast.AST) -> bool:
@@ -148,7 +156,13 @@ def _sets_ignore(node: ast.AST) -> bool:
 
 def skips(source: str, path: str) -> dict[str, list[str]]:
     """The skips and xfails of one module, by source text, each with its ``path:line``s."""
-    tree = ast.parse(source, filename=path)
+    try:
+        tree = ast.parse(source, filename=path)
+    except SyntaxError as error:
+        raise SystemExit(
+            f"check_test_changes: {path} does not parse ({error.msg}, line {error.lineno}): "
+            "fix it first; `make check` shows the error."
+        ) from None
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     found: dict[str, list[str]] = defaultdict(list)
     aliases: set[str] = set()
@@ -193,16 +207,19 @@ def _report(report: Report, message: str, labelled: bool) -> None:
         report.errors.append(f"{message} {ADVICE}")
 
 
-def compare_counts(base: set[str], head: set[str], report: Report, labelled: bool) -> None:
-    if len(head) >= len(base):
-        return
+def compare_counts(
+    base: set[str], head: set[str], report: Report, labelled: bool, backend: str
+) -> None:
+    """Fewer tests on the head than on the base fails; the tests of the base the head no longer
+    has are listed either way."""
     gone = sorted(base - head)
     more = f" and {len(gone) - SHOWN} more" if len(gone) > SHOWN else ""
-    message = (
-        f"the number of tests drops from {len(base)} to {len(head)} (the full tier, PyTorch and "
-        f"JAX). Tests of the base no longer collected: {', '.join(gone[:SHOWN])}{more}."
-    )
-    _report(report, message, labelled)
+    listed = f"tests of the base no longer collected on {backend}: {', '.join(gone[:SHOWN])}{more}"
+    if len(head) < len(base):
+        message = f"the number of tests on {backend} drops from {len(base)} to {len(head)}"
+        _report(report, f"{message} (the full tier). The {listed}.", labelled)
+    elif gone:
+        report.notes.append(f"{len(gone)} {listed} (renamed or replaced: their number holds).")
 
 
 def compare_skips(
@@ -224,15 +241,27 @@ def check(root: Path, base: str, labels: set[str]) -> Report:
         extract(root, merge_base, base_root)
         compare_skips(skips_in(base_root), skips_in(root), report, labelled)
         base_ids, head_ids = _test_ids([base_root, root])
-    if base_ids is None or head_ids is None:
-        which = "the base" if base_ids is None else "the head"
-        report.notes.append(
-            f"pytest cannot collect the tests of {which}: the number of tests is not compared "
-            "(the test jobs show the errors)."
-        )
-    else:
-        compare_counts(base_ids, head_ids, report, labelled)
-        report.notes.insert(0, f"{len(head_ids)} tests on the head, {len(base_ids)} on the base")
+    for backend in BACKENDS:
+        before, after = base_ids[backend], head_ids[backend]
+        if after is None:
+            report.notes.append(
+                f"pytest cannot collect the tests of the head on {backend}: their number is not "
+                "compared (the test jobs show the errors)."
+            )
+        elif before is None:
+            _report(
+                report,
+                f"pytest cannot collect the tests of the base on {backend} in the environment of "
+                "the head, so their number cannot be compared: does the PR remove a dependency "
+                "that the base's tests import? Run `python -m pytest --collect-only` on the base "
+                "to see the error.",
+                labelled,
+            )
+        else:
+            report.notes.append(
+                f"{backend}: {len(after)} tests on the head, {len(before)} on the base"
+            )
+            compare_counts(before, after, report, labelled, backend)
     if labelled:
         report.notes.append(f"the label `{LABEL}` is set: the PR description says why.")
     return report

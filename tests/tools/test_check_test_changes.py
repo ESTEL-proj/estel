@@ -128,17 +128,19 @@ def test_compare_skips_with_the_label_is_a_note() -> None:
 )
 def test_compare_counts(base: set[str], head: set[str], fails: bool) -> None:
     report = Report()
-    compare_counts(base, head, report, labelled=False)
+    compare_counts(base, head, report, labelled=False, backend="jax")
     assert bool(report.errors) is fails
     if fails:
-        assert "drops from 2 to 1" in report.errors[0]
+        assert "on jax drops from 2 to 1" in report.errors[0]
         assert "t::b" in report.errors[0]
-        assert "golden rule 2" in report.errors[0]
+        assert "ask a maintainer" in report.errors[0]
+    gone = sorted(base - head)
+    assert bool(gone) is any("t::b" in line for line in report.errors + report.notes)
 
 
 def test_compare_counts_lists_the_first_tests_only() -> None:
     report = Report()
-    compare_counts({f"t::{i:02}" for i in range(SHOWN + 3)}, set(), report, labelled=True)
+    compare_counts({f"t::{i:02}" for i in range(SHOWN + 3)}, set(), report, True, "torch")
     assert not report.errors
     assert "and 3 more" in report.notes[0]
 
@@ -160,31 +162,45 @@ def repo(tmp_path: Path) -> Path:
 
 
 def _fake_collect(
-    repo: Path, head: set[str] | None, base: set[str] | None
+    repo: Path, head: set[str] | None, base: set[str] | None, on: str = "torch"
 ) -> Callable[[Path, str], set[str] | None]:
-    """``collect`` without pytest: the head's tests for ``repo``, the base's otherwise."""
+    """``collect`` without pytest: on the backend ``on``, the head's tests for ``repo`` and the
+    base's otherwise; on the other backend, the base's tests for both."""
 
     def fake(root: Path, backend: str) -> set[str] | None:
+        if backend != on:
+            return {"a"}
         return head if root == repo else base
 
     return fake
 
 
 @pytest.mark.parametrize(
-    ("change", "head_ids", "labels", "status", "said"),
+    ("change", "head_ids", "base_ids", "labels", "status", "said"),
     [
-        pytest.param({}, {"a"}, "", 0, "OK", id="nothing"),
+        pytest.param({}, {"a"}, {"a"}, "", 0, "OK", id="nothing"),
         pytest.param(
             {"tests/test_a.py": SKIPPED_A},
+            {"a"},
             {"a"},
             "",
             1,
             "new skip or xfail in tests/: `pytest.mark.skip(reason='r')` at tests/test_a.py:3",
             id="new-skip",
         ),
-        pytest.param({}, set(), "", 1, "drops from 1 to 0", id="fewer-tests"),
-        pytest.param({}, set(), f"full-ci,{LABEL}", 0, "drops from 1 to 0", id="labelled"),
-        pytest.param({}, None, "", 0, "cannot collect the tests of the head", id="no-collect"),
+        pytest.param({}, set(), {"a"}, "", 1, "on torch drops from 1 to 0", id="fewer-tests"),
+        pytest.param(
+            {}, set(), {"a"}, f"full-ci,{LABEL}", 0, "on torch drops from 1 to 0", id="labelled"
+        ),
+        pytest.param(
+            {}, None, {"a"}, "", 0, "cannot collect the tests of the head on torch", id="no-head"
+        ),
+        pytest.param(
+            {}, {"a"}, None, "", 1, "cannot collect the tests of the base on torch", id="no-base"
+        ),
+        pytest.param(
+            {}, {"a"}, None, LABEL, 0, "cannot collect the tests of the base", id="no-base-label"
+        ),
     ],
 )
 def test_main(
@@ -193,13 +209,14 @@ def test_main(
     capsys: pytest.CaptureFixture[str],
     change: dict[str, str],
     head_ids: set[str] | None,
+    base_ids: set[str] | None,
     labels: str,
     status: int,
     said: str,
 ) -> None:
     write(repo, change)
     git(repo, "commit", "-q", "--allow-empty", "-am", "change")
-    monkeypatch.setattr(check_test_changes, "collect", _fake_collect(repo, head_ids, {"a"}))
+    monkeypatch.setattr(check_test_changes, "collect", _fake_collect(repo, head_ids, base_ids))
     code = check_test_changes.main(["--base", "main", "--root", str(repo), "--labels", labels])
     out = capsys.readouterr()
     assert code == status, out.err
@@ -218,7 +235,18 @@ def test_main_reads_the_base_from_git(
     git(repo, "commit", "-q", "-m", "one more test")
     monkeypatch.setattr(check_test_changes, "collect", _fake_collect(repo, {"a", "b"}, {"a"}))
     assert check_test_changes.main(["--base", "main", "--root", str(repo)]) == 0
-    assert "2 tests on the head, 1 on the base" in capsys.readouterr().out
+    assert "torch: 2 tests on the head, 1 on the base" in capsys.readouterr().out
+
+
+def test_a_test_lost_on_one_backend_fails(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each backend is compared on its own: a test still collected on PyTorch but no longer on
+    JAX is one test less."""
+    git(repo, "commit", "-q", "--allow-empty", "-m", "change")
+    monkeypatch.setattr(check_test_changes, "collect", _fake_collect(repo, set(), {"a"}, "jax"))
+    assert check_test_changes.main(["--base", "main", "--root", str(repo)]) == 1
+    assert "on jax drops from 1 to 0" in capsys.readouterr().err
 
 
 def test_collect_lists_the_tests_of_a_tree(repo: Path) -> None:
@@ -234,6 +262,15 @@ def test_collect_lists_the_tests_of_a_tree(repo: Path) -> None:
         "tests/test_b.py::test_b[1]",
         "tests/test_b.py::test_b[2]",
     }
+
+
+def test_collect_imports_the_package_of_its_tree(repo: Path) -> None:
+    """The base is collected with its own ``src/`` first on the path."""
+    write(
+        repo,
+        {"src/onlyhere.py": "", "tests/test_b.py": "import onlyhere\n\n\ndef test_b(): pass\n"},
+    )
+    assert collect(repo, "torch") == {"tests/test_a.py::test_a", "tests/test_b.py::test_b"}
 
 
 def test_collect_says_when_it_cannot(repo: Path) -> None:
