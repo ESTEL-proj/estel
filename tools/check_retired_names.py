@@ -34,10 +34,8 @@ backticked names right after "STL's") and the phrase "vanilla ScatCov"; for a na
 * rule 6, through the table ``tools/renamed_names.toml``: one row per name renamed because it
   broke the rule, with the task that renamed it. A violation with no row fails; a row done whose
   old name still occurs fails, except a ``reintroduce`` row done, which lets the old name come
-  back with its new meaning, defined in the module the row names. The tool is strict since every
-  task of phase P7 is merged (T7.12): ``make check`` runs it with ``--strict``, which also fails
-  on a row not done. Without ``--strict``, a violation covered by a row not done is reported,
-  one line per task (``--report`` lists them).
+  back with its new meaning, defined in the module the row names; a row not done fails too
+  (strict since every task of phase P7 is merged, T7.12).
 
 And the import contracts of ``pyproject.toml`` may lose no module: every module they name
 exists, or is in ``RESERVED_MODULES``.
@@ -47,9 +45,7 @@ The meaning of a suffix, and rules 4, 5, 8 and 11, are left to review
 
 Usage::
 
-    python tools/check_retired_names.py --strict   # as make check: also fail on a row not done
-    python tools/check_retired_names.py            # report the rows not done, one line per task
-    python tools/check_retired_names.py --report   # also list every violation a row covers
+    python tools/check_retired_names.py   # as make check
 """
 
 from __future__ import annotations
@@ -211,7 +207,7 @@ HISTORY_DIRS = ("changes/", "bench/results/")
 STL_NAMES = frozenset(
     {
         # STL-Dev `2D+1D` at 8f51143: the modules of tensor products (docs/maths.md, its
-        # Source lines; imported by tools/stl_parity/cases/*_tp.py and smoke.py).
+        # Source lines; imported by tools/stl_parity/cases/*_tensor_prod.py and smoke.py).
         "Tensor_Product_Kernel_Torch",
         "ST_Operator_Tensor_Product",
         # STL-Dev `HealpixUpdate` at 90eb1a9: `ST_Operator.build_plan`, a method of its Python
@@ -1085,13 +1081,6 @@ def collect(
     return found, modules
 
 
-@dataclass
-class Outcome:
-    failures: list[str] = field(default_factory=list)
-    covered: dict[str, list[tuple[Row, Violation]]] = field(default_factory=dict)
-    pending: dict[str, int] = field(default_factory=dict)  # task -> rows not done
-
-
 def _file_aliases(rows: list[Row]) -> dict[str, set[str]]:
     """Each new path of a renamed, split or moved file, with its old paths."""
     aliases: dict[str, set[str]] = defaultdict(set)
@@ -1116,8 +1105,10 @@ def _module_path(module: str) -> str:
     return root + "/".join(parts) + ".py"
 
 
-def evaluate(violations: list[Violation], rows: list[Row], *, strict: bool = False) -> Outcome:
-    outcome = Outcome()
+def evaluate(violations: list[Violation], rows: list[Row]) -> list[str]:
+    """The failures of rule 6: a violation with no row, the old name of a row done, a row not
+    done."""
+    failures: list[str] = []
     by_old: dict[str, list[Row]] = defaultdict(list)
     by_bare: dict[str, list[Row]] = defaultdict(list)
     for row in rows:
@@ -1143,16 +1134,12 @@ def evaluate(violations: list[Violation], rows: list[Row], *, strict: bool = Fal
         rows_for = candidates(violation)
         reintroduced = [r for r in rows_for if r.kind == "reintroduce" and r.done]
         live = [r for r in rows_for if r.kind != "reintroduce" and not r.done]
-        if reintroduced and not live:
-            continue
-        if live:
-            row = live[0]
-            outcome.covered.setdefault(row.task, []).append((row, violation))
+        if live or reintroduced:  # a row not done fails below, once
             continue
         done = [r for r in rows_for if r.kind != "reintroduce" and r.done]
         if done:
             row = done[0]
-            outcome.failures.append(
+            failures.append(
                 f"{violation.where}: {violation.detail}. Its row is done ({row.task}: "
                 f"{row.old} -> {row.new}): the old name occurs again. Rename it as the row says"
                 + (
@@ -1162,23 +1149,19 @@ def evaluate(violations: list[Violation], rows: list[Row], *, strict: bool = Fal
                 )
             )
             continue
-        outcome.failures.append(
+        failures.append(
             f"{violation.where}: {violation.rule} (Part I, §2.4.1): {violation.detail}. "
             "Rename it by the rule; the rename needs a row, done, in its own pull request "
             f"in {TABLE}, so that the old name stays out (rule 6)."
         )
     for row in rows:
         if not row.done:
-            outcome.pending[row.task] = outcome.pending.get(row.task, 0) + 1
-    if strict:
-        for row in rows:
-            if not row.done:
-                outcome.failures.append(
-                    f"{TABLE}: the row {row.old} -> {row.new} ({row.task}) is not done: "
-                    "the tool is strict since every task of phase P7 is merged (T7.12). Do the "
-                    "rename the row names and set `done = true`."
-                )
-    return outcome
+            failures.append(
+                f"{TABLE}: the row {row.old} -> {row.new} ({row.task}) is not done: "
+                "the tool is strict since every task of phase P7 is merged (T7.12). Do the "
+                "rename the row names and set `done = true`."
+            )
+    return failures
 
 
 def check_done_rows(root: Path, rows: list[Row], files: list[str]) -> list[str]:
@@ -1428,8 +1411,7 @@ def _done_in_prose(
     return errors
 
 
-def run(root: Path, *, report: bool = False, strict: bool = False) -> tuple[int, list[str]]:
-    lines: list[str] = []
+def run(root: Path) -> tuple[int, list[str]]:
     errors = [f"check_retired_names: {hit.message()}" for hit in check(root)]
     rows, table_errors = load_table(root)
     errors += table_errors
@@ -1437,45 +1419,28 @@ def run(root: Path, *, report: bool = False, strict: bool = False) -> tuple[int,
     files = tracked_files(root)
     texts = read_texts(root, files)
     violations, modules = collect(root, texts)
-    outcome = evaluate(violations, rows, strict=strict)
-    errors += outcome.failures
+    failures = evaluate(violations, rows)
+    errors += failures
     errors += check_done_rows(root, rows, files)
-    reported = {line.split(": ", 1)[0] for line in outcome.failures}
+    reported = {line.split(": ", 1)[0] for line in failures}
     errors += [
         e
         for e in check_done_occurrences(rows, texts, modules)
         if e.split(": ", 1)[0] not in reported
     ]
-    for task in sorted(outcome.pending, key=lambda t: [int(n) for n in re.findall(r"\d+", t)]):
-        covered = outcome.covered.get(task, [])
-        lines.append(
-            f"check_retired_names: {task}: {outcome.pending[task]} rows to rename, "
-            f"{len(covered)} occurrences reported"
-        )
-        if report:
-            for row, violation in covered:
-                lines.append(f"  {violation.where}: {violation.detail} [{row.old} -> {row.new}]")
-    return (1 if errors else 0), errors + lines
+    return (1 if errors else 0), errors
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=REPO, help="repository root")
-    parser.add_argument("--report", action="store_true", help="list every reported violation")
-    parser.add_argument(
-        "--strict", action="store_true", help="also fail on a row not done (make check)"
-    )
     args = parser.parse_args(argv)
-    status, lines = run(args.root, report=args.report, strict=args.strict)
-    pending = re.compile(r"check_retired_names: \w+\.?\d*: \d+ rows to rename|  ")
-    errors = [line for line in lines if not pending.match(line)]
+    status, errors = run(args.root)
     for line in errors:
         print(
             line if line.startswith("check_retired_names") else f"check_retired_names: {line}",
             file=sys.stderr,
         )
-    for line in lines[len(errors) :]:
-        print(line)
     if status == 0:
         print(
             f"check_retired_names: OK, none of the {len(RETIRED)} retired names is used, and "

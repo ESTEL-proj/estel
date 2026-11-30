@@ -113,7 +113,7 @@ maths-ids:
 # of Part I, §2.4.1, through the table tools/renamed_names.toml (phase P7, T7.2), strict since
 # T7.12: a name that breaks it fails, as a row not done and the old name of a row done.
 retired-names:
-	$(RUN) python tools/check_retired_names.py --strict
+	$(RUN) python tools/check_retired_names.py
 
 # The docstrings of the public names (api/manifest.json) follow numpydoc: review rules D1 and
 # D12 (issue #190). The numpydoc codes checked are listed in the tool.

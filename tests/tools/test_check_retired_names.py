@@ -64,7 +64,7 @@ GOOD = {
 def test_repository_passes() -> None:
     """Slow: the tool reads every file of the repository (about 2 s); `make check-tools` runs it
     on every pull request anyway."""
-    result = run_tool("check_retired_names.py", "--root", str(REPO), "--strict")
+    result = run_tool("check_retired_names.py", "--root", str(REPO))
     assert result.returncode == 0, result.stderr
     assert "OK" in result.stdout
 
@@ -148,9 +148,9 @@ def repository(root: Path, files: Mapping[str, str | None]) -> None:
         subprocess.run(command, cwd=root, check=True, capture_output=True)
 
 
-def names(root: Path, files: Mapping[str, str | None], **options: bool) -> tuple[int, str]:
+def names(root: Path, files: Mapping[str, str | None]) -> tuple[int, str]:
     repository(root, {**BASE, **files})
-    status, lines = run(root, **options)
+    status, lines = run(root)
     return status, "\n".join(lines)
 
 
@@ -320,16 +320,6 @@ def test_allowed_names_pass(tmp_path: Path, files: dict[str, str]) -> None:
     assert status == 0, output
 
 
-def test_a_row_not_done_is_reported(tmp_path: Path) -> None:
-    files = {"src/estel/data/_cartesian.py": "def healpix_stencils():\n    pass\n"}
-    rows = table(row("estel.data._cartesian:healpix_stencils", "stencils_healpix", "T7.4"))
-    status, output = names(tmp_path, {**files, **rows})
-    assert status == 0, output
-    assert "T7.4: 1 rows to rename, 1 occurrences reported" in output
-    _, report = names(tmp_path, {**files, **rows}, report=True)
-    assert "src/estel/data/_cartesian.py:1" in report
-
-
 def test_a_row_done_fails_while_its_old_name_occurs(tmp_path: Path) -> None:
     files = {
         "src/estel/data/_cartesian.py": "def stencils_healpix():\n    pass\n",
@@ -363,22 +353,25 @@ def test_a_name_comes_back_only_after_its_rename_row_is_done(tmp_path: Path) -> 
     assert "before its rename row is done" in output
 
 
-def test_a_prose_row_follows_its_renamed_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("renamed", [True, False])
+def test_a_prose_row_follows_its_renamed_file(tmp_path: Path, renamed: bool) -> None:
+    """The row of a word in ``_planar.py`` covers it in ``_cartesian.py`` once the file's row
+    says so: the old word is then reported against that row, not as a word with no row."""
     files = {"src/estel/data/_cartesian.py": '"""Planar data."""\n'}
-    rows = table(
-        row("estel.data._planar", "estel.data._cartesian", "T7.4", done=True),
-        row("src/estel/data/_planar.py#planar", "by hand", "T7.11"),
-    )
-    status, output = names(tmp_path, {**files, **rows})
-    assert status == 0, output
-
-
-def test_strict_fails_while_a_row_is_not_done(tmp_path: Path) -> None:
-    rows = table(row("estel.data._healpix:x", "y"))
-    assert names(tmp_path, rows)[0] == 0
-    status, output = names(tmp_path, rows, strict=True)
+    prose = row("src/estel/data/_planar.py#planar", "by hand", "T7.11", done=True)
+    moved = row("estel.data._planar", "estel.data._cartesian", "T7.4", done=True)
+    status, output = names(tmp_path, {**files, **table(*([moved] if renamed else []), prose)})
     assert status == 1
-    assert "not done" in output
+    assert ("Its row is done (T7.11" in output) == renamed, output
+
+
+def test_a_row_not_done_fails(tmp_path: Path) -> None:
+    files = {"src/estel/data/_cartesian.py": "def healpix_stencils():\n    pass\n"}
+    rows = table(row("estel.data._cartesian:healpix_stencils", "stencils_healpix", "T7.4"))
+    status, output = names(tmp_path, {**files, **rows})
+    assert status == 1
+    assert "is not done" in output
+    assert output.count("healpix_stencils") == 1, output  # the row, once: not its occurrence
 
 
 @pytest.mark.parametrize(
@@ -412,7 +405,7 @@ def test_strict_fails_while_a_row_is_not_done(tmp_path: Path) -> None:
 def test_the_form_of_an_id_of_step2_is_checked_when_it_enters_maths(
     tmp_path: Path, files: dict[str, str], fails: bool
 ) -> None:
-    status, output = names(tmp_path, files, strict=True)
+    status, output = names(tmp_path, files)
     assert status == int(fails), output
     assert ("rule 9" in output) == fails
 
@@ -420,7 +413,7 @@ def test_the_form_of_an_id_of_step2_is_checked_when_it_enters_maths(
 @pytest.mark.parametrize(("task", "fails"), [("LF9", False), ("T8.1", False), ("later", True)])
 def test_a_later_rename_names_its_task_or_its_card(tmp_path: Path, task: str, fails: bool) -> None:
     rows = table(row("estel.data._cartesian:old_name", "new_name", task, done=True))
-    status, output = names(tmp_path, rows, strict=True)
+    status, output = names(tmp_path, rows)
     assert status == int(fails), output
 
 
