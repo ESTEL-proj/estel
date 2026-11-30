@@ -324,16 +324,20 @@ def _spectrum(module: ModuleType, case: Case) -> Built:
 
 
 def _scattering_tensor_prod(module: ModuleType, case: Case) -> Built:
-    """The vanilla statistics of tensor products (``scattering_tensor_prod``): one configuration
-    per configuration of the case and low-pass setting, ``<config>_st`` and ``<config>_none``;
-    ``<config>_none`` shares the field of ``<config>_st`` and its S3 and S4, which do not depend
-    on the low-pass filters (M-LP, "Checked")."""
+    """The vanilla statistics of tensor products (``scattering_tensor_prod``): ``<config>_st``,
+    with the default low-pass, for each configuration of the case kept, and ``<config>_none``,
+    without low-pass, for those of ``options["lowpass_none"]`` only; ``<config>_none`` shares the
+    field of ``<config>_st`` and its S3 and S4, which do not depend on the low-pass filters
+    (M-LP, "Checked")."""
     built = Built({}, module.PARAMETERS)
+    without_lowpass = case.options.get("lowpass_none", ())
     for name, config in _configs(module, case).items():
         geometry = module.CASES[config["case"]]
         field_ = module.case_field(geometry, config["Nb"], config["Nc"], config["seed"])
         built.inputs[f"{name}_field"] = field_
         for lowpass in config["lowpass"]:
+            if lowpass is None and name not in without_lowpass:
+                continue
             settings = {
                 "geometry": "tensor_prod",
                 "blocks": list(geometry["blocks"]),
@@ -436,10 +440,25 @@ CASES: dict[str, Case] = {
     "scattering_tensor_prod": Case(
         _scattering_tensor_prod,
         "tensor_prod",
-        ("A_st", "A_none", "B_st", "B_none", "C_st", "C_none", "D_st", "D_none", "E_st",
-         "E_none", "F_st", "F_none", "G_st", "G_none", "one_d_one_d_st", "one_d_one_d_none",
-         "single_2d_st", "single_2d_none", "single_1d_st", "single_1d_none",
-         "A_standardized_st", "A_cross_matrix_st"),
+        ("B_st", "C_st", "E_st", "F_st", "F_none", "one_d_one_d_st", "A_standardized_st"),
+        excluded={
+            # The size of the file: 1.5 MB at most for this case (the maintainer, 30 November
+            # 2026). The four largest configurations, 1.0 to 1.4 MB each, are left out.
+            "A": "1.3 MB; its geometry is kept by A_standardized, and two channels with every "
+            "pair and a batch of two by statistics_tensor_prod",
+            "D": "1.4 MB: three blocks (2D, 1D, 1D), the default J of each",
+            "G": "1.0 MB: a rectangular 2D block, open, J = 3 in each block",
+            "A_cross_matrix": "1.0 MB: a cross_matrix without diagonal on three channels "
+            "(OP-30), which the Cartesian references keep (scattering_2d, scattering_1d, "
+            "statistics_2d)",
+            "single_2d": "a single block equals the Cartesian geometry of its block, which has "
+            "its own references (Part I, §5.1, Invariances)",
+            "single_1d": "a single block equals the Cartesian geometry of its block, which has "
+            "its own references (Part I, §5.1, Invariances)",
+        },
+        # Without low-pass on F alone: its blocks have different J (2 and 3) and its 1D block 12
+        # samples, so the low-pass scale of each block sits at another place of J'.
+        options={"lowpass_none": ("F",)},
     ),
     "statistics_tensor_prod": Case(_statistics_tensor_prod, "tensor_prod", ("C", "C_batch_mean")),
     "statistics_healpix": Case(
