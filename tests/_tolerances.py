@@ -3,10 +3,11 @@ real dtype (Part I, §5.2; ``docs/agents/testing.md``, "Tolerances").
 
 ``tests/tolerances.toml`` (protected) is the one table: ``reference_tolerance`` gives the
 ``(rtol, atol)`` of the reference values per dtype, device class and family; ``ROUNDING`` the
-row of each dtype on CPU, which the tests against a float64 computation use with ``atol``
-relative to the largest value of the expected array; ``BACKENDS`` the row of PyTorch against
-JAX per dtype. ``PARITY_RTOL`` (``tests/parity/_compare.py``) is another table, the parity
-tolerances of Part II, §14.3, retired with STL parity after 1.0.0.
+row ``[rounding]`` of each dtype, which the tests against a float64 computation other than the
+reference values use with ``atol`` relative to the largest value of the expected array;
+``BACKENDS`` the row of PyTorch against JAX per dtype. ``PARITY_RTOL``
+(``tests/parity/_compare.py``) is another table, the parity tolerances of Part II, §14.3, retired
+with STL parity after 1.0.0.
 """
 
 from __future__ import annotations
@@ -56,10 +57,11 @@ def _pair(row: Any, where: str) -> tuple[float, float]:
 
 
 def _load() -> tuple[
-    dict[tuple[str, str, str | None], tuple[float, float]], dict[str, tuple[float, float]]
+    dict[tuple[str, str, str | None], tuple[float, float]],
+    dict[str, dict[str, tuple[float, float]]],
 ]:
     """The rows of ``[reference]``, keyed by (dtype, device, family or None for the row), and
-    those of ``[backends]``, keyed by dtype; every row checked."""
+    those of ``[backends]`` and ``[rounding]``, keyed by section and dtype; every row checked."""
     table = tomllib.loads(TABLE.read_text())
     reference: dict[tuple[str, str, str | None], tuple[float, float]] = {}
     for dtype in DTYPES:
@@ -75,21 +77,25 @@ def _load() -> tuple[
                         f"{TABLE.name}: [{where}.{key}] is not a family; use one of {FAMILIES}."
                     )
                 reference[dtype, device, key] = _pair(value, f"{where}.{key}")
-    backends = {
-        dtype: _pair(table.get("backends", {}).get(dtype), f"backends.{dtype}") for dtype in DTYPES
+    per_dtype = {
+        section: {
+            dtype: _pair(table.get(section, {}).get(dtype), f"{section}.{dtype}")
+            for dtype in DTYPES
+        }
+        for section in ("backends", "rounding")
     }
-    return reference, backends
+    return reference, per_dtype
 
 
-_REFERENCE, _BACKENDS = _load()
+_REFERENCE, _PER_DTYPE = _load()
 
-BACKENDS: dict[str, tuple[float, float]] = _BACKENDS
+BACKENDS: dict[str, tuple[float, float]] = _PER_DTYPE["backends"]
 """``(rtol, atol)`` of ``[backends.<dtype>]``: PyTorch against JAX, same dtype and device."""
 
-ROUNDING: dict[str, tuple[float, float]] = {
-    dtype: _REFERENCE[dtype, "cpu", None] for dtype in DTYPES
-}
-"""``(rtol, atol)`` of ``[reference.<dtype>.cpu]`` per dtype (Part I, §5.2)."""
+ROUNDING: dict[str, tuple[float, float]] = _PER_DTYPE["rounding"]
+"""``(rtol, atol)`` of ``[rounding.<dtype>]`` per dtype: the tests against a float64 computation
+other than the reference values, which keep the starting values of the CPU rows of Part I, §5.2
+(``docs/policy/TOLERANCES.md``)."""
 
 
 def reference_tolerance(dtype: str, device: str, family: str) -> tuple[float, float]:
