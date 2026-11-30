@@ -235,7 +235,8 @@ def synthesize_from_maps(
     checkpoint_every, checkpoint_dir
         Write a checkpoint to ``checkpoint_dir`` every ``checkpoint_every`` iterations, and at
         the end of the run: ``checkpoint_000010.npz`` after 10 iterations (maths.md §5.8).
-        Give both or neither.
+        Give both or neither. Give each synthesis its own directory: checkpoints are named by
+        iteration, so two syntheses writing to one directory overwrite each other's.
     resume_from : str, os.PathLike or None
         A checkpoint file: the run continues from it with the same trajectory, on the same
         device, up to ``max_iter`` iterations in all. The target and the settings must be those

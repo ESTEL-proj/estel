@@ -779,7 +779,7 @@ def test_save_and_load_round_trip(tmp_path: Path, dtype: str) -> None:
 def test_an_interrupted_save_leaves_the_file_as_it_was(
     target: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``save`` writes ``<path>.partial``, renamed onto ``path`` once complete (P2B-06): a
+    """``save`` writes a partial file, renamed onto ``path`` once complete (P2B-06): a
     write that fails midway leaves an earlier file whole and readable, creates no file at a new
     path, and removes its partial file."""
     data = Data1D(_field((1, 1, 32)), pbc=True)
@@ -801,6 +801,34 @@ def test_an_interrupted_save_leaves_the_file_as_it_was(
     np.testing.assert_array_equal(
         _numpy(STStatistics.load(path).to_vector()), _numpy(stats.to_vector())
     )
+
+
+def test_concurrent_saves_of_one_path_leave_a_whole_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second ``save`` to the same path, made while the first one writes its archive, has its
+    own partial file: both complete, the file loads whole, the last rename wins (the first
+    write, renamed last), and no partial file is left."""
+    data = Data1D(_field((1, 1, 32)), pbc=True)
+    outer = _operator(data, 2).apply(data)
+    inner = _operator(data, 2).apply(Data1D(_field((1, 1, 32), seed=1), pbc=True))
+    path = tmp_path / "stats.npz"
+    savez = np.savez
+    started: list[bool] = []
+
+    def interleaved(handle: Any, **members: Any) -> None:
+        if not started:
+            started.append(True)
+            inner.save(path)  # the second writer, while the first holds its partial file open
+        savez(handle, **members)
+
+    monkeypatch.setattr(np, "savez", interleaved)
+    outer.save(path)
+    monkeypatch.undo()
+    np.testing.assert_array_equal(
+        _numpy(STStatistics.load(path).to_vector()), _numpy(outer.to_vector())
+    )
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["stats.npz"]
 
 
 def test_a_save_into_a_missing_directory_names_it(tmp_path: Path) -> None:
