@@ -2,10 +2,10 @@
 
 The plans, the grids, the bins and the static metadata of data objects hold NumPy arrays that
 must never change once built: their hash and the compiled functions keyed on it would go stale.
-Every one of them is frozen by :func:`read_only` and keyed by :func:`digest`, and a static array
-that is part of the metadata of a pytree is wrapped in a :class:`StaticArray` (the mask of a
-``Data`` object, the ``cell_ids`` of HEALPix data). NumPy and the standard library only; bare: it
-serves every geometry.
+:func:`read_only` freezes such an array (some modules still set ``flags.writeable`` inline),
+:func:`digest` keys it, and :class:`StaticArray` wraps a static array that is part of the
+metadata of a pytree (the mask of a ``Data`` object, the ``cell_ids`` of HEALPix data). NumPy and
+the standard library only; bare: it serves every geometry.
 """
 
 from __future__ import annotations

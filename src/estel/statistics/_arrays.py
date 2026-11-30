@@ -1,5 +1,6 @@
 """Small helpers of the statistics on backend arrays (tasks T2.5, T2.15): static NumPy tables as
-backend constants, backends, devices and dtype names. Written on the L0 protocol."""
+backend constants, devices and dtype names. Written on the L0 protocol; the backend of an array
+is ``backend._registry.backend_object_of``."""
 
 from __future__ import annotations
 

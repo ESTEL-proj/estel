@@ -1,12 +1,13 @@
 """The checks shared by the banks and the tables of every geometry (Part I, §2.3.1; decision on
-#197).
+#197), and the one integer check of the arguments of ESTEL above ``estel.data``.
 
 NumPy only, run once when an operator is built (tag N of Part II, §12). A bare module: what it
-holds serves every single-domain geometry, Cartesian and HEALPix, and the blocks of tensor
-products. ``_operator.py``, ``_banks_cartesian.py``, ``_banks_healpix.py`` and the HEALPix
-modules import from it, and it imports nothing from ``estel``, so that the banks import it
-without a cycle.
+holds serves every geometry, single-domain data, Cartesian and HEALPix, and tensor products.
+The modules of ``estel.wavelets`` import from it, and so do ``estel.spectra``,
+``estel.statistics`` and ``estel.synthesis`` for :func:`_is_int`; it imports nothing from
+``estel``, so that the banks import it without a cycle.
 
+* :func:`_is_int`: an integer, Python or NumPy, and not a bool;
 * :func:`_check_n_orientations`: L, an integer ≥ 1, as STL accepts (Part II, §12.5);
 * :func:`_check_zero_sum`: every band-pass kernel sums to zero within rounding (Part III,
   §20.11, rule 3).
