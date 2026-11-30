@@ -1,0 +1,1 @@
+Notation of `docs/maths_step2.md`: a scale j and a level d told apart in M-GRAM, M-GRAD and M-STRIDE (R-N10), with no change to the mathematics; the file now opens with the protection banner, and Part I, §5.3 lists it among the files that carry one.
