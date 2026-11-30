@@ -1,0 +1,1 @@
+`tools/ci_scope.py` parses only the test files whose text names a path of the no-test scope; the others cannot read one. The scan takes half the time, and its test, `test_the_tests_of_this_repository_read_maths_md`, is back under the 1 s budget of a fast-tier test on CI.

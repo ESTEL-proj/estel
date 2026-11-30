@@ -57,6 +57,13 @@ NO_TEST_SCOPE = (
     f"{' and '.join(sorted(NO_TEST_NAMES))} at any depth"
 )
 TESTS = Path("tests")
+# The names that begin or end a path of the no-test scope. A path the scan finds is made of the
+# string constants of one file, so a file whose text holds none of these names reads no such path,
+# and is not parsed: two thirds of the test files, most of the scan's cost.
+NO_TEST_TOKENS = (
+    *(prefix.rstrip("/") for prefix in NO_TEST_PREFIXES),
+    *sorted(NO_TEST_ROOT_FILES | NO_TEST_NAMES),
+)
 # The repository root as tests/tools/conftest.py exports it.
 REPOSITORY_NAMES = frozenset({"REPO"})
 
@@ -152,7 +159,10 @@ def inputs_read_by_tests(root: Path) -> set[str]:
     """The no-test paths that ``tests/**/*.py`` under ``root`` reads."""
     found: set[str] = set()
     for source in sorted((root / TESTS).rglob("*.py")):
-        tree = ast.parse(source.read_text(), filename=str(source))
+        text = source.read_text()
+        if not any(token in text for token in NO_TEST_TOKENS):
+            continue
+        tree = ast.parse(text, filename=str(source))
         paths = _Paths(_repository_names(tree))
         paths.visit(tree)
         found |= paths.found
