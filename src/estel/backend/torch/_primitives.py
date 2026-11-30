@@ -21,6 +21,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F  # noqa: N812
 
+from .. import _checks
 from .._protocol import DType, LbfgsResult, LbfgsState, PadMode, Primals
 from . import _optim
 
@@ -38,10 +39,6 @@ _COMPLEX = (torch.complex64, torch.complex128)
 _INDEX = (torch.int32, torch.int64)
 _TO_COMPLEX = {torch.float32: torch.complex64, torch.float64: torch.complex128}
 _TO_REAL = {torch.complex64: torch.float32, torch.complex128: torch.float64}
-
-# NumPy dtype kinds, from narrowest to widest: asarray may widen the kind, never narrow it.
-_KIND_RANK = {"b": 0, "u": 1, "i": 1, "f": 2, "c": 3}
-_PAD_MODES = ("circular", "replicate", "zeros")
 _CONV = {1: F.conv1d, 2: F.conv2d, 3: F.conv3d}
 
 
@@ -64,13 +61,20 @@ class TorchKey:
 # ------------------------------------------------------------------ argument checks
 
 
-def _tensor(x: Any, what: str) -> torch.Tensor:
-    if not isinstance(x, torch.Tensor):
-        raise TypeError(
-            f"{what} must be a torch.Tensor, got {type(x).__name__}. Convert NumPy arrays with "
-            "backend.asarray(np_array, dtype) first."
-        )
-    return x
+_CHECKS = _checks.ArrayChecks(
+    torch.Tensor,
+    "torch.Tensor",
+    real_dtypes=_REAL_FLOATING,
+    complex_dtypes=_COMPLEX,
+    index_dtypes=_INDEX,
+)
+_tensor = _CHECKS.array
+_real = _CHECKS.real
+_floating = _CHECKS.floating
+_index = _CHECKS.index
+_real_primals = _CHECKS.real_primals
+_real_output = _CHECKS.real_output
+_real_scalar = _CHECKS.real_scalar
 
 
 def _gather_rows(
@@ -86,79 +90,8 @@ def _gather_rows(
     return (taken * w).sum(dim=ax + 2)
 
 
-def _real(value: Any, what: str) -> torch.Tensor:
-    x = _tensor(value, what)
-    if x.dtype in _COMPLEX:
-        raise TypeError(
-            f"{what} is {x.dtype}, but this primitive takes real floating arrays. Split complex "
-            "values into real and imaginary parts in L1 and make one call for each "
-            "(Part I, §3.1, rule 6), or convert with complex_to_real_pairs."
-        )
-    if x.dtype not in _REAL_FLOATING:
-        raise TypeError(f"{what} is {x.dtype}: pass a float32 or float64 array.")
-    return x
-
-
-def _floating(value: Any, what: str) -> torch.Tensor:
-    x = _tensor(value, what)
-    if x.dtype not in _REAL_FLOATING + _COMPLEX:
-        raise TypeError(
-            f"{what} is {x.dtype}: pass a floating array (float32, float64, complex64 or "
-            "complex128)."
-        )
-    return x
-
-
-def _index(value: Any, what: str) -> torch.Tensor:
-    x = _tensor(value, what)
-    if x.dtype not in _INDEX:
-        raise TypeError(f"{what} is {x.dtype}: index arrays must be int32 or int64.")
-    return x
-
-
-def _same_dtype(*named: tuple[str, torch.Tensor]) -> None:
-    dtypes = {x.dtype for _, x in named}
-    if len(dtypes) > 1:
-        detail = ", ".join(f"{name} is {x.dtype}" for name, x in named)
-        raise TypeError(
-            f"{detail}: floating inputs of one call must share one dtype, and no primitive "
-            "converts them silently. Cast them to the operator's dtype when the plan is built."
-        )
-
-
-def _axis(axis: int, ndim: int) -> int:
-    if not isinstance(axis, int) or isinstance(axis, bool):
-        raise TypeError(f"axis {axis!r} must be a Python int.")
-    if not -ndim <= axis < ndim:
-        raise ValueError(f"axis {axis} is out of range for an array with {ndim} dimensions.")
-    return axis % ndim
-
-
-def _axes(axes: Sequence[int], ndim: int) -> list[int]:
-    normalized = [_axis(a, ndim) for a in axes]
-    if len(set(normalized)) != len(normalized):
-        raise ValueError(f"axes {list(axes)} repeat an axis: name each axis once.")
-    return normalized
-
-
-def _check_matmul_shapes(a: tuple[int, ...], b: tuple[int, ...]) -> None:
-    if len(a) < 2 or len(b) < 2:
-        raise ValueError(
-            f"matmul takes arrays with at least two axes, (..., P, K) and (..., K, Q); got "
-            f"shapes {a} and {b}. Add an axis of length 1 for a vector."
-        )
-    if a[-1] != b[-2]:
-        raise ValueError(
-            f"matmul contracts the last axis of a with the second to last of b; got shapes {a} "
-            f"and {b}, whose lengths {a[-1]} and {b[-2]} differ."
-        )
-    try:
-        np.broadcast_shapes(a[:-2], b[:-2])
-    except ValueError as error:
-        raise ValueError(
-            f"matmul: the leading axes of shapes {a} and {b} do not broadcast; give them equal "
-            "lengths or length 1."
-        ) from error
+def _cat(parts: list[torch.Tensor], ax: int) -> torch.Tensor:
+    return torch.cat(parts, dim=ax)
 
 
 # ------------------------------------------------------------------ global configuration
@@ -196,26 +129,7 @@ class TorchBackend:
         return array_api_compat.array_namespace(torch.empty(0))
 
     def asarray(self, np_array: Any, dtype: DType, device: Any = None) -> torch.Tensor:
-        if not isinstance(np_array, np.ndarray):
-            raise TypeError(
-                f"asarray takes a numpy.ndarray, got {type(np_array).__name__}. Arrays of a "
-                "backend are converted at the Data boundary, not through asarray."
-            )
-        if dtype not in _DTYPES:
-            raise ValueError(f"dtype {dtype!r} is not one of {sorted(_DTYPES)}.")
-        target = np.dtype(dtype)
-        source_rank = _KIND_RANK.get(np_array.dtype.kind)
-        if source_rank is None:
-            raise TypeError(
-                f"asarray cannot convert a NumPy array of dtype {np_array.dtype}: pass a "
-                "boolean, integer, floating or complex array."
-            )
-        if source_rank > _KIND_RANK[target.kind]:
-            raise TypeError(
-                f"asarray would cast {np_array.dtype} to {dtype}, which drops information "
-                "silently (complex to real, floating to integer, anything to bool). Convert "
-                "explicitly in NumPy first, if that is really intended."
-            )
+        target = _checks.asarray(np_array, dtype, _DTYPES)
         copy = np.array(np_array, dtype=target, copy=True, order="C")
         target_device = torch.get_default_device() if device is None else device
         return torch.from_numpy(copy).to(device=target_device)
@@ -230,26 +144,7 @@ class TorchBackend:
         self, x: torch.Tensor, widths: Sequence[tuple[int, int]], axes: Sequence[int], mode: PadMode
     ) -> torch.Tensor:
         x = _floating(x, "x")
-        if mode not in _PAD_MODES:
-            raise ValueError(f"pad mode {mode!r} is not one of {_PAD_MODES}.")
-        if len(widths) != len(axes):
-            raise ValueError(
-                f"pad got {len(widths)} widths for {len(axes)} axes: give one (before, after) "
-                "pair per axis."
-            )
-        norm_axes = _axes(axes, x.ndim)
-        for axis, (before, after) in zip(norm_axes, widths, strict=True):
-            n = x.shape[axis]
-            if before < 0 or after < 0:
-                raise ValueError(f"pad widths ({before}, {after}) must be non-negative.")
-            if mode != "zeros" and n == 0:
-                raise ValueError(f"{mode} padding of axis {axis} needs a non-empty axis.")
-            if mode == "circular" and max(before, after) > n:
-                raise ValueError(
-                    f"circular padding by ({before}, {after}) of axis {axis} of length {n} would "
-                    "wrap more than once. Reject this configuration when the plan is built "
-                    "(fewer scales, or a larger input)."
-                )
+        norm_axes = _checks.pad(tuple(x.shape), widths, axes, mode)
         y = x
         for axis, (before, after) in zip(norm_axes, widths, strict=True):
             n = y.shape[axis]
@@ -278,34 +173,11 @@ class TorchBackend:
     ) -> torch.Tensor:
         x = _real(x, "x")
         k = _real(k, "k")
-        _same_dtype(("x", x), ("k", k))
-        norm_axes = _axes(axes, x.ndim)
-        d = len(norm_axes)
-        if d == 0:
-            raise ValueError("conv_axes needs at least one axis to filter along.")
-        first = norm_axes[0]
-        if norm_axes != list(range(first, first + d)):
-            raise ValueError(
-                f"conv_axes filters along contiguous, increasing axes; got {list(axes)}. Order "
-                "the block's axes, or filter each block separately."
-            )
-        if k.ndim < d:
-            raise ValueError(
-                f"k has {k.ndim} dimensions, fewer than the {d} filtered axes: its shape is "
-                "(*O, K_1, ..., K_d)."
-            )
-        strides = [stride] * d if isinstance(stride, int) else list(stride)
-        if len(strides) != d:
-            raise ValueError(f"give one stride, or one per filtered axis ({d}); got {strides}.")
-        if any(s < 1 for s in strides):
-            raise ValueError(f"strides must be at least 1; got {strides}.")
-        sizes = list(x.shape[first : first + d])
-        support = list(k.shape[k.ndim - d :])
-        if any(n < kk for n, kk in zip(sizes, support, strict=True)):
-            raise ValueError(
-                f"the filtered axes have lengths {sizes}, smaller than the kernel support "
-                f"{support}: pad x first, or use fewer scales."
-            )
+        _checks.same_dtype(("x", x), ("k", k))
+        norm_axes, strides, sizes, support = _checks.conv_axes(
+            tuple(x.shape), tuple(k.shape), axes, stride
+        )
+        first, d = norm_axes[0], len(norm_axes)
         out_axes = k.shape[: k.ndim - d]
         out = [(n - kk) // s + 1 for n, kk, s in zip(sizes, support, strides, strict=True)]
         pre = x.shape[:first]
@@ -357,8 +229,8 @@ class TorchBackend:
     def matmul(self, a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
         a = _floating(a, "a")
         b = _floating(b, "b")
-        _same_dtype(("a", a), ("b", b))
-        _check_matmul_shapes(tuple(a.shape), tuple(b.shape))
+        _checks.same_dtype(("a", a), ("b", b))
+        _checks.matmul(tuple(a.shape), tuple(b.shape))
         return torch.matmul(a, b)
 
     # ------------------------------------------------------------ sparse operations
@@ -375,69 +247,25 @@ class TorchBackend:
         x = _real(x, "x")
         weight = _real(weight, "weight")
         index = _index(index, "index")
-        _same_dtype(("x", x), ("weight", weight))
-        if (
-            index.ndim != 3
-            or weight.ndim != 3
-            or index.shape[0] != weight.shape[0]
-            or index.shape[2] != weight.shape[2]
-            or index.shape[1] not in (1, weight.shape[1])
-        ):
-            raise ValueError(
-                f"index {tuple(index.shape)} and weight {tuple(weight.shape)} must have one "
-                "shape (P, Q, M), or index (P, 1, M) shared by the Q entries of each row: a "
-                "padded CSR stencil."
-            )
-        ax = _axis(axis, x.ndim)
-        rows = int(index.shape[0])
-        if batch_rows is not None and batch_rows < 1:
-            raise ValueError(
-                f"batch_rows must be at least 1, or None for every row; got {batch_rows}."
-            )
-        if batch_rows is None or batch_rows >= rows:
-            return _gather_rows(x, ax, index, weight)
-        parts = [
-            _gather_rows(
-                x, ax, index[begin : begin + batch_rows], weight[begin : begin + batch_rows]
-            )
-            for begin in range(0, rows, batch_rows)
-        ]
-        return torch.cat(parts, dim=ax)
+        _checks.same_dtype(("x", x), ("weight", weight))
+        ax = _checks.gather_weighted(
+            tuple(x.shape), axis, tuple(index.shape), tuple(weight.shape), batch_rows
+        )
+        return _checks.gather_in_row_blocks(_gather_rows, _cat, x, ax, index, weight, batch_rows)
 
     def segment_sum(
         self, x: torch.Tensor, axis: int, segment_ids: torch.Tensor, num_segments: int
     ) -> torch.Tensor:
         x = _floating(x, "x")
         segment_ids = _index(segment_ids, "segment_ids")
-        if num_segments < 0:
-            raise ValueError(f"num_segments must be non-negative; got {num_segments}.")
-        ax = _axis(axis, x.ndim)
-        if tuple(segment_ids.shape) != (x.shape[ax],):
-            raise ValueError(
-                f"segment_ids has shape {tuple(segment_ids.shape)}; it needs one id per entry "
-                f"of axis {ax}, shape ({x.shape[ax]},)."
-            )
+        ax = _checks.segment_sum(tuple(x.shape), axis, tuple(segment_ids.shape), num_segments)
         shape = (*x.shape[:ax], num_segments, *x.shape[ax + 1 :])
         zeros = torch.zeros(shape, dtype=x.dtype, device=x.device)
         return zeros.index_add(ax, segment_ids, x)
 
     def _flat_index(self, index: Sequence[Any], shape: Sequence[int], n: int) -> Any:
         coords = [_index(c, f"index[{i}]") for i, c in enumerate(index)]
-        if len(coords) != len(shape):
-            raise ValueError(
-                f"index has {len(coords)} coordinate arrays for a grid of {len(shape)} axes: "
-                "give one per grid axis."
-            )
-        lengths = {tuple(c.shape) for c in coords}
-        if len(lengths) > 1 or any(len(c.shape) != 1 for c in coords):
-            raise ValueError(
-                f"the coordinate arrays have shapes {sorted(lengths)}; they must all be (n,)."
-            )
-        if coords and tuple(coords[0].shape) != (n,):
-            raise ValueError(
-                f"the coordinate arrays have length {coords[0].shape[0]}, but values has {n} "
-                "entries on its last axis."
-            )
+        _checks.flat_index([tuple(c.shape) for c in coords], shape, n)
         # Row-major ravel, as numpy.ravel_multi_index.
         flat = coords[0].to(torch.int64)
         for c, size in zip(coords[1:], shape[1:], strict=True):
@@ -452,12 +280,8 @@ class TorchBackend:
         fill: float = float("nan"),
     ) -> torch.Tensor:
         values = _floating(values, "values")
-        if values.ndim == 0:
-            raise ValueError("values must have shape (*B, n); got a 0-d array.")
-        shape = [int(s) for s in shape]
+        shape = _checks.scatter_to_grid(values.ndim, shape)
         n = values.shape[-1]
-        if len(shape) == 0:
-            raise ValueError("shape must name at least one grid axis.")
         flat = self._flat_index(index, shape, n).to(values.device)
         batch = values.shape[:-1]
         grid = torch.full(
@@ -468,18 +292,12 @@ class TorchBackend:
     # ------------------------------------------------------------ complex values
 
     def complex_to_real_pairs(self, z: torch.Tensor) -> torch.Tensor:
-        z = _tensor(z, "z")
-        if z.dtype not in _COMPLEX:
-            raise TypeError(f"z is {z.dtype}: complex_to_real_pairs takes complex64 or complex128.")
+        z = _CHECKS.complex_to_real_pairs(z)
         return torch.stack((z.real, z.imag), dim=-1)
 
     def real_pairs_to_complex(self, r: torch.Tensor) -> torch.Tensor:
         r = _real(r, "r")
-        if r.ndim == 0 or r.shape[-1] != 2:
-            raise ValueError(
-                f"r has shape {tuple(r.shape)}; its last axis must hold (real, imaginary) pairs, "
-                "length 2."
-            )
+        _checks.real_pairs_to_complex(tuple(r.shape))
         return torch.complex(r[..., 0], r[..., 1])
 
     # ------------------------------------------------------------ differentiation
@@ -504,11 +322,7 @@ class TorchBackend:
 
     def jvp(self, fn: Callable[..., Any], primals: Primals, tangents: Primals) -> tuple[Any, Any]:
         primals, tangents = tuple(primals), tuple(tangents)
-        if len(primals) != len(tangents):
-            raise ValueError(
-                f"jvp got {len(primals)} primals and {len(tangents)} tangents: give one tangent "
-                "per primal, with its shape."
-            )
+        _checks.jvp(primals, tangents)
         _real_primals(primals, "primals")
         _real_primals(tangents, "tangents")
         out, tangent_out = torch.func.jvp(_real_output(fn), primals, tangents)[:2]
@@ -528,17 +342,11 @@ class TorchBackend:
     # ------------------------------------------------------------ randomness
 
     def make_key(self, seed: int) -> TorchKey:
-        if not isinstance(seed, int) or isinstance(seed, bool) or not 0 <= seed < 2**63:
-            raise ValueError(f"seed must be an int in [0, 2**63); got {seed!r}.")
+        _checks.make_key(seed)
         return TorchKey(seed)
 
     def random_normal(self, key: Any, shape: Sequence[int], dtype: DType) -> torch.Tensor:
-        if not isinstance(key, TorchKey):
-            raise TypeError(
-                f"key is a {type(key).__name__}: make it with make_key(seed) on this backend."
-            )
-        if dtype not in ("float32", "float64"):
-            raise TypeError(f"random_normal draws float32 or float64 samples; got {dtype!r}.")
+        _checks.random_normal(key, TorchKey, dtype)
         device = torch.get_default_device()
         generator = torch.Generator(device=device)
         generator.manual_seed(key.seed)
@@ -582,7 +390,7 @@ class TorchBackend:
     ) -> None:
         """``torch.utils._pytree.register_pytree_node``, whose ``unflatten`` takes
         ``(children, context)``: the order of the protocol, JAX's, is swapped here."""
-        _check_pytree_class(cls)
+        _checks.register_pytree(cls)
         register, public = _pytree_registration()
 
         def flatten_node(obj: Any) -> tuple[list[Any], Hashable]:
@@ -601,23 +409,7 @@ class TorchBackend:
                     warnings.simplefilter("ignore", FutureWarning)
                     register(cls, flatten_node, unflatten_node)
         except ValueError as error:
-            raise ValueError(_already_registered(cls, "torch.utils._pytree")) from error
-
-
-def _already_registered(cls: type, library: str) -> str:
-    return (
-        f"register_pytree: {cls.__module__}.{cls.__qualname__} is already registered as a "
-        f"pytree with {library}, and a registration cannot be undone. Register each class "
-        "once, at set-up: estel.backend._registry.register_pytree does it for every backend."
-    )
-
-
-def _check_pytree_class(cls: Any) -> None:
-    if not isinstance(cls, type):
-        raise TypeError(
-            f"register_pytree takes a class, got {type(cls).__name__}: pass the class itself, "
-            "for example register_pytree(Data2D, ...), not an instance."
-        )
+            raise ValueError(_checks.already_registered(cls, "torch.utils._pytree")) from error
 
 
 def _pytree_registration() -> tuple[Callable[..., None], bool]:
@@ -639,32 +431,3 @@ def _pytree_registration() -> tuple[Callable[..., None], bool]:
     if register is not None:
         return register, False
     raise RuntimeError(_NO_TORCH_PYTREE.format(version=torch.__version__))
-
-
-# ------------------------------------------------------------------ differentiation helpers
-
-
-def _real_primals(arrays: Sequence[Any], what: str) -> None:
-    named = [(f"{what}[{i}]", _real(a, f"{what}[{i}]")) for i, a in enumerate(arrays)]
-    if named:
-        _same_dtype(*named)
-
-
-def _real_output(fn: Callable[..., Any]) -> Callable[..., Any]:
-    def checked(*args: Any) -> Any:
-        return _real(fn(*args), "the output of fn")
-
-    return checked
-
-
-def _real_scalar(fn: Callable[..., Any]) -> Callable[..., Any]:
-    def checked(*args: Any) -> Any:
-        value = _real(fn(*args), "the value of fn")
-        if value.ndim != 0:
-            raise ValueError(
-                f"fn returns shape {tuple(value.shape)}; it must return a 0-d real array. Sum "
-                "or reduce the output, or use vjp for a non-scalar function."
-            )
-        return value
-
-    return checked

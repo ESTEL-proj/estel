@@ -138,7 +138,7 @@ estel/                             # one repository for Python and Rust (Part IV
 │   ├── __init__.py                # public namespace = api/manifest.json
 │   ├── _config.py                 # global backend, dtype, device defaults
 │   ├── backend/                   # L0: the only code importing torch / jax
-│   │   ├── _protocol.py  _registry.py
+│   │   ├── _protocol.py  _registry.py  _checks.py
 │   │   ├── torch/                 # primitives, optim.py
 │   │   └── jax/                   # primitives (experimental from P1); optim.py (optax) in step 2, LF1
 │   ├── engines/                   # _protocol.py, _registry.py (reserved);
