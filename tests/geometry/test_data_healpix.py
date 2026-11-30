@@ -266,14 +266,10 @@ def test_a_complex_map_is_convolved_and_decimated_part_by_part(backend: Backend)
 
 
 @pytest.mark.maths("M-MASK-HEALPIX", "M-SYN-NYQ")
-def test_no_border_no_pre_filter_and_the_hooks_healpix_does_not_have() -> None:
+def test_no_border_and_no_pre_filter() -> None:
     data = DataHealpix(_field(DISC.size), depth=2, cell_ids=DISC)
     np.testing.assert_array_equal(data._crop_weights(1, 3), np.ones(6))
-    with pytest.raises(NotImplementedError, match="M-LP"):
-        data._lowpass(data.array, None, 0)
     assert data._nyquist_filter(data.array) is data.array  # no pre-filter in 1.0.0 (OP-77)
-    with pytest.raises(NotImplementedError, match="LF24"):
-        data._spectrum_grids()
 
 
 def test_the_hooks_check_their_tables_and_shapes() -> None:

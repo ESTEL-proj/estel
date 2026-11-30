@@ -92,7 +92,7 @@ def test_clean_layered_package_keeps_every_contract(tmp_path: Path) -> None:
                 "estel/backend/__init__.py": "import estel.data\n",
                 "estel/data/__init__.py": "",
             },
-            "Layer order: engines, then L2, then L1, then L0; nothing imports upwards",
+            "Layer order: engines, L2, L1, L0, then estel.io; nothing imports upwards",
             id="l0-imports-l1",
         ),
         pytest.param(
@@ -120,8 +120,18 @@ def test_clean_layered_package_keeps_every_contract(tmp_path: Path) -> None:
                 "estel/data/__init__.py": "import estel.wavelets\n",
                 "estel/wavelets/__init__.py": "",
             },
-            "Layer order: engines, then L2, then L1, then L0; nothing imports upwards",
+            "Layer order: engines, L2, L1, L0, then estel.io; nothing imports upwards",
             id="data-imports-wavelets",
+        ),
+        pytest.param(
+            {
+                "estel/io/__init__.py": "",
+                "estel/io/_schema.py": "from estel.statistics import _layout\n",
+                "estel/statistics/__init__.py": "",
+                "estel/statistics/_layout.py": "",
+            },
+            "Layer order: engines, L2, L1, L0, then estel.io; nothing imports upwards",
+            id="files-import-l2",
         ),
         pytest.param(
             {"estel/_spec/__init__.py": "import scipy\n"},

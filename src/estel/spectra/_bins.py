@@ -210,10 +210,9 @@ def log_gaussian_bins_2d(
     rounded = np.rint(np.sqrt(k1[:, None] ** 2 + k2[None, :] ** 2)).astype(np.int64)
     inside = rounded <= n_max
     radial = np.where(inside, rounded, -1)
-    columns = np.full(k2.shape[0], 2.0)
-    columns[0] = 1.0
-    if n2 % 2 == 0:
-        columns[-1] = 1.0
+    # Each column of the half plane stands for itself and its mirror, but k₂ = 0 and, when N₂
+    # is even, k₂ = N₂/2, which are their own mirrors.
+    columns = np.where((k2 == 0) | ((n2 % 2 == 0) & (k2 == n2 // 2)), 1.0, 2.0)
     weights = np.where(inside, columns[None, :], 0.0)
     n_modes = np.bincount(radial[inside], weights=weights[inside], minlength=n_max + 1).astype(
         np.float64
@@ -225,7 +224,7 @@ def log_gaussian_bins_2d(
     ks = np.arange(n_max + 1, dtype=np.float64)
     log_k = np.log(np.where(ks > 0, ks, 1.0))
     windows = np.exp(-((log_k[None, :] - log_centers[:, None]) ** 2) / (2.0 * widths[:, None] ** 2))
-    windows[:, 0] = 0.0
+    windows = np.where(ks[None, :] > 0, windows, 0.0)
     norm = np.matmul(windows, n_modes)
 
     return SpectrumBins2D(

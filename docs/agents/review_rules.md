@@ -132,7 +132,7 @@ These apply in `rust/`, whose local `AGENTS.md` repeats them:
   `STATISTICS_REFERENCE` and CODEOWNER approval (Part I, §5.3 and §7.2).
 - **X2. Backend purity.** No `torch`, `jax` or `optax` import outside `src/estel/backend/`; no `estel_rust`
   import outside `src/estel/engines/`.
-- **X3. Functional style.** No in-place updates in L1/L2, except in the NumPy plan builders; no control flow
+- **X3. Functional style.** No in-place updates in L1/L2, the NumPy plan builders included; no control flow
   on array values; static shapes (Part I, §3.1).
 - **X4. Second order.** The Python engine stays differentiable twice on PyTorch and JAX: safe modulus, masks as
   weights, no `custom_vjp` (Part I, §3.2).

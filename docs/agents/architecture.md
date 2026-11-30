@@ -25,6 +25,7 @@ Every family of classes follows this tree, and the suffix of every internal name
 | L2 skeleton | `scattering/`, `statistics/`, `synthesis/`, `functional/`, `spectra/` | scattering loop, statistics, reductions, synthesis driver, power spectrum; backend-neutral | L1, L0 protocol |
 | L1 geometry | `data/`, `wavelets/` | geometry written once on L0; data classes provide a few hooks | L0 protocol |
 | L0 primitives | `src/estel/backend/` | ~20 primitives, the only code importing a backend | `torch`, and `jax` (experimental from P1) |
+| Files | `src/estel/io/` | the files of the statistics and of the checkpoints, used by L2 | NumPy and `estel._reference` only |
 | Oracle | `src/estel/_spec/` | naive float64 NumPy transcription of `docs/maths.md` | NumPy only |
 
 Two independent choices: the **engine** (`engine=`: `"python"`, later `"rust"`) decides who runs the whole computation; the **backend** (`set_backend()`: `"torch"`, and `"jax"` (experimental from P1)) decides who runs the elementary operations of the Python engine.
@@ -42,14 +43,14 @@ Two independent choices: the **engine** (`engine=`: `"python"`, later `"rust"`) 
 - Masks and their reweighting maps are static, computed at construction, part of the plan.
 - The convolution history is plan data: the plan computes the crop width of every level once.
 - An operator is a frozen plan plus a pure function: `op.apply(data, ref=None, *, norm="self", ref_batch_mean=False)` calls `estel.functional.scattering(data, plan, filters, ref, norm=..., ref_batch_mean=...)`, with `op.plan` and `op.filters`, public and opaque.
-- Everything that depends on the geometry goes through the generic `WaveletOperator`: convolution, downsampling, low-pass filter, level shapes, border and mask rules. `STOperator` does not depend on the geometry; only the wavelet operator calls the hooks of filtering and downsampling of `Data` (`_conv`, `_downsample`, `_crop_weights`, `_lowpass`), which receive the tables of the level; the wavelet operator is internal.
+- Everything that depends on the geometry goes through the generic `WaveletOperator`: convolution, downsampling, low-pass filter, level shapes, border and mask rules. `STOperator` does not depend on the geometry; only the wavelet operator calls the hooks of filtering and downsampling of `Data` (`_conv`, `_downsample`, `_crop_weights`), which receive the tables of the level, and their forms along given axes (`_conv_along`, `_downsample_along`, `_crop_weights_along`) are called only inside `estel.data`; the wavelet operator is internal.
 - Every option is set in one place only: the normalisation (`norm`, `ref_batch_mean`) at each call of `apply`, so that one operator serves every normalisation, as in STL; everything else at construction, so that the plan stays static. `apply` takes the data, an optional reference and the normalisation. `norm="self"` stores its reference in the operator; operators share no state.
 - `estel.STOperator(data, ...)` is the entry point; class names are PEP 8 CapWords (`STOperator`, `STOperatorTensorProd`, `STStatistics`).
 - `STOperatorTensorProd` overrides a small, fixed set of hooks of the mother class, nothing else.
 
 ## Rules enforced in CI ([§2.4](../transfer/part1.md#24-code-rules-enforced-in-ci))
 
-`make lint-imports` (import-linter contracts) and `make layers` (`tools/check_layers.py`) check: backend imports only under `estel/backend/`; `estel_rust` only under `estel/engines/`; L2 never imports a `Data` subclass; outside `estel.wavelets` and `estel.data`, nothing imports the banks or the mask builders, or calls a hook of filtering or downsampling; `_spec` imports NumPy only; no class-name comparisons or `__class__` assignment; no in-place array updates in L1/L2 (plan-building NumPy modules excepted). `tools/api_manifest.py --check` enforces public vs internal.
+`make lint-imports` (import-linter contracts) and `make layers` (`tools/check_layers.py`) check: backend imports only under `estel/backend/`; `estel_rust` only under `estel/engines/`; L2 never imports a `Data` subclass; outside `estel.wavelets` and `estel.data`, nothing imports the banks or the mask builders, or calls a hook of filtering or downsampling; `_spec` imports NumPy only; no class-name comparisons or `__class__` assignment; no in-place array updates in L1/L2, `spectra` and the NumPy code that builds the plan included. `tools/api_manifest.py --check` enforces public vs internal.
 
 ## Do not copy from STL
 
