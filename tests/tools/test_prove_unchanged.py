@@ -26,6 +26,7 @@ from prove_unchanged import (
     compare_bodies,
     compare_outputs,
     compare_runs,
+    compare_trees,
     defined_names,
     function_bodies,
     imported_from,
@@ -292,3 +293,21 @@ def test_a_new_name_that_main_already_has_is_not_mapped_back(tmp_path: Path) -> 
     listed = compare_bodies(base, branch)
     assert "estel.data._planar:scatter" not in listed["differ"]
     assert "estel.data._planar:DataHealpix._conv" not in listed["differ"]
+
+
+def test_a_tree_compared_with_itself_lists_no_body(tmp_path: Path) -> None:
+    """A done row whose new bare name ``main`` also defines (T7.4: ``_planar_conv`` became
+    ``DataCartesian._conv``, beside ``Data._conv``): both trees read ``_conv`` the same way, so
+    ``main`` against itself lists nothing. Before, only the branch kept ``main``'s names, and
+    every caller of ``_conv`` was listed."""
+    source = (
+        "class Data:\n    def _conv(self, x):\n        return x\n\n\n"
+        "class DataCartesian(Data):\n    def _conv(self, x):\n        return x + 1\n\n\n"
+        "def scatter(data, x):\n    return data._conv(x)\n"
+    )
+    move = (
+        '{ old = "estel.data._planar:_planar_conv", new = "estel.data._planar:DataCartesian._conv"'
+    )
+    table = f'row = [\n    {move}, kind = "move", task = "T7.4", done = true }},\n]\n'
+    write(tmp_path, {"src/estel/data/_planar.py": source, "tools/renamed_names.toml": table})
+    assert compare_trees(tmp_path, tmp_path) == {"differ": [], "main only": [], "branch only": []}

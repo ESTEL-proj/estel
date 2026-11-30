@@ -15,12 +15,12 @@
 #   done  true once its task is merged: the task sets it in its own pull request;
 #   note  optional: where the name comes from, or why.
 #
-# The tool is strict since T7.12 (`make check` runs it with --strict): it fails on a violation
-# with no row, on a row not done, and when the old name of a row done occurs again outside
-# history. The table stays after phase P7 so that no old name comes back (rule 6). Rows are no
-# longer added for P7: a later rename of a name that breaks the rule adds its row, done, in its
-# own pull request. A task that renames a name the tool does not detect adds its row too (done =
-# true), so that the proof (tools/prove_unchanged.py) maps it.
+# The tool is strict since T7.12: it fails on a violation with no row, on a row not done, and when
+# the old name of a row done occurs again outside history. The table stays after phase P7 so that no
+# old name comes back (rule 6). Rows are no longer added for P7: a later rename of a name that
+# breaks the rule adds its row, done, in its own pull request. A task that renames a name the tool
+# does not detect adds its row too (done = true), so that the proof (tools/prove_unchanged.py) maps
+# it.
 #
 # The IDs of docs/maths_step2.md are proposals of step 2: their form (rule 9) is checked when
 # they enter docs/maths.md (T7.12, decision 2 on #203), so M-LP2 and M-ISO2 have no row.

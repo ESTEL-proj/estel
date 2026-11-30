@@ -975,6 +975,19 @@ def compare_bodies(base: dict[str, str], branch: dict[str, str]) -> dict[str, li
     }
 
 
+def compare_trees(base: Path, branch: Path) -> dict[str, list[str]]:
+    """:func:`compare_bodies` of the trees ``base`` and ``branch``, each read through its own
+    table, both with the names ``main`` defines kept: a bare name that a row maps back and that
+    ``main`` also defines (``_conv``, a method of ``Data`` and the new name of ``_planar_conv``)
+    is then read the same way on both trees, and a tree compared with itself lists nothing."""
+    base_names = Names(read_table(base))
+    kept = defined_names(function_bodies(base / "src", base_names))
+    return compare_bodies(
+        function_bodies(base / "src", base_names, kept),
+        function_bodies(branch / "src", Names(read_table(branch)), kept),
+    )
+
+
 # ================================================================== the two trees
 
 
@@ -1115,11 +1128,7 @@ def prove(base_ref: str, cases: list[str], workers: int) -> int:
                     print(f"prove_unchanged: {job.label} on {side} imported estel from {where}")
                     return ERROR
         differences = compare_runs(base_runs, branch_runs)
-        main_bodies = function_bodies(base_tree / "src", Names(read_table(base_tree)))
-        branch_bodies = function_bodies(
-            REPO / "src", Names(read_table(REPO)), defined_names(main_bodies)
-        )
-        bodies = compare_bodies(main_bodies, branch_bodies)
+        bodies = compare_trees(base_tree, REPO)
     finally:
         subprocess.run(
             ["git", "worktree", "remove", "--force", str(base_tree)], cwd=REPO, check=False
