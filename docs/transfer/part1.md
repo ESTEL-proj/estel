@@ -429,7 +429,7 @@ In step 1, `maths.md` records the mathematics of STL **as it is**, including cho
 
 ### 5.2 Tolerances
 
-`tests/tolerances.toml` (protected) has one entry per dtype, device class and family. Comparisons are made on **normalised** coefficients (divided by the reference S2 scale), so that `atol` means the same for every family; the reference S2 scale is itself a reference value, compared with its own tolerance (§5.1). Starting values, calibrated before the freeze:
+`tests/tolerances.toml` (protected) has one entry per dtype, device class and family. Comparisons are made on **normalised** coefficients (divided by the reference S2 scale), so that `atol` means the same for every family; the reference S2 scale is itself a reference value, compared with its own tolerance (§5.1). Starting values, calibrated before the freeze, except the GPU rows (Part IV, §22, row of 30 November 2026, "The GPU rows of the tolerances"):
 
 | Comparison | rtol | atol (normalised) |
 | --- | --- | --- |
