@@ -421,7 +421,7 @@ In step 1, `maths.md` records the mathematics of STL **as it is**, including cho
 | STL parity | ESTEL against STL on the same inputs, both in float64, for the scattering statistics and the 2D spectra (Part II, §14) | step 1 only; retired after 1.0.0 |
 | Engine parity | Reference values and gradients of an engine against the Python engine, per claimed configuration (Part III, §18) | step 2, every PR touching engines |
 
-**Reference inputs** are seeded synthetic fields, plus two turbulence maps of STL's test data (`data/test/Turb_6.npy`), in the case `statistics_default_2d`. The public data of STL's certification notebooks and the advected turbulence case of the STOC deliverable come with the benchmark of step 2 (LF62).
+**Reference inputs** are seeded synthetic fields, plus two turbulence maps of STL's test data (`data/test/Turb_6.npy`), averaged to 64 × 64, in the case `statistics_default_2d`. The public data of STL's certification notebooks and the advected turbulence case of the STOC deliverable come with the benchmark of step 2 (LF62).
 
 **Reference values** are produced by `tools/make_reference.py` from `_spec` in float64, never from ESTEL itself. In step 1 they are also checked against STL, run in float64 (Part II, §14.5).
 
