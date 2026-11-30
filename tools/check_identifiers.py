@@ -124,23 +124,9 @@ KEPT = {remark: issue for issue, remarks in KEPT_IN_ISSUES.items() for remark in
 # The open points that their rows send to a card the card does not cite yet: (open point, card).
 # 30 November 2026, when the check was added (finding P2A-12 of the final review of step 1): the
 # cards are the register owner's (golden rule 16), who adds the citations and removes each pair
-# here. A new pair is never added: cite the point in the card instead.
-NOT_CITED_BACK_YET: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("OP-28", "LF22"),
-        ("OP-32", "LF22"),
-        ("OP-48", "LF22"),
-        ("OP-56", "LF47"),
-        ("OP-62", "LF41"),
-        ("OP-77", "LF24"),
-        ("OP-81", "LF6"),
-        ("OP-81", "LF33"),
-        ("OP-96", "LF7"),
-        ("OP-97", "LF61"),
-        ("OP-98", "LF54"),
-        ("OP-110", "LF67"),
-    }
-)
+# here. A new pair is never added: cite the point in the card instead. Empty since the same day,
+# when the cards cited back the twelve pairs listed at first.
+NOT_CITED_BACK_YET: frozenset[tuple[str, str]] = frozenset()
 
 ROW_RE = re.compile(r"^\|\s*([^|]*?)\s*\|")
 NOT_SEARCHED = ("changes/",)
