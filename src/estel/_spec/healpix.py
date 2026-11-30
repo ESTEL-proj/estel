@@ -87,7 +87,7 @@ def _check_nside(nside: int) -> int:
 
 
 @functools.cache
-def _nested_geometry(nside: int) -> tuple[Array, Array, Array]:
+def _nested_centres(nside: int) -> tuple[Array, Array, Array]:
     """``(θ, φ, ring)`` of every NESTED pixel of ``nside``, read-only (``spec_pixel_centres``)."""
     pixels = np.arange(12 * nside * nside, dtype=np.int64)
     face, within = pixels // (nside * nside), pixels % (nside * nside)
@@ -138,7 +138,7 @@ def spec_pixel_centres(nside: int, cell_ids: Any = None) -> tuple[Array, Array]:
     is ((c_f i' + x - y + 1 + s') / 2) - 1, modulo the ring, with c_f π/4 the longitude of the
     face's centre and s' = 1 - s in the belt, 0 in the caps.
     """
-    theta, phi, _ = _nested_geometry(_check_nside(nside))
+    theta, phi, _ = _nested_centres(_check_nside(nside))
     if cell_ids is None:
         return np.array(theta), np.array(phi)
     ids = np.asarray(cell_ids, dtype=np.int64)
@@ -150,7 +150,7 @@ def _ring_table(nside: int) -> tuple[Array, Array, Array, Array]:
     """The rings of ``nside``, from north to south: their colatitude ``(R,)``, the longitude of
     their first pixel ``(R,)``, their number of pixels ``(R,)``, and their pixels in increasing
     longitude, ``(R, 4 nside)``, padded with -1."""
-    theta, phi, ring = _nested_geometry(nside)
+    theta, phi, ring = _nested_centres(nside)
     n_rings = 4 * nside - 1
     ring_theta = np.zeros(n_rings)
     ring_phi0 = np.zeros(n_rings)
