@@ -16,6 +16,7 @@ RUN ?= uv run --locked
 
 .PHONY: check check-full check-tools lint types lint-imports layers manifest mirrors mirrors-fix \
         maths-ids retired-names docstrings identifiers orientations workflows register register-check \
+        reference-manifest \
         test test-fast test-torch test-jax test-fast-torch test-fast-jax \
         test-spec version-impact clean-worktrees parity-image parity parity-fixtures container-runtime bench \
         docs prove
@@ -53,16 +54,16 @@ check:
 	elif [ $$elapsed -gt $(CHECK_BUDGET) ]; then \
 		echo "make check: WARNING: $$elapsed s, over its budget of $(CHECK_BUDGET) s (Part I, §5.4). $(CHECK_BUDGET_ADVICE)"; \
 	fi; \
-	echo "make check: fast tier passed in $$elapsed s, budget $(CHECK_BUDGET) s (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, fast-tier tests on $(TEST_BACKENDS))"
+	echo "make check: fast tier passed in $$elapsed s, budget $(CHECK_BUDGET) s (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, reference checksums, fast-tier tests on $(TEST_BACKENDS))"
 
 check-full: check-tools test
-	@echo "make check-full: full tier passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, every test in float32 and float64 on $(TEST_BACKENDS))"
+	@echo "make check-full: full tier passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, reference checksums, every test in float32 and float64 on $(TEST_BACKENDS))"
 
 # Tier 0 without the test suites. CI runs only this on a change confined to the no-test scope
 # of tools/ci_scope.py (docs/, .github/, changes/, root .gitignore, LICENSE, NOTICE, README.md,
 # every AGENTS.md and CLAUDE.md; task T0.7); run it instead of `make check` for such a change.
-check-tools: lint types lint-imports layers manifest mirrors maths-ids retired-names docstrings identifiers orientations workflows register-check
-	@echo "make check-tools: check tools passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register)"
+check-tools: lint types lint-imports layers manifest mirrors maths-ids retired-names docstrings identifiers orientations workflows register-check reference-manifest
+	@echo "make check-tools: check tools passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, reference checksums)"
 
 lint:
 	$(RUN) ruff check .
@@ -144,6 +145,14 @@ register-check:
 
 register:
 	$(RUN) python tools/register.py --write
+
+# The checksums of the reference values (Part I, §5.3; task T8.1): every file of
+# tests/reference/MANIFEST.sha256 exists with its checksum, and no reference file is unlisted; it
+# passes, saying so, before the first references exist. A maintainer writes both with
+# tools/make_reference.py. On a pull request, CI also compares the reference files with the base
+# branch (--base): a change is reported while STATISTICS_REFERENCE is 0, and needs its bump from 1.
+reference-manifest:
+	$(RUN) python tools/check_reference_manifest.py
 
 test: $(addprefix test-,$(TEST_BACKENDS))
 test-fast: $(addprefix test-fast-,$(TEST_BACKENDS))

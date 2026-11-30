@@ -11,8 +11,8 @@ Inputs are drawn in float64 and rounded to the dtype of the run, so that the Num
 sees exactly the values the backend sees; the remaining differences are the backend's
 rounding. Tolerances are the starting values of Part I, §5.2 (``docs/agents/testing.md``):
 float32 rtol 1e-4 / atol 1e-6, float64 CPU rtol 1e-10 / atol 1e-12, with ``atol`` relative
-to the largest expected magnitude, since §5.2 compares normalised values.
-``tests/tolerances.toml`` replaces this table when T8.1 creates it.
+to the largest expected magnitude, since §5.2 compares normalised values; they are read from
+``tests/tolerances.toml`` (``tests/_tolerances.py``).
 """
 
 from __future__ import annotations

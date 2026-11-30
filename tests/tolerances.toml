@@ -1,0 +1,67 @@
+# The tolerances of the tests (Part I, §5.2): the one table of them, which tests/_tolerances.py
+# reads. Protected (CODEOWNERS): never loosen a value to make a test pass; a test that fails is
+# reported in an issue (tests/reference/AGENTS.md).
+#
+# A comparison passes where |actual - expected| <= atol + rtol |expected|, element by element
+# (complex moduli), NaN at the same positions. The reference values are compared on normalised
+# coefficients, divided by the reference S2 scale (M-NORM), so that atol means the same for every
+# family; the reference scale itself (var_ref, sigma, sigma_PS) is compared with its own entry.
+#
+# Every value is a starting value of §5.2 until its calibration (TOLERANCES.md: every backend,
+# device and dtype on every reference input, the largest error observed times 10, with the
+# hardware and the date), which sets `calibrated = true` on the rows it measured. The GPU rows
+# keep their starting values, not calibrated: ESTEL runs on no GPU in CI before 1.0.0 (Part I,
+# §6.1, tier 1).
+
+# ---------------------------------------------------------------- reference values (§5.1)
+#
+# [reference.<dtype>.<device>]: ESTEL against tests/reference/*.npz, the device class `cpu` or
+# `gpu`. A row holds the values of every family. A family whose largest error calls for its own
+# values gets a sub-table, [reference.<dtype>.<device>.<family>], with its rtol and atol; the
+# families are mean, var, S1, S2, S3, S4, PS, vector (the flat vectors), reference (var_ref, sigma,
+# sigma_PS) and standardization (the mean and standard deviation that standardize removes).
+
+[reference.float64.cpu]
+rtol = 1e-10
+atol = 1e-12
+calibrated = false
+
+[reference.float64.gpu]
+rtol = 1e-9
+atol = 1e-11
+calibrated = false  # no GPU before 1.0.0: the starting value of §5.2
+
+[reference.float32.cpu]
+rtol = 1e-4
+atol = 1e-6
+calibrated = false
+
+[reference.float32.gpu]
+rtol = 1e-4
+atol = 1e-6
+calibrated = false  # no GPU before 1.0.0: the starting value of §5.2
+
+# ---------------------------------------------------------------- PyTorch against JAX (§5.2)
+#
+# [backends.<dtype>]: the two backends on the same inputs, same dtype and device; rtol and atol
+# alike, on normalised coefficients.
+
+[backends.float64]
+rtol = 1e-12
+atol = 1e-12
+calibrated = false
+
+[backends.float32]
+rtol = 1e-5
+atol = 1e-5
+calibrated = false
+
+# ---------------------------------------------------------------- the Rust engine (step 2)
+#
+# Its own row, float64, once the engine exists (Part III, §18); its runs are bit-identical for a
+# fixed thread count, block size and device.
+#
+# [engine.rust.float64.cpu]
+# rtol = ...
+# atol = ...
+# calibrated = false
