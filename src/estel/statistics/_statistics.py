@@ -537,7 +537,14 @@ class STStatistics:
         on_backend = _arrays_on_backend(arrays)
         try:
             statistics = _from_payload(arrays, on_backend, content)
-        except (KeyError, IndexError, TypeError, ValueError, NotImplementedError) as error:
+        except (
+            AttributeError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+            NotImplementedError,
+        ) as error:
             raise ValueError(
                 f"the file {path} is damaged or was not written by ESTEL: compute the statistics "
                 "again and save them with STStatistics.save."
@@ -1015,16 +1022,22 @@ def _plan_tensor_prod(spec: dict[str, Any], cross_matrix: NDArray[np.bool_]) -> 
     return plan
 
 
+_SAVED_DTYPES = ("float32", "float64", "complex64", "complex128")
+"""The dtypes of the floating arrays :meth:`STStatistics.save` writes."""
+
+
 def _arrays_on_backend(arrays: dict[str, NDArray[Any]]) -> dict[str, Any]:
-    """The floating arrays of a file outside its plan and its layout (the buffer, the reference,
-    the standardization), on the current backend. Converted before the file is read further, so
-    that an error of the backend (JAX's 64-bit mode off for float64 statistics) reaches the user
-    as the backend gives it, not as a damaged file."""
+    """The arrays of a file outside its plan and its layout, in a dtype
+    :meth:`STStatistics.save` writes (the buffer, the reference, the standardization), on the
+    current backend.
+    Converted before the file is read further, so that an error of the backend (JAX's 64-bit
+    mode off for float64 statistics) reaches the user as the backend gives it. An array of
+    another dtype is left out: its absence makes the file damaged in ``load``."""
     backend = _registry.backend_named(_registry.get_backend())
     return {
         name: backend.asarray(array, str(array.dtype), None)  # type: ignore[arg-type]
         for name, array in arrays.items()
-        if np.issubdtype(array.dtype, np.inexact) and not name.startswith(("plan__", "layout__"))
+        if str(array.dtype) in _SAVED_DTYPES and not name.startswith(("plan__", "layout__"))
     }
 
 

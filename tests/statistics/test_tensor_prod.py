@@ -28,6 +28,7 @@ import estel
 from estel import Data1D, Data2D, DataTensorProd, STStatistics
 from estel._spec import tensor_prod as spec
 from estel.backend import _registry
+from estel.io import _schema
 from estel.scattering._plan import (
     STPlanSingleDomain,
     STPlanTensorProd,
@@ -377,6 +378,22 @@ def test_save_and_load_round_trip(tmp_path: Path) -> None:
     np.testing.assert_array_equal(
         _numpy(loaded._reference.s2_sqrt), _numpy(stats._reference.s2_sqrt)
     )
+
+
+def test_load_of_other_lowpass_flags_asks_to_recompute(tmp_path: Path) -> None:
+    """A file whose low-pass flags differ from those its blocks now give is of another version,
+    not damaged: ``load`` asks to recompute, with its own message, not chained to the message of
+    a damaged file (maths.md M-LP)."""
+    _two_channels().save(tmp_path / "tensor_prod.npz")
+    arrays, content = _schema.read(tmp_path / "tensor_prod.npz", _schema.STATISTICS_FORMAT)
+    content["plan"]["lowpass_blocks"] = [not flag for flag in content["plan"]["lowpass_blocks"]]
+    _schema.write(tmp_path / "other.npz", _schema.STATISTICS_FORMAT, arrays, content)
+    with pytest.raises(
+        ValueError, match=r"^the file has the low-pass flags \[False, False\], but its blocks now"
+    ) as raised:
+        STStatistics.load(tmp_path / "other.npz")
+    assert str(raised.value).endswith("recompute the statistics.")
+    assert raised.value.__cause__ is None
 
 
 def test_reference_of_other_tensor_prod_data_is_accepted() -> None:
