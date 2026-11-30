@@ -122,8 +122,9 @@ GEOMETRY_HOOK = (
     "operators call the hooks of filtering and downsampling: go through one "
     "(`WaveletOperatorSingleDomain` in `estel.wavelets._operator`, `WaveletOperatorTensorProd` "
     "in `estel.wavelets._operator_tensor_prod`: `apply`, `downsample`, `lowpass`, "
-    "`mean_weights`), and add what is missing to their root, `WaveletOperator` (Part I, §2.3, "
-    "§2.4)."
+    "`mean_weights` on single-domain data, `block_crop` on a tensor product), and add what is "
+    "missing to the operator of that geometry, or to their root, `WaveletOperator`, when every "
+    "geometry has it (Part I, §2.3, §2.4)."
 )
 INPLACE_KEYWORD = (
     "passes `inplace={value}` to `{expr}`. Remove it and use the returned value: data objects "

@@ -239,7 +239,7 @@ def _second_layer_grams(
     blocks = plan.wavelets.blocks
     n_blocks = len(blocks)
     loop = plan.loop
-    n_rows = int(_prod(plan.L)) * plan.n_channels
+    n_rows = math.prod(plan.L) * plan.n_channels
 
     def as_arm(u: Any) -> Any:
         # (Nb, L_{B-1}, …, L_0, Nc, *spatial) -> (Nb, 1, L·Nc, *spatial): one arm.
@@ -337,10 +337,3 @@ def _bring(
 
 def _with(level: ScaleTensorProd, a: int, d: int) -> ScaleTensorProd:
     return (*level[:a], d, *level[a + 1 :])
-
-
-def _prod(values: Any) -> int:
-    out = 1
-    for v in values:
-        out *= int(v)
-    return out

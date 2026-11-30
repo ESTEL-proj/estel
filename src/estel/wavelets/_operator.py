@@ -227,7 +227,7 @@ class WaveletPlan(ABC):
     (Part I, §2.3.1): abstract, the root of the wavelet plans. Its children are
     :class:`WaveletPlanSingleDomain`, abstract, and ``_operator_tensor_prod.WaveletPlanTensorProd``,
     which holds the plans of its blocks. Every plan is NumPy only, frozen and hashable; two
-    plans are equal, and hash equal, when their ``_key`` are."""
+    plans are equal, and hash equal, when they are of one class and their ``_key`` are."""
 
     __slots__ = ()
 
