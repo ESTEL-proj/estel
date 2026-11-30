@@ -553,25 +553,6 @@ def case_spectrum_pbc_mask(ctx: Context) -> None:
     _apply(ctx, "spectrum-pbc-mask", operator, data)
 
 
-def case_spectrum_pbc_nan_mask(ctx: Context) -> None:
-    from estel import Data2D
-
-    data = Data2D(_field((1, 1, 32, 32)), mask=_mask_2d(32), pbc=False)
-    operator = _operator(data, 3, compute_PS=True, spectrum_method="pbc_nan_mask")
-    _record_plan(ctx, "spectrum-pbc-nan-mask", operator.plan)
-    _apply(ctx, "spectrum-pbc-nan-mask", operator, data)
-
-
-def case_cross_bands(ctx: Context) -> None:
-    """Two channels through a band estimator: the cross pair (0, 1) of the Gram form."""
-    from estel import Data2D
-
-    data = Data2D(_field((1, 2, 16, 16)), mask=_mask_2d(16), pbc=False)
-    operator = _operator(data, 2, compute_PS=True, spectrum_method="pbc_nan_mask")
-    _record_plan(ctx, "cross-bands", operator.plan)
-    _apply(ctx, "cross-bands", operator, data)
-
-
 def case_cross(ctx: Context) -> None:
     from estel import Data2D
 
@@ -579,6 +560,17 @@ def case_cross(ctx: Context) -> None:
     operator = _operator(data, 2, compute_PS=True)
     _record_plan(ctx, "cross", operator.plan)
     _apply(ctx, "cross", operator, data)
+
+
+def case_cross_bands(ctx: Context) -> None:
+    """Two channels through a band estimator with missing pixels (``pbc_nan_mask``): the pairs
+    (0, 0), (0, 1) and (1, 1) of the Gram form, after the filling."""
+    from estel import Data2D
+
+    data = Data2D(_field((1, 2, 16, 16)), mask=_mask_2d(16), pbc=False)
+    operator = _operator(data, 2, compute_PS=True, spectrum_method="pbc_nan_mask")
+    _record_plan(ctx, "cross-bands", operator.plan)
+    _apply(ctx, "cross-bands", operator, data)
 
 
 def case_norms(ctx: Context) -> None:
@@ -722,9 +714,6 @@ def case_oracle(ctx: Context) -> None:
         "oracle/spectrum-pbc-mask",
         spec_spectra(_field((1, 1, 32, 32)), False, J=3, method="pbc_mask"),
     )
-    ctx.record(
-        "oracle/spectrum-pbc-nan-mask", spec_spectra(masked, False, J=3, method="pbc_nan_mask")
-    )
     two = _field((1, 2, 16, 16))
     two[..., _mask_2d(16)] = np.nan
     ctx.record("oracle/cross-bands", spec_spectra(two, False, J=2, method="pbc_nan_mask"))
@@ -742,7 +731,6 @@ CASES: dict[str, Callable[[Context], None]] = {
     "spectrum-auto": case_spectrum_auto,
     "spectrum-masked": case_spectrum_masked,
     "spectrum-pbc-mask": case_spectrum_pbc_mask,
-    "spectrum-pbc-nan-mask": case_spectrum_pbc_nan_mask,
     "cross": case_cross,
     "cross-bands": case_cross_bands,
     "norms": case_norms,
