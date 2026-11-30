@@ -46,7 +46,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..wavelets._operator import Box, _read_only, window_box
-from ..wavelets._operator_tensor_prod import WaveletPlanTensorProd
+from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
 
 ScaleTensorProd = tuple[int, ...]
 """A multi-index scale j = (j₀, …, j_{B-1}) (maths.md M-NOT-TENSORPROD)."""
@@ -70,8 +70,6 @@ class FirstLayerScale(NamedTuple):
     centred: bool
     """Whether j has the low-pass filter in every block: the field X there is centred,
     X - ⟨X⟩, over all its pixels (maths.md M-LP, OP-42)."""
-    pairs: tuple[tuple[int, int], ...]
-    """The channel pairs of the chunks of the segment of j, in the order of the buffer."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -106,6 +104,9 @@ class LoopTensorProd:
 
     first_layer: tuple[FirstLayerScale, ...]
     """Every scale of S1 and S2, in lexicographic order."""
+    pairs: tuple[tuple[int, int], ...]
+    """The channel pairs of the chunks of S1 and S2, the same at every scale, in the order of
+    the buffer."""
     second_layer: tuple[SecondLayerScale, ...]
     """Every wavelet scale j3, in lexicographic order."""
     moments_denominator: float
@@ -132,22 +133,25 @@ def arm_order(j3: ScaleTensorProd) -> tuple[ScaleTensorProd, ...]:
 
 
 def build_loop_tensor_prod(
-    wavelets: WaveletPlanTensorProd,
+    wavelets: WaveletOperatorTensorProd,
     pairs_12: tuple[tuple[int, int], ...],
     pairs_34: tuple[tuple[int, int], ...],
     n_channels: int,
 ) -> LoopTensorProd:
-    """The :class:`LoopTensorProd` of the blocks ``wavelets`` (their low-pass flags included),
-    with the channel pairs of S1 and S2 and of S3 and S4 (M-CHAN): built once, with the plan
+    """The :class:`LoopTensorProd` of the wavelet operator ``wavelets``, bound to the data
+    (the blocks and their low-pass flags in its plan), with the channel pairs of S1 and S2 and
+    of S3 and S4 (M-CHAN): built once, with the plan
     (``_plan.build_statistics_plan_tensor_prod``). A border too large for a block warns, from
-    the crops of the blocks (OP-13); the caller gives that warning once.
+    the crops of the blocks (``WaveletOperatorTensorProd.block_crop``, OP-13); the caller gives
+    that warning once.
 
     The chunks of a segment follow the order of the compact layout of T3.6
     (``layout_tensor_prod``): the channel pairs, then the scales, in lexicographic order. The
     filters check it against the layout when they are built (``build_filters_tensor_prod``)."""
-    blocks = wavelets.blocks
+    plan = wavelets.plan
+    blocks = plan.blocks
     n_blocks, nc = len(blocks), n_channels
-    J = wavelets.J  # noqa: N806 (maths.md notation)
+    J = plan.J  # noqa: N806 (maths.md notation)
     n_scales = tuple(b.J + int(b.has_lowpass) for b in blocks)
 
     @functools.cache
@@ -190,7 +194,6 @@ def build_loop_tensor_prod(
                 window=None if full else box,
                 denominator=math.prod(count(a, level[a], widths[a]) for a in range(n_blocks)),
                 centred=all(lowpass),
-                pairs=ordered_12,
             )
         )
 
@@ -259,6 +262,7 @@ def build_loop_tensor_prod(
         )
     return LoopTensorProd(
         first_layer=tuple(first),
+        pairs=ordered_12,
         second_layer=tuple(second),
-        moments_denominator=float(math.prod(wavelets.spatial_shape)),
+        moments_denominator=float(math.prod(plan.spatial_shape)),
     )

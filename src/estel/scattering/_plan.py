@@ -129,7 +129,11 @@ from ..wavelets._operator import (
     WaveletPlanSingleDomain,
     build_wavelet_plan_with_tables,
 )
-from ..wavelets._operator_tensor_prod import WaveletPlanTensorProd, build_wavelet_plan_tensor_prod
+from ..wavelets._operator_tensor_prod import (
+    WaveletOperatorTensorProd,
+    WaveletPlanTensorProd,
+    build_wavelet_plan_tensor_prod,
+)
 from ._filters import (
     STFilters,
     STFiltersSingleDomain,
@@ -988,10 +992,11 @@ def build_statistics_plan_tensor_prod(
     pairs = channel_pairs(matrix)
     # The crops of the blocks warn for each border too large for a block (OP-13): the plan
     # gives the first of these warnings, once, as the single-domain plan does (mean_weights).
+    # The crops come from the data's hook, through the wavelet operator bound to them.
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         loop = build_loop_tensor_prod(
-            wavelets,
+            WaveletOperatorTensorProd.from_parts(data, wavelets),
             tuple({(c, c) for c in pairs.auto} | set(pairs.cross)),
             pairs.ordered,
             data.n_channels,

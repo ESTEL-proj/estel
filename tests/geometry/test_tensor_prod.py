@@ -284,39 +284,34 @@ def test_the_orientation_axes_follow_the_channels_in_block_order(
 
 @pytest.mark.maths("M-NOT-TENSORPROD")
 def test_the_operator_of_a_tensor_prod_is_a_wavelet_operator() -> None:
-    """It gives the members its root declares: the multi-index levels and their shapes; its
-    means are weighted block by block, so mean_weights raises and says so."""
+    """It gives the members its root declares: the multi-index levels and their shapes."""
     product = DataTensorProd(np.zeros((8, 8, 4)), [Data2D, Data1D], pbc=[True, True])
     operator = WaveletOperatorTensorProd(product, [2, 1])
     assert isinstance(operator, WaveletOperator)
     assert operator.levels == ((0, 0), (1, 0))
     assert [operator.level_shape(d) for d in operator.levels] == [(8, 8, 4), (4, 4, 4)]
-    with pytest.raises(
-        NotImplementedError, match=r"M-BORDER-TENSORPROD.*estel\.STOperatorTensorProd"
-    ):
-        operator.mean_weights({})
 
 
 @pytest.mark.maths("M-BORDER-TENSORPROD")
-def test_the_crop_is_the_outer_product_of_the_crops_of_the_blocks() -> None:
-    """Block by block, the border of each block along its axes; a border too large for a block
-    is reduced, with one warning for the operator (OP-13)."""
+def test_the_crop_of_a_block_is_that_of_its_geometry() -> None:
+    """Block by block, the border of each block along its axes, as Data2D and Data1D crop it;
+    a border too large for a block is reduced, with a warning that names the block (OP-13)."""
     product = DataTensorProd(np.zeros((16, 16, 8)), [Data2D, Data1D], pbc=[False, False])
     operator = WaveletOperatorTensorProd(product, [2, 1])
-    crop = operator.crop_weights((1, 0), (1, 2))
     plain_2d = Data2D(np.zeros((16, 16)), pbc=False)._crop_weights(1, 1)
     plain_1d = Data1D(np.zeros(8), pbc=False)._crop_weights(0, 2)
-    np.testing.assert_array_equal(crop, np.multiply.outer(plain_2d, plain_1d))
+    np.testing.assert_array_equal(operator.block_crop(0, 1, 1), plain_2d)
+    np.testing.assert_array_equal(operator.block_crop(1, 0, 2), plain_1d)
     small = WaveletOperatorTensorProd(
         DataTensorProd(np.zeros((8, 8)), [Data1D, Data1D], pbc=[False, False]), [1, 1]
     )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        reduced = small.crop_weights((0, 0), (4, 4))
+        reduced = small.block_crop(1, 0, 4)
     assert len(caught) == 1
+    assert str(caught[0].message).startswith("DataTensorProd (block 1): ")
     assert "OP-13" in str(caught[0].message)
-    expected = np.pad(np.ones(2), 3)
-    np.testing.assert_array_equal(reduced, np.multiply.outer(expected, expected))
+    np.testing.assert_array_equal(reduced, np.pad(np.ones(2), 3))
 
 
 # ---------------------------------------------------------------------- data (M-DATA-TENSORPROD)

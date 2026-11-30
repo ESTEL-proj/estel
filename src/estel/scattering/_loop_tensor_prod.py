@@ -110,11 +110,11 @@ def values_tensor_prod(
             # A mean of the loop: its sum goes through the hook of distributed runs too.
             mean = _loop._global_sum(xp.sum(w, axis=axes)) / info.denominator
             centred = w - xp.reshape(mean, (*tuple(mean.shape), *(1,) * len(axes)))
-            w = xp.astype(centred, _complex_of(backend, w))
+            w = xp.astype(centred, xp.result_type(centred, xp.complex64))
         u = modulus(w)
         window = None if info.window is None else tuple(slice(a, b) for a, b in info.window)
         floats = _first_layer_means(
-            backend, w, u, window, info.denominator, plan.pairs, info.pairs, info.orientations, axes
+            backend, w, u, window, info.denominator, plan.pairs, loop.pairs, info.orientations, axes
         )
         s12 = {name: [*s12[name], floats[name]] for name in s12}
         if not any(j == n for j, n in zip(scale, plan.J, strict=True)):
@@ -147,11 +147,6 @@ def values_tensor_prod(
         filters.s4_pack,
     )
     return ScatteringValues(buffer=buffer, mean_pre_std=mean_pre_std, std_pre_std=std_pre_std)
-
-
-def _complex_of(backend: Backend, x: Any) -> Any:
-    xp = backend.xp
-    return xp.complex128 if x.dtype == xp.float64 else xp.complex64
 
 
 # ---------------------------------------------------------------------- first layer
@@ -244,7 +239,7 @@ def _second_layer_grams(
     blocks = plan.wavelets.blocks
     n_blocks = len(blocks)
     loop = plan.loop
-    n_rows = int(_prod(plan.L)) * plan.n_channels
+    n_rows = math.prod(plan.L) * plan.n_channels
 
     def as_arm(u: Any) -> Any:
         # (Nb, L_{B-1}, …, L_0, Nc, *spatial) -> (Nb, 1, L·Nc, *spatial): one arm.
@@ -342,10 +337,3 @@ def _bring(
 
 def _with(level: ScaleTensorProd, a: int, d: int) -> ScaleTensorProd:
     return (*level[:a], d, *level[a + 1 :])
-
-
-def _prod(values: Any) -> int:
-    out = 1
-    for v in values:
-        out *= int(v)
-    return out

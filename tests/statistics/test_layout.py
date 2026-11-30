@@ -27,6 +27,7 @@ from estel.scattering._plan import STPlanSingleDomain
 from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics import _reductions as reductions
 from estel.statistics._arrays import constant
+from tests._statistics import present
 
 pytestmark = pytest.mark.maths("M-FLAT")
 
@@ -127,7 +128,7 @@ def test_buffer_and_full_grid_round_trip(case: str, dtype: str) -> None:
     full = {grid.name: np.asarray(stats.full_grid(grid.name)) for grid in stats._grids}
     assert all(full[grid.name].shape[1:] == grid.shape for grid in stats._grids)
     assert all(
-        np.array_equal(np.isnan(full[g.name]), np.broadcast_to(~g.present, full[g.name].shape))
+        np.array_equal(np.isnan(full[g.name]), np.broadcast_to(~present(g), full[g.name].shape))
         for g in stats._grids
     )
 
@@ -219,10 +220,11 @@ def test_angular_fourier_is_applied_one_axis_at_a_time(dtype: str) -> None:
     maps = reductions.angular_fourier(stats_2d._layout, 3, False)
     assert len(maps) == 3
     widths = [
-        p.columns.shape[1]
+        step.columns.shape[1]
         for m in maps
         for p in m.parts
-        if p.columns is not None and p.weights is not None
+        for step in getattr(p, "steps", ())
+        if isinstance(step, _layout.OnOrientations)
     ]
     assert widths
     plan = stats_2d._plan
@@ -266,13 +268,13 @@ def test_layout_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -> 
     plan = operator.plan
     assert isinstance(plan, STPlanSingleDomain)
     layout = _layout.layout_single_domain(plan)
-    present = _grid.auto_scales_single_domain(plan)
-    tables = _normalization._norm_tables(layout, present.shape, present.tobytes(), plan.L)
+    auto = _grid.auto_scales_single_domain(plan)
+    tables = _normalization._norm_tables(layout, auto.shape, auto.tobytes(), plan.L)
     assert all(
         layout.chunk_starts(name).shape == (layout.grid(name).n_chunks,) for name in layout.names
     )
     n_coefficients = sum(g.n_chunks * g.n_orientations for g in layout.grids)
-    assert n_coefficients == sum(int(np.count_nonzero(g.present)) for g in layout.grids)
+    assert n_coefficients == sum(int(np.count_nonzero(present(g))) for g in layout.grids)
     assert _static_elements((layout, tables)) < n_coefficients
 
     sizes: list[int] = []

@@ -35,7 +35,7 @@ from estel.backend._protocol import Backend, DType
 from estel.io import _schema
 from estel.scattering._plan import STPlanSingleDomain
 from tests._backends import backend_name
-from tests._statistics import statistics_of
+from tests._statistics import present, statistics_of
 
 pytestmark = pytest.mark.maths("M-NORM", "M-RED-ISO", "M-RED-ANG", "M-RED-SCALE", "M-FLAT")
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
@@ -81,7 +81,7 @@ def _check_layout(stats: STStatistics) -> None:
     for grid in stats._grids:
         values = _numpy(stats.full_grid(grid.name))
         assert values.shape[1:] == grid.shape, grid.name
-        expected = np.broadcast_to(~grid.present, values.shape)
+        expected = np.broadcast_to(~present(grid), values.shape)
         np.testing.assert_array_equal(np.isnan(values), expected, err_msg=grid.name)
 
 
@@ -113,8 +113,8 @@ def test_layout_predicts_every_nan() -> None:
         # The cross S1 of channel 1 exist in both: raw, and normalised by its own scale.
         s1 = stats._grids[2]
         assert s1.name == "S1"
-        assert s1.present[1, 2].all()
-        assert s1.present[0, 2].all()
+        assert present(s1)[1, 2].all()
+        assert present(s1)[0, 2].all()
 
 
 # ---------------------------------------------------------------------- full_grid and select

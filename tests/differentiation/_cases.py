@@ -30,6 +30,7 @@ from numpy.typing import NDArray
 import estel
 from estel import Data, Data1D, Data2D, DataHealpix, STOperator, STStatistics
 from estel.backend._protocol import Backend
+from tests._statistics import present
 
 Function = Callable[[Any], Any]
 
@@ -157,12 +158,12 @@ def coefficients(backend: Backend, stats: STStatistics) -> Any:
     parts = []
     for grid in stats._grids:
         full = stats.full_grid(grid.name)
-        present = grid.present
+        exists = present(grid)
         if grid.is_complex:
             full = backend.complex_to_real_pairs(full)
-            present = np.repeat(present[..., None], 2, axis=-1)
+            exists = np.repeat(exists[..., None], 2, axis=-1)
         flat = xp.reshape(full, (full.shape[0], -1))
-        kept = xp.take(flat, xp.asarray(np.flatnonzero(present)), axis=1)
+        kept = xp.take(flat, xp.asarray(np.flatnonzero(exists)), axis=1)
         parts.append(xp.reshape(kept, (-1,)))
     if stats._standardization is not None:
         parts.extend(xp.reshape(moment, (-1,)) for moment in stats._standardization)
