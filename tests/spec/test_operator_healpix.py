@@ -27,7 +27,7 @@ from estel import DataHealpix, _config
 from estel._spec import healpix as spec
 from estel.backend import _registry
 from estel.backend._protocol import DType
-from estel.wavelets._operator import WaveletOperatorSingleDomain, build_wavelet_plan
+from estel.wavelets._operator import WaveletOperatorSingleDomain, build_wavelet_plan_single_domain
 from tests.parity._compare import assert_parity, load_fixture
 
 DOMAINS = [
@@ -130,7 +130,7 @@ def test_masks_equal_the_oracle_at_nside_8(sky: str, dtype: DType) -> None:
     nside, ids, maps = _domain(f"{sky}_8")
     invalid = np.zeros(maps.shape[-1], dtype=bool)
     invalid[: maps.shape[-1] // 3 : 3] = True
-    plan = build_wavelet_plan(_data(nside, ids, maps[0], invalid), 3)
+    plan = build_wavelet_plan_single_domain(_data(nside, ids, maps[0], invalid), 3)
     _check_masks(plan, spec.spec_levels_healpix(nside, ids, 3), invalid)
 
 
@@ -147,7 +147,7 @@ def test_masks_equal_the_oracle_on_the_masked_configurations(name: str, dtype: D
     cell_ids = None if ids.size == 3072 else ids
     invalid = fixture[f"{name}_mask"].astype(bool)
     field = fixture[f"{name}_field"]
-    plan = build_wavelet_plan(_data(16, cell_ids, field, invalid), 3)
+    plan = build_wavelet_plan_single_domain(_data(16, cell_ids, field, invalid), 3)
     _check_masks(plan, spec.spec_levels_healpix(16, cell_ids, 3), invalid)
 
 
@@ -158,11 +158,13 @@ def test_defaults_and_no_border(nside: int) -> None:
     weights of every mean are its valid pixels (M-MASK-HEALPIX, OP-50)."""
     defaults = spec.spec_defaults_healpix(nside)
     data = DataHealpix(np.zeros(12 * nside * nside))
-    plan = build_wavelet_plan(data)
+    plan = build_wavelet_plan_single_domain(data)
     assert (plan.J, plan.L, plan.kernel_size) == (defaults["J"], defaults["L"], defaults["K"])
     assert plan.nan_threshold == defaults["nan_threshold"]
     partial = DataHealpix(np.zeros(5), depth=nside.bit_length() - 1, cell_ids=np.arange(5))
-    operator = WaveletOperatorSingleDomain.from_parts(partial, build_wavelet_plan(partial, 1))
+    operator = WaveletOperatorSingleDomain.from_parts(
+        partial, build_wavelet_plan_single_domain(partial, 1)
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         weights = operator.mean_weights({"s1": (((0,),), 0)})["s1"]

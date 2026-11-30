@@ -18,7 +18,7 @@ from estel.backend._protocol import Backend, DType
 from estel.data._base import DownsampleWeights
 from estel.data._healpix import _StaticCellIds
 from estel.synthesis._api import _running_data
-from estel.wavelets._operator import WaveletOperatorSingleDomain, build_wavelet_plan
+from estel.wavelets._operator import WaveletOperatorSingleDomain, build_wavelet_plan_single_domain
 from tests._tolerances import COMPLEX
 
 pytestmark = pytest.mark.maths("M-DATA-HEALPIX")
@@ -163,16 +163,16 @@ def test_wavelet_plan_arguments(
     int32 limit of the tables (depth ≤ 13). The plan alone: no table is built."""
     data = DataHealpix(_field(3), depth=depth, cell_ids=[0, 1, 2])
     if error is None:
-        plan = build_wavelet_plan(data, **kwargs)
+        plan = build_wavelet_plan_single_domain(data, **kwargs)
         assert kwargs.get("J", max(1, depth - 1)) == plan.J
         return
     with pytest.raises(error, match=match):
-        build_wavelet_plan(data, **kwargs)
+        build_wavelet_plan_single_domain(data, **kwargs)
 
 
 def test_cartesian_data_refuse_the_healpix_wavelet() -> None:
     with pytest.raises(ValueError, match="bump_steerable"):
-        build_wavelet_plan(Data1D(_field(16), pbc=True), wavelet="healpix")
+        build_wavelet_plan_single_domain(Data1D(_field(16), pbc=True), wavelet="healpix")
 
 
 # ---------------------------------------------------------------------- pytree

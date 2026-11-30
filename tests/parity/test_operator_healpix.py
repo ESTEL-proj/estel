@@ -23,7 +23,7 @@ from numpy.typing import NDArray
 from estel import DataHealpix, _config
 from estel.backend import _registry
 from estel.backend._protocol import DType
-from estel.wavelets._operator import WaveletOperatorSingleDomain, build_wavelet_plan
+from estel.wavelets._operator import WaveletOperatorSingleDomain, build_wavelet_plan_single_domain
 from estel.wavelets._operator_healpix import WaveletPlanHealpix
 from tests.parity._compare import assert_parity, load_fixture
 from tests.parity.test_tables_healpix import EXCLUDED_ROWS, _well_conditioned_rows
@@ -113,7 +113,7 @@ def test_masks_equal_stl(name: str, dtype: DType) -> None:
         depth=None if full else 4,
         cell_ids=None if full else ids,
     )
-    plan = build_wavelet_plan(data, 3)
+    plan = build_wavelet_plan_single_domain(data, 3)
     assert isinstance(plan, WaveletPlanHealpix)
     masks = plan.masks
     assert masks is not None

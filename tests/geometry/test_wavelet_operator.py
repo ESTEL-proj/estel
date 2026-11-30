@@ -19,7 +19,7 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D
 from estel.backend._protocol import Backend
 from estel.data._base import DownsampleWeights
-from estel.data._masks import build_mask_maps
+from estel.data._masks import build_mask_maps_cartesian
 from estel.data._moments import modulus
 from estel.wavelets._banks_cartesian import (
     bump_steerable_1d,
@@ -35,7 +35,7 @@ from estel.wavelets._operator import (
     WaveletPlanCartesian,
     WaveletPlanSingleDomain,
     build_wavelet_filters_cartesian,
-    build_wavelet_plan,
+    build_wavelet_plan_single_domain,
 )
 
 GEOMETRIES = {2: Data2D, 1: Data1D}
@@ -105,7 +105,7 @@ def test_downsample_is_the_hook_step_with_the_maps_of_its_level(
     s = backend.asarray(smoothing_kernel_cartesian(ndim), dtype)
     maps = None
     if data.mask is not None:
-        maps = build_mask_maps(
+        maps = build_mask_maps_cartesian(
             data.mask,
             (0, 1, 2),
             smoothing_kernel_cartesian(ndim),
@@ -149,7 +149,9 @@ def test_mean_weights_are_the_crop_times_the_union_of_the_masks() -> None:
     mask = np.zeros((32, 32), dtype=bool)
     mask[20:22, 20:22] = True
     large = Data2D(np.zeros((32, 32)), mask=mask, pbc=False)
-    operator = WaveletOperatorSingleDomain.from_parts(large, build_wavelet_plan(large, 2, 4))
+    operator = WaveletOperatorSingleDomain.from_parts(
+        large, build_wavelet_plan_single_domain(large, 2, 4)
+    )
     plan = operator.plan
     assert plan.masks is not None
     assert (plan.border((0, 1), 1), plan.border((1,), 1)) == (3, 2)
@@ -165,7 +167,9 @@ def test_mean_weights_are_the_crop_times_the_union_of_the_masks() -> None:
     np.testing.assert_array_equal(field.weights, (~mask).astype(float))
 
     data = _data(2, pbc=False, masked=True)
-    small = WaveletOperatorSingleDomain.from_parts(data, build_wavelet_plan(data, 3, 4))
+    small = WaveletOperatorSingleDomain.from_parts(
+        data, build_wavelet_plan_single_domain(data, 3, 4)
+    )
     with pytest.warns(UserWarning, match="OP-13") as caught:
         empty = small.mean_weights({"a": (((0, 2),), 2), "b": (((1, 2),), 2)})
     assert len(caught) == 1
@@ -176,15 +180,15 @@ def test_static_part_gives_the_levels_and_is_hashable() -> None:
     """The static part: the shape of each level, the low-pass filter of 1.0.0 (M-LP), and an
     identity by value, so that the ``STPlan`` that holds it can be a static argument."""
     data = _data(2, pbc=True, masked=True)
-    plan = build_wavelet_plan(data, 3)
+    plan = build_wavelet_plan_single_domain(data, 3)
     assert (plan.J, plan.L, plan.kernel_size, plan.levels) == (3, 4, 5, (0, 1, 2))
     assert plan.level_shapes == ((16, 16), (8, 8), (4, 4))
     assert (plan.lowpass_realization, plan.lowpass_level) == ("smoothing_cascade", 3)
-    same = build_wavelet_plan(_data(2, pbc=True, masked=True, lead=(1, 1)), 3, 4)
+    same = build_wavelet_plan_single_domain(_data(2, pbc=True, masked=True, lead=(1, 1)), 3, 4)
     assert plan == same
     assert hash(plan) == hash(same)
-    assert plan != build_wavelet_plan(data, 2)
-    assert plan != build_wavelet_plan(_data(2, pbc=True), 3)
+    assert plan != build_wavelet_plan_single_domain(data, 2)
+    assert plan != build_wavelet_plan_single_domain(_data(2, pbc=True), 3)
 
 
 @pytest.mark.parametrize(
@@ -201,7 +205,9 @@ def test_the_single_domain_operator_is_a_wavelet_operator() -> None:
     """It gives the members its root declares: its levels and their shapes, those of its plan;
     the low-pass filter of single-domain data raises, and says it comes with LF6."""
     data = _data(2, pbc=True, lead=(1, 1))
-    operator = WaveletOperatorSingleDomain.from_parts(data, build_wavelet_plan(data, 3))
+    operator = WaveletOperatorSingleDomain.from_parts(
+        data, build_wavelet_plan_single_domain(data, 3)
+    )
     assert isinstance(operator, WaveletOperator)
     assert operator.levels == (0, 1, 2)
     assert [operator.level_shape(d) for d in operator.levels] == [(16, 16), (8, 8), (4, 4)]
@@ -239,7 +245,7 @@ def test_wavelet_operator_rejects_bad_arguments(backend: Backend) -> None:
     with pytest.raises(ValueError, match=r"2\^\(J-1\)"):
         WaveletOperatorSingleDomain(data, 6)
     with pytest.raises(TypeError, match="Data object"):
-        build_wavelet_plan(np.zeros(16))  # type: ignore[arg-type]
+        build_wavelet_plan_single_domain(np.zeros(16))  # type: ignore[arg-type]
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         plan = operator.plan

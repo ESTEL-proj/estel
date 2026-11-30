@@ -9,7 +9,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from estel.data._masks import build_mask_maps, downsample_step, propagate_mask_conv
+from estel.data._masks import (
+    build_mask_maps_cartesian,
+    downsample_step_cartesian,
+    propagate_mask_conv_cartesian,
+)
 
 H_AVG_1D = np.array([0.5, 0.5])
 H_AVG_2D = np.full((2, 2), 0.25)
@@ -21,10 +25,12 @@ H_2D = np.outer(H_1D, H_1D)
 
 def test_downsample_step_with_an_average_kernel_averages_pairs() -> None:
     a = np.arange(8.0)
-    np.testing.assert_allclose(downsample_step(a, H_AVG_1D, pbc=True), [0.5, 2.5, 4.5, 6.5])
+    np.testing.assert_allclose(
+        downsample_step_cartesian(a, H_AVG_1D, pbc=True), [0.5, 2.5, 4.5, 6.5]
+    )
     b = np.arange(16.0).reshape(4, 4)
     expected = [[2.5, 4.5], [10.5, 12.5]]
-    np.testing.assert_allclose(downsample_step(b, H_AVG_2D, pbc=False), expected)
+    np.testing.assert_allclose(downsample_step_cartesian(b, H_AVG_2D, pbc=False), expected)
 
 
 def test_downsample_step_pads_two_before_and_three_after_for_a_kernel_of_six() -> None:
@@ -32,44 +38,44 @@ def test_downsample_step_pads_two_before_and_three_after_for_a_kernel_of_six() -
     a = np.zeros(8)
     impulse = np.where(np.arange(8) == 0, 1.0, 0.0)
     # Output n reads inputs 2n-2 … 2n+3: input 0 is read by n = 0 (tap 2) and n = 1 (tap 0).
-    out = downsample_step(impulse + a, H_1D, pbc=True)
+    out = downsample_step_cartesian(impulse + a, H_1D, pbc=True)
     np.testing.assert_allclose(out, [H_1D[2], H_1D[0], 0.0, H_1D[4]])
 
 
 @pytest.mark.parametrize("pbc", [False, True])
 def test_downsample_step_keeps_a_constant(pbc: bool) -> None:
-    np.testing.assert_allclose(downsample_step(np.full((8, 8), 3.0), H_2D, pbc), 3.0)
+    np.testing.assert_allclose(downsample_step_cartesian(np.full((8, 8), 3.0), H_2D, pbc), 3.0)
 
 
 def test_downsample_step_rejects_odd_sizes_and_wrong_kernels() -> None:
     with pytest.raises(ValueError, match="divisible by 2"):
-        downsample_step(np.zeros(6 + 1), H_1D, pbc=True)
+        downsample_step_cartesian(np.zeros(6 + 1), H_1D, pbc=True)
     with pytest.raises(ValueError, match="axes"):
-        downsample_step(np.zeros((4, 4)), H_1D, pbc=True)
+        downsample_step_cartesian(np.zeros((4, 4)), H_1D, pbc=True)
     with pytest.raises(ValueError, match="wraps more than once"):
-        downsample_step(np.zeros(2), H_1D, pbc=True)
+        downsample_step_cartesian(np.zeros(2), H_1D, pbc=True)
 
 
 def test_propagate_mask_conv_replicate_and_circular_borders() -> None:
     """A missing first sample, K = 5: outputs within 2 samples are invalid; with circular
     padding the footprint also wraps to the end of the axis."""
     mask = np.arange(8) == 0
-    replicate = propagate_mask_conv(mask, (5,), pbc=False)
-    circular = propagate_mask_conv(mask, (5,), pbc=True)
+    replicate = propagate_mask_conv_cartesian(mask, (5,), pbc=False)
+    circular = propagate_mask_conv_cartesian(mask, (5,), pbc=True)
     np.testing.assert_array_equal(np.flatnonzero(replicate), [0, 1, 2])
     np.testing.assert_array_equal(np.flatnonzero(circular), [0, 1, 2, 6, 7])
 
 
 def test_propagate_mask_conv_in_2d_is_a_box() -> None:
     mask = np.zeros((9, 9), dtype=bool) | (np.arange(9)[:, None] == 4) & (np.arange(9) == 4)
-    out = propagate_mask_conv(mask, (5, 5), pbc=True)
+    out = propagate_mask_conv_cartesian(mask, (5, 5), pbc=True)
     box = (np.abs(np.arange(9) - 4)[:, None] <= 2) & (np.abs(np.arange(9) - 4) <= 2)
     np.testing.assert_array_equal(out, box)
 
 
 @pytest.mark.parametrize("pbc", [False, True])
 def test_no_missing_value_gives_valid_maps_and_unit_weights(pbc: bool) -> None:
-    maps = build_mask_maps(np.zeros((16, 16), dtype=bool), (0, 1, 2), H_2D, 5, 0.33, pbc)
+    maps = build_mask_maps_cartesian(np.zeros((16, 16), dtype=bool), (0, 1, 2), H_2D, 5, 0.33, pbc)
     for invalid in [*maps.smooth_invalid.values(), *maps.wav_invalid.values()]:
         assert not invalid.any()
     for invalid in [*maps.layer1.values(), *maps.layer2.values()]:
@@ -79,7 +85,7 @@ def test_no_missing_value_gives_valid_maps_and_unit_weights(pbc: bool) -> None:
 
 
 def test_maps_have_the_shape_of_their_level() -> None:
-    maps = build_mask_maps(np.arange(32) == 3, (0, 1, 2, 3), H_1D, 5, 0.5, pbc=False)
+    maps = build_mask_maps_cartesian(np.arange(32) == 3, (0, 1, 2, 3), H_1D, 5, 0.5, pbc=False)
     assert maps.full_res.shape == (32,)
     assert {d: m.shape for d, m in maps.smooth_invalid.items()} == {1: (16,), 2: (8,), 3: (4,)}
     assert {k: m.shape[0] for k, m in maps.wav_invalid.items()} == {
@@ -96,10 +102,10 @@ def test_threshold_reweighting_and_invalid_pixels() -> None:
     half-missing pair is valid with weight 2 (f ≤ τ), a fully missing pair invalid with weight
     0; at τ = 0.33 the half-missing pair is invalid too."""
     mask = np.array([False, False, True, False, True, True, False, False])
-    maps = build_mask_maps(mask, (0, 1), H_AVG_1D, 1, 0.5, pbc=True)
+    maps = build_mask_maps_cartesian(mask, (0, 1), H_AVG_1D, 1, 0.5, pbc=True)
     np.testing.assert_array_equal(maps.smooth_invalid[1], [False, False, True, False])
     np.testing.assert_allclose(maps.smooth_reweight[1], [1.0, 2.0, 0.0, 1.0])
-    strict = build_mask_maps(mask, (0, 1), H_AVG_1D, 1, 0.33, pbc=True)
+    strict = build_mask_maps_cartesian(mask, (0, 1), H_AVG_1D, 1, 0.33, pbc=True)
     np.testing.assert_array_equal(strict.smooth_invalid[1], [False, True, True, False])
     np.testing.assert_allclose(strict.smooth_reweight[1], [1.0, 0.0, 0.0, 1.0])
 
@@ -109,7 +115,7 @@ def test_layer_masks_chain_the_levels() -> None:
     layer-0 mask of level d, and layer 2 of the scales (j3, j2 < j3) is layer 1 of j2 brought
     down to the level of j3."""
     mask = np.array([True, True, False, False, False, False, True, False])
-    maps = build_mask_maps(mask, (0, 1, 2), H_AVG_1D, 1, 0.5, pbc=True)
+    maps = build_mask_maps_cartesian(mask, (0, 1, 2), H_AVG_1D, 1, 0.5, pbc=True)
     np.testing.assert_array_equal(maps.layer1[0], mask)
     np.testing.assert_array_equal(maps.layer1[1], maps.smooth_invalid[1])
     np.testing.assert_array_equal(maps.layer2[(1, 1)], maps.layer1[1])
@@ -122,6 +128,6 @@ def test_layer_masks_chain_the_levels() -> None:
 
 def test_build_mask_maps_rejects_a_kernel_not_summing_to_one() -> None:
     with pytest.raises(ValueError, match="sums to"):
-        build_mask_maps(np.zeros(8, dtype=bool), (0, 1), 2 * H_1D, 5, 0.5, pbc=True)
+        build_mask_maps_cartesian(np.zeros(8, dtype=bool), (0, 1), 2 * H_1D, 5, 0.5, pbc=True)
     with pytest.raises(ValueError, match="at least one level"):
-        build_mask_maps(np.zeros(8, dtype=bool), (), H_1D, 5, 0.5, pbc=True)
+        build_mask_maps_cartesian(np.zeros(8, dtype=bool), (), H_1D, 5, 0.5, pbc=True)

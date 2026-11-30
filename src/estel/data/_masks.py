@@ -84,7 +84,7 @@ def _correlate(a: RealMap, kernel: RealMap, stride: int) -> RealMap:
     return np.tensordot(windows, kernel, axes=(axes, tuple(range(a.ndim))))
 
 
-def downsample_step(a: RealMap, s: RealMap, pbc: bool) -> RealMap:
+def downsample_step_cartesian(a: RealMap, s: RealMap, pbc: bool) -> RealMap:
     """One downsampling step (M-DOWN): pad by ``(K-1)//2`` before and ``K//2`` after each axis,
     correlate with ``s``, keep one pixel in two. ``s`` has one axis per axis of ``a``."""
     if s.ndim != a.ndim:
@@ -103,7 +103,7 @@ def downsample_step(a: RealMap, s: RealMap, pbc: bool) -> RealMap:
     return _correlate(_pad(a, widths, pbc), s, stride=2)
 
 
-def propagate_mask_conv(mask: BoolMap, footprint: Sequence[int], pbc: bool) -> BoolMap:
+def propagate_mask_conv_cartesian(mask: BoolMap, footprint: Sequence[int], pbc: bool) -> BoolMap:
     """The invalid outputs of a convolution (M-MASK): an output is invalid when the kernel
     footprint, a box of shape ``footprint`` centred on it, touches an invalid input.
 
@@ -140,7 +140,7 @@ def _as_real(mask: BoolMap) -> RealMap:
     return mask.astype(np.float64)
 
 
-def build_mask_maps(
+def build_mask_maps_cartesian(
     mask: BoolMap,
     scale_levels: Sequence[int],
     s: RealMap,
@@ -169,8 +169,8 @@ def build_mask_maps(
     return build_mask_maps_with(
         mask,
         scale_levels,
-        support=lambda d, invalid: propagate_mask_conv(invalid, footprint, pbc),
-        decimate=lambda d, values: downsample_step(values, s, pbc),
+        support=lambda d, invalid: propagate_mask_conv_cartesian(invalid, footprint, pbc),
+        decimate=lambda d, values: downsample_step_cartesian(values, s, pbc),
         threshold=threshold,
         pbc=pbc,
     )

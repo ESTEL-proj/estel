@@ -51,7 +51,7 @@ user, the tensor products (task T3.2).
 wavelet, a level ``d`` a resolution, the data downsampled ``d`` times. The plan holds the level
 at which each scale is computed, :attr:`WaveletPlanSingleDomain.scale_levels`, and everything
 else reads it there: in 1.0.0 scale ``j`` is computed at level d = j (STL's ``j_to_dg``), and
-:func:`build_wavelet_plan` is the one place that says so.
+:func:`build_wavelet_plan_single_domain` is the one place that says so.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ from ..backend import _registry
 from ..backend._protocol import DType
 from ..data._base import Data, DownsampleWeights, _StaticMask
 from ..data._healpix import DataHealpix
-from ..data._masks import BoolMap, MaskMaps, RealMap, build_mask_maps
+from ..data._masks import BoolMap, MaskMaps, RealMap, build_mask_maps_cartesian
 from ..data._static import read_only
 from ..data._tensor_prod import DataTensorProd
 from ._banks_cartesian import (
@@ -258,7 +258,7 @@ class WaveletPlanSingleDomain(WaveletPlan):
     :class:`WaveletPlanCartesian`, for 1D and 2D data, and
     ``_operator_healpix.WaveletPlanHealpix``.
 
-    Never built itself: the builders build its leaves, :func:`build_wavelet_plan` a
+    Never built itself: the builders build its leaves, :func:`build_wavelet_plan_single_domain` a
     :class:`WaveletPlanCartesian` or a ``WaveletPlanHealpix``. NumPy only, immutable and
     hashable. Two wavelet plans are equal, and hash equal, when they were built from the same
     parameters and the same static metadata of the data (geometry, spatial shape, ``pbc``,
@@ -334,7 +334,8 @@ class WaveletPlanSingleDomain(WaveletPlan):
         ``device``: a hook, so that the operator and the ``STPlan`` build the filters of every
         geometry with one call (Cartesian: :func:`build_wavelet_filters_cartesian`; HEALPix:
         ``_operator_healpix.build_wavelet_filters_healpix``). ``tables``: those
-        :func:`build_wavelet_plan_with_tables` returned with this plan, or ``None``."""
+        :func:`build_wavelet_plan_with_tables_single_domain` returned with this plan, or
+        ``None``."""
 
     @abstractmethod
     def border(self, history: History, level: int) -> int:
@@ -413,7 +414,7 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
     """The static part of the wavelet operator of 1D and 2D data, and of the Cartesian blocks
     of a tensor product (Part I, §2.3.1): a :class:`WaveletPlanSingleDomain` with the
     bump-steerable bank, the border rule of a regular grid and its filters,
-    :class:`WaveletFiltersCartesian`. Built by :func:`build_wavelet_plan`."""
+    :class:`WaveletFiltersCartesian`. Built by :func:`build_wavelet_plan_single_domain`."""
 
     def bank(self) -> NDArray[np.complex128]:
         """The wavelet bank, ``(L, *kernel)``, NumPy complex128 (M-WAV-2D, M-WAV-1D). Raises a
@@ -432,7 +433,7 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         return border_width_cartesian(history, level, self.kernel_size, self.pbc)
 
 
-def build_wavelet_plan(
+def build_wavelet_plan_single_domain(
     data: Data,
     J: int | None = None,  # noqa: N803 (maths.md notation)
     L: int | None = None,  # noqa: N803
@@ -440,11 +441,13 @@ def build_wavelet_plan(
     *,
     kernel_size: int | None = None,
 ) -> WaveletPlanSingleDomain:
-    """The plan of :func:`build_wavelet_plan_with_tables`, without its tables."""
-    return build_wavelet_plan_with_tables(data, J, L, wavelet, kernel_size=kernel_size)[0]
+    """The plan of :func:`build_wavelet_plan_with_tables_single_domain`, without its tables."""
+    return build_wavelet_plan_with_tables_single_domain(
+        data, J, L, wavelet, kernel_size=kernel_size
+    )[0]
 
 
-def build_wavelet_plan_with_tables(
+def build_wavelet_plan_with_tables_single_domain(
     data: Data,
     J: int | None = None,  # noqa: N803 (maths.md notation)
     L: int | None = None,  # noqa: N803
@@ -532,8 +535,8 @@ def _wavelet_plan_cartesian(
     lowpass: bool = False,
 ) -> WaveletPlanCartesian:
     """The :class:`WaveletPlanCartesian` of a Cartesian ``geometry`` with the static metadata
-    given, and J, L and K already validated: of data (:func:`build_wavelet_plan`), or of one
-    block of a tensor product (``estel.wavelets._operator_tensor_prod``).
+    given, and J, L and K already validated: of data (:func:`build_wavelet_plan_single_domain`),
+    or of one block of a tensor product (``estel.wavelets._operator_tensor_prod``).
 
     With ``lowpass``, the plan goes down to the level of the low-pass filter too, one level
     below that of its last wavelet scale (maths.md M-LP): the blocks of a tensor product that
@@ -548,7 +551,7 @@ def _wavelet_plan_cartesian(
     masks = (
         None
         if mask is None
-        else build_mask_maps(
+        else build_mask_maps_cartesian(
             mask,
             scale_levels,
             s=smoothing_kernel_cartesian(ndim),
@@ -859,7 +862,9 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         *,
         kernel_size: int | None = None,
     ) -> None:
-        plan, tables = build_wavelet_plan_with_tables(data, J, L, wavelet, kernel_size=kernel_size)
+        plan, tables = build_wavelet_plan_with_tables_single_domain(
+            data, J, L, wavelet, kernel_size=kernel_size
+        )
         filters = plan._build_filters(data.backend, default_dtype(), default_device(), tables)
         self._bind(data, plan, filters)
 

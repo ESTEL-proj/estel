@@ -414,4 +414,9 @@ row = [
     { old = "estel._spec.healpix:_nested_geometry", new = "_nested_centres", kind = "rename", task = "T7.13", done = true, note = "P7-05: the centres of the NESTED pixels" },
     { old = "estel.synthesis._api:_GEOMETRIES", new = "_SYNTHESIS_TAGS", kind = "rename", task = "T7.13", done = true, note = "P7-03: the tags of the geometries a synthesis accepts, not the registry of data/_base.py" },
     { old = "estel.scattering._operator:_WIDE", new = "_FLOAT64_DTYPES", kind = "rename", task = "T7.13", done = true, note = "P7-03: the dtypes of a float64 buffer, not the wide dtypes of backend/jax/_primitives.py" },
+    { old = "estel.wavelets._operator:build_wavelet_plan", new = "build_wavelet_plan_single_domain", kind = "rename", task = "T7.13", done = true, note = "P7-01: it builds the plans of single-domain data only (rule 3; cf. build_plan_single_domain, #198)" },
+    { old = "estel.wavelets._operator:build_wavelet_plan_with_tables", new = "build_wavelet_plan_with_tables_single_domain", kind = "rename", task = "T7.13", done = true, note = "P7-01: the same, with its tables" },
+    { old = "estel.data._masks:build_mask_maps", new = "build_mask_maps_cartesian", kind = "rename", task = "T7.13", done = true, note = "P7-01: the maps of Cartesian data only, beside the generic build_mask_maps_with (rule 3)" },
+    { old = "estel.data._masks:downsample_step", new = "downsample_step_cartesian", kind = "rename", task = "T7.13", done = true, note = "P7-01: one downsampling step of a Cartesian map (rule 3)" },
+    { old = "estel.data._masks:propagate_mask_conv", new = "propagate_mask_conv_cartesian", kind = "rename", task = "T7.13", done = true, note = "P7-01: the box footprint of a Cartesian convolution (rule 3)" },
 ]

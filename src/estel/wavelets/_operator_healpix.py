@@ -6,7 +6,7 @@ beside the ``WaveletPlanCartesian`` of 1D and 2D data, and :class:`WaveletFilter
 ``WaveletFilters``, beside ``WaveletFiltersCartesian``: ``WaveletOperatorSingleDomain`` and the
 ``STPlan`` reach them through the same hooks as the Cartesian ones (``_build_filters``,
 ``_conv_tables``, ``_down_tables``, ``border``, ``bank``), with no branch on the geometry at the
-call sites; ``build_wavelet_plan`` chooses the plan once, when it is built.
+call sites; ``build_wavelet_plan_single_domain`` chooses the plan once, when it is built.
 
 **What is static, and where** (issue #166, decisions 2 and 7). The plan holds only what is small
 and static: the depth and the ``cell_ids`` of the data, the levels and their numbers of pixels,
