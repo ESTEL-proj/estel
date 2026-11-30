@@ -38,11 +38,12 @@ identifiers, which ``tools/check_maths_ids.py`` checks.
 whose row sends it to a card must be cited back by that card, so that whoever implements the card
 sees the point: for each row of the open points not ``closed``, each card ``LFn`` named in its
 columns "Proposal" or "Status" (``later (LFn)``, ``reproduce; LFn``, ...) must name the open point
-in ``docs/register/LFn.md``. The column "Point" describes the point and is not read. A card that
-does not exist is reported by the rule above, not here. ``NOT_CITED_BACK_YET`` lists, dated, the
-pairs that the cards do not cite yet; the owner of the register adds the citations and removes
-the pairs, and a pair whose card now cites its point, or whose row no longer names its card, is
-an error until it is removed.
+in ``docs/register/LFn.md``. The column "Point" describes the point and is not read. A card
+retired into a decision log is an error (the point goes to the card that took it over); a card
+neither in the register nor in a log is reported by the rule above. ``NOT_CITED_BACK_YET`` lists,
+dated, the pairs that the cards do not cite yet; the owner of the register adds the citations
+and removes the pairs, and a pair whose card now cites its point, or that no row sends any more,
+is an error until it is removed.
 
 The tool reads text only (and runs ``git ls-files``), uses the standard library only, and never
 imports estel.
@@ -228,7 +229,7 @@ def _logged(root: Path) -> set[str]:
         for _, line in _section(root, log):
             if not line.startswith("|"):
                 continue
-            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            cells = _cells(line)
             if column is None:
                 if "ID" not in cells:
                     raise ListNotFoundError(
@@ -303,17 +304,21 @@ def _problem(where: str, family: Family, ident: str) -> str:
     )
 
 
-OPEN_POINT_RE = re.compile(r"OP-\d+")
-CARD_RE = re.compile(r"\bLF\d+\b")
+OPEN_POINT_RE = next(f.pattern for f in FAMILIES if f.defined_in is OPEN_POINTS)
+CARD_RES = tuple(f.pattern for f in FAMILIES if f.defined_in is REGISTER)
+CELL_RE = re.compile(r"(?<!\\)\|")  # a separator of cells, not an escaped pipe inside a cell
 
 
 def _cells(line: str) -> list[str]:
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+    """The cells of a row of a Markdown table, an escaped pipe ``\\|`` kept inside its cell."""
+    return [cell.strip() for cell in CELL_RE.split(line.strip().strip("|"))]
 
 
-def sent_to_cards(root: Path) -> Iterator[tuple[str, str, str]]:
+def sent_to_cards(root: Path) -> list[tuple[str, str, str]]:
     """Each (``docs/maths.md:line``, open point, card) where a row of the open points that is not
-    closed names the card in its column "Proposal" or "Status"."""
+    closed names the card in its column "Proposal" or "Status". Raises ``ListNotFoundError`` for
+    a row of an open point in a table without these two columns."""
+    sent = []
     columns: dict[str, int] | None = None
     for number, line in _section(root, OPEN_POINTS):
         if not line.startswith("|"):
@@ -323,37 +328,41 @@ def sent_to_cards(root: Path) -> Iterator[tuple[str, str, str]]:
         if {"Proposal", "Status"} <= set(cells):
             columns = {name: i for i, name in enumerate(cells)}
             continue
-        if columns is None or not OPEN_POINT_RE.fullmatch(cells[0]):
+        if not OPEN_POINT_RE.fullmatch(cells[0]):
             continue
-        status = cells[columns["Status"]] if len(cells) > columns["Status"] else ""
-        if status == "closed":
+        if columns is None or len(cells) <= max(columns.values()):
+            raise ListNotFoundError(
+                f"{OPEN_POINTS.file}:{number}: the row of {cells[0]} is not in a table with the "
+                'columns "Proposal" and "Status", or lacks cells: if the tables of the open '
+                "points changed form, update sent_to_cards in tools/check_identifiers.py."
+            )
+        if cells[columns["Status"]] == "closed":
             continue
-        named = " ".join(
-            cells[columns[c]] for c in ("Proposal", "Status") if len(cells) > columns[c]
-        )
-        for card in dict.fromkeys(CARD_RE.findall(named)):
-            yield f"{OPEN_POINTS.file}:{number}", cells[0], card
+        named = f"{cells[columns['Proposal']]} {cells[columns['Status']]}"
+        cards = [match.group() for pattern in CARD_RES for match in pattern.finditer(named)]
+        sent.extend((f"{OPEN_POINTS.file}:{number}", cells[0], c) for c in dict.fromkeys(cards))
+    return sent
 
 
 def back_citations(
-    root: Path, not_cited_yet: frozenset[tuple[str, str]] = NOT_CITED_BACK_YET
+    root: Path, logged: set[str], not_cited_yet: frozenset[tuple[str, str]] = NOT_CITED_BACK_YET
 ) -> tuple[list[str], int]:
-    """The errors of the back-citations, and the number of pairs checked."""
+    """The errors of the back-citations, and the number of pairs checked. ``logged``: the
+    identifiers of the decision logs, where a retired card lives."""
     errors = []
-    found = set()
-    sent = list(sent_to_cards(root))
+    sent = sent_to_cards(root)
     named = {(point, card) for _, point, card in sent}
-    rows = {
-        match.group(1)
-        for _, line in _section(root, OPEN_POINTS)
-        if (match := ROW_RE.match(line)) and OPEN_POINT_RE.fullmatch(match.group(1))
-    }
     for where, point, card in sent:
         path = root / REGISTER.file / f"{card}.md"
         if not path.is_file():
-            continue  # reported by the citations: the card does not exist
-        found.add((point, card))
-        cited = re.search(rf"\b{point}\b", path.read_text()) is not None
+            if card in logged:
+                errors.append(
+                    f"{where}: the row of {point} sends it to {card}, a card retired into a "
+                    f"decision log: the point goes to the card that took {card} over. Ask a "
+                    f"maintainer to name that card in the row ({OPEN_POINTS.file} is protected)."
+                )
+            continue  # a card neither in the register nor in a log: reported by the citations
+        cited = re.search(rf"(?<![\w-]){point}(?![\w-])", path.read_text()) is not None
         if cited and (point, card) in not_cited_yet:
             errors.append(
                 f"{REGISTER.file}/{card}.md now cites {point}: remove ({point!r}, {card!r}) from "
@@ -364,16 +373,15 @@ def back_citations(
                 f"{where}: the row of {point} sends it to {card} (column Proposal or Status), but "
                 f"{REGISTER.file}/{card}.md does not cite {point}: name {point} in the card, so "
                 f"that whoever implements {card} sees the point (a card is changed by its owner "
-                "or its task, AGENTS.md golden rule 16: ask for it), or remove the card from the "
-                "row if the point does not go there."
+                "or its task, AGENTS.md golden rule 16: ask for it). If the point does not go to "
+                f"{card}, ask a maintainer to change its row ({OPEN_POINTS.file} is protected)."
             )
-    for point, card in sorted(not_cited_yet):
-        if (point, card) not in named and point in rows:
-            errors.append(
-                f"the row of {point} in {OPEN_POINTS.file} no longer sends it to {card}: remove "
-                f"({point!r}, {card!r}) from NOT_CITED_BACK_YET in tools/check_identifiers.py."
-            )
-    return errors, len(found)
+    for point, card in sorted(not_cited_yet - named):
+        errors.append(
+            f"no row of {OPEN_POINTS.file} sends {point} to {card} any more: remove "
+            f"({point!r}, {card!r}) from NOT_CITED_BACK_YET in tools/check_identifiers.py."
+        )
+    return errors, len(named)
 
 
 @dataclass
@@ -408,7 +416,10 @@ def check(root: Path, not_cited_yet: frozenset[tuple[str, str]] = NOT_CITED_BACK
     report.in_lists = sum(kind == "list" for kind in resolved.values())
     report.in_log = sum(kind == "log" for kind in resolved.values())
     report.in_issues = sum(kind == "issue" for kind in resolved.values())
-    errors, report.sent_to_cards = back_citations(root, not_cited_yet)
+    try:
+        errors, report.sent_to_cards = back_citations(root, defs.logged, not_cited_yet)
+    except ListNotFoundError as error:
+        errors = [str(error)]
     report.errors.extend(errors)
     return report
 
