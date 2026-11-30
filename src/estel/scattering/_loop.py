@@ -30,7 +30,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..backend._protocol import Backend
-from ..data._moments import _backend as _backend_of
+from ..backend._registry import backend_object_of
 from ..data._moments import cov_sum_valid, divide, gram_sum, standardize, sum_valid
 from ..statistics._arrays import constant
 from ..statistics._layout import Pack, pack
@@ -158,7 +158,7 @@ def gram_sums(v: Any, band: Any, with_s3: bool, with_s4: bool) -> tuple[Any, Any
     their windows. Returns the products with the band map, ``(Nb, L3, P, Nc)``, and the Gram
     matrix, ``(Nb, L3, P, P)``, P = n_arms · r, each ``None`` when not asked. Shared by the
     loops of single-domain data and of tensor products."""
-    xp = _backend_of(v).xp
+    xp = backend_object_of(v).xp
     n_batch, n_band = int(v.shape[0]), int(v.shape[1])
     rows = xp.reshape(v, (n_batch, n_band, int(v.shape[2]) * int(v.shape[3]), -1))
     cross = gram = None

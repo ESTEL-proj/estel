@@ -271,6 +271,18 @@ def backend_of(x: object) -> str | None:
     return None
 
 
+def backend_object_of(x: Any) -> Backend:
+    """The backend of the array ``x`` (:func:`backend_of`), as a :class:`Backend` object; raises
+    when ``x`` is not an array of a backend of ESTEL."""
+    name = backend_of(x)
+    if name is None:
+        raise TypeError(
+            f"expected an array of a backend of ESTEL, got {type(x).__name__}: convert NumPy "
+            "inputs at the boundary, with a Data object."
+        )
+    return backend_named(name)
+
+
 def is_plain(x: object) -> bool:
     """Whether ``x`` is a plain array of its backend, valid outside the context that made it: a
     ``torch.Tensor`` of that exact class and not an inference tensor (``torch.inference_mode``),
