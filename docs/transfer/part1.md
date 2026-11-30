@@ -59,7 +59,7 @@ These rules hold for every version of ESTEL, from the first commit of step 1 onw
 ### 1.5 Licensing
 
 - **ESTEL is released under Apache-2.0.** It is permissive, like JAX, optax and healpix-analyse, and adds an explicit patent grant: each contributor licenses the patents their contribution needs, and anyone who sues claiming ESTEL infringes a patent loses that licence. The repository holds `LICENSE` and `NOTICE`; `pyproject.toml` declares `license = "Apache-2.0"` and `license-files = ["LICENSE", "NOTICE"]`.
-- **Precondition: STL's licence.** ESTEL ports STL code (Part II, §12), so it is a derivative of STL and inherits its terms. Before the first public release, STL's licence is confirmed in writing; if the STL-Dev repositories carry none, every STL author, and their employer where it owns the code, agrees to Apache-2.0. The same holds for the STL-Dev-MPI Rust code reused in step 2. STL's copyright line goes into `NOTICE`. Funding contracts are checked for any required licence.
+- **Code ported from STL.** ESTEL ports STL code (Part II, §12). Its authors, who are ESTEL's, release it under Apache-2.0 within ESTEL. `NOTICE` names ESTEL's authors only (Part IV, §22, row of 30 November 2026, "The licence of the code ported from STL"). The licence of the STL-Dev-MPI Rust code reused in step 2 is settled when that code enters ESTEL (Part III, §18). Funding contracts are checked for any required licence.
 - **Dependencies stay permissive.** Runtime dependencies are MIT, BSD or Apache-2.0, as all of them are today. GPL code is never imported by the package nor ported into it: healpy (GPL-2) remains a test-only cross-check of the oracle, and the JAX backend does not use jax-healpy (GPL-3).
 - **Rust wheels (step 2).** `estel-rust` wheels statically link their Rust crates, and so redistribute them: `cargo-deny` in CI rejects copyleft crates, `cargo-about` generates the third-party notices shipped in each wheel, and no GPL compiled library (FFTW, ducc0) is linked. Dual MIT OR Apache-2.0, the Rust convention, stays an option if the crates are published on crates.io.
 - **Contributions** are accepted under Apache-2.0 with a DCO sign-off checked in CI, so that the origin of every change stays traceable. The check is set up before pull requests are opened to anyone but the administrators, at the latest at the end of step 2 (card W8; Part IV, §22, P0-01).
@@ -421,7 +421,7 @@ In step 1, `maths.md` records the mathematics of STL **as it is**, including cho
 | STL parity | ESTEL against STL on the same inputs, both in float64, for the scattering statistics and the 2D spectra (Part II, §14) | step 1 only; retired after 1.0.0 |
 | Engine parity | Reference values and gradients of an engine against the Python engine, per claimed configuration (Part III, §18) | step 2, every PR touching engines |
 
-**Reference inputs** are seeded synthetic fields, plus small versions of the public data used by STL's certification notebooks and of the advected turbulence case of the STOC deliverable.
+**Reference inputs** are seeded synthetic fields, plus two turbulence maps of STL's test data (`data/test/Turb_6.npy`), averaged to 64 × 64, in the case `statistics_default_2d`. The public data of STL's certification notebooks and the advected turbulence case of the STOC deliverable come with the benchmark of step 2 (LF62).
 
 **Reference values** are produced by `tools/make_reference.py` from `_spec` in float64, never from ESTEL itself. In step 1 they are also checked against STL, run in float64 (Part II, §14.5).
 
@@ -429,7 +429,7 @@ In step 1, `maths.md` records the mathematics of STL **as it is**, including cho
 
 ### 5.2 Tolerances
 
-`tests/tolerances.toml` (protected) has one entry per dtype, device class and family. Comparisons are made on **normalised** coefficients (divided by the reference S2 scale), so that `atol` means the same for every family; the reference S2 scale is itself a reference value, compared with its own tolerance (§5.1). Starting values, calibrated before the freeze:
+`tests/tolerances.toml` (protected) has one entry per dtype, device class and family. Comparisons are made on **normalised** coefficients (divided by the reference S2 scale), so that `atol` means the same for every family; the reference S2 scale is itself a reference value, compared with its own tolerance (§5.1). Starting values, calibrated before the freeze, except the GPU rows (Part IV, §22, row of 30 November 2026, "The GPU rows of the tolerances"):
 
 | Comparison | rtol | atol (normalised) |
 | --- | --- | --- |
