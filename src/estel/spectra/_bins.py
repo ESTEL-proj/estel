@@ -30,6 +30,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from ..data._static import read_only
+
 ENERGY_FRACTION_2D = 0.60
 """The fraction of the energy of the kernel of a bin within its border (maths.md §1.9; OP-21:
 fixed, not an option)."""
@@ -183,11 +185,6 @@ class SpectrumBins2D:
         return (rows[:, :, None] & cols[:, None, :]).astype(np.float64)
 
 
-def _read_only(array: NDArray[Any]) -> NDArray[Any]:
-    array.flags.writeable = False
-    return array
-
-
 @functools.lru_cache(maxsize=32)
 def log_gaussian_bins_2d(
     spatial_shape: tuple[int, int],
@@ -236,13 +233,13 @@ def log_gaussian_bins_2d(
         n_max=n_max,
         k_min=k_min,
         k_max=k_max,
-        radial=_read_only(radial),
-        mode_weights=_read_only(weights),
-        n_modes=_read_only(n_modes),
-        centers=_read_only(np.exp(log_centers)),
-        windows=_read_only(windows),
-        norm=_read_only(norm),
-        borders=_read_only(_borders_2d(windows, n_max)),
+        radial=read_only(radial),
+        mode_weights=read_only(weights),
+        n_modes=read_only(n_modes),
+        centers=read_only(np.exp(log_centers)),
+        windows=read_only(windows),
+        norm=read_only(norm),
+        borders=read_only(_borders_2d(windows, n_max)),
     )
 
 

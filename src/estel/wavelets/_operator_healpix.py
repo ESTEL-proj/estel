@@ -52,6 +52,7 @@ from ..data._masks import (
     RealMap,
     build_mask_maps_with,
 )
+from ..data._static import read_only
 from . import _tables_healpix
 from ._banks_healpix import GAUGES_HEALPIX, _check_kernel_size, kernel_weights_healpix
 from ._checks import _check_n_orientations, _is_int
@@ -59,7 +60,6 @@ from ._operator import (
     History,
     WaveletFilters,
     WaveletPlanSingleDomain,
-    _read_only,
     _register_filters,
     downsample_maps_of,
 )
@@ -220,7 +220,7 @@ def build_wavelet_plan_with_tables_healpix(
         ndim=1,
         spatial_shape=level_shapes[0],
         pbc=data.pbc,
-        mask=None if data.mask is None else _read_only(data.mask),
+        mask=None if data.mask is None else read_only(data.mask),
         nan_threshold=DataHealpix._nan_threshold,
         scale_levels=scale_levels,
         levels=levels,

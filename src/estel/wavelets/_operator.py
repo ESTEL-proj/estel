@@ -72,6 +72,7 @@ from ..backend._protocol import DType
 from ..data._base import Data, DownsampleWeights, _StaticMask
 from ..data._healpix import DataHealpix
 from ..data._masks import BoolMap, MaskMaps, RealMap, build_mask_maps
+from ..data._static import read_only
 from ..data._tensor_prod import DataTensorProd
 from ._banks_cartesian import (
     KERNEL_SIZE_CARTESIAN,
@@ -565,7 +566,7 @@ def _wavelet_plan_cartesian(
         ndim=ndim,
         spatial_shape=spatial,
         pbc=pbc,
-        mask=None if mask is None else _read_only(mask),
+        mask=None if mask is None else read_only(mask),
         nan_threshold=geometry._nan_threshold,
         scale_levels=scale_levels,
         levels=levels,
@@ -1109,13 +1110,6 @@ def _invalid(
             f"(scale_levels[{j3}] of the plan; maths.md M-MASK)."
         )
     return masks.layer2[(j3, j2)]
-
-
-def _read_only(array: Any, dtype: Any = None) -> NDArray[Any]:
-    """A read-only copy of ``array``, in ``dtype`` when one is given."""
-    copy = np.array(array, dtype=dtype)
-    copy.flags.writeable = False
-    return copy
 
 
 def _check_scales_cartesian(

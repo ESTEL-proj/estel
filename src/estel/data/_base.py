@@ -32,6 +32,7 @@ from numpy.typing import NDArray
 
 from .._config import default_device, default_dtype
 from ..backend import _registry
+from ._static import StaticArray
 
 _FLOAT_DTYPES = ("float32", "float64")
 
@@ -465,39 +466,22 @@ class DownsampleWeights(NamedTuple):
 # ---------------------------------------------------------------------- pytree metadata
 
 
-class _StaticMask:
-    """The mask of missing values as pytree metadata: hashable, and equal to another
-    ``_StaticMask`` exactly when the two masks have the same shape and values.
+class _StaticMask(StaticArray):
+    """The mask of missing values as pytree metadata (:class:`StaticArray`): two Data objects with
+    equal masks share one compiled function; a different mask compiles a new one, since the mask
+    is static. The mask of a ``Data`` object is already a read-only array that owns its data, and
+    is kept as it is; any other mask (writable, or a view whose base may be written) is copied
+    first."""
 
-    JAX hashes and compares the static part of a pytree to reuse compiled functions, and a
-    NumPy array can be neither hashed nor compared to a single bool. Two Data objects with equal
-    masks then share one compiled function; a different mask compiles a new one, since the
-    mask is static.
-
-    The hash is computed once, here, and the wrapped mask is read-only, so that the hash can
-    never go stale. The mask of a ``Data`` object is already a read-only array that owns its
-    data, and is kept as it is; any other mask (writable, or a view whose base may be written)
-    is copied first.
-    """
-
-    __slots__ = ("_hash", "mask")
+    __slots__ = ()
 
     def __init__(self, mask: NDArray[np.bool_]) -> None:
-        if mask.flags.writeable or not mask.flags.owndata:
-            mask = np.array(mask, dtype=bool, copy=True)
-            mask.flags.writeable = False
-        self.mask = mask
-        self._hash = hash((mask.shape, np.packbits(mask).tobytes()))
+        super().__init__(mask, bool)
 
-    def __hash__(self) -> int:
-        return self._hash
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, _StaticMask):
-            return NotImplemented
-        return self.mask is other.mask or (
-            self.mask.shape == other.mask.shape and bool(np.array_equal(self.mask, other.mask))
-        )
+    @property
+    def mask(self) -> NDArray[np.bool_]:
+        """The mask, read-only."""
+        return self.array
 
     def __repr__(self) -> str:
         return f"_StaticMask(shape={self.mask.shape}, missing={int(self.mask.sum())})"
