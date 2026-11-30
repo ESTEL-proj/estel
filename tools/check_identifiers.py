@@ -34,6 +34,16 @@ R3 to R13 of the decision log (S1 to S4 are also the statistics; A, B, C, D, E a
 number are also the review rules of ``docs/agents/review_rules.md``); and the ``M-``
 identifiers, which ``tools/check_maths_ids.py`` checks.
 
+**Back-citations** (golden rule 16; finding P2A-12 of the final review of step 1). An open point
+whose row sends it to a card must be cited back by that card, so that whoever implements the card
+sees the point: for each row of the open points not ``closed``, each card ``LFn`` named in its
+columns "Proposal" or "Status" (``later (LFn)``, ``reproduce; LFn``, ...) must name the open point
+in ``docs/register/LFn.md``. The column "Point" describes the point and is not read. A card that
+does not exist is reported by the rule above, not here. ``NOT_CITED_BACK_YET`` lists, dated, the
+pairs that the cards do not cite yet; the owner of the register adds the citations and removes
+the pairs, and a pair whose card now cites its point, or whose row no longer names its card, is
+an error until it is removed.
+
 The tool reads text only (and runs ``git ls-files``), uses the standard library only, and never
 imports estel.
 """
@@ -109,6 +119,27 @@ KEPT_IN_ISSUES: dict[str, tuple[str, ...]] = {
     "#73": ("R-S03", "R-S04", "R-S05", "R-S06", "R-S09"),  # structure of the specification
 }
 KEPT = {remark: issue for issue, remarks in KEPT_IN_ISSUES.items() for remark in remarks}
+
+# The open points that their rows send to a card the card does not cite yet: (open point, card).
+# 30 November 2026, when the check was added (finding P2A-12 of the final review of step 1): the
+# cards are the register owner's (golden rule 16), who adds the citations and removes each pair
+# here. A new pair is never added: cite the point in the card instead.
+NOT_CITED_BACK_YET: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("OP-28", "LF22"),
+        ("OP-32", "LF22"),
+        ("OP-48", "LF22"),
+        ("OP-56", "LF47"),
+        ("OP-62", "LF41"),
+        ("OP-77", "LF24"),
+        ("OP-81", "LF6"),
+        ("OP-81", "LF33"),
+        ("OP-96", "LF7"),
+        ("OP-97", "LF61"),
+        ("OP-98", "LF54"),
+        ("OP-110", "LF67"),
+    }
+)
 
 ROW_RE = re.compile(r"^\|\s*([^|]*?)\s*\|")
 NOT_SEARCHED = ("changes/",)
@@ -272,6 +303,79 @@ def _problem(where: str, family: Family, ident: str) -> str:
     )
 
 
+OPEN_POINT_RE = re.compile(r"OP-\d+")
+CARD_RE = re.compile(r"\bLF\d+\b")
+
+
+def _cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def sent_to_cards(root: Path) -> Iterator[tuple[str, str, str]]:
+    """Each (``docs/maths.md:line``, open point, card) where a row of the open points that is not
+    closed names the card in its column "Proposal" or "Status"."""
+    columns: dict[str, int] | None = None
+    for number, line in _section(root, OPEN_POINTS):
+        if not line.startswith("|"):
+            columns = None
+            continue
+        cells = _cells(line)
+        if {"Proposal", "Status"} <= set(cells):
+            columns = {name: i for i, name in enumerate(cells)}
+            continue
+        if columns is None or not OPEN_POINT_RE.fullmatch(cells[0]):
+            continue
+        status = cells[columns["Status"]] if len(cells) > columns["Status"] else ""
+        if status == "closed":
+            continue
+        named = " ".join(
+            cells[columns[c]] for c in ("Proposal", "Status") if len(cells) > columns[c]
+        )
+        for card in dict.fromkeys(CARD_RE.findall(named)):
+            yield f"{OPEN_POINTS.file}:{number}", cells[0], card
+
+
+def back_citations(
+    root: Path, not_cited_yet: frozenset[tuple[str, str]] = NOT_CITED_BACK_YET
+) -> tuple[list[str], int]:
+    """The errors of the back-citations, and the number of pairs checked."""
+    errors = []
+    found = set()
+    sent = list(sent_to_cards(root))
+    named = {(point, card) for _, point, card in sent}
+    rows = {
+        match.group(1)
+        for _, line in _section(root, OPEN_POINTS)
+        if (match := ROW_RE.match(line)) and OPEN_POINT_RE.fullmatch(match.group(1))
+    }
+    for where, point, card in sent:
+        path = root / REGISTER.file / f"{card}.md"
+        if not path.is_file():
+            continue  # reported by the citations: the card does not exist
+        found.add((point, card))
+        cited = re.search(rf"\b{point}\b", path.read_text()) is not None
+        if cited and (point, card) in not_cited_yet:
+            errors.append(
+                f"{REGISTER.file}/{card}.md now cites {point}: remove ({point!r}, {card!r}) from "
+                "NOT_CITED_BACK_YET in tools/check_identifiers.py."
+            )
+        elif not cited and (point, card) not in not_cited_yet:
+            errors.append(
+                f"{where}: the row of {point} sends it to {card} (column Proposal or Status), but "
+                f"{REGISTER.file}/{card}.md does not cite {point}: name {point} in the card, so "
+                f"that whoever implements {card} sees the point (a card is changed by its owner "
+                "or its task, AGENTS.md golden rule 16: ask for it), or remove the card from the "
+                "row if the point does not go there."
+            )
+    for point, card in sorted(not_cited_yet):
+        if (point, card) not in named and point in rows:
+            errors.append(
+                f"the row of {point} in {OPEN_POINTS.file} no longer sends it to {card}: remove "
+                f"({point!r}, {card!r}) from NOT_CITED_BACK_YET in tools/check_identifiers.py."
+            )
+    return errors, len(found)
+
+
 @dataclass
 class Report:
     errors: list[str]
@@ -280,9 +384,10 @@ class Report:
     in_lists: int = 0
     in_log: int = 0
     in_issues: int = 0
+    sent_to_cards: int = 0
 
 
-def check(root: Path) -> Report:
+def check(root: Path, not_cited_yet: frozenset[tuple[str, str]] = NOT_CITED_BACK_YET) -> Report:
     try:
         defs = definitions(root)
         files = _cited_files(root)
@@ -303,6 +408,8 @@ def check(root: Path) -> Report:
     report.in_lists = sum(kind == "list" for kind in resolved.values())
     report.in_log = sum(kind == "log" for kind in resolved.values())
     report.in_issues = sum(kind == "issue" for kind in resolved.values())
+    errors, report.sent_to_cards = back_citations(root, not_cited_yet)
+    report.errors.extend(errors)
     return report
 
 
@@ -318,7 +425,10 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"check_identifiers: OK, {report.citations} citations of {identifiers} identifiers "
             f"in {report.files} files: {report.in_lists} defined in their lists, "
-            f"{report.in_log} in the decision logs, {report.in_issues} kept in issues."
+            f"{report.in_log} in the decision logs, {report.in_issues} kept in issues; "
+            f"{report.sent_to_cards} pairs of an open point and the card its row sends it to, "
+            f"each cited back by the card or listed in NOT_CITED_BACK_YET "
+            f"({len(NOT_CITED_BACK_YET)})."
         )
     return 1 if report.errors else 0
 
