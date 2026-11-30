@@ -127,7 +127,7 @@ from ..wavelets._operator import (
     MeanWeights,
     WaveletOperatorSingleDomain,
     WaveletPlanSingleDomain,
-    build_wavelet_plan_with_tables,
+    build_wavelet_plan_with_tables_single_domain,
 )
 from ..wavelets._operator_tensor_prod import (
     WaveletOperatorTensorProd,
@@ -644,15 +644,18 @@ def build_plan_with_tables_single_domain(
     their defaults (decision on #148).
 
     Beside the plan, the NumPy tables its wavelets were built with
-    (:func:`build_wavelet_plan_with_tables`), for :meth:`STPlanSingleDomain._build_filters` of
-    the same operator (``tables=``; task T5.7): a value, not part of the plan.
+    (:func:`build_wavelet_plan_with_tables_single_domain`), for
+    :meth:`STPlanSingleDomain._build_filters` of the same operator (``tables=``; task T5.7): a
+    value, not part of the plan.
     """
     if not isinstance(data, Data):
         raise TypeError(
             "build_plan_single_domain takes a Data object, such as estel.Data2D, "
             f"got {type(data).__name__}."
         )
-    wavelets, tables = build_wavelet_plan_with_tables(data, J, L, kernel_size=kernel_size)
+    wavelets, tables = build_wavelet_plan_with_tables_single_domain(
+        data, J, L, kernel_size=kernel_size
+    )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     _check_standardize(standardize)
     pairs = channel_pairs(matrix)

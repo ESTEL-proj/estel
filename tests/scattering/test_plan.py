@@ -18,7 +18,7 @@ import pytest
 from numpy.typing import NDArray
 
 from estel import Data, Data1D, Data2D
-from estel.data._masks import build_mask_maps
+from estel.data._masks import build_mask_maps_cartesian
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
 from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
 from estel.wavelets._operator import MeanWeights, border_width_cartesian
@@ -193,8 +193,8 @@ def _expected_invalid(
     pbc: bool,
 ) -> dict[Any, NDArray[np.bool_]]:
     """The invalid pixels of each mean, from maths.md M-MASK written out with the maps of
-    ``build_mask_maps``: the union of the operands' masks."""
-    maps = build_mask_maps(
+    ``build_mask_maps_cartesian``: the union of the operands' masks."""
+    maps = build_mask_maps_cartesian(
         mask,
         tuple(range(J)),
         smoothing_kernel_cartesian(ndim),

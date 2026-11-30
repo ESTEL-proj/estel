@@ -1,9 +1,9 @@
 """Parity of the static masks and reweighting maps with STL (task T2.1, issue #13).
 
-Compares ``estel.data._masks.build_mask_maps`` with the fixtures ``masks_2d`` (STL `master`) and
-``masks_1d`` (STL `2D+1D`), for both padding modes (maths.md M-DOWN-MASK, M-MASK). The masks
-must be equal; the reweighting maps equal within the float64 parity tolerances of Part II, §14.3,
-with NaN where STL marks a pixel invalid. ESTEL stores a boolean mask and a reweighting of 0
+Compares ``estel.data._masks.build_mask_maps_cartesian`` with the fixtures ``masks_2d`` (STL
+`master`) and ``masks_1d`` (STL `2D+1D`), for both padding modes (maths.md M-DOWN-MASK, M-MASK). The
+masks must be equal; the reweighting maps equal within the float64 parity tolerances of Part II,
+§14.3, with NaN where STL marks a pixel invalid. ESTEL stores a boolean mask and a reweighting of 0
 there instead (OP-27), turned back into NaN here for the comparison.
 
 The maps are built with ESTEL's own smoothing kernel, ``smoothing_kernel_cartesian(ndim)`` (maths.md
@@ -20,7 +20,7 @@ import pytest
 from numpy.typing import NDArray
 
 from estel.data._cartesian import Data1D, Data2D
-from estel.data._masks import MaskMaps, build_mask_maps
+from estel.data._masks import MaskMaps, build_mask_maps_cartesian
 from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
 from tests.parity._compare import assert_parity, load_fixture, read_manifest
 
@@ -31,7 +31,7 @@ MODES = {"replicate": False, "circular": True}
 def _maps(case: str, pbc: bool) -> tuple[MaskMaps, dict[str, NDArray[Any]], dict[str, Any]]:
     fixture = load_fixture(case)
     parameters = read_manifest()[f"{case}.npz"]["parameters"]
-    maps = build_mask_maps(
+    maps = build_mask_maps_cartesian(
         fixture["mask_full_res"] > 0,
         scale_levels=tuple(range(parameters["J"])),
         s=smoothing_kernel_cartesian(CASES[case].ndim),

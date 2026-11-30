@@ -19,7 +19,7 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D
 from estel.backend._protocol import Backend, DType
 from estel.data._base import DownsampleWeights
-from estel.data._masks import build_mask_maps
+from estel.data._masks import build_mask_maps_cartesian
 from estel.wavelets._banks_cartesian import (
     bump_steerable_1d,
     bump_steerable_2d,
@@ -138,7 +138,7 @@ def test_masked_downsample_zeroes_invalid_inputs_and_reweights(
     mask = rng.random((n,) * ndim) < 0.15
     data = GEOMETRIES[ndim](np.zeros((n,) * ndim), mask=mask, pbc=pbc)
     s = smoothing_kernel_cartesian(ndim)
-    maps = build_mask_maps(mask, (0, 1), s, 5, data._nan_threshold, pbc)
+    maps = build_mask_maps_cartesian(mask, (0, 1), s, 5, data._nan_threshold, pbc)
     field = _field((2, 1) + (n,) * ndim)
     x = np.where(mask, np.nan, field)
     weights = DownsampleWeights(
