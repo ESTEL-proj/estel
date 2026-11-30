@@ -57,26 +57,35 @@ It stores, for each configuration:
   ``<config>_vector_reduced`` (real, of the statistics reduced by the three reductions in a row):
   the flat vectors, PS last (M-FLAT).
 
-Two configurations, without missing pixels:
+Two configurations, without missing pixels, one open and one periodic, so that each estimator
+of data without missing pixels is compared:
 
-* ``seeded``: 32 x 32 (J = 3), periodic, two batch elements, three channels built as in
-  ``statistics_2d`` with other seeds, and a partial ``compute_cross_matrix`` that keeps every
+* ``seeded``: 32 x 32 (J = 3), open (``pbc=False``), two batch elements, three channels built as
+  in ``statistics_2d`` with other seeds, and a partial ``compute_cross_matrix`` that keeps every
   diagonal entry, with the cross pairs (0, 2) and (1, 2) and without (0, 1), so that every
   channel has its auto statistics and ESTEL normalises them (M-CHAN): every other partial matrix
   of the fixtures leaves a channel without its diagonal entry, which ESTEL refuses to normalise
-  (OP-30). The spectrum uses the estimator ``fft``.
-* ``turbulence``: 64 x 64 (J = 4), open, one batch element and one channel: a crop of the
-  turbulence maps of STL's ``data/test/Turb_6.npy`` (20 maps of 256 x 256, float64), the field
-  of STL's tutorials, whose mean is about 20 and standard deviation about 0.25: the
-  standardisation removes about 80 standard deviations. The target is the top left corner, rows
-  and columns 0 to 63, of map 0; the second input the same corner of map 1. The full maps are
-  periodic, a crop is not: ``pbc=False``. ESTEL's ``Data2D`` has no default ``pbc`` (it is a
-  required argument), and STL's default ``pbc=None`` is refused by its padding, so both pass
-  ``pbc=False``. The spectrum uses the estimator ``pbc_mask``. The file is read from the
-  checkout of the `master` environment of the parity container, ``/opt/stl/master``
-  (tools/stl_parity/Dockerfile), and checked against its SHA-256; the fixture stores the two
-  crops, as every fixture stores its inputs, and is committed by the maintainer once STL's
-  authors agree to their redistribution.
+  (OP-30). Open data bring the border crops of M-BORDER, reduced at the coarsest level, 8 x 8
+  (OP-13), and the estimator ``pbc_mask``.
+* ``turbulence``: 64 x 64 (J = 4), periodic (``pbc=True``), one batch element and one channel:
+  maps 0 (the target) and 1 (the second input) of STL's turbulence maps ``data/test/Turb_6.npy``
+  (20 periodic maps of 256 x 256, float64), the field of STL's tutorials, each averaged over
+  blocks of 4 x 4 pixels. The blocks tile the torus, so the averaged map is periodic too. Its mean
+  is about 20 and its standard deviation about 0.24: the standardisation removes about 80
+  standard deviations. The estimator is ``fft``.
+
+**The averaging is reproducible bit for bit, on every machine.** Each block is summed in a fixed
+order, its 16 pixels by row offset then column offset (``block_average``), each sum an
+element-wise addition of two float64 arrays, rounded once by IEEE 754; the division by 16, a power
+of 2, is exact. NumPy's reductions (``reshape(64, 4, 64, 4).mean(axis=(1, 3))``) are not used:
+their order of summation is NumPy's choice, and it gives other bytes (up to 1.1e-14 apart here),
+which could change with the machine or NumPy's version. Checked: two runs, and NumPy 2.4.6 on
+arm64 and NumPy 1.20.3 on x86-64, give the same bytes. The case checks the SHA-256 of the file and
+of the two averaged maps (``PARAMETERS["turbulence_file"]``), and fails on any other bytes. The
+file is read from the checkout of the `master` environment of the parity container,
+``/opt/stl/master`` (tools/stl_parity/Dockerfile); the fixture stores the two averaged maps, as
+every fixture stores its inputs, and is committed by the maintainer once STL's authors agree to
+their redistribution.
 
 Runs in the parity container, with the interpreter of the `master` environment, through
 `make parity-fixtures CASES=statistics_default_2d` (tools/stl_parity/make_fixtures.py). It imports
@@ -106,16 +115,20 @@ PARAMETERS: dict[str, Any] = {
         "path": "data/test/Turb_6.npy",
         "sha256": "81c0203bcd0d7eb64f71b93f3cc3f2d2a85023bc9f32698795f9bf5f14acb00e",
         "shape": [20, 256, 256],
+        "block": 4,
+        "averaged_sha256": {
+            "0": "f4bf029d759dccff925fc45b40a28030db1950b98085b75d297786db589356e5",
+            "1": "97c62f72219d042d5d50a024b1e4d763577df8e1f0f18d2438d7300369cd067b",
+        },
     },
     "configs": {
         "seeded": {
-            "N": 32, "Nb": 2, "Nc": 3, "pbc": True, "seed": 100, "ref_seed": 110,
+            "N": 32, "Nb": 2, "Nc": 3, "pbc": False, "seed": 100, "ref_seed": 110,
             "cross_matrix": [[True, False, True], [False, True, True], [False, False, True]],
-            "auto": "fft",
+            "auto": "pbc_mask",
         },
         "turbulence": {
-            "N": 64, "Nb": 1, "Nc": 1, "pbc": False, "map": 0, "ref_map": 1,
-            "corner": [0, 0], "auto": "pbc_mask",
+            "N": 64, "Nb": 1, "Nc": 1, "pbc": True, "map": 0, "ref_map": 1, "auto": "fft",
         },
     },
 }  # fmt: skip
@@ -147,13 +160,28 @@ def turbulence_maps(path: Path) -> NDArray[np.float64]:
     return maps
 
 
-def turbulence_crop(
-    maps: NDArray[np.float64], config: dict[str, Any], index: int
-) -> NDArray[np.float64]:
-    """The ``N x N`` crop of map ``index`` at the configuration's corner, ``(1, 1, N, N)``."""
-    (r0, c0), n = config["corner"], config["N"]
-    crop: NDArray[np.float64] = maps[index, r0 : r0 + n, c0 : c0 + n][None, None].copy()
-    return crop
+def block_average(image: NDArray[np.float64], block: int) -> NDArray[np.float64]:
+    """``image`` averaged over ``block x block`` blocks, the same bytes on every machine: the
+    pixels of each block summed in a fixed order, row offset then column offset, each sum one
+    element-wise IEEE 754 addition, then divided by ``block**2``, exactly for a power of 2."""
+    n1, n2 = image.shape[0] // block, image.shape[1] // block
+    total = np.zeros((n1, n2), dtype=np.float64)
+    for row in range(block):
+        for col in range(block):
+            total = total + image[row::block, col::block]
+    averaged: NDArray[np.float64] = total / (block * block)
+    return averaged
+
+
+def turbulence_field(maps: NDArray[np.float64], index: int) -> NDArray[np.float64]:
+    """Map ``index`` averaged over blocks, ``(1, 1, N, N)``, after checking its SHA-256."""
+    spec = PARAMETERS["turbulence_file"]
+    field = block_average(maps[index], spec["block"])[None, None]
+    digest = hashlib.sha256(field.astype("<f8").tobytes()).hexdigest()
+    expected = spec["averaged_sha256"][str(index)]
+    if digest != expected:
+        raise ValueError(f"map {index} averaged has SHA-256 {digest}, not {expected}.")
+    return field
 
 
 def inputs(config: dict[str, Any]) -> dict[str, NDArray[np.float64]]:
@@ -161,8 +189,8 @@ def inputs(config: dict[str, Any]) -> dict[str, NDArray[np.float64]]:
     if "map" in config:
         maps = turbulence_maps(STL_CHECKOUT / PARAMETERS["turbulence_file"]["path"])
         return {
-            "field": turbulence_crop(maps, config, config["map"]),
-            "ref_field": turbulence_crop(maps, config, config["ref_map"]),
+            "field": turbulence_field(maps, config["map"]),
+            "ref_field": turbulence_field(maps, config["ref_map"]),
         }
     return {
         "field": input_field(config, config["seed"]),

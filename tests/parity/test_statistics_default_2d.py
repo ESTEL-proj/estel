@@ -7,9 +7,9 @@ statistics computed as ESTEL computes them by default: standardised maps (``stan
 ESTEL's default and not STL's, OP-120), the power spectrum on the standardised field, the
 default J, L, bins and estimator, ``norm="store_ref"`` on a target and ``norm="load_ref"`` on a
 second input, the reductions with their default harmonics and the flat vectors. Two
-configurations: ``seeded``, three channels at 32 x 32 with a partial ``cross_matrix`` that keeps
-every diagonal entry, so that its cross statistics are normalised (M-CHAN, OP-30); and
-``turbulence``, a 64 x 64 crop of STL's turbulence maps, open.
+configurations: ``seeded``, three channels at 32 x 32, open, with a partial ``cross_matrix``
+that keeps every diagonal entry, so that its cross statistics are normalised (M-CHAN, OP-30); and
+``turbulence``, two of STL's turbulence maps averaged over 4 x 4 blocks to 64 x 64, periodic.
 
 Unlike the other parity tests, which build ESTEL with STL's ``standardize=False``, this one builds
 it on its defaults: ``STOperator(data)``, with the configuration's ``cross_matrix`` only, applied
@@ -66,8 +66,8 @@ REDUCED = {
     "iso_angular_scale": ("S3", "S4"),
 }
 # Tiers (Part I, §5.4): every configuration in the fast tier, in float64; seeded in float32 too.
-# The turbulence crop has a mean of about 80 standard deviations, which the standardisation
-# removes: in float32 the mean left is a few 1e-6, above the float32 atol of 1e-6 (§14.3).
+# The turbulence maps have a mean of about 80 standard deviations, which the standardisation
+# removes: in float32 the mean left is about 1e-5, above the float32 atol of 1e-6 (§14.3).
 MARKS = {"seeded": (pytest.mark.dtype,)}
 
 
@@ -184,8 +184,8 @@ def test_fixture_covers_the_default_path() -> None:
     """The configurations are useful only if they exercise what they are named for: no option
     away from ESTEL's defaults but the channel pairs; a partial ``cross_matrix`` with every
     diagonal entry, whose normalised cross statistics are finite where a pair is asked and NaN
-    elsewhere; standardised maps whose mean was far from 0; and both estimators of data without
-    missing pixels."""
+    elsewhere; standardised maps whose mean was far from 0; and open and periodic data, with the
+    two estimators of data without missing pixels."""
     arrays = load_fixture(CASE)
     configs = read_manifest()[f"{CASE}.npz"]["parameters"]["configs"]
     assert tuple(configs) == CONFIGS
@@ -200,4 +200,5 @@ def test_fixture_covers_the_default_path() -> None:
         assert np.isnan(s2[c1, c2]).all() != matrix[c1, c2], (c1, c2)
     std = arrays["turbulence_store_std_pre_std"]
     assert (np.abs(arrays["turbulence_store_mean_pre_std"]) > 10 * std).all()
+    assert (configs["seeded"]["pbc"], configs["turbulence"]["pbc"]) == (False, True)
     assert {ESTIMATORS[int(arrays[f"{n}_ps_method"][0])] for n in CONFIGS} == {"fft", "pbc_mask"}

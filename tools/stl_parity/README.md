@@ -32,8 +32,9 @@ cache disabled, and the kernel of `HealPixConv` kept in float64 by a run-time re
 `set_kernel` (Part II, §14.2; maths.md OP-45, OP-46).
 ESTEL's default call on 2D data has one case on `master` (T8.1): standardised, with the
 spectrum, the default J, L, bins and harmonics, normalised by itself and by another input, on a
-seeded field of three channels with a partial `compute_cross_matrix` that keeps every diagonal
-entry, and on a crop of STL's turbulence maps (`statistics_default_2d.py`).
+seeded open field of three channels with a partial `compute_cross_matrix` that keeps every
+diagonal entry, and on two of STL's periodic turbulence maps averaged over 4 x 4 blocks, which
+keeps them periodic (`statistics_default_2d.py`).
 
 ## The container
 
@@ -106,8 +107,9 @@ compared with ESTEL on every PR, in float64, without Docker.
   `2d1d` or `healpix`), its parameters and seeded inputs (`PARAMETERS`), and returns its results
   as float64 or complex128 NumPy arrays (`run()`). It imports STL, never `estel`. An input that
   is not seeded is read from the STL checkout of the case's environment, at its frozen commit, and
-  checked against its SHA-256 (`data/test/Turb_6.npy` in `statistics_default_2d.py`); the fixture
-  stores it, as every fixture stores its inputs. A file of
+  checked against its SHA-256 (`data/test/Turb_6.npy` in `statistics_default_2d.py`); what the
+  case derives from it is computed in a fixed order, the same bytes on every machine, and checked
+  against its SHA-256 too; the fixture stores it, as every fixture stores its inputs. A file of
   `cases/` whose name starts with `_` is a helper, not a case: `make parity-fixtures` skips it,
   and the cases import it by its path (`_healpix.py`).
 - **Packed grids.** The full grids of tensor-product statistics are mostly NaN, and S4 alone
