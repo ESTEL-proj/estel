@@ -10,9 +10,8 @@ hold them), and the harmonics of ``scale_cosine`` built from missing scales (M-R
 Every one of them is known when the operator is built, from the plan alone, and depends on
 the channels and the scales only: :class:`FamilyGrid` records them by chunks, one row per
 channel pair and scale combination where coefficients exist, each holding the dense array of
-its orientations (Part III, §19.4; task T3.7). ``present``, where the layout has an entry, is
-built from them on demand: nothing absent is stored, so no NaN reaches a reduction or a
-gradient (Part I, §3.1, rule 3).
+its orientations (Part III, §19.4; task T3.7). Nothing absent is stored, so no NaN reaches a
+reduction or a gradient (Part I, §3.1, rule 3).
 
 The axes have names, used by ``STStatistics.select`` (Part II, §12.7):
 
@@ -241,34 +240,6 @@ class FamilyGrid:
             (tuple(int(n) for n in distinct[g]), np.flatnonzero(inverse == g).astype(np.int64))
             for g in np.argsort(first, kind="stable")
         ]
-
-    @property
-    def present(self) -> NDArray[np.bool_]:
-        """True where a coefficient exists, over the axes after the batch axis: built on demand
-        from the chunks, for the full-grid views and the tests of single-domain statistics;
-        read-only. A family with several orientation shapes (tensor products) has no such mask:
-        nothing the size of its full grid is built (task T3.6)."""
-        if self.shapes is not None:
-            raise ValueError(
-                f"{self.name}: the chunks of this family have several orientation shapes (a "
-                "tensor product with low-pass scales); it has no full-grid mask, read its chunks."
-            )
-        size = int(np.prod(self.chunk_shape, dtype=np.int64))
-        flat = (
-            np.ravel_multi_index(tuple(self.chunks.T.astype(np.int64)), self.chunk_shape)
-            if self.n_chunk_axes
-            else np.zeros(self.n_chunks, dtype=np.int64)
-        )
-        mask = (np.bincount(np.asarray(flat, dtype=np.int64), minlength=size) > 0).reshape(
-            self.chunk_shape
-        )
-        out = np.array(
-            np.broadcast_to(
-                mask.reshape(self.chunk_shape + (1,) * len(self.orientations)), self.shape
-            )
-        )
-        out.flags.writeable = False
-        return out
 
     def _key(self) -> tuple[Any, ...]:
         return (

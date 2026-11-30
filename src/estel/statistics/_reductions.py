@@ -36,6 +36,7 @@ from ._layout import (
     Layout,
     OnOrientations,
     entry_index,
+    group_sizes,
     make_map,
 )
 
@@ -91,10 +92,7 @@ def _real_after(
     """The real entries of each kind of chunk of ``grid`` after ``matrix`` acts on its
     orientation axes ``axis`` … ``axis + n_axes``: an output entry is complex when one of the
     entries it reads is, or its weight is."""
-    shape = grid.orientations
-    before = int(np.prod(shape[:axis], dtype=np.int64))
-    group = int(np.prod(shape[axis : axis + n_axes], dtype=np.int64))
-    after = int(np.prod(shape[axis + n_axes :], dtype=np.int64))
+    before, group, after = group_sizes(grid.orientations, axis, n_axes)
     complex_in = (~grid.real).reshape(-1, before, group, after).astype(np.int64)
     nonzero = matrix != 0
     reads = np.einsum("kbga,pg->kbpa", complex_in, nonzero.astype(np.int64)) > 0

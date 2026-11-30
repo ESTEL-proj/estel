@@ -17,8 +17,8 @@ through a field of one geometry, and applies them along the axes of each block, 
 * :meth:`WaveletOperatorTensorProd.apply`, the block convolution ψ⁽ᵃ⁾ ⋆_a of M-W1-TENSORPROD, at the
   level of the scale j_a in block a and at any level of the other blocks;
 * :meth:`WaveletOperatorTensorProd.downsample`, one step along block a;
-* :meth:`WaveletOperatorTensorProd.crop_weights`, the border crop of M-BORDER-TENSORPROD, the outer
-  product of the crops of the blocks.
+* :meth:`WaveletOperatorTensorProd.block_crop`, the border crop of block a of M-BORDER-TENSORPROD;
+  the crop of a map is the outer product of the crops of its blocks.
 
 * :meth:`WaveletOperatorTensorProd.convolve`, the same convolution with its orientation right
   after the batch axis, as ``WaveletOperatorSingleDomain.apply`` places it, for the scattering loop;
@@ -46,7 +46,6 @@ import itertools
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from functools import reduce
 from numbers import Integral
 from typing import Any
 
@@ -56,7 +55,7 @@ from numpy.typing import NDArray
 from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data, DownsampleWeights
-from ..data._cartesian import Data1D, DataCartesian
+from ..data._cartesian import Data1D
 from ..data._tensor_prod import DataTensorProd
 from ._banks_cartesian import KERNEL_SIZE_CARTESIAN, _check_size_cartesian
 from ._operator import (
@@ -97,14 +96,6 @@ class WaveletPlanTensorProd(WaveletPlan):
     """The axes of each block in the array ``(Nb, Nc, *spatial)``."""
     _key: tuple[Any, ...] = field(repr=False)
 
-    def __hash__(self) -> int:
-        return hash(self._key)
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, WaveletPlanTensorProd):
-            return NotImplemented
-        return self._key == other._key
-
     @property
     def J(self) -> tuple[int, ...]:  # noqa: N802 (maths.md notation)
         """The number of scales of each block."""
@@ -125,25 +116,6 @@ class WaveletPlanTensorProd(WaveletPlan):
         """Whether each block has a low-pass filter, its plan going down to its level
         (maths.md M-LP)."""
         return tuple(b.has_lowpass for b in self.blocks)
-
-    def block_crop(self, block: int, level: int, border: int) -> NDArray[np.float64]:
-        """The border crop of block a = ``block`` alone at its level ``level`` (maths.md
-        M-BORDER-TENSORPROD): a NumPy float64 array of the shape of that block at that level, 0 on
-        ``border`` pixels at both ends of each of its axes, a border too large for the block
-        reduced as in M-BORDER, with a warning (OP-13). The crop of a map is the outer product
-        of those of its blocks; the scattering loop multiplies a map by them block by block.
-        NumPy only: called when a plan is built."""
-        plan = self.blocks[block]
-        geometry = plan.geometry
-        if not issubclass(geometry, DataCartesian):  # the blocks of 1.0.0 are Data1D and Data2D
-            raise TypeError(
-                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-                f"Block {block} of this tensor product is {geometry.__name__}; the blocks of "
-                "1.0.0 are Data1D and Data2D (maths.md M-DATA-TENSORPROD)."
-            )
-        return geometry._crop_weights_along(
-            plan.spatial_shape, level, border, owner=f"DataTensorProd (block {block})"
-        )
 
     def level_shape(self, level: Level) -> tuple[int, ...]:
         """The spatial shape at the multi-index ``level``: each block at its own level."""
@@ -344,22 +316,6 @@ class WaveletOperatorTensorProd(WaveletOperator):
         )
         self._bind(data, plan, filters)
 
-    def _bind(
-        self,
-        data: DataTensorProd,
-        plan: WaveletPlanTensorProd,
-        filters: tuple[WaveletFilters, ...] | None,
-    ) -> None:
-        object.__setattr__(self, "_data", data)
-        object.__setattr__(self, "_plan", plan)
-        object.__setattr__(self, "_filters", filters)
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        raise AttributeError(
-            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-            "WaveletOperatorTensorProd is immutable: build a new one instead."
-        )
-
     @classmethod
     def from_parts(
         cls,
@@ -403,48 +359,18 @@ class WaveletOperatorTensorProd(WaveletOperator):
         """The spatial shape at the multi-index ``level``: each block at its own level."""
         return self._plan.level_shape(level)
 
-    def mean_weights(self, means: Any) -> Any:
-        """Raises: a tensor product weights its means block by block, from the border of each
-        block (maths.md M-BORDER-TENSORPROD), as its scattering plan does."""
-        raise NotImplementedError(
-            "the means of a tensor product are weighted block by block, from the border of each "
-            "block (maths.md M-BORDER-TENSORPROD): build estel.STOperatorTensorProd(data, ...), "
-            "whose plan computes them."
-        )
-
     # ------------------------------------------------------------------ static rules
 
-    def crop_weights(self, level: Level, border: tuple[int, ...]) -> NDArray[np.float64]:
-        """The border crop of maths.md M-BORDER-TENSORPROD at the multi-index ``level``, as weights:
-        a NumPy float64 array of the spatial shape at that level, the outer product of the crops
-        of the blocks, block a cropped by ``border[a]`` pixels at both ends of each of its axes.
-
-        A border too large for a block is reduced as in M-BORDER, block by block, with one
-        warning for all the blocks (OP-13). NumPy only: called once, when a plan is built.
-        """
-        plan = self._plan
-        plan.check_level(level)
-        n = len(plan.blocks)
-        if (
-            not isinstance(border, tuple)
-            or len(border) != n
-            or not all(_is_index(b) for b in border)
-        ):
-            raise TypeError(
-                f"crop_weights(border={border!r}): pass one border width per block, a tuple of "
-                f"{n} ints ≥ 0, in pixels at the level of that block (maths.md "
-                "M-BORDER-TENSORPROD)."
-            )
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            crops = [
-                self._data._crop_weights(d, b, block=a)
-                for a, (d, b) in enumerate(zip(level, border, strict=True))
-            ]
-        if caught:
-            warnings.warn(caught[0].message, stacklevel=2)
-        weights: NDArray[np.float64] = reduce(np.multiply.outer, crops)
-        return weights
+    def block_crop(self, block: int, level: int, border: int) -> NDArray[np.float64]:
+        """The border crop of block a = ``block`` alone at its level ``level`` (maths.md
+        M-BORDER-TENSORPROD), through the hook ``_crop_weights`` of the data: a NumPy float64
+        array of the shape of that block at that level, 0 on ``border`` pixels at both ends of
+        each of its axes, a border too large for the block reduced as in M-BORDER, with a
+        warning (OP-13). The crop of a map is the outer product of those of its blocks; the
+        scattering loop multiplies a map by them block by block, and its plan gives the warning
+        once (``_plan.build_statistics_plan_tensor_prod``). NumPy only: called when a plan is
+        built."""
+        return self._data._crop_weights(level, border, block=self._block(block, "block_crop"))
 
     # ------------------------------------------------------------------ pure functions
 
@@ -533,11 +459,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
                 f"lowpass: the realisation {block_plan.lowpass_realization!r} comes with LF6."
             )
         lead, spatial = self._split(x, level, "lowpass", minimum=1)
-        xp = _registry.backend_named(self._data.backend).xp
-        flat = xp.reshape(x, (lead[0], -1, *spatial))
-        weights = DownsampleWeights(filters[a]._down_tables(level[a]))
-        out = self._data._downsample(flat, weights, level[a], block=a)
-        return xp.reshape(out, (*lead, *tuple(out.shape[2:])))
+        return self._step(x, lead, spatial, level, a, filters[a])
 
     def downsample(self, x: Any, level: Level, *, block: int) -> Any:
         """One downsampling step of ``x`` along block a = ``block``, from the multi-index
@@ -560,9 +482,23 @@ class WaveletOperatorTensorProd(WaveletOperator):
                 f"{last} (J_{a} = {block_plan.J}); the step to the level of its low-pass filter "
                 "is lowpass(..., block=a) (maths.md M-LP)."
             )
+        return self._step(x, lead, spatial, level, a, filters[a])
+
+    def _step(
+        self,
+        x: Any,
+        lead: tuple[int, ...],
+        spatial: tuple[int, ...],
+        level: Level,
+        a: int,
+        filters: WaveletFilters,
+    ) -> Any:
+        """One smoothing step of ``x``, ``(*lead, *spatial)`` at ``level``, with its downsampling
+        along block a: the hook ``_downsample`` of the block, with its smoothing kernel, on the
+        leading axes after the batch axis flattened."""
         xp = _registry.backend_named(self._data.backend).xp
         flat = xp.reshape(x, (lead[0], -1, *spatial))
-        weights = DownsampleWeights(filters[a]._down_tables(level[a]))
+        weights = DownsampleWeights(filters._down_tables(level[a]))
         out = self._data._downsample(flat, weights, level[a], block=a)
         return xp.reshape(out, (*lead, *tuple(out.shape[2:])))
 

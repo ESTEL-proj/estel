@@ -22,8 +22,9 @@ functions:
   downsampling step, on the operator's backend and dtype.
 * :class:`WaveletOperator`, which binds the two to data, read for their geometry and backend
   only: :meth:`WaveletOperator.apply` and :meth:`WaveletOperator.downsample` are the pure
-  functions the loop calls, on maps, scales and levels, and
-  :meth:`WaveletOperator.mean_weights` gives the plan the weights of its means.
+  functions the loop calls, on maps, scales and levels; on single-domain data,
+  :meth:`WaveletOperatorSingleDomain.mean_weights` gives the plan the weights of its means, and
+  on a tensor product ``WaveletOperatorTensorProd.block_crop`` the crop of each block.
 
 The plans and the filters follow the tree of geometries (Part I, §2.3.1). :class:`WaveletPlan`,
 abstract, is the root of the plans: :class:`WaveletPlanSingleDomain`, abstract, with its leaves
@@ -237,6 +238,14 @@ class WaveletPlan(ABC):
         _refuse_abstract(cls, "wavelet plans")
         return super().__new__(cls)
 
+    def __hash__(self) -> int:
+        return hash(self._key)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, WaveletPlan):
+            return NotImplemented
+        return type(self) is type(other) and self._key == other._key
+
 
 # ---------------------------------------------------------------------- the static part
 
@@ -298,14 +307,6 @@ class WaveletPlanSingleDomain(WaveletPlan):
     """The static masks and reweighting maps of the data (M-DOWN-MASK, M-MASK), or ``None``
     when no value is missing."""
     _key: tuple[Any, ...] = field(repr=False)
-
-    def __hash__(self) -> int:
-        return hash(self._key)
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, WaveletPlanSingleDomain):
-            return NotImplemented
-        return self._key == other._key
 
     @property
     def has_lowpass(self) -> bool:
@@ -742,12 +743,12 @@ class WaveletOperator(ABC):
     blocks, with multi-index levels.
 
     It declares what generic code calls on any wavelet operator: its static part and its arrays,
-    the levels and their shapes, the convolution by the wavelets, the downsampling, the low-pass
-    filter and the weights of the means. A level is an int for single-domain data and a tuple of
+    the levels and their shapes, the convolution by the wavelets, the downsampling and the
+    low-pass filter. A level is an int for single-domain data and a tuple of
     ints, one per block, for a tensor product (maths.md M-NOT, M-NOT-TENSORPROD); the arguments
     after a level say where an operation acts: none for single-domain data, the block for a tensor
-    product. Every operator is immutable; the pure functions modify nothing and depend on no array
-    value.
+    product. Every operator is immutable, bound to its data, its static part and its arrays
+    (:meth:`_bind`); the pure functions modify nothing and depend on no array value.
     """
 
     __slots__ = ()
@@ -757,6 +758,23 @@ class WaveletOperator(ABC):
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         _refuse_abstract(cls, "wavelet operators")
         return super().__new__(cls)
+
+    def _bind(
+        self,
+        data: Data,
+        plan: WaveletPlan,
+        filters: WaveletFilters | tuple[WaveletFilters, ...] | None,
+    ) -> None:
+        """Set the data, the static part and the arrays, once, when the operator is built."""
+        object.__setattr__(self, "_data", data)
+        object.__setattr__(self, "_plan", plan)
+        object.__setattr__(self, "_filters", filters)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            f"{type(self).__name__} is immutable: build a new one instead."
+        )
 
     @classmethod
     @abstractmethod
@@ -798,12 +816,6 @@ class WaveletOperator(ABC):
     def lowpass(self, x: Any, level: Any, *args: Any, **kwargs: Any) -> Any:
         """The last step of the low-pass filter φ, from ``level`` (maths.md M-LP). Pure. An
         operator whose geometry does not compute it raises."""
-
-    @abstractmethod
-    def mean_weights(self, means: Any) -> Any:
-        """The static weights of the means ``means`` (maths.md M-MEAN, M-BORDER, M-MASK). NumPy
-        only: called once, when a plan is built. An operator whose geometry weights its means
-        otherwise raises."""
 
 
 class WaveletOperatorSingleDomain(WaveletOperator):
@@ -850,19 +862,6 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         plan, tables = build_wavelet_plan_with_tables(data, J, L, wavelet, kernel_size=kernel_size)
         filters = plan._build_filters(data.backend, default_dtype(), default_device(), tables)
         self._bind(data, plan, filters)
-
-    def _bind(
-        self, data: Data, plan: WaveletPlanSingleDomain, filters: WaveletFilters | None
-    ) -> None:
-        object.__setattr__(self, "_data", data)
-        object.__setattr__(self, "_plan", plan)
-        object.__setattr__(self, "_filters", filters)
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        raise AttributeError(
-            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-            "WaveletOperatorSingleDomain is immutable: build a new one instead."
-        )
 
     @classmethod
     def from_parts(

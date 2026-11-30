@@ -231,11 +231,12 @@ class DataTensorProd(Data):
         large for the block (OP-13). The crop of the field is the outer product of those of its
         blocks."""
         spec = self._spec(block, "_crop_weights")
+        # The OP-13 warning opens with the owner's part before its first dot: name the block.
         return spec.geometry._crop_weights_along(
             tuple(self.shape[a] for a in spec.axes),
             level,
             border,
-            owner=f"DataTensorProd._crop_weights (block {block})",
+            owner=f"DataTensorProd (block {block})",
         )
 
     def _spec(self, block: object, hook: str) -> BlockSpecTensorProd:

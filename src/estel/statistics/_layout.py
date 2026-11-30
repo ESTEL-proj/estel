@@ -638,7 +638,7 @@ def gather_tensor_prod(plan: STPlanTensorProd) -> Pack:
         return (c1, c2, *arms[arm1], *arms[arm2], *j3)
 
     found = {
-        "S1": [(c1, c2, *f.scale) for f in loop.first_layer for c1, c2 in f.pairs],
+        "S1": [(c1, c2, *f.scale) for f in loop.first_layer for c1, c2 in loop.pairs],
         "S3": [
             s3_chunk(s.arms, s.j3, row) for s in loop.second_layer for row in s.s3_rows.tolist()
         ],
@@ -904,15 +904,6 @@ class _Slice(NamedTuple):
     start: int
     stop: int
 
-    @property
-    def columns(self) -> None:
-        """No map on the orientations."""
-        return None
-
-    @property
-    def weights(self) -> None:
-        return None
-
 
 class _Part(NamedTuple):
     """A family of the output of a :class:`FloatMap` made from chunks of an input family:
@@ -928,18 +919,6 @@ class _Part(NamedTuple):
     orientations: tuple[int, ...]
     """The orientation shape of the chunks read, before the steps."""
     pack: Pack
-
-    @property
-    def columns(self) -> NDArray[np.int64] | None:
-        """The columns of the map on the orientations, ``None`` if there is none."""
-        on = [s for s in self.steps if isinstance(s, OnOrientations)]
-        return on[0].columns if on else None
-
-    @property
-    def weights(self) -> NDArray[np.float64] | None:
-        """The real parts of its weights, ``None`` if there is none."""
-        on = [s for s in self.steps if isinstance(s, OnOrientations)]
-        return on[0].real if on else None
 
 
 class _Group(NamedTuple):
@@ -962,15 +941,6 @@ class _Grouped(NamedTuple):
 
     name: str
     groups: tuple[_Group, ...]
-
-    @property
-    def columns(self) -> None:
-        """No map on the orientations."""
-        return None
-
-    @property
-    def weights(self) -> None:
-        return None
 
 
 @dataclass(frozen=True, eq=False)
@@ -1056,15 +1026,23 @@ def _grouped(
     return _Grouped(name, groups)
 
 
+def group_sizes(shape: tuple[int, ...], axis: int, n_axes: int) -> tuple[int, int, int]:
+    """The sizes of the axes of ``shape`` before the group ``axis`` … ``axis + n_axes - 1``, of
+    the group, and after it: ``shape`` read as three axes, the group in the middle."""
+    return (
+        int(np.prod(shape[:axis], dtype=np.int64)),
+        int(np.prod(shape[axis : axis + n_axes], dtype=np.int64)),
+        int(np.prod(shape[axis + n_axes :], dtype=np.int64)),
+    )
+
+
 def _apply_on_orientations(
     backend: Backend, dense: Any, step: OnOrientations, shape: tuple[int, ...]
 ) -> Any:
     """``step`` applied to ``dense`` ``(Nb, n, *shape, 2)``."""
     xp = backend.xp
     n_batch, n = int(dense.shape[0]), int(dense.shape[1])
-    before = int(np.prod(shape[: step.axis], dtype=np.int64))
-    group = int(np.prod(shape[step.axis : step.axis + step.n_axes], dtype=np.int64))
-    after = int(np.prod(shape[step.axis + step.n_axes :], dtype=np.int64))
+    before, group, after = group_sizes(shape, step.axis, step.n_axes)
     x = xp.reshape(dense, (n_batch, n, before, group, after, 2))
     rows, width = step.columns.shape
     index = constant(backend, step.columns.reshape(rows, 1, width), dense, "int32")

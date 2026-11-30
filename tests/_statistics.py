@@ -4,15 +4,20 @@ after the loop, without computing a loop.
 
 ``estel.functional.scattering`` checks the reference before its loop and calls
 ``statistics._statistics.finish`` itself; :func:`statistics_of` checks the same arguments for a
-buffer the test writes, then calls ``finish``.
+buffer the test writes, then calls ``finish``. :func:`present` gives where a family has a
+coefficient in its full grid, from the chunks of its layout alone (final review, P3-05).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
+from numpy.typing import NDArray
+
 from estel.backend import _registry
 from estel.scattering._plan import STPlan
+from estel.statistics._grid import FamilyGrid
 from estel.statistics._normalization import _NormReference
 from estel.statistics._statistics import STStatistics, check_normalization, finish
 
@@ -50,3 +55,18 @@ def statistics_of(
     elif reference is not None:
         raise ValueError(f'norm="{norm}" takes no reference (maths.md M-NORM).')
     return finish(buffer, plan, reference, standardization, norm, ref_batch_mean)
+
+
+def present(grid: FamilyGrid) -> NDArray[np.bool_]:
+    """True where family ``grid`` has a coefficient, over the axes of its full grid after the
+    batch axis: every orientation of each of its chunks, built from the chunks alone, so that a
+    test compares it with the NaN of ``full_grid``. For a family whose chunks share one
+    orientation shape (single-domain statistics, and tensor products without a low-pass
+    scale)."""
+    if grid.shapes is not None:
+        raise ValueError(f"{grid.name}: its chunks have several orientation shapes.")
+    chunks = np.zeros(grid.chunk_shape, dtype=bool)
+    chunks[tuple(grid.chunks.T.astype(np.int64))] = True
+    return np.broadcast_to(
+        chunks.reshape(grid.chunk_shape + (1,) * len(grid.orientations)), grid.shape
+    )
