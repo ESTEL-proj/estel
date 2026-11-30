@@ -1,8 +1,9 @@
 """What the conformance suite cannot say without naming JAX (task T1.3, issue #10).
 
 The backend-neutral checks are in ``test_conformance.py``; these pin the JAX choices: ``jit``
-is ``jax.jit`` and every primitive traces under it (Part I, §3.1), giving the eager values at the
-shapes of the statistics too (finding P5-05 of the final review); every contraction of the
+is ``jax.jit`` and every primitive traces under it (Part I, §3.1), and the primitives that
+contract or gather give the eager values at the shapes of the statistics too (finding P5-05 of
+the final review); every contraction of the
 statistics runs at ``Precision.HIGHEST`` (finding P5-06); 64-bit dtypes need JAX's
 64-bit mode, which the backend never switches itself; keys work for every seed, whatever the
 64-bit mode; ``register_pytree`` registers with ``jax.tree_util``, so that ``jax.vmap`` maps
@@ -92,7 +93,7 @@ def test_jit_with_static_arguments_traces_a_composite(dtype: DType) -> None:
 
 NPIX = 192  # one HEALPix level, nside 4
 ROWS = 4 * NPIX  # its stencil rows: L = 4 orientations of each pixel
-STENCIL = 16  # entries per row
+STENCIL = 16  # entries per row: fewer than a folded stencil has, enough for P x M >= 768
 _rng = np.random.default_rng(50)
 SHARED_INDEX = _rng.integers(0, NPIX, size=(ROWS, 1, STENCIL))
 FULL_INDEX = _rng.integers(0, NPIX, size=(ROWS, 2, STENCIL))
@@ -102,7 +103,8 @@ PARENTS = _rng.permutation(np.arange(ROWS) // 4)  # 4 children per parent pixel,
 def _realistic(backend: Backend, case: str, dtype: DType) -> tuple[Any, list[Any]]:
     """The function of ``case`` and its arguments: a primitive that contracts or gathers, at the
     shapes of the statistics: two leading axes (batch, channel), then a HEALPix level of nside 4
-    or a 32 x 32 image with L = 4."""
+    (its stencil rows, or the nside-8 children it gathers as parents) or a 32 x 32 image with
+    L = 4."""
 
     def real(shape: tuple[int, ...], seed: int) -> Any:
         return backend.asarray(draw(shape, dtype, seed), dtype)
@@ -167,16 +169,19 @@ def test_compiled_equals_eager_at_realistic_shapes(case: str, dtype: DType) -> N
     each. Under ``jax.jit`` in float32, XLA on CPU (jax 0.10.2) miscompiled the broadcast form
     of ``gather_weighted`` with a shared index (errors of the order of the values) only from two
     leading axes and about 768 gathered entries (P x M) on; at these shapes, both shared-index
-    cases fail on that form. The tolerance is that of float32 rounding (Part I, §5.2): the compiled
-    program may sum in another order.
+    cases fail on that form. ``test_gather_weighted_shared_index_compiled`` guards that form at
+    the smallest shape that fails; this test adds the batched and full-index paths and the
+    other three primitives. The tolerance is that of the dtype's rounding (Part I, §5.2;
+    ``tests/_tolerances.py``): the compiled program may sum in another order.
 
-    Slow: the miscompile is float32 only, and the fast tier of JAX runs float64 only; the 14
-    programs compiled here (7 cases, 2 dtypes) take about 2 s together, 0.1 to 0.2 s each.
+    Slow: only float32 can show the miscompile, and the fast tier of JAX runs float64 only:
+    there its 7 cases would add about 1 s of compilation and check nothing.
     """
     backend = JaxBackend()
     fn, args = _realistic(backend, case, dtype)
-    eager = backend.to_numpy(fn(*args)).astype(np.float64)
-    assert_close(backend, backend.jit(fn)(*args), eager, dtype)
+    expected = backend.to_numpy(fn(*args)).astype(np.float64)  # not compiled
+    actual = backend.jit(fn)(*args)
+    assert_close(backend, actual, expected, dtype)
 
 
 class TestSixtyFourBitMode:
