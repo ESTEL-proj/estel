@@ -46,7 +46,6 @@ import itertools
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from numbers import Integral
 from typing import Any
 
 import numpy as np
@@ -55,9 +54,9 @@ from numpy.typing import NDArray
 from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data, DownsampleWeights
-from ..data._cartesian import Data1D
 from ..data._tensor_prod import DataTensorProd
 from ._banks_cartesian import KERNEL_SIZE_CARTESIAN, _check_size_cartesian
+from ._checks import _is_int
 from ._operator import (
     Level,
     WaveletFilters,
@@ -66,7 +65,6 @@ from ._operator import (
     WaveletPlanCartesian,
     _check_scales_cartesian,
     _check_wavelet_cartesian,
-    _is_index,
     _wavelet_plan_cartesian,
 )
 
@@ -76,7 +74,7 @@ from ._operator import (
 def default_block_orientations(geometry: type[Data]) -> int:
     """L_a = 4 for a 2D block, 2 for a 1D block, not 1 as for 1D data alone (maths.md
     M-DATA-TENSORPROD, M-DEF-TENSORPROD, M-W1-TENSORPROD)."""
-    return 2 if geometry is Data1D else 4
+    return 2 if geometry._geometry == "1d" else 4
 
 
 # ---------------------------------------------------------------------- the static part
@@ -126,7 +124,7 @@ class WaveletPlanTensorProd(WaveletPlan):
         """Raise unless ``level`` is a multi-index level of this operator: one level per block,
         each one of the levels of its block, 0 … J_a - 1."""
         n = len(self.blocks)
-        if not isinstance(level, tuple) or len(level) != n or not all(_is_index(d) for d in level):
+        if not isinstance(level, tuple) or len(level) != n or not all(_is_int(d) for d in level):
             raise TypeError(
                 f"level={level!r}: a level of a tensor product of {n} block(s) is a tuple of "
                 f"{n} ints, one per block (maths.md M-NOT-TENSORPROD)."
@@ -237,13 +235,13 @@ def _check_block_orientations(value: object, geometry: type[Data], what: str, a:
     a 1D block (maths.md M-DATA-TENSORPROD, M-WAV-1D)."""
     if value is None:
         return default_block_orientations(geometry)
-    if isinstance(value, bool) or not isinstance(value, Integral):
+    if not _is_int(value):
         raise TypeError(
             f"L[{a}]={value!r}: the number of orientations of {what} is an integer ≥ 1, or None "
             "for its default (maths.md M-DATA-TENSORPROD)."
         )
     n = int(value)
-    if geometry is Data1D and n not in (1, 2):
+    if geometry._geometry == "1d" and n not in (1, 2):
         raise ValueError(
             f"L[{a}]={n}: {what} has L = 1 or L = 2 (the default), the analytic wavelet and its "
             "conjugate (maths.md M-DATA-TENSORPROD, M-WAV-1D)."
@@ -409,7 +407,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         plan, filters = self._plan, self._arrays("apply")
         a = self._block(block, "apply")
         block_plan = plan.blocks[a]
-        if not _is_index(j) or not 0 <= j < block_plan.J:
+        if not _is_int(j) or not 0 <= j < block_plan.J:
             raise ValueError(
                 f"apply(j={j!r}, block={a}): block {a} has the scales 0 … {block_plan.J - 1} "
                 f"(J_{a} = {block_plan.J})."
@@ -515,7 +513,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
 
     def _block(self, block: object, function: str) -> int:
         n = len(self._plan.blocks)
-        if isinstance(block, bool) or not isinstance(block, Integral) or not 0 <= int(block) < n:
+        if not _is_int(block) or not 0 <= int(block) < n:
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback and "
                 "the blocks of the data. "

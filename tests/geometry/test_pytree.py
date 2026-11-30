@@ -14,6 +14,7 @@ import pytest
 
 from estel import Data, Data1D, Data2D
 from estel.backend._protocol import Backend, DType
+from estel.data import _static
 from estel.data._base import _StaticMask
 from tests._backends import backend_name
 
@@ -84,13 +85,13 @@ def test_static_masks_compare_by_value() -> None:
 def test_static_mask_hashes_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """The hash is computed when the wrapper is made, never again."""
     calls: list[int] = []
-    packbits = np.packbits
+    digest = _static.digest
 
     def counting(*args: Any, **kwargs: Any) -> Any:
         calls.append(1)
-        return packbits(*args, **kwargs)
+        return digest(*args, **kwargs)
 
-    monkeypatch.setattr(np, "packbits", counting)
+    monkeypatch.setattr(_static, "digest", counting)
     static = _StaticMask(_mask((4, 4), (0, 1)))
     assert len(calls) == 1
     first = hash(static)

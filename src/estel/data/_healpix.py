@@ -28,7 +28,6 @@ gathered values are its output, is gathered at once (:func:`_decimation_rows`).
 
 from __future__ import annotations
 
-import hashlib
 from numbers import Integral
 from typing import Any, ClassVar, NamedTuple, cast
 
@@ -44,6 +43,7 @@ from ._base import (
     _validate_mask,
 )
 from ._moments import _is_complex
+from ._static import StaticArray
 
 _PARTITION_ADVICE = (
     "partition is reserved for the MPI partition of step 2 (Part II, §9.4; LF34): ESTEL 1.0.0 "
@@ -86,8 +86,8 @@ class DownTablesHealpix(NamedTuple):
 # ---------------------------------------------------------------------- pytree metadata
 
 
-class _StaticCellIds:
-    """``cell_ids`` as pytree metadata: hashable, by a digest of its bytes, and equal to another
+class _StaticCellIds(StaticArray):
+    """``cell_ids`` as pytree metadata (:class:`StaticArray`): equal to another
     ``_StaticCellIds`` exactly when the pixels are equal (issue #166, decision 7).
 
     JAX hashes the static part of a pytree; a Python tuple of up to 196 608 integers would be
@@ -96,28 +96,21 @@ class _StaticCellIds:
     pixels of the level above, as the decimation gives them (M-DOWN-HEALPIX).
     """
 
-    __slots__ = ("_digest", "cell_ids", "level_sizes")
+    __slots__ = ("level_sizes",)
 
     def __init__(self, cell_ids: NDArray[np.int64], depth: int) -> None:
-        ids = np.array(cell_ids, dtype=np.int64, copy=True)
-        ids.flags.writeable = False
-        self.cell_ids = ids
-        self._digest = hashlib.blake2b(ids.tobytes(), digest_size=16).digest()
+        super().__init__(cell_ids, np.int64)
+        ids = self.array
         self.level_sizes = tuple(int(np.unique(ids >> (2 * d)).size) for d in range(depth + 1))
+
+    @property
+    def cell_ids(self) -> NDArray[np.int64]:
+        """The NESTED pixels, read-only, ascending."""
+        return self.array
 
     def at_level(self, level: int) -> NDArray[np.int64]:
         """The NESTED pixels of ``level``, ascending: the ancestors of :attr:`cell_ids`."""
         return np.unique(self.cell_ids >> (2 * level))
-
-    def __hash__(self) -> int:
-        return hash(self._digest)
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, _StaticCellIds):
-            return NotImplemented
-        return self.cell_ids is other.cell_ids or (
-            self._digest == other._digest and bool(np.array_equal(self.cell_ids, other.cell_ids))
-        )
 
     def __repr__(self) -> str:
         return f"_StaticCellIds(n={self.cell_ids.size})"

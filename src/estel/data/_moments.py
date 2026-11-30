@@ -29,18 +29,6 @@ from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
 from ..backend import _registry
-from ..backend._protocol import Backend
-
-
-def _backend(x: Any) -> Backend:
-    """The backend of the array ``x``."""
-    name = _registry.backend_of(x)
-    if name is None:
-        raise TypeError(
-            f"expected an array of a backend of ESTEL, got {type(x).__name__}: convert NumPy "
-            "inputs at the boundary, with a Data object."
-        )
-    return _registry.backend_named(name)
 
 
 def _is_complex(xp: Any, x: Any) -> bool:
@@ -57,7 +45,7 @@ def modulus(x: Any) -> Any:
     a NaN field (a map of zero variance, standardised) gives NaN statistics, not 0. Works on
     real and complex arrays; the result has the real dtype matching ``x``.
     """
-    xp = _backend(x).xp
+    xp = _registry.backend_object_of(x).xp
     if _is_complex(xp, x):
         re, im = xp.real(x), xp.imag(x)
         square = re * re + im * im
@@ -74,7 +62,7 @@ def divide(x: Any, y: Any, eps: float = 1e-8, pow: float = 1.0) -> Any:
     ``y`` is real and non-negative (a modulus), so ``y + eps > 0`` and the power is smooth: the
     result is differentiable to any order. ``x`` may be complex.
     """
-    xp = _backend(x).xp
+    xp = _registry.backend_object_of(x).xp
     if _is_complex(xp, y):
         raise TypeError("divide: the denominator is a modulus, real and non-negative.")
     return x / (y + eps) ** pow
@@ -99,7 +87,7 @@ def sum_valid(x: Any, weights: Any, axes: Sequence[int]) -> Any:
     The scattering loop sums first, adds the partial sums of every partition of the data (the
     identity in 1.0.0; ``estel.scattering._loop._global_sum``), then divides.
     """
-    xp = _backend(x).xp
+    xp = _registry.backend_object_of(x).xp
     if weights is None:
         return xp.sum(x, axis=tuple(axes))
     if isinstance(weights, tuple):
@@ -111,7 +99,7 @@ def cov_sum_valid(x: Any, y: Any, weights: Any, axes: Sequence[int]) -> Any:
     """The sum of ``x · conj(y)`` over the pixels of a window (see :func:`sum_valid`): the
     numerator of the raw second moment ``⟨x · conj(y)⟩`` (M-MOM). ``x`` and ``y`` have the same
     spatial shape."""
-    xp = _backend(x).xp
+    xp = _registry.backend_object_of(x).xp
     if isinstance(weights, tuple):
         x, y, weights = crop(x, weights), crop(y, weights), None
     product = x * xp.conj(y) if _is_complex(xp, y) else x * y
@@ -139,7 +127,7 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     slice per block would fill it once per block. In double precision, and on a backend without
     double precision (JAX in its 32-bit mode), it is one product.
     """
-    backend = _backend(a)
+    backend = _registry.backend_object_of(a)
     xp = backend.xp
     other = a if b is None else b
 
@@ -198,7 +186,7 @@ def standardize(
     ``global_sum``, applied to each weighted sum before its division, adds the partial sums of
     the partitions of the data (``estel.scattering._loop._global_sum``); none by default.
     """
-    xp = _backend(x).xp
+    xp = _registry.backend_object_of(x).xp
     total = _identity if global_sum is None else global_sum
     expand = (Ellipsis, *([None] * len(axes)))
     mean = total(sum_valid(x, weights, axes)) / denominator

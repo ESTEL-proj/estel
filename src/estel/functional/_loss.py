@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..statistics._arrays import backend_object_of
+from ..backend._registry import backend_object_of
 
 
 def loss(values: Any, target_values: Any) -> Any:

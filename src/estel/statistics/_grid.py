@@ -37,7 +37,6 @@ only, naming the blocks being LF44.
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import itertools
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -45,6 +44,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
+
+from ..data._static import digest, read_only
 
 if TYPE_CHECKING:
     from ..scattering._plan import STPlanSingleDomain, STPlanTensorProd
@@ -68,21 +69,6 @@ def orientations_at_tensor_prod(
     low-pass scale J_a, which has orientation 0 only (maths.md M-LP). The chunks of S1 and S2
     and the rows of the normalisation scales sigma have this shape."""
     return tuple(1 if j == n else size for j, n, size in zip(scale, J, L, strict=True))
-
-
-def _digest(array: NDArray[Any]) -> tuple[Any, ...]:
-    """A short key of a static array, for hashing and equality: its shape, dtype and a digest
-    of its bytes, so that a key holds no copy of the array."""
-    data = np.ascontiguousarray(array)
-    return (data.shape, str(data.dtype), hashlib.blake2b(data.tobytes(), digest_size=16).digest())
-
-
-def _read_only_as(array: Any, dtype: Any) -> NDArray[Any]:
-    found = np.asarray(array, dtype=dtype)
-    if found.flags.writeable or found.base is not None:
-        found = np.array(found, dtype=dtype)
-        found.flags.writeable = False
-    return found
 
 
 @dataclass(frozen=True, eq=False)
@@ -135,9 +121,9 @@ class FamilyGrid:
             raise ValueError(f"{self.name}: {len(self.axes)} axes, {len(self.coords)} coords.")
         if not 0 <= self.n_chunk_axes <= len(self.axes):
             raise ValueError(f"{self.name}: {self.n_chunk_axes} chunk axes of {len(self.axes)}.")
-        kinds = _read_only_as(self.kinds, np.int32).reshape(-1)
-        chunks = _read_only_as(self.chunks, np.int32).reshape(kinds.shape[0], self.n_chunk_axes)
-        real = _read_only_as(self.real, bool).reshape(-1, self.n_orientations)
+        kinds = read_only(self.kinds, np.int32).reshape(-1)
+        chunks = read_only(self.chunks, np.int32).reshape(kinds.shape[0], self.n_chunk_axes)
+        real = read_only(self.real, bool).reshape(-1, self.n_orientations)
         if kinds.shape[0] != chunks.shape[0]:
             raise ValueError(f"{self.name}: {chunks.shape[0]} chunks, {kinds.shape[0]} kinds.")
         if kinds.shape[0] and (kinds.min() < 0 or kinds.max() >= real.shape[0]):
@@ -147,7 +133,7 @@ class FamilyGrid:
         shapes = None
         if self.shapes is not None:
             full = np.array(self.orientations, dtype=np.int32)
-            shapes = _read_only_as(self.shapes, np.int32).reshape(real.shape[0], full.shape[0])
+            shapes = read_only(self.shapes, np.int32).reshape(real.shape[0], full.shape[0])
             if ((shapes < 1) | (shapes > full)).any():
                 raise ValueError(f"{self.name}: a kind has orientations outside the family's.")
             if (shapes == full).all():
@@ -155,7 +141,7 @@ class FamilyGrid:
             else:
                 outside = real & ~_corners(shapes, self.orientations)
                 if outside.any():
-                    real = _read_only_as(real & ~outside, bool)
+                    real = read_only(real & ~outside, bool)
         object.__setattr__(self, "chunks", chunks)
         object.__setattr__(self, "kinds", kinds)
         object.__setattr__(self, "real", real)
@@ -248,10 +234,10 @@ class FamilyGrid:
             self.coords,
             self.is_complex,
             self.n_chunk_axes,
-            _digest(self.chunks),
-            _digest(self.kinds),
-            _digest(self.real),
-            None if self.shapes is None else _digest(self.shapes),
+            digest(self.chunks),
+            digest(self.kinds),
+            digest(self.real),
+            None if self.shapes is None else digest(self.shapes),
         )
 
     def __hash__(self) -> int:

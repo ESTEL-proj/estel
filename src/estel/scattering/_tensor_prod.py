@@ -45,7 +45,8 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
-from ..wavelets._operator import Box, _read_only, window_box
+from ..data._static import read_only
+from ..wavelets._operator import Box, window_box
 from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
 
 ScaleTensorProd = tuple[int, ...]
@@ -254,10 +255,10 @@ def build_loop_tensor_prod(
                 arms=arms,
                 arm_crops=tuple(arm_crops),
                 band_crops=tuple(band_crops),
-                s3_rows=_read_only(s3_rows, np.int64),
-                s3_denominators=_read_only(s3_den, np.float64),
-                s4_rows=_read_only(s4_rows, np.int64),
-                s4_denominators=_read_only(s4_den, np.float64),
+                s3_rows=read_only(s3_rows, np.int64),
+                s3_denominators=read_only(s3_den, np.float64),
+                s4_rows=read_only(s4_rows, np.int64),
+                s4_denominators=read_only(s4_den, np.float64),
             )
         )
     return LoopTensorProd(

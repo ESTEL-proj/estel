@@ -277,6 +277,15 @@ def test_backend_of() -> None:
         assert backend_of(other) is None
 
 
+def test_backend_object_of() -> None:
+    """The backend of an array as an object, the one lookup of the package (P7-08); anything else
+    raises and says to convert NumPy inputs with a Data object."""
+    for name, make in MAKERS.items():
+        assert _registry.backend_object_of(make()).name == name
+    with pytest.raises(TypeError, match="convert NumPy inputs at the boundary"):
+        _registry.backend_object_of(np.zeros(2))
+
+
 def test_backend_of_a_jax_tracer() -> None:
     import jax
 

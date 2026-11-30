@@ -1,5 +1,6 @@
 """Small helpers of the statistics on backend arrays (tasks T2.5, T2.15): static NumPy tables as
-backend constants, backends, devices and dtype names. Written on the L0 protocol."""
+backend constants, devices and dtype names. Written on the L0 protocol; the backend of an array
+is ``backend._registry.backend_object_of``."""
 
 from __future__ import annotations
 
@@ -11,15 +12,6 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend, DType
-
-
-def backend_object_of(x: Any) -> Backend:
-    """The backend of the array ``x``."""
-    name = _registry.backend_of(x)
-    if name is None:
-        raise TypeError(f"expected an array of a backend of ESTEL, got {type(x).__name__}.")
-    return _registry.backend_named(name)
-
 
 device_of = _registry.device_of
 """The device of an array (``_registry.device_of``, in L0 so that the data classes use it too)."""
