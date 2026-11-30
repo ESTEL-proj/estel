@@ -1,0 +1,203 @@
+"""Parity of ESTEL's default call on 2D data with STL (task T8.1; maths.md M-DEF, M-STD, M-ORDER,
+M-CHAN, M-PS-2D, M-NORM, M-RED-ISO, M-RED-ANG, M-RED-SCALE, M-FLAT; OP-30, OP-120; Part II,
+§14.3, §14.5).
+
+The fixture ``statistics_default_2d`` (STL `master`; ``tools/stl_parity/cases/``) holds STL's
+statistics computed as ESTEL computes them by default: standardised maps (``standardize=True``,
+ESTEL's default and not STL's, OP-120), the power spectrum on the standardised field, the
+default J, L, bins and estimator, ``norm="store_ref"`` on a target and ``norm="load_ref"`` on a
+second input, the reductions with their default harmonics and the flat vectors. Two
+configurations: ``seeded``, three channels at 32 x 32 with a partial ``cross_matrix`` that keeps
+every diagonal entry, so that its cross statistics are normalised (M-CHAN, OP-30); and
+``turbulence``, a 64 x 64 crop of STL's turbulence maps, open.
+
+Unlike the other parity tests, which build ESTEL with STL's ``standardize=False``, this one builds
+it on its defaults: ``STOperator(data)``, with the configuration's ``cross_matrix`` only, applied
+with ``norm="self"`` (the default) on the target and ``norm="ref"`` on the second input, and one
+call of ``STStatistics.reduce`` per chain of STL's reductions, with no harmonics given. Every
+array is compared with ``assert_parity`` (same shape, NaN at the same positions, the tolerances of
+§14.3) in the run's dtype: float64, and float32 for ``seeded``. ``mean``, zero in theory after
+the standardisation, takes the standard deviation of the standardised data as its scale.
+
+The configurations are named here rather than read from the manifest at collection, so that
+before the fixture exists each test fails on ``load_fixture``'s message, which says to ask a
+maintainer for it (``make parity-fixtures CASES=statistics_default_2d``), and the rest of the
+suite still collects.
+"""
+
+from __future__ import annotations
+
+import functools
+import warnings
+from typing import Any
+
+import numpy as np
+import pytest
+from numpy.typing import NDArray
+
+from estel import Data2D, STOperator, STStatistics, _config
+from estel.backend import _registry
+from estel.backend._protocol import DType
+from estel.scattering._plan import STPlanSingleDomain
+from tests.parity._compare import assert_parity, load_fixture, read_manifest
+
+pytestmark = pytest.mark.maths(
+    "M-DEF", "M-STD", "M-ORDER", "M-CHAN", "M-PS-2D", "M-NORM", "M-RED-ISO", "M-RED-ANG",
+    "M-RED-SCALE", "M-FLAT",
+)  # fmt: skip
+CASE = "statistics_default_2d"
+CONFIGS = ("seeded", "turbulence")
+"""The configurations of the case (``PARAMETERS["configs"]``)."""
+FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4", "PS")
+ESTIMATORS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
+CHAINS: dict[str, dict[str, bool]] = {
+    "iso": {"iso": True},
+    "angular": {"angular_fourier": True},
+    "iso_angular": {"iso": True, "angular_fourier": True},
+    "iso_scale": {"iso": True, "scale_cosine": True},
+    "iso_angular_scale": {"iso": True, "angular_fourier": True, "scale_cosine": True},
+}
+"""STL's chains of reductions, each one call of ``reduce`` with its default harmonics."""
+REDUCED = {
+    "iso": ("S1", "S2", "S3", "S4"),
+    "angular": ("S3", "S4"),
+    "iso_angular": ("S3", "S4"),
+    "iso_scale": ("S3", "S4"),
+    "iso_angular_scale": ("S3", "S4"),
+}
+# Tiers (Part I, §5.4): every configuration in the fast tier, in float64; seeded in float32 too.
+# The turbulence crop has a mean of about 80 standard deviations, which the standardisation
+# removes: in float32 the mean left is a few 1e-6, above the float32 atol of 1e-6 (§14.3).
+MARKS = {"seeded": (pytest.mark.dtype,)}
+
+
+@pytest.fixture(autouse=True)
+def _run_dtype(monkeypatch: pytest.MonkeyPatch, dtype: DType) -> None:
+    """Data and operators in the run's dtype."""
+    monkeypatch.setattr(_config, "_dtype", dtype)
+
+
+def _numpy(x: Any) -> NDArray[Any]:
+    return np.asarray(_registry.current_backend().to_numpy(x))
+
+
+def _configs() -> list[Any]:
+    return [pytest.param(name, marks=MARKS.get(name, ())) for name in CONFIGS]
+
+
+class _Run:
+    """ESTEL on one configuration: one ``STOperator`` on its defaults, applied with
+    ``norm="self"`` on the target and ``norm="ref"`` on the second input, and the reductions."""
+
+    def __init__(self, name: str) -> None:
+        self.arrays = arrays = load_fixture(CASE)
+        self.config = config = read_manifest()[f"{CASE}.npz"]["parameters"]["configs"][name]
+        matrix = config.get("cross_matrix")
+        target = Data2D(arrays[f"{name}_field"], pbc=config["pbc"])
+        other = Data2D(arrays[f"{name}_ref_field"], pbc=config["pbc"])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # OP-13 on open data: tested elsewhere
+            # ESTEL's defaults (M-DEF): nothing but the channel pairs of the configuration.
+            self.operator = STOperator(
+                target, cross_matrix=None if matrix is None else np.array(matrix, dtype=bool)
+            )
+        self.store = self.operator.apply(target)
+        self.load = self.operator.apply(other, norm="ref")
+        self.reduced: dict[str, STStatistics] = {
+            key: self.store.reduce(**chain) for key, chain in CHAINS.items()
+        }
+
+
+@functools.cache
+def _run(name: str, dtype: DType) -> _Run:
+    """One run per configuration and dtype, shared by the tests below, which check different
+    outputs of the same computation; ``dtype`` is the run's, which ``_run_dtype`` sets."""
+    return _Run(name)
+
+
+@pytest.mark.parametrize("name", _configs())
+def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
+    """The defaults STL took, the estimator and the bins of the spectrum; ``store`` and ``load``
+    of every family, the mean and the standard deviation each map was standardised with
+    (M-STD), and the three references."""
+    run = _run(name, dtype)
+    arrays, operator = run.arrays, run.operator
+    plan = operator.plan
+    assert isinstance(plan, STPlanSingleDomain)
+    assert plan.spectrum is not None
+    assert operator.standardize
+    j_scattering, j_spectrum, j_min, n_bins = (int(v) for v in arrays[f"{name}_ps_bins"])
+    bins = plan.spectrum.bins()
+    assert j_scattering == operator.J
+    assert operator.L == 4
+    assert (bins.J, bins.Jmin, bins.n_bins) == (j_spectrum, j_min, n_bins)
+    assert ESTIMATORS.index(plan.spectrum.method) == int(arrays[f"{name}_ps_method"][0])
+    for kind, stats in (("store", run.store), ("load", run.load)):
+        # The variance of the standardised data, before normalisation, for the scale of mean.
+        scale = float(np.sqrt(np.max(arrays[f"{name}_{kind}_var"] * arrays[f"{name}_var_ref"])))
+        for family in FAMILIES:
+            assert_parity(
+                _numpy(stats.full_grid(family)),
+                arrays[f"{name}_{kind}_{family}"],
+                dtype,
+                scale=scale if family == "mean" else None,
+            )
+        assert stats._standardization is not None
+        for key, removed in zip(
+            ("mean_pre_std", "std_pre_std"), stats._standardization, strict=True
+        ):
+            assert_parity(_numpy(removed), arrays[f"{name}_{kind}_{key}"], dtype)
+    reference = run.store._reference
+    assert reference is not None
+    assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
+    assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"], dtype)
+    assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
+
+
+@pytest.mark.parametrize("name", _configs())
+def test_default_reductions_equal_stl(name: str, dtype: DType) -> None:
+    """``reduce`` with its default harmonics, one call per chain of STL's reductions."""
+    run = _run(name, dtype)
+    for key, families in REDUCED.items():
+        for family in families:
+            expected = run.arrays[f"{name}_{key}_{family}"]
+            assert_parity(_numpy(run.reduced[key].full_grid(family)), expected, dtype)
+
+
+@pytest.mark.parametrize("name", _configs())
+def test_default_vectors_equal_stl(name: str, dtype: DType) -> None:
+    """The five flat vectors of the case, PS last (M-FLAT; its real part only in the real form,
+    OP-37)."""
+    run = _run(name, dtype)
+    vectors = {
+        "vector": run.store._to_complex_vector(),
+        "vector_real": run.store.to_vector(),
+        "vector_batch_mean": run.store._to_complex_vector(mean_along_batch=True),
+        "load_vector": run.load._to_complex_vector(),
+        "vector_reduced": run.reduced["iso_angular_scale"].to_vector(),
+    }
+    for key, vector in vectors.items():
+        assert_parity(_numpy(vector), run.arrays[f"{name}_{key}"], dtype)
+
+
+def test_fixture_covers_the_default_path() -> None:
+    """The configurations are useful only if they exercise what they are named for: no option
+    away from ESTEL's defaults but the channel pairs; a partial ``cross_matrix`` with every
+    diagonal entry, whose normalised cross statistics are finite where a pair is asked and NaN
+    elsewhere; standardised maps whose mean was far from 0; and both estimators of data without
+    missing pixels."""
+    arrays = load_fixture(CASE)
+    configs = read_manifest()[f"{CASE}.npz"]["parameters"]["configs"]
+    assert tuple(configs) == CONFIGS
+    options = ("J", "L", "standardize", "norm_batch_mean", "Jmin", "n_bins", "spectrum_method")
+    assert not any(key in config for config in configs.values() for key in options)
+    matrix = np.array(configs["seeded"]["cross_matrix"], dtype=bool)
+    assert np.diag(matrix).all()
+    assert not np.triu(matrix).all()
+    s2 = arrays["seeded_store_S2"][0]
+    for c1, c2 in zip(*np.triu_indices(3, k=1), strict=True):
+        assert np.isfinite(s2[c1, c2]).all() == matrix[c1, c2], (c1, c2)
+        assert np.isnan(s2[c1, c2]).all() != matrix[c1, c2], (c1, c2)
+    std = arrays["turbulence_store_std_pre_std"]
+    assert (np.abs(arrays["turbulence_store_mean_pre_std"]) > 10 * std).all()
+    assert {ESTIMATORS[int(arrays[f"{n}_ps_method"][0])] for n in CONFIGS} == {"fft", "pbc_mask"}
