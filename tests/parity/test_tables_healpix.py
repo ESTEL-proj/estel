@@ -1,4 +1,4 @@
-"""Parity of the HEALPix geometry tables with STL, as operators (task T5.1, issue #26; maths.md
+"""Parity of the HEALPix tables with STL, as operators (task T5.1, issue #26; maths.md
 M-CONV-HEALPIX, M-WAV-HEALPIX, M-DOWN-HEALPIX, OP-92).
 
 The fixture ``operators_healpix`` (T5.3) holds STL's convolution and decimation through STL's own
