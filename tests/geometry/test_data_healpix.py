@@ -196,7 +196,14 @@ def test_the_running_data_of_a_synthesis_keep_depth_and_cell_ids(backend: Backen
     """One construction path: ``_from_parts`` with the metadata of the geometry
     (``Data._meta``), as the synthesis builds its running fields (``_running_data``)."""
     target = DataHealpix(_field(DISC.size, (1, 1)), depth=2, cell_ids=DISC)
-    running = _running_data(target, (2, 1, DISC.size), backend)
+    running = _running_data(
+        DataHealpix,
+        target._meta(),
+        (2, 1, DISC.size),
+        target.array.dtype,
+        target.array.device,
+        backend,
+    )
     assert isinstance(running, DataHealpix)
     assert (running.depth, running.pbc, running.shape) == (2, False, (2, 1, DISC.size))
     np.testing.assert_array_equal(running.cell_ids, DISC)
