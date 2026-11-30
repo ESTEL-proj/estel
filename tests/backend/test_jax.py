@@ -1,7 +1,8 @@
 """What the conformance suite cannot say without naming JAX (task T1.3, issue #10).
 
 The backend-neutral checks are in ``test_conformance.py``; these pin the JAX choices: ``jit``
-is ``jax.jit`` and every primitive traces under it (Part I, §3.1); every contraction of the
+is ``jax.jit`` and every primitive traces under it (Part I, §3.1), giving the eager values at the
+shapes of the statistics too (finding P5-05 of the final review); every contraction of the
 statistics runs at ``Precision.HIGHEST`` (finding P5-06); 64-bit dtypes need JAX's
 64-bit mode, which the backend never switches itself; keys work for every seed, whatever the
 64-bit mode; ``register_pytree`` registers with ``jax.tree_util``, so that ``jax.vmap`` maps
@@ -23,6 +24,7 @@ import pytest
 import estel
 from estel.backend._protocol import Backend, DType
 from estel.backend.jax._primitives import JaxBackend, _backends_started
+from tests._tolerances import COMPLEX
 from tests.backend.test_conformance import (
     LINEAR_CASES,
     Linear,
@@ -84,6 +86,97 @@ def test_jit_with_static_arguments_traces_a_composite(dtype: DType) -> None:
     eager = statistics(x, levels=3)
     traced = backend.jit(statistics, static_argnames=("levels",))(x, levels=3)
     assert_close(backend, traced, backend.to_numpy(eager).astype(np.float64), dtype)
+
+
+# ------------------------------------------------------------------ compiled at realistic shapes
+
+NPIX = 192  # one HEALPix level, nside 4
+ROWS = 4 * NPIX  # its stencil rows: L = 4 orientations of each pixel
+STENCIL = 16  # entries per row
+_rng = np.random.default_rng(50)
+SHARED_INDEX = _rng.integers(0, NPIX, size=(ROWS, 1, STENCIL))
+FULL_INDEX = _rng.integers(0, NPIX, size=(ROWS, 2, STENCIL))
+PARENTS = _rng.permutation(np.arange(ROWS) // 4)  # 4 children per parent pixel, in any order
+
+
+def _realistic(backend: Backend, case: str, dtype: DType) -> tuple[Any, list[Any]]:
+    """The function of ``case`` and its arguments: a primitive that contracts or gathers, at the
+    shapes of the statistics: two leading axes (batch, channel), then a HEALPix level of nside 4
+    or a 32 x 32 image with L = 4."""
+
+    def real(shape: tuple[int, ...], seed: int) -> Any:
+        return backend.asarray(draw(shape, dtype, seed), dtype)
+
+    shared = backend.asarray(SHARED_INDEX, "int64")
+    if case == "gather-weighted-shared-index":
+        return lambda x, w: backend.gather_weighted(x, 2, shared, w), [
+            real((1, 3, NPIX), 51),
+            real((ROWS, 2, STENCIL), 52),
+        ]
+    if case == "gather-weighted-shared-index-batched":
+        return lambda x, w: backend.gather_weighted(x, 2, shared, w, batch_rows=NPIX), [
+            real((1, 3, NPIX), 51),
+            real((ROWS, 2, STENCIL), 52),
+        ]
+    if case == "gather-weighted-full-index":
+        full = backend.asarray(FULL_INDEX, "int64")
+        return lambda x, w: backend.gather_weighted(x, 2, full, w), [
+            real((1, 3, NPIX), 51),
+            real((ROWS, 2, STENCIL), 52),
+        ]
+    if case == "segment-sum":
+        parents = backend.asarray(PARENTS, "int64")
+        return lambda x: backend.segment_sum(x, 2, parents, NPIX), [real((1, 3, ROWS), 53)]
+    if case == "conv-axes":
+        return lambda x, k: backend.conv_axes(x, k, [2, 3]), [
+            real((1, 3, 36, 36), 54),
+            real((4, 5, 5), 55),
+        ]
+    if case == "conv-axes-stride-2":
+        return lambda x, k: backend.conv_axes(x, k, [2, 3], stride=2), [
+            real((1, 3, 37, 37), 56),
+            real((6, 6), 57),
+        ]
+    # A Gram product of the second layer: J · L = 16 complex maps of a level.
+    left = draw((1, 3, 16, ROWS), dtype, 58) + 1j * draw((1, 3, 16, ROWS), dtype, 59)
+    right = draw((1, 3, ROWS, 16), dtype, 60) - 1j * draw((1, 3, ROWS, 16), dtype, 61)
+    return lambda a, b: backend.complex_to_real_pairs(backend.matmul(a, b)), [
+        backend.asarray(left, COMPLEX[dtype]),
+        backend.asarray(right, COMPLEX[dtype]),
+    ]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "case",
+    [
+        "gather-weighted-shared-index",
+        "gather-weighted-shared-index-batched",
+        "gather-weighted-full-index",
+        "segment-sum",
+        "conv-axes",
+        "conv-axes-stride-2",
+        "matmul",
+    ],
+)
+def test_compiled_equals_eager_at_realistic_shapes(case: str, dtype: DType) -> None:
+    """``jax.jit`` gives the eager values of the primitives that contract or gather, at the
+    shapes of the statistics (finding P5-05 of the final review).
+
+    ``test_every_primitive_traces_under_jit`` compiles the conformance cases, a few entries
+    each. Under ``jax.jit`` in float32, XLA on CPU (jax 0.10.2) miscompiled the broadcast form
+    of ``gather_weighted`` with a shared index (errors of the order of the values) only from two
+    leading axes and about 768 gathered entries (P x M) on; at these shapes, both shared-index
+    cases fail on that form. The tolerance is that of float32 rounding (Part I, §5.2): the compiled
+    program may sum in another order.
+
+    Slow: the miscompile is float32 only, and the fast tier of JAX runs float64 only; the 14
+    programs compiled here (7 cases, 2 dtypes) take about 2 s together, 0.1 to 0.2 s each.
+    """
+    backend = JaxBackend()
+    fn, args = _realistic(backend, case, dtype)
+    eager = backend.to_numpy(fn(*args)).astype(np.float64)
+    assert_close(backend, backend.jit(fn)(*args), eager, dtype)
 
 
 class TestSixtyFourBitMode:
