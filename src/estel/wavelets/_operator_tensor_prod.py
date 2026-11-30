@@ -416,6 +416,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         expected = block_plan.scale_levels[j]
         if level[a] != expected:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"apply(j={j}, block={a}, level={level}): scale {j} of block {a} is computed at "
                 f"level {expected} of that block, so pass a map whose level has d_{a} = "
                 f"{expected}; bring it there with downsample(..., block={a}) first (maths.md "
@@ -448,6 +449,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         before = block_plan.lowpass_level - 1
         if level[a] != before:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"lowpass(level={level}, block={a}): the last step of the low-pass filter of "
                 f"block {a} starts from its level {before}, the level of its last wavelet scale "
                 f"(maths.md M-LP); bring the map there with downsample(..., block={a}) first."
@@ -476,6 +478,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         if level[a] not in steps:
             last = f"{steps[0]} … {steps[-1]}" if steps else "none"
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"downsample(level={level}, block={a}): block {a} is downsampled from its levels "
                 f"{last} (J_{a} = {block_plan.J}); the step to the level of its low-pass filter "
                 "is lowpass(..., block=a) (maths.md M-LP)."

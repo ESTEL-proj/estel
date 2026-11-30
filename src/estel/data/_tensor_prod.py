@@ -209,6 +209,7 @@ class DataTensorProd(Data):
         self._check_array(x, "_downsample")
         if weights.valid is not None or weights.reweight is not None:
             raise NotImplementedError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 "DataTensorProd._downsample: tensor products have no missing values in ESTEL "
                 "1.0.0 (LF8; maths.md OP-41), so a step has no maps: pass "
                 "DownsampleWeights(kernel) only."

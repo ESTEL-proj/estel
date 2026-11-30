@@ -863,6 +863,20 @@ def test_load_checks_the_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         STStatistics.load(path)
 
 
+def test_load_refuses_a_damaged_layout(tmp_path: Path) -> None:
+    """A file whose layout counts other floats than its chunks hold is damaged: ``load`` says so,
+    in public names, and what to do (rule 11 of Part I, §2.4.1)."""
+    data = Data1D(_field((1, 1, 32)), pbc=True)
+    path = tmp_path / "stats.npz"
+    _operator(data, 2).apply(data).save(path)
+    arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
+    content["layout"]["segments"][0]["n_floats"] += 1
+    _schema.write(tmp_path / "damaged.npz", _schema.STATISTICS_FORMAT, arrays, content)
+    with pytest.raises(ValueError, match=r"damaged file: save them again") as raised:
+        STStatistics.load(tmp_path / "damaged.npz")
+    assert "n_floats" not in str(raised.value)
+
+
 def test_statistics_are_immutable_and_not_built_directly() -> None:
     data = Data1D(_field((1, 1, 32)), pbc=True)
     stats = _operator(data, 2).apply(data)

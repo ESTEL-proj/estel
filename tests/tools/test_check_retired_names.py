@@ -628,3 +628,118 @@ def test_a_reintroduced_name_is_defined_in_its_module_only(tmp_path: Path) -> No
     assert status == 1
     assert "src/estel/data/_base.py:1" in output
     assert "brings it back in estel.wavelets._operator only" in output
+
+
+# ------------------------------------------------------------------ rule 11: messages
+
+MESSAGES_MANIFEST = (
+    '{"schema": 1, "public": {"estel.Data": {"kind": "class", "signature": '
+    '"(self, array: Any, *, pbc: bool) -> None"}, "estel.Data.with_array": {"kind": "method", '
+    '"signature": "(self, array: Any) -> Data"}}}\n'
+)
+
+MESSAGES_INTERNAL = """
+WARNING = "the levels of WaveletPlanCartesian are {levels}"
+
+
+def _phrase(name):
+    return f"build_levels: {name} has no level"
+
+
+class WaveletPlanCartesian:
+    def downsample(self, level):
+        return level
+
+    def axis(self, name):
+        return name
+
+    def plan(self):
+        return 0
+
+    def with_array(self, array):
+        return array
+
+
+def build_levels(x):
+    return x
+"""
+
+
+def messages(body: str) -> dict[str, str]:
+    """A module of ``src/estel/`` whose function ``check`` raises or warns ``body``."""
+    code = "import warnings\nfrom ._internal import *\n\n\ndef check(x):\n    " + body + "\n"
+    return {
+        "api/manifest.json": MESSAGES_MANIFEST,
+        "src/estel/_internal.py": MESSAGES_INTERNAL,
+        "src/estel/_messages.py": code,
+    }
+
+
+@pytest.mark.parametrize(
+    ("body", "named"),
+    [
+        pytest.param(
+            'raise ValueError(f"x={x}: build_levels needs one.")', "build_levels", id="snake"
+        ),
+        pytest.param(
+            'raise TypeError("pass a WaveletPlanCartesian.")', "WaveletPlanCartesian", id="caps"
+        ),
+        pytest.param(
+            'raise ValueError("call downsample(level=1) first.")', "downsample", id="call"
+        ),
+        pytest.param(
+            "raise ValueError(WARNING.format(levels=x))", "WaveletPlanCartesian", id="format"
+        ),
+        pytest.param("raise ValueError(_phrase(x))", "build_levels", id="helper"),
+        pytest.param(
+            'warnings.warn("see " + "build_levels.", UserWarning)', "build_levels", id="warn"
+        ),
+    ],
+)
+def test_a_message_naming_an_internal_object_fails(tmp_path: Path, body: str, named: str) -> None:
+    """Rule 11: a message that names an internal object, read from its literal text, a module
+    constant, ``.format`` or a helper that returns a string, fails, saying what to do."""
+    status, output = names(tmp_path, messages(body))
+    assert status == 1
+    assert f"rule 11 (Part I, §2.4.1): the message names `{named}`" in output
+    assert 'open it with "an internal inconsistency of ESTEL: report it as a bug, with' in output
+    assert "name the public call a user made" in output
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(
+            messages(
+                'raise ValueError("an internal inconsistency of ESTEL: report it as a bug, with '
+                'the traceback. build_levels and WaveletPlanCartesian disagree.")'
+            ),
+            id="the-phrase",
+        ),
+        pytest.param(
+            messages('raise ValueError("pass pbc=True, or call with_array.")'), id="public"
+        ),
+        pytest.param(
+            messages('raise ValueError("the plan has one axis(es) per level.")'), id="words"
+        ),
+        pytest.param(messages('raise ValueError(f"{type(x).__name__} is wrong.")'), id="run-time"),
+        pytest.param(
+            {
+                **messages('raise ValueError("x")'),
+                "src/estel/_spec/__init__.py": "",
+                "src/estel/_spec/oracle.py": (
+                    'def spec(x):\n    raise ValueError("build_levels: the oracle names it.")\n'
+                ),
+            },
+            id="the-oracle",
+        ),
+    ],
+)
+def test_a_message_naming_public_names_or_opening_with_the_phrase_passes(
+    tmp_path: Path, files: dict[str, str]
+) -> None:
+    """Rule 11: the phrase lets a message name internal objects after it; public names and the
+    parameters of public signatures, English words (``plan``, ``axis(es)``), names built at run
+    time (left to review) and the oracle pass."""
+    status, output = names(tmp_path, files)
+    assert status == 0, output

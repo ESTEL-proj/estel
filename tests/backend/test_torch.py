@@ -164,7 +164,11 @@ class TestRegisterPytree:
             monkeypatch.delattr(pytree, "_register_pytree_node")
         backend = TorchBackend()
         pair: Any = pair_class()
-        with pytest.raises(RuntimeError, match="report this PyTorch version in an ESTEL issue"):
+        with pytest.raises(
+            RuntimeError,
+            match=r"^ESTEL could not register its objects as pytrees with PyTorch .*report this "
+            r"PyTorch version in an ESTEL issue\.$",
+        ):
             backend.register_pytree(pair, lambda p: ((), None), lambda aux, ch: pair)
         x = backend.asarray(np.ones(2), "float32")  # the rest of the backend still works
         assert backend.to_numpy(backend.stop_gradient(x)).sum() == 2.0

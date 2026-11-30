@@ -151,5 +151,8 @@ These apply in `rust/`, whose local `AGENTS.md` repeats them:
   what the name does, read from its body, in bare modules too (rules 2 and 3); two geometries form a final
   run, from the block to the product (rule 4); a type that generic code names is a base, never a concrete
   class of one geometry (rule 5); "geometry" names a node of the tree, tables are "tables" or
-  "stencils", levels "levels" (rule 8); messages name public names only, except after the opening "an internal inconsistency of
-  ESTEL: report it as a bug" (rule 11).
+  "stencils", levels "levels" (rule 8). Rule 11: the tool refuses a literal message that names an internal
+  object without the opening "an internal inconsistency of ESTEL: report it as a bug"; review checks
+  what it cannot see: names built at run time (`type(self).__name__`) or that read as English words, and
+  that a message with the opening is really out of reach of the public API (a user's call reaching it
+  gets public names and what to do instead).

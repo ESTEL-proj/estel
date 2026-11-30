@@ -30,6 +30,13 @@ backticked names right after "STL's") and the phrase "vanilla ScatCov"; for a na
   a scope, not a list of names (rule 7). The IDs of step 1 it cites stay checked in full;
 * rule 10: "planar", "single geometry" and "plain geometry" are retired, in identifiers, paths
   and prose, except in a quote of STL followed by "(STL's word)";
+* rule 11 for the messages of ``src/estel/`` (the oracle left out): the message of a ``raise``
+  or a ``warnings.warn`` that names an internal object, a name of ``src/estel/`` that
+  ``api/manifest.json`` does not list, opens with "an internal inconsistency of ESTEL: report it
+  as a bug, with …" (:func:`check_messages`). It reads string literals, the constant parts of
+  f-strings, concatenations, module constants, ``.format`` and the functions that return a
+  string; a name counts when it reads as an identifier (an underscore, two capitalised words or
+  capitals only) or as a call;
 * rule 7: the closed lists below; nothing else is exempt;
 * rule 6, through the table ``tools/renamed_names.toml``: one row per name renamed because it
   broke the rule, with the task that renamed it. A violation with no row fails; a row done whose
@@ -40,8 +47,10 @@ backticked names right after "STL's") and the phrase "vanilla ScatCov"; for a na
 And the import contracts of ``pyproject.toml`` may lose no module: every module they name
 exists, or is in ``RESERVED_MODULES``.
 
-The meaning of a suffix, and rules 4, 5, 8 and 11, are left to review
-(``docs/agents/review_rules.md``).
+The meaning of a suffix, rules 4, 5 and 8, and what rule 11 asks beyond the text of a message
+(names built at run time, names that are English words, and whether a message that opens with
+the phrase is really out of reach of the public API) are left to review
+(``docs/agents/review_rules.md``, X11).
 
 Usage::
 
@@ -53,13 +62,14 @@ from __future__ import annotations
 import argparse
 import ast
 import io
+import json
 import re
 import subprocess
 import sys
 import tokenize
 import tomllib
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1203,6 +1213,129 @@ def check_done_rows(root: Path, rows: list[Row], files: list[str]) -> list[str]:
     return errors
 
 
+# ================================================================== rule 11: messages
+
+INTERNAL_PHRASE = "an internal inconsistency of ESTEL: report it as a bug, with"
+"""The opening of a message that only an inconsistency of ESTEL can trigger (rule 11)."""
+MANIFEST = "api/manifest.json"
+IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# A name written as a call, ``downsample(level=…)``; not a plural marker, "axis(es)".
+CALLED_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\((?!e?s\))")
+SIGNATURE_PARAMETER_RE = re.compile(r"[(,]\s*\**([A-Za-z_]\w*)\s*[:=,)]")
+
+
+def _shaped(name: str) -> bool:
+    """A name that reads as an identifier rather than an English word: an underscore, two
+    capitalised words or more, or capitals only."""
+    return "_" in name or bool(re.fullmatch(r"(?:[A-Z][a-z0-9]+){2,}\w*|[A-Z]{2,}\w*", name))
+
+
+def public_names(root: Path) -> set[str]:
+    """Every word of the public names of ``api/manifest.json`` and of their signatures'
+    parameters: what a message may name (rule 11)."""
+    path = root / MANIFEST
+    if not path.exists():
+        return {"estel"}
+    found = {"estel", "self", "cls"}
+    for name, entry in json.loads(path.read_text())["public"].items():
+        found.update(name.split("."))
+        found.update(SIGNATURE_PARAMETER_RE.findall(entry.get("signature", "")))
+    return found
+
+
+def message_reader(modules: dict[str, ModuleInfo]) -> Callable[[ast.expr], str]:
+    """The constant text of a message expression: string literals, the constant parts of
+    f-strings (a placeholder reads as NUL), concatenations, and, one hop at a time, the
+    module-level constants of ``src/estel/``, the receiver of ``.format`` and the functions whose
+    body ends by returning a string."""
+    constants: dict[str, ast.expr] = {}
+    helpers: dict[str, ast.expr] = {}
+    for info in modules.values():
+        if not info.rel.startswith("src/estel/"):
+            continue
+        for statement in info.tree.body:
+            if isinstance(statement, ast.Assign | ast.AnnAssign) and statement.value is not None:
+                for target in _targets(statement):
+                    constants[target] = statement.value
+            elif isinstance(statement, ast.FunctionDef) and statement.body:
+                last = statement.body[-1]
+                if isinstance(last, ast.Return) and last.value is not None:
+                    helpers[statement.name] = last.value
+
+    def text(node: ast.expr | None, depth: int = 0) -> str:
+        if node is None or depth > 3:
+            return ""
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else ""
+        if isinstance(node, ast.JoinedStr):
+            return "".join(
+                text(v, depth) if isinstance(v, ast.Constant) else "\0" for v in node.values
+            )
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return text(node.left, depth) + text(node.right, depth)
+        if isinstance(node, ast.Name):
+            return text(constants.get(node.id), depth + 1)
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr == "format":
+                return text(func.value, depth + 1)
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            return text(helpers.get(name), depth + 1)
+        return ""
+
+    return text
+
+
+def check_messages(root: Path, modules: dict[str, ModuleInfo]) -> list[str]:
+    """Rule 11 for the messages of ``src/estel/``, the oracle left out: the message of every
+    ``raise`` and ``warnings.warn`` names public names only, unless it opens with
+    ``INTERNAL_PHRASE``. Its text is read from string literals, f-strings (their constant
+    parts), concatenations, module constants, ``.format`` and functions that return a string;
+    the internal names are every definition and module of ``src/estel/`` that
+    ``api/manifest.json`` does not list, and a message names one when it reads as an identifier
+    (``_shaped``) or as a call. Left to review: names built at run time
+    (``type(self).__name__``), names that are English words, and whether a message that opens
+    with the phrase is really out of reach of the public API."""
+    public = public_names(root)
+    internal: set[str] = set()
+    for module, info in modules.items():
+        if info.rel.startswith("src/estel/"):
+            internal.add(module.rsplit(".", 1)[-1])
+            internal.update(q.rsplit(".", 1)[-1] for q in info.qualnames)
+    internal -= public
+    text = message_reader(modules)
+    errors = []
+    for info in modules.values():
+        if not info.rel.startswith("src/estel/") or info.rel.startswith("src/estel/_spec/"):
+            continue
+        for node in ast.walk(info.tree):
+            call: ast.Call | None = None
+            if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+                call = node.exc
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "warn"
+            ):
+                call = node
+            if call is None or not call.args:
+                continue
+            message = text(call.args[0])
+            if not message or message.startswith(INTERNAL_PHRASE):
+                continue
+            named = {n for n in IDENTIFIER_RE.findall(message) if n in internal and _shaped(n)}
+            named |= {n for n in CALLED_RE.findall(message) if n in internal}
+            if named:
+                errors.append(
+                    f"{info.rel}:{call.lineno}: rule 11 (Part I, §2.4.1): the message names "
+                    f"{', '.join(f'`{n}`' for n in sorted(named))}, internal to ESTEL ({MANIFEST} "
+                    "does not list it). If only an inconsistency of ESTEL can trigger it, open it "
+                    f'with "{INTERNAL_PHRASE} …", what the developer needs; otherwise name the '
+                    "public call a user made and what to do instead."
+                )
+    return errors
+
+
 BACKTICKS_RE = re.compile(r"`+([^`]+)`+")
 MATHS_ID_SCAN_RE = re.compile(r"(?<![\w-])M-[A-Z0-9]+(?:-[A-Z0-9]+)*(?![\w-])")
 
@@ -1428,6 +1561,7 @@ def run(root: Path) -> tuple[int, list[str]]:
         for e in check_done_occurrences(rows, texts, modules)
         if e.split(": ", 1)[0] not in reported
     ]
+    errors += check_messages(root, modules)
     return (1 if errors else 0), errors
 
 

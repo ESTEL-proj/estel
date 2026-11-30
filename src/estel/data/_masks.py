@@ -89,6 +89,7 @@ def downsample_step_cartesian(a: RealMap, s: RealMap, pbc: bool) -> RealMap:
     correlate with ``s``, keep one pixel in two. ``s`` has one axis per axis of ``a``."""
     if s.ndim != a.ndim:
         raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"the smoothing kernel has {s.ndim} axes but the map has {a.ndim}: pass the "
             "smoothing kernel of the geometry, smoothing_kernel_cartesian(ndim) (maths.md "
             "M-SMOOTH-2D, M-SMOOTH-1D)."
@@ -162,6 +163,7 @@ def build_mask_maps_cartesian(
     s = np.asarray(s, dtype=np.float64)
     if not np.isclose(s.sum(), 1.0):
         raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"the smoothing kernel sums to {s.sum()}, not 1: pass the smoothing kernel of the "
             "geometry, smoothing_kernel_cartesian(ndim) (maths.md M-SMOOTH-2D, M-SMOOTH-1D)."
         )
@@ -199,6 +201,7 @@ def build_mask_maps_with(
     scale_levels = tuple(int(d) for d in scale_levels)
     if not scale_levels:
         raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             "scale_levels=(): there is at least one scale, so at least one level (J ≥ 1). Pass "
             "the scale_levels of the wavelet plan, the level of each scale: (0, 1, …, J-1) for "
             "J scales in 1.0.0."
