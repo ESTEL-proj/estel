@@ -302,6 +302,13 @@ def _observed_on_the_edge() -> NDArray[np.float64]:
             id="pbc-none",
         ),
         pytest.param(
+            lambda: spec.spec_spectra_2d(
+                np.ones((2, 16, 16)), True, cross_matrix=[[True, False], [False, False]]
+            ),
+            "in no pair",
+            id="channel-in-no-pair",
+        ),
+        pytest.param(
             lambda: cartesian.spec_apply(np.zeros((16, 16)), 2, True, norm="none", Jmin=1),
             "compute_PS=True",
             id="option-without-spectrum",
