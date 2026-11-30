@@ -37,13 +37,12 @@ import numpy as np
 from numpy.typing import NDArray
 from tests.parity._compare import assert_parity
 
-from bench._cases import CASES_FILE, Case, Settings, load_cases, write_inputs
+from bench._cases import CASES_FILE, FAMILIES, Case, Settings, load_cases, write_inputs
 from bench.worker import _cpu_model, _power
 
 REPO = Path(__file__).resolve().parent.parent
 RESULTS = REPO / "bench" / "results"
 ENVIRONMENTS = ("container", "native")
-FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 CONTAINER_PLATFORM = "linux/amd64"
 CONTAINER_PYTHON = "/opt/venv/master/bin/python"
 # A measured process that runs longer is stopped: the maintainer resizes a case on which STL
