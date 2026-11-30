@@ -1134,7 +1134,7 @@ def evaluate(violations: list[Violation], rows: list[Row]) -> list[str]:
         rows_for = candidates(violation)
         reintroduced = [r for r in rows_for if r.kind == "reintroduce" and r.done]
         live = [r for r in rows_for if r.kind != "reintroduce" and not r.done]
-        if (reintroduced and not live) or live:  # a row not done fails below, once
+        if live or reintroduced:  # a row not done fails below, once
             continue
         done = [r for r in rows_for if r.kind != "reintroduce" and r.done]
         if done:
