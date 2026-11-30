@@ -117,10 +117,10 @@ def _run_dtypes() -> tuple[str, ...]:
 
 def _shard() -> tuple[int, int] | None:
     """``ESTEL_TEST_SHARD=i/n``: this run is part ``i`` of ``n`` of the full tier (task T2.17).
-    CI splits the JAX float64 run of the full tier into two jobs this way, each well under its
-    time limit. The parts are disjoint and together hold every test: a test belongs to one part
-    by a checksum of its ID (``in_shard``), the same in every process and on every machine. The
-    tests marked ``serial`` are few and run in every part."""
+    CI splits each JAX run of the full tier, float32 and float64, into two jobs this way, each
+    well under its time limit. The parts are disjoint and together hold every test: a test
+    belongs to one part by a checksum of its ID (``in_shard``), the same in every process and on
+    every machine. The tests marked ``serial`` are few and run in every part."""
     value = os.environ.get("ESTEL_TEST_SHARD")
     if not value:
         return None
@@ -185,7 +185,9 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
     PyTorch, when tools change): its tests take a few seconds, less than the start-up of a worker
     (importing PyTorch and its first gradient, about 6 s), so one process is the fastest.
     Otherwise one per CPU, and on Apple silicon one per performance core, since workers on the
-    efficiency cores slow the run down."""
+    efficiency cores slow the run down. A number of workers given explicitly bypasses this hook:
+    CI's job "make check (jax)" runs one worker per CPU (``PYTEST_WORKERS``,
+    ``.github/workflows/tier0.yml``), whose workers share the compilations of a cold cache."""
     if _tier(config) == "fast" and (backend_name() == "jax" or not _tools_changed()):
         return 0
     if sys.platform == "darwin":
@@ -266,8 +268,8 @@ def _one_thread_per_worker(name: str) -> None:
     """Compute on one thread in each xdist worker: with ``-n auto`` each worker would otherwise
     start one compute thread per CPU, and the workers would slow each other down. On JAX, in every
     process of the run, workers or not: XLA's flags are part of the key of JAX's compilation
-    cache, so the fast tier (one process) must use the flags of the full tier (workers), whose
-    run on the default branch saves the cache that pull requests load."""
+    cache, so every run, of either tier, with or without workers, uses the same flags, and the
+    runs that share a cache (``_persistent_jax_cache``) load what the others compiled."""
     if name == "torch":
         if "PYTEST_XDIST_WORKER" not in os.environ:
             return

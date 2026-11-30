@@ -4,12 +4,16 @@ name: tier0
 # Two tiers (Part I, §5.4 and §6.1; tests/conftest.py):
 # - fast, in every run: the check tools, the tests not marked slow or serial in float64 on PyTorch
 #   and those marked dtype in float32 too, and the tests marked jax_smoke on JAX; the tests of
-#   tools/ only when the change touches tools/, tests/tools/ or pyproject.toml. Each backend runs
-#   in one process, beside the check tools. Budget: 120 s of wall time per job (last step).
+#   tools/ only when the change touches tools/, tests/tools/ or pyproject.toml. PyTorch runs in
+#   one process beside the check tools (workers when the tests of tools/ run); the JAX job runs
+#   one worker per CPU, which share JAX's compilations. Budget: 120 s of wall time per job (last
+#   step).
 # - full, added on the default branch, nightly, by hand, and on a pull request labelled full-ci:
 #   every test, on both backends, in both dtypes, slow tests included, in jobs of their own.
 # A pull request runs again when a label is added or removed: full-ci switches the tier, and
-# tools/version_impact.py reads the labels.
+# tools/version_impact.py reads the labels. A closed pull request runs nothing (every job's `if`):
+# removing a label after the merge would otherwise check the PR again against a main that already
+# holds it, and version_impact would fail.
 # A push runs the workflow on main only (task T2.17): a push to the branch of a pull request
 # already runs it once, as a pull request, and used to run it a second time as a push. A branch
 # without a pull request is checked locally (make check), or by hand (workflow_dispatch).
@@ -27,8 +31,11 @@ on:
 permissions:
   contents: read
 
+# A new run cancels the older one of its group. The group holds whether the run has the label
+# full-ci, so that a push and a label full-ci added seconds later, whose runs may start in either
+# order, never cancel each other: the run with the label always runs the full tier.
 concurrency:
-  group: tier0-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  group: tier0-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}-${{ contains(github.event.pull_request.labels.*.name, 'full-ci') && 'full-ci' || 'no-full-ci' }}
   cancel-in-progress: true
 
 # The branch the fast tier compares with, to decide whether it runs the tests of tools/.
@@ -38,12 +45,13 @@ env:
 # Jobs. "make check" (check tools and PyTorch) and "make check (jax)" are the checks the main
 # ruleset requires: they run the fast tier in every run, the full-tier ones included, so that
 # what a pull request must pass is the same with and without the label full-ci (task T2.17).
-# The full tier runs in four more jobs, under names of their own, which the ruleset does not
-# require: "full tier (torch)", and the JAX run split by dtype, its float64 half in two parts
+# The full tier runs in five more jobs, under names of their own, which the ruleset does not
+# require: "full tier (torch)", and the JAX run split by dtype, each dtype in two parts
 # (ESTEL_TEST_SHARD, tests/conftest.py): "full tier (jax, float64, part 1 of 2)", "... part 2
-# of 2)" and "full tier (jax, float32)". In one job the float64 run took 14 of its 15 minutes
-# (task T2.17). Outside the full tier they are skipped. A failing full-tier job shows on the
-# pull request and does not block its merge: read it before merging.
+# of 2)", and the same for float32. In one job the float64 run took 14 of its 15 minutes (task
+# T2.17), and the float32 run up to 890 s of its 900 (final review, P0-03). Outside the full tier
+# they are skipped. A failing full-tier job shows on the pull request and does not block its
+# merge: read it before merging.
 #
 # Scope (task T0.7): a pull request, or a run by hand on another branch than the default one, whose
 # files are all in the no-test scope of tools/ci_scope.py (docs/, .github/, changes/; .gitignore,
@@ -65,6 +73,7 @@ env:
 jobs:
   check:
     name: make check
+    if: github.event.pull_request.state != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -78,19 +87,7 @@ jobs:
 
       - name: Scope of the change
         id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          REF_NAME: ${{ github.ref_name }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            python3 tools/ci_scope.py --base "origin/$BASE_REF" >> "$GITHUB_OUTPUT"
-          elif [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
-            python3 tools/ci_scope.py --base "origin/$DEFAULT_BRANCH" >> "$GITHUB_OUTPUT"
-          else
-            python3 tools/ci_scope.py >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -153,6 +150,7 @@ jobs:
 
   check-jax:
     name: make check (jax)
+    if: github.event.pull_request.state != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -166,19 +164,7 @@ jobs:
 
       - name: Scope of the change
         id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          REF_NAME: ${{ github.ref_name }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            python3 tools/ci_scope.py --base "origin/$BASE_REF" >> "$GITHUB_OUTPUT"
-          elif [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
-            python3 tools/ci_scope.py --base "origin/$DEFAULT_BRANCH" >> "$GITHUB_OUTPUT"
-          else
-            python3 tools/ci_scope.py >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         if: steps.scope.outputs.tests != 'false'
@@ -222,7 +208,7 @@ jobs:
 
   full-torch:
     name: full tier (torch)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci') || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
+    if: github.event.pull_request.state != 'closed' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci') || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -233,19 +219,7 @@ jobs:
 
       - name: Scope of the change
         id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          REF_NAME: ${{ github.ref_name }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            python3 tools/ci_scope.py --base "origin/$BASE_REF" >> "$GITHUB_OUTPUT"
-          elif [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
-            python3 tools/ci_scope.py --base "origin/$DEFAULT_BRANCH" >> "$GITHUB_OUTPUT"
-          else
-            python3 tools/ci_scope.py >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         if: steps.scope.outputs.tests != 'false'
@@ -276,7 +250,7 @@ jobs:
 
   full-jax:
     name: full tier (jax, ${{ matrix.name }})
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci') || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
+    if: github.event.pull_request.state != 'closed' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci') || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -285,7 +259,8 @@ jobs:
         include:
           - { name: "float64, part 1 of 2", dtype: float64, shard: "1/2" }
           - { name: "float64, part 2 of 2", dtype: float64, shard: "2/2" }
-          - { name: float32, dtype: float32, shard: "" }
+          - { name: "float32, part 1 of 2", dtype: float32, shard: "1/2" }
+          - { name: "float32, part 2 of 2", dtype: float32, shard: "2/2" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -294,19 +269,7 @@ jobs:
 
       - name: Scope of the change
         id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          REF_NAME: ${{ github.ref_name }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            python3 tools/ci_scope.py --base "origin/$BASE_REF" >> "$GITHUB_OUTPUT"
-          elif [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
-            python3 tools/ci_scope.py --base "origin/$DEFAULT_BRANCH" >> "$GITHUB_OUTPUT"
-          else
-            python3 tools/ci_scope.py >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         if: steps.scope.outputs.tests != 'false'

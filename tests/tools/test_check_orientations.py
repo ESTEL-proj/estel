@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from check_orientations import check, check_python, check_toml
 
-from .conftest import REPO, run_tool, write
+from .conftest import REPO, git, run_tool, write
 
 
 def test_repository_passes() -> None:
@@ -175,7 +174,6 @@ def test_only_tracked_files_are_read(tmp_path: Path) -> None:
             "bench/results/.work/copy.py": "f(L=8)\n",  # a local copy, not tracked
         },
     )
-    git = ["git", "-C", str(tmp_path)]
-    subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "add", "tests/test_x.py"], check=True)
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "tests/test_x.py")
     assert [h.where for h in check(tmp_path)] == ["tests/test_x.py:1"]

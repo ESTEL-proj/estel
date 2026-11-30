@@ -29,15 +29,24 @@ Prints ``tests=true`` or ``tests=false``, the format of ``$GITHUB_OUTPUT``. Stan
 only: CI runs it with the runner's Python, before the environment is installed.
 
     python tools/ci_scope.py --base origin/main
+
+In GitHub Actions, ``--github`` takes the base from the run itself (``github_base``): a pull
+request compares with its base branch, a run on another branch (by hand) with the default
+branch, and a run on the default branch (a push, the nightly run) has no base. Every job of
+``.github/workflows/tier0.yml`` runs it so:
+
+    python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import json
+import os
 import subprocess
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 NO_TEST_PREFIXES = ("docs/", ".github/", "changes/")
@@ -185,12 +194,44 @@ def changed_paths(root: Path, base: str, head: str) -> list[str]:
     return [line for line in result.stdout.splitlines() if line]
 
 
+def _default_branch(event_path: str | None) -> str | None:
+    """The default branch named by the event payload of a GitHub Actions run, if any."""
+    if not event_path:
+        return None
+    try:
+        payload = json.loads(Path(event_path).read_text())
+    except (OSError, ValueError):
+        return None
+    repository = payload.get("repository") if isinstance(payload, dict) else None
+    branch = repository.get("default_branch") if isinstance(repository, dict) else None
+    return branch if isinstance(branch, str) and branch else None
+
+
+def github_base(env: Mapping[str, str]) -> str | None:
+    """The base of a GitHub Actions run, from its environment: ``origin/<base branch>`` for a
+    pull request, ``origin/<default branch>`` for a run on another branch, and None (the whole
+    suite runs) on the default branch, or when the environment does not say."""
+    if env.get("GITHUB_EVENT_NAME") == "pull_request":
+        base = env.get("GITHUB_BASE_REF")
+        return f"origin/{base}" if base else None
+    default = _default_branch(env.get("GITHUB_EVENT_PATH"))
+    if default is None or env.get("GITHUB_REF_NAME") == default:
+        return None
+    return f"origin/{default}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--base", help="base of the change; without it, the tests run")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--base", help="base of the change; without it, the tests run")
+    where.add_argument(
+        "--github", action="store_true", help="take the base from the GitHub Actions run"
+    )
     parser.add_argument("--head", default="HEAD", help="head of the change (default: HEAD)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository root")
     args = parser.parse_args(argv)
+    if args.github:
+        args.base = github_base(os.environ)
     if args.base is None:
         tests = True
         reason = "no base to compare with: the whole suite runs"

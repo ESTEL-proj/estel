@@ -7,7 +7,6 @@ the tool searches the Markdown files that git tracks.
 
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -15,7 +14,7 @@ import pytest
 
 from check_identifiers import check
 
-from .conftest import REPO, run_tool, write
+from .conftest import REPO, git, run_tool, write
 
 MATHS = """# maths
 | # | Point | Proposal | Status |
@@ -76,8 +75,8 @@ GOOD = {
 def repository(root: Path, files: Mapping[str, str | None]) -> None:
     """Write ``files`` (None: left out) under ``root`` and track them in a new git repository."""
     write(root, {rel: text for rel, text in files.items() if text is not None})
-    for command in (["git", "init", "-q"], ["git", "add", "-A"]):
-        subprocess.run(command, cwd=root, check=True, capture_output=True)
+    git(root, "init", "-q")
+    git(root, "add", "-A")
 
 
 @pytest.mark.slow

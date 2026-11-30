@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import run_tool, write
+from .conftest import git, run_tool, write
 
 API = {"estel.f": {"kind": "function", "signature": "(x)"}}
 COUNTERS_FILE = "src/estel/_reference.py"
@@ -21,10 +21,6 @@ def counters(statistics: int | str = 3, synthesis: int | str = 1) -> str:
 
 def manifest(public: dict[str, dict[str, str]]) -> str:
     return json.dumps({"schema": 1, "public": public})
-
-
-def git(root: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
 
 
 @pytest.fixture

@@ -18,6 +18,11 @@ def write(root: Path, files: dict[str, str]) -> None:
         path.write_text(content)
 
 
+def git(root: Path, *args: str) -> None:
+    """Run ``git *args`` in the fake repository ``root``; a failing command fails the test."""
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
 def run_tool(tool: str, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     """Run ``tools/<tool>`` as CI does, as a script, and capture its output."""
     return subprocess.run(

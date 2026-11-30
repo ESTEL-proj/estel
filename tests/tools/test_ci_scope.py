@@ -5,14 +5,16 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from ci_scope import inputs_read_by_tests
+import ci_scope
+from ci_scope import github_base, inputs_read_by_tests
 
-from .conftest import REPO, run_tool, write
+from .conftest import REPO, git, run_tool, write
 
 # A test of the fake repository that reads a document, as tests/backend/test_protocol.py does.
 READS_MATHS = 'REPO = Path(__file__).parents[1]\ntext = (REPO / "docs/maths.md").read_text()\n'
@@ -29,10 +31,6 @@ WRITES_FAKE_AGENT_FILES = (
     '    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md")\n'
     '    assert (tmp_path / "README.md").exists()\n'
 )
-
-
-def git(root: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
 
 
 @pytest.fixture
@@ -206,3 +204,99 @@ def test_deleting_a_document_the_tests_read_runs_the_tests(repo: Path) -> None:
     git(repo, "rm", "-q", "docs/maths.md")
     git(repo, "commit", "-q", "-m", "drop maths.md")
     assert scope(repo, "--base", "main").stdout.strip() == "tests=true"
+
+
+# ---------------------------------------------------------------- --github
+
+
+def event(tmp_path: Path, payload: object) -> str:
+    """The path of a GitHub event payload holding ``payload``."""
+    path = tmp_path / "event.json"
+    path.write_text(json.dumps(payload))
+    return str(path)
+
+
+ON_MAIN = {"repository": {"default_branch": "main"}}
+
+
+@pytest.mark.parametrize(
+    ("env", "payload", "expected"),
+    [
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "main"},
+            ON_MAIN,
+            "origin/main",
+            id="pull-request",
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "release"},
+            ON_MAIN,
+            "origin/release",
+            id="pull-request-into-another-branch",
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "push", "GITHUB_REF_NAME": "main"}, ON_MAIN, None, id="push"
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "schedule", "GITHUB_REF_NAME": "main"},
+            ON_MAIN,
+            None,
+            id="nightly",
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_NAME": "feature"},
+            ON_MAIN,
+            "origin/main",
+            id="by-hand-on-a-branch",
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_NAME": "feature"},
+            {},
+            None,
+            id="no-default-branch-runs-everything",
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "pull_request"}, ON_MAIN, None, id="no-base-runs-everything"
+        ),
+    ],
+)
+def test_github_base(
+    tmp_path: Path, env: dict[str, str], payload: object, expected: str | None
+) -> None:
+    env = {**env, "GITHUB_EVENT_PATH": event(tmp_path, payload)}
+    assert github_base(env) == expected
+
+
+def test_github_base_without_a_payload_runs_everything() -> None:
+    assert github_base({"GITHUB_EVENT_NAME": "push", "GITHUB_REF_NAME": "main"}) is None
+
+
+@pytest.mark.parametrize(
+    ("event_name", "ref", "expected"),
+    [
+        pytest.param("pull_request", "", "tests=false", id="pull-request-docs-only"),
+        pytest.param("push", "main", "tests=true", id="push-to-main"),
+    ],
+)
+def test_the_github_flag_compares_with_the_base_of_the_run(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    event_name: str,
+    ref: str,
+    expected: str,
+) -> None:
+    write(repo, {"docs/a.md": "b"})
+    git(repo, "commit", "-qam", "docs")
+    git(repo, "update-ref", "refs/remotes/origin/main", "main")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event_name)
+    monkeypatch.setenv("GITHUB_BASE_REF", "main")
+    monkeypatch.setenv("GITHUB_REF_NAME", ref)
+    monkeypatch.setenv("GITHUB_EVENT_PATH", event(repo / ".git", ON_MAIN))  # untracked
+    assert ci_scope.main(["--github", "--root", str(repo)]) == 0
+    assert capsys.readouterr().out.strip() == expected
+
+
+def test_the_github_flag_and_a_base_exclude_each_other() -> None:
+    with pytest.raises(SystemExit):
+        ci_scope.main(["--github", "--base", "origin/main"])

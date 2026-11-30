@@ -32,7 +32,6 @@ dev = [
     "pytest>=8",
     # Parallel tests in `make check` and CI (task T0.7).
     "pytest-xdist>=3.6",
-    "hypothesis>=6",
     "ruff>=0.8",
     "mypy>=1.13",
     "import-linter>=2.1",
@@ -98,9 +97,7 @@ explicit_package_bases = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tools"]
-# No test uses hypothesis yet: its plugin would cost 0.6 s in every pytest process (Part I, §5.4).
-# Remove "-p no:hypothesispytest" with the first @given.
-addopts = ["--strict-markers", "--strict-config", "-ra", "-p", "no:hypothesispytest"]
+addopts = ["--strict-markers", "--strict-config", "-ra"]
 markers = [
     "maths(*ids): the docs/maths.md IDs (M-...) this test checks; read by tools/check_maths_ids.py",
     "serial: runs alone, in a pass without xdist workers, in the full tier only (`make check-full`): the test starts fresh processes or switches a process-wide setting",
