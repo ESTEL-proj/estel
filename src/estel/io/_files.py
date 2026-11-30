@@ -16,8 +16,8 @@ import numpy as np
 def write_npz(path: str | os.PathLike[str], members: Mapping[str, Any]) -> None:
     """Write the arrays ``members`` as one ``.npz`` archive at the exact path ``path``, through
     ``<path>.<unique>.partial``, renamed onto ``path`` once complete (``os.replace``). The partial
-    name is unique to each write, so concurrent writers of one path (processes, threads, nodes on
-    a shared disk) each leave a whole archive, the last rename winning.
+    name is unique to each write, so with concurrent writers of one path (processes, threads,
+    nodes on a shared disk) ``path`` always holds one whole archive, that of the last rename.
 
     A write that fails or is interrupted in this process (an exception, ``KeyboardInterrupt``)
     leaves ``path`` as it was, never a truncated archive, and removes the partial file it opened;
