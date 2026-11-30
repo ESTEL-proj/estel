@@ -318,7 +318,7 @@ def sent_to_cards(root: Path) -> list[tuple[str, str, str]]:
     """Each (``docs/maths.md:line``, open point, card) where a row of the open points that is not
     closed names the card in its column "Proposal" or "Status". Raises ``ListNotFoundError`` for
     a row of an open point in a table without these two columns."""
-    sent = []
+    sent: list[tuple[str, str, str]] = []
     columns: dict[str, int] | None = None
     for number, line in _section(root, OPEN_POINTS):
         if not line.startswith("|"):
