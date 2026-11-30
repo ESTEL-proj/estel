@@ -544,6 +544,15 @@ def case_spectrum_masked(ctx: Context) -> None:
     _apply(ctx, "spectrum-masked", operator, data)
 
 
+def case_spectrum_pbc_mask(ctx: Context) -> None:
+    from estel import Data2D
+
+    data = Data2D(_field((1, 1, 32, 32)), pbc=False)
+    operator = _operator(data, 3, compute_PS=True, spectrum_method="pbc_mask")
+    _record_plan(ctx, "spectrum-pbc-mask", operator.plan)
+    _apply(ctx, "spectrum-pbc-mask", operator, data)
+
+
 def case_cross(ctx: Context) -> None:
     from estel import Data2D
 
@@ -551,6 +560,17 @@ def case_cross(ctx: Context) -> None:
     operator = _operator(data, 2, compute_PS=True)
     _record_plan(ctx, "cross", operator.plan)
     _apply(ctx, "cross", operator, data)
+
+
+def case_cross_bands(ctx: Context) -> None:
+    """Two channels through a band estimator with missing pixels (``pbc_nan_mask``): the pairs
+    (0, 0), (0, 1) and (1, 1) of the Gram form, after the filling."""
+    from estel import Data2D
+
+    data = Data2D(_field((1, 2, 16, 16)), mask=_mask_2d(16), pbc=False)
+    operator = _operator(data, 2, compute_PS=True, spectrum_method="pbc_nan_mask")
+    _record_plan(ctx, "cross-bands", operator.plan)
+    _apply(ctx, "cross-bands", operator, data)
 
 
 def case_norms(ctx: Context) -> None:
@@ -690,6 +710,13 @@ def case_oracle(ctx: Context) -> None:
     masked = _field((1, 1, 32, 32))
     masked[..., _mask_2d(32)] = np.nan
     ctx.record("oracle/spectrum-masked", spec_spectra(masked, False, J=3, method="nan_mask"))
+    ctx.record(
+        "oracle/spectrum-pbc-mask",
+        spec_spectra(_field((1, 1, 32, 32)), False, J=3, method="pbc_mask"),
+    )
+    two = _field((1, 2, 16, 16))
+    two[..., _mask_2d(16)] = np.nan
+    ctx.record("oracle/cross-bands", spec_spectra(two, False, J=2, method="pbc_nan_mask"))
 
 
 CASES: dict[str, Callable[[Context], None]] = {
@@ -703,7 +730,9 @@ CASES: dict[str, Callable[[Context], None]] = {
     "tensor-prod-none": case_none_tensor_prod,
     "spectrum-auto": case_spectrum_auto,
     "spectrum-masked": case_spectrum_masked,
+    "spectrum-pbc-mask": case_spectrum_pbc_mask,
     "cross": case_cross,
+    "cross-bands": case_cross_bands,
     "norms": case_norms,
     "reduce-select": case_reduce_select,
     "synthesis-2d": case_synthesis_2d,
