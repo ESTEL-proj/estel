@@ -864,20 +864,33 @@ def test_load_checks_the_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         STStatistics.load(path)
 
 
+DAMAGED = r"damaged\.npz is damaged or was not written by ESTEL: compute the statistics again"
+
+
+def _damaged_copy(data: Data, J: int, path: Path, edit: Callable[[dict[str, Any]], None]) -> Path:  # noqa: N803
+    """The statistics of ``data`` saved, then written again to ``damaged.npz`` with their
+    content changed by ``edit``, as a hand-edited file."""
+    _operator(data, J).apply(data).save(path / "stats.npz")
+    arrays, content = _schema.read(path / "stats.npz", _schema.STATISTICS_FORMAT)
+    edit(content)
+    _schema.write(path / "damaged.npz", _schema.STATISTICS_FORMAT, arrays, content)
+    return path / "damaged.npz"
+
+
 def test_load_refuses_a_damaged_layout(tmp_path: Path) -> None:
     """A file whose layout counts other floats than its chunks hold is damaged: ``load`` says so,
-    in public names, and what to do (rule 11 of Part I, §2.4.1)."""
-    data = Data1D(_field((1, 1, 32)), pbc=True)
-    path = tmp_path / "stats.npz"
-    _operator(data, 2).apply(data).save(path)
-    arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
-    content["layout"]["segments"][0]["n_floats"] += 1
-    _schema.write(tmp_path / "damaged.npz", _schema.STATISTICS_FORMAT, arrays, content)
-    with pytest.raises(
-        ValueError, match=r"damaged file: recompute them and save them again"
-    ) as raised:
-        STStatistics.load(tmp_path / "damaged.npz")
+    in public names, and what to do (rule 11 of Part I, §2.4.1); the invariant of the layout it
+    breaks is chained."""
+
+    def edit(content: dict[str, Any]) -> None:
+        content["layout"]["segments"][0]["n_floats"] += 1
+
+    path = _damaged_copy(Data1D(_field((1, 1, 32)), pbc=True), 2, tmp_path, edit)
+    with pytest.raises(ValueError, match=DAMAGED) as raised:
+        STStatistics.load(path)
     assert "n_floats" not in str(raised.value)
+    assert isinstance(raised.value.__cause__, ValueError)
+    assert "counts another number of floats" in str(raised.value.__cause__)
 
 
 @pytest.mark.parametrize(("size", "error"), [(4, ValueError), (2.5, TypeError)])
@@ -885,16 +898,50 @@ def test_load_refuses_a_damaged_healpix_stencil_size(
     tmp_path: Path, size: float, error: type[Exception]
 ) -> None:
     """A HEALPix file whose stencil size is even, or not an integer, is damaged: ``load`` says
-    so, in public names, and what to do (rule 11 of Part I, §2.4.1)."""
-    data = DataHealpix(_field((1, 1, 192)))
-    path = tmp_path / "stats.npz"
-    _operator(data, 1).apply(data).save(path)
-    arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
-    content["plan"]["kernel_size"] = size
-    _schema.write(tmp_path / "damaged.npz", _schema.STATISTICS_FORMAT, arrays, content)
-    with pytest.raises(error, match=r"damaged file: recompute them and save them again") as raised:
-        STStatistics.load(tmp_path / "damaged.npz")
+    so, in public names, and what to do (rule 11 of Part I, §2.4.1); the error of the stencil
+    size is chained."""
+
+    def edit(content: dict[str, Any]) -> None:
+        content["plan"]["kernel_size"] = size
+
+    path = _damaged_copy(DataHealpix(_field((1, 1, 192))), 1, tmp_path, edit)
+    with pytest.raises(ValueError, match=DAMAGED) as raised:
+        STStatistics.load(path)
     assert "kernel_size" not in str(raised.value)
+    assert isinstance(raised.value.__cause__, error)
+    assert f"HEALPix stencil size is {size}" in str(raised.value.__cause__)
+
+
+def test_load_refuses_a_hand_edited_geometry(tmp_path: Path) -> None:
+    """A 1D file whose geometry was edited to the tensor product's, which ``load`` cannot
+    rebuild from single-domain parameters, is damaged: ``load`` says so in public names, not
+    with the internal error of the geometry it reaches (rule 11 of Part I, §2.4.1)."""
+
+    def edit(content: dict[str, Any]) -> None:
+        content["plan"]["geometry"] = "tensor_prod"
+
+    path = _damaged_copy(Data1D(_field((1, 1, 32)), pbc=True), 2, tmp_path, edit)
+    with pytest.raises(ValueError, match=DAMAGED) as raised:
+        STStatistics.load(path)
+    assert "_example_from_content" not in str(raised.value)
+    assert isinstance(raised.value.__cause__, NotImplementedError)
+
+
+def test_load_of_another_nan_threshold_asks_to_recompute(tmp_path: Path) -> None:
+    """A file recorded with another NaN threshold than the geometry now uses is not damaged but
+    of another version: ``load`` asks to recompute, with its own message, not chained to the
+    message of a damaged file."""
+
+    def edit(content: dict[str, Any]) -> None:
+        content["plan"]["nan_threshold"] = 0.125
+
+    path = _damaged_copy(Data1D(_field((1, 1, 32)), pbc=True), 2, tmp_path, edit)
+    with pytest.raises(
+        ValueError, match=r"^the file was computed with a NaN threshold 0\.125, but Data1D now"
+    ) as raised:
+        STStatistics.load(path)
+    assert str(raised.value).endswith("recompute the statistics.")
+    assert raised.value.__cause__ is None
 
 
 def test_statistics_are_immutable_and_not_built_directly() -> None:

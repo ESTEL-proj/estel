@@ -534,7 +534,16 @@ class STStatistics:
             The file to read.
         """
         arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
-        return _from_payload(arrays, content)
+        on_backend = _arrays_on_backend(arrays)
+        try:
+            statistics = _from_payload(arrays, on_backend, content)
+        except (KeyError, IndexError, TypeError, ValueError, NotImplementedError) as error:
+            raise ValueError(
+                f"the file {path} is damaged or was not written by ESTEL: compute the statistics "
+                "again and save them with STStatistics.save."
+            ) from error
+        _check_plan_unchanged(statistics._plan, content["plan"])
+        return statistics
 
     # ------------------------------------------------------------------ internals
 
@@ -1003,15 +1012,47 @@ def _plan_tensor_prod(spec: dict[str, Any], cross_matrix: NDArray[np.bool_]) -> 
             cross_matrix=cross_matrix,
             standardize=spec["standardize"],
         )
-    if list(plan.lowpass_blocks) != list(spec["lowpass_blocks"]):
-        raise ValueError(
-            f"the file has the low-pass flags {spec['lowpass_blocks']}, but its blocks now give "
-            f"{list(plan.lowpass_blocks)} (maths.md M-LP): recompute the statistics."
-        )
     return plan
 
 
-def _from_payload(arrays: dict[str, NDArray[Any]], content: dict[str, Any]) -> STStatistics:
+def _arrays_on_backend(arrays: dict[str, NDArray[Any]]) -> dict[str, Any]:
+    """The floating arrays of a file outside its plan and its layout (the buffer, the reference,
+    the standardization), on the current backend. Converted before the file is read further, so
+    that an error of the backend (JAX's 64-bit mode off for float64 statistics) reaches the user
+    as the backend gives it, not as a damaged file."""
+    backend = _registry.backend_named(_registry.get_backend())
+    return {
+        name: backend.asarray(array, str(array.dtype), None)  # type: ignore[arg-type]
+        for name, array in arrays.items()
+        if np.issubdtype(array.dtype, np.inexact) and not name.startswith(("plan__", "layout__"))
+    }
+
+
+def _check_plan_unchanged(plan: Any, spec: dict[str, Any]) -> None:
+    """The plan rebuilt from the parameters of a file gives what the file records: the low-pass
+    flags of a tensor product (maths.md M-LP), the NaN threshold of single-domain data. Checked
+    once the file has been read, so that statistics of another version of ESTEL are recomputed
+    rather than reported as damaged."""
+    if "blocks" in spec:
+        if list(plan.lowpass_blocks) != spec.get("lowpass_blocks"):
+            raise ValueError(
+                f"the file has the low-pass flags {spec.get('lowpass_blocks')}, but its blocks "
+                f"now give {list(plan.lowpass_blocks)} (maths.md M-LP): recompute the statistics."
+            )
+    elif plan.nan_threshold != spec.get("nan_threshold"):
+        raise ValueError(
+            f"the file was computed with a NaN threshold {spec.get('nan_threshold')}, but "
+            f"{geometry_class(spec['geometry']).__name__} now uses {plan.nan_threshold}: "
+            "recompute the statistics."
+        )
+
+
+def _from_payload(
+    arrays: dict[str, NDArray[Any]], on_backend: dict[str, Any], content: dict[str, Any]
+) -> STStatistics:
+    """Statistics from the arrays and the content of a file, ``on_backend`` holding its floating
+    arrays already on the backend (:func:`_arrays_on_backend`). The plan is rebuilt from the
+    parameters of the file; :func:`_check_plan_unchanged` is left to the caller."""
     spec = content["plan"]
     cls = geometry_class(spec["geometry"])
     plan: Any
@@ -1047,23 +1088,13 @@ def _from_payload(arrays: dict[str, NDArray[Any]], content: dict[str, Any]) -> S
                     }
                 ),
             )
-        if plan.nan_threshold != spec["nan_threshold"]:
-            raise ValueError(
-                f"the file was computed with a NaN threshold {spec['nan_threshold']}, but "
-                f"{cls.__name__} now uses {plan.nan_threshold}: recompute the statistics."
-            )
     backend_name = _registry.get_backend()
-    backend = _registry.backend_named(backend_name)
-
-    def to_backend(array: NDArray[Any]) -> Any:
-        return backend.asarray(array, str(array.dtype), None)  # type: ignore[arg-type]
-
     prefix = "layout__"
     layout = compact.from_payload(
         {k[len(prefix) :]: v for k, v in arrays.items() if k.startswith(prefix)},
         content["layout"],
     )
-    buffer = to_backend(arrays["buffer"])
+    buffer = on_backend["buffer"]
     reference = None
     if content["reference"] is not None:
         present = arrays["reference__present"].astype(bool)
@@ -1077,8 +1108,8 @@ def _from_payload(arrays: dict[str, NDArray[Any]], content: dict[str, Any]) -> S
             parameters = SpectrumParameters(**{k: int(v) for k, v in stored["parameters"].items()})
             spectrum = SpectrumReference(channels, parameters)
         reference = _NormReference(
-            var=to_backend(arrays["reference__var"]),
-            sigma=to_backend(arrays["reference__sigma"]),
+            var=on_backend["reference__var"],
+            sigma=on_backend["reference__sigma"],
             present=present,
             n_orientations=int(content["reference"]["n_orientations"]),
             ref_batch_mean=bool(content["reference"]["ref_batch_mean"]),
@@ -1090,14 +1121,14 @@ def _from_payload(arrays: dict[str, NDArray[Any]], content: dict[str, Any]) -> S
                 L=tuple(int(n) for n in blocks["L"]),
                 lowpass=tuple(bool(f) for f in blocks["lowpass"]),
             ),
-            sigma_ps=None if spectrum is None else to_backend(arrays["reference__sigma_ps"]),
+            sigma_ps=None if spectrum is None else on_backend["reference__sigma_ps"],
             spectrum=spectrum,
         )
     standardization = None
     if "standardization__mean" in arrays:
         standardization = (
-            to_backend(arrays["standardization__mean"]),
-            to_backend(arrays["standardization__std"]),
+            on_backend["standardization__mean"],
+            on_backend["standardization__std"],
         )
     state = content["reductions"]
     reductions = _Reductions(

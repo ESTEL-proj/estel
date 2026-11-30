@@ -187,7 +187,10 @@ def test_kernel_equals_the_formula(size: int) -> None:
     ("size", "error"), [(4, ValueError), (1, ValueError), (True, TypeError), (5.0, TypeError)]
 )
 def test_kernel_size_is_checked(size: object, error: type[Exception]) -> None:
-    with pytest.raises(error, match=rf"^the HEALPix stencil size is {size!r}\b"):
+    with pytest.raises(
+        error,
+        match=rf"^an internal inconsistency of ESTEL: .* The HEALPix stencil size is {size!r}\b",
+    ):
         kernel_weights_healpix(kernel_size=size)  # type: ignore[arg-type]
 
 
@@ -378,7 +381,7 @@ def test_deepest_level_fits_int32() -> None:
         (
             {"cell_ids": None, "depth": 1, "kernel_size": 4},
             ValueError,
-            r"^the HEALPix stencil size is 4:",
+            r"^an internal inconsistency of ESTEL: .* The HEALPix stencil size is 4:",
         ),
     ],
 )

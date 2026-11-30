@@ -221,28 +221,35 @@ class Layout:
         names = [g.name for g in self.grids]
         order = [names.index(s.family) for s in self.segments]
         if order != sorted(order):
-            raise ValueError("the segments of a layout follow its families, one after the other.")
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. The "
+                "segments of a layout follow its families, one after the other."
+            )
         offset = 0
         for grid in self.grids:
             floats = grid.floats_per_kind[grid.kinds]
             chunk = 0
             for segment in (s for s in self.segments if s.family == grid.name):
                 if segment.offset != offset or segment.first_chunk != chunk:
-                    raise ValueError(f"{grid.name}: segments must be contiguous from float 0.")
+                    raise ValueError(
+                        "an internal inconsistency of ESTEL: report it as a bug, with the "
+                        f"traceback. {grid.name}: segments must be contiguous from float 0."
+                    )
                 stop = chunk + segment.n_chunks
                 shapes = {grid.kind_shape(int(k)) for k in np.unique(grid.kinds[chunk:stop])}
                 if shapes - {segment.orientations} or (
                     len(segment.orientations) != len(grid.orientations)
                 ):
                     raise ValueError(
-                        f"{grid.name}: the orientations of a segment are not those of its chunks."
+                        "an internal inconsistency of ESTEL: report it as a bug, with the "
+                        f"traceback. {grid.name}: the orientations of a segment are not those of "
+                        "its chunks."
                     )
                 if segment.n_floats != int(floats[chunk:stop].sum()):
                     raise ValueError(
-                        f"{grid.name}: a segment of the layout counts another number of floats "
-                        "than its chunks hold. Statistics read by STStatistics.load come from a "
-                        "damaged file: recompute them and save them again; otherwise report it as "
-                        "a bug of ESTEL."
+                        "an internal inconsistency of ESTEL: report it as a bug, with the "
+                        f"traceback. {grid.name}: a segment of the layout counts another number "
+                        "of floats than its chunks hold."
                     )
                 offset += segment.n_floats
                 chunk = stop
@@ -251,9 +258,15 @@ class Layout:
                 (grid.chunks >= 0).all() and (grid.chunks < np.array(grid.chunk_shape)).all()
             )
             if chunk != grid.n_chunks or not inside or np.unique(flat).shape[0] != flat.shape[0]:
-                raise ValueError(f"{grid.name}: the segments do not match the chunks.")
+                raise ValueError(
+                    "an internal inconsistency of ESTEL: report it as a bug, with the "
+                    f"traceback. {grid.name}: the segments do not match the chunks."
+                )
         if offset != self.n_floats:
-            raise ValueError(f"the segments hold {offset} floats, not {self.n_floats}.")
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. The "
+                f"segments hold {offset} floats, not {self.n_floats}."
+            )
 
     @cached_property
     def _hash_key(self) -> tuple[Any, ...]:
