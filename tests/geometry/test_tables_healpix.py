@@ -1,4 +1,4 @@
-"""Unit tests of the HEALPix geometry tables (task T5.1, issue #26; maths.md M-CONV-HEALPIX,
+"""Unit tests of the HEALPix tables (task T5.1, issue #26; maths.md M-CONV-HEALPIX,
 M-WAV-HEALPIX, M-DOWN-HEALPIX).
 
 Each pixel function of ``estel.wavelets._tables_healpix`` against healpy (``pix2ang``,

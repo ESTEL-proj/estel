@@ -517,7 +517,7 @@ def spec_apply(
     J: int | None = None,  # noqa: N803
     L: int | None = None,  # noqa: N803
     *,
-    norm: str | None = None,
+    norm: str = "self",
     ref: Statistics | None = None,
     ref_batch_mean: bool = False,
     standardize: bool = True,
@@ -552,7 +552,8 @@ def spec_apply(
 
     Returns the families, the ``"reference"`` used (``None`` with ``norm="none"``) and, with
     ``standardize``, ``"mean_pre_std"`` and ``"std_pre_std"``. J and L default to M-DEF and
-    M-DEF-1D; ``standardize`` is True by default, as in M-DEF (OP-120; STL: False).
+    M-DEF-1D; ``norm`` is ``"self"`` by default, as in M-DEF; ``standardize`` is True by default,
+    as in M-DEF (OP-120; STL: False).
 
     ``compute_PS`` is False by default, so that without it every value is that of the
     statistics alone; ``n_bins``, ``Jmin`` and ``spectrum_method`` other than their defaults

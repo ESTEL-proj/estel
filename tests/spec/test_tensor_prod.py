@@ -19,6 +19,7 @@ the coefficients on the issue.
 
 from __future__ import annotations
 
+import inspect
 from functools import cache
 from typing import Any
 
@@ -183,6 +184,17 @@ def test_invalid_data_raise(array: NDArray[Any], J: Any, L: Any, match: str) -> 
     L that is not a list, a NumPy integer included (OP-83), raise a ``ValueError``."""
     with pytest.raises(ValueError, match=match):
         spec.spec_data_tensor_prod(array, [2, 1], [True, True], J, L)
+
+
+@pytest.mark.maths("M-DEF-TENSORPROD")
+def test_the_oracle_applies_its_own_defaults() -> None:
+    """``spec_apply_tensor_prod`` called without ``lowpass``, ``norm``, ``ref_batch_mean`` or
+    ``standardize`` takes the defaults of M-DEF-TENSORPROD, as ``spec_defaults_tensor_prod``
+    lists them."""
+    defaults = spec.spec_defaults_tensor_prod([2, 1], (8, 8, 8))
+    parameters = inspect.signature(spec.spec_apply_tensor_prod).parameters
+    for name in ("lowpass", "norm", "ref_batch_mean", "standardize"):
+        assert parameters[name].default == defaults[name], name
 
 
 def test_caller_lists_and_defaults() -> None:

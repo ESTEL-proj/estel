@@ -571,7 +571,7 @@ def spec_apply_tensor_prod(
     L: Any = None,  # noqa: N803
     *,
     lowpass: str | None = "ST",
-    norm: str | None = None,
+    norm: str = "self",
     ref: Statistics | None = None,
     ref_batch_mean: bool = False,
     standardize: bool = True,
@@ -595,8 +595,8 @@ def spec_apply_tensor_prod(
 
     Returns the families, the ``"reference"`` used (``None`` with ``norm="none"``), the
     ``"J"``, ``"L"`` and ``"lowpass"`` flags of the blocks and, with ``standardize``,
-    ``"mean_pre_std"`` and ``"std_pre_std"``. ``norm`` must be given (M-NORM); ``standardize`` is
-    True by default (M-DEF-TENSORPROD, OP-120).
+    ``"mean_pre_std"`` and ``"std_pre_std"``. ``norm`` is ``"self"`` by default and ``standardize``
+    is True by default (M-DEF-TENSORPROD, OP-120).
     """
     if norm not in ("self", "ref", "none"):
         raise ValueError(f'norm={norm!r}: pass "self", "ref" or "none" (M-NORM).')

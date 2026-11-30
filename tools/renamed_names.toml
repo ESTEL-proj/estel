@@ -409,4 +409,7 @@ row = [
     { old = "tests/tools/test_check_maths_ids.py#planar", new = "Cartesian or single-domain, by hand (rule 10)", kind = "rename", task = "T7.11", done = true, note = "prose" },
     { old = "tools/check_maths_ids.py#planar", new = "Cartesian or single-domain, by hand (rule 10)", kind = "rename", task = "T7.11", done = true, note = "prose" },
     { old = "tools/stl_parity/cases/synthesis_2d.py#planar", new = "Cartesian or single-domain, by hand (rule 10)", kind = "rename", task = "T7.11", done = true, note = "prose" },
+    # T7.13, the cleanup of the final review of step 1 (rule 8: "geometry" names a node of the tree).
+    { old = "tests.geometry.test_geometry_healpix", new = "tests.geometry.test_tables_healpix", kind = "rename", task = "T7.13", done = true, note = "P7-05: it tests the tables of wavelets/_tables_healpix.py" },
+    { old = "estel._spec.healpix:_nested_geometry", new = "_nested_centres", kind = "rename", task = "T7.13", done = true, note = "P7-05: the centres of the NESTED pixels" },
 ]

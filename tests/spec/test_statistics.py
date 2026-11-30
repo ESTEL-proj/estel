@@ -301,6 +301,16 @@ def test_defaults_equal_the_oracle(ndim: int) -> None:
     assert np.array_equal(plan.cross_matrix, np.triu(np.ones((2, 2), dtype=bool)))
 
 
+@pytest.mark.maths("M-DEF")
+def test_the_oracle_applies_its_own_defaults() -> None:
+    """``spec_apply`` called without ``norm``, ``ref_batch_mean`` or ``standardize`` takes the
+    defaults of M-DEF, as ``spec_defaults`` lists them."""
+    defaults = spec.spec_defaults((16, 16))
+    parameters = inspect.signature(spec.spec_apply).parameters
+    for name in ("norm", "ref_batch_mean", "standardize"):
+        assert parameters[name].default == defaults[name], name
+
+
 @pytest.mark.parametrize("lead", [(), (3,), (2, 3)], ids=["map", "Nb", "Nb-Nc"])
 @pytest.mark.parametrize("ndim", [2, 1], ids=["2d", "1d"])
 def test_data_are_promoted_as_in_the_oracle(ndim: int, lead: tuple[int, ...]) -> None:
