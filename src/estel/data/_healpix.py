@@ -360,24 +360,6 @@ class DataHealpix(Data):
         comparison with STL runs it with ``prefilter_Nyquist=False``."""
         return x
 
-    # The hooks HEALPix does not have in ESTEL 1.0.0 (issue #166, decision 7).
-
-    def _lowpass(self, x: Any, plan: Any, block: int) -> Any:
-        """Not in 1.0.0: the low-pass filter serves the blocks of tensor products only
-        (maths.md M-LP), and HEALPix is not a block (M-DATA-TENSORPROD)."""
-        raise NotImplementedError(
-            "DataHealpix has no low-pass filter in ESTEL 1.0.0: it serves the blocks of tensor "
-            "products only (maths.md M-LP), and the blocks are Data1D and Data2D "
-            "(M-DATA-TENSORPROD)."
-        )
-
-    def _spectrum_grids(self) -> Any:
-        """Not in 1.0.0: the angular spectrum of HEALPix data comes later (LF24)."""
-        raise NotImplementedError(
-            "DataHealpix has no power spectrum in ESTEL 1.0.0: the angular spectrum of "
-            "HEALPix data comes later (LF24); compute the statistics with compute_PS=False."
-        )
-
     def _check_array(self, x: Any, level: int, hook: str) -> None:
         """``x`` is an array of this backend, ``(Nb, Nc, Npix)`` at ``level``."""
         _registry.check_backend(self._backend, x, owner=f"DataHealpix.{hook}")

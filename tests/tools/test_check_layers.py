@@ -272,10 +272,28 @@ def test_wavelets_and_data_may_use_the_geometry_hooks(tmp_path: Path) -> None:
             id="hook-crop-weights-not-called",
         ),
         pytest.param(
+            "src/estel/scattering/_loop_tensor_prod.py",
+            "w = data._conv_along(x, tables, level, block=0)\n",
+            "uses the geometry hook `_conv_along`",
+            id="hook-conv-along-in-l2",
+        ),
+        pytest.param(
+            "src/estel/statistics/_layout.py",
+            "down = data._downsample_along\n",
+            "uses the geometry hook `_downsample_along`",
+            id="hook-downsample-along-not-called",
+        ),
+        pytest.param(
             "src/estel/statistics/_statistics.py",
-            "low = getattr(data, '_lowpass')(x, plan, block)\n",
+            "crop = getattr(data, '_crop_weights_along')(level, border, block=0)\n",
             "go through one (`WaveletOperatorSingleDomain` in `estel.wavelets._operator`",
-            id="hook-lowpass-getattr",
+            id="hook-crop-weights-along-getattr",
+        ),
+        pytest.param(
+            "src/estel/spectra/_bins.py",
+            "columns[0] = 1.0\n",
+            "writes into an array in place (`columns[...] = ...`)",
+            id="subscript-assign-in-spectra",
         ),
     ],
 )

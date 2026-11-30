@@ -8,7 +8,7 @@ Everywhere in ``src/estel/``:
 * **No assignment to ``__class__``**, by assignment or through ``setattr``. Compose instead.
 
 In L1 and L2 (``data``, ``wavelets``, ``scattering``, ``statistics``, ``synthesis``,
-``functional``), no in-place array mutation (§3.1):
+``functional``, ``spectra``), no in-place array mutation (§3.1):
 
 * subscript assignment ``x[...] = ...`` (also inside tuple targets and ``for`` targets), and
   augmented subscript assignment ``x[...] += ...``;
@@ -16,8 +16,8 @@ In L1 and L2 (``data``, ``wavelets``, ``scattering``, ``statistics``, ``synthesi
 * a call to a method whose name ends in ``_`` (``.add_()``, ``.copy_()``), dunders excepted;
 * an ``inplace=`` keyword argument other than ``inplace=False``.
 
-In L1 and L2, ``spectra`` included, no contraction outside the L0 primitive ``matmul``, which
-runs every one at full precision (finding P5-06 of the final review):
+In L1 and L2, no contraction outside the L0 primitive ``matmul``, which runs every one at
+full precision (finding P5-06 of the final review):
 
 * the operator ``@`` (``a @ b``, ``a @= b``), which cannot tell a NumPy array from an array of a
   backend: write ``np.matmul`` for NumPy, ``backend.matmul`` otherwise;
@@ -32,10 +32,11 @@ runs every one at full precision (finding P5-06 of the final review):
 
 Outside ``data`` and ``wavelets``, no use of a hook of filtering or downsampling (§2.3):
 
-* an attribute named ``_conv``, ``_downsample``, ``_crop_weights`` or ``_lowpass``, called or
-  not, and ``getattr`` with one of these names. Only the wavelet operators call them:
+* an attribute named ``_conv``, ``_downsample`` or ``_crop_weights``, or one of their forms
+  along given axes (``_conv_along``, ``_downsample_along``, ``_crop_weights_along``), called or
+  not, and ``getattr`` with one of these names. Only the wavelet operators call the first three:
   ``WaveletOperatorSingleDomain`` and ``WaveletOperatorTensorProd``, whose root is
-  ``WaveletOperator``.
+  ``WaveletOperator``; the forms along axes stay inside ``estel.data``.
 
 The checks are syntactic, so they cannot tell an array from a list or a dict: in L1 and L2,
 build containers with literals and comprehensions as well.
@@ -51,9 +52,16 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = Path("src/estel")
-FUNCTIONAL_LAYERS = ("data", "wavelets", "scattering", "statistics", "synthesis", "functional")
+FUNCTIONAL_LAYERS = (
+    "data",
+    "wavelets",
+    "scattering",
+    "statistics",
+    "synthesis",
+    "functional",
+    "spectra",
+)
 GEOMETRY_LAYERS = ("data", "wavelets")
-CONTRACTION_LAYERS = (*FUNCTIONAL_LAYERS, "spectra")
 CONTRACTIONS = (
     "matmul",
     "einsum",
@@ -75,7 +83,14 @@ CONTRACTIONS = (
 )
 NUMPY_NAMES = ("np", "numpy")
 BACKEND_NAMES = ("backend", "_backend")
-GEOMETRY_HOOKS = ("_conv", "_downsample", "_crop_weights", "_lowpass")
+GEOMETRY_HOOKS = (
+    "_conv",
+    "_downsample",
+    "_crop_weights",
+    "_conv_along",
+    "_downsample_along",
+    "_crop_weights_along",
+)
 
 CLASS_NAME = (
     "compares a class name as a string (`{expr}`). This breaks on subclasses. Use "
@@ -316,16 +331,10 @@ _OPERATORS: dict[type[ast.operator], str] = {
 
 
 def is_functional_layer(rel: Path) -> bool:
-    """Whether ``rel`` (relative to ``src/estel``) belongs to L1 or L2."""
+    """Whether ``rel`` (relative to ``src/estel``) belongs to L1 or L2, ``spectra`` included:
+    no in-place mutation there, and contractions go through the L0 primitive ``matmul``."""
     first = rel.parts[0]
     return first in FUNCTIONAL_LAYERS or (len(rel.parts) == 1 and rel.stem in FUNCTIONAL_LAYERS)
-
-
-def is_contraction_layer(rel: Path) -> bool:
-    """Whether ``rel`` (relative to ``src/estel``) belongs to L1 or L2, ``spectra`` included,
-    where contractions go through the L0 primitive ``matmul``."""
-    first = rel.parts[0]
-    return first in CONTRACTION_LAYERS or (len(rel.parts) == 1 and rel.stem in CONTRACTION_LAYERS)
 
 
 def is_geometry_layer(rel: Path) -> bool:
@@ -362,7 +371,7 @@ def check(root: Path) -> tuple[list[Violation], int]:
             path.relative_to(root),
             is_functional_layer(rel),
             is_geometry_layer(rel),
-            is_contraction_layer(rel),
+            is_functional_layer(rel),
         )
     return violations, len(files)
 
