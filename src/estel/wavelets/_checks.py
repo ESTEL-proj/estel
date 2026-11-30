@@ -15,6 +15,7 @@ without a cycle.
 from __future__ import annotations
 
 from numbers import Integral
+from typing import Any, TypeGuard
 
 import numpy as np
 from numpy.typing import NDArray
@@ -24,9 +25,15 @@ _ZERO_SUM_RTOL = 1e-12
 (Part III, §20.11, rule 3)."""
 
 
+def _is_int(value: object) -> TypeGuard[int | np.integer[Any]]:
+    """Whether ``value`` is an integer, a Python or NumPy one, and not a bool: the one integer
+    check of the arguments of ESTEL above ``estel.data``."""
+    return isinstance(value, Integral) and not isinstance(value, bool)
+
+
 def _check_n_orientations(value: object) -> int:
     """L as an int: an integer ≥ 1, as STL accepts (Part II, §12.5)."""
-    if isinstance(value, bool) or not isinstance(value, Integral):
+    if not _is_int(value):
         raise TypeError(f"L={value!r}: the number of orientations is an integer ≥ 1, such as L=4.")
     n = int(value)
     if n < 1:

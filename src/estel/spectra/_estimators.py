@@ -39,6 +39,7 @@ from numpy.typing import NDArray
 from .._config import FloatDType
 from ..backend._protocol import Backend, DType
 from ..data._base import Data
+from ..wavelets._checks import _is_int
 from ._bins import SpectrumBins2D, log_gaussian_bins_2d
 
 ESTIMATORS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
@@ -154,7 +155,7 @@ def build_spectrum_plan_2d(
         )
     n_max = min(spatial_shape) // 2
     j_ps = int(np.floor(np.log2(n_max))) - 1 if J is None else int(J)
-    if isinstance(Jmin, bool) or not isinstance(Jmin, int | np.integer):
+    if not _is_int(Jmin):
         raise TypeError(
             f"Jmin={Jmin!r}: pass an integer, 0 by default, or pass compute_PS=False (maths.md "
             "§1.9)."
@@ -171,7 +172,7 @@ def build_spectrum_plan_2d(
     )
     if n_bins is None:
         found = max(4, round(3 * (j_ps - 1 - int(Jmin))))
-    elif isinstance(n_bins, bool) or not isinstance(n_bins, int | np.integer):
+    elif not _is_int(n_bins):
         raise TypeError(f"n_bins={n_bins!r}: {bins_advice}")
     elif n_bins < 1:
         raise ValueError(f"n_bins={n_bins!r}: {bins_advice}")

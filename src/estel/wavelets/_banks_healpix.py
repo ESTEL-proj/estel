@@ -13,12 +13,10 @@ rotations of the kernel. ``tests/parity/test_tables_healpix.py`` checks it again
 
 from __future__ import annotations
 
-from numbers import Integral
-
 import numpy as np
 from numpy.typing import NDArray
 
-from estel.wavelets._checks import _check_zero_sum
+from estel.wavelets._checks import _check_zero_sum, _is_int
 
 __all__ = ["GAUGES_HEALPIX", "KERNEL_SIZE_HEALPIX", "kernel_weights_healpix"]
 
@@ -31,7 +29,7 @@ GAUGES_HEALPIX = 4
 
 def _check_kernel_size(kernel_size: object) -> int:
     """K as an int: odd, so that the stencil has a centre, and at least 3."""
-    if isinstance(kernel_size, bool) or not isinstance(kernel_size, Integral):
+    if not _is_int(kernel_size):
         raise TypeError(
             f"kernel_size={kernel_size!r}: the stencil size is an odd integer ≥ 3, such as "
             f"{KERNEL_SIZE_HEALPIX}."

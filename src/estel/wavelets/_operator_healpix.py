@@ -35,7 +35,6 @@ from __future__ import annotations
 import functools
 from collections.abc import Mapping
 from dataclasses import dataclass
-from numbers import Integral
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
@@ -55,7 +54,7 @@ from ..data._masks import (
 )
 from . import _tables_healpix
 from ._banks_healpix import GAUGES_HEALPIX, _check_kernel_size, kernel_weights_healpix
-from ._checks import _check_n_orientations
+from ._checks import _check_n_orientations, _is_int
 from ._operator import (
     History,
     WaveletFilters,
@@ -240,7 +239,7 @@ def _check_scales_healpix(value: object, depth: int) -> int:
     """J as an int, by default max(1, depth - 1) (M-DEF-HEALPIX), in 1 … depth + 1."""
     if value is None:
         return default_scales_healpix(depth)
-    if isinstance(value, bool) or not isinstance(value, Integral):
+    if not _is_int(value):
         raise TypeError(
             f"J={value!r}: the number of scales is an integer ≥ 1, such as J=2, or None for its "
             f"default max(1, depth - 1) = {default_scales_healpix(depth)} (maths.md M-DEF-HEALPIX)."

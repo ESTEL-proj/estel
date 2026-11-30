@@ -38,6 +38,7 @@ from ..spectra._estimators import build_spectrum_plan_2d
 from ..statistics._arrays import device_of
 from ..statistics._grid import FAMILIES
 from ..statistics._statistics import _NO_REDUCTION, STStatistics
+from ..wavelets._checks import _is_int
 from ..wavelets._operator import default_scales_cartesian
 from . import _checkpoints
 from ._init import gaussian_start, standardize_target, unstandardize
@@ -736,7 +737,7 @@ def _check_flag(name: str, value: object) -> None:
 
 
 def _positive_int(name: str, value: object) -> int:
-    if not isinstance(value, int | np.integer) or isinstance(value, bool) or value < 1:
+    if not _is_int(value) or value < 1:
         raise ValueError(f"{name}={value!r}: pass an int of at least 1.")
     return int(value)
 
@@ -769,9 +770,7 @@ def _running_shape(
             "it to None."
         )
     shape = tuple(running_shape)
-    if len(shape) != 2 or not all(
-        isinstance(n, int | np.integer) and not isinstance(n, bool) and n > 0 for n in shape
-    ):
+    if len(shape) != 2 or not all(_is_int(n) and n > 0 for n in shape):
         raise ValueError(f"running_shape={running_shape!r}: pass (N1, N2), two positive ints.")
     return int(shape[0]), int(shape[1])
 

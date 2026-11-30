@@ -27,7 +27,6 @@ import functools
 import os
 import warnings
 from collections.abc import Sequence
-from numbers import Integral
 from typing import Any, NamedTuple, cast
 
 import numpy as np
@@ -44,6 +43,7 @@ from ..scattering._plan import (
     build_plan_single_domain,
     build_statistics_plan_tensor_prod,
 )
+from ..wavelets._checks import _is_int
 from . import _layout as compact
 from ._arrays import constant, dtype_name
 from ._grid import REAL_PART_ONLY, FamilyGrid
@@ -824,10 +824,6 @@ def _complex_specs(layout: Layout) -> tuple[VectorSpec, ...]:
 
 
 # ---------------------------------------------------------------------- helpers
-
-
-def _is_int(value: object) -> bool:
-    return isinstance(value, Integral) and not isinstance(value, bool)
 
 
 def _applied(state: _Reductions) -> str:

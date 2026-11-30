@@ -61,7 +61,6 @@ import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from numbers import Integral
 from typing import Any, ClassVar, Literal, Self, TypeVar, cast
 
 import numpy as np
@@ -82,7 +81,7 @@ from ._banks_cartesian import (
     wavelet_bank_cartesian,
 )
 from ._banks_healpix import KERNEL_SIZE_HEALPIX
-from ._checks import _check_n_orientations
+from ._checks import _check_n_orientations, _is_int
 
 History = tuple[int, ...]
 """The scales (not levels) of the convolutions applied to an operand, in order: ``()`` for the
@@ -166,7 +165,7 @@ def default_scales_of_cartesian(
 
 def default_orientations_cartesian(data: Data) -> int:
     """L = 4 in 2D, 1 in 1D (maths.md M-DEF, M-DEF-1D)."""
-    return 4 if data.ndim == 2 else 1
+    return 4 if data._geometry == "2d" else 1
 
 
 @dataclass(frozen=True, eq=False)
@@ -354,13 +353,13 @@ class WaveletPlanSingleDomain(WaveletPlan):
         scale ``j``, computed at ``level`` or before. Second-layer data, a history of two
         scales, are never downsampled."""
         steps = self.wavelet_levels[:-1]
-        if not _is_index(level) or level not in steps:
+        if not _is_int(level) or level not in steps:
             raise ValueError(
                 f"downsample(level={level!r}): the loop downsamples from the levels "
                 f"{self.levels[0]} … {steps[-1] if steps else -1} (J = {self.J}); the step to "
                 "the level of the low-pass filter is the low-pass filter (maths.md M-LP)."
             )
-        if not isinstance(history, tuple) or not all(_is_index(j) for j in history):
+        if not isinstance(history, tuple) or not all(_is_int(j) for j in history):
             raise TypeError(
                 f"downsample(level={level}, history={history!r}): a history is the tuple of the "
                 "scales of the convolutions applied to the map: () for the field, (j,) for "
@@ -894,7 +893,7 @@ class WaveletOperatorSingleDomain(WaveletOperator):
 
     def level_shape(self, level: int) -> tuple[int, ...]:
         """The spatial shape at ``level``, one of :attr:`levels`."""
-        if not _is_index(level) or level not in self._plan.levels:
+        if not _is_int(level) or level not in self._plan.levels:
             raise ValueError(
                 f"level_shape(level={level!r}): the levels are {self._plan.levels[0]} … "
                 f"{self._plan.levels[-1]} (J = {self._plan.J})."
@@ -1000,7 +999,7 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         modified, nothing depends on array values.
         """
         plan, filters = self._plan, self._arrays("apply")
-        if not _is_index(j) or not 0 <= j < plan.J:
+        if not _is_int(j) or not 0 <= j < plan.J:
             raise ValueError(
                 f"apply(j={j!r}): the wavelets have the scales 0 … {plan.J - 1} (J = {plan.J})."
             )
@@ -1091,10 +1090,6 @@ def window_box(weights: RealMap) -> Box | None:
     return tuple(bounds) if filled and bool((weights[inside] == 1).all()) else None
 
 
-def _is_index(value: object) -> bool:
-    return isinstance(value, Integral) and not isinstance(value, bool)
-
-
 def _invalid(
     masks: MaskMaps, scale_levels: tuple[int, ...], history: History, level: int
 ) -> BoolMap:
@@ -1144,7 +1139,7 @@ def _check_scales_cartesian(
         n = default_scales_of_cartesian(spatial, name, what, tensor_prod=tensor_prod)
         source = f"the default {name} = {n}"
     else:
-        if isinstance(value, bool) or not isinstance(value, Integral):
+        if not _is_int(value):
             raise TypeError(
                 f"{label}={value!r}: the number of scales of {what} is an integer ≥ 1, such as "
                 f"{label}=2, or None for its default (maths.md {default_rule})."

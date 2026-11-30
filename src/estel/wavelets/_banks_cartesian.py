@@ -31,12 +31,11 @@ the construction checks it, raising otherwise: the centring rule of step 2 relie
 from __future__ import annotations
 
 import math
-from numbers import Integral
 
 import numpy as np
 from numpy.typing import NDArray
 
-from ._checks import _check_n_orientations, _check_zero_sum
+from ._checks import _check_n_orientations, _check_zero_sum, _is_int
 
 FOURIER_GRID = 256
 """N, the side of the Fourier grid the kernels are built on, independent of the data size
@@ -71,7 +70,7 @@ _SMOOTHING_KERNEL_2D = np.array(
 
 def _check_size_cartesian(size: object) -> int:
     """K as an int: odd, so that the kernel has a centre, and at most the Fourier grid."""
-    if isinstance(size, bool) or not isinstance(size, Integral):
+    if not _is_int(size):
         raise TypeError(f"size={size!r}: the kernel size is an odd integer, such as 5.")
     n = int(size)
     if n < 1 or n % 2 == 0 or n > FOURIER_GRID:
