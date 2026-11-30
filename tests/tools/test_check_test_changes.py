@@ -1,0 +1,278 @@
+"""tools/check_test_changes.py fails a pull request that lowers the number of tests or adds a
+skip or an xfail, unless it has the label ``test-change`` (Part I, §5.3)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+import check_test_changes
+from check_test_changes import LABEL, SHOWN, Report, collect, compare_counts, compare_skips, skips
+
+from .conftest import git, write
+
+HEADER = "import unittest\n\nimport pytest\n\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            '@pytest.mark.skip(reason="r")\ndef test_a(): pass\n',
+            ["pytest.mark.skip(reason='r')"],
+            id="skip-marker",
+        ),
+        pytest.param(
+            "@pytest.mark.xfail\ndef test_a(): pass\n", ["pytest.mark.xfail"], id="bare-xfail"
+        ),
+        pytest.param(
+            '@pytest.mark.skipif(True, reason="r")\ndef test_a(): pass\n',
+            ["pytest.mark.skipif(True, reason='r')"],
+            id="skipif-marker",
+        ),
+        pytest.param('def test_a():\n    pytest.skip("r")\n', ["pytest.skip('r')"], id="skip-call"),
+        pytest.param(
+            'def test_a():\n    pytest.xfail("r")\n', ["pytest.xfail('r')"], id="xfail-call"
+        ),
+        pytest.param(
+            'hp = pytest.importorskip("healpy")\n', ["pytest.importorskip('healpy')"], id="import"
+        ),
+        pytest.param(
+            '@unittest.skip("r")\ndef test_a(): pass\n', ["unittest.skip('r')"], id="unittest"
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip)])\n"
+            "def test_a(x): pass\n",
+            ["pytest.mark.skip"],
+            id="marks-of-a-param",
+        ),
+        pytest.param(
+            'only = pytest.mark.skipif(True, reason="r")\n\n\n@only\ndef test_a(): pass\n\n\n'
+            "@only\ndef test_b(): pass\n",
+            ["only", "only", "pytest.mark.skipif(True, reason='r')"],
+            id="alias-and-its-uses",
+        ),
+        pytest.param(
+            'collect_ignore = ["test_x.py"]\n', ["collect_ignore = ['test_x.py']"], id="ignore"
+        ),
+        pytest.param(
+            'collect_ignore.append("test_x.py")\n',
+            ["collect_ignore.append('test_x.py')"],
+            id="ignore-append",
+        ),
+        pytest.param(
+            'collect_ignore_glob += ["test_*.py"]\n',
+            ["collect_ignore_glob += ['test_*.py']"],
+            id="ignore-glob-extended",
+        ),
+        pytest.param(
+            "@pytest.mark.slow\ndef test_a():\n    with pytest.raises(ValueError):\n"
+            "        skip = 1  # fmt: skip\n",
+            [],
+            id="not-a-skip",
+        ),
+    ],
+)
+def test_skips_finds_every_kind(source: str, expected: list[str]) -> None:
+    found = skips(HEADER + source, "tests/test_x.py")
+    assert sorted(key for key, places in found.items() for _ in places) == sorted(expected)
+
+
+def test_skips_name_their_places() -> None:
+    found = skips(HEADER + 'def test_a():\n    pytest.skip("r")\n', "tests/test_x.py")
+    assert found == {"pytest.skip('r')": ["tests/test_x.py:6"]}
+
+
+SKIP = "pytest.skip('r')"
+SKIPPED_A = 'import pytest\n\n@pytest.mark.skip(reason="r")\ndef test_a(): pass\n'
+
+
+@pytest.mark.parametrize(
+    ("base", "head", "new"),
+    [
+        pytest.param({}, {SKIP: ["tests/a.py:3"]}, True, id="added"),
+        pytest.param({SKIP: ["tests/a.py:3"]}, {SKIP: ["tests/b.py:9"]}, False, id="moved"),
+        pytest.param(
+            {SKIP: ["tests/a.py:3"]}, {SKIP: ["tests/a.py:3", "tests/b.py:9"]}, True, id="one-more"
+        ),
+        pytest.param({SKIP: ["tests/a.py:3"]}, {"pytest.skip('s')": ["a"]}, True, id="new-reason"),
+        pytest.param({SKIP: ["tests/a.py:3"]}, {}, False, id="removed"),
+    ],
+)
+def test_compare_skips(base: dict[str, list[str]], head: dict[str, list[str]], new: bool) -> None:
+    report = Report()
+    compare_skips(base, head, report, labelled=False)
+    assert bool(report.errors) is new
+    assert not report.notes
+    if new:
+        assert "new skip or xfail" in report.errors[0]
+        assert f"label `{LABEL}`" in report.errors[0]
+
+
+def test_compare_skips_with_the_label_is_a_note() -> None:
+    report = Report()
+    compare_skips({}, {SKIP: ["tests/a.py:3"]}, report, labelled=True)
+    assert not report.errors
+    assert "tests/a.py:3" in report.notes[0]
+
+
+@pytest.mark.parametrize(
+    ("base", "head", "fails"),
+    [
+        pytest.param({"t::a", "t::b"}, {"t::a"}, True, id="one-less"),
+        pytest.param({"t::a", "t::b"}, {"t::a", "t::c"}, False, id="renamed"),
+        pytest.param({"t::a"}, {"t::a", "t::b"}, False, id="one-more"),
+    ],
+)
+def test_compare_counts(base: set[str], head: set[str], fails: bool) -> None:
+    report = Report()
+    compare_counts(base, head, report, labelled=False, backend="jax")
+    assert bool(report.errors) is fails
+    if fails:
+        assert "on jax drops from 2 to 1" in report.errors[0]
+        assert "t::b" in report.errors[0]
+        assert "ask a maintainer" in report.errors[0]
+    gone = sorted(base - head)
+    assert bool(gone) is any("t::b" in line for line in report.errors + report.notes)
+
+
+def test_compare_counts_lists_the_first_tests_only() -> None:
+    report = Report()
+    compare_counts({f"t::{i:02}" for i in range(SHOWN + 3)}, set(), report, True, "torch")
+    assert not report.errors
+    assert "and 3 more" in report.notes[0]
+
+
+# ---------------------------------------------------------------- end to end
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A repository whose ``main`` has one test, on a checked-out feature branch."""
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "ci@example.invalid")
+    git(tmp_path, "config", "user.name", "CI")
+    write(tmp_path, {"tests/test_a.py": "def test_a():\n    pass\n"})
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    git(tmp_path, "checkout", "-q", "-b", "feature")
+    return tmp_path
+
+
+def _fake_collect(
+    repo: Path, head: set[str] | None, base: set[str] | None, on: str = "torch"
+) -> Callable[[Path, str], set[str] | None]:
+    """``collect`` without pytest: on the backend ``on``, the head's tests for ``repo`` and the
+    base's otherwise; on the other backend, the base's tests for both."""
+
+    def fake(root: Path, backend: str) -> set[str] | None:
+        if backend != on:
+            return {"a"}
+        return head if root == repo else base
+
+    return fake
+
+
+@pytest.mark.parametrize(
+    ("change", "head_ids", "base_ids", "labels", "status", "said"),
+    [
+        pytest.param({}, {"a"}, {"a"}, "", 0, "OK", id="nothing"),
+        pytest.param(
+            {"tests/test_a.py": SKIPPED_A},
+            {"a"},
+            {"a"},
+            "",
+            1,
+            "new skip or xfail in tests/: `pytest.mark.skip(reason='r')` at tests/test_a.py:3",
+            id="new-skip",
+        ),
+        pytest.param({}, set(), {"a"}, "", 1, "on torch drops from 1 to 0", id="fewer-tests"),
+        pytest.param(
+            {}, set(), {"a"}, f"full-ci,{LABEL}", 0, "on torch drops from 1 to 0", id="labelled"
+        ),
+        pytest.param(
+            {}, None, {"a"}, "", 0, "cannot collect the tests of the head on torch", id="no-head"
+        ),
+        pytest.param(
+            {}, {"a"}, None, "", 1, "cannot collect the tests of the base on torch", id="no-base"
+        ),
+        pytest.param(
+            {}, {"a"}, None, LABEL, 0, "cannot collect the tests of the base", id="no-base-label"
+        ),
+    ],
+)
+def test_main(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    change: dict[str, str],
+    head_ids: set[str] | None,
+    base_ids: set[str] | None,
+    labels: str,
+    status: int,
+    said: str,
+) -> None:
+    write(repo, change)
+    git(repo, "commit", "-q", "--allow-empty", "-am", "change")
+    monkeypatch.setattr(check_test_changes, "collect", _fake_collect(repo, head_ids, base_ids))
+    code = check_test_changes.main(["--base", "main", "--root", str(repo), "--labels", labels])
+    out = capsys.readouterr()
+    assert code == status, out.err
+    assert said in out.out + out.err
+
+
+def test_main_reads_the_base_from_git(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The base is the merge base, read from git: a skip already on main is not new."""
+    write(repo, {"tests/test_a.py": 'import pytest\n\npytest.skip("r", allow_module_level=True)\n'})
+    git(repo, "commit", "-q", "-am", "skip on main")
+    git(repo, "branch", "-f", "main")
+    write(repo, {"tests/test_b.py": "def test_b():\n    pass\n"})
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "one more test")
+    monkeypatch.setattr(check_test_changes, "collect", _fake_collect(repo, {"a", "b"}, {"a"}))
+    assert check_test_changes.main(["--base", "main", "--root", str(repo)]) == 0
+    assert "torch: 2 tests on the head, 1 on the base" in capsys.readouterr().out
+
+
+def test_a_test_lost_on_one_backend_fails(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each backend is compared on its own: a test still collected on PyTorch but no longer on
+    JAX is one test less."""
+    git(repo, "commit", "-q", "--allow-empty", "-m", "change")
+    monkeypatch.setattr(check_test_changes, "collect", _fake_collect(repo, set(), {"a"}, "jax"))
+    assert check_test_changes.main(["--base", "main", "--root", str(repo)]) == 1
+    assert "on jax drops from 1 to 0" in capsys.readouterr().err
+
+
+def test_collect_lists_the_tests_of_a_tree(repo: Path) -> None:
+    write(
+        repo,
+        {
+            "tests/test_b.py": "import pytest\n\n@pytest.mark.parametrize('x', [1, 2])\n"
+            "def test_b(x):\n    pass\n"
+        },
+    )
+    assert collect(repo, "torch") == {
+        "tests/test_a.py::test_a",
+        "tests/test_b.py::test_b[1]",
+        "tests/test_b.py::test_b[2]",
+    }
+
+
+def test_collect_imports_the_package_of_its_tree(repo: Path) -> None:
+    """The base is collected with its own ``src/`` first on the path."""
+    write(
+        repo,
+        {"src/onlyhere.py": "", "tests/test_b.py": "import onlyhere\n\n\ndef test_b(): pass\n"},
+    )
+    assert collect(repo, "torch") == {"tests/test_a.py::test_a", "tests/test_b.py::test_b"}
+
+
+def test_collect_says_when_it_cannot(repo: Path) -> None:
+    write(repo, {"tests/test_b.py": "import nowhere\n"})
+    assert collect(repo, "torch") is None
