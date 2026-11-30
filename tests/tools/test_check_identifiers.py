@@ -91,7 +91,7 @@ def test_repository_passes() -> None:
 def test_good_tree_passes(tmp_path: Path) -> None:
     repository(tmp_path, GOOD)
     write(tmp_path, {"docs/draft.md": "Not tracked by git: may name LF2.\n"})
-    report = check(tmp_path)
+    report = check(tmp_path, not_cited_yet=frozenset())
     assert report.errors == []
     assert (report.in_lists, report.in_log, report.in_issues) == (5, 6, 3)
 
@@ -183,6 +183,137 @@ def test_good_tree_passes(tmp_path: Path) -> None:
 )
 def test_problem_fails(tmp_path: Path, change: dict[str, str | None], message: str) -> None:
     repository(tmp_path, {**GOOD, **change})
-    errors = check(tmp_path).errors
+    errors = check(tmp_path, not_cited_yet=frozenset()).errors
     assert len(errors) == 1, errors
     assert message in errors[0]
+
+
+# ---------------------------------------------------------------------- back-citations
+
+
+def _maths(proposal: str, status: str = "reproduced", point: str = "A correlation") -> str:
+    return (
+        "# maths\n| # | Point | Proposal | Status |\n| --- | --- | --- | --- |\n"
+        f"| OP-1 | {point} | {proposal} | {status} |\n"
+    )
+
+
+CITING_CARD = CARD.format("LF1") + "\n## Why\n\nThe point of OP-1.\n"
+
+
+@pytest.mark.parametrize(
+    ("maths", "card"),
+    [
+        pytest.param(_maths("reproduce; LF1"), CITING_CARD, id="proposal-cited-back"),
+        pytest.param(_maths("reproduce", "later (LF1)"), CITING_CARD, id="status-cited-back"),
+        pytest.param(_maths("reproduce", point="See LF1"), CARD.format("LF1"), id="point-column"),
+        pytest.param(_maths("decided; LF1", "closed"), CARD.format("LF1"), id="closed-row"),
+        pytest.param(
+            _maths("reproduce; LF1", point=r"a \| b"), CITING_CARD, id="escaped-pipe-in-a-cell"
+        ),
+    ],
+)
+def test_back_citation_passes(tmp_path: Path, maths: str, card: str) -> None:
+    """A row that sends its point to a card passes when the card cites the point; the column
+    "Point" and a closed row send nothing."""
+    repository(tmp_path, {**GOOD, "docs/maths.md": maths, "docs/register/LF1.md": card})
+    report = check(tmp_path, not_cited_yet=frozenset())
+    assert report.errors == []
+
+
+@pytest.mark.parametrize(
+    ("maths", "not_cited_yet", "card", "message"),
+    [
+        pytest.param(
+            _maths("reproduce; LF1"),
+            frozenset(),
+            CARD.format("LF1"),
+            "docs/maths.md:4: the row of OP-1 sends it to LF1 (column Proposal or Status), but "
+            "docs/register/LF1.md does not cite OP-1: name OP-1 in the card",
+            id="proposal",
+        ),
+        pytest.param(
+            _maths("reproduce", "later (LF1)"),
+            frozenset(),
+            CARD.format("LF1"),
+            "docs/maths.md:4: the row of OP-1 sends it to LF1",
+            id="status",
+        ),
+        pytest.param(
+            _maths("reproduce; LF1"),
+            frozenset({("OP-1", "LF1")}),
+            CITING_CARD,
+            "docs/register/LF1.md now cites OP-1: remove ('OP-1', 'LF1') from NOT_CITED_BACK_YET",
+            id="exemption-now-cited",
+        ),
+        pytest.param(
+            _maths("reproduce"),
+            frozenset({("OP-1", "LF1")}),
+            CARD.format("LF1"),
+            "no row of docs/maths.md sends OP-1 to LF1 any more: remove ('OP-1', 'LF1')",
+            id="exemption-row-changed",
+        ),
+        pytest.param(
+            MATHS,
+            frozenset({("OP-2", "LF1")}),
+            CARD.format("LF1"),
+            "no row of docs/maths.md sends OP-2 to LF1 any more: remove ('OP-2', 'LF1')",
+            id="exemption-row-removed",
+        ),
+        pytest.param(
+            _maths("reproduce; LF1") + "| OP-10 | b | reproduce | reproduced |\n",
+            frozenset(),
+            CARD.format("LF1") + "\nOP-10 only.\n",
+            "docs/register/LF1.md does not cite OP-1",
+            id="another-point-with-the-same-prefix",
+        ),
+        pytest.param(
+            _maths("reproduce", r"later (LF1) \| b"),
+            frozenset(),
+            CARD.format("LF1"),
+            "docs/maths.md:4: the row of OP-1 sends it to LF1",
+            id="status-after-an-escaped-pipe",
+        ),
+        pytest.param(
+            "# maths\n| # | Point | Decision |\n| --- | --- | --- |\n| OP-1 | a | later (LF1) |\n",
+            frozenset(),
+            CARD.format("LF1"),
+            'docs/maths.md:4: the row of OP-1 is not in a table with the columns "Proposal" and '
+            '"Status"',
+            id="table-of-another-form",
+        ),
+        pytest.param(
+            _maths("reproduce", "later (LF30)"),
+            frozenset(),
+            CARD.format("LF1"),
+            "docs/maths.md:4: the row of OP-1 sends it to LF30, a card retired into a decision log",
+            id="retired-card",
+        ),
+    ],
+)
+def test_back_citation_fails(
+    tmp_path: Path,
+    maths: str,
+    not_cited_yet: frozenset[tuple[str, str]],
+    card: str,
+    message: str,
+) -> None:
+    """A row that sends its point to a card the card does not cite fails, unless the pair is
+    exempted; an exemption that no longer holds fails until it is removed."""
+    repository(tmp_path, {**GOOD, "docs/maths.md": maths, "docs/register/LF1.md": card})
+    errors = check(tmp_path, not_cited_yet=not_cited_yet).errors
+    assert len(errors) == 1, errors
+    assert message in errors[0]
+
+
+def test_an_exempted_pair_passes(tmp_path: Path) -> None:
+    repository(tmp_path, {**GOOD, "docs/maths.md": _maths("reproduce; LF1")})
+    assert check(tmp_path, not_cited_yet=frozenset({("OP-1", "LF1")})).errors == []
+
+
+def test_a_missing_card_is_reported_once(tmp_path: Path) -> None:
+    """A card that does not exist is reported by the citations, not again by the back-citations."""
+    repository(tmp_path, {**GOOD, "docs/maths.md": _maths("reproduce; LF9")})
+    errors = check(tmp_path, not_cited_yet=frozenset()).errors
+    assert len(errors) == 1, errors
+    assert "docs/maths.md:4 cites LF9, which has no card in the register" in errors[0]
