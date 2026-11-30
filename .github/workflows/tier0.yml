@@ -141,6 +141,19 @@ jobs:
           uv run --locked python tools/version_impact.py
           --base "origin/$BASE_REF" --pr "$PR_NUMBER" --labels "$PR_LABELS"
 
+      # The guards of Part I, §5.3 (tools/check_test_changes.py): fewer tests than the base, or a
+      # new skip or xfail, fail unless the pull request has the label test-change. Adding or
+      # removing the label runs the pull request again. A change in the no-test scope cannot
+      # touch tests/: skipped.
+      - name: Test count and skips (pull requests only)
+        if: github.event_name == 'pull_request' && steps.scope.outputs.tests != 'false'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: >
+          uv run --locked python tools/check_test_changes.py
+          --base "origin/$BASE_REF" --labels "$PR_LABELS"
+
       - name: Time budget of the fast tier
         run: |
           elapsed=$(( $(date +%s) - JOB_START ))
