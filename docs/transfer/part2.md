@@ -161,7 +161,8 @@ estel/                             # one repository for Python and Rust (Part IV
 │   ├── synthesis/                 # api.py, _loss.py, _init.py, _checkpoints.py
 │   ├── functional/                # pure functions: scattering(), loss()
 │   ├── io/                        # _schema.py: the versioned schema, used by STStatistics.save
-│   │                              # and load; STL-Dev-MPI JSON (step 2)
+│   │                              # and load; _files.py: the one writer of the npz archives
+│   │                              # (save and the checkpoints); STL-Dev-MPI JSON (step 2)
 │   ├── diagnostics/               # (step 2, LF11) describe, estimate_memory,
 │   │                              # frequency_response, littlewood_paley
 │   ├── plot/  utils/              # (step 2, LF11)

@@ -19,6 +19,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..backend._protocol import LbfgsState
+from ..io._files import write_npz
 
 FORMAT = 1
 """The version of the checkpoint format."""
@@ -47,8 +48,8 @@ def path_for(directory: str | os.PathLike[str], n_iter: int) -> Path:
 
 
 def save(path: Path, checkpoint: Checkpoint) -> None:
-    """Write ``checkpoint`` to ``path``, through a temporary file renamed at the end, so that an
-    interrupted write never leaves a truncated checkpoint."""
+    """Write ``checkpoint`` to ``path``, atomically (``io._files.write_npz``): an interrupted
+    write never leaves a truncated checkpoint."""
     state = checkpoint.state
     scalars = {k: v for k, v in state.items() if not isinstance(v, np.ndarray)}
     manifest = {"format": FORMAT, "meta": checkpoint.meta, "state": scalars}
@@ -59,10 +60,7 @@ def save(path: Path, checkpoint: Checkpoint) -> None:
         _MANIFEST: np.array(json.dumps(manifest, sort_keys=True)),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".partial")
-    with open(partial, "wb") as stream:
-        np.savez(stream, **arrays)  # type: ignore[arg-type]  # numpy's stubs: str keys only
-    os.replace(partial, path)
+    write_npz(path, arrays)
 
 
 def load(path: str | os.PathLike[str]) -> Checkpoint:

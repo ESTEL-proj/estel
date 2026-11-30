@@ -775,6 +775,42 @@ def test_save_and_load_round_trip(tmp_path: Path, dtype: str) -> None:
     assert rebuilt._dtype == dtype
 
 
+@pytest.mark.parametrize("target", ["stats.npz", "new.npz"], ids=["existing", "new"])
+def test_an_interrupted_save_leaves_the_file_as_it_was(
+    target: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``save`` writes ``<path>.partial``, renamed onto ``path`` once complete (P2B-06): a
+    write that fails midway leaves an earlier file whole and readable, creates no file at a new
+    path, and removes its partial file."""
+    data = Data1D(_field((1, 1, 32)), pbc=True)
+    stats = _operator(data, 2).apply(data)
+    path = tmp_path / "stats.npz"
+    stats.save(path)
+    before = path.read_bytes()
+
+    def failing(handle: Any, **members: Any) -> None:
+        handle.write(b"PK\x03\x04 the start of an archive")
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(np, "savez", failing)
+    with pytest.raises(OSError, match="no space left"):
+        stats.save(tmp_path / target)
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["stats.npz"]
+    np.testing.assert_array_equal(
+        _numpy(STStatistics.load(path).to_vector()), _numpy(stats.to_vector())
+    )
+
+
+def test_a_save_into_a_missing_directory_names_it(tmp_path: Path) -> None:
+    """The error names the path given and its missing directory, not the partial file."""
+    data = Data1D(_field((1, 1, 32)), pbc=True)
+    stats = _operator(data, 2).apply(data)
+    with pytest.raises(FileNotFoundError, match=r"cannot write .*b\.npz: the directory .*missing"):
+        stats.save(tmp_path / "missing" / "b.npz")
+
+
 def test_load_checks_the_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = Data1D(_field((1, 1, 32)), pbc=True)
     stats = _operator(data, 2).apply(data)

@@ -1,7 +1,8 @@
 """The versioned schema of the files ESTEL writes (Part II, §9.4, §12.7; task T2.5).
 
-A file is one NumPy ``.npz`` archive, written at the exact path given: named NumPy arrays, plus
-one member, ``__meta__``, a JSON document. The JSON document records:
+A file is one NumPy ``.npz`` archive, written at the exact path given, atomically
+(``_files.write_npz``): named NumPy arrays, plus one member, ``__meta__``, a JSON document.
+The JSON document records:
 
 * ``format``: what the file holds (``"estel.statistics"`` for ``STStatistics.save``);
 * ``schema_version``: :data:`SCHEMA_VERSION`, increased whenever the content of a format
@@ -30,6 +31,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .._reference import STATISTICS_REFERENCE, SYNTHESIS_REFERENCE
+from ._files import write_npz
 
 SCHEMA_VERSION = 10
 """The version of the schema this version of ESTEL writes; files of another version are refused."""
@@ -54,7 +56,8 @@ def write(
     arrays: Mapping[str, NDArray[Any]],
     content: Mapping[str, Any],
 ) -> None:
-    """Write ``arrays`` and the JSON ``content`` to ``path``, with the schema header."""
+    """Write ``arrays`` and the JSON ``content`` to ``path``, with the schema header, atomically
+    (``_files.write_npz``)."""
     if META in arrays:
         raise ValueError(f"{META!r} is reserved for the JSON document of the schema.")
     meta = {
@@ -66,8 +69,7 @@ def write(
         "content": content,
     }
     members: dict[str, Any] = {META: np.array(json.dumps(meta, sort_keys=True)), **arrays}
-    with open(path, "wb") as handle:
-        np.savez(handle, **members)
+    write_npz(path, members)
 
 
 def read(
