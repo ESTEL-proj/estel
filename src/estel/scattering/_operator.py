@@ -50,7 +50,7 @@ from ._plan import (
     build_statistics_plan_tensor_prod,
 )
 
-_WIDE = ("float64", "complex128")
+_FLOAT64_DTYPES = ("float64", "complex128")
 
 
 class STOperator:
@@ -172,7 +172,7 @@ class STOperator:
         if not isinstance(plan, cls._plan_type):
             raise ValueError(f"{name}.from_statistics: {cls._other_statistics}")
         operator = cls.__new__(cls)
-        wide = dtype_name(stats._buffer) in _WIDE
+        wide = dtype_name(stats._buffer) in _FLOAT64_DTYPES
         dtype: FloatDType = "float64" if wide else "float32"
         operator._setup(plan, stats._backend, dtype, default_device(), "python", stats._reference)
         return operator
