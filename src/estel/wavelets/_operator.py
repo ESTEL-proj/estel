@@ -357,18 +357,21 @@ class WaveletPlanSingleDomain(WaveletPlan):
         steps = self.wavelet_levels[:-1]
         if not _is_int(level) or level not in steps:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"downsample(level={level!r}): the loop downsamples from the levels "
                 f"{self.levels[0]} … {steps[-1] if steps else -1} (J = {self.J}); the step to "
                 "the level of the low-pass filter is the low-pass filter (maths.md M-LP)."
             )
         if not isinstance(history, tuple) or not all(_is_int(j) for j in history):
             raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"downsample(level={level}, history={history!r}): a history is the tuple of the "
                 "scales of the convolutions applied to the map: () for the field, (j,) for "
                 "first-layer data convolved at scale j (maths.md M-DOWN-MASK)."
             )
         if len(history) >= 2:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"downsample(level={level}, history={history!r}): second-layer data, convolved "
                 "twice, are never downsampled: their means are taken at the level of the scale of "
                 "the second convolution (maths.md M-S3, M-S4). Pass () for the field, or (j,) for "
@@ -377,6 +380,7 @@ class WaveletPlanSingleDomain(WaveletPlan):
         before = tuple(j for j, d in enumerate(self.scale_levels) if d <= level)
         if history and history[0] not in before:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"downsample(level={level}, history={history!r}): first-layer data convolved "
                 f"at scale j are downsampled from the level of scale j on, so pass () (the "
                 f"field) or (j,) with a scale j computed at level {level} or before: one of "
@@ -901,6 +905,7 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         """The spatial shape at ``level``, one of :attr:`levels`."""
         if not _is_int(level) or level not in self._plan.levels:
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"level_shape(level={level!r}): the levels are {self._plan.levels[0]} … "
                 f"{self._plan.levels[-1]} (J = {self._plan.J})."
             )
@@ -1109,6 +1114,7 @@ def _invalid(
     j2, j3 = history
     if level != scale_levels[j3]:
         raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"second-layer data convolved at the scales {history} are read at the level of "
             f"scale {j3}, {scale_levels[j3]}, not at level {level}: pass level="
             f"{scale_levels[j3]}, the level of the scale of the second convolution "

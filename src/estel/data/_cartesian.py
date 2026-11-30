@@ -233,6 +233,7 @@ class DataCartesian(Data):
         kernel, valid, reweight = weights
         if len(kernel.shape) != len(axes):
             raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{owner}: the kernel has shape {tuple(kernel.shape)}; pass the smoothing kernel "
                 f"of the geometry, smoothing_kernel_cartesian({len(axes)})."
             )

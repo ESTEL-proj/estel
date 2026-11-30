@@ -120,6 +120,7 @@ class Data:
     def _accepted_shapes(cls) -> str:
         """The shapes the constructor accepts, for error messages: each geometry gives its own."""
         raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{cls.__name__} does not implement _accepted_shapes: every single-domain "
             "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
         )
@@ -162,6 +163,7 @@ class Data:
         :meth:`_from_parts` needs, with them, to rebuild an object of this class (``()`` for
         1D and 2D data, ``(depth, cell_ids)`` for ``DataHealpix``); set by :meth:`_set_meta`."""
         raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement _meta: every single-domain "
             "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
         )
@@ -171,6 +173,7 @@ class Data:
         """The metadata ``meta`` of :meth:`_meta` for a file (``estel.io``): JSON parameters,
         and arrays by name, which :meth:`_example_from_content` reads back."""
         raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{cls.__name__} does not implement _meta_content: every single-domain "
             "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
         )
@@ -190,6 +193,7 @@ class Data:
         ``arrays`` by name, the mask (``"mask"``, when values are missing) and the arrays of
         :meth:`_meta_content`."""
         raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{cls.__name__} does not implement _example_from_content: every single-domain "
             "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
         )
@@ -197,6 +201,7 @@ class Data:
     def _set_meta(self, meta: tuple[Any, ...]) -> None:
         """Set the metadata of :meth:`_meta` on a new object (from :meth:`_set`)."""
         raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement _set_meta: every single-domain "
             "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
         )
@@ -210,6 +215,7 @@ class Data:
         """The constructor call that builds an object like this one from a NumPy ``array``,
         for the messages."""
         raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement _rebuild_advice: every single-domain "
             "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
         )
@@ -376,6 +382,7 @@ class Data:
         (Cartesian: ``pad`` + ``conv_axes``, M-CONV).
         """
         raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement the geometry hook _conv: every geometry "
             "overrides it (Part II, §12.4)."
         )
@@ -391,6 +398,7 @@ class Data:
         implements it (Cartesian: a normalised strided correlation with the smoothing kernel).
         """
         raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement the geometry hook _downsample: every "
             "geometry overrides it (Part II, §12.4)."
         )
@@ -406,6 +414,7 @@ class Data:
         reduction of a border too large for the array, OP-13; HEALPix: no crop).
         """
         raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement the geometry hook _crop_weights: every "
             "geometry overrides it (Part II, §12.4)."
         )

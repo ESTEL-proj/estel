@@ -289,6 +289,7 @@ class DataHealpix(Data):
         self._check_array(x, level, "_conv")
         if not isinstance(tables, ConvTablesHealpix):
             raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{owner}: pass the ConvTablesHealpix of the level, built by the wavelet "
                 f"operator; got {type(tables).__name__}."
             )
@@ -316,6 +317,7 @@ class DataHealpix(Data):
         tables, valid, reweight = weights
         if not isinstance(tables, DownTablesHealpix):
             raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{owner}: pass the DownTablesHealpix of the step in DownsampleWeights.kernel, "
                 f"built by the wavelet operator; got {type(tables).__name__}."
             )

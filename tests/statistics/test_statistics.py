@@ -25,6 +25,7 @@ from estel import (
     Data,
     Data1D,
     Data2D,
+    DataHealpix,
     DataTensorProd,
     STOperator,
     STOperatorTensorProd,
@@ -861,6 +862,39 @@ def test_load_checks_the_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(_schema, "STATISTICS_REFERENCE", 7)
     with pytest.warns(UserWarning, match="STATISTICS_REFERENCE"):
         STStatistics.load(path)
+
+
+def test_load_refuses_a_damaged_layout(tmp_path: Path) -> None:
+    """A file whose layout counts other floats than its chunks hold is damaged: ``load`` says so,
+    in public names, and what to do (rule 11 of Part I, §2.4.1)."""
+    data = Data1D(_field((1, 1, 32)), pbc=True)
+    path = tmp_path / "stats.npz"
+    _operator(data, 2).apply(data).save(path)
+    arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
+    content["layout"]["segments"][0]["n_floats"] += 1
+    _schema.write(tmp_path / "damaged.npz", _schema.STATISTICS_FORMAT, arrays, content)
+    with pytest.raises(
+        ValueError, match=r"damaged file: recompute them and save them again"
+    ) as raised:
+        STStatistics.load(tmp_path / "damaged.npz")
+    assert "n_floats" not in str(raised.value)
+
+
+@pytest.mark.parametrize(("size", "error"), [(4, ValueError), (2.5, TypeError)])
+def test_load_refuses_a_damaged_healpix_stencil_size(
+    tmp_path: Path, size: float, error: type[Exception]
+) -> None:
+    """A HEALPix file whose stencil size is even, or not an integer, is damaged: ``load`` says
+    so, in public names, and what to do (rule 11 of Part I, §2.4.1)."""
+    data = DataHealpix(_field((1, 1, 192)))
+    path = tmp_path / "stats.npz"
+    _operator(data, 1).apply(data).save(path)
+    arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
+    content["plan"]["kernel_size"] = size
+    _schema.write(tmp_path / "damaged.npz", _schema.STATISTICS_FORMAT, arrays, content)
+    with pytest.raises(error, match=r"damaged file: recompute them and save them again") as raised:
+        STStatistics.load(tmp_path / "damaged.npz")
+    assert "kernel_size" not in str(raised.value)
 
 
 def test_statistics_are_immutable_and_not_built_directly() -> None:

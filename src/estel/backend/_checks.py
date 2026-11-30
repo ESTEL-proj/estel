@@ -59,6 +59,7 @@ class ArrayChecks(Generic[A]):
     def array(self, x: object, what: str) -> A:
         if not isinstance(x, self.array_type):
             raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{what} must be a {self.type_name}, got {type(x).__name__}. Convert NumPy "
                 "arrays with backend.asarray(np_array, dtype) first."
             )
@@ -68,6 +69,7 @@ class ArrayChecks(Generic[A]):
         x = self.array(value, what)
         if x.dtype in self.complex_dtypes:
             raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{what} is {x.dtype}, but this primitive takes real floating arrays. Split "
                 "complex values into real and imaginary parts in L1 and make one call for each "
                 "(Part I, §3.1, rule 6), or convert with complex_to_real_pairs."
@@ -94,7 +96,10 @@ class ArrayChecks(Generic[A]):
     def complex_to_real_pairs(self, value: object) -> A:
         z = self.array(value, "z")
         if z.dtype not in self.complex_dtypes:
-            raise TypeError(f"z is {z.dtype}: complex_to_real_pairs takes complex64 or complex128.")
+            raise TypeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                f"z is {z.dtype}: complex_to_real_pairs takes complex64 or complex128."
+            )
         return z
 
     # ------------------------------------------------------------ differentiation
@@ -218,10 +223,14 @@ def conv_axes(
     norm_axes = normalized_axes(axes, len(x_shape))
     d = len(norm_axes)
     if d == 0:
-        raise ValueError("conv_axes needs at least one axis to filter along.")
+        raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            "conv_axes needs at least one axis to filter along."
+        )
     first = norm_axes[0]
     if norm_axes != list(range(first, first + d)):
         raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"conv_axes filters along contiguous, increasing axes; got {list(axes)}. Order "
             "the block's axes, or filter each block separately."
         )
@@ -318,10 +327,14 @@ def segment_sum(
     """The checks of ``segment_sum`` on the shapes of ``x`` and ``segment_ids``; the axis,
     normalized."""
     if num_segments < 0:
-        raise ValueError(f"num_segments must be non-negative; got {num_segments}.")
+        raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            f"num_segments must be non-negative; got {num_segments}."
+        )
     ax = normalized_axis(axis, len(shape))
     if ids_shape != (shape[ax],):
         raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"segment_ids has shape {ids_shape}; it needs one id per entry of axis {ax}, shape "
             f"({shape[ax]},)."
         )
@@ -380,10 +393,14 @@ def make_key(seed: int) -> None:
 def random_normal(key: Any, key_type: type, dtype: str) -> None:
     if not isinstance(key, key_type):
         raise TypeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"key is a {type(key).__name__}: make it with make_key(seed) on this backend."
         )
     if dtype not in ("float32", "float64"):
-        raise TypeError(f"random_normal draws float32 or float64 samples; got {dtype!r}.")
+        raise TypeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            f"random_normal draws float32 or float64 samples; got {dtype!r}."
+        )
 
 
 # ------------------------------------------------------------------ pytrees
@@ -392,6 +409,7 @@ def random_normal(key: Any, key_type: type, dtype: str) -> None:
 def register_pytree(cls: Any) -> None:
     if not isinstance(cls, type):
         raise TypeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"register_pytree takes a class, got {type(cls).__name__}: pass the class itself, "
             "for example register_pytree(Data2D, ...), not an instance."
         )
@@ -399,7 +417,8 @@ def register_pytree(cls: Any) -> None:
 
 def already_registered(cls: type, library: str) -> str:
     return (
-        f"register_pytree: {cls.__module__}.{cls.__qualname__} is already registered as a "
-        f"pytree with {library}, and a registration cannot be undone. Register each class "
-        "once, at set-up: estel.backend._registry.register_pytree does it for every backend."
+        f"{cls.__module__}.{cls.__qualname__} is already registered as a pytree with {library}, "
+        "and a registration cannot be undone: ESTEL registers its classes itself when "
+        "estel.set_backend (or the first use of a backend) loads the backend. Remove your own "
+        "registration of this class."
     )

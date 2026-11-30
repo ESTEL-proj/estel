@@ -238,7 +238,12 @@ class Layout:
                         f"{grid.name}: the orientations of a segment are not those of its chunks."
                     )
                 if segment.n_floats != int(floats[chunk:stop].sum()):
-                    raise ValueError(f"{grid.name}: n_floats does not count the chunks.")
+                    raise ValueError(
+                        f"{grid.name}: a segment of the layout counts another number of floats "
+                        "than its chunks hold. Statistics read by STStatistics.load come from a "
+                        "damaged file: recompute them and save them again; otherwise report it as "
+                        "a bug of ESTEL."
+                    )
                 offset += segment.n_floats
                 chunk = stop
             flat = flat_positions(grid.chunks.astype(np.int64), grid.chunk_shape)

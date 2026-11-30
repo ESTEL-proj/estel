@@ -31,15 +31,19 @@ def _check_kernel_size(kernel_size: object) -> int:
     """K as an int: odd, so that the stencil has a centre, and at least 3."""
     if not _is_int(kernel_size):
         raise TypeError(
-            f"kernel_size={kernel_size!r}: the stencil size is an odd integer ≥ 3, such as "
-            f"{KERNEL_SIZE_HEALPIX}."
+            f"the HEALPix stencil size is {kernel_size!r}, not an odd integer ≥ 3 such as "
+            f"{KERNEL_SIZE_HEALPIX} (maths.md M-DEF-HEALPIX). Statistics read by "
+            "STStatistics.load come from a damaged file: recompute them and save them again; "
+            "otherwise report it as a bug of ESTEL."
         )
     size = int(kernel_size)
     if size < 3 or size % 2 == 0:
         raise ValueError(
-            f"kernel_size={size}: the stencil size must be odd, so that the stencil has a centre "
-            f"pixel, and at least 3 (a 1 x 1 kernel is zero once its mean is subtracted); the "
-            f"default is {KERNEL_SIZE_HEALPIX} (maths.md M-DEF-HEALPIX)."
+            f"the HEALPix stencil size is {size}: it must be odd, so that the stencil has a centre "
+            f"pixel, and at least 3 (a 1 x 1 kernel is zero once its mean is subtracted); ESTEL "
+            f"uses {KERNEL_SIZE_HEALPIX} (maths.md M-DEF-HEALPIX). Statistics read by "
+            "STStatistics.load come from a damaged file: recompute them and save them again; "
+            "otherwise report it as a bug of ESTEL."
         )
     return size
 

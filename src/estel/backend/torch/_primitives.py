@@ -43,7 +43,7 @@ _CONV = {1: F.conv1d, 2: F.conv2d, 3: F.conv3d}
 
 
 _NO_TORCH_PYTREE = (
-    "register_pytree could not register a pytree with PyTorch {version}: it has no "
+    "ESTEL could not register its objects as pytrees with PyTorch {version}: it has no "
     "torch.utils._pytree.register_pytree_node (nor the older _register_pytree_node), which "
     "ESTEL uses for that. ESTEL objects then work with the torch backend as before, but not "
     "with torch.utils._pytree or torch.func: install a PyTorch version within the bounds of "

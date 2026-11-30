@@ -650,6 +650,7 @@ def build_plan_with_tables_single_domain(
     """
     if not isinstance(data, Data):
         raise TypeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             "build_plan_single_domain takes a Data object, such as estel.Data2D, "
             f"got {type(data).__name__}."
         )
@@ -977,6 +978,7 @@ def build_statistics_plan_tensor_prod(
     ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller."""
     if not isinstance(data, Data) or data._geometry != "tensor_prod":
         raise TypeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"the statistics of a tensor product take a DataTensorProd, got "
             f"{type(data).__name__}; for 1D, 2D and HEALPix data, use build_plan_single_domain."
         )
