@@ -440,13 +440,14 @@ CASES: dict[str, Case] = {
     "scattering_tensor_prod": Case(
         _scattering_tensor_prod,
         "tensor_prod",
-        ("B_st", "C_st", "E_st", "F_st", "F_none", "one_d_one_d_st", "A_standardized_st"),
+        ("B_st", "C_st", "D_st", "E_st", "F_st", "F_none", "one_d_one_d_st",
+         "A_standardized_st"),
         excluded={
-            # The size of the file: 1.5 MB at most for this case (the maintainer, 30 November
-            # 2026). The four largest configurations, 1.0 to 1.4 MB each, are left out.
+            # The size of the file (the maintainer, 30 November 2026): the three largest
+            # configurations but D, 1.0 to 1.3 MB each, are left out. D (1.4 MB) is kept: it is
+            # the only tensor product of three blocks (2D, 1D, 1D), the form of the STOC case.
             "A": "1.3 MB; its geometry is kept by A_standardized, and two channels with every "
             "pair and a batch of two by statistics_tensor_prod",
-            "D": "1.4 MB: three blocks (2D, 1D, 1D), the default J of each",
             "G": "1.0 MB: a rectangular 2D block, open, J = 3 in each block",
             "A_cross_matrix": "1.0 MB: a cross_matrix without diagonal on three channels "
             "(OP-30), which the Cartesian references keep (scattering_2d, scattering_1d, "
