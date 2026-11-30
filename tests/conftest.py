@@ -416,7 +416,7 @@ def pytest_runtest_teardown(item: pytest.Item) -> None:
     CI's runners, which stopped the full tier. The programs stay in the compilation cache on
     disk (``_persistent_jax_cache``), so the next test loads those it needs instead of compiling
     them again. It changes no result. Clearing every ten tests lowered no peak. Full tier only:
-    the fast tier is one process of small tests, where loading every program again would double
+    the fast tier's JAX run is a few small tests, where loading every program again would double
     its time (4 s to 9 s) for no need."""
     if backend_name() == "jax" and _tier(item.config) == "full":
         import jax

@@ -33,7 +33,9 @@ permissions:
 
 # A new run cancels the older one of its group. The group holds whether the run has the label
 # full-ci, so that a push and a label full-ci added seconds later, whose runs may start in either
-# order, never cancel each other: the run with the label always runs the full tier.
+# order, never cancel each other: the run with the label always runs the full tier. The cost: the
+# fast tier may run twice on one commit, and a run without the label is not cancelled by a later
+# push whose run has it.
 concurrency:
   group: tier0-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}-${{ contains(github.event.pull_request.labels.*.name, 'full-ci') && 'full-ci' || 'no-full-ci' }}
   cancel-in-progress: true
@@ -49,9 +51,9 @@ env:
 # require: "full tier (torch)", and the JAX run split by dtype, each dtype in two parts
 # (ESTEL_TEST_SHARD, tests/conftest.py): "full tier (jax, float64, part 1 of 2)", "... part 2
 # of 2)", and the same for float32. In one job the float64 run took 14 of its 15 minutes (task
-# T2.17), and the float32 run up to 890 s of its 900 (final review, P0-03). Outside the full tier
-# they are skipped. A failing full-tier job shows on the pull request and does not block its
-# merge: read it before merging.
+# T2.17), and the float32 run up to 890 of its 900 seconds (final review, P0-03). Outside the
+# full tier they are skipped. A failing full-tier job shows on the pull request and does not
+# block its merge: read it before merging.
 #
 # Scope (task T0.7): a pull request, or a run by hand on another branch than the default one, whose
 # files are all in the no-test scope of tools/ci_scope.py (docs/, .github/, changes/; .gitignore,

@@ -6,7 +6,6 @@ Each tree below is a small git repository, since the tool reads the files git tr
 
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -14,7 +13,7 @@ import pytest
 
 from check_retired_names import check, run
 
-from .conftest import REPO, run_tool, write
+from .conftest import REPO, git, run_tool, write
 
 # ------------------------------------------------------------------ retired public names (R-A12)
 
@@ -144,8 +143,8 @@ BASE = {
 def repository(root: Path, files: Mapping[str, str | None]) -> None:
     """Write ``files`` (None: left out) under ``root`` and track them in a new git repository."""
     write(root, {rel: text for rel, text in files.items() if text is not None})
-    for command in (["git", "init", "-q"], ["git", "add", "-A"]):
-        subprocess.run(command, cwd=root, check=True, capture_output=True)
+    git(root, "init", "-q")
+    git(root, "add", "-A")
 
 
 def names(root: Path, files: Mapping[str, str | None], **options: bool) -> tuple[int, str]:

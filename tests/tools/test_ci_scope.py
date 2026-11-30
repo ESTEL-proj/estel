@@ -210,10 +210,13 @@ def test_deleting_a_document_the_tests_read_runs_the_tests(repo: Path) -> None:
 
 
 def event(tmp_path: Path, payload: object) -> str:
-    """The path of a GitHub event payload holding ``payload``."""
+    """The path of a GitHub event payload holding ``payload`` (a string: written as it is)."""
     path = tmp_path / "event.json"
-    path.write_text(json.dumps(payload))
+    path.write_text(payload if isinstance(payload, str) else json.dumps(payload))
     return str(path)
+
+
+NO_PAYLOAD = object()
 
 
 ON_MAIN = {"repository": {"default_branch": "main"}}
@@ -256,19 +259,46 @@ ON_MAIN = {"repository": {"default_branch": "main"}}
             id="no-default-branch-runs-everything",
         ),
         pytest.param(
+            {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_NAME": "main"},
+            ON_MAIN,
+            None,
+            id="by-hand-on-main",
+        ),
+        pytest.param(
             {"GITHUB_EVENT_NAME": "pull_request"}, ON_MAIN, None, id="no-base-runs-everything"
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_NAME": "feature"},
+            NO_PAYLOAD,
+            None,
+            id="no-payload-runs-everything",
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_NAME": "feature"},
+            "{not json",
+            None,
+            id="malformed-payload-runs-everything",
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_NAME": "feature"},
+            ["main"],
+            None,
+            id="payload-not-a-mapping-runs-everything",
+        ),
+        pytest.param(
+            {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_NAME": "feature"},
+            {"repository": None},
+            None,
+            id="no-repository-runs-everything",
         ),
     ],
 )
 def test_github_base(
     tmp_path: Path, env: dict[str, str], payload: object, expected: str | None
 ) -> None:
-    env = {**env, "GITHUB_EVENT_PATH": event(tmp_path, payload)}
+    if payload is not NO_PAYLOAD:
+        env = {**env, "GITHUB_EVENT_PATH": event(tmp_path, payload)}
     assert github_base(env) == expected
-
-
-def test_github_base_without_a_payload_runs_everything() -> None:
-    assert github_base({"GITHUB_EVENT_NAME": "push", "GITHUB_REF_NAME": "main"}) is None
 
 
 @pytest.mark.parametrize(

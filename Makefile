@@ -30,7 +30,8 @@ CHECK_BUDGET ?= 60
 CHECK_BUDGET_ADVICE := The summary line of each pytest run names its slowest test; pytest --tier fast --durations=20 lists more. Make them faster or mark them slow; a PR that slows the fast tier by more than 10 % says why in its description, with the before and after times.
 
 # The parts of `make check` run side by side, each in one process (the fast tier runs its tests
-# without xdist workers, tests/conftest.py), and each part's output follows when it ends.
+# without xdist workers unless it runs the tests of tools/, tests/conftest.py), and each part's
+# output follows when it ends.
 CHECK_PARTS = check-tools $(addprefix test-fast-,$(TEST_BACKENDS))
 CHECK_LOGS := .pytest_cache/make-check
 
@@ -151,10 +152,10 @@ test-fast: $(addprefix test-fast-,$(TEST_BACKENDS))
 # tests/conftest.py resolves (pytest_xdist_auto_num_workers): none in the fast tier when it leaves
 # the tools tests out, otherwise one per CPU (one per performance core on Apple silicon).
 PYTEST_WORKERS ?= auto
-# One dtype only, in the full tier (CI splits the JAX run in two jobs): make test-jax TEST_DTYPE=float32
+# One dtype only, in the full tier (CI splits the JAX run by dtype): make test-jax TEST_DTYPE=float32
 TEST_DTYPE ?=
 DTYPE_ENV := $(if $(TEST_DTYPE),ESTEL_TEST_DTYPE=$(TEST_DTYPE))
-# One part of the full tier (CI splits the JAX float64 run in two jobs; tests/conftest.py,
+# One part of the full tier (CI splits each JAX dtype's run in two jobs; tests/conftest.py,
 # _shard): make test-jax TEST_DTYPE=float64 TEST_SHARD=1/2. The parts are disjoint and together
 # hold every test; the tests marked serial run in every part.
 TEST_SHARD ?=
