@@ -264,8 +264,7 @@ class Backend(Protocol):
             ``precision=lax.Precision.HIGHEST``, as :meth:`conv_axes`; on PyTorch, the plain
             product (TF32 on NVIDIA GPUs is a matter of the register's card LF62). On CPU both
             are the product of the default precision, bit for bit. The Gram products of the
-            second layer (M-S3, M-S4), the HEALPix kernel (M-CONV-HEALPIX) and the projections
-            of the spectrum (M-PS-2D) use it.
+            second layer (M-S3, M-S4) and the projections of the spectrum (M-PS-2D) use it.
         Gradients:
             Bilinear in ``a`` and ``b``; differentiable with respect to both, to any order.
         Edge cases:

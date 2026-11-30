@@ -149,7 +149,7 @@ class WaveletFiltersHealpix(WaveletFilters):
     @property
     def _any_array(self) -> Any:
         """An array of the operator's dtype, which gives the filters' backend and dtype."""
-        return self.conv[0].kernel
+        return self.conv[0].weight
 
 
 _register_filters(WaveletFiltersHealpix)
@@ -337,9 +337,7 @@ def build_wavelet_filters_healpix(
     without them (``from_statistics``), every table is built here."""
     backend = _registry.backend_named(backend_name)
     handed = tables or PlanTablesHealpix(stencils={}, decimation={})
-    kernel = plan.bank()
-    # The kernel is folded into the tables (_fold_kernel): the product with it is the identity.
-    identity = backend.asarray(np.eye(2), dtype, device)
+    kernel = plan.bank()  # folded into the stencils (_fold_kernel)
 
     def conv(level: int) -> ConvTablesHealpix:
         found = handed.stencils.get(level) or stencils_healpix(
@@ -353,7 +351,6 @@ def build_wavelet_filters_healpix(
         return ConvTablesHealpix(
             index=backend.asarray(index.reshape(*rows, *index.shape[1:]), "int32", device),
             weight=backend.asarray(weight.reshape(*rows, *weight.shape[1:]), dtype, device),
-            kernel=identity,
         )
 
     def down(level: int) -> DownTablesHealpix:

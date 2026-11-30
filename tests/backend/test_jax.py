@@ -228,15 +228,15 @@ def _small_operator(case: str) -> tuple[estel.Data, Any]:
 
 # The contraction each case must reach, by the shape of the output of its ``dot_general`` (JAX
 # drops the batch axes of length 1, here Nb = 1) and whether it is complex: the projection of the
-# fft estimator (Nb, n_pairs, n_b), the Gram form of the band estimators (n_b, Nc, Nc), the
-# HEALPix kernel of the second-layer convolution at the first level (Nb, n_arms · L · Nc,
-# L · Npix, 2), and the Gram products of the second layer (complex), so that a site dropped from
-# the primitive cannot hide behind the contractions of another (``gather_weighted``'s own
-# ``einsum`` on HEALPix).
+# fft estimator (Nb, n_pairs, n_b), the Gram form of the band estimators (n_b, Nc, Nc), and the
+# Gram products of the second layer (complex), so that a site dropped from the primitive cannot
+# hide behind the contractions of another (``gather_weighted``'s own ``einsum`` on HEALPix). The
+# HEALPix convolution has no contraction outside ``gather_weighted``: its kernel is folded into
+# the stencils (finding P5-03).
 SITES: dict[str, list[tuple[tuple[int, ...], bool]]] = {
     "2d-fft-spectrum": [((1, 1, 4), False), ((4, 8, 8), True)],
     "2d-masked-band-spectrum": [((4, 1, 1), False), ((4, 4, 4), True)],
-    "healpix": [((1, 4, 768, 2), False), ((4, 8, 8), True)],
+    "healpix": [((4, 8, 8), True)],
     "tensor-prod": [((8, 32, 32), True)],
 }
 
@@ -247,7 +247,7 @@ def test_every_contraction_runs_at_the_highest_precision(case: str) -> None:
     ``Precision.HIGHEST``, so that no contraction runs in bfloat16 or TF32 passes on an
     accelerator: L1 and L2 contract only through the primitive ``matmul`` (finding P5-06). Each
     case first finds the contractions of its sites (``SITES``): the Gram products of the second
-    layer, the HEALPix kernel, and the spectrum's projection and Gram form."""
+    layer, and the spectrum's projection and Gram form."""
     data, operator = _small_operator(case)
 
     def loss(x: Any) -> Any:
