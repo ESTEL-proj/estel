@@ -412,4 +412,6 @@ row = [
     # T7.13, the cleanup of the final review of step 1 (rule 8: "geometry" names a node of the tree).
     { old = "tests.geometry.test_geometry_healpix", new = "tests.geometry.test_tables_healpix", kind = "rename", task = "T7.13", done = true, note = "P7-05: it tests the tables of wavelets/_tables_healpix.py" },
     { old = "estel._spec.healpix:_nested_geometry", new = "_nested_centres", kind = "rename", task = "T7.13", done = true, note = "P7-05: the centres of the NESTED pixels" },
+    { old = "estel.synthesis._api:_GEOMETRIES", new = "_SYNTHESIS_TAGS", kind = "rename", task = "T7.13", done = true, note = "P7-03: the tags of the geometries a synthesis accepts, not the registry of data/_base.py" },
+    { old = "estel.scattering._operator:_WIDE", new = "_FLOAT64_DTYPES", kind = "rename", task = "T7.13", done = true, note = "P7-03: the dtypes of a float64 buffer, not the wide dtypes of backend/jax/_primitives.py" },
 ]

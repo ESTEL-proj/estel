@@ -51,7 +51,7 @@ TOLERANCE_CHANGE = 1e-15
 ST_KWARGS = ("J",)
 # The geometries of the syntheses of ESTEL 1.0.0, by their tag (``Data._geometry``): 2D data and
 # full HEALPix skies (maths.md section 5); 1D data and tensor products are refused.
-_GEOMETRIES = ("2d", "healpix")
+_SYNTHESIS_TAGS = ("2d", "healpix")
 # The families of the statistics of a synthesis, without the power spectrum (M-SYN-LOSS).
 _FAMILIES = tuple(name for name in FAMILIES if name != "PS")
 # The settings a resumed run must share with the run that wrote its checkpoint.
@@ -422,7 +422,7 @@ def synthesize_from_stats(
             "synthesize_from_stats", "these are the statistics of a tensor product"
         )
     backend = _check_backend(stats._backend)
-    if plan.geometry._geometry not in _GEOMETRIES:
+    if plan.geometry._geometry not in _SYNTHESIS_TAGS:
         raise ValueError(
             f"synthesize_from_stats: these statistics are of {plan.geometry.__name__} data; "
             "syntheses of ESTEL 1.0.0 are of 2D data and full-sky HEALPix fields (maths.md "
@@ -680,7 +680,7 @@ def _target_data(target: Any) -> tuple[Data, int]:
     taken as periodic 2D data (M-SYN-TARGET, M-DATA-2D), since it does not say its geometry; a
     HEALPix target is given as a ``DataHealpix``."""
     if isinstance(target, Data):
-        if target._geometry not in _GEOMETRIES:
+        if target._geometry not in _SYNTHESIS_TAGS:
             raise ValueError(
                 f"synthesize_from_maps: the target is {type(target).__name__}; syntheses of "
                 "ESTEL 1.0.0 are of 2D data and full-sky HEALPix fields, estel.Data2D and "

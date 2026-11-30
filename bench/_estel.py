@@ -12,10 +12,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 import estel
-from bench._cases import Inputs
+from bench._cases import FAMILIES, Inputs
 from estel.backend._registry import current_backend
-
-FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 
 
 def configure(backend: str, dtype: str, device: str, threads: int) -> dict[str, str]:

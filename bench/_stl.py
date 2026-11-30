@@ -20,9 +20,8 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from bench._cases import Inputs
+from bench._cases import FAMILIES, Inputs
 
-FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 # STL's threshold on the fraction of missing pixels, as the parity cases pass it
 # (tools/stl_parity/cases/scattering_2d.py); ESTEL's Data2D has the same constant.
 NAN_THRESHOLD = 0.33

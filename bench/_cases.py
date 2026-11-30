@@ -23,6 +23,10 @@ from numpy.typing import NDArray
 
 CASES_FILE = Path(__file__).resolve().parent / "cases.toml"
 DTYPES = ("float32", "float64")
+# The families of statistics every case compares, the power spectrum aside (added when a case
+# computes it): one constant for the runner and both workers, here because the worker of STL
+# imports STL and never estel (bench/_stl.py), so not statistics._grid.FAMILIES.
+FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 
 
 @dataclass(frozen=True)
