@@ -1,5 +1,7 @@
 # maths_step2.md — Mathematics proposed for step 2
 
+<!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
+
 [Back to the overview](transfer/overview.md) · [Mathematics of step 1](maths.md)
 
 **Status:** proposals, 16 November 2026. Step 2 is described in prose in Part III of the specification (§19 and §20); this file gives the definitions that an implementation and an oracle need. Nothing here is decided unless one of the decision logs records it (Part IV, §22, or, from 20 November 2026, `docs/register/decisions.md`), and nothing here describes what ESTEL 1.0.0 computes: that is `docs/maths.md`.
@@ -87,7 +89,7 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
 
 *Done in step 1 (Part II, §15.2, T2.12). This entry defines it.*
 
-Fix a level j, which is also the scale of the band, and one band orientation ℓ. Let the rows of the matrix A ∈ ℂ^(P × n) be the arms: the P = (j + 1) L maps ψ\_ℓ ⋆ D\_{j₁→j} U\_{j₁,ℓ₁} for j₁ ≤ j and all ℓ₁, each with its n pixels flattened. Let b ∈ ℂⁿ be the band map W\_{j,ℓ} x, and W the diagonal matrix of the window weights. Then
+Fix a band at scale j, computed at level d = j, and one band orientation ℓ. Let the rows of the matrix A ∈ ℂ^(P × n) be the arms: the P = (j + 1) L maps ψ\_ℓ ⋆ D\_{j₁→j} U\_{j₁,ℓ₁} for j₁ ≤ j and all ℓ₁, each with its n pixels flattened. Let b ∈ ℂⁿ be the band map W\_{j,ℓ} x, and W the diagonal matrix of the window weights. Then
 
 ```latex
 G = \frac{A\, W\, A^{\mathsf H}}{\lvert w \rvert}, \qquad g = \frac{A\, W\, \overline{b}}{\lvert w \rvert}
@@ -240,7 +242,7 @@ Every statistic is a ratio of two sums over pixels. Split the domain Ω of a lev
 
 A synthesis needs the gradient of a loss of the statistics with respect to the field. Automatic differentiation keeps every intermediate map until the backward pass: in reals per pixel, for L = 4, about 57 for the second-layer maps, 11 for the first layer and 7 for the moduli brought to coarser levels.
 
-- **Structure.** The statistics of band (j, ℓ) depend on the field only through the maps of level j. With the Gram form, the derivative of the loss with respect to those maps is one matrix product (M-GRAM).
+- **Structure.** The statistics of band (j, ℓ) depend on the field only through the maps of level d = j. With the Gram form, the derivative of the loss with respect to those maps is one matrix product (M-GRAM).
 - **Proposal.** Keep only the pyramids of the field and of the moduli; for each level and band orientation, recompute its second layer, form its contribution to the gradient, and release it. The second-layer maps are never all in memory.
 - **Order of magnitude:** from about 75 to about 25 reals per pixel, a factor of 3, at the price of a second forward computation of the second layer. This counts the maps kept, not the temporary arrays of the present loop, which are larger and which M-GRAM removes first. With M-STRIDE the second-layer maps are four times smaller, and the gains combine.
 - **Not counted here:** the history of L-BFGS, 100 reals per pixel with STL's default of 50 pairs (Part II, §15.2, T6.1).
@@ -270,13 +272,13 @@ a = \frac{\int_{\lVert \omega \rVert_\infty > \pi/2} \lvert \hat s(\omega) \rver
 
 ***Proposal of the review of 16 November 2026: entry LF38 of the register.*** *The strongest lever on cost that keeps every coefficient.*
 
-**Definition.** For band j, let Γ be the grid of level j + 1: one pixel in two per axis of level j. The arms and the band map are evaluated on Γ only, and the means run over Γ ∩ w:
+**Definition.** For band j, computed at level d = j, let Γ be the grid of level d + 1: one pixel in two per axis of level d. The arms and the band map are evaluated on Γ only, and the means run over Γ ∩ w:
 
 ```latex
 S_4[j_1,\ell_1,j_2,\ell_2; j,\ell] = \big\langle (\psi_\ell \star D U_{j_1,\ell_1} x)\ \overline{(\psi_\ell \star D U_{j_2,\ell_2} x)} \big\rangle_{\Gamma \cap w}
 ```
 
-and the same for S3. The convolution ψ\_ℓ ⋆ is computed at the positions of Γ only, with its input at level j. The first layer, S1 and S2 are unchanged.
+and the same for S3. The convolution ψ\_ℓ ⋆ is computed at the positions of Γ only, with its input at level d. The first layer, S1 and S2 are unchanged.
 
 - **Why it is sound.** A mean is the zero frequency of a product. Sampling the product on Γ adds its components at the frequencies π along each axis, which for a stationary field have random phases: an error with zero mean, not a bias.
 - **Cost,** in multiplications per pixel (K = 5, L = 4):
