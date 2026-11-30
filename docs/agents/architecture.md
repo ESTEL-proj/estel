@@ -25,6 +25,7 @@ Every family of classes follows this tree, and the suffix of every internal name
 | L2 skeleton | `scattering/`, `statistics/`, `synthesis/`, `functional/`, `spectra/` | scattering loop, statistics, reductions, synthesis driver, power spectrum; backend-neutral | L1, L0 protocol |
 | L1 geometry | `data/`, `wavelets/` | geometry written once on L0; data classes provide a few hooks | L0 protocol |
 | L0 primitives | `src/estel/backend/` | ~20 primitives, the only code importing a backend | `torch`, and `jax` (experimental from P1) |
+| Files | `src/estel/io/` | the files of the statistics and of the checkpoints, used by L2 | NumPy and `estel._reference` only |
 | Oracle | `src/estel/_spec/` | naive float64 NumPy transcription of `docs/maths.md` | NumPy only |
 
 Two independent choices: the **engine** (`engine=`: `"python"`, later `"rust"`) decides who runs the whole computation; the **backend** (`set_backend()`: `"torch"`, and `"jax"` (experimental from P1)) decides who runs the elementary operations of the Python engine.
