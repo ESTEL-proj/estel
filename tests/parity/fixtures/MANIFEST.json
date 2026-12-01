@@ -9614,6 +9614,855 @@
     },
     "sha256": "06e747371cbc9139d5bdd92edfbab9aaaf2eb943348f78872987d150653c29bd"
   },
+  "statistics_default_2d.npz": {
+    "case": "tools/stl_parity/cases/statistics_default_2d.py",
+    "stl_branch": "master",
+    "stl_commit": "8eaf7691d55f3c3441cde9b95f1f80eb17aa8014",
+    "image_id": "sha256:b9005e58949c40858cd4b696727d7532d2302285acdf7e8257a9df3bc217ef86",
+    "parameters": {
+      "methods": [
+        "fft",
+        "pbc_mask",
+        "nan_mask",
+        "pbc_nan_mask"
+      ],
+      "turbulence_file": {
+        "path": "data/test/Turb_6.npy",
+        "sha256": "81c0203bcd0d7eb64f71b93f3cc3f2d2a85023bc9f32698795f9bf5f14acb00e",
+        "shape": [
+          20,
+          256,
+          256
+        ],
+        "block": 4,
+        "averaged_sha256": {
+          "0": "f4bf029d759dccff925fc45b40a28030db1950b98085b75d297786db589356e5",
+          "1": "97c62f72219d042d5d50a024b1e4d763577df8e1f0f18d2438d7300369cd067b"
+        }
+      },
+      "configs": {
+        "seeded": {
+          "N": 32,
+          "Nb": 2,
+          "Nc": 3,
+          "pbc": false,
+          "seed": 100,
+          "ref_seed": 110,
+          "cross_matrix": [
+            [
+              true,
+              false,
+              true
+            ],
+            [
+              false,
+              true,
+              true
+            ],
+            [
+              false,
+              false,
+              true
+            ]
+          ],
+          "auto": "pbc_mask"
+        },
+        "turbulence": {
+          "N": 64,
+          "Nb": 1,
+          "Nc": 1,
+          "pbc": true,
+          "map": 0,
+          "ref_map": 1,
+          "auto": "fft"
+        }
+      }
+    },
+    "torch_default_dtype": "float64",
+    "arrays": {
+      "seeded_angular_S3": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4
+        ]
+      },
+      "seeded_angular_S4": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4,
+          4
+        ]
+      },
+      "seeded_field": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3,
+          32,
+          32
+        ]
+      },
+      "seeded_iso_S1": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3
+        ]
+      },
+      "seeded_iso_S2": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3
+        ]
+      },
+      "seeded_iso_S3": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          4
+        ]
+      },
+      "seeded_iso_S4": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4
+        ]
+      },
+      "seeded_iso_angular_S3": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          4
+        ]
+      },
+      "seeded_iso_angular_S4": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4
+        ]
+      },
+      "seeded_iso_angular_scale_S3": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          4
+        ]
+      },
+      "seeded_iso_angular_scale_S4": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4
+        ]
+      },
+      "seeded_iso_scale_S3": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          4
+        ]
+      },
+      "seeded_iso_scale_S4": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4
+        ]
+      },
+      "seeded_load_PS": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          6
+        ]
+      },
+      "seeded_load_S1": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          4
+        ]
+      },
+      "seeded_load_S2": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          4
+        ]
+      },
+      "seeded_load_S3": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4
+        ]
+      },
+      "seeded_load_S4": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4,
+          4
+        ]
+      },
+      "seeded_load_mean": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "seeded_load_mean_pre_std": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "seeded_load_std_pre_std": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "seeded_load_var": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "seeded_load_vector": {
+        "dtype": "complex128",
+        "shape": [
+          10616
+        ]
+      },
+      "seeded_ps_bins": {
+        "dtype": "float64",
+        "shape": [
+          4
+        ]
+      },
+      "seeded_ps_method": {
+        "dtype": "float64",
+        "shape": [
+          1
+        ]
+      },
+      "seeded_ps_ref": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          6
+        ]
+      },
+      "seeded_ref_field": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3,
+          32,
+          32
+        ]
+      },
+      "seeded_s2_ref": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          4
+        ]
+      },
+      "seeded_store_PS": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          6
+        ]
+      },
+      "seeded_store_S1": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          4
+        ]
+      },
+      "seeded_store_S2": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          4
+        ]
+      },
+      "seeded_store_S3": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4
+        ]
+      },
+      "seeded_store_S4": {
+        "dtype": "complex128",
+        "shape": [
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4,
+          4
+        ]
+      },
+      "seeded_store_mean": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "seeded_store_mean_pre_std": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "seeded_store_std_pre_std": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "seeded_store_var": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "seeded_var_ref": {
+        "dtype": "float64",
+        "shape": [
+          2,
+          3
+        ]
+      },
+      "seeded_vector": {
+        "dtype": "complex128",
+        "shape": [
+          10616
+        ]
+      },
+      "seeded_vector_batch_mean": {
+        "dtype": "complex128",
+        "shape": [
+          5308
+        ]
+      },
+      "seeded_vector_real": {
+        "dtype": "float64",
+        "shape": [
+          20920
+        ]
+      },
+      "seeded_vector_reduced": {
+        "dtype": "float64",
+        "shape": [
+          5284
+        ]
+      },
+      "turbulence_angular_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_angular_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_field": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1,
+          64,
+          64
+        ]
+      },
+      "turbulence_iso_S1": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4
+        ]
+      },
+      "turbulence_iso_S2": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4
+        ]
+      },
+      "turbulence_iso_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_iso_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_iso_angular_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_iso_angular_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_iso_angular_scale_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_iso_angular_scale_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_iso_scale_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_iso_scale_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_load_PS": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          9
+        ]
+      },
+      "turbulence_load_S1": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4
+        ]
+      },
+      "turbulence_load_S2": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4
+        ]
+      },
+      "turbulence_load_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_load_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_load_mean": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "turbulence_load_mean_pre_std": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "turbulence_load_std_pre_std": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "turbulence_load_var": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "turbulence_load_vector": {
+        "dtype": "complex128",
+        "shape": [
+          1483
+        ]
+      },
+      "turbulence_ps_bins": {
+        "dtype": "float64",
+        "shape": [
+          4
+        ]
+      },
+      "turbulence_ps_method": {
+        "dtype": "float64",
+        "shape": [
+          1
+        ]
+      },
+      "turbulence_ps_ref": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          9
+        ]
+      },
+      "turbulence_ref_field": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1,
+          64,
+          64
+        ]
+      },
+      "turbulence_s2_ref": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          4,
+          4
+        ]
+      },
+      "turbulence_store_PS": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          9
+        ]
+      },
+      "turbulence_store_S1": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4
+        ]
+      },
+      "turbulence_store_S2": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4
+        ]
+      },
+      "turbulence_store_S3": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_store_S4": {
+        "dtype": "complex128",
+        "shape": [
+          1,
+          1,
+          1,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "turbulence_store_mean": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "turbulence_store_mean_pre_std": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "turbulence_store_std_pre_std": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "turbulence_store_var": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "turbulence_var_ref": {
+        "dtype": "float64",
+        "shape": [
+          1,
+          1
+        ]
+      },
+      "turbulence_vector": {
+        "dtype": "complex128",
+        "shape": [
+          1483
+        ]
+      },
+      "turbulence_vector_batch_mean": {
+        "dtype": "complex128",
+        "shape": [
+          1483
+        ]
+      },
+      "turbulence_vector_real": {
+        "dtype": "float64",
+        "shape": [
+          2923
+        ]
+      },
+      "turbulence_vector_reduced": {
+        "dtype": "float64",
+        "shape": [
+          739
+        ]
+      }
+    },
+    "sha256": "f892f48ec1846dc8783d5c9be45e017c0a62671ae44267536ffc92c220e33fda"
+  },
   "statistics_healpix.npz": {
     "case": "tools/stl_parity/cases/statistics_healpix.py",
     "stl_branch": "HealpixUpdate",
