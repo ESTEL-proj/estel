@@ -12,13 +12,16 @@ outputs. STL ran in a pinned container on seeded inputs, at three frozen commits
 `8eaf769` (2D statistics and spectra), `2D+1D` `8f51143` (1D and tensor products) and
 `HealpixUpdate` `90eb1a9` (HEALPix). Its results are the 25 fixtures of `tests/parity/fixtures/`.
 ESTEL (commit `a446cb8`, PyTorch backend, float64) was compared with every fixture, and so was
-the oracle `estel._spec` wherever `tests/spec/` compares it with STL. **Verdict: every comparison
-passes the tolerances of Part II, §14.3.** That is 974 comparisons of ESTEL (1,278,083 values) and
+the oracle `estel._spec` wherever `tests/spec/` compares it with STL. **Verdict: in float64,
+every comparison passes the tolerances of Part II, §14.3.** That is 974 comparisons of ESTEL (1,278,083 values) and
 960 of the oracle (1,037,305 values), plus exact comparisons of integers, masks and NaN positions.
 On statistics and spectra, the largest difference uses 9.2e-4 of the tolerance for ESTEL and
 1.5e-3 for the oracle. Over all fixtures, the largest is 1.2e-2 of the tolerance: the final field
-of the HEALPix synthesis, after 20 iterations of L-BFGS. No difference exceeds the tolerance, so
-no case needs the individual approval that §14.3 asks for. ESTEL departs from STL on purpose in
+of the HEALPix synthesis, after 20 iterations of L-BFGS. In float64, no difference exceeds the
+tolerance. In float32, the secondary check of §14.3, one case does: the `turbulence`
+configuration of `statistics_default_2d` (section 3, "Beyond the float32 tolerance"). It is the
+only case that needs the individual approval of §14.3, which the CODEOWNERS give by signing off
+this report. ESTEL departs from STL on purpose in
 the places listed in section 5; there, the parity cases either run STL with the setting ESTEL
 reproduces, or compare only where STL gives a value.
 
@@ -65,6 +68,9 @@ to confirm. The README says a regenerated case is written byte for byte the same
 are the same, but no record shows the earlier fixtures regenerated with the latest image. The
 three image IDs are left as they are: the three CODEOWNERS sign off knowing this, and it was not
 checked by regenerating the fixtures (decision of the maintainer, 1 December 2026).
+`tools/stl_parity/Dockerfile` and `tools/stl_parity/requirements/` last changed in #57, which
+added the first fixture, and there only in comments of the Dockerfile: the three images come from
+the same definition; only the base image and the downloaded packages could differ.
 
 The image is not archived (decision of the maintainer, 1 December 2026). The comparison is
 reproducible from `tools/stl_parity/Dockerfile` and the pinned commits of the three STL
@@ -202,6 +208,18 @@ Notes on the largest values:
 - Syntheses: the loss of the 2D syntheses departs from STL's by at most 6.6e-15 relative, and
   that of HEALPix by 7.5e-13. The gaps grow with the iterations, as rounding feeds L-BFGS.
 
+### Beyond the float32 tolerance: `turbulence`
+
+The `turbulence` configuration of `statistics_default_2d`, two of STL's turbulence maps, goes
+beyond the float32 tolerance of §14.3, the secondary check. Its maps have a mean of about 20
+against a standard deviation of 0.24, and the standardisation amplifies rounding by about 83. In
+float32 this leaves about 8.8e-6 on the standardised mean, zero in theory, against an atol of
+1e-6, and puts one S3 of its angular reduction just outside the tolerance. In float64 it passes
+(the row of the table above). The maintainer decided on 1 December 2026 to compare it in float64
+only (`tests/parity/test_statistics_default_2d.py`; `docs/policy/TOLERANCES.md`, "The case
+`statistics_default_2d`"). As §14.3 asks of a larger difference, it is documented here,
+explained, and approved by the CODEOWNERS with this report.
+
 ## 4. Coverage
 
 ### The matrix of §14.4
@@ -222,7 +240,7 @@ their geometries.
 | `standardize=True` | STL | STL | oracle | STL | no |
 | reductions (five chains) | STL | STL | STL | no (OP-44, LF26) | no (OP-44, LF26) |
 | flat vectors | STL | STL | STL | STL (case C only) | no |
-| spectrum estimators (four) | no (LF23) | STL | no (LF24) | no (LF23) | no (LF23) |
+| spectrum estimators (four) | no (LF10, formerly LF23) | STL | no (LF24) | no (LF10, formerly LF23) | no (LF10, formerly LF23) |
 | `lowpass="ST"` and `None` | — | — | — | STL | STL |
 
 A single-block tensor product is compared with STL (`single_2d`, `single_1d` of
@@ -252,9 +270,6 @@ These inputs and options have no STL fixture. They are not frozen as references 
   HEALPix data are checked through the loss of their first 20 iterations, which L-BFGS drives
   with the gradient. Where STL's gradient is not finite (OP-60, OP-121), nothing is compared.
   Second order is tested in ESTEL only (§14.3).
-- **`turbulence` in float32.** The `turbulence` configuration of `statistics_default_2d` is
-  compared in float64 only (decision of the maintainer, 1 December 2026): float32 rounding in
-  its standardisation leaves about 8.8e-6 on the standardised mean, above the float32 atol.
 
 ## 5. Deliberate departures from STL
 
@@ -301,7 +316,7 @@ These inputs and options have no STL fixture. They are not frozen as references 
 | --- | --- | --- | --- | --- |
 | Default dtype | float64 on CPU (`STL_main.torch_backend`) | float32 by default, float64 on request | Part IV, §22, "Selection" | 4–6 November 2026 |
 | Periodic syntheses only | non-periodic and masked syntheses | a target with missing values or `pbc=False` raises a clear error | their choices are to be reconsidered (LF47; OP-52, OP-53, OP-56) | Part IV, §22, 17 November 2026; #99 |
-| Spectra outside 2D data | 1D and tensor-product spectra (`2D+1D`), HEALPix spectra (`HealpixUpdate`) | `compute_PS=True` raises on any geometry but 2D | outside 1.0.0 (LF23, LF24) | Part IV, §22, C22 and T5.6 |
+| Spectra outside 2D data | 1D and tensor-product spectra (`2D+1D`), HEALPix spectra (`HealpixUpdate`) | `compute_PS=True` raises on any geometry but 2D | outside 1.0.0 (LF10, formerly LF23; LF24) | Part IV, §22, C22 and T5.6 |
 | The spectrum operator alone | `get_CS_op`, with its own J | removed: the spectrum comes with the scattering statistics, at the operator's J | a spectrum without the statistics is not a use of ESTEL | Part IV, §22, rows of 26 November 2026; T4.6 |
 | A spectrum border covering the image (P4-06) | divides 0 by 0 | `pbc_mask` and `pbc_nan_mask` raise at construction when 2 β_b ≥ min(N₁, N₂) | STL gives no value | Part IV, §22, P4-06 (29 November 2026); #236 |
 
@@ -372,8 +387,9 @@ With the status `later` or `open`:
 - OP-97: sizes as general as possible for every statistic (LF61).
 
 Reproduced and deferred to step 2 without a card of their own: OP-2 (the even smoothing kernel's
-possible half-pixel shift), OP-58 (2D kernels not rotations of each other; Part III, §20.10) and
-OP-59 (the smoothing table sums to 1.00000004).
+possible half-pixel shift), OP-49 (the HEALPix decimation is a Gaussian, not the Cartesian
+smoothing kernel; Part III, §20.10), OP-58 (2D kernels not rotations of each other; Part III,
+§20.10) and OP-59 (the smoothing table sums to 1.00000004).
 
 ## 7. Findings of the final review deferred to step 2
 
@@ -409,8 +425,8 @@ against the references before 1.0.0. The references are frozen with the 1.0.0 ta
 
 Signed off by approving the pull request that adds this report.
 
-| CODEOWNER | GitHub | Date |
-| --- | --- | --- |
-| Erwan Allys | `Eralys` | |
-| Jean-Marc Delouis | `jmdelouis` | |
-| Pablo Richard | `pablo-richard` | |
+| CODEOWNER | GitHub |
+| --- | --- |
+| Erwan Allys | `Eralys` |
+| Jean-Marc Delouis | `jmdelouis` |
+| Pablo Richard | `pablo-richard` |
