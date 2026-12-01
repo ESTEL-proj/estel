@@ -3,6 +3,7 @@ reference files that read back (Part I, §5.1 to §5.3; task T8.1)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ from make_reference import (
     FIXTURES,
     build,
     check_inputs,
+    checked_field,
     pack,
     stored_inputs,
     stored_values,
@@ -46,6 +48,19 @@ def test_a_configuration_left_out_of_cases_is_refused(monkeypatch: pytest.Monkey
     monkeypatch.setitem(CASES, "scattering_l2_2d", type(entry)(entry.build, "2d", ("periodic",)))
     with pytest.raises(ValueError, match="list each one in CASES, or exclude it"):
         build("scattering_l2_2d")
+
+
+def test_an_input_read_from_a_fixture_is_checked(tmp_path: Path) -> None:
+    """An input whose source file ESTEL does not hold (the turbulence maps of
+    ``statistics_default_2d``) is read from the fixture only if its SHA-256 is the case's."""
+    field = np.arange(4.0).reshape(1, 1, 2, 2)
+    np.savez(tmp_path / "case.npz", map_field=field)
+    digest = hashlib.sha256(field.tobytes()).hexdigest()
+    np.testing.assert_array_equal(checked_field("case", "map_field", digest, tmp_path), field)
+    with pytest.raises(ValueError, match="not the one STL computed"):
+        checked_field("case", "map_field", "0" * 64, tmp_path)
+    with pytest.raises(FileNotFoundError, match="make parity-fixtures CASES=other"):
+        checked_field("other", "map_field", digest, tmp_path)
 
 
 def test_a_written_file_reads_back(tmp_path: Path) -> None:
