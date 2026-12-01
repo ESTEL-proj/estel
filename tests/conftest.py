@@ -47,6 +47,7 @@ import warnings
 import zlib
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 # One thread for NumPy's linear algebra, set before NumPy is imported, in every process of the
 # run. The tests run on small arrays, where threads do not help; and on Linux the idle threads of
@@ -502,8 +503,55 @@ class _Totals:
 _TOTALS = _Totals()
 
 
+class _ReferenceErrors:
+    """The largest errors of the reference tests (``tests/reference/test_reference.py``), per
+    backend, row of ``tests/tolerances.toml`` and family, which the full tier prints for the
+    calibration of the tolerances (``docs/policy/TOLERANCES.md``): a CI run's maxima are read in
+    its log, on the lines starting with ``REFERENCE_ERRORS``."""
+
+    MEASURES = ("used", "max_abs", "max_rel")
+
+    def __init__(self) -> None:
+        self.worst: dict[tuple[str, str, str, str], dict[str, dict[str, Any]]] = {}
+
+    def add(self, report: pytest.TestReport) -> None:
+        if report.when != "call":
+            return
+        for key, value in report.user_properties:
+            if key != "reference_errors" or not isinstance(value, list):
+                continue
+            for found in value:
+                row = (found["backend"], found["dtype"], found["device"], found["family"])
+                slot = self.worst.setdefault(row, {})
+                for measure in self.MEASURES:
+                    if measure not in slot or found[measure] > slot[measure][measure]:
+                        slot[measure] = found
+
+    def lines(self) -> list[str]:
+        """One line per backend, row and family: the largest share of the tolerance used,
+        ``|error| / (atol + rtol |reference|)``, and the largest absolute and relative errors,
+        each with the comparison and the index where it occurs."""
+        out = []
+        for (backend, dtype, device, family), slot in sorted(self.worst.items()):
+            used, absolute, relative = (slot[m] for m in self.MEASURES)
+            out.append(
+                f"REFERENCE_ERRORS {backend} reference.{dtype}.{device} {family}: "
+                f"used {used['used']:.3g} of rtol {used['rtol']:g}, atol {used['atol']:g} "
+                f"({used['comparison']} {tuple(used['used_at'])}, |error| "
+                f"{used['used_error']:.3g}, |reference| {used['used_reference']:.3g}); "
+                f"|error| at most {absolute['max_abs']:.3g} ({absolute['comparison']} "
+                f"{tuple(absolute['abs_at'])}); relative at most {relative['max_rel']:.3g} "
+                f"({relative['comparison']} {tuple(relative['rel_at'])})"
+            )
+        return out
+
+
+_REFERENCE_ERRORS = _ReferenceErrors()
+
+
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     _TOTALS.add(report)
+    _REFERENCE_ERRORS.add(report)
 
 
 def _shard_label() -> str:
@@ -530,6 +578,9 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
             f"{', '.join(sorted(_TOTALS.over_budget))}",
             yellow=True,
         )
+    if _tier(config) == "full":
+        for line in _REFERENCE_ERRORS.lines():
+            terminalreporter.write_line(line)
 
 
 @pytest.fixture

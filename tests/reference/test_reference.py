@@ -21,8 +21,13 @@ configuration has none, OP-30).
 A missing reference file fails, and says that a maintainer generates it. Two variables of the
 environment serve a maintainer: ``ESTEL_REFERENCE_DIR=<directory>`` reads the files there (a
 regeneration checked before it is committed), and ``ESTEL_REFERENCE_ERRORS=<file>`` appends the
-largest error of each comparison to ``<file>``, one JSON line each, for the calibration of the
-tolerances (``TOLERANCES.md``: the largest error of every backend, device and dtype, x 10).
+largest errors of each comparison to ``<file>``, one JSON line each, for the calibration of the
+tolerances (``docs/policy/TOLERANCES.md``: the largest error of every backend, device and dtype,
+x 10): the largest share of the tolerance used, ``|actual - expected| / (atol + rtol |expected|)``,
+and the largest absolute and relative errors, each with its index. Set or not, a run of the full
+tier ends with one line per backend, row of ``tests/tolerances.toml`` and family, starting with
+``REFERENCE_ERRORS``, which gives the same maxima over the run (``tests/conftest.py``): the
+calibration reads CI's maxima there, in the logs of its full tier.
 
 Tiers (Part I, §5.4): ``FAST`` runs one configuration of each kind in the fast tier, in float64,
 and the 2D scattering statistics and ``statistics_2d`` in float32 too (``dtype``); the 2D
@@ -40,7 +45,7 @@ import functools
 import json
 import os
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -297,32 +302,66 @@ def _device() -> str:
     return "cpu" if str(_registry.default_device()).split(":")[0] == "cpu" else "gpu"
 
 
-def _record(label: str, family: str, dtype: str, error: NDArray[Any], want: NDArray[Any]) -> None:
-    """Append the largest errors of one comparison to ``ESTEL_REFERENCE_ERRORS``, if it is set."""
-    target = os.environ.get("ESTEL_REFERENCE_ERRORS")
-    if not target or not error.size:
-        return
+def _errors(
+    label: str,
+    family: str,
+    dtype: str,
+    error: NDArray[Any],
+    want: NDArray[Any],
+    allowed: NDArray[Any],
+    where: NDArray[Any],
+    tolerance: tuple[float, float],
+) -> dict[str, Any] | None:
+    """The largest errors of one comparison, each with its index in the compared array
+    (``where``, the indices of ``error``): the share of the tolerance ``error / allowed`` (the
+    measure of the calibration, ``docs/policy/TOLERANCES.md``), the absolute and the relative
+    error. Appended to ``ESTEL_REFERENCE_ERRORS`` as one JSON line, if it is set."""
+    if not error.size:
+        return None
+    magnitude = np.abs(want)
     with np.errstate(divide="ignore", invalid="ignore"):
-        relative = np.where(np.abs(want) > 0, error / np.abs(want), 0.0)
-    line = {
+        relative = np.where(magnitude > 0, error / magnitude, 0.0)
+    share = error / np.maximum(allowed, 1e-300)
+    at = {
+        "used": int(np.argmax(share)),
+        "abs": int(np.argmax(error)),
+        "rel": int(np.argmax(relative)),
+    }
+    record: dict[str, Any] = {
         "comparison": label,
         "family": family,
         "dtype": dtype,
         "backend": _registry.current_backend().name,
         "device": _device(),
-        "max_abs": float(error.max()),
-        "max_rel": float(relative.max()),
+        "rtol": tolerance[0],
+        "atol": tolerance[1],
+        "used": float(share[at["used"]]),
+        "used_error": float(error[at["used"]]),
+        "used_reference": float(magnitude[at["used"]]),
+        "max_abs": float(error[at["abs"]]),
+        "max_rel": float(relative[at["rel"]]),
     }
-    with open(target, "a") as stream:
-        stream.write(json.dumps(line) + "\n")
+    for name, k in at.items():
+        record[f"{name}_at"] = [int(i) for i in where[k]]
+    target = os.environ.get("ESTEL_REFERENCE_ERRORS")
+    if target:
+        with open(target, "a") as stream:
+            stream.write(json.dumps(record) + "\n")
+    return record
 
 
 def assert_reference(
-    actual: NDArray[Any], expected: NDArray[Any], label: str, family: str, dtype: str
+    actual: NDArray[Any],
+    expected: NDArray[Any],
+    label: str,
+    family: str,
+    dtype: str,
+    found: list[dict[str, Any]] | None = None,
 ) -> None:
     """Assert that ``actual`` equals the reference ``expected`` within the tolerances of
     ``tests/tolerances.toml`` for ``dtype``, the device class of the run and ``family``: same
-    shape, NaN at the same positions, ``|actual - expected| <= atol + rtol |expected|``."""
+    shape, NaN at the same positions, ``|actual - expected| <= atol + rtol |expected|``. The
+    largest errors of the comparison (``_errors``) are appended to ``found``, pass or fail."""
     device = _device()
     rtol, atol = reference_tolerance(dtype, device, family)
     if actual.shape != expected.shape:
@@ -339,8 +378,10 @@ def assert_reference(
     valid = ~nan_expected
     got, want = actual[valid], expected[valid]
     error = np.abs(got.astype(np.complex128) - want)
-    _record(label, family, dtype, error, want)
     allowed = atol + rtol * np.abs(want)
+    errors = _errors(label, family, dtype, error, want, allowed, np.argwhere(valid), (rtol, atol))
+    if errors is not None and found is not None:
+        found.append(errors)
     failing = ~(error <= allowed)
     if failing.any():
         worst = int(np.argmax(np.where(failing, error / np.maximum(allowed, 1e-300), -1.0)))
@@ -360,8 +401,14 @@ def _family(key: str) -> str:
 
 
 @pytest.mark.parametrize(("case", "config"), _params())
-def test_values_equal_the_reference(case: str, config: str, dtype: DType) -> None:
-    """ESTEL's values and reference of one configuration equal the stored ones."""
+def test_values_equal_the_reference(
+    case: str, config: str, dtype: DType, record_property: Callable[[str, object], None]
+) -> None:
+    """ESTEL's values and reference of one configuration equal the stored ones. The largest
+    errors of its comparisons go to the report, for the summary of the full tier
+    (``tests/conftest.py``, ``_ReferenceErrors``)."""
+    found: list[dict[str, Any]] = []
+    record_property("reference_errors", found)
     arrays = _load(_directory(), case)
     parameters = parameters_of(arrays)["configs"][config]
     stored = stored_reference(arrays, config)
@@ -371,7 +418,7 @@ def test_values_equal_the_reference(case: str, config: str, dtype: DType) -> Non
     assert sorted(reference) == sorted(stored), f"{case} {config}: the references differ."
     for key in sorted(expected):
         label = f"{case} {config} {key}"
-        assert_reference(values[key], expected[key], label, _family(key), dtype)
+        assert_reference(values[key], expected[key], label, _family(key), dtype, found)
     for key in sorted(stored):
         label = f"{case} {config} reference.{key}"
-        assert_reference(reference[key], stored[key], label, "reference", dtype)
+        assert_reference(reference[key], stored[key], label, "reference", dtype, found)
