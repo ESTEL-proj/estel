@@ -49,7 +49,7 @@ The JAX backend is therefore the implementation of the L0 protocol in `estel/bac
 - **float64.** `jax_enable_x64` is switched on by `set_default_dtype("float64")`, before the first JAX computation.
 - **Compile time.** Loops over levels are unrolled when JAX traces the code. Compile time is measured for every benchmark case, with a budget; the tensor products with many levels are the cases to watch.
 - **Optimizer.** `optax.lbfgs` with `optax.scale_by_zoom_linesearch`. Trajectories differ from PyTorch's, so synthesis references are kept per backend, with cross-backend statistical criteria.
-- **Determinism.** `XLA_FLAGS=--xla_gpu_deterministic_ops=true` in tests.
+- **Determinism.** `XLA_FLAGS=--xla_gpu_deterministic_ops=true` in the GPU tests, set when they run, in tier 1, which is not set up yet ([§6.1](06_ci.md#61-tiers)).
 - **Tolerances.** A PyTorch-vs-JAX row in `tests/tolerances.toml` (§5.2).
 
 #### 10.3.4 HEALPix on JAX
@@ -149,7 +149,7 @@ Measured on one map, nside 256, `lmax = 511` ([Appendix B.1](appendix_b_provenan
 | Tensor products (2D+1D, HEALPix blocks) | no | planned (LF17) |
 | float32 | no | opt-in, to implement (LF16) |
 | Second order | no | by hand, later (LF15) |
-| MPI, distributed sky (HEALPix) | through the binaries | in process from ESTEL: next (LF4) |
+| MPI, distributed sky (HEALPix) | through the binaries | in process from ESTEL: step 3 (LF4) |
 | HEALPix anafast: auto, cross, spin s, masks, VJP | yes (GPU for spin 0) | exposed through `estel.spectra` (LF5, LF24); spin s on GPU later |
 
 A generated capability matrix, `docs/engines.md`, comes with the engine: built from the engine's declaration and the Python engine's registry, it shows for each configuration which paths exist and which is the default.
@@ -220,7 +220,7 @@ The loop is organised by **level** (the output resolution), not by coefficient. 
 
 A static gather then keeps the canonical entries and writes them into their segment of the buffer; the segments are assembled with one `concat`. There is no preallocation and no in-place write.
 
-This gives a few large products instead of many small ones, which suits GPUs and keeps the JAX trace short: 48 levels for 2D+1D+1D, against about 10⁵ coefficient triples. The full Gram also computes the lower triangle and the incomparable pairs, up to about twice the necessary products; grouping slots by `j1` into block-triangular products is a later optimisation, to be justified by profiling (rule B3).
+This gives a few large products instead of many small ones, which suits GPUs and keeps the JAX trace short: 48 levels for 2D+1D+1D, against about 10⁵ coefficient triples. The full Gram also computes the lower triangle and the incomparable pairs, up to about twice the necessary products; grouping slots by `j1` into block-triangular products was tried in step 1, with no gain: at most about 3 % of the forward pass (transfer document, Part III, §19.14).
 
 Each second-layer mean is a contraction over pixels: one matrix product per level and band orientation. The band orientation is the leading axis of the second-layer maps, so that no copy is needed. Against covariances taken one by one, the Gram form lowers the memory of the computation by 39 to 49 %, every value unchanged within the tolerances (transfer document, Part III, §19.14).
 
@@ -285,7 +285,7 @@ What the computation costs, and the optimisations left for step 2, by leverage.
 
 #### 10.6.1 The cost of the computation
 
-A count of real multiplications per pixel of the input, for the 2D loop of ESTEL with K = 5 (a complex kernel on a real map is two real convolutions of 25 taps). How these figures were obtained is in [Appendix B.4](appendix_b_provenance.md#b4-the-parity-report).
+A count of real multiplications per pixel of the input, for the 2D loop with K = 5 (a complex kernel on a real map is two real convolutions of 25 taps). The counts come from a NumPy reconstruction of the 2D loop, not from measurements on ESTEL's loop; how they were obtained is in [Appendix B.4](appendix_b_provenance.md#b4-the-parity-report).
 
 | | L = 4 | L = 8 |
 | --- | --- | --- |
@@ -341,7 +341,7 @@ Each item below changes what ESTEL computes, and has its card in the register. A
 
 #### 10.7.2 Positive spectrum estimator for non-periodic data
 
-The current estimator for non-periodic data can return negative bins (`docs/maths.md`, OP-21). A tapered periodogram is positive by construction. To be fixed in `maths.md`: the taper, its parameter, and the normalisation of the bins (LF7).
+Whether the current estimator for non-periodic data returns negative bins is an open question of LF7. A tapered periodogram is positive by construction. To be fixed in `maths.md`: the taper, its parameter, and the normalisation of the bins (LF7).
 
 #### 10.7.3 NaN masks in tensor products
 
@@ -357,7 +357,7 @@ The four estimators of 1.0.0 (`fft`, `pbc_mask`, `nan_mask`, `pbc_nan_mask`; the
 
 #### 10.7.6 Wavelet optimisation
 
-The wavelet bank will be optimised later, rather than adding new families (such as Morlet). The criteria — localisation, Littlewood–Paley flatness, kernel size, cost — are to be agreed, and any change of bank is a major version (LF22).
+The wavelet bank will be optimised later, rather than adding new families (such as Morlet). The criteria — localisation, Littlewood–Paley flatness, kernel size, cost — are to be agreed, and a change of bank changes values, so it bumps `STATISTICS_REFERENCE` and ships in a 1.x minor (LF22; [§7.1](07_versioning.md#71-version-numbers)).
 
 #### 10.7.7 Canonical set and gradients through the reference
 
