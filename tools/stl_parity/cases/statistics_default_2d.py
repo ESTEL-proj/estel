@@ -84,8 +84,9 @@ arm64 and NumPy 1.20.3 on x86-64, give the same bytes. The case checks the SHA-2
 of the two averaged maps (``PARAMETERS["turbulence_file"]``), and fails on any other bytes. The
 file is read from the checkout of the `master` environment of the parity container,
 ``/opt/stl/master`` (tools/stl_parity/Dockerfile); the fixture stores the two averaged maps, as
-every fixture stores its inputs, and is committed by the maintainer once STL's authors agree to
-their redistribution.
+every fixture stores its inputs. Their redistribution in ESTEL's repository needs no other
+agreement, since STL's authors are ESTEL's (the maintainer, 1 December 2026; Part IV, §22, row of
+30 November 2026, "The licence of the code ported from STL").
 
 Runs in the parity container, with the interpreter of the `master` environment, through
 `make parity-fixtures CASES=statistics_default_2d` (tools/stl_parity/make_fixtures.py). It imports
