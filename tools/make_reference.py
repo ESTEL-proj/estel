@@ -16,9 +16,11 @@ functions, parameters and seeds, in the order of its ``run()``; where its parity
 (``tests/parity/fixtures/``), they must equal the stored inputs bit for bit, or nothing is
 written (``check_inputs``), and the reference takes the fixture's fields, those STL saw. The
 inputs of ``spectrum_2d`` are built with an FFT, whose last bits depend on the platform: they
-must equal the fixture's within ``FFT_ROUNDING`` (``Case.fft_inputs``). The inputs are stored
-with the values, since the parity fixtures retire after 1.0.0 (Part I, §5.1). STL is never
-imported: a case imports it in ``run()`` only, never called here.
+must equal the fixture's within ``FFT_ROUNDING`` (``Case.fft_inputs``). The turbulence maps of
+``statistics_default_2d`` come from a file of STL that ESTEL's repository does not hold: they are
+read from the parity fixture, checked against the SHA-256 the case records (``checked_field``).
+The inputs are stored with the values, since the parity fixtures retire after 1.0.0 (Part I,
+§5.1). STL is never imported: a case imports it in ``run()`` only, never called here.
 
 **Values.** The oracle ``estel._spec`` computes every value, in float64, never ESTEL (Part I,
 §4.2). Each configuration names the runs ESTEL's tests repeat (``RUNS``): ``raw``, the statistics
@@ -290,6 +292,74 @@ def _statistics(module: ModuleType, case: Case) -> Built:
     return built
 
 
+def checked_field(
+    name: str, key: str, digest: str, fixtures: Path = FIXTURES
+) -> NDArray[np.float64]:
+    """The input ``key`` of the parity fixture of case ``name``, after checking the SHA-256 of
+    its float64 bytes against ``digest``, which the case records: an input built from a file
+    that ESTEL's repository does not hold, whose fixture is then its only source."""
+    path = fixtures / f"{name}.npz"
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{path} does not exist: {key} is read from it, since its source file is not in "
+            "ESTEL's repository. Ask a maintainer for the fixture (make parity-fixtures "
+            f"CASES={name}), or restore it from main."
+        )
+    with np.load(path, allow_pickle=False) as stored:
+        if key not in stored.files:
+            raise ValueError(f"{path.name} holds no {key}: a maintainer regenerates the fixture.")
+        array: NDArray[np.float64] = stored[key]
+    found = hashlib.sha256(array.astype("<f8").tobytes()).hexdigest()
+    if found != digest:
+        raise ValueError(
+            f"{key} of {path.name} has SHA-256 {found}, not {digest} as tools/stl_parity/cases/"
+            f"{name}.py records: the fixture is not the one STL computed. Restore it from main, "
+            "or ask a maintainer to regenerate it; nothing is written."
+        )
+    return array
+
+
+def _statistics_default(module: ModuleType, case: Case) -> Built:
+    """ESTEL's default call on 2D data (``statistics_default_2d``): a target and a second field
+    per configuration, ``standardize=True``, the spectrum, J, L, the bins and the estimator of
+    the spectrum and the harmonics of the reductions at their defaults (None, M-DEF); runs
+    ``self``, ``ref``, the five chains of reductions and the vectors. A seeded configuration is
+    rebuilt from its seeds; one built from STL's turbulence maps (``"map"``), a file outside
+    ESTEL's repository, takes its two averaged maps from the parity fixture, checked against the
+    SHA-256 the case records (``checked_field``)."""
+    parameters = module.PARAMETERS
+    digests = parameters["turbulence_file"]["averaged_sha256"]
+    built = Built({}, parameters)
+    for name, config in _configs(module, case).items():
+        if "map" in config:
+            maps = {"field": config["map"], "ref_field": config["ref_map"]}
+            fields = {
+                key: checked_field(Path(module.__file__ or "").stem, f"{name}_{key}",
+                                   digests[str(index)])
+                for key, index in maps.items()
+            }  # fmt: skip
+        else:
+            fields = {k: module.input_field(config, config[seed]) for k, seed in _SEEDS.items()}
+        built.inputs.update({f"{name}_{key}": f for key, f in fields.items()})
+        matrix = _matrix(config)
+        settings = {
+            "geometry": case.geometry,
+            "pbc": config["pbc"],
+            "J": None,
+            "L": None,
+            "standardize": True,
+            "cross_matrix": matrix,
+            "compute_PS": True,
+            "spectrum": {"Jmin": 0, "n_bins": None, "method": "auto"},
+            "reductions": {"angular_harmonics": None, "scale_harmonics": None, "dj": None},
+            "ref_batch_mean": False,
+            "runs": _runs(matrix, True),
+        }
+        sources = {key: f"{name}_{key}" for key in fields}
+        built.configurations.append(Configuration(name, settings, dict(fields), sources))
+    return built
+
+
 def _spectrum(module: ModuleType, case: Case) -> Built:
     """The power spectrum alone (``spectrum_2d``): the automatic estimator with the auto spectra,
     and each estimator that accepts the field with every pair c1 <= c2."""
@@ -462,6 +532,7 @@ CASES: dict[str, Case] = {
         options={"lowpass_none": ("F",)},
     ),
     "statistics_tensor_prod": Case(_statistics_tensor_prod, "tensor_prod", ("C", "C_batch_mean")),
+    "statistics_default_2d": Case(_statistics_default, "2d", ("seeded", "turbulence")),
     "statistics_healpix": Case(
         _statistics,
         "healpix",

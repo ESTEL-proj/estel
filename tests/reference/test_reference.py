@@ -34,6 +34,8 @@ and the 2D scattering statistics and ``statistics_2d`` in float32 too (``dtype``
 scattering statistics also on JAX (``jax_smoke``), in the worker of the parity case of the same
 shapes. Slow: every other configuration runs in the full tier only, since each repeats on the same
 inputs a parity test that the fast tier already runs, and together they take about 20 s of CPU.
+The configurations of ``FLOAT64_ONLY`` run in float64 alone, in every tier, as their parity test
+(``test_values_equal_the_reference_in_float64``).
 
 If a test fails, stop: report the configuration and the coefficients its message names in an
 issue; never regenerate a reference file or loosen ``tests/tolerances.toml``.
@@ -97,8 +99,13 @@ FAST: dict[tuple[str, str], tuple[Any, ...]] = {
     ("spectrum_2d", "periodic"): (),
     ("statistics_healpix", "full_8"): (),
     ("statistics_tensor_prod", "C"): (),
+    ("statistics_default_2d", "seeded"): (),
 }
 """The configurations of the fast tier, and their marks; every other one is marked slow."""
+FLOAT64_ONLY = {("statistics_default_2d", "turbulence")}
+"""The configurations compared in float64 only, in every tier, as their parity test
+(``tests/parity/test_statistics_default_2d.py``; decision of the maintainer, 1 December 2026)."""
+DTYPES = ("float32", "float64")
 GENERATE = (
     "a maintainer generates the reference values with python tools/make_reference.py "
     "(tests/reference/AGENTS.md); an agent never writes them. If your change adds a case to "
@@ -117,12 +124,30 @@ def _run_dtype(monkeypatch: pytest.MonkeyPatch, dtype: DType) -> None:
 
 
 def _params() -> list[Any]:
-    """Every configuration of every case of ``make_reference.CASES``, slow unless in ``FAST``."""
+    """Every configuration of every case of ``make_reference.CASES`` but those of
+    ``FLOAT64_ONLY``, slow unless in ``FAST``."""
     slow = (pytest.mark.slow,)
     return [
         pytest.param(case, config, id=f"{case}-{config}", marks=FAST.get((case, config), slow))
         for case, entry in CASES.items()
         for config in entry.configs
+        if (case, config) not in FLOAT64_ONLY
+    ]
+
+
+def _float64_params() -> list[Any]:
+    """``(case, config, dtype)`` for the configurations of ``FLOAT64_ONLY``: float64 alone,
+    unless ``ESTEL_TEST_DTYPE`` names float32 (then none), as in ``tests/conftest.py``; slow
+    unless in ``FAST``."""
+    only = os.environ.get("ESTEL_TEST_DTYPE")
+    slow = (pytest.mark.slow,)
+    return [
+        pytest.param(
+            case, config, dtype, id=f"{case}-{config}-{dtype}", marks=FAST.get((case, config), slow)
+        )
+        for case, config in sorted(FLOAT64_ONLY)
+        for dtype in (DTYPES if only is None else (only,))
+        if dtype == "float64"
     ]
 
 
@@ -407,6 +432,27 @@ def test_values_equal_the_reference(
     """ESTEL's values and reference of one configuration equal the stored ones. The largest
     errors of its comparisons go to the report, for the summary of the full tier
     (``tests/conftest.py``, ``_ReferenceErrors``)."""
+    _compare(case, config, dtype, record_property)
+
+
+@pytest.mark.parametrize(("case", "config", "dtype"), _float64_params())
+def test_values_equal_the_reference_in_float64(
+    case: str, config: str, dtype: DType, record_property: Callable[[str, object], None]
+) -> None:
+    """As ``test_values_equal_the_reference``, in float64 only, in every tier: the turbulence
+    maps of ``statistics_default_2d`` have a mean of about 20 against a standard deviation of
+    0.24, and float32 rounding in the standardisation leaves about 8.8e-6 on the standardised
+    mean, which float32 cannot hold to its tolerance (Part II, §14.3 sets parity in float64;
+    decision of the maintainer, 1 December 2026). The test parametrises ``dtype`` itself, which
+    ``tests/conftest.py`` then leaves as it is, as the parity test of the case does."""
+    _compare(case, config, dtype, record_property)
+
+
+def _compare(
+    case: str, config: str, dtype: DType, record_property: Callable[[str, object], None]
+) -> None:
+    """Run ESTEL on one configuration and compare its values and reference with the stored
+    ones, recording the largest errors of each comparison."""
     found: list[dict[str, Any]] = []
     record_property("reference_errors", found)
     arrays = _load(_directory(), case)
