@@ -14,7 +14,7 @@
 - the `_spec` function that implements it;
 - the tests that use it.
 
-`tools/check_maths_ids.py` enforces this mapping in both directions. A disagreement between the code and `maths.md` is a failing test, and CI blocks the change. Changing a mathematical choice requires a demonstration or a benchmark, and a major version.
+`tools/check_maths_ids.py` enforces this mapping in both directions. A disagreement between the code and `maths.md` is a failing test, and CI blocks the change. Changing a mathematical choice requires a demonstration or a benchmark, and a bump of `STATISTICS_REFERENCE` when values change; whether it is also a major is decided case by case ([§7.1](07_versioning.md#71-version-numbers)).
 
 `maths.md` records what ESTEL computes, open points included. Each open point (OP-n) is listed in the last sub-section of its section, with its status, and ESTEL reproduces it as it is unless its status says otherwise. A change of mathematics is written first in [`docs/maths_step2.md`](../maths_step2.md), then moves to `docs/maths.md` with its oracle and a reference regeneration (`AGENTS.md`, golden rule 4; [§10.7](10_later_developments.md#107-new-mathematics)).
 
@@ -46,8 +46,8 @@ After 1.0.0, a point of the mathematics is fixed in four steps, never silently:
 | `M-…-TENSORPROD` (`docs/maths.md` §3) | Tensor products: multi-index scales, the componentwise partial order, product orientations, low-pass φ and box term per block | 1 |
 | M-NORM | norm="self", norm="ref", batch mean | 1 |
 | M-RED | iso, angular\_fourier, scale\_cosine | 1 |
-| M-PS | Spectra per geometry: in 1.0.0, the four 2D estimators only (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)); 1D, tensor-product and HEALPix spectra in step 2 (LF23, LF24) | 1 |
-| M-SYN | Loss, weights, Gaussian start, Tukey taper, frozen pixels, Nyquist pre-filter | 1 |
+| M-PS | Spectra per geometry: in 1.0.0, the four 2D estimators only (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)); 1D, tensor-product and HEALPix spectra in step 2 ([LF10](../register/LF10.md) (formerly LF23), LF24) | 1 |
+| M-SYN | Loss, weights, Gaussian start, frozen pixels, Nyquist pre-filter | 1 |
 | `M-LP2` (`docs/maths_step2.md` §6.4) | Low-pass filters in every geometry and in S3/S4 | 2 |
 | none yet (LF7) | Positive spectrum estimator for non-periodic data | 2 |
 | none yet (LF8) | NaN masks in tensor products | 2 |
