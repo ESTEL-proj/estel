@@ -100,12 +100,14 @@ ESTEL_TEST_BACKEND=torch ESTEL_TEST_DTYPE=float64 uv run --locked pytest tests/p
 - Machine: Apple M1 Pro, 32 GB, macOS 26.6.2 (25G83), arm64.
 - Versions: ESTEL at commit `a446cb89df333689b817b7ff68503c110928ad9c`; Python 3.11.18,
   NumPy 2.4.6, PyTorch 2.15.0 (from `uv.lock`); backend PyTorch, CPU, float64.
-- Method: the command above (596 tests, all passed), with a pytest plugin kept outside the
-  repository. The plugin wraps `assert_parity`, `load_fixture` and `full_grid` of
-  `tests/parity/_compare.py`, so it measures exactly the arrays the tests compare, and attributes
-  each comparison to the fixture array it reads. For the syntheses it also records the loss after
-  each iteration. The self-tests of `assert_parity` (`tests/parity/test_fixtures.py`) are left
-  out.
+- Method: the command above (596 tests, all passed), with a pytest plugin written for this
+  measurement. The plugin wrapped `assert_parity`, `load_fixture` and `full_grid` of
+  `tests/parity/_compare.py`, so it measured exactly the arrays the tests compare, and attributed
+  each comparison to the fixture array it reads. For the syntheses it also recorded the loss after
+  each iteration. The self-tests of `assert_parity` (`tests/parity/test_fixtures.py`) were left
+  out. The plugin was not kept, so the figures of section 3 cannot be regenerated from the
+  repository as it stands; a new measurement would write a plugin around the same three
+  functions.
 - Not measured here: the float32 secondary check of §14.3 and the experimental JAX backend. The
   test suite runs both (the fast and the full tiers).
 
