@@ -22,9 +22,9 @@ The reference describes ESTEL on its own terms: what it computes, how it is buil
 | [`09_version_1.md`](09_version_1.md) | 9\. ESTEL 1.0.0: 9.1 Scope · 9.2 Interfaces reserved for later steps · 9.3 Package tree · 9.4 Tags |
 | [`10_later_developments.md`](10_later_developments.md) | 10\. Later developments: 10.1 The register of later features · 10.2 Steps 2a, 2b and 3 · 10.3 The JAX backend · 10.4 The Rust engine · 10.5 The compact layout · 10.6 Where time and memory go · 10.7 New mathematics |
 | [`11_risks.md`](11_risks.md) | 11\. Risks: 11.1 Open risks · 11.2 Risks closed with 1.0.0 |
-| [`decisions.md`](decisions.md) | Decision log, from 1.0.0 on |
+| [`decisions.md`](decisions.md) | Decision log of the reference, from its first draft (1 December 2026) on |
 | [`appendix_a_glossary.md`](appendix_a_glossary.md) | Appendix A — Glossary |
-| [`appendix_b_provenance.md`](appendix_b_provenance.md) | Appendix B — Provenance and references: B.1 Sources and frozen commits · B.2 Code ported, and its licence · B.3 What was not carried over · B.4 The parity report · B.5 Where the first reference values come from · B.6 Tools and standards |
+| [`appendix_b_provenance.md`](appendix_b_provenance.md) | Appendix B — Provenance and references: B.1 Sources and frozen commits · B.2 Code ported, and its licence · B.3 What was not carried over · B.4 The parity report · B.5 Where the first reference values come from · B.6 Tools and standards · B.7 Borrowed terms |
 | [`MAPPING.md`](MAPPING.md) | The headings of the transfer document, and where each moved (it quotes them, and so names the predecessor, as Appendix B does) |
 
 The mathematics are not in this folder: [`docs/maths.md`](../maths.md) defines what ESTEL computes, with the `M-` IDs that `estel._spec` implements, and [`docs/maths_step2.md`](../maths_step2.md) holds the mathematics proposed for step 2. The register of later features is [`docs/register/`](../register/README.md). The public names are those of `api/manifest.json`; their docstrings and the API pages of the user documentation describe them, and the reference does not list them again.

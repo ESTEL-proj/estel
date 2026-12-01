@@ -16,7 +16,7 @@
 
 ### B.3 What was not carried over
 
-<!-- E: from Part II §10; edit: the table "STL code / Why / What replaces it" kept, its citations rewritten through MAPPING.md; with it, the contrasts removed from §2.3 and §2.4 (data.get_ST_op(), class names in PEP 8, conv_history, options set in two places, class-name comparisons, reassignment of __class__) and the marker of rule 10 of §2.4.1 for quotes -->
+<!-- E: from Part II §10; edit: the table "STL code / Why / What replaces it" kept, its citations rewritten through MAPPING.md; with it, the contrasts removed from §2.3 and §2.4 (data.get_ST_op(), class names in PEP 8, conv_history, options set in two places, class-name comparisons, reassignment of __class__) (the marker of rule 10 of §2.4.1 and the borrowed terms are in B.7) -->
 
 ### B.4 The parity report
 
@@ -29,3 +29,7 @@
 ### B.6 Tools and standards
 
 <!-- U: from Appendix B, "Tools and standards" -->
+
+### B.7 Borrowed terms
+
+<!-- new: from Part I §2.4.1, rule 10 (decision of 1 December 2026, decisions.md): the literal marker "(STL's word)" that follows a term borrowed from the predecessor, and the list of the terms rule 10 marks today, each written with its marker: "planar" (STL's word), and its synonyms "single geometry" (STL's word) and "plain geometry" (STL's word), with the words ESTEL uses instead ("Cartesian" for 1D and 2D grids, "single-domain" for what is not a tensor product) -->

@@ -48,4 +48,4 @@
 
 #### 2.4.1 Names
 
-<!-- E: from Part I §2.4.1; edit: drop "(both from T7.2)" and the phase history; rule 10's exception for quotes is stated as "a quote of the predecessor libraries (Appendix B), followed by the marker the tool reads", the marker itself named in Appendix B.3 (to settle: see the report of T8.2) -->
+<!-- E: from Part I §2.4.1; edit: drop "(both from T7.2)" and the phase history; rule 10 states that a term borrowed from the predecessor library is marked as such and listed in Appendix B; the literal marker and the list of borrowed terms live in Appendix B.7, not in this text (decision of 1 December 2026, decisions.md) -->
