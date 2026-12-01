@@ -62,9 +62,13 @@ images produced the fixtures:
 
 Whether the latest image reproduces the fixtures of the two earlier ones byte for byte:
 to confirm. The README says a regenerated case is written byte for byte the same when STL's results
-are the same, but no record shows the earlier fixtures regenerated with the latest image.
+are the same, but no record shows the earlier fixtures regenerated with the latest image. The
+three image IDs are left as they are: the three CODEOWNERS sign off knowing this, and it was not
+checked by regenerating the fixtures (decision of the maintainer, 1 December 2026).
 
-Archive of the image: to be decided.
+The image is not archived (decision of the maintainer, 1 December 2026). The comparison is
+reproducible from `tools/stl_parity/Dockerfile` and the pinned commits of the three STL
+environments. A rebuild depends on the availability of the pinned packages.
 
 ### How to rerun
 
@@ -379,12 +383,12 @@ The final review of step 1 put its decisions in Part IV, §22 through PRs #238 a
 - P0-01: the DCO sign-off is not checked in CI (W8, at the latest at the end of step 2); nightly
   mutation testing never ran, replaced by a one-off study (W9).
 - P0-02: the rules of the repository do not enforce a code owner's approval until at least the
-  end of step 2a. No card.
+  end of step 2a (LF81).
 - P0-05: whether a new geometry is a major or a minor version, settled among the first tasks of
-  step 2. No card.
+  step 2 (LF82).
 - ORCH-08: the AI review that never ran; an AI review in CI (W10).
 - P2A-12: OP-7's better estimator had no card (LF78).
-- P1-03: the gain of #230 decomposed; no step-1 fix (Part III, §19.14). No card.
+- P1-03: the gain of #230 decomposed; no step-1 fix (Part III, §19.14; LF83).
 - OP-30: computing the missing auto statistics for the reference (LF79).
 - OP-22: orientations in [0, π) (LF80).
 
