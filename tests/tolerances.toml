@@ -12,9 +12,10 @@
 # the hardware and the date), which sets `calibrated = true` on the rows it measured. A pair keeps
 # the ratio atol / rtol of its starting value and is scaled to ten times the largest share of it
 # that an element uses, |actual - expected| / (atol + rtol |expected|), rounded up to one
-# significant digit. A family whose largest share is more than ten times smaller than its row's
-# gets its own sub-table; a family whose calibrated value would exceed its starting value keeps
-# the starting value in a sub-table, `calibrated = false`, until a maintainer decides. The GPU
+# significant digit, on the maxima of this machine and CI's. A family whose largest share is more
+# than ten times smaller than its row's gets its own sub-table; a family whose calibrated value
+# exceeds its starting value gets a sub-table and its row is calibrated on the other families:
+# its value, looser than §5.2's, needs a maintainer's decision (TOLERANCES.md). The GPU
 # rows keep their starting values, not calibrated: ESTEL runs on no GPU before 1.0.0 (Part IV,
 # §22, row of 30 November 2026, "The GPU rows of the tolerances").
 
@@ -32,12 +33,16 @@ atol = 5e-15
 calibrated = true
 
 [reference.float64.cpu.S1]
-rtol = 3e-14
-atol = 3e-16
+rtol = 5e-14
+atol = 5e-16
 
 [reference.float64.cpu.S2]
-rtol = 3e-14
-atol = 3e-16
+rtol = 4e-14
+atol = 4e-16
+
+[reference.float64.cpu.PS]
+rtol = 5e-14
+atol = 5e-16
 
 [reference.float64.cpu.var]
 rtol = 2e-14
@@ -61,10 +66,10 @@ rtol = 7e-5
 atol = 7e-7
 calibrated = true
 
-[reference.float32.cpu.mean]  # x 10 would exceed the starting value: a maintainer decides
-rtol = 1e-4
-atol = 1e-6
-calibrated = false
+[reference.float32.cpu.mean]  # looser than §5.2: decision of 1 December 2026 (TOLERANCES.md)
+rtol = 3e-4
+atol = 3e-6
+calibrated = true
 
 [reference.float32.gpu]
 rtol = 1e-4
