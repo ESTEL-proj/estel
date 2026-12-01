@@ -8,22 +8,22 @@ transfer document (`docs/transfer/`).
 
 ESTEL 1.0.0 transfers STL exactly (Part II, §9.2): where STL gives a result, ESTEL gives the same
 one, unless a recorded decision says otherwise. This report checks that claim against STL's own
-outputs. STL ran in a pinned container on seeded inputs, at three frozen commits: `master`
-`8eaf769` (2D statistics and spectra), `2D+1D` `8f51143` (1D and tensor products) and
-`HealpixUpdate` `90eb1a9` (HEALPix). Its results are the 25 fixtures of `tests/parity/fixtures/`.
-ESTEL (commit `a446cb8`, PyTorch backend, float64) was compared with every fixture, and so was
-the oracle `estel._spec` wherever `tests/spec/` compares it with STL. **Verdict: in float64,
-every comparison passes the tolerances of Part II, §14.3.** That is 974 comparisons of ESTEL (1,278,083 values) and
+outputs. STL ran in a pinned container on seeded inputs, at three frozen commits: `master` `8eaf769`
+(2D statistics and spectra), `2D+1D` `8f51143` (1D and tensor products) and `HealpixUpdate`
+`90eb1a9` (HEALPix). Its results are the 25 fixtures of `tests/parity/fixtures/`. ESTEL (commit
+`a446cb8`, PyTorch backend, float64) was compared with every fixture, and so was the oracle
+`estel._spec` wherever `tests/spec/` compares it with STL. **Verdict: in float64, every comparison
+passes the tolerances of Part II, §14.3.** That is 974 comparisons of ESTEL (1,278,083 values) and
 960 of the oracle (1,037,305 values), plus exact comparisons of integers, masks and NaN positions.
-On statistics and spectra, the largest difference uses 9.2e-4 of the tolerance for ESTEL and
-1.5e-3 for the oracle. Over all fixtures, the largest is 1.2e-2 of the tolerance: the final field
-of the HEALPix synthesis, after 20 iterations of L-BFGS. In float64, no difference exceeds the
-tolerance. In float32, the secondary check of §14.3, one case does: the `turbulence`
-configuration of `statistics_default_2d` (section 3, "Beyond the float32 tolerance"). It is the
-only case that needs the individual approval of §14.3, which the CODEOWNERS give by signing off
-this report. ESTEL departs from STL on purpose in
-the places listed in section 5; there, the parity cases either run STL with the setting ESTEL
-reproduces, or compare only where STL gives a value.
+On statistics and spectra, the largest difference uses 9.2e-4 of the tolerance for ESTEL and 1.5e-3
+for the oracle. Over all fixtures, the largest is 1.2e-2 of the tolerance: the final field of the
+HEALPix synthesis, after 20 iterations of L-BFGS. In float64, no difference exceeds the tolerance.
+In float32, the secondary check of §14.3, one case does: the `turbulence` configuration of
+`statistics_default_2d` (section 3, "Beyond the float32 tolerance"). It is the only case the parity
+tests exclude in float32, and it needs the individual approval of §14.3, which the CODEOWNERS give
+by signing off this report. ESTEL departs from STL on purpose in the places listed in section 5;
+there, the parity cases either run STL with the setting ESTEL reproduces, or compare only where STL
+gives a value.
 
 ## 2. Environment
 
