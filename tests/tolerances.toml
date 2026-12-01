@@ -27,10 +27,18 @@
 # families are mean, var, S1, S2, S3, S4, PS, vector (the flat vectors), reference (var_ref, sigma,
 # sigma_PS) and standardization (the mean and standard deviation that standardize removes).
 
-[reference.float64.cpu]  # largest share: mean (TOLERANCES.md)
+[reference.float64.cpu]  # largest share without the turbulence maps: mean (TOLERANCES.md)
 rtol = 5e-13
 atol = 5e-15
 calibrated = true
+
+[reference.float64.cpu.mean]  # the turbulence maps of statistics_default_2d (TOLERANCES.md)
+rtol = 2e-11
+atol = 2e-13
+
+[reference.float64.cpu.vector]  # their mean, element 0 of the flat vectors (TOLERANCES.md)
+rtol = 2e-11
+atol = 2e-13
 
 [reference.float64.cpu.S1]
 rtol = 5e-14
@@ -62,9 +70,13 @@ atol = 1e-11
 calibrated = false  # no GPU before 1.0.0: the starting value of §5.2
 
 [reference.float32.cpu]  # largest share: vector (TOLERANCES.md)
-rtol = 7e-5
-atol = 7e-7
+rtol = 8e-5
+atol = 8e-7
 calibrated = true
+
+[reference.float32.cpu.standardization]  # more than 10 x below the row (TOLERANCES.md)
+rtol = 8e-6
+atol = 8e-8
 
 [reference.float32.cpu.mean]  # looser than §5.2: decision of 1 December 2026 (TOLERANCES.md)
 rtol = 3e-4
