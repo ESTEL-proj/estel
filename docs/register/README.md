@@ -53,7 +53,7 @@ Something found during step 1 that belongs to a later step (2a, 2b or 3) becomes
 
 ## Queue
 
-18 entries: 18 need a human, 0 can be treated.
+21 entries: 21 need a human, 0 can be treated.
 
 ### Needs a human
 
@@ -71,6 +71,9 @@ Something found during step 1 that belongs to a later step (2a, 2b or 3) becomes
 | [LF78](LF78.md) | A spectrum estimator without the leak of nan_mask | — | whether to replace the filling of `nan_mask` by an estimator that does not leak near the edges of a mask, and which one; whether it changes the default estimator of periodic data with missing pixels | Mathematical choice |
 | [LF79](LF79.md) | Every cross term normalised, without a diagonal entry | — | whether to compute the auto S2 and auto spectra that the normalisation needs when `cross_matrix` lacks their diagonal entry; the route: (A) auto chunks held in the layout and not returned, or (B) a second path carrying the auto quantities from the loop to the reference | Mathematical choice |
 | [LF80](LF80.md) | 2D wavelet orientations in [0, π) | — | whether to change the convention, after measuring which values change | Mathematical choice |
+| [LF81](LF81.md) | A code owner's approval required by the repository | — | the date: at the end of step 2a at the earliest, or later; the rule: the ruleset of `main` requiring a code owner's review, or another rule; who approves the pull request of a maintainer, and whether an administrator may bypass the rule | Work that is not a feature |
+| [LF82](LF82.md) | A new geometry: major or minor version | — | whether a new geometry stays a major version or becomes a minor, as a new feature; with a major: how `tools/version_impact.py` watches the geometries registered in `_GEOMETRIES`; with a minor: the rule removed from `tools/version_impact.py`, and Part I §7.1, §7.2, `docs/policy/VERSIONING.md` and the sentence of Part III §20.4 that LF9 cites corrected | Structure |
+| [LF83](LF83.md) | The HEALPix contraction form measured beyond CPU | — | whether the benchmark of step 2 (LF62) measures the decomposition of #230's gain on x86 Linux and GPU; on PyTorch, whether the contraction form is taken where it gains, against ×1.07 on CPU; whether the gathers with a full index stay plain gathers | Optimisation |
 | [W5](W5.md) | Notation of the maths tab harmonised | — | for each remark R-N01 to R-N18 of issue #71 except R-N10: its recommendation, or another choice; the single table of symbols (R-N18) | Work that is not a feature |
 | [W6](W6.md) | Vocabulary of the code harmonised | — | for each remark R-V01 to R-V10 of issue #72: its recommendation, or another choice | Work that is not a feature |
 | [W7](W7.md) | Structure of maths.md and of the specification | — | for each remark R-S03, R-S04, R-S06 and R-S09 of issue #73: its recommendation, or another choice; whether the remarks apply to the transfer document, archived after 1.0.0, or to `docs/maths.md` and the reference document only | Work that is not a feature |
