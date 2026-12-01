@@ -383,12 +383,12 @@ The final review of step 1 put its decisions in Part IV, §22 through PRs #238 a
 - P0-01: the DCO sign-off is not checked in CI (W8, at the latest at the end of step 2); nightly
   mutation testing never ran, replaced by a one-off study (W9).
 - P0-02: the rules of the repository do not enforce a code owner's approval until at least the
-  end of step 2a (LF81).
+  end of step 2a (W11).
 - P0-05: whether a new geometry is a major or a minor version, settled among the first tasks of
-  step 2 (LF82).
+  step 2 (LF81).
 - ORCH-08: the AI review that never ran; an AI review in CI (W10).
 - P2A-12: OP-7's better estimator had no card (LF78).
-- P1-03: the gain of #230 decomposed; no step-1 fix (Part III, §19.14; LF83).
+- P1-03: the gain of #230 decomposed; no step-1 fix (Part III, §19.14; LF82).
 - OP-30: computing the missing auto statistics for the reference (LF79).
 - OP-22: orientations in [0, π) (LF80).
 
