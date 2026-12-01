@@ -19,6 +19,14 @@ array is compared with ``assert_parity`` (same shape, NaN at the same positions,
 §14.3) in the run's dtype: float64, and float32 for ``seeded``. ``mean``, zero in theory after
 the standardisation, takes the standard deviation of the standardised data as its scale.
 
+``turbulence`` is compared in float64 only, in every tier, as §14.3 sets parity in float64 and
+float32 as a secondary check (decision of the maintainer, 1 December 2026): its maps have a mean
+of about 20 against a standard deviation of 0.24, and float32 rounding in the standardisation
+leaves about 8.8e-6 on the standardised mean, above the float32 atol of 1e-6, and one S3 of its
+angular reduction just outside the float32 tolerance. The tests parametrise ``dtype`` themselves,
+which ``tests/conftest.py`` then leaves as it is, as ``tests/parity/test_operator_healpix.py``
+does for its float64 masks.
+
 The configurations are named here rather than read from the manifest at collection, so that
 before the fixture exists each test fails on ``load_fixture``'s message, which says to ask a
 maintainer for it (``make parity-fixtures CASES=statistics_default_2d``), and the rest of the
@@ -28,6 +36,7 @@ suite still collects.
 from __future__ import annotations
 
 import functools
+import os
 import warnings
 from typing import Any
 
@@ -66,9 +75,10 @@ REDUCED = {
     "iso_angular_scale": ("S3", "S4"),
 }
 # Tiers (Part I, §5.4): every configuration in the fast tier, in float64; seeded in float32 too.
-# The turbulence maps have a mean of about 80 standard deviations, which the standardisation
-# removes: in float32 the mean left is about 1e-5, above the float32 atol of 1e-6 (§14.3).
 MARKS = {"seeded": (pytest.mark.dtype,)}
+FLOAT64_ONLY = ("turbulence",)
+"""Compared in float64 only, in every tier (module docstring; Part II, §14.3)."""
+DTYPES = ("float32", "float64")
 
 
 @pytest.fixture(autouse=True)
@@ -82,7 +92,16 @@ def _numpy(x: Any) -> NDArray[Any]:
 
 
 def _configs() -> list[Any]:
-    return [pytest.param(name, marks=MARKS.get(name, ())) for name in CONFIGS]
+    """``(name, dtype)``: each configuration in the dtypes of the run (both, unless
+    ``ESTEL_TEST_DTYPE`` names one, as in ``tests/conftest.py``), float64 only for those of
+    ``FLOAT64_ONLY``."""
+    only = os.environ.get("ESTEL_TEST_DTYPE")
+    return [
+        pytest.param(name, dtype, marks=MARKS.get(name, ()), id=f"{name}-{dtype}")
+        for name in CONFIGS
+        for dtype in (DTYPES if only is None else (only,))
+        if dtype == "float64" or name not in FLOAT64_ONLY
+    ]
 
 
 class _Run:
@@ -115,7 +134,7 @@ def _run(name: str, dtype: DType) -> _Run:
     return _Run(name)
 
 
-@pytest.mark.parametrize("name", _configs())
+@pytest.mark.parametrize(("name", "dtype"), _configs())
 def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
     """The defaults STL took, the estimator and the bins of the spectrum; ``store`` and ``load``
     of every family, the mean and the standard deviation each map was standardised with
@@ -154,7 +173,7 @@ def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
 
 
-@pytest.mark.parametrize("name", _configs())
+@pytest.mark.parametrize(("name", "dtype"), _configs())
 def test_default_reductions_equal_stl(name: str, dtype: DType) -> None:
     """``reduce`` with its default harmonics, one call per chain of STL's reductions."""
     run = _run(name, dtype)
@@ -164,7 +183,7 @@ def test_default_reductions_equal_stl(name: str, dtype: DType) -> None:
             assert_parity(_numpy(run.reduced[key].full_grid(family)), expected, dtype)
 
 
-@pytest.mark.parametrize("name", _configs())
+@pytest.mark.parametrize(("name", "dtype"), _configs())
 def test_default_vectors_equal_stl(name: str, dtype: DType) -> None:
     """The five flat vectors of the case, PS last (M-FLAT; its real part only in the real form,
     OP-37)."""
