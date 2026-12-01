@@ -127,6 +127,12 @@ def test_the_tests_of_this_repository_read_maths_md() -> None:
     assert "docs/maths.md" in inputs_read_by_tests(REPO)
 
 
+def test_a_test_naming_no_no_test_path_is_not_parsed(tmp_path: Path) -> None:
+    """A test file whose text names no path of the no-test scope is skipped before parsing."""
+    write(tmp_path, {"tests/test_other.py": "def broken(:\n", "tests/test_maths.py": READS_MATHS})
+    assert inputs_read_by_tests(tmp_path) == {"docs/maths.md"}
+
+
 def test_a_change_to_maths_md_runs_the_tests(repo: Path) -> None:
     write(repo, {"tests/test_protocol.py": READS_MATHS, "docs/maths.md": "#### M-S1\n"})
     git(repo, "add", "-A")
