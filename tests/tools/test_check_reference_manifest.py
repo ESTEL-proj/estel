@@ -1,0 +1,147 @@
+"""tools/check_reference_manifest.py: the checksums of the reference values, and a change of
+them against ``STATISTICS_REFERENCE`` (Part I, §5.3; task T8.1)."""
+
+from __future__ import annotations
+
+import hashlib
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from .conftest import git, run_tool, write
+
+COUNTERS_FILE = "src/estel/_reference.py"
+REFERENCE = "tests/reference/"
+
+
+def line(content: str, name: str) -> str:
+    return f"{hashlib.sha256(content.encode()).hexdigest()}  {name}\n"
+
+
+def check(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return run_tool("check_reference_manifest.py", "--root", str(root), *args)
+
+
+def test_no_manifest_and_no_reference_passes_and_says_so(tmp_path: Path) -> None:
+    write(tmp_path, {f"{REFERENCE}AGENTS.md": "Rules.", f"{REFERENCE}test_values.py": "x = 1"})
+    result = check(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "no tests/reference/MANIFEST.sha256 yet: no reference value is frozen" in result.stdout
+
+
+def test_references_without_a_manifest_fail(tmp_path: Path) -> None:
+    write(tmp_path, {f"{REFERENCE}s2.npz": "v1"})
+    result = check(tmp_path)
+    assert result.returncode == 1
+    assert "holds reference files (s2.npz) but no MANIFEST.sha256" in result.stderr
+    assert "python tools/make_reference.py" in result.stderr
+
+
+def test_a_matching_manifest_passes(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        {
+            f"{REFERENCE}a.npz": "a",
+            f"{REFERENCE}b.npz": "b",
+            f"{REFERENCE}MANIFEST.sha256": line("a", "a.npz") + line("b", "b.npz"),
+            f"{REFERENCE}test_values.py": "code, not a reference",
+        },
+    )
+    result = check(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "2 reference files match MANIFEST.sha256" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("files", "message"),
+    [
+        pytest.param(
+            {"a.npz": "edited", "MANIFEST.sha256": line("a", "a.npz")},
+            "a.npz does not match its checksum in MANIFEST.sha256",
+            id="changed",
+        ),
+        pytest.param(
+            {"a.npz": "a", "b.npz": "b", "MANIFEST.sha256": line("a", "a.npz")},
+            "b.npz is not listed in MANIFEST.sha256",
+            id="unlisted",
+        ),
+        pytest.param(
+            {"MANIFEST.sha256": line("a", "a.npz")},
+            "MANIFEST.sha256 lists a.npz, which does not exist",
+            id="missing",
+        ),
+        pytest.param(
+            {"a.npz": "a", "MANIFEST.sha256": "not a line\n"},
+            "is not '<sha256>  <name>'",
+            id="malformed",
+        ),
+    ],
+)
+def test_a_manifest_that_does_not_match_fails(
+    tmp_path: Path, files: dict[str, str], message: str
+) -> None:
+    write(tmp_path, {f"{REFERENCE}{name}": content for name, content in files.items()})
+    result = check(tmp_path)
+    assert result.returncode == 1
+    assert message in result.stderr
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A repository whose ``main`` has one reference file, its manifest and the counters at 1."""
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "ci@example.invalid")
+    git(tmp_path, "config", "user.name", "CI")
+    write(tmp_path, {COUNTERS_FILE: counters(1), **references("v1")})
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    git(tmp_path, "checkout", "-q", "-b", "feature")
+    return tmp_path
+
+
+def counters(statistics: int) -> str:
+    return f"STATISTICS_REFERENCE = {statistics}\nSYNTHESIS_REFERENCE = 0\n"
+
+
+def references(content: str) -> dict[str, str]:
+    return {
+        f"{REFERENCE}s2.npz": content,
+        f"{REFERENCE}MANIFEST.sha256": line(content, "s2.npz"),
+    }
+
+
+def commit(root: Path, files: dict[str, str]) -> None:
+    write(root, files)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "change")
+
+
+@pytest.mark.parametrize(
+    ("base", "head", "code", "message"),
+    [
+        pytest.param(1, 1, 1, "but STATISTICS_REFERENCE went from 1 to 1", id="no-bump-fails"),
+        pytest.param(1, 3, 1, "it by exactly one, to 2", id="bump-by-two-fails"),
+        pytest.param(1, 2, 0, "bumped from 1 to 2: this needs CODEOWNER approval", id="bump"),
+        pytest.param(0, 0, 0, "while STATISTICS_REFERENCE is 0", id="reported-before-1"),
+    ],
+)
+def test_a_reference_change_needs_a_bump_from_1_on(
+    repo: Path, base: int, head: int, code: int, message: str
+) -> None:
+    if base != 1:
+        git(repo, "checkout", "-q", "main")
+        commit(repo, {COUNTERS_FILE: counters(base)})
+        git(repo, "checkout", "-q", "feature")
+        git(repo, "rebase", "-q", "main")
+    commit(repo, {COUNTERS_FILE: counters(head), **references("v2")})
+    result = check(repo, "--base", "main")
+    assert result.returncode == code, result.stdout + result.stderr
+    assert message in result.stdout + result.stderr
+
+
+def test_code_beside_the_references_is_no_reference_change(repo: Path) -> None:
+    commit(repo, {f"{REFERENCE}test_values.py": "x = 2", f"{REFERENCE}AGENTS.md": "More."})
+    result = check(repo, "--base", "main")
+    assert result.returncode == 0, result.stderr
+    assert "no reference file of tests/reference/ changed" in result.stdout

@@ -154,6 +154,18 @@ jobs:
           uv run --locked python tools/check_test_changes.py
           --base "origin/$BASE_REF" --labels "$PR_LABELS"
 
+      # The reference values (Part I, §5.3; tools/check_reference_manifest.py): the checksums of
+      # tests/reference/MANIFEST.sha256, as make check-tools checks them, and the reference files
+      # the pull request changes, reported while STATISTICS_REFERENCE is 0 on the base branch and
+      # failing from 1 on unless the pull request bumps it by one. It runs even when an earlier
+      # step failed, so that its verdict shows. A change in the no-test scope cannot touch a
+      # reference file: skipped.
+      - name: Reference values (pull requests only)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.scope.outputs.tests != 'false' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: uv run --locked python tools/check_reference_manifest.py --base "origin/$BASE_REF"
+
       - name: Time budget of the fast tier
         run: |
           elapsed=$(( $(date +%s) - JOB_START ))

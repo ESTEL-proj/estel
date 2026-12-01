@@ -15,8 +15,9 @@ Reference counters (Part I, §5.3 and §7.2). ``STATISTICS_REFERENCE`` and
 ``SYNTHESIS_REFERENCE`` are integer literals in ``src/estel/_reference.py``; the tool reads them
 on the base branch and on the PR, without importing estel. A PR that changes the references of
 a counter must increase that counter by exactly one, and a PR that changes a counter must change
-its references (``tests/reference/`` for ``STATISTICS_REFERENCE``; ``SYNTHESIS_REFERENCE`` has
-no references yet). Before 1.0.0 a mismatch is only reported; from 1.0.0 it fails. No label is
+its references (the files of ``tests/reference/`` for ``STATISTICS_REFERENCE``, except its code
+and context files, ``*.py`` and ``*.md``: ``is_reference``; ``SYNTHESIS_REFERENCE`` has no
+references yet). Before 1.0.0 a mismatch is only reported; from 1.0.0 it fails. No label is
 involved: the bump is in the diff, and CODEOWNERS approves it. Counters absent on the base
 branch count as 0.
 
@@ -52,6 +53,9 @@ COUNTERS: dict[str, str | None] = {
     "STATISTICS_REFERENCE": "tests/reference/",
     "SYNTHESIS_REFERENCE": None,
 }
+# The files of a references directory that are not references: the tests of the reference values
+# and their helpers, which live beside their files, and the context files (AGENTS.md, CLAUDE.md).
+NOT_REFERENCES = (".py", ".md")
 # Files that define the geometry registry. The registry does not exist yet (phase P2);
 # add its path here in the PR that creates it.
 GEOMETRY_REGISTRY: tuple[str, ...] = ()
@@ -71,6 +75,16 @@ class Impact:
         if LEVELS.index(level) > LEVELS.index(self.required):
             self.required = level
         self.reasons.append(f"{level}: {reason}")
+
+
+def is_reference(path: str, directory: str) -> bool:
+    """Whether the repository path ``path`` is a reference file of ``directory``: under it, and
+    neither code nor a context file (``NOT_REFERENCES``), nor Python's bytecode."""
+    return (
+        path.startswith(directory)
+        and not path.endswith(NOT_REFERENCES)
+        and "/__pycache__/" not in path
+    )
 
 
 def git(root: Path, *args: str) -> str:
@@ -155,7 +169,7 @@ def check_counters(
         if name not in new:
             continue
         before, after = old.get(name, 0), new[name]
-        references = sorted(p for p in changed if p.startswith(directory)) if directory else []
+        references = sorted(p for p in changed if is_reference(p, directory)) if directory else []
         where = directory or f"the references of {name}"
         mismatch: str | None = None
         if references and after != before + 1:

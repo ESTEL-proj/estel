@@ -287,6 +287,22 @@ def test_mismatch_is_only_reported_before_1_0(repo: Path, files: dict[str, str])
     assert "Before 1.0.0 this is only reported." in result.stdout
 
 
+def test_code_beside_the_references_is_not_a_reference(repo: Path) -> None:
+    """The tests of the reference values and the context files live in ``tests/reference/``:
+    changing them needs no bump, even from 1.0.0 (the fixture's version is 1.2.0)."""
+    commit(
+        repo,
+        {
+            "tests/reference/test_reference.py": "x = 1\n",
+            "tests/reference/AGENTS.md": "Rules.\n",
+            "changes/7.patch.md": "Tests.",
+        },
+    )
+    result = impact(repo, "--pr", "7")
+    assert result.returncode == 0, result.stderr
+    assert "REFERENCE" not in result.stdout + result.stderr
+
+
 def test_counters_absent_on_base_count_as_zero(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "config", "user.email", "ci@example.invalid")
