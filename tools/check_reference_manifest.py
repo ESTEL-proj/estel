@@ -151,14 +151,14 @@ def check_change(root: Path, base: str, head: str) -> tuple[list[str], list[str]
     if before == 0:
         return [
             f"reference files changed ({shown}) while {COUNTER} is 0: before the freeze of 1.0.0 "
-            f"a change is only reported (Part I, §5.3); from {COUNTER} = 1 on it needs a bump."
+            f"a change is only reported (reference, §5.3); from {COUNTER} = 1 on it needs a bump."
         ], []
     return [], [
         f"reference files changed ({shown}) but {COUNTER} went from {before} to {after}: a "
         f"change of reference values bumps it by exactly one, to {before + 1}, in "
-        f"{COUNTERS_FILE}, with CODEOWNER approval (Part I, §5.3). If you did not mean to change "
-        "reference values, restore these files from main and open an issue (AGENTS.md, golden "
-        "rule 1)."
+        f"{COUNTERS_FILE}, with CODEOWNER approval (reference, §5.3). If you did not mean to "
+        "change reference values, restore these files from main and open an issue (AGENTS.md, "
+        "golden rule 1)."
     ]
 
 

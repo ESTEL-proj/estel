@@ -49,10 +49,10 @@ check:
 	if [ -n "$$failed" ]; then echo "make check: failed:$$failed"; exit 1; fi; \
 	elapsed=$$(( $$(date +%s) - start )); \
 	if [ $$elapsed -gt $$(( 2 * $(CHECK_BUDGET) )) ]; then \
-		echo "make check: $$elapsed s, over twice its budget of $(CHECK_BUDGET) s (Part I, §5.4). $(CHECK_BUDGET_ADVICE)"; \
+		echo "make check: $$elapsed s, over twice its budget of $(CHECK_BUDGET) s (reference, §5.4). $(CHECK_BUDGET_ADVICE)"; \
 		exit 1; \
 	elif [ $$elapsed -gt $(CHECK_BUDGET) ]; then \
-		echo "make check: WARNING: $$elapsed s, over its budget of $(CHECK_BUDGET) s (Part I, §5.4). $(CHECK_BUDGET_ADVICE)"; \
+		echo "make check: WARNING: $$elapsed s, over its budget of $(CHECK_BUDGET) s (reference, §5.4). $(CHECK_BUDGET_ADVICE)"; \
 	fi; \
 	echo "make check: fast tier passed in $$elapsed s, budget $(CHECK_BUDGET) s (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, changelog, reference checksums, fast-tier tests on $(TEST_BACKENDS))"
 

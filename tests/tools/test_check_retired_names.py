@@ -52,7 +52,6 @@ PART2 = """# Part II
 GOOD = {
     "docs/transfer/part4.md": PART4,
     "docs/transfer/part2.md": PART2,
-    "docs/reference/decisions.md": "| 2 December 2026 | — | `store_ref` | history |\n",
     "docs/maths.md": MATHS,
     "AGENTS.md": '# AGENTS\nUse `norm="self"`.\n',
     "src/estel/__init__.py": "from ._data import Data\n",
@@ -119,6 +118,12 @@ def test_allowed_uses_pass(tmp_path: Path) -> None:
             "load_ref",
             id="reference",
         ),
+        pytest.param(
+            {"docs/reference/decisions.md": "| 2 December 2026 | — | `store_ref` |\n"},
+            "docs/reference/decisions.md:1",
+            "store_ref",
+            id="reference-log",
+        ),
     ],
 )
 def test_retired_name_fails(tmp_path: Path, change: dict[str, str], where: str, found: str) -> None:
@@ -154,7 +159,7 @@ def repository(root: Path, files: Mapping[str, str | None]) -> None:
     git(root, "add", "-A")
 
 
-# The text that states the rule names what it retires.
+# The text that states the rule names what it retires; only its archived copy may.
 RULE_SECTION = "### 2.4 Code rules\n#### 2.4.1 Names\n`spec_hpx` and planar data are retired.\n"
 
 
@@ -258,12 +263,9 @@ def test_names_that_follow_the_rule_pass(tmp_path: Path) -> None:
             id="the-instruments-follow-the-rule",
         ),
         pytest.param(
-            {
-                "docs/reference/02_architecture.md": RULE_SECTION
-                + "### 2.5 Next\nCall `spec_hpx`.\n"
-            },
+            {"docs/reference/02_architecture.md": RULE_SECTION},
             "rule 2",
-            id="reference-after-the-rule-section",
+            id="the-reference-rule-section-is-checked",
         ),
         pytest.param(
             {"docs/reference/decisions.md": "| 2 December 2026 | — | Call `spec_hpx` |\n"},
@@ -336,7 +338,6 @@ def test_a_violation_with_no_row_fails(
             },
             id="rule3-fixture",
         ),
-        pytest.param({"docs/reference/02_architecture.md": RULE_SECTION}, id="the-rule-section"),
         pytest.param({"docs/transfer/part1.md": RULE_SECTION}, id="the-archived-rule-section"),
         pytest.param(
             {"docs/transfer/part4.md": "## 22. Decision log\n| `spec_hpx` |\n"},

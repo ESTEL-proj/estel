@@ -8,12 +8,11 @@ retired name must not appear in the specification (``docs/reference/``, the arch
 ``docs/transfer/``, ``docs/maths.md``, ``docs/maths_step2.md``), in ``AGENTS.md`` (its mirrors
 are generated from it), or in the docstrings of the public names (``api/manifest.json``, read as
 ``tools/api_manifest.py`` does). A name matches as a whole identifier, also with escaped
-underscores (``angular\\_ft``). Allowed: the decision logs (history: the archived log, transfer
-document, Part IV, §22, and that of the reference, ``docs/reference/decisions.md``); the
-**Source** lines of ``docs/maths.md``; in ``docs/`` only, a name attributed to STL (the
-backticked names right after "STL's") and the phrase "vanilla ScatCov"; for a name in
-``RETIRED_ROWS``, the rows of the transfer document, Part II, §15.2 of the tasks that created
-and removed it.
+underscores (``angular\\_ft``). Allowed: the archived decision log (transfer document, Part
+IV, §22: history); the **Source** lines of ``docs/maths.md``; in ``docs/`` only, a name
+attributed to STL (the backticked names right after "STL's") and the phrase "vanilla ScatCov";
+for a name in ``RETIRED_ROWS``, the rows of the transfer document, Part II, §15.2 of the tasks
+that created and removed it.
 
 **The rule of names** (reference, §2.4.1; phase P7). The tool decides:
 
@@ -116,11 +115,8 @@ ATTRIBUTED_PHRASES = ("vanilla ScatCov",)
 
 SPEC_FILES = ("docs/maths.md", "docs/maths_step2.md", "AGENTS.md")
 SPEC_DIRS = ("docs/transfer", "docs/reference")
-# The decision logs: the archived one, the part of its file under its heading; and that of the
-# reference, its whole file. Both may name retired public names; only the first is history for
-# the rule of names (HISTORY_FILES below, rule 7).
+# The archived decision log: the part of its file under its heading (history).
 ARCHIVED_LOG = ("docs/transfer/part4.md", re.compile(r"^## 22\.\s"))
-REFERENCE_LOG = "docs/reference/decisions.md"
 WORK_BREAKDOWN = "docs/transfer/part2.md"
 SOURCE_LINE = re.compile(r"^\s*[-*]?\s*\*\*Source:?\*\*")
 TASK_ROW = re.compile(r"^\|\s*(T\d+\.\d+)\s*\|")
@@ -164,7 +160,7 @@ def _allowed_spans(line: str) -> list[tuple[int, int]]:
 def check_markdown(path: Path, rel: str) -> list[Hit]:
     hits = []
     log_file, log_heading = ARCHIVED_LOG
-    in_log = rel == REFERENCE_LOG
+    in_log = False
     for number, line in enumerate(path.read_text().splitlines(), 1):
         if rel == log_file and line.startswith("## "):
             in_log = bool(log_heading.match(line))
@@ -205,11 +201,11 @@ def check(root: Path) -> list[Hit]:
 # ------------------------------------------------------------------ rule 7: the closed lists
 
 # The names of the published HEALPix convention (Górski et al. 2005, ApJ 622, 759), never a
-# code source (Part I, §1.5, F23). They carry no geometry word; listed so that no rule ever
+# code source (reference, §1.5, F23). They carry no geometry word; listed so that no rule ever
 # asks to rename them.
 CONVENTION_HEALPIX = frozenset({"nest2xyf", "xyf2nest", "xyf2ang", "ring2nest"})
 
-# Package names (Part I, §1.5 and §1.6), as imported and as installed.
+# Package names (reference, §1.5 and §1.6), as imported and as installed.
 PACKAGES = frozenset({"healpix_analyse", "healpy", "healpix_geo", "healpix-geo", "optax"})
 
 # Names fixed by another program, which never change (rule 3): pytest's module marker, the
@@ -219,13 +215,12 @@ FIXED_BY_PROGRAM = frozenset({"pytestmark", "STL_ENV", "PARAMETERS", "run"})
 
 # History (rule 7): what was done, with the names of the time. The archived decision log
 # (transfer document, Part IV, §22) is the part of docs/transfer/part4.md under its heading
-# (ARCHIVED_LOG); the others are whole files or directories. The log of the reference is not
-# history here: rule 7 does not list it, and a new entry needs the maintainer's approval.
+# (ARCHIVED_LOG); the others are whole files or directories.
 HISTORY_FILES = frozenset({"docs/register/decisions.md"})
 HISTORY_DIRS = ("changes/", "bench/results/")
 
-# STL's own names (at the frozen commits of Part II, §9.1) that ESTEL's text cites, and the
-# reserved public name `plot.nyquist_filter` (Part II, §12.10).
+# STL's own names (at the frozen commits of the reference, Appendix B.1) that ESTEL's text cites,
+# and the reserved public name `plot.nyquist_filter` (transfer document, Part II, §12.10).
 STL_NAMES = frozenset(
     {
         # STL-Dev `2D+1D` at 8f51143: the modules of tensor products (docs/maths.md, its
@@ -234,9 +229,10 @@ STL_NAMES = frozenset(
         "ST_Operator_Tensor_Product",
         # STL-Dev `HealpixUpdate` at 90eb1a9: `ST_Operator.build_plan`, a method of its Python
         # pyramid engine, not transferred (docs/maths.md §4, the table of its new methods;
-        # Part II, §10). ESTEL's own `build_plan` became `build_plan_single_domain` (T7.7).
+        # reference, Appendix B.3). ESTEL's own `build_plan` became `build_plan_single_domain`
+        # (T7.7).
         "build_plan",
-        # Reserved public name (Part II, §12.10).
+        # Reserved public name (transfer document, Part II, §12.10).
         "nyquist_filter",
     }
 )
@@ -258,27 +254,25 @@ INSTRUMENTS = frozenset(
 )
 
 # The text that states the rule, and the rows of the tasks that apply it, cite the names they
-# retire (as RETIRED_ROWS does for a retired public name): the reference, §2.4.1, and its archived
-# text, the transfer document, Part I, §2.4.1; the rows T7.2 to T7.12 of the transfer document,
-# Part II, §15.2.
-RULE_SECTIONS = (
-    ("docs/reference/02_architecture.md", "#### 2.4.1 "),
-    ("docs/transfer/part1.md", "#### 2.4.1 "),
-)
+# retire (as RETIRED_ROWS does for a retired public name): its archived text, the transfer
+# document, Part I, §2.4.1, and the rows T7.2 to T7.12 of the transfer document, Part II, §15.2.
+# The reference, §2.4.1, names none of them and is checked like any text.
+RULE_SECTION = ("docs/transfer/part1.md", "#### 2.4.1 ")
 P7_ROWS = ("docs/transfer/part2.md", re.compile(r"^\|\s*T7\.(?:[2-9]|1[0-2])\s*\|"))
 
 # Modules named by an import contract that do not exist yet, each with its reason.
 RESERVED_MODULES: dict[str, str] = {
-    "estel_rust": "the Rust engine's wheel, from step 2 (Part I, §2.4; Part III, §18)",
-    "optax": "the L-BFGS of the JAX backend, from step 2 (LF1; Part I, §1.6): forbidden "
+    "estel_rust": "the Rust engine's wheel, from step 2 (reference, §2.4 and §10.4)",
+    "optax": "the L-BFGS of the JAX backend, from step 2 (LF1; reference, §1.6): forbidden "
     "outside estel.backend before it is a dependency (contract backend-purity)",
     "estel.diagnostics": "describe, estimate_memory, frequency_response, littlewood_paley: "
-    "planned in Part II, §12.10, not written yet (contract wavelet-operator-only)",
+    "planned in the transfer document, Part II, §12.10, not written yet (contract "
+    "wavelet-operator-only)",
 }
 
 # ------------------------------------------------------------------ geometry words
 
-# The tree of geometries (Part I, §2.3.1): each node with its parent.
+# The tree of geometries (reference, §2.3.1): each node with its parent.
 PARENT = {
     "single_domain": "",
     "tensor_prod": "",
@@ -772,13 +766,11 @@ def _skipped_lines(rel: str, lines: list[str]) -> set[int]:
                 inside = bool(log_heading.match(line))
             if inside:
                 skip.add(number)
-    for section_file, section_heading in RULE_SECTIONS:
-        if rel != section_file:
-            continue
+    if rel == RULE_SECTION[0]:
         inside = False
         for number, line in enumerate(lines, 1):
             if line.startswith("#"):
-                inside = line.startswith(section_heading)
+                inside = line.startswith(RULE_SECTION[1])
             if inside:
                 skip.add(number)
     if rel == P7_ROWS[0]:
