@@ -152,8 +152,8 @@ def ensure_full_precision(device: str, dtype: str) -> None:
     ESTEL returns; a hand-written gradient is not allowed in the Python engine. Later calls
     change nothing, so a user who runs those statements after building the first operator gets
     TF32 back, for every operator. Other devices and float64 never touch the settings, and
-    oneDNN's settings for the CPU are never touched (but see :func:`_switch_cuda_matmul_off` on
-    a PyTorch without the ``fp32_precision`` API).
+    with PyTorch 2.9 or later, oneDNN's settings for the CPU are never touched (before, see
+    :func:`_switch_cuda_matmul_off`).
 
     Parameters
     ----------
@@ -205,13 +205,13 @@ def _switch_cudnn_off() -> _Switched | None:
         _CUDNN.conv.fp32_precision = "ieee"
         _CUDNN.rnn.fp32_precision = "ieee"
         how += [f'torch.backends.cudnn.{op}.fp32_precision = "ieee"' for op in ("conv", "rnn")]
-    rnn_changed = _cudnn_precision("rnn") != rnn
     if legacy:
         undo = ["torch.backends.cudnn.allow_tf32 = True"]
     else:  # the user set the operations with the newer API
-        previous = {"conv": conv, "rnn": rnn} if rnn_changed else {"conv": conv}
+        changed = _cudnn_precision("rnn") != rnn  # "ieee" to "none" too
+        previous = {"conv": conv, "rnn": rnn} if changed else {"conv": conv}
         undo = [f'torch.backends.cudnn.{op}.fp32_precision = "{v}"' for op, v in previous.items()]
-    what = "cuDNN convolutions and RNNs" if rnn_changed else "cuDNN convolutions"
+    what = "cuDNN convolutions" if rnn in _FULL_PRECISION else "cuDNN convolutions and RNNs"
     return _Switched(what, how, undo)
 
 
@@ -227,24 +227,33 @@ def _switch_cuda_matmul_off() -> _Switched | None:
     ``allow_tf32 = True`` or ``torch.set_float32_matmul_precision("high")``.
 
     What no CUDA-only setting can do on PyTorch 2.15, since the legacy value describes CUDA and
-    oneDNN at once: while oneDNN's matrix products are not in IEEE float32 (after
-    ``torch.set_float32_matmul_precision("high")`` or ``("medium")``, for example) and CUDA's
-    are, PyTorch refuses to read ``torch.get_float32_matmul_precision()``, until the statements
-    of the warning run; and a legacy ``"medium"`` with oneDNN's matrix products not in
-    ``"bf16"`` comes back as CUDA's ``"tf32"`` alone, since ``"medium"`` would set oneDNN's.
-    On a PyTorch without the ``fp32_precision`` API, the legacy value is the only matmul
-    setting of the process, which oneDNN may read as well.
+    oneDNN at once:
+
+    1. While oneDNN's matrix products are not in IEEE float32 (after
+       ``torch.set_float32_matmul_precision("high")`` or ``("medium")``, for example) and CUDA's
+       are, PyTorch refuses to read ``torch.get_float32_matmul_precision()``, until the
+       statements of the warning run.
+    2. Those statements give back CUDA's ``"tf32"`` and, when the user's ``allow_tf32`` read
+       ``True``, that flag, but not always the legacy value: ``"medium"`` with oneDNN's matrix
+       products not in ``"bf16"`` comes back as ``"high"``, since ``"medium"`` would set
+       oneDNN's. When ``allow_tf32`` could not be read (CUDA's ``"tf32"`` set with the newer
+       API while the legacy value said ``"highest"``), it cannot be read again afterwards.
+
+    Before PyTorch 2.9, which has no ``fp32_precision`` API, the legacy value is the only
+    matmul setting of the process: a user's ``"medium"`` also loses oneDNN's bf16 on the CPU,
+    until the statements of the warning run.
     """
     precision = _cuda_matmul_precision()
     if precision in _FULL_PRECISION:
         return None
     legacy = _readable(torch.get_float32_matmul_precision)
+    flag = _readable(lambda: bool(torch.backends.cuda.matmul.allow_tf32))
     torch.backends.cuda.matmul.allow_tf32 = False
-    if legacy == "high":
-        undo = "torch.backends.cuda.matmul.allow_tf32 = True"
-    elif legacy == "medium" and _onednn_matmul_precision() in ("bf16", None):
+    if legacy == "medium" and _onednn_matmul_precision() in ("bf16", None):
         undo = 'torch.set_float32_matmul_precision("medium")'  # sets oneDNN's bf16 again
-    else:  # CUDA's alone: set with the newer API, or "medium" without oneDNN's bf16
+    elif flag:  # keeps allow_tf32 readable: torch.compile reads it
+        undo = "torch.backends.cuda.matmul.allow_tf32 = True"
+    else:  # CUDA's alone, set with the newer API
         undo = f'torch.backends.cuda.matmul.fp32_precision = "{precision}"'
     how = ["torch.backends.cuda.matmul.allow_tf32 = False"]
     return _Switched("CUDA float32 matrix products", how, [undo])

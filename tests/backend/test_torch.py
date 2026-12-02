@@ -245,6 +245,16 @@ def _newer_api_on_a_parent_level() -> None:
     _BACKENDS.fp32_precision = "tf32"
 
 
+def _matmul_then_onednn(legacy: str, onednn: str) -> Callable[[], None]:
+    """``torch.set_float32_matmul_precision(legacy)``, then oneDNN's matrix products set apart."""
+
+    def user() -> None:
+        torch.set_float32_matmul_precision(legacy)
+        _BACKENDS.mkldnn.matmul.fp32_precision = onednn
+
+    return user
+
+
 class TestEnsureFullPrecision:
     """``ensure_full_precision`` switches TF32 off for float32 on CUDA, once per process, says
     so once, and touches no CPU setting (LF62, question 3; decision of 2 December 2026).
@@ -307,23 +317,39 @@ class TestEnsureFullPrecision:
         assert _tf32_settings() == before
 
     @pytest.mark.parametrize(
-        "user",
+        ("user", "not_given_back"),
         [
-            pytest.param(lambda: None, id="defaults"),
-            pytest.param(_legacy_flags_on, id="legacy-flags"),
-            pytest.param(lambda: torch.set_float32_matmul_precision("high"), id="matmul-high"),
-            pytest.param(lambda: torch.set_float32_matmul_precision("medium"), id="matmul-medium"),
-            pytest.param(_newer_api_on_the_operations, id="newer-api-operations"),
-            pytest.param(_newer_api_on_a_parent_level, id="newer-api-parent"),
+            pytest.param(lambda: None, {}, id="defaults"),
+            pytest.param(_legacy_flags_on, {}, id="legacy-flags"),
+            pytest.param(lambda: torch.set_float32_matmul_precision("high"), {}, id="matmul-high"),
+            pytest.param(
+                lambda: torch.set_float32_matmul_precision("medium"), {}, id="matmul-medium"
+            ),
+            pytest.param(_newer_api_on_the_operations, {}, id="newer-api-operations"),
+            pytest.param(_newer_api_on_a_parent_level, {}, id="newer-api-parent"),
+            pytest.param(
+                _matmul_then_onednn("medium", "ieee"),
+                {"matmul precision": "high"},
+                id="matmul-medium-onednn-ieee",
+            ),
+            pytest.param(
+                _matmul_then_onednn("medium", "tf32"),
+                {"matmul precision": "high"},
+                id="matmul-medium-onednn-tf32",
+            ),
+            pytest.param(_matmul_then_onednn("high", "bf16"), {}, id="matmul-high-onednn-bf16"),
         ],
     )
-    def test_the_warning_undoes_it_exactly_and_the_cpu_is_untouched(
-        self, user: Callable[[], None]
+    def test_the_warning_undoes_it_and_the_cpu_is_untouched(
+        self, user: Callable[[], None], not_given_back: dict[str, Any]
     ) -> None:
         """Whatever API set TF32, convolutions and matrix products end in IEEE float32 on
         CUDA, oneDNN's settings for the CPU stay as they were, ``torch.backends.cudnn.allow_tf32``
         stays readable (``torch.export`` and ``torch.backends.cudnn.flags()`` read it), and the
-        statements of the warning give back every setting as the user had it."""
+        statements of the warning give back every setting as the user had it, ``allow_tf32``
+        included; but the legacy matmul precision ``"medium"`` without oneDNN's bf16, which
+        ``torch.set_float32_matmul_precision("medium")`` would set, comes back as ``"high"``
+        (edge case 2 of ``_switch_cuda_matmul_off``)."""
         user()
         before = _tf32_settings()
         with pytest.warns(UserWarning, match="^ESTEL switched TF32 off") as record:
@@ -337,4 +363,4 @@ class TestEnsureFullPrecision:
         undo = re.fullmatch(r".* run (.+) after building that operator\.", str(record[0].message))
         assert undo is not None
         exec(undo[1], {"torch": torch})  # the statements the warning gives the user
-        assert _tf32_settings() == before
+        assert _tf32_settings() == {**before, **not_given_back}
