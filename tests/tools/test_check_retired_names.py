@@ -1,5 +1,5 @@
-"""tools/check_retired_names.py: retired public names stay out, and the rule of names of Part I,
-§2.4.1 holds, through the table of renamed names (task T7.2, #193).
+"""tools/check_retired_names.py: retired public names stay out, and the rule of names of the
+reference, §2.4.1 holds, through the table of renamed names (task T7.2, #193).
 
 Each tree below is a small git repository, since the tool reads the files git tracks.
 """
@@ -52,6 +52,7 @@ PART2 = """# Part II
 GOOD = {
     "docs/transfer/part4.md": PART4,
     "docs/transfer/part2.md": PART2,
+    "docs/reference/decisions.md": "| 2 December 2026 | — | `store_ref` | history |\n",
     "docs/maths.md": MATHS,
     "AGENTS.md": '# AGENTS\nUse `norm="self"`.\n',
     "src/estel/__init__.py": "from ._data import Data\n",
@@ -112,6 +113,12 @@ def test_allowed_uses_pass(tmp_path: Path) -> None:
             "SpectrumOperator",
             id="spectrum-operator-in-another-row",
         ),
+        pytest.param(
+            {"docs/reference/05_tests.md": "# Tests\nCompare with `load_ref`.\n"},
+            "docs/reference/05_tests.md:2",
+            "load_ref",
+            id="reference",
+        ),
     ],
 )
 def test_retired_name_fails(tmp_path: Path, change: dict[str, str], where: str, found: str) -> None:
@@ -145,6 +152,10 @@ def repository(root: Path, files: Mapping[str, str | None]) -> None:
     write(root, {rel: text for rel, text in files.items() if text is not None})
     git(root, "init", "-q")
     git(root, "add", "-A")
+
+
+# The text that states the rule names what it retires.
+RULE_SECTION = "### 2.4 Code rules\n#### 2.4.1 Names\n`spec_hpx` and planar data are retired.\n"
 
 
 def names(root: Path, files: Mapping[str, str | None]) -> tuple[int, str]:
@@ -246,6 +257,19 @@ def test_names_that_follow_the_rule_pass(tmp_path: Path) -> None:
             "rule 1",
             id="the-instruments-follow-the-rule",
         ),
+        pytest.param(
+            {
+                "docs/reference/02_architecture.md": RULE_SECTION
+                + "### 2.5 Next\nCall `spec_hpx`.\n"
+            },
+            "rule 2",
+            id="reference-after-the-rule-section",
+        ),
+        pytest.param(
+            {"docs/reference/decisions.md": "| 2 December 2026 | — | Call `spec_hpx` |\n"},
+            "rule 2",
+            id="the-reference-log-is-not-history",
+        ),
     ],
 )
 def test_a_violation_with_no_row_fails(
@@ -311,6 +335,12 @@ def test_a_violation_with_no_row_fails(
                 "def healpix_backend():\n    pass\n"
             },
             id="rule3-fixture",
+        ),
+        pytest.param({"docs/reference/02_architecture.md": RULE_SECTION}, id="the-rule-section"),
+        pytest.param({"docs/transfer/part1.md": RULE_SECTION}, id="the-archived-rule-section"),
+        pytest.param(
+            {"docs/transfer/part4.md": "## 22. Decision log\n| `spec_hpx` |\n"},
+            id="the-archived-log",
         ),
     ],
 )
@@ -704,7 +734,7 @@ def test_a_message_naming_an_internal_object_fails(tmp_path: Path, body: str, na
     constant, ``.format`` or a helper that returns a string, fails, saying what to do."""
     status, output = names(tmp_path, messages(body))
     assert status == 1
-    assert f"rule 11 (Part I, §2.4.1): the message names `{named}`" in output
+    assert f"rule 11 (reference, §2.4.1): the message names `{named}`" in output
     assert 'open it with "an internal inconsistency of ESTEL: report it as a bug, with' in output
     assert "name the public call a user made" in output
 

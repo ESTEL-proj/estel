@@ -51,6 +51,21 @@ PART4_HEAD = """# Part IV
 """
 PART4 = PART4_HEAD + G1_ROW
 
+REFERENCE_RISKS = """# Risks
+## 11. Risks
+### 11.1 Open risks
+| # | Failure mode |
+| --- | --- |
+| F1 | References that freeze bugs |
+### 11.2 Risks closed with 1.0.0
+- **F12, the HEALPix dependency:** resolved.
+"""
+REFERENCE_LOG_HEAD = """# Decision log of the reference
+| Date | ID | Point | Decision | Where |
+| --- | --- | --- | --- | --- |
+"""
+REFERENCE_LOG = REFERENCE_LOG_HEAD + "| 2 December 2026 | — | A risk | F12 is closed | §11.2 |\n"
+
 CITES = (
     "OP-1, LF1, W1, F1 and T2.12; LF14, LF30 and Q14, closed; R-A07 and R-S08, decided; "
     "R-N01, R-V10 and R-S09, kept in issues; G1.\n"
@@ -64,6 +79,8 @@ GOOD = {
     "docs/register/decisions.md": REGISTER_LOG,
     "docs/transfer/part4.md": PART4,
     "docs/transfer/part1.md": CITES,
+    "docs/reference/11_risks.md": REFERENCE_RISKS,
+    "docs/reference/decisions.md": REFERENCE_LOG,
     "AGENTS.md": "# AGENTS\nTask T2.12.\n",
     "src/estel/backend/AGENTS.md": "# Backend\nW1.\n",
     "bench/README.md": "# Benchmark\nTask T2.12.\n",
@@ -93,7 +110,7 @@ def test_good_tree_passes(tmp_path: Path) -> None:
     write(tmp_path, {"docs/draft.md": "Not tracked by git: may name LF2.\n"})
     report = check(tmp_path, not_cited_yet=frozenset())
     assert report.errors == []
-    assert (report.in_lists, report.in_log, report.in_issues) == (5, 6, 3)
+    assert (report.in_lists, report.in_log, report.in_issues) == (6, 6, 3)
 
 
 @pytest.mark.parametrize(
@@ -121,8 +138,36 @@ def test_good_tree_passes(tmp_path: Path) -> None:
         ),
         pytest.param(
             {"docs/transfer/part1.md": CITES + "F2\n"},
-            "docs/transfer/part1.md:2 cites F2, which has no row in the risks",
+            "docs/transfer/part1.md:2 cites F2, which has no entry in the risks (reference, §11)",
             id="risk",
+        ),
+        pytest.param(
+            {"docs/reference/11_risks.md": REFERENCE_RISKS.rsplit("- **", 1)[0]},
+            "docs/reference/decisions.md:4 cites F12, which has no entry in the risks",
+            id="closed-risk-removed-from-the-reference",
+        ),
+        pytest.param(
+            {"docs/reference/11_risks.md": REFERENCE_RISKS.replace("| F1 |", "| F 1 |")},
+            "docs/transfer/part4.md:5 defines F1 in the archived risks (transfer document, Part "
+            "IV, §21), but docs/reference/11_risks.md has no entry for it in the risks "
+            "(reference, §11)",
+            id="archived-risk-removed-from-the-reference",
+        ),
+        pytest.param(
+            {"docs/reference/11_risks.md": REFERENCE_RISKS + "- **F1, closed too:** twice.\n"},
+            "docs/reference/11_risks.md:9 defines F1 again in the risks (reference, §11), already "
+            "defined at line 6",
+            id="risk-defined-twice-in-the-reference",
+        ),
+        pytest.param(
+            {"docs/reference/11_risks.md": None},
+            "docs/reference/11_risks.md is missing: it holds the risks (reference, §11)",
+            id="reference-risks-missing",
+        ),
+        pytest.param(
+            {"docs/reference/decisions.md": None},
+            "docs/reference/decisions.md is missing: it holds the decision log of the reference",
+            id="reference-log-missing",
         ),
         pytest.param(
             {"docs/transfer/part1.md": CITES + "T2.13\n"},
@@ -152,8 +197,9 @@ def test_good_tree_passes(tmp_path: Path) -> None:
         pytest.param(
             {"docs/register/LF1.md": None},
             "docs/transfer/part1.md:1 cites LF1, which has no card in the register "
-            "(docs/register/) and no row in the decision logs (Part IV, §22; "
-            "docs/register/decisions.md): add its card, or a row to a log",
+            "(docs/register/) and no row in the decision logs (transfer document, Part IV, §22; "
+            "docs/reference/decisions.md; docs/register/decisions.md): add its card, or a row to "
+            "a log",
             id="removed-from-register",
         ),
         pytest.param(
@@ -170,8 +216,8 @@ def test_good_tree_passes(tmp_path: Path) -> None:
         ),
         pytest.param(
             {"docs/transfer/part2.md": PART2 + PART2.splitlines(keepends=True)[-1]},
-            "docs/transfer/part2.md:6 defines T2.12 again in the tasks (Part II, §15.2), already "
-            "defined at line 5",
+            "docs/transfer/part2.md:6 defines T2.12 again in the tasks (transfer document, Part "
+            "II, §15.2), already defined at line 5",
             id="defined-twice",
         ),
         pytest.param(
@@ -186,6 +232,14 @@ def test_problem_fails(tmp_path: Path, change: dict[str, str | None], message: s
     errors = check(tmp_path, not_cited_yet=frozenset()).errors
     assert len(errors) == 1, errors
     assert message in errors[0]
+
+
+def test_an_identifier_logged_by_the_reference_passes(tmp_path: Path) -> None:
+    """The column "ID" of the reference's log names a closed item, as the other logs do."""
+    row = "| 2 December 2026 | Q7 | A question | closed | — |\n"
+    files = {"docs/reference/decisions.md": REFERENCE_LOG + row, "AGENTS.md": "# AGENTS\nQ7.\n"}
+    repository(tmp_path, {**GOOD, **files})
+    assert check(tmp_path, not_cited_yet=frozenset()).errors == []
 
 
 # ---------------------------------------------------------------------- back-citations

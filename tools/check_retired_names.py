@@ -1,18 +1,21 @@
-"""Check the names of ESTEL: retired public names, and the rule of names (Part I, §2.4.1).
+"""Check the names of ESTEL: retired public names, and the rule of names (reference, §2.4.1).
 
 Two checks, one tool. It reads text and ASTs only, on the files git tracks; it never imports
 estel.
 
-**Retired public names** (Part IV, §22, R-A12; ``RETIRED`` below). A retired name must not
-appear in the specification (``docs/transfer/``, ``docs/maths.md``, ``docs/maths_step2.md``),
-in ``AGENTS.md`` (its mirrors are generated from it), or in the docstrings of the public names
-(``api/manifest.json``, read as ``tools/api_manifest.py`` does). A name matches as a whole
-identifier, also with escaped underscores (``angular\\_ft``). Allowed: Part IV, §22 (history);
-the **Source** lines of ``docs/maths.md``; in ``docs/`` only, a name attributed to STL (the
+**Retired public names** (transfer document, Part IV, §22, row R-A12; ``RETIRED`` below). A
+retired name must not appear in the specification (``docs/reference/``, the archived
+``docs/transfer/``, ``docs/maths.md``, ``docs/maths_step2.md``), in ``AGENTS.md`` (its mirrors
+are generated from it), or in the docstrings of the public names (``api/manifest.json``, read as
+``tools/api_manifest.py`` does). A name matches as a whole identifier, also with escaped
+underscores (``angular\\_ft``). Allowed: the decision logs (history: the archived log, transfer
+document, Part IV, §22, and that of the reference, ``docs/reference/decisions.md``); the
+**Source** lines of ``docs/maths.md``; in ``docs/`` only, a name attributed to STL (the
 backticked names right after "STL's") and the phrase "vanilla ScatCov"; for a name in
-``RETIRED_ROWS``, the rows of Part II, §15.2 of the tasks that created and removed it.
+``RETIRED_ROWS``, the rows of the transfer document, Part II, §15.2 of the tasks that created
+and removed it.
 
-**The rule of names** (Part I, §2.4.1; phase P7). The tool decides:
+**The rule of names** (reference, §2.4.1; phase P7). The tool decides:
 
 * rules 1 and 2 on every definition of ``src/estel/`` (the oracle included), ``tests/``,
   ``tools/`` and ``bench/`` (classes, functions, methods, module-level names, fields) and on
@@ -84,7 +87,8 @@ TABLE = "tools/renamed_names.toml"
 
 # The public names retired by a renaming task, each with the name that replaces it, in one
 # place. A renaming task adds the names it retires here, with its news fragment
-# (changes/76.major.md for the first ones: R-A02 to R-A11 and R-S08 of Part IV, §22).
+# (changes/76.major.md for the first ones: R-A02 to R-A11 and R-S08 of the transfer document,
+# Part IV, §22).
 RETIRED: dict[str, str] = {
     "vanilla": 'norm="none"',
     "store_ref": 'norm="self"',
@@ -100,8 +104,9 @@ RETIRED: dict[str, str] = {
     "SpectrumOperator": "STOperator(data, J, compute_PS=True)",
 }
 
-# The rows of Part II, §15.2 that may name a retired name: those of the tasks that created and
-# removed it, which record what was done with the names of the time.
+# The rows of the transfer document, Part II, §15.2 (archived) that may name a retired name:
+# those of the tasks that created and removed it, which record what was done with the names of the
+# time.
 RETIRED_ROWS: dict[str, tuple[str, ...]] = {"SpectrumOperator": ("T4.1", "T4.6")}
 
 # Phrases of docs/ that attribute a retired name to STL. "vanilla ScatCov" (STL's name for
@@ -110,8 +115,12 @@ RETIRED_ROWS: dict[str, tuple[str, ...]] = {"SpectrumOperator": ("T4.1", "T4.6")
 ATTRIBUTED_PHRASES = ("vanilla ScatCov",)
 
 SPEC_FILES = ("docs/maths.md", "docs/maths_step2.md", "AGENTS.md")
-SPEC_DIRS = ("docs/transfer",)
-DECISION_LOG = ("docs/transfer/part4.md", re.compile(r"^## 22\.\s"))
+SPEC_DIRS = ("docs/transfer", "docs/reference")
+# The decision logs: the archived one, the part of its file under its heading; and that of the
+# reference, its whole file. Both may name retired public names; only the first is history for
+# the rule of names (HISTORY_FILES below, rule 7).
+ARCHIVED_LOG = ("docs/transfer/part4.md", re.compile(r"^## 22\.\s"))
+REFERENCE_LOG = "docs/reference/decisions.md"
 WORK_BREAKDOWN = "docs/transfer/part2.md"
 SOURCE_LINE = re.compile(r"^\s*[-*]?\s*\*\*Source:?\*\*")
 TASK_ROW = re.compile(r"^\|\s*(T\d+\.\d+)\s*\|")
@@ -154,8 +163,8 @@ def _allowed_spans(line: str) -> list[tuple[int, int]]:
 
 def check_markdown(path: Path, rel: str) -> list[Hit]:
     hits = []
-    log_file, log_heading = DECISION_LOG
-    in_log = False
+    log_file, log_heading = ARCHIVED_LOG
+    in_log = rel == REFERENCE_LOG
     for number, line in enumerate(path.read_text().splitlines(), 1):
         if rel == log_file and line.startswith("## "):
             in_log = bool(log_heading.match(line))
@@ -208,8 +217,10 @@ PACKAGES = frozenset({"healpix_analyse", "healpy", "healpix_geo", "healpix-geo",
 # fixtures of every conftest.py.
 FIXED_BY_PROGRAM = frozenset({"pytestmark", "STL_ENV", "PARAMETERS", "run"})
 
-# History (rule 7): what was done, with the names of the time. Part IV, §22 is the part of
-# docs/transfer/part4.md under its heading; the others are whole files or directories.
+# History (rule 7): what was done, with the names of the time. The archived decision log
+# (transfer document, Part IV, §22) is the part of docs/transfer/part4.md under its heading
+# (ARCHIVED_LOG); the others are whole files or directories. The log of the reference is not
+# history here: rule 7 does not list it, and a new entry needs the maintainer's approval.
 HISTORY_FILES = frozenset({"docs/register/decisions.md"})
 HISTORY_DIRS = ("changes/", "bench/results/")
 
@@ -247,9 +258,13 @@ INSTRUMENTS = frozenset(
 )
 
 # The text that states the rule, and the rows of the tasks that apply it, cite the names they
-# retire (as RETIRED_ROWS does for a retired public name): Part I, §2.4.1, and the rows T7.2 to
-# T7.12 of Part II, §15.2.
-RULE_SECTION = ("docs/transfer/part1.md", "#### 2.4.1 ")
+# retire (as RETIRED_ROWS does for a retired public name): the reference, §2.4.1, and its archived
+# text, the transfer document, Part I, §2.4.1; the rows T7.2 to T7.12 of the transfer document,
+# Part II, §15.2.
+RULE_SECTIONS = (
+    ("docs/reference/02_architecture.md", "#### 2.4.1 "),
+    ("docs/transfer/part1.md", "#### 2.4.1 "),
+)
 P7_ROWS = ("docs/transfer/part2.md", re.compile(r"^\|\s*T7\.(?:[2-9]|1[0-2])\s*\|"))
 
 # Modules named by an import contract that do not exist yet, each with its reason.
@@ -749,7 +764,7 @@ def _maths_id_problems(identifier: str, *, step2: bool = False) -> list[str]:
 def _skipped_lines(rel: str, lines: list[str]) -> set[int]:
     """The lines that may name what the rule retires: history, and the text of the rule."""
     skip: set[int] = set()
-    log_file, log_heading = DECISION_LOG
+    log_file, log_heading = ARCHIVED_LOG
     if rel == log_file:
         inside = False
         for number, line in enumerate(lines, 1):
@@ -757,11 +772,13 @@ def _skipped_lines(rel: str, lines: list[str]) -> set[int]:
                 inside = bool(log_heading.match(line))
             if inside:
                 skip.add(number)
-    if rel == RULE_SECTION[0]:
+    for section_file, section_heading in RULE_SECTIONS:
+        if rel != section_file:
+            continue
         inside = False
         for number, line in enumerate(lines, 1):
             if line.startswith("#"):
-                inside = line.startswith(RULE_SECTION[1])
+                inside = line.startswith(section_heading)
             if inside:
                 skip.add(number)
     if rel == P7_ROWS[0]:
@@ -1161,7 +1178,7 @@ def evaluate(violations: list[Violation], rows: list[Row]) -> list[str]:
             )
             continue
         failures.append(
-            f"{violation.where}: {violation.rule} (Part I, §2.4.1): {violation.detail}. "
+            f"{violation.where}: {violation.rule} (reference, §2.4.1): {violation.detail}. "
             "Rename it by the rule; the rename needs a row, done, in its own pull request "
             f"in {TABLE}, so that the old name stays out (rule 6)."
         )
@@ -1337,7 +1354,7 @@ def check_messages(root: Path, modules: dict[str, ModuleInfo]) -> list[str]:
                     named.add(name)
             if named:
                 errors.append(
-                    f"{info.rel}:{call.lineno}: rule 11 (Part I, §2.4.1): the message names "
+                    f"{info.rel}:{call.lineno}: rule 11 (reference, §2.4.1): the message names "
                     f"{', '.join(f'`{n}`' for n in sorted(named))}, internal to ESTEL ({MANIFEST} "
                     "does not list it). If only an inconsistency of ESTEL can trigger it, open it "
                     f'with "{INTERNAL_PHRASE} …", what the developer needs; otherwise name the '
@@ -1588,7 +1605,7 @@ def main(argv: list[str] | None = None) -> int:
     if status == 0:
         print(
             f"check_retired_names: OK, none of the {len(RETIRED)} retired names is used, and "
-            "every name follows Part I, §2.4.1 or has its row in the table."
+            "every name follows the reference, §2.4.1 or has its row in the table."
         )
     return status
 
