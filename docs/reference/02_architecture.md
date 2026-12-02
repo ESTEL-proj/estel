@@ -70,7 +70,7 @@ At construction, an operator builds an `STPlan` in NumPy: scale and orientation 
 | 1.0.0 | Python engine only; engine layer and protocol reserved | PyTorch; JAX experimental: every L0 primitive, tested on every PR, selectable with a warning, not covered by the 1.0.0 guarantees; syntheses on JAX later | float32 default, float64 path |
 | Step 2a | Python engine | JAX stable, with its synthesis optimiser ([§10.3](10_later_developments.md#103-the-jax-backend)) | as in 1.0.0 |
 | Step 2b | + Rust engine: the `estel-rust` wheel, built from `rust/` in the same repository; CPU and GPU, with MPI ([§10.4](10_later_developments.md#104-the-rust-engine)) | as in step 2a | Rust engine: float64 default, float32 opt-in |
-| Later | any engine that passes the parity tests | any backend that passes the conformance suite | — |
+| Later | any engine that passes the engine parity tests ([§5.1](05_tests.md#51-test-families)) | any backend that passes the conformance suite | — |
 
 ### 2.3 Object model
 
