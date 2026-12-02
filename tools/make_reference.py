@@ -522,10 +522,13 @@ CASES: dict[str, Case] = {
             "A_cross_matrix": "1.0 MB: a cross_matrix without diagonal on three channels "
             "(OP-30), which the Cartesian references keep (scattering_2d, scattering_1d, "
             "statistics_2d)",
+            # These two texts are stored in the parameters of tests/reference/
+            # scattering_tensor_prod.npz: they keep the citation the file holds, so that the
+            # generator still reproduces the file byte for byte.
             "single_2d": "a single block equals the Cartesian geometry of its block, which has "
-            "its own references (reference, §5.1, Invariances)",
+            "its own references (Part I, §5.1, Invariances)",
             "single_1d": "a single block equals the Cartesian geometry of its block, which has "
-            "its own references (reference, §5.1, Invariances)",
+            "its own references (Part I, §5.1, Invariances)",
         },
         # Without low-pass on F alone: its blocks have different J (2 and 3) and its 1D block 12
         # samples, so the low-pass scale of each block sits at another place of J'.
