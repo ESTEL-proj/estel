@@ -42,9 +42,8 @@ The parity tests against the predecessor library ran in step 1 and retire after 
 
 Calibration, written in [`docs/policy/TOLERANCES.md`](../policy/TOLERANCES.md): run every backend, device and dtype on every reference input; take the largest error observed; multiply it by 10; record the hardware and the date. Explicit tolerances in tests cite this table, which is how review rule C10 allows non-default tolerances.
 
-The calibrated values are those of `tests/tolerances.toml`, and `TOLERANCES.md` gives their measurements. The CPU rows of the reference values are calibrated, with a sub-table for each family that needs its own values; each row says whether it is calibrated (`calibrated`). Three kinds of rows keep their starting values, not calibrated:
+The calibrated values are those of `tests/tolerances.toml`, and `TOLERANCES.md` gives their measurements. The rows of the reference values are calibrated, the CPU rows on Apple silicon and CI, the GPU rows on an NVIDIA A100 with PyTorch, with a sub-table for each family that needs its own values; each row says whether it is calibrated (`calibrated`). Two kinds of rows keep their starting values, not calibrated:
 
-- the GPU rows, until ESTEL runs on a GPU (LF62, or tier 1 of §6.1; transfer document, Part IV, §22, row of 30 November 2026, "The GPU rows of the tolerances");
 - `[rounding.<dtype>]`, read by the tests that compare a computation with a float64 one other than the reference values (the conformance of the backends, the hooks, the operators against the oracle on their own inputs): the calibration measured the reference inputs alone;
 - `[backends.<dtype>]`, PyTorch against JAX, which no test reads yet: each backend is compared with the reference values instead.
 
