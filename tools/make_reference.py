@@ -1,5 +1,5 @@
 """Write the reference values of ESTEL, ``tests/reference/<case>.npz`` and their
-``MANIFEST.sha256`` (Part I, §5.1 to §5.3; Part II, §14.5; task T8.1).
+``MANIFEST.sha256`` (reference, §5.1 to §5.3 and Appendix B.5; task T8.1).
 
 A maintainer runs it, never an agent (``tests/reference/AGENTS.md``): the files it writes are
 protected, and a change of their values needs a bump of ``STATISTICS_REFERENCE``::
@@ -19,10 +19,10 @@ inputs of ``spectrum_2d`` are built with an FFT, whose last bits depend on the p
 must equal the fixture's within ``FFT_ROUNDING`` (``Case.fft_inputs``). The turbulence maps of
 ``statistics_default_2d`` come from a file of STL that ESTEL's repository does not hold: they are
 read from the parity fixture, checked against the SHA-256 the case records (``checked_field``).
-The inputs are stored with the values, since the parity fixtures retire after 1.0.0 (Part I,
+The inputs are stored with the values, since the parity fixtures retire after 1.0.0 (reference,
 §5.1). STL is never imported: a case imports it in ``run()`` only, never called here.
 
-**Values.** The oracle ``estel._spec`` computes every value, in float64, never ESTEL (Part I,
+**Values.** The oracle ``estel._spec`` computes every value, in float64, never ESTEL (reference,
 §4.2). Each configuration names the runs ESTEL's tests repeat (``RUNS``): ``raw``, the statistics
 without normalisation (``norm="none"``); ``self`` and ``ref``, normalised by the target's own
 reference and the second field by it (``norm="self"``, ``"ref"``); the five chains of reductions
@@ -523,9 +523,9 @@ CASES: dict[str, Case] = {
             "(OP-30), which the Cartesian references keep (scattering_2d, scattering_1d, "
             "statistics_2d)",
             "single_2d": "a single block equals the Cartesian geometry of its block, which has "
-            "its own references (Part I, §5.1, Invariances)",
+            "its own references (reference, §5.1, Invariances)",
             "single_1d": "a single block equals the Cartesian geometry of its block, which has "
-            "its own references (Part I, §5.1, Invariances)",
+            "its own references (reference, §5.1, Invariances)",
         },
         # Without low-pass on F alone: its blocks have different J (2 and 3) and its 1D block 12
         # samples, so the low-pass scale of each block sits at another place of J'.

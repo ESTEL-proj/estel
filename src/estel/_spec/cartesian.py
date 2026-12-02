@@ -3,7 +3,7 @@
 ``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather
-than to be fast (Part I, §4.2): float64, NumPy and the standard library only, nothing from the
+than to be fast (reference, §4.2): float64, NumPy and the standard library only, nothing from the
 rest of ``estel``. The loops over scales, orientations, channels and kernel taps are explicit, as
 the formulas are written; only the sums over pixels are NumPy operations. What every geometry
 shares (the means, the moments, the standardisation, the normalisation, the reductions and the
