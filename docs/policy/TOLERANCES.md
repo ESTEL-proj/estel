@@ -130,12 +130,12 @@ The maintainer decided on 2 December 2026 to calibrate the GPU rows before 1.0.0
 
 - NVIDIA A100-SXM4-80GB of the cluster Datarmor (Ifremer), through its JupyterHub; driver 595.71.05, CUDA 13.2, cuDNN 9.26.
 - Python 3.13.16, NumPy 2.5.5, PyTorch 2.15.0+cu132, installed by `pip install -e .`, not from `uv.lock`.
-- Commit a23b254, the head of the pull request that puts the arrays of the statistics on their device (#300, merged as c5dced9), branched from `main` at 12baaf2: float32 runs in IEEE float32, TF32 switched off (#297).
+- Commit a23b254, the head of the pull request that puts the arrays of the statistics on their device (#300), whose tree is that of c5dced9 on `main`: float32 runs in IEEE float32, TF32 switched off (#297).
 - PyTorch only: the JAX backend, experimental, was not measured on a GPU, since no CUDA build of jaxlib was installed.
 - 115 tests (float32 and float64), 1,549 comparisons; every one passed with the starting values.
 - Measured with the starting values of §5.2 in force: float64 `rtol₀ = 1e-9`, `atol₀ = 1e-11`; float32 `rtol₀ = 1e-4`, `atol₀ = 1e-6`.
 - The command above, with `python -m pytest` in place of `uv run --locked pytest`, `ESTEL_TEST_BACKEND=torch` and `-n 4`, where ESTEL's default device is CUDA; run twice.
-- **The runs are not bit-identical on HEALPix.** The two runs give the same share and largest error on every comparison except 47 in float32 and 48 in float64, all of `statistics_healpix` (of its 84 per dtype); the share moves in 44 and 42 of them, by up to 0.012 in float32 (`nan_16` `ref.S3`) and 2.2e-6 in float64 (`nan_16` `iso_angular_scale.vector`). The PyTorch backend's `segment_sum` adds with `index_add`, whose order of additions on CUDA is not fixed. The tables take the larger of the two runs.
+- **The runs are not bit-identical on HEALPix.** The two runs give the same share and largest error on every comparison except 47 in float32 and 48 in float64, all of `statistics_healpix` (of its 84 per dtype); the share moves in 44 and 42 of them, by up to 0.012 in float32 (`nan_16` `ref.S3`) and 2.2e-6 in float64 (`nan_16` `iso_angular_scale.vector`). The PyTorch backend's `segment_sum` adds with `index_add`, whose order of additions on CUDA is not fixed. The tables take the larger of the two runs, and name the run where their maxima differ.
 
 #### `[reference.float64.gpu]`: rtol 3e-13, atol 3e-15, calibrated; `S2` 3e-14, `var` 5e-15, `reference` 2e-14, `standardization` 3e-15
 
@@ -145,10 +145,10 @@ The maintainer decided on 2 December 2026 to calibrate the GPU rows before 1.0.0
 | var | 4.7e-7 | `statistics_healpix` `full_16_cross` `ref.var` (0, 1); \|error\| 4.4e-16, \|reference\| 0.94 | 4.4e-16 | `statistics_2d` `masked_batch_mean` `ref.var` (0, 1) | 5e-15, 5e-17 | 5e-15, 5e-17 (`var`) |
 | S1 | 4.0e-6 | `statistics_default_2d` `seeded` `ref.S1` (1, 0, 2, 2, 3); \|error\| 3.8e-16, \|reference\| 0.086 | 1.8e-15 | `statistics_ps_2d` `periodic_masked` `ref.S1` (0, 1, 1, 2, 2) | 5e-14, 5e-16 | 3e-13, 3e-15 (row) |
 | S2 | 2.11e-6 | `scattering_2d` `periodic` `raw.S2` (1, 0, 1, 2, 0); \|error\| 2.7e-16, \|reference\| 0.12 | 7.1e-15 | `statistics_ps_2d` `periodic_masked` `ref.S2` (0, 1, 1, 2, 2) | 3e-14, 3e-16 | 3e-14, 3e-16 (`S2`) |
-| S3 | 1.6e-5 | `statistics_healpix` `full_16_cross` `angular.S3` (0, 1, 1, 0, 0, 0, 0); \|error\| 2.2e-16, \|reference\| 0.0039 | 7.5e-16 | `statistics_healpix` `nan_16` `angular.S3` (0, 0, 0, 2, 2, 0, 0) | 2e-13, 2e-15 | 3e-13, 3e-15 (row) |
-| S4 | 8.2e-6 | `statistics_healpix` `nan_16` `angular.S4` (0, 0, 0, 1, 2, 2, 0, 0, 1); \|error\| 1.2e-16, \|reference\| 0.0041 | 2.8e-16 | `statistics_healpix` `nan_16` `angular.S4` (0, 0, 0, 2, 2, 2, 0, 0, 0) | 9e-14, 9e-16 | 3e-13, 3e-15 (row) |
+| S3 | 1.6e-5 | `statistics_healpix` `full_16_cross` `angular.S3` (0, 1, 1, 0, 0, 0, 0); \|error\| 2.2e-16, \|reference\| 0.0039 | 7.5e-16 | `statistics_healpix` `nan_16` `angular.S3` (0, 0, 0, 2, 2, 0, 0), run 2 | 2e-13, 2e-15 | 3e-13, 3e-15 (row) |
+| S4 | 8.2e-6 | `statistics_healpix` `nan_16` `angular.S4` (0, 0, 0, 1, 2, 2, 0, 0, 1), run 2; \|error\| 1.2e-16, \|reference\| 0.0041 | 2.8e-16 | `statistics_healpix` `nan_16` `angular.S4` (0, 0, 0, 2, 2, 2, 0, 0, 0), run 2 | 9e-14, 9e-16 | 3e-13, 3e-15 (row) |
 | PS | 3.8e-6 | `spectrum_2d` `rect_wide` `spectrum_pbc_mask.PS` (0, 0, 0, 3); \|error\| 3.6e-15, \|reference\| 0.92 | 3.6e-15 | `spectrum_2d` `rect_wide` `spectrum_pbc_mask.PS` (0, 0, 0, 3) | 4e-14, 4e-16 | 3e-13, 3e-15 (row) |
-| vector | 2.14e-5 | `statistics_healpix` `nan_16` `self.vector` (226,); \|error\| 2.7e-16, \|reference\| 0.0024 | 1.2e-15 | `statistics_ps_2d` `periodic_masked` `self.vector` (1366,) | 3e-13, 3e-15 | 3e-13, 3e-15 (row) |
+| vector | 2.14e-5 | `statistics_healpix` `nan_16` `self.vector` (226,), run 1; \|error\| 2.7e-16, \|reference\| 0.0024 | 1.2e-15 | `statistics_ps_2d` `periodic_masked` `self.vector` (1366,) | 3e-13, 3e-15 | 3e-13, 3e-15 (row) |
 | reference | 1.2e-6 | `spectrum_2d` `open` `reference.sigma_PS` (1, 0, 2); \|error\| 1.6e-15, \|reference\| 1.3 | 2.7e-15 | `spectrum_2d` `rect_tall` `reference.sigma_PS` (0, 1, 0) | 2e-14, 2e-16 | 2e-14, 2e-16 (`reference`) |
 | standardization | 2.0e-7 | `scattering_1d` `standardized` `raw.mean_pre_std` (1, 0); \|error\| 2.8e-17, \|reference\| 0.13 | 1.1e-16 | `scattering_2d` `standardized` `raw.std_pre_std` (1, 0) | 3e-15, 3e-17 | 3e-15, 3e-17 (`standardization`) |
 
