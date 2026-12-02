@@ -8,7 +8,7 @@
 
 - **What ESTEL does.** It computes scattering-transform statistics and provides simple built-in syntheses. Each synthesis function links to a tuning guide (§8.4), from W4 (step 2b). Deeper customisation happens in the user's own code, through the public API, never by changing library defaults.
 - **What ESTEL does not do.** Component separation, inverse problems and other applications live in separate repositories that depend on ESTEL (review rule A8: respect the library boundary). ESTEL gives them what they need — in particular statistics differentiable to second order (§3.2) — as a stable public API.
-- **Real-space wavelets only.** ESTEL uses wavelet kernels in pixel space. Fourier transforms over pixels appear in three places only: the 2D spectrum estimators (`spectra/`, and their oracle `_spec/spectra.py`); the Nyquist prefilter of 2D syntheses (`data/_cartesian.py`, called from `synthesis/_api.py`); and the construction of the 1D and 2D kernels, in NumPy, once, when an operator is built (`wavelets/_banks_cartesian.py`). The `angular_fourier` reduction is a discrete Fourier transform over orientations, not over pixels.
+- **Real-space wavelets only.** ESTEL uses wavelet kernels in pixel space. Fourier transforms over pixels appear in three places only: the 2D spectrum estimators (`spectra/`, and their oracle `_spec/spectra.py`); the Nyquist prefilter of 2D syntheses (`data/_cartesian.py`, called from `synthesis/_api.py`); and the construction of the 1D and 2D kernels, in NumPy, once, when an operator is built (`wavelets/_banks_cartesian.py`, and in the oracle `_spec/cartesian.py`). The `angular_fourier` reduction is a discrete Fourier transform over orientations, not over pixels.
 
 ### 1.2 A library maintained by agents
 
