@@ -325,15 +325,15 @@ def check_against_oracle(
     used: dict[str, float | None] = {}
     for name, expected in oracle.expected.items():
         scale = oracle.mean_scale if name == "mean" else None
+        label = (
+            f"case {case.name!r}: ESTEL's {name} differs from the oracle's (estel._spec, "
+            "float64) on the same inputs"
+        )
         try:
-            used[name] = compare(compared[name], expected, dtype, scale)
+            used[name] = compare(compared[name], expected, dtype, label, scale)
         except AssertionError as error:
-            raise BenchError(
-                f"case {case.name!r}: ESTEL's {name} differs from the oracle's (estel._spec, "
-                f"float64) on the same inputs: {error}. The times of this run measure a wrong "
-                "computation: fix the change so that ESTEL computes what docs/maths.md and "
-                "estel._spec describe (AGENTS.md, rule 4)."
-            ) from None
+            # The message ends with what to do next (bench._oracle.WRONG).
+            raise BenchError(str(error)) from None
     return {
         "statistics": f"equal to the oracle's within [rounding.{dtype}] of tests/tolerances.toml",
         "gradient": "finite at every pixel",

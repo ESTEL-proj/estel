@@ -138,9 +138,10 @@ each relative to the largest value of `main`, and recorded with the run (`check_
 **Against the oracle, in place of `main`** (`BENCH_CHECK=oracle`), for a change that alters
 values: it updates `docs/maths.md` and the oracle `estel._spec` in the same pull request
 (AGENTS.md, rule 4), and differs from `main` by design. The oracle computes the statistics of the
-same inputs in float64, as it computes the reference values (`_oracle` of
+same inputs in float64, as it computes the reference values (`raw_statistics` of
 [`tools/make_reference.py`](../tools/make_reference.py)), and each ESTEL run of the working tree
-is compared with them on normalised coefficients ([`_oracle.py`](_oracle.py)): both divided by
+is compared with them on normalised coefficients ([`_oracle.py`](_oracle.py)), as the reference
+tests compare ([`tests/reference/_compare.py`](../tests/reference/_compare.py)): both divided by
 the reference of M-NORM of the oracle's statistics, same shape, NaN at the same positions, and
 |actual − expected| ≤ atol × max |expected| + rtol |expected| with the row `[rounding.<dtype>]`
 of [`tests/tolerances.toml`](../tests/tolerances.toml), `mean`'s atol relative to the largest

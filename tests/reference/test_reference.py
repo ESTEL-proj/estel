@@ -9,6 +9,8 @@ on its stored inputs and with its stored parameters, repeats the runs it names, 
 every value with ``assert_reference``: same shape, NaN at the same positions, and elsewhere
 ``|actual - expected| <= atol + rtol |expected|`` (complex moduli), with the tolerances of
 ``tests/tolerances.toml`` for the run's dtype, the device class and the family (Part I, §5.2).
+The comparison itself is ``assert_within`` of ``tests/reference/_compare.py``, which the
+benchmark's check against the oracle applies too, with its own row (``bench/_oracle.py``).
 
 The comparison is on normalised coefficients (§5.2): ESTEL's statistics without normalisation
 (the runs ``raw``, ``raw_ref`` and ``spectrum_<method>``) are divided by the stored reference
@@ -83,6 +85,7 @@ from make_reference import (
     stored_values,
 )
 from tests._tolerances import reference_tolerance
+from tests.reference._compare import Tolerance, assert_within
 
 DIRECTORY = Path(__file__).resolve().parent
 GEOMETRIES: dict[str, type[Data]] = {"2d": Data2D, "1d": Data1D}
@@ -327,52 +330,35 @@ def _device() -> str:
     return "cpu" if str(_registry.default_device()).split(":")[0] == "cpu" else "gpu"
 
 
-def _errors(
+def _record_errors(
     label: str,
     family: str,
     dtype: str,
-    error: NDArray[Any],
-    want: NDArray[Any],
-    allowed: NDArray[Any],
-    where: NDArray[Any],
-    tolerance: tuple[float, float],
-) -> dict[str, Any] | None:
-    """The largest errors of one comparison, each with its index in the compared array
-    (``where``, the indices of ``error``): the share of the tolerance ``error / allowed`` (the
-    measure of the calibration, ``docs/policy/TOLERANCES.md``), the absolute and the relative
-    error. Appended to ``ESTEL_REFERENCE_ERRORS`` as one JSON line, if it is set."""
-    if not error.size:
-        return None
-    magnitude = np.abs(want)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        relative = np.where(magnitude > 0, error / magnitude, 0.0)
-    share = error / np.maximum(allowed, 1e-300)
-    at = {
-        "used": int(np.argmax(share)),
-        "abs": int(np.argmax(error)),
-        "rel": int(np.argmax(relative)),
-    }
+    tolerance: Tolerance,
+    largest: dict[str, Any],
+    found: list[dict[str, Any]] | None,
+) -> None:
+    """Record the largest errors of one comparison (``largest``, from
+    ``tests/reference/_compare.py``: the share of the tolerance used, the measure of the
+    calibration, ``docs/policy/TOLERANCES.md``, and the absolute and relative errors, each with
+    its index) with the comparison, its row and the run: appended to ``found``, if given, and to
+    ``ESTEL_REFERENCE_ERRORS`` as one JSON line, if it is set."""
     record: dict[str, Any] = {
         "comparison": label,
         "family": family,
         "dtype": dtype,
         "backend": _registry.current_backend().name,
         "device": _device(),
-        "rtol": tolerance[0],
-        "atol": tolerance[1],
-        "used": float(share[at["used"]]),
-        "used_error": float(error[at["used"]]),
-        "used_reference": float(magnitude[at["used"]]),
-        "max_abs": float(error[at["abs"]]),
-        "max_rel": float(relative[at["rel"]]),
+        "rtol": tolerance.rtol,
+        "atol": tolerance.atol,
+        **largest,
     }
-    for name, k in at.items():
-        record[f"{name}_at"] = [int(i) for i in where[k]]
     target = os.environ.get("ESTEL_REFERENCE_ERRORS")
     if target:
         with open(target, "a") as stream:
             stream.write(json.dumps(record) + "\n")
-    return record
+    if found is not None:
+        found.append(record)
 
 
 def assert_reference(
@@ -385,38 +371,21 @@ def assert_reference(
 ) -> None:
     """Assert that ``actual`` equals the reference ``expected`` within the tolerances of
     ``tests/tolerances.toml`` for ``dtype``, the device class of the run and ``family``: same
-    shape, NaN at the same positions, ``|actual - expected| <= atol + rtol |expected|``. The
-    largest errors of the comparison (``_errors``) are appended to ``found``, pass or fail."""
+    shape, NaN at the same positions, ``|actual - expected| <= atol + rtol |expected|``
+    (``assert_within`` of ``tests/reference/_compare.py``). The largest errors of the
+    comparison are recorded (``_record_errors``), pass or fail."""
     device = _device()
     rtol, atol = reference_tolerance(dtype, device, family)
-    if actual.shape != expected.shape:
-        raise AssertionError(
-            f"{label}: shape {actual.shape}, the reference's is {expected.shape}. {REPORT}"
-        )
-    nan_actual, nan_expected = np.isnan(actual), np.isnan(expected)
-    if not np.array_equal(nan_actual, nan_expected):
-        positions = np.argwhere(nan_actual != nan_expected)
-        raise AssertionError(
-            f"{label}: NaN positions differ from the reference's at {len(positions)} indices, "
-            f"first {[tuple(int(i) for i in q) for q in positions[:5]]}. {REPORT}"
-        )
-    valid = ~nan_expected
-    got, want = actual[valid], expected[valid]
-    error = np.abs(got.astype(np.complex128) - want)
-    allowed = atol + rtol * np.abs(want)
-    errors = _errors(label, family, dtype, error, want, allowed, np.argwhere(valid), (rtol, atol))
-    if errors is not None and found is not None:
-        found.append(errors)
-    failing = ~(error <= allowed)
-    if failing.any():
-        worst = int(np.argmax(np.where(failing, error / np.maximum(allowed, 1e-300), -1.0)))
-        index = tuple(int(i) for i in np.argwhere(valid)[worst])
-        raise AssertionError(
-            f"{label}: {int(failing.sum())} of {int(valid.sum())} coefficients differ from the "
-            f"reference beyond atol {atol:g} + rtol {rtol:g} x |reference| ({dtype}, {device}). "
-            f"Worst at {index}: ESTEL {actual[index]}, reference {expected[index]}, "
-            f"difference {error[worst]:.3g}, allowed {allowed[worst]:.3g}. {REPORT}"
-        )
+    tolerance = Tolerance(rtol, atol, f"{dtype}, {device}")
+    assert_within(
+        actual,
+        expected,
+        tolerance,
+        label,
+        against="reference",
+        then=REPORT,
+        record=lambda largest: _record_errors(label, family, dtype, tolerance, largest, found),
+    )
 
 
 def _family(key: str) -> str:
