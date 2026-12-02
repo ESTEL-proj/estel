@@ -336,12 +336,12 @@ def _record_errors(
     dtype: str,
     tolerance: Tolerance,
     largest: dict[str, Any],
-    found: list[dict[str, Any]] | None,
+    records: list[dict[str, Any]] | None,
 ) -> None:
     """Record the largest errors of one comparison (``largest``, from
     ``tests/reference/_compare.py``: the share of the tolerance used, the measure of the
     calibration, ``docs/policy/TOLERANCES.md``, and the absolute and relative errors, each with
-    its index) with the comparison, its row and the run: appended to ``found``, if given, and to
+    its index) with the comparison, its row and the run: appended to ``records``, if given, and to
     ``ESTEL_REFERENCE_ERRORS`` as one JSON line, if it is set."""
     record: dict[str, Any] = {
         "comparison": label,
@@ -357,8 +357,8 @@ def _record_errors(
     if target:
         with open(target, "a") as stream:
             stream.write(json.dumps(record) + "\n")
-    if found is not None:
-        found.append(record)
+    if records is not None:
+        records.append(record)
 
 
 def assert_reference(
@@ -367,7 +367,7 @@ def assert_reference(
     label: str,
     family: str,
     dtype: str,
-    found: list[dict[str, Any]] | None = None,
+    records: list[dict[str, Any]] | None = None,
 ) -> None:
     """Assert that ``actual`` equals the reference ``expected`` within the tolerances of
     ``tests/tolerances.toml`` for ``dtype``, the device class of the run and ``family``: same
@@ -384,7 +384,7 @@ def assert_reference(
         label,
         against="reference",
         then=REPORT,
-        record=lambda largest: _record_errors(label, family, dtype, tolerance, largest, found),
+        record=lambda largest: _record_errors(label, family, dtype, tolerance, largest, records),
     )
 
 
@@ -401,7 +401,7 @@ def test_values_equal_the_reference(
     """ESTEL's values and reference of one configuration equal the stored ones. The largest
     errors of its comparisons go to the report, for the summary of the full tier
     (``tests/conftest.py``, ``_ReferenceErrors``)."""
-    _compare(case, config, dtype, record_property)
+    _compare_case(case, config, dtype, record_property)
 
 
 @pytest.mark.parametrize(("case", "config", "dtype"), _float64_params())
@@ -414,16 +414,16 @@ def test_values_equal_the_reference_in_float64(
     mean, which float32 cannot hold to its tolerance (Part II, §14.3 sets parity in float64;
     decision of the maintainer, 1 December 2026). The test parametrises ``dtype`` itself, which
     ``tests/conftest.py`` then leaves as it is, as the parity test of the case does."""
-    _compare(case, config, dtype, record_property)
+    _compare_case(case, config, dtype, record_property)
 
 
-def _compare(
+def _compare_case(
     case: str, config: str, dtype: DType, record_property: Callable[[str, object], None]
 ) -> None:
     """Run ESTEL on one configuration and compare its values and reference with the stored
     ones, recording the largest errors of each comparison."""
-    found: list[dict[str, Any]] = []
-    record_property("reference_errors", found)
+    records: list[dict[str, Any]] = []
+    record_property("reference_errors", records)
     arrays = _load(_directory(), case)
     parameters = parameters_of(arrays)["configs"][config]
     stored = stored_reference(arrays, config)
@@ -433,7 +433,7 @@ def _compare(
     assert sorted(reference) == sorted(stored), f"{case} {config}: the references differ."
     for key in sorted(expected):
         label = f"{case} {config} {key}"
-        assert_reference(values[key], expected[key], label, _family(key), dtype, found)
+        assert_reference(values[key], expected[key], label, _family(key), dtype, records)
     for key in sorted(stored):
         label = f"{case} {config} reference.{key}"
-        assert_reference(reference[key], stored[key], label, "reference", dtype, found)
+        assert_reference(reference[key], stored[key], label, "reference", dtype, records)

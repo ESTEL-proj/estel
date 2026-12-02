@@ -7,13 +7,12 @@ positions, and elsewhere ``|actual - expected| <= atol x scale + rtol |expected|
 moduli, with the row of ``tests/tolerances.toml`` its caller gives (:class:`Tolerance`): the
 reference tests their row ``[reference.<dtype>.<device>]`` and family, ``atol`` absolute; the
 benchmark ``[rounding.<dtype>]``, ``atol`` relative to a scale it chooses. A failure names the
-coefficient that fails the worst and ends with what the caller says to do next. It returns the
-largest errors of the comparison, pass or fail handed first to ``record`` when the caller gives
-one: the largest share of the tolerance used, ``|actual - expected| / (atol x scale + rtol
-|expected|)`` (1 is the tolerance; the measure of the calibration, ``docs/policy/
-TOLERANCES.md``), and the largest absolute and relative errors, each with its index. It writes
-no file: the reference tests write the calibration file (``ESTEL_REFERENCE_ERRORS``)
-themselves, through ``record``.
+coefficient that fails the worst and ends with what the caller says to do next. It hands the
+largest errors to ``record``, pass or fail, before raising, and returns them on success: the
+largest share of the tolerance used, ``|actual - expected| / (atol x scale + rtol |expected|)``
+(1 is the tolerance; the measure of the calibration, ``docs/policy/TOLERANCES.md``), and the
+largest absolute and relative errors, each with its index. It writes no file: the reference
+tests write the calibration file (``ESTEL_REFERENCE_ERRORS``) themselves, through ``record``.
 
 NumPy and the standard library only: the benchmark imports it without the backends.
 """
