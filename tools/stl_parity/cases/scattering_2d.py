@@ -1,5 +1,5 @@
-"""Parity case: the vanilla scattering statistics of STL `master` on 2D data (transfer document,
-Part II, §14.2; task T2.4, issue #16; maths.md M-MOM, M-W1, M-S1 to M-S4, M-CHAN, OP-26, OP-27).
+"""Parity case: the vanilla scattering statistics of STL `master` on 2D data (Part II, §14.2;
+task T2.4, issue #16; maths.md M-MOM, M-W1, M-S1 to M-S4, M-CHAN, OP-26, OP-27).
 
 Runs STL's scattering operator (``ST_Operator.apply``) without normalisation and without
 spectrum (``norm="vanilla"``, ``compute_PS=False``) on seeded fields, and stores, for each
@@ -11,14 +11,14 @@ configuration ``<config>``:
   ``S3``, ``S4`` (STL's full grids, complex128, NaN where STL computes no coefficient);
 * with ``standardize``, ``<config>_mean_pre_std`` and ``<config>_std_pre_std``, ``(Nb, Nc)``.
 
-The configurations cover the cells of transfer document, Part II, §14.4 that T2.4 owns: periodic and
-open borders (the open one reduces a border too large for the coarsest level, OP-13), a mask of
-missing values shared by every batch element and channel (OP-26), periodic and open, where STL fills
-the invalid pixels of its downsamplings with NaN and ESTEL uses weights (OP-27), two channels with
-every pair, a custom ``compute_cross_matrix`` where channel 1 has no auto statistics (OP-30),
-standardised data (M-MOM), and the deep open configuration of ``empty_means_2d``, where some S3 and
-S4 means have no valid pixel and STL's coefficients are NaN (M-MEAN, OP-3). The mask is passed to
-STL explicitly (``mask_full_res``), since STL reads it from the NaN only for a single map. L and the
+The configurations cover the cells of §14.4 that T2.4 owns: periodic and open borders (the open
+one reduces a border too large for the coarsest level, OP-13), a mask of missing values shared by
+every batch element and channel (OP-26), periodic and open, where STL fills the invalid pixels of
+its downsamplings with NaN and ESTEL uses weights (OP-27), two channels with every pair, a
+custom ``compute_cross_matrix`` where channel 1 has no auto statistics (OP-30), standardised
+data (M-MOM), and the deep open configuration of ``empty_means_2d``, where some S3 and S4 means
+have no valid pixel and STL's coefficients are NaN (M-MEAN, OP-3). The mask is passed to STL
+explicitly (``mask_full_res``), since STL reads it from the NaN only for a single map. L and the
 threshold are STL's defaults at `8eaf769`, written explicitly.
 
 Runs in the parity container, with the interpreter of the `master` environment, through

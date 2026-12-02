@@ -1,5 +1,4 @@
-"""Parity case: the 1D bump-steerable kernels of STL `2D+1D` (transfer document, Part II, §14.2;
-task T2.2, issue #14).
+"""Parity case: the 1D bump-steerable kernels of STL `2D+1D` (Part II, §14.2; task T2.2, issue #14).
 
 STL's 1D kernel operator (`WaveletOperator1Dkernel_torch`, built by
 `STL_1D_Kernel_Torch.get_wavelet_op`) convolves with L complex kernels of K taps. It builds them

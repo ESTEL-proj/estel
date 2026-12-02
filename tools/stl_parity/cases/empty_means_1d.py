@@ -1,5 +1,5 @@
 """Parity case: the NaN coefficients of STL `2D+1D`'s statistics where a mean has no valid sample
-(transfer document, Part II, §14.2; task T2.3, issue #15; maths.md M-MEAN, OP-3).
+(Part II, §14.2; task T2.3, issue #15; maths.md M-MEAN, OP-3).
 
 With missing values, the masks of the scattering layers grow by the wavelet footprint at each
 layer and the border crop grows with depth (M-MASK, M-BORDER), so some means of the coarsest

@@ -1,5 +1,5 @@
-"""Parity case: the static masks and reweighting maps of STL `2D+1D` for 1D data (transfer document,
-Part II, §14.2; task T2.1, issue #13).
+"""Parity case: the static masks and reweighting maps of STL `2D+1D` for 1D data (Part II,
+§14.2; task T2.1, issue #13).
 
 The 1D kernel operator of `2D+1D` (`WaveletOperator1Dkernel_torch`) inherits the construction
 of the static maps of maths.md M-DOWN-MASK and M-MASK from the dimension-generic 2D class of

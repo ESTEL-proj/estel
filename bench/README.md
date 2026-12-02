@@ -130,8 +130,8 @@ The native run is compared with the ESTEL of `main`, measured just before it on 
 vector, same shape, NaN at the same positions, values within the float32 parity tolerances of
 transfer document, Part II, §14.3 (`assert_parity` of
 [`tests/parity/_compare.py`](../tests/parity/_compare.py)); and the gradient of the loss within
-max |g − g_main| ≤ 1e-4 × max |g_main|, every value finite. An optimisation of step 1 changes no value
-beyond the parity tolerance (reference, §3.1, rule 8), and until the 2D syntheses exist (T6.1) this
+max |g − g_main| ≤ 1e-4 × max |g_main|, every value finite. An optimisation of step 1 changes
+no value beyond the parity tolerance (reference, §3.1, rule 8), and until the 2D syntheses exist (T6.1) this
 comparison is what validates its gradients. `main` itself is checked by CI, whose reference tests
 compare it with the oracle. The measured differences are printed, each relative to the largest value
 of `main`, and recorded with the run (`check_main`).

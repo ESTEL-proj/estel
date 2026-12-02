@@ -1,5 +1,5 @@
-"""The settings of STL `HealpixUpdate` shared by the HEALPix parity cases (transfer document, Part
-II, §14.2; task T5.3, issue #164, decision 1; maths.md OP-45, OP-46).
+"""The settings of STL `HealpixUpdate` shared by the HEALPix parity cases (Part II, §14.2; task
+T5.3, issue #164, decision 1; maths.md OP-45, OP-46).
 
 Not a case: `make_fixtures.py` skips the files of `cases/` whose name starts with ``_``. The
 HEALPix cases import it by its path, since a case is itself imported by its path and not as a

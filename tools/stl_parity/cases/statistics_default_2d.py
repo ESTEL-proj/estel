@@ -1,6 +1,6 @@
-"""Parity case: ESTEL's default call on 2D data, computed by STL `master` (transfer document,
-Part II, §14.2, §14.4; reference, Appendix B.5; task T8.1; maths.md M-DEF, M-STD, M-ORDER, M-CHAN,
-M-PS-2D, M-NORM, M-RED-ISO, M-RED-ANG, M-RED-SCALE, M-FLAT; OP-30, OP-37, OP-94, OP-120).
+"""Parity case: ESTEL's default call on 2D data, computed by STL `master` (Part II, §14.2, §14.4,
+§14.5; task T8.1; maths.md M-DEF, M-STD, M-ORDER, M-CHAN, M-PS-2D, M-NORM, M-RED-ISO,
+M-RED-ANG, M-RED-SCALE, M-FLAT; OP-30, OP-37, OP-94, OP-120).
 
 The other 2D cases compare ESTEL with STL at STL's defaults, ``standardize=False`` among them,
 and no partial ``compute_cross_matrix`` of theirs keeps every diagonal entry. ESTEL's default call,
@@ -85,8 +85,8 @@ of the two averaged maps (``PARAMETERS["turbulence_file"]``), and fails on any o
 file is read from the checkout of the `master` environment of the parity container,
 ``/opt/stl/master`` (tools/stl_parity/Dockerfile); the fixture stores the two averaged maps, as
 every fixture stores its inputs. Their redistribution in ESTEL's repository needs no other
-agreement, since STL's authors are ESTEL's (the maintainer, 1 December 2026; transfer document, Part
-IV, §22, row of 30 November 2026, "The licence of the code ported from STL").
+agreement, since STL's authors are ESTEL's (the maintainer, 1 December 2026; Part IV, §22, row of
+30 November 2026, "The licence of the code ported from STL").
 
 Runs in the parity container, with the interpreter of the `master` environment, through
 `make parity-fixtures CASES=statistics_default_2d` (tools/stl_parity/make_fixtures.py). It imports

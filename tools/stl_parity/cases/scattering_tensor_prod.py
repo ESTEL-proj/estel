@@ -1,7 +1,7 @@
-"""Parity case: the vanilla scattering statistics of STL `2D+1D` on tensor products (transfer
-document, Part II, §14.2, §14.4; task T3.4, issue #127, decisions of the maintainer, second version;
-maths.md M-DATA-TENSORPROD, M-W1-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-S-TENSORPROD,
-M-BORDER-TENSORPROD, OP-30, OP-42, OP-43, OP-81, OP-82).
+"""Parity case: the vanilla scattering statistics of STL `2D+1D` on tensor products (Part II,
+§14.2, §14.4; task T3.4, issue #127, decisions of the maintainer, second version; maths.md
+M-DATA-TENSORPROD, M-W1-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-S-TENSORPROD, M-BORDER-TENSORPROD,
+OP-30, OP-42, OP-43, OP-81, OP-82).
 
 Runs STL's tensor-product scattering operator (``ST_Operator_TensorProd.apply``) without
 normalisation and without spectrum (``norm="vanilla"``, ``compute_PS=False``) on seeded fields.

@@ -23,7 +23,7 @@ Blocks 3 to 5 are ported from ``TorchGeometry`` of STL `HealpixUpdate` ``90eb1a9
 ``centres_lonlat``, ``_haversine``, ``smooth_decimation_csr``), which reproduces in vectorised
 code the tables of healpix-analyse ``aac5e26`` (``HealPixConv``, ``HealPixDown``) on the
 sphere. Blocks 1 and 2, which ``TorchGeometry`` transcribes from HEALPix C++ (GPL-2), were
-rewritten from the published sources above, not ported (reference, §1.5 and §11, F23).
+rewritten from the published sources above, not ported (reference, §1.5 and §11.2, F23).
 
 The stencils are built by batches of output pixels (:data:`_STENCIL_BATCH`; task T5.7), as
 the candidate search of the decimation is (:data:`_CONE_CHUNK`). Not ported: the cast of the

@@ -1,6 +1,6 @@
-"""Parity case: the normalised and reduced statistics of STL `2D+1D` on 1D data (transfer document,
-Part II, §14.2; task T2.5, issue #17; maths.md M-NORM, M-RED-ISO, M-RED-ANG, M-RED-SCALE, M-FLAT,
-OP-3, OP-30, OP-37).
+"""Parity case: the normalised and reduced statistics of STL `2D+1D` on 1D data (Part II, §14.2;
+task T2.5, issue #17; maths.md M-NORM, M-RED-ISO, M-RED-ANG, M-RED-SCALE, M-FLAT, OP-3, OP-30,
+OP-37).
 
 For each configuration ``<config>``, runs STL's scattering operator (``ST_Operator.apply``)
 without spectrum (``compute_PS=False``):
@@ -26,12 +26,12 @@ It stores, for each configuration:
   ``iso_angular`` (S3, S4), ``iso_scale`` (S3, S4) and ``iso_angular_scale`` (S3, S4);
 * ``<config>_vector`` and ``<config>_vector_reduced``: the flat real vectors.
 
-The configurations cover the cells of transfer document, Part II, §14.4 that T2.5 owns: periodic and
-open data, a mask of missing values, two channels with every pair, L = 2 (the analytic wavelet and
-its conjugate), ``norm_batch_mean`` False (STL's default) and True, a channel without auto
-statistics whose cross statistics become NaN after normalisation (OP-30), and the deep open
-configuration of ``empty_means_1d``, where some means have no valid sample (OP-3). The fields are
-built as in ``scattering_1d``, with other seeds.
+The configurations cover the cells of §14.4 that T2.5 owns: periodic and open data, a mask of
+missing values, two channels with every pair, L = 2 (the analytic wavelet and its conjugate),
+``norm_batch_mean`` False (STL's default) and True, a channel without auto statistics whose cross
+statistics become NaN after normalisation (OP-30), and the deep open configuration of
+``empty_means_1d``, where some means have no valid sample (OP-3). The fields are built as in
+``scattering_1d``, with other seeds.
 
 Runs in the parity container, with the interpreter of the `2D+1D` environment, through
 `make parity-fixtures` (tools/stl_parity/make_fixtures.py). It imports STL, never `estel`.

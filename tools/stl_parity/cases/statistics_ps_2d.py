@@ -1,6 +1,6 @@
 """Parity case: the scattering statistics of STL `master` with the power spectrum, on 2D data
-(transfer document, Part II, §14.2, §14.4; task T4.3, issue #150; maths.md M-PS-2D, M-ORDER, M-NORM,
-M-FLAT, OP-30, OP-37).
+(Part II, §14.2, §14.4; task T4.3, issue #150; maths.md M-PS-2D, M-ORDER, M-NORM, M-FLAT,
+OP-30, OP-37).
 
 For each configuration ``<config>``, runs STL's scattering operator (``ST_Operator.apply``) with
 the spectrum (``compute_PS=True``, STL's default), as ``statistics_2d`` does without it:
@@ -44,12 +44,12 @@ It stores, for each configuration:
   vectors, PS last (M-FLAT). The spectrum changes no other family (M-ORDER), but the fields are
   not those of ``statistics_2d``: S1 to S4 here are this case's own.
 
-The configurations cover the cells of transfer document, Part II, §14.4 that T4.3 owns for the
-statistics: one and two channels, ``norm_batch_mean`` False (STL's default) and True, the default J
-and an explicit J smaller than the default (J = 2 on 32 x 32, where the default is 3: J_PS = 2 and 4
-bins instead of 6), periodic and open data, with and without a mask of missing values (so each of
-the four estimators), the options of the spectrum forwarded by the operator, and a channel without
-auto statistics, whose spectrum reference is NaN, so that its cross spectrum becomes NaN after
+The configurations cover the cells of §14.4 that T4.3 owns for the statistics: one and two
+channels, ``norm_batch_mean`` False (STL's default) and True, the default J and an explicit J
+smaller than the default (J = 2 on 32 x 32, where the default is 3: J_PS = 2 and 4 bins instead of
+6), periodic and open data, with and without a mask of missing values (so each of the four
+estimators), the options of the spectrum forwarded by the operator, and a channel without auto
+statistics, whose spectrum reference is NaN, so that its cross spectrum becomes NaN after
 normalisation (OP-30). The fields are built as in ``statistics_2d``, with other seeds.
 
 Runs in the parity container, with the interpreter of the `master` environment, through

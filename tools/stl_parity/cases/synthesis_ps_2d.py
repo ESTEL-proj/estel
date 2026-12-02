@@ -1,6 +1,6 @@
 """Parity case: the first iterations of a periodic synthesis of STL `master` with the power
-spectrum in the loss (transfer document, Part II, §14.2, §14.3; task T4.3, issue #150, for T4.5;
-maths.md section 5, M-SYN-OPS, M-PS-2D).
+spectrum in the loss (Part II, §14.2, §14.3; task T4.3, issue #150, for T4.5; maths.md section 5,
+M-SYN-OPS, M-PS-2D).
 
 The case of ``synthesis_2d`` (T6.1), with the spectrum: the same 64 x 64 periodic target, one
 channel, float64, the same seed and settings. Where ``synthesis_2d`` calls the mid-level

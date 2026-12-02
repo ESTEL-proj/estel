@@ -1,5 +1,4 @@
-"""Parity case: the 2D bump-steerable kernels of STL `master` (transfer document, Part II, §14.2;
-task T0.8).
+"""Parity case: the 2D bump-steerable kernels of STL `master` (Part II, §14.2; task T0.8).
 
 STL's 2D kernel operator (`WaveletOperator2Dkernel_torch`, built by
 `STL_2D_Kernel_Torch.get_wavelet_op`) convolves in pixel space with L oriented complex kernels of

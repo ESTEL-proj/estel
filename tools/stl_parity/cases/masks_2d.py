@@ -1,5 +1,5 @@
-"""Parity case: the static masks and reweighting maps of STL `master` for 2D data (transfer
-document, Part II, §14.2; task T2.1, issue #13).
+"""Parity case: the static masks and reweighting maps of STL `master` for 2D data (Part II,
+§14.2; task T2.1, issue #13).
 
 When the data have missing values, STL's 2D kernel operator (`WaveletOperator2Dkernel_torch`)
 builds, once and for both padding modes, the static maps of maths.md M-DOWN-MASK and M-MASK
