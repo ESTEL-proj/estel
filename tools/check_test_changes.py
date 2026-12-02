@@ -1,7 +1,7 @@
-"""The guards of Part I, §5.3: a pull request may not lower the number of tests, nor add a
+"""The guards of the reference, §5.3: a pull request may not lower the number of tests, nor add a
 ``skip`` or an ``xfail``, unless it has the label ``test-change``.
 
-These are the usual ways an agent "fixes" a red test (risk F2, Part IV, §21; golden rule 2).
+These are the usual ways an agent "fixes" a red test (risk F2 (reference, §11.1); golden rule 2).
 Two checks, against the merge base of ``--base`` and ``HEAD``:
 
 * **The number of tests.** The tests of the full tier are collected (``pytest --collect-only``)
@@ -65,7 +65,7 @@ ADVICE = (
     "Never delete, skip or xfail a test to make CI pass (AGENTS.md, golden rule 2): fix the "
     "code or the test. If the change is intended (a test of removed code, a merge of "
     "duplicates, a test that only one backend can run), say why in the PR description and ask "
-    f"a maintainer for the label `{LABEL}` (Part I, §5.3)."
+    f"a maintainer for the label `{LABEL}` (reference, §5.3)."
 )
 
 

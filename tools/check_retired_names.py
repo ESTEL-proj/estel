@@ -1,18 +1,20 @@
-"""Check the names of ESTEL: retired public names, and the rule of names (Part I, §2.4.1).
+"""Check the names of ESTEL: retired public names, and the rule of names (reference, §2.4.1).
 
 Two checks, one tool. It reads text and ASTs only, on the files git tracks; it never imports
 estel.
 
-**Retired public names** (Part IV, §22, R-A12; ``RETIRED`` below). A retired name must not
-appear in the specification (``docs/transfer/``, ``docs/maths.md``, ``docs/maths_step2.md``),
-in ``AGENTS.md`` (its mirrors are generated from it), or in the docstrings of the public names
-(``api/manifest.json``, read as ``tools/api_manifest.py`` does). A name matches as a whole
-identifier, also with escaped underscores (``angular\\_ft``). Allowed: Part IV, §22 (history);
-the **Source** lines of ``docs/maths.md``; in ``docs/`` only, a name attributed to STL (the
-backticked names right after "STL's") and the phrase "vanilla ScatCov"; for a name in
-``RETIRED_ROWS``, the rows of Part II, §15.2 of the tasks that created and removed it.
+**Retired public names** (transfer document, Part IV, §22, row R-A12; ``RETIRED`` below). A
+retired name must not appear in the specification (``docs/reference/``, the archived
+``docs/transfer/``, ``docs/maths.md``, ``docs/maths_step2.md``), in ``AGENTS.md`` (its mirrors
+are generated from it), or in the docstrings of the public names (``api/manifest.json``, read as
+``tools/api_manifest.py`` does). A name matches as a whole identifier, also with escaped
+underscores (``angular\\_ft``). Allowed: the archived decision log (transfer document, Part
+IV, §22: history); the **Source** lines of ``docs/maths.md``; in ``docs/`` only, a name
+attributed to STL (the backticked names right after "STL's") and the phrase "vanilla ScatCov";
+for a name in ``RETIRED_ROWS``, the rows of the transfer document, Part II, §15.2 of the tasks
+that created and removed it.
 
-**The rule of names** (Part I, §2.4.1; phase P7). The tool decides:
+**The rule of names** (reference, §2.4.1; phase P7). The tool decides:
 
 * rules 1 and 2 on every definition of ``src/estel/`` (the oracle included), ``tests/``,
   ``tools/`` and ``bench/`` (classes, functions, methods, module-level names, fields) and on
@@ -84,7 +86,8 @@ TABLE = "tools/renamed_names.toml"
 
 # The public names retired by a renaming task, each with the name that replaces it, in one
 # place. A renaming task adds the names it retires here, with its news fragment
-# (changes/76.major.md for the first ones: R-A02 to R-A11 and R-S08 of Part IV, §22).
+# (changes/76.major.md for the first ones: R-A02 to R-A11 and R-S08 of the transfer document,
+# Part IV, §22).
 RETIRED: dict[str, str] = {
     "vanilla": 'norm="none"',
     "store_ref": 'norm="self"',
@@ -100,8 +103,9 @@ RETIRED: dict[str, str] = {
     "SpectrumOperator": "STOperator(data, J, compute_PS=True)",
 }
 
-# The rows of Part II, §15.2 that may name a retired name: those of the tasks that created and
-# removed it, which record what was done with the names of the time.
+# The rows of the transfer document, Part II, §15.2 (archived) that may name a retired name:
+# those of the tasks that created and removed it, which record what was done with the names of the
+# time.
 RETIRED_ROWS: dict[str, tuple[str, ...]] = {"SpectrumOperator": ("T4.1", "T4.6")}
 
 # Phrases of docs/ that attribute a retired name to STL. "vanilla ScatCov" (STL's name for
@@ -110,8 +114,9 @@ RETIRED_ROWS: dict[str, tuple[str, ...]] = {"SpectrumOperator": ("T4.1", "T4.6")
 ATTRIBUTED_PHRASES = ("vanilla ScatCov",)
 
 SPEC_FILES = ("docs/maths.md", "docs/maths_step2.md", "AGENTS.md")
-SPEC_DIRS = ("docs/transfer",)
-DECISION_LOG = ("docs/transfer/part4.md", re.compile(r"^## 22\.\s"))
+SPEC_DIRS = ("docs/transfer", "docs/reference")
+# The archived decision log: the part of its file under its heading (history).
+ARCHIVED_LOG = ("docs/transfer/part4.md", re.compile(r"^## 22\.\s"))
 WORK_BREAKDOWN = "docs/transfer/part2.md"
 SOURCE_LINE = re.compile(r"^\s*[-*]?\s*\*\*Source:?\*\*")
 TASK_ROW = re.compile(r"^\|\s*(T\d+\.\d+)\s*\|")
@@ -154,7 +159,7 @@ def _allowed_spans(line: str) -> list[tuple[int, int]]:
 
 def check_markdown(path: Path, rel: str) -> list[Hit]:
     hits = []
-    log_file, log_heading = DECISION_LOG
+    log_file, log_heading = ARCHIVED_LOG
     in_log = False
     for number, line in enumerate(path.read_text().splitlines(), 1):
         if rel == log_file and line.startswith("## "):
@@ -196,11 +201,11 @@ def check(root: Path) -> list[Hit]:
 # ------------------------------------------------------------------ rule 7: the closed lists
 
 # The names of the published HEALPix convention (Górski et al. 2005, ApJ 622, 759), never a
-# code source (Part I, §1.5, F23). They carry no geometry word; listed so that no rule ever
+# code source (reference, §1.5, F23). They carry no geometry word; listed so that no rule ever
 # asks to rename them.
 CONVENTION_HEALPIX = frozenset({"nest2xyf", "xyf2nest", "xyf2ang", "ring2nest"})
 
-# Package names (Part I, §1.5 and §1.6), as imported and as installed.
+# Package names (reference, §1.5 and §1.6), as imported and as installed.
 PACKAGES = frozenset({"healpix_analyse", "healpy", "healpix_geo", "healpix-geo", "optax"})
 
 # Names fixed by another program, which never change (rule 3): pytest's module marker, the
@@ -208,13 +213,14 @@ PACKAGES = frozenset({"healpix_analyse", "healpy", "healpix_geo", "healpix-geo",
 # fixtures of every conftest.py.
 FIXED_BY_PROGRAM = frozenset({"pytestmark", "STL_ENV", "PARAMETERS", "run"})
 
-# History (rule 7): what was done, with the names of the time. Part IV, §22 is the part of
-# docs/transfer/part4.md under its heading; the others are whole files or directories.
+# History (rule 7): what was done, with the names of the time. The archived decision log
+# (transfer document, Part IV, §22) is the part of docs/transfer/part4.md under its heading
+# (ARCHIVED_LOG); the others are whole files or directories.
 HISTORY_FILES = frozenset({"docs/register/decisions.md"})
 HISTORY_DIRS = ("changes/", "bench/results/")
 
-# STL's own names (at the frozen commits of Part II, §9.1) that ESTEL's text cites, and the
-# reserved public name `plot.nyquist_filter` (Part II, §12.10).
+# STL's own names (at the frozen commits of the reference, Appendix B.1) that ESTEL's text cites,
+# and the reserved public name `plot.nyquist_filter` (transfer document, Part II, §12.10).
 STL_NAMES = frozenset(
     {
         # STL-Dev `2D+1D` at 8f51143: the modules of tensor products (docs/maths.md, its
@@ -223,9 +229,10 @@ STL_NAMES = frozenset(
         "ST_Operator_Tensor_Product",
         # STL-Dev `HealpixUpdate` at 90eb1a9: `ST_Operator.build_plan`, a method of its Python
         # pyramid engine, not transferred (docs/maths.md §4, the table of its new methods;
-        # Part II, §10). ESTEL's own `build_plan` became `build_plan_single_domain` (T7.7).
+        # reference, Appendix B.3). ESTEL's own `build_plan` became `build_plan_single_domain`
+        # (T7.7).
         "build_plan",
-        # Reserved public name (Part II, §12.10).
+        # Reserved public name (transfer document, Part II, §12.10).
         "nyquist_filter",
     }
 )
@@ -247,23 +254,25 @@ INSTRUMENTS = frozenset(
 )
 
 # The text that states the rule, and the rows of the tasks that apply it, cite the names they
-# retire (as RETIRED_ROWS does for a retired public name): Part I, §2.4.1, and the rows T7.2 to
-# T7.12 of Part II, §15.2.
+# retire (as RETIRED_ROWS does for a retired public name): its archived text, the transfer
+# document, Part I, §2.4.1, and the rows T7.2 to T7.12 of the transfer document, Part II, §15.2.
+# The reference, §2.4.1, names none of them and is checked like any text.
 RULE_SECTION = ("docs/transfer/part1.md", "#### 2.4.1 ")
 P7_ROWS = ("docs/transfer/part2.md", re.compile(r"^\|\s*T7\.(?:[2-9]|1[0-2])\s*\|"))
 
 # Modules named by an import contract that do not exist yet, each with its reason.
 RESERVED_MODULES: dict[str, str] = {
-    "estel_rust": "the Rust engine's wheel, from step 2 (Part I, §2.4; Part III, §18)",
-    "optax": "the L-BFGS of the JAX backend, from step 2 (LF1; Part I, §1.6): forbidden "
+    "estel_rust": "the Rust engine's wheel, from step 2 (reference, §2.4 and §10.4)",
+    "optax": "the L-BFGS of the JAX backend, from step 2 (LF1; reference, §1.6): forbidden "
     "outside estel.backend before it is a dependency (contract backend-purity)",
     "estel.diagnostics": "describe, estimate_memory, frequency_response, littlewood_paley: "
-    "planned in Part II, §12.10, not written yet (contract wavelet-operator-only)",
+    "planned in the transfer document, Part II, §12.10, not written yet (contract "
+    "wavelet-operator-only)",
 }
 
 # ------------------------------------------------------------------ geometry words
 
-# The tree of geometries (Part I, §2.3.1): each node with its parent.
+# The tree of geometries (reference, §2.3.1): each node with its parent.
 PARENT = {
     "single_domain": "",
     "tensor_prod": "",
@@ -749,7 +758,7 @@ def _maths_id_problems(identifier: str, *, step2: bool = False) -> list[str]:
 def _skipped_lines(rel: str, lines: list[str]) -> set[int]:
     """The lines that may name what the rule retires: history, and the text of the rule."""
     skip: set[int] = set()
-    log_file, log_heading = DECISION_LOG
+    log_file, log_heading = ARCHIVED_LOG
     if rel == log_file:
         inside = False
         for number, line in enumerate(lines, 1):
@@ -1161,7 +1170,7 @@ def evaluate(violations: list[Violation], rows: list[Row]) -> list[str]:
             )
             continue
         failures.append(
-            f"{violation.where}: {violation.rule} (Part I, §2.4.1): {violation.detail}. "
+            f"{violation.where}: {violation.rule} (reference, §2.4.1): {violation.detail}. "
             "Rename it by the rule; the rename needs a row, done, in its own pull request "
             f"in {TABLE}, so that the old name stays out (rule 6)."
         )
@@ -1337,7 +1346,7 @@ def check_messages(root: Path, modules: dict[str, ModuleInfo]) -> list[str]:
                     named.add(name)
             if named:
                 errors.append(
-                    f"{info.rel}:{call.lineno}: rule 11 (Part I, §2.4.1): the message names "
+                    f"{info.rel}:{call.lineno}: rule 11 (reference, §2.4.1): the message names "
                     f"{', '.join(f'`{n}`' for n in sorted(named))}, internal to ESTEL ({MANIFEST} "
                     "does not list it). If only an inconsistency of ESTEL can trigger it, open it "
                     f'with "{INTERNAL_PHRASE} …", what the developer needs; otherwise name the '
@@ -1588,7 +1597,7 @@ def main(argv: list[str] | None = None) -> int:
     if status == 0:
         print(
             f"check_retired_names: OK, none of the {len(RETIRED)} retired names is used, and "
-            "every name follows Part I, §2.4.1 or has its row in the table."
+            "every name follows the reference, §2.4.1 or has its row in the table."
         )
     return status
 
