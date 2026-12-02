@@ -270,9 +270,9 @@ RULES = (
     'Builds on (reserved in 1.0.0), To decide, Details, Source), and the section "Step before '
     '20 November 2026", its column "Step" as it was. In that text, "the maths tab" is '
     "`docs/maths.md`; a section number after a maths ID (OP-n, M-…) is a section of "
-    "`docs/maths.md`; any other section number names its document (reference, or transfer "
-    "document), since 2 December 2026. Before that date, a section number without a part was "
-    "one of Part III. The section "
+    "`docs/maths.md`; any other section number names its document (the reference, the "
+    "transfer document or `docs/maths.md`), since 2 December 2026. Before that date, a "
+    "section number without a part was one of Part III. The section "
     '"Source" says where the entry comes from: a review point (transfer document, Part IV, §22) or '
     "an open point of the maths tab (OP). The fields of the front matter:",
     "- **`id`**: the identifier, the name of the file.\n"
