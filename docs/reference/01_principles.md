@@ -8,7 +8,7 @@
 
 - **What ESTEL does.** It computes scattering-transform statistics and provides simple built-in syntheses. Each synthesis function links to a tuning guide (§8.4), from W4 (step 2b). Deeper customisation happens in the user's own code, through the public API, never by changing library defaults.
 - **What ESTEL does not do.** Component separation, inverse problems and other applications live in separate repositories that depend on ESTEL (review rule A8: respect the library boundary). ESTEL gives them what they need — in particular statistics differentiable to second order (§3.2) — as a stable public API.
-- **Real-space wavelets only.** ESTEL uses wavelet kernels in pixel space. Fourier transforms appear only where a spectrum estimator needs them.
+- **Real-space wavelets only.** ESTEL uses wavelet kernels in pixel space. Fourier transforms over pixels appear in three places only: the 2D spectrum estimators (`spectra/`, and their oracle `_spec/spectra.py`); the Nyquist prefilter of 2D syntheses (`data/_cartesian.py`, called from `synthesis/_api.py`); and the construction of the 1D and 2D kernels, in NumPy, once, when an operator is built (`wavelets/_banks_cartesian.py`). The `angular_fourier` reduction is a discrete Fourier transform over orientations, not over pixels.
 
 ### 1.2 A library maintained by agents
 
@@ -31,7 +31,7 @@
 
 ### 1.5 Licensing
 
-- **ESTEL is released under Apache-2.0.** It is permissive, like JAX, optax and healpix-analyse, and adds an explicit patent grant: each contributor licenses the patents their contribution needs, and anyone who sues claiming ESTEL infringes a patent loses that licence. The repository holds `LICENSE` and `NOTICE`; `pyproject.toml` declares `license = "Apache-2.0"` and `license-files = ["LICENSE", "NOTICE"]`.
+- **ESTEL is released under Apache-2.0.** It is permissive, like JAX, optax and healpix-analyse, and adds an explicit patent grant: each contributor licenses the patents their contribution needs, and anyone who sues claiming ESTEL infringes a patent loses that licence. The repository holds `LICENSE` and `NOTICE`; `pyproject.toml` declares `license = "Apache-2.0"` and `license-files = ["LICENSE", "NOTICE"]`. Funding contracts are checked for any licence they require.
 - **Ported code.** Code that ESTEL ports is released under Apache-2.0 within ESTEL ([Appendix B.2](appendix_b_provenance.md#b2-code-ported-and-its-licence)). The licence of the Rust code reused in step 2 is settled when that code enters ESTEL ([§10.4](10_later_developments.md#104-the-rust-engine)).
 - **Dependencies stay permissive.** Runtime dependencies are MIT, BSD or Apache-2.0, as all of them are today. GPL code is never imported by the package nor ported into it: healpy (GPL-2) remains a test-only cross-check of the oracle, and the JAX backend does not use jax-healpy (GPL-3).
 - **Rust wheels (step 2).** `estel-rust` wheels statically link their Rust crates, and so redistribute them: `cargo-deny` in CI rejects copyleft crates, `cargo-about` generates the third-party notices shipped in each wheel, and no GPL compiled library (FFTW, ducc0) is linked. Dual MIT OR Apache-2.0, the Rust convention, stays an option if the crates are published on crates.io.

@@ -12,11 +12,11 @@ ESTEL 1.0.0 is the frozen skeleton of [§1.2](01_principles.md#12-a-library-main
 | --- | --- | --- |
 | Geometry | `Data1D`, `Data2D`, `DataHealpix`, `DataTensorProd` with 1D and 2D blocks | HEALPix blocks in tensor products (LF9) |
 | Data | batch, multi-channel, cross-channel matrix, pbc per block, static NaN masks in 1D, 2D and HEALPix | NaN masks in tensor products (LF8) |
-| Wavelets | 2D bump-steerable 5×5; 1D analytic wavelet with its conjugate (L = 2) in tensor products; HEALPix gauge-oriented kernels; smoothing kernel (the anti-aliasing filter of the downsampling) | wavelet optimisation (LF22) |
+| Wavelets | 2D bump-steerable 5×5; 1D analytic wavelet of `Data1D` (L = 1 by default, kernel (1, 5), M-WAV-1D), with its conjugate (L = 2) in tensor products; HEALPix gauge-oriented kernels; smoothing kernel (the anti-aliasing filter of the downsampling) | wavelet optimisation (LF22) |
 | Low-pass | φ and box term in tensor products, S1/S2 only | low-pass in every geometry and in S3/S4 (LF6) |
 | Statistics | the families `mean`, `var`, `S1` to `S4`; normalisation; iso, angular\_fourier, scale\_cosine; selection | canonical coefficient set (LF20); reductions on tensor products redefined (LF26) |
 | Storage | the compact layout ([§10.5](10_later_developments.md#105-the-compact-layout)): one real buffer holding every coefficient ESTEL computes and only those, real entries as one float, the conjugate duplicates kept; full-grid views built on demand, behind accessors that do not depend on storage | packing of the conjugate duplicates, with the canonical set (LF20) |
-| Spectra | 2D only: four estimators (`fft`, `pbc_mask`, `nan_mask`, `pbc_nan_mask`) with automatic selection. `compute_PS` is True by default for 2D data; for other geometries it is unavailable in 1.0.0 and raises a clear error | 1D and tensor-product spectra (LF10, into which LF23 was merged); HEALPix spectra (LF24); the four estimators in every geometry (LF10); positive non-periodic estimator (LF7) |
+| Spectra | 2D only: four estimators (`fft`, `pbc_mask`, `nan_mask`, `pbc_nan_mask`) with automatic selection. With the default `compute_PS=None`, 2D data get the spectrum and the other geometries leave it out; on them, only `compute_PS=True` raises a clear error | 1D and tensor-product spectra (LF10, into which LF23 was merged); HEALPix spectra (LF24); the four estimators in every geometry (LF10); positive non-periodic estimator (LF7) |
 | Synthesis | periodic fields only, 2D and full-sky HEALPix (the latter without the prefilter and without the spectrum, maths OP-77): from maps or stats, `mean_field`, `running_shape` (2D fields only: refused on HEALPix data, maths OP-101), `n_batch`, Gaussian start; the built-in L-BFGS of PyTorch; checkpoints | non-periodic and masked syntheses (LF47); Rust L-BFGS (LF3); coarse-to-fine, per-iteration filtering, ensembles (LF12) |
 | Backends and engines | PyTorch; JAX experimental (every primitive, tested on every PR, not covered by the 1.0.0 guarantees); float32 default, float64 path; Python engine only | JAX stable, with its synthesis optimiser (LF1); Rust engine (LF3); MPI (LF4) |
 | Differentiation | first and second order through PyTorch autograd, tested in float64 | second order in the Rust engine (LF15) |
@@ -26,7 +26,7 @@ ESTEL 1.0.0 is the frozen skeleton of [§1.2](01_principles.md#12-a-library-main
 
 ### 9.2 Interfaces reserved for later steps
 
-| Reserved interface | In 1.0.0 | Used in step 2 by |
+| Reserved interface | In 1.0.0 | Used later by |
 | --- | --- | --- |
 | L0 protocol and backend registry | PyTorch; `"jax"` registered as experimental, with a warning | the JAX backend ([§10.3](10_later_developments.md#103-the-jax-backend)) |
 | `engine=` argument, engine registry and protocol, `diff_order` | only `"python"`, order 2 | the Rust engine ([§10.4](10_later_developments.md#104-the-rust-engine)) |
@@ -34,7 +34,8 @@ ESTEL 1.0.0 is the frozen skeleton of [§1.2](01_principles.md#12-a-library-main
 | `DataHealpix(cell_ids=…, partition=…)` | `partition=None` only: the whole sky, or the partial sky of `cell_ids`; any other value raises a clear error (LF34) | MPI in process ([§10.4.3](10_later_developments.md#1043-mpi)) |
 | `_global_sum`, internal: the hook between the weighted pixel sums of the means and their division, called by both loops: for single-domain data once per level, on its stacked sums; for tensor products once per scale of each layer, on its stacked sums, and once on the sum of the field before its centring (issue #17) | identity | MPI in process, as an MPI Allreduce with a sum ([§10.4.3](10_later_developments.md#1043-mpi)) |
 | `estel.io`, with a versioned schema | ESTEL format | the JSON formats of the Rust code ([§10.4.3](10_later_developments.md#1043-mpi)) |
-| `spectrum_method=` of `STOperator` for 1D, tensor-product and HEALPix data | accepted names, raising a clear error that names LF23 or LF24 | LF10 (into which LF23 was merged), LF24 |
+| `spectrum_method=` of `STOperator` for 1D and HEALPix data | accepted names, raising a clear error that names LF23 or LF24 | LF10 (into which LF23 was merged), LF24 |
+| `compute_PS=` of `STOperatorTensorProd` | `None` (the default) or `False` only; `True` raises a clear error that names LF23 | LF10 (into which LF23 was merged) |
 
 Each reserved interface has a test in 1.0.0 that exercises its trivial implementation, so it cannot rot before it is used.
 
@@ -48,6 +49,8 @@ estel/                             # one repository for Python and Rust (transfe
 ├── AGENTS.md                      # canonical agent context (§8.1)
 ├── CLAUDE.md                      # "@AGENTS.md" import + Claude-specific notes
 ├── README.md  LICENSE  NOTICE     # the licence and its notice (§1.5)
+├── CHANGELOG.md                   # the release notes, one entry per version (§7.1)
+├── .gitignore  .python-version    # .python-version: 3.11, the minimum version (§1.6)
 ├── pyproject.toml  uv.lock        # minimum versions and the lock file (§1.6)
 ├── Makefile                       # make check, check-full, check-tools, mirrors-fix, …
 ├── .readthedocs.yaml              # the build of docs/user/
@@ -55,7 +58,8 @@ estel/                             # one repository for Python and Rust (transfe
 │   ├── copilot-instructions.md    # generated mirror of AGENTS.md
 │   ├── CODEOWNERS                 # protected paths → the three maintainers
 │   ├── dependabot.yml
-│   └── workflows/                 # tier0.yml, release.yml; tier1-gpu.yml after 1.0.0 (§6.2)
+│   └── workflows/                 # tier0.yml, release.yml; tier1-gpu.yml after 1.0.0 (§6.2);
+│                                  # rust-wheels.yml (step 2)
 ├── .claude/skills/                # the skills of Claude Code sessions on this repository
 ├── api/
 │   └── manifest.json              # PROTECTED: machine-readable public API
@@ -81,7 +85,7 @@ estel/                             # one repository for Python and Rust (transfe
 │   ├── backend/                   # L0: the only code importing torch / jax; AGENTS.md
 │   │   ├── _protocol.py  _registry.py  _checks.py
 │   │   ├── torch/                 # _primitives.py, _optim.py (L-BFGS)
-│   │   └── jax/                   # _primitives.py (experimental); optim.py (optax) in step 2, LF1
+│   │   └── jax/                   # _primitives.py (experimental); _optim.py (optax) in step 2, LF1
 │   ├── engines/                   # AGENTS.md; _protocol.py, _registry.py (reserved); the Python
 │   │   │                          # engine is estel.functional.scattering itself
 │   │   └── rust.py                # (step 2, LF3) adapter to the estel-rust wheel
@@ -126,14 +130,16 @@ estel/                             # one repository for Python and Rust (transfe
 │   ├── spec/  invariance/  differentiation/  consistency/  reserved/  bench/  tools/
 │   ├── parity/                    # frozen with the archive (Appendix B.4); fixtures/ PROTECTED
 │   └── engines/                   # (step 2) engine parity
-├── bench/                         # the benchmark, outside CI (§6.3): cases.toml, its harness
-│                                  # (python -m bench), its container, results/
+├── bench/                         # the benchmark, outside CI (§6.3): README.md, cases.toml, its
+│                                  # harness (python -m bench), its container, results/,
+│                                  # reports/ (one report per optimisation), RESULTS.md
+│                                  # (generated from reports/ by tools/bench_reports.py)
 └── tools/
     ├── api_manifest.py  check_layers.py  import_contracts.py  check_agent_mirrors.py
     ├── check_maths_ids.py  check_identifiers.py  check_retired_names.py  renamed_names.toml
     ├── check_docstrings.py  check_orientations.py  check_test_changes.py  check_workflows.py
-    ├── check_reference_manifest.py  prove_unchanged.py  register.py  ci_scope.py
-    ├── clean_worktrees.py  version_impact.py
+    ├── check_reference_manifest.py  check_changelog.py  prove_unchanged.py  register.py
+    ├── ci_scope.py  bench_reports.py  clean_worktrees.py  version_impact.py
     ├── make_reference.py          # PROTECTED: regenerates tests/reference (human-run)
     └── stl_parity/                # frozen with the archive (Appendix B.4), not shipped
 ```
@@ -151,4 +157,4 @@ A tag names the role of a function. The comments of the code cite them, for exam
 | **N** | NumPy-only plan construction: static, runs once when an operator is built |
 | **R** | Reference implementation in `estel/_spec`: NumPy float64, the oracle |
 
-Names tagged I or N live in private modules or start with an underscore, and class names follow PEP 8 ([§2.4](02_architecture.md#24-code-rules-enforced-in-ci)).
+Names tagged I or N live in private modules or start with an underscore, and class names follow PEP 8 ([§2.3](02_architecture.md#23-object-model)).
