@@ -12,7 +12,7 @@ One card per entry, named after its identifier: LFn ("later feature") and Wn (de
 
 ## A card
 
-A front matter in TOML between two lines `+++`, then the text of the entry: one section per column of the former table, copied verbatim on 20 November 2026 (Feature, Why, Builds on (reserved in 1.0.0), To decide, Details, Source), and the section "Step before 20 November 2026", its column "Step" as it was. In that text, "the maths tab" is `docs/maths.md`, and a section number without a part, once one of transfer document, Part III (§20.11), names its document since 2 December 2026 (reference, §10.7.11). The section "Source" says where the entry comes from: a review point (transfer document, Part IV, §22) or an open point of the maths tab (OP). The fields of the front matter:
+A front matter in TOML between two lines `+++`, then the text of the entry: one section per column of the former table, copied verbatim on 20 November 2026 (Feature, Why, Builds on (reserved in 1.0.0), To decide, Details, Source), and the section "Step before 20 November 2026", its column "Step" as it was. In that text, "the maths tab" is `docs/maths.md`; a section number after a maths ID (OP-n, M-…) is a section of `docs/maths.md`; any other section number names its document (reference, or transfer document), since 2 December 2026. Before that date, a section number without a part was one of Part III. The section "Source" says where the entry comes from: a review point (transfer document, Part IV, §22) or an open point of the maths tab (OP). The fields of the front matter:
 
 - **`id`**: the identifier, the name of the file.
 - **`title`**: at most 8 words, faithful to the section "Feature".

@@ -23,7 +23,7 @@ issue = 0
 
 ## Inputs
 
-Reference, §10.3.1 to §10.3.5, §2.2.5, §3.1 (rule 4: large constants are arguments), §3.2.2, §5.2 (the rows "vs reference", and "PyTorch vs JAX"), §5.4, §6.1, Appendix B.2 ("The HEALPix tables"); transfer document, Part II, §12.2, §12.3 (`lbfgs`, `gather_weighted`, `segment_sum`), §12.9; maths M-SYN-LBFGS, M-CONV-HEALPIX, M-DOWN-HEALPIX, M-MASK-HEALPIX; transfer document, Part IV, §22, "JAX in step 1"; the cards LF62, W2, W3, LF24.
+Reference, §10.3.1 to §10.3.5, §2.2.5, §3.1 (rule 4: large constants are arguments), §3.2.2, §5.2 (the rows "vs reference", and "PyTorch vs JAX"), §5.4, §6.1, §9.1 ("HEALPix in 1.0.0"); transfer document, Part II, §12.2, §12.3 (`lbfgs`, `gather_weighted`, `segment_sum`), §12.9; maths M-SYN-LBFGS, M-CONV-HEALPIX, M-DOWN-HEALPIX, M-MASK-HEALPIX; transfer document, Part IV, §22, "JAX in step 1"; the cards LF62, W2, W3, LF24.
 Modules: `src/estel/backend/jax/_primitives.py` (`lbfgs`, `not_provided`, `LBFGS_NOT_PROVIDED`, `gather_weighted` and `segment_sum`, implemented since T1.3), a new `src/estel/backend/jax/_optim.py`, `src/estel/backend/_registry.py` (`JAX_WARNING`), `src/estel/synthesis/`, the HEALPix data and tables of step 1 (T5.1), `tests/backend/test_conformance.py`, `tests/backend/test_jax.py`, `tests/conftest.py`, the synthesis and HEALPix tests, `pyproject.toml` (the extra `jax`, the marker `jax_smoke`).
 
 ## Tasks
