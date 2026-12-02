@@ -2,7 +2,7 @@
 
 The parity report of step 1 (reference, Appendix B.5, point 3; task T8.2, #32). Its readers are the
 three CODEOWNERS, who sign it off, and the maintainers who come after them. It is kept in
-`docs/validation/`, a protected path, as the record of step 1 that reference, Appendix B.5 cites.
+`docs/validation/`, a protected path; reference, Appendix B.4 and B.5 cite it.
 
 ## 1. Purpose and verdict
 
@@ -224,7 +224,7 @@ is documented here, explained, and approved by the CODEOWNERS with this report.
 
 ## 4. Coverage
 
-### The matrix of transfer document, Part II, §14.4
+### The matrix (transfer document, Part II, §14.4)
 
 "STL": compared with an STL fixture. "oracle": compared with the oracle only. "no": not
 computed, or refused by ESTEL with a clear error. Two blocks of a tensor product are named by
@@ -395,8 +395,8 @@ smoothing kernel; reference, §10.7.10), OP-58 (2D kernels not rotations of each
 
 ## 7. Findings of the final review deferred to step 2
 
-The final review of step 1 put its decisions in transfer document, Part IV, §22 through PRs #238 and
-#249 (rows of 29 November 2026). Those that leave work for step 2:
+The final review of step 1 put its decisions in transfer document, Part IV, §22
+through PRs #238 and #249 (rows of 29 November 2026). Those that leave work for step 2:
 
 - P0-01: the DCO sign-off is not checked in CI (W8, at the latest at the end of step 2); nightly
   mutation testing never ran, replaced by a one-off study (W9).
@@ -420,9 +420,9 @@ reference cases"; task T8.1). The partial skies of HEALPix are left out (OP-110)
 `tests/reference/`. The comparisons of the oracle with STL in this report check the oracle itself
 (reference, Appendix B.5, point 2). The tolerances of the references were calibrated by the rule of
 `docs/policy/TOLERANCES.md`, on CPU (Apple silicon and CI) and on one GPU, an NVIDIA A100 with
-PyTorch, where every reference test passes (#301). The references are frozen with the 1.0.0 tag,
-where `STATISTICS_REFERENCE` goes from 0 to 1 (`src/estel/_reference.py`;
-`docs/policy/VERSIONING.md`).
+PyTorch, where every reference test passed (#301; JAX was not measured on a GPU). The references
+are frozen with the 1.0.0 tag, where `STATISTICS_REFERENCE` goes from 0 to 1
+(`src/estel/_reference.py`; `docs/policy/VERSIONING.md`).
 
 ## 9. Sign-off
 
