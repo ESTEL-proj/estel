@@ -124,7 +124,7 @@ def test_statistics_create_their_arrays_on_the_device_of_the_data(geometry: str)
     assert {str(view.device) for view in views if view is not None} == {"meta"}
 
 
-def test_no_chunk_is_read_or_written_on_the_device_of_the_buffer() -> None:
+def test_reading_or_writing_no_chunk_stays_on_the_device_of_the_buffer() -> None:
     """Reading no chunk of a buffer (``_layout.unpack``) and writing no chunk (``_layout.pack``)
     give empty arrays on the device of the buffer, which are combined with those of the other
     chunks."""
