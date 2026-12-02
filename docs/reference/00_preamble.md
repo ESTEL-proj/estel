@@ -4,8 +4,6 @@
 
 ## Preamble
 
-<!-- R: from Overview, Preamble; rewrite: written in full (T8.2), the predecessor named only in Appendix B -->
-
 **ESTEL — Estel is a Scattering Transform Exquisite Library.** ESTEL is a Python library for **scattering-transform statistics**. These statistics summarise a field — an image, a time series, a map of the sky, a space–time cube of ocean temperature — by a few thousand numbers. Those numbers capture its textures, filaments and intermittent bursts, far beyond what a power spectrum sees. The same statistics also let one **synthesise** new fields that share them: realistic surrogates to test a method, to fill gaps in data, or to build generative models. ESTEL computes them on 1D and 2D grids, on the sphere in HEALPix, and on tensor products of 1D and 2D domains, such as space × time.
 
 **A library maintained by agents.** ESTEL is developed largely by AI coding agents, without human review of each change. That only works because the structure is fixed in advance, every rule that can be checked by a machine is checked in CI, and the numbers the library produces are protected. Humans decide where judgement is needed: the mathematics, the reference values, major versions, the policies (§1.2).

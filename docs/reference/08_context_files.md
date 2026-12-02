@@ -4,11 +4,7 @@
 
 ## 8. Context files for agents
 
-<!-- E: from Part I §8; written in full (T8.2) -->
-
 ### 8.1 Mirrored files
-
-<!-- E: from Part I §8.1; edit: the nested context files listed as they are, `rust/` added for step 2b, and how the Copilot mirror is regenerated -->
 
 Every coding agent reads the same rules:
 
@@ -23,13 +19,9 @@ Every coding agent reads the same rules:
 
 ### 8.2 Golden rules
 
-<!-- U: from Part I §8.2 -->
-
 The golden rules are the top of `AGENTS.md`, their only copy: every session reads them first, and the mirrored files (§8.1) follow them. They are not repeated here.
 
 ### 8.3 Review rules
-
-<!-- E: from Part I §8.3; edit: the Rust rules cite §10.4.2 -->
 
 `docs/agents/review_rules.md` adapts the GRID4EARTH review rubric; the independent reviewer of each pull request applies it (§7.3). It states every rule in full, in ESTEL's own words, so that agents need nothing else; the GRID4EARTH repository carries no licence, so its text is credited, not copied. The rules kept:
 
@@ -50,8 +42,6 @@ The golden rules are the top of `AGENTS.md`, their only copy: every session read
   - X11 names: what §2.4.1 leaves to review.
 
 ### 8.4 Tuning prompts
-
-<!-- U: from Part I §8.4 -->
 
 From W4 (step 2b), the "properly located prompts" of ESTEL's philosophy live in `docs/agents/tuning/` and are linked from the docstring of every function they concern ("Tuning: see …"). There is one file per theme: synthesis, scales and memory, masks and borders, power spectrum. Each file has three parts:
 
