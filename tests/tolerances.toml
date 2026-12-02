@@ -1,4 +1,4 @@
-# The tolerances of the tests (Part I, §5.2): the one table of them, which tests/_tolerances.py
+# The tolerances of the tests (reference, §5.2): the one table of them, which tests/_tolerances.py
 # reads. Protected (CODEOWNERS): never loosen a value to make a test pass; a test that fails is
 # reported in an issue (tests/reference/AGENTS.md).
 #
@@ -12,12 +12,12 @@
 # the hardware and the date), which sets `calibrated = true` on the rows it measured. A pair keeps
 # the ratio atol / rtol of its starting value and is scaled to ten times the largest share of it
 # that an element uses, |actual - expected| / (atol + rtol |expected|), rounded up to one
-# significant digit, on the maxima of this machine and CI's. A family whose largest share is more
+# significant digit, on the maxima of the machines measured. A family whose largest share is more
 # than ten times smaller than its row's gets its own sub-table; a family whose calibrated value
 # exceeds its starting value gets a sub-table and its row is calibrated on the other families:
-# its value, looser than §5.2's, needs a maintainer's decision (TOLERANCES.md). The GPU
-# rows keep their starting values, not calibrated: ESTEL runs on no GPU before 1.0.0 (Part IV,
-# §22, row of 30 November 2026, "The GPU rows of the tolerances").
+# its value, looser than §5.2's, needs a maintainer's decision (TOLERANCES.md). The CPU rows are
+# measured on Apple silicon and CI, the GPU rows on an NVIDIA A100 with PyTorch (decision of
+# 2 December 2026, TOLERANCES.md).
 
 # ---------------------------------------------------------------- reference values (§5.1)
 #
@@ -64,10 +64,26 @@ atol = 2e-16
 rtol = 2e-14
 atol = 2e-16
 
-[reference.float64.gpu]
-rtol = 1e-9
-atol = 1e-11
-calibrated = false  # no GPU before 1.0.0: the starting value of §5.2
+[reference.float64.gpu]  # largest share: vector (TOLERANCES.md)
+rtol = 3e-13
+atol = 3e-15
+calibrated = true
+
+[reference.float64.gpu.S2]  # more than 10 x below the row (TOLERANCES.md)
+rtol = 3e-14
+atol = 3e-16
+
+[reference.float64.gpu.var]
+rtol = 5e-15
+atol = 5e-17
+
+[reference.float64.gpu.reference]
+rtol = 2e-14
+atol = 2e-16
+
+[reference.float64.gpu.standardization]
+rtol = 3e-15
+atol = 3e-17
 
 [reference.float32.cpu]  # largest share: vector (TOLERANCES.md)
 rtol = 8e-5
@@ -83,10 +99,22 @@ rtol = 3e-4
 atol = 3e-6
 calibrated = true
 
-[reference.float32.gpu]
-rtol = 1e-4
-atol = 1e-6
-calibrated = false  # no GPU before 1.0.0: the starting value of §5.2
+[reference.float32.gpu]  # largest share: vector (TOLERANCES.md)
+rtol = 8e-5
+atol = 8e-7
+calibrated = true
+
+[reference.float32.gpu.var]  # more than 10 x below the row (TOLERANCES.md)
+rtol = 2e-6
+atol = 2e-8
+
+[reference.float32.gpu.reference]
+rtol = 6e-6
+atol = 6e-8
+
+[reference.float32.gpu.standardization]
+rtol = 8e-7
+atol = 8e-9
 
 # ---------------------------------------------------------------- rounding (§5.2)
 #
@@ -123,7 +151,7 @@ calibrated = false
 
 # ---------------------------------------------------------------- the Rust engine (step 2)
 #
-# Its own row, float64, once the engine exists (Part III, §18); its runs are bit-identical for a
+# Its own row, float64, once the engine exists (reference, §10.4); its runs are bit-identical for a
 # fixed thread count, block size and device.
 #
 # [engine.rust.float64.cpu]

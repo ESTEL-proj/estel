@@ -8,7 +8,7 @@ The calibration of the tolerances of `tests/tolerances.toml` (Part I, §5.2; tas
 
 A comparison passes where `|actual − expected| ≤ atol + rtol |expected|`, element by element, on normalised coefficients (§5.2). The rule is element-wise and its tolerance is a pair, so "the largest error × 10" is read as follows.
 
-1. **The share.** Each element uses a share of the tolerance in force, `q = |actual − expected| / (atol + rtol |expected|)`; it passes while `q ≤ 1`. The largest error of a row, or of a family, is its largest share `Q`, over every machine measured (Apple silicon and CI), backend, device, dtype of the row, reference input and element.
+1. **The share.** Each element uses a share of the tolerance in force, `q = |actual − expected| / (atol + rtol |expected|)`; it passes while `q ≤ 1`. The largest error of a row, or of a family, is its largest share `Q`, over every machine measured (Apple silicon and CI for the CPU rows, an NVIDIA A100 for the GPU rows), backend, device, dtype of the row, reference input and element.
 2. **The pair.** The calibrated pair keeps the ratio `atol / rtol` of the starting value of §5.2 (1/100 in every row), and is scaled so that the largest share becomes 1/10: `rtol = 10 Q × rtol₀`, `atol = 10 Q × atol₀`, where `(rtol₀, atol₀)` is the pair in force during the measurement, rounded up to one significant digit. Every element measured then passes with a margin of at least 10: `|actual − expected| ≤ (atol + rtol |expected|) / 10`.
 3. **Families.** A row is calibrated on the largest share of its families. A family whose largest share is more than ten times smaller than its row's gets its own sub-table, `[reference.<dtype>.<device>.<family>]`, calibrated on its own largest share.
 4. **Never loosen silently.** A family whose calibrated value would exceed its starting value gets its own sub-table, and its row is calibrated on the other families. Its value waits for a maintainer's decision (golden rule 1; `tests/reference/AGENTS.md`), until then the starting value with `calibrated = false`; the decision is recorded below.
@@ -124,9 +124,53 @@ The maintainer decided on 1 December 2026 to apply the rule to these maxima:
 
 CI's maxima on this case come from the full-tier run of its pull request, which carries the `full-ci` label. Before the merge, they are applied by the same rule, taking the larger of the two machines.
 
-### GPU
+### NVIDIA A100 (GPU), 2 December 2026
 
-The rows `[reference.float64.gpu]` and `[reference.float32.gpu]` are not calibrated (Part IV, §22, row of 30 November 2026, "The GPU rows of the tolerances"): they keep the starting values of §5.2 until ESTEL runs on a GPU, on LF62's node in step 2a or with tier 1 (Part I, §6.1).
+The maintainer decided on 2 December 2026 to calibrate the GPU rows before 1.0.0, on the first GPU ESTEL ran on (`docs/reference/decisions.md`). Until then they kept the starting values of §5.2, to be calibrated on LF62's node in step 2a or with tier 1 (reference, §6.1; transfer document, Part IV, §22, row of 30 November 2026, "The GPU rows of the tolerances").
+
+- NVIDIA A100-SXM4-80GB of the cluster Datarmor (Ifremer), through its JupyterHub; driver 595.71.05, CUDA 13.2, cuDNN 9.26.
+- Python 3.13.16, NumPy 2.5.5, PyTorch 2.15.0+cu132, installed by `pip install -e .`, not from `uv.lock`.
+- Commit a23b254, of the pull request that puts the arrays of the statistics on their device (#300), on `main` at 12baaf2: float32 runs in IEEE float32, TF32 switched off (#297).
+- PyTorch only: the JAX backend, experimental, was not measured on a GPU, since no CUDA build of jaxlib was installed.
+- 115 tests (float32 and float64), 1,549 comparisons; every one passed with the starting values.
+- Measured with the starting values of §5.2 in force: float64 `rtol₀ = 1e-9`, `atol₀ = 1e-11`; float32 `rtol₀ = 1e-4`, `atol₀ = 1e-6`.
+- The command above with `ESTEL_TEST_BACKEND=torch` and `-n 4`, where ESTEL's default device is CUDA; run twice.
+- **The runs are not bit-identical on HEALPix.** The two runs agree on every comparison except 47 in float32 and 48 in float64, all of `statistics_healpix`, whose share moves by up to 0.012 in float32 (`nan_16` `ref.S3`) and 2.2e-6 in float64. The PyTorch backend's `segment_sum` adds with `index_add`, whose order of additions on CUDA is not fixed. The tables take the larger of the two runs.
+
+#### `[reference.float64.gpu]`: rtol 3e-13, atol 3e-15, calibrated; `S2` 3e-14, `var` 5e-15, `reference` 2e-14, `standardization` 3e-15
+
+| Family | Largest share | Where | Largest \|error\| | Where | 10 × share → rtol, atol | Set: rtol, atol |
+| --- | --- | --- | --- | --- | --- | --- |
+| mean | 9.6e-6 | `statistics_default_2d` `seeded` `ref.mean` (0, 0); \|error\| 9.6e-17, \|reference\| 7.3e-17 | 1.1e-16 | `statistics_2d` `masked_batch_mean` `self.mean` (0, 0) | 1e-13, 1e-15 | 3e-13, 3e-15 (row) |
+| var | 4.7e-7 | `statistics_healpix` `full_16_cross` `ref.var` (0, 1); \|error\| 4.4e-16, \|reference\| 0.94 | 4.4e-16 | `statistics_2d` `masked_batch_mean` `ref.var` (0, 1) | 5e-15, 5e-17 | 5e-15, 5e-17 (`var`) |
+| S1 | 4e-6 | `statistics_default_2d` `seeded` `ref.S1` (1, 0, 2, 2, 3); \|error\| 3.8e-16, \|reference\| 0.086 | 1.8e-15 | `statistics_ps_2d` `periodic_masked` `ref.S1` (0, 1, 1, 2, 2) | 5e-14, 5e-16 | 3e-13, 3e-15 (row) |
+| S2 | 2.11e-6 | `scattering_2d` `periodic` `raw.S2` (1, 0, 1, 2, 0); \|error\| 2.7e-16, \|reference\| 0.12 | 7.1e-15 | `statistics_ps_2d` `periodic_masked` `ref.S2` (0, 1, 1, 2, 2) | 3e-14, 3e-16 | 3e-14, 3e-16 (`S2`) |
+| S3 | 1.6e-5 | `statistics_healpix` `full_16_cross` `angular.S3` (0, 1, 1, 0, 0, 0, 0); \|error\| 2.2e-16, \|reference\| 0.0039 | 7.5e-16 | `statistics_healpix` `nan_16` `angular.S3` (0, 0, 0, 2, 2, 0, 0) | 2e-13, 2e-15 | 3e-13, 3e-15 (row) |
+| S4 | 8.2e-6 | `statistics_healpix` `nan_16` `angular.S4` (0, 0, 0, 1, 2, 2, 0, 0, 1); \|error\| 1.2e-16, \|reference\| 0.0041 | 2.8e-16 | `statistics_healpix` `nan_16` `angular.S4` (0, 0, 0, 2, 2, 2, 0, 0, 0) | 9e-14, 9e-16 | 3e-13, 3e-15 (row) |
+| PS | 3.8e-6 | `spectrum_2d` `rect_wide` `spectrum_pbc_mask.PS` (0, 0, 0, 3); \|error\| 3.6e-15, \|reference\| 0.92 | 3.6e-15 | `spectrum_2d` `rect_wide` `spectrum_pbc_mask.PS` (0, 0, 0, 3) | 4e-14, 4e-16 | 3e-13, 3e-15 (row) |
+| vector | 2.14e-5 | `statistics_healpix` `nan_16` `self.vector` (226,); \|error\| 2.7e-16, \|reference\| 0.0024 | 1.2e-15 | `statistics_ps_2d` `periodic_masked` `self.vector` (1366,) | 3e-13, 3e-15 | 3e-13, 3e-15 (row) |
+| reference | 1.2e-6 | `spectrum_2d` `open` `reference.sigma_PS` (1, 0, 2); \|error\| 1.6e-15, \|reference\| 1.3 | 2.7e-15 | `spectrum_2d` `rect_tall` `reference.sigma_PS` (0, 1, 0) | 2e-14, 2e-16 | 2e-14, 2e-16 (`reference`) |
+| standardization | 2e-7 | `scattering_1d` `standardized` `raw.mean_pre_std` (1, 0); \|error\| 2.8e-17, \|reference\| 0.13 | 1.1e-16 | `scattering_2d` `standardized` `raw.std_pre_std` (1, 0) | 3e-15, 3e-17 | 3e-15, 3e-17 (`standardization`) |
+
+#### `[reference.float32.gpu]`: rtol 8e-5, atol 8e-7, calibrated; `var` 2e-6, `reference` 6e-6, `standardization` 8e-7
+
+| Family | Largest share | Where | Largest \|error\| | Where | 10 × share → rtol, atol | Set: rtol, atol |
+| --- | --- | --- | --- | --- | --- | --- |
+| mean | 0.019 | `scattering_tensor_prod` `A_standardized_st` `raw.mean` (0, 0); \|error\| 1.9e-8, \|reference\| 6.9e-18 | 5e-8 | `statistics_ps_2d` `open_masked` `ref.mean` (1, 1) | 2e-5, 2e-7 | 8e-5, 8e-7 (row) |
+| var | 0.0018 | `scattering_2d` `standardized` `raw.var` (1, 0); \|error\| 1.8e-7, \|reference\| 1 | 1.8e-7 | `scattering_2d` `standardized` `raw.var` (1, 0) | 2e-6, 2e-8 | 2e-6, 2e-8 (`var`) |
+| S1 | 0.013 | `scattering_2d` `periodic` `raw.S1` (1, 0, 1, 2, 0); \|error\| 6.3e-8, \|reference\| 0.04 | 5.7e-7 | `statistics_2d` `deep_open` `ref.S1` (0, 0, 0, 3, 3) | 2e-5, 2e-7 | 8e-5, 8e-7 (row) |
+| S2 | 0.0075 | `statistics_default_2d` `seeded` `self.S2` (0, 1, 2, 2, 2); \|error\| 1.8e-7, \|reference\| 0.23 | 1.9e-6 | `statistics_2d` `deep_open` `ref.S2` (0, 0, 0, 3, 3) | 8e-6, 8e-8 | 8e-5, 8e-7 (row) |
+| S3 | 0.046 | `statistics_1d` `conjugate_batch_mean` `angular.S3` (1, 0, 1, 0, 3, 0, 0); \|error\| 4.6e-8, \|reference\| 0.00013 | 2.8e-7 | `statistics_2d` `deep_open` `ref.S3` (0, 0, 0, 3, 3, 3, 1) | 5e-5, 5e-7 | 8e-5, 8e-7 (row) |
+| S4 | 0.026 | `statistics_healpix` `full_16_cross` `angular.S4` (0, 0, 0, 0, 0, 0, 1, 1, 2); \|error\| 2.8e-8, \|reference\| 0.0006 | 6.5e-8 | `statistics_2d` `deep_open` `ref.S4` (0, 0, 0, 3, 3, 3, 3, 3, 1) | 3e-5, 3e-7 | 8e-5, 8e-7 (row) |
+| PS | 0.014 | `statistics_ps_2d` `cross_matrix` `raw_ref.PS` (0, 1, 1, 1); \|error\| 1.3e-6, \|reference\| 0.88 | 1.3e-6 | `statistics_ps_2d` `cross_matrix` `raw_ref.PS` (0, 1, 1, 1) | 2e-5, 2e-7 | 8e-5, 8e-7 (row) |
+| vector | 0.0705 | `statistics_default_2d` `seeded` `self.vector` (630,); \|error\| 8e-8, \|reference\| 0.0013 | 6.1e-7 | `statistics_ps_2d` `periodic` `self.vector` (11954,) | 8e-5, 8e-7 | 8e-5, 8e-7 (row) |
+| reference | 0.0054 | `spectrum_2d` `periodic` `reference.sigma_PS` (1, 1, 1); \|error\| 1e-6, \|reference\| 1.9 | 1e-6 | `spectrum_2d` `periodic` `reference.sigma_PS` (1, 1, 1) | 6e-6, 6e-8 | 6e-6, 6e-8 (`reference`) |
+| standardization | 0.00072 | `statistics_default_2d` `seeded` `ref.std_pre_std` (0, 1); \|error\| 7.2e-8, \|reference\| 1 | 7.3e-8 | `statistics_default_2d` `seeded` `ref.std_pre_std` (0, 2) | 8e-7, 8e-9 | 8e-7, 8e-9 (`standardization`) |
+
+- **float64.** No family needs the looser `mean` and `vector` sub-tables of the CPU: on the turbulence maps of `statistics_default_2d`, the error of the standardised mean is 1.2e-17 on the GPU, against about 1.5e-14 on the CPU (above). The row, 3e-13, is tighter than the CPU's. `S2` is 10.2 times below the row (2.11e-6 against 2.14e-5), just more than ten, and gets its own sub-table, as do `reference`, `var` and `standardization`.
+- **float32.** The row, 8e-5, equals the CPU's. `mean`, which needs 3e-4 on the CPU because of JAX (above), uses 0.019 on the GPU and stays on the row. `S2` is 9.4 times below the row and stays on it; `reference`, `var` and `standardization`, 13, 40 and 98 times below, get their own sub-tables.
+- No value exceeds its starting value: nothing is loosened.
+- CI has no GPU: these rows are read only by a run of the reference tests on a GPU.
 
 ## PyTorch against JAX
 
@@ -139,3 +183,4 @@ The tests that compare a computation with a float64 one other than the reference
 ## Later
 
 - **A new reference file or case** is measured as above, and the rule applied again to every row it adds to.
+- **Another GPU, or the JAX backend on a GPU,** is measured as above, and the rule applied again to the GPU rows, on the larger of the maxima.
