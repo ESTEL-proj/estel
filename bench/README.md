@@ -97,11 +97,13 @@ computes in the dtype of its input, float32 here, and stores S1 to S4 in complex
 
 ## Environments
 
-- **`container`**: the parity container ([`tools/stl_parity/`](../tools/stl_parity/README.md),
-  STL `master`) with ESTEL installed in the same Python environment ([`Dockerfile`](Dockerfile)):
-  STL and ESTEL on the same interpreter, NumPy and PyTorch, so that their times compare.
-  `make bench` rebuilds this image from the working tree before each run.
-- **`native`**: ESTEL on this machine, in the environment of `uv.lock`. Each case is measured
+- **`container`**, on request (`BENCH_ENV=container`): the parity container
+  ([`tools/stl_parity/`](../tools/stl_parity/README.md), STL `master`) with ESTEL installed in the
+  same Python environment ([`Dockerfile`](Dockerfile)): STL and ESTEL on the same interpreter,
+  NumPy and PyTorch, so that their times compare. `make bench BENCH_ENV=container` rebuilds this
+  image from the working tree before each run.
+- **`native`**, the default: ESTEL on this machine, in the environment of `uv.lock`, with no
+  Docker. Each case is measured
   twice here, one after the other: the ESTEL of `main` (`estel (main)` in the table), then the
   working tree. `main` is `origin/main` (`--main REF` names another commit): its `src/` is
   exported once to `bench/results/.work/`, with no checkout, and the same worker imports it. Run
@@ -112,11 +114,49 @@ compare STL with ESTEL, not with the native run, and the results say so (`emulat
 
 ## Correctness
 
-Every ESTEL run is compared with STL's statistics on the same inputs (Part I, §6.3): each family
-in STL's full-grid shape and the flat vector, same shape, NaN at the same positions, values within
-the float32 tolerances of Part II, §14.3 (`assert_parity` of
-[`tests/parity/_compare.py`](../tests/parity/_compare.py)). `make bench` fails otherwise, and
-writes no result: no gain can come from a wrong computation.
+No gain can come from a wrong computation: every ESTEL run of the working tree is checked before
+its times are kept, and `make bench` fails otherwise, and writes no result. It also refuses, before
+measuring anything, a native run that nothing would check: with `--main ""`, or a commit that
+cannot run the case, and without `BENCH_CHECK=oracle` or the container beside it.
+
+**Against `main`, by default** (`BENCH_CHECK=main`), for an optimisation that changes no value.
+The native run is compared with the ESTEL of `main`, measured just before it on the same inputs
+(Part II, §15.2, T2.12 to T2.15): each family in its full-grid shape and the flat vector, same
+shape, NaN at the same positions, values within the float32 parity tolerances of Part II, §14.3
+(`assert_parity` of [`tests/parity/_compare.py`](../tests/parity/_compare.py)); and the gradient
+of the loss within max |g − g_main| ≤ 1e-4 × max |g_main|, every value finite. An optimisation of
+step 1 changes no value beyond the parity tolerance (Part I, §3.1, rule 8), and until the 2D
+syntheses exist (T6.1) this comparison is what validates its gradients. `main` itself is checked
+by CI, whose reference tests compare it with the oracle. The measured differences are printed,
+each relative to the largest value of `main`, and recorded with the run (`check_main`).
+
+**Against the oracle, on request** (`BENCH_CHECK=oracle`), for a change that alters values: it
+updates `docs/maths.md` and the oracle `estel._spec` in the same pull request (AGENTS.md, rule 4).
+The oracle computes the statistics of the same inputs in float64, as it computes the reference
+values (`_oracle` of [`tools/make_reference.py`](../tools/make_reference.py)), and each ESTEL run
+of the working tree is compared with them as the reference tests compare ESTEL with the reference
+values ([`_oracle.py`](_oracle.py); `assert_reference` of
+[`tests/reference/test_reference.py`](../tests/reference/test_reference.py)): normalised by the
+reference of M-NORM of the oracle's statistics, same shape, NaN at the same positions,
+|actual − expected| ≤ atol + rtol |expected| with the tolerances of
+[`tests/tolerances.toml`](../tests/tolerances.toml) for the dtype of the run, the CPU and the
+family. On the default path the statistics, normalised by ESTEL itself, and their flat vector are
+compared as they are, and `PS_raw` is divided by the oracle's reference; the other cases compute
+no normalisation, and their flat vector, whose coefficients are not normalised, is compared with
+`main` only. The oracle has no gradient: the check against `main` is kept in this mode, the
+gradient included. The largest share of each tolerance used (1 is the tolerance) is printed, and
+recorded with the run (`check_oracle`) with the time of the oracle, which runs once per case, in
+the process of `make bench`, before the measured ones. On an Apple M1 Pro, on battery and in Low Power
+Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on `tensor-prod-2d1d-64` and 26.5 s on
+`healpix-masked-64`.
+
+**Against STL, where its statistics exist** (Part I, §6.3; step 1 only: STL parity retires at
+1.0.0). A container run measures STL beside ESTEL and compares every ESTEL run with it: each
+family in STL's full-grid shape and the flat vector, same shape, NaN at the same positions, values
+within the float32 tolerances of Part II, §14.3, as against `main`. STL's results stay in
+`bench/results/.work/` (ignored by git), and a later native run on inputs with the same digest is
+compared with them too. Without them it is not, and its results say so (`check`): their absence
+is no error. Tensor products and HEALPix are measured on ESTEL only (see the cases).
 
 The gradient of the loss is compared with STL's too. §14.3 sets no float32 tolerance for it, so
 the largest difference, relative to STL's largest gradient, is recorded with each run
@@ -136,25 +176,10 @@ line per case, with the count of non-finite values of ESTEL's gradient beside ST
 (`estel_gradient_not_finite`, recorded with every check); nothing is compared on the other
 pixels.
 
-STL's results stay in `bench/results/.work/` (ignored by git), so that a later native run is
-checked without the container. They are used only for inputs with the same digest.
-
-The native run is compared with `main` too, on the same inputs (Part II, §15.2, T2.12 to T2.15):
-the statistics within the same float32 tolerances, and the gradient of the loss within
-max |g − g_main| ≤ 1e-4 × max |g_main|, every value finite. `make bench` fails otherwise: an
-optimisation of step 1 changes no value beyond the parity tolerance (Part I, §3.1, rule 8), and
-until the 2D syntheses exist (T6.1) this comparison is what validates its gradients. The
-measured differences are printed, each relative to the largest value of `main`, and recorded
-with the run (`check_main`).
-
 ## Commands
 
-From the repository root. The container needs Docker (`CONTAINER=podman` works too) and the
-parity image:
-
-```bash
-make parity-image
-```
+From the repository root, natively: no Docker and no STL. Run `git fetch origin` first, since the
+working tree is compared with `origin/main`:
 
 ```bash
 make bench
@@ -165,14 +190,25 @@ working tree alternate (main, branch, main, branch), and commit the results. On 
 machine the times vary by about 15 % from one run to the next: a gain in time is one above about
 20 %.
 
-One case, or one environment:
+One case:
 
 ```bash
 make bench BENCH_CASE=planar-periodic
 ```
 
+A change that alters values, checked against the oracle as well as against `main`:
+
 ```bash
-make bench BENCH_ENV=native
+make bench BENCH_CHECK=oracle
+```
+
+STL beside ESTEL, in the parity container: it needs Docker (`CONTAINER=podman` works too) and
+the parity image. `BENCH_ENV="container native"` runs both environments in turn, and the native
+run is then compared with the STL statistics the container run stored:
+
+```bash
+make parity-image
+make bench BENCH_ENV=container
 ```
 
 Other options go through `BENCH_ARGS` (`uv run python -m bench --help`): `--backend jax` runs
@@ -199,10 +235,11 @@ the build, of the forward time, of the time with the gradient, of the memory of 
 it prints their median and their range over the rounds, with the measures whose ratio is below 1
 in every round and those above 1.05 in some round (the times of the forward pass and of the
 gradient, and the memory of the computation: the build is printed, not read by this criterion,
-since on 2D cases it takes milliseconds and its ratios are noise). Every run is checked
-against STL's statistics, and B against the statistics and the gradient of A, as above. The
-results go to `results/<date>-<machine>-compare.json`. It needs STL's statistics of a container
-run on the same inputs, and no container itself.
+since on 2D cases it takes milliseconds and its ratios are noise). B is checked against the
+statistics and the gradient of A, as against `main` above, and against the oracle too with
+`BENCH_CHECK=oracle`; every run is compared with STL's statistics where a container run stored
+them for the same inputs. The results go to `results/<date>-<machine>-compare.json`. It needs no
+container.
 
 Run it once with A = B to see the noise floor of the comparison on the machine: a ratio inside
 that range shows nothing.

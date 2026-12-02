@@ -4,11 +4,11 @@
 # ESTEL goes into the `master` environment of the parity image (tools/stl_parity/README.md), the
 # one that measures STL for 2D data: the same interpreter, NumPy and PyTorch, the version of
 # ESTEL's uv.lock. It adds ESTEL's only other dependency, array-api-compat, at the version of
-# uv.lock. `make bench` builds this image from the working tree before each container run; the
-# benchmark scripts of bench/ are mounted, not copied. Build context: the repository root,
-# filtered by bench/Dockerfile.dockerignore.
+# uv.lock. `make bench BENCH_ENV=container` builds this image from the working tree before each
+# run; the benchmark scripts of bench/ are mounted, not copied. Build context: the repository
+# root, filtered by bench/Dockerfile.dockerignore.
 #
-#   make parity-image && make bench
+#   make parity-image && make bench BENCH_ENV=container
 
 ARG PARITY_IMAGE=estel-stl-parity
 FROM ${PARITY_IMAGE}
