@@ -2,13 +2,18 @@
 
 An optimisation that changes values updates ``docs/maths.md`` and the oracle ``estel._spec`` in
 the same pull request (AGENTS.md, rule 4), and its runs are checked against the oracle's values
-on the same inputs. Nothing here is new: the oracle is called as the reference values call it
-(``_oracle`` of ``tools/make_reference.py``), in float64, on the inputs of the case cast from
-their dtype, without normalisation; the reference of M-NORM of its statistics
-(``make_reference.reference_of``) normalises both sides (``make_reference.normalize``); and the
-comparison is that of the reference tests (``assert_reference`` of
-``tests/reference/test_reference.py``), with the tolerances of ``tests/tolerances.toml`` for the
-dtype of the run, the device class and the family (Part I, §5.2).
+on the same inputs. The oracle is called as the reference values call it (``_oracle`` of
+``tools/make_reference.py``), in float64, on the inputs of the case cast from their dtype,
+without normalisation, and the reference of M-NORM of its statistics
+(``make_reference.reference_of``) normalises both sides (``make_reference.normalize``), so that
+the comparison is on normalised coefficients (Part I, §5.2). The benchmark's inputs are not the
+reference inputs, on which the rows ``[reference.*]`` of ``tests/tolerances.toml`` are
+calibrated: the comparison is that of the tests against a float64 computation on other inputs,
+with the row ``[rounding.<dtype>]`` (``docs/agents/testing.md``, "Tolerances"; as
+``tests/scattering/test_operator.py`` compares the operator with the oracle): ``|actual -
+expected| <= atol x max |expected| + rtol |expected|``, ``mean``'s ``atol`` relative to the
+largest value it averages; same shape and NaN at the same positions, as the reference tests
+require (:func:`compare`).
 
 The modules of ``tools/`` are imported as pytest imports them (``pythonpath`` of
 ``pyproject.toml``): ``tools/`` is put on the path when the oracle is first asked for.
@@ -16,7 +21,6 @@ The modules of ``tools/`` are imported as pytest imports them (``pythonpath`` of
 
 from __future__ import annotations
 
-import os
 import sys
 import time
 from dataclasses import dataclass
@@ -25,19 +29,17 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
+from tests._tolerances import ROUNDING
 
 from bench._cases import FAMILIES, Case, Inputs
 from estel._spec import common
 
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
-# The variable of tests/reference/test_reference.py that names the file where its comparisons
-# append their largest errors, for the calibration of the tolerances.
-CALIBRATION = "ESTEL_REFERENCE_ERRORS"
 
 
 def _tools_on_path() -> None:
     """``tools/`` on the path, as pytest's ``pythonpath`` puts it: ``make_reference`` and the
-    modules that ``tests/reference/test_reference.py`` imports from there."""
+    modules it imports from there."""
     if str(TOOLS) not in sys.path:
         sys.path.insert(0, str(TOOLS))
 
@@ -46,11 +48,14 @@ def _tools_on_path() -> None:
 class Oracle:
     """The oracle's values of a case, keyed as an ESTEL run stores them (``bench/_estel.py``)
     and normalised by ``reference``, the reference of M-NORM of the oracle's statistics;
-    ``parameters``, what the oracle was given; ``seconds``, the time it took."""
+    ``parameters``, what the oracle was given; ``mean_scale``, the largest modulus of the values
+    that ``mean`` averages (the field, standardised when the case standardises it), to which
+    its ``atol`` is relative; ``seconds``, the time the oracle took."""
 
     expected: dict[str, NDArray[Any]]
     reference: dict[str, NDArray[Any]]
     parameters: dict[str, Any]
+    mean_scale: float
     seconds: float
 
 
@@ -94,14 +99,17 @@ def oracle_statistics(case: Case, inputs: Inputs) -> Oracle:
     (the same normalised spectrum: ``PS_raw`` is divided by that reference before it is
     compared) and the flat vector of the normalised statistics (M-FLAT). Without normalisation
     (every case but the default path) the vector holds coefficients that are not normalised,
-    which the tolerances of the reference values are not for (Part I, §5.2): it is not
-    compared with the oracle, only with ``main``."""
+    which the comparison on normalised coefficients is not for (Part I, §5.2): it is not
+    compared with the oracle."""
     _tools_on_path()
+    # Follow-up, tracked outside this change: a public name for this call of the oracle in
+    # tools/make_reference.py (a protected path: CODEOWNER approval).
     from make_reference import _oracle, normalize, reference_of
 
     p = parameters(case)
+    field = _float64(inputs.field)
     start = time.perf_counter()
-    raw = _oracle(p, _float64(inputs.field), inputs.mask, None)
+    raw = _oracle(p, field, inputs.mask, None)
     seconds = time.perf_counter() - start
     if case.tensor_prod:
         p["scales"] = [int(j) for j in raw["J"]]
@@ -111,7 +119,17 @@ def oracle_statistics(case: Case, inputs: Inputs) -> Oracle:
     if case.defaults:
         expected.update(PS=np.asarray(normalised["PS"]), PS_raw=np.asarray(normalised["PS"]))
         expected["vector"] = common.spec_flatten(normalised, flatten_complex=True)
-    return Oracle(expected, reference, p, seconds)
+    averaged = field
+    if "mean_pre_std" in raw:  # standardised (M-STD): mean averages the standardised field
+        spatial = (None,) * (field.ndim - 2)
+        mean, std = (
+            np.asarray(raw[key])[(..., *spatial)] for key in ("mean_pre_std", "std_pre_std")
+        )
+        averaged = (field - mean) / std
+    modulus = np.abs(averaged)
+    if inputs.mask is not None:
+        modulus = modulus[..., ~inputs.mask]
+    return Oracle(expected, reference, p, float(modulus.max()), seconds)
 
 
 def as_compared(case: Case, actual: dict[str, NDArray[Any]], oracle: Oracle) -> dict[str, Any]:
@@ -132,27 +150,42 @@ def as_compared(case: Case, actual: dict[str, NDArray[Any]], oracle: Oracle) -> 
     return {name: normalised[name] for name in FAMILIES}
 
 
-def assert_reference(
-    actual: NDArray[Any],
-    expected: NDArray[Any],
-    label: str,
-    family: str,
-    dtype: str,
-    found: list[dict[str, Any]],
-) -> None:
-    """``assert_reference`` of ``tests/reference/test_reference.py``: same shape, NaN at the
-    same positions, ``|actual - expected| <= atol + rtol |expected|`` with the tolerances of
-    ``tests/tolerances.toml``; the largest errors of the comparison appended to ``found``.
-
-    ``ESTEL_REFERENCE_ERRORS`` is unset meanwhile: the file it names collects the errors of the
-    reference inputs alone, which calibrate the tolerances (docs/policy/TOLERANCES.md), and
-    the benchmark's inputs are not among them."""
-    _tools_on_path()
-    from tests.reference.test_reference import assert_reference as compare
-
-    calibration = os.environ.pop(CALIBRATION, None)
-    try:
-        compare(actual, expected, label, family, dtype, found)
-    finally:
-        if calibration is not None:
-            os.environ[CALIBRATION] = calibration
+def compare(
+    actual: NDArray[Any], expected: NDArray[Any], dtype: str, scale: float | None = None
+) -> float | None:
+    """Compare ``actual`` with the oracle's ``expected``: same shape, NaN at the same positions,
+    and elsewhere ``|actual - expected| <= atol x scale + rtol |expected|`` (complex moduli),
+    with ``(rtol, atol)`` of ``[rounding.<dtype>]`` in ``tests/tolerances.toml`` and ``scale``
+    the largest modulus of ``expected`` unless given. Raises ``AssertionError``, naming the
+    worst coefficient, otherwise. Returns the largest share of the tolerance used, ``|actual -
+    expected| / (atol x scale + rtol |expected|)`` (1 is the tolerance), or None when nothing
+    is compared."""
+    rtol, atol = ROUNDING[dtype]
+    if actual.shape != expected.shape:
+        raise AssertionError(f"shape {actual.shape}, the oracle's is {expected.shape}")
+    nan_actual, nan_expected = np.isnan(actual), np.isnan(expected)
+    if not np.array_equal(nan_actual, nan_expected):
+        positions = np.argwhere(nan_actual != nan_expected)
+        first = [tuple(int(i) for i in q) for q in positions[:5]]
+        raise AssertionError(
+            f"NaN positions differ from the oracle's at {len(positions)} indices, first {first}"
+        )
+    valid = ~nan_expected
+    if not valid.any():
+        return None
+    got, want = actual[valid], expected[valid]
+    largest = float(np.abs(want).max()) if scale is None else scale
+    error = np.abs(got.astype(np.complex128) - want)
+    allowed = atol * largest + rtol * np.abs(want)
+    share = error / np.maximum(allowed, 1e-300)
+    failing = ~(error <= allowed)
+    if failing.any():
+        worst = int(np.argmax(np.where(failing, share, -1.0)))
+        index = tuple(int(i) for i in np.argwhere(valid)[worst])
+        raise AssertionError(
+            f"{int(failing.sum())} of {int(valid.sum())} coefficients differ beyond atol "
+            f"{atol:g} x {largest:.3g} + rtol {rtol:g} x |oracle| ([rounding.{dtype}] of "
+            f"tests/tolerances.toml); worst at {index}: ESTEL {actual[index]}, oracle "
+            f"{expected[index]}, difference {error[worst]:.3g}, allowed {allowed[worst]:.3g}"
+        )
+    return float(share.max())

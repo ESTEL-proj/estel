@@ -128,6 +128,9 @@ def test_harness_measures_and_checks_a_tiny_case(
     wrong = {**arrays, "S3": arrays["S3"] * (1 + 1e-3)}
     with pytest.raises(BenchError, match="ESTEL's S3 differs from STL's"):
         check_against_stl("tiny", wrong, arrays, "float32")
+    # With BENCH_CHECK=oracle the oracle checks the values: STL's are recorded, not enforced.
+    recorded_stl = check_against_stl("tiny", wrong, arrays, "float32", enforce=False)
+    assert (recorded_stl["enforced"], recorded_stl["beyond_tolerance"]) == (False, ["S3"])
 
     # The check against main (Part II, §15.2, T2.12), with these results in the place of
     # main's: the statistics within the parity tolerance, the gradient within 1e-4.
@@ -416,24 +419,39 @@ def test_stl_statistics_are_used_when_stored(tmp_path: Path) -> None:
     assert stored_stl(tmp_path, TINY, "another digest") is None
 
 
+_TENSOR_PROD = (
+    '[cases.c]\nblocks = ["2D", "1D"]\nshape = [8, 8, 8]\nchannels = 1\nJ = [1, 1]\n'
+    "L = [4, 2]\npbc = [true, true]\nseed = 1\ntarget_seed = 2\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "environments"),
+    [
+        pytest.param(_PLANE + "target_seed = 2\n", ["native"], id="2d-native"),
+        pytest.param(_TENSOR_PROD, ["container", "native"], id="estel-only-container-native"),
+    ],
+)
 def test_a_run_that_nothing_checks_is_refused(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str, environments: list[str]
 ) -> None:
     """The native run, the default, is checked against main or the oracle: without a commit to
     compare with (``--main ""``) and without BENCH_CHECK=oracle, it is refused before anything
-    is measured, and neither Docker nor STL's statistics are asked for."""
+    is measured, and neither Docker nor STL's statistics are asked for. The container checks a
+    2D case through STL, never a case measured on ESTEL only (BENCH_ENV="container native")."""
     cases = tmp_path / "cases.toml"
-    cases.write_text(_SETTINGS + _PLANE + "target_seed = 2\n")
+    cases.write_text(_SETTINGS + case)
     arguments = ["--cases-file", str(cases), "--results", str(tmp_path), "--main", ""]
-    assert main(arguments) == 1
+    assert main([*arguments, *(f"--env={env}" for env in environments)]) == 1
     error = capsys.readouterr().err
     assert "Nothing would check the native run of c: --main is empty" in error
     assert "BENCH_CHECK=oracle" in error
+    assert 'for a 2D case, add the container (BENCH_ENV="container native")' in error
     assert not (tmp_path / ".work" / "c.npz").exists()
-    case = load_cases(cases)[1]["c"]
-    assert unchecked_cases([case], ["native"], None, "oracle") == []
-    assert unchecked_cases([case], ["container", "native"], None, "main") == []
-    assert unchecked_cases([case], ["native"], tmp_path, "main") == []
+    loaded = load_cases(cases)[1]["c"]
+    assert unchecked_cases([loaded], environments, None, "oracle") == []
+    on_container = [] if not loaded.estel_only else ["c"]
+    assert unchecked_cases([loaded], ["container", "native"], None, "main") == on_container
 
 
 def test_comparison_of_two_commits_gives_the_ratios_of_each_round() -> None:

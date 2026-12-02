@@ -5,7 +5,7 @@
 `make bench` (``bench/__main__.py``) starts one such process per case, library and environment,
 so that the peak resident memory is that of a process that runs this case only. It writes
 ``<out>.json`` (the times, the peak memory, the description of the environment) and ``<out>.npz``
-(the statistics, the loss and its gradient, for the check against STL).
+(the statistics, the loss and its gradient, for the checks against main, the oracle and STL).
 """
 
 from __future__ import annotations

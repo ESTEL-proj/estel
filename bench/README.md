@@ -28,7 +28,7 @@ standardisation on, applied with `norm="self"`; STL runs the same, with `compute
 `standardize=True` and `norm="store_ref"`. The case names the estimator of its spectrum
 (`spectrum_method`, here `pbc_mask`), and each run stops if its library chooses another, so
 that a change of the automatic choice cannot change silently what is timed. The checks against
-STL and against `main` compare the spectrum twice: `PS`, as the statistics hold it, and
+STL, `main` and the oracle compare the spectrum twice: `PS`, as the statistics hold it, and
 `PS_raw`, the spectrum of the standardised field without normalisation, computed after the
 timed calls (ESTEL's `apply(norm="none")`, STL's `apply(norm="vanilla", standardize=True)`).
 `PS_raw` is the one that checks its values: with one channel, `norm="self"` divides the spectrum
@@ -115,9 +115,11 @@ compare STL with ESTEL, not with the native run, and the results say so (`emulat
 ## Correctness
 
 No gain can come from a wrong computation: every ESTEL run of the working tree is checked before
-its times are kept, and `make bench` fails otherwise, and writes no result. It also refuses, before
-measuring anything, a native run that nothing would check: with `--main ""`, or a commit that
-cannot run the case, and without `BENCH_CHECK=oracle` or the container beside it.
+its times are kept, its statistics against `main` or the oracle and its gradient against `main`'s
+or, against the oracle, for finiteness, and `make bench` fails otherwise, and writes no result. It
+also refuses, before measuring anything, a native run that nothing would check: with `--main ""`,
+or a commit that cannot run the case, and without `BENCH_CHECK=oracle` or, for a 2D case, the
+container beside it.
 
 Each run is checked against `main` when the change alters no statistic, and otherwise against the
 oracle (decision of the maintainer, 2 December 2026).
@@ -138,24 +140,28 @@ values: it updates `docs/maths.md` and the oracle `estel._spec` in the same pull
 (AGENTS.md, rule 4), and differs from `main` by design. The oracle computes the statistics of the
 same inputs in float64, as it computes the reference values (`_oracle` of
 [`tools/make_reference.py`](../tools/make_reference.py)), and each ESTEL run of the working tree
-is compared with them as the reference tests compare ESTEL with the reference values
-([`_oracle.py`](_oracle.py); `assert_reference` of
-[`tests/reference/test_reference.py`](../tests/reference/test_reference.py)): normalised by the
-reference of M-NORM of the oracle's statistics, same shape, NaN at the same positions,
-|actual − expected| ≤ atol + rtol |expected| with the tolerances of
-[`tests/tolerances.toml`](../tests/tolerances.toml) for the dtype of the run, the CPU and the
-family. On the default path the statistics, normalised by ESTEL itself, and their flat vector are
-compared as they are, and `PS_raw` is divided by the oracle's reference; the other cases compute
-no normalisation, and their flat vector, whose coefficients are not normalised, is not compared
-with the oracle. `main` is still measured, and its differences from the working tree, statistics
-and gradient, are printed and recorded (`check_main`, with `enforced` false and the arrays beyond
-the tolerances in `beyond_tolerance`), but `make bench` does not fail on them: the oracle has no
-gradient, so these differences are the only information on the gradient in this mode, for the
-pull request to explain. The largest share of each tolerance used (1 is the tolerance) is
-printed, and recorded with the run (`check_oracle`) with the time of the oracle, which runs once
-per case, in the process of `make bench`, before the measured ones. On an Apple M1 Pro, on battery and in Low
-Power Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on `tensor-prod-2d1d-64` and 26.5 s on
-`healpix-masked-64`.
+is compared with them on normalised coefficients ([`_oracle.py`](_oracle.py)): both divided by
+the reference of M-NORM of the oracle's statistics, same shape, NaN at the same positions, and
+|actual − expected| ≤ atol × max |expected| + rtol |expected| with the row `[rounding.<dtype>]`
+of [`tests/tolerances.toml`](../tests/tolerances.toml), `mean`'s atol relative to the largest
+value it averages (the field, standardised on the default path). These are the rows of the tests
+against a float64 computation on inputs other than the reference ones
+([`docs/agents/testing.md`](../docs/agents/testing.md), "Tolerances"; the operators against the
+oracle in `tests/scattering/test_operator.py`): the rows `[reference.*]` are calibrated on the
+reference inputs alone. On the default path the statistics, normalised by ESTEL itself, and
+their flat vector are compared as they are, and `PS_raw` is divided by the oracle's reference;
+the other cases compute no normalisation, and their flat vector, whose coefficients are not
+normalised, is not compared with the oracle. The oracle has no gradient: the gradient of the
+loss must be finite at every pixel, which does not depend on `main`, and fails the run
+otherwise. `main` is still measured, and its differences from the working tree, statistics and
+gradient, are printed and recorded (`check_main`, with `enforced` false and the arrays beyond the
+tolerances in `beyond_tolerance`), but `make bench` does not fail on them: they are the only
+information on the gradient's values in this mode, for the pull request to explain. The same
+holds for STL's statistics, where they exist. The largest share of each tolerance used (1 is the
+tolerance) is printed, and recorded with the run (`check_oracle`) with the time of the oracle,
+which runs once per case, in the process of `make bench`, before the measured ones. On an Apple
+M1 Pro, on battery and in Low Power Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on
+`tensor-prod-2d1d-64` and 26.5 s on `healpix-masked-64`.
 
 **Against STL, where its statistics exist** (Part I, §6.3; step 1 only: STL parity retires at
 1.0.0). A container run measures STL beside ESTEL and compares every ESTEL run with it: each
@@ -163,7 +169,9 @@ family in STL's full-grid shape and the flat vector, same shape, NaN at the same
 within the float32 tolerances of Part II, §14.3, as against `main`. STL's results stay in
 `bench/results/.work/` (ignored by git), and a later native run on inputs with the same digest is
 compared with them too. Without them it is not, and its results say so (`check`): their absence
-is no error. Tensor products and HEALPix are measured on ESTEL only (see the cases).
+is no error. With `BENCH_CHECK=oracle` the comparison is recorded, not enforced (`enforced`,
+`beyond_tolerance`), as against `main`. Tensor products and HEALPix are measured on ESTEL only
+(see the cases).
 
 The gradient of the loss is compared with STL's too. §14.3 sets no float32 tolerance for it, so
 the largest difference, relative to STL's largest gradient, is recorded with each run
