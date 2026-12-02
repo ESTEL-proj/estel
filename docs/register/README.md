@@ -25,6 +25,8 @@ A front matter in TOML between two lines `+++`, then the text of the entry: one 
 - **`changes_values`**: whether the reference values change, and the version impact where it is known.
 - **`issue`**: the number of its GitHub issue; 0 until it has one.
 
+A card whose optimisation is measured, whether it is kept or not, links in its text to its report `bench/reports/<ID>.md`, named after the card, which holds its results (`bench/README.md`, section "Reports"); `bench/RESULTS.md` is the view of the reports.
+
 ## Statuses
 
 - **`decision`**: a human must decide before an agent can be tasked: the entry has something to decide; or it changes values and `docs/maths_step2.md` gives no `M-` definition for it; or its scope is a human choice ("a proposal, to examine", "only on a specific need", "if validated", a research question).
