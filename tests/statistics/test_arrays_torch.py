@@ -13,6 +13,7 @@ The other rules of the cache are in ``test_arrays.py``, on both backends.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -31,7 +32,9 @@ from estel import (
     STOperatorTensorProd,
     STStatistics,
 )
+from estel.backend import _registry
 from estel.backend.torch._primitives import TorchBackend
+from estel.data import _base
 from estel.statistics import _arrays, _layout
 from estel.statistics._arrays import constant
 
@@ -131,3 +134,23 @@ def test_no_chunk_is_read_or_written_on_the_device_of_the_buffer() -> None:
     read = _layout.unpack(backend, buffer, _layout.unpack_spec(layout, "S1", np.arange(0)))
     written = _layout.pack(backend, read, _layout.pack_spec(layout, "S1"))
     assert (str(read.device), str(written.device)) == ("meta", "meta")
+
+
+def test_loaded_statistics_go_on_the_default_device(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``STStatistics.load`` puts every array of the statistics on the default device of ESTEL,
+    here ``meta`` in place of a GPU, where ``STOperator.from_statistics`` builds its filters:
+    that operator then normalises data there by the loaded reference (decision of 2 December
+    2026). The example data the plan is rebuilt from look at their values: they stay on the
+    CPU."""
+    data = Data2D(_field((1, 1, 16, 16)), pbc=True)
+    STOperator(data, 2).apply(data).save(tmp_path / "stats.npz")
+    monkeypatch.setattr(_registry, "_device", "meta")
+    monkeypatch.setattr(_base, "default_device", lambda: "cpu")
+    loaded = STStatistics.load(tmp_path / "stats.npz")
+    buffer, reference, standardization = loaded._tree_flatten()[0]
+    on_meta = data.with_array(torch.zeros(data.shape, dtype=data.array.dtype, device="meta"))
+    again = STOperator.from_statistics(loaded).apply(on_meta, norm="ref")
+    arrays = [buffer, *reference, *standardization, again.to_vector()]
+    assert {str(array.device) for array in arrays} == {"meta"}

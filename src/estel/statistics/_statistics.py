@@ -528,6 +528,11 @@ class STStatistics:
         """Read statistics written by :meth:`save`, on the current backend, in the dtype they
         were saved in. The plan is rebuilt from the saved parameters.
 
+        On PyTorch, the arrays go on the default device (``estel.set_default_device``), where
+        operators and data go, whatever device the statistics were computed on: an operator
+        built with :meth:`STOperator.from_statistics` then finds its reference there. On the
+        experimental JAX backend, they go on JAX's own default device.
+
         Parameters
         ----------
         path : str or os.PathLike
@@ -1029,13 +1034,15 @@ _SAVED_DTYPES = ("float32", "float64", "complex64", "complex128")
 def _arrays_on_backend(arrays: dict[str, NDArray[Any]]) -> dict[str, Any]:
     """The arrays of a file outside its plan and its layout, in a dtype
     :meth:`STStatistics.save` writes (the buffer, the reference, the standardization), on the
-    current backend.
+    current backend and on its loading device (``_registry.loading_device``: the default
+    device on PyTorch, JAX's own default device on JAX).
     Converted before the file is read further, so that an error of the backend (JAX's 64-bit
     mode off for float64 statistics) reaches the user as the backend gives it. An array of
     another dtype is left out: its absence makes the file damaged in ``load``."""
     backend = _registry.backend_named(_registry.get_backend())
+    device = _registry.loading_device()
     return {
-        name: backend.asarray(array, str(array.dtype), None)  # type: ignore[arg-type]
+        name: backend.asarray(array, str(array.dtype), device)  # type: ignore[arg-type]
         for name, array in arrays.items()
         if str(array.dtype) in _SAVED_DTYPES and not name.startswith(("plan__", "layout__"))
     }

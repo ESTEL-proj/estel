@@ -59,7 +59,9 @@ def set_default_dtype(dtype: Literal["float32", "float64"]) -> None:
 
 
 def set_default_device(device: str) -> None:
-    """Set the default device of operators and data.
+    """Set the default device of operators and data, and on PyTorch of the statistics read by
+    ``STStatistics.load`` (on the experimental JAX backend, these go on JAX's own default
+    device).
 
     Until it is called, the default is ``"cuda"`` if the current backend has a CUDA device,
     ``"cpu"`` otherwise. The device is checked against the current backend now,
