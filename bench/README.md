@@ -119,6 +119,9 @@ its times are kept, and `make bench` fails otherwise, and writes no result. It a
 measuring anything, a native run that nothing would check: with `--main ""`, or a commit that
 cannot run the case, and without `BENCH_CHECK=oracle` or the container beside it.
 
+Each run is checked against `main` when the change alters no statistic, and otherwise against the
+oracle (decision of the maintainer, 2 December 2026).
+
 **Against `main`, by default** (`BENCH_CHECK=main`), for an optimisation that changes no value.
 The native run is compared with the ESTEL of `main`, measured just before it on the same inputs
 (Part II, §15.2, T2.12 to T2.15): each family in its full-grid shape and the flat vector, same
@@ -130,24 +133,28 @@ syntheses exist (T6.1) this comparison is what validates its gradients. `main` i
 by CI, whose reference tests compare it with the oracle. The measured differences are printed,
 each relative to the largest value of `main`, and recorded with the run (`check_main`).
 
-**Against the oracle, on request** (`BENCH_CHECK=oracle`), for a change that alters values: it
-updates `docs/maths.md` and the oracle `estel._spec` in the same pull request (AGENTS.md, rule 4).
-The oracle computes the statistics of the same inputs in float64, as it computes the reference
-values (`_oracle` of [`tools/make_reference.py`](../tools/make_reference.py)), and each ESTEL run
-of the working tree is compared with them as the reference tests compare ESTEL with the reference
-values ([`_oracle.py`](_oracle.py); `assert_reference` of
+**Against the oracle, in place of `main`** (`BENCH_CHECK=oracle`), for a change that alters
+values: it updates `docs/maths.md` and the oracle `estel._spec` in the same pull request
+(AGENTS.md, rule 4), and differs from `main` by design. The oracle computes the statistics of the
+same inputs in float64, as it computes the reference values (`_oracle` of
+[`tools/make_reference.py`](../tools/make_reference.py)), and each ESTEL run of the working tree
+is compared with them as the reference tests compare ESTEL with the reference values
+([`_oracle.py`](_oracle.py); `assert_reference` of
 [`tests/reference/test_reference.py`](../tests/reference/test_reference.py)): normalised by the
 reference of M-NORM of the oracle's statistics, same shape, NaN at the same positions,
 |actual − expected| ≤ atol + rtol |expected| with the tolerances of
 [`tests/tolerances.toml`](../tests/tolerances.toml) for the dtype of the run, the CPU and the
 family. On the default path the statistics, normalised by ESTEL itself, and their flat vector are
 compared as they are, and `PS_raw` is divided by the oracle's reference; the other cases compute
-no normalisation, and their flat vector, whose coefficients are not normalised, is compared with
-`main` only. The oracle has no gradient: the check against `main` is kept in this mode, the
-gradient included. The largest share of each tolerance used (1 is the tolerance) is printed, and
-recorded with the run (`check_oracle`) with the time of the oracle, which runs once per case, in
-the process of `make bench`, before the measured ones. On an Apple M1 Pro, on battery and in Low Power
-Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on `tensor-prod-2d1d-64` and 26.5 s on
+no normalisation, and their flat vector, whose coefficients are not normalised, is not compared
+with the oracle. `main` is still measured, and its differences from the working tree, statistics
+and gradient, are printed and recorded (`check_main`, with `enforced` false and the arrays beyond
+the tolerances in `beyond_tolerance`), but `make bench` does not fail on them: the oracle has no
+gradient, so these differences are the only information on the gradient in this mode, for the
+pull request to explain. The largest share of each tolerance used (1 is the tolerance) is
+printed, and recorded with the run (`check_oracle`) with the time of the oracle, which runs once
+per case, in the process of `make bench`, before the measured ones. On an Apple M1 Pro, on battery and in Low
+Power Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on `tensor-prod-2d1d-64` and 26.5 s on
 `healpix-masked-64`.
 
 **Against STL, where its statistics exist** (Part I, §6.3; step 1 only: STL parity retires at
@@ -196,7 +203,8 @@ One case:
 make bench BENCH_CASE=planar-periodic
 ```
 
-A change that alters values, checked against the oracle as well as against `main`:
+A change that alters values, checked against the oracle instead of `main`, whose differences are
+printed and recorded without failing the run:
 
 ```bash
 make bench BENCH_CHECK=oracle
@@ -236,10 +244,10 @@ it prints their median and their range over the rounds, with the measures whose 
 in every round and those above 1.05 in some round (the times of the forward pass and of the
 gradient, and the memory of the computation: the build is printed, not read by this criterion,
 since on 2D cases it takes milliseconds and its ratios are noise). B is checked against the
-statistics and the gradient of A, as against `main` above, and against the oracle too with
-`BENCH_CHECK=oracle`; every run is compared with STL's statistics where a container run stored
-them for the same inputs. The results go to `results/<date>-<machine>-compare.json`. It needs no
-container.
+statistics and the gradient of A, as against `main` above, or, with `BENCH_CHECK=oracle`,
+against the oracle, its differences with A recorded without failing; every run is compared with
+STL's statistics where a container run stored them for the same inputs. The results go to
+`results/<date>-<machine>-compare.json`. It needs no container.
 
 Run it once with A = B to see the noise floor of the comparison on the machine: a ratio inside
 that range shows nothing.

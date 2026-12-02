@@ -217,7 +217,7 @@ parity-fixtures: container-runtime
 # of bench/cases.toml with ESTEL natively, no Docker needed, checks the working tree against the
 # ESTEL of origin/main (git fetch origin first), prints a table and writes
 # bench/results/<date>-<machine>.json. One case: make bench BENCH_CASE=planar-periodic; against
-# the oracle estel._spec too, for a change that alters values: make bench BENCH_CHECK=oracle;
+# the oracle estel._spec instead, for a change that alters values: make bench BENCH_CHECK=oracle;
 # STL and ESTEL in the parity container (make parity-image first): make bench
 # BENCH_ENV=container, or BENCH_ENV="container native" for both; other options: BENCH_ARGS.
 BENCH_CASE ?=

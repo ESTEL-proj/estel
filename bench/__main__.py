@@ -7,11 +7,13 @@ Runs the cases of ``bench/cases.toml``, each in a process of its own (``bench/wo
 the environment ``native`` by default: ESTEL on this machine, where the ESTEL of ``main`` is
 measured too, just before. ``--env container`` (opt-in) runs the parity container with ESTEL
 installed, where STL and ESTEL are measured side by side. The native run is checked against the
-statistics and the gradient of ``main``; with ``--check oracle``, every ESTEL run of the working
-tree is also checked against the oracle ``estel._spec`` on the same inputs, as the reference
-tests compare them (``bench/_oracle.py``). Every ESTEL run is compared with STL's statistics too
-when they exist for the same inputs (a container run stores them), with the parity tolerances of
-Part II, §14.3. The benchmark fails when a check fails, or when nothing would check a run.
+statistics and the gradient of ``main``; with ``--check oracle``, for a change that alters
+values, every ESTEL run of the working tree is checked instead against the oracle
+``estel._spec`` on the same inputs, as the reference tests compare them (``bench/_oracle.py``),
+and its differences with ``main`` are recorded, not enforced. Every ESTEL run is compared with
+STL's statistics too when they exist for the same inputs (a container run stores them), with the
+parity tolerances of Part II, §14.3. The benchmark fails when a check fails, or when nothing would
+check a run.
 Prints a table and writes ``bench/results/<date>-<machine>.json``. Outside CI: see
 ``bench/README.md``.
 
@@ -60,7 +62,8 @@ RESULTS = REPO / "bench" / "results"
 ENVIRONMENTS = ("container", "native")
 DEFAULT_ENVIRONMENT = "native"
 # What the runs of the working tree are checked against (decision of the maintainer, 2 December
-# 2026): main by default; the oracle too on request, for a change that alters values.
+# 2026): main when the change alters no value, the default; otherwise the oracle, and the
+# differences with main are recorded, not enforced.
 CHECKS = ("main", "oracle")
 CONTAINER_PLATFORM = "linux/amd64"
 CONTAINER_PYTHON = "/opt/venv/master/bin/python"
@@ -196,7 +199,10 @@ def stl_gradient_notes(runs: list[dict[str, Any]]) -> list[str]:
 
 def _relative_difference(actual: NDArray[Any], expected: NDArray[Any]) -> float | None:
     """The largest ``|actual - expected|`` over the finite values of ``expected``, relative to
-    its largest modulus; None when ``expected`` has no finite value or is zero."""
+    its largest modulus; None when the shapes differ, or ``expected`` has no finite value or is
+    zero."""
+    if actual.shape != expected.shape:
+        return None
     finite = np.isfinite(expected)
     if not finite.any():
         return None
@@ -212,6 +218,7 @@ def check_against_main(
     expected: dict[str, NDArray[Any]],
     dtype: str,
     gradient_rtol: float = MAIN_GRADIENT_RTOL,
+    enforce: bool = True,
 ) -> dict[str, Any]:
     """Compare the results of an ESTEL run with those of the ESTEL of ``main`` on the same
     inputs (Part II, §15.2, T2.12; issue #90, decision 2).
@@ -219,22 +226,30 @@ def check_against_main(
     The statistics must agree with the parity tolerances of Part II, §14.3 for ``dtype``, as in
     :func:`check_against_stl`, and the gradient of the loss within ``gradient_rtol``:
     ``max |g - g_main| <= gradient_rtol x max |g_main|``, every value finite. Raises
-    ``BenchError`` otherwise. Returns the measured differences: for each family and for the
-    gradient, the largest difference relative to the largest value of ``main``.
+    ``BenchError`` otherwise. Without ``enforce`` (``--check oracle``, where the oracle checks
+    the values: a change that alters them differs from ``main`` by design; decision of the
+    maintainer, 2 December 2026) nothing is raised, and what lies beyond the tolerances is
+    recorded (``beyond_tolerance``). Returns the measured differences: for each family and for
+    the gradient, the largest difference relative to the largest value of ``main``.
     """
     scale = float(np.sqrt(np.max(expected["var"])))
     families = compared_families(case, actual, expected)
+    beyond: list[str] = []
     for name in (*families, "vector"):
         try:
             assert_parity(
                 actual[name], expected[name], dtype, scale=scale if name == "mean" else None
             )
         except AssertionError as error:
+            if not enforce:
+                beyond.append(name)
+                continue
             raise BenchError(
                 f"case {case!r}: {name} differs from that of main on the same inputs beyond "
                 f"the {dtype} parity tolerance, so this is not an optimisation of step 1 (Part "
                 f"I, §3.1, rule 8). Stop and comment on the task's issue with the case and "
-                f"these numbers. {error}"
+                f"these numbers; a change that alters values on purpose is checked with "
+                f"BENCH_CHECK=oracle. {error}"
             ) from None
     gradient, main_gradient = actual["gradient"], expected["gradient"]
     difference = _relative_difference(gradient, main_gradient)
@@ -244,15 +259,24 @@ def check_against_main(
         or not np.isfinite(main_gradient).all()
         or (difference is not None and difference > gradient_rtol)
     ):
-        raise BenchError(
-            f"case {case!r}: the gradient of the loss differs from that of main: max |g - "
-            f"g_main| = {difference} x max |g_main|, above {gradient_rtol:g}, or a value is not "
-            f"finite ({int((~np.isfinite(gradient)).sum())} here, "
-            f"{int((~np.isfinite(main_gradient)).sum())} on main). Stop and comment on the "
-            "task's issue with the case and these numbers."
-        )
+        if enforce:
+            raise BenchError(
+                f"case {case!r}: the gradient of the loss differs from that of main: max |g - "
+                f"g_main| = {difference} x max |g_main|, above {gradient_rtol:g}, or a value "
+                f"is not finite ({int((~np.isfinite(gradient)).sum())} here, "
+                f"{int((~np.isfinite(main_gradient)).sum())} on main). Stop and comment on the "
+                "task's issue with the case and these numbers."
+            )
+        beyond.append("gradient")
+    statistics_ = (
+        f"equal to main's within the {dtype} parity tolerances (Part II, §14.3)"
+        if enforce
+        else "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values"
+    )
     return {
-        "statistics": f"equal to main's within the {dtype} parity tolerances (Part II, §14.3)",
+        "statistics": statistics_,
+        "enforced": enforce,
+        "beyond_tolerance": beyond,
         "statistics_relative_difference": {
             name: _relative_difference(actual[name], expected[name]) for name in families
         },
@@ -522,6 +546,29 @@ def format_main_differences(runs: list[dict[str, Any]]) -> str:
     return "\n".join([lines[0], rule, *lines[1:]])
 
 
+def main_summary(where: str, runs: list[dict[str, Any]], dtype: str, reference: str) -> str:
+    """The line above the differences with ``main`` (or with A) of the runs checked against it
+    (``check_main``): the tolerances they are within when the check is enforced; with
+    ``--check oracle``, where it is recorded only, what lies beyond them."""
+    if all(run["check_main"].get("enforced", True) for run in runs):
+        return (
+            f"{where}: statistics within the {dtype} parity tolerances, gradient within "
+            f"{MAIN_GRADIENT_RTOL:g}. Largest differences, relative to the largest value of "
+            f"{reference}:"
+        )
+    beyond = "; ".join(
+        f"{run['case']}: {', '.join(run['check_main']['beyond_tolerance'])}"
+        for run in runs
+        if run["check_main"]["beyond_tolerance"]
+    )
+    return (
+        f"{where}, recorded, not enforced (BENCH_CHECK=oracle: the oracle checks the values). "
+        f"Beyond the {dtype} parity tolerances, or the gradient beyond {MAIN_GRADIENT_RTOL:g}: "
+        f"{beyond or 'none'}. Largest differences, relative to the largest value of "
+        f"{reference}:"
+    )
+
+
 def format_oracle_differences(runs: list[dict[str, Any]]) -> str:
     """The check against the oracle of the runs checked against it: for each array compared,
     the largest share of its tolerance used (1 is the tolerance), and the time of the oracle."""
@@ -746,8 +793,9 @@ def run_comparison(args: argparse.Namespace) -> Path:
     """Compare the commits ``args.compare`` (A, B) natively, on the selected cases: R rounds,
     each measuring A then B, or B then A in the odd rounds, every measure in a fresh process
     (warm-up, then the timed runs, their median); per round the ratios B / A. B is checked
-    against the statistics and the gradient of A and, with ``--check oracle``, against the
-    oracle; every run against STL's statistics where a container run stored them."""
+    against the statistics and the gradient of A or, with ``--check oracle``, against the
+    oracle, its differences with A recorded, not enforced; every run against STL's statistics
+    where a container run stored them."""
     settings, cases = load_cases(args.cases_file)
     if args.threads is not None:
         settings = replace(settings, threads=args.threads)
@@ -802,7 +850,7 @@ def run_comparison(args: argparse.Namespace) -> Path:
                 run["check"] = _check_stl(case, arrays[side], expected, settings.dtype)
                 found[side] = run
             found["b"]["check_a"] = check_against_main(
-                case.name, arrays["b"], arrays["a"], settings.dtype
+                case.name, arrays["b"], arrays["a"], settings.dtype, enforce=args.check == "main"
             )
             if oracle is not None:
                 found["b"]["check_oracle"] = check_against_oracle(
@@ -854,11 +902,7 @@ def run_comparison(args: argparse.Namespace) -> Path:
                 f"{key.removesuffix('_seconds')} {value:.3f}"
                 for key, value in calls.items() if value is not None
             ))  # fmt: skip
-    print(
-        f"\nB equals A within the {settings.dtype} parity tolerances, and its gradient within "
-        f"{MAIN_GRADIENT_RTOL:g}. Largest differences of the last round, relative to the "
-        "largest value of A:"
-    )
+    print("\n" + main_summary("B against A, the last round", differences, settings.dtype, "A"))
     print(format_main_differences(differences))
     _print_other_checks(selected, runs, settings.dtype)
     _warn_power(described.get("native", {}).get("power") or _power())
@@ -969,7 +1013,9 @@ def run_benchmark(args: argparse.Namespace) -> Path:
             actual = _load(out.with_suffix(".npz"))
             run["check"] = _check_stl(case, actual, expected, settings.dtype)
             if of_main is not None:
-                run["check_main"] = check_against_main(case.name, actual, of_main, settings.dtype)
+                run["check_main"] = check_against_main(
+                    case.name, actual, of_main, settings.dtype, enforce=args.check == "main"
+                )
             if oracle is not None:
                 run["check_oracle"] = check_against_oracle(case, actual, oracle, settings.dtype)
             runs.append(run)
@@ -1006,11 +1052,8 @@ def run_benchmark(args: argparse.Namespace) -> Path:
     print(format_table(runs))
     compared = [run for run in runs if "check_main" in run]
     if compared and main_commit is not None:
-        print(
-            f"\nAgainst {args.main} ({main_commit[:12]}), native: statistics within the "
-            f"{settings.dtype} parity tolerances, gradient within {MAIN_GRADIENT_RTOL:g}. "
-            "Largest differences, relative to the largest value of main:"
-        )
+        where = f"Against {args.main} ({main_commit[:12]}), native"
+        print("\n" + main_summary(where, compared, settings.dtype, "main"))
         print(format_main_differences(compared))
     _print_other_checks(selected, runs, settings.dtype)
     _warn_power(described.get("native", {}).get("power") or _power())
@@ -1028,9 +1071,10 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     parser.add_argument(
         "--check", default=CHECKS[0], choices=CHECKS,
-        help="main: check the runs of the working tree against the ESTEL of --main (default); "
-        "oracle: also against the oracle estel._spec, in float64, for a change that alters "
-        "values",
+        help="main: check the runs of the working tree against the ESTEL of --main, statistics "
+        "and gradient (default), for a change that alters no value; oracle: check them against "
+        "the oracle estel._spec instead, for a change that alters values, and record the "
+        "differences with --main without failing on them",
     )  # fmt: skip
     parser.add_argument("--backend", default="torch", choices=("torch", "jax"),
                         help="the backend of ESTEL (default: torch)")  # fmt: skip

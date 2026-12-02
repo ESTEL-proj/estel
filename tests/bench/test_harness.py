@@ -30,6 +30,7 @@ from bench.__main__ import (
     format_oracle_differences,
     format_table,
     main,
+    main_summary,
     results_path,
     stl_gradient_notes,
     stored_stl,
@@ -142,6 +143,13 @@ def test_harness_measures_and_checks_a_tiny_case(
     far = {**arrays, "gradient": arrays["gradient"] * (1 + 1e-3)}
     with pytest.raises(BenchError, match="gradient of the loss differs from that of main"):
         check_against_main("tiny", far, arrays, "float32")
+    # With BENCH_CHECK=oracle the oracle checks the values: the differences with main are
+    # recorded, and what lies beyond the tolerances is named, without failing.
+    recorded = check_against_main("tiny", {**wrong, "gradient": far["gradient"]}, arrays,
+                                  "float32", enforce=False)  # fmt: skip
+    assert (recorded["enforced"], recorded["beyond_tolerance"]) == (False, ["S3", "gradient"])
+    assert "not enforced" in main_summary("Main", [{"case": "tiny", "check_main": recorded}],
+                                          "float32", "main")  # fmt: skip
 
     # The check against the oracle (BENCH_CHECK=oracle), as the reference tests compare: the
     # statistics without normalisation divided by the oracle's reference, within the float32
