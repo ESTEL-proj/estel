@@ -1,1 +1,0 @@
-The reference document (T8.2, #32): §1, the principles, and §9, ESTEL 1.0.0 (its scope, its reserved interfaces, its package tree and its tags), written in `docs/reference/` from the transfer document. No code, public name or reference value changes.

@@ -1,1 +1,0 @@
-Documentation only (T8.2, step 1): §2 (architecture) and §3 (numerical coding rules) of the ESTEL reference written in full, in `docs/reference/02_architecture.md` and `docs/reference/03_numerical_rules.md`, from Part I, §2 and §3 of the transfer document, the predecessor named only in Appendix B. No code, public name or reference value changes.

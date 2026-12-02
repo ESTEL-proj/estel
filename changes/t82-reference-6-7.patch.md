@@ -1,1 +1,0 @@
-Documentation only (T8.2, step 1): the reference document, §6 (CI, GPU access, benchmarks) and §7 (versioning and merge policy) written in full, in `docs/reference/06_ci.md` and `07_versioning.md`, as ESTEL stands at 1.0.0. No code, public name or reference value changes.
