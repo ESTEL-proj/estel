@@ -29,7 +29,7 @@ geometry hooks
 
 ## Details
 
-§20.4
+Reference, §10.7.4
 
 ## Source
 

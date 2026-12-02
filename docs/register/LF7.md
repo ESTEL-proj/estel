@@ -17,12 +17,12 @@ Spectra of non-periodic 2D data, with or without missing values, from an estimat
 
 ## Brief
 
-- **Question 1. The estimator for non-periodic data, with and without a mask** (Part III §20.2: the taper, its parameter, the normalisation of the bins; the definition to write in `docs/maths_step2.md`).
+- **Question 1. The estimator for non-periodic data, with and without a mask** (reference, §10.7.2: the taper, its parameter, the normalisation of the bins; the definition to write in `docs/maths_step2.md`).
   - (a) tapered periodogram: the periodogram of w·m·x (w a separable Tukey window of fraction α, m the observed mask), normalised by Σ(w·m)², binned with W_b as `fft`; one FFT per map, no band maps, so no even-size constraint (OP-20);
   - (b) `pbc_mask` kept, with a crop at a larger energy fraction than 60 % or its "smooth" mask: no new estimator, fewer pixels per bin;
   - (c) multitaper (K sine tapers): lower variance, K FFTs per map.
   - **Recommendation:** none before the study of question 2.
-- **Question 2. Is there a defect, and which parameter?** By M-PS-2D the auto bins of `pbc_mask` are sums of M_b f_b² ≥ 0: the negative bins that §20.2 attributes to OP-21 must first be seen; the 60 % crop may leave a leakage bias instead. Study (at most a day): the process of T2.16 (`tests/consistency/`), N = 128 and 256, 64 draws, each field read periodic (`fft`, the reference) and non-periodic, without and with its five holes; per bin, the paired bias (z) and RMS against `fft`, and the count of negative auto bins, for `pbc_mask` (hard, smooth), (a) with α ∈ {0.1, 0.25, 0.5} and (c) with K = 3.
+- **Question 2. Is there a defect, and which parameter?** By M-PS-2D the auto bins of `pbc_mask` are sums of M_b f_b² ≥ 0: the negative bins that transfer document, Part III, §20.2 attributes to OP-21 must first be seen; the 60 % crop may leave a leakage bias instead. Study (at most a day): the process of T2.16 (`tests/consistency/`), N = 128 and 256, 64 draws, each field read periodic (`fft`, the reference) and non-periodic, without and with its five holes; per bin, the paired bias (z) and RMS against `fft`, and the count of negative auto bins, for `pbc_mask` (hard, smooth), (a) with α ∈ {0.1, 0.25, 0.5} and (c) with K = 3.
   - **Recommendation:** status `study`; then the estimator with the smallest RMS among those with no bin beyond the threshold of T2.16 (|z| ≤ 6.1); close LF7 if that is `pbc_mask` and it has no negative auto bin.
 - **Question 3. Its place.**
   - (a) `method="auto"` selects it for non-periodic data; `"pbc_mask"` and `"pbc_nan_mask"` stay selectable until 2.0.0, since removing a name of the manifest is a major;
@@ -31,7 +31,7 @@ Spectra of non-periodic 2D data, with or without missing values, from an estimat
 
 ## Inputs
 
-- Read: Part III §20.2; maths M-PS-2D ("Estimators", "Choice of estimator"), OP-20, OP-21, OP-96; Part II §12.8 (`estimate_tapered`); Part I §5.1, the row "Consistency of the estimators"; Part II §15.2, T2.16.
+- Read: reference, §10.7.2; maths M-PS-2D ("Estimators", "Choice of estimator"), OP-20, OP-21, OP-96; transfer document, Part II, §12.8 (`estimate_tapered`); reference, §5.1, the row "Consistency of the estimators"; transfer document, Part II, §15.2, T2.16.
 - Modules: `src/estel/spectra/` (`_estimators.py`, `_bins.py`, from T4.1) and the selection of `method="auto"`; `src/estel/_spec/cartesian.py`; `tests/consistency/test_estimators.py`; `api/manifest.json` (the method names; protected).
 
 ## Tasks
@@ -67,7 +67,7 @@ estimator registry
 
 ## Details
 
-§20.2
+Reference, §10.7.2
 
 ## Source
 

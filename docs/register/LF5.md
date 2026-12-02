@@ -29,7 +29,7 @@ HEALPix spectrum names reserved
 
 ## Details
 
-§18.4
+Reference, §10.4.4
 
 ## Source
 

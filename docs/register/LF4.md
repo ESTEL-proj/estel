@@ -29,7 +29,7 @@ nside 1024–2048 and beyond
 
 ## Details
 
-§18.3
+Reference, §10.4.3
 
 ## Source
 
