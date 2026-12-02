@@ -21,10 +21,10 @@
 # - a run by hand (workflow_dispatch, "Run workflow" on the Actions tab) builds the chosen branch
 #   and publishes it to TestPyPI, in the environment `testpypi`: the rehearsal. It checks
 #   CHANGELOG.md leniently, the problems of the version's entry as warnings (errors of form still
-#   fail), and prints the release notes a tag would publish: for a pre-release with no entry of
-#   its own, such as `1.0.0rc1`, those of `1.0.0`. TestPyPI
-#   refuses a second upload of a version it already holds, so each rehearsal needs a version not
-#   yet there (for example `1.0.0rc1`, set in the release PR).
+#   fail), and prints the release notes a tag would publish: for a pre-release with no entry of its
+#   own, such as `1.0.0rc1`, those of `1.0.0`. TestPyPI refuses a second upload of a version it
+#   already holds, so each rehearsal needs a version not yet there (for example `1.0.0rc1`, set in
+#   the release PR).
 # A run by hand never publishes to PyPI and creates no GitHub Release.
 #
 # What the maintainer sets up once, before the first run:
