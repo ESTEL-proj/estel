@@ -9,11 +9,13 @@
 :class: estel-hero
 ```
 
-ESTEL computes scattering-transform statistics of fields: their mean and variance, the
-scattering statistics S1 to S4 and, on 2D grids, the power spectrum. It works on 2D and 1D grids,
-on tensor products of them and on the HEALPix sphere, with optional masks and several channels,
-and it synthesises fields whose statistics match those of target maps. It runs on PyTorch, and on
-an experimental JAX backend; the statistics are differentiable with respect to the data.
+% The presentation, the status, the install line and the first computation are the README's,
+% between its two markers, so that the two pages say the same: change them in README.md.
+
+```{include} ../../README.md
+:start-after: <!-- shared with the documentation: begin. The home page of the documentation, docs/user/index.md, includes this block: write it for both, with absolute links. -->
+:end-before: <!-- shared with the documentation: end -->
+```
 
 ::::{grid} 1 2 2 3
 :gutter: 3
@@ -32,6 +34,13 @@ Install ESTEL and PyTorch.
 Statistics of a 2D field, and a synthesis.
 :::
 
+:::{grid-item-card} Mathematics
+:link: maths
+:link-type: doc
+
+The definitions behind every statistic.
+:::
+
 :::{grid-item-card} API reference
 :link: api
 :link-type: doc
@@ -39,11 +48,32 @@ Statistics of a 2D field, and a synthesis.
 Every public name.
 :::
 
-:::{grid-item-card} Mathematics
-:link: maths
+:::{grid-item-card} Reference
+:link: reference/index
 :link-type: doc
 
-The definitions behind every statistic.
+How ESTEL is built, and the rules every change follows.
+:::
+
+:::{grid-item-card} Performance
+:link: performance
+:link-type: doc
+
+The current performance, and the report of each optimisation.
+:::
+
+:::{grid-item-card} Roadmap
+:link: roadmap
+:link-type: doc
+
+What comes after 1.0.0: the register of later features.
+:::
+
+:::{grid-item-card} Changelog
+:link: changelog
+:link-type: doc
+
+The release notes.
 :::
 
 :::{grid-item-card} Contributing
@@ -52,13 +82,6 @@ The definitions behind every statistic.
 
 How changes to ESTEL are made.
 :::
-
-:::{grid-item-card} Reference document
-:link: https://github.com/ESTEL-proj/estel/tree/main/docs/reference
-:link-type: url
-
-How ESTEL is built, and the rules every change follows.
-:::
 ::::
 
 ```{toctree}
@@ -66,7 +89,11 @@ How ESTEL is built, and the rules every change follows.
 
 install
 quickstart
-api
 maths
+api
+Reference <reference/index>
+performance
+roadmap
+changelog
 contributing
 ```

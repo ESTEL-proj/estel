@@ -90,6 +90,9 @@ html_theme_options = {
         {"name": "GitHub", "url": GITHUB, "icon": "fa-brands fa-github", "type": "fontawesome"},
     ],
     "navbar_end": ["theme-switcher", "navbar-icon-links"],
+    # The sections of the top bar before "More": Install to Roadmap; Changelog and Contributing
+    # under "More".
+    "header_links_before_dropdown": 7,
 }
 
 # ---------------------------------------------------------------- source links
@@ -134,28 +137,104 @@ def linkcode_resolve(domain: str, info: dict[str, str]) -> str | None:
 
 # ---------------------------------------------------------------- included files
 
+# The files of the repository that are pages of the site, each included by its page, and the
+# page: a link to one of them, from another included file, stays in the site. Every file of the
+# reference document, docs/reference/, is a page of the section reference/.
+SITE_PAGES = {
+    "docs/maths.md": "maths",
+    "docs/reference/README.md": "reference/index",
+    **{
+        f"docs/reference/{path.name}": f"reference/{path.stem}"
+        for path in sorted((REPO / "docs" / "reference").glob("*.md"))
+        if path.name != "README.md"
+    },
+    "bench/RESULTS.md": "performance",
+    "docs/register/README.md": "roadmap",
+    "CHANGELOG.md": "changelog",
+}
+
 # A Markdown link: its target, unless it is an anchor of the page or a URL with a scheme.
 _RELATIVE_LINK = re.compile(r"\]\((?!#|[A-Za-z][A-Za-z0-9+.-]*:)([^)\s]+)\)")
 # The opening fence of a block of LaTeX, as GitHub renders formulas.
 _LATEX_FENCE = re.compile(r"^```latex[ \t]*$", re.MULTILINE)
+# A fence of a code block, opening or closing.
+_FENCE = re.compile(r"^(`{3,}|~{3,})")
+# The first lines of a file of docs/reference/: its link back to the contents.
+_BACK_TO_CONTENTS = "[The reference](README.md)"
+
+
+def _headings_raised(text: str) -> str | None:
+    """``text`` with every heading one level up and its link back to the contents dropped, when
+    its first heading is of level 2, as in the files of the reference document, which GitHub
+    shows under the title of the reference; otherwise None. Code blocks are left as they are."""
+    lines, fence, first = [], "", 0
+    for line in text.split("\n"):
+        mark = _FENCE.match(line)
+        if mark and not fence:
+            fence = mark[1]
+        elif fence and line.startswith(fence):
+            fence = ""
+        elif not fence and line.startswith("#"):
+            level = len(line) - len(line.lstrip("#"))
+            first = first or level
+            line = line[1:] if level > 1 else line
+        elif not fence and not first and line.strip() == _BACK_TO_CONTENTS:
+            continue
+        lines.append(line)
+    return "\n".join(lines) if first == 2 else None
 
 
 def adapt_files_outside_the_site(
     app: Sphinx, relative_path: Path, parent_docname: str, content: list[str]
 ) -> None:
     """A file included from outside the site, such as ``docs/maths.md``, is written for GitHub:
-    its relative links point to the files of the repository on GitHub, which are not pages of
-    the site, and its ```` ```latex ```` blocks become ```` ```{math} ```` blocks, which MathJax
-    renders."""
+    its relative links point to the files of the repository. A link to a file that is a page of
+    the site (``SITE_PAGES``) becomes a link to that page, its anchor kept; any other, a link to
+    the file on GitHub. Its ```` ```latex ```` blocks become ```` ```{math} ```` blocks, which
+    MathJax renders. A file of the reference document starts at a heading of level 2: its
+    headings go one level up, so that its page has a title, and its link back to the contents
+    goes, since the navigation of the site gives it."""
     source = (Path(app.srcdir) / relative_path).resolve()
     if source.is_relative_to(Path(app.srcdir).resolve()):
         return
-    base = source.parent.relative_to(REPO).as_posix()
+    path = source.relative_to(REPO).as_posix()
+    base = posixpath.dirname(path)
+    # MyST gives parent_docname without its folder: the page being read has it.
+    here = posixpath.dirname(app.env.current_document.docname) or "."
 
-    def on_github(match: re.Match[str]) -> str:
-        return f"]({GITHUB}/blob/main/{posixpath.normpath(posixpath.join(base, match[1]))})"
+    def retarget(match: re.Match[str]) -> str:
+        # MyST reads a link of included text from the page that includes it.
+        link, _, anchor = match[1].partition("#")
+        target = posixpath.normpath(posixpath.join(base, link)) if link else path
+        anchor = f"#{anchor}" if anchor else ""
+        page = SITE_PAGES.get(target)
+        if page is not None:
+            return f"]({posixpath.relpath(page, here)}.md{anchor})"
+        return f"]({GITHUB}/blob/main/{target}{anchor})"
 
-    content[0] = _LATEX_FENCE.sub("```{math}", _RELATIVE_LINK.sub(on_github, content[0]))
+    text = content[0]
+    if path.startswith("docs/reference/"):
+        text = _headings_raised(text) or text
+    content[0] = _LATEX_FENCE.sub("```{math}", _RELATIVE_LINK.sub(retarget, text))
+
+
+def check_site_pages(app: Sphinx) -> None:
+    """Every page of ``SITE_PAGES`` exists and includes its file, so that no file of the
+    reference document is left out of the site; a page missing is a warning, so an error in
+    `make docs`."""
+    for target, page in SITE_PAGES.items():
+        source = Path(app.srcdir) / f"{page}.md"
+        relative = posixpath.relpath(target, posixpath.join("docs/user", posixpath.dirname(page)))
+        if not source.is_file() or relative not in source.read_text(encoding="utf-8"):
+            logger.warning(
+                "%s has no page in the site: write docs/user/%s.md, which includes it "
+                "(```{include} %s```), and list it in a toctree.",
+                target,
+                page,
+                relative,
+                type="estel",
+                subtype="pages",
+            )
 
 
 # ---------------------------------------------------------------- cross-references
@@ -182,6 +261,7 @@ def require_page_references(
 
 
 def setup(app: Sphinx) -> dict[str, Any]:
+    app.connect("builder-inited", check_site_pages)
     app.connect("include-read", adapt_files_outside_the_site)
     app.connect("missing-reference", require_page_references, priority=900)
     return {"parallel_read_safe": True}
