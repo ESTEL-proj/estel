@@ -191,7 +191,13 @@ class STOperator:
         ``dtype`` by the plan (``STPlan._build_filters``), its engine checked in the registry
         (Part II, §9.4), and its reference. ``tables``: the tables the plan was built with
         (``build_plan_with_tables_single_domain``), passed to the filters once and not kept (task
-        T5.7)."""
+        T5.7).
+
+        The convolutions and matrix products of ESTEL run with the filters of an operator
+        (``apply``, ``estel.functional.scattering``, the syntheses), so this is where the backend
+        is asked for the full precision of ``dtype`` on ``device``: on PyTorch, TF32 is switched
+        off for float32 on CUDA, once per process (``_registry.ensure_full_precision``).
+        """
         capabilities = _engines.resolve(engine)
         capabilities.check(geometry=plan.geometry._geometry, dtype=dtype)
         self._plan = plan
@@ -201,6 +207,7 @@ class STOperator:
         self._engine = engine
         self._filters = plan._build_filters(backend, dtype, device, tables)
         self._reference = reference
+        _registry.ensure_full_precision(backend, device, dtype)
 
     # ------------------------------------------------------------------ accessors
 

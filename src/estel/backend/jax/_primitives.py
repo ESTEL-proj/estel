@@ -190,6 +190,18 @@ def available_devices() -> tuple[str, ...]:
     return ("cpu", *(f"cuda:{i}" for i in range(len(gpus))))
 
 
+def ensure_full_precision(device: Any, dtype: str) -> None:
+    """Nothing to do: every contraction of this backend already runs at full precision.
+
+    Called by ``estel.backend._registry.ensure_full_precision`` when an operator is built, as on
+    PyTorch, which switches TF32 off there. On JAX, :meth:`JaxBackend.conv_axes`,
+    :meth:`JaxBackend.matmul` and :meth:`JaxBackend.gather_weighted` pass
+    ``precision=lax.Precision.HIGHEST`` to each operation. An explicit precision takes precedence
+    over JAX's default one, ``jax_default_matmul_precision`` (by default, TF32 passes in float32
+    on recent NVIDIA GPUs), and the gradients of these operations keep it.
+    """
+
+
 # ------------------------------------------------------------------ the backend
 
 

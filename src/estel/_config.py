@@ -30,6 +30,14 @@ def set_default_dtype(dtype: Literal["float32", "float64"]) -> None:
     ``"float32"`` leaves JAX's 64-bit mode on; every computation still runs in float32. On any
     error, nothing changes.
 
+    On CUDA, float32 means IEEE float32, as on CPU. On PyTorch, the first operator built for a
+    CUDA device in float32 switches TF32 off for the process, for cuDNN convolutions
+    (``torch.backends.cudnn.allow_tf32 = False``) and float32 matrix products
+    (``torch.set_float32_matmul_precision("highest")``), and says so once with a
+    ``UserWarning`` if either was on; TF32 keeps about 3 significant digits. ESTEL leaves the
+    settings alone afterwards: setting them again after building that operator opts back in.
+    On JAX, every contraction already runs at ``Precision.HIGHEST``.
+
     Parameters
     ----------
     dtype : {"float32", "float64"}

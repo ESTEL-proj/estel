@@ -4,12 +4,14 @@ The backend-neutral checks are in ``test_conformance.py``; these pin the PyTorch
 Part II, §12.3: ``lbfgs`` is ``torch.optim.LBFGS(line_search_fn="strong_wolfe")``, keys
 leave the global random state alone, and nothing returned shares memory with an input;
 ``register_pytree`` registers with ``torch.utils._pytree``, imported when it is called
-(task T2.9).
+(task T2.9); ``ensure_full_precision`` switches TF32 off for float32 on CUDA.
 """
 
 from __future__ import annotations
 
 import sys
+import warnings
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -18,6 +20,7 @@ import torch
 import torch.utils._pytree as pytree
 
 from estel.backend._protocol import Backend, DType
+from estel.backend.torch import _primitives
 from estel.backend.torch._primitives import TorchBackend
 from tests.backend.test_conformance import pair_class, register_pair
 
@@ -172,3 +175,88 @@ class TestRegisterPytree:
             backend.register_pytree(pair, lambda p: ((), None), lambda aux, ch: pair)
         x = backend.asarray(np.ones(2), "float32")  # the rest of the backend still works
         assert backend.to_numpy(backend.stop_gradient(x)).sum() == 2.0
+
+
+class TestEnsureFullPrecision:
+    """``ensure_full_precision`` switches TF32 off for float32 on CUDA, once per process, and
+    says so once (LF62, question 3; decision of 2 December 2026). Setting PyTorch's flags needs
+    no GPU. Each test starts with ESTEL's check not yet made, and puts back the flags it sets:
+    they are process-wide, but act on CUDA only."""
+
+    @pytest.fixture(autouse=True)
+    def _restore_the_flags(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+        monkeypatch.setattr(_primitives, "_tf32_checked", False)
+        cudnn, matmul = torch.backends.cudnn.allow_tf32, torch.get_float32_matmul_precision()
+        yield
+        torch.backends.fp32_precision = "none"  # type: ignore[attr-defined]
+        torch.backends.cudnn.fp32_precision = "none"
+        torch.backends.cudnn.allow_tf32 = cudnn
+        torch.set_float32_matmul_precision(matmul)
+
+    @staticmethod
+    def _allow_tf32() -> None:
+        torch.backends.cudnn.allow_tf32 = True
+        torch.set_float32_matmul_precision("high")
+
+    @pytest.mark.parametrize("device", ["cuda", "cuda:1"])
+    def test_switches_tf32_off_for_float32_on_cuda(self, device: str) -> None:
+        self._allow_tf32()
+        with pytest.warns(UserWarning, match="^ESTEL switched TF32 off") as record:
+            _primitives.ensure_full_precision(device, "float32")
+        assert not torch.backends.cudnn.allow_tf32
+        assert torch.get_float32_matmul_precision() == "highest"
+        [notice] = record
+        assert notice.filename == __file__  # the caller's line, outside ESTEL
+        assert str(notice.message) == (
+            "ESTEL switched TF32 off in this process for cuDNN convolutions and float32 matrix "
+            "products on CUDA (torch.backends.cudnn.allow_tf32 = False and "
+            'torch.set_float32_matmul_precision("highest")), so that float32 means IEEE float32 '
+            "on CUDA as on CPU: TF32 keeps about 3 significant digits, and moves ESTEL's float32 "
+            "statistics beyond their tolerances. ESTEL does this once, when it builds its first "
+            "operator for a CUDA device in float32, and leaves these settings alone afterwards. "
+            "To use TF32 anyway, run torch.backends.cudnn.allow_tf32 = True and "
+            'torch.set_float32_matmul_precision("high") after building that operator.'
+        )
+
+    @pytest.mark.parametrize(
+        ("device", "dtype"), [("cpu", "float32"), (None, "float32"), ("cuda", "float64")]
+    )
+    def test_leaves_the_flags_alone_on_cpu_and_in_float64(
+        self, device: str | None, dtype: str
+    ) -> None:
+        self._allow_tf32()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            _primitives.ensure_full_precision(device, dtype)
+        assert torch.backends.cudnn.allow_tf32
+        assert torch.get_float32_matmul_precision() == "high"
+
+    def test_warns_once_and_a_later_setting_wins(self) -> None:
+        torch.backends.cudnn.allow_tf32 = True  # PyTorch's defaults
+        torch.set_float32_matmul_precision("highest")
+        with pytest.warns(UserWarning, match=r"for cuDNN convolutions on CUDA \(torch\.backends"):
+            _primitives.ensure_full_precision("cuda", "float32")
+        self._allow_tf32()  # the user opts back in, after the first operator
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            _primitives.ensure_full_precision("cuda:0", "float32")
+        assert torch.backends.cudnn.allow_tf32
+        assert torch.get_float32_matmul_precision() == "high"
+
+    def test_says_nothing_when_tf32_was_off(self) -> None:
+        torch.backends.cudnn.allow_tf32 = False
+        torch.set_float32_matmul_precision("highest")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            _primitives.ensure_full_precision("cuda", "float32")
+        assert not torch.backends.cudnn.allow_tf32
+
+    def test_overrides_a_parent_level_of_the_newer_api(self) -> None:
+        """``torch.backends.fp32_precision = "tf32"`` outranks ``allow_tf32 = False``: the
+        operations are set too, and ``allow_tf32`` stays readable (``torch.export`` reads it)."""
+        torch.backends.fp32_precision = "tf32"  # type: ignore[attr-defined]
+        with pytest.warns(UserWarning, match="for cuDNN convolutions"):
+            _primitives.ensure_full_precision("cuda", "float32")
+        assert _primitives._CUDNN.conv.fp32_precision == "ieee"
+        assert torch.backends.cuda.matmul.fp32_precision == "ieee"
+        assert not torch.backends.cudnn.allow_tf32
