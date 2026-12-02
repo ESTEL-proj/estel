@@ -190,7 +190,7 @@ def available_devices() -> tuple[str, ...]:
     return ("cpu", *(f"cuda:{i}" for i in range(len(gpus))))
 
 
-def ensure_full_precision(device: Any, dtype: str) -> None:
+def ensure_full_precision(device: str, dtype: str) -> None:
     """Nothing to do: every contraction of this backend already runs at full precision.
 
     Called by ``estel.backend._registry.ensure_full_precision`` when an operator is built, as on

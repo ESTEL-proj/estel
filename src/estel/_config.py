@@ -31,12 +31,14 @@ def set_default_dtype(dtype: Literal["float32", "float64"]) -> None:
     error, nothing changes.
 
     On CUDA, float32 means IEEE float32, as on CPU. On PyTorch, the first operator built for a
-    CUDA device in float32 switches TF32 off for the process, for cuDNN convolutions
-    (``torch.backends.cudnn.allow_tf32 = False``) and float32 matrix products
-    (``torch.set_float32_matmul_precision("highest")``), and says so once with a
-    ``UserWarning`` if either was on; TF32 keeps about 3 significant digits. ESTEL leaves the
-    settings alone afterwards: setting them again after building that operator opts back in.
-    On JAX, every contraction already runs at ``Precision.HIGHEST``.
+    CUDA device in float32 switches TF32 off for the process, for cuDNN convolutions and RNNs
+    (``torch.backends.cudnn.allow_tf32 = False``) and CUDA float32 matrix products
+    (``torch.backends.cuda.matmul.allow_tf32 = False``), and says so once with a
+    ``UserWarning`` if either was on, naming the statements that give back the previous
+    settings; TF32 keeps about 3 significant digits. ESTEL leaves the settings alone
+    afterwards, so running those statements after building that operator opts back in, and it
+    never changes a setting of the CPU. On JAX, every contraction already runs at
+    ``Precision.HIGHEST``.
 
     Parameters
     ----------

@@ -230,14 +230,15 @@ def default_device() -> str:
     return "cuda" if any(d.startswith("cuda") for d in devices) else "cpu"
 
 
-def ensure_full_precision(name: str, device: Any, dtype: str) -> None:
+def ensure_full_precision(name: str, device: str, dtype: str) -> None:
     """Make the backend ``name`` compute ``dtype`` on ``device`` at the full precision of the
     dtype, before an operator built there runs. Called when an operator is built.
 
     On PyTorch, the first call for a CUDA device in float32 switches TF32 off for the process
-    (cuDNN convolutions and float32 matrix products), and warns once if it was on; later calls,
-    other devices and float64 change nothing. On JAX, nothing to do: every contraction runs at
-    ``Precision.HIGHEST``. See ``ensure_full_precision`` in each backend module.
+    (cuDNN convolutions and RNNs, CUDA float32 matrix products), and warns once if it was on;
+    later calls, other devices and float64 change nothing. On JAX, nothing to do: every
+    contraction runs at ``Precision.HIGHEST``. See ``ensure_full_precision`` in each backend
+    module.
     """
     _module(name).ensure_full_precision(device, dtype)
 
