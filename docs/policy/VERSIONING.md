@@ -17,7 +17,7 @@
 - `estel.STATISTICS_REFERENCE`: an integer, never reset, bumped whenever any statistic value changes. Same number, same statistics, whatever the package version.
 - `estel.SYNTHESIS_REFERENCE`: the same for reference synthesis trajectories, qualified by backend and pinned dependencies.
 
-Both are recorded in every saved result (run manifest), shown in the release notes, and checked by CI. Bumping either needs CODEOWNER approval.
+Both are recorded in every saved result (run manifest), shown in the release notes, and checked by CI. The release notes of a version are its entry of `CHANGELOG.md`, also the text of its GitHub Release, with a line `Reference counters: statistics N, synthesis M`: `make check` checks only the form of the entries, and the release workflow checks the line against `src/estel/_reference.py` on the tag. Bumping either needs CODEOWNER approval.
 
 ## Computing the required change (`tools/version_impact.py`, tier 0)
 
