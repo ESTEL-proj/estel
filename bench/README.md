@@ -224,38 +224,40 @@ report what was measured on the task's issue, so that the maintainer resizes the
 ## Reports
 
 Each optimisation, kept or not, writes its results in a report of its own,
-`bench/reports/<ID>.md`, named after its card of the register (`docs/register/<ID>.md`), and the
-card links to its report. The view [`RESULTS.md`](RESULTS.md) lists every report and shows the
-current performance; `tools/bench_reports.py` generates it from the reports. Until 1.0.0 the
-results entered the table of Part III, §19.14 of the transfer document, now archived; the report
+`bench/reports/<ID>.md`, named after its card of the register (`docs/register/<ID>.md`): a
+report whose name is a register identifier is that card's report, and the card links to it. The
+view [`RESULTS.md`](RESULTS.md) lists every report and shows the current performance;
+`tools/bench_reports.py` generates it from the reports. Before these reports, the results
+entered the table of Part III, §19.14 of the transfer document, archived at 1.0.0; the report
 [`step1.md`](reports/step1.md) sums it up.
 
 A report starts with a front matter in TOML between two lines `+++`, as a card of the register
 does:
 
-- **`id`**: the name of the file: the card's identifier (`LF36`), or a name for a report without
-  a card (`step1`).
+- **`id`**: the name of the file: the card's identifier (`LF36`), or, for a report without a
+  card, a name that is not a register identifier (`step1`).
 - **`title`**: at most 8 words.
-- **`card`**: the identifier of the card, the report's `id`; `""` for a report without one.
 - **`pr`**: the number of the pull request of the optimisation; 0 until it has one.
-- **`date`**: the date of its last measure, a TOML date, unquoted (`date = 2026-12-02`).
+- **`date`**: the date the report is accepted, a TOML date, unquoted (`date = 2026-12-02`).
+  It orders the reports, and the most recently accepted `baseline` or `kept` report gives the
+  block of current performance.
 - **`machine`**: the machine of its runs, as `make bench` names it (`machine` in the results,
   for example `apple-m3`).
 - **`verdict`**: `baseline` (a measure of the current state, such as that of a release), `kept`,
-  `no gain` or `deferred`.
+  `no gain`, `deferred`, or `history` (a summary written after the fact, such as `step1.md`).
 - **`results`**: the files of `bench/results/` that back the report, from the repository root.
-- **`current`**: for a report whose verdict is `baseline` or `kept`, the one native run of
-  `make bench`, made on a clean tree and listed in `results`, that gives the figures of the
-  current performance once the report is accepted; `""` for a report that changes nothing
-  there.
+- **`current`**: required for a report whose verdict is `baseline` or `kept`, which supersedes
+  the current figures: the one native run of `make bench`, made on a clean tree and listed in
+  `results`, that gives the figures of the current performance once the report is accepted.
+  `""` for every other verdict, `history` included: those change nothing there.
 
 Then free text: what was tried, how it was measured (the cases, the rounds, the noise floor of
 `main` against `main`), the ratios, and the decision.
 
 After adding or changing a report, run `make bench-reports` and commit the view with the report
 and its results; `make check` fails when a report is invalid or a copy is out of date. The
-current performance comes from the `current` run of the most recent report (by date) whose
-verdict is `baseline` or `kept` and which sets it; until the baseline of 1.0.0 none does. It is
+current performance comes from the `current` run of the most recently accepted report (by
+`date`) whose verdict is `baseline` or `kept`; until the baseline of 1.0.0 there is none. It is
 one block, written the same into `RESULTS.md` and into every other Markdown file of the
 repository that holds its two marker lines, the HTML comments `current-performance:begin` and
 `current-performance:end` (the exact lines are in `RESULTS.md`): the root `README.md` and the

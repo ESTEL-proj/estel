@@ -1,11 +1,10 @@
 +++
 id = "step1"
 title = "The optimisations of step 1"
-card = ""
 pr = 0
 date = 2026-11-29
 machine = "apple-m3"
-verdict = "kept"
+verdict = "history"
 results = [
     "bench/results/2026-11-17-apple-m3-2.json",
     "bench/results/2026-11-17-apple-m3-3.json",
@@ -67,9 +66,10 @@ Every measure was made with the benchmark of step 1 (Part I, §6.3), on CPU (App
 on PyTorch unless said, most in the comparison mode against `main`. The benchmark of step 2 (LF62)
 is to confirm these conclusions on x86 Linux and on GPU.
 
-This report sets no current performance (`current = ""`): it is history, the code has changed
-much since these runs, and the current figures come with the baseline measured at the release of
-1.0.0.
+Its verdict is `history`, a summary written after the fact, dated by the last optimisation it
+sums up (#248, 29 November 2026). It sets no current performance (`current = ""`): the code has
+changed much since these runs, and the current figures come with the baseline measured at the
+release of 1.0.0.
 
 ## Kept
 
@@ -114,6 +114,8 @@ much since these runs, and the current figures come with the baseline measured a
   products on JAX, `conv3d` for large batches, the order of the downsampling in tensor products.
 - From T5.7 (issue #168): the HEALPix tables cached on disk (LF72); a cheaper gradient of the
   HEALPix convolution (LF73); HEALPix on JAX (LF2, now part of LF1).
+- Decided in T5.7: the decimation is not batched further. Its build already is, by 16384 coarse
+  pixels, and its gathered values are its output, 1 to 3 % of the time of a convolution.
 
 ## Results
 

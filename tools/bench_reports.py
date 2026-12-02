@@ -1,29 +1,34 @@
 """The reports of the benchmark: one report per optimisation in ``bench/reports/``, and its view.
 
 Each optimisation writes its results in a report of its own, ``bench/reports/<ID>.md``, named
-after its card of the register (``docs/register/<ID>.md``): a front matter in TOML between two
-lines ``+++``, then free text in Markdown (``bench/README.md``, section "Reports"). This tool
-reads the front matter only, never the text, and writes the view ``bench/RESULTS.md``: the
-current performance, then the table of every report, newest first.
+after its card of the register (``docs/register/<ID>.md``): a report whose name is a register
+identifier is that card's report. A report starts with a front matter in TOML between two lines
+``+++``, then free text in Markdown (``bench/README.md``, section "Reports"). This tool reads the
+front matter only, never the text, and writes the view ``bench/RESULTS.md``: the current
+performance, then the table of every report, newest first.
 
     python tools/bench_reports.py --write    # write the view and its copies (make bench-reports)
     python tools/bench_reports.py --check    # fail on an invalid report or a stale copy
 
 **The current performance** comes from one file: the native run of ``make bench`` that the most
-recent report (by date, then by identifier) with the verdict ``baseline`` or ``kept`` names in its
-field ``current``. It is a block between the two lines ``BEGIN`` and ``END``, written in the view
-and in every other Markdown file of the repository that holds those two lines (git's files,
-tracked or not ignored; outside a git repository, every ``.md`` file outside hidden
-directories), so that its copies cannot drift. Before any report sets ``current``, the block says
-in one line that the figures come with the release of 1.0.0.
+recently accepted report (by ``date``, then by identifier) with the verdict ``baseline`` or
+``kept`` names in its field ``current``. It is a block between the two lines ``BEGIN`` and
+``END``, written in the view and in every other Markdown file of the repository that holds those
+two lines (git's files, tracked or not ignored; outside a git repository, every ``.md`` file
+outside hidden directories), so that its copies cannot drift. Before any report sets ``current``,
+the block says in one line that the figures come with the release of 1.0.0.
 
 A report is valid when its front matter parses and has exactly the fields of ``FIELDS``, with
-their types (``date`` a TOML date, unquoted); its ``id`` is the name of its file; its title has
-at most ``MAX_TITLE_WORDS`` words; its ``verdict`` is one of ``VERDICTS``; its ``card`` is empty or
-an existing card of the register, and then its ``id``; its ``pr`` is not negative; each of its
-``results`` is an existing file under ``bench/results/``, listed once; and its ``current`` is
-empty, or, for the verdicts of ``CURRENT_VERDICTS`` only, one of its ``results``: a native run of
-``make bench`` on a clean tree, on the report's ``machine``.
+their types (``date`` a TOML date, unquoted); its ``id`` is the name of its file, and an existing
+card when it is a register identifier; its title has at most ``MAX_TITLE_WORDS`` words; its
+``verdict`` is one of ``VERDICTS``; its ``pr`` is not negative; each of its ``results`` is an
+existing file under ``bench/results/``, listed once; and its ``current`` is set exactly when its
+verdict is one of ``CURRENT_VERDICTS``, to one of its ``results``: a native run of ``make bench``
+on a clean tree, on the report's ``machine``. The verdict ``history`` is a summary written after
+the fact, such as that of step 1; it never sets ``current``.
+
+The front matter is read with the helpers of ``tools/register.py``, whose cards have the same
+form.
 
 The view is deterministic: the same reports and runs give the same bytes. Standard library only,
 and the tool never imports estel.
@@ -37,19 +42,18 @@ import json
 import re
 import subprocess
 import sys
-import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import cast
 
-from register import ID_RE, REGISTER
+from register import ID_RE, REGISTER, _front_matter, _has_type, _table
 
 REPO = Path(__file__).resolve().parents[1]
 REPORTS = Path("bench/reports")
 RESULTS = PurePosixPath("bench/results")
 VIEW = Path("bench/RESULTS.md")
-FENCE = "+++"
+FIELDS_DOC = "bench/README.md, section Reports"
 FIX_VIEW = (
     "run `make bench-reports` (python tools/bench_reports.py --write) and commit the result; "
     "never edit the view or its blocks by hand."
@@ -62,8 +66,8 @@ BEGIN = (
 )
 END = f"{MARKER}end -->"
 
-VERDICTS = ("baseline", "kept", "no gain", "deferred")
-CURRENT_VERDICTS = ("baseline", "kept")
+VERDICTS = ("baseline", "kept", "no gain", "deferred", "history")
+CURRENT_VERDICTS = ("baseline", "kept")  # exactly these set `current`
 MAX_TITLE_WORDS = 8
 FILE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
@@ -71,7 +75,6 @@ FILE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 FIELDS: dict[str, type] = {
     "id": str,
     "title": str,
-    "card": str,
     "pr": int,
     "date": datetime.date,
     "machine": str,
@@ -97,7 +100,6 @@ class Report:
 
     ident: str
     title: str
-    card: str
     pr: int
     date: datetime.date
     machine: str
@@ -129,40 +131,13 @@ class Run:
     rows: tuple[Row, ...]
 
 
-def _has_type(value: object, kind: type) -> bool:
-    if kind is list:
-        return isinstance(value, list) and all(isinstance(item, str) for item in value)
-    if kind is int:
-        return isinstance(value, int) and not isinstance(value, bool)
-    if kind is datetime.date:
-        return isinstance(value, datetime.date) and not isinstance(value, datetime.datetime)
-    return isinstance(value, kind)
-
-
-def _front_matter(path: Path, rel: str) -> tuple[dict[str, object] | None, str | None]:
-    lines = path.read_text().splitlines()
-    if not lines or lines[0] != FENCE or FENCE not in lines[1:]:
-        return None, (
-            f"{rel} has no front matter: start the report with a line `{FENCE}`, its fields in "
-            f"TOML and a line `{FENCE}` (bench/README.md, section Reports)."
-        )
-    end = lines.index(FENCE, 1)
-    try:
-        return tomllib.loads("\n".join(lines[1:end])), None
-    except tomllib.TOMLDecodeError as error:
-        return None, f"{rel}: its front matter is not valid TOML ({error}); fix it."
-
-
 def _report(rel: str, stem: str, meta: dict[str, object]) -> tuple[Report | None, list[str]]:
     """The report of a front matter, or the problems that keep it from being one."""
     missing = [key for key in FIELDS if key not in meta]
     unknown = sorted(set(meta) - set(FIELDS))
     errors = []
     if missing:
-        errors.append(
-            f"{rel} lacks the fields {', '.join(missing)}: add them (bench/README.md, "
-            "section Reports)."
-        )
+        errors.append(f"{rel} lacks the fields {', '.join(missing)}: add them ({FIELDS_DOC}).")
     if unknown:
         errors.append(
             f"{rel} has unknown fields {', '.join(unknown)}: remove them, or add them to FIELDS "
@@ -177,7 +152,6 @@ def _report(rel: str, stem: str, meta: dict[str, object]) -> tuple[Report | None
     report = Report(
         ident=str(meta["id"]),
         title=str(meta["title"]),
-        card=str(meta["card"]),
         pr=cast(int, meta["pr"]),
         date=cast(datetime.date, meta["date"]),
         machine=str(meta["machine"]),
@@ -211,19 +185,11 @@ def _report(rel: str, stem: str, meta: dict[str, object]) -> tuple[Report | None
 def _links(root: Path, rel: str, report: Report) -> list[str]:
     """The problems of the links of a report: its card, its results and its current run."""
     errors = []
-    named_after_card = report.card or ID_RE.fullmatch(report.ident)
-    if report.card and not (
-        ID_RE.fullmatch(report.card) and (root / REGISTER / f"{report.card}.md").is_file()
-    ):
+    if ID_RE.fullmatch(report.ident) and not (root / REGISTER / f"{report.ident}.md").is_file():
         errors.append(
-            f"{rel}: `card` is {report.card!r}, which is not a card of {REGISTER.as_posix()}/: "
-            'name the card of the optimisation, or set it to "" for a report without one.'
-        )
-    elif named_after_card and report.card != report.ident:
-        errors.append(
-            f"{rel}: a report of a card is named after it, but `id` is {report.ident!r} and "
-            f"`card` {report.card!r}: name the file <card>.md and give both the card's "
-            "identifier."
+            f"{rel} is named after {report.ident}, which is not a card of "
+            f"{REGISTER.as_posix()}/: name the report after the card of the optimisation, or, "
+            "for a report without a card, give it a name that is not a register identifier."
         )
     seen: set[str] = set()
     for result in report.results:
@@ -246,6 +212,12 @@ def _links(root: Path, rel: str, report: Report) -> list[str]:
             f"{rel}: `current` is set, but the verdict is {report.verdict!r}: only a report "
             f"whose verdict is {' or '.join(CURRENT_VERDICTS)} changes the current "
             'performance; set `current` to "".'
+        )
+    elif not report.current and report.verdict in CURRENT_VERDICTS:
+        errors.append(
+            f"{rel}: the verdict is {report.verdict!r}, but `current` is empty: an accepted "
+            "state supersedes the current figures, so name in `current` its native run of "
+            "`make bench` on a clean tree, and list it in `results`."
         )
     elif report.current and report.current not in report.results:
         errors.append(
@@ -347,7 +319,12 @@ def load(root: Path) -> tuple[list[Report], dict[str, Run], list[str]]:
     """Every report of ``root``, newest first, their current runs, and the problems found."""
     directory = root / REPORTS
     if not directory.is_dir():
-        return [], {}, [f"{REPORTS.as_posix()}/ is missing: it holds the reports of the benchmark."]
+        missing = (
+            f"{REPORTS.as_posix()}/ is missing: it holds the reports of the benchmark; restore "
+            f"it from main (git checkout origin/main -- {REPORTS.as_posix()}), or create it "
+            f"with its reports ({FIELDS_DOC})."
+        )
+        return [], {}, [missing]
     reports: list[Report] = []
     runs: dict[str, Run] = {}
     errors: list[str] = []
@@ -362,7 +339,7 @@ def load(root: Path) -> tuple[list[Report], dict[str, Run], list[str]]:
                 f"{REPORTS.as_posix()}/. Rename or move it."
             )
             continue
-        meta, error = _front_matter(path, rel)
+        meta, error = _front_matter(path, rel, "report", FIELDS_DOC)
         if meta is None:
             errors.append(error or rel)
             continue
@@ -397,22 +374,20 @@ HEADER = (
     "To add a report: write `bench/reports/<ID>.md`, named after the register card of the "
     "optimisation, with the front matter of the section "
     '"Reports" of [`README.md`](README.md#reports); link it from its card; run '
-    "`make bench-reports`, and commit the view with the report and its results.",
+    "`make bench-reports`, and commit the view with the report and its results. The verdict "
+    "`history` marks a summary written after the fact, which sets no current figures.",
 )
 
 CURRENT = (
     "## Current performance",
-    "The figures of the latest accepted state: the native run that the most recent report "
-    f"whose verdict is {' or '.join(f'`{v}`' for v in CURRENT_VERDICTS)} names in its field "
-    "`current`, superseded each time an optimisation is accepted. This block is written, the "
-    "same, into every Markdown file of the repository that holds its two marker lines.",
+    "The figures of the latest accepted state: the native run that the most recently accepted "
+    f"report (by `date`) whose verdict is {' or '.join(f'`{v}`' for v in CURRENT_VERDICTS)} "
+    "names in its field `current`, superseded each time an optimisation is accepted. This "
+    "block is written, the same, into every Markdown file of the repository that holds its two "
+    "marker lines.",
 )
 
-COLUMNS = ("Date", "ID", "Title", "Card", "PR", "Verdict")
-
-
-def _cell(text: str) -> str:
-    return text.replace("|", "\\|") if text else "—"
+COLUMNS = ("Date", "ID", "Title", "PR", "Verdict")
 
 
 def _count(count: int, one: str, many: str) -> str:
@@ -438,9 +413,10 @@ def block(reports: Iterable[Report], runs: dict[str, Run]) -> str:
     columns += ["Forward (s)", "Forward + gradient (s)", "Peak memory (GiB)"]
     lines = [
         f"Measured on {run.date} on {run.description}; ESTEL at commit `{run.commit[:12]}`. "
-        f"From the report `bench/reports/{chosen.ident}.md` and its run `{run.path}`. Times "
-        "are medians, in seconds; the peak memory is that of the process (`bench/README.md`, "
-        '"What is measured").',
+        f"From the report `bench/reports/{chosen.ident}.md` and its run `{run.path}`. Times in "
+        "seconds: the build of the operator timed once, the forward pass and the forward pass "
+        "with the gradient the medians of their timed runs; the peak memory is that of the "
+        'process (`bench/README.md`, "What is measured").',
         "",
         "| " + " | ".join(columns) + " |",
         "| --- | " + " | ".join("---:" for _ in columns[1:]) + " |",
@@ -454,25 +430,17 @@ def block(reports: Iterable[Report], runs: dict[str, Run]) -> str:
 
 def view(reports: list[Report], runs: dict[str, Run]) -> str:
     """The content of ``bench/RESULTS.md``."""
-    rows = [
+    rows: list[tuple[str, ...]] = [
         (
             report.date.isoformat(),
             f"[{report.ident}](reports/{report.ident}.md)",
             report.title,
-            f"[{report.card}](../{REGISTER.as_posix()}/{report.card}.md)" if report.card else "",
             f"#{report.pr}" if report.pr else "",
             report.verdict,
         )
         for report in reports
     ]
-    table = "(none)"
-    if rows:
-        lines = [
-            "| " + " | ".join(COLUMNS) + " |",
-            "| " + " | ".join("---" for _ in COLUMNS) + " |",
-        ]
-        lines += ["| " + " | ".join(_cell(cell) for cell in row) + " |" for row in rows]
-        table = "\n".join(lines)
+    table = _table(COLUMNS, rows)
     count = f"{_count(len(reports), 'report', 'reports')}, newest first."
     blocks = [*HEADER, *CURRENT, block(reports, runs), "## Reports", count, table]
     return "\n\n".join(blocks) + "\n"

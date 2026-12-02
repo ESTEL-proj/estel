@@ -47,7 +47,6 @@ def report(ident: str, **fields: str) -> str:
     lines = {
         "id": f'"{ident}"',
         "title": '"Level-wise gradients"',
-        "card": f'"{ident}"',
         "pr": "300",
         "date": "2026-12-01",
         "machine": '"apple-m3"',
@@ -63,7 +62,9 @@ def report(ident: str, **fields: str) -> str:
 GOOD = {
     "bench/reports/LF36.md": report("LF36"),
     "bench/reports/LF62.md": report("LF62", date="2026-12-02", verdict='"no gain"', current='""'),
-    "bench/reports/step1.md": report("step1", card='""', pr="0", date="2026-11-29", current='""'),
+    "bench/reports/step1.md": report(
+        "step1", pr="0", date="2026-11-29", verdict='"history"', current='""'
+    ),
     RUN: native(),
     "docs/register/LF36.md": "+++\n+++\n",
     "docs/register/LF62.md": "+++\n+++\n",
@@ -100,13 +101,6 @@ def test_view_of_good_tree(tmp_path: Path) -> None:
     assert view(*load(root)[:2]) == text  # deterministic
 
 
-def test_without_current(tmp_path: Path) -> None:
-    root = tree(tmp_path, {"bench/reports/LF36.md": report("LF36", current='""')})
-    assert main(["--root", str(root), "--write"]) == 0
-    text = (root / "README.md").read_text()
-    assert f"{BEGIN}\nNo report gives the current performance yet: it is measured at the " in text
-
-
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -136,18 +130,28 @@ def test_without_current(tmp_path: Path) -> None:
             id="missing-field",
         ),
         pytest.param(
+            {"bench/reports/LF36.md": report("LF36", card='"LF36"')},
+            "bench/reports/LF36.md has unknown fields card",
+            id="unknown-field",
+        ),
+        pytest.param(
+            {"bench/reports/LF36.md": report("LF36", title='"unterminated')},
+            "bench/reports/LF36.md: its front matter is not valid TOML",
+            id="invalid-toml",
+        ),
+        pytest.param(
             {"bench/reports/LF36.md": report("LF36", date='"2026-12-01"')},
             "`date` must be a date, unquoted",
             id="quoted-date",
         ),
         pytest.param(
-            {"bench/reports/step1.md": report("step2", card='""', current='""')},
+            {"bench/reports/step1.md": report("step2", verdict='"history"', current='""')},
             "`id` is 'step2', but the file is step1.md",
             id="id-not-file-name",
         ),
         pytest.param(
             {"bench/reports/LF36.md": report("LF36", verdict='"faster"')},
-            "`verdict` is 'faster', not one of baseline, kept, no gain, deferred",
+            "`verdict` is 'faster', not one of baseline, kept, no gain, deferred, history",
             id="verdict",
         ),
         pytest.param(
@@ -156,19 +160,14 @@ def test_without_current(tmp_path: Path) -> None:
             id="title-too-long",
         ),
         pytest.param(
-            {"bench/reports/LF40.md": report("LF40", current='""')},
-            "`card` is 'LF40', which is not a card of docs/register/",
+            {"bench/reports/LF40.md": report("LF40", verdict='"no gain"', current='""')},
+            "bench/reports/LF40.md is named after LF40, which is not a card of docs/register/",
             id="card-unknown",
-        ),
-        pytest.param(
-            {"bench/reports/gradients.md": report("gradients", card='"LF36"', current='""')},
-            "a report of a card is named after it",
-            id="not-named-after-card",
         ),
         pytest.param(
             {
                 "bench/reports/step1.md": report(
-                    "step1", card='""', results='["docs/x.json"]', current='""'
+                    "step1", verdict='"history"', results='["docs/x.json"]', current='""'
                 )
             },
             "`results` lists docs/x.json, which is not under bench/results/",
@@ -178,6 +177,16 @@ def test_without_current(tmp_path: Path) -> None:
             {"bench/reports/LF36.md": report("LF36", results=f'["{RUN}", "{RUN[:-5]}-2.json"]')},
             "`results` lists bench/results/2026-12-01-apple-m3-2.json, which does not exist",
             id="result-missing",
+        ),
+        pytest.param(
+            {"bench/reports/LF36.md": report("LF36", results=f'["{RUN}", "{RUN}"]')},
+            f"`results` lists {RUN} twice",
+            id="result-twice",
+        ),
+        pytest.param(
+            {"bench/reports/LF36.md": report("LF36", current='""')},
+            "the verdict is 'kept', but `current` is empty",
+            id="kept-without-current",
         ),
         pytest.param(
             {"bench/reports/LF36.md": report("LF36", results="[]")},
@@ -193,6 +202,11 @@ def test_without_current(tmp_path: Path) -> None:
             {RUN: native(comparison={})},
             "is not a native run",
             id="current-comparison",
+        ),
+        pytest.param(
+            {RUN: native(runs=[])},
+            "holds no native run of ESTEL's working tree",
+            id="current-without-native-run",
         ),
         pytest.param(
             {RUN: native(estel_uncommitted_changes=True)},
