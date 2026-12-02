@@ -230,6 +230,16 @@ def default_device() -> str:
     return "cuda" if any(d.startswith("cuda") for d in devices) else "cpu"
 
 
+def loading_device() -> str | None:
+    """The device ``STStatistics.load`` puts the arrays of a file on, for the current backend
+    (decision of 2 December 2026): on PyTorch, the default device (:func:`default_device`),
+    where operators and data put theirs, so that an operator built from loaded statistics finds
+    them there. On JAX, ``None``: JAX's own default device, as before that decision, since
+    :func:`default_device` would start JAX before the conversion has checked its 64-bit mode,
+    which can be switched on only before JAX starts."""
+    return None if _current == "jax" else default_device()
+
+
 def ensure_full_precision(name: str, device: str, dtype: str) -> None:
     """Make the backend ``name`` compute ``dtype`` on ``device`` at the full precision of the
     dtype, before an operator built there runs. Called when an operator is built.

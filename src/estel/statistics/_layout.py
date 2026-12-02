@@ -57,7 +57,7 @@ from numpy.typing import NDArray
 from ..backend._protocol import Backend
 from ..io._schema import SCHEMA_VERSION
 from ..wavelets._operator import Level
-from ._arrays import constant, dtype_name
+from ._arrays import constant, device_of, dtype_name
 from ._grid import FamilyGrid, grids_single_domain, grids_tensor_prod
 
 if TYPE_CHECKING:
@@ -790,7 +790,7 @@ def unpack(backend: Backend, buffer: Any, spec: Unpack, tables: ChunkTables | No
         real = xp.reshape(buffer[:, start:stop], (n_batch, n, n_o, 1))
         return xp.concat([real, xp.zeros_like(real)], axis=3) if parts == 2 else real
     if n == 0:
-        return xp.zeros((n_batch, 0, n_o, parts), dtype=buffer.dtype)
+        return xp.zeros((n_batch, 0, n_o, parts), dtype=buffer.dtype, device=device_of(buffer))
     if tables is None:
         tables = chunk_tables(backend, spec.within, spec.kinds, spec.starts, buffer)
     source = with_zero(backend, buffer) if _needs_index(spec.within, spec.kinds) else buffer
@@ -854,7 +854,7 @@ def pack(backend: Backend, dense: Any, spec: Pack, tables: ChunkTables | None = 
     n_batch = int(dense.shape[0])
     n, n_o = int(dense.shape[1]), int(dense.shape[2])
     if n == 0 or spec.n_floats == 0:
-        return xp.zeros((n_batch, 0), dtype=dense.dtype)
+        return xp.zeros((n_batch, 0), dtype=dense.dtype, device=device_of(dense))
     kind = _single_kind(spec)
     if kind is not None:
         within = spec.within[kind]
@@ -1177,7 +1177,8 @@ def _apply_groups(
         packed = pack(backend, dense, group.pack, write_tables)
         total = packed if total is None else total + packed
     if total is None:
-        return xp.zeros((int(buffer.shape[0]), stop - start), dtype=buffer.dtype)
+        shape = (int(buffer.shape[0]), stop - start)
+        return xp.zeros(shape, dtype=buffer.dtype, device=device_of(buffer))
     return total
 
 
@@ -1231,7 +1232,8 @@ def full_grid(backend: Backend, buffer: Any, layout: Layout, name: str) -> Any:
     n_batch = int(buffer.shape[0])
     parts = 2 if grid.is_complex else 1
     if grid.n_chunks == 0:
-        nan = xp.full((n_batch, *grid.shape, parts), float("nan"), dtype=buffer.dtype)
+        nan_shape = (n_batch, *grid.shape, parts)
+        nan = xp.full(nan_shape, float("nan"), dtype=buffer.dtype, device=device_of(buffer))
         return backend.real_pairs_to_complex(nan) if grid.is_complex else nan[..., 0]
     k, n_axes = grid.n_chunk_axes, len(grid.orientations)
     chunks = grid.chunks
@@ -1269,13 +1271,15 @@ def full_grid(backend: Backend, buffer: Any, layout: Layout, name: str) -> Any:
 
 def pad_nan(backend: Backend, x: Any, orientations: tuple[int, ...]) -> Any:
     """``x`` ``(Nb, n, *shape, parts)``, ``shape`` a corner of ``orientations``, padded with NaN
-    to ``(Nb, n, *orientations, parts)``."""
+    to ``(Nb, n, *orientations, parts)``, on the device of ``x``."""
     xp = backend.xp
+    device = device_of(x)
     for axis, size in enumerate(orientations):
         found = int(x.shape[2 + axis])
         if found < size:
             pad_shape = (*x.shape[: 2 + axis], size - found, *x.shape[3 + axis :])
-            x = xp.concat([x, xp.full(pad_shape, float("nan"), dtype=x.dtype)], axis=2 + axis)
+            nan = xp.full(pad_shape, float("nan"), dtype=x.dtype, device=device)
+            x = xp.concat([x, nan], axis=2 + axis)
     return x
 
 
