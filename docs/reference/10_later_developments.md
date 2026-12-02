@@ -88,7 +88,7 @@ When the engine is integrated (LF3), its crates enter the repository under `rust
 
 The applications of the original code (a command-line tool, an ensemble driver, a diffusion model, a paper) are not carried over.
 
-At `nside` 128, with 4 members on one A100, the Rust code takes 0.106 s and 2.2 GB per evaluation, or 0.885 s and 0.58 GB in its low-memory mode, against 1.229 s and 19.8 GB for automatic differentiation in PyTorch of the same statistics (as reported by its README; [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)).
+At `nside` 128, with 4 members on one A100, the Rust code takes 0.106 s and 2.2 GB per evaluation, or 0.885 s and 0.58 GB in its low-memory mode. Another PyTorch implementation of the same statistics, with automatic differentiation, takes 1.229 s and 19.8 GB on that case. The README of the Rust code reports both figures, and [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits) names its source. ESTEL's Python engine was not measured on that case ([§10.4.6](#1046-the-scope-of-the-rust-engine-re-examined)).
 
 #### 10.4.2 Integration rules
 
@@ -129,7 +129,7 @@ The engine's `SpectrumEngine` is a differentiable anafast: auto, cross and spin-
 - **A separate, required wheel.** The anafast code is independent of the scattering engine, so it lives in its own crate, `rust/estel-sht`, and its own wheel, `estel-sht`, which ESTEL requires once HEALPix spectra exist. The scattering engine `estel-rust` stays optional. Binary wheels are built in tier 0 for Linux (x86\_64, aarch64), macOS (arm64) and Windows.
 - **No HEALPix spectra in 1.0.0.** 1.0.0 has spectra for 2D data only ([§9.1](09_version_1.md#91-scope)). HEALPix spectra arrive with LF24.
 
-Measured on one map, nside 256, `lmax = 511` ([Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)):
+Measured on the Rust code, on one map, nside 256, `lmax = 511` (transfer document, Part III, §18.4):
 
 | Setting | healpy forward | Rust forward | Rust forward + VJP |
 | --- | --- | --- | --- |
@@ -156,7 +156,7 @@ A generated capability matrix, `docs/engines.md`, comes with the engine: built f
 
 #### 10.4.6 The scope of the Rust engine, re-examined
 
-**What it brings** ([§10.4.1](#1041-what-the-rust-code-is)): at `nside` 128, 0.106 s and 2.2 GB against 1.229 s and 19.8 GB for automatic differentiation in PyTorch. The gain comes from a hand-written adjoint, which does not keep the intermediate maps, and from compiled loops.
+**What it brings** ([§10.4.1](#1041-what-the-rust-code-is)): at `nside` 128, 0.106 s and 2.2 GB, against 1.229 s and 19.8 GB for another PyTorch implementation with automatic differentiation. ESTEL's Python engine was not measured there. The gain comes from a hand-written adjoint, which does not keep the intermediate maps, and from compiled loops.
 
 **What changes.** Three changes bring part of that gain to the Python engine without a hand-written adjoint: the Gram form, in place in 1.0.0 ([§10.5.3](#1053-level-wise-gram-products)); level-wise gradients (LF36), tried on CPU without gain and measured again on GPU (LF62); and, if accepted, the strided second layer (LF38). The Python engine then keeps second-order derivatives, both backends and every geometry, which the Rust engine has only in part ([§10.4.5](#1045-capability-roadmap-of-the-rust-engine)).
 
@@ -220,9 +220,9 @@ The loop is organised by **level** (the output resolution), not by coefficient. 
 
 A static gather then keeps the canonical entries and writes them into their segment of the buffer; the segments are assembled with one `concat`. There is no preallocation and no in-place write.
 
-This gives a few large products instead of many small ones, which suits GPUs and keeps the JAX trace short: 48 levels for 2D+1D+1D, against about 10⁵ coefficient triples. The full Gram also computes the lower triangle and the incomparable pairs, up to about twice the necessary products; grouping slots by `j1` into block-triangular products was tried in step 1, with no gain: at most about 3 % of the forward pass (transfer document, Part III, §19.14).
+This gives a few large products instead of many small ones, which suits GPUs and keeps the JAX trace short: 48 levels for 2D+1D+1D, against about 10⁵ coefficient triples. The full Gram also computes the lower triangle and the incomparable pairs, up to about twice the necessary products. Block-triangular products, which group slots by `j1`, bring no gain on CPU ([`bench/reports/step1.md`](../../bench/reports/step1.md), "Tried without gain").
 
-Each second-layer mean is a contraction over pixels: one matrix product per level and band orientation. The band orientation is the leading axis of the second-layer maps, so that no copy is needed. Against covariances taken one by one, the Gram form lowers the memory of the computation by 39 to 49 %, every value unchanged within the tolerances (transfer document, Part III, §19.14).
+Each second-layer mean is a contraction over pixels: one matrix product per level and band orientation. The band orientation is the leading axis of the second-layer maps, so that no copy is needed. Against covariances taken one by one, the Gram form lowers the memory of the computation by 39 to 49 %, every value unchanged within the tolerances ([`bench/reports/step1.md`](../../bench/reports/step1.md); transfer document, Part III, §19.14).
 
 #### 10.5.4 `Layout` and `Segment`
 
@@ -285,7 +285,7 @@ What the computation costs, and the optimisations left for step 2, by leverage.
 
 #### 10.6.1 The cost of the computation
 
-A count of real multiplications per pixel of the input, for the 2D loop with K = 5 (a complex kernel on a real map is two real convolutions of 25 taps). The counts come from a NumPy reconstruction of the 2D loop, not from measurements on ESTEL's loop; how they were obtained is in [Appendix B.4](appendix_b_provenance.md#b4-the-parity-report).
+A count of real multiplications per pixel of the input, for the 2D loop with K = 5 (a complex kernel on a real map is two real convolutions of 25 taps). The counts come from a NumPy reconstruction of the 2D loop, not from measurements on ESTEL's loop; how they were obtained is in the archive (transfer document, Part III, §19.10).
 
 | | L = 4 | L = 8 |
 | --- | --- | --- |
@@ -313,9 +313,12 @@ Two more facts, which the count does not show:
 The proposals are entries of the register ([§10.1](#101-the-register-of-later-features)): their effect is in the section "Why" of their card, their step in its field `step`. By decreasing leverage:
 
 - **Change what is computed.** The largest effect, and each is first a scientific question, since it changes values: the strided second layer (LF38), the strict scale order (LF35), pruned plans (LF37), the canonical set (LF20), a scale cut-off (LF40).
-- **Compute the same numbers differently.** The Gram form and the other reorganisations already in 1.0.0, and those tried without gain, are recorded in the archive (`docs/transfer/part3.md`, §19.14).
-- **Memory.** Level-wise gradients (LF36), the HEALPix tables (transfer document, Part II, §15.2, T5.1), the length of the L-BFGS history (transfer document, Part II, §15.2, T6.1).
+- **Compute the same numbers differently.** The Gram form and the other reorganisations of 1.0.0, and those tried without gain, are summed up in [`bench/reports/step1.md`](../../bench/reports/step1.md) (transfer document, Part III, §19.14). What remains is in its sections "Deferred" and "Tried without gain": per-scale convolutions, and the trials on tensor products, measured again on x86 Linux and GPU by the benchmark of step 2 (LF62); a first-order gradient (LF46); the gain of the contraction form of the HEALPix convolution beyond CPU (LF82).
+- **Memory.** Level-wise gradients (LF36). The L-BFGS history: 1.0.0 keeps 50 pairs (`history_size=50`, T6.1), and the benchmark of step 2 settles its default length (LF62).
+- **The HEALPix tables.** 1.0.0 builds them in NumPy with the plan (T5.1, T5.7). What remains: the tables cached on disk, so that a new process does not build them again (LF72), and a cheaper gradient of the HEALPix convolution (LF73).
 - **Scale out.** Partitioned execution (LF34), coarse-to-fine synthesis (LF12), the scope of the Rust engine ([§10.4.6](#1046-the-scope-of-the-rust-engine-re-examined); LF3).
+
+Each optimisation, kept or not, writes its results in `bench/reports/<ID>.md`, named after its card. The view [`bench/RESULTS.md`](../../bench/RESULTS.md) is generated from these reports and lists them ([`bench/README.md`](../../bench/README.md#reports)).
 
 #### 10.6.3 What does not pay
 
@@ -323,7 +326,7 @@ The proposals are entries of the register ([§10.1](#101-the-register-of-later-f
 - **A scale cut-off for speed.** See LF40: it reduces the number of coefficients, not the time.
 - **Optimising the coarse levels.** They are a small share of everything.
 - **Float64 accumulation with the present sums.** Tested: float32 statistics differ from float64 ones by 1e-7 to 1.5e-6 with or without it; the error is in the maps. It matters only inside the Gram form, where it is a rule (M-GRAM).
-- **A separable smoothing kernel in 1.0.0.** The 6 × 6 smoothing table of 1.0.0 is separable only to 2e-8 (OP-59): 12 taps instead of 36 change the values above the parity tolerance (transfer document, Part IV, §22, R-E01). In step 2 it is a small gain on a small share, about 3 % of the loop.
+- **A separable smoothing kernel in 1.0.0.** The 6 × 6 smoothing table of 1.0.0 is separable only to 2e-8 (OP-59). With 12 taps instead of 36, the values move beyond the float64 tolerances of 1.0.0 ([§5.2](05_tests.md#52-tolerances)): it is a change of reference values. In step 2 it is a small gain on a small share, about 3 % of the loop.
 
 ### 10.7 New mathematics
 
@@ -341,7 +344,7 @@ Each item below changes what ESTEL computes, and has its card in the register. A
 
 #### 10.7.2 Positive spectrum estimator for non-periodic data
 
-Whether the current estimator for non-periodic data returns negative bins is an open question of LF7. A tapered periodogram is positive by construction. To be fixed in `maths.md`: the taper, its parameter, and the normalisation of the bins (LF7).
+Whether the current estimator for non-periodic data returns negative bins is an open question of LF7 (`docs/maths.md`, OP-21). A tapered periodogram is positive by construction. To be fixed in `maths.md`: the taper, its parameter, and the normalisation of the bins (LF7).
 
 #### 10.7.3 NaN masks in tensor products
 
@@ -349,11 +352,11 @@ First for separable masks, then for general ones. The choice to make: the produc
 
 #### 10.7.4 HEALPix blocks in tensor products
 
-The HEALPix geometry supplies the same hooks as a Cartesian block (`_conv`, `_downsample`, `_crop_weights`) along its pixel axis. Its gauge orientations enter the product orientation index like 2D orientations do. A new geometry, hence a major version (LF9).
+The HEALPix geometry supplies the same hooks as a Cartesian block (`_conv`, `_downsample`, `_crop_weights`) along its pixel axis. Its gauge orientations enter the product orientation index like 2D orientations do. A new geometry, hence a major version (LF9; whether it stays a major: [LF81](../register/LF81.md)).
 
 #### 10.7.5 Spectrum estimators in N dimensions
 
-The four estimators of 1.0.0 (`fft`, `pbc_mask`, `nan_mask`, `pbc_nan_mask`; their origin in [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)) and their automatic selection, generalised from the last two axes of 2D data to the axes of any block (LF10). 1.0.0 computes the power spectrum of 2D data only: on 1D data and on tensor products it raises an error that names LF23 (merged into LF10), and on HEALPix data one that names LF24. This generalisation removes the error for 1D data and tensor products.
+The four estimators of 1.0.0 (`fft`, `pbc_mask`, `nan_mask`, `pbc_nan_mask`; their origin in [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)) and their automatic selection, generalised from the last two axes of 2D data to the axes of any block (LF10). 1.0.0 computes the power spectrum of 2D data only. Data of every other geometry get the same error (`spectrum_only_2d`, `src/estel/spectra/_estimators.py`). Its message names LF23, since merged into LF10, for 1D data and tensor products, and LF24 for HEALPix data. This generalisation removes the error for 1D data and tensor products.
 
 #### 10.7.6 Wavelet optimisation
 
