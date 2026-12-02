@@ -13,7 +13,7 @@ These rules apply to L1 and L2 from the first commit of step 1. From phase P1, E
 5. **Explicit randomness.** Every random function takes a key or a seed (`make_key(seed)`).
 6. **Complex convolutions are real convolutions**: real arithmetic, kernels stored as real pairs; the rule does not fix the number of calls.
 7. **float32 by default, float64 on request.** No hard-coded float64 constant, no silent dtype change; plan arrays are cast to the operator's dtype at construction; tests run in both dtypes.
-8. **Short Python loops.** JAX unrolls them. Loops run over scales and levels, never over coefficients. A reorganisation of the loop that makes the computation faster or lighter is accepted if every value stays within the tolerances of the reference values and the benchmark shows its gain; one that changes values is a change of the statistics, under golden rule 1 and reference §7.1 (reference, §3.1, rule 8).
+8. **Short Python loops.** JAX unrolls them. Loops run over scales and levels, never over coefficients. A reorganisation of the loop that makes the computation faster or lighter is accepted if every value stays within the tolerances of the reference values and the benchmark shows its gain; one that changes values is a change of the statistics, under golden rule 1 of `AGENTS.md` and §7.1 of the reference (reference, §3.1, rule 8).
 9. **Data and statistics are pytrees** (arrays as leaves, metadata static).
 
 ## The scattering loop without in-place updates ([§3.1.1](../transfer/part1.md#311-the-scattering-loop-without-in-place-updates))
