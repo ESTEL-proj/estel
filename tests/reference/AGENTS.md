@@ -9,4 +9,4 @@ Read the root `AGENTS.md` first; these rules add to it.
 - **If a reference test fails, stop.** Report the failing coefficients (family, indices, observed and expected values, tolerance) in an issue. A change that alters a reference value needs a `STATISTICS_REFERENCE` bump and a human decision.
 - Comparisons use normalised coefficients and the tolerances of `tests/tolerances.toml`, per dtype, device class and family.
 
-Summary: `docs/agents/testing.md`. Source: Part I, §5.1–§5.3 of `docs/transfer/`.
+Summary: `docs/agents/testing.md`. Source: reference, §5.1–§5.3 (`docs/reference/`).
