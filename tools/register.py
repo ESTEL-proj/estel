@@ -22,6 +22,7 @@ and the tool never imports estel.
 from __future__ import annotations
 
 import argparse
+import datetime
 import re
 import sys
 import tomllib
@@ -102,19 +103,25 @@ def id_key(ident: str) -> tuple[str, int]:
 
 
 def _has_type(value: object, kind: type) -> bool:
+    """Whether a value of a front matter has its type; also used by tools/bench_reports.py."""
     if kind is list:
         return isinstance(value, list) and all(isinstance(item, str) for item in value)
     if kind is int:
         return isinstance(value, int) and not isinstance(value, bool)
+    if kind is datetime.date:
+        return isinstance(value, datetime.date) and not isinstance(value, datetime.datetime)
     return isinstance(value, kind)
 
 
-def _front_matter(path: Path, rel: str) -> tuple[dict[str, object] | None, str | None]:
+def _front_matter(
+    path: Path, rel: str, kind: str = "card", fields: str = VIEW.as_posix()
+) -> tuple[dict[str, object] | None, str | None]:
+    """The front matter of a ``kind`` of file whose ``fields`` are listed in a document."""
     lines = path.read_text().splitlines()
     if not lines or lines[0] != FENCE or FENCE not in lines[1:]:
         return None, (
-            f"{rel} has no front matter: start the card with a line `{FENCE}`, its fields in "
-            f"TOML and a line `{FENCE}` (the fields are listed in {VIEW})."
+            f"{rel} has no front matter: start the {kind} with a line `{FENCE}`, its fields in "
+            f"TOML and a line `{FENCE}` (the fields are listed in {fields})."
         )
     end = lines.index(FENCE, 1)
     try:
