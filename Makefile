@@ -16,7 +16,7 @@ RUN ?= uv run --locked
 
 .PHONY: check check-full check-tools lint types lint-imports layers manifest mirrors mirrors-fix \
         maths-ids retired-names docstrings identifiers orientations workflows register register-check \
-        bench-reports bench-reports-check reference-manifest \
+        bench-reports bench-reports-check changelog reference-manifest \
         test test-fast test-torch test-jax test-fast-torch test-fast-jax \
         test-spec version-impact clean-worktrees parity-image parity parity-fixtures container-runtime bench \
         docs prove
@@ -54,16 +54,16 @@ check:
 	elif [ $$elapsed -gt $(CHECK_BUDGET) ]; then \
 		echo "make check: WARNING: $$elapsed s, over its budget of $(CHECK_BUDGET) s (Part I, §5.4). $(CHECK_BUDGET_ADVICE)"; \
 	fi; \
-	echo "make check: fast tier passed in $$elapsed s, budget $(CHECK_BUDGET) s (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, reference checksums, fast-tier tests on $(TEST_BACKENDS))"
+	echo "make check: fast tier passed in $$elapsed s, budget $(CHECK_BUDGET) s (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, changelog, reference checksums, fast-tier tests on $(TEST_BACKENDS))"
 
 check-full: check-tools test
-	@echo "make check-full: full tier passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, reference checksums, every test in float32 and float64 on $(TEST_BACKENDS))"
+	@echo "make check-full: full tier passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, changelog, reference checksums, every test in float32 and float64 on $(TEST_BACKENDS))"
 
 # Tier 0 without the test suites. CI runs only this on a change confined to the no-test scope
 # of tools/ci_scope.py (docs/, .github/, changes/, root .gitignore, LICENSE, NOTICE, README.md,
 # every AGENTS.md and CLAUDE.md; task T0.7); run it instead of `make check` for such a change.
-check-tools: lint types lint-imports layers manifest mirrors maths-ids retired-names docstrings identifiers orientations workflows register-check bench-reports-check reference-manifest
-	@echo "make check-tools: check tools passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, reference checksums)"
+check-tools: lint types lint-imports layers manifest mirrors maths-ids retired-names docstrings identifiers orientations workflows register-check bench-reports-check changelog reference-manifest
+	@echo "make check-tools: check tools passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, changelog, reference checksums)"
 
 lint:
 	$(RUN) ruff check .
@@ -155,6 +155,12 @@ bench-reports-check:
 
 bench-reports:
 	$(RUN) python tools/bench_reports.py --write
+
+# CHANGELOG.md, the source of the release notes (.github/workflows/release.yml): the form of every
+# entry, never its counters. On a tag, the release workflow runs it with --release <version>, which
+# also compares the entry's counters with src/estel/_reference.py.
+changelog:
+	$(RUN) python tools/check_changelog.py
 
 # The checksums of the reference values (Part I, §5.3; task T8.1): every file of
 # tests/reference/MANIFEST.sha256 exists with its checksum, and no reference file is unlisted; it
