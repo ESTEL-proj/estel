@@ -1,6 +1,6 @@
-"""Parity case: the vanilla scattering statistics of STL `master` on rectangular 2D data (Part
-II, §14.2, §14.4; finding P2A-13 of the final review of step 1; maths.md M-DATA-2D, M-DOWN,
-M-DOWN-MASK, M-MASK, M-BORDER, OP-13).
+"""Parity case: the vanilla scattering statistics of STL `master` on rectangular 2D data (transfer
+document, Part II, §14.2, §14.4; finding P2A-13 of the final review of step 1; maths.md M-DATA-2D,
+M-DOWN, M-DOWN-MASK, M-MASK, M-BORDER, OP-13).
 
 ``scattering_2d`` and ``statistics_2d`` compare ESTEL with STL on square grids only, where the
 two spatial axes cannot be told apart. A grid of 32 x 64 pixels, with the J = 3 and L = 4 of the

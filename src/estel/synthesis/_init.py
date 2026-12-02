@@ -1,9 +1,9 @@
 """The start of a synthesis: the standardisation of the target and the Gaussian start (maths.md
-M-SYN-TARGET, M-SYN-INIT; Part II, §12.9; task T6.1).
+M-SYN-TARGET, M-SYN-INIT; transfer document, Part II, §12.9; task T6.1).
 
 Pure functions on backend arrays of shape ``(Nb, Nc, *spatial)``, ``(Nb, Nc, N1, N2)`` on 2D data
 and ``(Nb, Nc, Npix)`` on HEALPix data, without missing values (LF47). The pre-filter of
-M-SYN-NYQ is the geometry hook ``Data._nyquist_filter`` (Part II, §12.4).
+M-SYN-NYQ is the geometry hook ``Data._nyquist_filter`` (transfer document, Part II, §12.4).
 """
 
 from __future__ import annotations
@@ -47,6 +47,6 @@ def unstandardize(u: Any, mean: Any, std: Any) -> Any:
 
 def gaussian_start(backend: Backend, seed: int, shape: tuple[int, ...], dtype: DType) -> Any:
     """A Gaussian white noise of unit variance, of ``shape`` (M-SYN-INIT), drawn with the key of
-    ``seed`` (Part I, §3.1, rule 5; OP-55): the same seed gives the same start on the same
+    ``seed`` (reference, §3.1, rule 5; OP-55): the same seed gives the same start on the same
     backend and device."""
     return backend.random_normal(backend.make_key(seed), shape, dtype)

@@ -1,4 +1,5 @@
-"""The backend registry (Part I, §2.2.1 and §2.2.3; Part II, §12.2; issue #39).
+"""The backend registry (reference, §2.2.1 and §2.2.3; transfer document, Part II, §12.2; issue
+#39).
 
 Holds the global choices that depend on a backend: which backend is the default
 (:func:`set_backend`, :func:`get_backend`), whether float64 was asked for, and the default
@@ -13,7 +14,7 @@ JAX's 64-bit mode on and checking that a device exists are backend matters, and 
 L1 and L2 reach the primitives through :func:`current_backend`; an operator records the
 backend it was built with, and checks the arrays it receives with :func:`check_backend`.
 
-It also keeps the classes registered as pytrees (:func:`register_pytree`; Part I, §3.1,
+It also keeps the classes registered as pytrees (:func:`register_pytree`; reference, §3.1,
 rule 9): each is registered on every backend, now on those loaded and on the others when
 they are loaded, since only ``estel.backend`` may import a backend.
 """
@@ -55,7 +56,7 @@ _TO_NUMPY = {"torch": "x.detach().cpu().numpy()", "jax": "numpy.asarray(x)"}
 
 
 class BackendMismatchError(TypeError):
-    """Arrays of two backends were mixed (Part I, §2.2.3).
+    """Arrays of two backends were mixed (reference, §2.2.3).
 
     Raised when an operator or a ``Data`` object built with one backend receives an array of
     another: ESTEL never converts between backends silently. The message names both backends
@@ -157,7 +158,7 @@ def backend_named(name: str) -> Backend:
 
 
 def register_pytree(cls: type, flatten: _Flatten, unflatten: _Unflatten) -> None:
-    """Register ``cls`` as a pytree on every backend (Part I, §3.1, rule 9; task T2.9).
+    """Register ``cls`` as a pytree on every backend (reference, §3.1, rule 9; task T2.9).
 
     For L1 and L2, when a class is defined (``Data`` registers each of its subclasses);
     internal: not in the manifest. The class is registered at once on every backend already

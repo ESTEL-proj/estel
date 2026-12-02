@@ -1,6 +1,6 @@
-# The table of renamed names of phase P7 (Part I, §2.4.1; tools/check_retired_names.py; T7.2).
+# The table of renamed names of phase P7 (reference, §2.4.1; tools/check_retired_names.py; T7.2).
 #
-# One row per name that broke the rule of names, or that the hierarchy of Part I, §2.3.1 and the
+# One row per name that broke the rule of names, or that the hierarchy of reference, §2.3.1 and the
 # decisions of the maintainer renamed, with the task of phase P7 that renamed it.
 #
 #   old   the name, qualified: a module (`estel.data._planar`), a definition
@@ -40,7 +40,7 @@ row = [
     { old = "estel._spec.healpix:spec_scattering_hpx", new = "spec_scattering_healpix", kind = "rename", task = "T7.3", done = true },
     { old = "estel._spec.healpix:spec_support_hpx", new = "spec_support_healpix", kind = "rename", task = "T7.3", done = true },
     { old = "estel._spec.healpix:spec_wavelet_hpx", new = "spec_wavelet_healpix", kind = "rename", task = "T7.3", done = true },
-    { old = "estel._spec.planar", new = "estel._spec.common, estel._spec.cartesian", kind = "split", task = "T7.3", done = true, note = "what every geometry shares, bare; the Cartesian rest (Part II, §15.2, T7.3)" },
+    { old = "estel._spec.planar", new = "estel._spec.common, estel._spec.cartesian", kind = "split", task = "T7.3", done = true, note = "what every geometry shares, bare; the Cartesian rest (transfer document, Part II, §15.2, T7.3)" },
     { old = "estel._spec.planar:KERNEL_SIZE", new = "estel._spec.cartesian:KERNEL_SIZE_CARTESIAN", kind = "move", task = "T7.3", done = true, note = "used by the oracle of tensor products on its Cartesian blocks (rule 3; decision 1 on #194)" },
     { old = "estel._spec.planar:_wavelets", new = "estel._spec.cartesian:_wavelets_cartesian", kind = "move", task = "T7.3", done = true, note = "used by the oracle of tensor products on its Cartesian blocks (rule 3; decision 1 on #194)" },
     { old = "estel._spec.planar:spec_border", new = "estel._spec.cartesian:spec_border_cartesian", kind = "move", task = "T7.3", done = true, note = "used by the oracle of tensor products on its Cartesian blocks (rule 3; decision 1 on #194)" },
@@ -74,13 +74,13 @@ row = [
     { old = "tests.spec.test_tensor_prod:test_one_block_equals_the_planar_oracle", new = "test_one_block_equals_the_cartesian_oracle", kind = "rename", task = "T7.3", done = true },
 
   # T7.4: data and the masks (#195)
-    { old = "estel.data._healpix:DataHealpix._spectrum_geometry", new = "_spectrum_grids", kind = "rename", task = "T7.4", done = true, note = "Part II, §15.2, T7.4" },
+    { old = "estel.data._healpix:DataHealpix._spectrum_geometry", new = "_spectrum_grids", kind = "rename", task = "T7.4", done = true, note = "transfer document, Part II, §15.2, T7.4" },
     { old = "estel.data._healpix:HealpixConvTables", new = "ConvTablesHealpix", kind = "rename", task = "T7.4", done = true },
     { old = "estel.data._healpix:HealpixDownTables", new = "DownTablesHealpix", kind = "rename", task = "T7.4", done = true },
     { old = "estel.data._masks:HEALPIX_SUPPORT_THRESHOLD", new = "SUPPORT_THRESHOLD_HEALPIX", kind = "rename", task = "T7.4", done = true },
     { old = "estel.data._base:Data.__repr__", new = "estel.data._cartesian:DataCartesian.__repr__", kind = "move", task = "T7.4", done = true, note = "its body serves 1D and 2D data only (decision 1 on #195)" },
     { old = "estel.data._base:Data._spatial_axes", new = "estel.data._cartesian:DataCartesian._spatial_axes", kind = "move", task = "T7.4", done = true, note = "its body serves 1D and 2D data only (decision 1 on #195)" },
-    { old = "estel.data._planar", new = "estel.data._cartesian", kind = "rename", task = "T7.4", done = true, note = "DataCartesian, Data1D, Data2D (Part I, §2.3.1)" },
+    { old = "estel.data._planar", new = "estel.data._cartesian", kind = "rename", task = "T7.4", done = true, note = "DataCartesian, Data1D, Data2D (reference, §2.3.1)" },
     { old = "estel.data._planar:_check_array", new = "estel.data._cartesian:DataCartesian._check_array", kind = "move", task = "T7.4", done = true, note = "a method of DataCartesian (decision 1 on #195)" },
     { old = "estel.data._planar:_padding_mode", new = "estel.data._cartesian:DataCartesian._padding_mode", kind = "move", task = "T7.4", done = true, note = "a method of DataCartesian (decision 1 on #195)" },
     { old = "estel.data._planar:_planar_conv", new = "estel.data._cartesian:DataCartesian._conv", kind = "move", task = "T7.4", done = true, note = "a hook of 1D and 2D data, a method of DataCartesian" },
@@ -89,7 +89,7 @@ row = [
     { old = "estel.data._planar:_planar_crop_weights_along", new = "estel.data._cartesian:DataCartesian._crop_weights_along", kind = "move", task = "T7.4", done = true },
     { old = "estel.data._planar:_planar_downsample", new = "estel.data._cartesian:DataCartesian._downsample", kind = "move", task = "T7.4", done = true },
     { old = "estel.data._planar:_planar_downsample_along", new = "estel.data._cartesian:DataCartesian._downsample_along", kind = "move", task = "T7.4", done = true },
-    { old = "estel.data._tensor_prod:BlockSpec", new = "BlockSpecTensorProd", kind = "rename", task = "T7.4", done = true, note = "Part I, §2.3.1" },
+    { old = "estel.data._tensor_prod:BlockSpec", new = "BlockSpecTensorProd", kind = "rename", task = "T7.4", done = true, note = "reference, §2.3.1" },
     { old = "tests.geometry.test_healpix_data:test_planar_data_refuse_the_healpix_wavelet", new = "test_cartesian_data_refuse_the_healpix_wavelet", kind = "rename", task = "T7.4", done = true },
     { old = "tests.geometry.test_tensor_prod:test_jit_takes_a_tensor_product", new = "test_jit_takes_tensor_prod_data", kind = "rename", task = "T7.4", done = true },
     { old = "tests.geometry.test_tensor_prod:test_scattering_operators_of_planar_data_refuse_a_tensor_product", new = "test_scattering_operators_of_single_domain_data_refuse_tensor_prod_data", kind = "rename", task = "T7.4", done = true },
@@ -106,14 +106,14 @@ row = [
     { old = "estel.wavelets._operator:WaveletFilters", new = "the abstract root of the wavelet filters", kind = "reintroduce", task = "T7.5", done = true, note = "in a later commit (rule 6)" },
     { old = "estel.wavelets._operator:WaveletFilters", new = "WaveletFiltersCartesian", kind = "rename", task = "T7.5", done = true, note = "by script, its absence checked (rule 6)" },
     { old = "estel.wavelets._operator:WaveletPlan", new = "the abstract root of the wavelet plans", kind = "reintroduce", task = "T7.5", done = true, note = "in a later commit (rule 6)" },
-    { old = "estel.wavelets._operator:WaveletPlan", new = "WaveletPlanSingleDomain", kind = "rename", task = "T7.5", done = true, note = "by script, its absence checked (rule 6; Part II, §15.2, T7.5)" },
+    { old = "estel.wavelets._operator:WaveletPlan", new = "WaveletPlanSingleDomain", kind = "rename", task = "T7.5", done = true, note = "by script, its absence checked (rule 6; transfer document, Part II, §15.2, T7.5)" },
     { old = "estel.wavelets._operator:WaveletPlan", new = "WaveletPlanCartesian", kind = "split", task = "T7.5", done = true, note = "its instances, the plans of 1D and 2D data and of the blocks of tensor products: WaveletPlanSingleDomain is abstract (decision on #196)" },
     { old = "estel.wavelets._tensor_prod:TensorProdWaveletPlan", new = "WaveletPlanTensorProd", kind = "rename", task = "T7.5", done = true },
     { old = "estel.wavelets._tensor_prod:build_tensor_prod_wavelet_filters", new = "build_wavelet_filters_tensor_prod", kind = "rename", task = "T7.5", done = true },
     { old = "estel.wavelets._tensor_prod:build_tensor_prod_wavelet_plan", new = "build_wavelet_plan_tensor_prod", kind = "rename", task = "T7.5", done = true },
 
   # T7.6: wavelet operators and the modules of wavelets/ (#197)
-    { old = "estel.wavelets._banks", new = "estel.wavelets._banks_cartesian", kind = "rename", task = "T7.6", done = true, note = "the bump-steerable banks of 1D and 2D data, named after their geometry (decision 2 on #197; Part II, §15.2, T7.6)" },
+    { old = "estel.wavelets._banks", new = "estel.wavelets._banks_cartesian", kind = "rename", task = "T7.6", done = true, note = "the bump-steerable banks of 1D and 2D data, named after their geometry (decision 2 on #197; transfer document, Part II, §15.2, T7.6)" },
     { old = "estel.wavelets._banks:KERNEL_SIZE", new = "KERNEL_SIZE_CARTESIAN", kind = "rename", task = "T7.6", done = true, note = "the default K of the bump-steerable kernels, used outside the Cartesian modules (rule 3)" },
     { old = "estel.wavelets._banks:_check_size", new = "_check_size_cartesian", kind = "rename", task = "T7.6", done = true, note = "the check of the Cartesian K, used outside the Cartesian modules (rule 3)" },
     { old = "estel.wavelets._banks:_ZERO_SUM_RTOL", new = "estel.wavelets._checks:_ZERO_SUM_RTOL", kind = "move", task = "T7.6", done = true, note = "shared by the banks and tables of every geometry, in a bare module (decision on #197)" },
@@ -136,7 +136,7 @@ row = [
     { old = "estel.wavelets._healpix_operator:default_healpix_scales", new = "default_scales_healpix", kind = "rename", task = "T7.6", done = true },
     { old = "estel.wavelets._healpix_pixels", new = "estel.wavelets._pixels_healpix", kind = "rename", task = "T7.6", done = true },
     { old = "estel.wavelets._operator:WAVELETS", new = "estel.wavelets._banks_cartesian:WAVELETS_CARTESIAN", kind = "move", task = "T7.6", done = true, note = "the wavelets of 1D and 2D data, with their bank (decision 2 on #197)" },
-    { old = "estel.wavelets._operator:WaveletOperator", new = "WaveletOperatorSingleDomain", kind = "rename", task = "T7.6", done = true, note = "by script, its absence checked (rule 6; Part II, §15.2, T7.6)" },
+    { old = "estel.wavelets._operator:WaveletOperator", new = "WaveletOperatorSingleDomain", kind = "rename", task = "T7.6", done = true, note = "by script, its absence checked (rule 6; transfer document, Part II, §15.2, T7.6)" },
     { old = "estel.wavelets._operator:WaveletOperator", new = "the abstract root of the wavelet operators", kind = "reintroduce", task = "T7.6", done = true, note = "in a later commit (rule 6)" },
     { old = "estel.wavelets._operator:_check_scales", new = "_check_scales_cartesian", kind = "rename", task = "T7.6", done = true, note = "a name that serves Cartesian data only (rule 3; decision 2 on #197)" },
     { old = "estel.wavelets._operator:_check_wavelet", new = "_check_wavelet_cartesian", kind = "rename", task = "T7.6", done = true, note = "a name that serves Cartesian data only (rule 3; decision 2 on #197)" },
@@ -156,8 +156,8 @@ row = [
     { old = "tests.differentiation.test_wavelet_operator:test_jvp_and_hvp_of_the_tensor_product_operator_match_finite_differences", new = "test_jvp_and_hvp_of_the_tensor_prod_operator_match_finite_differences", kind = "rename", task = "T7.6", done = true },
 
   # T7.7: scattering plans, filters and loops (#198)
-    { old = "estel.scattering._filters:PlanarFilters", new = "STFiltersSingleDomain", kind = "rename", task = "T7.7", done = true, note = "Part I, §2.3.1" },
-    { old = "estel.scattering._filters:TensorProdFilters", new = "STFiltersTensorProd", kind = "rename", task = "T7.7", done = true, note = "Part I, §2.3.1" },
+    { old = "estel.scattering._filters:PlanarFilters", new = "STFiltersSingleDomain", kind = "rename", task = "T7.7", done = true, note = "reference, §2.3.1" },
+    { old = "estel.scattering._filters:TensorProdFilters", new = "STFiltersTensorProd", kind = "rename", task = "T7.7", done = true, note = "reference, §2.3.1" },
     { old = "estel.scattering._filters:_FilterFields", new = "_FilterFieldsSingleDomain", kind = "rename", task = "T7.7", done = true, note = "serves single-domain data only, in a bare module (rule 3; decision of the maintainer on #198)" },
     { old = "estel.scattering._filters:_TensorProdFilterFields", new = "_FilterFieldsTensorProd", kind = "rename", task = "T7.7", done = true },
     { old = "estel.scattering._filters:build_filters", new = "build_filters_single_domain", kind = "rename", task = "T7.7", done = true, note = "serves single-domain data only, in a bare module (rule 3; decision of the maintainer on #198)" },
@@ -168,9 +168,9 @@ row = [
     { old = "estel.scattering._loop_tp", new = "estel.scattering._loop_tensor_prod", kind = "rename", task = "T7.7", done = true },
     { old = "estel.scattering._loop_tp:tensor_prod_values", new = "values_tensor_prod", kind = "rename", task = "T7.7", done = true },
     { old = "estel.scattering._plan:LOWPASS_TP", new = "LOWPASS_TENSOR_PROD", kind = "rename", task = "T7.7", done = true },
-    { old = "estel.scattering._plan:PlanarPlan", new = "STPlanSingleDomain", kind = "rename", task = "T7.7", done = true, note = "Part I, §2.3.1" },
+    { old = "estel.scattering._plan:PlanarPlan", new = "STPlanSingleDomain", kind = "rename", task = "T7.7", done = true, note = "reference, §2.3.1" },
     { old = "estel.scattering._plan:SecondLayerWindows", new = "SecondLayerWindowsSingleDomain", kind = "rename", task = "T7.7", done = true, note = "serves single-domain data only, in a bare module (rule 3; decision of the maintainer on #198)" },
-    { old = "estel.scattering._plan:TensorProdPlan", new = "STPlanTensorProd", kind = "rename", task = "T7.7", done = true, note = "Part I, §2.3.1" },
+    { old = "estel.scattering._plan:TensorProdPlan", new = "STPlanTensorProd", kind = "rename", task = "T7.7", done = true, note = "reference, §2.3.1" },
     { old = "estel.scattering._plan:_FAMILIES", new = "_FAMILIES_SINGLE_DOMAIN", kind = "rename", task = "T7.7", done = true, note = "serves single-domain data only, in a bare module (rule 3; decision of the maintainer on #198)" },
     { old = "estel.scattering._plan:_PlanFields", new = "_PlanFieldsSingleDomain", kind = "rename", task = "T7.7", done = true, note = "serves single-domain data only, in a bare module (rule 3; decision of the maintainer on #198)" },
     { old = "estel.scattering._plan:_check_empty", new = "_check_empty_single_domain", kind = "rename", task = "T7.7", done = true, note = "serves single-domain data only, in a bare module (rule 3; decision of the maintainer on #198)" },
@@ -232,7 +232,7 @@ row = [
     { old = "estel.statistics._statistics:_FULL_GRID_LIMIT", new = "_FULL_GRID_LIMIT_TENSOR_PROD", kind = "rename", task = "T7.8", done = true, note = "its body serves tensor products only (rule 3; decision on #199 widening decision 2)" },
 
   # T7.9: the bricks of the spectrum (#200)
-    { old = "estel.scattering._plan:SpectrumPlan", new = "estel.spectra._estimators:SpectrumEstimatorPlan2D", kind = "move", task = "T7.9", done = true, note = "decisions on #193; moved to spectra/ (Part II, §15.2, T7.9)" },
+    { old = "estel.scattering._plan:SpectrumPlan", new = "estel.spectra._estimators:SpectrumEstimatorPlan2D", kind = "move", task = "T7.9", done = true, note = "decisions on #193; moved to spectra/ (transfer document, Part II, §15.2, T7.9)" },
     { old = "estel.scattering._plan:build_spectrum_plan", new = "estel.spectra._estimators:build_spectrum_plan_2d", kind = "move", task = "T7.9", done = true, note = "decisions on #193" },
     { old = "estel.scattering._plan:spectrum_2d_only", new = "estel.spectra._estimators:spectrum_only_2d", kind = "move", task = "T7.9", done = true, note = "decisions on #193" },
     { old = "estel.spectra._bins:SpectrumBins", new = "SpectrumBins2D", kind = "rename", task = "T7.9", done = true, note = "decisions on #193" },
@@ -295,7 +295,7 @@ row = [
     { old = "tests/tools/test_check_maths_ids.py#test_hpx", new = "test_healpix", kind = "rename", task = "T7.10", done = true },
     { old = "tests/tools/test_check_orientations.py#tp", new = "tensor_prod", kind = "rename", task = "T7.10", done = true },
     { old = "M-BORDER-TP", new = "M-BORDER-TENSORPROD", kind = "rename", task = "T7.10", done = true },
-    { old = "M-CONV-2D", new = "M-CONV", kind = "rename", task = "T7.10", done = true, note = "Part IV, §22, 26 November 2026: also used by 1D data and by blocks" },
+    { old = "M-CONV-2D", new = "M-CONV", kind = "rename", task = "T7.10", done = true, note = "transfer document, Part IV, §22, 26 November 2026: also used by 1D data and by blocks" },
     { old = "M-CONV-HPX", new = "M-CONV-HEALPIX", kind = "rename", task = "T7.10", done = true },
     { old = "M-DATA-HPX", new = "M-DATA-HEALPIX", kind = "rename", task = "T7.10", done = true },
     { old = "M-DATA-TP", new = "M-DATA-TENSORPROD", kind = "rename", task = "T7.10", done = true },
@@ -303,15 +303,15 @@ row = [
     { old = "M-DEF-TP", new = "M-DEF-TENSORPROD", kind = "rename", task = "T7.10", done = true },
     { old = "M-DOWN-HPX", new = "M-DOWN-HEALPIX", kind = "rename", task = "T7.10", done = true },
     { old = "M-IDX-TP", new = "M-IDX-TENSORPROD", kind = "rename", task = "T7.10", done = true },
-    { old = "M-LP34", new = "`M-LP2` (docs/maths_step2.md §6.4)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of Part I, §4.3, not an ID: new text, not a new ID (decision on #193)" },
+    { old = "M-LP34", new = "`M-LP2` (docs/maths_step2.md §6.4)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of reference, §4.3, not an ID: new text, not a new ID (decision on #193)" },
     { old = "M-MASK-HPX", new = "M-MASK-HEALPIX", kind = "rename", task = "T7.10", done = true },
     { old = "M-NORM-TP", new = "M-NORM-TENSORPROD", kind = "rename", task = "T7.10", done = true },
     { old = "M-NOT-TP", new = "M-NOT-TENSORPROD", kind = "rename", task = "T7.10", done = true },
     { old = "M-S-TP", new = "M-S-TENSORPROD", kind = "rename", task = "T7.10", done = true },
     { old = "M-S9", new = "M-NOSUCH", kind = "rename", task = "T7.10", done = true, note = "a crafted ID that no heading defines, in the tests of tools/check_maths_ids.py (rule 9: no digits)" },
-    { old = "M-TP", new = "`M-…-TENSORPROD` (docs/maths.md §3)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of Part I, §4.3, not an ID: new text, not a new ID (decision on #193)" },
-    { old = "M-PS-POS", new = "none yet (LF7)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of Part I, §4.3, not an ID: new text, not a new ID (decision on #193)" },
-    { old = "M-TP-MASK", new = "none yet (LF8)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of Part I, §4.3, not an ID: new text, not a new ID (decision on #193)" },
+    { old = "M-TP", new = "`M-…-TENSORPROD` (docs/maths.md §3)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of reference, §4.3, not an ID: new text, not a new ID (decision on #193)" },
+    { old = "M-PS-POS", new = "none yet (LF7)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of reference, §4.3, not an ID: new text, not a new ID (decision on #193)" },
+    { old = "M-TP-MASK", new = "none yet (LF8)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of reference, §4.3, not an ID: new text, not a new ID (decision on #193)" },
     { old = "M-W1-TP", new = "M-W1-TENSORPROD", kind = "rename", task = "T7.10", done = true },
     { old = "M-WAV-HPX", new = "M-WAV-HEALPIX", kind = "rename", task = "T7.10", done = true },
 

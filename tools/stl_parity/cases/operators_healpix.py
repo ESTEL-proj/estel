@@ -1,6 +1,6 @@
 """Parity case: the convolution and the decimation of STL `HealpixUpdate` on HEALPix data, as
-operators (Part II, §14.2; task T5.3, issue #164, decision 3; maths.md M-CONV-HEALPIX,
-M-WAV-HEALPIX, M-DOWN-HEALPIX, OP-92).
+operators (transfer document, Part II, §14.2; task T5.3, issue #164, decision 3; maths.md
+M-CONV-HEALPIX, M-WAV-HEALPIX, M-DOWN-HEALPIX, OP-92).
 
 STL's HEALPix wavelet operator (``WaveletOperatorHealpixKernel_torch``) convolves with
 healpix-analyse's ``HealPixConv`` (the wavelet kernel, L = 4 gauges) and decimates with its

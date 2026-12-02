@@ -1,4 +1,4 @@
-"""Check that the public API of estel is exactly ``api/manifest.json`` (Part I, §2.4).
+"""Check that the public API of estel is exactly ``api/manifest.json`` (reference, §2.4).
 
 A name is public when it is reachable without an underscore and outside a private module:
 

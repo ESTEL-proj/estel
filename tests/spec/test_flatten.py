@@ -7,8 +7,8 @@ options ``keep_batch_dim`` and ``mean_along_batch``, which ``to_vector`` does no
 compared with ``spec_flatten`` as T2.6 compared ``to_vector`` and ``mask_st``
 (``tests/spec/test_statistics.py``), on two batch elements and two channels, so that the
 cross-channel S1 and S2, whose imaginary parts the real form drops, are in the vector, and so
-that averaging over the batch differs from keeping it. The tolerances are those of Part II,
-§14.3, in float64.
+that averaging over the batch differs from keeping it. The tolerances are those of transfer
+document, Part II, §14.3, in float64.
 """
 
 from __future__ import annotations

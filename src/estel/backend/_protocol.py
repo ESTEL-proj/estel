@@ -1,4 +1,5 @@
-"""The L0 contract: every primitive a backend provides (Part I, §2.2.1; Part II, §12.3).
+"""The L0 contract: every primitive a backend provides (reference, §2.2.1; transfer document, Part
+II, §12.3).
 
 This file is the contract of the primitive layer. Each backend (``torch/``, and ``jax/`` as an
 experimental backend from P1) implements :class:`Backend`, and the conformance suite of
@@ -24,13 +25,13 @@ General rules, which every primitive follows unless its docstring says otherwise
   or the matching complex64 or complex128); a mismatch raises ``TypeError``. The result has
   that dtype unless the docstring says otherwise. No primitive promotes float32 to float64.
 * **No decision on array values.** Primitives branch on shapes, dtypes and static arguments
-  only, never on the values of an array (Part I, §3.1, rule 3), so they can be traced by
+  only, never on the values of an array (reference, §3.1, rule 3), so they can be traced by
   ``jax.jit``. Index arrays are therefore not range-checked here: the NumPy code that builds
   the static plan validates them once, at construction.
 * **Axes** are Python ints; negative values count from the end, as in NumPy.
 * **Errors** say what to do next (golden rule 8).
 * **Differentiation.** Primitives are differentiable with respect to their floating array
-  inputs, to second order (Part I, §3.2), unless the docstring says otherwise. Integer and
+  inputs, to second order (reference, §3.2), unless the docstring says otherwise. Integer and
   boolean arrays, shapes and static arguments carry no gradient.
 """
 
@@ -61,8 +62,8 @@ LbfgsState: TypeAlias = dict[str, Any]
 """The state of an L-BFGS run, as :meth:`Backend.lbfgs` returns it: a flat ``dict`` whose
 values are NumPy arrays (``numpy.ndarray``, 0-d included) and Python scalars (``int``,
 ``float``, ``str``, ``bool``), so that a caller can save it as it is (synthesis checkpoints,
-Part II, §12.9) and pass it back after loading. Its keys and their meaning belong to the
-backend; the key ``"backend"`` names it."""
+transfer document, Part II, §12.9) and pass it back after loading. Its keys and their meaning belong
+to the backend; the key ``"backend"`` names it."""
 
 
 class LbfgsResult(NamedTuple):
@@ -118,7 +119,7 @@ class Backend(Protocol):
             ``docs/agents/differentiation.md``).
         Edge cases:
             The namespace also exposes in-place and ``out=`` forms; L1 and L2 must not use
-            them (AST check, Part I, §2.4). Missing extensions (padding modes, convolution
+            them (AST check, reference, §2.4). Missing extensions (padding modes, convolution
             along axes, weighted gathers, segment sums, grids, keys, differentiation,
             optimizers) are the other primitives of this protocol.
         """
@@ -236,7 +237,7 @@ class Backend(Protocol):
             Bilinear in ``x`` and ``k``; differentiable with respect to both, to any order.
         Edge cases:
             Complex ``x`` or ``k`` raises ``TypeError``: a complex correlation is two real
-            calls, made in L1 (M-CONV; Part I, §3.1, rule 6). ``k.ndim < d``,
+            calls, made in L1 (M-CONV; reference, §3.1, rule 6). ``k.ndim < d``,
             non-contiguous or repeated axes, a stride below 1, or ``N_i < K_i`` raise
             ``ValueError``.
         """
@@ -283,9 +284,9 @@ class Backend(Protocol):
     ) -> Array:
         """Apply a sparse matrix, stored in padded CSR form, along ``axis``.
 
-        Used for the HEALPix stencils and decimation of step 1 (Part II, §9.3), and for the
-        static linear maps on the compact buffer of the statistics, the reductions (Part III,
-        §19.6).
+        Used for the HEALPix stencils and decimation of step 1 (reference, §9.1), and for the
+        static linear maps on the compact buffer of the statistics, the reductions (reference,
+        §10.5.6).
 
         Shapes:
             ``weight`` has the shape ``(P, Q, M)``: for each output pixel ``p`` and stencil
@@ -354,8 +355,8 @@ class Backend(Protocol):
         """Build a new array on the complete grid of indices, out of place.
 
         Builds the full-grid view of the statistics on demand, for ``STStatistics.full_grid``,
-        from the entries of the compact buffer at their static positions (Part I, §3.1.1;
-        Part III, §19.5). Never called inside the computation.
+        from the entries of the compact buffer at their static positions (reference, §3.1.1;
+        reference, §10.5.5). Never called inside the computation.
 
         Shapes:
             ``index`` holds d integer arrays of shape ``(n,)``, one coordinate per grid axis;
@@ -465,7 +466,7 @@ class Backend(Protocol):
         Values:
             ``vjp_fn(c)[i] = cᵀ · ∂out/∂primals[i]``.
         Gradients:
-            ``vjp_fn`` is differentiable once more (second order, Part I, §3.2).
+            ``vjp_fn`` is differentiable once more (second order, reference, §3.2).
         Edge cases:
             Complex primals or outputs raise ``TypeError``: convert them with
             :meth:`complex_to_real_pairs` first (the conventions of PyTorch and JAX for
@@ -501,7 +502,7 @@ class Backend(Protocol):
         Dtypes:
             Real floating, the dtype of ``x``.
         Values:
-            ``(∂²fn/∂x²) · v``, used for implicit differentiation (Part I, §3.2.1).
+            ``(∂²fn/∂x²) · v``, used for implicit differentiation (reference, §3.2.1).
         Gradients:
             Not required beyond this.
         Edge cases:
@@ -531,7 +532,7 @@ class Backend(Protocol):
     # ------------------------------------------------------------ randomness
 
     def make_key(self, seed: int) -> Key:
-        """Make a random key from an integer seed (Part I, §3.1, rule 5).
+        """Make a random key from an integer seed (reference, §3.1, rule 5).
 
         Shapes:
             Not applicable: the key is opaque.
@@ -560,7 +561,7 @@ class Backend(Protocol):
             Samples of N(0, 1). The same key, shape, dtype and device give the same values;
             the key is not consumed, and the global random state is neither read nor
             changed. Different backends give different values for the same seed: synthesis
-            references are kept per backend (Part III, §17).
+            references are kept per backend (reference, §10.3).
         Gradients:
             None: the result is a constant.
         Edge cases:
@@ -587,7 +588,7 @@ class Backend(Protocol):
 
         ``torch.optim.LBFGS(line_search_fn="strong_wolfe")`` in PyTorch; ``optax.lbfgs`` in
         step 2 (LF1), until which the experimental JAX backend raises ``NotImplementedError``;
-        the Rust L-BFGS when the Rust engine is selected (Part III, §18.2).
+        the Rust L-BFGS when the Rust engine is selected (reference, §10.4.2).
 
         Shapes:
             ``fun(x)`` is 0-d, ``x`` with the shape of ``x0``. See :class:`LbfgsResult`.
@@ -606,10 +607,10 @@ class Backend(Protocol):
             from a previous result resumes that run with its history: the iterates of a run
             made of several calls, each passing on the state of the
             last, with ``max_iter`` and ``max_eval`` split between them, are those of a single
-            call (synthesis checkpoints, Part II, §12.9). In a resumed call the evaluation at
-            the starting point re-reads the end of the previous call and is not counted; a
-            call that resumes a run stopped by a tolerance returns at once, with no iteration.
-            ``None`` starts a new run. Trajectories differ between backends.
+            call (synthesis checkpoints, transfer document, Part II, §12.9). In a resumed call the
+            evaluation at the starting point re-reads the end of the previous call and is not
+            counted; a call that resumes a run stopped by a tolerance returns at once, with no
+            iteration. ``None`` starts a new run. Trajectories differ between backends.
         Gradients:
             ``fun`` is differentiated by the backend; the result itself is not
             differentiable.
@@ -627,7 +628,7 @@ class Backend(Protocol):
         flatten: Callable[[Any], tuple[Sequence[Any], Hashable]],
         unflatten: Callable[[Any, tuple[Any, ...]], Any],
     ) -> None:
-        """Register ``cls`` as a pytree node of the backend (Part I, §3.1, rule 9; task T2.9).
+        """Register ``cls`` as a pytree node of the backend (reference, §3.1, rule 9; task T2.9).
 
         Data and statistics are pytrees, arrays as leaves and metadata static, so that the
         transformations of the backend accept them and return them: ``jax.jit`` and

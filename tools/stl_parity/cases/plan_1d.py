@@ -1,5 +1,5 @@
 """Parity case: the border crops, masks and denominators of STL `2D+1D`'s means for 1D data
-(Part II, §14.2; task T2.3, issue #15).
+(transfer document, Part II, §14.2; task T2.3, issue #15).
 
 Every statistic of STL's scattering loop is a mean of data with a convolution history
 (``conv_history``) at a resolution level (``dg``), computed by the wavelet operator's ``mean``,

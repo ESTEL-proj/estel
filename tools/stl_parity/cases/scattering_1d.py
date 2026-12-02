@@ -1,5 +1,5 @@
-"""Parity case: the vanilla scattering statistics of STL `2D+1D` on 1D data (Part II, §14.2;
-task T2.4, issue #16; maths.md M-MOM, M-W1, M-S1 to M-S4, M-CHAN, OP-26, OP-27).
+"""Parity case: the vanilla scattering statistics of STL `2D+1D` on 1D data (transfer document, Part
+II, §14.2; task T2.4, issue #16; maths.md M-MOM, M-W1, M-S1 to M-S4, M-CHAN, OP-26, OP-27).
 
 Runs STL's scattering operator (``ST_Operator.apply``) without normalisation and without
 spectrum (``norm="vanilla"``, ``compute_PS=False``) on seeded fields, and stores, for each
@@ -11,14 +11,14 @@ configuration ``<config>``:
   ``S3``, ``S4`` (STL's full grids, complex128, NaN where STL computes no coefficient);
 * with ``standardize``, ``<config>_mean_pre_std`` and ``<config>_std_pre_std``, ``(Nb, Nc)``.
 
-The configurations cover the cells of §14.4 that T2.4 owns, as in ``scattering_2d``: periodic
-and open borders, a mask of missing values shared by every batch element and channel (OP-26),
-periodic and open (OP-27), two channels with every pair, a custom ``compute_cross_matrix`` where
-channel 1 has no auto statistics (OP-30), standardised data (M-MOM), L = 2, the analytic wavelet
-and its conjugate (M-WAV-1D), and the deep open configuration of ``empty_means_1d``, where some S3
-and S4 means have no valid sample and STL's coefficients are NaN (M-MEAN, OP-3). The mask is
-passed to STL explicitly (``mask_full_res``). L = 1 and the threshold 0.5 are STL's defaults at
-`8f51143`, written explicitly; a configuration may set its own L.
+The configurations cover the cells of transfer document, Part II, §14.4 that T2.4 owns, as in
+``scattering_2d``: periodic and open borders, a mask of missing values shared by every batch element
+and channel (OP-26), periodic and open (OP-27), two channels with every pair, a custom
+``compute_cross_matrix`` where channel 1 has no auto statistics (OP-30), standardised data (M-MOM),
+L = 2, the analytic wavelet and its conjugate (M-WAV-1D), and the deep open configuration of
+``empty_means_1d``, where some S3 and S4 means have no valid sample and STL's coefficients are NaN
+(M-MEAN, OP-3). The mask is passed to STL explicitly (``mask_full_res``). L = 1 and the threshold
+0.5 are STL's defaults at `8f51143`, written explicitly; a configuration may set its own L.
 
 Runs in the parity container, with the interpreter of the `2d1d` environment, through
 `make parity-fixtures` (tools/stl_parity/make_fixtures.py). It imports STL, never `estel`.

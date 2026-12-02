@@ -1,13 +1,14 @@
-"""Smoke check of the parity container (Part II, §14.2; task T0.6): STL runs in float64.
+"""Smoke check of the parity container (transfer document, Part II, §14.2; task T0.6): STL runs in
+float64.
 
 Runs inside the container, with the interpreter of one STL environment:
 
     /opt/venv/<env>/bin/python /opt/stl_parity/smoke.py <env>      # env: master, 2d1d, healpix
 
-For each geometry that the environment serves (Part II, §14.2, "Which STL for what"), it builds a
-small float64 input, runs STL's scattering operator (and, on `master`, the four 2D cross-spectrum
-estimators), and checks that every output is float64 or complex128 and holds finite values. It
-checks that STL runs, not what it computes: the parity cases compare values.
+For each geometry that the environment serves (transfer document, Part II, §14.2, "Which STL for
+what"), it builds a small float64 input, runs STL's scattering operator (and, on `master`, the four
+2D cross-spectrum estimators), and checks that every output is float64 or complex128 and holds
+finite values. It checks that STL runs, not what it computes: the parity cases compare values.
 
 Like make_fixtures.py, it sets torch's default dtype to float64 before STL runs.
 
@@ -171,7 +172,8 @@ def _healpix_analyse() -> list[str]:
     if commit != HEALPIX_ANALYSE_COMMIT:
         errors.append(
             f"healpix-analyse is installed at commit {commit}, expected {HEALPIX_ANALYSE_COMMIT} "
-            "(Part II, §9.1): check its line in requirements/healpix.txt and rebuild the image."
+            "(reference, Appendix B.1): check its line in requirements/healpix.txt and rebuild the "
+            "image."
         )
     if dist.version != HEALPIX_ANALYSE_VERSION:
         errors.append(

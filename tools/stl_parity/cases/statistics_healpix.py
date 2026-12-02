@@ -1,6 +1,6 @@
 """Parity case: the statistics of STL `HealpixUpdate` on HEALPix data, normalised and reduced,
-with the masks of the scattering layers (Part II, §14.2, §14.4; task T5.3, issue #164, decision
-2; maths.md section 1, M-DATA-HEALPIX, M-MASK-HEALPIX).
+with the masks of the scattering layers (transfer document, Part II, §14.2, §14.4; task T5.3, issue
+#164, decision 2; maths.md section 1, M-DATA-HEALPIX, M-MASK-HEALPIX).
 
 For each configuration ``<config>``, runs STL's scattering operator (``ST_Operator.apply``)
 without spectrum (``compute_PS=False``), L = 4 gauges, with the settings of ``_healpix.py`` (the
@@ -57,13 +57,13 @@ It stores, for each configuration:
   ``<config>_layer2_<j3>_<j2>`` (convolved at j2, decimated to level j3, convolved again at
   j3, j2 ≤ j3). A reweighting map is 1/(1 - f), and 0 on the invalid pixels.
 
-The configurations cover the cells of §14.4 for HEALPix: the full sky at ``nside`` 8 (J = 2)
-and 16 (J = 3); two channels with every pair (cross terms); a disc at ``nside`` 16, a partial
-sky given by ``cell_ids``; a mask of missing values on the full sky at ``nside`` 16 (J = 3),
-given as ``mask_full_res``, with a batch of two and ``norm_batch_mean=True``; and a disc with a
-hole of missing values, its mask inferred by STL from the NaN of a single map (M-DATA-HEALPIX); the
-hole is 2 pixels, so its masks of the field and of the first layer at levels 1 and 2
-(``smooth_1``, ``smooth_2``, ``layer1_1``, ``layer1_2``) are empty, and ``layer2_2_0`` is
+The configurations cover the cells of transfer document, Part II, §14.4 for HEALPix: the full sky at
+``nside`` 8 (J = 2) and 16 (J = 3); two channels with every pair (cross terms); a disc at ``nside``
+16, a partial sky given by ``cell_ids``; a mask of missing values on the full sky at ``nside`` 16
+(J = 3), given as ``mask_full_res``, with a batch of two and ``norm_batch_mean=True``; and a disc
+with a hole of missing values, its mask inferred by STL from the NaN of a single map
+(M-DATA-HEALPIX); the hole is 2 pixels, so its masks of the field and of the first layer at levels
+1 and 2 (``smooth_1``, ``smooth_2``, ``layer1_1``, ``layer1_2``) are empty, and ``layer2_2_0`` is
 invalid everywhere (the support at level 2 covers its 30 pixels). J is
 STL's default, max(1, ⌊log₂ ``nside``⌋ - 1), passed explicitly. The fields are seeded Gaussian
 white noise, each channel correlated with the previous one, as in ``statistics_2d``. The pixel

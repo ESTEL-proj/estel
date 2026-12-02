@@ -62,9 +62,9 @@ Part III, §19.14 of the transfer document, archived at 1.0.0:
 The archive holds the figures, the cases and the conditions of each measure; the pull requests
 hold the rest. This report only sums them up, by pull request.
 
-Every measure was made with the benchmark of step 1 (Part I, §6.3), on CPU (Apple M3, `apple-m3`),
-on PyTorch unless said, most in the comparison mode against `main`. The benchmark of step 2 (LF62)
-is to confirm these conclusions on x86 Linux and on GPU.
+Every measure was made with the benchmark of step 1 (transfer document, Part I, §6.3), on CPU
+(Apple M3, `apple-m3`), on PyTorch unless said, most in the comparison mode against `main`. The
+benchmark of step 2 (LF62) is to confirm these conclusions on x86 Linux and on GPU.
 
 Its verdict is `history`, a summary written after the fact, dated by the last optimisation it
 sums up (#248, 29 November 2026). It sets no current performance (`current = ""`): the code has
@@ -119,8 +119,8 @@ release of 1.0.0.
 
 ## Results
 
-`results` lists the files of `bench/results/` that the pull requests of §19.14 committed, as git
-records them: #95, #96, #132, #141, #146, #183 and #231. The pull requests #143, #227, #228,
-#229, #230 and #248 committed none: their measures are in their descriptions. The files of the
-benchmark itself (T2.11, #94), of its fourth case (T2.14, #97) and of the change of STL's
-operator for OP-60 (#123) judge no optimisation, and are not listed.
+`results` lists the files of `bench/results/` that the pull requests of transfer document, Part
+III, §19.14 committed, as git records them: #95, #96, #132, #141, #146, #183 and #231. The pull
+requests #143, #227, #228, #229, #230 and #248 committed none: their measures are in their
+descriptions. The files of the benchmark itself (T2.11, #94), of its fourth case (T2.14, #97) and
+of the change of STL's operator for OP-60 (#123) judge no optimisation, and are not listed.

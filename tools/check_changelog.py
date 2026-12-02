@@ -4,7 +4,7 @@
 is the level-2 heading that towncrier writes (``title_format`` and ``name`` of
 ``[tool.towncrier]`` in ``pyproject.toml``), then its text, up to the next entry or the end of
 the file. Its text holds one counters line, the values of ``STATISTICS_REFERENCE`` and
-``SYNTHESIS_REFERENCE`` (``src/estel/_reference.py``) that the version ships, which Part I, §7.1
+``SYNTHESIS_REFERENCE`` (``src/estel/_reference.py``) that the version ships, which reference, §7.1
 shows in the release notes::
 
     ## ESTEL 1.0.0 (2026-12-15)

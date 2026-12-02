@@ -2,16 +2,16 @@
 
 <!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
 
-[Back to the overview](transfer/overview.md) · [Mathematics of step 1](maths.md)
+[Back to the reference](reference/README.md) · [Mathematics of step 1](maths.md)
 
-**Status:** proposals, 16 November 2026. Step 2 is described in prose in Part III of the specification (§19 and §20); this file gives the definitions that an implementation and an oracle need. Nothing here is decided unless one of the decision logs records it (Part IV, §22, or, from 20 November 2026, `docs/register/decisions.md`), and nothing here describes what ESTEL 1.0.0 computes: that is `docs/maths.md`.
+**Status:** proposals, 16 November 2026. Step 2 is described in prose in the specification (reference, §10.5 and §10.7); this file gives the definitions that an implementation and an oracle need. Nothing here is decided unless one of the decision logs records it (transfer document, Part IV, §22, or, from 20 November 2026, `docs/register/decisions.md`), and nothing here describes what ESTEL 1.0.0 computes: that is `docs/maths.md`.
 
 **Role of this file.** Like `docs/maths.md`, it changes only through pull requests that a maintainer requests and merges. Its IDs are defined here; `tools/check_maths_ids.py` checks those of `docs/maths.md` only.
 
 **Conventions.**
 
 - **Notation:** that of `docs/maths.md`, with the blocks "Filters and scales" and "Moments and covariances" of its §1.0.
-- **Each entry says** what is decided, what is proposed, and what is open. An entry marked **new** is not yet in the register of later features (Part III, §16). References R-… point to the review of 16 November 2026 in Part IV.
+- **Each entry says** what is decided, what is proposed, and what is open. An entry marked **new** is not yet in the register of later features (reference, §10.1). References R-… point to the review of 16 November 2026 in transfer document, Part IV.
 - **Numbers** come from counts and from tests on a NumPy reconstruction of STL's loop. The reconstruction is validated: its kernels are identical to those of the parity fixtures, and its statistics agree with STL's to 1e-7 on the periodic fixture. Timings are from NumPy on one CPU core: they compare forms of a computation, they do not predict PyTorch or JAX on a GPU. **[to verify]** marks what a benchmark or the parity container must confirm.
 - **Every entry changes values** with respect to 1.0.0, unless stated: each is a traced change of `STATISTICS_REFERENCE`.
 
@@ -33,7 +33,7 @@
 
 ## 6.1 Windows — M-WIN
 
-*Decided in principle (Part III, §20.11, rules 4 and 5). This entry makes it precise.*
+*Decided in principle (reference, §10.7.11, rules 4 and 5). This entry makes it precise.*
 
 A window w is the set of pixels of a level that enter a mean, with |w| their number. A mean is ⟨a⟩\_w = Σ\_{n ∈ w} a\[n\] / |w|.
 
@@ -53,7 +53,7 @@ A window w is the set of pixels of a level that enter a mean, with |w| their num
 
 ## 6.2 Centred covariances — M-COV
 
-*Decided (Part III, §20.11; LF33). This entry gives the formulas.*
+*Decided (reference, §10.7.11; LF33). This entry gives the formulas.*
 
 At a level, let A₁, …, A\_P be the maps whose moments are needed, and w the window. With
 
@@ -77,7 +77,7 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
 | white noise, 1024² | up to 2,170 | 2e-4 | 8e-8 | 8e-8 |
 | white noise, 2048², J = 5 | up to 550 | 8e-5 | 4e-8 | 4e-8 |
 
-  (errors relative to the scale of the covariance.) So the method of Part III, §20.11, rule 1 is mixed (decided, 23 November 2026; LF33), the most efficient that keeps the precision:
+  (errors relative to the scale of the covariance.) So the method of reference, §10.7.11, rule 1 is mixed (decided, 23 November 2026; LF33), the most efficient that keeps the precision:
   - band-pass maps with a border or a mask: the mean is small, the coefficients are corrected;
   - maps that end with a low-pass filter: the maps are centred, with a mean computed in float64, then corrected for their small residual mean, which keeps the centring exact on whatever windows LF57 sets. They live at the coarsest level, so this is free.
 - **Bias.** The estimator is biased by a factor of order 1 − 1/N\_eff, with N\_eff the number of independent samples in w. It is not corrected.
@@ -87,7 +87,7 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
 
 ## 6.3 Gram form — M-GRAM
 
-*Done in step 1 (Part II, §15.2, T2.12). This entry defines it.*
+*Done in step 1 (transfer document, Part II, §15.2, T2.12). This entry defines it.*
 
 Fix a band at scale j, computed at level d = j, and one band orientation ℓ. Let the rows of the matrix A ∈ ℂ^(P × n) be the arms: the P = (j + 1) L maps ψ\_ℓ ⋆ D\_{j₁→j} U\_{j₁,ℓ₁} for j₁ ≤ j and all ℓ₁, each with its n pixels flattened. Let b ∈ ℂⁿ be the band map W\_{j,ℓ} x, and W the diagonal matrix of the window weights. Then
 
@@ -115,12 +115,12 @@ hold every S4 and every S3 of that band and orientation: S4\[j₁, ℓ₁, j₂,
   - **Layout:** the band orientation is the leading axis of the second-layer maps; the arms of one orientation then form the matrix A without a copy.
   - **Windows:** STL's window for a pair is the intersection of the windows of its two maps: the union of their masks, and the larger of their two borders. With every map set to zero outside its own window, the product A A^H sums each pair over that intersection, and the number of its pixels is the product M M^T of the 0/1 windows M of the maps. So G = (A A^H) / (M M^T), element by element, reproduces STL's per-pair windows exactly, masks and borders included, without the common window of M-WIN; a pair with no valid pixel gives NaN, as in STL (OP-3). With a window common to the level, M M^T is one number and the formula above holds.
   - **Single precision:** one product over all the pixels accumulates in the precision of the data. Relative error of a mean in float32: 2e-8 at 16,000 pixels, 2e-6 at 4 million, against 1e-8 for the pairwise sum used today. Products by blocks of pixels, added in float64, stay at 3e-9 at every size. The Gram form is computed by blocks.
-- **Tensor products:** the present form has one operation per triple of scales, 22,400 for 2D+1D+1D with J = (6, 4, 4), each with a temporary of 4,096 numbers per pixel. The Gram form is a prerequisite there, used from the start (Part II, §15.2, T3.2).
-- Measured on CPU in step 1 (Part III, §19.14); **[to verify]** on GPU (LF62).
+- **Tensor products:** the present form has one operation per triple of scales, 22,400 for 2D+1D+1D with J = (6, 4, 4), each with a temporary of 4,096 numbers per pixel. The Gram form is a prerequisite there, used from the start (transfer document, Part II, §15.2, T3.2).
+- Measured on CPU in step 1 (transfer document, Part III, §19.14); **[to verify]** on GPU (LF62).
 
 ## 6.4 Low-pass filter in every family — M-LP2
 
-*Decided in principle (LF6; Part III, §20.1, §20.10, §20.11); the combinations and the half-pixel shift decided on 23 November 2026 (LF6). One choice below is open.*
+*Decided in principle (LF6; reference, §10.7.1, §10.7.10, §10.7.11); the combinations and the half-pixel shift decided on 23 November 2026 (LF6). One choice below is open.*
 
 - **Index.** In every geometry, the low-pass filter is the scale j = J, after the wavelets j = 0 … J−1, with one orientation.
 - **Realisation.** The smoothing kernel applied at level J−1, **without the final downsampling** (decided, 13 November 2026). For a map y at level J−1:
@@ -130,7 +130,7 @@ hold every S4 and every S3 of that band and orientation: S4\[j₁, ℓ₁, j₂,
 ```
 
   with the padding of M-DOWN, and no stride. The effective filter is that of STL's cascade; the statistics are means over four times more pixels in 2D, and no size constraint is added (OP-34).
-- **Statistics.** With the mean of the data removed first (Part III, §20.11, rule 7):
+- **Statistics.** With the mean of the data removed first (reference, §10.7.11, rule 7):
 
 ```latex
 S_1[J] = \langle \lvert \Phi\, x^{(J-1)} \rvert \rangle, \qquad S_2[J] = \mathrm{Cov}(\Phi x^{(J-1)}, \Phi x^{(J-1)})
@@ -143,7 +143,7 @@ S_4[j_1,\ell_1,j_2,\ell_2; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ \
   All are centred: their last filter is a low-pass filter (M-COV). The first moment of Φ D U\_{j₁,ℓ₁} x is S1\[j₁, ℓ₁\] up to window effects.
 - **Which combinations** (decided, 23 November 2026; LF6). All combinations: the low-pass filter may replace any wavelet of S3 and S4, as the last filter, as above, or as a first filter, with arms U\_J = |Φ x|, in each block independently, the mixed scales of tensor products included. Counted with the formulas of M-IDX-TENSORPROD: plain 2D with J = 4 and L = 4 gains 196 coefficients, 1,474 → 1,670; the 2D+1D and 2D+1D+1D cases of the STOC deliverable (§5) gain 38.2 % and 111.8 %. The formulas of the low-pass filter as a first filter are written by LF6's task 1. The fully low-passed field alone in tensor products is LF66.
 - **The half-pixel shift** (decided, 23 November 2026; LF6). The smoothing kernel has an even size, so Φ y is shifted by half a pixel with respect to y (OP-2). For a mean this has no effect on a periodic domain; with a window, the outputs that read the padding are 2 at the start of each axis and 3 at the end, so a crop of the same width on both sides either keeps a contaminated pixel or drops a clean one. The 6-tap kernel and the padding of M-DOWN, 2 before and 3 after, are kept without the final downsampling: no periodic mean moves, and with a window the crop counts each side apart (LF60). Centred kernels come with LF25 (step 2b).
-- **Open: a dedicated kernel φ.** It remains possible (Part III, §20.10); the plan describes the realisation.
+- **Open: a dedicated kernel φ.** It remains possible (reference, §10.7.10); the plan describes the realisation.
 
 ## 6.5 Canonical coefficient set — M-CANON
 
@@ -216,7 +216,7 @@ Tested: this agrees with STL's loops to 1e-18. No value is mixed with a conjugat
 
 - The **real part** of the average is invariant under rotations by multiples of π/L.
 - The **imaginary part** is not: it depends on which half-plane of orientations is called \[0, π). For a field whose statistics are invariant under a rotation by π, its expectation is zero.
-- **Measured** on a lognormal field turned by 90 degrees (128², J = 3): the real parts change by 3e-3, which is the defect of the kernels themselves (Part IV, R-N19), and the imaginary parts by more than their own size. The imaginary parts are about a tenth of the real parts.
+- **Measured** on a lognormal field turned by 90 degrees (128², J = 3): the real parts change by 3e-3, which is the defect of the kernels themselves (transfer document, Part IV, R-N19), and the imaginary parts by more than their own size. The imaginary parts are about a tenth of the real parts.
 
 **Decided on 25 November 2026 (LF32, question 1).** `iso` returns the real parts only, of the reduced S3 and S4 and of the reduced cross S1 and S2: the average over the 2L band orientations of \[0, 2π), invariant under rotations by π/L. It halves the reduced S3 and S4, and removes from a loss a term that is noise for isotropic fields and is not invariant in any case. It is a change of values. LF32's questions 2 and 3 (1D with L = 2; `angular_fourier` without `iso`) are decided in its card, and are still to write here (LF32, task 1).
 
@@ -233,25 +233,25 @@ Every statistic is a ratio of two sums over pixels. Split the domain Ω of a lev
 - **Exact.** The sums over parts add up to the sum over the domain; |w| is global and known by the plan. The internal `_global_sum` is the point where the parts are added.
 - **Halo.** To compute a map on Ω\_p, a part needs the field on a halo around it. For a map at level d, the halo at full resolution grows like 2^d times the kernel sizes: about 2^d (3 + β\_d) pixels on each side, from the smoothing kernels down to level d and the wavelet borders there.
 - **Two regimes.** At fine levels the halo is thin compared with a part: the parts are processed independently. At coarse levels the halo reaches the size of a part, but the maps of the whole domain are small: from a level d\* on, the pyramid is gathered and processed as one piece. In the cost model of M-STRICT, level 0 alone is 59 % of the convolutions.
-- **One mechanism, four uses:** a field larger than the memory of one device (streaming over parts), several GPUs, MPI, and HEALPix at high resolution, where the gather tables themselves do not fit (Part II, §15.2, T5.1).
+- **One mechanism, four uses:** a field larger than the memory of one device (streaming over parts), several GPUs, MPI, and HEALPix at high resolution, where the gather tables themselves do not fit (transfer document, Part II, §15.2, T5.1).
 - **Open:** the choice of d\*, the handling of masks across parts, and the gradient, which needs the adjoint of the halo exchange.
 
 ## 6.9 Level-wise gradients — M-GRAD
 
-***Proposal of the review of 16 November 2026: entry LF36 of the register.*** *It would bring to the Python engine what the Rust engine does (Part III, §18.1).*
+***Proposal of the review of 16 November 2026: entry LF36 of the register.*** *It would bring to the Python engine what the Rust engine does (reference, §10.4.1).*
 
 A synthesis needs the gradient of a loss of the statistics with respect to the field. Automatic differentiation keeps every intermediate map until the backward pass: in reals per pixel, for L = 4, about 57 for the second-layer maps, 11 for the first layer and 7 for the moduli brought to coarser levels.
 
 - **Structure.** The statistics of band (j, ℓ) depend on the field only through the maps of level d = j. With the Gram form, the derivative of the loss with respect to those maps is one matrix product (M-GRAM).
 - **Proposal.** Keep only the pyramids of the field and of the moduli; for each level and band orientation, recompute its second layer, form its contribution to the gradient, and release it. The second-layer maps are never all in memory.
 - **Order of magnitude:** from about 75 to about 25 reals per pixel, a factor of 3, at the price of a second forward computation of the second layer. This counts the maps kept, not the temporary arrays of the present loop, which are larger and which M-GRAM removes first. With M-STRIDE the second-layer maps are four times smaller, and the gains combine.
-- **Not counted here:** the history of L-BFGS, 100 reals per pixel with STL's default of 50 pairs (Part II, §15.2, T6.1).
-- **Means.** `torch.utils.checkpoint` and `jax.checkpoint` recompute a block during the backward pass; no hand-written adjoint is needed, so the rule "no `custom_vjp` in the Python engine" (Part I, §3.2) holds. Second-order derivatives stay available.
+- **Not counted here:** the history of L-BFGS, 100 reals per pixel with STL's default of 50 pairs (transfer document, Part II, §15.2, T6.1).
+- **Means.** `torch.utils.checkpoint` and `jax.checkpoint` recompute a block during the backward pass; no hand-written adjoint is needed, so the rule "no `custom_vjp` in the Python engine" (reference, §3.2) holds. Second-order derivatives stay available.
 - **[to verify]** by a benchmark of peak memory and time, against the figures of STL-Dev-MPI (19.8 GB against 2.2 GB at `nside` 128).
 
 ## 6.10 Requirements on the filters — M-FB
 
-*Decided as requirements (Part III, §20.10). This entry gives the quantities to measure; they are the three diagnostics of Part II, §12.10.*
+*Decided as requirements (reference, §10.7.10). This entry gives the quantities to measure; they are the three diagnostics of transfer document, Part II, §12.10.*
 
 With ŝ the transform of the smoothing kernel, and E(ω) = ½ Σ\_ℓ (|ψ̂\_ℓ(ω)|² + |ψ̂\_ℓ(−ω)|²) the energy response of the wavelets of one level:
 

@@ -1,6 +1,6 @@
 """Parity case: the first iterations of a full-sky HEALPix synthesis of STL `HealpixUpdate`
-(Part II, §14.2, §14.3; task T5.3, issue #164, decision 4; maths.md section 5, M-SYN-OPS,
-OP-77).
+(transfer document, Part II, §14.2, §14.3; task T5.3, issue #164, decision 4; maths.md section 5,
+M-SYN-OPS, OP-77).
 
 One full-sky case at ``nside`` 16, one channel, float64, L = 4 gauges, with the settings of
 ``_healpix.py`` (the sphere, no cache of tables, the kernel in float64; OP-45, OP-46). STL runs
@@ -220,7 +220,8 @@ def run() -> dict[str, NDArray[Any]]:
         raise ValueError(
             "STL's start is not the draw that follows the seeding and the initialisation of "
             "the target's convolutions: check that the image holds the STL and healpix-analyse "
-            "commits of Part II, §9.1 (make parity), then update the docstring of this case."
+            "commits of reference, Appendix B.1 (make parity), then update the docstring of this "
+            "case."
         )
     return {
         "target": target,

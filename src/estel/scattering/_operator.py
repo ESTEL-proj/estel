@@ -1,7 +1,7 @@
-"""``STOperator``: the scattering operator of one domain, 1D, 2D or HEALPix (Part II, §12.6;
-tasks T2.4, T2.5, T5.6).
+"""``STOperator``: the scattering operator of one domain, 1D, 2D or HEALPix (transfer document, Part
+II, §12.6; tasks T2.4, T2.5, T5.6).
 
-An operator is a frozen plan plus a pure function (Part I, §2.3): ``STOperator(data, ...)``
+An operator is a frozen plan plus a pure function (reference, §2.3): ``STOperator(data, ...)``
 builds the static plan (``build_plan_single_domain``) and the filters
 (``build_filters_single_domain``), cast once to the default dtype, and
 ``apply(data, ref=None, *, norm="self", ref_batch_mean=False)`` calls
@@ -21,7 +21,7 @@ stored by an earlier call or by :meth:`STOperator.from_statistics`. With ``norm=
 reference is part of the computation and gradients flow through it; with ``norm="ref"`` it is a
 constant (LF21, closed; OP-18). Operators share no state: each holds its own reference.
 
-**Engines.** ``engine=`` is reserved (Part II, §9.4): the operator checks the name and the
+**Engines.** ``engine=`` is reserved (reference, §9.2): the operator checks the name and the
 capabilities of the engine in the engine registry, which in 1.0.0 holds only ``"python"``.
 """
 
@@ -189,7 +189,7 @@ class STOperator:
     ) -> None:
         """The state of an operator: its plan, its filters built once on ``backend`` in
         ``dtype`` by the plan (``STPlan._build_filters``), its engine checked in the registry
-        (Part II, §9.4), and its reference. ``tables``: the tables the plan was built with
+        (reference, §9.2), and its reference. ``tables``: the tables the plan was built with
         (``build_plan_with_tables_single_domain``), passed to the filters once and not kept (task
         T5.7).
 

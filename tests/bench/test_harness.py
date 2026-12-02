@@ -1,4 +1,4 @@
-"""Smoke test of the benchmark harness (task T2.11, issue #89, decision 7; Part I, §6.3).
+"""Smoke test of the benchmark harness (task T2.11, issue #89, decision 7; reference, §6.3).
 
 The benchmark itself runs outside CI (``make bench``, ``bench/README.md``). These tests run its
 harness on a tiny case, in this process, so that it cannot rot: the seeded inputs, the two
@@ -132,8 +132,8 @@ def test_harness_measures_and_checks_a_tiny_case(
     recorded_stl = check_against_stl("tiny", wrong, arrays, "float32", enforce=False)
     assert (recorded_stl["enforced"], recorded_stl["beyond_tolerance"]) == (False, ["S3"])
 
-    # The check against main (Part II, §15.2, T2.12), with these results in the place of
-    # main's: the statistics within the parity tolerance, the gradient within 1e-4.
+    # The check against main (transfer document, Part II, §15.2, T2.12), with these results in the
+    # place of main's: the statistics within the parity tolerance, the gradient within 1e-4.
     close = {**arrays, "gradient": arrays["gradient"] * (1 + 5e-5)}
     against_main = check_against_main("tiny", close, arrays, "float32")
     assert against_main["statistics_relative_difference"]["S4"] == 0

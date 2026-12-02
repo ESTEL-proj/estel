@@ -1,13 +1,14 @@
 """The oracle of the 2D power spectrum against STL's parity fixtures (task T4.2, issue #149;
-maths.md §1.9, M-PS-2D, with M-NORM, M-FLAT and M-CHAN; Part I, §4.2; Part II, §12.11 and
-§14.3).
+maths.md §1.9, M-PS-2D, with M-NORM, M-FLAT and M-CHAN; reference, §4.2; transfer document, Part II,
+§12.11 and §14.3).
 
 The fixtures of T4.3 (``spectrum_2d``, ``statistics_ps_2d``, STL `master` at ``8eaf769``) hold
 STL's spectra, bins and statistics with the spectrum. The oracle runs on the same fields, with
 the parameters the manifest records, and every stored array is compared with ``assert_parity``:
-same shape, NaN at the same positions, values within the float64 tolerances of Part II, §14.3
-(for ``mean``, atol = 0.1 x rtol x sqrt(max(var))). The fixtures hold STL's frequencies in
-cycles per pixel, the oracle's are in mode units: a frequency k is k / (2 N_max) there.
+same shape, NaN at the same positions, values within the float64 tolerances of transfer document,
+Part II, §14.3 (for ``mean``, atol = 0.1 x rtol x sqrt(max(var))). The fixtures hold STL's
+frequencies in cycles per pixel, the oracle's are in mode units: a frequency k is k / (2 N_max)
+there.
 
 The oracle's Bessel function J₀ is checked against its power series summed exactly, with
 Python's ``decimal``, not against ``torch.special.bessel_j0``, which is off by up to 3.8e-7 in

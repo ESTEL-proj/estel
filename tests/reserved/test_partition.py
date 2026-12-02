@@ -1,9 +1,9 @@
-"""The reserved ``partition`` argument of ``DataHealpix`` (Part II, §9.4; LF34; task T5.5, issue
+"""The reserved ``partition`` argument of ``DataHealpix`` (reference, §9.2; LF34; task T5.5, issue
 #166).
 
 In 1.0.0 only ``partition=None`` is accepted: the whole map, the full sky or the partial sky of
 ``cell_ids``. Any other value raises an error that names LF34, so that the interface cannot rot
-before step 2 gives it the MPI partition (Part III, §18.3).
+before step 2 gives it the MPI partition (reference, §10.4.3).
 """
 
 from __future__ import annotations

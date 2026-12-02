@@ -1,7 +1,7 @@
-"""The HEALPix wavelet kernel (Part II, §12.5; task T5.1, issue #26).
+"""The HEALPix wavelet kernel (transfer document, Part II, §12.5; task T5.1, issue #26).
 
 Built once, in NumPy float64, when an operator is built; never traced, never differentiated (tag
-N of Part II, §12). The plan casts it to the dtype of the data (maths.md OP-46, decided on 24
+N of reference, §9.4). The plan casts it to the dtype of the data (maths.md OP-46, decided on 24
 November 2026: no cast through float32, unlike healpix-analyse's ``HealPixConv.set_kernel``).
 
 :func:`kernel_weights_healpix` is the kernel of maths.md M-WAV-HEALPIX, ported from STL
@@ -60,7 +60,7 @@ def kernel_weights_healpix(*, kernel_size: int = KERNEL_SIZE_HEALPIX) -> NDArray
     Dtypes:
         complex128, whatever the dtype of the data: the plan casts it (OP-46).
     Values:
-        Sums to zero (checked, as the Cartesian kernels, Part III, §20.11) and the sum of its
+        Sums to zero (checked, as the Cartesian kernels, reference, §10.7.11) and the sum of its
         moduli is 1. ψ[-u, v] = conj ψ[u, v] and ψ[u, -v] = ψ[u, v].
     Edge cases:
         ``kernel_size`` is an odd integer ≥ 3, else ``TypeError`` or ``ValueError``.

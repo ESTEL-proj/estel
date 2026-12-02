@@ -1,4 +1,4 @@
-# Benchmark image (Part I, §6.3; task T2.11, issue #89): the parity container with ESTEL
+# Benchmark image (reference, §6.3; task T2.11, issue #89): the parity container with ESTEL
 # installed, so that ESTEL and STL are measured in the same environment.
 #
 # ESTEL goes into the `master` environment of the parity image (tools/stl_parity/README.md), the

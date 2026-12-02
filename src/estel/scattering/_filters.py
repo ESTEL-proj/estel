@@ -1,20 +1,20 @@
-"""``STFilters``: the numerical arrays of a scattering transform (Part II, §12.6; task
-T2.5).
+"""``STFilters``: the numerical arrays of a scattering transform (transfer document, Part II, §12.6;
+task T2.5).
 
-The arrays of the wavelet operator (``wavelets``, a ``WaveletFilters``; Part I, §2.3): the
+The arrays of the wavelet operator (``wavelets``, a ``WaveletFilters``; reference, §2.3): the
 wavelet bank, the smoothing kernel and the maps of each downsampling (maths.md M-WAV-2D,
 M-WAV-1D, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN-MASK); and everything derived from the plan to apply
 them: the valid pixels, the weights of the means of the field and of the first layer and the
 windows of the second-layer maps, with their border crops, where the data have missing values
 (M-MEAN, M-BORDER, M-MASK; maths_step2.md M-GRAM, M-WIN), and the gather from the sums of the
-loop to the compact buffer (Part III, §19.9). They are backend arrays in the operator's dtype,
+loop to the compact buffer (reference, §10.5.9). They are backend arrays in the operator's dtype,
 built once from the plan (:func:`build_filters_single_domain`) and passed to the computation as an
-argument rather than baked in (Part I, §3.1, rules 4 and 7).
+argument rather than baked in (reference, §3.1, rules 4 and 7).
 
-``STFilters`` is public as a name only (Part II, §12.6): users get it from an operator's
-``filters`` and pass it to ``estel.functional.scattering``. It is the base class of the filters
-of each geometry: :class:`STFiltersSingleDomain`, whose fields are those of the private base class
-``_FilterFieldsSingleDomain``, and :class:`STFiltersTensorProd` (task T3.2). Each is a frozen
+``STFilters`` is public as a name only (transfer document, Part II, §12.6): users get it from an
+operator's ``filters`` and pass it to ``estel.functional.scattering``. It is the base class of the
+filters of each geometry: :class:`STFiltersSingleDomain`, whose fields are those of the private base
+class ``_FilterFieldsSingleDomain``, and :class:`STFiltersTensorProd` (task T3.2). Each is a frozen
 dataclass registered as a pytree (:func:`_register_filters`) whose leaves are the arrays, in the
 order of its fields, and whose static part is the key of the plan it was built from
 (``STPlan._key``): ``estel.functional.scattering`` refuses filters built from another plan.
@@ -74,7 +74,7 @@ class _FilterFieldsSingleDomain:
     s3_denominators: Mapping[int, Any]
     """Per scale j3 of ``plan.second_layer``, the denominators of the chunks of its S3
     segment, in the order of the buffer, in the operator's dtype (their rows, static, are read
-    from ``statistics._layout.gather_single_domain``; Part III, §19.3, §19.9; task T3.7)."""
+    from ``statistics._layout.gather_single_domain``; reference, §10.5.3, §10.5.9; task T3.7)."""
     s4_corners: Mapping[int, Any]
     """Per j3, the corners of the chunks of its S4 segment in its Gram product, and
     :attr:`s4_offsets` the offsets of their orientations (int32; ``scattering._loop.gram_corners``,
@@ -101,8 +101,8 @@ class STFilters:
     # The filters of each geometry are a subclass, internal to ESTEL, and a frozen dataclass
     # registered as a pytree, whose static part is the key of the plan they were built from:
     # STFiltersSingleDomain for single-domain data, STFiltersTensorProd for tensor products
-    # (Part II, §12.6). Its one hook, _any_array, gives their backend and dtype; the plan builds
-    # them (STPlan._build_filters; issue #144).
+    # (transfer document, Part II, §12.6). Its one hook, _any_array, gives their backend and dtype;
+    # the plan builds them (STPlan._build_filters; issue #144).
 
     __slots__ = ()
     _plan_key: tuple[Any, ...]
@@ -149,7 +149,7 @@ def build_filters_single_domain(
     plan: STPlanSingleDomain, backend_name: str, dtype: FloatDType, device: Any, tables: Any = None
 ) -> STFiltersSingleDomain:
     """The filters of ``plan`` on the backend ``backend_name``, cast once to ``dtype`` on
-    ``device`` (Part I, §3.1, rules 4 and 7); ``tables``, those the plan was built with
+    ``device`` (reference, §3.1, rules 4 and 7); ``tables``, those the plan was built with
     (``build_plan_with_tables_single_domain``), go to the filters of its wavelets."""
     backend = _registry.backend_named(backend_name)
 
@@ -229,8 +229,8 @@ class _FilterFieldsTensorProd:
 
 @dataclass(frozen=True, eq=False)
 class STFiltersTensorProd(_FilterFieldsTensorProd, STFilters):
-    """The :class:`STFilters` of a tensor product (Part II, §12.6; task T3.2): what
-    ``STOperatorTensorProd.filters`` gives. Backend arrays in the operator's dtype, built once
+    """The :class:`STFilters` of a tensor product (transfer document, Part II, §12.6; task T3.2):
+    what ``STOperatorTensorProd.filters`` gives. Backend arrays in the operator's dtype, built once
     from the plan (:func:`build_filters_tensor_prod`); a pytree whose leaves are the arrays and
     whose static part is the key of its plan (:func:`_register_filters`). Its tables grow with
     the chunks of the segments and with the pixels of one block, never with the coefficients."""
@@ -246,7 +246,7 @@ def build_filters_tensor_prod(
     plan: STPlanTensorProd, backend_name: str, dtype: FloatDType, device: Any
 ) -> STFiltersTensorProd:
     """The filters of the tensor-product plan ``plan`` on the backend ``backend_name``, cast
-    once to ``dtype`` on ``device`` (Part I, §3.1, rules 4 and 7)."""
+    once to ``dtype`` on ``device`` (reference, §3.1, rules 4 and 7)."""
     backend = _registry.backend_named(backend_name)
     loop = plan.loop
 

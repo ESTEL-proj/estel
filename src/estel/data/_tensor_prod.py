@@ -1,17 +1,17 @@
-"""Tensor products of Cartesian geometries: ``DataTensorProd`` (Part II, §12.4; maths.md
-M-NOT-TENSORPROD, M-DATA-TENSORPROD).
+"""Tensor products of Cartesian geometries: ``DataTensorProd`` (transfer document, Part II, §12.4;
+maths.md M-NOT-TENSORPROD, M-DATA-TENSORPROD).
 
 A tensor-product field is one array whose spatial axes are those of its blocks, in block order:
 ``(Nb, Nc, *N⁽⁰⁾, …, *N⁽ᴮ⁻¹⁾)``, for example ``[Data2D, Data1D]`` for space and time. The
 object **composes** the geometries of its blocks: a static description per block
 (:class:`BlockSpecTensorProd`: its class, its axes, its ``pbc``), never a class created at run
-time nor an assignment to ``__class__`` (Part I, §2.4).
+time nor an assignment to ``__class__`` (reference, §2.4).
 
 Its geometry hooks ``_conv``, ``_downsample`` and ``_crop_weights`` act on one block at a time,
 named by ``block=a``: they dispatch to the geometry of that block, along that block's own axes
 of the array, without moving any axis (no ``swapaxes``, unlike STL's ``_as_data_class_of``).
 Like every hook of filtering and downsampling, only the wavelet operator calls them
-(``estel.wavelets._operator_tensor_prod``; Part I, §2.3, §2.4).
+(``estel.wavelets._operator_tensor_prod``; reference, §2.3, §2.4).
 
 Missing values are not supported in tensor products in 1.0.0 (maths.md OP-41; LF8): data that
 hold a NaN, or are given a mask, raise at construction.
@@ -32,7 +32,7 @@ from ._cartesian import DataCartesian
 
 class BlockSpecTensorProd(NamedTuple):
     """The static description of one block of a tensor product: hashable, compared by value,
-    so that it is pytree metadata (Part I, §2.3)."""
+    so that it is pytree metadata (reference, §2.3)."""
 
     geometry: type[DataCartesian]
     """The geometry of the block, ``Data2D`` or ``Data1D``."""
@@ -163,7 +163,7 @@ class DataTensorProd(Data):
     # ------------------------------------------------------------------ pytree
 
     def _tree_flatten(self) -> tuple[tuple[Any], tuple[Any, ...]]:
-        """The array is the only leaf; the blocks and the backend are static (Part I, §2.3)."""
+        """The array is the only leaf; the blocks and the backend are static (reference, §2.3)."""
         return (self._array,), (self._blocks, self._backend)
 
     @classmethod
@@ -174,7 +174,7 @@ class DataTensorProd(Data):
     # ------------------------------------------------------------------ geometry hooks
 
     # Only the wavelet operator of a tensor product (``estel.wavelets._operator_tensor_prod``) calls
-    # these hooks (Part I, §2.3, §2.4). Each acts on one block, named by ``block``, at the level
+    # these hooks (reference, §2.3, §2.4). Each acts on one block, named by ``block``, at the level
     # ``level`` of that block, and dispatches to the geometry of the block, along its axes.
 
     def _conv(self, x: Any, tables: Any, level: int, *, block: int | None = None) -> Any:
@@ -288,7 +288,7 @@ def _check_blocks(blocks: object) -> tuple[type[DataCartesian], ...]:
         raise ValueError(f"DataTensorProd(blocks=[]): pass at least one block, {example}.")
     for index, block in enumerate(blocks):
         # The capability is read in the body of the class itself, never inherited: Data2D and
-        # Data1D, and neither DataCartesian nor a subclass of them (Part I, §2.3.1). Any class
+        # Data1D, and neither DataCartesian nor a subclass of them (reference, §2.3.1). Any class
         # of data may declare it (LF9: DataHealpix).
         accepted = (
             isinstance(block, type)

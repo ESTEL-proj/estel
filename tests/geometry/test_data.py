@@ -1,4 +1,5 @@
-"""Unit tests of the data classes (Part II, §12.4; maths.md M-DATA-2D, M-DATA-1D; T2.1).
+"""Unit tests of the data classes (transfer document, Part II, §12.4; maths.md M-DATA-2D, M-DATA-1D;
+T2.1).
 
 Run on the backend and dtype of the test run (``backend`` and ``dtype`` fixtures).
 """
@@ -133,7 +134,7 @@ def test_pbc_is_stored_as_a_bool(pbc: Any) -> None:
 @pytest.mark.parametrize("cls", [Data, DataCartesian], ids=["Data", "DataCartesian"])
 def test_a_class_without_geometry_is_not_built(cls: type[Data]) -> None:
     """``Data`` and the internal ``DataCartesian`` have no geometry: the message names the
-    public geometries to build instead, and no internal name (Part I, §2.4.1, rule 11)."""
+    public geometries to build instead, and no internal name (reference, §2.4.1, rule 11)."""
     with pytest.raises(TypeError, match=r"no geometry") as raised:
         cls(np.zeros((4, 4)), pbc=True)
     message = str(raised.value)

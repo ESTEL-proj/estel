@@ -1,18 +1,18 @@
-"""Spec parity of the statistics: ESTEL against the oracle ``estel._spec`` (Part I, §4.2 and
+"""Spec parity of the statistics: ESTEL against the oracle ``estel._spec`` (reference, §4.2 and
 §5.1; task T2.6, issue #18; maths.md sections 1 and 2, without the spectrum).
 
 ESTEL's ``STOperator`` and the oracle's ``spec_apply`` run on the same seeded inputs, in float64,
 and every family is compared with ``assert_parity``: same full-grid shape, NaN at the same
-positions, values within the float64 tolerances of Part II, §14.3 (rtol 1e-10, atol = 0.1 x rtol
-x max|oracle|; for ``mean``, whose theoretical value may be zero, atol = 0.1 x rtol x
-sqrt(max(var))). The helper's messages name STL as the expected side: here it is the oracle.
+positions, values within the float64 tolerances of transfer document, Part II, §14.3 (rtol 1e-10,
+atol = 0.1 x rtol x max|oracle|; for ``mean``, whose theoretical value may be zero, atol = 0.1 x
+rtol x sqrt(max(var))). The helper's messages name STL as the expected side: here it is the oracle.
 
 Each case compares the statistics without normalisation and their vector, the statistics
 normalised by themselves, those of a second field normalised by that reference, and the
 reductions.
 
 The fast tier runs one small case per geometry and periodicity, with a mask and J = 2
-(``test_small_case_equals_the_oracle``). The full matrix of Part I, §5.1 (wavelet families,
+(``test_small_case_equals_the_oracle``). The full matrix of reference, §5.1 (wavelet families,
 masks, pbc, cross channels, normalisation modes, reductions) runs in the full tier
 (``test_matrix_equals_the_oracle``).
 
@@ -81,7 +81,7 @@ CONFIGS: dict[str, dict[str, Any]] = {
 
 @pytest.fixture(autouse=True)
 def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Spec parity is a float64 comparison (Part I, §5.1)."""
+    """Spec parity is a float64 comparison (reference, §5.1)."""
     monkeypatch.setattr(_config, "_dtype", "float64")
 
 
@@ -265,7 +265,7 @@ def _chains(J: int, L: int) -> list[dict[str, Any]]:  # noqa: N803
 @pytest.mark.parametrize("pbc", [True, False], ids=["periodic", "open"])
 @pytest.mark.parametrize(("ndim", "L"), [(2, 4), (2, 3), (1, 1), (1, 2)])
 def test_matrix_equals_the_oracle(ndim: int, L: int, pbc: bool, masked: bool, config: str) -> None:  # noqa: N803
-    """The matrix of Part I, §5.1, at J = 3: each wavelet family (2D with L = 4 and L = 3, 1D
+    """The matrix of reference, §5.1, at J = 3: each wavelet family (2D with L = 4 and L = 3, 1D
     with L = 1 and L = 2), with and without mask, periodic and not, for one channel, two
     channels with every pair, three channels with a custom ``cross_matrix`` and a batch-averaged
     reference, and standardised data; every normalisation mode and every chain of reductions.

@@ -1,4 +1,4 @@
-"""The reserved engine interface: registry, protocol and capabilities (Part II, §9.4; T1.4).
+"""The reserved engine interface: registry, protocol and capabilities (reference, §9.2; T1.4).
 
 In 1.0.0 the only engine is ``"python"``, of differentiation order 2. These tests exercise the
 trivial implementation so that the interface cannot rot before step 2 uses it.

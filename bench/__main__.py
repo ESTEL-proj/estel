@@ -1,4 +1,4 @@
-"""The benchmark of step 1: `make bench` (Part I, §6.3; task T2.11, issue #89).
+"""The benchmark of step 1: `make bench` (reference, §6.3; task T2.11, issue #89).
 
     python -m bench [--case NAME] [--env native|container] [--check main|oracle]
                     [--backend torch|jax]
@@ -12,9 +12,9 @@ values, every ESTEL run of the working tree is checked instead against the oracl
 ``estel._spec`` on the same inputs, within ``[rounding.<dtype>]`` of ``tests/tolerances.toml``
 (``bench/_oracle.py``), its gradient finite, and its differences with ``main`` (and STL) are
 recorded, not enforced. Every ESTEL run is compared with STL's statistics too when they exist
-for the same inputs (a container run stores them), with the parity tolerances of Part II, §14.3.
-The benchmark fails when a check fails, or when nothing would check a run. Prints a table and
-writes ``bench/results/<date>-<machine>.json``. Outside CI: see ``bench/README.md``.
+for the same inputs (a container run stores them), with the parity tolerances of transfer document,
+Part II, §14.3. The benchmark fails when a check fails, or when nothing would check a run. Prints a
+table and writes ``bench/results/<date>-<machine>.json``. Outside CI: see ``bench/README.md``.
 
     python -m bench --compare A B [--rounds 5] [--case NAME] [--check main|oracle]
                     [--backend torch|jax]
@@ -70,8 +70,8 @@ CONTAINER_PYTHON = "/opt/venv/master/bin/python"
 # takes more than about 30 minutes (issue #89, decision 8).
 TIMEOUT_SECONDS = 45 * 60
 # The gradient of the loss against that of ``main``: max |g - g_main| <= this x max |g_main|
-# (Part II, §15.2, T2.12 to T2.15; issue #90, decision 2). Until the 2D syntheses exist
-# (T6.1), this comparison is what validates the gradients of an optimisation.
+# (transfer document, Part II, §15.2, T2.12 to T2.15; issue #90, decision 2). Until the 2D syntheses
+# exist (T6.1), this comparison is what validates the gradients of an optimisation.
 MAIN_GRADIENT_RTOL = 1e-4
 MAIN_REF = "origin/main"
 SCHEMA = 5  # 2: the runs of ``main`` (``tree``) and the check against them (``check_main``);
@@ -86,7 +86,9 @@ NO_STL = (
     "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make "
     "bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
 )
-GRADIENT_COMPARED = "compared with STL's, recorded, not enforced (Part II, §14.3)"
+GRADIENT_COMPARED = (
+    "compared with STL's, recorded, not enforced (transfer document, Part II, §14.3)"
+)
 GRADIENT_IMPOSSIBLE = "impossible (STL's gradient non-finite)"
 # How the check against STL compared the gradient (``gradient``): STL's gradient finite at every
 # pixel, or not, as through its store_ref reference on the default path (P2B-11).
@@ -134,19 +136,19 @@ def check_against_stl(
     dtype: str,
     enforce: bool = True,
 ) -> dict[str, Any]:
-    """Compare the results of an ESTEL run with STL's on the same inputs (Part I, §6.3).
+    """Compare the results of an ESTEL run with STL's on the same inputs (reference, §6.3).
 
-    The statistics must agree with the parity tolerances of Part II, §14.3 for ``dtype``: every
-    family in STL's full-grid shape and the flat vector, same shape, NaN at the same positions;
-    ``mean`` takes the standard deviation of the data as its scale. Raises ``BenchError``
-    otherwise. The gradient of the loss is compared too, and the largest difference is returned,
-    relative to the largest gradient of STL: §14.3 sets no tolerance for it in float32, so it is
-    recorded, not enforced. STL's operator is built with ``replace_nan_value=None``, so its
-    gradient is finite with missing data too (maths.md OP-60). Where STL's gradient still has
-    non-finite values (through the reference of ``store_ref`` on the default path, P2B-11), the
-    comparison of the gradient is impossible: it is marked so (``gradient``,
-    :data:`GRADIENT_IMPOSSIBLE`), with the number of such pixels, and the run reports it
-    (:func:`stl_gradient_notes`); nothing is compared on the other pixels.
+    The statistics must agree with the parity tolerances of transfer document, Part II, §14.3 for
+    ``dtype``: every family in STL's full-grid shape and the flat vector, same shape, NaN at the
+    same positions; ``mean`` takes the standard deviation of the data as its scale. Raises
+    ``BenchError`` otherwise. The gradient of the loss is compared too, and the largest difference
+    is returned, relative to the largest gradient of STL: transfer document, Part II, §14.3 sets no
+    tolerance for it in float32, so it is recorded, not enforced. STL's operator is built with
+    ``replace_nan_value=None``, so its gradient is finite with missing data too (maths.md OP-60).
+    Where STL's gradient still has non-finite values (through the reference of ``store_ref`` on
+    the default path, P2B-11), the comparison of the gradient is impossible: it is marked so
+    (``gradient``, :data:`GRADIENT_IMPOSSIBLE`), with the number of such pixels, and the run
+    reports it (:func:`stl_gradient_notes`); nothing is compared on the other pixels.
 
     Without ``enforce`` (``--check oracle``: a change that alters values differs from STL by
     design, and the oracle checks them) nothing is raised, and the arrays beyond the tolerances
@@ -165,7 +167,7 @@ def check_against_stl(
                 continue
             raise BenchError(
                 f"case {case!r}: ESTEL's {name} differs from STL's on the same inputs, so the "
-                f"times of this run measure a wrong computation (Part I, §6.3). {error}"
+                f"times of this run measure a wrong computation (reference, §6.3). {error}"
             ) from None
     stl_gradient = expected["gradient"]
     not_finite = int((~np.isfinite(stl_gradient)).sum())
@@ -179,7 +181,8 @@ def check_against_stl(
         gradient_error = difference / largest if largest > 0 else None
     return {
         "statistics": (
-            f"equal to STL's within the {dtype} parity tolerances (Part II, §14.3)"
+            f"equal to STL's within the {dtype} parity tolerances (transfer document, Part II, "
+            "§14.3)"
             if enforce
             else "compared with STL's, recorded, not enforced: BENCH_CHECK=oracle checks the values"
         ),
@@ -239,13 +242,13 @@ def check_against_main(
     enforce: bool = True,
 ) -> dict[str, Any]:
     """Compare the results of an ESTEL run with those of the ESTEL of ``main`` on the same
-    inputs (Part II, §15.2, T2.12; issue #90, decision 2).
+    inputs (transfer document, Part II, §15.2, T2.12; issue #90, decision 2).
 
-    The statistics must agree with the parity tolerances of Part II, §14.3 for ``dtype``, as in
-    :func:`check_against_stl`, and the gradient of the loss within ``gradient_rtol``:
-    ``max |g - g_main| <= gradient_rtol x max |g_main|``, every value finite. Raises
-    ``BenchError`` otherwise. Without ``enforce`` (``--check oracle``, where the oracle checks
-    the values: a change that alters them differs from ``main`` by design; decision of the
+    The statistics must agree with the parity tolerances of transfer document, Part II, §14.3 for
+    ``dtype``, as in :func:`check_against_stl`, and the gradient of the loss within
+    ``gradient_rtol``: ``max |g - g_main| <= gradient_rtol x max |g_main|``, every value finite.
+    Raises ``BenchError`` otherwise. Without ``enforce`` (``--check oracle``, where the oracle
+    checks the values: a change that alters them differs from ``main`` by design; decision of the
     maintainer, 2 December 2026) nothing is raised, and what lies beyond the tolerances is
     recorded (``beyond_tolerance``). Returns the measured differences: for each family and for
     the gradient, the largest difference relative to the largest value of ``main``.
@@ -264,9 +267,9 @@ def check_against_main(
                 continue
             raise BenchError(
                 f"case {case!r}: {name} differs from that of main on the same inputs beyond "
-                f"the {dtype} parity tolerance, so this is not an optimisation of step 1 (Part "
-                f"I, §3.1, rule 8). Stop and comment on the task's issue with the case and "
-                f"these numbers; a change that alters values on purpose is checked with "
+                f"the {dtype} parity tolerance, so this is not an optimisation of step 1 "
+                f"(reference, §3.1, rule 8). Stop and comment on the task's issue with the case "
+                f"and these numbers; a change that alters values on purpose is checked with "
                 f"BENCH_CHECK=oracle. {error}"
             ) from None
     gradient, main_gradient = actual["gradient"], expected["gradient"]
@@ -287,7 +290,7 @@ def check_against_main(
             )
         beyond.append("gradient")
     statistics_ = (
-        f"equal to main's within the {dtype} parity tolerances (Part II, §14.3)"
+        f"equal to main's within the {dtype} parity tolerances (transfer document, Part II, §14.3)"
         if enforce
         else "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values"
     )
@@ -652,7 +655,10 @@ def estel_only(case: Case) -> str:
             "parity tests of HEALPix (T5.6), and STL's HEALPix times come with the benchmark of "
             "step 2 (LF62)"
         )
-    return "ESTEL only: STL is not measured on tensor products here (Part II, §15.2, T3.2)"
+    return (
+        "ESTEL only: STL is not measured on tensor products here (transfer document, Part II, "
+        "§15.2, T3.2)"
+    )
 
 
 def _check_stl(

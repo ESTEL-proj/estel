@@ -2,7 +2,7 @@
 
 Summary of the reference, [§2 — Architecture](../reference/02_architecture.md#2-architecture). The reference is authoritative; when this summary and it disagree, it wins.
 
-## Geometries and names ([§2.3.1](../transfer/part1.md#231-geometries-and-the-hierarchy-of-classes), [§2.4.1](../transfer/part1.md#241-names))
+## Geometries and names ([§2.3.1](../reference/02_architecture.md#231-geometries-and-the-hierarchy-of-classes), [§2.4.1](../reference/02_architecture.md#241-names))
 
 ```
 (every geometry)                      bare
@@ -14,9 +14,9 @@ Summary of the reference, [§2 — Architecture](../reference/02_architecture.md
 └── TensorProd                        a product of SingleDomain blocks (Cartesian; Healpix with LF9)
 ```
 
-Every family of classes follows this tree, and the suffix of every internal name is the smallest node that covers what it does; the hierarchy of classes, the classes planned by the register and the rule of names are in Part I, §2.3.1 and §2.4.1. Since phase P7 (27 November 2026), the code follows them.
+Every family of classes follows this tree, and the suffix of every internal name is the smallest node that covers what it does; the hierarchy of classes, the classes planned by the register and the rule of names are in reference, §2.3.1 and §2.4.1. Since phase P7 (27 November 2026), the code follows them.
 
-## Layers ([§2.1](../transfer/part1.md#21-layers))
+## Layers ([§2.1](../reference/02_architecture.md#21-layers))
 
 | Layer | Where | Role | May import |
 | --- | --- | --- | --- |
@@ -30,14 +30,14 @@ Every family of classes follows this tree, and the suffix of every internal name
 
 Two independent choices: the **engine** (`engine=`: `"python"`, later `"rust"`) decides who runs the whole computation; the **backend** (`set_backend()`: `"torch"`, and `"jax"` (experimental from P1)) decides who runs the elementary operations of the Python engine.
 
-## Multi-backend strategy ([§2.2](../transfer/part1.md#22-multi-backend-strategy))
+## Multi-backend strategy ([§2.2](../reference/02_architecture.md#22-multi-backend-strategy))
 
 - **L0** is written against the Array API (`array-api-compat`) plus the missing extensions. `backend/_protocol.py` is the contract; `tests/backend/` is the conformance suite every backend must pass.
 - **Static plan.** `STPlan` is built once in NumPy at operator construction: index sets, kernels, crop widths per level, masks and reweighting maps, spectrum bins, stencils. Immutable and hashable; large arrays are passed as arguments, never baked in.
 - **Backend selection.** A global default read when an operator is built; mixing backends raises a `TypeError` that says how to fix it (`BackendMismatchError`, internal); inputs are converted at the boundary, never silently between backends.
 - **Engines.** One protocol (forward + VJP with an opaque residual). Only the Python engine exists in 1.0.0; the registry, protocol and `engine=` are reserved. The Rust code of step 2 is an engine, not a backend, because it replaces the whole computation and its hand-written gradient.
 
-## Object model ([§2.3](../transfer/part1.md#23-object-model))
+## Object model ([§2.3](../reference/02_architecture.md#23-object-model))
 
 - A `Data` object is an array plus static metadata, registered as a pytree (the array is the only leaf).
 - Masks and their reweighting maps are static, computed at construction, part of the plan.
@@ -48,13 +48,13 @@ Two independent choices: the **engine** (`engine=`: `"python"`, later `"rust"`) 
 - `estel.STOperator(data, ...)` is the entry point; class names are PEP 8 CapWords (`STOperator`, `STOperatorTensorProd`, `STStatistics`).
 - `STOperatorTensorProd` overrides a small, fixed set of hooks of the mother class, nothing else.
 
-## Rules enforced in CI ([§2.4](../transfer/part1.md#24-code-rules-enforced-in-ci))
+## Rules enforced in CI ([§2.4](../reference/02_architecture.md#24-code-rules-enforced-in-ci))
 
 `make lint-imports` (import-linter contracts) and `make layers` (`tools/check_layers.py`) check: backend imports only under `estel/backend/`; `estel_rust` only under `estel/engines/`; L2 never imports a `Data` subclass; outside `estel.wavelets` and `estel.data`, nothing imports the banks or the mask builders, or calls a hook of filtering or downsampling; `_spec` imports NumPy only; no class-name comparisons or `__class__` assignment; no in-place array updates in L1/L2, `spectra` and the NumPy code that builds the plan included. `tools/api_manifest.py --check` enforces public vs internal.
 
 ## Do not copy from STL
 
-From [Part IV, §21, failure mode F14](../transfer/part4.md#21-critical-review-failure-modes). These STL patterns must not reach ESTEL, even when porting code line by line:
+From [reference, §11.1, failure mode F14](../reference/11_risks.md#111-open-risks). These STL patterns must not reach ESTEL, even when porting code line by line:
 
 | STL pattern | Why it is forbidden | ESTEL instead |
 | --- | --- | --- |
@@ -64,4 +64,4 @@ From [Part IV, §21, failure mode F14](../transfer/part4.md#21-critical-review-f
 | Mutable `conv_history` on data objects | state that changes per call; the crop width depends on call order | the `STPlan` computes the crop width of every level once; data carry only immutable metadata |
 | Complex storage of real quantities (mean, var, S1, auto-S2, diagonal of S4 stored complex) | wastes memory and blurs which coefficients are real | the compact layout stores each real entry as one float (T2.15); the full-grid views keep STL's shapes and dtypes for parity, the imaginary part 0 ([storage.md](storage.md)) |
 
-Also from STL, and also forbidden (Part I, §2.3, §3.1): options settable both in the constructor and in `apply`; preallocated NaN-filled tensors written in place; `inplace=True` downsampling; `.item()` or NaN detection inside the computation.
+Also from STL, and also forbidden (reference, §2.3, §3.1): options settable both in the constructor and in `apply`; preallocated NaN-filled tensors written in place; `inplace=True` downsampling; `.item()` or NaN detection inside the computation.

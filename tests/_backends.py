@@ -1,4 +1,4 @@
-"""The backends the test suite runs on (Part I, §3.1 and §6.1).
+"""The backends the test suite runs on (reference, §3.1 and §6.1).
 
 Each pytest run has one backend, as each tier-0 job does: ``ESTEL_TEST_BACKEND`` names it
 (``torch`` by default); both dtypes run in the same process (``tests/conftest.py``). Adding a

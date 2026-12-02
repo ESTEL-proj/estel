@@ -1,11 +1,11 @@
 """Tensor products of Cartesian geometries: ``DataTensorProd`` and the wavelet operator composed
-from those of its blocks (task T3.1; Part II, §12.4, §12.5; maths.md M-NOT-TENSORPROD,
-M-DATA-TENSORPROD, M-W1-TENSORPROD, M-BORDER-TENSORPROD, M-DEF-TENSORPROD; OP-4, OP-8, OP-41, OP-82,
-OP-83).
+from those of its blocks (task T3.1; transfer document, Part II, §12.4, §12.5; maths.md
+M-NOT-TENSORPROD, M-DATA-TENSORPROD, M-W1-TENSORPROD, M-BORDER-TENSORPROD, M-DEF-TENSORPROD; OP-4,
+OP-8, OP-41, OP-82, OP-83).
 
 The hooks of a tensor product act on one block, along its axes, without moving any: they are
 compared with the Cartesian geometry applied to the same field with the block's axes moved here,
-in the test. Run on the backend and dtype of the test run; tolerances of Part I, §5.2
+in the test. Run on the backend and dtype of the test run; tolerances of reference, §5.2
 (``docs/agents/testing.md``), with atol relative to the largest expected modulus.
 """
 
@@ -420,7 +420,7 @@ class _DataSubclass2D(Data2D):
 def test_the_blocks_are_the_classes_that_declare_the_capability(
     block: type[Data], accepted: bool
 ) -> None:
-    """The capability of a block (``DataCartesian._block_tensor_prod``, Part I, §2.3.1) accepts
+    """The capability of a block (``DataCartesian._block_tensor_prod``, reference, §2.3.1) accepts
     the classes accepted before it, Data2D and Data1D, and refuses the others with the same
     message."""
     if accepted:
@@ -526,7 +526,7 @@ def test_scattering_operators_of_single_domain_data_refuse_tensor_prod_data() ->
         STOperator(product, compute_PS=True)  # before any check of the spectrum
 
 
-# ---------------------------------------------------------------------- pytree (Part I, §2.3)
+# ---------------------------------------------------------------------- pytree (reference, §2.3)
 
 
 def _block_convolution(

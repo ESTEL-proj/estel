@@ -1,4 +1,5 @@
-"""The STL parity fixtures and the comparison helpers (Part II, §14.2, §14.3; task T0.8).
+"""The STL parity fixtures and the comparison helpers (transfer document, Part II, §14.2, §14.3;
+task T0.8).
 
 These tests check the integrity of the fixtures (against MANIFEST.json: checksum, STL commit,
 image ID, torch's default dtype; their dtypes and shapes) and the comparison helpers, on
@@ -52,7 +53,8 @@ def test_fixture_matches_its_manifest_entry(name: str, entry: dict[str, Any]) ->
     assert sha256(FIXTURES / name) == entry["sha256"]
     assert entry["stl_commit"] == STL_COMMITS[entry["stl_branch"]], (
         f"{name} was produced at STL {entry['stl_branch']} {entry['stl_commit']}, not at the "
-        "commit of Part II, §9.1: rebuild the image (make parity-image) and regenerate it."
+        "commit of reference, Appendix B.1: rebuild the image (make parity-image) and regenerate "
+        "it."
     )
     assert IMAGE_ID.fullmatch(entry["image_id"])
     assert entry.get("torch_default_dtype") == "float64", (
@@ -271,8 +273,8 @@ def test_parity_atol_is_a_tenth_of_rtol_times_the_largest_finite_modulus(
 def test_parity_atol_takes_a_given_scale_instead_of_the_largest_value(
     dtype: str, atol: float
 ) -> None:
-    """§14.3: a quantity that may be zero in theory, such as ``mean``, takes its natural scale
-    (sqrt(max(var)) for ``mean``) instead of its own largest value."""
+    """Transfer document, Part II, §14.3: a quantity that may be zero in theory, such as ``mean``,
+    takes its natural scale (sqrt(max(var)) for ``mean``) instead of its own largest value."""
     assert parity_atol(np.array([1e-17, -1e-17]), dtype, scale=3.0) == pytest.approx(3 * atol)
     assert parity_atol(np.array([100.0]), dtype, scale=2.0) == pytest.approx(2 * atol)
     assert parity_atol(np.array([1.0]), dtype, scale=0.0) == 0.0

@@ -1,4 +1,4 @@
-"""Write the STL parity fixtures (Part II, §14.2; task T0.8).
+"""Write the STL parity fixtures (transfer document, Part II, §14.2; task T0.8).
 
 Runs inside the parity container, with the interpreter of one STL environment, for the cases of
 `cases/` that name that environment:
@@ -12,8 +12,8 @@ each array's dtype and shape, and the SHA-256 of the file. The `.npz` files are 
 byte the same when the arrays are the same, so regenerating an unchanged case leaves its file and
 checksum unchanged.
 
-Every run sets torch's default dtype to float64 before STL runs (Part II, §14.2; maths.md
-OP-31): STL builds some arrays at the default dtype, such as its 2D kernels, which call
+Every run sets torch's default dtype to float64 before STL runs (transfer document, Part II, §14.2;
+maths.md OP-31): STL builds some arrays at the default dtype, such as its 2D kernels, which call
 torch.fft.fftfreq without a dtype. With float64, STL's own, unchanged code computes them in
 float64.
 
@@ -46,7 +46,7 @@ from numpy.typing import NDArray
 
 CASES = Path(__file__).resolve().parent / "cases"
 MANIFEST = "MANIFEST.json"
-# The STL-Dev branch of each environment of the image (Dockerfile; Part II, §9.1).
+# The STL-Dev branch of each environment of the image (Dockerfile; reference, Appendix B.1).
 BRANCHES = {"master": "master", "2d1d": "2D+1D", "healpix": "HealpixUpdate"}
 FLOAT64_DTYPES = (np.dtype(np.float64), np.dtype(np.complex128))
 # The packed grids of the tensor-product cases (scattering_tensor_prod, statistics_tensor_prod;
@@ -89,9 +89,9 @@ def check_arrays(case: str, arrays: Any) -> dict[str, NDArray[Any]]:
         if not isinstance(array, np.ndarray) or array.dtype not in FLOAT64_DTYPES:
             kind = array.dtype if isinstance(array, np.ndarray) else type(array).__name__
             raise TypeError(
-                f"{case}: array {name!r} is {kind}; parity runs in float64 (§14.3), so return "
-                "float64 or complex128 NumPy arrays (int64 or uint8 only for the 1D <key>_shape "
-                "and <key>_mask of a packed grid)."
+                f"{case}: array {name!r} is {kind}; parity runs in float64 (transfer document, "
+                "Part II, §14.3), so return float64 or complex128 NumPy arrays (int64 or uint8 "
+                "only for the 1D <key>_shape and <key>_mask of a packed grid)."
             )
     return arrays
 
@@ -150,9 +150,9 @@ def main() -> int:
     args = parser.parse_intermixed_args()
     # See smoke.py: NNPACK fails to initialise under linux/amd64 emulation; float64 is unaffected.
     torch.backends.nnpack.set_flags(False)  # type: ignore[no-untyped-call]  # unannotated in torch
-    # Part II, §14.2 (OP-31): STL builds some arrays at torch's default dtype (its 2D kernels
-    # call torch.fft.fftfreq without a dtype), so every STL run of the container sets it to
-    # float64 first, and STL's own, unchanged code then computes them in float64.
+    # Transfer document, Part II, §14.2 (OP-31): STL builds some arrays at torch's default dtype
+    # (its 2D kernels call torch.fft.fftfreq without a dtype), so every STL run of the container
+    # sets it to float64 first, and STL's own, unchanged code then computes them in float64.
     torch.set_default_dtype(torch.float64)
 
     paths = sorted(CASES.glob("[!_]*.py"))

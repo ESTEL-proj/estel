@@ -1,5 +1,5 @@
-"""Parity case: STL `master`'s 2D power spectrum operator (Part II, §14.2, §14.4; task T4.3,
-issue #150; maths.md M-PS-2D, OP-6, OP-7, OP-19, OP-20, OP-21).
+"""Parity case: STL `master`'s 2D power spectrum operator (transfer document, Part II, §14.2, §14.4;
+task T4.3, issue #150; maths.md M-PS-2D, OP-6, OP-7, OP-19, OP-20, OP-21).
 
 For each configuration ``<config>``, builds STL's spectrum operator
 (``STL_2D_Kernel_Torch.get_CS_op``) on the configuration's field with STL's defaults (log-Gaussian
@@ -35,11 +35,11 @@ It stores, for each configuration:
   ``<config>_bin_windows`` (W_b(k)), ``(n_b, N_max + 1)``; ``<config>_bin_norm`` (Z_b),
   ``(n_b,)``; ``<config>_crop_borders``, the border width of each bin in pixels, ``(n_b,)``.
 
-The configurations cover the cells of §14.4 that T4.3 owns for the operator: each estimator,
-the automatic choice in each of its four cases, auto and cross spectra of two channels, two
-rectangular images (OP-6), the long side on either axis, and the default bins with the default J
-(6 bins, ``round(3 log₂(k_max / k_min))``) and with an explicit J = 2 (4 bins, the floor of
-``max(4, ·)``), and ``Jmin = 1`` with an explicit ``n_bins = 5`` (``open_Jmin1``, on open
+The configurations cover the cells of transfer document, Part II, §14.4 that T4.3 owns for the
+operator: each estimator, the automatic choice in each of its four cases, auto and cross spectra of
+two channels, two rectangular images (OP-6), the long side on either axis, and the default bins with
+the default J (6 bins, ``round(3 log₂(k_max / k_min))``) and with an explicit J = 2 (4 bins, the
+floor of ``max(4, ·)``), and ``Jmin = 1`` with an explicit ``n_bins = 5`` (``open_Jmin1``, on open
 data, so that the border widths of the non-periodic estimators follow the bins of J_min; k_max
 is then 0.5/√2/2). Every size is even (OP-20) and divisible by 2^(J-1). ``nan_per_map`` has missing
 pixels that differ between batch elements and channels, so that a pixel is observed only if it is

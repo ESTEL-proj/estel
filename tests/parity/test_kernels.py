@@ -5,8 +5,8 @@
 * the smoothing kernel with the ``smooth_kernel`` STL used for ``masks_2d`` (2D) and
   ``masks_1d`` (1D).
 
-The kernels are built in NumPy float64 whatever the run's dtype and backend (tag N of Part II,
-§12), so they are compared in float64, with the tolerances of Part II, §14.3.
+The kernels are built in NumPy float64 whatever the run's dtype and backend (tag N of reference,
+§9.4), so they are compared in float64, with the tolerances of transfer document, Part II, §14.3.
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
-"""The internal ``WaveletOperatorSingleDomain`` (Part I, §2.3; Part II, §12.5; task T2.10): its
-functions against the geometry hooks and the maths entries they implement.
+"""The internal ``WaveletOperatorSingleDomain`` (reference, §2.3; transfer document, Part II, §12.5;
+task T2.10): its functions against the geometry hooks and the maths entries they implement.
 
 The hooks are tested against NumPy references in ``test_hooks.py``, the mask maps in
 ``test_masks.py`` and the weights of every mean of a plan in ``tests/scattering/test_plan.py``;
@@ -68,8 +68,8 @@ def test_apply_is_the_hook_conv_with_the_bank_of_the_geometry(
 ) -> None:
     """``apply(x, j)`` is ``_conv`` with the bump-steerable bank, on the field and, with the
     orientation axis of a first convolution kept, on the first layer: W x, then ψ ⋆ |W x|.
-    The orientation of the convolution is right after the batch axis, in both layers (Part
-    III, §19.12, point 2)."""
+    The orientation of the convolution is right after the batch axis, in both layers (transfer
+    document, Part III, §19.12, point 2)."""
     data = _data(ndim, pbc)
     L = 2  # noqa: N806
     operator = WaveletOperatorSingleDomain(data, 2, L)
@@ -196,7 +196,7 @@ def test_static_part_gives_the_levels_and_is_hashable() -> None:
 )
 def test_an_abstract_class_of_the_wavelets_cannot_be_built(abstract: type) -> None:
     """The roots of the wavelet plans, filters and operators, and the plan of single-domain
-    data, are abstract (Part I, §2.3.1): building one raises, and says what to build instead."""
+    data, are abstract (reference, §2.3.1): building one raises, and says what to build instead."""
     with pytest.raises(TypeError, match=r"abstract class of the wavelet .* estel\.STOperator"):
         abstract()
 

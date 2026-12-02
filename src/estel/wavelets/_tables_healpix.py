@@ -1,6 +1,8 @@
-"""The HEALPix tables: stencils and decimation (Part II, §12.5; task T5.1, issue #26).
+"""The HEALPix tables: stencils and decimation (transfer document, Part II, §12.5; task T5.1, issue
+#26).
 
-Where each block comes from (the five blocks decided on 24 November 2026, Part IV, §22):
+Where each block comes from (the five blocks decided on 24 November 2026, transfer document, Part
+IV, §22):
 
 1. the NESTED pixel numbering and centres (:func:`nest2xyf`, :func:`xyf2nest`, :func:`xyf2ang`)
    and the RING to NESTED conversion (:func:`ring2nest`) are written in ``_pixels_healpix.py``
@@ -21,14 +23,14 @@ Blocks 3 to 5 are ported from ``TorchGeometry`` of STL `HealpixUpdate` ``90eb1a9
 ``centres_lonlat``, ``_haversine``, ``smooth_decimation_csr``), which reproduces in vectorised
 code the tables of healpix-analyse ``aac5e26`` (``HealPixConv``, ``HealPixDown``) on the
 sphere. Blocks 1 and 2, which ``TorchGeometry`` transcribes from HEALPix C++ (GPL-2), were
-rewritten from the published sources above, not ported (Part I, §1.5; Part IV, §21, F23).
+rewritten from the published sources above, not ported (reference, §1.5 and §11, F23).
 
 The stencils are built by batches of output pixels (:data:`_STENCIL_BATCH`; task T5.7), as
 the candidate search of the decimation is (:data:`_CONE_CHUNK`). Not ported: the cast of the
 kernel through float32 (maths.md OP-46), ``TorchConv`` and everything torch. Only the sphere:
 ESTEL has no ellipsoid (OP-45).
 
-The tables are built once, in NumPy, when the plan is built (tag N of Part II, §12); they are
+The tables are built once, in NumPy, when the plan is built (tag N of reference, §9.4); they are
 static, never traced and never differentiated. Every weight is float64, cast by the plan to the
 dtype of the data (OP-46); every index is int32, which holds the 12 · 4^13 pixels of ``nside``
 8192, and a deeper ``depth`` raises an error. The code sets no other limit on ``nside``.
@@ -37,8 +39,9 @@ tables hold 196 608 · 4 · 25 · 4 = 78.6 M entries, 315 MB of int32 indices an
 weights (315 MB once the plan casts them to float32); its decimation tables, 1.4 M entries.
 
 Table layout (for T5.5, which applies the tables, and T6.3, which checks the signature of
-``gather_weighted`` against them). Both fit the L0 primitives of Part II, §12.3, applied along
-the pixel axis of a map ``x`` of shape ``(..., Npix)`` whose pixels are ``cell_ids``, ascending:
+``gather_weighted`` against them). Both fit the L0 primitives of transfer document, Part II, §12.3,
+applied along the pixel axis of a map ``x`` of shape ``(..., Npix)`` whose pixels are ``cell_ids``,
+ascending:
 
 * **Convolution** (M-CONV-HEALPIX), :func:`stencils_healpix`: ``index`` and ``weight`` of shape
   ``(L · Npix, K², 4)``. Row ``r = g · Npix + k`` is gauge ``g`` at pixel ``cell_ids[k]``;
@@ -51,7 +54,7 @@ the pixel axis of a map ``x`` of shape ``(..., Npix)`` whose pixels are ``cell_i
       y = reshape(y, (..., L, Npix))                  # of kernel_weights_healpix
 
   the product with the complex kernel being two real products, with its real and imaginary
-  parts (Part I, §3.1, rule 6).
+  parts (reference, §3.1, rule 6).
 * **Decimation** (M-DOWN-HEALPIX), :func:`decimation_healpix`: a CSR matrix of ``nnz`` entries,
   sorted by coarse pixel then by fine pixel. ``index`` and ``weight`` of shape ``(nnz, 1, 1)``,
   the positions in ``cell_ids`` of the fine pixels and their weights; ``segment_ids`` of shape
@@ -61,7 +64,7 @@ the pixel axis of a map ``x`` of shape ``(..., Npix)`` whose pixels are ``cell_i
       y = segment_sum(z[..., 0], -1, segment_ids, len(cell_ids_out))   # (..., Npix_coarse)
 
 ``tests/geometry/test_tables_healpix.py`` checks each pixel function against healpy (in the
-tests only, Part I, §1.5) and the rotations against M-CONV-HEALPIX, step 2;
+tests only, reference, §1.5) and the rotations against M-CONV-HEALPIX, step 2;
 ``tests/parity/test_tables_healpix.py`` checks the tables, as operators (OP-92), against STL's
 fixtures (T5.3).
 """

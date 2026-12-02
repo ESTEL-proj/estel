@@ -1,10 +1,11 @@
 """The scattering loop of single-domain data (1D, 2D and HEALPix): STL's loop structure, in
-functional style (Part I, §3.1.1; Part II, §12.6; maths.md §1.6 to 1.7; tasks T2.4, T2.5).
+functional style (reference, §3.1.1; transfer document, Part II, §12.6; maths.md §1.6 to 1.7; tasks
+T2.4, T2.5).
 
 :func:`values_single_domain` is the pure function at the core of
 ``estel.functional.scattering`` for single-domain data: it takes the data, the static plan and
 the filters, and returns the statistics without normalisation, in the compact buffer
-(``_loop.ScatteringValues``; Part III, §19.2). The normalisation and the ``STStatistics``
+(``_loop.ScatteringValues``; reference, §10.5.2). The normalisation and the ``STStatistics``
 object are added by ``estel.functional.scattering``. What it shares with the loop of tensor
 products (``_loop_tensor_prod``) is in ``_loop``.
 
@@ -16,7 +17,7 @@ second layer ψ_{l3} ⋆ U_{j2} at level d for every j2 ≤ j3 at once, and the 
 j3; then the means of the level are divided, and the field and every U_{j2} go down one
 level.
 
-**The second layer is a Gram product** (maths_step2.md M-GRAM; Part III, §19.3; task T2.12).
+**The second layer is a Gram product** (maths_step2.md M-GRAM; reference, §10.5.3; task T2.12).
 Where STL loops over j2 and j1 and takes one mean of a product array per pair of scales, the
 second-layer maps of a level are computed by one convolution, with the band orientation l3 as
 their leading axis, ``(Nb, L3, j2, L2, Nc, *spatial)``: for one l3, the maps of every scale,
@@ -30,22 +31,22 @@ union of the two masks, which is STL's window for that pair, and it is divided b
 of pixels of that intersection, the denominator of the plan. The product also holds the pairs
 STL does not compute (j1 > j2, about half of it): they are not read. Every value is STL's up
 to the order of the sums. The convolutions and the downsamplings are those of the wavelet operator
-(``WaveletOperatorSingleDomain.apply``, ``downsample``; Part I, §2.3): the loop sees levels, maps
-and weights, and does not depend on the geometry. Nothing is written in place (Part I, §3.1,
+(``WaveletOperatorSingleDomain.apply``, ``downsample``; reference, §2.3): the loop sees levels, maps
+and weights, and does not depend on the geometry. Nothing is written in place (reference, §3.1,
 rule 1): every step returns a new array. The step from the Gram products to the chunks of the
 buffer is the one of tensor products (``_loop.gram_chunk_sums``): the S3 and S4 chunks of j3
 are read from the products by one slice per arm and one ``take``, with the rows of its chunks,
 built in NumPy with the plan (``statistics._layout.gather_single_domain``); the S1 and S2 chunks
 of a scale are put in the order of the buffer (``_loop.first_layer_floats``); and the families
-are concatenated at the end, S4 packed with its real diagonal (``_loop.compact_buffer``; Part
-III, §19.3, §19.9): no full-grid tensor is written in the computation (review rule X5). The
+are concatenated at the end, S4 packed with its real diagonal (``_loop.compact_buffer``; reference,
+§10.5.3, §10.5.9): no full-grid tensor is written in the computation (review rule X5). The
 loops run over scales, levels and channel pairs, as STL's, never over pixels or orientations.
 
 **Sums, then division.** Every mean is a weighted sum over the pixels divided by a denominator
 of the plan (M-MEAN). The loop takes the sums of a level, stacks them, passes them once to the
 hook ``_loop._global_sum``, read from its module at each call, then divides (``_loop``).
 
-Missing values are weights (Part I, §3.1.1; maths.md OP-27): the field is set to 0 at its
+Missing values are weights (reference, §3.1.1; maths.md OP-27): the field is set to 0 at its
 missing pixels before anything else, so that every intermediate array is finite, and every mean
 reads only the pixels its weights keep (M-MEAN, M-MASK, M-BORDER). The means the plan lists as
 empty (OP-3) are not computed: they are absent from the buffer, and NaN in the full-grid view,
@@ -146,7 +147,7 @@ def values_single_domain(
             x = wavelets.downsample(x, level)
             moduli = {j2: wavelets.downsample(u2, level, (j2,)) for j2, u2 in moduli.items()}
 
-    # The families concatenated in the order of the buffer (Part III, §19.3, §19.9), the S4
+    # The families concatenated in the order of the buffer (reference, §10.5.3, §10.5.9), the S4
     # chunks packed with their real diagonal: no full-grid tensor inside the computation (review
     # rule X5).
     buffer = compact_buffer(backend, families, plan.L, gather.s4, filters.s4_pack)

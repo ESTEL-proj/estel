@@ -1,7 +1,7 @@
 """Conformance suite of the L0 primitives: every backend against NumPy float64.
 
-Task T1.2 (Part II, §12.3; Part I, §5.1, "Backend conformance"). Each primitive is checked
-for its values against a naive NumPy float64 transcription of its contract in
+Task T1.2 (transfer document, Part II, §12.3; reference, §5.1, "Backend conformance"). Each
+primitive is checked for its values against a naive NumPy float64 transcription of its contract in
 ``estel.backend._protocol``, and for its derivatives: reverse mode (``vjp``,
 ``value_and_grad``), forward mode (``jvp``) and second order (``hvp``), against the exact
 Jacobian that NumPy builds column by column for the linear and bilinear primitives. Error
@@ -9,7 +9,7 @@ cases follow the "Edge cases" section of each contract.
 
 Inputs are drawn in float64 and rounded to the dtype of the run, so that the NumPy reference
 sees exactly the values the backend sees; the remaining differences are the backend's
-rounding. Tolerances are the starting values of Part I, §5.2 (``docs/agents/testing.md``):
+rounding. Tolerances are the starting values of reference, §5.2 (``docs/agents/testing.md``):
 float32 rtol 1e-4 / atol 1e-6, float64 CPU rtol 1e-10 / atol 1e-12, with ``atol`` relative
 to the largest expected magnitude, since §5.2 compares normalised values; they are read from
 ``tests/tolerances.toml`` (``tests/_tolerances.py``).
@@ -31,7 +31,7 @@ from estel.backend._protocol import Backend, DType
 from tests._tolerances import COMPLEX, ROUNDING
 
 # The L0 conformance suite runs in both dtypes in the fast tier (precision against NumPy
-# float64, dtype propagation through every primitive) and on JAX (Part I, §5.4).
+# float64, dtype propagation through every primitive) and on JAX (reference, §5.4).
 pytestmark = [pytest.mark.dtype, pytest.mark.jax_smoke]
 
 Array = Any
@@ -427,7 +427,7 @@ class TestLinearPrimitives:
     def test_hvp(self, backend: Backend, case: Linear, dtype: DType) -> None:
         """Second order: f(x) = Σ sin(Jx) has H·v = -Jᵀ (sin(Jx) ⊙ Jv).
 
-        Slow: second order (Part I, §5.4); on JAX without its compilation cache, several programs
+        Slow: second order (reference, §5.4); on JAX without its compilation cache, several programs
         to compile per case."""
         xp = backend.xp
         x = rounded(0.3 * draw(case.shape, dtype, 1), dtype)
@@ -445,7 +445,7 @@ class TestLinearPrimitives:
     def test_second_order_through_vjp(self, backend: Backend, case: Linear, dtype: DType) -> None:
         """The gradient of g(x) = ½‖Jᵀ cos(Jx)‖², whose inner gradient comes from vjp.
 
-        Slow: second order (Part I, §5.4); on JAX without its compilation cache, several programs
+        Slow: second order (reference, §5.4); on JAX without its compilation cache, several programs
         to compile per case."""
         xp = backend.xp
         x = rounded(0.3 * draw(case.shape, dtype, 1), dtype)

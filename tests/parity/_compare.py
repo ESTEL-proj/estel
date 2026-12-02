@@ -1,4 +1,5 @@
-"""STL parity fixtures and the comparison helpers of the parity tests (Part II, §14.2, §14.3).
+"""STL parity fixtures and the comparison helpers of the parity tests (transfer document, Part II,
+§14.2, §14.3).
 
 STL's results enter the tests as fixtures: `.npz` files of `tests/parity/fixtures/`, produced in
 the parity container by `make parity-fixtures` and recorded in `MANIFEST.json`. A parity test
@@ -28,13 +29,15 @@ from numpy.typing import NDArray
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 MANIFEST = "MANIFEST.json"
-# Part II, §14.3: both libraries run in float64 for parity; float32 is a secondary check.
+# Transfer document, Part II, §14.3: both libraries run in float64 for parity; float32 is a
+# secondary check.
 PARITY_RTOL = {"float64": 1e-10, "float32": 1e-5}
-# Part II, §14.3: an absolute tolerance too, atol = PARITY_ATOL_RATIO x rtol x max|expected| over
-# the compared array (1e-11 in float64, 1e-6 in float32 for max|expected| = 1), so that values
-# zero in theory (imaginary parts of real quantities, subtracted means) do not fail on rounding.
+# Transfer document, Part II, §14.3: an absolute tolerance too, atol = PARITY_ATOL_RATIO x rtol x
+# max|expected| over the compared array (1e-11 in float64, 1e-6 in float32 for max|expected| = 1),
+# so that values zero in theory (imaginary parts of real quantities, subtracted means) do not fail
+# on rounding.
 PARITY_ATOL_RATIO = 0.1
-# The STL-Dev commit of each branch (Part II, §9.1), as the parity container pins them.
+# The STL-Dev commit of each branch (reference, Appendix B.1), as the parity container pins them.
 STL_COMMITS = {
     "master": "8eaf7691d55f3c3441cde9b95f1f80eb17aa8014",
     "2D+1D": "8f51143c5f8ebc259328830f246894d7031acae5",
@@ -46,7 +49,7 @@ FIXTURE_DTYPES = ("float64", "complex128")
 LAYOUT_DTYPES = ("int64", "uint8")
 _REPORT = (
     "Do not regenerate the fixture or loosen the tolerance: report the coefficients above in an "
-    "issue (Part II, §14.3)."
+    "issue (transfer document, Part II, §14.3)."
 )
 
 
@@ -73,7 +76,8 @@ def load_fixture(case: str, directory: Path = FIXTURES) -> dict[str, NDArray[Any
     if entry is None:
         raise KeyError(
             f"no fixture {name} in {directory / MANIFEST}: write the case in "
-            "tools/stl_parity/cases/ and ask a maintainer for its fixture in your PR (§14.2)."
+            "tools/stl_parity/cases/ and ask a maintainer for its fixture in your PR (transfer "
+            "document, Part II, §14.2)."
         )
     path = directory / name
     if sha256(path) != entry["sha256"]:
@@ -88,15 +92,15 @@ def load_fixture(case: str, directory: Path = FIXTURES) -> dict[str, NDArray[Any
 def parity_atol(
     expected: NDArray[Any], dtype: str = "float64", scale: float | None = None
 ) -> float:
-    """The absolute tolerance of §14.3 for ``expected``: 0.1 x rtol x its largest finite modulus,
-    or 0.1 x rtol x ``scale`` when a scale is given.
+    """The absolute tolerance of transfer document, Part II, §14.3 for ``expected``: 0.1 x rtol x
+    its largest finite modulus, or 0.1 x rtol x ``scale`` when a scale is given.
 
     ``scale`` is the natural scale of a quantity whose theoretical value may be zero, where the
     largest value of the array is itself rounding: for ``mean``, the standard deviation of the
-    data, sqrt(max(var)) (§14.3).
+    data, sqrt(max(var)) (transfer document, Part II, §14.3).
 
-    ``rtol`` is the §14.3 value for ``dtype``. NaN and infinite values are left out of the
-    maximum, so that they do not make every difference pass.
+    ``rtol`` is the value of transfer document, Part II, §14.3 for ``dtype``. NaN and infinite
+    values are left out of the maximum, so that they do not make every difference pass.
     """
     if dtype not in PARITY_RTOL:
         raise ValueError(f"dtype={dtype!r}: pass one of {sorted(PARITY_RTOL)}.")
@@ -117,9 +121,10 @@ def assert_parity(
 
     Same shape; NaN at exactly the same positions; elsewhere, element by element (complex moduli
     for complex arrays), ``|actual - expected| <= atol + rtol * |expected|``, with ``rtol`` the
-    §14.3 value for the ``dtype`` ESTEL computed in (1e-10 in float64, 1e-5 in float32) and
-    ``atol = 0.1 * rtol * max|expected|`` over the finite values of ``expected``, or
-    ``0.1 * rtol * scale`` when ``scale`` is given (§14.3; ``parity_atol``).
+    value of transfer document, Part II, §14.3 for the ``dtype`` ESTEL computed in (1e-10 in
+    float64, 1e-5 in float32) and ``atol = 0.1 * rtol * max|expected|`` over the finite values of
+    ``expected``, or ``0.1 * rtol * scale`` when ``scale`` is given (transfer document, Part II,
+    §14.3; ``parity_atol``).
     """
     if dtype not in PARITY_RTOL:
         raise ValueError(f"dtype={dtype!r}: pass one of {sorted(PARITY_RTOL)}.")
@@ -128,7 +133,7 @@ def assert_parity(
     if actual.shape != expected.shape:
         raise AssertionError(
             f"shape {actual.shape} differs from STL's {expected.shape}: in step 1, ESTEL stores "
-            "results in STL's full-grid shapes (Part II, §12.7)."
+            "results in STL's full-grid shapes (transfer document, Part II, §12.7)."
         )
     nan_actual, nan_expected = np.isnan(actual), np.isnan(expected)
     if not np.array_equal(nan_actual, nan_expected):
@@ -136,7 +141,7 @@ def assert_parity(
         raise AssertionError(
             f"NaN positions differ from STL's at {len(positions)} indices, first "
             f"{[tuple(int(i) for i in p) for p in positions[:5]]}: they must match exactly "
-            f"(§14.3). {_REPORT}"
+            f"(transfer document, Part II, §14.3). {_REPORT}"
         )
     atol = parity_atol(expected, dtype, scale)
     valid = ~nan_expected

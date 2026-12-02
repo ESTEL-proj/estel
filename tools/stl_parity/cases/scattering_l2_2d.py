@@ -1,5 +1,6 @@
-"""Parity case: the vanilla scattering statistics of STL `master` on 2D data with L = 2 (Part II,
-§14.2, §14.4; finding P2A-13 of the final review of step 1; maths.md M-WAV-2D, OP-9, OP-22, OP-13).
+"""Parity case: the vanilla scattering statistics of STL `master` on 2D data with L = 2 (transfer
+document, Part II, §14.2, §14.4; finding P2A-13 of the final review of step 1; maths.md M-WAV-2D,
+OP-9, OP-22, OP-13).
 
 ``scattering_2d`` and ``statistics_2d`` compare ESTEL with STL at L = 4 only. With another L,
 the 2D bank changes in three ways that tests at L = 4 cannot see: the steerable constant

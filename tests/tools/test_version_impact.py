@@ -1,5 +1,5 @@
 """tools/version_impact.py fails when the declared bump is below the required one, and when the
-reference counters and the references do not move together (Part I, §7.2)."""
+reference counters and the references do not move together (reference, §7.2)."""
 
 from __future__ import annotations
 

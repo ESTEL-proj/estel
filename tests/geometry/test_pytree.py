@@ -1,4 +1,4 @@
-"""Data objects are pytrees whose only leaf is the array (Part I, §2.3 and §3.1, rule 9; T2.9).
+"""Data objects are pytrees whose only leaf is the array (reference, §2.3 and §3.1, rule 9; T2.9).
 
 Run on the backend and dtype of the test run. ``backend.jit`` is ``jax.jit`` on JAX and the
 identity on PyTorch, so the tests that use it check both: JAX traces the Data, PyTorch

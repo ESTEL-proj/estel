@@ -1,9 +1,9 @@
-"""The Cartesian geometry hooks ``_conv`` and ``_downsample`` (Part II, §12.4; maths.md M-CONV,
-M-W1, M-DOWN, M-DOWN-MASK; task T2.2).
+"""The Cartesian geometry hooks ``_conv`` and ``_downsample`` (transfer document, Part II, §12.4;
+maths.md M-CONV, M-W1, M-DOWN, M-DOWN-MASK; task T2.2).
 
 Run on the backend and dtype of the test run, against a NumPy float64 reference written here:
 padding (circular if ``pbc``, replicate otherwise), then a correlation without flipping the
-kernel. Tolerances: Part I, §5.2 (``docs/agents/testing.md``), float32 rtol 1e-4 / atol 1e-6,
+kernel. Tolerances: reference, §5.2 (``docs/agents/testing.md``), float32 rtol 1e-4 / atol 1e-6,
 float64 rtol 1e-10 / atol 1e-12, with atol relative to the largest expected modulus.
 """
 
@@ -189,9 +189,9 @@ def test_mother_class_hooks_say_to_override() -> None:
 
 @pytest.mark.maths("M-SYN-NYQ")
 def test_pre_filter_of_syntheses_is_the_hook_of_2d_data(backend: Backend) -> None:
-    """``_nyquist_filter`` (Part II, §12.4): the filter of M-SYN-NYQ on 2D data; on 1D data,
-    which have no synthesis in ESTEL 1.0.0, the hook of the mother class, whose error says what
-    to synthesise instead."""
+    """``_nyquist_filter`` (transfer document, Part II, §12.4): the filter of M-SYN-NYQ on 2D data;
+    on 1D data, which have no synthesis in ESTEL 1.0.0, the hook of the mother class, whose error
+    says what to synthesise instead."""
     from estel.data._cartesian import nyquist_filter
 
     x = backend.asarray(np.random.default_rng(0).standard_normal((1, 1, 8, 8)), "float64")

@@ -1,9 +1,9 @@
-"""Moments over valid pixels, the safe modulus and STL's regularised division (Part II, §12.4;
-maths.md M-NOT, M-MEAN, M-MOM, M-S1; task T2.4).
+"""Moments over valid pixels, the safe modulus and STL's regularised division (transfer document,
+Part II, §12.4; maths.md M-NOT, M-MEAN, M-MOM, M-S1; task T2.4).
 
 The internal functions of the mother class Data that the scattering loop calls: one
 implementation for every geometry, written on the L0 protocol, functional and differentiable to
-second order (Part I, §3.2.3):
+second order (reference, §3.2.3):
 
 * :func:`modulus`: |z| with the double ``where`` of ``docs/agents/differentiation.md``, so that
   exact zeros (zero-filled missing pixels, constant regions) give no NaN in the gradients;
@@ -12,7 +12,7 @@ second order (Part I, §3.2.3):
 * :func:`sum_valid` and :func:`cov_sum_valid`: the weighted sums of the means of M-NOT, before
   the division by their denominator, which the loop adds across the partitions of the data
   (``_global_sum``) and then divides. The weights are the windows of the plan
-  (``MeanWeights``): missing pixels and border crops are weights, never boolean indexing (Part I,
+  (``MeanWeights``): missing pixels and border crops are weights, never boolean indexing (reference,
   §3.1.1). ``cov_sum_valid`` sums the raw second moment ``x · conj(y)``, as STL's ``cov`` (M-MOM,
   OP-11, OP-36);
 * :func:`gram_sum`: the sums over the pixels of every product of two maps of a set, as one
@@ -36,7 +36,7 @@ def _is_complex(xp: Any, x: Any) -> bool:
 
 
 def modulus(x: Any) -> Any:
-    """|x|, real, with the safe double ``where`` (Part I, §3.2.3, rule 3).
+    """|x|, real, with the safe double ``where`` (reference, §3.2.3, rule 3).
 
     ``m = |x|² > 0; |x| = where(m, sqrt(where(m, |x|², 1)), 0 · |x|²)``: the values are those
     of ``abs`` up to rounding, and the first and second derivatives are finite at ``x = 0``
@@ -79,10 +79,10 @@ def sum_valid(x: Any, weights: Any, axes: Sequence[int]) -> Any:
     numerator of a mean of M-NOT, ``sum(w · x) / sum(w)``, before the division by its
     denominator.
 
-    ``weights`` is the window, in one of its three kinds (maths_step2.md M-WIN; Part III,
-    §19.12, point 1): ``None``, every pixel, a plain sum; a tuple of slices, one per spatial
-    axis, a sum over that slice; or the 0/1 array of the plan, ``sum(weights · x)``, for data
-    with missing values. The three give the same value up to the order of the sum.
+    ``weights`` is the window, in one of its three kinds (maths_step2.md M-WIN; transfer document,
+    Part III, §19.12, point 1): ``None``, every pixel, a plain sum; a tuple of slices, one per
+    spatial axis, a sum over that slice; or the 0/1 array of the plan, ``sum(weights · x)``, for
+    data with missing values. The three give the same value up to the order of the sum.
 
     The scattering loop sums first, adds the partial sums of every partition of the data (the
     identity in 1.0.0; ``estel.scattering._loop._global_sum``), then divides.

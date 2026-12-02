@@ -1,7 +1,7 @@
-"""Parity of ``STOperatorTensorProd`` with STL on tensor products (task T3.2, issue #23; Part II,
-§14.3, §14.4; maths.md M-DATA-TENSORPROD, M-W1-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-S-TENSORPROD,
-M-BORDER-TENSORPROD, M-NORM-TENSORPROD, M-FLAT, M-SYN-LOSS; OP-30, OP-34, OP-42, OP-43, OP-81,
-OP-82).
+"""Parity of ``STOperatorTensorProd`` with STL on tensor products (task T3.2, issue #23; transfer
+document, Part II, §14.3, §14.4; maths.md M-DATA-TENSORPROD, M-W1-TENSORPROD, M-LP,
+M-IDX-TENSORPROD, M-S-TENSORPROD, M-BORDER-TENSORPROD, M-NORM-TENSORPROD, M-FLAT, M-SYN-LOSS; OP-30,
+OP-34, OP-42, OP-43, OP-81, OP-82).
 
 The fixtures of T3.4 (STL `2D+1D` at ``8f51143``):
 
@@ -14,11 +14,11 @@ The fixtures of T3.4 (STL `2D+1D` at ``8f51143``):
   two flat vectors; ESTEL's operators are built with STL's ``standardize=False``;
 * ``gradient_tensor_prod``: the synthesis loss of M-SYN-LOSS on a running field against a target and
 its
-  gradient with respect to the field (Part II, §14.3, "Gradients").
+  gradient with respect to the field (transfer document, Part II, §14.3, "Gradients").
 
-Every comparison is in float64, with the tolerances of Part II, §14.3: same full-grid shapes,
-NaN at the same positions, values within rtol 1e-10 and atol 0.1 x rtol x max|STL| (for
-``mean``, its scale is the standard deviation of the data). STL interleaves the downsamplings
+Every comparison is in float64, with the tolerances of transfer document, Part II, §14.3: same
+full-grid shapes, NaN at the same positions, values within rtol 1e-10 and atol 0.1 x rtol x max|STL|
+(for ``mean``, its scale is the standard deviation of the data). STL interleaves the downsamplings
 and the block convolutions as ESTEL does (M-W1-TENSORPROD); the second layer is summed as a Gram
 product (M-GRAM): the difference is rounding.
 """
@@ -57,7 +57,7 @@ SLOW = ("D",)  # three blocks: 1.5 s of CPU on one thread
 
 @pytest.fixture(autouse=True)
 def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Parity runs in float64 (Part II, §14.3)."""
+    """Parity runs in float64 (transfer document, Part II, §14.3)."""
     monkeypatch.setattr(_config, "_dtype", "float64")
 
 
@@ -175,7 +175,8 @@ def test_gradient_of_the_loss_equals_stl() -> None:
     """``gradient_tensor_prod``: the synthesis loss of M-SYN-LOSS (the target's statistics with
     ``norm="self"`` and ``ref_batch_mean``, the running field's with the target's reference,
     both weighted, averaged over the batch and flattened in the complex form of M-FLAT) and its
-    gradient with respect to the running field equal STL's (Part II, §14.3, "Gradients")."""
+    gradient with respect to the running field equal STL's (transfer document, Part II, §14.3,
+    "Gradients")."""
     parameters = _parameters("gradient_tensor_prod")
     arrays = _arrays("gradient_tensor_prod")
     blocks, pbc, J = parameters["blocks"], parameters["pbc"], parameters["J"]  # noqa: N806

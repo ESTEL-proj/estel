@@ -1,8 +1,8 @@
 # Benchmark of step 1
 
 A few clear cases at a realistic size, run **outside CI**, that judge each optimisation of step 1
-(T2.12 to T2.15) before and after (Part I, §3.1, rule 8 and §6.3 of
-[`docs/transfer/part1.md`](../docs/transfer/part1.md#63-benchmarks); Part II, §15.2, task T2.11).
+(T2.12 to T2.15) before and after (reference, §3.1, rule 8 and
+[§6.3](../docs/reference/06_ci.md#63-benchmarks); transfer document, Part II, §15.2, task T2.11).
 A reorganisation belongs to step 1 only if every value stays within the parity tolerance with STL
 and this benchmark shows its gain.
 
@@ -63,7 +63,7 @@ measured.
 
 The fields are seeded: the exponential of a Gaussian field with a power-law spectrum
 ([`_cases.py`](_cases.py)), over every axis for a tensor product. On HEALPix, with no
-spherical-harmonic transform and no healpy (test-only, Part I, §1.5): a Gaussian white noise
+spherical-harmonic transform and no healpy (test-only, reference, §1.5): a Gaussian white noise
 averaged three times over the pixels whose centres lie within two pixel sizes of each pixel
 centre, standardised, then exponentiated; the pixel centres come from `estel`, imported only when
 the inputs are written, natively. The process that runs the benchmark writes the inputs of a case once,
@@ -126,14 +126,15 @@ oracle (decision of the maintainer, 2 December 2026).
 
 **Against `main`, by default** (`BENCH_CHECK=main`), for an optimisation that changes no value.
 The native run is compared with the ESTEL of `main`, measured just before it on the same inputs
-(Part II, §15.2, T2.12 to T2.15): each family in its full-grid shape and the flat vector, same
-shape, NaN at the same positions, values within the float32 parity tolerances of Part II, §14.3
-(`assert_parity` of [`tests/parity/_compare.py`](../tests/parity/_compare.py)); and the gradient
-of the loss within max |g − g_main| ≤ 1e-4 × max |g_main|, every value finite. An optimisation of
-step 1 changes no value beyond the parity tolerance (Part I, §3.1, rule 8), and until the 2D
-syntheses exist (T6.1) this comparison is what validates its gradients. `main` itself is checked
-by CI, whose reference tests compare it with the oracle. The measured differences are printed,
-each relative to the largest value of `main`, and recorded with the run (`check_main`).
+(transfer document, Part II, §15.2, T2.12 to T2.15): each family in its full-grid shape and the flat
+vector, same shape, NaN at the same positions, values within the float32 parity tolerances of
+transfer document, Part II, §14.3 (`assert_parity` of
+[`tests/parity/_compare.py`](../tests/parity/_compare.py)); and the gradient of the loss within
+max |g − g_main| ≤ 1e-4 × max |g_main|, every value finite. An optimisation of step 1 changes no value
+beyond the parity tolerance (reference, §3.1, rule 8), and until the 2D syntheses exist (T6.1) this
+comparison is what validates its gradients. `main` itself is checked by CI, whose reference tests
+compare it with the oracle. The measured differences are printed, each relative to the largest value
+of `main`, and recorded with the run (`check_main`).
 
 **Against the oracle, in place of `main`** (`BENCH_CHECK=oracle`), for a change that alters
 values: it updates `docs/maths.md` and the oracle `estel._spec` in the same pull request
@@ -164,19 +165,19 @@ which runs once per case, in the process of `make bench`, before the measured on
 M1 Pro, on battery and in Low Power Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on
 `tensor-prod-2d1d-64` and 26.5 s on `healpix-masked-64`.
 
-**Against STL, where its statistics exist** (Part I, §6.3; step 1 only: STL parity retires at
+**Against STL, where its statistics exist** (reference, §6.3; step 1 only: STL parity retires at
 1.0.0). A container run measures STL beside ESTEL and compares every ESTEL run with it: each
 family in STL's full-grid shape and the flat vector, same shape, NaN at the same positions, values
-within the float32 tolerances of Part II, §14.3, as against `main`. STL's results stay in
-`bench/results/.work/` (ignored by git), and a later native run on inputs with the same digest is
-compared with them too. Without them it is not, and its results say so (`check`): their absence
-is no error. With `BENCH_CHECK=oracle` the comparison is recorded, not enforced (`enforced`,
+within the float32 tolerances of transfer document, Part II, §14.3, as against `main`. STL's results
+stay in `bench/results/.work/` (ignored by git), and a later native run on inputs with the same
+digest is compared with them too. Without them it is not, and its results say so (`check`): their
+absence is no error. With `BENCH_CHECK=oracle` the comparison is recorded, not enforced (`enforced`,
 `beyond_tolerance`), as against `main`. Tensor products and HEALPix are measured on ESTEL only
 (see the cases).
 
-The gradient of the loss is compared with STL's too. §14.3 sets no float32 tolerance for it, so
-the largest difference, relative to STL's largest gradient, is recorded with each run
-(`gradient_relative_error`) and not enforced. STL's operator is built with
+The gradient of the loss is compared with STL's too. Transfer document, Part II, §14.3 sets no
+float32 tolerance for it, so the largest difference, relative to STL's largest gradient, is
+recorded with each run (`gradient_relative_error`) and not enforced. STL's operator is built with
 `replace_nan_value=None`, as STL's syntheses build it: with its default, NaN, the coarse pixels
 declared invalid hold NaN values, and its gradient on `planar-masked` is NaN at every valid pixel
 although its statistics are finite (`docs/maths.md`, OP-60). With `None` its statistics are the
@@ -322,4 +323,4 @@ reference document of ESTEL will hold it from 1.0.0. Edit around the block, neve
 `tests/bench/` runs the harness on tiny cases (32 × 32, J = 2; a tensor product; a HEALPix
 sky at `nside` 4) in the fast tier, so that it cannot rot. The real cases never run in CI, and there is no GitHub workflow for the benchmark.
 `bench/thresholds.toml` (protected) does not exist yet: the thresholds are set with the benchmark
-of step 2a (LF62, `docs/transfer/part3.md`).
+of step 2a (LF62; reference, §6.3).

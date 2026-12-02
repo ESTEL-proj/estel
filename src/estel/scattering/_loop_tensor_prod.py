@@ -1,6 +1,6 @@
 """The scattering loop of a tensor product: STL's order, with a cache of prefixes, and the Gram
-form of the second layer (Part II, §12.6; maths.md M-W1-TENSORPROD, M-LP, M-S-TENSORPROD,
-M-BORDER-TENSORPROD; maths_step2.md M-GRAM; task T3.2).
+form of the second layer (transfer document, Part II, §12.6; maths.md M-W1-TENSORPROD, M-LP,
+M-S-TENSORPROD, M-BORDER-TENSORPROD; maths_step2.md M-GRAM; task T3.2).
 
 :func:`values_tensor_prod` is the counterpart of ``_loop_single_domain.values_single_domain``
 for a ``DataTensorProd``: the data, the plan and the filters in, the statistics without
@@ -9,8 +9,8 @@ T3.6). It shares the code of the single-domain loop for what does not depend on 
 (``_loop``: the means of the field, the sums of S1 and S2 of a scale, the Gram products of a
 level, the sums then the division with the hook of distributed runs, ``_loop._global_sum``,
 read from its module at each call so that a replaced hook reaches this loop too); it differs
-by the hooks of Part II, §12.6: the index sets and levels are multi-indices, and the first and
-the second layer apply the block convolutions one block after the other.
+by the hooks of transfer document, Part II, §12.6: the index sets and levels are multi-indices, and
+the first and the second layer apply the block convolutions one block after the other.
 
 **The first layer** follows STL (M-W1-TENSORPROD, "How STL reaches it"): the field is downsampled
 along block 0 to the level of j₀ and filtered along block 0; the complex result is downsampled along

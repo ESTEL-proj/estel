@@ -1,13 +1,13 @@
 """The tolerances of the tests, read from ``tests/tolerances.toml``, and the complex dtype of each
-real dtype (Part I, §5.2; ``docs/agents/testing.md``, "Tolerances").
+real dtype (reference, §5.2; ``docs/agents/testing.md``, "Tolerances").
 
 ``tests/tolerances.toml`` (protected) is the one table: ``reference_tolerance`` gives the
 ``(rtol, atol)`` of the reference values per dtype, device class and family; ``ROUNDING`` the
 row ``[rounding]`` of each dtype, which the tests against a float64 computation other than the
 reference values use with ``atol`` relative to the largest value of the expected array;
 ``BACKENDS`` the row of PyTorch against JAX per dtype. ``PARITY_RTOL``
-(``tests/parity/_compare.py``) is another table, the parity tolerances of Part II, §14.3, retired
-with STL parity after 1.0.0.
+(``tests/parity/_compare.py``) is another table, the parity tolerances of transfer document, Part
+II, §14.3, retired with STL parity after 1.0.0.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _pair(row: Any, where: str) -> tuple[float, float]:
         if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
             raise ValueError(
                 f"{TABLE.name}: [{where}] needs {key} = a number >= 0, got {value!r}; restore "
-                "the file from main (a maintainer changes it, Part I, §5.2)."
+                "the file from main (a maintainer changes it, reference, §5.2)."
             )
         values.append(float(value))
     return values[0], values[1]
@@ -94,7 +94,7 @@ BACKENDS: dict[str, tuple[float, float]] = _PER_DTYPE["backends"]
 
 ROUNDING: dict[str, tuple[float, float]] = _PER_DTYPE["rounding"]
 """``(rtol, atol)`` of ``[rounding.<dtype>]`` per dtype: the tests against a float64 computation
-other than the reference values, which keep the starting values of the CPU rows of Part I, §5.2
+other than the reference values, which keep the starting values of the CPU rows of reference, §5.2
 (``docs/policy/TOLERANCES.md``)."""
 
 

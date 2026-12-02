@@ -1,4 +1,4 @@
-"""Whether a change needs the test suites in tier 0 (task T0.7; Part I, §6.1).
+"""Whether a change needs the test suites in tier 0 (task T0.7; reference, §6.1).
 
 A change whose files are all in the no-test scope runs only the check tools: lint, types, layer
 checks, manifest, mirrors, maths IDs, retired names, identifiers, orientations, workflows,

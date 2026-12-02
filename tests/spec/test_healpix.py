@@ -1,19 +1,19 @@
-"""The oracle of HEALPix (task T5.4, issue #165; maths.md section 4; Part I, §1.5 and §4.2; Part II,
-§12.11 and §14.3).
+"""The oracle of HEALPix (task T5.4, issue #165; maths.md section 4; reference, §1.5 and §4.2;
+transfer document, Part II, §12.11 and §14.3).
 
 Two kinds of checks, under the decisions of the maintainer on #165:
 
 - **The oracle's own geometry against healpy.** The NESTED pixel centres, the ring ordering and
   the bilinear interpolation of ``estel._spec.healpix`` are compared with healpy's documented
   functions (``pix2ang``, ``ring2nest``, ``get_interp_weights``) on dense samples. healpy (GPL-2)
-  is test-only (Part I, §1.5): this module imports it, never the package. It is imported at
+  is test-only (reference, §1.5): this module imports it, never the package. It is imported at
   collection, outside the time budget of every test: its import, which pulls in astropy, costs
   over 1 s of CPU on CI, which the first test of each worker would otherwise carry. The
   interpolation weights are compared as linear functionals (the weight of each pixel, summed
   over the 4 slots), since a zero weight may sit on another pixel (OP-92).
 - **The oracle against the fixtures of T5.3** (``operators_healpix``, ``statistics_healpix``, STL
   ``HealpixUpdate`` at ``90eb1a9``), with ``assert_parity``: same shapes, NaN at the same
-  positions, the float64 tolerances of Part II, §14.3.
+  positions, the float64 tolerances of transfer document, Part II, §14.3.
 
 Fast tier: the geometry against healpy, and the operators at ``nside`` 4 and 8. Full tier: the
 operators at ``nside`` 16, the masks and the statistics, as the oracle is naive by design.
@@ -59,10 +59,10 @@ pytestmark = pytest.mark.maths(
     "M-MASK-HEALPIX",
     "M-DEF-HEALPIX",
 )
-# Tolerances (rule C10). The comparisons with STL's fixtures use the parity tolerances of Part II,
-# §14.3, through ``assert_parity``. ``tests/tolerances.toml`` holds the tolerances of statistics
-# against reference values and has no entry for geometry, so the other comparisons use the
-# absolute tolerances below, each with its reason.
+# Tolerances (rule C10). The comparisons with STL's fixtures use the parity tolerances of transfer
+# document, Part II, §14.3, through ``assert_parity``. ``tests/tolerances.toml`` holds the
+# tolerances of statistics against reference values and has no entry for geometry, so the other
+# comparisons use the absolute tolerances below, each with its reason.
 GEOMETRY_ATOL = 1e-12
 """Absolute tolerance on angles (radians) and interpolation weights (in [0, 1]) against healpy:
 the agreement decision 3 on #165 asks for."""

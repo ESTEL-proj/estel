@@ -1,4 +1,4 @@
-"""The benchmark cases and their seeded inputs (Part I, §6.3; task T2.11, issue #89).
+"""The benchmark cases and their seeded inputs (reference, §6.3; task T2.11, issue #89).
 
 NumPy and the standard library only: the worker that measures STL in the parity container
 imports this module, and never ``estel``. The HEALPix cases, measured on ESTEL only, read the
@@ -81,7 +81,7 @@ class Case:
 
     @property
     def estel_only(self) -> bool:
-        """Whether STL is not run on the case: tensor products and HEALPix (Part I, §6.3)."""
+        """Whether STL is not run on the case: tensor products and HEALPix (reference, §6.3)."""
         return self.tensor_prod or self.healpix
 
     @property
@@ -321,7 +321,7 @@ def _field_healpix(case: Case, seed: int) -> NDArray[np.float64]:
     """:func:`input_field` on a HEALPix full sky, ``(1, Nc, Npix)``: a Gaussian white noise
     averaged :data:`AVERAGES_HEALPIX` times over the pixels within
     :data:`AVERAGE_RADIUS_HEALPIX` pixel sizes of each pixel, standardised, then exponentiated
-    as on 2D data. No spherical-harmonic transform and no healpy (Part I, §1.5)."""
+    as on 2D data. No spherical-harmonic transform and no healpy (reference, §1.5)."""
     from estel.wavelets._tables_healpix import _cone_pairs, centres_lonlat
 
     n_pix = case.shape[0]

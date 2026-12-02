@@ -1,11 +1,11 @@
-"""The ``STPlan``: the static description of a scattering transform (Part II, §12.6;
-Part I, §2.3, §3.1.1; task T2.3).
+"""The ``STPlan``: the static description of a scattering transform (transfer document, Part II,
+§12.6; reference, §2.3, §3.1.1; task T2.3).
 
 Built once, in NumPy float64, when an operator is built, from the data's static metadata
 (spatial shape, ``pbc``, mask) and the operator's parameters; never traced, never
-differentiated (tag N of Part II, §12). It is immutable and hashable, so that JAX can take it
+differentiated (tag N of reference, §9.4). It is immutable and hashable, so that JAX can take it
 as a static argument. Its arrays are NumPy: the operator casts them to its backend and dtype
-once, and passes them to the computation as arguments (Part I, §3.1, rules 4 and 7).
+once, and passes them to the computation as arguments (reference, §3.1, rules 4 and 7).
 
 What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operator.apply`` at
 `master` ``8eaf769``, ``_compute_ST_loop`` at `2D+1D` ``8f51143``):
@@ -13,17 +13,17 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
 * **Index sets**, in the order of STL's loops: the scales ``j`` of S1 and S2, the pairs
   ``(j2, j3)``, ``j2 ≤ j3``, of S3 (for j3, then j2), and the triples ``(j1, j2, j3)``,
   ``j1 ≤ j2 ≤ j3``, of S4 (for j3, then j2, then j1).
-* **Scales and levels** (maths.md M-NOT; Part III, §19.12, point 5): a scale ``j`` indexes a
-  wavelet, a level ``d`` a resolution. The plan holds the level at which each scale is
-  computed, ``scale_levels`` (from the wavelet plan), and the levels the loop goes through,
+* **Scales and levels** (maths.md M-NOT; transfer document, Part III, §19.12, point 5): a scale
+  ``j`` indexes a wavelet, a level ``d`` a resolution. The plan holds the level at which each scale
+  is computed, ``scale_levels`` (from the wavelet plan), and the levels the loop goes through,
   ``levels``; in 1.0.0 scale ``j`` is computed at level d = j (STL's ``j_to_dg``), so the
   levels are 0 … J-1. Every mean is taken at the level of the scale of the last convolution
   of its operands, read from ``scale_levels``.
-* **The static part of the wavelet operator** (``wavelets``, a ``WaveletPlanSingleDomain``; Part I,
-  §2.3): the shape of each level, how the low-pass filter is realised and at which level, the masks
-  and reweighting maps of the data and of each downsampling step (M-DOWN-MASK, M-MASK), and the
-  rules of borders and masks. Everything that depends on the wavelets and on the geometry comes from
-  it: this module holds no geometry formula.
+* **The static part of the wavelet operator** (``wavelets``, a ``WaveletPlanSingleDomain``;
+  reference, §2.3): the shape of each level, how the low-pass filter is realised and at which level,
+  the masks and reweighting maps of the data and of each downsampling step (M-DOWN-MASK, M-MASK),
+  and the rules of borders and masks. Everything that depends on the wavelets and on the geometry
+  comes from it: this module holds no geometry formula.
 * **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-BORDER): 1 on
   the pixels that enter the mean, 0 elsewhere, and their sum; and the means that have no
   valid pixel, whose coefficients are NaN (OP-3).
@@ -37,8 +37,8 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   STL's windows are reproduced exactly. Weights are stored once per distinct level, border and mask:
   the means that have the same three share one array.
 
-* **Windows have a kind** (``MeanWeights.kind``; maths_step2.md M-WIN; Part III, §19.12,
-  point 1; task T2.13): ``full``, every pixel of the level (periodic data without missing
+* **Windows have a kind** (``MeanWeights.kind``; maths_step2.md M-WIN; transfer document, Part III,
+  §19.12, point 1; task T2.13): ``full``, every pixel of the level (periodic data without missing
   values); ``slice``, a rectangle (non-periodic data without missing values); ``weights``, a
   0/1 map (data with missing values). For the means of the field and of the first layer, the
   loop multiplies by the weights only for the third: a full window is a plain sum, a slice a
@@ -49,7 +49,7 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
 
 Each mean of the loop is a (co)variance of operands described by their convolution history,
 the scales of the convolutions applied, which in ESTEL is plan data rather than data state
-(Part I, §2.3):
+(reference, §2.3):
 
 * ``mean`` and ``var``: the field, history ``()``, at level 0 (STL ``mean``, ``cov``);
 * S1 and S2 at ``j``: ``(j,)``, at the level of scale ``j`` (``mean``, ``square_mean``,
@@ -73,10 +73,10 @@ standardisation of the data (M-STD). They are part of its identity. The normalis
 ``estel.functional.scattering`` and ``STOperator.apply``, and the statistics record it (task
 T2.19).
 
-**Public and opaque.** ``STPlan`` is public as a name only (Part II, §12.6): users get it
-from an operator's ``plan`` and pass it to ``estel.functional.scattering``, and it has no public
-field. It is the base class of the plan of each geometry: :class:`STPlanSingleDomain`, whose
-fields are those of the private base class ``_PlanFieldsSingleDomain``, and
+**Public and opaque.** ``STPlan`` is public as a name only (transfer document, Part II, §12.6):
+users get it from an operator's ``plan`` and pass it to ``estel.functional.scattering``, and it has
+no public field. It is the base class of the plan of each geometry: :class:`STPlanSingleDomain`,
+whose fields are those of the private base class ``_PlanFieldsSingleDomain``, and
 :class:`STPlanTensorProd` (task T3.2), both read by ESTEL only.
 
 A mean with no pixel left is where STL divides by zero, and its coefficient is NaN (M-MEAN,
@@ -188,7 +188,7 @@ def channel_pairs(matrix: NDArray[np.bool_]) -> ChannelPairs:
 @dataclass(frozen=True, eq=False)
 class SecondLayerWindowsSingleDomain:
     """The second-layer maps of one scale j3 of the second convolution and their windows, for the
-    Gram form (maths_step2.md M-GRAM; Part III, §19.3); they are computed at the level of j3.
+    Gram form (maths_step2.md M-GRAM; reference, §10.5.3); they are computed at the level of j3.
 
     The window of a map is the weights of a mean of that map alone: the crop of its own border
     (M-BORDER) times its own valid pixels (M-MASK). The window of a pair of maps is the
@@ -259,9 +259,9 @@ class STPlan(_SharedFields):
     # The plan of each geometry is a subclass, internal to ESTEL: STPlanSingleDomain for
     # single-domain data (1D, 2D and HEALPix), STPlanTensorProd for tensor products (task T3.2).
     #
-    # Hooks (Part I, §2.3; Part II, §12.6; issue #144). What depends on the geometry goes
-    # through a small, fixed set of internal hooks, declared here and implemented by each
-    # subclass, so that the operator, estel.functional.scattering and STStatistics make one
+    # Hooks (reference, §2.3; transfer document, Part II, §12.6; issue #144). What depends on the
+    # geometry goes through a small, fixed set of internal hooks, declared here and implemented by
+    # each subclass, so that the operator, estel.functional.scattering and STStatistics make one
     # call where they would branch on the class of the plan: _operator_name, a constant of the
     # class; _check_data, _build_filters and _values, for the computation; _layout,
     # _check_reference and _self_reference, for the normalisation; _content, for the files;
@@ -276,9 +276,9 @@ class STPlan(_SharedFields):
     ``"STOperatorTensorProd"``."""
     _full_grid_limit: ClassVar[int | None]
     """The largest full-grid view ``STStatistics.full_grid`` builds, in bytes, batch included,
-    in the dtype of the statistics, or ``None`` for no limit. A tensor product has one (Part IV,
-    §22, "No role for the full grid in tensor products"), internal and temporary: removed after
-    1.0.0 (LF65)."""
+    in the dtype of the statistics, or ``None`` for no limit. A tensor product has one (transfer
+    document, Part IV, §22, "No role for the full grid in tensor products"), internal and temporary:
+    removed after 1.0.0 (LF65)."""
     _select_axes: ClassVar[tuple[str, ...] | None]
     """The axes ``STStatistics.select`` takes, with ``family`` and the shorthand ``channel``, or
     ``None`` for every axis of each family. On a tensor product, the channels only: naming the
@@ -331,7 +331,7 @@ class STPlan(_SharedFields):
         self, backend_name: str, dtype: FloatDType, device: Any, tables: Any = None
     ) -> STFilters:
         """The filters of this plan on the backend ``backend_name``, cast once to ``dtype`` on
-        ``device`` (Part I, §3.1, rules 4 and 7). ``tables``: those the plan was built with
+        ``device`` (reference, §3.1, rules 4 and 7). ``tables``: those the plan was built with
         (:func:`build_plan_with_tables_single_domain`), read instead of built again, or ``None``."""
         raise NotImplementedError
 
@@ -379,7 +379,7 @@ class _PlanFieldsSingleDomain:
     standardize: bool
     """Whether each map is standardised before the transform (M-STD)."""
     wavelets: WaveletPlanSingleDomain
-    """The static part of the wavelet operator (Part I, §2.3): the levels and their shapes, the
+    """The static part of the wavelet operator (reference, §2.3): the levels and their shapes, the
     low-pass filter and how it is realised, the masks and reweighting maps, and the rules of
     borders and masks."""
     scales: tuple[int, ...]
@@ -736,7 +736,7 @@ def build_plan_with_tables_single_domain(
 def resolve_compute_ps(compute_ps: object, geometry: type[Data]) -> bool:
     """Whether an operator on data of the class ``geometry`` computes the power spectrum, from
     its ``compute_PS``: ``None`` (the default) means the spectrum on 2D data and none on other
-    data, where ESTEL 1.0.0 has none (Part II, §12.6); True on other data raises
+    data, where ESTEL 1.0.0 has none (transfer document, Part II, §12.6); True on other data raises
     :func:`spectrum_only_2d`. The one rule of ``STOperator`` and of the syntheses (M-SYN-OPS)."""
     if compute_ps is not None and not isinstance(compute_ps, bool | np.bool_):
         raise TypeError(f"compute_PS={compute_ps!r}: pass True, False or None (the default).")
@@ -760,8 +760,8 @@ def _spectrum_single_domain(
     """The :class:`SpectrumEstimatorPlan2D` of :func:`build_plan_single_domain`, or ``None`` without
     ``compute_PS``, whose options must then keep their defaults (decision on #148).
     ``compute_PS=None`` means the default: the spectrum on 2D data, none on other data, where ESTEL
-    1.0.0 has none (Part II, §12.6), and where ``compute_PS=True`` or a spectrum option raises
-    :func:`spectrum_only_2d`."""
+    1.0.0 has none (transfer document, Part II, §12.6), and where ``compute_PS=True`` or a spectrum
+    option raises :func:`spectrum_only_2d`."""
     two_d = wavelets.geometry._geometry == "2d"
     if not resolve_compute_ps(compute_ps, wavelets.geometry):
         changed = [
@@ -811,9 +811,9 @@ spectrum, so STL's ``"PS"`` and ``("ST", "PS")`` are not taken."""
 @dataclass(frozen=True, eq=False)
 class STPlanTensorProd(STPlan):
     """The static description of the statistics of a tensor product (maths.md M-NOT-TENSORPROD,
-    M-LP, M-IDX-TENSORPROD, M-CHAN; Part II, §12.6; task T3.6): what the compact layout, the
-    normalisation and the files need, and the static description of the loop of task T3.2
-    (:attr:`loop`).
+    M-LP, M-IDX-TENSORPROD, M-CHAN; transfer document, Part II, §12.6; task T3.6): what the compact
+    layout, the normalisation and the files need, and the static description of the loop of task
+    T3.2 (:attr:`loop`).
 
     Built by :func:`build_statistics_plan_tensor_prod` from the plan of the wavelet operator of
     the tensor product (``WaveletPlanTensorProd``, task T3.1); NumPy only, immutable and
@@ -892,7 +892,7 @@ class STPlanTensorProd(STPlan):
         if not isinstance(filters, STFiltersTensorProd):
             raise TypeError(_OTHER_OPERATORS)
         # A DataTensorProd (isinstance), whose blocks L2 reads without importing its class
-        # (Part I, §2.4).
+        # (reference, §2.4).
         if not (
             isinstance(data, self.geometry)
             and tuple(cast(Any, data).blocks) == self.block_geometries

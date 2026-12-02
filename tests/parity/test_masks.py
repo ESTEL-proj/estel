@@ -2,9 +2,9 @@
 
 Compares ``estel.data._masks.build_mask_maps_cartesian`` with the fixtures ``masks_2d`` (STL
 `master`) and ``masks_1d`` (STL `2D+1D`), for both padding modes (maths.md M-DOWN-MASK, M-MASK). The
-masks must be equal; the reweighting maps equal within the float64 parity tolerances of Part II,
-§14.3, with NaN where STL marks a pixel invalid. ESTEL stores a boolean mask and a reweighting of 0
-there instead (OP-27), turned back into NaN here for the comparison.
+masks must be equal; the reweighting maps equal within the float64 parity tolerances of transfer
+document, Part II, §14.3, with NaN where STL marks a pixel invalid. ESTEL stores a boolean mask and
+a reweighting of 0 there instead (OP-27), turned back into NaN here for the comparison.
 
 The maps are built with ESTEL's own smoothing kernel, ``smoothing_kernel_cartesian(ndim)`` (maths.md
 M-SMOOTH-2D, M-SMOOTH-1D; task T2.2, issue #14), not with the kernel STL used, stored in the

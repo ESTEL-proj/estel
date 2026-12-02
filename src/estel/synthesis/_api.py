@@ -1,5 +1,5 @@
 """The synthesis API: ``synthesize_from_maps``, ``synthesize_from_stats`` and ``SynthesisResult``
-(Part II, §12.9; maths.md section 5; task T6.1, issue #28).
+(transfer document, Part II, §12.9; maths.md section 5; task T6.1, issue #28).
 
 A synthesis looks for fields u whose statistics match those of a target, with STL's settings:
 the pre-filter of the geometry, the standardisation of the target, the Gaussian start, the
@@ -657,7 +657,7 @@ def _start(backend: Backend, init: Any, seed: int, running: Data, dtype: Any) ->
 def _refuse_tensor_prod(value: object, function: str, name: str) -> None:
     """Syntheses on tensor products are not part of ESTEL 1.0.0: tensor-product data are
     refused before any other check, with their own error. Read from the geometry the class
-    declares, as L2 knows the mother class only (Part I, §2.4)."""
+    declares, as L2 knows the mother class only (reference, §2.4)."""
     if isinstance(value, Data) and value._geometry == "tensor_prod":
         raise _error_tensor_prod(function, f"the {name} is a DataTensorProd")
 

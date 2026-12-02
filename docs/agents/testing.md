@@ -2,14 +2,14 @@
 
 Summary of the reference, [§5 — Tests, reference values, tolerances](../reference/05_tests.md#5-tests-reference-values-tolerances). The reference is authoritative.
 
-## Test families ([§5.1](../transfer/part1.md#51-test-families))
+## Test families ([§5.1](../reference/05_tests.md#51-test-families))
 
 | Family | What |
 | --- | --- |
 | Backend conformance | each L0 primitive vs NumPy float64, values and gradients |
 | Spec parity | ESTEL vs the `_spec` oracle, float64, small inputs, every combination (`make test-spec`) |
 | Reference values | seeded inputs and stored outputs in `tests/reference/*.npz`, including normalisation references; every backend and dtype |
-| Invariances | time reversal, scaling, constant shift, batch/channel/block permutations, all-valid mask = no mask, single-block tensor product = the Cartesian geometry of its block; rotations come with the joint design of the filters (Part III, §20.10) |
+| Invariances | time reversal, scaling, constant shift, batch/channel/block permutations, all-valid mask = no mask, single-block tensor product = the Cartesian geometry of its block; rotations come with the joint design of the filters (reference, §10.7.10) |
 | Differentiation | the table of [differentiation.md](differentiation.md), float64 |
 | Synthesis | step 1: the API (runs, checkpoints, resumes), and one comparison with STL over the first iterations (T6.1, full tier) |
 | maths ↔ spec ↔ tests | every `M-` ID has a `_spec` function and a test, and vice versa (`tools/check_maths_ids.py`) |
@@ -19,7 +19,7 @@ Summary of the reference, [§5 — Tests, reference values, tolerances](../refer
 
 Every test runs in float32 and float64 (the `dtype` fixture, parametrised by `tests/conftest.py`; `ESTEL_TEST_DTYPE` restricts a full run to one), on PyTorch and on the experimental JAX backend (`ESTEL_TEST_BACKEND=torch|jax`, the `backend` fixture; `tests/_backends.py`), one backend per process. `tests/backend/test_torch.py` and `test_jax.py` run only on their own backend.
 
-## Speed and tiers ([§5.4](../transfer/part1.md#54-test-speed-the-fast-and-the-full-tier))
+## Speed and tiers ([§5.4](../reference/05_tests.md#54-test-speed-the-fast-and-the-full-tier))
 
 Tests are as short as possible (golden rule 13; review rule C11). Two tiers, `pytest --tier fast|full`:
 
@@ -44,11 +44,11 @@ The tests run in parallel, in `pytest-xdist` workers (`make test`; `PYTEST_WORKE
 - If a reference test fails: do not regenerate, do not loosen tolerances. Report the failing coefficients in an issue.
 - A change that alters a reference value needs a `STATISTICS_REFERENCE` bump and a human decision.
 
-## Tolerances ([§5.2](../transfer/part1.md#52-tolerances))
+## Tolerances ([§5.2](../reference/05_tests.md#52-tolerances))
 
 `tests/tolerances.toml` (protected) is the one table of tolerances: one entry per dtype and device class, with a sub-table for a family that needs its own values; `tests/_tolerances.py` reads it. Each row says whether it is calibrated ([`docs/policy/TOLERANCES.md`](../policy/TOLERANCES.md): the rule, the measurements, the hardware and the date); until then it holds the starting value of reference, §5.2. The CPU rows are calibrated on Apple silicon and CI, the GPU rows on an NVIDIA A100 with PyTorch. Comparisons use **normalised** coefficients (divided by the reference S2 scale). Starting values: float64 CPU rtol 1e-10 / atol 1e-12; float64 GPU 1e-9 / 1e-11; float32 1e-4 / 1e-6. The rows of the reference values are calibrated on the reference inputs alone; the other tests against a float64 computation (`ROUNDING`: the conformance of the backends, the hooks, the operators against the oracle) read `[rounding.<dtype>]`, which keeps the starting values. A test with an explicit tolerance must cite this table. A run of the full tier ends with the largest errors of the reference tests, one line per backend, row and family starting with `REFERENCE_ERRORS`, which a new calibration reads.
 
-## Protection ([§5.3](../transfer/part1.md#53-protection-of-reference-values))
+## Protection ([§5.3](../reference/05_tests.md#53-protection-of-reference-values))
 
 - CODEOWNERS protects reference data and tolerances, the specification (`docs/reference/**`, `docs/maths.md`, `docs/maths_step2.md`) and its archive, the transfer document (`docs/transfer/**`), the oracle, policy and API, context files, and infrastructure (full list in the root `AGENTS.md`).
 - `tests/reference/MANIFEST.sha256` is checked in CI. From 1.0.0, changing a reference file needs a `STATISTICS_REFERENCE` bump with CODEOWNER approval, or CI fails; before 1.0.0 the change is only reported.

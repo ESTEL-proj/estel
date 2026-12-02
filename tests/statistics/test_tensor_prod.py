@@ -1,6 +1,6 @@
 """The statistics of tensor products on the compact buffer, without their loop (task T3.6,
-issue #137; maths.md M-IDX-TENSORPROD, M-LP, M-S-TENSORPROD, M-NORM-TENSORPROD, M-FLAT; Part II,
-§12.7; Part III, §19.4 to §19.6).
+issue #137; maths.md M-IDX-TENSORPROD, M-LP, M-S-TENSORPROD, M-NORM-TENSORPROD, M-FLAT; transfer
+document, Part II, §12.7; reference, §10.5.4 to §10.5.6).
 
 These tests, written before the operator of tensor products (T3.2), take the raw statistics from the
 parity fixtures of T3.4 (``scattering_tensor_prod``), or from the oracle
@@ -8,7 +8,7 @@ parity fixtures of T3.4 (``scattering_tensor_prod``), or from the oracle
 stores only normalised values, place them in the layout of the plan (``layout_tensor_prod``), and
 read them back through ``STStatistics``: the positions of every family, the normalisation, its
 references and the two flat vectors are compared with the fixtures, in float64, with the tolerances
-of Part II, §14.3.
+of transfer document, Part II, §14.3.
 """
 
 from __future__ import annotations
@@ -107,8 +107,8 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
     """For every configuration of ``scattering_tensor_prod``, the layout built from the per-block
     index sets holds a coefficient exactly where STL's full grid is finite, family by family: the
     values placed in the buffer come back through ``full_grid`` with STL's shapes and NaN at
-    the same positions (Part II, §14.3). S3 and S4 of ``lowpass=None`` are those of ``"ST"``
-    (maths.md M-LP)."""
+    the same positions (transfer document, Part II, §14.3). S3 and S4 of ``lowpass=None`` are those
+    of ``"ST"`` (maths.md M-LP)."""
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
     case = parameters["cases"][config["case"]]
@@ -268,9 +268,9 @@ def _two_channels() -> STStatistics:
 
 
 def test_full_grid_is_refused_above_the_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Part II, §12.7 (LF65): a full-grid view of a tensor product over the threshold, batch
-    included, in its dtype, is refused with its size and what to use instead; the threshold is
-    lowered here rather than allocating gigabytes."""
+    """Transfer document, Part II, §12.7 (LF65): a full-grid view of a tensor product over the
+    threshold, batch included, in its dtype, is refused with its size and what to use instead; the
+    threshold is lowered here rather than allocating gigabytes."""
     stats = _two_channels()
     s4 = _layout.full_grid_bytes(stats._layout, "S4", 2, 8)
     assert s4 == 2 * 2 * 2 * (2 * 1) ** 3 * (4 * 2) ** 3 * 16
@@ -283,7 +283,7 @@ def test_full_grid_is_refused_above_the_threshold(monkeypatch: pytest.MonkeyPatc
 def test_select_takes_family_and_channels() -> None:
     """``select`` on a tensor product: ``family`` and the channels (``c1``, ``c2``,
     ``channel``), on families with several orientation shapes too; any scale or orientation
-    axis raises an error that points to LF44 (Part II, §12.7)."""
+    axis raises an error that points to LF44 (transfer document, Part II, §12.7)."""
     stats = _two_channels()
     s1 = _numpy(stats.full_grid("S1"))
     chosen = stats.select(("S1", "S4"), c1=[1, 0])
@@ -439,7 +439,8 @@ def test_reference_of_other_tensor_prod_data_is_refused(
     J: list[int],  # noqa: N803 (maths.md notation)
 ) -> None:
     """A reference from a tensor product whose blocks, J or low-pass flags differ is refused
-    with an error naming what differs (maths.md M-NORM-TENSORPROD; Part IV, R-Y03)."""
+    with an error naming what differs (maths.md M-NORM-TENSORPROD; transfer document, Part IV,
+    R-Y03)."""
     reference = _two_channels()._reference
     assert reference is not None
     plan = _plan(np.zeros((2, 2, *shape)), blocks, [True, True], J)

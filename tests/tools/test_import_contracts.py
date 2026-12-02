@@ -1,4 +1,4 @@
-"""The import-linter contracts of pyproject.toml fail on crafted violations (Part I, §2.4)."""
+"""The import-linter contracts of pyproject.toml fail on crafted violations (reference, §2.4)."""
 
 from __future__ import annotations
 

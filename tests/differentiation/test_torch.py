@@ -1,11 +1,11 @@
 """``torch.autograd.gradcheck`` and ``gradgradcheck`` of the scattering statistics (task T2.7,
-issue #19; Part I, §3.2.2).
+issue #19; reference, §3.2.2).
 
 ``gradcheck`` builds the whole Jacobian of ``estel.functional.scattering`` (every coefficient
 that exists, ``tests/differentiation/_cases.py``) by reverse mode, and by forward mode with
 ``check_forward_ad``, and compares both with central finite differences in float64;
 ``gradgradcheck`` does the same for the derivative of the VJP, the double backward of
-Part I, §3.2.2. Collected only on PyTorch; ``test_jax.py`` is the JAX counterpart.
+reference, §3.2.2. Collected only on PyTorch; ``test_jax.py`` is the JAX counterpart.
 
 Tolerances. The step of the finite differences is 1e-6, so their error is about 1e-10 of the
 coefficients (round-off) and less in truncation; the comparison is at ``rtol = 1e-6`` and
@@ -53,7 +53,7 @@ def test_gradcheck_and_gradgradcheck(case: Case, backend: Backend) -> None:
     than entry by entry of its Jacobian, which would take a minute.
 
     Slow: the full Jacobian of every coefficient, and second-order gradients through the whole
-    loop (Part I, §5.4)."""
+    loop (reference, §5.4)."""
     x, function = _point(case, backend)
     assert torch.autograd.gradcheck(
         function, (x,), check_forward_ad=True, eps=EPS, atol=ATOL, rtol=RTOL
@@ -94,7 +94,7 @@ def test_gradcheck_and_gradgradcheck_of_every_spectrum_case(
     standardisation.
 
     Slow: the full Jacobian of every coefficient of 16 x 16 maps, and second order through the
-    whole loop (Part I, §5.4)."""
+    whole loop (reference, §5.4)."""
     x, function = _spectrum_point(case, backend)
     assert torch.autograd.gradcheck(
         function, (x,), check_forward_ad=True, eps=EPS, atol=ATOL, rtol=RTOL

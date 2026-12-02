@@ -1,5 +1,5 @@
 """Implicit differentiation, end to end, on a small argmin problem built on the scattering
-statistics (task T2.7, issue #19; Part I, §3.2.1 and the last row of §3.2.2).
+statistics (task T2.7, issue #19; reference, §3.2.1 and the last row of §3.2.2).
 
 Written with the L0 primitives, and collected only on PyTorch: one backend is enough for this
 test (issue #19), and each backend's second order is checked on its own in the other files.
@@ -31,7 +31,7 @@ IMPLICIT = Case("1d-pbc-self", Data1D, (1, 1, 16), pbc=True, options={"norm": "s
 
 @pytest.mark.slow
 def test_implicit_differentiation_end_to_end(backend: Backend) -> None:
-    """Part I, §3.2.1, on a small problem. For φ = (a, log μ),
+    """Reference, §3.2.1, on a small problem. For φ = (a, log μ),
 
         L(θ, φ) = ½ |Φ(θ) - Φ(d + a u)|² + ½ μ |θ - d|²,
 

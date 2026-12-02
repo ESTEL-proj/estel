@@ -1,11 +1,11 @@
 """The start of a synthesis and the Nyquist pre-filter (task T6.1, issue #28; maths.md
 M-SYN-INIT, M-SYN-NYQ).
 
-Section 5 of ``docs/maths.md`` has no oracle (Part IV, §22, "No oracle for the syntheses"):
-these tests check the start against the definitions of M-SYN-INIT and M-SYN-NYQ directly. The
-start is ``(n_batch, Nc, N1, N2)``, or ``running_shape``; a Gaussian white noise of unit variance
-drawn from an explicit key, or the initial field given, as it is; then the pre-filter, which
-sets to 0 every mode outside the disc k₁² + k₂² ≤ (min(N₁, N₂)/2)² and keeps the others. The
+Section 5 of ``docs/maths.md`` has no oracle (transfer document, Part IV, §22, "No oracle for the
+syntheses"): these tests check the start against the definitions of M-SYN-INIT and M-SYN-NYQ
+directly. The start is ``(n_batch, Nc, N1, N2)``, or ``running_shape``; a Gaussian white noise of
+unit variance drawn from an explicit key, or the initial field given, as it is; then the pre-filter,
+which sets to 0 every mode outside the disc k₁² + k₂² ≤ (min(N₁, N₂)/2)² and keeps the others. The
 statistical thresholds are five standard deviations of the estimator, computed from the number
 of pixels or of modes kept.
 

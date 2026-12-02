@@ -72,7 +72,7 @@ class ArrayChecks(Generic[A]):
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{what} is {x.dtype}, but this primitive takes real floating arrays. Split "
                 "complex values into real and imaginary parts in L1 and make one call for each "
-                "(Part I, §3.1, rule 6), or convert with complex_to_real_pairs."
+                "(reference, §3.1, rule 6), or convert with complex_to_real_pairs."
             )
         if x.dtype not in self.real_dtypes:
             raise TypeError(f"{what} is {x.dtype}: pass a float32 or float64 array.")

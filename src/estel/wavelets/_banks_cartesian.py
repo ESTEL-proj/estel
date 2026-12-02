@@ -1,7 +1,7 @@
-"""Cartesian wavelet banks and the smoothing kernel (Part II, §12.5; task T2.2).
+"""Cartesian wavelet banks and the smoothing kernel (transfer document, Part II, §12.5; task T2.2).
 
 Built once, in NumPy float64, when an operator is built; never traced, never differentiated (tag
-N of Part II, §12). The operator casts them to its dtype and backend.
+N of reference, §9.4). The operator casts them to its dtype and backend.
 
 * :func:`bump_steerable_2d`: the 2D bump-steerable kernels of maths.md M-WAV-2D, ported from
   STL `master` ``8eaf769`` (``WaveletOperator2D_FFT_torch.bump_steerable_bank`` and
@@ -24,8 +24,8 @@ the first scale is built here. STL builds its kernels at torch's default dtype; 
 in float64 (OP-31). ``tests/parity/test_kernels.py`` checks the equality with STL.
 
 Every band-pass kernel is zero-sum by construction (its mean is subtracted after the crop), and
-the construction checks it, raising otherwise: the centring rule of step 2 relies on it (Part III,
-§20.11, rule 3).
+the construction checks it, raising otherwise: the centring rule of step 2 relies on it (reference,
+§10.7.11, rule 3).
 """
 
 from __future__ import annotations

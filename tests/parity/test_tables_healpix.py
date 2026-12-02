@@ -7,7 +7,8 @@ OP-46): the dense matrices at ``nside`` 4, and the responses to 3 random maps at
 16, on the full sky and on a disc that crosses the equator. The tables are applied here as T5.5
 will apply them (``gather_weighted``, then ``segment_sum`` for the decimation; the layout is in
 the docstring of ``_tables_healpix``), written in NumPy, and compared with the tolerances of
-Part II, §14.3. The tables equal healpix-analyse's as operators, not entry by entry (OP-92).
+transfer document, Part II, §14.3. The tables equal healpix-analyse's as operators, not entry by
+entry (OP-92).
 
 On the discs, STL's partial-sky rule (M-CONV-HEALPIX, OP-50) is set by interpolation weights at the
 level of rounding at a few stencil points of the edge; ESTEL applies the well-posed rule decided
