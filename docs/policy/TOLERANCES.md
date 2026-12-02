@@ -171,7 +171,7 @@ The maintainer decided on 2 December 2026 to calibrate the GPU rows before 1.0.0
 - **float32.** The row, 8e-5, equals the CPU's. `mean`, which needs 3e-4 on the CPU because of JAX (above), uses 0.019 on the GPU and stays on the row. `S2` is 9.4 times below the row and stays on it; `reference`, `var` and `standardization`, 13, 40 and 98 times below, get their own sub-tables.
 - No value exceeds its starting value: nothing is loosened.
 - CI has no GPU: these rows are read only by a run of the reference tests on a GPU.
-- **JAX on a GPU may need the rule again.** The JAX backend was not measured on a GPU, and its float32 errors on the CPU exceed some of these sub-tables: `var`, 2.1e-6 at a reference of 1.0 (above), would use about 1.04 of `[reference.float32.gpu.var]`. The first run of JAX on a GPU applies the rule again to the GPU rows ("Later").
+- **JAX on a GPU may need the rule again.** The JAX backend was not measured on a GPU. Its errors on the CPU (above) would use about 1.0 of `[reference.float32.gpu.var]` and 0.9 of `[reference.float32.gpu.standardization]`, against the 0.1 the rule aims at. In float64, the standardised mean of the turbulence maps, which both backends give on the CPU with an error of about 1.5e-14, would use about 4.9 of the GPU row; PyTorch on the GPU gives 1.2e-17, so it depends on the order in which XLA adds on a GPU. The first run of JAX on a GPU applies the rule again to the GPU rows ("Later").
 
 ## PyTorch against JAX
 
