@@ -60,14 +60,14 @@ The static plan (`STPlan`) is built in NumPy when an operator is constructed. Ma
 
 | Command | What |
 |---|---|
-| `make check` | the fast tier of tier 0, as CI runs it on a pull request: lint, types, layer checks, manifest, mirrors, maths IDs, bench reports, changelog, the tests not marked slow or serial (float64, and float32 for those marked `dtype`; JAX: those marked `jax_smoke`; `tests/tools/` only when tools change); about 20 s, budget 60 s |
+| `make check` | the fast tier of tier 0, as CI runs it on a pull request: lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, changelog, reference checksums, the tests not marked slow or serial (float64, and float32 for those marked `dtype`; JAX: those marked `jax_smoke`; `tests/tools/` only when tools change); about 20 s, budget 60 s |
 | `make check-full` | the full tier, as CI runs it on `main`, nightly and with the `full-ci` label: every test, both backends, float32 and float64 |
-| `make check-tools` | tier 0 without the test suites: every check tool of `make check`, bench reports and changelog included |
+| `make check-tools` | tier 0 without the test suites: the check tools of `make check` |
 | `make mirrors-fix` | regenerate `.github/copilot-instructions.md` after changing `AGENTS.md` |
 | `make test-spec` | spec parity against the oracle |
 | `make parity` | STL parity (step 1 only; needs the parity container) |
-| `make bench` | the benchmark of step 1, outside CI: ESTEL natively, checked against `main` (against the oracle: `BENCH_CHECK=oracle`); STL in the parity container on request (`BENCH_ENV=container`) (Part I, §6.3; `bench/README.md`) |
-| `make bench-reports` | regenerate `bench/RESULTS.md` from `bench/reports/` after adding or changing a report |
+| `make bench` | the benchmark of step 1, outside CI: ESTEL natively, checked against `origin/main` (run `git fetch origin` first; against the oracle: `BENCH_CHECK=oracle`); STL and ESTEL in the parity container on request (`BENCH_ENV=container`, after `make parity-image`) (Part I, §6.3; `bench/README.md`) |
+| `make bench-reports` | regenerate `bench/RESULTS.md`, and every copy of its block of current performance, from `bench/reports/` after adding or changing a report |
 
 When every changed file is in the no-test scope (`docs/`, `.github/`, `changes/`; `.gitignore`, `LICENSE`, `NOTICE` and `README.md` at the root; every `AGENTS.md` and `CLAUDE.md`; none read by a test), that is when `python tools/ci_scope.py --base origin/main` prints `tests=false`, run `make check-tools` instead of `make check` before opening the PR. CI does the same.
 
