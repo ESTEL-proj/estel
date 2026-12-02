@@ -21,16 +21,19 @@ file. Lines inside fenced code blocks are neither headings nor counters lines.
     python tools/check_changelog.py --release 1.0.0 --notes-out notes.md          # on a tag v1.0.0
     python tools/check_changelog.py --release 1.0.0rc1 --lenient       # on a rehearsal by hand
 
-**Check mode.** Every level-2 heading is an entry heading with a valid date; no version has two
-entries; every counters line (a line starting ``Reference counters:``) is well formed, one per
-entry at most; and the entry of ``project.version`` (``pyproject.toml``), if there is one, has
-the counters of ``src/estel/_reference.py``. A missing ``CHANGELOG.md`` passes, saying so.
+**Check mode** checks the form only: every level-2 heading is an entry heading with a valid
+date; no version has two entries; every counters line (a line starting ``Reference counters:``)
+is well formed, one per entry at most. It never compares the counters with
+``src/estel/_reference.py``: a pull request that bumps a counter after a release leaves the
+released entry as it is. A missing ``CHANGELOG.md`` passes, saying so.
 
-**Release mode** (``--release VERSION``): the checks above, and the entry of VERSION exists, with
-the counters of ``src/estel/_reference.py``. The tool then prints the entry's text, and writes it
-to ``--notes-out`` if given. With ``--lenient`` (the rehearsal, which creates no release) the
-problems of the entry are warnings, and a pre-release with no entry of its own (``1.0.0rc1``)
-shows the entry of its release (``1.0.0``); the errors of check mode still fail.
+**Release mode** (``--release VERSION``): the checks of form, and the entry of VERSION exists,
+with the counters of ``src/estel/_reference.py``. This is the guarantee: the release workflow
+runs it on the tag, before the draft release and before PyPI, and the release PR can run it by
+hand. The tool then prints the entry's text, and writes it to ``--notes-out`` if given. With
+``--lenient`` (the rehearsal, which creates no release) the problems of the entry are warnings,
+and a pre-release with no entry of its own (``1.0.0rc1``) shows the entry of its release
+(``1.0.0``); the errors of form still fail.
 
 Standard library only: the release workflow runs it with the runner's ``python3``, before uv is
 set up. It never imports estel: it reads the counters as ``tools/version_impact.py`` does.
@@ -41,7 +44,6 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-import tomllib
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -197,13 +199,6 @@ def counters_problem(entry: Entry | None, version: str, reference: dict[str, int
     return None
 
 
-def _project_version(root: Path) -> tuple[str, list[str]]:
-    try:
-        return str(tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]), []
-    except (OSError, tomllib.TOMLDecodeError, KeyError) as error:
-        return "", [f"pyproject.toml has no readable project.version ({error!r}). Restore it."]
-
-
 def _reference(root: Path) -> tuple[dict[str, int], list[str]]:
     path = root / COUNTERS_FILE
     if not path.exists():
@@ -212,22 +207,17 @@ def _reference(root: Path) -> tuple[dict[str, int], list[str]]:
 
 
 def check(root: Path, release: str | None = None, *, lenient: bool = False) -> Report:
-    """Check ``root/CHANGELOG.md``; with ``release``, find the notes of that version too."""
+    """Check the form of ``root/CHANGELOG.md``; with ``release``, the entry of that version too."""
     path = root / CHANGELOG
-    entries, errors = parse(path.read_text(encoding="utf-8") if path.exists() else "")
-    report = Report(entries, errors)
-    version, problems = _project_version(root)
-    reference, reference_problems = _reference(root)
-    report.errors += problems + reference_problems
-    if reference_problems:
-        return report
-    first = {entry.version: entry for entry in reversed(entries)}
-    if version in first:
-        problem = counters_problem(first[version], version, reference)
-        report.errors += [problem] if problem else []
+    report = Report(*parse(path.read_text(encoding="utf-8") if path.exists() else ""))
     if release is None:
-        return report
+        return report  # the form only: the counters are compared on a release
 
+    reference, problems = _reference(root)
+    if problems:
+        report.errors += problems
+        return report
+    first = {entry.version: entry for entry in reversed(report.entries)}
     entry = first.get(release)
     base = RELEASE_RE.match(release)
     if entry is None and lenient and base and base[0] != release and base[0] in first:
@@ -237,7 +227,7 @@ def check(root: Path, release: str | None = None, *, lenient: bool = False) -> R
             f"tag v{base[0]} would publish."
         )
     problem = counters_problem(entry, entry.version if entry else release, reference)
-    if problem is not None and problem not in report.errors:
+    if problem is not None:
         (report.warnings if lenient else report.errors).append(problem)
     if entry is not None and (lenient or problem is None):
         report.notes = entry

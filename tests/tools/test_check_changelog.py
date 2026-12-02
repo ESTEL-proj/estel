@@ -16,10 +16,9 @@ ENTRY = f"## ESTEL 1.0.0 (2026-12-15)\n\n{NOTES}"
 OLDER = "\n## ESTEL 0.9.0 (2026-06-01)\n\nNo counters line.\n\n```\n## in a fence\n```\n"
 
 
-def repo(root: Path, entries: str | None, version: str = "1.0.0") -> Path:
-    """A fake repository at ``version``, with the counters 1 and 0 and the ``entries``."""
+def repo(root: Path, entries: str | None) -> Path:
+    """A fake repository with the counters 1 and 0 and the ``entries``."""
     files = {
-        "pyproject.toml": f'[project]\nversion = "{version}"\n',
         "src/estel/_reference.py": "STATISTICS_REFERENCE = 1\nSYNTHESIS_REFERENCE = 0\n",
     }
     if entries is not None:
@@ -48,14 +47,10 @@ def test_heading_is_the_towncrier_title() -> None:
     [
         pytest.param(None, 0, "OK, no CHANGELOG.md yet", id="no-changelog"),
         pytest.param(ENTRY + OLDER, 0, "well formed (2 entries)", id="match"),
+        # The form only: a counter bumped after a release leaves its entry as it is.
         pytest.param(
-            ENTRY.replace("statistics 1", "statistics 0"),
-            1,
-            "CHANGELOG.md:5: the entry of 1.0.0 says `Reference counters: statistics 0, "
-            "synthesis 0`, but src/estel/_reference.py has STATISTICS_REFERENCE = 1",
-            id="mismatch",
+            ENTRY.replace("statistics 1", "statistics 0"), 0, "(1 entry)", id="counters-differ"
         ),
-        pytest.param(OLDER.replace("0.9.0", "1.0.0"), 1, "has no counters line", id="missing"),
         pytest.param(
             ENTRY.replace("statistics 1,", "statistics 1;"), 1, "not a counters line", id="form"
         ),
@@ -91,7 +86,13 @@ def test_release_writes_the_notes(tmp_path: Path, capsys: pytest.CaptureFixture[
     ("entries", "message"),
     [
         pytest.param(OLDER, "CHANGELOG.md has no entry for 1.0.0.", id="no-entry"),
-        pytest.param(ENTRY.replace("synthesis 0", "synthesis 1"), "but src/estel", id="mismatch"),
+        pytest.param(
+            ENTRY.replace("statistics 1", "statistics 0"),
+            "CHANGELOG.md:5: the entry of 1.0.0 says `Reference counters: statistics 0, "
+            "synthesis 0`, but src/estel/_reference.py has STATISTICS_REFERENCE = 1",
+            id="mismatch",
+        ),
+        pytest.param(OLDER.replace("0.9.0", "1.0.0"), "has no counters line", id="no-line"),
     ],
 )
 def test_release_fails_before_publishing(
@@ -106,7 +107,7 @@ def test_release_fails_before_publishing(
 
 def test_lenient_rehearsal(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """A rehearsal of 1.0.0rc1 shows the notes of 1.0.0, and warns about their counters."""
-    root = repo(tmp_path, ENTRY.replace("statistics 1", "statistics 0"), version="1.0.0rc1")
+    root = repo(tmp_path, ENTRY.replace("statistics 1", "statistics 0"))
     assert main(["--root", str(root), "--release", "1.0.0rc1", "--lenient"]) == 0
     out, err = capsys.readouterr()
     assert "no entry for 1.0.0rc1: these are the notes of 1.0.0" in out

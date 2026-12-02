@@ -146,9 +146,9 @@ register-check:
 register:
 	$(RUN) python tools/register.py --write
 
-# CHANGELOG.md, the source of the release notes (.github/workflows/release.yml): every entry well
-# formed, and the entry of project.version, if there is one, with the reference counters of
-# src/estel/_reference.py. On a tag, the release workflow runs it with --release <version>.
+# CHANGELOG.md, the source of the release notes (.github/workflows/release.yml): the form of every
+# entry, never its counters. On a tag, the release workflow runs it with --release <version>, which
+# also compares the entry's counters with src/estel/_reference.py.
 changelog:
 	$(RUN) python tools/check_changelog.py
 
