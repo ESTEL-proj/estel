@@ -254,12 +254,20 @@ def test_a_non_finite_stl_gradient_is_reported(
 ) -> None:
     """Where STL's gradient has a non-finite value, as on the default path through its
     store_ref reference (P2B-11), the comparison of the gradient is marked impossible and the
-    report names the case and the count; with a finite gradient it is compared, unreported."""
+    report names the case and the count; with a finite gradient it is compared, unreported.
+    ESTEL's own gradient, non-finite, fails the check against the oracle, which has none."""
     monkeypatch.setattr(_config, "_dtype", "float32")
-    arrays = _measured(Case(**{**asdict(TINY), "mask_seed": None, "mask_holes": ()}), tmp_path)
+    case = Case(**{**asdict(TINY), "mask_seed": None, "mask_holes": ()})
+    arrays = _measured(case, tmp_path)
     gradient = arrays["gradient"].copy()
     gradient.reshape(-1)[:not_finite] = np.nan
     stl = {**arrays, "gradient": gradient}
+    oracle = _oracle(case, tmp_path)
+    if not_finite:
+        with pytest.raises(BenchError, match=f"is not finite at {not_finite} of 1024 pixels"):
+            check_against_oracle(case, stl, oracle, "float32")
+    else:
+        check_against_oracle(case, stl, oracle, "float32")
     check = check_against_stl("tiny", arrays, stl, "float32")
     assert (check["stl_gradient_not_finite"], check["stl_gradient_pixels"]) == (not_finite, 1024)
     assert check["estel_gradient_not_finite"] == 0
@@ -452,6 +460,11 @@ def test_a_run_that_nothing_checks_is_refused(
     assert unchecked_cases([loaded], environments, None, "oracle") == []
     on_container = [] if not loaded.estel_only else ["c"]
     assert unchecked_cases([loaded], ["container", "native"], None, "main") == on_container
+    # A commit that can run the case (here one with STOperatorTensorProd) checks it.
+    source = tmp_path / "src"
+    (source / "estel").mkdir(parents=True)
+    (source / "estel" / "__init__.py").write_text("STOperatorTensorProd")
+    assert unchecked_cases([loaded], ["native"], source, "main") == []
 
 
 def test_comparison_of_two_commits_gives_the_ratios_of_each_round() -> None:

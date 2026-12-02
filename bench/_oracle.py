@@ -174,7 +174,8 @@ def compare(
     if not valid.any():
         return None
     got, want = actual[valid], expected[valid]
-    largest = float(np.abs(want).max()) if scale is None else scale
+    # 1.0 where the array is zero, as the tests that read [rounding] scale their atol.
+    largest = (float(np.abs(want).max()) if scale is None else scale) or 1.0
     error = np.abs(got.astype(np.complex128) - want)
     allowed = atol * largest + rtol * np.abs(want)
     share = error / np.maximum(allowed, 1e-300)
