@@ -1,0 +1,1 @@
+The pull-request policy: from 1.0.0, a patch or a minor merges automatically only if it touches no protected path; a maintainer merges any change to a protected path until the repository enforces a code owner's approval (W11), at the request of the maintainer (Pablo Richard, 2 December 2026). No code, public name or reference value changes.
