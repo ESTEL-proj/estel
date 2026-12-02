@@ -2,6 +2,8 @@
 
 <!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
 
+**Status: archived at 1.0.0.** The transfer document is superseded by the ESTEL reference, [`docs/reference/`](../reference/README.md), which is, with [`docs/maths.md`](../maths.md), the specification of ESTEL. It stays here, frozen, as the record of step 1; [MAPPING.md](../reference/MAPPING.md) gives, for each of its headings, the section of the reference it moved to.
+
 Nov 6, 2026 · @Erwan Allys
 
 **ESTEL — Estel is a Scattering Transform Exquisite Library**. The successor of STL.

@@ -1,4 +1,4 @@
-"""Invariances of the scattering statistics (Part I, §5.1; task T2.8, issue #20; maths.md M-MOM,
+"""Invariances of the scattering statistics (reference, §5.1; task T2.8, issue #20; maths.md M-MOM,
 M-S1 to M-S4, M-NORM, M-CHAN, M-WAV-1D).
 
 What the statistics of 1D and 2D data must satisfy whatever the field, with ``pbc`` on and
@@ -18,17 +18,17 @@ off, through ``STOperator.apply`` and through ``estel.functional.scattering``:
   conjugate (M-CHAN);
 - **all-valid mask**: a mask without missing values gives the statistics of no mask.
 
-Left out, where STL's definitions make the property approximate (Part I, §5.1): the scaling of
+Left out, where STL's definitions make the property approximate (reference, §5.1): the scaling of
 the cross S1, whose ε breaks it by about 1e-8 (OP-16), and the constant shift of 2D data with a
 mask, where the 2D smoothing kernel, which sums to 1.00000004, leaves about 1e-9 per unit of the
-constant (OP-59). Rotations come with the joint design of the filters (Part III, §20.10; OP-58),
+constant (OP-59). Rotations come with the joint design of the filters (reference, §10.7.10; OP-58),
 translation is not tested in 1.0.0 (LF25), and the tensor-product invariances come with P3.
 
 Everything else holds to rounding (relative errors from 1e-17 to 1e-14, measured), so the two
-sides are compared in float64 with ``assert_parity`` and the float64 tolerances of Part II, §14.3
-(rtol 1e-10, atol = 0.1 x rtol x max|expected|; for ``mean``, whose theoretical value may be
-zero, atol = 0.1 x rtol x the standard deviation of the data). The helper's messages name STL as
-the expected side: here it is the transformed statistics of the original field.
+sides are compared in float64 with ``assert_parity`` and the float64 tolerances of transfer
+document, Part II, §14.3 (rtol 1e-10, atol = 0.1 x rtol x max|expected|; for ``mean``, whose
+theoretical value may be zero, atol = 0.1 x rtol x the standard deviation of the data). The helper's
+messages name STL as the expected side: here it is the transformed statistics of the original field.
 
 The fast tier runs one case per property, at J = 2 (``_cases``).
 
@@ -57,7 +57,8 @@ Statistics = dict[str, NDArray[Any]]
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 SCATTERING = ("S1", "S2", "S3", "S4")
 ORIENTATION_AXES = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
-"""The number of orientation axes of each family: its last axes (Part II, §12.7)."""
+"""The number of orientation axes of each family: its last axes (transfer document, Part II,
+§12.7)."""
 GEOMETRIES: dict[int, type[Data]] = {1: Data1D, 2: Data2D}
 SIZES = {1: 64, 2: 32}
 """Pixels per axis: the smallest sizes at which the masked, non-periodic cases keep valid pixels
@@ -163,8 +164,9 @@ def _statistics(
 def _assert_equal(
     actual: Statistics, expected: Statistics, scale: float, families: tuple[str, ...] = FAMILIES
 ) -> None:
-    """``actual`` equals ``expected`` for ``families``, within the float64 tolerances of Part II,
-    §14.3; ``scale`` is the standard deviation of the data, the scale of ``mean``."""
+    """``actual`` equals ``expected`` for ``families``, within the float64 tolerances of transfer
+    document, Part II, §14.3; ``scale`` is the standard deviation of the data, the scale of
+    ``mean``."""
     for family in families:
         assert np.isfinite(expected[family]).any(), family
         assert_parity(actual[family], expected[family], scale=scale if family == "mean" else None)

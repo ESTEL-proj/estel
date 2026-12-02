@@ -1,8 +1,8 @@
 # Benchmark of step 1
 
 A few clear cases at a realistic size, run **outside CI**, that judge each optimisation of step 1
-(T2.12 to T2.15) before and after (Part I, §3.1, rule 8 and §6.3 of
-[`docs/transfer/part1.md`](../docs/transfer/part1.md#63-benchmarks); Part II, §15.2, task T2.11).
+(T2.12 to T2.15) before and after (reference, §3.1, rule 8 and
+[§6.3](../docs/reference/06_ci.md#63-benchmarks); transfer document, Part II, §15.2, task T2.11).
 A reorganisation belongs to step 1 only if every value stays within the parity tolerance with STL
 and this benchmark shows its gain.
 
@@ -28,7 +28,7 @@ standardisation on, applied with `norm="self"`; STL runs the same, with `compute
 `standardize=True` and `norm="store_ref"`. The case names the estimator of its spectrum
 (`spectrum_method`, here `pbc_mask`), and each run stops if its library chooses another, so
 that a change of the automatic choice cannot change silently what is timed. The checks against
-STL and against `main` compare the spectrum twice: `PS`, as the statistics hold it, and
+STL, `main` and the oracle compare the spectrum twice: `PS`, as the statistics hold it, and
 `PS_raw`, the spectrum of the standardised field without normalisation, computed after the
 timed calls (ESTEL's `apply(norm="none")`, STL's `apply(norm="vanilla", standardize=True)`).
 `PS_raw` is the one that checks its values: with one channel, `norm="self"` divides the spectrum
@@ -63,7 +63,7 @@ measured.
 
 The fields are seeded: the exponential of a Gaussian field with a power-law spectrum
 ([`_cases.py`](_cases.py)), over every axis for a tensor product. On HEALPix, with no
-spherical-harmonic transform and no healpy (test-only, Part I, §1.5): a Gaussian white noise
+spherical-harmonic transform and no healpy (test-only, reference, §1.5): a Gaussian white noise
 averaged three times over the pixels whose centres lie within two pixel sizes of each pixel
 centre, standardised, then exponentiated; the pixel centres come from `estel`, imported only when
 the inputs are written, natively. The process that runs the benchmark writes the inputs of a case once,
@@ -97,11 +97,13 @@ computes in the dtype of its input, float32 here, and stores S1 to S4 in complex
 
 ## Environments
 
-- **`container`**: the parity container ([`tools/stl_parity/`](../tools/stl_parity/README.md),
-  STL `master`) with ESTEL installed in the same Python environment ([`Dockerfile`](Dockerfile)):
-  STL and ESTEL on the same interpreter, NumPy and PyTorch, so that their times compare.
-  `make bench` rebuilds this image from the working tree before each run.
-- **`native`**: ESTEL on this machine, in the environment of `uv.lock`. Each case is measured
+- **`container`**, on request (`BENCH_ENV=container`): the parity container
+  ([`tools/stl_parity/`](../tools/stl_parity/README.md), STL `master`) with ESTEL installed in the
+  same Python environment ([`Dockerfile`](Dockerfile)): STL and ESTEL on the same interpreter,
+  NumPy and PyTorch, so that their times compare. `make bench BENCH_ENV=container` rebuilds this
+  image from the working tree before each run.
+- **`native`**, the default: ESTEL on this machine, in the environment of `uv.lock`, with no
+  Docker. Each case is measured
   twice here, one after the other: the ESTEL of `main` (`estel (main)` in the table), then the
   working tree. `main` is `origin/main` (`--main REF` names another commit): its `src/` is
   exported once to `bench/results/.work/`, with no checkout, and the same worker imports it. Run
@@ -112,15 +114,70 @@ compare STL with ESTEL, not with the native run, and the results say so (`emulat
 
 ## Correctness
 
-Every ESTEL run is compared with STL's statistics on the same inputs (Part I, §6.3): each family
-in STL's full-grid shape and the flat vector, same shape, NaN at the same positions, values within
-the float32 tolerances of Part II, §14.3 (`assert_parity` of
-[`tests/parity/_compare.py`](../tests/parity/_compare.py)). `make bench` fails otherwise, and
-writes no result: no gain can come from a wrong computation.
+No gain can come from a wrong computation: every ESTEL run of the working tree is checked before
+its times are kept, its statistics against `main` or the oracle and its gradient against `main`'s
+or, against the oracle, for finiteness, and `make bench` fails otherwise, and writes no result. It
+also refuses, before measuring anything, a native run that nothing would check: with `--main ""`,
+or a commit that cannot run the case, and without `BENCH_CHECK=oracle` or, for a 2D case, the
+container beside it.
 
-The gradient of the loss is compared with STL's too. §14.3 sets no float32 tolerance for it, so
-the largest difference, relative to STL's largest gradient, is recorded with each run
-(`gradient_relative_error`) and not enforced. STL's operator is built with
+Each run is checked against `main` when the change alters no statistic, and otherwise against the
+oracle (decision of the maintainer, 2 December 2026).
+
+**Against `main`, by default** (`BENCH_CHECK=main`), for an optimisation that changes no value.
+The native run is compared with the ESTEL of `main`, measured just before it on the same inputs
+(transfer document, Part II, §15.2, T2.12 to T2.15): each family in its full-grid shape and the flat
+vector, same shape, NaN at the same positions, values within the float32 parity tolerances of
+transfer document, Part II, §14.3 (`assert_parity` of
+[`tests/parity/_compare.py`](../tests/parity/_compare.py)); and the gradient of the loss within
+max |g − g_main| ≤ 1e-4 × max |g_main|, every value finite. An optimisation of step 1 changes
+no value beyond the parity tolerance (reference, §3.1, rule 8), and until the 2D syntheses exist
+(T6.1) this comparison is what validates its gradients. `main` itself is checked by CI, whose
+reference tests compare it with the oracle. The measured differences are printed, each relative to
+the largest value of `main`, and recorded with the run (`check_main`).
+
+**Against the oracle, in place of `main`** (`BENCH_CHECK=oracle`), for a change that alters
+values: it updates `docs/maths.md` and the oracle `estel._spec` in the same pull request
+(AGENTS.md, rule 4), and differs from `main` by design. The oracle computes the statistics of the
+same inputs in float64, as it computes the reference values (`raw_statistics` of
+[`tools/make_reference.py`](../tools/make_reference.py)), and each ESTEL run of the working tree
+is compared with them on normalised coefficients ([`_oracle.py`](_oracle.py)), as the reference
+tests compare ([`tests/reference/_compare.py`](../tests/reference/_compare.py)): both divided by
+the reference of M-NORM of the oracle's statistics, same shape, NaN at the same positions, and
+|actual − expected| ≤ atol × max |expected| + rtol |expected| with the row `[rounding.<dtype>]`
+of [`tests/tolerances.toml`](../tests/tolerances.toml), `mean`'s atol relative to the largest
+value it averages (the field, standardised on the default path). These are the rows of the tests
+against a float64 computation on inputs other than the reference ones
+([`docs/agents/testing.md`](../docs/agents/testing.md), "Tolerances"; the operators against the
+oracle in `tests/scattering/test_operator.py`): the rows `[reference.*]` are calibrated on the
+reference inputs alone. On the default path the statistics, normalised by ESTEL itself, and
+their flat vector are compared as they are, and `PS_raw` is divided by the oracle's reference;
+the other cases compute no normalisation, and their flat vector, whose coefficients are not
+normalised, is not compared with the oracle. The oracle has no gradient: the gradient of the
+loss must be finite at every pixel, which does not depend on `main`, and fails the run
+otherwise. `main` is still measured, and its differences from the working tree, statistics and
+gradient, are printed and recorded (`check_main`, with `enforced` false and the arrays beyond the
+tolerances in `beyond_tolerance`), but `make bench` does not fail on them: they are the only
+information on the gradient's values in this mode, for the pull request to explain. The same
+holds for STL's statistics, where they exist. The largest share of each tolerance used (1 is the
+tolerance) is printed, and recorded with the run (`check_oracle`) with the time of the oracle,
+which runs once per case, in the process of `make bench`, before the measured ones. On an Apple
+M1 Pro, on battery and in Low Power Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on
+`tensor-prod-2d1d-64` and 26.5 s on `healpix-masked-64`.
+
+**Against STL, where its statistics exist** (reference, §6.3; step 1 only: STL parity retires at
+1.0.0). A container run measures STL beside ESTEL and compares every ESTEL run with it: each
+family in STL's full-grid shape and the flat vector, same shape, NaN at the same positions, values
+within the float32 tolerances of transfer document, Part II, §14.3, as against `main`. STL's results
+stay in `bench/results/.work/` (ignored by git), and a later native run on inputs with the same
+digest is compared with them too. Without them it is not, and its results say so (`check`): their
+absence is no error. With `BENCH_CHECK=oracle` the comparison is recorded, not enforced (`enforced`,
+`beyond_tolerance`), as against `main`. Tensor products and HEALPix are measured on ESTEL only
+(see the cases).
+
+The gradient of the loss is compared with STL's too. Transfer document, Part II, §14.3 sets no
+float32 tolerance for it, so the largest difference, relative to STL's largest gradient, is
+recorded with each run (`gradient_relative_error`) and not enforced. STL's operator is built with
 `replace_nan_value=None`, as STL's syntheses build it: with its default, NaN, the coarse pixels
 declared invalid hold NaN values, and its gradient on `planar-masked` is NaN at every valid pixel
 although its statistics are finite (`docs/maths.md`, OP-60). With `None` its statistics are the
@@ -136,25 +193,10 @@ line per case, with the count of non-finite values of ESTEL's gradient beside ST
 (`estel_gradient_not_finite`, recorded with every check); nothing is compared on the other
 pixels.
 
-STL's results stay in `bench/results/.work/` (ignored by git), so that a later native run is
-checked without the container. They are used only for inputs with the same digest.
-
-The native run is compared with `main` too, on the same inputs (Part II, §15.2, T2.12 to T2.15):
-the statistics within the same float32 tolerances, and the gradient of the loss within
-max |g − g_main| ≤ 1e-4 × max |g_main|, every value finite. `make bench` fails otherwise: an
-optimisation of step 1 changes no value beyond the parity tolerance (Part I, §3.1, rule 8), and
-until the 2D syntheses exist (T6.1) this comparison is what validates its gradients. The
-measured differences are printed, each relative to the largest value of `main`, and recorded
-with the run (`check_main`).
-
 ## Commands
 
-From the repository root. The container needs Docker (`CONTAINER=podman` works too) and the
-parity image:
-
-```bash
-make parity-image
-```
+From the repository root, natively: no Docker and no STL. Run `git fetch origin` first, since the
+working tree is compared with `origin/main`:
 
 ```bash
 make bench
@@ -165,14 +207,26 @@ working tree alternate (main, branch, main, branch), and commit the results. On 
 machine the times vary by about 15 % from one run to the next: a gain in time is one above about
 20 %.
 
-One case, or one environment:
+One case:
 
 ```bash
 make bench BENCH_CASE=planar-periodic
 ```
 
+A change that alters values, checked against the oracle instead of `main`, whose differences are
+printed and recorded without failing the run:
+
 ```bash
-make bench BENCH_ENV=native
+make bench BENCH_CHECK=oracle
+```
+
+STL beside ESTEL, in the parity container: it needs Docker (`CONTAINER=podman` works too) and
+the parity image. `BENCH_ENV="container native"` runs both environments in turn, and the native
+run is then compared with the STL statistics the container run stored:
+
+```bash
+make parity-image
+make bench BENCH_ENV=container
 ```
 
 Other options go through `BENCH_ARGS` (`uv run python -m bench --help`): `--backend jax` runs
@@ -199,10 +253,11 @@ the build, of the forward time, of the time with the gradient, of the memory of 
 it prints their median and their range over the rounds, with the measures whose ratio is below 1
 in every round and those above 1.05 in some round (the times of the forward pass and of the
 gradient, and the memory of the computation: the build is printed, not read by this criterion,
-since on 2D cases it takes milliseconds and its ratios are noise). Every run is checked
-against STL's statistics, and B against the statistics and the gradient of A, as above. The
-results go to `results/<date>-<machine>-compare.json`. It needs STL's statistics of a container
-run on the same inputs, and no container itself.
+since on 2D cases it takes milliseconds and its ratios are noise). B is checked against the
+statistics and the gradient of A, as against `main` above, or, with `BENCH_CHECK=oracle`,
+against the oracle, its differences with A recorded without failing; every run is compared with
+STL's statistics where a container run stored them for the same inputs. The results go to
+`results/<date>-<machine>-compare.json`. It needs no container.
 
 Run it once with A = B to see the noise floor of the comparison on the machine: a ratio inside
 that range shows nothing.
@@ -212,7 +267,7 @@ environment (CPU model and cores, memory, OS, Python and library versions, image
 commit, the settings, the cases, and every run. `<machine>` comes from the CPU model
 (`--machine` names it otherwise); a result is never overwritten, a second one on the same day
 takes the suffix `-2`. Commit the results of a run made on a clean tree, with the pull request of
-the optimisation they judge, before and after.
+the optimisation they judge, before and after, and its report (section "Reports" below).
 
 On macOS the results record the power source and Low Power Mode (`power`), and `make bench` warns
 when the machine is on battery or in Low Power Mode: such times are slower by a factor of about
@@ -221,9 +276,51 @@ two and do not compare with the others.
 If a case does not fit in memory, or a process runs for more than 45 minutes, `make bench` stops:
 report what was measured on the task's issue, so that the maintainer resizes the case.
 
+## Reports
+
+Each optimisation, kept or not, writes its results in a report of its own,
+`bench/reports/<ID>.md`, named after its card of the register (`docs/register/<ID>.md`): a
+report whose name is a register identifier is that card's report, and the card links to it. The
+view [`RESULTS.md`](RESULTS.md) lists every report and shows the current performance;
+`tools/bench_reports.py` generates it from the reports. Before these reports, the results
+entered the table of Part III, §19.14 of the transfer document, archived at 1.0.0; the report
+[`step1.md`](reports/step1.md) sums it up.
+
+A report starts with a front matter in TOML between two lines `+++`, as a card of the register
+does:
+
+- **`id`**: the name of the file: the card's identifier (`LF36`), or, for a report without a
+  card, a name that is not a register identifier (`step1`).
+- **`title`**: at most 8 words.
+- **`pr`**: the number of the pull request of the optimisation; 0 until it has one.
+- **`date`**: the date the report is accepted, a TOML date, unquoted (`date = 2026-12-02`).
+  It orders the reports, and the most recently accepted `baseline` or `kept` report gives the
+  block of current performance.
+- **`machine`**: the machine of its runs, as `make bench` names it (`machine` in the results,
+  for example `apple-m3`).
+- **`verdict`**: `baseline` (a measure of the current state, such as that of a release), `kept`,
+  `no gain`, `deferred`, or `history` (a summary written after the fact, such as `step1.md`).
+- **`results`**: the files of `bench/results/` that back the report, from the repository root.
+- **`current`**: required for a report whose verdict is `baseline` or `kept`, which supersedes
+  the current figures: the one native run of `make bench`, made on a clean tree and listed in
+  `results`, that gives the figures of the current performance once the report is accepted.
+  `""` for every other verdict, `history` included: those change nothing there.
+
+Then free text: what was tried, how it was measured (the cases, the rounds, the noise floor of
+`main` against `main`), the ratios, and the decision.
+
+After adding or changing a report, run `make bench-reports` and commit the view with the report
+and its results; `make check` fails when a report is invalid or a copy is out of date. The
+current performance comes from the `current` run of the most recently accepted report (by
+`date`) whose verdict is `baseline` or `kept`; until the baseline of 1.0.0 there is none. It is
+one block, written the same into `RESULTS.md` and into every other Markdown file of the
+repository that holds its two marker lines, the HTML comments `current-performance:begin` and
+`current-performance:end` (the exact lines are in `RESULTS.md`): the root `README.md` and the
+reference document of ESTEL will hold it from 1.0.0. Edit around the block, never inside it.
+
 ## Tests
 
 `tests/bench/` runs the harness on tiny cases (32 × 32, J = 2; a tensor product; a HEALPix
 sky at `nside` 4) in the fast tier, so that it cannot rot. The real cases never run in CI, and there is no GitHub workflow for the benchmark.
 `bench/thresholds.toml` (protected) does not exist yet: the thresholds are set with the benchmark
-of step 2a (LF62, `docs/transfer/part3.md`).
+of step 2a (LF62; reference, §6.3).

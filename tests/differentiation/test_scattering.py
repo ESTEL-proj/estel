@@ -1,6 +1,6 @@
 """The JVP and the Hessian-vector product of the scattering statistics through the L0
 primitives, and the derivative through the normalisation reference (task T2.7, issue #19;
-Part I, §3.2.2; maths.md M-NORM).
+reference, §3.2.2; maths.md M-NORM).
 
 These tests run on both backends, through ``Backend.jvp``, ``vjp``, ``hvp`` and
 ``value_and_grad``, which downstream code uses; ``test_torch.py`` and ``test_jax.py`` run each
@@ -58,7 +58,7 @@ def test_jvp_and_hvp_match_finite_differences(case: Case, backend: Backend) -> N
     of them, against central differences of the function and of its gradient.
 
     Slow: a Hessian-vector product and four more gradients through the whole loop (second
-    order), on every configuration (Part I, §5.4)."""
+    order), on every configuration (reference, §5.4)."""
     data, function = scattering_function(backend, case)
     function = backend.jit(function)  # on JAX, four times faster than op by op
     x = data.array
@@ -89,7 +89,7 @@ def test_jvp_and_hvp_match_finite_differences(case: Case, backend: Backend) -> N
 @pytest.mark.slow
 def test_jvp_and_hvp_through_reduce_and_to_vector(backend: Backend) -> None:
     """The reductions, the selection and ``to_vector`` are static linear maps on the compact
-    buffer (Part III, §19.6; task T2.15): their JVP and the Hessian-vector product of a linear
+    buffer (reference, §10.5.6; task T2.15): their JVP and the Hessian-vector product of a linear
     combination of their result, through the whole loop and the normalisation, against central
     differences.
 

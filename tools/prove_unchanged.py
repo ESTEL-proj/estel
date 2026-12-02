@@ -23,9 +23,9 @@ tree that runs them, so that the same script runs on both trees.
 Exit status (the verdict):
 
 * 0: every output bitwise equal, every dump equal;
-* 1: some outputs differ, all within the parity tolerance of Part II, §14.3 (rtol 1e-10 in
-  float64, 1e-5 in float32, atol = 0.1 x rtol x max|expected|): the task's pull request locates
-  the cause and states it;
+* 1: some outputs differ, all within the parity tolerance of transfer document, Part II, §14.3 (rtol
+  1e-10 in float64, 1e-5 in float32, atol = 0.1 x rtol x max|expected|): the task's pull request
+  locates the cause and states it;
 * 2: a difference beyond the tolerance, a dump that differs, an output on one side only, or a
   case that fails on one side only: the task stops, and the maintainer decides;
 * 3: the proof could not run (a git or environment error), or a case raised on both trees
@@ -72,12 +72,15 @@ TABLE = Path("tools/renamed_names.toml")
 
 BACKENDS = ("torch", "jax")
 DTYPES = ("float32", "float64")
-# Part II, §14.3: rtol by dtype; atol = 0.1 x rtol x max|expected|.
+# Transfer document, Part II, §14.3: rtol by dtype; atol = 0.1 x rtol x max|expected|.
 RTOL = {"float64": 1e-10, "float32": 1e-5}
 EQUAL, WITHIN, BEYOND, ERROR = 0, 1, 2, 3
 VERDICTS = {
     EQUAL: "every output bitwise equal",
-    WITHIN: "differences within the parity tolerance (Part II, §14.3): locate and state the cause",
+    WITHIN: (
+        "differences within the parity tolerance (transfer document, Part II, §14.3): locate and "
+        "state the cause"
+    ),
     BEYOND: "differences beyond the parity tolerance: stop, the maintainer decides",
     ERROR: "a case did not run on both trees: the proof is incomplete",
 }

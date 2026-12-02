@@ -1,5 +1,5 @@
-"""Cartesian data: ``DataCartesian``, ``Data1D`` and ``Data2D`` (Part I, §2.3.1; Part II, §12.4;
-maths.md M-DATA-1D, M-DATA-2D).
+"""Cartesian data: ``DataCartesian``, ``Data1D`` and ``Data2D`` (reference, §2.3.1; transfer
+document, Part II, §12.4; maths.md M-DATA-1D, M-DATA-2D).
 
 The two classes share everything but the number of spatial axes and the threshold τ of the
 masked downsampling (maths.md M-DOWN-MASK, OP-12): STL's 1D class inherits from its 2D class
@@ -26,7 +26,7 @@ from ._moments import _is_complex
 
 
 class DataCartesian(Data):
-    """The data of a regular Cartesian grid, the base of ``Data1D`` and ``Data2D`` (Part I,
+    """The data of a regular Cartesian grid, the base of ``Data1D`` and ``Data2D`` (reference,
     §2.3.1): internal, never built itself. It holds what the two share, the construction from an
     array of the grid, the geometry hooks of filtering, downsampling and border crop, and their
     forms along the axes of one block of a tensor product (``DataTensorProd``, maths.md
@@ -142,12 +142,12 @@ class DataCartesian(Data):
         owner: str,
     ) -> Any:
         """The Cartesian filtering along ``axes`` of ``x``, contiguous and increasing, the
-        ``cls.ndim`` axes of the geometry or of one block of a tensor product (Part II, §12.4):
-        padded and correlated along these axes only, every other axis carried through, none moved
-        (maths.md M-CONV; M-NOT-TENSORPROD, the block convolution ⋆_a).
+        ``cls.ndim`` axes of the geometry or of one block of a tensor product (transfer document,
+        Part II, §12.4): padded and correlated along these axes only, every other axis carried
+        through, none moved (maths.md M-CONV; M-NOT-TENSORPROD, the block convolution ⋆_a).
 
         A complex kernel on a real array is one real correlation, with the real and imaginary
-        kernels stacked; on a complex array, four (Part I, §3.1, rule 6; T3.5).
+        kernels stacked; on a complex array, four (reference, §3.1, rule 6; T3.5).
         The orientation axis, which the correlation inserts before ``axes[0]``, is read right after
         the batch axis, ``(Nb, L, Nc, ...)``, when the complex result is assembled: no further copy.
         """

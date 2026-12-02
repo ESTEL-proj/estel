@@ -48,10 +48,10 @@ GOOD = {
 }
 
 
-# Section 5 has no oracle by decision (Part IV, §22, "No oracle for the syntheses"): its IDs
-# need a test and no _spec function. The tool lists no single ID since M-PS-2D got its oracle
-# (issue #149), and no section since section 4 got its own (issue #165): the tests of these lists
-# give them one entry each, PENDING_ID and PENDING_SECTION, in the tool's own process.
+# Section 5 has no oracle by decision (transfer document, Part IV, §22, "No oracle for the
+# syntheses"): its IDs need a test and no _spec function. The tool lists no single ID since M-PS-2D
+# got its oracle (issue #149), and no section since section 4 got its own (issue #165): the tests of
+# these lists give them one entry each, PENDING_ID and PENDING_SECTION, in the tool's own process.
 PENDING = """### 1.9 Power spectrum — M-PS-2D
 """
 PENDING_ID = {"M-PS-2D": "T4.1"}

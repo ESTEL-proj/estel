@@ -17,12 +17,13 @@ built with the same parameters on the stored input, ``standardize`` as STL's, an
 with ``norm="none"`` (STL's ``vanilla``),
 and every family of the ``STStatistics`` it returns is compared with ``assert_parity``: same
 full-grid shape, NaN at the same positions (structural, channel pairs not computed, empty
-means), values within the tolerances of Part II, §14.3.
+means), values within the tolerances of transfer document, Part II, §14.3.
 
-The operator runs in the run's dtype: float64 is the parity check of §14.3 (rtol 1e-10), float32
-its secondary check (rtol 1e-5), both with atol = 0.1 x rtol x max|STL| (issue #66). ``mean``,
-whose theoretical value may be zero (standardised data), takes the standard deviation of the data
-as its scale instead: atol = 0.1 x rtol x sqrt(max(var)) (§14.3).
+The operator runs in the run's dtype: float64 is the parity check of transfer document, Part II,
+§14.3 (rtol 1e-10), float32 its secondary check (rtol 1e-5), both with atol = 0.1 x rtol x max|STL|
+(issue #66). ``mean``, whose theoretical value may be zero (standardised data), takes the standard
+deviation of the data as its scale instead: atol = 0.1 x rtol x sqrt(max(var)) (transfer document,
+Part II, §14.3).
 
 Slow: the configuration ``scattering_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
 tier only (``MARKS``).
@@ -48,13 +49,14 @@ CASES: dict[str, type[Data]] = {
     "scattering_rect_2d": Data2D,
 }
 CASES_T24 = ("scattering_2d", "scattering_1d")
-"""The fixtures of task T2.4, whose configurations cover the cells of §14.4 that T2.4 owns."""
+"""The fixtures of task T2.4, whose configurations cover the cells of transfer document, Part II,
+§14.4 that T2.4 owns."""
 FAMILIES = ("var", "S1", "S2", "S3", "S4")
 pytestmark = pytest.mark.maths(
     "M-MOM", "M-W1", "M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN", "M-MEAN", "M-WAV-2D", "M-DEF",
     "M-DOWN-MASK", "M-BORDER",
 )  # fmt: skip
-# Tiers (Part I, §5.4): the 64 x 64, J = 4 configuration is large, so slow; one representative
+# Tiers (reference, §5.4): the 64 x 64, J = 4 configuration is large, so slow; one representative
 # configuration per dimension also runs in float32, and the 2D one on JAX. The 2D periodic cases
 # of the parity tests share one xdist worker (``--dist loadgroup``), where JAX compiles their
 # operations once: they have the same shapes.
@@ -116,7 +118,7 @@ def test_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
     expected_kind = {"float32": ("float32", "complex64"), "float64": ("float64", "complex128")}
     real, complex_ = expected_kind[dtype]
     # mean has the units of the data and may be zero in theory (standardised data), so its scale
-    # is their standard deviation, sqrt(max(var)) (§14.3).
+    # is their standard deviation, sqrt(max(var)) (transfer document, Part II, §14.3).
     mean = np.asarray(values.full_grid("mean"))
     assert mean.dtype == np.dtype(real)
     scale = float(np.sqrt(np.max(fixture[f"{name}_var"])))

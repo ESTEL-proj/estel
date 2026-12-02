@@ -1,5 +1,5 @@
 """tools/check_reference_manifest.py: the checksums of the reference values, and a change of
-them against ``STATISTICS_REFERENCE`` (Part I, §5.3; task T8.1)."""
+them against ``STATISTICS_REFERENCE`` (reference, §5.3; task T8.1)."""
 
 from __future__ import annotations
 

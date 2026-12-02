@@ -1,5 +1,6 @@
-"""The wavelet operator of a tensor product, composed from those of its blocks (Part I, §2.3;
-Part II, §12.5; maths.md M-NOT-TENSORPROD, M-W1-TENSORPROD, M-DEF-TENSORPROD; task T3.1).
+"""The wavelet operator of a tensor product, composed from those of its blocks (reference, §2.3;
+transfer document, Part II, §12.5; maths.md M-NOT-TENSORPROD, M-W1-TENSORPROD, M-DEF-TENSORPROD;
+task T3.1).
 
 Internal, a :class:`~estel.wavelets._operator.WaveletOperator`, beside the
 :class:`~estel.wavelets._operator.WaveletOperatorSingleDomain` of 1D, 2D and HEALPix data. A tensor
@@ -266,8 +267,8 @@ def build_wavelet_filters_tensor_prod(
 
 
 class WaveletOperatorTensorProd(WaveletOperator):
-    """The wavelets of a tensor product, block by block: internal (Part II, §12.5), a
-    :class:`~estel.wavelets._operator.WaveletOperator` whose levels are multi-indices.
+    """The wavelets of a tensor product, block by block: internal (transfer document, Part II,
+    §12.5), a :class:`~estel.wavelets._operator.WaveletOperator` whose levels are multi-indices.
 
     ``WaveletOperatorTensorProd(data, J, L)`` builds the static part and, on the backend of
     ``data`` in the default dtype, the arrays.
@@ -323,7 +324,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
     ) -> WaveletOperatorTensorProd:
         """The operator of a static part and its arrays, bound to ``data``, a
         ``DataTensorProd`` with the static metadata ``plan`` was built from: its class checked
-        (the loop, in L2, knows the mother class only; Part I, §2.4), no other validation and no
+        (the loop, in L2, knows the mother class only; reference, §2.4), no other validation and no
         conversion, so that it works inside traced code. Without ``filters``, the static rules
         only."""
         if not isinstance(data, DataTensorProd):

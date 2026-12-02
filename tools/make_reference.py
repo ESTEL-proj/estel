@@ -1,5 +1,5 @@
 """Write the reference values of ESTEL, ``tests/reference/<case>.npz`` and their
-``MANIFEST.sha256`` (Part I, §5.1 to §5.3; Part II, §14.5; task T8.1).
+``MANIFEST.sha256`` (reference, §5.1 to §5.3 and Appendix B.5; task T8.1).
 
 A maintainer runs it, never an agent (``tests/reference/AGENTS.md``): the files it writes are
 protected, and a change of their values needs a bump of ``STATISTICS_REFERENCE``::
@@ -19,10 +19,10 @@ inputs of ``spectrum_2d`` are built with an FFT, whose last bits depend on the p
 must equal the fixture's within ``FFT_ROUNDING`` (``Case.fft_inputs``). The turbulence maps of
 ``statistics_default_2d`` come from a file of STL that ESTEL's repository does not hold: they are
 read from the parity fixture, checked against the SHA-256 the case records (``checked_field``).
-The inputs are stored with the values, since the parity fixtures retire after 1.0.0 (Part I,
+The inputs are stored with the values, since the parity fixtures retire after 1.0.0 (reference,
 §5.1). STL is never imported: a case imports it in ``run()`` only, never called here.
 
-**Values.** The oracle ``estel._spec`` computes every value, in float64, never ESTEL (Part I,
+**Values.** The oracle ``estel._spec`` computes every value, in float64, never ESTEL (reference,
 §4.2). Each configuration names the runs ESTEL's tests repeat (``RUNS``): ``raw``, the statistics
 without normalisation (``norm="none"``); ``self`` and ``ref``, normalised by the target's own
 reference and the second field by it (``norm="self"``, ``"ref"``); the five chains of reductions
@@ -522,6 +522,9 @@ CASES: dict[str, Case] = {
             "A_cross_matrix": "1.0 MB: a cross_matrix without diagonal on three channels "
             "(OP-30), which the Cartesian references keep (scattering_2d, scattering_1d, "
             "statistics_2d)",
+            # These two texts are stored in the parameters of tests/reference/
+            # scattering_tensor_prod.npz: they keep the citation the file holds, so that the
+            # generator still reproduces the file byte for byte.
             "single_2d": "a single block equals the Cartesian geometry of its block, which has "
             "its own references (Part I, §5.1, Invariances)",
             "single_1d": "a single block equals the Cartesian geometry of its block, which has "
@@ -604,10 +607,13 @@ def use_fixture_inputs(name: str, built: Built, fixtures: Path = FIXTURES) -> No
 # ---------------------------------------------------------------------- the oracle
 
 
-def _oracle(
+def raw_statistics(
     parameters: Mapping[str, Any], array: Array, mask: Array | None, matrix: Any
 ) -> Statistics:
-    """The statistics of ``array`` without normalisation, by the oracle of its geometry."""
+    """The statistics of ``array`` without normalisation (``norm="none"``, as the run ``raw``),
+    by the oracle of its geometry, with the parameters of a configuration, ``mask`` and
+    ``matrix`` as its ``cross_matrix``. The benchmark calls the oracle through it too
+    (``bench/_oracle.py``)."""
     p = parameters
     if p["geometry"] in NDIM:
         spectrum: dict[str, Any] = {}
@@ -705,21 +711,22 @@ def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Ar
         reference = reference_of(raw["spectrum_auto"])
     else:
         matrix = p["cross_matrix"]
-        target = _oracle(p, inputs["field"], mask, matrix)
+        target = raw_statistics(p, inputs["field"], mask, matrix)
         if p["geometry"] == "tensor_prod":
             p["scales"] = [int(j) for j in target["J"]]
         on_reference = target
         if not has_diagonal(matrix):
             # The auto statistics of every channel, for the reference alone (OP-30).
             eye = np.eye(inputs["field"].shape[1], dtype=bool)
-            on_reference = _oracle(p, inputs["field"], mask, eye)
+            on_reference = raw_statistics(p, inputs["field"], mask, eye)
         reference = reference_of(on_reference, p["ref_batch_mean"])
         second = None
         for run in names:
             if run in ("raw", "self"):
                 raw[run] = target
             elif run in ("raw_ref", "ref"):
-                second = _oracle(p, inputs["ref_field"], mask, matrix) if second is None else second
+                if second is None:
+                    second = raw_statistics(p, inputs["ref_field"], mask, matrix)
                 raw[run] = second
     runs = {run: normalize(stats, reference, p) for run, stats in raw.items()}
     out: dict[str, Array] = {}

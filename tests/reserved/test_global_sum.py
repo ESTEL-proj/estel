@@ -1,4 +1,4 @@
-"""The reserved MPI hook ``_global_sum`` (Part II, §9.4; Part III, §18.3; task T2.5, issue #17).
+"""The reserved MPI hook ``_global_sum`` (reference, §9.2, §10.4.3; task T2.5, issue #17).
 
 In 1.0.0 it is the identity. It sits between the weighted pixel sums of the means and their
 division, and the loop of single-domain data calls it once per level that has means, on the

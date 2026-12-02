@@ -1,9 +1,9 @@
 """The register of later features: one card per entry in ``docs/register/``, and its view.
 
-Each entry of the register of later features (Part III, §16) is a card, ``docs/register/<ID>.md``:
-a front matter in TOML between two lines ``+++``, then the text of the entry in Markdown. This
-tool reads the front matter only, never the text, and writes the view ``docs/register/README.md``,
-whose rules (the paragraphs of ``RULES``) are written here.
+Each entry of the register of later features (reference, §10.1) is a card,
+``docs/register/<ID>.md``: a front matter in TOML between two lines ``+++``, then the text of the
+entry in Markdown. This tool reads the front matter only, never the text, and writes the view
+``docs/register/README.md``, whose rules (the paragraphs of ``RULES``) are written here.
 
     python tools/register.py --write    # regenerate docs/register/README.md (make register)
     python tools/register.py --check    # fail if a card is invalid or the view is out of date
@@ -22,6 +22,7 @@ and the tool never imports estel.
 from __future__ import annotations
 
 import argparse
+import datetime
 import re
 import sys
 import tomllib
@@ -102,19 +103,25 @@ def id_key(ident: str) -> tuple[str, int]:
 
 
 def _has_type(value: object, kind: type) -> bool:
+    """Whether a value of a front matter has its type; also used by tools/bench_reports.py."""
     if kind is list:
         return isinstance(value, list) and all(isinstance(item, str) for item in value)
     if kind is int:
         return isinstance(value, int) and not isinstance(value, bool)
+    if kind is datetime.date:
+        return isinstance(value, datetime.date) and not isinstance(value, datetime.datetime)
     return isinstance(value, kind)
 
 
-def _front_matter(path: Path, rel: str) -> tuple[dict[str, object] | None, str | None]:
+def _front_matter(
+    path: Path, rel: str, kind: str = "card", fields: str = VIEW.as_posix()
+) -> tuple[dict[str, object] | None, str | None]:
+    """The front matter of a ``kind`` of file whose ``fields`` are listed in a document."""
     lines = path.read_text().splitlines()
     if not lines or lines[0] != FENCE or FENCE not in lines[1:]:
         return None, (
-            f"{rel} has no front matter: start the card with a line `{FENCE}`, its fields in "
-            f"TOML and a line `{FENCE}` (the fields are listed in {VIEW})."
+            f"{rel} has no front matter: start the {kind} with a line `{FENCE}`, its fields in "
+            f"TOML and a line `{FENCE}` (the fields are listed in {fields})."
         )
     end = lines.index(FENCE, 1)
     try:
@@ -239,32 +246,35 @@ RULES = (
     "The register gathers everything still to implement after step 1: every development planned, "
     "and every feature, optimisation or piece of work deferred during the reviews or by an open "
     "point of the maths tab, so that none is forgotten. Until 20 November 2026 it was the table "
-    "of Part III, §16. Each entry is now a card, `docs/register/<ID>.md`, and this view is made "
-    "from the front matter of the cards. The decisions on the register and on the later steps "
-    "are logged in its decision log, [decisions.md](decisions.md).",
+    "of transfer document, Part III, §16. Each entry is now a card, `docs/register/<ID>.md`, and "
+    "this view is made from the front matter of the cards. The decisions on the register and on "
+    "the later steps are logged in its decision log, [decisions.md](decisions.md).",
     "## How an entry lives",
     "A remark made while working on the mathematics opens an open point of the maths tab (OP). "
     "An open point is decided and applied at once, closed as not relevant, or sent here as a "
     "card. Any discussion may add open points or cards. What an entry still has to decide is in "
     'its section "To decide", summed up by its field `decide`, and is settled by the time the '
-    "entry is implemented. When a step opens (Part III, §19.13), each of its entries becomes one "
+    "entry is implemented. When a step opens (reference, §10.2), each of its entries becomes one "
     "GitHub issue, given by its field `issue` and broken into tasks whose progress is followed "
-    "in comments on the issue, and the step is broken into phases, as step 1 is (Part II, §15). "
-    "When an entry is done, its issue is closed and its status becomes `done`: the card stays, "
-    'in the section "Done" of this view.',
+    "in comments on the issue, and the step is broken into phases, as step 1 is (transfer "
+    "document, Part II, §15). When an entry is done, its issue is closed and its status becomes "
+    '`done`: the card stays, in the section "Done" of this view.',
     'One card per entry, named after its identifier: LFn ("later feature") and Wn (deferred work '
     "that is not a feature); a new entry takes the next free number. An entry that is abandoned, "
-    "or that becomes a task of step 1 (Part II, §15.2), loses its card and leaves a row in a "
-    "decision log: that of the specification (Part IV, §22) or that of the register "
-    "([decisions.md](decisions.md)).",
+    "or that becomes a task of step 1 (transfer document, Part II, §15.2), loses its card and "
+    "leaves a row in a decision log: that of the specification (transfer document, Part IV, §22) "
+    "or that of the register ([decisions.md](decisions.md)).",
     "## A card",
     f"A front matter in TOML between two lines `{FENCE}`, then the text of the entry: one "
     "section per column of the former table, copied verbatim on 20 November 2026 (Feature, Why, "
     'Builds on (reserved in 1.0.0), To decide, Details, Source), and the section "Step before '
-    '20 November 2026", its column "Step" as it was. In that text, a section number without a '
-    'part (§20.11) is one of Part III, and "the maths tab" is `docs/maths.md`. The section '
-    '"Source" says where the entry comes from: a review point (Part IV, §22) or an open point '
-    "of the maths tab (OP). The fields of the front matter:",
+    '20 November 2026", its column "Step" as it was. In that text, "the maths tab" is '
+    "`docs/maths.md`; a section number after a maths ID (OP-n, M-…) is a section of "
+    "`docs/maths.md`; any other section number names its document (the reference, the "
+    "transfer document or `docs/maths.md`), since 2 December 2026. Before that date, a "
+    "section number without a part was one of Part III. The section "
+    '"Source" says where the entry comes from: a review point (transfer document, Part IV, §22) or '
+    "an open point of the maths tab (OP). The fields of the front matter:",
     "- **`id`**: the identifier, the name of the file.\n"
     f'- **`title`**: at most {MAX_TITLE_WORDS} words, faithful to the section "Feature".\n'
     "- **`category`**: *Structure*: backends and engines, nothing the user sees, everything the "
@@ -274,7 +284,7 @@ RULES = (
     "definition is in `docs/maths_step2.md` where one is given. *Work that is not a feature*: "
     "the deferred work (Wn).\n"
     "- **`step`**: `queue` (not placed yet), `2a`, `2b` or `3`, placed by the criterion of "
-    "[decisions.md](decisions.md) (Part III, §19.13).\n"
+    "[decisions.md](decisions.md) (reference, §10.2).\n"
     "- **`phase`**: for step 2a only, one of the phases below; empty otherwise.\n"
     "- **`status`**: one of the statuses below.\n"
     "- **`decide`**: what the entry still has to settle, by the time it is implemented, in "
@@ -284,6 +294,9 @@ RULES = (
     "- **`changes_values`**: whether the reference values change, and the version impact where "
     "it is known.\n"
     "- **`issue`**: the number of its GitHub issue; 0 until it has one.",
+    "A card whose optimisation is measured, whether it is kept or not, links in its text to "
+    "its report `bench/reports/<ID>.md`, named after the card, which holds its results "
+    '(`bench/README.md`, section "Reports"); `bench/RESULTS.md` is the view of the reports.',
     "## Statuses",
     "- **`decision`**: a human must decide before an agent can be tasked: the entry has "
     "something to decide; or it changes values and `docs/maths_step2.md` gives no `M-` "

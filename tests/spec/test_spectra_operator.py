@@ -1,6 +1,6 @@
 """Spec parity of the 2D power spectrum: ``STOperator`` with the spectrum against the oracle
 ``estel._spec.spectra`` (tasks T4.1, T4.6, issues #24, #191; maths.md §1.9, M-NORM, M-FLAT;
-Part I, §4.2, §5.1).
+reference, §4.2, §5.1).
 
 Small seeded cases, 16 x 16, 16 x 24 or 32 x 32 pixels, two channels, every pair c₁ ≤ c₂: each
 estimator forced, and the automatic choice, with and without missing pixels, periodic or not,
@@ -9,8 +9,8 @@ band of the spectrum as the oracle's default does, L = 1 (on which the spectrum 
 and ``norm="none"``; the non-periodic cases with missing pixels at 32 x 32, J = 3 (decisions on
 #191, second version); and the spectrum within the scattering statistics, after the
 standardisation, normalised by itself (M-NORM), last in the vector (M-FLAT). Compared with
-``assert_parity`` in the run's dtype: float64, and float32 to the float32 tolerance of Part II,
-§14.3.
+``assert_parity`` in the run's dtype: float64, and float32 to the float32 tolerance of transfer
+document, Part II, §14.3.
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle, since ESTEL matches
 STL's fixtures: report the coefficients on an issue, change nothing to make a test pass.

@@ -2,7 +2,7 @@
 """The oracle for tensor products: section 3 of ``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather
-than to be fast (Part I, §4.2): float64, NumPy and the standard library only, nothing from the
+than to be fast (reference, §4.2): float64, NumPy and the standard library only, nothing from the
 rest of ``estel``. The entries of sections 1 and 2 apply block by block (§3, "Source"), so this
 module calls the Cartesian oracle (``cartesian.py``) along the axes of one block at a time: it
 moves them to the end, applies the Cartesian function, and moves them back. The moments, the

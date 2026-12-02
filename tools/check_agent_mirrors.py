@@ -1,4 +1,4 @@
-"""Check that every coding agent reads the same rules (Part I, §8.1).
+"""Check that every coding agent reads the same rules (reference, §8.1).
 
 * Every ``CLAUDE.md`` starts with the line ``@AGENTS.md`` and has an ``AGENTS.md`` beside it;
   every ``AGENTS.md`` has a ``CLAUDE.md`` beside it (the root and the nested directories).

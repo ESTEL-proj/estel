@@ -1,5 +1,5 @@
 """The configurations of the differentiation tests, and the function they differentiate
-(task T2.7, issue #19; Part I, §3.2.2).
+(task T2.7, issue #19; reference, §3.2.2).
 
 Each case is ``estel.functional.scattering``, the pure function behind ``STOperator.apply``,
 seen as a real function of the data array: it returns every coefficient that exists, the real

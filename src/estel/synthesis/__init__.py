@@ -1,5 +1,5 @@
-"""Syntheses: fields whose statistics match a target (Part II, §12.9; maths.md section 5;
-task T6.1).
+"""Syntheses: fields whose statistics match a target (transfer document, Part II, §12.9; maths.md
+section 5; task T6.1).
 
 ``_api.py`` holds ``synthesize_from_maps``, ``synthesize_from_stats`` and ``SynthesisResult``,
 exported by ``estel``, and the driver of L-BFGS between checkpoints; ``_init.py`` the

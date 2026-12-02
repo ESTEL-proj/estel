@@ -1,4 +1,4 @@
-"""Differentiation tests run in float64 (Part I, §3.2.2); the tests that name a backend's own
+"""Differentiation tests run in float64 (reference, §3.2.2); the tests that name a backend's own
 checker run only in that backend's run.
 
 ``test_torch.py`` (``torch.autograd.gradcheck`` and ``gradgradcheck``) and ``test_jax.py``

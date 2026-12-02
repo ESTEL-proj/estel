@@ -1,5 +1,5 @@
-"""``STOperator`` and its loop (tasks T2.4, T2.5, issues #16, #17; Part II, §12.6; Part I,
-§3.1.1; maths.md M-S1 to M-S4, M-CHAN, M-MEAN, OP-3, OP-27, OP-30).
+"""``STOperator`` and its loop (tasks T2.4, T2.5, issues #16, #17; transfer document, Part II,
+§12.6; reference, §3.1.1; maths.md M-S1 to M-S4, M-CHAN, M-MEAN, OP-3, OP-27, OP-30).
 
 Values are compared with STL in ``tests/parity/test_scattering.py``, in float64. These tests run
 on the run's backend and dtype, and check what parity does not: the full-grid shapes and dtypes
@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 import estel
 from estel import Data, Data1D, Data2D, STOperator, STOperatorTensorProd, STStatistics, _config
 from estel._spec import cartesian as spec
+from estel.backend import _registry
 from estel.backend._protocol import Backend, DType
 from estel.scattering._plan import STPlanSingleDomain, channel_pairs
 from tests._tolerances import ROUNDING
@@ -224,7 +225,7 @@ def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dt
     """The default path, ``STOperator(data, J)``: ``standardize=True`` (OP-120) and, on 2D data,
     the power spectrum (task T4.1), against the oracle with the same defaults (M-ORDER, M-STD,
     M-PS-2D), in both dtypes: every family, ``PS`` included, and the moments removed,
-    ``mean_pre_std`` and ``std_pre_std``. Tolerances of Part I, §5.2 (``tests/_tolerances.py``),
+    ``mean_pre_std`` and ``std_pre_std``. Tolerances of reference, §5.2 (``tests/_tolerances.py``),
     ``atol`` relative to the largest value. ``mean``, zero in theory, is a sum of values that
     cancel: its rounding is relative to the largest standardised value it averages, so its
     ``atol`` is the ``atol`` of §5.2 times that value."""
@@ -257,7 +258,7 @@ def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dt
 def test_a_constant_map_has_nan_statistics_when_standardized() -> None:
     """A map of zero variance, standardised (by default), has NaN statistics in every family, as
     the oracle and STL, with no special case (M-STD, OP-120): the safe modulus keeps a NaN field
-    NaN (Part I, §3.2.3, rule 3). The oracle reads a NaN field as missing pixels and has no
+    NaN (reference, §3.2.3, rule 3). The oracle reads a NaN field as missing pixels and has no
     spectrum of it: PS is checked in ESTEL alone."""
     field = np.full((1, 2, 16, 16), 3.0)
     data = Data2D(field, pbc=True)
@@ -291,7 +292,7 @@ def test_gradients_are_finite_with_missing_values(
     cls: type[Data2D] | type[Data1D], n: int, backend: Backend, dtype: DType
 ) -> None:
     """First and second order through the whole loop, with exact zeros (the missing pixels,
-    filled with 0) and NaN in the input there (Part I, §3.2.3): finite, and zero at the missing
+    filled with 0) and NaN in the input there (reference, §3.2.3): finite, and zero at the missing
     pixels. Gradient values are checked in T2.7.
 
     Slow: a Hessian-vector product through the whole scattering loop (second order)."""
@@ -403,6 +404,18 @@ def test_the_options_of_the_spectrum_need_the_spectrum(
     without: dict[str, Any] = {"compute_PS": False} if cls is Data2D else {}
     with pytest.raises(ValueError, match=r"act only on the power spectrum"):
         STOperator(data, 2, **without, **option)
+
+
+def test_building_asks_the_backend_for_full_precision(
+    monkeypatch: pytest.MonkeyPatch, dtype: str
+) -> None:
+    """An operator asks its backend for the full precision of its device and dtype when it is
+    built: TF32 off for float32 on CUDA (``tests/backend/test_torch.py``)."""
+    calls: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(_registry, "ensure_full_precision", lambda *args: calls.append(args))
+    data = Data1D(_field((32,)), pbc=True)
+    operator = _operator(data, 2)
+    assert calls == [(data.backend, operator._device, dtype)]
 
 
 def test_defaults_follow_m_def() -> None:

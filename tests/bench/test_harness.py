@@ -1,9 +1,9 @@
-"""Smoke test of the benchmark harness (task T2.11, issue #89, decision 7; Part I, §6.3).
+"""Smoke test of the benchmark harness (task T2.11, issue #89, decision 7; reference, §6.3).
 
 The benchmark itself runs outside CI (``make bench``, ``bench/README.md``). These tests run its
 harness on a tiny case, in this process, so that it cannot rot: the seeded inputs, the two
-measured calls, the peak memory, the check against STL and the results file. The real cases, the
-measured processes and the container never run here.
+measured calls, the peak memory, the checks against STL, main and the oracle, and the results
+file. The real cases, the measured processes and the container never run here.
 """
 
 from __future__ import annotations
@@ -20,17 +20,24 @@ from bench.__main__ import (
     GRADIENT_IMPOSSIBLE,
     BenchError,
     check_against_main,
+    check_against_oracle,
     check_against_stl,
     comparison_ratios,
     comparison_verdict,
     export_main,
     format_comparison,
     format_main_differences,
+    format_oracle_differences,
     format_table,
+    main,
+    main_summary,
     results_path,
     stl_gradient_notes,
+    stored_stl,
+    unchecked_cases,
 )
-from bench._cases import Case, input_mask, load_cases, read_inputs, write_inputs
+from bench._cases import FAMILIES, Case, input_mask, load_cases, read_inputs, write_inputs
+from bench._oracle import Oracle, oracle_statistics
 from bench.worker import measure
 
 from estel import _config
@@ -121,9 +128,12 @@ def test_harness_measures_and_checks_a_tiny_case(
     wrong = {**arrays, "S3": arrays["S3"] * (1 + 1e-3)}
     with pytest.raises(BenchError, match="ESTEL's S3 differs from STL's"):
         check_against_stl("tiny", wrong, arrays, "float32")
+    # With BENCH_CHECK=oracle the oracle checks the values: STL's are recorded, not enforced.
+    recorded_stl = check_against_stl("tiny", wrong, arrays, "float32", enforce=False)
+    assert (recorded_stl["enforced"], recorded_stl["beyond_tolerance"]) == (False, ["S3"])
 
-    # The check against main (Part II, §15.2, T2.12), with these results in the place of
-    # main's: the statistics within the parity tolerance, the gradient within 1e-4.
+    # The check against main (transfer document, Part II, §15.2, T2.12), with these results in the
+    # place of main's: the statistics within the parity tolerance, the gradient within 1e-4.
     close = {**arrays, "gradient": arrays["gradient"] * (1 + 5e-5)}
     against_main = check_against_main("tiny", close, arrays, "float32")
     assert against_main["statistics_relative_difference"]["S4"] == 0
@@ -136,6 +146,27 @@ def test_harness_measures_and_checks_a_tiny_case(
     far = {**arrays, "gradient": arrays["gradient"] * (1 + 1e-3)}
     with pytest.raises(BenchError, match="gradient of the loss differs from that of main"):
         check_against_main("tiny", far, arrays, "float32")
+    # With BENCH_CHECK=oracle the oracle checks the values: the differences with main are
+    # recorded, and what lies beyond the tolerances is named, without failing.
+    recorded = check_against_main("tiny", {**wrong, "gradient": far["gradient"]}, arrays,
+                                  "float32", enforce=False)  # fmt: skip
+    assert (recorded["enforced"], recorded["beyond_tolerance"]) == (False, ["S3", "gradient"])
+    assert "not enforced" in main_summary("Main", [{"case": "tiny", "check_main": recorded}],
+                                          "float32", "main")  # fmt: skip
+
+    # The check against the oracle (BENCH_CHECK=oracle), as the reference tests compare: the
+    # statistics without normalisation divided by the oracle's reference, within the float32
+    # tolerances of tests/tolerances.toml; the vector is not compared without normalisation.
+    oracle = oracle_statistics(TINY, inputs)
+    against_oracle = check_against_oracle(TINY, arrays, oracle, "float32")
+    assert sorted(against_oracle["tolerance_used"]) == sorted(FAMILIES)
+    assert 0 < max(against_oracle["tolerance_used"].values()) < 1
+    assert against_oracle["oracle_seconds"] > 0
+    assert "| tiny | " in format_oracle_differences(
+        [{"case": "tiny", "check_oracle": against_oracle}]
+    )
+    with pytest.raises(BenchError, match="ESTEL's S3 differs from the oracle's"):
+        check_against_oracle(TINY, wrong, oracle, "float32")
 
     # The table and the results file, which is never overwritten.
     run = {"case": "tiny", "environment": "native", "library": "estel", **measurements}
@@ -168,6 +199,7 @@ def test_harness_measures_tiny_tensor_prod_data(
     assert measurements["gradient_seconds"] > 0
     assert arrays["gradient"].shape == inputs.field.shape
     assert arrays["S4"].shape[3:] == (1, 1, 1, 1, 1, 1, 4, 2, 4, 2, 4, 2)
+    check_against_oracle(case, arrays, oracle_statistics(case, inputs), "float32")
 
 
 def test_harness_measures_a_tiny_healpix_sky(
@@ -192,6 +224,7 @@ def test_harness_measures_a_tiny_healpix_sky(
     assert 0 < measurements["build_peak_rss_bytes"] <= measurements["peak_rss_bytes"]
     assert arrays["gradient"].shape == inputs.field.shape
     assert not arrays["gradient"][..., inputs.mask].any()  # missing pixels are not read
+    check_against_oracle(case, arrays, oracle_statistics(case, inputs), "float32")
 
 
 # The default path (P2B-04): non-periodic and without mask, so its spectrum is pbc_mask's.
@@ -210,18 +243,31 @@ def _measured(case: Case, tmp_path: Path) -> dict[str, Any]:
     return arrays
 
 
+def _oracle(case: Case, tmp_path: Path) -> Oracle:
+    """The oracle's values on the inputs of ``case`` that :func:`_measured` wrote."""
+    return oracle_statistics(case, read_inputs(tmp_path / f"{case.name}-{case.seed}.npz"))
+
+
 @pytest.mark.parametrize("not_finite", [0, 1, 1024], ids=["finite", "one-pixel", "every-pixel"])
 def test_a_non_finite_stl_gradient_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, not_finite: int
 ) -> None:
     """Where STL's gradient has a non-finite value, as on the default path through its
     store_ref reference (P2B-11), the comparison of the gradient is marked impossible and the
-    report names the case and the count; with a finite gradient it is compared, unreported."""
+    report names the case and the count; with a finite gradient it is compared, unreported.
+    ESTEL's own gradient, non-finite, fails the check against the oracle, which has none."""
     monkeypatch.setattr(_config, "_dtype", "float32")
-    arrays = _measured(Case(**{**asdict(TINY), "mask_seed": None, "mask_holes": ()}), tmp_path)
+    case = Case(**{**asdict(TINY), "mask_seed": None, "mask_holes": ()})
+    arrays = _measured(case, tmp_path)
     gradient = arrays["gradient"].copy()
     gradient.reshape(-1)[:not_finite] = np.nan
     stl = {**arrays, "gradient": gradient}
+    oracle = _oracle(case, tmp_path)
+    if not_finite:
+        with pytest.raises(BenchError, match=f"is not finite at {not_finite} of 1024 pixels"):
+            check_against_oracle(case, stl, oracle, "float32")
+    else:
+        check_against_oracle(case, stl, oracle, "float32")
     check = check_against_stl("tiny", arrays, stl, "float32")
     assert (check["stl_gradient_not_finite"], check["stl_gradient_pixels"]) == (not_finite, 1024)
     assert check["estel_gradient_not_finite"] == 0
@@ -242,7 +288,9 @@ def test_a_non_finite_stl_gradient_is_reported(
 def test_harness_runs_the_default_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A case with ``defaults``: STOperator's defaults on 2D data, ``norm="self"``. With one
     channel the normalised spectrum is 1 at every bin (maths.md M-NORM), so the run records
-    the spectrum without normalisation too, which is not."""
+    the spectrum without normalisation too, which is not. Against the oracle, the statistics
+    normalised by ESTEL itself and their flat vector are compared as they are, ``PS_raw``
+    divided by the oracle's reference."""
     monkeypatch.setattr(_config, "_dtype", "float32")
     arrays = _measured(TINY_DEFAULT, tmp_path)
     assert np.allclose(arrays["PS"], 1.0, atol=1e-5)
@@ -250,13 +298,15 @@ def test_harness_runs_the_default_path(tmp_path: Path, monkeypatch: pytest.Monke
     assert not np.allclose(arrays["PS_raw"], 1.0, rtol=0.1)
     check = check_against_stl("tiny-default", arrays, arrays, "float32")
     assert check["gradient_relative_error"] == 0
+    oracle = check_against_oracle(TINY_DEFAULT, arrays, _oracle(TINY_DEFAULT, tmp_path), "float32")
+    assert sorted(oracle["tolerance_used"]) == sorted((*FAMILIES, "PS", "PS_raw", "vector"))
 
 
 def test_the_spectrum_is_checked_on_its_values(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The spectrum of another field, a real output of the harness, fails both checks, while
-    the normalised spectrum of both fields is 1 at every bin: only ``PS_raw`` sees it."""
+    """The spectrum of another field, a real output of the harness, fails the three checks,
+    while the normalised spectrum of both fields is 1 at every bin: only ``PS_raw`` sees it."""
     monkeypatch.setattr(_config, "_dtype", "float32")
     arrays = _measured(TINY_DEFAULT, tmp_path)
     swapped = Case(**{**asdict(TINY_DEFAULT), "seed": 2, "target_seed": 1})
@@ -267,6 +317,8 @@ def test_the_spectrum_is_checked_on_its_values(
         check_against_stl("tiny-default", wrong, arrays, "float32")
     with pytest.raises(BenchError, match="PS_raw differs from that of main"):
         check_against_main("tiny-default", wrong, arrays, "float32")
+    with pytest.raises(BenchError, match="ESTEL's PS_raw differs from the oracle's"):
+        check_against_oracle(TINY_DEFAULT, wrong, _oracle(TINY_DEFAULT, tmp_path), "float32")
 
 
 @pytest.mark.parametrize("check", [check_against_stl, check_against_main], ids=["stl", "main"])
@@ -359,6 +411,60 @@ def test_main_is_exported_without_a_checkout(tmp_path: Path) -> None:
     assert export_main("HEAD", tmp_path) == (source, commit)  # exported once
     with pytest.raises(BenchError, match="git fetch origin"):
         export_main("no-such-ref", tmp_path)
+
+
+def test_stl_statistics_are_used_when_stored(tmp_path: Path) -> None:
+    """STL's statistics of a container run are read for inputs with the same digest only, and
+    their absence is no error (decision of the maintainer, 2 December 2026)."""
+    digest = write_inputs(TINY, "float32", tmp_path / "tiny.npz")
+    assert stored_stl(tmp_path, TINY, digest) is None
+    stored = tmp_path / "container-stl-tiny"
+    np.savez(stored.with_suffix(".npz"), S1=np.ones(3))
+    stored.with_suffix(".json").write_text(json.dumps({"inputs_sha256": digest}))
+    found = stored_stl(tmp_path, TINY, digest)
+    assert found is not None
+    np.testing.assert_array_equal(found["S1"], np.ones(3))
+    assert stored_stl(tmp_path, TINY, "another digest") is None
+
+
+_TENSOR_PROD = (
+    '[cases.c]\nblocks = ["2D", "1D"]\nshape = [8, 8, 8]\nchannels = 1\nJ = [1, 1]\n'
+    "L = [4, 2]\npbc = [true, true]\nseed = 1\ntarget_seed = 2\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "environments"),
+    [
+        pytest.param(_PLANE + "target_seed = 2\n", ["native"], id="2d-native"),
+        pytest.param(_TENSOR_PROD, ["container", "native"], id="estel-only-container-native"),
+    ],
+)
+def test_a_run_that_nothing_checks_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str, environments: list[str]
+) -> None:
+    """The native run, the default, is checked against main or the oracle: without a commit to
+    compare with (``--main ""``) and without BENCH_CHECK=oracle, it is refused before anything
+    is measured, and neither Docker nor STL's statistics are asked for. The container checks a
+    2D case through STL, never a case measured on ESTEL only (BENCH_ENV="container native")."""
+    cases = tmp_path / "cases.toml"
+    cases.write_text(_SETTINGS + case)
+    arguments = ["--cases-file", str(cases), "--results", str(tmp_path), "--main", ""]
+    assert main([*arguments, *(f"--env={env}" for env in environments)]) == 1
+    error = capsys.readouterr().err
+    assert "Nothing would check the native run of c: --main is empty" in error
+    assert "BENCH_CHECK=oracle" in error
+    assert 'for a 2D case, add the container (BENCH_ENV="container native")' in error
+    assert not (tmp_path / ".work" / "c.npz").exists()
+    loaded = load_cases(cases)[1]["c"]
+    assert unchecked_cases([loaded], environments, None, "oracle") == []
+    on_container = [] if not loaded.estel_only else ["c"]
+    assert unchecked_cases([loaded], ["container", "native"], None, "main") == on_container
+    # A commit that can run the case (here one with STOperatorTensorProd) checks it.
+    source = tmp_path / "src"
+    (source / "estel").mkdir(parents=True)
+    (source / "estel" / "__init__.py").write_text("STOperatorTensorProd")
+    assert unchecked_cases([loaded], ["native"], source, "main") == []
 
 
 def test_comparison_of_two_commits_gives_the_ratios_of_each_round() -> None:

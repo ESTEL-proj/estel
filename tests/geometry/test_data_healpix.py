@@ -1,5 +1,5 @@
 """``DataHealpix``: its constructor, its metadata as a pytree and its geometry hooks (task T5.5,
-issue #166; maths.md M-DATA-HEALPIX, M-MASK-HEALPIX; Part II, §12.4).
+issue #166; maths.md M-DATA-HEALPIX, M-MASK-HEALPIX; transfer document, Part II, §12.4).
 
 The hooks are checked here for their shapes, dtypes, errors and the rules that need no
 reference; their values against the oracle are in ``tests/spec/test_operator_healpix.py`` and
@@ -179,7 +179,7 @@ def test_cartesian_data_refuse_the_healpix_wavelet() -> None:
 
 
 def test_jit_takes_a_partial_sky_with_a_mask_and_keeps_its_metadata(backend: Backend) -> None:
-    """The array is the only leaf: ``depth``, ``cell_ids`` and the mask are static (Part I,
+    """The array is the only leaf: ``depth``, ``cell_ids`` and the mask are static (reference,
     §2.3; issue #166, decision 7)."""
     mask = np.zeros(DISC.size, dtype=bool)
     mask[4] = True
@@ -228,7 +228,7 @@ def test_the_hooks_keep_the_dtype(
     monkeypatch: pytest.MonkeyPatch, backend: Backend, dtype: DType
 ) -> None:
     """The data, the tables and the results of ``_conv`` and ``_downsample`` are in the run's
-    dtype (Part I, §3.1, rule 7): weights cast from float64, indices int32."""
+    dtype (reference, §3.1, rule 7): weights cast from float64, indices int32."""
     monkeypatch.setattr(_config, "_dtype", dtype)
     complex_dtype = COMPLEX[dtype]
     data = DataHealpix(_field(48, (1, 2)))

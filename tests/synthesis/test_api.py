@@ -1,9 +1,9 @@
-"""The synthesis API (Part II, §12.9; Part I, §5.1, "Synthesis"; tasks T6.1, T4.5 and T5.8,
-issues #28, #152 and #169; maths.md section 5): a synthesis runs, on 2D data with the power
-spectrum in its loss or not and on full HEALPix skies, writes checkpoints and resumes from them,
-and refuses what 1.0.0 does not synthesise, with errors that say what to do.
+"""The synthesis API (transfer document, Part II, §12.9; reference, §5.1, "Synthesis"; tasks T6.1,
+T4.5 and T5.8, issues #28, #152 and #169; maths.md section 5): a synthesis runs, on 2D data with the
+power spectrum in its loss or not and on full HEALPix skies, writes checkpoints and resumes from
+them, and refuses what 1.0.0 does not synthesise, with errors that say what to do.
 
-Step 1 tests the API only (Part I, §5.1); the comparisons with STL are in
+Step 1 tests the API only (reference, §5.1); the comparisons with STL are in
 ``tests/parity/test_synthesis.py``. The cases are the smallest that run the whole loss: 16 x 16
 pixels (32 x 32 where the number of bins of the spectrum needs it), J = 2 or 3, or a full sky at
 ``nside`` 4 with J = 1 or 2, a few iterations, in float64, and one run of each 2D entry in

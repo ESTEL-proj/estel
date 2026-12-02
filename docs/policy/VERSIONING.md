@@ -8,7 +8,7 @@
 
 | Bump | When | Who decides |
 |---|---|---|
-| MAJOR | a breaking interface change (removed or renamed function or argument, changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0: Part I, §1.3); a new geometry. Whether a change of statistics values also forces a major is decided case by case with the maintainers | CODEOWNERS |
+| MAJOR | a breaking interface change (removed or renamed function or argument, changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0: reference, §1.3); a new geometry. Whether a change of statistics values also forces a major is decided case by case with the maintainers | CODEOWNERS |
 | MINOR | new features, including opt-in step-2 features and new engine configurations; a significant benchmark gain (to begin with, a factor 2 in speed or peak memory), including making an engine the default for a configuration | automatic; humans set the `bench` label for benchmark-driven minors |
 | PATCH | bug fixes that leave reference values unchanged; refactors; docs | automatic |
 
@@ -17,7 +17,7 @@
 - `estel.STATISTICS_REFERENCE`: an integer, never reset, bumped whenever any statistic value changes. Same number, same statistics, whatever the package version.
 - `estel.SYNTHESIS_REFERENCE`: the same for reference synthesis trajectories, qualified by backend and pinned dependencies.
 
-Both are recorded in every saved result (run manifest), shown in the release notes, and checked by CI. Bumping either needs CODEOWNER approval.
+Both are recorded in every saved result (run manifest), shown in the release notes, and checked by CI. The release notes of a version are its entry of `CHANGELOG.md`, also the text of its GitHub Release, with a line `Reference counters: statistics N, synthesis M`: `make check` checks only the form of the entries, and the release workflow checks the line against `src/estel/_reference.py` on the tag. Bumping either needs CODEOWNER approval.
 
 ## Computing the required change (`tools/version_impact.py`, tier 0)
 

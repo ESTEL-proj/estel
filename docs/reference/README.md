@@ -4,7 +4,7 @@
 
 The reference describes ESTEL on its own terms: what it computes, how it is built, the rules every change follows, and what comes after 1.0.0. With [`docs/maths.md`](../maths.md), it is what agents and users read. It replaces the transfer document ([`docs/transfer/`](../transfer/README.md)), which recorded how ESTEL 1.0.0 was built from its predecessor; the transfer document is archived in place, frozen at 1.0.0, and [MAPPING.md](MAPPING.md) gives, for each of its headings, the section of the reference it moved to.
 
-**Status: skeleton** (task T8.2, step 1). Every file has its headings in their final numbering; under each heading, a comment names the source of its text and how it is carried over. Only the preamble and §8 are written in full. The comments read `<!-- U: from … -->` (unchanged), `<!-- E: from …; edit: … -->` (edited), `<!-- R: from …; rewrite: … -->` (rewritten without naming the predecessor) or `<!-- new: … -->`. Citations of the transfer document inside the carried text are rewritten through [MAPPING.md](MAPPING.md); "Part I, §3.1" becomes "§3.1", since §1 to §8 keep the numbering of Part I.
+**Status: written** (task T8.2, step 1). Every file is written in full, in its final numbering, from the transfer document: each section unchanged, edited, rewritten without naming the predecessor, or new, as [MAPPING.md](MAPPING.md) records for every heading of the transfer document. Citations of the transfer document inside the carried text are rewritten through MAPPING.md; "Part I, §3.1" becomes "§3.1", since §1 to §8 keep the numbering of Part I, and a section left in the archive is cited as the transfer document.
 
 ## Contents
 

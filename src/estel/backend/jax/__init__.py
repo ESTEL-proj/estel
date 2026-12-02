@@ -1,4 +1,5 @@
-"""The experimental JAX backend of the L0 contract (from P1; Part I, §2.2.5; Part II, §12.3).
+"""The experimental JAX backend of the L0 contract (from P1; reference, §2.2.5; transfer document,
+Part II, §12.3).
 
 The implementation lives in a private module: ``_primitives.JaxBackend`` implements
 :class:`estel.backend._protocol.Backend`. Nothing here is public; the backend is reached

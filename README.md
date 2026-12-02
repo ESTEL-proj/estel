@@ -30,15 +30,25 @@ stats.full_grid("S2").shape
 
 ## Documentation
 
-The user documentation is in [`docs/user/`](docs/user/index.md): [install](docs/user/install.md),
-[quickstart](docs/user/quickstart.md), [API](docs/user/api.md) and
-[mathematics](docs/user/maths.md).
+The user documentation is in
+[`docs/user/`](https://github.com/ESTEL-proj/estel/blob/main/docs/user/index.md):
+[install](https://github.com/ESTEL-proj/estel/blob/main/docs/user/install.md),
+[quickstart](https://github.com/ESTEL-proj/estel/blob/main/docs/user/quickstart.md),
+[API](https://github.com/ESTEL-proj/estel/blob/main/docs/user/api.md) and
+[mathematics](https://github.com/ESTEL-proj/estel/blob/main/docs/user/maths.md). The reference
+document, [`docs/reference/`](https://github.com/ESTEL-proj/estel/blob/main/docs/reference/README.md),
+describes how ESTEL is built and the rules every change follows; with
+[`docs/maths.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/maths.md), it is the
+specification of ESTEL.
 
 ## Contributing
 
 Most changes are written by coding agents. Contributors, human or agent, start with
-[`AGENTS.md`](AGENTS.md) and [`docs/user/contributing.md`](docs/user/contributing.md).
+[`AGENTS.md`](https://github.com/ESTEL-proj/estel/blob/main/AGENTS.md), the reference document
+[`docs/reference/`](https://github.com/ESTEL-proj/estel/blob/main/docs/reference/README.md) and
+[`docs/user/contributing.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/user/contributing.md).
 
 ## Licence
 
-Apache-2.0: see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+Apache-2.0: see [`LICENSE`](https://github.com/ESTEL-proj/estel/blob/main/LICENSE) and
+[`NOTICE`](https://github.com/ESTEL-proj/estel/blob/main/NOTICE).

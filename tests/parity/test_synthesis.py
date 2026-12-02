@@ -1,6 +1,6 @@
-"""A periodic synthesis follows STL's loss over its first iterations (Part II, §14.3, "Syntheses";
-task T6.1, issue #28, decisions 2 and 3 of 21 November 2026; task T4.5, issue #152; task T5.8,
-issue #169, decision 9; maths.md section 5).
+"""A periodic synthesis follows STL's loss over its first iterations (transfer document, Part II,
+§14.3, "Syntheses"; task T6.1, issue #28, decisions 2 and 3 of 21 November 2026; task T4.5, issue
+#152; task T5.8, issue #169, decision 9; maths.md section 5).
 
 Two fixtures (STL `master`; ``tools/stl_parity/cases/``) hold a 64 x 64 periodic target, J = 4,
 L = 4, one channel, the Gaussian start STL drew, and STL's loss after each of its 20 iterations,
@@ -17,17 +17,18 @@ loss, with the loss after each iteration within a relative tolerance of STL's, a
 field STL ends on.
 
 **Tolerance.** |ESTEL - STL| ≤ rtol x |STL| at every iteration, with rtol the float64 parity
-tolerance of Part II, §14.3 (``PARITY_RTOL["float64"]``, 1e-10), without an absolute term: the
-losses are positive and fall by three orders of magnitude, so an absolute term scaled on the
-first would hide the last. Measured on T6.1 (PR description): the relative gap is at most
-1.0e-15 over these 20 iterations, from 0 at the first; on 60 iterations of the same case it
+tolerance of transfer document, Part II, §14.3 (``PARITY_RTOL["float64"]``, 1e-10), without an
+absolute term: the losses are positive and fall by three orders of magnitude, so an absolute term
+scaled on the first would hide the last. Measured on T6.1 (PR description): the relative gap is at
+most 1.0e-15 over these 20 iterations, from 0 at the first; on 60 iterations of the same case it
 grows to 6e-14. The margin is five orders of magnitude, for the rounding of other machines and
 BLAS. The final field, de-standardised, is compared with ``assert_parity``: the same rtol, and
-the absolute term of §14.3 for its values near zero; measured, its largest difference is 1.2e-14
-for values up to 6.4, 9e-5 of what the tolerance allows. With the spectrum (T4.5, measured): the
-relative gap of the loss is at most 3.5e-15, and the largest difference of the field 1.3e-13
-for values up to 6.0. On HEALPix (T5.8, measured): the relative gap of the loss is at most
-5.0e-13, at iteration 17, and the largest difference of the field 9.1e-13 for values up to 9.0.
+the absolute term of transfer document, Part II, §14.3 for its values near zero; measured, its
+largest difference is 1.2e-14 for values up to 6.4, 9e-5 of what the tolerance allows. With the
+spectrum (T4.5, measured): the relative gap of the loss is at most 3.5e-15, and the largest
+difference of the field 1.3e-13 for values up to 6.0. On HEALPix (T5.8, measured): the relative gap
+of the loss is at most 5.0e-13, at iteration 17, and the largest difference of the field 9.1e-13 for
+values up to 9.0.
 """
 
 from __future__ import annotations
@@ -46,7 +47,8 @@ from estel.synthesis._api import _maps_setup
 from tests.parity._compare import PARITY_RTOL, assert_parity, load_fixture, read_manifest
 
 RTOL = PARITY_RTOL["float64"]
-"""Relative tolerance on the loss at each iteration: the float64 parity rtol of Part II, §14.3."""
+"""Relative tolerance on the loss at each iteration: the float64 parity rtol of transfer document,
+Part II, §14.3."""
 
 pytestmark = pytest.mark.maths(
     "M-SYN-TARGET",

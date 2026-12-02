@@ -1,10 +1,10 @@
 """Spec parity of the kernels: ESTEL's wavelet and smoothing kernels against the oracle
-``estel._spec`` (Part I, §5.1; task T2.6, issue #18; maths.md M-WAV-2D, M-WAV-1D, M-SMOOTH-2D,
+``estel._spec`` (reference, §5.1; task T2.6, issue #18; maths.md M-WAV-2D, M-WAV-1D, M-SMOOTH-2D,
 M-SMOOTH-1D).
 
 The oracle builds the wavelets by a direct inverse Fourier sum over the 256-point design grid,
-ESTEL by an FFT; both are compared with ``assert_parity``, the float64 tolerances of Part II,
-§14.3. The smoothing kernels are literals, and must be equal bit for bit (OP-12).
+ESTEL by an FFT; both are compared with ``assert_parity``, the float64 tolerances of transfer
+document, Part II, §14.3. The smoothing kernels are literals, and must be equal bit for bit (OP-12).
 """
 
 from __future__ import annotations

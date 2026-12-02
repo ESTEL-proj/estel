@@ -1,6 +1,6 @@
 """Shared test configuration: backends, dtypes, the two tiers and their time budget.
 
-**Tiers** (Part I, §5.4 and §6.1), chosen with ``--tier``:
+**Tiers** (reference, §5.4 and §6.1), chosen with ``--tier``:
 
 - ``full``, the default of a bare ``pytest`` (``make check-full``; CI on ``main``, nightly, and on
   a pull request labelled ``full-ci``): every test, in float32 and float64.
@@ -23,7 +23,7 @@ also check the wall time of the whole fast tier.
 
 **Backends and dtypes.** ``ESTEL_TEST_BACKEND`` names the backend of a run
 (``tests/_backends.py``): one backend per process, since the backend and JAX's 64-bit mode are
-process-wide. Both dtypes run in the same process: the ``dtype`` fixture is parametrised (Part I,
+process-wide. Both dtypes run in the same process: the ``dtype`` fixture is parametrised (reference,
 §3.1, rule 7), so a test that does not take it runs once. ``ESTEL_TEST_DTYPE=float32`` or
 ``float64`` restricts a full-tier run to one dtype, as the JAX jobs of CI do.
 
@@ -65,7 +65,7 @@ from tests._backends import backend_name, make_backend
 
 DTYPES = ("float32", "float64")
 TIERS = ("fast", "full")
-# Budget of a fast-tier test, set-up and call (Part I, §5.4): seconds of CPU time, its
+# Budget of a fast-tier test, set-up and call (reference, §5.4): seconds of CPU time, its
 # subprocesses included, which the other workers do not inflate; and a limit on wall time, for a
 # test that waits rather than computes. It is enforced on PyTorch, where every test runs. On the
 # experimental JAX backend, which runs eagerly op by op, the first operator of a process compiles
@@ -351,7 +351,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         raise pytest.UsageError(
             f"Marked slow without a reason: {', '.join(sorted(missing))}. Add a sentence starting "
             f"with {SLOW_REASON!r} to the docstring of the test (or of its class or module) that "
-            "says why it cannot run in under a second on smaller data (Part I, §5.4)."
+            "says why it cannot run in under a second on smaller data (reference, §5.4)."
         )
     if _tier(config) != "fast":
         shard = _shard()
@@ -467,7 +467,7 @@ def pytest_runtest_makereport(
             report.longrepr = (
                 f"{item.nodeid} took {cpu:.2f} s of CPU time and {wall:.2f} s of wall time: over "
                 f"the budget of a fast-tier test, {budget:.0f} s of CPU time (here {limit:.0f} s) "
-                f"and {WALL_LIMIT_FACTOR * limit:.0f} s of wall time (Part I, §5.4). Make it "
+                f"and {WALL_LIMIT_FACTOR * limit:.0f} s of wall time (reference, §5.4). Make it "
                 "faster, on the smallest data that exercises the behaviour, or mark it slow with "
                 f"a sentence starting with {SLOW_REASON!r} in its docstring that says why; it then "
                 "runs in the full tier only (make check-full)."
@@ -573,7 +573,8 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
     )
     if _TOTALS.over_budget:
         terminalreporter.write_line(
-            f"Over the budget of a fast-tier test ({FAST_TEST_BUDGET:.0f} s of CPU; Part I, §5.4), "
+            f"Over the budget of a fast-tier test ({FAST_TEST_BUDGET:.0f} s of CPU; reference, "
+            "§5.4), "
             "which CI enforces on PyTorch; here reported only: "
             f"{', '.join(sorted(_TOTALS.over_budget))}",
             yellow=True,

@@ -1,11 +1,12 @@
-"""The compact coefficient layout (Part III, §19.2, §19.4 to §19.6, §19.9; Part IV, §22, "Storage
-of the compact layout" and "The compact layout stored by chunks"; tasks T2.15, T3.7).
+"""The compact coefficient layout (reference, §10.5.2, §10.5.4 to §10.5.6, §10.5.9; transfer
+document, Part IV, §22, "Storage of the compact layout" and "The compact layout stored by chunks";
+tasks T2.15, T3.7).
 
 The statistics are stored in one real buffer ``(Nb, n_floats)``: every coefficient STL computes,
 and only those, each real entry as one float (mean, var, the auto S1 and S2, the diagonal of S4,
 every entry of PS),
 each complex entry as two consecutive floats, (re, im). STL's conjugate duplicates are kept
-(Part III, §19.8, option a). Nothing is NaN: absent coefficients are not stored.
+(reference, §10.5.8, option a). Nothing is NaN: absent coefficients are not stored.
 
 :class:`Layout` describes the buffer, statically, by chunks (T3.7): for each family its full-grid
 view (``_grid.FamilyGrid``: named axes, coordinates, and its chunks, one per channel pair and
@@ -23,7 +24,7 @@ A layout is hashable: it is static data of the pytree of ``STStatistics`` and a 
 of JAX.
 
 Everything that moves values between two representations is a static map built here, in NumPy,
-from layouts and the plan (Part III, §19.6, §19.9), applied with a few generic primitives
+from layouts and the plan (reference, §10.5.6, §10.5.9), applied with a few generic primitives
 (``take``, ``gather_weighted``, ``segment_sum``, ``concat``) of the L0 protocol, so that it is
 differentiable to any order on every backend. Each acts chunk by chunk, with tables that grow
 with the number of chunks and of orientations, never with the number of coefficients:
@@ -40,7 +41,7 @@ with the number of chunks and of orientations, never with the number of coeffici
   (:func:`pack`). ``select``, the normalisation and the reductions are such maps.
 
 The full-grid views (``scatter_to_grid``) are built only for :meth:`STStatistics.full_grid`,
-never inside the computation (review rule X5; Part III, §19.5).
+never inside the computation (review rule X5; reference, §10.5.5).
 """
 
 from __future__ import annotations
@@ -57,7 +58,7 @@ from numpy.typing import NDArray
 from ..backend._protocol import Backend
 from ..io._schema import SCHEMA_VERSION
 from ..wavelets._operator import Level
-from ._arrays import constant, dtype_name
+from ._arrays import constant, device_of, dtype_name
 from ._grid import FamilyGrid, grids_single_domain, grids_tensor_prod
 
 if TYPE_CHECKING:
@@ -66,8 +67,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, eq=False)
 class Segment:
-    """The chunks of one family at one level, in one contiguous range of the buffer (Part III,
-    §19.4)."""
+    """The chunks of one family at one level, in one contiguous range of the buffer (reference,
+    §10.5.4)."""
 
     family: str
     """``"mean"``, ``"var"``, ``"S1"`` … ``"S4"``, ``"PS"``."""
@@ -205,7 +206,7 @@ def within_chunk(real: NDArray[np.bool_]) -> NDArray[np.int64]:
 
 @dataclass(frozen=True, eq=False)
 class Layout:
-    """The compact layout of a buffer of statistics (Part III, §19.4): hashable, so that it
+    """The compact layout of a buffer of statistics (reference, §10.5.4): hashable, so that it
     is static data of a pytree and a static argument of JAX."""
 
     grids: tuple[FamilyGrid, ...]
@@ -523,7 +524,7 @@ def layout_tensor_prod(plan: STPlanTensorProd) -> Layout:
 
 class GatherSingleDomain(NamedTuple):
     """How the loop of single-domain data writes the buffer of :func:`layout_single_domain`
-    (Part III, §19.3, §19.9), chunk by chunk, built by :func:`gather_single_domain`."""
+    (reference, §10.5.3, §10.5.9), chunk by chunk, built by :func:`gather_single_domain`."""
 
     first_pairs: tuple[tuple[int, int], ...]
     """The channel pairs of the S1 and S2 chunks of one scale, in the order of the buffer."""
@@ -790,7 +791,7 @@ def unpack(backend: Backend, buffer: Any, spec: Unpack, tables: ChunkTables | No
         real = xp.reshape(buffer[:, start:stop], (n_batch, n, n_o, 1))
         return xp.concat([real, xp.zeros_like(real)], axis=3) if parts == 2 else real
     if n == 0:
-        return xp.zeros((n_batch, 0, n_o, parts), dtype=buffer.dtype)
+        return xp.zeros((n_batch, 0, n_o, parts), dtype=buffer.dtype, device=device_of(buffer))
     if tables is None:
         tables = chunk_tables(backend, spec.within, spec.kinds, spec.starts, buffer)
     source = with_zero(backend, buffer) if _needs_index(spec.within, spec.kinds) else buffer
@@ -854,7 +855,7 @@ def pack(backend: Backend, dense: Any, spec: Pack, tables: ChunkTables | None = 
     n_batch = int(dense.shape[0])
     n, n_o = int(dense.shape[1]), int(dense.shape[2])
     if n == 0 or spec.n_floats == 0:
-        return xp.zeros((n_batch, 0), dtype=dense.dtype)
+        return xp.zeros((n_batch, 0), dtype=dense.dtype, device=device_of(dense))
     kind = _single_kind(spec)
     if kind is not None:
         within = spec.within[kind]
@@ -963,8 +964,8 @@ class _Grouped(NamedTuple):
 
 @dataclass(frozen=True, eq=False)
 class FloatMap:
-    """A static linear map from a buffer of one layout to a buffer of :attr:`layout` (Part
-    III, §19.6), one part per output family."""
+    """A static linear map from a buffer of one layout to a buffer of :attr:`layout` (reference,
+    §10.5.6), one part per output family."""
 
     layout: Layout
     parts: tuple[_Slice | _Part | _Grouped, ...]
@@ -1177,7 +1178,8 @@ def _apply_groups(
         packed = pack(backend, dense, group.pack, write_tables)
         total = packed if total is None else total + packed
     if total is None:
-        return xp.zeros((int(buffer.shape[0]), stop - start), dtype=buffer.dtype)
+        shape = (int(buffer.shape[0]), stop - start)
+        return xp.zeros(shape, dtype=buffer.dtype, device=device_of(buffer))
     return total
 
 
@@ -1222,7 +1224,7 @@ def grid_order(grid: FamilyGrid) -> NDArray[np.int64]:
 
 
 def full_grid(backend: Backend, buffer: Any, layout: Layout, name: str) -> Any:
-    """The full-grid view of family ``name`` (Part III, §19.5): STL's shape, NaN where no
+    """The full-grid view of family ``name`` (reference, §10.5.5): STL's shape, NaN where no
     coefficient exists, complex for S1 to S4 with imaginary part 0 for the real entries. The
     chunks are placed in the grid of the chunk axes with ``scatter_to_grid``, their
     orientations carried along; for :meth:`STStatistics.full_grid` only."""
@@ -1231,7 +1233,8 @@ def full_grid(backend: Backend, buffer: Any, layout: Layout, name: str) -> Any:
     n_batch = int(buffer.shape[0])
     parts = 2 if grid.is_complex else 1
     if grid.n_chunks == 0:
-        nan = xp.full((n_batch, *grid.shape, parts), float("nan"), dtype=buffer.dtype)
+        nan_shape = (n_batch, *grid.shape, parts)
+        nan = xp.full(nan_shape, float("nan"), dtype=buffer.dtype, device=device_of(buffer))
         return backend.real_pairs_to_complex(nan) if grid.is_complex else nan[..., 0]
     k, n_axes = grid.n_chunk_axes, len(grid.orientations)
     chunks = grid.chunks
@@ -1269,13 +1272,15 @@ def full_grid(backend: Backend, buffer: Any, layout: Layout, name: str) -> Any:
 
 def pad_nan(backend: Backend, x: Any, orientations: tuple[int, ...]) -> Any:
     """``x`` ``(Nb, n, *shape, parts)``, ``shape`` a corner of ``orientations``, padded with NaN
-    to ``(Nb, n, *orientations, parts)``."""
+    to ``(Nb, n, *orientations, parts)``, on the device of ``x``."""
     xp = backend.xp
+    device = device_of(x)
     for axis, size in enumerate(orientations):
         found = int(x.shape[2 + axis])
         if found < size:
             pad_shape = (*x.shape[: 2 + axis], size - found, *x.shape[3 + axis :])
-            x = xp.concat([x, xp.full(pad_shape, float("nan"), dtype=x.dtype)], axis=2 + axis)
+            nan = xp.full(pad_shape, float("nan"), dtype=x.dtype, device=device)
+            x = xp.concat([x, nan], axis=2 + axis)
     return x
 
 

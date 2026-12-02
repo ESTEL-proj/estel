@@ -21,7 +21,7 @@ package's metadata."""
 
 # The counters are set in _reference.py, which tools/version_impact.py reads; they are bound here
 # so that their docstrings, which a module constant can only carry where it is assigned, are on
-# the API reference (D12; issue #190). Their rules: Part I, §7.1 and §7.2.
+# the API reference (D12; issue #190). Their rules: reference, §7.1 and §7.2.
 STATISTICS_REFERENCE: int = _reference.STATISTICS_REFERENCE
 """The reference counter of the statistics, an integer never reset: it increases by one
 whenever any statistic value changes, so that within one value the statistics are unchanged up

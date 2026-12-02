@@ -1,10 +1,11 @@
-"""The mother class ``Data`` (Part II, §12.4; Part I, §2.3; maths.md M-DATA-2D, M-DATA-1D).
+"""The mother class ``Data`` (transfer document, Part II, §12.4; reference, §2.3; maths.md
+M-DATA-2D, M-DATA-1D).
 
 A ``Data`` object is one backend array plus static metadata: the periodicity ``pbc`` and the mask of
 missing values. It is immutable: operations return new objects (:meth:`Data.with_array`),
 never modify one. Subclasses (``Data1D``, ``Data2D`` in ``_cartesian.py``, under
 ``DataCartesian``) set the number of spatial axes and the geometry constants, and override only
-the geometry hooks (tag G of §12.4);
+the geometry hooks (tag G of transfer document, Part II, §12.4);
 ``DataHealpix`` (``_healpix.py``) has one pixel axis on the sphere; ``DataTensorProd``
 (``_tensor_prod.py``) composes Cartesian ones, one geometry per block.
 
@@ -13,13 +14,13 @@ to the backend, promoted to ``(Nb, Nc, *spatial)``, and its NaN become the mask.
 NumPy boolean array over the spatial axes (True = missing), shared by every batch element and
 every channel (maths.md OP-26). It is static: the operator turns it into weights and
 reweighting maps once, when it is built (``estel.data._masks``), and the computation never looks
-for missing values again (Part I, §3.1, rule 3).
+for missing values again (reference, §3.1, rule 3).
 
 The values of the array at masked pixels are kept as given (NaN, if the mask came from them).
 They are never read: the statistics use the mask as weights (M-DOWN-MASK, M-MEAN; OP-27).
 
-Every ``Data`` object is a pytree whose only leaf is the array (Part I, §2.3 and §3.1, rule 9; task
-T2.9): each subclass is registered when it is defined, on every backend, so that ``jax.jit``
+Every ``Data`` object is a pytree whose only leaf is the array (reference, §2.3 and §3.1, rule 9;
+task T2.9): each subclass is registered when it is defined, on every backend, so that ``jax.jit``
 and ``jax.vmap`` accept a ``Data`` object and return one.
 """
 
@@ -122,7 +123,7 @@ class Data:
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{cls.__name__} does not implement _accepted_shapes: every single-domain "
-            "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
+            "geometry overrides it (reference, §2.3.1; transfer document, Part II, §12.4)."
         )
 
     # ------------------------------------------------------------------ construction
@@ -165,7 +166,7 @@ class Data:
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement _meta: every single-domain "
-            "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
+            "geometry overrides it (reference, §2.3.1; transfer document, Part II, §12.4)."
         )
 
     @classmethod
@@ -175,7 +176,7 @@ class Data:
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{cls.__name__} does not implement _meta_content: every single-domain "
-            "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
+            "geometry overrides it (reference, §2.3.1; transfer document, Part II, §12.4)."
         )
 
     @classmethod
@@ -195,7 +196,7 @@ class Data:
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{cls.__name__} does not implement _example_from_content: every single-domain "
-            "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
+            "geometry overrides it (reference, §2.3.1; transfer document, Part II, §12.4)."
         )
 
     def _set_meta(self, meta: tuple[Any, ...]) -> None:
@@ -203,7 +204,7 @@ class Data:
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement _set_meta: every single-domain "
-            "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
+            "geometry overrides it (reference, §2.3.1; transfer document, Part II, §12.4)."
         )
 
     def _like(self, array: Any) -> Data:
@@ -217,7 +218,7 @@ class Data:
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement _rebuild_advice: every single-domain "
-            "geometry overrides it (Part I, §2.3.1; Part II, §12.4)."
+            "geometry overrides it (reference, §2.3.1; transfer document, Part II, §12.4)."
         )
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -346,7 +347,7 @@ class Data:
     # ------------------------------------------------------------------ pytree
 
     def _tree_flatten(self) -> tuple[tuple[Any], tuple[Any, ...]]:
-        """The array is the only leaf; everything else is static (Part I, §2.3).
+        """The array is the only leaf; everything else is static (reference, §2.3).
 
         The static part must be hashable and compare by value, since JAX caches compiled
         functions by it: the mask goes in as a :class:`_StaticMask`, and the metadata of the
@@ -365,7 +366,7 @@ class Data:
     # ------------------------------------------------------------------ geometry hooks
 
     # Only a ``WaveletOperator`` (``estel.wavelets._operator``) calls the hooks of
-    # filtering and downsampling, _conv, _downsample and _crop_weights (Part I, §2.3, §2.4).
+    # filtering and downsampling, _conv, _downsample and _crop_weights (reference, §2.3, §2.4).
 
     def _conv(self, x: Any, tables: Any, level: int) -> Any:
         """Filter ``x`` with the wavelets at resolution ``level`` (maths.md M-W1), with the
@@ -377,14 +378,14 @@ class Data:
         orientation axis of the convolution right after the batch axis:
         ``(Nb, L, Nc, *spatial)``, for the first and the second layer alike. The maps of one
         orientation are then contiguous, and those of the second layer form the matrix of the
-        Gram form without a copy (Part III, §19.12, point 2; maths_step2.md M-GRAM). The hook
-        builds the result in that layout directly. Each geometry implements it
+        Gram form without a copy (transfer document, Part III, §19.12, point 2; maths_step2.md
+        M-GRAM). The hook builds the result in that layout directly. Each geometry implements it
         (Cartesian: ``pad`` + ``conv_axes``, M-CONV).
         """
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement the geometry hook _conv: every geometry "
-            "overrides it (Part II, §12.4)."
+            "overrides it (transfer document, Part II, §12.4)."
         )
 
     def _downsample(self, x: Any, weights: DownsampleWeights, level: int) -> Any:
@@ -400,7 +401,7 @@ class Data:
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement the geometry hook _downsample: every "
-            "geometry overrides it (Part II, §12.4)."
+            "geometry overrides it (transfer document, Part II, §12.4)."
         )
 
     def _crop_weights(self, level: int, border: int) -> NDArray[np.float64]:
@@ -410,18 +411,18 @@ class Data:
         means, 0 where the crop removes it, ``border`` pixels on each side of every spatial
         axis. The wavelet operator computes ``border`` from the convolutions applied (M-BORDER)
         and multiplies these weights by the valid pixels of the mask, once, when an operator
-        is built (Part I, §3.1.1). Each geometry implements it (Cartesian: STL's ``_crop``, with its
-        reduction of a border too large for the array, OP-13; HEALPix: no crop).
+        is built (reference, §3.1.1). Each geometry implements it (Cartesian: STL's ``_crop``, with
+        its reduction of a border too large for the array, OP-13; HEALPix: no crop).
         """
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement the geometry hook _crop_weights: every "
-            "geometry overrides it (Part II, §12.4)."
+            "geometry overrides it (transfer document, Part II, §12.4)."
         )
 
     def _nyquist_filter(self, x: Any) -> Any:
-        """The pre-filter of a synthesis (maths.md M-SYN-NYQ; Part II, §12.4), applied to the
-        target and to the start: ``x``, an array of this object's backend, ``(Nb, Nc,
+        """The pre-filter of a synthesis (maths.md M-SYN-NYQ; transfer document, Part II, §12.4),
+        applied to the target and to the start: ``x``, an array of this object's backend, ``(Nb, Nc,
         *spatial)``, band-limited as the geometry does it, with the shape and the dtype of
         ``x``. Only the syntheses call it (``estel.synthesis``), as STL's ``apply_nyquist_filter``
         and ``apply_bandlimit`` go through the data type. Each geometry the syntheses take

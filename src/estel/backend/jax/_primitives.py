@@ -1,4 +1,4 @@
-"""JAX implementation of the L0 primitives: the experimental backend (Part I, §2.2.5).
+"""JAX implementation of the L0 primitives: the experimental backend (reference, §2.2.5).
 
 Every method follows the contract written in ``estel.backend._protocol``; read it there. This
 module adds only what the contract leaves to the backend: how each primitive is computed with
@@ -159,7 +159,7 @@ def _backends_started(what: str, instead: str) -> bool:
 
 
 def enable_float64() -> None:
-    """Switch JAX's 64-bit mode on, for ``estel.set_default_dtype("float64")`` (Part I, §3.1).
+    """Switch JAX's 64-bit mode on, for ``estel.set_default_dtype("float64")`` (reference, §3.1).
 
     The primitives never switch it themselves; only the global configuration does, through
     this function (``estel.backend._registry``). Once JAX has started its backends in 32-bit
@@ -188,6 +188,18 @@ def available_devices() -> tuple[str, ...]:
     except RuntimeError:  # no GPU platform in this JAX install
         gpus = []
     return ("cpu", *(f"cuda:{i}" for i in range(len(gpus))))
+
+
+def ensure_full_precision(device: str, dtype: str) -> None:
+    """Nothing to do: every contraction of this backend already runs at full precision.
+
+    Called by ``estel.backend._registry.ensure_full_precision`` when an operator is built, as on
+    PyTorch, which switches TF32 off there. On JAX, :meth:`JaxBackend.conv_axes`,
+    :meth:`JaxBackend.matmul` and :meth:`JaxBackend.gather_weighted` pass
+    ``precision=lax.Precision.HIGHEST`` to each operation. An explicit precision takes precedence
+    over JAX's default one, ``jax_default_matmul_precision`` (by default, TF32 passes in float32
+    on recent NVIDIA GPUs), and the gradients of these operations keep it.
+    """
 
 
 # ------------------------------------------------------------------ the backend

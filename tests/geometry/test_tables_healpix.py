@@ -3,8 +3,8 @@ M-WAV-HEALPIX, M-DOWN-HEALPIX).
 
 Each pixel function of ``estel.wavelets._tables_healpix`` against healpy (``pix2ang``,
 ``ring2nest``, ``get_interp_weights``), which is imported here only: it is GPL-2 and never
-imported by ESTEL (Part I, §1.5). The rotations against the formula of M-CONV-HEALPIX, step 2; the
-kernel against M-WAV-HEALPIX; the search of the decimation's candidates against a brute-force
+imported by ESTEL (reference, §1.5). The rotations against the formula of M-CONV-HEALPIX, step 2;
+the kernel against M-WAV-HEALPIX; the search of the decimation's candidates against a brute-force
 search; the layout of the tables and the validation of the arguments. Equality with STL's tables, as
 operators (OP-92), is in ``tests/parity/test_tables_healpix.py``.
 """

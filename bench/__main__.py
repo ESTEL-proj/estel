@@ -1,16 +1,23 @@
-"""The benchmark of step 1: `make bench` (Part I, §6.3; task T2.11, issue #89).
+"""The benchmark of step 1: `make bench` (reference, §6.3; task T2.11, issue #89).
 
-    python -m bench [--case NAME] [--env native|container] [--backend torch|jax]
+    python -m bench [--case NAME] [--env native|container] [--check main|oracle]
+                    [--backend torch|jax]
 
 Runs the cases of ``bench/cases.toml``, each in a process of its own (``bench/worker.py``), in
-two environments: ``container``, the parity container with ESTEL installed, where STL and ESTEL
-are measured side by side; and ``native``, ESTEL on this machine, where the ESTEL of ``main`` is
-measured too, just before. Every ESTEL run is checked against STL's statistics on the same
-inputs, with the parity tolerances of Part II, §14.3, and the native run against the statistics
-and the gradient of ``main``; the benchmark fails otherwise. Prints a table and writes
-``bench/results/<date>-<machine>.json``. Outside CI: see ``bench/README.md``.
+the environment ``native`` by default: ESTEL on this machine, where the ESTEL of ``main`` is
+measured too, just before. ``--env container`` (opt-in) runs the parity container with ESTEL
+installed, where STL and ESTEL are measured side by side. The native run is checked against the
+statistics and the gradient of ``main``; with ``--check oracle``, for a change that alters
+values, every ESTEL run of the working tree is checked instead against the oracle
+``estel._spec`` on the same inputs, within ``[rounding.<dtype>]`` of ``tests/tolerances.toml``
+(``bench/_oracle.py``), its gradient finite, and its differences with ``main`` (and STL) are
+recorded, not enforced. Every ESTEL run is compared with STL's statistics too when they exist
+for the same inputs (a container run stores them), with the parity tolerances of transfer document,
+Part II, §14.3. The benchmark fails when a check fails, or when nothing would check a run. Prints a
+table and writes ``bench/results/<date>-<machine>.json``. Outside CI: see ``bench/README.md``.
 
-    python -m bench --compare A B [--rounds 5] [--case NAME] [--backend torch|jax]
+    python -m bench --compare A B [--rounds 5] [--case NAME] [--check main|oracle]
+                    [--backend torch|jax]
 
 compares two commits natively (task T2.13, issue #91, decision 1): in each round, A then B, or
 B then A in the odd rounds, each in a fresh process; per round, the ratios B / A of the times
@@ -37,27 +44,51 @@ import numpy as np
 from numpy.typing import NDArray
 from tests.parity._compare import assert_parity
 
-from bench._cases import CASES_FILE, FAMILIES, Case, Settings, load_cases, write_inputs
+from bench._cases import (
+    CASES_FILE,
+    FAMILIES,
+    Case,
+    Settings,
+    load_cases,
+    read_inputs,
+    write_inputs,
+)
+from bench._oracle import Oracle, as_compared, compare, oracle_statistics
 from bench.worker import _cpu_model, _power
 
 REPO = Path(__file__).resolve().parent.parent
 RESULTS = REPO / "bench" / "results"
 ENVIRONMENTS = ("container", "native")
+DEFAULT_ENVIRONMENT = "native"
+# What the runs of the working tree are checked against (decision of the maintainer, 2 December
+# 2026): main when the change alters no value, the default; otherwise the oracle, and the
+# differences with main are recorded, not enforced.
+CHECKS = ("main", "oracle")
 CONTAINER_PLATFORM = "linux/amd64"
 CONTAINER_PYTHON = "/opt/venv/master/bin/python"
 # A measured process that runs longer is stopped: the maintainer resizes a case on which STL
 # takes more than about 30 minutes (issue #89, decision 8).
 TIMEOUT_SECONDS = 45 * 60
 # The gradient of the loss against that of ``main``: max |g - g_main| <= this x max |g_main|
-# (Part II, §15.2, T2.12 to T2.15; issue #90, decision 2). Until the 2D syntheses exist
-# (T6.1), this comparison is what validates the gradients of an optimisation.
+# (transfer document, Part II, §15.2, T2.12 to T2.15; issue #90, decision 2). Until the 2D syntheses
+# exist (T6.1), this comparison is what validates the gradients of an optimisation.
 MAIN_GRADIENT_RTOL = 1e-4
 MAIN_REF = "origin/main"
-SCHEMA = 4  # 2: the runs of ``main`` (``tree``) and the check against them (``check_main``);
+SCHEMA = 5  # 2: the runs of ``main`` (``tree``) and the check against them (``check_main``);
 # 3: the time of the first call of each measure; the comparisons of two commits (``comparison``);
 # 4: the check against STL says how its gradient was compared (``gradient``) and counts the
-# non-finite values of both gradients (P2B-11); the spectrum of the default path (P2B-04)
-GRADIENT_COMPARED = "compared with STL's, recorded, not enforced (Part II, §14.3)"
+# non-finite values of both gradients (P2B-11); the spectrum of the default path (P2B-04);
+# 5: native by default; the check against STL only where its statistics exist (``check`` says
+# why not otherwise); the check asked (``check_mode``) and that against the oracle
+# (``check_oracle``); the checks against STL and main say whether they were ``enforced`` (not
+# with ``check_mode`` oracle) and which arrays lay beyond their tolerances (``beyond_tolerance``)
+NO_STL = (
+    "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make "
+    "bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+)
+GRADIENT_COMPARED = (
+    "compared with STL's, recorded, not enforced (transfer document, Part II, §14.3)"
+)
 GRADIENT_IMPOSSIBLE = "impossible (STL's gradient non-finite)"
 # How the check against STL compared the gradient (``gradient``): STL's gradient finite at every
 # pixel, or not, as through its store_ref reference on the default path (P2B-11).
@@ -99,32 +130,44 @@ def compared_families(
 
 
 def check_against_stl(
-    case: str, actual: dict[str, NDArray[Any]], expected: dict[str, NDArray[Any]], dtype: str
+    case: str,
+    actual: dict[str, NDArray[Any]],
+    expected: dict[str, NDArray[Any]],
+    dtype: str,
+    enforce: bool = True,
 ) -> dict[str, Any]:
-    """Compare the results of an ESTEL run with STL's on the same inputs (Part I, §6.3).
+    """Compare the results of an ESTEL run with STL's on the same inputs (reference, §6.3).
 
-    The statistics must agree with the parity tolerances of Part II, §14.3 for ``dtype``: every
-    family in STL's full-grid shape and the flat vector, same shape, NaN at the same positions;
-    ``mean`` takes the standard deviation of the data as its scale. Raises ``BenchError``
-    otherwise. The gradient of the loss is compared too, and the largest difference is returned,
-    relative to the largest gradient of STL: §14.3 sets no tolerance for it in float32, so it is
-    recorded, not enforced. STL's operator is built with ``replace_nan_value=None``, so its
-    gradient is finite with missing data too (maths.md OP-60). Where STL's gradient still has
-    non-finite values (through the reference of ``store_ref`` on the default path, P2B-11), the
-    comparison of the gradient is impossible: it is marked so (``gradient``,
-    :data:`GRADIENT_IMPOSSIBLE`), with the number of such pixels, and the run reports it
-    (:func:`stl_gradient_notes`); nothing is compared on the other pixels.
+    The statistics must agree with the parity tolerances of transfer document, Part II, §14.3 for
+    ``dtype``: every family in STL's full-grid shape and the flat vector, same shape, NaN at the
+    same positions; ``mean`` takes the standard deviation of the data as its scale. Raises
+    ``BenchError`` otherwise. The gradient of the loss is compared too, and the largest difference
+    is returned, relative to the largest gradient of STL: transfer document, Part II, §14.3 sets no
+    tolerance for it in float32, so it is recorded, not enforced. STL's operator is built with
+    ``replace_nan_value=None``, so its gradient is finite with missing data too (maths.md OP-60).
+    Where STL's gradient still has non-finite values (through the reference of ``store_ref`` on
+    the default path, P2B-11), the comparison of the gradient is impossible: it is marked so
+    (``gradient``, :data:`GRADIENT_IMPOSSIBLE`), with the number of such pixels, and the run
+    reports it (:func:`stl_gradient_notes`); nothing is compared on the other pixels.
+
+    Without ``enforce`` (``--check oracle``: a change that alters values differs from STL by
+    design, and the oracle checks them) nothing is raised, and the arrays beyond the tolerances
+    are recorded (``beyond_tolerance``).
     """
     scale = float(np.sqrt(np.max(expected["var"])))
+    beyond: list[str] = []
     for name in (*compared_families(case, actual, expected), "vector"):
         try:
             assert_parity(
                 actual[name], expected[name], dtype, scale=scale if name == "mean" else None
             )
         except AssertionError as error:
+            if not enforce:
+                beyond.append(name)
+                continue
             raise BenchError(
                 f"case {case!r}: ESTEL's {name} differs from STL's on the same inputs, so the "
-                f"times of this run measure a wrong computation (Part I, §6.3). {error}"
+                f"times of this run measure a wrong computation (reference, §6.3). {error}"
             ) from None
     stl_gradient = expected["gradient"]
     not_finite = int((~np.isfinite(stl_gradient)).sum())
@@ -137,7 +180,14 @@ def check_against_stl(
         difference = float(np.abs(actual["gradient"] - stl_gradient).max())
         gradient_error = difference / largest if largest > 0 else None
     return {
-        "statistics": f"equal to STL's within the {dtype} parity tolerances (Part II, §14.3)",
+        "statistics": (
+            f"equal to STL's within the {dtype} parity tolerances (transfer document, Part II, "
+            "§14.3)"
+            if enforce
+            else "compared with STL's, recorded, not enforced: BENCH_CHECK=oracle checks the values"
+        ),
+        "enforced": enforce,
+        "beyond_tolerance": beyond,
         "gradient": gradient,
         "gradient_relative_error": gradient_error,
         "stl_gradient_not_finite": not_finite,
@@ -170,7 +220,10 @@ def stl_gradient_notes(runs: list[dict[str, Any]]) -> list[str]:
 
 def _relative_difference(actual: NDArray[Any], expected: NDArray[Any]) -> float | None:
     """The largest ``|actual - expected|`` over the finite values of ``expected``, relative to
-    its largest modulus; None when ``expected`` has no finite value or is zero."""
+    its largest modulus; None when the shapes differ, or ``expected`` has no finite value or is
+    zero."""
+    if actual.shape != expected.shape:
+        return None
     finite = np.isfinite(expected)
     if not finite.any():
         return None
@@ -186,29 +239,38 @@ def check_against_main(
     expected: dict[str, NDArray[Any]],
     dtype: str,
     gradient_rtol: float = MAIN_GRADIENT_RTOL,
+    enforce: bool = True,
 ) -> dict[str, Any]:
     """Compare the results of an ESTEL run with those of the ESTEL of ``main`` on the same
-    inputs (Part II, §15.2, T2.12; issue #90, decision 2).
+    inputs (transfer document, Part II, §15.2, T2.12; issue #90, decision 2).
 
-    The statistics must agree with the parity tolerances of Part II, §14.3 for ``dtype``, as in
-    :func:`check_against_stl`, and the gradient of the loss within ``gradient_rtol``:
-    ``max |g - g_main| <= gradient_rtol x max |g_main|``, every value finite. Raises
-    ``BenchError`` otherwise. Returns the measured differences: for each family and for the
-    gradient, the largest difference relative to the largest value of ``main``.
+    The statistics must agree with the parity tolerances of transfer document, Part II, §14.3 for
+    ``dtype``, as in :func:`check_against_stl`, and the gradient of the loss within
+    ``gradient_rtol``: ``max |g - g_main| <= gradient_rtol x max |g_main|``, every value finite.
+    Raises ``BenchError`` otherwise. Without ``enforce`` (``--check oracle``, where the oracle
+    checks the values: a change that alters them differs from ``main`` by design; decision of the
+    maintainer, 2 December 2026) nothing is raised, and what lies beyond the tolerances is
+    recorded (``beyond_tolerance``). Returns the measured differences: for each family and for
+    the gradient, the largest difference relative to the largest value of ``main``.
     """
     scale = float(np.sqrt(np.max(expected["var"])))
     families = compared_families(case, actual, expected)
+    beyond: list[str] = []
     for name in (*families, "vector"):
         try:
             assert_parity(
                 actual[name], expected[name], dtype, scale=scale if name == "mean" else None
             )
         except AssertionError as error:
+            if not enforce:
+                beyond.append(name)
+                continue
             raise BenchError(
                 f"case {case!r}: {name} differs from that of main on the same inputs beyond "
-                f"the {dtype} parity tolerance, so this is not an optimisation of step 1 (Part "
-                f"I, §3.1, rule 8). Stop and comment on the task's issue with the case and "
-                f"these numbers. {error}"
+                f"the {dtype} parity tolerance, so this is not an optimisation of step 1 "
+                f"(reference, §3.1, rule 8). Stop and comment on the task's issue with the case "
+                f"and these numbers; a change that alters values on purpose is checked with "
+                f"BENCH_CHECK=oracle. {error}"
             ) from None
     gradient, main_gradient = actual["gradient"], expected["gradient"]
     difference = _relative_difference(gradient, main_gradient)
@@ -218,20 +280,68 @@ def check_against_main(
         or not np.isfinite(main_gradient).all()
         or (difference is not None and difference > gradient_rtol)
     ):
-        raise BenchError(
-            f"case {case!r}: the gradient of the loss differs from that of main: max |g - "
-            f"g_main| = {difference} x max |g_main|, above {gradient_rtol:g}, or a value is not "
-            f"finite ({int((~np.isfinite(gradient)).sum())} here, "
-            f"{int((~np.isfinite(main_gradient)).sum())} on main). Stop and comment on the "
-            "task's issue with the case and these numbers."
-        )
+        if enforce:
+            raise BenchError(
+                f"case {case!r}: the gradient of the loss differs from that of main: max |g - "
+                f"g_main| = {difference} x max |g_main|, above {gradient_rtol:g}, or a value "
+                f"is not finite ({int((~np.isfinite(gradient)).sum())} here, "
+                f"{int((~np.isfinite(main_gradient)).sum())} on main). Stop and comment on the "
+                "task's issue with the case and these numbers."
+            )
+        beyond.append("gradient")
+    statistics_ = (
+        f"equal to main's within the {dtype} parity tolerances (transfer document, Part II, §14.3)"
+        if enforce
+        else "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values"
+    )
     return {
-        "statistics": f"equal to main's within the {dtype} parity tolerances (Part II, §14.3)",
+        "statistics": statistics_,
+        "enforced": enforce,
+        "beyond_tolerance": beyond,
         "statistics_relative_difference": {
             name: _relative_difference(actual[name], expected[name]) for name in families
         },
         "gradient_relative_difference": difference,
         "gradient_rtol": gradient_rtol,
+    }
+
+
+def check_against_oracle(
+    case: Case, actual: dict[str, NDArray[Any]], oracle: Oracle, dtype: str
+) -> dict[str, Any]:
+    """Compare the results of an ESTEL run with the oracle's values on the same inputs
+    (``--check oracle``; ``bench/_oracle.py``): normalised by the oracle's reference, same
+    shape, NaN at the same positions, within ``[rounding.<dtype>]`` of ``tests/tolerances.toml``
+    (:func:`bench._oracle.compare`). The oracle has no gradient: the gradient of the loss must
+    be finite at every pixel, which does not depend on ``main``. Raises ``BenchError``
+    otherwise. Returns, for each array compared, the largest share of its tolerance used (1 is
+    the tolerance), and the time the oracle took."""
+    gradient = actual["gradient"]
+    not_finite = int((~np.isfinite(gradient)).sum())
+    if not_finite:
+        raise BenchError(
+            f"case {case.name!r}: the gradient of the loss is not finite at {not_finite} of "
+            f"{gradient.size} pixels, so the times of this run measure a wrong computation: fix "
+            "the change so that the gradient is finite."
+        )
+    compared = as_compared(case, actual, oracle)
+    used: dict[str, float | None] = {}
+    for name, expected in oracle.expected.items():
+        scale = oracle.mean_scale if name == "mean" else None
+        label = (
+            f"case {case.name!r}: ESTEL's {name} differs from the oracle's (estel._spec, "
+            "float64) on the same inputs"
+        )
+        try:
+            used[name] = compare(compared[name], expected, dtype, label, scale)
+        except AssertionError as error:
+            # The message ends with what to do next (bench._oracle.WRONG).
+            raise BenchError(str(error)) from None
+    return {
+        "statistics": f"equal to the oracle's within [rounding.{dtype}] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": used,
+        "oracle_seconds": oracle.seconds,
     }
 
 
@@ -366,7 +476,7 @@ def build_image(container: str, parity_image: str, image: str) -> str:
     except FileNotFoundError:
         raise BenchError(
             f"'{container}' not found: install Docker, or run make bench CONTAINER=podman, or "
-            "make bench BENCH_ENV=native to measure ESTEL alone against stored STL statistics."
+            "leave out BENCH_ENV=container to measure ESTEL natively, against main."
         ) from None
     if missing:
         raise BenchError(f"No image '{parity_image}': build it first with make parity-image.")
@@ -461,6 +571,57 @@ def format_main_differences(runs: list[dict[str, Any]]) -> str:
     return "\n".join([lines[0], rule, *lines[1:]])
 
 
+def main_summary(where: str, runs: list[dict[str, Any]], dtype: str, reference: str) -> str:
+    """The line above the differences with ``main`` (or with A) of the runs checked against it
+    (``check_main``): the tolerances they are within when the check is enforced; with
+    ``--check oracle``, where it is recorded only, what lies beyond them."""
+    if all(run["check_main"].get("enforced", True) for run in runs):
+        return (
+            f"{where}: statistics within the {dtype} parity tolerances, gradient within "
+            f"{MAIN_GRADIENT_RTOL:g}. Largest differences, relative to the largest value of "
+            f"{reference}:"
+        )
+    beyond = "; ".join(
+        f"{run['case']}: {', '.join(run['check_main']['beyond_tolerance'])}"
+        for run in runs
+        if run["check_main"]["beyond_tolerance"]
+    )
+    return (
+        f"{where}, recorded, not enforced (BENCH_CHECK=oracle: the oracle checks the values). "
+        f"Beyond the {dtype} parity tolerances, or the gradient beyond {MAIN_GRADIENT_RTOL:g}: "
+        f"{beyond or 'none'}. Largest differences, relative to the largest value of "
+        f"{reference}:"
+    )
+
+
+def format_oracle_differences(runs: list[dict[str, Any]]) -> str:
+    """The check against the oracle of the runs checked against it: for each array compared,
+    the largest share of its tolerance used (1 is the tolerance), and the time of the oracle."""
+    names = list(
+        dict.fromkeys(name for run in runs for name in run["check_oracle"]["tolerance_used"])
+    )
+    header = ("case", *names, "oracle (s)")
+
+    def cell(value: float | None) -> str:
+        return "-" if value is None else f"{value:.1e}"
+
+    rows = [
+        (
+            run["case"],
+            *(cell(run["check_oracle"]["tolerance_used"].get(name)) for name in names),
+            f"{run['check_oracle']['oracle_seconds']:.1f}",
+        )
+        for run in runs
+    ]
+    widths = [max(len(row[i]) for row in (header, *rows)) for i in range(len(header))]
+    lines = [
+        "| " + " | ".join(c.ljust(w) for c, w in zip(row, widths, strict=True)) + " |"
+        for row in (header, *rows)
+    ]
+    rule = "|" + "|".join("-" * (width + 2) for width in widths) + "|"
+    return "\n".join([lines[0], rule, *lines[1:]])
+
+
 def _record(out: Path, environment: str, environments: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """The measurements of a finished process; its description of the environment is merged
     into ``environments``."""
@@ -471,18 +632,16 @@ def _record(out: Path, environment: str, environments: dict[str, dict[str, Any]]
     return {"case": run.pop("case"), "environment": environment, **run}
 
 
-def _reference(work: Path, case: Case, digest: str) -> dict[str, NDArray[Any]]:
-    """STL's results on the inputs of ``case``, from the last container run."""
+def stored_stl(work: Path, case: Case, digest: str) -> dict[str, NDArray[Any]] | None:
+    """STL's results on the inputs of ``case``, from the last container run, or None when no
+    container run stored them for inputs with this digest: STL's statistics are compared when
+    they exist, and their absence is no error (decision of the maintainer, 2 December 2026)."""
     out = work / f"container-stl-{case.name}"
     if out.with_suffix(".json").is_file() and out.with_suffix(".npz").is_file():
         stored = json.loads(out.with_suffix(".json").read_text())
         if stored.get("inputs_sha256") == digest:
             return _load(out.with_suffix(".npz"))
-    raise BenchError(
-        f"case {case.name!r}: no STL statistics for these inputs in {work}, so the run cannot "
-        "be checked (Part I, §6.3). Run the container environment first: make bench "
-        f"BENCH_CASE={case.name} BENCH_ENV=container (it needs make parity-image)."
-    )
+    return None
 
 
 # ---------------------------------------------------------------------- comparison of two commits
@@ -496,7 +655,10 @@ def estel_only(case: Case) -> str:
             "parity tests of HEALPix (T5.6), and STL's HEALPix times come with the benchmark of "
             "step 2 (LF62)"
         )
-    return "ESTEL only: STL is not measured on tensor products here (Part II, §15.2, T3.2)"
+    return (
+        "ESTEL only: STL is not measured on tensor products here (transfer document, Part II, "
+        "§15.2, T3.2)"
+    )
 
 
 def _check_stl(
@@ -504,16 +666,47 @@ def _check_stl(
     actual: dict[str, NDArray[Any]],
     expected: dict[str, NDArray[Any]] | None,
     dtype: str,
+    enforce: bool = True,
 ) -> Any:
-    """:func:`check_against_stl`, or :func:`estel_only` for a case STL does not run."""
-    if expected is None:
+    """:func:`check_against_stl`, or why it was not made: :func:`estel_only` for a case STL does
+    not run, :data:`NO_STL` when no container run stored STL's statistics for these inputs."""
+    if case.estel_only:
         return estel_only(case)
-    return check_against_stl(case.name, actual, expected, dtype)
+    if expected is None:
+        return NO_STL
+    return check_against_stl(case.name, actual, expected, dtype, enforce)
 
 
 def _expected(work: Path, case: Case, digest: str) -> dict[str, NDArray[Any]] | None:
-    """STL's results for ``case``, or ``None`` for a case measured on ESTEL only."""
-    return None if case.estel_only else _reference(work, case, digest)
+    """STL's results for ``case``, or ``None`` for a case measured on ESTEL only or without
+    STL's statistics for these inputs."""
+    return None if case.estel_only else stored_stl(work, case, digest)
+
+
+def _oracle_of(case: Case, inputs: Path, check: str) -> Oracle | None:
+    """The oracle's values on the inputs of ``case`` with ``--check oracle``, or None."""
+    if check != "oracle":
+        return None
+    print(f"== {case.name}: the oracle (estel._spec, float64)", flush=True)
+    oracle = oracle_statistics(case, read_inputs(inputs))
+    print(f"   {oracle.seconds:.1f} s", flush=True)
+    return oracle
+
+
+def unchecked_cases(
+    cases: list[Case], environments: list[str], main_source: Path | None, check: str
+) -> list[str]:
+    """The cases whose native run nothing would check: no commit to compare with that can run
+    them (``--main``), no oracle (``--check oracle``), and no STL run beside them in the
+    container. Stored STL statistics alone do not count: they are compared when they exist."""
+    if "native" not in environments or check == "oracle":
+        return []
+    return [
+        case.name
+        for case in cases
+        if (main_source is None or not _can_run(main_source, case))
+        and ("container" not in environments or case.estel_only)
+    ]
 
 
 def _can_run(source: Path, case: Case) -> bool:
@@ -628,8 +821,10 @@ def _first_calls(rounds: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[st
 def run_comparison(args: argparse.Namespace) -> Path:
     """Compare the commits ``args.compare`` (A, B) natively, on the selected cases: R rounds,
     each measuring A then B, or B then A in the odd rounds, every measure in a fresh process
-    (warm-up, then the timed runs, their median); per round the ratios B / A. Every run is
-    checked against STL's statistics, and B against the statistics and the gradient of A."""
+    (warm-up, then the timed runs, their median); per round the ratios B / A. B is checked
+    against the statistics and the gradient of A or, with ``--check oracle``, against the
+    oracle, its differences with A recorded, not enforced; every run against STL's statistics
+    where a container run stored them."""
     settings, cases = load_cases(args.cases_file)
     if args.threads is not None:
         settings = replace(settings, threads=args.threads)
@@ -654,7 +849,8 @@ def run_comparison(args: argparse.Namespace) -> Path:
     differences: list[dict[str, Any]] = []
     runs: list[dict[str, Any]] = []
     for case in selected:
-        digest = write_inputs(case, settings.dtype, work / f"{case.name}.npz")
+        inputs = work / f"{case.name}.npz"
+        digest = write_inputs(case, settings.dtype, inputs)
         expected = _expected(work, case, digest)
         if not all(_can_run(sides[k]["source"], case) for k in "ab"):
             needed = (
@@ -667,6 +863,7 @@ def run_comparison(args: argparse.Namespace) -> Path:
                 f"which {sides['a']['ref']} or {sides['b']['ref']} does not have: compare "
                 "commits that have it, or leave the case out with --case."
             )
+        oracle = _oracle_of(case, inputs, args.check)
         rounds: list[tuple[dict[str, Any], dict[str, Any]]] = []
         for index in range(args.rounds):
             found: dict[str, dict[str, Any]] = {}
@@ -679,11 +876,17 @@ def run_comparison(args: argparse.Namespace) -> Path:
                 )
                 run = {**_record(out, "native", described), "side": side, "round": index + 1}
                 arrays[side] = _load(out.with_suffix(".npz"))
-                run["check"] = _check_stl(case, arrays[side], expected, settings.dtype)
+                run["check"] = _check_stl(
+                    case, arrays[side], expected, settings.dtype, enforce=args.check == "main"
+                )
                 found[side] = run
             found["b"]["check_a"] = check_against_main(
-                case.name, arrays["b"], arrays["a"], settings.dtype
+                case.name, arrays["b"], arrays["a"], settings.dtype, enforce=args.check == "main"
             )
+            if oracle is not None:
+                found["b"]["check_oracle"] = check_against_oracle(
+                    case, arrays["b"], oracle, settings.dtype
+                )
             rounds.append((found["a"], found["b"]))
             runs.extend(found[side] for side in ("a", "b"))
         ratios[case.name] = comparison_ratios(rounds)
@@ -705,6 +908,7 @@ def run_comparison(args: argparse.Namespace) -> Path:
             "verdict": verdict,
         },
         "backend": args.backend,
+        "check_mode": args.check,
         "settings": asdict(settings),
         "cases": {case.name: asdict(case) for case in selected},
         "environments": described,
@@ -729,18 +933,55 @@ def run_comparison(args: argparse.Namespace) -> Path:
                 f"{key.removesuffix('_seconds')} {value:.3f}"
                 for key, value in calls.items() if value is not None
             ))  # fmt: skip
-    print(
-        f"\nEvery run of a 2D case equals STL within the {settings.dtype} parity "
-        f"tolerances (tensor products and HEALPix: ESTEL only); B equals A "
-        f"within them, and its gradient within {MAIN_GRADIENT_RTOL:g}. Largest differences of "
-        "the last round, relative to the largest value of A:"
-    )
+    print("\n" + main_summary("B against A, the last round", differences, settings.dtype, "A"))
     print(format_main_differences(differences))
-    for note in stl_gradient_notes(runs):
-        print(note)
+    _print_other_checks(selected, runs, settings.dtype)
     _warn_power(described.get("native", {}).get("power") or _power())
     print(f"Results written to {path.relative_to(REPO) if path.is_relative_to(REPO) else path}")
     return path
+
+
+def _print_other_checks(selected: list[Case], runs: list[dict[str, Any]], dtype: str) -> None:
+    """What the runs were checked against besides main: the oracle, with the largest share of
+    each tolerance used, and STL, with the cases it does not check and why."""
+    oracle = [run for run in runs if "check_oracle" in run]
+    if oracle:
+        print(
+            f"\nAgainst the oracle (estel._spec, float64), the runs of the working tree: "
+            f"statistics within [rounding.{dtype}] of tests/tolerances.toml, gradient finite. "
+            "Largest share of the tolerance used (1 is the tolerance), and the time of the "
+            "oracle:"
+        )
+        print(format_oracle_differences(oracle))
+    checked = [run for run in runs if isinstance(run.get("check"), dict)]
+    against_stl = list(dict.fromkeys(run["case"] for run in checked))
+    print()
+    if checked and not all(run["check"].get("enforced", True) for run in checked):
+        beyond = "; ".join(
+            f"{case}: {', '.join(names)}"
+            for case, names in {
+                run["case"]: run["check"]["beyond_tolerance"]
+                for run in checked
+                if run["check"]["beyond_tolerance"]
+            }.items()
+        )
+        print(
+            f"Against STL, the runs of {', '.join(against_stl)}: recorded, not enforced "
+            f"(BENCH_CHECK=oracle: the oracle checks the values). Beyond the {dtype} parity "
+            f"tolerances: {beyond or 'none'}."
+        )
+    elif against_stl:
+        print(
+            f"Against STL: every ESTEL run of {', '.join(against_stl)} equals STL within the "
+            f"{dtype} parity tolerances."
+        )
+    for note in stl_gradient_notes(runs):
+        print(note)
+    for case in selected:
+        if case.estel_only:
+            print(f"{case.name}: {estel_only(case)}.")
+        elif case.name not in against_stl:
+            print(f"{case.name}: {NO_STL}.")
 
 
 def _warn_power(power: dict[str, Any] | None) -> None:
@@ -762,21 +1003,31 @@ def run_benchmark(args: argparse.Namespace) -> Path:
     if unknown:
         raise BenchError(f"No case {unknown} in {args.cases_file}: choose among {sorted(cases)}.")
     selected = [cases[name] for name in (args.case or cases)]
-    environments = args.env or (["native"] if args.backend != "torch" else list(ENVIRONMENTS))
+    environments = list(dict.fromkeys(args.env or [DEFAULT_ENVIRONMENT]))
     if "container" in environments and args.backend != "torch":
         raise BenchError(
-            f"--backend {args.backend}: the benchmark image has PyTorch only, as STL does. Run "
-            "with --env native; STL's statistics come from the last container run."
+            f"--backend {args.backend}: the benchmark image has PyTorch only, as STL does. Leave "
+            "out BENCH_ENV=container: the native run is the default."
         )
     work = args.results / ".work"
     work.mkdir(parents=True, exist_ok=True)
 
     described: dict[str, dict[str, Any]] = {}
-    if "container" in environments:
-        image_id = build_image(args.container, args.parity_image, args.image)
     main_source, main_commit = None, None
     if "native" in environments and args.main:
         main_source, main_commit = export_main(args.main, work)
+    unchecked = unchecked_cases(selected, environments, main_source, args.check)
+    if unchecked:
+        why = "--main is empty" if main_source is None else f"{args.main} cannot run them"
+        raise BenchError(
+            f"Nothing would check the native run of {', '.join(unchecked)}: {why}, and "
+            "BENCH_CHECK=oracle is not set. Compare with a commit that runs them (--main REF, "
+            f"{MAIN_REF} by default), pass BENCH_CHECK=oracle, or, for a 2D case, add the "
+            'container (BENCH_ENV="container native"), whose STL run checks it: no gain can '
+            "come from a wrong computation."
+        )
+    if "container" in environments:
+        image_id = build_image(args.container, args.parity_image, args.image)
     runs: list[dict[str, Any]] = []
     for case in selected:
         inputs = work / f"{case.name}.npz"
@@ -789,6 +1040,7 @@ def run_benchmark(args: argparse.Namespace) -> Path:
         elif case.estel_only:
             print(f"== {case.name}: {estel_only(case)}", flush=True)
         expected = _expected(work, case, digest)
+        oracle = _oracle_of(case, inputs, args.check) if here else None
         for environment in here:
             of_main = None
             with_main = main_source is not None and _can_run(main_source, case)
@@ -798,7 +1050,9 @@ def run_benchmark(args: argparse.Namespace) -> Path:
                 out = run_native(case, work, args.backend, settings, main_source)
                 run = {**_record(out, environment, described), "tree": "main"}
                 of_main = _load(out.with_suffix(".npz"))
-                run["check"] = _check_stl(case, of_main, expected, settings.dtype)
+                run["check"] = _check_stl(
+                    case, of_main, expected, settings.dtype, enforce=args.check == "main"
+                )
                 runs.append(run)
             print(f"== {case.name}: ESTEL, {environment}", flush=True)
             if environment == "container":
@@ -807,9 +1061,15 @@ def run_benchmark(args: argparse.Namespace) -> Path:
                 out = run_native(case, work, args.backend, settings)
             run = _record(out, environment, described)
             actual = _load(out.with_suffix(".npz"))
-            run["check"] = _check_stl(case, actual, expected, settings.dtype)
+            run["check"] = _check_stl(
+                case, actual, expected, settings.dtype, enforce=args.check == "main"
+            )
             if of_main is not None:
-                run["check_main"] = check_against_main(case.name, actual, of_main, settings.dtype)
+                run["check_main"] = check_against_main(
+                    case.name, actual, of_main, settings.dtype, enforce=args.check == "main"
+                )
+            if oracle is not None:
+                run["check_oracle"] = check_against_oracle(case, actual, oracle, settings.dtype)
             runs.append(run)
     if "container" in described and "container" in environments:
         described["container"].update(
@@ -831,6 +1091,7 @@ def run_benchmark(args: argparse.Namespace) -> Path:
             _git("status", "--porcelain", "--", "src", "bench", ":(exclude)bench/results")
         ),
         "backend": args.backend,
+        "check_mode": args.check,
         "settings": asdict(settings),
         "cases": {case.name: asdict(case) for case in selected},
         "environments": described,
@@ -841,22 +1102,12 @@ def run_benchmark(args: argparse.Namespace) -> Path:
     path.write_text(json.dumps(document, indent=2) + "\n")
     print()
     print(format_table(runs))
-    checked = [case for case in selected if not case.estel_only]
-    if checked:
-        print(f"\nEvery ESTEL run equals STL within the {settings.dtype} parity tolerances.")
-    for note in stl_gradient_notes(runs):
-        print(note)
-    for case in selected:
-        if case.estel_only:
-            print(f"{case.name}: {estel_only(case)}.")
     compared = [run for run in runs if "check_main" in run]
     if compared and main_commit is not None:
-        print(
-            f"\nAgainst {args.main} ({main_commit[:12]}), native: statistics within the "
-            f"{settings.dtype} parity tolerances, gradient within {MAIN_GRADIENT_RTOL:g}. "
-            "Largest differences, relative to the largest value of main:"
-        )
+        where = f"Against {args.main} ({main_commit[:12]}), native"
+        print("\n" + main_summary(where, compared, settings.dtype, "main"))
         print(format_main_differences(compared))
+    _print_other_checks(selected, runs, settings.dtype)
     _warn_power(described.get("native", {}).get("power") or _power())
     print(f"Results written to {path.relative_to(REPO) if path.is_relative_to(REPO) else path}")
     return path
@@ -867,7 +1118,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case", action="append", help="run this case only; may be repeated")
     parser.add_argument(
         "--env", action="append", choices=ENVIRONMENTS,
-        help="run this environment only; may be repeated (default: both)",
+        help=f"run this environment; may be repeated (default: {DEFAULT_ENVIRONMENT}; container "
+        "runs STL and ESTEL in the parity container, with Docker)",
+    )  # fmt: skip
+    parser.add_argument(
+        "--check", default=CHECKS[0], choices=CHECKS,
+        help="main: check the runs of the working tree against the ESTEL of --main, statistics "
+        "and gradient (default), for a change that alters no value; oracle: check them against "
+        "the oracle estel._spec instead, for a change that alters values, and record the "
+        "differences with --main without failing on them",
     )  # fmt: skip
     parser.add_argument("--backend", default="torch", choices=("torch", "jax"),
                         help="the backend of ESTEL (default: torch)")  # fmt: skip

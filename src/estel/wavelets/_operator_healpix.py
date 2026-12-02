@@ -1,5 +1,5 @@
-"""The static part and the arrays of the wavelet operator of HEALPix data (Part II, §12.5;
-maths.md §4; task T5.5, issue #166).
+"""The static part and the arrays of the wavelet operator of HEALPix data (transfer document, Part
+II, §12.5; maths.md §4; task T5.5, issue #166).
 
 :class:`WaveletPlanHealpix` is a :class:`~estel.wavelets._operator.WaveletPlanSingleDomain`,
 beside the ``WaveletPlanCartesian`` of 1D and 2D data, and :class:`WaveletFiltersHealpix` is a
@@ -330,7 +330,7 @@ def build_wavelet_filters_healpix(
     tables: PlanTablesHealpix | None = None,
 ) -> WaveletFiltersHealpix:
     """The arrays of ``plan`` on the backend ``backend_name``: the tables of T5.1 of each level,
-    built in float64 and cast once to ``dtype`` on ``device``, indices int32 (Part I, §3.1,
+    built in float64 and cast once to ``dtype`` on ``device``, indices int32 (reference, §3.1,
     rules 4 and 7; OP-46); the float64 tables are not kept. ``tables``, the tables the masks of
     ``plan`` were built from (:class:`PlanTablesHealpix`), are read instead of built again;
     without them (``from_statistics``), every table is built here."""
@@ -380,7 +380,7 @@ def _fold_kernel(
 ) -> tuple[NDArray[np.int32], NDArray[np.floating[Any]]]:
     """The stencils of a level with the kernel folded in (task T5.7, trial 4): for each row
     (gauge, pixel), the K² · 4 entries merged into the distinct pixels they read, each with
-    Σ W[p] · w[p, m] over its entries, as real pairs (Part I, §3.1, rule 6). Returns ``index``
+    Σ W[p] · w[p, m] over its entries, as real pairs (reference, §3.1, rule 6). Returns ``index``
     of shape ``(L · Npix, 1, M)`` and ``weight`` of shape ``(L · Npix, 2, M)``, M the largest
     number of distinct pixels of a row, the rows padded with weight 0: the real part on the
     first entry of the second axis of ``weight``, the imaginary part on the second, both

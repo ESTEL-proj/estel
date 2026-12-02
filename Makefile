@@ -1,5 +1,5 @@
-# Tier 0 (Part I, §6.1): everything here runs on CPU, locally and in CI.
-# Two tiers (Part I, §5.4; tests/conftest.py). `make check` runs the fast tier, as CI does on a
+# Tier 0 (reference, §6.1): everything here runs on CPU, locally and in CI.
+# Two tiers (reference, §5.4; tests/conftest.py). `make check` runs the fast tier, as CI does on a
 # pull request: the check tools, the tests not marked slow in float64 on PyTorch and those marked
 # dtype in float32 too, and the tests marked jax_smoke on JAX. `make check-full` runs everything,
 # as CI does on main, nightly and on a pull request labelled full-ci: both backends, both dtypes,
@@ -16,15 +16,16 @@ RUN ?= uv run --locked
 
 .PHONY: check check-full check-tools lint types lint-imports layers manifest mirrors mirrors-fix \
         maths-ids retired-names docstrings identifiers orientations workflows register register-check \
-        reference-manifest \
+        bench-reports bench-reports-check changelog reference-manifest \
         test test-fast test-torch test-jax test-fast-torch test-fast-jax \
         test-spec version-impact clean-worktrees parity-image parity parity-fixtures container-runtime bench \
         docs prove
 
-# Backends the tests run on (Part I, §3.1). CI runs one per job: make test-fast TEST_BACKENDS=torch
+# Backends the tests run on (reference, §3.1). CI runs one per job:
+# make test-fast TEST_BACKENDS=torch
 TEST_BACKENDS ?= torch jax
 
-# Wall-time budget of `make check`, in seconds (Part I, §5.4). CI is the reference machine and
+# Wall-time budget of `make check`, in seconds (reference, §5.4). CI is the reference machine and
 # fails a fast-tier job above 120 s (.github/workflows/tier0.yml). Machines differ, so here
 # `make check` warns above the budget and fails above twice it, as the per-test budget does.
 CHECK_BUDGET ?= 60
@@ -49,21 +50,21 @@ check:
 	if [ -n "$$failed" ]; then echo "make check: failed:$$failed"; exit 1; fi; \
 	elapsed=$$(( $$(date +%s) - start )); \
 	if [ $$elapsed -gt $$(( 2 * $(CHECK_BUDGET) )) ]; then \
-		echo "make check: $$elapsed s, over twice its budget of $(CHECK_BUDGET) s (Part I, §5.4). $(CHECK_BUDGET_ADVICE)"; \
+		echo "make check: $$elapsed s, over twice its budget of $(CHECK_BUDGET) s (reference, §5.4). $(CHECK_BUDGET_ADVICE)"; \
 		exit 1; \
 	elif [ $$elapsed -gt $(CHECK_BUDGET) ]; then \
-		echo "make check: WARNING: $$elapsed s, over its budget of $(CHECK_BUDGET) s (Part I, §5.4). $(CHECK_BUDGET_ADVICE)"; \
+		echo "make check: WARNING: $$elapsed s, over its budget of $(CHECK_BUDGET) s (reference, §5.4). $(CHECK_BUDGET_ADVICE)"; \
 	fi; \
-	echo "make check: fast tier passed in $$elapsed s, budget $(CHECK_BUDGET) s (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, reference checksums, fast-tier tests on $(TEST_BACKENDS))"
+	echo "make check: fast tier passed in $$elapsed s, budget $(CHECK_BUDGET) s (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, changelog, reference checksums, fast-tier tests on $(TEST_BACKENDS))"
 
 check-full: check-tools test
-	@echo "make check-full: full tier passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, reference checksums, every test in float32 and float64 on $(TEST_BACKENDS))"
+	@echo "make check-full: full tier passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, changelog, reference checksums, every test in float32 and float64 on $(TEST_BACKENDS))"
 
 # Tier 0 without the test suites. CI runs only this on a change confined to the no-test scope
 # of tools/ci_scope.py (docs/, .github/, changes/, root .gitignore, LICENSE, NOTICE, README.md,
 # every AGENTS.md and CLAUDE.md; task T0.7); run it instead of `make check` for such a change.
-check-tools: lint types lint-imports layers manifest mirrors maths-ids retired-names docstrings identifiers orientations workflows register-check reference-manifest
-	@echo "make check-tools: check tools passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, reference checksums)"
+check-tools: lint types lint-imports layers manifest mirrors maths-ids retired-names docstrings identifiers orientations workflows register-check bench-reports-check changelog reference-manifest
+	@echo "make check-tools: check tools passed (lint, types, import contracts, AST layer rules, manifest, mirrors, maths IDs, retired names, docstrings, identifiers, orientations, workflows, register, bench reports, changelog, reference checksums)"
 
 lint:
 	$(RUN) ruff check .
@@ -86,11 +87,11 @@ MYPY_CACHE_DIR := $(if $(ESTEL_CACHE_DIR),$(ESTEL_CACHE_DIR)/mypy,.mypy_cache)
 types:
 	$(RUN) mypy --cache-dir "$(MYPY_CACHE_DIR)"
 
-# Import contracts of Part I, §2.4 (pyproject.toml); custom contract types live in tools/.
+# Import contracts of reference, §2.4 (pyproject.toml); custom contract types live in tools/.
 lint-imports:
 	PYTHONPATH=tools $(RUN) lint-imports --no-cache
 
-# AST rules of Part I, §2.4: no class-name comparisons, no __class__ writes, no in-place
+# AST rules of reference, §2.4: no class-name comparisons, no __class__ writes, no in-place
 # array updates in L1/L2, no geometry hook used outside estel.wavelets and estel.data.
 layers:
 	$(RUN) python tools/check_layers.py
@@ -110,9 +111,10 @@ mirrors-fix:
 maths-ids:
 	$(RUN) python tools/check_maths_ids.py
 
-# Public names retired by a renaming task stay out of the specification, AGENTS.md and the
-# docstrings of public names (Part IV, §22.5, R-A12); the list is in the tool. And the rule of names
-# of Part I, §2.4.1, through the table tools/renamed_names.toml (phase P7, T7.2), strict since
+# Public names retired by a renaming task stay out of the specification (docs/reference/, the
+# archived docs/transfer/, docs/maths.md), AGENTS.md and the docstrings of public names (transfer
+# document, Part IV, §22, row R-A12); the list is in the tool. And the rule of names of the
+# reference, §2.4.1, through the table tools/renamed_names.toml (phase P7, T7.2), strict since
 # T7.12: a name that breaks it fails, as a row not done and the old name of a row done.
 retired-names:
 	$(RUN) python tools/check_retired_names.py
@@ -123,7 +125,8 @@ docstrings:
 	$(RUN) python tools/check_docstrings.py
 
 # Every identifier of the lists of the specification that is cited (OP-n, LFn, Wn, Qn, Fn, Tn.m,
-# R-…, Gn) has a row in its list or in the decision log, Part IV, §22 (issue #107).
+# R-…, Gn) has a row in its list (the risks: reference, §11) or in a decision log: the archived one
+# (transfer document, Part IV, §22), the reference's or the register's (issue #107).
 identifiers:
 	$(RUN) python tools/check_identifiers.py
 
@@ -146,7 +149,23 @@ register-check:
 register:
 	$(RUN) python tools/register.py --write
 
-# The checksums of the reference values (Part I, §5.3; task T8.1): every file of
+# The reports of the benchmark (bench/reports/, one per optimisation): every report valid, and the
+# view bench/RESULTS.md and every copy of its block of current performance (the Markdown files
+# that hold its two marker lines) up to date. Regenerate them after adding or changing a report:
+# make bench-reports
+bench-reports-check:
+	$(RUN) python tools/bench_reports.py --check
+
+bench-reports:
+	$(RUN) python tools/bench_reports.py --write
+
+# CHANGELOG.md, the source of the release notes (.github/workflows/release.yml): the form of every
+# entry, never its counters. On a tag, the release workflow runs it with --release <version>, which
+# also compares the entry's counters with src/estel/_reference.py.
+changelog:
+	$(RUN) python tools/check_changelog.py
+
+# The checksums of the reference values (reference, §5.3; task T8.1): every file of
 # tests/reference/MANIFEST.sha256 exists with its checksum, and no reference file is unlisted; it
 # passes, saying so, before the first references exist. A maintainer writes both with
 # tools/make_reference.py. On a pull request, CI also compares the reference files with the base
@@ -180,14 +199,15 @@ test-torch test-jax test-fast-torch test-fast-jax:
 	ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -n $(PYTEST_WORKERS) --dist loadgroup --tier $(TIER) -m "not serial"
 	$(if $(filter full,$(TIER)),ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -p no:xdist --tier full -m serial)
 
-# Spec parity (Part I, §5.1; task T2.6): ESTEL against the oracle estel._spec, in float64, on
+# Spec parity (reference, §5.1; task T2.6): ESTEL against the oracle estel._spec, in float64, on
 # PyTorch. The fast tier, one small case per geometry and periodicity, is also part of
 # `make check`; the full matrix, part of `make check-full`: make test-spec SPEC_TIER=full
 SPEC_TIER ?= fast
 test-spec:
 	ESTEL_TEST_BACKEND=torch $(RUN) pytest tests/spec -n $(PYTEST_WORKERS) --dist loadgroup --tier $(SPEC_TIER) -m "not serial"
 
-# STL parity harness (Part II, §14; tools/stl_parity/README.md). Step 1 only, not in tier 0.
+# STL parity harness (reference, Appendix B.4; tools/stl_parity/README.md). Step 1 only, not in
+# tier 0.
 CONTAINER ?= docker
 PARITY_IMAGE ?= estel-stl-parity
 
@@ -197,9 +217,10 @@ parity-image: container-runtime
 parity: container-runtime
 	$(CONTAINER) run --rm --platform linux/amd64 $(PARITY_IMAGE)
 
-# Parity fixtures (Part II, §14.2; task T0.8): runs the cases of tools/stl_parity/cases/ in the
-# image and writes tests/parity/fixtures/ (protected: maintainers only). The cases are mounted,
-# not copied, so adding one needs no new image. One case: make parity-fixtures CASES=<name>
+# Parity fixtures (transfer document, Part II, §14.2; task T0.8): runs the cases of
+# tools/stl_parity/cases/ in the image and writes tests/parity/fixtures/ (protected: maintainers
+# only). The cases are mounted, not copied, so adding one needs no new image. One case:
+# make parity-fixtures CASES=<name>
 CASES ?=
 PARITY_FIXTURES := tests/parity/fixtures
 
@@ -213,18 +234,22 @@ parity-fixtures: container-runtime
 		-v "$(CURDIR)/$(PARITY_FIXTURES):/mnt/fixtures" \
 		$(PARITY_IMAGE) /bin/sh /mnt/stl_parity/run_fixtures.sh $(CASES)
 
-# Benchmark of step 1 (Part I, §6.3; task T2.11; bench/README.md): outside CI. Measures the cases
-# of bench/cases.toml, STL and ESTEL in the parity container (build it first: make
-# parity-image) and ESTEL natively, checks every ESTEL run against STL, prints a table and writes
-# bench/results/<date>-<machine>.json. One case: make bench BENCH_CASE=planar-periodic; one
-# environment: make bench BENCH_ENV=native (or container); other options: BENCH_ARGS.
+# Benchmark of step 1 (reference, §6.3; task T2.11; bench/README.md): outside CI. Measures the cases
+# of bench/cases.toml with ESTEL natively, no Docker needed, checks the working tree against the
+# ESTEL of origin/main (git fetch origin first), prints a table and writes
+# bench/results/<date>-<machine>.json. One case: make bench BENCH_CASE=planar-periodic; against
+# the oracle estel._spec instead, for a change that alters values: make bench BENCH_CHECK=oracle;
+# STL and ESTEL in the parity container (make parity-image first): make bench
+# BENCH_ENV=container, or BENCH_ENV="container native" for both; other options: BENCH_ARGS.
 BENCH_CASE ?=
 BENCH_ENV ?=
+BENCH_CHECK ?=
 BENCH_ARGS ?=
 
 bench:
 	$(RUN) python -m bench --container $(CONTAINER) --parity-image $(PARITY_IMAGE) \
-		$(if $(BENCH_CASE),--case $(BENCH_CASE)) $(if $(BENCH_ENV),--env $(BENCH_ENV)) $(BENCH_ARGS)
+		$(if $(BENCH_CASE),--case $(BENCH_CASE)) $(foreach env,$(BENCH_ENV),--env $(env)) \
+		$(if $(BENCH_CHECK),--check $(BENCH_CHECK)) $(BENCH_ARGS)
 
 container-runtime:
 	@command -v $(CONTAINER) >/dev/null 2>&1 || { \

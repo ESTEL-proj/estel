@@ -11,4 +11,4 @@ Read the root `AGENTS.md` first; these rules add to it.
 - Primitives are written against the Array API (through `array-api-compat`) plus the extensions it lacks; they are pure and out of place, and run in float32 and float64.
 - Every primitive passes the conformance suite in `tests/backend/` (values and gradients against NumPy float64). Adding a backend means passing that suite, nothing else.
 
-Summary: `docs/agents/architecture.md`. Source: Part I, §2.2.1 and Part II, §12.3 of `docs/transfer/`.
+Summary: `docs/agents/architecture.md`. Source: reference, §2.2.1 (`docs/reference/`); transfer document, Part II, §12.3 (archived).

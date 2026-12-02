@@ -1,13 +1,13 @@
-"""L-BFGS on PyTorch: ``torch.optim.LBFGS`` with a strong Wolfe line search (Part II, §12.3;
-maths.md M-SYN-LBFGS).
+"""L-BFGS on PyTorch: ``torch.optim.LBFGS`` with a strong Wolfe line search (transfer document, Part
+II, §12.3; maths.md M-SYN-LBFGS).
 
 The driver runs ``LBFGS.step`` one iteration at a time, so that it can record the loss after
 each iteration and hand back a state that resumes the same run (synthesis checkpoints,
-Part II, §12.9). The optimizer keeps its history between steps, so the iterates are those of
-a single ``step`` with ``max_iter`` iterations and ``max_eval`` evaluations. Each ``step`` opens
-by evaluating the loss and its gradient at the current iterate, the point the line search of the
-previous step accepted and already evaluated. The driver keeps the points evaluated in the
-current step, and the point the step before accepted, with their loss and gradient, and serves
+transfer document, Part II, §12.9). The optimizer keeps its history between steps, so the iterates
+are those of a single ``step`` with ``max_iter`` iterations and ``max_eval`` evaluations. Each
+``step`` opens by evaluating the loss and its gradient at the current iterate, the point the line
+search of the previous step accepted and already evaluated. The driver keeps the points evaluated in
+the current step, and the point the step before accepted, with their loss and gradient, and serves
 an evaluation, the opening one or the loss read at the end of a run, from them when its point
 has the values of one of them (``torch.equal``). The loss and its gradient are thus computed
 once per point, with the values a single ``step`` computes. The stopping rules are torch's own,

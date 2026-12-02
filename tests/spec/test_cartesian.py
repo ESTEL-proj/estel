@@ -1,11 +1,11 @@
 """The oracle of 1D and 2D data against STL's parity fixtures (task T8.1; maths.md sections 1 and
-2; Part I, §4.2; Part II, §12.11, §14.3 and §14.5).
+2; reference, §4.2 and Appendix B.5; transfer document, Part II, §12.11 and §14.3).
 
 ESTEL is compared with STL's fixtures in ``tests/parity/`` and with the oracle in
 ``tests/spec/test_statistics.py``. This module compares the oracle with STL directly, as
 ``test_tensor_prod.py``, ``test_spectra.py`` and ``test_healpix.py`` do for their geometries, so
-that the reference values the oracle produces are checked by STL itself (§14.5, step 2). The
-fixtures, STL `master` at ``8eaf769`` for 2D and STL `2D+1D` at ``8f51143`` for 1D:
+that the reference values the oracle produces are checked by STL itself (reference, Appendix B.5,
+step 2). The fixtures, STL `master` at ``8eaf769`` for 2D and STL `2D+1D` at ``8f51143`` for 1D:
 
 * ``scattering_2d``, ``scattering_l2_2d``, ``scattering_rect_2d`` and ``scattering_1d``: the
   statistics without normalisation (STL's ``vanilla``), against ``spec_apply`` with
@@ -20,15 +20,15 @@ fixtures, STL `master` at ``8eaf769`` for 2D and STL `2D+1D` at ``8f51143`` for 
 
 The oracle runs on the stored inputs, with the parameters the manifest records, ``standardize``
 as STL's (False unless the configuration sets it, OP-120). Every array is compared with
-``assert_parity``: same full-grid shape, NaN at the same positions, the float64 tolerances of §14.3
-(for ``mean``, atol = 0.1 x rtol x sqrt(max(var)), with the variance before normalisation). A
-``cross_matrix`` that leaves a channel without its diagonal entry has no normalisation in the
-oracle, as in ESTEL (M-CHAN, OP-30): ``spec_apply`` refuses it, and its STL values, NaN for the
-pairs of that channel, are compared with the oracle's M-NORM functions applied to its
-statistics without normalisation (``spec_reference``, whose scale of that channel is NaN, then
-``spec_normalize``). The reductions are derived from the normalised statistics with the oracle's
-functions, in the order of M-ORDER; ``test_statistics.py`` compares the chains of ``spec_apply``
-itself with ESTEL's.
+``assert_parity``: same full-grid shape, NaN at the same positions, the float64 tolerances of
+transfer document, Part II, §14.3 (for ``mean``, atol = 0.1 x rtol x sqrt(max(var)), with the
+variance before normalisation). A ``cross_matrix`` that leaves a channel without its diagonal entry
+has no normalisation in the oracle, as in ESTEL (M-CHAN, OP-30): ``spec_apply`` refuses it, and its
+STL values, NaN for the pairs of that channel, are compared with the oracle's M-NORM functions
+applied to its statistics without normalisation (``spec_reference``, whose scale of that channel is
+NaN, then ``spec_normalize``). The reductions are derived from the normalised statistics with the
+oracle's functions, in the order of M-ORDER; ``test_statistics.py`` compares the chains of
+``spec_apply`` itself with ESTEL's.
 
 Every test runs in the fast tier: the oracle takes at most about 0.1 s of CPU on a configuration
 of these fixtures, the 64 x 64 ones included.

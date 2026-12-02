@@ -1,7 +1,7 @@
-"""``STStatistics``: the scattering statistics and their accessors (Part II, §12.7; maths.md
-§1.8; Part III, §19; tasks T2.5, T2.15).
+"""``STStatistics``: the scattering statistics and their accessors (transfer document, Part II,
+§12.7; maths.md §1.8; reference, §10.5; tasks T2.5, T2.15).
 
-An ``STStatistics`` holds the statistics in the compact layout (Part III, §19.2, §19.4;
+An ``STStatistics`` holds the statistics in the compact layout (reference, §10.5.2, §10.5.4;
 ``_layout.py``): one real buffer ``(Nb, n_floats)``, every coefficient STL computes and only
 those, real entries as one float and complex entries as (re, im), with its static
 :class:`_layout.Layout` (for each family its named axes, its coordinates, and the position of
@@ -10,13 +10,13 @@ at the call of ``apply``; task T2.19), its reference (``_normalization._NormRefe
 with ``standardize``, the mean and standard deviation removed from the data are kept with it.
 It is immutable: every method returns a new object.
 
-The accessors do not depend on this storage (Part II, §12.7; ``docs/agents/storage.md``):
-``full_grid`` builds STL's full-grid view on demand, ``select`` restricts the statistics (a
-static gather on the buffer), ``to_vector`` flattens them for losses, and ``reduce`` applies the
-reductions ``iso``, ``angular_fourier`` and ``scale_cosine``, static linear maps on the buffer
-(Part III, §19.6).
+The accessors do not depend on this storage (transfer document, Part II, §12.7;
+``docs/agents/storage.md``): ``full_grid`` builds STL's full-grid view on demand, ``select``
+restricts the statistics (a static gather on the buffer), ``to_vector`` flattens them for losses,
+and ``reduce`` applies the reductions ``iso``, ``angular_fourier`` and ``scale_cosine``, static
+linear maps on the buffer (reference, §10.5.6).
 
-It is a pytree on every backend (Part I, §3.1, rule 9; T2.9): the buffer is its leaf, with the
+It is a pytree on every backend (reference, §3.1, rule 9; T2.9): the buffer is its leaf, with the
 arrays of the reference and of the standardisation; the layout, the plan, the normalisation and
 the reductions applied are static.
 """
@@ -45,7 +45,7 @@ from ..scattering._plan import (
 )
 from ..wavelets._checks import _is_int
 from . import _layout as compact
-from ._arrays import constant, dtype_name
+from ._arrays import constant, device_of, dtype_name
 from ._grid import REAL_PART_ONLY, FamilyGrid
 from ._layout import Chunked, Copy, FamilyChunks, Layout, Pack, Take, Unpack
 from ._normalization import (
@@ -351,7 +351,8 @@ class STStatistics:
         weights: dict[str, float] | None = None,
     ) -> Any:
         """The complex form of M-FLAT (STL's ``to_flatten(flatten_complex=False)``), the vector
-        of the synthesis loss (M-SYN-LOSS; Part IV, §22, "The vector of the synthesis loss").
+        of the synthesis loss (M-SYN-LOSS; transfer document, Part IV, §22, "The vector of the
+        synthesis loss").
 
         Internal: :meth:`to_vector` stays the real form. Families in the order mean, var, S1 to
         S4; within each, the coefficients in the order of the full grid, without the positions
@@ -527,6 +528,11 @@ class STStatistics:
     def load(path: str | os.PathLike[str]) -> STStatistics:
         """Read statistics written by :meth:`save`, on the current backend, in the dtype they
         were saved in. The plan is rebuilt from the saved parameters.
+
+        On PyTorch, the arrays go on the default device (``estel.set_default_device``), where
+        operators and data go, whatever device the statistics were computed on: an operator
+        built with :meth:`STOperator.from_statistics` then finds its reference there. On the
+        experimental JAX backend, they go on JAX's own default device.
 
         Parameters
         ----------
@@ -808,7 +814,7 @@ def _family_floats(backend: Backend, buffer: Any, spec: VectorSpec, tables: Any)
         found = compact.pack(backend, dense, write, write_tables)
         total = found if total is None else total + found
     if total is None:
-        return xp.zeros((int(buffer.shape[0]), 0), dtype=buffer.dtype)
+        return xp.zeros((int(buffer.shape[0]), 0), dtype=buffer.dtype, device=device_of(buffer))
     return total
 
 
@@ -896,7 +902,7 @@ def _positions(axis: str, value: Any, size: int) -> int | NDArray[np.int64]:
 
 
 def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | Chunked:
-    """The selection of one family as a static map (Part III, §19.6): which chunk of the family
+    """The selection of one family as a static map (reference, §10.5.6): which chunk of the family
     each chunk of the result is, then the positions kept along its orientation axes, with the
     new axes and coordinates. Computed on the chunks, with tables their size, never the size of
     the coefficients or of the full grid."""
@@ -1029,13 +1035,15 @@ _SAVED_DTYPES = ("float32", "float64", "complex64", "complex128")
 def _arrays_on_backend(arrays: dict[str, NDArray[Any]]) -> dict[str, Any]:
     """The arrays of a file outside its plan and its layout, in a dtype
     :meth:`STStatistics.save` writes (the buffer, the reference, the standardization), on the
-    current backend.
+    current backend and on its loading device (``_registry.loading_device``: the default
+    device on PyTorch, JAX's own default device on JAX).
     Converted before the file is read further, so that an error of the backend (JAX's 64-bit
     mode off for float64 statistics) reaches the user as the backend gives it. An array of
     another dtype is left out: its absence makes the file damaged in ``load``."""
     backend = _registry.backend_named(_registry.get_backend())
+    device = _registry.loading_device()
     return {
-        name: backend.asarray(array, str(array.dtype), None)  # type: ignore[arg-type]
+        name: backend.asarray(array, str(array.dtype), device)  # type: ignore[arg-type]
         for name, array in arrays.items()
         if str(array.dtype) in _SAVED_DTYPES and not name.startswith(("plan__", "layout__"))
     }

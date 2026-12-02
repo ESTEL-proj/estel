@@ -1,5 +1,5 @@
-"""``STOperator`` on HEALPix data (task T5.6, issue #167; Part II, §12.6, §12.7; maths.md §4
-"Scattering loop", M-DATA-HEALPIX, M-DEF-HEALPIX, OP-3).
+"""``STOperator`` on HEALPix data (task T5.6, issue #167; transfer document, Part II, §12.6, §12.7;
+maths.md §4 "Scattering loop", M-DATA-HEALPIX, M-DEF-HEALPIX, OP-3).
 
 Values are compared with STL in ``tests/parity/test_statistics_healpix.py`` and with the oracle
 in ``tests/spec/test_scattering_healpix.py``. These tests run on the run's backend and dtype, at
@@ -189,7 +189,7 @@ def test_statistics_go_through_a_file_and_back_to_their_operator(tmp_path: Path)
         rebuilt.apply(other)
 
 
-# Batches against one batch: the starting values of Part I, §5.2 (``tests/_tolerances.py``).
+# Batches against one batch: the starting values of reference, §5.2 (``tests/_tolerances.py``).
 # The gradient sums the contributions of each row in another order, and on JAX the compiled
 # program of the batches may order the sums of a row differently: rounding only. On PyTorch the
 # statistics are equal bit for bit.

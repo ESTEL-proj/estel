@@ -1,5 +1,5 @@
-"""The internal moment functions of the Data (task T2.4, issue #16; Part II, §12.4;
-maths.md M-NOT, M-MEAN, M-MOM, M-S1): the safe modulus, STL's regularised division, the means
+"""The internal moment functions of the Data (task T2.4, issue #16; transfer document, Part II,
+§12.4; maths.md M-NOT, M-MEAN, M-MOM, M-S1): the safe modulus, STL's regularised division, the means
 over valid pixels and the standardisation, against NumPy float64, on the run's backend and dtype.
 """
 
@@ -16,7 +16,7 @@ from estel.data import _moments
 from estel.data._moments import cov_sum_valid, divide, gram_sum, modulus, standardize, sum_valid
 from tests._tolerances import COMPLEX
 
-# Precision tests against NumPy float64: float32 runs in the fast tier too (Part I, §5.4).
+# Precision tests against NumPy float64: float32 runs in the fast tier too (reference, §5.4).
 pytestmark = [pytest.mark.maths("M-MEAN", "M-MOM"), pytest.mark.dtype]
 RTOL = {"float32": 1e-5, "float64": 1e-12}
 
@@ -44,7 +44,7 @@ def test_modulus_is_abs(backend: Backend, dtype: DType, complex_input: bool) -> 
 
 
 def test_modulus_has_finite_derivatives_at_zero(backend: Backend, dtype: DType) -> None:
-    """The double ``where`` of Part I, §3.2.3: gradient and Hessian-vector product finite, and
+    """The double ``where`` of reference, §3.2.3: gradient and Hessian-vector product finite, and
     zero, where the argument is exactly 0. Elsewhere, the Hessian of |z| applied to v is
     (v - u (u . v)) / |z|, u = z / |z|: with v = (1, 1), (0.448, 0.336) at z = (1.5, -2) and
     (2, 0) at z = (0, 0.5)."""

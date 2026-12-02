@@ -1,11 +1,11 @@
 """Spec parity of ``STOperator`` on HEALPix data: ESTEL against the oracle ``spec_apply_healpix``
 (task T5.6, issue #167; maths.md §4 "Scattering loop", M-DATA-HEALPIX, M-MASK-HEALPIX,
-M-DEF-HEALPIX; section 1 from M-MEAN to M-FLAT; Part I, §4.2).
+M-DEF-HEALPIX; section 1 from M-MEAN to M-FLAT; reference, §4.2).
 
 ESTEL's ``STOperator`` and the oracle run on the same inputs, in float64, and every family is
 compared with ``assert_parity``: same full-grid shape, NaN at the same positions, values within
-the float64 tolerances of Part II, §14.3 (for ``mean``, the standard deviation of the data as
-its scale). The helper's messages name STL as the expected side: here it is the oracle.
+the float64 tolerances of transfer document, Part II, §14.3 (for ``mean``, the standard deviation of
+the data as its scale). The helper's messages name STL as the expected side: here it is the oracle.
 
 Two kinds of cases, under decision 7 of the maintainer on #167:
 
@@ -75,7 +75,7 @@ CHAIN = {
 
 @pytest.fixture(autouse=True)
 def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Spec parity is a float64 comparison (Part I, §5.1)."""
+    """Spec parity is a float64 comparison (reference, §5.1)."""
     monkeypatch.setattr(_config, "_dtype", "float64")
 
 

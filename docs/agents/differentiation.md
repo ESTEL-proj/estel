@@ -1,12 +1,12 @@
 # Differentiation contract
 
-Summary of [Part I, §3.2 — Differentiation contract](../transfer/part1.md#32-differentiation-contract). The transfer document is authoritative.
+Summary of the reference, [§3.2 — Differentiation contract](../reference/03_numerical_rules.md#32-differentiation-contract). The reference is authoritative.
 
-## Why second order ([§3.2.1](../transfer/part1.md#321-why-second-order))
+## Why second order ([§3.2.1](../reference/03_numerical_rules.md#321-why-second-order))
 
 Synthesis needs only gradients. Downstream implicit differentiation (dθ\*/dφ = −[∂²L/∂θ²]⁻¹ ∂²L/∂θ∂φ) needs Hessian-vector products and mixed second derivatives, so ESTEL guarantees order two for its statistics. This changes no formula; it only forbids some shortcuts.
 
-## Guarantees ([§3.2.2](../transfer/part1.md#322-guarantees))
+## Guarantees ([§3.2.2](../reference/03_numerical_rules.md#322-guarantees))
 
 | Guarantee | PyTorch (step 1) | JAX (experimental from P1) | Test |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Synthesis needs only gradients. Downstream implicit differentiation (dθ\*/dφ =
 
 All differentiation tests run in float64 on small inputs.
 
-## Implementation rules ([§3.2.3](../transfer/part1.md#323-implementation-rules))
+## Implementation rules ([§3.2.3](../reference/03_numerical_rules.md#323-implementation-rules))
 
 1. **No `custom_vjp` in the Python engine** (it removes JAX forward mode). If a custom rule is needed, use `custom_jvp`.
 2. **No in-place operations** in L1 and L2: they break double backward.
@@ -25,6 +25,6 @@ All differentiation tests run in float64 on small inputs.
 4. **Masks are weights**, never boolean indexing or `nanmean`.
 5. **The reference follows the normalisation:** with `norm="self"` gradients flow through the reference; with `norm="ref"` it is a constant (maths.md OP-18).
 
-## Engines ([§3.2.4](../transfer/part1.md#324-engines-and-differentiation-order))
+## Engines ([§3.2.4](../reference/03_numerical_rules.md#324-engines-and-differentiation-order))
 
 Every engine declares `diff_order`. The Python engine has order 2 on PyTorch and JAX. An order-1 engine (the Rust engine of step 2) raises an error pointing to `engine="python"` when asked for a JVP, a Hessian-vector product or a double backward.

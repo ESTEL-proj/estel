@@ -1,7 +1,7 @@
-# Tier 0 (Part I, §6.1): GitHub-hosted CPU, every pull request and every push to main.
+# Tier 0 (reference, §6.1): GitHub-hosted CPU, every pull request and every push to main.
 name: tier0
 
-# Two tiers (Part I, §5.4 and §6.1; tests/conftest.py):
+# Two tiers (reference, §5.4 and §6.1; tests/conftest.py):
 # - fast, in every run: the check tools, the tests not marked slow or serial in float64 on PyTorch
 #   and those marked dtype in float32 too, and the tests marked jax_smoke on JAX; the tests of
 #   tools/ only when the change touches tools/, tests/tools/ or pyproject.toml. PyTorch runs in
@@ -141,7 +141,7 @@ jobs:
           uv run --locked python tools/version_impact.py
           --base "origin/$BASE_REF" --pr "$PR_NUMBER" --labels "$PR_LABELS"
 
-      # The guards of Part I, §5.3 (tools/check_test_changes.py): fewer tests than the base, or a
+      # The guards of reference, §5.3 (tools/check_test_changes.py): fewer tests than the base, or a
       # new skip or xfail, fail unless the pull request has the label test-change. Adding or
       # removing the label runs the pull request again. It runs even when an earlier step failed, so
       # that its verdict shows. A change in the no-test scope cannot touch tests/: skipped.
@@ -154,7 +154,7 @@ jobs:
           uv run --locked python tools/check_test_changes.py
           --base "origin/$BASE_REF" --labels "$PR_LABELS"
 
-      # The reference values (Part I, §5.3; tools/check_reference_manifest.py): the checksums of
+      # The reference values (reference, §5.3; tools/check_reference_manifest.py): the checksums of
       # tests/reference/MANIFEST.sha256, as make check-tools checks them, and the reference files
       # the pull request changes, reported while STATISTICS_REFERENCE is 0 on the base branch and
       # failing from 1 on unless the pull request bumps it by one. It runs even when an earlier
@@ -169,7 +169,7 @@ jobs:
       - name: Time budget of the fast tier
         run: |
           elapsed=$(( $(date +%s) - JOB_START ))
-          echo "This job took $elapsed s; the budget of a fast-tier job is 120 s (Part I, §5.4)."
+          echo "This job took $elapsed s; the budget of a fast-tier job is 120 s (reference, §5.4)."
           if [ "$elapsed" -gt 120 ]; then
             echo "::error::Fast tier over budget: $elapsed s > 120 s. Make the slowest tests faster or mark them slow (the summary line of each pytest run names its slowest test); a PR that slows the fast tier by more than 10 % says why in its description."
             exit 1
@@ -227,7 +227,7 @@ jobs:
       - name: Time budget of the fast tier
         run: |
           elapsed=$(( $(date +%s) - JOB_START ))
-          echo "This job took $elapsed s; the budget of a fast-tier job is 120 s (Part I, §5.4)."
+          echo "This job took $elapsed s; the budget of a fast-tier job is 120 s (reference, §5.4)."
           if [ "$elapsed" -gt 120 ]; then
             echo "::error::Fast tier over budget: $elapsed s > 120 s. Make the slowest tests faster or mark them slow (the summary line of each pytest run names its slowest test); a PR that slows the fast tier by more than 10 % says why in its description."
             exit 1

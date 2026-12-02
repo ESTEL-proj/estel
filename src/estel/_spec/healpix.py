@@ -2,19 +2,19 @@
 """The oracle for HEALPix data: section 4 of ``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather
-than to be fast (Part I, §4.2): float64, NumPy and the standard library only, nothing from the
+than to be fast (reference, §4.2): float64, NumPy and the standard library only, nothing from the
 rest of ``estel``. The statistics of HEALPix data are those of section 1 on this geometry
 (§4, "Scattering loop"), so this module calls the oracle of what every geometry shares
 (``common.py``) for the means, the moments, the standardisation, the normalisation, the
 reductions and the flattening, with one pixel axis (``ndim=1``) and no border.
 
-**Its own geometry** (Part IV, §22, row of 24 November 2026, "The HEALPix geometry of the
-oracle"; F23). The NESTED pixel centres, the ring structure, the bilinear interpolation, the
-rotations of the gauge ``"cosmo"``, the stencil with its partial-sky rule and the decimation are
-written here from ``docs/maths.md`` §4 and the published HEALPix geometry (Górski et al. 2005,
-ApJ 622, 759): the 12 base faces, their nested quadtree, and the rings of constant latitude.
-They are naive: every pixel centre is computed, and the decimation compares every pair of
-pixels. healpy is a test-only cross-check (Part I, §1.5), never imported here.
+**Its own geometry** (transfer document, Part IV, §22, row of 24 November 2026, "The HEALPix
+geometry of the oracle"; F23). The NESTED pixel centres, the ring structure, the bilinear
+interpolation, the rotations of the gauge ``"cosmo"``, the stencil with its partial-sky rule and the
+decimation are written here from ``docs/maths.md`` §4 and the published HEALPix geometry (Górski et
+al. 2005, ApJ 622, 759): the 12 base faces, their nested quadtree, and the rings of constant
+latitude. They are naive: every pixel centre is computed, and the decimation compares every pair of
+pixels. healpy is a test-only cross-check (reference, §1.5), never imported here.
 
 **Conventions.**
 

@@ -1,13 +1,14 @@
 """The oracle of tensor products against STL's parity fixtures (task T3.3, issue #126; maths.md
-section 3; Part I, §4.2 and §5.1; Part II, §12.11 and §14.3).
+section 3; reference, §4.2 and §5.1; transfer document, Part II, §12.11 and §14.3).
 
 The fixtures of T3.4 (``scattering_tensor_prod``, ``statistics_tensor_prod``, STL `2D+1D` at
 ``8f51143``) hold STL's statistics of tensor-product fields. The oracle ``spec_apply_tensor_prod``
 runs on the same fields, with the parameters the manifest records, and every stored array is
 compared with ``assert_parity``: same full-grid shape, NaN at the same positions, values within the
-float64 tolerances of Part II, §14.3 (for ``mean``, atol = 0.1 x rtol x sqrt(max(var))). The oracle
-brings the field to the level of a scale in every block first, STL interleaves the
-downsamplings and the block convolutions (M-W1-TENSORPROD): the difference is rounding.
+float64 tolerances of transfer document, Part II, §14.3 (for ``mean``, atol = 0.1 x rtol x
+sqrt(max(var))). The oracle brings the field to the level of a scale in every block first, STL
+interleaves the downsamplings and the block convolutions (M-W1-TENSORPROD): the difference is
+rounding.
 
 Every test runs in the fast tier, except case D of ``scattering_tensor_prod`` (three blocks), which
 runs in the full tier.

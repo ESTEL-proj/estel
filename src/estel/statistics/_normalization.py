@@ -1,5 +1,5 @@
-"""The normalisation of the statistics (maths.md M-NORM, OP-18, OP-30; Part II, §12.6
-``_normalize``; Part III, §19.6; tasks T2.5, T2.15).
+"""The normalisation of the statistics (maths.md M-NORM, OP-18, OP-30; transfer document, Part II,
+§12.6 ``_normalize``; reference, §10.5.6; tasks T2.5, T2.15).
 
 ``norm="self"`` normalises the statistics by themselves: the reference is computed from
 them (:func:`self_reference`), is part of the computation, and gradients flow through it.
@@ -13,7 +13,7 @@ the scales with valid pixels. It stores the scales compactly, and builds STL's
 ``S2_ref_sqrt_chan_diag`` on demand (:attr:`_NormReference.s2_sqrt`). The divisors of M-NORM are
 products of sigma; where a sigma does not exist the coefficient is NaN in STL (OP-30, OP-3), and
 is not stored. On the compact buffer, for a fixed reference, the normalisation is a static linear
-map (Part III, §19.6) that acts chunk by chunk (task T3.7): a static gather of the chunks that
+map (reference, §10.5.6) that acts chunk by chunk (task T3.7): a static gather of the chunks that
 keep a divisor, divided by their divisors, each the product of two rows of sigma over the
 orientations of the chunk, with static tables of one row per chunk built in NumPy.
 
@@ -33,7 +33,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend
-from ._arrays import constant
+from ._arrays import constant, device_of
 from ._grid import orientations_at_tensor_prod
 from ._layout import (
     Chunked,
@@ -130,7 +130,7 @@ class _NormReference:
 
     Internal (issue #17): the operator stores it at each call of ``apply`` with ``norm="self"``,
     and ``norm="ref"`` reads it from the operator or from the statistics passed to ``apply``.
-    From step 2 it also holds the first moments of the centred covariances (Part III, §20.11).
+    From step 2 it also holds the first moments of the centred covariances (reference, §10.7.11).
     """
 
     var: Any
@@ -179,7 +179,10 @@ class _NormReference:
         shape = (nc, n_scales, self.n_orientations)
         positions = np.argwhere(np.broadcast_to(self.present[:, :, None], shape))
         if positions.shape[0] == 0:
-            nan = xp.full((int(self.sigma.shape[0]), *shape), float("nan"), dtype=self.sigma.dtype)
+            nan_shape = (int(self.sigma.shape[0]), *shape)
+            nan = xp.full(
+                nan_shape, float("nan"), dtype=self.sigma.dtype, device=device_of(self.sigma)
+            )
             return backend.real_pairs_to_complex(xp.stack([nan, nan], axis=-1))
         index = [constant(backend, column, self.sigma, "int32") for column in positions.T]
         parts = [
@@ -226,7 +229,10 @@ class _NormReference:
         n_ref = int(self.sigma.shape[0])
         grid_shape = tuple(int(n) for n in self.present.shape)
         if positions.shape[0] == 0:
-            nan = xp.full((n_ref, *grid_shape, *full), float("nan"), dtype=self.sigma.dtype)
+            nan_shape = (n_ref, *grid_shape, *full)
+            nan = xp.full(
+                nan_shape, float("nan"), dtype=self.sigma.dtype, device=device_of(self.sigma)
+            )
             return backend.real_pairs_to_complex(xp.stack([nan, nan], axis=-1))
         pieces, order = [], []
         for shape in dict.fromkeys(shapes):
@@ -864,10 +870,11 @@ def check_reference_tensor_prod(
     reference: _NormReference, plan: STPlanTensorProd, n_batch: int, dtype: Any
 ) -> None:
     """Raise unless ``reference`` can normalise the statistics of the tensor product ``plan``
-    (maths.md M-NORM-TENSORPROD, M-NORM; Part IV, R-Y03): it must come from a tensor product with
-    the same blocks, J, L, low-pass flags and number of channels, with a normalisation scale for
-    every channel the plan normalises; the sizes and the periodicity of the blocks are free, as
-    in M-NORM. The batch and the dtype follow :func:`check_reference_single_domain`."""
+    (maths.md M-NORM-TENSORPROD, M-NORM; transfer document, Part IV, R-Y03): it must come from a
+    tensor product with the same blocks, J, L, low-pass flags and number of channels, with a
+    normalisation scale for every channel the plan normalises; the sizes and the periodicity of the
+    blocks are free, as in M-NORM. The batch and the dtype follow
+    :func:`check_reference_single_domain`."""
     expected = blocks_tensor_prod(plan)
     found = reference.blocks
     if found is None:

@@ -1,5 +1,5 @@
 """The derivatives of the functions of the internal ``WaveletOperatorSingleDomain``, to second order
-(task T2.10; Part I, §2.3, §3.2.2), as ``test_scattering.py`` does for the whole loop (T2.7),
+(task T2.10; reference, §2.3, §3.2.2), as ``test_scattering.py`` does for the whole loop (T2.7),
 and those of the wavelet operator of a tensor product (task T3.1).
 
 The function is two layers of the pyramid, the wavelet operator alone with the modulus in
@@ -65,7 +65,7 @@ def test_jvp_and_hvp_of_apply_and_downsample_match_finite_differences(
     """``Backend.jvp`` of every output, and ``Backend.hvp`` of a random linear combination of
     them, against central differences of the function and of its gradient.
 
-    Slow: in 2D only; the 1D case, 8 pixels, is the one of the fast tier (Part I, §5.4)."""
+    Slow: in 2D only; the 1D case, 8 pixels, is the one of the fast tier (reference, §5.4)."""
     x, function = _two_layers(backend, cls)
     v = direction_like(backend, x, seed=1)
     _, tangent = backend.jvp(function, (x,), (v,))

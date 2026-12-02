@@ -1,7 +1,9 @@
-"""The pure loss of the syntheses (Part II, §11 and §12.9; maths.md M-SYN-LOSS; task T6.1).
+"""The pure loss of the syntheses (reference, §9.3; transfer document, Part II, §12.9; maths.md
+M-SYN-LOSS; task T6.1).
 
-Internal (tag I of §12.9): the synthesis driver (``estel.synthesis``) calls it on the complex
-vectors of M-FLAT (``STStatistics._to_complex_vector``), weighted beforehand.
+Internal (tag I of transfer document, Part II, §12.9): the synthesis driver (``estel.synthesis``)
+calls it on the complex vectors of M-FLAT (``STStatistics._to_complex_vector``), weighted
+beforehand.
 """
 
 from __future__ import annotations

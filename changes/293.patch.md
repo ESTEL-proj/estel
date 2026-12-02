@@ -1,0 +1,1 @@
+Register: the view says that a card whose optimisation is measured links to its report `bench/reports/<ID>.md`, and that `bench/RESULTS.md` is the view of the reports, at the request of the register's owner (Pablo Richard, 2 December 2026). No code, public name or reference value changes.
