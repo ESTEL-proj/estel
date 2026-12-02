@@ -1,4 +1,5 @@
-"""Global defaults: dtype and device (Part I, §3.1, rule 7; Part II, §12.2; issue #39).
+"""Global defaults: dtype and device (reference, §3.1, rule 7; transfer document, Part II, §12.2;
+issue #39).
 
 The backend choice lives in ``estel.backend._registry`` (``set_backend``, ``get_backend``),
 with the parts of these defaults that depend on a backend: the switch to 64-bit and the check

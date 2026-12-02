@@ -1,6 +1,6 @@
 """``STStatistics``: selection, flattening, reductions, normalisation references, storage and
-pytrees (task T2.5, issue #17; Part II, §12.7; maths.md M-NORM, M-RED-ISO, M-RED-ANG,
-M-RED-SCALE, M-FLAT, OP-3, OP-30, OP-37).
+pytrees (task T2.5, issue #17; transfer document, Part II, §12.7; maths.md M-NORM, M-RED-ISO,
+M-RED-ANG, M-RED-SCALE, M-FLAT, OP-3, OP-30, OP-37).
 
 Values are compared with STL in ``tests/parity/test_statistics.py``, in float64. These tests run
 on the run's backend and dtype, and check what parity does not: that the static layout predicts
@@ -293,7 +293,8 @@ def test_reduce_after_select_along_its_axes(
     position: Any, axis: str, reduction: dict[str, bool], message: str
 ) -> None:
     """A reduction along an axis that select restricted raises the error of reduce, whether
-    the int dropped the axis or the list kept one position of it (Part II, §12.7)."""
+    the int dropped the axis or the list kept one position of it (transfer document, Part II,
+    §12.7)."""
     data = Data2D(_field((1, 1, 16, 16)), pbc=True)
     stats = _operator(data, 2).apply(data)
     with pytest.raises(ValueError, match=message):
@@ -947,7 +948,7 @@ def test_load_refuses_a_damaged_file(
     """A damaged or hand-edited file (a layout that breaks its invariants, an even or
     non-integer HEALPix stencil size, a geometry edited to one ``load`` cannot rebuild from the
     parameters, a reference that is not an object) gives one message, in public names, with
-    what to do (rule 11 of Part I, §2.4.1); the error its content triggered is chained."""
+    what to do (rule 11 of reference, §2.4.1); the error its content triggered is chained."""
     path = _damaged_copy(data(), J, tmp_path, edit)
     with pytest.raises(ValueError, match=DAMAGED) as raised:
         STStatistics.load(path)

@@ -1,7 +1,7 @@
 """Unit tests of the static masks and reweighting maps (maths.md M-DOWN-MASK, M-MASK; T2.1).
 
 Small cases computed by hand. Parity with STL is in ``tests/parity/test_masks.py``. The maps are
-built in NumPy float64 whatever the run's dtype and backend (tag N of Part II, §12).
+built in NumPy float64 whatever the run's dtype and backend (tag N of reference, §9.4).
 """
 
 from __future__ import annotations

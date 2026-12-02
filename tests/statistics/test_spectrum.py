@@ -1,5 +1,6 @@
 """The 2D power spectrum as a family of ``STStatistics``, without its operator (task T4.4, issue
-#151; maths.md §1.9, M-CHAN, M-NORM, M-FLAT; Part II, §12.7; Part III, §19.4 to §19.6).
+#151; maths.md §1.9, M-CHAN, M-NORM, M-FLAT; transfer document, Part II, §12.7; reference, §10.5.4
+to §10.5.6).
 
 These tests, written before the spectrum operator (T4.1), take the raw statistics of the fixture
 ``statistics_ps_2d`` (T4.3): the scattering statistics from the Cartesian oracle
@@ -8,7 +9,8 @@ These tests, written before the spectrum operator (T4.1), take the raw statistic
 the spectrum references (``<config>_ps_ref``). They place them in the layout of a plan with the
 spectrum (``build_plan_single_domain(..., compute_PS=True)``, the private path until T4.1), and read
 them back through ``STStatistics``: the positions, the normalisation, its references and the flat
-vectors are compared with the fixture, in float64, with the tolerances of Part II, §14.3.
+vectors are compared with the fixture, in float64, with the tolerances of transfer document, Part
+II, §14.3.
 """
 
 from __future__ import annotations
@@ -202,8 +204,8 @@ def _periodic() -> STStatistics:
 
 def test_select_by_channel_pair_returns_the_spectrum_too() -> None:
     """``select(channel=(a, b))`` returns every family of that pair, the spectrum included, in
-    one ``STStatistics`` and one vector (Part II, §12.7); a selection by ``bin`` returns the
-    spectrum alone, and one on a scale axis leaves it out."""
+    one ``STStatistics`` and one vector (transfer document, Part II, §12.7); a selection by ``bin``
+    returns the spectrum alone, and one on a scale axis leaves it out."""
     stats = _periodic()
     grids = {f: _numpy(stats.full_grid(f)) for f in FAMILIES}
     pair = stats.select(channel=(0, 1))
@@ -393,8 +395,8 @@ def test_plan_refuses_a_spectrum_it_cannot_compute(
 
 
 def test_spectrum_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As in T3.7 (Part III, §19.4, §19.6): the static arrays of the spectrum (its family in the
-    layout, the floats of σᴾˢ, the rows of its normalisation) hold fewer elements than its
+    """As in T3.7 (reference, §10.5.4, §10.5.6): the static arrays of the spectrum (its family in
+    the layout, the floats of σᴾˢ, the rows of its normalisation) hold fewer elements than its
     coefficients, and the maps that read it (``to_vector``, ``select``, ``reduce``) make no
     constant that large: one row per channel pair, never a table per coefficient or the size of
     its full grid. Three channels and 96 bins, so that the spectrum outweighs the tables of the

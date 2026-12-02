@@ -1,6 +1,6 @@
 """``STOperatorTensorProd``: its construction, its errors, and what it shares with
-``STOperator`` (task T3.2, issue #23; Part II, §12.6; maths.md M-DATA-TENSORPROD, M-DEF-TENSORPROD,
-M-LP, M-IDX-TENSORPROD, OP-8, OP-13, OP-34, OP-41, OP-82, OP-83).
+``STOperator`` (task T3.2, issue #23; transfer document, Part II, §12.6; maths.md M-DATA-TENSORPROD,
+M-DEF-TENSORPROD, M-LP, M-IDX-TENSORPROD, OP-8, OP-13, OP-34, OP-41, OP-82, OP-83).
 
 The values are compared with STL in ``tests/parity/test_tensor_prod.py`` and with the oracle in
 ``tests/spec/test_operator_tensor_prod.py``; these tests check the operator itself: a tensor

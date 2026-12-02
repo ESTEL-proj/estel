@@ -1,20 +1,20 @@
 """What the scattering loops share: the hook of distributed runs, the means of the field, the
 sums of S1 and S2 of a scale, the Gram products of a level, the step from these products to the
-chunks of the buffer, the division of the sums of a level, and the assembly of the buffer (Part
-I, §3.1.1; Part II, §9.4, §12.6; Part III, §19.3, §19.9; maths.md §1.6 to 1.7; tasks T2.4,
-T2.5).
+chunks of the buffer, the division of the sums of a level, and the assembly of the buffer
+(reference, §3.1.1, §9.2, §10.5.3, §10.5.9; transfer document, Part II, §12.6; maths.md §1.6 to
+1.7; tasks T2.4, T2.5).
 
 The loop of single-domain data is ``_loop_single_domain.values_single_domain``, the loop of
 tensor products ``_loop_tensor_prod.values_tensor_prod``; both return
-:class:`ScatteringValues`, the statistics without normalisation in the compact buffer (Part
-III, §19.2), to which ``estel.functional.scattering`` adds the normalisation.
+:class:`ScatteringValues`, the statistics without normalisation in the compact buffer (reference,
+§10.5.2), to which ``estel.functional.scattering`` adds the normalisation.
 
 **Sums, then division.** Every mean is a weighted sum over the pixels divided by a denominator
 of the plan (M-MEAN). A loop takes the sums of a level (single-domain data) or of a scale
 (tensor products), stacks them, passes them to :func:`_global_sum`, then divides
 (:func:`_divide_level`); :func:`_global_sum` says when each loop calls it, and on what. In 1.0.0
 it is the identity; in step 2 it adds the partial sums of the partitions of the data across MPI
-ranks (Part III, §18.3), between the sum and the division, so that the statistics are global.
+ranks (reference, §10.4.3), between the sum and the division, so that the statistics are global.
 Both loops read it from this module at each call (``_loop._global_sum``), never as a name
 imported from it, so that a replaced hook reaches both.
 """
@@ -44,7 +44,7 @@ S1_EPSILON = 1e-8
 
 def _global_sum(partial_sums: Any) -> Any:
     """The sum, over the partitions of the data, of weighted pixel sums of the means: the hook
-    of distributed runs (Part II, §9.4; Part III, §18.3).
+    of distributed runs (reference, §9.2, §10.4.3).
 
     ``partial_sums`` holds weighted sums over the pixels, before their division by the
     denominators of the plan, the batch axis first. The loop of single-domain data calls it once
@@ -67,7 +67,7 @@ def _global_sum(partial_sums: Any) -> Any:
 
 class ScatteringValues(NamedTuple):
     """The statistics without normalisation, in the compact buffer of
-    ``statistics._layout.layout_single_domain(plan)`` (Part III, §19.2, §19.4; maths.md M-MOM,
+    ``statistics._layout.layout_single_domain(plan)`` (reference, §10.5.2, §10.5.4; maths.md M-MOM,
     M-S1 to M-S4, M-CHAN): every coefficient STL computes, and only those, real entries as one
     float, complex entries as (re, im). ``estel.functional.scattering`` stores them in
     ``STStatistics``."""
@@ -296,7 +296,7 @@ def gram_chunk_sums(
     n_channels: int,
 ) -> list[_Sum]:
     """The step from the Gram products of one scale j3 (:func:`gram_sums`) to the chunks of
-    its S3 and S4 segments, shared by the two loops (Part III, §19.3): the sums of S3, complex
+    its S3 and S4 segments, shared by the two loops (reference, §10.5.3): the sums of S3, complex
     ``(Nb, n3, n_o²)``, when ``cross`` is given, then those of S4, ``(Nb, n4, n_o³)``, when
     ``gram`` is, each with its per-chunk denominators, waiting for :func:`_divide_level`. The
     chunks are in the order of the buffer, the orientations of each chunk in C order (l1, l2,

@@ -1,6 +1,6 @@
 """Compute the version bump a pull request requires, and compare it with the declared one.
 
-Rules (docs/policy/VERSIONING.md; Part I, §7.2):
+Rules (docs/policy/VERSIONING.md; reference, §7.2):
 
 * ``api/manifest.json``: an entry removed or changed -> major; an entry added -> minor;
 * the geometry registry changed -> major (paths in ``GEOMETRY_REGISTRY``; none yet);
@@ -11,7 +11,7 @@ A PR whose changed files are all under ``.github/`` does not change the package:
 news fragment and is reported as "no package change". ``.github/`` is protected, so such PRs,
 Dependabot's included, still need CODEOWNER approval.
 
-Reference counters (Part I, §5.3 and §7.2). ``STATISTICS_REFERENCE`` and
+Reference counters (reference, §5.3 and §7.2). ``STATISTICS_REFERENCE`` and
 ``SYNTHESIS_REFERENCE`` are integer literals in ``src/estel/_reference.py``; the tool reads them
 on the base branch and on the PR, without importing estel. A PR that changes the references of
 a counter must increase that counter by exactly one, and a PR that changes a counter must change
@@ -59,7 +59,7 @@ NOT_REFERENCES = (".py", ".md")
 # Files that define the geometry registry. The registry does not exist yet (phase P2);
 # add its path here in the PR that creates it.
 GEOMETRY_REGISTRY: tuple[str, ...] = ()
-# A PR that changes only files under this prefix does not change the package (Part I, §7.2).
+# A PR that changes only files under this prefix does not change the package (reference, §7.2).
 NON_PACKAGE_PREFIX = ".github/"
 
 
@@ -149,7 +149,7 @@ def read_counters(text: str, origin: str) -> tuple[dict[str, int], list[str]]:
 def check_counters(
     root: Path, merge_base: str, head: str, changed: set[str], impact: Impact
 ) -> None:
-    """Apply the reference-counter rule of Part I, §7.2."""
+    """Apply the reference-counter rule of reference, §7.2."""
     base_text = show(root, merge_base, COUNTERS_FILE)
     head_text = show(root, head, COUNTERS_FILE)
     if base_text:
@@ -218,7 +218,7 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
     changed = {path for _, path in changes}
     added = {path for status, path in changes if status == "A"}
 
-    # CI-only PRs (Part I, §7.2): nothing in the package changes, so no bump and no fragment.
+    # CI-only PRs (reference, §7.2): nothing in the package changes, so no bump and no fragment.
     if changed and all(path.startswith(NON_PACKAGE_PREFIX) for path in changed):
         impact.package_change = False
         impact.notes.append(

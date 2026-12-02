@@ -1,4 +1,4 @@
-"""PyTorch implementation of the L0 primitives (Part II, §12.3).
+"""PyTorch implementation of the L0 primitives (transfer document, Part II, §12.3).
 
 Every method follows the contract written in ``estel.backend._protocol``; read it there. This
 module adds only what the contract leaves to the backend: how each primitive is computed with

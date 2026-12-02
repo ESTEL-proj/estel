@@ -1,5 +1,5 @@
 """Parity of the 2D power spectrum with STL (tasks T4.1, T4.6, issues #24, #191; maths.md §1.9,
-M-NORM, M-FLAT; Part II, §12.8, §14.3).
+M-NORM, M-FLAT; transfer document, Part II, §12.8, §14.3).
 
 ``spectrum_2d`` (T4.3): STL's spectrum operator on each configuration, the automatic choice with
 its default pairs (the auto spectra, passed here explicitly: OP-94) and each estimator forced
@@ -18,8 +18,8 @@ spectrum is on by default for 2D data), at the J of the configuration, with STL'
 ``standardize=False``, applied with ``norm="self"`` then ``norm="ref"`` (task T2.19).
 
 Every array is compared with ``assert_parity`` (same shape, NaN at the same positions, the
-tolerances of §14.3) in the run's dtype: float64, and float32 for the configurations marked
-``dtype``.
+tolerances of transfer document, Part II, §14.3) in the run's dtype: float64, and float32 for the
+configurations marked ``dtype``.
 """
 
 from __future__ import annotations

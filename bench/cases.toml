@@ -1,4 +1,5 @@
-# Benchmark cases of step 1 (Part I, §6.3; Part II, §15.2, task T2.11; issue #89).
+# Benchmark cases of step 1 (reference, §6.3; transfer document, Part II, §15.2, task T2.11;
+# issue #89).
 #
 # Few cases, each clear, at a realistic size, run outside CI by `make bench` (bench/README.md).
 # They judge the optimisations of step 1 (T2.12 to T2.15) before and after: changing a case makes

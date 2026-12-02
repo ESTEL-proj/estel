@@ -10,8 +10,9 @@ five chains of reductions of the ``store`` statistics, and the two flat vectors 
 ``STOperator``, built with STL's ``standardize=False`` and applied with ``norm="none"``,
 ``"self"`` and ``"ref"`` (task T2.19), and one call of
 ``STStatistics.reduce`` per chain, and every array is compared with ``assert_parity``: same
-shape, NaN at the same positions, values within the tolerances of Part II, §14.3, in the run's
-dtype. ``mean`` takes the standard deviation of the data as its scale (§14.3).
+shape, NaN at the same positions, values within the tolerances of transfer document, Part II, §14.3,
+in the run's dtype. ``mean`` takes the standard deviation of the data as its scale (transfer
+document, Part II, §14.3).
 
 The configurations compared with STL are the full skies, ``full_8``, ``full_16_cross`` and
 ``nan_16``. ``nan_16`` runs on the fields with their NaN and its mask given, as STL builds its
@@ -20,7 +21,7 @@ operator (OP-102), with ``ref_batch_mean=True``. The partial skies ``disc_16`` a
 its rounding (OP-110; decision 3 of the maintainer on #26 and #165): they are compared with the
 oracle (``tests/spec/test_scattering_healpix.py``).
 
-Tiers (Part I, §5.4; decision 7 on #167): ``full_8`` in the fast tier, in float32 too
+Tiers (reference, §5.4; decision 7 on #167): ``full_8`` in the fast tier, in float32 too
 (``dtype``), the representative parity case of HEALPix. Slow: the two configurations of
 ``nside`` 16 (``MARKS``), whose three operators build the tables of 3072 pixels and run the
 loop at J = 3, over the budget; the fixtures exist at no smaller size.
@@ -151,7 +152,8 @@ def test_statistics_equal_stl(name: str, dtype: DType) -> None:
     assert_parity(np.asarray(reference.s2_sqrt), run.expected(name, "s2_ref"), dtype)
     raw = run.expected(name, "vanilla_var")
     for kind, stats in (("vanilla", run.vanilla), ("store", run.stored), ("load", run.loaded)):
-        # The variance before normalisation, for the scale of mean (§14.3).
+        # The variance before normalisation, for the scale of mean (transfer document, Part II,
+        # §14.3).
         raw_var = raw if kind == "vanilla" else run.expected(name, f"{kind}_var") * var_ref
         for family in FAMILIES:
             scale = float(np.sqrt(np.max(raw_var))) if family == "mean" else None

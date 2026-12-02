@@ -1,4 +1,5 @@
-"""HEALPix data: ``DataHealpix`` (Part II, §12.4; maths.md M-DATA-HEALPIX; task T5.5, issue #166).
+"""HEALPix data: ``DataHealpix`` (transfer document, Part II, §12.4; maths.md M-DATA-HEALPIX; task
+T5.5, issue #166).
 
 One pixel axis, NESTED ordering, on the full sky or on the partial sky of ``cell_ids``. The
 resolution is ``depth`` = log₂ ``nside`` (rule A4): inferred from the number of pixels on a full
@@ -12,7 +13,7 @@ The geometry hooks apply the static tables of each level that the wavelet operat
 
 * ``_conv``: the stencils with ``gather_weighted``, the kernel of M-WAV-HEALPIX folded into
   them by the wavelet operator (task T5.7), so that ``gather_weighted`` gives the convolution as
-  real pairs at once (M-CONV-HEALPIX; Part I, §3.1, rule 6);
+  real pairs at once (M-CONV-HEALPIX; reference, §3.1, rule 6);
 * ``_downsample``: the decimation with ``gather_weighted`` then ``segment_sum`` (M-DOWN-HEALPIX),
   normalised as M-DOWN-MASK with a mask;
 * ``_crop_weights``: no border (M-MASK-HEALPIX), every pixel of the level.
@@ -46,7 +47,7 @@ from ._moments import _is_complex
 from ._static import StaticArray
 
 _PARTITION_ADVICE = (
-    "partition is reserved for the MPI partition of step 2 (Part II, §9.4; LF34): ESTEL 1.0.0 "
+    "partition is reserved for the MPI partition of step 2 (reference, §9.2; LF34): ESTEL 1.0.0 "
     "computes on the whole map, the full sky or the partial sky of cell_ids. Pass partition=None "
     "(the default)."
 )
@@ -57,9 +58,9 @@ _PARTITION_ADVICE = (
 
 class ConvTablesHealpix(NamedTuple):
     """The static tables of ``DataHealpix._conv`` at one level, backend arrays built by the
-    wavelet operator from ``stencils_healpix`` and ``kernel_weights_healpix`` (Part II, §12.5),
-    the kernel of M-WAV-HEALPIX folded into the stencils (task T5.7): the convolution is
-    ``gather_weighted`` with ``index`` and ``weight``, as real pairs.
+    wavelet operator from ``stencils_healpix`` and ``kernel_weights_healpix`` (transfer document,
+    Part II, §12.5), the kernel of M-WAV-HEALPIX folded into the stencils (task T5.7): the
+    convolution is ``gather_weighted`` with ``index`` and ``weight``, as real pairs.
     """
 
     index: Any
@@ -284,7 +285,7 @@ class DataHealpix(Data):
         """The convolution of maths.md M-CONV-HEALPIX at ``level``, with the
         :class:`ConvTablesHealpix` of that level: ``(Nb, Nc, Npix)`` real or complex to
         ``(Nb, L, Nc, Npix)`` complex. A complex map is convolved part by part, two real
-        applications; a real one, one (Part I, §3.1, rule 6)."""
+        applications; a real one, one (reference, §3.1, rule 6)."""
         owner = "DataHealpix._conv"
         self._check_array(x, level, "_conv")
         if not isinstance(tables, ConvTablesHealpix):
@@ -380,7 +381,7 @@ _STENCIL_BATCH_ROWS = 1 << 14
 """Rows of the stencil tables (gauge, pixel) that ``gather_weighted`` interpolates at once
 (task T5.7, issue #168): the values read, M per row and map (one row of index shared by the
 real and imaginary parts), are materialised one batch at a time. An internal constant, not an
-option (Part IV, §22); STL's ``TorchConv`` works by 16384 pixels too."""
+option (transfer document, Part IV, §22); STL's ``TorchConv`` works by 16384 pixels too."""
 
 
 def _stencil_rows(backend: Any, x: Any, tables: ConvTablesHealpix) -> Any:

@@ -1,8 +1,8 @@
-"""The engine registry, reserved in 1.0.0 (Part I, §2.2.4; Part II, §9.4).
+"""The engine registry, reserved in 1.0.0 (reference, §2.2.4, §9.2).
 
 Maps the values of ``engine=`` to the capabilities of each engine. In 1.0.0 the only engine is
 ``"python"``, of differentiation order 2; ``"auto"`` and ``"rust"`` are names of step 2
-(Part III, §18) and raise :class:`EngineUnsupportedError`, as does any other name.
+(reference, §10.4) and raise :class:`EngineUnsupportedError`, as does any other name.
 ``STOperator`` resolves its ``engine=`` here and checks the capabilities (T2.5); the Python engine
 is ``estel.functional.scattering`` itself, so no engine object is registered before step 2.
 """
@@ -33,7 +33,7 @@ _ENGINES: dict[str, EngineCapabilities] = {PYTHON.name: PYTHON}
 # Names reserved for step 2, with what to say when they are asked for in 1.x.
 _RESERVED = {
     "auto": "it chooses between engines, and arrives with the Rust engine in step 2",
-    "rust": "the Rust engine arrives in step 2 (Part III, §18)",
+    "rust": "the Rust engine arrives in step 2 (reference, §10.4)",
 }
 
 

@@ -1,4 +1,4 @@
-"""Consistency of the estimators (Part I, §5.1; task T2.16, issue #98, second start; maths.md
+"""Consistency of the estimators (reference, §5.1; task T2.16, issue #98, second start; maths.md
 M-BORDER, M-MASK, M-DOWN-MASK, M-MEAN, OP-13, OP-61).
 
 The statistics of one stationary process, estimated in three ways on the same periodic fields,

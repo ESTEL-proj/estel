@@ -1,5 +1,5 @@
 """tools/check_test_changes.py fails a pull request that lowers the number of tests or adds a
-skip or an xfail, unless it has the label ``test-change`` (Part I, §5.3)."""
+skip or an xfail, unless it has the label ``test-change`` (reference, §5.3)."""
 
 from __future__ import annotations
 

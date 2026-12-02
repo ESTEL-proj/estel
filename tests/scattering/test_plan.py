@@ -93,8 +93,8 @@ def test_levels_and_their_shapes(ndim: int) -> None:
 
 
 def test_lowpass_is_the_cascade_of_smoothing_kernels() -> None:
-    """Part II, §12.6 and maths.md M-NOT: in 1.0.0 the low-pass filter φ_J is the data
-    downsampled J times."""
+    """Transfer document, Part II, §12.6 and maths.md M-NOT: in 1.0.0 the low-pass filter φ_J is the
+    data downsampled J times."""
     plan = _plan(_data(2, 32, pbc=True), 3)
     assert plan.wavelets.lowpass_realization == "smoothing_cascade"
     assert plan.wavelets.lowpass_level == 3

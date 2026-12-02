@@ -4,8 +4,8 @@ task T2.2).
 
 Properties that hold by construction, and the validation of the parameters. Equality with STL's
 kernels is in ``tests/parity/test_kernels.py``. The banks are NumPy float64 whatever the run's
-dtype and backend (tag N of Part II, §12). STL's kernels do not satisfy the Littlewood-Paley
-condition exactly, and 1.0.0 does not test it (Part II, §12.5; LF22).
+dtype and backend (tag N of reference, §9.4). STL's kernels do not satisfy the Littlewood-Paley
+condition exactly, and 1.0.0 does not test it (transfer document, Part II, §12.5; LF22).
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def test_banks_are_new_arrays() -> None:
 
 
 def _assert_zero_sum(kernels: np.ndarray, ndim: int) -> None:
-    """|sum| <= 1e-12 max|kernel| in float64 for each kernel (Part III, §20.11, rule 3)."""
+    """|sum| <= 1e-12 max|kernel| in float64 for each kernel (reference, §10.7.11, rule 3)."""
     axes = tuple(range(-ndim, 0))
     values = np.asarray(kernels, dtype=np.complex128)
     sums = np.abs(values.sum(axis=axes))
@@ -99,7 +99,7 @@ def test_every_1d_band_pass_kernel_is_zero_sum(
 
 @pytest.mark.parametrize("ndim", [1, 2])
 def test_zero_sum_check_rejects_a_kernel_with_a_non_zero_sum(ndim: int) -> None:
-    """Part III, §20.11, rule 3: the construction fails, naming the kernel."""
+    """Reference, §10.7.11, rule 3: the construction fails, naming the kernel."""
     bank = bump_steerable_2d(4) if ndim == 2 else bump_steerable_1d(conjugate=True)
     peak = np.abs(bank[1]).max()
     n_pixels = bank[1].size

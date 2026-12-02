@@ -2,7 +2,7 @@
 
 Summary of the reference, [§3.1 — Functional, JAX-ready style](../reference/03_numerical_rules.md#31-functional-jax-ready-style). The reference is authoritative.
 
-These rules apply to L1 and L2 from the first commit of step 1. From phase P1, ESTEL also has an experimental JAX backend for L0, in `src/estel/backend/jax/`, which passes the same conformance suite as PyTorch, and CI runs the whole test suite on both backends, in parallel jobs, on every merge to `main`, nightly and on a PR labelled `full-ci`; other PRs run the JAX smoke subset (Part I, §5.4). Any PyTorch idiom that settles into L1 or L2 therefore fails at once. JAX is opt-in and experimental in 1.0.0 (§2.2.5).
+These rules apply to L1 and L2 from the first commit of step 1. From phase P1, ESTEL also has an experimental JAX backend for L0, in `src/estel/backend/jax/`, which passes the same conformance suite as PyTorch, and CI runs the whole test suite on both backends, in parallel jobs, on every merge to `main`, nightly and on a PR labelled `full-ci`; other PRs run the JAX smoke subset (reference, §5.4). Any PyTorch idiom that settles into L1 or L2 therefore fails at once. JAX is opt-in and experimental in 1.0.0 (§2.2.5).
 
 ## Rules
 
@@ -16,7 +16,7 @@ These rules apply to L1 and L2 from the first commit of step 1. From phase P1, E
 8. **Short Python loops.** JAX unrolls them. Loops run over scales and levels, never over coefficients. A reorganisation of the loop that makes the computation faster or lighter is accepted if every value stays within the tolerances of the reference values and the benchmark shows its gain; one that changes values is a change of the statistics, under golden rule 1 of `AGENTS.md` and §7.1 of the reference (reference, §3.1, rule 8).
 9. **Data and statistics are pytrees** (arrays as leaves, metadata static).
 
-## The scattering loop without in-place updates ([§3.1.1](../transfer/part1.md#311-the-scattering-loop-without-in-place-updates))
+## The scattering loop without in-place updates ([§3.1.1](../reference/03_numerical_rules.md#311-the-scattering-loop-without-in-place-updates))
 
 ```python
 # STL: preallocate, then write in place  — do not do this

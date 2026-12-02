@@ -1,5 +1,5 @@
-"""``estel.functional.scattering``: the pure function behind ``STOperator.apply`` (Part II,
-§12.6; Part I, §2.3; task T2.5).
+"""``estel.functional.scattering``: the pure function behind ``STOperator.apply`` (transfer
+document, Part II, §12.6; reference, §2.3; task T2.5).
 
 It takes the data, the static plan, the filters, an optional reference and the normalisation
 (``norm``, ``ref_batch_mean``, chosen at each call; task T2.19), and returns the statistics: the
@@ -9,11 +9,11 @@ scattering loop (``estel.scattering._loop``), then the normalisation (maths.md M
 operator, not this function, keeps it. ``norm`` and ``ref_batch_mean`` are Python values, static
 under ``jit`` as the plan is.
 
-**Compiled where the backend compiles** (Part I, §2.2.2; task T2.13). The loop is called
+**Compiled where the backend compiles** (reference, §2.2.2; task T2.13). The loop is called
 through ``Backend.jit`` with the plan as its static argument: on JAX the whole loop is one
 compiled program per plan and per shape and dtype of the data, built at the first call and
 reused by the later ones; the data and the filters are its arguments, never constants of the
-program (Part I, §3.1, rule 4). On PyTorch ``jit`` is the identity. Derivatives and other
+program (reference, §3.1, rule 4). On PyTorch ``jit`` is the identity. Derivatives and other
 transformations pass through the compiled loop unchanged.
 """
 

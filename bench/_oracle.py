@@ -6,7 +6,7 @@ on the same inputs. The oracle is called as the reference values call it (``raw_
 ``tools/make_reference.py``), in float64, on the inputs of the case cast from their dtype,
 without normalisation, and the reference of M-NORM of its statistics
 (``make_reference.reference_of``) normalises both sides (``make_reference.normalize``), so that
-the comparison is on normalised coefficients (Part I, §5.2). The benchmark's inputs are not the
+the comparison is on normalised coefficients (reference, §5.2). The benchmark's inputs are not the
 reference inputs, on which the rows ``[reference.*]`` of ``tests/tolerances.toml`` are
 calibrated: the comparison is that of the tests against a float64 computation on other inputs,
 with the row ``[rounding.<dtype>]`` (``docs/agents/testing.md``, "Tolerances"; as
@@ -106,7 +106,7 @@ def oracle_statistics(case: Case, inputs: Inputs) -> Oracle:
     (the same normalised spectrum: ``PS_raw`` is divided by that reference before it is
     compared) and the flat vector of the normalised statistics (M-FLAT). Without normalisation
     (every case but the default path) the vector holds coefficients that are not normalised,
-    which the comparison on normalised coefficients is not for (Part I, §5.2): it is not
+    which the comparison on normalised coefficients is not for (reference, §5.2): it is not
     compared with the oracle."""
     _tools_on_path()
     from make_reference import normalize, raw_statistics, reference_of

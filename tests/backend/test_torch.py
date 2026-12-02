@@ -1,10 +1,11 @@
 """What the conformance suite cannot say without naming PyTorch (task T1.2).
 
 The backend-neutral checks are in ``test_conformance.py``; these pin the PyTorch choices of
-Part II, §12.3: ``lbfgs`` is ``torch.optim.LBFGS(line_search_fn="strong_wolfe")``, keys
-leave the global random state alone, and nothing returned shares memory with an input;
-``register_pytree`` registers with ``torch.utils._pytree``, imported when it is called
-(task T2.9); ``ensure_full_precision`` switches TF32 off for float32 on CUDA.
+transfer document, Part II, §12.3: ``lbfgs`` is
+``torch.optim.LBFGS(line_search_fn="strong_wolfe")``, keys leave the global random state alone, and
+nothing returned shares memory with an input; ``register_pytree`` registers with
+``torch.utils._pytree``, imported when it is called (task T2.9); ``ensure_full_precision`` switches
+TF32 off for float32 on CUDA.
 """
 
 from __future__ import annotations
@@ -79,7 +80,7 @@ def test_lbfgs_is_one_torch_step(max_iter: int, seed: int, dtype: DType) -> None
 def test_lbfgs_state_is_numpy_and_resumes_bit_for_bit(tmp_path: Any) -> None:
     """The state is NumPy arrays and Python scalars (``LbfgsState``): saved with ``numpy.savez``
     and loaded back, it resumes the run with the same iterates, bit for bit (synthesis
-    checkpoints, Part II, §12.9; maths.md M-SYN-LBFGS)."""
+    checkpoints, transfer document, Part II, §12.9; maths.md M-SYN-LBFGS)."""
     generator = torch.Generator().manual_seed(4)
     a = torch.randn(12, 6, generator=generator, dtype=torch.float64)
 

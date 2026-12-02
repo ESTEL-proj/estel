@@ -1,4 +1,4 @@
-"""JAX implementation of the L0 primitives: the experimental backend (Part I, §2.2.5).
+"""JAX implementation of the L0 primitives: the experimental backend (reference, §2.2.5).
 
 Every method follows the contract written in ``estel.backend._protocol``; read it there. This
 module adds only what the contract leaves to the backend: how each primitive is computed with
@@ -159,7 +159,7 @@ def _backends_started(what: str, instead: str) -> bool:
 
 
 def enable_float64() -> None:
-    """Switch JAX's 64-bit mode on, for ``estel.set_default_dtype("float64")`` (Part I, §3.1).
+    """Switch JAX's 64-bit mode on, for ``estel.set_default_dtype("float64")`` (reference, §3.1).
 
     The primitives never switch it themselves; only the global configuration does, through
     this function (``estel.backend._registry``). Once JAX has started its backends in 32-bit

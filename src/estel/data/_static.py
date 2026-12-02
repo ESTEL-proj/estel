@@ -1,4 +1,4 @@
-"""Static NumPy arrays: read-only, and hashable as the metadata of a pytree (Part I, §2.3).
+"""Static NumPy arrays: read-only, and hashable as the metadata of a pytree (reference, §2.3).
 
 The plans, the grids, the bins and the static metadata of data objects hold NumPy arrays that
 must never change once built: their hash and the compiled functions keyed on it would go stale.

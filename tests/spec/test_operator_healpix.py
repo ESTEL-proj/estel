@@ -1,6 +1,6 @@
 """Spec parity of the wavelet operator of HEALPix data: ``DataHealpix`` and its
 ``WaveletOperatorSingleDomain`` against the oracle ``estel._spec.healpix`` (task T5.5, issue #166;
-maths.md M-CONV-HEALPIX, M-WAV-HEALPIX, M-DOWN-HEALPIX, M-MASK-HEALPIX, M-DEF-HEALPIX; Part I,
+maths.md M-CONV-HEALPIX, M-WAV-HEALPIX, M-DOWN-HEALPIX, M-MASK-HEALPIX, M-DEF-HEALPIX; reference,
 §4.2).
 
 The oracle has its own geometry, written from maths.md §4 (T5.4); ESTEL applies the tables

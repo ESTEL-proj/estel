@@ -1,12 +1,12 @@
-"""Custom import-linter contract types for ESTEL (Part I, §2.4).
+"""Custom import-linter contract types for ESTEL (reference, §2.4).
 
 Two contract types, registered in ``pyproject.toml`` under ``[tool.importlinter]``:
 
 ``optional_forbidden``
     The built-in ``forbidden`` contract, except that internal source or forbidden modules
     that do not exist yet are skipped instead of being an error. ESTEL's layers are created
-    phase by phase (Part II, §15), so the contracts must hold on the empty package of P0 and
-    start biting as soon as a module appears.
+    phase by phase (transfer document, Part II, §15), so the contracts must hold on the empty
+    package of P0 and start biting as soon as a module appears.
 
 ``allowlist``
     A module (and its descendants) may import only the standard library and a listed set of

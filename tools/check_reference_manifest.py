@@ -1,4 +1,4 @@
-"""Check the checksums of the reference values, ``tests/reference/MANIFEST.sha256`` (Part I,
+"""Check the checksums of the reference values, ``tests/reference/MANIFEST.sha256`` (reference,
 §5.3; task T8.1).
 
 The reference values (``tests/reference/*.npz``) are written by a maintainer with
@@ -14,7 +14,7 @@ manifest, and the check passes, saying so; reference files without a manifest fa
 With ``--base`` (CI, on a pull request): the reference files the branch changes are listed. While
 ``STATISTICS_REFERENCE`` is 0 on the base branch (before the freeze of 1.0.0), the change is only
 reported; from 1 on it fails unless the branch increases ``STATISTICS_REFERENCE`` by exactly one,
-in ``src/estel/_reference.py``, with CODEOWNER approval (Part I, §5.3 and §7.2). The counters are
+in ``src/estel/_reference.py``, with CODEOWNER approval (reference, §5.3 and §7.2). The counters are
 read as ``tools/version_impact.py`` reads them.
 
 Usage::

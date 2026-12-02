@@ -11,9 +11,10 @@ same on the stored inputs with one ``STOperator``, built with STL's ``standardiz
 and applied with ``norm="self"`` then ``norm="ref"`` as STL's (task T2.19), and one call
 of ``STStatistics.reduce`` per chain of STL's reductions, and every array is compared with
 ``assert_parity``: same shape, NaN at the same positions, values within the tolerances of
-Part II, §14.3, in the run's dtype (float64 is the parity check, float32 its secondary check).
-``mean``, whose theoretical value may be zero, takes the standard deviation of the data as its
-scale: atol = 0.1 x rtol x sqrt(max(var)), with the variance before normalisation (§14.3).
+transfer document, Part II, §14.3, in the run's dtype (float64 is the parity check, float32 its
+secondary check). ``mean``, whose theoretical value may be zero, takes the standard deviation of the
+data as its scale: atol = 0.1 x rtol x sqrt(max(var)), with the variance before normalisation
+(transfer document, Part II, §14.3).
 
 Slow: the configuration ``statistics_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
 tier only (``MARKS``).
@@ -44,7 +45,7 @@ REDUCED = {
     "iso_angular_scale": ("S3", "S4"),
 }
 pytestmark = pytest.mark.maths("M-NORM", "M-RED-ISO", "M-RED-ANG", "M-RED-SCALE", "M-FLAT")
-# Tiers (Part I, §5.4): the 64 x 64, J = 4 configuration is large, so slow; one representative
+# Tiers (reference, §5.4): the 64 x 64, J = 4 configuration is large, so slow; one representative
 # configuration per dimension also runs in float32. On JAX the fast tier runs one parity case, of
 # the scattering statistics (tests/parity/test_scattering.py); these run in the full tier. The 2D
 # periodic cases of the parity tests share one xdist worker (``--dist loadgroup``), where JAX
@@ -170,7 +171,8 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
     assert_parity(np.asarray(reference.var), var_ref, dtype)
     assert_parity(np.asarray(reference.s2_sqrt), run.expected(name, "s2_ref"), dtype)
     for kind, stats in (("store", run.stored), ("load", run.loaded)):
-        # The variance before normalisation, for the scale of mean (§14.3).
+        # The variance before normalisation, for the scale of mean (transfer document, Part II,
+        # §14.3).
         raw_var = run.expected(name, f"{kind}_var") * var_ref
         for family in FAMILIES:
             scale = float(np.sqrt(np.max(raw_var))) if family == "mean" else None

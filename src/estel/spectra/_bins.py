@@ -1,5 +1,6 @@
 """The bins of the 2D power spectrum, built once in NumPy with the plan (maths.md §1.9,
-"Frequencies and bins" and the border of ``pbc_mask``; Part II, §12.8; task T4.1).
+"Frequencies and bins" and the border of ``pbc_mask``; transfer document, Part II, §12.8; task
+T4.1).
 
 :func:`log_gaussian_bins_2d` gives, for data of an even spatial shape (N₁, N₂) and the range J,
 J_min of the spectrum (J the J of the operator), everything static the estimators need: in mode

@@ -1,6 +1,6 @@
 """The bricks of the 2D power spectrum: its plan, its filters, the four estimators of STL v1.6.0
-and the automatic choice (maths.md §1.9, "Estimators", "Choice of estimator"; Part II, §12.8;
-tasks T4.1, T7.9).
+and the automatic choice (maths.md §1.9, "Estimators", "Choice of estimator"; transfer document,
+Part II, §12.8; tasks T4.1, T7.9).
 
 The plan (:class:`SpectrumEstimatorPlan2D`, :func:`build_spectrum_plan_2d`) is the static
 description of the spectrum that the plan of ``STOperator`` holds; it moved here from
@@ -114,9 +114,9 @@ class SpectrumEstimatorPlan2D:
 
 def spectrum_only_2d(received: str, advice: str) -> str:
     """The one message that refuses the power spectrum of data that are not 2D, the same for
-    every geometry (Part II, §12.6; the amendment to decision 2 on #167): ``received`` is the
-    name of the class of the data, for display only, and ``advice`` what to do next (golden
-    rule 8)."""
+    every geometry (transfer document, Part II, §12.6; the amendment to decision 2 on #167):
+    ``received`` is the name of the class of the data, for display only, and ``advice`` what to do
+    next (golden rule 8)."""
     return (
         f"the data are a {received}, which has no power spectrum in ESTEL 1.0.0: it computes "
         "power spectra of 2D data only; those of 1D data and of tensor products come later "
@@ -300,7 +300,7 @@ def build_spectrum_filters_2d(
     """The :class:`SpectrumEstimatorFilters2D` of the plan of the spectrum ``spectrum`` for data
     with the missing pixels ``mask`` (True = missing, or ``None``) and ``n_channels`` channels,
     whose spectrum is that of the channel pairs ``pairs`` (in the order of the chunks of
-    ``"PS"``), on ``backend`` in ``dtype`` on ``device``: cast once (Part I, §3.1, rules 4
+    ``"PS"``), on ``backend`` in ``dtype`` on ``device``: cast once (reference, §3.1, rules 4
     and 7)."""
     estimator = spectrum.method
     valid = None if mask is None else ~np.asarray(mask, dtype=bool)
@@ -385,7 +385,7 @@ def estimate_bands_2d(
     Σ_n P_b(n) f_{b,c₁}(n) f_{b,c₂}(n) for each pair (``filters.entries``), P_b the weights of
     the pixels (``filters.pixels``). With missing pixels (``filters.valid``), each map is first
     filled with the mean of its ``n_valid`` valid pixels. In the Gram form, as the second layer
-    (Part III, §19.3): per batch element and bin, one matrix product of the weighted band maps
+    (reference, §10.5.3): per batch element and bin, one matrix product of the weighted band maps
     of every channel with the band maps, ``(Nc, Nc)``, then the entries of the pairs; no copy of
     the band maps per pair."""
     xp = backend.xp

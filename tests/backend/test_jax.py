@@ -1,7 +1,7 @@
 """What the conformance suite cannot say without naming JAX (task T1.3, issue #10).
 
 The backend-neutral checks are in ``test_conformance.py``; these pin the JAX choices: ``jit``
-is ``jax.jit`` and every primitive traces under it (Part I, §3.1), and the primitives that
+is ``jax.jit`` and every primitive traces under it (reference, §3.1), and the primitives that
 contract or gather give the eager values at the shapes of the statistics too (finding P5-05 of
 the final review); every contraction of the
 statistics runs at ``Precision.HIGHEST`` (finding P5-06); 64-bit dtypes need JAX's
@@ -60,7 +60,7 @@ def test_jit_is_jax_jit(dtype: DType) -> None:
 
 @pytest.mark.parametrize("case", LINEAR_CASES, ids=lambda case: case.name)
 def test_every_primitive_traces_under_jit(case: Linear, dtype: DType) -> None:
-    """Part I, §3.1: no Python decision on array values, so jax.jit gives the eager values."""
+    """Reference, §3.1: no Python decision on array values, so jax.jit gives the eager values."""
     backend = JaxBackend()
     x = draw(case.shape, dtype, 1)
     jitted = backend.jit(lambda a: case.apply(backend, a, dtype))
@@ -171,7 +171,7 @@ def test_compiled_equals_eager_at_realistic_shapes(case: str, dtype: DType) -> N
     leading axes and about 768 gathered entries (P x M) on; at these shapes, both shared-index
     cases fail on that form. ``test_gather_weighted_shared_index_compiled`` guards that form at
     the smallest shape that fails; this test adds the batched and full-index paths and the
-    other three primitives. The tolerance is that of the dtype's rounding (Part I, §5.2;
+    other three primitives. The tolerance is that of the dtype's rounding (reference, §5.2;
     ``tests/_tolerances.py``): the compiled program may sum in another order.
 
     Slow: only float32 can show the miscompile, and the fast tier of JAX runs float64 only:

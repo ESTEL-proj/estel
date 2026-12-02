@@ -1,5 +1,5 @@
-# Tier 0 (Part I, §6.1): everything here runs on CPU, locally and in CI.
-# Two tiers (Part I, §5.4; tests/conftest.py). `make check` runs the fast tier, as CI does on a
+# Tier 0 (reference, §6.1): everything here runs on CPU, locally and in CI.
+# Two tiers (reference, §5.4; tests/conftest.py). `make check` runs the fast tier, as CI does on a
 # pull request: the check tools, the tests not marked slow in float64 on PyTorch and those marked
 # dtype in float32 too, and the tests marked jax_smoke on JAX. `make check-full` runs everything,
 # as CI does on main, nightly and on a pull request labelled full-ci: both backends, both dtypes,
@@ -21,10 +21,11 @@ RUN ?= uv run --locked
         test-spec version-impact clean-worktrees parity-image parity parity-fixtures container-runtime bench \
         docs prove
 
-# Backends the tests run on (Part I, §3.1). CI runs one per job: make test-fast TEST_BACKENDS=torch
+# Backends the tests run on (reference, §3.1). CI runs one per job:
+# make test-fast TEST_BACKENDS=torch
 TEST_BACKENDS ?= torch jax
 
-# Wall-time budget of `make check`, in seconds (Part I, §5.4). CI is the reference machine and
+# Wall-time budget of `make check`, in seconds (reference, §5.4). CI is the reference machine and
 # fails a fast-tier job above 120 s (.github/workflows/tier0.yml). Machines differ, so here
 # `make check` warns above the budget and fails above twice it, as the per-test budget does.
 CHECK_BUDGET ?= 60
@@ -86,11 +87,11 @@ MYPY_CACHE_DIR := $(if $(ESTEL_CACHE_DIR),$(ESTEL_CACHE_DIR)/mypy,.mypy_cache)
 types:
 	$(RUN) mypy --cache-dir "$(MYPY_CACHE_DIR)"
 
-# Import contracts of Part I, §2.4 (pyproject.toml); custom contract types live in tools/.
+# Import contracts of reference, §2.4 (pyproject.toml); custom contract types live in tools/.
 lint-imports:
 	PYTHONPATH=tools $(RUN) lint-imports --no-cache
 
-# AST rules of Part I, §2.4: no class-name comparisons, no __class__ writes, no in-place
+# AST rules of reference, §2.4: no class-name comparisons, no __class__ writes, no in-place
 # array updates in L1/L2, no geometry hook used outside estel.wavelets and estel.data.
 layers:
 	$(RUN) python tools/check_layers.py
@@ -164,7 +165,7 @@ bench-reports:
 changelog:
 	$(RUN) python tools/check_changelog.py
 
-# The checksums of the reference values (Part I, §5.3; task T8.1): every file of
+# The checksums of the reference values (reference, §5.3; task T8.1): every file of
 # tests/reference/MANIFEST.sha256 exists with its checksum, and no reference file is unlisted; it
 # passes, saying so, before the first references exist. A maintainer writes both with
 # tools/make_reference.py. On a pull request, CI also compares the reference files with the base
@@ -198,14 +199,15 @@ test-torch test-jax test-fast-torch test-fast-jax:
 	ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -n $(PYTEST_WORKERS) --dist loadgroup --tier $(TIER) -m "not serial"
 	$(if $(filter full,$(TIER)),ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -p no:xdist --tier full -m serial)
 
-# Spec parity (Part I, §5.1; task T2.6): ESTEL against the oracle estel._spec, in float64, on
+# Spec parity (reference, §5.1; task T2.6): ESTEL against the oracle estel._spec, in float64, on
 # PyTorch. The fast tier, one small case per geometry and periodicity, is also part of
 # `make check`; the full matrix, part of `make check-full`: make test-spec SPEC_TIER=full
 SPEC_TIER ?= fast
 test-spec:
 	ESTEL_TEST_BACKEND=torch $(RUN) pytest tests/spec -n $(PYTEST_WORKERS) --dist loadgroup --tier $(SPEC_TIER) -m "not serial"
 
-# STL parity harness (Part II, §14; tools/stl_parity/README.md). Step 1 only, not in tier 0.
+# STL parity harness (reference, Appendix B.4; tools/stl_parity/README.md). Step 1 only, not in
+# tier 0.
 CONTAINER ?= docker
 PARITY_IMAGE ?= estel-stl-parity
 
@@ -215,9 +217,10 @@ parity-image: container-runtime
 parity: container-runtime
 	$(CONTAINER) run --rm --platform linux/amd64 $(PARITY_IMAGE)
 
-# Parity fixtures (Part II, §14.2; task T0.8): runs the cases of tools/stl_parity/cases/ in the
-# image and writes tests/parity/fixtures/ (protected: maintainers only). The cases are mounted,
-# not copied, so adding one needs no new image. One case: make parity-fixtures CASES=<name>
+# Parity fixtures (transfer document, Part II, §14.2; task T0.8): runs the cases of
+# tools/stl_parity/cases/ in the image and writes tests/parity/fixtures/ (protected: maintainers
+# only). The cases are mounted, not copied, so adding one needs no new image. One case:
+# make parity-fixtures CASES=<name>
 CASES ?=
 PARITY_FIXTURES := tests/parity/fixtures
 
@@ -231,7 +234,7 @@ parity-fixtures: container-runtime
 		-v "$(CURDIR)/$(PARITY_FIXTURES):/mnt/fixtures" \
 		$(PARITY_IMAGE) /bin/sh /mnt/stl_parity/run_fixtures.sh $(CASES)
 
-# Benchmark of step 1 (Part I, §6.3; task T2.11; bench/README.md): outside CI. Measures the cases
+# Benchmark of step 1 (reference, §6.3; task T2.11; bench/README.md): outside CI. Measures the cases
 # of bench/cases.toml with ESTEL natively, no Docker needed, checks the working tree against the
 # ESTEL of origin/main (git fetch origin first), prints a table and writes
 # bench/results/<date>-<machine>.json. One case: make bench BENCH_CASE=planar-periodic; against

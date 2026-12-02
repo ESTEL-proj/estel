@@ -1,5 +1,5 @@
-"""The compact coefficient layout (tasks T2.15 and T3.7, issues #93 and #139; Part III, §19.2,
-§19.4 to §19.6).
+"""The compact coefficient layout (tasks T2.15 and T3.7, issues #93 and #139; reference, §10.5.2,
+§10.5.4 to §10.5.6).
 
 The values are compared with STL through the full-grid views in ``tests/parity/``, and the
 accessors in ``test_statistics.py``. These tests check what those do not: that the buffer and the
@@ -176,7 +176,7 @@ def test_buffer_counts_one_float_per_real_entry() -> None:
 
 @pytest.mark.parametrize("norm", ["self", "ref"])
 def test_scattering_builds_no_full_grid_view(monkeypatch: pytest.MonkeyPatch, norm: str) -> None:
-    """Part III, §19.5 and review rule X5: ``estel.functional.scattering`` calls neither a
+    """Reference, §10.5.5 and review rule X5: ``estel.functional.scattering`` calls neither a
     full-grid view nor ``scatter_to_grid``, with each normalisation."""
     data = Data2D(_field((1, 2, 16, 16)), pbc=False)
     with warnings.catch_warnings():
@@ -213,7 +213,7 @@ def test_select_repeats_and_reorders_positions(dtype: str) -> None:
 
 
 def test_angular_fourier_is_applied_one_axis_at_a_time(dtype: str) -> None:
-    """Part III, §19.6: one map per orientation axis of S4, each output float reading at most
+    """Reference, §10.5.6: one map per orientation axis of S4, each output float reading at most
     L complex entries (2 L floats), rather than one map over the Kronecker product of the
     axes, which grows as L to the power of twice their number."""
     stats_2d = _statistics_2d(dtype, _registry.get_backend())
@@ -255,7 +255,7 @@ def _static_elements(found: Any, seen: set[int] | None = None) -> int:
 
 
 def test_layout_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Part III, §19.4 and §19.6 (T3.7): on 2D data with J = 5 and L = 4, the static arrays of
+    """Reference, §10.5.4 and §10.5.6 (T3.7): on 2D data with J = 5 and L = 4, the static arrays of
     the layout of the loop and of its normalisation, its maps' caches filled, hold fewer
     elements in all than the coefficients the layout stores: one row per chunk, no table per
     coefficient. Applying the maps (the normalisation of ``norm="self"``, ``to_vector``, the

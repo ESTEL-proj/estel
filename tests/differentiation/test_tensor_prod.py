@@ -1,4 +1,4 @@
-"""Derivatives of the statistics of tensor products (task T3.2, issue #23; Part I, §3.2.2;
+"""Derivatives of the statistics of tensor products (task T3.2, issue #23; reference, §3.2.2;
 maths.md M-S-TENSORPROD, M-LP, M-NORM-TENSORPROD).
 
 The function differentiated is ``estel.functional.scattering`` on a ``DataTensorProd``, seen as
@@ -64,7 +64,7 @@ def test_jvp_matches_finite_differences(backend: Backend) -> None:
 @pytest.mark.slow
 def test_hvp_matches_finite_differences(backend: Backend) -> None:
     """``Backend.hvp`` of a random linear combination of the coefficients against central
-    differences of its gradient: second order through the whole loop (Part I, §3.2.2).
+    differences of its gradient: second order through the whole loop (reference, §3.2.2).
 
     Slow: second order, which the decisions of issue #23 put in the full tier: 0.2 s of CPU on
     PyTorch, and about 24 s on JAX, which compiles the second derivative of the whole loop."""

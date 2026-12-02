@@ -1,4 +1,5 @@
-"""The loss a synthesis minimises (maths.md M-SYN-LOSS; Part II, §12.9; task T6.1).
+"""The loss a synthesis minimises (maths.md M-SYN-LOSS; transfer document, Part II, §12.9; task
+T6.1).
 
 :class:`Objective` holds what is fixed during a run: the running data's metadata, the plan
 and filters of the running operator, the target's reference and its flattened statistics.

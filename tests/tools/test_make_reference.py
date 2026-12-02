@@ -1,5 +1,5 @@
 """tools/make_reference.py rebuilds the inputs of the STL parity cases bit for bit, and writes
-reference files that read back (Part I, §5.1 to §5.3; task T8.1)."""
+reference files that read back (reference, §5.1 to §5.3; task T8.1)."""
 
 from __future__ import annotations
 

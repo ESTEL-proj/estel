@@ -1,4 +1,5 @@
-"""The L0 contract ``estel.backend._protocol`` documents every primitive of Part II, §12.3.
+"""The L0 contract ``estel.backend._protocol`` documents every primitive of transfer document, Part
+II, §12.3.
 
 Task T1.1: every primitive has its contract (shapes, dtypes, values, gradients, edge cases),
 and value contracts cite IDs that ``docs/maths.md`` defines. The numerical conformance suite
@@ -18,7 +19,7 @@ from estel.backend._protocol import Backend
 
 REPO = Path(__file__).resolve().parents[2]
 
-# Part II, §12.3, in the order of its table; ``name`` identifies the backend.
+# Transfer document, Part II, §12.3, in the order of its table; ``name`` identifies the backend.
 PRIMITIVES = (
     "xp",
     "asarray",
@@ -69,10 +70,12 @@ def test_protocol_lists_exactly_the_inventory() -> None:
     members = _members()
     missing = set(PRIMITIVES) - members
     extra = members - set(PRIMITIVES) - {"name"}
-    assert not missing, f"Add these primitives of Part II, §12.3 to Backend: {sorted(missing)}"
+    assert not missing, (
+        f"Add these primitives of transfer document, Part II, §12.3 to Backend: {sorted(missing)}"
+    )
     assert not extra, (
-        f"Backend has members outside Part II, §12.3: {sorted(extra)}. A new primitive starts "
-        "in the inventory (maintainer decision); otherwise make it private."
+        f"Backend has members outside transfer document, Part II, §12.3: {sorted(extra)}. A new "
+        "primitive starts in the inventory (maintainer decision); otherwise make it private."
     )
 
 

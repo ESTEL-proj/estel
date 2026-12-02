@@ -1,4 +1,4 @@
-"""Synthesis checkpoints (Part II, §9.2 and §12.9; maths.md §5.8; task T6.1).
+"""Synthesis checkpoints (transfer document, Part II, §9.2 and §12.9; maths.md §5.8; task T6.1).
 
 A checkpoint is one ``.npz`` file, written without pickle: the running field u (in the
 standardised units of the target, M-SYN-INIT), the loss after each iteration so far, the

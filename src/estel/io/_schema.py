@@ -1,4 +1,5 @@
-"""The versioned schema of the files ESTEL writes (Part II, §9.4, §12.7; task T2.5).
+"""The versioned schema of the files ESTEL writes (reference, §9.2; transfer document, Part II,
+§12.7; task T2.5).
 
 A file is one NumPy ``.npz`` archive, written at the exact path given, atomically
 (``_files.write_npz``): named NumPy arrays, plus one member, ``__meta__``, a JSON document.
@@ -8,7 +9,7 @@ The JSON document records:
 * ``schema_version``: :data:`SCHEMA_VERSION`, increased whenever the content of a format
   changes, so that a reader knows what it reads;
 * ``statistics_reference`` and ``synthesis_reference``: the reference counters of the writer
-  (``estel.STATISTICS_REFERENCE``, ``estel.SYNTHESIS_REFERENCE``; Part I, §7.1): statistics
+  (``estel.STATISTICS_REFERENCE``, ``estel.SYNTHESIS_REFERENCE``; reference, §7.1): statistics
   written under another counter may differ from today's beyond the tolerances;
 * ``estel_version``: the version of the writer, for error messages;
 * ``content``: the description of the arrays, owned by the format.

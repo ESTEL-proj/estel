@@ -1,4 +1,4 @@
-"""The engine protocol, reserved in 1.0.0 (Part I, §2.2.4 and §3.2.4; Part II, §9.4).
+"""The engine protocol, reserved in 1.0.0 (reference, §2.2.4, §3.2.4 and §9.2).
 
 An engine runs the whole computation of the statistics: a forward pass that returns the
 values and an opaque residual, and a VJP that takes the residual back. Nothing relies on state
@@ -7,7 +7,7 @@ including its differentiation order, and a request outside its capabilities rais
 :class:`EngineUnsupportedError` naming the option.
 
 In 1.0.0 only the Python engine exists (L2 + L1 + L0, ``diff_order=2``); the Rust engine of
-step 2 (Part III, §18) implements the same protocol. This module and ``_registry.py`` are
+step 2 (reference, §10.4) implements the same protocol. This module and ``_registry.py`` are
 reserved: keep them minimal, and change them only through a major version or the step-2 work
 that uses them (``src/estel/engines/AGENTS.md``).
 """
@@ -30,7 +30,7 @@ Residual: TypeAlias = Any
 """Opaque data the forward pass hands to the VJP. Only the engine that made it reads it."""
 
 Geometry = Literal["1d", "2d", "healpix", "tensor_prod"]
-"""The geometries of ESTEL 1.0.0 (Part II, §9.3)."""
+"""The geometries of ESTEL 1.0.0 (reference, §9.1)."""
 
 DeviceKind = Literal["cpu", "gpu"]
 
@@ -48,7 +48,7 @@ class EngineUnsupportedError(ValueError):
 
 @dataclass(frozen=True)
 class EngineCapabilities:
-    """What an engine computes, declared when it is registered (Part I, §2.2.4).
+    """What an engine computes, declared when it is registered (reference, §2.2.4).
 
     Frozen and hashable. Fields are added when the options they describe exist (for example
     the operator options of T2.4); removing one is a major change.
@@ -57,7 +57,7 @@ class EngineCapabilities:
     name: str
     """The engine's name, as accepted by ``engine=``."""
     diff_order: int
-    """The highest order of differentiation the engine supports (Part I, §3.2.4)."""
+    """The highest order of differentiation the engine supports (reference, §3.2.4)."""
     geometries: frozenset[Geometry]
     dtypes: frozenset[FloatDType]
     devices: frozenset[DeviceKind]
@@ -114,7 +114,7 @@ class Engine(Protocol):
     The Python engine's ``forward`` is ``estel.functional.scattering`` (T2.5). An engine of
     order 1 is wrapped with ``jax.custom_vjp`` or a ``torch.autograd.Function`` marked
     ``once_differentiable``; an engine of order 2 also provides a JVP and a differentiable VJP
-    (Part I, §3.2.4).
+    (reference, §3.2.4).
     """
 
     @property

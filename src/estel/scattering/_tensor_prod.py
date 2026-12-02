@@ -1,6 +1,6 @@
-"""The static description of the scattering loop of a tensor product (Part II, §12.6; maths.md
-M-W1-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-S-TENSORPROD, M-BORDER-TENSORPROD; maths_step2.md M-GRAM;
-task T3.2).
+"""The static description of the scattering loop of a tensor product (transfer document, Part II,
+§12.6; maths.md M-W1-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-S-TENSORPROD, M-BORDER-TENSORPROD;
+maths_step2.md M-GRAM; task T3.2).
 
 Built once, in NumPy, with the plan (:func:`build_loop_tensor_prod`, called by
 ``_plan.build_statistics_plan_tensor_prod``) and held by it (``STPlanTensorProd.loop``): the index

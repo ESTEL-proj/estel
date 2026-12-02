@@ -1,5 +1,5 @@
 """``jax.test_util.check_grads`` of the scattering statistics, to second order in forward and
-reverse mode (task T2.7, issue #19; Part I, §3.2.2).
+reverse mode (task T2.7, issue #19; reference, §3.2.2).
 
 ``check_grads(order=2, modes=("fwd", "rev"))`` compares the JVP and the VJP of
 ``estel.functional.scattering`` (every coefficient that exists,
@@ -32,7 +32,7 @@ from tests.differentiation._cases import (
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
 def test_check_grads_to_second_order(case: Case, backend: Backend) -> None:
     """Slow: second-order derivatives through the whole loop, in both modes, on a backend that
-    compiles each operation on first use (Part I, §5.4)."""
+    compiles each operation on first use (reference, §5.4)."""
     data, function = scattering_function(backend, case)
 
     compiled = jax.jit(function)  # eagerly, JAX compiles every operation of every order
@@ -50,7 +50,7 @@ def test_check_grads_of_the_spectrum(case: SpectrumCase, backend: Backend) -> No
     spectrum, J = 2, to second order in both modes.
 
     Slow: second-order derivatives on a backend that compiles each operation on first use
-    (Part I, §5.4); the full tier only, as the decisions of T4.1 ask."""
+    (reference, §5.4); the full tier only, as the decisions of T4.1 ask."""
     data, function = spectrum_function(backend, case)
     compiled = jax.jit(function)
 

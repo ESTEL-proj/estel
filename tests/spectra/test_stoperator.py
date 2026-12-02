@@ -1,6 +1,6 @@
 """The power spectrum of ``STOperator``, and what ``SpectrumOperator`` was tested on, reached
-through ``STOperator`` (tasks T4.1, T4.6, issues #24, #191; Part II, §12.6, §12.7; maths.md
-§1.9, M-NORM, OP-93).
+through ``STOperator`` (tasks T4.1, T4.6, issues #24, #191; transfer document, Part II, §12.6,
+§12.7; maths.md §1.9, M-NORM, OP-93).
 
 Values are compared with STL in ``tests/parity/test_spectrum.py`` and with the oracle in
 ``tests/spec/test_spectra_operator.py``. Here: the references of ``norm="self"`` and
@@ -237,7 +237,7 @@ def test_statistics_of_the_spectrum_alone() -> None:
 
 def test_bin_centers_do_not_depend_on_the_size() -> None:
     """At equal J, J_min and number of bins, the centres in cycles per pixel do not depend on
-    the size of the map (Part II, §12.7)."""
+    the size of the map (transfer document, Part II, §12.7)."""
     small = Data2D(_field((1, 1, 32, 32)), pbc=True)
     large = Data2D(_field((1, 1, 64, 48)), pbc=True)
     np.testing.assert_allclose(

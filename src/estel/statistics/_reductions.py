@@ -1,10 +1,10 @@
 """The reductions of the statistics: ``iso``, ``angular_fourier`` and ``scale_cosine``
 (maths.md M-RED-ISO, M-RED-ANG, M-RED-SCALE, OP-5, OP-17; STL ``to_iso``, ``to_angular_ft``,
-``to_scale_ft``; Part III, §19.6; tasks T2.5, T2.15, T3.7), which ``STStatistics.reduce``
+``to_scale_ft``; reference, §10.5.6; tasks T2.5, T2.15, T3.7), which ``STStatistics.reduce``
 applies in this order.
 
 In ESTEL "reduction" means these three operations only. Each is linear in the coefficients, and
-on the compact buffer it is a static linear map (Part III, §19.6) that acts chunk by chunk
+on the compact buffer it is a static linear map (reference, §10.5.6) that acts chunk by chunk
 (``_layout.make_map``): ``iso`` and ``angular_fourier`` are small complex matrices on the dense
 orientations of every chunk, ``angular_fourier`` one orientation axis at a time; ``scale_cosine``
 combines chunks, with real weights, at the same orientations. Their tables grow with the number
@@ -202,7 +202,7 @@ def angular_fourier(layout: Layout, harmonics: int, after_iso: bool) -> tuple[Fl
     harmonics along each. After ``iso`` it acts on the orientation differences. Each axis name
     gets the prefix ``h``.
 
-    The DFT is separable, so it is applied one orientation axis at a time (Part III, §19.6):
+    The DFT is separable, so it is applied one orientation axis at a time (reference, §10.5.6):
     one map per axis, to apply in order, each reading L entries per output entry. A single map
     over all the axes would be their Kronecker product, whose size grows as L to the power of
     twice the number of axes."""

@@ -1,5 +1,5 @@
 """Statistics: ``STStatistics``, the compact layout, the normalisation and the reductions
-(Part II, §12.7; Part III, §19; tasks T2.5, T2.15, T3.7).
+(transfer document, Part II, §12.7; reference, §10.5; tasks T2.5, T2.15, T3.7).
 
 ``_statistics.py`` holds ``STStatistics``, exported by ``estel``; ``_layout.py`` the compact
 layout of the statistics (``Layout``, ``Segment``: one real buffer, every coefficient STL

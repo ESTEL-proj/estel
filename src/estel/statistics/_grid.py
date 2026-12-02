@@ -1,5 +1,6 @@
 """The full-grid view of the statistics: named axes and the positions where a coefficient
-exists (Part II, §12.7; Part III, §19.5; maths.md M-CHAN, M-MEAN, M-FLAT; tasks T2.5, T2.15).
+exists (transfer document, Part II, §12.7; reference, §10.5.5; maths.md M-CHAN, M-MEAN, M-FLAT;
+tasks T2.5, T2.15).
 
 The statistics are stored in the compact layout (``_layout.py``); their full-grid views are
 STL's full-grid tensors, NaN where no coefficient exists: the structural NaN (j1 ≤ j2 ≤ j3,
@@ -10,10 +11,10 @@ hold them), and the harmonics of ``scale_cosine`` built from missing scales (M-R
 Every one of them is known when the operator is built, from the plan alone, and depends on
 the channels and the scales only: :class:`FamilyGrid` records them by chunks, one row per
 channel pair and scale combination where coefficients exist, each holding the dense array of
-its orientations (Part III, §19.4; task T3.7). Nothing absent is stored, so no NaN reaches a
-reduction or a gradient (Part I, §3.1, rule 3).
+its orientations (reference, §10.5.4; task T3.7). Nothing absent is stored, so no NaN reaches a
+reduction or a gradient (reference, §3.1, rule 3).
 
-The axes have names, used by ``STStatistics.select`` (Part II, §12.7):
+The axes have names, used by ``STStatistics.select`` (transfer document, Part II, §12.7):
 
 * ``mean``, ``var``: ``(c,)``;
 * ``S1``, ``S2``: ``(c1, c2, j, l)``;
@@ -74,7 +75,7 @@ def orientations_at_tensor_prod(
 @dataclass(frozen=True, eq=False)
 class FamilyGrid:
     """The static layout of one family: its named axes, the original index of each position
-    along them, and its chunks (Part III, §19.4; task T3.7). Hashable, so that it can be static
+    along them, and its chunks (reference, §10.5.4; task T3.7). Hashable, so that it can be static
     data of a pytree.
 
     The leading :attr:`n_chunk_axes` axes are the chunk axes: the channels and the scales (and
@@ -470,8 +471,8 @@ def _from_rows_tensor_prod(
 
 def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     """The layout of the statistics of a tensor product without normalisation (maths.md
-    M-S-TENSORPROD, M-IDX-TENSORPROD, M-LP, M-CHAN), from the plan alone, by chunks (Part III,
-    §19.4; task T3.6): the chunks are the channel pairs crossed with the Cartesian product of the
+    M-S-TENSORPROD, M-IDX-TENSORPROD, M-LP, M-CHAN), from the plan alone, by chunks (reference,
+    §10.5.4; task T3.6): the chunks are the channel pairs crossed with the Cartesian product of the
     index sets of the blocks, never read from an array the size of the full grid.
 
     The axes are those of STL's full grid (M-S-TENSORPROD), with one scale and one orientation axis

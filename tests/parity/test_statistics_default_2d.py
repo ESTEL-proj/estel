@@ -1,6 +1,6 @@
 """Parity of ESTEL's default call on 2D data with STL (task T8.1; maths.md M-DEF, M-STD, M-ORDER,
-M-CHAN, M-PS-2D, M-NORM, M-RED-ISO, M-RED-ANG, M-RED-SCALE, M-FLAT; OP-30, OP-120; Part II,
-§14.3, §14.5).
+M-CHAN, M-PS-2D, M-NORM, M-RED-ISO, M-RED-ANG, M-RED-SCALE, M-FLAT; OP-30, OP-120; transfer
+document, Part II, §14.3; reference, Appendix B.5).
 
 The fixture ``statistics_default_2d`` (STL `master`; ``tools/stl_parity/cases/``) holds STL's
 statistics computed as ESTEL computes them by default: standardised maps (``standardize=True``,
@@ -16,16 +16,17 @@ it on its defaults: ``STOperator(data)``, with the configuration's ``cross_matri
 with ``norm="self"`` (the default) on the target and ``norm="ref"`` on the second input, and one
 call of ``STStatistics.reduce`` per chain of STL's reductions, with no harmonics given. Every
 array is compared with ``assert_parity`` (same shape, NaN at the same positions, the tolerances of
-§14.3) in the run's dtype: float64, and float32 for ``seeded``. ``mean``, zero in theory after
-the standardisation, takes the standard deviation of the standardised data as its scale.
+transfer document, Part II, §14.3) in the run's dtype: float64, and float32 for ``seeded``.
+``mean``, zero in theory after the standardisation, takes the standard deviation of the standardised
+data as its scale.
 
-``turbulence`` is compared in float64 only, in every tier, as §14.3 sets parity in float64 and
-float32 as a secondary check (decision of the maintainer, 1 December 2026): its maps have a mean
-of about 20 against a standard deviation of 0.24, and float32 rounding in the standardisation
-leaves about 8.8e-6 on the standardised mean, above the float32 atol of 1e-6, and one S3 of its
-angular reduction just outside the float32 tolerance. The tests parametrise ``dtype`` themselves,
-which ``tests/conftest.py`` then leaves as it is, as ``tests/parity/test_operator_healpix.py``
-does for its float64 masks.
+``turbulence`` is compared in float64 only, in every tier, as transfer document, Part II, §14.3 sets
+parity in float64 and float32 as a secondary check (decision of the maintainer, 1 December 2026):
+its maps have a mean of about 20 against a standard deviation of 0.24, and float32 rounding in the
+standardisation leaves about 8.8e-6 on the standardised mean, above the float32 atol of 1e-6, and
+one S3 of its angular reduction just outside the float32 tolerance. The tests parametrise ``dtype``
+themselves, which ``tests/conftest.py`` then leaves as it is, as
+``tests/parity/test_operator_healpix.py`` does for its float64 masks.
 
 The configurations are named here rather than read from the manifest at collection, so that
 before the fixture exists each test fails on ``load_fixture``'s message, which says to ask a
@@ -74,10 +75,10 @@ REDUCED = {
     "iso_scale": ("S3", "S4"),
     "iso_angular_scale": ("S3", "S4"),
 }
-# Tiers (Part I, §5.4): every configuration in the fast tier, in float64; seeded in float32 too.
+# Tiers (reference, §5.4): every configuration in the fast tier, in float64; seeded in float32 too.
 MARKS = {"seeded": (pytest.mark.dtype,)}
 FLOAT64_ONLY = ("turbulence",)
-"""Compared in float64 only, in every tier (module docstring; Part II, §14.3)."""
+"""Compared in float64 only, in every tier (module docstring; transfer document, Part II, §14.3)."""
 DTYPES = ("float32", "float64")
 
 

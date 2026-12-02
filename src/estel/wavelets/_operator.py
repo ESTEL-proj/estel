@@ -1,9 +1,9 @@
 """``WaveletOperator``: the only way to the wavelets and to the levels of the pyramid
-(Part I, §2.3; Part II, §12.5; task T2.10).
+(reference, §2.3; transfer document, Part II, §12.5; task T2.10).
 
 Internal: ESTEL computes scattering statistics, and STL's ``data.get_wavelet_op()`` has no
-public counterpart (Part IV, §22, "Wavelet operator, internal"). ``STOperator``, its plan and
-its loop go through this module for everything that depends on the wavelets and on the
+public counterpart (transfer document, Part IV, §22, "Wavelet operator, internal"). ``STOperator``,
+its plan and its loop go through this module for everything that depends on the wavelets and on the
 geometry: level by level, the convolution by the wavelets, the downsampling, the level of each
 scale and the shape of each level, the border rule (maths.md M-BORDER), the mask rules (M-MASK,
 M-DOWN-MASK), and the defaults of J and L (M-DEF, M-DEF-1D). They see scales, levels, maps and
@@ -13,9 +13,9 @@ Like ``STOperator``, the wavelet operator is a static part plus arrays, applied 
 functions:
 
 * :class:`WaveletPlanSingleDomain`, the static part, held by the ``STPlan``: built once, in NumPy
-  float64, never traced (tag N of Part II, §12); immutable and hashable. It holds the level at which
-  each scale is computed, the levels and their shapes, how the low-pass filter is realised, the
-  masks and reweighting maps of the data (``estel.data._masks``), and the rules of borders and
+  float64, never traced (tag N of reference, §9.4); immutable and hashable. It holds the level at
+  which each scale is computed, the levels and their shapes, how the low-pass filter is realised,
+  the masks and reweighting maps of the data (``estel.data._masks``), and the rules of borders and
   masks.
 * :class:`WaveletFilters`, the arrays, held by the ``STFilters``: the wavelet bank, or the tables
   of the level, the smoothing kernel, or the tables of the decimation, and the maps of each
@@ -26,7 +26,7 @@ functions:
   :meth:`WaveletOperatorSingleDomain.mean_weights` gives the plan the weights of its means, and
   on a tensor product ``WaveletOperatorTensorProd.block_crop`` the crop of each block.
 
-The plans and the filters follow the tree of geometries (Part I, §2.3.1). :class:`WaveletPlan`,
+The plans and the filters follow the tree of geometries (reference, §2.3.1). :class:`WaveletPlan`,
 abstract, is the root of the plans: :class:`WaveletPlanSingleDomain`, abstract, with its leaves
 :class:`WaveletPlanCartesian` and ``_operator_healpix.WaveletPlanHealpix``, and
 ``_operator_tensor_prod.WaveletPlanTensorProd``, which holds the plans of its blocks.
@@ -42,14 +42,14 @@ The code proper to each geometry stays in the hooks of its ``Data`` subclass and
 functions that build its tables. Only this module calls the hooks of filtering and
 downsampling, ``_conv(x, tables, level)``, ``_downsample(x, weights, level)`` and
 ``_crop_weights(level, border)``, and only this module reads the banks of ``estel.wavelets``
-and the mask builders of ``estel.data``: CI checks it (Part I, §2.4). A tensor product composes the
-plans and arrays of its blocks in ``_operator_tensor_prod.py``, whose operator calls the hooks of
-``DataTensorProd`` block by block. The low-pass filter is described here and applied with its first
-user, the tensor products (task T3.2).
+and the mask builders of ``estel.data``: CI checks it (reference, §2.4). A tensor product composes
+the plans and arrays of its blocks in ``_operator_tensor_prod.py``, whose operator calls the hooks
+of ``DataTensorProd`` block by block. The low-pass filter is described here and applied with its
+first user, the tensor products (task T3.2).
 
-**Scales and levels** (maths.md M-NOT; Part III, §19.12, point 5): a scale ``j`` indexes a
-wavelet, a level ``d`` a resolution, the data downsampled ``d`` times. The plan holds the level
-at which each scale is computed, :attr:`WaveletPlanSingleDomain.scale_levels`, and everything
+**Scales and levels** (maths.md M-NOT; transfer document, Part III, §19.12, point 5): a scale ``j``
+indexes a wavelet, a level ``d`` a resolution, the data downsampled ``d`` times. The plan holds the
+level at which each scale is computed, :attr:`WaveletPlanSingleDomain.scale_levels`, and everything
 else reads it there: in 1.0.0 scale ``j`` is computed at level d = j (STL's ``j_to_dg``), and
 :func:`build_wavelet_plan_single_domain` is the one place that says so.
 """
@@ -174,7 +174,7 @@ class MeanWeights:
     """The static weights of one mean (maths.md M-MEAN, M-BORDER, M-MASK).
 
     The mean of an array ``a`` at ``level`` is ``sum(weights · a) / denominator`` over the
-    spatial axes (Part I, §3.1.1), which is STL's ``maskmean`` of the cropped array.
+    spatial axes (reference, §3.1.1), which is STL's ``maskmean`` of the cropped array.
     """
 
     level: int
@@ -198,8 +198,8 @@ class MeanWeights:
 
     @property
     def kind(self) -> WindowKind:
-        """The kind of the window (maths_step2.md M-WIN; Part III, §19.12, point 1):
-        ``"full"``, every pixel of the level; ``"slice"``, a rectangle; ``"weights"``, a 0/1
+        """The kind of the window (maths_step2.md M-WIN; transfer document, Part III, §19.12, point
+        1): ``"full"``, every pixel of the level; ``"slice"``, a rectangle; ``"weights"``, a 0/1
         map."""
         if self.box is None:
             return "weights"
@@ -212,10 +212,11 @@ class MeanWeights:
 
 def _refuse_abstract(cls: type, family: str) -> None:
     """Raise when ``cls`` is one of the abstract classes of the wavelets: those that set
-    ``_abstract`` in their own body (Part I, §2.3.1)."""
+    ``_abstract`` in their own body (reference, §2.3.1)."""
     if cls.__dict__.get("_abstract", False):
         raise TypeError(
-            f"{cls.__name__} is an abstract class of the {family} (Part I, §2.3.1) and cannot be "
+            f"{cls.__name__} is an abstract class of the {family} (reference, §2.3.1) and cannot "
+            "be "
             "built: build an operator, estel.STOperator(data, ...) or "
             "estel.STOperatorTensorProd(data, ...), which builds those of the geometry of its "
             "data."
@@ -224,7 +225,7 @@ def _refuse_abstract(cls: type, family: str) -> None:
 
 class WaveletPlan(ABC):
     """The static part of a wavelet operator, of any geometry, held by the ``STPlan``
-    (Part I, §2.3.1): abstract, the root of the wavelet plans. Its children are
+    (reference, §2.3.1): abstract, the root of the wavelet plans. Its children are
     :class:`WaveletPlanSingleDomain`, abstract, and ``_operator_tensor_prod.WaveletPlanTensorProd``,
     which holds the plans of its blocks. Every plan is NumPy only, frozen and hashable; two
     plans are equal, and hash equal, when they are of one class and their ``_key`` are."""
@@ -253,8 +254,8 @@ class WaveletPlan(ABC):
 @dataclass(frozen=True, eq=False)
 class WaveletPlanSingleDomain(WaveletPlan):
     """The static part of a wavelet operator of single-domain data, held by the ``STPlan``
-    (Part II, §12.6; Part I, §2.3.1): abstract, the fields and the rules shared by every
-    single-domain plan, the low-pass filter included (LF6). Its leaves are
+    (transfer document, Part II, §12.6; reference, §2.3.1): abstract, the fields and the rules
+    shared by every single-domain plan, the low-pass filter included (LF6). Its leaves are
     :class:`WaveletPlanCartesian`, for 1D and 2D data, and
     ``_operator_healpix.WaveletPlanHealpix``.
 
@@ -416,7 +417,7 @@ class WaveletPlanSingleDomain(WaveletPlan):
 @dataclass(frozen=True, eq=False)
 class WaveletPlanCartesian(WaveletPlanSingleDomain):
     """The static part of the wavelet operator of 1D and 2D data, and of the Cartesian blocks
-    of a tensor product (Part I, §2.3.1): a :class:`WaveletPlanSingleDomain` with the
+    of a tensor product (reference, §2.3.1): a :class:`WaveletPlanSingleDomain` with the
     bump-steerable bank, the border rule of a regular grid and its filters,
     :class:`WaveletFiltersCartesian`. Built by :func:`build_wavelet_plan_single_domain`."""
 
@@ -465,10 +466,10 @@ def build_wavelet_plan_with_tables_single_domain(
 
     By default J = ⌊log₂ min N⌋ - 2, and L = 4 in 2D, 1 in 1D (M-DEF, M-DEF-1D). Raises when J
     is not an integer ≥ 1 or the sizes are not divisible by 2^(J-1) (M-DATA-2D, OP-8), and when
-    L is not an integer ≥ 1, as STL accepts (Part II, §12.5); :meth:`WaveletPlanSingleDomain.bank`
-    checks L against the bank of the geometry. ``kernel_size`` is K; ``None`` (the default)
-    means K of the geometry, ``KERNEL_SIZE_CARTESIAN`` for 1D and 2D data and
-    ``KERNEL_SIZE_HEALPIX`` for ``DataHealpix``, 5 for both.
+    L is not an integer ≥ 1, as STL accepts (transfer document, Part II, §12.5);
+    :meth:`WaveletPlanSingleDomain.bank` checks L against the bank of the geometry. ``kernel_size``
+    is K; ``None`` (the default) means K of the geometry, ``KERNEL_SIZE_CARTESIAN`` for 1D and 2D
+    data and ``KERNEL_SIZE_HEALPIX`` for ``DataHealpix``, 5 for both.
 
     ``None`` (the default) means the wavelet of the geometry: ``"bump_steerable"`` for 1D
     and 2D data (M-WAV-2D, M-WAV-1D), ``"healpix"`` for ``DataHealpix`` (M-WAV-HEALPIX). Each
@@ -602,9 +603,9 @@ def _wavelet_plan_cartesian(
 
 class WaveletFilters(ABC):
     """The arrays of a wavelet operator of one single-domain geometry, held by the ``STFilters``
-    (Part II, §12.6; Part I, §2.3.1): abstract, the root of the wavelet filters,
-    :class:`WaveletFiltersCartesian` and ``_operator_healpix.WaveletFiltersHealpix``; a tensor
-    product holds a tuple of them, one per block. The operators read them only through the
+    (transfer document, Part II, §12.6; reference, §2.3.1): abstract, the root of the wavelet
+    filters, :class:`WaveletFiltersCartesian` and ``_operator_healpix.WaveletFiltersHealpix``; a
+    tensor product holds a tuple of them, one per block. The operators read them only through the
     hooks below, and the maps of each downsampling step. Each leaf is a frozen dataclass, a
     pytree whose leaves are its arrays (:func:`_register_filters`)."""
 
@@ -641,9 +642,9 @@ class WaveletFilters(ABC):
 @dataclass(frozen=True, eq=False)
 class WaveletFiltersCartesian(WaveletFilters):
     """The arrays of the wavelet operator of 1D and 2D data, and of the Cartesian blocks of a
-    tensor product, held by the ``STFilters`` (Part II, §12.6): backend arrays in the operator's
-    dtype, built once by :func:`build_wavelet_filters_cartesian`. A pytree whose leaves are its
-    arrays, in the order of its fields (:func:`_register_filters`)."""
+    tensor product, held by the ``STFilters`` (transfer document, Part II, §12.6): backend arrays in
+    the operator's dtype, built once by :func:`build_wavelet_filters_cartesian`. A pytree whose
+    leaves are its arrays, in the order of its fields (:func:`_register_filters`)."""
 
     kernels: Any
     """The tables of ``_conv``: for Cartesian data the complex wavelet bank, ``(L, *kernel)``, the
@@ -696,7 +697,7 @@ def build_wavelet_filters_cartesian(
     plan: WaveletPlanCartesian, backend_name: str, dtype: FloatDType, device: Any
 ) -> WaveletFiltersCartesian:
     """The arrays of ``plan`` on the backend ``backend_name``, cast once to ``dtype`` on
-    ``device`` (Part I, §3.1, rules 4 and 7)."""
+    ``device`` (reference, §3.1, rules 4 and 7)."""
     backend = _registry.backend_named(backend_name)
     field_down, modulus_down = downsample_maps_of(plan, backend_name, dtype, device)
     return WaveletFiltersCartesian(
@@ -742,9 +743,9 @@ def downsample_maps_of(
 
 
 class WaveletOperator(ABC):
-    """The wavelets of any geometry, level by level, bound to data: internal (Part II, §12.5;
-    Part I, §2.3.1). Abstract, the root of the wavelet operators, and the only way to the
-    wavelets and to the levels of the pyramid (Part I, §2.3). Its children are
+    """The wavelets of any geometry, level by level, bound to data: internal (transfer document,
+    Part II, §12.5; reference, §2.3.1). Abstract, the root of the wavelet operators, and the only
+    way to the wavelets and to the levels of the pyramid (reference, §2.3). Its children are
     :class:`WaveletOperatorSingleDomain`, for 1D, 2D and HEALPix data, and
     ``_operator_tensor_prod.WaveletOperatorTensorProd``, which composes the operators of its
     blocks, with multi-index levels.
@@ -826,8 +827,8 @@ class WaveletOperator(ABC):
 
 
 class WaveletOperatorSingleDomain(WaveletOperator):
-    """The wavelets of 1D, 2D and HEALPix data, level by level: internal (Part II, §12.5), a
-    :class:`WaveletOperator`.
+    """The wavelets of 1D, 2D and HEALPix data, level by level: internal (transfer document, Part
+    II, §12.5), a :class:`WaveletOperator`.
 
     ``WaveletOperatorSingleDomain(data, J, L)`` builds the static part and, on the backend of
     ``data`` in the default dtype, the arrays. ``STOperator`` holds the two apart, in its plan and
@@ -1005,8 +1006,8 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         convolution), real or complex; the result is ``(Nb, L, Nc, *O, *spatial)``: the
         orientation of this convolution right after the batch axis, for the first and the
         second layer alike, so that the second-layer maps of one band orientation form a
-        matrix without a copy (Part III, §19.12, point 2; maths_step2.md M-GRAM). Calls the
-        hook ``_conv`` with the tables and the level of the scale. Pure: nothing is
+        matrix without a copy (transfer document, Part III, §19.12, point 2; maths_step2.md M-GRAM).
+        Calls the hook ``_conv`` with the tables and the level of the scale. Pure: nothing is
         modified, nothing depends on array values.
         """
         plan, filters = self._plan, self._arrays("apply")
