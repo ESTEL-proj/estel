@@ -13,7 +13,11 @@ from .conftest import REPO, run_tool, write
 
 NOTES = "Reference counters: statistics 1, synthesis 0\n\nThe first release.\n"
 ENTRY = f"## ESTEL 1.0.0 (2026-12-15)\n\n{NOTES}"
-OLDER = "\n## ESTEL 0.9.0 (2026-06-01)\n\nNo counters line.\n\n```\n## in a fence\n```\n"
+OLDER = (
+    "\n## ESTEL 0.9.0 (2026-06-01)\n\nReference counters: statistics 0, synthesis 0\n\n"
+    "```\n## in a fence\n```\n"
+)
+NO_LINE = ENTRY.replace("Reference counters: statistics 1, synthesis 0\n", "")
 
 
 def repo(root: Path, entries: str | None) -> Path:
@@ -54,6 +58,7 @@ def test_heading_is_the_towncrier_title() -> None:
         pytest.param(
             ENTRY.replace("statistics 1,", "statistics 1;"), 1, "not a counters line", id="form"
         ),
+        pytest.param(NO_LINE, 1, "1.0.0 has no counters line (towncrier", id="no-line"),
         pytest.param(ENTRY + ENTRY, 1, "a second entry of 1.0.0", id="twice"),
         pytest.param(
             ENTRY.replace("ESTEL 1.0.0 (2026-12-15)", "[1.0.0] - 2026-12-15"),
@@ -92,7 +97,6 @@ def test_release_writes_the_notes(tmp_path: Path, capsys: pytest.CaptureFixture[
             "synthesis 0`, but src/estel/_reference.py has STATISTICS_REFERENCE = 1",
             id="mismatch",
         ),
-        pytest.param(OLDER.replace("0.9.0", "1.0.0"), "has no counters line", id="no-line"),
     ],
 )
 def test_release_fails_before_publishing(

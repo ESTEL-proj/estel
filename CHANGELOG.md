@@ -17,8 +17,9 @@ The notes, in Markdown, with headings of level 3 (`###`) and below.
 ```
 
 The GitHub Release takes everything below the heading, up to the next entry. `make check` runs
-`tools/check_changelog.py`, which checks the form of every entry, never its counters: a later bump
-of a counter leaves the released entries as they are. On a tag `v<version>`, the release workflow
+`tools/check_changelog.py`, which checks the form of every entry, its counters line included
+(`towncrier build` does not write it), but never compares the counters with
+`src/estel/_reference.py`: a later bump of a counter leaves the released entries as they are. On a tag `v<version>`, the release workflow
 checks that the entry exists with the counters of `src/estel/_reference.py`, before anything is
 published; the release PR can run the same check by hand,
 `python tools/check_changelog.py --release <version>`. This header has no level-2 heading; the

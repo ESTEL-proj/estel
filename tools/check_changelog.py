@@ -22,8 +22,9 @@ file. Lines inside fenced code blocks are neither headings nor counters lines.
     python tools/check_changelog.py --release 1.0.0rc1 --lenient       # on a rehearsal by hand
 
 **Check mode** checks the form only: every level-2 heading is an entry heading with a valid
-date; no version has two entries; every counters line (a line starting ``Reference counters:``)
-is well formed, one per entry at most. It never compares the counters with
+date; no version has two entries; every entry has exactly one counters line (a line starting
+``Reference counters:``), well formed, since ``towncrier build`` does not write it. It never
+compares the counters with
 ``src/estel/_reference.py``: a pull request that bumps a counter after a release leaves the
 released entry as it is. A missing ``CHANGELOG.md`` passes, saying so.
 
@@ -72,7 +73,7 @@ class Entry:
     heading: str
     line: int  # the line number of its heading
     text: str  # its lines after the heading, without the blank lines at either end
-    counters: dict[str, int] | None  # by name in src/estel/_reference.py; None without a line
+    counters: dict[str, int] | None  # by name in _reference.py; None without a valid line
 
 
 @dataclass
@@ -159,7 +160,14 @@ def parse(text: str) -> tuple[list[Entry], list[str]]:
                 )
             elif counters is None:
                 counters = {name: int(values[word]) for word, name in COUNTERS.items()}
-        if len(found) > 1:
+        if not found:
+            errors.append(
+                f"{CHANGELOG}:{start + 1}: the entry of {version} has no counters line "
+                "(towncrier does not write it). Add the line `Reference counters: statistics <n>, "
+                f"synthesis <m>` below its heading, with the values of {COUNTERS_FILE} that "
+                f"{version} ships."
+            )
+        elif len(found) > 1:
             errors.append(
                 f"{CHANGELOG}:{start + 1}: the entry of {version} has {len(found)} counters lines "
                 f"(lines {', '.join(str(i + 1) for i in found)}). Keep one, with the values the "
@@ -187,9 +195,7 @@ def counters_problem(entry: Entry | None, version: str, reference: dict[str, int
             "text of the release notes."
         )
     where = f"{CHANGELOG}:{entry.line}"
-    if entry.counters is None:
-        return f"{where}: the entry of {version} has no counters line. Add `{line}` below it."
-    if entry.counters != reference:
+    if entry.counters is not None and entry.counters != reference:  # None: an error of form
         values = ", ".join(f"{name} = {reference[name]}" for name in COUNTERS.values())
         return (
             f"{where}: the entry of {version} says `{counters_line(entry.counters)}`, but "
