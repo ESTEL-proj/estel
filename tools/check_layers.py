@@ -1,4 +1,4 @@
-"""AST checks of the code rules of Part I, §2.4 that import-linter cannot express.
+"""AST checks of the code rules of the reference, §2.4 that import-linter cannot express.
 
 Everywhere in ``src/estel/``:
 
@@ -94,43 +94,43 @@ GEOMETRY_HOOKS = (
 
 CLASS_NAME = (
     "compares a class name as a string (`{expr}`). This breaks on subclasses. Use "
-    "`isinstance(x, Cls)`, or better a capability the object declares (Part I, §2.4)."
+    "`isinstance(x, Cls)`, or better a capability the object declares (reference, §2.4)."
 )
 CLASS_ASSIGN = (
     "assigns to `__class__`, so neither readers nor tools know what the object is. Compose "
-    "instead: build an object of the right class that holds the parts (Part I, §2.4)."
+    "instead: build an object of the right class that holds the parts (reference, §2.4)."
 )
 SUBSCRIPT_ASSIGN = (
     "writes into an array in place (`{expr}[...] = ...`), which JAX forbids and which breaks "
     "second-order differentiation. Compute the values, collect them in a list and `stack` "
-    "them, or place them with the out-of-place primitive `scatter_to_grid` (Part I, §3.1.1). "
+    "them, or place them with the out-of-place primitive `scatter_to_grid` (reference, §3.1.1). "
     "For a dict or a list, build it with a literal or a comprehension."
 )
 SUBSCRIPT_AUGASSIGN = (
     "updates an array in place (`{expr}[...] {op}= ...`). Compute a new array instead "
-    "(`y = x {op} ...`), or collect the values in a list and `stack` them (Part I, §3.1.1)."
+    "(`y = x {op} ...`), or collect the values in a list and `stack` them (reference, §3.1.1)."
 )
 OUT_KEYWORD = (
     "passes `out=` to `{expr}`, which writes into an existing array. Drop `out=` and use the "
-    "returned value (Part I, §3.1, rule 1)."
+    "returned value (reference, §3.1, rule 1)."
 )
 INPLACE_METHOD = (
     "calls `.{name}()`, an in-place method. Call the out-of-place L0 primitive and use the "
-    "value it returns (Part I, §3.1, rule 1)."
+    "value it returns (reference, §3.1, rule 1)."
 )
 CONTRACTION_OPERATOR = (
     "uses `@`, a contraction that runs at a reduced precision on accelerators with JAX. Call "
     "the L0 primitive `backend.matmul(a, b)` for arrays of a backend, `np.matmul(a, b)` for NumPy "
-    "arrays (finding P5-06; Part II, §12.3)."
+    "arrays (finding P5-06; reference, §2.4)."
 )
 CONTRACTION_CALL = (
     "uses `{expr}`, a contraction outside the L0 primitive `matmul`, which runs it at full "
     "precision. Write it as `backend.matmul(a, b)` (moving or reshaping axes first), or use "
-    "NumPy (`np.{name}`) in a plan builder (finding P5-06; Part II, §12.3)."
+    "NumPy (`np.{name}`) in a plan builder (finding P5-06; reference, §2.4)."
 )
 CONTRACTION_IMPORT = (
     "imports `{name}` from `{module}`, a contraction outside the L0 primitive `matmul`. Call "
-    "`backend.matmul(a, b)`, or `np.{name}` in a plan builder (finding P5-06; Part II, §12.3)."
+    "`backend.matmul(a, b)`, or `np.{name}` in a plan builder (finding P5-06; reference, §2.4)."
 )
 GEOMETRY_HOOK = (
     "uses the geometry hook `{name}` outside estel.wavelets and estel.data. Only the wavelet "
@@ -139,11 +139,11 @@ GEOMETRY_HOOK = (
     "in `estel.wavelets._operator_tensor_prod`: `apply`, `downsample`, `lowpass`, "
     "`mean_weights` on single-domain data, `block_crop` on a tensor product), and add what is "
     "missing to the operator of that geometry, or to their root, `WaveletOperator`, when every "
-    "geometry has it (Part I, §2.3, §2.4)."
+    "geometry has it (reference, §2.3, §2.4)."
 )
 INPLACE_KEYWORD = (
     "passes `inplace={value}` to `{expr}`. Remove it and use the returned value: data objects "
-    "are never modified, operations return new ones (`with_array`) (Part I, §3.1.1)."
+    "are never modified, operations return new ones (`with_array`) (reference, §3.1.1)."
 )
 
 
@@ -394,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check_layers: {violation}", file=sys.stderr)
     if violations:
         print(
-            f"check_layers: {len(violations)} violation(s) of Part I, §2.4. The checks are "
+            f"check_layers: {len(violations)} violation(s) of the reference, §2.4. The checks are "
             "syntactic and have no escape hatch: rewrite the code as each message says.",
             file=sys.stderr,
         )

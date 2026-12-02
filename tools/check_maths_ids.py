@@ -1,4 +1,4 @@
-"""Check the mapping between docs/maths.md, the oracle estel._spec and the tests (Part I, §4.1).
+"""Check the mapping between docs/maths.md, the oracle estel._spec and the tests (reference, §4.1).
 
 * **Definitions.** An ID (``M-...``) is defined by a heading of ``docs/maths.md``
   (``#### M-S1``, ``### 1.4 Masks of the scattering layers — M-MASK``). Each ID is defined
@@ -13,7 +13,9 @@
 
 **Without an oracle by decision.** ``SECTIONS_WITHOUT_ORACLE`` lists the sections of
 ``docs/maths.md`` that have no oracle, each with the decision that says so: section 5, the
-syntheses (Part IV, §22, row of 21 November 2026, "No oracle for the syntheses"; task T6.1).
+syntheses (transfer document, Part IV, §22, row of 21 November 2026, "No oracle for the
+syntheses"; task T6.1): the decision stays in the archived log, and the reference, §5.1, cites
+it there.
 Each of their IDs needs at least one test; a ``_spec`` function that cites one is an error, and
 so is an entry whose section defines no ID.
 
@@ -45,7 +47,9 @@ NOT_YET_IMPLEMENTED_SECTIONS: dict[str, str] = {}
 # Sections without an oracle by decision, with the decision: their IDs need a test and no
 # _spec function.
 SECTIONS_WITHOUT_ORACLE = {
-    "5": 'Part IV, §22, row of 21 November 2026, "No oracle for the syntheses"',  # syntheses
+    "5": (  # syntheses
+        'transfer document, Part IV, §22, row of 21 November 2026, "No oracle for the syntheses"'
+    ),
 }
 NOT_YET_IMPLEMENTED_IDS: dict[str, str] = {}
 SECTION_RE = re.compile(r"^##\s+(\d+)\.")

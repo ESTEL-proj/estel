@@ -110,9 +110,10 @@ mirrors-fix:
 maths-ids:
 	$(RUN) python tools/check_maths_ids.py
 
-# Public names retired by a renaming task stay out of the specification, AGENTS.md and the
-# docstrings of public names (Part IV, §22.5, R-A12); the list is in the tool. And the rule of names
-# of Part I, §2.4.1, through the table tools/renamed_names.toml (phase P7, T7.2), strict since
+# Public names retired by a renaming task stay out of the specification (docs/reference/, the
+# archived docs/transfer/, docs/maths.md), AGENTS.md and the docstrings of public names (transfer
+# document, Part IV, §22, row R-A12); the list is in the tool. And the rule of names of the
+# reference, §2.4.1, through the table tools/renamed_names.toml (phase P7, T7.2), strict since
 # T7.12: a name that breaks it fails, as a row not done and the old name of a row done.
 retired-names:
 	$(RUN) python tools/check_retired_names.py
@@ -123,7 +124,8 @@ docstrings:
 	$(RUN) python tools/check_docstrings.py
 
 # Every identifier of the lists of the specification that is cited (OP-n, LFn, Wn, Qn, Fn, Tn.m,
-# R-…, Gn) has a row in its list or in the decision log, Part IV, §22 (issue #107).
+# R-…, Gn) has a row in its list (the risks: reference, §11) or in a decision log: the archived one
+# (transfer document, Part IV, §22), the reference's or the register's (issue #107).
 identifiers:
 	$(RUN) python tools/check_identifiers.py
 
