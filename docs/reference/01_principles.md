@@ -4,28 +4,41 @@
 
 ## 1. Principles
 
-<!-- U: from Part I §1 -->
-
 ### 1.1 Purpose and scope
 
-<!-- E: from Part I §1.1; edit: "Real-space wavelets only" loses its sentence on the Fourier-space implementation that was not carried over (to Appendix B.3) -->
+- **What ESTEL does.** It computes scattering-transform statistics and provides simple built-in syntheses. Each synthesis function links to a tuning guide (§8.4), from W4 (step 2b). Deeper customisation happens in the user's own code, through the public API, never by changing library defaults.
+- **What ESTEL does not do.** Component separation, inverse problems and other applications live in separate repositories that depend on ESTEL (review rule A8: respect the library boundary). ESTEL gives them what they need — in particular statistics differentiable to second order (§3.2) — as a stable public API.
+- **Real-space wavelets only.** ESTEL uses wavelet kernels in pixel space. Fourier transforms over pixels appear in three places only: the 2D spectrum estimators (`spectra/`, and their oracle `_spec/spectra.py`); the Nyquist prefilter of 2D syntheses (`data/_cartesian.py`, called from `synthesis/_api.py`); and the construction of the 1D and 2D kernels, in NumPy, once, when an operator is built (`wavelets/_banks_cartesian.py`, and in the oracle `_spec/cartesian.py`). The `angular_fourier` reduction is a discrete Fourier transform over orientations, not over pixels.
 
 ### 1.2 A library maintained by agents
 
-<!-- U: from Part I §1.2 -->
+- Changes are written mostly by AI coding agents, and merged without human review when every check passes (§7.3).
+- The skeleton — public interface, class structure, scattering loop — is fixed in the repository. It changes only through a human-approved major version.
+- Humans step in where judgement is needed: major versions, reference values, mathematics, policy files, benchmark thresholds.
 
 ### 1.3 Two-step development
 
-<!-- R: from Part I §1.3; rewrite: step 1 as done (1.0.0: every value checked, references signed off), with no rule stated against the predecessor and no parity (Appendix B.4); steps 2a, 2b and 3 as in the current last bullet, pointing to §10.2 for the detail and to golden rule 11 for the step discipline after 1.0.0 -->
+- **Step 1 ends with ESTEL 1.0.0.** Every value of 1.0.0 is checked, and its reference values are generated and signed off by humans, with `STATISTICS_REFERENCE = 1`. How they were checked is in [Appendix B.4](appendix_b_provenance.md#b4-the-parity-report).
+- **What comes after 1.0.0 is documented before it starts** ([§10](10_later_developments.md#10-later-developments)), and the interfaces it needs are reserved in 1.0.0 ([§9.2](09_version_1.md#92-interfaces-reserved-for-later-steps)).
+- **Step 2 has two parts, then step 3.** Step 2a corrects and stabilises the mathematics, with a benchmark properly developed; step 2b brings the advanced optimisations and the Rust engine, and ends with ESTEL 2.0.0. Each entry ships, as the new behaviour, in the next 1.x release once it is done, and each release drops the previous defaults at once (§7.1). Step 3 holds the long-term developments. [§10.2](10_later_developments.md#102-steps-2a-2b-and-3) gives the detail.
+- **Step discipline.** After 1.0.0, a new capability enters ESTEL only through its card in the register of later features, [`docs/register/`](../register/README.md) ([§10.1](10_later_developments.md#101-the-register-of-later-features)), and ships as the new behaviour once done (`AGENTS.md`, golden rule 11).
 
 ### 1.4 Design for what comes next
 
-<!-- E: from Part I §1.4; edit: "created in 1.0.0" in the present tense (the interfaces of §9.2 exist); the rest unchanged -->
+- Every interface a planned feature will need exists in 1.0.0, minimal and tested, even when its only implementation is trivial — for example the `_global_sum` hook, which does nothing without MPI ([§9.2](09_version_1.md#92-interfaces-reserved-for-later-steps)).
+- Storage, backend and engine choices stay invisible to users: changing them never changes a public signature.
+- A reserved interface that turns out unnecessary is removed in a major version, not left to decay.
 
 ### 1.5 Licensing
 
-<!-- E: from Part I §1.5; edit: the bullet "Code ported from STL" moves to Appendix B.2, leaving one line here (ported code is released under Apache-2.0 within ESTEL; Appendix B.2); the licence of the Rust code is settled when it enters ESTEL (§10.4); the other bullets unchanged -->
+- **ESTEL is released under Apache-2.0.** It is permissive, like JAX, optax and healpix-analyse, and adds an explicit patent grant: each contributor licenses the patents their contribution needs, and anyone who sues claiming ESTEL infringes a patent loses that licence. The repository holds `LICENSE` and `NOTICE`; `pyproject.toml` declares `license = "Apache-2.0"` and `license-files = ["LICENSE", "NOTICE"]`. Funding contracts are checked for any licence they require.
+- **Ported code.** Code that ESTEL ports is released under Apache-2.0 within ESTEL ([Appendix B.2](appendix_b_provenance.md#b2-code-ported-and-its-licence)). The licence of the Rust code reused in step 2 is settled when that code enters ESTEL ([§10.4](10_later_developments.md#104-the-rust-engine)).
+- **Dependencies stay permissive.** Runtime dependencies are MIT, BSD or Apache-2.0, as all of them are today. GPL code is never imported by the package nor ported into it: healpy (GPL-2) remains a test-only cross-check of the oracle, and the JAX backend does not use jax-healpy (GPL-3).
+- **Rust wheels (step 2).** `estel-rust` wheels statically link their Rust crates, and so redistribute them: `cargo-deny` in CI rejects copyleft crates, `cargo-about` generates the third-party notices shipped in each wheel, and no GPL compiled library (FFTW, ducc0) is linked. Dual MIT OR Apache-2.0, the Rust convention, stays an option if the crates are published on crates.io.
+- **Contributions** are accepted under Apache-2.0 with a DCO sign-off checked in CI, so that the origin of every change stays traceable. The check is set up before pull requests are opened to anyone but the administrators, at the latest at the end of step 2 (card W8; transfer document, Part IV, §22, P0-01).
 
 ### 1.6 Supported versions and dependencies
 
-<!-- E: from Part I §1.6; edit: the porting rule stays, its first case (healpix-analyse, Part II §9.3) is cited as Appendix B.2; "used to prove parity" becomes "used to cross-check a port" -->
+- **Minimum versions**, confirmed on 12 November 2026: Python 3.11, NumPy 2.0, PyTorch 2.6 and array-api-compat 1.11; JAX 0.5 for the experimental backend, as an optional extra (`estel[jax]`), and optax 0.2.4 in step 2. All were released in 2025 or earlier, so the 2025 versions of the scientific Python stack are supported.
+- **Ranges and a lock file.** `pyproject.toml` declares minimum versions, with an upper bound only for dependencies that often break their API (for example `torch>=2.6,<3`). A lock file pins exact versions for CI and for generating reference values. Updating it is a PR like any other, and must leave reference values unchanged.
+- **As few dependencies as possible, and none on young research code.** What ESTEL needs from small research packages is ported into ESTEL, with attribution, rather than imported. Such packages may only appear as pinned, test-only dependencies, used to cross-check a port. healpix-analyse is the first case ([Appendix B.2](appendix_b_provenance.md#b2-code-ported-and-its-licence)).
