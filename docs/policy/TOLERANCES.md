@@ -2,7 +2,7 @@
 
 <!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
 
-The calibration of the tolerances of `tests/tolerances.toml` (Part I, §5.2; task T8.1): "run every backend, device and dtype on every reference input; take the largest error observed; multiply it by 10; record the hardware and the date". `tests/tolerances.toml` holds the values; this file says how they were obtained, from which measurements, on which machine.
+The calibration of the tolerances of `tests/tolerances.toml` (reference, §5.2; task T8.1): "run every backend, device and dtype on every reference input; take the largest error observed; multiply it by 10; record the hardware and the date". `tests/tolerances.toml` holds the values; this file says how they were obtained, from which measurements, on which machine.
 
 ## The rule
 
@@ -106,7 +106,7 @@ The rule applied to the larger of the two machines' largest shares, per row and 
 
 ### The case `statistics_default_2d`, 1 December 2026
 
-The case of ESTEL's default path in 2D (T8.1, part A; Part IV, §22, rows of 30 November 2026, "The reference cases" and "The public data of the references") entered the references afterwards. It was measured on Apple silicon, on both backends, in both dtypes, by the rule above. Its `turbulence` configuration is compared in float64 only, as its parity test is (decision of the maintainer, 1 December 2026).
+The case of ESTEL's default path in 2D (T8.1, part A; transfer document, Part IV, §22, rows of 30 November 2026, "The reference cases" and "The public data of the references") entered the references afterwards. It was measured on Apple silicon, on both backends, in both dtypes, by the rule above. Its `turbulence` configuration is compared in float64 only, as its parity test is (decision of the maintainer, 1 December 2026).
 
 - **float64, `mean` and `vector`: share 2.91 of the values above.** The turbulence maps have a mean of about 20 against a standard deviation of 0.24. Standardisation removes the mean and amplifies float64 rounding by about 83 (2.2e-16 × 83 ≈ 2e-14). On the standardised mean, zero in theory, ESTEL gives −1.23e-14 on both backends and the oracle 2.3e-15. The same number is element 0 of the flat vectors. Every other float64 family stays within 0.1 of its values.
 - **float32 row: share 0.1029,** on `vector` (`seeded`, `self.vector[630]`, PyTorch), against 0.1 allowed by the rule.

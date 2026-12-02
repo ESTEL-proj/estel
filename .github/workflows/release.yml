@@ -1,4 +1,4 @@
-# Release (Part I, §7; task T8.2, #32): builds ESTEL's distributions, publishes them by Trusted
+# Release (reference, §7; task T8.2, #32): builds ESTEL's distributions, publishes them by Trusted
 # Publishing, and publishes their GitHub Release, whose text is the version's entry of
 # CHANGELOG.md. No token or secret is stored anywhere: PyPI and TestPyPI trust this workflow file,
 # in its GitHub environment, through a short-lived OpenID Connect token, and the GitHub Release is

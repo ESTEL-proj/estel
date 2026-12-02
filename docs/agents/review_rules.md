@@ -4,8 +4,8 @@
 
 Before opening a pull request, its author launches an independent reviewer, a fresh agent that applies
 these rules to the diff (`AGENTS.md`, golden rule 17); an AI review in CI is card W10 of the register.
-The review never blocks; every rule that can be checked mechanically is also a CI check (Part I, §2.4
-and §5.3 of `docs/transfer/part1.md`).
+The review never blocks; every rule that can be checked mechanically is also a CI check (reference, §2.4
+and §5.3).
 
 These rules are written for ESTEL. Their structure and many of their ideas come from the GRID4EARTH review
 rubric for healpix-geo and xdggs (github.com/GRID4EARTH/review-rules, commit `d38b775`); the IDs are kept so
@@ -24,27 +24,27 @@ Each finding names its rule ID and a severity:
   several functions. Do not add public API without a known user. Anything public is in `api/manifest.json`.
 - **A3. Match the shape of the existing API.** A new function follows the conventions of its neighbours:
   argument order and names, return types, module placement, shared parameter descriptions copied verbatim.
-- **A4. Terminology.** Follow the names of `docs/maths.md` and of the transfer specification. For HEALPix,
+- **A4. Terminology.** Follow the names of `docs/maths.md` and of the reference (`docs/reference/`). For HEALPix,
   use the healpix-geo vocabulary: `depth` (not `nside`), NESTED ordering, `cell_ids`.
 - **A6. One way to say it.** No redundant parameters, no aliases, no option that can be set both at
-  construction and at call time (Part I, §2.3).
+  construction and at call time (reference, §2.3).
 - **A7. Backwards compatibility follows the version rules.** Within a major version the public API does not
-  break (Part I, §7); experimental, reserved interfaces may change through a major version.
+  break (reference, §7); experimental, reserved interfaces may change through a major version.
 - **A8. Respect the library boundary.** ESTEL computes scattering statistics, spectra and simple syntheses.
   Applications (component separation, inverse problems) live downstream. Point to a separate package when
   something is out of scope.
 - **A9. Reuse before reimplementing.** If NumPy, the Array API, PyTorch or JAX already provide it, use it.
-  Do not add a direct dependency for something an existing one already gives (Part I, §1.6).
+  Do not add a direct dependency for something an existing one already gives (reference, §1.6).
 - **A10. Options are keyword-only.** Data comes first and positionally; everything else comes after `*`.
 - **A11. One dtype contract.** float32 by default, float64 on request, complex results as complex; dtypes are
-  fixed once, at construction, and never silently changed (Part I, §3.1, rule 7).
+  fixed once, at construction, and never silently changed (reference, §3.1, rule 7).
 
 ## B. Implementation
 
 - **B1. Validate once, at one layer.** Inputs are validated when a `Data` object or an operator is built, not
   again in every function. Validation errors say what to do next (X8).
 - **B3. No optimisation without measurement.** Caching, fused kernels, avoided allocations or reorganised
-  loops need a benchmark (Part I, §6.3). Suggest the simple version first.
+  loops need a benchmark (reference, §6.3). Suggest the simple version first.
 - **B4. No debug code.** No `print`, no `breakpoint`, no assertion used for debugging, no commented-out code
   "for later". Errors a user can trigger are exceptions with an actionable message.
 - **B5. Dependency hygiene.** Heavy or optional packages are imported lazily, with a clear `ImportError`
@@ -77,7 +77,7 @@ Each finding names its rule ID and a severity:
 - **C9. Expected errors are parametrised** next to the valid cases, with `pytest.raises(..., match=...)`.
 - **C10. Tolerances.** Default tolerances, or values from `tests/tolerances.toml` with a comment citing it;
   variables named `actual` and `expected`.
-- **C11. Tests are as short as possible** (Part I, §5.4; golden rule 13). A new test runs in under 1 second,
+- **C11. Tests are as short as possible** (reference, §5.4; golden rule 13). A new test runs in under 1 second,
   on the smallest data that exercises the behaviour (for example 16 x 16 or 32 x 32 pixels, J = 2 or 3); one
   that cannot is marked `slow`, with the reason in its docstring (`Slow: ...`). Large configurations,
   second-order gradients and a second dtype for tests of logic belong to the full tier; mark `dtype` only a
@@ -90,8 +90,8 @@ Each finding names its rule ID and a severity:
 
 - **D1. numpydoc, checked by a linter.** Do not spend review effort on docstring format; review content.
 - **D2. Reference pages list, guides explain.** Explanations go to the user guide; examples go to docstrings.
-- **D3. Precise terminology.** Use the terms of `docs/maths.md` and of the glossary of
-  `docs/transfer/appendices.md`.
+- **D3. Precise terminology.** Use the terms of `docs/maths.md` and of the glossary (reference, Appendix A,
+  `docs/reference/appendix_a_glossary.md`).
 - **D4. Claims match what is implemented.** Do not describe more than the code does.
 - **D5. Delete rather than defer.** No placeholder pages, outdated paragraphs or filler sentences.
 - **D6. Structure follows the reader.** The recommended entry points come first; advanced APIs later.
@@ -129,24 +129,25 @@ These apply in `rust/`, whose local `AGENTS.md` repeats them:
 ## X. ESTEL-specific rules
 
 - **X1. Reference values.** No change to `tests/reference/` or `tests/tolerances.toml` without a bump of
-  `STATISTICS_REFERENCE` and CODEOWNER approval (Part I, §5.3 and §7.2).
+  `STATISTICS_REFERENCE` and CODEOWNER approval (reference, §5.3 and §7.2).
 - **X2. Backend purity.** No `torch`, `jax` or `optax` import outside `src/estel/backend/`; no `estel_rust`
   import outside `src/estel/engines/`.
 - **X3. Functional style.** No in-place updates in L1/L2, the NumPy plan builders included; no control flow
-  on array values; static shapes (Part I, §3.1).
+  on array values; static shapes (reference, §3.1).
 - **X4. Second order.** The Python engine stays differentiable twice on PyTorch and JAX: safe modulus, masks as
-  weights, no `custom_vjp` (Part I, §3.2).
+  weights, no `custom_vjp` (reference, §3.2).
 - **X5. Storage discipline.** No full-grid, NaN-filled tensor inside the computation; full-grid views are for
   output only.
 - **X6. Mathematics, oracle and tests in sync.** Every `M-` ID of `docs/maths.md` has a `_spec` function and a
   test, and the reverse.
-- **X7. Version impact.** The declared bump matches the change (Part I, §7.2).
+- **X7. Version impact.** The declared bump matches the change (reference, §7.2).
 - **X8. Actionable errors.** Every error message says what to do next.
 - **X9. Step discipline.** Before 1.0.0, no capability that STL lacks, except synthesis checkpoints and the
-  experimental JAX backend; STL is reproduced as it is, and where it fails ESTEL raises a clear error (Part II, §9.2).
+  experimental JAX backend; STL is reproduced as it is, and where it fails ESTEL raises a clear error
+  (transfer document, Part II, §9.2).
 - **X10. Public or internal.** New names are either in `api/manifest.json` or private: in a private module, or
-  with a leading underscore (Part I, §2.4).
-- **X11. Names.** Part I, §2.4.1 gives the rule of names; `tools/check_retired_names.py` checks what a tool
+  with a leading underscore (reference, §2.4).
+- **X11. Names.** Reference, §2.4.1 gives the rule of names; `tools/check_retired_names.py` checks what a tool
   can decide. Review checks the rest: the suffix is the smallest node of the tree of geometries that covers
   what the name does, read from its body, in bare modules too (rules 2 and 3); two geometries form a final
   run, from the block to the product (rule 4); a type that generic code names is a base, never a concrete

@@ -6,7 +6,7 @@
 
 - One topic, branched from `main`; follow-ups named explicitly.
 - A news fragment `changes/<PR>.<major|minor|patch>.md`.
-- Exception: a PR that changes only `.github/` needs no news fragment, since it does not change the package (Part I, §7.2). It still needs CODEOWNER approval.
+- Exception: a PR that changes only `.github/` needs no news fragment, since it does not change the package (reference, §7.2). It still needs CODEOWNER approval.
 - `make check` green locally; its summary in the description.
 - No new `skip` or `xfail` without the `test-change` label; the number of tests may not drop.
 
@@ -27,7 +27,7 @@ Until then, auto-merge applies only to a pull request that touches no protected 
 
 ## During step 1 (before 1.0.0)
 
-PRs merge when CI passes. CODEOWNERS names the reviewers of the protected paths, and a maintainer merges every pull request that touches one; the rules of the repository do not enforce a code owner's approval until at least the end of step 2a (Part I, §5.3; Part IV, §22, P0-02). The three CODEOWNERS review step 1 as a whole at its end, from the parity reports and test results of each phase.
+PRs merge when CI passes. CODEOWNERS names the reviewers of the protected paths, and a maintainer merges every pull request that touches one; the rules of the repository do not enforce a code owner's approval until at least the end of step 2a (reference, §5.3; transfer document, Part IV, §22, P0-02). The three CODEOWNERS review step 1 as a whole at its end, from the parity reports and test results of each phase.
 
 ## Independent review
 
