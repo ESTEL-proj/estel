@@ -1,6 +1,6 @@
 # Differentiation contract
 
-Summary of [Part I, §3.2 — Differentiation contract](../transfer/part1.md#32-differentiation-contract). The transfer document is authoritative.
+Summary of the reference, [§3.2 — Differentiation contract](../reference/03_numerical_rules.md#32-differentiation-contract). The reference is authoritative.
 
 ## Why second order ([§3.2.1](../transfer/part1.md#321-why-second-order))
 

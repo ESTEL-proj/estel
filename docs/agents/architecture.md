@@ -1,6 +1,6 @@
 # Architecture
 
-Summary of [Part I, §2 — Architecture](../transfer/part1.md#2-architecture). The transfer document is authoritative; when this summary and it disagree, it wins.
+Summary of the reference, [§2 — Architecture](../reference/02_architecture.md#2-architecture). The reference is authoritative; when this summary and it disagree, it wins.
 
 ## Geometries and names ([§2.3.1](../transfer/part1.md#231-geometries-and-the-hierarchy-of-classes), [§2.4.1](../transfer/part1.md#241-names))
 

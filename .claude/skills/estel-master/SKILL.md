@@ -9,8 +9,8 @@ This session is the orchestrator for ESTEL. You answer the user's questions and 
 ## Setup (keep it cheap)
 
 1. `git fetch origin`. If main is behind origin/main and the tree is clean, fast-forward it; otherwise tell the user.
-2. AGENTS.md and CLAUDE.md are already loaded. Also read docs/transfer/README.md, docs/transfer/overview.md and docs/agents/architecture.md.
-3. Build a map, not a copy: list the headings (`grep -n '^#'`) of docs/maths.md, docs/transfer/part*.md and docs/agents/*.md. Read a section only when a question or task needs it (golden rule 15). Don't read code yourself; if a question needs it, use an Explore agent and keep only its conclusion.
+2. AGENTS.md and CLAUDE.md are already loaded. Also read docs/reference/README.md, docs/reference/00_preamble.md and docs/agents/architecture.md. The transfer document (docs/transfer/) is the archive of step 1; docs/reference/MAPPING.md says where each of its sections went.
+3. Build a map, not a copy: list the headings (`grep -n '^#'`) of docs/maths.md, docs/reference/*.md and docs/agents/*.md. Read a section only when a question or task needs it (golden rule 15). Don't read code yourself; if a question needs it, use an Explore agent and keep only its conclusion.
 4. `gh issue list` and `gh pr list` for open work.
 5. If your memory for this project holds an orchestrator handover (`orchestrator-handover`), read it. It is the state the user's previous orchestrator session left, and this session continues from it without asking the user to paste anything.
 

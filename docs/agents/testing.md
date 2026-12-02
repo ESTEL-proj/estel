@@ -1,6 +1,6 @@
 # Tests, reference values, tolerances
 
-Summary of [Part I, §5 — Tests, reference values, tolerances](../transfer/part1.md#5-tests-reference-values-tolerances). The transfer document is authoritative.
+Summary of the reference, [§5 — Tests, reference values, tolerances](../reference/05_tests.md#5-tests-reference-values-tolerances). The reference is authoritative.
 
 ## Test families ([§5.1](../transfer/part1.md#51-test-families))
 
@@ -50,6 +50,6 @@ The tests run in parallel, in `pytest-xdist` workers (`make test`; `PYTEST_WORKE
 
 ## Protection ([§5.3](../transfer/part1.md#53-protection-of-reference-values))
 
-- CODEOWNERS protects reference data and tolerances, the transfer specification (`docs/transfer/**`), the oracle, `docs/maths.md` and `docs/maths_step2.md`, policy and API, context files, and infrastructure (full list in the root `AGENTS.md`).
+- CODEOWNERS protects reference data and tolerances, the specification (`docs/reference/**`, `docs/maths.md`, `docs/maths_step2.md`) and its archive, the transfer document (`docs/transfer/**`), the oracle, policy and API, context files, and infrastructure (full list in the root `AGENTS.md`).
 - `tests/reference/MANIFEST.sha256` is checked in CI. From 1.0.0, changing a reference file needs a `STATISTICS_REFERENCE` bump with CODEOWNER approval, or CI fails; before 1.0.0 the change is only reported.
 - CI fails if the number of tests drops, or if a new `skip`/`xfail` appears without the `test-change` label (`tools/check_test_changes.py`, in the job "make check" of a pull request: the tests of the full tier collected against the base on each backend, and every skip, xfail and `collect_ignore` of `tests/`; its docstring lists what it cannot see). Never weaken, skip or delete a test to make CI pass. A PR that removes or skips tests on purpose (a test of removed code, a merge of duplicates, a test only one backend can run) says why in its description and asks a maintainer for the label; an agent never sets it itself. Locally: `python tools/check_test_changes.py --base origin/main`.

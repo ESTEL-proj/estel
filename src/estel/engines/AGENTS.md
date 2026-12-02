@@ -11,4 +11,4 @@ Read the root `AGENTS.md` first; these rules add to it.
 - `estel_rust` is imported only here, in step 2 (`rust-engine-purity` contract).
 - Every engine declares its capabilities, including its differentiation order (`diff_order`); an unsupported request raises `EngineUnsupportedError` naming the option.
 
-Summary: `docs/agents/architecture.md`. Source: Part I, §2.2.4 and §3.2.4 of `docs/transfer/`.
+Summary: `docs/agents/architecture.md`. Source: reference, §2.2.4 and §3.2.4 (`docs/reference/`).

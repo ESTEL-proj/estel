@@ -1,10 +1,11 @@
 # Mathematics
 
 :::{note}
-This page is a first look at the mathematics of step 1, as specified for the transfer: the file
+This page is the file
 [`docs/maths.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/maths.md) of the
-repository, shown as it is. The final mathematics page comes with the ESTEL reference document,
-at 1.0.0.
+repository, shown as it is: the mathematics of ESTEL, which
+[§4](https://github.com/ESTEL-proj/estel/blob/main/docs/reference/04_mathematics.md) of the ESTEL
+reference document describes.
 :::
 
 ```{include} ../maths.md
