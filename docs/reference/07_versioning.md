@@ -17,7 +17,7 @@
 - `estel.STATISTICS_REFERENCE`, bumped whenever any statistic value changes. The same number means the same statistics, within the tolerances of §5.2, whatever the package version.
 - `estel.SYNTHESIS_REFERENCE`, the same for the reference synthesis trajectories, qualified by backend and pinned dependencies (§1.6).
 
-Both are recorded in every saved result (its run manifest), shown in the release notes, and checked by CI, which computes when they must be bumped (§7.2). Bumping either needs CODEOWNER approval.
+Both are recorded in every saved result (its run manifest), and checked by CI, which computes when they must be bumped (§7.2). Both are shown in each version's entry of `CHANGELOG.md`, which is also the text of that version's GitHub Release ("Releases" below). Bumping either needs CODEOWNER approval.
 
 **Within one value of `STATISTICS_REFERENCE`, statistics and test results are unchanged up to the tolerances of §5.2.** This sentence opens `VERSIONING.md` and `AGENTS.md`.
 
@@ -28,7 +28,7 @@ How the steps map onto versions:
 - **1.0.0** ends step 1, with references signed off by the three CODEOWNERS ([Appendix B.5](appendix_b_provenance.md#b5-where-the-first-reference-values-come-from)).
 - **Step 2.** Every entry of step 2, in step 2a as in step 2b, lands on `main` as the new behaviour when it is done, and ships in the next release, a 1.x minor; step 2b ends with 2.0.0. Each release drops the previous defaults at once. A pull request that changes values regenerates the references and bumps `STATISTICS_REFERENCE`, with CODEOWNER approval as every change of reference (`AGENTS.md`, golden rules 1 and 2). So users may see the statistics change in several 1.x releases; step 2a is done when its last entry has shipped ([§10.2](10_later_developments.md#102-steps-2a-2b-and-3)).
 
-**Releases.** A release is a tag `v<version>`, for example `v1.0.0`, on a commit of `main`. The workflow `.github/workflows/release.yml` checks that the tag, without its `v`, equals `project.version` in `pyproject.toml` and that the commit is on `main`, builds the distributions, and publishes them to PyPI by Trusted Publishing: no token or secret is stored. A run by hand publishes the chosen branch to TestPyPI instead, as a rehearsal; it never publishes to PyPI.
+**Releases.** A release is a tag `v<version>`, for example `v1.0.0`, on a commit of `main`. The workflow `.github/workflows/release.yml` checks that the tag, without its `v`, equals `project.version` in `pyproject.toml` and that the commit is on `main`, checks that `CHANGELOG.md` has an entry for that version whose counters equal those of `src/estel/_reference.py` (`tools/check_changelog.py`), and builds the distributions. It then creates the version's GitHub Release as a draft, with the entry as its text and the distributions attached; publishes them to PyPI by Trusted Publishing, with no token or secret stored; and makes the draft public only once PyPI has the version, so that no public release announces a version PyPI does not hold. A run by hand publishes the chosen branch to TestPyPI instead, as a rehearsal, and creates no GitHub Release; it never publishes to PyPI.
 
 ### 7.2 Computing the required bump
 
