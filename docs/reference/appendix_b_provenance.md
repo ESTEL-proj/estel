@@ -31,6 +31,8 @@ The full commits are `8eaf7691d55f3c3441cde9b95f1f80eb17aa8014` (`master`), `8f5
 
 **The exact formulas.** `docs/maths.md` is written in the style of the exact formulas of the `CLAUDE.md` of STL-Dev-MPI (§4.1). Its HEALPix definitions, M-WAV-HEALPIX, follow §3 of that file, whose definitions give the same numbers as STL's PyTorch code (§4.3).
 
+**The spectrum timings.** The timings of the HEALPix spectra in [§10.4.4](10_later_developments.md#1044-healpix-spectra-in-rust) (one map, `nside` 256, `lmax = 511`) were measured on the Rust code of STL-Dev-MPI, and are reported in its `docs/spectrum.md`, §5.
+
 The 2D spectrum estimators of 1.0.0 are those of STL-Dev `master` v1.6.0.
 
 ### B.2 Code ported, and its licence
