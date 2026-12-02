@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 import estel
 from estel import Data, Data1D, Data2D, STOperator, STOperatorTensorProd, STStatistics, _config
 from estel._spec import cartesian as spec
+from estel.backend import _registry
 from estel.backend._protocol import Backend, DType
 from estel.scattering._plan import STPlanSingleDomain, channel_pairs
 from tests._tolerances import ROUNDING
@@ -403,6 +404,18 @@ def test_the_options_of_the_spectrum_need_the_spectrum(
     without: dict[str, Any] = {"compute_PS": False} if cls is Data2D else {}
     with pytest.raises(ValueError, match=r"act only on the power spectrum"):
         STOperator(data, 2, **without, **option)
+
+
+def test_building_asks_the_backend_for_full_precision(
+    monkeypatch: pytest.MonkeyPatch, dtype: str
+) -> None:
+    """An operator asks its backend for the full precision of its device and dtype when it is
+    built: TF32 off for float32 on CUDA (``tests/backend/test_torch.py``)."""
+    calls: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(_registry, "ensure_full_precision", lambda *args: calls.append(args))
+    data = Data1D(_field((32,)), pbc=True)
+    operator = _operator(data, 2)
+    assert calls == [(data.backend, operator._device, dtype)]
 
 
 def test_defaults_follow_m_def() -> None:

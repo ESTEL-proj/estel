@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import importlib
 import math
+import sys
 import warnings
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
-from types import ModuleType
-from typing import Any
+from types import FrameType, ModuleType
+from typing import Any, NamedTuple
 
 import array_api_compat
 import numpy as np
@@ -110,6 +111,200 @@ def available_devices() -> tuple[str, ...]:
     ``"cuda:N"`` for each CUDA device."""
     count = torch.cuda.device_count() if torch.cuda.is_available() else 0
     return ("cpu", *(f"cuda:{i}" for i in range(count)))
+
+
+_TF32_OFF = (
+    "ESTEL switched TF32 off on CUDA for this process, for {changes}, so that float32 means IEEE "
+    "float32 on CUDA as on CPU: TF32 keeps about 3 significant digits, and moves ESTEL's float32 "
+    "statistics beyond their tolerances. ESTEL does this once, when it builds its first operator "
+    "for a CUDA device in float32, and leaves these settings alone afterwards. To use TF32 "
+    "anyway, run {undo} after building that operator."
+)
+_FULL_PRECISION = ("ieee", "none")
+"""The values of PyTorch's ``fp32_precision`` that keep IEEE float32 (``"none"``: inherited)."""
+_CUDNN: Any = torch.backends.cudnn
+_MKLDNN: Any = torch.backends.mkldnn
+"""PyTorch's cuDNN and oneDNN settings, typed ``Any``: PyTorch's type stubs do not declare the
+operations of its ``fp32_precision`` API (``conv``, ``rnn``, ``matmul``)."""
+_tf32_checked = False
+""":func:`ensure_full_precision` has switched TF32 off in this process, or found it off."""
+
+
+class _Switched(NamedTuple):
+    """What :func:`_switch_tf32_off` changed for one family of operations."""
+
+    what: str
+    """The operations, as the warning names them."""
+    how: list[str]
+    """The statements ESTEL ran."""
+    undo: list[str]
+    """The statements that give back the values the user had."""
+
+
+def ensure_full_precision(device: str, dtype: str) -> None:
+    """Switch TF32 off for float32 on CUDA, once per process: float32 is IEEE float32 on CUDA.
+
+    Called by ``estel.backend._registry.ensure_full_precision`` when an operator is built. The
+    first call for a CUDA device in float32 switches TF32 off, process-wide, for cuDNN
+    convolutions and RNNs and for CUDA float32 matrix products (:func:`_switch_tf32_off`), and
+    warns once (``UserWarning``) if either allowed it, naming the statements that give back the
+    user's values. The setting is global because autograd runs the backward pass later, after
+    ESTEL returns; a hand-written gradient is not allowed in the Python engine. Later calls
+    change nothing, so a user who runs those statements after building the first operator gets
+    TF32 back, for every operator. Other devices and float64 never touch the settings, and
+    with PyTorch 2.9 or later, oneDNN's settings for the CPU are never touched (before, see
+    :func:`_switch_cuda_matmul_off`).
+
+    Parameters
+    ----------
+    device : str
+        The device of the operator: ``"cpu"``, ``"cuda"`` or ``"cuda:N"``.
+    dtype : str
+        The floating dtype of the operator, ``"float32"`` or ``"float64"``.
+    """
+    global _tf32_checked
+    if _tf32_checked or dtype != "float32" or torch.device(device).type != "cuda":
+        return
+    switched = _switch_tf32_off()
+    _tf32_checked = True
+    if switched:
+        changes = " and ".join(f"{s.what} ({'; '.join(s.how)})" for s in switched)
+        undo = "; ".join(statement for s in switched for statement in s.undo)
+        message = _TF32_OFF.format(changes=changes, undo=undo)
+        warnings.warn(message, UserWarning, stacklevel=_stacklevel_outside_estel())
+
+
+def _switch_tf32_off() -> list[_Switched]:
+    """Set cuDNN convolutions and RNNs and CUDA float32 matrix products to IEEE float32,
+    process-wide, where they allow TF32; return what changed.
+
+    LF62's question 3, settled this way for 1.0.0 (decision of Pablo Richard, 2 December 2026):
+    a process-wide switch rather than one around each call, since it must also cover a user's
+    backward pass on ESTEL's statistics. Only CUDA settings change, through the flags PyTorch's
+    own tests use to switch TF32 off, which keep its two APIs consistent.
+    """
+    return [s for s in (_switch_cudnn_off(), _switch_cuda_matmul_off()) if s is not None]
+
+
+def _switch_cudnn_off() -> _Switched | None:
+    """``torch.backends.cudnn.allow_tf32 = False``, when cuDNN convolutions allow TF32.
+
+    It sets cuDNN's RNNs too: setting only the newer ``torch.backends.cudnn.conv.fp32_precision``
+    makes PyTorch 2.15 refuse to read ``allow_tf32`` (``torch.export`` and
+    ``torch.backends.cudnn.flags()`` then raise). When a parent level of the newer API
+    (``torch.backends.fp32_precision`` or ``torch.backends.cudnn.fp32_precision``) still says
+    ``"tf32"``, both operations are also set to ``"ieee"``, for the same reason.
+    """
+    conv, rnn = _cudnn_precision("conv"), _cudnn_precision("rnn")
+    if conv in _FULL_PRECISION:
+        return None
+    legacy = _readable(lambda: bool(torch.backends.cudnn.allow_tf32))
+    torch.backends.cudnn.allow_tf32 = False
+    how = ["torch.backends.cudnn.allow_tf32 = False"]
+    if _cudnn_precision("conv") not in _FULL_PRECISION:
+        _CUDNN.conv.fp32_precision = "ieee"
+        _CUDNN.rnn.fp32_precision = "ieee"
+        how += [f'torch.backends.cudnn.{op}.fp32_precision = "ieee"' for op in ("conv", "rnn")]
+    if legacy:
+        undo = ["torch.backends.cudnn.allow_tf32 = True"]
+    else:  # the user set the operations with the newer API
+        changed = _cudnn_precision("rnn") != rnn  # "ieee" to "none" too
+        previous = {"conv": conv, "rnn": rnn} if changed else {"conv": conv}
+        undo = [f'torch.backends.cudnn.{op}.fp32_precision = "{v}"' for op, v in previous.items()]
+    what = "cuDNN convolutions" if rnn in _FULL_PRECISION else "cuDNN convolutions and RNNs"
+    return _Switched(what, how, undo)
+
+
+def _switch_cuda_matmul_off() -> _Switched | None:
+    """``torch.backends.cuda.matmul.allow_tf32 = False``, when CUDA float32 matrix products
+    allow TF32.
+
+    It sets CUDA's ``fp32_precision`` of matrix products to ``"ieee"`` and the legacy matmul
+    precision of the process to ``"highest"``, and leaves oneDNN's settings for the CPU as they
+    are, unlike ``torch.set_float32_matmul_precision``. Setting only the newer
+    ``torch.backends.cuda.matmul.fp32_precision`` would make PyTorch refuse to read
+    ``torch.backends.cuda.matmul.allow_tf32`` (``torch.compile`` reads it) after a user's
+    ``allow_tf32 = True`` or ``torch.set_float32_matmul_precision("high")``.
+
+    What no CUDA-only setting can do on PyTorch 2.15, since the legacy value describes CUDA and
+    oneDNN at once:
+
+    1. While oneDNN's matrix products are not in IEEE float32 (after
+       ``torch.set_float32_matmul_precision("high")`` or ``("medium")``, for example) and CUDA's
+       are, PyTorch refuses to read ``torch.get_float32_matmul_precision()``, until the
+       statements of the warning run.
+    2. Those statements give back CUDA's ``"tf32"`` and, when the user's ``allow_tf32`` read
+       ``True``, that flag, but not always the legacy value: ``"medium"`` with oneDNN's matrix
+       products not in ``"bf16"`` comes back as ``"high"``, since ``"medium"`` would set
+       oneDNN's. When ``allow_tf32`` could not be read (CUDA's ``"tf32"`` set with the newer
+       API while the legacy value said ``"highest"``), it cannot be read again afterwards.
+
+    Before PyTorch 2.9, which has no ``fp32_precision`` API, the legacy value is the only
+    matmul setting of the process: a user's ``"medium"`` also loses oneDNN's bf16 on the CPU,
+    until the statements of the warning run.
+    """
+    precision = _cuda_matmul_precision()
+    if precision in _FULL_PRECISION:
+        return None
+    legacy = _readable(torch.get_float32_matmul_precision)
+    flag = _readable(lambda: bool(torch.backends.cuda.matmul.allow_tf32))
+    torch.backends.cuda.matmul.allow_tf32 = False
+    if legacy == "medium" and _onednn_matmul_precision() in ("bf16", None):
+        undo = 'torch.set_float32_matmul_precision("medium")'  # sets oneDNN's bf16 again
+    elif flag:  # keeps allow_tf32 readable: torch.compile reads it
+        undo = "torch.backends.cuda.matmul.allow_tf32 = True"
+    else:  # CUDA's alone, set with the newer API
+        undo = f'torch.backends.cuda.matmul.fp32_precision = "{precision}"'
+    how = ["torch.backends.cuda.matmul.allow_tf32 = False"]
+    return _Switched("CUDA float32 matrix products", how, [undo])
+
+
+def _cudnn_precision(op: str) -> str:
+    """The float32 precision of cuDNN's ``op``, ``"conv"`` or ``"rnn"``: ``"tf32"``, or one of
+    ``_FULL_PRECISION``."""
+    try:
+        precision: str = getattr(_CUDNN, op).fp32_precision
+    except AttributeError:  # a PyTorch without the fp32_precision API
+        return "tf32" if torch.backends.cudnn.allow_tf32 else "ieee"
+    return precision
+
+
+def _cuda_matmul_precision() -> str:
+    """The float32 precision of CUDA matrix products: ``"tf32"``, or one of ``_FULL_PRECISION``."""
+    try:
+        precision: str = torch.backends.cuda.matmul.fp32_precision
+    except AttributeError:  # a PyTorch without the fp32_precision API
+        return "ieee" if torch.get_float32_matmul_precision() == "highest" else "tf32"
+    return precision
+
+
+def _onednn_matmul_precision() -> str | None:
+    """The float32 precision of oneDNN's matrix products on the CPU, or ``None`` on a PyTorch
+    without the fp32_precision API."""
+    try:
+        precision: str = _MKLDNN.matmul.fp32_precision
+    except AttributeError:
+        return None
+    return precision
+
+
+def _readable(read: Callable[[], Any]) -> Any:
+    """``read()``, or ``None`` when PyTorch refuses to read a setting of its older API after a mix
+    of its two APIs."""
+    try:
+        return read()
+    except RuntimeError:
+        return None
+
+
+def _stacklevel_outside_estel() -> int:
+    """The ``stacklevel`` of ``warnings.warn`` that names the first caller outside ESTEL, for
+    the function that calls this one."""
+    level = 1
+    frame: FrameType | None = sys._getframe(1)  # the function that calls this one
+    while frame is not None and frame.f_globals.get("__name__", "").split(".")[0] == "estel":
+        level, frame = level + 1, frame.f_back
+    return level
 
 
 # ------------------------------------------------------------------ the backend

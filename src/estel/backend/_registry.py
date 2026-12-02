@@ -35,8 +35,8 @@ BACKENDS = ("torch", "jax")
 
 DEFAULT_BACKEND = "torch"
 
-# Name -> (module, class). A backend module also provides enable_float64() and
-# available_devices(). Imported only when the backend is selected.
+# Name -> (module, class). A backend module also provides enable_float64(),
+# available_devices() and ensure_full_precision(). Imported only when the backend is selected.
 _MODULES = {
     "torch": ("estel.backend.torch._primitives", "TorchBackend"),
     "jax": ("estel.backend.jax._primitives", "JaxBackend"),
@@ -228,6 +228,19 @@ def default_device() -> str:
         return _device
     devices = _module(_current).available_devices()
     return "cuda" if any(d.startswith("cuda") for d in devices) else "cpu"
+
+
+def ensure_full_precision(name: str, device: str, dtype: str) -> None:
+    """Make the backend ``name`` compute ``dtype`` on ``device`` at the full precision of the
+    dtype, before an operator built there runs. Called when an operator is built.
+
+    On PyTorch, the first call for a CUDA device in float32 switches TF32 off for the process
+    (cuDNN convolutions and RNNs, CUDA float32 matrix products), and warns once if it was on;
+    later calls, other devices and float64 change nothing. On JAX, nothing to do: every
+    contraction runs at ``Precision.HIGHEST``. See ``ensure_full_precision`` in each backend
+    module.
+    """
+    _module(name).ensure_full_precision(device, dtype)
 
 
 def _check_device(name: str, module: ModuleType, device: str, caller: str) -> None:
