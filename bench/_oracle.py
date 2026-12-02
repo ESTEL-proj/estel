@@ -2,7 +2,7 @@
 
 An optimisation that changes values updates ``docs/maths.md`` and the oracle ``estel._spec`` in
 the same pull request (AGENTS.md, rule 4), and its runs are checked against the oracle's values
-on the same inputs. The oracle is called as the reference values call it (``_oracle`` of
+on the same inputs. The oracle is called as the reference values call it (``raw_statistics`` of
 ``tools/make_reference.py``), in float64, on the inputs of the case cast from their dtype,
 without normalisation, and the reference of M-NORM of its statistics
 (``make_reference.reference_of``) normalises both sides (``make_reference.normalize``), so that
@@ -13,7 +13,8 @@ with the row ``[rounding.<dtype>]`` (``docs/agents/testing.md``, "Tolerances"; a
 ``tests/scattering/test_operator.py`` compares the operator with the oracle): ``|actual -
 expected| <= atol x max |expected| + rtol |expected|``, ``mean``'s ``atol`` relative to the
 largest value it averages; same shape and NaN at the same positions, as the reference tests
-require (:func:`compare`).
+require: :func:`compare` applies their comparison, ``assert_within`` of
+``tests/reference/_compare.py``, with that row.
 
 The modules of ``tools/`` are imported as pytest imports them (``pythonpath`` of
 ``pyproject.toml``): ``tools/`` is put on the path when the oracle is first asked for.
@@ -30,11 +31,17 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 from tests._tolerances import ROUNDING
+from tests.reference._compare import Tolerance, assert_within
 
 from bench._cases import FAMILIES, Case, Inputs
 from estel._spec import common
 
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
+WRONG = (
+    "The times of this run measure a wrong computation: fix the change so that ESTEL computes "
+    "what docs/maths.md and estel._spec describe (AGENTS.md, rule 4)."
+)
+"""What to do when a run's values differ from the oracle's: the end of the message."""
 
 
 def _tools_on_path() -> None:
@@ -60,7 +67,7 @@ class Oracle:
 
 
 def parameters(case: Case) -> dict[str, Any]:
-    """What ``make_reference._oracle`` is given for ``case``: the operator of
+    """What ``make_reference.raw_statistics`` is given for ``case``: the operator of
     ``bench/_estel.py``, every pair of channels (``cross_matrix=None``). A tensor product keeps
     ESTEL's default low-pass, ``"ST"``; the default path (``defaults``) standardises and
     computes the spectrum with its defaults, the estimator chosen by the oracle as ESTEL
@@ -102,14 +109,12 @@ def oracle_statistics(case: Case, inputs: Inputs) -> Oracle:
     which the comparison on normalised coefficients is not for (Part I, §5.2): it is not
     compared with the oracle."""
     _tools_on_path()
-    # Follow-up, tracked outside this change: a public name for this call of the oracle in
-    # tools/make_reference.py (a protected path: CODEOWNER approval).
-    from make_reference import _oracle, normalize, reference_of
+    from make_reference import normalize, raw_statistics, reference_of
 
     p = parameters(case)
     field = _float64(inputs.field)
     start = time.perf_counter()
-    raw = _oracle(p, field, inputs.mask, None)
+    raw = raw_statistics(p, field, inputs.mask, None)
     seconds = time.perf_counter() - start
     if case.tensor_prod:
         p["scales"] = [int(j) for j in raw["J"]]
@@ -151,42 +156,25 @@ def as_compared(case: Case, actual: dict[str, NDArray[Any]], oracle: Oracle) -> 
 
 
 def compare(
-    actual: NDArray[Any], expected: NDArray[Any], dtype: str, scale: float | None = None
+    actual: NDArray[Any],
+    expected: NDArray[Any],
+    dtype: str,
+    label: str,
+    scale: float | None = None,
 ) -> float | None:
-    """Compare ``actual`` with the oracle's ``expected``: same shape, NaN at the same positions,
-    and elsewhere ``|actual - expected| <= atol x scale + rtol |expected|`` (complex moduli),
-    with ``(rtol, atol)`` of ``[rounding.<dtype>]`` in ``tests/tolerances.toml`` and ``scale``
-    the largest modulus of ``expected`` unless given. Raises ``AssertionError``, naming the
-    worst coefficient, otherwise. Returns the largest share of the tolerance used, ``|actual -
-    expected| / (atol x scale + rtol |expected|)`` (1 is the tolerance), or None when nothing
-    is compared."""
+    """Compare ``actual`` with the oracle's ``expected`` as the reference tests compare
+    (``assert_within`` of ``tests/reference/_compare.py``): same shape, NaN at the same
+    positions, and elsewhere ``|actual - expected| <= atol x scale + rtol |expected|`` (complex
+    moduli), with ``(rtol, atol)`` of ``[rounding.<dtype>]`` in ``tests/tolerances.toml`` and
+    ``scale`` the largest modulus of ``expected`` unless given. Raises ``AssertionError``, its
+    message opening with ``label`` and naming the worst coefficient, otherwise. Returns the
+    largest share of the tolerance used, ``|actual - expected| / (atol x scale + rtol
+    |expected|)`` (1 is the tolerance), or None when nothing is compared."""
     rtol, atol = ROUNDING[dtype]
-    if actual.shape != expected.shape:
-        raise AssertionError(f"shape {actual.shape}, the oracle's is {expected.shape}")
-    nan_actual, nan_expected = np.isnan(actual), np.isnan(expected)
-    if not np.array_equal(nan_actual, nan_expected):
-        positions = np.argwhere(nan_actual != nan_expected)
-        first = [tuple(int(i) for i in q) for q in positions[:5]]
-        raise AssertionError(
-            f"NaN positions differ from the oracle's at {len(positions)} indices, first {first}"
-        )
-    valid = ~nan_expected
-    if not valid.any():
-        return None
-    got, want = actual[valid], expected[valid]
+    want = expected[~np.isnan(expected)]
     # 1.0 where the array is zero, as the tests that read [rounding] scale their atol.
-    largest = (float(np.abs(want).max()) if scale is None else scale) or 1.0
-    error = np.abs(got.astype(np.complex128) - want)
-    allowed = atol * largest + rtol * np.abs(want)
-    share = error / np.maximum(allowed, 1e-300)
-    failing = ~(error <= allowed)
-    if failing.any():
-        worst = int(np.argmax(np.where(failing, share, -1.0)))
-        index = tuple(int(i) for i in np.argwhere(valid)[worst])
-        raise AssertionError(
-            f"{int(failing.sum())} of {int(valid.sum())} coefficients differ beyond atol "
-            f"{atol:g} x {largest:.3g} + rtol {rtol:g} x |oracle| ([rounding.{dtype}] of "
-            f"tests/tolerances.toml); worst at {index}: ESTEL {actual[index]}, oracle "
-            f"{expected[index]}, difference {error[worst]:.3g}, allowed {allowed[worst]:.3g}"
-        )
-    return float(share.max())
+    largest = (float(np.abs(want).max()) if scale is None and want.size else scale) or 1.0
+    row = f"[rounding.{dtype}] of tests/tolerances.toml"
+    tolerance = Tolerance(rtol, atol, row, largest)
+    found = assert_within(actual, expected, tolerance, label, against="oracle", then=WRONG)
+    return None if found is None else found["used"]

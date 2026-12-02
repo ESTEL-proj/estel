@@ -604,10 +604,13 @@ def use_fixture_inputs(name: str, built: Built, fixtures: Path = FIXTURES) -> No
 # ---------------------------------------------------------------------- the oracle
 
 
-def _oracle(
+def raw_statistics(
     parameters: Mapping[str, Any], array: Array, mask: Array | None, matrix: Any
 ) -> Statistics:
-    """The statistics of ``array`` without normalisation, by the oracle of its geometry."""
+    """The statistics of ``array`` without normalisation (``norm="none"``, as the run ``raw``),
+    by the oracle of its geometry, with the parameters of a configuration, ``mask`` and
+    ``matrix`` as its ``cross_matrix``. The benchmark calls the oracle through it too
+    (``bench/_oracle.py``)."""
     p = parameters
     if p["geometry"] in NDIM:
         spectrum: dict[str, Any] = {}
@@ -705,21 +708,22 @@ def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Ar
         reference = reference_of(raw["spectrum_auto"])
     else:
         matrix = p["cross_matrix"]
-        target = _oracle(p, inputs["field"], mask, matrix)
+        target = raw_statistics(p, inputs["field"], mask, matrix)
         if p["geometry"] == "tensor_prod":
             p["scales"] = [int(j) for j in target["J"]]
         on_reference = target
         if not has_diagonal(matrix):
             # The auto statistics of every channel, for the reference alone (OP-30).
             eye = np.eye(inputs["field"].shape[1], dtype=bool)
-            on_reference = _oracle(p, inputs["field"], mask, eye)
+            on_reference = raw_statistics(p, inputs["field"], mask, eye)
         reference = reference_of(on_reference, p["ref_batch_mean"])
         second = None
         for run in names:
             if run in ("raw", "self"):
                 raw[run] = target
             elif run in ("raw_ref", "ref"):
-                second = _oracle(p, inputs["ref_field"], mask, matrix) if second is None else second
+                if second is None:
+                    second = raw_statistics(p, inputs["ref_field"], mask, matrix)
                 raw[run] = second
     runs = {run: normalize(stats, reference, p) for run, stats in raw.items()}
     out: dict[str, Array] = {}
