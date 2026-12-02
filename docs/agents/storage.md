@@ -1,6 +1,6 @@
 # Storage of data and statistics
 
-Summary of [Part I, §2.3 — Object model](../transfer/part1.md#23-object-model) and [Part III, §19 — Compact coefficient layout](../transfer/part3.md#19-compact-coefficient-layout). The transfer document is authoritative.
+Summary of the reference, [§2.3 — Object model](../reference/02_architecture.md#23-object-model) and [§10.5 — The compact layout](../reference/10_later_developments.md#105-the-compact-layout). The reference is authoritative.
 
 ## Data
 

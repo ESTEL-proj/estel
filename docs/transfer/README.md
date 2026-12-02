@@ -2,6 +2,8 @@
 
 <!-- AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval. -->
 
+**Status: archived at 1.0.0.** The transfer document is superseded by the ESTEL reference, [`docs/reference/`](../reference/README.md), which is, with [`docs/maths.md`](../maths.md), the specification of ESTEL. It stays here, frozen, as the record of step 1; [MAPPING.md](../reference/MAPPING.md) gives, for each of its headings, the section of the reference it moved to.
+
 From draft 0.4 (12 November 2026), this folder and [`docs/maths.md`](../maths.md) are the reference specification of ESTEL step 1. They are edited here, in the repository; there is no other copy to export from.
 
 ## Files

@@ -52,6 +52,13 @@ The definitions behind every statistic.
 
 How changes to ESTEL are made.
 :::
+
+:::{grid-item-card} Reference document
+:link: https://github.com/ESTEL-proj/estel/tree/main/docs/reference
+:link-type: url
+
+How ESTEL is built, and the rules every change follows.
+:::
 ::::
 
 ```{toctree}
