@@ -224,17 +224,21 @@ parity-fixtures: container-runtime
 		$(PARITY_IMAGE) /bin/sh /mnt/stl_parity/run_fixtures.sh $(CASES)
 
 # Benchmark of step 1 (Part I, §6.3; task T2.11; bench/README.md): outside CI. Measures the cases
-# of bench/cases.toml, STL and ESTEL in the parity container (build it first: make
-# parity-image) and ESTEL natively, checks every ESTEL run against STL, prints a table and writes
-# bench/results/<date>-<machine>.json. One case: make bench BENCH_CASE=planar-periodic; one
-# environment: make bench BENCH_ENV=native (or container); other options: BENCH_ARGS.
+# of bench/cases.toml with ESTEL natively, no Docker needed, checks the working tree against the
+# ESTEL of origin/main (git fetch origin first), prints a table and writes
+# bench/results/<date>-<machine>.json. One case: make bench BENCH_CASE=planar-periodic; against
+# the oracle estel._spec instead, for a change that alters values: make bench BENCH_CHECK=oracle;
+# STL and ESTEL in the parity container (make parity-image first): make bench
+# BENCH_ENV=container, or BENCH_ENV="container native" for both; other options: BENCH_ARGS.
 BENCH_CASE ?=
 BENCH_ENV ?=
+BENCH_CHECK ?=
 BENCH_ARGS ?=
 
 bench:
 	$(RUN) python -m bench --container $(CONTAINER) --parity-image $(PARITY_IMAGE) \
-		$(if $(BENCH_CASE),--case $(BENCH_CASE)) $(if $(BENCH_ENV),--env $(BENCH_ENV)) $(BENCH_ARGS)
+		$(if $(BENCH_CASE),--case $(BENCH_CASE)) $(foreach env,$(BENCH_ENV),--env $(env)) \
+		$(if $(BENCH_CHECK),--check $(BENCH_CHECK)) $(BENCH_ARGS)
 
 container-runtime:
 	@command -v $(CONTAINER) >/dev/null 2>&1 || { \
