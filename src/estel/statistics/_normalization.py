@@ -33,7 +33,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend
-from ._arrays import constant
+from ._arrays import constant, device_of
 from ._grid import orientations_at_tensor_prod
 from ._layout import (
     Chunked,
@@ -179,7 +179,10 @@ class _NormReference:
         shape = (nc, n_scales, self.n_orientations)
         positions = np.argwhere(np.broadcast_to(self.present[:, :, None], shape))
         if positions.shape[0] == 0:
-            nan = xp.full((int(self.sigma.shape[0]), *shape), float("nan"), dtype=self.sigma.dtype)
+            nan_shape = (int(self.sigma.shape[0]), *shape)
+            nan = xp.full(
+                nan_shape, float("nan"), dtype=self.sigma.dtype, device=device_of(self.sigma)
+            )
             return backend.real_pairs_to_complex(xp.stack([nan, nan], axis=-1))
         index = [constant(backend, column, self.sigma, "int32") for column in positions.T]
         parts = [
@@ -226,7 +229,10 @@ class _NormReference:
         n_ref = int(self.sigma.shape[0])
         grid_shape = tuple(int(n) for n in self.present.shape)
         if positions.shape[0] == 0:
-            nan = xp.full((n_ref, *grid_shape, *full), float("nan"), dtype=self.sigma.dtype)
+            nan_shape = (n_ref, *grid_shape, *full)
+            nan = xp.full(
+                nan_shape, float("nan"), dtype=self.sigma.dtype, device=device_of(self.sigma)
+            )
             return backend.real_pairs_to_complex(xp.stack([nan, nan], axis=-1))
         pieces, order = [], []
         for shape in dict.fromkeys(shapes):

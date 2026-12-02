@@ -45,7 +45,7 @@ from ..scattering._plan import (
 )
 from ..wavelets._checks import _is_int
 from . import _layout as compact
-from ._arrays import constant, dtype_name
+from ._arrays import constant, device_of, dtype_name
 from ._grid import REAL_PART_ONLY, FamilyGrid
 from ._layout import Chunked, Copy, FamilyChunks, Layout, Pack, Take, Unpack
 from ._normalization import (
@@ -808,7 +808,7 @@ def _family_floats(backend: Backend, buffer: Any, spec: VectorSpec, tables: Any)
         found = compact.pack(backend, dense, write, write_tables)
         total = found if total is None else total + found
     if total is None:
-        return xp.zeros((int(buffer.shape[0]), 0), dtype=buffer.dtype)
+        return xp.zeros((int(buffer.shape[0]), 0), dtype=buffer.dtype, device=device_of(buffer))
     return total
 
 
