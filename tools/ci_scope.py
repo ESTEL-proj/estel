@@ -2,7 +2,7 @@
 
 A change whose files are all in the no-test scope runs only the check tools: lint, types, layer
 checks, manifest, mirrors, maths IDs, retired names, identifiers, orientations, workflows,
-register. The no-test scope is
+register, bench reports. The no-test scope is
 
 - every file under ``docs/``, ``.github/`` or ``changes/``;
 - ``.gitignore``, ``LICENSE``, ``NOTICE`` and ``README.md`` at the root;
