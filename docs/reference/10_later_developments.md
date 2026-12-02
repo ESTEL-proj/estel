@@ -129,7 +129,7 @@ The engine's `SpectrumEngine` is a differentiable anafast: auto, cross and spin-
 - **A separate, required wheel.** The anafast code is independent of the scattering engine, so it lives in its own crate, `rust/estel-sht`, and its own wheel, `estel-sht`, which ESTEL requires once HEALPix spectra exist. The scattering engine `estel-rust` stays optional. Binary wheels are built in tier 0 for Linux (x86\_64, aarch64), macOS (arm64) and Windows.
 - **No HEALPix spectra in 1.0.0.** 1.0.0 has spectra for 2D data only ([§9.1](09_version_1.md#91-scope)). HEALPix spectra arrive with LF24.
 
-Measured on the Rust code, on one map, nside 256, `lmax = 511` (transfer document, Part III, §18.4):
+Measured on the Rust code, on one map, nside 256, `lmax = 511` (their source: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)):
 
 | Setting | healpy forward | Rust forward | Rust forward + VJP |
 | --- | --- | --- | --- |
@@ -285,7 +285,7 @@ What the computation costs, and the optimisations left for step 2, by leverage.
 
 #### 10.6.1 The cost of the computation
 
-A count of real multiplications per pixel of the input, for the 2D loop with K = 5 (a complex kernel on a real map is two real convolutions of 25 taps). The counts come from a NumPy reconstruction of the 2D loop, not from measurements on ESTEL's loop; how they were obtained is in the archive (transfer document, Part III, §19.10).
+A count of real multiplications per pixel of the input, for the 2D loop with K = 5 (a complex kernel on a real map is two real convolutions of 25 taps). The counts come from a NumPy reconstruction of the 2D loop, not from measurements on ESTEL's loop; how they were obtained is in [Appendix B.4](appendix_b_provenance.md#b4-the-parity-report).
 
 | | L = 4 | L = 8 |
 | --- | --- | --- |
@@ -314,8 +314,8 @@ The proposals are entries of the register ([§10.1](#101-the-register-of-later-f
 
 - **Change what is computed.** The largest effect, and each is first a scientific question, since it changes values: the strided second layer (LF38), the strict scale order (LF35), pruned plans (LF37), the canonical set (LF20), a scale cut-off (LF40).
 - **Compute the same numbers differently.** The Gram form and the other reorganisations of 1.0.0, and those tried without gain, are summed up in [`bench/reports/step1.md`](../../bench/reports/step1.md) (transfer document, Part III, §19.14). What remains is in its sections "Deferred" and "Tried without gain": per-scale convolutions, and the trials on tensor products, measured again on x86 Linux and GPU by the benchmark of step 2 (LF62); a first-order gradient (LF46); the gain of the contraction form of the HEALPix convolution beyond CPU (LF82).
-- **Memory.** Level-wise gradients (LF36). The L-BFGS history: 1.0.0 keeps 50 pairs (`history_size=50`, T6.1), and the benchmark of step 2 settles its default length (LF62).
-- **The HEALPix tables.** 1.0.0 builds them in NumPy with the plan (T5.1, T5.7). What remains: the tables cached on disk, so that a new process does not build them again (LF72), and a cheaper gradient of the HEALPix convolution (LF73).
+- **Memory.** Level-wise gradients (LF36). The L-BFGS history: 1.0.0 keeps 50 pairs (`history_size=50`; transfer document, Part II, §15.2, T6.1), and the benchmark of step 2 settles its default length (LF62).
+- **The HEALPix tables.** 1.0.0 builds them in NumPy with the plan (transfer document, Part II, §15.2, T5.1 and T5.7). What remains: the tables cached on disk, so that a new process does not build them again (LF72), and a cheaper gradient of the HEALPix convolution (LF73).
 - **Scale out.** Partitioned execution (LF34), coarse-to-fine synthesis (LF12), the scope of the Rust engine ([§10.4.6](#1046-the-scope-of-the-rust-engine-re-examined); LF3).
 
 Each optimisation, kept or not, writes its results in `bench/reports/<ID>.md`, named after its card. The view [`bench/RESULTS.md`](../../bench/RESULTS.md) is generated from these reports and lists them ([`bench/README.md`](../../bench/README.md#reports)).
