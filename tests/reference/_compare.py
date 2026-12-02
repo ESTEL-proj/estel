@@ -1,6 +1,6 @@
 """The comparison of ESTEL's values with values the oracle ``estel._spec`` computes in float64,
 shared by the reference tests (``tests/reference/test_reference.py``) and the benchmark's check
-against the oracle (``bench/_oracle.py``; Part I, §5.2).
+against the oracle (``bench/_oracle.py``; reference, §5.2).
 
 :func:`assert_within` compares one array with the expected one: same shape, NaN at the same
 positions, and elsewhere ``|actual - expected| <= atol x scale + rtol |expected|`` on complex

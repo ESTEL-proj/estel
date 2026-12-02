@@ -1,5 +1,5 @@
 """The reference values: ESTEL against the values of the oracle stored in ``tests/reference/``
-(Part I, §5.1 to §5.3; task T8.1; ``tests/reference/AGENTS.md``).
+(reference, §5.1 to §5.3; task T8.1; ``tests/reference/AGENTS.md``).
 
 ``tools/make_reference.py``, which a maintainer runs, writes one file per case of its table
 ``CASES``: the inputs of the STL parity cases that produce statistics, the parameters of each
@@ -8,7 +8,7 @@ reference of the configuration, stored with them. Each test runs ESTEL on one co
 on its stored inputs and with its stored parameters, repeats the runs it names, and compares
 every value with ``assert_reference``: same shape, NaN at the same positions, and elsewhere
 ``|actual - expected| <= atol + rtol |expected|`` (complex moduli), with the tolerances of
-``tests/tolerances.toml`` for the run's dtype, the device class and the family (Part I, §5.2).
+``tests/tolerances.toml`` for the run's dtype, the device class and the family (reference, §5.2).
 The comparison itself is ``assert_within`` of ``tests/reference/_compare.py``, which the
 benchmark's check against the oracle applies too, with its own row (``bench/_oracle.py``).
 
@@ -31,7 +31,7 @@ tier ends with one line per backend, row of ``tests/tolerances.toml`` and family
 ``REFERENCE_ERRORS``, which gives the same maxima over the run (``tests/conftest.py``): the
 calibration reads CI's maxima there, in the logs of its full tier.
 
-Tiers (Part I, §5.4): ``FAST`` runs one configuration of each kind in the fast tier, in float64,
+Tiers (reference, §5.4): ``FAST`` runs one configuration of each kind in the fast tier, in float64,
 and the 2D scattering statistics and ``statistics_2d`` in float32 too (``dtype``); the 2D
 scattering statistics also on JAX (``jax_smoke``), in the worker of the parity case of the same
 shapes. Slow: every other configuration runs in the full tier only, since each repeats on the same
@@ -411,9 +411,10 @@ def test_values_equal_the_reference_in_float64(
     """As ``test_values_equal_the_reference``, in float64 only, in every tier: the turbulence
     maps of ``statistics_default_2d`` have a mean of about 20 against a standard deviation of
     0.24, and float32 rounding in the standardisation leaves about 8.8e-6 on the standardised
-    mean, which float32 cannot hold to its tolerance (Part II, §14.3 sets parity in float64;
-    decision of the maintainer, 1 December 2026). The test parametrises ``dtype`` itself, which
-    ``tests/conftest.py`` then leaves as it is, as the parity test of the case does."""
+    mean, which float32 cannot hold to its tolerance (transfer document, Part II, §14.3 sets parity
+    in float64; decision of the maintainer, 1 December 2026). The test parametrises ``dtype``
+    itself, which ``tests/conftest.py`` then leaves as it is, as the parity test of the case
+    does."""
     _compare_case(case, config, dtype, record_property)
 
 
