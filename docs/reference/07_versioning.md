@@ -57,6 +57,6 @@ Each PR adds a news fragment `changes/<PR>.<major|minor|patch>.md` (towncrier). 
 | major, or a bumped reference counter | CODEOWNER approval — the human in the loop — then merge |
 | any change to a protected path (§5.3) | a maintainer merges it, whatever its level, until the repository enforces a code owner's approval ([W11](../register/W11.md)) |
 
-Auto-merge applies only to a pull request that touches no protected path.
+Until then, auto-merge applies only to a pull request that touches no protected path.
 
 Before opening its pull request, every author launches an independent reviewer, which applies the review rules (the GRID4EARTH rubric adapted to ESTEL, §8.3) to the diff and **never blocks**; the description of the pull request lists each finding and what was done (`AGENTS.md`, golden rule 17). An AI review in CI, a safety net now that patches and minors merge automatically, is card [W10](../register/W10.md). Every rule that can be checked mechanically must therefore be a CI check (§2.4, §5.3). Branch protection: `main` protected, required checks: the fast tier of tier 0, `make check` and `make check (jax)` (and tier 1 once it exists), linear history, one topic per PR (rule E1).
