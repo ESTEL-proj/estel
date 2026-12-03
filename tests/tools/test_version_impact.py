@@ -322,3 +322,52 @@ def test_counters_absent_on_base_count_as_zero(tmp_path: Path) -> None:
     result = impact(tmp_path, "--pr", "7")
     assert result.returncode == 0, result.stderr
     assert "REFERENCE" not in result.stdout + result.stderr
+
+
+RELEASE_ENTRY = "## ESTEL 1.3.0 (2026-12-15)\n\nReference counters: statistics 3, synthesis 1\n"
+
+
+def test_release_pr_needs_no_fragment(repo: Path) -> None:
+    """A release PR changes ``project.version`` and adds that version's entry to
+    ``CHANGELOG.md``, which replaces the fragments it removes."""
+    commit(repo, {"changes/5.patch.md": "An earlier change."})
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+    git(repo, "checkout", "-q", "-b", "release")
+    git(repo, "rm", "-q", "changes/5.patch.md")
+    commit(
+        repo,
+        {
+            "pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n',
+            "CHANGELOG.md": f"# Changelog\n\n{RELEASE_ENTRY}",
+        },
+    )
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == 0, result.stderr
+    assert "release PR of 1.3.0" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(
+            {"pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n'},
+            id="version-without-entry",
+        ),
+        pytest.param(
+            {"CHANGELOG.md": f"# Changelog\n\n{RELEASE_ENTRY}"}, id="entry-without-version"
+        ),
+        pytest.param(
+            {
+                "pyproject.toml": '[project]\nname = "estel"\nversion = "1.4.0"\n',
+                "CHANGELOG.md": f"# Changelog\n\n{RELEASE_ENTRY}",
+            },
+            id="entry-of-another-version",
+        ),
+    ],
+)
+def test_only_a_release_pr_is_spared_the_fragment(repo: Path, files: dict[str, str]) -> None:
+    commit(repo, files)
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == 1
+    assert "No news fragment" in result.stderr + result.stdout

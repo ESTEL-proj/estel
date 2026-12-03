@@ -1,0 +1,1 @@
+The version check spares a release PR the news fragment: a PR that changes `project.version` and adds that version's entry to `CHANGELOG.md`, which replaces the fragments it removes. Every other rule still holds for it.

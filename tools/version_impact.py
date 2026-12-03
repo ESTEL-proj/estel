@@ -23,7 +23,10 @@ branch count as 0.
 
 The declared bump is read from the news fragments the branch adds,
 ``changes/<PR>.<major|minor|patch>.md`` (towncrier). The tool fails if there is none, if one
-is misnamed, or if the declared bump is below the required one.
+is misnamed, or if the declared bump is below the required one. A release PR needs none: one
+that changes ``project.version`` in ``pyproject.toml`` and adds the entry of that version to
+``CHANGELOG.md``, which replaces the fragments it removes (reference, §7.1, "Releases"). Every
+other rule holds for it.
 
 Usage (CI passes the PR number and its labels)::
 
@@ -61,6 +64,7 @@ NOT_REFERENCES = (".py", ".md")
 GEOMETRY_REGISTRY: tuple[str, ...] = ()
 # A PR that changes only files under this prefix does not change the package (reference, §7.2).
 NON_PACKAGE_PREFIX = ".github/"
+CHANGELOG = "CHANGELOG.md"
 
 
 @dataclass
@@ -108,6 +112,29 @@ def show(root: Path, rev: str, path: str) -> str:
 def package_major(pyproject_text: str) -> int:
     version = tomllib.loads(pyproject_text).get("project", {}).get("version", "0.0.0")
     return int(str(version).split(".")[0])
+
+
+def project_version(pyproject_text: str) -> str | None:
+    """``project.version`` of a ``pyproject.toml``, or None when there is none."""
+    if not pyproject_text:
+        return None
+    version = tomllib.loads(pyproject_text).get("project", {}).get("version")
+    return str(version) if version else None
+
+
+def released_version(root: Path, base: str, head: str) -> str | None:
+    """The version a release PR releases, or None: the PR changes ``project.version`` and adds
+    the entry of that version to ``CHANGELOG.md``, the heading ``## ESTEL <version> (``."""
+    before = project_version(show(root, base, "pyproject.toml"))
+    after = project_version(show(root, head, "pyproject.toml"))
+    if after is None or after == before:
+        return None
+    heading = re.compile(rf"^## ESTEL {re.escape(after)} \(", re.MULTILINE)
+    if heading.search(show(root, head, CHANGELOG)) and not heading.search(
+        show(root, base, CHANGELOG)
+    ):
+        return after
+    return None
 
 
 def read_counters(text: str, origin: str) -> tuple[dict[str, int], list[str]]:
@@ -277,7 +304,13 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
         if declared is None or LEVELS.index(level) > LEVELS.index(declared):
             declared = level
 
-    if declared is None:
+    release = released_version(root, merge_base, head)
+    if declared is None and release is not None:
+        impact.notes.append(
+            f"release PR of {release}: its entry in {CHANGELOG} replaces the news fragments, "
+            "so it needs none."
+        )
+    elif declared is None:
         impact.errors.append(
             f"No news fragment. Add changes/{pr if pr is not None else '<PR>'}."
             f"{impact.required}.md describing the change in one or two sentences."
