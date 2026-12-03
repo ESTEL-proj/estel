@@ -28,5 +28,5 @@ Measured on 2026-12-03 on `apple-m1-pro` (Apple M1 Pro, 10 cores, macOS-26.6.2-a
 
 | Date | ID | Title | PR | Verdict |
 | --- | --- | --- | --- | --- |
-| 2026-12-03 | [v1.0.0](reports/v1.0.0.md) | The baseline of ESTEL 1.0.0 | — | baseline |
+| 2026-12-03 | [v1.0.0](reports/v1.0.0.md) | The baseline of ESTEL 1.0.0 | #311 | baseline |
 | 2026-11-29 | [step1](reports/step1.md) | The optimisations of step 1 | — | history |
