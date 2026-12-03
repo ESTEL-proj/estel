@@ -26,7 +26,7 @@ Both are recorded in every saved result (run manifest), shown in the release not
 - geometry registry changed → major;
 - `bench` label → minor.
 
-Each PR adds `changes/<PR>.<major|minor|patch>.md` (towncrier). CI fails if the declared bump is below the required one.
+Each PR adds `changes/<PR>.<major|minor|patch>.md` (towncrier). CI fails if the declared bump is below the required one. Two kinds of PR add none: one that changes only `.github/`, which does not change the package, and the release PR, which changes `project.version`, writes the version's entry of `CHANGELOG.md` by hand and removes every fragment; it leaves none in `changes/` and requires no more than a patch (reference, §7.1, "Releases"; decision of 3 December 2026).
 
 ## Before 1.0.0
 
