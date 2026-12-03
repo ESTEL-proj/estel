@@ -421,8 +421,9 @@ reference cases"; task T8.1). The partial skies of HEALPix are left out (OP-110)
 (reference, Appendix B.5, point 2). The tolerances of the references were calibrated by the rule of
 `docs/policy/TOLERANCES.md`, on CPU (Apple silicon and CI) and on one GPU, an NVIDIA A100 with
 PyTorch, where every reference test passed (#301; JAX was not measured on a GPU). The references
-are frozen with the 1.0.0 tag, where `STATISTICS_REFERENCE` goes from 0 to 1
-(`src/estel/_reference.py`; `docs/policy/VERSIONING.md`).
+are frozen with the 1.0.0 tag, at `STATISTICS_REFERENCE = 0`: the counter names them, and its
+first bump comes with the first change of a value after 1.0.0 (decision of the maintainer,
+3 December 2026; `src/estel/_reference.py`; `docs/policy/VERSIONING.md`).
 
 ## 9. Sign-off
 
