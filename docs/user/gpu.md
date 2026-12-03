@@ -77,11 +77,12 @@ What they say:
   0.121 s: a single small field leaves most of the GPU idle. Compute the statistics of many
   fields at once, along the batch axis.
 - **On an A100, float64 is as fast as float32 for one field, and slower in batches.** For one
-  field, float64 is as fast as float32 or faster, up to 27 % less time at 2048². A profile shows
-  the float64 matrix products on the A100's float64 tensor cores, and float32 spending most of its
-  time in ESTEL's sums over pixels, done in blocks; switching TF32 back on did not change the speed
-  (card [LF84](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF84.md)). For a batch
-  of 16 fields, float32 is 3.4 times faster.
+  field, float64 is as fast as float32 or faster, up to 27 % less time at 2048². In float64,
+  ESTEL's sums over pixels are one matrix product; in float32, they are cut into blocks of 16,384
+  pixels whose products are added in double precision (`gram_sum`, in `estel/data/_moments.py`).
+  Switching TF32 back on did not change the speed (card
+  [LF84](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF84.md)). For a batch of 16
+  fields, float32 is 3.4 times faster.
   float32 always halves the memory. On GPUs whose float64 is much slower than their float32, as
   on most gaming and workstation cards, float32 is expected to be faster in every case; this was
   not measured.
