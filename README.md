@@ -1,4 +1,8 @@
-# ESTEL
+<!-- The banner of the home page of the documentation: the logo, the name and the acronym, as an image, since GitHub allows no larger text than a heading. <picture> shows the version of the reader's theme on GitHub; PyPI keeps the <img>, the light version on its white page. Absolute links only: this file is also the description of the package on PyPI. The image has a width and no height, so that it keeps its proportions when GitHub narrows it, and no link around it: in a link, GitHub moves the <img> out of the <picture>, which then always shows the light version. -->
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/logo/estel-logo-dark-transparent.svg">
+<img alt="ESTEL: Estel is a Scattering Transform Exquisite Library" width="640" src="https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/logo/estel-logo-light.svg">
+</picture>
 
 [![CI](https://github.com/ESTEL-proj/estel/actions/workflows/tier0.yml/badge.svg?branch=main)](https://github.com/ESTEL-proj/estel/actions/workflows/tier0.yml)
 [![Documentation](https://readthedocs.org/projects/estel/badge/?version=latest)](https://estel.readthedocs.io/en/latest/)
