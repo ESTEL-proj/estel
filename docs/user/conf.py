@@ -48,7 +48,8 @@ extensions = [
 ]
 exclude_patterns = ["_build", "_ext"]
 
-# MyST: Markdown pages, and the anchors of the headings of docs/maths.md, down to its ####.
+# MyST: Markdown pages, and the anchors of headings down to ####: those of docs/maths.md, and
+# those the pages of the reference document link to, from one page to another.
 # attrs_block: a class on a block, such as estel-home on the section of index.md, whose title
 # the hero stands in for (_static/estel.css).
 myst_enable_extensions = ["colon_fence", "attrs_block"]
@@ -164,9 +165,9 @@ _BACK_TO_CONTENTS = "[The reference](README.md)"
 
 
 def _headings_raised(text: str) -> str | None:
-    """``text`` with every heading one level up and its link back to the contents dropped, when
-    its first heading is of level 2, as in the files of the reference document, which GitHub
-    shows under the title of the reference; otherwise None. Code blocks are left as they are."""
+    """``text`` with every heading one level up, when its first heading is of level 2, as in
+    most files of the reference document, which GitHub shows under the title of the reference;
+    otherwise None. Code blocks are left as they are."""
     lines, fence, first = [], "", 0
     for line in text.split("\n"):
         mark = _FENCE.match(line)
@@ -178,10 +179,14 @@ def _headings_raised(text: str) -> str | None:
             level = len(line) - len(line.lstrip("#"))
             first = first or level
             line = line[1:] if level > 1 else line
-        elif not fence and not first and line.strip() == _BACK_TO_CONTENTS:
-            continue
         lines.append(line)
     return "\n".join(lines) if first == 2 else None
+
+
+def _without_back_link(text: str) -> str:
+    """``text`` without its link back to the contents of the reference: the navigation of the
+    site gives it."""
+    return "\n".join(line for line in text.split("\n") if line.strip() != _BACK_TO_CONTENTS)
 
 
 def adapt_files_outside_the_site(
@@ -191,9 +196,9 @@ def adapt_files_outside_the_site(
     its relative links point to the files of the repository. A link to a file that is a page of
     the site (``SITE_PAGES``) becomes a link to that page, its anchor kept; any other, a link to
     the file on GitHub. Its ```` ```latex ```` blocks become ```` ```{math} ```` blocks, which
-    MathJax renders. A file of the reference document starts at a heading of level 2: its
-    headings go one level up, so that its page has a title, and its link back to the contents
-    goes, since the navigation of the site gives it."""
+    MathJax renders. A file of the reference document loses its link back to the contents, which
+    the navigation of the site gives; when it starts at a heading of level 2, its headings go one
+    level up, so that its page has a title."""
     source = (Path(app.srcdir) / relative_path).resolve()
     if source.is_relative_to(Path(app.srcdir).resolve()):
         return
@@ -205,7 +210,7 @@ def adapt_files_outside_the_site(
     def retarget(match: re.Match[str]) -> str:
         # MyST reads a link of included text from the page that includes it.
         link, _, anchor = match[1].partition("#")
-        target = posixpath.normpath(posixpath.join(base, link)) if link else path
+        target = posixpath.normpath(posixpath.join(base, link))
         anchor = f"#{anchor}" if anchor else ""
         page = SITE_PAGES.get(target)
         if page is not None:
@@ -214,23 +219,36 @@ def adapt_files_outside_the_site(
 
     text = content[0]
     if path.startswith("docs/reference/"):
+        text = _without_back_link(text)
         text = _headings_raised(text) or text
     content[0] = _LATEX_FENCE.sub("```{math}", _RELATIVE_LINK.sub(retarget, text))
 
 
 def check_site_pages(app: Sphinx) -> None:
     """Every page of ``SITE_PAGES`` exists and includes its file, so that no file of the
-    reference document is left out of the site; a page missing is a warning, so an error in
-    `make docs`."""
+    reference document is left out of the site; a page missing, or including another file, is a
+    warning, so an error in `make docs`."""
     for target, page in SITE_PAGES.items():
         source = Path(app.srcdir) / f"{page}.md"
         relative = posixpath.relpath(target, posixpath.join("docs/user", posixpath.dirname(page)))
-        if not source.is_file() or relative not in source.read_text(encoding="utf-8"):
+        if not source.is_file():
             logger.warning(
-                "%s has no page in the site: write docs/user/%s.md, which includes it "
-                "(```{include} %s```), and list it in a toctree.",
+                "%s has no page in the site: write docs/user/%s.md, holding the directive "
+                "```{include} %s, and list the page in a toctree.",
                 target,
                 page,
+                relative,
+                type="estel",
+                subtype="pages",
+            )
+            continue
+        directive = rf"^```\{{include\}}\s+{re.escape(relative)}\s*$"
+        if not re.search(directive, source.read_text(encoding="utf-8"), re.MULTILINE):
+            logger.warning(
+                "docs/user/%s.md does not include %s: its page in the site must hold the "
+                "directive ```{include} %s.",
+                page,
+                target,
                 relative,
                 type="estel",
                 subtype="pages",

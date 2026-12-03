@@ -13,7 +13,7 @@
 % between its two markers, so that the two pages say the same: change them in README.md.
 
 ```{include} ../../README.md
-:start-after: <!-- shared with the documentation: begin. The home page of the documentation, docs/user/index.md, includes this block: write it for both, with absolute links. -->
+:start-after: <!-- shared with the documentation: begin -->
 :end-before: <!-- shared with the documentation: end -->
 ```
 

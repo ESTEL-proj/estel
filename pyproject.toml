@@ -24,8 +24,8 @@ dependencies = [
 
 # The links of the project's page on PyPI, beside its description, the README.
 [project.urls]
-Homepage = "https://github.com/ESTEL-proj/estel"
 Documentation = "https://estel.readthedocs.io/"
+Source = "https://github.com/ESTEL-proj/estel"
 Changelog = "https://estel.readthedocs.io/en/latest/changelog.html"
 Issues = "https://github.com/ESTEL-proj/estel/issues"
 
