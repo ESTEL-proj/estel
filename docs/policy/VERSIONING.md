@@ -30,4 +30,4 @@ Each PR adds `changes/<PR>.<major|minor|patch>.md` (towncrier). CI fails if the 
 
 ## Before 1.0.0
 
-Versions are 0.x and nothing is gated by reference values. 1.0.0 is the end of step 1: parity with STL, references signed off by the three CODEOWNERS, `STATISTICS_REFERENCE = 1`.
+Versions are 0.x and nothing is gated by reference values. 1.0.0 is the end of step 1: parity with STL, references signed off by the three CODEOWNERS and frozen at `STATISTICS_REFERENCE = 0`, which names them; the counter becomes 1 with the first change of a value after 1.0.0 (decision of 3 December 2026).

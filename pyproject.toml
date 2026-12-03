@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "estel"
-version = "0.0.0"
+version = "1.0.0"
 description = "ESTEL — Estel is a Scattering Transform Exquisite Library. The successor of STL."
 readme = "README.md"
 license = "Apache-2.0"
@@ -31,7 +31,7 @@ dependencies = [
 [project.urls]
 Documentation = "https://estel.readthedocs.io/"
 Source = "https://github.com/ESTEL-proj/estel"
-Changelog = "https://estel.readthedocs.io/en/latest/changelog.html"
+Changelog = "https://estel.readthedocs.io/en/stable/changelog.html"
 Issues = "https://github.com/ESTEL-proj/estel/issues"
 
 [project.optional-dependencies]

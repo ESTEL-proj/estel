@@ -11,7 +11,7 @@ then a line with the two reference counters the version ships, the values of
 ```markdown
 ## ESTEL 1.0.0 (2026-12-15)
 
-Reference counters: statistics 1, synthesis 0
+Reference counters: statistics 0, synthesis 0
 
 The notes, in Markdown, with headings of level 3 (`###`) and below.
 ```
@@ -26,3 +26,69 @@ hand, `python tools/check_changelog.py --release <version>`. This header has no 
 entries go below the next line.
 
 <!-- towncrier release notes start -->
+
+## ESTEL 1.0.0 (2026-12-03)
+
+Reference counters: statistics 0, synthesis 0
+
+ESTEL 1.0.0 is the first release of ESTEL, the successor of STL. It computes the same
+scattering-transform statistics as STL, each value checked against STL and against an
+independent NumPy oracle, and its reference values are frozen.
+
+### What it computes
+
+- **Geometries:** 1D and 2D grids (`Data1D`, `Data2D`), the HEALPix sphere, full or partial sky
+  (`DataHealpix`), and tensor products of 1D and 2D blocks (`DataTensorProd`). Batches, several
+  channels with their cross statistics, and static masks of missing values, except in tensor
+  products.
+- **Statistics:** `mean`, `var`, the scattering statistics `S1` to `S4`, and on 2D data the power
+  spectrum, with four estimators and an automatic choice. Normalisation by the data's own
+  statistics or by a reference; isotropic, angular-Fourier and scale-cosine reductions; flat
+  vectors; saving and loading.
+- **Synthesis:** fields whose statistics match target maps or target statistics, for periodic 2D
+  fields and the full HEALPix sky, with L-BFGS and checkpoints.
+- **Differentiation:** first and second order, through PyTorch's autograd.
+
+### Backends and devices
+
+- **PyTorch,** on the CPU and on NVIDIA GPUs, in float32 by default and float64 on request. On
+  CUDA, float32 is IEEE float32: ESTEL switches TF32 off once per process, with a warning that
+  says how to switch it back on.
+- **On a GPU,** the reference tests pass on an NVIDIA A100 with their own tolerances. CI runs on
+  the CPU only.
+- **JAX** is an experimental backend: tested on every pull request, not covered by the guarantees
+  of 1.0.0, and not measured on a GPU.
+
+### Parity with STL and the reference values
+
+- **Parity.** Every comparison with STL passes in float64. The parity report,
+  [`docs/validation/stl_parity.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/validation/stl_parity.md),
+  is signed off by the three maintainers; one case is compared in float64 only.
+- **Departures.** ESTEL departs from STL where a decision says so, as the report lists: for
+  example, missing values are weights, with finite gradients, and `standardize=True` is the
+  default.
+- **Reference values.** They are frozen with this release, at `STATISTICS_REFERENCE = 0`. Within
+  one value of the counter, statistics and test results are unchanged up to the tolerances of
+  `tests/tolerances.toml`.
+
+### Compatibility
+
+- **Files** saved by versions before 1.0.0 are not read: the schema of `estel.io` starts again at
+  version 1.
+- **The public API** is the list of `api/manifest.json`. Removing or changing a name, or changing
+  a default, is a major version.
+
+### Documentation and performance
+
+- **Documentation:** [estel.readthedocs.io](https://estel.readthedocs.io/en/stable/): install,
+  quickstart, an example for every geometry, GPUs, the code structure, the mathematics, the API,
+  and the ESTEL reference document, which, with the mathematics, is the specification of ESTEL.
+- **Performance:** the figures of the current version are on the
+  [Performance](https://estel.readthedocs.io/en/stable/performance.html) page, and indicative
+  figures on an NVIDIA A100 on the [GPUs](https://estel.readthedocs.io/en/stable/gpu.html) page.
+
+### What comes next
+
+Step 2, in the [roadmap](https://estel.readthedocs.io/en/stable/roadmap.html): JAX as a stable
+backend, a Rust engine, MPI, the power spectrum in every geometry, masks in tensor products, and
+syntheses of non-periodic and masked fields.

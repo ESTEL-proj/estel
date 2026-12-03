@@ -1,10 +1,10 @@
 # Install
 
-ESTEL needs Python 3.11 or later, NumPy 2.0 or later and PyTorch 2.6 or later. Until its first
-release, install it from its repository:
+ESTEL needs Python 3.11 or later, NumPy 2.0 or later and PyTorch 2.6 or later. Install it from
+PyPI:
 
 ```bash
-pip install "estel @ git+https://github.com/ESTEL-proj/estel"
+pip install estel
 ```
 
 pip installs PyTorch from PyPI if it is missing. For a CPU-only build or a build for a given CUDA
@@ -14,7 +14,13 @@ say; pip then keeps it.
 The experimental JAX backend needs JAX, which the extra `jax` installs:
 
 ```bash
-pip install "estel[jax] @ git+https://github.com/ESTEL-proj/estel"
+pip install "estel[jax]"
+```
+
+The version of `main`, between releases, installs from the repository:
+
+```bash
+pip install "estel @ git+https://github.com/ESTEL-proj/estel"
 ```
 
 ## From a clone

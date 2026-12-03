@@ -18,7 +18,7 @@
 
 ### 1.3 Two-step development
 
-- **Step 1 ends with ESTEL 1.0.0.** Every value of 1.0.0 is checked, and its reference values are generated and signed off by humans, with `STATISTICS_REFERENCE = 1`. How they were checked is in [Appendix B.4](appendix_b_provenance.md#b4-the-parity-report).
+- **Step 1 ends with ESTEL 1.0.0.** Every value of 1.0.0 is checked, and its reference values are generated and signed off by humans, and frozen at `STATISTICS_REFERENCE = 0`. How they were checked is in [Appendix B.4](appendix_b_provenance.md#b4-the-parity-report).
 - **What comes after 1.0.0 is documented before it starts** ([§10](10_later_developments.md#10-later-developments)), and the interfaces it needs are reserved in 1.0.0 ([§9.2](09_version_1.md#92-interfaces-reserved-for-later-steps)).
 - **Step 2 has two parts, then step 3.** Step 2a corrects and stabilises the mathematics, with a benchmark properly developed; step 2b brings the advanced optimisations and the Rust engine, and ends with ESTEL 2.0.0. Each entry ships, as the new behaviour, in the next 1.x release once it is done, and each release drops the previous defaults at once (§7.1). Step 3 holds the long-term developments. [§10.2](10_later_developments.md#102-steps-2a-2b-and-3) gives the detail.
 - **Step discipline.** After 1.0.0, a new capability enters ESTEL only through its card in the register of later features, [`docs/register/`](../register/README.md) ([§10.1](10_later_developments.md#101-the-register-of-later-features)), and ships as the new behaviour once done (`AGENTS.md`, golden rule 11).
