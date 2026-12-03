@@ -62,8 +62,9 @@ checkout is at `/opt/stl/<environment>`.
   needs, `<env>.txt` pins it; `build.txt` pins STL's build backend.
 
 The pins in `requirements/*.txt` fix what the build installs, but not the base image or the
-packages it downloads, which can disappear. The image that produced the parity report is therefore
-archived with it (§14.2), and is what reruns the comparison afterwards.
+packages it downloads, which can disappear. The image is not archived (decision of the maintainer,
+1 December 2026): the comparison is reproducible from the [`Dockerfile`](Dockerfile) and the
+pinned commits of the three STL environments, while the pinned packages remain available.
 
 **Precision.** STL runs in float64 on CPU by default (`STL_main.torch_backend`), which is what
 parity needs (§14.3). The container has no GPU. STL still builds some arrays at torch's default
@@ -91,7 +92,7 @@ output is float64 or complex128 with finite values. In the `healpix` environment
 unless healpix-analyse is installed at commit `aac5e26` with version `2026.10.2`. It prints the
 traceback of any case that raises.
 
-To archive the image with the parity report:
+To save the image to a file:
 
 ```bash
 docker save estel-stl-parity | gzip > estel-stl-parity.tar.gz
