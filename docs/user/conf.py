@@ -45,6 +45,7 @@ extensions = [
     "sphinx_design",
     "sphinx_copybutton",
     "estel_api",  # _ext/estel_api.py: the API reference, from api/manifest.json
+    "estel_structure",  # _ext/estel_structure.py: the diagram of the page structure, from the code
 ]
 exclude_patterns = ["_build", "_ext"]
 
@@ -94,6 +95,8 @@ html_theme_options = {
     # The sections of the top bar before "More": Install to Roadmap; Changelog and Contributing
     # under "More".
     "header_links_before_dropdown": 7,
+    # The page structure gives its width to its diagram: no table of contents on its right.
+    "secondary_sidebar_items": {"**": ["page-toc", "sourcelink"], "structure": []},
 }
 
 # ---------------------------------------------------------------- source links

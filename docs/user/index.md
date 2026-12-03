@@ -34,6 +34,13 @@ Install ESTEL and PyTorch.
 Statistics of a 2D field, and a synthesis.
 :::
 
+:::{grid-item-card} Examples
+:link: examples/index
+:link-type: doc
+
+One page per geometry: 1D, 2D with missing pixels, HEALPix, tensor products.
+:::
+
 :::{grid-item-card} Mathematics
 :link: maths
 :link-type: doc
@@ -53,6 +60,20 @@ Every public name.
 :link-type: doc
 
 How ESTEL is built, and the rules every change follows.
+:::
+
+:::{grid-item-card} Code structure
+:link: structure
+:link-type: doc
+
+The classes by family and geometry, drawn from the code.
+:::
+
+:::{grid-item-card} GPUs
+:link: gpu
+:link-type: doc
+
+The device, the precision, TF32 and performance.
 :::
 
 :::{grid-item-card} Performance
@@ -88,7 +109,7 @@ How changes to ESTEL are made.
 :hidden:
 
 install
-quickstart
+guide
 maths
 api
 Reference <reference/index>
