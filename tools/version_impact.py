@@ -69,6 +69,7 @@ NON_PACKAGE_PREFIX = ".github/"
 CHANGELOG = "CHANGELOG.md"
 
 
+# The reason the `bench` label gives; check_release recognises it, to advise removing the label.
 BENCH_REASON = "the `bench` label is set"
 
 
@@ -171,17 +172,17 @@ def check_release(root: Path, head: str, release: str, impact: Impact) -> None:
         impact.errors.append(
             f"A release PR removes every news fragment: the entry of {release} in {CHANGELOG} "
             "says what they say, and a fragment left in changes/ would come back in the notes of "
-            f"the next release. Remove {', '.join(left)}, after putting what it says in the "
-            "entry if it is not there yet."
+            f"the next release. Remove {', '.join(left)}, after putting what they say in the "
+            "entry, if it is not there yet."
         )
     if impact.required != "patch":
         causes = [reason for reason in impact.reasons if not reason.startswith("patch")]
-        label_only = all(cause.endswith(BENCH_REASON) for cause in causes)
+        label = [cause for cause in causes if cause.endswith(BENCH_REASON)]
         advice = (
             "Remove the `bench` label: a change of performance goes in a PR of its own."
-            if label_only
+            if label == causes
             else "Move that change to a PR of its own, with its news fragment, and merge it "
-            "before the release."
+            "before the release" + (", and remove the `bench` label." if label else ".")
         )
         impact.errors.append(
             f"This release PR requires a {impact.required} bump ({'; '.join(causes)}), and a "

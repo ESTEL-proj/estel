@@ -444,19 +444,20 @@ def test_release_pr_leaves_no_fragment(
 
 
 @pytest.mark.parametrize(
-    ("extra", "labels", "advice"),
+    ("extra", "labels", "advice", "fragment"),
     [
         pytest.param(
             {"api/manifest.json": manifest({}), "changes/9.patch.md": "The release."},
             (),
             "Move that change to a PR of its own",
+            True,
             id="entry-removed-and-fragment",
         ),
-        pytest.param({}, ("--labels", "bench"), "Remove the `bench` label", id="bench-label"),
+        pytest.param({}, ("--labels", "bench"), "Remove the `bench`", False, id="bench-label"),
     ],
 )
 def test_release_pr_requires_no_more_than_a_patch(
-    repo: Path, extra: dict[str, str], labels: tuple[str, ...], advice: str
+    repo: Path, extra: dict[str, str], labels: tuple[str, ...], advice: str, fragment: bool
 ) -> None:
     """Every error of a release PR shows at once, with what to do."""
     on_main(repo, {"CHANGELOG.md": PLAIN})
@@ -465,4 +466,4 @@ def test_release_pr_requires_no_more_than_a_patch(
     assert result.returncode == 1
     assert "a release PR requires no more than a patch" in result.stderr
     assert advice in result.stderr
-    assert ("A release PR removes every news fragment" in result.stderr) is bool(extra)
+    assert ("A release PR removes every news fragment" in result.stderr) is fragment
