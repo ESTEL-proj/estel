@@ -25,8 +25,10 @@ The declared bump is read from the news fragments the branch adds,
 ``changes/<PR>.<major|minor|patch>.md`` (towncrier). The tool fails if there is none, if one
 is misnamed, or if the declared bump is below the required one. A release PR needs none: one
 that changes ``project.version`` in ``pyproject.toml`` and adds the entry of that version to
-``CHANGELOG.md``, which replaces the fragments it removes (reference, §7.1, "Releases"). Every
-other rule holds for it.
+``CHANGELOG.md``, which replaces the fragments it removes (decision of the maintainer,
+3 December 2026). It adds no fragment either, and requires no more than a patch: a change that
+requires a minor or a major goes in a PR of its own, with its fragment. Every other rule holds
+for it.
 
 Usage (CI passes the PR number and its labels)::
 
@@ -109,11 +111,6 @@ def show(root: Path, rev: str, path: str) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
-def package_major(pyproject_text: str) -> int:
-    version = tomllib.loads(pyproject_text).get("project", {}).get("version", "0.0.0")
-    return int(str(version).split(".")[0])
-
-
 def project_version(pyproject_text: str) -> str | None:
     """``project.version`` of a ``pyproject.toml``, or None when there is none."""
     if not pyproject_text:
@@ -122,21 +119,31 @@ def project_version(pyproject_text: str) -> str | None:
     return str(version) if version else None
 
 
+def package_major(pyproject_text: str) -> int:
+    return int((project_version(pyproject_text) or "0.0.0").split(".")[0])
+
+
+def new_version(root: Path, base: str, head: str) -> str | None:
+    """The version ``head`` sets in ``pyproject.toml``, when it differs from ``base``'s."""
+    after = project_version(show(root, head, "pyproject.toml"))
+    return after if after != project_version(show(root, base, "pyproject.toml")) else None
+
+
 def released_version(root: Path, base: str, head: str) -> str | None:
     """The version a release PR releases, or None: the PR changes ``project.version`` and adds
     the entry of that version to ``CHANGELOG.md``, read as ``tools/check_changelog.py`` reads
     it (the example of the format, in a code block of the header, is no entry)."""
-    before = project_version(show(root, base, "pyproject.toml"))
-    after = project_version(show(root, head, "pyproject.toml"))
-    if after is None or after == before:
+    version = new_version(root, base, head)
+    if version is None:
         return None
-
-    from check_changelog import parse  # here: check_changelog imports this module
+    # Imported here, not at the top: check_changelog imports this module, and an import at the
+    # top would be circular.
+    from check_changelog import parse
 
     def versions(rev: str) -> set[str]:
         return {entry.version for entry in parse(show(root, rev, CHANGELOG))[0]}
 
-    return after if after in versions(head) and after not in versions(base) else None
+    return version if version in versions(head) and version not in versions(base) else None
 
 
 def read_counters(text: str, origin: str) -> tuple[dict[str, int], list[str]]:
@@ -307,15 +314,41 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
             declared = level
 
     release = released_version(root, merge_base, head)
-    if declared is None and release is not None:
+    fragments = [
+        path
+        for path in sorted(added)
+        if path.startswith("changes/") and not Path(path).name.startswith(".")
+    ]
+    if release is not None and fragments:
+        impact.errors.append(
+            f"A release PR adds no news fragment: the entry of {release} in {CHANGELOG} says what "
+            f"it changes, and a fragment would come back in the notes of the next release. "
+            f"Remove {', '.join(fragments)}."
+        )
+    elif release is not None and impact.required != "patch":
+        reasons = "; ".join(r for r in impact.reasons if not r.startswith("patch"))
+        impact.errors.append(
+            f"This release PR also requires a {impact.required} bump ({reasons}), and a release "
+            "PR requires no more than a patch. Move that change to a PR of its own, with its "
+            "news fragment, and merge it before the release."
+        )
+    elif release is not None:
         impact.notes.append(
             f"release PR of {release}: its entry in {CHANGELOG} replaces the news fragments, "
             "so it needs none."
         )
     elif declared is None:
+        version = new_version(root, merge_base, head)
+        release_hint = (
+            f" If this is the release PR of {version}, add its entry `## ESTEL {version} "
+            f"(<YYYY-MM-DD>)`, with its line of reference counters, to {CHANGELOG} instead: "
+            "a release PR needs no fragment."
+            if version is not None
+            else ""
+        )
         impact.errors.append(
             f"No news fragment. Add changes/{pr if pr is not None else '<PR>'}."
-            f"{impact.required}.md describing the change in one or two sentences."
+            f"{impact.required}.md describing the change in one or two sentences.{release_hint}"
         )
     elif LEVELS.index(declared) < LEVELS.index(impact.required):
         impact.errors.append(

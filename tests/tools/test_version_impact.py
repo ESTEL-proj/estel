@@ -324,72 +324,108 @@ def test_counters_absent_on_base_count_as_zero(tmp_path: Path) -> None:
     assert "REFERENCE" not in result.stdout + result.stderr
 
 
-RELEASE_ENTRY = "## ESTEL 1.3.0 (2026-12-15)\n\nReference counters: statistics 3, synthesis 1\n"
+def release_entry(version: str) -> str:
+    return f"## ESTEL {version} (2026-12-15)\n\nReference counters: statistics 3, synthesis 1\n"
 
 
-def test_release_pr_needs_no_fragment(repo: Path) -> None:
-    """A release PR changes ``project.version`` and adds that version's entry to
-    ``CHANGELOG.md``, which replaces the fragments it removes."""
-    commit(repo, {"changes/5.patch.md": "An earlier change."})
+PLAIN = "# Changelog\n\n<!-- towncrier release notes start -->\n"
+# The header of CHANGELOG.md shows the form of an entry in a code block: no entry.
+FENCED = (
+    f"# Changelog\n\n```markdown\n{release_entry('1.3.0')}```\n\n"
+    "<!-- towncrier release notes start -->\n"
+)
+
+
+def on_main(repo: Path, files: dict[str, str]) -> None:
+    """Merge ``files`` and a fragment into ``main``, then branch ``release`` off it."""
+    commit(repo, {**files, "changes/5.patch.md": "An earlier change."})
     git(repo, "checkout", "-q", "main")
     git(repo, "merge", "-q", "--no-ff", "-m", "merge", "feature")
     git(repo, "checkout", "-q", "-b", "release")
+
+
+def release(repo: Path, version: str, header: str, extra: dict[str, str] | None = None) -> None:
+    """The release PR of ``version``: the fragments removed, the version and its entry."""
     git(repo, "rm", "-q", "changes/5.patch.md")
     commit(
         repo,
         {
-            "pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n',
-            "CHANGELOG.md": f"# Changelog\n\n{RELEASE_ENTRY}",
+            "pyproject.toml": f'[project]\nname = "estel"\nversion = "{version}"\n',
+            "CHANGELOG.md": f"{header}\n{release_entry(version)}",
+            **(extra or {}),
         },
     )
+
+
+@pytest.mark.parametrize("header", [PLAIN, FENCED], ids=["plain", "fenced-example"])
+@pytest.mark.parametrize("version", ["1.3.0", "1.3.0rc1"])
+def test_release_pr_needs_no_fragment(repo: Path, header: str, version: str) -> None:
+    """A release PR changes ``project.version`` and adds that version's entry to
+    ``CHANGELOG.md``, which replaces the fragments it removes."""
+    on_main(repo, {"CHANGELOG.md": header})
+    release(repo, version, header)
     result = impact(repo, "--pr", "9")
     assert result.returncode == 0, result.stderr
-    assert "release PR of 1.3.0" in result.stdout
+    assert f"release PR of {version}" in result.stdout
 
 
 @pytest.mark.parametrize(
-    "files",
+    ("files", "hint"),
     [
         pytest.param(
             {"pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n'},
+            True,
             id="version-without-entry",
         ),
-        pytest.param(
-            {"CHANGELOG.md": f"# Changelog\n\n{RELEASE_ENTRY}"}, id="entry-without-version"
-        ),
+        pytest.param({"CHANGELOG.md": PLAIN + release_entry("1.3.0")}, False, id="entry-only"),
         pytest.param(
             {
                 "pyproject.toml": '[project]\nname = "estel"\nversion = "1.4.0"\n',
-                "CHANGELOG.md": f"# Changelog\n\n{RELEASE_ENTRY}",
+                "CHANGELOG.md": PLAIN + release_entry("1.3.0"),
             },
+            True,
             id="entry-of-another-version",
         ),
     ],
 )
-def test_only_a_release_pr_is_spared_the_fragment(repo: Path, files: dict[str, str]) -> None:
+def test_only_a_release_pr_is_spared_the_fragment(
+    repo: Path, files: dict[str, str], hint: bool
+) -> None:
     commit(repo, files)
     result = impact(repo, "--pr", "9")
     assert result.returncode == 1
-    assert "No news fragment" in result.stderr + result.stdout
+    assert "No news fragment" in result.stderr
+    assert ("If this is the release PR of" in result.stderr) is hint
 
 
-def test_the_example_of_the_format_is_no_entry(repo: Path) -> None:
-    """The header of ``CHANGELOG.md`` shows the form of an entry in a code block: it does not
-    make the release PR's entry an old one."""
-    marker = "<!-- towncrier release notes start -->"
-    header = f"# Changelog\n\n```markdown\n{RELEASE_ENTRY}```\n\n{marker}\n"
-    commit(repo, {"CHANGELOG.md": header, "changes/5.patch.md": "The header."})
-    git(repo, "checkout", "-q", "main")
-    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "feature")
-    git(repo, "checkout", "-q", "-b", "release")
-    git(repo, "rm", "-q", "changes/5.patch.md")
-    commit(
-        repo,
-        {
-            "pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n',
-            "CHANGELOG.md": f"{header}\n{RELEASE_ENTRY}",
-        },
-    )
+def test_an_entry_already_on_main_is_no_release(repo: Path) -> None:
+    on_main(repo, {"CHANGELOG.md": PLAIN + release_entry("1.3.0")})
+    commit(repo, {"pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n'})
     result = impact(repo, "--pr", "9")
-    assert result.returncode == 0, result.stderr
-    assert "release PR of 1.3.0" in result.stdout
+    assert result.returncode == 1
+    assert "No news fragment" in result.stderr
+
+
+def test_release_pr_adds_no_fragment(repo: Path) -> None:
+    on_main(repo, {"CHANGELOG.md": PLAIN})
+    release(repo, "1.3.0", PLAIN, {"changes/9.patch.md": "The release."})
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == 1
+    assert "A release PR adds no news fragment" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("extra", "labels"),
+    [
+        pytest.param({"api/manifest.json": manifest({})}, (), id="entry-removed"),
+        pytest.param({}, ("--labels", "bench"), id="bench-label"),
+    ],
+)
+def test_release_pr_requires_no_more_than_a_patch(
+    repo: Path, extra: dict[str, str], labels: tuple[str, ...]
+) -> None:
+    on_main(repo, {"CHANGELOG.md": PLAIN})
+    release(repo, "1.3.0", PLAIN, extra)
+    result = impact(repo, "--pr", "9", *labels)
+    assert result.returncode == 1
+    assert "a release PR requires no more than a patch" in result.stderr
