@@ -25,7 +25,8 @@ package's metadata."""
 STATISTICS_REFERENCE: int = _reference.STATISTICS_REFERENCE
 """The reference counter of the statistics, an integer never reset: it increases by one
 whenever any statistic value changes, so that within one value the statistics are unchanged up
-to the tolerances of ESTEL's tests. It becomes 1 at the 1.0.0 freeze."""
+to the tolerances of ESTEL's tests. It is 0 at 1.0.0, where it names the reference values
+frozen with that release, and becomes 1 with the first change of a value after 1.0.0."""
 
 SYNTHESIS_REFERENCE: int = _reference.SYNTHESIS_REFERENCE
 """The reference counter of the syntheses, an integer never reset: it increases by one whenever

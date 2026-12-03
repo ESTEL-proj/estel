@@ -32,8 +32,8 @@ entries go below the next line.
 Reference counters: statistics 0, synthesis 0
 
 ESTEL 1.0.0 is the first release of ESTEL, the successor of STL. It computes the same
-scattering-transform statistics as STL, each value checked against STL and against an
-independent NumPy oracle, and its reference values are frozen.
+scattering-transform statistics as STL, checked against STL wherever STL computes them and
+against an independent NumPy oracle, and its reference values are frozen.
 
 ### What it computes
 
@@ -43,10 +43,10 @@ independent NumPy oracle, and its reference values are frozen.
   products.
 - **Statistics:** `mean`, `var`, the scattering statistics `S1` to `S4`, and on 2D data the power
   spectrum, with four estimators and an automatic choice. Normalisation by the data's own
-  statistics or by a reference; isotropic, angular-Fourier and scale-cosine reductions; flat
-  vectors; saving and loading.
+  statistics or by a reference; isotropic, angular-Fourier and scale-cosine reductions, except on
+  tensor products; flat vectors; saving and loading.
 - **Synthesis:** fields whose statistics match target maps or target statistics, for periodic 2D
-  fields and the full HEALPix sky, with L-BFGS and checkpoints.
+  fields and the full HEALPix sky, with L-BFGS and checkpoints, on the PyTorch backend.
 - **Differentiation:** first and second order, through PyTorch's autograd.
 
 ### Backends and devices
@@ -56,14 +56,15 @@ independent NumPy oracle, and its reference values are frozen.
   says how to switch it back on.
 - **On a GPU,** the reference tests pass on an NVIDIA A100 with their own tolerances. CI runs on
   the CPU only.
-- **JAX** is an experimental backend: tested on every pull request, not covered by the guarantees
-  of 1.0.0, and not measured on a GPU.
+- **JAX** is an experimental backend for the statistics: tested on every pull request, not
+  covered by the guarantees of 1.0.0, and not measured on a GPU. Syntheses run on PyTorch only.
 
 ### Parity with STL and the reference values
 
 - **Parity.** Every comparison with STL passes in float64. The parity report,
-  [`docs/validation/stl_parity.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/validation/stl_parity.md),
-  is signed off by the three maintainers; one case is compared in float64 only.
+  [`docs/validation/stl_parity.md`](https://github.com/ESTEL-proj/estel/blob/v1.0.0/docs/validation/stl_parity.md),
+  is signed off by the three CODEOWNERS; one case is compared in float64 only, and a few cases,
+  partial HEALPix skies among them, with the oracle only.
 - **Departures.** ESTEL departs from STL where a decision says so, as the report lists: for
   example, missing values are weights, with finite gradients, and `standardize=True` is the
   default.
@@ -73,10 +74,13 @@ independent NumPy oracle, and its reference values are frozen.
 
 ### Compatibility
 
-- **Files** saved by versions before 1.0.0 are not read: the schema of `estel.io` starts again at
-  version 1.
-- **The public API** is the list of `api/manifest.json`. Removing or changing a name, or changing
-  a default, is a major version.
+- **Files** saved by versions before 1.0.0 are not supported: the schema of `estel.io` starts
+  again at version 1, and files of schema versions 2 to 10 are refused.
+- **The public API** is the list of `api/manifest.json`. Removing or changing a name is a major
+  version; during step 2, changes of defaults ship in 1.x minor versions, until 2.0.0.
+- **Statistics values** may change in a 1.x release, as step 2 corrects the mathematics. Each
+  change bumps `STATISTICS_REFERENCE`, which every saved file records: record it with your
+  results.
 
 ### Documentation and performance
 
@@ -86,9 +90,13 @@ independent NumPy oracle, and its reference values are frozen.
 - **Performance:** the figures of the current version are on the
   [Performance](https://estel.readthedocs.io/en/stable/performance.html) page, and indicative
   figures on an NVIDIA A100 on the [GPUs](https://estel.readthedocs.io/en/stable/gpu.html) page.
+- **Questions and problems:** [the issues](https://github.com/ESTEL-proj/estel/issues).
 
 ### What comes next
 
-Step 2, in the [roadmap](https://estel.readthedocs.io/en/stable/roadmap.html): JAX as a stable
-backend, a Rust engine, MPI, the power spectrum in every geometry, masks in tensor products, and
-syntheses of non-periodic and masked fields.
+The [roadmap](https://estel.readthedocs.io/en/stable/roadmap.html). Step 2a corrects the
+mathematics: centred covariances, the low-pass filter in every family, the canonical set of
+coefficients, and complete reductions. These change statistics values in 1.x releases, each with
+a bump of `STATISTICS_REFERENCE`. Step 2b brings the advanced optimisations, the Rust engine among
+them, and ends with 2.0.0. Later entries include JAX as a stable backend, MPI, the power spectrum
+in every geometry, masks in tensor products, and syntheses of non-periodic and masked fields.

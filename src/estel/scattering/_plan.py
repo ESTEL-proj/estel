@@ -937,7 +937,7 @@ class STPlanTensorProd(STPlan):
         )
 
     def _content(self) -> tuple[dict[str, Any], dict[str, NDArray[Any]]]:
-        """Schema version 5."""
+        """The content of a saved file, in the schema of ``estel.io``."""
         content = {
             "geometry": self.geometry._geometry,
             "blocks": [g._geometry for g in self.block_geometries],
