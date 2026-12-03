@@ -322,3 +322,148 @@ def test_counters_absent_on_base_count_as_zero(tmp_path: Path) -> None:
     result = impact(tmp_path, "--pr", "7")
     assert result.returncode == 0, result.stderr
     assert "REFERENCE" not in result.stdout + result.stderr
+
+
+def release_entry(version: str) -> str:
+    return f"## ESTEL {version} (2026-12-15)\n\nReference counters: statistics 3, synthesis 1\n"
+
+
+PLAIN = "# Changelog\n\n<!-- towncrier release notes start -->\n"
+# The header of CHANGELOG.md shows the form of an entry in a code block: no entry.
+FENCED = (
+    f"# Changelog\n\n```markdown\n{release_entry('1.3.0')}```\n\n"
+    "<!-- towncrier release notes start -->\n"
+)
+
+
+def on_main(repo: Path, files: dict[str, str]) -> None:
+    """Merge ``files`` and a fragment into ``main``, then branch ``release`` off it."""
+    commit(repo, {**files, "changes/5.patch.md": "An earlier change."})
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+    git(repo, "checkout", "-q", "-b", "release")
+
+
+def release(
+    repo: Path, version: str, header: str, extra: dict[str, str] | None = None, keep: bool = False
+) -> None:
+    """The release PR of ``version``: the fragments removed (unless ``keep``), the version and
+    its entry."""
+    if not keep:
+        git(repo, "rm", "-q", "changes/5.patch.md")
+    commit(
+        repo,
+        {
+            "pyproject.toml": f'[project]\nname = "estel"\nversion = "{version}"\n',
+            "CHANGELOG.md": f"{header}\n{release_entry(version)}",
+            **(extra or {}),
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("header", "version"),
+    [
+        pytest.param(PLAIN, "1.3.0", id="plain"),
+        pytest.param(FENCED, "1.3.0", id="fenced-example"),
+        pytest.param(PLAIN, "1.3.0rc1", id="release-candidate"),
+    ],
+)
+def test_release_pr_needs_no_fragment(repo: Path, header: str, version: str) -> None:
+    """A release PR changes ``project.version`` and adds that version's entry to
+    ``CHANGELOG.md``, which replaces the fragments it removes."""
+    on_main(repo, {"CHANGELOG.md": header})
+    release(repo, version, header)
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == 0, result.stderr
+    assert f"release PR of {version}" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("files", "hint"),
+    [
+        pytest.param(
+            {"pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n'},
+            True,
+            id="version-without-entry",
+        ),
+        pytest.param({"CHANGELOG.md": PLAIN + release_entry("1.3.0")}, False, id="entry-only"),
+        pytest.param(
+            {
+                "pyproject.toml": '[project]\nname = "estel"\nversion = "1.4.0"\n',
+                "CHANGELOG.md": PLAIN + release_entry("1.3.0"),
+            },
+            True,
+            id="entry-of-another-version",
+        ),
+    ],
+)
+def test_only_a_release_pr_is_spared_the_fragment(
+    repo: Path, files: dict[str, str], hint: bool
+) -> None:
+    commit(repo, files)
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == 1
+    assert "No news fragment" in result.stderr
+    assert ("If this is the release PR of" in result.stderr) is hint
+
+
+def test_an_entry_already_on_main_is_no_release(repo: Path) -> None:
+    on_main(repo, {"CHANGELOG.md": PLAIN + release_entry("1.3.0")})
+    commit(repo, {"pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n'})
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == 1
+    assert "No news fragment" in result.stderr
+    assert "already in CHANGELOG.md on the base branch, so this is no release PR" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("extra", "keep", "left"),
+    [
+        pytest.param(
+            {"changes/9.patch.md": "The release."}, False, "changes/9.patch.md", id="added"
+        ),
+        pytest.param({}, True, "changes/5.patch.md", id="left-on-main"),
+        pytest.param(
+            {"changes/r.patch.md": "Misnamed."}, False, "changes/r.patch.md", id="misnamed"
+        ),
+    ],
+)
+def test_release_pr_leaves_no_fragment(
+    repo: Path, extra: dict[str, str], keep: bool, left: str
+) -> None:
+    """A fragment in ``changes/`` after the release PR would come back in the next release's
+    notes: the PR removes it, whatever its name, and is told only that."""
+    on_main(repo, {"CHANGELOG.md": PLAIN})
+    release(repo, "1.3.0", PLAIN, extra, keep=keep)
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == 1
+    assert "A release PR removes every news fragment" in result.stderr
+    assert f"Remove {left}," in result.stderr
+    assert "Name it" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("extra", "labels", "advice", "fragment"),
+    [
+        pytest.param(
+            {"api/manifest.json": manifest({}), "changes/9.patch.md": "The release."},
+            (),
+            "Move that change to a PR of its own",
+            True,
+            id="entry-removed-and-fragment",
+        ),
+        pytest.param({}, ("--labels", "bench"), "Remove the `bench`", False, id="bench-label"),
+    ],
+)
+def test_release_pr_requires_no_more_than_a_patch(
+    repo: Path, extra: dict[str, str], labels: tuple[str, ...], advice: str, fragment: bool
+) -> None:
+    """Every error of a release PR shows at once, with what to do."""
+    on_main(repo, {"CHANGELOG.md": PLAIN})
+    release(repo, "1.3.0", PLAIN, extra)
+    result = impact(repo, "--pr", "9", *labels)
+    assert result.returncode == 1
+    assert "a release PR requires no more than a patch" in result.stderr
+    assert advice in result.stderr
+    assert ("A release PR removes every news fragment" in result.stderr) is fragment
