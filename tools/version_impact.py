@@ -26,9 +26,9 @@ The declared bump is read from the news fragments the branch adds,
 is misnamed, or if the declared bump is below the required one. A release PR needs none: one
 that changes ``project.version`` in ``pyproject.toml`` and adds the entry of that version to
 ``CHANGELOG.md``, which replaces the fragments it removes (decision of the maintainer,
-3 December 2026). It adds no fragment either, and requires no more than a patch: a change that
-requires a minor or a major goes in a PR of its own, with its fragment. Every other rule holds
-for it.
+3 December 2026). It leaves no fragment in ``changes/``, those merged after it was branched
+included, and requires no more than a patch: a change that requires a minor or a major goes in a
+PR of its own, with its fragment. Every other rule holds for it.
 
 Usage (CI passes the PR number and its labels)::
 
@@ -67,6 +67,9 @@ GEOMETRY_REGISTRY: tuple[str, ...] = ()
 # A PR that changes only files under this prefix does not change the package (reference, §7.2).
 NON_PACKAGE_PREFIX = ".github/"
 CHANGELOG = "CHANGELOG.md"
+
+
+BENCH_REASON = "the `bench` label is set"
 
 
 @dataclass
@@ -129,21 +132,61 @@ def new_version(root: Path, base: str, head: str) -> str | None:
     return after if after != project_version(show(root, base, "pyproject.toml")) else None
 
 
-def released_version(root: Path, base: str, head: str) -> str | None:
-    """The version a release PR releases, or None: the PR changes ``project.version`` and adds
-    the entry of that version to ``CHANGELOG.md``, read as ``tools/check_changelog.py`` reads
-    it (the example of the format, in a code block of the header, is no entry)."""
-    version = new_version(root, base, head)
-    if version is None:
-        return None
+def changelog_versions(root: Path, rev: str) -> set[str]:
+    """The versions of the entries of ``CHANGELOG.md`` at ``rev``, read as
+    ``tools/check_changelog.py`` reads them (the example of the format, in a code block of the
+    header, is no entry)."""
     # Imported here, not at the top: check_changelog imports this module, and an import at the
     # top would be circular.
     from check_changelog import parse
 
-    def versions(rev: str) -> set[str]:
-        return {entry.version for entry in parse(show(root, rev, CHANGELOG))[0]}
+    return {entry.version for entry in parse(show(root, rev, CHANGELOG))[0]}
 
-    return version if version in versions(head) and version not in versions(base) else None
+
+def released_version(root: Path, base: str, head: str) -> str | None:
+    """The version a release PR releases, or None: the PR changes ``project.version`` and adds
+    the entry of that version to ``CHANGELOG.md``."""
+    version = new_version(root, base, head)
+    if version is None or version not in changelog_versions(root, head):
+        return None
+    return version if version not in changelog_versions(root, base) else None
+
+
+def fragments(paths: list[str]) -> list[str]:
+    """The news fragments among the repository paths ``paths``: the files of ``changes/`` but its
+    hidden ones (``.gitkeep``)."""
+    return [p for p in paths if p.startswith("changes/") and not Path(p).name.startswith(".")]
+
+
+def check_release(root: Path, head: str, release: str, impact: Impact) -> None:
+    """The rules of a release PR (decision of the maintainer, 3 December 2026): its entry in
+    ``CHANGELOG.md`` replaces the news fragments, so it leaves none in ``changes/`` and needs
+    none, and it requires no more than a patch."""
+    impact.notes.append(
+        f"release PR of {release}: its entry in {CHANGELOG} replaces the news fragments, so it "
+        "needs none."
+    )
+    left = fragments(git(root, "ls-tree", "-r", "--name-only", head, "--", "changes/").splitlines())
+    if left:
+        impact.errors.append(
+            f"A release PR removes every news fragment: the entry of {release} in {CHANGELOG} "
+            "says what they say, and a fragment left in changes/ would come back in the notes of "
+            f"the next release. Remove {', '.join(left)}, after putting what it says in the "
+            "entry if it is not there yet."
+        )
+    if impact.required != "patch":
+        causes = [reason for reason in impact.reasons if not reason.startswith("patch")]
+        label_only = all(cause.endswith(BENCH_REASON) for cause in causes)
+        advice = (
+            "Remove the `bench` label: a change of performance goes in a PR of its own."
+            if label_only
+            else "Move that change to a PR of its own, with its news fragment, and merge it "
+            "before the release."
+        )
+        impact.errors.append(
+            f"This release PR requires a {impact.required} bump ({'; '.join(causes)}), and a "
+            f"release PR requires no more than a patch. {advice}"
+        )
 
 
 def read_counters(text: str, origin: str) -> tuple[dict[str, int], list[str]]:
@@ -287,16 +330,19 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
 
     # Benchmark-driven minors.
     if "bench" in labels:
-        impact.require("minor", "the `bench` label is set")
+        impact.require("minor", BENCH_REASON)
 
     # Reference counters.
     check_counters(root, merge_base, head, changed, impact)
 
+    release = released_version(root, merge_base, head)
+    if release is not None:
+        check_release(root, head, release, impact)
+        return impact
+
     # Declared bump, from the news fragments.
     declared: str | None = None
-    for path in sorted(added):
-        if not path.startswith("changes/") or Path(path).name.startswith("."):
-            continue
+    for path in fragments(sorted(added)):
         match = FRAGMENT_RE.match(path)
         if match is None:
             impact.errors.append(
@@ -313,39 +359,21 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
         if declared is None or LEVELS.index(level) > LEVELS.index(declared):
             declared = level
 
-    release = released_version(root, merge_base, head)
-    fragments = [
-        path
-        for path in sorted(added)
-        if path.startswith("changes/") and not Path(path).name.startswith(".")
-    ]
-    if release is not None and fragments:
-        impact.errors.append(
-            f"A release PR adds no news fragment: the entry of {release} in {CHANGELOG} says what "
-            f"it changes, and a fragment would come back in the notes of the next release. "
-            f"Remove {', '.join(fragments)}."
-        )
-    elif release is not None and impact.required != "patch":
-        reasons = "; ".join(r for r in impact.reasons if not r.startswith("patch"))
-        impact.errors.append(
-            f"This release PR also requires a {impact.required} bump ({reasons}), and a release "
-            "PR requires no more than a patch. Move that change to a PR of its own, with its "
-            "news fragment, and merge it before the release."
-        )
-    elif release is not None:
-        impact.notes.append(
-            f"release PR of {release}: its entry in {CHANGELOG} replaces the news fragments, "
-            "so it needs none."
-        )
-    elif declared is None:
+    if declared is None:
         version = new_version(root, merge_base, head)
-        release_hint = (
-            f" If this is the release PR of {version}, add its entry `## ESTEL {version} "
-            f"(<YYYY-MM-DD>)`, with its line of reference counters, to {CHANGELOG} instead: "
-            "a release PR needs no fragment."
-            if version is not None
-            else ""
-        )
+        if version is None:
+            release_hint = ""
+        elif version in changelog_versions(root, merge_base):
+            release_hint = (
+                f" The entry of {version} is already in {CHANGELOG} on the base branch, so this "
+                "is no release PR: a release PR adds the version and its entry together."
+            )
+        else:
+            release_hint = (
+                f" If this is the release PR of {version}, add its entry `## ESTEL {version} "
+                f"(<YYYY-MM-DD>)`, with its line of reference counters, to {CHANGELOG} instead: "
+                "a release PR needs no fragment."
+            )
         impact.errors.append(
             f"No news fragment. Add changes/{pr if pr is not None else '<PR>'}."
             f"{impact.required}.md describing the change in one or two sentences.{release_hint}"

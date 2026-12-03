@@ -344,9 +344,13 @@ def on_main(repo: Path, files: dict[str, str]) -> None:
     git(repo, "checkout", "-q", "-b", "release")
 
 
-def release(repo: Path, version: str, header: str, extra: dict[str, str] | None = None) -> None:
-    """The release PR of ``version``: the fragments removed, the version and its entry."""
-    git(repo, "rm", "-q", "changes/5.patch.md")
+def release(
+    repo: Path, version: str, header: str, extra: dict[str, str] | None = None, keep: bool = False
+) -> None:
+    """The release PR of ``version``: the fragments removed (unless ``keep``), the version and
+    its entry."""
+    if not keep:
+        git(repo, "rm", "-q", "changes/5.patch.md")
     commit(
         repo,
         {
@@ -357,8 +361,14 @@ def release(repo: Path, version: str, header: str, extra: dict[str, str] | None 
     )
 
 
-@pytest.mark.parametrize("header", [PLAIN, FENCED], ids=["plain", "fenced-example"])
-@pytest.mark.parametrize("version", ["1.3.0", "1.3.0rc1"])
+@pytest.mark.parametrize(
+    ("header", "version"),
+    [
+        pytest.param(PLAIN, "1.3.0", id="plain"),
+        pytest.param(FENCED, "1.3.0", id="fenced-example"),
+        pytest.param(PLAIN, "1.3.0rc1", id="release-candidate"),
+    ],
+)
 def test_release_pr_needs_no_fragment(repo: Path, header: str, version: str) -> None:
     """A release PR changes ``project.version`` and adds that version's entry to
     ``CHANGELOG.md``, which replaces the fragments it removes."""
@@ -404,28 +414,55 @@ def test_an_entry_already_on_main_is_no_release(repo: Path) -> None:
     result = impact(repo, "--pr", "9")
     assert result.returncode == 1
     assert "No news fragment" in result.stderr
-
-
-def test_release_pr_adds_no_fragment(repo: Path) -> None:
-    on_main(repo, {"CHANGELOG.md": PLAIN})
-    release(repo, "1.3.0", PLAIN, {"changes/9.patch.md": "The release."})
-    result = impact(repo, "--pr", "9")
-    assert result.returncode == 1
-    assert "A release PR adds no news fragment" in result.stderr
+    assert "already in CHANGELOG.md on the base branch, so this is no release PR" in result.stderr
 
 
 @pytest.mark.parametrize(
-    ("extra", "labels"),
+    ("extra", "keep", "left"),
     [
-        pytest.param({"api/manifest.json": manifest({})}, (), id="entry-removed"),
-        pytest.param({}, ("--labels", "bench"), id="bench-label"),
+        pytest.param(
+            {"changes/9.patch.md": "The release."}, False, "changes/9.patch.md", id="added"
+        ),
+        pytest.param({}, True, "changes/5.patch.md", id="left-on-main"),
+        pytest.param(
+            {"changes/r.patch.md": "Misnamed."}, False, "changes/r.patch.md", id="misnamed"
+        ),
+    ],
+)
+def test_release_pr_leaves_no_fragment(
+    repo: Path, extra: dict[str, str], keep: bool, left: str
+) -> None:
+    """A fragment in ``changes/`` after the release PR would come back in the next release's
+    notes: the PR removes it, whatever its name, and is told only that."""
+    on_main(repo, {"CHANGELOG.md": PLAIN})
+    release(repo, "1.3.0", PLAIN, extra, keep=keep)
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == 1
+    assert "A release PR removes every news fragment" in result.stderr
+    assert f"Remove {left}," in result.stderr
+    assert "Name it" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("extra", "labels", "advice"),
+    [
+        pytest.param(
+            {"api/manifest.json": manifest({}), "changes/9.patch.md": "The release."},
+            (),
+            "Move that change to a PR of its own",
+            id="entry-removed-and-fragment",
+        ),
+        pytest.param({}, ("--labels", "bench"), "Remove the `bench` label", id="bench-label"),
     ],
 )
 def test_release_pr_requires_no_more_than_a_patch(
-    repo: Path, extra: dict[str, str], labels: tuple[str, ...]
+    repo: Path, extra: dict[str, str], labels: tuple[str, ...], advice: str
 ) -> None:
+    """Every error of a release PR shows at once, with what to do."""
     on_main(repo, {"CHANGELOG.md": PLAIN})
     release(repo, "1.3.0", PLAIN, extra)
     result = impact(repo, "--pr", "9", *labels)
     assert result.returncode == 1
     assert "a release PR requires no more than a patch" in result.stderr
+    assert advice in result.stderr
+    assert ("A release PR removes every news fragment" in result.stderr) is bool(extra)
