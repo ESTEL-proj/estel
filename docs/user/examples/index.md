@@ -8,7 +8,7 @@ documentation. The [quickstart](../quickstart.md) covers a periodic 2D field and
   spectrum.
 - [The HEALPix sphere](healpix.md): a field on the sphere with a missing base pixel, and a
   synthesis on the full sky.
-- [Tensor products](tensor_product.md): an image in time, a 2D block and a 1D block.
+- [Tensor products](tensor_prod.md): an image in time, a 2D block and a 1D block.
 
 ```{toctree}
 :hidden:
@@ -16,5 +16,5 @@ documentation. The [quickstart](../quickstart.md) covers a periodic 2D field and
 1d
 2d
 healpix
-tensor_product
+tensor_prod
 ```
