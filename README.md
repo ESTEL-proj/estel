@@ -1,8 +1,17 @@
-# ESTEL
+<!-- The banner, as on the home page of the documentation: the square logo, which suits light and dark backgrounds alike, then the name and the acronym in text, so that they follow the reader's theme. The badges sit beside the logo, so that the column is as tall as it; PyPI drops the clear of <br>. Absolute links only: this file is also the description of the package on PyPI. The logo has a width and no height, else GitHub puts a grey tile behind it. -->
+<a href="https://estel.readthedocs.io/"><img align="left" width="164" alt="" src="https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/logo/estel-logo-square.svg"></a>
 
-[![CI](https://github.com/ESTEL-proj/estel/actions/workflows/tier0.yml/badge.svg?branch=main)](https://github.com/ESTEL-proj/estel/actions/workflows/tier0.yml)
-[![Documentation](https://readthedocs.org/projects/estel/badge/?version=latest)](https://estel.readthedocs.io/en/latest/)
-[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](https://github.com/ESTEL-proj/estel/blob/main/LICENSE)
+<h1>ESTEL</h1>
+
+<p><b>E</b>stel is a <b>S</b>cattering <b>T</b>ransform <b>E</b>xquisite <b>L</b>ibrary</p>
+
+<p>
+<a href="https://github.com/ESTEL-proj/estel/actions/workflows/tier0.yml"><img alt="CI" src="https://github.com/ESTEL-proj/estel/actions/workflows/tier0.yml/badge.svg?branch=main"></a>
+<a href="https://estel.readthedocs.io/en/latest/"><img alt="Documentation" src="https://readthedocs.org/projects/estel/badge/?version=latest"></a>
+<a href="https://github.com/ESTEL-proj/estel/blob/main/LICENSE"><img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-blue.svg"></a>
+</p>
+
+<br clear="left">
 
 <!-- The block between the two markers below is also the top of the home page of the documentation, docs/user/index.md, which includes it: write it for both, with absolute links. -->
 <!-- shared with the documentation: begin -->

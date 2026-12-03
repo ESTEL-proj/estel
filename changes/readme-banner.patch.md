@@ -1,0 +1,1 @@
+The README opens with a banner, as the home page of the documentation does: the logo, then the name of ESTEL and its acronym in text, which follow the light or dark theme of the reader, and the badges.
