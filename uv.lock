@@ -768,7 +768,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "array-api-compat", specifier = ">=1.11" },
+    { name = "array-api-compat", specifier = ">=1.12" },
     { name = "jax", marker = "extra == 'jax'", specifier = ">=0.5" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "torch", marker = "sys_platform != 'linux'", specifier = ">=2.6,<3" },

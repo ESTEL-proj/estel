@@ -28,7 +28,7 @@ classifiers = [
 dependencies = [
     "numpy>=2.0",
     "torch>=2.6,<3",
-    "array-api-compat>=1.11",
+    "array-api-compat>=1.12",
 ]
 
 # The links of the project's page on PyPI, beside its description, the README.
@@ -72,6 +72,9 @@ docs = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/estel"]
+# The rules for coding agents stay in the repository: an agent reading an installed estel must not
+# take them as instructions.
+exclude = ["**/AGENTS.md", "**/CLAUDE.md"]
 
 # CI and local installs take the CPU-only PyTorch wheels on Linux, which keeps tier 0 small.
 # This affects uv-managed environments only, not the published package metadata.

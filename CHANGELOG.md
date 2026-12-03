@@ -74,6 +74,8 @@ against an independent NumPy oracle, and its reference values are frozen.
 
 ### Compatibility
 
+- **Requirements:** Python 3.11 or later, NumPy 2.0, PyTorch 2.6 (below 3) and array-api-compat
+  1.12 or later; JAX 0.5 or later for the experimental backend (`pip install "estel[jax]"`).
 - **Files** saved by versions before 1.0.0 are not supported: the schema of `estel.io` starts
   again at version 1, and files of schema versions 2 to 10 are refused.
 - **The public API** is the list of `api/manifest.json`. Removing or changing a name is a major

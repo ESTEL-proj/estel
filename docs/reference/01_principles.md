@@ -39,6 +39,6 @@
 
 ### 1.6 Supported versions and dependencies
 
-- **Minimum versions**, confirmed on 12 November 2026: Python 3.11, NumPy 2.0, PyTorch 2.6 and array-api-compat 1.11; JAX 0.5 for the experimental backend, as an optional extra (`estel[jax]`), and optax 0.2.4 in step 2. All were released in 2025 or earlier, so the 2025 versions of the scientific Python stack are supported.
+- **Minimum versions**, confirmed on 12 November 2026: Python 3.11, NumPy 2.0, PyTorch 2.6 and array-api-compat 1.12 (raised from 1.11 on 3 December 2026: with 1.11 and PyTorch 2.6 to 2.11 the gradients are wrong, with no error); JAX 0.5 for the experimental backend, as an optional extra (`estel[jax]`), and optax 0.2.4 in step 2. All were released in 2025 or earlier, so the 2025 versions of the scientific Python stack are supported.
 - **Ranges and a lock file.** `pyproject.toml` declares minimum versions, with an upper bound only for dependencies that often break their API (for example `torch>=2.6,<3`). A lock file pins exact versions for CI and for generating reference values. Updating it is a PR like any other, and must leave reference values unchanged.
 - **As few dependencies as possible, and none on young research code.** What ESTEL needs from small research packages is ported into ESTEL, with attribution, rather than imported. Such packages may only appear as pinned, test-only dependencies, used to cross-check a port. healpix-analyse is the first case ([Appendix B.2](appendix_b_provenance.md#b2-code-ported-and-its-licence)).
