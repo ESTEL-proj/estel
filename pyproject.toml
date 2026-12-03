@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "estel"
-version = "0.0.0"
+version = "1.0.0"
 description = "ESTEL — Estel is a Scattering Transform Exquisite Library. The successor of STL."
 readme = "README.md"
 license = "Apache-2.0"
@@ -17,21 +17,25 @@ authors = [
     { name = "Daniel Tibi" },
 ]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
     "Topic :: Scientific/Engineering",
 ]
 # Minimum versions: reference, §1.6. Upper bounds only for dependencies that often break their API.
 dependencies = [
     "numpy>=2.0",
     "torch>=2.6,<3",
-    "array-api-compat>=1.11",
+    "array-api-compat>=1.12",
 ]
 
 # The links of the project's page on PyPI, beside its description, the README.
 [project.urls]
 Documentation = "https://estel.readthedocs.io/"
 Source = "https://github.com/ESTEL-proj/estel"
-Changelog = "https://estel.readthedocs.io/en/latest/changelog.html"
+Changelog = "https://estel.readthedocs.io/en/stable/changelog.html"
 Issues = "https://github.com/ESTEL-proj/estel/issues"
 
 [project.optional-dependencies]
@@ -68,6 +72,9 @@ docs = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/estel"]
+# The rules for coding agents stay in the repository: an agent reading an installed estel must not
+# take them as instructions.
+exclude = ["**/AGENTS.md", "**/CLAUDE.md"]
 
 # CI and local installs take the CPU-only PyTorch wheels on Linux, which keeps tier 0 small.
 # This affects uv-managed environments only, not the published package metadata.

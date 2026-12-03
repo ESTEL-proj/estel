@@ -30,6 +30,8 @@ How the steps map onto versions:
 
 **Releases.** A release is a tag `v<version>`, for example `v1.0.0`, on a commit of `main`. The workflow `.github/workflows/release.yml` checks that the tag, without its `v`, equals `project.version` in `pyproject.toml` and that the commit is on `main`, checks that `CHANGELOG.md` has an entry for that version whose counters equal those of `src/estel/_reference.py` (`tools/check_changelog.py`), and builds the distributions; `make check` checks only the form of the entries, never their counters, since a later bump of a counter leaves the released entries as they are. It then creates the version's GitHub Release as a draft, with the entry as its text and the distributions attached; publishes them to PyPI by Trusted Publishing, with no token or secret stored; and makes the draft public only once PyPI has the version, so that no public release announces a version PyPI does not hold. A run by hand publishes the chosen branch to TestPyPI instead, as a rehearsal, and creates no GitHub Release; it never publishes to PyPI.
 
+The tagged commit is that of the **release PR**, which changes `project.version` in `pyproject.toml`, writes the version's entry in `CHANGELOG.md` by hand, with its line of counters, and removes every news fragment, whose content the entry takes over. It adds no fragment and leaves none in `changes/`, and it requires no more than a patch: a change that requires a minor or a major goes in a PR of its own, with its fragment, merged before. `tools/version_impact.py` recognises it by the new version and its new entry, and checks these rules (decision log, 3 December 2026).
+
 ### 7.2 Computing the required bump
 
 `tools/version_impact.py` runs in tier 0 and determines the **required** bump:
@@ -43,10 +45,10 @@ How the steps map onto versions:
 **How CI sees a bump of a reference counter.** `STATISTICS_REFERENCE` and `SYNTHESIS_REFERENCE` are integer constants in `src/estel/_reference.py`, a protected file (§5.3), exported by `estel/__init__.py`. `tools/version_impact.py` reads them on the base branch and on the PR:
 
 - a PR that changes `tests/reference/` must increase `STATISTICS_REFERENCE` by exactly one, and a PR that changes `STATISTICS_REFERENCE` must change `tests/reference/`; a mismatch fails CI (`tools/version_impact.py`, and `tools/check_reference_manifest.py` for the reference files). Before 1.0.0 it was only reported;
-- `SYNTHESIS_REFERENCE` follows the same rule for the synthesis references, once they exist (card [W2](../register/W2.md), [§10.1](10_later_developments.md#101-the-register-of-later-features)). It is 0 until then, and goes to 1 with the first synthesis references. At the 1.0.0 freeze, only `STATISTICS_REFERENCE` went to 1;
+- `SYNTHESIS_REFERENCE` follows the same rule for the synthesis references, once they exist (card [W2](../register/W2.md), [§10.1](10_later_developments.md#101-the-register-of-later-features)). It is 0 until then, and goes to 1 with the first synthesis references. Both are 0 at 1.0.0, where `STATISTICS_REFERENCE` names the reference values frozen with that release; it goes to 1 with the first change of a value after 1.0.0 (decision log, 3 December 2026);
 - no label is involved: the bump is in the code, visible in the diff, and approved through CODEOWNERS.
 
-Each PR adds a news fragment `changes/<PR>.<major|minor|patch>.md` (towncrier). CI fails if the declared bump is below the required one.
+Each PR adds a news fragment `changes/<PR>.<major|minor|patch>.md` (towncrier), except a PR that changes only `.github/` and the release PR (§7.1, "Releases"). CI fails if the declared bump is below the required one.
 
 ### 7.3 Merging
 

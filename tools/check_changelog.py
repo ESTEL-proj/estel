@@ -9,7 +9,7 @@ shows in the release notes::
 
     ## ESTEL 1.0.0 (2026-12-15)
 
-    Reference counters: statistics 1, synthesis 0
+    Reference counters: statistics 0, synthesis 0
 
     The text of the release, in Markdown, with headings of level 3 (###) and below.
 

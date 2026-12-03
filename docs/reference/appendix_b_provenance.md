@@ -90,7 +90,7 @@ The words borrowed from STL that the reference still uses are in B.7.
 1. The `_spec` oracle produced the reference values (§4.2), in float64, with `tools/make_reference.py`, on the inputs of the parity cases that produce statistics; the partial skies of HEALPix were left out (`docs/maths.md`, OP-110; transfer document, Part IV, §22, row of 30 November 2026, "The reference cases").
 2. The same cases were run through STL and compared with the oracle, which checked the oracle itself.
 3. The three CODEOWNERS signed off the parity report, [`docs/validation/stl_parity.md`](../validation/stl_parity.md).
-4. The reference values were frozen with the 1.0.0 tag, with `STATISTICS_REFERENCE = 1`.
+4. The reference values were frozen with the 1.0.0 tag, at `STATISTICS_REFERENCE = 0`: the counter names them, and becomes 1 with the first change of a value after 1.0.0 (decision of 3 December 2026, [decisions.md](decisions.md)).
 
 The reference inputs are seeded synthetic fields, plus two turbulence maps of STL's test data, `data/test/Turb_6.npy` of STL-Dev `master` at `8eaf769`: maps 0 and 1, each averaged over 4 × 4 blocks to 64 × 64, which keeps them periodic, in the case `statistics_default_2d` (§5.1; transfer document, Part IV, §22, row of 30 November 2026, "The public data of the references").
 

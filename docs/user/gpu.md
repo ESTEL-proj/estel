@@ -1,7 +1,10 @@
 # GPUs
 
 ESTEL runs on NVIDIA GPUs through PyTorch, with the same code and the same results as on the CPU,
-up to rounding. This page says how to choose the device and the precision, what ESTEL does with
+up to rounding. On HEALPix, the results also vary slightly from one run to the next on CUDA,
+where PyTorch's `index_add` does not fix the order of its additions
+([`docs/policy/TOLERANCES.md`](https://github.com/ESTEL-proj/estel/blob/main/docs/policy/TOLERANCES.md)).
+This page says how to choose the device and the precision, what ESTEL does with
 TF32, and what to expect of the performance.
 
 ## The device
@@ -53,8 +56,11 @@ are indicative: measured on 2 December 2026 on one NVIDIA A100-SXM4-80GB of the 
 repository that waits for the GPU after every call: three cases of
 [`bench/cases.toml`](https://github.com/ESTEL-proj/estel/blob/main/bench/cases.toml),
 `planar-periodic`, `healpix-masked-64` and `tensor-prod-2d1d-64`, and three larger 2D ones. Each
-time is the forward pass and the gradient of a loss, the median of 5 runs; the CPU column is an
-Apple M1 Pro with 4 threads, as `make bench` runs.
+time is the forward pass and the gradient of a loss, the median of 5 runs; the CPU columns are an
+Apple M1 Pro with 4 threads, timed by the same script, so that the columns compare. They differ
+from the figures of `make bench` on the [Performance](performance.md) page, which times the same
+cases its own way: for `healpix-masked-64` in float32, 1.05 s there, and 1.3 to 1.5 s with this
+script, from one day to another.
 
 | Case | float32, GPU | float32, CPU | float64, GPU | float64, CPU | GPU memory, float32 / float64 |
 | --- | --- | --- | --- | --- | --- |
@@ -71,9 +77,12 @@ What they say:
   0.121 s: a single small field leaves most of the GPU idle. Compute the statistics of many
   fields at once, along the batch axis.
 - **On an A100, float64 is as fast as float32 for one field, and slower in batches.** For one
-  field, float64 is as fast as float32 or faster, up to 27 % less time at 2048²: its matrix
-  products run on the A100's float64 tensor cores, while ESTEL's float32 sums over pixels run on
-  its ordinary cores, with TF32 off. For a batch of 16 fields, float32 is 3.4 times faster.
+  field, float64 is as fast as float32 or faster, up to 27 % less time at 2048². In float64,
+  ESTEL's sums over pixels are one matrix product; in float32, they are cut into blocks of 16,384
+  pixels whose products are added in double precision (`gram_sum`, in `estel/data/_moments.py`).
+  Switching TF32 back on did not change the speed (card
+  [LF84](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF84.md)). For a batch of 16
+  fields, float32 is 3.4 times faster.
   float32 always halves the memory. On GPUs whose float64 is much slower than their float32, as
   on most gaming and workstation cards, float32 is expected to be faster in every case; this was
   not measured.

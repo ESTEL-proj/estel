@@ -169,7 +169,8 @@ changelog:
 # tests/reference/MANIFEST.sha256 exists with its checksum, and no reference file is unlisted; it
 # passes, saying so, before the first references exist. A maintainer writes both with
 # tools/make_reference.py. On a pull request, CI also compares the reference files with the base
-# branch (--base): a change is reported while STATISTICS_REFERENCE is 0, and needs its bump from 1.
+# branch (--base): a change is reported while project.version is below 1.0.0, and from 1.0.0 on
+# needs a bump of STATISTICS_REFERENCE by one.
 reference-manifest:
 	$(RUN) python tools/check_reference_manifest.py
 

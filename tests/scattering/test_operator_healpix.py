@@ -154,7 +154,7 @@ def test_empty_means_give_one_advice_for_every_geometry() -> None:
 
 
 def test_statistics_go_through_a_file_and_back_to_their_operator(tmp_path: Path) -> None:
-    """``save`` stores ``depth`` and ``cell_ids`` with the mask (schema version 8), so that
+    """``save`` stores ``depth`` and ``cell_ids`` with the mask, so that
     ``load`` then ``from_statistics`` rebuild the operator of a masked partial sky; the methods
     of ``STStatistics`` work on the loaded statistics, with the axes of section 1 (decision 5 on
     #167)."""

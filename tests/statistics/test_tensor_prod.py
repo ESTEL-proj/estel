@@ -358,7 +358,7 @@ def test_reduce_raises_before_computing(reduction: str) -> None:
 
 
 def test_save_and_load_round_trip(tmp_path: Path) -> None:
-    """``estel.io``, schema version 5: the statistics of a tensor product, their blocks, J, L,
+    """``estel.io``: the statistics of a tensor product, their blocks, J, L,
     low-pass flags and reference come back unchanged; the plan is rebuilt with the signature of
     ``DataTensorProd``."""
     stats = _two_channels()

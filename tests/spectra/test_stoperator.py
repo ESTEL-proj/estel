@@ -248,11 +248,12 @@ def test_bin_centers_do_not_depend_on_the_size() -> None:
 
 
 def test_save_and_load_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``estel.io``, schema version 10: statistics with the spectrum of non-periodic data with
+    """``estel.io``, schema version 1: statistics with the spectrum of non-periodic data with
     missing pixels, its plan (``n_bins``, J, ``Jmin``, the estimator ``nan_mask``), its
     reference and its parameters, their normalisation, and ``bin_centers`` come back unchanged;
-    a file of version 9, whose plan held the normalisation, is refused, with what to do
-    (decision 6 on #191; issue #192, decisions, point 4)."""
+    a file of version 10, the last written before 1.0.0, is refused, with what to do
+    (decision 6 on #191; issue #192, decisions, point 4; transfer document, Part IV, §22,
+    P2B-08)."""
     mask = np.zeros((32, 32), dtype=bool)
     mask[4:9, 10:12] = True
     data = Data2D(_field((2, 2, 32, 32)), mask=mask, pbc=False)
@@ -286,12 +287,12 @@ def test_save_and_load_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     )
     np.testing.assert_array_equal(loaded.bin_centers, stats.bin_centers)
     assert (loaded._norm, loaded._ref_batch_mean) == (stats._norm, stats._ref_batch_mean)
-    old = tmp_path / "version9.npz"
-    monkeypatch.setattr(_schema, "SCHEMA_VERSION", 9)
+    old = tmp_path / "version10.npz"
+    monkeypatch.setattr(_schema, "SCHEMA_VERSION", 10)
     stats.save(old)
     monkeypatch.undo()
-    assert _schema.SCHEMA_VERSION == 10
-    with pytest.raises(ValueError, match=r"schema version 9.*reads version 10"):
+    assert _schema.SCHEMA_VERSION == 1
+    with pytest.raises(ValueError, match=r"schema version 10.*reads version 1\b"):
         STStatistics.load(old)
 
 

@@ -4,7 +4,7 @@
 
 ## 9. ESTEL 1.0.0
 
-ESTEL 1.0.0 is the frozen skeleton of [§1.2](01_principles.md#12-a-library-maintained-by-agents): its public interface, its class structure and its scattering loop, with every value checked and signed off by humans, and `STATISTICS_REFERENCE = 1`. This section gives what it computes (§9.1), the interfaces it reserves for later steps (§9.2), its package tree (§9.3) and the tags that describe its functions (§9.4). Its sources, with their frozen commits, are in [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits).
+ESTEL 1.0.0 is the frozen skeleton of [§1.2](01_principles.md#12-a-library-maintained-by-agents): its public interface, its class structure and its scattering loop, with every value checked and signed off by humans, and its reference values frozen at `STATISTICS_REFERENCE = 0`. This section gives what it computes (§9.1), the interfaces it reserves for later steps (§9.2), its package tree (§9.3) and the tags that describe its functions (§9.4). Its sources, with their frozen commits, are in [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits).
 
 ### 9.1 Scope
 

@@ -1,6 +1,9 @@
 # Contributing
 
-Most changes to ESTEL are written by coding agents and reviewed by its maintainers; the same rules
+Most changes to ESTEL are written by coding agents, and merged when every check passes; a
+maintainer merges those that touch a protected path
+([§1.2](reference/01_principles.md#12-a-library-maintained-by-agents) and
+[§7.3](reference/07_versioning.md#73-merging) of the reference). The same rules
 hold for every contributor. Start with
 [`AGENTS.md`](https://github.com/ESTEL-proj/estel/blob/main/AGENTS.md): the golden rules, the
 layers of the code, the numerical rules, the protected paths and the commands, `make check` first.

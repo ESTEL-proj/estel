@@ -34,8 +34,11 @@ from numpy.typing import NDArray
 from .._reference import STATISTICS_REFERENCE, SYNTHESIS_REFERENCE
 from ._files import write_npz
 
-SCHEMA_VERSION = 10
-"""The version of the schema this version of ESTEL writes; files of another version are refused."""
+SCHEMA_VERSION = 1
+"""The version of the schema this version of ESTEL writes; files of another version are refused.
+Reset to 1 at the 1.0.0 release: the files written before it are not supported, and those of
+schema versions 2 to 10 are refused; one written by the first format of step 1, also numbered 1,
+is not refused by its number (transfer document, Part IV, §22, P2B-08)."""
 
 META = "__meta__"
 """The name of the member holding the JSON document."""

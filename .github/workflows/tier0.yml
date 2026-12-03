@@ -156,10 +156,10 @@ jobs:
 
       # The reference values (reference, §5.3; tools/check_reference_manifest.py): the checksums of
       # tests/reference/MANIFEST.sha256, as make check-tools checks them, and the reference files
-      # the pull request changes, reported while STATISTICS_REFERENCE is 0 on the base branch and
-      # failing from 1 on unless the pull request bumps it by one. It runs even when an earlier
-      # step failed, so that its verdict shows. A change in the no-test scope cannot touch a
-      # reference file: skipped.
+      # the pull request changes, reported while the package version is below 1.0.0 and failing
+      # from 1.0.0 on unless the pull request bumps STATISTICS_REFERENCE by one. It runs even when
+      # an earlier step failed, so that its verdict shows. A change in the no-test scope cannot
+      # touch a reference file: skipped.
       - name: Reference values (pull requests only)
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.scope.outputs.tests != 'false' }}
         env:

@@ -89,11 +89,12 @@ def test_a_manifest_that_does_not_match_fails(
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    """A repository whose ``main`` has one reference file, its manifest and the counters at 1."""
+    """A repository whose ``main`` is at version 1.0.0, with one reference file, its manifest and
+    the counters at 1."""
     git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "config", "user.email", "ci@example.invalid")
     git(tmp_path, "config", "user.name", "CI")
-    write(tmp_path, {COUNTERS_FILE: counters(1), **references("v1")})
+    write(tmp_path, {COUNTERS_FILE: counters(1), **pyproject("1.0.0"), **references("v1")})
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-q", "-m", "base")
     git(tmp_path, "checkout", "-q", "-b", "feature")
@@ -102,6 +103,10 @@ def repo(tmp_path: Path) -> Path:
 
 def counters(statistics: int) -> str:
     return f"STATISTICS_REFERENCE = {statistics}\nSYNTHESIS_REFERENCE = 0\n"
+
+
+def pyproject(version: str) -> dict[str, str]:
+    return {"pyproject.toml": f'[project]\nname = "estel"\nversion = "{version}"\n'}
 
 
 def references(content: str) -> dict[str, str]:
@@ -118,20 +123,23 @@ def commit(root: Path, files: dict[str, str]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("base", "head", "code", "message"),
+    ("version", "base", "head", "code", "message"),
     [
-        pytest.param(1, 1, 1, "but STATISTICS_REFERENCE went from 1 to 1", id="no-bump-fails"),
-        pytest.param(1, 3, 1, "it by exactly one, to 2", id="bump-by-two-fails"),
-        pytest.param(1, 2, 0, "bumped from 1 to 2: this needs CODEOWNER approval", id="bump"),
-        pytest.param(0, 0, 0, "while STATISTICS_REFERENCE is 0", id="reported-before-1"),
+        pytest.param("1.0.0", 1, 1, 1, "went from 1 to 1", id="no-bump-fails"),
+        pytest.param("1.0.0", 1, 3, 1, "it by exactly one, to 2", id="bump-by-two-fails"),
+        pytest.param("1.0.0", 1, 2, 0, "bumped from 1 to 2: this needs CODEOWNER", id="bump"),
+        # The counter is 0 at 1.0.0: the first change of a value after it bumps it to 1.
+        pytest.param("1.0.0", 0, 0, 1, "went from 0 to 0", id="no-bump-at-0-fails"),
+        pytest.param("1.0.0", 0, 1, 0, "bumped from 0 to 1: this needs CODEOWNER", id="first-bump"),
+        pytest.param("0.0.0", 0, 0, 0, "before 1.0.0: a change is only", id="before-1.0.0"),
     ],
 )
-def test_a_reference_change_needs_a_bump_from_1_on(
-    repo: Path, base: int, head: int, code: int, message: str
+def test_a_reference_change_needs_a_bump_from_1_0_0_on(
+    repo: Path, version: str, base: int, head: int, code: int, message: str
 ) -> None:
-    if base != 1:
+    if (version, base) != ("1.0.0", 1):
         git(repo, "checkout", "-q", "main")
-        commit(repo, {COUNTERS_FILE: counters(base)})
+        commit(repo, {COUNTERS_FILE: counters(base), **pyproject(version)})
         git(repo, "checkout", "-q", "feature")
         git(repo, "rebase", "-q", "main")
     commit(repo, {COUNTERS_FILE: counters(head), **references("v2")})
