@@ -29,9 +29,11 @@ from estel_api import source_lines  # noqa: E402  (in _ext/, on the path from th
 # ---------------------------------------------------------------- project
 
 project = "ESTEL"
-author = "Erwan Allys, Jean-Marc Delouis, Pablo Richard"
+author = "Erwan Allys, Jean-Marc Delouis, Pablo Richard, Daniel Tibi"
 # As NOTICE.
-copyright = "2026, Erwan Allys, Jean-Marc Delouis, Pablo Richard and the ESTEL contributors"
+copyright = (
+    "2026, Erwan Allys, Jean-Marc Delouis, Pablo Richard, Daniel Tibi and the ESTEL contributors"
+)
 release = version = _version("estel")
 
 # ---------------------------------------------------------------- extensions

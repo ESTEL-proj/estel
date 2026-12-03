@@ -10,7 +10,12 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-authors = [{ name = "Erwan Allys" }, { name = "Jean-Marc Delouis" }, { name = "Pablo Richard" }]
+authors = [
+    { name = "Erwan Allys" },
+    { name = "Jean-Marc Delouis" },
+    { name = "Pablo Richard" },
+    { name = "Daniel Tibi" },
+]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering",
