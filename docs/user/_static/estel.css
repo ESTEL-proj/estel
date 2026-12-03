@@ -43,3 +43,86 @@ html[data-theme="dark"] .estel-hero {
 .estel-hero .estel-muted {
   fill: var(--estel-muted);
 }
+
+/* The diagram of the page "Code structure" (_ext/estel_structure.py): drawn at its own size, and
+   scrolled sideways when the column is narrower. Its colours are the theme's, in both modes. */
+.estel-structure-figure {
+  overflow-x: auto;
+  margin: 1rem 0 1.5rem;
+}
+
+.estel-structure-figure svg {
+  display: block;
+  max-width: none;
+  font-family: var(--pst-font-family-monospace);
+}
+
+.estel-structure .band-even {
+  fill: var(--pst-color-surface);
+}
+
+.estel-structure .band-odd {
+  fill: var(--pst-color-background);
+}
+
+.estel-structure text.geometry {
+  fill: var(--pst-color-text-muted);
+  font-family: var(--pst-font-family-base);
+  font-size: 12px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.estel-structure text.family {
+  fill: var(--pst-color-text-base);
+  font-family: var(--pst-font-family-base);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.estel-structure text.builds-on {
+  fill: var(--pst-color-text-muted);
+  font-family: var(--pst-font-family-base);
+  font-size: 11px;
+}
+
+.estel-structure rect.public {
+  fill: var(--pst-color-primary);
+  stroke: var(--pst-color-primary);
+}
+
+.estel-structure rect.internal {
+  fill: var(--pst-color-on-background);
+  stroke: var(--pst-color-border);
+}
+
+.estel-structure text.public,
+.estel-structure text.internal {
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.estel-structure text.public {
+  fill: var(--pst-color-background);
+  font-weight: 600;
+}
+
+.estel-structure text.internal {
+  fill: var(--pst-color-text-base);
+}
+
+.estel-structure a:hover rect {
+  stroke: var(--pst-color-secondary);
+  stroke-width: 2;
+}
+
+.estel-structure path.inherits {
+  fill: none;
+  stroke: var(--pst-color-text-muted);
+  stroke-width: 1.6;
+}
+
+.estel-structure a,
+.estel-structure a:hover {
+  text-decoration: none;
+}
