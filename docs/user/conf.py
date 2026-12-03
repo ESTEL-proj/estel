@@ -30,7 +30,8 @@ from estel_api import source_lines  # noqa: E402  (in _ext/, on the path from th
 
 project = "ESTEL"
 author = "Erwan Allys, Jean-Marc Delouis, Pablo Richard"
-copyright = "2026, the ESTEL authors"  # as NOTICE
+# As NOTICE.
+copyright = "2026, Erwan Allys, Jean-Marc Delouis, Pablo Richard and the ESTEL contributors"
 release = version = _version("estel")
 
 # ---------------------------------------------------------------- extensions
