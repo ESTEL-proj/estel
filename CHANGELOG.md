@@ -66,8 +66,8 @@ against an independent NumPy oracle, and its reference values are frozen.
   is signed off by the three CODEOWNERS; one case is compared in float64 only, and a few cases,
   partial HEALPix skies among them, with the oracle only.
 - **Departures.** ESTEL departs from STL where a decision says so, as the report lists: for
-  example, missing values are weights, with finite gradients, and `standardize=True` is the
-  default.
+  example, float32 is the default, where STL computes in float64 on the CPU; missing values are
+  weights, with finite gradients; and `standardize=True` is the default.
 - **Reference values.** They are frozen with this release, at `STATISTICS_REFERENCE = 0`. Within
   one value of the counter, statistics and test results are unchanged up to the tolerances of
   `tests/tolerances.toml`.
@@ -79,8 +79,8 @@ against an independent NumPy oracle, and its reference values are frozen.
 - **The public API** is the list of `api/manifest.json`. Removing or changing a name is a major
   version; during step 2, changes of defaults ship in 1.x minor versions, until 2.0.0.
 - **Statistics values** may change in a 1.x release, as step 2 corrects the mathematics. Each
-  change bumps `STATISTICS_REFERENCE`, which every saved file records: record it with your
-  results.
+  change bumps `STATISTICS_REFERENCE`, which every file saved by `STStatistics.save` records:
+  record it with your results.
 
 ### Documentation and performance
 
@@ -98,5 +98,6 @@ The [roadmap](https://estel.readthedocs.io/en/stable/roadmap.html). Step 2a corr
 mathematics: centred covariances, the low-pass filter in every family, the canonical set of
 coefficients, and complete reductions. These change statistics values in 1.x releases, each with
 a bump of `STATISTICS_REFERENCE`. Step 2b brings the advanced optimisations, the Rust engine among
-them, and ends with 2.0.0. Later entries include JAX as a stable backend, MPI, the power spectrum
-in every geometry, masks in tensor products, and syntheses of non-periodic and masked fields.
+them, and ends with 2.0.0. Other entries of the roadmap include JAX as a stable backend, MPI, the
+power spectrum in every geometry, masks in tensor products, and syntheses of non-periodic and
+masked fields.
