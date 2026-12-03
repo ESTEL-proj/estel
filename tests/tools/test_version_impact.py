@@ -371,3 +371,25 @@ def test_only_a_release_pr_is_spared_the_fragment(repo: Path, files: dict[str, s
     result = impact(repo, "--pr", "9")
     assert result.returncode == 1
     assert "No news fragment" in result.stderr + result.stdout
+
+
+def test_the_example_of_the_format_is_no_entry(repo: Path) -> None:
+    """The header of ``CHANGELOG.md`` shows the form of an entry in a code block: it does not
+    make the release PR's entry an old one."""
+    marker = "<!-- towncrier release notes start -->"
+    header = f"# Changelog\n\n```markdown\n{RELEASE_ENTRY}```\n\n{marker}\n"
+    commit(repo, {"CHANGELOG.md": header, "changes/5.patch.md": "The header."})
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+    git(repo, "checkout", "-q", "-b", "release")
+    git(repo, "rm", "-q", "changes/5.patch.md")
+    commit(
+        repo,
+        {
+            "pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n',
+            "CHANGELOG.md": f"{header}\n{RELEASE_ENTRY}",
+        },
+    )
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == 0, result.stderr
+    assert "release PR of 1.3.0" in result.stdout

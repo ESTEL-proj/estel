@@ -124,17 +124,19 @@ def project_version(pyproject_text: str) -> str | None:
 
 def released_version(root: Path, base: str, head: str) -> str | None:
     """The version a release PR releases, or None: the PR changes ``project.version`` and adds
-    the entry of that version to ``CHANGELOG.md``, the heading ``## ESTEL <version> (``."""
+    the entry of that version to ``CHANGELOG.md``, read as ``tools/check_changelog.py`` reads
+    it (the example of the format, in a code block of the header, is no entry)."""
     before = project_version(show(root, base, "pyproject.toml"))
     after = project_version(show(root, head, "pyproject.toml"))
     if after is None or after == before:
         return None
-    heading = re.compile(rf"^## ESTEL {re.escape(after)} \(", re.MULTILINE)
-    if heading.search(show(root, head, CHANGELOG)) and not heading.search(
-        show(root, base, CHANGELOG)
-    ):
-        return after
-    return None
+
+    from check_changelog import parse  # here: check_changelog imports this module
+
+    def versions(rev: str) -> set[str]:
+        return {entry.version for entry in parse(show(root, rev, CHANGELOG))[0]}
+
+    return after if after in versions(head) and after not in versions(base) else None
 
 
 def read_counters(text: str, origin: str) -> tuple[dict[str, int], list[str]]:
