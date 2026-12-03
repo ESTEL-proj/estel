@@ -3,12 +3,15 @@ build of the documentation.
 
 One row per family of classes, in the order of the computation (``FAMILIES``); one column per
 geometry (``GEOMETRIES``), the column of a class given by its name, which follows the tree of
-geometries (reference, §2.3.1). A family holds its root and every subclass of it defined in
+geometries (reference, §2.3.1). A family holds its roots and every subclass of them defined in
 ESTEL; a line joins each class to the class of its family it derives from. The label of a row
-names the families its classes use: those whose classes its source names. A public class
-links to its entry of the API reference, an internal one to its lines on GitHub.
+names the families its code uses: the families whose classes are named in the source of its
+classes, of their bases defined in ESTEL, of the functions of their modules, and of the modules
+of ``MORE_SOURCES``. A public class links to its page of the API reference, an internal one to
+its lines on GitHub.
 
-``.. estel-structure::`` in a page draws it, as inline SVG, styled by ``_static/estel.css``.
+``.. estel-structure::`` in a page draws it, as inline SVG at its own size, styled by
+``_static/estel.css``.
 """
 
 from __future__ import annotations
@@ -18,8 +21,10 @@ import html
 import importlib
 import inspect
 import pkgutil
+import re
 import textwrap
 from collections.abc import Callable
+from types import ModuleType
 from typing import Any
 
 from docutils import nodes
@@ -29,19 +34,37 @@ from sphinx.util.docutils import SphinxDirective
 
 logger = logging.getLogger(__name__)
 
-# The families, in the order of the computation: (root class, label of the row).
-FAMILIES = (
-    ("estel.data._base.Data", "Data"),
-    ("estel.wavelets._operator.WaveletPlan", "Wavelet plan"),
-    ("estel.wavelets._operator.WaveletFilters", "Wavelet filters"),
-    ("estel.wavelets._operator.WaveletOperator", "Wavelet operator"),
-    ("estel.scattering._plan.STPlan", "Scattering plan"),
-    ("estel.scattering._filters.STFilters", "Scattering filters"),
-    ("estel.scattering._operator.STOperator", "Scattering operator"),
-    ("estel.statistics._statistics.STStatistics", "Statistics"),
-    ("estel.synthesis._api.SynthesisResult", "Synthesis"),
+# The families, in the order of the computation: (label of the row, its root classes).
+FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Data", ("estel.data._base.Data",)),
+    ("Wavelet plan", ("estel.wavelets._operator.WaveletPlan",)),
+    ("Wavelet filters", ("estel.wavelets._operator.WaveletFilters",)),
+    ("Wavelet operator", ("estel.wavelets._operator.WaveletOperator",)),
+    ("Scattering plan", ("estel.scattering._plan.STPlan",)),
+    ("Scattering filters", ("estel.scattering._filters.STFilters",)),
+    (
+        "Spectrum",
+        (
+            "estel.spectra._bins.SpectrumBins2D",
+            "estel.spectra._estimators.SpectrumEstimatorPlan2D",
+            "estel.spectra._estimators.SpectrumEstimatorFilters2D",
+        ),
+    ),
+    ("Scattering operator", ("estel.scattering._operator.STOperator",)),
+    ("Statistics", ("estel.statistics._statistics.STStatistics",)),
+    ("Synthesis", ("estel.synthesis._api.SynthesisResult",)),
 )
-# The columns: (heading, the part of a class name that places it there, tried in this order).
+# Code a family runs that is outside the modules of its classes: the loop of the scattering
+# operator; the public functions of the synthesis.
+MORE_SOURCES = {
+    "Scattering operator": (
+        "estel.scattering._loop",
+        "estel.scattering._loop_single_domain",
+        "estel.scattering._loop_tensor_prod",
+    ),
+    "Synthesis": ("estel.synthesis._api",),
+}
+# The columns: (heading, the part of a class name that places a class there).
 GEOMETRIES = (
     ("All geometries", ""),
     ("Single domain", "SingleDomain"),
@@ -51,6 +74,7 @@ GEOMETRIES = (
     ("HEALPix", "Healpix"),
     ("Tensor product", "TensorProd"),
 )
+# The parts tried in this order: a name holding several takes the first.
 _PLACING = ("TensorProd", "Healpix", "1D", "2D", "Cartesian", "SingleDomain")
 
 # The drawing, in pixels.
@@ -58,30 +82,33 @@ LABEL_WIDTH, COLUMN, BOX_WIDTH, BOX_HEIGHT = 190, 124, 112, 34
 HEADER, ROW, LANE = 34, 74, 9
 
 
+class StructureError(Exception):
+    """A family root of ``FAMILIES`` that cannot be imported."""
+
+
 def _import(path: str) -> type:
     module, _, name = path.rpartition(".")
-    found: type = getattr(importlib.import_module(module), name)
+    try:
+        found: type = getattr(importlib.import_module(module), name)
+    except (ImportError, AttributeError) as error:
+        raise StructureError(f"{path}: {type(error).__name__}: {error}") from error
     return found
 
 
-def _estel_classes() -> dict[str, type]:
-    """Every class defined in a module of ESTEL, by name; the backends and the oracle aside."""
+def _estel_modules() -> list[ModuleType]:
+    """Every module of ESTEL, the backends and the oracle aside."""
     import estel
 
-    classes: dict[str, type] = {}
-    for info in pkgutil.walk_packages(estel.__path__, "estel."):
-        if info.name.startswith(("estel.backend", "estel._spec")):
-            continue
-        module = importlib.import_module(info.name)
-        for name, value in vars(module).items():
-            if inspect.isclass(value) and value.__module__ == module.__name__:
-                classes[name] = value
-    return classes
+    return [
+        importlib.import_module(info.name)
+        for info in pkgutil.walk_packages(estel.__path__, "estel.")
+        if not info.name.startswith(("estel.backend", "estel._spec"))
+    ]
 
 
 def _column(name: str) -> int:
     for part in _PLACING:
-        if name.endswith(part) or part in name:
+        if part in name:
             return [g[1] for g in GEOMETRIES].index(part)
     return 0
 
@@ -96,12 +123,22 @@ def _lines(name: str) -> list[str]:
     return [name[:15], name[15:]]
 
 
-def _names_in_source(objects: list[Any]) -> set[str]:
+def _plain(docstring: str) -> str:
+    """The first paragraph of a docstring without its reStructuredText markup."""
+    text = docstring.split("\n\n")[0].replace("\n", " ")
+    text = re.sub(r":[a-z]+:`~?([^`<]*?)(?:\s*<[^>]*>)?`", lambda m: m[1].split(".")[-1], text)
+    return text.replace("``", "")
+
+
+def _names_in(objects: list[Any], unread: list[str]) -> set[str]:
+    """The names an object's source uses; an object whose source cannot be read goes to
+    ``unread``."""
     names: set[str] = set()
     for obj in objects:
         try:
             tree = ast.parse(textwrap.dedent(inspect.getsource(obj)))
-        except (OSError, TypeError, SyntaxError):
+        except (OSError, TypeError, SyntaxError) as error:
+            unread.append(f"{getattr(obj, '__name__', obj)} ({type(error).__name__})")
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Name):
@@ -111,74 +148,106 @@ def _names_in_source(objects: list[Any]) -> set[str]:
     return names
 
 
-def structure(link: Callable[[type], str | None]) -> str:
-    """The SVG of the diagram; ``link`` gives the address of a class, or None."""
+def structure(link: Callable[[type], str | None]) -> tuple[str, list[str], list[str]]:
+    """The SVG of the diagram, the files it was read from, and the sources it could not read.
+    ``link`` gives the address of a class, or None."""
     import estel
 
-    classes = _estel_classes()
-    roots = [(_import(path), label) for path, label in FAMILIES]
+    modules = _estel_modules()
+    classes = [
+        value
+        for module in modules
+        for value in vars(module).values()
+        if inspect.isclass(value) and value.__module__ == module.__name__
+    ]
+    labels = [label for label, _ in FAMILIES]
     members: list[list[type]] = []
-    for root, _ in roots:
-        family = [c for c in classes.values() if issubclass(c, root)]
+    for _, paths in FAMILIES:
+        roots = tuple(_import(path) for path in paths)
+        family = [c for c in classes if issubclass(c, roots)]
         members.append(sorted(family, key=lambda c: (_column(c.__name__), len(c.__mro__))))
     family_of = {c: i for i, family in enumerate(members) for c in family}
+    by_name: dict[str, list[type]] = {}
+    for cls in family_of:
+        by_name.setdefault(cls.__name__, []).append(cls)
 
-    # What each family uses: the other families its source names.
-    synthesis = [getattr(estel, n) for n in ("synthesize_from_maps", "synthesize_from_stats")]
-    builds_on: list[list[str]] = []
+    # What each family uses: the families named by its code.
+    unread: list[str] = []
+    files: set[str] = set()
+    uses: list[list[str]] = []
     for i, family in enumerate(members):
-        sources: list[Any] = list(family) + (synthesis if i == len(members) - 1 else [])
-        named = _names_in_source(sources)
-        used = {family_of[c] for n, c in classes.items() if n in named and c in family_of}
-        builds_on.append([roots[j][1] for j in sorted(used - {i})])
+        sources: list[Any] = []
+        for cls in family:
+            sources.append(cls)
+            sources += [
+                base
+                for base in cls.__mro__[1:]
+                if base.__module__.startswith("estel.") and base not in family_of
+            ]
+        family_modules = {importlib.import_module(c.__module__) for c in family}
+        family_modules |= {importlib.import_module(m) for m in MORE_SOURCES.get(labels[i], ())}
+        for module in family_modules:
+            files.add(inspect.getfile(module))
+            sources += [
+                f
+                for f in vars(module).values()
+                if inspect.isfunction(f) and f.__module__ == module.__name__
+            ]
+        named = _names_in(sources, unread)
+        used = {family_of[c] for name in named for c in by_name.get(name, [])}
+        uses.append([labels[j] for j in sorted(used - {i})])
 
-    # The cells: a column of each row may hold several classes, one under the other.
+    # The cells: a column of a row may hold several classes, one under the other.
     cells: list[dict[int, list[type]]] = []
     for family in members:
         row: dict[int, list[type]] = {}
         for cls in family:
             row.setdefault(_column(cls.__name__), []).append(cls)
         cells.append(row)
-    heights = [max(len(c) for c in row.values()) * (BOX_HEIGHT + 2 * LANE) + 2 * LANE for row in cells]
-    heights = [max(ROW, h, 62 + 13 * len(names)) for h, names in zip(heights, builds_on, strict=True)]
+    stacked = [max(len(c) for c in row.values()) for row in cells]
+    heights = [
+        max(ROW, n * (BOX_HEIGHT + 2 * LANE) + 2 * LANE, 62 + 13 * len(names))
+        for n, names in zip(stacked, uses, strict=True)
+    ]
     width = LABEL_WIDTH + COLUMN * len(GEOMETRIES)
     height = HEADER + sum(heights)
 
     out = [
-        f'<svg class="estel-structure" viewBox="0 0 {width} {height}" role="img" '
+        f'<svg class="estel-structure" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" role="group" '
         f'aria-label="The classes of ESTEL by family and geometry">'
     ]
     for k, (heading, _) in enumerate(GEOMETRIES):
         x = LABEL_WIDTH + COLUMN * k + COLUMN / 2
         out.append(f'<text class="geometry" x="{x}" y="{HEADER - 12}">{heading}</text>')
     boxes: dict[type, tuple[float, float]] = {}
-    top = HEADER
-    for i, ((root, label), row) in enumerate(zip(roots, cells, strict=True)):
+    top = float(HEADER)
+    for i, (label, row) in enumerate(zip(labels, cells, strict=True)):
         band = "band-even" if i % 2 == 0 else "band-odd"
-        out.append(f'<rect class="{band}" x="0" y="{top}" width="{width}" height="{heights[i]}"/>')
+        out.append(
+            f'<rect class="{band}" x="0" y="{top}" width="{width}" height="{heights[i]}"/>'
+        )
         out.append(f'<text class="family" x="10" y="{top + 24}">{html.escape(label)}</text>')
-        if builds_on[i]:
+        if uses[i]:
             out.append(f'<text class="builds-on" x="10" y="{top + 42}">uses:</text>')
-            for n, name in enumerate(builds_on[i]):
-                out.append(
-                    f'<text class="builds-on" x="18" y="{top + 56 + 13 * n}">{html.escape(name)}</text>'
-                )
-        for k, classes_here in row.items():
-            for n, cls in enumerate(classes_here):
+            for n, name in enumerate(uses[i]):
+                y_name = top + 56 + 13 * n
+                escaped = html.escape(name)
+                out.append(f'<text class="builds-on" x="18" y="{y_name}">{escaped}</text>')
+        for k, here in row.items():
+            for n, cls in enumerate(here):
                 x = LABEL_WIDTH + COLUMN * k + (COLUMN - BOX_WIDTH) / 2
-                y = top + LANE * 2 + n * (BOX_HEIGHT + 2 * LANE)
-                boxes[cls] = (x, y)
+                boxes[cls] = (x, top + LANE * 2 + n * (BOX_HEIGHT + 2 * LANE))
         top += heights[i]
 
     # The lines of inheritance, under the boxes: to a child one column on, straight; further,
-    # through the lane under the boxes for a child of the root, over them deeper down.
+    # through the lane under the boxes for a child of a root, over them deeper down.
     for family in members:
         for cls in family:
             parents = [b for b in cls.__mro__[1:] if b in boxes and b in family]
             if not parents:
                 continue
-            parent = parents[0]
-            (px, py), (cx, cy) = boxes[parent], boxes[cls]
+            (px, py), (cx, cy) = boxes[parents[0]], boxes[cls]
             depth = sum(1 for b in cls.__mro__[1:] if b in family)
             if cy == py and cx - px <= COLUMN + 1:
                 path = f"M{px + BOX_WIDTH},{py + BOX_HEIGHT / 2} H{cx}"
@@ -195,39 +264,40 @@ def structure(link: Callable[[type], str | None]) -> str:
 
     for cls, (x, y) in boxes.items():
         public = getattr(estel, cls.__name__, None) is cls
-        doc = (inspect.getdoc(cls) or "").split("\n\n")[0].replace("\n", " ")
-        title = html.escape(f"{'estel.' if public else cls.__module__ + '.'}{cls.__name__}: {doc}")
+        kind = "public" if public else "internal"
+        name = f"estel.{cls.__name__}" if public else f"{cls.__module__}.{cls.__name__}"
+        title = html.escape(f"{name}: {_plain(inspect.getdoc(cls) or '')}")
         lines = _lines(cls.__name__)
         text = "".join(
             f'<tspan x="{x + BOX_WIDTH / 2}" dy="{0 if n == 0 else 13}">{html.escape(part)}</tspan>'
             for n, part in enumerate(lines)
         )
         y_text = y + BOX_HEIGHT / 2 + 4 - 6.5 * (len(lines) - 1)
-        box = (
-            f'<rect class="{"public" if public else "internal"}" x="{x}" y="{y}" '
-            f'width="{BOX_WIDTH}" height="{BOX_HEIGHT}" rx="5"/>'
-            f'<text class="{"public" if public else "internal"}" y="{y_text}">{text}</text>'
+        group = (
+            f"<title>{title}</title>"
+            f'<rect class="{kind}" x="{x}" y="{y}" width="{BOX_WIDTH}" '
+            f'height="{BOX_HEIGHT}" rx="5"/>'
+            f'<text class="{kind}" y="{y_text}">{text}</text>'
         )
         address = link(cls)
-        group = f"<title>{title}</title>{box}"
         if address:
-            group = f'<a href="{html.escape(address)}">{group}</a>'
+            group = f'<a href="{html.escape(address)}" aria-label="{html.escape(name)}">{group}</a>'
         out.append(f"<g>{group}</g>")
+        files.add(inspect.getfile(cls))
     out.append("</svg>")
-    return "\n".join(out)
+    return "\n".join(out), sorted(files), unread
 
 
 class StructureDirective(SphinxDirective):
     """``.. estel-structure::``: the diagram of the classes of ESTEL."""
 
     def run(self) -> list[nodes.Node]:
+        import estel
+
         resolve = self.config.linkcode_resolve
-        here = self.env.docname
-        depth = here.count("/")
+        depth = self.env.docname.count("/")
 
         def link(cls: type) -> str | None:
-            import estel
-
             if getattr(estel, cls.__name__, None) is cls:
                 name = f"estel.{cls.__name__}"  # one page per public name: api/<name>.html
                 return f"{'../' * depth}api/{name}.html#{name}"
@@ -235,17 +305,25 @@ class StructureDirective(SphinxDirective):
             return found
 
         try:
-            svg = structure(link)
-        except (ImportError, AttributeError) as error:
+            svg, files, unread = structure(link)
+        except StructureError as error:
             logger.warning(
-                "The diagram of the code structure could not be drawn (%s: %s). A family root "
-                "of FAMILIES in docs/user/_ext/estel_structure.py was renamed or moved: give "
-                "its new path there.",
-                type(error).__name__,
+                "The diagram of the code structure cannot be drawn: the family root %s was "
+                "renamed or moved. Give its new path in FAMILIES, in "
+                "docs/user/_ext/estel_structure.py.",
                 error,
                 location=(self.env.docname, self.lineno),
             )
             return []
+        if unread:
+            logger.warning(
+                "The diagram of the code structure could not read the source of %s, so its "
+                "lists of what each family uses may miss some.",
+                ", ".join(unread),
+                location=(self.env.docname, self.lineno),
+            )
+        for path in files:  # a change of the code draws the diagram again
+            self.env.note_dependency(path)
         return [nodes.raw("", f'<div class="estel-structure-figure">{svg}</div>', format="html")]
 
 

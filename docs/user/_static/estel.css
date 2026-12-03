@@ -93,7 +93,7 @@ html[data-theme="dark"] .estel-hero {
 
 .estel-structure rect.internal {
   fill: var(--pst-color-on-background);
-  stroke: var(--pst-color-border);
+  stroke: var(--pst-color-text-muted);
 }
 
 .estel-structure text.public,

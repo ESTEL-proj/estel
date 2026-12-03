@@ -21,9 +21,11 @@ to the pixels it contains.
 ```{code-cell} ipython3
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import MaxNLocator
 
 import estel
 
+estel.set_default_device("cpu")  # the figures read the arrays with NumPy, on the CPU
 rng = np.random.default_rng(2)
 depth = 4
 npix = 12 * 4**depth
@@ -46,8 +48,8 @@ stats = operator.apply(data, norm="none")
 {family: tuple(stats.full_grid(family).shape) for family in ["S1", "S2", "S3"]}
 ```
 
-On the sphere the wavelets have `L = 4` orientations, as in 2D, and the operator computes the
-same families. The power spectrum of HEALPix data is not in ESTEL 1.0.0.
+On the sphere the wavelets have `L = 4` orientations by default, as in 2D: here they are gauges,
+the directions of the wavelet at each pixel. The operator computes the same families. The power spectrum of HEALPix data is not in ESTEL 1.0.0.
 
 ## A synthesis on the full sky
 
@@ -61,6 +63,7 @@ result = estel.synthesize_from_maps(target, max_iter=20, st_kwargs={"J": 3})
 fig, ax = plt.subplots(figsize=(5, 2.6))
 ax.semilogy(np.asarray(result.losses), "o-")
 ax.set_xlabel("iteration")
+ax.xaxis.set_major_locator(MaxNLocator(integer=True))
 ax.set_ylabel("loss")
 plt.show()
 ```
@@ -78,6 +81,7 @@ fig, ax = plt.subplots(figsize=(5, 2.6))
 ax.plot(target_s1, "o-", label="target")
 ax.plot(synthesis_s1, "s--", label="synthesis")
 ax.set_xlabel("scale j")
+ax.xaxis.set_major_locator(MaxNLocator(integer=True))
 ax.set_ylabel("S1, mean over orientations")
 ax.legend()
 plt.show()
