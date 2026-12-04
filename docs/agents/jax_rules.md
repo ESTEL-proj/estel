@@ -2,7 +2,7 @@
 
 Summary of the reference, [§3.1 — Functional, JAX-ready style](../reference/03_numerical_rules.md#31-functional-jax-ready-style). The reference is authoritative.
 
-These rules apply to L1 and L2 from the first commit of step 1. From phase P1, ESTEL also has an experimental JAX backend for L0, in `src/estel/backend/jax/`, which passes the same conformance suite as PyTorch, and CI runs the whole test suite on both backends, in parallel jobs, on every merge to `main`, nightly and on a PR labelled `full-ci`; other PRs run the JAX smoke subset (reference, §5.4). Any PyTorch idiom that settles into L1 or L2 therefore fails at once. JAX is opt-in and experimental in 1.0.0 (§2.2.5).
+These rules apply to L1 and L2. ESTEL also has an experimental JAX backend for L0, in `src/estel/backend/jax/`, which passes the same conformance suite as PyTorch, and CI runs the whole test suite on both backends, in parallel jobs, on every merge to `main`, nightly and on a PR labelled `full-ci`; other PRs run the JAX smoke subset (reference, §5.4). Any PyTorch idiom that settles into L1 or L2 therefore fails at once. JAX is opt-in and experimental in 1.0.0 (reference, §2.2.5).
 
 ## Rules
 

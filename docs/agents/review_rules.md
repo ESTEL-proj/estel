@@ -142,9 +142,9 @@ These apply in `rust/`, whose local `AGENTS.md` repeats them:
   test, and the reverse.
 - **X7. Version impact.** The declared bump matches the change (reference, §7.2).
 - **X8. Actionable errors.** Every error message says what to do next.
-- **X9. Step discipline.** Before 1.0.0, no capability that STL lacks, except synthesis checkpoints and the
-  experimental JAX backend; STL is reproduced as it is, and where it fails ESTEL raises a clear error
-  (transfer document, Part II, §9.2).
+- **X9. Step discipline.** A new capability enters only through its card in the register of later features
+  (`docs/register/`), within the scope that card and its decisions set; a PR that adds a capability no card
+  names, or goes beyond its card, is must-fix (reference, §1.3; `AGENTS.md`, golden rule 11).
 - **X10. Public or internal.** New names are either in `api/manifest.json` or private: in a private module, or
   with a leading underscore (reference, §2.4).
 - **X11. Names.** Reference, §2.4.1 gives the rule of names; `tools/check_retired_names.py` checks what a tool
