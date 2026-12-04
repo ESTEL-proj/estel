@@ -75,16 +75,27 @@ class _MachTaskBasicInfo(ctypes.Structure):
     ]
 
 
+_MACH_TASK_BASIC_INFO = 20  # the flavor, from <mach/task_info.h>
+_MACH_TASK_BASIC_INFO_COUNT = ctypes.sizeof(_MachTaskBasicInfo) // 4  # in natural_t (32 bits)
+
+
 def _mach_resident_bytes() -> int:
-    """The resident memory of this process now, on macOS: ``resident_size`` of
-    ``task_info(mach_task_self(), MACH_TASK_BASIC_INFO)``, the value ``ps -o rss`` reports (in
-    kilobytes). The process asks about itself, so this works where running ``ps`` is forbidden,
-    as in a sandbox."""
+    """The resident memory of this process now, on macOS, in bytes: ``resident_size`` of
+    ``task_info(mach_task_self(), MACH_TASK_BASIC_INFO)``; ``ps -o rss`` reports the same value
+    in kilobytes. The process asks about itself, so this works where running ``ps`` is
+    forbidden, as in a sandbox."""
     libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    libc.task_info.argtypes = [
+        ctypes.c_uint32,
+        ctypes.c_int,
+        ctypes.POINTER(_MachTaskBasicInfo),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    libc.task_info.restype = ctypes.c_int  # kern_return_t
     info = _MachTaskBasicInfo()
-    count = ctypes.c_uint32(ctypes.sizeof(info) // 4)  # MACH_TASK_BASIC_INFO_COUNT
+    count = ctypes.c_uint32(_MACH_TASK_BASIC_INFO_COUNT)
     task = ctypes.c_uint32.in_dll(libc, "mach_task_self_")
-    status = libc.task_info(task, 20, ctypes.byref(info), ctypes.byref(count))  # 20: the flavor
+    status = libc.task_info(task, _MACH_TASK_BASIC_INFO, ctypes.byref(info), ctypes.byref(count))
     if status != 0:
         raise OSError(
             f"task_info(MACH_TASK_BASIC_INFO) failed with kern_return_t {status}: the benchmark "
