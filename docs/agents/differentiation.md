@@ -8,7 +8,7 @@ Synthesis needs only gradients. Downstream implicit differentiation (dθ\*/dφ =
 
 ## Guarantees ([§3.2.2](../reference/03_numerical_rules.md#322-guarantees))
 
-| Guarantee | PyTorch (step 1) | JAX (experimental from P1) | Test |
+| Guarantee | PyTorch | JAX (experimental) | Test |
 | --- | --- | --- | --- |
 | VJP of `scattering`, `loss` | autograd | `jax.vjp` | `gradcheck`, `check_grads(order=1)` |
 | JVP | `torch.func.jvp` | `jax.jvp` | `check_grads(modes=("fwd",))` |

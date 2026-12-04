@@ -11,11 +11,11 @@ Summary of the reference, [§5 — Tests, reference values, tolerances](../refer
 | Reference values | seeded inputs and stored outputs in `tests/reference/*.npz`, including normalisation references; every backend and dtype |
 | Invariances | time reversal, scaling, constant shift, batch/channel/block permutations, all-valid mask = no mask, single-block tensor product = the Cartesian geometry of its block; rotations come with the joint design of the filters (reference, §10.7.10) |
 | Differentiation | the table of [differentiation.md](differentiation.md), float64 |
-| Synthesis | step 1: the API (runs, checkpoints, resumes), and one comparison with STL over the first iterations (T6.1, full tier) |
+| Synthesis | the API (runs, checkpoints, resumes), and one comparison with STL over the first iterations (T6.1, full tier) |
 | maths ↔ spec ↔ tests | every `M-` ID has a `_spec` function and a test, and vice versa (`tools/check_maths_ids.py`) |
 | API | manifest up to date, public vs internal, actionable error messages |
 | Reserved interfaces | each step-2 interface exercised through its trivial implementation |
-| STL parity | ESTEL vs STL in float64, step 1 only: STL's results are fixtures of `tests/parity/fixtures/` (protected), made in the container by `make parity-fixtures`; the tests compare with them through `tests/parity/_compare.py` |
+| STL parity | ESTEL vs STL in float64, frozen at 1.0.0: a pull request that changes values removes the parity tests it breaks (`docs/register/decisions.md`, row "Versions" of 20 November 2026). STL's results are fixtures of `tests/parity/fixtures/` (protected), made in the container by `make parity-fixtures`; the tests compare with them through `tests/parity/_compare.py` |
 
 Every test runs in float32 and float64 (the `dtype` fixture, parametrised by `tests/conftest.py`; `ESTEL_TEST_DTYPE` restricts a full run to one), on PyTorch and on the experimental JAX backend (`ESTEL_TEST_BACKEND=torch|jax`, the `backend` fixture; `tests/_backends.py`), one backend per process. `tests/backend/test_torch.py` and `test_jax.py` run only on their own backend.
 

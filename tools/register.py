@@ -243,7 +243,7 @@ HEADER = (
 )
 
 RULES = (
-    "The register gathers everything still to implement after step 1: every development planned, "
+    "The register gathers everything still to implement after 1.0.0: every development planned, "
     "and every feature, optimisation or piece of work deferred during the reviews or by an open "
     "point of the maths tab, so that none is forgotten. Until 20 November 2026 it was the table "
     "of transfer document, Part III, §16. Each entry is now a card, `docs/register/<ID>.md`, and "
@@ -256,7 +256,7 @@ RULES = (
     'its section "To decide", summed up by its field `decide`, and is settled by the time the '
     "entry is implemented. When a step opens (reference, §10.2), each of its entries becomes one "
     "GitHub issue, given by its field `issue` and broken into tasks whose progress is followed "
-    "in comments on the issue, and the step is broken into phases, as step 1 is (transfer "
+    "in comments on the issue, and the step is broken into phases, as step 1 was (transfer "
     "document, Part II, §15). When an entry is done, its issue is closed and its status becomes "
     '`done`: the card stays, in the section "Done" of this view.',
     'One card per entry, named after its identifier: LFn ("later feature") and Wn (deferred work '
@@ -314,7 +314,7 @@ RULES = (
     "2a.0 → 2a.1 → 2a.2 → 2a.5 is the critical path; 2a.3 and 2a.4 run in parallel from 2a.0; "
     "2a.X runs at any time.",
     "## The queue",
-    "Something found during step 1 that belongs to a later step (2a, 2b or 3) becomes a new "
+    "Something found during work that belongs to a later step (2a, 2b or 3) becomes a new "
     "card with "
     '`step = "queue"` and `status = "decision"` (placing it is a human decision), the next free '
     "LF number, and optionally a suggested step in its body. Never change the step, phase, "
