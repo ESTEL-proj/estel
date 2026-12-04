@@ -1,0 +1,1 @@
+On macOS the benchmark reads the current resident memory of its worker with `task_info(MACH_TASK_BASIC_INFO)` instead of running `ps`, the same value, which also works where running `ps` is forbidden, as in Claude Code's sandbox; no change to the package.

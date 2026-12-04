@@ -11,6 +11,7 @@ so that the peak resident memory is that of a process that runs this case only. 
 from __future__ import annotations
 
 import argparse
+import ctypes
 import importlib
 import json
 import os
@@ -60,12 +61,55 @@ def peak_rss_bytes() -> int:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
+class _MachTaskBasicInfo(ctypes.Structure):
+    """``struct mach_task_basic_info`` of ``<mach/task_info.h>`` (macOS)."""
+
+    _fields_ = [
+        ("virtual_size", ctypes.c_uint64),
+        ("resident_size", ctypes.c_uint64),
+        ("resident_size_max", ctypes.c_uint64),
+        ("user_time", ctypes.c_int32 * 2),
+        ("system_time", ctypes.c_int32 * 2),
+        ("policy", ctypes.c_int32),
+        ("suspend_count", ctypes.c_int32),
+    ]
+
+
+_MACH_TASK_BASIC_INFO = 20  # the flavor, from <mach/task_info.h>
+_MACH_TASK_BASIC_INFO_COUNT = ctypes.sizeof(_MachTaskBasicInfo) // 4  # in natural_t (32 bits)
+
+
+def _mach_resident_bytes() -> int:
+    """The resident memory of this process now, on macOS, in bytes: ``resident_size`` of
+    ``task_info(mach_task_self(), MACH_TASK_BASIC_INFO)``; ``ps -o rss`` reports the same value
+    in kilobytes. The process asks about itself, so this works where running ``ps`` is
+    forbidden, as in a sandbox."""
+    libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    libc.task_info.argtypes = [
+        ctypes.c_uint32,
+        ctypes.c_int,
+        ctypes.POINTER(_MachTaskBasicInfo),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    libc.task_info.restype = ctypes.c_int  # kern_return_t
+    info = _MachTaskBasicInfo()
+    count = ctypes.c_uint32(_MACH_TASK_BASIC_INFO_COUNT)
+    task = ctypes.c_uint32.in_dll(libc, "mach_task_self_")
+    status = libc.task_info(task, _MACH_TASK_BASIC_INFO, ctypes.byref(info), ctypes.byref(count))
+    if status != 0:
+        raise OSError(
+            f"task_info(MACH_TASK_BASIC_INFO) failed with kern_return_t {status}: the benchmark "
+            "cannot read the resident memory on this macOS; open an issue with the output of "
+            "`sw_vers`."
+        )
+    return int(info.resident_size)
+
+
 def rss_bytes() -> int:
-    """The resident memory of this process now: from ``/proc`` on Linux, from ``ps`` (in
-    kilobytes) on macOS."""
+    """The resident memory of this process now: from ``/proc`` on Linux, from ``task_info`` on
+    macOS."""
     if sys.platform == "darwin":
-        command = ["ps", "-o", "rss=", "-p", str(os.getpid())]
-        return int(subprocess.run(command, capture_output=True, text=True).stdout) * 1024
+        return _mach_resident_bytes()
     resident_pages = int(Path("/proc/self/statm").read_text().split()[1])
     return resident_pages * os.sysconf("SC_PAGE_SIZE")
 
