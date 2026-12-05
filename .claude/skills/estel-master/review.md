@@ -18,7 +18,7 @@ Read before each pass, after the reading of rule 1 or 2 of `SKILL.md` ("Reading 
 - Each protected path it touches (the list of `AGENTS.md`) was authorised in the author's brief (golden rule 2).
 - Wording the user approved word for word matches the old and new texts of the decisions comment byte for byte; changes that follow from a decision match it.
 - `api/manifest.json`, the decision log and the `changes/` fragment follow the change; the fragment's level is the one the change requires (reference §7.1, §7.2).
-- No reference value, tolerance or fixture changes in an agent's PR (golden rules 1 and 4, `tests/reference/AGENTS.md`); for a card that changes values, the PR stops before the card's "[human]" tasks.
+- No reference value, tolerance or fixture changes in an agent's PR (golden rules 1 and 4, `tests/reference/AGENTS.md`). For a card that changes values (`docs/agents/value_changes.md`): an oracle PR changes no value and carries its independent check; a geometry PR goes into the card's integration branch, and its red reference tests are exactly those its table of changed coefficients lists; only the final PR holds regenerated references and the bump, both written by the user.
 - No new `skip` or `xfail`, and no fewer tests, without the label `test-change`, which only a maintainer sets.
 - No retired name returns, escaped forms included; new internal names follow the tree of geometries (reference §2.4.1, review rule X11).
 - Texts that describe the changed code change in the same PR; `CHANGELOG.md` changes only in the release PR.
