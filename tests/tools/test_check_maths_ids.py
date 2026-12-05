@@ -69,6 +69,20 @@ COMPLETE = {
     "tests/synthesis/test_target.py": MARKED.format("M-SYN-TARGET"),
 }
 
+# An oracle written ahead of its engine cites the ID of its entry in docs/maths_step2.md
+# (docs/agents/value_changes.md): here M-COV, with an oracle function and a test; M-WIN, cited by
+# no oracle function, needs neither.
+STEP2 = """# maths_step2
+## 6.1 Windows — M-WIN
+## 6.2 Centred covariances — M-COV
+"""
+AHEAD = {
+    **COMPLETE,
+    "docs/maths_step2.md": STEP2,
+    "src/estel/_spec/cov.py": 'def spec_cov(x):\n    """Implements M-COV."""\n',
+    "tests/spec/test_cov.py": MARKED.format("M-COV"),
+}
+
 
 def check(root: Path) -> tuple[int, str]:
     result = run_tool("check_maths_ids.py", "--root", str(root))
@@ -151,6 +165,39 @@ def test_repository_passes() -> None:
 )
 def test_crafted_violation_fails(tmp_path: Path, change: dict[str, str], message: str) -> None:
     write(tmp_path, {**COMPLETE, **change})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert message in err
+
+
+def test_oracle_ahead_of_its_engine_passes(tmp_path: Path) -> None:
+    """An oracle function that cites an ID of docs/maths_step2.md, with a test, passes, and the
+    summary counts that ID apart."""
+    write(tmp_path, AHEAD)
+    result = run_tool("check_maths_ids.py", "--root", str(tmp_path))
+    assert result.returncode == 0, result.stderr
+    assert "1 of docs/maths_step2.md ahead of their engine" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        pytest.param(
+            {"tests/spec/test_cov.py": "import pytest\n"},
+            "M-COV has no test: an oracle function cites it ahead of its engine",
+            id="ahead-without-test",
+        ),
+        pytest.param(
+            {"src/estel/_spec/cov.py": 'def spec_cov(x):\n    """Implements M-NOSUCH."""\n'},
+            "cites M-NOSUCH, which docs/maths.md does not define, nor docs/maths_step2.md",
+            id="ahead-cites-neither-file",
+        ),
+    ],
+)
+def test_oracle_ahead_of_its_engine_fails(
+    tmp_path: Path, change: dict[str, str], message: str
+) -> None:
+    write(tmp_path, {**AHEAD, **change})
     code, err = check(tmp_path)
     assert code == 1
     assert message in err

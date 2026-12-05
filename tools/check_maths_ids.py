@@ -4,12 +4,22 @@
   (``#### M-S1``, ``### 1.4 Masks of the scattering layers — M-MASK``). Each ID is defined
   once, and every ID cited in the text of ``docs/maths.md`` is defined.
 * **Oracle.** Every public top-level function of ``src/estel/_spec/`` lists in its docstring
-  the IDs it implements, and each of them is defined.
+  the IDs it implements, and each of them is defined, in ``docs/maths.md`` or, ahead of its
+  engine, in ``docs/maths_step2.md`` (below).
 * **Tests.** Tests cite IDs with ``@pytest.mark.maths("M-S1", ...)`` (or a module-level
-  ``pytestmark``); each cited ID is defined.
-* **Coverage** (the other direction): every defined ID has at least one ``_spec`` function and
-  at least one test, except those of the sections without an oracle by decision, which need a
-  test and no ``_spec`` function, and those listed below as not yet implemented.
+  ``pytestmark``); each cited ID is defined, in either file.
+* **Coverage** (the other direction): every ID of ``docs/maths.md`` has at least one ``_spec``
+  function and at least one test, except those of the sections without an oracle by decision,
+  which need a test and no ``_spec`` function, and those listed below as not yet implemented.
+
+**Ahead of their engine.** For a register card that changes values, the oracle lands first, in
+a pull request of its own, citing the ID of its entry in ``docs/maths_step2.md``; the entry moves
+to ``docs/maths.md`` later, with the engine (``docs/agents/value_changes.md``; reference, §4.1).
+An ID defined by a heading of ``docs/maths_step2.md`` and by none of ``docs/maths.md`` may
+therefore be cited by ``_spec`` functions and tests. One that an oracle function cites needs a
+test, like any other; one that no oracle function cites needs nothing, since
+``docs/maths_step2.md`` holds proposals. The summary counts the IDs that an oracle function
+cites ahead of their engine apart. An ID defined in both files is one of ``docs/maths.md``.
 
 **Without an oracle by decision.** ``SECTIONS_WITHOUT_ORACLE`` lists the sections of
 ``docs/maths.md`` that have no oracle, each with the decision that says so: section 5, the
@@ -39,6 +49,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 MATHS = Path("docs/maths.md")
+# The mathematics proposed for step 2: its IDs may be cited by an oracle written ahead of its
+# engine (docs/agents/value_changes.md).
+MATHS_STEP2 = Path("docs/maths_step2.md")
 SPEC = Path("src/estel/_spec")
 TESTS = Path("tests")
 # What the coverage step accepts as not yet implemented, with the task that implements it and
@@ -92,6 +105,15 @@ def id_sections(text: str) -> dict[str, str]:
         for mid in ID_RE.findall(line):
             sections.setdefault(mid, section)
     return sections
+
+
+def step2_ids(root: Path, defined: set[str]) -> set[str]:
+    """The IDs that an oracle may cite ahead of its engine: defined by a heading of
+    ``docs/maths_step2.md`` and by none of ``docs/maths.md`` (``defined``)."""
+    path = root / MATHS_STEP2
+    if not path.exists():
+        return set()
+    return set(defined_ids(path.read_text())[0]) - defined
 
 
 def not_yet_implemented(
@@ -223,16 +245,30 @@ def check(root: Path) -> list[str]:
             "maintainers to define it (docs/maths.md is protected)."
         )
 
+    ahead = step2_ids(root, defined)
     spec, spec_errors = spec_ids(root / SPEC, root) if (root / SPEC).exists() else ({}, [])
     errors += spec_errors
-    for mid in sorted(spec.keys() - defined):
+    for mid in sorted(spec.keys() - defined - ahead):
         for where in sorted(spec[mid]):
-            errors.append(f"{where} cites {mid}, which {MATHS} does not define. Use a defined ID.")
+            errors.append(
+                f"{where} cites {mid}, which {MATHS} does not define, nor {MATHS_STEP2}. Use an "
+                f"ID of {MATHS}, or one of {MATHS_STEP2} for an oracle written ahead of its "
+                "engine (docs/agents/value_changes.md)."
+            )
 
     tests = cited_by_tests(root / TESTS, root) if (root / TESTS).exists() else {}
-    for mid in sorted(tests.keys() - defined):
+    for mid in sorted(tests.keys() - defined - ahead):
         for where in sorted(tests[mid]):
-            errors.append(f"{where} marks {mid}, which {MATHS} does not define. Use a defined ID.")
+            errors.append(
+                f"{where} marks {mid}, which {MATHS} does not define, nor {MATHS_STEP2}. Use a "
+                "defined ID."
+            )
+    for mid in sorted((spec.keys() & ahead) - tests.keys()):
+        errors.append(
+            f"{mid} has no test: an oracle function cites it ahead of its engine "
+            f"({MATHS_STEP2}), and it needs a test like any other. Mark a test with "
+            f"@pytest.mark.maths({mid!r})."
+        )
 
     sections = id_sections(text)
     pending, list_errors = not_yet_implemented(sections, spec.keys() & tests.keys())
@@ -270,10 +306,14 @@ def main(argv: list[str] | None = None) -> int:
         no_oracle, _ = without_oracle(sections)
         waiting = len(defined.keys() & pending.keys())
         tested = len(defined.keys() & no_oracle.keys())
+        spec_dir = args.root / SPEC
+        spec = spec_ids(spec_dir, args.root)[0] if spec_dir.exists() else {}
+        ahead = len(spec.keys() & step2_ids(args.root, set(defined)))
         print(
-            f"check_maths_ids: OK, {len(defined)} IDs: {len(defined) - waiting - tested} with an "
-            f"oracle function and a test, {tested} with a test and no oracle by decision, "
-            f"{waiting} listed as not yet implemented."
+            f"check_maths_ids: OK, {len(defined)} IDs of {MATHS}: "
+            f"{len(defined) - waiting - tested} with an oracle function and a test, {tested} with "
+            f"a test and no oracle by decision, {waiting} listed as not yet implemented; {ahead} "
+            f"of {MATHS_STEP2} ahead of their engine, with an oracle function and a test."
         )
     return 1 if errors else 0
 
