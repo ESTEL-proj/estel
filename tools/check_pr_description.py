@@ -192,9 +192,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.body_file is not None:
         try:
             body = args.body_file.read_text()
-        except OSError as error:
+        except OSError as failure:
             parser.error(
-                f"cannot read {args.body_file} ({error.strerror}): pass the path of a file "
+                f"cannot read {args.body_file} ({failure.strerror}): pass the path of a file "
                 "that holds the description."
             )
     elif "PR_BODY" in os.environ:
