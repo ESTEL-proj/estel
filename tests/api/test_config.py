@@ -337,7 +337,9 @@ def _run(code: str, **env: str) -> subprocess.CompletedProcess[str]:
 class TestFreshProcess:
     """Defaults, imports and JAX's 64-bit mode, which only a fresh process shows.
 
-    Slow: each test starts a fresh Python process that imports PyTorch or JAX."""
+    Slow: each test starts a fresh Python process that imports PyTorch or JAX.
+
+    Serial: each test starts a fresh Python process."""
 
     def test_defaults_and_no_backend_import(self) -> None:
         result = _run(

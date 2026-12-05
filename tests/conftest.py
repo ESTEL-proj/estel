@@ -30,8 +30,9 @@ process-wide. Both dtypes run in the same process: the ``dtype`` fixture is para
 **Passes** (task T0.7): the tests run in parallel, in ``pytest-xdist`` workers
 (``-n auto -m "not serial"``), then, in the full tier, the tests marked ``serial`` alone, in one
 process (``-p no:xdist -m serial``). Mark ``serial`` a test that starts fresh processes or switches
-a process-wide setting, such as JAX's 64-bit mode. The fast tier has no serial pass: a
-pytest process of its own costs more than its tests.
+a process-wide setting, such as JAX's 64-bit mode, with the reason in its docstring, its class's
+or its module's (a sentence starting with ``Serial:``); collection fails otherwise. The fast tier
+has no serial pass: a pytest process of its own costs more than its tests.
 """
 
 from __future__ import annotations
@@ -79,6 +80,7 @@ WALL_LIMIT_FACTOR = 5
 # (``CI`` unset) a test fails at twice its budget, and the summary lists those between the two.
 LOCAL_BUDGET_FACTOR = 2
 SLOW_REASON = "Slow:"
+SERIAL_REASON = "Serial:"
 REPO = Path(__file__).resolve().parents[1]
 # Size limit of JAX's compilation cache when the worktrees of a machine share it
 # (``_persistent_jax_cache``); the fast tier writes about 5 MB.
@@ -331,28 +333,43 @@ def _is_float32_outside_the_fast_tier(item: pytest.Item, jax: bool) -> bool:
     return jax or item.get_closest_marker("dtype") is None
 
 
-def _has_slow_reason(item: pytest.Item) -> bool:
+def _has_reason(item: pytest.Item, reason: str) -> bool:
+    """Whether the docstring of the test, its class or its module holds ``reason``."""
     for node in item.listchain():
         obj = getattr(node, "obj", None)
-        if obj is not None and SLOW_REASON in (getattr(obj, "__doc__", None) or ""):
+        if obj is not None and reason in (getattr(obj, "__doc__", None) or ""):
             return True
     return False
 
 
+# The marks that take a test out of the fast tier, the start of the sentence that says why, and
+# what it says (reference, §5.4).
+_REASONS = (
+    ("slow", SLOW_REASON, "why it cannot run in under a second on smaller data"),
+    (
+        "serial",
+        SERIAL_REASON,
+        "why it must run alone, outside the xdist workers: it starts fresh processes or switches "
+        "a process-wide setting",
+    ),
+)
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Check that every slow test says why; in the fast tier, keep only the tests of the tier;
-    in a part of the full tier (``ESTEL_TEST_SHARD``), only the tests of the part."""
-    missing = [
-        item.nodeid
-        for item in items
-        if item.get_closest_marker("slow") and not _has_slow_reason(item)
-    ]
-    if missing:
-        raise pytest.UsageError(
-            f"Marked slow without a reason: {', '.join(sorted(missing))}. Add a sentence starting "
-            f"with {SLOW_REASON!r} to the docstring of the test (or of its class or module) that "
-            "says why it cannot run in under a second on smaller data (reference, §5.4)."
-        )
+    """Check that every slow or serial test says why; in the fast tier, keep only the tests of
+    the tier; in a part of the full tier (``ESTEL_TEST_SHARD``), only the tests of the part."""
+    for marker, reason, what in _REASONS:
+        missing = [
+            item.nodeid
+            for item in items
+            if item.get_closest_marker(marker) and not _has_reason(item, reason)
+        ]
+        if missing:
+            raise pytest.UsageError(
+                f"Marked {marker} without a reason: {', '.join(sorted(missing))}. Add a sentence "
+                f"starting with {reason!r} to the docstring of the test (or of its class or "
+                f"module) that says {what} (reference, §5.4)."
+            )
     if _tier(config) != "fast":
         shard = _shard()
         if shard is not None:

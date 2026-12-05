@@ -5,9 +5,10 @@ real dtype (reference, §5.2; ``docs/agents/testing.md``, "Tolerances").
 ``(rtol, atol)`` of the reference values per dtype, device class and family; ``ROUNDING`` the
 row ``[rounding]`` of each dtype, which the tests against a float64 computation other than the
 reference values use with ``atol`` relative to the largest value of the expected array;
-``BACKENDS`` the row of PyTorch against JAX per dtype. ``PARITY_RTOL``
-(``tests/parity/_compare.py``) is another table, the parity tolerances of transfer document, Part
-II, §14.3, retired with STL parity after 1.0.0.
+``BACKENDS`` the row of PyTorch against JAX per dtype; ``differentiation_tolerance`` the row
+``[differentiation.float64]`` of the tests of differentiation, or one of its sub-tables.
+``PARITY_RTOL`` (``tests/parity/_compare.py``) is another table, the parity tolerances of
+transfer document, Part II, §14.3, retired with STL parity after 1.0.0.
 """
 
 from __future__ import annotations
@@ -37,6 +38,10 @@ FAMILIES = (
 """The families a row of ``[reference]`` may give its own values: the statistics, the flat
 vectors, the normalisation references (var_ref, sigma, sigma_PS) and the moments that
 ``standardize`` removes."""
+DIFFERENTIATION_CASES = ("default_path", "values")
+"""The sub-tables of ``[differentiation.float64]``, the tests of differentiation whose comparison
+differs from the row's: the gradient of ``STOperator``'s default path, and the values of two
+normalisations at the same point (``tests/differentiation/test_scattering.py``)."""
 _ROW_KEYS = {"rtol", "atol", "calibrated"}
 
 
@@ -56,12 +61,31 @@ def _pair(row: Any, where: str) -> tuple[float, float]:
     return values[0], values[1]
 
 
+def _differentiation(table: dict[str, Any]) -> dict[str | None, tuple[float, float]]:
+    """The row ``[differentiation.float64]`` (key None) and its sub-tables, checked."""
+    where = "differentiation.float64"
+    row = table.get("differentiation", {}).get("float64")
+    found: dict[str | None, tuple[float, float]] = {None: _pair(row, where)}
+    for key, value in row.items():
+        if key in _ROW_KEYS:
+            continue
+        if key not in DIFFERENTIATION_CASES:
+            raise ValueError(
+                f"{TABLE.name}: [{where}.{key}] is not a case of the tests of differentiation; "
+                f"use one of {DIFFERENTIATION_CASES}."
+            )
+        found[key] = _pair(value, f"{where}.{key}")
+    return found
+
+
 def _load() -> tuple[
     dict[tuple[str, str, str | None], tuple[float, float]],
     dict[str, dict[str, tuple[float, float]]],
+    dict[str | None, tuple[float, float]],
 ]:
-    """The rows of ``[reference]``, keyed by (dtype, device, family or None for the row), and
-    those of ``[backends]`` and ``[rounding]``, keyed by section and dtype; every row checked."""
+    """The rows of ``[reference]``, keyed by (dtype, device, family or None for the row), those
+    of ``[backends]`` and ``[rounding]``, keyed by section and dtype, and that of
+    ``[differentiation.float64]`` with its sub-tables; every row checked."""
     table = tomllib.loads(TABLE.read_text())
     reference: dict[tuple[str, str, str | None], tuple[float, float]] = {}
     for dtype in DTYPES:
@@ -84,10 +108,10 @@ def _load() -> tuple[
         }
         for section in ("backends", "rounding")
     }
-    return reference, per_dtype
+    return reference, per_dtype, _differentiation(table)
 
 
-_REFERENCE, _PER_DTYPE = _load()
+_REFERENCE, _PER_DTYPE, _DIFFERENTIATION = _load()
 
 BACKENDS: dict[str, tuple[float, float]] = _PER_DTYPE["backends"]
 """``(rtol, atol)`` of ``[backends.<dtype>]``: PyTorch against JAX, same dtype and device."""
@@ -107,6 +131,19 @@ def reference_tolerance(dtype: str, device: str, family: str) -> tuple[float, fl
             f"dtype of {DTYPES}, a device class of {DEVICES} and a family of {FAMILIES}."
         )
     return _REFERENCE.get((dtype, device, family), _REFERENCE[dtype, device, None])
+
+
+def differentiation_tolerance(case: str | None = None) -> tuple[float, float]:
+    """``(rtol, atol)`` of the tests of differentiation, in float64 (reference, §3.2.2): the row
+    ``[differentiation.float64]``, or with ``case`` its sub-table, one of
+    ``DIFFERENTIATION_CASES``. Not calibrated: the values of 1.0.0 (``docs/policy/TOLERANCES.md``,
+    "The tests of differentiation")."""
+    if case is not None and case not in DIFFERENTIATION_CASES:
+        raise ValueError(
+            f"no tolerance of differentiation for case={case!r}: pass None for the row, or one "
+            f"of {DIFFERENTIATION_CASES}."
+        )
+    return _DIFFERENTIATION[case]
 
 
 COMPLEX: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}

@@ -8,8 +8,9 @@ that exists, ``tests/differentiation/_cases.py``) by reverse mode, and by forwar
 reference, §3.2.2. Collected only on PyTorch; ``test_jax.py`` is the JAX counterpart.
 
 Tolerances. The step of the finite differences is 1e-6, so their error is about 1e-10 of the
-coefficients (round-off) and less in truncation; the comparison is at ``rtol = 1e-6`` and
-``atol = 1e-8``, a thousand times tighter than PyTorch's defaults.
+coefficients (round-off) and less in truncation; the comparison reads
+``[differentiation.float64]`` of ``tests/tolerances.toml`` (reference, §5.2), ``rtol = 1e-6`` and
+``atol = 1e-8`` in 1.0.0, a thousand times tighter than PyTorch's defaults.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import pytest
 import torch
 
 from estel.backend._protocol import Backend
+from tests._tolerances import differentiation_tolerance
 from tests.differentiation._cases import (
     CASES,
     SMALLEST,
@@ -30,7 +32,9 @@ from tests.differentiation._cases import (
     spectrum_function,
 )
 
-EPS, ATOL, RTOL = 1e-6, 1e-8, 1e-6
+EPS = 1e-6
+# [differentiation.float64] of tests/tolerances.toml (reference, §5.2).
+RTOL, ATOL = differentiation_tolerance()
 
 
 def _point(case: Case, backend: Backend) -> tuple[torch.Tensor, Function]:

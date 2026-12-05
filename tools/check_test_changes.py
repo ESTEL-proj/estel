@@ -1,8 +1,9 @@
-"""The guards of the reference, §5.3: a pull request may not lower the number of tests, nor add a
-``skip`` or an ``xfail``, unless it has the label ``test-change``.
+"""The guards of the reference, §5.3: a pull request may not lower the number of tests, add a
+``skip`` or an ``xfail``, take a test out of the fast tier, or raise a tolerance, unless it has the
+label ``test-change``.
 
 These are the usual ways an agent "fixes" a red test (risk F2 (reference, §11.1); golden rule 2).
-Two checks, against the merge base of ``--base`` and ``HEAD``:
+Four checks, against the merge base of ``--base`` and ``HEAD``:
 
 * **The number of tests.** The tests of the full tier are collected (``pytest --collect-only``)
   for the base and for the head, on PyTorch and on JAX, each backend compared on its own: fewer
@@ -12,27 +13,40 @@ Two checks, against the merge base of ``--base`` and ``HEAD``:
   a head that cannot be collected is a note, since the test jobs fail on it anyway. The tests of
   the base that the head no longer has are listed, even when their number holds (renamed,
   replaced).
+* **The fast tier.** The tests of the fast tier (``pytest --tier fast``) are collected the same
+  way, with the tests of ``tests/tools/`` in it on both sides (``ESTEL_TOOLS_CHANGED=1``): a test
+  of the base's fast tier that is not in the head's fast tier, on either backend, fails, each one
+  named. One still collected in the head's full tier was marked ``slow`` or ``serial``, or lost
+  its mark ``dtype`` (its float32 case) or ``jax_smoke``; one no longer collected was renamed or
+  removed.
 * **New skips and xfails** in ``tests/``: every ``skip``, ``skipif``, ``xfail`` and
   ``importorskip`` of ``pytest``, ``pytest.mark`` or ``unittest``, marker or call, every use of a
   module-level name bound to one (``jax_only = pytest.mark.skipif(...)``), and every statement
   that sets or extends ``collect_ignore`` or ``collect_ignore_glob``. Each is keyed by its
   source text, so that one moved to another file is not new; one more of a key on the head than
   on the base is new, and so is a changed reason.
+* **The tolerances** of ``tests/tolerances.toml``: a number of the base raised on the head, or a
+  row or sub-table of the base (a table that holds values) removed, fails, each one named, as
+  does a number removed from a row or a table that no longer parses. A lowered value, and a row
+  added, pass.
 
 With the label ``test-change``, what would fail is printed as a note: the PR description then
-says why (a test of removed code, a merge of duplicates, a backend-only test). An agent asks a
-maintainer for the label; it does not set it itself.
+says why (a test of removed code, a merge of duplicates, a backend-only test, a test too slow
+for the fast tier, a tolerance a maintainer decided to loosen). An agent asks a maintainer for
+the label; it does not set it itself.
 
-What the guards cannot see: a test replaced by another (the number holds; the replaced one is
-listed); a skip moved from one test to another, or an alias such as ``jax_only`` used once less
-in one module and once more in another (same key, same count); skips imported under another name
-(``from pytest import mark``), ``raise unittest.SkipTest``, an alias imported from another
-module; deselection outside ``tests/`` (``-k``, ``--deselect`` or ``--ignore`` in the
-``Makefile``); a test of the fast tier marked ``slow`` (it still runs in the full tier); an
-early ``return`` or a weakened assertion. Review reads for those.
+What the guards cannot see: a test of the full tier replaced by another (the number holds; the
+replaced one is listed); a skip moved from one test to another, or an alias such as ``jax_only``
+used once less in one module and once more in another (same key, same count); skips imported
+under another name (``from pytest import mark``), ``raise unittest.SkipTest``, an alias imported
+from another module; deselection outside ``tests/`` (``-k``, ``--deselect`` or ``--ignore`` in
+the ``Makefile``); a test of the fast tier renamed and moved out of it in the same change while
+another joins it (the old name is listed, the new one is not); a tolerance written in a test, or
+changed in ``tests/_tolerances.py``, which reads the table; a row that no test reads any more;
+an early ``return`` or a weakened assertion. Review reads for those.
 
 CI runs it on every pull request, in the job "make check" (``.github/workflows/tier0.yml``);
-locally, outside the sandbox of an agent (it starts pytest four times)::
+locally, outside the sandbox of an agent (it starts pytest eight times)::
 
     python tools/check_test_changes.py --base origin/main [--labels test-change]
 """
@@ -47,25 +61,30 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from collections import defaultdict
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 LABEL = "test-change"
 BACKENDS = ("torch", "jax")
+TIERS = ("full", "fast")
 TESTS = "tests"
+TOLERANCES = "tests/tolerances.toml"
 SKIP_ATTRIBUTES = frozenset({"skip", "skipif", "xfail", "importorskip"})
 SKIP_OWNERS = frozenset({"pytest", "pytest.mark", "unittest"})
 IGNORE_NAMES = frozenset({"collect_ignore", "collect_ignore_glob"})
-SHOWN = 10  # test IDs listed in a message
+SHOWN = 10  # test IDs listed in a message about the number of tests
 ADVICE = (
-    "Never delete, skip or xfail a test to make CI pass (AGENTS.md, golden rule 2): fix the "
-    "code or the test. If the change is intended (a test of removed code, a merge of "
-    "duplicates, a test that only one backend can run), say why in the PR description and ask "
-    f"a maintainer for the label `{LABEL}` (reference, §5.3)."
+    "Never delete, skip or xfail a test, take it out of the fast tier, or loosen a tolerance to "
+    "make CI pass (AGENTS.md, golden rule 2): fix the code or the test. If the change is intended "
+    "(a test of removed code, a merge of duplicates, a test that only one backend can run, a test "
+    "too slow for the fast tier, a tolerance a maintainer decided to loosen), say why in the PR "
+    f"description and ask a maintainer for the label `{LABEL}` (reference, §5.3)."
 )
 
 
@@ -101,15 +120,27 @@ def extract(root: Path, rev: str, dest: Path) -> None:
         tar.extractall(dest, filter="data")
 
 
-def collect(root: Path, backend: str) -> set[str] | None:
-    """The IDs of the tests of the full tier under ``root`` on ``backend``, or None if pytest
-    cannot collect them."""
+def collect(root: Path, backend: str, tier: str = "full") -> set[str] | None:
+    """The IDs of the tests of ``tier`` under ``root`` on ``backend``, or None if pytest cannot
+    collect them. The full tier is a bare ``pytest``'s; the fast tier keeps ``tests/tools/``, so
+    that the base and the head are compared alike whatever the change touches."""
     env = {key: value for key, value in os.environ.items() if not key.startswith("ESTEL_TEST_")}
     env["ESTEL_TEST_BACKEND"] = backend
+    env["ESTEL_TOOLS_CHANGED"] = "1"
     # The tree's own package first: the environment's estel may be another tree's.
     env["PYTHONPATH"] = os.pathsep.join(p for p in (str(root / "src"), env.get("PYTHONPATH")) if p)
+    tier_option = ["--tier", "fast"] if tier == "fast" else []
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            *tier_option,
+        ],
         cwd=root,
         env=env,
         capture_output=True,
@@ -123,14 +154,19 @@ def collect(root: Path, backend: str) -> set[str] | None:
     return {line for line in lines[:end] if "::" in line}
 
 
-def _test_ids(roots: Iterable[Path]) -> list[dict[str, set[str] | None]]:
-    """The tests of each root on each backend (None where pytest cannot collect them), the four
+def _test_ids(roots: Iterable[Path]) -> list[dict[tuple[str, str], set[str] | None]]:
+    """The tests of each root, by tier and backend (None where pytest cannot collect them), the
     collections run side by side."""
     roots = list(roots)
-    jobs = [(root, backend) for root in roots for backend in BACKENDS]
+    jobs = [(root, tier, backend) for root in roots for tier in TIERS for backend in BACKENDS]
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        found = dict(zip(jobs, pool.map(lambda job: collect(*job), jobs), strict=True))
-    return [{backend: found[root, backend] for backend in BACKENDS} for root in roots]
+        found = dict(
+            zip(jobs, pool.map(lambda job: collect(job[0], job[2], job[1]), jobs), strict=True)
+        )
+    return [
+        {(tier, backend): found[root, tier, backend] for tier in TIERS for backend in BACKENDS}
+        for root in roots
+    ]
 
 
 def _is_skip(node: ast.AST) -> bool:
@@ -232,6 +268,103 @@ def compare_skips(
         )
 
 
+def compare_fast(
+    base: set[str],
+    head: set[str],
+    head_full: set[str],
+    report: Report,
+    labelled: bool,
+    backend: str,
+) -> None:
+    """A test of the base's fast tier (``base``) that is not in the head's (``head``) fails,
+    each one named: those still in the head's full tier (``head_full``) apart from those no
+    longer collected."""
+    left = sorted(base - head)
+    if not left:
+        return
+    still = [test for test in left if test in head_full]
+    gone = [test for test in left if test not in head_full]
+    parts = []
+    if still:
+        parts.append(
+            "still collected in the full tier (marked slow or serial, or its mark dtype or "
+            f"jax_smoke removed): {', '.join(still)}"
+        )
+    if gone:
+        parts.append(f"no longer collected (renamed or removed): {', '.join(gone)}")
+    _report(
+        report,
+        f"{len(left)} tests of the base's fast tier on {backend} are not in the head's fast "
+        f"tier; {'; '.join(parts)}.",
+        labelled,
+    )
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _rows(table: dict[str, Any], path: tuple[str, ...] = ()) -> dict[str, dict[str, Any]]:
+    """The rows and sub-tables of a parsed TOML table, the tables that hold values, by dotted
+    name, each with its values that are numbers."""
+    rows: dict[str, dict[str, Any]] = {}
+    values = {key: value for key, value in table.items() if not isinstance(value, dict)}
+    if path and values:
+        rows[".".join(path)] = {key: value for key, value in values.items() if _is_number(value)}
+    for key, value in table.items():
+        if isinstance(value, dict):
+            rows.update(_rows(value, (*path, key)))
+    return rows
+
+
+def compare_tolerances(base: str | None, head: str | None, report: Report, labelled: bool) -> None:
+    """A number of ``tests/tolerances.toml`` raised against the base, a row or sub-table removed,
+    or a number removed from a row, fails, each one named; ``base`` and ``head`` are the texts of
+    the file, None where it does not exist. A lowered value and an added row pass."""
+    if base is None:
+        return
+    try:
+        before = _rows(tomllib.loads(base))
+    except tomllib.TOMLDecodeError as error:
+        raise SystemExit(
+            f"check_test_changes: {TOLERANCES} of the base does not parse ({error}): the base "
+            "branch is broken; fix it there first."
+        ) from None
+    try:
+        after = _rows(tomllib.loads(head)) if head is not None else {}
+    except tomllib.TOMLDecodeError as error:
+        _report(
+            report,
+            f"{TOLERANCES} does not parse on the head ({error}), so its values cannot be "
+            "compared with the base's: restore its syntax.",
+            labelled,
+        )
+        return
+    raised: list[str] = []
+    removed: list[str] = []
+    for name, values in before.items():
+        if name not in after:
+            removed.append(f"[{name}]")
+            continue
+        for key, value in values.items():
+            new = after[name].get(key)
+            if not _is_number(new):
+                removed.append(f"{key} of [{name}] ({value:g})")
+            elif not new <= value:  # NaN included
+                raised.append(f"{key} of [{name}] from {value:g} to {new:g}")
+    parts = []
+    if raised:
+        parts.append(f"raised: {', '.join(raised)}")
+    if removed:
+        parts.append(f"removed: {', '.join(removed)}")
+    if parts:
+        _report(report, f"{TOLERANCES} is looser than on the base; {'; '.join(parts)}.", labelled)
+
+
+def _read(path: Path) -> str | None:
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
 def check(root: Path, base: str, labels: set[str]) -> Report:
     report = Report()
     labelled = LABEL in labels
@@ -240,28 +373,34 @@ def check(root: Path, base: str, labels: set[str]) -> Report:
         base_root = Path(directory)
         extract(root, merge_base, base_root)
         compare_skips(skips_in(base_root), skips_in(root), report, labelled)
+        compare_tolerances(
+            _read(base_root / TOLERANCES), _read(root / TOLERANCES), report, labelled
+        )
         base_ids, head_ids = _test_ids([base_root, root])
     for backend in BACKENDS:
-        before, after = base_ids[backend], head_ids[backend]
-        if after is None:
+        before, after = base_ids["full", backend], head_ids["full", backend]
+        before_fast, after_fast = base_ids["fast", backend], head_ids["fast", backend]
+        if after is None or after_fast is None:
             report.notes.append(
-                f"pytest cannot collect the tests of the head on {backend}: their number is not "
-                "compared (the test jobs show the errors)."
+                f"pytest cannot collect the tests of the head on {backend}: their number and "
+                "the fast tier are not compared (the test jobs show the errors)."
             )
-        elif before is None:
+        elif before is None or before_fast is None:
             _report(
                 report,
                 f"pytest cannot collect the tests of the base on {backend} in the environment of "
-                "the head, so their number cannot be compared: does the PR remove a dependency "
-                "that the base's tests import? Run `python -m pytest --collect-only` on the base "
-                "to see the error.",
+                "the head, so their number and the fast tier cannot be compared: does the PR "
+                "remove a dependency that the base's tests import? Run `python -m pytest "
+                "--collect-only` (and with `--tier fast`) on the base to see the error.",
                 labelled,
             )
         else:
             report.notes.append(
-                f"{backend}: {len(after)} tests on the head, {len(before)} on the base"
+                f"{backend}: {len(after)} tests on the head, {len(before)} on the base; in the "
+                f"fast tier, {len(after_fast)} on the head, {len(before_fast)} on the base"
             )
             compare_counts(before, after, report, labelled, backend)
+            compare_fast(before_fast, after_fast, after, report, labelled, backend)
     if labelled:
         report.notes.append(f"the label `{LABEL}` is set: the PR description says why.")
     return report

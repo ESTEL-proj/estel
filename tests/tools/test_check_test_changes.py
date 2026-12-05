@@ -1,5 +1,6 @@
-"""tools/check_test_changes.py fails a pull request that lowers the number of tests or adds a
-skip or an xfail, unless it has the label ``test-change`` (reference, §5.3)."""
+"""tools/check_test_changes.py fails a pull request that lowers the number of tests, adds a skip
+or an xfail, takes a test out of the fast tier or raises a tolerance, unless it has the label
+``test-change`` (reference, §5.3)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,18 @@ from pathlib import Path
 import pytest
 
 import check_test_changes
-from check_test_changes import LABEL, SHOWN, Report, collect, compare_counts, compare_skips, skips
+from check_test_changes import (
+    LABEL,
+    SHOWN,
+    TOLERANCES,
+    Report,
+    collect,
+    compare_counts,
+    compare_fast,
+    compare_skips,
+    compare_tolerances,
+    skips,
+)
 
 from .conftest import git, write
 
@@ -145,16 +157,114 @@ def test_compare_counts_lists_the_first_tests_only() -> None:
     assert "and 3 more" in report.notes[0]
 
 
+@pytest.mark.parametrize(
+    ("head", "head_full", "said"),
+    [
+        pytest.param(
+            {"t::a"},
+            {"t::a", "t::b"},
+            "still collected in the full tier (marked slow or serial, or its mark dtype or "
+            "jax_smoke removed): t::b.",
+            id="left",
+        ),
+        pytest.param(
+            {"t::a"}, {"t::a"}, "no longer collected (renamed or removed): t::b.", id="gone"
+        ),
+        pytest.param({"t::a", "t::b", "t::c"}, {"t::a", "t::b", "t::c"}, "", id="one-more"),
+    ],
+)
+def test_compare_fast(head: set[str], head_full: set[str], said: str) -> None:
+    """A test of the base's fast tier that is not in the head's fails, named, whether it is
+    still in the head's full tier or not."""
+    report = Report()
+    compare_fast({"t::a", "t::b"}, head, head_full, report, labelled=False, backend="jax")
+    assert bool(report.errors) is bool(said)
+    assert not report.notes
+    if said:
+        assert "1 tests of the base's fast tier on jax are not in the head's" in report.errors[0]
+        assert said in report.errors[0]
+        assert "ask a maintainer" in report.errors[0]
+
+
+def test_compare_fast_names_every_test() -> None:
+    report = Report()
+    left = {f"t::{i:02}" for i in range(SHOWN + 3)}
+    compare_fast(left, set(), left, report, labelled=True, backend="torch")
+    assert not report.errors
+    assert all(test in report.notes[0] for test in left)
+
+
+TABLE = (
+    "[reference.float64.cpu]\nrtol = 5e-13\natol = 5e-15\ncalibrated = true\n\n"
+    "[reference.float64.cpu.S2]\nrtol = 4e-14\natol = 4e-16\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("head", "said"),
+    [
+        pytest.param(TABLE, "", id="unchanged"),
+        pytest.param(TABLE.replace("4e-14", "3e-14"), "", id="lowered"),
+        pytest.param(TABLE + "\n[rounding.float64]\nrtol = 1\natol = 1\n", "", id="row-added"),
+        pytest.param(TABLE.replace("true", "false"), "", id="calibrated-changed"),
+        pytest.param(
+            TABLE.replace("4e-14", "1e-9"),
+            "raised: rtol of [reference.float64.cpu.S2] from 4e-14 to 1e-09",
+            id="raised",
+        ),
+        pytest.param(
+            TABLE.replace("4e-14", "nan"),
+            "raised: rtol of [reference.float64.cpu.S2] from 4e-14 to nan",
+            id="nan",
+        ),
+        pytest.param(
+            TABLE.split("\n\n")[0], "removed: [reference.float64.cpu.S2]", id="sub-table-removed"
+        ),
+        pytest.param(
+            TABLE.split("\n\n")[1],
+            "removed: [reference.float64.cpu]",
+            id="row-removed",
+        ),
+        pytest.param(
+            TABLE.replace("atol = 4e-16\n", ""),
+            "removed: atol of [reference.float64.cpu.S2] (4e-16)",
+            id="value-removed",
+        ),
+        pytest.param(
+            None, "removed: [reference.float64.cpu], [reference.float64.cpu.S2]", id="file-removed"
+        ),
+        pytest.param(TABLE + "[[", "does not parse on the head", id="syntax"),
+    ],
+)
+def test_compare_tolerances(head: str | None, said: str) -> None:
+    """A value raised, a row, sub-table or value removed, or a table that does not parse, fail,
+    each named; a value lowered, a row added, or a change of ``calibrated``, pass."""
+    report = Report()
+    compare_tolerances(TABLE, head, report, labelled=False)
+    assert bool(report.errors) is bool(said)
+    if said:
+        assert said in report.errors[0]
+        assert f"label `{LABEL}`" in report.errors[0]
+
+
+def test_compare_tolerances_with_the_label_is_a_note() -> None:
+    report = Report()
+    compare_tolerances(TABLE, TABLE.replace("5e-13", "1e-9"), report, labelled=True)
+    assert not report.errors
+    assert "rtol of [reference.float64.cpu] from 5e-13 to 1e-09" in report.notes[0]
+
+
 # ---------------------------------------------------------------- end to end
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    """A repository whose ``main`` has one test, on a checked-out feature branch."""
+    """A repository whose ``main`` has one test and a table of tolerances, on a checked-out
+    feature branch."""
     git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "config", "user.email", "ci@example.invalid")
     git(tmp_path, "config", "user.name", "CI")
-    write(tmp_path, {"tests/test_a.py": "def test_a():\n    pass\n"})
+    write(tmp_path, {"tests/test_a.py": "def test_a():\n    pass\n", TOLERANCES: TABLE})
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-q", "-m", "base")
     git(tmp_path, "checkout", "-q", "-b", "feature")
@@ -162,17 +272,77 @@ def repo(tmp_path: Path) -> Path:
 
 
 def _fake_collect(
-    repo: Path, head: set[str] | None, base: set[str] | None, on: str = "torch"
-) -> Callable[[Path, str], set[str] | None]:
+    repo: Path,
+    head: set[str] | None,
+    base: set[str] | None,
+    on: str = "torch",
+    head_fast: set[str] | None = None,
+) -> Callable[[Path, str, str], set[str] | None]:
     """``collect`` without pytest: on the backend ``on``, the head's tests for ``repo`` and the
-    base's otherwise; on the other backend, the base's tests for both."""
+    base's otherwise, the fast tier of the head being ``head_fast`` when given; on the other
+    backend, the base's tests for both, in both tiers."""
 
-    def fake(root: Path, backend: str) -> set[str] | None:
+    def fake(root: Path, backend: str, tier: str = "full") -> set[str] | None:
         if backend != on:
             return {"a"}
-        return head if root == repo else base
+        if root != repo:
+            return base
+        return head_fast if tier == "fast" and head_fast is not None else head
 
     return fake
+
+
+SLOW_A = 'import pytest\n\n@pytest.mark.slow\ndef test_a():\n    """Slow: r."""\n'
+SERIAL_A = 'import pytest\n\n@pytest.mark.serial\ndef test_a():\n    """Serial: r."""\n'
+LEFT = "1 tests of the base's fast tier on torch are not in the head's fast tier"
+
+
+@pytest.mark.parametrize("labels", ["", LABEL], ids=["unlabelled", "labelled"])
+@pytest.mark.parametrize(
+    ("change", "head_fast", "status", "said"),
+    [
+        pytest.param({"tests/test_a.py": SLOW_A}, set(), 1, LEFT, id="marked-slow"),
+        pytest.param({"tests/test_a.py": SERIAL_A}, set(), 1, LEFT, id="marked-serial"),
+        pytest.param(
+            {TOLERANCES: TABLE.replace("4e-16", "1e-9")},
+            None,
+            1,
+            "atol of [reference.float64.cpu.S2] from 4e-16 to 1e-09",
+            id="tolerance-raised",
+        ),
+        pytest.param(
+            {TOLERANCES: TABLE.split("\n\n")[0]},
+            None,
+            1,
+            "removed: [reference.float64.cpu.S2]",
+            id="row-removed",
+        ),
+        pytest.param(
+            {TOLERANCES: TABLE.replace("5e-13", "1e-13")}, None, 0, "OK", id="tolerance-lowered"
+        ),
+    ],
+)
+def test_main_sees_a_test_or_a_tolerance_weakened(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    change: dict[str, str],
+    head_fast: set[str] | None,
+    status: int,
+    said: str,
+    labels: str,
+) -> None:
+    """A test of the fast tier marked slow or serial (still collected in the full tier), a
+    tolerance raised or a row removed: each fails without the label and is a note with it; a
+    tolerance lowered passes."""
+    write(repo, change)
+    git(repo, "commit", "-q", "-am", "change")
+    fake = _fake_collect(repo, {"a"}, {"a"}, head_fast=head_fast)
+    monkeypatch.setattr(check_test_changes, "collect", fake)
+    code = check_test_changes.main(["--base", "main", "--root", str(repo), "--labels", labels])
+    out = capsys.readouterr()
+    assert code == (status if not labels else 0), out.err
+    assert said in (out.err if status and not labels else out.out)
 
 
 @pytest.mark.parametrize(
@@ -261,6 +431,40 @@ def test_collect_lists_the_tests_of_a_tree(repo: Path) -> None:
         "tests/test_a.py::test_a",
         "tests/test_b.py::test_b[1]",
         "tests/test_b.py::test_b[2]",
+    }
+
+
+TIER_CONFTEST = """import os
+
+
+def pytest_addoption(parser):
+    parser.addoption("--tier", default="full")
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--tier") == "fast":
+        tools = os.environ.get("ESTEL_TOOLS_CHANGED") == "1"
+        items[:] = [
+            item
+            for item in items
+            if not item.get_closest_marker("slow") and (tools or "tools" not in item.nodeid)
+        ]
+"""
+
+
+def test_collect_lists_the_fast_tier_with_the_tests_of_the_tools(repo: Path) -> None:
+    """``--tier fast`` reaches the tree's ``conftest.py``, with ``tests/tools/`` in the tier."""
+    write(
+        repo,
+        {
+            "tests/conftest.py": TIER_CONFTEST,
+            "tests/test_b.py": SLOW_A.replace("test_a", "test_b"),
+            "tests/tools/test_t.py": "def test_t():\n    pass\n",
+        },
+    )
+    assert collect(repo, "torch", "fast") == {
+        "tests/test_a.py::test_a",
+        "tests/tools/test_t.py::test_t",
     }
 
 
