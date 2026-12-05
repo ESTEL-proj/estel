@@ -8,8 +8,8 @@
 
 | Bump | When | Who decides |
 |---|---|---|
-| MAJOR | a breaking interface change (removed or renamed function or argument, changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0: reference, §1.3); a new geometry. Whether a change of statistics values also forces a major is decided case by case with the maintainers | CODEOWNERS |
-| MINOR | new features, including opt-in step-2 features and new engine configurations; a significant benchmark gain (to begin with, a factor 2 in speed or peak memory), including making an engine the default for a configuration | automatic; humans set the `bench` label for benchmark-driven minors |
+| MAJOR | a breaking interface change (removed or renamed function or argument, changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0: reference, §1.3); a new geometry (whether it stays a major is open: card LF81). Whether a change of statistics values also forces a major is decided case by case with the maintainers | CODEOWNERS |
+| MINOR | new features, including step-2 features and new engine configurations; a significant benchmark gain (reference, §6.3; its threshold, to begin with a factor 2 in speed or peak memory, comes with `bench/thresholds.toml` and card LF62), including making an engine the default for a configuration | automatic; humans set the `bench` label for benchmark-driven minors |
 | PATCH | bug fixes that leave reference values unchanged; refactors; docs | automatic |
 
 ## Two reference counters
@@ -21,9 +21,9 @@ Both are recorded in every saved result (run manifest), shown in the release not
 
 ## Computing the required change (`tools/version_impact.py`, tier 0)
 
-- reference tests outside tolerance, or a changed `tests/reference/` → bump a reference counter, with CODEOWNER approval;
+- a changed `tests/reference/` → bump a reference counter, with CODEOWNER approval; reference tests outside tolerance fail CI on their own (reference, §7.2);
 - `api/manifest.json`: entry removed or changed → major; entry added → minor;
-- geometry registry changed → major;
+- geometry registry changed → major: not enforced in 1.0.0, since the tool watches no path yet (reference, §7.2; card LF81);
 - `bench` label → minor.
 
 Each PR adds `changes/<PR>.<major|minor|patch>.md` (towncrier). CI fails if the declared bump is below the required one. Two kinds of PR add none: one that changes only `.github/`, which does not change the package, and the release PR, which changes `project.version`, writes the version's entry of `CHANGELOG.md` by hand and removes every fragment; it leaves none in `changes/` and requires no more than a patch (reference, §7.1, "Releases"; decision of 3 December 2026).
