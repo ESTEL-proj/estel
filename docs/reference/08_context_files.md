@@ -47,4 +47,4 @@ From W4 (step 2b), the "properly located prompts" of ESTEL's philosophy live in 
 
 - **Knobs:** the parameters, their effect, and what they cost.
 - **Symptoms to knobs:** for example, pixel-scale noise growing during a synthesis, a lost daily cycle, negative spectrum bins, a memory error.
-- **The rule:** tune in your own code, through the public API. Library defaults change only through a major version.
+- **The rule:** tune in your own code, through the public API. Library defaults change only as §7.1 says: through a major version, except the changes of defaults of step 2, which ship in 1.x minors until 2.0.0.

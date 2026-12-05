@@ -52,7 +52,8 @@ The calibrated values are those of `tests/tolerances.toml`, and `TOLERANCES.md` 
 - **CODEOWNERS** names the reviewers of the protected paths, and a maintainer merges every pull request that touches one; the rules of the repository do not enforce a code owner's approval until at least the end of step 2a (transfer document, Part IV, §22, P0-02; card W11):
   - reference data and tolerances: `tests/reference/**`, `tests/tolerances.toml`;
   - the reference counters: `src/estel/_reference.py`;
-  - the parity fixtures, kept frozen with the archive ([Appendix B.4](appendix_b_provenance.md#b4-the-parity-report)): `tests/parity/fixtures/**`;
+  - the release notes, changed only by the release PR (§7.1): `CHANGELOG.md`;
+  - the parity report and its fixtures, kept frozen with the archive ([Appendix B.4](appendix_b_provenance.md#b4-the-parity-report)): `docs/validation/**`, `tests/parity/fixtures/**`;
   - the specification: `docs/reference/**`, `docs/maths.md` and `docs/maths_step2.md`, changed only through pull requests that a maintainer requests and merges; and the archive, `docs/transfer/**`, which no longer changes;
   - the register of later features and its decision log: `docs/register/**`;
   - the oracle and the mathematics: `src/estel/_spec/**`, `docs/maths.md`, `docs/maths_step2.md`;

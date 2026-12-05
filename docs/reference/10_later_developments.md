@@ -166,7 +166,7 @@ A generated capability matrix, `docs/engines.md`, comes with the engine: built f
 
 ### 10.5 The compact layout
 
-1.0.0 stores the statistics in a compact layout, behind accessors that do not depend on the storage (transfer document, Part II, §12.7). The full-grid storage is a view built on demand ([§10.5.5](#1055-full-grid-views)).
+Unlike the rest of §10, the compact layout is built in 1.0.0: 1.0.0 stores the statistics in it, behind accessors that do not depend on the storage (transfer document, Part II, §12.7). It is described here because the optimisations of §10.6 and the canonical set of §10.5.8 build on it. The full-grid storage is a view built on demand ([§10.5.5](#1055-full-grid-views)).
 
 The principle: **compute on structured arrays, store in a flat compact buffer, and never mix the two.** The conversion between them is a static gather whose indices are built once, in NumPy, with the plan.
 
