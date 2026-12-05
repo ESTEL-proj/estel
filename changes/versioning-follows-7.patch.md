@@ -1,0 +1,1 @@
+`docs/policy/VERSIONING.md` follows §7 of the reference on step-2 features, a new geometry, the reference counters, the geometry registry and the threshold of a benchmark gain; no change to the package.
