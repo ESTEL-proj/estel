@@ -40,7 +40,7 @@ The tests run in parallel, in `pytest-xdist` workers (`make test`; `PYTEST_WORKE
 
 ## Reference values
 
-- Produced by `tools/make_reference.py` from `_spec` in float64, **never from ESTEL**, and only by a human.
+- Produced by `tools/make_reference.py` from `_spec` in float64, **never from ESTEL**, and only by a human. The exception: the synthesis references of card W2, which come from ESTEL, per backend, since syntheses have no oracle (reference, §5.1).
 - If a reference test fails: do not regenerate, do not loosen tolerances. Report the failing coefficients in an issue.
 - A change that alters a reference value needs a `STATISTICS_REFERENCE` bump and a human decision.
 

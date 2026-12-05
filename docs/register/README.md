@@ -83,7 +83,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [W8](W8.md) | DCO sign-off checked in CI | — | the date: before pull requests are opened to anyone but the administrators, at the latest at the end of step 2; the check: a ruleset of the repository or a job of CI | Work that is not a feature |
 | [W9](W9.md) | A one-off mutation-testing study | — | when to run it; which tests to strengthen from its surviving mutants | Work that is not a feature |
 | [W10](W10.md) | An AI review in CI | — | the job: which model, which rules, and where it posts its findings; whether it may block, once its findings have been tracked | Work that is not a feature |
-| [W11](W11.md) | A code owner's approval required by the repository | — | the date: at the end of step 2a at the earliest, or later; the rule: the ruleset of `main` requiring a code owner's review, or another rule; who approves the pull request of a maintainer, and whether an administrator may bypass the rule | Work that is not a feature |
+| [W11](W11.md) | A code owner's approval required by the repository | — | the date: at the end of step 2a at the earliest, or later; the rule: the ruleset of `main` requiring a code owner's review, or another rule; who approves the pull request of a maintainer, and whether an administrator may bypass the rule; whether agents work under their own GitHub account, or a restricted token, so that a maintainer's approval is recorded and can be required | Work that is not a feature |
 
 ### Can be treated
 
@@ -97,7 +97,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 | ID | Title | Phase | To decide | Category |
 | --- | --- | --- | --- | --- |
-| [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | public datasets of the cases; thresholds; TF32 on NVIDIA GPUs: disabled, or kept if parity holds; default length of the L-BFGS history; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
+| [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | public datasets of the cases; thresholds; default length of the L-BFGS history; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
 | [LF57](LF57.md) | A less conservative border crop | 2a.1 | — | Mathematical choice |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
