@@ -12,7 +12,7 @@
 
 ### 1.2 A library maintained by agents
 
-- Changes are written mostly by AI coding agents, and merged without human review when every check passes (§7.3).
+- Changes are written mostly by AI coding agents, and merged without a human review of their code, once every check passes and a maintainer gives the go (§7.3).
 - The skeleton — public interface, class structure, scattering loop — is fixed in the repository. It changes only through a human-approved major version.
 - Humans step in where judgement is needed: major versions, reference values, mathematics, policy files, benchmark thresholds.
 
