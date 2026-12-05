@@ -30,7 +30,7 @@ Only the final pull request closes the card's issue; the others cite it.
 - Its tests, marked with that ID (`@pytest.mark.maths(...)`), which `tools/check_maths_ids.py` requires as for any ID; among them the independent check that the card names in its section "Done when": a closed form, a brute-force NumPy sum or a published value.
 - Its news fragment, `changes/<PR>.patch.md` (golden rule 5): it changes no value and no public name.
 
-Nothing in the reference path uses the new function yet: not the engine, not the oracle's defaults, not `tools/make_reference.py`. So it changes no value, `make check` passes in full, and `main` stays green. `src/estel/_spec/` is protected and changes only when a maintainer asks for it (`AGENTS.md`, "Protected paths"): the task's issue is that request, and names the protected paths the pull request may touch.
+Nothing in the reference path uses the new function yet: not the engine, not the oracle's defaults, not `tools/make_reference.py`. So it changes no value, `make check` passes in full, and `main` stays green. `src/estel/_spec/` is a protected path (`AGENTS.md`, "Protected paths"; reference, §5.3): the task's issue is the maintainer's request to change it, and names the protected paths the pull request may touch.
 
 **Review and merge.** Its independent review (golden rule 17), as for any pull request. The maintainer reviews the independent check before the pull request merges, and merges it into `main`.
 
@@ -75,9 +75,9 @@ git push origin lf33
 - The STL parity tests it breaks, removed, each named in its description (`docs/register/decisions.md`, row "Versions" of 20 November 2026).
 - Its news fragment, `changes/<PR>.minor.md` (golden rule 5): it changes values, which no patch does (reference, §7.1). The final pull request takes its text over (§5).
 
-`docs/maths.md`, `docs/maths_step2.md` and `src/estel/_spec/` are protected and change only when a maintainer asks for it (`AGENTS.md`, "Protected paths"): the task's issue is that request, and names the protected paths the pull request may touch. It never touches `tests/reference/` (§6).
+`docs/maths.md`, `docs/maths_step2.md` and `src/estel/_spec/` are protected paths (`AGENTS.md`, "Protected paths"; reference, §5.3): the task's issue is the maintainer's request to change them, and names the protected paths the pull request may touch. It never touches `tests/reference/` (§6).
 
-**The oracle stays the truth.** The second author never changes the new oracle function to agree with the engine. When they disagree, or the oracle looks wrong, it reports the coefficients on the card's issue (`src/estel/_spec/AGENTS.md`), and the maintainer decides.
+**The oracle stays the truth.** The second author never changes the new oracle function to agree with the engine. When the oracle and the engine disagree, or the oracle looks wrong, the second author reports the coefficients on the card's issue (`src/estel/_spec/AGENTS.md`), and the maintainer decides.
 
 **Its table of changed coefficients.** Its description gives, in "What it does", per reference case, the coefficients it changes: the family, the number of coefficients, the largest normalised change (normalised as the reference tests compare, reference, §5.2).
 
