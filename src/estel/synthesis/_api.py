@@ -382,11 +382,11 @@ def synthesize_from_stats(
     without it from statistics that hold it, pass
     ``stats.select(["mean", "var", "S1", "S2", "S3", "S4"])``. The synthesised
     fields are periodic and without missing values; statistics whose mask left a mean without
-    valid pixels (OP-3) are refused (LF47), and so are the statistics of a partial HEALPix sky
-    (LF47). The running fields have the
-    geometry and the static metadata of ``stats`` (their depth, on HEALPix data), and every
-    option of the running operator, J, L, the channel pairs and, with the spectrum, its number
-    of bins and J_min, comes from ``stats`` (OP-76); the estimator of the spectrum is ``fft``.
+    valid pixels (OP-3) are refused (LF47); the statistics of a partial HEALPix sky are refused
+    (LF47). The running fields have the geometry and the static metadata of ``stats`` (their
+    depth, on HEALPix data), and every option of the running operator, J, L, the channel pairs
+    and, with the spectrum, its number of bins and J_min, comes from ``stats`` (OP-76); the
+    estimator of the spectrum is ``fft``.
     ``stats`` are not modified (OP-70).
 
     If ``stats`` were computed with ``standardize=True``, the fields are de-standardised with the
@@ -457,7 +457,7 @@ def synthesize_from_stats(
             "spectrum PS or not. Pass the statistics as STOperator.apply returns them, or, to "
             f"leave the spectrum out of the loss, stats.select({list(_FAMILIES)})."
         )
-    _check_no_empty_means(plan)
+    _check_no_empty_means_single_domain(plan)
     n_batch = _positive_int("n_batch", n_batch)
     _check_flag("mean_field", mean_field)
     n_target = int(stats.full_grid("mean").shape[0])
@@ -725,7 +725,7 @@ def _check_periodic(data: Data, subject: str) -> None:
     )
 
 
-def _check_no_empty_means(plan: STPlanSingleDomain) -> None:
+def _check_no_empty_means_single_domain(plan: STPlanSingleDomain) -> None:
     """Statistics whose mask left a mean without a valid pixel hold fewer coefficients than the
     running operator, periodic and without mask, computes (M-MEAN, OP-3): refused, from the
     static plan, before the running operator is built; syntheses from them are LF47."""
@@ -742,8 +742,8 @@ def _check_no_empty_means(plan: STPlanSingleDomain) -> None:
         f"{'; '.join(empty)}. Such statistics cannot be the target of a synthesis in ESTEL "
         "1.0.0, whose running fields are periodic and without missing values. Compute the "
         "target statistics without the mask, or on a region where every mean keeps valid "
-        "pixels (a smaller J or fewer missing values); syntheses from masked statistics come "
-        "later (LF47)."
+        "pixels (a smaller J or fewer missing values); syntheses from such statistics are card "
+        "LF47."
     )
 
 

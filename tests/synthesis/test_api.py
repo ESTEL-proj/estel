@@ -530,6 +530,7 @@ def test_from_stats_with_a_mask_that_drops_no_mean(backend: Backend) -> None:
     stats = STOperator(data, 2, compute_PS=False).apply(data, norm="self")
     result = estel.synthesize_from_stats(stats, n_batch=1, max_iter=1)
     assert np.all(np.isfinite(result.losses))
+    assert np.all(np.isfinite(np.asarray(backend.to_numpy(result.field))))
 
 
 def test_results_are_not_built() -> None:
