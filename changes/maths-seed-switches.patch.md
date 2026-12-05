@@ -1,1 +1,1 @@
-maths.md §5: OP-55 says what 1.0.0 does (an explicit seed, 0 by default, and no global seed), and a new open point OP-122 records that ESTEL keeps neither of STL's switches `prefilter_Nyquist` and `adhoc_weights`.
+maths.md §5: OP-55 says what 1.0.0 does (an explicit seed, 0 by default, and no global seed), and a new open point OP-122 records that ESTEL keeps neither of STL's switches `prefilter_Nyquist` and `adhoc_weights`; no change to the package.
