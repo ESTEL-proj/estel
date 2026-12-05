@@ -5,17 +5,22 @@ summary of ``make check`` with the commit it ran on, and each finding of its ind
 with what was done. ``.github/PULL_REQUEST_TEMPLATE.md`` gives the sections of a description;
 this tool fails when one of these two is missing or empty (reference, §7.3):
 
-* ``make check``: the summary line of ``make check`` (or of ``make check-tools``, when
-  ``tools/ci_scope.py`` prints ``tests=false``) and the SHA of the commit it ran on;
-* ``Independent review``: each finding of the reviewer, its severity, and what was done.
+* ``make check``: the summary of ``make check`` (or of ``make check-tools``, when
+  ``tools/ci_scope.py`` prints ``tests=false``) and the commit it ran on;
+* ``Independent review``: each finding of the reviewer and what was done.
 
-A section starts at a Markdown heading (``#`` to ``######``, outside fenced code blocks) whose
-text, without code or emphasis marks and ignoring case, is the section's name, or begins with it
-followed by a character that is neither a letter nor a digit: ``## make check``,
-``## `make check` ``, ``## Independent review (round 2)``. It runs to the next heading of the
-same or a higher level. It is empty when it holds nothing but blank lines, HTML comments (the
-guidance of the template) and the fences of code blocks. Whether the review is good is not
-checked (card W10).
+A section starts at a Markdown heading (``#`` to ``######``, outside fenced code blocks and
+HTML comments) whose text, without code or emphasis marks and ignoring case, is the section's
+name, or begins with it followed by a character that is neither a letter nor a digit:
+``## make check``, ``## `make check` ``, ``## Independent review (round 2)``. It runs to the
+next heading of the same or a higher level. It is empty when it holds nothing but blank lines,
+HTML comments (the guidance of the template), the fences of code blocks and deeper headings.
+Whether the review is good is not checked (card W10).
+
+HTML comments are read as GitHub shows them (CommonMark): a comment that starts a line (after at
+most three spaces) runs to the line holding ``-->``, or to the end of the description; within a
+line, ``<!-- … -->`` is a comment, and a ``<!--`` never closed on its line is text; inside a
+fenced code block, nothing is a comment.
 
 Pull requests opened by Dependabot are not checked: Dependabot writes their description.
 
@@ -42,9 +47,12 @@ from pathlib import Path
 
 TEMPLATE = ".github/PULL_REQUEST_TEMPLATE.md"
 DEPENDABOT = "dependabot[bot]"
-COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)  # an unclosed comment runs to the end
+COMMENT_BLOCK_RE = re.compile(r"^ {0,3}<!--")
+COMMENT_RE = re.compile(r"<!--.*?-->")
+COMMENT_END = "-->"
 HEADING_RE = re.compile(r"^ {0,3}(?P<marks>#{1,6})(?:[ \t]+(?P<text>.*?))?(?:[ \t]+#+)?[ \t]*$")
 FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})")
+CLOSING_FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})[ \t]*$")
 MARKS_RE = re.compile(r"[`*_]")
 AGAIN = (
     "Edit the description: this check runs again on the edit, without a new push. "
@@ -64,14 +72,14 @@ class Section:
 SECTIONS = (
     Section(
         "make check",
-        "the summary line that `make check` printed (or `make check-tools`, when "
-        "`python tools/ci_scope.py --base origin/main` prints tests=false) and the SHA of the "
-        "commit it ran on",
+        "the summary that `make check` printed (or `make check-tools`, when "
+        "`python tools/ci_scope.py --base origin/main` prints tests=false) and the commit it "
+        "ran on",
         "AGENTS.md, golden rule 9",
     ),
     Section(
         "Independent review",
-        "each finding of the independent reviewer, its severity, and what was done",
+        "each finding of the independent reviewer and what was done",
         "AGENTS.md, golden rule 17",
     ),
 )
@@ -86,19 +94,36 @@ class Line:
     fence: bool = False  # the opening or closing fence of a code block
 
 
+def _closes(raw: str, fence: str) -> bool:
+    """Whether ``raw`` closes the code block opened by ``fence``."""
+    closing = CLOSING_FENCE_RE.match(raw)
+    if closing is None:
+        return False
+    marks = closing["fence"]
+    return marks[0] == fence[0] and len(marks) >= len(fence)
+
+
 def parse(body: str) -> list[Line]:
     """The lines of ``body`` without its HTML comments; a fenced code block holds no heading."""
     lines = []
-    fence = ""
-    for raw in COMMENT_RE.sub("", body).splitlines():
+    fence = ""  # inside a code block: its opening fence
+    comment = False  # inside an HTML comment that started a line
+    for raw in body.splitlines():
         if fence:
-            closing = raw.strip()
-            if closing.startswith(fence) and set(closing) == {fence[0]}:
-                fence = ""
-                lines.append(Line(0, raw, fence=True))
-            else:
-                lines.append(Line(0, raw))
+            closed = _closes(raw, fence)
+            fence = "" if closed else fence
+            lines.append(Line(0, raw, fence=closed))
             continue
+        if comment:
+            end = raw.find(COMMENT_END)
+            if end < 0:
+                continue
+            comment = False
+            raw = raw[end + len(COMMENT_END) :]
+        elif COMMENT_BLOCK_RE.match(raw) and COMMENT_END not in raw.split("<!--", 1)[1]:
+            comment = True
+            continue
+        raw = COMMENT_RE.sub("", raw)
         opening = FENCE_RE.match(raw)
         if opening:
             fence = opening["fence"]
@@ -120,12 +145,12 @@ def names(text: str, name: str) -> bool:
 
 
 def filled(lines: list[Line], start: int) -> bool:
-    """Whether the section whose heading is ``lines[start]`` holds any text."""
+    """Whether the section whose heading is ``lines[start]`` holds any text but headings."""
     level = lines[start].level
     for line in lines[start + 1 :]:
         if 0 < line.level <= level:
             return False
-        if line.text.strip() and not line.fence:
+        if line.text.strip() and not line.level and not line.fence:
             return True
     return False
 
@@ -160,17 +185,18 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="the description, in a file (default: the environment variable PR_BODY)",
     )
-    parser.add_argument(
-        "--author",
-        default=os.environ.get("PR_AUTHOR", ""),
-        help="login of the pull request's author (default: the environment variable PR_AUTHOR)",
-    )
     args = parser.parse_args(argv)
-    if args.author == DEPENDABOT:
+    if os.environ.get("PR_AUTHOR") == DEPENDABOT:
         print("check_pr_description: a pull request opened by Dependabot: not checked.")
         return 0
     if args.body_file is not None:
-        body = args.body_file.read_text()
+        try:
+            body = args.body_file.read_text()
+        except OSError as error:
+            parser.error(
+                f"cannot read {args.body_file} ({error.strerror}): pass the path of a file "
+                "that holds the description."
+            )
     elif "PR_BODY" in os.environ:
         body = os.environ["PR_BODY"]
     else:

@@ -8,20 +8,20 @@ description runs it again, without a new push.
 
 ## What it does
 
-<!-- What the pull request does, in a few lines, and the issue it closes: `Closes #<issue>`. One topic per pull request; name the follow-ups (AGENTS.md, golden rule 6). -->
+<!-- What the pull request does, and its issue: `Closes #<issue>`. -->
 
 ## Version impact
 
-<!-- The news fragment `changes/<PR>.<major|minor|patch>.md` and the level it declares (AGENTS.md, golden rule 5), or "only .github/ changes: no package change". -->
+<!-- The news fragment `changes/<PR>.<major|minor|patch>.md` and the level it declares (AGENTS.md, golden rule 5); a pull request that changes only `.github/` needs none (docs/policy/PR_POLICY.md). -->
 
 ## Protected paths
 
-<!-- The protected paths of AGENTS.md that the pull request touches, and the maintainer who authorised the change, or "none". -->
+<!-- The protected paths of AGENTS.md that the pull request touches, or "none". -->
 
 ## make check
 
-<!-- The summary line that `make check` printed, or `make check-tools` when `python tools/ci_scope.py --base origin/main` prints tests=false, and the SHA of the commit it ran on: the head of the branch, with a clean tree (AGENTS.md, golden rule 9). -->
+<!-- The summary that `make check` printed, or `make check-tools` when `python tools/ci_scope.py --base origin/main` prints tests=false, and the commit it ran on (AGENTS.md, golden rule 9). -->
 
 ## Independent review
 
-<!-- Each finding of the independent reviewer, its severity, and what was done: fixed, and how, or answered, and why (AGENTS.md, golden rule 17). A later round of the same reviewer adds its findings here. -->
+<!-- Each finding of the independent reviewer, and what was done (AGENTS.md, golden rule 17). -->

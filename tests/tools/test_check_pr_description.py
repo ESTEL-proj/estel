@@ -5,14 +5,13 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from check_pr_description import problems
 
-from .conftest import REPO, TOOLS
+from .conftest import REPO, run_tool
 
 TEMPLATE = (REPO / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text()
 SUMMARY = "make check: fast tier passed in 21 s, budget 60 s (...), on 0123abc"
@@ -50,7 +49,12 @@ def test_unfilled_template_fails_and_filled_template_passes() -> None:
             GOOD.replace(f"\n{FINDING}", f"\n### Round 1\n\n{FINDING}"), id="in-a-subsection"
         ),
         pytest.param(
-            GOOD.replace(SUMMARY, f"```text\n# the summary\n{SUMMARY}\n```"), id="code-block"
+            GOOD.replace(SUMMARY, f"```text\n# the summary\n<!-- pasted\n{SUMMARY}\n```"),
+            id="comment-opened-in-a-code-block",
+        ),
+        pytest.param(
+            GOOD.replace("Closes #1.", "Closes #1. The tool strips `<!--` comments."),
+            id="comment-opened-in-a-line",
         ),
     ],
 )
@@ -90,6 +94,16 @@ def test_filled_sections_pass(body: str) -> None:
             id="comment-and-empty-code-block",
         ),
         pytest.param(
+            GOOD.replace(FINDING, "### Round 1"),
+            'section "Independent review" of the description is empty',
+            id="subheading-only",
+        ),
+        pytest.param(
+            GOOD.replace(FINDING, "<!-- Each finding,\nnever closed."),
+            'section "Independent review" of the description is empty',
+            id="comment-left-open",
+        ),
+        pytest.param(
             GOOD.replace(f"\n{SUMMARY}", f"\n# Notes\n\n{SUMMARY}"),
             'section "make check" of the description is empty',
             id="higher-heading-ends-it",
@@ -103,21 +117,25 @@ def test_missing_or_empty_section_fails(body: str, message: str) -> None:
 def run(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
     """Run the tool as the workflow does, with ``env`` in place of the CI variables."""
     rest = {name: value for name, value in os.environ.items() if name not in CI_VARIABLES}
-    return subprocess.run(
-        [sys.executable, str(TOOLS / "check_pr_description.py"), *args],
-        capture_output=True,
-        text=True,
-        env={**rest, **env},
-        check=False,
-    )
+    return run_tool("check_pr_description.py", *args, env={**rest, **env})
 
 
-def test_environment_annotations_dependabot_and_file(tmp_path: Path) -> None:
+def test_errors_are_annotations_in_actions() -> None:
     result = run({"PR_BODY": GOOD.replace(FINDING, ""), "GITHUB_ACTIONS": "true"})
     assert result.returncode == 1
     assert result.stdout.startswith('::error title=PR description::The section "Independent')
+
+
+def test_dependabot_is_not_checked() -> None:
     assert run({"PR_BODY": "", "PR_AUTHOR": "dependabot[bot]"}).returncode == 0
+    assert run({"PR_BODY": "", "PR_AUTHOR": "someone"}).returncode == 1
+
+
+def test_body_file(tmp_path: Path) -> None:
     (tmp_path / "description.md").write_text(GOOD)
     result = run({}, "--body-file", str(tmp_path / "description.md"))
     assert result.returncode == 0, result.stderr
+    result = run({}, "--body-file", str(tmp_path / "missing.md"))
+    assert result.returncode == 2
+    assert "cannot read" in result.stderr
     assert run({}).returncode == 2  # neither PR_BODY nor --body-file
