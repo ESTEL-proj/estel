@@ -31,12 +31,19 @@ tier ends with one line per backend, row of ``tests/tolerances.toml`` and family
 ``REFERENCE_ERRORS``, which gives the same maxima over the run (``tests/conftest.py``): the
 calibration reads CI's maxima there, in the logs of its full tier.
 
-Tiers (reference, §5.4): ``FAST`` runs one configuration of each kind in the fast tier, in float64,
-and the 2D scattering statistics and ``statistics_2d`` in float32 too (``dtype``); the 2D
-scattering statistics also on JAX (``jax_smoke``), in the worker of the parity case of the same
-shapes. Slow: every other configuration runs in the full tier only, since each repeats on the same
-inputs a parity test that the fast tier already runs, and together they take about 20 s of CPU.
-The configurations of ``FLOAT64_ONLY`` run in float64 alone, in every tier, as their parity test
+Tiers (reference, §5.1 and §5.4; decision 1 of the maintainer on #340): every configuration but
+one (below) runs in the fast tier, on PyTorch in float64, so that a pull request that changes a
+value of any of them fails a required check. ``MARKS`` adds the float32 run of the periodic
+configurations of ``scattering_2d`` and ``statistics_2d`` (``dtype``), and the JAX run of the
+periodic 2D scattering statistics (``jax_smoke``), in the worker of the parity case of the same
+shapes. Measured on 5 December 2026, on PyTorch on an Apple silicon laptop, CPU time of set-up and
+call: the 59 tests of the fast tier take 4 to 5 s together, the slowest about 0.6 s; the 115 tests
+of the full tier, float32 and float64, 12 to 15 s (the higher figures under load). Slow:
+``scattering_tensor_prod`` ``D_st`` (``SLOW``), the only tensor product of three blocks
+(2D + 1D + 1D), takes about 2 s of CPU for 0.9 s of wall time, over the budget of a fast-tier
+test, as its parity case does (``tests/parity/test_tensor_prod.py``); its stored inputs exist at
+no smaller size, and it runs in the full tier only. The configurations of ``FLOAT64_ONLY`` run
+in float64 alone, in every tier, as their parity test
 (``test_values_equal_the_reference_in_float64``).
 
 If a test fails, stop: report the configuration and the coefficients its message names in an
@@ -90,21 +97,19 @@ from tests.reference._compare import Tolerance, assert_within
 DIRECTORY = Path(__file__).resolve().parent
 GEOMETRIES: dict[str, type[Data]] = {"2d": Data2D, "1d": Data1D}
 BLOCKS: dict[str, type[Data]] = {"2D": Data2D, "1D": Data1D}
-FAST: dict[tuple[str, str], tuple[Any, ...]] = {
+MARKS: dict[tuple[str, str], tuple[Any, ...]] = {
     ("scattering_2d", "periodic"): (
         pytest.mark.dtype,
         pytest.mark.jax_smoke,
         pytest.mark.xdist_group("parity_2d_periodic"),
     ),
     ("statistics_2d", "periodic"): (pytest.mark.dtype,),
-    ("statistics_1d", "periodic"): (),
-    ("statistics_ps_2d", "periodic"): (),
-    ("spectrum_2d", "periodic"): (),
-    ("statistics_healpix", "full_8"): (),
-    ("statistics_tensor_prod", "C"): (),
-    ("statistics_default_2d", "seeded"): (),
 }
-"""The configurations of the fast tier, and their marks; every other one is marked slow."""
+"""The configurations that the fast tier runs beyond PyTorch in float64, and their marks; every
+configuration but those of ``SLOW`` runs in the fast tier, on PyTorch in float64."""
+SLOW = {("scattering_tensor_prod", "D_st")}
+"""The configurations over the budget of a fast-tier test, marked slow (see the module's
+docstring)."""
 FLOAT64_ONLY = {("statistics_default_2d", "turbulence")}
 """The configurations compared in float64 only, in every tier, as their parity test
 (``tests/parity/test_statistics_default_2d.py``; decision of the maintainer, 1 December 2026)."""
@@ -126,12 +131,17 @@ def _run_dtype(monkeypatch: pytest.MonkeyPatch, dtype: DType) -> None:
     monkeypatch.setattr(_config, "_dtype", dtype)
 
 
+def _marks(case: str, config: str) -> tuple[Any, ...]:
+    """The marks of a configuration: its ``MARKS``, and ``slow`` if in ``SLOW``."""
+    slow = (pytest.mark.slow,) if (case, config) in SLOW else ()
+    return MARKS.get((case, config), ()) + slow
+
+
 def _params() -> list[Any]:
     """Every configuration of every case of ``make_reference.CASES`` but those of
-    ``FLOAT64_ONLY``, slow unless in ``FAST``."""
-    slow = (pytest.mark.slow,)
+    ``FLOAT64_ONLY``, with its marks."""
     return [
-        pytest.param(case, config, id=f"{case}-{config}", marks=FAST.get((case, config), slow))
+        pytest.param(case, config, id=f"{case}-{config}", marks=_marks(case, config))
         for case, entry in CASES.items()
         for config in entry.configs
         if (case, config) not in FLOAT64_ONLY
@@ -140,14 +150,11 @@ def _params() -> list[Any]:
 
 def _float64_params() -> list[Any]:
     """``(case, config, dtype)`` for the configurations of ``FLOAT64_ONLY``: float64 alone,
-    unless ``ESTEL_TEST_DTYPE`` names float32 (then none), as in ``tests/conftest.py``; slow
-    unless in ``FAST``."""
+    unless ``ESTEL_TEST_DTYPE`` names float32 (then none), as in ``tests/conftest.py``; with
+    their marks."""
     only = os.environ.get("ESTEL_TEST_DTYPE")
-    slow = (pytest.mark.slow,)
     return [
-        pytest.param(
-            case, config, dtype, id=f"{case}-{config}-{dtype}", marks=FAST.get((case, config), slow)
-        )
+        pytest.param(case, config, dtype, id=f"{case}-{config}-{dtype}", marks=_marks(case, config))
         for case, config in sorted(FLOAT64_ONLY)
         for dtype in (DTYPES if only is None else (only,))
         if dtype == "float64"
