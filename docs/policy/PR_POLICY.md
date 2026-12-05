@@ -12,7 +12,7 @@
 
 ## Required checks
 
-Tier 0 (GitHub-hosted CPU, ≤ 15 min) on every pull request and every push to `main`. Tier 1 (cluster GPU) is set up after 1.0.0 and then becomes required too. Linear history; `main` protected.
+Tier 0 (GitHub-hosted CPU, ≤ 15 min) on every pull request and every push to `main`. On every pull request, `PR description` checks that the description holds the sections "make check" and "Independent review" of `.github/PULL_REQUEST_TEMPLATE.md`, not empty; Dependabot's pull requests are excepted. Tier 1 (cluster GPU) is set up after 1.0.0 and then becomes required too. Linear history; `main` protected.
 
 ## Merging (from 1.0.0)
 
