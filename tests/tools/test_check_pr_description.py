@@ -56,6 +56,10 @@ def test_unfilled_template_fails_and_filled_template_passes() -> None:
             GOOD.replace("Closes #1.", "Closes #1. The tool strips `<!--` comments."),
             id="comment-opened-in-a-line",
         ),
+        pytest.param(
+            GOOD.replace("Closes #1.", "```make check``` is run.\n\nCloses #1."),
+            id="code-span-at-the-start-of-a-line",
+        ),
     ],
 )
 def test_filled_sections_pass(body: str) -> None:

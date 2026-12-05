@@ -51,7 +51,8 @@ COMMENT_BLOCK_RE = re.compile(r"^ {0,3}<!--")
 COMMENT_RE = re.compile(r"<!--.*?-->")
 COMMENT_END = "-->"
 HEADING_RE = re.compile(r"^ {0,3}(?P<marks>#{1,6})(?:[ \t]+(?P<text>.*?))?(?:[ \t]+#+)?[ \t]*$")
-FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})")
+# A backtick fence has no backtick after it on its line: ```make check``` is a code span.
+FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}(?=[^`]*$)|~{3,})")
 CLOSING_FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})[ \t]*$")
 MARKS_RE = re.compile(r"[`*_]")
 AGAIN = (
@@ -171,8 +172,9 @@ def problems(body: str) -> list[str]:
             )
         elif not any(filled(lines, start) for start in starts):
             errors.append(
-                f'The section "{section.name}" of the description is empty: an HTML comment of '
-                f"the template does not count. Write under its heading {section.holds} "
+                f'The section "{section.name}" of the description is empty: neither an HTML '
+                "comment nor a sub-heading counts, and a `<!--` that starts a line without its "
+                f"`-->` hides everything after it. Write under its heading {section.holds} "
                 f"({section.rule}). {AGAIN}"
             )
     return errors
