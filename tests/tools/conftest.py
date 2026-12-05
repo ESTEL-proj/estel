@@ -23,12 +23,16 @@ def git(root: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
 
 
-def run_tool(tool: str, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    """Run ``tools/<tool>`` as CI does, as a script, and capture its output."""
+def run_tool(
+    tool: str, *args: str, cwd: Path | None = None, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run ``tools/<tool>`` as CI does, as a script, and capture its output. ``env``, if given,
+    is its whole environment."""
     return subprocess.run(
         [sys.executable, str(TOOLS / tool), *args],
         capture_output=True,
         text=True,
         cwd=cwd,
+        env=env,
         check=False,
     )

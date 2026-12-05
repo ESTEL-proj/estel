@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from version_impact import next_version
+
 from .conftest import git, run_tool, write
 
 API = {"estel.f": {"kind": "function", "signature": "(x)"}}
@@ -191,6 +193,18 @@ def test_empty_diff_still_needs_a_fragment(repo: Path) -> None:
             "but STATISTICS_REFERENCE went from 3 to 5; it must increase by exactly one, to 4",
             id="reference-changed-bump-by-two",
         ),
+        # A patch leaves reference values unchanged (reference, §7.1).
+        pytest.param(
+            {
+                "tests/reference/s2.npz": "v2",
+                COUNTERS_FILE: counters(statistics=4),
+                "changes/7.patch.md": "New references.",
+            },
+            ("--pr", "7"),
+            "declares a patch change, but the change requires minor. Rename the fragment to "
+            "<PR>.minor.md",
+            id="counter-bump-declared-patch",
+        ),
         pytest.param(
             {COUNTERS_FILE: counters(statistics=4), "changes/7.patch.md": "Bump."},
             ("--pr", "7"),
@@ -253,38 +267,51 @@ def test_counter_file_deleted_fails(repo: Path) -> None:
 
 
 def test_reference_change_with_bump_by_one_passes(repo: Path) -> None:
+    """A change of reference values requires a minor, not a major: the maintainers decide."""
     commit(
         repo,
         {
             "tests/reference/s2.npz": "v2",
             COUNTERS_FILE: counters(statistics=4),
-            "changes/7.patch.md": "New references.",
+            "changes/7.minor.md": "New references.",
         },
     )
     result = impact(repo, "--pr", "7")
     assert result.returncode == 0, result.stderr
+    assert "required bump: minor" in result.stdout
     assert "STATISTICS_REFERENCE bumped from 3 to 4" in result.stdout
 
 
 @pytest.mark.parametrize(
-    "files",
+    ("files", "message"),
     [
-        pytest.param({"tests/reference/s2.npz": "v2"}, id="reference-changed-without-bump"),
-        pytest.param({COUNTERS_FILE: counters(statistics=4)}, id="bump-without-reference"),
+        pytest.param(
+            {"tests/reference/s2.npz": "v2"},
+            "but STATISTICS_REFERENCE went from 3 to 3; it must increase by exactly one, to 4",
+            id="reference-changed-without-bump",
+        ),
+        pytest.param(
+            {COUNTERS_FILE: counters(statistics=4)},
+            "STATISTICS_REFERENCE changed from 3 to 4, but tests/reference/ did not change",
+            id="bump-without-reference",
+        ),
     ],
 )
-def test_mismatch_is_only_reported_before_1_0(repo: Path, files: dict[str, str]) -> None:
+def test_mismatch_fails_whatever_the_version(
+    repo: Path, files: dict[str, str], message: str
+) -> None:
+    """A PR that declares a version below 1.0.0 is gated all the same."""
     commit(
         repo,
         {
-            "pyproject.toml": '[project]\nname = "estel"\nversion = "0.3.0"\n',
+            "pyproject.toml": '[project]\nname = "estel"\nversion = "0.99.0"\n',
             **files,
-            "changes/7.patch.md": "Draft references.",
+            "changes/7.minor.md": "Draft references.",
         },
     )
     result = impact(repo, "--pr", "7")
-    assert result.returncode == 0, result.stderr
-    assert "Before 1.0.0 this is only reported." in result.stdout
+    assert result.returncode == 1
+    assert message in result.stderr
 
 
 def test_code_beside_the_references_is_not_a_reference(repo: Path) -> None:
@@ -336,21 +363,29 @@ FENCED = (
 )
 
 
-def on_main(repo: Path, files: dict[str, str]) -> None:
-    """Merge ``files`` and a fragment into ``main``, then branch ``release`` off it."""
-    commit(repo, {**files, "changes/5.patch.md": "An earlier change."})
+FRAGMENTS = ("changes/5.patch.md",)
+
+
+def on_main(repo: Path, files: dict[str, str], fragments: tuple[str, ...] = FRAGMENTS) -> None:
+    """Merge ``files`` and the ``fragments`` into ``main``, then branch ``release`` off it."""
+    commit(repo, {**files, **{path: "An earlier change." for path in fragments}})
     git(repo, "checkout", "-q", "main")
     git(repo, "merge", "-q", "--no-ff", "-m", "merge", "feature")
     git(repo, "checkout", "-q", "-b", "release")
 
 
 def release(
-    repo: Path, version: str, header: str, extra: dict[str, str] | None = None, keep: bool = False
+    repo: Path,
+    version: str,
+    header: str,
+    extra: dict[str, str] | None = None,
+    keep: bool = False,
+    fragments: tuple[str, ...] = FRAGMENTS,
 ) -> None:
-    """The release PR of ``version``: the fragments removed (unless ``keep``), the version and
-    its entry."""
+    """The release PR of ``version``: the ``fragments`` removed (unless ``keep``), the version
+    and its entry."""
     if not keep:
-        git(repo, "rm", "-q", "changes/5.patch.md")
+        git(repo, "rm", "-q", *fragments)
     commit(
         repo,
         {
@@ -444,26 +479,95 @@ def test_release_pr_leaves_no_fragment(
 
 
 @pytest.mark.parametrize(
-    ("extra", "labels", "advice", "fragment"),
+    ("extra", "others", "fragment"),
     [
+        pytest.param({"uv.lock": "estel 1.3.0\n"}, None, False, id="uv-lock-records-the-version"),
+        pytest.param({"README.md": "y"}, "README.md", False, id="patch"),
         pytest.param(
-            {"api/manifest.json": manifest({}), "changes/9.patch.md": "The release."},
-            (),
-            "Move that change to a PR of its own",
+            {
+                "api/manifest.json": manifest({}),
+                "tests/reference/s2.npz": "v2",
+                COUNTERS_FILE: counters(statistics=4),
+                "changes/9.patch.md": "The release.",
+            },
+            f"api/manifest.json, {COUNTERS_FILE}, tests/reference/s2.npz",
             True,
-            id="entry-removed-and-fragment",
+            id="major-minor-and-fragment",
         ),
-        pytest.param({}, ("--labels", "bench"), "Remove the `bench`", False, id="bench-label"),
     ],
 )
-def test_release_pr_requires_no_more_than_a_patch(
-    repo: Path, extra: dict[str, str], labels: tuple[str, ...], advice: str, fragment: bool
+def test_release_pr_changes_no_other_file(
+    repo: Path, extra: dict[str, str], others: str | None, fragment: bool
 ) -> None:
-    """Every error of a release PR shows at once, with what to do."""
+    """A release PR changes no file but ``pyproject.toml``, ``uv.lock``, ``CHANGELOG.md`` and the
+    fragments it removes; every error of a release PR shows at once, with what to do."""
     on_main(repo, {"CHANGELOG.md": PLAIN})
     release(repo, "1.3.0", PLAIN, extra)
-    result = impact(repo, "--pr", "9", *labels)
-    assert result.returncode == 1
-    assert "a release PR requires no more than a patch" in result.stderr
-    assert advice in result.stderr
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == (0 if others is None else 1), result.stderr
+    if others is not None:
+        assert f"Move the changes of {others} to a PR of its own" in result.stderr
     assert ("A release PR removes every news fragment" in result.stderr) is fragment
+
+
+def test_release_pr_carries_no_bench_label(repo: Path) -> None:
+    on_main(repo, {"CHANGELOG.md": PLAIN})
+    release(repo, "1.3.0", PLAIN)
+    result = impact(repo, "--pr", "9", "--labels", "bench")
+    assert result.returncode == 1
+    assert "a release PR carries no change of its own" in result.stderr
+    assert "Remove the `bench` label" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("base", "fragments", "version", "message"),
+    [
+        pytest.param(
+            "1.0.0",
+            ("changes/5.patch.md", "changes/6.minor.md"),
+            "1.0.1",
+            "below 1.1.0, the next minor from 1.0.0, the version of the base branch: it removes "
+            "changes/6.minor.md, which declares a minor change. Declare 1.1.0",
+            id="minor-released-as-patch",
+        ),
+        pytest.param(
+            "1.0.0",
+            ("changes/6.minor.md", "changes/7.major.md"),
+            "1.1.0",
+            "below 2.0.0, the next major from 1.0.0",
+            id="major-released-as-minor",
+        ),
+        pytest.param("1.0.0", ("changes/6.minor.md",), "1.1.0", None, id="minor-as-minor"),
+        # A pre-release of the version required is below it (PEP 440)...
+        pytest.param("1.0.0", ("changes/6.minor.md",), "1.1.0rc1", "below 1.1.0", id="rc-below"),
+        # ... and after a pre-release, its release comes first (semantic versioning).
+        pytest.param("1.1.0rc1", ("changes/5.patch.md",), "1.1.0", None, id="release-after-rc"),
+    ],
+)
+def test_release_version_is_at_least_what_its_fragments_require(
+    repo: Path, base: str, fragments: tuple[str, ...], version: str, message: str | None
+) -> None:
+    """From 1.0.0, a release PR removing a minor fragment releases at least 1.1.0."""
+    pyproject = {"pyproject.toml": f'[project]\nname = "estel"\nversion = "{base}"\n'}
+    on_main(repo, {"CHANGELOG.md": PLAIN, **pyproject}, fragments)
+    release(repo, version, PLAIN, fragments=fragments)
+    result = impact(repo, "--pr", "9")
+    assert result.returncode == (0 if message is None else 1), result.stderr
+    assert f"release PR of {version}" in result.stdout
+    if message is not None:
+        assert message in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("version", "level", "expected"),
+    [
+        ("1.1.0rc1", "minor", "1.1.0"),
+        ("1.1.1rc1", "minor", "1.2.0"),
+        ("2.0.0rc1", "major", "2.0.0"),
+        ("1.1.0rc1", "major", "2.0.0"),
+    ],
+)
+def test_next_version_after_a_pre_release(version: str, level: str, expected: str) -> None:
+    """After a pre-release, its release comes first when it is of that level (the patch is
+    tested through a release PR above)."""
+    assert next_version(version, level) == expected

@@ -160,8 +160,9 @@ bench-reports:
 	$(RUN) python tools/bench_reports.py --write
 
 # CHANGELOG.md, the source of the release notes (.github/workflows/release.yml): the form of every
-# entry, never its counters. On a tag, the release workflow runs it with --release <version>, which
-# also compares the entry's counters with src/estel/_reference.py.
+# entry, never its counters, and project.version never below the newest entry. On a tag, the
+# release workflow runs it with --release <version>, which also compares the entry's counters with
+# src/estel/_reference.py.
 changelog:
 	$(RUN) python tools/check_changelog.py
 
@@ -169,8 +170,8 @@ changelog:
 # tests/reference/MANIFEST.sha256 exists with its checksum, and no reference file is unlisted; it
 # passes, saying so, before the first references exist. A maintainer writes both with
 # tools/make_reference.py. On a pull request, CI also compares the reference files with the base
-# branch (--base): a change is reported while project.version is below 1.0.0, and from 1.0.0 on
-# needs a bump of STATISTICS_REFERENCE by one.
+# branch (--base): a change needs a bump of STATISTICS_REFERENCE by one, whatever project.version
+# the branch declares.
 reference-manifest:
 	$(RUN) python tools/check_reference_manifest.py
 

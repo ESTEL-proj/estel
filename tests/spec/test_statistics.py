@@ -12,9 +12,10 @@ normalised by themselves, those of a second field normalised by that reference, 
 reductions.
 
 The fast tier runs one small case per geometry and periodicity, with a mask and J = 2
-(``test_small_case_equals_the_oracle``). The full matrix of reference, §5.1 (wavelet families,
-masks, pbc, cross channels, normalisation modes, reductions) runs in the full tier
-(``test_matrix_equals_the_oracle``).
+(``test_small_case_equals_the_oracle``), and one 2D case with an odd number of orientations,
+L = 3 (``test_odd_number_of_orientations_equals_the_oracle``). The full matrix of reference, §5.1
+(wavelet families, masks, pbc, cross channels, normalisation modes, reductions) runs in the full
+tier (``test_matrix_equals_the_oracle``).
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle, since ESTEL matches
 STL's fixtures: do not change ESTEL, the oracle or a tolerance to make a test pass; report the
@@ -237,6 +238,16 @@ def test_small_case_equals_the_oracle(ndim: int, pbc: bool) -> None:
         "dj": 2,
     }
     _check_case(ndim, 2, L, pbc, masked=True, reductions=[chain], through_apply=False)
+
+
+def test_odd_number_of_orientations_equals_the_oracle() -> None:
+    """2D with L = 3, an odd number of orientations, where the tables of the reductions over
+    orientations differ from those of the default L = 4 (decision 2 of the maintainer on #340):
+    the statistics, both normalisations and every chain of reductions, on the smallest case that
+    exercises them, one periodic map without mask at J = 2. Two runs of the oracle; the reductions
+    are derived from the first, function by function."""
+    chains = _chains(2, 3)
+    _check_case(2, 2, 3, pbc=True, masked=False, reductions=chains, nb=1, nc=1, through_apply=False)
 
 
 def _chains(J: int, L: int) -> list[dict[str, Any]]:  # noqa: N803

@@ -21,12 +21,12 @@ Both are recorded in every saved result (run manifest), shown in the release not
 
 ## Computing the required change (`tools/version_impact.py`, tier 0)
 
-- a changed `tests/reference/` → bump a reference counter, with CODEOWNER approval; reference tests outside tolerance fail CI on their own (reference, §7.2);
+- a changed `tests/reference/` → bump a reference counter, with CODEOWNER approval, and at least a minor, since a patch leaves reference values unchanged; reference tests outside tolerance fail CI on their own (reference, §7.2);
 - `api/manifest.json`: entry removed or changed → major; entry added → minor;
 - geometry registry changed → major: not enforced in 1.0.0, since the tool watches no path yet (reference, §7.2; card LF81);
 - `bench` label → minor.
 
-Each PR adds `changes/<PR>.<major|minor|patch>.md` (towncrier). CI fails if the declared bump is below the required one. Two kinds of PR add none: one that changes only `.github/`, which does not change the package, and the release PR, which changes `project.version`, writes the version's entry of `CHANGELOG.md` by hand and removes every fragment; it leaves none in `changes/` and requires no more than a patch (reference, §7.1, "Releases"; decision of 3 December 2026).
+Each PR adds `changes/<PR>.<major|minor|patch>.md` (towncrier). CI fails if the declared bump is below the required one. Two kinds of PR add none: one that changes only `.github/`, which does not change the package, and the release PR, which changes `project.version`, writes the version's entry of `CHANGELOG.md` by hand and removes every fragment; it leaves none in `changes/`, changes no other file but `uv.lock`, and its version is at least the one the fragments it removes require (reference, §7.1, "Releases"; decisions of 3 and 5 December 2026).
 
 ## Before 1.0.0
 
