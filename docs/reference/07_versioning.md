@@ -54,11 +54,11 @@ Each PR adds a news fragment `changes/<PR>.<major|minor|patch>.md` (towncrier), 
 
 | Required change | Merge |
 | --- | --- |
-| patch | auto-merge when tier 0 passes (and tier 1, once it exists) |
-| minor | auto-merge when CI passes; benchmark-driven minors after a human sets the `bench` label |
+| patch | a maintainer's go, once tier 0 passes (and tier 1, once it exists) |
+| minor | a maintainer's go, once CI passes; benchmark-driven minors after a human sets the `bench` label |
 | major, or a bumped reference counter | CODEOWNER approval — the human in the loop — then merge |
 | any change to a protected path (§5.3) | a maintainer merges it, whatever its level, until the repository enforces a code owner's approval ([W11](../register/W11.md)) |
 
-Until then, auto-merge applies only to a pull request that touches no protected path.
+No pull request merges automatically for now: a maintainer gives the go for each merge, until the guards of §5.3 are hardened and the AI review in CI ([W10](../register/W10.md)) or the code owner's approval required by the repository ([W11](../register/W11.md)) is in place (decision of 5 December 2026, [decisions.md](decisions.md)). An agent merges, switches on auto-merge, sets a label or pushes a tag only when a maintainer tells it to (`AGENTS.md`, golden rule 2).
 
 Before opening its pull request, every author launches an independent reviewer, which applies the review rules (the GRID4EARTH rubric adapted to ESTEL, §8.3) to the diff and **never blocks**; the description of the pull request lists each finding and what was done (`AGENTS.md`, golden rule 17). An AI review in CI, a safety net now that patches and minors merge automatically, is card [W10](../register/W10.md). Every rule that can be checked mechanically must therefore be a CI check (§2.4, §5.3). Branch protection: `main` protected, required checks: the fast tier of tier 0, `make check` and `make check (jax)` (and tier 1 once it exists), linear history, one topic per PR (rule E1).

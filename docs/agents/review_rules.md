@@ -105,7 +105,7 @@ Each finding names its rule ID and a severity:
 
 ## E. Pull-request hygiene
 
-- **E1. One topic per PR, branched from `main`.** Mixed PRs are split.
+- **E1. One topic per PR, branched from `origin/main`.** Mixed PRs are split.
 - **E2. Name the follow-up explicitly.** Anything out of scope is called out as a separate PR or issue, with
   what it would contain.
 - **E3. Merge pragmatically.** When only small issues remain, say so and merge with named follow-ups;

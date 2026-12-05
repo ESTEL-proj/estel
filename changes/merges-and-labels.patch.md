@@ -1,0 +1,1 @@
+No pull request merges automatically for now: a maintainer gives the go for each merge, and agents merge, switch on auto-merge, set labels or push tags only when a maintainer tells them to; no change to the package.

@@ -11,11 +11,11 @@ ESTEL computes scattering-transform statistics and simple syntheses. Most change
 ## Golden rules
 
 1. Statistics never change silently. If your change alters any reference value, stop: it requires bumping `STATISTICS_REFERENCE` and a human decision. Open an issue instead.
-2. Never edit protected paths (see below). Never weaken, skip or delete a test to make CI pass.
+2. Never edit protected paths (see below). Never weaken, skip or delete a test to make CI pass. Never merge a pull request, switch on auto-merge, set or remove a label, or push a tag, unless a maintainer tells you to in your session.
 3. `torch` and `jax` are imported only in `src/estel/backend/`. L1 and L2 code is functional: no in-place updates, no Python control flow on array values.
 4. Every mathematical change goes through `docs/maths.md` (with an `M-` ID), `estel._spec`, and a reference regeneration by a human.
 5. Declare the version impact in `changes/<PR>.<major|minor|patch>.md`. CI computes the real one.
-6. One topic per PR, branched from `main`. Name follow-ups explicitly.
+6. One topic per PR, branched from `origin/main` (golden rule 14). Name follow-ups explicitly.
 7. Public API changes start in `api/manifest.json`. Additions are minors, breaking changes majors.
 8. Error messages say what to do next: agents read them.
 9. Before opening a PR, run `make check` (tier 0, locally).
