@@ -31,19 +31,25 @@ tier ends with one line per backend, row of ``tests/tolerances.toml`` and family
 ``REFERENCE_ERRORS``, which gives the same maxima over the run (``tests/conftest.py``): the
 calibration reads CI's maxima there, in the logs of its full tier.
 
-Tiers (reference, §5.1 and §5.4; decision 1 of the maintainer on #340): every configuration but
-one (below) runs in the fast tier, on PyTorch in float64, so that a pull request that changes a
-value of any of them fails a required check. ``MARKS`` adds the float32 run of the periodic
-configurations of ``scattering_2d`` and ``statistics_2d`` (``dtype``), and the JAX run of the
-periodic 2D scattering statistics (``jax_smoke``), in the worker of the parity case of the same
-shapes. Measured on 5 December 2026, on PyTorch on an Apple silicon laptop, CPU time of set-up and
-call: the 59 tests of the fast tier take 4 to 5 s together, the slowest about 0.6 s; the 115 tests
-of the full tier, float32 and float64, 12 to 15 s (the higher figures under load). Slow:
-``scattering_tensor_prod`` ``D_st`` (``SLOW``), the only tensor product of three blocks
-(2D + 1D + 1D), takes about 2 s of CPU for 0.9 s of wall time, over the budget of a fast-tier
-test, as its parity case does (``tests/parity/test_tensor_prod.py``); its stored inputs exist at
-no smaller size, and it runs in the full tier only. The configurations of ``FLOAT64_ONLY`` run
-in float64 alone, in every tier, as their parity test
+Tiers (reference, §5.1 and §5.4; decision 1 of the maintainer on #340, and its correction of
+5 December 2026): every configuration but three (below) runs in the fast tier, on PyTorch in
+float64, so that a pull request that changes a value of any of them fails a required check.
+``MARKS`` adds the float32 run of the periodic configurations of ``scattering_2d`` and
+``statistics_2d`` (``dtype``), and the JAX run of the periodic 2D scattering statistics
+(``jax_smoke``), in the worker of the parity case of the same shapes. Measured on 5 December
+2026, on PyTorch on an Apple silicon laptop, CPU time of set-up and call: the 59 tests of the
+fast tier of #346 took 4 to 5 s together, the slowest about 0.6 s; the 115 tests of the full
+tier, float32 and float64, 12 to 15 s (the higher figures under load). Since the correction, the
+fast tier runs 57 of them on PyTorch. Slow: the three configurations of ``SLOW``, over the budget
+of a fast-tier test. ``scattering_tensor_prod`` ``D_st``, the only tensor product of three
+blocks (2D + 1D + 1D), takes about 2 s of CPU for 0.9 s of wall time, as its parity case does
+(``tests/parity/test_tensor_prod.py``). ``statistics_healpix`` ``nan_16`` and ``full_16_cross``,
+the HEALPix configurations at nside 16, take about 0.6 s on the laptop but more on CI: ``nan_16``
+1.31 and 1.30 s of CPU, ``full_16_cross`` 1.11 and 1.25 s, in two runs of a fast tier that also
+ran ``tests/tools/`` (PR #345, run 47532230729 and its rerun); a test that meets the budget only
+on some runners fails the fast tier at random. None of the three has stored inputs at a smaller
+size; they run in the full tier only, on every merge to ``main`` and every night. The
+configurations of ``FLOAT64_ONLY`` run in float64 alone, in every tier, as their parity test
 (``test_values_equal_the_reference_in_float64``).
 
 If a test fails, stop: report the configuration and the coefficients its message names in an
@@ -107,7 +113,11 @@ MARKS: dict[tuple[str, str], tuple[Any, ...]] = {
 }
 """The configurations that the fast tier runs beyond PyTorch in float64, and their marks; every
 configuration but those of ``SLOW`` runs in the fast tier, on PyTorch in float64."""
-SLOW = {("scattering_tensor_prod", "D_st")}
+SLOW = {
+    ("scattering_tensor_prod", "D_st"),
+    ("statistics_healpix", "nan_16"),
+    ("statistics_healpix", "full_16_cross"),
+}
 """The configurations over the budget of a fast-tier test, marked slow (see the module's
 docstring)."""
 FLOAT64_ONLY = {("statistics_default_2d", "turbulence")}
