@@ -1,0 +1,1 @@
+`synthesize_from_stats` refuses, at its start and with an error that says what to do, statistics whose mask left a mean without a valid pixel (OP-3), instead of failing with a tensor-size error; syntheses from such statistics come later (LF47).

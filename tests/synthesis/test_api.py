@@ -419,6 +419,15 @@ def _statistics_of(data: Any) -> Any:
     return STOperator(data, 1).apply(data, norm="self")
 
 
+def _hole_stats() -> Any:
+    """The statistics of a 32 x 32 field with a 4 x 4 hole, J = 3: the mask leaves the S3 at
+    (j2, j3) = (2, 2) and three S4 without a valid pixel (OP-3)."""
+    field = np.random.default_rng(0).standard_normal((32, 32))
+    field[12:16, 12:16] = np.nan
+    data = Data2D(field, pbc=True)
+    return STOperator(data, 3, compute_PS=False).apply(data, norm="self")
+
+
 def _stats_tensor_prod() -> Any:
     """The statistics of a tensor product of one periodic 2D block."""
     product = estel.DataTensorProd(_maps(), [Data2D], pbc=[True])
@@ -481,6 +490,13 @@ STATS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
         _stats_tensor_prod,
         {},
     ),
+    "masked-empty-means": (
+        ValueError,
+        r"4 mean\(s\) of these statistics have no valid pixel.*S3 \(j2=2, j3=2\); S4 \(j1=0, "
+        r"j2=2, j3=2\).*Compute the target statistics without the mask.*LF47",
+        _hole_stats,
+        {},
+    ),
     "map-by-map": (
         ValueError,
         r"mean_field=False compares the statistics map by map, so n_batch \(1\) must be the Nb "
@@ -503,6 +519,17 @@ def test_stats_errors_say_what_to_do(backend: Backend, case: str) -> None:
         bad = stats()
     with pytest.raises(error, match=match):
         estel.synthesize_from_stats(bad, max_iter=1, **{"n_batch": 1, **options})
+
+
+def test_from_stats_with_a_mask_that_drops_no_mean(backend: Backend) -> None:
+    """From the statistics of a masked field whose every mean keeps valid pixels (OP-3): the
+    statistics hold every coefficient, and the synthesis runs."""
+    if _unavailable(backend):
+        return
+    data = Data2D(_masked(), pbc=True)
+    stats = STOperator(data, 2, compute_PS=False).apply(data, norm="self")
+    result = estel.synthesize_from_stats(stats, n_batch=1, max_iter=1)
+    assert np.all(np.isfinite(result.losses))
 
 
 def test_results_are_not_built() -> None:
