@@ -146,11 +146,12 @@ jobs:
           uv run --locked python tools/version_impact.py
           --base "origin/$BASE_REF" --pr "$PR_NUMBER" --labels "$PR_LABELS"
 
-      # The guards of reference, §5.3 (tools/check_test_changes.py): fewer tests than the base, or a
-      # new skip or xfail, fail unless the pull request has the label test-change. Adding or
-      # removing the label runs the pull request again. It runs even when an earlier step failed, so
-      # that its verdict shows. A change in the no-test scope cannot touch tests/: skipped.
-      - name: Test count and skips (pull requests only)
+      # The guards of reference, §5.3 (tools/check_test_changes.py): fewer tests than the base, a
+      # new skip or xfail, a test that leaves the fast tier, or a value of tests/tolerances.toml
+      # raised or a row of it removed, fail unless the pull request has the label test-change.
+      # Adding or removing the label runs the pull request again. It runs even when an earlier step
+      # failed, so that its verdict shows. A change in the no-test scope cannot touch tests/: skipped.
+      - name: Tests and tolerances weakened (pull requests only)
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.scope.outputs.tests != 'false' }}
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -161,8 +162,8 @@ jobs:
 
       # The reference values (reference, §5.3; tools/check_reference_manifest.py): the checksums of
       # tests/reference/MANIFEST.sha256, as make check-tools checks them, and the reference files
-      # the pull request changes, reported while the package version is below 1.0.0 and failing
-      # from 1.0.0 on unless the pull request bumps STATISTICS_REFERENCE by one. It runs even when
+      # the pull request changes, failing unless the pull request bumps STATISTICS_REFERENCE by one,
+      # whatever project.version it declares (#339). It runs even when
       # an earlier step failed, so that its verdict shows. A change in the no-test scope cannot
       # touch a reference file: skipped.
       - name: Reference values (pull requests only)

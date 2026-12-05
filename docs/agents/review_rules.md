@@ -105,7 +105,8 @@ Each finding names its rule ID and a severity:
 
 ## E. Pull-request hygiene
 
-- **E1. One topic per PR, branched from `origin/main`.** Mixed PRs are split.
+- **E1. One topic per PR, branched from `origin/main`.** Mixed PRs are split. A pull request per geometry of a
+  card that changes values branches from the card's integration branch (`docs/agents/value_changes.md`).
 - **E2. Name the follow-up explicitly.** Anything out of scope is called out as a separate PR or issue, with
   what it would contain.
 - **E3. Merge pragmatically.** When only small issues remain, say so and merge with named follow-ups;
@@ -128,8 +129,10 @@ These apply in `rust/`, whose local `AGENTS.md` repeats them:
 
 ## X. ESTEL-specific rules
 
-- **X1. Reference values.** No change to `tests/reference/` or `tests/tolerances.toml` without a bump of
-  `STATISTICS_REFERENCE` and CODEOWNER approval (reference, §5.3 and §7.2).
+- **X1. Reference values.** No change to the reference values (`tests/reference/*.npz`, `MANIFEST.sha256`)
+  without a bump of `STATISTICS_REFERENCE` and CODEOWNER approval (reference, §5.3 and §7.2); no value of
+  `tests/tolerances.toml` raised, and no row of it removed, without the label `test-change`, which only a
+  maintainer sets (reference, §5.3).
 - **X2. Backend purity.** No `torch`, `jax` or `optax` import outside `src/estel/backend/`; no `estel_rust`
   import outside `src/estel/engines/`.
 - **X3. Functional style.** No in-place updates in L1/L2, the NumPy plan builders included; no control flow
