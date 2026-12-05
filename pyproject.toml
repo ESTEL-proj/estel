@@ -119,7 +119,7 @@ testpaths = ["tests"]
 pythonpath = ["tools"]
 addopts = ["--strict-markers", "--strict-config", "-ra"]
 markers = [
-    "maths(*ids): the docs/maths.md IDs (M-...) this test checks; read by tools/check_maths_ids.py",
+    "maths(*ids): the IDs (M-...) this test checks, of docs/maths.md, or of docs/maths_step2.md for an oracle written ahead of its engine (docs/agents/value_changes.md); read by tools/check_maths_ids.py",
     "serial: runs alone, in a pass without xdist workers, in the full tier only (`make check-full`): the test starts fresh processes or switches a process-wide setting; its docstring says why, in a sentence starting with 'Serial:' (reference, section 5.4)",
     "slow: full tier only (`make check-full`; CI on main, nightly, label full-ci): the test cannot run in under 1 s; its docstring says why, in a sentence starting with 'Slow:' (reference, section 5.4)",
     "dtype: also runs in float32 in the fast tier (`make check`): dtype propagation, representative parity cases, precision tests",

@@ -30,7 +30,7 @@ Only the final pull request closes the card's issue; the others cite it.
 - Its tests, marked with that ID (`@pytest.mark.maths(...)`), which `tools/check_maths_ids.py` requires as for any ID; among them the independent check that the card names in its section "Done when": a closed form, a brute-force NumPy sum or a published value.
 - Its news fragment, `changes/<PR>.patch.md` (golden rule 5): it changes no value and no public name.
 
-Nothing in the reference path uses the new function yet: not the engine, not the oracle's defaults, not `tools/make_reference.py`. So it changes no value, `make check` passes in full, and `main` stays green. `src/estel/_spec/` is protected: the task names the paths the maintainer authorises (golden rule 2).
+Nothing in the reference path uses the new function yet: not the engine, not the oracle's defaults, not `tools/make_reference.py`. So it changes no value, `make check` passes in full, and `main` stays green. `src/estel/_spec/` is protected and changes only when a maintainer asks for it (`AGENTS.md`, "Protected paths"): the task's issue is that request, and names the protected paths the pull request may touch.
 
 **Review and merge.** Its independent review (golden rule 17), as for any pull request. The maintainer reviews the independent check before the pull request merges, and merges it into `main`.
 
@@ -53,7 +53,7 @@ git fetch origin
 git switch -c lf33-2d --no-track origin/lf33
 ```
 
-**Merging `main` into it.** The second author merges `origin/main` into the integration branch before opening the final pull request (§5), and whenever another card lands on `main`: a merge, never a rebase, since a forced push is denied. If a local `lf33` exists already, `git switch lf33` and `git merge --ff-only origin/lf33` replace the second command.
+**Merging `main` into it.** The second author merges `origin/main` into the integration branch before opening the final pull request (§5), and whenever another card lands on `main`: a merge, never a rebase, since a forced push is denied. If a local `lf33` exists already, `git switch lf33` and `git merge --ff-only origin/lf33` replace the second command. A conflict in a protected path (`docs/maths.md`, `docs/maths_step2.md`, `src/estel/_spec/`, for example with another card) is resolved only as the maintainer says: the second author stops and asks on the card's issue.
 
 ```bash
 git fetch origin
@@ -73,9 +73,11 @@ git push origin lf33
 - Its part of the card's `M-` entry, moved from `docs/maths_step2.md` to `docs/maths.md`.
 - The engine switched, and the oracle's default switched to the new function, for its geometry.
 - The STL parity tests it breaks, removed, each named in its description (`docs/register/decisions.md`, row "Versions" of 20 November 2026).
-- Its news fragment, `changes/<PR>.minor.md` (golden rule 5): it changes values, which no patch does (reference, §7.1).
+- Its news fragment, `changes/<PR>.minor.md` (golden rule 5): it changes values, which no patch does (reference, §7.1). The final pull request takes its text over (§5).
 
-`docs/maths.md`, `docs/maths_step2.md` and `src/estel/_spec/` are protected: the task names the paths the maintainer authorises (golden rule 2). It never touches `tests/reference/` (§6).
+`docs/maths.md`, `docs/maths_step2.md` and `src/estel/_spec/` are protected and change only when a maintainer asks for it (`AGENTS.md`, "Protected paths"): the task's issue is that request, and names the protected paths the pull request may touch. It never touches `tests/reference/` (§6).
+
+**The oracle stays the truth.** The second author never changes the new oracle function to agree with the engine. When they disagree, or the oracle looks wrong, it reports the coefficients on the card's issue (`src/estel/_spec/AGENTS.md`), and the maintainer decides.
 
 **Its table of changed coefficients.** Its description gives, in "What it does", per reference case, the coefficients it changes: the family, the number of coefficients, the largest normalised change (normalised as the reference tests compare, reference, §5.2).
 
@@ -96,7 +98,7 @@ Its author reads them from the output of the failing reference tests, or from a 
 
 **From, into.** The integration branch into `main` (`gh pr create --base main --head lf33 ...`).
 
-**What it holds.** The whole card, and its own news fragment, `changes/<PR>.minor.md` (#339): a change of reference values requires at least a minor (reference, §7.2). Its description gathers the tables of §4 and the removed parity tests. Its independent review follows golden rule 17, as for any pull request.
+**What it holds.** The whole card, and its own news fragment, `changes/<PR>.minor.md` (#339): a change of reference values requires at least a minor (reference, §7.2). Once the pull request is open, the second author adds that fragment on the integration branch and, in the same commit, removes the fragments of the pull requests per geometry, whose text its own takes over: `tools/version_impact.py` accepts in a pull request only the fragments named after it. Its description gathers the tables of §4, taken again against the references of `main` after the last merge of `main` (§3), and the removed parity tests. Its independent review follows golden rule 17, as for any pull request.
 
 **What the maintainer does, in order.**
 
@@ -112,6 +114,7 @@ For a card of syntheses (LF58, LF59), the references and the counter are those o
 ## 6. What no agent does
 
 - Write `tests/reference/**`, `src/estel/_reference.py` or `tools/make_reference.py`, or regenerate a reference by any other means.
+- Change an oracle function to make a test pass (`src/estel/_spec/AGENTS.md`).
 - Set or remove a label (`test-change`, `full-ci`): it asks the maintainer (golden rule 2).
 - Merge a pull request, into `main` or into an integration branch, or switch on auto-merge (golden rule 2).
 - Rebase an integration branch, or push to it with force.

@@ -260,8 +260,8 @@ def check(root: Path) -> list[str]:
     for mid in sorted(tests.keys() - defined - ahead):
         for where in sorted(tests[mid]):
             errors.append(
-                f"{where} marks {mid}, which {MATHS} does not define, nor {MATHS_STEP2}. Use a "
-                "defined ID."
+                f"{where} marks {mid}, which {MATHS} does not define, nor {MATHS_STEP2}. Use an "
+                "ID that one of these files defines."
             )
     for mid in sorted((spec.keys() & ahead) - tests.keys()):
         errors.append(
