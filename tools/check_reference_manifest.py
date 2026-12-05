@@ -11,13 +11,13 @@ Always (``make check-tools``): every file the manifest lists exists with its che
 reference file is missing from it. Before the first references are written there is no
 manifest, and the check passes, saying so; reference files without a manifest fail.
 
-With ``--base`` (CI, on a pull request): the reference files the branch changes are listed. While
-the version of the package, ``project.version`` in ``pyproject.toml`` on the branch, is below
-1.0.0, the change is only reported; from 1.0.0 on it fails unless the branch increases
-``STATISTICS_REFERENCE`` by exactly one, in ``src/estel/_reference.py``, with CODEOWNER approval
-(reference, §5.3 and §7.2). The counter is 0 at 1.0.0 (decision of the maintainer, 3 December
-2026), so it cannot tell the freeze. The counters and the version are read as
-``tools/version_impact.py`` reads them.
+With ``--base`` (CI, on a pull request): the reference files the branch changes are listed, and
+the change fails unless the branch increases ``STATISTICS_REFERENCE`` by exactly one, in
+``src/estel/_reference.py``, with CODEOWNER approval (reference, §5.3 and §7.2), whatever
+``project.version`` the branch declares (decision of the maintainer, 5 December 2026); before
+1.0.0 it was only reported. The counter is 0 at 1.0.0 (decision of the maintainer, 3 December
+2026), so it cannot tell the freeze. The counters are read as ``tools/version_impact.py`` reads
+them.
 
 Usage::
 
@@ -34,7 +34,7 @@ import re
 import sys
 from pathlib import Path
 
-from version_impact import COUNTERS_FILE, git, is_reference, package_major, read_counters, show
+from version_impact import COUNTERS_FILE, git, is_reference, read_counters, show
 
 REPO = Path(__file__).resolve().parents[1]
 DIRECTORY = "tests/reference/"
@@ -150,12 +150,7 @@ def check_change(root: Path, base: str, head: str) -> tuple[list[str], list[str]
             f"reference files changed ({shown}) with {COUNTER} bumped from {before} to {after}: "
             "this needs CODEOWNER approval."
         ], []
-    if package_major(show(root, head, "pyproject.toml")) == 0:
-        return [
-            f"reference files changed ({shown}) before 1.0.0: a change is only reported "
-            f"(reference, §5.3); from 1.0.0 on it needs a bump of {COUNTER} by one."
-        ], []
-    return [], [
+    return [], [  # whatever project.version the branch declares
         f"reference files changed ({shown}) but {COUNTER} went from {before} to {after}: a "
         f"change of reference values bumps it by exactly one, to {before + 1}, in "
         f"{COUNTERS_FILE}, with CODEOWNER approval (reference, §5.3). If you did not mean to "
