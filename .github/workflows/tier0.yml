@@ -31,13 +31,18 @@ on:
 permissions:
   contents: read
 
-# A new run cancels the older one of its group. The group holds whether the run has the label
-# full-ci, so that a push and a label full-ci added seconds later, whose runs may start in either
-# order, never cancel each other: the run with the label always runs the full tier. The cost: the
-# fast tier may run twice on one commit, and a run without the label is not cancelled by a later
-# push whose run has it.
+# A new run cancels the older one of its group. A push to main is a group of its own, named by its
+# commit, so that it never cancels the run of an earlier push: the full tier of every merge runs
+# to its end (reference, §5.4; decision 3 of the maintainer on #340); the cost: merges close in
+# time run their full tiers side by side, each to its end. cancel-in-progress: false
+# with one group for main would not do: GitHub keeps one waiting run per group, and a third push
+# cancels the waiting run of the second. A pull request keeps cancelling its older runs. Its group
+# holds whether the run has the label full-ci, so that a push to its branch and a label full-ci
+# added seconds later, whose runs may start in either order, never cancel each other: the run with
+# the label always runs the full tier. The cost: the fast tier may run twice on one commit, and a
+# run without the label is not cancelled by a later push whose run has it.
 concurrency:
-  group: tier0-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}-${{ contains(github.event.pull_request.labels.*.name, 'full-ci') && 'full-ci' || 'no-full-ci' }}
+  group: tier0-${{ github.event_name == 'push' && format('push-{0}', github.sha) || github.event_name == 'schedule' && 'nightly' || github.ref }}-${{ contains(github.event.pull_request.labels.*.name, 'full-ci') && 'full-ci' || 'no-full-ci' }}
   cancel-in-progress: true
 
 # The branch the fast tier compares with, to decide whether it runs the tests of tools/.

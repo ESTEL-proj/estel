@@ -1,0 +1,45 @@
+# The check `PR description` (reference, §7.3; issue #342): the description of a pull request
+# holds the sections "make check" and "Independent review" of .github/PULL_REQUEST_TEMPLATE.md,
+# not empty (AGENTS.md, golden rules 9 and 17). tools/check_pr_description.py decides, and says
+# what a section holds; this workflow only calls it. Pull requests opened by Dependabot are not
+# checked: the tool reads their author.
+#
+# A workflow of its own, not a job of tier0.yml: it runs again when the description is edited
+# (`edited`), so correcting a description turns the check green without a new push, and an edit
+# does not run tier 0 again. A closed pull request runs nothing.
+#
+# The description is text written by whoever opens the pull request. It reaches the step through
+# an environment variable, never through ${{ }} inside `run:`, where it would become part of the
+# script that runs.
+name: pr-description
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+# Least privilege (review rule E5): the token can only read the repository. The description and
+# its author come from the event payload, not from the API.
+permissions:
+  contents: read
+
+# A new run of a pull request (an edit, a push) cancels the older one.
+concurrency:
+  group: pr-description-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: PR description
+    if: github.event.pull_request.state != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The sections "make check" and "Independent review"
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python3 tools/check_pr_description.py
