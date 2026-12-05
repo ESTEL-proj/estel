@@ -14,7 +14,7 @@
 - the `_spec` function that implements it;
 - the tests that use it.
 
-`tools/check_maths_ids.py` enforces this mapping in both directions: every ID has its `_spec` function and a test, and every `_spec` function cites an ID. It checks the IDs, not the formulas: a disagreement between the code and `maths.md` shows through the oracle, as a failing spec-parity or reference test (§4.2, §5.1), and CI blocks the change. Changing a mathematical choice requires a demonstration or a benchmark, and a bump of `STATISTICS_REFERENCE` when values change; whether it is also a major is decided case by case ([§7.1](07_versioning.md#71-version-numbers)).
+`tools/check_maths_ids.py` enforces this mapping in both directions: every ID has a test and, except the IDs of the syntheses (§5.1), its `_spec` function; every `_spec` function cites an ID. It checks the IDs, not the formulas: a disagreement between the code and `maths.md` shows through the oracle, as a failing spec-parity or reference test (§4.2, §5.1), and CI blocks the change. Changing a mathematical choice requires a demonstration or a benchmark, and a bump of `STATISTICS_REFERENCE` when values change; whether it is also a major is decided case by case ([§7.1](07_versioning.md#71-version-numbers)).
 
 `maths.md` records what ESTEL computes, open points included. Each open point (OP-n) is listed in the last sub-section of its section, with its status, and ESTEL reproduces it as it is unless its status says otherwise. A change of mathematics is written first in [`docs/maths_step2.md`](../maths_step2.md), then moves to `docs/maths.md` with its oracle and a reference regeneration (`AGENTS.md`, golden rule 4; [§10.7](10_later_developments.md#107-new-mathematics)).
 
