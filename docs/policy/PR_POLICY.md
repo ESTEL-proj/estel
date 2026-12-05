@@ -4,10 +4,10 @@
 
 ## Every PR
 
-- One topic, branched from `origin/main`; follow-ups named explicitly.
+- One topic, branched from `origin/main` (a pull request per geometry of a card that changes values: from the card's integration branch, `docs/agents/value_changes.md`); follow-ups named explicitly.
 - A news fragment `changes/<PR>.<major|minor|patch>.md`.
 - Exception: a PR that changes only `.github/` needs no news fragment, since it does not change the package (reference, §7.2). It still needs CODEOWNER approval.
-- `make check` green locally; its summary in the description.
+- `make check` green locally, but for the reference tests that a pull request into the integration branch of a card that changes values lists (`docs/agents/value_changes.md`); its summary under the heading "## make check" of the description.
 - No new `skip` or `xfail` without the `test-change` label; the number of tests may not drop.
 
 ## Required checks

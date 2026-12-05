@@ -16,7 +16,7 @@ ESTEL computes scattering-transform statistics and simple syntheses. Most change
 6. One topic per PR, branched from `origin/main` (golden rule 14). Name follow-ups explicitly.
 7. Public API changes start in `api/manifest.json`. Additions are minors, breaking changes majors.
 8. Error messages say what to do next: agents read them.
-9. Before opening a PR, run `make check` (tier 0, locally). A PR into the integration branch of a card that changes values passes it but for the reference tests whose values the card changes (`docs/agents/value_changes.md`).
+9. Before opening a PR, run `make check` (tier 0, locally), and paste its summary, with the commit it ran on, under the heading "## make check" of the description (`.github/PULL_REQUEST_TEMPLATE.md`). A PR into the integration branch of a card that changes values passes it but for the reference tests whose values the card changes (`docs/agents/value_changes.md`).
 10. When the specification is ambiguous, ask in an issue. Do not choose.
 11. **Step discipline.** A new capability enters ESTEL only through its card in the register of later features (`docs/register/`), and ships as the new behaviour once done (reference, §1.3).
 12. **Public or internal.** Only names listed in `api/manifest.json` are public. Anything else lives in a private module (`_name.py`) or starts with an underscore. Every internal name follows the tree of geometries (reference, §2.4.1; review rule X11).
@@ -24,7 +24,7 @@ ESTEL computes scattering-transform statistics and simple syntheses. Most change
 14. **Branches from `origin/main`.** Sessions never check out `main`: run `git fetch origin`, then create the branch from `origin/main` (`git switch -c <branch> --no-track origin/main`). Another session's worktree may hold `main`, and git refuses a branch open in two worktrees. `--no-track` writes nothing to `.git/config`, a file a sandboxed session cannot write; for the same reason, push with `git push origin <branch>`, without `-u`. The authors of a card that changes values branch from its integration branch instead (`docs/agents/value_changes.md`).
 15. **Read sections, not files.** Read the sections an issue cites, found by their heading or their ID (`grep -n`), not whole specification files. The reference's §10 (later developments) and §11 (risks), the decision logs and the archived transfer document are read only when the issue cites them. An issue's inputs cite sections (for example (reference, §2.3.1), maths M-NORM), never a whole file. When a citation is missing or too broad, ask on the issue rather than read everything.
 16. **The register of later features.** Each entry of the register is a card in `docs/register/` (view: `docs/register/README.md`), whatever its step (2a, 2b, 3 or the queue). Something found during work that belongs to a later step (2a, 2b or 3) becomes a new card with `step = "queue"` and `status = "decision"`, the next free LF number, and optionally a suggested step in its body. Never change the step, phase, status or content of an existing card unless your task names that card.
-17. **Independent review.** Before opening a pull request, launch a fresh reviewer (a new agent session or a subagent). Give it only the diff against `origin/main`, the issue and its decisions, `docs/agents/review_rules.md` and the spec sections they cite, never your own reasoning. Fix or answer each finding, and list them, with what you did, in an "Independent review" section of the PR description. A later round goes to the same reviewer.
+17. **Independent review.** Before opening a pull request, launch a fresh reviewer (a new agent session or a subagent). Give it only the diff against `origin/main`, the issue and its decisions, `docs/agents/review_rules.md` and the spec sections they cite, never your own reasoning. Fix or answer each finding, and list them, with what you did, under the heading "## Independent review" of the PR description. The check `PR description` fails without these two sections: before opening the PR, run `python tools/check_pr_description.py --body-file <file>` on its description. A later round goes to the same reviewer.
 
 ## Layer map
 
@@ -75,6 +75,6 @@ When every changed file is in the no-test scope (`docs/`, `.github/`, `changes/`
 
 Before editing in `src/estel/backend/`, `src/estel/engines/`, `src/estel/_spec/`, `tests/reference/` or `rust/`, read the `AGENTS.md` of that directory: it holds the local rules.
 
-`docs/agents/architecture.md` (and its "do not copy from STL" section), `jax_rules.md`, `differentiation.md`, `testing.md`, `review_rules.md`, `storage.md`; the sections of the reference (`docs/reference/`) and of `docs/maths.md` an issue cites (golden rule 15); `docs/policy/`.
+`docs/agents/architecture.md` (and its "do not copy from STL" section), `jax_rules.md`, `differentiation.md`, `testing.md`, `review_rules.md`, `value_changes.md` (a card that changes values), `storage.md`; the sections of the reference (`docs/reference/`) and of `docs/maths.md` an issue cites (golden rule 15); `docs/policy/`.
 
 A plot or diagnostic you need and ESTEL lacks: comment on #186 (LF11).
