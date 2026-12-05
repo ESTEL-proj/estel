@@ -181,6 +181,10 @@ The rows `[backends.<dtype>]` (§5.2, "PyTorch vs JAX, same dtype and device") a
 
 The tests that compare a computation with a float64 one other than the references (the conformance of the backends with NumPy, the hooks of the geometries, the operators against the oracle on their own inputs: `ROUNDING` in `tests/_tolerances.py`, with `atol` relative to the largest expected value) used the CPU rows of `[reference]`. The calibration measured the reference inputs alone, so they now read `[rounding.<dtype>]`, which keeps the starting values of §5.2, not calibrated. With the calibrated rows, one of them failed: the least-squares solve of L-BFGS (`tests/backend/test_conformance.py`, `TestLbfgs`), whose tolerance, 100 × rtol, stands for the square root of the machine epsilon and reaches 3e-8 relative in float64.
 
+## The tests of differentiation
+
+The tests of differentiation (reference, §3.2.2), which compare gradients with finite differences or with the solution of a small implicit problem, in float64, read `[differentiation.float64]`. Its values are those these tests held in 1.0.0, moved unchanged (#341), and are not calibrated: a finite difference has an error of its own, which the rule above does not measure.
+
 ## Later
 
 - **A new reference file or case** is measured as above, and the rule applied again to every row it adds to.

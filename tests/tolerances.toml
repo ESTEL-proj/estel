@@ -149,6 +149,28 @@ rtol = 1e-5
 atol = 1e-5
 calibrated = false
 
+# ---------------------------------------------------------------- differentiation (§5.2)
+#
+# [differentiation.float64]: the tests of differentiation (tests/differentiation/; reference,
+# §3.2.2), which compare gradients with finite differences or with the solution of a small
+# implicit problem, in float64. Not calibrated: the values these tests held in 1.0.0, moved
+# unchanged (#341); a finite difference has an error of its own, which the rule of TOLERANCES.md
+# does not measure. The step of a finite difference is not a tolerance and stays in the tests. A
+# test whose comparison differs from the row's has its own sub-table.
+
+[differentiation.float64]  # derivatives against central differences, and the implicit problem
+rtol = 1e-6
+atol = 1e-8
+calibrated = false
+
+[differentiation.float64.default_path]  # the gradient of STOperator's default path (P2B-11)
+rtol = 1e-6
+atol = 0
+
+[differentiation.float64.values]  # the values of two normalisations at the same point (M-NORM)
+rtol = 1e-12
+atol = 1e-12
+
 # ---------------------------------------------------------------- the Rust engine (step 2)
 #
 # Its own row, float64, once the engine exists (reference, §10.4); its runs are bit-identical for a

@@ -6,7 +6,8 @@ The function is two layers of the pyramid, the wavelet operator alone with the m
 between: ψ ⋆ D(|ψ ⋆ x|) and D(x), with ``apply`` at levels 0 and 1 and ``downsample`` of the
 field and of first-layer data, on masked data without ``pbc``. The modulus makes it non-linear,
 so its Hessian is not zero. Through ``Backend.jvp`` and ``Backend.hvp``, on both backends, in
-float64, against central finite differences; step and tolerances as in ``test_scattering.py``.
+float64, against central finite differences; the step of ``test_scattering.py``, and the
+tolerances of ``[differentiation.float64]`` in ``tests/tolerances.toml``.
 """
 
 from __future__ import annotations
@@ -23,10 +24,12 @@ from estel.backend._protocol import Backend
 from estel.data._moments import modulus
 from estel.wavelets._operator import WaveletOperatorSingleDomain
 from estel.wavelets._operator_tensor_prod import WaveletOperatorTensorProd
+from tests._tolerances import differentiation_tolerance
 from tests.differentiation._cases import direction_like
 
 STEP = 1e-6
-RTOL, ATOL = 1e-6, 1e-8
+# [differentiation.float64] of tests/tolerances.toml (reference, §5.2).
+RTOL, ATOL = differentiation_tolerance()
 
 
 def _two_layers(

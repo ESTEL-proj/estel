@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 import estel
 from estel import Data1D
 from estel.backend._protocol import Backend
+from tests._tolerances import differentiation_tolerance
 from tests.differentiation._cases import (
     Case,
     coefficients,
@@ -27,6 +28,8 @@ from tests.differentiation._cases import (
 )
 
 IMPLICIT = Case("1d-pbc-self", Data1D, (1, 1, 16), pbc=True, options={"norm": "self"})
+# [differentiation.float64] of tests/tolerances.toml (reference, §5.2).
+RTOL, ATOL = differentiation_tolerance()
 
 
 @pytest.mark.slow
@@ -104,4 +107,4 @@ def test_implicit_differentiation_end_to_end(backend: Backend) -> None:
         ]
         difference = (shifted[0] - shifted[1]) / (2 * step)
         assert np.abs(difference).max() > 1e-3  # θ* does move with each parameter
-        np.testing.assert_allclose(implicit[:, k], difference, rtol=1e-6, atol=1e-8)
+        np.testing.assert_allclose(implicit[:, k], difference, rtol=RTOL, atol=ATOL)

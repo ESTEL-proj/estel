@@ -9,8 +9,9 @@ it is in float64 and compared with central finite differences.
 
 Tolerances. With a step h along a direction of unit root mean square, a central difference
 has a truncation error of h² times a third derivative and a round-off error of about 1e-16 / h
-of the values: about 1e-10 for h = 1e-6. The comparisons are at ``rtol = 1e-6`` with
-``atol = 1e-8``, far above this error and far below any missing term.
+of the values: about 1e-10 for h = 1e-6. The comparisons read ``[differentiation.float64]`` of
+``tests/tolerances.toml`` (reference, §5.2), ``rtol = 1e-6`` with ``atol = 1e-8`` in 1.0.0, far
+above this error and far below any missing term.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from numpy.typing import NDArray
 import estel
 from estel import Data1D, Data2D
 from estel.backend._protocol import Backend
+from tests._tolerances import differentiation_tolerance
 from tests.differentiation._cases import (
     CASES,
     Case,
@@ -37,7 +39,10 @@ from tests.differentiation._cases import (
 )
 
 STEP = 1e-6
-RTOL, ATOL = 1e-6, 1e-8
+# [differentiation.float64] of tests/tolerances.toml (reference, §5.2).
+RTOL, ATOL = differentiation_tolerance()
+# [differentiation.float64.values]: the values of two normalisations at the same point.
+VALUES_RTOL, VALUES_ATOL = differentiation_tolerance("values")
 NORMALIZED = Case("1d-open-cross", Data1D, (1, 2, 16), pbc=False, options={"L": 2})
 
 
@@ -185,20 +190,24 @@ def test_norm_self_differentiates_the_reference_and_norm_ref_does_not(backend: B
             atol=ATOL,
         )
         np.testing.assert_allclose(
-            backend.to_numpy(value), backend.to_numpy(self_normalized(x)), rtol=1e-12, atol=1e-12
+            backend.to_numpy(value),
+            backend.to_numpy(self_normalized(x)),
+            rtol=VALUES_RTOL,
+            atol=VALUES_ATOL,
         )
 
 
 DEFAULT_PATH_STEP = 1e-4
 """The step of :func:`test_the_default_path_matches_finite_differences`, along unit directions."""
-DEFAULT_PATH_RTOL = 1e-6
-"""Its tolerance. At this step the directional derivative and the central difference differ by at
-most 3.0e-10 relatively on the case of the test, and by at most 7.0e-9 on 32 x 32 and 64 x 64
-log-normal maps with J = 3 and 4 and five random unit directions each (final review of step 1,
-P2B-11): truncation (h²) and round-off (1e-16 / h) both stay below 1e-8. 1e-6 leaves a margin of
-100 or more, and is far below a missing term of the gradient: on the case of the test, dropping
-the term through the reference (a fixed reference, ``norm="ref"``) moves the derivative along its
-three directions by 11 % to 228 %."""
+DEFAULT_PATH_RTOL, DEFAULT_PATH_ATOL = differentiation_tolerance("default_path")
+"""Its tolerance, ``[differentiation.float64.default_path]`` of ``tests/tolerances.toml``
+(reference, §5.2): ``rtol = 1e-6`` and ``atol = 0`` in 1.0.0. At this step the directional
+derivative and the central difference differ by at most 3.0e-10 relatively on the case of the
+test, and by at most 7.0e-9 on 32 x 32 and 64 x 64 log-normal maps with J = 3 and 4 and five
+random unit directions each (final review of step 1, P2B-11): truncation (h²) and round-off
+(1e-16 / h) both stay below 1e-8. 1e-6 leaves a margin of 100 or more, and is far below a missing
+term of the gradient: on the case of the test, dropping the term through the reference (a fixed
+reference, ``norm="ref"``) moves the derivative along its three directions by 11 % to 228 %."""
 
 
 def test_the_default_path_matches_finite_differences(backend: Backend) -> None:
@@ -240,4 +249,6 @@ def test_the_default_path_matches_finite_differences(backend: Backend) -> None:
         v = v / float(np.linalg.norm(backend.to_numpy(v)))
         derivative = float(backend.to_numpy(backend.xp.sum(gradient * v)))
         difference = float(_central_difference(backend, loss, x, v, step=DEFAULT_PATH_STEP))
-        np.testing.assert_allclose(derivative, difference, rtol=DEFAULT_PATH_RTOL)
+        np.testing.assert_allclose(
+            derivative, difference, rtol=DEFAULT_PATH_RTOL, atol=DEFAULT_PATH_ATOL
+        )

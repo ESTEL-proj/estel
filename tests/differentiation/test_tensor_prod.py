@@ -8,8 +8,8 @@ products of the second layer (M-GRAM) are all in it. ``[2D, 1D]``, 8 x 8 x 4, th
 two channels with their cross terms, J = (2, 1). The JVP through the L0 primitives
 (``Backend.jvp``) is compared with central differences in the fast tier, and the Hessian-vector
 product (``Backend.hvp``) in the full tier, in float64, with the tolerances of
-``test_scattering.py``. The parity of the gradient of the synthesis loss with STL is in
-``tests/parity/test_tensor_prod.py``.
+``[differentiation.float64]`` in ``tests/tolerances.toml``. The parity of the gradient of the
+synthesis loss with STL is in ``tests/parity/test_tensor_prod.py``.
 """
 
 from __future__ import annotations
@@ -23,7 +23,11 @@ import pytest
 import estel
 from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd
 from estel.backend._protocol import Backend
-from tests.differentiation.test_scattering import ATOL, RTOL, _central_difference
+from tests._tolerances import differentiation_tolerance
+from tests.differentiation.test_scattering import _central_difference
+
+# [differentiation.float64] of tests/tolerances.toml (reference, §5.2).
+RTOL, ATOL = differentiation_tolerance()
 
 pytestmark = pytest.mark.maths("M-S-TENSORPROD", "M-LP", "M-NORM-TENSORPROD")
 

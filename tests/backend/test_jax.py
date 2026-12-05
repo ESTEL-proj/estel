@@ -240,7 +240,10 @@ def test_lbfgs_names_its_step() -> None:
 @pytest.mark.parametrize("missing", ["module", "function"])
 def test_without_the_private_jax_check(missing: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """If JAX drops ``backends_are_initialized``, the check that ``enable_float64`` makes says so;
-    the backend still works."""
+    the backend still works.
+
+    Serial: it switches a process-wide setting, removing a module of JAX from ``sys.modules`` or
+    a function from that module for the time of the test."""
     import jax._src.xla_bridge as xla_bridge
 
     if missing == "module":
