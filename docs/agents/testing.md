@@ -12,7 +12,7 @@ Summary of the reference, [§5 — Tests, reference values, tolerances](../refer
 | Invariances | time reversal, scaling, constant shift, batch/channel/block permutations, all-valid mask = no mask, single-block tensor product = the Cartesian geometry of its block; rotations come with the joint design of the filters (reference, §10.7.10) |
 | Differentiation | the table of [differentiation.md](differentiation.md), float64 |
 | Synthesis | the API (runs, checkpoints, resumes), and one comparison with STL over the first iterations (T6.1, full tier) |
-| maths ↔ spec ↔ tests | every `M-` ID has a `_spec` function and a test, and vice versa (`tools/check_maths_ids.py`) |
+| maths ↔ spec ↔ tests | every `M-` ID has a `_spec` function and a test, and vice versa (`tools/check_maths_ids.py`); an oracle function written ahead of its engine cites its ID in `docs/maths_step2.md`, and needs a test too ([value_changes.md](value_changes.md)) |
 | API | manifest up to date, public vs internal, actionable error messages |
 | Reserved interfaces | each step-2 interface exercised through its trivial implementation |
 | STL parity | ESTEL vs STL in float64, frozen at 1.0.0: a pull request that changes values removes the parity tests it breaks (`docs/register/decisions.md`, row "Versions" of 20 November 2026). STL's results are fixtures of `tests/parity/fixtures/` (protected), made in the container by `make parity-fixtures`; the tests compare with them through `tests/parity/_compare.py` |
@@ -44,6 +44,7 @@ The tests run in parallel, in `pytest-xdist` workers (`make test`; `PYTEST_WORKE
 - Produced by `tools/make_reference.py` from `_spec` in float64, **never from ESTEL**, and only by a human. The exception: the synthesis references of card W2, which come from ESTEL, per backend, since syntheses have no oracle (reference, §5.1).
 - If a reference test fails: do not regenerate, do not loosen tolerances. Report the failing coefficients in an issue.
 - A change that alters a reference value needs a `STATISTICS_REFERENCE` bump and a human decision.
+- The exception: a task of a register card that changes values follows [value_changes.md](value_changes.md). Its pull requests per geometry list the coefficients they change and leave those reference tests red, and a maintainer regenerates the references once, in the card's final pull request.
 
 ## Tolerances ([§5.2](../reference/05_tests.md#52-tolerances))
 

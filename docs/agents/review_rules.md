@@ -139,7 +139,8 @@ These apply in `rust/`, whose local `AGENTS.md` repeats them:
 - **X5. Storage discipline.** No full-grid, NaN-filled tensor inside the computation; full-grid views are for
   output only.
 - **X6. Mathematics, oracle and tests in sync.** Every `M-` ID of `docs/maths.md` has a `_spec` function and a
-  test, and the reverse.
+  test, and the reverse; an oracle function written ahead of its engine cites its ID in `docs/maths_step2.md`
+  instead (`docs/agents/value_changes.md`).
 - **X7. Version impact.** The declared bump matches the change (reference, §7.2).
 - **X8. Actionable errors.** Every error message says what to do next.
 - **X9. Step discipline.** A new capability enters only through its card in the register of later features

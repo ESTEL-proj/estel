@@ -36,6 +36,8 @@ Spectra of non-periodic 2D data, with or without missing values, from an estimat
 
 ## Tasks
 
+Its tasks run as `docs/agents/value_changes.md` says: its `_spec` task is the oracle PR, its engine tasks are the PRs per geometry into its integration branch, and where a task below says the references are regenerated, that happens once, in the final PR [human].
+
 1. The study of question 2: its numbers and a recommendation on the issue.
 2. [human] Questions 1 and 3 decided; the M- definition in `docs/maths_step2.md` [human review].
 3. `_spec`: the estimator, and its tests.

@@ -28,6 +28,8 @@ The largest scales enter every family: S1 and S2 at the low-pass scale j = J, an
 
 ## Tasks
 
+Its tasks run as `docs/agents/value_changes.md` says: its `_spec` task is the oracle PR, its engine tasks are the PRs per geometry into its integration branch, and where a task below says the references are regenerated, that happens once, in the final PR [human].
+
 Waits for LF33: every low-pass term is centred. Task 2 feeds LF60's study, whose result sets the crop of task 3.
 1. M-LP2 completed: the decisions of 23 November 2026, with the formulas of the low-pass filter as a first filter, and what it leaves unwritten, the smoothing without stride on masked data (M-DOWN-MASK, its threshold) and on HEALPix (M-DOWN-HEALPIX's Gaussian without the decimation) [human review].
 2. `_spec`: the low-pass terms of M-LP2, centred (LF33's `_spec`), in every geometry of `_spec`; tests.
