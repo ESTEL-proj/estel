@@ -131,18 +131,19 @@ def commit(root: Path, files: dict[str, str]) -> None:
         # The counter is 0 at 1.0.0: the first change of a value after it bumps it to 1.
         pytest.param("1.0.0", 0, 0, 1, "went from 0 to 0", id="no-bump-at-0-fails"),
         pytest.param("1.0.0", 0, 1, 0, "bumped from 0 to 1: this needs CODEOWNER", id="first-bump"),
-        pytest.param("0.0.0", 0, 0, 0, "before 1.0.0: a change is only", id="before-1.0.0"),
+        # The gate does not read project.version: a branch that declares 0.99.0 fails all the same.
+        pytest.param("0.99.0", 1, 1, 1, "went from 1 to 1", id="no-bump-below-1.0.0-fails"),
     ],
 )
-def test_a_reference_change_needs_a_bump_from_1_0_0_on(
+def test_a_reference_change_needs_a_bump_whatever_the_version(
     repo: Path, version: str, base: int, head: int, code: int, message: str
 ) -> None:
-    if (version, base) != ("1.0.0", 1):
+    if base != 1:
         git(repo, "checkout", "-q", "main")
-        commit(repo, {COUNTERS_FILE: counters(base), **pyproject(version)})
+        commit(repo, {COUNTERS_FILE: counters(base)})
         git(repo, "checkout", "-q", "feature")
         git(repo, "rebase", "-q", "main")
-    commit(repo, {COUNTERS_FILE: counters(head), **references("v2")})
+    commit(repo, {COUNTERS_FILE: counters(head), **pyproject(version), **references("v2")})
     result = check(repo, "--base", "main")
     assert result.returncode == code, result.stdout + result.stderr
     assert message in result.stdout + result.stderr

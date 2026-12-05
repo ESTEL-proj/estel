@@ -4,6 +4,9 @@ Rules (docs/policy/VERSIONING.md; reference, §7.2):
 
 * ``api/manifest.json``: an entry removed or changed -> major; an entry added -> minor;
 * the geometry registry changed -> major (paths in ``GEOMETRY_REGISTRY``; none yet);
+* a reference counter or its references changed -> minor, since a patch leaves reference values
+  unchanged; whether it is a major is decided by the maintainers, not by this tool (reference,
+  §7.1);
 * the ``bench`` label -> minor;
 * anything else -> patch.
 
@@ -17,18 +20,23 @@ on the base branch and on the PR, without importing estel. A PR that changes the
 a counter must increase that counter by exactly one, and a PR that changes a counter must change
 its references (the files of ``tests/reference/`` for ``STATISTICS_REFERENCE``, except its code
 and context files, ``*.py`` and ``*.md``: ``is_reference``; ``SYNTHESIS_REFERENCE`` has no
-references yet). Before 1.0.0 a mismatch is only reported; from 1.0.0 it fails. No label is
-involved: the bump is in the diff, and CODEOWNERS approves it. Counters absent on the base
-branch count as 0.
+references yet). A mismatch fails, whatever ``project.version`` the PR declares (decision of the
+maintainer, 5 December 2026); before 1.0.0 it was only reported. No label is involved: the bump
+is in the diff, and CODEOWNERS approves it. Counters absent on the base branch count as 0.
 
 The declared bump is read from the news fragments the branch adds,
 ``changes/<PR>.<major|minor|patch>.md`` (towncrier). The tool fails if there is none, if one
 is misnamed, or if the declared bump is below the required one. A release PR needs none: one
 that changes ``project.version`` in ``pyproject.toml`` and adds the entry of that version to
-``CHANGELOG.md``, which replaces the fragments it removes (decision of the maintainer,
-3 December 2026). It leaves no fragment in ``changes/``, those merged after it was branched
-included, and requires no more than a patch: a change that requires a minor or a major goes in a
-PR of its own, with its fragment. Every other rule holds for it.
+``CHANGELOG.md``, which replaces the fragments it removes (decisions of the maintainer, 3 and
+5 December 2026). It leaves no fragment in ``changes/``, those merged after it was branched
+included, and changes no other file but ``uv.lock``, which records the version: every other
+change, a patch included, goes in a PR of its own, with its fragment, and a release PR with the
+``bench`` label fails, since it requires no more than a patch. Its version is at least the one
+the fragments it removes require, from the version of the base branch: the next major if one of
+them is a major, else the next minor if one is a minor, else the next patch. Versions are
+compared as PEP 440 orders them, in the forms ESTEL uses (``version_key``). Every other rule
+holds for it.
 
 Usage (CI passes the PR number and its labels)::
 
@@ -67,6 +75,16 @@ GEOMETRY_REGISTRY: tuple[str, ...] = ()
 # A PR that changes only files under this prefix does not change the package (reference, §7.2).
 NON_PACKAGE_PREFIX = ".github/"
 CHANGELOG = "CHANGELOG.md"
+# The files a release PR changes, besides the news fragments it removes: uv.lock records the
+# version of ESTEL (reference, §7.1, "Releases").
+RELEASE_FILES = ("pyproject.toml", "uv.lock", CHANGELOG)
+# The versions ESTEL uses: a release, optionally followed by a pre-release.
+VERSION_RE = re.compile(r"(?P<release>\d+(?:\.\d+)*)(?:(?P<pre>a|b|rc)(?P<number>\d+))?")
+PRE_RELEASES = ("a", "b", "rc")
+VERSION_FORM = (
+    "MAJOR.MINOR.PATCH, optionally followed by a pre-release a<n>, b<n> or rc<n> (for example "
+    "1.1.0 or 1.1.0rc1)"
+)
 
 
 # The reason the `bench` label gives; check_release recognises it, to advise removing the label.
@@ -123,8 +141,33 @@ def project_version(pyproject_text: str) -> str | None:
     return str(version) if version else None
 
 
-def package_major(pyproject_text: str) -> int:
-    return int((project_version(pyproject_text) or "0.0.0").split(".")[0])
+def version_key(version: str) -> tuple[tuple[int, ...], int, int] | None:
+    """A key that orders ``version`` as PEP 440 does, or None when it is not of a form ESTEL uses
+    (``VERSION_FORM``): the trailing zeros of the release do not count (1.1 is 1.1.0), and a
+    pre-release comes before its release (1.1.0rc1 is below 1.1.0)."""
+    match = VERSION_RE.fullmatch(version)
+    if match is None:
+        return None
+    release = [int(part) for part in match["release"].split(".")]
+    while len(release) > 1 and release[-1] == 0:
+        release.pop()
+    if match["pre"] is None:
+        return tuple(release), len(PRE_RELEASES), 0
+    return tuple(release), PRE_RELEASES.index(match["pre"]), int(match["number"])
+
+
+def next_version(version: str, level: str) -> str:
+    """The next ``level`` (patch, minor or major) after ``version``, of a form ``version_key``
+    reads: 1.2.3 gives 1.2.4, 1.3.0 and 2.0.0."""
+    match = VERSION_RE.fullmatch(version)
+    if match is None:
+        raise ValueError(f"{version} is not of the form {VERSION_FORM}")
+    major, minor, patch = ([int(part) for part in match["release"].split(".")] + [0, 0])[:3]
+    if level == "major":
+        return f"{major + 1}.0.0"
+    if level == "minor":
+        return f"{major}.{minor + 1}.0"
+    return f"{major}.{minor}.{patch + 1}"
 
 
 def new_version(root: Path, base: str, head: str) -> str | None:
@@ -159,10 +202,19 @@ def fragments(paths: list[str]) -> list[str]:
     return [p for p in paths if p.startswith("changes/") and not Path(p).name.startswith(".")]
 
 
-def check_release(root: Path, head: str, release: str, impact: Impact) -> None:
-    """The rules of a release PR (decision of the maintainer, 3 December 2026): its entry in
-    ``CHANGELOG.md`` replaces the news fragments, so it leaves none in ``changes/`` and needs
-    none, and it requires no more than a patch."""
+def check_release(
+    root: Path,
+    merge_base: str,
+    head: str,
+    release: str,
+    changes: list[list[str]],
+    impact: Impact,
+) -> None:
+    """The rules of a release PR (decisions of the maintainer, 3 and 5 December 2026): its entry
+    in ``CHANGELOG.md`` replaces the news fragments, so it leaves none in ``changes/`` and needs
+    none; it changes no other file but ``RELEASE_FILES``; its version is at least the one the
+    fragments it removes require; and it requires no more than a patch, so it has no ``bench``
+    label. ``changes`` holds the status and the path of each file the PR changes."""
     impact.notes.append(
         f"release PR of {release}: its entry in {CHANGELOG} replaces the news fragments, so it "
         "needs none."
@@ -175,19 +227,66 @@ def check_release(root: Path, head: str, release: str, impact: Impact) -> None:
             f"the next release. Remove {', '.join(left)}, after putting what they say in the "
             "entry, if it is not there yet."
         )
-    if impact.required != "patch":
-        causes = [reason for reason in impact.reasons if not reason.startswith("patch")]
-        label = [cause for cause in causes if cause.endswith(BENCH_REASON)]
-        advice = (
-            "Remove the `bench` label: a change of performance goes in a PR of its own."
-            if label == causes
-            else "Move that change to a PR of its own, with its news fragment, and merge it "
-            "before the release" + (", and remove the `bench` label." if label else ".")
-        )
+    # The fragments the PR adds or keeps are those `left` names.
+    others = sorted(
+        path for _, path in changes if path not in RELEASE_FILES and not fragments([path])
+    )
+    if others:
         impact.errors.append(
-            f"This release PR requires a {impact.required} bump ({'; '.join(causes)}), and a "
-            f"release PR requires no more than a patch. {advice}"
+            f"A release PR changes no file but {', '.join(RELEASE_FILES)} and the news fragments "
+            "it removes: every other change, a patch included, goes in a PR of its own, with its "
+            f"news fragment, merged before the release. Move the changes of {', '.join(others)} "
+            "to a PR of its own, and merge it before the release."
         )
+    removed = [
+        (path, match["level"])
+        for status, path in changes
+        if status == "D" and (match := FRAGMENT_RE.match(path))
+    ]
+    check_release_version(root, merge_base, release, removed, impact)
+    if any(reason.endswith(BENCH_REASON) for reason in impact.reasons):
+        impact.errors.append(
+            f"This release PR requires a minor bump (minor: {BENCH_REASON}), and a release PR "
+            "requires no more than a patch. Remove the `bench` label: a change of performance "
+            "goes in a PR of its own."
+        )
+
+
+def check_release_version(
+    root: Path, merge_base: str, release: str, removed: list[tuple[str, str]], impact: Impact
+) -> None:
+    """The version of a release PR is at least the one the news fragments it removes require,
+    from the version of the base branch: the next major if one of them is a major, else the next
+    minor if one is a minor, else the next patch (decision of the maintainer, 5 December 2026).
+    ``removed`` holds the path and the level of each fragment the PR removes."""
+    base = project_version(show(root, merge_base, "pyproject.toml")) or "0.0.0"
+    release_key = version_key(release)
+    unknown = [version for version in (release, base) if version_key(version) is None]
+    if release_key is None or unknown:
+        impact.errors.append(
+            f"The version of this release PR, {release}, cannot be compared with that of the base "
+            f"branch, {base}: {' and '.join(unknown)} {'is' if len(unknown) == 1 else 'are'} not "
+            f"of the form {VERSION_FORM}. Write project.version in that form."
+        )
+        return
+    level = max((each for _, each in removed), key=LEVELS.index, default="patch")
+    required = next_version(base, level)
+    required_key = version_key(required)
+    if required_key is None or release_key >= required_key:  # never None: next_version's form
+        return
+    named = [path for path, each in removed if each == level]
+    cause = (
+        f"it removes {', '.join(named)}, which declare{'s' if len(named) == 1 else ''} a {level} "
+        "change"
+        if named
+        else "it removes no news fragment, and a release is at least the next patch"
+    )
+    impact.errors.append(
+        f"This release PR sets project.version to {release}, below {required}, the next {level} "
+        f"from {base}, the version of the base branch: {cause}. Declare {required}: set "
+        f"project.version to {required} in pyproject.toml, run `uv lock` to record it in "
+        f"uv.lock, and head its entry of {CHANGELOG} `## ESTEL {required} (<YYYY-MM-DD>)`."
+    )
 
 
 def read_counters(text: str, origin: str) -> tuple[dict[str, int], list[str]]:
@@ -229,7 +328,8 @@ def read_counters(text: str, origin: str) -> tuple[dict[str, int], list[str]]:
 def check_counters(
     root: Path, merge_base: str, head: str, changed: set[str], impact: Impact
 ) -> None:
-    """Apply the reference-counter rule of reference, §7.2."""
+    """Apply the reference-counter rule of reference, §7.2, and require at least a minor for a
+    change of reference values (reference, §7.1; decision of the maintainer, 5 December 2026)."""
     base_text = show(root, merge_base, COUNTERS_FILE)
     head_text = show(root, head, COUNTERS_FILE)
     if base_text:
@@ -244,13 +344,20 @@ def check_counters(
     new, problems = read_counters(head_text, COUNTERS_FILE)
     impact.errors.extend(problems)
 
-    gated = package_major(show(root, head, "pyproject.toml")) >= 1
     for name, directory in COUNTERS.items():
         if name not in new:
             continue
         before, after = old.get(name, 0), new[name]
         references = sorted(p for p in changed if is_reference(p, directory)) if directory else []
         where = directory or f"the references of {name}"
+        values = [f"{where} changed"] if references else []
+        values += [f"{name} went from {before} to {after}"] if after != before else []
+        if values:
+            impact.require(
+                "minor",
+                f"{' and '.join(values)}: a change of reference values requires at least a minor, "
+                "since a patch leaves them unchanged (reference, §7.1)",
+            )
         mismatch: str | None = None
         if references and after != before + 1:
             shown = ", ".join(references[:5]) + (" ..." if len(references) > 5 else "")
@@ -273,16 +380,13 @@ def check_counters(
                     f"A bump of {name} comes with the regenerated references, in the same PR: "
                     f"restore {name} to {before} in {COUNTERS_FILE}, or add the references."
                 )
-        if mismatch is None:
-            if after != before:
-                impact.notes.append(
-                    f"{name} bumped from {before} to {after} with {where}; this needs "
-                    "CODEOWNER approval."
-                )
-        elif gated:
+        if mismatch is not None:  # whatever project.version the PR declares
             impact.errors.append(mismatch)
-        else:
-            impact.notes.append(f"{mismatch} (Before 1.0.0 this is only reported.)")
+        elif after != before:
+            impact.notes.append(
+                f"{name} bumped from {before} to {after} with {where}; this needs CODEOWNER "
+                "approval, and the maintainers decide whether it is a major (reference, §7.1)."
+            )
 
 
 def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -> Impact:
@@ -338,7 +442,7 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
 
     release = released_version(root, merge_base, head)
     if release is not None:
-        check_release(root, head, release, impact)
+        check_release(root, merge_base, head, release, changes, impact)
         return impact
 
     # Declared bump, from the news fragments.

@@ -21,10 +21,12 @@ file. Lines inside fenced code blocks are neither headings nor counters lines.
     python tools/check_changelog.py --release 1.0.0 --notes-out notes.md          # on a tag v1.0.0
     python tools/check_changelog.py --release 1.0.0rc1 --lenient       # on a rehearsal by hand
 
-**Check mode** checks the form only: every level-2 heading is an entry heading with a valid
+**Check mode** checks the form: every level-2 heading is an entry heading with a valid
 date; no version has two entries; every entry has exactly one counters line (a line starting
-``Reference counters:``), well formed, since ``towncrier build`` does not write it. It never
-compares the counters with
+``Reference counters:``), well formed, since ``towncrier build`` does not write it. And
+``project.version`` in ``pyproject.toml`` is never below the newest entry, the highest of their
+versions, compared as ``tools/version_impact.py`` compares them (decision of the maintainer,
+5 December 2026). It never compares the counters with
 ``src/estel/_reference.py``: a pull request that bumps a counter after a release leaves the
 released entry as it is. A missing ``CHANGELOG.md`` passes, saying so.
 
@@ -49,10 +51,11 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from version_impact import COUNTERS_FILE, read_counters
+from version_impact import COUNTERS_FILE, VERSION_FORM, project_version, read_counters, version_key
 
 REPO = Path(__file__).resolve().parents[1]
 CHANGELOG = "CHANGELOG.md"
+PYPROJECT = "pyproject.toml"
 # The heading towncrier writes: title_format "## {name} {version} ({project_date})", name ESTEL.
 HEADING_RE = re.compile(r"## ESTEL (?P<version>\d+(?:\.\d+)*\S*) \((?P<date>\d{4}-\d{2}-\d{2})\)")
 COUNTERS_START_RE = re.compile(r"reference counters\s*:", re.IGNORECASE)
@@ -205,6 +208,34 @@ def counters_problem(entry: Entry | None, version: str, reference: dict[str, int
     return None
 
 
+def version_problems(root: Path, entries: list[Entry]) -> list[str]:
+    """What puts ``project.version`` of ``root/pyproject.toml`` below the newest of ``entries``,
+    the highest of their versions, if anything: a version is never below one already released
+    (reference, §7.1, "Releases"). Nothing to compare without a version or an entry."""
+    path = root / PYPROJECT
+    version = project_version(path.read_text(encoding="utf-8")) if path.exists() else None
+    if version is None or not entries:
+        return []
+    keys = {name: version_key(name) for name in {version, *(entry.version for entry in entries)}}
+    known = {name: key for name, key in keys.items() if key is not None}
+    unknown = sorted(name for name in keys if name not in known)
+    if unknown:
+        return [
+            f"{PYPROJECT}: project.version ({version}) cannot be compared with the entries of "
+            f"{CHANGELOG}: {', '.join(unknown)} {'is' if len(unknown) == 1 else 'are'} not of the "
+            f"form {VERSION_FORM}. Write every version in that form."
+        ]
+    newest = max(entries, key=lambda entry: known[entry.version])
+    if known[version] >= known[newest.version]:
+        return []
+    return [
+        f"{PYPROJECT}: project.version is {version}, below {newest.version}, the newest entry of "
+        f"{CHANGELOG} (line {newest.line}): a version is never below one already released "
+        f'(reference, §7.1, "Releases"). Set project.version back to {newest.version} or above, '
+        "as on main: only a release PR changes it, to the version of the entry it adds."
+    ]
+
+
 def _reference(root: Path) -> tuple[dict[str, int], list[str]]:
     path = root / COUNTERS_FILE
     if not path.exists():
@@ -213,11 +244,13 @@ def _reference(root: Path) -> tuple[dict[str, int], list[str]]:
 
 
 def check(root: Path, release: str | None = None, *, lenient: bool = False) -> Report:
-    """Check the form of ``root/CHANGELOG.md``; with ``release``, the entry of that version too."""
+    """Check the form of ``root/CHANGELOG.md`` and, without ``release``, that ``project.version``
+    is not below its newest entry; with ``release``, the entry of that version."""
     path = root / CHANGELOG
     report = Report(*parse(path.read_text(encoding="utf-8") if path.exists() else ""))
     if release is None:
-        return report  # the form only: the counters are compared on a release
+        report.errors += version_problems(root, report.entries)
+        return report  # the counters are compared on a release
 
     reference, problems = _reference(root)
     if problems:

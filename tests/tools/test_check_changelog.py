@@ -79,6 +79,30 @@ def test_check(
     assert message in capsys.readouterr()[code]
 
 
+@pytest.mark.parametrize(
+    ("version", "message"),
+    [
+        pytest.param("1.0.0", None, id="the-newest"),
+        pytest.param("1.1.0", None, id="above"),
+        pytest.param(
+            "0.99.0",
+            "project.version is 0.99.0, below 1.0.0, the newest entry of CHANGELOG.md (line 5)",
+            id="below",
+        ),
+        pytest.param("1.0.0rc1", "project.version is 1.0.0rc1, below 1.0.0", id="pre-release"),
+        pytest.param("1.0.0-beta", "1.0.0-beta is not of the form MAJOR.MINOR.PATCH", id="form"),
+    ],
+)
+def test_version_is_never_below_the_newest_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], version: str, message: str | None
+) -> None:
+    root = repo(tmp_path, ENTRY + OLDER)
+    write(root, {"pyproject.toml": f'[project]\nname = "estel"\nversion = "{version}"\n'})
+    assert main(["--root", str(root)]) == (0 if message is None else 1)
+    if message is not None:
+        assert message in capsys.readouterr().err
+
+
 def test_release_writes_the_notes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = repo(tmp_path, ENTRY + OLDER)
     notes = tmp_path / "notes.md"
