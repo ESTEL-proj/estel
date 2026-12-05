@@ -355,9 +355,9 @@ _REASONS = (
 )
 
 
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Check that every slow or serial test says why; in the fast tier, keep only the tests of
-    the tier; in a part of the full tier (``ESTEL_TEST_SHARD``), only the tests of the part."""
+def without_reason(items: list[pytest.Item]) -> str | None:
+    """The error for the tests marked ``slow`` or ``serial`` without the sentence that says why
+    (``_REASONS``), the first mark that has some; None when every one says why."""
     for marker, reason, what in _REASONS:
         missing = [
             item.nodeid
@@ -365,11 +365,20 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             if item.get_closest_marker(marker) and not _has_reason(item, reason)
         ]
         if missing:
-            raise pytest.UsageError(
+            return (
                 f"Marked {marker} without a reason: {', '.join(sorted(missing))}. Add a sentence "
                 f"starting with {reason!r} to the docstring of the test (or of its class or "
                 f"module) that says {what} (reference, §5.4)."
             )
+    return None
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Check that every slow or serial test says why; in the fast tier, keep only the tests of
+    the tier; in a part of the full tier (``ESTEL_TEST_SHARD``), only the tests of the part."""
+    error = without_reason(items)
+    if error is not None:
+        raise pytest.UsageError(error)
     if _tier(config) != "fast":
         shard = _shard()
         if shard is not None:

@@ -18,7 +18,7 @@ Four checks, against the merge base of ``--base`` and ``HEAD``:
   of the base's fast tier that is not in the head's fast tier, on either backend, fails, each one
   named. One still collected in the head's full tier was marked ``slow`` or ``serial``, or lost
   its mark ``dtype`` (its float32 case) or ``jax_smoke``; one no longer collected was renamed or
-  removed.
+  removed (renamed and marked ``slow`` in the same change, it is reported so).
 * **New skips and xfails** in ``tests/``: every ``skip``, ``skipif``, ``xfail`` and
   ``importorskip`` of ``pytest``, ``pytest.mark`` or ``unittest``, marker or call, every use of a
   module-level name bound to one (``jax_only = pytest.mark.skipif(...)``), and every statement
@@ -27,8 +27,10 @@ Four checks, against the merge base of ``--base`` and ``HEAD``:
   on the base is new, and so is a changed reason.
 * **The tolerances** of ``tests/tolerances.toml``: a number of the base raised on the head, or a
   row or sub-table of the base (a table that holds values) removed, fails, each one named, as
-  does a number removed from a row or a table that no longer parses. A lowered value, and a row
-  added, pass.
+  does a number removed from a row, a sub-table added with a number above the one it overrides
+  (that of the nearest row of the base above it: ``[reference.float64.cpu]`` for a new
+  ``[reference.float64.cpu.S3]``), or a table that no longer parses. A lowered value, a row
+  added, and a sub-table added no looser than its row, pass.
 
 With the label ``test-change``, what would fail is printed as a note: the PR description then
 says why (a test of removed code, a merge of duplicates, a backend-only test, a test too slow
@@ -40,10 +42,9 @@ replaced one is listed); a skip moved from one test to another, or an alias such
 used once less in one module and once more in another (same key, same count); skips imported
 under another name (``from pytest import mark``), ``raise unittest.SkipTest``, an alias imported
 from another module; deselection outside ``tests/`` (``-k``, ``--deselect`` or ``--ignore`` in
-the ``Makefile``); a test of the fast tier renamed and moved out of it in the same change while
-another joins it (the old name is listed, the new one is not); a tolerance written in a test, or
-changed in ``tests/_tolerances.py``, which reads the table; a row that no test reads any more;
-an early ``return`` or a weakened assertion. Review reads for those.
+the ``Makefile``); a tolerance written in a test, or changed in ``tests/_tolerances.py``, which
+reads the table; a row that no test reads any more; an early ``return`` or a weakened assertion.
+Review reads for those.
 
 CI runs it on every pull request, in the job "make check" (``.github/workflows/tier0.yml``);
 locally, outside the sandbox of an agent (it starts pytest eight times)::
@@ -294,8 +295,8 @@ def compare_fast(
         parts.append(f"no longer collected (renamed or removed): {', '.join(gone)}")
     _report(
         report,
-        f"{len(left)} tests of the base's fast tier on {backend} are not in the head's fast "
-        f"tier; {'; '.join(parts)}.",
+        f"the head's fast tier on {backend} lacks {len(left)} of the base's tests; "
+        f"{'; '.join(parts)}.",
         labelled,
     )
 
@@ -317,10 +318,22 @@ def _rows(table: dict[str, Any], path: tuple[str, ...] = ()) -> dict[str, dict[s
     return rows
 
 
+def _overridden(name: str, rows: dict[str, dict[str, Any]]) -> str | None:
+    """The nearest row of ``rows`` above the table ``name``, whose values a sub-table ``name``
+    overrides (``[reference.float64.cpu]`` for ``[reference.float64.cpu.S3]``), or None."""
+    parts = name.split(".")
+    for end in range(len(parts) - 1, 0, -1):
+        if ".".join(parts[:end]) in rows:
+            return ".".join(parts[:end])
+    return None
+
+
 def compare_tolerances(base: str | None, head: str | None, report: Report, labelled: bool) -> None:
     """A number of ``tests/tolerances.toml`` raised against the base, a row or sub-table removed,
-    or a number removed from a row, fails, each one named; ``base`` and ``head`` are the texts of
-    the file, None where it does not exist. A lowered value and an added row pass."""
+    a number removed from a row, or a sub-table added with a number above the one it overrides
+    (that of the nearest row of the base above it), fails, each one named; ``base`` and ``head``
+    are the texts of the file, None where it does not exist. A lowered value, an added row and an
+    added sub-table no looser than its row pass."""
     if base is None:
         return
     try:
@@ -352,6 +365,17 @@ def compare_tolerances(base: str | None, head: str | None, report: Report, label
                 removed.append(f"{key} of [{name}] ({value:g})")
             elif not new <= value:  # NaN included
                 raised.append(f"{key} of [{name}] from {value:g} to {new:g}")
+    for name, values in after.items():
+        overridden = _overridden(name, before)
+        if name in before or overridden is None:
+            continue
+        for key, value in values.items():
+            inherited = before[overridden].get(key)
+            if _is_number(inherited) and not value <= inherited:
+                raised.append(
+                    f"{key} of [{name}], added, {value:g} above the {inherited:g} of "
+                    f"[{overridden}] that it overrides"
+                )
     parts = []
     if raised:
         parts.append(f"raised: {', '.join(raised)}")

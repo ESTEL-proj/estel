@@ -181,7 +181,7 @@ def test_compare_fast(head: set[str], head_full: set[str], said: str) -> None:
     assert bool(report.errors) is bool(said)
     assert not report.notes
     if said:
-        assert "1 tests of the base's fast tier on jax are not in the head's" in report.errors[0]
+        assert "the head's fast tier on jax lacks 1 of the base's tests" in report.errors[0]
         assert said in report.errors[0]
         assert "ask a maintainer" in report.errors[0]
 
@@ -207,6 +207,17 @@ TABLE = (
         pytest.param(TABLE.replace("4e-14", "3e-14"), "", id="lowered"),
         pytest.param(TABLE + "\n[rounding.float64]\nrtol = 1\natol = 1\n", "", id="row-added"),
         pytest.param(TABLE.replace("true", "false"), "", id="calibrated-changed"),
+        pytest.param(
+            TABLE + "\n[reference.float64.cpu.S3]\nrtol = 1e-13\natol = 5e-15\n",
+            "",
+            id="tighter-sub-table-added",
+        ),
+        pytest.param(
+            TABLE + "\n[reference.float64.cpu.S3]\nrtol = 1e-9\natol = 1e-15\n",
+            "raised: rtol of [reference.float64.cpu.S3], added, 1e-09 above the 5e-13 of "
+            "[reference.float64.cpu] that it overrides",
+            id="looser-sub-table-added",
+        ),
         pytest.param(
             TABLE.replace("4e-14", "1e-9"),
             "raised: rtol of [reference.float64.cpu.S2] from 4e-14 to 1e-09",
@@ -237,8 +248,9 @@ TABLE = (
     ],
 )
 def test_compare_tolerances(head: str | None, said: str) -> None:
-    """A value raised, a row, sub-table or value removed, or a table that does not parse, fail,
-    each named; a value lowered, a row added, or a change of ``calibrated``, pass."""
+    """A value raised, a row, sub-table or value removed, a sub-table added looser than the row
+    it overrides, or a table that does not parse, fail, each named; a value lowered, a row added,
+    a sub-table added no looser than its row, or a change of ``calibrated``, pass."""
     report = Report()
     compare_tolerances(TABLE, head, report, labelled=False)
     assert bool(report.errors) is bool(said)
@@ -294,7 +306,7 @@ def _fake_collect(
 
 SLOW_A = 'import pytest\n\n@pytest.mark.slow\ndef test_a():\n    """Slow: r."""\n'
 SERIAL_A = 'import pytest\n\n@pytest.mark.serial\ndef test_a():\n    """Serial: r."""\n'
-LEFT = "1 tests of the base's fast tier on torch are not in the head's fast tier"
+LEFT = "the head's fast tier on torch lacks 1 of the base's tests; still collected in the full tier"
 
 
 @pytest.mark.parametrize("labels", ["", LABEL], ids=["unlabelled", "labelled"])
@@ -334,7 +346,9 @@ def test_main_sees_a_test_or_a_tolerance_weakened(
 ) -> None:
     """A test of the fast tier marked slow or serial (still collected in the full tier), a
     tolerance raised or a row removed: each fails without the label and is a note with it; a
-    tolerance lowered passes."""
+    tolerance lowered passes. The collection is faked (``_fake_collect``): the mark leaves the
+    head's fast tier empty, as ``tests/conftest.py`` would; that a mark reaches the collection
+    of a tree is tested below (``test_collect_lists_the_fast_tier_with_the_tests_of_the_tools``)."""
     write(repo, change)
     git(repo, "commit", "-q", "-am", "change")
     fake = _fake_collect(repo, {"a"}, {"a"}, head_fast=head_fast)
@@ -447,18 +461,22 @@ def pytest_collection_modifyitems(config, items):
         items[:] = [
             item
             for item in items
-            if not item.get_closest_marker("slow") and (tools or "tools" not in item.nodeid)
+            if not item.get_closest_marker("slow")
+            and not item.get_closest_marker("serial")
+            and (tools or "tools" not in item.nodeid)
         ]
 """
 
 
 def test_collect_lists_the_fast_tier_with_the_tests_of_the_tools(repo: Path) -> None:
-    """``--tier fast`` reaches the tree's ``conftest.py``, with ``tests/tools/`` in the tier."""
+    """``--tier fast`` reaches the tree's ``conftest.py``, with ``tests/tools/`` in the tier;
+    there, as in ``tests/conftest.py``, the tests marked slow or serial leave it."""
     write(
         repo,
         {
             "tests/conftest.py": TIER_CONFTEST,
             "tests/test_b.py": SLOW_A.replace("test_a", "test_b"),
+            "tests/test_c.py": SERIAL_A.replace("test_a", "test_c"),
             "tests/tools/test_t.py": "def test_t():\n    pass\n",
         },
     )

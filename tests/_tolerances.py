@@ -62,19 +62,19 @@ def _pair(row: Any, where: str) -> tuple[float, float]:
 
 
 def _differentiation(table: dict[str, Any]) -> dict[str | None, tuple[float, float]]:
-    """The row ``[differentiation.float64]`` (key None) and its sub-tables, checked."""
+    """The row ``[differentiation.float64]`` (key None) and its sub-tables, each of
+    ``DIFFERENTIATION_CASES``, checked."""
     where = "differentiation.float64"
     row = table.get("differentiation", {}).get("float64")
     found: dict[str | None, tuple[float, float]] = {None: _pair(row, where)}
-    for key, value in row.items():
-        if key in _ROW_KEYS:
-            continue
-        if key not in DIFFERENTIATION_CASES:
+    for key in row:
+        if key not in _ROW_KEYS and key not in DIFFERENTIATION_CASES:
             raise ValueError(
                 f"{TABLE.name}: [{where}.{key}] is not a case of the tests of differentiation; "
                 f"use one of {DIFFERENTIATION_CASES}."
             )
-        found[key] = _pair(value, f"{where}.{key}")
+    for case in DIFFERENTIATION_CASES:
+        found[case] = _pair(row.get(case), f"{where}.{case}")
     return found
 
 
