@@ -90,7 +90,7 @@ def test_check(
             id="below",
         ),
         pytest.param("1.0.0rc1", "project.version is 1.0.0rc1, below 1.0.0", id="pre-release"),
-        pytest.param("1.0.0-beta", "1.0.0-beta is not of the form MAJOR.MINOR.PATCH", id="form"),
+        pytest.param("1.0.0-beta", "1.0.0-beta is not a version ESTEL uses", id="form"),
     ],
 )
 def test_version_is_never_below_the_newest_entry(

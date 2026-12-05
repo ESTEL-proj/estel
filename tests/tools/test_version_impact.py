@@ -508,19 +508,20 @@ def test_release_pr_changes_no_other_file(
     assert ("A release PR removes every news fragment" in result.stderr) is fragment
 
 
-def test_release_pr_requires_no_more_than_a_patch(repo: Path) -> None:
+def test_release_pr_carries_no_bench_label(repo: Path) -> None:
     on_main(repo, {"CHANGELOG.md": PLAIN})
     release(repo, "1.3.0", PLAIN)
     result = impact(repo, "--pr", "9", "--labels", "bench")
     assert result.returncode == 1
-    assert "a release PR requires no more than a patch" in result.stderr
+    assert "a release PR carries no change of its own" in result.stderr
     assert "Remove the `bench` label" in result.stderr
 
 
 @pytest.mark.parametrize(
-    ("fragments", "version", "message"),
+    ("base", "fragments", "version", "message"),
     [
         pytest.param(
+            "1.0.0",
             ("changes/5.patch.md", "changes/6.minor.md"),
             "1.0.1",
             "below 1.1.0, the next minor from 1.0.0, the version of the base branch: it removes "
@@ -528,19 +529,24 @@ def test_release_pr_requires_no_more_than_a_patch(repo: Path) -> None:
             id="minor-released-as-patch",
         ),
         pytest.param(
+            "1.0.0",
             ("changes/6.minor.md", "changes/7.major.md"),
             "1.1.0",
             "below 2.0.0, the next major from 1.0.0",
             id="major-released-as-minor",
         ),
-        pytest.param(("changes/6.minor.md",), "1.1.0", None, id="minor-released-as-minor"),
+        pytest.param("1.0.0", ("changes/6.minor.md",), "1.1.0", None, id="minor-as-minor"),
+        # A pre-release of the version required is below it (PEP 440)...
+        pytest.param("1.0.0", ("changes/6.minor.md",), "1.1.0rc1", "below 1.1.0", id="rc-below"),
+        # ... and after a pre-release, its release comes first (semantic versioning).
+        pytest.param("1.1.0rc1", ("changes/5.patch.md",), "1.1.0", None, id="release-after-rc"),
     ],
 )
 def test_release_version_is_at_least_what_its_fragments_require(
-    repo: Path, fragments: tuple[str, ...], version: str, message: str | None
+    repo: Path, base: str, fragments: tuple[str, ...], version: str, message: str | None
 ) -> None:
     """From 1.0.0, a release PR removing a minor fragment releases at least 1.1.0."""
-    pyproject = {"pyproject.toml": '[project]\nname = "estel"\nversion = "1.0.0"\n'}
+    pyproject = {"pyproject.toml": f'[project]\nname = "estel"\nversion = "{base}"\n'}
     on_main(repo, {"CHANGELOG.md": PLAIN, **pyproject}, fragments)
     release(repo, version, PLAIN, fragments=fragments)
     result = impact(repo, "--pr", "9")

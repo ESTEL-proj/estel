@@ -32,11 +32,11 @@ that changes ``project.version`` in ``pyproject.toml`` and adds the entry of tha
 5 December 2026). It leaves no fragment in ``changes/``, those merged after it was branched
 included, and changes no other file but ``uv.lock``, which records the version: every other
 change, a patch included, goes in a PR of its own, with its fragment, and a release PR with the
-``bench`` label fails, since it requires no more than a patch. Its version is at least the one
+``bench`` label fails, since it carries no change of its own. Its version is at least the one
 the fragments it removes require, from the version of the base branch: the next major if one of
-them is a major, else the next minor if one is a minor, else the next patch. Versions are
-compared as PEP 440 orders them, in the forms ESTEL uses (``version_key``). Every other rule
-holds for it.
+them is a major, else the next minor if one is a minor, else the next patch (``next_version``).
+Versions are compared as PEP 440 orders them, in the forms ESTEL uses (``version_key``), so a
+pre-release of that version is below it. Every other rule holds for it.
 
 Usage (CI passes the PR number and its labels)::
 
@@ -82,8 +82,8 @@ RELEASE_FILES = ("pyproject.toml", "uv.lock", CHANGELOG)
 VERSION_RE = re.compile(r"(?P<release>\d+(?:\.\d+)*)(?:(?P<pre>a|b|rc)(?P<number>\d+))?")
 PRE_RELEASES = ("a", "b", "rc")
 VERSION_FORM = (
-    "MAJOR.MINOR.PATCH, optionally followed by a pre-release a<n>, b<n> or rc<n> (for example "
-    "1.1.0 or 1.1.0rc1)"
+    "numbers separated by dots, as MAJOR.MINOR.PATCH, optionally followed by a pre-release a<n>, "
+    "b<n> or rc<n> (for example 1.1.0 or 1.1.0rc1)"
 )
 
 
@@ -158,16 +158,18 @@ def version_key(version: str) -> tuple[tuple[int, ...], int, int] | None:
 
 def next_version(version: str, level: str) -> str:
     """The next ``level`` (patch, minor or major) after ``version``, of a form ``version_key``
-    reads: 1.2.3 gives 1.2.4, 1.3.0 and 2.0.0."""
+    reads: 1.2.3 gives 1.2.4, 1.3.0 and 2.0.0. After a pre-release, its release comes first when
+    it is of that level, as in semantic versioning: 1.1.0rc1 gives 1.1.0, 1.1.0 and 2.0.0."""
     match = VERSION_RE.fullmatch(version)
     if match is None:
-        raise ValueError(f"{version} is not of the form {VERSION_FORM}")
+        raise ValueError(f"{version} is not a version ESTEL uses: {VERSION_FORM}")
     major, minor, patch = ([int(part) for part in match["release"].split(".")] + [0, 0])[:3]
+    pre = match["pre"] is not None
     if level == "major":
-        return f"{major + 1}.0.0"
+        return f"{major}.0.0" if pre and minor == patch == 0 else f"{major + 1}.0.0"
     if level == "minor":
-        return f"{major}.{minor + 1}.0"
-    return f"{major}.{minor}.{patch + 1}"
+        return f"{major}.{minor}.0" if pre and patch == 0 else f"{major}.{minor + 1}.0"
+    return f"{major}.{minor}.{patch}" if pre else f"{major}.{minor}.{patch + 1}"
 
 
 def new_version(root: Path, base: str, head: str) -> str | None:
@@ -213,7 +215,7 @@ def check_release(
     """The rules of a release PR (decisions of the maintainer, 3 and 5 December 2026): its entry
     in ``CHANGELOG.md`` replaces the news fragments, so it leaves none in ``changes/`` and needs
     none; it changes no other file but ``RELEASE_FILES``; its version is at least the one the
-    fragments it removes require; and it requires no more than a patch, so it has no ``bench``
+    fragments it removes require; and it carries no change of its own, so it has no ``bench``
     label. ``changes`` holds the status and the path of each file the PR changes."""
     impact.notes.append(
         f"release PR of {release}: its entry in {CHANGELOG} replaces the news fragments, so it "
@@ -246,9 +248,9 @@ def check_release(
     check_release_version(root, merge_base, release, removed, impact)
     if any(reason.endswith(BENCH_REASON) for reason in impact.reasons):
         impact.errors.append(
-            f"This release PR requires a minor bump (minor: {BENCH_REASON}), and a release PR "
-            "requires no more than a patch. Remove the `bench` label: a change of performance "
-            "goes in a PR of its own."
+            "The `bench` label asks a minor for a change of performance, but a release PR "
+            "carries no change of its own: a change of performance goes in a PR of its own, "
+            "merged before the release. Remove the `bench` label."
         )
 
 
@@ -266,7 +268,7 @@ def check_release_version(
         impact.errors.append(
             f"The version of this release PR, {release}, cannot be compared with that of the base "
             f"branch, {base}: {' and '.join(unknown)} {'is' if len(unknown) == 1 else 'are'} not "
-            f"of the form {VERSION_FORM}. Write project.version in that form."
+            f"a version ESTEL uses. Write project.version as {VERSION_FORM}."
         )
         return
     level = max((each for _, each in removed), key=LEVELS.index, default="patch")

@@ -222,8 +222,8 @@ def version_problems(root: Path, entries: list[Entry]) -> list[str]:
     if unknown:
         return [
             f"{PYPROJECT}: project.version ({version}) cannot be compared with the entries of "
-            f"{CHANGELOG}: {', '.join(unknown)} {'is' if len(unknown) == 1 else 'are'} not of the "
-            f"form {VERSION_FORM}. Write every version in that form."
+            f"{CHANGELOG}: {', '.join(unknown)} {'is' if len(unknown) == 1 else 'are'} not a "
+            f"version ESTEL uses. Write every version as {VERSION_FORM}."
         ]
     newest = max(entries, key=lambda entry: known[entry.version])
     if known[version] >= known[newest.version]:
