@@ -84,7 +84,7 @@ git push origin lf33
 
 Its author reads them from the output of the failing reference tests, or from a script run outside the repository that compares the switched oracle, on the stored inputs, with the stored outputs. It never writes a file of `tests/reference/`.
 
-**`make check`.** It passes but for the reference tests of the cases its table lists: those are red, and exactly those. The section "make check" of its description gives the summary, its commit, and the red reference tests.
+**`make check`.** It passes but for the reference tests of the cases its table lists: those are red, and exactly those. `make check` runs only the reference tests of the fast tier: every configuration on PyTorch in float64 but the three slow ones, and three runs in float32 or on JAX; the others are in the full tier (`tests/reference/test_reference.py`), so a case of its table may not run there. The section "make check" of its description gives the summary, its commit, and the red reference tests.
 
 **Its independent review** (golden rule 17), as for any pull request, on its diff against the integration branch (`git diff origin/lf33`).
 
@@ -101,9 +101,11 @@ Its author reads them from the output of the failing reference tests, or from a 
 **What the maintainer does, in order.**
 
 1. Regenerates the references with `tools/make_reference.py`.
-2. Bumps `STATISTICS_REFERENCE` in `src/estel/_reference.py`. For a card of syntheses (LF58, LF59) these are the synthesis references of W2 and `SYNTHESIS_REFERENCE`, as their tasks say.
+2. Bumps `STATISTICS_REFERENCE` in `src/estel/_reference.py`.
 3. Sets `test-change` if the count of tests dropped against `main`.
-4. Sets `full-ci`: the float32 and JAX runs of the reference tests are in the full tier only.
+4. Sets `full-ci`: the float32 and JAX runs of the reference tests, but three, and their slow configurations are in the full tier only (§4).
+
+For a card of syntheses (LF58, LF59), the references and the counter are those of the syntheses, the synthesis references of W2 and `SYNTHESIS_REFERENCE`, as their tasks say.
 
 **Before the merge.** `make check`, `make check (jax)`, `PR description` and the full tier are green on its head, and the maintainer gives a CODEOWNER approval (reference, §7.3). Whether it is a major is decided by the maintainers (reference, §7.1). Then the maintainer merges it, and `main` receives the whole card at once.
 
