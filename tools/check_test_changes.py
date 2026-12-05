@@ -18,7 +18,8 @@ Four checks, against the merge base of ``--base`` and ``HEAD``:
   of the base's fast tier that is not in the head's fast tier, on either backend, fails, each one
   named. One still collected in the head's full tier was marked ``slow`` or ``serial``, or lost
   its mark ``dtype`` (its float32 case) or ``jax_smoke``; one no longer collected was renamed or
-  removed (renamed and marked ``slow`` in the same change, it is reported so).
+  removed (one renamed and marked ``slow`` in the same change is reported as renamed or
+  removed).
 * **New skips and xfails** in ``tests/``: every ``skip``, ``skipif``, ``xfail`` and
   ``importorskip`` of ``pytest``, ``pytest.mark`` or ``unittest``, marker or call, every use of a
   module-level name bound to one (``jax_only = pytest.mark.skipif(...)``), and every statement
