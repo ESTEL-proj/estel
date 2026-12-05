@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from version_impact import next_version
+
 from .conftest import git, run_tool, write
 
 API = {"estel.f": {"kind": "function", "signature": "(x)"}}
@@ -554,3 +556,18 @@ def test_release_version_is_at_least_what_its_fragments_require(
     assert f"release PR of {version}" in result.stdout
     if message is not None:
         assert message in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("version", "level", "expected"),
+    [
+        ("1.1.0rc1", "minor", "1.1.0"),
+        ("1.1.1rc1", "minor", "1.2.0"),
+        ("2.0.0rc1", "major", "2.0.0"),
+        ("1.1.0rc1", "major", "2.0.0"),
+    ],
+)
+def test_next_version_after_a_pre_release(version: str, level: str, expected: str) -> None:
+    """After a pre-release, its release comes first when it is of that level (the patch is
+    tested through a release PR above)."""
+    assert next_version(version, level) == expected

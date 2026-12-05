@@ -248,7 +248,7 @@ def check_release(
     check_release_version(root, merge_base, release, removed, impact)
     if any(reason.endswith(BENCH_REASON) for reason in impact.reasons):
         impact.errors.append(
-            "The `bench` label asks a minor for a change of performance, but a release PR "
+            "The `bench` label requires a minor for a change of performance, but a release PR "
             "carries no change of its own: a change of performance goes in a PR of its own, "
             "merged before the release. Remove the `bench` label."
         )
