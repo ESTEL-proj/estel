@@ -380,6 +380,10 @@ class JaxBackend:
 
         return value_and_grad_fn
 
+    def value_and_grad_first_order(self, fn: Callable[..., Any]) -> Callable[..., tuple[Any, Any]]:
+        # A JAX gradient is a value, not a graph: nothing to release (LF46).
+        return self.value_and_grad(fn)
+
     def vjp(self, fn: Callable[..., Any], *primals: Any) -> tuple[Any, Callable[[Any], Primals]]:
         _real_primals(primals, "primals")
         out, vjp_fn = jax.vjp(_real_output(fn), *primals)

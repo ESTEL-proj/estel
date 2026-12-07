@@ -24,7 +24,7 @@ import torch.nn.functional as F  # noqa: N812
 
 from .. import _checks
 from .._protocol import DType, LbfgsResult, LbfgsState, PadMode, Primals
-from . import _optim
+from . import _first_order, _optim
 
 _DTYPES: dict[str, torch.dtype] = {
     "float32": torch.float32,
@@ -507,6 +507,14 @@ class TorchBackend:
             _real(x, "x")
             grad, value = torch.func.grad_and_value(scalar_fn)(x, *args)
             return value, grad
+
+        return value_and_grad_fn
+
+    def value_and_grad_first_order(self, fn: Callable[..., Any]) -> Callable[..., tuple[Any, Any]]:
+        first_order = _first_order.value_and_grad_first_order(_real_scalar(fn))
+
+        def value_and_grad_fn(x: Any, *args: Any) -> tuple[Any, Any]:
+            return first_order(_real(x, "x"), *args)
 
         return value_and_grad_fn
 

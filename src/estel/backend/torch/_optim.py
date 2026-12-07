@@ -38,6 +38,7 @@ import numpy as np
 import torch
 
 from .._protocol import LbfgsResult, LbfgsState
+from ._first_order import value_and_grad_first_order
 
 BACKEND = "torch"
 # The tensors of torch's history, and the lists of tensors (one entry per correction pair).
@@ -48,8 +49,8 @@ _NUMBERS = ("t", "H_diag", "prev_loss")
 _COUNTS = ("n_iter", "func_evals")
 
 
-_Evaluation = tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]
-"""A point, the loss there and its gradient (``None`` when ``fun`` does not reach ``x``)."""
+_Evaluation = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+"""A point, the loss there and its gradient (zero when ``fun`` does not reach ``x``)."""
 
 
 class _ConvergedError(Exception):
@@ -117,12 +118,13 @@ def lbfgs(
         values of a point evaluated in this step or accepted by the one before."""
         found = evaluated()
         if found is not None:
-            x.grad = None if found[2] is None else found[2].clone()
+            x.grad = found[2].clone()
             return found[1]
-        loss = fun(x)
-        loss.backward()  # type: ignore[no-untyped-call]
-        grad = None if x.grad is None else x.grad.detach().clone()
-        current.append((x.detach().clone(), loss.detach(), grad))
+        # First order (LF46): the gradient carries no graph, and the loss is not differentiated
+        # again; the values are those of loss.backward().
+        loss, grad = value_and_grad_first_order(fun)(x)
+        x.grad = grad.clone()
+        current.append((x.detach().clone(), loss, grad))
         return loss
 
     def loss_at_x() -> torch.Tensor:

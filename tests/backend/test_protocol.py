@@ -38,6 +38,9 @@ PRIMITIVES = (
     "jit",
     "register_pytree",
     "value_and_grad",
+    # Not in §12.3: added by the register's card LF46 (a gradient for losses that end the
+    # computation).
+    "value_and_grad_first_order",
     "vjp",
     "jvp",
     "hvp",

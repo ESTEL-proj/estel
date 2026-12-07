@@ -979,6 +979,35 @@ class TestDifferentiation:
         with pytest.raises(ValueError, match="0-d real array"):
             backend.hvp(lambda a: a, x, x)
 
+    def test_value_and_grad_first_order(self, backend: Backend, dtype: DType) -> None:
+        """LF46: the value and the gradient of ``value_and_grad``, with an extra argument, and
+        on PyTorch without a graph; a function that does not reach x has a zero gradient."""
+        xp = backend.xp
+        x = backend.asarray(draw((3, 4), dtype, 24), dtype)
+        y = backend.asarray(draw((3, 4), dtype, 25), dtype)
+
+        def f(a: Array, b: Array) -> Array:
+            return xp.sum(xp.sin(a * b) * a)
+
+        value, grad = backend.value_and_grad_first_order(f)(x, y)
+        expected_value, expected_grad = backend.value_and_grad(f)(x, y)
+        assert_close(backend, value, backend.to_numpy(expected_value), dtype)
+        assert_close(backend, grad, backend.to_numpy(expected_grad), dtype)
+        assert backend.to_numpy(grad).dtype == np.dtype(dtype)
+        if backend.name == "torch":
+            assert grad.grad_fn is None
+            assert not grad.requires_grad
+            assert value.grad_fn is None
+            assert not value.requires_grad
+        _, zero = backend.value_and_grad_first_order(lambda a, b: xp.sum(b * b))(x, y)
+        assert_close(backend, zero, np.zeros((3, 4)), dtype)
+        with pytest.raises(ValueError, match="0-d real array"):
+            backend.value_and_grad_first_order(lambda a: a * a)(x)
+        with pytest.raises(TypeError):
+            backend.value_and_grad_first_order(xp.sum)(
+                backend.asarray(np.ones(3, dtype=complex), COMPLEX[dtype])
+            )
+
     def test_jit_keeps_values(self, backend: Backend, dtype: DType) -> None:
         xp = backend.xp
         x = draw((5,), dtype, 23)

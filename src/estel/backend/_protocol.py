@@ -452,6 +452,34 @@ class Backend(Protocol):
         """
         ...
 
+    def value_and_grad_first_order(
+        self, fn: Callable[..., Array]
+    ) -> Callable[..., tuple[Array, Array]]:
+        """Value and gradient of a real scalar function that ends the computation (LF46).
+
+        For a loss whose gradient is not differentiated again, as in a synthesis: the
+        gradient is taken without building the graph of its own computation, which
+        lowers the peak memory with the gradient on PyTorch (``torch.autograd.grad``
+        without ``create_graph``, against the composable :meth:`value_and_grad`). On JAX,
+        where the gradient is a value and not a graph, it is :meth:`value_and_grad`.
+
+        Shapes:
+            As :meth:`value_and_grad`.
+        Dtypes:
+            As :meth:`value_and_grad`.
+        Values:
+            Those of :meth:`value_and_grad`, value and gradient: the same reverse-mode
+            derivative; the conformance suite checks them against each other. A ``fn`` that
+            does not depend on ``x`` has a zero gradient.
+        Gradients:
+            None beyond the first order: on PyTorch the value and the gradient carry no graph
+            (``grad_fn`` is ``None``), so derivatives through ``g`` are not available; use
+            :meth:`value_and_grad` for implicit differentiation and the second order.
+        Edge cases:
+            As :meth:`value_and_grad`.
+        """
+        ...
+
     def vjp(
         self, fn: Callable[..., Array], *primals: Array
     ) -> tuple[Array, Callable[[Array], Primals]]:
