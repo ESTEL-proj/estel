@@ -276,10 +276,8 @@ class Data:
 
         Data objects are never updated in place.
 
-        For a ``DataTensorProd``, the new array must hold no NaN: tensor products have no
-        missing values in ESTEL 1.0.0 (LF8), and their constructor, which refuses a NaN, is the
-        only place where values are looked at; a NaN given here makes every statistic NaN
-        (maths.md OP-80).
+        The constructor is the only place where values are looked at: a NaN given here outside
+        the mask makes every statistic NaN (maths.md OP-80).
 
         Parameters
         ----------

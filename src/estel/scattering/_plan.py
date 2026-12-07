@@ -888,9 +888,19 @@ class STPlanTensorProd(STPlan):
         (``statistics._grid.orientations_at_tensor_prod``)."""
         return orientations_at_tensor_prod(scale, self.J, self.L)
 
+    @property
+    def mask(self) -> NDArray[np.bool_] | None:
+        """The missing values of the 2D block (True = missing), read-only, or ``None`` (LF8,
+        the first case: one map, constant along the 1D blocks)."""
+        return self.wavelets.mask
+
     def _check_data(self, data: Data, filters: STFilters) -> None:
         if not isinstance(filters, STFiltersTensorProd):
             raise TypeError(_OTHER_OPERATORS)
+        if data.mask is None or self.mask is None:
+            same_mask = data.mask is None and self.mask is None
+        else:
+            same_mask = bool(np.array_equal(data.mask, self.mask))
         # A DataTensorProd (isinstance), whose blocks L2 reads without importing its class
         # (reference, §2.4).
         if not (
@@ -898,14 +908,15 @@ class STPlanTensorProd(STPlan):
             and tuple(cast(Any, data).blocks) == self.block_geometries
             and tuple(data.shape[2:]) == self.spatial_shape
             and data.pbc == self.pbc
+            and same_mask
         ):
             names = ", ".join(g.__name__ for g in self.block_geometries)
             raise ValueError(
                 f"the data ({type(data).__name__}, spatial shape {tuple(data.shape[2:])}, "
                 f"pbc={data.pbc}) differ from those the plan was built for (DataTensorProd with "
                 f"the blocks [{names}], spatial shape {self.spatial_shape}, "
-                f"pbc={list(self.pbc)}). The plan is static: build a new STOperatorTensorProd "
-                "for these data."
+                f"pbc={list(self.pbc)}, and the same mask of missing values). The plan is "
+                "static: build a new STOperatorTensorProd for these data."
             )
 
     def _build_filters(
@@ -951,7 +962,8 @@ class STPlanTensorProd(STPlan):
             "n_channels": self.n_channels,
             "standardize": self.standardize,
         }
-        return content, {}
+        arrays = {} if self.mask is None else {"mask": np.asarray(self.mask)}
+        return content, arrays
 
 
 def build_statistics_plan_tensor_prod(

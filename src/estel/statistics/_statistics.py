@@ -1004,14 +1004,18 @@ def _blocks_content_tensor_prod(blocks: BlocksTensorProd) -> dict[str, Any]:
     }
 
 
-def _plan_tensor_prod(spec: dict[str, Any], cross_matrix: NDArray[np.bool_]) -> STPlanTensorProd:
+def _plan_tensor_prod(
+    spec: dict[str, Any], cross_matrix: NDArray[np.bool_], mask: NDArray[np.bool_] | None = None
+) -> STPlanTensorProd:
     """The plan of a tensor product rebuilt from the parameters of a file: the data example
-    takes the signature of ``DataTensorProd`` (blocks, no mask, one ``pbc`` per block)."""
+    takes the signature of ``DataTensorProd`` (blocks, the mask of the 2D block when values
+    are missing, one ``pbc`` per block)."""
     cls = geometry_class(spec["geometry"])
     blocks = [geometry_class(name) for name in spec["blocks"]]
     example = cast(Any, cls)(
         np.zeros((1, spec["n_channels"], *spec["spatial_shape"])),
         blocks,
+        mask=mask,
         pbc=[bool(flag) for flag in spec["pbc"]],
     )
     with warnings.catch_warnings():
@@ -1078,7 +1082,11 @@ def _from_payload(
     cls = geometry_class(spec["geometry"])
     plan: Any
     if "blocks" in spec:
-        plan = _plan_tensor_prod(spec, arrays["plan__cross_matrix"].astype(bool))
+        plan = _plan_tensor_prod(
+            spec,
+            arrays["plan__cross_matrix"].astype(bool),
+            arrays["plan__mask"].astype(bool) if "plan__mask" in arrays else None,
+        )
     else:
         prefix = "plan__"
         example = cls._example_from_content(

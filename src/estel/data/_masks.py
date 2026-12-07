@@ -148,6 +148,8 @@ def build_mask_maps_cartesian(
     kernel_size: int,
     threshold: float,
     pbc: bool,
+    *,
+    n_levels: int | None = None,
 ) -> MaskMaps:
     """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK, M-MASK), on
     Cartesian data: :func:`build_mask_maps_with` with the box footprint of the wavelets and the
@@ -159,6 +161,9 @@ def build_mask_maps_cartesian(
     levels 0 … ``max(scale_levels)``; ``s`` the smoothing kernel of the geometry, summing to 1;
     ``kernel_size`` the wavelet support K; ``threshold`` the τ of the geometry
     (``Data2D._nan_threshold``, ``Data1D._nan_threshold``); ``pbc`` the padding mode.
+    ``n_levels``, when above ``max(scale_levels) + 1``, extends the maps of the field alone
+    (layer 0) to the levels up to ``n_levels - 1``: the level of the low-pass filter of a block
+    of a tensor product (M-LP), one more thresholded step of M-DOWN-MASK.
     """
     s = np.asarray(s, dtype=np.float64)
     if not np.isclose(s.sum(), 1.0):
@@ -175,6 +180,7 @@ def build_mask_maps_cartesian(
         decimate=lambda d, values: downsample_step_cartesian(values, s, pbc),
         threshold=threshold,
         pbc=pbc,
+        n_levels=n_levels,
     )
 
 
@@ -185,6 +191,8 @@ def build_mask_maps_with(
     decimate: Callable[[int, RealMap], RealMap],
     threshold: float,
     pbc: bool,
+    *,
+    n_levels: int | None = None,
 ) -> MaskMaps:
     """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK, M-MASK,
     M-MASK-HEALPIX), each map on the pixels of its level, for any geometry.
@@ -195,7 +203,8 @@ def build_mask_maps_with(
     from level ``d`` to ``d + 1`` (M-DOWN, M-DOWN-HEALPIX), applied to the 0/1 invalid map, after
     its own thresholding, as STL does. ``pbc`` goes to :attr:`MaskMaps.pbc`. The maps are
     computed level by level, every convolution of a level together, so that a geometry whose
-    tables are large needs those of one level at a time.
+    tables are large needs those of one level at a time. ``n_levels`` extends the maps of the
+    field (layer 0) beyond the levels of the scales, as :func:`build_mask_maps_cartesian` says.
     """
     m0 = np.asarray(mask, dtype=bool)
     scale_levels = tuple(int(d) for d in scale_levels)
@@ -206,13 +215,16 @@ def build_mask_maps_with(
             "the scale_levels of the wavelet plan, the level of each scale: (0, 1, …, J-1) for "
             "J scales in 1.0.0."
         )
-    n_levels = max(scale_levels) + 1
+    n_scale_levels = max(scale_levels) + 1
+    n_field_levels = max(n_scale_levels, 0 if n_levels is None else int(n_levels))
 
     # Layer 0: the field downsampled from level 0, the invalid pixels of level d - 1 feeding
-    # level d (STL downsamples the thresholded mask, not the fraction).
+    # level d (STL downsamples the thresholded mask, not the fraction); down to the level of
+    # the low-pass filter when asked (``n_levels``), the step to it thresholded likewise.
     smooth = [(m0, np.ones(m0.shape))]
-    for d in range(1, n_levels):
+    for d in range(1, n_field_levels):
         smooth.append(_threshold(decimate(d - 1, _as_real(smooth[-1][0])), threshold))
+    n_levels = n_scale_levels
 
     layer1: dict[int, BoolMap] = {}
     wav: dict[tuple[int, int], tuple[BoolMap, RealMap]] = {}
@@ -249,8 +261,8 @@ def build_mask_maps_with(
     return MaskMaps(
         pbc=pbc,
         full_res=m0,
-        smooth_invalid={d: smooth[d][0] for d in range(1, n_levels)},
-        smooth_reweight={d: smooth[d][1] for d in range(1, n_levels)},
+        smooth_invalid={d: smooth[d][0] for d in range(1, n_field_levels)},
+        smooth_reweight={d: smooth[d][1] for d in range(1, n_field_levels)},
         wav_invalid={key: value[0] for key, value in wav.items()},
         wav_reweight={key: value[1] for key, value in wav.items()},
         layer1=layer1,

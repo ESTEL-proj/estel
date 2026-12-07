@@ -444,13 +444,25 @@ def test_the_shape_is_checked() -> None:
 
 
 @pytest.mark.maths("M-DATA-TENSORPROD")
-def test_missing_values_raise_and_name_lf8() -> None:
-    """Data with a NaN, or given a mask, raise at construction (OP-41)."""
+def test_missing_values_are_those_of_the_2d_block() -> None:
+    """NaN at the same pixels of the 2D block at every index of the 1D block, or a 2D mask,
+    are the mask of the 2D block (LF8, the first case); NaN that vary along the 1D block raise
+    (OP-41); the mask is static metadata of the pytree."""
     values = _valid_array()
-    values[0, 0, 0] = np.nan
-    with pytest.raises(NotImplementedError, match=r"1 NaN.*LF8.*Replace the NaN"):
+    values[0, 0, :] = np.nan
+    data = DataTensorProd(values, [Data2D, Data1D], pbc=[True, True])
+    expected = np.zeros((16, 16), dtype=bool)
+    expected[0, 0] = True
+    np.testing.assert_array_equal(data.mask, expected)
+    assert data._masked_block == 0
+    given = DataTensorProd(_valid_array(), [Data2D, Data1D], expected, pbc=[True, True])
+    np.testing.assert_array_equal(given.mask, expected)
+    assert given._tree_flatten()[1][2] is not None
+    assert "missing=1" in repr(given)
+    values[0, 0, 1] = 0.0
+    with pytest.raises(NotImplementedError, match=r"vary along the 1D block.*LF8"):
         DataTensorProd(values, [Data2D, Data1D], pbc=[True, True])
-    with pytest.raises(NotImplementedError, match=r"LF8.*Pass mask=None"):
+    with pytest.raises(ValueError, match=r"mask has shape \(16, 16, 8\).*2D block \(block 0\)"):
         DataTensorProd(
             _valid_array(), [Data2D, Data1D], np.zeros((16, 16, 8), bool), pbc=[True, True]
         )

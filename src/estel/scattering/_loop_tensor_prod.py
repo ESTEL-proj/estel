@@ -91,9 +91,13 @@ def values_tensor_prod(
     n_spatial = len(plan.spatial_shape)
     axes = tuple(range(-n_spatial, 0))
 
-    # Tensor products have no missing values and no border on the field: every pixel.
+    # The field, finite everywhere: missing pixels are 0, never read (OP-27); no border on the
+    # field, so mean and var run over every pixel, the valid ones with a mask (M-MEAN).
+    x = data.array
+    if filters.valid is not None:
+        x = xp.where(filters.valid, x, xp.zeros_like(x))
     x, sums, mean_pre_std, std_pre_std = field_moments(
-        data.array, None, loop.moments_denominator, axes, plan.standardize
+        x, filters.moments, loop.moments_denominator, axes, plan.standardize
     )
     moments = _divide_level(backend, sums, _loop._global_sum)
 
@@ -106,15 +110,27 @@ def values_tensor_prod(
     moduli: dict[ScaleTensorProd, Any] = {}
     for scale, w in maps:
         info = scales[scale]
+        block_weights = filters.first_layer.get(scale)
         if info.centred:  # X - ⟨X⟩ over every pixel of X (M-LP, OP-42), complex like the others
-            # A mean of the loop: its sum goes through the hook of distributed runs too.
-            mean = _loop._global_sum(xp.sum(w, axis=axes)) / info.denominator
+            # A mean of the loop: its sum goes through the hook of distributed runs too; over
+            # the valid pixels with a mask (M-MEAN).
+            summed = _windowed(xp, w, block_weights) if block_weights is not None else w
+            mean = _loop._global_sum(xp.sum(summed, axis=axes)) / info.denominator
             centred = w - xp.reshape(mean, (*tuple(mean.shape), *(1,) * len(axes)))
             w = xp.astype(centred, xp.result_type(centred, xp.complex64))
         u = modulus(w)
         window = None if info.window is None else tuple(slice(a, b) for a, b in info.window)
         floats = _first_layer_means(
-            backend, w, u, window, info.denominator, plan.pairs, loop.pairs, info.orientations, axes
+            backend,
+            w,
+            u,
+            window,
+            info.denominator,
+            plan.pairs,
+            loop.pairs,
+            info.orientations,
+            axes,
+            block_weights,
         )
         s12 = {name: [*s12[name], floats[name]] for name in s12}
         if not any(j == n for j, n in zip(scale, plan.J, strict=True)):
@@ -197,21 +213,41 @@ def _first_layer_means(
     pairs: tuple[tuple[int, int], ...],
     orientations: tuple[int, ...],
     axes: tuple[int, ...],
+    block_weights: tuple[Any, ...] | None = None,
 ) -> dict[str, Any]:
     """The divided S1 and S2 means of one scale of a tensor product, as the floats of their
     segments (``_loop.first_layer_sums``, one ``_loop._global_sum``, then
     ``_loop.first_layer_floats``). ``w`` and ``u`` are W_j x and its modulus, ``(Nb,
     *orientations reversed, Nc, *spatial)``, one orientation axis per block in reverse block
-    order (``orientations`` in C order); ``weights`` the window of the means."""
+    order (``orientations`` in C order); ``weights`` the window of the means, a rectangle or
+    every pixel. With missing values, ``block_weights`` holds instead the 0/1 weights of the
+    means along each block (``STFiltersTensorProd.first_layer``): the maps are set to zero
+    outside their window, block by block, and summed over every pixel. As the weights are 0 or
+    1, the sums of the products of windowed maps are those of the products with the weights,
+    bit for bit; only the modulus is windowed when no cross term reads W_j x itself."""
     n_o = math.prod(orientations)
     spatial = tuple(int(n) for n in w.shape[len(w.shape) - len(axes) :])
     shape = (int(w.shape[0]), n_o, channels.n_channels, *spatial)
     xp = backend.xp
+    if block_weights is not None:
+        u = _windowed(xp, u, block_weights)
+        if channels.cross:
+            w = _windowed(xp, w, block_weights)
     pending = first_layer_sums(
         xp.reshape(w, shape), xp.reshape(u, shape), weights, denominator, channels, axes
     )
     divided = _divide_level(backend, pending, _loop._global_sum)
     return first_layer_floats(backend, divided, channels, pairs, orientations)
+
+
+def _windowed(xp: Any, x: Any, block_weights: tuple[Any, ...]) -> Any:
+    """``x`` set to zero outside its window, block by block: multiplied by the weights of each
+    block (of the shape of that block, broadcast along the others), those that are ``None``
+    skipped."""
+    for found in block_weights:
+        if found is not None:
+            x = x * found
+    return x
 
 
 # ---------------------------------------------------------------------- second layer
@@ -240,6 +276,7 @@ def _second_layer_grams(
     n_blocks = len(blocks)
     loop = plan.loop
     n_rows = math.prod(plan.L) * plan.n_channels
+    masked = plan.wavelets.mask_block
 
     def as_arm(u: Any) -> Any:
         # (Nb, L_{B-1}, …, L_0, Nc, *spatial) -> (Nb, 1, L·Nc, *spatial): one arm.
@@ -264,19 +301,34 @@ def _second_layer_grams(
         tails = sorted({tail[1:] for tail in groups})
         out: list[tuple[ScaleTensorProd, Any, Any]] = []
         chains: dict[ScaleTensorProd, Any] = {}
+        # The arms of a chain, along the axis 1 + a: for each j2_a = 0, 1, … in turn, the
+        # ``n_head`` arms whose scales in the earlier blocks are ≤ prefix (M-S-TENSORPROD).
+        n_head = math.prod(p + 1 for p in prefix)
         for j in range(block.J):
             filtered: dict[ScaleTensorProd, Any] = {}
             for tail in tails:
                 level = level_of(prefix, a, j, tail)
                 previous = chains.get(tail)
                 if previous is not None:
-                    previous, _ = _bring(
-                        wavelets,
-                        previous,
-                        level_of(prefix, a, j - 1, tail),
-                        a,
-                        block.scale_levels[j],
-                    )
+                    before = level_of(prefix, a, j - 1, tail)
+                    if a == masked:
+                        # Along the masked block, each arm has the maps of its own scale j2_a
+                        # (M-DOWN-MASK, the "wavelet" maps): the chain is brought piece by
+                        # piece, then put back together; the pieces are static.
+                        pieces = [
+                            _bring(
+                                wavelets,
+                                _slice_axis(previous, 1 + a, k * n_head, (k + 1) * n_head),
+                                before,
+                                a,
+                                block.scale_levels[j],
+                                history=(k,),
+                            )[0]
+                            for k in range(j)
+                        ]
+                        previous = xp.concat(pieces, axis=1 + a)
+                    else:
+                        previous, _ = _bring(wavelets, previous, before, a, block.scale_levels[j])
                 new = groups[(j, *tail)]
                 stacked = new if previous is None else xp.concat([previous, new], axis=1 + a)
                 chains = {**chains, tail: stacked}
@@ -326,13 +378,25 @@ def _leaf(
 
 
 def _bring(
-    wavelets: WaveletOperatorTensorProd, x: Any, level: ScaleTensorProd, a: int, target: int
+    wavelets: WaveletOperatorTensorProd,
+    x: Any,
+    level: ScaleTensorProd,
+    a: int,
+    target: int,
+    history: tuple[int, ...] = (),
 ) -> tuple[Any, ScaleTensorProd]:
-    """``x`` at ``level``, downsampled along block a until d_a = ``target``."""
+    """``x`` at ``level``, downsampled along block a until d_a = ``target``; ``history`` holds
+    the scales of the convolutions applied to ``x`` along block a, for the maps of the masked
+    block (``WaveletOperatorTensorProd.downsample``)."""
     while level[a] < target:
-        x = wavelets.downsample(x, level, block=a)
+        x = wavelets.downsample(x, level, block=a, history=history)
         level = _with(level, a, level[a] + 1)
     return x, level
+
+
+def _slice_axis(x: Any, axis: int, start: int, stop: int) -> Any:
+    """``x[..., start:stop, ...]`` along ``axis``."""
+    return x[(*(slice(None),) * axis, slice(start, stop))]
 
 
 def _with(level: ScaleTensorProd, a: int, d: int) -> ScaleTensorProd:

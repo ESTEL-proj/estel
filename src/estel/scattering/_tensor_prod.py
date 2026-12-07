@@ -46,7 +46,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..data._static import read_only
-from ..wavelets._operator import Box, window_box
+from ..wavelets._operator import Box, History, window_box
 from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
 
 ScaleTensorProd = tuple[int, ...]
@@ -65,12 +65,19 @@ class FirstLayerScale(NamedTuple):
     """L'_a per block, in block order: L_a, or 1 along a block at its low-pass scale."""
     window: Box | None
     """The rectangle of the means of S1 and S2, the bounds on each spatial axis; ``None`` for
-    every pixel."""
+    every pixel, or when the window is not a rectangle (data with missing values, whose window
+    is :attr:`block_weights`)."""
     denominator: float
     """Its number of pixels, the product of the per-block counts."""
     centred: bool
     """Whether j has the low-pass filter in every block: the field X there is centred,
-    X - ⟨X⟩, over all its pixels (maths.md M-LP, OP-42)."""
+    X - ⟨X⟩, over all its pixels (maths.md M-LP, OP-42); over its valid pixels with a mask."""
+    block_weights: tuple[NDArray[np.float64] | None, ...] | None = None
+    """With missing values, the 0/1 weights of the means along each block, read-only, of the
+    shape of that block at the level: the border crop times the valid pixels of the masked
+    block (M-MEAN, M-MASK), the crop alone for the others, ``None`` for a block where every pixel
+    enters; the window of the mean is their outer product, and the denominator the product of
+    their sums. ``None`` as a whole without missing values: the window is then :attr:`window`."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -86,9 +93,13 @@ class SecondLayerScale:
     channels of each arm."""
     arm_crops: tuple[NDArray[np.float64] | None, ...]
     """Per block, the crop of each arm along that block, ``(n_arms, *shape of the block at
-    j3_a)``, read-only; ``None`` for a block where every crop is the whole block (periodic)."""
+    j3_a)``, read-only; ``None`` for a block where every crop is the whole block (periodic).
+    Along the masked block, the crop times the valid pixels of the arm (its layer-2 mask,
+    M-MASK): the Gram product of two windowed maps then sums over the larger border and the
+    union of the two masks, the window of their covariance."""
     band_crops: tuple[NDArray[np.float64] | None, ...]
-    """Per block, the crop of the band map W_{j3} x along that block, or ``None``."""
+    """Per block, the crop of the band map W_{j3} x along that block, or ``None``; along the
+    masked block, times its valid pixels (its layer-1 mask)."""
     s3_rows: NDArray[np.int64]
     """The chunks of the segment of S3 at j3, in the order of the buffer, as rows of the
     S3 sums ``(arm, c1, c2)`` flattened: ``(arm · Nc + c1) · Nc + c2``."""
@@ -111,7 +122,11 @@ class LoopTensorProd:
     second_layer: tuple[SecondLayerScale, ...]
     """Every wavelet scale j3, in lexicographic order."""
     moments_denominator: float
-    """The number of pixels of the field, the denominator of mean and var (no border)."""
+    """The number of pixels of the field, the denominator of mean and var (no border): the
+    valid ones with a mask."""
+    moments_weights: NDArray[np.float64] | None = None
+    """With missing values, the 0/1 weights of mean and var along the masked block, of the
+    shape of that block, read-only (the valid pixels, M-MEAN); ``None`` otherwise."""
 
     def second(self, j3: ScaleTensorProd) -> SecondLayerScale:
         """The :class:`SecondLayerScale` of the wavelet scale ``j3``."""
@@ -154,6 +169,8 @@ def build_loop_tensor_prod(
     n_blocks, nc = len(blocks), n_channels
     J = plan.J  # noqa: N806 (maths.md notation)
     n_scales = tuple(b.J + int(b.has_lowpass) for b in blocks)
+    masked = plan.mask_block
+    empty: list[str] = []
 
     @functools.cache
     def crop(a: int, level: int, border: int) -> NDArray[np.float64]:
@@ -162,8 +179,23 @@ def build_loop_tensor_prod(
         return found
 
     @functools.cache
-    def count(a: int, level: int, border: int) -> float:
-        return float(crop(a, level, border).sum())
+    def weights(
+        a: int, level: int, border: int, histories: tuple[History, ...]
+    ) -> NDArray[np.float64]:
+        """The 0/1 weights of a mean along block a: its crop, times, along the masked block, the
+        valid pixels of the union of the masks of its operands (M-MASK, "Covariances")."""
+        found = crop(a, level, border)
+        if a == masked:
+            invalid = np.logical_or.reduce(
+                [np.asarray(plan.invalid(a, h, level), dtype=bool) for h in histories]
+            )
+            found = np.where(invalid, 0.0, found)
+            found.flags.writeable = False
+        return found
+
+    @functools.cache
+    def count(a: int, level: int, border: int, histories: tuple[History, ...]) -> float:
+        return float(weights(a, level, border, histories).sum())
 
     def border(a: int, history: tuple[int, ...], level: int) -> int:
         return blocks[a].border(history, level)
@@ -171,8 +203,24 @@ def build_loop_tensor_prod(
     def precedes(j: ScaleTensorProd, k: ScaleTensorProd) -> bool:
         return all(x <= y for x, y in zip(j, k, strict=True))
 
+    def denominator(name: str, counts: list[float]) -> float:
+        found = math.prod(counts)
+        if found == 0.0:
+            empty.append(name)
+        return found
+
     ordered_12 = tuple(sorted(pairs_12))
     ordered_34 = tuple(sorted(pairs_34))
+
+    # ---- mean and var: every pixel, the valid ones with a mask (no border)
+    moments_weights = None if masked is None else weights(masked, 0, 0, ((),))
+    moments_denominator = denominator(
+        "mean and var",
+        [
+            count(a, 0, 0, ((),)) if a == masked else float(math.prod(blocks[a].spatial_shape))
+            for a in range(n_blocks)
+        ],
+    )
 
     # ---- first layer
     first = []
@@ -183,18 +231,30 @@ def build_loop_tensor_prod(
             for b, j, lp in zip(blocks, scale, lowpass, strict=True)
         )
         widths = [0 if lowpass[a] else border(a, (scale[a],), level[a]) for a in range(n_blocks)]
-        crops = [crop(a, level[a], widths[a]) for a in range(n_blocks)]
+        # Along a block at its low-pass scale the map is the field, downsampled: its mask is
+        # that of the field at that level (M-LP with M-DOWN-MASK).
+        histories = [((),) if lowpass[a] else ((scale[a],),) for a in range(n_blocks)]
+        crops = [weights(a, level[a], widths[a], histories[a]) for a in range(n_blocks)]
         boxes = [window_box(c) for c in crops]
         box: Box = tuple(bound for b in boxes for bound in (b or ()))
         full = all(w == 0 for w in widths)
+        label = f"S1 and S2 (j={scale})"
         first.append(
             FirstLayerScale(
                 scale=scale,
                 level=level,
                 orientations=tuple(1 if lp else b.L for b, lp in zip(blocks, lowpass, strict=True)),
-                window=None if full else box,
-                denominator=math.prod(count(a, level[a], widths[a]) for a in range(n_blocks)),
+                window=None if full or masked is not None else box,
+                denominator=denominator(
+                    label,
+                    [count(a, level[a], widths[a], histories[a]) for a in range(n_blocks)],
+                ),
                 centred=all(lowpass),
+                block_weights=None
+                if masked is None
+                else tuple(
+                    None if window_box(c) == tuple((0, n) for n in c.shape) else c for c in crops
+                ),
             )
         )
 
@@ -215,37 +275,68 @@ def build_loop_tensor_prod(
         def band_border(a: int, level: ScaleTensorProd = level, j3: ScaleTensorProd = j3) -> int:
             return border(a, (j3[a],), level[a])
 
+        def arm_history(a: int, j2: int, j3: ScaleTensorProd = j3) -> History:
+            return (j2, j3[a])
+
+        def band_history(a: int, j3: ScaleTensorProd = j3) -> History:
+            return (j3[a],)
+
         arm_crops: list[NDArray[np.float64] | None] = []
         band_crops: list[NDArray[np.float64] | None] = []
         for a in range(n_blocks):
             widths = [arm_border(a, j2[a]) for j2 in arms]
-            if any(widths):
-                stacked = np.stack([crop(a, level[a], w) for w in widths])
+            if any(widths) or a == masked:
+                stacked = np.stack(
+                    [
+                        weights(a, level[a], w, (arm_history(a, j2[a]),))
+                        for w, j2 in zip(widths, arms, strict=True)
+                    ]
+                )
                 stacked.flags.writeable = False
                 arm_crops.append(stacked)
             else:
                 arm_crops.append(None)
-            band_crops.append(crop(a, level[a], band_border(a)) if band_border(a) else None)
+            band_crops.append(
+                weights(a, level[a], band_border(a), (band_history(a),))
+                if band_border(a) or a == masked
+                else None
+            )
 
         s3_rows, s3_den = [], []
         for c1, c2 in ordered_34:
             for j2 in heads:
                 s3_rows.append((position[j2] * nc + c1) * nc + c2)
                 s3_den.append(
-                    math.prod(
-                        count(a, level[a], max(arm_border(a, j2[a]), band_border(a)))
-                        for a in range(n_blocks)
+                    denominator(
+                        f"S3 (j2={j2}, j3={j3})",
+                        [
+                            count(
+                                a,
+                                level[a],
+                                max(arm_border(a, j2[a]), band_border(a)),
+                                (arm_history(a, j2[a]), band_history(a)),
+                            )
+                            for a in range(n_blocks)
+                        ],
                     )
                 )
+
+        def s4_count(
+            a: int, j1: ScaleTensorProd, j2: ScaleTensorProd, level: ScaleTensorProd = level
+        ) -> float:
+            histories = tuple(dict.fromkeys((arm_history(a, j1[a]), arm_history(a, j2[a]))))
+            border_max = max(arm_border(a, j1[a]), arm_border(a, j2[a]))
+            return count(a, level[a], border_max, histories)
+
         s4_rows, s4_den = [], []
         for c1, c2 in ordered_34:
             for j1 in heads:
                 for j2 in (j for j in heads if precedes(j1, j)):
                     s4_rows.append(((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2)
                     s4_den.append(
-                        math.prod(
-                            count(a, level[a], max(arm_border(a, j1[a]), arm_border(a, j2[a])))
-                            for a in range(n_blocks)
+                        denominator(
+                            f"S4 (j1={j1}, j2={j2}, j3={j3})",
+                            [s4_count(a, j1, j2) for a in range(n_blocks)],
                         )
                     )
         second.append(
@@ -261,9 +352,22 @@ def build_loop_tensor_prod(
                 s4_denominators=read_only(s4_den, np.float64),
             )
         )
+    if empty:
+        # A mean with no valid pixel (M-MEAN, OP-3): single-domain data leave it out of the
+        # buffer, NaN in the full grid; the compact layout of a tensor product has no empty
+        # chunk yet (LF8, the first case), so the plan refuses it, saying which means.
+        listed = "; ".join(dict.fromkeys(empty))
+        raise ValueError(
+            f"{len(dict.fromkeys(empty))} mean(s) have no pixel left after the missing values "
+            "and the border crops, so their coefficients cannot be computed (maths.md M-MEAN, "
+            f"OP-3): {listed}. On a tensor product every mean needs a valid pixel: use a smaller "
+            "J in the masked block or data with fewer missing values (the mask grows at each "
+            "layer, and, in a block that is not periodic, the border crop grows with depth)."
+        )
     return LoopTensorProd(
         first_layer=tuple(first),
         pairs=ordered_12,
         second_layer=tuple(second),
-        moments_denominator=float(math.prod(plan.spatial_shape)),
+        moments_denominator=moments_denominator,
+        moments_weights=moments_weights,
     )
