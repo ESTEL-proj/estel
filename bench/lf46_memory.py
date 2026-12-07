@@ -6,19 +6,23 @@ so that the peak is that of this run only.
 
 * ``first_order``: ``value_and_grad_first_order``, ``torch.autograd.grad`` without
   ``create_graph`` (the driver of this branch);
-* ``backward``: ``loss.backward()``, the driver before LF46;
+* ``backward``: ``loss.backward()``, equivalent to the driver before LF46 (which ran it on the
+  optimizer's iterate rather than on a detached copy: the same values and memory);
 * ``value_and_grad``: the composable primitive, ``torch.func.grad_and_value``, which the
   benchmark's gradient measures (T2.14).
 
 On the CPU the peak is the peak resident memory (``ru_maxrss``), and the memory of the run is
-the peak minus the resident memory just before it; on CUDA it is
-``torch.cuda.max_memory_allocated``, reset just before the run. For example::
+the peak minus the resident memory just before it; ``ru_maxrss`` is the high-water mark of the
+whole process, so the memory of a run smaller than the peak of the imports is underestimated. On
+CUDA the peak is ``torch.cuda.max_memory_allocated``, reset just before the run. For example::
 
     uv run python -m bench.lf46_memory --gradient first_order
     uv run python -m bench.lf46_memory --gradient value_and_grad --device cuda --size 512
 
-The first iteration includes the build of the operators; the time per iteration is that of the
-whole call divided by the iterations.
+The times are those of the whole call, the build of the operators included, divided by the
+iterations or by the evaluations of the loss. The run stops on L-BFGS's budget of evaluations,
+⌊5 x ``--iterations`` / 4⌋, or on its tolerances, so it can make fewer iterations than asked:
+read ``iterations`` and ``evaluations`` in the output.
 """
 
 from __future__ import annotations
@@ -76,13 +80,14 @@ def main() -> None:
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--size", type=int, default=256)
     parser.add_argument("--J", type=int, default=6)
-    parser.add_argument("--iterations", type=int, default=5)
+    parser.add_argument("--iterations", type=int, default=20)
     parser.add_argument("--dtype", choices=("float32", "float64"), default="float32")
     args = parser.parse_args()
 
     estel.set_default_dtype(args.dtype)
     estel.set_default_device(args.device)
-    # The name the driver calls (estel.backend.torch._optim) takes the gradient chosen.
+    # The name the driver calls (estel.backend.torch._optim) takes the gradient chosen; setattr,
+    # since mypy refuses an assignment to a name the module does not export.
     setattr(_optim, "value_and_grad_first_order", GRADIENTS[args.gradient])  # noqa: B010
     target = np.random.default_rng(0).standard_normal((args.size, args.size)).astype(args.dtype)
 
@@ -115,6 +120,7 @@ def main() -> None:
                 "peak_MB": round(peak / 2**20, 1),
                 "run_MB": round((peak - before) / 2**20, 1),
                 "s_per_iteration": round(elapsed / max(result.n_iter, 1), 3),
+                "s_per_evaluation": round(elapsed / max(result.n_evals, 1), 3),
                 "final_loss": float(result.losses[-1]),
                 "field_checksum": float(np.abs(field).sum()),
             }

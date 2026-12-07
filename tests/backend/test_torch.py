@@ -32,6 +32,14 @@ def test_satisfies_the_protocol() -> None:
     assert backend.name == "torch"
 
 
+def test_first_order_gradient_refuses_inference_mode() -> None:
+    """LF46: under inference_mode no graph is recorded; a zero gradient would end a synthesis
+    at its start as converged, so the primitive raises."""
+    x = torch.ones(3, dtype=torch.float64)
+    with torch.inference_mode(), pytest.raises(RuntimeError, match="inference_mode"):
+        TorchBackend().value_and_grad_first_order(lambda a: (a * a).sum())(x)
+
+
 @pytest.mark.parametrize("max_iter", [1, 2, 3, 7, 25])
 @pytest.mark.parametrize("seed", range(5))
 def test_lbfgs_is_one_torch_step(max_iter: int, seed: int, dtype: DType) -> None:

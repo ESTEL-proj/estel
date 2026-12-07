@@ -1,5 +1,5 @@
 """The L0 contract ``estel.backend._protocol`` documents every primitive of transfer document, Part
-II, §12.3.
+II, §12.3, and those the register's cards add (LF46).
 
 Task T1.1: every primitive has its contract (shapes, dtypes, values, gradients, edge cases),
 and value contracts cite IDs that ``docs/maths.md`` defines. The numerical conformance suite
@@ -19,7 +19,8 @@ from estel.backend._protocol import Backend
 
 REPO = Path(__file__).resolve().parents[2]
 
-# Transfer document, Part II, §12.3, in the order of its table; ``name`` identifies the backend.
+# Transfer document, Part II, §12.3, in the order of its table, plus the primitives the register's
+# cards add; ``name`` identifies the backend.
 PRIMITIVES = (
     "xp",
     "asarray",

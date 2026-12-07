@@ -472,11 +472,14 @@ class Backend(Protocol):
             derivative; the conformance suite checks them against each other. A ``fn`` that
             does not depend on ``x`` has a zero gradient.
         Gradients:
-            None beyond the first order: on PyTorch the value and the gradient carry no graph
-            (``grad_fn`` is ``None``), so derivatives through ``g`` are not available; use
-            :meth:`value_and_grad` for implicit differentiation and the second order.
+            None beyond the first order: callers do not differentiate ``g`` nor call it under
+            a function transform. On PyTorch the value and the gradient carry no graph
+            (``grad_fn`` is ``None``), and ``torch.func`` transforms raise; on JAX ``g`` is
+            differentiable, which is not guaranteed. Use :meth:`value_and_grad` for implicit
+            differentiation and the second order.
         Edge cases:
-            As :meth:`value_and_grad`.
+            As :meth:`value_and_grad`. On PyTorch, a call under ``torch.inference_mode``,
+            which records no graph, raises ``RuntimeError`` (``torch.no_grad`` is fine).
         """
         ...
 

@@ -10,7 +10,8 @@ search of the previous step accepted and already evaluated. The driver keeps the
 the current step, and the point the step before accepted, with their loss and gradient, and serves
 an evaluation, the opening one or the loss read at the end of a run, from them when its point
 has the values of one of them (``torch.equal``). The loss and its gradient are thus computed
-once per point, with the values a single ``step`` computes. The stopping rules are torch's own,
+once per point, with the values a single ``step`` computes, by ``value_and_grad_first_order``
+(LF46): no graph is kept once the gradient is taken. The stopping rules are torch's own,
 checked between iterations:
 
 * the largest gradient component at the current iterate is at most ``tolerance_grad``;
