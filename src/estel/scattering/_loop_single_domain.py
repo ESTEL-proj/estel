@@ -51,10 +51,17 @@ missing pixels before anything else, so that every intermediate array is finite,
 reads only the pixels its weights keep (M-MEAN, M-MASK, M-BORDER). The means the plan lists as
 empty (OP-3) are not computed: they are absent from the buffer, and NaN in the full-grid view,
 like the structural NaN (M-CHAN).
+
+**Level-wise gradients** (``_levelwise``; register card LF36, maths_step2.md M-GRAD): with the
+switch on, the Gram products of each scale j3 (``"level"``), or of each j3 and band orientation
+l3 (``"band"``), come out of a checkpointed block (``Backend.checkpoint``) whose inputs are the
+moduli of the arms at the level and the band map, kept by the loop anyway; the second-layer
+maps are recomputed in the backward pass, one scale at a time.
 """
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING, Any
 
 from ..backend import _registry
@@ -64,7 +71,7 @@ from ..data._moments import modulus
 from ..spectra._estimators import spectrum_floats_2d
 from ..statistics._layout import GatherSingleDomain, gather_single_domain
 from ..wavelets._operator import WaveletOperatorSingleDomain
-from . import _loop
+from . import _levelwise, _loop
 from ._filters import STFiltersSingleDomain, window_single_domain
 from ._loop import (
     GramRows,
@@ -213,28 +220,52 @@ def _second_layer(
     xp = backend.xp
     maps = plan.second_layer[j3]
     n_channels, L = plan.n_channels, plan.L  # noqa: N806
-    # The moduli of the scales j2 ≤ j3, stacked (real, 1/(2L) of the second layer), then one
-    # convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading.
-    arms = xp.stack([moduli[j2] for j2 in maps.arms], axis=1)
-    v = wavelets.apply(arms, j3)
-    band = w  # (Nb, L3, Nc, *spatial)
     windows = filters.second_layer[j3]
     with_s3 = any((j2, j3) in plan.s3 for j2 in maps.arms)
     with_s4 = any(key[2] == j3 for key in plan.s4)
-    n_batch, n_arms = int(v.shape[0]), len(maps.arms)
-    if windows is not None:
-        # Each map is zero outside its own window: a pair is then summed over the
-        # intersection of its two windows, STL's window for that pair.
-        of_arms = xp.stack([windows[i] for i in maps.arm_windows], axis=0)
-        v = v * of_arms[(slice(None), None, None, *([slice(None)] * plan.ndim))]
-        if with_s3 and maps.band_window is not None:
-            band = band * windows[maps.band_window]
-    cross, gram = gram_sums(
-        xp.reshape(v, (n_batch, L, n_arms, L * n_channels, *tuple(v.shape[5:]))),
-        band,
-        with_s3,
-        with_s4,
-    )
+    n_arms = len(maps.arms)
+
+    def products(*arrays: Any, orientation: int | None = None) -> tuple[Any, Any]:
+        # The Gram products of j3 from the moduli of its arms and the band map, pure: with
+        # ``orientation``, those of that band orientation l3 alone.
+        *of_arms, band = arrays
+        # The moduli of the scales j2 ≤ j3, stacked (real, 1/(2L) of the second layer), then
+        # one convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading.
+        v = wavelets.apply(xp.stack(of_arms, axis=1), j3)
+        if orientation is not None:
+            v = v[:, orientation : orientation + 1]
+            band = band[:, orientation : orientation + 1]
+        n_batch, n_band = int(v.shape[0]), int(v.shape[1])
+        if windows is not None:
+            # Each map is zero outside its own window: a pair is then summed over the
+            # intersection of its two windows, STL's window for that pair.
+            of_windows = xp.stack([windows[i] for i in maps.arm_windows], axis=0)
+            v = v * of_windows[(slice(None), None, None, *([slice(None)] * plan.ndim))]
+            if with_s3 and maps.band_window is not None:
+                band = band * windows[maps.band_window]
+        return gram_sums(
+            xp.reshape(v, (n_batch, n_band, n_arms, L * n_channels, *tuple(v.shape[5:]))),
+            band,  # (Nb, L3, Nc, *spatial)
+            with_s3,
+            with_s4,
+        )
+
+    inputs = (*(moduli[j2] for j2 in maps.arms), w)
+    if plan.levelwise_grad == _levelwise.OFF:
+        cross, gram = products(*inputs)
+    elif plan.levelwise_grad == "level":
+        # Level-wise gradients (``_levelwise``; register card LF36): the products of the level
+        # come out of a checkpointed block whose inputs the level keeps anyway; its
+        # second-layer maps are recomputed in the backward pass.
+        cross, gram = backend.checkpoint(products, *inputs)
+    else:
+        # One block per band orientation l3, the finer granularity of M-GRAD.
+        parts = [
+            backend.checkpoint(functools.partial(products, orientation=l3), *inputs)
+            for l3 in range(L)
+        ]
+        cross = None if parts[0][0] is None else xp.concat([p[0] for p in parts], axis=1)
+        gram = None if parts[0][1] is None else xp.concat([p[1] for p in parts], axis=1)
     rows = GramRows(
         s3_rows=gather_single_domain(plan).s3_rows[j3],
         s3_taken=None,
