@@ -37,14 +37,55 @@ Where it is implemented:
   equal to the default bit for bit, a lower floor, no warning without the option); the environment
   variable and its validation; a JVP through a prefix filtered at both strides.
 
-## State of the checks at the time of this note
+## State of the checks (updated in the final commit of 7 December 2026)
 
-- Done: the new test module passes on PyTorch and JAX in the full tier (45 tests), `ruff check`.
-- Running or not done when this note was written (see the next commit and its update of this note):
-  `make check` on this head; the error tables per band scale with the floor (periodic and
-  non-periodic 128 × 128, J = 5, L = 4); the 2D+1D+1D 32 × 32 × 32 × 16 timing with the floor
-  (most band scales fall under it at that size: only (0, 0, 0) can reach 256 points); the bench
-  against main with the options off; the independent review of the diff since 8428e69 and its fixes.
+- Done: the new test module passes on PyTorch and JAX in the full tier (45 tests); `ruff check`;
+  `make check` on b99e258 was green but for one naming rule (a test helper renamed
+  `_data_16_tensor_prod` in this commit: rerun `make check` to confirm, the fast tiers passed, 2084
+  tests on torch and 302 on jax); `make bench BENCH_CASE=planar-periodic` with the options off:
+  every family and the gradient differ by 0.0 from origin/main ce55072 (the default path unchanged).
+- Not done: the independent review of the diff since 8428e69 was launched (a fresh subagent with the
+  diff, the maintainer's decision, `docs/agents/review_rules.md` and the working rules) and had not
+  reported when the session reached its usage limit: launch it again and fix its findings.
+
+## Measurements with the floor (128 × 128, J = 5, L = 4, 16 realisations, float64, floor 256)
+
+Per band scale j3, medians over the coefficients of the normalised S3 and S4 (√(S2 S2)): the
+smallest window on Γ, the error of the strided mean, the scatter between realisations, their ratio.
+
+Non-periodic: strided j3 = 0 and 1 (3600 and 784 points); j3 = 2 (144 points), 3 (16) and 4 (1) on
+the full grid, with the warning.
+
+| Field | coefficient | j3 | points on Γ | error | scatter | error / scatter |
+| --- | --- | --- | --- | --- | --- | --- |
+| lognormal | S3 | 0 | 3600 | 0.00051 | 0.0029 | 0.18 |
+| lognormal | S3 | 1 | 784 | 0.0011 | 0.0067 | 0.17 |
+| lognormal | S4 | 0 | 3600 | 4.4e-05 | 0.00035 | 0.12 |
+| lognormal | S4 | 1 | 784 | 0.00012 | 0.00079 | 0.15 |
+| Gaussian | S3 | 0 | 3600 | 0.00035 | 0.0021 | 0.17 |
+| Gaussian | S3 | 1 | 784 | 0.00083 | 0.0047 | 0.17 |
+| Gaussian | S4 | 0 | 3600 | 3.1e-05 | 0.00026 | 0.12 |
+| Gaussian | S4 | 1 | 784 | 7.9e-05 | 0.00053 | 0.15 |
+
+Periodic: strided j3 = 0, 1 and 2 (4096, 1024 and 256 points); j3 = 3 (64) and 4 (16) on the full grid.
+
+| Field | coefficient | j3 | points on Γ | error | scatter | error / scatter |
+| --- | --- | --- | --- | --- | --- | --- |
+| lognormal | S3 | 0 / 1 / 2 | 4096 / 1024 / 256 | 0.00045 / 0.00085 / 0.0014 | 0.0026 / 0.0061 / 0.0097 | 0.18 / 0.14 / 0.15 |
+| lognormal | S4 | 0 / 1 / 2 | 4096 / 1024 / 256 | 3.8e-05 / 8.5e-05 / 0.00014 | 0.00034 / 0.00069 / 0.0012 | 0.11 / 0.12 / 0.12 |
+| Gaussian | S3 | 0 / 1 / 2 | 4096 / 1024 / 256 | 0.00027 / 0.00059 / 0.0011 | 0.0019 / 0.0043 / 0.0082 | 0.15 / 0.14 / 0.13 |
+| Gaussian | S4 | 0 / 1 / 2 | 4096 / 1024 / 256 | 2.7e-05 / 5.6e-05 / 9.0e-05 | 0.00024 / 0.00048 / 0.00073 | 0.11 / 0.12 / 0.12 |
+
+The unstrided band scales have an error of 0 (bit for bit the default). The ratio error / scatter is
+0.11 to 0.18 at every strided band scale, periodic or not, where the first table without the floor
+reached 0.27 on open borders: the floor removes the windows of a few pixels, as intended.
+
+2D+1D+1D 32 × 32 × 32 × 16, J = (2, 2, 1), L = (4, 2, 2), pbc False, float32, 4 CPU threads, median
+of 3, fresh processes: with the floor 256, 2.05 s forward, 3.85 s forward + gradient, peak 4.04 GiB
+(options off: 5.61 s, 25.2 s, 18.95 GiB; floor 1, every band scale strided: 2.04 s, 4.14 s, 4.03 GiB).
+At that size the floor leaves most band scales on the full grid (the warning lists them: every j3
+but those whose smallest window keeps 256 points on Γ), yet the time is that of the fully strided run:
+the finest band scales, the only costly ones, are the ones above the floor.
 
 ## To resume
 

@@ -115,7 +115,7 @@ STRIDED_CASES = [
     # The floor on a tensor product: (0, 0) strided, (0, 1) not, so the prefix (0,) is filtered
     # at both strides along block 0.
     pytest.param(
-        lambda: _data_tensor_prod_16(), {"J": [2, 2], "L": [2, 2]}, FLOOR, id="tensor-prod-floor"
+        lambda: _data_16_tensor_prod(), {"J": [2, 2], "L": [2, 2]}, FLOOR, id="tensor-prod-floor"
     ),
 ]
 
@@ -136,7 +136,7 @@ def _data_tensor_prod() -> DataTensorProd:
     return DataTensorProd(_field((1, 2, 8, 8, 4), 1), [Data2D, Data1D], pbc=[False, True])
 
 
-def _data_tensor_prod_16() -> DataTensorProd:
+def _data_16_tensor_prod() -> DataTensorProd:
     """16 x 16 x 8, periodic: with J = (2, 2), the floor of 256 points keeps j3 = (0, 0) strided
     (8 x 8 x 4) and leaves (0, 1), (1, 0) and (1, 1) on the full grid."""
     return DataTensorProd(_field((1, 1, 16, 16, 8), 2), [Data2D, Data1D], pbc=[True, True])
@@ -414,7 +414,7 @@ class TestFloor:
         assert without.strided_scales == ()
 
     def test_tensor_prod_strides_the_scales_above_the_floor_and_warns(self) -> None:
-        data = _data_tensor_prod_16()
+        data = _data_16_tensor_prod()
         with (
             _options.use(stride=2),
             pytest.warns(UserWarning, match=r"j3=\(0, 1\) \(128 points\)") as found,
@@ -541,7 +541,7 @@ class TestDifferentiation:
     def test_jvp_through_a_prefix_filtered_at_both_strides(self, backend: Backend) -> None:
         """The floor on a tensor product: the prefix (0,) is filtered at both strides along
         block 0, and the scales below the floor stay on the full grid."""
-        x, function = self._function(backend, _data_tensor_prod_16(), FLOOR, J=[2, 2], L=[2, 2])
+        x, function = self._function(backend, _data_16_tensor_prod(), FLOOR, J=[2, 2], L=[2, 2])
         v = backend.asarray(_field(tuple(x.shape), 1), "float64")
         _, tangent = backend.jvp(function, (x,), (v,))
         np.testing.assert_allclose(
