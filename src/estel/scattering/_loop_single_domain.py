@@ -214,10 +214,16 @@ def _second_layer(
     maps = plan.second_layer[j3]
     n_channels, L = plan.n_channels, plan.L  # noqa: N806
     # The moduli of the scales j2 ≤ j3, stacked (real, 1/(2L) of the second layer), then one
-    # convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading.
+    # convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading. With a stride
+    # (_options, M-STRIDE), at the positions of Γ only, and the band map subsampled to Γ.
+    stride = plan.options.stride
+    axes = tuple(range(-plan.ndim, 0))
     arms = xp.stack([moduli[j2] for j2 in maps.arms], axis=1)
-    v = wavelets.apply(arms, j3)
-    band = w  # (Nb, L3, Nc, *spatial)
+    if _loop._SUBSAMPLE_BY_SLICING:
+        v = _loop.subsample(wavelets.apply(arms, j3), axes, stride)
+    else:
+        v = wavelets.apply(arms, j3, stride=stride)
+    band = _loop.subsample(w, axes, stride)  # (Nb, L3, Nc, *Γ)
     windows = filters.second_layer[j3]
     with_s3 = any((j2, j3) in plan.s3 for j2 in maps.arms)
     with_s4 = any(key[2] == j3 for key in plan.s4)

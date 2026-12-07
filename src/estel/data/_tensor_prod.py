@@ -177,7 +177,9 @@ class DataTensorProd(Data):
     # these hooks (reference, §2.3, §2.4). Each acts on one block, named by ``block``, at the level
     # ``level`` of that block, and dispatches to the geometry of the block, along its axes.
 
-    def _conv(self, x: Any, tables: Any, level: int, *, block: int | None = None) -> Any:
+    def _conv(
+        self, x: Any, tables: Any, level: int, *, block: int | None = None, stride: int = 1
+    ) -> Any:
         """The block convolution ⋆_a of maths.md M-NOT-TENSORPROD, a = ``block``: the filtering of
         the geometry of block a (M-CONV, or its 1D form), with the padding of that block, along
         the axes of that block only; ``tables`` are the wavelet bank of block a, and ``level``
@@ -196,6 +198,7 @@ class DataTensorProd(Data):
             pbc=spec.pbc,
             backend=self.backend,
             owner=f"DataTensorProd._conv (block {block})",
+            stride=stride,
         )
 
     def _downsample(

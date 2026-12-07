@@ -114,7 +114,7 @@ class DataCartesian(Data):
         """Circular if ``pbc``, replicate otherwise (maths.md M-CONV, M-DOWN)."""
         return "circular" if pbc else "replicate"
 
-    def _conv(self, x: Any, tables: Any, level: int) -> Any:
+    def _conv(self, x: Any, tables: Any, level: int, *, stride: int = 1) -> Any:
         """Cartesian ``_conv``: pad by ⌊K/2⌋ on each side of every spatial axis, then correlate with
         each kernel (maths.md M-CONV, M-W1, OP-1). The ``tables`` are the kernel bank, and
         ``level`` does not matter: the Cartesian kernels are the same at every level (M-WAV-2D,
@@ -128,6 +128,7 @@ class DataCartesian(Data):
             pbc=cast(bool, self.pbc),  # Cartesian data: one boolean
             backend=self.backend,
             owner=f"{type(self).__name__}._conv",
+            stride=stride,
         )
 
     @classmethod
@@ -140,6 +141,7 @@ class DataCartesian(Data):
         pbc: bool,
         backend: str,
         owner: str,
+        stride: int = 1,
     ) -> Any:
         """The Cartesian filtering along ``axes`` of ``x``, contiguous and increasing, the
         ``cls.ndim`` axes of the geometry or of one block of a tensor product (transfer document,
@@ -150,6 +152,9 @@ class DataCartesian(Data):
         kernels stacked; on a complex array, four (reference, §3.1, rule 6; T3.5).
         The orientation axis, which the correlation inserts before ``axes[0]``, is read right after
         the batch axis, ``(Nb, L, Nc, ...)``, when the complex result is assembled: no further copy.
+        With ``stride`` 2 the correlation runs at stride 2 along ``axes`` (maths_step2.md
+        M-STRIDE): the result holds the even positions of the full result, to rounding, with
+        ⌈N/2⌉ pixels along each of ``axes``.
         """
         array_backend = _registry.backend_named(backend)
         xp = array_backend.xp
@@ -173,7 +178,7 @@ class DataCartesian(Data):
             x_re, x_im = xp.real(padded), xp.imag(padded)
 
             def correlate(a: Any, k: Any) -> Any:
-                return array_backend.conv_axes(a, k, axes)
+                return array_backend.conv_axes(a, k, axes, stride=stride)
 
             real = correlate(x_re, k_re) - correlate(x_im, k_im)
             imag = correlate(x_re, k_im) + correlate(x_im, k_re)
@@ -183,7 +188,7 @@ class DataCartesian(Data):
             return array_backend.real_pairs_to_complex(xp.stack([real, imag], axis=-1))
         # A real array: one real call with the real and imaginary kernels stacked, (2L, K...).
         both_k = xp.concat([xp.real(kernels), xp.imag(kernels)], axis=0)
-        y = array_backend.conv_axes(padded, both_k, axes)
+        y = array_backend.conv_axes(padded, both_k, axes, stride=stride)
         # (Nb, Nc, ..., 2L, *block, ...) -> (Nb, Nc, ..., 2, L, *block, ...) -> (Nb, L, Nc, ...,
         # *block, ..., 2): the real and imaginary parts become the pairs, with no copy before them.
         shape = tuple(int(n) for n in y.shape)

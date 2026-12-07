@@ -240,6 +240,14 @@ def _second_layer_grams(
     n_blocks = len(blocks)
     loop = plan.loop
     n_rows = math.prod(plan.L) * plan.n_channels
+    stride = plan.options.stride  # the second layer on Γ along every block (M-STRIDE)
+    n_spatial = len(plan.spatial_shape)
+
+    def convolve(x: Any, j: int, a: int, level: ScaleTensorProd) -> Any:
+        if _loop._SUBSAMPLE_BY_SLICING:
+            axes = tuple(i - 2 - n_spatial for i in plan.wavelets.axes[a])  # from the end
+            return _loop.subsample(wavelets.convolve(x, j, block=a, level=level), axes, stride)
+        return wavelets.convolve(x, j, block=a, level=level, stride=stride)
 
     def as_arm(u: Any) -> Any:
         # (Nb, L_{B-1}, …, L_0, Nc, *spatial) -> (Nb, 1, L·Nc, *spatial): one arm.
@@ -280,7 +288,7 @@ def _second_layer_grams(
                 new = groups[(j, *tail)]
                 stacked = new if previous is None else xp.concat([previous, new], axis=1 + a)
                 chains = {**chains, tail: stacked}
-                filtered = {**filtered, tail: wavelets.convolve(stacked, j, block=a, level=level)}
+                filtered = {**filtered, tail: convolve(stacked, j, a, level)}
             out.extend(stage(a + 1, (*prefix, j), filtered))
         return out
 
@@ -304,8 +312,10 @@ def _leaf(
     n_spatial = len(plan.spatial_shape)
     spatial = tuple(int(n) for n in stack.shape[len(stack.shape) - n_spatial :])
     n_batch, n_arms = int(stack.shape[0]), len(info.arms)
-    # (Nb, L3_{B-1}, …, L3_0, n_arms, L·Nc, *spatial) -> (Nb, L3, n_arms, L·Nc, *spatial)
+    # (Nb, L3_{B-1}, …, L3_0, n_arms, L·Nc, *spatial) -> (Nb, L3, n_arms, L·Nc, *spatial); the
+    # spatial shape is that of Γ with a strided second layer, and the band map is brought to Γ.
     v = xp.reshape(stack, (n_batch, -1, n_arms, int(stack.shape[1 + n_blocks + 1]), *spatial))
+    band = _loop.subsample(band, tuple(range(-n_spatial, 0)), plan.options.stride)
     w = xp.reshape(band, (n_batch, -1, plan.n_channels, *spatial))
     first = 0
     for a, axes_a in enumerate(plan.wavelets.axes):

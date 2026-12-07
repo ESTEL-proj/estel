@@ -997,9 +997,11 @@ class WaveletOperatorSingleDomain(WaveletOperator):
 
     # ------------------------------------------------------------------ pure functions
 
-    def apply(self, x: Any, j: int) -> Any:
+    def apply(self, x: Any, j: int, *, stride: int = 1) -> Any:
         """ψ_j ⋆ x, the convolution at scale ``j``, on a map at the level of that scale, read
-        from the plan (``scale_levels``; maths.md M-W1): complex, L orientations.
+        from the plan (``scale_levels``; maths.md M-W1): complex, L orientations; with
+        ``stride`` 2, evaluated at the even positions of every spatial axis only (maths_step2.md
+        M-STRIDE, the second layer of ``scattering._options``), ⌈N/2⌉ pixels per axis.
 
         ``x`` is an array of the data's backend, ``(Nb, Nc, *O, *spatial)`` with the spatial
         shape of the level of scale ``j`` and any axes ``O`` in between (the orientations of a first
@@ -1019,8 +1021,9 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         lead, spatial = self._split(x, level, "apply")
         xp = _registry.backend_named(self._data.backend).xp
         flat = xp.reshape(x, (lead[0], -1, *spatial))
-        out = self._data._conv(flat, filters._conv_tables(level), level)
-        return xp.reshape(out, (lead[0], plan.L, *lead[1:], *spatial))
+        out = self._data._conv(flat, filters._conv_tables(level), level, stride=stride)
+        found = tuple(int(n) for n in out.shape[len(out.shape) - len(spatial) :])
+        return xp.reshape(out, (lead[0], plan.L, *lead[1:], *found))
 
     def downsample(self, x: Any, level: int, history: History = ()) -> Any:
         """One normalised downsampling step of ``x``, from ``level`` to ``level + 1``, with the

@@ -41,6 +41,7 @@ from ..spectra._estimators import spectrum_only_2d
 from ..statistics._arrays import dtype_name
 from ..statistics._normalization import _NormReference
 from ..statistics._statistics import STStatistics
+from . import _options
 from ._filters import STFilters
 from ._plan import (
     STPlan,
@@ -147,6 +148,7 @@ class STOperator:
             Jmin=Jmin,
             spectrum_method=spectrum_method,
             stacklevel=2,  # OP-3 and OP-13 at the line that builds the operator
+            options=_options.current(),  # the prototype options of the second layer, if any
         )
         plan.wavelets.bank()  # validates L for the geometry (M-WAV-1D)
         self._setup(plan, data.backend, default_dtype(), default_device(), engine, None, tables)
@@ -379,6 +381,7 @@ class STOperatorTensorProd(STOperator):
             cross_matrix=_as_numpy(cross_matrix),
             standardize=standardize,
             stacklevel=2,  # OP-34 and OP-13 at the line that builds the operator
+            options=_options.current(),  # the prototype options of the second layer, if any
         )
         for block in plan.wavelets.blocks:
             block.bank()  # validates L for the geometry of the block (M-WAV-1D)

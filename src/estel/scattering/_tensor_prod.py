@@ -48,6 +48,8 @@ from numpy.typing import NDArray
 from ..data._static import read_only
 from ..wavelets._operator import Box, window_box
 from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
+from ._options import DEFAULT as DEFAULT_OPTIONS
+from ._options import SecondLayerOptions, subsample_slices
 
 ScaleTensorProd = tuple[int, ...]
 """A multi-index scale j = (j₀, …, j_{B-1}) (maths.md M-NOT-TENSORPROD)."""
@@ -86,7 +88,9 @@ class SecondLayerScale:
     channels of each arm."""
     arm_crops: tuple[NDArray[np.float64] | None, ...]
     """Per block, the crop of each arm along that block, ``(n_arms, *shape of the block at
-    j3_a)``, read-only; ``None`` for a block where every crop is the whole block (periodic)."""
+    j3_a)``, read-only; ``None`` for a block where every crop is the whole block (periodic).
+    With a strided second layer (``_options``, M-STRIDE), the shape of Γ along the block, one
+    pixel in two, as for :attr:`band_crops` and the denominators."""
     band_crops: tuple[NDArray[np.float64] | None, ...]
     """Per block, the crop of the band map W_{j3} x along that block, or ``None``."""
     s3_rows: NDArray[np.int64]
@@ -138,6 +142,7 @@ def build_loop_tensor_prod(
     pairs_12: tuple[tuple[int, int], ...],
     pairs_34: tuple[tuple[int, int], ...],
     n_channels: int,
+    options: SecondLayerOptions = DEFAULT_OPTIONS,
 ) -> LoopTensorProd:
     """The :class:`LoopTensorProd` of the wavelet operator ``wavelets``, bound to the data
     (the blocks and their low-pass flags in its plan), with the channel pairs of S1 and S2 and
@@ -145,6 +150,12 @@ def build_loop_tensor_prod(
     (``_plan.build_statistics_plan_tensor_prod``). A border too large for a block warns, from
     the crops of the blocks (``WaveletOperatorTensorProd.block_crop``, OP-13); the caller gives
     that warning once.
+
+    ``options``, the prototype options of the second layer (``_options``): with a stride, the
+    crops of the second layer and its denominators are those of Γ along every block, one pixel
+    in two (M-STRIDE); with the S4 diagonal dropped, the chunks with j1 = j2 = j3 as
+    multi-indices are left out of the S4 rows (M-STRICT, the diagonal only), so that a wavelet
+    scale with no S4 chunk computes no S4 Gram product.
 
     The chunks of a segment follow the order of the compact layout of T3.6
     (``layout_tensor_prod``): the channel pairs, then the scales, in lexicographic order. The
@@ -156,14 +167,18 @@ def build_loop_tensor_prod(
     n_scales = tuple(b.J + int(b.has_lowpass) for b in blocks)
 
     @functools.cache
-    def crop(a: int, level: int, border: int) -> NDArray[np.float64]:
+    def crop(a: int, level: int, border: int, stride: int = 1) -> NDArray[np.float64]:
         found = np.asarray(wavelets.block_crop(a, level, border), dtype=np.float64)
+        if stride != 1:  # the second layer on Γ (M-STRIDE)
+            found = np.ascontiguousarray(found[subsample_slices(found.ndim, stride)])
         found.flags.writeable = False
         return found
 
     @functools.cache
-    def count(a: int, level: int, border: int) -> float:
-        return float(crop(a, level, border).sum())
+    def count(a: int, level: int, border: int, stride: int = 1) -> float:
+        return float(crop(a, level, border, stride).sum())
+
+    stride = options.stride
 
     def border(a: int, history: tuple[int, ...], level: int) -> int:
         return blocks[a].border(history, level)
@@ -220,12 +235,12 @@ def build_loop_tensor_prod(
         for a in range(n_blocks):
             widths = [arm_border(a, j2[a]) for j2 in arms]
             if any(widths):
-                stacked = np.stack([crop(a, level[a], w) for w in widths])
+                stacked = np.stack([crop(a, level[a], w, stride) for w in widths])
                 stacked.flags.writeable = False
                 arm_crops.append(stacked)
             else:
                 arm_crops.append(None)
-            band_crops.append(crop(a, level[a], band_border(a)) if band_border(a) else None)
+            band_crops.append(crop(a, level[a], band_border(a), stride) if band_border(a) else None)
 
         s3_rows, s3_den = [], []
         for c1, c2 in ordered_34:
@@ -233,7 +248,7 @@ def build_loop_tensor_prod(
                 s3_rows.append((position[j2] * nc + c1) * nc + c2)
                 s3_den.append(
                     math.prod(
-                        count(a, level[a], max(arm_border(a, j2[a]), band_border(a)))
+                        count(a, level[a], max(arm_border(a, j2[a]), band_border(a)), stride)
                         for a in range(n_blocks)
                     )
                 )
@@ -241,10 +256,17 @@ def build_loop_tensor_prod(
         for c1, c2 in ordered_34:
             for j1 in heads:
                 for j2 in (j for j in heads if precedes(j1, j)):
+                    if options.drop_s4_diagonal and j1 == j2 == j3:
+                        continue
                     s4_rows.append(((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2)
                     s4_den.append(
                         math.prod(
-                            count(a, level[a], max(arm_border(a, j1[a]), arm_border(a, j2[a])))
+                            count(
+                                a,
+                                level[a],
+                                max(arm_border(a, j1[a]), arm_border(a, j2[a])),
+                                stride,
+                            )
                             for a in range(n_blocks)
                         )
                     )

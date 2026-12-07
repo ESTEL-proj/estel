@@ -531,6 +531,9 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
 
     # S4: the diagonal kind (c1 = c2, j1 = j2), real where l1 = l2 in every block, and the rest.
     rows_4 = _product_rows_tensor_prod(pairs.ordered, plan.s4)
+    if plan.options.drop_s4_diagonal:  # the chunks j1 = j2 = j3 as multi-indices (_options)
+        j_all = rows_4[:, 2:].reshape(-1, 3, n_blocks)
+        rows_4 = rows_4[~((j_all[:, 0] == j_all[:, 1]) & (j_all[:, 1] == j_all[:, 2])).all(axis=1)]
     j1, j2 = rows_4[:, 2 : 2 + n_blocks], rows_4[:, 2 + n_blocks : 2 + 2 * n_blocks]
     off_diagonal = ~((rows_4[:, 0] == rows_4[:, 1]) & (j1 == j2).all(axis=1))
     l1, l2 = np.meshgrid(np.arange(n_o), np.arange(n_o), indexing="ij")

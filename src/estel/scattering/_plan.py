@@ -128,6 +128,7 @@ from ..wavelets._operator import (
     WaveletOperatorSingleDomain,
     WaveletPlanSingleDomain,
     build_wavelet_plan_with_tables_single_domain,
+    window_box,
 )
 from ..wavelets._operator_tensor_prod import (
     WaveletOperatorTensorProd,
@@ -144,6 +145,8 @@ from ._filters import (
 from ._loop import ScatteringValues
 from ._loop_single_domain import values_single_domain
 from ._loop_tensor_prod import values_tensor_prod
+from ._options import DEFAULT as DEFAULT_OPTIONS
+from ._options import SecondLayerOptions, subsample_slices
 from ._tensor_prod import LoopTensorProd, build_loop_tensor_prod
 
 ChannelPair = tuple[int, int]
@@ -422,6 +425,11 @@ class _PlanFieldsSingleDomain:
     it (``compute_PS=False``, or data that are not 2D). The loop computes it with the estimators
     of ``spectra._estimators`` on the field after the standardisation, and
     writes it after the values of the loop, the last floats of the buffer (task T4.1)."""
+    options: SecondLayerOptions = DEFAULT_OPTIONS
+    """The prototype options of the second layer (``_options``), off by default: the stride of
+    the second layer, whose windows and denominators in :attr:`s3`, :attr:`s4` and
+    :attr:`second_layer` are then those of Γ (M-STRIDE), and whether the S4 diagonal is
+    dropped, absent then from :attr:`s4_triples` (M-STRICT, the diagonal only)."""
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -554,6 +562,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         )
 
     def _content(self) -> tuple[dict[str, Any], dict[str, NDArray[Any]]]:
+        _check_saveable(self.options)
         content = {
             "geometry": self.geometry._geometry,
             "J": self.J,
@@ -590,6 +599,7 @@ def build_plan_single_domain(
     Jmin: int = 0,  # noqa: N803 (STL's name)
     spectrum_method: str = "auto",
     stacklevel: int = 1,
+    options: SecondLayerOptions | None = None,
 ) -> STPlanSingleDomain:
     """The plan of :func:`build_plan_with_tables_single_domain`, without the tables of its
     wavelets."""
@@ -605,6 +615,7 @@ def build_plan_single_domain(
         Jmin=Jmin,
         spectrum_method=spectrum_method,
         stacklevel=stacklevel + 1,
+        options=options,
     )[0]
 
 
@@ -621,6 +632,7 @@ def build_plan_with_tables_single_domain(
     Jmin: int = 0,  # noqa: N803 (STL's name)
     spectrum_method: str = "auto",
     stacklevel: int = 1,
+    options: SecondLayerOptions | None = None,
 ) -> tuple[STPlanSingleDomain, Any]:
     """The :class:`STPlanSingleDomain` of a scattering transform with ``J`` scales and ``L``
     orientations on data with the geometry, spatial shape, ``pbc``, mask and number of channels
@@ -647,6 +659,15 @@ def build_plan_with_tables_single_domain(
     (:func:`build_wavelet_plan_with_tables_single_domain`), for
     :meth:`STPlanSingleDomain._build_filters` of the same operator (``tables=``; task T5.7): a
     value, not part of the plan.
+
+    ``options``, the prototype options of the second layer (``_options``; ``None``: the
+    defaults, the computation of 1.0.0): with a stride of 2, the S3 and S4 means run over Γ ∩ w,
+    one pixel in two along every axis of the level of j3 (M-STRIDE), so their weights, their
+    denominators and the windows of the second layer are those of Γ, and a mean left with no
+    pixel on Γ is empty (OP-3); 1D and 2D data only. With the S4 diagonal dropped, the triples
+    j1 = j2 = j3 leave the index set (M-STRICT, the diagonal only), and the window of the arm
+    j2 = j3, which 1.0.0 reads from S4 at (j3, j3, j3), is a mean of its own, ``("arm", j3,
+    j3)``.
     """
     if not isinstance(data, Data):
         raise TypeError(
@@ -659,13 +680,24 @@ def build_plan_with_tables_single_domain(
     )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     _check_standardize(standardize)
+    found_options = DEFAULT_OPTIONS if options is None else options
+    if found_options.stride != 1 and wavelets.geometry._geometry not in ("1d", "2d"):
+        raise NotImplementedError(
+            "the strided second layer (maths_step2.md M-STRIDE) is a prototype of Cartesian "
+            f"data, 1D and 2D; {wavelets.geometry.__name__} has no stride. Leave "
+            "second_layer_stride to 1 for these data."
+        )
     pairs = channel_pairs(matrix)
     spectrum = _spectrum_single_domain(wavelets, J, compute_PS, n_bins, Jmin, spectrum_method)
     scale_levels = wavelets.scale_levels
     scales = tuple(range(wavelets.J))
     s3_pairs = tuple((j2, j3) for j3 in scales for j2 in range(j3 + 1))
     s4_triples = tuple(
-        (j1, j2, j3) for j3 in scales for j2 in range(j3 + 1) for j1 in range(j2 + 1)
+        (j1, j2, j3)
+        for j3 in scales
+        for j2 in range(j3 + 1)
+        for j1 in range(j2 + 1)
+        if not (found_options.drop_s4_diagonal and j1 == j2 == j3)
     )
 
     # The means of STL's loop: a label for error messages, the operands' histories (their
@@ -685,12 +717,20 @@ def build_plan_with_tables_single_domain(
             )
             for j1, j2, j3 in s4_triples
         },
+        # The window of the arm j2 = j3 when its S4 (j3, j3, j3) is dropped (``_options``).
+        **{
+            ("arm", j3, j3): (f"arm (j2={j3}, j3={j3})", ((j3, j3),), scale_levels[j3])
+            for j3 in scales
+            if found_options.drop_s4_diagonal
+        },
     }
     candidates = WaveletOperatorSingleDomain.from_parts(data, wavelets).mean_weights(
         {key: (histories, level) for key, (_, histories, level) in means.items()},
         stacklevel=stacklevel + 1,
     )
     weights = {key: w for key, w in candidates.items() if w is not None}
+    if found_options.stride != 1:
+        weights = _strided_second_layer_weights(weights, found_options.stride, wavelets.ndim)
     _check_empty_single_domain(means, weights, stacklevel + 1)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
@@ -714,7 +754,12 @@ def build_plan_with_tables_single_domain(
             {
                 j3: maps
                 for j3 in scales
-                if (maps := _second_layer_windows_single_domain(j3, weights, s3, s4)) is not None
+                if (
+                    maps := _second_layer_windows_single_domain(
+                        j3, weights, s3, s4, found_options, wavelets.ndim
+                    )
+                )
+                is not None
             }
         ),
         empty_scales=tuple(j for j in scales if ("S1", j) not in weights),
@@ -727,8 +772,10 @@ def build_plan_with_tables_single_domain(
             matrix.tobytes(),
             bool(standardize),
             spectrum,
+            found_options._key(),
         ),
         spectrum=spectrum,
+        options=found_options,
     )
     return plan, tables
 
@@ -871,8 +918,13 @@ class STPlanTensorProd(STPlan):
     s3: tuple[tuple[tuple[int, int], ...], ...]
     """For each block, its pairs ``(j2, j3)`` of S3, j2 ≤ j3 < J_a (M-IDX-TENSORPROD)."""
     s4: tuple[tuple[tuple[int, int, int], ...], ...]
-    """For each block, its triples ``(j1, j2, j3)`` of S4, j1 ≤ j2 ≤ j3 < J_a (M-IDX-TENSORPROD)."""
+    """For each block, its triples ``(j1, j2, j3)`` of S4, j1 ≤ j2 ≤ j3 < J_a (M-IDX-TENSORPROD).
+    With the S4 diagonal dropped (:attr:`options`), the multi-indices j1 = j2 = j3 of their
+    Cartesian product are left out of the index set (``statistics._grid.grids_tensor_prod``)."""
     _key: tuple[Any, ...] = field(repr=False)
+    options: SecondLayerOptions = DEFAULT_OPTIONS
+    """The prototype options of the second layer (``_options``), off by default; the loop
+    (:attr:`loop`) is built with them."""
 
     @property
     def n_blocks(self) -> int:
@@ -938,6 +990,7 @@ class STPlanTensorProd(STPlan):
 
     def _content(self) -> tuple[dict[str, Any], dict[str, NDArray[Any]]]:
         """The content of a saved file, in the schema of ``estel.io``."""
+        _check_saveable(self.options)
         content = {
             "geometry": self.geometry._geometry,
             "blocks": [g._geometry for g in self.block_geometries],
@@ -964,6 +1017,7 @@ def build_statistics_plan_tensor_prod(
     cross_matrix: Any = None,
     standardize: bool = False,
     stacklevel: int = 1,
+    options: SecondLayerOptions | None = None,
 ) -> STPlanTensorProd:
     """The :class:`STPlanTensorProd` of a ``DataTensorProd``, with one J and one L per block
     (M-DATA-TENSORPROD, M-DEF-TENSORPROD: a list, an entry ``None`` giving the default of the
@@ -975,7 +1029,9 @@ def build_statistics_plan_tensor_prod(
     Warns once, as STL does, for each block whose sizes are not divisible by 2^J_a: it has no
     low-pass filter (M-LP, OP-34); and once for the plan when a border is too large for a block
     and is reduced (M-BORDER-TENSORPROD, OP-13). ``stacklevel`` places the warnings, as for
-    ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller."""
+    ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller.
+    ``options`` are the prototype options of the second layer (``_options``; ``None``: the
+    defaults), applied along every block by the loop (``_tensor_prod.build_loop_tensor_prod``)."""
     if not isinstance(data, Data) or data._geometry != "tensor_prod":
         raise TypeError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
@@ -995,6 +1051,7 @@ def build_statistics_plan_tensor_prod(
     )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     pairs = channel_pairs(matrix)
+    found_options = DEFAULT_OPTIONS if options is None else options
     # The crops of the blocks warn for each border too large for a block (OP-13): the plan
     # gives the first of these warnings, once, as the single-domain plan does (mean_weights).
     # The crops come from the data's hook, through the wavelet operator bound to them.
@@ -1005,6 +1062,7 @@ def build_statistics_plan_tensor_prod(
             tuple({(c, c) for c in pairs.auto} | set(pairs.cross)),
             pairs.ordered,
             data.n_channels,
+            found_options,
         )
     if caught:
         warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
@@ -1041,7 +1099,9 @@ def build_statistics_plan_tensor_prod(
             data.n_channels,
             matrix.tobytes(),
             bool(standardize),
+            found_options._key(),
         ),
+        options=found_options,
     )
 
 
@@ -1053,13 +1113,18 @@ def _second_layer_windows_single_domain(
     weights: Mapping[Any, MeanWeights],
     s3: Mapping[tuple[int, int], MeanWeights],
     s4: Mapping[tuple[int, int, int], MeanWeights],
+    options: SecondLayerOptions = DEFAULT_OPTIONS,
+    ndim: int = 0,
 ) -> SecondLayerWindowsSingleDomain | None:
     """The second-layer maps of scale ``j3`` and their windows, or ``None`` when ``j3`` has no
     S3 and no S4 mean.
 
     The window of the map ψ_{j3} ⋆ U_{j2} is the weights of S4 at (j2, j2, j3), a mean of that
-    map alone, and the window of the band map W_{j3} x those of S1 at j3: a map that enters a
-    mean with a valid pixel has a valid pixel itself, so both exist.
+    map alone (of the mean ``("arm", j3, j3)`` for j2 = j3 when the S4 diagonal is dropped,
+    ``options``), and the window of the band map W_{j3} x those of S1 at j3: a map that enters a
+    mean with a valid pixel has a valid pixel itself, so both exist. With a stride (M-STRIDE)
+    the windows of the arms are those of Γ already, and the window of the band map, a mean of
+    the first layer, is subsampled here (``ndim`` spatial axes).
     """
     arms = tuple(
         j2
@@ -1068,22 +1133,104 @@ def _second_layer_windows_single_domain(
     )
     if not arms:
         return None
-    of_arms = [weights[("S4", j2, j2, j3)] for j2 in arms]
+    of_arms = [
+        weights[("arm", j3, j3) if options.drop_s4_diagonal and j2 == j3 else ("S4", j2, j2, j3)]
+        for j2 in arms
+    ]
     of_band = weights[("S1", j3)] if any(key[1] == j3 for key in s3) else None
-    used = [*of_arms, *([] if of_band is None else [of_band])]
-    if all(w.denominator == w.weights.size for w in used):
+    if options.stride == 1:
+        used = [*of_arms, *([] if of_band is None else [of_band])]
+        if all(w.denominator == w.weights.size for w in used):
+            return SecondLayerWindowsSingleDomain(
+                arms=arms, windows=(), arm_windows=(), band_window=None
+            )
+        # The weights of one level, border and mask are one object (``mean_weights``).
+        distinct = list({id(w.weights): w.weights for w in used}.values())
+        position = {id(window): i for i, window in enumerate(distinct)}
+        return SecondLayerWindowsSingleDomain(
+            arms=arms,
+            windows=tuple(distinct),
+            arm_windows=tuple(position[id(w.weights)] for w in of_arms),
+            band_window=None if of_band is None else position[id(of_band.weights)],
+        )
+    # Strided: the windows of the arms are those of Γ (``_strided_second_layer_weights``); the
+    # band map, a first-layer map, keeps its full window in the plan and is subsampled here.
+    # Equal windows are told apart by their content, since the subsampled arrays are new objects.
+    arrays = [w.weights for w in of_arms]
+    if of_band is not None:
+        band = np.ascontiguousarray(of_band.weights[subsample_slices(ndim, options.stride)])
+        band.flags.writeable = False
+        arrays.append(band)
+    if all(float(a.sum()) == a.size for a in arrays):
         return SecondLayerWindowsSingleDomain(
             arms=arms, windows=(), arm_windows=(), band_window=None
         )
-    # The weights of one level, border and mask are one object (``mean_weights``).
-    distinct = list({id(w.weights): w.weights for w in used}.values())
-    position = {id(window): i for i, window in enumerate(distinct)}
+    by_content: dict[bytes, NDArray[np.float64]] = {}
+    for a in arrays:
+        by_content.setdefault(a.tobytes(), a)
+    where = {key: i for i, key in enumerate(by_content)}
     return SecondLayerWindowsSingleDomain(
         arms=arms,
-        windows=tuple(distinct),
-        arm_windows=tuple(position[id(w.weights)] for w in of_arms),
-        band_window=None if of_band is None else position[id(of_band.weights)],
+        windows=tuple(by_content.values()),
+        arm_windows=tuple(where[a.tobytes()] for a in arrays[: len(of_arms)]),
+        band_window=None if of_band is None else where[arrays[-1].tobytes()],
     )
+
+
+_STRIDED_FAMILIES = ("S3", "S4", "arm")
+
+
+def _strided_second_layer_weights(
+    weights: Mapping[Any, MeanWeights], stride: int, ndim: int
+) -> dict[Any, MeanWeights]:
+    """``weights`` with the means of the second layer (S3, S4 and the windows of the arms) taken
+    over Γ ∩ w (maths_step2.md M-STRIDE): their weights subsampled by ``stride`` along the
+    ``ndim`` spatial axes, their denominators the number of pixels kept; a mean left with no
+    pixel is removed, as an empty mean is (OP-3). The means of the field and of the first layer
+    are unchanged. NumPy only, when a plan is built."""
+    slices = subsample_slices(ndim, stride)
+
+    def of_second_layer(key: Any) -> bool:
+        return key != "moments" and key[0] in _STRIDED_FAMILIES
+
+    def subsampled(array: NDArray[np.float64]) -> NDArray[np.float64]:
+        found = np.ascontiguousarray(array[slices])
+        found.flags.writeable = False
+        return found
+
+    # One subsampled array per original: the means that share their weights still do.
+    originals = {id(w.weights): w.weights for key, w in weights.items() if of_second_layer(key)}
+    strided = {found: subsampled(array) for found, array in originals.items()}
+
+    def on_gamma(found: MeanWeights) -> MeanWeights | None:
+        array = strided[id(found.weights)]
+        denominator = float(array.sum())
+        if denominator == 0.0:
+            return None
+        return MeanWeights(
+            level=found.level,
+            border=found.border,
+            weights=array,
+            denominator=denominator,
+            box=window_box(array),
+        )
+
+    candidates = {
+        key: on_gamma(found) if of_second_layer(key) else found for key, found in weights.items()
+    }
+    return {key: found for key, found in candidates.items() if found is not None}
+
+
+def _check_saveable(options: SecondLayerOptions) -> None:
+    """Raise unless the plan has the default options: the statistics of the prototype options
+    of the second layer are not saved (``_options``)."""
+    if not options.default:
+        raise NotImplementedError(
+            "these statistics were computed with a prototype option of the second layer "
+            f"(second_layer_stride={options.stride}, drop_s4_diagonal="
+            f"{options.drop_s4_diagonal}; register cards LF38 and LF35), which files do not "
+            "record: compute them with the default options to save them."
+        )
 
 
 def _cross_matrix(matrix: Any, n_channels: int) -> NDArray[np.bool_]:
@@ -1137,7 +1284,9 @@ def _check_empty_single_domain(
     means that have none, whose coefficients are NaN (M-MEAN, OP-3), ``stacklevel`` placing the
     warning from the caller of this function. One advice for every geometry (the amendment to
     decision 2 on #167)."""
-    empty = [key for key in means if key not in weights]
+    # The windows of the arms (``("arm", j3, j3)``) are no coefficient: an empty one is empty
+    # with every mean that reads it, which are listed.
+    empty = [key for key in means if key not in weights and key[0] != "arm"]
     if not empty:
         return
     advice = (

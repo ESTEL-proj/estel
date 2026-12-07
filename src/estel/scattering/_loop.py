@@ -41,6 +41,21 @@ if TYPE_CHECKING:
 S1_EPSILON = 1e-8
 """ε of the cross S1 terms, ``z / (|z| + ε)^(1/2)`` (maths.md M-S1, OP-16)."""
 
+_SUBSAMPLE_BY_SLICING = False
+"""How the loops evaluate a strided second layer (``_options``, M-STRIDE): ``False``, the
+convolution at stride 2 (``Backend.conv_axes``); ``True``, the full convolution subsampled by
+slicing, correct by construction, which the tests compare with the former. Read by both loops
+from this module at each call."""
+
+
+def subsample(x: Any, axes: tuple[int, ...], stride: int) -> Any:
+    """``x`` kept at one position in ``stride`` along ``axes`` (negative, from the end): Γ."""
+    if stride == 1:
+        return x
+    n = len(x.shape)
+    chosen = {axis % n for axis in axes}
+    return x[tuple(slice(None, None, stride) if i in chosen else slice(None) for i in range(n))]
+
 
 def _global_sum(partial_sums: Any) -> Any:
     """The sum, over the partitions of the data, of weighted pixel sums of the means: the hook
