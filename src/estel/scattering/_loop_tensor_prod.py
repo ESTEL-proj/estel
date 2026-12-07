@@ -234,16 +234,27 @@ def _second_layer_grams(
     STL's order and cache of prefixes (M-S-TENSORPROD): at block a, with the scales j3₀ … j3_{a-1}
     fixed, the arms are grouped by their levels in the later blocks; for each j3_a, the group
     already brought to the previous scale is downsampled one more step along block a, the arms
-    with j2_a = j3_a are appended, and the group is filtered along block a at once."""
+    with j2_a = j3_a are appended, and the group is filtered along block a at once.
+
+    **The stride** (``_options``, M-STRIDE): a wavelet scale j3 above the floor has its second
+    layer on Γ along every block (``SecondLayerScale.stride`` 2), the others on the full grid.
+    The chain of a prefix serves every j3 that starts with it, so where these j3 do not share
+    one stride the chain is kept and filtered once per stride needed below, ``groups`` and
+    ``chains`` keyed by the stride; a prefix whose scales share their stride costs what it costs
+    without the floor."""
     xp = backend.xp
     blocks = plan.wavelets.blocks
     n_blocks = len(blocks)
     loop = plan.loop
     n_rows = math.prod(plan.L) * plan.n_channels
-    stride = plan.options.stride  # the second layer on Γ along every block (M-STRIDE)
     n_spatial = len(plan.spatial_shape)
+    strides = {s.j3: s.stride for s in loop.second_layer}
 
-    def convolve(x: Any, j: int, a: int, level: ScaleTensorProd) -> Any:
+    def strides_under(prefix: ScaleTensorProd) -> tuple[int, ...]:
+        # The strides of the wavelet scales that start with ``prefix``, in increasing order.
+        return tuple(sorted({s for j3, s in strides.items() if j3[: len(prefix)] == prefix}))
+
+    def convolve(x: Any, j: int, a: int, level: ScaleTensorProd, stride: int) -> Any:
         if _loop._SUBSAMPLE_BY_SLICING:
             axes = tuple(i - 2 - n_spatial for i in plan.wavelets.axes[a])  # from the end
             return _loop.subsample(wavelets.convolve(x, j, block=a, level=level), axes, stride)
@@ -260,39 +271,53 @@ def _second_layer_grams(
         return (*head, blocks[a].scale_levels[j], *rest)
 
     def stage(
-        a: int, prefix: ScaleTensorProd, groups: dict[ScaleTensorProd, Any]
+        a: int, prefix: ScaleTensorProd, groups: dict[int, dict[ScaleTensorProd, Any]]
     ) -> list[tuple[ScaleTensorProd, Any, Any]]:
-        # ``groups``: for each tail (j2_a, …, j2_{B-1}), the arms with that tail and heads
-        # (j2_0 … j2_{a-1}) ≤ prefix, filtered along the blocks 0 … a - 1, stacked on the axis
-        # after the a band orientations: (Nb, L3_{a-1}, …, L3_0, n_arms, L·Nc, *spatial).
+        # ``groups``: per stride needed below ``prefix``, for each tail (j2_a, …, j2_{B-1}),
+        # the arms with that tail and heads (j2_0 … j2_{a-1}) ≤ prefix, filtered along the
+        # blocks 0 … a - 1 at that stride, stacked on the axis after the a band orientations:
+        # (Nb, L3_{a-1}, …, L3_0, n_arms, L·Nc, *spatial).
         if a == n_blocks:
-            (stack,) = groups.values()
+            (stack,) = groups[strides[prefix]].values()
             return [_leaf(backend, plan, loop, filters, prefix, stack, band[prefix])]
         block = blocks[a]
-        tails = sorted({tail[1:] for tail in groups})
+        tails = sorted({tail[1:] for tail in next(iter(groups.values()))})
         out: list[tuple[ScaleTensorProd, Any, Any]] = []
-        chains: dict[ScaleTensorProd, Any] = {}
+        # (stride, tail): the arms with j2_a < j, brought to the level of j, for every stride
+        # some later scale of block a still needs.
+        chains: dict[tuple[int, ScaleTensorProd], Any] = {}
         for j in range(block.J):
-            filtered: dict[ScaleTensorProd, Any] = {}
-            for tail in tails:
-                level = level_of(prefix, a, j, tail)
-                previous = chains.get(tail)
-                if previous is not None:
-                    previous, _ = _bring(
-                        wavelets,
-                        previous,
-                        level_of(prefix, a, j - 1, tail),
-                        a,
-                        block.scale_levels[j],
-                    )
-                new = groups[(j, *tail)]
-                stacked = new if previous is None else xp.concat([previous, new], axis=1 + a)
-                chains = {**chains, tail: stacked}
-                filtered = {**filtered, tail: convolve(stacked, j, a, level)}
+            needed = strides_under((*prefix, j))
+            later = {s for k in range(j, block.J) for s in strides_under((*prefix, k))}
+            filtered: dict[int, dict[ScaleTensorProd, Any]] = {s: {} for s in needed}
+            for stride in sorted(later):
+                for tail in tails:
+                    level = level_of(prefix, a, j, tail)
+                    previous = chains.get((stride, tail))
+                    if previous is not None:
+                        previous, _ = _bring(
+                            wavelets,
+                            previous,
+                            level_of(prefix, a, j - 1, tail),
+                            a,
+                            block.scale_levels[j],
+                        )
+                    new = groups[stride][(j, *tail)]
+                    stacked = new if previous is None else xp.concat([previous, new], axis=1 + a)
+                    chains = {**chains, (stride, tail): stacked}
+                    if stride in needed:
+                        filtered = {
+                            **filtered,
+                            stride: {
+                                **filtered[stride],
+                                tail: convolve(stacked, j, a, level, stride),
+                            },
+                        }
             out.extend(stage(a + 1, (*prefix, j), filtered))
         return out
 
-    return stage(0, (), {j2: as_arm(u) for j2, u in moduli.items()})
+    arms_at_start = {j2: as_arm(u) for j2, u in moduli.items()}
+    return stage(0, (), {stride: arms_at_start for stride in strides_under(())})
 
 
 def _leaf(
@@ -315,7 +340,7 @@ def _leaf(
     # (Nb, L3_{B-1}, …, L3_0, n_arms, L·Nc, *spatial) -> (Nb, L3, n_arms, L·Nc, *spatial); the
     # spatial shape is that of Γ with a strided second layer, and the band map is brought to Γ.
     v = xp.reshape(stack, (n_batch, -1, n_arms, int(stack.shape[1 + n_blocks + 1]), *spatial))
-    band = _loop.subsample(band, tuple(range(-n_spatial, 0)), plan.options.stride)
+    band = _loop.subsample(band, tuple(range(-n_spatial, 0)), info.stride)
     w = xp.reshape(band, (n_batch, -1, plan.n_channels, *spatial))
     first = 0
     for a, axes_a in enumerate(plan.wavelets.axes):

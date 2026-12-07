@@ -147,7 +147,7 @@ from ._loop_single_domain import values_single_domain
 from ._loop_tensor_prod import values_tensor_prod
 from ._options import DEFAULT as DEFAULT_OPTIONS
 from ._options import SecondLayerOptions, subsample_slices
-from ._tensor_prod import LoopTensorProd, build_loop_tensor_prod
+from ._tensor_prod import LoopTensorProd, ScaleTensorProd, build_loop_tensor_prod
 
 ChannelPair = tuple[int, int]
 
@@ -428,8 +428,16 @@ class _PlanFieldsSingleDomain:
     options: SecondLayerOptions = DEFAULT_OPTIONS
     """The prototype options of the second layer (``_options``), off by default: the stride of
     the second layer, whose windows and denominators in :attr:`s3`, :attr:`s4` and
-    :attr:`second_layer` are then those of Γ (M-STRIDE), and whether the S4 diagonal is
-    dropped, absent then from :attr:`s4_triples` (M-STRICT, the diagonal only)."""
+    :attr:`second_layer` are then those of Γ (M-STRIDE) at the scales of
+    :attr:`strided_scales`, and whether the S4 diagonal is dropped, absent then from
+    :attr:`s4_triples` (M-STRICT, the diagonal only)."""
+    strided_scales: tuple[int, ...] = ()
+    """The band scales j3 whose second layer is on Γ: those whose smallest S3 or S4 window keeps
+    at least ``options.min_points`` points there; empty without the stride."""
+
+    def stride_of(self, j3: int) -> int:
+        """The stride of the second layer at the band scale ``j3``: 2 on Γ, else 1."""
+        return self.options.stride if j3 in self.strided_scales else 1
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -729,9 +737,13 @@ def build_plan_with_tables_single_domain(
         stacklevel=stacklevel + 1,
     )
     weights = {key: w for key, w in candidates.items() if w is not None}
+    strided_scales: tuple[int, ...] = ()
     if found_options.stride != 1:
-        weights = _strided_second_layer_weights_single_domain(
-            weights, found_options.stride, wavelets.ndim
+        weights, strided_scales, below = _apply_stride_single_domain(
+            weights, scales, found_options, wavelets.ndim
+        )
+        _warn_unstrided(
+            [(f"j3={j3}", n) for j3, n in below], found_options.min_points, stacklevel + 1
         )
     _check_empty_single_domain(means, weights, stacklevel + 1)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
@@ -758,7 +770,13 @@ def build_plan_with_tables_single_domain(
                 for j3 in scales
                 if (
                     maps := _second_layer_windows_single_domain(
-                        j3, weights, s3, s4, found_options, wavelets.ndim
+                        j3,
+                        weights,
+                        s3,
+                        s4,
+                        found_options,
+                        found_options.stride if j3 in strided_scales else 1,
+                        wavelets.ndim,
                     )
                 )
                 is not None
@@ -778,6 +796,7 @@ def build_plan_with_tables_single_domain(
         ),
         spectrum=spectrum,
         options=found_options,
+        strided_scales=strided_scales,
     )
     return plan, tables
 
@@ -929,6 +948,12 @@ class STPlanTensorProd(STPlan):
     (:attr:`loop`) is built with them."""
 
     @property
+    def strided_scales(self) -> tuple[ScaleTensorProd, ...]:
+        """The wavelet scales j3 whose second layer is on Γ (``SecondLayerScale.stride``): those
+        whose smallest S3 or S4 window keeps at least ``options.min_points`` points there."""
+        return tuple(s.j3 for s in self.loop.second_layer if s.stride != 1)
+
+    @property
     def n_blocks(self) -> int:
         return len(self.J)
 
@@ -1068,6 +1093,9 @@ def build_statistics_plan_tensor_prod(
         )
     if caught:
         warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
+    _warn_unstrided(
+        [(f"j3={j3}", n) for j3, n in loop.unstrided], found_options.min_points, stacklevel + 1
+    )
     flags = list(wavelets.lowpass_blocks)
     scales = tuple(range(block.J) for block in wavelets.blocks)
     return STPlanTensorProd(
@@ -1116,6 +1144,7 @@ def _second_layer_windows_single_domain(
     s3: Mapping[tuple[int, int], MeanWeights],
     s4: Mapping[tuple[int, int, int], MeanWeights],
     options: SecondLayerOptions,
+    stride: int,
     ndim: int,
 ) -> SecondLayerWindowsSingleDomain | None:
     """The second-layer maps of scale ``j3`` and their windows, or ``None`` when ``j3`` has no
@@ -1124,9 +1153,10 @@ def _second_layer_windows_single_domain(
     The window of the map ψ_{j3} ⋆ U_{j2} is the weights of S4 at (j2, j2, j3), a mean of that
     map alone (of the mean ``("arm", j3, j3)`` for j2 = j3 when the S4 diagonal is dropped,
     ``options``), and the window of the band map W_{j3} x those of S1 at j3: a map that enters a
-    mean with a valid pixel has a valid pixel itself, so both exist. With a stride (M-STRIDE)
-    the windows of the arms are those of Γ already, and the window of the band map, a mean of
-    the first layer, is subsampled here (``ndim`` spatial axes).
+    mean with a valid pixel has a valid pixel itself, so both exist. With ``stride`` 2, the
+    stride of this band scale (M-STRIDE, above the floor), the windows of the arms are those of
+    Γ already, and the window of the band map, a mean of the first layer, is subsampled here
+    (``ndim`` spatial axes).
     """
     arms = tuple(
         j2
@@ -1140,7 +1170,7 @@ def _second_layer_windows_single_domain(
         for j2 in arms
     ]
     of_band = weights[("S1", j3)] if any(key[1] == j3 for key in s3) else None
-    if options.stride == 1:
+    if stride == 1:
         used = [*of_arms, *([] if of_band is None else [of_band])]
         if all(w.denominator == w.weights.size for w in used):
             return SecondLayerWindowsSingleDomain(
@@ -1160,7 +1190,7 @@ def _second_layer_windows_single_domain(
     # Equal windows are told apart by their content, since the subsampled arrays are new objects.
     arrays = [w.weights for w in of_arms]
     if of_band is not None:
-        band = np.ascontiguousarray(of_band.weights[subsample_slices(ndim, options.stride)])
+        band = np.ascontiguousarray(of_band.weights[subsample_slices(ndim, stride)])
         band.flags.writeable = False
         arrays.append(band)
     if all(float(a.sum()) == a.size for a in arrays):
@@ -1180,6 +1210,57 @@ def _second_layer_windows_single_domain(
 
 
 _STRIDED_FAMILIES = ("S3", "S4", "arm")
+
+
+def _apply_stride_single_domain(
+    weights: Mapping[Any, MeanWeights],
+    scales: tuple[int, ...],
+    options: SecondLayerOptions,
+    ndim: int,
+) -> tuple[dict[Any, MeanWeights], tuple[int, ...], list[tuple[int, int]]]:
+    """``weights`` with the second layer of the band scales above the floor taken over Γ ∩ w
+    (:func:`_strided_second_layer_weights_single_domain`), the band scales strided, and those
+    left on the full grid with the smallest count their S3 or S4 means would keep on Γ: a band
+    scale j3 is strided when every S3 and S4 mean of j3 keeps at least ``options.min_points``
+    points there (``_options``, the floor)."""
+    on_gamma = _strided_second_layer_weights_single_domain(weights, options.stride, ndim)
+
+    def of_scale(j3: int) -> list[Any]:
+        return [
+            key for key in weights if key != "moments" and key[0] in ("S3", "S4") and key[-1] == j3
+        ]
+
+    counts = {
+        j3: min(on_gamma[key].denominator if key in on_gamma else 0.0 for key in keys)
+        for j3 in scales
+        if (keys := of_scale(j3))
+    }
+    strided = tuple(j3 for j3, n in counts.items() if n >= options.min_points)
+    below = [(j3, int(n)) for j3, n in counts.items() if n < options.min_points]
+    chosen = {
+        key: on_gamma[key]
+        if key != "moments" and key[0] in _STRIDED_FAMILIES and key[-1] in strided
+        else found
+        for key, found in weights.items()
+    }
+    return chosen, strided, below
+
+
+def _warn_unstrided(below: list[tuple[str, int]], floor: int, stacklevel: int) -> None:
+    """One ``UserWarning`` naming the band scales the floor of the stride leaves on the full
+    grid, with the smallest count of points their means would keep on Γ; nothing when ``below``
+    is empty."""
+    if not below:
+        return
+    listed = ", ".join(f"{label} ({n} points)" for label, n in below)
+    warnings.warn(
+        f"the strided second layer (ESTEL_SECOND_LAYER_STRIDE=2) leaves {len(below)} band "
+        f"scale(s) on the full grid, whose smallest S3 or S4 window would keep fewer than {floor} "
+        f"points on the strided grid (the floor, ESTEL_STRIDE_MIN_POINTS): {listed}. The other "
+        "band scales are strided; lower the floor to stride these too.",
+        UserWarning,
+        stacklevel=stacklevel + 1,
+    )
 
 
 def _strided_second_layer_weights_single_domain(

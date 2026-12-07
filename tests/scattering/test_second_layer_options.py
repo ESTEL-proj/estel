@@ -37,8 +37,14 @@ from tests._tolerances import ROUNDING, differentiation_tolerance
 from tests.differentiation.test_scattering import _central_difference
 
 RTOL, ATOL = differentiation_tolerance()  # [differentiation.float64] of tests/tolerances.toml
+VARIABLES = (_options.STRIDE_VARIABLE, _options.DROP_VARIABLE, _options.MIN_POINTS_VARIABLE)
 
-BOTH = SecondLayerOptions(stride=2, drop_s4_diagonal=True)
+# The stride at every band scale (a floor of 1 point), on data too small for the default floor.
+STRIDE_ALL = SecondLayerOptions(stride=2, min_points=1)
+BOTH = SecondLayerOptions(stride=2, drop_s4_diagonal=True, min_points=1)
+# The stride with its default floor: 256 points, which 32 x 32 periodic data reach at j3 = 0
+# (16 x 16 on Γ) and not at j3 = 1 (8 x 8), and 16 x 16 x 8 periodic data at j3 = (0, 0) only.
+FLOOR = SecondLayerOptions(stride=2)
 
 
 def _assert_same(backend: Backend, actual: Any, expected: Any) -> None:
@@ -81,21 +87,35 @@ def _sliced_second_layer() -> Any:
 
 
 JAX_SMOKE = pytest.mark.jax_smoke
-# The cases of the statistics with the strided second layer: name, data, operator arguments. On
-# JAX, which compiles two loops per case, the 2D case and the first tensor product only.
+# The cases of the statistics with the strided second layer: data, operator arguments, options.
+# On JAX, which compiles two loops per case, the 2D case and the first tensor product only.
 STRIDED_CASES = [
-    pytest.param(lambda: _data_2d(masked=True), {"L": 2}, id="2d-open-mask", marks=JAX_SMOKE),
-    pytest.param(lambda: _data_2d(pbc=True, channels=2), {"L": 2}, id="2d-pbc-cross"),
-    pytest.param(lambda: Data1D(_field((1, 1, 16)), pbc=False), {"L": 2}, id="1d-open"),
     pytest.param(
-        lambda: _data_tensor_prod(), {"J": [2, 1], "L": [2, 2]}, id="tensor-prod", marks=JAX_SMOKE
+        lambda: _data_2d(masked=True), {"L": 2}, STRIDE_ALL, id="2d-open-mask", marks=JAX_SMOKE
+    ),
+    pytest.param(lambda: _data_2d(pbc=True, channels=2), {"L": 2}, STRIDE_ALL, id="2d-pbc-cross"),
+    pytest.param(lambda: Data1D(_field((1, 1, 16)), pbc=False), {"L": 2}, STRIDE_ALL, id="1d-open"),
+    pytest.param(
+        lambda: _data_tensor_prod(),
+        {"J": [2, 1], "L": [2, 2]},
+        STRIDE_ALL,
+        id="tensor-prod",
+        marks=JAX_SMOKE,
     ),
     # Two scales along a 1D block of 8 points (4 cannot hold them): a downsampling along block 1
     # after the stride of block 0.
     pytest.param(
         lambda: DataTensorProd(_field((1, 2, 8, 8, 8), 1), [Data2D, Data1D], pbc=[False, True]),
         {"J": [1, 2], "L": [2, 2]},
+        STRIDE_ALL,
         id="tensor-prod-1d-scales",
+    ),
+    # The floor: j3 = 0 strided, j3 = 1 on the full grid.
+    pytest.param(lambda: _data_2d(pbc=True, n=32), {"L": 2}, FLOOR, id="2d-floor"),
+    # The floor on a tensor product: (0, 0) strided, (0, 1) not, so the prefix (0,) is filtered
+    # at both strides along block 0.
+    pytest.param(
+        lambda: _data_tensor_prod_16(), {"J": [2, 2], "L": [2, 2]}, FLOOR, id="tensor-prod-floor"
     ),
 ]
 
@@ -116,10 +136,16 @@ def _data_tensor_prod() -> DataTensorProd:
     return DataTensorProd(_field((1, 2, 8, 8, 4), 1), [Data2D, Data1D], pbc=[False, True])
 
 
+def _data_tensor_prod_16() -> DataTensorProd:
+    """16 x 16 x 8, periodic: with J = (2, 2), the floor of 256 points keeps j3 = (0, 0) strided
+    (8 x 8 x 4) and leaves (0, 1), (1, 0) and (1, 1) on the full grid."""
+    return DataTensorProd(_field((1, 1, 16, 16, 8), 2), [Data2D, Data1D], pbc=[True, True])
+
+
 def _operator(data: Any, options: SecondLayerOptions, **kwargs: Any) -> STOperator:
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13
-        with _options.use(options.stride, options.drop_s4_diagonal):
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13, the floor of the stride
+        with _options.use(options.stride, options.drop_s4_diagonal, options.min_points):
             if data._geometry == "tensor_prod":
                 return STOperatorTensorProd(data, standardize=False, **kwargs)
             return STOperator(data, 2, compute_PS=False, standardize=False, **kwargs)
@@ -136,14 +162,14 @@ class TestOptions:
     def test_the_defaults_are_off_and_use_restores_them(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv(_options.STRIDE_VARIABLE, raising=False)
-        monkeypatch.delenv(_options.DROP_VARIABLE, raising=False)
+        for name in VARIABLES:
+            monkeypatch.delenv(name, raising=False)
         assert _options.current() == SecondLayerOptions()
         assert _options.current().default
         with _options.use(stride=2) as found:
             assert found == _options.current() == SecondLayerOptions(stride=2)
-            with _options.use(drop_s4_diagonal=True):
-                assert _options.current() == SecondLayerOptions(drop_s4_diagonal=True)
+            with _options.use(drop_s4_diagonal=True, min_points=8):
+                assert _options.current() == SecondLayerOptions(drop_s4_diagonal=True, min_points=8)
             assert _options.current() == found
         assert _options.current().default
 
@@ -153,9 +179,17 @@ class TestOptions:
             ({}, SecondLayerOptions()),
             ({_options.STRIDE_VARIABLE: "2"}, SecondLayerOptions(stride=2)),
             ({_options.DROP_VARIABLE: "1"}, SecondLayerOptions(drop_s4_diagonal=True)),
-            ({_options.STRIDE_VARIABLE: "2", _options.DROP_VARIABLE: "1"}, BOTH),
+            (
+                {
+                    _options.STRIDE_VARIABLE: "2",
+                    _options.DROP_VARIABLE: "1",
+                    _options.MIN_POINTS_VARIABLE: "1",
+                },
+                BOTH,
+            ),
+            ({_options.MIN_POINTS_VARIABLE: "64"}, SecondLayerOptions(min_points=64)),
         ],
-        ids=["unset", "stride", "drop", "both"],
+        ids=["unset", "stride", "drop", "both", "floor"],
     )
     def test_the_environment_sets_the_options(
         self,
@@ -163,8 +197,8 @@ class TestOptions:
         variables: dict[str, str],
         expected: SecondLayerOptions,
     ) -> None:
-        monkeypatch.delenv(_options.STRIDE_VARIABLE, raising=False)
-        monkeypatch.delenv(_options.DROP_VARIABLE, raising=False)
+        for name in VARIABLES:
+            monkeypatch.delenv(name, raising=False)
         for name, value in variables.items():
             monkeypatch.setenv(name, value)
         assert _options.current() == expected
@@ -183,8 +217,10 @@ class TestOptions:
         [
             (_options.STRIDE_VARIABLE, "3", "ESTEL_SECOND_LAYER_STRIDE='3'"),
             (_options.DROP_VARIABLE, "yes", "ESTEL_DROP_S4_DIAGONAL='yes'"),
+            (_options.MIN_POINTS_VARIABLE, "0", "ESTEL_STRIDE_MIN_POINTS='0'"),
+            (_options.MIN_POINTS_VARIABLE, "many", "ESTEL_STRIDE_MIN_POINTS='many'"),
         ],
-        ids=["stride", "drop"],
+        ids=["stride", "drop", "floor-0", "floor-text"],
     )
     def test_a_wrong_variable_is_refused(
         self, monkeypatch: pytest.MonkeyPatch, name: str, value: str, match: str
@@ -199,8 +235,10 @@ class TestOptions:
             ({"stride": 3}, ValueError, "1 .the default. or 2"),
             ({"stride": True}, ValueError, "stride=True"),
             ({"drop_s4_diagonal": 1}, TypeError, "True or False"),
+            ({"min_points": 0}, ValueError, "at least 1 point"),
+            ({"min_points": 2.5}, TypeError, "an integer of points"),
         ],
-        ids=["stride-3", "stride-bool", "drop-int"],
+        ids=["stride-3", "stride-bool", "drop-int", "floor-0", "floor-float"],
     )
     def test_invalid_options_are_refused(
         self, kwargs: dict[str, Any], error: Any, match: str
@@ -220,11 +258,11 @@ class TestOptions:
     def test_healpix_has_no_stride(self) -> None:
         data = DataHealpix(_field((1, 1, 192)), depth=2)
         with pytest.raises(NotImplementedError, match="DataHealpix has no stride"):
-            _operator(data, SecondLayerOptions(stride=2))
+            _operator(data, STRIDE_ALL)
 
     def test_the_statistics_of_an_option_are_not_saved(self, tmp_path: Any) -> None:
         data = _data_2d()
-        stats = _operator(data, SecondLayerOptions(stride=2)).apply(data, norm="none")
+        stats = _operator(data, STRIDE_ALL).apply(data, norm="none")
         with pytest.raises(NotImplementedError, match="prototype option"):
             stats.save(tmp_path / "stats.npz")
 
@@ -275,13 +313,13 @@ class TestStridedStatistics:
     the full convolution subsampled (``_loop._SUBSAMPLE_BY_SLICING``), and the first layer
     unchanged."""
 
-    @pytest.mark.parametrize(("make", "kwargs"), STRIDED_CASES)
+    @pytest.mark.parametrize(("make", "kwargs", "options"), STRIDED_CASES)
     @pytest.mark.usefixtures("_sliced_second_layer")
     def test_strided_convolution_equals_subsampling(
-        self, backend: Backend, make: Any, kwargs: dict[str, Any]
+        self, backend: Backend, make: Any, kwargs: dict[str, Any], options: SecondLayerOptions
     ) -> None:
         data = make()
-        operator = _operator(data, SecondLayerOptions(stride=2), **kwargs)
+        operator = _operator(data, options, **kwargs)
         expected = _vector(operator, data)  # step (1): the full convolution, subsampled
         _loop._SUBSAMPLE_BY_SLICING = False  # step (2): the convolution at stride 2
         _scattering._loop.cache_clear()
@@ -299,24 +337,107 @@ class TestStridedStatistics:
 
     def test_the_denominators_count_the_pixels_of_gamma(self) -> None:
         """The windows of the second layer and its denominators are those of Γ ∩ w: one pixel
-        in two along each axis, the band map's window subsampled alike (OP-3 if none is left)."""
+        in two along each axis, the band map's window subsampled alike. Here, with a mask, the
+        means of j3 = 1 keep no point on Γ, so j3 = 1 stays on the full grid even with a floor of
+        1 (the floor never leaves a mean empty, OP-3)."""
         data = _data_2d(masked=True)
-        plan = _operator(data, SecondLayerOptions(stride=2)).plan
+        plan = _operator(data, STRIDE_ALL).plan
         reference = _operator(data, SecondLayerOptions()).plan
         assert isinstance(plan, STPlanSingleDomain)
         assert isinstance(reference, STPlanSingleDomain)
+        assert plan.strided_scales == (0,)
         for triple, s4 in plan.s4.items():
             full = reference.s4[triple].weights
-            assert np.array_equal(s4.weights, full[::2, ::2])
-            assert s4.denominator == float(full[::2, ::2].sum()) > 0
+            if triple[2] == 0:
+                assert np.array_equal(s4.weights, full[::2, ::2])
+                assert s4.denominator == float(full[::2, ::2].sum()) > 0
+            else:
+                assert s4 is reference.s4[triple] or np.array_equal(s4.weights, full)
         for pair, s3 in plan.s3.items():
-            assert np.array_equal(s3.weights, reference.s3[pair].weights[::2, ::2])
-        for j3, maps in plan.second_layer.items():
-            assert all(w.shape == (8 // 2**j3,) * 2 for w in maps.windows)
-            if maps.band_window is not None:
-                band = reference.first_layer[j3].weights[::2, ::2]
-                assert np.array_equal(maps.windows[maps.band_window], band)
+            full = reference.s3[pair].weights
+            expected = full[::2, ::2] if pair[1] == 0 else full
+            assert np.array_equal(s3.weights, expected)
+        assert all(w.shape == (8, 8) for w in plan.second_layer[0].windows)
+        maps = plan.second_layer[0]
+        assert maps.band_window is not None
+        assert np.array_equal(
+            maps.windows[maps.band_window], reference.first_layer[0].weights[::2, ::2]
+        )
         assert plan.first_layer[0].weights.shape == (16, 16)
+
+
+# ---------------------------------------------------------------------- the floor
+
+
+class TestFloor:
+    """The floor of the stride (decision of 7 December 2026): a band scale whose smallest S3 or
+    S4 window keeps fewer than ``min_points`` points on Γ is computed on the full grid, bit for
+    bit as without the option, with one warning naming it and its count."""
+
+    def test_2d_strides_the_band_scales_above_the_floor_and_warns(self) -> None:
+        data = _data_2d(pbc=True, n=32)  # on Γ: 16 x 16 = 256 points at j3 = 0, 8 x 8 at j3 = 1
+        with (
+            _options.use(stride=2),
+            pytest.warns(UserWarning, match=r"j3=1 \(64 points\)") as found,
+        ):
+            operator = STOperator(data, 2, 2, compute_PS=False, standardize=False)
+        assert len(found) == 1
+        assert "leaves 1 band scale(s)" in str(found[0].message)
+        plan = operator.plan
+        assert isinstance(plan, STPlanSingleDomain)
+        assert plan.strided_scales == (0,)
+        assert (plan.stride_of(0), plan.stride_of(1)) == (2, 1)
+        assert plan.s4[(0, 0, 0)].denominator == 256.0  # Γ of level 0, 16 x 16
+        assert plan.s4[(0, 0, 1)].denominator == 256.0  # the full grid of level 1, 16 x 16
+        reference = _operator(data, SecondLayerOptions(), L=2).apply(data, norm="none")
+        strided = operator.apply(data, norm="none")
+        for name, axis in (("S3", 3), ("S4", 4)):  # the j3 axis of the full grid
+            before, after = (
+                np.asarray(reference.full_grid(name)),
+                np.asarray(strided.full_grid(name)),
+            )
+            assert np.array_equal(np.take(before, 1, axis), np.take(after, 1, axis), equal_nan=True)
+            assert not np.array_equal(
+                np.take(before, 0, axis), np.take(after, 0, axis), equal_nan=True
+            )
+
+    def test_a_lower_floor_strides_every_band_scale_without_a_warning(self) -> None:
+        data = _data_2d(pbc=True, n=32)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            with _options.use(stride=2, min_points=64):
+                plan = STOperator(data, 2, 2, compute_PS=False, standardize=False).plan
+            without = STOperator(data, 2, 2, compute_PS=False, standardize=False).plan
+        assert isinstance(plan, STPlanSingleDomain)
+        assert isinstance(without, STPlanSingleDomain)
+        assert plan.strided_scales == (0, 1)
+        assert without.strided_scales == ()
+
+    def test_tensor_prod_strides_the_scales_above_the_floor_and_warns(self) -> None:
+        data = _data_tensor_prod_16()
+        with (
+            _options.use(stride=2),
+            pytest.warns(UserWarning, match=r"j3=\(0, 1\) \(128 points\)") as found,
+        ):
+            operator = STOperatorTensorProd(data, [2, 2], [2, 2], standardize=False)
+        assert len(found) == 1
+        assert "leaves 3 band scale(s)" in str(found[0].message)
+        plan = operator.plan
+        assert isinstance(plan, STPlanTensorProd)
+        assert plan.strided_scales == ((0, 0),)
+        assert [s.stride for s in plan.loop.second_layer] == [2, 1, 1, 1]
+        reference = _operator(data, SecondLayerOptions(), J=[2, 2], L=[2, 2]).apply(
+            data, norm="none"
+        )
+        strided = operator.apply(data, norm="none")
+        before, after = np.asarray(reference.full_grid("S4")), np.asarray(strided.full_grid("S4"))
+        # The axes of the full grid: c1, c2, j1 (two blocks), j2, j3 (two blocks), orientations.
+        assert not np.array_equal(
+            before[..., 0, 0, :, :, :, :, :, :], after[..., 0, 0, :, :, :, :, :, :], equal_nan=True
+        )
+        for j3 in ((0, 1), (1, 0), (1, 1)):
+            kept = (slice(None),) * 6 + j3
+            assert np.array_equal(before[kept], after[kept], equal_nan=True)
 
 
 # ---------------------------------------------------------------------- the dropped diagonal
@@ -384,9 +505,12 @@ class TestDifferentiation:
     on both backends."""
 
     @staticmethod
-    def _function(backend: Backend, data: Any) -> tuple[Any, Any]:
-        kwargs = {"J": [2, 1], "L": [2, 2]} if data._geometry == "tensor_prod" else {"L": 2}
-        operator = _operator(data, BOTH, **kwargs)
+    def _function(
+        backend: Backend, data: Any, options: SecondLayerOptions = BOTH, **kwargs: Any
+    ) -> tuple[Any, Any]:
+        if not kwargs:
+            kwargs = {"J": [2, 1], "L": [2, 2]} if data._geometry == "tensor_prod" else {"L": 2}
+        operator = _operator(data, options, **kwargs)
 
         def function(array: Any) -> Any:
             return estel.functional.scattering(
@@ -407,6 +531,19 @@ class TestDifferentiation:
         v = backend.asarray(_field(tuple(x.shape), 1), "float64")
         value, tangent = backend.jvp(function, (x,), (v,))
         assert bool(np.all(np.isfinite(backend.to_numpy(value))))
+        np.testing.assert_allclose(
+            backend.to_numpy(tangent),
+            _central_difference(backend, function, x, v),
+            rtol=RTOL,
+            atol=ATOL,
+        )
+
+    def test_jvp_through_a_prefix_filtered_at_both_strides(self, backend: Backend) -> None:
+        """The floor on a tensor product: the prefix (0,) is filtered at both strides along
+        block 0, and the scales below the floor stay on the full grid."""
+        x, function = self._function(backend, _data_tensor_prod_16(), FLOOR, J=[2, 2], L=[2, 2])
+        v = backend.asarray(_field(tuple(x.shape), 1), "float64")
+        _, tangent = backend.jvp(function, (x,), (v,))
         np.testing.assert_allclose(
             backend.to_numpy(tangent),
             _central_difference(backend, function, x, v),

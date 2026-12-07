@@ -215,8 +215,9 @@ def _second_layer(
     n_channels, L = plan.n_channels, plan.L  # noqa: N806
     # The moduli of the scales j2 ≤ j3, stacked (real, 1/(2L) of the second layer), then one
     # convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading. With a stride
-    # (_options, M-STRIDE), at the positions of Γ only, and the band map subsampled to Γ.
-    stride = plan.options.stride
+    # (_options, M-STRIDE), at the positions of Γ only, and the band map subsampled to Γ, when
+    # j3 is above the floor (``plan.strided_scales``).
+    stride = plan.stride_of(j3)
     axes = tuple(range(-plan.ndim, 0))
     arms = xp.stack([moduli[j2] for j2 in maps.arms], axis=1)
     if _loop._SUBSAMPLE_BY_SLICING:

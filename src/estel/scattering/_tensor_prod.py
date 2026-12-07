@@ -101,6 +101,10 @@ class SecondLayerScale:
     s4_rows: NDArray[np.int64]
     """The chunks of the segment of S4 at j3, as rows of ``(arm1, c1, arm2, c2)`` flattened."""
     s4_denominators: NDArray[np.float64]
+    stride: int = 1
+    """The stride of the second layer of j3 along every block (``_options``, M-STRIDE): 2 when
+    the option is on and every S3 and S4 mean of j3 keeps at least the floor of points on Γ,
+    else 1, the full grid."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -116,6 +120,9 @@ class LoopTensorProd:
     """Every wavelet scale j3, in lexicographic order."""
     moments_denominator: float
     """The number of pixels of the field, the denominator of mean and var (no border)."""
+    unstrided: tuple[tuple[ScaleTensorProd, int], ...] = ()
+    """With the stride on, the wavelet scales the floor leaves on the full grid, each with the
+    smallest count of points its S3 or S4 means would keep on Γ; the plan warns once with it."""
 
     def second(self, j3: ScaleTensorProd) -> SecondLayerScale:
         """The :class:`SecondLayerScale` of the wavelet scale ``j3``."""
@@ -153,9 +160,12 @@ def build_loop_tensor_prod(
 
     ``options``, the prototype options of the second layer (``_options``): with a stride, the
     crops of the second layer and its denominators are those of Γ along every block, one pixel
-    in two (M-STRIDE); with the S4 diagonal dropped, the chunks with j1 = j2 = j3 as
-    multi-indices are left out of the S4 rows (M-STRICT, the diagonal only), so that a wavelet
-    scale with no S4 chunk computes no S4 Gram product.
+    in two (M-STRIDE), at the wavelet scales whose every S3 and S4 mean keeps at least
+    ``options.min_points`` points on Γ (the product of the per-block counts); the others keep
+    the full grid (``SecondLayerScale.stride`` 1) and are listed in ``unstrided``. With the S4
+    diagonal dropped, the chunks with j1 = j2 = j3 as multi-indices are left out of the S4 rows
+    (M-STRICT, the diagonal only), so that a wavelet scale with no S4 chunk computes no S4 Gram
+    product.
 
     The chunks of a segment follow the order of the compact layout of T3.6
     (``layout_tensor_prod``): the channel pairs, then the scales, in lexicographic order. The
@@ -177,8 +187,6 @@ def build_loop_tensor_prod(
     @functools.cache
     def count(a: int, level: int, border: int, stride: int = 1) -> float:
         return float(crop(a, level, border, stride).sum())
-
-    stride = options.stride
 
     def border(a: int, history: tuple[int, ...], level: int) -> int:
         return blocks[a].border(history, level)
@@ -215,6 +223,7 @@ def build_loop_tensor_prod(
 
     # ---- second layer
     second = []
+    unstrided: list[tuple[ScaleTensorProd, int]] = []
     for j3 in lexicographic(J):
         level = tuple(b.scale_levels[j] for b, j in zip(blocks, j3, strict=True))
         arms = arm_order(j3)
@@ -229,6 +238,27 @@ def build_loop_tensor_prod(
 
         def band_border(a: int, level: ScaleTensorProd = level, j3: ScaleTensorProd = j3) -> int:
             return border(a, (j3[a],), level[a])
+
+        def points(widths: list[int], stride: int, level: ScaleTensorProd = level) -> float:
+            # The points of a window of j3 whose border is ``widths[a]`` along block a.
+            return math.prod(count(a, level[a], widths[a], stride) for a in range(n_blocks))
+
+        # The floor: j3 is strided when its smallest S3 or S4 window keeps the floor on Γ.
+        stride = 1
+        if options.stride != 1:
+            windows = [
+                [max(arm_border(a, j2[a]), band_border(a)) for a in range(n_blocks)] for j2 in heads
+            ] + [
+                [max(arm_border(a, j1[a]), arm_border(a, j2[a])) for a in range(n_blocks)]
+                for j1 in heads
+                for j2 in heads
+                if precedes(j1, j2) and not (options.drop_s4_diagonal and j1 == j2 == j3)
+            ]
+            smallest = min(points(widths, options.stride) for widths in windows)
+            if smallest >= options.min_points:
+                stride = options.stride
+            else:
+                unstrided.append((j3, int(smallest)))
 
         arm_crops: list[NDArray[np.float64] | None] = []
         band_crops: list[NDArray[np.float64] | None] = []
@@ -281,9 +311,11 @@ def build_loop_tensor_prod(
                 s3_denominators=read_only(s3_den, np.float64),
                 s4_rows=read_only(s4_rows, np.int64),
                 s4_denominators=read_only(s4_den, np.float64),
+                stride=stride,
             )
         )
     return LoopTensorProd(
+        unstrided=tuple(unstrided),
         first_layer=tuple(first),
         pairs=ordered_12,
         second_layer=tuple(second),
