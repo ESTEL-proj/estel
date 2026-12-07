@@ -228,7 +228,7 @@ def build_wavelet_plan_tensor_prod(
                 spec.geometry,
                 shape,
                 spec.pbc,
-                data.mask if a == data._masked_block else None,
+                data.mask if a == data._mask_block else None,
                 n_scales,
                 n_orientations,
                 wavelet,
@@ -237,7 +237,7 @@ def build_wavelet_plan_tensor_prod(
             )
         )
     axes = tuple(spec.axes for spec in specs)
-    mask_block = data._masked_block
+    mask_block = data._mask_block
     return WaveletPlanTensorProd(
         blocks=tuple(plans),
         axes=axes,

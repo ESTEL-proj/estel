@@ -31,7 +31,16 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..backend import _registry
-from ._base import Data, DownsampleWeights, _promote_spatial, _StaticMask, _to_backend
+from ._base import (
+    Data,
+    DownsampleWeights,
+    _check_stray_nan,
+    _frozen_mask,
+    _mask_array,
+    _promote_spatial,
+    _StaticMask,
+    _to_backend,
+)
 from ._cartesian import DataCartesian
 
 
@@ -82,6 +91,8 @@ class DataTensorProd(Data):
 
     _blocks: tuple[BlockSpecTensorProd, ...]
     _mask_block: int | None
+    """The index of the block the mask covers, the 2D block, or ``None`` when no value is
+    missing (LF8, the first case); read by the wavelet operator of the tensor product."""
 
     def __init__(
         self,
@@ -107,7 +118,7 @@ class DataTensorProd(Data):
             )
             first += geometry.ndim
         nan = np.asarray(backend.to_numpy(backend.xp.isnan(values)), dtype=bool)
-        full_mask, mask_block = _validate_mask_tensor_prod(mask, nan, tuple(specs), backend, cls)
+        full_mask, mask_block = _block_mask(mask, nan, tuple(specs), backend, cls)
         self._set_blocks(values, tuple(specs), backend_name, full_mask, mask_block)
 
     # ------------------------------------------------------------------ construction
@@ -172,12 +183,6 @@ class DataTensorProd(Data):
     def _block_specs(self) -> tuple[BlockSpecTensorProd, ...]:
         """The static description of each block: its geometry, its axes and its ``pbc``."""
         return self._blocks
-
-    @property
-    def _masked_block(self) -> int | None:
-        """The index of the block the mask covers, the 2D block, or ``None`` when no value is
-        missing (LF8, the first case)."""
-        return self._mask_block
 
     # ------------------------------------------------------------------ pytree
 
@@ -303,7 +308,7 @@ class DataTensorProd(Data):
 # ---------------------------------------------------------------------- validation
 
 
-def _validate_mask_tensor_prod(
+def _block_mask(
     mask: Any,
     nan: NDArray[np.bool_],
     specs: tuple[BlockSpecTensorProd, ...],
@@ -353,14 +358,7 @@ def _validate_mask_tensor_prod(
             )
         found = np.asarray(everywhere, dtype=bool)
     else:
-        if _registry.backend_of(mask) is not None:
-            mask = backend.to_numpy(mask)
-        found = np.asarray(mask)
-        if found.dtype != np.bool_:
-            raise TypeError(
-                f"{cls.__name__}: the mask has dtype {found.dtype}; pass a boolean array, True "
-                "where a value is missing."
-            )
+        found = _mask_array(mask, backend, cls)
         if found.shape != block_shape:
             spatial = tuple(shape[2:])
             raise ValueError(
@@ -368,27 +366,13 @@ def _validate_mask_tensor_prod(
                 f"{a}) has shape {block_shape}; the spatial shape of the array is {spatial}. "
                 f"{advice} Pass a boolean array of shape {block_shape}."
             )
-        full = np.broadcast_to(
-            found.reshape(tuple(n if i in axes else 1 for i, n in enumerate(shape))), shape
-        )
-        stray = nan & ~full
-        if stray.any():
-            raise ValueError(
-                f"{cls.__name__}: the array has {int(stray.sum())} NaN outside the mask, which "
-                "would make every statistic NaN. Add those pixels to the mask, or replace the "
-                "NaN with values."
-            )
-    if found.all():
-        raise ValueError(
-            f"{cls.__name__}: every pixel of the 2D block is missing, so no statistic can be "
-            "computed (maths.md OP-3). Pass data with at least one valid pixel."
-        )
-    if not found.any():
+        covered = found.reshape(tuple(n if i in axes else 1 for i, n in enumerate(shape)))
+        _check_stray_nan(nan, covered, cls)
+    frozen = _frozen_mask(found, cls, "every pixel of the 2D block")
+    if not frozen.any():
         # No value is missing: the same data as without a mask, bit for bit (the window of
         # every mean is then a rectangle, read as slices, not weights).
         return None, None
-    frozen = np.array(found, dtype=bool, copy=True)
-    frozen.setflags(write=False)
     return frozen, a
 
 

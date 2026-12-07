@@ -44,11 +44,12 @@ class MaskMaps:
     full_res: BoolMap
     """m⁽⁰⁾, the full-resolution mask."""
     smooth_invalid: Mapping[int, BoolMap]
-    """For ``d`` in 1 … max(scale_levels): the invalid pixels of the field downsampled to
-    level ``d`` (layer 0 of M-MASK)."""
+    """For ``d`` in 1 … max(scale_levels), or up to the low-pass level of a block of a tensor
+    product (``n_levels``): the invalid pixels of the field downsampled to level ``d`` (layer 0
+    of M-MASK)."""
     smooth_reweight: Mapping[int, RealMap]
-    """For ``d`` in 1 … max(scale_levels): the reweighting 1 / (1 - f) of the last step down
-    to level ``d`` of the field (M-DOWN-MASK), 0 at invalid pixels."""
+    """For the same ``d``: the reweighting 1 / (1 - f) of the last step down to level ``d`` of
+    the field (M-DOWN-MASK), 0 at invalid pixels."""
     wav_invalid: Mapping[tuple[int, int], BoolMap]
     """For ``(d, j)``, ``d`` above the level of scale ``j``: the invalid pixels of first-layer
     data convolved at scale ``j``, then downsampled to level ``d``."""
@@ -224,12 +225,11 @@ def build_mask_maps_with(
     smooth = [(m0, np.ones(m0.shape))]
     for d in range(1, n_field_levels):
         smooth.append(_threshold(decimate(d - 1, _as_real(smooth[-1][0])), threshold))
-    n_levels = n_scale_levels
 
     layer1: dict[int, BoolMap] = {}
     wav: dict[tuple[int, int], tuple[BoolMap, RealMap]] = {}
     layer2: dict[tuple[int, int], BoolMap] = {}
-    for d in range(n_levels):
+    for d in range(n_scale_levels):
         # First-layer data of the scales of earlier levels, brought one step down to level d.
         wav = {
             **wav,

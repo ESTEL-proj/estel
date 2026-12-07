@@ -454,7 +454,7 @@ def test_missing_values_are_those_of_the_2d_block() -> None:
     expected = np.zeros((16, 16), dtype=bool)
     expected[0, 0] = True
     np.testing.assert_array_equal(data.mask, expected)
-    assert data._masked_block == 0
+    assert data._mask_block == 0
     given = DataTensorProd(_valid_array(), [Data2D, Data1D], expected, pbc=[True, True])
     np.testing.assert_array_equal(given.mask, expected)
     assert given._tree_flatten()[1][2] is not None

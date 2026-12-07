@@ -96,7 +96,7 @@ def test_a_mask_with_no_missing_pixel_is_no_mask() -> None:
     plain = _data(field, None)
     masked = _data(field, np.zeros((N, N), dtype=bool))
     assert masked.mask is None
-    assert masked._masked_block is None
+    assert masked._mask_block is None
     expected = _vector(_operator(plain), plain)
     found = _vector(_operator(masked), masked)
     assert found.shape == expected.shape
@@ -117,7 +117,7 @@ def test_masked_statistics_are_finite_and_shift_invariant() -> None:
     field = _field((N, N, T))
     data = _data(np.where(mask[..., None], np.nan, field), None)
     np.testing.assert_array_equal(data.mask, mask)
-    assert data._masked_block == 0
+    assert data._mask_block == 0
     operator = _operator(data)
     stats = operator.apply(data, norm="none")
     vector = _numpy(stats.to_vector())
@@ -139,7 +139,9 @@ def test_masked_statistics_are_finite_and_shift_invariant() -> None:
             # The centred scale, the low-pass filter in every block (M-LP, OP-42): the
             # smoothing kernel sums to 1.00000004 (M-SMOOTH-2D, OP-59), so the normalised
             # downsampling reproduces a constant to 4e-8 at the reweighted pixels near the
-            # hole, and X - <X> moves by that much; a wavelet scale cancels it exactly.
+            # hole, and X - <X> moves by that much; the wavelet scales see that defect only
+            # through the few reweighted pixels their uncropped support reads, to rounding for
+            # this corner hole (an interior hole may need the same allowance).
             strict[..., 2, 1, :, :] = False
             loose = finite & ~strict
             np.testing.assert_allclose(got[loose], want[loose], rtol=1e-7, err_msg=family)
@@ -342,6 +344,40 @@ def test_means_equal_a_numpy_reassembly_of_the_single_domain_operators(backend: 
                     product = arms[l1_1, l1_0][None, None] * np.conj(arms)
                     s4_found[l1_0, l1_1, :, :, l3_0, l3_1] = _mean(product, w2d_s4, w1d_s4).T
     _close(_numpy(stats.full_grid("S4"))[0, 0, 0, 0, 0, 0, 0, 1, 0], s4_found, "S4")
+
+
+def test_the_blocks_exchanged_give_the_same_statistics() -> None:
+    """``[Data1D, Data2D]`` on the field with its axes permuted, the mask on block 1, gives the
+    statistics of ``[Data2D, Data1D]`` up to rounding (M-W1-TENSORPROD, "blocks exchanged"): the
+    1D steps leave the validity of the 2D block unchanged, so they commute with its masked
+    steps. This exercises the masked block after another block: its maps broadcast over the
+    trailing axes, and the arms of the second layer are brought along it piece by piece with
+    several arms per piece."""
+    mask = _hole()
+    field = _field((N, N, T))
+    first = _data(field, mask)
+    second = DataTensorProd(
+        np.moveaxis(field, -1, 0), [Data1D, Data2D], mask=mask, pbc=[False, False]
+    )
+    assert second._mask_block == 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        stats = STOperatorTensorProd(first, J, L, standardize=False).apply(first, norm="none")
+        other = STOperatorTensorProd(second, J[::-1], L[::-1], standardize=False).apply(
+            second, norm="none"
+        )
+    rtol, atol = ROUNDING["float64"]
+    for family, groups in (("mean", 0), ("var", 0), ("S1", 2), ("S2", 2), ("S3", 4), ("S4", 6)):
+        want, got = _numpy(stats.full_grid(family)), _numpy(other.full_grid(family))
+        # Each group of two block axes (a scale or an orientation per block) is swapped.
+        order = [0, 1, 2, *(3 + 2 * g + i for g in range(groups) for i in (1, 0))]
+        got = np.transpose(got, order) if groups else got
+        finite = np.isfinite(want)
+        assert np.array_equal(finite, np.isfinite(got))
+        scale = float(np.abs(want[finite]).max())
+        np.testing.assert_allclose(
+            got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
+        )
 
 
 # ---------------------------------------------------------------------- errors and files

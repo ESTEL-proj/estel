@@ -9,13 +9,15 @@ the construction of the operator, the forward pass ``operator.apply(data, norm="
 (the median of the timed runs), one evaluation of the loss ||v(x) - t||^2 with its gradient, and
 the peak resident memory of the process, in a process of its own per run, so that the peaks do not
 mix. J per block = floor(log2 N) - 3 at least 1, L = (4, 2, 2), the low-pass filters of every
-block, no standardisation, float32: the settings of the STOC benchmark script.
+block, no standardisation, float32: the settings of the STOC runs.
+
+PyTorch only, unlike ``bench/_estel.py``, which goes through the backend protocol: the STOC runs
+are PyTorch runs, and the script reads the device's peak memory counter and builds the gradient
+leaf as they do.
 
 Usage (from the repository, with the environment of ``make check``):
     uv run python bench/stoc_mask_prototype.py                       # 32x32x32x16, CPU
     uv run python bench/stoc_mask_prototype.py --case 32x32x16 --device cuda --repeats 3
-The option ``--mask`` the STOC benchmark script (``estel_bench_4d.py``) should get builds the same
-mask (:func:`coast_mask`) and passes it as ``mask=`` to ``DataTensorProd``, nothing else changes.
 """
 
 from __future__ import annotations
@@ -60,7 +62,8 @@ def peak_rss_gib() -> float:
     return peak / 2**30 if sys.platform == "darwin" else peak / 2**20
 
 
-def run_child(args: argparse.Namespace) -> dict[str, Any]:
+def run_case_tensor_prod(args: argparse.Namespace) -> dict[str, Any]:
+    """One run of the tensor product, masked or not, in this process: its measures."""
     import numpy as np
     import torch
 
@@ -154,7 +157,7 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=4)
     args = parser.parse_args()
     if args.child:
-        print(json.dumps(run_child(args)), flush=True)
+        print(json.dumps(run_case_tensor_prod(args)), flush=True)
         return
     rows = []
     for masked in (False, True):
