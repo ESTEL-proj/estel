@@ -39,14 +39,25 @@ Where it is implemented:
 
 ## State of the checks (updated in the final commit of 7 December 2026)
 
-- Done: the new test module passes on PyTorch and JAX in the full tier (45 tests); `ruff check`;
-  `make check` on b99e258 was green but for one naming rule (a test helper renamed
-  `_data_16_tensor_prod` in this commit: rerun `make check` to confirm, the fast tiers passed, 2084
-  tests on torch and 302 on jax); `make bench BENCH_CASE=planar-periodic` with the options off:
-  every family and the gradient differ by 0.0 from origin/main ce55072 (the default path unchanged).
-- Not done: the independent review of the diff since 8428e69 was launched (a fresh subagent with the
-  diff, the maintainer's decision, `docs/agents/review_rules.md` and the working rules) and had not
-  reported when the session reached its usage limit: launch it again and fix its findings.
+- Done: the new test module passes on PyTorch and JAX in the full tier (45 tests); `make check`
+  green on the final head (fast tiers 2094 tests on torch, 302 on jax); `make bench
+  BENCH_CASE=planar-periodic` with the options off: every family and the gradient differ by 0.0
+  from origin/main ce55072 (the default path unchanged).
+- The independent review of the diff since 8428e69 (a fresh subagent with the diff, the maintainer's
+  decision, `docs/agents/review_rules.md` and the working rules): seven findings, addressed in the
+  final commit. (1) must-fix: the two floor tests indexed the j2 axis of the full grids where they
+  meant j3 (the grids have a batch axis first), so the "unstrided scale equals the default" check
+  looked at the wrong axis: fixed (axes 4 and 5 in 2D, 7 leading slices in the tensor product).
+  (2) the chain of block 0 was downsampled and concatenated twice when two strides share one
+  group of arms: the chains are now shared between strides whose groups are one object. (3) the
+  environment variable is parsed with `isdecimal`, so a non-ASCII digit gets the message that
+  names it. (4) the floor enters the plan's key only with the stride, so two stride-1 plans with
+  different floors are equal. (5) a common accessor of the stride for both plans: left as is,
+  polish. (6) the JVP through a prefix filtered at both strides takes 0.15 s. (7) a dead `is`
+  branch removed. The reviewer confirmed the default path bit-for-bit unchanged and the counts
+  (Γ ∩ w with a mask, the product of the per-block counts), and noted that "the window of its
+  means" is implemented as the smallest S3 or S4 window of the band scale, a conservative reading
+  for the maintainer to confirm.
 
 ## Measurements with the floor (128 × 128, J = 5, L = 4, 16 realisations, float64, floor 256)
 

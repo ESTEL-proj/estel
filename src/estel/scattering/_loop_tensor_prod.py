@@ -283,8 +283,10 @@ def _second_layer_grams(
         block = blocks[a]
         tails = sorted({tail[1:] for tail in next(iter(groups.values()))})
         out: list[tuple[ScaleTensorProd, Any, Any]] = []
-        # (stride, tail): the arms with j2_a < j, brought to the level of j, for every stride
-        # some later scale of block a still needs.
+        # (source, tail): the arms with j2_a < j, brought to the level of j, for every stride
+        # some later scale of block a still needs; strides whose groups are one object (at
+        # block 0, the moduli) share one chain, keyed by the first of them.
+        source = {s: next(t for t in sorted(groups) if groups[t] is groups[s]) for s in groups}
         chains: dict[tuple[int, ScaleTensorProd], Any] = {}
         for j in range(block.J):
             needed = strides_under((*prefix, j))
@@ -293,18 +295,24 @@ def _second_layer_grams(
             for stride in sorted(later):
                 for tail in tails:
                     level = level_of(prefix, a, j, tail)
-                    previous = chains.get((stride, tail))
-                    if previous is not None:
-                        previous, _ = _bring(
-                            wavelets,
-                            previous,
-                            level_of(prefix, a, j - 1, tail),
-                            a,
-                            block.scale_levels[j],
+                    key = (source[stride], tail)
+                    if key in chains and chains[key][0] == j:
+                        stacked = chains[key][1]  # built for an earlier stride of this j
+                    else:
+                        previous = chains[key][1] if key in chains else None
+                        if previous is not None:
+                            previous, _ = _bring(
+                                wavelets,
+                                previous,
+                                level_of(prefix, a, j - 1, tail),
+                                a,
+                                block.scale_levels[j],
+                            )
+                        new = groups[stride][(j, *tail)]
+                        stacked = (
+                            new if previous is None else xp.concat([previous, new], axis=1 + a)
                         )
-                    new = groups[stride][(j, *tail)]
-                    stacked = new if previous is None else xp.concat([previous, new], axis=1 + a)
-                    chains = {**chains, (stride, tail): stacked}
+                        chains = {**chains, key: (j, stacked)}
                     if stride in needed:
                         filtered = {
                             **filtered,

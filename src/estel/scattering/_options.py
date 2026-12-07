@@ -91,7 +91,9 @@ class SecondLayerOptions:
         return self.stride == 1 and not self.drop_s4_diagonal
 
     def _key(self) -> tuple[int, bool, int]:
-        return (self.stride, self.drop_s4_diagonal, self.min_points)
+        """What tells two plans apart: the floor counts only with the stride, since without it
+        the floor changes no value."""
+        return (self.stride, self.drop_s4_diagonal, self.min_points if self.stride != 1 else 0)
 
 
 DEFAULT = SecondLayerOptions()
@@ -123,7 +125,7 @@ def from_environment() -> SecondLayerOptions:
         )
     if drop.strip() not in ("0", "1"):
         raise ValueError(f"{DROP_VARIABLE}={drop!r}: set it to 0 (the default) or 1, or unset it.")
-    if not floor.strip().isdigit() or int(floor) < 1:
+    if not floor.strip().isdecimal() or int(floor) < 1:
         raise ValueError(
             f"{MIN_POINTS_VARIABLE}={floor!r}: set it to a number of points, at least 1 "
             f"({DEFAULT.min_points} by default), or unset it."

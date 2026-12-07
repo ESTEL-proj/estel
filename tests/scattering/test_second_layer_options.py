@@ -352,7 +352,7 @@ class TestStridedStatistics:
                 assert np.array_equal(s4.weights, full[::2, ::2])
                 assert s4.denominator == float(full[::2, ::2].sum()) > 0
             else:
-                assert s4 is reference.s4[triple] or np.array_equal(s4.weights, full)
+                assert np.array_equal(s4.weights, full)
         for pair, s3 in plan.s3.items():
             full = reference.s3[pair].weights
             expected = full[::2, ::2] if pair[1] == 0 else full
@@ -391,7 +391,9 @@ class TestFloor:
         assert plan.s4[(0, 0, 1)].denominator == 256.0  # the full grid of level 1, 16 x 16
         reference = _operator(data, SecondLayerOptions(), L=2).apply(data, norm="none")
         strided = operator.apply(data, norm="none")
-        for name, axis in (("S3", 3), ("S4", 4)):  # the j3 axis of the full grid
+        # The j3 axis of the full grids: S3 is (Nb, c1, c2, j2, j3, l2, l3), S4 (Nb, c1, c2,
+        # j1, j2, j3, l1, l2, l3).
+        for name, axis in (("S3", 4), ("S4", 5)):
             before, after = (
                 np.asarray(reference.full_grid(name)),
                 np.asarray(strided.full_grid(name)),
@@ -431,12 +433,13 @@ class TestFloor:
         )
         strided = operator.apply(data, norm="none")
         before, after = np.asarray(reference.full_grid("S4")), np.asarray(strided.full_grid("S4"))
-        # The axes of the full grid: c1, c2, j1 (two blocks), j2, j3 (two blocks), orientations.
+        # The axes of the full grid: Nb, c1, c2, j1 (two blocks), j2, j3 (two blocks), then the
+        # six orientation axes.
         assert not np.array_equal(
             before[..., 0, 0, :, :, :, :, :, :], after[..., 0, 0, :, :, :, :, :, :], equal_nan=True
         )
         for j3 in ((0, 1), (1, 0), (1, 1)):
-            kept = (slice(None),) * 6 + j3
+            kept = (slice(None),) * 7 + j3
             assert np.array_equal(before[kept], after[kept], equal_nan=True)
 
 
