@@ -21,6 +21,7 @@ import array_api_compat
 import numpy as np
 import torch
 import torch.nn.functional as F  # noqa: N812
+import torch.utils.checkpoint
 
 from .. import _checks
 from .._protocol import DType, LbfgsResult, LbfgsState, PadMode, Primals
@@ -499,6 +500,16 @@ class TorchBackend:
 
     def stop_gradient(self, x: torch.Tensor) -> torch.Tensor:
         return _tensor(x, "x").detach().clone()
+
+    def checkpoint(self, fn: Callable[..., Any], *arrays: Any) -> Any:
+        # The non-reentrant variant: ``backward()``, ``torch.autograd.grad`` and the double
+        # backward work through it, and it asks nothing of the arrays' ``requires_grad``. It
+        # rests on saved-tensor hooks, which the transforms of ``torch.func`` (``value_and_grad``,
+        # ``vjp``, ``jvp``, ``hvp`` of this backend) refuse: under one, the block runs as it is,
+        # the same values and derivatives without the recomputation.
+        if torch._C._are_functorch_transforms_active():
+            return fn(*arrays)
+        return torch.utils.checkpoint.checkpoint(fn, *arrays, use_reentrant=False)
 
     def value_and_grad(self, fn: Callable[..., Any]) -> Callable[..., tuple[Any, Any]]:
         scalar_fn = _real_scalar(fn)

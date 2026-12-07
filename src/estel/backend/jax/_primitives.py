@@ -370,6 +370,9 @@ class JaxBackend:
     def stop_gradient(self, x: jax.Array) -> jax.Array:
         return lax.stop_gradient(_array(x, "x"))
 
+    def checkpoint(self, fn: Callable[..., Any], *arrays: Any) -> Any:
+        return jax.checkpoint(fn)(*arrays)
+
     def value_and_grad(self, fn: Callable[..., Any]) -> Callable[..., tuple[Any, Any]]:
         scalar_fn = _real_scalar(fn)
 

@@ -33,6 +33,7 @@ PRIMITIVES = (
     "complex_to_real_pairs",
     "real_pairs_to_complex",
     "stop_gradient",
+    "checkpoint",  # internal, register card LF36 (M-GRAD): the level-wise gradients
     "random_normal",
     "make_key",
     "jit",

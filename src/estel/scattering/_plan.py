@@ -134,6 +134,7 @@ from ..wavelets._operator_tensor_prod import (
     WaveletPlanTensorProd,
     build_wavelet_plan_tensor_prod,
 )
+from . import _levelwise
 from ._filters import (
     STFilters,
     STFiltersSingleDomain,
@@ -422,6 +423,10 @@ class _PlanFieldsSingleDomain:
     it (``compute_PS=False``, or data that are not 2D). The loop computes it with the estimators
     of ``spectra._estimators`` on the field after the standardisation, and
     writes it after the values of the loop, the last floats of the buffer (task T4.1)."""
+    levelwise_grad: str = _levelwise.OFF
+    """The prototype switch of level-wise gradients (``_levelwise``; register card LF36), read
+    from the environment when the plan is built: ``"0"`` (the default), ``"level"`` or
+    ``"band"``. It changes no value; it says what the backward pass keeps."""
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -694,6 +699,7 @@ def build_plan_with_tables_single_domain(
     _check_empty_single_domain(means, weights, stacklevel + 1)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
+    levelwise_grad = _levelwise.from_environment()
 
     plan = STPlanSingleDomain(
         n_channels=data.n_channels,
@@ -727,8 +733,10 @@ def build_plan_with_tables_single_domain(
             matrix.tobytes(),
             bool(standardize),
             spectrum,
+            levelwise_grad,
         ),
         spectrum=spectrum,
+        levelwise_grad=levelwise_grad,
     )
     return plan, tables
 
@@ -873,6 +881,10 @@ class STPlanTensorProd(STPlan):
     s4: tuple[tuple[tuple[int, int, int], ...], ...]
     """For each block, its triples ``(j1, j2, j3)`` of S4, j1 ≤ j2 ≤ j3 < J_a (M-IDX-TENSORPROD)."""
     _key: tuple[Any, ...] = field(repr=False)
+    levelwise_grad: str = _levelwise.OFF
+    """The prototype switch of level-wise gradients (``_levelwise``; register card LF36), read
+    from the environment when the plan is built: ``"0"`` (the default), ``"level"`` or
+    ``"band"``. It changes no value; it says what the backward pass keeps."""
 
     @property
     def n_blocks(self) -> int:
@@ -1010,6 +1022,7 @@ def build_statistics_plan_tensor_prod(
         warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
     flags = list(wavelets.lowpass_blocks)
     scales = tuple(range(block.J) for block in wavelets.blocks)
+    levelwise_grad = _levelwise.from_environment()
     return STPlanTensorProd(
         geometry=type(data),
         wavelets=wavelets,
@@ -1041,7 +1054,9 @@ def build_statistics_plan_tensor_prod(
             data.n_channels,
             matrix.tobytes(),
             bool(standardize),
+            levelwise_grad,
         ),
+        levelwise_grad=levelwise_grad,
     )
 
 

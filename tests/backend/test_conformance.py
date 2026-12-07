@@ -934,6 +934,30 @@ class TestDifferentiation:
         assert_close(backend, hv, 2 * x * v, dtype)
         assert_close(backend, backend.stop_gradient(backend.asarray(x, dtype)), x, dtype)
 
+    def test_checkpoint(self, backend: Backend, dtype: DType) -> None:
+        """A checkpointed block gives the values of its function, the same gradient and the
+        same Hessian-vector product (register card LF36): f(x, y) = Σ (x·y)², through a block
+        that returns a tuple with a ``None``, has gradient 2·x·y² and second derivative 2·y²·v."""
+        xp = backend.xp
+        x, y, v = draw((4,), dtype, 16), draw((4,), dtype, 17), draw((4,), dtype, 18)
+        b = backend.asarray(y, dtype)
+
+        def block(a: Array, c: Array) -> tuple[Array, None]:
+            return a * c, None
+
+        def f(a: Array) -> Array:
+            product, nothing = backend.checkpoint(block, a, b)
+            assert nothing is None
+            return xp.sum(product * product)
+
+        value, grad = backend.value_and_grad(f)(backend.asarray(x, dtype))
+        assert_close(backend, value, np.asarray(((x * y) ** 2).sum()), dtype)
+        assert_close(backend, grad, 2 * x * y * y, dtype)
+        hv = backend.hvp(f, backend.asarray(x, dtype), backend.asarray(v, dtype))
+        assert_close(backend, hv, 2 * y * y * v, dtype)
+        plain = backend.to_numpy(backend.checkpoint(block, backend.asarray(x, dtype), b)[0])
+        np.testing.assert_array_equal(plain, backend.to_numpy(backend.asarray(x, dtype) * b))
+
     def test_value_and_grad_extra_arguments(self, backend: Backend, dtype: DType) -> None:
         xp = backend.xp
         x, y = draw((3,), dtype, 18), draw((3,), dtype, 19)

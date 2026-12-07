@@ -431,6 +431,33 @@ class Backend(Protocol):
         """
         ...
 
+    def checkpoint(self, fn: Callable[..., Any], *arrays: Array) -> Any:
+        """``fn(*arrays)``, whose intermediate arrays are recomputed in the backward pass
+        instead of kept: the level-wise gradients of the scattering loops (register card
+        LF36; ``torch.utils.checkpoint.checkpoint`` with ``use_reentrant=False``,
+        ``jax.checkpoint``). Internal: a prototype behind a switch, off by default.
+
+        Shapes:
+            Those of ``fn(*arrays)``: ``fn`` is a pure function of its array arguments
+            (closing over constants is allowed, over arrays that need a gradient is not)
+            returning an array or a tuple of arrays and ``None``.
+        Dtypes:
+            Those of ``fn(*arrays)``; real and complex arguments and results.
+        Values:
+            Exactly the values of ``fn(*arrays)``: the same operations run once in the
+            forward pass, and once more during the backward pass.
+        Gradients:
+            Those of ``fn``, at every order (reference, §3.2): the backward pass keeps only
+            ``arrays`` and recomputes the intermediates of ``fn`` from them.
+        Edge cases:
+            On PyTorch the recomputation rests on saved-tensor hooks, which the transforms of
+            ``torch.func`` refuse: under :meth:`value_and_grad`, :meth:`vjp`, :meth:`jvp` or
+            :meth:`hvp` of the PyTorch backend the block runs without it, with the same values
+            and derivatives; ``backward()`` and ``torch.autograd.grad`` (the syntheses)
+            recompute. On JAX every transform recomputes.
+        """
+        ...
+
     def value_and_grad(self, fn: Callable[..., Array]) -> Callable[..., tuple[Array, Array]]:
         """Value and gradient of a real scalar function, with respect to its first argument.
 

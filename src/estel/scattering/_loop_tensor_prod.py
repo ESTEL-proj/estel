@@ -44,10 +44,18 @@ are read from the products, those of the chunks of their segment (``SecondLayerS
 real diagonal (``_loop.compact_buffer``, ``statistics._layout.pack``); every table grows with
 the chunks, never with the coefficients.
 Nothing is written in place, and nothing depends on array values.
+
+**Level-wise gradients** (``_levelwise``; register card LF36, maths_step2.md M-GRAD): with the
+switch on, the products of each wavelet scale j3 (``"level"``), or of each j3 and band
+orientation l3 (``"band"``), come out of a checkpointed block (``Backend.checkpoint``) whose
+inputs are the arms and the band map of j3, and whose second-layer maps are recomputed in the
+backward pass; the block runs the recursion restricted to j3, the same operations on the same
+arrays, without the cache of prefixes.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 from typing import TYPE_CHECKING, Any
 
@@ -57,7 +65,7 @@ from ..data._base import Data
 from ..data._moments import modulus
 from ..statistics._layout import gather_tensor_prod
 from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
-from . import _loop
+from . import _levelwise, _loop
 from ._filters import STFiltersTensorProd
 from ._loop import (
     GramRows,
@@ -251,6 +259,49 @@ def _second_layer_grams(
         rest = tuple(blocks[a + 1 + i].scale_levels[t] for i, t in enumerate(tail))
         return (*head, blocks[a].scale_levels[j], *rest)
 
+    def advance(
+        a: int,
+        prefix: ScaleTensorProd,
+        groups: dict[ScaleTensorProd, Any],
+        tails: list[ScaleTensorProd],
+        chains: dict[ScaleTensorProd, Any],
+        j: int,
+    ) -> dict[ScaleTensorProd, Any]:
+        # The chains of block a at its scale j from those at j - 1: for each tail, the group
+        # brought one step down along block a, with the arms j2_a = j appended.
+        for tail in tails:
+            previous = chains.get(tail)
+            if previous is not None:
+                previous, _ = _bring(
+                    wavelets,
+                    previous,
+                    level_of(prefix, a, j - 1, tail),
+                    a,
+                    blocks[a].scale_levels[j],
+                )
+            new = groups[(j, *tail)]
+            stacked = new if previous is None else xp.concat([previous, new], axis=1 + a)
+            chains = {**chains, tail: stacked}
+        return chains
+
+    def convolved(
+        a: int,
+        prefix: ScaleTensorProd,
+        chains: dict[ScaleTensorProd, Any],
+        tails: list[ScaleTensorProd],
+        j: int,
+        orientation: int | None,
+    ) -> dict[ScaleTensorProd, Any]:
+        # The chains of block a at its scale j filtered along block a, (Nb, L3_a, L3_{a-1}, …,
+        # L3_0, n_arms, L·Nc, *spatial); one band orientation of the block kept when asked.
+        filtered: dict[ScaleTensorProd, Any] = {}
+        for tail in tails:
+            out = wavelets.convolve(chains[tail], j, block=a, level=level_of(prefix, a, j, tail))
+            if orientation is not None:
+                out = out[:, orientation : orientation + 1]
+            filtered = {**filtered, tail: out}
+        return filtered
+
     def stage(
         a: int, prefix: ScaleTensorProd, groups: dict[ScaleTensorProd, Any]
     ) -> list[tuple[ScaleTensorProd, Any, Any]]:
@@ -260,31 +311,87 @@ def _second_layer_grams(
         if a == n_blocks:
             (stack,) = groups.values()
             return [_leaf(backend, plan, loop, filters, prefix, stack, band[prefix])]
-        block = blocks[a]
         tails = sorted({tail[1:] for tail in groups})
         out: list[tuple[ScaleTensorProd, Any, Any]] = []
         chains: dict[ScaleTensorProd, Any] = {}
-        for j in range(block.J):
-            filtered: dict[ScaleTensorProd, Any] = {}
-            for tail in tails:
-                level = level_of(prefix, a, j, tail)
-                previous = chains.get(tail)
-                if previous is not None:
-                    previous, _ = _bring(
-                        wavelets,
-                        previous,
-                        level_of(prefix, a, j - 1, tail),
-                        a,
-                        block.scale_levels[j],
-                    )
-                new = groups[(j, *tail)]
-                stacked = new if previous is None else xp.concat([previous, new], axis=1 + a)
-                chains = {**chains, tail: stacked}
-                filtered = {**filtered, tail: wavelets.convolve(stacked, j, block=a, level=level)}
+        for j in range(blocks[a].J):
+            chains = advance(a, prefix, groups, tails, chains, j)
+            filtered = convolved(a, prefix, chains, tails, j, None)
             out.extend(stage(a + 1, (*prefix, j), filtered))
         return out
 
-    return stage(0, (), {j2: as_arm(u) for j2, u in moduli.items()})
+    def stage_of(
+        a: int,
+        prefix: ScaleTensorProd,
+        groups: dict[ScaleTensorProd, Any],
+        j3: ScaleTensorProd,
+        l3: tuple[int, ...] | None,
+        band_map: Any,
+        band_index: int | None,
+    ) -> tuple[Any, Any]:
+        # The recursion of ``stage`` restricted to one wavelet scale j3, and to one band
+        # orientation l3 when given: the same chains, brought and stacked alike up to j3_a at
+        # each block, filtered at j3_a only. The values of the products are those of ``stage``:
+        # the same operations on the same arrays; the cache of prefixes is given up.
+        if a == n_blocks:
+            (stack,) = groups.values()
+            return _leaf(backend, plan, loop, filters, j3, stack, band_map, band_index)[1:]
+        tails = sorted({tail[1:] for tail in groups})
+        chains: dict[ScaleTensorProd, Any] = {}
+        for j in range(j3[a] + 1):
+            chains = advance(a, prefix, groups, tails, chains, j)
+        orientation = None if l3 is None else l3[a]
+        filtered = convolved(a, prefix, chains, tails, j3[a], orientation)
+        return stage_of(a + 1, (*prefix, j3[a]), filtered, j3, l3, band_map, band_index)
+
+    arms = {j2: as_arm(u) for j2, u in moduli.items()}
+    if plan.levelwise_grad == _levelwise.OFF:
+        return stage(0, (), arms)
+
+    # Level-wise gradients (``_levelwise``; register card LF36): the products of one level, or of
+    # one level and one band orientation, come out of a checkpointed block whose inputs are the
+    # arms and the band map, which the first layer keeps anyway; its second-layer maps are
+    # recomputed in the backward pass, one block at a time.
+    keys = tuple(arms)
+
+    def block_of(j3: ScaleTensorProd, l3: tuple[int, ...] | None, band_index: int | None) -> Any:
+        def block(*arrays: Any) -> tuple[Any, Any]:
+            *of_arms, band_map = arrays
+            groups = dict(zip(keys, of_arms, strict=True))
+            return stage_of(0, (), groups, j3, l3, band_map, band_index)
+
+        return block
+
+    out: list[tuple[ScaleTensorProd, Any, Any]] = []
+    for j3 in _wavelet_scales(plan.J):
+        inputs = (*arms.values(), band[j3])
+        if plan.levelwise_grad == "level":
+            cross, gram = backend.checkpoint(block_of(j3, None, None), *inputs)
+        else:
+            # One block per band orientation l3, in the order of the flattened orientation axis
+            # of the products, (L3_{B-1}, …, L3_0) in C order.
+            parts = [
+                backend.checkpoint(block_of(j3, l3, index), *inputs)
+                for index, l3 in enumerate(_band_orientations(plan.L))
+            ]
+            cross = None if parts[0][0] is None else xp.concat([p[0] for p in parts], axis=1)
+            gram = None if parts[0][1] is None else xp.concat([p[1] for p in parts], axis=1)
+        out.append((j3, cross, gram))
+    return out
+
+
+def _wavelet_scales(J: tuple[int, ...]) -> list[ScaleTensorProd]:  # noqa: N803
+    """The wavelet scales j3 of the second layer, every j3_a < J_a, in lexicographic order:
+    the order of the leaves of the recursion of :func:`_second_layer_grams`."""
+    return [tuple(int(j) for j in j3) for j3 in itertools.product(*(range(n) for n in J))]
+
+
+def _band_orientations(L: tuple[int, ...]) -> list[tuple[int, ...]]:  # noqa: N803
+    """The band orientations l3 = (l3_0, …, l3_{B-1}) in the order of the flattened orientation
+    axis of the products of a level, whose axes are in reverse block order, (L_{B-1}, …, L_0)
+    in C order (``_leaf``)."""
+    reverse = itertools.product(*(range(n) for n in L[::-1]))
+    return [tuple(int(o) for o in reversed(rev)) for rev in reverse]
 
 
 def _leaf(
@@ -295,9 +402,12 @@ def _leaf(
     j3: ScaleTensorProd,
     stack: Any,
     band: Any,
+    band_index: int | None = None,
 ) -> tuple[ScaleTensorProd, Any, Any]:
     """The Gram products of the level of j3: each map set to zero outside its window, block by
-    block, then :func:`~estel.scattering._loop.gram_sums`."""
+    block, then :func:`~estel.scattering._loop.gram_sums`. With ``band_index``, the products
+    of that band orientation alone (its index on the flattened orientation axis): ``stack``
+    then holds one orientation per block, and the band map is sliced to it."""
     xp = backend.xp
     n_blocks = plan.n_blocks
     info = loop.second(j3)
@@ -307,6 +417,8 @@ def _leaf(
     # (Nb, L3_{B-1}, …, L3_0, n_arms, L·Nc, *spatial) -> (Nb, L3, n_arms, L·Nc, *spatial)
     v = xp.reshape(stack, (n_batch, -1, n_arms, int(stack.shape[1 + n_blocks + 1]), *spatial))
     w = xp.reshape(band, (n_batch, -1, plan.n_channels, *spatial))
+    if band_index is not None:
+        w = w[:, band_index : band_index + 1]
     first = 0
     for a, axes_a in enumerate(plan.wavelets.axes):
         n_axes = len(axes_a)
