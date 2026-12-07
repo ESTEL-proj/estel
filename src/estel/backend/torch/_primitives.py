@@ -108,9 +108,11 @@ def enable_float64() -> None:
 
 def available_devices() -> tuple[str, ...]:
     """The device names ``estel.set_default_device`` accepts on PyTorch: ``"cpu"``, then
-    ``"cuda:N"`` for each CUDA device."""
+    ``"cuda:N"`` for each CUDA device, then ``"mps"`` on an Apple GPU (experimental, float32
+    only: PyTorch has no float64 on MPS)."""
     count = torch.cuda.device_count() if torch.cuda.is_available() else 0
-    return ("cpu", *(f"cuda:{i}" for i in range(count)))
+    mps = ("mps",) if torch.backends.mps.is_available() else ()
+    return ("cpu", *(f"cuda:{i}" for i in range(count)), *mps)
 
 
 _TF32_OFF = (
