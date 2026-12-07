@@ -136,7 +136,7 @@ def gram_sum(a: Any, b: Any = None) -> Any:
 
     wide = xp.result_type(xp.complex128)  # complex64 on JAX in its 32-bit mode
     n = int(a.shape[-1])
-    if a.dtype == wide or n <= GRAM_BLOCK:
+    if a.dtype == wide or n <= GRAM_BLOCK or _without_double(a):
         return product(a, other)
     count = n // GRAM_BLOCK
     head = count * GRAM_BLOCK
@@ -151,6 +151,13 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     of_b = of_a if b is None else blocks(b)
     parts = [xp.astype(product(x, y), wide) for x, y in zip(of_a, of_b, strict=True)]
     return xp.astype(xp.sum(xp.stack(parts, axis=0), axis=0), a.dtype)
+
+
+def _without_double(x: Any) -> bool:
+    """Whether ``x`` lives on a device that has no double precision: Apple's MPS (experimental,
+    STOC prototype): the blocks of the Gram product are then added in single precision, outside
+    the rule of M-GRAM."""
+    return str(getattr(x, "device", "")).startswith("mps")
 
 
 def _identity(x: Any) -> Any:
