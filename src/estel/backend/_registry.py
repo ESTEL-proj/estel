@@ -49,7 +49,7 @@ JAX_WARNING = (
     'torch backend until step 2. Call estel.set_backend("torch") for the stable backend.'
 )
 
-_DEVICE = re.compile(r"cpu|cuda(:\d+)?")
+_DEVICE = re.compile(r"cpu|cuda(:\d+)?|mps")
 
 # How to turn an array of each backend into NumPy, for error messages.
 _TO_NUMPY = {"torch": "x.detach().cpu().numpy()", "jax": "numpy.asarray(x)"}
@@ -211,7 +211,7 @@ def set_device(device: str) -> None:
     caller = f"set_default_device({device!r})"
     if not isinstance(device, str) or not _DEVICE.fullmatch(device):
         raise ValueError(
-            f"{caller}: a device is named 'cpu', 'cuda' or 'cuda:N' (N the index of a CUDA "
+            f"{caller}: a device is named 'cpu', 'cuda', 'cuda:N' or 'mps' (N the index of a CUDA "
             "device, from 0)."
         )
     _check_device(_current, _module(_current), device, caller)
