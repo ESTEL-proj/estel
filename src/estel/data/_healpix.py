@@ -291,8 +291,8 @@ class DataHealpix(Data):
         if stride != 1:
             raise NotImplementedError(
                 f"{owner}: the strided second layer (maths_step2.md M-STRIDE) is a prototype of "
-                "Cartesian data, 1D and 2D; HEALPix data have no stride. Leave "
-                "second_layer_stride to 1 for DataHealpix."
+                "Cartesian data, 1D and 2D; DataHealpix has no stride. Build the operator with "
+                "the stride 1: unset ESTEL_SECOND_LAYER_STRIDE."
             )
         if not isinstance(tables, ConvTablesHealpix):
             raise TypeError(

@@ -198,7 +198,7 @@ def build_loop_tensor_prod(
             for b, j, lp in zip(blocks, scale, lowpass, strict=True)
         )
         widths = [0 if lowpass[a] else border(a, (scale[a],), level[a]) for a in range(n_blocks)]
-        crops = [crop(a, level[a], widths[a]) for a in range(n_blocks)]
+        crops = [crop(a, level[a], widths[a], 1) for a in range(n_blocks)]  # never strided
         boxes = [window_box(c) for c in crops]
         box: Box = tuple(bound for b in boxes for bound in (b or ()))
         full = all(w == 0 for w in widths)
@@ -208,7 +208,7 @@ def build_loop_tensor_prod(
                 level=level,
                 orientations=tuple(1 if lp else b.L for b, lp in zip(blocks, lowpass, strict=True)),
                 window=None if full else box,
-                denominator=math.prod(count(a, level[a], widths[a]) for a in range(n_blocks)),
+                denominator=math.prod(count(a, level[a], widths[a], 1) for a in range(n_blocks)),
                 centred=all(lowpass),
             )
         )

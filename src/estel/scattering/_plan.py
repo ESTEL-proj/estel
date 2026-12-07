@@ -684,8 +684,8 @@ def build_plan_with_tables_single_domain(
     if found_options.stride != 1 and wavelets.geometry._geometry not in ("1d", "2d"):
         raise NotImplementedError(
             "the strided second layer (maths_step2.md M-STRIDE) is a prototype of Cartesian "
-            f"data, 1D and 2D; {wavelets.geometry.__name__} has no stride. Leave "
-            "second_layer_stride to 1 for these data."
+            f"data, 1D and 2D; {wavelets.geometry.__name__} has no stride. Build the operator "
+            "with the stride 1: unset ESTEL_SECOND_LAYER_STRIDE."
         )
     pairs = channel_pairs(matrix)
     spectrum = _spectrum_single_domain(wavelets, J, compute_PS, n_bins, Jmin, spectrum_method)
@@ -730,7 +730,9 @@ def build_plan_with_tables_single_domain(
     )
     weights = {key: w for key, w in candidates.items() if w is not None}
     if found_options.stride != 1:
-        weights = _strided_second_layer_weights(weights, found_options.stride, wavelets.ndim)
+        weights = _strided_second_layer_weights_single_domain(
+            weights, found_options.stride, wavelets.ndim
+        )
     _check_empty_single_domain(means, weights, stacklevel + 1)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
@@ -1113,8 +1115,8 @@ def _second_layer_windows_single_domain(
     weights: Mapping[Any, MeanWeights],
     s3: Mapping[tuple[int, int], MeanWeights],
     s4: Mapping[tuple[int, int, int], MeanWeights],
-    options: SecondLayerOptions = DEFAULT_OPTIONS,
-    ndim: int = 0,
+    options: SecondLayerOptions,
+    ndim: int,
 ) -> SecondLayerWindowsSingleDomain | None:
     """The second-layer maps of scale ``j3`` and their windows, or ``None`` when ``j3`` has no
     S3 and no S4 mean.
@@ -1153,8 +1155,8 @@ def _second_layer_windows_single_domain(
             arm_windows=tuple(position[id(w.weights)] for w in of_arms),
             band_window=None if of_band is None else position[id(of_band.weights)],
         )
-    # Strided: the windows of the arms are those of Γ (``_strided_second_layer_weights``); the
-    # band map, a first-layer map, keeps its full window in the plan and is subsampled here.
+    # Strided: the arms' windows are those of Γ (``_strided_second_layer_weights_single_domain``);
+    # the band map, a first-layer map, keeps its full window in the plan and is subsampled here.
     # Equal windows are told apart by their content, since the subsampled arrays are new objects.
     arrays = [w.weights for w in of_arms]
     if of_band is not None:
@@ -1180,7 +1182,7 @@ def _second_layer_windows_single_domain(
 _STRIDED_FAMILIES = ("S3", "S4", "arm")
 
 
-def _strided_second_layer_weights(
+def _strided_second_layer_weights_single_domain(
     weights: Mapping[Any, MeanWeights], stride: int, ndim: int
 ) -> dict[Any, MeanWeights]:
     """``weights`` with the means of the second layer (S3, S4 and the windows of the arms) taken
@@ -1227,9 +1229,10 @@ def _check_saveable(options: SecondLayerOptions) -> None:
     if not options.default:
         raise NotImplementedError(
             "these statistics were computed with a prototype option of the second layer "
-            f"(second_layer_stride={options.stride}, drop_s4_diagonal="
-            f"{options.drop_s4_diagonal}; register cards LF38 and LF35), which files do not "
-            "record: compute them with the default options to save them."
+            f"(stride {options.stride}, S4 diagonal dropped: {options.drop_s4_diagonal}; "
+            "register cards LF38 and LF35), which files do not record: compute them with the "
+            "default options (unset ESTEL_SECOND_LAYER_STRIDE and ESTEL_DROP_S4_DIAGONAL) to "
+            "save them."
         )
 
 

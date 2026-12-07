@@ -8,9 +8,10 @@ and ``ESTEL_DROP_S4_DIAGONAL`` (0 or 1), a prototype switch for scripts outside 
 construction. The plan records them (``STPlan._key`` holds them: two plans with different options
 are different plans), and the statistics of such a plan cannot be saved (``STPlan._content``
 raises). With both options at their defaults every plan, filter and value is what it is without
-this module.
+this module. The options of a :func:`use` block are a process-wide value, not thread-local: a
+prototype switch, set in the thread that builds the operators.
 
-* **The strided second layer** (``second_layer_stride = 2``; M-STRIDE, LF38). For each band scale
+* **The strided second layer** (``stride = 2``; M-STRIDE, LF38). For each band scale
   j3, the second-layer maps ψ_{l3} ⋆ U_{j2} and, for S3, the band map W_{j3} x are evaluated on
   Γ, one pixel in two along every spatial axis of the level of j3: the even positions (0, 2, 4,
   …) of each axis, the positions of the grid of level d + 1 before its half-pixel shift. The S3
@@ -53,11 +54,13 @@ class SecondLayerOptions:
     def __post_init__(self) -> None:
         if isinstance(self.stride, bool) or self.stride not in STRIDES:
             raise ValueError(
-                f"second_layer_stride={self.stride!r}: pass 1 (the default) or 2 (maths_step2.md "
-                "M-STRIDE)."
+                f"stride={self.stride!r}: pass 1 (the default) or 2 (maths_step2.md M-STRIDE)."
             )
         if not isinstance(self.drop_s4_diagonal, bool):
-            raise TypeError(f"drop_s4_diagonal={self.drop_s4_diagonal!r}: pass True or False.")
+            raise TypeError(
+                f"the S4 diagonal option (ESTEL_DROP_S4_DIAGONAL) takes True or False, got "
+                f"{self.drop_s4_diagonal!r}."
+            )
 
     @property
     def default(self) -> bool:

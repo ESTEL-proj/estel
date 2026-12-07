@@ -4,7 +4,8 @@ every plan and value unchanged; on, the strided convolution equals the full one 
 dropped coefficients are those with j1 = j2 = j3, and the statistics stay differentiable.
 
 Every case is the smallest that exercises the behaviour (golden rule 13): 16 x 16 or 8 x 8 pixels,
-J = 2, and a tensor product of 8 x 8 x 4.
+J = 2, and a tensor product of 8 x 8 x 4; the differentiation cases take 32 x 32 with a mask, the
+smallest where the S4 means of j3 = 1 keep a pixel once the diagonal is dropped (OP-3).
 """
 
 from __future__ import annotations
@@ -26,12 +27,13 @@ from estel import (
     _config,
 )
 from estel.backend._protocol import Backend
+from estel.functional import _scattering
 from estel.scattering import _loop, _options
 from estel.scattering._options import SecondLayerOptions
 from estel.scattering._plan import STPlanSingleDomain, STPlanTensorProd, build_plan_single_domain
 from estel.wavelets._operator import WaveletOperatorSingleDomain
 from estel.wavelets._operator_tensor_prod import WaveletOperatorTensorProd
-from tests._tolerances import differentiation_tolerance
+from tests._tolerances import ROUNDING, differentiation_tolerance
 from tests.differentiation.test_scattering import _central_difference
 
 RTOL, ATOL = differentiation_tolerance()  # [differentiation.float64] of tests/tolerances.toml
@@ -40,22 +42,62 @@ BOTH = SecondLayerOptions(stride=2, drop_s4_diagonal=True)
 
 
 def _assert_same(backend: Backend, actual: Any, expected: Any) -> None:
-    """One convolution against another: equal to float64 round-off."""
-    np.testing.assert_allclose(
-        backend.to_numpy(actual), backend.to_numpy(expected), rtol=1e-12, atol=1e-13
-    )
+    """One convolution against another, in float64: ``[rounding.float64]`` of
+    ``tests/tolerances.toml``, its atol relative to the largest value of ``expected``."""
+    rtol, atol = ROUNDING["float64"]
+    desired = backend.to_numpy(expected)
+    scale = float(np.max(np.abs(desired))) if desired.size else 1.0
+    np.testing.assert_allclose(backend.to_numpy(actual), desired, rtol=rtol, atol=atol * scale)
 
 
 def _filters(operator: STOperator) -> Any:
-    """The filters of ``operator``, whose fields are internal (``s4_corners``)."""
+    """The filters of ``operator`` as ``Any``: ``STOperator.filters`` is typed as the opaque
+    ``STFilters``, and the tests read the internal field ``s4_corners``."""
     return operator.filters
 
 
 @pytest.fixture(autouse=True)
 def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Data and operators in float64, whatever the dtypes of the run: one convolution is
-    compared with another to round-off, as ``tests/differentiation`` compares derivatives."""
+    """Data and operators in float64, whatever the dtypes of the run, as
+    ``tests/differentiation/conftest.py`` does: one convolution is compared with another to
+    round-off. Sets the default dtype alone: the JAX run switches its 64-bit mode on at start
+    (``tests/conftest.py``), and PyTorch needs nothing."""
     monkeypatch.setattr(_config, "_dtype", "float64")
+
+
+@pytest.fixture
+def _sliced_second_layer() -> Any:
+    """Step (1) of the brief in place of step (2) for one test: the loops compute the full
+    convolution and subsample it (``_loop._SUBSAMPLE_BY_SLICING``). The compiled loops are
+    dropped before and after, since JAX caches one program per plan (``functional._scattering``)
+    and the flag is not part of the plan."""
+    _loop._SUBSAMPLE_BY_SLICING = True
+    _scattering._loop.cache_clear()
+    try:
+        yield
+    finally:
+        _loop._SUBSAMPLE_BY_SLICING = False
+        _scattering._loop.cache_clear()
+
+
+JAX_SMOKE = pytest.mark.jax_smoke
+# The cases of the statistics with the strided second layer: name, data, operator arguments. On
+# JAX, which compiles two loops per case, the 2D case and the first tensor product only.
+STRIDED_CASES = [
+    pytest.param(lambda: _data_2d(masked=True), {"L": 2}, id="2d-open-mask", marks=JAX_SMOKE),
+    pytest.param(lambda: _data_2d(pbc=True, channels=2), {"L": 2}, id="2d-pbc-cross"),
+    pytest.param(lambda: Data1D(_field((1, 1, 16)), pbc=False), {"L": 2}, id="1d-open"),
+    pytest.param(
+        lambda: _data_tensor_prod(), {"J": [2, 1], "L": [2, 2]}, id="tensor-prod", marks=JAX_SMOKE
+    ),
+    # Two scales along a 1D block of 8 points (4 cannot hold them): a downsampling along block 1
+    # after the stride of block 0.
+    pytest.param(
+        lambda: DataTensorProd(_field((1, 2, 8, 8, 8), 1), [Data2D, Data1D], pbc=[False, True]),
+        {"J": [1, 2], "L": [2, 2]},
+        id="tensor-prod-1d-scales",
+    ),
+]
 
 
 def _field(shape: tuple[int, ...], seed: int = 0) -> Any:
@@ -126,8 +168,10 @@ class TestOptions:
         for name, value in variables.items():
             monkeypatch.setenv(name, value)
         assert _options.current() == expected
-        plan = _operator(_data_2d(), expected).plan  # ``use`` with the same values: the same plan
-        again = _operator(_data_2d(), expected).plan
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # OP-13
+            plan = STOperator(_data_2d(), 2, compute_PS=False).plan  # read from the environment
+        again = _operator(_data_2d(), expected).plan  # ``use`` with the same values
         assert isinstance(plan, STPlanSingleDomain)
         assert isinstance(again, STPlanSingleDomain)
         assert plan.options == expected == again.options
@@ -153,7 +197,7 @@ class TestOptions:
         ("kwargs", "error", "match"),
         [
             ({"stride": 3}, ValueError, "1 .the default. or 2"),
-            ({"stride": True}, ValueError, "second_layer_stride=True"),
+            ({"stride": True}, ValueError, "stride=True"),
             ({"drop_s4_diagonal": 1}, TypeError, "True or False"),
         ],
         ids=["stride-3", "stride-bool", "drop-int"],
@@ -226,31 +270,22 @@ class TestStridedConvolution:
         _assert_same(backend, second, expected)
 
 
-@pytest.mark.jax_smoke
 class TestStridedStatistics:
     """The statistics with the strided second layer (M-STRIDE): the convolution at stride 2 against
     the full convolution subsampled (``_loop._SUBSAMPLE_BY_SLICING``), and the first layer
     unchanged."""
 
-    @pytest.mark.parametrize(
-        "make",
-        [
-            lambda: _data_2d(masked=True),
-            lambda: _data_2d(pbc=True, channels=2),
-            lambda: Data1D(_field((1, 1, 16)), pbc=False),
-            _data_tensor_prod,
-        ],
-        ids=["2d-open-mask", "2d-pbc-cross", "1d-open", "tensor-prod"],
-    )
+    @pytest.mark.parametrize(("make", "kwargs"), STRIDED_CASES)
+    @pytest.mark.usefixtures("_sliced_second_layer")
     def test_strided_convolution_equals_subsampling(
-        self, backend: Backend, make: Any, monkeypatch: pytest.MonkeyPatch
+        self, backend: Backend, make: Any, kwargs: dict[str, Any]
     ) -> None:
         data = make()
-        kwargs = {"J": [2, 1], "L": [2, 2]} if data._geometry == "tensor_prod" else {"L": 2}
         operator = _operator(data, SecondLayerOptions(stride=2), **kwargs)
-        actual = _vector(operator, data)
-        monkeypatch.setattr(_loop, "_SUBSAMPLE_BY_SLICING", True)
-        _assert_same(backend, actual, _vector(operator, data))
+        expected = _vector(operator, data)  # step (1): the full convolution, subsampled
+        _loop._SUBSAMPLE_BY_SLICING = False  # step (2): the convolution at stride 2
+        _scattering._loop.cache_clear()
+        _assert_same(backend, _vector(operator, data), expected)
         # S1, S2, mean and var are those of the default computation, bit for bit.
         default = _operator(data, SecondLayerOptions(), **kwargs)
         found, reference = operator.apply(data, norm="none"), default.apply(data, norm="none")
@@ -318,7 +353,7 @@ class TestDropS4Diagonal:
             )
         assert found.to_vector().shape[-1] < reference.to_vector().shape[-1]
 
-    def test_tensor_product_drops_the_equal_multi_indices(self) -> None:
+    def test_drops_the_equal_multi_indices_tensor_prod(self) -> None:
         data = _data_tensor_prod()
         kwargs = {"J": [2, 1], "L": [2, 2]}
         reference = _operator(data, SecondLayerOptions(), **kwargs).apply(data, norm="none")
