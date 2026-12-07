@@ -104,6 +104,36 @@ def test_lbfgs_state_is_numpy_and_resumes_bit_for_bit(tmp_path: Any) -> None:
     assert torch.equal(torch.cat([first.losses, second.losses]), whole.losses)
 
 
+def test_checkpoint_recomputes_under_autograd(dtype: DType) -> None:
+    """``checkpoint`` recomputes its block in the backward pass of ``torch.autograd.grad``
+    (the block runs twice), the gradient and the double backward are right, and under a
+    ``torch.func`` transform, which refuses saved-tensor hooks, the block runs once, without
+    the checkpoint (register card LF36)."""
+    backend = TorchBackend()
+    calls: list[int] = []
+    y = backend.asarray(np.array([1.5, -2.0, 0.5]), dtype)
+
+    def block(a: torch.Tensor, c: torch.Tensor) -> torch.Tensor:
+        calls.append(1)
+        return a * c
+
+    def f(a: torch.Tensor) -> torch.Tensor:
+        product = backend.checkpoint(block, a, y)
+        return torch.sum(product * product)
+
+    x = backend.asarray(np.array([0.3, 1.0, -0.7]), dtype).requires_grad_(True)
+    (grad,) = torch.autograd.grad(f(x), x, create_graph=True)
+    assert len(calls) == 2, "the block runs once forward and once in the backward pass"
+    np.testing.assert_allclose(grad.detach().numpy(), 2 * x.detach().numpy() * y.numpy() ** 2)
+    v = backend.asarray(np.array([1.0, 2.0, 3.0]), dtype)
+    (hv,) = torch.autograd.grad(torch.sum(grad * v), x)
+    np.testing.assert_allclose(hv.numpy(), 2 * y.numpy() ** 2 * v.numpy())
+    calls.clear()
+    _, func_grad = backend.value_and_grad(f)(x.detach())
+    assert len(calls) == 1, "under torch.func the block runs without the checkpoint"
+    np.testing.assert_allclose(func_grad.numpy(), grad.detach().numpy())
+
+
 def test_random_normal_leaves_the_global_state_alone(dtype: DType) -> None:
     backend = TorchBackend()
     state = torch.get_rng_state()

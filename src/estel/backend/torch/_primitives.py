@@ -506,10 +506,14 @@ class TorchBackend:
         # backward work through it, and it asks nothing of the arrays' ``requires_grad``. It
         # rests on saved-tensor hooks, which the transforms of ``torch.func`` (``value_and_grad``,
         # ``vjp``, ``jvp``, ``hvp`` of this backend) refuse: under one, the block runs as it is,
-        # the same values and derivatives without the recomputation.
+        # the same values and derivatives without the recomputation. The test of the transforms
+        # is a private function of PyTorch, present in the pinned 2.15.0 (``uv.lock``): an upgrade
+        # that removes it fails here, at once. The blocks draw no randomness: no RNG state kept.
         if torch._C._are_functorch_transforms_active():
             return fn(*arrays)
-        return torch.utils.checkpoint.checkpoint(fn, *arrays, use_reentrant=False)
+        return torch.utils.checkpoint.checkpoint(
+            fn, *arrays, use_reentrant=False, preserve_rng_state=False
+        )
 
     def value_and_grad(self, fn: Callable[..., Any]) -> Callable[..., tuple[Any, Any]]:
         scalar_fn = _real_scalar(fn)

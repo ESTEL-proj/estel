@@ -33,10 +33,7 @@ from estel.backend._protocol import Backend
 from estel.scattering import _levelwise
 from tests._tolerances import differentiation_tolerance
 
-pytestmark = [
-    pytest.mark.maths("M-GRAD"),
-    pytest.mark.filterwarnings("ignore:.*too small for a border crop:UserWarning"),  # OP-13
-]
+pytestmark = pytest.mark.maths("M-GRAD")
 
 # [differentiation.float64] of tests/tolerances.toml (reference, §5.2).
 RTOL, ATOL = differentiation_tolerance()
@@ -129,8 +126,8 @@ def test_tensor_prod_values(
     assert checkpointed.plan.levelwise_grad == granularity
     assert checkpointed.plan != default.plan
     expected = backend.to_numpy(default.apply(data).to_vector())
-    found = backend.to_numpy(checkpointed.apply(data).to_vector())
-    np.testing.assert_array_equal(found, expected)
+    actual = backend.to_numpy(checkpointed.apply(data).to_vector())
+    np.testing.assert_array_equal(actual, expected)
 
 
 @pytest.mark.parametrize("granularity", LEVEL_ON_JAX)
@@ -142,9 +139,9 @@ def test_tensor_prod_gradient(
     data, default = _tensor_prod(monkeypatch, _levelwise.OFF)
     _, checkpointed = _tensor_prod(monkeypatch, granularity)
     x = data.array
-    reference = backend.to_numpy(_gradient(backend, _loss_of(backend, data, default), x))
-    grad = backend.to_numpy(_gradient(backend, _loss_of(backend, data, checkpointed), x))
-    np.testing.assert_allclose(grad, reference, rtol=RTOL, atol=ATOL)
+    expected = backend.to_numpy(_gradient(backend, _loss_of(backend, data, default), x))
+    actual = backend.to_numpy(_gradient(backend, _loss_of(backend, data, checkpointed), x))
+    np.testing.assert_allclose(actual, expected, rtol=RTOL, atol=ATOL)
 
 
 @pytest.mark.parametrize("granularity", GRANULARITIES)
@@ -157,12 +154,12 @@ def test_single_domain_values_and_gradient(
     _, checkpointed = _single_domain(monkeypatch, granularity)
     assert checkpointed.plan.levelwise_grad == granularity
     expected = backend.to_numpy(default.apply(data).to_vector())
-    found = backend.to_numpy(checkpointed.apply(data).to_vector())
-    np.testing.assert_array_equal(found, expected)
+    actual = backend.to_numpy(checkpointed.apply(data).to_vector())
+    np.testing.assert_array_equal(actual, expected)
     x = data.array
-    reference = backend.to_numpy(_gradient(backend, _loss_of(backend, data, default), x))
-    grad = backend.to_numpy(_gradient(backend, _loss_of(backend, data, checkpointed), x))
-    np.testing.assert_allclose(grad, reference, rtol=RTOL, atol=ATOL)
+    expected = backend.to_numpy(_gradient(backend, _loss_of(backend, data, default), x))
+    actual = backend.to_numpy(_gradient(backend, _loss_of(backend, data, checkpointed), x))
+    np.testing.assert_allclose(actual, expected, rtol=RTOL, atol=ATOL)
 
 
 @pytest.mark.slow
@@ -181,9 +178,9 @@ def test_second_order(
     _, checkpointed = CASES[case](monkeypatch, granularity)
     x = data.array
     v = backend.asarray(_field(tuple(x.shape), 2), "float64")
-    reference = backend.to_numpy(_hvp(backend, _loss_of(backend, data, default), x, v))
-    found = backend.to_numpy(_hvp(backend, _loss_of(backend, data, checkpointed), x, v))
-    np.testing.assert_allclose(found, reference, rtol=RTOL, atol=ATOL)
+    expected = backend.to_numpy(_hvp(backend, _loss_of(backend, data, default), x, v))
+    actual = backend.to_numpy(_hvp(backend, _loss_of(backend, data, checkpointed), x, v))
+    np.testing.assert_allclose(actual, expected, rtol=RTOL, atol=ATOL)
 
 
 def test_unknown_value_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

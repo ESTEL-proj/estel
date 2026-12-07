@@ -3,7 +3,8 @@ II, §12.3.
 
 Task T1.1: every primitive has its contract (shapes, dtypes, values, gradients, edge cases),
 and value contracts cite IDs that ``docs/maths.md`` defines. The numerical conformance suite
-of each backend comes with its implementation (T1.2).
+of each backend comes with its implementation (T1.2). One primitive is not in that table:
+``checkpoint``, internal, of register card LF36 (the level-wise gradients).
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ from estel.backend._protocol import Backend
 
 REPO = Path(__file__).resolve().parents[2]
 
-# Transfer document, Part II, §12.3, in the order of its table; ``name`` identifies the backend.
+# Transfer document, Part II, §12.3, in the order of its table, and ``checkpoint`` (LF36);
+# ``name`` identifies the backend.
 PRIMITIVES = (
     "xp",
     "asarray",

@@ -9,17 +9,22 @@ level (M-GRAM); its second-layer maps are released after the forward pass and re
 the backward pass, one level at a time. Two granularities: ``"level"`` wraps the second layer of
 one level, every band orientation together; ``"band"`` wraps the second layer of one level and
 one band orientation l3, the finer granularity of M-GRAD, which keeps less during the backward
-pass at the price of one convolution of the arms per band orientation. The values of the
-statistics do not change: the same operations run on the same arrays; the gradient is the same
-up to the rounding of a second run of the same operations.
+pass at a price in time: the wavelet operators convolve every orientation of a block at once,
+so each band orientation convolves the arms over every orientation and keeps one, about L
+times the convolutions of ``"level"`` in the forward pass and again in the backward pass. The
+time of ``"band"`` is therefore an upper bound of the cost of M-GRAD's finer granularity; a
+per-orientation entry of the wavelet operators is a follow-up outside this prototype. The
+values of the statistics do not change: the same operations run on the same arrays; the
+gradient is the same up to the rounding of a second run of the same operations.
 
 An operator reads the switch when it is built, from the environment variable
 ``ESTEL_LEVELWISE_GRAD``: unset or ``0`` (the default), ``level`` or ``band``; another value
 raises a ``ValueError`` naming the variable. The plan records it (``STPlan._key`` holds it: two
 plans with different granularities are different plans, so that a compiled loop is not shared
-between them), and a saved plan loads with the default. The switch is not part of the public
-API: the operators' signatures are those of ``api/manifest.json``, and the card's Task 3 decides
-whether it becomes an option or goes.
+between them); a saved file records nothing of it, so a plan rebuilt from a file
+(``STStatistics.load``) reads the environment of the loading process. The switch is not part of
+the public API: the operators' signatures are those of ``api/manifest.json``, and the card's
+Task 3 decides whether it becomes an option or goes.
 """
 
 from __future__ import annotations
