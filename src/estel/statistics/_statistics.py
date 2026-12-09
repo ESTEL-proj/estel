@@ -525,7 +525,10 @@ class STStatistics:
         """Write the statistics to ``path``, an ``.npz`` archive in the versioned format of
         ``estel.io``: the arrays, and a JSON document with the schema version, the reference
         counters, the plan's parameters, the layout and the reductions applied. Read it back
-        with :meth:`STStatistics.load`.
+        with :meth:`STStatistics.load`. On the temporary branch ``tmp/jmin-strict-order``,
+        statistics computed with ``Jmin_ST`` or ``scale_order`` other than their defaults are
+        written in a format of their own, which only that branch reads: ESTEL's main versions
+        refuse the file.
 
         Parameters
         ----------
@@ -545,7 +548,9 @@ class STStatistics:
     @staticmethod
     def load(path: str | os.PathLike[str]) -> STStatistics:
         """Read statistics written by :meth:`save`, on the current backend, in the dtype they
-        were saved in. The plan is rebuilt from the saved parameters.
+        were saved in. The plan is rebuilt from the saved parameters. On the temporary branch
+        ``tmp/jmin-strict-order``, files of both formats are read, with and without ``Jmin_ST``
+        and ``scale_order``; a file written by main has their defaults.
 
         On PyTorch, the arrays go on the default device (``estel.set_default_device``), where
         operators and data go, whatever device the statistics were computed on: an operator
