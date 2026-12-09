@@ -533,7 +533,14 @@ class STStatistics:
             The file to write.
         """
         arrays, content = self._payload()
-        _schema.write(path, _schema.STATISTICS_FORMAT, arrays, content)
+        # The temporary branch: statistics with Jmin_ST or scale_order other than their defaults
+        # are written in a format main refuses, rather than reads with the default index sets.
+        plan = content["plan"]
+        defaults = plan.get("Jmin_ST", 0) == 0 and plan.get("scale_order", "nonstrict") == (
+            "nonstrict"
+        )
+        found = _schema.STATISTICS_FORMAT if defaults else _schema.STATISTICS_FORMAT_TEMPORARY
+        _schema.write(path, found, arrays, content)
 
     @staticmethod
     def load(path: str | os.PathLike[str]) -> STStatistics:
@@ -550,7 +557,9 @@ class STStatistics:
         path : str or os.PathLike
             The file to read.
         """
-        arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
+        arrays, content = _schema.read(
+            path, (_schema.STATISTICS_FORMAT, _schema.STATISTICS_FORMAT_TEMPORARY)
+        )
         on_backend = _arrays_on_backend(arrays)
         try:
             statistics = _from_payload(arrays, on_backend, content)

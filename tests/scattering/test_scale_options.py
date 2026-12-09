@@ -89,9 +89,14 @@ def _apply(operator: STOperator, data: Data, other: Data, norm: str) -> STStatis
 
 
 @cache
-def _default_grids(geometry: str, norm: str, dtype: str) -> dict[str, NDArray[Any]]:
-    """The full grids of the default operator (``Jmin_ST=0``, ``"nonstrict"``)."""
+def _default_grids(
+    geometry: str, norm: str, dtype: str, reduced: bool = False
+) -> dict[str, NDArray[Any]]:
+    """The full grids of the default operator (``Jmin_ST=0``, ``"nonstrict"``), with ``reduced``
+    after ``reduce(iso=True, angular_fourier=True)``."""
     stats = _apply(_operator(_data(geometry)), _data(geometry), _data(geometry, 1), norm)
+    if reduced:
+        stats = stats.reduce(iso=True, angular_fourier=True)
     return {f: np.asarray(stats.full_grid(f)) for f in FAMILIES}
 
 
@@ -105,8 +110,8 @@ def _kept(family: str, jmin_st: int, scale_order: str) -> NDArray[np.bool_]:
     if family in ("S1", "S2"):
         return j >= jmin_st
     if family == "S3":
-        j2, j3 = np.meshgrid(j, j, indexing="ij")
-        return (j2 >= jmin_st) & ((j2 < j3) if strict else (j2 <= j3))
+        arm, band = np.meshgrid(j, j, indexing="ij")
+        return (arm >= jmin_st) & ((arm < band) if strict else (arm <= band))
     j1, j2, j3 = np.meshgrid(j, j, j, indexing="ij")
     first = (j1 < j2) if scale_order == "strict_all" else (j1 <= j2)
     return (j1 >= jmin_st) & first & ((j2 < j3) if strict else (j2 <= j3))
@@ -118,29 +123,21 @@ def _expected_finite(family: str, default: NDArray[Any], jmin_st: int, order: st
     if family in ("mean", "var"):
         return np.isfinite(default)
     kept = _kept(family, jmin_st, order)
-    n_scales = kept.ndim
-    # The full grid: (Nb, Nc, Nc), the scale axes, then as many orientation axes.
-    shape = (1, 1, 1, *kept.shape, *(1,) * n_scales)
+    # The full grid: (Nb, Nc, Nc), the scale axes, then the orientation axes (fewer once reduced).
+    shape = (1, 1, 1, *kept.shape, *(1,) * (default.ndim - 3 - kept.ndim))
     return np.isfinite(default) & kept.reshape(shape)
 
 
-@pytest.mark.parametrize("norm", ["none", "self", "ref"])
-@pytest.mark.parametrize(("jmin_st", "scale_order"), OPTIONS)
-@pytest.mark.parametrize("geometry", ["1D", "2D", "HEALPix"])
-def test_the_options_keep_the_default_coefficients_of_their_index_set(
-    geometry: str, jmin_st: int, scale_order: str, norm: str, dtype: str
+def _assert_kept_equal(
+    stats: STStatistics, defaults: dict[str, NDArray[Any]], jmin_st: int, order: str, dtype: str
 ) -> None:
-    """With ``Jmin_ST`` and ``scale_order``, the statistics hold exactly the coefficients of the
-    scale combinations the options keep, NaN elsewhere (with ``norm="none"``, ``"self"`` and
-    ``"ref"``), and each equals the default operator's: bit for bit for ``mean``, ``var``, S1 and
+    """``stats`` hold exactly the coefficients of the default statistics ``defaults`` on the
+    scale combinations the options keep, NaN elsewhere: bit for bit for ``mean``, ``var``, S1 and
     S2, within ``[rounding.<dtype>]`` of ``tests/tolerances.toml`` for S3 and S4."""
-    data, other = _data(geometry), _data(geometry, 1)
-    operator = _operator(data, Jmin_ST=jmin_st, scale_order=scale_order)
-    stats = _apply(operator, data, other, norm)
     rtol, atol = ROUNDING[dtype]
-    for family, expected in _default_grids(geometry, norm, dtype).items():
+    for family, expected in defaults.items():
         actual = np.asarray(stats.full_grid(family))
-        finite = _expected_finite(family, expected, jmin_st, scale_order)
+        finite = _expected_finite(family, expected, jmin_st, order)
         np.testing.assert_array_equal(np.isfinite(actual), finite, err_msg=family)
         if family in ("S3", "S4"):
             # [rounding.<dtype>] of tests/tolerances.toml, atol relative to the largest value.
@@ -150,6 +147,39 @@ def test_the_options_keep_the_default_coefficients_of_their_index_set(
             )
         else:
             np.testing.assert_array_equal(actual[finite], expected[finite], err_msg=family)
+
+
+@pytest.mark.parametrize(("jmin_st", "scale_order"), OPTIONS)
+@pytest.mark.parametrize(
+    ("geometry", "norm"),
+    [("1D", "self"), ("2D", "none"), ("2D", "self"), ("2D", "ref"), ("HEALPix", "self")],
+    ids=["1D-self", "2D-none", "2D-self", "2D-ref", "HEALPix-self"],
+)
+def test_the_options_keep_the_default_coefficients_of_their_index_set(
+    geometry: str, norm: str, jmin_st: int, scale_order: str, dtype: str
+) -> None:
+    """With ``Jmin_ST`` and ``scale_order``, the statistics hold exactly the coefficients of the
+    scale combinations the options keep, NaN elsewhere, and each equals the default operator's:
+    bit for bit for ``mean``, ``var``, S1 and S2, within ``[rounding.<dtype>]`` of
+    ``tests/tolerances.toml`` for S3 and S4. Every geometry with ``norm="self"``; on 2D data
+    with ``"none"`` and ``"ref"`` too, the normalisation being the same code on every geometry."""
+    data, other = _data(geometry), _data(geometry, 1)
+    stats = _apply(_operator(data, Jmin_ST=jmin_st, scale_order=scale_order), data, other, norm)
+    _assert_kept_equal(stats, _default_grids(geometry, norm, dtype), jmin_st, scale_order, dtype)
+
+
+@pytest.mark.parametrize(("jmin_st", "scale_order"), OPTIONS[1:4])
+def test_iso_and_angular_fourier_reduce_the_kept_coefficients_as_the_defaults(
+    jmin_st: int, scale_order: str, dtype: str
+) -> None:
+    """``reduce(iso=True, angular_fourier=True)`` keeps working with the options: the reduced
+    statistics are the default's reduced ones on the scale combinations the options keep (D5),
+    on 2D data, with ``norm="self"``."""
+    data = _data("2D")
+    stats = _operator(data, Jmin_ST=jmin_st, scale_order=scale_order).apply(data, norm="self")
+    reduced = stats.reduce(iso=True, angular_fourier=True)
+    defaults = _default_grids("2D", "self", dtype, reduced=True)
+    _assert_kept_equal(reduced, defaults, jmin_st, scale_order, dtype)
 
 
 @pytest.mark.parametrize("jmin", [0, 1], ids=["Jmin0", "Jmin1"])
@@ -205,6 +235,11 @@ ERRORS: dict[str, tuple[Callable[[], Any], type[Exception], str]] = {
         lambda: _operator(_data("2D"), Jmin_ST=1.5),
         TypeError,
         r"Jmin_ST=1\.5: pass an integer",
+    ),
+    "scale_order-not-a-string": (
+        lambda: _operator(_data("1D"), scale_order=None),
+        TypeError,
+        r"scale_order=None: pass a string, 'nonstrict' \(the default\)",
     ),
     "scale_order-unknown": (
         lambda: _operator(_data("2D"), scale_order="strictest"),
@@ -279,26 +314,35 @@ def _without_options(content: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("options", "edit"),
+    ("options", "edit", "written"),
     [
-        pytest.param({"Jmin_ST": 1, "scale_order": "strict"}, None, id="options"),
-        pytest.param({}, _without_options, id="written-by-main"),
+        pytest.param(
+            {"Jmin_ST": 1, "scale_order": "strict"},
+            None,
+            _schema.STATISTICS_FORMAT_TEMPORARY,
+            id="options",
+        ),
+        pytest.param({}, _without_options, _schema.STATISTICS_FORMAT, id="written-by-main"),
     ],
 )
 def test_a_file_keeps_the_options(
-    tmp_path: Path, options: dict[str, Any], edit: Callable[[dict[str, Any]], None] | None
+    tmp_path: Path,
+    options: dict[str, Any],
+    edit: Callable[[dict[str, Any]], None] | None,
+    written: str,
 ) -> None:
     """``save`` and ``load`` keep the options in the plan and in the reference, and the operator
-    of ``from_statistics`` normalises by it; a file without them, as main writes it, loads with
-    their defaults."""
+    of ``from_statistics`` normalises by it. A file with the options has a format of its own,
+    which main refuses rather than read with the default index sets; one without them, as main
+    writes it, loads with their defaults."""
     data = _data("2D")
     operator = _operator(data, **options)
     stats = operator.apply(data, norm="self")
     stats.save(tmp_path / "stats.npz")
+    arrays, content = _schema.read(tmp_path / "stats.npz", written)
     if edit is not None:
-        arrays, content = _schema.read(tmp_path / "stats.npz", _schema.STATISTICS_FORMAT)
         edit(content)
-        _schema.write(tmp_path / "stats.npz", _schema.STATISTICS_FORMAT, arrays, content)
+        _schema.write(tmp_path / "stats.npz", written, arrays, content)
     loaded = STStatistics.load(tmp_path / "stats.npz")
     assert loaded._plan == stats._plan
     reference = loaded._reference
@@ -321,7 +365,7 @@ def test_the_syntheses_carry_the_options(backend: Backend, entry: str) -> None:
     ``synthesize_from_stats`` from the statistics; both give them to their operators and record
     them in the manifest. Two iterations on 16 x 16 pixels, J = 3, without the spectrum. On a
     backend without L-BFGS (JAX before LF1), the error of a synthesis instead."""
-    options = {"Jmin_ST": 1, "scale_order": "strict"}
+    options: dict[str, Any] = {"Jmin_ST": 1, "scale_order": "strict"}
     maps = np.random.default_rng(0).standard_normal((1, 1, 16, 16))
     data = Data2D(maps, pbc=True)
 

@@ -46,6 +46,12 @@ META = "__meta__"
 STATISTICS_FORMAT = "estel.statistics"
 """The format of ``STStatistics.save``."""
 
+STATISTICS_FORMAT_TEMPORARY = "estel.statistics.tmp-jmin-strict-order"
+"""The format of ``STStatistics.save`` for statistics computed with ``Jmin_ST`` or
+``scale_order`` other than their defaults, on the temporary branch ``tmp/jmin-strict-order``
+only: main reads :data:`STATISTICS_FORMAT` alone, so it refuses these files rather than rebuild
+them with the default index sets. The branch reads both."""
+
 
 def _estel_version() -> str:
     try:
@@ -77,11 +83,12 @@ def write(
 
 
 def read(
-    path: str | os.PathLike[str], file_format: str
+    path: str | os.PathLike[str], file_format: str | tuple[str, ...]
 ) -> tuple[dict[str, NDArray[Any]], dict[str, Any]]:
     """The arrays and the JSON ``content`` of the file at ``path``, after checking its header.
 
-    Raises ``ValueError`` if the file is not an ESTEL file of ``file_format``, or has a schema
+    Raises ``ValueError`` if the file is not an ESTEL file of ``file_format`` (or of one of them,
+    a tuple), or has a schema
     version this version of ESTEL does not read. Warns when it was written under another
     ``STATISTICS_REFERENCE``.
     """
@@ -100,9 +107,11 @@ def read(
         )
     meta: dict[str, Any] = json.loads(str(arrays.pop(META)[()]))
     found = meta.get("format")
-    if found != file_format:
+    formats = (file_format,) if isinstance(file_format, str) else file_format
+    if found not in formats:
+        expected = " or ".join(repr(f) for f in formats)
         raise ValueError(
-            f"{os.fspath(path)} holds {found!r}, not {file_format!r}: pass a file of that format."
+            f"{os.fspath(path)} holds {found!r}, not {expected}: pass a file of that format."
         )
     version = meta.get("schema_version")
     if version != SCHEMA_VERSION:

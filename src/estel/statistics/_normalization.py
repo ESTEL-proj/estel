@@ -844,9 +844,9 @@ def check_reference_single_domain(
             "operator with the same J, L and channels; their size, mask and pbc may differ "
             "(maths.md M-NORM)."
         )
-    # The options of the temporary branch (Jmin_ST, D3 of 9 December 2026): a reference of other
-    # options would lack or hold other scales, and the normalisation drops silently a chunk
-    # without its sigma.
+    # The options of the temporary branch (Jmin_ST and scale_order, decisions of 9 December 2026):
+    # a reference of other options would lack or hold other scales, and the normalisation drops
+    # silently a chunk without its sigma.
     options = [
         f"{name} = {found!r} (the operator has {expected!r})"
         for name, found, expected in (

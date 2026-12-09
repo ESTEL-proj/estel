@@ -20,7 +20,7 @@ import importlib.metadata
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -68,6 +68,8 @@ _SAME_RUN = (
     "mean_field",
     "J",
     "L",
+    "Jmin_ST",
+    "scale_order",
     "lr",
     "history_size",
     "spectrum",
@@ -780,8 +782,8 @@ def _st_options(st_kwargs: Mapping[str, Any] | None) -> dict[str, Any]:
     unknown = sorted(set(options) - set(ST_KWARGS) - set(ST_KWARGS_TEMPORARY))
     if unknown:
         raise ValueError(
-            f"st_kwargs: {unknown} are not accepted; a synthesis takes {list(ST_KWARGS)} only, "
-            f"as STL's, and on this temporary branch {list(ST_KWARGS_TEMPORARY)}: L and the "
+            f"st_kwargs: {unknown} are not accepted; a synthesis takes {list(ST_KWARGS)} only of "
+            f"STL's options, and {list(ST_KWARGS_TEMPORARY)} on this temporary branch: L and the "
             "channel pairs are the defaults, and the synthesis sets the normalisation, the "
             "standardisation and the spectrum itself (maths.md M-SYN-OPS). Pass "
             "st_kwargs={'J': ...}, or nothing."
@@ -859,13 +861,9 @@ def _settings(
         raise ValueError(f"lr={lr!r}: pass a positive step size (STL's: 1.0).")
     running = objective.template
     spectrum = operator.plan._spectrum_plan
-    # The options of the temporary branch, in the manifest; a synthesis has single-domain data.
-    plan = operator.plan
-    scales = (
-        {"Jmin_ST": plan.Jmin_ST, "scale_order": plan.scale_order}
-        if isinstance(plan, STPlanSingleDomain)
-        else dict(ST_KWARGS_TEMPORARY)
-    )
+    # The options of the temporary branch: the operators of a synthesis are single-domain, the
+    # tensor products refused before them.
+    plan = cast(STPlanSingleDomain, operator.plan)
     return {
         "entry": entry,
         "backend": backend.name,
@@ -874,7 +872,8 @@ def _settings(
         "mean_field": bool(objective.mean_field),
         "J": operator.J,
         "L": operator.L,
-        **scales,
+        "Jmin_ST": plan.Jmin_ST,
+        "scale_order": plan.scale_order,
         "spectrum": None if spectrum is None else spectrum.content(),
         "lr": float(lr),
         "max_iter": max_iter,
@@ -896,10 +895,11 @@ def _sha256(backend: Backend, vector: Any) -> str:
 def _check_same_run(
     meta: dict[str, Any], settings: dict[str, Any], path: str | os.PathLike[str]
 ) -> None:
+    # A checkpoint written by main has no options of the temporary branch: their defaults.
     differ = [
-        f"{key} {meta.get(key)!r} (now {settings[key]!r})"
+        f"{key} {meta.get(key, ST_KWARGS_TEMPORARY.get(key))!r} (now {settings[key]!r})"
         for key in _SAME_RUN
-        if meta.get(key) != settings[key]
+        if meta.get(key, ST_KWARGS_TEMPORARY.get(key)) != settings[key]
     ]
     if differ:
         raise ValueError(

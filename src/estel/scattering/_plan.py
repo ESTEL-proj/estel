@@ -752,7 +752,9 @@ def build_plan_with_tables_single_domain(
         or (key[0] == "S3" and key[1:] in s3_pairs)
         or (key[0] == "S4" and key[1:] in s4_triples)
     }
-    _check_empty_single_domain(kept_means, weights, stacklevel + 1)
+    _check_empty_single_domain(
+        kept_means, weights, stacklevel + 1, _options_advice_single_domain(jmin_st, scale_order)
+    )
     first_scales = tuple(j for j in scales if j >= jmin_st)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
@@ -1188,7 +1190,12 @@ def _check_standardize(standardize: object) -> None:
 
 
 def _check_scale_order_single_domain(scale_order: object) -> None:
-    if not isinstance(scale_order, str) or scale_order not in SCALE_ORDERS_SINGLE_DOMAIN:
+    if not isinstance(scale_order, str):
+        raise TypeError(
+            f"scale_order={scale_order!r}: pass a string, 'nonstrict' (the default), 'strict' or "
+            "'strict_all'."
+        )
+    if scale_order not in SCALE_ORDERS_SINGLE_DOMAIN:
         raise ValueError(
             f"scale_order={scale_order!r}: pass 'nonstrict' (the default: S3 for j2 ≤ j3, S4 for "
             "j1 ≤ j2 ≤ j3), 'strict' (S3 for j2 < j3, S4 for j1 ≤ j2 < j3) or 'strict_all' (S3 "
@@ -1237,6 +1244,20 @@ def _check_index_sets_single_domain(
         )
 
 
+def _options_advice_single_domain(jmin_st: int, scale_order: str) -> str:
+    """The advice the errors and warnings of means without valid pixel add when ``Jmin_ST`` or
+    ``scale_order`` is not its default: those options leave out the means that keep pixels,
+    the finest scales and the non-strict terms."""
+    strict = scale_order != "nonstrict"
+    remedies = [
+        *([f"a Jmin_ST smaller than {jmin_st}"] if jmin_st > 0 else []),
+        *([f"a scale_order less strict than {scale_order!r}"] if strict else []),
+    ]
+    if not remedies:
+        return ""
+    return f" Or keep more means with {' or '.join(remedies)}."
+
+
 def _kept_single_domain(scales: tuple[int, ...], jmin_st: int, scale_order: str) -> bool:
     """Whether ``Jmin_ST`` and ``scale_order`` keep the S3 pair ``(j2, j3)`` or the S4 triple
     ``(j1, j2, j3)`` ``scales``, in increasing order: its smallest scale is at least
@@ -1261,11 +1282,13 @@ def _check_empty_single_domain(
     means: Mapping[Any, tuple[str, tuple[History, ...], int]],
     weights: Mapping[Any, MeanWeights],
     stacklevel: int,
+    options_advice: str = "",
 ) -> None:
     """Raise if a whole family has no mean with a valid pixel; otherwise warn once, listing the
     means that have none, whose coefficients are NaN (M-MEAN, OP-3), ``stacklevel`` placing the
     warning from the caller of this function. One advice for every geometry (the amendment to
-    decision 2 on #167)."""
+    decision 2 on #167), followed by ``options_advice`` on the temporary branch
+    (:func:`_options_advice_single_domain`)."""
     empty = [key for key in means if key not in weights]
     if not empty:
         return
@@ -1273,7 +1296,7 @@ def _check_empty_single_domain(
         "Use a smaller J or data with fewer missing values: the mask grows at each layer, and, on "
         "1D and 2D data that are not periodic, the border crop grows with depth (pbc=True if "
         "they are periodic)."
-    )
+    ) + options_advice
     for family, name in _FAMILIES_SINGLE_DOMAIN.items():
         members = [key for key in means if _mean_family_single_domain(key) == family]
         if members and all(key not in weights for key in members):
