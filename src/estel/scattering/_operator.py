@@ -99,6 +99,23 @@ class STOperator:
         ``"pbc_nan_mask"`` (maths.md §1.9). ``n_bins``,
         ``Jmin`` and ``spectrum_method`` act only with the spectrum: another value than their
         default without it raises, naming LF23 or LF24 on data without a spectrum.
+    Jmin_ST : int
+        J_min of the scattering statistics, on this temporary branch only
+        (``tmp/jmin-strict-order``, never merged): 0 by default, with 0 ≤ Jmin_ST ≤ J - 1. It
+        leaves out every scattering coefficient with a scale below it: S1 and S2 at
+        j < Jmin_ST, and the S3 pairs and S4 triples with an index below it; ``mean`` and ``var``
+        stay. It is independent of ``Jmin``, which cuts the spectrum alone: set both to cut both.
+    scale_order : str
+        The scale order of S3 and S4, on this temporary branch only: ``"nonstrict"`` (the
+        default), S3 for j2 ≤ j3 and S4 for j1 ≤ j2 ≤ j3 (M-S3, M-S4); ``"strict"``, S3 for
+        j2 < j3 and S4 for j1 ≤ j2 < j3 (maths_step2.md M-STRICT), without the terms whose
+        second wavelet is at the scale of an arm; ``"strict_all"``, S3 for j2 < j3 and S4 for
+        j1 < j2 < j3, also without the S4 terms whose two arms share a scale. S1, S2, ``mean``
+        and ``var`` do not depend on it. Like ``Jmin_ST``, it only removes coefficients: the
+        others keep their values, up to rounding. It raises when it leaves S3 or S4 without any
+        scale combination: ``"strict"`` needs J - Jmin_ST ≥ 2, ``"strict_all"`` J - Jmin_ST ≥ 3.
+        ``reduce(scale_cosine=True)`` needs ``Jmin_ST`` and ``scale_order`` at their defaults,
+        and ``STOperatorTensorProd`` takes neither.
     engine : str
         The engine that runs the computation: ``"python"``, the only engine of 1.0.0; the
         argument is reserved for the engines of later versions.
@@ -130,12 +147,16 @@ class STOperator:
         n_bins: int | None = None,
         Jmin: int = 0,  # noqa: N803 (STL's name)
         spectrum_method: str = "auto",
+        Jmin_ST: int = 0,  # noqa: N803 (maths.md notation)
+        scale_order: str = "nonstrict",
         engine: str = "python",
     ) -> None:
         if not isinstance(data, Data):
             raise TypeError(
                 f"STOperator takes a Data object, such as estel.Data2D, got {type(data).__name__}."
             )
+        if data._geometry == "tensor_prod":
+            _refuse_options_tensor_prod("STOperator", Jmin_ST, scale_order)
         plan, tables = build_plan_with_tables_single_domain(
             data,
             J,
@@ -146,6 +167,8 @@ class STOperator:
             n_bins=n_bins,
             Jmin=Jmin,
             spectrum_method=spectrum_method,
+            Jmin_ST=Jmin_ST,
+            scale_order=scale_order,
             stacklevel=2,  # OP-3 and OP-13 at the line that builds the operator
         )
         plan.wavelets.bank()  # validates L for the geometry (M-WAV-1D)
@@ -293,7 +316,8 @@ class STOperator:
     def __repr__(self) -> str:
         plan = _plan_of(self, STPlanSingleDomain)
         return (
-            f"STOperator(J={plan.J}, L={plan.L}, compute_PS={plan.spectrum is not None}, "
+            f"STOperator(J={plan.J}, L={plan.L}, Jmin_ST={plan.Jmin_ST}, "
+            f"scale_order={plan.scale_order!r}, compute_PS={plan.spectrum is not None}, "
             f"standardize={plan.standardize}, "
             f"spatial_shape={plan.spatial_shape}, n_channels={plan.n_channels}, "
             f"pbc={plan.pbc}, backend={self._backend!r}, dtype={self._dtype!r})"
@@ -335,6 +359,10 @@ class STOperatorTensorProd(STOperator):
     compute_PS : bool or None
         ``None`` (the default) or ``False``: tensor products have no power spectrum in ESTEL
         1.0.0 (LF23).
+    Jmin_ST, scale_order : int, str
+        ``0`` and ``"nonstrict"``, their defaults, only: on this temporary branch
+        (``tmp/jmin-strict-order``), the options of :class:`STOperator` that leave out scales
+        exist for single-domain data only, and another value raises.
     engine : str
         The engine that runs the computation: ``"python"``, the only engine of 1.0.0; the
         argument is reserved for the engines of later versions.
@@ -355,6 +383,8 @@ class STOperatorTensorProd(STOperator):
         standardize: bool = True,
         cross_matrix: Any = None,
         compute_PS: bool | None = None,  # noqa: N803 (STL's name)
+        Jmin_ST: int = 0,  # noqa: N803 (maths.md notation)
+        scale_order: str = "nonstrict",
         engine: str = "python",
     ) -> None:
         if not isinstance(data, Data) or data._geometry != "tensor_prod":
@@ -362,6 +392,7 @@ class STOperatorTensorProd(STOperator):
                 f"STOperatorTensorProd takes an estel.DataTensorProd, got {type(data).__name__}; "
                 "for 1D and 2D data, use STOperator."
             )
+        _refuse_options_tensor_prod("STOperatorTensorProd", Jmin_ST, scale_order)
         if compute_PS is not None and not isinstance(compute_PS, bool | np.bool_):
             raise TypeError(f"compute_PS={compute_PS!r}: pass None (the default) or False.")
         if compute_PS:
@@ -419,6 +450,27 @@ def _plan_of(operator: STOperator, kind: type[_P]) -> _P:
 
 
 # ---------------------------------------------------------------------- validation
+
+
+def _refuse_options_tensor_prod(name: str, jmin_st: object, scale_order: object) -> None:
+    """Raise when ``Jmin_ST`` or ``scale_order`` is not its default on a tensor product: on the
+    temporary branch these options exist for single-domain data only (decision D1 of the
+    maintainer, 9 December 2026)."""
+    changed = [
+        f"{option}={value!r}"
+        for option, value, default in (
+            ("Jmin_ST", jmin_st, 0),
+            ("scale_order", scale_order, "nonstrict"),
+        )
+        if value is not default and value != default
+    ]
+    if changed:
+        raise ValueError(
+            f"{name}: {', '.join(changed)} on a tensor product. On this temporary branch "
+            "(tmp/jmin-strict-order), Jmin_ST and scale_order exist for single-domain data only, "
+            "estel.Data1D, estel.Data2D and estel.DataHealpix; a tensor product keeps every "
+            "scale and the non-strict order. Leave them to their defaults, 0 and 'nonstrict'."
+        )
 
 
 def _as_numpy(matrix: Any) -> Any:

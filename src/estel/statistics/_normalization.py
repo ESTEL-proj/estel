@@ -154,6 +154,12 @@ class _NormReference:
     power spectrum."""
     spectrum: SpectrumReference | None = None
     """The channels and the parameters of :attr:`sigma_ps`, static; ``None`` with it."""
+    Jmin_ST: int = 0
+    """The ``Jmin_ST`` of the single-domain statistics the reference comes from (temporary
+    branch, decision of 9 December 2026): ``norm="ref"`` takes it only for statistics with the
+    same."""
+    scale_order: str = "nonstrict"
+    """Their ``scale_order`` likewise (temporary branch, D3)."""
 
     def rows(self) -> tuple[NDArray[np.int64], tuple[tuple[int, ...], ...], NDArray[np.int64]]:
         """The ``(c, j)`` of each row of :attr:`sigma` ``(n_rows, 1 + n_scale_axes)``, the
@@ -271,13 +277,15 @@ class _NormReference:
             None
             if self.spectrum is None
             else (self.spectrum.present.tobytes(), self.spectrum.parameters),
+            self.Jmin_ST,
+            self.scale_order,
         )
 
     @classmethod
     def from_static(
         cls, static: tuple[Any, ...], var: Any, sigma: Any, sigma_ps: Any = None
     ) -> _NormReference:
-        shape, data, ref_batch_mean, n_orientations, blocks, spectrum = static
+        shape, data, ref_batch_mean, n_orientations, blocks, spectrum, jmin_st, scale_order = static
         present = np.frombuffer(data, dtype=bool).reshape(shape).copy()
         present.flags.writeable = False
         found = None
@@ -294,6 +302,8 @@ class _NormReference:
             blocks=blocks,
             sigma_ps=sigma_ps,
             spectrum=found,
+            Jmin_ST=jmin_st,
+            scale_order=scale_order,
         )
 
 
@@ -386,12 +396,15 @@ def self_reference(
     ref_batch_mean: bool,
     blocks: BlocksTensorProd | None = None,
     spectrum: SpectrumReference | None = None,
+    Jmin_ST: int = 0,  # noqa: N803 (maths.md notation)
+    scale_order: str = "nonstrict",
 ) -> _NormReference:
     """The reference of ``norm="self"``, from the statistics being normalised (M-NORM,
     M-NORM-TENSORPROD; STL ``to_norm(norm_type="self")``, ``_get_sqrt_chan_diag``): ``buffer`` in
     ``layout``, the layout of the loop. ``present`` is where sigma exists; ``blocks`` those of
     a tensor product, or ``None``; ``spectrum`` the channels and parameters of the power
-    spectrum, whose σᴾˢ is read from the auto spectra of the buffer, or ``None`` without it."""
+    spectrum, whose σᴾˢ is read from the auto spectra of the buffer, or ``None`` without it;
+    ``Jmin_ST`` and ``scale_order`` the options of single-domain statistics (temporary branch)."""
     xp = backend.xp
     var_floats, s2_floats = _reference_tables(
         layout, present.shape, present.tobytes(), n_orientations, blocks
@@ -412,6 +425,8 @@ def self_reference(
         if spectrum is None
         else _sigma_ps(backend, buffer, layout, spectrum, ref_batch_mean),
         spectrum=spectrum,
+        Jmin_ST=Jmin_ST,
+        scale_order=scale_order,
     )
 
 
@@ -465,6 +480,8 @@ def as_constant(backend: Backend, reference: _NormReference) -> _NormReference:
         blocks=reference.blocks,
         sigma_ps=None if reference.sigma_ps is None else backend.stop_gradient(reference.sigma_ps),
         spectrum=reference.spectrum,
+        Jmin_ST=reference.Jmin_ST,
+        scale_order=reference.scale_order,
     )
 
 
@@ -794,7 +811,8 @@ def check_reference_single_domain(
     """Raise unless ``reference`` can normalise the statistics of ``plan``, before they are
     computed (maths.md M-NORM).
 
-    The reference must have the J, L and number of channels of the plan, and a normalisation
+    The reference must have the J, L, number of channels, ``Jmin_ST`` and ``scale_order`` of the
+    plan (the last two on the temporary branch only), and a normalisation
     scale sigma for every channel the plan normalises: each channel with auto statistics in the
     plan; a plan with a channel met only in cross pairs is not normalised at all
     (``STPlan._check_normalization``, OP-30). The size, the mask and
@@ -824,6 +842,23 @@ def check_reference_single_domain(
         raise ValueError(
             f"the reference has {', '.join(mismatches)}: normalise with statistics computed by an "
             "operator with the same J, L and channels; their size, mask and pbc may differ "
+            "(maths.md M-NORM)."
+        )
+    # The options of the temporary branch (Jmin_ST, D3 of 9 December 2026): a reference of other
+    # options would lack or hold other scales, and the normalisation drops silently a chunk
+    # without its sigma.
+    options = [
+        f"{name} = {found!r} (the operator has {expected!r})"
+        for name, found, expected in (
+            ("Jmin_ST", reference.Jmin_ST, plan.Jmin_ST),
+            ("scale_order", reference.scale_order, plan.scale_order),
+        )
+        if found != expected
+    ]
+    if options:
+        raise ValueError(
+            f"the reference has {', '.join(options)}: normalise with statistics computed by an "
+            "operator with the same Jmin_ST and scale_order, as well as the same J, L and channels "
             "(maths.md M-NORM)."
         )
     _check_channel_scales(reference, plan.pairs)

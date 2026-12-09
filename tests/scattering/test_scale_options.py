@@ -1,0 +1,342 @@
+"""The options ``Jmin_ST`` and ``scale_order`` of ``STOperator``, on the temporary branch
+``tmp/jmin-strict-order`` only, which is never merged (decisions of the maintainer of 9 December
+2026, outside the register: LF76 and LF35 stay open; maths.md M-S3, M-S4; maths_step2.md
+M-STRICT).
+
+``Jmin_ST`` leaves out the scattering coefficients with a scale below it, and ``scale_order`` the
+S3 pairs with j2 = j3 and the S4 triples with j2 = j3 (``"strict"``), or also with j1 = j2
+(``"strict_all"``). They only remove coefficients: every one kept equals the default operator's,
+bit for bit for ``mean``, ``var``, S1 and S2, within ``[rounding.<dtype>]`` for S3 and S4, whose
+Gram products stack fewer arms. ``Jmin``, the J_min of the spectrum, is unchanged and tested with
+the spectrum. The data are the smallest with four scales: 32 samples in 1D, 16 x 16 pixels in 2D,
+a HEALPix sky at depth 3, a few iterations of each synthesis.
+"""
+
+from __future__ import annotations
+
+import warnings
+from collections.abc import Callable
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from numpy.typing import NDArray
+
+import estel
+from estel import (
+    Data,
+    Data1D,
+    Data2D,
+    DataHealpix,
+    DataTensorProd,
+    STOperator,
+    STOperatorTensorProd,
+    STStatistics,
+    _config,
+)
+from estel.backend._protocol import Backend
+from estel.io import _schema
+from tests._tolerances import ROUNDING
+
+pytestmark = pytest.mark.maths("M-S1", "M-S2", "M-S3", "M-S4", "M-STRICT", "M-NORM")
+
+J = 4
+FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
+OPTIONS = [
+    pytest.param(1, "nonstrict", id="Jmin_ST1-nonstrict"),
+    pytest.param(1, "strict", id="Jmin_ST1-strict"),
+    pytest.param(1, "strict_all", id="Jmin_ST1-strict_all"),
+    pytest.param(2, "nonstrict", id="Jmin_ST2-nonstrict"),
+    pytest.param(2, "strict", id="Jmin_ST2-strict"),
+]
+"""``Jmin_ST`` 1 and 2 with each order that leaves S3 and S4 a scale combination at J = 4:
+``"strict_all"`` needs J - Jmin_ST ≥ 3, so ``Jmin_ST=2`` with it is an error, tested below."""
+
+
+@pytest.fixture(autouse=True)
+def _run_dtype(monkeypatch: pytest.MonkeyPatch, dtype: str) -> None:
+    """Data and operators in the run's dtype."""
+    monkeypatch.setattr(_config, "_dtype", dtype)
+
+
+def _data(geometry: str, seed: int = 0) -> Data:
+    """The data of ``geometry``, periodic, with four scales, two channels in 1D and 2D."""
+    rng = np.random.default_rng(seed)
+    if geometry == "1D":
+        return Data1D(rng.standard_normal((2, 2, 32)) + 0.2, pbc=True)
+    if geometry == "2D":
+        return Data2D(rng.standard_normal((2, 2, 16, 16)) + 0.2, pbc=True)
+    return DataHealpix(rng.standard_normal((2, 1, 12 * 4**3)) + 0.2)
+
+
+def _operator(data: Data, **options: Any) -> STOperator:
+    """An operator with J = 4, without standardisation and without the spectrum (which
+    ``Jmin_ST`` does not touch, tested below), L = 2 in 1D."""
+    extra: dict[str, Any] = {"L": 2} if isinstance(data, Data1D) else {}
+    if isinstance(data, Data2D):
+        extra = {"compute_PS": False}
+    return STOperator(data, J, standardize=False, **extra, **options)
+
+
+def _apply(operator: STOperator, data: Data, other: Data, norm: str) -> STStatistics:
+    """The statistics of ``data`` normalised by ``norm``; with ``"ref"``, by the reference of
+    ``other`` computed by the same operator."""
+    if norm == "ref":
+        return operator.apply(data, operator.apply(other, norm="self"), norm="ref")
+    return operator.apply(data, norm=norm)
+
+
+@cache
+def _default_grids(geometry: str, norm: str, dtype: str) -> dict[str, NDArray[Any]]:
+    """The full grids of the default operator (``Jmin_ST=0``, ``"nonstrict"``)."""
+    stats = _apply(_operator(_data(geometry)), _data(geometry), _data(geometry, 1), norm)
+    return {f: np.asarray(stats.full_grid(f)) for f in FAMILIES}
+
+
+def _kept(family: str, jmin_st: int, scale_order: str) -> NDArray[np.bool_]:
+    """The scale combinations ``Jmin_ST`` and ``scale_order`` keep, over the scale axes of
+    ``family``: j ≥ Jmin_ST for S1 and S2; j2 ≥ Jmin_ST and j2 ≤ j3, or j2 < j3 in a strict
+    order, for S3; j1 ≥ Jmin_ST, j1 ≤ j2, or j1 < j2 with ``"strict_all"``, and j2 ≤ j3, or
+    j2 < j3 in a strict order, for S4."""
+    j = np.arange(J)
+    strict = scale_order != "nonstrict"
+    if family in ("S1", "S2"):
+        return j >= jmin_st
+    if family == "S3":
+        j2, j3 = np.meshgrid(j, j, indexing="ij")
+        return (j2 >= jmin_st) & ((j2 < j3) if strict else (j2 <= j3))
+    j1, j2, j3 = np.meshgrid(j, j, j, indexing="ij")
+    first = (j1 < j2) if scale_order == "strict_all" else (j1 <= j2)
+    return (j1 >= jmin_st) & first & ((j2 < j3) if strict else (j2 <= j3))
+
+
+def _expected_finite(family: str, default: NDArray[Any], jmin_st: int, order: str) -> Any:
+    """Where the statistics with the options are finite: where the default's are, on the scale
+    combinations the options keep; ``mean`` and ``var`` everywhere the default's are."""
+    if family in ("mean", "var"):
+        return np.isfinite(default)
+    kept = _kept(family, jmin_st, order)
+    n_scales = kept.ndim
+    # The full grid: (Nb, Nc, Nc), the scale axes, then as many orientation axes.
+    shape = (1, 1, 1, *kept.shape, *(1,) * n_scales)
+    return np.isfinite(default) & kept.reshape(shape)
+
+
+@pytest.mark.parametrize("norm", ["none", "self", "ref"])
+@pytest.mark.parametrize(("jmin_st", "scale_order"), OPTIONS)
+@pytest.mark.parametrize("geometry", ["1D", "2D", "HEALPix"])
+def test_the_options_keep_the_default_coefficients_of_their_index_set(
+    geometry: str, jmin_st: int, scale_order: str, norm: str, dtype: str
+) -> None:
+    """With ``Jmin_ST`` and ``scale_order``, the statistics hold exactly the coefficients of the
+    scale combinations the options keep, NaN elsewhere (with ``norm="none"``, ``"self"`` and
+    ``"ref"``), and each equals the default operator's: bit for bit for ``mean``, ``var``, S1 and
+    S2, within ``[rounding.<dtype>]`` of ``tests/tolerances.toml`` for S3 and S4."""
+    data, other = _data(geometry), _data(geometry, 1)
+    operator = _operator(data, Jmin_ST=jmin_st, scale_order=scale_order)
+    stats = _apply(operator, data, other, norm)
+    rtol, atol = ROUNDING[dtype]
+    for family, expected in _default_grids(geometry, norm, dtype).items():
+        actual = np.asarray(stats.full_grid(family))
+        finite = _expected_finite(family, expected, jmin_st, scale_order)
+        np.testing.assert_array_equal(np.isfinite(actual), finite, err_msg=family)
+        if family in ("S3", "S4"):
+            # [rounding.<dtype>] of tests/tolerances.toml, atol relative to the largest value.
+            scale = float(np.nanmax(np.abs(expected)))
+            np.testing.assert_allclose(
+                actual[finite], expected[finite], rtol=rtol, atol=atol * scale, err_msg=family
+            )
+        else:
+            np.testing.assert_array_equal(actual[finite], expected[finite], err_msg=family)
+
+
+@pytest.mark.parametrize("jmin", [0, 1], ids=["Jmin0", "Jmin1"])
+def test_jmin_st_leaves_the_spectrum_and_jmin_as_they_are(jmin: int) -> None:
+    """``Jmin_ST`` cuts the scattering statistics alone: with the spectrum, its plan and its
+    values are those of the operator without ``Jmin_ST``, for each ``Jmin``, which cuts the
+    spectrum alone; the two are independent (maths.md §1.9)."""
+    data = Data2D(np.random.default_rng(0).standard_normal((1, 1, 16, 16)), pbc=True)
+    expected = STOperator(data, J, Jmin=jmin)
+    actual = STOperator(data, J, Jmin=jmin, Jmin_ST=1)
+    assert actual.plan._spectrum_plan == expected.plan._spectrum_plan
+    stats = actual.apply(data, norm="none")
+    np.testing.assert_array_equal(
+        np.asarray(stats.full_grid("PS")),
+        np.asarray(expected.apply(data, norm="none").full_grid("PS")),
+    )
+    assert np.isnan(np.asarray(stats.full_grid("S1"))[..., 0, :]).all()
+
+
+def _space_time() -> DataTensorProd:
+    field = np.random.default_rng(0).standard_normal((1, 1, 8, 8, 8))
+    return DataTensorProd(field, [Data2D, Data1D], pbc=[True, False])
+
+
+def _stats_2d(**options: Any) -> STStatistics:
+    data = _data("2D")
+    return _operator(data, **options).apply(data, norm="self")
+
+
+def _reference_of_other_options(found: dict[str, Any], wanted: dict[str, Any]) -> Callable[[], Any]:
+    """``norm="ref"`` by statistics computed with the options ``found``, on an operator with the
+    options ``wanted``."""
+
+    def run() -> Any:
+        data = _data("2D")
+        return _operator(data, **wanted).apply(data, _stats_2d(**found), norm="ref")
+
+    return run
+
+
+ERRORS: dict[str, tuple[Callable[[], Any], type[Exception], str]] = {
+    "Jmin_ST-too-large": (
+        lambda: _operator(_data("2D"), Jmin_ST=J),
+        ValueError,
+        r"Jmin_ST=4 with J = 4: the scattering statistics need 0 ≤ Jmin_ST ≤ J - 1",
+    ),
+    "Jmin_ST-negative": (
+        lambda: _operator(_data("1D"), Jmin_ST=-1),
+        ValueError,
+        r"Jmin_ST=-1 with J = 4: .*Pass a Jmin_ST in that range",
+    ),
+    "Jmin_ST-not-integer": (
+        lambda: _operator(_data("2D"), Jmin_ST=1.5),
+        TypeError,
+        r"Jmin_ST=1\.5: pass an integer",
+    ),
+    "scale_order-unknown": (
+        lambda: _operator(_data("2D"), scale_order="strictest"),
+        ValueError,
+        r"scale_order='strictest': pass 'nonstrict' .*'strict' .*'strict_all'",
+    ),
+    "strict-without-S3-or-S4": (
+        lambda: _operator(_data("HEALPix"), Jmin_ST=3, scale_order="strict"),
+        ValueError,
+        r"leaves S3 and S4 without any scale combination: it needs J - Jmin_ST ≥ 2",
+    ),
+    "strict_all-without-S4": (
+        lambda: _operator(_data("2D"), Jmin_ST=2, scale_order="strict_all"),
+        ValueError,
+        r"leaves S4 without any scale combination: it needs J - Jmin_ST ≥ 3",
+    ),
+    "tensor-prod-Jmin_ST": (
+        lambda: STOperatorTensorProd(_space_time(), Jmin_ST=1),
+        ValueError,
+        r"STOperatorTensorProd: Jmin_ST=1 on a tensor product.*single-domain data only",
+    ),
+    "tensor-prod-scale_order": (
+        lambda: STOperatorTensorProd(_space_time(), scale_order="strict"),
+        ValueError,
+        r"scale_order='strict' on a tensor product.*single-domain data only",
+    ),
+    "tensor-data-on-STOperator": (
+        lambda: STOperator(_space_time(), Jmin_ST=1),
+        ValueError,
+        r"STOperator: Jmin_ST=1 on a tensor product.*single-domain data only",
+    ),
+    "scale_cosine-Jmin_ST": (
+        lambda: _stats_2d(Jmin_ST=1).reduce(iso=True, scale_cosine=True),
+        ValueError,
+        r"scale_cosine=True\) on statistics computed with Jmin_ST=1.*needs Jmin_ST=0",
+    ),
+    "scale_cosine-scale_order": (
+        lambda: _stats_2d(scale_order="strict").reduce(iso=True, scale_cosine=True),
+        ValueError,
+        r"scale_order='strict'.*needs Jmin_ST=0 and scale_order='nonstrict'",
+    ),
+    "ref-other-Jmin_ST": (
+        _reference_of_other_options({}, {"Jmin_ST": 1}),
+        ValueError,
+        r"the reference has Jmin_ST = 0 \(the operator has 1\)",
+    ),
+    "ref-other-scale_order": (
+        _reference_of_other_options({"scale_order": "strict_all"}, {"scale_order": "strict"}),
+        ValueError,
+        r"the reference has scale_order = 'strict_all' \(the operator has 'strict'\)",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(ERRORS))
+def test_the_options_raise_errors_that_say_what_to_do(case: str) -> None:
+    """``Jmin_ST`` out of 0 … J - 1 or not an integer, an unknown ``scale_order``, options that
+    leave S3 or S4 without any scale combination, an option on a tensor product (single-domain
+    data only), ``reduce(scale_cosine=True)`` with an option, and ``norm="ref"`` by a reference
+    of other options raise, saying what to do."""
+    call, error, match = ERRORS[case]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # OP-34 of the tensor product: tested there
+        with pytest.raises(error, match=match):
+            call()
+
+
+def _without_options(content: dict[str, Any]) -> None:
+    """A file as main writes it: no options in the plan and the reference."""
+    for part in (content["plan"], content["reference"]):
+        del part["Jmin_ST"], part["scale_order"]
+
+
+@pytest.mark.parametrize(
+    ("options", "edit"),
+    [
+        pytest.param({"Jmin_ST": 1, "scale_order": "strict"}, None, id="options"),
+        pytest.param({}, _without_options, id="written-by-main"),
+    ],
+)
+def test_a_file_keeps_the_options(
+    tmp_path: Path, options: dict[str, Any], edit: Callable[[dict[str, Any]], None] | None
+) -> None:
+    """``save`` and ``load`` keep the options in the plan and in the reference, and the operator
+    of ``from_statistics`` normalises by it; a file without them, as main writes it, loads with
+    their defaults."""
+    data = _data("2D")
+    operator = _operator(data, **options)
+    stats = operator.apply(data, norm="self")
+    stats.save(tmp_path / "stats.npz")
+    if edit is not None:
+        arrays, content = _schema.read(tmp_path / "stats.npz", _schema.STATISTICS_FORMAT)
+        edit(content)
+        _schema.write(tmp_path / "stats.npz", _schema.STATISTICS_FORMAT, arrays, content)
+    loaded = STStatistics.load(tmp_path / "stats.npz")
+    assert loaded._plan == stats._plan
+    reference = loaded._reference
+    assert reference is not None
+    assert (reference.Jmin_ST, reference.scale_order) == (
+        options.get("Jmin_ST", 0),
+        options.get("scale_order", "nonstrict"),
+    )
+    actual = STOperator.from_statistics(loaded).apply(data, norm="ref")
+    expected = operator.apply(data, norm="ref")
+    for family in FAMILIES:
+        np.testing.assert_array_equal(
+            np.asarray(actual.full_grid(family)), np.asarray(expected.full_grid(family))
+        )
+
+
+@pytest.mark.parametrize("entry", ["maps", "stats"])
+def test_the_syntheses_carry_the_options(backend: Backend, entry: str) -> None:
+    """``synthesize_from_maps`` takes ``Jmin_ST`` and ``scale_order`` from ``st_kwargs``, and
+    ``synthesize_from_stats`` from the statistics; both give them to their operators and record
+    them in the manifest. Two iterations on 16 x 16 pixels, J = 3, without the spectrum. On a
+    backend without L-BFGS (JAX before LF1), the error of a synthesis instead."""
+    options = {"Jmin_ST": 1, "scale_order": "strict"}
+    maps = np.random.default_rng(0).standard_normal((1, 1, 16, 16))
+    data = Data2D(maps, pbc=True)
+
+    def run() -> Any:
+        if entry == "maps":
+            return estel.synthesize_from_maps(
+                data, compute_PS=False, st_kwargs={"J": 3, **options}, max_iter=2
+            )
+        operator = STOperator(data, 3, compute_PS=False, **options)
+        return estel.synthesize_from_stats(operator.apply(data), n_batch=1, max_iter=2)
+
+    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
+        with pytest.raises(NotImplementedError, match="torch backend"):
+            run()
+        return
+    result = run()
+    assert {key: result.manifest[key] for key in options} == options
+    assert np.isfinite(result.losses).all()

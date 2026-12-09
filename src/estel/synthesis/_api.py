@@ -50,6 +50,10 @@ TOLERANCE_CHANGE = 1e-15
 # The options of the operators a synthesis takes from st_kwargs: J only, as STL's user level
 # (maths.md M-SYN-OPS); L and the rest are the defaults, and the synthesis sets the others.
 ST_KWARGS = ("J",)
+# The options of the temporary branch tmp/jmin-strict-order that a synthesis also takes from
+# st_kwargs and gives to its operators (decision D6 of the maintainer, 9 December 2026), with
+# their defaults.
+ST_KWARGS_TEMPORARY = {"Jmin_ST": 0, "scale_order": "nonstrict"}
 # The geometries of the syntheses of ESTEL 1.0.0, by their tag (``Data._geometry``): 2D data and
 # full HEALPix skies (maths.md section 5); 1D data and tensor products are refused.
 _SYNTHESIS_TAGS = ("2d", "healpix")
@@ -229,10 +233,11 @@ def synthesize_from_maps(
         The seed of the Gaussian start, 0 by default: every random draw of ESTEL takes an
         explicit seed, and ESTEL has no global seed (OP-55).
     st_kwargs : mapping or None
-        Options of the scattering operators: ``J`` only, by default the smaller of the default
+        Options of the scattering operators: ``J``, by default the smaller of the default
         J of the target and of the synthesised fields (max(1, depth - 1) on HEALPix data,
-        M-DEF-HEALPIX); L and the channel pairs are the defaults (M-SYN-OPS). Any other key
-        raises an error.
+        M-DEF-HEALPIX); on this temporary branch, also ``Jmin_ST`` and ``scale_order`` of
+        :class:`STOperator`, 0 and ``"nonstrict"`` by default, given to both operators; L and
+        the channel pairs are the defaults (M-SYN-OPS). Any other key raises an error.
     checkpoint_every, checkpoint_dir
         Write a checkpoint to ``checkpoint_dir`` every ``checkpoint_every`` iterations, and at
         the end of the run: ``checkpoint_000010.npz`` after 10 iterations (maths.md §5.8).
@@ -339,13 +344,15 @@ def _maps_setup(
         if with_spectrum and J is not None
         else {"compute_PS": with_spectrum}
     )
-    target_op = STOperator(target_data, J, standardize=False, **spectrum)
+    # The options of the temporary branch (D6), given to both operators.
+    scales = {key: options.get(key, default) for key, default in ST_KWARGS_TEMPORARY.items()}
+    target_op = STOperator(target_data, J, standardize=False, **spectrum, **scales)
     target_stats = target_op.apply(target_data, norm="self", ref_batch_mean=mean_field)
     reference = held_reference(target_stats)  # norm="self" holds one: never raises here
     running_op = (
         target_op
         if _fits(target_op, running)
-        else STOperator(running, J, standardize=False, **spectrum)
+        else STOperator(running, J, standardize=False, **spectrum, **scales)
     )
     objective = Objective(
         template=running,
@@ -384,9 +391,9 @@ def synthesize_from_stats(
     fields are periodic and without missing values; statistics whose mask left a mean without
     valid pixels (OP-3) are refused (LF47); the statistics of a partial HEALPix sky are refused
     (LF47). The running fields have the geometry and the static metadata of ``stats`` (their
-    depth, on HEALPix data), and every option of the running operator, J, L, the channel pairs
-    and, with the spectrum, its number of bins and J_min, comes from ``stats`` (OP-76); the
-    estimator of the spectrum is ``fft``.
+    depth, on HEALPix data), and every option of the running operator, J, L, the channel pairs,
+    on this temporary branch ``Jmin_ST`` and ``scale_order``, and, with the spectrum, its number
+    of bins and J_min, comes from ``stats`` (OP-76); the estimator of the spectrum is ``fft``.
     ``stats`` are not modified (OP-70).
 
     If ``stats`` were computed with ``standardize=True``, the fields are de-standardised with the
@@ -496,6 +503,8 @@ def synthesize_from_stats(
         plan.L,
         standardize=False,
         cross_matrix=plan.cross_matrix,
+        Jmin_ST=plan.Jmin_ST,  # the options of the temporary branch (D6)
+        scale_order=plan.scale_order,
         **spectrum,
     )
     objective = Objective(
@@ -768,13 +777,14 @@ def _positive_int(name: str, value: object) -> int:
 
 def _st_options(st_kwargs: Mapping[str, Any] | None) -> dict[str, Any]:
     options = dict(st_kwargs or {})
-    unknown = sorted(set(options) - set(ST_KWARGS))
+    unknown = sorted(set(options) - set(ST_KWARGS) - set(ST_KWARGS_TEMPORARY))
     if unknown:
         raise ValueError(
             f"st_kwargs: {unknown} are not accepted; a synthesis takes {list(ST_KWARGS)} only, "
-            "as STL's: L and the channel pairs are the defaults, and the synthesis sets the "
-            "normalisation, the standardisation and the spectrum itself (maths.md M-SYN-OPS). "
-            "Pass st_kwargs={'J': ...}, or nothing."
+            f"as STL's, and on this temporary branch {list(ST_KWARGS_TEMPORARY)}: L and the "
+            "channel pairs are the defaults, and the synthesis sets the normalisation, the "
+            "standardisation and the spectrum itself (maths.md M-SYN-OPS). Pass "
+            "st_kwargs={'J': ...}, or nothing."
         )
     return options
 
@@ -849,6 +859,13 @@ def _settings(
         raise ValueError(f"lr={lr!r}: pass a positive step size (STL's: 1.0).")
     running = objective.template
     spectrum = operator.plan._spectrum_plan
+    # The options of the temporary branch, in the manifest; a synthesis has single-domain data.
+    plan = operator.plan
+    scales = (
+        {"Jmin_ST": plan.Jmin_ST, "scale_order": plan.scale_order}
+        if isinstance(plan, STPlanSingleDomain)
+        else dict(ST_KWARGS_TEMPORARY)
+    )
     return {
         "entry": entry,
         "backend": backend.name,
@@ -857,6 +874,7 @@ def _settings(
         "mean_field": bool(objective.mean_field),
         "J": operator.J,
         "L": operator.L,
+        **scales,
         "spectrum": None if spectrum is None else spectrum.content(),
         "lr": float(lr),
         "max_iter": max_iter,

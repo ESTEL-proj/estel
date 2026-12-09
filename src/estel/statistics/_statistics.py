@@ -421,7 +421,9 @@ class STStatistics:
         scale_cosine : bool
             M-RED-SCALE, which needs ``iso``: the scales of S3 and S4 reparametrised as
             ``(j1, a, b)`` with ``j2 = j1 + a``, ``j3 = j1 + b`` and ``0 ≤ a ≤ b < dj``, an
-            orthonormal DCT-II along j1, the first ``scale_harmonics`` harmonics kept.
+            orthonormal DCT-II along j1, the first ``scale_harmonics`` harmonics kept. On the
+            temporary branch ``tmp/jmin-strict-order``, it needs statistics computed with
+            ``Jmin_ST=0`` and ``scale_order="nonstrict"``, and raises otherwise.
         scale_harmonics, dj : int or None
             Between 1 and J, and J by default.
         """
@@ -473,6 +475,15 @@ class STStatistics:
             return self
         # Single-domain: a tensor product raised above.
         plan = cast(STPlanSingleDomain, self._plan)
+        if scale_cosine and (plan.Jmin_ST != 0 or plan.scale_order != "nonstrict"):
+            # The temporary branch (D5 of 9 December 2026).
+            raise ValueError(
+                f"reduce(scale_cosine=True) on statistics computed with Jmin_ST={plan.Jmin_ST} "
+                f"and scale_order={plan.scale_order!r}: the scale cosine transform assumes the "
+                "scales 0 to J - 1 and the pairs (j, j + a) from a = 0 (maths.md M-RED-SCALE), "
+                "so it needs Jmin_ST=0 and scale_order='nonstrict'. Reduce with iso and "
+                "angular_fourier only, or compute the statistics with the defaults."
+            )
         L, J = plan.L, plan.J  # noqa: N806
         n_angular = _check_count("angular_harmonics", angular_harmonics, L, "L")
         n_scale = _check_count("scale_harmonics", scale_harmonics, J, "J")
@@ -641,6 +652,8 @@ class STStatistics:
             else {
                 "ref_batch_mean": self._reference.ref_batch_mean,
                 "n_orientations": self._reference.n_orientations,
+                "Jmin_ST": self._reference.Jmin_ST,
+                "scale_order": self._reference.scale_order,
                 **(
                     {}
                     if self._reference.blocks is None
@@ -1099,6 +1112,9 @@ def _from_payload(
                 cross_matrix=arrays["plan__cross_matrix"].astype(bool),
                 standardize=spec["standardize"],
                 compute_PS=spectrum is not None,
+                # The options of the temporary branch: a file written by main has neither.
+                Jmin_ST=spec.get("Jmin_ST", 0),
+                scale_order=spec.get("scale_order", "nonstrict"),
                 **(
                     {}
                     if spectrum is None
@@ -1144,6 +1160,9 @@ def _from_payload(
             ),
             sigma_ps=None if spectrum is None else on_backend["reference__sigma_ps"],
             spectrum=spectrum,
+            # A file written by main has neither: the defaults of the temporary branch.
+            Jmin_ST=int(content["reference"].get("Jmin_ST", 0)),
+            scale_order=str(content["reference"].get("scale_order", "nonstrict")),
         )
     standardization = None
     if "standardization__mean" in arrays:

@@ -89,7 +89,7 @@
     },
     "estel.STOperator": {
       "kind": "class",
-      "signature": "(self, data: Data, J: int | None=None, L: int | None=None, *, standardize: bool=True, cross_matrix: Any=None, compute_PS: bool | None=None, n_bins: int | None=None, Jmin: int=0, spectrum_method: str='auto', engine: str='python') -> None"
+      "signature": "(self, data: Data, J: int | None=None, L: int | None=None, *, standardize: bool=True, cross_matrix: Any=None, compute_PS: bool | None=None, n_bins: int | None=None, Jmin: int=0, spectrum_method: str='auto', Jmin_ST: int=0, scale_order: str='nonstrict', engine: str='python') -> None"
     },
     "estel.STOperator.J": {
       "kind": "property"
@@ -116,7 +116,7 @@
     },
     "estel.STOperatorTensorProd": {
       "kind": "class",
-      "signature": "(self, data: Data, J: Sequence[int | None] | None=None, L: Sequence[int | None] | None=None, *, lowpass: str | None='ST', standardize: bool=True, cross_matrix: Any=None, compute_PS: bool | None=None, engine: str='python') -> None"
+      "signature": "(self, data: Data, J: Sequence[int | None] | None=None, L: Sequence[int | None] | None=None, *, lowpass: str | None='ST', standardize: bool=True, cross_matrix: Any=None, compute_PS: bool | None=None, Jmin_ST: int=0, scale_order: str='nonstrict', engine: str='python') -> None"
     },
     "estel.STOperatorTensorProd.lowpass": {
       "kind": "property"
