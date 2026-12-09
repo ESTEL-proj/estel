@@ -1262,7 +1262,7 @@ def _check_index_sets_single_domain(
     n_scales: int,
     jmin_st: int,
     scale_order: str,
-    compute_s4: bool = True,
+    compute_s4: bool,
 ) -> None:
     """Raise when ``Jmin_ST`` and ``scale_order`` leave S3, or S4 when ``compute_s4``, without
     any scale combination: the normalisation, the reductions and the files of ESTEL assume every

@@ -466,7 +466,7 @@ def _plan_of(operator: STOperator, kind: type[_P]) -> _P:
 
 
 def _refuse_options_tensor_prod(
-    name: str, jmin_st: object, scale_order: object, compute_s4: object = True
+    name: str, jmin_st: object, scale_order: object, compute_s4: object
 ) -> None:
     """Raise when ``Jmin_ST``, ``scale_order`` or ``compute_S4`` is not its default on a tensor
     product: on the temporary branch these options exist for single-domain data only (decisions

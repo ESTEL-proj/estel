@@ -42,7 +42,7 @@ from ..wavelets._checks import _is_int
 from ..wavelets._operator import default_scales_cartesian
 from . import _checkpoints
 from ._init import gaussian_start, standardize_target, unstandardize
-from ._loss import WEIGHTS, Objective, flatten
+from ._loss import Objective, flatten, weights_of
 
 # The settings of STL's optimize_lbfgs that the synthesis functions do not take (M-SYN-LBFGS).
 TOLERANCE_GRAD = 1e-12
@@ -391,7 +391,9 @@ def synthesize_from_stats(
 
     The spectrum enters the loss if and only if ``stats`` hold it (M-SYN-OPS); to synthesise
     without it from statistics that hold it, pass
-    ``stats.select(["mean", "var", "S1", "S2", "S3", "S4"])``. The synthesised
+    ``stats.select(["mean", "var", "S1", "S2", "S3", "S4"])``, or, on this temporary branch,
+    ``stats.select(["mean", "var", "S1", "S2", "S3"])`` for statistics computed with
+    ``compute_S4=False``. The synthesised
     fields are periodic and without missing values; statistics whose mask left a mean without
     valid pixels (OP-3) are refused (LF47); the statistics of a partial HEALPix sky are refused
     (LF47). The running fields have the geometry and the static metadata of ``stats`` (their
@@ -889,8 +891,9 @@ def _settings(
         "history_size": _positive_int("history_size", history_size),
         "tolerance_grad": TOLERANCE_GRAD,
         "tolerance_change": TOLERANCE_CHANGE,
-        # The weights the loss uses: without S4 (compute_S4=False), not that of S4.
-        "weights": {k: v for k, v in WEIGHTS.items() if k != "S4" or plan.compute_S4},
+        # The weights the loss uses, those of the families of the statistics: without S4
+        # (compute_S4=False), not that of S4.
+        "weights": weights_of(plan._layout().names),
         # The pre-filter of M-SYN-NYQ, on 2D data only, tested on the tag as the spectrum: no
         # band-limit on HEALPix in 1.0.0 (OP-77); LF24 updates this line when it brings one.
         "prefilter_nyquist": running._geometry == "2d",

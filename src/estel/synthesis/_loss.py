@@ -11,6 +11,7 @@ the pure loss of ``estel.functional``.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,11 +27,12 @@ WEIGHTS: dict[str, float] = {"S3": 3.5, "S4": 3.5**2}
 """STL's ``adhoc_weights``, the default weights of the loss (M-SYN-LOSS, OP-51)."""
 
 
-def weights_of(stats: STStatistics) -> dict[str, float]:
-    """The weights of :data:`WEIGHTS` of the families ``stats`` hold: without S4
+def weights_of(families: Iterable[str]) -> dict[str, float]:
+    """The weights of :data:`WEIGHTS` of ``families``, the names of the families of the
+    statistics: the loss uses those, and the manifest of a run records them. Without S4
     (``compute_S4=False``, temporary branch, decision S4 of 9 December 2026), the weight of S4 is
     unused."""
-    held = {g.name for g in stats._grids}
+    held = set(families)
     return {name: weight for name, weight in WEIGHTS.items() if name in held}
 
 
@@ -38,7 +40,9 @@ def flatten(stats: STStatistics, mean_field: bool, keep_batch_dim: bool) -> Any:
     """The weighted statistics in the complex form of M-FLAT, as the loss compares them:
     averaged over the batch with ``mean_field`` (M-SYN-LOSS, "Batch")."""
     return stats._to_complex_vector(
-        keep_batch_dim=keep_batch_dim, mean_along_batch=mean_field, weights=weights_of(stats)
+        keep_batch_dim=keep_batch_dim,
+        mean_along_batch=mean_field,
+        weights=weights_of(g.name for g in stats._grids),
     )
 
 

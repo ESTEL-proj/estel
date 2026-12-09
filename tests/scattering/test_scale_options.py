@@ -221,13 +221,15 @@ leaves S4 without a scale combination at J = 4, an error with S4, and is taken w
     ids=["1D-self", "2D-none", "2D-ref", "HEALPix-self"],
 )
 def test_without_s4_the_other_coefficients_are_those_of_the_defaults(
-    geometry: str, norm: str, jmin_st: int, scale_order: str, dtype: str
+    backend: Backend, geometry: str, norm: str, jmin_st: int, scale_order: str, dtype: str
 ) -> None:
     """With ``compute_S4=False`` the plan holds no S4 triple and the statistics no S4 family,
     while S3 keeps its pairs and its second-layer maps, those of the same options with S4
     (``"strict"`` in place of ``"strict_all"``, which has the same S3); the other coefficients
     equal the default operator's as with the other options: bit for bit for ``mean``, ``var``, S1
-    and S2, within ``[rounding.<dtype>]`` for S3."""
+    and S2, within ``[rounding.<dtype>]`` for S3. On PyTorch they are also those of the same
+    options with S4 bit for bit, S3 included, its products being the same; XLA may contract S3
+    otherwise once the Gram product of S4 is gone, so JAX is held to the first comparison."""
     data, other = _data(geometry), _data(geometry, 1)
     operator = _operator(data, Jmin_ST=jmin_st, scale_order=scale_order, compute_S4=False)
     order_with_s4 = "strict" if scale_order == "strict_all" else scale_order
@@ -245,6 +247,15 @@ def test_without_s4_the_other_coefficients_are_those_of_the_defaults(
     defaults = _default_grids(geometry, norm, dtype)
     without = {family: grid for family, grid in defaults.items() if family != "S4"}
     _assert_kept_equal(stats, without, jmin_st, scale_order, dtype)
+    if backend.name == "torch":
+        operator_with_s4 = _operator(data, Jmin_ST=jmin_st, scale_order=order_with_s4)
+        same = _apply(operator_with_s4, data, other, norm)
+        for family in stats._layout.names:
+            np.testing.assert_array_equal(
+                np.asarray(stats.full_grid(family)),
+                np.asarray(same.full_grid(family)),
+                err_msg=family,
+            )
 
 
 def test_without_s4_the_loop_takes_no_gram_product_for_s4(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -266,16 +277,17 @@ def test_without_s4_the_loop_takes_no_gram_product_for_s4(monkeypatch: pytest.Mo
     assert all(with_s3 and not with_s4 for with_s3, with_s4 in asked)
 
 
-def test_without_s4_every_reduction_acts_on_s3_as_on_the_defaults() -> None:
+def test_without_s4_every_reduction_acts_on_s3_as_on_the_defaults(dtype: str) -> None:
     """``iso``, ``angular_fourier`` and ``scale_cosine`` keep working without S4: each family of
-    the reduced statistics is that of the reduced defaults, S3 included, ``scale_cosine`` acting on
-    S3 alone as on the S3 of the defaults; on 2D data, ``norm="self"``, in float64."""
+    the reduced statistics is that of the reduced defaults within ``[rounding.<dtype>]``, S3
+    included, ``scale_cosine`` acting on S3 alone as on the S3 of the defaults; on 2D data,
+    ``norm="self"``."""
     data = _data("2D")
     options = {"iso": True, "angular_fourier": True, "scale_cosine": True}
     actual = _operator(data, compute_S4=False).apply(data, norm="self").reduce(**options)
     expected = _operator(data).apply(data, norm="self").reduce(**options)
     assert actual._layout.names == ("mean", "var", "S1", "S2", "S3")
-    rtol, atol = ROUNDING["float64"]
+    rtol, atol = ROUNDING[dtype]
     for family in actual._layout.names:
         found, wanted = np.asarray(actual.full_grid(family)), np.asarray(expected.full_grid(family))
         scale = float(np.nanmax(np.abs(wanted)))
