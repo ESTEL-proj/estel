@@ -126,6 +126,13 @@ def values_single_domain(
     for level in plan.levels:
         # The scales computed at this level, from the plan: in 1.0.0, the scale j3 = level.
         for j3 in (j for j in plan.scales if plan.scale_levels[j] == level):
+            if j3 < plan.Jmin_ST:
+                # Below Jmin_ST (temporary branch), nothing reads W_{j3} x or U_{j3} x: the first
+                # layer starts at Jmin_ST, and every arm of the second layer is at least Jmin_ST.
+                # The field x is still downsampled below. The test is on Jmin_ST, not on
+                # first_layer: under a mask, a scale whose first-layer mean is empty is not in
+                # first_layer, yet its U_{j3} x is still an arm.
+                continue
             w = wavelets.apply(x, j3)  # W_{j3} x: (Nb, L, Nc, *spatial)
             u = modulus(w)  # U_{j3} x
             moduli = {**moduli, j3: u}
