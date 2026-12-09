@@ -51,9 +51,9 @@ TOLERANCE_CHANGE = 1e-15
 # (maths.md M-SYN-OPS); L and the rest are the defaults, and the synthesis sets the others.
 ST_KWARGS = ("J",)
 # The options of the temporary branch tmp/jmin-strict-order that a synthesis also takes from
-# st_kwargs and gives to its operators (decision D6 of the maintainer, 9 December 2026), with
-# their defaults.
-ST_KWARGS_TEMPORARY = {"Jmin_ST": 0, "scale_order": "nonstrict"}
+# st_kwargs and gives to its operators (decisions D6 and S4 of the maintainer, 9 December 2026),
+# with their defaults.
+ST_KWARGS_TEMPORARY: dict[str, Any] = {"Jmin_ST": 0, "scale_order": "nonstrict", "compute_S4": True}
 # The geometries of the syntheses of ESTEL 1.0.0, by their tag (``Data._geometry``): 2D data and
 # full HEALPix skies (maths.md section 5); 1D data and tensor products are refused.
 _SYNTHESIS_TAGS = ("2d", "healpix")
@@ -70,6 +70,7 @@ _SAME_RUN = (
     "L",
     "Jmin_ST",
     "scale_order",
+    "compute_S4",
     "lr",
     "history_size",
     "spectrum",
@@ -237,8 +238,9 @@ def synthesize_from_maps(
     st_kwargs : mapping or None
         Options of the scattering operators: ``J``, by default the smaller of the default
         J of the target and of the synthesised fields (max(1, depth - 1) on HEALPix data,
-        M-DEF-HEALPIX); on this temporary branch, also ``Jmin_ST`` and ``scale_order`` of
-        :class:`STOperator`, 0 and ``"nonstrict"`` by default, given to both operators; L and
+        M-DEF-HEALPIX); on this temporary branch, also ``Jmin_ST``, ``scale_order`` and
+        ``compute_S4`` of :class:`STOperator`, 0, ``"nonstrict"`` and True by default, given to
+        both operators (without S4, the loss has no S4 term, and its weight is unused); L and
         the channel pairs are the defaults (M-SYN-OPS). Any other key raises an error.
     checkpoint_every, checkpoint_dir
         Write a checkpoint to ``checkpoint_dir`` every ``checkpoint_every`` iterations, and at
@@ -394,9 +396,9 @@ def synthesize_from_stats(
     valid pixels (OP-3) are refused (LF47); the statistics of a partial HEALPix sky are refused
     (LF47). The running fields have the geometry and the static metadata of ``stats`` (their
     depth, on HEALPix data), and every option of the running operator, J, L, the channel pairs,
-    on this temporary branch ``Jmin_ST`` and ``scale_order``, and, with the spectrum, its number
-    of bins and J_min, comes from ``stats`` (OP-76); the estimator of the spectrum is ``fft``.
-    ``stats`` are not modified (OP-70).
+    on this temporary branch ``Jmin_ST``, ``scale_order`` and ``compute_S4``, and, with the
+    spectrum, its number of bins and J_min, comes from ``stats`` (OP-76); the estimator of the
+    spectrum is ``fft``. ``stats`` are not modified (OP-70).
 
     If ``stats`` were computed with ``standardize=True``, the fields are de-standardised with the
     removed means and standard deviations, averaged over the batch with ``mean_field``
@@ -406,7 +408,8 @@ def synthesize_from_stats(
     ----------
     stats : STStatistics
         The statistics of 2D data or of a full HEALPix sky, computed with ``norm="self"``, not
-        reduced, holding exactly the families ``mean``, ``var``, S1 to S4, and, on 2D data, the
+        reduced, holding exactly the families ``mean``, ``var``, S1 to S4 (S1 to S3 when they
+        were computed with ``compute_S4=False``, on this temporary branch), and, on 2D data, the
         power spectrum ``PS`` or not; their normalisation, ``ref_batch_mean`` and
         standardisation are those the caller chose (M-SYN-TARGET).
     n_batch : int
@@ -459,12 +462,16 @@ def synthesize_from_stats(
     # Statistics that hold PS hold it with the plan of its spectrum, which the running operator
     # takes; without PS, the loss leaves the spectrum out.
     spectrum_plan = plan.spectrum if "PS" in families else None
-    if stats._reductions != _NO_REDUCTION or families - {"PS"} != set(_FAMILIES):
+    # Without S4 (compute_S4=False, temporary branch, decision S4), the full statistics are mean,
+    # var and S1 to S3.
+    expected = [name for name in _FAMILIES if name != "S4" or plan.compute_S4]
+    if stats._reductions != _NO_REDUCTION or families - {"PS"} != set(expected):
+        last = "S4" if plan.compute_S4 else "S3 (computed with compute_S4=False)"
         raise ValueError(
             "synthesize_from_stats: these statistics are reduced or selected; a synthesis "
-            "compares the full statistics of M-SYN-LOSS: mean, var, S1 to S4, and the power "
-            "spectrum PS or not. Pass the statistics as STOperator.apply returns them, or, to "
-            f"leave the spectrum out of the loss, stats.select({list(_FAMILIES)})."
+            f"compares the full statistics of M-SYN-LOSS: mean, var, S1 to {last}, and the "
+            "power spectrum PS or not. Pass the statistics as STOperator.apply returns them, or, "
+            f"to leave the spectrum out of the loss, stats.select({expected})."
         )
     _check_no_empty_means_single_domain(plan)
     n_batch = _positive_int("n_batch", n_batch)
@@ -505,8 +512,9 @@ def synthesize_from_stats(
         plan.L,
         standardize=False,
         cross_matrix=plan.cross_matrix,
-        Jmin_ST=plan.Jmin_ST,  # the options of the temporary branch (D6)
+        Jmin_ST=plan.Jmin_ST,  # the options of the temporary branch (D6, S4)
         scale_order=plan.scale_order,
+        compute_S4=plan.compute_S4,
         **spectrum,
     )
     objective = Objective(
@@ -874,13 +882,15 @@ def _settings(
         "L": operator.L,
         "Jmin_ST": plan.Jmin_ST,
         "scale_order": plan.scale_order,
+        "compute_S4": plan.compute_S4,
         "spectrum": None if spectrum is None else spectrum.content(),
         "lr": float(lr),
         "max_iter": max_iter,
         "history_size": _positive_int("history_size", history_size),
         "tolerance_grad": TOLERANCE_GRAD,
         "tolerance_change": TOLERANCE_CHANGE,
-        "weights": dict(WEIGHTS),
+        # The weights the loss uses: without S4 (compute_S4=False), not that of S4.
+        "weights": {k: v for k, v in WEIGHTS.items() if k != "S4" or plan.compute_S4},
         # The pre-filter of M-SYN-NYQ, on 2D data only, tested on the tag as the spectrum: no
         # band-limit on HEALPix in 1.0.0 (OP-77); LF24 updates this line when it brings one.
         "prefilter_nyquist": running._geometry == "2d",

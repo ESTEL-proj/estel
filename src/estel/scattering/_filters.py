@@ -82,8 +82,9 @@ class _FilterFieldsSingleDomain:
     s4_offsets: Mapping[int, Any]
     s4_denominators: Mapping[int, Any]
     """Per j3, their denominators."""
-    s4_pack: ChunkTables
-    """The tables of the packing of S4 into its floats (``statistics._layout.pack``)."""
+    s4_pack: ChunkTables | None
+    """The tables of the packing of S4 into its floats (``statistics._layout.pack``), or
+    ``None`` without S4 (``compute_S4=False``, temporary branch)."""
     spectrum: SpectrumEstimatorFilters2D | None = None
     """The static arrays of the 2D power spectrum (maths.md §1.9; task T4.1), or ``None``
     without it."""
@@ -183,7 +184,9 @@ def build_filters_single_domain(
         s4_corners={j3: index(corners[j3][0]) for j3 in corners},
         s4_offsets={j3: index(corners[j3][1]) for j3 in corners},
         s4_denominators={j3: real(d) for j3, d in gather.s4_denominators.items()},
-        s4_pack=(index(gather.s4.within), index(gather.s4.kinds), index(gather.s4.starts)),
+        s4_pack=None
+        if gather.s4 is None
+        else (index(gather.s4.within), index(gather.s4.kinds), index(gather.s4.starts)),
         spectrum=None
         if plan.spectrum is None
         else build_spectrum_filters_2d(

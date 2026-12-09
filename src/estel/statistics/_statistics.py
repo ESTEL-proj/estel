@@ -76,6 +76,11 @@ class _Reductions(NamedTuple):
 
 _NO_REDUCTION = _Reductions()
 
+_S4_ONLY_AXES = ("j1", "l1", "dl2", "dl3", "hl1", "hdl2", "hdl3", "b")
+"""The axes S4 has and no other family, as computed and after each reduction: those whose
+``select`` error names ``compute_S4=False`` when the statistics were computed without S4
+(temporary branch)."""
+
 
 class STStatistics:
     """Scattering statistics: what ``STOperator.apply`` and ``estel.functional.scattering``
@@ -83,10 +88,11 @@ class STStatistics:
 
     The families are ``"mean"``, ``"var"``, ``"S1"``, ``"S2"``, ``"S3"`` and ``"S4"`` (maths.md
     M-MOM, M-S1 to M-S4), and ``"PS"``, the 2D power spectrum, when the operator computes it
-    (maths.md §1.9), each with the batch as its first axis. Read them with
-    :meth:`full_grid` and :meth:`select`, flatten them with :meth:`to_vector`, reduce them with
-    :meth:`reduce`, and store them with :meth:`save` and :meth:`load`. Every method returns a
-    new object; nothing is modified.
+    (maths.md §1.9), each with the batch as its first axis. On the temporary branch
+    ``tmp/jmin-strict-order``, statistics computed with ``compute_S4=False`` have no ``"S4"``.
+    Read them with :meth:`full_grid` and :meth:`select`, flatten them with :meth:`to_vector`,
+    reduce them with :meth:`reduce`, and store them with :meth:`save` and :meth:`load`. Every
+    method returns a new object; nothing is modified.
 
     The named axes, after the batch axis, are ``(c,)`` for mean and var, ``(c1, c2, j, l)`` for
     S1 and S2, ``(c1, c2, j2, j3, l2, l3)`` for S3, ``(c1, c2, j1, j2, j3, l1, l2, l3)`` for
@@ -301,10 +307,11 @@ class STStatistics:
         )
         for axis in index:
             if axis not in valid:
+                without_s4 = self._without_s4() if axis in _S4_ONLY_AXES else ""
                 raise ValueError(
                     f"select({axis}=...): no selected family ({', '.join(names)}) has an axis "
                     f"{axis!r}; valid axis names: {', '.join(valid)} (channel=(a, b) stands for "
-                    f"c1, c2{blocks})."
+                    f"c1, c2{blocks}).{without_s4}"
                 )
         kept = [g for g in chosen if all(a in g.axes for a in index)]
         if not kept:
@@ -423,7 +430,8 @@ class STStatistics:
             ``(j1, a, b)`` with ``j2 = j1 + a``, ``j3 = j1 + b`` and ``0 ≤ a ≤ b < dj``, an
             orthonormal DCT-II along j1, the first ``scale_harmonics`` harmonics kept. On the
             temporary branch ``tmp/jmin-strict-order``, it needs statistics computed with
-            ``Jmin_ST=0`` and ``scale_order="nonstrict"``, and raises otherwise.
+            ``Jmin_ST=0`` and ``scale_order="nonstrict"``, and raises otherwise; with
+            ``compute_S4=False`` it acts on S3 alone, as on the S3 of the defaults.
         scale_harmonics, dj : int or None
             Between 1 and J, and J by default.
         """
@@ -526,9 +534,9 @@ class STStatistics:
         ``estel.io``: the arrays, and a JSON document with the schema version, the reference
         counters, the plan's parameters, the layout and the reductions applied. Read it back
         with :meth:`STStatistics.load`. On the temporary branch ``tmp/jmin-strict-order``,
-        statistics computed with ``Jmin_ST`` or ``scale_order`` other than their defaults are
-        written in a format of their own, which only that branch reads: ESTEL's main versions
-        refuse the file.
+        statistics computed with ``Jmin_ST``, ``scale_order`` or ``compute_S4`` other than their
+        defaults are written in a format of their own, which only that branch reads: ESTEL's
+        main versions refuse the file.
 
         Parameters
         ----------
@@ -536,11 +544,14 @@ class STStatistics:
             The file to write.
         """
         arrays, content = self._payload()
-        # The temporary branch: statistics with Jmin_ST or scale_order other than their defaults
-        # are written in a format main refuses, rather than reads with the default index sets.
+        # The temporary branch: statistics with Jmin_ST, scale_order or compute_S4 other than
+        # their defaults are written in a format main refuses, rather than reads with the default
+        # index sets.
         plan = content["plan"]
-        defaults = plan.get("Jmin_ST", 0) == 0 and plan.get("scale_order", "nonstrict") == (
-            "nonstrict"
+        defaults = (
+            plan.get("Jmin_ST", 0) == 0
+            and plan.get("scale_order", "nonstrict") == "nonstrict"
+            and plan.get("compute_S4", True) is True
         )
         found = _schema.STATISTICS_FORMAT if defaults else _schema.STATISTICS_FORMAT_TEMPORARY
         _schema.write(path, found, arrays, content)
@@ -549,8 +560,8 @@ class STStatistics:
     def load(path: str | os.PathLike[str]) -> STStatistics:
         """Read statistics written by :meth:`save`, on the current backend, in the dtype they
         were saved in. The plan is rebuilt from the saved parameters. On the temporary branch
-        ``tmp/jmin-strict-order``, files of both formats are read, with and without ``Jmin_ST``
-        and ``scale_order``; a file written by main has their defaults.
+        ``tmp/jmin-strict-order``, files of both formats are read, with and without ``Jmin_ST``,
+        ``scale_order`` and ``compute_S4``; a file written by main has their defaults.
 
         On PyTorch, the arrays go on the default device (``estel.set_default_device``), where
         operators and data go, whatever device the statistics were computed on: an operator
@@ -597,7 +608,7 @@ class STStatistics:
             if name not in present:
                 raise ValueError(
                     f"family {name!r}: these statistics hold {', '.join(present)}; pass one of "
-                    "those, or a sequence of them."
+                    f"those, or a sequence of them.{self._without_s4() if name == 'S4' else ''}"
                 )
         return wanted
 
@@ -606,7 +617,20 @@ class STStatistics:
             if grid.name == family:
                 return grid
         present = ", ".join(g.name for g in self._grids)
-        raise ValueError(f"family {family!r}: these statistics hold {present}; pass one of those.")
+        without_s4 = self._without_s4() if family == "S4" else ""
+        raise ValueError(
+            f"family {family!r}: these statistics hold {present}; pass one of those.{without_s4}"
+        )
+
+    def _without_s4(self) -> str:
+        """The sentence the errors on S4 add when the statistics were computed without it
+        (``compute_S4=False``, temporary branch, decision S2 of 9 December 2026), else ``""``."""
+        if not isinstance(self._plan, STPlanSingleDomain) or self._plan.compute_S4:
+            return ""
+        return (
+            " These statistics were computed with compute_S4=False, which leaves S4 out "
+            "altogether: compute them with compute_S4=True, the default, to have S4."
+        )
 
     def _check_complete(
         self, axes: dict[str, tuple[str, ...]], size: int, method: str, kind: str
@@ -668,6 +692,7 @@ class STStatistics:
                 "n_orientations": self._reference.n_orientations,
                 "Jmin_ST": self._reference.Jmin_ST,
                 "scale_order": self._reference.scale_order,
+                "compute_S4": self._reference.compute_S4,
                 **(
                     {}
                     if self._reference.blocks is None
@@ -1129,6 +1154,7 @@ def _from_payload(
                 # The options of the temporary branch: a file written by main has neither.
                 Jmin_ST=spec.get("Jmin_ST", 0),
                 scale_order=spec.get("scale_order", "nonstrict"),
+                compute_S4=spec.get("compute_S4", True),
                 **(
                     {}
                     if spectrum is None
@@ -1177,6 +1203,7 @@ def _from_payload(
             # A file written by main has neither: the defaults of the temporary branch.
             Jmin_ST=int(content["reference"].get("Jmin_ST", 0)),
             scale_order=str(content["reference"].get("scale_order", "nonstrict")),
+            compute_S4=bool(content["reference"].get("compute_S4", True)),
         )
     standardization = None
     if "standardization__mean" in arrays:

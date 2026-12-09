@@ -1,15 +1,17 @@
-"""The options ``Jmin_ST`` and ``scale_order`` of ``STOperator``, on the temporary branch
-``tmp/jmin-strict-order`` only, which is never merged (decisions of the maintainer of 9 December
-2026, outside the register: LF76 and LF35 stay open; maths.md M-S3, M-S4; maths_step2.md
-M-STRICT).
+"""The options ``Jmin_ST``, ``scale_order`` and ``compute_S4`` of ``STOperator``, on the
+temporary branch ``tmp/jmin-strict-order`` only, which is never merged (decisions of the
+maintainer of 9 December 2026, outside the register: LF76 and LF35 stay open; maths.md M-S3,
+M-S4; maths_step2.md M-STRICT).
 
 ``Jmin_ST`` leaves out the scattering coefficients with a scale below it, and ``scale_order`` the
 S3 pairs with j2 = j3 and the S4 triples with j2 = j3 (``"strict"``), or also with j1 = j2
 (``"strict_all"``). They only remove coefficients: every one kept equals the default operator's,
 bit for bit for ``mean``, ``var``, S1 and S2, within ``[rounding.<dtype>]`` for S3 and S4, whose
 Gram products stack fewer arms. ``Jmin``, the J_min of the spectrum, is unchanged and tested with
-the spectrum. The data are the smallest with four scales: 32 samples in 1D, 16 x 16 pixels in 2D,
-a HEALPix sky at depth 3, a few iterations of each synthesis.
+the spectrum. ``compute_S4=False`` leaves S4 out altogether, from the plan on (decisions S1 to S4):
+no S4 triple, no Gram product for S4, no S4 family; the other families keep the coefficients of the
+defaults likewise. The data are the smallest with four scales: 32 samples in 1D, 16 x 16 pixels in
+2D, a HEALPix sky at depth 3, a few iterations of each synthesis.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import warnings
 from collections.abc import Callable
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -38,6 +40,8 @@ from estel import (
 )
 from estel.backend._protocol import Backend
 from estel.io import _schema
+from estel.scattering._loop import gram_sums
+from estel.scattering._plan import STPlanSingleDomain
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-S1", "M-S2", "M-S3", "M-S4", "M-STRICT", "M-NORM")
@@ -199,6 +203,85 @@ def test_jmin_st_leaves_the_spectrum_and_jmin_as_they_are(jmin: int) -> None:
     assert np.isnan(np.asarray(stats.full_grid("S1"))[..., 0, :]).all()
 
 
+WITHOUT_S4 = [
+    pytest.param(0, "nonstrict", id="defaults"),
+    pytest.param(1, "nonstrict", id="Jmin_ST1"),
+    pytest.param(1, "strict_all", id="Jmin_ST1-strict_all"),
+    pytest.param(2, "strict_all", id="Jmin_ST2-strict_all"),
+]
+"""``compute_S4=False`` alone and with the other options. ``Jmin_ST=2`` with ``"strict_all"``
+leaves S4 without a scale combination at J = 4, an error with S4, and is taken without it:
+``scale_order`` then acts on S3 alone, whose ``"strict_all"`` pairs are those of ``"strict"``."""
+
+
+@pytest.mark.parametrize(("jmin_st", "scale_order"), WITHOUT_S4)
+@pytest.mark.parametrize(
+    ("geometry", "norm"),
+    [("1D", "self"), ("2D", "none"), ("2D", "ref"), ("HEALPix", "self")],
+    ids=["1D-self", "2D-none", "2D-ref", "HEALPix-self"],
+)
+def test_without_s4_the_other_coefficients_are_those_of_the_defaults(
+    geometry: str, norm: str, jmin_st: int, scale_order: str, dtype: str
+) -> None:
+    """With ``compute_S4=False`` the plan holds no S4 triple and the statistics no S4 family,
+    while S3 keeps its pairs and its second-layer maps, those of the same options with S4
+    (``"strict"`` in place of ``"strict_all"``, which has the same S3); the other coefficients
+    equal the default operator's as with the other options: bit for bit for ``mean``, ``var``, S1
+    and S2, within ``[rounding.<dtype>]`` for S3."""
+    data, other = _data(geometry), _data(geometry, 1)
+    operator = _operator(data, Jmin_ST=jmin_st, scale_order=scale_order, compute_S4=False)
+    order_with_s4 = "strict" if scale_order == "strict_all" else scale_order
+    with_s4 = cast(
+        STPlanSingleDomain, _operator(data, Jmin_ST=jmin_st, scale_order=order_with_s4).plan
+    )
+    plan = cast(STPlanSingleDomain, operator.plan)
+    assert (plan.s4_triples, dict(plan.s4), plan.empty_s4_triples) == ((), {}, ())
+    assert plan.s3_pairs == with_s4.s3_pairs
+    assert {j: m.arms for j, m in plan.second_layer.items()} == {
+        j: m.arms for j, m in with_s4.second_layer.items()
+    }
+    stats = _apply(operator, data, other, norm)
+    assert stats._layout.names == ("mean", "var", "S1", "S2", "S3")
+    defaults = _default_grids(geometry, norm, dtype)
+    without = {family: grid for family, grid in defaults.items() if family != "S4"}
+    _assert_kept_equal(stats, without, jmin_st, scale_order, dtype)
+
+
+def test_without_s4_the_loop_takes_no_gram_product_for_s4(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``compute_S4=False`` acts from the plan on: the loop asks no Gram product of the
+    second-layer maps (``with_s4``), only their products with the band map, for S3."""
+    asked: list[tuple[bool, bool]] = []
+
+    def recorded(v: Any, band: Any, with_s3: bool, with_s4: bool) -> Any:
+        asked.append((with_s3, with_s4))
+        return gram_sums(v, band, with_s3, with_s4)
+
+    monkeypatch.setattr("estel.scattering._loop_single_domain.gram_sums", recorded)
+    data = _data("2D")
+    _operator(data).apply(data, norm="none")
+    assert any(with_s4 for _, with_s4 in asked)
+    asked.clear()
+    _operator(data, compute_S4=False).apply(data, norm="none")
+    assert asked
+    assert all(with_s3 and not with_s4 for with_s3, with_s4 in asked)
+
+
+def test_without_s4_every_reduction_acts_on_s3_as_on_the_defaults() -> None:
+    """``iso``, ``angular_fourier`` and ``scale_cosine`` keep working without S4: each family of
+    the reduced statistics is that of the reduced defaults, S3 included, ``scale_cosine`` acting on
+    S3 alone as on the S3 of the defaults; on 2D data, ``norm="self"``, in float64."""
+    data = _data("2D")
+    options = {"iso": True, "angular_fourier": True, "scale_cosine": True}
+    actual = _operator(data, compute_S4=False).apply(data, norm="self").reduce(**options)
+    expected = _operator(data).apply(data, norm="self").reduce(**options)
+    assert actual._layout.names == ("mean", "var", "S1", "S2", "S3")
+    rtol, atol = ROUNDING["float64"]
+    for family in actual._layout.names:
+        found, wanted = np.asarray(actual.full_grid(family)), np.asarray(expected.full_grid(family))
+        scale = float(np.nanmax(np.abs(wanted)))
+        np.testing.assert_allclose(found, wanted, rtol=rtol, atol=atol * scale, err_msg=family)
+
+
 def _space_time() -> DataTensorProd:
     field = np.random.default_rng(0).standard_normal((1, 1, 8, 8, 8))
     return DataTensorProd(field, [Data2D, Data1D], pbc=[True, False])
@@ -291,15 +374,58 @@ ERRORS: dict[str, tuple[Callable[[], Any], type[Exception], str]] = {
         ValueError,
         r"the reference has scale_order = 'strict_all' \(the operator has 'strict'\)",
     ),
+    "compute_S4-not-a-bool": (
+        lambda: _operator(_data("2D"), compute_S4=None),
+        TypeError,
+        r"compute_S4=None: pass True \(the default\) or False",
+    ),
+    "without-S4-strict-without-S3": (
+        lambda: _operator(_data("2D"), Jmin_ST=3, scale_order="strict_all", compute_S4=False),
+        ValueError,
+        r"leaves S3 without any scale combination: it needs J - Jmin_ST ≥ 2",
+    ),
+    "without-S4-full_grid": (
+        lambda: _stats_2d(compute_S4=False).full_grid("S4"),
+        ValueError,
+        r"family 'S4': these statistics hold mean, var, S1, S2, S3;.*computed with "
+        r"compute_S4=False.*compute_S4=True",
+    ),
+    "without-S4-select-family": (
+        lambda: _stats_2d(compute_S4=False).select(["S3", "S4"]),
+        ValueError,
+        r"family 'S4': these statistics hold .*computed with compute_S4=False",
+    ),
+    "without-S4-select-axis": (
+        lambda: _stats_2d(compute_S4=False).select(j1=0),
+        ValueError,
+        r"select\(j1=\.\.\.\): no selected family .*computed with compute_S4=False",
+    ),
+    "tensor-prod-compute_S4": (
+        lambda: STOperatorTensorProd(_space_time(), compute_S4=False),
+        ValueError,
+        r"STOperatorTensorProd: compute_S4=False on a tensor product.*single-domain data only",
+    ),
+    "tensor-data-on-STOperator-compute_S4": (
+        lambda: STOperator(_space_time(), compute_S4=False),
+        ValueError,
+        r"STOperator: compute_S4=False on a tensor product.*single-domain data only",
+    ),
+    "ref-other-compute_S4": (
+        _reference_of_other_options({}, {"compute_S4": False}),
+        ValueError,
+        r"the reference has compute_S4 = True \(the operator has False\)",
+    ),
 }
 
 
 @pytest.mark.parametrize("case", sorted(ERRORS))
 def test_the_options_raise_errors_that_say_what_to_do(case: str) -> None:
-    """``Jmin_ST`` out of 0 … J - 1 or not an integer, an unknown ``scale_order``, options that
-    leave S3 or S4 without any scale combination, an option on a tensor product (single-domain
-    data only), ``reduce(scale_cosine=True)`` with an option, and ``norm="ref"`` by a reference
-    of other options raise, saying what to do."""
+    """``Jmin_ST`` out of 0 … J - 1 or not an integer, an unknown ``scale_order``, a
+    ``compute_S4`` that is not a boolean, options that leave S3 or S4 without any scale
+    combination, an option on a tensor product (single-domain data only),
+    ``reduce(scale_cosine=True)`` with ``Jmin_ST`` or ``scale_order``, ``norm="ref"`` by a
+    reference of other options, and S4 asked of statistics without it raise, saying what to
+    do."""
     call, error, match = ERRORS[case]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-34 of the tensor product: tested there
@@ -310,7 +436,7 @@ def test_the_options_raise_errors_that_say_what_to_do(case: str) -> None:
 def _without_options(content: dict[str, Any]) -> None:
     """A file as main writes it: no options in the plan and the reference."""
     for part in (content["plan"], content["reference"]):
-        del part["Jmin_ST"], part["scale_order"]
+        del part["Jmin_ST"], part["scale_order"], part["compute_S4"]
 
 
 @pytest.mark.parametrize(
@@ -321,6 +447,15 @@ def _without_options(content: dict[str, Any]) -> None:
             None,
             _schema.STATISTICS_FORMAT_TEMPORARY,
             id="options",
+        ),
+        pytest.param(
+            {"compute_S4": False}, None, _schema.STATISTICS_FORMAT_TEMPORARY, id="without-S4"
+        ),
+        pytest.param(
+            {"Jmin_ST": 1, "scale_order": "strict", "compute_S4": False},
+            None,
+            _schema.STATISTICS_FORMAT_TEMPORARY,
+            id="options-without-S4",
         ),
         pytest.param({}, _without_options, _schema.STATISTICS_FORMAT, id="written-by-main"),
     ],
@@ -347,25 +482,36 @@ def test_a_file_keeps_the_options(
     assert loaded._plan == stats._plan
     reference = loaded._reference
     assert reference is not None
-    assert (reference.Jmin_ST, reference.scale_order) == (
+    assert (reference.Jmin_ST, reference.scale_order, reference.compute_S4) == (
         options.get("Jmin_ST", 0),
         options.get("scale_order", "nonstrict"),
+        options.get("compute_S4", True),
     )
+    assert loaded._layout.names == stats._layout.names
     actual = STOperator.from_statistics(loaded).apply(data, norm="ref")
     expected = operator.apply(data, norm="ref")
-    for family in FAMILIES:
+    for family in expected._layout.names:
         np.testing.assert_array_equal(
             np.asarray(actual.full_grid(family)), np.asarray(expected.full_grid(family))
         )
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"Jmin_ST": 1, "scale_order": "strict"}, id="Jmin_ST-strict"),
+        pytest.param({"Jmin_ST": 1, "compute_S4": False}, id="Jmin_ST-without-S4"),
+    ],
+)
 @pytest.mark.parametrize("entry", ["maps", "stats"])
-def test_the_syntheses_carry_the_options(backend: Backend, entry: str) -> None:
-    """``synthesize_from_maps`` takes ``Jmin_ST`` and ``scale_order`` from ``st_kwargs``, and
-    ``synthesize_from_stats`` from the statistics; both give them to their operators and record
-    them in the manifest. Two iterations on 16 x 16 pixels, J = 3, without the spectrum. On a
-    backend without L-BFGS (JAX before LF1), the error of a synthesis instead."""
-    options: dict[str, Any] = {"Jmin_ST": 1, "scale_order": "strict"}
+def test_the_syntheses_carry_the_options(
+    backend: Backend, entry: str, options: dict[str, Any]
+) -> None:
+    """``synthesize_from_maps`` takes ``Jmin_ST``, ``scale_order`` and ``compute_S4`` from
+    ``st_kwargs``, and ``synthesize_from_stats`` from the statistics; both give them to their
+    operators and record them in the manifest. Without S4, the loss has no S4 term and its weight
+    is unused. Two iterations on 16 x 16 pixels, J = 3, without the spectrum. On a backend
+    without L-BFGS (JAX before LF1), the error of a synthesis instead."""
     maps = np.random.default_rng(0).standard_normal((1, 1, 16, 16))
     data = Data2D(maps, pbc=True)
 
@@ -383,4 +529,5 @@ def test_the_syntheses_carry_the_options(backend: Backend, entry: str) -> None:
         return
     result = run()
     assert {key: result.manifest[key] for key in options} == options
+    assert ("S4" in result.manifest["weights"]) == options.get("compute_S4", True)
     assert np.isfinite(result.losses).all()

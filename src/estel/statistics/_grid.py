@@ -319,7 +319,9 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     """The layout of the statistics without normalisation (maths.md M-MOM, M-S1 to M-S4,
     M-CHAN, OP-3): what the scattering loop computes, from the plan alone, by chunks. Real
     entries are mean, var, the auto S1 and S2, and the diagonal of S4 (c1 = c2, j1 = j2,
-    l1 = l2): two kinds of chunks in S1, S2 and S4, auto (or diagonal) and cross."""
+    l1 = l2): two kinds of chunks in S1, S2 and S4, auto (or diagonal) and cross. A plan
+    without ``compute_S4`` (temporary branch, decision S2 of 9 December 2026) has no S4 family,
+    as one without the spectrum has no PS."""
     nc, J, L = plan.n_channels, plan.J, plan.L  # noqa: N806
     pairs = plan.pairs
     computed_12 = {(c, c) for c in pairs.auto} | set(pairs.cross)
@@ -356,6 +358,17 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     s12 = first[:, :, None] & scales
     # The spectrum has the channel pairs of S1 and S2: one matrix for both (decision on #148).
     spectrum = () if plan.spectrum is None else (spectrum_grid(plan.spectrum.n_bins, first),)
+    s4_family = (
+        _family(
+            "S4",
+            ("c1", "c2", "j1", "j2", "j3", "l1", "l2", "l3"),
+            ordered[:, :, None, None, None] & s4,
+            (L, L, L),
+            True,
+            off_diagonal,
+            np.stack([diagonal, np.zeros(L**3, dtype=bool)]),
+        ),
+    )
     return (
         _family("mean", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
         _family("var", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
@@ -370,15 +383,7 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
             single,
             np.zeros((1, L * L), dtype=bool),
         ),
-        _family(
-            "S4",
-            ("c1", "c2", "j1", "j2", "j3", "l1", "l2", "l3"),
-            ordered[:, :, None, None, None] & s4,
-            (L, L, L),
-            True,
-            off_diagonal,
-            np.stack([diagonal, np.zeros(L**3, dtype=bool)]),
-        ),
+        *(s4_family if plan.compute_S4 else ()),
         *spectrum,
     )
 

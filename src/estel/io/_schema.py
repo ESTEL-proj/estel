@@ -47,8 +47,9 @@ STATISTICS_FORMAT = "estel.statistics"
 """The format of ``STStatistics.save``."""
 
 STATISTICS_FORMAT_TEMPORARY = "estel.statistics.tmp-jmin-strict-order"
-"""The format of ``STStatistics.save`` for statistics computed with ``Jmin_ST`` or
-``scale_order`` other than their defaults, on the temporary branch ``tmp/jmin-strict-order``
+"""The format of ``STStatistics.save`` for statistics computed with ``Jmin_ST``,
+``scale_order`` or ``compute_S4`` other than their defaults, on the temporary branch
+``tmp/jmin-strict-order``
 only: main reads :data:`STATISTICS_FORMAT` alone, so it refuses these files rather than rebuild
 them with the default index sets. The branch reads both."""
 

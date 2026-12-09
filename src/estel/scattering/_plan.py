@@ -18,9 +18,11 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   these sets, and nothing else: ``Jmin_ST`` leaves out every coefficient with a scale below it
   (``Jmin`` stays the J_min of the spectrum alone, as on main), and
   ``scale_order`` (:data:`SCALE_ORDERS_SINGLE_DOMAIN`) the S3 pairs with j2 = j3 and the S4
-  triples with j2 = j3, or also those with j1 = j2 (maths_step2.md M-STRICT). The means are
-  computed on the full sets first, so that every window, that of each arm included, is the one
-  of the defaults.
+  triples with j2 = j3, or also those with j1 = j2 (maths_step2.md M-STRICT). A third,
+  ``compute_S4=False`` (decisions S1 to S4 of the same day), leaves S4 out altogether: the plan
+  holds no S4 triple, the loop computes no Gram product for S4, and the statistics have no S4
+  family; ``scale_order`` then acts on S3 alone. The means are computed on the full sets first,
+  so that every window, that of each arm included, is the one of the defaults.
 * **Scales and levels** (maths.md M-NOT; transfer document, Part III, §19.12, point 5): a scale
   ``j`` indexes a wavelet, a level ``d`` a resolution. The plan holds the level at which each scale
   is computed, ``scale_levels`` (from the wavelet plan), and the levels the loop goes through,
@@ -399,7 +401,8 @@ class _PlanFieldsSingleDomain:
     pairs that :attr:`Jmin_ST` and :attr:`scale_order` leave out."""
     s4_triples: tuple[tuple[int, int, int], ...]
     """The index set of S4: ``(j1, j2, j3)``, j1 ≤ j2 ≤ j3, in STL's loop order (M-S4), without
-    the triples that :attr:`Jmin_ST` and :attr:`scale_order` leave out."""
+    the triples that :attr:`Jmin_ST` and :attr:`scale_order` leave out; empty without
+    :attr:`compute_S4`."""
     moments: MeanWeights
     """The weights of ``mean`` and ``var``, at level 0 (M-MOM)."""
     first_layer: Mapping[int, MeanWeights]
@@ -429,6 +432,10 @@ class _PlanFieldsSingleDomain:
     scale_order: str
     """One of :data:`SCALE_ORDERS_SINGLE_DOMAIN` (temporary branch, decision D3 of 9 December
     2026)."""
+    compute_S4: bool  # noqa: N815 (the name of the option)
+    """Whether the statistics hold S4 (temporary branch, decisions S1 to S4 of 9 December 2026):
+    without it, :attr:`s4_triples` and :attr:`s4` are empty, the layout has no S4 family, which
+    is not an empty family, and the loop computes no Gram product for S4."""
     meta: tuple[Any, ...]
     """The static metadata of the data beyond the mask and ``pbc``, ``Data._meta()`` of the
     example: ``()`` for 1D and 2D data, ``(depth, cell_ids)`` for ``DataHealpix``. The data
@@ -573,6 +580,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
             else spectrum_reference_of(self.spectrum, self.pairs),
             Jmin_ST=self.Jmin_ST,
             scale_order=self.scale_order,
+            compute_S4=self.compute_S4,
         )
 
     def _content(self) -> tuple[dict[str, Any], dict[str, NDArray[Any]]]:
@@ -584,6 +592,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
             # their defaults (``STStatistics.load``).
             "Jmin_ST": self.Jmin_ST,
             "scale_order": self.scale_order,
+            "compute_S4": self.compute_S4,
             "kernel_size": self.wavelets.kernel_size,
             "spatial_shape": list(self.spatial_shape),
             "pbc": self.pbc,
@@ -623,6 +632,7 @@ def build_plan_single_domain(
     spectrum_method: str = "auto",
     Jmin_ST: int = 0,  # noqa: N803 (maths.md notation)
     scale_order: str = "nonstrict",
+    compute_S4: bool = True,  # noqa: N803 (the name of the option)
     stacklevel: int = 1,
 ) -> STPlanSingleDomain:
     """The plan of :func:`build_plan_with_tables_single_domain`, without the tables of its
@@ -640,6 +650,7 @@ def build_plan_single_domain(
         spectrum_method=spectrum_method,
         Jmin_ST=Jmin_ST,
         scale_order=scale_order,
+        compute_S4=compute_S4,
         stacklevel=stacklevel + 1,
     )[0]
 
@@ -658,6 +669,7 @@ def build_plan_with_tables_single_domain(
     spectrum_method: str = "auto",
     Jmin_ST: int = 0,  # noqa: N803 (maths.md notation)
     scale_order: str = "nonstrict",
+    compute_S4: bool = True,  # noqa: N803 (the name of the option)
     stacklevel: int = 1,
 ) -> tuple[STPlanSingleDomain, Any]:
     """The :class:`STPlanSingleDomain` of a scattering transform with ``J`` scales and ``L``
@@ -685,8 +697,9 @@ def build_plan_with_tables_single_domain(
     2026), ``Jmin_ST`` leaves out the scattering coefficients with a scale below it,
     0 ≤ ``Jmin_ST`` ≤ J - 1, independently of ``Jmin``, and ``scale_order`` (one of
     :data:`SCALE_ORDERS_SINGLE_DOMAIN`) the S3 and S4 terms of a strict scale order; the
-    coefficients kept are those of the defaults. Raises when they leave S3 or S4 without any
-    scale combination.
+    coefficients kept are those of the defaults. With ``compute_S4=False`` the plan holds no
+    S4 triple, and the statistics no S4 family; ``scale_order`` then acts on S3 alone. Raises
+    when they leave S3, or S4 when it is computed, without any scale combination.
 
     Beside the plan, the NumPy tables its wavelets were built with
     (:func:`build_wavelet_plan_with_tables_single_domain`), for
@@ -700,6 +713,8 @@ def build_plan_with_tables_single_domain(
             f"got {type(data).__name__}."
         )
     _check_scale_order_single_domain(scale_order)
+    _check_compute_s4_single_domain(compute_S4)
+    compute_s4 = bool(compute_S4)
     wavelets, tables = build_wavelet_plan_with_tables_single_domain(
         data, J, L, kernel_size=kernel_size
     )
@@ -714,15 +729,21 @@ def build_plan_with_tables_single_domain(
     all_s4_triples = tuple(
         (j1, j2, j3) for j3 in scales for j2 in range(j3 + 1) for j1 in range(j2 + 1)
     )
-    # The index sets the options keep (temporary branch: Jmin_ST, D3), in the same order.
+    # The index sets the options keep (temporary branch: Jmin_ST, D3), in the same order; no
+    # S4 triple without compute_S4 (decision S2).
     s3_pairs = tuple(p for p in all_s3_pairs if _kept_single_domain(p, jmin_st, scale_order))
-    s4_triples = tuple(t for t in all_s4_triples if _kept_single_domain(t, jmin_st, scale_order))
-    _check_index_sets_single_domain(s3_pairs, s4_triples, wavelets.J, jmin_st, scale_order)
+    s4_triples = tuple(
+        t for t in all_s4_triples if compute_s4 and _kept_single_domain(t, jmin_st, scale_order)
+    )
+    _check_index_sets_single_domain(
+        s3_pairs, s4_triples, wavelets.J, jmin_st, scale_order, compute_s4
+    )
 
     # The means of STL's loop: a label for error messages, the operands' histories (their
     # scales), the level of the mean (that of the scale of the last convolution). Taken on the
-    # full index sets whatever the options, so that the windows of the second layer, read from
-    # the means of S4 at (j2, j2, j3) and of S1 at j3, are those of the defaults.
+    # full index sets whatever the options, compute_S4=False included, so that the windows of
+    # the second layer, read from the means of S4 at (j2, j2, j3) and of S1 at j3, are those of
+    # the defaults.
     means: dict[Any, tuple[str, tuple[History, ...], int]] = {
         "moments": ("mean and var", ((),), 0),
         **{("S1", j): (f"S1 and S2 (j={j})", ((j,),), scale_levels[j]) for j in scales},
@@ -786,6 +807,7 @@ def build_plan_with_tables_single_domain(
         empty_s4_triples=tuple(t for t in s4_triples if ("S4", *t) not in weights),
         Jmin_ST=jmin_st,
         scale_order=scale_order,
+        compute_S4=compute_s4,
         meta=data._meta(),
         _key=(
             wavelets,
@@ -795,6 +817,7 @@ def build_plan_with_tables_single_domain(
             spectrum,
             jmin_st,
             scale_order,
+            compute_s4,
         ),
         spectrum=spectrum,
     )
@@ -1217,9 +1240,20 @@ def _check_jmin_st_single_domain(jmin_st: object, n_scales: int) -> int:
     return int(jmin_st)
 
 
-_SCALES_NEEDED_SINGLE_DOMAIN = {"nonstrict": 1, "strict": 2, "strict_all": 3}
-"""The smallest J - ``Jmin_ST`` with which each ``scale_order`` leaves S3 and S4 a scale
+_SCALES_NEEDED_SINGLE_DOMAIN = {
+    "S3": {"nonstrict": 1, "strict": 2, "strict_all": 2},
+    "S4": {"nonstrict": 1, "strict": 2, "strict_all": 3},
+}
+"""The smallest J - ``Jmin_ST`` with which each ``scale_order`` leaves S3, and S4, a scale
 combination: one scale for j2 ≤ j3 and j1 ≤ j2 ≤ j3, two for j2 < j3, three for j1 < j2 < j3."""
+
+
+def _check_compute_s4_single_domain(compute_s4: object) -> None:
+    if not isinstance(compute_s4, bool | np.bool_):
+        raise TypeError(
+            f"compute_S4={compute_s4!r}: pass True (the default) or False, which leaves S4 out "
+            "of the statistics."
+        )
 
 
 def _check_index_sets_single_domain(
@@ -1228,14 +1262,17 @@ def _check_index_sets_single_domain(
     n_scales: int,
     jmin_st: int,
     scale_order: str,
+    compute_s4: bool = True,
 ) -> None:
-    """Raise when ``Jmin_ST`` and ``scale_order`` leave S3 or S4 without any scale combination:
-    the normalisation, the reductions and the files of ESTEL assume every family has chunks (the
-    normalisation fails on a family without any), so an empty family is refused rather than
-    accepted."""
-    empty = [name for name, found in (("S3", s3_pairs), ("S4", s4_triples)) if not found]
+    """Raise when ``Jmin_ST`` and ``scale_order`` leave S3, or S4 when ``compute_s4``, without
+    any scale combination: the normalisation, the reductions and the files of ESTEL assume every
+    family they hold has chunks (the normalisation fails on a family without any), so an empty
+    family is refused rather than accepted. Without ``compute_s4`` the statistics hold no S4
+    family, which is not an empty one: its empty index set is not refused."""
+    families = (("S3", s3_pairs), *((("S4", s4_triples),) if compute_s4 else ()))
+    empty = [name for name, found in families if not found]
     if empty:
-        needed = _SCALES_NEEDED_SINGLE_DOMAIN[scale_order]
+        needed = max(_SCALES_NEEDED_SINGLE_DOMAIN[name][scale_order] for name in empty)
         raise ValueError(
             f"scale_order={scale_order!r} with J = {n_scales} and Jmin_ST = {jmin_st} leaves "
             f"{' and '.join(empty)} without any scale combination: it needs "

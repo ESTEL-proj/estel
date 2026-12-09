@@ -382,7 +382,7 @@ def compact_buffer(
     backend: Backend,
     families: Mapping[str, Sequence[Any]],
     n_orientations: int,
-    s4_pack: Pack,
+    s4_pack: Pack | None,
     s4_tables: Any,
 ) -> Any:
     """The compact buffer ``(Nb, n_floats)`` of a loop from its divided means, by family in
@@ -390,10 +390,17 @@ def compact_buffer(
     ``(Nb, m)`` arrays whose concatenation is the floats of the family, and for S4 the divided
     sums of :func:`gram_chunk_sums`, scale by scale, their chunks packed with their real
     diagonal (``statistics._layout.pack``, by ``s4_pack`` and its tables ``s4_tables``;
-    ``n_orientations`` is n_o, the orientations of one map). Shared by the two loops."""
+    ``n_orientations`` is n_o, the orientations of one map). Shared by the two loops. Without
+    S4 (``compute_S4=False``, temporary branch) ``s4_pack`` is ``None`` and S4 has no sums."""
     xp = backend.xp
     parts = [*families["moments"], *families["S1"], *families["S2"], *families["S3"]]
     if families["S4"]:
+        if s4_pack is None:
+            raise RuntimeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the shape of the "
+                "data, J, L and compute_S4. The scattering loop computed S4 sums for statistics "
+                "without an S4 family."
+            )
         dense = xp.concat(
             [
                 xp.reshape(value, (int(value.shape[0]), -1, n_orientations**3, 2))

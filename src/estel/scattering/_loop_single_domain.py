@@ -227,6 +227,8 @@ def _second_layer(
     band = w  # (Nb, L3, Nc, *spatial)
     windows = filters.second_layer[j3]
     with_s3 = any((j2, j3) in plan.s3 for j2 in maps.arms)
+    # Never with compute_S4=False (temporary branch): plan.s4 is empty, so no Gram product of
+    # the second-layer maps is taken, only their product with the band map, for S3.
     with_s4 = any(key[2] == j3 for key in plan.s4)
     n_batch, n_arms = int(v.shape[0]), len(maps.arms)
     if windows is not None:

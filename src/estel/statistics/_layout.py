@@ -538,9 +538,11 @@ class GatherSingleDomain(NamedTuple):
     """Per j3, the rows of its S4 Gram product likewise."""
     s4_denominators: Mapping[int, NDArray[np.float64]]
     """Per j3, their denominators."""
-    s4: Pack
+    s4: Pack | None
     """How the dense S4 chunks, ``(Nb, n, L³, 2)`` in the order of the buffer, are packed into
-    the floats of S4, without the imaginary part of the diagonal (:func:`pack`)."""
+    the floats of S4, without the imaginary part of the diagonal (:func:`pack`); ``None`` when
+    the plan has no S4 family (``compute_S4=False``, temporary branch), and :attr:`s4_rows`
+    then holds no row."""
 
 
 @functools.lru_cache(maxsize=64)
@@ -607,6 +609,14 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
         "S3": [(*chunk, j3) for j3 in second for chunk in s3_chunks[j3]],
         "S4": [(*chunk, j3) for j3 in second for chunk in s4_chunks[j3]],
     }
+    with_s4 = "S4" in layout.names  # not with compute_S4=False (temporary branch)
+    if not with_s4 and found["S4"]:
+        raise RuntimeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the shape of the data, "
+            "J, L and compute_S4. S4: the scattering loop of estel.STOperator computes "
+            f"{len(found['S4'])} chunks, and its statistics have no S4 family."
+        )
+    found = {name: chunks for name, chunks in found.items() if name != "S4" or with_s4}
     for name, chunks in found.items():
         expected = [tuple(int(v) for v in r) for r in layout.grid(name).chunks.tolist()]
         if chunks != expected:
@@ -628,7 +638,7 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
         s3_denominators={j3: table(rows, 1, np.float64) for j3, rows in s3.items()},
         s4_rows={j3: table(rows, 0, np.int64) for j3, rows in s4.items()},
         s4_denominators={j3: table(rows, 1, np.float64) for j3, rows in s4.items()},
-        s4=pack_spec(layout, "S4"),
+        s4=pack_spec(layout, "S4") if with_s4 else None,
     )
 
 
