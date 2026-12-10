@@ -85,7 +85,8 @@ class DataTensorProd(Data):
         ESTEL computes today a mask on the one 2D block of the product, constant along its 1D
         blocks (LF8, issue #357): a mask on a 1D block, one that varies along a 1D block, or a
         product with several 2D blocks raises ``NotImplementedError``. A mask with no missing
-        pixel is kept as a mask, with a warning: pass no mask for data without missing values.
+        pixel, a list of ``None`` included, is kept as a mask, with a warning: pass
+        ``mask=None`` for data without missing values.
     pbc : sequence of bool
         Keyword only, as for ``Data2D``: one boolean per block, written explicitly, ``True``
         (periodic) or ``False`` (maths.md OP-4).

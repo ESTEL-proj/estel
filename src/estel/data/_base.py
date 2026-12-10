@@ -240,7 +240,7 @@ class Data:
     @property
     def mask(self) -> NDArray[np.bool_] | None:
         """The missing values, a read-only NumPy boolean array of the spatial shape (True =
-        missing), or ``None`` when no value is missing."""
+        missing), or ``None`` for data without a mask."""
         return self._mask
 
     @property

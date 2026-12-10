@@ -37,9 +37,8 @@ level J_a, one downsampling more than its wavelets need.
 ``DataTensorProd`` sits on its 2D block, constant along the 1D blocks, and the plan holds it as
 the map of that block (:attr:`WaveletPlanTensorProd.mask_map`; :attr:`WaveletPlanTensorProd.mask`
 is that map on the product grid, a read-only view). The plan of that block holds its masks and
-reweighting
-maps, built as for ``Data2D`` (M-MASK, M-DOWN-MASK with τ = 0.33, the support test of the
-convolutions), and :meth:`WaveletOperatorTensorProd.downsample` along that block is the
+reweighting maps, built as for ``Data2D`` (M-MASK, M-DOWN-MASK with τ = 0.33, the support test
+of the convolutions), and :meth:`WaveletOperatorTensorProd.downsample` along that block is the
 normalised step of M-DOWN-MASK, with the maps of the history of the map (the field, or
 first-layer data convolved at scale j_a along that block); the last step of its low-pass filter
 is one more thresholded step. The other blocks have no maps: a normalised convolution along a

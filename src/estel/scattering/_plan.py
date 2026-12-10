@@ -898,8 +898,9 @@ class STPlanTensorProd(STPlan):
     def _check_data(self, data: Data, filters: STFilters) -> None:
         if not isinstance(filters, STFiltersTensorProd):
             raise TypeError(_OTHER_OPERATORS)
-        # The masks compared as maps of their block, never on the product grid.
-        found, mine = cast(Any, data)._mask_map, self.wavelets.mask_map
+        # The masks compared as maps of their block, never on the product grid; data of another
+        # geometry have no such map, and are refused below.
+        found, mine = getattr(data, "_mask_map", None), self.wavelets.mask_map
         if found is None or mine is None:
             same_mask = found is None and mine is None
         else:

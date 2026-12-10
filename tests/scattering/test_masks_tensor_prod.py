@@ -142,11 +142,12 @@ def test_masked_statistics_are_finite_and_shift_invariant() -> None:
     # The centred scale, the low-pass filter in every block (M-LP, OP-42), is not shift
     # invariant to rounding but to the defect of the 2D smoothing kernel, which sums to
     # 1.00000004 (M-SMOOTH-2D, OP-59): the normalised downsampling reproduces a constant c as
-    # c (1 + defect) at the reweighted pixels near the hole, and X - <X> moves there by at most
-    # c x defect. No row of tests/tolerances.toml can bound it, since it is a value of the
-    # definition, not rounding: the bound is that move, c x defect, as an absolute tolerance
-    # (the coefficients of that scale are 0.03 to 0.2; the moves measured, 7e-10 in S1 and
-    # 2e-10 in S2, are below 1/150 of it).
+    # c (1 + defect) at the reweighted pixels near the hole, and X - <X> moves there by a
+    # quantity of the order of c x defect. No row of tests/tolerances.toml can bound it, since
+    # it is a value of the definition, not rounding: the test allows c x defect, as an absolute
+    # tolerance, an allowance of that order and not a proven maximum (S2, quadratic, moves by
+    # up to 2 |X - <X>| times the move of X; the coefficients of that scale are 0.03 to 0.2,
+    # and the moves measured, 7e-10 in S1 and 2e-10 in S2, are below 1/150 of the allowance).
     defect = abs(float(smoothing_kernel_cartesian(2).sum()) - 1.0)
     for family in FAMILIES:
         want, got = _numpy(stats.full_grid(family)), _numpy(moved.full_grid(family))
@@ -402,29 +403,37 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
 # ---------------------------------------------------------------------- errors and files
 
 
-def test_the_forms_of_the_mask_give_the_same_data() -> None:
+def _grid() -> NDArray[np.bool_]:
+    """The hole of :func:`_hole` on the product grid, at every time step."""
+    return np.broadcast_to(_hole()[..., None], (N, N, T)).copy()
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda: _data(_field((N, N, T)), [_hole(), None]), id="list form"),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), [_hole(), np.zeros(T, dtype=bool)]),
+            id="list form with an empty 1D entry",
+        ),
+        pytest.param(lambda: _data(_field((N, N, T)), _grid()), id="array of the spatial shape"),
+        pytest.param(lambda: _data(np.where(_grid(), np.nan, _field((N, N, T))), None), id="NaN"),
+    ],
+)
+def test_the_forms_of_the_mask_give_the_same_data(build: Callable[[], DataTensorProd]) -> None:
     """The list form, the array of the spatial shape and the NaN of a single map give the same
     mask (M-MASK-TENSORPROD, "Data"), held as the map of the 2D block: ``data.mask`` is that map
     broadcast to the spatial shape, a read-only view that holds no array of the spatial shape
     (its stride along the 1D block is 0), and a list entry with no missing pixel on the 1D block
     adds nothing to the union."""
-    mask = _hole()
-    field = _field((N, N, T))
-    grid = np.broadcast_to(mask[..., None], (N, N, T)).copy()
-    forms = [
-        _data(field, [mask, None]),
-        _data(field, [mask, np.zeros(T, dtype=bool)]),
-        _data(field, grid),
-        _data(np.where(grid, np.nan, field), None),
-    ]
-    for data in forms:
-        assert data._mask_block == 0
-        assert data.mask is not None
-        np.testing.assert_array_equal(data._mask_map, mask)
-        np.testing.assert_array_equal(data.mask, grid)
-        assert not data.mask.flags.writeable
-        assert data.mask.strides[-1] == 0
-    assert f"missing={int(grid.sum())}" in repr(forms[0])
+    data = build()
+    assert data._mask_block == 0
+    assert data.mask is not None
+    np.testing.assert_array_equal(data._mask_map, _hole())
+    np.testing.assert_array_equal(data.mask, _grid())
+    assert not data.mask.flags.writeable
+    assert data.mask.strides[-1] == 0
+    assert f"missing={int(_grid().sum())}" in repr(data)
 
 
 def _varying_nan() -> NDArray[np.float64]:
@@ -570,20 +579,34 @@ def test_an_empty_mean_is_refused_with_the_single_domain_list() -> None:
         _operator(_data(_field((N, N, T)), [mask, None]))
 
 
-def test_the_plan_checks_the_mask_and_a_file_keeps_it(tmp_path: Any) -> None:
-    """Data with another mask, or none, are refused by the operator; the statistics saved and
-    loaded rebuild an operator with the mask, written as ``plan__mask`` of the spatial shape
-    (schema version 2), which gives the same vector."""
+def _another_hole() -> NDArray[np.bool_]:
     mask = _hole()
-    field = _field((N, N, T))
-    data = _data(field, [mask, None])
+    return np.where(np.arange(N)[:, None] + np.arange(N)[None, :] == 10, True, mask)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda: _data(_field((N, N, T)), None), id="no mask"),
+        pytest.param(lambda: _data(_field((N, N, T)), [_another_hole(), None]), id="another mask"),
+        pytest.param(lambda: Data2D(_field((N, N)), mask=_hole(), pbc=False), id="2D data"),
+    ],
+)
+def test_the_operator_refuses_data_of_another_mask(build: Callable[[], Any]) -> None:
+    """Data with another mask, or none, and data of another geometry are refused by the
+    operator built for a mask, saying to build a new operator."""
+    operator = _operator(_data(_field((N, N, T)), [_hole(), None]))
+    with pytest.raises(
+        ValueError, match=r"the same mask of missing values.*new STOperatorTensorProd"
+    ):
+        operator.apply(build())
+
+
+def test_a_file_keeps_the_mask(tmp_path: Any) -> None:
+    """The statistics saved and loaded rebuild an operator with the mask, written as
+    ``plan__mask`` of the spatial shape (schema version 2), which gives the same vector."""
+    data = _data(_field((N, N, T)), [_hole(), None])
     operator = _operator(data)
-    with pytest.raises(ValueError, match=r"the same mask of missing values"):
-        operator.apply(_data(field, None))
-    other = mask.copy()
-    other[5, 5] = True
-    with pytest.raises(ValueError, match=r"the same mask of missing values"):
-        operator.apply(_data(field, [other, None]))
     stats = operator.apply(data, norm="none")
     path = tmp_path / "stats.npz"
     stats.save(path)
