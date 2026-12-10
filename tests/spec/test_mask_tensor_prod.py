@@ -219,7 +219,7 @@ HALF = 2  # ⌊K/2⌋ with K = 5 (M-BORDER)
 B_BLOCKS = (2, 1)
 B_AXES = ((0, 1), (2,))
 B_SHAPE = (16, 16, 8)
-B_J = (2, 1)
+B_J = (2, 2)
 B_PBC = (True, False)
 
 
@@ -426,14 +426,33 @@ def test_transcription_gives_every_mask_and_window() -> None:
     assert expected["windows"]["S3"][(0, 0), (0, 0)].any()
 
 
-def _transcribed_first_layer(x: NDArray[Any], m0: Bool, j: tuple[int, ...]) -> NDArray[Any]:
-    """W_j x in the order of the entry: block 0, its downsamplings then its convolution, then
-    block 1; the low-pass scale of a block has no convolution (an orientation axis of size 1)."""
+def _transcribed_first_layer(
+    x: NDArray[Any], m0: Bool, j: tuple[int, ...]
+) -> tuple[NDArray[Any], Bool]:
+    """W_j x and m₁(j) in the order of the entry: block 0, its downsamplings then its convolution
+    and Δ_0, then block 1 with the mask so carried; the low-pass scale of a block has no
+    convolution (an orientation axis of size 1, Δ the identity)."""
     y, m = x, m0
     for a in range(2):
         for _ in range(j[a]):
             y, m = _step_b(y, m, a)
-        y = _conv_b(y, a) if j[a] < B_J[a] else y[..., None, :, :, :]
+        if j[a] < B_J[a]:
+            y, m = _conv_b(y, a), _box_b(m, a)
+        else:
+            y = y[..., None, :, :, :]
+    return y, m
+
+
+def _transcribed_second_layer(
+    u: NDArray[Any], m: Bool, j2: tuple[int, ...], j3: tuple[int, ...]
+) -> NDArray[Any]:
+    """W_{j₃} D_{j₂→j₃} u from u = U_{j₂} x and m₁(j₂): along each block in turn, its
+    j₃,ₐ - j₂,ₐ downsamplings, then its convolution and Δ_a."""
+    y = u
+    for a in range(2):
+        for _ in range(j3[a] - j2[a]):
+            y, m = _step_b(y, m, a)
+        y, m = _conv_b(y, a), _box_b(m, a)
     return y
 
 
@@ -443,10 +462,13 @@ def _mean_b(y: NDArray[Any], window: NDArray[np.float64]) -> Any:
 
 
 def test_transcription_gives_the_means_of_each_layer() -> None:
-    """Check B: ``mean`` and ``var`` (layer 0), S1 and S2 at the scale (1, 0), the centred S2 of
-    the scale with the low-pass filter in every block (layer 1), and S3 and S4 at j₃ = (0, 0)
-    (layer 2) of ``spec_apply_tensor_prod``, without standardisation or normalisation, equal the
-    transcription to rounding; S3 at ((0, 0), (1, 0)), whose window is empty, is NaN."""
+    """Check B: ``mean`` and ``var`` (layer 0); S1 and S2 at the scales (1, 0), (0, 1) and
+    (1, 1), where a convolution along block 0 comes before the reweighted downsamplings along
+    block 1, and the centred S2 of the scale with the low-pass filter in every block (layer 1);
+    S3 and S4 at ((0, 0), (0, 1)) and ((0, 1), (1, 1)), with a downsampling along block 1 and
+    along block 0 in the second layer (layer 2), of ``spec_apply_tensor_prod`` without
+    standardisation or normalisation, equal the transcription to rounding; S3 at
+    ((0, 0), (1, 0)), whose window is empty, is NaN."""
     mask = _b_mask()
     x = np.random.default_rng(31).standard_normal(B_SHAPE)
     windows = _transcribed_masks(mask)["windows"]
@@ -457,22 +479,26 @@ def test_transcription_gives_the_means_of_each_layer() -> None:
     _close(out["mean"][0, 0], _mean_b(kept, windows["mean"]))
     _close(out["var"][0, 0], _mean_b(kept**2, windows["mean"]))
 
-    w10 = _transcribed_first_layer(kept, mask, (1, 0))  # (L0, L1, *spatial)
-    _close(out["S1"][0, 0, 0, 1, 0], _mean_b(np.abs(w10), windows["S1"][1, 0]))
-    _close(out["S2"][0, 0, 0, 1, 0], _mean_b(np.abs(w10) ** 2, windows["S1"][1, 0]))
+    first = {j: _transcribed_first_layer(kept, mask, j) for j in ((0, 0), (0, 1), (1, 0), (1, 1))}
+    for j, (w, _) in first.items():  # w: (L0, L1, *spatial)
+        assert windows["S1"][j].any(), j
+        _close(out["S1"][(0, 0, 0, *j)], _mean_b(np.abs(w), windows["S1"][j]))
+        _close(out["S2"][(0, 0, 0, *j)], _mean_b(np.abs(w) ** 2, windows["S1"][j]))
 
-    low = _transcribed_first_layer(kept, mask, B_J)[0, 0]  # X at level J
+    low = _transcribed_first_layer(kept, mask, B_J)[0][0, 0]  # X at level J
     centred = low - _mean_b(low, windows["centre"])
-    _close(out["S2"][0, 0, 0, 2, 1, 0, 0], _mean_b(np.abs(centred) ** 2, windows["S1"][B_J]))
+    _close(out["S2"][(0, 0, 0, *B_J, 0, 0)], _mean_b(np.abs(centred) ** 2, windows["S1"][B_J]))
 
-    w00 = _transcribed_first_layer(kept, mask, (0, 0))  # (L0, L1, *spatial)
-    v = _conv_b(_conv_b(np.abs(w00), 0), 1)  # (L0, L1 of l2, L0, L1 of l3, *spatial)
-    window3 = windows["S3"][(0, 0), (0, 0)]
-    s3 = _mean_b(v * np.conj(w00)[None, None], window3)
-    _close(out["S3"][0, 0, 0, 0, 0, 0, 0], s3)
-    window4 = windows["S4"][(0, 0), (0, 0), (0, 0)]
-    s4 = _mean_b(v[:, :, None, None] * np.conj(v)[None, None], window4)
-    _close(out["S4"][0, 0, 0, 0, 0, 0, 0, 0, 0], s4)
+    for j2, j3 in (((0, 0), (0, 1)), ((0, 1), (1, 1))):
+        w2, m2 = first[j2]
+        v = _transcribed_second_layer(np.abs(w2), m2, j2, j3)  # (l2, l3, *spatial), 2 axes each
+        window3 = windows["S3"][j2, j3]
+        assert window3.any(), (j2, j3)
+        s3 = _mean_b(v * np.conj(first[j3][0])[None, None], window3)
+        _close(out["S3"][(0, 0, 0, *j2, *j3)], s3)
+        # S4 with j₁ = j₂: the arm of j₂ against itself.
+        s4 = _mean_b(v[:, :, None, None] * np.conj(v)[None, None], windows["S4"][j2, j2, j3])
+        _close(out["S4"][(0, 0, 0, *j2, *j2, *j3)], s4)
     assert np.isnan(out["S3"][0, 0, 0, 0, 0, 1, 0]).all()
 
 
@@ -737,9 +763,11 @@ def test_the_two_forms_of_mask_give_the_same_statistics() -> None:
     assert not np.array_equal(half["S1"], whole["S1"], equal_nan=True)
 
 
-def test_the_samples_on_the_mask_are_never_read() -> None:
-    """The NaN of a single map are its mask; the values on a given mask, whatever they are, are
-    set to 0 before anything else: the statistics are the same, bit for bit."""
+def test_the_nan_of_a_single_map_are_its_mask() -> None:
+    """The NaN of a single map are its mask, and the values on a given mask, whatever they are,
+    are set to 0 before anything else (OP-27): the NaN of the map and the mask with other values
+    there give the same statistics, bit for bit. (That no valid output reads the samples on the
+    mask after the standardisation is shown by checks A to C, through the masks and the means.)"""
     mask = _sparse_mask()
     field = np.random.default_rng(18).standard_normal(DATA_SHAPE)
     with_nan = np.where(mask, np.nan, field)
@@ -800,7 +828,7 @@ def _field_and_nan(shape: tuple[int, ...], where: tuple[int, ...]) -> NDArray[np
         pytest.param(
             np.zeros(DATA_SHAPE),
             [None],
-            r"mask is a list of 1 entries; pass one entry per block \(2\)",
+            r"mask is a list of length 1; pass one entry per block \(2\)",
             id="list-length",
         ),
         pytest.param(

@@ -55,7 +55,7 @@ from numpy.typing import NDArray
 from . import cartesian, common
 
 Array = NDArray[Any]
-Mask = NDArray[np.bool_] | None
+Mask = common.Mask
 Statistics = dict[str, Any]
 Scale = tuple[int, ...]
 
@@ -183,7 +183,9 @@ def spec_data_tensor_prod(
             "(Nb, Nc, ...) (M-DATA-TENSORPROD)."
         )
     x = np.array(x, dtype=np.float64).reshape((1,) * (n_spatial + 2 - x.ndim) + x.shape)
-    spec_read_mask_tensor_prod(x, blocks, mask)  # raises on a refused mask or NaN
+    # Only its refusals here: the mask is not returned, so that this function returns what it did
+    # before LF8; spec_apply_tensor_prod reads the mask again.
+    spec_read_mask_tensor_prod(x, blocks, mask)
     sizes = _block_sizes(x.shape[2:], blocks)
     defaults = spec_defaults_tensor_prod(blocks, x.shape[2:])
     parameters = {}
@@ -267,7 +269,7 @@ def spec_read_mask_tensor_prod(x: Array, blocks: Sequence[int], mask: Any = None
     if isinstance(mask, list | tuple):
         if len(mask) != len(blocks):
             raise ValueError(
-                f"mask is a list of {len(mask)} entries; pass one entry per block "
+                f"mask is a list of length {len(mask)}; pass one entry per block "
                 f"({len(blocks)}), a boolean array of the shape of that block or None "
                 "(M-MASK-TENSORPROD)."
             )
@@ -590,7 +592,7 @@ def _larger(first: Sequence[int], second: Sequence[int]) -> list[int]:
     return [max(b1, b2) for b1, b2 in zip(first, second, strict=True)]
 
 
-def _windows_tensor_prod(
+def _windows(
     invalid: NDArray[np.bool_],
     layer1: dict[Scale, NDArray[np.bool_]],
     layer2: dict[tuple[Scale, Scale], NDArray[np.bool_]],
@@ -697,7 +699,7 @@ def spec_masks_tensor_prod(
         "field": field,
         "layer1": layer1,
         "layer2": layer2,
-        "windows": _windows_tensor_prod(invalid, layer1, layer2, blocks, J, pbc, flags),
+        "windows": _windows(invalid, layer1, layer2, blocks, J, pbc, flags),
     }
 
 
@@ -947,7 +949,7 @@ def spec_scattering_masked_tensor_prod(
         v[j2, j3], layer2[j2, j3] = spec_second_layer_masked_tensor_prod(
             np.abs(w[j2]), layer1[j2], blocks, j2, j3, L, pbc
         )
-    windows = _windows_tensor_prod(invalid, layer1, layer2, blocks, J, pbc, lowpass)
+    windows = _windows(invalid, layer1, layer2, blocks, J, pbc, lowpass)
 
     s1 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
     s2 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
