@@ -1,8 +1,10 @@
 # The check `PR description` (reference, §7.3; issue #342): the description of a pull request
 # holds the sections "make check" and "Independent review" of .github/PULL_REQUEST_TEMPLATE.md,
 # not empty (AGENTS.md, golden rules 9 and 17). tools/check_pr_description.py decides, and says
-# what a section holds; this workflow only calls it. Pull requests opened by Dependabot are not
-# checked: the tool reads their author.
+# what a section holds; this workflow only calls it. A second step, tools/check_protected_paths.py,
+# checks that the section "Protected paths" names the protected paths the pull request touches
+# (reference, §5.3; issue #366); it reads the base branch, so the checkout fetches the history.
+# Pull requests opened by Dependabot are not checked: the tools read their author.
 #
 # A workflow of its own, not a job of tier0.yml: it runs again when the description is edited
 # (`edited`), so correcting a description turns the check green without a new push, and an edit
@@ -36,6 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0  # check_protected_paths.py reads the base branch and diffs against it
           persist-credentials: false
 
       - name: The sections "make check" and "Independent review"
@@ -43,3 +46,14 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: python3 tools/check_pr_description.py
+
+      # The section "Protected paths" (reference, §5.3; issue #366): it names each entry of
+      # .github/CODEOWNERS, read on the base branch, that the pull request touches, and no other,
+      # or says "none". It runs even when the step above failed, so that its verdict shows.
+      - name: The section "Protected paths"
+        if: ${{ !cancelled() }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 tools/check_protected_paths.py --base "origin/$BASE_REF"

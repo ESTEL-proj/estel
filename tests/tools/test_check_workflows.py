@@ -59,9 +59,13 @@ jobs:
 # The `with:` keys of the first checkout, after its `with:` line.
 CHECKOUT_WITH = "          fetch-depth: 0\n          persist-credentials: false\n"
 
+TIER0 = ".github/workflows/tier0.yml"
+TIER0_TEXT = (REPO / TIER0).read_text()
+
 GOOD = {
     ".github/workflows/ci.yml": WORKFLOW,
     ".github/dependabot.yml": "version: 2\n",  # not a workflow: never checked
+    TIER0: TIER0_TEXT,  # the commands of the required jobs are checked in it
 }
 
 
@@ -148,6 +152,61 @@ def test_planted_violation_fails(tmp_path: Path, workflow: str, message: str) ->
     code, err = check(tmp_path)
     assert code == 1
     assert message in err
+
+
+@pytest.mark.parametrize(
+    ("job", "command", "old", "new"),
+    [
+        pytest.param(
+            "make check",
+            "make check-tools",
+            "run: make check-tools\n",
+            "run: echo skipped\n",
+            id="make-check-tools",
+        ),
+        pytest.param(
+            "make check",
+            "make check",
+            "run: make check TEST_BACKENDS=torch\n",
+            "run: make check-tools TEST_BACKENDS=torch\n",
+            id="make-check",
+        ),
+        *(
+            pytest.param(
+                "make check", f"tools/{tool}", f"tools/{tool}", "tools/other.py", id=tool
+            )
+            for tool in (
+                "version_impact.py",
+                "check_test_changes.py",
+                "check_reference_manifest.py",
+                "check_protected_paths.py",
+            )
+        ),
+        pytest.param(
+            "make check (jax)",
+            "make test-fast",
+            "run: make test-fast TEST_BACKENDS=jax",
+            "run: make test TEST_BACKENDS=jax",
+            id="make-test-fast",
+        ),
+    ],
+)
+def test_a_required_command_removed_fails(
+    tmp_path: Path, job: str, command: str, old: str, new: str
+) -> None:
+    assert old in TIER0_TEXT
+    write(tmp_path, {**GOOD, TIER0: TIER0_TEXT.replace(old, new)})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert f"the job `{job}` runs no step with `{command}`. Restore the step" in err
+
+
+def test_a_required_job_renamed_fails(tmp_path: Path) -> None:
+    text = TIER0_TEXT.replace("name: make check (jax)\n", "name: jax\n")
+    write(tmp_path, {**GOOD, TIER0: text})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert "has no job named `make check (jax)`" in err
 
 
 def test_yaml_extension_is_checked(tmp_path: Path) -> None:

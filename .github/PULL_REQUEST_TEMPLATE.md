@@ -16,7 +16,7 @@ description runs it again, without a new push.
 
 ## Protected paths
 
-<!-- The protected paths of AGENTS.md that the pull request touches, or "none". -->
+<!-- The entries of the list of protected paths (AGENTS.md) that the pull request touches, as `python tools/check_protected_paths.py --base origin/main` prints them, or "none". The check `PR description` compares this section with the diff; a pull request that touches an entry stays red until a maintainer sets the label `protected-ok`. -->
 
 ## make check
 

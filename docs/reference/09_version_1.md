@@ -51,16 +51,16 @@ estel/                             # one repository for Python and Rust (transfe
 ├── README.md  LICENSE  NOTICE     # the licence and its notice (§1.5)
 ├── CHANGELOG.md                   # the release notes, one entry per version (§7.1)
 ├── .gitignore  .python-version    # .python-version: 3.11, the minimum version (§1.6)
-├── pyproject.toml  uv.lock        # minimum versions and the lock file (§1.6)
-├── Makefile                       # make check, check-full, check-tools, mirrors-fix, …
-├── .readthedocs.yaml              # the build of docs/user/
+├── pyproject.toml  uv.lock        # PROTECTED: minimum versions and the lock file (§1.6)
+├── Makefile                       # PROTECTED: make check, check-full, check-tools, mirrors-fix, …
+├── .readthedocs.yaml              # PROTECTED: the build of docs/user/
 ├── .github/
 │   ├── copilot-instructions.md    # generated mirror of AGENTS.md
 │   ├── CODEOWNERS                 # protected paths → the three maintainers
 │   ├── dependabot.yml
 │   └── workflows/                 # tier0.yml, release.yml; tier1-gpu.yml after 1.0.0 (§6.2);
 │                                  # rust-wheels.yml (step 2)
-├── .claude/skills/                # the skills of Claude Code sessions on this repository
+├── .claude/skills/                # PROTECTED: the skills of Claude Code sessions on this repository
 ├── api/
 │   └── manifest.json              # PROTECTED: machine-readable public API
 ├── assets/logo/
@@ -126,6 +126,8 @@ estel/                             # one repository for Python and Rust (transfe
 ├── tests/
 │   ├── reference/                 # PROTECTED: reference values + MANIFEST.sha256; AGENTS.md
 │   ├── tolerances.toml            # PROTECTED
+│   ├── _tolerances.py             # PROTECTED: reads tolerances.toml
+│   ├── conftest.py                # PROTECTED: the tiers and the backends of the tests (§5.4)
 │   ├── api/  backend/  geometry/  scattering/  statistics/  spectra/  synthesis/
 │   ├── spec/  invariance/  differentiation/  consistency/  reserved/  bench/  tools/
 │   ├── parity/                    # frozen with the archive (Appendix B.4); fixtures/ PROTECTED
@@ -134,13 +136,14 @@ estel/                             # one repository for Python and Rust (transfe
 │                                  # harness (python -m bench), its container, results/,
 │                                  # reports/ (one report per optimisation), RESULTS.md
 │                                  # (generated from reports/ by tools/bench_reports.py)
-└── tools/
+└── tools/                         # PROTECTED: the code of the guards (§5.3)
     ├── api_manifest.py  check_layers.py  import_contracts.py  check_agent_mirrors.py
     ├── check_maths_ids.py  check_identifiers.py  check_retired_names.py  renamed_names.toml
     ├── check_docstrings.py  check_orientations.py  check_test_changes.py  check_workflows.py
     ├── check_reference_manifest.py  check_changelog.py  prove_unchanged.py  register.py
     ├── ci_scope.py  bench_reports.py  clean_worktrees.py  version_impact.py
-    ├── make_reference.py          # PROTECTED: regenerates tests/reference (human-run)
+    ├── check_protected_paths.py   # the protected paths a pull request touches (§5.3)
+    ├── make_reference.py          # regenerates tests/reference (human-run)
     └── stl_parity/                # frozen with the archive (Appendix B.4), not shipped
 ```
 
