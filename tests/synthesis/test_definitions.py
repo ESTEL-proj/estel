@@ -1,0 +1,200 @@
+"""Three definitions of the syntheses, each checked against the text of ``docs/maths.md``, section
+5 (issue #363): the loss from statistics (M-SYN-LOSS, OP-71), the standardisation of several
+targets (M-SYN-TARGET) and the settings of L-BFGS (M-SYN-LBFGS).
+
+The syntheses have no oracle (transfer document, Part IV, §22, "No oracle for the syntheses") and
+no reference trajectory yet (card W2); without these tests, each definition could change with
+every other test green. The expected values are computed here from the text of each entry, not by
+the functions under test. The loss and the settings are read where a synthesis hands them to
+L-BFGS: ``Backend.lbfgs`` is replaced by a spy that records its arguments and stops the run.
+
+On the JAX backend, which has no L-BFGS before step 2 (LF1), the tests that need a synthesis
+return at once: ``tests/synthesis/test_api.py`` checks the error a synthesis raises there.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+import pytest
+
+import estel
+from estel import Data2D, STOperator, _config
+from estel.backend import _registry
+from estel.backend._protocol import Backend
+from estel.synthesis._api import _maps_setup
+from tests._tolerances import ROUNDING
+
+N = 16
+WEIGHTS = {"mean": 1.0, "var": 1.0, "S1": 1.0, "S2": 1.0, "S3": 3.5, "S4": 3.5**2, "PS": 1.0}
+"""The weights of M-SYN-LOSS: 1, except 3.5 for S3 and 3.5² for S4."""
+
+
+@pytest.fixture(autouse=True)
+def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_config, "_dtype", "float64")
+
+
+class _StopError(Exception):
+    """Raised by the spy of ``Backend.lbfgs`` once it has recorded its call."""
+
+
+def _spy_lbfgs(monkeypatch: pytest.MonkeyPatch, backend: Backend) -> list[dict[str, Any]]:
+    """Replace ``lbfgs`` of the backend a synthesis uses by a spy: each call is recorded, with
+    the loss as ``fun`` and the start as ``x0``, and stops the synthesis with
+    :class:`_StopError`."""
+    calls: list[dict[str, Any]] = []
+
+    def spy(fun: Any, x0: Any, **settings: Any) -> Any:
+        calls.append({"fun": fun, "x0": x0, **settings})
+        raise _StopError
+
+    monkeypatch.setattr(_registry.backend_named(backend.name), "lbfgs", spy)
+    return calls
+
+
+def _no_lbfgs(backend: Backend) -> bool:
+    return "lbfgs" in getattr(backend, "not_provided", frozenset())
+
+
+def _targets(n_channels: int) -> np.ndarray:
+    """Three targets of different amplitudes and means, (3, Nc, N, N): the sigma of M-SYN-TARGET
+    then differs from the mean of their standard deviations."""
+    rng = np.random.default_rng(363)
+    per_channel = (1.0 + np.arange(n_channels))[None, :, None, None]
+    amplitude = np.array([0.5, 1.5, 4.0])[:, None, None, None] * per_channel
+    offset = np.array([-1.0, 0.5, 3.0])[:, None, None, None]
+    noise = rng.standard_normal((3, n_channels, N, N))
+    return np.asarray(noise * amplitude + offset)
+
+
+def _nyquist(x: np.ndarray) -> np.ndarray:
+    """M-SYN-NYQ written in NumPy: the modes with k₁² + k₂² > (min(N₁, N₂)/2)² set to 0."""
+    n1, n2 = x.shape[-2:]
+    k1 = np.fft.fftfreq(n1) * n1
+    k2 = np.fft.fftfreq(n2) * n2
+    kept = k1[:, None] ** 2 + k2[None, :] ** 2 <= (min(n1, n2) / 2) ** 2
+    return np.asarray(np.fft.ifft2(np.where(kept, np.fft.fft2(x), 0.0)).real)
+
+
+def _assert_close(actual: Any, expected: np.ndarray) -> None:
+    """Within ``[rounding.float64]`` of ``tests/tolerances.toml``, ``atol`` relative to the
+    largest expected value (``tests/_tolerances.py``)."""
+    rtol, atol = ROUNDING["float64"]
+    actual = np.asarray(actual)
+    assert actual.shape == expected.shape
+    scale = float(np.abs(expected).max()) or 1.0
+    np.testing.assert_allclose(actual, expected, rtol=rtol, atol=atol * scale)
+
+
+def _weighted(stats: Any, mean_field: bool) -> dict[str, np.ndarray]:
+    """The statistics as the loss compares them: each family weighted, without its structural
+    NaN, and averaged over the batch with ``mean_field`` (M-SYN-LOSS, "Weights", "Batch"); one
+    row per map otherwise."""
+    out = {}
+    for family, weight in WEIGHTS.items():
+        grid = np.asarray(stats.full_grid(family))
+        grid = grid.mean(axis=0, keepdims=True) if mean_field else grid
+        finite = np.isfinite(grid[0])  # the structural NaN, the same for every map
+        out[family] = weight * grid[:, finite]
+    return out
+
+
+@pytest.mark.maths("M-SYN-LOSS")
+@pytest.mark.parametrize(("mean_field", "n_batch"), [(True, 2), (False, 3)])
+def test_loss_from_statistics_and_its_division_by_the_target_nb(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, mean_field: bool, n_batch: int
+) -> None:
+    """The loss a synthesis from statistics hands to L-BFGS, at its start, is the formula of
+    M-SYN-LOSS computed from the statistics, divided by the target's Nb if ``mean_field=True``
+    (OP-71): 3 targets, the spectrum in the loss. The formula: Σᵢ |wᵢ Φᵢ(u) - wᵢ Φᵢ(target)|²,
+    Φ(u) computed with ``norm="ref"`` and the target's reference, without standardisation. With
+    ``mean_field=True`` and 2 running fields, each family averaged over the batch and the sum
+    divided by 3: dividing by ``n_batch`` or not at all would give 1.5 or 3 times the value. With
+    ``mean_field=False`` and 3 running fields, the sum also runs over the batch, not divided. The
+    statistics are normalised with ``ref_batch_mean=True`` in both cases: their normalisation is
+    the caller's choice (M-SYN-TARGET), whatever ``mean_field``."""
+    if _no_lbfgs(backend):
+        return
+    data = Data2D(_targets(1), pbc=True)
+    stats = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
+    calls = _spy_lbfgs(monkeypatch, backend)
+    with pytest.raises(_StopError):
+        estel.synthesize_from_stats(stats, n_batch=n_batch, mean_field=mean_field, seed=4)
+    fun, x0 = calls[0]["fun"], calls[0]["x0"]
+    assert tuple(x0.shape) == (n_batch, 1, N, N)
+    running = Data2D(x0, pbc=True)
+    phi_u = STOperator(running, 2, standardize=False).apply(running, stats, norm="ref")
+    target, start = _weighted(stats, mean_field), _weighted(phi_u, mean_field)
+    assert sum(v.shape[1] for v in target.values()) == 1 + 1 + 8 + 8 + 48 + 256 + 4
+    total = sum(float(np.sum(np.abs(start[f] - target[f]) ** 2)) for f in WEIGHTS)
+    expected = np.asarray(total / 3 if mean_field else total)  # the target's Nb, not n_batch
+    _assert_close(float(fun(x0)), expected)
+
+
+@pytest.mark.maths("M-SYN-TARGET")
+@pytest.mark.parametrize("mean_field", [True, False])
+def test_standardisation_of_several_targets(backend: Backend, mean_field: bool) -> None:
+    """The μ and sigma that standardise three targets of different amplitudes, two channels,
+    from maps: the target pre-filtered (M-SYN-NYQ), then, with ``mean_field=True``, one pair per
+    channel, μ the batch mean of the means and sigma² the batch mean of the second moments of the
+    fields centred by that μ, not the mean of the standard deviations; with
+    ``mean_field=False``, those of each map (M-STD). The standardised target is (x - μ) / sigma."""
+    maps = _targets(2)
+    filtered = _nyquist(maps)
+    means = filtered.mean(axis=(-2, -1))  # (Nb, Nc)
+    if mean_field:
+        mu = means.mean(axis=0, keepdims=True)
+        sigma = np.sqrt(((filtered - mu[..., None, None]) ** 2).mean(axis=(-2, -1)).mean(axis=0))
+        sigma = sigma[None]
+        # The three targets differ enough for the mean of the standard deviations to be wrong.
+        mean_of_stds = filtered.std(axis=(-2, -1)).mean(axis=0)
+        assert np.all(np.abs(mean_of_stds - sigma[0]) > 1e-2 * sigma[0])
+    else:
+        mu = means
+        sigma = np.sqrt(((filtered - mu[..., None, None]) ** 2).mean(axis=(-2, -1)))
+    setup = _maps_setup(backend, Data2D(maps, pbc=True), (3, 2, N, N), mean_field, False, {"J": 2})
+    actual = setup.standardized
+    _assert_close(backend.to_numpy(actual.mean), mu)
+    _assert_close(backend.to_numpy(actual.std), sigma)
+    expected_x = (filtered - mu[..., None, None]) / sigma[..., None, None]
+    _assert_close(backend.to_numpy(actual.x), expected_x)
+
+
+@pytest.mark.maths("M-SYN-LBFGS")
+@pytest.mark.parametrize("entry", ["maps", "stats"])
+def test_lbfgs_settings_are_those_of_the_table(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    """The settings of M-SYN-LBFGS that a default synthesis, from maps or from statistics, passes
+    to L-BFGS: step size 1.0, 100 iterations, a history of 50, the tolerances 10⁻¹² on the
+    gradient and 10⁻¹⁵ on the change, and ⌊5 x 100 / 4⌋ = 125 evaluations, PyTorch's default; one
+    parameter, the whole running batch, from a new run. The strong Wolfe line search is the
+    backend's, checked against PyTorch in ``tests/backend/test_torch.py``."""
+    if _no_lbfgs(backend):
+        return
+    data = Data2D(_targets(1), pbc=True)
+    synthesize: Callable[..., Any]
+    target: Any
+    if entry == "maps":
+        synthesize, target = estel.synthesize_from_maps, data
+    else:
+        synthesize = estel.synthesize_from_stats
+        target = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
+    calls = _spy_lbfgs(monkeypatch, backend)
+    with pytest.raises(_StopError):
+        synthesize(target, n_batch=2)
+    (call,) = calls
+    assert tuple(call["x0"].shape) == (2, 1, N, N)
+    settings = {k: v for k, v in call.items() if k not in ("fun", "x0")}
+    assert settings == {
+        "lr": 1.0,
+        "max_iter": 100,
+        "max_eval": 125,
+        "history_size": 50,
+        "tolerance_grad": 1e-12,
+        "tolerance_change": 1e-15,
+        "state": None,
+    }

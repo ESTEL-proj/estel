@@ -6,7 +6,7 @@
 
 **Status:** proposals, 16 November 2026. Step 2 is described in prose in the specification (reference, §10.5 and §10.7); this file gives the definitions that an implementation and an oracle need. Nothing here is decided unless one of the decision logs records it (transfer document, Part IV, §22, or, from 20 November 2026, `docs/register/decisions.md`), and nothing here describes what ESTEL 1.0.0 computes: that is `docs/maths.md`.
 
-**Role of this file.** Like `docs/maths.md`, it changes only through pull requests that a maintainer requests and merges. Its IDs are defined here; `tools/check_maths_ids.py` checks those of `docs/maths.md`, and those of this file that an oracle function cites ahead of its engine, which then need a test (`docs/agents/value_changes.md`).
+**Role of this file.** Like `docs/maths.md`, it changes only through pull requests that a maintainer requests and merges. Its IDs are defined here; `tools/check_maths_ids.py` checks those of `docs/maths.md`, and those of this file that an oracle function cites ahead of its engine, which then need a test (`docs/agents/value_changes.md`); it accepts an ID of this file that an entry of `docs/maths.md` cites.
 
 **Conventions.**
 
@@ -28,6 +28,7 @@
 - [6.9 Level-wise gradients — M-GRAD](#69-level-wise-gradients--m-grad)
 - [6.10 Requirements on the filters — M-FB](#610-requirements-on-the-filters--m-fb)
 - [6.11 Strided second layer — M-STRIDE](#611-strided-second-layer--m-stride)
+- [6.12 Missing data in tensor products — M-MASK-TENSORPROD](#612-missing-data-in-tensor-products--m-mask-tensorprod)
 
 ---
 
@@ -304,3 +305,75 @@ and the same for S3. The convolution ψ\_ℓ ⋆ is computed at the positions of
 - **Scaling.** The ratio of the error to the scatter is 0.11 at 128² and 0.14 at 512²: the error shrinks with the size of the field as the scatter does.
 - **Limits.** The values change. A target and a running field must use the same setting. The test fields are stationary with power-law spectra: **[to verify]** on fields with strong small-scale structure, and on syntheses.
 - **Open.** Whether it is an option or the default of step 2; whether the stride applies to S3 as to S4; its interplay with the windows (Γ ∩ w with a mask).
+
+## 6.12 Missing data in tensor products — M-MASK-TENSORPROD
+
+*Decided: the observed-sample mask with per-block border crops, M-MASK on the product support (LF8, question 1, answer (b), 25 November 2026; reference, §10.7.3), and the rules below (10 December 2026).*
+
+**Notation.** Ω\_d is the product grid at the multi-level d (M-NOT-TENSORPROD). A mask m is a 0/1 map on Ω\_d, 1 = invalid. For block a: s\_a its smoothing kernel (M-SMOOTH-2D or M-SMOOTH-1D); τ\_a its threshold, 0.33 for a 2D block (M-DOWN-MASK) and 0.5 for a 1D block (M-SMOOTH-1D); E\_a the box of K = 5 ones on each axis of the block.
+
+**Data.** The mask m⁽⁰⁾ is one map on Ω\_0, shared by every batch element and channel (OP-26). `mask` is a boolean array of the spatial shape `(*N⁽⁰⁾, …, *N⁽ᴮ⁻¹⁾)`, or a list with one entry per block, each a boolean array of the shape of that block or `None`, read as their union on the product grid: m⁽⁰⁾\[n\] = 1 if μ\_a\[n\_a\] = 1 for some block a. With two blocks or more, a bare array of the shape of one block is refused, with a message that shows the list form. Without `mask`, the NaN of the array are read as the mask only for a single map, Nb = Nc = 1, whatever their pattern on the product grid, as M-DATA-2D; batched data follow LF54. NaN outside a given mask raise an error, as for 2D data. A mask with no missing pixel is a mask: `data.mask` is that map, the values equal those without a mask to rounding, and ESTEL warns when the data are built, advising to pass no mask. The missing samples are set to 0 before anything else, standardisation included: x ← (1 − m⁽⁰⁾) x (OP-27).
+
+**The operations of the loop, with a mask.** Each map y carries its mask m.
+
+- **Downsampling along block a,** from d to d + e\_a (e\_a: 1 at block a, 0 elsewhere): M-DOWN-MASK along the axes of block a. With D\_a the step of M-DOWN along the axes of block a (kernel s\_a, the padding of block a), applied to the 0/1 map m as to the data:
+
+```latex
+f = \mathrm{D}_a\, m, \qquad m' = \mathbb 1[f > \tau_a], \qquad y' = (1 - m')\, \frac{\mathrm{D}_a\big((1 - m)\, y\big)}{1 - f}
+```
+
+  A pixel with f = τ\_a exactly is valid (OP-12). In time this is common, since three consecutive taps of the 1D kernel sum to 0.5; m being a 0/1 map at every step, that sum is exactly 0.5 in every order of the additions, in float64 and in float32, so the tie does not depend on rounding. f depends on the coordinates of every block: the reweighting maps 1/(1 − f), 0 on m′, are maps of the product grid, one per step and per history of the map, built by the plan. T\_a m = 𝟙\[D\_a m > τ\_a\] denotes the mask part of the step. LF52 may replace these thresholds by continuous weights.
+- **Convolution along block a** (⋆\_a): an output whose block-wavelet support touches an invalid pixel is invalid (M-MASK), the mask padded along block a as the data (circular if `pbc[a]`, replicate otherwise):
+
+```latex
+y' = \psi^{(a)}_{\ell_a} \star_a y, \qquad m' = \Delta_a m = \mathbb 1\big[(E_a \star_a m) > 0\big]
+```
+
+- **Modulus:** the mask is unchanged. **Product of two maps** (a covariance): the union of their masks (M-MASK, OP-35).
+
+**Order.** The masks follow the operations of each map in the order of the loop, M-W1-TENSORPROD ("How STL reaches it") and M-S-TENSORPROD ("How STL reaches the second layer"): block 0 first; along each block, its downsamplings, then its convolution, before the next block. The order of the blocks is part of the definition: with the thresholds, T\_a and T\_b do not commute for a ≠ b, nor Δ\_a and T\_b, so the values with a mask depend on it.
+
+**Layer 0** (the field at the multi-level d): m⁽ᵈ⁾ = T\_{B−1}^(d\_{B−1}) ⋯ T\_0^(d\_0) m⁽⁰⁾.
+
+**Layer 1** (W\_{j,ℓ} x, every j ∈ 𝒥, M-IDX-TENSORPROD):
+
+```latex
+\mu_0 = m^{(0)}, \qquad \mu_{a+1} = \Delta_a\, T_a^{\,j_a}\, \mu_a \quad (a = 0 \dots B-1), \qquad m_1(j) = \mu_B
+```
+
+  Along a block at its low-pass scale, j\_a = J\_a, Δ\_a is the identity: M-LP has no convolution there, and its J\_a-th step, the last one, is a step of M-DOWN-MASK like the others, with τ\_a. The scale with the low-pass filter in every block has m₁(J) = m⁽ᴶ⁾.
+
+**Layer 2** (the arm D\_{j₂→j₃} U\_{j₂,ℓ₂} x filtered at j₃, for j₂ ≤ j₃, j₃ ∈ 𝒥\_w):
+
+```latex
+\nu_0 = m_1(j_2), \qquad \nu_{a+1} = \Delta_a\, T_a^{\,j_{3,a} - j_{2,a}}\, \nu_a \quad (a = 0 \dots B-1), \qquad m_2(j_2, j_3) = \nu_B
+```
+
+  For B = 1 these are the layers of M-MASK.
+
+**Windows.** A mean at the level d, of one map or of a pair, has a border β\_a along each block (M-BORDER-TENSORPROD: from the history of that block alone, the larger of the two for a pair, reduced as in OP-13) and an invalid set m (the union of the two for a pair). With C\_a block a at the level d\_a without β\_a pixels at both ends of each of its axes, and C = C\_0 × ⋯ × C\_{B−1}, the window is w = C ∖ m, a 0/1 map of weights:
+
+```latex
+\langle a \rangle_w = \frac{\sum_{n \in C,\ m[n] = 0} a[n]}{\#\{n \in C : m[n] = 0\}}
+```
+
+  The crop and the mask are kept apart: β\_a depends on the history and the level only, never on m.
+
+| Mean | Invalid set m | Border |
+| --- | --- | --- |
+| `mean`, `var`, μ and σ of M-STD | m⁽⁰⁾ | none |
+| S1, S2 at j ∈ 𝒥 | m₁(j) | β\_a of j\_a; 0 along a low-pass block (OP-81) |
+| ⟨X⟩, the centring of the scale with the low-pass filter in every block | m⁽ᴶ⁾ | none |
+| S3 at (j₂, j₃) | m₂(j₂, j₃) ∪ m₁(j₃) | per block, the larger of the two |
+| S4 at (j₁, j₂, j₃) | m₂(j₁, j₃) ∪ m₂(j₂, j₃) | per block, the larger of the two |
+
+**Moments and standardisation.** M-MOM and M-STD over Ω\_0 ∖ m⁽⁰⁾, population normalisation. After standardisation the missing samples hold −μ/σ; no valid output reads them: a downsampling multiplies them by 0, and a convolution marks invalid every output whose support holds one.
+
+**Low-pass filter** (M-LP). At the scale with the low-pass filter in every block, X − ⟨X⟩\_w, w = Ω\_J ∖ m⁽ᴶ⁾, the window of its S1 and S2: no statistic reads a missing sample.
+
+**Empty windows.** As M-MEAN and OP-3: a coefficient whose window has no pixel is NaN in the full grid, decided by the plan; it is not computed, `to_vector` leaves it out, one warning lists such coefficients when the operator is built, and an error is raised only if a whole family has no computable coefficient.
+
+**Separable masks.** When m⁽⁰⁾ is the union of masks μ\_a each on one block, as the list form of `mask` gives, every mask above is the union of the masks of μ\_a under M-MASK and M-DOWN-MASK on the geometry of block a, with τ\_a and E\_a, each constant along the other blocks. Along a block b, at fixed coordinates of the other blocks, the mask is either μ\_b's or constant: a constant mask is left unchanged, since Δ\_b reads one value and D\_b m = m Σ s\_b, with Σ s\_b = 1 in 1D and 1.00000004 in 2D (OP-59), above τ\_b where m = 1 and 0 elsewhere. The factors (1 − m) and 1/(1 − f) are then products of functions of one block each and commute with the operations along the other blocks: the order of the blocks changes no value, and |w| = ∏\_a #(C\_a ∖ m\_a), the product of per-block valid weights. A mask on one block only, constant along the others, is the case of one μ\_a.
+
+- **Changes values?** No: a new capability (OP-41, OP-80). Without a mask the values of 1.0.0 are unchanged; a tensor product of one block with the mask of `Data2D` or `Data1D` gives their statistics, to rounding, on the coefficients both compute (OP-82).
+- **Checked:** \[to verify\] by the oracle of LF8, task 2.
