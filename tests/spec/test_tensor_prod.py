@@ -165,15 +165,18 @@ def test_one_block_equals_the_cartesian_oracle(
 
 
 def _with_nan() -> NDArray[np.float64]:
-    field = np.random.default_rng(13).standard_normal((8, 8, 8))
-    field[0, 0, 0] = np.nan
+    """Two channels, one NaN: since LF8 the NaN of a single map are its mask
+    (M-MASK-TENSORPROD, ``tests/spec/test_mask_tensor_prod.py``), those of batched data are
+    refused (LF54)."""
+    field = np.random.default_rng(13).standard_normal((2, 8, 8, 8))
+    field[0, 0, 0, 0] = np.nan
     return field
 
 
 @pytest.mark.parametrize(
     ("array", "J", "L", "match"),
     [
-        pytest.param(_with_nan(), None, None, "NaN", id="nan-OP-80"),
+        pytest.param(_with_nan(), None, None, "mask of a single map only", id="nan-OP-80"),
         pytest.param(np.zeros((8, 8, 6)), [1, 3], None, "not divisible", id="size-OP-8"),
         pytest.param(np.zeros((8, 8, 8)), 1, None, "one entry per block", id="int-J"),
         pytest.param(np.zeros((8, 8, 8)), np.int64(1), None, "one entry per block", id="numpy-J"),
@@ -181,8 +184,9 @@ def _with_nan() -> NDArray[np.float64]:
     ],
 )
 def test_invalid_data_raise(array: NDArray[Any], J: Any, L: Any, match: str) -> None:  # noqa: N803
-    """A NaN in the data (OP-41, OP-80), a size not divisible by 2^(J_a - 1) (OP-8), and a J or
-    L that is not a list, a NumPy integer included (OP-83), raise a ``ValueError``."""
+    """A NaN in batched data without mask (OP-80 until LF8; since LF8, M-MASK-TENSORPROD and
+    LF54: the NaN of a single map are its mask), a size not divisible by 2^(J_a - 1) (OP-8), and
+    a J or L that is not a list, a NumPy integer included (OP-83), raise a ``ValueError``."""
     with pytest.raises(ValueError, match=match):
         spec.spec_data_tensor_prod(array, [2, 1], [True, True], J, L)
 
