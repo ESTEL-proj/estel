@@ -26,6 +26,7 @@ make them agree; report the case and the pixels on the issue.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 import warnings
@@ -209,8 +210,9 @@ def test_hand_case_a_tie_is_valid(pbc: bool) -> None:
 
 # ---------------------------------------------------------------------- B. a direct transcription
 #
-# The entry written again, as loops over pixels, on a 2D x 1D grid of 16 x 16 x 8: block 0 the
-# axes (0, 1), block 1 the axis 2. Nothing but the values of the kernels comes from the oracle.
+# The entry written again, as loops over pixels, on a 2D x 1D grid of 16 x 16 x 16: block 0 the
+# axes (0, 1), periodic, block 1 the axis 2, not periodic. Nothing but the values of the kernels
+# comes from the oracle.
 
 SMOOTHING = {2: cartesian.spec_smoothing_kernel_2d(), 1: cartesian.spec_smoothing_kernel_1d()}
 WAVELETS = {2: cartesian.spec_wavelets_2d(4), 1: cartesian.spec_wavelets_1d(2)}
@@ -218,23 +220,51 @@ THRESHOLD = {2: 0.33, 1: 0.5}  # τ_a, the entry's "Notation"
 HALF = 2  # ⌊K/2⌋ with K = 5 (M-BORDER)
 B_BLOCKS = (2, 1)
 B_AXES = ((0, 1), (2,))
-B_SHAPE = (16, 16, 8)
+B_SHAPE = (16, 16, 16)
 B_J = (2, 2)
 B_PBC = (True, False)
+# Nine samples scattered next to the large hole: a mask that is not a product of per-block masks.
+B_SCATTERED = (
+    (9, 2, 4), (9, 2, 5), (9, 3, 4), (9, 3, 5), (10, 2, 4), (10, 3, 3), (11, 2, 3), (11, 3, 4),
+    (11, 4, 3),
+)  # fmt: skip
 
 
 def _b_mask() -> Bool:
-    """A 2 x 2 hole that moves between the first two frames, and one sample in the third."""
+    """The mask of check B, chosen so that the mistakes of the adversarial review of PR #360
+    change what check B compares (each named):
+
+    - a hole of 5 x 7 pixels over 5 frames, which survives two steps along each block: m⁽ᴶ⁾ is
+      not empty, so the centring of the low-pass scale over its valid pixels and the window of
+      its S1 and S2 are seen (E1, centring over every pixel); the field masks past one step
+      depend on the order of the thresholds of the two blocks (E4);
+    - a 2 x 2 hole on the wrapped edge of the periodic 2D block, rows 15 and 0: the circular
+      padding of the mask's downsampling (E5);
+    - a 2 x 2 hole that moves between frames 0 and 1, and nine scattered samples beside the
+      large hole: with 16 frames, the order of the second layer changes S3 and S4 at
+      ((0, 0), (0, 1)) through its reweighting (E3).
+    """
     mask = np.zeros(B_SHAPE, dtype=bool)
-    mask[3:5, 9:11, 0] = True
-    mask[5:7, 10:12, 1] = True
-    mask[12, 3, 2] = True
+    mask[4:9, 2:9, 2:7] = True
+    mask[[15, 0], 1:3, 12] = True
+    mask[0:2, 3:5, 0] = True
+    mask[2:4, 4:6, 1] = True
+    for sample in B_SCATTERED:
+        mask[sample] = True
     return mask
 
 
 def _source(i: int, n: int, periodic: bool) -> int:
     """The sample read at index i of an axis of n samples: circular, or replicate (M-CONV)."""
     return i % n if periodic else min(max(i, 0), n - 1)
+
+
+@functools.cache
+def _sources(n: int, periodic: bool, first: int, stop: int) -> NDArray[np.int64]:
+    """``_source(i + k, n, periodic)`` for every i of the axis (rows) and k in [first, stop)
+    (columns): the padding rule, tabulated once per axis length."""
+    table = [[_source(i + k, n, periodic) for k in range(first, stop)] for i in range(n)]
+    return np.array(table)
 
 
 def _gather(g: NDArray[Any], n: tuple[int, ...], a: int, offsets: range) -> NDArray[Any]:
@@ -246,8 +276,8 @@ def _gather(g: NDArray[Any], n: tuple[int, ...], a: int, offsets: range) -> NDAr
     for i, axis in enumerate(axes):
         shape = [1] * len(axes)
         shape[i] = -1
-        sources = [_source(n[axis] + k, spatial[axis], B_PBC[a]) for k in offsets]
-        index[axis] = np.array(sources).reshape(shape)
+        table = _sources(spatial[axis], B_PBC[a], offsets.start, offsets.stop)
+        index[axis] = table[n[axis]].reshape(shape)
     return g[(..., *index)]
 
 
@@ -294,13 +324,14 @@ def _step_b(y: NDArray[Any], m: Bool, a: int) -> tuple[NDArray[Any], Bool]:
 def _conv_b(y: NDArray[Any], a: int) -> NDArray[Any]:
     """ψ⁽ᵃ⁾_l ⋆_a y = Σ_k ψ_l[k] y[n + k - 2] along block a (M-CONV), a new orientation axis in
     front of the spatial axes."""
-    psi = WAVELETS[B_BLOCKS[a]]
-    taps = tuple(range(-len(B_AXES[a]), 0))
+    psi = WAVELETS[B_BLOCKS[a]]  # (L, *taps)
+    n_taps = len(B_AXES[a])
+    taps = (tuple(range(-n_taps, 0)), tuple(range(1, 1 + n_taps)))
     out = np.zeros((*y.shape[:-3], len(psi), *y.shape[-3:]), dtype=np.complex128)
     for n in np.ndindex(*y.shape[-3:]):
-        g = _gather(y, n, a, range(-2, 3))
-        for ell, kernel in enumerate(psi):
-            out[(..., ell, *n)] = (kernel * g).sum(axis=taps)
+        g = _gather(y, n, a, range(-2, 3))  # (*leading, *taps)
+        # Σ_k ψ_l[k] g[k] for every l at once: (*leading, L).
+        out[(..., slice(None), *n)] = np.tensordot(g, psi, axes=taps)
     return out
 
 
@@ -403,6 +434,16 @@ def _transcribed_masks(m0: Bool) -> dict[str, Any]:
     return {"field": field, "layer1": layer1, "layer2": layer2, "windows": windows}
 
 
+def _transcribed_field_reversed(m0: Bool, d: tuple[int, ...]) -> Bool:
+    """m⁽ᵈ⁾ with the thresholds in the other order, block 1 first: T_0^(d_0) T_1^(d_1) m⁽⁰⁾, to
+    show that the entry's order matters for check B's mask (E4)."""
+    m = m0
+    for a in (1, 0):
+        for _ in range(d[a]):
+            m = _threshold_b(m, a)[0]
+    return m
+
+
 def test_transcription_gives_every_mask_and_window() -> None:
     """Check B: every mask of the three layers and the window of every mean of
     ``spec_masks_tensor_prod`` equal the transcription, exactly, on a mask that varies in time.
@@ -422,8 +463,15 @@ def test_transcription_gives_every_mask_and_window() -> None:
         assert set(windows[name]) == set(expected["windows"][name]), name
         for key, value in expected["windows"][name].items():
             np.testing.assert_array_equal(windows[name][key], value, f"{name} {key}")
-    assert not expected["windows"]["S3"][(0, 0), (1, 0)].any()  # an empty window
+    assert not expected["windows"]["S3"][(0, 0), (1, 1)].any()  # an empty window
     assert expected["windows"]["S3"][(0, 0), (0, 0)].any()
+    # The mask reaches what it is chosen for (E1, E4): m⁽ᴶ⁾ is not empty, and with the
+    # thresholds of the two blocks in the other order some field mask differs.
+    assert expected["field"][B_J].any()
+    reversed_order = {
+        d: _transcribed_field_reversed(mask, d) for d in expected["field"] if min(d) > 0
+    }
+    assert any(not np.array_equal(m, expected["field"][d]) for d, m in reversed_order.items())
 
 
 def _transcribed_first_layer(
@@ -461,36 +509,61 @@ def _mean_b(y: NDArray[Any], window: NDArray[np.float64]) -> Any:
     return np.nan if count == 0 else (y * window).sum(axis=(-3, -2, -1)) / count
 
 
-def test_transcription_gives_the_means_of_each_layer() -> None:
-    """Check B: ``mean`` and ``var`` (layer 0); S1 and S2 at the scales (1, 0), (0, 1) and
-    (1, 1), where a convolution along block 0 comes before the reweighted downsamplings along
-    block 1, and the centred S2 of the scale with the low-pass filter in every block (layer 1);
-    S3 and S4 at ((0, 0), (0, 1)) and ((0, 1), (1, 1)), with a downsampling along block 1 and
-    along block 0 in the second layer (layer 2), of ``spec_apply_tensor_prod`` without
-    standardisation or normalisation, equal the transcription to rounding; S3 at
-    ((0, 0), (1, 0)), whose window is empty, is NaN."""
+@functools.cache
+def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
+    """Check B's mask, its data with x ← (1 - m⁽⁰⁾) x, the transcribed windows, and the oracle's
+    statistics without standardisation or normalisation; computed once per process."""
     mask = _b_mask()
     x = np.random.default_rng(31).standard_normal(B_SHAPE)
     windows = _transcribed_masks(mask)["windows"]
     out = spec.spec_apply_tensor_prod(
         x, list(B_BLOCKS), list(B_PBC), list(B_J), mask=mask, norm="none", standardize=False
     )
-    kept = (1.0 - mask) * x  # x ← (1 - m⁽⁰⁾) x
+    return mask, (1.0 - mask) * x, windows, out
+
+
+@functools.cache
+def _b_first(j: tuple[int, ...]) -> tuple[NDArray[Any], Bool]:
+    """The transcribed W_j x and m₁(j) of check B's case; computed once per process."""
+    mask, kept, _, _ = _b_case()
+    return _transcribed_first_layer(kept, mask, j)
+
+
+def test_transcription_gives_the_means_of_the_first_layer() -> None:
+    """Check B: ``mean`` and ``var`` (layer 0); S1 and S2 at the scales (0, 0), (1, 0), (0, 1)
+    and (1, 1), where a convolution along block 0 comes before the reweighted downsamplings along
+    block 1, and at the scale with the low-pass filter in every block, centred over the valid
+    pixels of a non-empty m⁽ᴶ⁾ (layer 1), of ``spec_apply_tensor_prod`` without standardisation or
+    normalisation, equal the transcription to rounding."""
+    _, kept, windows, out = _b_case()
     _close(out["mean"][0, 0], _mean_b(kept, windows["mean"]))
     _close(out["var"][0, 0], _mean_b(kept**2, windows["mean"]))
 
-    first = {j: _transcribed_first_layer(kept, mask, j) for j in ((0, 0), (0, 1), (1, 0), (1, 1))}
-    for j, (w, _) in first.items():  # w: (L0, L1, *spatial)
+    for j in ((0, 0), (0, 1), (1, 0), (1, 1)):
+        w = _b_first(j)[0]  # (L0, L1, *spatial)
         assert windows["S1"][j].any(), j
         _close(out["S1"][(0, 0, 0, *j)], _mean_b(np.abs(w), windows["S1"][j]))
         _close(out["S2"][(0, 0, 0, *j)], _mean_b(np.abs(w) ** 2, windows["S1"][j]))
 
-    low = _transcribed_first_layer(kept, mask, B_J)[0][0, 0]  # X at level J
+    low = _b_first(B_J)[0][0, 0]  # X at level J
+    assert windows["centre"].any()
+    assert not windows["centre"].all()  # m⁽ᴶ⁾ is not empty (E1)
     centred = low - _mean_b(low, windows["centre"])
+    _close(out["S1"][(0, 0, 0, *B_J, 0, 0)], _mean_b(np.abs(centred), windows["S1"][B_J]))
     _close(out["S2"][(0, 0, 0, *B_J, 0, 0)], _mean_b(np.abs(centred) ** 2, windows["S1"][B_J]))
 
+
+def test_transcription_gives_the_means_of_the_second_layer() -> None:
+    """Check B: S3 and S4 at ((0, 0), (0, 1)), with a downsampling along block 1 after the
+    convolution along block 0, where the order of the second layer changes the values through the
+    reweighting (E3); at ((0, 1), (0, 1)); and at ((0, 0), (1, 0)), with a downsampling along block
+    0; S4 of two different arms; of ``spec_apply_tensor_prod`` without standardisation or
+    normalisation, equal the transcription to rounding. S3 at ((0, 0), (1, 1)), whose window is
+    empty, is NaN."""
+    _, _, windows, out = _b_case()
+    first = {j: _b_first(j) for j in ((0, 0), (0, 1), (1, 0))}
     arms = {}  # (l2, l3, *spatial), 2 axes each
-    for j2, j3 in (((0, 0), (0, 1)), ((0, 1), (0, 1)), ((0, 1), (1, 1))):
+    for j2, j3 in (((0, 0), (0, 1)), ((0, 1), (0, 1)), ((0, 0), (1, 0))):
         w2, m2 = first[j2]
         v = arms[j2, j3] = _transcribed_second_layer(np.abs(w2), m2, j2, j3)
         window3 = windows["S3"][j2, j3]
@@ -506,7 +579,7 @@ def test_transcription_gives_the_means_of_each_layer() -> None:
     s4 = _mean_b(left[:, :, None, None] * np.conj(right)[None, None], windows["S4"][j1, j2, j3])
     assert windows["S4"][j1, j2, j3].any()
     _close(out["S4"][(0, 0, 0, *j1, *j2, *j3)], s4)
-    assert np.isnan(out["S3"][0, 0, 0, 0, 0, 1, 0]).all()
+    assert np.isnan(out["S3"][0, 0, 0, 0, 0, 1, 1]).all()
 
 
 # ---------------------------------------------------------------------- C. closed forms
@@ -546,13 +619,18 @@ ONE_BLOCK = [
 
 
 def _one_block_mask(shape: tuple[int, ...]) -> Bool:
+    """In 2D, a 2 x 2 hole, one pixel, and a hole of 2 rows by 3 columns on the taps (2, 3) x
+    (0, 1, 2) of the output (5, 2) of a downsampling: f = 0.9848 x 0.5 = 0.4924, invalid with
+    τ = 0.33 and valid with 0.5, so the 2D threshold is seen (E6 of the adversarial review). In
+    1D, a run of three samples, alone so that the larger of the two borders of S4 changes its
+    values without a mask (E2)."""
     mask = np.zeros(shape, dtype=bool)
     if len(shape) == 2:
         mask[5:7, 9:11] = True
         mask[12, 2] = True
+        mask[10:12, 2:5] = True
     else:
         mask[9:12] = True
-        mask[20] = True
     return mask
 
 
@@ -698,7 +776,7 @@ def _exchange(stats: dict[str, Any]) -> dict[str, Any]:
     ("n_times", "in_time", "pbc"),
     [
         pytest.param(4, False, (True, False), id="space"),
-        pytest.param(8, True, (False, True), id="space-time"),
+        pytest.param(16, True, (False, True), id="space-time"),
     ],
 )
 def test_exchanging_the_blocks_of_a_separable_mask_changes_no_value(
@@ -707,9 +785,11 @@ def test_exchanging_the_blocks_of_a_separable_mask_changes_no_value(
     """Check C ("Separable masks"): the order of the blocks changes no value. ``[2D, 1D]`` on a
     field and ``[1D, 2D]`` on the same field with its axes moved, data and mask together, give
     the same statistics to rounding, the axes of each group exchanged; with a mask on the 2D
-    block only (``"space"``: S3 and S4 have values) and on both blocks (``"space-time"``: one
-    missing frame empties the windows of the second layer, a convolution in time spanning 8
-    frames twice)."""
+    block only (``"space"``) and on both blocks, one missing frame of 16 (``"space-time"``), S3
+    and S4 having values in both. This compares the oracle with itself: it shows that the order of
+    the blocks does not matter for a separable mask, not that the values are right; a mistake
+    symmetric in the blocks passes it, and checks A and B are there for those (E7 of the
+    adversarial review)."""
     mu_0, mu_1 = _separable_masks(n_times)
     mask = [mu_0, mu_1 if in_time else None]
     field = np.random.default_rng(15).standard_normal((16, 16, n_times))
@@ -722,7 +802,8 @@ def test_exchanging_the_blocks_of_a_separable_mask_changes_no_value(
         np.moveaxis(field, 2, 0), [1, 2], list(pbc[::-1]), J[::-1], mask=mask[::-1], **options
     )
     assert np.isfinite(first["S2"]).any()
-    assert np.isfinite(first["S3"]).any() == (not in_time)
+    assert np.isfinite(first["S3"]).any()
+    assert np.isfinite(first["S4"]).any()
     exchanged = _exchange(second)
     for family in FAMILIES:
         _close(first[family], exchanged[family])
@@ -852,8 +933,9 @@ def test_the_data_path_carries_the_masks_of_the_masks_function(
     order changes some mask of the layers in ``differs``: a data path in that order would fail.
     Layer 2 is listed only where a mask was found for it: m₁(j₂) is already dilated, and the
     last Δ of the layer covers what a merge adds, so in 160 masks tried per case the order of
-    layer 2 changed no mask of ``[1D, 2D]`` or of three blocks. It changes the values there
-    through the reweighting maps, which check B compares."""
+    layer 2 changed no mask of ``[1D, 2D]`` or of three blocks. The order of layer 2 can still
+    change values through the reweighting maps: check B compares that on its 2D x 1D mask, where
+    it changes S3 and S4 at ((0, 0), (0, 1)), and not on ``[1D, 2D]`` or three blocks."""
     mask = _chain_mask(shape, blocks, chain)
     x = np.random.default_rng(21).standard_normal((1, 1, *shape))
     lowpass = spec.spec_lowpass_tensor_prod(blocks, shape, J, "ST")
@@ -945,7 +1027,12 @@ def test_the_nan_of_a_single_map_are_its_mask() -> None:
 def test_an_empty_window_gives_nan_left_out_of_the_vector() -> None:
     """A mean whose window is empty is NaN in the full grid (M-MEAN, OP-3), and the vector leaves
     it out: in the hand case of check A, m₂((0, 0), (0, 0)) covers the grid, so S3 and S4 are
-    NaN, while S1 at (0, 1) has a value."""
+    NaN, while S1 at (0, 1) has a value.
+
+    S3 and S4 are here whole families with no computable coefficient. The entry ("Empty
+    windows") has the engine raise an error then, and warn once for the empty coefficients; the
+    oracle computes values only and leaves both to the engine (E8 of the adversarial review), so
+    an engine pull request that reuses this case expects the error, not these NaN."""
     field = np.random.default_rng(19).standard_normal((8, 8))
     out = spec.spec_apply_tensor_prod(
         field, [1, 1], [False, False], [1, 1], mask=HAND_MASK, norm="none", flatten=True
