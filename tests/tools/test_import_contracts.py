@@ -149,6 +149,16 @@ def test_clean_layered_package_keeps_every_contract(tmp_path: Path) -> None:
         ),
         pytest.param(
             {
+                "estel/_spec/__init__.py": "",
+                "estel/_spec/wav.py": "",
+                "estel/scattering/__init__.py": "",
+                "estel/scattering/_plan.py": "from estel._spec import wav\n",
+            },
+            "Nothing in estel outside estel._spec imports estel._spec",
+            id="library-imports-oracle",
+        ),
+        pytest.param(
+            {
                 "estel/scattering/__init__.py": "",
                 "estel/scattering/_plan.py": "",
                 "estel/spectra/__init__.py": "",

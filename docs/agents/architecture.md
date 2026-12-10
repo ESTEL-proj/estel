@@ -50,7 +50,7 @@ Two independent choices: the **engine** (`engine=`: `"python"`, later `"rust"`) 
 
 ## Rules enforced in CI ([§2.4](../reference/02_architecture.md#24-code-rules-enforced-in-ci))
 
-`make lint-imports` (import-linter contracts) and `make layers` (`tools/check_layers.py`) check: backend imports only under `estel/backend/`; `estel_rust` only under `estel/engines/`; L2 never imports a `Data` subclass; outside `estel.wavelets` and `estel.data`, nothing imports the banks or the mask builders, or calls a hook of filtering or downsampling; `_spec` imports NumPy only; no class-name comparisons or `__class__` assignment; no in-place array updates in L1/L2, `spectra` and the NumPy code that builds the plan included. `tools/api_manifest.py --check` enforces public vs internal.
+`make lint-imports` (import-linter contracts) and `make layers` (`tools/check_layers.py`) check: backend imports only under `estel/backend/`; `estel_rust` only under `estel/engines/`; L2 never imports a `Data` subclass; outside `estel.wavelets` and `estel.data`, nothing imports the banks or the mask builders, or calls a hook of filtering or downsampling; `_spec` imports NumPy only, and nothing else in `estel` imports it; no class-name comparisons or `__class__` assignment; no in-place array updates in L1/L2, `spectra` and the NumPy code that builds the plan included. `tools/api_manifest.py --check` enforces public vs internal.
 
 ## Do not copy from STL
 
