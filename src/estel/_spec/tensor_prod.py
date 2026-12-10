@@ -17,9 +17,17 @@ standardisation, the reference and the flattening are those of ``common.py``.
   axes are.
 - A scale, an orientation and a level are tuples with one entry per block (M-NOT-TENSORPROD). The
   low-pass filter of block a is its scale J_a (M-LP).
-- The field is brought to the level of a scale in every block first, then the block
-  convolutions are applied in block order (M-W1-TENSORPROD, M-S-TENSORPROD); STL's interleaved order
-  is not followed (decisions of the maintainer on issue #126).
+- Without a mask, the field is brought to the level of a scale in every block first, then the
+  block convolutions are applied in block order (M-W1-TENSORPROD, M-S-TENSORPROD); STL's
+  interleaved order is not followed (decisions of the maintainer on issue #126).
+- With a mask (M-MASK-TENSORPROD, ``docs/maths_step2.md`` §6.12; LF8), the order of that entry
+  is part of the definition and is followed: block 0 first; along each block, its downsamplings,
+  each a step of M-DOWN-MASK with τ_a, then its convolution, before the next block. Data and
+  masks go together through each operation (``spec_first_layer_masked_tensor_prod``,
+  ``spec_second_layer_masked_tensor_prod``). A mask is a boolean array of the spatial shape,
+  True where a sample is invalid, as in ``common``; a window is a 0/1 map of weights. The masked
+  path holds no NaN: the missing samples are set to 0 (OP-27), and only a mean with an empty
+  window is NaN (M-MEAN, OP-3). ``spec_masks_tensor_prod`` returns every mask and window.
 - The statistics are STL's full grids (M-S-TENSORPROD, "Shapes"): ``mean`` and ``var`` ``(Nb, Nc)``,
   real; S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3 ``(Nb, Nc, Nc, *J, *J, *L, *L)`` indexed
   ``[c1, c2, *j2, *j3, *l2, *l3]`` and S4 ``(Nb, Nc, Nc, *J, *J, *J, *L, *L, *L)`` indexed
@@ -27,8 +35,10 @@ standardisation, the reference and the flattening are those of ``common.py``.
   where no coefficient exists.
 
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
-the mapping in both directions. Masks (LF8), the reductions (OP-44) and the spectrum are not
-part of tensor products in ESTEL 1.0.0, and are not here.
+the mapping in both directions; the functions of the masked path cite M-MASK-TENSORPROD, an
+entry of ``docs/maths_step2.md`` written ahead of its engine (``docs/agents/value_changes.md``).
+The reductions (OP-44) and the spectrum are not part of tensor products in ESTEL 1.0.0, and are
+not here.
 """
 
 from __future__ import annotations
@@ -45,6 +55,7 @@ from numpy.typing import NDArray
 from . import cartesian, common
 
 Array = NDArray[Any]
+Mask = NDArray[np.bool_] | None
 Statistics = dict[str, Any]
 Scale = tuple[int, ...]
 
@@ -141,16 +152,22 @@ def spec_data_tensor_prod(
     pbc: Any,
     J: Any = None,  # noqa: N803
     L: Any = None,  # noqa: N803
+    *,
+    mask: Any = None,
 ) -> tuple[Array, list[int], list[int], list[bool]]:
     """The array promoted to ``(Nb, Nc, *spatial)`` in float64, and the J, L and ``pbc`` of each
-    block. Implements M-DATA-TENSORPROD.
+    block. Implements M-DATA-TENSORPROD, and the refusals of M-MASK-TENSORPROD ("Data").
 
     An array with the spatial axes only is one map, ``(1, 1, …)``; with one more axis, its
-    first axis is the channels. The data are real and hold no NaN (OP-41, OP-80); ``pbc`` is one
-    boolean per block (OP-4). J and L are lists with one entry per block, an entry ``None`` (or
-    no list) giving the default of the block (M-DEF-TENSORPROD); they are copied, never completed in
-    place (OP-83). Each size of block a must be divisible by 2^(J_a - 1) (OP-8). A 1D block
-    takes L = 1 or 2 (M-WAV-1D).
+    first axis is the channels. The data are real; ``pbc`` is one boolean per block (OP-4). J
+    and L are lists with one entry per block, an entry ``None`` (or no list) giving the default
+    of the block (M-DEF-TENSORPROD); they are copied, never completed in place (OP-83). Each size
+    of block a must be divisible by 2^(J_a - 1) (OP-8). A 1D block takes L = 1 or 2 (M-WAV-1D).
+
+    Missing data (M-MASK-TENSORPROD, "Data"; LF8, in place of the refusal of OP-41 and OP-80):
+    ``mask`` and the NaN of the array are checked by ``spec_read_mask_tensor_prod``, which raises
+    on what the entry refuses; the NaN it accepts, those of a single map or inside ``mask``, are
+    left in the returned array, and ``spec_read_mask_tensor_prod`` returns the mask.
     """
     blocks = _check_blocks(blocks)
     n_spatial = sum(blocks)
@@ -163,11 +180,7 @@ def spec_data_tensor_prod(
             "(Nb, Nc, ...) (M-DATA-TENSORPROD)."
         )
     x = np.array(x, dtype=np.float64).reshape((1,) * (n_spatial + 2 - x.ndim) + x.shape)
-    if np.isnan(x).any():
-        raise ValueError(
-            "the data hold NaN: tensor products take no missing data (M-DATA-TENSORPROD, OP-41, "
-            "OP-80); pass data without NaN."
-        )
+    spec_read_mask_tensor_prod(x, blocks, mask)  # raises on a refused mask or NaN
     sizes = _block_sizes(x.shape[2:], blocks)
     defaults = spec_defaults_tensor_prod(blocks, x.shape[2:])
     parameters = {}
@@ -212,6 +225,86 @@ def spec_data_tensor_prod(
                 "L >= 1 (M-DATA-TENSORPROD, M-WAV-1D)."
             )
     return x, n_scales, n_orient, [bool(p) for p in periodic]
+
+
+def spec_read_mask_tensor_prod(x: Array, blocks: Sequence[int], mask: Any = None) -> Mask:
+    """The mask m⁽⁰⁾ of the data ``x``, ``(Nb, Nc, *spatial)``, as a boolean array of the spatial
+    shape, True where a sample is missing, or ``None`` without missing data. Implements
+    M-MASK-TENSORPROD ("Data"), with OP-26.
+
+    - ``mask`` a boolean array of the spatial shape ``(*N⁽⁰⁾, …, *N⁽ᴮ⁻¹⁾)``: that map, shared by
+      every batch element and channel (OP-26).
+    - ``mask`` a list with one entry per block, each a boolean array of the shape of that block or
+      ``None``: their union on the product grid, m⁽⁰⁾[n] = 1 if μ_a[n_a] = 1 for some block a
+      (a list of ``None`` only is a mask with no missing pixel).
+    - With two blocks or more, a bare array of the shape of one block is refused, with a message
+      that shows the list form.
+    - Without ``mask``: the NaN of ``x`` are the mask for a single map only, Nb = Nc = 1, whatever
+      their pattern; NaN in batched data are refused (LF54). Without NaN: ``None``.
+    - NaN outside a given mask are refused.
+
+    A mask with no missing pixel is a mask: it is returned, and goes through the masked path.
+    """
+    blocks = _check_blocks(blocks)
+    spatial = tuple(x.shape[2:])
+    sizes = _block_sizes(spatial, blocks)
+    nan = np.isnan(x)
+    if mask is None:
+        if not nan.any():
+            return None
+        if x.shape[0] * x.shape[1] != 1:
+            raise ValueError(
+                f"the data hold NaN in a batch of {x.shape[0]} x {x.shape[1]} maps: the NaN are "
+                "read as the mask of a single map only (M-MASK-TENSORPROD, OP-26; LF54). Pass "
+                "the mask explicitly, one map of the spatial shape shared by every batch element "
+                "and channel."
+            )
+        invalid: Array = nan.reshape(spatial)
+        return invalid
+    if isinstance(mask, list | tuple):
+        if len(mask) != len(blocks):
+            raise ValueError(
+                f"mask is a list of {len(mask)} entries; pass one entry per block "
+                f"({len(blocks)}), a boolean array of the shape of that block or None "
+                "(M-MASK-TENSORPROD)."
+            )
+        invalid = np.zeros(spatial, dtype=bool)
+        start = 0
+        for a, (entry, block) in enumerate(zip(mask, sizes, strict=True)):
+            if entry is not None:
+                mu_a = np.asarray(entry, dtype=bool)
+                if mu_a.shape != block:
+                    raise ValueError(
+                        f"mask[{a}] has shape {mu_a.shape}; pass a boolean array of the shape "
+                        f"{block} of block {a}, or None (M-MASK-TENSORPROD)."
+                    )
+                # μ_a along the axes of block a, constant along the other blocks.
+                shape = [1] * len(spatial)
+                shape[start : start + blocks[a]] = block
+                invalid = invalid | mu_a.reshape(shape)
+            start += blocks[a]
+    else:
+        invalid = np.asarray(mask, dtype=bool)
+        if invalid.shape != spatial:
+            of_block = [a for a, block in enumerate(sizes) if invalid.shape == block]
+            if len(blocks) >= 2 and of_block:
+                example = ", ".join("m" if a == of_block[0] else "None" for a in range(len(blocks)))
+                raise ValueError(
+                    f"the mask has the shape {invalid.shape} of block {of_block[0]}, not the "
+                    f"spatial shape {spatial}: pass a list with one entry per block, for example "
+                    f"mask=[{example}] (M-MASK-TENSORPROD)."
+                )
+            raise ValueError(
+                f"the mask has shape {invalid.shape}; pass a boolean array of the spatial shape "
+                f"{spatial}, or a list with one entry per block (M-MASK-TENSORPROD)."
+            )
+    outside = int((nan & ~invalid).sum())
+    if outside:
+        raise ValueError(
+            f"the data hold NaN outside the mask ({outside} samples); add them to the mask, or "
+            "replace them by values (M-MASK-TENSORPROD)."
+        )
+    return invalid
 
 
 # ---------------------------------------------------------------------- low-pass filter
@@ -378,11 +471,315 @@ def spec_crop_tensor_prod(y: Array, blocks: Sequence[int], borders: Sequence[int
 
 def spec_mean_tensor_prod(y: Array, blocks: Sequence[int], borders: Sequence[int]) -> Array:
     """The mean of ``y`` over the spatial axes of every block, after the crop of each block.
-    Implements M-BORDER-TENSORPROD and M-MEAN (without mask, LF8)."""
+    Implements M-BORDER-TENSORPROD and M-MEAN, without mask; with a mask, the means are taken over
+    the windows of ``spec_window_tensor_prod`` (M-MASK-TENSORPROD)."""
     kept = spec_crop_tensor_prod(y, blocks, borders)
     n_spatial = sum(blocks)
     out: Array = kept.mean(axis=tuple(range(kept.ndim - n_spatial, kept.ndim)))
     return out
+
+
+# ---------------------------------------------------------------------- missing data (LF8)
+
+
+def spec_mask_down_tensor_prod(
+    invalid: NDArray[np.bool_], blocks: Sequence[int], a: int, pbc: Sequence[bool]
+) -> tuple[NDArray[np.bool_], Array]:
+    """T_a m and f: the mask part of one downsampling step along block a, from the level d to
+    d + e_a. Implements M-MASK-TENSORPROD (T_a m = 1[D_a m > τ_a]), with M-DOWN-MASK,
+    M-SMOOTH-1D and OP-12.
+
+    D_a is the step of M-DOWN along the axes of block a (kernel s_a, the padding of block a),
+    applied to the 0/1 map m as to the data: f = D_a m is a map of the product grid, which depends
+    on the coordinates of every block. A sample is invalid if f > τ_a, τ_a = 0.33 for a 2D block
+    and 0.5 for a 1D block; a sample with f = τ_a exactly is valid (OP-12). Returns T_a m and f.
+    """
+    down = functools.partial(cartesian.spec_downsample_cartesian, ndim=blocks[a], pbc=pbc[a])
+    fraction = spec_along_block_tensor_prod(invalid.astype(np.float64), blocks, a, down)
+    invalid_out: NDArray[np.bool_] = fraction > cartesian.NAN_THRESHOLD[blocks[a]]
+    return invalid_out, fraction
+
+
+def spec_mask_conv_tensor_prod(
+    invalid: NDArray[np.bool_], blocks: Sequence[int], a: int, pbc: Sequence[bool]
+) -> NDArray[np.bool_]:
+    """Δ_a m = 1[(E_a ⋆_a m) > 0]: the mask of a convolution along block a. Implements
+    M-MASK-TENSORPROD ("Convolution along block a"), with M-MASK.
+
+    An output whose block-wavelet support touches an invalid sample is invalid. E_a is the box of
+    K = 5 ones on each axis of block a; the mask is padded along block a as the data, circular if
+    ``pbc[a]``, replicate otherwise (``cartesian.spec_mask_conv`` along the axes of block a).
+    """
+    conv = functools.partial(cartesian.spec_mask_conv, ndim=blocks[a], pbc=pbc[a])
+    out: NDArray[np.bool_] = spec_along_block_tensor_prod(invalid, blocks, a, conv)
+    return out
+
+
+def spec_downsample_masked_tensor_prod(
+    y: Array, invalid: NDArray[np.bool_], blocks: Sequence[int], a: int, pbc: Sequence[bool]
+) -> tuple[Array, NDArray[np.bool_]]:
+    """One downsampling step along block a of ``y`` with its mask m: the step and its mask m'.
+    Implements M-MASK-TENSORPROD ("Downsampling along block a"), with M-DOWN-MASK and OP-27.
+
+    ``y' = (1 - m') D_a((1 - m) y) / (1 - f)``, with f = D_a m and m' = T_a m
+    (``spec_mask_down_tensor_prod``). The reweighting map 1/(1 - f), 0 on m', is a map of the
+    product grid. ``y`` is ``(…, *spatial)``, real or complex (downsampled part by part), m a mask
+    of the spatial shape; the samples of m' hold 0.
+    """
+    invalid_out, fraction = spec_mask_down_tensor_prod(invalid, blocks, a, pbc)
+    with np.errstate(divide="ignore"):  # 1 - f = 0 only on m', where the map is 0
+        reweight = np.where(invalid_out, 0.0, 1.0 / (1.0 - fraction))
+    down = functools.partial(cartesian.spec_downsample_cartesian, ndim=blocks[a], pbc=pbc[a])
+    # (1 - m) y, written with where so that a NaN of the data on m is 0 too.
+    kept = np.where(invalid, 0.0, y)
+    out: Array = reweight * spec_along_block_tensor_prod(kept, blocks, a, down)
+    return out, invalid_out
+
+
+def spec_window_tensor_prod(
+    invalid: NDArray[np.bool_], blocks: Sequence[int], borders: Sequence[int]
+) -> Array:
+    """The window w = C minus m of a mean, a 0/1 map of weights on the product grid at its level.
+    Implements M-MASK-TENSORPROD ("Windows"), with M-BORDER-TENSORPROD and OP-13.
+
+    C = C_0 x ⋯ x C_{B-1}, where C_a is block a without β_a pixels at both ends of each of its
+    axes; a border with 2β_a ≥ the smallest size of block a is reduced to ⌊(min N⁽ᵃ⁾ - 1)/2⌋, as
+    in ``spec_crop_tensor_prod``. m is the invalid set of the mean. The crop and the mask are kept
+    apart: β_a depends on the history and the level only, never on m.
+    """
+    spatial = invalid.shape
+    index: list[Any] = []
+    for block, border in zip(_block_sizes(spatial, blocks), borders, strict=True):
+        if border and 2 * border >= min(block):
+            border = (min(block) - 1) // 2
+        index += [slice(border, n - border) for n in block]
+    inside = np.zeros(spatial, dtype=bool)
+    inside[tuple(index)] = True
+    out: Array = (inside & ~invalid).astype(np.float64)
+    return out
+
+
+def spec_masked_mean_tensor_prod(y: Array, window: Array) -> Array:
+    """⟨y⟩_w over the spatial axes of every block, the last ``window.ndim`` axes of ``y``.
+    Implements M-MASK-TENSORPROD ("Windows", "Empty windows"), with M-MEAN and OP-3.
+
+    ``⟨y⟩_w = Σ_{n ∈ C, m[n] = 0} y[n] / #{n ∈ C : m[n] = 0}``, w = C minus m the window of
+    ``spec_window_tensor_prod``; NaN for an empty window (``common.spec_valid_mean``).
+    """
+    return common.spec_valid_mean(y, window.ndim, window == 0)
+
+
+def _border1(j: Scale, J: Sequence[int], pbc: Sequence[bool]) -> list[int]:  # noqa: N803
+    """β_a of the first layer at scale j: of j_a, 0 along a low-pass block (OP-81)."""
+    histories = [(j_a,) if j_a < J_a else () for j_a, J_a in zip(j, J, strict=True)]
+    return spec_border_tensor_prod(histories, j, pbc)
+
+
+def _border2(j2: Scale, j3: Scale, pbc: Sequence[bool]) -> list[int]:
+    """β_a of the second layer (j₂, j₃), at the level of j₃."""
+    return spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, pbc)
+
+
+def _larger(first: Sequence[int], second: Sequence[int]) -> list[int]:
+    """Per block, the larger of two borders (M-BORDER-TENSORPROD)."""
+    return [max(b1, b2) for b1, b2 in zip(first, second, strict=True)]
+
+
+def _windows_tensor_prod(
+    invalid: NDArray[np.bool_],
+    layer1: dict[Scale, NDArray[np.bool_]],
+    layer2: dict[tuple[Scale, Scale], NDArray[np.bool_]],
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+    lowpass: Sequence[bool],
+) -> dict[str, Any]:
+    """The window of every mean, by the table of M-MASK-TENSORPROD ("Windows")."""
+    sets = spec_index_sets_tensor_prod(J, lowpass)
+    none = [0] * len(blocks)
+    first = {
+        j: spec_window_tensor_prod(layer1[j], blocks, _border1(j, J, pbc)) for j in sets["all"]
+    }
+    out: dict[str, Any] = {
+        "mean": spec_window_tensor_prod(invalid, blocks, none),
+        "S1": first,
+        "S2": first,
+        "S3": {
+            (j2, j3): spec_window_tensor_prod(
+                layer2[j2, j3] | layer1[j3],
+                blocks,
+                _larger(_border2(j2, j3, pbc), _border1(j3, J, pbc)),
+            )
+            for j2, j3 in sets["S3"]
+        },
+        "S4": {
+            (j1, j2, j3): spec_window_tensor_prod(
+                layer2[j1, j3] | layer2[j2, j3],
+                blocks,
+                _larger(_border2(j1, j3, pbc), _border2(j2, j3, pbc)),
+            )
+            for j1, j2, j3 in sets["S4"]
+        },
+    }
+    if all(lowpass):
+        # m₁(J) = m⁽ᴶ⁾ (M-MASK-TENSORPROD, "Layer 1"); no border (OP-81).
+        out["centre"] = spec_window_tensor_prod(layer1[tuple(J)], blocks, none)
+    return out
+
+
+def spec_masks_tensor_prod(
+    invalid: NDArray[np.bool_],
+    blocks: Sequence[int],
+    pbc: Sequence[bool],
+    J: Sequence[int],  # noqa: N803
+    lowpass: str | None = "ST",
+) -> dict[str, Any]:
+    """Every mask and every window of M-MASK-TENSORPROD, for the mask m⁽⁰⁾ ``invalid`` (a boolean
+    array of the spatial shape, True where a sample is missing, as ``spec_read_mask_tensor_prod``
+    returns it) and a configuration: ``blocks``, ``pbc`` and J per block, and ``lowpass`` (M-LP).
+    Implements M-MASK-TENSORPROD, with M-MASK, M-DOWN-MASK, M-BORDER-TENSORPROD and M-LP.
+
+    Each mask is a boolean map of the product grid at its level, True (1) where invalid, keyed by
+    its indices, the multi-indices being tuples with one entry per block:
+
+    - ``"field"[d]``, layer 0: m⁽ᵈ⁾ = T_{B-1}^(d_{B-1}) ⋯ T_0^(d_0) m⁽⁰⁾, for every level d of a
+      scale of J_all (``d = (0, …, 0)`` is m⁽⁰⁾; ``d = J`` exists with the low-pass filter in
+      every block);
+    - ``"layer1"[j]``, for j ∈ J_all: μ_0 = m⁽⁰⁾, μ_{a+1} = Δ_a T_a^(j_a) μ_a, m₁(j) = μ_B, Δ_a
+      the identity along a block at its low-pass scale;
+    - ``"layer2"[j2, j3]``, for the pairs of S3: nu_0 = m₁(j₂),
+      nu_{a+1} = Δ_a T_a^(j3_a - j2_a) nu_a, m₂(j₂, j₃) = nu_B.
+
+    ``"windows"`` holds the window w = C minus m of every mean, a 0/1 map
+    (``spec_window_tensor_prod``), by the table of the entry: ``"mean"`` (``mean``, ``var``, μ
+    and sigma of M-STD: m⁽⁰⁾, no border); ``"S1"[j]`` and ``"S2"[j]``, the same maps (m₁(j), β_a
+    of j_a, 0 along a low-pass block, OP-81); ``"centre"``, with the low-pass filter in every
+    block only (⟨X⟩: m⁽ᴶ⁾, no border); ``"S3"[j2, j3]`` (m₂(j₂, j₃) union m₁(j₃)) and
+    ``"S4"[j1, j2, j3]`` (m₂(j₁, j₃) union m₂(j₂, j₃)), with the larger border per block.
+    ``"lowpass"`` holds the flags of M-LP.
+    """
+    blocks = _check_blocks(blocks)
+    flags = spec_lowpass_tensor_prod(blocks, invalid.shape, J, lowpass)
+    sets = spec_index_sets_tensor_prod(J, flags)
+
+    def down(m: NDArray[np.bool_], a: int, times: int) -> NDArray[np.bool_]:
+        for _ in range(times):
+            m = spec_mask_down_tensor_prod(m, blocks, a, pbc)[0]
+        return m
+
+    field = {}
+    for d in sets["all"]:
+        m = invalid
+        for a in range(len(blocks)):
+            m = down(m, a, d[a])
+        field[d] = m
+    layer1 = {}
+    for j in sets["all"]:
+        mu = invalid
+        for a in range(len(blocks)):
+            mu = down(mu, a, j[a])
+            if j[a] < J[a]:
+                mu = spec_mask_conv_tensor_prod(mu, blocks, a, pbc)
+        layer1[j] = mu
+    layer2 = {}
+    for j2, j3 in sets["S3"]:
+        nu = layer1[j2]
+        for a in range(len(blocks)):
+            nu = spec_mask_conv_tensor_prod(down(nu, a, j3[a] - j2[a]), blocks, a, pbc)
+        layer2[j2, j3] = nu
+    return {
+        "lowpass": flags,
+        "field": field,
+        "layer1": layer1,
+        "layer2": layer2,
+        "windows": _windows_tensor_prod(invalid, layer1, layer2, blocks, J, pbc, flags),
+    }
+
+
+def _block_wavelets(
+    y: Array,
+    blocks: Sequence[int],
+    a: int,
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+) -> Array:
+    """ψ⁽ᵃ⁾_l ⋆_a y for l = 0 … L_a - 1, a new orientation axis in front of the spatial axes, as
+    in ``spec_wavelet_transform_tensor_prod``."""
+    psi = cartesian._wavelets_cartesian(blocks[a], L[a], cartesian.KERNEL_SIZE_CARTESIAN)
+    filtered = [
+        spec_along_block_tensor_prod(
+            y,
+            blocks,
+            a,
+            functools.partial(cartesian.spec_correlate_cartesian, kernel=psi[ell], pbc=pbc[a]),
+        )
+        for ell in range(L[a])
+    ]
+    return np.stack(filtered, axis=y.ndim - sum(blocks))
+
+
+def spec_first_layer_masked_tensor_prod(
+    x: Array,
+    invalid: NDArray[np.bool_],
+    blocks: Sequence[int],
+    j: Scale,
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+) -> tuple[Array, NDArray[np.bool_]]:
+    """W_{j,l} x for every orientation l of scale ``j``, with the mask m⁽⁰⁾ ``invalid``, and its
+    mask m₁(j). Implements M-MASK-TENSORPROD ("Order", "Layer 1", "Low-pass filter"), with
+    M-W1-TENSORPROD and M-LP.
+
+    In the order of the entry: block 0 first; along each block a, its j_a downsamplings
+    (``spec_downsample_masked_tensor_prod``), then its convolution ψ⁽ᵃ⁾_l ⋆_a, l = 0 … L_a - 1,
+    with its mask Δ_a, before the next block: μ_{a+1} = Δ_a T_a^(j_a) μ_a. Along a block at its
+    low-pass scale, j_a = J_a, the J_a steps and no convolution (the orientation axis has size 1,
+    M-LP). At the scale with the low-pass filter in every block, X - ⟨X⟩_w, w = Ω_J minus m⁽ᴶ⁾, no
+    border. ``x`` is ``(Nb, Nc, *spatial)``; returns ``(Nb, Nc, *L', *spatial at level j)``, the
+    intermediate results complex and no modulus taken, and m₁(j).
+    """
+    y, mask = x, invalid
+    for a in range(len(blocks)):
+        for _ in range(j[a]):
+            y, mask = spec_downsample_masked_tensor_prod(y, mask, blocks, a, pbc)
+        if j[a] < J[a]:
+            y = _block_wavelets(y, blocks, a, L, pbc)
+            mask = spec_mask_conv_tensor_prod(mask, blocks, a, pbc)
+        else:
+            y = np.expand_dims(y, y.ndim - sum(blocks))
+    if all(j_a == J_a for j_a, J_a in zip(j, J, strict=True)):
+        window = spec_window_tensor_prod(mask, blocks, [0] * len(blocks))
+        centre = spec_masked_mean_tensor_prod(y, window)
+        y = y - centre.reshape(*centre.shape, *(1,) * sum(blocks))
+    return y, mask
+
+
+def spec_second_layer_masked_tensor_prod(
+    u: Array,
+    invalid: NDArray[np.bool_],
+    blocks: Sequence[int],
+    j2: Scale,
+    j3: Scale,
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+) -> tuple[Array, NDArray[np.bool_]]:
+    """W_{j₃,l₃} D_{j₂→j₃} U_{j₂,l₂} x with a mask, from ``u`` = U_{j₂} x at level j₂ and its mask
+    m₁(j₂) ``invalid``, and the mask m₂(j₂, j₃). Implements M-MASK-TENSORPROD ("Order",
+    "Layer 2"), with M-S-TENSORPROD.
+
+    In the order of the entry: block 0 first; along each block a, its j₃,ₐ - j₂,ₐ downsamplings,
+    then its convolution, before the next block: nu_{a+1} = Δ_a T_a^(j3_a - j2_a) nu_a. ``u`` is
+    ``(…, *L(l₂), *spatial)``; returns ``(…, *L(l₂), *L(l₃), *spatial at level j₃)`` and
+    m₂(j₂, j₃).
+    """
+    y, mask = u, invalid
+    for a in range(len(blocks)):
+        for _ in range(j3[a] - j2[a]):
+            y, mask = spec_downsample_masked_tensor_prod(y, mask, blocks, a, pbc)
+        y = _block_wavelets(y, blocks, a, L, pbc)
+        mask = spec_mask_conv_tensor_prod(mask, blocks, a, pbc)
+    return y, mask
 
 
 # ---------------------------------------------------------------------- statistics
@@ -503,6 +900,96 @@ def spec_scattering_tensor_prod(
     return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 
+def spec_scattering_masked_tensor_prod(
+    x: Array,
+    invalid: NDArray[np.bool_],
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+    lowpass: Sequence[bool],
+    cross_matrix: Any = None,
+) -> Statistics:
+    """The scattering statistics S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, with the mask m⁽⁰⁾
+    ``invalid``, in STL's full grids. Implements M-MASK-TENSORPROD, with M-S-TENSORPROD,
+    M-IDX-TENSORPROD, M-LP, M-BORDER-TENSORPROD, M-MEAN and M-CHAN.
+
+    As ``spec_scattering_tensor_prod``, in the order of M-MASK-TENSORPROD: the first layer by
+    ``spec_first_layer_masked_tensor_prod`` and the second by
+    ``spec_second_layer_masked_tensor_prod``, data and masks together. Every mean is taken over its
+    window, by the table of the entry (``spec_masks_tensor_prod``, ``"windows"``): S1 and S2 at j
+    over m₁(j) with the border of j; S3 over m₂(j₂, j₃) union m₁(j₃) and S4 over m₂(j₁, j₃)
+    union m₂(j₂, j₃), with the larger border per block. A mean whose window is empty is NaN
+    (M-MEAN, OP-3). The samples of ``x`` on m⁽⁰⁾ are never read by a valid output (the entry,
+    "Moments and standardisation").
+    """
+    blocks = _check_blocks(blocks)
+    n_blocks = len(blocks)
+    nb, nc = x.shape[:2]
+    pairs = common._channel_pairs(cross_matrix, nc)
+    sets = spec_index_sets_tensor_prod(J, lowpass)
+    extended = [j_a + int(lp) for j_a, lp in zip(J, lowpass, strict=True)]
+    ones = (1,) * n_blocks
+
+    # Layer 1: W_j x at level j for every j of J_all, (Nb, Nc, *L', *spatial), and m₁(j).
+    w, layer1 = {}, {}
+    for j in sets["all"]:
+        w[j], layer1[j] = spec_first_layer_masked_tensor_prod(x, invalid, blocks, j, J, L, pbc)
+
+    # Layer 2: W_{j3} D_{j2→j3} U_{j2} x at level j3, (Nb, Nc, *L(l2), *L(l3), *spatial), m₂.
+    v, layer2 = {}, {}
+    for j2, j3 in sets["S3"]:
+        v[j2, j3], layer2[j2, j3] = spec_second_layer_masked_tensor_prod(
+            np.abs(w[j2]), layer1[j2], blocks, j2, j3, L, pbc
+        )
+    windows = _windows_tensor_prod(invalid, layer1, layer2, blocks, J, pbc, lowpass)
+
+    s1 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
+    s2 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
+    s3 = np.full((nb, nc, nc, *J, *J, *L, *L), np.nan, dtype=np.complex128)
+    s4 = np.full((nb, nc, nc, *J, *J, *J, *L, *L, *L), np.nan, dtype=np.complex128)
+
+    for c1 in range(nc):
+        for c2 in range(c1, nc):
+            if not pairs[c1, c2]:
+                continue
+            orders = [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]
+
+            # S1 and S2: every orientation of a scale at once, (Nb, *L', *spatial).
+            for j in sets["all"]:
+                z1, z2 = w[j][:, c1], w[j][:, c2]
+                if c1 == c2:
+                    first = np.abs(z1)
+                    second = np.abs(z1) ** 2
+                else:
+                    r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
+                    r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
+                    first = r1 * np.conj(r2)
+                    second = z1 * np.conj(z2)
+                orientations = tuple(slice(0, n) for n in w[j].shape[2 : 2 + n_blocks])
+                window = windows["S1"][j]
+                s1[_at(c1, c2, *j, *orientations)] = spec_masked_mean_tensor_prod(first, window)
+                s2[_at(c1, c2, *j, *orientations)] = spec_masked_mean_tensor_prod(second, window)
+
+            # S3, [b, *l2, *l3], and S4, [b, *l1, *l2, *l3]: every orientation at once.
+            for a, b in orders:
+                for j2, j3 in sets["S3"]:
+                    right = w[j3][:, b]  # (Nb, *L(l3), *spatial)
+                    right = right.reshape(nb, *ones, *right.shape[1:])
+                    s3[_at(a, b, *j2, *j3)] = spec_masked_mean_tensor_prod(
+                        v[j2, j3][:, a] * np.conj(right), windows["S3"][j2, j3]
+                    )
+                for j1, j2, j3 in sets["S4"]:
+                    left = v[j1, j3][:, a]  # (Nb, *L(l1), *L(l3), *spatial)
+                    right = v[j2, j3][:, b]  # (Nb, *L(l2), *L(l3), *spatial)
+                    left = left.reshape(nb, *L, *ones, *left.shape[1 + n_blocks :])
+                    right = right.reshape(nb, *ones, *right.shape[1:])
+                    s4[_at(a, b, *j1, *j2, *j3)] = spec_masked_mean_tensor_prod(
+                        left * np.conj(right), windows["S4"][j1, j2, j3]
+                    )
+    return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
+
+
 # ---------------------------------------------------------------------- normalisation
 
 
@@ -570,6 +1057,7 @@ def spec_apply_tensor_prod(
     J: Any = None,  # noqa: N803
     L: Any = None,  # noqa: N803
     *,
+    mask: Any = None,
     lowpass: str | None = "ST",
     norm: str = "self",
     ref: Statistics | None = None,
@@ -597,6 +1085,14 @@ def spec_apply_tensor_prod(
     ``"J"``, ``"L"`` and ``"lowpass"`` flags of the blocks and, with ``standardize``,
     ``"mean_pre_std"`` and ``"std_pre_std"``. ``norm`` is ``"self"`` by default and ``standardize``
     is True by default (M-DEF-TENSORPROD, OP-120).
+
+    With missing data, ``mask`` or the NaN of a single map (``spec_read_mask_tensor_prod``), the
+    statistics are those of M-MASK-TENSORPROD (also implemented): the missing samples are set to 0
+    before anything else, x ← (1 - m⁽⁰⁾) x (OP-27); steps 2 and 3 are taken over Ω_0 minus m⁽⁰⁾,
+    population normalisation; step 4 is ``spec_scattering_masked_tensor_prod``; steps 5 and 6 are
+    unchanged, a coefficient with an empty window being NaN and left out of the vector (M-MEAN,
+    OP-3). A mask with no missing pixel goes through this path. Without missing data every step
+    is the path without mask, line for line.
     """
     if norm not in ("self", "ref", "none"):
         raise ValueError(f'norm={norm!r}: pass "self", "ref" or "none" (M-NORM).')
@@ -606,18 +1102,39 @@ def spec_apply_tensor_prod(
         raise ValueError('norm="ref" needs a reference (M-NORM).')
     common._check_normalization(cross_matrix, norm)
 
-    x, n_scales, n_orient, periodic = spec_data_tensor_prod(array, blocks, pbc, J, L)  # 1
+    x, n_scales, n_orient, periodic = spec_data_tensor_prod(  # 1
+        array, blocks, pbc, J, L, mask=mask
+    )
+    invalid = spec_read_mask_tensor_prod(x, blocks, mask)
     flags = spec_lowpass_tensor_prod(blocks, x.shape[2:], n_scales, lowpass)
     out: Statistics = {"J": n_scales, "L": n_orient, "lowpass": flags}
-    # Every pixel of every block, as one axis, for the means of M-MOM and M-STD.
-    flat = x.reshape(*x.shape[:2], -1)
-    if standardize:  # 2
-        flat, out["mean_pre_std"], out["std_pre_std"] = common.spec_standardize(flat, 1)
-        x = flat.reshape(x.shape)
-    out["mean"], out["var"] = common.spec_moments(flat, 1)  # 3
-    out.update(  # 4
-        spec_scattering_tensor_prod(x, blocks, n_scales, n_orient, periodic, flags, cross_matrix)
-    )
+    if invalid is None:
+        # Every pixel of every block, as one axis, for the means of M-MOM and M-STD.
+        flat = x.reshape(*x.shape[:2], -1)
+        if standardize:  # 2
+            flat, out["mean_pre_std"], out["std_pre_std"] = common.spec_standardize(flat, 1)
+            x = flat.reshape(x.shape)
+        out["mean"], out["var"] = common.spec_moments(flat, 1)  # 3
+        out.update(  # 4
+            spec_scattering_tensor_prod(
+                x, blocks, n_scales, n_orient, periodic, flags, cross_matrix
+            )
+        )
+    else:  # M-MASK-TENSORPROD
+        # x ← (1 - m⁽⁰⁾) x before anything else (OP-27), with where: a NaN read as the mask is 0.
+        x = np.where(invalid, 0.0, x)
+        flat, flat_invalid = x.reshape(*x.shape[:2], -1), invalid.reshape(-1)
+        if standardize:  # 2, over Ω_0 minus m⁽⁰⁾
+            flat, out["mean_pre_std"], out["std_pre_std"] = common.spec_standardize(
+                flat, 1, flat_invalid
+            )
+            x = flat.reshape(x.shape)
+        out["mean"], out["var"] = common.spec_moments(flat, 1, flat_invalid)  # 3
+        out.update(  # 4
+            spec_scattering_masked_tensor_prod(
+                x, invalid, blocks, n_scales, n_orient, periodic, flags, cross_matrix
+            )
+        )
     out["reference"] = None
     if norm != "none":  # 5
         # ref is None exactly with norm="self", checked above (M-NORM).
