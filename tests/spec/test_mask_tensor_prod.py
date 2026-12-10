@@ -728,6 +728,64 @@ def test_exchanging_the_blocks_of_a_separable_mask_changes_no_value(
         _close(first[family], exchanged[family])
 
 
+# ---------------------------------------------------------------------- the two paths of the masks
+
+PATHS = [
+    # Two 1D blocks, the first without a low-pass filter (12 is not divisible by 2^3): mixed
+    # scales along block 1 only.
+    pytest.param([1, 1], (12, 16), [3, 1], (False, True), id="1d-1d-no-lowpass-in-0"),
+    # 1D first, then 2D: block order other than check B's, periodic in time only.
+    pytest.param([1, 2], (8, 16, 16), [1, 2], (True, False), id="1d-2d"),
+    # Check B's geometry, every block non-periodic.
+    pytest.param([2, 1], (16, 16, 8), [2, 2], (False, False), id="2d-1d"),
+    # Three blocks, every block with its low-pass filter.
+    pytest.param([1, 1, 1], (16, 16, 16), [1, 1, 1], (True, False, True), id="1d-1d-1d"),
+]
+
+
+@pytest.mark.parametrize(("blocks", "shape", "J", "pbc"), PATHS)
+def test_the_data_path_carries_the_masks_of_the_masks_function(
+    blocks: list[int],
+    shape: tuple[int, ...],
+    J: list[int],  # noqa: N803
+    pbc: tuple[bool, ...],
+) -> None:
+    """The oracle computes the layer masks twice: along the data, in
+    ``spec_first_layer_masked_tensor_prod`` and ``spec_second_layer_masked_tensor_prod``, which
+    the statistics use, and in ``spec_masks_tensor_prod``, which the engine's pull requests
+    compare with. For every scale j of J_all, m₁(j) of the first equals ``["layer1"][j]``, and for
+    every pair (j₂, j₃) of S3, m₂(j₂, j₃) of the second, from |W_{j₂} x| and m₁(j₂), equals
+    ``["layer2"][j2, j3]``, exactly. The mask is three samples scattered over the product grid,
+    so that it varies along every block; the cases reach a block without low-pass filter, mixed
+    scales, the low-pass scale of every block, another block order, periodic and not, and three
+    blocks."""
+    rng = np.random.default_rng(21)
+    mask = np.zeros(shape, dtype=bool)
+    mask.flat[rng.choice(mask.size, size=3, replace=False)] = True
+    x = rng.standard_normal((1, 1, *shape))
+    lowpass = spec.spec_lowpass_tensor_prod(blocks, shape, J, "ST")
+    sets = spec.spec_index_sets_tensor_prod(J, lowpass)
+    L = [spec.ORIENTATIONS[n] for n in blocks]  # noqa: N806
+    masks = spec.spec_masks_tensor_prod(mask, blocks, list(pbc), J)
+    assert mask.any()
+    assert set(masks["layer1"]) == set(sets["all"])
+    assert set(masks["layer2"]) == set(sets["S3"])
+    first = {}
+    for j in sets["all"]:
+        w, m1 = spec.spec_first_layer_masked_tensor_prod(x, mask, blocks, j, J, L, list(pbc))
+        np.testing.assert_array_equal(m1, masks["layer1"][j], f"layer 1, j = {j}")
+        first[j] = (w, m1)
+    for j2, j3 in sets["S3"]:
+        w2, m1 = first[j2]
+        _, m2 = spec.spec_second_layer_masked_tensor_prod(
+            np.abs(w2), m1, blocks, j2, j3, L, list(pbc)
+        )
+        np.testing.assert_array_equal(m2, masks["layer2"][j2, j3], f"layer 2, {(j2, j3)}")
+    # Not trivial: some mask of each layer is partly invalid.
+    assert any(0 < m.mean() < 1 for m in masks["layer1"].values())
+    assert any(0 < m.mean() < 1 for m in masks["layer2"].values())
+
+
 # ---------------------------------------------------------------------- data, path without mask
 
 DATA_SHAPE = (8, 8, 8)
