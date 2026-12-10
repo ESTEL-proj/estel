@@ -192,6 +192,12 @@ def test_oracle_ahead_of_its_engine_passes(tmp_path: Path) -> None:
             "cites M-NOSUCH, which docs/maths.md does not define, nor docs/maths_step2.md",
             id="ahead-cites-neither-file",
         ),
+        pytest.param(
+            {"docs/maths.md": AHEAD["docs/maths.md"] + "Uses M-NOSUCH.\n"},
+            "docs/maths.md cites M-NOSUCH, which no heading defines, in docs/maths.md or in "
+            "docs/maths_step2.md",
+            id="maths-cites-neither-file",
+        ),
     ],
 )
 def test_oracle_ahead_of_its_engine_fails(
@@ -201,6 +207,26 @@ def test_oracle_ahead_of_its_engine_fails(
     code, err = check(tmp_path)
     assert code == 1
     assert message in err
+
+
+def test_maths_cites_an_id_of_step2_passes(tmp_path: Path) -> None:
+    """An entry of docs/maths.md may cite an ID that only docs/maths_step2.md defines yet, here
+    M-WIN, cited by no oracle function (issue #359)."""
+    write(tmp_path, {**AHEAD, "docs/maths.md": AHEAD["docs/maths.md"] + "Uses M-WIN.\n"})
+    code, err = check(tmp_path)
+    assert code == 0, err
+
+
+def test_id_defined_in_both_files_is_one_of_maths(tmp_path: Path) -> None:
+    """An ID defined by a heading of both files is one of docs/maths.md: it needs its oracle
+    function and its test, as before issue #359."""
+    maths = AHEAD["docs/maths.md"] + "## 2. 1D\n#### M-WIN\n"
+    write(tmp_path, {**AHEAD, "docs/maths.md": maths})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert "M-WIN has no oracle function" in err
+    assert "M-WIN has no test" in err
+    assert "defined by 2 headings" not in err
 
 
 def test_listed_ids_need_no_oracle_and_no_test(
