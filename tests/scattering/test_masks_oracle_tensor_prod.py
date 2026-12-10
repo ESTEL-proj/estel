@@ -288,12 +288,15 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
     table of M-MASK-TENSORPROD ("Windows"): mean and var over m⁽⁰⁾; S1 and S2 over m₁(j) with the
     border of j; the centring of the scale with the low-pass filter in every block over m⁽ᴶ⁾;
     S3 over m₂(j₂, j₃) or m₁(j₃) and S4 over m₂(j₁, j₃) or m₂(j₂, j₃), with the larger border
-    per block. Each denominator is the number of pixels of its window; no window is empty."""
+    per block. Each factor of the Gram windows equals its own window too: the band map over
+    the window of S1 at j₃, each arm over its layer-2 mask with its border. Each denominator is
+    the number of pixels of its window; no window is empty."""
     case = CASES[name]
     operator, _ = _operator(case)
     plan = _plan(operator)
     loop, wavelets = plan.loop, plan.wavelets
-    windows = _oracle_masks(case)["windows"]
+    oracle = _oracle_masks(case)
+    windows = oracle["windows"]
     blocks, m = case.blocks, case.masked
 
     def ones(a: int, level: int) -> NDArray[np.float64]:
@@ -339,6 +342,20 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
             crop = second.band_crops[a]
             return ones(a, second.level[a]) if crop is None else crop
 
+        # Each factor of the Gram windows on its own: the band map W_{j3} x over the window of
+        # S1 at j3, m₁(j₃) with the border of j₃; each arm over m₂(j₂, j₃) with its own border.
+        # For these masks m₁(j₃) lies inside m₂(j₂, j₃), so the windows of S3 alone would not see
+        # a band without its mask.
+        band_window = _outer([band(a) for a in range(len(blocks))], blocks)
+        np.testing.assert_array_equal(band_window, windows["S1"][j3], f"band of {j3}")
+        for j2 in heads:
+            arm_window = spec.spec_window_tensor_prod(
+                oracle["layer2"][j2, j3],
+                blocks,
+                spec.spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, case.pbc),
+            )
+            found = _outer([arm(a, j2) for a in range(len(blocks))], blocks)
+            np.testing.assert_array_equal(found, arm_window, f"arm {j2} of {j3}")
         for i, j2 in enumerate(heads):
             s3_keys.add((j2, j3))
             found = _outer([arm(a, j2) * band(a) for a in range(len(blocks))], blocks)

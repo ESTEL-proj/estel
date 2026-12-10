@@ -5,12 +5,10 @@ M-DOWN-MASK, M-MEAN, M-LP, OP-27), as a land mask shared by every time step and 
 (a) a mask with no missing pixel is kept, with a warning, and gives the statistics of the
 unmasked data to rounding; (b) with a mask every statistic is finite, a shift of the field
 leaves every statistic but the raw moments unchanged (M-MOM: ``var`` is the second moment, not
-centred, OP-11), and the gradient is finite and zero at the missing pixels; (c) an independent
-check of the means: the tensor-product wavelet operator reassembled in NumPy from the
-single-domain 2D masked operator and the 1D operator, level by level, the low-pass steps written
-from M-DOWN and M-DOWN-MASK, and every mean recomputed as a weighted mean over the valid pixels
-of its window; the blocks exchanged; then the forms of the mask, the errors and the file round
-trip.
+centred, OP-11), and the gradient is finite and zero at the missing pixels; (c) the blocks
+exchanged; then the forms of the mask, the errors and the file round trip. The masks, the
+windows and the values against the oracle of M-MASK-TENSORPROD are in
+``test_masks_oracle_tensor_prod.py``.
 
 The open 2D block of 32 x 32 with J = 2 is the smallest that leaves a valid pixel to every
 second-layer mean with a hole: two 5-tap supports and a border of 4 on a 16 x 16 level (OP-13)
@@ -30,14 +28,10 @@ from numpy.typing import NDArray
 
 import estel
 from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, _config
-from estel._config import default_device
 from estel.backend import _registry
-from estel.backend._protocol import Backend, DType
-from estel.data._cartesian import DataCartesian
-from estel.data._masks import downsample_step_cartesian
+from estel.backend._protocol import Backend
 from estel.scattering._plan import STPlanTensorProd
 from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
-from estel.wavelets._operator import WaveletOperatorSingleDomain, border_width_cartesian
 from tests._tolerances import ROUNDING
 
 pytestmark = [
@@ -188,180 +182,13 @@ def test_gradient_is_finite_and_zero_at_the_missing_pixels(backend: Backend) -> 
     assert np.abs(found[0, 0][~mask]).max() > 0.0
 
 
-# ---------------------------------------------------------------------- (c) the means, in NumPy
-
-
-def _as_backend(backend: Backend, a: NDArray[Any]) -> Any:
-    dtype: DType = "complex128" if np.iscomplexobj(a) else "float64"
-    return backend.asarray(np.ascontiguousarray(a), dtype, default_device())
-
-
-def _along_2d(backend: Backend, fn: Callable[[Any], Any], a: NDArray[Any]) -> NDArray[Any]:
-    """``fn``, a function of the 2D wavelet operator on ``(1, C, m, m)``, applied along the
-    2D block of ``a``, ``(*lead, m, m, t)``: the time axis and the leading axes form the
-    channels. The result is ``(*extra, *lead, m', m', t)``, ``extra`` the axes ``fn`` adds."""
-    *lead, m, _, t = a.shape
-    x = np.moveaxis(a, -1, 0).reshape(1, -1, m, m)
-    y = np.asarray(backend.to_numpy(fn(_as_backend(backend, x))))
-    extra = tuple(y.shape[1:-3])
-    y = y.reshape(*extra, t, *lead, y.shape[-2], y.shape[-1])
-    return np.moveaxis(y, len(extra), -1)
-
-
-def _along_1d(backend: Backend, fn: Callable[[Any], Any], a: NDArray[Any]) -> NDArray[Any]:
-    """``fn``, a function of the 1D wavelet operator on ``(1, C, t)``, applied along the time
-    block of ``a``, ``(*lead, m, m, t)``: the result is ``(*extra, *lead, m, m, t')``."""
-    *lead, m, _, t = a.shape
-    y = np.asarray(backend.to_numpy(fn(_as_backend(backend, a.reshape(1, -1, t)))))
-    extra = tuple(y.shape[1:-2])
-    return y.reshape(*extra, *lead, m, m, y.shape[-1])
-
-
-def _down(a: NDArray[Any], s: NDArray[np.float64], n_axes: int) -> NDArray[Any]:
-    """M-DOWN (plain) on the last ``n_axes`` spatial axes of ``a``, map by map."""
-    lead = a.shape[: a.ndim - n_axes]
-    flat = a.reshape(-1, *a.shape[a.ndim - n_axes :])
-    out = np.stack([downsample_step_cartesian(sl, s, False) for sl in flat])
-    return out.reshape(*lead, *out.shape[1:])
-
-
-def _crop(
-    geometry: type[DataCartesian], shape: tuple[int, ...], level: int, border: int
-) -> NDArray[np.float64]:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
-        return geometry._crop_weights_along(shape, level, border, owner="test")
-
-
-def _mean(values: NDArray[Any], w2d: NDArray[np.float64], w1d: NDArray[np.float64]) -> Any:
-    """The weighted mean over the last three axes, the 2D window times the 1D window."""
-    window = w2d[:, :, None] * w1d[None, None, :]
-    return (values * window).sum(axis=(-3, -2, -1)) / window.sum()
+# ---------------------------------------------------------------------- (c) the blocks exchanged
 
 
 def _close(found: Any, expected: Any, what: str) -> None:
     rtol, atol = ROUNDING["float64"]
     scale = float(np.abs(expected).max()) or 1.0
     np.testing.assert_allclose(found, expected, rtol=rtol, atol=atol * scale, err_msg=what)
-
-
-def test_means_equal_a_numpy_reassembly_of_the_single_domain_operators(backend: Backend) -> None:
-    """The first layer (mean, var, every S1 and S2, the low-pass scales and the centred scale
-    included) and one S3 and one S4 scale of a masked 2D+1D product, 32 x 32 x 8, J = (2, 1),
-    L = (4, 2), open in both blocks, with a hole: recomputed in NumPy from the single-domain 2D
-    masked operator (``Data2D``, M-MASK, M-DOWN-MASK) and the 1D operator applied block after
-    block (M-W1-TENSORPROD, M-S-TENSORPROD), the low-pass steps written from M-DOWN and
-    M-DOWN-MASK, each mean a weighted mean over the valid pixels of its window: the 2D validity
-    of its level times the border crops of both blocks (M-MEAN, M-BORDER-TENSORPROD), the union
-    of the masks for a covariance."""
-    mask = _hole()
-    field = _field((1, N, N, T))  # one channel, no batch axis in the NumPy arrays
-    data = _data(np.where(mask[None, ..., None], np.nan, field), None)
-    stats = _operator(data).apply(data, norm="none")
-    k = 5
-    two_d = WaveletOperatorSingleDomain(Data2D(np.zeros((N, N)), mask=mask, pbc=False), 2, 4)
-    one_d = WaveletOperatorSingleDomain(Data1D(np.zeros(T), pbc=False), 1, 2)
-    plan2 = two_d.plan
-    s2, s1 = smoothing_kernel_cartesian(2), smoothing_kernel_cartesian(1)
-
-    def invalid(history: tuple[int, ...], level: int) -> NDArray[np.bool_]:
-        return np.asarray(plan2.invalid(history, level), dtype=bool)
-
-    def valid2(history: tuple[int, ...], level: int) -> NDArray[np.float64]:
-        return (~invalid(history, level)).astype(np.float64)
-
-    def crop2(history: tuple[int, ...], level: int) -> NDArray[np.float64]:
-        return _crop(Data2D, (N, N), level, border_width_cartesian(history, level, k, False))
-
-    def crop1(history: tuple[int, ...], level: int) -> NDArray[np.float64]:
-        return _crop(Data1D, (T,), level, border_width_cartesian(history, level, k, False))
-
-    # The field, 0 at the missing pixels (OP-27), at the levels 0, 1 and 2 (the low-pass level)
-    # of the 2D block: two normalised steps (M-DOWN-MASK), the last written here from the
-    # thresholded fraction of invalid input, with the threshold 0.33 of 2D data.
-    x0 = np.where(mask[None, ..., None], 0.0, field)
-    x1 = _along_2d(backend, lambda a: two_d.downsample(a, 0, ()), x0)
-    invalid1 = invalid((), 1)
-    fraction = downsample_step_cartesian(invalid1.astype(np.float64), s2, False)
-    invalid2 = fraction > 0.33
-    reweight2 = np.where(invalid2, 0.0, 1.0 / (1.0 - np.where(invalid2, 0.0, fraction)))
-    x2 = _down(np.moveaxis(x1 * ~invalid1[None, ..., None], -1, -3), s2, 2)  # (1, t, 8, 8)
-    x2 = np.moveaxis(x2, -3, -1) * reweight2[None, ..., None]  # (1, 8, 8, t)
-    levels = {0: x0, 1: x1}
-
-    # mean and var: every valid pixel, no border (M-MOM, M-MEAN).
-    ones_t, sea = np.ones(T), (~mask).astype(np.float64)
-    _close(_numpy(stats.full_grid("mean"))[0, 0], _mean(x0, sea, ones_t), "mean")
-    _close(_numpy(stats.full_grid("var"))[0, 0], _mean(x0 * x0, sea, ones_t), "var")
-
-    # The first layer: every scale (j0, j1), the low-pass scales (2, ·) and (·, 1) included.
-    s1_grid, s2_grid = _numpy(stats.full_grid("S1")), _numpy(stats.full_grid("S2"))
-    w0: NDArray[Any]
-    for j0 in (0, 1, 2):
-        if j0 < 2:
-            # (L0, 1, m, m, t)
-            w0 = _along_2d(backend, lambda a, j=j0: two_d.apply(a, j), levels[j0])  # type: ignore[misc]
-            w2d = valid2((j0,), j0) * crop2((j0,), j0)
-        else:
-            w0 = x2[None]  # one orientation, the field at the low-pass level (M-LP)
-            w2d = (~invalid2).astype(np.float64)
-        for j1 in (0, 1):
-            if j1 < 1:
-                w = _along_1d(backend, lambda a: one_d.apply(a, 0), w0)  # (L1, L0', 1, m, m, t)
-                w1d = crop1((0,), 0)
-            else:
-                w = _down(w0, s1, 1)[None]  # (1, L0', 1, m, m, t / 2), plain M-DOWN in time
-                w1d = np.ones(T // 2)
-            if j0 == 2 and j1 == 1:  # the centred scale, X - <X> over its valid pixels (OP-42)
-                w = w - _mean(w, w2d, w1d)[..., None, None, None]
-            n_l1, n_l0 = w.shape[0], w.shape[1]
-            s1_found = _mean(np.abs(w), w2d, w1d)[:, :, 0].T  # (l0, l1)
-            s2_found = _mean(np.abs(w) ** 2, w2d, w1d)[:, :, 0].T
-            _close(s1_grid[0, 0, 0, j0, j1, :n_l0, :n_l1], s1_found, f"S1 {(j0, j1)}")
-            _close(s2_grid[0, 0, 0, j0, j1, :n_l0, :n_l1], s2_found, f"S2 {(j0, j1)}")
-            if j1 == 0 and j0 == 1:
-                band = w  # W_{(1, 0)} x, (L1, L0, 1, 16, 16, t): the band map of j3 = (1, 0)
-            if j1 == 0 and j0 == 0:
-                u = np.abs(w)  # U_{(0, 0)} x at level (0, 0)
-
-    # The second layer at j3 = (1, 0), j2 = j1 = (0, 0): U_{(0, 0)} brought along the 2D block
-    # with the maps of first-layer data convolved at scale 0 (M-DOWN-MASK), then filtered block
-    # after block at j3; the window of a covariance is the larger border and the union of the
-    # masks of its two arguments, block by block (M-MASK, M-BORDER-TENSORPROD).
-    brought = _along_2d(backend, lambda a: two_d.downsample(a, 0, (0,)), u)
-    v = _along_2d(backend, lambda a: two_d.apply(a, 1), brought)  # (L3_0, L1, L0, 1, 16, 16, t)
-    v = _along_1d(backend, lambda a: one_d.apply(a, 0), v)  # (L3_1, L3_0, l2_1, l2_0, 1, m, m, t)
-    arm2, band2 = valid2((0, 1), 1), valid2((1,), 1)
-    w2d_s3 = np.minimum(arm2, band2) * _crop(
-        Data2D,
-        (N, N),
-        1,
-        max(border_width_cartesian((0, 1), 1, k, False), border_width_cartesian((1,), 1, k, False)),
-    )
-    w1d_s3 = _crop(
-        Data1D,
-        (T,),
-        0,
-        max(border_width_cartesian((0, 0), 0, k, False), border_width_cartesian((0,), 0, k, False)),
-    )
-    s3_found = np.empty((4, 2, 4, 2), dtype=np.complex128)  # (l2_0, l2_1, l3_0, l3_1)
-    for l3_1 in range(2):
-        for l3_0 in range(4):
-            product = v[l3_1, l3_0, :, :, 0] * np.conj(band[l3_1, l3_0, 0])[None, None]
-            s3_found[:, :, l3_0, l3_1] = _mean(product, w2d_s3, w1d_s3).T
-    _close(_numpy(stats.full_grid("S3"))[0, 0, 0, 0, 0, 1, 0], s3_found, "S3")
-
-    w2d_s4 = arm2 * _crop(Data2D, (N, N), 1, border_width_cartesian((0, 1), 1, k, False))
-    w1d_s4 = _crop(Data1D, (T,), 0, border_width_cartesian((0, 0), 0, k, False))
-    s4_found = np.empty((4, 2, 4, 2, 4, 2), dtype=np.complex128)  # (l1, l2, l3), each (l_0, l_1)
-    for l3_1 in range(2):
-        for l3_0 in range(4):
-            arms = v[l3_1, l3_0, :, :, 0]  # (l_1, l_0, m, m, t)
-            for l1_1 in range(2):
-                for l1_0 in range(4):
-                    product = arms[l1_1, l1_0][None, None] * np.conj(arms)
-                    s4_found[l1_0, l1_1, :, :, l3_0, l3_1] = _mean(product, w2d_s4, w1d_s4).T
-    _close(_numpy(stats.full_grid("S4"))[0, 0, 0, 0, 0, 0, 0, 1, 0], s4_found, "S4")
 
 
 def test_the_blocks_exchanged_give_the_same_statistics() -> None:
