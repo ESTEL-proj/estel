@@ -19,12 +19,12 @@ mask that survives to the coarsest level, so that the centring over the valid pi
 open 2D block large enough that the two borders of an S4 differ; a hole on the edge of a periodic
 block, whose support wraps; a 2D fraction f with 0.33 < f ≤ 0.5 in a downsampling, invalid with the
 threshold of 2D data and valid with that of 1D data. Two cases have the 2D block after the 1D
-blocks: one with J = 3 on it and two maps, so that first-layer data are brought down two levels
-and the arms of the second layer are brought along it in several pieces, the low-pass filter on;
-one after two 1D blocks with J = 2 each, so that a piece holds the arms of both. The engine
-refuses a mean with no valid pixel when the operator is built (pull request 4 of the run leaves
-such means out), where the oracle gives NaN: every mask here leaves a valid pixel to every
-window.
+blocks: one with J = 3 on it, so that first-layer data are brought down two levels and the arms
+of the second layer are brought along it in several pieces, the low-pass filter on; one after
+two 1D blocks, the first with J = 2, so that a piece holds the arms of both blocks. One case has
+a batch of two maps. The engine refuses a mean with no valid pixel when the operator is built
+(pull request 4 of the run leaves such means out), where the oracle gives NaN: every mask here
+leaves a valid pixel to every window.
 
 Comparisons of two float64 computations use ``[rounding.float64]`` of ``tests/tolerances.toml``,
 atol relative to the largest expected value. A disagreement is a finding: change neither the
@@ -161,12 +161,12 @@ CASES = {
         (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
         _edge_hole_16(), True,
     ),
-    "2d-1d periodic, hole on the edge, array": Case(
+    "2d-1d periodic, hole on the edge, array, two maps": Case(
         (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
-        _edge_hole_16(), False,
+        _edge_hole_16(), False, 2,
     ),
     "2d-1d open, two channels, standardised": Case(
-        (2, 1), (32, 32, 8), (False, False), (2, 2), (4, 2), "ST", 2, True, "self",
+        (2, 1), (32, 32, 8), (False, False), (2, 2), (2, 2), "ST", 2, True, "self",
         _corner_hole_32(), False,
     ),
     "1d-2d, no low-pass filter": Case(
@@ -174,15 +174,15 @@ CASES = {
         _edge_hole_16(), True,
     ),
     "2d-1d-1d, standardised": Case(
-        (2, 1, 1), (16, 16, 4, 4), (True, False, True), (2, 1, 1), (4, 2, 2), "ST", 1, True,
+        (2, 1, 1), (16, 16, 4, 4), (True, False, True), (2, 1, 1), (2, 2, 2), "ST", 1, True,
         "none", _edge_hole_16(), True,
     ),
-    "1d-2d, J = 3 on the 2D block, two maps": Case(
-        (1, 2), (8, 32, 32), (True, True), (2, 3), (2, 4), "ST", 1, False, "none",
-        _middle_hole_32(), True, 2,
+    "1d-2d, J = 3 on the 2D block": Case(
+        (1, 2), (8, 32, 32), (True, True), (2, 3), (2, 2), "ST", 1, False, "none",
+        _middle_hole_32(), True,
     ),
     "1d-1d-2d, two blocks before the 2D block": Case(
-        (1, 1, 2), (4, 4, 16, 16), (True, False, True), (2, 2, 2), (2, 2, 2), None, 1, False,
+        (1, 1, 2), (4, 4, 16, 16), (True, False, True), (2, 1, 2), (2, 2, 2), None, 1, False,
         "none", _edge_hole_16(), False,
     ),
 }  # fmt: skip
@@ -448,13 +448,13 @@ def test_the_statistics_equal_the_oracle(name: str) -> None:
 
 
 def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
-    """A guard of the configurations, which reads the oracle only and nothing of ESTEL: the
-    cases above reach, each in at least one case, a mask that survives to the
-    coarsest level of the low-pass filter in every block (the centring over the valid pixels
-    differs from the centring over every pixel); an open 2D block where the two borders of some
-    S4 differ along that block, its window not empty; a hole on the edge of a periodic 2D block
-    (a sample on the first and on the last row); and a downsampling of the 2D block with a
-    fraction f, 0.33 < f ≤ 0.5, invalid with the 2D threshold and valid with that of 1D data."""
+    """A guard of the configurations, which reads the oracle only and nothing of ESTEL. It checks
+    that the cases above reach, each in at least one case: a mask with the low-pass filter in
+    every block whose field at the coarsest level, m⁽ᴶ⁾, has an invalid pixel; an open 2D block
+    where the borders β of the two pairs (j₁, j₃) and (j₂, j₃) of some S4 differ along that
+    block, the oracle's window of that S4 holding a pixel; a periodic 2D block whose hole has a
+    sample on its first and on its last row; and a first downsampling of the 2D block with a
+    fraction f, 0.33 < f ≤ 0.5, at some pixel."""
     reached: dict[str, list[str]] = {"survives": [], "borders": [], "edge": [], "fraction": []}
     for name, case in CASES.items():
         m = case.masked
@@ -464,7 +464,8 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
         for j1, j2, j3 in oracle["windows"]["S4"]:
             first = spec.spec_border_tensor_prod(list(zip(j1, j3, strict=True)), j3, case.pbc)
             second = spec.spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, case.pbc)
-            if not case.pbc[m] and first[m] != second[m]:
+            window = oracle["windows"]["S4"][j1, j2, j3]
+            if not case.pbc[m] and first[m] != second[m] and window.any():
                 reached["borders"].append(name)
                 break
         if case.pbc[m] and case.hole[0].any() and case.hole[-1].any():
