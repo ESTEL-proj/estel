@@ -620,7 +620,8 @@ ONE_BLOCK = [
 
 def _one_block_mask(shape: tuple[int, ...]) -> Bool:
     """In 2D, a 2 x 2 hole, one pixel, and a hole of 2 rows by 3 columns on the taps (2, 3) x
-    (0, 1, 2) of the output (5, 2) of a downsampling: f = 0.9848 x 0.5 = 0.4924, invalid with
+    (0, 1, 2) of the output (5, 2) of a downsampling: 0.9848 x 0.5 = 0.4924 for the hole, and
+    f = 0.4897 with the pixel (12, 2) on a negative tap of the same output; invalid with
     τ = 0.33 and valid with 0.5, so the 2D threshold is seen (E6 of the adversarial review). In
     1D, a run of three samples, alone so that the larger of the two borders of S4 changes its
     values without a mask (E2)."""
