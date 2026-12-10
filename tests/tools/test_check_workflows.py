@@ -172,9 +172,7 @@ def test_planted_violation_fails(tmp_path: Path, workflow: str, message: str) ->
             id="make-check",
         ),
         *(
-            pytest.param(
-                "make check", f"tools/{tool}", f"tools/{tool}", "tools/other.py", id=tool
-            )
+            pytest.param("make check", f"tools/{tool}", f"tools/{tool}", "tools/other.py", id=tool)
             for tool in (
                 "version_impact.py",
                 "check_test_changes.py",

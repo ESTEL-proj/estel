@@ -47,9 +47,7 @@ def commit(root: Path, files: dict[str, str]) -> None:
     git(root, "commit", "-q", "-m", "change")
 
 
-def check(
-    root: Path, *args: str, author: str | None = None
-) -> subprocess.CompletedProcess[str]:
+def check(root: Path, *args: str, author: str | None = None) -> subprocess.CompletedProcess[str]:
     env = {
         key: value
         for key, value in os.environ.items()
@@ -57,7 +55,9 @@ def check(
     }
     if author is not None:
         env["PR_AUTHOR"] = author
-    return run_tool("check_protected_paths.py", "--root", str(root), "--base", "main", *args, env=env)
+    return run_tool(
+        "check_protected_paths.py", "--root", str(root), "--base", "main", *args, env=env
+    )
 
 
 def describe(root: Path, body: str, author: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -67,7 +67,10 @@ def describe(root: Path, body: str, author: str | None = None) -> subprocess.Com
 
 
 def section(text: str) -> str:
-    return f"## What it does\n\nThings.\n\n## Protected paths\n\n<!-- guidance -->\n{text}\n\n## make check\n\nOK\n"
+    return (
+        "## What it does\n\nThings.\n\n## Protected paths\n\n<!-- guidance -->\n"
+        f"{text}\n\n## make check\n\nOK\n"
+    )
 
 
 def test_print_lists_the_entries_and_their_files(repo: Path) -> None:
@@ -188,7 +191,9 @@ def test_a_renamed_file_counts_under_its_old_name(repo: Path) -> None:
     [
         pytest.param("", 1, "a maintainer reads these changes and sets the label", id="no-label"),
         pytest.param("full-ci", 1, "sets the label `protected-ok`", id="another-label"),
-        pytest.param("full-ci,protected-ok", 0, "note: the label `protected-ok` is set", id="label"),
+        pytest.param(
+            "full-ci,protected-ok", 0, "note: the label `protected-ok` is set", id="label"
+        ),
     ],
 )
 def test_the_label_switches_the_failure_to_a_note(

@@ -167,7 +167,7 @@ def description_problems(body: str, patterns: list[str], found: dict[str, list[s
     """What the section "Protected paths" of ``body`` lacks or has too many."""
     how = (
         f'Under the heading "## {SECTION}", write each entry the pull request touches, as '
-        f"`{COMMAND}` prints them, or \"{NONE}\" when it touches none. Edit the description: the "
+        f'`{COMMAND}` prints them, or "{NONE}" when it touches none. Edit the description: the '
         "check runs again on the edit, without a new push."
     )
     words = section_words(body)
@@ -181,7 +181,7 @@ def description_problems(body: str, patterns: list[str], found: dict[str, list[s
     for pattern, files in found.items():
         if not named(pattern, words):
             errors.append(
-                f"The section \"{SECTION}\" does not name the entry `{pattern}`, which the pull "
+                f'The section "{SECTION}" does not name the entry `{pattern}`, which the pull '
                 f"request touches ({', '.join(files)}). Add `{pattern}` to it. {how}"
             )
     for pattern in patterns:
@@ -193,7 +193,7 @@ def description_problems(body: str, patterns: list[str], found: dict[str, list[s
     if found and says_none:
         errors.append(
             f'The section "{SECTION}" says "{NONE}", but the pull request touches '
-            f"{', '.join(f'`{p}`' for p in found)}. Replace \"{NONE}\" with these entries. {how}"
+            f'{", ".join(f"`{p}`" for p in found)}. Replace "{NONE}" with these entries. {how}'
         )
     if not found and not says_none:
         errors.append(

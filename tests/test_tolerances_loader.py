@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import tomllib
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -42,13 +43,13 @@ def _cases() -> list[Any]:
                 cases.append(
                     (
                         f"reference.{dtype}.{device}.{family}",
-                        lambda d=dtype, v=device, f=family: reference_tolerance(d, v, f),
+                        partial(reference_tolerance, dtype, device, family),
                         expected,
                     )
                 )
     for name, loaded in (("rounding", ROUNDING), ("backends", BACKENDS)):
         for dtype, row in TABLE[name].items():
-            cases.append((f"{name}.{dtype}", lambda t=loaded, d=dtype: t[d], _pair(row)))
+            cases.append((f"{name}.{dtype}", partial(loaded.__getitem__, dtype), _pair(row)))
     row = TABLE["differentiation"]["float64"]
     cases.append(("differentiation.float64", differentiation_tolerance, _pair(row)))
     for case, sub in row.items():
@@ -56,7 +57,7 @@ def _cases() -> list[Any]:
             cases.append(
                 (
                     f"differentiation.float64.{case}",
-                    lambda c=case: differentiation_tolerance(c),
+                    partial(differentiation_tolerance, case),
                     _pair(sub),
                 )
             )
