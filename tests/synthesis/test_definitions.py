@@ -104,7 +104,7 @@ def _weighted(stats: Any, mean_field: bool) -> dict[str, np.ndarray]:
 
 @pytest.mark.maths("M-SYN-LOSS")
 @pytest.mark.parametrize(("mean_field", "n_batch"), [(True, 2), (False, 3)])
-def test_loss_from_statistics_is_divided_by_the_target_nb(
+def test_loss_from_statistics_and_its_division_by_the_target_nb(
     backend: Backend, monkeypatch: pytest.MonkeyPatch, mean_field: bool, n_batch: int
 ) -> None:
     """The loss a synthesis from statistics hands to L-BFGS, at its start, is the formula of
@@ -113,7 +113,9 @@ def test_loss_from_statistics_is_divided_by_the_target_nb(
     Φ(u) computed with ``norm="ref"`` and the target's reference, without standardisation. With
     ``mean_field=True`` and 2 running fields, each family averaged over the batch and the sum
     divided by 3: dividing by ``n_batch`` or not at all would give 1.5 or 3 times the value. With
-    ``mean_field=False`` and 3 running fields, the sum also runs over the batch, not divided."""
+    ``mean_field=False`` and 3 running fields, the sum also runs over the batch, not divided. The
+    statistics are normalised with ``ref_batch_mean=True`` in both cases: their normalisation is
+    the caller's choice (M-SYN-TARGET), whatever ``mean_field``."""
     if _no_lbfgs(backend):
         return
     data = Data2D(_targets(1), pbc=True)
