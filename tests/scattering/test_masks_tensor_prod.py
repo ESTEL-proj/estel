@@ -1,15 +1,16 @@
-"""Missing values in tensor products, the first case of LF8: a mask on the 2D block, constant
-along every 1D block (maths.md M-MASK, M-DOWN-MASK, M-MEAN, M-LP, OP-27; the prototype of the
-STOC runs, a land mask shared by every time step and depth level).
+"""Missing values in tensor products, the first case of LF8 (issue #357): a mask on the 2D
+block, constant along every 1D block (maths_step2.md M-MASK-TENSORPROD; maths.md M-MASK,
+M-DOWN-MASK, M-MEAN, M-LP, OP-27), as a land mask shared by every time step and depth level.
 
-(a) a mask with no missing pixel gives the statistics of the unmasked data bit for bit; (b)
-with a mask every statistic is finite, a shift of the field leaves every statistic but the raw
-moments unchanged (M-MOM: ``var`` is the second moment, not centred, OP-11), and the gradient
-is finite and zero at the missing pixels; (c) an independent check of the means: the
-tensor-product wavelet operator reassembled in NumPy from the single-domain 2D masked operator
-and the 1D operator, level by level, the low-pass steps written from M-DOWN and M-DOWN-MASK, and
-every mean recomputed as a weighted mean over the valid pixels of its window; then the errors
-and the file round trip.
+(a) a mask with no missing pixel is kept, with a warning, and gives the statistics of the
+unmasked data to rounding; (b) with a mask every statistic is finite, a shift of the field
+leaves every statistic but the raw moments unchanged (M-MOM: ``var`` is the second moment, not
+centred, OP-11), and the gradient is finite and zero at the missing pixels; (c) an independent
+check of the means: the tensor-product wavelet operator reassembled in NumPy from the
+single-domain 2D masked operator and the 1D operator, level by level, the low-pass steps written
+from M-DOWN and M-DOWN-MASK, and every mean recomputed as a weighted mean over the valid pixels
+of its window; the blocks exchanged; then the forms of the mask, the errors and the file round
+trip.
 
 The open 2D block of 32 x 32 with J = 2 is the smallest that leaves a valid pixel to every
 second-layer mean with a hole: two 5-tap supports and a border of 4 on a 16 x 16 level (OP-13)
@@ -21,7 +22,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 import pytest
@@ -72,7 +73,7 @@ def _hole() -> NDArray[np.bool_]:
     return mask
 
 
-def _data(field: NDArray[np.float64], mask: NDArray[np.bool_] | None) -> DataTensorProd:
+def _data(field: NDArray[np.float64], mask: Any) -> DataTensorProd:
     return DataTensorProd(field, [Data2D, Data1D], mask=mask, pbc=[False, False])
 
 
@@ -89,18 +90,25 @@ def _vector(operator: STOperatorTensorProd, data: DataTensorProd) -> NDArray[np.
 # ---------------------------------------------------------------------- (a) no missing pixel
 
 
-def test_a_mask_with_no_missing_pixel_is_no_mask() -> None:
-    """A mask with no missing pixel gives the data without a mask, and the statistics of the
-    unmasked data bit for bit, with ``to_vector`` of the same length."""
+def test_a_mask_with_no_missing_pixel_is_kept_with_a_warning() -> None:
+    """A mask with no missing pixel is a mask (M-MASK-TENSORPROD, "Data"): the constructor
+    warns, saying to pass no mask; ``data.mask`` is that map, of the spatial shape; and the
+    statistics, computed on the path of missing values, equal those without a mask to rounding,
+    with ``to_vector`` of the same length."""
     field = _field((N, N, T))
     plain = _data(field, None)
-    masked = _data(field, np.zeros((N, N), dtype=bool))
-    assert masked.mask is None
-    assert masked._mask_block is None
+    with pytest.warns(UserWarning, match=r"no missing pixel.*Pass no mask \(mask=None\)"):
+        masked = _data(field, [np.zeros((N, N), dtype=bool), None])
+    assert masked.mask is not None
+    assert masked.mask.shape == (N, N, T)
+    assert not masked.mask.any()
+    assert masked._mask_block == 0
     expected = _vector(_operator(plain), plain)
     found = _vector(_operator(masked), masked)
     assert found.shape == expected.shape
-    np.testing.assert_array_equal(found, expected)
+    # [rounding.float64] of tests/tolerances.toml: the weights of the path of missing values
+    # and the slices of the path without differ by rounding only.
+    _close(found, expected, "the vector")
 
 
 # ---------------------------------------------------------------------- (b) with a mask
@@ -116,19 +124,30 @@ def test_masked_statistics_are_finite_and_shift_invariant() -> None:
     mask = _hole()
     field = _field((N, N, T))
     data = _data(np.where(mask[..., None], np.nan, field), None)
-    np.testing.assert_array_equal(data.mask, mask)
     assert data._mask_block == 0
     operator = _operator(data)
     stats = operator.apply(data, norm="none")
     vector = _numpy(stats.to_vector())
     assert np.isfinite(vector).all()
     for fill in (0.0, 1e30):
-        other = _data(np.where(mask[..., None], fill, field), mask)
+        other = _data(np.where(mask[..., None], fill, field), [mask, None])
         np.testing.assert_array_equal(_vector(operator, other), vector)
-    shifted = _data(np.where(mask[..., None], np.nan, field + 3.0), None)
+    shift = 3.0
+    shifted = _data(np.where(mask[..., None], np.nan, field + shift), None)
     moved = operator.apply(shifted, norm="none")
-    rtol, atol = ROUNDING["float64"]
-    np.testing.assert_allclose(_numpy(moved.full_grid("mean")), _numpy(stats.full_grid("mean")) + 3)
+    rtol, atol = ROUNDING["float64"]  # [rounding.float64] of tests/tolerances.toml
+    np.testing.assert_allclose(
+        _numpy(moved.full_grid("mean")), _numpy(stats.full_grid("mean")) + shift, rtol=rtol
+    )
+    # The centred scale, the low-pass filter in every block (M-LP, OP-42), is not shift
+    # invariant to rounding but to the defect of the 2D smoothing kernel, which sums to
+    # 1.00000004 (M-SMOOTH-2D, OP-59): the normalised downsampling reproduces a constant c as
+    # c (1 + defect) at the reweighted pixels near the hole, and X - <X> moves there by at most
+    # c x defect. No row of tests/tolerances.toml can bound it, since it is a value of the
+    # definition, not rounding: the bound is that move, c x defect, as an absolute tolerance
+    # (the coefficients of that scale are 0.03 to 0.2; the moves measured, 7e-10 in S1 and
+    # 2e-10 in S2, are below 1/150 of it).
+    defect = abs(float(smoothing_kernel_cartesian(2).sum()) - 1.0)
     for family in FAMILIES:
         want, got = _numpy(stats.full_grid(family)), _numpy(moved.full_grid(family))
         finite = np.isfinite(want)
@@ -136,15 +155,13 @@ def test_masked_statistics_are_finite_and_shift_invariant() -> None:
         scale = float(np.abs(want[finite]).max())
         strict = finite.copy()
         if family in ("S1", "S2"):
-            # The centred scale, the low-pass filter in every block (M-LP, OP-42): the
-            # smoothing kernel sums to 1.00000004 (M-SMOOTH-2D, OP-59), so the normalised
-            # downsampling reproduces a constant to 4e-8 at the reweighted pixels near the
-            # hole, and X - <X> moves by that much; the wavelet scales see that defect only
-            # through the few reweighted pixels their uncropped support reads, to rounding for
-            # this corner hole (an interior hole may need the same allowance).
             strict[..., 2, 1, :, :] = False
             loose = finite & ~strict
-            np.testing.assert_allclose(got[loose], want[loose], rtol=1e-7, err_msg=family)
+            np.testing.assert_allclose(
+                got[loose], want[loose], rtol=0, atol=defect * shift, err_msg=family
+            )
+        # The wavelet scales see the defect only through the few reweighted pixels their
+        # uncropped support reads: to rounding for this corner hole.
         np.testing.assert_allclose(
             got[strict], want[strict], rtol=rtol, atol=atol * scale, err_msg=family
         )
@@ -348,22 +365,24 @@ def test_means_equal_a_numpy_reassembly_of_the_single_domain_operators(backend: 
 
 def test_the_blocks_exchanged_give_the_same_statistics() -> None:
     """``[Data1D, Data2D]`` on the field with its axes permuted, the mask on block 1, gives the
-    statistics of ``[Data2D, Data1D]`` up to rounding (M-W1-TENSORPROD, "blocks exchanged"): the
-    1D steps leave the validity of the 2D block unchanged, so they commute with its masked
-    steps. This exercises the masked block after another block: its maps broadcast over the
-    trailing axes, and the arms of the second layer are brought along it piece by piece with
-    several arms per piece."""
+    statistics of ``[Data2D, Data1D]`` up to rounding (M-W1-TENSORPROD, "blocks exchanged";
+    M-MASK-TENSORPROD, "Separable masks": a mask on one block, constant along the others, makes
+    the order of the blocks change no value). This exercises the masked block after another
+    block: its maps broadcast over the trailing axes, and the arms of the second layer are
+    brought along it piece by piece, with several arms per piece: J = 2 in the 1D block, block
+    0, gives the arms of j2_0 = 0 and 1 in each piece of j2_1."""
     mask = _hole()
     field = _field((N, N, T))
-    first = _data(field, mask)
+    scales = [2, 2]
+    first = _data(field, [mask, None])
     second = DataTensorProd(
-        np.moveaxis(field, -1, 0), [Data1D, Data2D], mask=mask, pbc=[False, False]
+        np.moveaxis(field, -1, 0), [Data1D, Data2D], mask=[None, mask], pbc=[False, False]
     )
     assert second._mask_block == 1
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-13
-        stats = STOperatorTensorProd(first, J, L, standardize=False).apply(first, norm="none")
-        other = STOperatorTensorProd(second, J[::-1], L[::-1], standardize=False).apply(
+        stats = STOperatorTensorProd(first, scales, L, standardize=False).apply(first, norm="none")
+        other = STOperatorTensorProd(second, scales[::-1], L[::-1], standardize=False).apply(
             second, norm="none"
         )
     rtol, atol = ROUNDING["float64"]
@@ -383,62 +402,196 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
 # ---------------------------------------------------------------------- errors and files
 
 
-def test_the_mask_is_checked_at_construction() -> None:
-    """NaN that vary along a 1D block, a mask of another shape, NaN outside the mask, a mask
-    without a 2D block and a mask on several maps raise, saying what to do (OP-26, OP-41)."""
+def test_the_forms_of_the_mask_give_the_same_data() -> None:
+    """The list form, the array of the spatial shape and the NaN of a single map give the same
+    mask (M-MASK-TENSORPROD, "Data"), held as the map of the 2D block: ``data.mask`` is that map
+    broadcast to the spatial shape, a read-only view that holds no array of the spatial shape
+    (its stride along the 1D block is 0), and a list entry with no missing pixel on the 1D block
+    adds nothing to the union."""
+    mask = _hole()
     field = _field((N, N, T))
-    varying = field.copy()
-    varying[3, 3, 0] = np.nan
-    with pytest.raises(NotImplementedError, match=r"vary along the 1D block.*Pass a 2D mask"):
-        _data(varying, None)
-    with pytest.raises(ValueError, match=r"mask has shape \(32, 32, 8\).*2D block \(block 0\)"):
-        _data(field, np.zeros((N, N, T), dtype=bool))
-    with pytest.raises(TypeError, match=r"pass a boolean array"):
-        _data(field, cast(Any, np.zeros((N, N))))
-    with pytest.raises(ValueError, match=r"1 NaN outside the mask"):
-        _data(np.where(_hole()[..., None], np.nan, varying), _hole())
-    with pytest.raises(ValueError, match=r"every pixel of the 2D block is missing"):
-        _data(field, np.ones((N, N), dtype=bool))
-    with pytest.raises(ValueError, match=r"2 batch element\(s\).*mask=<boolean array"):
-        _data(np.where(_hole()[..., None], np.nan, _field((2, 1, N, N, T))), None)
-    with pytest.raises(NotImplementedError, match=r"0 2D block\(s\).*a mask on a 1D block"):
-        DataTensorProd(_field((T, T)), [Data1D, Data1D], np.zeros(T, dtype=bool), pbc=[True, True])
+    grid = np.broadcast_to(mask[..., None], (N, N, T)).copy()
+    forms = [
+        _data(field, [mask, None]),
+        _data(field, [mask, np.zeros(T, dtype=bool)]),
+        _data(field, grid),
+        _data(np.where(grid, np.nan, field), None),
+    ]
+    for data in forms:
+        assert data._mask_block == 0
+        assert data.mask is not None
+        np.testing.assert_array_equal(data._mask_map, mask)
+        np.testing.assert_array_equal(data.mask, grid)
+        assert not data.mask.flags.writeable
+        assert data.mask.strides[-1] == 0
+    assert f"missing={int(grid.sum())}" in repr(forms[0])
+
+
+def _varying_nan() -> NDArray[np.float64]:
+    field = _field((N, N, T))
+    field[3, 3, 0] = np.nan
+    return field
+
+
+def _one_d_mask() -> NDArray[np.bool_]:
+    mask = np.zeros(T, dtype=bool)
+    mask[2] = True
+    return mask
+
+
+_LIST_FORM = r"mask=\[<boolean array of shape \(32, 32\)>, None\]"
+_NOT_YET = r"does not compute yet.*on the 2D block \(block 0\).*LF8, issue #357"
+
+
+@pytest.mark.parametrize(
+    ("build", "error", "match"),
+    [
+        pytest.param(
+            lambda: _data(_varying_nan(), None),
+            NotImplementedError,
+            r"the mask read from the NaN of the array varies along the 1D block.*" + _NOT_YET,
+            id="NaN varying along the 1D block",
+        ),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), np.isnan(_varying_nan())),
+            NotImplementedError,
+            r"the mask varies along the 1D block.*" + _NOT_YET,
+            id="array varying along the 1D block",
+        ),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), [None, _one_d_mask()]),
+            NotImplementedError,
+            r"missing values on block\(s\) \[1\].*" + _NOT_YET,
+            id="entry on the 1D block",
+        ),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), [_hole(), _one_d_mask()]),
+            NotImplementedError,
+            r"missing values on block\(s\) \[1\].*" + _NOT_YET,
+            id="entries on both blocks",
+        ),
+        pytest.param(
+            lambda: DataTensorProd(
+                _field((8, 8, 8, 8)),
+                [Data2D, Data2D],
+                [np.eye(8, dtype=bool), None],
+                pbc=[True, True],
+            ),
+            NotImplementedError,
+            r"2 2D block\(s\).*LF8, issue #357",
+            id="several 2D blocks",
+        ),
+        pytest.param(
+            lambda: DataTensorProd(
+                _field((T, T)), [Data1D, Data1D], [_one_d_mask(), None], pbc=[True, True]
+            ),
+            NotImplementedError,
+            r"0 2D block\(s\).*LF8, issue #357",
+            id="no 2D block",
+        ),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), _hole()),
+            ValueError,
+            r"has the shape of one block.*" + _LIST_FORM,
+            id="bare array of one block's shape",
+        ),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), np.zeros((N, T), dtype=bool)),
+            ValueError,
+            r"spatial shape of the array is \(32, 32, 8\)\. Pass an array of shape",
+            id="array of another shape",
+        ),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), [_hole()]),
+            ValueError,
+            r"list of length 1.*for 2 block\(s\)",
+            id="list of another length",
+        ),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), [None, np.zeros(N, dtype=bool)]),
+            ValueError,
+            r"mask\[1\] has shape \(32,\), but block 1 \(Data1D\) has shape \(8,\)",
+            id="list entry of another shape",
+        ),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), [np.zeros((N, N)), None]),
+            TypeError,
+            r"pass a boolean array",
+            id="entry not boolean",
+        ),
+        pytest.param(
+            lambda: _data(np.where(_hole()[..., None], np.nan, _varying_nan()), [_hole(), None]),
+            ValueError,
+            r"1 NaN outside the mask",
+            id="NaN outside the list form",
+        ),
+        pytest.param(
+            lambda: _data(_varying_nan(), np.broadcast_to(_hole()[..., None], (N, N, T)).copy()),
+            ValueError,
+            r"1 NaN outside the mask",
+            id="NaN outside the array",
+        ),
+        pytest.param(
+            lambda: _data(_field((N, N, T)), [np.ones((N, N), dtype=bool), None]),
+            ValueError,
+            r"every pixel is missing",
+            id="every pixel missing",
+        ),
+        pytest.param(
+            lambda: _data(np.where(_hole()[..., None], np.nan, _field((2, 1, N, N, T))), None),
+            ValueError,
+            r"2 batch element\(s\).*" + _LIST_FORM,
+            id="NaN of several maps",
+        ),
+    ],
+)
+def test_the_mask_is_checked_at_construction(
+    build: Callable[[], Any], error: type[Exception], match: str
+) -> None:
+    """Every mask this first case of LF8 does not compute raises ``NotImplementedError``,
+    naming LF8 and issue #357 and what is accepted today; a mask of a wrong form, NaN outside
+    the mask, a mask with no valid pixel and NaN in several maps raise, saying what to do
+    (M-MASK-TENSORPROD, "Data"; OP-3, OP-26, OP-41)."""
+    with pytest.raises(error, match=match):
+        build()
 
 
 def test_an_empty_mean_is_refused_with_the_single_domain_list() -> None:
     """A hole in the middle of a 32 x 32 open block with J = 2 leaves no pixel to three
     second-layer means (OP-3): the single-domain plan warns and leaves them out; the
-    tensor-product plan, whose layout has no empty chunk yet, refuses them, naming the same
-    means."""
+    tensor-product plan, whose layout has no empty chunk yet (pull request 4 of the run of
+    LF8, issue #357), refuses them, naming the same means and the issue."""
     mask = np.zeros((N, N), dtype=bool)
     mask[14:17, 14:18] = True
     with pytest.warns(UserWarning, match=r"S3 \(j2=1, j3=1\); S4 \(j1=0, j2=1, j3=1\)"):
         estel.STOperator(Data2D(_field((N, N)), mask=mask, pbc=False), 2, 4, compute_PS=False)
-    refused = r"3 mean\(s\).*S3 \(j2=\(1, 0\), j3=\(1, 0\)\).*smaller J"
+    refused = r"3 mean\(s\).*S3 \(j2=\(1, 0\), j3=\(1, 0\)\).*issue #357.*smaller J"
     with pytest.raises(ValueError, match=refused):
-        _operator(_data(_field((N, N, T)), mask))
+        _operator(_data(_field((N, N, T)), [mask, None]))
 
 
 def test_the_plan_checks_the_mask_and_a_file_keeps_it(tmp_path: Any) -> None:
     """Data with another mask, or none, are refused by the operator; the statistics saved and
-    loaded rebuild an operator with the mask, which gives the same vector."""
+    loaded rebuild an operator with the mask, written as ``plan__mask`` of the spatial shape
+    (schema version 2), which gives the same vector."""
     mask = _hole()
     field = _field((N, N, T))
-    data = _data(field, mask)
+    data = _data(field, [mask, None])
     operator = _operator(data)
     with pytest.raises(ValueError, match=r"the same mask of missing values"):
         operator.apply(_data(field, None))
     other = mask.copy()
     other[5, 5] = True
     with pytest.raises(ValueError, match=r"the same mask of missing values"):
-        operator.apply(_data(field, other))
+        operator.apply(_data(field, [other, None]))
     stats = operator.apply(data, norm="none")
     path = tmp_path / "stats.npz"
     stats.save(path)
+    with np.load(path) as archive:
+        np.testing.assert_array_equal(archive["plan__mask"], data.mask)
     rebuilt = STOperatorTensorProd.from_statistics(estel.STStatistics.load(path))
     assert isinstance(rebuilt, STOperatorTensorProd)
     assert isinstance(rebuilt.plan, STPlanTensorProd)
     assert rebuilt.plan == stats._plan
-    np.testing.assert_array_equal(rebuilt.plan.mask, mask)
+    np.testing.assert_array_equal(rebuilt.plan.mask, data.mask)
     np.testing.assert_array_equal(_vector(rebuilt, data), _numpy(stats.to_vector()))
-    assert "missing=4" in repr(data)

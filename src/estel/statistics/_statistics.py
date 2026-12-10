@@ -1008,18 +1008,19 @@ def _plan_tensor_prod(
     spec: dict[str, Any], cross_matrix: NDArray[np.bool_], mask: NDArray[np.bool_] | None = None
 ) -> STPlanTensorProd:
     """The plan of a tensor product rebuilt from the parameters of a file: the data example
-    takes the signature of ``DataTensorProd`` (blocks, the mask of the 2D block when values
-    are missing, one ``pbc`` per block)."""
+    takes the signature of ``DataTensorProd`` (blocks, the mask of the spatial shape when the
+    plan has one, ``plan__mask``, one ``pbc`` per block)."""
     cls = geometry_class(spec["geometry"])
     blocks = [geometry_class(name) for name in spec["blocks"]]
-    example = cast(Any, cls)(
-        np.zeros((1, spec["n_channels"], *spec["spatial_shape"])),
-        blocks,
-        mask=mask,
-        pbc=[bool(flag) for flag in spec["pbc"]],
-    )
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-34 was shown when computed
+        # OP-34, and a mask with no missing pixel, were shown when computed.
+        warnings.simplefilter("ignore", UserWarning)
+        example = cast(Any, cls)(
+            np.zeros((1, spec["n_channels"], *spec["spatial_shape"])),
+            blocks,
+            mask=mask,
+            pbc=[bool(flag) for flag in spec["pbc"]],
+        )
         plan = build_statistics_plan_tensor_prod(
             example,
             list(spec["J"]),

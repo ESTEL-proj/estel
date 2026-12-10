@@ -111,9 +111,11 @@ def values_tensor_prod(
     for scale, w in maps:
         info = scales[scale]
         block_weights = filters.first_layer.get(scale)
-        if info.centred:  # X - ⟨X⟩ over every pixel of X (M-LP, OP-42), complex like the others
-            # A mean of the loop: its sum goes through the hook of distributed runs too; over
-            # the valid pixels with a mask (M-MEAN).
+        if info.centred:  # X - ⟨X⟩ (M-LP, OP-42), complex like the others
+            # A mean of the loop: its sum goes through the hook of distributed runs too. It runs
+            # over every pixel of X without a mask, over its valid pixels with one, the window
+            # of its S1 and S2, Ω_J without m⁽ᴶ⁾ (M-MEAN; maths_step2.md M-MASK-TENSORPROD,
+            # "Low-pass filter").
             summed = _windowed(xp, w, block_weights) if block_weights is not None else w
             mean = _loop._global_sum(xp.sum(summed, axis=axes)) / info.denominator
             centred = w - xp.reshape(mean, (*tuple(mean.shape), *(1,) * len(axes)))

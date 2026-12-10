@@ -177,7 +177,7 @@ def test_arguments_are_checked_at_construction() -> None:
     data = _space_time()
     with pytest.raises(TypeError, match=r"for 1D and 2D data, use STOperator"):
         STOperatorTensorProd(Data2D(_field((1, 1, 16, 16)), pbc=True))
-    with pytest.raises(ValueError, match=r"every pixel of the 2D block is missing"):
+    with pytest.raises(ValueError, match=r"every pixel is missing"):
         DataTensorProd(np.full((8, 8, 8), np.nan), [Data2D, Data1D], pbc=[True, True])
     with pytest.raises(ValueError, match=r"no power spectrum in ESTEL 1.0.0"):
         STOperatorTensorProd(data, compute_PS=True)

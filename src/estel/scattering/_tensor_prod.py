@@ -355,14 +355,17 @@ def build_loop_tensor_prod(
     if empty:
         # A mean with no valid pixel (M-MEAN, OP-3): single-domain data leave it out of the
         # buffer, NaN in the full grid; the compact layout of a tensor product has no empty
-        # chunk yet (LF8, the first case), so the plan refuses it, saying which means.
+        # chunk yet, which the run of LF8 adds after this first case (issue #357), so the plan
+        # refuses it, saying which means.
         listed = "; ".join(dict.fromkeys(empty))
         raise ValueError(
             f"{len(dict.fromkeys(empty))} mean(s) have no pixel left after the missing values "
             "and the border crops, so their coefficients cannot be computed (maths.md M-MEAN, "
-            f"OP-3): {listed}. On a tensor product every mean needs a valid pixel: use a smaller "
-            "J in the masked block or data with fewer missing values (the mask grows at each "
-            "layer, and, in a block that is not periodic, the border crop grows with depth)."
+            f"OP-3): {listed}. On a tensor product every mean needs a valid pixel until such "
+            "means are left out of the statistics, as on single-domain data (LF8, issue #357): "
+            "use a smaller J in the masked block or data with fewer missing values (the mask "
+            "grows at each layer, and, in a block that is not periodic, the border crop grows "
+            "with depth)."
         )
     return LoopTensorProd(
         first_layer=tuple(first),

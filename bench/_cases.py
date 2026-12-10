@@ -147,8 +147,9 @@ def load_cases(path: Path = CASES_FILE) -> tuple[Settings, dict[str, Case]]:
         if case.tensor_prod and case.mask_holes:
             raise ValueError(
                 f"{path}: case {case.name!r} is a tensor product, whose cases build no mask (the "
-                "holes of mask_seed and mask_holes cover the whole spatial shape, where a tensor "
-                "product takes the mask of its 2D block, LF8): remove mask_seed and mask_holes."
+                "holes of mask_seed and mask_holes are spread over the whole spatial shape, where "
+                "a tensor product computes today a mask on its 2D block only, constant along its "
+                "1D blocks, LF8): remove mask_seed and mask_holes."
             )
         if case.defaults and case.estel_only:
             raise ValueError(

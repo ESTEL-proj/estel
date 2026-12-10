@@ -8,7 +8,8 @@ products of the second layer (M-GRAM) are all in it. ``[2D, 1D]``, 8 x 8 x 4, th
 two channels with their cross terms, J = (2, 1). The JVP through the L0 primitives
 (``Backend.jvp``) is compared with central differences in the fast tier, and the Hessian-vector
 product (``Backend.hvp``) in the full tier, in float64, with the tolerances of
-``[differentiation.float64]`` in ``tests/tolerances.toml``. The parity of the gradient of the
+``[differentiation.float64]`` in ``tests/tolerances.toml``; the Hessian-vector product also with
+a mask on the 2D block (LF8, its first case). The parity of the gradient of the
 synthesis loss with STL is in ``tests/parity/test_tensor_prod.py``.
 """
 
@@ -35,9 +36,15 @@ pytestmark = pytest.mark.maths("M-S-TENSORPROD", "M-LP", "M-NORM-TENSORPROD")
 def _function(backend: Backend) -> tuple[Any, Any]:
     field = np.random.default_rng(0).standard_normal((1, 2, 8, 8, 4)) + 0.2
     data = DataTensorProd(field, [Data2D, Data1D], pbc=[False, True])
+    return _differentiated(data, [2, 1])
+
+
+def _differentiated(data: DataTensorProd, scales: list[int]) -> tuple[Any, Any]:
+    """The array of ``data`` and ``to_vector`` of its statistics, ``norm="self"``, as a
+    function of that array."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-13
-        operator = STOperatorTensorProd(data, [2, 1], standardize=False)
+        operator = STOperatorTensorProd(data, scales, standardize=False)
 
     def function(array: Any) -> Any:
         return estel.functional.scattering(
@@ -72,7 +79,29 @@ def test_hvp_matches_finite_differences(backend: Backend) -> None:
 
     Slow: second order, which the decisions of issue #23 put in the full tier: 0.2 s of CPU on
     PyTorch, and about 24 s on JAX, which compiles the second derivative of the whole loop."""
-    x, function = _function(backend)
+    _check_hvp(backend, *_function(backend))
+
+
+@pytest.mark.slow
+@pytest.mark.maths("M-MASK", "M-DOWN-MASK", "M-MEAN")
+def test_hvp_with_a_mask_matches_finite_differences(backend: Backend) -> None:
+    """As :func:`test_hvp_matches_finite_differences`, with missing values on the 2D block, a
+    2 x 2 hole constant along the time block (LF8, its first case): second order through the
+    masked downsamplings, their reweighting maps and the weighted means. ``[2D, 1D]``,
+    16 x 16 x 4, J = (2, 1), periodic, so that no border crop leaves a mean without a valid
+    pixel around the hole.
+
+    Slow: second order through the whole loop, as the test without a mask, in the full tier."""
+    field = np.random.default_rng(0).standard_normal((1, 2, 16, 16, 4)) + 0.2
+    hole = np.zeros((16, 16), dtype=bool)
+    hole[5:7, 9:11] = True
+    data = DataTensorProd(field, [Data2D, Data1D], [hole, None], pbc=[True, True])
+    _check_hvp(backend, *_differentiated(data, [2, 1]))
+
+
+def _check_hvp(backend: Backend, x: Any, function: Any) -> None:
+    """``Backend.hvp`` of a random linear combination of the coefficients of ``function`` at
+    ``x``, against central differences of its gradient."""
     function = backend.jit(function)
     v = _direction(backend, x, 1)
     weights = _direction(backend, function(x), 2)

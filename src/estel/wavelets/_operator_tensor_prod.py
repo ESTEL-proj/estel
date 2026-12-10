@@ -33,8 +33,11 @@ them (``estel.scattering._loop_tensor_prod``). A block has a low-pass filter whe
 ``lowpass="ST"`` and its sizes are divisible by 2^J_a (M-LP, OP-34): its plan then goes down to
 level J_a, one downsampling more than its wavelets need.
 
-**Missing values** (LF8, the first case): the mask of a ``DataTensorProd`` is a map of its 2D
-block, constant along the 1D blocks. The plan of that block holds its masks and reweighting
+**Missing values** (LF8, the first case; maths_step2.md M-MASK-TENSORPROD): the mask of a
+``DataTensorProd`` sits on its 2D block, constant along the 1D blocks, and the plan holds it as
+the map of that block (:attr:`WaveletPlanTensorProd.mask_map`; :attr:`WaveletPlanTensorProd.mask`
+is that map on the product grid, a read-only view). The plan of that block holds its masks and
+reweighting
 maps, built as for ``Data2D`` (M-MASK, M-DOWN-MASK with τ = 0.33, the support test of the
 convolutions), and :meth:`WaveletOperatorTensorProd.downsample` along that block is the
 normalised step of M-DOWN-MASK, with the maps of the history of the map (the field, or
@@ -65,7 +68,7 @@ from numpy.typing import NDArray
 from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data, DownsampleWeights
-from ..data._tensor_prod import DataTensorProd
+from ..data._tensor_prod import DataTensorProd, grid_mask_tensor_prod
 from ._banks_cartesian import KERNEL_SIZE_CARTESIAN, _check_size_cartesian
 from ._checks import _is_int
 from ._operator import (
@@ -110,10 +113,20 @@ class WaveletPlanTensorProd(WaveletPlan):
     _key: tuple[Any, ...] = field(repr=False)
 
     @property
-    def mask(self) -> NDArray[np.bool_] | None:
-        """The missing values of the data, a map of the shape of the masked block (True =
+    def mask_map(self) -> NDArray[np.bool_] | None:
+        """The missing values of the data as a map of the masked block, of its shape (True =
         missing), read-only, or ``None``."""
         return None if self.mask_block is None else self.blocks[self.mask_block].mask
+
+    @property
+    def mask(self) -> NDArray[np.bool_] | None:
+        """The missing values of the data on the product grid, of the spatial shape (True =
+        missing): :attr:`mask_map` broadcast along the other blocks, a read-only view, or
+        ``None``."""
+        found = self.mask_map
+        if found is None or self.mask_block is None:
+            return None
+        return grid_mask_tensor_prod(found, self.axes, self.mask_block, self.spatial_shape)
 
     def invalid(self, block: int, history: tuple[int, ...], level: int) -> NDArray[np.bool_] | None:
         """The invalid pixels of block ``block`` at its level ``level`` of a map convolved along
@@ -228,7 +241,7 @@ def build_wavelet_plan_tensor_prod(
                 spec.geometry,
                 shape,
                 spec.pbc,
-                data.mask if a == data._mask_block else None,
+                data._mask_map if a == data._mask_block else None,
                 n_scales,
                 n_orientations,
                 wavelet,

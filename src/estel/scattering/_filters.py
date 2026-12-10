@@ -283,7 +283,7 @@ def build_filters_tensor_prod(
         s.j3: gram_corners(s.s4_rows, tuple(plan.L), len(s.arms), plan.n_channels) for s in second
     }
     pack = gather_tensor_prod(plan)
-    valid = None if masked is None else along(masked, ~cast(Any, plan.wavelets.mask))
+    valid = None if masked is None else along(masked, ~cast(Any, plan.wavelets.mask_map))
     return STFiltersTensorProd(
         wavelets=build_wavelet_filters_tensor_prod(plan.wavelets, backend_name, dtype, device),
         arm_crops={s.j3: tuple(real(c) for c in s.arm_crops) for s in second},

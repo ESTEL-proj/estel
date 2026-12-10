@@ -577,7 +577,7 @@ def _validate_mask(
                 "and channel (maths.md OP-26)."
             )
         _check_stray_nan(nan, found, cls)
-    return _frozen_mask(found, cls, "every pixel")
+    return _frozen_mask(found, cls)
 
 
 def _mask_array(mask: Any, backend: Any, cls: type[Data]) -> NDArray[np.bool_]:
@@ -605,12 +605,11 @@ def _check_stray_nan(nan: NDArray[np.bool_], covered: NDArray[np.bool_], cls: ty
         )
 
 
-def _frozen_mask(found: NDArray[np.bool_], cls: type[Data], what: str) -> NDArray[np.bool_]:
-    """A read-only copy of the mask ``found``, which must leave a valid pixel (OP-3); ``what``
-    names the pixels in the message, "every pixel" or "every pixel of the 2D block"."""
+def _frozen_mask(found: NDArray[np.bool_], cls: type[Data]) -> NDArray[np.bool_]:
+    """A read-only copy of the mask ``found``, which must leave a valid pixel (OP-3)."""
     if found.all():
         raise ValueError(
-            f"{cls.__name__}: {what} is missing, so no statistic can be computed "
+            f"{cls.__name__}: every pixel is missing, so no statistic can be computed "
             "(maths.md OP-3). Pass data with at least one valid pixel."
         )
     frozen = np.array(found, dtype=bool, copy=True)
