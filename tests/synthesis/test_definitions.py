@@ -14,6 +14,7 @@ return at once: ``tests/synthesis/test_api.py`` checks the error a synthesis rai
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -36,18 +37,19 @@ def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_config, "_dtype", "float64")
 
 
-class _Stop(Exception):
+class _StopError(Exception):
     """Raised by the spy of ``Backend.lbfgs`` once it has recorded its call."""
 
 
 def _spy_lbfgs(monkeypatch: pytest.MonkeyPatch, backend: Backend) -> list[dict[str, Any]]:
     """Replace ``lbfgs`` of the backend a synthesis uses by a spy: each call is recorded, with
-    the loss as ``fun`` and the start as ``x0``, and stops the synthesis with :class:`_Stop`."""
+    the loss as ``fun`` and the start as ``x0``, and stops the synthesis with
+    :class:`_StopError`."""
     calls: list[dict[str, Any]] = []
 
     def spy(fun: Any, x0: Any, **settings: Any) -> Any:
         calls.append({"fun": fun, "x0": x0, **settings})
-        raise _Stop
+        raise _StopError
 
     monkeypatch.setattr(_registry.backend_named(backend.name), "lbfgs", spy)
     return calls
@@ -58,8 +60,8 @@ def _no_lbfgs(backend: Backend) -> bool:
 
 
 def _targets(n_channels: int) -> np.ndarray:
-    """Three targets of different amplitudes and means, (3, Nc, N, N): the σ of M-SYN-TARGET then
-    differs from the mean of their standard deviations."""
+    """Three targets of different amplitudes and means, (3, Nc, N, N): the sigma of M-SYN-TARGET
+    then differs from the mean of their standard deviations."""
     rng = np.random.default_rng(363)
     per_channel = (1.0 + np.arange(n_channels))[None, :, None, None]
     amplitude = np.array([0.5, 1.5, 4.0])[:, None, None, None] * per_channel
@@ -102,7 +104,7 @@ def test_loss_from_statistics_is_divided_by_the_target_nb(
     data = Data2D(_targets(1), pbc=True)
     stats = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
     calls = _spy_lbfgs(monkeypatch, backend)
-    with pytest.raises(_Stop):
+    with pytest.raises(_StopError):
         estel.synthesize_from_stats(stats, n_batch=2, mean_field=True, seed=4)
     fun, x0 = calls[0]["fun"], calls[0]["x0"]
     assert tuple(x0.shape) == (2, 1, N, N)
@@ -119,11 +121,11 @@ def test_loss_from_statistics_is_divided_by_the_target_nb(
 @pytest.mark.maths("M-SYN-TARGET")
 @pytest.mark.parametrize("mean_field", [True, False])
 def test_standardisation_of_several_targets(backend: Backend, mean_field: bool) -> None:
-    """The μ and σ that standardise three targets of different amplitudes, two channels, from
-    maps: the target pre-filtered (M-SYN-NYQ), then, with ``mean_field=True``, one pair per
-    channel, μ the batch mean of the means and σ² the batch mean of the second moments of the
+    """The μ and sigma that standardise three targets of different amplitudes, two channels,
+    from maps: the target pre-filtered (M-SYN-NYQ), then, with ``mean_field=True``, one pair per
+    channel, μ the batch mean of the means and sigma² the batch mean of the second moments of the
     fields centred by that μ, not the mean of the standard deviations; with
-    ``mean_field=False``, those of each map (M-STD). The standardised target is (x - μ) / σ."""
+    ``mean_field=False``, those of each map (M-STD). The standardised target is (x - μ) / sigma."""
     maps = _targets(2)
     filtered = _nyquist(maps)
     means = filtered.mean(axis=(-2, -1))  # (Nb, Nc)
@@ -137,9 +139,7 @@ def test_standardisation_of_several_targets(backend: Backend, mean_field: bool) 
     else:
         mu = means
         sigma = np.sqrt(((filtered - mu[..., None, None]) ** 2).mean(axis=(-2, -1)))
-    setup = _maps_setup(
-        backend, Data2D(maps, pbc=True), (3, 2, N, N), mean_field, False, {"J": 2}
-    )
+    setup = _maps_setup(backend, Data2D(maps, pbc=True), (3, 2, N, N), mean_field, False, {"J": 2})
     rtol, atol = ROUNDING["float64"]
     got = setup.standardized
     np.testing.assert_allclose(backend.to_numpy(got.mean), mu, rtol=rtol, atol=atol)
@@ -161,13 +161,16 @@ def test_lbfgs_settings_are_those_of_the_table(
     if _no_lbfgs(backend):
         return
     data = Data2D(_targets(1), pbc=True)
+    synthesize: Callable[..., Any]
+    target: Any
+    if entry == "maps":
+        synthesize, target = estel.synthesize_from_maps, data
+    else:
+        synthesize = estel.synthesize_from_stats
+        target = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
     calls = _spy_lbfgs(monkeypatch, backend)
-    with pytest.raises(_Stop):
-        if entry == "maps":
-            estel.synthesize_from_maps(data, n_batch=2)
-        else:
-            stats = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
-            estel.synthesize_from_stats(stats, n_batch=2)
+    with pytest.raises(_StopError):
+        synthesize(target, n_batch=2)
     (call,) = calls
     assert tuple(call["x0"].shape) == (2, 1, N, N)
     settings = {k: v for k, v in call.items() if k not in ("fun", "x0")}
