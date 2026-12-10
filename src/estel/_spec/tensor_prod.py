@@ -63,6 +63,9 @@ ORIENTATIONS = {2: 4, 1: 2}
 """The default L of a block, per number of spatial axes (M-DATA-TENSORPROD, M-DEF-TENSORPROD)."""
 LOWPASS = ("ST", None)
 """The values of ``lowpass`` for tensor products in ESTEL 1.0.0 (M-LP)."""
+THRESHOLDS = {2: 0.33, 1: 0.5}
+"""τ_a, the threshold of a masked downsampling along a block, per number of its spatial axes: 0.33
+for a 2D block (M-DOWN-MASK), 0.5 for a 1D block (M-SMOOTH-1D) (M-MASK-TENSORPROD, "Notation")."""
 
 
 def _check_blocks(blocks: Sequence[int]) -> tuple[int, ...]:
@@ -496,7 +499,7 @@ def spec_mask_down_tensor_prod(
     """
     down = functools.partial(cartesian.spec_downsample_cartesian, ndim=blocks[a], pbc=pbc[a])
     fraction = spec_along_block_tensor_prod(invalid.astype(np.float64), blocks, a, down)
-    invalid_out: NDArray[np.bool_] = fraction > cartesian.NAN_THRESHOLD[blocks[a]]
+    invalid_out: NDArray[np.bool_] = fraction > THRESHOLDS[blocks[a]]
     return invalid_out, fraction
 
 
@@ -508,10 +511,12 @@ def spec_mask_conv_tensor_prod(
 
     An output whose block-wavelet support touches an invalid sample is invalid. E_a is the box of
     K = 5 ones on each axis of block a; the mask is padded along block a as the data, circular if
-    ``pbc[a]``, replicate otherwise (``cartesian.spec_mask_conv`` along the axes of block a).
+    ``pbc[a]``, replicate otherwise: the filtering of M-CONV of the 0/1 map by E_a.
     """
-    conv = functools.partial(cartesian.spec_mask_conv, ndim=blocks[a], pbc=pbc[a])
-    out: NDArray[np.bool_] = spec_along_block_tensor_prod(invalid, blocks, a, conv)
+    box = np.ones((cartesian.KERNEL_SIZE_CARTESIAN,) * blocks[a])
+    conv = functools.partial(cartesian.spec_correlate_cartesian, kernel=box, pbc=pbc[a])
+    touched = spec_along_block_tensor_prod(invalid.astype(np.float64), blocks, a, conv)
+    out: NDArray[np.bool_] = touched > 0
     return out
 
 

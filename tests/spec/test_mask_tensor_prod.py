@@ -154,7 +154,7 @@ def test_hand_case_masks_follow_the_order_of_the_entry(pbc: bool) -> None:
     blocks, periodic = [1, 1], [pbc, pbc]
     out = spec.spec_masks_tensor_prod(HAND_MASK, blocks, periodic, [1, 1])
     empty = {shape: np.zeros(shape, dtype=bool) for shape in ((4, 8), (8, 4), (4, 4))}
-    expected = {
+    expected: dict[str, dict[Any, Bool]] = {
         "field": {
             (0, 0): HAND_MASK,
             (1, 0): empty[4, 8],
@@ -479,23 +479,30 @@ def test_transcription_gives_the_means_of_each_layer() -> None:
 # ---------------------------------------------------------------------- C. closed forms
 
 
-def _cartesian_masks(mu: Bool, ndim: int, pbc: bool, levels: int) -> dict[str, Any]:
+def _masks_cartesian(mu: Bool, ndim: int, pbc: bool, levels: int) -> dict[str, Any]:
     """The masks of M-MASK and M-DOWN-MASK on one Cartesian block, from the functions of the
     Cartesian oracle: the field at the levels 0 … ``levels`` - 1, layer 1 at those scales, and
     layer 2 of their pairs j₂ ≤ j₃."""
+
+    def down(m: Bool) -> Bool:
+        return cartesian.spec_downsample_masked(np.zeros(m.shape), m, ndim, pbc)[1]
+
+    def conv(m: Bool) -> Bool:
+        out = cartesian.spec_mask_conv(m, ndim, pbc)
+        assert out is not None
+        return out
+
     field = [mu]
     for _ in range(1, levels):
-        field.append(
-            cartesian.spec_downsample_masked(np.zeros(field[-1].shape), field[-1], ndim, pbc)[1]
-        )
-    layer1 = {j: cartesian.spec_mask_conv(field[j], ndim, pbc) for j in range(levels)}
+        field.append(down(field[-1]))
+    layer1 = {j: conv(field[j]) for j in range(levels)}
     layer2 = {}
     for j2 in range(levels):
         m = layer1[j2]
         for j3 in range(j2, levels):
             if j3 > j2:
-                m = cartesian.spec_downsample_masked(np.zeros(m.shape), m, ndim, pbc)[1]
-            layer2[j2, j3] = cartesian.spec_mask_conv(m, ndim, pbc)
+                m = down(m)
+            layer2[j2, j3] = conv(m)
     return {"field": field, "layer1": layer1, "layer2": layer2}
 
 
@@ -532,7 +539,7 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     ``lowpass=None`` so that both compute the same coefficients."""
     mask = _one_block_mask(shape)
     out = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], lowpass=None)
-    expected = _cartesian_masks(mask, ndim, pbc, J)
+    expected = _masks_cartesian(mask, ndim, pbc, J)
     assert set(out["field"]) == {(d,) for d in range(J)}
     for d in range(J):
         np.testing.assert_array_equal(out["field"][(d,)], expected["field"][d])
@@ -583,16 +590,19 @@ def test_separable_mask_gives_the_union_of_the_block_masks(pbc: tuple[bool, bool
     invalid = spec.spec_read_mask_tensor_prod(np.zeros((1, 1, *SEPARABLE_SHAPE)), blocks, mu)
     assert invalid is not None
     out = spec.spec_masks_tensor_prod(invalid, blocks, list(pbc), list(SEPARABLE_J))
-    per_block = [_cartesian_masks(mu[a], n_axes[a], pbc[a], SEPARABLE_J[a] + 1) for a in range(2)]
+    per_block = [_masks_cartesian(mu[a], n_axes[a], pbc[a], SEPARABLE_J[a] + 1) for a in range(2)]
 
     def union(first: Bool, second: Bool) -> Bool:
-        return first[:, :, None] | second[None, None, :]
+        out: Bool = first[:, :, None] | second[None, None, :]
+        return out
 
     def outer(first: NDArray[Any], second: NDArray[Any]) -> NDArray[Any]:
-        return first[:, :, None] * second[None, None, :]
+        out: NDArray[Any] = first[:, :, None] * second[None, None, :]
+        return out
 
     def block1(a: int, j: int) -> Bool:  # layer 1 of block a, or its low-pass field
-        return per_block[a]["layer1"][j] if j < SEPARABLE_J[a] else per_block[a]["field"][j]
+        out: Bool = per_block[a]["layer1" if j < SEPARABLE_J[a] else "field"][j]
+        return out
 
     def beta1(a: int, j: int) -> int:
         history = (j,) if j < SEPARABLE_J[a] else ()
@@ -889,12 +899,12 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
 
     windows = oracle["windows"]
     np.testing.assert_array_equal(plan.moments.weights, windows["mean"])
-    expected_weights = {
+    expected_weights: dict[tuple[Any, ...], NDArray[Any]] = {
         **{("S1", j): w for (j,), w in windows["S1"].items()},
         **{("S3", j2, j3): w for ((j2,), (j3,)), w in windows["S3"].items()},
         **{("S4", j1, j2, j3): w for ((j1,), (j2,), (j3,)), w in windows["S4"].items()},
     }
-    engine_weights = {
+    engine_weights: dict[tuple[Any, ...], NDArray[Any]] = {
         **{("S1", j): w.weights for j, w in plan.first_layer.items()},
         **{("S3", *k): w.weights for k, w in plan.s3.items()},
         **{("S4", *k): w.weights for k, w in plan.s4.items()},
