@@ -79,43 +79,57 @@ def _nyquist(x: np.ndarray) -> np.ndarray:
     return np.asarray(np.fft.ifft2(np.where(kept, np.fft.fft2(x), 0.0)).real)
 
 
-def _batch_mean_weighted(stats: Any) -> dict[str, np.ndarray]:
-    """The statistics as the loss compares them with ``mean_field=True``: each family weighted
-    and averaged over the batch, without its structural NaN (M-SYN-LOSS, "Weights", "Batch")."""
+def _assert_close(actual: Any, expected: np.ndarray) -> None:
+    """Within ``[rounding.float64]`` of ``tests/tolerances.toml``, ``atol`` relative to the
+    largest expected value (``tests/_tolerances.py``)."""
+    rtol, atol = ROUNDING["float64"]
+    actual = np.asarray(actual)
+    assert actual.shape == expected.shape
+    scale = float(np.abs(expected).max()) or 1.0
+    np.testing.assert_allclose(actual, expected, rtol=rtol, atol=atol * scale)
+
+
+def _weighted(stats: Any, mean_field: bool) -> dict[str, np.ndarray]:
+    """The statistics as the loss compares them: each family weighted, without its structural
+    NaN, and averaged over the batch with ``mean_field`` (M-SYN-LOSS, "Weights", "Batch"); one
+    row per map otherwise."""
     out = {}
     for family, weight in WEIGHTS.items():
-        grid = np.asarray(stats.full_grid(family)).mean(axis=0)
-        out[family] = weight * grid[np.isfinite(grid)]
+        grid = np.asarray(stats.full_grid(family))
+        grid = grid.mean(axis=0, keepdims=True) if mean_field else grid
+        finite = np.isfinite(grid[0])  # the structural NaN, the same for every map
+        out[family] = weight * grid[:, finite]
     return out
 
 
 @pytest.mark.maths("M-SYN-LOSS")
+@pytest.mark.parametrize(("mean_field", "n_batch"), [(True, 2), (False, 3)])
 def test_loss_from_statistics_is_divided_by_the_target_nb(
-    backend: Backend, monkeypatch: pytest.MonkeyPatch
+    backend: Backend, monkeypatch: pytest.MonkeyPatch, mean_field: bool, n_batch: int
 ) -> None:
     """The loss a synthesis from statistics hands to L-BFGS, at its start, is the formula of
-    M-SYN-LOSS computed from the statistics, divided by the target's Nb (OP-71): 3 targets, 2
-    running fields, ``mean_field=True``, the spectrum in the loss. The formula: Σᵢ |wᵢ Φᵢ(u) -
-    wᵢ Φᵢ(target)|², each family averaged over the batch, Φ(u) computed with ``norm="ref"`` and
-    the target's reference, without standardisation. Dividing by ``n_batch`` (2) or not at all
-    would give 1.5 or 3 times the expected value."""
+    M-SYN-LOSS computed from the statistics, divided by the target's Nb if ``mean_field=True``
+    (OP-71): 3 targets, the spectrum in the loss. The formula: Σᵢ |wᵢ Φᵢ(u) - wᵢ Φᵢ(target)|²,
+    Φ(u) computed with ``norm="ref"`` and the target's reference, without standardisation. With
+    ``mean_field=True`` and 2 running fields, each family averaged over the batch and the sum
+    divided by 3: dividing by ``n_batch`` or not at all would give 1.5 or 3 times the value. With
+    ``mean_field=False`` and 3 running fields, the sum also runs over the batch, not divided."""
     if _no_lbfgs(backend):
         return
     data = Data2D(_targets(1), pbc=True)
     stats = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
     calls = _spy_lbfgs(monkeypatch, backend)
     with pytest.raises(_StopError):
-        estel.synthesize_from_stats(stats, n_batch=2, mean_field=True, seed=4)
+        estel.synthesize_from_stats(stats, n_batch=n_batch, mean_field=mean_field, seed=4)
     fun, x0 = calls[0]["fun"], calls[0]["x0"]
-    assert tuple(x0.shape) == (2, 1, N, N)
+    assert tuple(x0.shape) == (n_batch, 1, N, N)
     running = Data2D(x0, pbc=True)
     phi_u = STOperator(running, 2, standardize=False).apply(running, stats, norm="ref")
-    target, start = _batch_mean_weighted(stats), _batch_mean_weighted(phi_u)
-    assert sum(v.size for v in target.values()) == 1 + 1 + 8 + 8 + 48 + 256 + 4
+    target, start = _weighted(stats, mean_field), _weighted(phi_u, mean_field)
+    assert sum(v.shape[1] for v in target.values()) == 1 + 1 + 8 + 8 + 48 + 256 + 4
     total = sum(float(np.sum(np.abs(start[f] - target[f]) ** 2)) for f in WEIGHTS)
-    expected = total / 3  # the target's Nb, not n_batch
-    rtol, _ = ROUNDING["float64"]
-    np.testing.assert_allclose(float(fun(x0)), expected, rtol=rtol, atol=0)
+    expected = np.asarray(total / 3 if mean_field else total)  # the target's Nb, not n_batch
+    _assert_close(float(fun(x0)), expected)
 
 
 @pytest.mark.maths("M-SYN-TARGET")
@@ -140,12 +154,11 @@ def test_standardisation_of_several_targets(backend: Backend, mean_field: bool) 
         mu = means
         sigma = np.sqrt(((filtered - mu[..., None, None]) ** 2).mean(axis=(-2, -1)))
     setup = _maps_setup(backend, Data2D(maps, pbc=True), (3, 2, N, N), mean_field, False, {"J": 2})
-    rtol, atol = ROUNDING["float64"]
-    got = setup.standardized
-    np.testing.assert_allclose(backend.to_numpy(got.mean), mu, rtol=rtol, atol=atol)
-    np.testing.assert_allclose(backend.to_numpy(got.std), sigma, rtol=rtol, atol=atol)
-    standardized = (filtered - mu[..., None, None]) / sigma[..., None, None]
-    np.testing.assert_allclose(backend.to_numpy(got.x), standardized, rtol=rtol, atol=atol)
+    actual = setup.standardized
+    _assert_close(backend.to_numpy(actual.mean), mu)
+    _assert_close(backend.to_numpy(actual.std), sigma)
+    expected_x = (filtered - mu[..., None, None]) / sigma[..., None, None]
+    _assert_close(backend.to_numpy(actual.x), expected_x)
 
 
 @pytest.mark.maths("M-SYN-LBFGS")
