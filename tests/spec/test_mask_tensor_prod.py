@@ -732,37 +732,130 @@ def test_exchanging_the_blocks_of_a_separable_mask_changes_no_value(
 
 PATHS = [
     # Two 1D blocks, the first without a low-pass filter (12 is not divisible by 2^3): mixed
-    # scales along block 1 only.
-    pytest.param([1, 1], (12, 16), [3, 1], (False, True), id="1d-1d-no-lowpass-in-0"),
-    # 1D first, then 2D: block order other than check B's, periodic in time only.
-    pytest.param([1, 2], (8, 16, 16), [1, 2], (True, False), id="1d-2d"),
-    # Check B's geometry, every block non-periodic.
-    pytest.param([2, 1], (16, 16, 8), [2, 2], (False, False), id="2d-1d"),
-    # Three blocks, every block with its low-pass filter.
-    pytest.param([1, 1, 1], (16, 16, 16), [1, 1, 1], (True, False, True), id="1d-1d-1d"),
+    # scales pair the wavelets of block 0 with the low-pass filter of block 1, and the second
+    # layer downsamples along both blocks. The order changes masks of both layers.
+    pytest.param(
+        [1, 1],
+        (12, 16),
+        [3, 2],
+        (False, True),
+        (1, 2, 2, 2, 2),
+        ("layer1", "layer2"),
+        id="1d-1d-no-lowpass-in-0",
+    ),
+    # 1D first, then 2D: another block order, periodic along block 0 only.
+    pytest.param(
+        [1, 2], (8, 16, 16), [1, 2], (True, False), (4, 6, 1, 1, 3), ("layer1",), id="1d-2d"
+    ),
+    # Check B's geometry with 16 frames, every block non-periodic: one mask whose order changes
+    # layer 1, one whose order changes layer 2 (no chain found changes both, and their union
+    # changes layer 1 only).
+    pytest.param(
+        [2, 1],
+        (16, 16, 16),
+        [2, 2],
+        (False, False),
+        (4, 4, 1, 2, 3),
+        ("layer1",),
+        id="2d-1d-layer1",
+    ),
+    pytest.param(
+        [2, 1],
+        (16, 16, 16),
+        [2, 2],
+        (False, False),
+        (2, 5, 3, 1, 3),
+        ("layer2",),
+        id="2d-1d-layer2",
+    ),
+    # Three blocks, every block with its low-pass filter, a second-layer downsampling along
+    # block 2.
+    pytest.param(
+        [1, 1, 1],
+        (16, 16, 16),
+        [1, 1, 2],
+        (True, False, True),
+        (4, 1, 1, 2, 2),
+        ("layer1",),
+        id="1d-1d-1d",
+    ),
 ]
 
 
-@pytest.mark.parametrize(("blocks", "shape", "J", "pbc"), PATHS)
+def _chain_mask(
+    shape: tuple[int, ...], blocks: list[int], chain: tuple[int, int, int, int, int]
+) -> Bool:
+    """``count`` cubes of ``side`` samples per axis, the k-th starting at ``base + k * step0`` along
+    the axes of block 0 and ``base + k * step1`` along the others: a hole that moves along every
+    block, so that a convolution along one block merges what a downsampling along another
+    thresholds (the pattern of check A)."""
+    base, step0, step1, side, count = chain
+    mask = np.zeros(shape, dtype=bool)
+    for k in range(count):
+        start = [base + k * (step0 if axis < blocks[0] else step1) for axis in range(len(shape))]
+        mask[tuple(slice(s % n, s % n + side) for s, n in zip(start, shape, strict=True))] = True
+    return mask
+
+
+def _level_first_masks(
+    mask: Bool,
+    masks: dict[str, Any],
+    blocks: list[int],
+    J: list[int],  # noqa: N803
+    pbc: list[bool],
+) -> dict[str, dict[Any, Bool]]:
+    """The masks under the level-first order, every downsampling of a layer before its
+    convolutions, with the oracle's steps T_a and Δ_a: layer 1 from m⁽⁰⁾, layer 2 from the
+    entry's m₁(j₂), so that each layer's order is seen alone."""
+
+    def down(m: Bool, a: int, times: int) -> Bool:
+        for _ in range(times):
+            m = spec.spec_mask_down_tensor_prod(m, blocks, a, pbc)[0]
+        return m
+
+    out: dict[str, dict[Any, Bool]] = {"layer1": {}, "layer2": {}}
+    for j in masks["layer1"]:
+        m = mask
+        for a in range(len(blocks)):
+            m = down(m, a, j[a])
+        for a in range(len(blocks)):
+            if j[a] < J[a]:
+                m = spec.spec_mask_conv_tensor_prod(m, blocks, a, pbc)
+        out["layer1"][j] = m
+    for j2, j3 in masks["layer2"]:
+        m = masks["layer1"][j2]
+        for a in range(len(blocks)):
+            m = down(m, a, j3[a] - j2[a])
+        for a in range(len(blocks)):
+            m = spec.spec_mask_conv_tensor_prod(m, blocks, a, pbc)
+        out["layer2"][j2, j3] = m
+    return out
+
+
+@pytest.mark.parametrize(("blocks", "shape", "J", "pbc", "chain", "differs"), PATHS)
 def test_the_data_path_carries_the_masks_of_the_masks_function(
     blocks: list[int],
     shape: tuple[int, ...],
     J: list[int],  # noqa: N803
     pbc: tuple[bool, ...],
+    chain: tuple[int, int, int, int, int],
+    differs: tuple[str, ...],
 ) -> None:
     """The oracle computes the layer masks twice: along the data, in
     ``spec_first_layer_masked_tensor_prod`` and ``spec_second_layer_masked_tensor_prod``, which
     the statistics use, and in ``spec_masks_tensor_prod``, which the engine's pull requests
     compare with. For every scale j of J_all, m₁(j) of the first equals ``["layer1"][j]``, and for
     every pair (j₂, j₃) of S3, m₂(j₂, j₃) of the second, from |W_{j₂} x| and m₁(j₂), equals
-    ``["layer2"][j2, j3]``, exactly. The mask is three samples scattered over the product grid,
-    so that it varies along every block; the cases reach a block without low-pass filter, mixed
+    ``["layer2"][j2, j3]``, exactly. The cases reach a block without low-pass filter, mixed
     scales, the low-pass scale of every block, another block order, periodic and not, and three
-    blocks."""
-    rng = np.random.default_rng(21)
-    mask = np.zeros(shape, dtype=bool)
-    mask.flat[rng.choice(mask.size, size=3, replace=False)] = True
-    x = rng.standard_normal((1, 1, *shape))
+    blocks. Their masks are holes that move along every block, chosen so that the level-first
+    order changes some mask of the layers in ``differs``: a data path in that order would fail.
+    Layer 2 is listed only where a mask was found for it: m₁(j₂) is already dilated, and the
+    last Δ of the layer covers what a merge adds, so in 160 masks tried per case the order of
+    layer 2 changed no mask of ``[1D, 2D]`` or of three blocks. It changes the values there
+    through the reweighting maps, which check B compares."""
+    mask = _chain_mask(shape, blocks, chain)
+    x = np.random.default_rng(21).standard_normal((1, 1, *shape))
     lowpass = spec.spec_lowpass_tensor_prod(blocks, shape, J, "ST")
     sets = spec.spec_index_sets_tensor_prod(J, lowpass)
     L = [spec.ORIENTATIONS[n] for n in blocks]  # noqa: N806
@@ -781,9 +874,13 @@ def test_the_data_path_carries_the_masks_of_the_masks_function(
             np.abs(w2), m1, blocks, j2, j3, L, list(pbc)
         )
         np.testing.assert_array_equal(m2, masks["layer2"][j2, j3], f"layer 2, {(j2, j3)}")
-    # Not trivial: some mask of each layer is partly invalid.
-    assert any(0 < m.mean() < 1 for m in masks["layer1"].values())
-    assert any(0 < m.mean() < 1 for m in masks["layer2"].values())
+    # The case reaches the order: under the level-first order some mask of these layers differs.
+    level_first = _level_first_masks(mask, masks, blocks, J, list(pbc))
+    for layer in differs:
+        changed = [
+            k for k, m in level_first[layer].items() if not np.array_equal(m, masks[layer][k])
+        ]
+        assert changed, layer
 
 
 # ---------------------------------------------------------------------- data, path without mask
