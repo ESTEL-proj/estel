@@ -18,9 +18,13 @@ The configurations reach what a kind mask would not (each test asserts that its 
 mask that survives to the coarsest level, so that the centring over the valid pixels matters; an
 open 2D block large enough that the two borders of an S4 differ; a hole on the edge of a periodic
 block, whose support wraps; a 2D fraction f with 0.33 < f ≤ 0.5 in a downsampling, invalid with the
-threshold of 2D data and valid with that of 1D data. The engine refuses a mean with no valid pixel
-when the operator is built (pull request 4 of the run leaves such means out), where the oracle
-gives NaN: every mask here leaves a valid pixel to every window.
+threshold of 2D data and valid with that of 1D data. Two cases have the 2D block after the 1D
+blocks: one with J = 3 on it and two maps, so that first-layer data are brought down two levels
+and the arms of the second layer are brought along it in several pieces, the low-pass filter on;
+one after two 1D blocks with J = 2 each, so that a piece holds the arms of both. The engine
+refuses a mean with no valid pixel when the operator is built (pull request 4 of the run leaves
+such means out), where the oracle gives NaN: every mask here leaves a valid pixel to every
+window.
 
 Comparisons of two float64 computations use ``[rounding.float64]`` of ``tests/tolerances.toml``,
 atol relative to the largest expected value. A disagreement is a finding: change neither the
@@ -81,8 +85,8 @@ def _close(actual: Any, expected: Any, what: str, scale: float | None = None) ->
 class Case(NamedTuple):
     """One configuration: the blocks (their numbers of axes, in order), the spatial shape, the
     ``pbc``, J and L of each block, ``lowpass``, the number of channels, ``standardize``,
-    ``norm``, the mask of the 2D block, and whether ``mask`` is given as a list (else as an array
-    of the spatial shape)."""
+    ``norm``, the mask of the 2D block, whether ``mask`` is given as a list (else as an array
+    of the spatial shape), and the number of batch elements."""
 
     blocks: tuple[int, ...]
     shape: tuple[int, ...]
@@ -95,6 +99,7 @@ class Case(NamedTuple):
     norm: str
     hole: Bool
     listed: bool
+    batch: int = 1
 
     @property
     def masked(self) -> int:
@@ -140,6 +145,17 @@ def _corner_hole_32() -> Bool:
     return hole
 
 
+def _middle_hole_32() -> Bool:
+    """A 3 x 2 hole inside a 32 x 32 periodic block, for J = 3 on that block: it reaches the
+    level 1 (16 x 16), so that the first-layer data of scale 0 are brought down two levels and
+    the arms of the second layer along the 2D block are brought piece by piece, several pieces
+    per chain; it is gone at level 2 (8 x 8), where one invalid pixel would cover the level once
+    dilated twice and leave S3 and S4 without a valid pixel."""
+    hole = np.zeros((32, 32), dtype=bool)
+    hole[10:13, 20:22] = True
+    return hole
+
+
 CASES = {
     "2d-1d periodic, hole on the edge, list": Case(
         (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
@@ -161,11 +177,20 @@ CASES = {
         (2, 1, 1), (16, 16, 4, 4), (True, False, True), (2, 1, 1), (4, 2, 2), "ST", 1, True,
         "none", _edge_hole_16(), True,
     ),
+    "1d-2d, J = 3 on the 2D block, two maps": Case(
+        (1, 2), (8, 32, 32), (True, True), (2, 3), (2, 4), "ST", 1, False, "none",
+        _middle_hole_32(), True, 2,
+    ),
+    "1d-1d-2d, two blocks before the 2D block": Case(
+        (1, 1, 2), (4, 4, 16, 16), (True, False, True), (2, 2, 2), (2, 2, 2), None, 1, False,
+        "none", _edge_hole_16(), False,
+    ),
 }  # fmt: skip
 
 
 def _field(case: Case, seed: int = 0) -> NDArray[np.float64]:
-    values = np.random.default_rng(seed).standard_normal((1, case.channels, *case.shape)) + 0.3
+    shape = (case.batch, case.channels, *case.shape)
+    values = np.random.default_rng(seed).standard_normal(shape) + 0.3
     # The missing samples hold NaN: neither the engine nor the oracle may read them.
     return np.where(case.grid, np.nan, values)
 
@@ -423,7 +448,8 @@ def test_the_statistics_equal_the_oracle(name: str) -> None:
 
 
 def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
-    """The configurations above hold, each in at least one case: a mask that survives to the
+    """A guard of the configurations, which reads the oracle only and nothing of ESTEL: the
+    cases above reach, each in at least one case, a mask that survives to the
     coarsest level of the low-pass filter in every block (the centring over the valid pixels
     differs from the centring over every pixel); an open 2D block where the two borders of some
     S4 differ along that block, its window not empty; a hole on the edge of a periodic 2D block
