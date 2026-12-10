@@ -268,6 +268,17 @@ type = "allowlist"
 source_module = "estel._spec"
 allowed_external = ["numpy"]
 
+[[tool.importlinter.contracts]]
+id = "oracle-not-imported"
+name = "Nothing in estel outside estel._spec imports estel._spec"
+type = "optional_forbidden"
+# The other direction of oracle-independence (#362). A forbidden contract skips a source that
+# contains the forbidden module, or is contained in it: the oracle's imports of its own modules
+# are left out, and so is an import written in estel/__init__.py itself (accepted on #362).
+source_modules = ["estel", "estel.**"]
+forbidden_modules = ["estel._spec"]
+broken_contract_guidance = "estel._spec is the independent oracle: the library shares no code with it (src/estel/_spec/AGENTS.md). Write what you need in the library instead of importing it."
+
 # ---------------------------------------------------------------- news fragments (towncrier)
 
 [tool.towncrier]
