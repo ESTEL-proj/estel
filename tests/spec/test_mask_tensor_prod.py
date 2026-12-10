@@ -489,9 +489,10 @@ def test_transcription_gives_the_means_of_each_layer() -> None:
     centred = low - _mean_b(low, windows["centre"])
     _close(out["S2"][(0, 0, 0, *B_J, 0, 0)], _mean_b(np.abs(centred) ** 2, windows["S1"][B_J]))
 
-    for j2, j3 in (((0, 0), (0, 1)), ((0, 1), (1, 1))):
+    arms = {}  # (l2, l3, *spatial), 2 axes each
+    for j2, j3 in (((0, 0), (0, 1)), ((0, 1), (0, 1)), ((0, 1), (1, 1))):
         w2, m2 = first[j2]
-        v = _transcribed_second_layer(np.abs(w2), m2, j2, j3)  # (l2, l3, *spatial), 2 axes each
+        v = arms[j2, j3] = _transcribed_second_layer(np.abs(w2), m2, j2, j3)
         window3 = windows["S3"][j2, j3]
         assert window3.any(), (j2, j3)
         s3 = _mean_b(v * np.conj(first[j3][0])[None, None], window3)
@@ -499,6 +500,12 @@ def test_transcription_gives_the_means_of_each_layer() -> None:
         # S4 with j₁ = j₂: the arm of j₂ against itself.
         s4 = _mean_b(v[:, :, None, None] * np.conj(v)[None, None], windows["S4"][j2, j2, j3])
         _close(out["S4"][(0, 0, 0, *j2, *j2, *j3)], s4)
+    # S4 of two different arms, j₁ = (0, 0) and j₂ = (0, 1) at j₃ = (0, 1).
+    j1, j2, j3 = (0, 0), (0, 1), (0, 1)
+    left, right = arms[j1, j3], arms[j2, j3]
+    s4 = _mean_b(left[:, :, None, None] * np.conj(right)[None, None], windows["S4"][j1, j2, j3])
+    assert windows["S4"][j1, j2, j3].any()
+    _close(out["S4"][(0, 0, 0, *j1, *j2, *j3)], s4)
     assert np.isnan(out["S3"][0, 0, 0, 0, 0, 1, 0]).all()
 
 
