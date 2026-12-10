@@ -1,0 +1,1524 @@
+{
+ "environment": {
+  "estel": "1.0.0",
+  "statistics_reference": 0,
+  "estel_ref": null,
+  "estel_options": {},
+  "torch": "2.15.0+cu132",
+  "numpy": "2.5.5",
+  "python": "3.13.16",
+  "host": "compute-114-15",
+  "platform": "Linux-5.14.0-427.13.1.el9_4.x86_64-x86_64-with-glibc2.39",
+  "processor": "x86_64",
+  "cpu_count": 128,
+  "device": "auto",
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "gpu_memory_gib": 79.250732421875,
+  "cuda": "13.2",
+  "cudnn": 92600,
+  "date": "2026-12-07T13:54:47"
+ },
+ "settings": {
+  "child": false,
+  "case": null,
+  "quick": false,
+  "all": true,
+  "sst": true,
+  "cases": "32x64x32,48x48x16,32x96x16,64x64x16",
+  "nc": "1,2",
+  "device": "auto",
+  "dtype": "float32",
+  "warmup": 1,
+  "repeats": 3,
+  "threads": 4,
+  "seed": 1,
+  "timeout": 2400,
+  "profile": "auto",
+  "no_skip": false,
+  "check_cpu": false,
+  "tag": "base",
+  "mask": false,
+  "out_dir": "/home/richardp/estel_bench_results"
+ },
+ "rows": [
+  {
+   "case": "16x32x8",
+   "shape": [
+    16,
+    16,
+    32,
+    8
+   ],
+   "points": 65536,
+   "nc": 1,
+   "J": [
+    1,
+    2,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.273476529866457,
+   "first_apply_s": 3.2640746398828924,
+   "n_floats": 34456,
+   "peak_build_gib": 0.6487236022949219,
+   "forward_s": 0.04501483961939812,
+   "forward_runs_s": [
+    0.059601491782814264,
+    0.04501483961939812,
+    0.04497488494962454
+   ],
+   "peak_forward_gib": 0.6717047691345215,
+   "fwd_bwd_s": 0.08201714279130101,
+   "fwd_bwd_runs_s": [
+    0.13571510231122375,
+    0.08141722716391087,
+    0.08201714279130101
+   ],
+   "peak_fwd_bwd_gib": 1.809743881225586,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "16x32x16",
+   "shape": [
+    16,
+    16,
+    32,
+    16
+   ],
+   "points": 131072,
+   "nc": 1,
+   "J": [
+    1,
+    2,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.11433870904147625,
+   "first_apply_s": 0.5731300259940326,
+   "n_floats": 34456,
+   "peak_build_gib": 1.2648506164550781,
+   "forward_s": 0.063300178386271,
+   "forward_runs_s": [
+    0.08088193321600556,
+    0.06298985984176397,
+    0.063300178386271
+   ],
+   "peak_forward_gib": 1.3126120567321777,
+   "fwd_bwd_s": 0.11526954313740134,
+   "fwd_bwd_runs_s": [
+    0.14981662388890982,
+    0.11445602122694254,
+    0.11526954313740134
+   ],
+   "peak_fwd_bwd_gib": 3.5325822830200195,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "32x32x16",
+   "shape": [
+    32,
+    32,
+    32,
+    16
+   ],
+   "points": 524288,
+   "nc": 1,
+   "J": [
+    2,
+    2,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.13454200979322195,
+   "first_apply_s": 0.5968986214138567,
+   "n_floats": 135952,
+   "peak_build_gib": 5.096430778503418,
+   "forward_s": 0.25663850409910083,
+   "forward_runs_s": [
+    0.2807359118014574,
+    0.25651535112410784,
+    0.25663850409910083
+   ],
+   "peak_forward_gib": 5.449258327484131,
+   "fwd_bwd_s": 0.5273630511946976,
+   "fwd_bwd_runs_s": [
+    0.5679816748015583,
+    0.5271784919314086,
+    0.5273630511946976
+   ],
+   "peak_fwd_bwd_gib": 18.036320209503174,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "32x64x16",
+   "shape": [
+    32,
+    32,
+    64,
+    16
+   ],
+   "points": 1048576,
+   "nc": 1,
+   "J": [
+    2,
+    3,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.13381883967667818,
+   "first_apply_s": 1.0295917009934783,
+   "n_floats": 337276,
+   "peak_build_gib": 10.375032424926758,
+   "forward_s": 0.6420277482829988,
+   "forward_runs_s": [
+    0.6661403640173376,
+    0.641281615011394,
+    0.6420277482829988
+   ],
+   "peak_forward_gib": 11.197324275970459,
+   "fwd_bwd_s": 1.3435115120373666,
+   "fwd_bwd_runs_s": [
+    1.4117668261751533,
+    1.3435115120373666,
+    1.341306866146624
+   ],
+   "peak_fwd_bwd_gib": 48.148616313934326,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "32x128x32",
+   "shape": [
+    32,
+    32,
+    128,
+    32
+   ],
+   "points": 4194304,
+   "nc": 1,
+   "J": [
+    2,
+    4,
+    2
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "oom",
+   "build_s": 0.15753817977383733,
+   "first_apply_s": 6.427943021990359,
+   "n_floats": 2668332,
+   "peak_build_gib": 52.981236934661865,
+   "forward_s": 6.017300609033555,
+   "forward_runs_s": [
+    7.911975410301238,
+    6.016155262012035,
+    6.017300609033555
+   ],
+   "peak_forward_gib": 58.263911724090576,
+   "failed_stage": "backward",
+   "error": "OutOfMemoryError: CUDA out of memory. Tried to allocate 4.00 GiB. GPU 0 has a total capacity of 79.25 GiB of which 2.16 GiB is free. Including non-PyTorch memory, this process has 77.08 GiB memory in use. Of the allocated memory 64.41 GiB is allocated by PyTorch, and 12.18 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)",
+   "traceback": "values(data, filters)\n           ~~~~~~~~~~~~^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_plan.py\", line 918, in _values\n    return values_tensor_prod(data, self, cast(STFiltersTensorProd, filters))  # by _check_data\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 127, in values_tensor_prod\n    for j3, cross, gram in _second_layer_grams(backend, wavelets, plan, moduli, band, filters):\n                           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 287, in _second_layer_grams\n    return stage(0, (), {j2: as_arm(u) for j2, u in moduli.items()})\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 284, in stage\n    out.extend(stage(a + 1, (*prefix, j), filtered))\n               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 284, in stage\n    out.extend(stage(a + 1, (*prefix, j), filtered))\n               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 283, in stage\n    filtered = {**filtered, tail: wavelets.convolve(stacked, j, block=a, level=level)}\n                                  ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/wavelets/_operator_tensor_prod.py\", line 428, in convolve\n    out = self._data._conv(flat, filters[a]._conv_tables(level[a]), level[a], block=a)\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/data/_tensor_prod.py\", line 192, in _conv\n    return spec.geometry._conv_along(\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^\n        x,\n        ^^\n    ...<4 lines>...\n        owner=f\"DataTensorProd._conv (block {block})\",\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/data/_cartesian.py\", line 179, in _conv_along\n    imag = correlate(x_re, k_im) + correlate(x_im, k_re)\n           ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~\ntorch.OutOfMemoryError: CUDA out of memory. Tried to allocate 4.00 GiB. GPU 0 has a total capacity of 79.25 GiB of which 2.16 GiB is free. Including non-PyTorch memory, this process has 77.08 GiB memory in use. Of the allocated memory 64.41 GiB is allocated by PyTorch, and 12.18 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)\n",
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "64x128x32",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "64x256x32",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "64x256x42",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "128x256x32",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "128x256x42",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "128x512x32",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "128x512x42",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "256x512x32",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "256x512x42",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "256x1024x42",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "32x64",
+   "shape": [
+    32,
+    32,
+    64
+   ],
+   "points": 65536,
+   "nc": 1,
+   "J": [
+    2,
+    3
+   ],
+   "L": [
+    4,
+    2
+   ],
+   "pbc": [
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.14306950429454446,
+   "first_apply_s": 0.833681657910347,
+   "n_floats": 43392,
+   "peak_build_gib": 0.1756901741027832,
+   "forward_s": 0.04349740035831928,
+   "forward_runs_s": [
+    0.046738720033317804,
+    0.0431069596670568,
+    0.04349740035831928
+   ],
+   "peak_forward_gib": 0.20150995254516602,
+   "fwd_bwd_s": 0.09636613121256232,
+   "fwd_bwd_runs_s": [
+    0.1356525751762092,
+    0.09627209277823567,
+    0.09636613121256232
+   ],
+   "peak_fwd_bwd_gib": 0.7095828056335449,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "64x128",
+   "shape": [
+    64,
+    64,
+    128
+   ],
+   "points": 524288,
+   "nc": 1,
+   "J": [
+    3,
+    4
+   ],
+   "L": [
+    4,
+    2
+   ],
+   "pbc": [
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.14948118710890412,
+   "first_apply_s": 0.5322328517213464,
+   "n_floats": 212716,
+   "peak_build_gib": 1.4239373207092285,
+   "forward_s": 0.2225105962716043,
+   "forward_runs_s": [
+    0.23978692991659045,
+    0.2225105962716043,
+    0.22220526728779078
+   ],
+   "peak_forward_gib": 1.5890564918518066,
+   "fwd_bwd_s": 0.35620557190850377,
+   "fwd_bwd_runs_s": [
+    0.4063903787173331,
+    0.35620557190850377,
+    0.3550008609890938
+   ],
+   "peak_fwd_bwd_gib": 7.100347518920898,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "64x256",
+   "shape": [
+    64,
+    64,
+    256
+   ],
+   "points": 1048576,
+   "nc": 1,
+   "J": [
+    3,
+    5
+   ],
+   "L": [
+    4,
+    2
+   ],
+   "pbc": [
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.143842366989702,
+   "first_apply_s": 0.7808873481117189,
+   "n_floats": 370208,
+   "peak_build_gib": 2.861855983734131,
+   "forward_s": 0.4419585997238755,
+   "forward_runs_s": [
+    0.45852872636169195,
+    0.4419585997238755,
+    0.44157965295016766
+   ],
+   "peak_forward_gib": 3.3406410217285156,
+   "fwd_bwd_s": 0.7041089693084359,
+   "fwd_bwd_runs_s": [
+    0.7768030022270977,
+    0.7041089693084359,
+    0.7035776525735855
+   ],
+   "peak_fwd_bwd_gib": 15.580644130706787,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "128x256",
+   "shape": [
+    128,
+    128,
+    256
+   ],
+   "points": 4194304,
+   "nc": 1,
+   "J": [
+    4,
+    5
+   ],
+   "L": [
+    4,
+    2
+   ],
+   "pbc": [
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.1385699398815632,
+   "first_apply_s": 3.452582435682416,
+   "n_floats": 736376,
+   "peak_build_gib": 11.457165241241455,
+   "forward_s": 1.6916232067160308,
+   "forward_runs_s": [
+    1.7139895223081112,
+    1.6916232067160308,
+    1.690918271895498
+   ],
+   "peak_forward_gib": 12.746558666229248,
+   "fwd_bwd_s": 2.6800711029209197,
+   "fwd_bwd_runs_s": [
+    3.0974600152112544,
+    2.679122395813465,
+    2.6800711029209197
+   ],
+   "peak_fwd_bwd_gib": 63.86264705657959,
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "profile": {
+    "unit": "ms of self time on the device",
+    "total_ms": 5325.497192000028,
+    "by_kind_ms": {
+     "gram products (matmul)": 2710.7116419999943,
+     "stack / concat / copy": 871.0658719999983,
+     "convolution": 776.636138000006,
+     "elementwise (modulus, where, mul, add)": 772.6005760000166,
+     "other": 159.22598700001754,
+     "downsampling (strided conv, avg)": 28.19367599999573,
+     "reductions (sum, mean)": 6.628642000001404,
+     "gather / index / scatter": 0.4346589999990538
+    },
+    "top": [
+     {
+      "op": "aten::bmm",
+      "ms": 1369.4526589999953,
+      "calls": 3960
+     },
+     {
+      "op": "ampere_cgemm_32x32_tn",
+      "ms": 1052.7240279999999,
+      "calls": 596
+     },
+     {
+      "op": "aten::copy_",
+      "ms": 336.15537900000606,
+      "calls": 6998
+     },
+     {
+      "op": "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#7}::operator()() const::{lambda(float)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#7}::operator()() const::{lambda(float)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#7}::operator()() const::{lambda(float)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#7}::operator()() const::{lambda(float)#1} const&)::{lambda(int)#1})",
+      "ms": 279.13207300000556,
+      "calls": 2264
+     },
+     {
+      "op": "aten::convolution_backward",
+      "ms": 196.2693850000035,
+      "calls": 285
+     },
+     {
+      "op": "ampere_cgemm_64x64_tn",
+      "ms": 193.54646699999878,
+      "calls": 64
+     },
+     {
+      "op": "aten::cudnn_convolution",
+      "ms": 192.0486839999995,
+      "calls": 285
+     },
+     {
+      "op": "aten::add",
+      "ms": 121.28435099999831,
+      "calls": 1324
+     },
+     {
+      "op": "aten::cat",
+      "ms": 119.11837499999619,
+      "calls": 543
+     },
+     {
+      "op": "void implicit_convolve_sgemm<float, float, int, 128, 5, 5, 3, 3, 3, 1, false, false, true>(int, int, int, float const*, int, float*, float const*, kernel_conv_params, unsigned long long, int, float, float, int, float const*, float const*, bool, bool, int, int)",
+      "ms": 100.30031299999999,
+      "calls": 107
+     },
+     {
+      "op": "void cudnn::cnn::dgrad2d_grouped_direct_kernel<float, int, float, float, false, true, 2, 0>(cudnn::cnn::DgradGroupedDirectParams, float const*, float const*, float*, float, float)",
+      "ms": 96.58490899999812,
+      "calls": 160
+     },
+     {
+      "op": "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::complex<float>)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::complex<float>)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::complex<float>)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::complex<float>)#1} const&)::{lambda(int)#1})",
+      "ms": 93.01870700000099,
+      "calls": 558
+     },
+     {
+      "op": "void cudnn::cnn::conv2d_grouped_direct_kernel<false, true, false, false, false, false, 1, 0, int, float, float, float, float, float, float>(cudnn::cnn::GroupedDirectFpropParams, float const*, float const*, float*, float, float, float const*, float const*, float const*, float const*, cudnnActivationStruct)",
+      "ms": 91.7483709999995,
+      "calls": 178
+     },
+     {
+      "op": "aten::add_",
+      "ms": 90.85242899999814,
+      "calls": 531
+     },
+     {
+      "op": "void at::native::vectorized_elementwise_kernel<2, at::native::CUDAFunctor_add<c10::complex<float> >, std::array<char*, 3ul>, false>(int, at::native::CUDAFunctor_add<c10::complex<float> >, std::array<char*, 3ul>)",
+      "ms": 82.44336299999989,
+      "calls": 298
+     },
+     {
+      "op": "aten::mul",
+      "ms": 78.73209400000025,
+      "calls": 526
+     },
+     {
+      "op": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, false>(int, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>)",
+      "ms": 75.83772599999874,
+      "calls": 547
+     },
+     {
+      "op": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::BinaryFunctor<c10::complex<float>, c10::complex<float>, c10::complex<float>, at::native::binary_internal::MulFunctor<c10::complex<float> > > >(at::TensorIteratorBase&, at::native::BinaryFunctor<c10::complex<float>, c10::complex<float>, c10::complex<float>, at::native::binary_internal::MulFunctor<c10::complex<float> > > const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl<at::native::BinaryFunctor<c10::complex<float>, c10::complex<float>, c10::complex<float>, at::native::binary_internal::MulFunctor<c10::complex<float> > > >(at::TensorIteratorBase&, at::native::BinaryFunctor<c10::complex<float>, c10::complex<float>, c10::complex<float>, at::native::binary_internal::MulFunctor<c10::complex<float> > > const&)::{lambda(int)#1})",
+      "ms": 70.64536099999968,
+      "calls": 160
+     },
+     {
+      "op": "Memset (Device)",
+      "ms": 58.94019300000453,
+      "calls": 1320
+     },
+     {
+      "op": "aten::zero_",
+      "ms": 58.905631000004945,
+      "calls": 1298
+     },
+     {
+      "op": "void cudnn::detail::dgrad_engine<float, 512, 6, 5, 3, 3, 3, false>(int, int, int, float const*, int, float const*, int, float*, kernel_grad_params, unsigned long long, int, unsigned long long, int, float, int, int, int)",
+      "ms": 55.92376800000109,
+      "calls": 24
+     },
+     {
+      "op": "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::complex<float> > >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<c10::complex<float> > const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::complex<float> > >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<c10::complex<float> > const&)::{lambda(int)#1})",
+      "ms": 52.027789000001505,
+      "calls": 736
+     },
+     {
+      "op": "void cudnn::cnn::dgrad2d_grouped_direct_kernel<float, int, float, float, false, true, 1, 0>(cudnn::cnn::DgradGroupedDirectParams, float const*, float const*, float*, float, float)",
+      "ms": 43.111906000002755,
+      "calls": 96
+     },
+     {
+      "op": "void at::native::vectorized_elementwise_kernel<2, at::native::conj_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::complex<float>)#1}, std::array<char*, 2ul>, false>(int, at::native::conj_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::complex<float>)#1}, std::array<char*, 2ul>)",
+      "ms": 37.68239800001844,
+      "calls": 2652
+     },
+     {
+      "op": "aten::conj_physical",
+      "ms": 36.51750700001052,
+      "calls": 5280
+     },
+     {
+      "op": "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::conj_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::complex<float>)#1}>(at::TensorIteratorBase&, at::native::conj_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::complex<float>)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::conj_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::complex<float>)#1}>(at::TensorIteratorBase&, at::native::conj_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::complex<float>)#1} const&)::{lambda(int)#1})",
+      "ms": 35.080151999997966,
+      "calls": 1968
+     },
+     {
+      "op": "void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::OpaqueType<8u>, unsigned int, 1, 128, 1, 16, 2>(char*, at::native::(anonymous namespace)::CatArrInputTensorMetadata<at::native::(anonymous namespace)::OpaqueType<8u>, unsigned int, 128, 1>, at::native::(anonymous namespace)::TensorSizeStride<unsigned int, 4u>, int, unsigned int)",
+      "ms": 30.98451999999862,
+      "calls": 51
+     },
+     {
+      "op": "ampere_cgemm_32x64_nc",
+      "ms": 25.347500000000466,
+      "calls": 596
+     },
+     {
+      "op": "ampere_cgemm_64x32_nn",
+      "ms": 24.88791900000116,
+      "calls": 596
+     },
+     {
+      "op": "aten::complex",
+      "ms": 24.7676430000003,
+      "calls": 210
+     }
+    ]
+   }
+  },
+  {
+   "case": "128x512",
+   "shape": [
+    128,
+    128,
+    512
+   ],
+   "points": 8388608,
+   "nc": 1,
+   "J": [
+    4,
+    6
+   ],
+   "L": [
+    4,
+    2
+   ],
+   "pbc": [
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "oom",
+   "build_s": 0.15914178593084216,
+   "first_apply_s": 4.64633826399222,
+   "n_floats": 1174204,
+   "peak_build_gib": 22.970157623291016,
+   "forward_s": 3.551413966808468,
+   "forward_runs_s": [
+    3.57329882029444,
+    3.549839925020933,
+    3.551413966808468
+   ],
+   "peak_forward_gib": 28.205846309661865,
+   "failed_stage": "backward",
+   "error": "OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 79.25 GiB of which 1.28 GiB is free. Including non-PyTorch memory, this process has 77.96 GiB memory in use. Of the allocated memory 75.20 GiB is allocated by PyTorch, and 2.28 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)",
+   "traceback": "oop(backend.name)(data, plan=plan, filters=filters)\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/functional/_scattering.py\", line 45, in loop\n    return plan._values(data, filters)\n           ~~~~~~~~~~~~^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_plan.py\", line 918, in _values\n    return values_tensor_prod(data, self, cast(STFiltersTensorProd, filters))  # by _check_data\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 127, in values_tensor_prod\n    for j3, cross, gram in _second_layer_grams(backend, wavelets, plan, moduli, band, filters):\n                           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 287, in _second_layer_grams\n    return stage(0, (), {j2: as_arm(u) for j2, u in moduli.items()})\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 284, in stage\n    out.extend(stage(a + 1, (*prefix, j), filtered))\n               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 283, in stage\n    filtered = {**filtered, tail: wavelets.convolve(stacked, j, block=a, level=level)}\n                                  ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/wavelets/_operator_tensor_prod.py\", line 428, in convolve\n    out = self._data._conv(flat, filters[a]._conv_tables(level[a]), level[a], block=a)\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/data/_tensor_prod.py\", line 192, in _conv\n    return spec.geometry._conv_along(\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^\n        x,\n        ^^\n    ...<4 lines>...\n        owner=f\"DataTensorProd._conv (block {block})\",\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/data/_cartesian.py\", line 183, in _conv_along\n    return array_backend.real_pairs_to_complex(xp.stack([real, imag], axis=-1))\n                                               ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^\ntorch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 79.25 GiB of which 1.28 GiB is free. Including non-PyTorch memory, this process has 77.96 GiB memory in use. Of the allocated memory 75.20 GiB is allocated by PyTorch, and 2.28 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)\n",
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "256x512",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "32x64x32",
+   "shape": [
+    32,
+    32,
+    64,
+    32
+   ],
+   "points": 2097152,
+   "nc": 1,
+   "J": [
+    2,
+    3,
+    2
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "oom",
+   "build_s": 0.1299550230614841,
+   "first_apply_s": 3.009781770873815,
+   "n_floats": 1339000,
+   "peak_build_gib": 26.227461338043213,
+   "forward_s": 2.4331369660794735,
+   "forward_runs_s": [
+    2.460530423093587,
+    2.4314996050670743,
+    2.4331369660794735
+   ],
+   "peak_forward_gib": 27.874812126159668,
+   "failed_stage": "backward",
+   "error": "OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 79.25 GiB of which 847.88 MiB is free. Including non-PyTorch memory, this process has 78.41 GiB memory in use. Of the allocated memory 72.70 GiB is allocated by PyTorch, and 5.22 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)",
+   "traceback": "alues(data, filters)\n           ~~~~~~~~~~~~^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_plan.py\", line 918, in _values\n    return values_tensor_prod(data, self, cast(STFiltersTensorProd, filters))  # by _check_data\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 127, in values_tensor_prod\n    for j3, cross, gram in _second_layer_grams(backend, wavelets, plan, moduli, band, filters):\n                           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 287, in _second_layer_grams\n    return stage(0, (), {j2: as_arm(u) for j2, u in moduli.items()})\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 284, in stage\n    out.extend(stage(a + 1, (*prefix, j), filtered))\n               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 284, in stage\n    out.extend(stage(a + 1, (*prefix, j), filtered))\n               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 283, in stage\n    filtered = {**filtered, tail: wavelets.convolve(stacked, j, block=a, level=level)}\n                                  ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/wavelets/_operator_tensor_prod.py\", line 428, in convolve\n    out = self._data._conv(flat, filters[a]._conv_tables(level[a]), level[a], block=a)\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/data/_tensor_prod.py\", line 192, in _conv\n    return spec.geometry._conv_along(\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^\n        x,\n        ^^\n    ...<4 lines>...\n        owner=f\"DataTensorProd._conv (block {block})\",\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/data/_cartesian.py\", line 179, in _conv_along\n    imag = correlate(x_re, k_im) + correlate(x_im, k_re)\n           ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~\ntorch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 79.25 GiB of which 847.88 MiB is free. Including non-PyTorch memory, this process has 78.41 GiB memory in use. Of the allocated memory 72.70 GiB is allocated by PyTorch, and 5.22 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)\n",
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "48x48x16",
+   "shape": [
+    48,
+    48,
+    48,
+    16
+   ],
+   "points": 1769472,
+   "nc": 1,
+   "J": [
+    2,
+    2,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.13626851188018918,
+   "first_apply_s": 1.2583835907280445,
+   "n_floats": 135952,
+   "peak_build_gib": 17.200100421905518,
+   "forward_s": 0.7866141651757061,
+   "forward_runs_s": [
+    0.8151667881757021,
+    0.7865739390254021,
+    0.7866141651757061
+   ],
+   "peak_forward_gib": 18.78315258026123,
+   "fwd_bwd_s": 1.6324653238989413,
+   "fwd_bwd_runs_s": [
+    2.5848320182412863,
+    1.6315516829490662,
+    1.6324653238989413
+   ],
+   "peak_fwd_bwd_gib": 60.79535722732544,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "32x96x16",
+   "shape": [
+    32,
+    32,
+    96,
+    16
+   ],
+   "points": 1572864,
+   "nc": 1,
+   "J": [
+    2,
+    3,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.14136099675670266,
+   "first_apply_s": 1.306794818956405,
+   "n_floats": 337276,
+   "peak_build_gib": 15.561351299285889,
+   "forward_s": 0.9325108542107046,
+   "forward_runs_s": [
+    0.9581877896562219,
+    0.9316289429552853,
+    0.9325108542107046
+   ],
+   "peak_forward_gib": 16.79378080368042,
+   "fwd_bwd_s": 1.9570058388635516,
+   "fwd_bwd_runs_s": [
+    3.0570875937119126,
+    1.9570058388635516,
+    1.956084012053907
+   ],
+   "peak_fwd_bwd_gib": 71.8298110961914,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "64x64x16",
+   "nc": 1,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "16x32x8",
+   "shape": [
+    16,
+    16,
+    32,
+    8
+   ],
+   "points": 65536,
+   "nc": 2,
+   "J": [
+    1,
+    2,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.12371547380462289,
+   "first_apply_s": 0.44902628706768155,
+   "n_floats": 137670,
+   "peak_build_gib": 1.2961978912353516,
+   "forward_s": 0.07287908298894763,
+   "forward_runs_s": [
+    0.09667117800563574,
+    0.07287908298894763,
+    0.0725186513736844
+   ],
+   "peak_forward_gib": 1.367051124572754,
+   "fwd_bwd_s": 0.14438725030049682,
+   "fwd_bwd_runs_s": [
+    0.1857869359664619,
+    0.14438725030049682,
+    0.14381764130666852
+   ],
+   "peak_fwd_bwd_gib": 3.562486171722412,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "16x32x16",
+   "shape": [
+    16,
+    16,
+    32,
+    16
+   ],
+   "points": 131072,
+   "nc": 2,
+   "J": [
+    1,
+    2,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.11860102694481611,
+   "first_apply_s": 0.35980642307549715,
+   "n_floats": 137670,
+   "peak_build_gib": 2.529672622680664,
+   "forward_s": 0.11489745089784265,
+   "forward_runs_s": [
+    0.13583856727927923,
+    0.11489745089784265,
+    0.11466941889375448
+   ],
+   "peak_forward_gib": 2.6708383560180664,
+   "fwd_bwd_s": 0.2226944430731237,
+   "fwd_bwd_runs_s": [
+    0.26928334031254053,
+    0.2224350217729807,
+    0.2226944430731237
+   ],
+   "peak_fwd_bwd_gib": 6.981425762176514,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "32x32x16",
+   "shape": [
+    32,
+    32,
+    32,
+    16
+   ],
+   "points": 524288,
+   "nc": 2,
+   "J": [
+    2,
+    2,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.12295874115079641,
+   "first_apply_s": 0.850700412876904,
+   "n_floats": 543534,
+   "peak_build_gib": 10.192795753479004,
+   "forward_s": 0.5174946659244597,
+   "forward_runs_s": [
+    0.539601809810847,
+    0.5174946659244597,
+    0.517326497938484
+   ],
+   "peak_forward_gib": 11.132349014282227,
+   "fwd_bwd_s": 1.0516174877993762,
+   "fwd_bwd_runs_s": [
+    1.139497485011816,
+    1.0516174877993762,
+    1.050071720033884
+   ],
+   "peak_fwd_bwd_gib": 36.63769292831421,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "32x64x16",
+   "shape": [
+    32,
+    32,
+    64,
+    16
+   ],
+   "points": 1048576,
+   "nc": 2,
+   "J": [
+    2,
+    3,
+    1
+   ],
+   "L": [
+    4,
+    2,
+    2
+   ],
+   "pbc": [
+    false,
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "oom",
+   "build_s": 0.12709432421252131,
+   "first_apply_s": 1.6230645682662725,
+   "n_floats": 1348722,
+   "peak_build_gib": 20.74947452545166,
+   "forward_s": 1.3714666971936822,
+   "forward_runs_s": [
+    1.4021435831673443,
+    1.3714666971936822,
+    1.3709818478673697
+   ],
+   "peak_forward_gib": 21.847301959991455,
+   "failed_stage": "backward",
+   "error": "OutOfMemoryError: CUDA out of memory. Tried to allocate 3.00 GiB. GPU 0 has a total capacity of 79.25 GiB of which 2.69 GiB is free. Including non-PyTorch memory, this process has 76.55 GiB memory in use. Of the allocated memory 67.56 GiB is allocated by PyTorch, and 8.50 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)",
+   "traceback": "tats = compute(data, plan, filters, reference, norm, ref_batch_mean)\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/functional/_scattering.py\", line 181, in compute\n    found = _loop(backend.name)(data, plan=plan, filters=filters)\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/functional/_scattering.py\", line 45, in loop\n    return plan._values(data, filters)\n           ~~~~~~~~~~~~^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_plan.py\", line 918, in _values\n    return values_tensor_prod(data, self, cast(STFiltersTensorProd, filters))  # by _check_data\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 127, in values_tensor_prod\n    for j3, cross, gram in _second_layer_grams(backend, wavelets, plan, moduli, band, filters):\n                           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 287, in _second_layer_grams\n    return stage(0, (), {j2: as_arm(u) for j2, u in moduli.items()})\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 284, in stage\n    out.extend(stage(a + 1, (*prefix, j), filtered))\n               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 284, in stage\n    out.extend(stage(a + 1, (*prefix, j), filtered))\n               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 284, in stage\n    out.extend(stage(a + 1, (*prefix, j), filtered))\n               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 262, in stage\n    return [_leaf(backend, plan, loop, filters, prefix, stack, band[prefix])]\n            ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 317, in _leaf\n    v = v * xp.reshape(crops, shape)\n        ~~^~~~~~~~~~~~~~~~~~~~~~~~~~\ntorch.OutOfMemoryError: CUDA out of memory. Tried to allocate 3.00 GiB. GPU 0 has a total capacity of 79.25 GiB of which 2.69 GiB is free. Including non-PyTorch memory, this process has 76.55 GiB memory in use. Of the allocated memory 67.56 GiB is allocated by PyTorch, and 8.50 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)\n",
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "32x128x32",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "64x128x32",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "64x256x32",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "64x256x42",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "128x256x32",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "128x256x42",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "128x512x32",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "128x512x42",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "256x512x32",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "256x512x42",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "256x1024x42",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "32x64",
+   "shape": [
+    32,
+    32,
+    64
+   ],
+   "points": 65536,
+   "nc": 2,
+   "J": [
+    2,
+    3
+   ],
+   "L": [
+    4,
+    2
+   ],
+   "pbc": [
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.12417629593983293,
+   "first_apply_s": 0.3346692700870335,
+   "n_floats": 173438,
+   "peak_build_gib": 0.35221195220947266,
+   "forward_s": 0.06367827486246824,
+   "forward_runs_s": [
+    0.06677915900945663,
+    0.06367827486246824,
+    0.06340772286057472
+   ],
+   "peak_forward_gib": 0.42124319076538086,
+   "fwd_bwd_s": 0.10900053195655346,
+   "fwd_bwd_runs_s": [
+    0.12732323817908764,
+    0.10900053195655346,
+    0.10840646689757705
+   ],
+   "peak_fwd_bwd_gib": 1.4734783172607422,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "64x128",
+   "shape": [
+    64,
+    64,
+    128
+   ],
+   "points": 524288,
+   "nc": 2,
+   "J": [
+    3,
+    4
+   ],
+   "L": [
+    4,
+    2
+   ],
+   "pbc": [
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.1273833718150854,
+   "first_apply_s": 1.4652600539848208,
+   "n_floats": 850626,
+   "peak_build_gib": 2.8484506607055664,
+   "forward_s": 0.4433998200111091,
+   "forward_runs_s": [
+    0.4610391822643578,
+    0.4433998200111091,
+    0.4427693458274007
+   ],
+   "peak_forward_gib": 3.160982131958008,
+   "fwd_bwd_s": 0.7010667268186808,
+   "fwd_bwd_runs_s": [
+    0.7544742780737579,
+    0.7010667268186808,
+    0.700786876026541
+   ],
+   "peak_fwd_bwd_gib": 14.641410827636719,
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "64x256",
+   "shape": [
+    64,
+    64,
+    256
+   ],
+   "points": 1048576,
+   "nc": 2,
+   "J": [
+    3,
+    5
+   ],
+   "L": [
+    4,
+    2
+   ],
+   "pbc": [
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "ok",
+   "build_s": 0.1446509277448058,
+   "first_apply_s": 1.4069468509405851,
+   "n_floats": 1480542,
+   "peak_build_gib": 5.723386764526367,
+   "forward_s": 0.902529414743185,
+   "forward_runs_s": [
+    0.9177694208920002,
+    0.902529414743185,
+    0.9024143470451236
+   ],
+   "peak_forward_gib": 6.365512847900391,
+   "fwd_bwd_s": 1.4198124101385474,
+   "fwd_bwd_runs_s": [
+    1.5082315793260932,
+    1.4198124101385474,
+    1.4192940383218229
+   ],
+   "peak_fwd_bwd_gib": 32.07766532897949,
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "profile": {
+    "unit": "ms of self time on the device",
+    "total_ms": 2786.4598620000006,
+    "by_kind_ms": {
+     "gram products (matmul)": 1526.8733979999986,
+     "stack / concat / copy": 406.95853500000237,
+     "elementwise (modulus, where, mul, add)": 391.0927920000002,
+     "convolution": 372.83129999999807,
+     "other": 83.50952100000201,
+     "reductions (sum, mean)": 4.790126000001138,
+     "gather / index / scatter": 0.4041899999999441,
+     "downsampling (strided conv, avg)": 0.0
+    },
+    "top": [
+     {
+      "op": "aten::bmm",
+      "ms": 763.4366989999994,
+      "calls": 984
+     },
+     {
+      "op": "ampere_cgemm_32x32_tn",
+      "ms": 428.96365899999984,
+      "calls": 224
+     },
+     {
+      "op": "ampere_cgemm_64x64_tn",
+      "ms": 157.5948809999996,
+      "calls": 52
+     },
+     {
+      "op": "aten::copy_",
+      "ms": 152.67440700000353,
+      "calls": 3590
+     },
+     {
+      "op": "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#7}::operator()() const::{lambda(float)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#7}::operator()() const::{lambda(float)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#7}::operator()() const::{lambda(float)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#7}::operator()() const::{lambda(float)#1} const&)::{lambda(int)#1})",
+      "ms": 136.4269900000046,
+      "calls": 2035
+     },
+     {
+      "op": "ampere_cgemm_32x64_tn",
+      "ms": 101.32514200000034,
+      "calls": 52
+     },
+     {
+      "op": "aten::convolution_backward",
+      "ms": 93.27067699999957,
+      "calls": 215
+     },
+     {
+      "op": "aten::cudnn_convolution",
+      "ms": 93.14497299999947,
+      "calls": 215
+     },
+     {
+      "op": "aten::add",
+      "ms": 59.55006699999972,
+      "calls": 751
+     },
+     {
+      "op": "aten::cat",
+      "ms": 56.99048499999894,
+      "calls": 456
+     },
+     {
+      "op": "void implicit_convolve_sgemm<float, float, int, 128, 5, 5, 3, 3, 3, 1, false, false, true>(int, int, int, float const*, int, float*, float const*, kernel_conv_params, unsigned long long, int, float, float, int, float const*, float const*, bool, bool, int, int)",
+      "ms": 48.630851000000156,
+      "calls": 78
+     },
+     {
+      "op": "aten::add_",
+      "ms": 46.952656000001355,
+      "calls": 676
+     },
+     {
+      "op": "void cudnn::cnn::dgrad2d_grouped_direct_kernel<float, int, float, float, false, true, 2, 0>(cudnn::cnn::DgradGroupedDirectParams, float const*, float const*, float*, float, float)",
+      "ms": 46.71475800000038,
+      "calls": 120
+     },
+     {
+      "op": "void cudnn::cnn::conv2d_grouped_direct_kernel<false, true, false, false, false, false, 1, 0, int, float, float, float, float, float, float>(cudnn::cnn::GroupedDirectFpropParams, float const*, float const*, float*, float, float, float const*, float const*, float const*, float const*, cudnnActivationStruct)",
+      "ms": 44.51412199999932,
+      "calls": 137
+     },
+     {
+      "op": "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::complex<float>)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::complex<float>)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::complex<float>)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::complex<float>)#1} const&)::{lambda(int)#1})",
+      "ms": 43.31449800000024,
+      "calls": 746
+     },
+     {
+      "op": "void at::native::vectorized_elementwise_kernel<2, at::native::CUDAFunctor_add<c10::complex<float> >, std::array<char*, 3ul>, false>(int, at::native::CUDAFunctor_add<c10::complex<float> >, std::array<char*, 3ul>)",
+      "ms": 42.358775999995295,
+      "calls": 357
+     },
+     {
+      "op": "aten::mul",
+      "ms": 41.42293700000162,
+      "calls": 630
+     },
+     {
+      "op": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, false>(int, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>)",
+      "ms": 37.36002100000236,
+      "calls": 597
+     },
+     {
+      "op": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::BinaryFunctor<c10::complex<float>, c10::complex<float>, c10::complex<float>, at::native::binary_internal::MulFunctor<c10::complex<float> > > >(at::TensorIteratorBase&, at::native::BinaryFunctor<c10::complex<float>, c10::complex<float>, c10::complex<float>, at::native::binary_internal::MulFunctor<c10::complex<float> > > const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl<at::native::BinaryFunctor<c10::complex<float>, c10::complex<float>, c10::complex<float>, at::native::binary_internal::MulFunctor<c10::complex<float> > > >(at::TensorIteratorBase&, at::native::BinaryFunctor<c10::complex<float>, c10::complex<float>, c10::complex<float>, at::native::binary_internal::MulFunctor<c10::complex<float> > > const&)::{lambda(int)#1})",
+      "ms": 34.4306719999989,
+      "calls": 120
+     },
+     {
+      "op": "Memset (Device)",
+      "ms": 31.771301999998947,
+      "calls": 1577
+     },
+     {
+      "op": "aten::zero_",
+      "ms": 31.741959999999033,
+      "calls": 1557
+     },
+     {
+      "op": "ampere_cgemm_64x64_nn",
+      "ms": 25.62361900000053,
+      "calls": 104
+     },
+     {
+      "op": "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::complex<float> > >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<c10::complex<float> > const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::complex<float> > >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<c10::complex<float> > const&)::{lambda(int)#1})",
+      "ms": 25.60971300000162,
+      "calls": 233
+     },
+     {
+      "op": "void cudnn::detail::dgrad_engine<float, 512, 6, 5, 3, 3, 3, false>(int, int, int, float const*, int, float const*, int, float*, kernel_grad_params, unsigned long long, int, unsigned long long, int, float, int, int, int)",
+      "ms": 25.200015999999945,
+      "calls": 18
+     },
+     {
+      "op": "ampere_cgemm_64x64_nc",
+      "ms": 21.21570700000087,
+      "calls": 52
+     },
+     {
+      "op": "void cudnn::cnn::dgrad2d_grouped_direct_kernel<float, int, float, float, false, true, 1, 0>(cudnn::cnn::DgradGroupedDirectParams, float const*, float const*, float*, float, float)",
+      "ms": 20.944735999998986,
+      "calls": 72
+     },
+     {
+      "op": "ampere_cgemm_32x64_nc",
+      "ms": 19.190304999999235,
+      "calls": 276
+     },
+     {
+      "op": "void at::native::vectorized_elementwise_kernel<2, at::native::conj_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::complex<float>)#1}, std::array<char*, 2ul>, false>(int, at::native::conj_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::complex<float>)#1}, std::array<char*, 2ul>)",
+      "ms": 18.58102300000205,
+      "calls": 788
+     },
+     {
+      "op": "aten::conj_physical",
+      "ms": 17.03146900000108,
+      "calls": 1504
+     },
+     {
+      "op": "void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::OpaqueType<8u>, unsigned int, 1, 128, 1, 16, 2>(char*, at::native::(anonymous namespace)::CatArrInputTensorMetadata<at::native::(anonymous namespace)::OpaqueType<8u>, unsigned int, 128, 1>, at::native::(anonymous namespace)::TensorSizeStride<unsigned int, 4u>, int, unsigned int)",
+      "ms": 13.808948999999556,
+      "calls": 22
+     }
+    ]
+   }
+  },
+  {
+   "case": "128x256",
+   "shape": [
+    128,
+    128,
+    256
+   ],
+   "points": 4194304,
+   "nc": 2,
+   "J": [
+    4,
+    5
+   ],
+   "L": [
+    4,
+    2
+   ],
+   "pbc": [
+    false,
+    false
+   ],
+   "mask_fraction": null,
+   "dtype": "float32",
+   "device": "cuda",
+   "status": "oom",
+   "build_s": 0.16581040667369962,
+   "first_apply_s": 4.07828119629994,
+   "n_floats": 2945126,
+   "peak_build_gib": 22.913925170898438,
+   "forward_s": 3.6747063286602497,
+   "forward_runs_s": [
+    3.691392774693668,
+    3.6747063286602497,
+    3.674667837098241
+   ],
+   "peak_forward_gib": 25.498181343078613,
+   "failed_stage": "backward",
+   "error": "OutOfMemoryError: CUDA out of memory. Tried to allocate 1024.00 MiB. GPU 0 has a total capacity of 79.25 GiB of which 523.88 MiB is free. Including non-PyTorch memory, this process has 78.73 GiB memory in use. Of the allocated memory 76.05 GiB is allocated by PyTorch, and 2.19 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)",
+   "traceback": "py\", line 181, in compute\n    found = _loop(backend.name)(data, plan=plan, filters=filters)\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/functional/_scattering.py\", line 45, in loop\n    return plan._values(data, filters)\n           ~~~~~~~~~~~~^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_plan.py\", line 918, in _values\n    return values_tensor_prod(data, self, cast(STFiltersTensorProd, filters))  # by _check_data\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 127, in values_tensor_prod\n    for j3, cross, gram in _second_layer_grams(backend, wavelets, plan, moduli, band, filters):\n                           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 287, in _second_layer_grams\n    return stage(0, (), {j2: as_arm(u) for j2, u in moduli.items()})\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 284, in stage\n    out.extend(stage(a + 1, (*prefix, j), filtered))\n               ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/scattering/_loop_tensor_prod.py\", line 283, in stage\n    filtered = {**filtered, tail: wavelets.convolve(stacked, j, block=a, level=level)}\n                                  ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/wavelets/_operator_tensor_prod.py\", line 428, in convolve\n    out = self._data._conv(flat, filters[a]._conv_tables(level[a]), level[a], block=a)\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/data/_tensor_prod.py\", line 192, in _conv\n    return spec.geometry._conv_along(\n           ~~~~~~~~~~~~~~~~~~~~~~~~~^\n        x,\n        ^^\n    ...<4 lines>...\n        owner=f\"DataTensorProd._conv (block {block})\",\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"/work/richardp/estel-bench/venv/lib/python3.13/site-packages/estel/data/_cartesian.py\", line 179, in _conv_along\n    imag = correlate(x_re, k_im) + correlate(x_im, k_re)\n           ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~\ntorch.OutOfMemoryError: CUDA out of memory. Tried to allocate 1024.00 MiB. GPU 0 has a total capacity of 79.25 GiB of which 523.88 MiB is free. Including non-PyTorch memory, this process has 78.73 GiB memory in use. Of the allocated memory 76.05 GiB is allocated by PyTorch, and 2.19 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)\n",
+   "gpu": "NVIDIA A100-SXM4-80GB"
+  },
+  {
+   "case": "128x512",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "256x512",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "32x64x32",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "48x48x16",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "32x96x16",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  },
+  {
+   "case": "64x64x16",
+   "nc": 2,
+   "status": "skipped",
+   "error": "a case of the same geometry with fewer points ran out of memory"
+  }
+ ]
+}
