@@ -2,7 +2,9 @@
 
 * **Definitions.** An ID (``M-...``) is defined by a heading of ``docs/maths.md``
   (``#### M-S1``, ``### 1.4 Masks of the scattering layers — M-MASK``). Each ID is defined
-  once, and every ID cited in the text of ``docs/maths.md`` is defined.
+  once, and every ID cited in the text of ``docs/maths.md`` is defined, in ``docs/maths.md``
+  or in ``docs/maths_step2.md``: the entries of step 2 cite each other and move one at a time
+  (issue #359).
 * **Oracle.** Every public top-level function of ``src/estel/_spec/`` lists in its docstring
   the IDs it implements, and each of them is defined, in ``docs/maths.md`` or, ahead of its
   engine, in ``docs/maths_step2.md`` (below).
@@ -16,10 +18,11 @@
 a pull request of its own, citing the ID of its entry in ``docs/maths_step2.md``; the entry moves
 to ``docs/maths.md`` later, with the engine (``docs/agents/value_changes.md``; reference, §4.1).
 An ID defined by a heading of ``docs/maths_step2.md`` and by none of ``docs/maths.md`` may
-therefore be cited by ``_spec`` functions and tests. One that an oracle function cites needs a
-test, like any other; one that no oracle function cites needs nothing, since
-``docs/maths_step2.md`` holds proposals. The summary counts the IDs that an oracle function
-cites ahead of their engine apart. An ID defined in both files is one of ``docs/maths.md``.
+therefore be cited by ``_spec`` functions and tests; the text of ``docs/maths.md`` may cite it
+too (above). One that an oracle function cites needs a test, like any other; one that no oracle
+function cites needs nothing, since ``docs/maths_step2.md`` holds proposals. The summary counts
+the IDs that an oracle function cites ahead of their engine apart. An ID defined in both files
+is one of ``docs/maths.md``.
 
 **Without an oracle by decision.** ``SECTIONS_WITHOUT_ORACLE`` lists the sections of
 ``docs/maths.md`` that have no oracle, each with the decision that says so: section 5, the
@@ -108,8 +111,9 @@ def id_sections(text: str) -> dict[str, str]:
 
 
 def step2_ids(root: Path, defined: set[str]) -> set[str]:
-    """The IDs that an oracle may cite ahead of its engine: defined by a heading of
-    ``docs/maths_step2.md`` and by none of ``docs/maths.md`` (``defined``)."""
+    """The IDs that an oracle, a test or the text of ``docs/maths.md`` may cite ahead of their
+    engine: defined by a heading of ``docs/maths_step2.md`` and by none of ``docs/maths.md``
+    (``defined``)."""
     path = root / MATHS_STEP2
     if not path.exists():
         return set()
@@ -239,13 +243,13 @@ def check(root: Path) -> list[str]:
     for mid, count in sorted(defined_counts.items()):
         if count > 1:
             errors.append(f"{MATHS}: {mid} is defined by {count} headings; an ID is defined once.")
-    for mid in sorted(cited - defined):
+    ahead = step2_ids(root, defined)
+    for mid in sorted(cited - defined - ahead):
         errors.append(
-            f"{MATHS} cites {mid}, which no heading defines. Fix the reference, or ask the "
-            "maintainers to define it (docs/maths.md is protected)."
+            f"{MATHS} cites {mid}, which no heading defines, in {MATHS} or in {MATHS_STEP2}. "
+            "Fix the reference, or ask the maintainers to define it (both files are protected)."
         )
 
-    ahead = step2_ids(root, defined)
     spec, spec_errors = spec_ids(root / SPEC, root) if (root / SPEC).exists() else ({}, [])
     errors += spec_errors
     for mid in sorted(spec.keys() - defined - ahead):
