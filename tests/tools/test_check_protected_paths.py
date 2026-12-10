@@ -164,6 +164,19 @@ def test_a_section_that_does_not_match_fails(
     assert "python tools/check_protected_paths.py --base origin/main" in result.stderr
 
 
+def test_a_non_ascii_path_is_matched(repo: Path) -> None:
+    """git quotes such a path unless asked for -z."""
+    commit(repo, {"tests/reference/café.npz": "v1"})
+    result = check(repo)
+    assert "- `tests/reference/**`: tests/reference/café.npz" in result.stdout
+
+
+def test_none_in_a_sentence_beside_the_entries_passes(repo: Path) -> None:
+    commit(repo, {"docs/maths.md": "more"})
+    result = describe(repo, section("`docs/maths.md`: none of the formulas change."))
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_the_list_is_read_from_the_base(repo: Path) -> None:
     """A pull request that drops an entry from CODEOWNERS is still checked against it."""
     commit(

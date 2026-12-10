@@ -14,9 +14,13 @@ And for ``.github/workflows/tier0.yml`` (reference, §5.3; issue #366):
 
 * **The commands of the required jobs.** Each job the main ruleset requires, found by its
   ``name:``, runs every command ``REQUIRED`` lists for it: a command is present when the ``run:``
-  of one of the job's steps holds it as a whole word (``make check`` is not present in ``make
-  check-tools``). The list names commands, not steps, so a step may be renamed. A step switched
-  off by its ``if:`` still counts: that limit is accepted. A missing job or command fails.
+  of one of the job's steps (a key of the step itself, not of its ``with:`` or ``env:``) holds it
+  as a whole word, outside the lines of a script that start with ``#`` (``make check`` is not
+  present in ``make check-tools``). The list names commands, not steps, so a step may be
+  renamed. A missing job or command fails. Limits: a step switched off by its ``if:`` still
+  counts (accepted by the decision of 11 December 2026); so does a command whose failure the
+  script or the step ignores (``echo``, ``|| true``, ``continue-on-error``). Review reads for
+  those.
 
 The workflows are read line by line, without a YAML library: they use the block style, one
 key per line, which is all this check needs.
@@ -202,6 +206,7 @@ def job_runs(text: str) -> dict[str, list[str]]:
     jobs: dict[str, tuple[str, list[str]]] = {}
     in_jobs = False
     current = ""
+    step = -1  # the column of the keys of a step of the current job, once its `steps:` is seen
     for line in parse(text):
         if line.column == 0:
             in_jobs = line.key == "jobs"
@@ -212,20 +217,27 @@ def job_runs(text: str) -> dict[str, list[str]]:
         if line.column == 2 and line.key and not line.item:
             current = line.key
             jobs[current] = (current, [])
+            step = -1
             continue
         if not current:
             continue
         runs = jobs[current][1]
-        if line.column == 4 and line.key == "name" and not line.item:
-            jobs[current] = (line.value, runs)
-        elif line.key == "run":
+        if line.column == 4 and not line.item:
+            if line.key == "name":
+                jobs[current] = (line.value, runs)
+            step = 0 if line.key == "steps" else -1
+            continue
+        if step == 0 and line.item:
+            step = line.column
+        if line.key == "run" and step > 0 and line.column == step:
             if BLOCK_RE.match(line.value):
                 block = []
                 for text_line in raw[line.number :]:
                     indent = len(text_line) - len(text_line.lstrip())
                     if text_line.strip() and indent <= line.column:
                         break
-                    block.append(text_line.strip())
+                    if not text_line.strip().startswith("#"):
+                        block.append(text_line.strip())
                 runs.append(" ".join(block))
             else:
                 runs.append(line.value)

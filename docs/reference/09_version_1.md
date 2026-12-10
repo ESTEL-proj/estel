@@ -142,7 +142,7 @@ estel/                             # one repository for Python and Rust (transfe
     ├── check_docstrings.py  check_orientations.py  check_test_changes.py  check_workflows.py
     ├── check_reference_manifest.py  check_changelog.py  prove_unchanged.py  register.py
     ├── ci_scope.py  bench_reports.py  clean_worktrees.py  version_impact.py
-    ├── check_protected_paths.py   # the protected paths a pull request touches (§5.3)
+    ├── check_protected_paths.py   # checks which protected paths a pull request touches (§5.3)
     ├── make_reference.py          # regenerates tests/reference (human-run)
     └── stl_parity/                # frozen with the archive (Appendix B.4), not shipped
 ```

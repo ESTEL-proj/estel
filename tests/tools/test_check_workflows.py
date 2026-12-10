@@ -199,6 +199,22 @@ def test_a_required_command_removed_fails(
     assert f"the job `{job}` runs no step with `{command}`. Restore the step" in err
 
 
+@pytest.mark.parametrize(
+    "new",
+    [
+        pytest.param("env:\n          run: make test-fast", id="under-env"),
+        pytest.param("run: |\n          # make test-fast\n          true", id="in-a-comment"),
+    ],
+)
+def test_a_command_outside_a_step_run_does_not_count(tmp_path: Path, new: str) -> None:
+    old = "run: make test-fast TEST_BACKENDS=jax"
+    text = TIER0_TEXT.replace(old, new + "\n        run: echo none")
+    write(tmp_path, {**GOOD, TIER0: text})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert "the job `make check (jax)` runs no step with `make test-fast`" in err
+
+
 def test_a_required_job_renamed_fails(tmp_path: Path) -> None:
     text = TIER0_TEXT.replace("name: make check (jax)\n", "name: jax\n")
     write(tmp_path, {**GOOD, TIER0: text})

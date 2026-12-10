@@ -24,7 +24,8 @@ Three uses:
   ``.github/workflows/pr-description.yml`` sets it): fails unless the section "Protected paths"
   names each entry touched, and no entry that is not touched, or says "none" when none is
   touched. An entry is named when its pattern is a word of the section, with or without
-  backticks and with or without its leading slash; "none" is a word of the section. A missing
+  backticks and with or without its leading slash; "none" is a word of the section, and fails
+  when an entry is touched and the section names none of the entries touched. A missing
   section fails. HTML comments do not count. Pull requests opened by Dependabot
   (``PR_AUTHOR``) are not checked, as in ``tools/check_pr_description.py``.
 * With ``--labels "<a>,<b>"`` (``.github/workflows/tier0.yml``, the job ``make check``, from the
@@ -122,8 +123,9 @@ def touched(patterns: Iterable[str], files: Iterable[str]) -> dict[str, list[str
 
 def changed_files(root: Path, base: str) -> list[str]:
     merge_base = _git(root, "merge-base", base, "HEAD").strip()
-    out = _git(root, "diff", "--no-renames", "--name-only", merge_base, "HEAD")
-    return [line for line in out.splitlines() if line]
+    # -z: the paths unquoted (core.quotePath would quote a path with a non-ASCII character).
+    out = _git(root, "diff", "-z", "--no-renames", "--name-only", merge_base, "HEAD")
+    return [path for path in out.split("\0") if path]
 
 
 def listing(found: dict[str, list[str]]) -> str:
@@ -190,7 +192,7 @@ def description_problems(body: str, patterns: list[str], found: dict[str, list[s
                 f'The section "{SECTION}" names the entry `{pattern}`, which the pull request '
                 f"does not touch. Remove it. {how}"
             )
-    if found and says_none:
+    if found and says_none and not any(named(pattern, words) for pattern in found):
         errors.append(
             f'The section "{SECTION}" says "{NONE}", but the pull request touches '
             f'{", ".join(f"`{p}`" for p in found)}. Replace "{NONE}" with these entries. {how}'
