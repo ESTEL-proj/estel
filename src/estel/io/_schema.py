@@ -36,7 +36,8 @@ from ._files import write_npz
 
 SCHEMA_VERSION = 2
 """The version of the schema this version of ESTEL writes; files of another version are refused.
-Reset to 1 at the 1.0.0 release: the files written before it are not supported, whatever their
+Reset to 1 at the 1.0.0 release: the files written before it are not supported, and those
+numbered as a version this one reads (1 and 2 were formats of step 1) are not refused by their
 number (transfer document, Part IV, §22, P2B-08). Version 2: the plan of a tensor product
 holds its mask of missing values, ``plan__mask``, of the spatial shape (LF8); files of
 version 1, those of 1.0.0, are refused."""
