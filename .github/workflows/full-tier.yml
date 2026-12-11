@@ -9,9 +9,13 @@
 # request has the label full-ci and, on a label event, only when the label added is full-ci, so
 # that another label (protected-ok, test-change) does not start the full tier again. Removing the
 # label does not run it: a run in progress goes on to its end. A closed pull request runs nothing.
-# The event of another label still starts a run whose five jobs report skipped, and the pull
-# request may then show the full tier as skipped: read its last real run in the Actions tab
-# (workflow full-tier) before merging.
+# The event of another label still starts a run, whose jobs are skipped; it must not hide the
+# result of the full tier (decision 5, completed). A pull request shows one check per name, the
+# newest. A skipped matrix job reports under its name unexpanded, "full tier (${{ matrix.name }})"
+# and "full tier (jax, ${{ matrix.name }})", never under the name of a job that ran: so each job
+# here is a matrix, the PyTorch one a matrix of one, and a skipped run never replaces the check of
+# a full-tier job that ran. Keep every job of this workflow a matrix with its name in
+# ${{ matrix.name }}.
 #
 # Scope (task T0.7; the comment of tier0.yml): a change whose files are all in the no-test scope of
 # tools/ci_scope.py runs no test; each job only reports the skip.
@@ -37,10 +41,15 @@ concurrency:
 
 jobs:
   full-torch:
-    name: full tier (torch)
+    # A matrix of one, so that its name holds an expression: see the header.
+    name: full tier (${{ matrix.name }})
     if: github.event.pull_request.state != 'closed' && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - { name: torch }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

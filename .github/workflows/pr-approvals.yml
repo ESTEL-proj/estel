@@ -5,10 +5,11 @@
 # requires, a minor with the label bench. Both need git and the standard library only: they run
 # with the runner's Python, no environment installed, in a few seconds.
 #
-# A workflow of its own, not a job of tier0.yml: setting or removing a label runs this check again,
-# and no test (issue #370). tier0.yml does not run on labels. A closed pull request runs nothing:
-# removing a label after the merge would otherwise check the pull request again against a main
-# that already holds it, and version_impact would fail.
+# A workflow of its own, not a job of tier0.yml: setting or removing any label runs this check
+# again, and `Test changes`, and no test (issue #370). tier0.yml does not run on labels. It does not
+# skip itself for another label: a required check that skipped would count as passed. A closed
+# pull request runs nothing: removing a label after the merge would otherwise check the pull
+# request again against a main that already holds it, and version_impact would fail.
 #
 # The labels and the number reach the steps through environment variables, never through ${{ }}
 # inside `run:`, where a label's name would become part of the script that runs.

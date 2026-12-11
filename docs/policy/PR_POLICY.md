@@ -13,7 +13,7 @@
 
 ## Required checks
 
-Tier 0 (GitHub-hosted CPU, ≤ 15 min) on every pull request and every push to `main`. On every pull request, `PR description` checks that the description holds the sections "make check" and "Independent review" of `.github/PULL_REQUEST_TEMPLATE.md`, not empty, and that its section "Protected paths" names the protected paths the pull request touches, and no other (`tools/check_protected_paths.py`); Dependabot's pull requests are excepted. `PR approvals` reads the labels `protected-ok` and `bench`, and `Test changes` the label `test-change`: setting one runs that check again, and no test. Tier 1 (cluster GPU) is set up after 1.0.0 and then becomes required too. Linear history; `main` protected.
+Tier 0 (GitHub-hosted CPU, ≤ 15 min) on every pull request and every push to `main`. On every pull request, `PR description` checks that the description holds the sections "make check" and "Independent review" of `.github/PULL_REQUEST_TEMPLATE.md`, not empty, and that its section "Protected paths" names the protected paths the pull request touches, and no other (`tools/check_protected_paths.py`); Dependabot's pull requests are excepted. `PR approvals` reads the labels `protected-ok` and `bench`, and `Test changes` the label `test-change`: setting or removing a label runs both again, and no test. Tier 1 (cluster GPU) is set up after 1.0.0 and then becomes required too. Linear history; `main` protected.
 
 ## Merging (from 1.0.0)
 

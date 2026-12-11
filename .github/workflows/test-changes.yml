@@ -6,9 +6,10 @@
 # head that cannot be collected fails (--head-must-collect): a check that compared nothing does not
 # pass.
 #
-# A workflow of its own, not a job of tier0.yml: setting or removing the label runs this check
-# again, and no test (issue #370). tier0.yml does not run on labels. A closed pull request runs
-# nothing.
+# A workflow of its own, not a job of tier0.yml: setting or removing any label runs this check
+# again, and `PR approvals`, and no test (issue #370). tier0.yml does not run on labels. It does not
+# skip itself for another label: a required check that skipped would count as passed. A closed
+# pull request runs nothing.
 #
 # Scope (task T0.7; the comment of tier0.yml): a change whose files are all in the no-test scope of
 # tools/ci_scope.py cannot touch tests/, so the guard is skipped, step by step: the job still runs
