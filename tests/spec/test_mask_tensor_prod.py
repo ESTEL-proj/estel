@@ -1,5 +1,5 @@
-"""The oracle of missing data in tensor products, M-MASK-TENSORPROD (``docs/maths_step2.md``, §6.12;
-register card LF8, task 2, issue #357), and its independent check.
+"""The oracle of missing data in tensor products, M-MASK-TENSORPROD (``docs/maths.md``; register
+card LF8, task 2, issue #357), and its independent check.
 
 The check has three parts, decided by the maintainer on 10 December 2026:
 
@@ -8,8 +8,9 @@ The check has three parts, decided by the maintainer on 10 December 2026:
   entry in a comment; among them a mask that the order of the entry and the level-first order
   treat differently, and a tie f = τ_a, which is valid.
 - **B. A direct transcription** of the entry in this file: the steps T_a and Δ_a, the reweighting
-  and the convolutions as loops over pixels, sharing nothing with the oracle but the values of
-  the kernels, on a 2D x 1D case whose mask varies in time: every mask and every window of
+  and the convolutions written per output pixel, each output reading its samples through a
+  table of the padding rule, sharing nothing with the oracle but the values of the kernels, on a
+  2D x 1D case whose mask varies in time: every mask and every window of
   ``spec_masks_tensor_prod``, and the means of one scale of each layer.
 - **C. The cases the entry gives in closed form**: one block is the Cartesian oracle with the same
   mask (OP-82); a separable mask gives the union of the per-block masks, windows whose size is the
@@ -184,7 +185,7 @@ def test_hand_case_masks_follow_the_order_of_the_entry(pbc: bool) -> None:
 
 @pytest.mark.parametrize("pbc", [False, True])
 def test_hand_case_a_tie_is_valid(pbc: bool) -> None:
-    """Check A: m⁽⁰⁾ = μ_1 on block 1, columns 2, 3, 4, given as a list. Along block 1, output 1
+    """Check A: m⁽⁰⁾ = p_1 on block 1, columns 2, 3, 4, given as a list. Along block 1, output 1
     reads them on taps (2, 3, 4), 1.041: invalid; output 2 on taps (0, 1, 2), 0.5 = τ exactly:
     valid (OP-12); outputs 0 and 3 read at most two of them on taps (4, 5) or (0), 0.0076 and
     -0.0488: valid, in both paddings. The reweighting there is 1/(1 - 0.5) = 2, and a constant
@@ -210,19 +211,26 @@ def test_hand_case_a_tie_is_valid(pbc: bool) -> None:
 
 # ---------------------------------------------------------------------- B. a direct transcription
 #
-# The entry written again, as loops over pixels, on a 2D x 1D grid of 16 x 16 x 16: block 0 the
-# axes (0, 1), periodic, block 1 the axis 2, not periodic. Nothing but the values of the kernels
-# comes from the oracle.
+# The entry written again, per output pixel, on a 2D x 1D grid of 16 x 16 x 16: block 0 the axes
+# (0, 1), periodic, four orientations, block 1 the axis 2, not periodic, two orientations. Nothing
+# but the values of the kernels comes from the oracle. Each step reads, for every output n at
+# once, the samples the definition names (``_gather``, through the table ``_sources`` of the
+# padding rule), and sums them with the kernel: the formula of each output. Every size is even, so
+# a downsampling has N/2 outputs along each axis of its block.
 
-SMOOTHING = {2: cartesian.spec_smoothing_kernel_2d(), 1: cartesian.spec_smoothing_kernel_1d()}
-WAVELETS = {2: cartesian.spec_wavelets_2d(4), 1: cartesian.spec_wavelets_1d(2)}
-THRESHOLD = {2: 0.33, 1: 0.5}  # τ_a, the entry's "Notation"
-HALF = 2  # ⌊K/2⌋ with K = 5 (M-BORDER)
 B_BLOCKS = (2, 1)
 B_AXES = ((0, 1), (2,))
 B_SHAPE = (16, 16, 16)
 B_J = (2, 2)
+# The default orientations of each block, four in the 2D block and two in the 1D block, so that
+# the four 2D wavelets are compared. Each of the two means tests takes about 0.1 s of CPU alone,
+# first in its process, most of it the oracle's own call (issue #368).
+B_L = (4, 2)
 B_PBC = (True, False)
+SMOOTHING = {2: cartesian.spec_smoothing_kernel_2d(), 1: cartesian.spec_smoothing_kernel_1d()}
+WAVELETS = {2: cartesian.spec_wavelets_2d(B_L[0]), 1: cartesian.spec_wavelets_1d(B_L[1])}
+THRESHOLD = {2: 0.33, 1: 0.5}  # τ_a, the entry's "Notation"
+HALF = 2  # ⌊K/2⌋ with K = 5 (M-BORDER)
 # Nine samples scattered next to the large hole: a mask that is not a product of per-block masks.
 B_SCATTERED = (
     (9, 2, 4), (9, 2, 5), (9, 3, 4), (9, 3, 5), (10, 2, 4), (10, 3, 3), (11, 2, 3), (11, 3, 4),
@@ -267,31 +275,34 @@ def _sources(n: int, periodic: bool, first: int, stop: int) -> NDArray[np.int64]
     return np.array(table)
 
 
-def _gather(g: NDArray[Any], n: tuple[int, ...], a: int, offsets: range) -> NDArray[Any]:
-    """The samples of g at n + offset along each axis of block a, n along the other axes,
-    ``(*leading, *offsets per axis of a)``."""
+def _gather(g: NDArray[Any], step: int, a: int, offsets: range) -> NDArray[Any]:
+    """For every output n, the samples of g at step · n + offset along each axis of block a, at n
+    along the other axes: ``(*leading, *output shape, *offsets per axis of a)``, each output's
+    samples read through the padding table of its axis."""
     spatial = g.shape[-3:]
-    index: list[Any] = list(n)
     axes = B_AXES[a]
-    for i, axis in enumerate(axes):
-        shape = [1] * len(axes)
-        shape[i] = -1
-        table = _sources(spatial[axis], B_PBC[a], offsets.start, offsets.stop)
-        index[axis] = table[n[axis]].reshape(shape)
+    n_dims = 3 + len(axes)
+    index: list[Any] = []
+    for axis, size in enumerate(spatial):
+        shape = [1] * n_dims
+        shape[axis] = -1
+        if axis in axes:
+            # Row step · n of the table: the samples output n reads along this axis.
+            rows = slice(0, size // step * step, step)
+            table = _sources(size, B_PBC[a], offsets.start, offsets.stop)[rows]
+            shape[3 + axes.index(axis)] = len(offsets)
+            index.append(table.reshape(shape))
+        else:
+            index.append(np.arange(size).reshape(shape))
     return g[(..., *index)]
 
 
 def _down_b(g: NDArray[Any], a: int) -> NDArray[Any]:
     """D_a g: out[n] = Σ_m s[m] g[2n - 2 + m] along each axis of block a (M-DOWN)."""
     s = SMOOTHING[B_BLOCKS[a]]
-    spatial = g.shape[-3:]
-    shape = tuple(n // 2 if axis in B_AXES[a] else n for axis, n in enumerate(spatial))
-    out = np.zeros((*g.shape[:-3], *shape), dtype=g.dtype)
     taps = tuple(range(-len(B_AXES[a]), 0))
-    for n in np.ndindex(*shape):
-        # Output n reads the input from 2n - 2 along each axis of block a.
-        at = tuple(2 * n[axis] if axis in B_AXES[a] else n[axis] for axis in range(3))
-        out[(..., *n)] = (s * _gather(g, at, a, range(-2, 4))).sum(axis=taps)
+    # Output n reads the input from 2n - 2 along each axis of block a.
+    out: NDArray[Any] = (s * _gather(g, 2, a, range(-2, 4))).sum(axis=taps)
     return out
 
 
@@ -304,9 +315,8 @@ def _threshold_b(m: Bool, a: int) -> tuple[Bool, NDArray[np.float64]]:
 def _box_b(m: Bool, a: int) -> Bool:
     """Δ_a m: invalid where the box E_a of K = 5 samples along each axis of block a, centred on
     the output, holds an invalid sample."""
-    out = np.zeros(m.shape, dtype=bool)
-    for n in np.ndindex(*m.shape):
-        out[n] = bool(_gather(m, n, a, range(-2, 3)).any())
+    taps = tuple(range(-len(B_AXES[a]), 0))
+    out: Bool = np.asarray(_gather(m, 1, a, range(-2, 3)).any(axis=taps))
     return out
 
 
@@ -314,11 +324,9 @@ def _step_b(y: NDArray[Any], m: Bool, a: int) -> tuple[NDArray[Any], Bool]:
     """y' = (1 - m') D_a((1 - m) y) / (1 - f), the reweighting 1/(1 - f) written per pixel."""
     m_out, f = _threshold_b(m, a)
     down = _down_b((1.0 - m) * y, a)
-    out = np.zeros(down.shape, dtype=down.dtype)
-    for n in np.ndindex(*m_out.shape):
-        reweight = 0.0 if m_out[n] else 1.0 / (1.0 - f[n])
-        out[(..., *n)] = reweight * down[(..., *n)]
-    return out, m_out
+    reweight = np.zeros(m_out.shape)
+    reweight[~m_out] = 1.0 / (1.0 - f[~m_out])  # 0 on m'
+    return reweight * down, m_out
 
 
 def _conv_b(y: NDArray[Any], a: int) -> NDArray[Any]:
@@ -327,11 +335,9 @@ def _conv_b(y: NDArray[Any], a: int) -> NDArray[Any]:
     psi = WAVELETS[B_BLOCKS[a]]  # (L, *taps)
     n_taps = len(B_AXES[a])
     taps = (tuple(range(-n_taps, 0)), tuple(range(1, 1 + n_taps)))
-    out = np.zeros((*y.shape[:-3], len(psi), *y.shape[-3:]), dtype=np.complex128)
-    for n in np.ndindex(*y.shape[-3:]):
-        g = _gather(y, n, a, range(-2, 3))  # (*leading, *taps)
-        # Σ_k ψ_l[k] g[k] for every l at once: (*leading, L).
-        out[(..., slice(None), *n)] = np.tensordot(g, psi, axes=taps)
+    g = _gather(y, 1, a, range(-2, 3))  # (*leading, *spatial, *taps)
+    # Σ_k ψ_l[k] g[n, k] for every output n and every l: (*leading, *spatial, L).
+    out: NDArray[Any] = np.moveaxis(np.tensordot(g, psi, axes=taps), -1, -4)
     return out
 
 
@@ -353,14 +359,14 @@ def _window_b(m: Bool, borders: list[int]) -> NDArray[np.float64]:
     for a, beta in enumerate(borders):
         smallest = min(m.shape[axis] for axis in B_AXES[a])
         reduced.append((smallest - 1) // 2 if beta and 2 * beta >= smallest else beta)
-    out = np.zeros(m.shape)
-    for n in np.ndindex(*m.shape):
-        inside = all(
-            reduced[a] <= n[axis] < m.shape[axis] - reduced[a]
-            for a in range(2)
-            for axis in B_AXES[a]
-        )
-        out[n] = 1.0 if inside and not m[n] else 0.0
+    inside = np.ones(m.shape, dtype=bool)
+    for a in range(2):
+        for axis in B_AXES[a]:
+            shape = [1, 1, 1]
+            shape[axis] = -1
+            n = np.arange(m.shape[axis]).reshape(shape)
+            inside &= (reduced[a] <= n) & (n < m.shape[axis] - reduced[a])
+    out: NDArray[np.float64] = (inside & ~m).astype(np.float64)
     return out
 
 
@@ -509,6 +515,18 @@ def _mean_b(y: NDArray[Any], window: NDArray[np.float64]) -> Any:
     return np.nan if count == 0 else (y * window).sum(axis=(-3, -2, -1)) / count
 
 
+def _s4_mean_b(left: NDArray[Any], right: NDArray[Any], window: NDArray[np.float64]) -> Any:
+    """⟨left[l₁, l₃] · conj(right[l₂, l₃])⟩_w of two arms, ``left`` ``(l1_0, l1_1, l3_0, l3_1,
+    *spatial)`` and ``right`` ``(l2_0, l2_1, l3_0, l3_1, *spatial)``, for every l₁, l₂ and a
+    shared l₃: ``(l1_0, l1_1, l2_0, l2_1, l3_0, l3_1)``, the sum over the pixels n of
+    left · conj(right) · w[n], divided by the count of w."""
+    count = window.sum()
+    if count == 0:
+        return np.nan
+    product = np.einsum("abcdxyz,efcdxyz->abefcd", left * window, np.conj(right), optimize=True)
+    return product / count
+
+
 @functools.cache
 def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
     """Check B's mask, its data with x ← (1 - m⁽⁰⁾) x, the transcribed windows, and the oracle's
@@ -517,7 +535,14 @@ def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
     x = np.random.default_rng(31).standard_normal(B_SHAPE)
     windows = _transcribed_masks(mask)["windows"]
     out = spec.spec_apply_tensor_prod(
-        x, list(B_BLOCKS), list(B_PBC), list(B_J), mask=mask, norm="none", standardize=False
+        x,
+        list(B_BLOCKS),
+        list(B_PBC),
+        list(B_J),
+        list(B_L),
+        mask=mask,
+        norm="none",
+        standardize=False,
     )
     return mask, (1.0 - mask) * x, windows, out
 
@@ -571,12 +596,12 @@ def test_transcription_gives_the_means_of_the_second_layer() -> None:
         s3 = _mean_b(v * np.conj(first[j3][0])[None, None], window3)
         _close(out["S3"][(0, 0, 0, *j2, *j3)], s3)
         # S4 with j₁ = j₂: the arm of j₂ against itself.
-        s4 = _mean_b(v[:, :, None, None] * np.conj(v)[None, None], windows["S4"][j2, j2, j3])
+        s4 = _s4_mean_b(v, v, windows["S4"][j2, j2, j3])
         _close(out["S4"][(0, 0, 0, *j2, *j2, *j3)], s4)
     # S4 of two different arms, j₁ = (0, 0) and j₂ = (0, 1) at j₃ = (0, 1).
     j1, j2, j3 = (0, 0), (0, 1), (0, 1)
     left, right = arms[j1, j3], arms[j2, j3]
-    s4 = _mean_b(left[:, :, None, None] * np.conj(right)[None, None], windows["S4"][j1, j2, j3])
+    s4 = _s4_mean_b(left, right, windows["S4"][j1, j2, j3])
     assert windows["S4"][j1, j2, j3].any()
     _close(out["S4"][(0, 0, 0, *j1, *j2, *j3)], s4)
     assert np.isnan(out["S3"][0, 0, 0, 0, 0, 1, 1]).all()
@@ -672,7 +697,7 @@ SEPARABLE_J = (2, 2)
 
 
 def _separable_masks(n_times: int = 8) -> list[Bool]:
-    """μ_0 on the 2D block, 16 x 16, a 2 x 2 hole and one sample; μ_1 on the 1D block, one
+    """p_0 on the 2D block, 16 x 16, a 2 x 2 hole and one sample; p_1 on the 1D block, one
     frame."""
     mu_0 = np.zeros((16, 16), dtype=bool)
     mu_0[5:7, 9:11] = True
@@ -693,8 +718,8 @@ def _block_window(m: Bool, beta: int) -> NDArray[np.float64]:
 
 @pytest.mark.parametrize("pbc", [(False, False), (True, False), (False, True)])
 def test_separable_mask_gives_the_union_of_the_block_masks(pbc: tuple[bool, bool]) -> None:
-    """Check C ("Separable masks"): with m⁽⁰⁾ the union of μ_0 on the 2D block and μ_1 on the 1D
-    block, every mask is the union of the masks of μ_a on block a by the Cartesian oracle, each
+    """Check C ("Separable masks"): with m⁽⁰⁾ the union of p_0 on the 2D block and p_1 on the 1D
+    block, every mask is the union of the masks of p_a on block a by the Cartesian oracle, each
     constant along the other block, and every window is the product of the per-block windows,
     its size the product of the per-block counts."""
     mu = _separable_masks()

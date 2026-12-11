@@ -240,7 +240,7 @@ class Data:
     @property
     def mask(self) -> NDArray[np.bool_] | None:
         """The missing values, a read-only NumPy boolean array of the spatial shape (True =
-        missing), or ``None`` when no value is missing."""
+        missing), or ``None`` for data without a mask."""
         return self._mask
 
     @property
@@ -276,10 +276,8 @@ class Data:
 
         Data objects are never updated in place.
 
-        For a ``DataTensorProd``, the new array must hold no NaN: tensor products have no
-        missing values in ESTEL 1.0.0 (LF8), and their constructor, which refuses a NaN, is the
-        only place where values are looked at; a NaN given here makes every statistic NaN
-        (maths.md OP-80).
+        The constructor is the only place where values are looked at: a NaN given here outside
+        the mask makes every statistic NaN (maths.md OP-80).
 
         Parameters
         ----------
@@ -571,27 +569,44 @@ def _validate_mask(
             )
         found = nan.reshape(spatial)
     else:
-        if _registry.backend_of(mask) is not None:
-            mask = backend.to_numpy(mask)
-        found = np.asarray(mask)
-        if found.dtype != np.bool_:
-            raise TypeError(
-                f"{cls.__name__}: the mask has dtype {found.dtype}; pass a boolean array, True "
-                "where a value is missing."
-            )
+        found = _mask_array(mask, backend, cls)
         if found.shape != spatial:
             raise ValueError(
                 f"{cls.__name__}: the mask has shape {found.shape}, but the spatial shape of "
                 f"the array is {spatial}. The mask is one map shared by every batch element "
                 "and channel (maths.md OP-26)."
             )
-        stray = nan & ~found
-        if stray.any():
-            raise ValueError(
-                f"{cls.__name__}: the array has {int(stray.sum())} NaN outside the mask, which "
-                "would make every statistic NaN. Add those pixels to the mask, or replace the "
-                "NaN with values."
-            )
+        _check_stray_nan(nan, found, cls)
+    return _frozen_mask(found, cls)
+
+
+def _mask_array(mask: Any, backend: Any, cls: type[Data]) -> NDArray[np.bool_]:
+    """``mask`` as a NumPy boolean array, brought back from the backend if it lives there."""
+    if _registry.backend_of(mask) is not None:
+        mask = backend.to_numpy(mask)
+    found = np.asarray(mask)
+    if found.dtype != np.bool_:
+        raise TypeError(
+            f"{cls.__name__}: the mask has dtype {found.dtype}; pass a boolean array, True "
+            "where a value is missing."
+        )
+    return found
+
+
+def _check_stray_nan(nan: NDArray[np.bool_], covered: NDArray[np.bool_], cls: type[Data]) -> None:
+    """Raise when the array has a NaN (``nan``, its shape) outside the pixels ``covered`` by
+    the mask (broadcastable to ``nan``)."""
+    stray = nan & ~covered
+    if stray.any():
+        raise ValueError(
+            f"{cls.__name__}: the array has {int(stray.sum())} NaN outside the mask, which "
+            "would make every statistic NaN. Add those pixels to the mask, or replace the "
+            "NaN with values."
+        )
+
+
+def _frozen_mask(found: NDArray[np.bool_], cls: type[Data]) -> NDArray[np.bool_]:
+    """A read-only copy of the mask ``found``, which must leave a valid pixel (OP-3)."""
     if found.all():
         raise ValueError(
             f"{cls.__name__}: every pixel is missing, so no statistic can be computed "

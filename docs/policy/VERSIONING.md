@@ -9,7 +9,7 @@
 | Bump | When | Who decides |
 |---|---|---|
 | MAJOR | a breaking interface change (removed or renamed function or argument, changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0: reference, §1.3); a new geometry (whether it stays a major is open: card LF81). Whether a change of statistics values also forces a major is decided case by case with the maintainers | CODEOWNERS |
-| MINOR | new features, including step-2 features and new engine configurations; a significant benchmark gain (reference, §6.3; its threshold, to begin with a factor 2 in speed or peak memory, comes with `bench/thresholds.toml` and card LF62), including making an engine the default for a configuration | automatic; humans set the `bench` label for benchmark-driven minors |
+| MINOR | new features, including step-2 features and new engine configurations; a change of the schema of saved files, whose earlier files are then refused (reference, §7.1, "Saved files"); a significant benchmark gain (reference, §6.3; its threshold, to begin with a factor 2 in speed or peak memory, comes with `bench/thresholds.toml` and card LF62), including making an engine the default for a configuration | automatic; humans set the `bench` label for benchmark-driven minors |
 | PATCH | bug fixes that leave reference values unchanged; refactors; docs | automatic |
 
 ## Two reference counters

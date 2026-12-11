@@ -888,9 +888,25 @@ class STPlanTensorProd(STPlan):
         (``statistics._grid.orientations_at_tensor_prod``)."""
         return orientations_at_tensor_prod(scale, self.J, self.L)
 
+    @property
+    def mask(self) -> NDArray[np.bool_] | None:
+        """The missing values on the product grid, of the spatial shape (True = missing), a
+        read-only view, or ``None`` (LF8, the first case: a map of the 2D block, constant along
+        the 1D blocks)."""
+        return self.wavelets.mask
+
     def _check_data(self, data: Data, filters: STFilters) -> None:
         if not isinstance(filters, STFiltersTensorProd):
             raise TypeError(_OTHER_OPERATORS)
+        # The masks compared as maps of their block, never on the product grid; data of another
+        # geometry have no such map, and are refused below.
+        found, mine = getattr(data, "_mask_map", None), self.wavelets.mask_map
+        if found is None or mine is None:
+            same_mask = found is None and mine is None
+        else:
+            same_mask = cast(Any, data)._mask_block == self.wavelets.mask_block and bool(
+                np.array_equal(found, mine)
+            )
         # A DataTensorProd (isinstance), whose blocks L2 reads without importing its class
         # (reference, §2.4).
         if not (
@@ -898,14 +914,15 @@ class STPlanTensorProd(STPlan):
             and tuple(cast(Any, data).blocks) == self.block_geometries
             and tuple(data.shape[2:]) == self.spatial_shape
             and data.pbc == self.pbc
+            and same_mask
         ):
             names = ", ".join(g.__name__ for g in self.block_geometries)
             raise ValueError(
                 f"the data ({type(data).__name__}, spatial shape {tuple(data.shape[2:])}, "
                 f"pbc={data.pbc}) differ from those the plan was built for (DataTensorProd with "
                 f"the blocks [{names}], spatial shape {self.spatial_shape}, "
-                f"pbc={list(self.pbc)}). The plan is static: build a new STOperatorTensorProd "
-                "for these data."
+                f"pbc={list(self.pbc)}, and the same mask of missing values). The plan is "
+                "static: build a new STOperatorTensorProd for these data."
             )
 
     def _build_filters(
@@ -951,7 +968,8 @@ class STPlanTensorProd(STPlan):
             "n_channels": self.n_channels,
             "standardize": self.standardize,
         }
-        return content, {}
+        arrays = {} if self.mask is None else {"mask": np.asarray(self.mask)}
+        return content, arrays
 
 
 def build_statistics_plan_tensor_prod(

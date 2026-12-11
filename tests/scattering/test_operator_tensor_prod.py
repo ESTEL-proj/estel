@@ -172,12 +172,12 @@ def test_parts_of_another_geometry_are_refused(case: str) -> None:
 
 def test_arguments_are_checked_at_construction() -> None:
     """The errors of maths.md §3.1 and §3.10, at construction, saying what to do: single-domain
-    data, a mask or a NaN (OP-41), the spectrum (LF23), ``lowpass``, J and L per block (OP-83), the
-    sizes (OP-8), and data that differ from the plan when applied."""
+    data, every pixel missing (OP-3), the spectrum (LF23), ``lowpass``, J and L per block
+    (OP-83), the sizes (OP-8), and data that differ from the plan when applied."""
     data = _space_time()
     with pytest.raises(TypeError, match=r"for 1D and 2D data, use STOperator"):
         STOperatorTensorProd(Data2D(_field((1, 1, 16, 16)), pbc=True))
-    with pytest.raises(NotImplementedError, match=r"LF8"):
+    with pytest.raises(ValueError, match=r"every pixel is missing"):
         DataTensorProd(np.full((8, 8, 8), np.nan), [Data2D, Data1D], pbc=[True, True])
     with pytest.raises(ValueError, match=r"no power spectrum in ESTEL 1.0.0"):
         STOperatorTensorProd(data, compute_PS=True)

@@ -413,6 +413,25 @@ class WaveletPlanSingleDomain(WaveletPlan):
             reweight = masks.wav_reweight[(level + 1, j)]
         return ~invalid, reweight
 
+    def lowpass_maps(self) -> tuple[BoolMap, RealMap] | None:
+        """The static maps of the last step of the low-pass filter, from the level before
+        :attr:`lowpass_level` to it, of the field (maths.md M-LP with M-DOWN-MASK: one more
+        thresholded step, the rule of the geometry), or ``None`` when no value is missing. Only
+        a plan that goes down to the low-pass level has them (:attr:`has_lowpass`: a block of a
+        tensor product); the single-domain statistics of 1.0.0 compute no low-pass coefficient."""
+        if not self.has_lowpass:
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                "lowpass_maps: this plan computes no low-pass filter (maths.md M-LP): its levels "
+                f"stop at {self.levels[-1]}, before the low-pass level {self.lowpass_level}."
+            )
+        if self.masks is None:
+            return None
+        level = self.lowpass_level - 1
+        masks = self.masks
+        invalid = masks.full_res if level == 0 else masks.smooth_invalid[level]
+        return ~invalid, masks.smooth_reweight[self.lowpass_level]
+
 
 @dataclass(frozen=True, eq=False)
 class WaveletPlanCartesian(WaveletPlanSingleDomain):
@@ -553,6 +572,8 @@ def _wavelet_plan_cartesian(
     # cascade of the smoothing kernels of J downsamplings (M-LP). LF6 changes this line only.
     lowpass_level = max(scale_levels) + 1
     levels = tuple(range((lowpass_level if lowpass else max(scale_levels)) + 1))
+    # With a low-pass filter, the maps of the field go down to its level too (M-LP, one more
+    # thresholded step of M-DOWN-MASK): a masked block of a tensor product (LF8).
     masks = (
         None
         if mask is None
@@ -563,6 +584,7 @@ def _wavelet_plan_cartesian(
             kernel_size=size,
             threshold=geometry._nan_threshold,
             pbc=pbc,
+            n_levels=len(levels),
         )
     )
     static_mask = None if mask is None else _StaticMask(mask)
@@ -615,7 +637,9 @@ class WaveletFilters(ABC):
 
     field_down: Mapping[int, tuple[Any, Any]]
     """Per level d but the last, the ``(valid, reweight)`` maps of the field from d to d+1, or
-    no entry without missing values (``WaveletPlanSingleDomain.downsample_maps(d)``)."""
+    no entry without missing values (``WaveletPlanSingleDomain.downsample_maps(d)``); with a
+    low-pass filter, the maps of its last step too (``lowpass_maps``), at the level of the last
+    wavelet scale."""
     modulus_down: Mapping[tuple[int, int], tuple[Any, Any]]
     """Per ``(d, j)``, d a level but the last and j a scale computed at d or before, the maps
     of first-layer data convolved at j from d to d+1, or no entry without missing values
@@ -727,6 +751,18 @@ def downsample_maps_of(
 
     down_levels = plan.wavelet_levels[:-1]
     field_down = {d: maps(d) for d in down_levels}
+    if plan.has_lowpass:
+        # The last step of the low-pass filter, from the level of the last wavelet scale
+        # (M-LP): the maps of the field, one more thresholded step (a block of a tensor product).
+        found = plan.lowpass_maps()
+        if found is not None:
+            field_down = {
+                **field_down,
+                plan.lowpass_level - 1: (
+                    backend.asarray(np.asarray(found[0], dtype=bool), "bool", device),
+                    backend.asarray(np.asarray(found[1], dtype=np.float64), dtype, device),
+                ),
+            }
     modulus_down = {
         (d, j): maps(d, (j,))
         for d in down_levels

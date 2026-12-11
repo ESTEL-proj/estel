@@ -248,8 +248,8 @@ def test_bin_centers_do_not_depend_on_the_size() -> None:
 
 
 def test_save_and_load_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``estel.io``, schema version 1: statistics with the spectrum of non-periodic data with
-    missing pixels, its plan (``n_bins``, J, ``Jmin``, the estimator ``nan_mask``), its
+    """``estel.io``, the current schema version: statistics with the spectrum of non-periodic
+    data with missing pixels, its plan (``n_bins``, J, ``Jmin``, the estimator ``nan_mask``), its
     reference and its parameters, their normalisation, and ``bin_centers`` come back unchanged;
     a file of version 10, the last written before 1.0.0, is refused, with what to do
     (decision 6 on #191; issue #192, decisions, point 4; transfer document, Part IV, §22,
@@ -291,8 +291,8 @@ def test_save_and_load_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(_schema, "SCHEMA_VERSION", 10)
     stats.save(old)
     monkeypatch.undo()
-    assert _schema.SCHEMA_VERSION == 1
-    with pytest.raises(ValueError, match=r"schema version 10.*reads version 1\b"):
+    current = _schema.SCHEMA_VERSION
+    with pytest.raises(ValueError, match=rf"schema version 10.*reads version {current}\b"):
         STStatistics.load(old)
 
 
