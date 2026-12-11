@@ -961,7 +961,7 @@ The rule of §1.11 applies. OP-3, OP-4, OP-8, OP-12, OP-13, OP-26, OP-27, OP-34 
 
 ### 3.11 Missing data — M-MASK-TENSORPROD
 
-**Status:** defined by ESTEL (LF8): STL does not support missing data in tensor products (OP-41), so this entry has no STL source. Decided: the observed-sample mask with per-block border crops, M-MASK on the product support (LF8, question 1, answer (b), 25 November 2026; reference, §10.7.3), and the rules below (10 December 2026). ESTEL computes today a mask that sits on the one 2D block of a product, constant along its 1D blocks: every other mask of this entry raises a `NotImplementedError`, and a mean with no valid pixel raises when the operator is built, until the pull requests of LF8 that follow (issue #357).
+**Status:** defined by ESTEL (LF8): STL does not support missing data in tensor products (OP-41), so this entry has no STL source. Decided: the observed-sample mask with per-block border crops, M-MASK on the product support (LF8, question 1, answer (b), 25 November 2026; reference, §10.7.3), and the rules below (10 December 2026). ESTEL computes today a mask that sits on the one 2D block of a product, constant along its 1D blocks, a mean with no valid pixel left out as M-MEAN and OP-3 say: every other mask of this entry raises a `NotImplementedError`, until the pull request of LF8 that follows (issue #357).
 
 **Notation.** Ω\_d is the product grid at the multi-level d (M-NOT-TENSORPROD). A mask m is a 0/1 map on Ω\_d, 1 = invalid. For block a: s\_a its smoothing kernel (M-SMOOTH-2D or M-SMOOTH-1D); τ\_a its threshold, 0.33 for a 2D block (M-DOWN-MASK) and 0.5 for a 1D block (M-SMOOTH-1D); E\_a the box of K = 5 ones on each axis of the block.
 

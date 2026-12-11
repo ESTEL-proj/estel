@@ -86,13 +86,16 @@ warns once, naming them. The
 computation does not compute them, the full grid holds NaN there, like the structural NaN, with
 no division 0/0 and so no NaN in gradients, and ``to_vector`` leaves them out (tasks T2.4, T2.5).
 Building the plan raises an error only when a whole family (mean and var, S1 and S2, S3, S4) has
-no computable coefficient.
+no computable coefficient. The plan of a tensor product does the same with multi-indices: its
+loop lists these means (``LoopTensorProd.empty``) and leaves them out of its tables, and the one
+function of every geometry, ``_check_empty_means``, warns or raises (maths.md
+M-MASK-TENSORPROD, "Empty windows").
 """
 
 from __future__ import annotations
 
 import warnings
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -691,7 +694,11 @@ def build_plan_with_tables_single_domain(
         stacklevel=stacklevel + 1,
     )
     weights = {key: w for key, w in candidates.items() if w is not None}
-    _check_empty_single_domain(means, weights, stacklevel + 1)
+    _check_empty_means(
+        {key: label for key, (label, _, _) in means.items()},
+        frozenset(key for key in means if key not in weights),
+        stacklevel + 1,
+    )
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
 
@@ -883,6 +890,29 @@ class STPlanTensorProd(STPlan):
         """J'_a, the number of scales of S1 and S2 in each block, the low-pass scale included."""
         return tuple(len(scales) for scales in self.first_layer)
 
+    @property
+    def empty_scales(self) -> tuple[tuple[int, ...], ...]:
+        """The scales whose S1 and S2 have no valid pixel: NaN coefficients, not computed and
+        not stored (M-MEAN, OP-3), in lexicographic order; empty without missing values, as for
+        the next two (``LoopTensorProd.empty``)."""
+        return tuple(j for (j,) in self._empty("S1"))
+
+    @property
+    def empty_s3_pairs(self) -> tuple[tuple[tuple[int, ...], tuple[int, ...]], ...]:
+        """The pairs (j2, j3) whose S3 has no valid pixel (OP-3), in the order of the loop."""
+        return tuple((j2, j3) for j2, j3 in self._empty("S3"))
+
+    @property
+    def empty_s4_triples(self) -> tuple[tuple[tuple[int, ...], ...], ...]:
+        """The triples (j1, j2, j3) whose S4 has no valid pixel (OP-3), in the order of the
+        loop."""
+        return tuple(self._empty("S4"))
+
+    def _empty(self, family: str) -> list[tuple[tuple[int, ...], ...]]:
+        """The scales of the means of ``family`` in ``loop.empty``, in the order of the loop."""
+        loop = self.loop
+        return [key[1:] for key in loop.labels if key in loop.empty and key[0] == family]
+
     def orientations_at(self, scale: tuple[int, ...]) -> tuple[int, ...]:
         """The orientation shape of the chunks of S1 and S2 at the multi-index ``scale``
         (``statistics._grid.orientations_at_tensor_prod``)."""
@@ -991,8 +1021,11 @@ def build_statistics_plan_tensor_prod(
     widths and mean denominators, is built here too (:attr:`STPlanTensorProd.loop`).
 
     Warns once, as STL does, for each block whose sizes are not divisible by 2^J_a: it has no
-    low-pass filter (M-LP, OP-34); and once for the plan when a border is too large for a block
-    and is reduced (M-BORDER-TENSORPROD, OP-13). ``stacklevel`` places the warnings, as for
+    low-pass filter (M-LP, OP-34); once for the plan when a border is too large for a block
+    and is reduced (M-BORDER-TENSORPROD, OP-13); and once when some means have no valid pixel,
+    listing them: their coefficients are NaN, not computed and not stored, as on single-domain
+    data (M-MEAN, OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"). Raises a ``ValueError`` when a
+    whole family has no mean with a valid pixel. ``stacklevel`` places the warnings, as for
     ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller."""
     if not isinstance(data, Data) or data._geometry != "tensor_prod":
         raise TypeError(
@@ -1026,6 +1059,8 @@ def build_statistics_plan_tensor_prod(
         )
     if caught:
         warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
+    # The means with no pixel left: the check of single-domain data (M-MEAN, OP-3).
+    _check_empty_means(loop.labels, loop.empty, stacklevel + 1)
     flags = list(wavelets.lowpass_blocks)
     scales = tuple(range(block.J) for block in wavelets.blocks)
     return STPlanTensorProd(
@@ -1139,23 +1174,23 @@ def _check_standardize(standardize: object) -> None:
         raise TypeError(f"standardize={standardize!r}: pass True or False.")
 
 
-_FAMILIES_SINGLE_DOMAIN = {"moments": "mean and var", "S1": "S1 and S2", "S3": "S3", "S4": "S4"}
+_MEAN_FAMILIES = {"moments": "mean and var", "S1": "S1 and S2", "S3": "S3", "S4": "S4"}
+"""The families of means, by the first item of their keys in :func:`_check_empty_means`."""
 
 
-def _mean_family_single_domain(key: Any) -> str:
+def _family_of_mean(key: Any) -> str:
     return "moments" if key == "moments" else str(key[0])
 
 
-def _check_empty_single_domain(
-    means: Mapping[Any, tuple[str, tuple[History, ...], int]],
-    weights: Mapping[Any, MeanWeights],
-    stacklevel: int,
-) -> None:
+def _check_empty_means(labels: Mapping[Any, str], empty: Collection[Any], stacklevel: int) -> None:
     """Raise if a whole family has no mean with a valid pixel; otherwise warn once, listing the
-    means that have none, whose coefficients are NaN (M-MEAN, OP-3), ``stacklevel`` placing the
-    warning from the caller of this function. One advice for every geometry (the amendment to
-    decision 2 on #167)."""
-    empty = [key for key in means if key not in weights]
+    means of ``empty``, which have none and whose coefficients are NaN (M-MEAN, OP-3),
+    ``stacklevel`` placing the warning from the caller of this function. ``labels`` names every
+    mean of the plan, in the order of the warning, by its key: ``"moments"``, or a tuple whose
+    first item is its family, ``"S1"`` (S1 and S2), ``"S3"`` or ``"S4"``, then its scales, ints
+    on single-domain data, multi-indices in a tensor product (maths.md M-MASK-TENSORPROD, "Empty
+    windows"). One function and one advice for every geometry (the amendment to decision 2 on
+    #167)."""
     if not empty:
         return
     advice = (
@@ -1163,14 +1198,14 @@ def _check_empty_single_domain(
         "1D and 2D data that are not periodic, the border crop grows with depth (pbc=True if "
         "they are periodic)."
     )
-    for family, name in _FAMILIES_SINGLE_DOMAIN.items():
-        members = [key for key in means if _mean_family_single_domain(key) == family]
-        if members and all(key not in weights for key in members):
+    for family, name in _MEAN_FAMILIES.items():
+        members = [key for key in labels if _family_of_mean(key) == family]
+        if members and all(key in empty for key in members):
             raise ValueError(
                 f"no {name} coefficient can be computed: the missing values and the border crops "
                 f"leave no pixel for any of them (maths.md M-MEAN, OP-3). {advice}"
             )
-    listed = "; ".join(means[key][0] for key in empty)
+    listed = "; ".join(label for key, label in labels.items() if key in empty)
     warnings.warn(
         f"{len(empty)} mean(s) have no pixel left after the missing values and the border crop, "
         f"so their coefficients are NaN and are not computed (maths.md M-MEAN, OP-3): "

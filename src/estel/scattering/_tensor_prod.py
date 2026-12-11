@@ -18,6 +18,9 @@ what the loop of ``_loop_tensor_prod.py`` reads besides the plan of each block:
   and, for the Gram products of the level, which of their rows are the chunks of the segments
   of S3 and S4 at j3 in the compact layout of T3.6 (``layout_tensor_prod``), with their
   denominators, each the product of per-block counts of pixels (M-BORDER-TENSORPROD);
+* **the means with no pixel** (M-MEAN, OP-3): a mean whose window is empty is listed, by its key,
+  and left out of the first layer and of the rows of the second, so that it is neither computed
+  nor stored, and nothing divides by 0;
 * **the gather**: the order of the channel pairs of the S1 and S2 segments; how the S4 chunks
   are packed comes from the layout, with the filters (``_filters.build_filters_tensor_prod``).
 
@@ -39,8 +42,10 @@ from __future__ import annotations
 import functools
 import itertools
 import math
-from dataclasses import dataclass
-from typing import NamedTuple
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -115,18 +120,28 @@ class LoopTensorProd:
     """The static description of the scattering loop of a tensor product (this module)."""
 
     first_layer: tuple[FirstLayerScale, ...]
-    """Every scale of S1 and S2, in lexicographic order."""
+    """Every scale of S1 and S2 whose window has a pixel, in lexicographic order; a scale of
+    :attr:`empty` is not computed (M-MEAN, OP-3)."""
     pairs: tuple[tuple[int, int], ...]
     """The channel pairs of the chunks of S1 and S2, the same at every scale, in the order of
     the buffer."""
     second_layer: tuple[SecondLayerScale, ...]
-    """Every wavelet scale j3, in lexicographic order."""
+    """Every wavelet scale j3, in lexicographic order; its rows leave out the chunks of
+    :attr:`empty`, and a scale may have none."""
     moments_denominator: float
     """The number of pixels of the field, the denominator of mean and var (no border): the
     valid ones with a mask."""
     moments_weights: NDArray[np.float64] | None = None
     """With missing values, the 0/1 weights of mean and var along the masked block, of the
     shape of that block, read-only (the valid pixels, M-MEAN); ``None`` otherwise."""
+    labels: Mapping[Any, str] = field(default_factory=dict)
+    """The label of every mean of the loop, by its key, in the order of the loop: ``"moments"``
+    (mean and var), ``("S1", j)`` (S1 and S2), ``("S3", j2, j3)``, ``("S4", j1, j2, j3)``, the
+    scales multi-indices; the means that ``_plan._check_empty_means`` names."""
+    empty: frozenset[Any] = frozenset()
+    """The keys of :attr:`labels` whose window has no pixel, after the missing values and the
+    border crops: their coefficients are NaN, not computed and not stored (M-MEAN, OP-3; maths.md
+    M-MASK-TENSORPROD, "Empty windows"). Empty without missing values."""
 
     def second(self, j3: ScaleTensorProd) -> SecondLayerScale:
         """The :class:`SecondLayerScale` of the wavelet scale ``j3``."""
@@ -163,14 +178,20 @@ def build_loop_tensor_prod(
 
     The chunks of a segment follow the order of the compact layout of T3.6
     (``layout_tensor_prod``): the channel pairs, then the scales, in lexicographic order. The
-    filters check it against the layout when they are built (``build_filters_tensor_prod``)."""
+    filters check it against the layout when they are built (``build_filters_tensor_prod``).
+
+    A mean whose window has no pixel, after the missing values and the border crops, is listed
+    in :attr:`LoopTensorProd.empty` and left out of the tables, as on single-domain data
+    (maths.md M-MEAN, OP-3; M-MASK-TENSORPROD, "Empty windows"): the loop does not compute it, and
+    the caller, the plan, warns or raises (``_plan._check_empty_means``)."""
     plan = wavelets.plan
     blocks = plan.blocks
     n_blocks, nc = len(blocks), n_channels
     J = plan.J  # noqa: N806 (maths.md notation)
     n_scales = tuple(b.J + int(b.has_lowpass) for b in blocks)
     masked = plan.mask_block
-    empty: list[str] = []
+    labels: dict[Any, str] = {}
+    empty: set[Any] = set()
 
     @functools.cache
     def crop(a: int, level: int, border: int) -> NDArray[np.float64]:
@@ -203,10 +224,13 @@ def build_loop_tensor_prod(
     def precedes(j: ScaleTensorProd, k: ScaleTensorProd) -> bool:
         return all(x <= y for x, y in zip(j, k, strict=True))
 
-    def denominator(name: str, counts: list[float]) -> float:
+    def denominator(key: Any, label: str, counts: list[float]) -> float:
+        # Every mean is listed once, with its key; a mean with no pixel is in ``empty`` (M-MEAN,
+        # OP-3): its chunks are left out below, and no division by 0 is ever built.
         found = math.prod(counts)
+        labels.setdefault(key, label)
         if found == 0.0:
-            empty.append(name)
+            empty.add(key)
         return found
 
     ordered_12 = tuple(sorted(pairs_12))
@@ -215,6 +239,7 @@ def build_loop_tensor_prod(
     # ---- mean and var: every pixel, the valid ones with a mask (no border)
     moments_weights = None if masked is None else weights(masked, 0, 0, ((),))
     moments_denominator = denominator(
+        "moments",
         "mean and var",
         [
             count(a, 0, 0, ((),)) if a == masked else float(math.prod(blocks[a].spatial_shape))
@@ -238,17 +263,20 @@ def build_loop_tensor_prod(
         boxes = [window_box(c) for c in crops]
         box: Box = tuple(bound for b in boxes for bound in (b or ()))
         full = all(w == 0 for w in widths)
-        label = f"S1 and S2 (j={scale})"
+        found = denominator(
+            ("S1", scale),
+            f"S1 and S2 (j={scale})",
+            [count(a, level[a], widths[a], histories[a]) for a in range(n_blocks)],
+        )
+        if found == 0.0:
+            continue
         first.append(
             FirstLayerScale(
                 scale=scale,
                 level=level,
                 orientations=tuple(1 if lp else b.L for b, lp in zip(blocks, lowpass, strict=True)),
                 window=None if full or masked is not None else box,
-                denominator=denominator(
-                    label,
-                    [count(a, level[a], widths[a], histories[a]) for a in range(n_blocks)],
-                ),
+                denominator=found,
                 centred=all(lowpass),
                 block_weights=None
                 if masked is None
@@ -305,21 +333,22 @@ def build_loop_tensor_prod(
         s3_rows, s3_den = [], []
         for c1, c2 in ordered_34:
             for j2 in heads:
-                s3_rows.append((position[j2] * nc + c1) * nc + c2)
-                s3_den.append(
-                    denominator(
-                        f"S3 (j2={j2}, j3={j3})",
-                        [
-                            count(
-                                a,
-                                level[a],
-                                max(arm_border(a, j2[a]), band_border(a)),
-                                (arm_history(a, j2[a]), band_history(a)),
-                            )
-                            for a in range(n_blocks)
-                        ],
-                    )
+                found = denominator(
+                    ("S3", j2, j3),
+                    f"S3 (j2={j2}, j3={j3})",
+                    [
+                        count(
+                            a,
+                            level[a],
+                            max(arm_border(a, j2[a]), band_border(a)),
+                            (arm_history(a, j2[a]), band_history(a)),
+                        )
+                        for a in range(n_blocks)
+                    ],
                 )
+                if found > 0.0:
+                    s3_rows.append((position[j2] * nc + c1) * nc + c2)
+                    s3_den.append(found)
 
         def s4_count(
             a: int, j1: ScaleTensorProd, j2: ScaleTensorProd, level: ScaleTensorProd = level
@@ -332,13 +361,14 @@ def build_loop_tensor_prod(
         for c1, c2 in ordered_34:
             for j1 in heads:
                 for j2 in (j for j in heads if precedes(j1, j)):
-                    s4_rows.append(((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2)
-                    s4_den.append(
-                        denominator(
-                            f"S4 (j1={j1}, j2={j2}, j3={j3})",
-                            [s4_count(a, j1, j2) for a in range(n_blocks)],
-                        )
+                    found = denominator(
+                        ("S4", j1, j2, j3),
+                        f"S4 (j1={j1}, j2={j2}, j3={j3})",
+                        [s4_count(a, j1, j2) for a in range(n_blocks)],
                     )
+                    if found > 0.0:
+                        s4_rows.append(((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2)
+                        s4_den.append(found)
         second.append(
             SecondLayerScale(
                 j3=j3,
@@ -352,25 +382,12 @@ def build_loop_tensor_prod(
                 s4_denominators=read_only(s4_den, np.float64),
             )
         )
-    if empty:
-        # A mean with no valid pixel (M-MEAN, OP-3): single-domain data leave it out of the
-        # buffer, NaN in the full grid; the compact layout of a tensor product has no empty
-        # chunk yet, which the run of LF8 adds after this first case (issue #357), so the plan
-        # refuses it, saying which means.
-        listed = "; ".join(dict.fromkeys(empty))
-        raise ValueError(
-            f"{len(dict.fromkeys(empty))} mean(s) have no pixel left after the missing values "
-            "and the border crops, so their coefficients cannot be computed (maths.md M-MEAN, "
-            f"OP-3): {listed}. On a tensor product every mean needs a valid pixel until such "
-            "means are left out of the statistics, as on single-domain data (LF8, issue #357): "
-            "use a smaller J in the masked block or data with fewer missing values (the mask "
-            "grows at each layer, and, in a block that is not periodic, the border crop grows "
-            "with depth)."
-        )
     return LoopTensorProd(
         first_layer=tuple(first),
         pairs=ordered_12,
         second_layer=tuple(second),
         moments_denominator=moments_denominator,
         moments_weights=moments_weights,
+        labels=MappingProxyType(labels),
+        empty=frozenset(empty),
     )
