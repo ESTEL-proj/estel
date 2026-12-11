@@ -6,18 +6,19 @@ M-DOWN-MASK, M-MEAN, M-LP, OP-27), as a land mask shared by every time step and 
 unmasked data to rounding; (b) with a mask every statistic is finite, a shift of the field
 leaves every statistic but the raw moments unchanged (M-MOM: ``var`` is the second moment, not
 centred, OP-11), and the gradient is finite and zero at the missing pixels; (c) the blocks
-exchanged; then the forms of the mask, the errors and the file round trip. The masks, the
-windows and the values against the oracle of M-MASK-TENSORPROD are in
-``test_masks_oracle_tensor_prod.py``.
+exchanged; then the forms of the mask, the errors, the means with no valid pixel, left out as
+on single-domain data (M-MEAN, OP-3), and the file round trip. The masks, the windows and the
+values against the oracle of M-MASK-TENSORPROD are in ``test_masks_oracle_tensor_prod.py``.
 
 The open 2D block of 32 x 32 with J = 2 is the smallest that leaves a valid pixel to every
 second-layer mean with a hole: two 5-tap supports and a border of 4 on a 16 x 16 level (OP-13)
 cover a 16 x 16 block whatever the hole, and the single-domain plan lists the same empty means
-on the same hole (``test_an_empty_mean_is_refused``).
+on the same hole (``test_an_empty_mean_is_left_out_as_on_single_domain_data``).
 """
 
 from __future__ import annotations
 
+import re
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -30,7 +31,7 @@ import estel
 from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, _config
 from estel.backend import _registry
 from estel.backend._protocol import Backend
-from estel.scattering._plan import STPlanTensorProd
+from estel.scattering._plan import STPlanSingleDomain, STPlanTensorProd
 from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
 from tests._tolerances import ROUNDING
 
@@ -79,6 +80,39 @@ def _operator(data: DataTensorProd, **options: Any) -> STOperatorTensorProd:
 
 def _vector(operator: STOperatorTensorProd, data: DataTensorProd) -> NDArray[np.float64]:
     return _numpy(operator.apply(data, norm="none").to_vector())
+
+
+def _frame(margin: int = 2) -> NDArray[np.bool_]:
+    """Every pixel of a 16 x 16 block missing but a square ``margin`` pixels from its edges. On
+    a periodic block with J = 3, with the margin 2 (a 12 x 12 square), the S1 and S2 of the
+    scales 2 and 3 of that block (3, its low-pass scale), and the S3 and S4 of j3 = 1 and 2,
+    have no valid pixel, and the others have some (M-MEAN, OP-3; compared with the oracle in
+    ``test_masks_oracle_tensor_prod.py``); with the margin 4 (8 x 8), no S3 has one."""
+    inside = (np.arange(16) >= margin) & (np.arange(16) < 16 - margin)
+    return ~(inside[:, None] & inside[None, :])
+
+
+def _with_hole() -> tuple[DataTensorProd, STOperatorTensorProd]:
+    """The hole of :func:`_hole`, read from the NaN of the field, which leaves every mean a
+    valid pixel."""
+    data = _data(np.where(_hole()[..., None], np.nan, _field((N, N, T))), None)
+    return data, _operator(data)
+
+
+def _with_empty_means() -> tuple[DataTensorProd, STOperatorTensorProd]:
+    """The mask of :func:`_frame` on 16 x 16 x 4, both blocks periodic, J = [3, 1]: some means
+    have no valid pixel, and are left out (OP-3)."""
+    data = DataTensorProd(_field((16, 16, 4)), [Data2D, Data1D], [_frame(), None], pbc=[True, True])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, tested below
+        operator = STOperatorTensorProd(data, [3, 1], [2, 2], standardize=False)
+    return data, operator
+
+
+MASKED = [
+    pytest.param(_with_hole, id="every mean with a pixel"),
+    pytest.param(_with_empty_means, id="means with no pixel"),
+]
 
 
 # ---------------------------------------------------------------------- (a) no missing pixel
@@ -162,13 +196,17 @@ def test_masked_statistics_are_finite_and_shift_invariant() -> None:
         )
 
 
-def test_gradient_is_finite_and_zero_at_the_missing_pixels(backend: Backend) -> None:
+@pytest.mark.parametrize("build", MASKED)
+def test_gradient_is_finite_and_zero_at_the_missing_pixels(
+    backend: Backend, build: Callable[[], tuple[DataTensorProd, STOperatorTensorProd]]
+) -> None:
     """The gradient of a loss of every statistic with respect to the field is finite, and zero
-    at the missing pixels, whose values are never read (OP-27, reference, §3.2.3)."""
-    mask = _hole()
-    field = _field((N, N, T))
-    data = _data(np.where(mask[..., None], np.nan, field), None)
-    operator = _operator(data)
+    at the missing pixels, whose values are never read (OP-27, reference, §3.2.3); with means
+    that have no valid pixel too, which are not computed, so that no division 0/0 reaches the
+    gradient (M-MEAN, OP-3)."""
+    data, operator = build()
+    assert data.mask is not None
+    mask = data.mask
     xp = backend.xp
 
     def loss(array: Any) -> Any:
@@ -379,6 +417,18 @@ _NOT_YET = r"does not compute yet.*on the 2D block \(block 0\).*LF8, issue #357"
             r"2 batch element\(s\).*" + _LIST_FORM,
             id="NaN of several maps",
         ),
+        pytest.param(
+            lambda: STOperatorTensorProd(
+                DataTensorProd(
+                    _field((16, 16, 4)), [Data2D, Data1D], [_frame(4), None], pbc=[True, True]
+                ),
+                [3, 1],
+                [2, 2],
+            ),
+            ValueError,
+            r"no S3 coefficient can be computed.*\(maths.md M-MEAN, OP-3\)\. Use a smaller J",
+            id="no S3 with a valid pixel",
+        ),
     ],
 )
 def test_the_mask_is_checked_at_construction(
@@ -387,23 +437,61 @@ def test_the_mask_is_checked_at_construction(
     """Every mask this first case of LF8 does not compute raises ``NotImplementedError``,
     naming LF8 and issue #357 and what is accepted today; a mask of a wrong form, NaN outside
     the mask, a mask with no valid pixel and NaN in several maps raise, saying what to do
-    (M-MASK-TENSORPROD, "Data"; OP-3, OP-26, OP-41)."""
+    (M-MASK-TENSORPROD, "Data"; OP-3, OP-26, OP-41); and the operator raises when a whole family
+    has no mean with a valid pixel (M-MEAN, OP-3; M-MASK-TENSORPROD, "Empty windows")."""
     with pytest.raises(error, match=match):
         build()
 
 
-def test_an_empty_mean_is_refused_with_the_single_domain_list() -> None:
+def test_an_empty_mean_is_left_out_as_on_single_domain_data() -> None:
     """A hole in the middle of a 32 x 32 open block with J = 2 leaves no pixel to three
-    second-layer means (OP-3): the single-domain plan warns and leaves them out; the
-    tensor-product plan, whose layout has no empty chunk yet (pull request 4 of the run of
-    LF8, issue #357), refuses them, naming the same means and the issue."""
+    second-layer means (M-MEAN, OP-3): the single-domain plan and the tensor-product plan, the 1D
+    block at its scale 0, both warn once, naming the same means, and leave them out: NaN in the
+    full grid, every other coefficient finite, and a finite vector (maths.md M-MASK-TENSORPROD,
+    "Empty windows")."""
     mask = np.zeros((N, N), dtype=bool)
     mask[14:17, 14:18] = True
-    with pytest.warns(UserWarning, match=r"S3 \(j2=1, j3=1\); S4 \(j1=0, j2=1, j3=1\)"):
-        estel.STOperator(Data2D(_field((N, N)), mask=mask, pbc=False), 2, 4, compute_PS=False)
-    refused = r"3 mean\(s\).*S3 \(j2=\(1, 0\), j3=\(1, 0\)\).*issue #357.*smaller J"
-    with pytest.raises(ValueError, match=refused):
-        _operator(_data(_field((N, N, T)), [mask, None]))
+    listed = (
+        r"3 mean\(s\) have no pixel left.*: S3 \(j2={0}, j3={1}\); "
+        r"S4 \(j1={2}, j2={0}, j3={1}\); "
+    )
+    single = listed.format(1, 1, 0) + r"S4 \(j1=1, j2=1, j3=1\)\. Use a smaller J"
+    with pytest.warns(UserWarning, match=single):
+        plan = estel.STOperator(
+            Data2D(_field((N, N)), mask=mask, pbc=False), 2, 4, compute_PS=False
+        ).plan
+    assert isinstance(plan, STPlanSingleDomain)
+    data = _data(_field((N, N, T)), [mask, None])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        operator = STOperatorTensorProd(data, J, L, standardize=False)
+    found = [str(w.message) for w in caught if "have no pixel left" in str(w.message)]
+    assert len(found) == 1
+    scales = (re.escape(str(j)) for j in ((1, 0), (1, 0), (0, 0)))
+    assert re.search(listed.format(*scales), found[0])
+    product = operator.plan
+    assert isinstance(product, STPlanTensorProd)
+    assert product.empty_scales == ()
+    assert product.empty_s3_pairs == tuple(((j2, 0), (j3, 0)) for j2, j3 in plan.empty_s3_pairs)
+    assert product.empty_s4_triples == tuple(
+        tuple((j, 0) for j in t) for t in plan.empty_s4_triples
+    )
+    stats = operator.apply(data, norm="none")
+    assert np.isfinite(_numpy(stats.to_vector())).all()
+    # Per pair of 2D scales (the 1D block at its scale 0), whether each S3 and S4 exists: j2 ≤ j3
+    # (j1 ≤ j2 ≤ j3) and not empty; the full grid is finite there and NaN elsewhere.
+    s3 = _numpy(stats.full_grid("S3"))[0, 0, 0][:, 0, :, 0]
+    s4 = _numpy(stats.full_grid("S4"))[0, 0, 0][:, 0, :, 0, :, 0]
+    computed_3 = set(plan.s3_pairs) - set(plan.empty_s3_pairs)
+    computed_4 = set(plan.s4_triples) - set(plan.empty_s4_triples)
+    exists_3 = np.array([[(j2, j3) in computed_3 for j3 in range(2)] for j2 in range(2)])
+    exists_4 = np.array(
+        [[[(j1, j2, j3) in computed_4 for j3 in range(2)] for j2 in range(2)] for j1 in range(2)]
+    )
+    np.testing.assert_array_equal(np.isfinite(s3).all(axis=(2, 3, 4, 5)), exists_3)
+    np.testing.assert_array_equal(np.isnan(s3).all(axis=(2, 3, 4, 5)), ~exists_3)
+    np.testing.assert_array_equal(np.isfinite(s4).all(axis=(3, 4, 5, 6, 7, 8)), exists_4)
+    np.testing.assert_array_equal(np.isnan(s4).all(axis=(3, 4, 5, 6, 7, 8)), ~exists_4)
 
 
 def _another_hole() -> NDArray[np.bool_]:
@@ -429,17 +517,28 @@ def test_the_operator_refuses_data_of_another_mask(build: Callable[[], Any]) -> 
         operator.apply(build())
 
 
-def test_a_file_keeps_the_mask(tmp_path: Any) -> None:
+@pytest.mark.parametrize("build", MASKED)
+def test_a_file_keeps_the_mask(
+    tmp_path: Any, build: Callable[[], tuple[DataTensorProd, STOperatorTensorProd]]
+) -> None:
     """The statistics saved and loaded rebuild an operator with the mask, written as
-    ``plan__mask`` of the spatial shape (schema version 2), which gives the same vector."""
-    data = _data(_field((N, N, T)), [_hole(), None])
-    operator = _operator(data)
+    ``plan__mask`` of the spatial shape (schema version 2), which gives the same vector; with
+    means that have no valid pixel, the file holds the same statistics without them, read back
+    without a warning, NaN at the same places of the full grid (M-MEAN, OP-3)."""
+    data, operator = build()
     stats = operator.apply(data, norm="none")
     path = tmp_path / "stats.npz"
     stats.save(path)
     with np.load(path) as archive:
         np.testing.assert_array_equal(archive["plan__mask"], data.mask)
-    rebuilt = STOperatorTensorProd.from_statistics(estel.STStatistics.load(path))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        loaded = estel.STStatistics.load(path)
+    np.testing.assert_array_equal(_numpy(loaded.to_vector()), _numpy(stats.to_vector()))
+    np.testing.assert_array_equal(
+        _numpy(loaded.full_grid("S4")), _numpy(stats.full_grid("S4")), strict=True
+    )
+    rebuilt = STOperatorTensorProd.from_statistics(loaded)
     assert isinstance(rebuilt, STOperatorTensorProd)
     assert isinstance(rebuilt.plan, STPlanTensorProd)
     assert rebuilt.plan == stats._plan

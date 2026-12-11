@@ -1013,7 +1013,7 @@ def _plan_tensor_prod(
     cls = geometry_class(spec["geometry"])
     blocks = [geometry_class(name) for name in spec["blocks"]]
     with warnings.catch_warnings():
-        # OP-34, and a mask with no missing pixel, were shown when computed.
+        # OP-3, OP-13, OP-34, and a mask with no missing pixel, were shown when computed.
         warnings.simplefilter("ignore", UserWarning)
         example = cast(Any, cls)(
             np.zeros((1, spec["n_channels"], *spec["spatial_shape"])),

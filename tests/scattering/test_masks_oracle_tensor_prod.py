@@ -22,9 +22,12 @@ threshold of 2D data and valid with that of 1D data. Two cases have the 2D block
 blocks: one with J = 3 on it, so that first-layer data are brought down two levels and the arms
 of the second layer are brought along it in several pieces, the low-pass filter on; one after
 two 1D blocks, the first with J = 2, so that a piece holds the arms of both blocks. One case has
-a batch of two maps. The engine refuses a mean with no valid pixel when the operator is built
-(pull request 4 of the run leaves such means out), where the oracle gives NaN: every mask here
-leaves a valid pixel to every window.
+a batch of two maps. Every mask of these cases leaves a valid pixel to every window.
+
+- **Means with no pixel** (M-MEAN, OP-3; LF8, pull request 4 of the run). Two more cases, one
+  in each order of the blocks, leave some means of S1 and S2 (the centred scale among them), S3
+  and S4 without a valid pixel: the plan leaves out exactly the means whose oracle window is
+  empty, warns once naming them, and the statistics equal the oracle's, NaN at the same places.
 
 Comparisons of two float64 computations use ``[rounding.float64]`` of ``tests/tolerances.toml``,
 atol relative to the largest expected value. A disagreement is a finding: change neither the
@@ -156,6 +159,29 @@ def _middle_hole_32() -> Bool:
     return hole
 
 
+def _frame_16() -> Bool:
+    """Every sample of a 16 x 16 periodic block missing but a 12 x 12 square: with J = 3 on that
+    block, the S1 and S2 of its scales 2 and 3 (its low-pass scale, so that the centred scale
+    with the low-pass filter in every block is among them), and the S3 and S4 of j3 = 1 and 2,
+    have no valid pixel, and those of j3 = 0 have some."""
+    hole = np.ones((16, 16), dtype=bool)
+    hole[2:14, 2:14] = False
+    return hole
+
+
+EMPTY_CASES = {
+    "2d-1d, means with no pixel, list": Case(
+        (2, 1), (16, 16, 4), (True, True), (3, 1), (2, 2), "ST", 1, True, "self", _frame_16(),
+        True,
+    ),
+    "1d-2d, means with no pixel, array": Case(
+        (1, 2), (4, 16, 16), (True, True), (1, 3), (2, 2), "ST", 1, True, "self", _frame_16(),
+        False,
+    ),
+}  # fmt: skip
+"""Configurations whose plan leaves out the means with no valid pixel (M-MEAN, OP-3), in both
+orders of the blocks, with the standardisation and ``norm="self"``."""
+
 CASES = {
     "2d-1d periodic, hole on the edge, list": Case(
         (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
@@ -196,13 +222,20 @@ def _field(case: Case, seed: int = 0) -> NDArray[np.float64]:
 
 
 def _operator(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd]:
+    operator, data, _ = _built(case)
+    return operator, data
+
+
+def _built(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd, list[str]]:
+    """The operator of ``case``, its data, and the warnings its construction gave (OP-3,
+    OP-13, OP-34)."""
     field = _field(case)
     data = DataTensorProd(
         field, [GEOMETRIES[n] for n in case.blocks], case.mask, pbc=list(case.pbc)
     )
     cross = np.ones((case.channels, case.channels), dtype=bool)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13, OP-34
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", UserWarning)
         operator = STOperatorTensorProd(
             data,
             list(case.J),
@@ -211,7 +244,7 @@ def _operator(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd]:
             standardize=case.standardize,
             cross_matrix=cross,
         )
-    return operator, data
+    return operator, data, [str(w.message) for w in caught]
 
 
 def _oracle_masks(case: Case) -> dict[str, Any]:
@@ -408,13 +441,14 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
 # ---------------------------------------------------------------------- statistics
 
 
-@pytest.mark.parametrize("name", list(CASES))
+@pytest.mark.parametrize("name", [*CASES, *EMPTY_CASES])
 def test_the_statistics_equal_the_oracle(name: str) -> None:
     """Every family, ``mean``, ``var`` and S1 to S4 in STL's full grids, equals
     ``spec_apply_tensor_prod(..., mask=...)`` in float64, with the same ``lowpass``,
     ``standardize``, cross terms and ``norm``; with ``standardize``, the moments it removes
-    too. The missing samples hold NaN in both inputs."""
-    case = CASES[name]
+    too. The missing samples hold NaN in both inputs. Where a mean has no valid pixel, both are
+    NaN (M-MEAN, OP-3), and its normalisation too."""
+    case = {**CASES, **EMPTY_CASES}[name]
     operator, data = _operator(case)
     stats = operator.apply(data, norm=case.norm)
     cross = np.ones((case.channels, case.channels), dtype=bool)
@@ -442,6 +476,55 @@ def test_the_statistics_equal_the_oracle(name: str) -> None:
             ("mean_pre_std", "std_pre_std"), stats._standardization, strict=True
         ):
             _close(_numpy(removed), expected[key], key)
+
+
+@pytest.mark.parametrize("name", list(EMPTY_CASES))
+def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
+    """The means the plan leaves out are exactly those whose oracle window has no pixel (M-MEAN,
+    OP-3; M-MASK-TENSORPROD, "Empty windows"): the scales of S1 and S2, among them the centred
+    scale with the low-pass filter in every block, the pairs of S3 and the triples of S4, while
+    each family keeps some. The operator warns once, naming each of them, and its vector, which
+    leaves them out, is finite and equals the oracle's flattened vector (M-FLAT); the full grids,
+    NaN there, are compared with the oracle by ``test_the_statistics_equal_the_oracle``."""
+    case = EMPTY_CASES[name]
+    operator, data, caught = _built(case)
+    plan = _plan(operator)
+    windows = _oracle_masks(case)["windows"]
+    empty = {
+        family: {key for key, w in windows[family].items() if not w.any()}
+        for family in ("S1", "S3", "S4")
+    }
+    assert set(plan.empty_scales) == empty["S1"]
+    assert set(plan.empty_s3_pairs) == empty["S3"]
+    assert set(plan.empty_s4_triples) == empty["S4"]
+    centred = tuple(case.J)
+    assert centred in empty["S1"]
+    assert all(0 < len(empty[f]) < len(windows[f]) for f in ("S1", "S3", "S4"))
+    found = [message for message in caught if "have no pixel left" in message]
+    labels = [
+        *(f"S1 and S2 (j={j})" for j in plan.empty_scales),
+        *(f"S3 (j2={j2}, j3={j3})" for j2, j3 in plan.empty_s3_pairs),
+        *(f"S4 (j1={j1}, j2={j2}, j3={j3})" for j1, j2, j3 in plan.empty_s4_triples),
+    ]
+    assert len(found) == 1
+    assert found[0].startswith(f"{len(labels)} mean(s) have no pixel left")
+    assert all(label in found[0] for label in labels)
+    expected = spec.spec_apply_tensor_prod(
+        _field(case),
+        case.blocks,
+        list(case.pbc),
+        list(case.J),
+        list(case.L),
+        mask=case.mask,
+        lowpass=case.lowpass,
+        norm=case.norm,
+        standardize=case.standardize,
+        cross_matrix=np.ones((case.channels, case.channels), dtype=bool),
+        flatten=True,
+    )
+    actual = _numpy(operator.apply(data, norm=case.norm).to_vector())
+    assert np.isfinite(actual).all()
+    _close(actual, np.asarray(expected["vector"]).reshape(actual.shape), "the vector")
 
 
 # ---------------------------------------------------------------------- what the cases reach

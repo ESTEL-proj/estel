@@ -317,7 +317,10 @@ class STOperatorTensorProd(STOperator):
     ----------
     data : Data
         An example of the data, an ``estel.DataTensorProd``: its blocks, their sizes and
-        ``pbc``, and its number of channels fix the operator; its values are not read.
+        ``pbc``, its mask and its number of channels fix the operator; its values are not
+        read. A mean with no valid pixel after the mask and the border crops is NaN in the full
+        grid and left out of ``to_vector``, with one warning listing such means; a whole family
+        with none raises (M-MEAN, OP-3).
     J : sequence or None
         One number of scales per block, as a list, for example ``[4, 3]``; an entry ``None``,
         or ``J=None``, gives the default of the block, ⌊log₂ min N⁽ᵃ⁾⌋ - 2 (M-DEF-TENSORPROD). The
@@ -380,7 +383,7 @@ class STOperatorTensorProd(STOperator):
             lowpass=lowpass,
             cross_matrix=_as_numpy(cross_matrix),
             standardize=standardize,
-            stacklevel=2,  # OP-34 and OP-13 at the line that builds the operator
+            stacklevel=2,  # OP-3, OP-34 and OP-13 at the line that builds the operator
         )
         for block in plan.wavelets.blocks:
             block.bank()  # validates L for the geometry of the block (M-WAV-1D)

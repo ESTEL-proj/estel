@@ -43,6 +43,9 @@ are read from the products, those of the chunks of their segment (``SecondLayerS
 ``s4_rows``), divided by their per-chunk denominators, and the S4 chunks are packed with their
 real diagonal (``_loop.compact_buffer``, ``statistics._layout.pack``); every table grows with
 the chunks, never with the coefficients.
+A mean with no valid pixel (M-MEAN, OP-3; ``LoopTensorProd.empty``) is not computed: a scale
+without S1 and S2 is skipped, but for the maps the second layer reads, and the rows of the
+second layer hold only the chunks with a pixel, so that no division by 0 is built.
 Nothing is written in place, and nothing depends on array values.
 """
 
@@ -109,9 +112,15 @@ def values_tensor_prod(
     band: dict[ScaleTensorProd, Any] = {}
     moduli: dict[ScaleTensorProd, Any] = {}
     for scale, w in maps:
-        info = scales[scale]
+        # A scale of :attr:`LoopTensorProd.empty` has no S1 and S2 (M-MEAN, OP-3): they are not
+        # computed, and a wavelet scale only feeds the second layer, whose means with no pixel
+        # the plan leaves out too.
+        info = scales.get(scale)
+        wavelet = not any(j == n for j, n in zip(scale, plan.J, strict=True))
+        if info is None and not wavelet:
+            continue
         block_weights = filters.first_layer.get(scale)
-        if info.centred:  # X - ⟨X⟩ (M-LP, OP-42), complex like the others
+        if info is not None and info.centred:  # X - ⟨X⟩ (M-LP, OP-42), complex like the others
             # A mean of the loop: its sum goes through the hook of distributed runs too. It runs
             # over every pixel of X without a mask, over its valid pixels with one, the window
             # of its S1 and S2, Ω_J without m⁽ᴶ⁾ (M-MEAN; maths.md M-MASK-TENSORPROD,
@@ -121,21 +130,22 @@ def values_tensor_prod(
             centred = w - xp.reshape(mean, (*tuple(mean.shape), *(1,) * len(axes)))
             w = xp.astype(centred, xp.result_type(centred, xp.complex64))
         u = modulus(w)
-        window = None if info.window is None else tuple(slice(a, b) for a, b in info.window)
-        floats = _first_layer_means(
-            backend,
-            w,
-            u,
-            window,
-            info.denominator,
-            plan.pairs,
-            loop.pairs,
-            info.orientations,
-            axes,
-            block_weights,
-        )
-        s12 = {name: [*s12[name], floats[name]] for name in s12}
-        if not any(j == n for j, n in zip(scale, plan.J, strict=True)):
+        if info is not None:
+            window = None if info.window is None else tuple(slice(a, b) for a, b in info.window)
+            floats = _first_layer_means(
+                backend,
+                w,
+                u,
+                window,
+                info.denominator,
+                plan.pairs,
+                loop.pairs,
+                info.orientations,
+                axes,
+                block_weights,
+            )
+            s12 = {name: [*s12[name], floats[name]] for name in s12}
+        if wavelet:
             band = {**band, scale: w}
             moduli = {**moduli, scale: u}
 
@@ -143,6 +153,8 @@ def values_tensor_prod(
     # sum (the hook of distributed runs), then the division.
     s34: dict[str, list[Any]] = {"S3": [], "S4": []}
     for j3, cross, gram in _second_layer_grams(backend, wavelets, plan, moduli, band, filters):
+        if cross is None and gram is None:
+            continue  # every S3 and S4 of j3 has no pixel (M-MEAN, OP-3): no product taken
         second = loop.second(j3)
         rows = GramRows(
             s3_rows=second.s3_rows,
