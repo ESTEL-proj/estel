@@ -215,7 +215,8 @@ def label_problems(found: dict[str, list[str]], labels: set[str]) -> tuple[list[
     return [
         f"the pull request touches protected paths: {entries_list}. A maintainer reads these "
         f"changes and sets the label `{LABEL}`; until then this step fails. An agent asks a "
-        "maintainer for the label and never sets it itself (AGENTS.md, golden rule 2)."
+        "maintainer for the label, and sets it only when a maintainer tells it to (AGENTS.md, "
+        "golden rule 2)."
     ], []
 
 

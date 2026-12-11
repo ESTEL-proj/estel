@@ -203,7 +203,9 @@ def test_a_renamed_file_counts_under_its_old_name(repo: Path) -> None:
     ("labels", "code", "message"),
     [
         pytest.param("", 1, "a maintainer reads these changes and sets the label", id="no-label"),
-        pytest.param("full-ci", 1, "sets the label `protected-ok`", id="another-label"),
+        pytest.param(
+            "full-ci", 1, "sets it only when a maintainer tells it to", id="another-label"
+        ),
         pytest.param(
             "full-ci,protected-ok", 0, "note: the label `protected-ok` is set", id="label"
         ),
