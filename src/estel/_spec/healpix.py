@@ -803,6 +803,175 @@ def spec_scattering_healpix(
     return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 
+# ---------------------------------------------------------------------- centred covariances (LF33)
+
+
+def spec_maps_healpix(
+    x: Array,
+    nside: int,
+    cell_ids: Any,
+    J: int,  # noqa: N803
+    L: int = N_GAUGES,  # noqa: N803
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE,  # noqa: N803
+) -> dict[str, Any]:
+    """The maps whose moments the statistics take, and their masks, on the pixels of their level:
+    ``"first"[j]``, W_j x at level j, ``(Nb, Nc, L, Npix_j)``, with ``"mask1"[j]``;
+    ``"second"[j2, j3]``, ψ_{l3} ⋆ D_{j2→j3} U_{j2} x at level j3, ``(Nb, Nc, L2, L3, Npix_j3)``,
+    with ``"mask2"[j2, j3]``; ``"n_pixels"[d]``, the number of pixels of level d. Implements the
+    maps A₁ … A_P of M-COV of ``docs/maths_step2.md``, with M-MASK-HEALPIX, M-CONV-HEALPIX and
+    M-DOWN-HEALPIX.
+
+    The steps of ``spec_scattering_healpix``, the maps kept instead of averaged; the invalid
+    pixels of the field are set to 0 first, and those of every decimated level hold 0. Without a
+    mask every mask is ``None``.
+    """
+    levels = spec_levels_healpix(nside, cell_ids, J, L, K)
+    masks = spec_masks_healpix(levels, invalid)
+    kernel = spec_wavelet_healpix(K)
+    field = [x if invalid is None else np.where(invalid, 0.0, x)]
+    for d in range(1, J):
+        field.append(
+            spec_downsample_healpix(field[-1], levels[d - 1]["down"], masks["field"][d - 1])[0]
+        )
+    first = [spec_conv_healpix(field[j], levels[j]["conv"], kernel) for j in range(J)]
+    second: dict[tuple[int, int], Array] = {}
+    for j2 in range(J):
+        modulus, modulus_invalid = np.abs(first[j2]), masks["layer1"][j2]
+        for j3 in range(j2, J):
+            if j3 > j2:
+                modulus = spec_downsample_healpix(modulus, levels[j3 - 1]["down"], modulus_invalid)[
+                    0
+                ]
+                modulus_invalid = masks["down1"][j3, j2]
+            second[j2, j3] = spec_conv_healpix(modulus, levels[j3]["conv"], kernel)
+    return {
+        "first": first,
+        "mask1": masks["layer1"],
+        "second": second,
+        "mask2": masks["layer2"],
+        "n_pixels": [level["cell_ids"].size for level in levels],
+    }
+
+
+def spec_windows_centred_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]:  # noqa: N803
+    """The window of every mean of the centred statistics on HEALPix data, True on the pixels it
+    reads, and whether each level is centred. Implements M-COV of ``docs/maths_step2.md`` ("What
+    the plan centres", "The window") and M-WIN, with M-MASK-HEALPIX (no border).
+
+    - ``"centred"[d]``: True at every level, since on HEALPix data the plan proves no mean zero.
+    - ``"S1"[j]``: the valid pixels of the map W_j x, its own window.
+    - ``"S2"[j]``, ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]``: the common window of their level,
+      the pixels valid in every map of the level, W_d x and ψ ⋆ D U_{j2} x for j2 ≤ d.
+    """
+    mask1, mask2, n_pixels = maps["mask1"], maps["mask2"], maps["n_pixels"]
+
+    def valid(invalid: Mask, d: int) -> NDArray[np.bool_]:
+        if invalid is None:
+            return np.ones(n_pixels[d], dtype=bool)
+        out: NDArray[np.bool_] = ~invalid
+        return out
+
+    common_window = []
+    for d in range(J):
+        invalid = mask1[d]
+        for j2 in range(d + 1):
+            invalid = common._union(invalid, mask2[j2, d])
+        common_window.append(valid(invalid, d))
+    return {
+        "centred": [True] * J,
+        "S1": [valid(mask1[j], j) for j in range(J)],
+        "S2": list(common_window),
+        "S3": {(j2, j3): common_window[j3] for j3 in range(J) for j2 in range(j3 + 1)},
+        "S4": {
+            (j1, j2, j3): common_window[j3]
+            for j3 in range(J)
+            for j2 in range(j3 + 1)
+            for j1 in range(j2 + 1)
+        },
+    }
+
+
+def spec_statistics_centred_healpix(
+    x: Array,
+    nside: int,
+    cell_ids: Any,
+    J: int,  # noqa: N803
+    L: int = N_GAUGES,  # noqa: N803
+    invalid: Mask = None,
+    cross_matrix: Any = None,
+    standardize: bool = True,
+    K: int = KERNEL_SIZE,  # noqa: N803
+) -> Statistics:
+    """``mean``, ``var`` and S1 to S4 of HEALPix data ``x``, ``(Nb, Nc, Npix)``, with its
+    ``invalid`` pixels, in STL's full grids, centred as M-COV of ``docs/maths_step2.md`` says.
+    Implements M-COV, with M-WIN, M-MASK-HEALPIX, M-S1 to M-S4 and M-CHAN.
+
+    1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``).
+    2. The maps of that field (``spec_maps_healpix``) and their windows
+       (``spec_windows_centred_healpix``).
+    3. S1, auto and cross, over the valid pixels of its own map, never corrected; S2, S3 and S4
+       the covariances ``G - m conj(m')`` over the common window of their level, always
+       corrected, since the plan proves no mean zero on HEALPix data. An empty window gives NaN
+       (OP-3).
+
+    The pairs of channels as in ``spec_scattering_healpix``; no normalisation and no reduction.
+    """
+    nb, nc = x.shape[:2]
+    pairs = common._channel_pairs(cross_matrix, nc)
+    field, out = common.spec_centre_data(x, 1, invalid, standardize)
+    maps = spec_maps_healpix(field, nside, cell_ids, J, L, invalid, K)
+    windows = spec_windows_centred_healpix(J, maps)
+    w, v = maps["first"], maps["second"]
+
+    s1 = np.full((nb, nc, nc, J, L), np.nan, dtype=np.complex128)
+    s2 = np.full((nb, nc, nc, J, L), np.nan, dtype=np.complex128)
+    s3 = np.full((nb, nc, nc, J, J, L, L), np.nan, dtype=np.complex128)
+    s4 = np.full((nb, nc, nc, J, J, J, L, L, L), np.nan, dtype=np.complex128)
+    for c1 in range(nc):
+        for c2 in range(c1, nc):
+            if not pairs[c1, c2]:
+                continue
+            orders = [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]
+            for j in range(J):
+                for ell in range(L):
+                    z1, z2 = w[j][:, c1, ell], w[j][:, c2, ell]
+                    if c1 == c2:
+                        first = np.abs(z1)
+                    else:
+                        r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
+                        r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
+                        first = r1 * np.conj(r2)
+                    s1[:, c1, c2, j, ell] = common.spec_window_mean(first, windows["S1"][j])
+                    s2[:, c1, c2, j, ell] = common.spec_covariance_window(
+                        z1, z2, windows["S2"][j], True
+                    )
+            for a, b in orders:
+                for j3 in range(J):
+                    for j2 in range(j3 + 1):
+                        for l2 in range(L):
+                            for l3 in range(L):
+                                s3[:, a, b, j2, j3, l2, l3] = common.spec_covariance_window(
+                                    v[j2, j3][:, a, l2, l3],
+                                    w[j3][:, b, l3],
+                                    windows["S3"][j2, j3],
+                                    True,
+                                )
+                        for j1 in range(j2 + 1):
+                            for l1 in range(L):
+                                for l2 in range(L):
+                                    for l3 in range(L):
+                                        s4[:, a, b, j1, j2, j3, l1, l2, l3] = (
+                                            common.spec_covariance_window(
+                                                v[j1, j3][:, a, l1, l3],
+                                                v[j2, j3][:, b, l2, l3],
+                                                windows["S4"][j1, j2, j3],
+                                                True,
+                                            )
+                                        )
+    return {**out, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
+
+
 # ---------------------------------------------------------------------- apply
 
 

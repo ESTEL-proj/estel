@@ -1,0 +1,476 @@
+"""The oracle of centred covariances, M-COV (``docs/maths_step2.md`` §6.2; register card LF33),
+with the common window of M-WIN, in every geometry of ``estel._spec``, and its independent check.
+
+The independent check is the one the card names in "Done when", and M-COV in "Checked by":
+
+- **A direct NumPy covariance** (``TestDirectCovariance``): every S2, S3 and S4 of the oracle
+  equals ``⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩`` of its two maps over its window, computed here from the maps
+  and the windows the oracle exposes, by centring each map first, apart from the oracle's own
+  ``G - m conj(m')``; S1 equals the mean of the modulus over the window of its own map, never
+  corrected, the map with the low-pass filter in every block centred first.
+- **x → x + c** (``TestShift``) leaves every statistic but ``mean`` unchanged in every geometry,
+  borders and masks included.
+- **Periodic 2D and 1D data without mask** (``TestPeriodicAsBefore``) keep S1 to S4 of the oracle
+  of 1.0.0, and so do tensor products without mask and without low-pass terms.
+
+Then the parts of the entry: the data mean removed first (``mean``, ``var``), what the plan
+proves, the windows of M-WIN, and an empty window. Comparisons of two float64 computations use
+``[rounding.float64]`` of ``tests/tolerances.toml``, atol relative to the largest expected value.
+
+A disagreement is a finding about the entry or the oracle: do not change the oracle or a test to
+make them agree; report the case on the card's issue.
+"""
+
+from __future__ import annotations
+
+import itertools
+from typing import Any
+
+import numpy as np
+import pytest
+from numpy.typing import NDArray
+
+from estel._spec import cartesian, common, healpix
+from estel._spec import tensor_prod as spec_tp
+from tests._tolerances import ROUNDING
+
+pytestmark = pytest.mark.maths("M-COV")
+Bool = NDArray[np.bool_]
+SCATTERING = ("S1", "S2", "S3", "S4")
+
+
+def _close(actual: Any, expected: Any) -> None:
+    """Equal to float64 rounding, ``[rounding.float64]`` of ``tests/tolerances.toml``, atol
+    relative to the largest expected value; NaN at the same positions."""
+    rtol, atol = ROUNDING["float64"]
+    expected = np.asarray(expected)
+    finite = np.abs(expected[~np.isnan(expected)])
+    scale = float(finite.max()) if finite.size else 1.0
+    np.testing.assert_allclose(actual, expected, rtol=rtol, atol=atol * scale, equal_nan=True)
+
+
+def _close_families(actual: Any, expected: Any, families: tuple[str, ...]) -> None:
+    """``_close`` on each of ``families``, the same computation compared family by family."""
+    for family in families:
+        _close(actual[family], expected[family])
+
+
+def _mask(shape: tuple[int, ...], pixels: list[tuple[int, ...]]) -> Bool:
+    out = np.zeros(shape, dtype=bool)
+    for pixel in pixels:
+        out[pixel] = True
+    return out
+
+
+# ---------------------------------------------------------------------- the cases
+#
+# Each case is a small field with what it exercises: a non-periodic axis (borders of M-BORDER2), a
+# mask, periodic data, low-pass and mixed scales of tensor products, HEALPix with and without a
+# mask. Two channels, so that the cross terms are checked too; the fields have a non-zero mean.
+
+RNG = np.random.default_rng(3)
+X2D = RNG.standard_normal((2, 2, 16, 16)) + 2.0
+X1D = RNG.standard_normal((2, 2, 32)) - 1.5
+XTP = RNG.standard_normal((1, 2, 8, 8, 8)) + 0.5
+# 16 x 16 in block 0, so that the second layer keeps valid samples around the missing one.
+XTP_MASKED = RNG.standard_normal((1, 2, 16, 16, 8)) + 0.5
+XHP = RNG.standard_normal((1, 2, 12 * 16)) + 1.0
+MASK2D = _mask((16, 16), [(5, 6), (6, 6), (11, 2)])
+MASK1D = _mask((32,), [(9,), (20,)])
+MASKTP = _mask((16, 16, 8), [(3, 4, 2)])
+MASKHP = _mask((12 * 16,), [(5,), (6,), (100,)])
+
+CASES: dict[str, dict[str, Any]] = {
+    "2d-open": {"geometry": "cartesian", "x": X2D, "ndim": 2, "J": 2, "L": 4, "pbc": False},
+    "2d-periodic-mask": {
+        "geometry": "cartesian",
+        "x": X2D,
+        "ndim": 2,
+        "J": 2,
+        "L": 4,
+        "pbc": True,
+        "invalid": MASK2D,
+    },
+    "2d-periodic": {"geometry": "cartesian", "x": X2D, "ndim": 2, "J": 2, "L": 4, "pbc": True},
+    "1d-open-mask": {
+        "geometry": "cartesian",
+        "x": X1D,
+        "ndim": 1,
+        "J": 3,
+        "L": 2,
+        "pbc": False,
+        "invalid": MASK1D,
+    },
+    "tensor-prod-mixed-periodicity": {
+        "geometry": "tensor_prod",
+        "x": XTP,
+        "J": (1, 1),
+        "L": (4, 2),
+        "pbc": (False, True),
+        "lowpass": (True, True),
+    },
+    "tensor-prod-open": {
+        "geometry": "tensor_prod",
+        "x": XTP,
+        "J": (1, 1),
+        "L": (4, 2),
+        "pbc": (False, False),
+        "lowpass": (True, True),
+    },
+    "tensor-prod-periodic": {
+        "geometry": "tensor_prod",
+        "x": XTP,
+        "J": (1, 1),
+        "L": (4, 2),
+        "pbc": (True, True),
+        "lowpass": (True, True),
+    },
+    "tensor-prod-mask": {
+        "geometry": "tensor_prod",
+        "x": XTP_MASKED,
+        "J": (1, 1),
+        "L": (4, 2),
+        "pbc": (True, True),
+        "lowpass": (True, True),
+        "invalid": MASKTP,
+    },
+    "healpix-full-sky": {"geometry": "healpix", "x": XHP, "nside": 4, "J": 2, "L": 4},
+    "healpix-mask": {
+        "geometry": "healpix",
+        "x": XHP,
+        "nside": 4,
+        "J": 2,
+        "L": 4,
+        "invalid": MASKHP,
+    },
+}
+CASE_IDS = list(CASES)
+
+
+def _statistics(case: dict[str, Any], x: Any = None, standardize: bool = False) -> Any:
+    """The centred statistics of a case, of ``x`` if given."""
+    x = case["x"] if x is None else x
+    invalid = case.get("invalid")
+    if case["geometry"] == "cartesian":
+        return cartesian.spec_statistics_centred_cartesian(
+            x, case["ndim"], case["J"], case["L"], case["pbc"], invalid, standardize=standardize
+        )
+    if case["geometry"] == "tensor_prod":
+        return spec_tp.spec_statistics_centred_tensor_prod(
+            x,
+            (2, 1),
+            case["J"],
+            case["L"],
+            case["pbc"],
+            case["lowpass"],
+            invalid,
+            standardize=standardize,
+        )
+    return healpix.spec_statistics_centred_healpix(
+        x, case["nside"], None, case["J"], case["L"], invalid, standardize=standardize
+    )
+
+
+def _maps_and_windows(case: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The maps of the centred field of a case, and the windows of its means, as the oracle
+    builds them."""
+    invalid, x = case.get("invalid"), case["x"]
+    if case["geometry"] == "cartesian":
+        field, _ = common.spec_centre_data(x, case["ndim"], invalid, False)
+        maps = cartesian.spec_maps_cartesian(
+            field, case["ndim"], case["J"], case["L"], case["pbc"], invalid
+        )
+        windows = cartesian.spec_windows_centred_cartesian(
+            x.shape[2:], case["J"], case["L"], case["pbc"], maps
+        )
+        return maps, windows
+    if case["geometry"] == "tensor_prod":
+        field, _ = common.spec_centre_data(x, 3, invalid, False)
+        maps = spec_tp.spec_maps_tensor_prod(
+            field, (2, 1), case["J"], case["L"], case["pbc"], case["lowpass"], invalid
+        )
+        windows = spec_tp.spec_windows_centred_tensor_prod(
+            x.shape[2:], (2, 1), case["J"], case["L"], case["pbc"], case["lowpass"], maps
+        )
+        return maps, windows
+    field, _ = common.spec_centre_data(x, 1, invalid, False)
+    maps = healpix.spec_maps_healpix(field, case["nside"], None, case["J"], case["L"], invalid)
+    return maps, healpix.spec_windows_centred_healpix(case["J"], maps)
+
+
+# ---------------------------------------------------------------------- the direct covariance
+
+
+def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
+    """⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩ over the window, each map centred first: the samples of the
+    window taken out, their mean removed, then the mean of the products; NaN when it is
+    empty. ``a`` and ``b`` broadcast against each other."""
+    a, b = np.broadcast_arrays(a, b)
+    inside_a, inside_b = a[..., window], b[..., window]
+    if inside_a.shape[-1] == 0:
+        return np.full(inside_a.shape[:-1], np.nan)
+    inside_a = inside_a - inside_a.mean(axis=-1, keepdims=True)
+    inside_b = inside_b - inside_b.mean(axis=-1, keepdims=True)
+    return (inside_a * np.conj(inside_b)).mean(axis=-1)
+
+
+def _direct_first(z1: Any, z2: Any, window: Bool, auto: bool) -> Any:
+    """S1 over the window of its map: the mean of |z| (auto), or of r1 r2* (cross, M-S1), with
+    no correction; NaN when the window is empty."""
+    if auto:
+        first = np.abs(z1)
+    else:
+        first = (z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)) * np.conj(
+            z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
+        )
+    inside = first[..., window]
+    if inside.shape[-1] == 0:
+        return np.full(inside.shape[:-1], np.nan)
+    return inside.mean(axis=-1)
+
+
+def _expected(case: dict[str, Any]) -> dict[str, Any]:
+    """Every S1 to S4 of the case from the direct formulas, in the layout of the oracle."""
+    maps, windows = _maps_and_windows(case)
+    single = case["geometry"] != "tensor_prod"
+    J = (case["J"],) if single else tuple(case["J"])  # noqa: N806
+    L = (case["L"],) if single else tuple(case["L"])  # noqa: N806
+    lowpass = (False,) if single else tuple(case["lowpass"])
+    n_blocks, nc = len(J), case["x"].shape[1]
+    nb = case["x"].shape[0]
+    sets = spec_tp.spec_index_sets_tensor_prod(J, lowpass)
+
+    def key(j: tuple[int, ...]) -> Any:
+        """The key of a scale in the maps and windows: an int on a single domain."""
+        return j[0] if single else j
+
+    first, second = maps["first"], maps["second"]
+    extended = [j + int(lp) for j, lp in zip(J, lowpass, strict=True)]
+    out = {
+        "S1": np.full((nb, nc, nc, *extended, *L), np.nan, dtype=complex),
+        "S2": np.full((nb, nc, nc, *extended, *L), np.nan, dtype=complex),
+        "S3": np.full((nb, nc, nc, *J, *J, *L, *L), np.nan, dtype=complex),
+        "S4": np.full((nb, nc, nc, *J, *J, *J, *L, *L, *L), np.nan, dtype=complex),
+    }
+    ones = (1,) * n_blocks
+    for c1, c2 in itertools.combinations_with_replacement(range(nc), 2):
+        for j in sets["all"]:
+            z1, z2 = first[key(j)][:, c1], first[key(j)][:, c2]
+            s1_window = windows["S1"][key(j)]
+            lowpass_map = all(j_a == J_a for j_a, J_a in zip(j, J, strict=True))
+            if lowpass_map and windows["centred"][key(j)]:
+                # The map with the low-pass filter in every block, centred first over its window
+                # (M-COV), unless the plan proves its mean zero.
+                z1 = z1 - z1[..., s1_window].mean(axis=-1)[(..., *(None,) * s1_window.ndim)]
+                z2 = z2 - z2[..., s1_window].mean(axis=-1)[(..., *(None,) * s1_window.ndim)]
+            orient = tuple(slice(0, n) for n in z1.shape[1 : 1 + n_blocks])
+            index = (slice(None), c1, c2, *j, *orient)
+            out["S1"][index] = _direct_first(z1, z2, s1_window, c1 == c2)
+            out["S2"][index] = _direct_covariance(z1, z2, windows["S2"][key(j)])
+        for a, b in {(c1, c2), (c2, c1)}:
+            for j2, j3 in sets["S3"]:
+                right = first[key(j3)][:, b]
+                right = right.reshape(nb, *ones, *right.shape[1:])
+                out["S3"][(slice(None), a, b, *j2, *j3)] = _direct_covariance(
+                    second[key(j2), key(j3)][:, a], right, windows["S3"][key(j2), key(j3)]
+                )
+            for j1, j2, j3 in sets["S4"]:
+                left = second[key(j1), key(j3)][:, a]
+                left = left.reshape(nb, *L, *ones, *left.shape[1 + n_blocks :])
+                right = second[key(j2), key(j3)][:, b]
+                right = right.reshape(nb, *ones, *right.shape[1:])
+                out["S4"][(slice(None), a, b, *j1, *j2, *j3)] = _direct_covariance(
+                    left, right, windows["S4"][key(j1), key(j2), key(j3)]
+                )
+    return out
+
+
+class TestDirectCovariance:
+    """The independent check of the card: each coefficient against its direct formula."""
+
+    @pytest.mark.parametrize("name", CASE_IDS)
+    @pytest.mark.parametrize("family", SCATTERING)
+    def test_each_coefficient_is_the_direct_covariance_of_its_maps(
+        self, name: str, family: str
+    ) -> None:
+        case = CASES[name]
+        actual = _statistics(case)[family]
+        expected = _expected(case)[family]
+        assert np.isfinite(expected).any()
+        _close(actual, expected)
+
+
+# ---------------------------------------------------------------------- shift and 1.0.0
+
+
+class TestShift:
+    """x → x + c leaves every statistic but ``mean`` unchanged, borders and masks included."""
+
+    @pytest.mark.parametrize("name", CASE_IDS)
+    @pytest.mark.parametrize("standardize", [False, True], ids=["raw", "standardized"])
+    def test_a_constant_changes_only_the_mean(self, name: str, standardize: bool) -> None:
+        case = CASES[name]
+        before = _statistics(case, standardize=standardize)
+        after = _statistics(case, case["x"] + 7.25, standardize=standardize)
+        _close_families(after, before, ("var", *SCATTERING))
+        _close(after["mean"], before["mean"] + 7.25)
+
+
+class TestPeriodicAsBefore:
+    """Periodic data without mask and without low-pass terms keep S1 to S4 of 1.0.0."""
+
+    @pytest.mark.parametrize(
+        ("x", "ndim", "J", "L"),
+        [(X2D, 2, 3, 4), (X1D, 1, 3, 1)],
+        ids=["2d", "1d"],
+    )
+    def test_cartesian_data_keep_their_values(
+        self,
+        x: Any,
+        ndim: int,
+        J: int,  # noqa: N803
+        L: int,  # noqa: N803
+    ) -> None:
+        actual = cartesian.spec_statistics_centred_cartesian(x, ndim, J, L, True, standardize=False)
+        expected = cartesian.spec_scattering(x, ndim, J, L, True)
+        _close_families(actual, expected, SCATTERING)
+
+    def test_tensor_products_without_low_pass_terms_keep_their_values(self) -> None:
+        none = (False, False)
+        actual = spec_tp.spec_statistics_centred_tensor_prod(
+            XTP, (2, 1), (2, 2), (4, 2), (True, True), none, standardize=False
+        )
+        expected = spec_tp.spec_scattering_tensor_prod(
+            XTP, (2, 1), (2, 2), (4, 2), (True, True), none
+        )
+        _close_families(actual, expected, SCATTERING)
+
+
+# ---------------------------------------------------------------------- the data mean
+
+
+class TestDataMean:
+    """The data mean is removed first, whatever ``standardize`` says, and kept as ``mean``;
+    ``var`` is the variance of the field over its valid pixels."""
+
+    @pytest.mark.parametrize("invalid", [None, MASK2D], ids=["full", "mask"])
+    @pytest.mark.parametrize("standardize", [False, True], ids=["raw", "standardized"])
+    def test_mean_and_var(self, invalid: Any, standardize: bool) -> None:
+        valid = np.ones((16, 16), dtype=bool) if invalid is None else ~invalid
+        samples = X2D[..., valid]
+        mu = samples.mean(axis=-1)
+        sigma2 = samples.var(axis=-1)
+        actual = cartesian.spec_statistics_centred_cartesian(
+            X2D, 2, 2, 4, False, invalid, standardize=standardize
+        )
+        _close(actual["mean"], mu)
+        _close(actual["var"], np.ones_like(sigma2) if standardize else sigma2)
+        if standardize:
+            _close(actual["mean_pre_std"], mu)
+            _close(actual["std_pre_std"], np.sqrt(sigma2))
+        else:
+            assert "mean_pre_std" not in actual
+
+    def test_the_field_is_centred_and_its_invalid_pixels_hold_zero(self) -> None:
+        field, _ = common.spec_centre_data(X2D, 2, MASK2D, False)
+        actual = np.abs(field[..., ~MASK2D].mean(axis=-1)).max()
+        rtol, _ = ROUNDING["float64"]  # [rounding.float64], relative to the size of the field
+        assert actual <= rtol * np.abs(field).max()
+        assert not field[..., MASK2D].any()
+
+
+# ---------------------------------------------------------------------- what the plan proves
+
+
+class TestProof:
+    """A covariance takes no correction only where the plan proves a zero mean."""
+
+    @pytest.mark.parametrize(
+        ("wavelet", "pbc", "masked", "expected"),
+        [
+            ((True, True), (True, False), False, True),
+            ((True, True), (False, True), False, True),
+            ((True, True), (False, False), False, False),
+            ((True, False), (False, True), False, False),  # the periodic block is low-pass
+            ((False, True), (False, True), False, True),
+            ((False, False), (True, True), False, True),  # Φ x, every block periodic
+            ((False, False), (True, False), False, False),
+            ((True, True), (True, True), True, False),  # a mask proves nothing
+            ((False, False), (True, True), True, False),
+        ],
+    )
+    def test_tensor_products(
+        self, wavelet: tuple[bool, ...], pbc: tuple[bool, ...], masked: bool, expected: bool
+    ) -> None:
+        assert spec_tp.spec_proved_zero_tensor_prod(wavelet, pbc, masked) is expected
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            ("2d-periodic", [False, False]),
+            ("2d-periodic-mask", [True, True]),
+            ("2d-open", [True, True]),
+            ("healpix-full-sky", [True, True]),  # HEALPix proves nothing
+            ("healpix-mask", [True, True]),
+        ],
+    )
+    def test_single_domains(self, name: str, expected: list[bool]) -> None:
+        _, windows = _maps_and_windows(CASES[name])
+        assert list(windows["centred"]) == expected
+
+    def test_a_tensor_product_level_follows_its_maps(self) -> None:
+        _, windows = _maps_and_windows(CASES["tensor-prod-mixed-periodicity"])
+        # Block 1 periodic: proved where block 1 ends with a wavelet, j_1 = 0; (0, 1) and (1, 1)
+        # end with the low-pass filter in block 1 and are centred.
+        expected = {(0, 0): False, (1, 0): False, (0, 1): True, (1, 1): True}
+        assert windows["centred"] == expected
+
+
+# ---------------------------------------------------------------------- the windows
+
+
+@pytest.mark.maths("M-WIN")
+class TestWindows:
+    """At a centred level S2, S3 and S4 share one window, the rectangle of the largest width of
+    M-BORDER2 among the maps of the level without the invalid pixels of every one; S1 keeps the
+    window of its own map; a level not centred keeps each mean's own window."""
+
+    def test_the_common_window_takes_the_largest_width(self) -> None:
+        # At 32² the widths of M-BORDER2 are 2 for W_j x and 3 for ψ ⋆ U_j at its own level.
+        maps = cartesian.spec_maps_cartesian(np.zeros((1, 1, 32, 32)), 2, 3, 4, False)
+        windows = cartesian.spec_windows_centred_cartesian((32, 32), 3, 4, False, maps)
+        three = np.zeros((16, 16), dtype=bool)
+        three[3:13, 3:13] = True
+        two = np.zeros((16, 16), dtype=bool)
+        two[2:14, 2:14] = True
+        np.testing.assert_array_equal(windows["S2"][1], three)
+        np.testing.assert_array_equal(windows["S3"][0, 1], three)
+        np.testing.assert_array_equal(windows["S4"][0, 1, 1], three)
+        np.testing.assert_array_equal(windows["S1"][1], two)
+
+    @pytest.mark.parametrize("level", [0, 1], ids=["level=0", "level=1"])
+    def test_the_common_window_drops_the_invalid_pixels_of_every_map(self, level: int) -> None:
+        """Periodic with a mask: no border, the window is the valid pixels of every map of the
+        level, W_d x and ψ ⋆ D U_{j2} x for j2 ≤ d; S1 keeps the valid pixels of W_d x, more."""
+        maps, windows = _maps_and_windows(CASES["2d-periodic-mask"])
+        arms = np.logical_or.reduce([maps["mask2"][j2, level] for j2 in range(level + 1)])
+        expected = ~(maps["mask1"][level] | arms)
+        np.testing.assert_array_equal(windows["S2"][level], expected)
+        np.testing.assert_array_equal(windows["S1"][level], ~maps["mask1"][level])
+        assert (windows["S1"][level] & ~windows["S2"][level]).any()
+
+    def test_a_level_not_centred_keeps_each_window(self) -> None:
+        _, windows = _maps_and_windows(CASES["tensor-prod-mixed-periodicity"])
+        # Level (0, 0) is proved: S2 keeps the window of W_j x, S3 the larger width of its two
+        # maps, along block 0 only (block 1 is periodic).
+        np.testing.assert_array_equal(windows["S2"][0, 0], windows["S1"][0, 0])
+        assert windows["S3"][(0, 0), (0, 0)].sum() < windows["S2"][0, 0].sum()
+
+    @pytest.mark.parametrize(("family", "level_axis"), [("S2", 3), ("S3", 4), ("S4", 5)])
+    def test_an_empty_window_gives_nan(self, family: str, level_axis: int) -> None:
+        """At 16² with J = 3, level 2 is 4 x 4 and its common window, 3 px on each side, is
+        empty: its S2, S3 and S4 are NaN; the finer levels are not. ``level_axis`` is the axis
+        of the scale of the level, j for S2 and j3 for S3 and S4."""
+        actual = cartesian.spec_statistics_centred_cartesian(X2D, 2, 3, 4, False)[family]
+        assert np.isnan(np.take(actual, 2, axis=level_axis)).all()
+        assert np.isfinite(np.take(actual, 1, axis=level_axis)).any()
