@@ -220,9 +220,9 @@ class TestHandDerivation1D:
 
 
 class TestWidths1D:
-    """The 1D widths at 128 samples with J = 5, which the entry leaves **[to verify]** and the
-    pull request of the oracle reports: 2 px for W_j x; for ψ ⋆ U_j2 at the level of j3, 3 px
-    when j3 = j2 and 2 px otherwise (in 2D, 3 px up to j3 - j2 = 1); 3 px for the common window.
+    """The 1D widths at 128 samples with J = 5, which the entry gives (M-BORDER2, "Values"):
+    2 px for W_j x; for ψ ⋆ U_j2 at the level of j3, 3 px when j3 = j2 and 2 px otherwise (in
+    2D, 3 px up to j3 - j2 = 1); 3 px for the common window.
     The cases j3 - j2 ≤ 1 at the finest levels are derived by hand in ``TestHandDerivation1D``."""
 
     @pytest.mark.parametrize("j", range(5), ids=lambda j: f"j={j}")
