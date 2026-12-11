@@ -38,7 +38,9 @@ them is a major, else the next minor if one is a minor, else the next patch (``n
 Versions are compared as PEP 440 orders them, in the forms ESTEL uses (``version_key``), so a
 pre-release of that version is below it. Every other rule holds for it.
 
-Usage (CI passes the PR number and its labels)::
+Standard library only: the check ``PR approvals`` (``.github/workflows/pr-approvals.yml``) runs
+it with the runner's Python, again when a label is set or removed (issue #370). Usage (CI passes
+the PR number and its labels)::
 
     python tools/version_impact.py --base origin/main --pr 12 --labels bench
 """

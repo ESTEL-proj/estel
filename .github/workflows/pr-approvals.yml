@@ -1,0 +1,65 @@
+# The check `PR approvals` (reference, §5.3 and §7.3; issue #370): it reads the labels a
+# maintainer sets on a pull request. tools/check_protected_paths.py fails on a pull request that
+# touches an entry of .github/CODEOWNERS, read on the base branch, without the label protected-ok
+# (issue #366); tools/version_impact.py compares the news fragment with the bump the change
+# requires, a minor with the label bench. Both need git and the standard library only: they run
+# with the runner's Python, no environment installed, in a few seconds.
+#
+# A workflow of its own, not a job of tier0.yml: setting or removing any label runs this check
+# again, and `Test changes`, and no test (issue #370). tier0.yml does not run on labels. It does not
+# skip itself for another label: a required check that skipped would count as passed. A closed
+# pull request runs nothing: removing a label after the merge would otherwise check the pull
+# request again against a main that already holds it, and version_impact would fail.
+#
+# The labels and the number reach the steps through environment variables, never through ${{ }}
+# inside `run:`, where a label's name would become part of the script that runs.
+name: pr-approvals
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+# Least privilege (review rule E5): the token can only read the repository. The labels come from
+# the event payload, not from the API.
+permissions:
+  contents: read
+
+# A new run of a pull request (a label, a push) cancels the older one: the newest event holds the
+# labels as they are.
+concurrency:
+  group: pr-approvals-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: PR approvals
+    if: github.event.pull_request.state != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # both tools read the base branch and diff against it
+          persist-credentials: false
+
+      # The bump the change requires (reference, §7.2): the label bench requires a minor.
+      - name: Version impact
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: >
+          python3 tools/version_impact.py
+          --base "origin/$BASE_REF" --pr "$PR_NUMBER" --labels "$PR_LABELS"
+
+      # The protected paths (reference, §5.3): with the label protected-ok, which a maintainer
+      # sets, the entries touched are printed as a note. It runs even when the step above failed,
+      # so that its verdict shows.
+      - name: Protected paths
+        if: ${{ !cancelled() }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: >
+          python3 tools/check_protected_paths.py
+          --base "origin/$BASE_REF" --labels "$PR_LABELS"

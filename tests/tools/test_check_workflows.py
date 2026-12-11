@@ -60,12 +60,15 @@ jobs:
 CHECKOUT_WITH = "          fetch-depth: 0\n          persist-credentials: false\n"
 
 TIER0 = ".github/workflows/tier0.yml"
-TIER0_TEXT = (REPO / TIER0).read_text()
+APPROVALS = ".github/workflows/pr-approvals.yml"
+TEST_CHANGES = ".github/workflows/test-changes.yml"
+TEXTS = {path: (REPO / path).read_text() for path in (TIER0, APPROVALS, TEST_CHANGES)}
+TIER0_TEXT = TEXTS[TIER0]
 
 GOOD = {
     ".github/workflows/ci.yml": WORKFLOW,
     ".github/dependabot.yml": "version: 2\n",  # not a workflow: never checked
-    TIER0: TIER0_TEXT,  # the commands of the required jobs are checked in it
+    **TEXTS,  # the commands of the required jobs are checked in them
 }
 
 
@@ -155,9 +158,10 @@ def test_planted_violation_fails(tmp_path: Path, workflow: str, message: str) ->
 
 
 @pytest.mark.parametrize(
-    ("job", "command", "old", "new"),
+    ("workflow", "job", "command", "old", "new"),
     [
         pytest.param(
+            TIER0,
             "make check",
             "make check-tools",
             "run: make check-tools\n",
@@ -165,38 +169,119 @@ def test_planted_violation_fails(tmp_path: Path, workflow: str, message: str) ->
             id="make-check-tools",
         ),
         pytest.param(
+            TIER0,
             "make check",
             "make check",
             "run: make check TEST_BACKENDS=torch\n",
             "run: make check-tools TEST_BACKENDS=torch\n",
             id="make-check",
         ),
-        *(
-            pytest.param("make check", f"tools/{tool}", f"tools/{tool}", "tools/other.py", id=tool)
-            for tool in (
-                "version_impact.py",
-                "check_test_changes.py",
-                "check_reference_manifest.py",
-                "check_protected_paths.py",
-            )
+        pytest.param(
+            TIER0,
+            "make check",
+            "tools/check_reference_manifest.py",
+            "tools/check_reference_manifest.py --base",
+            "tools/other.py --base",
+            id="check_reference_manifest.py",
         ),
         pytest.param(
+            TIER0,
             "make check (jax)",
             "make test-fast",
             "run: make test-fast TEST_BACKENDS=jax",
             "run: make test TEST_BACKENDS=jax",
             id="make-test-fast",
         ),
+        *(
+            pytest.param(
+                APPROVALS,
+                "PR approvals",
+                f"tools/{tool}",
+                f"python3 tools/{tool}",
+                "python3 tools/other.py",
+                id=tool,
+            )
+            for tool in ("check_protected_paths.py", "version_impact.py")
+        ),
+        pytest.param(
+            TEST_CHANGES,
+            "Test changes",
+            "tools/check_test_changes.py",
+            "python tools/check_test_changes.py",
+            "python tools/other.py",
+            id="check_test_changes.py",
+        ),
     ],
 )
 def test_a_required_command_removed_fails(
-    tmp_path: Path, job: str, command: str, old: str, new: str
+    tmp_path: Path, workflow: str, job: str, command: str, old: str, new: str
 ) -> None:
-    assert old in TIER0_TEXT
-    write(tmp_path, {**GOOD, TIER0: TIER0_TEXT.replace(old, new)})
+    """Each command of each required job, removed from a copy of its workflow, fails, naming the
+    workflow, the job and the command."""
+    assert TEXTS[workflow].count(old) == 1
+    write(tmp_path, {**GOOD, workflow: TEXTS[workflow].replace(old, new)})
     code, err = check(tmp_path)
     assert code == 1
-    assert f"the job `{job}` runs no step with `{command}`. Restore the step" in err
+    assert f"{workflow}: the job `{job}` runs no step with `{command}`. Restore the step" in err
+
+
+@pytest.mark.parametrize("workflow", [APPROVALS, TEST_CHANGES])
+def test_a_required_workflow_removed_fails(tmp_path: Path, workflow: str) -> None:
+    write(tmp_path, {path: text for path, text in GOOD.items() if path != workflow})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert f"{workflow} is missing: it holds the jobs the main ruleset requires" in err
+
+
+TIER0_TYPES = "    types: [opened, synchronize, reopened]\n"
+
+
+@pytest.mark.parametrize(
+    ("types", "said"),
+    [
+        pytest.param(
+            "    types: [opened, synchronize, reopened, labeled]\n", "runs on `labeled`", id="flow"
+        ),
+        pytest.param(
+            "    types:\n      - opened\n      - unlabeled\n", "runs on `unlabeled`", id="block"
+        ),
+        pytest.param(
+            "    types: [opened, 'labeled', unlabeled]\n",
+            "runs on `labeled` and `unlabeled`",
+            id="both",
+        ),
+        pytest.param(
+            "    types: [opened]\n  pull_request_target:\n    types: [labeled]\n",
+            "runs on `labeled`",
+            id="pull-request-target",
+        ),
+        pytest.param(
+            "    types: [opened]\n  pull_request_target: {types: [unlabeled]}\n",
+            "runs on `unlabeled`",
+            id="flow-mapping",
+        ),
+    ],
+)
+def test_tier0_on_a_label_fails(tmp_path: Path, types: str, said: str) -> None:
+    """``tier0.yml`` with ``labeled`` or ``unlabeled`` among the types of its pull-request
+    trigger fails (issue #370)."""
+    assert TIER0_TEXT.count(TIER0_TYPES) == 1
+    write(tmp_path, {**GOOD, TIER0: TIER0_TEXT.replace(TIER0_TYPES, types)})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert f"tier0.yml {said}: a label would run the tests again" in err
+
+
+def test_a_label_type_of_another_trigger_or_workflow_passes(tmp_path: Path) -> None:
+    """Only the pull-request trigger of ``tier0.yml`` counts: ``pr-approvals.yml`` runs on labels,
+    and the types of another trigger are not those of a pull request."""
+    text = TIER0_TEXT.replace(
+        "  workflow_dispatch:\n", "  workflow_dispatch:\n  issues:\n    types: [labeled]\n"
+    )
+    assert "issues:" in text
+    write(tmp_path, {**GOOD, TIER0: text})
+    code, err = check(tmp_path)
+    assert code == 0, err
 
 
 @pytest.mark.parametrize(

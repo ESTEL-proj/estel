@@ -1,0 +1,143 @@
+# The full tier of a pull request labelled full-ci (reference, §5.4; issue #370): every test, on
+# both backends, in both dtypes, slow tests included, in the five jobs and under the names they
+# have in tier0.yml, which runs the full tier of main, of the nightly run and of a run by hand.
+# The ruleset of main does not require them: a failing full-tier job shows on the pull request and
+# does not block its merge; read it before merging.
+#
+# A workflow of its own, not jobs of tier0.yml: tier0.yml does not run on labels (issue #370). This
+# one runs on a push to a pull request, and when a label is added; its jobs run only when the pull
+# request has the label full-ci and, on a label event, only when the label added is full-ci, so
+# that another label (protected-ok, test-change) does not start the full tier again. Removing the
+# label does not run it: a run in progress goes on to its end. A closed pull request runs nothing.
+# The event of another label still starts a run, whose jobs are skipped; it must not hide the
+# result of the full tier (decision 5, completed). The checks of a pull request keep one check per
+# name per workflow, the newest of that workflow (seen on #371 and #374, `gh pr checks`): on #371,
+# a skipped run of this workflow replaced its own failed "full tier (torch)". A skipped matrix job
+# reports under its name unexpanded, "full tier (${{ matrix.name }})" and "full tier (jax,
+# ${{ matrix.name }})", never under the name of a job that ran: so each job here is a matrix, the
+# PyTorch one a matrix of one, and a skipped run of this workflow never replaces its own failed
+# job (shown on #374). Keep every job of this workflow a matrix with its name in ${{ matrix.name }}.
+#
+# Scope (task T0.7; the comment of tier0.yml): a change whose files are all in the no-test scope of
+# tools/ci_scope.py runs no test; each job only reports the skip.
+name: full-tier
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+# Least privilege (review rule E5): the token can only read the repository. The labels come from
+# the event payload, not from the API.
+permissions:
+  contents: read
+
+# A run whose jobs run (the conditions of the jobs below) cancels the full tier in progress of the
+# pull request: a push cancels that of its older commit. A run whose jobs are skipped (another
+# label, a push without the label) runs in a group of its own, named by its run, so that it never
+# cancels a full tier: neither the event of another label, nor a push and a label full-ci added
+# seconds later whose runs start in the reverse order (the push's payload lacks the label).
+concurrency:
+  group: full-tier-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') && 'full' || format('skipped-{0}', github.run_id) }}
+  cancel-in-progress: true
+
+jobs:
+  full-torch:
+    # A matrix of one, so that its name holds an expression: see the header.
+    name: full tier (${{ matrix.name }})
+    if: github.event.pull_request.state != 'closed' && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - { name: torch }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # ci_scope.py diffs against the base branch
+          persist-credentials: false
+
+      - name: Scope of the change
+        id: scope
+        run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        if: steps.scope.outputs.tests != 'false'
+        with:
+          version: "0.13.8"
+          enable-cache: false  # the environment itself is cached below
+
+      - name: Restore the environment
+        if: steps.scope.outputs.tests != 'false'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .venv
+            ${{ runner.temp }}/uv-python-dir
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+
+      - name: Install the locked environment
+        if: steps.scope.outputs.tests != 'false'
+        run: uv sync --locked
+
+      - name: Tests on PyTorch, full tier (float32 and float64)
+        if: steps.scope.outputs.tests != 'false'
+        run: make test TEST_BACKENDS=torch
+
+      - name: No tests (no-test scope only)
+        if: steps.scope.outputs.tests == 'false'
+        run: echo "Every changed file is in the no-test scope (tools/ci_scope.py); the check tools run in the make check job."
+
+  full-jax:
+    name: full tier (jax, ${{ matrix.name }})
+    if: github.event.pull_request.state != 'closed' && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "float64, part 1 of 2", dtype: float64, shard: "1/2" }
+          - { name: "float64, part 2 of 2", dtype: float64, shard: "2/2" }
+          - { name: "float32, part 1 of 2", dtype: float32, shard: "1/2" }
+          - { name: "float32, part 2 of 2", dtype: float32, shard: "2/2" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # ci_scope.py diffs against the base branch
+          persist-credentials: false
+
+      - name: Scope of the change
+        id: scope
+        run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        if: steps.scope.outputs.tests != 'false'
+        with:
+          version: "0.13.8"
+          enable-cache: false  # the environment itself is cached below
+
+      # The full tier switches to PyTorch in some tests, and needs it.
+      - name: Restore the environment
+        if: steps.scope.outputs.tests != 'false'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .venv
+            ${{ runner.temp }}/uv-python-dir
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+
+      - name: Install the locked environment
+        if: steps.scope.outputs.tests != 'false'
+        run: uv sync --locked
+
+      - name: Tests on JAX, full tier, one dtype
+        if: steps.scope.outputs.tests != 'false'
+        env:
+          DTYPE: ${{ matrix.dtype }}
+          SHARD: ${{ matrix.shard }}
+        run: make test TEST_BACKENDS=jax TEST_DTYPE="$DTYPE" TEST_SHARD="$SHARD"
+
+      - name: No tests (no-test scope only)
+        if: steps.scope.outputs.tests == 'false'
+        run: echo "Every changed file is in the no-test scope (tools/ci_scope.py); the check tools run in the make check job."

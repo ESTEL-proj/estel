@@ -10,7 +10,8 @@ Four checks, against the merge base of ``--base`` and ``HEAD``:
   tests on the head, on either backend, fails. The base is read from git (``git archive``) into
   a temporary directory and collected with its own ``src/``, in the environment of the head. A
   base that cannot be collected (a PR that removes a dependency its tests import, say) fails too;
-  a head that cannot be collected is a note, since the test jobs fail on it anyway. The tests of
+  a head that cannot be collected is a note, since the test jobs fail on it anyway, and fails
+  with ``--head-must-collect``, label or not, as the check ``Test changes`` runs it. The tests of
   the base that the head no longer has are listed, even when their number holds (renamed,
   replaced).
 * **The fast tier.** The tests of the fast tier (``pytest --tier fast``) are collected the same
@@ -47,10 +48,13 @@ the ``Makefile``); a tolerance written in a test, or changed in ``tests/_toleran
 reads the table; a row that no test reads any more; an early ``return`` or a weakened assertion.
 Review reads for those.
 
-CI runs it on every pull request, in the job "make check" (``.github/workflows/tier0.yml``);
-locally, outside the sandbox of an agent (it starts pytest eight times)::
+CI runs it on every pull request, in the check ``Test changes``
+(``.github/workflows/test-changes.yml``), which runs again, and runs no test, when a label is set
+or removed (issue #370); locally, outside the sandbox of an agent (it starts pytest eight
+times)::
 
     python tools/check_test_changes.py --base origin/main [--labels test-change]
+    [--head-must-collect]
 """
 
 from __future__ import annotations
@@ -390,7 +394,9 @@ def _read(path: Path) -> str | None:
     return path.read_text(encoding="utf-8") if path.is_file() else None
 
 
-def check(root: Path, base: str, labels: set[str]) -> Report:
+def check(root: Path, base: str, labels: set[str], head_must_collect: bool = False) -> Report:
+    """The guards, against the merge base of ``base``; with ``head_must_collect``, a head whose
+    tests pytest cannot collect fails, label or not, instead of being a note."""
     report = Report()
     labelled = LABEL in labels
     merge_base = _git(root, "merge-base", base, "HEAD").strip()
@@ -405,7 +411,14 @@ def check(root: Path, base: str, labels: set[str]) -> Report:
     for backend in BACKENDS:
         before, after = base_ids["full", backend], head_ids["full", backend]
         before_fast, after_fast = base_ids["fast", backend], head_ids["fast", backend]
-        if after is None or after_fast is None:
+        if (after is None or after_fast is None) and head_must_collect:
+            report.errors.append(
+                f"pytest cannot collect the tests of the head on {backend}, so their number and "
+                "the fast tier cannot be compared with the base's. Run `ESTEL_TEST_BACKEND="
+                f"{backend} python -m pytest --collect-only` (and with `--tier fast`) to see the "
+                "error, and fix it; the label `test-change` does not excuse it."
+            )
+        elif after is None or after_fast is None:
             report.notes.append(
                 f"pytest cannot collect the tests of the head on {backend}: their number and "
                 "the fast tier are not compared (the test jobs show the errors)."
@@ -436,9 +449,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", required=True, help="base branch or commit, e.g. origin/main")
     parser.add_argument("--labels", default="", help="comma-separated PR labels")
     parser.add_argument("--root", type=Path, default=REPO, help="repository root")
+    parser.add_argument(
+        "--head-must-collect",
+        action="store_true",
+        help="fail when the tests of the head cannot be collected (the check Test changes)",
+    )
     args = parser.parse_args(argv)
     labels = {label.strip() for label in args.labels.split(",") if label.strip()}
-    report = check(args.root, args.base, labels)
+    report = check(args.root, args.base, labels, args.head_must_collect)
     for note in report.notes:
         print(f"check_test_changes: note: {note}")
     for error in report.errors:

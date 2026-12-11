@@ -28,15 +28,17 @@ Three uses:
   when an entry is touched and the section names none of the entries touched. A missing
   section fails. HTML comments do not count. Pull requests opened by Dependabot
   (``PR_AUTHOR``) are not checked, as in ``tools/check_pr_description.py``.
-* With ``--labels "<a>,<b>"`` (``.github/workflows/tier0.yml``, the job ``make check``, from the
-  event payload): fails when an entry is touched and the label ``protected-ok`` is absent; with
-  the label, the entries are printed as a note. Only a maintainer sets the label, or an agent
+* With ``--labels "<a>,<b>"`` (the check ``PR approvals``, ``.github/workflows/pr-approvals.yml``,
+  from the event payload; it runs again, and runs no test, when a label is set or removed, issue
+  #370): fails when an entry is touched and the label ``protected-ok`` is absent; with the label,
+  the entries are printed as a note. Only a maintainer sets the label, or an agent
   when a maintainer tells it to (``AGENTS.md``, golden rule 2). Dependabot is not excepted.
 
 These checks run from the pull request's own tree: they tell the maintainer who merges what to
 read, and do not replace a code owner's approval (card W11).
 
-Standard library only: the check ``PR description`` runs it with the runner's Python. Locally::
+Standard library only: the checks ``PR description`` and ``PR approvals`` run it with the
+runner's Python. Locally::
 
     python tools/check_protected_paths.py --base origin/main
     python tools/check_protected_paths.py --base origin/main --body-file description.md

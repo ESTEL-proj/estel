@@ -58,8 +58,10 @@ estel/                             # one repository for Python and Rust (transfe
 │   ├── copilot-instructions.md    # generated mirror of AGENTS.md
 │   ├── CODEOWNERS                 # protected paths → the three maintainers
 │   ├── dependabot.yml
-│   └── workflows/                 # tier0.yml, release.yml; tier1-gpu.yml after 1.0.0 (§6.2);
-│                                  # rust-wheels.yml (step 2)
+│   └── workflows/                 # tier0.yml; the checks of a PR that read its description or
+│                                  # labels, pr-description.yml, pr-approvals.yml, test-changes.yml
+│                                  # (§5.3), and its full tier, full-tier.yml; release.yml;
+│                                  # tier1-gpu.yml after 1.0.0 (§6.2); rust-wheels.yml (step 2)
 ├── .claude/skills/                # PROTECTED: the skills of Claude Code sessions on this repository
 ├── api/
 │   └── manifest.json              # PROTECTED: machine-readable public API

@@ -1,0 +1,87 @@
+# The check `Test changes` (reference, §5.3; issue #370): the guards of tools/check_test_changes.py.
+# Fewer tests than the base, a new skip or xfail, a test that leaves the fast tier, or a value of
+# tests/tolerances.toml raised or a row of it removed, fail unless the pull request has the label
+# test-change, which a maintainer sets. The tool collects the tests of the base and of the head
+# (pytest --collect-only, on both backends) and runs none; it needs the locked environment. Here a
+# head that cannot be collected fails (--head-must-collect): a check that compared nothing does not
+# pass.
+#
+# A workflow of its own, not a job of tier0.yml: setting or removing any label runs this check
+# again, and `PR approvals`, and no test (issue #370). tier0.yml does not run on labels. It does not
+# skip itself for another label: a required check that skipped would count as passed. A closed
+# pull request runs nothing.
+#
+# Scope (task T0.7; the comment of tier0.yml): a change whose files are all in the no-test scope of
+# tools/ci_scope.py cannot touch tests/, so the guard is skipped, step by step: the job still runs
+# and succeeds, so the required check reports a result. Do not move the scope to a job of its own
+# that this one `needs`: if it failed, this job would be skipped, and a skipped required check
+# counts as passed.
+#
+# The labels reach the step through an environment variable, never through ${{ }} inside `run:`,
+# where a label's name would become part of the script that runs.
+name: test-changes
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+# Least privilege (review rule E5): the token can only read the repository. The labels come from
+# the event payload, not from the API.
+permissions:
+  contents: read
+
+# A new run of a pull request (a label, a push) cancels the older one: the newest event holds the
+# labels as they are.
+concurrency:
+  group: test-changes-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Test changes
+    if: github.event.pull_request.state != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # ci_scope.py and check_test_changes.py read the base branch
+          persist-credentials: false
+
+      - name: Scope of the change
+        id: scope
+        run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        if: steps.scope.outputs.tests != 'false'
+        with:
+          version: "0.13.8"
+          enable-cache: false  # the environment itself is cached below
+
+      # The environment of the job "make check" of tier0.yml, with PyTorch and JAX: the tests are
+      # collected on both backends.
+      - name: Restore the environment
+        if: steps.scope.outputs.tests != 'false'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .venv
+            ${{ runner.temp }}/uv-python-dir
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+
+      - name: Install the locked environment
+        if: steps.scope.outputs.tests != 'false'
+        run: uv sync --locked
+
+      - name: Tests and tolerances weakened
+        if: steps.scope.outputs.tests != 'false'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: >
+          uv run --locked python tools/check_test_changes.py
+          --base "origin/$BASE_REF" --labels "$PR_LABELS" --head-must-collect
+
+      - name: No tests (no-test scope only)
+        if: steps.scope.outputs.tests == 'false'
+        run: echo "Every changed file is in the no-test scope (tools/ci_scope.py); no test can change."

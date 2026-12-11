@@ -8,13 +8,15 @@ name: tier0
 #   one process beside the check tools (workers when the tests of tools/ run); the JAX job runs
 #   one worker per CPU, which share JAX's compilations. Budget: 120 s of wall time per job (last
 #   step).
-# - full, added on the default branch, nightly, by hand, and on a pull request labelled full-ci:
-#   every test, on both backends, in both dtypes, slow tests included, in jobs of their own.
-# A pull request runs again when a label is added or removed: full-ci switches the tier, and
-# tools/version_impact.py, check_test_changes.py and check_protected_paths.py (the label
-# protected-ok) read the labels. A closed pull request runs nothing (every job's `if`):
-# removing a label after the merge would otherwise check the PR again against a main that already
-# holds it, and version_impact would fail.
+# - full, added on the default branch, nightly and by hand: every test, on both backends, in both
+#   dtypes, slow tests included, in jobs of their own. The full tier of a pull request labelled
+#   full-ci runs in full-tier.yml.
+# A label never runs this workflow (issue #370): its pull-request trigger leaves out `labeled` and
+# `unlabeled`, so the required jobs run on a push to the pull request only, and no label event can
+# replace their result (a skipped or new run of a required check replaces the earlier one).
+# tools/check_workflows.py fails if a label type comes back. The labels are read by checks of
+# their own: protected-ok and bench by `PR approvals` (pr-approvals.yml), test-change by `Test
+# changes` (test-changes.yml), full-ci by full-tier.yml.
 # A push runs the workflow on main only (task T2.17): a push to the branch of a pull request
 # already runs it once, as a pull request, and used to run it a second time as a push. A branch
 # without a pull request is checked locally (make check), or by hand (workflow_dispatch).
@@ -22,13 +24,12 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
   schedule:
     - cron: "17 2 * * *"  # nightly, on the default branch
   workflow_dispatch:
 
-# Least privilege (review rule E5): the token can only read the repository. No job needs more:
-# the version-impact step reads PR labels from the event payload, not from the API.
+# Least privilege (review rule E5): the token can only read the repository. No job needs more.
 permissions:
   contents: read
 
@@ -37,13 +38,10 @@ permissions:
 # to its end (reference, §5.4; decision 3 of the maintainer on #340); the cost: merges close in
 # time run their full tiers side by side, each to its end. cancel-in-progress: false
 # with one group for main would not do: GitHub keeps one waiting run per group, and a third push
-# cancels the waiting run of the second. A pull request keeps cancelling its older runs. Its group
-# holds whether the run has the label full-ci, so that a push to its branch and a label full-ci
-# added seconds later, whose runs may start in either order, never cancel each other: the run with
-# the label always runs the full tier. The cost: the fast tier may run twice on one commit, and a
-# run without the label is not cancelled by a later push whose run has it.
+# cancels the waiting run of the second. A pull request keeps cancelling its older runs: a label
+# no longer starts a run here, so its group no longer names the label full-ci (issue #370).
 concurrency:
-  group: tier0-${{ github.event_name == 'push' && format('push-{0}', github.sha) || github.event_name == 'schedule' && 'nightly' || github.ref }}-${{ contains(github.event.pull_request.labels.*.name, 'full-ci') && 'full-ci' || 'no-full-ci' }}
+  group: tier0-${{ github.event_name == 'push' && format('push-{0}', github.sha) || github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: true
 
 # The branch the fast tier compares with, to decide whether it runs the tests of tools/.
@@ -51,10 +49,12 @@ env:
   ESTEL_TEST_BASE: origin/${{ github.base_ref || github.event.repository.default_branch }}
 
 # Jobs. "make check" (check tools and PyTorch) and "make check (jax)" are the checks the main
-# ruleset requires: they run the fast tier in every run, the full-tier ones included, so that
-# what a pull request must pass is the same with and without the label full-ci (task T2.17).
+# ruleset requires: they run the fast tier in every run, the full-tier ones included (task T2.17),
+# and never on a label. The ruleset also requires `PR approvals` and `Test changes`, which read
+# the labels in workflows of their own (issue #370).
 # The full tier runs in five more jobs, under names of their own, which the ruleset does not
-# require: "full tier (torch)", and the JAX run split by dtype, each dtype in two parts
+# require; full-tier.yml holds the same five for a pull request labelled full-ci:
+# "full tier (torch)", and the JAX run split by dtype, each dtype in two parts
 # (ESTEL_TEST_SHARD, tests/conftest.py): "full tier (jax, float64, part 1 of 2)", "... part 2
 # of 2)", and the same for float32. In one job the float64 run took 14 of its 15 minutes (task
 # T2.17), and the float32 run up to 890 of its 900 seconds (final review, P0-03). Outside the
@@ -81,7 +81,6 @@ env:
 jobs:
   check:
     name: make check
-    if: github.event.pull_request.state != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -90,7 +89,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0  # version_impact.py and ci_scope.py diff against the base branch
+          fetch-depth: 0  # ci_scope.py and check_reference_manifest.py diff against the base branch
           persist-credentials: false
 
       - name: Scope of the change
@@ -137,43 +136,10 @@ jobs:
           path: .mypy_cache
           key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
 
-      - name: Version impact (pull requests only)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-        run: >
-          uv run --locked python tools/version_impact.py
-          --base "origin/$BASE_REF" --pr "$PR_NUMBER" --labels "$PR_LABELS"
-
-      # The guards of reference, §5.3 (tools/check_test_changes.py): fewer tests than the base, a
-      # new skip or xfail, a test that leaves the fast tier, or a value of tests/tolerances.toml
-      # raised or a row of it removed, fail unless the pull request has the label test-change.
-      # Adding or removing the label runs the pull request again. It runs even when an earlier step
-      # failed, so that its verdict shows. A change in the no-test scope cannot touch tests/: skipped.
-      - name: Tests and tolerances weakened (pull requests only)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.scope.outputs.tests != 'false' }}
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-        run: >
-          uv run --locked python tools/check_test_changes.py
-          --base "origin/$BASE_REF" --labels "$PR_LABELS"
-
-      # The protected paths (reference, §5.3; tools/check_protected_paths.py; issue #366): a pull
-      # request that touches an entry of .github/CODEOWNERS, read on the base branch, fails unless
-      # it has the label protected-ok, which a maintainer sets; with the label, the entries are
-      # printed as a note. Adding or removing the label runs the pull request again. It runs even
-      # when an earlier step failed, and in the no-test scope too (.github/ is protected).
-      - name: Protected paths (pull requests only)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-        run: >
-          uv run --locked python tools/check_protected_paths.py
-          --base "origin/$BASE_REF" --labels "$PR_LABELS"
+      # The version impact (tools/version_impact.py, the label bench), the guards of tests and
+      # tolerances (tools/check_test_changes.py, the label test-change) and the protected paths
+      # (tools/check_protected_paths.py, the label protected-ok) read the labels: they run in
+      # pr-approvals.yml and test-changes.yml, never here (issue #370).
 
       # The reference values (reference, §5.3; tools/check_reference_manifest.py): the checksums of
       # tests/reference/MANIFEST.sha256, as make check-tools checks them, and the reference files
@@ -198,7 +164,6 @@ jobs:
 
   check-jax:
     name: make check (jax)
-    if: github.event.pull_request.state != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -207,7 +172,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0  # version_impact.py and ci_scope.py diff against the base branch
+          fetch-depth: 0  # ci_scope.py diffs against the base branch
           persist-credentials: false
 
       - name: Scope of the change
@@ -255,14 +220,24 @@ jobs:
           fi
 
   full-torch:
-    name: full tier (torch)
-    if: github.event.pull_request.state != 'closed' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci') || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch))
+    # A matrix of one, a precaution (issue #370): skipped on a pull request, it reports under its
+    # name unexpanded, never as "full tier (torch)", the name of the job of full-tier.yml. The checks
+    # of a pull request were seen kept one per name per workflow: on #371, "full tier (torch)" of
+    # this workflow and that of full-tier.yml were both listed (`gh pr checks`). How GitHub's page
+    # and the ruleset group the checks of one name across workflows was not verified. On main, the
+    # job's name is "full tier (torch)".
+    name: full tier (${{ matrix.name }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - { name: torch }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0  # version_impact.py and ci_scope.py diff against the base branch
+          fetch-depth: 0  # ci_scope.py diffs against the base branch
           persist-credentials: false
 
       - name: Scope of the change
@@ -298,7 +273,7 @@ jobs:
 
   full-jax:
     name: full tier (jax, ${{ matrix.name }})
-    if: github.event.pull_request.state != 'closed' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci') || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch))
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -312,7 +287,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0  # version_impact.py and ci_scope.py diff against the base branch
+          fetch-depth: 0  # ci_scope.py diffs against the base branch
           persist-credentials: false
 
       - name: Scope of the change
