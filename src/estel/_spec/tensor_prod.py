@@ -1085,7 +1085,11 @@ def _first_layer_masked(
 ) -> tuple[Array, NDArray[np.bool_]]:
     """W_{j,l} x and m₁(j) in the order of M-MASK-TENSORPROD, as
     ``spec_first_layer_masked_tensor_prod``, but without centring the scale with the low-pass
-    filter in every block: M-COV decides that centring (``spec_statistics_centred_tensor_prod``)."""
+    filter in every block: M-COV decides that centring (``spec_statistics_centred_tensor_prod``),
+    so that the maps of ``spec_maps_tensor_prod`` are never centred, with or without a mask. With
+    a mask the plan proves nothing, and M-COV centres that map over the same window as 1.0.0
+    (m⁽ᴶ⁾, no border): the values are those of 1.0.0, but the centring is M-COV's, in one
+    place."""
     y, mask = x, invalid
     for a in range(len(blocks)):
         for _ in range(j[a]):
