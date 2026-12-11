@@ -576,6 +576,69 @@ def spec_masked_mean_tensor_prod(y: Array, window: Array) -> Array:
     return common.spec_valid_mean(y, window.ndim, window == 0)
 
 
+def spec_crop_width_tensor_prod(
+    spatial_shape: Sequence[int],
+    blocks: Sequence[int],
+    histories: Sequence[tuple[int, ...]],
+    levels: Sequence[int],
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+) -> list[int]:
+    """β_a, the width of the window of a map in each block. Implements M-BORDER2 of
+    ``docs/maths_step2.md`` (in a tensor product, one width per block), with M-BORDER-TENSORPROD
+    for the low-pass scale (OP-81).
+
+    ``spatial_shape`` is the shape of level 0; ``histories[a]`` holds the scales of the wavelet
+    filterings along block a, as in ``spec_border_tensor_prod``, and ``levels[a]`` the level of
+    the map along block a. The width of block a comes from the fraction along the axes of block
+    a, computed from the history of that block alone (``cartesian.spec_crop_width_cartesian`` on
+    the sizes of block a, with L_a and the periodicity of block a): the operations of the other
+    blocks act on other axes. A block with no wavelet filtering in its history, the data or a
+    block at its low-pass scale, keeps its border of M-BORDER-TENSORPROD, 0: the low-pass filter
+    is not counted (OP-81, until LF60).
+    """
+    blocks = _check_blocks(blocks)
+    sizes = _block_sizes(spatial_shape, blocks)
+    widths = []
+    for a in range(len(blocks)):
+        if not histories[a]:
+            widths.append(cartesian.spec_border_cartesian((), levels[a], pbc[a]))
+            continue
+        widths.append(
+            cartesian.spec_crop_width_cartesian(
+                sizes[a], tuple(histories[a]), levels[a], L[a], pbc[a]
+            )
+        )
+    return widths
+
+
+def spec_crop_window_tensor_prod(
+    level_shape: Sequence[int],
+    blocks: Sequence[int],
+    widths: Sequence[Sequence[int]],
+    invalid: Mask = None,
+) -> NDArray[np.bool_]:
+    """The window of a mean on the product grid at its level, True on the samples it reads.
+    Implements M-BORDER2 of ``docs/maths_step2.md`` ("A mean"), with M-MASK-TENSORPROD and
+    M-MEAN.
+
+    ``widths`` holds, for each map of the mean (one, or two for a pair), its width in each block
+    (``spec_crop_width_tensor_prod``). The window is C_0 x ⋯ x C_{B-1} minus the ``invalid``
+    samples, where C_a is block a without β_a samples at both ends of each of its axes, β_a the
+    largest width of the maps in block a. No width is reduced: the window may be empty.
+    """
+    blocks = _check_blocks(blocks)
+    index: list[Any] = []
+    for a, block in enumerate(_block_sizes(level_shape, blocks)):
+        beta = max(map_widths[a] for map_widths in widths)
+        index += [slice(beta, max(n - beta, beta)) for n in block]
+    window = np.zeros(tuple(level_shape), dtype=bool)
+    window[tuple(index)] = True
+    if invalid is not None:
+        window = window & ~invalid
+    return window
+
+
 def _border1(j: Scale, J: Sequence[int], pbc: Sequence[bool]) -> list[int]:  # noqa: N803
     """β_a of the first layer at scale j: of j_a, 0 along a low-pass block (OP-81)."""
     histories = [(j_a,) if j_a < J_a else () for j_a, J_a in zip(j, J, strict=True)]

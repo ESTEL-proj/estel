@@ -82,6 +82,23 @@ def spec_valid_mean(a: Array, ndim: int, invalid: Mask = None, border: int = 0) 
     return total / count
 
 
+def spec_window_mean(a: Array, window: NDArray[np.bool_]) -> Array:
+    """The mean of ``a`` over a window, over the last ``window.ndim`` axes: ``⟨a⟩_w = Σ_{n ∈ w}
+    a[n] / |w|``. Implements M-BORDER2 of ``docs/maths_step2.md`` ("A mean"), with M-MEAN.
+
+    ``window`` is True on the samples the mean reads: the rectangle of the crop, without the
+    invalid samples. A window with no sample leaves the mean empty: the result is NaN (OP-3).
+    """
+    ndim = window.ndim
+    lead = a.shape[: a.ndim - ndim]
+    count = int(window.sum())
+    if count == 0:
+        return np.full(lead, np.nan, dtype=np.result_type(a.dtype, np.float64))
+    axes = tuple(range(a.ndim - ndim, a.ndim))
+    total: Array = np.where(window, a, 0.0).sum(axis=axes)
+    return total / count
+
+
 def spec_moments(x: Array, ndim: int, invalid: Mask = None) -> tuple[Array, Array]:
     """``mean`` and ``var`` of each map, ``(Nb, Nc)`` each. Implements M-MOM.
 
