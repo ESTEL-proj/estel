@@ -24,6 +24,7 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D
 from estel._spec import cartesian
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
+from estel.wavelets._operator import MeanWeights
 
 pytestmark = pytest.mark.maths("M-BORDER2", "M-MASK", "M-MEAN")
 Mask = NDArray[np.bool_] | None
@@ -115,6 +116,7 @@ def test_the_window_of_every_mean_is_the_oracles(
         return tuple(n // 2**j for n in shape)
 
     expected: dict[Any, tuple[NDArray[np.bool_], int]] = {}
+    widths: tuple[int, ...]
     for j3 in range(J):
         widths = (width((j3,)),)
         expected["S1", j3] = (
@@ -131,7 +133,7 @@ def test_the_window_of_every_mean_is_the_oracles(
                 invalid = _union(layer2[j1, j3], layer2[j2, j3])
                 window = cartesian.spec_crop_window_cartesian(level_shape(j3), widths, invalid)
                 expected["S4", j1, j2, j3] = (window, max(widths))
-    found = {
+    found: dict[Any, MeanWeights] = {
         **{("S1", j): w for j, w in plan.first_layer.items()},
         **{("S3", *k): w for k, w in plan.s3.items()},
         **{("S4", *k): w for k, w in plan.s4.items()},
