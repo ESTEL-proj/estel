@@ -166,7 +166,7 @@ class TestHandDerivation1D:
     symmetric. f[1] > ε = 0.05 and f[2] = 0, so the window starts at 2: **β = 2**.
 
     **ψ ⋆ U_0 at level 0** (the modulus leaves f unchanged): f[0] = (p0 + p1 + p2 a + p3 b) / P,
-    f[1] = (p0 + p1 a + p2 b) / P, f[2] = (p0 a + p1 b) / P = 0.0631 > ε, f[3] = p0 b / P = 0.0115
+    f[1] = (p0 + p1 a + p2 b) / P, f[2] = (p0 a + p1 b) / P = 0.0630 > ε, f[3] = p0 b / P = 0.0115
     ≤ ε, then 0: **β = 3**.
 
     **W_1 x, level 1** (16 samples). One downsampling of 0: g[0] = (q0 + q1) / Q = 0.0880 (taps 0
@@ -223,8 +223,7 @@ class TestWidths1D:
     """The 1D widths at 128 samples with J = 5, which the entry leaves **[to verify]** and the
     pull request of the oracle reports: 2 px for W_j x; for ψ ⋆ U_j2 at the level of j3, 3 px
     when j3 = j2 and 2 px otherwise (in 2D, 3 px up to j3 - j2 = 1); 3 px for the common window.
-    The cases j3 - j2 ≤ 1 at the finest levels are derived by hand in ``TestHandDerivation1D``;
-    these widths were recomputed by the independent reviewer of the pull request."""
+    The cases j3 - j2 ≤ 1 at the finest levels are derived by hand in ``TestHandDerivation1D``."""
 
     @pytest.mark.parametrize("j", range(5), ids=lambda j: f"j={j}")
     def test_a_first_layer_map_is_cropped_by_2_pixels(self, j: int) -> None:
