@@ -50,7 +50,8 @@ mask.
 ``_operator.py``, and L_a = 4 for a 2D block, 2 for a 1D block. **Arguments** (OP-83,
 OP-8): J and L are lists with one entry per block, an entry ``None`` giving the default of the
 block; they are validated when the operator is built, with the sizes of each block divisible
-by 2^(J_a - 1), and the caller's lists are never modified.
+by 2^(J_a - 1) and, along a periodic block, at least 2^J_a, or 2^(J_a+1) with a low-pass filter
+(M-DATA-2D, "Size"), and the caller's lists are never modified.
 """
 
 from __future__ import annotations
@@ -78,6 +79,7 @@ from ._operator import (
     WaveletPlanCartesian,
     _check_scales_cartesian,
     _check_wavelet_cartesian,
+    _has_lowpass_cartesian,
     _wavelet_plan_cartesian,
 )
 
@@ -192,7 +194,8 @@ def build_wavelet_plan_tensor_prod(
 ) -> WaveletPlanTensorProd:
     """The :class:`WaveletPlanTensorProd` of ``data``, with the J and L of each block; the values
     of ``data`` are not read. The defaults are those of M-DEF-TENSORPROD; the arguments are
-    validated here, with the sizes of each block divisible by 2^(J_a - 1) (OP-8, OP-83).
+    validated here, with the sizes of each block divisible by 2^(J_a - 1) (OP-8, OP-83) and long
+    enough along a periodic block (M-DATA-2D, "Size").
 
     With ``lowpass="ST"``, each block whose sizes are divisible by 2^J_a has a low-pass filter,
     and its plan goes down to level J_a (maths.md M-LP); each other block warns once, as STL
@@ -221,10 +224,19 @@ def build_wavelet_plan_tensor_prod(
     ):
         what = f"block {a} ({spec.geometry.__name__} of shape {shape})"
         n_scales = _check_scales_cartesian(
-            j_value, shape, f"J_{a}", f"J[{a}]", what, tensor_prod=True
+            j_value,
+            shape,
+            f"J_{a}",
+            f"J[{a}]",
+            what,
+            tensor_prod=True,
+            pbc=spec.pbc,
+            kernel_size=size,
+            lowpass=lowpass,
+            pbc_label=f"pbc[{a}]",
         )
         n_orientations = _check_block_orientations(l_value, spec.geometry, what, a)
-        has_lowpass = lowpass == "ST" and all(n % 2**n_scales == 0 for n in shape)
+        has_lowpass = _has_lowpass_cartesian(shape, n_scales, lowpass)
         if lowpass == "ST" and not has_lowpass:
             warnings.warn(
                 f"block {a} ({spec.geometry.__name__} of shape {shape}) has no low-pass filter: "

@@ -484,7 +484,8 @@ def build_wavelet_plan_with_tables_single_domain(
     read.
 
     By default J = ⌊log₂ min N⌋ - 2, and L = 4 in 2D, 1 in 1D (M-DEF, M-DEF-1D). Raises when J
-    is not an integer ≥ 1 or the sizes are not divisible by 2^(J-1) (M-DATA-2D, OP-8), and when
+    is not an integer ≥ 1, the sizes are not divisible by 2^(J-1) (M-DATA-2D, OP-8) or, with
+    ``pbc``, are below 2^J (M-DATA-2D, "Size"), and when
     L is not an integer ≥ 1, as STL accepts (transfer document, Part II, §12.5);
     :meth:`WaveletPlanSingleDomain.bank` checks L against the bank of the geometry. ``kernel_size``
     is K; ``None`` (the default) means K of the geometry, ``KERNEL_SIZE_CARTESIAN`` for 1D and 2D
@@ -522,17 +523,19 @@ def build_wavelet_plan_with_tables_single_domain(
             "§3)."
         )
     _check_wavelet_cartesian(wavelet)
-    n_scales = _check_scales_cartesian(J, data.shape[2:])
+    size = _check_size_cartesian(KERNEL_SIZE_CARTESIAN if kernel_size is None else kernel_size)
+    pbc = cast(bool, data.pbc)  # one boolean: a tensor product raised above
+    n_scales = _check_scales_cartesian(J, data.shape[2:], pbc=pbc, kernel_size=size)
     n_orientations = _check_n_orientations(default_orientations_cartesian(data) if L is None else L)
     plan = _wavelet_plan_cartesian(
         type(data),
         data.shape[2:],
-        cast(bool, data.pbc),  # one boolean: a tensor product raised above
+        pbc,
         data.mask,
         n_scales,
         n_orientations,
         wavelet or WAVELETS_CARTESIAN[0],
-        _check_size_cartesian(KERNEL_SIZE_CARTESIAN if kernel_size is None else kernel_size),
+        size,
     )
     return plan, None
 
@@ -566,12 +569,7 @@ def _wavelet_plan_cartesian(
     below that of its last wavelet scale (maths.md M-LP): the blocks of a tensor product that
     have a low-pass filter (task T3.2). The single-domain statistics of 1.0.0 have none."""
     ndim = cast(int, geometry.ndim)  # the class constant of a Cartesian geometry
-    # The level of each scale: in 1.0.0, scale j at level d = j (maths.md M-NOT).
-    scale_levels = tuple(range(n_scales))
-    # The low-pass filter φ_J is read one level below the last wavelet scale: in 1.0.0, the
-    # cascade of the smoothing kernels of J downsamplings (M-LP). LF6 changes this line only.
-    lowpass_level = max(scale_levels) + 1
-    levels = tuple(range((lowpass_level if lowpass else max(scale_levels)) + 1))
+    scale_levels, lowpass_level, levels = _levels_cartesian(n_scales, lowpass)
     # With a low-pass filter, the maps of the field go down to its level too (M-LP, one more
     # thresholded step of M-DOWN-MASK): a masked block of a tensor product (LF8).
     masks = (
@@ -618,6 +616,21 @@ def _wavelet_plan_cartesian(
             levels,
         ),
     )
+
+
+def _levels_cartesian(n_scales: int, lowpass: bool) -> tuple[tuple[int, ...], int, tuple[int, ...]]:
+    """The levels of a Cartesian plan with ``n_scales`` scales: the level of each scale, that of
+    the low-pass filter, and those the loop goes through, down to the low-pass level with
+    ``lowpass`` (:attr:`WaveletPlanSingleDomain.scale_levels`, ``lowpass_level``, ``levels``).
+    One function for the plan and for the check of its periodic axes
+    (:func:`_periodic_overrun_cartesian`)."""
+    # The level of each scale: in 1.0.0, scale j at level d = j (maths.md M-NOT).
+    scale_levels = tuple(range(n_scales))
+    # The low-pass filter φ_J is read one level below the last wavelet scale: in 1.0.0, the
+    # cascade of the smoothing kernels of J downsamplings (M-LP). LF6 changes this line only.
+    lowpass_level = max(scale_levels) + 1
+    levels = tuple(range((lowpass_level if lowpass else max(scale_levels)) + 1))
+    return scale_levels, lowpass_level, levels
 
 
 # ---------------------------------------------------------------------- the arrays
@@ -1168,14 +1181,22 @@ def _check_scales_cartesian(
     what: str = "the data",
     *,
     tensor_prod: bool = False,
+    pbc: bool = False,
+    kernel_size: int = KERNEL_SIZE_CARTESIAN,
+    lowpass: str | None = None,
+    pbc_label: str = "pbc",
 ) -> int:
-    """J as an int, :func:`default_scales_of_cartesian` if ``value`` is None: at least 1, and every
-    size of the grid of full-resolution shape ``spatial`` divisible by 2^(J-1). One rule for
-    Cartesian data (maths.md M-DATA-2D, M-DATA-1D, OP-8) and for each block of a tensor product
-    (M-DATA-TENSORPROD, OP-8, OP-83). ``name`` is J, or J_a for block a; ``label`` the argument as
-    the caller wrote it, J or J[a]; ``what`` the grid; ``tensor_prod`` makes the messages cite the
-    rules of tensor products (M-DEF-TENSORPROD, M-DATA-TENSORPROD) instead of those of Cartesian
-    data."""
+    """J as an int, :func:`default_scales_of_cartesian` if ``value`` is None: at least 1, every
+    size of the grid of full-resolution shape ``spatial`` divisible by 2^(J-1), and, with ``pbc``,
+    no step of the loop that pads a periodic axis by more than it holds
+    (:func:`_check_periodic_cartesian`). One rule for Cartesian data (maths.md M-DATA-2D,
+    M-DATA-1D, OP-8) and for each block of a tensor product (M-DATA-TENSORPROD, OP-8, OP-83).
+    ``name`` is J, or J_a for block a; ``label`` the argument as the caller wrote it, J or J[a];
+    ``what`` the grid; ``tensor_prod`` makes the messages cite the rules of tensor products
+    (M-DEF-TENSORPROD, M-DATA-TENSORPROD) instead of those of Cartesian data. ``kernel_size`` is
+    K, already validated; ``lowpass`` the argument of a tensor product (``"ST"`` or ``None``),
+    ``None`` for single-domain data; ``pbc_label`` the argument that makes the grid periodic, as
+    the caller wrote it, pbc or pbc[a]."""
     default_rule, size_rule = _rules_cartesian(tensor_prod)
     if value is None:
         n = default_scales_of_cartesian(spatial, name, what, tensor_prod=tensor_prod)
@@ -1198,7 +1219,117 @@ def _check_scales_cartesian(
             f"(maths.md {size_rule}, OP-8). Use {name} ≤ {largest}, or crop or pad the data "
             "first."
         )
+    if pbc:
+        _check_periodic_cartesian(
+            n, spatial, kernel_size, lowpass, source, label, what, size_rule, pbc_label
+        )
     return n
+
+
+def _has_lowpass_cartesian(spatial: tuple[int, ...], n_scales: int, lowpass: str | None) -> bool:
+    """Whether a Cartesian grid of full-resolution shape ``spatial`` with ``n_scales`` scales has
+    a low-pass filter: with ``lowpass="ST"``, a block of a tensor product whose sizes are all
+    divisible by 2^J_a (maths.md M-LP, OP-34); single-domain data (``lowpass=None``) never."""
+    return lowpass == "ST" and all(n % 2**n_scales == 0 for n in spatial)
+
+
+def _periodic_overrun_cartesian(
+    spatial: tuple[int, ...], n_scales: int, kernel_size: int, lowpass: bool
+) -> tuple[int, int, int, str] | None:
+    """The first step of the loop of a Cartesian plan that pads a periodic axis by more than the
+    axis holds, which circular padding cannot give in one wrap: ``(level, size, width, step)``,
+    the level and the smallest size there, the width of the padding and the step,
+    ``"convolution"``, ``"downsampling"`` or ``"lowpass"``; ``None`` when every step fits.
+
+    Read from the levels of the plan (:func:`_levels_cartesian`): each level of a wavelet scale
+    convolves, padding each axis by ⌊K/2⌋ (maths.md M-CONV), and each level but the last
+    downsamples, padding it by 2 before and 3 after, the smoothing kernel (M-DOWN); with
+    ``lowpass``, the step from the level of the last scale is the low-pass filter (M-LP)."""
+    scale_levels, _, levels = _levels_cartesian(n_scales, lowpass)
+    smoothing = smoothing_kernel_cartesian(len(spatial)).shape
+    down = max(max((k - 1) // 2, k // 2) for k in smoothing)
+    for d in levels:
+        size = min(n // 2**d for n in spatial)
+        steps: list[tuple[str, int]] = []
+        if d <= max(scale_levels):
+            steps.append(("convolution", kernel_size // 2))
+        if d < levels[-1]:
+            steps.append(("lowpass" if d == max(scale_levels) else "downsampling", down))
+        for step, width in steps:
+            if width > size:
+                return d, size, width, step
+    return None
+
+
+def _check_periodic_cartesian(
+    n_scales: int,
+    spatial: tuple[int, ...],
+    kernel_size: int,
+    lowpass: str | None,
+    source: str,
+    label: str,
+    what: str,
+    size_rule: str,
+    pbc_label: str,
+) -> None:
+    """Raise when a step of the loop would pad a periodic axis of the grid of full-resolution
+    shape ``spatial`` by more than it holds (:func:`_periodic_overrun_cartesian`): a periodic axis
+    must hold at least 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
+    M-DATA-2D, "Size"). The message gives the smallest size that fits, the largest J that fits
+    these sizes, and, for a tensor product with ``lowpass="ST"``, ``lowpass=None`` (with the
+    largest J that then fits) when it lets a larger J fit. The arguments are those of
+    :func:`_check_scales_cartesian`, ``source`` the J it checks, as the message names it."""
+    has_lowpass = _has_lowpass_cartesian(spatial, n_scales, lowpass)
+    overrun = _periodic_overrun_cartesian(spatial, n_scales, kernel_size, has_lowpass)
+    if overrun is None:
+        return
+    level, size, width, step = overrun
+
+    def fits(m: int, option: str | None) -> bool:
+        divisible = all(s % 2 ** (m - 1) == 0 for s in spatial)
+        with_lowpass = _has_lowpass_cartesian(spatial, m, option)
+        return (
+            divisible and _periodic_overrun_cartesian(spatial, m, kernel_size, with_lowpass) is None
+        )
+
+    unit = 2 ** (n_scales if has_lowpass else n_scales - 1)
+    least = unit
+    while _periodic_overrun_cartesian((least,), n_scales, kernel_size, has_lowpass) is not None:
+        least += unit
+    # The largest J that fits with the caller's lowpass, and, for a tensor product with
+    # lowpass="ST", the largest J that fits without a low-pass filter, if it is larger.
+    largest = max((m for m in range(1, n_scales) if fits(m, lowpass)), default=None)
+    remedies = [f"{label} ≤ {largest}"] if largest is not None else []
+    if lowpass == "ST":
+        open_largest = max((m for m in range(1, n_scales + 1) if fits(m, None)), default=None)
+        if open_largest is not None and (largest is None or open_largest > largest):
+            remedies.append(
+                "lowpass=None"
+                if open_largest == n_scales
+                else f"lowpass=None with {label} ≤ {open_largest}"
+            )
+    samples = f"{size} sample{'s' if size != 1 else ''}"
+    held = (
+        f"an axis holds {samples}"
+        if level == 0
+        else f"after {level} downsampling{'s' if level > 1 else ''} an axis holds {samples}"
+    )
+    the_step = {
+        "convolution": "the convolution",
+        "downsampling": "the next downsampling",
+        "lowpass": 'the last downsampling of the low-pass filter (lowpass="ST")',
+    }[step]
+    rules = ", ".join(
+        [size_rule, "M-CONV" if step == "convolution" else "M-DOWN"]
+        + (["M-LP"] if has_lowpass else [])
+    )
+    use = ", ".join([*remedies, "or larger data"]) if remedies else "larger data"
+    raise ValueError(
+        f"{source} with {pbc_label}=True needs every axis of {what} to hold at least "
+        f"{least} samples{' with its low-pass filter' if has_lowpass else ''}, but its shape is "
+        f"{tuple(spatial)}: {held}, and {the_step} pads it by {width}, more than a periodic "
+        f"axis gives in one wrap (maths.md {rules}). Use {use}."
+    )
 
 
 def _rules_cartesian(tensor_prod: bool) -> tuple[str, str]:

@@ -65,7 +65,8 @@ class STOperator:
         HEALPix its ``depth`` and ``cell_ids``; its values are not read.
     J : int or None
         The number of scales; by default ⌊log₂ min N⌋ - 2 (M-DEF, M-DEF-1D). The spatial sizes
-        must be divisible by 2^(J-1) (OP-8). On HEALPix, max(1, depth - 1), with
+        must be divisible by 2^(J-1) (OP-8), and at least 2^J with ``pbc=True`` (M-DATA-2D,
+        "Size"). On HEALPix, max(1, depth - 1), with
         1 ≤ J ≤ depth + 1 (M-DEF-HEALPIX).
     L : int or None
         The number of orientations; by default 4 in 2D and 1 in 1D. In 1D, L is 1 or 2 (the
@@ -320,7 +321,8 @@ class STOperatorTensorProd(STOperator):
     J : sequence or None
         One number of scales per block, as a list, for example ``[4, 3]``; an entry ``None``,
         or ``J=None``, gives the default of the block, ⌊log₂ min N⁽ᵃ⁾⌋ - 2 (M-DEF-TENSORPROD). The
-        sizes of block a must be divisible by 2^(J_a - 1) (OP-8).
+        sizes of block a must be divisible by 2^(J_a - 1) (OP-8), and, if the block is periodic,
+        at least 2^J_a, or 2^(J_a+1) when it has a low-pass filter (M-DATA-2D, "Size").
     L : sequence or None
         One number of orientations per block, as a list; by default 4 for a 2D block and 2
         for a 1D block, which takes 1 or 2 (M-DATA-TENSORPROD).
