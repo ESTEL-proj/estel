@@ -33,7 +33,7 @@ from ..data._base import Data, geometry_class
 from ..data._moments import Standardized
 from ..functional._scattering import held_reference
 from ..scattering._operator import STOperator
-from ..scattering._plan import STPlanSingleDomain, resolve_compute_ps
+from ..scattering._plan import STPlanSingleDomain, _label_of_mean, resolve_compute_ps
 from ..spectra._estimators import build_spectrum_plan_2d
 from ..statistics._arrays import device_of
 from ..statistics._grid import FAMILIES
@@ -730,9 +730,12 @@ def _check_no_empty_means_single_domain(plan: STPlanSingleDomain) -> None:
     running operator, periodic and without mask, computes (M-MEAN, OP-3): refused, from the
     static plan, before the running operator is built; syntheses from them are LF47."""
     empty = [
-        *(f"S1 and S2 (j={j})" for j in plan.empty_scales),
-        *(f"S3 (j2={j2}, j3={j3})" for j2, j3 in plan.empty_s3_pairs),
-        *(f"S4 (j1={j1}, j2={j2}, j3={j3})" for j1, j2, j3 in plan.empty_s4_triples),
+        _label_of_mean(key)
+        for key in (
+            *(("S1", j) for j in plan.empty_scales),
+            *(("S3", *pair) for pair in plan.empty_s3_pairs),
+            *(("S4", *triple) for triple in plan.empty_s4_triples),
+        )
     ]
     if not empty:
         return

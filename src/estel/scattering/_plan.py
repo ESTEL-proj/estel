@@ -1169,6 +1169,8 @@ _MEAN_FAMILIES = {"moments": "mean and var", "S1": "S1 and S2", "S3": "S3", "S4"
 
 
 _SCALE_NAMES = {"S1": ("j",), "S3": ("j2", "j3"), "S4": ("j1", "j2", "j3")}
+"""The names of the scales of each family of means, in the order of their keys, for
+:func:`_label_of_mean`."""
 
 
 def _family_of_mean(key: Any) -> str:
