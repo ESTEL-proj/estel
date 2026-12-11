@@ -9,8 +9,9 @@ two channels with their cross terms, J = (2, 1). The JVP through the L0 primitiv
 (``Backend.jvp``) is compared with central differences in the fast tier, and the Hessian-vector
 product (``Backend.hvp``) in the full tier, in float64, with the tolerances of
 ``[differentiation.float64]`` in ``tests/tolerances.toml``; the Hessian-vector product also with
-a mask on the 2D block (LF8, its first case). The parity of the gradient of the
-synthesis loss with STL is in ``tests/parity/test_tensor_prod.py``.
+a mask on the 2D block, constant in time, and with a mask that varies along both blocks (LF8).
+The parity of the gradient of the synthesis loss with STL is in
+``tests/parity/test_tensor_prod.py``.
 """
 
 from __future__ import annotations
@@ -86,7 +87,7 @@ def test_hvp_matches_finite_differences(backend: Backend) -> None:
 @pytest.mark.maths("M-MASK", "M-DOWN-MASK", "M-MEAN")
 def test_hvp_with_a_mask_matches_finite_differences(backend: Backend) -> None:
     """As :func:`test_hvp_matches_finite_differences`, with missing values on the 2D block, a
-    2 x 2 hole constant along the time block (LF8, its first case): second order through the
+    2 x 2 hole constant along the time block (LF8): second order through the
     masked downsamplings, their reweighting maps and the weighted means. ``[2D, 1D]``,
     16 x 16 x 4, J = (2, 1), periodic, so that no border crop leaves a mean without a valid
     pixel around the hole.
@@ -96,6 +97,23 @@ def test_hvp_with_a_mask_matches_finite_differences(backend: Backend) -> None:
     hole = np.zeros((16, 16), dtype=bool)
     hole[5:7, 9:11] = True
     data = DataTensorProd(field, [Data2D, Data1D], [hole, None], pbc=[True, True])
+    _check_hvp(backend, *_differentiated(data, [2, 1]))
+
+
+@pytest.mark.slow
+@pytest.mark.maths("M-MASK", "M-DOWN-MASK", "M-MEAN")
+def test_hvp_with_a_mask_varying_in_time_matches_finite_differences(backend: Backend) -> None:
+    """As :func:`test_hvp_with_a_mask_matches_finite_differences`, with a mask that varies along
+    both blocks, a 2 x 2 hole moving one pixel per time step (M-MASK-TENSORPROD): second order
+    through the maps of the product grid, per history of each map, and the windows of the
+    product grid. ``[2D, 1D]``, 16 x 16 x 4, J = (2, 1), periodic.
+
+    Slow: second order through the whole loop, as the test without a mask, in the full tier."""
+    field = np.random.default_rng(0).standard_normal((1, 2, 16, 16, 4)) + 0.2
+    mask = np.zeros((16, 16, 4), dtype=bool)
+    for k in range(4):
+        mask[5:7, 9 + k : 11 + k, k] = True
+    data = DataTensorProd(field, [Data2D, Data1D], mask, pbc=[True, True])
     _check_hvp(backend, *_differentiated(data, [2, 1]))
 
 

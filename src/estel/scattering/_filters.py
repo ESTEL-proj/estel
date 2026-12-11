@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -226,17 +226,32 @@ class _FilterFieldsTensorProd:
     s4_pack: ChunkTables
     """The tables of the packing of S4 into its floats (``statistics._layout.pack``)."""
     valid: Any = None
-    """With missing values, the valid pixels of the masked block at full resolution (bool), of
-    the shape of that block with an axis of 1 for every other spatial axis, so that it
-    broadcasts over the field ``(Nb, Nc, *spatial)``; ``None`` otherwise (LF8, the first case)."""
+    """With missing values, the valid samples of the field at full resolution (bool), of the
+    spatial shape, which broadcasts over the field ``(Nb, Nc, *spatial)``; ``None`` otherwise."""
     moments: Any = None
     """With missing values, the 0/1 weights of mean and var (``LoopTensorProd.moments_weights``),
-    shaped like :attr:`valid`, in the operator's dtype; ``None`` otherwise."""
-    first_layer: dict[ScaleTensorProd, tuple[Any, ...]] = field(default_factory=dict)
-    """With missing values, per scale of S1 and S2 and per block, the 0/1 weights of its means
-    along that block (``FirstLayerScale.block_weights``), each of the shape of its block at the
-    level with an axis of 1 for every other spatial axis, or ``None`` for a block where every
-    pixel enters; empty without missing values."""
+    of the spatial shape, in the operator's dtype; ``None`` otherwise."""
+    first_layer: dict[ScaleTensorProd, Any] = field(default_factory=dict)
+    """With missing values, per scale of S1 and S2 with a pixel, the window of its means
+    (``FirstLayerScale.weights``), of the spatial shape at its level; empty without missing
+    values."""
+    arm_windows: dict[ScaleTensorProd, Any] = field(default_factory=dict)
+    """With missing values, per wavelet scale j3, the window of each arm
+    (``SecondLayerScale.arm_windows``), ``(n_arms, 1, *spatial)``, which broadcasts over the
+    stack of the arms ``(…, n_arms, L·Nc, *spatial)``; empty without missing values."""
+    band_windows: dict[ScaleTensorProd, Any] = field(default_factory=dict)
+    """With missing values, per wavelet scale j3, the window of the band map, of the spatial
+    shape at j3; empty without missing values."""
+    first_steps: dict[tuple[ScaleTensorProd, int], tuple[Any, Any]] = field(default_factory=dict)
+    """With missing values, the maps of the steps of the first layer
+    (``LoopTensorProd.first_steps``), the valid samples (bool) and the reweighting, of the spatial
+    shape; empty without missing values."""
+    second_steps: dict[tuple[ScaleTensorProd, ScaleTensorProd, int], tuple[Any, Any]] = field(
+        default_factory=dict
+    )
+    """With missing values, the maps of the steps of the second layer
+    (``LoopTensorProd.second_steps``), ``(n_arms, 1, *spatial)`` each, as :attr:`arm_windows`;
+    empty without missing values."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -245,7 +260,9 @@ class STFiltersTensorProd(_FilterFieldsTensorProd, STFilters):
     what ``STOperatorTensorProd.filters`` gives. Backend arrays in the operator's dtype, built once
     from the plan (:func:`build_filters_tensor_prod`); a pytree whose leaves are the arrays and
     whose static part is the key of its plan (:func:`_register_filters`). Its tables grow with
-    the chunks of the segments and with the pixels of one block, never with the coefficients."""
+    the chunks of the segments, never with the coefficients; its pixel arrays are maps of one
+    block without missing values, and maps of the product grid with them (maths.md
+    M-MASK-TENSORPROD)."""
 
     _plan_key: tuple[Any, ...] = field(kw_only=True, repr=False)
 
@@ -270,20 +287,19 @@ def build_filters_tensor_prod(
     def index(a: NDArray[Any]) -> Any:
         return backend.asarray(np.asarray(a).astype(np.int32), "int32", device)
 
-    def along(a: int, found: NDArray[Any] | None) -> NDArray[Any] | None:
-        # A map of block a, with an axis of 1 for every other spatial axis: it broadcasts over
-        # a map (…, *spatial) at the level, whatever its leading axes.
-        if found is None:
-            return None
-        return block_broadcast_tensor_prod(found, plan.wavelets.axes, a)
+    def boolean(a: NDArray[Any]) -> Any:
+        return backend.asarray(np.asarray(a, dtype=bool), "bool", device)
 
-    masked = plan.wavelets.mask_block
+    def stacked(a: NDArray[Any]) -> NDArray[Any]:
+        # (n_arms, *spatial) -> (n_arms, 1, *spatial): it broadcasts over a stack of arms.
+        return np.reshape(a, (a.shape[0], 1, *a.shape[1:]))
+
+    mask = plan.mask
     second = loop.second_layer
     corners = {
         s.j3: gram_corners(s.s4_rows, tuple(plan.L), len(s.arms), plan.n_channels) for s in second
     }
     pack = gather_tensor_prod(plan)
-    valid = None if masked is None else along(masked, ~cast(Any, plan.wavelets.mask_map))
     return STFiltersTensorProd(
         wavelets=build_wavelet_filters_tensor_prod(plan.wavelets, backend_name, dtype, device),
         arm_crops={s.j3: tuple(real(c) for c in s.arm_crops) for s in second},
@@ -294,27 +310,20 @@ def build_filters_tensor_prod(
         s4_offsets={s.j3: index(corners[s.j3][1]) for s in second},
         s4_denominators={s.j3: real(s.s4_denominators) for s in second},
         s4_pack=(index(pack.within), index(pack.kinds), index(pack.starts)),
-        valid=None if valid is None else backend.asarray(valid, "bool", device),
-        moments=None if masked is None else real(along(masked, loop.moments_weights)),
-        first_layer={
-            f.scale: tuple(real(along(a, w)) for a, w in enumerate(f.block_weights))
-            for f in loop.first_layer
-            if f.block_weights is not None
+        valid=None if mask is None else boolean(~mask),
+        moments=real(loop.moments_weights),
+        first_layer={f.scale: real(f.weights) for f in loop.first_layer if f.weights is not None},
+        arm_windows={
+            s.j3: real(stacked(s.arm_windows)) for s in second if s.arm_windows is not None
+        },
+        band_windows={s.j3: real(s.band_window) for s in second if s.band_window is not None},
+        first_steps={key: (boolean(v), real(w)) for key, (v, w) in loop.first_steps.items()},
+        second_steps={
+            key: (boolean(stacked(valid)), real(stacked(reweight)))
+            for key, (valid, reweight) in loop.second_steps.items()
         },
         _plan_key=plan._key,
     )
-
-
-def block_broadcast_tensor_prod(
-    found: NDArray[Any], axes: tuple[tuple[int, ...], ...], block: int
-) -> NDArray[Any]:
-    """A map of block ``block`` of a tensor product, of the shape of that block, reshaped with an
-    axis of 1 for every spatial axis of the other blocks (``axes``, those of each block in the
-    array ``(Nb, Nc, *spatial)``): it then broadcasts over a map ``(…, *spatial)`` of the same
-    level, whatever its leading axes. NumPy, static."""
-    before = sum(len(axes[b]) for b in range(block))
-    after = sum(len(axes[b]) for b in range(block + 1, len(axes)))
-    return np.reshape(found, (*(1,) * before, *found.shape, *(1,) * after))
 
 
 # ---------------------------------------------------------------------- pytrees

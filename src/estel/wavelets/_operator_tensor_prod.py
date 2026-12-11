@@ -33,18 +33,15 @@ them (``estel.scattering._loop_tensor_prod``). A block has a low-pass filter whe
 ``lowpass="ST"`` and its sizes are divisible by 2^J_a (M-LP, OP-34): its plan then goes down to
 level J_a, one downsampling more than its wavelets need.
 
-**Missing values** (LF8, the first case; maths.md M-MASK-TENSORPROD): the mask of a
-``DataTensorProd`` sits on its 2D block, constant along the 1D blocks, and the plan holds it as
-the map of that block (:attr:`WaveletPlanTensorProd.mask_map`; :attr:`WaveletPlanTensorProd.mask`
-is that map on the product grid, a read-only view). The plan of that block holds its masks and
-reweighting maps, built as for ``Data2D`` (M-MASK, M-DOWN-MASK with τ = 0.33, the support test
-of the convolutions), and :meth:`WaveletOperatorTensorProd.downsample` along that block is the
-normalised step of M-DOWN-MASK, with the maps of the history of the map (the field, or
-first-layer data convolved at scale j_a along that block); the last step of its low-pass filter
-is one more thresholded step. The other blocks have no maps: a normalised convolution along a
-1D axis with weights constant along that axis is the plain convolution, and a downsampling
-along a 1D block leaves the validity of the 2D block unchanged, so the 1D blocks propagate no
-mask.
+**Missing values** (LF8; maths.md M-MASK-TENSORPROD): the plan holds the mask m⁽⁰⁾ of the data
+on the product grid (:attr:`WaveletPlanTensorProd.mask`), which may vary along any block; the
+plans of the blocks hold none. The masks of the maps of the loop, and the reweighting maps of
+their downsamplings, depend on the whole history of each map, block after block in block order:
+:meth:`WaveletPlanTensorProd.mask_maps` builds them on demand, per history, on the product grid
+(``estel.data._masks.MaskMapsTensorProd``: T_a with the τ_a of block a, Δ_a with its box E_a).
+:meth:`WaveletOperatorTensorProd.downsample` and :meth:`WaveletOperatorTensorProd.lowpass` take
+the maps of their step as an argument, cast by the filters of the loop, and apply them around the
+plain step of the block (M-DOWN-MASK): the invalid inputs set to 0, the output reweighted.
 
 **Defaults** (M-DEF-TENSORPROD): J_a = ⌊log₂ min N⁽ᵃ⁾⌋ - 2, the rule of Cartesian data, shared with
 ``_operator.py``, and L_a = 4 for a 2D block, 2 for a 1D block. **Arguments** (OP-83,
@@ -68,8 +65,14 @@ from numpy.typing import NDArray
 from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data, DownsampleWeights
-from ..data._tensor_prod import DataTensorProd, grid_mask_tensor_prod
-from ._banks_cartesian import KERNEL_SIZE_CARTESIAN, _check_size_cartesian
+from ..data._masks import BlockMaskRulesCartesianTensorProd, MaskMapsTensorProd
+from ..data._static import StaticArray
+from ..data._tensor_prod import DataTensorProd
+from ._banks_cartesian import (
+    KERNEL_SIZE_CARTESIAN,
+    _check_size_cartesian,
+    smoothing_kernel_cartesian,
+)
 from ._checks import _is_int
 from ._operator import (
     Level,
@@ -104,40 +107,37 @@ class WaveletPlanTensorProd(WaveletPlan):
     the data."""
 
     blocks: tuple[WaveletPlanCartesian, ...]
-    """The plan of each block, built for its geometry, its sizes, its ``pbc`` and, for the
-    masked block, its mask."""
+    """The plan of each block, built for its geometry, its sizes and its ``pbc``, without a
+    mask: the mask is one map of the product grid, :attr:`mask`."""
     axes: tuple[tuple[int, ...], ...]
     """The axes of each block in the array ``(Nb, Nc, *spatial)``."""
-    mask_block: int | None
-    """The block whose plan holds the mask of the data, the 2D block, or ``None`` when no value
-    is missing (LF8, the first case)."""
+    mask: NDArray[np.bool_] | None
+    """The missing values of the data on the product grid, m⁽⁰⁾ of M-MASK-TENSORPROD, of the
+    spatial shape (True = missing), read-only, or ``None``."""
     _key: tuple[Any, ...] = field(repr=False)
 
-    @property
-    def mask_map(self) -> NDArray[np.bool_] | None:
-        """The missing values of the data as a map of the masked block, of its shape (True =
-        missing), read-only, or ``None``."""
-        return None if self.mask_block is None else self.blocks[self.mask_block].mask
-
-    @property
-    def mask(self) -> NDArray[np.bool_] | None:
-        """The missing values of the data on the product grid, of the spatial shape (True =
-        missing): :attr:`mask_map` broadcast along the other blocks, a read-only view, or
-        ``None``."""
-        found = self.mask_map
-        if found is None or self.mask_block is None:
+    def mask_maps(self) -> MaskMapsTensorProd | None:
+        """The masks and the reweighting maps of the product grid per history (maths.md
+        M-MASK-TENSORPROD; ``estel.data._masks.MaskMapsTensorProd``), built on demand and kept
+        by the object returned, or ``None`` without missing values. NumPy: called when the plan
+        of the loop is built."""
+        if self.mask is None:
             return None
-        return grid_mask_tensor_prod(found, self.axes, self.mask_block, self.spatial_shape)
-
-    def invalid(self, block: int, history: tuple[int, ...], level: int) -> NDArray[np.bool_] | None:
-        """The invalid pixels of block ``block`` at its level ``level`` of a map convolved along
-        that block at the scales ``history`` (maths.md M-MASK, through the plan of the block),
-        or ``None`` for a block without a mask. ``history`` is ``()`` for the field (and for a
-        map filtered along other blocks only), ``(j,)`` after one convolution along the block
-        at scale j, ``(j2, j3)`` after two."""
-        if block != self.mask_block:
-            return None
-        return self.blocks[block].invalid(history, level)
+        rules = []
+        first = 0
+        for block in self.blocks:
+            n_axes = block.ndim
+            rules.append(
+                BlockMaskRulesCartesianTensorProd(
+                    axes=tuple(range(first, first + n_axes)),
+                    kernel=smoothing_kernel_cartesian(n_axes),
+                    footprint=(block.kernel_size,) * n_axes,
+                    threshold=block.nan_threshold,
+                    pbc=block.pbc,
+                )
+            )
+            first += n_axes
+        return MaskMapsTensorProd(self.mask, rules)
 
     @property
     def J(self) -> tuple[int, ...]:  # noqa: N802 (maths.md notation)
@@ -252,7 +252,7 @@ def build_wavelet_plan_tensor_prod(
                 spec.geometry,
                 shape,
                 spec.pbc,
-                data._mask_map if a == data._mask_block else None,
+                None,
                 n_scales,
                 n_orientations,
                 wavelet,
@@ -261,12 +261,12 @@ def build_wavelet_plan_tensor_prod(
             )
         )
     axes = tuple(spec.axes for spec in specs)
-    mask_block = data._mask_block
+    static = None if data.mask is None else StaticArray(data.mask, bool)
     return WaveletPlanTensorProd(
         blocks=tuple(plans),
         axes=axes,
-        mask_block=mask_block,
-        _key=(tuple(plans), axes, mask_block),
+        mask=None if static is None else static.array,
+        _key=(tuple(plans), axes, static),
     )
 
 
@@ -488,7 +488,9 @@ class WaveletOperatorTensorProd(WaveletOperator):
         out = self._data._conv(flat, filters[a]._conv_tables(level[a]), level[a], block=a)
         return xp.reshape(out, (lead[0], block_plan.L, *lead[1:], *spatial))
 
-    def lowpass(self, x: Any, level: Level, *, block: int) -> Any:
+    def lowpass(
+        self, x: Any, level: Level, *, block: int, maps: tuple[Any, Any] | None = None
+    ) -> Any:
         """The last step of the low-pass filter φ⁽ᵃ⁾ of block a = ``block`` (maths.md M-LP), from
         the multi-index ``level``, whose entry for block a is the level before
         ``lowpass_level`` of that block, to the level with d_a = ``lowpass_level``.
@@ -498,7 +500,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
         cascade of the smoothing kernels of J_a downsamplings, as in STL; computing it without
         the final downsampling (LF6, M-LP2) changes the plan, not the loop. ``x`` is
         ``(Nb, *O, *spatial)``, real or complex; the result has the spatial shape of the new
-        level. Pure."""
+        level. With missing values, ``maps`` are those of the step, as for :meth:`downsample`:
+        one more thresholded step of M-DOWN-MASK (maths.md M-MASK-TENSORPROD). Pure."""
         plan, filters = self._plan, self._arrays("lowpass")
         a = self._block(block, "lowpass")
         block_plan = plan.blocks[a]
@@ -520,21 +523,22 @@ class WaveletOperatorTensorProd(WaveletOperator):
                 f"lowpass: the realisation {block_plan.lowpass_realization!r} comes with LF6."
             )
         lead, spatial = self._split(x, level, "lowpass", minimum=1)
-        # The field's maps along the masked block: one more thresholded step (M-DOWN-MASK).
-        return self._step(x, lead, spatial, level, a, filters[a], ())
+        return self._step(x, lead, spatial, level, a, filters[a], maps)
 
-    def downsample(self, x: Any, level: Level, *, block: int, history: tuple[int, ...] = ()) -> Any:
+    def downsample(
+        self, x: Any, level: Level, *, block: int, maps: tuple[Any, Any] | None = None
+    ) -> Any:
         """One downsampling step of ``x`` along block a = ``block``, from the multi-index
         ``level`` to the level with d_a + 1 (maths.md M-DOWN along the axes of block a,
-        M-NOT-TENSORPROD; M-DOWN-MASK along the masked block); the other blocks keep their level.
+        M-NOT-TENSORPROD); the other blocks keep their level.
 
         ``x`` is ``(Nb, Nc, *O, *spatial)`` at ``level``, real or complex; the result has the
-        spatial shape of the new level. ``history`` holds the scales of the convolutions applied
-        to ``x`` along block a, and says which maps apply when that block holds the mask: ``()``
-        for the field, or a map not yet filtered along block a, ``(j,)`` for first-layer data
-        convolved at scale j along block a (M-DOWN-MASK, M-MASK); a block without a mask reads
-        no map. Calls the hook ``_downsample`` of the block, with the smoothing kernel of the
-        block and the maps of the step. Pure.
+        spatial shape of the new level. With missing values, ``maps`` holds the maps of the step
+        of M-DOWN-MASK for the history of ``x`` (maths.md M-MASK-TENSORPROD;
+        :meth:`WaveletPlanTensorProd.mask_maps`), backend arrays that broadcast over ``x`` and
+        over the result: its valid input samples, set to 0 elsewhere before the step, and the
+        reweighting of its output. Calls the hook ``_downsample`` of the block, with the
+        smoothing kernel of the block. Pure.
         """
         plan, filters = self._plan, self._arrays("downsample")
         a = self._block(block, "downsample")
@@ -549,9 +553,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
                 f"{last} (J_{a} = {block_plan.J}); the step to the level of its low-pass filter "
                 "is lowpass(..., block=a) (maths.md M-LP)."
             )
-        if a == plan.mask_block:
-            block_plan.check_downsample(level[a], history)
-        return self._step(x, lead, spatial, level, a, filters[a], history)
+        return self._step(x, lead, spatial, level, a, filters[a], maps)
 
     def _step(
         self,
@@ -561,24 +563,29 @@ class WaveletOperatorTensorProd(WaveletOperator):
         level: Level,
         a: int,
         filters: WaveletFilters,
-        history: tuple[int, ...],
+        maps: tuple[Any, Any] | None,
     ) -> Any:
         """One smoothing step of ``x``, ``(*lead, *spatial)`` at ``level``, with its downsampling
-        along block a: the hook ``_downsample`` of the block, with its smoothing kernel and the
-        maps of the step of a map with the ``history`` given (none for a block without a mask),
-        on the leading axes after the batch axis flattened. The maps of the masked block are
-        read by their key, so that a missing map fails instead of giving a plain step."""
+        along block a: the hook ``_downsample`` of the block, with its smoothing kernel, on the
+        leading axes after the batch axis flattened. With ``maps``, the step of M-DOWN-MASK: the
+        invalid inputs selected out (a NaN there is never read, OP-27), the output reweighted,
+        each map broadcast over ``x`` as it is, since a map of the product grid may differ from
+        one map of ``x`` to another (the arms of the second layer, maths.md M-MASK-TENSORPROD)."""
+        if (maps is None) != (self._plan.mask is None):
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback and "
+                f"the mask of the data. WaveletOperatorTensorProd, a step along block {a} at level "
+                f"{level}: pass the maps of the step (M-DOWN-MASK) exactly when the data have "
+                "missing values (maths.md M-MASK-TENSORPROD)."
+            )
         xp = _registry.backend_named(self._data.backend).xp
+        if maps is not None:
+            x = xp.where(maps[0], x, xp.zeros_like(x))
         flat = xp.reshape(x, (lead[0], -1, *spatial))
-        valid, reweight = None, None
-        if a == self._plan.mask_block:
-            if not history:
-                valid, reweight = filters.field_down[level[a]]
-            else:
-                valid, reweight = filters.modulus_down[(level[a], history[0])]
-        weights = DownsampleWeights(filters._down_tables(level[a]), valid, reweight)
+        weights = DownsampleWeights(filters._down_tables(level[a]))
         out = self._data._downsample(flat, weights, level[a], block=a)
-        return xp.reshape(out, (*lead, *tuple(out.shape[2:])))
+        out = xp.reshape(out, (*lead, *tuple(out.shape[2:])))
+        return out if maps is None else out * maps[1]
 
     def _arrays(self, function: str) -> tuple[WaveletFilters, ...]:
         if self._filters is None:
@@ -627,5 +634,5 @@ class WaveletOperatorTensorProd(WaveletOperator):
         return (
             f"WaveletOperatorTensorProd(J={list(plan.J)}, L={list(plan.L)}, blocks=[{names}], "
             f"spatial_shape={plan.spatial_shape}, pbc={list(self._data.pbc)}, "
-            f"mask_block={plan.mask_block})"
+            f"missing={0 if plan.mask is None else int(plan.mask.sum())})"
         )

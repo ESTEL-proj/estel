@@ -910,23 +910,19 @@ class STPlanTensorProd(STPlan):
 
     @property
     def mask(self) -> NDArray[np.bool_] | None:
-        """The missing values on the product grid, of the spatial shape (True = missing), a
-        read-only view, or ``None`` (LF8, the first case: a map of the 2D block, constant along
-        the 1D blocks)."""
+        """The missing values on the product grid, m⁽⁰⁾ of maths.md M-MASK-TENSORPROD, of the
+        spatial shape (True = missing), read-only, or ``None``."""
         return self.wavelets.mask
 
     def _check_data(self, data: Data, filters: STFilters) -> None:
         if not isinstance(filters, STFiltersTensorProd):
             raise TypeError(_OTHER_OPERATORS)
-        # The masks compared as maps of their block, never on the product grid; data of another
-        # geometry have no such map, and are refused below.
-        found, mine = getattr(data, "_mask_map", None), self.wavelets.mask_map
+        # The public mask of the data, of the spatial shape, against that of the plan.
+        found, mine = data.mask, self.mask
         if found is None or mine is None:
             same_mask = found is None and mine is None
         else:
-            same_mask = cast(Any, data)._mask_block == self.wavelets.mask_block and bool(
-                np.array_equal(found, mine)
-            )
+            same_mask = bool(np.array_equal(found, mine))
         # A DataTensorProd (isinstance), whose blocks L2 reads without importing its class
         # (reference, §2.4).
         if not (

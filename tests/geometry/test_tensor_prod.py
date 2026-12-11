@@ -446,9 +446,9 @@ def test_the_shape_is_checked() -> None:
 @pytest.mark.maths("M-DATA-TENSORPROD")
 def test_missing_values_are_a_map_of_the_product_grid() -> None:
     """NaN at the same pixels of the 2D block at every index of the 1D block are read as the
-    mask, a map of the spatial shape (LF8, its first case); the data hold it as the map of the
-    2D block, static metadata of the pytree, kept by ``with_array`` and by the pytree round
-    trip. The other forms of the mask and their errors are tested in
+    mask, a map of the spatial shape (LF8); the data hold it as static metadata of the pytree,
+    kept by ``with_array`` and by the pytree round trip. The other forms of the mask, masks that
+    vary along any block, and their errors are tested in
     ``tests/scattering/test_masks_tensor_prod.py``."""
     values = _valid_array()
     values[0, 0, :] = np.nan

@@ -1,33 +1,28 @@
 """Missing values in tensor products against the oracle of M-MASK-TENSORPROD
-(``docs/maths.md``; LF8, issue #357, pull request 3 of the run): the engine's first
-case, a mask on the one 2D block of a product, constant along its 1D blocks, compared with
+(``docs/maths.md``; LF8, issue #357): every mask of the entry, on the product grid, compared with
 ``estel._spec.tensor_prod``.
 
-- **Masks and maps.** Every mask the plan holds (the field at every level, the first layer, the
-  second layer, and the first-layer data brought down a level), as maps of the 2D block, equals
-  the oracle's map of the product grid (``spec_masks_tensor_prod``) broadcast along the other
-  blocks, exactly; the reweighting maps of every masked downsampling, the last step of the
-  low-pass filter included, equal those of the oracle's steps (``spec_mask_down_tensor_prod``) to
-  rounding.
+- **Masks and maps.** The mask of the field at every level, of the first layer at every scale
+  and of the second layer at every pair, as the plan builds them for the history of each map
+  (``WaveletPlanTensorProd.mask_maps``), equal the oracle's maps (``spec_masks_tensor_prod``)
+  exactly; and the maps of every downsampling step the loop takes (``LoopTensorProd.first_steps``,
+  ``second_steps``: the field and the first-layer data brought down along each block, the last
+  step of each low-pass filter, every arm of the second layer), the valid samples exactly and
+  the reweighting to rounding, equal those of the oracle's steps, composed in the order of the
+  entry (``spec_mask_down_tensor_prod``, ``spec_mask_conv_tensor_prod``).
 - **Windows.** The window of every mean (mean and var, S1 and S2, the centring of the scale with
-  the low-pass filter in every block, S3, S4), the outer product of the engine's per-block weights,
-  equals the oracle's 0/1 map exactly, and each denominator is its number of pixels.
+  the low-pass filter in every block, S3, S4), from the engine's 0/1 maps of the product grid,
+  equals the oracle's exactly, and each denominator is its number of pixels; a window with no
+  pixel is that of a mean the plan leaves out.
 - **Statistics.** Every family equals ``spec_apply_tensor_prod(..., mask=...)`` in float64.
+- **Means with no pixel** (M-MEAN, OP-3): the plan leaves out exactly the means whose oracle
+  window is empty, warns once naming them, and its vector equals the oracle's.
 
-The configurations reach what a kind mask would not (each test asserts that its case holds): a
-mask that survives to the coarsest level, so that the centring over the valid pixels matters; an
-open 2D block large enough that the two borders of an S4 differ; a hole on the edge of a periodic
-block, whose support wraps; a 2D fraction f with 0.33 < f ≤ 0.5 in a downsampling, invalid with the
-threshold of 2D data and valid with that of 1D data. Two cases have the 2D block after the 1D
-blocks: one with J = 3 on it, so that first-layer data are brought down two levels and the arms
-of the second layer are brought along it in several pieces, the low-pass filter on; one after
-two 1D blocks, the first with J = 2, so that a piece holds the arms of both blocks. One case has
-a batch of two maps. Every mask of these cases leaves a valid pixel to every window.
-
-- **Means with no pixel** (M-MEAN, OP-3; LF8, pull request 4 of the run). Two more cases, one
-  in each order of the blocks, leave some means of S1 and S2 (the centred scale among them), S3
-  and S4 without a valid pixel: the plan leaves out exactly the means whose oracle window is
-  empty, warns once naming them, and the statistics equal the oracle's, NaN at the same places.
+The configurations: a hole of the one 2D block, constant along the 1D blocks (``CASES``);
+general masks on 2D+1D data of 16 x 16 x 16 with J = (2, 2), the card's "Done when", periodic
+and not, separable and varying in time, a mask on the 1D block alone, and a mask for which the
+order of layer 2 matters (``GENERAL``); and masks that leave some means without a pixel
+(``EMPTY_CASES``). The last test checks that the configurations reach what a kind mask would not.
 
 Comparisons of two float64 computations use ``[rounding.float64]`` of ``tests/tolerances.toml``,
 atol relative to the largest expected value. A disagreement is a finding: change neither the
@@ -36,6 +31,7 @@ engine nor the oracle to make them agree (``src/estel/_spec/AGENTS.md``); report
 
 from __future__ import annotations
 
+import functools
 import warnings
 from collections.abc import Sequence
 from typing import Any, NamedTuple
@@ -48,7 +44,7 @@ from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, _config
 from estel._spec import tensor_prod as spec
 from estel.backend import _registry
 from estel.scattering._plan import STPlanTensorProd
-from estel.scattering._tensor_prod import lexicographic
+from estel.scattering._tensor_prod import arm_order, lexicographic
 from tests._tolerances import ROUNDING
 
 pytestmark = [
@@ -58,6 +54,7 @@ pytestmark = [
 GEOMETRIES = {2: Data2D, 1: Data1D}
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 Bool = NDArray[np.bool_]
+Steps = tuple[tuple[str, int], ...]
 
 
 @pytest.fixture(autouse=True)
@@ -88,8 +85,8 @@ def _close(actual: Any, expected: Any, what: str, scale: float | None = None) ->
 class Case(NamedTuple):
     """One configuration: the blocks (their numbers of axes, in order), the spatial shape, the
     ``pbc``, J and L of each block, ``lowpass``, the number of channels, ``standardize``,
-    ``norm``, the mask of the 2D block, whether ``mask`` is given as a list (else as an array
-    of the spatial shape), and the number of batch elements."""
+    ``norm``, the mask on the product grid, the entries of its list form (``mask`` is then given
+    as a list, else as the array of the spatial shape), and the number of batch elements."""
 
     blocks: tuple[int, ...]
     shape: tuple[int, ...]
@@ -100,25 +97,13 @@ class Case(NamedTuple):
     channels: int
     standardize: bool
     norm: str
-    hole: Bool
-    listed: bool
+    grid: Bool
+    entries: tuple[Bool | None, ...] | None = None
     batch: int = 1
 
     @property
-    def masked(self) -> int:
-        """The index of the 2D block."""
-        return self.blocks.index(2)
-
-    @property
-    def grid(self) -> Bool:
-        """The mask on the product grid: the hole of the 2D block, constant along the others."""
-        return _on_grid(self.hole, self.blocks, self.masked, self.shape)
-
-    @property
     def mask(self) -> Any:
-        if self.listed:
-            return [self.hole if a == self.masked else None for a in range(len(self.blocks))]
-        return self.grid.copy()
+        return list(self.entries) if self.entries is not None else self.grid.copy()
 
 
 def _on_grid(block_map: Bool, blocks: Sequence[int], a: int, shape: Sequence[int]) -> Bool:
@@ -127,6 +112,27 @@ def _on_grid(block_map: Bool, blocks: Sequence[int], a: int, shape: Sequence[int
     before, after = sum(blocks[:a]), sum(blocks[a + 1 :])
     shaped = np.reshape(block_map, (*(1,) * before, *block_map.shape, *(1,) * after))
     return np.broadcast_to(shaped, tuple(shape))
+
+
+def _case(*settings: Any, mask: Any, batch: int = 1) -> Case:
+    """A :class:`Case` of the settings of the fields before the mask, with ``mask`` the array
+    of the spatial shape or the list form (one entry per block, their union)."""
+    blocks, shape = settings[0], settings[1]
+    if isinstance(mask, list):
+        maps = [_on_grid(m, blocks, a, shape) for a, m in enumerate(mask) if m is not None]
+        grid = np.logical_or.reduce(maps).copy()
+        return Case._make((*settings, grid, tuple(mask), batch))
+    return Case._make((*settings, np.asarray(mask, dtype=bool), None, batch))
+
+
+def _hole_case(*settings: Any, hole: Bool, listed: bool, batch: int = 1) -> Case:
+    """A case with ``hole`` on the one 2D block, constant along the others, as a list or as the
+    array of the spatial shape."""
+    blocks, shape = settings[0], settings[1]
+    m = blocks.index(2)
+    if listed:
+        return _case(*settings, mask=[hole if a == m else None for a in range(len(blocks))])
+    return _case(*settings, mask=_on_grid(hole, blocks, m, shape).copy(), batch=batch)
 
 
 def _edge_hole_16() -> Bool:
@@ -151,8 +157,8 @@ def _corner_hole_32() -> Bool:
 def _middle_hole_32() -> Bool:
     """A 3 x 2 hole inside a 32 x 32 periodic block, for J = 3 on that block: it reaches the
     level 1 (16 x 16), so that the first-layer data of scale 0 are brought down two levels and
-    the arms of the second layer along the 2D block are brought piece by piece, several pieces
-    per chain; it is gone at level 2 (8 x 8), where one invalid pixel would cover the level once
+    the arms of the second layer along the 2D block are brought several levels, several arms per
+    stack; it is gone at level 2 (8 x 8), where one invalid pixel would cover the level once
     dilated twice and leave S3 and S4 without a valid pixel."""
     hole = np.zeros((32, 32), dtype=bool)
     hole[10:13, 20:22] = True
@@ -169,49 +175,133 @@ def _frame_16() -> Bool:
     return hole
 
 
+def _disc_in_time(radius: int) -> Bool:
+    """A disc of 16 x 16 moving one sample per time step, over 16 time steps: a mask that
+    varies along the 1D block and along the 2D block, a storm in space and time."""
+    rows, columns = np.mgrid[:16, :16]
+    found: Bool = np.stack(
+        [(rows - 8) ** 2 + (columns - 2 - k) ** 2 <= radius**2 for k in range(16)], axis=-1
+    )
+    return found
+
+
+def _corner_in_time() -> Bool:
+    """A 2 x 2 hole at the corner of a 16 x 16 open block, moving along one edge over the 16
+    time steps, with a period of 4: on open blocks a larger mask that varies in time leaves no S3
+    with a valid pixel at this size (the border crops of both blocks grow with depth)."""
+    mask = np.zeros((16, 16, 16), dtype=bool)
+    for k in range(16):
+        mask[0:2, k % 4 : k % 4 + 2, k] = True
+    return mask
+
+
+def _land_16() -> Bool:
+    hole = np.zeros((16, 16), dtype=bool)
+    hole[3:6, 4:7] = True
+    return hole
+
+
+def _two_pixels() -> Bool:
+    """Two missing samples of 16 x 16 x 16, at (8, 2, 2) and (8, 7, 5): a mask with which the
+    order of layer 2 matters (M-MASK-TENSORPROD, "Order"). The convolution along the 2D block
+    and the downsampling along the 1D block do not commute: brought down along both blocks
+    before their convolutions, the arms would have other masks (found by the second independent
+    review of #378)."""
+    mask = np.zeros((16, 16, 16), dtype=bool)
+    mask[8, 2, 2] = mask[8, 7, 5] = True
+    return mask
+
+
+def _time_step(t: int, at: int) -> Bool:
+    found: Bool = np.arange(t) == at
+    return found
+
+
 EMPTY_CASES = {
-    "2d-1d, means with no pixel, list": Case(
-        (2, 1), (16, 16, 4), (True, True), (3, 1), (2, 2), "ST", 1, True, "self", _frame_16(),
-        True,
+    "2d-1d, means with no pixel, list": _hole_case(
+        (2, 1), (16, 16, 4), (True, True), (3, 1), (2, 2), "ST", 1, True, "self",
+        hole=_frame_16(), listed=True,
     ),
-    "1d-2d, means with no pixel, array": Case(
-        (1, 2), (4, 16, 16), (True, True), (1, 3), (2, 2), "ST", 1, True, "self", _frame_16(),
-        False,
+    "1d-2d, means with no pixel, array": _hole_case(
+        (1, 2), (4, 16, 16), (True, True), (1, 3), (2, 2), "ST", 1, True, "self",
+        hole=_frame_16(), listed=False,
+    ),
+    "2d-1d periodic, a disc moving in time, means with no pixel": _case(
+        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
+        mask=_disc_in_time(3),
     ),
 }  # fmt: skip
-"""Configurations whose plan leaves out the means with no valid pixel (M-MEAN, OP-3), in both
-orders of the blocks, with the standardisation and ``norm="self"``."""
+"""Configurations whose plan leaves out the means with no valid pixel (M-MEAN, OP-3): in both
+orders of the blocks, with the standardisation and ``norm="self"``, and under a mask that varies
+along every block."""
 
 CASES = {
-    "2d-1d periodic, hole on the edge, list": Case(
+    "2d-1d periodic, hole on the edge, list": _hole_case(
         (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
-        _edge_hole_16(), True,
+        hole=_edge_hole_16(), listed=True,
     ),
-    "2d-1d periodic, hole on the edge, array, two maps": Case(
+    "2d-1d periodic, hole on the edge, array, two maps": _hole_case(
         (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
-        _edge_hole_16(), False, 2,
+        hole=_edge_hole_16(), listed=False, batch=2,
     ),
-    "2d-1d open, two channels, standardised": Case(
+    "2d-1d open, two channels, standardised": _hole_case(
         (2, 1), (32, 32, 8), (False, False), (2, 2), (2, 2), "ST", 2, True, "self",
-        _corner_hole_32(), False,
+        hole=_corner_hole_32(), listed=False,
     ),
-    "1d-2d, no low-pass filter, standardised": Case(
+    "1d-2d, no low-pass filter, standardised": _hole_case(
         (1, 2), (8, 16, 16), (False, True), (2, 2), (2, 4), None, 1, True, "none",
-        _edge_hole_16(), True,
+        hole=_edge_hole_16(), listed=True,
     ),
-    "2d-1d-1d, standardised": Case(
+    "2d-1d-1d, standardised": _hole_case(
         (2, 1, 1), (16, 16, 4, 4), (True, False, True), (2, 1, 1), (2, 2, 2), "ST", 1, True,
-        "none", _edge_hole_16(), True,
+        "none", hole=_edge_hole_16(), listed=True,
     ),
-    "1d-2d, J = 3 on the 2D block": Case(
+    "1d-2d, J = 3 on the 2D block": _hole_case(
         (1, 2), (8, 32, 32), (True, True), (2, 3), (2, 2), "ST", 1, False, "none",
-        _middle_hole_32(), True,
+        hole=_middle_hole_32(), listed=True,
     ),
-    "1d-1d-2d, two blocks before the 2D block": Case(
+    "1d-1d-2d, two blocks before the 2D block": _hole_case(
         (1, 1, 2), (4, 4, 16, 16), (True, False, True), (2, 1, 2), (2, 2, 2), None, 1, False,
-        "none", _edge_hole_16(), False,
+        "none", hole=_edge_hole_16(), listed=False,
     ),
 }  # fmt: skip
+"""A hole of the one 2D block, constant along the 1D blocks."""
+
+GENERAL = {
+    "2d-1d periodic, separable, list": _case(
+        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
+        mask=[_land_16(), _time_step(16, 5)],
+    ),
+    "2d-1d open, separable, list, standardised": _case(
+        (2, 1), (16, 16, 16), (False, False), (2, 2), (4, 2), "ST", 1, True, "self",
+        mask=[_corner_hole_32()[16:, 16:], _time_step(16, 0)],
+    ),
+    "2d-1d open, varying in time, array": _case(
+        (2, 1), (16, 16, 16), (False, False), (2, 2), (4, 2), "ST", 1, False, "none",
+        mask=_corner_in_time(),
+    ),
+    "2d-1d, on the 1D block alone, list": _case(
+        (2, 1), (16, 16, 16), (True, False), (2, 2), (4, 2), "ST", 1, False, "none",
+        mask=[None, _time_step(16, 9)],
+    ),
+    "1d-2d, varying along both, two channels": _case(
+        (1, 2), (16, 16, 16), (True, True), (2, 2), (2, 4), "ST", 2, True, "none",
+        mask=np.moveaxis(_disc_in_time(2), -1, 0).copy(),
+    ),
+    "2d-1d periodic, two pixels, the order of layer 2": _case(
+        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
+        mask=_two_pixels(),
+    ),
+}  # fmt: skip
+"""General masks (the card's "Done when"): on 2D+1D data of 16 x 16 x 16 with J = (2, 2),
+periodic and not, separable and varying in time, on the 1D block alone, with the 2D block
+second, where the mask varies along both blocks, and with two pixels for which the order of the
+steps of layer 2 changes the masks."""
+
+WITH_STEPS: dict[str, Case] = {**CASES, **GENERAL}
+"""The cases of the test of the masks and maps: every mean of these has a valid pixel."""
+
+ALL: dict[str, Case] = {**CASES, **GENERAL, **EMPTY_CASES}
 
 
 def _field(case: Case, seed: int = 0) -> NDArray[np.float64]:
@@ -262,193 +352,169 @@ def _plan(operator: STOperatorTensorProd) -> STPlanTensorProd:
 # ---------------------------------------------------------------------- masks and maps
 
 
-@pytest.mark.parametrize("name", list(CASES))
+def _down(a: int, n: int) -> Steps:
+    return (("down", a),) * n
+
+
+def _layer1(j: tuple[int, ...], J: Sequence[int]) -> Steps:  # noqa: N803
+    """The steps of W_j x, maths.md M-MASK-TENSORPROD, "Layer 1": along each block in order, j_a
+    downsamplings (the level of scale j_a is j_a in 1.0.0), then its convolution, but at the
+    low-pass scale j_a = J_a."""
+    steps: Steps = ()
+    for a, j_a in enumerate(j):
+        convolved: Steps = (("conv", a),) if j_a < J[a] else ()
+        steps = steps + _down(a, j_a) + convolved
+    return steps
+
+
+def _layer2(j2: tuple[int, ...], j3: Sequence[int], J: Sequence[int]) -> Steps:  # noqa: N803
+    """The steps of the arm j2 filtered at the scales ``j3`` of the first ``len(j3)`` blocks
+    ("Layer 2"): after those of j2, along each of these blocks, j3_a - j2_a downsamplings, then
+    its convolution."""
+    return _layer1(j2, J) + tuple(
+        step for a, j3_a in enumerate(j3) for step in (*_down(a, j3_a - j2[a]), ("conv", a))
+    )
+
+
+def _oracle_steps(case: Case) -> Any:
+    """The oracle's mask of a map with given steps, each step of M-MASK-TENSORPROD in turn, from
+    m⁽⁰⁾ (``spec_mask_down_tensor_prod``, ``spec_mask_conv_tensor_prod``)."""
+
+    @functools.cache
+    def mask(steps: Steps) -> Bool:
+        if not steps:
+            return case.grid.copy()
+        kind, a = steps[-1]
+        before = mask(steps[:-1])
+        if kind == "down":
+            return spec.spec_mask_down_tensor_prod(before, case.blocks, a, case.pbc)[0]
+        return spec.spec_mask_conv_tensor_prod(before, case.blocks, a, case.pbc)
+
+    return mask
+
+
+@pytest.mark.parametrize("name", list(WITH_STEPS))
 def test_the_masks_and_maps_equal_the_oracle(name: str) -> None:
-    """Every mask the engine holds, a map of the 2D block, equals the oracle's map of the product
-    grid broadcast along the other blocks, exactly: the field at every level of a scale (the
-    level of the low-pass filter included), the first layer at every scale, the second layer at
-    every pair; the first-layer data brought down a level and the reweighting map of every
-    downsampling of the 2D block (field, first-layer data, last step of the low-pass filter),
-    from the oracle's steps, the maps to rounding. The other blocks hold no map."""
-    case = CASES[name]
+    """Every mask of the plan equals the oracle's, exactly: the field at every level of a scale
+    (the level of the low-pass filter included), the first layer at every scale, the second
+    layer at every pair. The maps of every downsampling step of the loop equal those of the
+    oracle's step from the same mask, composed in the order of the entry: the valid samples
+    exactly, the reweighting 1/(1 - f), 0 on the invalid outputs, to rounding; for the second
+    layer, the map of each arm of the stack, in the order of the stack."""
+    case = WITH_STEPS[name]
     operator, _ = _operator(case)
-    wavelets = _plan(operator).wavelets
-    oracle = _oracle_masks(case)
-    m = case.masked
-    block = wavelets.blocks[m]
-    J_m = case.J[m]  # noqa: N806
-
-    def on_grid(block_map: Any, like: Bool) -> Bool:
-        return _on_grid(np.asarray(block_map, dtype=bool), case.blocks, m, like.shape)
-
-    for b in range(len(case.blocks)):
-        if b != m:
-            assert wavelets.invalid(b, (), 0) is None
+    plan = _plan(operator)
+    masks = plan.wavelets.mask_maps()
+    assert masks is not None
+    oracle, mask = _oracle_masks(case), _oracle_steps(case)
+    J = case.J  # noqa: N806
     for d, expected in oracle["field"].items():
-        np.testing.assert_array_equal(
-            on_grid(wavelets.invalid(m, (), d[m]), expected), expected, f"field {d}"
-        )
+        steps = tuple(s for a, d_a in enumerate(d) for s in _down(a, d_a))
+        np.testing.assert_array_equal(masks.invalid(steps), expected, f"field {d}")
     for j, expected in oracle["layer1"].items():
-        found = (
-            wavelets.invalid(m, (j[m],), block.scale_levels[j[m]])
-            if j[m] < J_m
-            else wavelets.invalid(m, (), block.lowpass_level)
-        )
-        np.testing.assert_array_equal(on_grid(found, expected), expected, f"layer 1 {j}")
+        np.testing.assert_array_equal(masks.invalid(_layer1(j, J)), expected, f"layer 1 {j}")
     for (j2, j3), expected in oracle["layer2"].items():
-        found = wavelets.invalid(m, (j2[m], j3[m]), block.scale_levels[j3[m]])
-        np.testing.assert_array_equal(on_grid(found, expected), expected, f"layer 2 {j2, j3}")
+        found = masks.invalid(_layer2(j2, j3, J))
+        np.testing.assert_array_equal(found, expected, f"layer 2 {j2, j3}")
 
-    def step(previous: Bool) -> tuple[Bool, NDArray[np.float64]]:
-        down, fraction = spec.spec_mask_down_tensor_prod(previous, case.blocks, m, case.pbc)
+    def check(found: Any, steps: Steps, a: int, what: str) -> None:
+        down, fraction = spec.spec_mask_down_tensor_prod(mask(steps), case.blocks, a, case.pbc)
         with np.errstate(divide="ignore"):
-            return down, np.where(down, 0.0, 1.0 / (1.0 - fraction))
+            reweight = np.where(down, 0.0, 1.0 / (1.0 - fraction))
+        np.testing.assert_array_equal(found[0], ~mask(steps), what)
+        _close(found[1], reweight, what, scale=1.0)
 
-    def at(scale_m: int) -> tuple[int, ...]:
-        return tuple(scale_m if a == m else 0 for a in range(len(case.blocks)))
-
-    def check(found: Any, previous: Bool, what: str) -> None:
-        assert found is not None, what
-        valid, reweight = found
-        _, expected = step(previous)
-        np.testing.assert_array_equal(on_grid(valid, previous), ~previous, what)
-        _close(_on_grid(np.asarray(reweight), case.blocks, m, expected.shape), expected, what)
-
-    for d in range(J_m - 1):
-        check(block.downsample_maps(d), oracle["field"][at(d)], f"field step {d}")
-    if block.has_lowpass:
-        check(block.lowpass_maps(), oracle["field"][at(J_m - 1)], "last low-pass step")
-    for j in range(J_m):
-        previous = oracle["layer1"][at(j)]
-        for d in range(j, J_m - 1):
-            check(block.downsample_maps(d, (j,)), previous, f"first layer {j} step {d}")
-            previous = step(previous)[0]
-            np.testing.assert_array_equal(
-                on_grid(wavelets.invalid(m, (j,), d + 1), previous), previous, f"{j} at {d + 1}"
-            )
+    loop = plan.loop
+    assert loop.first_steps
+    assert loop.second_steps
+    for (prefix, d), maps in loop.first_steps.items():
+        a = len(prefix)
+        check(maps, _layer1(prefix, J) + _down(a, d), a, f"first layer {prefix}, step {d}")
+    for (prefix, tail, d), (valid, reweight) in loop.second_steps.items():
+        a = len(prefix)
+        arms = [(*h, k, *tail) for k in range(J[a]) if k <= d for h in arm_order(prefix)]
+        assert valid.shape[0] == len(arms)
+        for i, j2 in enumerate(arms):
+            steps = _layer2(j2, prefix, J) + _down(a, d - j2[a])
+            check((valid[i], reweight[i]), steps, a, f"arm {j2} at {prefix, tail}, step {d}")
 
 
 # ---------------------------------------------------------------------- windows
 
 
-def _outer(per_block: Sequence[NDArray[Any]], blocks: Sequence[int]) -> NDArray[np.float64]:
-    """The map of the product grid whose value is the product of the per-block maps."""
-    found: NDArray[np.float64] = np.ones(())
-    for a, w in enumerate(per_block):
-        found = found[..., *(None,) * blocks[a]] * np.asarray(w, dtype=np.float64)
-    return found
-
-
-@pytest.mark.parametrize("name", list(CASES))
+@pytest.mark.parametrize("name", list(ALL))
 def test_the_windows_equal_the_oracle(name: str) -> None:
-    """The window of every mean, the outer product of the engine's 0/1 weights per block (border
-    crop, and the valid pixels along the 2D block), equals the oracle's window exactly, by the
-    table of M-MASK-TENSORPROD ("Windows"): mean and var over m⁽⁰⁾; S1 and S2 over m₁(j) with the
-    border of j; the centring of the scale with the low-pass filter in every block over m⁽ᴶ⁾;
-    S3 over m₂(j₂, j₃) or m₁(j₃) and S4 over m₂(j₁, j₃) or m₂(j₂, j₃), with the larger border
-    per block. Each factor of the Gram windows equals its own window too: the band map over
-    the window of S1 at j₃, each arm over its layer-2 mask with its border. Each denominator is
-    the number of pixels of its window; no window is empty."""
-    case = CASES[name]
+    """The window of every mean, from the engine's 0/1 maps of the product grid, equals the
+    oracle's exactly, by the table of M-MASK-TENSORPROD ("Windows"): mean and var over m⁽⁰⁾; S1 and
+    S2 over m₁(j) with the border of j; the centring of the scale with the low-pass filter in
+    every block over m⁽ᴶ⁾; S3 over m₂(j₂, j₃) or m₁(j₃) and S4 over m₂(j₁, j₃) or m₂(j₂, j₃), with
+    the larger border per block, as products of the windows of the arms and of the band map.
+    Each factor equals its own window too: the band map over the window of S1 at j₃, each arm over
+    its layer-2 mask with its border. Each denominator is the number of pixels of its window; a
+    window with no pixel is that of a mean the plan leaves out (OP-3)."""
+    case = ALL[name]
     operator, _ = _operator(case)
     plan = _plan(operator)
-    loop, wavelets = plan.loop, plan.wavelets
+    loop = plan.loop
     oracle = _oracle_masks(case)
     windows = oracle["windows"]
-    blocks, m = case.blocks, case.masked
-
-    def ones(a: int, level: int) -> NDArray[np.float64]:
-        return np.ones(wavelets.blocks[a].level_shapes[level])
 
     assert loop.moments_weights is not None
-    mean = _outer(
-        [loop.moments_weights if a == m else ones(a, 0) for a in range(len(blocks))], blocks
-    )
-    np.testing.assert_array_equal(mean, windows["mean"])
+    np.testing.assert_array_equal(loop.moments_weights, windows["mean"])
     assert loop.moments_denominator == windows["mean"].sum()
 
     first = {f.scale: f for f in loop.first_layer}
-    assert set(first) == set(windows["S1"])
     for j, expected in windows["S1"].items():
+        if not expected.any():
+            assert j in plan.empty_scales, f"S1 {j}"
+            assert j not in first, f"S1 {j}"
+            continue
         scale = first[j]
-        assert scale.block_weights is not None
-        found = _outer(
-            [
-                ones(a, scale.level[a]) if w is None else w
-                for a, w in enumerate(scale.block_weights)
-            ],
-            blocks,
-        )
-        np.testing.assert_array_equal(found, expected, f"S1 {j}")
-        assert expected.any(), f"S1 {j}: an empty window"
+        assert scale.weights is not None
+        np.testing.assert_array_equal(scale.weights, expected, f"S1 {j}")
         assert scale.denominator == expected.sum(), f"S1 {j}"
         if scale.centred:
-            np.testing.assert_array_equal(found, windows["centre"], "centre")
-    assert ("centre" in windows) == any(f.centred for f in loop.first_layer)
+            np.testing.assert_array_equal(scale.weights, windows["centre"], "centre")
 
-    s3_keys, s4_keys = set(), set()
     for second in loop.second_layer:
         j3 = second.j3
+        assert second.arm_windows is not None
+        assert second.band_window is not None
         position = {j2: i for i, j2 in enumerate(second.arms)}
         heads = lexicographic(tuple(j + 1 for j in j3))
-
-        def arm(a: int, j2: tuple[int, ...], second: Any = second, position: Any = position) -> Any:
-            crops = second.arm_crops[a]
-            return ones(a, second.level[a]) if crops is None else crops[position[j2]]
-
-        def band(a: int, second: Any = second) -> Any:
-            crop = second.band_crops[a]
-            return ones(a, second.level[a]) if crop is None else crop
-
-        # Each factor of the Gram windows on its own: the band map W_{j3} x over the window of
-        # S1 at j3, m₁(j₃) with the border of j₃; each arm over m₂(j₂, j₃) with its own border.
-        # For these masks m₁(j₃) lies inside m₂(j₂, j₃), so the windows of S3 alone would not see
-        # a band without its mask.
-        band_window = _outer([band(a) for a in range(len(blocks))], blocks)
-        np.testing.assert_array_equal(band_window, windows["S1"][j3], f"band of {j3}")
+        arm = {j2: second.arm_windows[position[j2]] for j2 in heads}
+        np.testing.assert_array_equal(second.band_window, windows["S1"][j3], f"band of {j3}")
         for j2 in heads:
-            arm_window = spec.spec_window_tensor_prod(
-                oracle["layer2"][j2, j3],
-                blocks,
-                spec.spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, case.pbc),
-            )
-            found = _outer([arm(a, j2) for a in range(len(blocks))], blocks)
-            np.testing.assert_array_equal(found, arm_window, f"arm {j2} of {j3}")
-        for i, j2 in enumerate(heads):
-            s3_keys.add((j2, j3))
-            found = _outer([arm(a, j2) * band(a) for a in range(len(blocks))], blocks)
-            expected = windows["S3"][j2, j3]
+            borders = spec.spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, case.pbc)
+            expected = spec.spec_window_tensor_prod(oracle["layer2"][j2, j3], case.blocks, borders)
+            np.testing.assert_array_equal(arm[j2], expected, f"arm {j2} of {j3}")
+        s3 = [windows["S3"][j2, j3] for j2 in heads]
+        for j2, expected in zip(heads, s3, strict=True):
+            found = arm[j2] * second.band_window
             np.testing.assert_array_equal(found, expected, f"S3 {j2, j3}")
-            assert expected.any(), f"S3 {j2, j3}: an empty window"
-            assert second.s3_denominators[i] == expected.sum(), f"S3 {j2, j3}"
-        triples = [
-            (j1, j2)
-            for j1 in heads
-            for j2 in heads
-            if all(x <= y for x, y in zip(j1, j2, strict=True))
-        ]
-        for i, (j1, j2) in enumerate(triples):
-            s4_keys.add((j1, j2, j3))
-            found = _outer([arm(a, j1) * arm(a, j2) for a in range(len(blocks))], blocks)
-            expected = windows["S4"][j1, j2, j3]
-            np.testing.assert_array_equal(found, expected, f"S4 {j1, j2, j3}")
-            assert expected.any(), f"S4 {j1, j2, j3}: an empty window"
-            assert second.s4_denominators[i] == expected.sum(), f"S4 {j1, j2, j3}"
-    assert s3_keys == set(windows["S3"])
-    assert s4_keys == set(windows["S4"])
+            assert (j2, j3) in plan.empty_s3_pairs or expected.any(), f"S3 {j2, j3}"
+        pairs = [(j1, j2) for j1 in heads for j2 in heads if all(np.less_equal(j1, j2))]
+        s4 = [windows["S4"][j1, j2, j3] for j1, j2 in pairs]
+        for (j1, j2), expected in zip(pairs, s4, strict=True):
+            np.testing.assert_array_equal(arm[j1] * arm[j2], expected, f"S4 {j1, j2, j3}")
+        # The denominators of the chunks, in the order of the buffer: per channel pair, the
+        # windows with a pixel.
+        for found, kept in ((second.s3_denominators, s3), (second.s4_denominators, s4)):
+            sums = [float(w.sum()) for w in kept if w.any()]
+            np.testing.assert_array_equal(found, np.tile(sums, len(found) // max(len(sums), 1)))
 
 
 # ---------------------------------------------------------------------- statistics
 
 
-@pytest.mark.parametrize("name", [*CASES, *EMPTY_CASES])
+@pytest.mark.parametrize("name", list(ALL))
 def test_the_statistics_equal_the_oracle(name: str) -> None:
     """Every family, ``mean``, ``var`` and S1 to S4 in STL's full grids, equals
     ``spec_apply_tensor_prod(..., mask=...)`` in float64, with the same ``lowpass``,
     ``standardize``, cross terms and ``norm``; with ``standardize``, the moments it removes
     too. The missing samples hold NaN in both inputs. Where a mean has no valid pixel, both are
     NaN (M-MEAN, OP-3), and its normalisation too."""
-    case = {**CASES, **EMPTY_CASES}[name]
+    case = ALL[name]
     operator, data = _operator(case)
     stats = operator.apply(data, norm=case.norm)
     cross = np.ones((case.channels, case.channels), dtype=bool)
@@ -481,11 +547,10 @@ def test_the_statistics_equal_the_oracle(name: str) -> None:
 @pytest.mark.parametrize("name", list(EMPTY_CASES))
 def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     """The means the plan leaves out are exactly those whose oracle window has no pixel (M-MEAN,
-    OP-3; M-MASK-TENSORPROD, "Empty windows"): the scales of S1 and S2, among them the centred
-    scale with the low-pass filter in every block, the pairs of S3 and the triples of S4, while
-    each family keeps some. The operator warns once, naming each of them, and its vector, which
-    leaves them out, is finite and equals the oracle's flattened vector (M-FLAT); the full grids,
-    NaN there, are compared with the oracle by ``test_the_statistics_equal_the_oracle``."""
+    OP-3; M-MASK-TENSORPROD, "Empty windows"): the scales of S1 and S2, the pairs of S3 and the
+    triples of S4. The operator warns once, naming each of them, and its vector, which leaves
+    them out, is finite and equals the oracle's flattened vector (M-FLAT); the full grids, NaN
+    there, are compared with the oracle by ``test_the_statistics_equal_the_oracle``."""
     case = EMPTY_CASES[name]
     operator, data, caught = _built(case)
     plan = _plan(operator)
@@ -497,9 +562,6 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     assert set(plan.empty_scales) == empty["S1"]
     assert set(plan.empty_s3_pairs) == empty["S3"]
     assert set(plan.empty_s4_triples) == empty["S4"]
-    centred = tuple(case.J)
-    assert centred in empty["S1"]
-    assert all(0 < len(empty[f]) < len(windows[f]) for f in ("S1", "S3", "S4"))
     found = [message for message in caught if "have no pixel left" in message]
     labels = [
         *(f"S1 and S2 (j={j})" for j in plan.empty_scales),
@@ -530,30 +592,79 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
 # ---------------------------------------------------------------------- what the cases reach
 
 
+def _order_matters(case: Case, oracle: dict[str, Any]) -> bool:
+    """Whether some layer-2 mask of ``case`` changes when, after m₁(j2), every downsampling of
+    the arm is taken before the convolutions, block after block, instead of the order of the
+    entry (each block's downsamplings, then its convolution): read from the oracle's steps."""
+    for (j2, j3), expected in oracle["layer2"].items():
+        nu = oracle["layer1"][j2]
+        for a in range(len(case.blocks)):
+            for _ in range(j3[a] - j2[a]):
+                nu = spec.spec_mask_down_tensor_prod(nu, case.blocks, a, case.pbc)[0]
+        for a in range(len(case.blocks)):
+            nu = spec.spec_mask_conv_tensor_prod(nu, case.blocks, a, case.pbc)
+        if not np.array_equal(nu, expected):
+            return True
+    return False
+
+
+def _varies(case: Case, a: int) -> bool:
+    """Whether the mask of ``case`` varies along block ``a``."""
+    first = sum(case.blocks[:a])
+    axes = tuple(range(first, first + case.blocks[a]))
+    return bool((case.grid.any(axis=axes) != case.grid.all(axis=axes)).any())
+
+
 def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
     """A guard of the configurations, which reads the oracle only and nothing of ESTEL. It checks
     that the cases above reach, each in at least one case: a mask with the low-pass filter in
     every block whose field at the coarsest level, m⁽ᴶ⁾, has an invalid pixel; an open 2D block
     where the borders β of the two pairs (j₁, j₃) and (j₂, j₃) of some S4 differ along that
     block, the oracle's window of that S4 holding a pixel; a periodic 2D block whose hole has a
-    sample on its first and on its last row; and a first downsampling of the 2D block with a
-    fraction f, 0.33 < f ≤ 0.5, at some pixel."""
-    reached: dict[str, list[str]] = {"survives": [], "borders": [], "edge": [], "fraction": []}
-    for name, case in CASES.items():
-        m = case.masked
+    sample on its first and on its last row; a first downsampling of the 2D block with a
+    fraction f, 0.33 < f ≤ 0.5, at some pixel; a mask that varies along a 1D block and along the
+    2D block, periodic and open; a mask that varies along a 1D block only; a mask that varies
+    along the second block, not along the first; means with no pixel, the centred scale among
+    them, with every family keeping some; and a layer-2 mask that the order of the steps of the
+    entry decides (M-MASK-TENSORPROD, "Order": Δ_a and T_b do not commute)."""
+    reached: dict[str, list[str]] = {
+        key: []
+        for key in (
+            "survives", "borders", "edge", "fraction", "varies periodic", "varies open",
+            "1D only", "second block", "empty", "order",
+        )
+    }  # fmt: skip
+    for name, case in ALL.items():
+        m = case.blocks.index(2)
+        first = sum(case.blocks[:m])
+        others = tuple(i for i in range(case.grid.ndim) if not first <= i < first + 2)
+        hole = np.asarray(case.grid.any(axis=others))  # the 2D samples missing somewhere
         oracle = _oracle_masks(case)
+        windows = oracle["windows"]
         if all(oracle["lowpass"]) and oracle["field"][tuple(case.J)].any():
             reached["survives"].append(name)
-        for j1, j2, j3 in oracle["windows"]["S4"]:
-            first = spec.spec_border_tensor_prod(list(zip(j1, j3, strict=True)), j3, case.pbc)
-            second = spec.spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, case.pbc)
-            window = oracle["windows"]["S4"][j1, j2, j3]
-            if not case.pbc[m] and first[m] != second[m] and window.any():
+        for j1, j2, j3 in windows["S4"]:
+            one = spec.spec_border_tensor_prod(list(zip(j1, j3, strict=True)), j3, case.pbc)
+            two = spec.spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, case.pbc)
+            if not case.pbc[m] and one[m] != two[m] and windows["S4"][j1, j2, j3].any():
                 reached["borders"].append(name)
                 break
-        if case.pbc[m] and case.hole[0].any() and case.hole[-1].any():
+        if case.pbc[m] and hole[0].any() and hole[-1].any():
             reached["edge"].append(name)
         _, fraction = spec.spec_mask_down_tensor_prod(case.grid.copy(), case.blocks, m, case.pbc)
         if ((fraction > 0.33) & (fraction <= 0.5)).any():
             reached["fraction"].append(name)
+        varying = [_varies(case, a) for a in range(len(case.blocks))]
+        if all(varying):
+            reached["varies periodic" if all(case.pbc) else "varies open"].append(name)
+        if not varying[m] and any(varying):
+            reached["1D only"].append(name)
+        if not varying[0] and any(varying[1:]):
+            reached["second block"].append(name)
+        empty = {f: [w for w in windows[f].values() if not w.any()] for f in ("S1", "S3", "S4")}
+        centred = "centre" in windows and not windows["centre"].any()
+        if centred and all(0 < len(empty[f]) < len(windows[f]) for f in empty):
+            reached["empty"].append(name)
+        if _order_matters(case, oracle):
+            reached["order"].append(name)
     assert all(reached.values()), reached
