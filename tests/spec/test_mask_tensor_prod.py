@@ -215,15 +215,18 @@ def test_hand_case_a_tie_is_valid(pbc: bool) -> None:
 # (0, 1), periodic, two orientations, block 1 the axis 2, not periodic, two orientations. Nothing
 # but the values of the kernels comes from the oracle. Each step reads, for every output n at
 # once, the samples the definition names (``_gather``, through the table ``_sources`` of the
-# padding rule), and sums them with the kernel: the formula of each output, without a Python loop
-# over the pixels, so that check B fits the budget of the fast tier (issue #368).
+# padding rule), and sums them with the kernel: the formula of each output. Every size is even, so
+# a downsampling has N/2 outputs along each axis of its block.
 
 B_BLOCKS = (2, 1)
 B_AXES = ((0, 1), (2,))
 B_SHAPE = (16, 16, 16)
 B_J = (2, 2)
-# Two orientations in the 2D block, to keep the check under its budget (issue #368): what check B
-# is chosen for (the masks, their order, the reweighting, the windows) does not depend on L.
+# Two orientations in the 2D block, for a margin under the budget of the fast tier when it runs on
+# several workers (issue #368): with L = 4 the second-layer test takes 0.12 to 0.14 s of CPU alone,
+# with L = 2 about 0.07 s, most of it the oracle's own call. What check B is chosen for (the masks,
+# their order, the reweighting, the windows) does not depend on L, and a mix-up of the orientation
+# axes of the two blocks still changes the values compared.
 B_L = (2, 2)
 B_PBC = (True, False)
 SMOOTHING = {2: cartesian.spec_smoothing_kernel_2d(), 1: cartesian.spec_smoothing_kernel_1d()}
@@ -287,7 +290,8 @@ def _gather(g: NDArray[Any], step: int, a: int, offsets: range) -> NDArray[Any]:
         shape[axis] = -1
         if axis in axes:
             # Row step · n of the table: the samples output n reads along this axis.
-            table = _sources(size, B_PBC[a], offsets.start, offsets.stop)[::step]
+            rows = slice(0, size // step * step, step)
+            table = _sources(size, B_PBC[a], offsets.start, offsets.stop)[rows]
             shape[3 + axes.index(axis)] = len(offsets)
             index.append(table.reshape(shape))
         else:
@@ -514,9 +518,10 @@ def _mean_b(y: NDArray[Any], window: NDArray[np.float64]) -> Any:
 
 
 def _s4_mean_b(left: NDArray[Any], right: NDArray[Any], window: NDArray[np.float64]) -> Any:
-    """⟨left[l₁, l₃] · conj(right[l₂, l₃])⟩_w of two arms ``(l_0, l_1, l3_0, l3_1, *spatial)``,
-    for every l₁, l₂ and a shared l₃: ``(l1_0, l1_1, l2_0, l2_1, l3_0, l3_1)``, the sum over the
-    pixels n of left · conj(right) · w[n], divided by the count of w."""
+    """⟨left[l₁, l₃] · conj(right[l₂, l₃])⟩_w of two arms, ``left`` ``(l1_0, l1_1, l3_0, l3_1,
+    *spatial)`` and ``right`` ``(l2_0, l2_1, l3_0, l3_1, *spatial)``, for every l₁, l₂ and a
+    shared l₃: ``(l1_0, l1_1, l2_0, l2_1, l3_0, l3_1)``, the sum over the pixels n of
+    left · conj(right) · w[n], divided by the count of w."""
     count = window.sum()
     if count == 0:
         return np.nan
