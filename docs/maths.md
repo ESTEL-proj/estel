@@ -4,7 +4,7 @@
 
 [Back to the reference](reference/README.md)
 
-**Status:** the mathematics of ESTEL 1.0.0, 3 December 2026. Sections 1 (2D, reviewed against `master`) and 2 (1D) are written from the STL code by reading it, and checked numerically by the oracle `estel._spec`, which agrees with ESTEL to the parity tolerance (task T2.6); ESTEL itself agrees with STL's fixtures. Section 3 (tensor products) is checked against STL's code (task T3.0), and numerically by the oracle, which agrees with STL's parity fixtures to the parity tolerance (tasks T3.3 and T3.4). Section 4 (HEALPix) is checked against STL's code, and numerically where it says so (task T5.0), its scattering loop against that of `master` and against section 1 (task T5.2). Section 1.9 (the power spectrum) is checked against STL's code, entry by entry, and numerically in the parity container (task T4.0). Section 5 (syntheses) is checked against STL's code for periodic syntheses, and numerically where it says so (task T6.0), and for full-sky HEALPix syntheses without the prefilter and without the spectrum (task T5.2); its non-periodic and masked parts come after 1.0.0 (reference, §10.1, LF47). It has no oracle: the syntheses are validated against STL's trajectory and by their own tests (task T6.1; transfer document, Part IV, §22).
+**Status:** the mathematics of ESTEL 1.0.0, 3 December 2026, and the entries defined since: M-MASK-TENSORPROD, missing data in tensor products (LF8, 11 December 2026). Sections 1 (2D, reviewed against `master`) and 2 (1D) are written from the STL code by reading it, and checked numerically by the oracle `estel._spec`, which agrees with ESTEL to the parity tolerance (task T2.6); ESTEL itself agrees with STL's fixtures. Section 3 (tensor products) is checked against STL's code (task T3.0), and numerically by the oracle, which agrees with STL's parity fixtures to the parity tolerance (tasks T3.3 and T3.4). Section 4 (HEALPix) is checked against STL's code, and numerically where it says so (task T5.0), its scattering loop against that of `master` and against section 1 (task T5.2). Section 1.9 (the power spectrum) is checked against STL's code, entry by entry, and numerically in the parity container (task T4.0). Section 5 (syntheses) is checked against STL's code for periodic syntheses, and numerically where it says so (task T6.0), and for full-sky HEALPix syntheses without the prefilter and without the spectrum (task T5.2); its non-periodic and masked parts come after 1.0.0 (reference, §10.1, LF47). It has no oracle: the syntheses are validated against STL's trajectory and by their own tests (task T6.1; transfer document, Part IV, §22).
 
 **Role of this file.** This file is the reference version of the mathematics of step 1; it changes only through pull requests that a maintainer requests and merges.
 
@@ -18,7 +18,7 @@
 - HEALPix: STL-Dev `HealpixUpdate` at `90eb1a9` (`STL_Healpix_Kernel_Torch.py`, `TorchGeometry.py`, `ST_Operator.py`, `ST_Statistics.py`, `Synthesis.py`), with healpix-analyse at `aac5e26` (`convol.py`, `down.py`).
 - Syntheses: STL-Dev `master` at `8eaf769` (`Synthesis.py`); for the HEALPix path, STL-Dev `HealpixUpdate` at `90eb1a9` (`Synthesis.py`).
 
-**Rule.** In step 1 this tab describes what STL computes, including choices that look accidental. Points that need a decision are marked **⚠ OP-n** and listed in the last sub-section of each section: §1.11 (2D), §2.6 (1D), §3.10 (tensor products), §4.6 (HEALPix) and §5.9 (syntheses). Each entry gives the definition, its conventions, the STL function it comes from (**Source**), the oracle function that will implement it (**Oracle**, in `estel._spec`) and the tests that use it.
+**Rule.** In step 1 this tab describes what STL computes, including choices that look accidental. Points that need a decision are marked **⚠ OP-n** and listed in the sub-section of open points of each section: §1.11 (2D), §2.6 (1D), §3.10 (tensor products), §4.6 (HEALPix) and §5.9 (syntheses). Each entry gives the definition, its conventions, the STL function it comes from (**Source**), the oracle function that will implement it (**Oracle**, in `estel._spec`) and the tests that use it. An entry that ESTEL defines after 1.0.0 has no STL source, and says so in its status; M-MASK-TENSORPROD is the first.
 
 ## Contents of this tab
 
@@ -38,6 +38,7 @@
   - [3.8 Defaults — M-DEF-TENSORPROD](#38-defaults--m-def-tensorprod)
   - [3.9 Counts](#39-counts)
   - [3.10 Open points found in the tensor-product code](#310-open-points-found-in-the-tensor-product-code)
+  - [3.11 Missing data — M-MASK-TENSORPROD](#311-missing-data--m-mask-tensorprod)
 - [4. HEALPix](#4-healpix)
   - [4.0 Data — M-DATA-HEALPIX](#40-data--m-data-healpix)
   - [4.1 Convolution — M-CONV-HEALPIX](#41-convolution--m-conv-healpix)
@@ -777,7 +778,7 @@ In the seven cases, S1, S2, S3 and S4 have their NaN at the same entries as the 
 ### 3.0 Notation — M-NOT-TENSORPROD
 
 - **Blocks.** A tensor-product field has B blocks, a = 0 … B−1. Block a is a Cartesian geometry of section 1 (2D) or 2 (1D), with its own sizes N⁽ᵃ⁾, periodicity `pbc[a]`, number of scales J\_a and number of orientations L\_a. L = L₀ ⋯ L\_{B−1} is the number of product orientations.
-- **Multi-indices.** A scale is j = (j₀, …, j\_{B−1}), an orientation ℓ = (ℓ₀, …, ℓ\_{B−1}), a level d = (d₀, …, d\_{B−1}). x⁽ᵈ⁾ is the field downsampled d\_a times along block a, by M-DOWN along the axes of that block (M-SMOOTH-2D or M-SMOOTH-1D); the downsamplings of different blocks act on different axes and commute.
+- **Multi-indices.** A scale is j = (j₀, …, j\_{B−1}), an orientation ℓ = (ℓ₀, …, ℓ\_{B−1}), a level d = (d₀, …, d\_{B−1}). x⁽ᵈ⁾ is the field downsampled d\_a times along block a, by M-DOWN along the axes of that block (M-SMOOTH-2D or M-SMOOTH-1D); the downsamplings of different blocks act on different axes and commute; with a mask their thresholds do not, and the order is that of M-MASK-TENSORPROD.
 - **Level of a scale.** The level of scale j is d = j: j\_a downsamplings along block a for a wavelet, and J\_a for the low-pass filter of block a (M-LP).
 - **Partial order.** j ≤ j′ means j\_a ≤ j′\_a for every block a. It is a partial order: two scales may be incomparable (M-IDX-TENSORPROD).
 - **Block convolution.** ⋆\_a is the filtering of M-CONV or of §2.1 along the axes of block a only, with the padding of that block (circular if `pbc[a]`, replicate otherwise).
@@ -791,7 +792,7 @@ In the seven cases, S1, S2, S3 and S4 have their NaN at the same entries as the 
 - **Default J.** J\_a = ⌊log₂ min N⁽ᵃ⁾⌋ − 2, for each block. A short block gets few scales: 8 time steps give J = 1.
 - **Default L.** The default of each block's geometry: 4 for a 2D block; **2 for a 1D block**, not 1 as for 1D data alone (M-WAV-1D). A 1D block accepts L = 1 or 2, as in section 2.
 - **Periodicity.** One boolean per block. Without it, the first convolution fails (**⚠ OP-4**).
-- **Missing data.** Not supported. An operator built from data that hold a NaN, or with a mask, fails at construction: the operator of the first block raises a `NotImplementedError` whose message asks for a 2D mask. The `NotImplementedError` written in the covariance of the tensor-product operator is never reached. **⚠ OP-41** An operator built from data without NaN and applied to data that hold one raises nothing: every statistic is NaN. **⚠ OP-80**
+- **Missing data.** One map on the product grid, given as `mask` (a boolean array of the spatial shape, or a list with one entry per block) or read from the NaN of a single map (M-MASK-TENSORPROD). STL does not support them: an operator built from data that hold a NaN, or with a mask, fails at construction, the operator of the first block raising a `NotImplementedError` whose message asks for a 2D mask; the `NotImplementedError` written in the covariance of the tensor-product operator is never reached. **⚠ OP-41** An operator built from data without NaN and applied to data that hold one raises nothing: every statistic is NaN. **⚠ OP-80**
 - **Checked:** the default J of a 1D block is 1, 1, 2, 2, 3, 4 for N = 8, 12, 16, 31, 32, 64, and that of a 32 × 8 block is 1; the defaults of a 32 × 32 × 8 field are J = (3, 1) and L = (4, 2), and L = 1 for 1D data alone; arrays of shape (16, 16, 16) and (3, 16, 16, 16) give statistics with (Nb, Nc) = (1, 1) and (1, 3); a size 12 with J = 3 runs and a size 10 fails in the downsampling (`ValueError`); the three cases of missing data behave as written (0 finite value out of 33,938 in the third).
 - **Source:** `STL_TensorProd_Kernel_Torch`, `get_wavelet_op`; `Wavelet_Operator_TensorProd_Kernel_Torch.__init__`; `ST_Operator.apply`.
 
@@ -807,7 +808,7 @@ W_{j,\ell}\, x_c = \psi^{(B-1)}_{\ell_{B-1}} \star_{B-1} \Big( \cdots \big( \psi
 - **One modulus, after all the blocks.** The intermediate results are complex: the second and later block convolutions filter a complex array with a complex kernel, which STL does in one complex convolution. In ESTEL this is four real convolutions (reference, §3.1, rule 6); complex-to-complex convolutions, tried with T3.5, gained less (transfer document, Part III, §19.14).
 - **Orientation axes.** One per block, placed in block order in front of the spatial axes: `(Nb, Nc, L₀, …, L_{B−1}, spatial axes)`.
 - **Why L = 2 in 1D blocks.** The product of analytic wavelets covers one sign combination of the block frequencies. With L\_a = 2 in a 1D block, its conjugate filter gives the other sign, so the products cover every combination that differs for a real field.
-- **How STL reaches it.** STL does not bring the field to level d = j first. It filters along block 0 a field at level d₀ = j₀ in block 0 and at level 0 in the other blocks, downsamples the complex result along block 1 to level d₁ = j₁ (M-DOWN, on the real and the imaginary parts), filters along block 1, and so on: the result of the blocks 0 … a is kept and serves every scale that starts with (j₀, …, j\_a). A downsampling along a block and a filtering along another act on different axes and commute exactly, with circular and with replicate padding: STL's values are those of the formula up to rounding.
+- **How STL reaches it.** STL does not bring the field to level d = j first. It filters along block 0 a field at level d₀ = j₀ in block 0 and at level 0 in the other blocks, downsamples the complex result along block 1 to level d₁ = j₁ (M-DOWN, on the real and the imaginary parts), filters along block 1, and so on: the result of the blocks 0 … a is kept and serves every scale that starts with (j₀, …, j\_a). A downsampling along a block and a filtering along another act on different axes and commute exactly, with circular and with replicate padding: STL's values are those of the formula up to rounding. With a mask, the values are defined by this order (M-MASK-TENSORPROD).
 - **Order of the blocks.** Convolutions along different axes commute exactly in theory; in floating point their order changes the rounding. STL's order is block 0 first. ESTEL's dispatch along axes is compared with STL's values at the parity tolerance in T3.2.
 - **Checked:** the kernels of the blocks of a `[2D, 1D]` operator are bit for bit those of the 2D operator and of the 1D operator with L = 2, whose second kernel is the conjugate of the first. The comparison of the seven cases, in which the reference follows the formula and STL its own order, bounds the effect of the order of the operations by 1.2e-15. With the blocks exchanged (`[2D, 1D]` on a field, `[1D, 2D]` on the same field with its axes permuted; periodic and not), S1 to S4 agree to 1.0e-15 and are not bit for bit equal.
 - **Source:** `Wavelet_Operator_TensorProd_Kernel_Torch.apply`, `downsample`; `ST_Operator_TensorProd._compute_ST_loop` (`l_data_multi_res`, `data_l1`).
@@ -817,7 +818,7 @@ W_{j,\ell}\, x_c = \psi^{(B-1)}_{\ell_{B-1}} \star_{B-1} \Big( \cdots \big( \psi
 With `lowpass="ST"` (STL's default), each block may contribute a low-pass filter φ⁽ᵃ⁾\_J besides its wavelets.
 
 - **Index.** The low-pass filter of block a is the scale j\_a = J\_a, after its wavelets j\_a = 0 … J\_a − 1. It has one orientation, stored at index 0; the other orientation entries are NaN.
-- **Realisation.** The cascade of the smoothing kernels: the field at level d\_a = J\_a along block a, with no further computation. In a scale that mixes it with wavelets of earlier blocks, it is the complex result of these blocks that is downsampled to level d\_a = J\_a (M-W1-TENSORPROD).
+- **Realisation.** The cascade of the smoothing kernels: the field at level d\_a = J\_a along block a, with no further computation; with a mask, each step of the cascade is a step of M-DOWN-MASK (M-MASK-TENSORPROD). In a scale that mixes it with wavelets of earlier blocks, it is the complex result of these blocks that is downsampled to level d\_a = J\_a (M-W1-TENSORPROD).
 - **Existence.** Block a has a low-pass filter only if each of its sizes is divisible by 2^(J\_a), one more downsampling than its wavelets need. Otherwise STL warns (`UserWarning`) and gives the block no low-pass filter; there is then no scale with the low-pass filter in every block. **⚠ OP-34**
 - **Mixed scales.** A scale with the low-pass filter in some blocks and a wavelet in at least one other is a zero-mean filter on a periodic domain, because of its wavelet factor. S1 and S2 are computed as for the wavelets, without centring.
 - **The scale with the low-pass filter in every block** is the only filter without zero mean. With X the field at level d = (J₀, …, J\_{B−1}):
@@ -826,7 +827,7 @@ With `lowpass="ST"` (STL's default), each block may contribute a low-pass filter
 S_1 = \big\langle \lvert X - \langle X \rangle \rvert \big\rangle, \qquad S_2 = \big\langle \lvert X - \langle X \rangle \rvert^2 \big\rangle
 ```
 
-  S2 is then the variance of the coarse-grained field. This is the only centred covariance of STL. ⟨·⟩ runs over every pixel of X, periodic or not (M-BORDER-TENSORPROD). **⚠ OP-42**
+  S2 is then the variance of the coarse-grained field. This is the only centred covariance of STL. ⟨·⟩ runs over every pixel of X, periodic or not (M-BORDER-TENSORPROD); with a mask, over its valid pixels (M-MASK-TENSORPROD). **⚠ OP-42**
 - **Cross-channel terms.** As M-S1 and M-S2, on the filtered field of the scale; for the scale with the low-pass filter in every block, on X − ⟨X⟩.
 - **No low-pass term in S3 and S4.** They are expected to nearly vanish when their last filter contains a low-pass filter, and are not computed. Since j₁ ≤ j₂ ≤ j₃ componentwise and the low-pass filter is the coarsest scale of its block, this removes every S3 and S4 that involves a low-pass filter. The wavelet scales are computed as without low-pass filters. **⚠ OP-43**
 - **Other values of `lowpass`.** `"PS"` adds a low-pass bin to the power spectrum, `("ST", "PS")` both, `None` neither; `True` and `False` are read as `"ST"` and `None`, and any other value raises a `ValueError`. ESTEL 1.0.0 has no tensor-product spectrum: `lowpass` takes `"ST"` or `None`.
@@ -870,9 +871,9 @@ S_4[c_1,c_2,j_1,j_2,j_3,\ell_1,\ell_2,\ell_3] = \Big\langle \big( W_{j_3,\ell_3}
 
 Here W\_{j₃,ℓ₃} applied to a field already at level d = j₃ means the block convolutions of M-W1-TENSORPROD without further downsampling.
 
-- **`mean` and `var`.** M-MOM over the spatial axes of all the blocks together, without border; the standardisation M-STD likewise.
+- **`mean` and `var`.** M-MOM over the spatial axes of all the blocks together, without border; the standardisation M-STD likewise. With a mask, over the observed samples (M-MASK-TENSORPROD).
 - **S1 and S2.** M-S1 and M-S2 on U\_{j,ℓ}, for every scale of 𝒥; the low-pass scales follow M-LP.
-- **How STL reaches the second layer.** As for the first layer (M-W1-TENSORPROD), STL interleaves the downsamplings and the block convolutions: the modulus U\_{j₂} is brought along block 0 to the level of scale j₃ in that block and filtered along block 0, the complex result is downsampled along block 1 and filtered along block 1, and so on, and the result of the blocks 0 … a serves every j₃ that starts with the same indices. The values are those of the formulas up to rounding.
+- **How STL reaches the second layer.** As for the first layer (M-W1-TENSORPROD), STL interleaves the downsamplings and the block convolutions: the modulus U\_{j₂} is brought along block 0 to the level of scale j₃ in that block and filtered along block 0, the complex result is downsampled along block 1 and filtered along block 1, and so on, and the result of the blocks 0 … a serves every j₃ that starts with the same indices. The values are those of the formulas up to rounding, without a mask; with one, this order defines them (M-MASK-TENSORPROD).
 - **Shapes** of the full-grid tensors, with one scale axis and one orientation axis per block:
 
 | Family | Shape |
@@ -921,7 +922,7 @@ Here W\_{j₃,ℓ₃} applied to a field already at level d = j₃ means the blo
 | `norm`, `ref_batch_mean` | as in M-DEF, arguments of `apply` in ESTEL |
 | `standardize` | as in M-DEF: False in STL, True in ESTEL (OP-120) |
 | `compute_PS` | True in STL; unavailable for tensor products in ESTEL 1.0.0 |
-| Masks | not supported |
+| Masks | none, or one map on the product grid (M-MASK-TENSORPROD) |
 | Other parameters | those of each block's geometry (M-DEF, M-DEF-1D) |
 
 **Checked:** an operator built with no argument on a 32 × 32 × 8 field has these values.
@@ -944,19 +945,92 @@ Checked against the finite entries of STL's tensors (M-IDX-TENSORPROD). For 16 �
 
 ### 3.10 Open points found in the tensor-product code
 
-The rule of §1.11 applies. OP-4, OP-8, OP-13 and OP-34 also concern tensor products, as noted above. OP-80 to OP-83 come from the check of T3.0.
+The rule of §1.11 applies. OP-3, OP-4, OP-8, OP-12, OP-13, OP-26, OP-27, OP-34 and OP-35 also concern tensor products, as noted above and in M-MASK-TENSORPROD. OP-80 to OP-83 come from the check of T3.0.
 
 | # | Point | Proposal | Status |
 | --- | --- | --- | --- |
-| OP-41 | Missing data are not supported in tensor products: the construction fails in the operator of the first block, with a `NotImplementedError` that asks for a 2D mask | ESTEL raises a clear error at construction; LF8 | differs |
+| OP-41 | Missing data are not supported in tensor products: the construction fails in the operator of the first block, with a `NotImplementedError` that asks for a 2D mask | ESTEL computes them, with masks as weights (LF8, M-MASK-TENSORPROD) | differs |
 | OP-42 | The only centred statistics of STL are S1 and S2 of the scale with the low-pass filter in every block; the mixed scales rely on the zero mean of a wavelet factor, exact only on a periodic domain (OP-36). Measured: the mean of a mixed scale is 2 to 7 % of the mean of its modulus when a block is not periodic, on 16 to 32 pixels | reproduce; LF33 | reproduced |
 | OP-43 | No S3 or S4 involves a low-pass filter; they are assumed to nearly vanish | reproduce; LF6 | reproduced |
 | OP-44 | The reductions are not defined on tensor-product statistics. In STL they raise a `TypeError`, after the computation; `to_iso` fails with S1 and S2 already averaged over one axis, and `to_angular_ft` with an integer number of harmonics returns a transform over orientation axes of different blocks, without error | ESTEL raises a clear error, before the computation; LF26 | differs |
 | OP-57 | `conv_history = [[]] * nblock` makes every block share one list. Closed (T3.0): no value depends on it. STL never modifies these lists in place, it replaces them; with one list per block given explicitly, S1 to S4 are bit for bit the same (case B) | nothing to reproduce | closed |
-| OP-80 | An operator built from data without NaN and applied to data that hold a NaN returns NaN for every statistic, without error; with the spectrum, the spectrum raises a `ValueError` | ESTEL raises a `NotImplementedError` at construction from data that hold a NaN (OP-41); an operator applied to such data returns NaN for every statistic, as STL (decision of the maintainer on #23, 23 November 2026, which replaces the OP-80 part of transfer document, Part IV, §22, Q12); tensor products have no spectrum; data with missing values in tensor products after step 1 (LF8) | differs |
+| OP-80 | An operator built from data without NaN and applied to data that hold a NaN returns NaN for every statistic, without error; with the spectrum, the spectrum raises a `ValueError` | ESTEL reads the NaN of a single map as its mask when the data are built (M-MASK-TENSORPROD); an operator applied to data that hold a NaN outside their mask returns NaN for every statistic, as STL (decision of the maintainer on #23, 23 November 2026, which replaces the OP-80 part of transfer document, Part IV, §22, Q12); tensor products have no spectrum | differs |
 | OP-81 | Along a block taken at its low-pass scale the border is 0, also when the block is not periodic: the cascade of smoothing kernels, padded by replication at each step, is not counted as a convolution. The variance of the coarse-grained field and the mixed scales therefore use pixels that the padding has reached | reproduce; examine with LF6 and LF33; LF60 | reproduced |
 | OP-82 | STL accepts a tensor product of one block. With `lowpass=None` its statistics are bit for bit those of the Cartesian geometry of the block; with the default `lowpass="ST"`, S1 and S2 have one more scale. J and L are then lists of one entry | ESTEL accepts one block, in 1.0.0 and after | reproduced |
 | OP-83 | Arguments of the operator. A block shorter than 8 pixels has a default J of 0, and the construction fails with an `IndexError` in the kernel code. A list J that holds `None` is completed in place: the caller's list is modified. An integer J raises a `TypeError`, an integer L an `AssertionError` | ESTEL validates the arguments at construction, with clear errors, and leaves the caller's objects unchanged | differs |
+
+### 3.11 Missing data — M-MASK-TENSORPROD
+
+**Status:** defined by ESTEL (LF8): STL does not support missing data in tensor products (OP-41), so this entry has no STL source. Decided: the observed-sample mask with per-block border crops, M-MASK on the product support (LF8, question 1, answer (b), 25 November 2026; reference, §10.7.3), and the rules below (10 December 2026). ESTEL computes today a mask that sits on the one 2D block of a product, constant along its 1D blocks: every other mask of this entry raises a `NotImplementedError`, and a mean with no valid pixel raises when the operator is built, until the pull requests of LF8 that follow (issue #357).
+
+**Notation.** Ω\_d is the product grid at the multi-level d (M-NOT-TENSORPROD). A mask m is a 0/1 map on Ω\_d, 1 = invalid. For block a: s\_a its smoothing kernel (M-SMOOTH-2D or M-SMOOTH-1D); τ\_a its threshold, 0.33 for a 2D block (M-DOWN-MASK) and 0.5 for a 1D block (M-SMOOTH-1D); E\_a the box of K = 5 ones on each axis of the block.
+
+**Data.** The mask m⁽⁰⁾ is one map on Ω\_0, shared by every batch element and channel (OP-26). `mask` is a boolean array of the spatial shape `(*N⁽⁰⁾, …, *N⁽ᴮ⁻¹⁾)`, or a list with one entry per block, each a boolean array of the shape of that block or `None`, read as their union on the product grid: m⁽⁰⁾\[n\] = 1 if p\_a\[n\_a\] = 1 for some block a. With two blocks or more, a bare array of the shape of one block is refused, with a message that shows the list form. Without `mask`, the NaN of the array are read as the mask only for a single map, Nb = Nc = 1, whatever their pattern on the product grid, as M-DATA-2D; batched data follow LF54. NaN outside a given mask raise an error, as for 2D data. A mask with no missing pixel is a mask: `data.mask` is that map, the values equal those without a mask to rounding, and ESTEL warns when the data are built, advising to pass no mask. The missing samples are set to 0 before anything else, standardisation included: x ← (1 − m⁽⁰⁾) x (OP-27).
+
+**The operations of the loop, with a mask.** Each map y carries its mask m.
+
+- **Downsampling along block a,** from d to d + e\_a (e\_a: 1 at block a, 0 elsewhere): M-DOWN-MASK along the axes of block a. With D\_a the step of M-DOWN along the axes of block a (kernel s\_a, the padding of block a), applied to the 0/1 map m as to the data:
+
+```latex
+f = \mathrm{D}_a\, m, \qquad m' = \mathbb 1[f > \tau_a], \qquad y' = (1 - m')\, \frac{\mathrm{D}_a\big((1 - m)\, y\big)}{1 - f}
+```
+
+  A pixel with f = τ\_a exactly is valid (OP-12). In time this is common, since the first three taps of the 1D kernel, and its last three, sum to 0.5; m being a 0/1 map at every step, that sum is exactly 0.5 in every order of the additions, in float64 and in float32, so the tie does not depend on rounding. f depends on the coordinates of every block: the reweighting maps 1/(1 − f), 0 on m′, are maps of the product grid, one per step and per history of the map, built by the plan. T\_a m = 𝟙\[D\_a m > τ\_a\] denotes the mask part of the step. LF52 may replace these thresholds by continuous weights.
+- **Convolution along block a** (⋆\_a): an output whose block-wavelet support touches an invalid pixel is invalid (M-MASK), the mask padded along block a as the data (circular if `pbc[a]`, replicate otherwise):
+
+```latex
+y' = \psi^{(a)}_{\ell_a} \star_a y, \qquad m' = \Delta_a m = \mathbb 1\big[(E_a \star_a m) > 0\big]
+```
+
+- **Modulus:** the mask is unchanged. **Product of two maps** (a covariance): the union of their masks (M-MASK, OP-35).
+
+**Order.** The masks follow the operations of each map in the order of the loop, M-W1-TENSORPROD ("How STL reaches it") and M-S-TENSORPROD ("How STL reaches the second layer"): block 0 first; along each block, its downsamplings, then its convolution, before the next block. The order of the blocks is part of the definition: with the thresholds, T\_a and T\_b do not commute for a ≠ b, nor Δ\_a and T\_b, so the values with a mask depend on it.
+
+**Layer 0** (the field at the multi-level d): m⁽ᵈ⁾ = T\_{B−1}^(d\_{B−1}) ⋯ T\_0^(d\_0) m⁽⁰⁾.
+
+**Layer 1** (W\_{j,ℓ} x, every j ∈ 𝒥, M-IDX-TENSORPROD):
+
+```latex
+\mu_0 = m^{(0)}, \qquad \mu_{a+1} = \Delta_a\, T_a^{\,j_a}\, \mu_a \quad (a = 0 \dots B-1), \qquad m_1(j) = \mu_B
+```
+
+  Along a block at its low-pass scale, j\_a = J\_a, Δ\_a is the identity: M-LP has no convolution there, and its J\_a-th step, the last one, is a step of M-DOWN-MASK like the others, with τ\_a. The scale with the low-pass filter in every block has m₁(J) = m⁽ᴶ⁾.
+
+**Layer 2** (the arm D\_{j₂→j₃} U\_{j₂,ℓ₂} x filtered at j₃, for j₂ ≤ j₃, j₃ ∈ 𝒥\_w):
+
+```latex
+\nu_0 = m_1(j_2), \qquad \nu_{a+1} = \Delta_a\, T_a^{\,j_{3,a} - j_{2,a}}\, \nu_a \quad (a = 0 \dots B-1), \qquad m_2(j_2, j_3) = \nu_B
+```
+
+  For B = 1 these are the layers of M-MASK.
+
+**Windows.** A mean at the level d, of one map or of a pair, has a border β\_a along each block (M-BORDER-TENSORPROD: from the history of that block alone, the larger of the two for a pair, reduced as in OP-13) and an invalid set m (the union of the two for a pair). With C\_a block a at the level d\_a without β\_a pixels at both ends of each of its axes, and C = C\_0 × ⋯ × C\_{B−1}, the window is w = C ∖ m, a 0/1 map of weights:
+
+```latex
+\langle a \rangle_w = \frac{\sum_{n \in C,\ m[n] = 0} a[n]}{\#\{n \in C : m[n] = 0\}}
+```
+
+  The crop and the mask are kept apart: β\_a depends on the history and the level only, never on m.
+
+| Mean | Invalid set m | Border |
+| --- | --- | --- |
+| `mean`, `var`, μ and σ of M-STD | m⁽⁰⁾ | none |
+| S1, S2 at j ∈ 𝒥 | m₁(j) | β\_a of j\_a; 0 along a low-pass block (OP-81) |
+| ⟨X⟩, the centring of the scale with the low-pass filter in every block | m⁽ᴶ⁾ | none |
+| S3 at (j₂, j₃) | m₂(j₂, j₃) ∪ m₁(j₃) | per block, the larger of the two |
+| S4 at (j₁, j₂, j₃) | m₂(j₁, j₃) ∪ m₂(j₂, j₃) | per block, the larger of the two |
+
+**Moments and standardisation.** M-MOM and M-STD over Ω\_0 ∖ m⁽⁰⁾, population normalisation. After standardisation the missing samples hold −μ/σ; no valid output reads them: a downsampling multiplies them by 0, and a convolution marks invalid every output whose support holds one.
+
+**Low-pass filter** (M-LP). At the scale with the low-pass filter in every block, X − ⟨X⟩\_w, w = Ω\_J ∖ m⁽ᴶ⁾, the window of its S1 and S2: no statistic reads a missing sample.
+
+**Empty windows.** As M-MEAN and OP-3: a coefficient whose window has no pixel is NaN in the full grid, decided by the plan; it is not computed, `to_vector` leaves it out, one warning lists such coefficients when the operator is built, and an error is raised only if a whole family has no computable coefficient.
+
+**Separable masks.** When m⁽⁰⁾ is the union of masks p\_a each on one block, as the list form of `mask` gives, every mask above is the union of the masks of p\_a under M-MASK and M-DOWN-MASK on the geometry of block a, with τ\_a and E\_a, each constant along the other blocks. Along a block b, at fixed coordinates of the other blocks, the mask is either p\_b's or constant: a constant mask is left unchanged, since Δ\_b reads one value and D\_b m = m Σ s\_b, with Σ s\_b = 1 in 1D and 1.00000004 in 2D (OP-59), above τ\_b where m = 1 and 0 elsewhere. The factors (1 − m) and 1/(1 − f) are then products of functions of one block each and commute with the operations along the other blocks: the order of the blocks changes no value, and |w| = ∏\_a #(C\_a ∖ m\_a), the product of per-block valid weights. A mask on one block only, constant along the others, is the case of one p\_a.
+
+- **Values of 1.0.0.** Unchanged without a mask: this entry is a new capability (OP-41, OP-80). A tensor product of one block with the mask of `Data2D` or `Data1D` gives their statistics, to rounding, on the coefficients both compute (OP-82).
+- **Checked:** by the oracle (`tests/spec/test_mask_tensor_prod.py`): masks derived by hand on two 1D blocks, a transcription pixel by pixel on a mask that varies along a 1D block, and the closed forms of one block and of separable masks; and, for a mask on the one 2D block, by ESTEL against the oracle, its masks, its windows and its statistics (`tests/scattering/test_masks_oracle_tensor_prod.py`). These checks follow the order of the loop; the reference of the "Numerical checks" of this section, which brings a field to its level in every block first, holds without a mask only.
+- **Source:** none in STL (OP-41); the card LF8 and its decisions of 25 November and 10 December 2026 (`docs/register/decisions.md`).
 
 ## 4. HEALPix
 

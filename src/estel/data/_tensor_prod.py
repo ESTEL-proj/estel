@@ -13,7 +13,7 @@ of the array, without moving any axis (no ``swapaxes``, unlike STL's ``_as_data_
 Like every hook of filtering and downsampling, only the wavelet operator calls them
 (``estel.wavelets._operator_tensor_prod``; reference, §2.3, §2.4).
 
-Missing values (LF8, M-MASK-TENSORPROD of ``docs/maths_step2.md``; issue #357): the mask m⁽⁰⁾
+Missing values (LF8, M-MASK-TENSORPROD of ``docs/maths.md``; issue #357): the mask m⁽⁰⁾
 is one map on the product grid, given as ``mask`` (a boolean array of the spatial shape, or a
 list with one entry per block, read as their union) or read from the NaN of a single map. This
 first case computes a mask that sits on the one 2D block of the product, constant along its 1D

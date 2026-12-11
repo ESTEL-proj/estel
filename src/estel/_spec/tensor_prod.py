@@ -20,7 +20,7 @@ standardisation, the reference and the flattening are those of ``common.py``.
 - Without a mask, the field is brought to the level of a scale in every block first, then the
   block convolutions are applied in block order (M-W1-TENSORPROD, M-S-TENSORPROD); STL's
   interleaved order is not followed (decisions of the maintainer on issue #126).
-- With a mask (M-MASK-TENSORPROD, ``docs/maths_step2.md`` §6.12; LF8), the order of that entry
+- With a mask (M-MASK-TENSORPROD of ``docs/maths.md``; LF8), the order of that entry
   is part of the definition and is followed: block 0 first; along each block, its downsamplings,
   each a step of M-DOWN-MASK with τ_a, then its convolution, before the next block. Data and
   masks go together through each operation (``spec_first_layer_masked_tensor_prod``,
@@ -36,7 +36,7 @@ standardisation, the reference and the flattening are those of ``common.py``.
 
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
 the mapping in both directions; the functions of the masked path cite M-MASK-TENSORPROD, an
-entry of ``docs/maths_step2.md`` written ahead of its engine (``docs/agents/value_changes.md``).
+entry of ``docs/maths.md``.
 The reductions (OP-44) and the spectrum are not part of tensor products in ESTEL 1.0.0, and are
 not here.
 """
@@ -240,7 +240,7 @@ def spec_read_mask_tensor_prod(x: Array, blocks: Sequence[int], mask: Any = None
     - ``mask`` a boolean array of the spatial shape ``(*N⁽⁰⁾, …, *N⁽ᴮ⁻¹⁾)``: that map, shared by
       every batch element and channel (OP-26).
     - ``mask`` a list with one entry per block, each a boolean array of the shape of that block or
-      ``None``: their union on the product grid, m⁽⁰⁾[n] = 1 if μ_a[n_a] = 1 for some block a
+      ``None``: their union on the product grid, m⁽⁰⁾[n] = 1 if p_a[n_a] = 1 for some block a
       (a list of ``None`` only is a mask with no missing pixel).
     - With two blocks or more, a bare array of the shape of one block is refused, with a message
       that shows the list form.
@@ -283,7 +283,7 @@ def spec_read_mask_tensor_prod(x: Array, blocks: Sequence[int], mask: Any = None
                         f"mask[{a}] has shape {mu_a.shape}; pass a boolean array of the shape "
                         f"{block} of block {a}, or None (M-MASK-TENSORPROD)."
                     )
-                # μ_a along the axes of block a, constant along the other blocks.
+                # p_a along the axes of block a, constant along the other blocks.
                 shape = [1] * len(spatial)
                 shape[start : start + blocks[a]] = block
                 invalid = invalid | mu_a.reshape(shape)

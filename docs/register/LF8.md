@@ -23,7 +23,7 @@ Tensor-product data with missing values: `DataTensorProd` takes a mask, an array
 
 ## Inputs
 
-- Read: maths_step2 M-MASK-TENSORPROD, the definition; reference, §10.7.3; maths M-DATA-TENSORPROD ("Missing data"), M-NOT-TENSORPROD, M-W1-TENSORPROD, M-BORDER-TENSORPROD, M-MASK, M-DOWN-MASK, M-SMOOTH-1D (τ = 0.5), M-MEAN; OP-3, OP-12, OP-26, OP-35, OP-41, OP-80, OP-82; maths_step2 M-WIN; reference, §3.2.3 (rule 4); transfer document, Part IV, §22, the row Q12 of 18 November 2026; the cards LF10, LF33, LF52, LF54, LF62.
+- Read: maths M-MASK-TENSORPROD, the definition; reference, §10.7.3; maths M-DATA-TENSORPROD ("Missing data"), M-NOT-TENSORPROD, M-W1-TENSORPROD, M-BORDER-TENSORPROD, M-MASK, M-DOWN-MASK, M-SMOOTH-1D (τ = 0.5), M-MEAN; OP-3, OP-12, OP-26, OP-35, OP-41, OP-80, OP-82; maths_step2 M-WIN; reference, §3.2.3 (rule 4); transfer document, Part IV, §22, the row Q12 of 18 November 2026; the cards LF10, LF33, LF52, LF54, LF62.
 - Modules: `src/estel/data/_tensor_prod.py` (the errors that name LF8; `_downsample`, without maps), `src/estel/data/_cartesian.py` (its error on tensor products), `src/estel/wavelets/_operator_tensor_prod.py`, the tensor-product plan and loop of `src/estel/scattering/` (`_tensor_prod.py`, `_loop_tensor_prod.py`), `src/estel/_spec/tensor_prod.py`, `tests/geometry/test_tensor_prod.py`, `tests/scattering/test_operator_tensor_prod.py`, `bench/_cases.py` (masks refused on tensor products); the prototype of pull request #353, a mask on the 2D block.
 
 ## Tasks

@@ -33,7 +33,7 @@ them (``estel.scattering._loop_tensor_prod``). A block has a low-pass filter whe
 ``lowpass="ST"`` and its sizes are divisible by 2^J_a (M-LP, OP-34): its plan then goes down to
 level J_a, one downsampling more than its wavelets need.
 
-**Missing values** (LF8, the first case; maths_step2.md M-MASK-TENSORPROD): the mask of a
+**Missing values** (LF8, the first case; maths.md M-MASK-TENSORPROD): the mask of a
 ``DataTensorProd`` sits on its 2D block, constant along the 1D blocks, and the plan holds it as
 the map of that block (:attr:`WaveletPlanTensorProd.mask_map`; :attr:`WaveletPlanTensorProd.mask`
 is that map on the product grid, a read-only view). The plan of that block holds its masks and

@@ -1,5 +1,5 @@
 """Missing values in tensor products, the first case of LF8 (issue #357): a mask on the 2D
-block, constant along every 1D block (maths_step2.md M-MASK-TENSORPROD; maths.md M-MASK,
+block, constant along every 1D block (maths.md M-MASK-TENSORPROD, M-MASK,
 M-DOWN-MASK, M-MEAN, M-LP, OP-27), as a land mask shared by every time step and depth level.
 
 (a) a mask with no missing pixel is kept, with a warning, and gives the statistics of the

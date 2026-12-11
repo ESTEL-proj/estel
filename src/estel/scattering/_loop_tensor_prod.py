@@ -114,7 +114,7 @@ def values_tensor_prod(
         if info.centred:  # X - ⟨X⟩ (M-LP, OP-42), complex like the others
             # A mean of the loop: its sum goes through the hook of distributed runs too. It runs
             # over every pixel of X without a mask, over its valid pixels with one, the window
-            # of its S1 and S2, Ω_J without m⁽ᴶ⁾ (M-MEAN; maths_step2.md M-MASK-TENSORPROD,
+            # of its S1 and S2, Ω_J without m⁽ᴶ⁾ (M-MEAN; maths.md M-MASK-TENSORPROD,
             # "Low-pass filter").
             summed = _windowed(xp, w, block_weights) if block_weights is not None else w
             mean = _loop._global_sum(xp.sum(summed, axis=axes)) / info.denominator

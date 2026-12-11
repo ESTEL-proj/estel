@@ -1,5 +1,5 @@
 """Missing values in tensor products against the oracle of M-MASK-TENSORPROD
-(``docs/maths_step2.md``, §6.12; LF8, issue #357, pull request 3 of the run): the engine's first
+(``docs/maths.md``; LF8, issue #357, pull request 3 of the run): the engine's first
 case, a mask on the one 2D block of a product, constant along its 1D blocks, compared with
 ``estel._spec.tensor_prod``.
 

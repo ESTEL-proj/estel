@@ -1,5 +1,5 @@
-"""The oracle of missing data in tensor products, M-MASK-TENSORPROD (``docs/maths_step2.md``, §6.12;
-register card LF8, task 2, issue #357), and its independent check.
+"""The oracle of missing data in tensor products, M-MASK-TENSORPROD (``docs/maths.md``; register
+card LF8, task 2, issue #357), and its independent check.
 
 The check has three parts, decided by the maintainer on 10 December 2026:
 
