@@ -280,7 +280,7 @@ def _spread(fraction: Real, kernel: Real, before: int, after: int, stride: int) 
     """One operation on the fraction of the last two axes of ``fraction``: padded by
     ``before`` and ``after`` with 1 (the padded values are all padding), then correlated with
     ``kernel``, the absolute values of the operation's kernel normalised to sum 1, at
-    ``stride`` (maths.md M-CONV-2D, M-DOWN: the kernel is not flipped)."""
+    ``stride`` (maths.md M-CONV, M-DOWN: the kernel is not flipped)."""
     lead = [(0, 0)] * (fraction.ndim - 2)
     padded = np.pad(fraction, [*lead, (before, after), (before, after)], constant_values=1.0)
     n = fraction.shape[-1]
@@ -299,7 +299,7 @@ def contamination(n: int) -> Contamination:
     values, propagated level by level through the absolute values of the kernels, on a field
     of side ``n``: 0 on the field at level 0; through each downsampling step, |s| with 2 pixels
     before and 3 after, stride 2 (M-DOWN, OP-2); through each wavelet, |ψ_l| with 2 and 2
-    (M-CONV-2D); unchanged by the modulus."""
+    (M-CONV); unchanged by the modulus."""
     smoothing = np.abs(smoothing_kernel_cartesian(2))
     smoothing = smoothing / smoothing.sum()
     bank = np.abs(bump_steerable_2d(L, KERNEL_SIZE_CARTESIAN))
