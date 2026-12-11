@@ -9,7 +9,7 @@
 | Bump | When | Who decides |
 | --- | --- | --- |
 | **MAJOR** | a breaking interface change: a removed or renamed function or argument, a changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0 (§1.3); a new geometry (whether it stays a major is open: card [LF81](../register/LF81.md)). Whether a change of statistics values also forces a major is decided case by case with the maintainers | humans (CODEOWNER approval) |
-| **MINOR** | new features, including step-2 features and new engine configurations; a significant benchmark gain (§6.3), including making an engine the default for a configuration | automatic; humans set the `bench` label for benchmark-driven minors |
+| **MINOR** | new features, including step-2 features and new engine configurations; a change of the schema of saved files ("Saved files" below); a significant benchmark gain (§6.3), including making an engine the default for a configuration | automatic; humans set the `bench` label for benchmark-driven minors |
 | **PATCH** | bug fixes that leave reference values unchanged; refactors; docs | automatic |
 
 **Two reference counters.** Besides the package version, ESTEL publishes two integers, never reset:
@@ -27,6 +27,8 @@ How the steps map onto versions:
 
 - **1.0.0** ends step 1, with references signed off by the three CODEOWNERS ([Appendix B.5](appendix_b_provenance.md#b5-where-the-first-reference-values-come-from)).
 - **Step 2.** Every entry of step 2, in step 2a as in step 2b, lands on `main` as the new behaviour when it is done, and ships in the next release, a 1.x minor; step 2b ends with 2.0.0. Each release drops the previous defaults at once. A pull request that changes values regenerates the references and bumps `STATISTICS_REFERENCE`, with CODEOWNER approval as every change of reference (`AGENTS.md`, golden rules 1 and 2). So users may see the statistics change in several 1.x releases; step 2a is done when its last entry has shipped ([§10.2](10_later_developments.md#102-steps-2a-2b-and-3)).
+
+**Saved files.** A change of the schema of the files ESTEL writes (`SCHEMA_VERSION`, `src/estel/io/_schema.py`; [§9.2](09_version_1.md#92-interfaces-reserved-for-later-steps)) is a minor: a release reads the files of its own schema version only and refuses the others, saying to read them with the version of ESTEL that wrote them, and the news fragment of the pull request that changes the schema says which files are refused (decision of 10 December 2026, [decisions.md](decisions.md)).
 
 **Releases.** A release is a tag `v<version>`, for example `v1.0.0`, on a commit of `main`. The workflow `.github/workflows/release.yml` checks that the tag, without its `v`, equals `project.version` in `pyproject.toml` and that the commit is on `main`, checks that `CHANGELOG.md` has an entry for that version whose counters equal those of `src/estel/_reference.py` (`tools/check_changelog.py`), and builds the distributions; `make check` checks only the form of the entries, never their counters, since a later bump of a counter leaves the released entries as they are. It then creates the version's GitHub Release as a draft, with the entry as its text and the distributions attached; publishes them to PyPI by Trusted Publishing, with no token or secret stored; and makes the draft public only once PyPI has the version, so that no public release announces a version PyPI does not hold. A run by hand publishes the chosen branch to TestPyPI instead, as a rehearsal, and creates no GitHub Release; it never publishes to PyPI.
 

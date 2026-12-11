@@ -444,16 +444,22 @@ def test_the_shape_is_checked() -> None:
 
 
 @pytest.mark.maths("M-DATA-TENSORPROD")
-def test_missing_values_raise_and_name_lf8() -> None:
-    """Data with a NaN, or given a mask, raise at construction (OP-41)."""
+def test_missing_values_are_a_map_of_the_product_grid() -> None:
+    """NaN at the same pixels of the 2D block at every index of the 1D block are read as the
+    mask, a map of the spatial shape (LF8, its first case); the data hold it as the map of the
+    2D block, static metadata of the pytree, kept by ``with_array`` and by the pytree round
+    trip. The other forms of the mask and their errors are tested in
+    ``tests/scattering/test_masks_tensor_prod.py``."""
     values = _valid_array()
-    values[0, 0, 0] = np.nan
-    with pytest.raises(NotImplementedError, match=r"1 NaN.*LF8.*Replace the NaN"):
-        DataTensorProd(values, [Data2D, Data1D], pbc=[True, True])
-    with pytest.raises(NotImplementedError, match=r"LF8.*Pass mask=None"):
-        DataTensorProd(
-            _valid_array(), [Data2D, Data1D], np.zeros((16, 16, 8), bool), pbc=[True, True]
-        )
+    values[0, 0, :] = np.nan
+    data = DataTensorProd(values, [Data2D, Data1D], pbc=[True, True])
+    expected = np.zeros(values.shape, dtype=bool)
+    expected[0, 0, :] = True
+    np.testing.assert_array_equal(data.mask, expected)
+    leaves, aux = data._tree_flatten()
+    assert aux[2] is not None
+    np.testing.assert_array_equal(DataTensorProd._tree_unflatten(aux, leaves).mask, expected)
+    np.testing.assert_array_equal(data.with_array(data.array).mask, expected)
 
 
 @pytest.mark.parametrize(

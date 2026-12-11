@@ -1,5 +1,5 @@
-"""The oracle of missing data in tensor products, M-MASK-TENSORPROD (``docs/maths_step2.md``, §6.12;
-register card LF8, task 2, issue #357), and its independent check.
+"""The oracle of missing data in tensor products, M-MASK-TENSORPROD (``docs/maths.md``; register
+card LF8, task 2, issue #357), and its independent check.
 
 The check has three parts, decided by the maintainer on 10 December 2026:
 
@@ -184,7 +184,7 @@ def test_hand_case_masks_follow_the_order_of_the_entry(pbc: bool) -> None:
 
 @pytest.mark.parametrize("pbc", [False, True])
 def test_hand_case_a_tie_is_valid(pbc: bool) -> None:
-    """Check A: m⁽⁰⁾ = μ_1 on block 1, columns 2, 3, 4, given as a list. Along block 1, output 1
+    """Check A: m⁽⁰⁾ = p_1 on block 1, columns 2, 3, 4, given as a list. Along block 1, output 1
     reads them on taps (2, 3, 4), 1.041: invalid; output 2 on taps (0, 1, 2), 0.5 = τ exactly:
     valid (OP-12); outputs 0 and 3 read at most two of them on taps (4, 5) or (0), 0.0076 and
     -0.0488: valid, in both paddings. The reweighting there is 1/(1 - 0.5) = 2, and a constant
@@ -672,7 +672,7 @@ SEPARABLE_J = (2, 2)
 
 
 def _separable_masks(n_times: int = 8) -> list[Bool]:
-    """μ_0 on the 2D block, 16 x 16, a 2 x 2 hole and one sample; μ_1 on the 1D block, one
+    """p_0 on the 2D block, 16 x 16, a 2 x 2 hole and one sample; p_1 on the 1D block, one
     frame."""
     mu_0 = np.zeros((16, 16), dtype=bool)
     mu_0[5:7, 9:11] = True
@@ -693,8 +693,8 @@ def _block_window(m: Bool, beta: int) -> NDArray[np.float64]:
 
 @pytest.mark.parametrize("pbc", [(False, False), (True, False), (False, True)])
 def test_separable_mask_gives_the_union_of_the_block_masks(pbc: tuple[bool, bool]) -> None:
-    """Check C ("Separable masks"): with m⁽⁰⁾ the union of μ_0 on the 2D block and μ_1 on the 1D
-    block, every mask is the union of the masks of μ_a on block a by the Cartesian oracle, each
+    """Check C ("Separable masks"): with m⁽⁰⁾ the union of p_0 on the 2D block and p_1 on the 1D
+    block, every mask is the union of the masks of p_a on block a by the Cartesian oracle, each
     constant along the other block, and every window is the product of the per-block windows,
     its size the product of the per-block counts."""
     mu = _separable_masks()
