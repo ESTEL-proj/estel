@@ -428,13 +428,14 @@ def test_every_mask_of_the_definition_is_computed(
     expected: Callable[[], NDArray[np.bool_]],
     scales: tuple[list[int], list[int]],
 ) -> None:
-    """The masks the first case of LF8 refused are computed (M-MASK-TENSORPROD, "Data"): one that
-    varies along a 1D block, read from the NaN or given as an array, an entry on a 1D block, entries
-    on two blocks (their union), and products with two 2D blocks or none. ``data.mask`` is the map
-    of the spatial shape, and the statistics are finite and the same whatever the form of the
-    mask: the same mask given as an array, on a field without NaN, gives the same vector, bit for
-    bit, since the missing values are never read (OP-27). The sizes leave a valid pixel to every
-    family: one missing time step, dilated by two supports of 5 samples, covers a series of 8."""
+    """Masks that are not a hole of the one 2D block constant along the others are computed
+    (M-MASK-TENSORPROD, "Data"): one that varies along a 1D block, read from the NaN or given as an
+    array, an entry on a 1D block, entries on two blocks (their union), and products with two 2D
+    blocks or none. ``data.mask`` is the map of the spatial shape, and the statistics are finite
+    and the same whatever the form of the mask: an operator built from the same mask given as an
+    array, on a field without NaN, gives the same vector, bit for bit, since the missing values
+    are never read (OP-27). The sizes leave a valid pixel to every family: one missing time step,
+    dilated by two supports of 5 samples, covers a series of 8."""
     data = build()
     assert data.mask is not None
     np.testing.assert_array_equal(data.mask, expected())
@@ -443,9 +444,10 @@ def test_every_mask_of_the_definition_is_computed(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13
         operator = STOperatorTensorProd(data, *scales, standardize=False)
+        other = STOperatorTensorProd(as_array, *scales, standardize=False)
     vector = _vector(operator, data)
     assert np.isfinite(vector).all()
-    np.testing.assert_array_equal(_vector(operator, as_array), vector)
+    np.testing.assert_array_equal(_vector(other, as_array), vector)
 
 
 @pytest.mark.parametrize(

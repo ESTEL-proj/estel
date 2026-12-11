@@ -10,8 +10,8 @@ two channels with their cross terms, J = (2, 1). The JVP through the L0 primitiv
 product (``Backend.hvp``) in the full tier, in float64, with the tolerances of
 ``[differentiation.float64]`` in ``tests/tolerances.toml``; the Hessian-vector product also with
 a mask on the 2D block, constant in time, and with a mask that varies along both blocks (LF8).
-The parity of the gradient of the
-synthesis loss with STL is in ``tests/parity/test_tensor_prod.py``.
+The parity of the gradient of the synthesis loss with STL is in
+``tests/parity/test_tensor_prod.py``.
 """
 
 from __future__ import annotations

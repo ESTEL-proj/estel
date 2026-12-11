@@ -260,7 +260,9 @@ class STFiltersTensorProd(_FilterFieldsTensorProd, STFilters):
     what ``STOperatorTensorProd.filters`` gives. Backend arrays in the operator's dtype, built once
     from the plan (:func:`build_filters_tensor_prod`); a pytree whose leaves are the arrays and
     whose static part is the key of its plan (:func:`_register_filters`). Its tables grow with
-    the chunks of the segments and with the pixels of one block, never with the coefficients."""
+    the chunks of the segments, never with the coefficients; its pixel arrays are maps of one
+    block without missing values, and maps of the product grid with them (maths.md
+    M-MASK-TENSORPROD)."""
 
     _plan_key: tuple[Any, ...] = field(kw_only=True, repr=False)
 

@@ -18,8 +18,7 @@
 - **Means with no pixel** (M-MEAN, OP-3): the plan leaves out exactly the means whose oracle
   window is empty, warns once naming them, and its vector equals the oracle's.
 
-The configurations: the first case of LF8 (a hole of the 2D block, constant along the 1D blocks,
-``CASES``); general masks on 2D+1D data of 16 x 16 x 16 with J = (2, 2), the card's "Done when",
+The configurations: a hole of the one 2D block, constant along the 1D blocks (``CASES``); general masks on 2D+1D data of 16 x 16 x 16 with J = (2, 2), the card's "Done when",
 periodic and not, separable and varying in time, and a mask on the 1D block alone (``GENERAL``);
 and masks that leave some means without a pixel (``EMPTY_CASES``). The last test checks that the
 configurations reach what a kind mask would not.
@@ -126,8 +125,8 @@ def _case(*settings: Any, mask: Any, batch: int = 1) -> Case:
 
 
 def _hole_case(*settings: Any, hole: Bool, listed: bool, batch: int = 1) -> Case:
-    """A case of the first case of LF8: ``hole`` on the one 2D block, constant along the
-    others, as a list or as the array of the spatial shape."""
+    """A case with ``hole`` on the one 2D block, constant along the others, as a list or as the
+    array of the spatial shape."""
     blocks, shape = settings[0], settings[1]
     m = blocks.index(2)
     if listed:
@@ -254,7 +253,7 @@ CASES = {
         "none", hole=_edge_hole_16(), listed=False,
     ),
 }  # fmt: skip
-"""The first case of LF8: a hole of the 2D block, constant along the 1D blocks."""
+"""A hole of the one 2D block, constant along the 1D blocks."""
 
 GENERAL = {
     "2d-1d periodic, separable, list": _case(

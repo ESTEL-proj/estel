@@ -200,6 +200,7 @@ def _first_layer(
     n_blocks = len(blocks)
     xp = backend.xp
     steps = filters.first_steps
+    masked = plan.mask is not None
 
     def stage(
         a: int, prefix: ScaleTensorProd, level: ScaleTensorProd, y: Any
@@ -211,7 +212,8 @@ def _first_layer(
         chain, current = y, level
 
         def maps(d: int) -> tuple[Any, Any] | None:
-            return steps[(prefix, d)] if steps else None
+            # Read by their key: with a mask, a missing map fails, never gives a plain step.
+            return steps[(prefix, d)] if masked else None
 
         for j in range(block.J):
             chain, current = _bring(wavelets, chain, current, a, block.scale_levels[j], maps)
@@ -296,6 +298,7 @@ def _second_layer_grams(
     loop = plan.loop
     n_rows = math.prod(plan.L) * plan.n_channels
     steps = filters.second_steps
+    masked = plan.mask is not None
 
     def as_arm(u: Any) -> Any:
         # (Nb, L_{B-1}, …, L_0, Nc, *spatial) -> (Nb, 1, L·Nc, *spatial): one arm.
@@ -333,7 +336,8 @@ def _second_layer_grams(
                     def maps(
                         d: int, prefix: ScaleTensorProd = prefix, tail: ScaleTensorProd = tail
                     ) -> tuple[Any, Any] | None:
-                        return steps[(prefix, tail, d)] if steps else None
+                        # Read by their key: with a mask, a missing map fails.
+                        return steps[(prefix, tail, d)] if masked else None
 
                     previous, _ = _bring(wavelets, previous, before, a, block.scale_levels[j], maps)
                 new = groups[(j, *tail)]

@@ -297,7 +297,7 @@ a (maths.md M-MASK-TENSORPROD, "Order"); ``()`` for the field."""
 
 
 @dataclass(frozen=True, eq=False)
-class BlockMaskRulesCartesian:
+class BlockMaskRulesCartesianTensorProd:
     """What the masks of a tensor product read of one of its Cartesian blocks (maths.md
     M-MASK-TENSORPROD, "Notation"): its axes in the spatial shape, its smoothing kernel s_a, the
     footprint E_a of its wavelets, its threshold τ_a and its padding."""
@@ -332,7 +332,7 @@ class MaskMapsTensorProd:
     shape of its level. Without the order of the blocks, which the history holds, the thresholds
     would not define the masks (the entry, "Order")."""
 
-    def __init__(self, mask: BoolMap, blocks: Sequence[BlockMaskRulesCartesian]) -> None:
+    def __init__(self, mask: BoolMap, blocks: Sequence[BlockMaskRulesCartesianTensorProd]) -> None:
         self._mask = np.asarray(mask, dtype=bool)
         self._blocks = tuple(blocks)
         self.invalid: Callable[[HistoryTensorProd], BoolMap] = functools.cache(self._invalid)

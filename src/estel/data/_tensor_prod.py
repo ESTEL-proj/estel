@@ -398,13 +398,10 @@ def _from_entries(
     return _frozen_mask(grid, cls)
 
 
-def _list_form(
-    specs: tuple[BlockSpecTensorProd, ...], shapes: tuple[tuple[int, ...], ...], at: int = -1
-) -> str:
-    """The list form of ``mask``, for the messages: ``mask=[<…>, None]``, the entry of block
-    ``at`` (or of the first 2D block, else of block 0) a boolean array of its shape."""
-    if at < 0:
-        at = next((a for a, spec in enumerate(specs) if spec.geometry.ndim == 2), 0)
+def _list_form(specs: tuple[BlockSpecTensorProd, ...], shapes: tuple[tuple[int, ...], ...]) -> str:
+    """The list form of ``mask``, for the messages: ``mask=[<…>, None]``, the entry of the first
+    2D block, else of block 0, a boolean array of its shape."""
+    at = next((a for a, spec in enumerate(specs) if spec.geometry.ndim == 2), 0)
     entries = [
         f"<boolean array of shape {shape}>" if a == at else "None" for a, shape in enumerate(shapes)
     ]

@@ -65,7 +65,7 @@ from numpy.typing import NDArray
 from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data, DownsampleWeights
-from ..data._masks import BlockMaskRulesCartesian, MaskMapsTensorProd
+from ..data._masks import BlockMaskRulesCartesianTensorProd, MaskMapsTensorProd
 from ..data._static import StaticArray
 from ..data._tensor_prod import DataTensorProd
 from ._banks_cartesian import (
@@ -128,7 +128,7 @@ class WaveletPlanTensorProd(WaveletPlan):
         for block in self.blocks:
             n_axes = block.ndim
             rules.append(
-                BlockMaskRulesCartesian(
+                BlockMaskRulesCartesianTensorProd(
                     axes=tuple(range(first, first + n_axes)),
                     kernel=smoothing_kernel_cartesian(n_axes),
                     footprint=(block.kernel_size,) * n_axes,
@@ -571,6 +571,13 @@ class WaveletOperatorTensorProd(WaveletOperator):
         invalid inputs selected out (a NaN there is never read, OP-27), the output reweighted,
         each map broadcast over ``x`` as it is, since a map of the product grid may differ from
         one map of ``x`` to another (the arms of the second layer, maths.md M-MASK-TENSORPROD)."""
+        if (maps is None) != (self._plan.mask is None):
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback and "
+                f"the mask of the data. WaveletOperatorTensorProd, a step along block {a} at level "
+                f"{level}: pass the maps of the step (M-DOWN-MASK) exactly when the data have "
+                "missing values (maths.md M-MASK-TENSORPROD)."
+            )
         xp = _registry.backend_named(self._data.backend).xp
         if maps is not None:
             x = xp.where(maps[0], x, xp.zeros_like(x))

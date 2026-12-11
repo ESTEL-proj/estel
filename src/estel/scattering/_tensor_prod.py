@@ -29,8 +29,9 @@ what the loop of ``_loop_tensor_prod.py`` reads besides the plan of each block:
   are packed comes from the layout, with the filters (``_filters.build_filters_tensor_prod``).
 
 Every table grows with the number of chunks of a segment and of orientations, never with the
-number of coefficients, and nothing has the size of the full grid (decision 3 of T3.7; issue
-#23, "Decisions of the maintainer for T3.2", point 4). Without missing values, the crops of the
+number of coefficients, and nothing has the size of the full grid of the statistics (decision 3
+of T3.7; issue #23, "Decisions of the maintainer for T3.2", point 4). The pixel arrays are
+another matter. Without missing values, the crops of the
 blocks are the only pixel arrays, one per block, arm and level, of the shape of that block; with
 them, the windows and the maps of the steps are maps of the product grid, since the mask may
 vary along every block (no per-block storage of a separable mask: an optimisation for LF62,
