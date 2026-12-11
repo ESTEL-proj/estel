@@ -212,7 +212,7 @@ def test_hand_case_a_tie_is_valid(pbc: bool) -> None:
 # ---------------------------------------------------------------------- B. a direct transcription
 #
 # The entry written again, per output pixel, on a 2D x 1D grid of 16 x 16 x 16: block 0 the axes
-# (0, 1), periodic, two orientations, block 1 the axis 2, not periodic, two orientations. Nothing
+# (0, 1), periodic, four orientations, block 1 the axis 2, not periodic, two orientations. Nothing
 # but the values of the kernels comes from the oracle. Each step reads, for every output n at
 # once, the samples the definition names (``_gather``, through the table ``_sources`` of the
 # padding rule), and sums them with the kernel: the formula of each output. Every size is even, so
@@ -222,12 +222,10 @@ B_BLOCKS = (2, 1)
 B_AXES = ((0, 1), (2,))
 B_SHAPE = (16, 16, 16)
 B_J = (2, 2)
-# Two orientations in the 2D block, for a margin under the budget of the fast tier when it runs on
-# several workers (issue #368): with L = 4 the second-layer test takes 0.12 to 0.14 s of CPU alone,
-# with L = 2 about 0.07 s, most of it the oracle's own call. What check B is chosen for (the masks,
-# their order, the reweighting, the windows) does not depend on L, and a mix-up of the orientation
-# axes of the two blocks still changes the values compared.
-B_L = (2, 2)
+# The default orientations of each block, four in the 2D block and two in the 1D block, so that
+# the four 2D wavelets are compared. Each of the two means tests takes 0.10 to 0.13 s of CPU alone,
+# first in its process, about half of it the oracle's own call (issue #368).
+B_L = (4, 2)
 B_PBC = (True, False)
 SMOOTHING = {2: cartesian.spec_smoothing_kernel_2d(), 1: cartesian.spec_smoothing_kernel_1d()}
 WAVELETS = {2: cartesian.spec_wavelets_2d(B_L[0]), 1: cartesian.spec_wavelets_1d(B_L[1])}
