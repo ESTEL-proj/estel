@@ -21,7 +21,16 @@ import pytest
 from numpy.typing import NDArray
 
 import estel
-from estel import Data, Data1D, Data2D, STOperator, STOperatorTensorProd, STStatistics, _config
+from estel import (
+    Data,
+    Data1D,
+    Data2D,
+    DataTensorProd,
+    STOperator,
+    STOperatorTensorProd,
+    STStatistics,
+    _config,
+)
 from estel._spec import cartesian as spec
 from estel.backend import _registry
 from estel.backend._protocol import Backend, DType
@@ -361,6 +370,60 @@ def test_what_is_not_data_plan_or_statistics_is_refused(
     an operator, here swapped."""
     with pytest.raises(TypeError, match=message):
         call()
+
+
+_SHORT = r"with pbc(\[\d\])?=True needs every axis of .* to hold at least {} samples"
+
+
+@pytest.mark.maths("M-DATA-2D", "M-DOWN", "M-LP")
+@pytest.mark.parametrize(
+    ("geometry", "sizes", "J", "lowpass", "pbc", "refused"),
+    [
+        ("1D", (4,), 2, None, True, None),
+        ("1D", (4,), 3, None, True, _SHORT.format(8) + r".*Use J ≤ 2, or larger data"),
+        ("1D", (4,), 3, None, False, None),
+        ("2D", (8, 8), 3, None, True, None),
+        ("2D", (8, 8), 4, None, True, _SHORT.format(16) + r".*Use J ≤ 3, or larger data"),
+        ("1D+2D", (4, 32, 32), [2, 3], None, True, None),
+        ("1D+2D", (4, 32, 32), [2, 3], "ST", True, r"J\[0\]=2 .*J\[0\] ≤ 1, lowpass=None,"),
+        ("1D+2D", (4, 32, 32), [3, 3], None, True, r"J\[0\]=3 .*Use J\[0\] ≤ 2, or larger"),
+        ("1D+2D", (8, 32, 32), [3, 3], "ST", True, _SHORT.format(16) + r" with its low-pass"),
+        ("1D+2D", (16, 32, 32), [3, 3], "ST", True, None),
+        ("1D+2D", (16, 8, 8), [2, 3], "ST", True, r"J\[1\]=3 with pbc\[1\]=True .* block 1"),
+    ],
+    ids=lambda value: str(value).replace(" ", ""),
+)
+def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
+    geometry: str,
+    sizes: tuple[int, ...],
+    J: Any,  # noqa: N803
+    lowpass: str | None,
+    pbc: bool,
+    refused: str | None,
+) -> None:
+    """A periodic axis needs 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
+    M-DATA-2D, "Size"; issue #373): a shorter one is refused when the operator is built, with
+    the largest J that fits and, when the low-pass filter is what fails, ``lowpass=None``; the
+    configurations that fit, and an open axis of the same size, are built and applied."""
+    field = _field((1, 1, *sizes))
+
+    def build() -> tuple[Any, Any]:
+        if geometry == "1D+2D":
+            data = DataTensorProd(field, [Data1D, Data2D], pbc=[pbc, pbc])
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)  # OP-13, OP-34
+                return data, STOperatorTensorProd(data, J, lowpass=lowpass, standardize=False)
+        single = (Data1D if geometry == "1D" else Data2D)(field, pbc=pbc)
+        return single, _operator(single, J)
+
+    if refused is not None:
+        with pytest.raises(ValueError, match=refused):
+            build()
+        return
+    data, operator = build()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13
+        operator.apply(data)
 
 
 @pytest.mark.parametrize(
