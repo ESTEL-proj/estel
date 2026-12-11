@@ -220,9 +220,12 @@ jobs:
           fi
 
   full-torch:
-    # A matrix of one: skipped on a pull request, it reports under its name unexpanded, never as
-    # "full tier (torch)", so a re-run of this workflow cannot hide a full tier of full-tier.yml
-    # that failed (issue #370; the header of full-tier.yml).
+    # A matrix of one, a precaution (issue #370): skipped on a pull request, it reports under its
+    # name unexpanded, never as "full tier (torch)", the name of the job of full-tier.yml. The checks
+    # of a pull request were seen kept one per name per workflow: on #371, "full tier (torch)" of
+    # this workflow and that of full-tier.yml were both listed (`gh pr checks`). How GitHub's page
+    # and the ruleset group the checks of one name across workflows was not verified. On main, the
+    # job's name is "full tier (torch)".
     name: full tier (${{ matrix.name }})
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest

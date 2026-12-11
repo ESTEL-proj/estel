@@ -10,12 +10,13 @@
 # that another label (protected-ok, test-change) does not start the full tier again. Removing the
 # label does not run it: a run in progress goes on to its end. A closed pull request runs nothing.
 # The event of another label still starts a run, whose jobs are skipped; it must not hide the
-# result of the full tier (decision 5, completed). A pull request shows one check per name, the
-# newest. A skipped matrix job reports under its name unexpanded, "full tier (${{ matrix.name }})"
-# and "full tier (jax, ${{ matrix.name }})", never under the name of a job that ran: so each job
-# here is a matrix, the PyTorch one a matrix of one, and a skipped run never replaces the check of
-# a full-tier job that ran. Keep every job of this workflow a matrix with its name in
-# ${{ matrix.name }}.
+# result of the full tier (decision 5, completed). The checks of a pull request keep one check per
+# name per workflow, the newest of that workflow (seen on #371 and #374, `gh pr checks`): on #371,
+# a skipped run of this workflow replaced its own failed "full tier (torch)". A skipped matrix job
+# reports under its name unexpanded, "full tier (${{ matrix.name }})" and "full tier (jax,
+# ${{ matrix.name }})", never under the name of a job that ran: so each job here is a matrix, the
+# PyTorch one a matrix of one, and a skipped run of this workflow never replaces its own failed
+# job (shown on #374). Keep every job of this workflow a matrix with its name in ${{ matrix.name }}.
 #
 # Scope (task T0.7; the comment of tier0.yml): a change whose files are all in the no-test scope of
 # tools/ci_scope.py runs no test; each job only reports the skip.
