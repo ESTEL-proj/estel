@@ -452,12 +452,13 @@ def spec_padded_fraction_cartesian(
     ``spatial_shape`` is the shape of level 0, 1D or 2D. ``history`` holds the scales of the
     wavelet filterings of the map, as in M-BORDER: none (the field, at level 0 only: above it,
     the field is the low-pass filter, not counted by the entry, and refused), one, j (W_j x), or
-    two, j2 ≤ j3 (ψ_{l3} ⋆ D_{j2→j3} U_{j2} x); ``level`` is at least the last of them. From f = 0 on
-    the field at level 0: a downsampling step (``spec_fraction_down_cartesian``) per level up to
-    the first scale, the filtering by ψ_l at that level (``spec_fraction_conv_cartesian``), the
-    modulus, which leaves f unchanged, steps up to the second scale, the filtering by ψ_{l3};
-    then steps up to ``level``. f is computed for every orientation index, l for one filtering,
-    (l2, l3) for two, and the largest is kept: one fraction per map.
+    two, j2 ≤ j3 (ψ_{l3} ⋆ D_{j2→j3} U_{j2} x); ``level`` is at least the last of them. From
+    f = 0 on the field at level 0: a downsampling step (``spec_fraction_down_cartesian``) per
+    level up to the first scale, the filtering by ψ_l at that level
+    (``spec_fraction_conv_cartesian``), the modulus, which leaves f unchanged, steps up to the
+    second scale, the filtering by ψ_{l3}; then steps up to ``level``. f is computed for every
+    orientation index, l for one filtering, (l2, l3) for two, and the largest is kept: one
+    fraction per map.
     """
     ndim = len(spatial_shape)
     _check_ndim(ndim)

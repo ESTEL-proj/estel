@@ -73,7 +73,7 @@ class TestWidths:
         assert cartesian.spec_rectangle_width_cartesian(cascade) > 0
 
     @pytest.mark.parametrize(
-        ("histories", "levels", "L_blocks", "pbc"),
+        ("histories", "levels", "orientations", "pbc"),
         [
             (((0,), (0,), (0,)), (0, 0), L, (False, False)),
             (((0,), (0,)), (0, 0, 0), L, (False, False)),
@@ -86,11 +86,11 @@ class TestWidths:
         self,
         histories: Any,
         levels: Any,
-        L_blocks: Any,
-        pbc: Any,  # noqa: N803
+        orientations: Any,
+        pbc: Any,
     ) -> None:
         with pytest.raises(ValueError, match="one pbc per block"):
-            spec.spec_crop_width_tensor_prod(SHAPE, BLOCKS, histories, levels, L_blocks, pbc)
+            spec.spec_crop_width_tensor_prod(SHAPE, BLOCKS, histories, levels, orientations, pbc)
 
     @pytest.mark.parametrize(
         ("pbc", "expected"),
