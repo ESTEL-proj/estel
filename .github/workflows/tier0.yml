@@ -220,10 +220,17 @@ jobs:
           fi
 
   full-torch:
-    name: full tier (torch)
+    # A matrix of one: skipped on a pull request, it reports under its name unexpanded, never as
+    # "full tier (torch)", so a re-run of this workflow cannot hide a full tier of full-tier.yml
+    # that failed (issue #370; the header of full-tier.yml).
+    name: full tier (${{ matrix.name }})
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - { name: torch }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
