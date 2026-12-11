@@ -20,9 +20,9 @@
 
 The configurations: a hole of the one 2D block, constant along the 1D blocks (``CASES``);
 general masks on 2D+1D data of 16 x 16 x 16 with J = (2, 2), the card's "Done when", periodic
-and not, separable and varying in time, and a mask on the 1D block alone (``GENERAL``); and masks
-that leave some means without a pixel (``EMPTY_CASES``). The last test checks that the
-configurations reach what a kind mask would not.
+and not, separable and varying in time, a mask on the 1D block alone, and a mask for which the
+order of layer 2 matters (``GENERAL``); and masks that leave some means without a pixel
+(``EMPTY_CASES``). The last test checks that the configurations reach what a kind mask would not.
 
 Comparisons of two float64 computations use ``[rounding.float64]`` of ``tests/tolerances.toml``,
 atol relative to the largest expected value. A disagreement is a finding: change neither the
@@ -201,6 +201,17 @@ def _land_16() -> Bool:
     return hole
 
 
+def _two_pixels() -> Bool:
+    """Two missing samples of 16 x 16 x 16, at (8, 2, 2) and (8, 7, 5): a mask with which the
+    order of layer 2 matters (M-MASK-TENSORPROD, "Order"). The convolution along the 2D block
+    and the downsampling along the 1D block do not commute: brought down along both blocks
+    before their convolutions, the arms would have other masks (found by the second independent
+    review of #378)."""
+    mask = np.zeros((16, 16, 16), dtype=bool)
+    mask[8, 2, 2] = mask[8, 7, 5] = True
+    return mask
+
+
 def _time_step(t: int, at: int) -> Bool:
     found: Bool = np.arange(t) == at
     return found
@@ -277,10 +288,15 @@ GENERAL = {
         (1, 2), (16, 16, 16), (True, True), (2, 2), (2, 4), "ST", 2, True, "none",
         mask=np.moveaxis(_disc_in_time(2), -1, 0).copy(),
     ),
+    "2d-1d periodic, two pixels, the order of layer 2": _case(
+        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
+        mask=_two_pixels(),
+    ),
 }  # fmt: skip
 """General masks (the card's "Done when"): on 2D+1D data of 16 x 16 x 16 with J = (2, 2),
-periodic and not, separable and varying in time, on the 1D block alone, and with the 2D block
-second, where the mask varies along both blocks."""
+periodic and not, separable and varying in time, on the 1D block alone, with the 2D block
+second, where the mask varies along both blocks, and with two pixels for which the order of the
+steps of layer 2 changes the masks."""
 
 WITH_STEPS: dict[str, Case] = {**CASES, **GENERAL}
 """The cases of the test of the masks and maps: every mean of these has a valid pixel."""
@@ -576,6 +592,22 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
 # ---------------------------------------------------------------------- what the cases reach
 
 
+def _order_matters(case: Case, oracle: dict[str, Any]) -> bool:
+    """Whether some layer-2 mask of ``case`` changes when, after m₁(j2), every downsampling of
+    the arm is taken before the convolutions, block after block, instead of the order of the
+    entry (each block's downsamplings, then its convolution): read from the oracle's steps."""
+    for (j2, j3), expected in oracle["layer2"].items():
+        nu = oracle["layer1"][j2]
+        for a in range(len(case.blocks)):
+            for _ in range(j3[a] - j2[a]):
+                nu = spec.spec_mask_down_tensor_prod(nu, case.blocks, a, case.pbc)[0]
+        for a in range(len(case.blocks)):
+            nu = spec.spec_mask_conv_tensor_prod(nu, case.blocks, a, case.pbc)
+        if not np.array_equal(nu, expected):
+            return True
+    return False
+
+
 def _varies(case: Case, a: int) -> bool:
     """Whether the mask of ``case`` varies along block ``a``."""
     first = sum(case.blocks[:a])
@@ -592,13 +624,14 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
     sample on its first and on its last row; a first downsampling of the 2D block with a
     fraction f, 0.33 < f ≤ 0.5, at some pixel; a mask that varies along a 1D block and along the
     2D block, periodic and open; a mask that varies along a 1D block only; a mask that varies
-    along the second block, not along the first; and means with no pixel, the centred scale
-    among them, with every family keeping some."""
+    along the second block, not along the first; means with no pixel, the centred scale among
+    them, with every family keeping some; and a layer-2 mask that the order of the steps of the
+    entry decides (M-MASK-TENSORPROD, "Order": Δ_a and T_b do not commute)."""
     reached: dict[str, list[str]] = {
         key: []
         for key in (
             "survives", "borders", "edge", "fraction", "varies periodic", "varies open",
-            "1D only", "second block", "empty",
+            "1D only", "second block", "empty", "order",
         )
     }  # fmt: skip
     for name, case in ALL.items():
@@ -632,4 +665,6 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
         centred = "centre" in windows and not windows["centre"].any()
         if centred and all(0 < len(empty[f]) < len(windows[f]) for f in empty):
             reached["empty"].append(name)
+        if _order_matters(case, oracle):
+            reached["order"].append(name)
     assert all(reached.values()), reached

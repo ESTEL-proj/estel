@@ -150,7 +150,7 @@ The operators are `STOperator` [P], single-domain, and `STOperatorTensorProd` [P
 | LF6 | the low-pass filter in every geometry: the low-pass fields of `WaveletPlanSingleDomain` read by every leaf; a hook `_lowpass` of `Data`, implemented by every leaf, HEALPix included |
 | LF9 | HEALPix blocks in tensor products: `DataHealpix` gains the block capability and the hooks along a block's axes; the blocks of `WaveletPlanTensorProd` become `WaveletPlanSingleDomain`; names ending with a run (`…_healpix_tensor_prod`, §2.4.1) |
 | LF7, LF61 | an estimator for non-periodic data, spectra on odd sizes: values and options of the Cartesian estimators; no class |
-| LF8 | masks in tensor products: mask builders ending with `_tensor_prod`; no class |
+| LF8 | masks in tensor products: built in #378, the static maps of the product grid per history, `MaskMapsTensorProd` with the rules of each block, `BlockMaskRulesCartesianTensorProd`, in `estel.data._masks` beside `MaskMaps`; no class of the hierarchy; the cost on the benchmark of step 2 is task 4 of the card |
 | LF42 | masks per channel: a channel axis in the masks of every geometry; no class |
 | LF34 | partitioned execution, every geometry (`DataHealpix(partition=…)` reserved today); no class |
 | LF22 | optimised wavelets: new banks, in the module of banks of their geometry |
