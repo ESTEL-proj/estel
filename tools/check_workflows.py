@@ -10,6 +10,18 @@ For every ``.github/workflows/*.yml`` (and ``*.yaml``):
 * **Least privilege.** The workflow has a top-level ``permissions:`` block; jobs add only the
   extra permissions they need.
 
+And for ``.github/workflows/tier0.yml`` (reference, §5.3; issue #366):
+
+* **The commands of the required jobs.** Each job the main ruleset requires, found by its
+  ``name:``, runs every command ``REQUIRED`` lists for it: a command is present when the ``run:``
+  of one of the job's steps (a key of the step itself, not of its ``with:`` or ``env:``) holds it
+  as a whole word, outside the lines of a script that start with ``#`` (``make check`` is not
+  present in ``make check-tools``). The list names commands, not steps, so a step may be
+  renamed. A missing job or command fails. Limits: a step switched off by its ``if:`` still
+  counts (accepted by the decision of 11 December 2026); so does a command whose failure the
+  script or the step ignores (``echo``, ``|| true``, ``continue-on-error``). Review reads for
+  those.
+
 The workflows are read line by line, without a YAML library: they use the block style, one
 key per line, which is all this check needs.
 """
@@ -29,6 +41,19 @@ DIGEST_RE = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 KEY_RE = re.compile(r"^(?P<key>[A-Za-z0-9_-]+)\s*:(?:\s+(?P<value>.*))?$")
 BLOCK_RE = re.compile(r"^[|>][-+0-9]*$")
 FALSE_RE = re.compile(r"""^(?:false|'false'|"false")$""")
+TIER0 = WORKFLOWS / "tier0.yml"
+REQUIRED: dict[str, tuple[str, ...]] = {
+    "make check": (
+        "make check-tools",
+        "make check",
+        "tools/version_impact.py",
+        "tools/check_test_changes.py",
+        "tools/check_reference_manifest.py",
+        "tools/check_protected_paths.py",
+    ),
+    "make check (jax)": ("make test-fast",),
+}
+"""The commands each required job of ``tier0.yml`` must run, by the job's ``name:``."""
 FIX_PIN = (
     "Resolve the tag to its commit with `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` "
     "(for an annotated tag, dereference it with `gh api repos/<owner>/<repo>/git/tags/<sha>`), "
@@ -174,6 +199,82 @@ def check_workflow(path: Path, root: Path) -> list[str]:
     return errors
 
 
+def job_runs(text: str) -> dict[str, list[str]]:
+    """The ``run:`` texts of each job of a workflow, by the job's ``name:`` (or its key, if it
+    has none); a block scalar's lines are joined by spaces."""
+    raw = text.splitlines()
+    jobs: dict[str, tuple[str, list[str]]] = {}
+    in_jobs = False
+    current = ""
+    step = -1  # the column of the keys of a step of the current job, once its `steps:` is seen
+    for line in parse(text):
+        if line.column == 0:
+            in_jobs = line.key == "jobs"
+            current = ""
+            continue
+        if not in_jobs:
+            continue
+        if line.column == 2 and line.key and not line.item:
+            current = line.key
+            jobs[current] = (current, [])
+            step = -1
+            continue
+        if not current:
+            continue
+        runs = jobs[current][1]
+        if line.column == 4 and not line.item:
+            if line.key == "name":
+                jobs[current] = (line.value, runs)
+            step = 0 if line.key == "steps" else -1
+            continue
+        if step == 0 and line.item:
+            step = line.column
+        if line.key == "run" and step > 0 and line.column == step:
+            if BLOCK_RE.match(line.value):
+                block = []
+                for text_line in raw[line.number :]:
+                    indent = len(text_line) - len(text_line.lstrip())
+                    if text_line.strip() and indent <= line.column:
+                        break
+                    if not text_line.strip().startswith("#"):
+                        block.append(text_line.strip())
+                runs.append(" ".join(block))
+            else:
+                runs.append(line.value)
+    return dict(jobs.values())
+
+
+def _holds(run: str, command: str) -> bool:
+    """Whether ``run`` holds ``command`` as a whole word."""
+    return re.search(rf"(?<![\w./-]){re.escape(command)}(?![\w-])", run) is not None
+
+
+def check_required(root: Path) -> list[str]:
+    """The commands of ``REQUIRED`` that their job of ``tier0.yml`` does not run."""
+    path = root / TIER0
+    if not path.is_file():
+        return [
+            f"{TIER0} is missing: it holds the jobs the main ruleset requires "
+            f"({', '.join(REQUIRED)}). Restore it."
+        ]
+    jobs = job_runs(path.read_text())
+    errors = []
+    for job, commands in REQUIRED.items():
+        if job not in jobs:
+            errors.append(
+                f"{TIER0} has no job named `{job}`, which the main ruleset requires. Restore the "
+                "job, with that `name:` (reference, §5.3)."
+            )
+            continue
+        for command in commands:
+            if not any(_holds(run, command) for run in jobs[job]):
+                errors.append(
+                    f"{TIER0}: the job `{job}` runs no step with `{command}`. Restore the step "
+                    "that runs it: the guards of reference, §5.3 rely on it (issue #366)."
+                )
+    return errors
+
+
 def workflows(root: Path) -> list[Path]:
     folder = root / WORKFLOWS
     return sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])
@@ -183,7 +284,7 @@ def check(root: Path) -> list[str]:
     errors = []
     for path in workflows(root):
         errors += check_workflow(path, root)
-    return errors
+    return errors + check_required(root)
 
 
 def main(argv: list[str] | None = None) -> int:

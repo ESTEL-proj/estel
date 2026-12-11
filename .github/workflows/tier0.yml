@@ -11,7 +11,8 @@ name: tier0
 # - full, added on the default branch, nightly, by hand, and on a pull request labelled full-ci:
 #   every test, on both backends, in both dtypes, slow tests included, in jobs of their own.
 # A pull request runs again when a label is added or removed: full-ci switches the tier, and
-# tools/version_impact.py reads the labels. A closed pull request runs nothing (every job's `if`):
+# tools/version_impact.py, check_test_changes.py and check_protected_paths.py (the label
+# protected-ok) read the labels. A closed pull request runs nothing (every job's `if`):
 # removing a label after the merge would otherwise check the PR again against a main that already
 # holds it, and version_impact would fail.
 # A push runs the workflow on main only (task T2.17): a push to the branch of a pull request
@@ -158,6 +159,20 @@ jobs:
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: >
           uv run --locked python tools/check_test_changes.py
+          --base "origin/$BASE_REF" --labels "$PR_LABELS"
+
+      # The protected paths (reference, §5.3; tools/check_protected_paths.py; issue #366): a pull
+      # request that touches an entry of .github/CODEOWNERS, read on the base branch, fails unless
+      # it has the label protected-ok, which a maintainer sets; with the label, the entries are
+      # printed as a note. Adding or removing the label runs the pull request again. It runs even
+      # when an earlier step failed, and in the no-test scope too (.github/ is protected).
+      - name: Protected paths (pull requests only)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: >
+          uv run --locked python tools/check_protected_paths.py
           --base "origin/$BASE_REF" --labels "$PR_LABELS"
 
       # The reference values (reference, §5.3; tools/check_reference_manifest.py): the checksums of

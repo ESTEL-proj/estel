@@ -19,5 +19,12 @@ CLAUDE.md                     @Eralys @jmdelouis @pablo-richard
 docs/agents/review_rules.md   @Eralys @jmdelouis @pablo-richard
 docs/agents/value_changes.md  @Eralys @jmdelouis @pablo-richard
 .github/**                    @Eralys @jmdelouis @pablo-richard
-tools/make_reference.py       @Eralys @jmdelouis @pablo-richard
+tools/**                      @Eralys @jmdelouis @pablo-richard
+tests/_tolerances.py          @Eralys @jmdelouis @pablo-richard
+tests/conftest.py             @Eralys @jmdelouis @pablo-richard
+/Makefile                     @Eralys @jmdelouis @pablo-richard
+/pyproject.toml               @Eralys @jmdelouis @pablo-richard
+/uv.lock                      @Eralys @jmdelouis @pablo-richard
+/.readthedocs.yaml            @Eralys @jmdelouis @pablo-richard
+.claude/**                    @Eralys @jmdelouis @pablo-richard
 bench/thresholds.toml         @Eralys @jmdelouis @pablo-richard
