@@ -223,8 +223,8 @@ B_AXES = ((0, 1), (2,))
 B_SHAPE = (16, 16, 16)
 B_J = (2, 2)
 # The default orientations of each block, four in the 2D block and two in the 1D block, so that
-# the four 2D wavelets are compared. Each of the two means tests takes 0.10 to 0.13 s of CPU alone,
-# first in its process, about half of it the oracle's own call (issue #368).
+# the four 2D wavelets are compared. Each of the two means tests takes about 0.1 s of CPU alone,
+# first in its process, most of it the oracle's own call (issue #368).
 B_L = (4, 2)
 B_PBC = (True, False)
 SMOOTHING = {2: cartesian.spec_smoothing_kernel_2d(), 1: cartesian.spec_smoothing_kernel_1d()}
