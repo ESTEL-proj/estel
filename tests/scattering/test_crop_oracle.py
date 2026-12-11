@@ -48,7 +48,10 @@ def _union(a: Mask, b: Mask) -> Mask:
 
 
 def _oracle_masks(
-    mask: Mask, ndim: int, J: int, pbc: bool  # noqa: N803
+    mask: Mask,
+    ndim: int,
+    J: int,  # noqa: N803
+    pbc: bool,
 ) -> tuple[list[Mask], dict[tuple[int, int], Mask]]:
     """The invalid pixels of W_j x at level j and of ψ ⋆ D_{j2→j3} U_{j2} x at level j3, by the
     oracle (M-DOWN-MASK, M-MASK), as ``spec_scattering`` builds them."""

@@ -53,6 +53,8 @@ def kept(case: str, config: str) -> bool:
     """Whether the parity tests of ``config`` of the fixture ``case`` still run: not in
     :data:`REMOVED`."""
     return config not in REMOVED.get(case, frozenset())
+
+
 # Transfer document, Part II, §14.3: both libraries run in float64 for parity; float32 is a
 # secondary check.
 PARITY_RTOL = {"float64": 1e-10, "float32": 1e-5}
