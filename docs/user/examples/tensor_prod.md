@@ -43,7 +43,10 @@ plt.show()
 ```
 
 {py:class}`~estel.DataTensorProd` takes the array with its blocks, in the order of the axes, and
-one boundary condition per block. Tensor products take no mask in ESTEL 1.0.0:
+one boundary condition per block. Missing values go in `mask`, a boolean array of the spatial
+shape or a list with one entry per block, read as their union, for example `mask=[land, None]`
+for a land mask shared by every time step; a mask may vary along every block, a storm in space
+and time. This movie has none:
 
 ```{code-cell} ipython3
 data = estel.DataTensorProd(movie, [estel.Data2D, estel.Data1D], pbc=[True, True])

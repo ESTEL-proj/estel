@@ -787,7 +787,7 @@ In the seven cases, S1, S2, S3 and S4 have their NaN at the same entries as the 
 
 - **Shape.** Arrays are `(Nb, Nc, *N⁽⁰⁾, …, *N⁽ᴮ⁻¹⁾)`: the spatial axes of the blocks, in block order, with no axis between them. An array with the spatial axes only is promoted to `(1, 1, …)`, one with a single leading axis to `(1, Nc, …)`. Data must be real.
 - **Structure.** The list of block geometries is part of the data: for example `[2D, 1D]` for space and time, `[2D, 1D, 1D]` for space, depth and time. STL accepts any list of 2D and 1D blocks, in any order: `[1D, 2D]`, `[1D, 1D]`, `[2D, 2D]` and a single block also run. **⚠ OP-82**
-- **Size.** Each size of block a must be divisible by 2^(J\_a−1), as in M-DATA-2D, block by block. Nothing checks it when the operator is built: the computation fails at the first downsampling that meets an odd size (**⚠ OP-8**).
+- **Size.** Each size of block a must be divisible by 2^(J\_a−1), as in M-DATA-2D, block by block. ESTEL checks it when the operator is built, with the bound of M-DATA-2D, "Size", on a periodic block (**⚠ OP-8**).
 - **J and L.** Lists with one entry per block; an entry `None`, or no list at all, gives the default of the block. **⚠ OP-83**
 - **Default J.** J\_a = ⌊log₂ min N⁽ᵃ⁾⌋ − 2, for each block. A short block gets few scales: 8 time steps give J = 1.
 - **Default L.** The default of each block's geometry: 4 for a 2D block; **2 for a 1D block**, not 1 as for 1D data alone (M-WAV-1D). A 1D block accepts L = 1 or 2, as in section 2.
@@ -961,7 +961,7 @@ The rule of §1.11 applies. OP-3, OP-4, OP-8, OP-12, OP-13, OP-26, OP-27, OP-34 
 
 ### 3.11 Missing data — M-MASK-TENSORPROD
 
-**Status:** defined by ESTEL (LF8): STL does not support missing data in tensor products (OP-41), so this entry has no STL source. Decided: the observed-sample mask with per-block border crops, M-MASK on the product support (LF8, question 1, answer (b), 25 November 2026; reference, §10.7.3), and the rules below (10 December 2026). ESTEL computes today a mask that sits on the one 2D block of a product, constant along its 1D blocks, a mean with no valid pixel left out as M-MEAN and OP-3 say: every other mask of this entry raises a `NotImplementedError`, until the pull request of LF8 that follows (issue #357).
+**Status:** defined by ESTEL (LF8): STL does not support missing data in tensor products (OP-41), so this entry has no STL source. Decided: the observed-sample mask with per-block border crops, M-MASK on the product support (LF8, question 1, answer (b), 25 November 2026; reference, §10.7.3), and the rules below (10 December 2026). ESTEL computes every mask of this entry (LF8, issue #357), a mean with no valid pixel left out as M-MEAN and OP-3 say.
 
 **Notation.** Ω\_d is the product grid at the multi-level d (M-NOT-TENSORPROD). A mask m is a 0/1 map on Ω\_d, 1 = invalid. For block a: s\_a its smoothing kernel (M-SMOOTH-2D or M-SMOOTH-1D); τ\_a its threshold, 0.33 for a 2D block (M-DOWN-MASK) and 0.5 for a 1D block (M-SMOOTH-1D); E\_a the box of K = 5 ones on each axis of the block.
 

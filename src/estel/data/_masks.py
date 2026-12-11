@@ -14,10 +14,16 @@ reweighting of 0 there (maths.md OP-27). ``tests/parity/test_masks.py`` checks t
 Each downsampling step correlates with the smoothing kernel ``s``, the anti-aliasing filter of the
 downsampling (maths.md M-SMOOTH-2D, M-SMOOTH-1D), passed in; the wavelet footprint E is a box
 of the kernel size K on every spatial axis.
+
+A tensor product (:class:`MaskMapsTensorProd`; maths.md M-MASK-TENSORPROD) has the same steps
+along the axes of one block at a time, on the product grid: the mask of a map depends on the
+whole sequence of downsamplings and convolutions it went through, block after block, so its maps
+are built per history, on demand, by the plan of the loop.
 """
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -44,9 +50,8 @@ class MaskMaps:
     full_res: BoolMap
     """m⁽⁰⁾, the full-resolution mask."""
     smooth_invalid: Mapping[int, BoolMap]
-    """For ``d`` in 1 … max(scale_levels), or up to the low-pass level of a block of a tensor
-    product (``n_levels``): the invalid pixels of the field downsampled to level ``d`` (layer 0
-    of M-MASK)."""
+    """For ``d`` in 1 … max(scale_levels): the invalid pixels of the field downsampled to level
+    ``d`` (layer 0 of M-MASK)."""
     smooth_reweight: Mapping[int, RealMap]
     """For the same ``d``: the reweighting 1 / (1 - f) of the last step down to level ``d`` of
     the field (M-DOWN-MASK), 0 at invalid pixels."""
@@ -77,44 +82,68 @@ def _pad(a: RealMap, widths: Sequence[tuple[int, int]], pbc: bool) -> RealMap:
     return np.pad(a, list(widths), mode="wrap" if pbc else "edge")
 
 
-def _correlate(a: RealMap, kernel: RealMap, stride: int) -> RealMap:
-    """Valid correlation of ``a`` with ``kernel`` on every axis, at ``stride`` (M-CONV)."""
-    windows = np.lib.stride_tricks.sliding_window_view(a, kernel.shape)
-    windows = windows[tuple(slice(None, None, stride) for _ in range(a.ndim))]
-    axes = tuple(range(a.ndim, 2 * a.ndim))
-    return np.tensordot(windows, kernel, axes=(axes, tuple(range(a.ndim))))
+def _correlate(
+    a: RealMap, kernel: RealMap, stride: int, axes: Sequence[int] | None = None
+) -> RealMap:
+    """Valid correlation of ``a`` with ``kernel`` along ``axes`` (every axis by default), at
+    ``stride`` along them (M-CONV); the other axes are carried through."""
+    along = tuple(range(a.ndim)) if axes is None else tuple(axes)
+    windows = np.lib.stride_tricks.sliding_window_view(a, kernel.shape, axis=along)
+    steps = tuple(slice(None, None, stride if i in along else 1) for i in range(a.ndim))
+    tail = tuple(range(a.ndim, a.ndim + len(along)))
+    return np.tensordot(windows[steps], kernel, axes=(tail, tuple(range(kernel.ndim))))
 
 
-def downsample_step_cartesian(a: RealMap, s: RealMap, pbc: bool) -> RealMap:
-    """One downsampling step (M-DOWN): pad by ``(K-1)//2`` before and ``K//2`` after each axis,
-    correlate with ``s``, keep one pixel in two. ``s`` has one axis per axis of ``a``."""
-    if s.ndim != a.ndim:
+def _widths(
+    shape: Sequence[int], axes: Sequence[int] | None, per_axis: Sequence[tuple[int, int]]
+) -> list[tuple[int, int]]:
+    """The padding of every axis of a map of shape ``shape``: ``per_axis`` along ``axes`` (every
+    axis by default), none along the others."""
+    along = tuple(range(len(shape))) if axes is None else tuple(axes)
+    found = dict(zip(along, per_axis, strict=True))
+    return [found.get(i, (0, 0)) for i in range(len(shape))]
+
+
+def downsample_step_cartesian(
+    a: RealMap, s: RealMap, pbc: bool, axes: Sequence[int] | None = None
+) -> RealMap:
+    """One downsampling step (M-DOWN) along ``axes`` (every axis by default; the axes of one
+    block of a tensor product, M-NOT-TENSORPROD): pad by ``(K-1)//2`` before and ``K//2`` after
+    each of them, correlate with ``s``, keep one pixel in two. ``s`` has one axis per axis of
+    ``axes``."""
+    along = tuple(range(a.ndim)) if axes is None else tuple(axes)
+    if s.ndim != len(along):
         raise ValueError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-            f"the smoothing kernel has {s.ndim} axes but the map has {a.ndim}: pass the "
-            "smoothing kernel of the geometry, smoothing_kernel_cartesian(ndim) (maths.md "
-            "M-SMOOTH-2D, M-SMOOTH-1D)."
+            f"the smoothing kernel has {s.ndim} axes but the map has {len(along)} along which "
+            "it is downsampled: pass the smoothing kernel of the geometry, "
+            "smoothing_kernel_cartesian(ndim) (maths.md M-SMOOTH-2D, M-SMOOTH-1D)."
         )
-    odd = [n for n in a.shape if n % 2]
+    odd = [a.shape[i] for i in along if a.shape[i] % 2]
     if odd:
         raise ValueError(
             f"cannot downsample a map of shape {a.shape}: every axis must be even at each "
             "level, so the sizes must be divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8)."
         )
-    widths = [((k - 1) // 2, k // 2) for k in s.shape]
-    return _correlate(_pad(a, widths, pbc), s, stride=2)
+    widths = _widths(a.shape, along, [((k - 1) // 2, k // 2) for k in s.shape])
+    return _correlate(_pad(a, widths, pbc), s, stride=2, axes=along)
 
 
-def propagate_mask_conv_cartesian(mask: BoolMap, footprint: Sequence[int], pbc: bool) -> BoolMap:
-    """The invalid outputs of a convolution (M-MASK): an output is invalid when the kernel
-    footprint, a box of shape ``footprint`` centred on it, touches an invalid input.
+def propagate_mask_conv_cartesian(
+    mask: BoolMap, footprint: Sequence[int], pbc: bool, axes: Sequence[int] | None = None
+) -> BoolMap:
+    """The invalid outputs of a convolution (M-MASK) along ``axes`` (every axis by default; the
+    axes of one block of a tensor product, the Δ_a of M-MASK-TENSORPROD): an output is invalid
+    when the kernel footprint, a box of shape ``footprint`` along those axes centred on it,
+    touches an invalid input.
 
-    The mask is padded by ``⌊K/2⌋`` on each side like the data (circular if ``pbc``, replicate
-    otherwise), then correlated with the box: (E ⋆ m) > 0.
+    The mask is padded by ``⌊K/2⌋`` on each side of those axes like the data (circular if
+    ``pbc``, replicate otherwise), then correlated with the box: (E ⋆ m) > 0.
     """
     box = np.ones(tuple(footprint), dtype=np.float64)
-    widths = [(k // 2, k // 2) for k in footprint]
-    return _correlate(_pad(mask.astype(np.float64), widths, pbc), box, stride=1) > 0.0
+    widths = _widths(mask.shape, axes, [(k // 2, k // 2) for k in footprint])
+    padded = _pad(mask.astype(np.float64), widths, pbc)
+    return _correlate(padded, box, stride=1, axes=axes) > 0.0
 
 
 REWEIGHT_FLOOR = 1e-8
@@ -149,8 +178,6 @@ def build_mask_maps_cartesian(
     kernel_size: int,
     threshold: float,
     pbc: bool,
-    *,
-    n_levels: int | None = None,
 ) -> MaskMaps:
     """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK, M-MASK), on
     Cartesian data: :func:`build_mask_maps_with` with the box footprint of the wavelets and the
@@ -162,9 +189,6 @@ def build_mask_maps_cartesian(
     levels 0 … ``max(scale_levels)``; ``s`` the smoothing kernel of the geometry, summing to 1;
     ``kernel_size`` the wavelet support K; ``threshold`` the τ of the geometry
     (``Data2D._nan_threshold``, ``Data1D._nan_threshold``); ``pbc`` the padding mode.
-    ``n_levels``, when above ``max(scale_levels) + 1``, extends the maps of the field alone
-    (layer 0) to the levels up to ``n_levels - 1``: the level of the low-pass filter of a block
-    of a tensor product (M-LP), one more thresholded step of M-DOWN-MASK.
     """
     s = np.asarray(s, dtype=np.float64)
     if not np.isclose(s.sum(), 1.0):
@@ -181,7 +205,6 @@ def build_mask_maps_cartesian(
         decimate=lambda d, values: downsample_step_cartesian(values, s, pbc),
         threshold=threshold,
         pbc=pbc,
-        n_levels=n_levels,
     )
 
 
@@ -192,8 +215,6 @@ def build_mask_maps_with(
     decimate: Callable[[int, RealMap], RealMap],
     threshold: float,
     pbc: bool,
-    *,
-    n_levels: int | None = None,
 ) -> MaskMaps:
     """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK, M-MASK,
     M-MASK-HEALPIX), each map on the pixels of its level, for any geometry.
@@ -204,8 +225,7 @@ def build_mask_maps_with(
     from level ``d`` to ``d + 1`` (M-DOWN, M-DOWN-HEALPIX), applied to the 0/1 invalid map, after
     its own thresholding, as STL does. ``pbc`` goes to :attr:`MaskMaps.pbc`. The maps are
     computed level by level, every convolution of a level together, so that a geometry whose
-    tables are large needs those of one level at a time. ``n_levels`` extends the maps of the
-    field (layer 0) beyond the levels of the scales, as :func:`build_mask_maps_cartesian` says.
+    tables are large needs those of one level at a time.
     """
     m0 = np.asarray(mask, dtype=bool)
     scale_levels = tuple(int(d) for d in scale_levels)
@@ -217,13 +237,11 @@ def build_mask_maps_with(
             "J scales in 1.0.0."
         )
     n_scale_levels = max(scale_levels) + 1
-    n_field_levels = max(n_scale_levels, 0 if n_levels is None else int(n_levels))
 
     # Layer 0: the field downsampled from level 0, the invalid pixels of level d - 1 feeding
-    # level d (STL downsamples the thresholded mask, not the fraction); down to the level of
-    # the low-pass filter when asked (``n_levels``), the step to it thresholded likewise.
+    # level d (STL downsamples the thresholded mask, not the fraction).
     smooth = [(m0, np.ones(m0.shape))]
-    for d in range(1, n_field_levels):
+    for d in range(1, n_scale_levels):
         smooth.append(_threshold(decimate(d - 1, _as_real(smooth[-1][0])), threshold))
 
     layer1: dict[int, BoolMap] = {}
@@ -261,10 +279,94 @@ def build_mask_maps_with(
     return MaskMaps(
         pbc=pbc,
         full_res=m0,
-        smooth_invalid={d: smooth[d][0] for d in range(1, n_field_levels)},
-        smooth_reweight={d: smooth[d][1] for d in range(1, n_field_levels)},
+        smooth_invalid={d: smooth[d][0] for d in range(1, n_scale_levels)},
+        smooth_reweight={d: smooth[d][1] for d in range(1, n_scale_levels)},
         wav_invalid={key: value[0] for key, value in wav.items()},
         wav_reweight={key: value[1] for key, value in wav.items()},
         layer1=layer1,
         layer2=layer2,
     )
+
+
+# ---------------------------------------------------------------------- tensor products
+
+HistoryTensorProd = tuple[tuple[str, int], ...]
+"""The history of a map of a tensor product: the steps it went through, in order, each
+``("down", a)``, one downsampling along block a, or ``("conv", a)``, one convolution along block
+a (maths.md M-MASK-TENSORPROD, "Order"); ``()`` for the field."""
+
+
+@dataclass(frozen=True, eq=False)
+class BlockMaskRulesCartesian:
+    """What the masks of a tensor product read of one of its Cartesian blocks (maths.md
+    M-MASK-TENSORPROD, "Notation"): its axes in the spatial shape, its smoothing kernel s_a, the
+    footprint E_a of its wavelets, its threshold τ_a and its padding."""
+
+    axes: tuple[int, ...]
+    """The axes of the block in the spatial shape (0 for the first spatial axis)."""
+    kernel: RealMap
+    """s_a, the smoothing kernel of the block, one axis per axis of the block."""
+    footprint: tuple[int, ...]
+    """E_a, the box of K ones on each axis of the block."""
+    threshold: float
+    """τ_a: 0.33 for a 2D block, 0.5 for a 1D block (M-DOWN-MASK, M-SMOOTH-1D)."""
+    pbc: bool
+    """Whether the block is periodic: circular padding, else replicate."""
+
+
+class MaskMapsTensorProd:
+    """The static masks and reweighting maps of the product grid of a tensor product (maths.md
+    M-MASK-TENSORPROD), built on demand for the histories the loop asks for, once each, in NumPy
+    float64, when the plan of the loop is built.
+
+    - :meth:`invalid`: the mask of a map with a given history, a boolean map of the product grid
+      at its level, True where invalid: m⁽⁰⁾ for the field, then, step by step, T_a m, true
+      where D_a m > τ_a, for a downsampling along block a (a sample with D_a m = τ_a is valid,
+      OP-12), and Δ_a m, true where E_a ⋆_a m > 0, for a convolution along block a, the mask
+      padded along block a as the data.
+    - :meth:`step`: the maps of one downsampling along block a of a map with a given history:
+      its valid input samples and the reweighting 1/(1 - f), f = D_a m, of its output, 0 at the
+      invalid outputs (M-DOWN-MASK).
+
+    A step along a block depends on the coordinates of every block, so every map has the spatial
+    shape of its level. Without the order of the blocks, which the history holds, the thresholds
+    would not define the masks (the entry, "Order")."""
+
+    def __init__(self, mask: BoolMap, blocks: Sequence[BlockMaskRulesCartesian]) -> None:
+        self._mask = np.asarray(mask, dtype=bool)
+        self._blocks = tuple(blocks)
+        self.invalid: Callable[[HistoryTensorProd], BoolMap] = functools.cache(self._invalid)
+        self._down: Callable[[HistoryTensorProd, int], tuple[BoolMap, RealMap]] = functools.cache(
+            self._down_of
+        )
+
+    def step(self, history: HistoryTensorProd, block: int) -> tuple[BoolMap, RealMap]:
+        """The valid input samples of one downsampling along ``block`` of a map with the history
+        ``history``, of the spatial shape of its level, and the reweighting of its output, of
+        the spatial shape of the next level along that block (M-DOWN-MASK)."""
+        return ~self.invalid(history), self._down(history, block)[1]
+
+    def _invalid(self, history: HistoryTensorProd) -> BoolMap:
+        if not history:
+            return self._mask
+        kind, a = history[-1]
+        before = history[:-1]
+        if kind == "down":
+            return self._down(before, a)[0]
+        if kind == "conv":
+            rules = self._blocks[a]
+            return propagate_mask_conv_cartesian(
+                self.invalid(before), rules.footprint, rules.pbc, rules.axes
+            )
+        raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            f"a step of the history of a map of a tensor product is {history[-1]!r}: pass "
+            '("down", a) or ("conv", a) (maths.md M-MASK-TENSORPROD).'
+        )
+
+    def _down_of(self, history: HistoryTensorProd, a: int) -> tuple[BoolMap, RealMap]:
+        rules = self._blocks[a]
+        fraction = downsample_step_cartesian(
+            _as_real(self.invalid(history)), rules.kernel, rules.pbc, rules.axes
+        )
+        return _threshold(fraction, rules.threshold)

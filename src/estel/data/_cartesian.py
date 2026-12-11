@@ -225,10 +225,10 @@ class DataCartesian(Data):
         gives no NaN gradient, OP-27); the array is padded by ``(K-1)//2`` before and ``K//2``
         after each of ``axes`` (2 and 3 for the smoothing kernel, OP-2), circular if ``pbc``,
         replicate otherwise; correlated with the smoothing kernel at stride 2; then multiplied by
-        the reweighting map. ``valid`` and ``reweight`` are maps of the shape of ``axes`` at the
-        input and output levels: of the trailing spatial axes of the geometry, or of one block of a
-        tensor product, broadcast along the other blocks. Complex arrays are downsampled part by
-        part.
+        the reweighting map. ``valid`` and ``reweight`` are maps of the spatial shape at the
+        input and output levels, broadcast over the leading axes; a tensor product passes none,
+        its wavelet operator applies the maps of the product grid around this step. Complex arrays
+        are downsampled part by part.
         """
         array_backend = _registry.backend_named(backend)
         xp = array_backend.xp
@@ -251,15 +251,6 @@ class DataCartesian(Data):
                 "each level, so the sizes must be divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8)."
             )
         if valid is not None:
-            if axes[-1] != len(x.shape) - 1:
-                # The maps of a block of a tensor product, of the shape of that block alone:
-                # broadcast along the other blocks, whose coordinates the mask does not depend
-                # on (LF8, the first case). A map of the trailing axes broadcasts as it is.
-                before, after = axes[0], len(x.shape) - 1 - axes[-1]
-                valid = xp.reshape(valid, (*(1,) * before, *tuple(valid.shape), *(1,) * after))
-                reweight = xp.reshape(
-                    reweight, (*(1,) * before, *tuple(reweight.shape), *(1,) * after)
-                )
             x = xp.where(valid, x, xp.zeros_like(x))
         widths = [((int(k) - 1) // 2, int(k) // 2) for k in kernel.shape]
         padded = array_backend.pad(x, widths, axes, cls._padding_mode(pbc))
