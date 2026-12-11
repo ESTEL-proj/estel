@@ -484,8 +484,8 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     OP-3; M-MASK-TENSORPROD, "Empty windows"): the scales of S1 and S2, among them the centred
     scale with the low-pass filter in every block, the pairs of S3 and the triples of S4, while
     each family keeps some. The operator warns once, naming each of them, and its vector, which
-    leaves them out, is finite; the full grids, NaN there, are compared with the oracle by
-    ``test_the_statistics_equal_the_oracle``."""
+    leaves them out, is finite and equals the oracle's flattened vector (M-FLAT); the full grids,
+    NaN there, are compared with the oracle by ``test_the_statistics_equal_the_oracle``."""
     case = EMPTY_CASES[name]
     operator, data, caught = _built(case)
     plan = _plan(operator)
@@ -509,7 +509,22 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     assert len(found) == 1
     assert found[0].startswith(f"{len(labels)} mean(s) have no pixel left")
     assert all(label in found[0] for label in labels)
-    assert np.isfinite(_numpy(operator.apply(data, norm=case.norm).to_vector())).all()
+    expected = spec.spec_apply_tensor_prod(
+        _field(case),
+        case.blocks,
+        list(case.pbc),
+        list(case.J),
+        list(case.L),
+        mask=case.mask,
+        lowpass=case.lowpass,
+        norm=case.norm,
+        standardize=case.standardize,
+        cross_matrix=np.ones((case.channels, case.channels), dtype=bool),
+        flatten=True,
+    )
+    actual = _numpy(operator.apply(data, norm=case.norm).to_vector())
+    assert np.isfinite(actual).all()
+    _close(actual, np.asarray(expected["vector"]).reshape(actual.shape), "the vector")
 
 
 # ---------------------------------------------------------------------- what the cases reach

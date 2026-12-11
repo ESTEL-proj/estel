@@ -95,7 +95,7 @@ M-MASK-TENSORPROD, "Empty windows").
 from __future__ import annotations
 
 import warnings
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -671,33 +671,23 @@ def build_plan_with_tables_single_domain(
         (j1, j2, j3) for j3 in scales for j2 in range(j3 + 1) for j1 in range(j2 + 1)
     )
 
-    # The means of STL's loop: a label for error messages, the operands' histories (their
+    # The means of STL's loop, by their keys (``_label_of_mean``): the operands' histories (their
     # scales), the level of the mean (that of the scale of the last convolution).
-    means: dict[Any, tuple[str, tuple[History, ...], int]] = {
-        "moments": ("mean and var", ((),), 0),
-        **{("S1", j): (f"S1 and S2 (j={j})", ((j,),), scale_levels[j]) for j in scales},
+    means: dict[Any, tuple[tuple[History, ...], int]] = {
+        "moments": (((),), 0),
+        **{("S1", j): (((j,),), scale_levels[j]) for j in scales},
+        **{("S3", j2, j3): (((j2, j3), (j3,)), scale_levels[j3]) for j2, j3 in s3_pairs},
         **{
-            ("S3", j2, j3): (f"S3 (j2={j2}, j3={j3})", ((j2, j3), (j3,)), scale_levels[j3])
-            for j2, j3 in s3_pairs
-        },
-        **{
-            ("S4", j1, j2, j3): (
-                f"S4 (j1={j1}, j2={j2}, j3={j3})",
-                tuple(dict.fromkeys(((j1, j3), (j2, j3)))),
-                scale_levels[j3],
-            )
+            ("S4", j1, j2, j3): (tuple(dict.fromkeys(((j1, j3), (j2, j3)))), scale_levels[j3])
             for j1, j2, j3 in s4_triples
         },
     }
     candidates = WaveletOperatorSingleDomain.from_parts(data, wavelets).mean_weights(
-        {key: (histories, level) for key, (_, histories, level) in means.items()},
-        stacklevel=stacklevel + 1,
+        means, stacklevel=stacklevel + 1
     )
     weights = {key: w for key, w in candidates.items() if w is not None}
     _check_empty_means(
-        {key: label for key, (label, _, _) in means.items()},
-        frozenset(key for key in means if key not in weights),
-        stacklevel + 1,
+        tuple(means), frozenset(key for key in means if key not in weights), stacklevel + 1
     )
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
@@ -911,7 +901,7 @@ class STPlanTensorProd(STPlan):
     def _empty(self, family: str) -> list[tuple[tuple[int, ...], ...]]:
         """The scales of the means of ``family`` in ``loop.empty``, in the order of the loop."""
         loop = self.loop
-        return [key[1:] for key in loop.labels if key in loop.empty and key[0] == family]
+        return [key[1:] for key in loop.means if key in loop.empty and key[0] == family]
 
     def orientations_at(self, scale: tuple[int, ...]) -> tuple[int, ...]:
         """The orientation shape of the chunks of S1 and S2 at the multi-index ``scale``
@@ -1060,7 +1050,7 @@ def build_statistics_plan_tensor_prod(
     if caught:
         warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
     # The means with no pixel left: the check of single-domain data (M-MEAN, OP-3).
-    _check_empty_means(loop.labels, loop.empty, stacklevel + 1)
+    _check_empty_means(loop.means, loop.empty, stacklevel + 1)
     flags = list(wavelets.lowpass_blocks)
     scales = tuple(range(block.J) for block in wavelets.blocks)
     return STPlanTensorProd(
@@ -1178,19 +1168,35 @@ _MEAN_FAMILIES = {"moments": "mean and var", "S1": "S1 and S2", "S3": "S3", "S4"
 """The families of means, by the first item of their keys in :func:`_check_empty_means`."""
 
 
+_SCALE_NAMES = {"S1": ("j",), "S3": ("j2", "j3"), "S4": ("j1", "j2", "j3")}
+
+
 def _family_of_mean(key: Any) -> str:
     return "moments" if key == "moments" else str(key[0])
 
 
-def _check_empty_means(labels: Mapping[Any, str], empty: Collection[Any], stacklevel: int) -> None:
+def _label_of_mean(key: Any) -> str:
+    """The name of the mean ``key`` in messages: "mean and var", "S1 and S2 (j=…)",
+    "S3 (j2=…, j3=…)" or "S4 (j1=…, j2=…, j3=…)", a scale an int on single-domain data and a
+    multi-index in a tensor product."""
+    family = _family_of_mean(key)
+    if family == "moments":
+        return _MEAN_FAMILIES[family]
+    scales = ", ".join(
+        f"{name}={scale}" for name, scale in zip(_SCALE_NAMES[family], key[1:], strict=True)
+    )
+    return f"{_MEAN_FAMILIES[family]} ({scales})"
+
+
+def _check_empty_means(means: Sequence[Any], empty: Collection[Any], stacklevel: int) -> None:
     """Raise if a whole family has no mean with a valid pixel; otherwise warn once, listing the
-    means of ``empty``, which have none and whose coefficients are NaN (M-MEAN, OP-3),
-    ``stacklevel`` placing the warning from the caller of this function. ``labels`` names every
-    mean of the plan, in the order of the warning, by its key: ``"moments"``, or a tuple whose
-    first item is its family, ``"S1"`` (S1 and S2), ``"S3"`` or ``"S4"``, then its scales, ints
-    on single-domain data, multi-indices in a tensor product (maths.md M-MASK-TENSORPROD, "Empty
-    windows"). One function and one advice for every geometry (the amendment to decision 2 on
-    #167)."""
+    means of ``empty``, which have none and whose coefficients are NaN (M-MEAN, OP-3), family by
+    family, each in the order of ``means``; ``stacklevel`` places the warning from the caller of
+    this function. ``means`` holds the key of every mean of the plan: ``"moments"``, or a tuple
+    whose first item is its family, ``"S1"`` (S1 and S2), ``"S3"`` or ``"S4"``, then its scales,
+    ints on single-domain data, multi-indices in a tensor product (maths.md M-MASK-TENSORPROD,
+    "Empty windows"). One function and one advice for every geometry (the amendment to decision
+    2 on #167)."""
     if not empty:
         return
     advice = (
@@ -1199,13 +1205,18 @@ def _check_empty_means(labels: Mapping[Any, str], empty: Collection[Any], stackl
         "they are periodic)."
     )
     for family, name in _MEAN_FAMILIES.items():
-        members = [key for key in labels if _family_of_mean(key) == family]
+        members = [key for key in means if _family_of_mean(key) == family]
         if members and all(key in empty for key in members):
             raise ValueError(
                 f"no {name} coefficient can be computed: the missing values and the border crops "
                 f"leave no pixel for any of them (maths.md M-MEAN, OP-3). {advice}"
             )
-    listed = "; ".join(label for key, label in labels.items() if key in empty)
+    listed = "; ".join(
+        _label_of_mean(key)
+        for family in _MEAN_FAMILIES
+        for key in means
+        if key in empty and _family_of_mean(key) == family
+    )
     warnings.warn(
         f"{len(empty)} mean(s) have no pixel left after the missing values and the border crop, "
         f"so their coefficients are NaN and are not computed (maths.md M-MEAN, OP-3): "

@@ -119,12 +119,8 @@ def values_tensor_prod(
         wavelet = not any(j == n for j, n in zip(scale, plan.J, strict=True))
         if info is None and not wavelet:
             continue
-        if info is None:
-            band = {**band, scale: w}
-            moduli = {**moduli, scale: modulus(w)}
-            continue
         block_weights = filters.first_layer.get(scale)
-        if info.centred:  # X - ⟨X⟩ (M-LP, OP-42), complex like the others
+        if info is not None and info.centred:  # X - ⟨X⟩ (M-LP, OP-42), complex like the others
             # A mean of the loop: its sum goes through the hook of distributed runs too. It runs
             # over every pixel of X without a mask, over its valid pixels with one, the window
             # of its S1 and S2, Ω_J without m⁽ᴶ⁾ (M-MEAN; maths.md M-MASK-TENSORPROD,
@@ -134,20 +130,21 @@ def values_tensor_prod(
             centred = w - xp.reshape(mean, (*tuple(mean.shape), *(1,) * len(axes)))
             w = xp.astype(centred, xp.result_type(centred, xp.complex64))
         u = modulus(w)
-        window = None if info.window is None else tuple(slice(a, b) for a, b in info.window)
-        floats = _first_layer_means(
-            backend,
-            w,
-            u,
-            window,
-            info.denominator,
-            plan.pairs,
-            loop.pairs,
-            info.orientations,
-            axes,
-            block_weights,
-        )
-        s12 = {name: [*s12[name], floats[name]] for name in s12}
+        if info is not None:
+            window = None if info.window is None else tuple(slice(a, b) for a, b in info.window)
+            floats = _first_layer_means(
+                backend,
+                w,
+                u,
+                window,
+                info.denominator,
+                plan.pairs,
+                loop.pairs,
+                info.orientations,
+                axes,
+                block_weights,
+            )
+            s12 = {name: [*s12[name], floats[name]] for name in s12}
         if wavelet:
             band = {**band, scale: w}
             moduli = {**moduli, scale: u}

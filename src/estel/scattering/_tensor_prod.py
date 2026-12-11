@@ -42,9 +42,7 @@ from __future__ import annotations
 import functools
 import itertools
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from types import MappingProxyType
+from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -134,12 +132,12 @@ class LoopTensorProd:
     moments_weights: NDArray[np.float64] | None = None
     """With missing values, the 0/1 weights of mean and var along the masked block, of the
     shape of that block, read-only (the valid pixels, M-MEAN); ``None`` otherwise."""
-    labels: Mapping[Any, str] = field(default_factory=dict)
-    """The label of every mean of the loop, by its key, in the order of the loop: ``"moments"``
-    (mean and var), ``("S1", j)`` (S1 and S2), ``("S3", j2, j3)``, ``("S4", j1, j2, j3)``, the
-    scales multi-indices; the means that ``_plan._check_empty_means`` names."""
+    means: tuple[Any, ...] = ()
+    """The key of every mean of the loop, in the order of the loop: ``"moments"`` (mean and
+    var), ``("S1", j)`` (S1 and S2), ``("S3", j2, j3)``, ``("S4", j1, j2, j3)``, the scales
+    multi-indices; the means that ``_plan._check_empty_means`` reads."""
     empty: frozenset[Any] = frozenset()
-    """The keys of :attr:`labels` whose window has no pixel, after the missing values and the
+    """The keys of :attr:`means` whose window has no pixel, after the missing values and the
     border crops: their coefficients are NaN, not computed and not stored (M-MEAN, OP-3; maths.md
     M-MASK-TENSORPROD, "Empty windows"). Empty without missing values."""
 
@@ -190,7 +188,7 @@ def build_loop_tensor_prod(
     J = plan.J  # noqa: N806 (maths.md notation)
     n_scales = tuple(b.J + int(b.has_lowpass) for b in blocks)
     masked = plan.mask_block
-    labels: dict[Any, str] = {}
+    means: dict[Any, None] = {}  # the keys of the means, in the order of the loop
     empty: set[Any] = set()
 
     @functools.cache
@@ -224,11 +222,11 @@ def build_loop_tensor_prod(
     def precedes(j: ScaleTensorProd, k: ScaleTensorProd) -> bool:
         return all(x <= y for x, y in zip(j, k, strict=True))
 
-    def denominator(key: Any, label: str, counts: list[float]) -> float:
-        # Every mean is listed once, with its key; a mean with no pixel is in ``empty`` (M-MEAN,
+    def denominator(key: Any, counts: list[float]) -> float:
+        # Every mean is listed once, by its key; a mean with no pixel is in ``empty`` (M-MEAN,
         # OP-3): its chunks are left out below, and no division by 0 is ever built.
         found = math.prod(counts)
-        labels.setdefault(key, label)
+        means.setdefault(key)
         if found == 0.0:
             empty.add(key)
         return found
@@ -240,7 +238,6 @@ def build_loop_tensor_prod(
     moments_weights = None if masked is None else weights(masked, 0, 0, ((),))
     moments_denominator = denominator(
         "moments",
-        "mean and var",
         [
             count(a, 0, 0, ((),)) if a == masked else float(math.prod(blocks[a].spatial_shape))
             for a in range(n_blocks)
@@ -265,7 +262,6 @@ def build_loop_tensor_prod(
         full = all(w == 0 for w in widths)
         found = denominator(
             ("S1", scale),
-            f"S1 and S2 (j={scale})",
             [count(a, level[a], widths[a], histories[a]) for a in range(n_blocks)],
         )
         if found == 0.0:
@@ -335,7 +331,6 @@ def build_loop_tensor_prod(
             for j2 in heads:
                 found = denominator(
                     ("S3", j2, j3),
-                    f"S3 (j2={j2}, j3={j3})",
                     [
                         count(
                             a,
@@ -363,7 +358,6 @@ def build_loop_tensor_prod(
                 for j2 in (j for j in heads if precedes(j1, j)):
                     found = denominator(
                         ("S4", j1, j2, j3),
-                        f"S4 (j1={j1}, j2={j2}, j3={j3})",
                         [s4_count(a, j1, j2) for a in range(n_blocks)],
                     )
                     if found > 0.0:
@@ -388,6 +382,6 @@ def build_loop_tensor_prod(
         second_layer=tuple(second),
         moments_denominator=moments_denominator,
         moments_weights=moments_weights,
-        labels=MappingProxyType(labels),
+        means=tuple(means),
         empty=frozenset(empty),
     )
