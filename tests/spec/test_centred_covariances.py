@@ -30,8 +30,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from estel._spec import cartesian, common, healpix
-from estel._spec import tensor_prod as spec_tp
+from estel._spec import cartesian, common, healpix, tensor_prod
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-COV")
@@ -156,7 +155,7 @@ def _statistics(case: dict[str, Any], x: Any = None, standardize: bool = False) 
             x, case["ndim"], case["J"], case["L"], case["pbc"], invalid, standardize=standardize
         )
     if case["geometry"] == "tensor_prod":
-        return spec_tp.spec_statistics_centred_tensor_prod(
+        return tensor_prod.spec_statistics_centred_tensor_prod(
             x,
             (2, 1),
             case["J"],
@@ -186,10 +185,10 @@ def _maps_and_windows(case: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
         return maps, windows
     if case["geometry"] == "tensor_prod":
         field, _ = common.spec_centre_data(x, 3, invalid, False)
-        maps = spec_tp.spec_maps_tensor_prod(
+        maps = tensor_prod.spec_maps_tensor_prod(
             field, (2, 1), case["J"], case["L"], case["pbc"], case["lowpass"], invalid
         )
-        windows = spec_tp.spec_windows_centred_tensor_prod(
+        windows = tensor_prod.spec_windows_centred_tensor_prod(
             x.shape[2:], (2, 1), case["J"], case["L"], case["pbc"], case["lowpass"], maps
         )
         return maps, windows
@@ -238,7 +237,7 @@ def _expected(case: dict[str, Any]) -> dict[str, Any]:
     lowpass = (False,) if single else tuple(case["lowpass"])
     n_blocks, nc = len(J), case["x"].shape[1]
     nb = case["x"].shape[0]
-    sets = spec_tp.spec_index_sets_tensor_prod(J, lowpass)
+    sets = tensor_prod.spec_index_sets_tensor_prod(J, lowpass)
 
     def key(j: tuple[int, ...]) -> Any:
         """The key of a scale in the maps and windows: an int on a single domain."""
@@ -335,12 +334,12 @@ class TestPeriodicAsBefore:
         expected = cartesian.spec_scattering(x, ndim, J, L, True)
         _close_families(actual, expected, SCATTERING)
 
-    def test_tensor_products_without_low_pass_terms_keep_their_values(self) -> None:
+    def test_data_without_low_pass_terms_keep_their_values_tensor_prod(self) -> None:
         none = (False, False)
-        actual = spec_tp.spec_statistics_centred_tensor_prod(
+        actual = tensor_prod.spec_statistics_centred_tensor_prod(
             XTP, (2, 1), (2, 2), (4, 2), (True, True), none, standardize=False
         )
-        expected = spec_tp.spec_scattering_tensor_prod(
+        expected = tensor_prod.spec_scattering_tensor_prod(
             XTP, (2, 1), (2, 2), (4, 2), (True, True), none
         )
         _close_families(actual, expected, SCATTERING)
@@ -399,10 +398,10 @@ class TestProof:
             ((False, False), (True, True), True, False),
         ],
     )
-    def test_tensor_products(
+    def test_what_the_plan_proves_tensor_prod(
         self, wavelet: tuple[bool, ...], pbc: tuple[bool, ...], masked: bool, expected: bool
     ) -> None:
-        assert spec_tp.spec_proved_zero_tensor_prod(wavelet, pbc, masked) is expected
+        assert tensor_prod.spec_proved_zero_tensor_prod(wavelet, pbc, masked) is expected
 
     @pytest.mark.parametrize(
         ("name", "expected"),
@@ -418,7 +417,7 @@ class TestProof:
         _, windows = _maps_and_windows(CASES[name])
         assert list(windows["centred"]) == expected
 
-    def test_a_tensor_product_level_follows_its_maps(self) -> None:
+    def test_a_level_follows_its_maps_tensor_prod(self) -> None:
         _, windows = _maps_and_windows(CASES["tensor-prod-mixed-periodicity"])
         # Block 1 periodic: proved where block 1 ends with a wavelet, j_1 = 0; (0, 1) and (1, 1)
         # end with the low-pass filter in block 1 and are centred.
