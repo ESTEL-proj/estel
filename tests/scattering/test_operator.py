@@ -390,6 +390,7 @@ _SHORT = r"with pbc(\[\d\])?=True needs every axis of .* to hold at least {} sam
         ("1D+2D", (8, 32, 32), [3, 3], "ST", True, _SHORT.format(16) + r" with its low-pass"),
         ("1D+2D", (16, 32, 32), [3, 3], "ST", True, None),
         ("1D+2D", (16, 8, 8), [2, 3], "ST", True, r"J\[1\]=3 with pbc\[1\]=True .* block 1"),
+        ("1D+2D", (2, 8, 8), [2, 1], "ST", True, r"Use lowpass=None with J\[0\] ≤ 1, or larger"),
     ],
     ids=lambda value: str(value).replace(" ", ""),
 )
@@ -403,7 +404,8 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
 ) -> None:
     """A periodic axis needs 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
     M-DATA-2D, "Size"; issue #373): a shorter one is refused when the operator is built, with
-    the largest J that fits and, when the low-pass filter is what fails, ``lowpass=None``; the
+    the largest J that fits and, when dropping the low-pass filter lets a larger J fit,
+    ``lowpass=None``; the
     configurations that fit, and an open axis of the same size, are built and applied."""
     field = _field((1, 1, *sizes))
 

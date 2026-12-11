@@ -1276,8 +1276,8 @@ def _check_periodic_cartesian(
     shape ``spatial`` by more than it holds (:func:`_periodic_overrun_cartesian`): a periodic axis
     must hold at least 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
     M-DATA-2D, "Size"). The message gives the smallest size that fits, the largest
-    J that fits these sizes, and ``lowpass=None`` when the low-pass filter is the step that
-    fails. The arguments are those of :func:`_check_scales_cartesian`, ``source`` the J it
+    J that fits these sizes, and, for a tensor product with ``lowpass="ST"``, ``lowpass=None``
+    (with the largest J that then fits) when it lets a larger J fit. The arguments are those of :func:`_check_scales_cartesian`, ``source`` the J it
     checks, as the message names it."""
     has_lowpass = _has_lowpass_cartesian(spatial, n_scales, lowpass)
     overrun = _periodic_overrun_cartesian(spatial, n_scales, kernel_size, has_lowpass)
@@ -1285,9 +1285,9 @@ def _check_periodic_cartesian(
         return
     level, size, width, step = overrun
 
-    def fits(m: int) -> bool:
+    def fits(m: int, option: str | None) -> bool:
         divisible = all(s % 2 ** (m - 1) == 0 for s in spatial)
-        with_lowpass = _has_lowpass_cartesian(spatial, m, lowpass)
+        with_lowpass = _has_lowpass_cartesian(spatial, m, option)
         return (
             divisible and _periodic_overrun_cartesian(spatial, m, kernel_size, with_lowpass) is None
         )
@@ -1296,10 +1296,18 @@ def _check_periodic_cartesian(
     least = unit
     while _periodic_overrun_cartesian((least,), n_scales, kernel_size, has_lowpass) is not None:
         least += unit
-    largest = max((m for m in range(1, n_scales) if fits(m)), default=None)
-    without_lowpass = has_lowpass and (
-        _periodic_overrun_cartesian(spatial, n_scales, kernel_size, False) is None
-    )
+    # The largest J that fits with the caller's lowpass, and, for a tensor product with
+    # lowpass="ST", the largest J that fits without a low-pass filter, if it is larger.
+    largest = max((m for m in range(1, n_scales) if fits(m, lowpass)), default=None)
+    remedies = [f"{label} ≤ {largest}"] if largest is not None else []
+    if lowpass == "ST":
+        open_largest = max((m for m in range(1, n_scales + 1) if fits(m, None)), default=None)
+        if open_largest is not None and (largest is None or open_largest > largest):
+            remedies.append(
+                "lowpass=None"
+                if open_largest == n_scales
+                else f"lowpass=None with {label} ≤ {open_largest}"
+            )
     samples = f"{size} sample{'s' if size != 1 else ''}"
     held = (
         f"an axis holds {samples}"
@@ -1315,8 +1323,6 @@ def _check_periodic_cartesian(
         [size_rule, "M-CONV" if step == "convolution" else "M-DOWN"]
         + (["M-LP"] if has_lowpass else [])
     )
-    remedies = [f"{label} ≤ {largest}"] if largest is not None else []
-    remedies += ["lowpass=None"] if without_lowpass else []
     use = ", ".join([*remedies, "or larger data"]) if remedies else "larger data"
     raise ValueError(
         f"{source} with {pbc_label}=True needs every axis of {what} to hold at least "
