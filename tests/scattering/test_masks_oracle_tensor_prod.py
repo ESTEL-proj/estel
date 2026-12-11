@@ -169,8 +169,8 @@ CASES = {
         (2, 1), (32, 32, 8), (False, False), (2, 2), (2, 2), "ST", 2, True, "self",
         _corner_hole_32(), False,
     ),
-    "1d-2d, no low-pass filter": Case(
-        (1, 2), (8, 16, 16), (False, True), (2, 2), (2, 4), None, 1, False, "none",
+    "1d-2d, no low-pass filter, standardised": Case(
+        (1, 2), (8, 16, 16), (False, True), (2, 2), (2, 4), None, 1, True, "none",
         _edge_hole_16(), True,
     ),
     "2d-1d-1d, standardised": Case(

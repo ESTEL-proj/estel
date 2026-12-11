@@ -554,14 +554,16 @@ class WaveletOperatorTensorProd(WaveletOperator):
         """One smoothing step of ``x``, ``(*lead, *spatial)`` at ``level``, with its downsampling
         along block a: the hook ``_downsample`` of the block, with its smoothing kernel and the
         maps of the step of a map with the ``history`` given (none for a block without a mask),
-        on the leading axes after the batch axis flattened."""
+        on the leading axes after the batch axis flattened. The maps of the masked block are
+        read by their key, so that a missing map fails instead of giving a plain step."""
         xp = _registry.backend_named(self._data.backend).xp
         flat = xp.reshape(x, (lead[0], -1, *spatial))
-        if not history:
-            maps = filters.field_down.get(level[a])
-        else:
-            maps = filters.modulus_down.get((level[a], history[0]))
-        valid, reweight = (None, None) if maps is None else maps
+        valid, reweight = None, None
+        if a == self._plan.mask_block:
+            if not history:
+                valid, reweight = filters.field_down[level[a]]
+            else:
+                valid, reweight = filters.modulus_down[(level[a], history[0])]
         weights = DownsampleWeights(filters._down_tables(level[a]), valid, reweight)
         out = self._data._downsample(flat, weights, level[a], block=a)
         return xp.reshape(out, (*lead, *tuple(out.shape[2:])))
