@@ -99,6 +99,50 @@ def spec_window_mean(a: Array, window: NDArray[np.bool_]) -> Array:
     return total / count
 
 
+def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correct: bool) -> Array:
+    """The covariance of ``a`` and ``b`` over a window: ``C = G - m_a conj(m_b)``, with
+    ``G = ⟨a conj(b)⟩_w``, ``m_a = ⟨a⟩_w`` and ``m_b = ⟨b⟩_w``, or ``G`` alone where the plan
+    proves a zero mean (``correct=False``). Implements M-COV of ``docs/maths_step2.md`` (the
+    formulas, "What the plan centres"), with M-MEAN.
+
+    ``a`` and ``b`` broadcast against each other; the means run over the last ``window.ndim``
+    axes, the second moment and both means over the same window ("The window"). An empty window
+    gives NaN (OP-3).
+    """
+    second = spec_window_mean(a * np.conj(b), window)
+    if not correct:
+        return second
+    out: Array = second - spec_window_mean(a, window) * np.conj(spec_window_mean(b, window))
+    return out
+
+
+def spec_centre_data(
+    x: Array, ndim: int, invalid: Mask = None, standardize: bool = True
+) -> tuple[Array, Statistics]:
+    """The field with the mean of each map removed first, and its ``mean`` and ``var``.
+    Implements M-COV of ``docs/maths_step2.md`` ("The data mean, first"), with M-MEAN and M-STD.
+
+    ``μ = ⟨x⟩`` over the valid pixels is removed whatever ``standardize`` says, and kept as
+    ``mean``; with ``standardize`` the centred field is also divided by sigma,
+    ``sigma² = ⟨(x - μ)²⟩``, and μ and sigma are kept as ``mean_pre_std`` and ``std_pre_std``, as
+    in M-STD. ``var`` is the
+    variance of the field over its valid pixels, ``⟨x'²⟩`` with x' the field returned (OP-11).
+    The invalid pixels of the field returned hold 0: no mean reads them.
+    """
+    expand = (..., *(None,) * ndim)
+    mu = spec_valid_mean(x, ndim, invalid)
+    field = x - mu[expand]
+    out: Statistics = {"mean": mu}
+    if standardize:
+        sigma = np.sqrt(spec_valid_mean(field * field, ndim, invalid))
+        field = field / sigma[expand]
+        out["mean_pre_std"], out["std_pre_std"] = mu, sigma
+    if invalid is not None:
+        field = np.where(invalid, 0.0, field)
+    out["var"] = spec_valid_mean(field * field, ndim, invalid)
+    return field, out
+
+
 def spec_moments(x: Array, ndim: int, invalid: Mask = None) -> tuple[Array, Array]:
     """``mean`` and ``var`` of each map, ``(Nb, Nc)`` each. Implements M-MOM.
 

@@ -41,6 +41,8 @@ from .common import (
     _check_normalization,
     _union,
     spec_angular_fourier,
+    spec_centre_data,
+    spec_covariance_window,
     spec_flatten,
     spec_iso,
     spec_moments,
@@ -49,6 +51,7 @@ from .common import (
     spec_scale_cosine,
     spec_standardize,
     spec_valid_mean,
+    spec_window_mean,
 )
 
 FOURIER_GRID = 256
@@ -694,6 +697,207 @@ def spec_scattering(
                                             product, ndim, union, border
                                         )
     return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
+
+
+# ---------------------------------------------------------------------- centred covariances (LF33)
+
+
+def spec_maps_cartesian(
+    x: Array,
+    ndim: int,
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    pbc: bool,
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> dict[str, Any]:
+    """The maps whose moments the statistics take, and their masks, 1D or 2D: ``"first"[j]``,
+    W_j x at level j, ``(Nb, Nc, L, *spatial)``, with ``"mask1"[j]``; ``"second"[j2, j3]``,
+    ψ_{l3} ⋆ D_{j2→j3} U_{j2} x at level j3, ``(Nb, Nc, L2, L3, *spatial)``, with
+    ``"mask2"[j2, j3]``. Implements the maps A₁ … A_P of M-COV of ``docs/maths_step2.md``, with
+    M-W1, M-DOWN, M-DOWN-MASK and M-MASK.
+
+    The steps of ``spec_scattering``, the maps kept instead of averaged: the field downsampled
+    level by level, the first layer at each scale, the moduli downsampled to each level j3 ≥ j2
+    and filtered again. Without a mask every mask is ``None``.
+    """
+    field, field_invalid = [x], [invalid]
+    for _ in range(1, J):
+        down, down_invalid = _down(field[-1], field_invalid[-1], ndim, pbc)
+        field.append(down)
+        field_invalid.append(down_invalid)
+    psi = _wavelets_cartesian(ndim, L, K)
+    first, moduli, mask1 = [], [], []
+    for j in range(J):
+        w_j, u_j = spec_first_layer(field[j], ndim, L, pbc, K)
+        first.append(w_j)
+        moduli.append(u_j)
+        mask1.append(spec_mask_conv(field_invalid[j], ndim, pbc, K))
+    second: dict[tuple[int, int], Array] = {}
+    mask2: dict[tuple[int, int], Mask] = {}
+    for j2 in range(J):
+        modulus, modulus_invalid = moduli[j2], mask1[j2]
+        for j3 in range(j2, J):
+            if j3 > j2:
+                modulus, modulus_invalid = _down(modulus, modulus_invalid, ndim, pbc)
+            second[j2, j3] = np.stack(
+                [spec_correlate_cartesian(modulus, psi[l3], pbc) for l3 in range(L)], axis=3
+            )
+            mask2[j2, j3] = spec_mask_conv(modulus_invalid, ndim, pbc, K)
+    return {"first": first, "mask1": mask1, "second": second, "mask2": mask2}
+
+
+def spec_windows_centred_cartesian(
+    spatial_shape: tuple[int, ...],
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    pbc: bool,
+    maps: dict[str, Any],
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> dict[str, Any]:
+    """The window of every mean of the centred statistics, True on the samples it reads, and
+    whether each level is centred, 1D or 2D. Implements M-COV of ``docs/maths_step2.md`` ("What
+    the plan centres", "The window") and M-WIN, with the widths of M-BORDER2 and the masks of
+    ``maps`` (``spec_maps_cartesian``; M-MASK).
+
+    - ``"centred"[d]``: every map of level d ends with a wavelet, so the plan proves its mean
+      zero exactly when its window is the whole level of a periodic domain without mask; the
+      level is centred otherwise.
+    - ``"S1"[j]``: the window of the map W_j x, its width of M-BORDER2 and its mask, in every
+      case: S1 takes no correction and keeps the largest window it can have.
+    - At a centred level, ``"S2"[j]``, ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]`` are its common
+      window: the rectangle of the largest width of M-BORDER2 among the maps of the level
+      (``spec_common_width_cartesian``), without the invalid pixels of every map of the level.
+    - At a level not centred, each mean keeps its own window: that of W_j x for S2; for S3 and
+      S4 the intersection of the windows of their two maps, the larger width and the union of
+      their masks (M-BORDER2, "A mean").
+    """
+    level_shape = [tuple(n >> d for n in spatial_shape) for d in range(J)]
+    mask1, mask2 = maps["mask1"], maps["mask2"]
+    proved = pbc and mask1[0] is None
+
+    def width(history: tuple[int, ...], level: int) -> int:
+        return spec_crop_width_cartesian(spatial_shape, history, level, L, pbc, K)
+
+    centred = [not proved for _ in range(J)]
+    s1 = [spec_crop_window_cartesian(level_shape[j], (width((j,), j),), mask1[j]) for j in range(J)]
+    common_window = []
+    for d in range(J):
+        invalid = mask1[d]
+        for j2 in range(d + 1):
+            invalid = _union(invalid, mask2[j2, d])
+        common_width = spec_common_width_cartesian(spatial_shape, d, L, pbc, K)
+        common_window.append(spec_crop_window_cartesian(level_shape[d], (common_width,), invalid))
+
+    def own(level: int, histories: list[tuple[int, ...]], masks: list[Mask]) -> Any:
+        union: Mask = None
+        for m in masks:
+            union = _union(union, m)
+        widths = tuple(width(h, level) for h in histories)
+        return spec_crop_window_cartesian(level_shape[level], widths, union)
+
+    s2, s3, s4 = [], {}, {}
+    for j in range(J):
+        s2.append(common_window[j] if centred[j] else s1[j])
+    for j3 in range(J):
+        for j2 in range(j3 + 1):
+            s3[j2, j3] = (
+                common_window[j3]
+                if centred[j3]
+                else own(j3, [(j2, j3), (j3,)], [mask2[j2, j3], mask1[j3]])
+            )
+            for j1 in range(j2 + 1):
+                s4[j1, j2, j3] = (
+                    common_window[j3]
+                    if centred[j3]
+                    else own(j3, [(j1, j3), (j2, j3)], [mask2[j1, j3], mask2[j2, j3]])
+                )
+    return {"centred": centred, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
+
+
+def spec_statistics_centred_cartesian(
+    x: Array,
+    ndim: int,
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    pbc: bool,
+    invalid: Mask = None,
+    cross_matrix: Any = None,
+    standardize: bool = True,
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> Statistics:
+    """``mean``, ``var`` and S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, 1D or 2D, with its
+    ``invalid`` pixels, in STL's full grids, centred as M-COV of ``docs/maths_step2.md`` says.
+    Implements M-COV, with M-WIN, M-BORDER2, M-S1 to M-S4 and M-CHAN.
+
+    1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``):
+       ``mean`` is μ, ``var`` the variance of the field, and with ``standardize`` the field is
+       divided by sigma, μ and sigma kept as ``mean_pre_std`` and ``std_pre_std``.
+    2. The maps of that field (``spec_maps_cartesian``) and their windows
+       (``spec_windows_centred_cartesian``).
+    3. S1, auto and cross, the means of M-S1 over the window of its own map, never corrected.
+       S2, S3 and S4 the covariances of M-S2, M-S3 and M-S4, ``G - m conj(m')`` at a centred
+       level, over its common window, and ``G`` alone at a level whose means are proved zero
+       (``common.spec_covariance_window``). An empty window gives NaN (OP-3).
+
+    S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``, S3 and S4 for both orders of
+    each pair, as in ``spec_scattering``; no normalisation and no reduction.
+    """
+    _check_ndim(ndim)
+    nb, nc = x.shape[:2]
+    pairs = _channel_pairs(cross_matrix, nc)
+    field, out = spec_centre_data(x, ndim, invalid, standardize)
+    maps = spec_maps_cartesian(field, ndim, J, L, pbc, invalid, K)
+    windows = spec_windows_centred_cartesian(x.shape[2:], J, L, pbc, maps, K)
+    w, v = maps["first"], maps["second"]
+    centred = windows["centred"]
+
+    s1 = np.full((nb, nc, nc, J, L), np.nan, dtype=np.complex128)
+    s2 = np.full((nb, nc, nc, J, L), np.nan, dtype=np.complex128)
+    s3 = np.full((nb, nc, nc, J, J, L, L), np.nan, dtype=np.complex128)
+    s4 = np.full((nb, nc, nc, J, J, J, L, L, L), np.nan, dtype=np.complex128)
+    for c1 in range(nc):
+        for c2 in range(c1, nc):
+            if not pairs[c1, c2]:
+                continue
+            orders = [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]
+            for j in range(J):
+                for ell in range(L):
+                    z1, z2 = w[j][:, c1, ell], w[j][:, c2, ell]
+                    if c1 == c2:
+                        first = np.abs(z1)
+                    else:
+                        r1 = z1 / np.sqrt(np.abs(z1) + S1_EPSILON)
+                        r2 = z2 / np.sqrt(np.abs(z2) + S1_EPSILON)
+                        first = r1 * np.conj(r2)
+                    s1[:, c1, c2, j, ell] = spec_window_mean(first, windows["S1"][j])
+                    s2[:, c1, c2, j, ell] = spec_covariance_window(
+                        z1, z2, windows["S2"][j], centred[j]
+                    )
+            for a, b in orders:
+                for j3 in range(J):
+                    for j2 in range(j3 + 1):
+                        for l2 in range(L):
+                            for l3 in range(L):
+                                s3[:, a, b, j2, j3, l2, l3] = spec_covariance_window(
+                                    v[j2, j3][:, a, l2, l3],
+                                    w[j3][:, b, l3],
+                                    windows["S3"][j2, j3],
+                                    centred[j3],
+                                )
+                        for j1 in range(j2 + 1):
+                            for l1 in range(L):
+                                for l2 in range(L):
+                                    for l3 in range(L):
+                                        s4[:, a, b, j1, j2, j3, l1, l2, l3] = (
+                                            spec_covariance_window(
+                                                v[j1, j3][:, a, l1, l3],
+                                                v[j2, j3][:, b, l2, l3],
+                                                windows["S4"][j1, j2, j3],
+                                                centred[j3],
+                                            )
+                                        )
+    return {**out, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 
 # ---------------------------------------------------------------------- apply

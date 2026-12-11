@@ -1071,6 +1071,279 @@ def spec_scattering_masked_tensor_prod(
     return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 
+# ---------------------------------------------------------------------- centred covariances (LF33)
+
+
+def _first_layer_masked(
+    x: Array,
+    invalid: NDArray[np.bool_],
+    blocks: Sequence[int],
+    j: Scale,
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+) -> tuple[Array, NDArray[np.bool_]]:
+    """W_{j,l} x and m₁(j) in the order of M-MASK-TENSORPROD, as
+    ``spec_first_layer_masked_tensor_prod``, but without centring the scale with the low-pass
+    filter in every block: M-COV decides that centring (``spec_statistics_centred_tensor_prod``),
+    so that the maps of ``spec_maps_tensor_prod`` are never centred, with or without a mask. With
+    a mask the plan proves nothing, and M-COV centres that map over the same window as 1.0.0
+    (m⁽ᴶ⁾, no border): the values are those of 1.0.0, but the centring is M-COV's, in one
+    place."""
+    y, mask = x, invalid
+    for a in range(len(blocks)):
+        for _ in range(j[a]):
+            y, mask = spec_downsample_masked_tensor_prod(y, mask, blocks, a, pbc)
+        if j[a] < J[a]:
+            y = _block_wavelets(y, blocks, a, L, pbc)
+            mask = spec_mask_conv_tensor_prod(mask, blocks, a, pbc)
+        else:
+            y = np.expand_dims(y, y.ndim - sum(blocks))
+    return y, mask
+
+
+def spec_maps_tensor_prod(
+    x: Array,
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+    lowpass: Sequence[bool],
+    invalid: NDArray[np.bool_] | None = None,
+) -> dict[str, Any]:
+    """The maps whose moments the statistics take, and their masks, on a tensor product:
+    ``"first"[j]``, W_j x at level j for every j of J_all, ``(Nb, Nc, *L', *spatial)``, with
+    ``"mask1"[j]``; ``"second"[j2, j3]`` for the pairs of S3, ``(Nb, Nc, *L(l2), *L(l3),
+    *spatial)``, with ``"mask2"[j2, j3]``. Implements the maps A₁ … A_P of M-COV of
+    ``docs/maths_step2.md``, with M-W1-TENSORPROD, M-LP, M-S-TENSORPROD and M-MASK-TENSORPROD.
+
+    Without a mask, the field brought to the level of j in every block, then the block wavelets in
+    block order; with one, the order of M-MASK-TENSORPROD, data and masks together. No map is
+    centred here, the scale with the low-pass filter in every block included: M-COV decides it.
+    Without a mask every mask is ``None``.
+    """
+    blocks = _check_blocks(blocks)
+    sets = spec_index_sets_tensor_prod(J, lowpass)
+    first: dict[Scale, Array] = {}
+    mask1: dict[Scale, Any] = {}
+    for j in sets["all"]:
+        if invalid is None:
+            wavelet = [j_a < J_a for j_a, J_a in zip(j, J, strict=True)]
+            level = spec_level_tensor_prod(x, blocks, j, pbc)
+            first[j] = spec_wavelet_transform_tensor_prod(level, blocks, L, pbc, wavelet)
+            mask1[j] = None
+        else:
+            first[j], mask1[j] = _first_layer_masked(x, invalid, blocks, j, J, L, pbc)
+    second: dict[tuple[Scale, Scale], Array] = {}
+    mask2: dict[tuple[Scale, Scale], Any] = {}
+    every_block = [True] * len(blocks)
+    for j2, j3 in sets["S3"]:
+        if invalid is None:
+            steps = [b - a for a, b in zip(j2, j3, strict=True)]
+            modulus = spec_level_tensor_prod(np.abs(first[j2]), blocks, steps, pbc)
+            second[j2, j3] = spec_wavelet_transform_tensor_prod(
+                modulus, blocks, L, pbc, every_block
+            )
+            mask2[j2, j3] = None
+        else:
+            second[j2, j3], mask2[j2, j3] = spec_second_layer_masked_tensor_prod(
+                np.abs(first[j2]), mask1[j2], blocks, j2, j3, L, pbc
+            )
+    return {"first": first, "mask1": mask1, "second": second, "mask2": mask2}
+
+
+def _lowpass_map(j: Scale, J: Sequence[int]) -> bool:  # noqa: N803
+    """Whether the last filter of the first-layer map of scale j is a low-pass filter, in the
+    sense of M-COV: the low-pass filter in every block (Φ x, the scale centred in 1.0.0)."""
+    return all(j_a == J_a for j_a, J_a in zip(j, J, strict=True))
+
+
+def spec_proved_zero_tensor_prod(
+    wavelet: Sequence[bool], pbc: Sequence[bool], masked: bool
+) -> bool:
+    """Whether the plan proves the mean of a map zero on a tensor product, from the last filter
+    of each block (``wavelet[a]``: a wavelet, or the low-pass filter), the periodicity of the
+    blocks and the mask. Implements M-COV of ``docs/maths_step2.md`` ("What the plan centres").
+
+    A map with a wavelet in some block: proved when one block whose last filter is a wavelet is
+    periodic and there is no mask, whatever the windows of the other blocks (OP-42). The map with
+    the low-pass filter in every block, Φ x: proved when every block is periodic and there is no
+    mask.
+    """
+    if masked:
+        return False
+    if any(wavelet):
+        return any(w and p for w, p in zip(wavelet, pbc, strict=True))
+    return all(pbc)
+
+
+def spec_windows_centred_tensor_prod(
+    spatial_shape: Sequence[int],
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+    lowpass: Sequence[bool],
+    maps: dict[str, Any],
+) -> dict[str, Any]:
+    """The window of every mean of the centred statistics on a tensor product, True on the
+    samples it reads, and whether each level is centred. Implements M-COV of
+    ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN, with the widths of
+    M-BORDER2 per block (``spec_crop_width_tensor_prod``) and the masks of ``maps``
+    (``spec_maps_tensor_prod``; M-MASK-TENSORPROD).
+
+    - ``"centred"[j]``: whether level j is centred, that is whether the plan does not prove the
+      mean of its maps zero (``spec_proved_zero_tensor_prod``). The maps of one level share their
+      last filters: at a wavelet level W_j x and every ψ ⋆ D U_{j2} x end with a wavelet in every
+      block, and a level with a low-pass filter holds W_j x alone.
+    - ``"S1"[j]``: the window of W_j x, its widths per block and its mask, in every case; it is
+      also the window over which the map with the low-pass filter in every block is centred.
+    - At a centred level, ``"S2"[j]``, ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]`` are its common
+      window: in each block the largest width among the maps of the level, without the invalid
+      samples of every map of the level.
+    - At a level not centred, each mean keeps its own window: that of W_j x for S2; for S3 and
+      S4 the intersection of the windows of their two maps, the larger width per block and the
+      union of their masks.
+    """
+    blocks = _check_blocks(blocks)
+    sets = spec_index_sets_tensor_prod(J, lowpass)
+    sizes = _block_sizes(spatial_shape, blocks)
+    mask1, mask2 = maps["mask1"], maps["mask2"]
+    masked = any(m is not None for m in mask1.values())
+
+    def level_shape(j: Scale) -> tuple[int, ...]:
+        return tuple(n >> j[a] for a, block in enumerate(sizes) for n in block)
+
+    def widths1(j: Scale) -> list[int]:
+        histories = [(j_a,) if j_a < J_a else () for j_a, J_a in zip(j, J, strict=True)]
+        return spec_crop_width_tensor_prod(spatial_shape, blocks, histories, j, L, pbc)
+
+    def widths2(j2: Scale, j3: Scale) -> list[int]:
+        histories = list(zip(j2, j3, strict=True))
+        return spec_crop_width_tensor_prod(spatial_shape, blocks, histories, j3, L, pbc)
+
+    def window(j: Scale, widths: list[list[int]], masks: list[Any]) -> NDArray[np.bool_]:
+        union: Mask = None
+        for m in masks:
+            union = common._union(union, m)
+        return spec_crop_window_tensor_prod(level_shape(j), blocks, widths, union)
+
+    centred, s1, common_window = {}, {}, {}
+    for j in sets["all"]:
+        wavelet = [j_a < J_a for j_a, J_a in zip(j, J, strict=True)]
+        centred[j] = not spec_proved_zero_tensor_prod(wavelet, pbc, masked)
+        s1[j] = window(j, [widths1(j)], [mask1[j]])
+        arms = [j2 for j2, j3 in sets["S3"] if j3 == j]
+        common_window[j] = window(
+            j,
+            [widths1(j)] + [widths2(j2, j) for j2 in arms],
+            [mask1[j]] + [mask2[j2, j] for j2 in arms],
+        )
+    s2 = {j: common_window[j] if centred[j] else s1[j] for j in sets["all"]}
+    s3 = {
+        (j2, j3): common_window[j3]
+        if centred[j3]
+        else window(j3, [widths2(j2, j3), widths1(j3)], [mask2[j2, j3], mask1[j3]])
+        for j2, j3 in sets["S3"]
+    }
+    s4 = {
+        (j1, j2, j3): common_window[j3]
+        if centred[j3]
+        else window(j3, [widths2(j1, j3), widths2(j2, j3)], [mask2[j1, j3], mask2[j2, j3]])
+        for j1, j2, j3 in sets["S4"]
+    }
+    return {"centred": centred, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
+
+
+def spec_statistics_centred_tensor_prod(
+    x: Array,
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+    lowpass: Sequence[bool],
+    invalid: NDArray[np.bool_] | None = None,
+    cross_matrix: Any = None,
+    standardize: bool = True,
+) -> Statistics:
+    """``mean``, ``var`` and S1 to S4 of a tensor-product field ``x``, ``(Nb, Nc, *spatial)``,
+    with the mask m⁽⁰⁾ ``invalid``, in STL's full grids, centred as M-COV of
+    ``docs/maths_step2.md`` says. Implements M-COV, with M-WIN, M-BORDER2, M-LP, M-S-TENSORPROD
+    and M-CHAN.
+
+    1. The data mean removed first over the spatial axes of every block together, whatever
+       ``standardize`` says (``common.spec_centre_data``).
+    2. The maps of that field (``spec_maps_tensor_prod``) and their windows
+       (``spec_windows_centred_tensor_prod``).
+    3. The map with the low-pass filter in every block, X, is centred first over its own window,
+       X - ⟨X⟩, unless the plan proves its mean zero; a map with a wavelet in some block is never
+       centred.
+    4. S1, auto and cross, the means of M-S1 over the window of its own map, never corrected. S2,
+       S3 and S4 the covariances ``G - m conj(m')`` at a centred level, over its common window,
+       and ``G`` alone at a level whose means are proved zero (``common.spec_covariance_window``).
+       An empty window gives NaN (OP-3).
+
+    S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``, S3 and S4 for both orders of
+    each pair; no normalisation.
+    """
+    blocks = _check_blocks(blocks)
+    n_blocks, n_spatial = len(blocks), sum(blocks)
+    nb, nc = x.shape[:2]
+    pairs = common._channel_pairs(cross_matrix, nc)
+    sets = spec_index_sets_tensor_prod(J, lowpass)
+    extended = [j_a + int(lp) for j_a, lp in zip(J, lowpass, strict=True)]
+    ones = (1,) * n_blocks
+
+    field, out = common.spec_centre_data(x, n_spatial, invalid, standardize)
+    maps = spec_maps_tensor_prod(field, blocks, J, L, pbc, lowpass, invalid)
+    windows = spec_windows_centred_tensor_prod(x.shape[2:], blocks, J, L, pbc, lowpass, maps)
+    w, v, centred = dict(maps["first"]), maps["second"], windows["centred"]
+    for j in sets["all"]:
+        if _lowpass_map(j, J) and centred[j]:
+            mean = common.spec_window_mean(w[j], windows["S1"][j])
+            w[j] = w[j] - mean.reshape(*mean.shape, *(1,) * n_spatial)
+
+    s1 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
+    s2 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
+    s3 = np.full((nb, nc, nc, *J, *J, *L, *L), np.nan, dtype=np.complex128)
+    s4 = np.full((nb, nc, nc, *J, *J, *J, *L, *L, *L), np.nan, dtype=np.complex128)
+    for c1 in range(nc):
+        for c2 in range(c1, nc):
+            if not pairs[c1, c2]:
+                continue
+            orders = [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]
+            # S1 and S2: every orientation of a scale at once, (Nb, *L', *spatial).
+            for j in sets["all"]:
+                z1, z2 = w[j][:, c1], w[j][:, c2]
+                if c1 == c2:
+                    first = np.abs(z1)
+                else:
+                    r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
+                    r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
+                    first = r1 * np.conj(r2)
+                orientations = tuple(slice(0, n) for n in w[j].shape[2 : 2 + n_blocks])
+                index = _at(c1, c2, *j, *orientations)
+                s1[index] = common.spec_window_mean(first, windows["S1"][j])
+                s2[index] = common.spec_covariance_window(z1, z2, windows["S2"][j], centred[j])
+            # S3, [b, *l2, *l3], and S4, [b, *l1, *l2, *l3]: every orientation at once.
+            for a, b in orders:
+                for j2, j3 in sets["S3"]:
+                    right = w[j3][:, b]  # (Nb, *L(l3), *spatial)
+                    right = right.reshape(nb, *ones, *right.shape[1:])
+                    s3[_at(a, b, *j2, *j3)] = common.spec_covariance_window(
+                        v[j2, j3][:, a], right, windows["S3"][j2, j3], centred[j3]
+                    )
+                for j1, j2, j3 in sets["S4"]:
+                    left = v[j1, j3][:, a]  # (Nb, *L(l1), *L(l3), *spatial)
+                    right = v[j2, j3][:, b]  # (Nb, *L(l2), *L(l3), *spatial)
+                    left = left.reshape(nb, *L, *ones, *left.shape[1 + n_blocks :])
+                    right = right.reshape(nb, *ones, *right.shape[1:])
+                    s4[_at(a, b, *j1, *j2, *j3)] = common.spec_covariance_window(
+                        left, right, windows["S4"][j1, j2, j3], centred[j3]
+                    )
+    return {**out, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
+
+
 # ---------------------------------------------------------------------- normalisation
 
 
