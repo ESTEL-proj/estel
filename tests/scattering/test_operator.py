@@ -405,8 +405,8 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
     """A periodic axis needs 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
     M-DATA-2D, "Size"; issue #373): a shorter one is refused when the operator is built, with
     the largest J that fits and, when dropping the low-pass filter lets a larger J fit,
-    ``lowpass=None``; the
-    configurations that fit, and an open axis of the same size, are built and applied."""
+    ``lowpass=None``; the configurations that fit, and an open axis of the same size, are built
+    and applied."""
     field = _field((1, 1, *sizes))
 
     def build() -> tuple[Any, Any]:

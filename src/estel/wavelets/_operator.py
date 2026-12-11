@@ -1275,10 +1275,10 @@ def _check_periodic_cartesian(
     """Raise when a step of the loop would pad a periodic axis of the grid of full-resolution
     shape ``spatial`` by more than it holds (:func:`_periodic_overrun_cartesian`): a periodic axis
     must hold at least 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
-    M-DATA-2D, "Size"). The message gives the smallest size that fits, the largest
-    J that fits these sizes, and, for a tensor product with ``lowpass="ST"``, ``lowpass=None``
-    (with the largest J that then fits) when it lets a larger J fit. The arguments are those of :func:`_check_scales_cartesian`, ``source`` the J it
-    checks, as the message names it."""
+    M-DATA-2D, "Size"). The message gives the smallest size that fits, the largest J that fits
+    these sizes, and, for a tensor product with ``lowpass="ST"``, ``lowpass=None`` (with the
+    largest J that then fits) when it lets a larger J fit. The arguments are those of
+    :func:`_check_scales_cartesian`, ``source`` the J it checks, as the message names it."""
     has_lowpass = _has_lowpass_cartesian(spatial, n_scales, lowpass)
     overrun = _periodic_overrun_cartesian(spatial, n_scales, kernel_size, has_lowpass)
     if overrun is None:
