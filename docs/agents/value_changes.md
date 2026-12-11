@@ -135,3 +135,13 @@ Their tasks stay as written, and read through this page:
 - any other task (a study, a benchmark, a decision) runs as its card says.
 
 A card that changes values and has no section "Tasks" yet follows golden rule 1 and this page when it gets them.
+
+## 8. Cards grouped in one integration branch
+
+Cards whose values change one after the other, each building on the one before, may share one integration branch, so that the references are regenerated and `STATISTICS_REFERENCE` bumped once for all of them. The maintainer decides it, in a row of `docs/register/decisions.md` that names the cards in their order. Everything above holds for each card of the group, except:
+
+- **One oracle's author and one second author** for the whole group, never the same session for both (§1).
+- **The oracles** go into `main` one card at a time, in the group's order, each once its entry is written in `docs/maths_step2.md` (§2).
+- **The branch** is named after the cards, in their order, joined by hyphens (`lf57-lf33-lf6`). It is cut once the first oracle is merged, and `main` is merged into it after each later oracle (§3).
+- **The pull requests per geometry** follow the group's order, card by card. Each table of changed coefficients is taken against the integration branch before it, and its red reference tests are those of its table and of the earlier pull requests of the group (§4).
+- **One final pull request** holds the whole group, closes the issue of each of its cards, and carries one news fragment; the maintainer regenerates the references and bumps the counter once (§5).
