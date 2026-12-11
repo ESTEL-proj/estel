@@ -599,15 +599,20 @@ def spec_crop_width_tensor_prod(
     """
     blocks = _check_blocks(blocks)
     sizes = _block_sizes(spatial_shape, blocks)
+    if any(len(entry) != len(blocks) for entry in (histories, levels, L, pbc)):
+        raise ValueError(
+            "pass one history, one level, one L and one pbc per block "
+            f"({len(blocks)} blocks: {blocks})."
+        )
     widths = []
-    for a in range(len(blocks)):
-        if not histories[a]:
-            widths.append(cartesian.spec_border_cartesian((), levels[a], pbc[a]))
+    for size, history, level, n_orient, periodic in zip(
+        sizes, histories, levels, L, pbc, strict=True
+    ):
+        if not history:
+            widths.append(cartesian.spec_border_cartesian((), level, periodic))
             continue
         widths.append(
-            cartesian.spec_crop_width_cartesian(
-                sizes[a], tuple(histories[a]), levels[a], L[a], pbc[a]
-            )
+            cartesian.spec_crop_width_cartesian(size, tuple(history), level, n_orient, periodic)
         )
     return widths
 
@@ -629,8 +634,14 @@ def spec_crop_window_tensor_prod(
     """
     blocks = _check_blocks(blocks)
     index: list[Any] = []
-    for a, block in enumerate(_block_sizes(level_shape, blocks)):
-        beta = max(map_widths[a] for map_widths in widths)
+    if any(len(map_widths) != len(blocks) for map_widths in widths):
+        raise ValueError(
+            f"widths={widths!r}: pass, for each map of the mean, one width per block "
+            f"({len(blocks)} blocks: {blocks})."
+        )
+    per_block = zip(*(tuple(map_widths) for map_widths in widths), strict=True)
+    for block, block_widths in zip(_block_sizes(level_shape, blocks), per_block, strict=True):
+        beta = max(block_widths)
         index += [slice(beta, max(n - beta, beta)) for n in block]
     window = np.zeros(tuple(level_shape), dtype=bool)
     window[tuple(index)] = True

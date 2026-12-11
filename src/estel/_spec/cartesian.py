@@ -450,8 +450,9 @@ def spec_padded_fraction_cartesian(
     sample by sample. Implements M-BORDER2 of ``docs/maths_step2.md`` ("The padded fraction").
 
     ``spatial_shape`` is the shape of level 0, 1D or 2D. ``history`` holds the scales of the
-    wavelet filterings of the map, as in M-BORDER: none (the field), one, j (W_j x), or two,
-    j2 ≤ j3 (ψ_{l3} ⋆ D_{j2→j3} U_{j2} x); ``level`` is at least the last of them. From f = 0 on
+    wavelet filterings of the map, as in M-BORDER: none (the field, at level 0 only: above it,
+    the field is the low-pass filter, not counted by the entry, and refused), one, j (W_j x), or
+    two, j2 ≤ j3 (ψ_{l3} ⋆ D_{j2→j3} U_{j2} x); ``level`` is at least the last of them. From f = 0 on
     the field at level 0: a downsampling step (``spec_fraction_down_cartesian``) per level up to
     the first scale, the filtering by ψ_l at that level (``spec_fraction_conv_cartesian``), the
     modulus, which leaves f unchanged, steps up to the second scale, the filtering by ψ_{l3};
@@ -464,6 +465,12 @@ def spec_padded_fraction_cartesian(
         raise ValueError(f"history={history!r}: pass (), (j,) or (j2, j3) with 0 ≤ j2 ≤ j3.")
     if history and level < history[-1]:
         raise ValueError(f"level={level!r}: the map is at a level ≥ its last scale {history[-1]}.")
+    if not history and level > 0:
+        raise ValueError(
+            f"history=() at level={level!r}: the field at a level above 0 is the low-pass filter, "
+            "which M-BORDER2 does not count; its crop is LF60's (and LF6's). Pass level=0, or a "
+            "history with a wavelet filtering."
+        )
     psi = _wavelets_cartesian(ndim, L, K)
     fractions = [np.zeros(spatial_shape)]  # one per orientation index reached so far
     current = 0

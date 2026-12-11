@@ -219,6 +219,31 @@ class TestHandDerivation1D:
         assert actual == width
 
 
+class TestWidths1D:
+    """The 1D widths at 128 samples with J = 5, which the entry leaves **[to verify]** and the
+    pull request of the oracle reports: 2 px for W_j x; for ψ ⋆ U_j2 at the level of j3, 3 px
+    when j3 = j2 and 2 px otherwise (in 2D, 3 px up to j3 - j2 = 1); 3 px for the common window.
+    The cases j3 - j2 ≤ 1 at the finest levels are derived by hand in ``TestHandDerivation1D``;
+    these widths were recomputed by the independent reviewer of the pull request."""
+
+    @pytest.mark.parametrize("j", range(5), ids=lambda j: f"j={j}")
+    def test_a_first_layer_map_is_cropped_by_2_pixels(self, j: int) -> None:
+        assert cartesian.spec_crop_width_cartesian((128,), (j,), j, 1, False) == 2
+
+    @pytest.mark.parametrize(
+        ("j2", "j3"), SECOND_LAYER, ids=[f"j2={j2}-j3={j3}" for j2, j3 in SECOND_LAYER]
+    )
+    def test_a_second_layer_map_is_cropped_by_3_pixels_at_its_own_scale_and_2_beyond(
+        self, j2: int, j3: int
+    ) -> None:
+        expected = 3 if j3 == j2 else 2
+        assert cartesian.spec_crop_width_cartesian((128,), (j2, j3), j3, 1, False) == expected
+
+    @pytest.mark.parametrize("level", range(5), ids=lambda d: f"level={d}")
+    def test_the_common_window_of_a_level_is_cropped_by_3_pixels(self, level: int) -> None:
+        assert cartesian.spec_common_width_cartesian((128,), level, 1, False) == 3
+
+
 # ---------------------------------------------------------------------- the parts of the entry
 
 
@@ -433,8 +458,10 @@ class TestErrors:
             ((16, 16), (-1,), 0, "0 ≤ j2 ≤ j3"),
             ((16, 16), (0, 2), 1, "level ≥ its last scale"),
             ((4, 4, 4), (0,), 0, "1 or 2 spatial axes"),
+            # The field above level 0 is the low-pass filter, which the entry does not count.
+            ((16, 16), (), 2, "low-pass filter"),
         ],
-        ids=["decreasing", "three-filterings", "negative", "level-below-scale", "3d"],
+        ids=["decreasing", "three-filterings", "negative", "level-below-scale", "3d", "low-pass"],
     )
     def test_a_wrong_history_is_refused(
         self, shape: tuple[int, ...], history: tuple[int, ...], level: int, match: str

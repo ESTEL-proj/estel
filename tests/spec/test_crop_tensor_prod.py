@@ -67,8 +67,30 @@ class TestWidths:
             SHAPE, BLOCKS, ((), (0,)), (2, 0), L, (False, False)
         )
         assert actual == [0, 2]
-        counted = cartesian.spec_crop_width_cartesian((16, 16), (), 2, L[0], False)
-        assert counted > 0
+        cascade = cartesian.spec_fraction_down_cartesian(
+            cartesian.spec_fraction_down_cartesian(np.zeros((16, 16)), False), False
+        )
+        assert cartesian.spec_rectangle_width_cartesian(cascade) > 0
+
+    @pytest.mark.parametrize(
+        ("histories", "levels", "L_blocks", "pbc"),
+        [
+            (((0,), (0,), (0,)), (0, 0), L, (False, False)),
+            (((0,), (0,)), (0, 0, 0), L, (False, False)),
+            (((0,), (0,)), (0, 0), (4, 2, 2), (False, False)),
+            (((0,), (0,)), (0, 0), L, (False,)),
+        ],
+        ids=["histories", "levels", "L", "pbc"],
+    )
+    def test_one_entry_per_block_is_required(
+        self,
+        histories: Any,
+        levels: Any,
+        L_blocks: Any,
+        pbc: Any,  # noqa: N803
+    ) -> None:
+        with pytest.raises(ValueError, match="one pbc per block"):
+            spec.spec_crop_width_tensor_prod(SHAPE, BLOCKS, histories, levels, L_blocks, pbc)
 
     @pytest.mark.parametrize(
         ("pbc", "expected"),
@@ -97,6 +119,13 @@ class TestWindow:
         expected[3, 3, 1] = False
         actual = spec.spec_crop_window_tensor_prod((8, 8, 4), BLOCKS, [[2, 1]], invalid)
         np.testing.assert_array_equal(actual, expected)
+
+    @pytest.mark.parametrize(
+        "widths", [[[2, 0, 1]], [[2]], [[2, 0], [1]]], ids=["three", "one", "pair-of-unequal"]
+    )
+    def test_one_width_per_block_is_required(self, widths: Any) -> None:
+        with pytest.raises(ValueError, match="one width per block"):
+            spec.spec_crop_window_tensor_prod((8, 8, 4), BLOCKS, widths)
 
     def test_an_empty_window_gives_nan(self) -> None:
         """A width of 2 on a block of 4 samples is not reduced (OP-13 removed): the window is
