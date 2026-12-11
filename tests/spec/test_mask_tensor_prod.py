@@ -660,8 +660,18 @@ def _one_block_mask(shape: tuple[int, ...]) -> Bool:
     return mask
 
 
+_UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
+    strict=True,
+    reason="OP-82 on open data: since LF57 the windows of 1D and 2D data are those of "
+    "M-BORDER2, those of a tensor product M-BORDER-TENSORPROD until LF57's pull request for "
+    "tensor products, which removes this mark",
+)
+OPEN_AND_PERIODIC = [pytest.param(False, marks=_UNTIL_LF57_TENSOR_PROD, id="False"), True]
+"""``pbc`` of the comparisons of one block with its Cartesian geometry."""
+
+
 @pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK")
-@pytest.mark.parametrize("pbc", [False, True])
+@pytest.mark.parametrize("pbc", OPEN_AND_PERIODIC)
 @pytest.mark.parametrize(("ndim", "shape", "J", "L"), ONE_BLOCK)
 def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     ndim: int,
@@ -1148,7 +1158,7 @@ ENGINE = [
 
 
 @pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK", "M-MEAN", "M-BORDER")
-@pytest.mark.parametrize("pbc", [False, True])
+@pytest.mark.parametrize("pbc", OPEN_AND_PERIODIC)
 @pytest.mark.parametrize(("ndim", "shape", "geometry", "L"), ENGINE)
 def test_the_engine_masks_of_one_block_equal_the_oracle(
     ndim: int,

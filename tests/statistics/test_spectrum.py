@@ -10,7 +10,9 @@ the spectrum references (``<config>_ps_ref``). They place them in the layout of 
 spectrum (``build_plan_single_domain(..., compute_PS=True)``, the private path until T4.1), and read
 them back through ``STStatistics``: the positions, the normalisation, its references and the flat
 vectors are compared with the fixture, in float64, with the tolerances of transfer document, Part
-II, §14.3.
+II, §14.3. The normalisation of the open configurations, whose scattering statistics LF57 changed
+on purpose (maths.md M-BORDER2), is no longer compared with STL (``tests/parity/_compare.py``,
+``REMOVED``).
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
 from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics._arrays import constant
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, kept, load_fixture, read_manifest
 from tests.statistics.test_layout import _static_elements
 from tests.statistics.test_tensor_prod import _buffer, _flat
 
@@ -156,7 +158,7 @@ def _runs(name: str) -> dict[str, STStatistics]:
     return {"store": store, "load": load}
 
 
-@pytest.mark.parametrize("name", list(_configs()))
+@pytest.mark.parametrize("name", [name for name in _configs() if kept(CASE, name)])
 def test_normalisation_equals_the_fixture(name: str) -> None:
     """The normalised statistics of both runs, every family and the spectrum, their references
     (``var_ref``, ``S2_ref_sqrt_chan_diag``, ``PS_ref_sqrt_chan_diag``) and the four flat

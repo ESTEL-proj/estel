@@ -28,6 +28,9 @@ one S3 of its angular reduction just outside the float32 tolerance. The tests pa
 themselves, which ``tests/conftest.py`` then leaves as it is, as
 ``tests/parity/test_operator_healpix.py`` does for its float64 masks.
 
+``seeded``, open, whose values LF57 changed on purpose (maths.md M-BORDER2), is no longer
+compared: its parity tests are removed (``tests/parity/_compare.py``, ``REMOVED``).
+
 The configurations are named here rather than read from the manifest at collection, so that
 before the fixture exists each test fails on ``load_fixture``'s message, which says to ask a
 maintainer for it (``make parity-fixtures CASES=statistics_default_2d``), and the rest of the
@@ -49,7 +52,7 @@ from estel import Data2D, STOperator, STStatistics, _config
 from estel.backend import _registry
 from estel.backend._protocol import DType
 from estel.scattering._plan import STPlanSingleDomain
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, kept, load_fixture, read_manifest
 
 pytestmark = pytest.mark.maths(
     "M-DEF", "M-STD", "M-ORDER", "M-CHAN", "M-PS-2D", "M-NORM", "M-RED-ISO", "M-RED-ANG",
@@ -101,7 +104,7 @@ def _configs() -> list[Any]:
         pytest.param(name, dtype, marks=MARKS.get(name, ()), id=f"{name}-{dtype}")
         for name in CONFIGS
         for dtype in (DTYPES if only is None else (only,))
-        if dtype == "float64" or name not in FLOAT64_ONLY
+        if (dtype == "float64" or name not in FLOAT64_ONLY) and kept(CASE, name)
     ]
 
 

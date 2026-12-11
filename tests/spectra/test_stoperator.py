@@ -178,12 +178,15 @@ def _frame() -> NDArray[np.bool_]:
             r'whole image.*spectrum_method="nan_mask", or pass compute_PS=False',
             id="pbc-nan-mask-border-covers-the-image",
         ),
-        # nan_mask has no border: the same data and bins build.
+        # nan_mask has no border: the spectrum accepts the same data and bins. The plan builds
+        # the spectrum before the means, so the refusal that follows, that of the scattering
+        # statistics, shows it: their crop (M-BORDER2), never reduced, and the mask leave no S1
+        # (M-MEAN, OP-3).
         pytest.param(
             lambda: Data2D(_field((1, 1, 8, 8)), mask=_pixel(), pbc=False),
             {"J": 2, "n_bins": 30, "spectrum_method": "nan_mask"},
-            None,
-            None,
+            ValueError,
+            r"no S1 and S2 coefficient can be computed.*OP-3",
             id="nan-mask-without-border",
         ),
         pytest.param(lambda: _data_2d(), {"J": 3.0}, TypeError, r"J=3\.0", id="J-type"),

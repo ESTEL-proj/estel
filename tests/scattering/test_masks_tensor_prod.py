@@ -282,11 +282,21 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
         )
 
 
+_UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
+    strict=True,
+    reason="OP-82 on open data: since LF57 the means of 1D and 2D data take the crop of "
+    "M-BORDER2, the blocks of a tensor product that of M-BORDER-TENSORPROD until LF57's pull "
+    "request for tensor products, which removes this mark",
+)
+
+
 @pytest.mark.parametrize(
     ("cls", "shape", "L", "mask"),
     [
-        pytest.param(Data2D, (N, N), 4, _hole(), id="2D"),
-        pytest.param(Data1D, (64,), 2, np.arange(64) == 20, id="1D"),
+        pytest.param(Data2D, (N, N), 4, _hole(), marks=_UNTIL_LF57_TENSOR_PROD, id="2D"),
+        pytest.param(
+            Data1D, (64,), 2, np.arange(64) == 20, marks=_UNTIL_LF57_TENSOR_PROD, id="1D"
+        ),
     ],
 )
 def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(

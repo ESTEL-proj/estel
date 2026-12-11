@@ -16,8 +16,9 @@ secondary check). ``mean``, whose theoretical value may be zero, takes the stand
 data as its scale: atol = 0.1 x rtol x sqrt(max(var)), with the variance before normalisation
 (transfer document, Part II, §14.3).
 
-Slow: the configuration ``statistics_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
-tier only (``MARKS``).
+The configurations whose values LF57 changed on purpose (maths.md M-BORDER2), non-periodic ones,
+are no longer compared: their parity tests are removed (``tests/parity/_compare.py``,
+``REMOVED``); the checks of the fixtures stay.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from numpy.typing import NDArray
 from estel import Data1D, Data2D, STOperator, STStatistics, _config
 from estel.backend._protocol import DType
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, kept, load_fixture, read_manifest
 
 CASES: dict[str, type[Data2D] | type[Data1D]] = {"statistics_2d": Data2D, "statistics_1d": Data1D}
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
@@ -45,13 +46,12 @@ REDUCED = {
     "iso_angular_scale": ("S3", "S4"),
 }
 pytestmark = pytest.mark.maths("M-NORM", "M-RED-ISO", "M-RED-ANG", "M-RED-SCALE", "M-FLAT")
-# Tiers (reference, §5.4): the 64 x 64, J = 4 configuration is large, so slow; one representative
-# configuration per dimension also runs in float32. On JAX the fast tier runs one parity case, of
-# the scattering statistics (tests/parity/test_scattering.py); these run in the full tier. The 2D
-# periodic cases of the parity tests share one xdist worker (``--dist loadgroup``), where JAX
-# compiles their operations once: they have the same shapes.
+# Tiers (reference, §5.4): one representative configuration per dimension also runs in float32.
+# On JAX the fast tier runs one parity case, of the scattering statistics
+# (tests/parity/test_scattering.py); these run in the full tier. The 2D periodic cases of the
+# parity tests share one xdist worker (``--dist loadgroup``), where JAX compiles their
+# operations once: they have the same shapes.
 MARKS = {
-    ("statistics_2d", "deep_open"): (pytest.mark.slow,),
     ("statistics_2d", "periodic"): (
         pytest.mark.dtype,
         pytest.mark.xdist_group("parity_2d_periodic"),
@@ -79,13 +79,15 @@ def _without_a_diagonal(case: str, name: str) -> bool:
 
 
 def _configs(without_a_diagonal: bool | None = None) -> list[Any]:
-    """Every configuration, all compared with STL; with ``without_a_diagonal``, only those whose
-    ``cross_matrix`` leaves a channel without its diagonal entry (True), or the others."""
+    """Every configuration still compared with STL (``kept``); with ``without_a_diagonal``, only
+    those whose ``cross_matrix`` leaves a channel without its diagonal entry (True), or the
+    others."""
     return [
         pytest.param(case, name, marks=MARKS.get((case, name), ()))
         for case in sorted(CASES)
         for name in _parameters(case)["configs"]
-        if without_a_diagonal is None or _without_a_diagonal(case, name) == without_a_diagonal
+        if kept(case, name)
+        and (without_a_diagonal is None or _without_a_diagonal(case, name) == without_a_diagonal)
     ]
 
 

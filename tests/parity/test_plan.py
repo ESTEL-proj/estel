@@ -25,7 +25,7 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
 from estel.wavelets._operator import MeanWeights, border_width_cartesian
-from tests.parity._compare import load_fixture, read_manifest
+from tests.parity._compare import kept, load_fixture, read_manifest
 
 CASES: dict[str, type[Data2D] | type[Data1D]] = {"plan_2d": Data2D, "plan_1d": Data1D}
 pytestmark = pytest.mark.maths("M-BORDER", "M-MASK", "M-MEAN")
@@ -36,8 +36,15 @@ def _parameters(case: str) -> dict[str, Any]:
     return parameters
 
 
-def _configs() -> list[tuple[str, str]]:
-    return [(case, name) for case in sorted(CASES) for name in _parameters(case)["configs"]]
+def _configs(only_kept: bool = False) -> list[tuple[str, str]]:
+    """The configurations of every case; with ``only_kept``, without those whose denominators
+    changed on purpose (``kept``: the crop of M-BORDER2 on non-periodic data)."""
+    return [
+        (case, name)
+        for case in sorted(CASES)
+        for name in _parameters(case)["configs"]
+        if not only_kept or kept(case, name)
+    ]
 
 
 def _stl_order(J: int) -> list[tuple[str, tuple[tuple[int, ...], ...], int, Any]]:  # noqa: N803
@@ -82,7 +89,9 @@ def _build(data: Data, J: int, L: int) -> STPlanSingleDomain:  # noqa: N803
 
 @pytest.mark.parametrize(("case", "name"), _configs())
 def test_borders_equal_stl(case: str, name: str) -> None:
-    """M-BORDER: the border of each mean, before the reduction of OP-13, is STL's."""
+    """M-BORDER: the border of each mean, before the reduction of OP-13, is STL's. The rule
+    serves the blocks of tensor products (M-BORDER-TENSORPROD) until LF57 reaches them; the means
+    of 1D and 2D data take M-BORDER2."""
     fixture = load_fixture(case)
     data, n_scales = _data(case, name, fixture)
     kernel_size = _parameters(case)["K"]
@@ -96,7 +105,7 @@ def test_borders_equal_stl(case: str, name: str) -> None:
     np.testing.assert_array_equal(np.asarray(got, dtype=np.float64), expected)
 
 
-@pytest.mark.parametrize(("case", "name"), _configs())
+@pytest.mark.parametrize(("case", "name"), _configs(only_kept=True))
 def test_denominators_and_weights_equal_stl(case: str, name: str) -> None:
     """M-MEAN: the means where STL divides by zero are the plan's empty means (OP-3); every
     other denominator, and the averaged pixels where stored, are STL's."""

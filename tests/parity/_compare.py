@@ -29,6 +29,30 @@ from numpy.typing import NDArray
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 MANIFEST = "MANIFEST.json"
+REMOVED: dict[str, frozenset[str]] = {
+    "scattering_2d": frozenset({"open", "masked_open", "standardized", "deep_open"}),
+    "scattering_1d": frozenset({"open", "masked_open", "standardized", "conjugate", "deep_open"}),
+    "scattering_l2_2d": frozenset({"open"}),
+    "scattering_rect_2d": frozenset({"masked_open"}),
+    "statistics_2d": frozenset({"masked_batch_mean", "deep_open"}),
+    "statistics_1d": frozenset({"conjugate_batch_mean", "masked_open", "deep_open"}),
+    "statistics_ps_2d": frozenset({"open", "open_masked"}),
+    "statistics_default_2d": frozenset({"seeded"}),
+    "plan_2d": frozenset({"open", "masked_open", "deep_open"}),
+    "plan_1d": frozenset({"open", "masked_open", "deep_open"}),
+    "empty_means_1d": frozenset({"deep_open"}),
+}
+"""The configurations of the fixtures whose parity tests are removed, by case: ESTEL changed their
+values on purpose, so that STL no longer gives them. A pull request that changes values removes
+the STL parity tests it breaks (``docs/register/decisions.md``, row "Versions" of 20 November
+2026; ``docs/agents/value_changes.md``, §4), and names them. LF57, the border crop of
+non-periodic 1D and 2D data (maths.md M-BORDER2): every configuration above."""
+
+
+def kept(case: str, config: str) -> bool:
+    """Whether the parity tests of ``config`` of the fixture ``case`` still run: not in
+    :data:`REMOVED`."""
+    return config not in REMOVED.get(case, frozenset())
 # Transfer document, Part II, §14.3: both libraries run in float64 for parity; float32 is a
 # secondary check.
 PARITY_RTOL = {"float64": 1e-10, "float32": 1e-5}

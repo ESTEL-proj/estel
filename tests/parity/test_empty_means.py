@@ -22,7 +22,7 @@ from numpy.typing import NDArray
 
 from estel import Data, Data1D, Data2D
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
-from tests.parity._compare import load_fixture, read_manifest
+from tests.parity._compare import kept, load_fixture, read_manifest
 
 CASES: dict[str, type[Data]] = {"empty_means_2d": Data2D, "empty_means_1d": Data1D}
 pytestmark = pytest.mark.maths("M-MEAN", "M-CHAN")
@@ -34,7 +34,13 @@ def _parameters(case: str) -> dict[str, Any]:
 
 
 def _configs() -> list[tuple[str, str]]:
-    return [(case, name) for case in sorted(CASES) for name in _parameters(case)["configs"]]
+    """The configurations of every case, but those whose parity tests are removed (``kept``)."""
+    return [
+        (case, name)
+        for case in sorted(CASES)
+        for name in _parameters(case)["configs"]
+        if kept(case, name)
+    ]
 
 
 def _plan(case: str, name: str, fixture: dict[str, NDArray[Any]]) -> STPlanSingleDomain:
@@ -83,8 +89,9 @@ def test_nan_coefficients_equal_stl(case: str, name: str) -> None:
 
 def test_fixtures_hold_nan_coefficients_beyond_the_structural_ones() -> None:
     """The open configurations are useful only if STL returns NaN means there, and the periodic
-    ones as a control only if it returns none."""
-    for case in CASES:
+    ones as a control only if it returns none; for the cases whose open configuration is still
+    compared with STL (``kept``)."""
+    for case in (case for case in CASES if kept(case, "deep_open")):
         fixture = load_fixture(case)
         open_plan = _plan(case, "deep_open", fixture)
         periodic_plan = _plan(case, "deep_periodic", fixture)

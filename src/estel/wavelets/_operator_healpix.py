@@ -97,6 +97,10 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
         """No border on HEALPix, on the full sky or a partial sky (M-MASK-HEALPIX, OP-50)."""
         return 0
 
+    def crop_width(self, history: History, level: int) -> int:
+        """No border on HEALPix (M-MASK-HEALPIX, OP-50; M-BORDER2, "Where")."""
+        return 0
+
     def level_cell_ids(self, level: int) -> NDArray[np.int64] | None:
         """The NESTED pixels of ``level``, ascending, or ``None`` on the full sky."""
         return None if self.cell_ids is None else self.cell_ids.at_level(level)

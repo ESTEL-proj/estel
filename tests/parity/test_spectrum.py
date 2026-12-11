@@ -15,7 +15,9 @@ the numbers.
 ``statistics_ps_2d`` (T4.3): STL's scattering operator with the spectrum, ``store_ref`` on a
 target and ``load_ref`` on a second field. ESTEL computes them with one ``STOperator`` (the
 spectrum is on by default for 2D data), at the J of the configuration, with STL's
-``standardize=False``, applied with ``norm="self"`` then ``norm="ref"`` (task T2.19).
+``standardize=False``, applied with ``norm="self"`` then ``norm="ref"`` (task T2.19). Its open
+configurations, whose scattering statistics LF57 changed on purpose (maths.md M-BORDER2), are no
+longer compared (``tests/parity/_compare.py``, ``REMOVED``).
 
 Every array is compared with ``assert_parity`` (same shape, NaN at the same positions, the
 tolerances of transfer document, Part II, §14.3) in the run's dtype: float64, and float32 for the
@@ -36,7 +38,7 @@ from estel import Data2D, STOperator, _config
 from estel.backend import _registry
 from estel.backend._protocol import DType
 from estel.scattering._plan import STPlanSingleDomain
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, kept, load_fixture, read_manifest
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-NORM", "M-FLAT")
 SPECTRUM, STATISTICS = "spectrum_2d", "statistics_ps_2d"
@@ -197,7 +199,12 @@ def _without_a_diagonal(name: str) -> bool:
 
 
 @pytest.mark.parametrize(
-    "name", [_marks(n) for n in _statistics_configs() if not _without_a_diagonal(n)]
+    "name",
+    [
+        _marks(n)
+        for n in _statistics_configs()
+        if not _without_a_diagonal(n) and kept(STATISTICS, n)
+    ],
 )
 def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None:
     """``STOperator`` with the spectrum: the estimator, the positions, ``store`` and ``load`` of

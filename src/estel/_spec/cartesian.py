@@ -48,7 +48,7 @@ from .common import (
     spec_reference,
     spec_scale_cosine,
     spec_standardize,
-    spec_valid_mean,
+    spec_window_mean,
 )
 
 FOURIER_GRID = 256
@@ -597,17 +597,35 @@ def spec_scattering(
 ) -> Statistics:
     """The scattering statistics S1 to S4 of ``x``, ``(Nb, Nc, *spatial)`` with NaN at its
     ``invalid`` pixels, in STL's full grids. Implements M-S1, M-S2, M-S3, M-S4 and M-CHAN, with
-    the masks of M-MASK, the borders of M-BORDER and the first layer of M-W1.
+    the masks of M-MASK, the crop of M-BORDER2 and the first layer of M-W1.
 
-    Every mean is taken at the level of its arguments, over the pixels left by the larger of
-    their two borders and by the union of their two masks. S1 and S2 are filled for the pairs
-    c1 ≤ c2 of ``cross_matrix`` only; S3 and S4 for both orders of each pair. Everything is
-    stored complex, and NaN where it is not computed.
+    Every mean is taken at the level of its arguments, over the window of M-BORDER2: the
+    rectangle of the larger of their two widths (``spec_crop_width_cartesian``), without the
+    union of their two masks (``spec_crop_window_cartesian``, ``spec_window_mean``); a window
+    with no pixel gives NaN. S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``
+    only; S3 and S4 for both orders of each pair. Everything is stored complex, and NaN where
+    it is not computed.
     """
     _check_ndim(ndim)
     nb, nc = x.shape[:2]
     pairs = _channel_pairs(cross_matrix, nc)
     psi = _wavelets_cartesian(ndim, L, K)
+    spatial = tuple(int(n) for n in x.shape[2:])
+
+    def width(history: tuple[int, ...]) -> int:
+        """The width of M-BORDER2 of the map ``history`` at the level of its last scale."""
+        return spec_crop_width_cartesian(spatial, history, history[-1], L, pbc, K)
+
+    histories: list[tuple[int, ...]] = [(j,) for j in range(J)]
+    histories += [(j2, j3) for j3 in range(J) for j2 in range(j3 + 1)]
+    widths = {history: width(history) for history in histories}
+
+    def window(
+        level_shape: tuple[int, ...], histories: tuple[tuple[int, ...], ...], invalid: Mask
+    ) -> NDArray[np.bool_]:
+        """The window of a mean of the maps ``histories`` at a level of shape ``level_shape``."""
+        found = tuple(widths[h] for h in histories)
+        return spec_crop_window_cartesian(level_shape, found, invalid)
 
     # Layer 0: the field and its mask at each level (M-DOWN, M-DOWN-MASK).
     field, field_invalid = [x], [invalid]
@@ -649,7 +667,7 @@ def spec_scattering(
             orders = [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]
 
             for j in range(J):
-                border = spec_border_cartesian((j,), j, pbc, K)
+                window1 = window(w[j].shape[-ndim:], ((j,),), mask1[j])
                 for ell in range(L):
                     z1, z2 = w[j][:, c1, ell], w[j][:, c2, ell]
                     if c1 == c2:
@@ -661,37 +679,30 @@ def spec_scattering(
                             r2 = z2 / np.sqrt(np.abs(z2) + S1_EPSILON)
                         first = r1 * np.conj(r2)
                         second = z1 * np.conj(z2)
-                    s1[:, c1, c2, j, ell] = spec_valid_mean(first, ndim, mask1[j], border)
-                    s2[:, c1, c2, j, ell] = spec_valid_mean(second, ndim, mask1[j], border)
+                    s1[:, c1, c2, j, ell] = spec_window_mean(first, window1)
+                    s2[:, c1, c2, j, ell] = spec_window_mean(second, window1)
 
             for a, b in orders:
                 for j3 in range(J):
+                    level_shape = w[j3].shape[-ndim:]
                     for j2 in range(j3 + 1):
-                        border = max(
-                            spec_border_cartesian((j2, j3), j3, pbc, K),
-                            spec_border_cartesian((j3,), j3, pbc, K),
-                        )
                         union = _union(mask2[j2, j3], mask1[j3])
+                        window3 = window(level_shape, ((j2, j3), (j3,)), union)
                         for l2 in range(L):
                             for l3 in range(L):
                                 product = v[j2, j3][:, a, l2, l3] * np.conj(w[j3][:, b, l3])
-                                s3[:, a, b, j2, j3, l2, l3] = spec_valid_mean(
-                                    product, ndim, union, border
-                                )
+                                s3[:, a, b, j2, j3, l2, l3] = spec_window_mean(product, window3)
                         for j1 in range(j2 + 1):
-                            border = max(
-                                spec_border_cartesian((j1, j3), j3, pbc, K),
-                                spec_border_cartesian((j2, j3), j3, pbc, K),
-                            )
                             union = _union(mask2[j1, j3], mask2[j2, j3])
+                            window4 = window(level_shape, ((j1, j3), (j2, j3)), union)
                             for l1 in range(L):
                                 for l2 in range(L):
                                     for l3 in range(L):
                                         product = v[j1, j3][:, a, l1, l3] * np.conj(
                                             v[j2, j3][:, b, l2, l3]
                                         )
-                                        s4[:, a, b, j1, j2, j3, l1, l2, l3] = spec_valid_mean(
-                                            product, ndim, union, border
+                                        s4[:, a, b, j1, j2, j3, l1, l2, l3] = spec_window_mean(
+                                            product, window4
                                         )
     return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
 

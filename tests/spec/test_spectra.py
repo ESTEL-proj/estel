@@ -15,7 +15,9 @@ Python's ``decimal``, not against ``torch.special.bessel_j0``, which is off by u
 float64 (decision of the maintainer on #149); the borders that depend on it are compared with
 STL's in ``spectrum_2d``.
 
-Every test runs in the fast tier.
+Every test runs in the fast tier. The open configurations of ``statistics_ps_2d``, whose scattering
+statistics LF57 changed on purpose (M-BORDER2), are no longer compared with STL
+(``tests/parity/_compare.py``, ``REMOVED``).
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
 oracle, a fixture or a tolerance to make a test pass; report the configuration and the
@@ -35,7 +37,7 @@ from numpy.typing import NDArray
 
 from estel._spec import cartesian, common
 from estel._spec import spectra as spec
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, kept, load_fixture, read_manifest
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-CHAN", "M-NORM", "M-FLAT")
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4", "PS")
@@ -122,7 +124,9 @@ def test_spectra_equal_the_fixture(name: str) -> None:
 # ---------------------------------------------------------------------- statistics_ps_2d
 
 
-@pytest.mark.parametrize("name", list(_configs("statistics_ps_2d")))
+@pytest.mark.parametrize(
+    "name", [name for name in _configs("statistics_ps_2d") if kept("statistics_ps_2d", name)]
+)
 def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     """For each configuration of ``statistics_ps_2d``: the estimator, the spectrum without
     normalisation, every family of ``norm="self"`` (STL's ``store_ref``) and of ``norm="ref"``

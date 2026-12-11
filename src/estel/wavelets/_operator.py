@@ -5,7 +5,8 @@ Internal: ESTEL computes scattering statistics, and STL's ``data.get_wavelet_op(
 public counterpart (transfer document, Part IV, §22, "Wavelet operator, internal"). ``STOperator``,
 its plan and its loop go through this module for everything that depends on the wavelets and on the
 geometry: level by level, the convolution by the wavelets, the downsampling, the level of each
-scale and the shape of each level, the border rule (maths.md M-BORDER), the mask rules (M-MASK,
+scale and the shape of each level, the border rules (maths.md M-BORDER2; M-BORDER for the
+blocks of a tensor product), the mask rules (M-MASK,
 M-DOWN-MASK), and the defaults of J and L (M-DEF, M-DEF-1D). They see scales, levels, maps and
 weights only.
 
@@ -56,11 +57,12 @@ else reads it there: in 1.0.0 scale ``j`` is computed at level d = j (STL's ``j_
 
 from __future__ import annotations
 
+import functools
 import math
-import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
+from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Self, TypeVar, cast
 
 import numpy as np
@@ -136,6 +138,111 @@ def border_width_cartesian(history: History, level: int, kernel_size: int, pbc: 
     )
 
 
+CROP_EPSILON_CARTESIAN = 0.05
+"""ε of maths.md M-BORDER2: a pixel leaves the window of a map where the padding carries more
+than this share of its value. A constant of ESTEL, not an option."""
+
+
+def _fraction_step_cartesian(
+    f: NDArray[np.float64], moduli: NDArray[np.float64], before: int, after: int, stride: int
+) -> NDArray[np.float64]:
+    """One operation of maths.md M-BORDER2 on the padded fractions ``f``, ``(lead, *spatial)``,
+    of a non-periodic map: the correlation of that operation with the moduli of its taps,
+    ``moduli``, over their sum, on ``f`` padded by ``before`` and ``after`` samples of 1 on each
+    spatial axis, keeping one sample in ``stride``. A wavelet (M-CONV): ⌊K/2⌋ on each side,
+    stride 1; a downsampling (M-DOWN): 2 before, 3 after, stride 2. A loop over the taps of one
+    kernel, in NumPy, when a plan is built."""
+    ndim = moduli.ndim
+    lead = f.ndim - ndim
+    spatial = f.shape[lead:]
+    padded = np.pad(f, [(0, 0)] * lead + [(before, after)] * ndim, constant_values=1.0)
+    total = np.zeros((*f.shape[:lead], *(-(-n // stride) for n in spatial)))
+    for tap in np.ndindex(moduli.shape):
+        window: tuple[Any, ...] = (
+            ...,
+            *(slice(t, t + n, stride) for t, n in zip(tap, spatial, strict=True)),
+        )
+        total = total + float(moduli[tap]) * padded[window]
+    out: NDArray[np.float64] = total / moduli.sum()
+    return out
+
+
+def _rectangle_width_cartesian(fraction: NDArray[np.float64]) -> int:
+    """β of maths.md M-BORDER2 ("The crop"): the smallest width such that the fraction is at most
+    ε on the level without β samples at both ends of each axis. A sample n with f > ε needs
+    β > its distance to the nearest end of any axis, min over i of min(n_i, N_i - 1 - n_i), so β
+    is the largest of these distances plus 1, 0 when no sample exceeds ε. When every sample
+    needs it, β reaches ⌈min N / 2⌉ and the window is empty: the width is not reduced (OP-13
+    is removed)."""
+    distance = np.full(fraction.shape, min(fraction.shape), dtype=np.int64)
+    for axis, n in enumerate(fraction.shape):
+        index = np.arange(n)
+        shape = [n if a == axis else 1 for a in range(fraction.ndim)]
+        distance = np.minimum(distance, np.minimum(index, n - 1 - index).reshape(shape))
+    exceeding = distance[fraction > CROP_EPSILON_CARTESIAN]
+    return int(exceeding.max()) + 1 if exceeding.size else 0
+
+
+@functools.lru_cache(maxsize=32)
+def crop_widths_cartesian(
+    spatial: tuple[int, ...],
+    n_orientations: int,
+    kernel_size: int,
+    scale_levels: tuple[int, ...],
+    levels: tuple[int, ...],
+) -> Mapping[tuple[History, int], int]:
+    """The widths β of maths.md M-BORDER2 of the maps of non-periodic 1D or 2D data of
+    full-resolution shape ``spatial``: for each history ``(j,)`` and ``(j2, j3)``, j2 ≤ j3, at
+    each level from that of its last scale to the last of ``levels``, the width of the window of
+    the map.
+
+    The padded fraction f starts at 0 on the field at level 0; a downsampling, from one level to
+    the next, and a wavelet ψ_l at the level of its scale apply :func:`_fraction_step_cartesian`
+    with the moduli of the smoothing kernel (M-SMOOTH-2D, M-SMOOTH-1D) or of ψ_l (M-WAV-2D,
+    M-WAV-1D); the modulus leaves f unchanged. f is computed for every orientation index, l for
+    one filtering and (l2, l3) for two, and the largest is kept, sample by sample: one fraction
+    per map, and one width per map from :func:`_rectangle_width_cartesian`. The low-pass filter
+    and the mask are not counted (M-BORDER2). NumPy float64, once per configuration: the
+    fractions of a first filtering are shared by every second filtering of it.
+    """
+    ndim = len(spatial)
+    smoothing = np.abs(smoothing_kernel_cartesian(ndim))
+    wavelets = np.abs(wavelet_bank_cartesian(ndim, n_orientations, kernel_size))
+    half = kernel_size // 2
+
+    def down(f: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _fraction_step_cartesian(f, smoothing, 2, 3, 2)
+
+    def filtered(f: NDArray[np.float64]) -> NDArray[np.float64]:
+        """The fractions after each ψ_l, on a new axis before the spatial ones."""
+        steps = [_fraction_step_cartesian(f, k, half, half, 1) for k in wavelets]
+        return np.stack(steps, axis=-1 - ndim)
+
+    def record(history: History, f: NDArray[np.float64], level: int) -> None:
+        """The widths of ``history`` from ``level`` to the last level, f its fractions there."""
+        while True:
+            peak = f.reshape(-1, *f.shape[f.ndim - ndim :]).max(axis=0)
+            widths.append(((history, level), _rectangle_width_cartesian(peak)))
+            if level == levels[-1]:
+                return
+            f, level = down(f), level + 1
+
+    widths: list[tuple[tuple[History, int], int]] = []
+    fields = [np.zeros(spatial)]  # the field at each level, f = 0 at level 0
+    for _ in levels[1:]:
+        fields.append(down(fields[-1]))
+    for j2, level2 in enumerate(scale_levels):
+        first = filtered(fields[level2])
+        record((j2,), first, level2)
+        current = level2  # the level of ``first``, downsampled towards that of j3
+        for j3 in range(j2, len(scale_levels)):
+            for _ in range(current, scale_levels[j3]):
+                first = down(first)
+            current = scale_levels[j3]
+            record((j2, j3), filtered(first), current)
+    return MappingProxyType(dict(widths))
+
+
 def default_scales_cartesian(data: Data) -> int:
     """J = ⌊log₂ min N⌋ - 2 (maths.md M-DEF, M-DEF-1D), at least 1."""
     return default_scales_of_cartesian(data.shape[2:])
@@ -180,8 +287,8 @@ class MeanWeights:
     level: int
     """The resolution level of the mean."""
     border: int
-    """The border width β of M-BORDER, in pixels at ``level``, before the reduction of a
-    border too large for the grid (OP-13); the reduction, if any, is in ``weights``."""
+    """The width β of the window, in pixels at ``level`` (M-BORDER2; 0 on HEALPix): the larger
+    of the widths of the operands, never reduced to fit the grid."""
     weights: RealMap
     """1 on the pixels that enter the mean, 0 on the border crop and on invalid pixels; a
     read-only float64 array of the spatial shape at ``level``. The means of one call to
@@ -340,8 +447,14 @@ class WaveletPlanSingleDomain(WaveletPlan):
 
     @abstractmethod
     def border(self, history: History, level: int) -> int:
-        """The border β, in pixels at ``level``, of data convolved at the scales ``history``
-        (M-BORDER)."""
+        """The border β of M-BORDER, in pixels at ``level``, of data convolved at the scales
+        ``history``: the blocks of a tensor product (M-BORDER-TENSORPROD) until LF57 reaches
+        them; the means of single-domain data take :meth:`crop_width`."""
+
+    @abstractmethod
+    def crop_width(self, history: History, level: int) -> int:
+        """The width β of the window of a map of single-domain data, in pixels at ``level``,
+        convolved at the scales ``history`` (M-BORDER2 on 1D and 2D data, 0 on HEALPix)."""
 
     def invalid(self, history: History, level: int) -> BoolMap | None:
         """The invalid pixels at ``level`` of data convolved at the scales ``history``
@@ -436,6 +549,24 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         """The border β, in pixels at ``level``, of data convolved at the scales ``history``
         (M-BORDER; :func:`border_width_cartesian`)."""
         return border_width_cartesian(history, level, self.kernel_size, self.pbc)
+
+    def crop_width(self, history: History, level: int) -> int:
+        """The width β of maths.md M-BORDER2, in pixels at ``level``, of the map convolved at the
+        scales ``history``: 0 for the field and with ``pbc``, otherwise from the padded
+        fraction of the map (:func:`crop_widths_cartesian`)."""
+        if self.pbc or not history:
+            return 0
+        widths = crop_widths_cartesian(
+            self.spatial_shape, self.L, self.kernel_size, self.scale_levels, self.wavelet_levels
+        )
+        if (history, level) not in widths:
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                f"crop_width(history={history!r}, level={level!r}): a history is (j,) or "
+                f"(j2, j3) with 0 ≤ j2 ≤ j3 < J = {self.J}, at the level of its last scale or "
+                f"below, down to level {self.wavelet_levels[-1]} (maths.md M-BORDER2)."
+            )
+        return widths[(history, level)]
 
 
 def build_wavelet_plan_single_domain(
@@ -940,33 +1071,30 @@ class WaveletOperatorSingleDomain(WaveletOperator):
     # ------------------------------------------------------------------ static rules
 
     def mean_weights(
-        self, means: Mapping[_K, tuple[Sequence[History], int]], stacklevel: int = 1
+        self, means: Mapping[_K, tuple[Sequence[History], int]]
     ) -> dict[_K, MeanWeights | None]:
         """The weights of the means ``means``: for each key, the histories of the operands of
         a (co)variance (the scales of their convolutions) and the level it is taken at
-        (M-MEAN, M-BORDER, M-MASK).
+        (M-MEAN, M-BORDER2, M-MASK).
 
-        The border of a mean is the larger of its operands' borders (M-BORDER, "fully
-        flexible"); the geometry turns it into crop weights (``Data._crop_weights``), reducing
-        a border too large for the grid as STL does, with one warning for all the means
-        (OP-13). Its invalid pixels are the union of its operands' masks (M-MASK,
-        "Covariances"). A mean with no pixel left has ``None`` (OP-3). Means with the same
-        level, border and invalid pixels share one weights array, so that the weights are
-        stored once per distinct level, border and mask. NumPy only: called once, when a plan
-        is built. ``stacklevel`` places the warning, as for ``warnings.warn``, from the caller
-        of this method: 1 for that caller, 2 for its caller.
+        The window of a mean is that of its map, or, for a pair, the intersection of the two
+        windows, the larger of their widths (M-BORDER2, "A mean";
+        :meth:`WaveletPlanSingleDomain.crop_width`); the geometry turns the width into crop
+        weights (``Data._crop_weights``), never reduced
+        to fit the grid (the reduction of OP-13 is removed). Its invalid pixels are the union of
+        its operands' masks (M-MASK, "Covariances"), apart from the crop. A mean with no pixel
+        left has ``None``: the plan leaves it out, NaN with one warning (M-MEAN, OP-3). Means
+        with the same level, width and invalid pixels share one weights array, so that the
+        weights are stored once per distinct level, width and mask. NumPy only: called once,
+        when a plan is built.
         """
         plan = self._plan
         borders = {
-            key: max(plan.border(h, level) for h in histories)
+            key: max(plan.crop_width(h, level) for h in histories)
             for key, (histories, level) in means.items()
         }
         needed = sorted({(level, borders[key]) for key, (_, level) in means.items()})
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            crops = {pair: self._data._crop_weights(*pair) for pair in needed}
-        if caught:
-            warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
+        crops = {pair: self._data._crop_weights(*pair) for pair in needed}
         masks = plan.masks
         invalid = {
             key: None

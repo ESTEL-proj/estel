@@ -219,19 +219,31 @@ def test_crop_weights_remove_border_pixels(ndim: int, level: int, border: int, p
     np.testing.assert_array_equal(weights, expected)
 
 
-@pytest.mark.maths("M-BORDER")
+@pytest.mark.maths("M-BORDER2")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
-def test_crop_weights_reduce_a_border_too_large_with_a_warning(ndim: int) -> None:
-    """OP-13: a border with 2·border ≥ min N is reduced to ⌊(min N - 1)/2⌋, as in STL."""
+def test_crop_weights_never_reduce_a_border_too_large(ndim: int) -> None:
+    """M-BORDER2: a width with 2·width ≥ min N leaves no pixel, with no warning: the reduction
+    of OP-13 is removed on 1D and 2D data, and the mean is empty (OP-3)."""
     data = _geometry(ndim, 32, pbc=False)
-    with pytest.warns(UserWarning, match="OP-13"):
-        weights = data._crop_weights(3, 2)  # 4 pixels per axis at level 3
-    assert weights.sum() == 2**ndim  # border 1: the 2 central pixels on each axis
-    with pytest.warns(UserWarning, match="OP-13"):
-        assert data._crop_weights(4, 5).sum() == 2**ndim  # 2 pixels per axis: border 0
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert data._crop_weights(2, 3).sum() == 2**ndim  # 8 pixels: 2·3 < 8, no reduction
+        assert data._crop_weights(3, 2).sum() == 0  # 4 pixels per axis at level 3
+        assert data._crop_weights(4, 5).sum() == 0
+        assert data._crop_weights(2, 3).sum() == 2**ndim  # 8 pixels: 2·3 < 8
+
+
+@pytest.mark.maths("M-BORDER-TENSORPROD")
+@pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
+def test_crop_weights_of_a_block_reduce_a_border_too_large_with_a_warning(ndim: int) -> None:
+    """OP-13 along the axes of a block of a tensor product, until LF57 reaches tensor
+    products: a border with 2·border ≥ min N is reduced to ⌊(min N - 1)/2⌋, as in STL."""
+    along = GEOMETRIES[ndim]._crop_weights_along
+    shape = (32,) * ndim
+    with pytest.warns(UserWarning, match="OP-13"):
+        weights = along(shape, 3, 2, owner="Block.crop")  # 4 pixels per axis at level 3
+    assert weights.sum() == 2**ndim  # border 1: the 2 central pixels on each axis
+    with pytest.warns(UserWarning, match="OP-13"):
+        assert along(shape, 4, 5, owner="Block.crop").sum() == 2**ndim  # border 0
 
 
 def test_crop_weights_reject_bad_arguments() -> None:
