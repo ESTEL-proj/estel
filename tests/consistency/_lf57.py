@@ -1,6 +1,6 @@
 """The study of LF57, "A less conservative border crop" (docs/register/LF57.md, *Study*): which
 crop rule the means of non-periodic data use (maths.md M-BORDER, M-MEAN, OP-13, OP-61, OP-3;
-maths_step2.md M-WIN; Part III, §20.11, rules 4 and 5). A report, not a change: ``src/estel``
+maths_step2.md M-WIN; reference, §10.7.11, rules 4 and 5). A report, not a change: ``src/estel``
 is not modified, and nothing here is collected as a test. Run from the repository root::
 
     .venv/bin/python -m tests.consistency._lf57 [--factor F [--new]] [--sizes 64 128] [--out FILE]
@@ -11,8 +11,8 @@ real number of S1 to S4, z is the mean over the draws of the paired difference b
 estimates, over its standard error, and the threshold is 6.1. J = 5, L = 4, raw statistics.
 
 **Maps once, crops on the means.** For each chunk of draws, the maps of the transform are
-computed once with the engine, by the calls of the loop (``WaveletOperator.apply`` and
-``downsample``): W_j x at the level of j, and ψ_{l3} ⋆ D_{j2→j3} U_{j2} x at the level of j3.
+computed once with the engine, by the calls of the loop (``WaveletOperatorSingleDomain.apply``
+and ``downsample``): W_j x at the level of j, and ψ_{l3} ⋆ D_{j2→j3} U_{j2} x at the level of j3.
 Every crop rule then only changes the windows of the means, weighted sums of these maps:
 **per-pair** windows, the intersection of the windows of the two maps of a mean (1.0.0), or the
 **common** window of M-WIN, one per level, the intersection of the windows of every map whose
@@ -31,7 +31,7 @@ non-periodic with the crop of 1.0.0, to rounding: :func:`run` checks it on its f
 * ``b`` (rule (b) of the card): the fraction of the weight of each pixel that comes from padded
   values (:func:`contamination`), cropped where it exceeds ε. ``pixel`` crops exactly these
   pixels; ``rect`` crops the same width on the four sides, the smallest that leaves no pixel
-  above ε (the window stays a slice, Part III, §20.11, rule 5). The fraction of a map is the
+  above ε (the window stays a slice, reference, §10.7.11, rule 5). The fraction of a map is the
   largest over its orientations (one window per map, as the borders and the masks of 1.0.0),
   or, with ``each``, that of each orientation.
 
@@ -154,7 +154,7 @@ def _operator(fields: Real, pbc: bool) -> tuple[Data2D, STOperator]:
 
 def maps(fields: Real, pbc: bool) -> Maps:
     """The maps of ``fields``, ``(draws, n, n)``, by the calls of the engine's loop
-    (``scattering._loop.scattering_values``): each map once, whatever the crop."""
+    (``scattering._loop_single_domain.values_single_domain``): each map once, whatever the crop."""
     data, operator = _operator(fields, pbc)
     plan, filters = operator.plan, operator.filters
     assert isinstance(plan, STPlanSingleDomain)
