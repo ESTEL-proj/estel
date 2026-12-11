@@ -29,7 +29,7 @@
 - [6.10 Requirements on the filters — M-FB](#610-requirements-on-the-filters--m-fb)
 - [6.11 Strided second layer — M-STRIDE](#611-strided-second-layer--m-stride)
 - 6.12: M-MASK-TENSORPROD, moved to `docs/maths.md`, §3.11, on 11 December 2026
-- [6.13 Border crop — M-BORDER2](#613-border-crop--m-border2)
+- [6.13 Border crop — M-CROP](#613-border-crop--m-crop)
 
 ---
 
@@ -307,7 +307,7 @@ and the same for S3. The convolution ψ\_ℓ ⋆ is computed at the positions of
 - **Limits.** The values change. A target and a running field must use the same setting. The test fields are stationary with power-law spectra: **[to verify]** on fields with strong small-scale structure, and on syntheses.
 - **Open.** Whether it is an option or the default of step 2; whether the stride applies to S3 as to S4; its interplay with the windows (Γ ∩ w with a mask).
 
-## 6.13 Border crop — M-BORDER2
+## 6.13 Border crop — M-CROP
 
 *Decided (LF57: the policy on 23 November 2026, the rule on 24 November 2026, the shape of the windows on 11 December 2026). For the means of non-periodic data, it replaces the widths of M-BORDER and M-BORDER-TENSORPROD and their reduction (OP-13, OP-61).*
 
