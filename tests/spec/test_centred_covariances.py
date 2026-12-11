@@ -425,6 +425,43 @@ class TestProof:
         assert windows["centred"] == expected
 
 
+class TestMixedScale:
+    """A mixed scale of a tensor product is a wavelet map (M-COV, "What the plan centres"; the
+    maintainer's decision of 11 December 2026): its S1 is not centred, S1 = ⟨|W|⟩ over the
+    window of its own map, while its S2 is corrected where its mean is not proved zero.
+
+    The case ``tensor-prod-open``, scale (0, 1): a wavelet in block 0, not periodic, and the
+    low-pass filter in block 1, so the plan proves nothing and the level is centred."""
+
+    @staticmethod
+    def _auto_at_mixed_scale(family: Any) -> Any:
+        """The auto terms of S1 or S2 at the scale (0, 1), ``(Nb, Nc, L0, 1)``: the channel
+        diagonal, orientation 0 of the low-pass block."""
+        diagonal = np.diagonal(family, axis1=1, axis2=2)  # (Nb, *J', *L, Nc)
+        return np.moveaxis(diagonal[:, 0, 1, :, :1], -1, 1)
+
+    def test_its_s1_is_not_centred(self) -> None:
+        maps, windows = _maps_and_windows(CASES["tensor-prod-open"])
+        w, window = maps["first"][0, 1], windows["S1"][0, 1]
+        expected = np.abs(w)[..., window].mean(axis=-1)  # (Nb, Nc, L0, 1)
+        centred = np.abs(w - w[..., window].mean(axis=-1)[..., None, None, None])
+        centred_mean = centred[..., window].mean(axis=-1)
+        actual = self._auto_at_mixed_scale(_statistics(CASES["tensor-prod-open"])["S1"])
+        _close(actual, expected)
+        # Centring would change it: the mean of the map is not zero here.
+        assert np.abs(centred_mean - expected).max() > 1e-6 * np.abs(expected).max()
+
+    def test_its_s2_is_corrected(self) -> None:
+        maps, windows = _maps_and_windows(CASES["tensor-prod-open"])
+        assert windows["centred"][0, 1]
+        w, window = maps["first"][0, 1], windows["S2"][0, 1]
+        expected = _direct_covariance(w, w, window)
+        raw = (np.abs(w) ** 2)[..., window].mean(axis=-1)
+        actual = self._auto_at_mixed_scale(_statistics(CASES["tensor-prod-open"])["S2"])
+        _close(actual, expected)
+        assert np.abs(raw - expected).max() > 1e-6 * np.abs(expected).max()
+
+
 # ---------------------------------------------------------------------- the windows
 
 
