@@ -74,9 +74,9 @@ def _mask(shape: tuple[int, ...], pixels: list[tuple[int, ...]]) -> Bool:
 
 RNG = np.random.default_rng(3)
 X2D = RNG.standard_normal((2, 2, 16, 16)) + 2.0
-X2D_LARGE = RNG.standard_normal((2, 2, 32, 32)) + 2.0
+X_LARGE_2D = RNG.standard_normal((2, 2, 32, 32)) + 2.0
 X1D = RNG.standard_normal((2, 2, 32)) - 1.5
-X1D_LARGE = RNG.standard_normal((2, 2, 64)) - 1.5
+X_LARGE_1D = RNG.standard_normal((2, 2, 64)) - 1.5
 XTP = RNG.standard_normal((1, 2, 8, 8, 8)) + 0.5
 # 16 x 16 in block 0, so that the second layer keeps valid samples around the missing one.
 XTP_MASKED = RNG.standard_normal((1, 2, 16, 16, 8)) + 0.5
@@ -85,26 +85,26 @@ XHP_LARGE = RNG.standard_normal((1, 2, 12 * 64)) + 1.0
 XHP_PARTIAL = RNG.standard_normal((1, 2, 128)) + 1.0
 PARTIAL_CELLS = np.arange(128)  # two of the twelve faces at nside 8, NESTED indices
 MASK2D = _mask((16, 16), [(5, 6), (6, 6), (11, 2)])
-MASK2D_LARGE = _mask((32, 32), [(5, 6), (6, 6), (21, 12)])
+MASK_LARGE_2D = _mask((32, 32), [(5, 6), (6, 6), (21, 12)])
 MASK1D = _mask((64,), [(9,), (40,)])
 MASKTP = _mask((16, 16, 8), [(3, 4, 2)])
 MASKHP = _mask((12 * 64,), [(5,), (6,), (400,)])
 
 CASES: dict[str, dict[str, Any]] = {
-    "2d-open": {"geometry": "cartesian", "x": X2D_LARGE, "ndim": 2, "J": 2, "L": 4, "pbc": False},
+    "2d-open": {"geometry": "cartesian", "x": X_LARGE_2D, "ndim": 2, "J": 2, "L": 4, "pbc": False},
     "2d-periodic-mask": {
         "geometry": "cartesian",
-        "x": X2D_LARGE,
+        "x": X_LARGE_2D,
         "ndim": 2,
         "J": 2,
         "L": 4,
         "pbc": True,
-        "invalid": MASK2D_LARGE,
+        "invalid": MASK_LARGE_2D,
     },
     "2d-periodic": {"geometry": "cartesian", "x": X2D, "ndim": 2, "J": 2, "L": 4, "pbc": True},
     "1d-open-mask": {
         "geometry": "cartesian",
-        "x": X1D_LARGE,
+        "x": X_LARGE_1D,
         "ndim": 1,
         "J": 3,
         "L": 2,
