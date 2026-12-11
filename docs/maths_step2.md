@@ -28,6 +28,8 @@
 - [6.9 Level-wise gradients — M-GRAD](#69-level-wise-gradients--m-grad)
 - [6.10 Requirements on the filters — M-FB](#610-requirements-on-the-filters--m-fb)
 - [6.11 Strided second layer — M-STRIDE](#611-strided-second-layer--m-stride)
+- 6.12: M-MASK-TENSORPROD, moved to `docs/maths.md`, §3.11, on 11 December 2026
+- [6.13 Border crop — M-BORDER2](#613-border-crop--m-border2)
 
 ---
 
@@ -304,3 +306,30 @@ and the same for S3. The convolution ψ\_ℓ ⋆ is computed at the positions of
 - **Scaling.** The ratio of the error to the scatter is 0.11 at 128² and 0.14 at 512²: the error shrinks with the size of the field as the scatter does.
 - **Limits.** The values change. A target and a running field must use the same setting. The test fields are stationary with power-law spectra: **[to verify]** on fields with strong small-scale structure, and on syntheses.
 - **Open.** Whether it is an option or the default of step 2; whether the stride applies to S3 as to S4; its interplay with the windows (Γ ∩ w with a mask).
+
+## 6.13 Border crop — M-BORDER2
+
+*Decided (LF57: the policy on 23 November 2026, the rule on 24 November 2026, the shape of the windows on 11 December 2026). For the means of non-periodic data, it replaces the widths of M-BORDER and M-BORDER-TENSORPROD and their reduction (OP-13, OP-61).*
+
+**Where.** Every non-periodic axis: 2D and 1D data with `pbc=False`, and each non-periodic block of a tensor product, block by block. A periodic axis has no border, as in 1.0.0; HEALPix data have none (M-MASK-HEALPIX).
+
+**The padded fraction.** For a map at level d, f\[n\] ∈ \[0, 1\] is the share of its value at pixel n that comes from the padding. The plan computes it in NumPy, in float64, from the kernels:
+
+- the field at level 0: f = 0 on every sample; a sample of the padding counts 1, whatever the padding mode;
+- an operation with a kernel k, the smoothing kernel of a downsampling (M-DOWN) or a wavelet ψ\_ℓ at its level (M-CONV): f\_out = (|k| ⋆ f̃\_in) / Σ\_m |k\[m\]|, the correlation of that operation, with its offsets and its stride, applied to the moduli |k\[m\]| of the taps, f̃\_in being f\_in padded as the operation pads its input (⌊K/2⌋ samples on each side for M-CONV, 2 before and 3 after for M-DOWN), each sample of the padding counting 1; a downsampling keeps one sample in two, as M-DOWN does;
+- the modulus leaves f unchanged;
+- one fraction per map: the largest over all its orientation indices (ℓ for a first-layer map; ℓ₂ and ℓ₃ for a second-layer map).
+
+The low-pass filter is not counted: the scale with the low-pass filter of a block keeps its border of M-BORDER-TENSORPROD (OP-81) until LF60. The mask is not counted either: the invalid pixels follow M-MASK and M-MASK-TENSORPROD, apart from the border.
+
+**The crop.** ε = 0.05, a constant of ESTEL, not an option. The window of a map is a rectangle: the level without β pixels on each side of each axis, β the smallest width such that f ≤ ε on the whole rectangle. One width per map, for all its sides and axes; in a tensor product one width β\_a per block, from the fraction along the axes of block a, computed from the history of that block alone.
+
+**A mean** runs over the window of its map; for a pair, over the intersection of the two windows, the larger width in each block; with missing data, over that window without the invalid pixels (M-MASK, M-MASK-TENSORPROD, M-MEAN). A window with no pixel leaves the mean empty: its coefficient is NaN, not computed, with one warning (M-MEAN, OP-3). No width is reduced to fit the level: the reduction of OP-13 is removed. With centring (LF33), the common window of a level (M-WIN) takes the largest width of the maps of that level.
+
+**Values, with the kernels of 1.0.0** (2D, the study of issue #158): 2 px for W\_j x at its level; for ψ ⋆ U\_j₂ at the level of j₃, 3 px when j₃ − j₂ ≤ 1 and 2 px otherwise, where M-BORDER gives 2, then 4, 3 and 3; the common window of M-WIN, 3 px instead of 4. In 1D (the oracle, 128 samples, J = 5): 2 px for W\_j x; for ψ ⋆ U\_j₂ at the level of j₃, 3 px when j₃ = j₂ and 2 px otherwise; the common window, 3 px.
+
+**Checked by** the widths above, reproduced by the oracle at 128² with J = 5 and L = 4, and a 1D case derived by hand from the taps of M-SMOOTH-1D and M-WAV-1D, written in its test.
+
+**Changes values?** On non-periodic data only: the S3 and S4 whose width changes (3 px instead of 4 at j₃ = j₂; 2 px instead of 3 at j₃ − j₂ ≥ 2, and in 1D at j₃ − j₂ = 1 too), and every mean whose border OP-13 reduced, now NaN or over its new window. In 2D and 1D, S1, S2, mean and var keep their values where no border was reduced. Periodic data: no change.
+
+**Open.** ε to measure again when LF22 changes the kernels (the study's range: 0.04 to 0.07, on one process, J = 5, L = 4); the crop of the low-pass scale, with LF60.

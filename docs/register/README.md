@@ -91,14 +91,13 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-29 entries: 14 need a human, 15 can be treated.
+29 entries: 13 need a human, 16 can be treated.
 
 ### Needs a human
 
 | ID | Title | Phase | To decide | Category |
 | --- | --- | --- | --- | --- |
 | [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | public datasets of the cases; thresholds; default length of the L-BFGS history; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
-| [LF57](LF57.md) | A less conservative border crop | 2a.1 | — | Mathematical choice |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
 | [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a.2 | — | Mathematical choice |
@@ -118,6 +117,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | --- | --- | --- | --- | --- | --- |
 | [LF6](LF6.md) | Low-pass filters in every geometry and S3/S4 | 2a.1 | ready | LF33 | — |
 | [LF33](LF33.md) | Centred covariances | 2a.1 | ready | LF57 | — |
+| [LF57](LF57.md) | A less conservative border crop | 2a.1 | ready | — | #158 |
 | [LF60](LF60.md) | Zero border at a block's low-pass scale | 2a.1 | study | LF6, LF33 | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a.3 | study | — | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |

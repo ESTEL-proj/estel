@@ -59,6 +59,10 @@ WIDTH_FACTOR = 2.5
 """c, the width factor of the 2D radial bump (M-WAV-2D)."""
 NAN_THRESHOLD = {2: 0.33, 1: 0.5}
 """τ, per number of spatial axes (M-DOWN-MASK, M-SMOOTH-1D)."""
+CROP_EPSILON_CARTESIAN = 0.05
+"""ε of the crop: a pixel stays in the window of a map only where the padded fraction is at most
+ε (M-BORDER2 of ``docs/maths_step2.md``, "The crop": "ε = 0.05, a constant of ESTEL, not an
+option")."""
 
 
 def _check_ndim(ndim: int) -> None:
@@ -375,6 +379,192 @@ def spec_border_cartesian(
     j2, j3 = history
     first = math.ceil(2.0 ** (j2 - j3) * half)
     return math.ceil(2.0 ** (j3 - level) * (first + half))
+
+
+# ---------------------------------------------------------------------- the crop of step 2 (LF57)
+
+
+def _pad_fraction(f: Array, before: int, after: int, pbc: bool) -> Array:
+    """``f`` padded on every axis: circularly if ``pbc``, where the padding reads samples of the
+    level; otherwise each sample of the padding counts 1, whatever the padding mode of the data
+    (M-BORDER2)."""
+    widths = [(before, after)] * f.ndim
+    if pbc:
+        return np.pad(f, widths, mode="wrap")
+    return np.pad(f, widths, mode="constant", constant_values=1.0)
+
+
+def spec_fraction_conv_cartesian(f: Array, kernel: Array, pbc: bool) -> Array:
+    """The padded fraction after a filtering by ``kernel``, a wavelet ψ_l at its level, from the
+    fraction ``f`` of its input. Implements M-BORDER2 of ``docs/maths_step2.md`` ("The padded
+    fraction": an operation with a kernel), with the correlation of M-CONV.
+
+    ``f_out[n] = Σ_m |k[m]| f̃[n + m - p] / Σ_m |k[m]|``, the correlation of M-CONV with the
+    moduli of the taps: p = ⌊K/2⌋ and f̃ the fraction padded by p samples on each side, by 1
+    without periodicity, circularly with it. ``f`` and ``kernel`` have the same number of axes.
+    """
+    moduli = np.abs(kernel)
+    p = kernel.shape[0] // 2
+    padded = _pad_fraction(f, p, p, pbc)
+    total = np.zeros(f.shape)
+    for m in np.ndindex(kernel.shape):
+        window = tuple(slice(m[i], m[i] + f.shape[i]) for i in range(f.ndim))
+        total = total + moduli[m] * padded[window]
+    out: Array = total / moduli.sum()
+    return out
+
+
+def spec_fraction_down_cartesian(f: Array, pbc: bool) -> Array:
+    """The padded fraction after one downsampling step, from the fraction ``f`` of its input,
+    one axis (1D) or two (2D). Implements M-BORDER2 of ``docs/maths_step2.md`` ("The padded
+    fraction": an operation with a kernel), with M-DOWN, M-SMOOTH-2D and M-SMOOTH-1D.
+
+    ``f_out[n] = Σ_m |s[m]| f̃[2n + m] / Σ_m |s[m]|``, the step of M-DOWN with the moduli of the
+    taps of the smoothing kernel s: f̃ is the fraction padded by 2 samples before and 3 after on
+    each axis (OP-2), by 1 without periodicity, circularly with it; one sample in two is kept on
+    each axis.
+    """
+    ndim = f.ndim
+    _check_ndim(ndim)
+    if any(n % 2 for n in f.shape):
+        raise ValueError(f"cannot downsample the odd sizes {f.shape} (M-DATA-2D, OP-8).")
+    moduli = np.abs(_smoothing_kernel(ndim))
+    padded = _pad_fraction(f, 2, 3, pbc)
+    total = np.zeros(tuple(n // 2 for n in f.shape))
+    for m in np.ndindex(moduli.shape):
+        window = tuple(slice(m[i], m[i] + f.shape[i], 2) for i in range(ndim))
+        total = total + moduli[m] * padded[window]
+    out: Array = total / moduli.sum()
+    return out
+
+
+def spec_padded_fraction_cartesian(
+    spatial_shape: tuple[int, ...],
+    history: tuple[int, ...],
+    level: int,
+    L: int,  # noqa: N803
+    pbc: bool,
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> Array:
+    """The padded fraction f of a map at ``level``, the largest over its orientation indices,
+    sample by sample. Implements M-BORDER2 of ``docs/maths_step2.md`` ("The padded fraction").
+
+    ``spatial_shape`` is the shape of level 0, 1D or 2D. ``history`` holds the scales of the
+    wavelet filterings of the map, as in M-BORDER: none (the field, at level 0 only: above it,
+    the field is the low-pass filter, not counted by the entry, and refused), one, j (W_j x), or
+    two, j2 ≤ j3 (ψ_{l3} ⋆ D_{j2→j3} U_{j2} x); ``level`` is at least the last of them. From
+    f = 0 on the field at level 0: a downsampling step (``spec_fraction_down_cartesian``) per
+    level up to the first scale, the filtering by ψ_l at that level
+    (``spec_fraction_conv_cartesian``), the modulus, which leaves f unchanged, steps up to the
+    second scale, the filtering by ψ_{l3}; then steps up to ``level``. f is computed for every
+    orientation index, l for one filtering, (l2, l3) for two, and the largest is kept: one
+    fraction per map.
+    """
+    ndim = len(spatial_shape)
+    _check_ndim(ndim)
+    if list(history) != sorted(history) or len(history) > 2 or any(j < 0 for j in history):
+        raise ValueError(f"history={history!r}: pass (), (j,) or (j2, j3) with 0 ≤ j2 ≤ j3.")
+    if history and level < history[-1]:
+        raise ValueError(f"level={level!r}: the map is at a level ≥ its last scale {history[-1]}.")
+    if not history and level > 0:
+        raise ValueError(
+            f"history=() at level={level!r}: the field at a level above 0 is the low-pass filter, "
+            "which M-BORDER2 does not count; its crop is LF60's (and LF6's). Pass level=0, or a "
+            "history with a wavelet filtering."
+        )
+    psi = _wavelets_cartesian(ndim, L, K)
+    fractions = [np.zeros(spatial_shape)]  # one per orientation index reached so far
+    current = 0
+    for scale in history:
+        for _ in range(current, scale):
+            fractions = [spec_fraction_down_cartesian(f, pbc) for f in fractions]
+        current = scale
+        fractions = [
+            spec_fraction_conv_cartesian(f, psi[ell], pbc) for f in fractions for ell in range(L)
+        ]
+    for _ in range(current, level):
+        fractions = [spec_fraction_down_cartesian(f, pbc) for f in fractions]
+    out: Array = np.max(np.stack(fractions), axis=0)
+    return out
+
+
+def spec_rectangle_width_cartesian(fraction: Array) -> int:
+    """β, the width of the window of a map, from its padded fraction at its level, 1D or 2D.
+    Implements M-BORDER2 of ``docs/maths_step2.md`` ("The crop").
+
+    The window is a rectangle: the level without β samples at both ends of each axis, β the
+    smallest width such that f ≤ ε on the whole rectangle, ε = ``CROP_EPSILON_CARTESIAN``. One
+    width for every side and axis. A width with 2β ≥ the smallest size of the level leaves no
+    sample, and f ≤ ε holds on it: when no rectangle with a sample passes, β is the smallest such
+    width and the window is empty, so a mean over it is NaN. The width is never reduced to fit
+    the level (the reduction of OP-13 is removed).
+    """
+    beta = 0
+    while 2 * beta < min(fraction.shape):
+        inside = fraction[tuple(slice(beta, n - beta) for n in fraction.shape)]
+        if inside.max() <= CROP_EPSILON_CARTESIAN:
+            return beta
+        beta += 1
+    return beta
+
+
+def spec_crop_width_cartesian(
+    spatial_shape: tuple[int, ...],
+    history: tuple[int, ...],
+    level: int,
+    L: int,  # noqa: N803
+    pbc: bool,
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> int:
+    """β, the width of the window of a map, 1D or 2D: 0 on a periodic axis, otherwise from the
+    padded fraction of the map. Implements M-BORDER2 of ``docs/maths_step2.md`` ("Where", "The
+    crop").
+
+    The arguments are those of ``spec_padded_fraction_cartesian``; the width is that of
+    ``spec_rectangle_width_cartesian`` on its fraction. With ``pbc`` the axis has no border, as in
+    1.0.0 (the fraction is 0 there, since the padding reads samples of the level).
+    """
+    if pbc:
+        return 0
+    fraction = spec_padded_fraction_cartesian(spatial_shape, history, level, L, pbc, K)
+    return spec_rectangle_width_cartesian(fraction)
+
+
+def spec_common_width_cartesian(
+    spatial_shape: tuple[int, ...],
+    level: int,
+    L: int,  # noqa: N803
+    pbc: bool,
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> int:
+    """The width of the common window of ``level``, with centring (LF33): the largest width of the
+    maps whose means are taken at that level, W_d x and ψ ⋆ D_{j2→d} U_{j2} x for j2 ≤ d.
+    Implements M-BORDER2 of ``docs/maths_step2.md`` ("A mean", with centring).
+    """
+    histories: list[tuple[int, ...]] = [(level,)] + [(j2, level) for j2 in range(level + 1)]
+    return max(
+        spec_crop_width_cartesian(spatial_shape, history, level, L, pbc, K) for history in histories
+    )
+
+
+def spec_crop_window_cartesian(
+    level_shape: tuple[int, ...], widths: tuple[int, ...], invalid: Mask = None
+) -> NDArray[np.bool_]:
+    """The window of a mean at a level, True on the samples it reads, 1D or 2D. Implements
+    M-BORDER2 of ``docs/maths_step2.md`` ("A mean"), with M-MASK and M-MEAN.
+
+    ``widths`` holds the widths of the maps of the mean: one for a map, two for a pair, those of
+    every map of the level for the common window. The window is their intersection: the level
+    without the largest width at both ends of each axis, minus the ``invalid`` samples of the
+    mean (the mask stays apart from the border). The width is not reduced: the window may be
+    empty.
+    """
+    beta = max(widths)
+    window = np.zeros(level_shape, dtype=bool)
+    window[tuple(slice(beta, max(n - beta, beta)) for n in level_shape)] = True
+    if invalid is not None:
+        window = window & ~invalid
+    return window
 
 
 def spec_first_layer(
