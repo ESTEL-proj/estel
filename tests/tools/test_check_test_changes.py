@@ -407,6 +407,22 @@ def test_main(
     assert said in out.out + out.err
 
 
+@pytest.mark.parametrize("labels", ["", LABEL], ids=["unlabelled", "labelled"])
+def test_a_head_that_cannot_be_collected_fails_in_the_check(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], labels: str
+) -> None:
+    """With ``--head-must-collect``, as the check ``Test changes`` runs it, a head whose tests
+    cannot be collected fails, label or not (issue #370); without it, it is a note
+    (``test_main``)."""
+    git(repo, "commit", "-q", "--allow-empty", "-m", "change")
+    monkeypatch.setattr(check_test_changes, "collect", _fake_collect(repo, None, {"a"}))
+    argv = ["--base", "main", "--root", str(repo), "--labels", labels, "--head-must-collect"]
+    assert check_test_changes.main(argv) == 1
+    err = capsys.readouterr().err
+    assert "pytest cannot collect the tests of the head on torch" in err
+    assert "the label `test-change` does not excuse it" in err
+
+
 def test_main_reads_the_base_from_git(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

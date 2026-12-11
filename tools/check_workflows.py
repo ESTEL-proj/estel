@@ -10,10 +10,14 @@ For every ``.github/workflows/*.yml`` (and ``*.yaml``):
 * **Least privilege.** The workflow has a top-level ``permissions:`` block; jobs add only the
   extra permissions they need.
 
-And for ``.github/workflows/tier0.yml`` (reference, §5.3; issue #366):
+And for the workflows of the jobs the main ruleset requires (reference, §5.3; issues #366 and
+#370):
 
 * **The commands of the required jobs.** Each job the main ruleset requires, found by its
-  ``name:``, runs every command ``REQUIRED`` lists for it: a command is present when the ``run:``
+  ``name:`` in the workflow ``REQUIRED`` names for it (``make check`` and ``make check (jax)`` in
+  ``tier0.yml``, ``PR approvals`` in ``pr-approvals.yml``, ``Test changes`` in
+  ``test-changes.yml``), runs every command ``REQUIRED`` lists for it: a command is present when
+  the ``run:``
   of one of the job's steps (a key of the step itself, not of its ``with:`` or ``env:``) holds it
   as a whole word, outside the lines of a script that start with ``#`` (``make check`` is not
   present in ``make check-tools``). The list names commands, not steps, so a step may be
@@ -21,6 +25,11 @@ And for ``.github/workflows/tier0.yml`` (reference, §5.3; issue #366):
   counts (accepted by the decision of 11 December 2026); so does a command whose failure the
   script or the step ignores (``echo``, ``|| true``, ``continue-on-error``). Review reads for
   those.
+* **No label runs the tests again** (decision of 11 December 2026, issue #370). ``tier0.yml``
+  does not list ``labeled`` or ``unlabeled`` among the ``types:`` of its ``pull_request`` (or
+  ``pull_request_target``) trigger: the labels are read by ``PR approvals`` and ``Test changes``,
+  and a label event would replace the result of ``make check``. Limits: the ``on:`` key unquoted
+  and in the block style (a quoted ``"on":`` or an ``on:`` written on one line is not read).
 
 The workflows are read line by line, without a YAML library: they use the block style, one
 key per line, which is all this check needs.
@@ -42,18 +51,24 @@ KEY_RE = re.compile(r"^(?P<key>[A-Za-z0-9_-]+)\s*:(?:\s+(?P<value>.*))?$")
 BLOCK_RE = re.compile(r"^[|>][-+0-9]*$")
 FALSE_RE = re.compile(r"""^(?:false|'false'|"false")$""")
 TIER0 = WORKFLOWS / "tier0.yml"
-REQUIRED: dict[str, tuple[str, ...]] = {
-    "make check": (
+PR_APPROVALS = WORKFLOWS / "pr-approvals.yml"
+TEST_CHANGES = WORKFLOWS / "test-changes.yml"
+REQUIRED: dict[tuple[Path, str], tuple[str, ...]] = {
+    (TIER0, "make check"): (
         "make check-tools",
         "make check",
-        "tools/version_impact.py",
-        "tools/check_test_changes.py",
         "tools/check_reference_manifest.py",
-        "tools/check_protected_paths.py",
     ),
-    "make check (jax)": ("make test-fast",),
+    (TIER0, "make check (jax)"): ("make test-fast",),
+    (PR_APPROVALS, "PR approvals"): (
+        "tools/check_protected_paths.py",
+        "tools/version_impact.py",
+    ),
+    (TEST_CHANGES, "Test changes"): ("tools/check_test_changes.py",),
 }
-"""The commands each required job of ``tier0.yml`` must run, by the job's ``name:``."""
+"""The commands each required job must run, by its workflow and the job's ``name:``."""
+LABEL_TYPES = ("labeled", "unlabeled")
+PULL_REQUEST_TRIGGERS = ("pull_request", "pull_request_target")
 FIX_PIN = (
     "Resolve the tag to its commit with `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` "
     "(for an annotated tag, dereference it with `gh api repos/<owner>/<repo>/git/tags/<sha>`), "
@@ -250,29 +265,84 @@ def _holds(run: str, command: str) -> bool:
 
 
 def check_required(root: Path) -> list[str]:
-    """The commands of ``REQUIRED`` that their job of ``tier0.yml`` does not run."""
-    path = root / TIER0
-    if not path.is_file():
-        return [
-            f"{TIER0} is missing: it holds the jobs the main ruleset requires "
-            f"({', '.join(REQUIRED)}). Restore it."
-        ]
-    jobs = job_runs(path.read_text())
+    """The commands of ``REQUIRED`` that their job does not run, in its workflow."""
     errors = []
-    for job, commands in REQUIRED.items():
-        if job not in jobs:
+    for workflow in dict.fromkeys(workflow for workflow, _ in REQUIRED):
+        required = {
+            job: commands for (where, job), commands in REQUIRED.items() if where == workflow
+        }
+        path = root / workflow
+        if not path.is_file():
             errors.append(
-                f"{TIER0} has no job named `{job}`, which the main ruleset requires. Restore the "
-                "job, with that `name:` (reference, §5.3)."
+                f"{workflow} is missing: it holds the jobs the main ruleset requires "
+                f"({', '.join(required)}). Restore it."
             )
             continue
-        for command in commands:
-            if not any(_holds(run, command) for run in jobs[job]):
+        jobs = job_runs(path.read_text())
+        for job, commands in required.items():
+            if job not in jobs:
                 errors.append(
-                    f"{TIER0}: the job `{job}` runs no step with `{command}`. Restore the step "
-                    "that runs it: the guards of reference, §5.3 rely on it (issue #366)."
+                    f"{workflow} has no job named `{job}`, which the main ruleset requires. "
+                    "Restore the job, with that `name:` (reference, §5.3)."
                 )
+                continue
+            for command in commands:
+                if not any(_holds(run, command) for run in jobs[job]):
+                    errors.append(
+                        f"{workflow}: the job `{job}` runs no step with `{command}`. Restore the "
+                        "step that runs it: the guards of reference, §5.3 rely on it (issues "
+                        "#366 and #370)."
+                    )
     return errors
+
+
+def pull_request_types(text: str) -> list[str]:
+    """The ``types:`` of the ``pull_request`` and ``pull_request_target`` triggers of a
+    workflow's ``on:``, in a flow list (``[a, b]``) or a block list."""
+    lines = parse(text)
+    found: list[str] = []
+    in_on = False
+    trigger = -1  # the column of the current pull-request trigger, once seen
+    for i, line in enumerate(lines):
+        if line.column == 0:
+            in_on = line.key == "on"
+            trigger = -1
+            continue
+        if not in_on:
+            continue
+        if line.key in PULL_REQUEST_TRIGGERS:
+            trigger = line.column
+            if "types" in line.value:  # flow mapping: `pull_request: {types: [a, b]}`
+                found += re.findall(r"[A-Za-z_]+", line.value.split("types", 1)[1])
+            continue
+        if trigger >= 0 and line.column <= trigger and not line.item:
+            trigger = -1
+        if trigger < 0 or line.key != "types":
+            continue
+        if line.value:
+            found += [part.strip(" '\"") for part in line.value.strip("[]").split(",")]
+        for inner in lines[i + 1 :]:
+            if not (inner.item and inner.key is None):
+                break
+            found.append(inner.value)
+    return [kind for kind in found if kind]
+
+
+def check_label_trigger(root: Path) -> list[str]:
+    """``tier0.yml`` runs on no label event (decision of 11 December 2026, issue #370)."""
+    path = root / TIER0
+    if not path.is_file():
+        return []  # check_required says it is missing
+    labels = [kind for kind in pull_request_types(path.read_text()) if kind in LABEL_TYPES]
+    if not labels:
+        return []
+    return [
+        f"{TIER0} runs on {' and '.join(f'`{kind}`' for kind in labels)}: a label would run the "
+        "tests again, and its run would replace the result of `make check`. Remove "
+        f"{'them' if len(labels) > 1 else 'it'} from the `types:` of its pull-request trigger; "
+        f"the labels are read by `PR approvals` ({PR_APPROVALS}), `Test changes` "
+        f"({TEST_CHANGES}) and the full tier of full-tier.yml (reference, §5.3; issue #370)."
+    ]
 
 
 def workflows(root: Path) -> list[Path]:
@@ -284,7 +354,7 @@ def check(root: Path) -> list[str]:
     errors = []
     for path in workflows(root):
         errors += check_workflow(path, root)
-    return errors + check_required(root)
+    return errors + check_required(root) + check_label_trigger(root)
 
 
 def main(argv: list[str] | None = None) -> int:
