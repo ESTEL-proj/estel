@@ -618,9 +618,7 @@ def _wavelet_plan_cartesian(
     )
 
 
-def _levels_cartesian(
-    n_scales: int, lowpass: bool
-) -> tuple[tuple[int, ...], int, tuple[int, ...]]:
+def _levels_cartesian(n_scales: int, lowpass: bool) -> tuple[tuple[int, ...], int, tuple[int, ...]]:
     """The levels of a Cartesian plan with ``n_scales`` scales: the level of each scale, that of
     the low-pass filter, and those the loop goes through, down to the low-pass level with
     ``lowpass`` (:attr:`WaveletPlanSingleDomain.scale_levels`, ``lowpass_level``, ``levels``).
@@ -1290,9 +1288,9 @@ def _check_periodic_cartesian(
     def fits(m: int) -> bool:
         divisible = all(s % 2 ** (m - 1) == 0 for s in spatial)
         with_lowpass = _has_lowpass_cartesian(spatial, m, lowpass)
-        return divisible and _periodic_overrun_cartesian(
-            spatial, m, kernel_size, with_lowpass
-        ) is None
+        return (
+            divisible and _periodic_overrun_cartesian(spatial, m, kernel_size, with_lowpass) is None
+        )
 
     unit = 2 ** (n_scales if has_lowpass else n_scales - 1)
     least = unit
