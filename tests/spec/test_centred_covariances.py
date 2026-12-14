@@ -474,9 +474,11 @@ def _statistics_1_0_0(name: str) -> Any:
 
 
 def _pair_windows_1_0_0(case: dict[str, Any], maps: dict[str, Any]) -> tuple[Any, Any]:
-    """The windows of the pairs of S3 and S4 in 1.0.0, on periodic data with a mask (no border):
-    the valid pixels of the union of the masks of the two maps (M-MASK, OP-35); on a tensor
-    product, the windows of M-MASK-TENSORPROD of the oracle of 1.0.0."""
+    """The windows of the pairs of S3 and S4 by the rule of 1.0.0, on periodic data with a mask
+    (no border): on 2D and HEALPix data, the valid pixels of the union of the masks of the two
+    maps (M-MASK, OP-35), taken from the masks of ``maps``; on a tensor product, the windows of
+    M-MASK-TENSORPROD built by the oracle of 1.0.0. A wrong mask in ``maps`` gives a window
+    other than the one 1.0.0 uses, and the comparison with its S3 and S4 fails."""
     if case["geometry"] == "tensor_prod":
         windows = tensor_prod.spec_masks_tensor_prod(
             case["invalid"], (2, 1), case["pbc"], case["J"]
@@ -794,8 +796,13 @@ class TestWindows:
         np.testing.assert_array_equal(windows["S2"][level], ~invalid)
         np.testing.assert_array_equal(windows["S3"][(0, 0), level], ~invalid)
         np.testing.assert_array_equal(windows["S4"][(0, 0), (1, 0), level], ~invalid)
-        # Each arm alone would leave more: the window takes both.
-        assert (~invalid).sum() < (~(masks["layer1"][level] | masks["layer2"][level, level])).sum()
+        # Here the coarser arm, ψ ⋆ D U_(0, 0), sets the window: its mask holds that of the arm of
+        # the level's own scale, which alone would leave more samples. A window built from the
+        # own-level arm only would therefore be larger, and the assertions above fail.
+        coarser_arm_alone = ~(masks["layer1"][level] | masks["layer2"][(0, 0), level])
+        own_arm_alone = ~(masks["layer1"][level] | masks["layer2"][level, level])
+        np.testing.assert_array_equal(~invalid, coarser_arm_alone)
+        assert (~invalid).sum() < own_arm_alone.sum()
 
     @pytest.mark.parametrize("level", [0, 1], ids=["level=0", "level=1"])
     def test_the_common_window_drops_the_invalid_pixels_of_every_map_healpix(
