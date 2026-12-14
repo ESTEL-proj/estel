@@ -862,10 +862,12 @@ class TestWindows:
         both (M-MASK, OP-35), keeps fewer samples than either mask alone would leave."""
         maps, windows = _maps_and_windows(CASES["1d-periodic-scatter"])
         first, second = maps["mask2"][0, 1], maps["mask2"][1, 1]
-        assert (first & ~second).any() and (second & ~first).any(), (
+        nested = (
             "precondition of the case: the masks of the two arms are nested; choose missing "
             "samples for which each holds samples the other lacks."
         )
+        assert (first & ~second).any(), nested
+        assert (second & ~first).any(), nested
         expected = ~(first | second)
         assert expected.any()
         np.testing.assert_array_equal(windows["S4"][0, 1, 1], expected)
@@ -918,10 +920,12 @@ class TestMaskThatEmptiedTheLevel:
         case = CASES["2d-open-scatter-hole"]
         _, windows = _maps_and_windows(case)
         level_1 = windows["first"][1] & windows["second"][0, 1] & windows["second"][1, 1]
-        assert windows["first"][1].any() and not level_1.any(), (
+        precondition = (
             "precondition of the case: the window common to level 1 is empty and that of S1 is "
             "not; the mask of the reference configuration no longer shows the point."
         )
+        assert windows["first"][1].any(), precondition
+        assert not level_1.any(), precondition
         stats = _statistics(case, standardize=True)
         np.testing.assert_array_equal(np.isfinite(stats["S2"]), np.isfinite(stats["S1"]))
         assert np.isfinite(stats["S2"][:, :, :, 1]).all()
