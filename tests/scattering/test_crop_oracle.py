@@ -275,8 +275,10 @@ def test_the_window_of_every_mean_of_a_tensor_product_is_the_oracles(
         for family in ("S1", "S2", "S3", "S4"):
             found = np.asarray(_registry.current_backend().to_numpy(stats.full_grid(family)))
             np.testing.assert_array_equal(np.isnan(found), np.isnan(oracle[family]), family)
-    if pbc == (False, False):
-        assert empty_s1 and empty_s3 and empty_s4, "the case is there to show empty means"
+    if pbc == (False, False):  # the case is there to show empty means in every family
+        assert empty_s1
+        assert empty_s3
+        assert empty_s4
 
 
 def test_every_coefficient_of_1_0_0_keeps_a_value_at_128() -> None:

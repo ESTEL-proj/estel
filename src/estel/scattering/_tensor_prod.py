@@ -40,10 +40,11 @@ decision of 25 November 2026).
 **Why the windows multiply.** The window of a map of a tensor product is its border crop, the
 outer product of the crops of its blocks (maths.md M-CROP: one width per block, from the
 history of that block alone), without its invalid samples; that of a pair of maps has, block by
-block, the larger width of the two and the union of their masks. With every map set to zero outside its own window, the Gram product A A^H sums each pair
-over the product of the two windows, the window of their covariance; its number of pixels is the
-product of the per-block counts without missing values, and the sum of that product otherwise:
-STL's window of each pair, exactly (maths_step2.md M-GRAM, "Windows").
+block, the larger width of the two and the union of their masks. With every map set to zero
+outside its own window, the Gram product A A^H sums each pair over the product of the two
+windows, the window of their covariance; its number of pixels is the product of the per-block
+counts without missing values, and the sum of that product otherwise: STL's window of each pair,
+exactly (maths_step2.md M-GRAM, "Windows").
 """
 
 from __future__ import annotations

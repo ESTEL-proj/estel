@@ -935,8 +935,9 @@ def spec_scattering_tensor_prod(
     block convolutions of scale j₃ are applied (``spec_wavelet_transform_tensor_prod``). Every mean
     is taken at the level of its arguments, over the window of M-CROP: in each block, the larger
     of the widths of its two maps (``spec_crop_width_tensor_prod``,
-    ``spec_crop_window_tensor_prod``); a window with no pixel gives NaN (OP-3). S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix`` only; S3 and S4
-    for both orders of each pair. Everything is stored complex, and NaN where it is not computed.
+    ``spec_crop_window_tensor_prod``); a window with no pixel gives NaN (OP-3). S1 and S2 are
+    filled for the pairs c1 ≤ c2 of ``cross_matrix`` only; S3 and S4 for both orders of each
+    pair. Everything is stored complex, and NaN where it is not computed.
     """
     blocks = _check_blocks(blocks)
     n_blocks, n_spatial = len(blocks), sum(blocks)

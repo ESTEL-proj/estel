@@ -1008,8 +1008,9 @@ def build_statistics_plan_tensor_prod(
 
     Warns once, as STL does, for each block whose sizes are not divisible by 2^J_a: it has no
     low-pass filter (M-LP, OP-34); and once when some means have no valid pixel, after the
-    missing values and the crop of maths.md M-CROP, never reduced to fit a block, listing them: their coefficients are NaN, not computed and not stored, as on single-domain
-    data (M-MEAN, OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"). Raises a ``ValueError`` when a
+    missing values and the crop of maths.md M-CROP, never reduced to fit a block, listing them:
+    their coefficients are NaN, not computed and not stored, as on single-domain data (M-MEAN,
+    OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"). Raises a ``ValueError`` when a
     whole family has no mean with a valid pixel. ``stacklevel`` places the warnings, as for
     ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller."""
     if not isinstance(data, Data) or data._geometry != "tensor_prod":
