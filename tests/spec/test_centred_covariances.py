@@ -121,6 +121,15 @@ CASES: dict[str, dict[str, Any]] = {
         "pbc": False,
         "invalid": MASK1D,
     },
+    "1d-periodic-mask": {
+        "geometry": "cartesian",
+        "x": X_LARGE_1D,
+        "ndim": 1,
+        "J": 3,
+        "L": 2,
+        "pbc": True,
+        "invalid": MASK1D,
+    },
     "tensor-prod-mixed-periodicity": {
         "geometry": "tensor_prod",
         "x": XTP,
@@ -441,6 +450,7 @@ class TestPeriodicAsBefore:
 
 MASKED_PERIODIC_CASES = [
     "2d-periodic-mask",
+    "1d-periodic-mask",
     "tensor-prod-mask",
     "tensor-prod-mask-two-scales",
     "healpix-mask",
@@ -785,24 +795,27 @@ class TestWindows:
     ) -> None:
         """``tensor-prod-mask-two-scales``, J = (2, 1), level (1, 0), periodic: the level holds
         W_(1, 0) x and two arms, ψ ⋆ D U_(0, 0) and ψ ⋆ U_(1, 0); the window is the samples valid
-        in all three, by the layer masks of M-MASK-TENSORPROD (the oracle of 1.0.0)."""
+        in all three, by the layer masks of M-MASK-TENSORPROD (the oracle of 1.0.0).
+
+        A precondition of the case, not a property of M-WIN: its mask is chosen so that the
+        coarser arm sets the window, and the arm of the level's own scale alone would leave more
+        samples. A window built from the own-level arm only then differs from the expected one,
+        which makes that mistake visible here."""
         case = CASES["tensor-prod-mask-two-scales"]
         masks = tensor_prod.spec_masks_tensor_prod(case["invalid"], (2, 1), case["pbc"], case["J"])
         level, arms = (1, 0), [(0, 0), (1, 0)]
         invalid = masks["layer1"][level] | np.logical_or.reduce(
             [masks["layer2"][arm, level] for arm in arms]
         )
+        own_arm_alone = ~(masks["layer1"][level] | masks["layer2"][level, level])
+        assert (~invalid).sum() < own_arm_alone.sum(), (
+            "precondition of the case: its mask no longer makes the coarser arm set the window; "
+            "choose missing samples for which it does."
+        )
         _, windows = _maps_and_windows(case)
         np.testing.assert_array_equal(windows["S2"][level], ~invalid)
         np.testing.assert_array_equal(windows["S3"][(0, 0), level], ~invalid)
         np.testing.assert_array_equal(windows["S4"][(0, 0), (1, 0), level], ~invalid)
-        # Here the coarser arm, ψ ⋆ D U_(0, 0), sets the window: its mask holds that of the arm of
-        # the level's own scale, which alone would leave more samples. A window built from the
-        # own-level arm only would therefore be larger, and the assertions above fail.
-        coarser_arm_alone = ~(masks["layer1"][level] | masks["layer2"][(0, 0), level])
-        own_arm_alone = ~(masks["layer1"][level] | masks["layer2"][level, level])
-        np.testing.assert_array_equal(~invalid, coarser_arm_alone)
-        assert (~invalid).sum() < own_arm_alone.sum()
 
     @pytest.mark.parametrize("level", [0, 1], ids=["level=0", "level=1"])
     def test_the_common_window_drops_the_invalid_pixels_of_every_map_healpix(
