@@ -171,6 +171,17 @@ CASES: dict[str, dict[str, Any]] = {
     },
 }
 CASE_IDS = list(CASES)
+# The cases of the moments: every geometry, without and with a mask, and the partial sky.
+MOMENT_CASES = [
+    "2d-periodic",
+    "2d-periodic-mask",
+    "1d-open-mask",
+    "tensor-prod-open",
+    "tensor-prod-mask",
+    "healpix-full-sky",
+    "healpix-mask",
+    "healpix-partial-sky",
+]
 
 
 def _statistics(case: dict[str, Any], x: Any = None, standardize: bool = False) -> Any:
@@ -437,26 +448,27 @@ class TestDataMean:
     ``mean``, that of the standardised field, is 0 up to rounding, as in 1.0.0. ``var`` is the
     variance of the field over its valid pixels."""
 
-    @pytest.mark.parametrize("invalid", [None, MASK2D], ids=["full", "mask"])
-    def test_without_standardisation_mean_is_mu_and_var_the_variance(self, invalid: Any) -> None:
-        valid = np.ones((16, 16), dtype=bool) if invalid is None else ~invalid
-        samples = X2D[..., valid]
-        actual = cartesian.spec_statistics_centred_cartesian(
-            X2D, 2, 2, 4, False, invalid, standardize=False
-        )
+    @staticmethod
+    def _valid_samples(case: dict[str, Any]) -> Any:
+        """The samples of the field of a case over its valid pixels, ``(Nb, Nc, n)``."""
+        x, invalid = case["x"], case.get("invalid")
+        valid = np.ones(x.shape[2:], dtype=bool) if invalid is None else ~invalid
+        return x[..., valid]
+
+    @pytest.mark.parametrize("name", MOMENT_CASES)
+    def test_without_standardisation_mean_is_mu_and_var_the_variance(self, name: str) -> None:
+        samples = self._valid_samples(CASES[name])
+        actual = _statistics(CASES[name], standardize=False)
         _close(actual["mean"], samples.mean(axis=-1))
         _close(actual["var"], samples.var(axis=-1))
         assert "mean_pre_std" not in actual
 
-    @pytest.mark.parametrize("invalid", [None, MASK2D], ids=["full", "mask"])
-    def test_with_standardisation_mean_is_zero_and_mu_is_kept_apart(self, invalid: Any) -> None:
-        valid = np.ones((16, 16), dtype=bool) if invalid is None else ~invalid
-        samples = X2D[..., valid]
-        actual = cartesian.spec_statistics_centred_cartesian(
-            X2D, 2, 2, 4, False, invalid, standardize=True
-        )
+    @pytest.mark.parametrize("name", MOMENT_CASES)
+    def test_with_standardisation_mean_is_zero_and_mu_is_kept_apart(self, name: str) -> None:
+        samples = self._valid_samples(CASES[name])
+        actual = _statistics(CASES[name], standardize=True)
         _zero(actual["mean"], 1.0)  # the standardised field has unit variance
-        _close(actual["var"], np.ones((2, 2)))
+        _close(actual["var"], np.ones(samples.shape[:2]))
         _close(actual["mean_pre_std"], samples.mean(axis=-1))
         _close(actual["std_pre_std"], samples.std(axis=-1))
 
