@@ -165,7 +165,7 @@ def test_the_window_of_every_mean_is_the_oracles(
         assert not any(w.border for w in found.values())
 
 
-TENSOR_PROD_CASES = [
+CASES_TENSOR_PROD = [
     pytest.param((2, 1), (16, 16, 8), (False, False), (2, 2), (4, 2), id="2d-1d-open"),
     pytest.param((2, 1), (16, 16, 16), (True, False), (2, 2), (4, 2), id="2d-periodic-1d-open"),
     pytest.param((1, 2), (8, 16, 16), (True, False), (2, 2), (2, 4), id="1d-periodic-2d-open"),
@@ -179,8 +179,8 @@ def _ones_on(shape: tuple[int, ...], box: Any) -> NDArray[np.float64]:
     return out
 
 
-@pytest.mark.parametrize(("blocks", "shape", "pbc", "J", "L"), TENSOR_PROD_CASES)
-def test_the_window_of_every_mean_of_a_tensor_product_is_the_oracles(
+@pytest.mark.parametrize(("blocks", "shape", "pbc", "J", "L"), CASES_TENSOR_PROD)
+def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
     blocks: tuple[int, ...],
     shape: tuple[int, ...],
     pbc: tuple[bool, ...],
