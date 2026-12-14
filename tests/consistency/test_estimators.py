@@ -365,4 +365,8 @@ def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:
         assert np.isnan(coarsest).all(), family
         finer = np.moveaxis(scores.compared, 1 + SCALE_AXIS[family], 0)[:OP_61_SCALE]
         assert finer.any(), family
+    # The means of 2 x 2 pixels: S3 at j3 = 3 with j2 = 2 or 3, of width 3 on the 8 x 8 level of
+    # scale 3 (M-CROP), compared on their real parts, every orientation.
+    s3 = comparisons["non-periodic"]["S3"].compared  # [part, j2, j3, l2, l3]
+    assert s3[0, OP_61_SCALE - 2 : OP_61_SCALE, OP_61_SCALE - 1].all()
     _assert_no_outlier(n, draws, comparisons)

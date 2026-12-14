@@ -181,7 +181,9 @@ def _frame() -> NDArray[np.bool_]:
         # nan_mask has no border: the spectrum accepts the same data and bins. The plan builds
         # the spectrum before the means, so the refusal that follows, that of the scattering
         # statistics, shows it: their crop (M-CROP), never reduced, and the mask leave no S1
-        # (M-MEAN, OP-3).
+        # (M-MEAN, OP-3). Since LF57 this case no longer shows the operator built end to end
+        # with nan_mask on these data: on 8 x 8 with J = 2 the layer-2 mask of any missing pixel
+        # covers the window of S3 at (0, 0), so no operator builds there.
         pytest.param(
             lambda: Data2D(_field((1, 1, 8, 8)), mask=_pixel(), pbc=False),
             {"J": 2, "n_bins": 30, "spectrum_method": "nan_mask"},

@@ -25,7 +25,7 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
 from estel.wavelets._operator import MeanWeights, border_width_cartesian
-from tests.parity._compare import kept, load_fixture, read_manifest
+from tests.parity._compare import compares, load_fixture, read_manifest
 
 CASES: dict[str, type[Data2D] | type[Data1D]] = {"plan_2d": Data2D, "plan_1d": Data1D}
 pytestmark = pytest.mark.maths("M-BORDER", "M-MASK", "M-MEAN")
@@ -36,15 +36,14 @@ def _parameters(case: str) -> dict[str, Any]:
     return parameters
 
 
-def _configs(only_kept: bool = False) -> list[tuple[str, str]]:
-    """The configurations of every case; with ``only_kept``, without those whose denominators
-    changed on purpose (``kept``: the crop of M-CROP on non-periodic data)."""
-    return [
-        (case, name)
-        for case in sorted(CASES)
-        for name in _parameters(case)["configs"]
-        if not only_kept or kept(case, name)
-    ]
+def _configs() -> list[tuple[str, str]]:
+    return [(case, name) for case in sorted(CASES) for name in _parameters(case)["configs"]]
+
+
+def _family(key: Any) -> str:
+    """The family whose means a key of the plan holds: ``"mean"`` for mean and var, the family of
+    its first item otherwise (``"S1"`` for S1 and S2)."""
+    return "mean" if key == "moments" else str(key[0])
 
 
 def _stl_order(J: int) -> list[tuple[str, tuple[tuple[int, ...], ...], int, Any]]:  # noqa: N803
@@ -105,36 +104,49 @@ def test_borders_equal_stl(case: str, name: str) -> None:
     np.testing.assert_array_equal(np.asarray(got, dtype=np.float64), expected)
 
 
-@pytest.mark.parametrize(("case", "name"), _configs(only_kept=True))
+@pytest.mark.parametrize(("case", "name"), _configs())
 def test_denominators_and_weights_equal_stl(case: str, name: str) -> None:
     """M-MEAN: the means where STL divides by zero are the plan's empty means (OP-3); every
-    other denominator, and the averaged pixels where stored, are STL's."""
+    other denominator, and the averaged pixels where stored, are STL's. The means of a family
+    whose windows changed on purpose (``compares``: S3 and S4 of the open configurations since
+    M-CROP) are not compared; those of mean, var, S1 and S2 are."""
     fixture = load_fixture(case)
     parameters = _parameters(case)
     data, n_scales = _data(case, name, fixture)
     order = _stl_order(n_scales)
     counts = fixture[f"{name}_count"]
     assert len(counts) == len(order)
-    empty = {key for (_, _, _, key), count in zip(order, counts, strict=True) if count == 0}
     plan = _build(data, n_scales, parameters["L"])
+    # The means of STL's loop with their counts, then the compared ones only.
+    means = [(entry[3], int(count)) for entry, count in zip(order, counts, strict=True)]
+    compared = [(key, count) for key, count in means if compares(case, name, _family(key))]
+    empty = {key for key, count in compared if count == 0}
     listed = {
         *(("S1", j) for j in plan.empty_scales),
         *(("S3", *p) for p in plan.empty_s3_pairs),
         *(("S4", *t) for t in plan.empty_s4_triples),
     }
-    assert listed == empty
-    for _, _, _, key in order:
-        if key in empty:
-            with pytest.raises(KeyError):
-                _lookup(plan, key)
-    got = [_lookup(plan, key) for _, _, _, key in order if key not in empty]
-    np.testing.assert_array_equal(np.asarray([w.denominator for w in got]), counts[counts > 0])
+    assert {key for key in listed if compares(case, name, _family(key))} == empty
+    for key in empty:
+        with pytest.raises(KeyError):
+            _lookup(plan, key)
+    got = [(key, _lookup(plan, key)) for key, count in compared if count > 0]
+    found = np.asarray([w.denominator for _, w in got])
+    np.testing.assert_array_equal(found, [count for _, count in compared if count > 0])
     if not parameters["configs"][name]["weights"]:
         return
     for level in range(n_scales):
-        expected = fixture[f"{name}_weights_{level}"]
-        at_level = [w.weights for w in got if w.level == level]
-        np.testing.assert_array_equal(np.stack(at_level), expected, err_msg=f"level {level}")
+        # The fixture stacks the averaged pixels of every mean of STL with a pixel at this level.
+        stored = [key for key, count in means if count > 0 and _lookup_level(key) == level]
+        expected = dict(zip(stored, fixture[f"{name}_weights_{level}"], strict=True))
+        for key, weights in got:
+            if weights.level == level:
+                np.testing.assert_array_equal(weights.weights, expected[key], str(key))
+
+
+def _lookup_level(key: Any) -> int:
+    """The level of the mean ``key`` in 1.0.0, that of the scale of its last convolution."""
+    return 0 if key == "moments" else int(key[-1])
 
 
 def test_fixtures_exercise_the_cases_they_are_for() -> None:

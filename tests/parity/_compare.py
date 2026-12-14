@@ -29,30 +29,56 @@ from numpy.typing import NDArray
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 MANIFEST = "MANIFEST.json"
-REMOVED: dict[str, frozenset[str]] = {
-    "scattering_2d": frozenset({"open", "masked_open", "standardized", "deep_open"}),
-    "scattering_1d": frozenset({"open", "masked_open", "standardized", "conjugate", "deep_open"}),
-    "scattering_l2_2d": frozenset({"open"}),
-    "scattering_rect_2d": frozenset({"masked_open"}),
-    "statistics_2d": frozenset({"masked_batch_mean", "deep_open"}),
-    "statistics_1d": frozenset({"conjugate_batch_mean", "masked_open", "deep_open"}),
-    "statistics_ps_2d": frozenset({"open", "open_masked"}),
-    "statistics_default_2d": frozenset({"seeded"}),
-    "plan_2d": frozenset({"open", "masked_open", "deep_open"}),
-    "plan_1d": frozenset({"open", "masked_open", "deep_open"}),
-    "empty_means_1d": frozenset({"deep_open"}),
+LF57 = frozenset({"S3", "S4", "vector"})
+"""The families whose values LF57 changes on non-periodic 1D and 2D data (maths.md M-CROP): S3
+and S4, their reductions, and the vectors, which hold them; mean, var, S1, S2, PS and the
+references (var, sigma) are unchanged."""
+REMOVED: dict[str, dict[str, frozenset[str]]] = {
+    "scattering_2d": dict.fromkeys(("open", "masked_open", "standardized", "deep_open"), LF57),
+    "scattering_1d": dict.fromkeys(
+        ("open", "masked_open", "standardized", "conjugate", "deep_open"), LF57
+    ),
+    "scattering_l2_2d": {"open": LF57},
+    "scattering_rect_2d": {"masked_open": LF57},
+    "statistics_2d": dict.fromkeys(("masked_batch_mean", "deep_open"), LF57),
+    "statistics_1d": dict.fromkeys(("conjugate_batch_mean", "masked_open", "deep_open"), LF57),
+    "statistics_ps_2d": dict.fromkeys(("open", "open_masked"), LF57),
+    "statistics_default_2d": {"seeded": LF57},
+    # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
+    # S2 mean, M-CROP leaves it no pixel, so that mean is empty since LF57 (OP-3).
+    "plan_2d": {"open": LF57 | {"S1"}, "masked_open": LF57, "deep_open": LF57},
+    "plan_1d": {"open": LF57 | {"S1"}, "masked_open": LF57, "deep_open": LF57},
+    "empty_means_1d": {"deep_open": LF57},
 }
-"""The configurations of the fixtures whose parity tests are removed, by case: ESTEL changed their
+"""The comparisons with STL removed, by fixture, configuration and family: ESTEL changed these
 values on purpose, so that STL no longer gives them. A pull request that changes values removes
 the STL parity tests it breaks (``docs/register/decisions.md``, row "Versions" of 20 November
-2026; ``docs/agents/value_changes.md``, §4), and names them. LF57, the border crop of
-non-periodic 1D and 2D data (maths.md M-CROP): every configuration above."""
+2026; ``docs/agents/value_changes.md``, §4), and names them.
+
+**The rule** (decision of the maintainer, 14 December 2026): only the comparisons of the families
+a change alters go; every family it leaves unchanged stays compared with STL, configuration by
+configuration, so that no regression of those families waits for the regeneration of the
+references. A test that compares family by family skips the families of its configuration here
+(:func:`compares`); a test that compares only quantities mixing the families, a vector or the
+denominators of a family that changed, skips what holds them. A family is named as the
+statistics name it (``"S3"``, ``"S4"``, ``"vector"`` for the flat vectors); the reductions and the
+denominators of a family carry its name.
+
+LF57, the border crop of non-periodic 1D and 2D data: S3, S4 and the vectors (:data:`LF57`) of
+every configuration above, and the means of S1 and S2 of the open configurations of the plan
+fixtures, where the crop leaves the coarsest of them empty."""
+
+
+def compares(case: str, config: str, family: str) -> bool:
+    """Whether the parity tests still compare ``family`` of ``config`` of the fixture ``case``
+    with STL: not removed in :data:`REMOVED`."""
+    return family not in REMOVED.get(case, {}).get(config, frozenset())
 
 
 def kept(case: str, config: str) -> bool:
-    """Whether the parity tests of ``config`` of the fixture ``case`` still run: not in
-    :data:`REMOVED`."""
-    return config not in REMOVED.get(case, frozenset())
+    """Whether every family of ``config`` of the fixture ``case`` is still compared with STL: no
+    family of it in :data:`REMOVED`."""
+    return not REMOVED.get(case, {}).get(config)
 
 
 # Transfer document, Part II, §14.3: both libraries run in float64 for parity; float32 is a

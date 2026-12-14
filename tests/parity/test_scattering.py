@@ -25,9 +25,12 @@ The operator runs in the run's dtype: float64 is the parity check of transfer do
 deviation of the data as its scale instead: atol = 0.1 x rtol x sqrt(max(var)) (transfer document,
 Part II, §14.3).
 
-The open configurations, whose values LF57 changed on purpose (maths.md M-CROP), are no longer
-compared: their parity tests are removed (``tests/parity/_compare.py``, ``REMOVED``); the other
-configurations and every check of the fixtures stay.
+The families whose values LF57 changed on purpose (maths.md M-CROP), S3 and S4 of the open
+configurations, are no longer compared (``tests/parity/_compare.py``, ``REMOVED``); every other
+family of every configuration, and every check of the fixtures, stay.
+
+Slow: the configuration ``scattering_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
+tier only (``MARKS``).
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ from numpy.typing import NDArray
 
 from estel import Data, Data1D, Data2D, STOperator, STStatistics, _config
 from estel.backend._protocol import DType
-from tests.parity._compare import assert_parity, kept, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
 
 CASES: dict[str, type[Data]] = {
     "scattering_2d": Data2D,
@@ -57,11 +60,12 @@ pytestmark = pytest.mark.maths(
     "M-MOM", "M-W1", "M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN", "M-MEAN", "M-WAV-2D", "M-DEF",
     "M-DOWN-MASK", "M-BORDER",
 )  # fmt: skip
-# Tiers (reference, §5.4): one representative configuration per dimension also runs in float32,
-# and the 2D one on JAX. The 2D periodic cases
+# Tiers (reference, §5.4): the 64 x 64, J = 4 configuration is large, so slow; one representative
+# configuration per dimension also runs in float32, and the 2D one on JAX. The 2D periodic cases
 # of the parity tests share one xdist worker (``--dist loadgroup``), where JAX compiles their
 # operations once: they have the same shapes.
 MARKS = {
+    ("scattering_2d", "deep_open"): (pytest.mark.slow,),
     ("scattering_2d", "periodic"): (
         pytest.mark.dtype,
         pytest.mark.jax_smoke,
@@ -83,12 +87,10 @@ def _parameters(case: str) -> dict[str, Any]:
 
 
 def _configs() -> list[Any]:
-    """The configurations of every case, but those whose parity tests are removed (``kept``)."""
     return [
         pytest.param(case, name, marks=MARKS.get((case, name), ()))
         for case in sorted(CASES)
         for name in _parameters(case)["configs"]
-        if kept(case, name)
     ]
 
 
@@ -115,6 +117,8 @@ def _statistics(
 
 @pytest.mark.parametrize(("case", "name"), _configs())
 def test_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
+    """Every family of every configuration but those whose values changed on purpose
+    (``compares``)."""
     fixture = load_fixture(case)
     values, config = _statistics(case, name, fixture)
     expected_kind = {"float32": ("float32", "complex64"), "float64": ("float64", "complex128")}
@@ -128,7 +132,8 @@ def test_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
     for family in FAMILIES:
         actual = np.asarray(values.full_grid(family))
         assert actual.dtype == np.dtype(real if family == "var" else complex_), family
-        assert_parity(actual, fixture[f"{name}_{family}"], dtype)
+        if compares(case, name, family):
+            assert_parity(actual, fixture[f"{name}_{family}"], dtype)
     if config.get("standardize", False):
         assert values._standardization is not None
         for key, removed in zip(

@@ -28,8 +28,9 @@ one S3 of its angular reduction just outside the float32 tolerance. The tests pa
 themselves, which ``tests/conftest.py`` then leaves as it is, as
 ``tests/parity/test_operator_healpix.py`` does for its float64 masks.
 
-``seeded``, open, whose values LF57 changed on purpose (maths.md M-CROP), is no longer
-compared: its parity tests are removed (``tests/parity/_compare.py``, ``REMOVED``).
+In ``seeded``, open, S3, S4 and the vectors, whose values LF57 changed on purpose (maths.md
+M-CROP), are no longer compared (``tests/parity/_compare.py``, ``REMOVED``); its other families,
+PS, the standardisation and the references are.
 
 The configurations are named here rather than read from the manifest at collection, so that
 before the fixture exists each test fails on ``load_fixture``'s message, which says to ask a
@@ -52,7 +53,7 @@ from estel import Data2D, STOperator, STStatistics, _config
 from estel.backend import _registry
 from estel.backend._protocol import DType
 from estel.scattering._plan import STPlanSingleDomain
-from tests.parity._compare import assert_parity, kept, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, compares, kept, load_fixture, read_manifest
 
 pytestmark = pytest.mark.maths(
     "M-DEF", "M-STD", "M-ORDER", "M-CHAN", "M-PS-2D", "M-NORM", "M-RED-ISO", "M-RED-ANG",
@@ -95,16 +96,17 @@ def _numpy(x: Any) -> NDArray[Any]:
     return np.asarray(_registry.current_backend().to_numpy(x))
 
 
-def _configs() -> list[Any]:
+def _configs(*, whole: bool = False) -> list[Any]:
     """``(name, dtype)``: each configuration in the dtypes of the run (both, unless
     ``ESTEL_TEST_DTYPE`` names one, as in ``tests/conftest.py``), float64 only for those of
-    ``FLOAT64_ONLY``."""
+    ``FLOAT64_ONLY``; with ``whole``, only those whose every family is still compared with STL
+    (``kept``), for a test of quantities that mix the families."""
     only = os.environ.get("ESTEL_TEST_DTYPE")
     return [
         pytest.param(name, dtype, marks=MARKS.get(name, ()), id=f"{name}-{dtype}")
         for name in CONFIGS
         for dtype in (DTYPES if only is None else (only,))
-        if (dtype == "float64" or name not in FLOAT64_ONLY) and kept(CASE, name)
+        if (dtype == "float64" or name not in FLOAT64_ONLY) and (not whole or kept(CASE, name))
     ]
 
 
@@ -141,8 +143,8 @@ def _run(name: str, dtype: DType) -> _Run:
 @pytest.mark.parametrize(("name", "dtype"), _configs())
 def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
     """The defaults STL took, the estimator and the bins of the spectrum; ``store`` and ``load``
-    of every family, the mean and the standard deviation each map was standardised with
-    (M-STD), and the three references."""
+    of every family but those whose values changed on purpose (``compares``), the mean and the
+    standard deviation each map was standardised with (M-STD), and the three references."""
     run = _run(name, dtype)
     arrays, operator = run.arrays, run.operator
     plan = operator.plan
@@ -158,7 +160,7 @@ def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
     for kind, stats in (("store", run.store), ("load", run.load)):
         # The variance of the standardised data, before normalisation, for the scale of mean.
         scale = float(np.sqrt(np.max(arrays[f"{name}_{kind}_var"] * arrays[f"{name}_var_ref"])))
-        for family in FAMILIES:
+        for family in (f for f in FAMILIES if compares(CASE, name, f)):
             assert_parity(
                 _numpy(stats.full_grid(family)),
                 arrays[f"{name}_{kind}_{family}"],
@@ -179,15 +181,16 @@ def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
 
 @pytest.mark.parametrize(("name", "dtype"), _configs())
 def test_default_reductions_equal_stl(name: str, dtype: DType) -> None:
-    """``reduce`` with its default harmonics, one call per chain of STL's reductions."""
+    """``reduce`` with its default harmonics, one call per chain of STL's reductions; the reduced
+    families whose values changed on purpose (``compares``) are not compared."""
     run = _run(name, dtype)
     for key, families in REDUCED.items():
-        for family in families:
+        for family in (f for f in families if compares(CASE, name, f)):
             expected = run.arrays[f"{name}_{key}_{family}"]
             assert_parity(_numpy(run.reduced[key].full_grid(family)), expected, dtype)
 
 
-@pytest.mark.parametrize(("name", "dtype"), _configs())
+@pytest.mark.parametrize(("name", "dtype"), _configs(whole=True))
 def test_default_vectors_equal_stl(name: str, dtype: DType) -> None:
     """The five flat vectors of the case, PS last (M-FLAT; its real part only in the real form,
     OP-37)."""

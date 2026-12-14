@@ -15,9 +15,9 @@ Python's ``decimal``, not against ``torch.special.bessel_j0``, which is off by u
 float64 (decision of the maintainer on #149); the borders that depend on it are compared with
 STL's in ``spectrum_2d``.
 
-Every test runs in the fast tier. The open configurations of ``statistics_ps_2d``, whose scattering
-statistics LF57 changed on purpose (M-CROP), are no longer compared with STL
-(``tests/parity/_compare.py``, ``REMOVED``).
+Every test runs in the fast tier. In the open configurations of ``statistics_ps_2d``, S3, S4 and
+the vectors, whose values LF57 changed on purpose (M-CROP), are no longer compared with STL
+(``tests/parity/_compare.py``, ``REMOVED``); the other families, PS included, are.
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
 oracle, a fixture or a tolerance to make a test pass; report the configuration and the
@@ -37,7 +37,7 @@ from numpy.typing import NDArray
 
 from estel._spec import cartesian, common
 from estel._spec import spectra as spec
-from tests.parity._compare import assert_parity, kept, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-CHAN", "M-NORM", "M-FLAT")
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4", "PS")
@@ -124,14 +124,13 @@ def test_spectra_equal_the_fixture(name: str) -> None:
 # ---------------------------------------------------------------------- statistics_ps_2d
 
 
-@pytest.mark.parametrize(
-    "name", [name for name in _configs("statistics_ps_2d") if kept("statistics_ps_2d", name)]
-)
+@pytest.mark.parametrize("name", list(_configs("statistics_ps_2d")))
 def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     """For each configuration of ``statistics_ps_2d``: the estimator, the spectrum without
     normalisation, every family of ``norm="self"`` (STL's ``store_ref``) and of ``norm="ref"``
     on the second field (``load_ref``), PS included, the reference (σᴾˢ included), and the four
-    flat vectors, PS last (M-FLAT; its real part only in the real form, OP-37)."""
+    flat vectors, PS last (M-FLAT; its real part only in the real form, OP-37); but the families
+    and vectors whose values changed on purpose (``compares``)."""
     config, arrays = _configs("statistics_ps_2d")[name], _arrays("statistics_ps_2d")
     J, J_PS, Jmin, n_bins = (int(v) for v in arrays[f"{name}_ps_bins"])  # noqa: N806
     assert J == J_PS
@@ -180,13 +179,15 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     for prefix, out, field in (("store", store, target), ("load", load, other)):
         data, invalid = cartesian.spec_data(field, 2, J, mask, pbc)
         _, var = common.spec_moments(data, 2, invalid)
-        for family in FAMILIES:
+        for family in (f for f in FAMILIES if compares("statistics_ps_2d", name, f)):
             scale = float(np.sqrt(np.nanmax(var))) if family == "mean" else None
             assert_parity(out[family], arrays[f"{name}_{prefix}_{family}"], scale=scale)
     assert_parity(reference["var"], arrays[f"{name}_var_ref"])
     assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
     assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
+    if not compares("statistics_ps_2d", name, "vector"):
+        return
     vectors = {
         "vector": common.spec_flatten(store),
         "vector_real": common.spec_flatten(store, flatten_complex=True),

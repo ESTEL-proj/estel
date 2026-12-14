@@ -383,7 +383,8 @@ _SHORT = r"with pbc(\[\d\])?=True needs every axis of .* to hold at least {} sam
         ("1D", (4,), 2, None, True, None),
         ("1D", (4,), 3, None, True, _SHORT.format(8) + r".*Use J ≤ 2, or larger data"),
         ("1D", (4,), 3, None, False, r"no S1 and S2 coefficient can be computed.*OP-3"),
-        ("1D", (8,), 3, None, False, None),
+        ("1D", (8,), 4, None, True, _SHORT.format(16) + r".*Use J ≤ 3, or larger data"),
+        ("1D", (8,), 4, None, False, None),
         ("2D", (8, 8), 3, None, True, None),
         ("2D", (8, 8), 4, None, True, _SHORT.format(16) + r".*Use J ≤ 3, or larger data"),
         ("1D+2D", (4, 32, 32), [2, 3], None, True, None),
@@ -407,9 +408,10 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
     """A periodic axis needs 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
     M-DATA-2D, "Size"; issue #373): a shorter one is refused when the operator is built, with
     the largest J that fits and, when dropping the low-pass filter lets a larger J fit,
-    ``lowpass=None``; the configurations that fit, and an open axis, are built and applied. An
-    open axis of 4 samples is refused for another reason: the crop of M-CROP, 2 samples at
-    each end for S1 and S2, is never reduced, so that no S1 is left (M-MEAN, OP-3)."""
+    ``lowpass=None``; the configurations that fit, and an open axis shorter than 2^J (8 samples
+    at J = 4, its coarsest means empty, OP-3), are built and applied. An open axis of 4 samples
+    at J = 3 is refused for another reason: the crop of M-CROP, 2 samples at each end for S1 and
+    S2, is never reduced, so that no S1 is left (M-MEAN, OP-3)."""
     field = _field((1, 1, *sizes))
 
     def build() -> tuple[Any, Any]:

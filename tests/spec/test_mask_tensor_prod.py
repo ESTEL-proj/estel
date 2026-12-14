@@ -662,6 +662,7 @@ def _one_block_mask(shape: tuple[int, ...]) -> Bool:
 
 _UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="OP-82 on open data: since LF57 the windows of 1D and 2D data are those of "
     "M-CROP, those of a tensor product M-BORDER-TENSORPROD until LF57's pull request for "
     "tensor products, which removes this mark",

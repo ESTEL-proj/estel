@@ -16,9 +16,13 @@ secondary check). ``mean``, whose theoretical value may be zero, takes the stand
 data as its scale: atol = 0.1 x rtol x sqrt(max(var)), with the variance before normalisation
 (transfer document, Part II, §14.3).
 
-The configurations whose values LF57 changed on purpose (maths.md M-CROP), non-periodic ones,
-are no longer compared: their parity tests are removed (``tests/parity/_compare.py``,
-``REMOVED``); the checks of the fixtures stay.
+The families whose values LF57 changed on purpose (maths.md M-CROP), S3 and S4 of the
+non-periodic configurations, their reductions and the vectors that hold them, are no longer
+compared (``tests/parity/_compare.py``, ``REMOVED``); every other family and reference of every
+configuration, the reductions of S1 and S2, and the checks of the fixtures stay.
+
+Slow: the configuration ``statistics_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
+tier only (``MARKS``).
 """
 
 from __future__ import annotations
@@ -34,7 +38,7 @@ from numpy.typing import NDArray
 from estel import Data1D, Data2D, STOperator, STStatistics, _config
 from estel.backend._protocol import DType
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, kept, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, compares, kept, load_fixture, read_manifest
 
 CASES: dict[str, type[Data2D] | type[Data1D]] = {"statistics_2d": Data2D, "statistics_1d": Data1D}
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
@@ -46,12 +50,13 @@ REDUCED = {
     "iso_angular_scale": ("S3", "S4"),
 }
 pytestmark = pytest.mark.maths("M-NORM", "M-RED-ISO", "M-RED-ANG", "M-RED-SCALE", "M-FLAT")
-# Tiers (reference, §5.4): one representative configuration per dimension also runs in float32.
-# On JAX the fast tier runs one parity case, of the scattering statistics
-# (tests/parity/test_scattering.py); these run in the full tier. The 2D periodic cases of the
-# parity tests share one xdist worker (``--dist loadgroup``), where JAX compiles their
-# operations once: they have the same shapes.
+# Tiers (reference, §5.4): the 64 x 64, J = 4 configuration is large, so slow; one representative
+# configuration per dimension also runs in float32. On JAX the fast tier runs one parity case, of
+# the scattering statistics (tests/parity/test_scattering.py); these run in the full tier. The 2D
+# periodic cases of the parity tests share one xdist worker (``--dist loadgroup``), where JAX
+# compiles their operations once: they have the same shapes.
 MARKS = {
+    ("statistics_2d", "deep_open"): (pytest.mark.slow,),
     ("statistics_2d", "periodic"): (
         pytest.mark.dtype,
         pytest.mark.xdist_group("parity_2d_periodic"),
@@ -78,15 +83,16 @@ def _without_a_diagonal(case: str, name: str) -> bool:
     return matrix is not None and not np.diag(np.array(matrix, dtype=bool)).all()
 
 
-def _configs(without_a_diagonal: bool | None = None) -> list[Any]:
-    """Every configuration still compared with STL (``kept``); with ``without_a_diagonal``, only
-    those whose ``cross_matrix`` leaves a channel without its diagonal entry (True), or the
-    others."""
+def _configs(without_a_diagonal: bool | None = None, *, whole: bool = False) -> list[Any]:
+    """Every configuration; with ``without_a_diagonal``, only those whose ``cross_matrix`` leaves
+    a channel without its diagonal entry (True), or the others; with ``whole``, only those whose
+    every family is still compared with STL (``kept``), for a test of quantities that mix the
+    families."""
     return [
         pytest.param(case, name, marks=MARKS.get((case, name), ()))
         for case in sorted(CASES)
         for name in _parameters(case)["configs"]
-        if kept(case, name)
+        if (not whole or kept(case, name))
         and (without_a_diagonal is None or _without_a_diagonal(case, name) == without_a_diagonal)
     ]
 
@@ -176,7 +182,7 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
         # The variance before normalisation, for the scale of mean (transfer document, Part II,
         # §14.3).
         raw_var = run.expected(name, f"{kind}_var") * var_ref
-        for family in FAMILIES:
+        for family in (f for f in FAMILIES if compares(case, name, f)):
             scale = float(np.sqrt(np.max(raw_var))) if family == "mean" else None
             expected = run.expected(name, f"{kind}_{family}")
             assert_parity(np.asarray(stats.full_grid(family)), expected, dtype, scale=scale)
@@ -184,14 +190,16 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
 
 @pytest.mark.parametrize(("case", "name"), _configs())
 def test_reduced_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
+    """Each reduced family, but those of a family whose values changed on purpose
+    (``compares``): a reduction of S3 or S4 reads that family only."""
     run = _run(case, name, dtype)
     for key, families in REDUCED.items():
-        for family in families:
+        for family in (f for f in families if compares(case, name, f)):
             expected = run.expected(name, f"{key}_{family}")
             assert_parity(np.asarray(run.reduced[key].full_grid(family)), expected, dtype)
 
 
-@pytest.mark.parametrize(("case", "name"), _configs())
+@pytest.mark.parametrize(("case", "name"), _configs(whole=True))
 def test_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
     """``to_vector`` is STL's ``to_flatten(flatten_complex=True)``, OP-37 included; the
     coefficients it leaves out (structural, OP-3, OP-30, missing scales of ``scale_cosine``) are

@@ -149,6 +149,7 @@ def test_normalised_statistics_equal_the_fixture() -> None:
 
 _UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="OP-82 on open data: since LF57 the oracle of 1D and 2D data takes the crop of "
     "M-CROP, that of tensor products M-BORDER-TENSORPROD until LF57's pull request for tensor "
     "products, which removes this mark",
@@ -160,6 +161,7 @@ _UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
     [
         pytest.param(2, (16, 16), True, id="2d"),
         pytest.param(1, (16,), False, marks=_UNTIL_LF57_TENSOR_PROD, id="1d"),
+        pytest.param(1, (16,), True, id="1d-periodic"),
     ],
 )
 def test_one_block_equals_the_cartesian_oracle(

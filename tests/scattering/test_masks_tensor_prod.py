@@ -284,6 +284,7 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
 
 _UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="OP-82 on open data: since LF57 the means of 1D and 2D data take the crop of "
     "M-CROP, the blocks of a tensor product that of M-BORDER-TENSORPROD until LF57's pull "
     "request for tensor products, which removes this mark",

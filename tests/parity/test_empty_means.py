@@ -22,7 +22,7 @@ from numpy.typing import NDArray
 
 from estel import Data, Data1D, Data2D
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
-from tests.parity._compare import kept, load_fixture, read_manifest
+from tests.parity._compare import compares, kept, load_fixture, read_manifest
 
 CASES: dict[str, type[Data]] = {"empty_means_2d": Data2D, "empty_means_1d": Data1D}
 pytestmark = pytest.mark.maths("M-MEAN", "M-CHAN")
@@ -34,13 +34,7 @@ def _parameters(case: str) -> dict[str, Any]:
 
 
 def _configs() -> list[tuple[str, str]]:
-    """The configurations of every case, but those whose parity tests are removed (``kept``)."""
-    return [
-        (case, name)
-        for case in sorted(CASES)
-        for name in _parameters(case)["configs"]
-        if kept(case, name)
-    ]
+    return [(case, name) for case in sorted(CASES) for name in _parameters(case)["configs"]]
 
 
 def _plan(case: str, name: str, fixture: dict[str, NDArray[Any]]) -> STPlanSingleDomain:
@@ -68,23 +62,27 @@ def _per_index(nan: NDArray[np.float64], n_scale_axes: int) -> dict[tuple[int, .
 
 @pytest.mark.parametrize(("case", "name"), _configs())
 def test_nan_coefficients_equal_stl(case: str, name: str) -> None:
+    """The NaN positions of every family but those whose values changed on purpose
+    (``compares``)."""
     fixture = load_fixture(case)
     plan = _plan(case, name, fixture)
     assert not np.any(fixture[f"{name}_mean_nan"])
     assert not np.any(fixture[f"{name}_var_nan"])
-    for family in ("S1", "S2"):
+    for family in (f for f in ("S1", "S2") if compares(case, name, f)):
         expected = {(j,): j in plan.empty_scales for j in plan.scales}
         assert _per_index(fixture[f"{name}_{family}_nan"], 1) == expected, family
-    s3 = {
-        index: index not in plan.s3_pairs or index in plan.empty_s3_pairs
-        for index in itertools.product(plan.levels, repeat=2)
-    }
-    assert _per_index(fixture[f"{name}_S3_nan"], 2) == s3
-    s4 = {
-        index: index not in plan.s4_triples or index in plan.empty_s4_triples
-        for index in itertools.product(plan.levels, repeat=3)
-    }
-    assert _per_index(fixture[f"{name}_S4_nan"], 3) == s4
+    if compares(case, name, "S3"):
+        s3 = {
+            index: index not in plan.s3_pairs or index in plan.empty_s3_pairs
+            for index in itertools.product(plan.levels, repeat=2)
+        }
+        assert _per_index(fixture[f"{name}_S3_nan"], 2) == s3
+    if compares(case, name, "S4"):
+        s4 = {
+            index: index not in plan.s4_triples or index in plan.empty_s4_triples
+            for index in itertools.product(plan.levels, repeat=3)
+        }
+        assert _per_index(fixture[f"{name}_S4_nan"], 3) == s4
 
 
 def test_fixtures_hold_nan_coefficients_beyond_the_structural_ones() -> None:
