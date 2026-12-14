@@ -7,7 +7,9 @@ of M-BORDER-TENSORPROD, which the statistics no longer use since LF57 (``estel._
 M-CROP here, from the oracle's masks and its M-CROP functions (``spec_crop_width_tensor_prod``,
 ``spec_crop_window_tensor_prod``): one width per block, from the history of that block alone, 0
 along a block at its low-pass scale (OP-81); for a pair, the larger width in each block and the
-union of the two masks.
+union of the two masks. The histories and levels below restate, on purpose, those of the
+oracle's default path (``_crop_widths`` in ``estel._spec.tensor_prod``) and of
+``spec_windows_centred_tensor_prod``: a test reads the public functions of the oracle only.
 """
 
 from __future__ import annotations

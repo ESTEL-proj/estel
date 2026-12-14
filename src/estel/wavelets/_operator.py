@@ -5,10 +5,9 @@ Internal: ESTEL computes scattering statistics, and STL's ``data.get_wavelet_op(
 public counterpart (transfer document, Part IV, §22, "Wavelet operator, internal"). ``STOperator``,
 its plan and its loop go through this module for everything that depends on the wavelets and on the
 geometry: level by level, the convolution by the wavelets, the downsampling, the level of each
-scale and the shape of each level, the border rules (maths.md M-CROP; M-BORDER for the
-blocks of a tensor product), the mask rules (M-MASK,
-M-DOWN-MASK), and the defaults of J and L (M-DEF, M-DEF-1D). They see scales, levels, maps and
-weights only.
+scale and the shape of each level, the border rule (maths.md M-CROP, on 1D and 2D data and on
+each block of a tensor product), the mask rules (M-MASK, M-DOWN-MASK), and the defaults of J and
+L (M-DEF, M-DEF-1D). They see scales, levels, maps and weights only.
 
 Like ``STOperator``, the wavelet operator is a static part plus arrays, applied by pure
 functions:
