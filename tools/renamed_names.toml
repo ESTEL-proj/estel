@@ -419,4 +419,7 @@ row = [
     { old = "estel.data._masks:build_mask_maps", new = "build_mask_maps_cartesian", kind = "rename", task = "T7.13", done = true, note = "P7-01: the maps of Cartesian data only, beside the generic build_mask_maps_with (rule 3)" },
     { old = "estel.data._masks:downsample_step", new = "downsample_step_cartesian", kind = "rename", task = "T7.13", done = true, note = "P7-01: one downsampling step of a Cartesian map (rule 3)" },
     { old = "estel.data._masks:propagate_mask_conv", new = "propagate_mask_conv_cartesian", kind = "rename", task = "T7.13", done = true, note = "P7-01: the box footprint of a Cartesian convolution (rule 3)" },
+
+  # Later renames, each in its own pull request.
+    { old = "M-BORDER2", new = "M-CROP", kind = "rename", task = "LF57", done = true, note = "rule 9: no digit in a maths ID once it enters docs/maths.md; renamed before its move (decision of 11 December 2026)" },
 ]
