@@ -929,4 +929,3 @@ class TestMaskThatEmptiedTheLevel:
         stats = _statistics(case, standardize=True)
         np.testing.assert_array_equal(np.isfinite(stats["S2"]), np.isfinite(stats["S1"]))
         assert np.isfinite(stats["S2"][:, :, :, 1]).all()
-

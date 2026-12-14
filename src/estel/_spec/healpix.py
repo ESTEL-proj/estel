@@ -876,9 +876,7 @@ def spec_windows_centred_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]
         return out
 
     first = [valid(mask1[j], j) for j in range(J)]
-    second = {
-        (j2, j3): valid(mask2[j2, j3], j3) for j3 in range(J) for j2 in range(j3 + 1)
-    }
+    second = {(j2, j3): valid(mask2[j2, j3], j3) for j3 in range(J) for j2 in range(j3 + 1)}
     return {
         "centred": [True] * J,
         "first": first,
