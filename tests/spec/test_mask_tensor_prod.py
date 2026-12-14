@@ -42,6 +42,7 @@ from estel import Data1D, Data2D
 from estel._spec import cartesian
 from estel._spec import tensor_prod as spec
 from estel.scattering._plan import build_plan_single_domain
+from tests._crop_tensor_prod import crop_windows_tensor_prod
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-MASK-TENSORPROD")
@@ -352,13 +353,27 @@ def _border_b(history: tuple[int, ...], level: int, periodic: bool) -> int:
     return math.ceil(2.0 ** (j3 - level) * (math.ceil(2.0 ** (j2 - j3) * HALF) + HALF))
 
 
-def _window_b(m: Bool, borders: list[int]) -> NDArray[np.float64]:
-    """C minus m, C each block without β_a samples at both ends of its axes (a border with
-    2β_a ≥ the smallest size of the block reduced to ⌊(min - 1)/2⌋, OP-13)."""
+def _crop_b(history: tuple[int, ...], level: int, periodic: bool) -> int:
+    """β of M-CROP (``docs/maths.md`` §1.12, "Values") along a block of check B, at the level of
+    the last scale of ``history``: 0 without convolution or with periodicity; along the open 1D
+    block, 2 samples after one convolution, and after two, at j₂ then j₃, 3 when j₃ = j₂ and 2
+    otherwise. Never reduced (the reduction of OP-13 is removed)."""
+    if periodic or not history:
+        return 0
+    if len(history) == 1:
+        return 2
+    return 3 if history[0] == history[1] else 2
+
+
+def _window_b(m: Bool, borders: list[int], reduce: bool = True) -> NDArray[np.float64]:
+    """C minus m, C each block without β_a samples at both ends of its axes; with ``reduce``
+    (M-BORDER), a border with 2β_a ≥ the smallest size of the block is reduced to
+    ⌊(min - 1)/2⌋ (OP-13), and without it (M-CROP) such a border leaves no sample."""
     reduced = []
     for a, beta in enumerate(borders):
         smallest = min(m.shape[axis] for axis in B_AXES[a])
-        reduced.append((smallest - 1) // 2 if beta and 2 * beta >= smallest else beta)
+        too_large = beta and 2 * beta >= smallest
+        reduced.append((smallest - 1) // 2 if too_large and reduce else beta)
     inside = np.ones(m.shape, dtype=bool)
     for a in range(2):
         for axis in B_AXES[a]:
@@ -370,18 +385,27 @@ def _window_b(m: Bool, borders: list[int]) -> NDArray[np.float64]:
     return out
 
 
-def _border1_b(j: tuple[int, ...]) -> list[int]:
-    return [_border_b((j[a],) if j[a] < B_J[a] else (), j[a], B_PBC[a]) for a in range(2)]
+Width = Callable[[tuple[int, ...], int, bool], int]
 
 
-def _border2_b(j2: tuple[int, ...], j3: tuple[int, ...]) -> list[int]:
-    return [_border_b((j2[a], j3[a]), j3[a], B_PBC[a]) for a in range(2)]
+def _border1_b(j: tuple[int, ...], width: Width = _border_b) -> list[int]:
+    return [width((j[a],) if j[a] < B_J[a] else (), j[a], B_PBC[a]) for a in range(2)]
 
 
-def _transcribed_masks(m0: Bool) -> dict[str, Any]:
+def _border2_b(j2: tuple[int, ...], j3: tuple[int, ...], width: Width = _border_b) -> list[int]:
+    return [width((j2[a], j3[a]), j3[a], B_PBC[a]) for a in range(2)]
+
+
+def _transcribed_masks(m0: Bool, crop: bool = False) -> dict[str, Any]:
     """Every mask and window of the entry, by its formulas, every block having its low-pass
-    filter here (16 and 8 are divisible by 2^J_a)."""
+    filter here (16 and 8 are divisible by 2^J_a). The windows take the widths of M-BORDER with
+    its reduction, those of ``spec_masks_tensor_prod``; with ``crop``, those of M-CROP
+    (``_crop_b``), never reduced, those of the statistics since LF57."""
     memo: dict[Any, Bool] = {}
+    width: Width = _crop_b if crop else _border_b
+
+    def window(m: Bool, borders: list[int]) -> NDArray[np.float64]:
+        return _window_b(m, borders, reduce=not crop)
 
     def t(m: Bool, a: int, times: int) -> Bool:
         for _ in range(times):
@@ -416,23 +440,23 @@ def _transcribed_masks(m0: Bool) -> dict[str, Any]:
         for a in range(2):
             nu = delta(t(nu, a, j3[a] - j2[a]), a)
         layer2[j2, j3] = nu
-    first = {j: _window_b(layer1[j], _border1_b(j)) for j in every}
+    first = {j: window(layer1[j], _border1_b(j, width)) for j in every}
     windows = {
-        "mean": _window_b(m0, [0, 0]),
-        "centre": _window_b(field[B_J], [0, 0]),
+        "mean": window(m0, [0, 0]),
+        "centre": window(field[B_J], [0, 0]),
         "S1": first,
         "S2": first,
         "S3": {
-            (j2, j3): _window_b(
+            (j2, j3): window(
                 layer2[j2, j3] | layer1[j3],
-                list(np.maximum(_border2_b(j2, j3), _border1_b(j3))),
+                list(np.maximum(_border2_b(j2, j3, width), _border1_b(j3, width))),
             )
             for j2, j3 in pairs
         },
         "S4": {
-            (j1, j2, j3): _window_b(
+            (j1, j2, j3): window(
                 layer2[j1, j3] | layer2[j2, j3],
-                list(np.maximum(_border2_b(j1, j3), _border2_b(j2, j3))),
+                list(np.maximum(_border2_b(j1, j3, width), _border2_b(j2, j3, width))),
             )
             for j1, j2, j3 in triples
         },
@@ -529,11 +553,12 @@ def _s4_mean_b(left: NDArray[Any], right: NDArray[Any], window: NDArray[np.float
 
 @functools.cache
 def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
-    """Check B's mask, its data with x ← (1 - m⁽⁰⁾) x, the transcribed windows, and the oracle's
-    statistics without standardisation or normalisation; computed once per process."""
+    """Check B's mask, its data with x ← (1 - m⁽⁰⁾) x, the transcribed windows of the
+    statistics, with the widths of M-CROP, and the oracle's statistics without standardisation or
+    normalisation; computed once per process."""
     mask = _b_mask()
     x = np.random.default_rng(31).standard_normal(B_SHAPE)
-    windows = _transcribed_masks(mask)["windows"]
+    windows = _transcribed_masks(mask, crop=True)["windows"]
     out = spec.spec_apply_tensor_prod(
         x,
         list(B_BLOCKS),
@@ -583,8 +608,8 @@ def test_transcription_gives_the_means_of_the_second_layer() -> None:
     convolution along block 0, where the order of the second layer changes the values through the
     reweighting (E3); at ((0, 1), (0, 1)); and at ((0, 0), (1, 0)), with a downsampling along block
     0; S4 of two different arms; of ``spec_apply_tensor_prod`` without standardisation or
-    normalisation, equal the transcription to rounding. S3 at ((0, 0), (1, 1)), whose window is
-    empty, is NaN."""
+    normalisation, equal the transcription to rounding, over the windows of M-CROP. S3 at
+    ((0, 0), (1, 1)), whose window is empty, is NaN."""
     _, _, windows, out = _b_case()
     first = {j: _b_first(j) for j in ((0, 0), (0, 1), (1, 0))}
     arms = {}  # (l2, l3, *spatial), 2 axes each
@@ -605,6 +630,12 @@ def test_transcription_gives_the_means_of_the_second_layer() -> None:
     assert windows["S4"][j1, j2, j3].any()
     _close(out["S4"][(0, 0, 0, *j1, *j2, *j3)], s4)
     assert np.isnan(out["S3"][0, 0, 0, 0, 0, 1, 1]).all()
+    # The widths of M-CROP of the transcription are those the oracle computes on this grid.
+    for j2, j3 in (((0, 0), (0, 0)), ((0, 0), (0, 1)), ((0, 1), (0, 1)), ((0, 0), (1, 1))):
+        found = spec.spec_crop_width_tensor_prod(
+            B_SHAPE, B_BLOCKS, list(zip(j2, j3, strict=True)), j3, B_L, B_PBC
+        )
+        assert found == _border2_b(j2, j3, _crop_b), (j2, j3)
 
 
 # ---------------------------------------------------------------------- C. closed forms
@@ -660,14 +691,7 @@ def _one_block_mask(shape: tuple[int, ...]) -> Bool:
     return mask
 
 
-_UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="OP-82 on open data: since LF57 the windows of 1D and 2D data are those of "
-    "M-CROP, those of a tensor product M-BORDER-TENSORPROD until LF57's pull request for "
-    "tensor products, which removes this mark",
-)
-OPEN_AND_PERIODIC = [pytest.param(False, marks=_UNTIL_LF57_TENSOR_PROD, id="False"), True]
+OPEN_AND_PERIODIC = [False, True]
 """``pbc`` of the comparisons of one block with its Cartesian geometry."""
 
 
@@ -812,7 +836,9 @@ def _exchange(stats: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("n_times", "in_time", "pbc"),
     [
-        pytest.param(4, False, (True, False), id="space"),
+        # 8 samples in the open 1D block: with 4, the crop of M-CROP (3 samples for S3 and S4 at
+        # level 0) leaves no pixel to S3 and S4.
+        pytest.param(8, False, (True, False), id="space"),
         pytest.param(16, True, (False, True), id="space-time"),
     ],
 )
@@ -1158,7 +1184,7 @@ ENGINE = [
 ]
 
 
-@pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK", "M-MEAN", "M-BORDER")
+@pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK", "M-MEAN", "M-CROP")
 @pytest.mark.parametrize("pbc", OPEN_AND_PERIODIC)
 @pytest.mark.parametrize(("ndim", "shape", "geometry", "L"), ENGINE)
 def test_the_engine_masks_of_one_block_equal_the_oracle(
@@ -1172,12 +1198,12 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
     and ``Data1D`` with a mask equal those of ``spec_masks_tensor_prod`` for a product of one
     block (issue #357, item 2): the field at every level, layer 1 and layer 2 exactly; the layer
     1 masks brought down a level and the reweighting maps from the oracle's steps,
-    ``spec_mask_down_tensor_prod`` (the maps to rounding); the window of every mean exactly, and
-    the empty ones listed as empty."""
+    ``spec_mask_down_tensor_prod`` (the maps to rounding); the window of every mean exactly, with
+    the widths of M-CROP (``tests/_crop_tensor_prod.py``), and the empty ones listed as empty."""
     J = 3  # noqa: N806
     mask = _one_block_mask(shape)
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3: the empty means, checked below
         plan = build_plan_single_domain(geometry(np.zeros(shape), mask=mask, pbc=pbc), J, L)
     maps = plan.wavelets.masks
     assert maps is not None
@@ -1211,7 +1237,7 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
     for (j3, j2), m in maps.layer2.items():
         np.testing.assert_array_equal(m, oracle["layer2"][(j2,), (j3,)], str((j2, j3)))
 
-    windows = oracle["windows"]
+    windows = crop_windows_tensor_prod(oracle, blocks, [J], [L], periodic)
     np.testing.assert_array_equal(plan.moments.weights, windows["mean"])
     expected_weights: dict[tuple[Any, ...], NDArray[Any]] = {
         **{("S1", j): w for (j,), w in windows["S1"].items()},

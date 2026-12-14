@@ -12,7 +12,6 @@ syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
 
 from __future__ import annotations
 
-import warnings
 from numbers import Integral
 from typing import Any, ClassVar, cast
 
@@ -270,32 +269,27 @@ class DataCartesian(Data):
         rectangle of maths.md M-CROP, never reduced: a width that leaves no pixel gives
         weights of 0 everywhere, an empty window (OP-3)."""
         return type(self)._crop_weights_along(
-            self.shape[2:],
-            level,
-            border,
-            owner=f"{type(self).__name__}._crop_weights",
-            reduce=False,
+            self.shape[2:], level, border, owner=f"{type(self).__name__}._crop_weights"
         )
 
     @classmethod
     def _crop_weights_along(
-        cls, shape: tuple[int, ...], level: int, border: int, *, owner: str, reduce: bool = True
+        cls, shape: tuple[int, ...], level: int, border: int, *, owner: str
     ) -> NDArray[np.float64]:
         """0 on ``border`` pixels at both ends of every axis of the grid of full-resolution
-        ``shape`` taken at ``level``, 1 elsewhere (maths.md M-CROP on 1D and 2D data;
-        M-BORDER-TENSORPROD for one block of a tensor product; STL ``_crop``).
+        ``shape`` taken at ``level``, 1 elsewhere: the rectangle of maths.md M-CROP, on 1D and
+        2D data and on one block of a tensor product (STL ``_crop``).
 
-        With ``reduce``, as in STL and M-BORDER-TENSORPROD, a border that leaves no pixel on the
-        shortest axis (2·border ≥ its length) is reduced to ⌊(min N - 1)/2⌋, with a warning
-        (OP-13); a border of 0 is never reduced. Without it (M-CROP), such a border leaves
-        no pixel: the weights are 0 everywhere.
+        A border is never reduced to fit the grid (the reduction of OP-13 is removed): one that
+        leaves no pixel on the shortest axis (2·border ≥ its length) gives weights of 0
+        everywhere, an empty window (OP-3).
         """
         if isinstance(level, bool) or not isinstance(level, Integral) or level < 0:
             raise ValueError(f"{owner}: level={level!r}; pass a level ≥ 0.")
         if isinstance(border, bool) or not isinstance(border, Integral) or border < 0:
             raise ValueError(
                 f"{owner}: border={border!r}; pass a width ≥ 0, in pixels at that level (maths.md "
-                "M-BORDER)."
+                "M-CROP)."
             )
         full = tuple(int(n) for n in shape)
         if any(n % 2 ** int(level) for n in full):
@@ -306,18 +300,8 @@ class DataCartesian(Data):
             )
         grid = tuple(n // 2 ** int(level) for n in full)
         width = int(border)
-        if not reduce and min(grid) <= 2 * width:
+        if min(grid) <= 2 * width:
             return np.zeros(grid, dtype=np.float64)
-        if width and min(grid) <= 2 * width:
-            reduced = (min(grid) - 1) // 2
-            warnings.warn(
-                f"{owner.split('.')[0]}: at level {level} the spatial shape {grid} is too small "
-                f"for a border crop of {width} pixel(s); using {reduced} instead (maths.md "
-                "M-BORDER, OP-13). Use a smaller J, larger data or pbc=True to avoid it.",
-                UserWarning,
-                stacklevel=3,
-            )
-            width = reduced
         inner = np.ones(tuple(n - 2 * width for n in grid), dtype=np.float64)
         return np.pad(inner, width)
 

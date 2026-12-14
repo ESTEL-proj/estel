@@ -1,6 +1,6 @@
 """The static description of the scattering loop of a tensor product (transfer document, Part II,
-§12.6; maths.md M-W1-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-S-TENSORPROD, M-BORDER-TENSORPROD,
-M-MASK-TENSORPROD; maths_step2.md M-GRAM; task T3.2).
+§12.6; maths.md M-W1-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-S-TENSORPROD, M-CROP,
+M-BORDER-TENSORPROD, M-MASK-TENSORPROD; maths_step2.md M-GRAM; task T3.2).
 
 Built once, in NumPy, with the plan (:func:`build_loop_tensor_prod`, called by
 ``_plan.build_statistics_plan_tensor_prod``) and held by it (``STPlanTensorProd.loop``): the index
@@ -10,14 +10,14 @@ what the loop of ``_loop_tensor_prod.py`` reads besides the plan of each block:
 * **the first layer**, one :class:`FirstLayerScale` per scale j of S1 and S2, in lexicographic
   order (the last block fastest), the order in which the loop reaches them: the orientation
   shape of the scale (1 along a block taken at its low-pass scale, M-LP), its window as a
-  rectangle (the border of each block, M-BORDER-TENSORPROD, 0 along a block at its low-pass scale,
-  OP-81), its denominator, and whether it is the centred scale with the low-pass filter in
+  rectangle (the width of each block, M-CROP, 0 along a block at its low-pass scale, OP-81),
+  its denominator, and whether it is the centred scale with the low-pass filter in
   every block (OP-42);
 * **the second layer**, one :class:`SecondLayerScale` per wavelet scale j3: the arms j2 ≤ j3
   in the order the loop stacks them, the crop of each block for each arm and for the band map,
   and, for the Gram products of the level, which of their rows are the chunks of the segments
   of S3 and S4 at j3 in the compact layout of T3.6 (``layout_tensor_prod``), with their
-  denominators, each the product of per-block counts of pixels (M-BORDER-TENSORPROD);
+  denominators, each the product of per-block counts of pixels (M-CROP);
 * **missing values** (maths.md M-MASK-TENSORPROD): the windows of the means as 0/1 maps of the
   product grid, the border crops of the blocks times the valid samples of the mean, their sums
   the denominators, and the maps of every downsampling step the loop takes, per history of the
@@ -38,12 +38,13 @@ vary along every block (no per-block storage of a separable mask: an optimisatio
 decision of 25 November 2026).
 
 **Why the windows multiply.** The window of a map of a tensor product is its border crop, the
-outer product of the crops of its blocks (M-BORDER-TENSORPROD), without its invalid samples; that
-of a pair of maps has, block by block, the larger border of the two and the union of their
-masks. With every map set to zero outside its own window, the Gram product A A^H sums each pair
-over the product of the two windows, the window of their covariance; its number of pixels is the
-product of the per-block counts without missing values, and the sum of that product otherwise:
-STL's window of each pair, exactly (maths_step2.md M-GRAM, "Windows").
+outer product of the crops of its blocks (maths.md M-CROP: one width per block, from the
+history of that block alone), without its invalid samples; that of a pair of maps has, block by
+block, the larger width of the two and the union of their masks. With every map set to zero
+outside its own window, the Gram product A A^H sums each pair over the product of the two
+windows, the window of their covariance; its number of pixels is the product of the per-block
+counts without missing values, and the sum of that product otherwise: STL's window of each pair,
+exactly (maths_step2.md M-GRAM, "Windows").
 """
 
 from __future__ import annotations
@@ -71,7 +72,8 @@ and the reweighting of the output, 0 at the invalid outputs."""
 
 
 class FirstLayerScale(NamedTuple):
-    """One scale j of S1 and S2 (maths.md M-W1-TENSORPROD, M-LP, M-BORDER-TENSORPROD)."""
+    """One scale j of S1 and S2 (maths.md M-W1-TENSORPROD, M-LP, M-CROP; M-BORDER-TENSORPROD
+    along a block at its low-pass scale, OP-81)."""
 
     scale: ScaleTensorProd
     """j; j_a = J_a along a block taken at its low-pass scale."""
@@ -206,9 +208,8 @@ def build_loop_tensor_prod(
     """The :class:`LoopTensorProd` of the wavelet operator ``wavelets``, bound to the data
     (the blocks and their low-pass flags in its plan), with the channel pairs of S1 and S2 and
     of S3 and S4 (M-CHAN): built once, with the plan
-    (``_plan.build_statistics_plan_tensor_prod``). A border too large for a block warns, from
-    the crops of the blocks (``WaveletOperatorTensorProd.block_crop``, OP-13); the caller gives
-    that warning once.
+    (``_plan.build_statistics_plan_tensor_prod``). The width of each block is that of maths.md
+    M-CROP, never reduced to fit the block: a mean whose crop leaves no pixel is empty.
 
     The chunks of a segment follow the order of the compact layout of T3.6
     (``layout_tensor_prod``): the channel pairs, then the scales, in lexicographic order. The
@@ -243,7 +244,8 @@ def build_loop_tensor_prod(
         return read_only(np.where(invalid, 0.0, inside), np.float64)
 
     def border(a: int, history: tuple[int, ...], level: int) -> int:
-        return blocks[a].border(history, level)
+        """β_a of maths.md M-CROP: the width of block a, from the history of that block alone."""
+        return blocks[a].crop_width(history, level)
 
     def level_of(a: int, j: int) -> int:
         """The level of block a at its scale j: that of the low-pass filter for j = J_a."""

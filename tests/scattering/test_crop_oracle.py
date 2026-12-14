@@ -1,5 +1,5 @@
-"""The crop of every mean of 1D and 2D data, ESTEL against the oracle (maths.md M-CROP, with
-M-MASK and M-MEAN; LF57, "Done when").
+"""The crop of every mean of 1D and 2D data and of tensor products, ESTEL against the oracle
+(maths.md M-CROP, with M-MASK and M-MEAN; LF57, "Done when").
 
 The plan's weights of each mean are compared, exactly, with the window of the oracle:
 ``spec_crop_window_cartesian`` of the level, with the widths of ``spec_crop_width_cartesian`` of
@@ -10,10 +10,16 @@ smallest that reach every case: a level where the crop leaves nothing (4 pixels 
 32-pixel axis), a mask that empties more, an axis of 1D data with L = 1 and L = 2, a rectangle,
 and periodic data, which have no crop. The statistics themselves are compared with the oracle in
 ``tests/spec/test_statistics.py``.
+
+On tensor products without a mask, the plan's rectangles and per-block crops are compared with
+``spec_crop_window_tensor_prod`` on three small cases: both blocks open, where some means are
+empty, and a periodic block with an open one, in both orders of the blocks. With a mask, the
+windows are compared in ``tests/scattering/test_masks_oracle_tensor_prod.py``.
 """
 
 from __future__ import annotations
 
+import functools
 import warnings
 from typing import Any
 
@@ -21,10 +27,13 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from estel import Data, Data1D, Data2D
-from estel._spec import cartesian
-from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
+from estel import Data, Data1D, Data2D, DataTensorProd, STOperatorTensorProd
+from estel._spec import cartesian, tensor_prod
+from estel.backend import _registry
+from estel.scattering._plan import STPlanSingleDomain, STPlanTensorProd, build_plan_single_domain
+from estel.scattering._tensor_prod import lexicographic
 from estel.wavelets._operator import MeanWeights
+from tests._crop_tensor_prod import crop_widths_tensor_prod
 
 pytestmark = pytest.mark.maths("M-CROP", "M-MASK", "M-MEAN")
 Mask = NDArray[np.bool_] | None
@@ -154,6 +163,122 @@ def test_the_window_of_every_mean_is_the_oracles(
         assert empty, "the crop leaves no pixel at level 3: the case is there to show it"
     if pbc:
         assert not any(w.border for w in found.values())
+
+
+CASES_TENSOR_PROD = [
+    pytest.param((2, 1), (16, 16, 8), (False, False), (2, 2), (4, 2), id="2d-1d-open"),
+    pytest.param((2, 1), (16, 16, 16), (True, False), (2, 2), (4, 2), id="2d-periodic-1d-open"),
+    pytest.param((1, 2), (8, 16, 16), (True, False), (2, 2), (2, 4), id="1d-periodic-2d-open"),
+]
+
+
+def _ones_on(shape: tuple[int, ...], box: Any) -> NDArray[np.float64]:
+    """A 0/1 map of ``shape``, 1 on the rectangle ``box`` (bounds per axis), or everywhere."""
+    out = np.zeros(shape)
+    out[tuple(slice(*b) for b in box) if box else ...] = 1.0
+    return out
+
+
+@pytest.mark.parametrize(("blocks", "shape", "pbc", "J", "L"), CASES_TENSOR_PROD)
+def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
+    blocks: tuple[int, ...],
+    shape: tuple[int, ...],
+    pbc: tuple[bool, ...],
+    J: tuple[int, ...],  # noqa: N803
+    L: tuple[int, ...],  # noqa: N803
+) -> None:
+    """Without a mask, the window of every mean of a tensor product, from the plan's rectangle of
+    S1 and S2 and its per-block crops of the arms and band maps of S3 and S4, equals the
+    oracle's (``spec_crop_window_tensor_prod``, with the widths per block of
+    ``spec_crop_width_tensor_prod``), and each denominator its number of pixels. The means whose
+    window is empty are exactly the plan's empty means, named in one warning, and NaN in the
+    statistics as in the oracle's (OP-3). With a mask: ``test_masks_oracle_tensor_prod.py``."""
+    field = np.random.default_rng(0).standard_normal((1, 1, *shape))
+    data = DataTensorProd(field, [{2: Data2D, 1: Data1D}[n] for n in blocks], pbc=list(pbc))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", UserWarning)
+        operator = STOperatorTensorProd(data, list(J), list(L))
+    plan = operator.plan
+    assert isinstance(plan, STPlanTensorProd)
+    loop = plan.loop
+    first_widths, second_widths = crop_widths_tensor_prod(
+        shape, blocks, J, L, pbc, plan.lowpass_blocks
+    )
+    sizes = [shape[sum(blocks[:a]) : sum(blocks[: a + 1])] for a in range(len(blocks))]
+
+    def level_shape(j: tuple[int, ...]) -> tuple[int, ...]:
+        return tuple(n >> j[a] for a in range(len(blocks)) for n in sizes[a])
+
+    def window(j: tuple[int, ...], widths: list[list[int]]) -> NDArray[np.float64]:
+        found = tensor_prod.spec_crop_window_tensor_prod(level_shape(j), blocks, widths)
+        return found.astype(np.float64)
+
+    first = {f.scale: f for f in loop.first_layer}
+    empty_s1 = set()
+    for j, widths in first_widths.items():
+        expected = window(j, [widths])
+        if not expected.any():
+            empty_s1.add(j)
+            continue
+        np.testing.assert_array_equal(_ones_on(expected.shape, first[j].window), expected, str(j))
+        assert first[j].denominator == expected.sum(), j
+    assert set(plan.empty_scales) == empty_s1
+
+    def crop(second: Any, a: int, j2: tuple[int, ...] | None) -> NDArray[np.float64]:
+        """The plan's crop along block a of the arm j2, or of the band map with ``None``."""
+        n = level_shape(second.j3)[sum(blocks[:a]) : sum(blocks[: a + 1])]
+        stack = second.band_crops[a] if j2 is None else second.arm_crops[a]
+        if stack is None:
+            return np.ones(n)
+        found: NDArray[np.float64] = stack if j2 is None else stack[second.arms.index(j2)]
+        return found
+
+    def product(second: Any, *maps: tuple[int, ...] | None) -> NDArray[np.float64]:
+        per_block = [
+            np.prod([crop(second, a, j2) for j2 in maps], axis=0) for a in range(len(blocks))
+        ]
+        return functools.reduce(np.multiply.outer, per_block)
+
+    empty_s3, empty_s4 = set(), set()
+    for second in loop.second_layer:
+        j3 = second.j3
+        heads = lexicographic(tuple(j + 1 for j in j3))
+        s3 = []
+        for j2 in heads:
+            expected = window(j3, [second_widths[j2, j3], first_widths[j3]])
+            np.testing.assert_array_equal(product(second, j2, None), expected, str((j2, j3)))
+            if expected.any():
+                s3.append(float(expected.sum()))
+            else:
+                empty_s3.add((j2, j3))
+        np.testing.assert_array_equal(second.s3_denominators, s3)
+        s4 = []
+        for j1 in heads:
+            for j2 in (h for h in heads if all(np.less_equal(j1, h))):
+                expected = window(j3, [second_widths[j1, j3], second_widths[j2, j3]])
+                np.testing.assert_array_equal(product(second, j1, j2), expected, str((j1, j2)))
+                if expected.any():
+                    s4.append(float(expected.sum()))
+                else:
+                    empty_s4.add((j1, j2, j3))
+        np.testing.assert_array_equal(second.s4_denominators, s4)
+    assert set(plan.empty_s3_pairs) == empty_s3
+    assert set(plan.empty_s4_triples) == empty_s4
+
+    warned = [w for w in caught if "have no pixel left" in str(w.message)]
+    assert len(warned) == int(bool(empty_s1 or empty_s3 or empty_s4))
+    if not all(pbc):
+        stats = operator.apply(data, norm="none")
+        oracle = tensor_prod.spec_apply_tensor_prod(
+            field, list(blocks), list(pbc), list(J), list(L), norm="none", standardize=True
+        )
+        for family in ("S1", "S2", "S3", "S4"):
+            found = np.asarray(_registry.current_backend().to_numpy(stats.full_grid(family)))
+            np.testing.assert_array_equal(np.isnan(found), np.isnan(oracle[family]), family)
+    if pbc == (False, False):  # the case is there to show empty means in every family
+        assert empty_s1
+        assert empty_s3
+        assert empty_s4
 
 
 def test_every_coefficient_of_1_0_0_keeps_a_value_at_128() -> None:

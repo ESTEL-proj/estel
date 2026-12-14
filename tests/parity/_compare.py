@@ -52,6 +52,13 @@ REMOVED: dict[str, dict[str, Removed]] = {
     "plan_2d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
     "plan_1d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
     "empty_means_1d": {"deep_open": LF57},
+    # Tensor products: S3 and S4 of every configuration with an open block; with J = 3 (G), the
+    # S1 and S2 means of the 8 x 4 level of the 2D block too (scale 2 of block 0, every scale of
+    # block 1, its low-pass scale 3 included), reduced by OP-13 and left empty by M-CROP (OP-3).
+    "scattering_tensor_prod": {
+        **dict.fromkeys(("B", "D", "E", "one_d_one_d", "single_1d"), frozenset({"S3", "S4"})),
+        "G": frozenset({"S3", "S4", *(("S1", (2, j)) for j in range(4))}),
+    },
 }
 """The comparisons with STL removed, by fixture, configuration and family: ESTEL changed these
 values on purpose, so that STL no longer gives them. A pull request that changes values removes
@@ -71,13 +78,34 @@ compare mean by mean.
 
 LF57, the border crop of non-periodic 1D and 2D data: S3, S4 and the vectors (:data:`LF57`) of
 every configuration above, and the S1 and S2 mean of scale 3 of the open configurations of the
-plan fixtures, which the crop leaves empty."""
+plan fixtures, which the crop leaves empty. LF57 on tensor products: S3 and S4 of the
+configurations of ``scattering_tensor_prod`` with an open block, and the S1 and S2 means of G that
+the crop leaves empty, the multi-indices of their scales (decision of the maintainer on PR #384);
+the other S1 and S2 coefficients of G, mean and var stay compared, and every configuration whose
+blocks are all periodic (A, F, single_2d and the variants of A) or whose crop is unchanged (C: one
+open 1D block of 8 samples, J = 1) keeps every family."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
     """Whether the parity tests still compare ``what``, a family or the key of a mean, of
     ``config`` of the fixture ``case`` with STL: not removed in :data:`REMOVED`."""
     return what not in REMOVED.get(case, {}).get(config, frozenset())
+
+
+def without_removed_means(grid: NDArray[Any], case: str, config: str) -> NDArray[Any]:
+    """STL's full grid of S1 or S2 of ``config`` of the fixture ``case``, ``(Nb, Nc, Nc, *scales,
+    *orientations)``, with NaN at the means removed in :data:`REMOVED` (the keys ``("S1", j)``,
+    j a scale, or a multi-index on a tensor product), so that a full-grid comparison checks the
+    other means and that ESTEL's are NaN there. A key of a scale outside the grid (the low-pass
+    scale with ``lowpass=None``) is skipped."""
+    out = np.array(grid, copy=True)
+    for key in REMOVED.get(case, {}).get(config, frozenset()):
+        if not (isinstance(key, tuple) and key[0] == "S1"):
+            continue
+        scale = key[1] if isinstance(key[1], tuple) else (key[1],)
+        if all(j < n for j, n in zip(scale, out.shape[3:], strict=False)):
+            out[(slice(None),) * 3 + scale] = np.nan
+    return out
 
 
 def kept(case: str, config: str) -> bool:

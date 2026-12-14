@@ -1,6 +1,6 @@
 """The scattering loop of a tensor product: STL's order, with a cache of prefixes, and the Gram
 form of the second layer (transfer document, Part II, §12.6; maths.md M-W1-TENSORPROD, M-LP,
-M-S-TENSORPROD, M-BORDER-TENSORPROD; maths_step2.md M-GRAM; task T3.2).
+M-S-TENSORPROD, M-CROP, M-BORDER-TENSORPROD; maths_step2.md M-GRAM; task T3.2).
 
 :func:`values_tensor_prod` is the counterpart of ``_loop_single_domain.values_single_domain``
 for a ``DataTensorProd``: the data, the plan and the filters in, the statistics without

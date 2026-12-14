@@ -247,7 +247,7 @@ Without periodicity, pixels near the borders are contaminated by the padding, an
 
 The two other methods in the code (`largest_scale_second_layer`, `layer_flexible`) are not the default. A covariance uses the larger border of its two arguments. If the border is too large for the array, that is if 2β ≥ min N at that level, it is reduced to ⌊(min N − 1)/2⌋, with a warning: printed once by STL, a `UserWarning` in ESTEL. **⚠ OP-13**
 
-Since LF57, the non-periodic means of 2D and 1D data use M-CROP (§1.12) instead; this entry stays for M-BORDER-TENSORPROD.
+Since LF57, the non-periodic means of 2D and 1D data and of the blocks of tensor products use M-CROP (§1.12) instead.
 
 - **Source:** `_get_crop_border_size_fully_flexible`, `_crop`, `mean`, `cov`.
 
@@ -633,7 +633,7 @@ Grouped in three categories: (A) points that affect values or correctness, (B) c
 | OP-10 | Kernels cropped to 5×5 and centred, not renormalised; effective filters are cascades | reproduce, document; LF51 | reproduced |
 | OP-11 | `var` and every STL "covariance" are non-centred second moments (OP-36) | reproduce, document; changed in step 2 (LF33) | reproduced |
 | OP-12 | NaN threshold τ = 0.33 in 2D, 0.5 in 1D; reweighting 1/(1−f); a pixel whose missing fraction equals τ exactly is decided by the last bit of the smoothing kernel: ESTEL reproduces STL's correctly rounded smoothing kernel (`math.fsum`), and in float32 such ties may be decided differently from STL | reproduce, document; LF52 | reproduced |
-| OP-13 | Borders too large for the array are reduced, with a warning | reproduce, document; its effect is measured in OP-61. Since LF57, M-CROP (§1.12) replaces the reduction on 2D and 1D data: a mean whose crop leaves no pixel is NaN (OP-3); tensor products keep it until LF57 reaches them | differs |
+| OP-13 | Borders too large for the array are reduced, with a warning | reproduce, document; its effect is measured in OP-61. Since LF57, M-CROP (§1.12) replaces the reduction on 2D and 1D data and on the blocks of tensor products: a mean whose crop leaves no pixel is NaN (OP-3) | differs |
 | OP-14 | S1/S2 store c₁ ≤ c₂ only, S3/S4 both orders; conjugate duplicates (LF20) | reproduce; LF20 | reproduced |
 | OP-15 | Scale indices of S3 named (j₁, j₂) in STL's comments, (j₂, j₃) in the code | document; ESTEL numbers the wavelets in the order they are applied (transfer document, Part IV, §22, R-A01) | reproduced |
 | OP-16 | Definition of cross-channel S1, with ε = 10⁻⁸ | reproduce; LF28 | reproduced |
@@ -671,7 +671,7 @@ Grouped in three categories: (A) points that affect values or correctness, (B) c
 
 ### 1.12 Border crop — M-CROP
 
-**Status:** defined by ESTEL (LF57), so this entry has no STL source. Decided: the policy on 23 November 2026, the rule on 24 November 2026, the shape of the windows on 11 December 2026 (`docs/register/decisions.md`). For the means of non-periodic data, it replaces the widths of M-BORDER and M-BORDER-TENSORPROD and their reduction (OP-13, OP-61). ESTEL computes it on 2D and 1D data since LF57; the blocks of tensor products keep M-BORDER-TENSORPROD until LF57's pull request for them.
+**Status:** defined by ESTEL (LF57), so this entry has no STL source. Decided: the policy on 23 November 2026, the rule on 24 November 2026, the shape of the windows on 11 December 2026 (`docs/register/decisions.md`). For the means of non-periodic data, it replaces the widths of M-BORDER and M-BORDER-TENSORPROD and their reduction (OP-13, OP-61). ESTEL computes it on 2D and 1D data and on the blocks of tensor products since LF57; the scale with the low-pass filter of a block keeps M-BORDER-TENSORPROD (OP-81) until LF60.
 
 **Where.** Every non-periodic axis: 2D and 1D data with `pbc=False`, and each non-periodic block of a tensor product, block by block. A periodic axis has no border, as in 1.0.0; HEALPix data have none (M-MASK-HEALPIX).
 
@@ -690,9 +690,9 @@ The low-pass filter is not counted: the scale with the low-pass filter of a bloc
 
 **Values, with the kernels of 1.0.0** (2D, the study of issue #158): 2 px for W\_j x at its level; for ψ ⋆ U\_j₂ at the level of j₃, 3 px when j₃ − j₂ ≤ 1 and 2 px otherwise, where M-BORDER gives 2, then 4, 3 and 3; the common window of M-WIN, 3 px instead of 4. In 1D (the oracle, 128 samples, J = 5): 2 px for W\_j x; for ψ ⋆ U\_j₂ at the level of j₃, 3 px when j₃ = j₂ and 2 px otherwise; the common window, 3 px.
 
-**Checked by** the widths above, reproduced by the oracle at 128² with J = 5 and L = 4, and a 1D case derived by hand from the taps of M-SMOOTH-1D and M-WAV-1D, written in its test; and by ESTEL against the oracle, on the window of every mean of 2D and 1D data, with and without a mask (`tests/scattering/test_crop_oracle.py`).
+**Checked by** the widths above, reproduced by the oracle at 128² with J = 5 and L = 4, and a 1D case derived by hand from the taps of M-SMOOTH-1D and M-WAV-1D, written in its test; and by ESTEL against the oracle, on the window of every mean of 2D and 1D data and of tensor products, with and without a mask (`tests/scattering/test_crop_oracle.py`, `tests/scattering/test_masks_oracle_tensor_prod.py`).
 
-**Changes values?** On non-periodic data only: the S3 and S4 whose width changes (3 px instead of 4 at j₃ = j₂; 2 px instead of 3 at j₃ − j₂ ≥ 2, and in 1D at j₃ − j₂ = 1 too), and every mean whose border OP-13 reduced, now NaN or over its new window. In 2D and 1D, S1, S2, mean and var keep their values where no border was reduced. Periodic data: no change.
+**Changes values?** On non-periodic data only, and in a tensor product along its non-periodic blocks: the S3 and S4 whose width changes (3 px instead of 4 at j₃ = j₂; 2 px instead of 3 at j₃ − j₂ ≥ 2, and in 1D at j₃ − j₂ = 1 too), and every mean whose border OP-13 reduced, now NaN or over its new window. In 2D and 1D, and in tensor products, S1, S2, mean and var keep their values where no border was reduced. Periodic data: no change.
 
 **Open.** ε to measure again when LF22 changes the kernels (the study's range: 0.04 to 0.07, on one process, J = 5, L = 4); the crop of the low-pass scale, with LF60.
 
@@ -927,6 +927,7 @@ Here W\_{j₃,ℓ₃} applied to a field already at level d = j₃ means the blo
 - A covariance uses, block by block, the larger border of its two arguments.
 - The crop removes the border of block a along the axes of block a.
 - A border too large for a block (2β\_a ≥ the smallest size of the block at that level) is reduced as in M-BORDER, block by block, with one printed warning for the operator (OP-13).
+- Since LF57, the non-periodic means of the blocks use M-CROP (§1.12) instead, without reduction, but along a block at its low-pass scale, which keeps β\_a = 0 (OP-81) until LF60.
 - **Checked:** the reference of the cases B, C, D, E and G computes its borders from the rules above, the reduction included (it occurs in each of them: a border of 4 on 8 pixels becomes 3), and agrees with STL to 1.2e-15.
 - **Source:** `_get_crop_border_size_from_children`, `_crop`, `cov`; `mean`, `square_mean` (inherited from the 2D operator).
 
@@ -1035,7 +1036,7 @@ y' = \psi^{(a)}_{\ell_a} \star_a y, \qquad m' = \Delta_a m = \mathbb 1\big[(E_a 
 
   For B = 1 these are the layers of M-MASK.
 
-**Windows.** A mean at the level d, of one map or of a pair, has a border β\_a along each block (M-BORDER-TENSORPROD: from the history of that block alone, the larger of the two for a pair, reduced as in OP-13) and an invalid set m (the union of the two for a pair). With C\_a block a at the level d\_a without β\_a pixels at both ends of each of its axes, and C = C\_0 × ⋯ × C\_{B−1}, the window is w = C ∖ m, a 0/1 map of weights:
+**Windows.** A mean at the level d, of one map or of a pair, has a border β\_a along each block (M-CROP since LF57: from the history of that block alone, the larger of the two for a pair, never reduced; 0 along a block at its low-pass scale, OP-81) and an invalid set m (the union of the two for a pair). With C\_a block a at the level d\_a without β\_a pixels at both ends of each of its axes, and C = C\_0 × ⋯ × C\_{B−1}, the window is w = C ∖ m, a 0/1 map of weights:
 
 ```latex
 \langle a \rangle_w = \frac{\sum_{n \in C,\ m[n] = 0} a[n]}{\#\{n \in C : m[n] = 0\}}

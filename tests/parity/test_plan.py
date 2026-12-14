@@ -94,9 +94,9 @@ def _build(data: Data, J: int, L: int) -> STPlanSingleDomain:  # noqa: N803
 
 @pytest.mark.parametrize(("case", "name"), _configs())
 def test_borders_equal_stl(case: str, name: str) -> None:
-    """M-BORDER: the border of each mean, before the reduction of OP-13, is STL's. The rule
-    serves the blocks of tensor products (M-BORDER-TENSORPROD) until LF57 reaches them; the means
-    of 1D and 2D data take M-CROP."""
+    """M-BORDER: the border of each mean, before the reduction of OP-13, is STL's. Since LF57 no
+    mean of ESTEL takes it: the means of 1D and 2D data and of the blocks of tensor products take
+    M-CROP; ``border_width_cartesian`` stays as STL's rule, which this fixture records."""
     fixture = load_fixture(case)
     data, n_scales = _data(case, name, fixture)
     kernel_size = _parameters(case)["K"]

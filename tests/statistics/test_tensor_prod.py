@@ -37,7 +37,14 @@ from estel.scattering._plan import (
 from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics._arrays import constant
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, full_grid, load_fixture, read_manifest
+from tests.parity._compare import (
+    assert_parity,
+    compares,
+    full_grid,
+    load_fixture,
+    read_manifest,
+    without_removed_means,
+)
 from tests.statistics.test_layout import _static_elements
 
 pytestmark = pytest.mark.maths(
@@ -108,7 +115,9 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
     index sets holds a coefficient exactly where STL's full grid is finite, family by family: the
     values placed in the buffer come back through ``full_grid`` with STL's shapes and NaN at
     the same positions (transfer document, Part II, §14.3). S3 and S4 of ``lowpass=None`` are those
-    of ``"ST"`` (maths.md M-LP)."""
+    of ``"ST"`` (maths.md M-LP). In G, the means that the crop of M-CROP leaves empty since LF57
+    have no position: S1 and S2 are compared without them, NaN in STL's grid too, and S3 and S4
+    are not compared."""
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
     case = parameters["cases"][config["case"]]
@@ -129,9 +138,16 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
         **{f: full_grid(arrays, f"{prefix}_{f}") for f in ("S1", "S2")},
         **{f: full_grid(arrays, f"{name}_st_{f}") for f in ("S3", "S4")},
     }
+    # The positions change only where the crop of M-CROP leaves a mean empty (G): there, S1 and
+    # S2 without their empty means, NaN in STL's grid too, and not S3 and S4, removed whole
+    # (``tests/parity/_compare.REMOVED``).
+    empty = bool(plan.empty_scales or plan.empty_s3_pairs or plan.empty_s4_triples)
+    for family in ("S1", "S2"):
+        grids[family] = without_removed_means(grids[family], "scattering_tensor_prod", name)
     stats = statistics_of(_buffer(_layout.layout_tensor_prod(plan), grids), plan)
     for family in FAMILIES:
-        assert_parity(_numpy(stats.full_grid(family)), grids[family])
+        if not empty or compares("scattering_tensor_prod", name, family):
+            assert_parity(_numpy(stats.full_grid(family)), grids[family])
 
 
 @cache

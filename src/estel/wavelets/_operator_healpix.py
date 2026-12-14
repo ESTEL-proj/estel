@@ -93,12 +93,9 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
         for every gauge and every level, the orientations being the gauges of the stencils."""
         return kernel_weights_healpix(kernel_size=self.kernel_size)
 
-    def border(self, history: History, level: int) -> int:
-        """No border on HEALPix, on the full sky or a partial sky (M-MASK-HEALPIX, OP-50)."""
-        return 0
-
     def crop_width(self, history: History, level: int) -> int:
-        """No border on HEALPix (M-MASK-HEALPIX, OP-50; M-CROP, "Where")."""
+        """No border on HEALPix, on the full sky or a partial sky (M-MASK-HEALPIX, OP-50;
+        M-CROP, "Where")."""
         return 0
 
     def level_cell_ids(self, level: int) -> NDArray[np.int64] | None:

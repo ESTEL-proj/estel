@@ -37,7 +37,14 @@ from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, STStatis
 from estel.backend import _registry
 from estel.functional._loss import loss
 from estel.synthesis._loss import flatten
-from tests.parity._compare import assert_parity, full_grid, load_fixture, read_manifest
+from tests.parity._compare import (
+    assert_parity,
+    compares,
+    full_grid,
+    load_fixture,
+    read_manifest,
+    without_removed_means,
+)
 
 pytestmark = pytest.mark.maths(
     "M-DATA-TENSORPROD",
@@ -81,7 +88,7 @@ def _data(field: NDArray[np.float64], blocks: list[str], pbc: list[bool]) -> Dat
 
 def _operator(data: DataTensorProd, J: Any, **options: Any) -> STOperatorTensorProd:  # noqa: N803
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13, OP-34: tested in tests/scattering
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-34: tested in tests/scattering
         # STL's standardize=False (OP-120), unless the case standardises.
         return STOperatorTensorProd(data, J, **{"standardize": False, **options})
 
@@ -103,7 +110,9 @@ def _scattering_runs() -> list[Any]:
 def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
     """``scattering_tensor_prod``: mean, var and S1 to S4 of each configuration and low-pass
     setting, and the moments removed by ``standardize``, equal STL's (S3 and S4 of ``lowpass=None``
-    are those of ``"ST"``, maths.md M-LP).
+    are those of ``"ST"``, maths.md M-LP), but what the crop of M-CROP changes on open blocks
+    since LF57 (``_compare.REMOVED``): S3 and S4 there, and the S1 and S2 means it leaves empty,
+    which are NaN in ESTEL.
 
     Slow: case D, three blocks (2D + 1D + 1D), takes 1.5 s of CPU on one thread; it runs in the
     full tier only."""
@@ -124,10 +133,16 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
     scale = float(np.sqrt(np.max(arrays[f"{prefix}_var"])))
     assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{prefix}_mean"], scale=scale)
     assert_parity(_numpy(stats.full_grid("var")), arrays[f"{prefix}_var"])
+    # Not what LF57 changed on purpose (``_compare.REMOVED``): S3 and S4 of the open blocks, and
+    # the S1 and S2 means that the crop leaves empty, NaN in both here.
     for family in ("S1", "S2"):
-        assert_parity(_numpy(stats.full_grid(family)), full_grid(arrays, f"{prefix}_{family}"))
+        grid = full_grid(arrays, f"{prefix}_{family}")
+        grid = without_removed_means(grid, "scattering_tensor_prod", name)
+        assert_parity(_numpy(stats.full_grid(family)), grid)
     for family in ("S3", "S4"):
-        assert_parity(_numpy(stats.full_grid(family)), full_grid(arrays, f"{name}_st_{family}"))
+        if compares("scattering_tensor_prod", name, family):
+            grid = full_grid(arrays, f"{name}_st_{family}")
+            assert_parity(_numpy(stats.full_grid(family)), grid)
     if config.get("standardize", False):
         assert stats._standardization is not None
         for key, removed in zip(

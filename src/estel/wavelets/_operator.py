@@ -5,10 +5,9 @@ Internal: ESTEL computes scattering statistics, and STL's ``data.get_wavelet_op(
 public counterpart (transfer document, Part IV, §22, "Wavelet operator, internal"). ``STOperator``,
 its plan and its loop go through this module for everything that depends on the wavelets and on the
 geometry: level by level, the convolution by the wavelets, the downsampling, the level of each
-scale and the shape of each level, the border rules (maths.md M-CROP; M-BORDER for the
-blocks of a tensor product), the mask rules (M-MASK,
-M-DOWN-MASK), and the defaults of J and L (M-DEF, M-DEF-1D). They see scales, levels, maps and
-weights only.
+scale and the shape of each level, the border rule (maths.md M-CROP, on 1D and 2D data and on
+each block of a tensor product), the mask rules (M-MASK, M-DOWN-MASK), and the defaults of J and
+L (M-DEF, M-DEF-1D). They see scales, levels, maps and weights only.
 
 Like ``STOperator``, the wavelet operator is a static part plus arrays, applied by pure
 functions:
@@ -25,7 +24,8 @@ functions:
   only: :meth:`WaveletOperator.apply` and :meth:`WaveletOperator.downsample` are the pure
   functions the loop calls, on maps, scales and levels; on single-domain data,
   :meth:`WaveletOperatorSingleDomain.mean_weights` gives the plan the weights of its means, and
-  on a tensor product ``WaveletOperatorTensorProd.block_crop`` the crop of each block.
+  on a tensor product ``WaveletOperatorTensorProd.block_crop`` the crop of each block, of the
+  width :meth:`WaveletPlanSingleDomain.crop_width` of that block (M-CROP).
 
 The plans and the filters follow the tree of geometries (reference, §2.3.1). :class:`WaveletPlan`,
 abstract, is the root of the plans: :class:`WaveletPlanSingleDomain`, abstract, with its leaves
@@ -114,7 +114,9 @@ _K = TypeVar("_K", bound=Hashable)
 
 def border_width_cartesian(history: History, level: int, kernel_size: int, pbc: bool) -> int:
     """The border β of maths.md M-BORDER ("fully flexible"), in pixels at ``level``, of data
-    convolved at the scales ``history`` (STL ``_get_crop_border_size_fully_flexible``). As in
+    convolved at the scales ``history`` (STL ``_get_crop_border_size_fully_flexible``). Since
+    LF57 no mean of ESTEL takes it (M-CROP, :meth:`WaveletPlanSingleDomain.crop_width`): it stays
+    as STL's rule, which the parity fixtures of the plan record. As in
     M-BORDER, ``j``, ``j2`` and ``j3`` below are scales and ``d`` is ``level``: the exponents
     are differences of levels written with scales, exact while scale j is computed at level
     d = j (maths.md OP-62).
@@ -442,15 +444,10 @@ class WaveletPlanSingleDomain(WaveletPlan):
         ``None``."""
 
     @abstractmethod
-    def border(self, history: History, level: int) -> int:
-        """The border β of M-BORDER, in pixels at ``level``, of data convolved at the scales
-        ``history``: the blocks of a tensor product (M-BORDER-TENSORPROD) until LF57 reaches
-        them; the means of single-domain data take :meth:`crop_width`."""
-
-    @abstractmethod
     def crop_width(self, history: History, level: int) -> int:
-        """The width β of the window of a map of single-domain data, in pixels at ``level``,
-        convolved at the scales ``history`` (M-CROP on 1D and 2D data, 0 on HEALPix)."""
+        """The width β of the window of a map of single-domain data, or of a block of a tensor
+        product along that block, in pixels at ``level``, convolved at the scales ``history``
+        (M-CROP on 1D and 2D data and blocks, 0 on HEALPix)."""
 
     def invalid(self, history: History, level: int) -> BoolMap | None:
         """The invalid pixels at ``level`` of data convolved at the scales ``history``
@@ -540,11 +537,6 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
     ) -> WaveletFiltersCartesian:
         """:func:`build_wavelet_filters_cartesian`; 1D and 2D plans have no ``tables``."""
         return build_wavelet_filters_cartesian(self, backend_name, dtype, device)
-
-    def border(self, history: History, level: int) -> int:
-        """The border β, in pixels at ``level``, of data convolved at the scales ``history``
-        (M-BORDER; :func:`border_width_cartesian`)."""
-        return border_width_cartesian(history, level, self.kernel_size, self.pbc)
 
     def crop_width(self, history: History, level: int) -> int:
         """The width β of maths.md M-CROP, in pixels at ``level``, of the map convolved at the

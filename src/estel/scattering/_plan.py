@@ -1007,10 +1007,10 @@ def build_statistics_plan_tensor_prod(
     widths and mean denominators, is built here too (:attr:`STPlanTensorProd.loop`).
 
     Warns once, as STL does, for each block whose sizes are not divisible by 2^J_a: it has no
-    low-pass filter (M-LP, OP-34); once for the plan when a border is too large for a block
-    and is reduced (M-BORDER-TENSORPROD, OP-13); and once when some means have no valid pixel,
-    listing them: their coefficients are NaN, not computed and not stored, as on single-domain
-    data (M-MEAN, OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"). Raises a ``ValueError`` when a
+    low-pass filter (M-LP, OP-34); and once when some means have no valid pixel, after the
+    missing values and the crop of maths.md M-CROP, never reduced to fit a block, listing them:
+    their coefficients are NaN, not computed and not stored, as on single-domain data (M-MEAN,
+    OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"). Raises a ``ValueError`` when a
     whole family has no mean with a valid pixel. ``stacklevel`` places the warnings, as for
     ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller."""
     if not isinstance(data, Data) or data._geometry != "tensor_prod":
@@ -1032,20 +1032,14 @@ def build_statistics_plan_tensor_prod(
     )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     pairs = channel_pairs(matrix)
-    # The crops of the blocks warn for each border too large for a block (OP-13): the plan
-    # gives the first of these warnings, once. Single-domain data have no such warning since
-    # LF57 (M-CROP: a crop is never reduced); tensor products keep it until LF57 reaches them.
-    # The crops come from the data's hook, through the wavelet operator bound to them.
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        loop = build_loop_tensor_prod(
-            WaveletOperatorTensorProd.from_parts(data, wavelets),
-            tuple({(c, c) for c in pairs.auto} | set(pairs.cross)),
-            pairs.ordered,
-            data.n_channels,
-        )
-    if caught:
-        warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
+    # The crops come from the data's hook, through the wavelet operator bound to them; since
+    # LF57 they are never reduced (M-CROP), so they give no warning (OP-13 removed).
+    loop = build_loop_tensor_prod(
+        WaveletOperatorTensorProd.from_parts(data, wavelets),
+        tuple({(c, c) for c in pairs.auto} | set(pairs.cross)),
+        pairs.ordered,
+        data.n_channels,
+    )
     # The means with no pixel left: the check of single-domain data (M-MEAN, OP-3).
     _check_empty_means(loop.means, loop.empty, stacklevel + 1)
     flags = list(wavelets.lowpass_blocks)
@@ -1200,8 +1194,8 @@ def _check_empty_means(means: Sequence[Any], empty: Collection[Any], stacklevel:
         return
     advice = (
         "Use a smaller J or data with fewer missing values: the mask grows at each layer, and, on "
-        "1D and 2D data that are not periodic, the border crop grows with depth (pbc=True if "
-        "they are periodic)."
+        "1D and 2D data and on the blocks of a tensor product that are not periodic, the border "
+        "crop grows with depth (pbc=True if they are periodic)."
     )
     for family, name in _MEAN_FAMILIES.items():
         members = [key for key in means if _family_of_mean(key) == family]

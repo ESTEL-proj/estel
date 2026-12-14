@@ -18,8 +18,8 @@ through a field of one geometry, and applies them along the axes of each block, 
 * :meth:`WaveletOperatorTensorProd.apply`, the block convolution ψ⁽ᵃ⁾ ⋆_a of M-W1-TENSORPROD, at the
   level of the scale j_a in block a and at any level of the other blocks;
 * :meth:`WaveletOperatorTensorProd.downsample`, one step along block a;
-* :meth:`WaveletOperatorTensorProd.block_crop`, the border crop of block a of M-BORDER-TENSORPROD;
-  the crop of a map is the outer product of the crops of its blocks.
+* :meth:`WaveletOperatorTensorProd.block_crop`, the border crop of block a of M-CROP; the crop of
+  a map is the outer product of the crops of its blocks.
 
 * :meth:`WaveletOperatorTensorProd.convolve`, the same convolution with its orientation right
   after the batch axis, as ``WaveletOperatorSingleDomain.apply`` places it, for the scattering loop;
@@ -422,13 +422,12 @@ class WaveletOperatorTensorProd(WaveletOperator):
 
     def block_crop(self, block: int, level: int, border: int) -> NDArray[np.float64]:
         """The border crop of block a = ``block`` alone at its level ``level`` (maths.md
-        M-BORDER-TENSORPROD), through the hook ``_crop_weights`` of the data: a NumPy float64
-        array of the shape of that block at that level, 0 on ``border`` pixels at both ends of
-        each of its axes, a border too large for the block reduced as in M-BORDER, with a
-        warning (OP-13). The crop of a map is the outer product of those of its blocks; the
-        scattering loop multiplies a map by them block by block, and its plan gives the warning
-        once (``_plan.build_statistics_plan_tensor_prod``). NumPy only: called when a plan is
-        built."""
+        M-CROP), through the hook ``_crop_weights`` of the data: a NumPy float64 array of the
+        shape of that block at that level, 0 on ``border`` pixels at both ends of each of its
+        axes, never reduced to fit the block (OP-13 removed): 0 everywhere when the border
+        leaves no pixel. The crop of a map is the outer product of those of its blocks; the
+        scattering loop multiplies a map by them block by block. NumPy only: called when a plan
+        is built."""
         return self._data._crop_weights(level, border, block=self._block(block, "block_crop"))
 
     # ------------------------------------------------------------------ pure functions
