@@ -41,7 +41,7 @@ def _all_means(plan: STPlanSingleDomain) -> list[MeanWeights]:
 
 
 def _crop(shape: tuple[int, ...], border: int) -> NDArray[np.float64]:
-    """The rectangle of maths.md M-BORDER2 as weights, never reduced: empty when the width
+    """The rectangle of maths.md M-CROP as weights, never reduced: empty when the width
     leaves no pixel."""
     if min(shape) <= 2 * border:
         return np.zeros(shape)
@@ -128,10 +128,10 @@ def test_border_width_fully_flexible() -> None:
         border_width_cartesian((0, 1, 2), 2, 5, pbc=False)
 
 
-@pytest.mark.maths("M-BORDER2")
+@pytest.mark.maths("M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_mean_borders_are_the_larger_of_the_operands(ndim: int) -> None:
-    """The width of a mean is the larger of the widths of its maps (M-BORDER2, "A mean"), with
+    """The width of a mean is the larger of the widths of its maps (M-CROP, "A mean"), with
     the values of the entry for the kernels of 1.0.0: 2 px for W_j x; for ψ ⋆ U_j2 at the level
     of j3, in 2D (L = 4) 3 px when j3 - j2 ≤ 1 and 2 px otherwise, in 1D (L = 1) 3 px when
     j3 = j2 and 2 px otherwise."""
@@ -168,10 +168,10 @@ def test_weights_without_mask_are_the_crop(ndim: int) -> None:
     assert open_.first_layer[0].denominator == 60**ndim
 
 
-@pytest.mark.maths("M-BORDER2", "M-MEAN")
+@pytest.mark.maths("M-CROP", "M-MEAN")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_a_crop_too_large_leaves_the_mean_empty_with_one_warning(ndim: int) -> None:
-    """M-BORDER2: at N = 32, J = 4, level 3 has 4 pixels per axis, too few for the widths 2 and
+    """M-CROP: at N = 32, J = 4, level 3 has 4 pixels per axis, too few for the widths 2 and
     3 of its means. No width is reduced (OP-13 removed): every mean of j3 = 3 is empty, NaN and
     not computed, and building the plan warns once, as for a mean with no valid pixel (OP-3)."""
     data = _data(ndim, 32, pbc=False)
@@ -331,7 +331,7 @@ def _deep_mask(ndim: int) -> tuple[int, NDArray[np.bool_]]:
     """A mask for which some, not all, S3 and S4 means of an open plan with J = 4 have no valid
     pixel, and none of a periodic one: in 2D the mask of the parity case ``plan_2d``; in 1D a
     gap of 48 samples in the middle (that of ``plan_1d`` leaves every S3 a valid sample with the
-    crop of M-BORDER2): at j3 = 3 the crop and the grown mask leave some windows nothing."""
+    crop of M-CROP): at j3 = 3 the crop and the grown mask leave some windows nothing."""
     if ndim == 2:
         mask = np.zeros((64, 64), dtype=bool)
         mask[30:33, 30:34] = True

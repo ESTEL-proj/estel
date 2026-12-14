@@ -16,7 +16,7 @@ the numbers.
 target and ``load_ref`` on a second field. ESTEL computes them with one ``STOperator`` (the
 spectrum is on by default for 2D data), at the J of the configuration, with STL's
 ``standardize=False``, applied with ``norm="self"`` then ``norm="ref"`` (task T2.19). Its open
-configurations, whose scattering statistics LF57 changed on purpose (maths.md M-BORDER2), are no
+configurations, whose scattering statistics LF57 changed on purpose (maths.md M-CROP), are no
 longer compared (``tests/parity/_compare.py``, ``REMOVED``).
 
 Every array is compared with ``assert_parity`` (same shape, NaN at the same positions, the

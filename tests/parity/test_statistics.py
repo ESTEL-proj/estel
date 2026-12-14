@@ -16,7 +16,7 @@ secondary check). ``mean``, whose theoretical value may be zero, takes the stand
 data as its scale: atol = 0.1 x rtol x sqrt(max(var)), with the variance before normalisation
 (transfer document, Part II, §14.3).
 
-The configurations whose values LF57 changed on purpose (maths.md M-BORDER2), non-periodic ones,
+The configurations whose values LF57 changed on purpose (maths.md M-CROP), non-periodic ones,
 are no longer compared: their parity tests are removed (``tests/parity/_compare.py``,
 ``REMOVED``); the checks of the fixtures stay.
 """

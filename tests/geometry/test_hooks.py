@@ -219,10 +219,10 @@ def test_crop_weights_remove_border_pixels(ndim: int, level: int, border: int, p
     np.testing.assert_array_equal(weights, expected)
 
 
-@pytest.mark.maths("M-BORDER2")
+@pytest.mark.maths("M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_crop_weights_never_reduce_a_border_too_large(ndim: int) -> None:
-    """M-BORDER2: a width with 2·width ≥ min N leaves no pixel, with no warning: the reduction
+    """M-CROP: a width with 2·width ≥ min N leaves no pixel, with no warning: the reduction
     of OP-13 is removed on 1D and 2D data, and the mean is empty (OP-3)."""
     data = _geometry(ndim, 32, pbc=False)
     with warnings.catch_warnings():

@@ -140,7 +140,7 @@ def test_warnings_of_the_plan_point_at_the_line_that_builds_the_operator(
     J: int,  # noqa: N803 (maths.md notation)
 ) -> None:
     """The warning of the empty means (OP-3), left by a mask or by a crop too large for the grid
-    (M-BORDER2, never reduced), given while the plan is built, points at the user's line, not
+    (M-CROP, never reduced), given while the plan is built, points at the user's line, not
     inside ESTEL."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -408,7 +408,7 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
     M-DATA-2D, "Size"; issue #373): a shorter one is refused when the operator is built, with
     the largest J that fits and, when dropping the low-pass filter lets a larger J fit,
     ``lowpass=None``; the configurations that fit, and an open axis, are built and applied. An
-    open axis of 4 samples is refused for another reason: the crop of M-BORDER2, 2 samples at
+    open axis of 4 samples is refused for another reason: the crop of M-CROP, 2 samples at
     each end for S1 and S2, is never reduced, so that no S1 is left (M-MEAN, OP-3)."""
     field = _field((1, 1, *sizes))
 

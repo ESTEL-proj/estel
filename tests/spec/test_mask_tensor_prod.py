@@ -663,7 +663,7 @@ def _one_block_mask(shape: tuple[int, ...]) -> Bool:
 _UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
     strict=True,
     reason="OP-82 on open data: since LF57 the windows of 1D and 2D data are those of "
-    "M-BORDER2, those of a tensor product M-BORDER-TENSORPROD until LF57's pull request for "
+    "M-CROP, those of a tensor product M-BORDER-TENSORPROD until LF57's pull request for "
     "tensor products, which removes this mark",
 )
 OPEN_AND_PERIODIC = [pytest.param(False, marks=_UNTIL_LF57_TENSOR_PROD, id="False"), True]

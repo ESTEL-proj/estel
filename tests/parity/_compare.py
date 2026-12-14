@@ -46,7 +46,7 @@ REMOVED: dict[str, frozenset[str]] = {
 values on purpose, so that STL no longer gives them. A pull request that changes values removes
 the STL parity tests it breaks (``docs/register/decisions.md``, row "Versions" of 20 November
 2026; ``docs/agents/value_changes.md``, §4), and names them. LF57, the border crop of
-non-periodic 1D and 2D data (maths.md M-BORDER2): every configuration above."""
+non-periodic 1D and 2D data (maths.md M-CROP): every configuration above."""
 
 
 def kept(case: str, config: str) -> bool:

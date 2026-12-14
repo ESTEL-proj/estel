@@ -5,7 +5,7 @@ Internal: ESTEL computes scattering statistics, and STL's ``data.get_wavelet_op(
 public counterpart (transfer document, Part IV, §22, "Wavelet operator, internal"). ``STOperator``,
 its plan and its loop go through this module for everything that depends on the wavelets and on the
 geometry: level by level, the convolution by the wavelets, the downsampling, the level of each
-scale and the shape of each level, the border rules (maths.md M-BORDER2; M-BORDER for the
+scale and the shape of each level, the border rules (maths.md M-CROP; M-BORDER for the
 blocks of a tensor product), the mask rules (M-MASK,
 M-DOWN-MASK), and the defaults of J and L (M-DEF, M-DEF-1D). They see scales, levels, maps and
 weights only.
@@ -139,14 +139,14 @@ def border_width_cartesian(history: History, level: int, kernel_size: int, pbc: 
 
 
 CROP_EPSILON_CARTESIAN = 0.05
-"""ε of maths.md M-BORDER2: a pixel leaves the window of a map where the padding carries more
+"""ε of maths.md M-CROP: a pixel leaves the window of a map where the padding carries more
 than this share of its value. A constant of ESTEL, not an option."""
 
 
 def _fraction_step_cartesian(
     f: NDArray[np.float64], moduli: NDArray[np.float64], before: int, after: int, stride: int
 ) -> NDArray[np.float64]:
-    """One operation of maths.md M-BORDER2 on the padded fractions ``f``, ``(lead, *spatial)``,
+    """One operation of maths.md M-CROP on the padded fractions ``f``, ``(lead, *spatial)``,
     of a non-periodic map: the correlation of that operation with the moduli of its taps,
     ``moduli``, over their sum, on ``f`` padded by ``before`` and ``after`` samples of 1 on each
     spatial axis, keeping one sample in ``stride``. A wavelet (M-CONV): ⌊K/2⌋ on each side,
@@ -168,7 +168,7 @@ def _fraction_step_cartesian(
 
 
 def _rectangle_width_cartesian(fraction: NDArray[np.float64]) -> int:
-    """β of maths.md M-BORDER2 ("The crop"): the smallest width such that the fraction is at most
+    """β of maths.md M-CROP ("The crop"): the smallest width such that the fraction is at most
     ε on the level without β samples at both ends of each axis. A sample n with f > ε needs
     β > its distance to the nearest end of any axis, min over i of min(n_i, N_i - 1 - n_i), so β
     is the largest of these distances plus 1, 0 when no sample exceeds ε. When every sample
@@ -191,7 +191,7 @@ def crop_widths_cartesian(
     scale_levels: tuple[int, ...],
     levels: tuple[int, ...],
 ) -> Mapping[tuple[History, int], int]:
-    """The widths β of maths.md M-BORDER2 of the maps of non-periodic 1D or 2D data of
+    """The widths β of maths.md M-CROP of the maps of non-periodic 1D or 2D data of
     full-resolution shape ``spatial``: for each history ``(j,)`` and ``(j2, j3)``, j2 ≤ j3, at
     each level from that of its last scale to the last of ``levels``, the width of the window of
     the map.
@@ -202,7 +202,7 @@ def crop_widths_cartesian(
     M-WAV-1D); the modulus leaves f unchanged. f is computed for every orientation index, l for
     one filtering and (l2, l3) for two, and the largest is kept, sample by sample: one fraction
     per map, and one width per map from :func:`_rectangle_width_cartesian`. The low-pass filter
-    and the mask are not counted (M-BORDER2). NumPy float64, once per configuration: the
+    and the mask are not counted (M-CROP). NumPy float64, once per configuration: the
     fractions of a first filtering are shared by every second filtering of it.
     """
     ndim = len(spatial)
@@ -287,7 +287,7 @@ class MeanWeights:
     level: int
     """The resolution level of the mean."""
     border: int
-    """The width β of the window, in pixels at ``level`` (M-BORDER2; 0 on HEALPix): the larger
+    """The width β of the window, in pixels at ``level`` (M-CROP; 0 on HEALPix): the larger
     of the widths of the operands, never reduced to fit the grid."""
     weights: RealMap
     """1 on the pixels that enter the mean, 0 on the border crop and on invalid pixels; a
@@ -454,7 +454,7 @@ class WaveletPlanSingleDomain(WaveletPlan):
     @abstractmethod
     def crop_width(self, history: History, level: int) -> int:
         """The width β of the window of a map of single-domain data, in pixels at ``level``,
-        convolved at the scales ``history`` (M-BORDER2 on 1D and 2D data, 0 on HEALPix)."""
+        convolved at the scales ``history`` (M-CROP on 1D and 2D data, 0 on HEALPix)."""
 
     def invalid(self, history: History, level: int) -> BoolMap | None:
         """The invalid pixels at ``level`` of data convolved at the scales ``history``
@@ -551,7 +551,7 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         return border_width_cartesian(history, level, self.kernel_size, self.pbc)
 
     def crop_width(self, history: History, level: int) -> int:
-        """The width β of maths.md M-BORDER2, in pixels at ``level``, of the map convolved at the
+        """The width β of maths.md M-CROP, in pixels at ``level``, of the map convolved at the
         scales ``history``: 0 for the field and with ``pbc``, otherwise from the padded
         fraction of the map (:func:`crop_widths_cartesian`)."""
         if self.pbc or not history:
@@ -564,7 +564,7 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"crop_width(history={history!r}, level={level!r}): a history is (j,) or "
                 f"(j2, j3) with 0 ≤ j2 ≤ j3 < J = {self.J}, at the level of its last scale or "
-                f"below, down to level {self.wavelet_levels[-1]} (maths.md M-BORDER2)."
+                f"below, down to level {self.wavelet_levels[-1]} (maths.md M-CROP)."
             )
         return widths[(history, level)]
 
@@ -1075,10 +1075,10 @@ class WaveletOperatorSingleDomain(WaveletOperator):
     ) -> dict[_K, MeanWeights | None]:
         """The weights of the means ``means``: for each key, the histories of the operands of
         a (co)variance (the scales of their convolutions) and the level it is taken at
-        (M-MEAN, M-BORDER2, M-MASK).
+        (M-MEAN, M-CROP, M-MASK).
 
         The window of a mean is that of its map, or, for a pair, the intersection of the two
-        windows, the larger of their widths (M-BORDER2, "A mean";
+        windows, the larger of their widths (M-CROP, "A mean";
         :meth:`WaveletPlanSingleDomain.crop_width`); the geometry turns the width into crop
         weights (``Data._crop_weights``), never reduced
         to fit the grid (the reduction of OP-13 is removed). Its invalid pixels are the union of

@@ -34,7 +34,7 @@ Every test runs in the fast tier: the oracle takes at most about 0.1 s of CPU on
 of these fixtures, the 64 x 64 ones included.
 
 The configurations whose values LF57 changed on purpose, the oracle's crop of non-periodic means
-being M-BORDER2 since then, are no longer compared with STL (``tests/parity/_compare.py``,
+being M-CROP since then, are no longer compared with STL (``tests/parity/_compare.py``,
 ``REMOVED``).
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the

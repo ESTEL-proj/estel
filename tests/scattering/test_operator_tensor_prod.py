@@ -56,7 +56,7 @@ def _space_time(shape: tuple[int, ...] = (1, 1, 8, 8, 8), seed: int = 0) -> Data
 _UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
     strict=True,
     reason="OP-82 on open data: since LF57 the means of 1D and 2D data take the crop of "
-    "M-BORDER2, the blocks of a tensor product that of M-BORDER-TENSORPROD until LF57's pull "
+    "M-CROP, the blocks of a tensor product that of M-BORDER-TENSORPROD until LF57's pull "
     "request for tensor products, which removes this mark",
 )
 

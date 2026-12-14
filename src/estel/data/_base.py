@@ -403,11 +403,11 @@ class Data:
         )
 
     def _crop_weights(self, level: int, border: int) -> NDArray[np.float64]:
-        """The border crop of maths.md M-BORDER2 at resolution ``level``, as weights.
+        """The border crop of maths.md M-CROP at resolution ``level``, as weights.
 
         A NumPy float64 array of the spatial shape at ``level``: 1 where a pixel enters the
         means, 0 where the crop removes it, ``border`` pixels on each side of every spatial
-        axis. The wavelet operator computes ``border`` from the kernels (M-BORDER2) and
+        axis. The wavelet operator computes ``border`` from the kernels (M-CROP) and
         multiplies these weights by the valid pixels of the mask, once, when an operator is
         built (reference, §3.1.1). Each geometry implements it (Cartesian: the rectangle, never
         reduced, so that it may be empty; HEALPix: no crop).

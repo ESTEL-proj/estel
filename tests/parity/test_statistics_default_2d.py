@@ -28,7 +28,7 @@ one S3 of its angular reduction just outside the float32 tolerance. The tests pa
 themselves, which ``tests/conftest.py`` then leaves as it is, as
 ``tests/parity/test_operator_healpix.py`` does for its float64 masks.
 
-``seeded``, open, whose values LF57 changed on purpose (maths.md M-BORDER2), is no longer
+``seeded``, open, whose values LF57 changed on purpose (maths.md M-CROP), is no longer
 compared: its parity tests are removed (``tests/parity/_compare.py``, ``REMOVED``).
 
 The configurations are named here rather than read from the manifest at collection, so that

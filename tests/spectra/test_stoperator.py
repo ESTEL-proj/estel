@@ -180,7 +180,7 @@ def _frame() -> NDArray[np.bool_]:
         ),
         # nan_mask has no border: the spectrum accepts the same data and bins. The plan builds
         # the spectrum before the means, so the refusal that follows, that of the scattering
-        # statistics, shows it: their crop (M-BORDER2), never reduced, and the mask leave no S1
+        # statistics, shows it: their crop (M-CROP), never reduced, and the mask leave no S1
         # (M-MEAN, OP-3).
         pytest.param(
             lambda: Data2D(_field((1, 1, 8, 8)), mask=_pixel(), pbc=False),

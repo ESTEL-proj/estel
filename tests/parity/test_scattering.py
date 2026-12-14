@@ -25,7 +25,7 @@ The operator runs in the run's dtype: float64 is the parity check of transfer do
 deviation of the data as its scale instead: atol = 0.1 x rtol x sqrt(max(var)) (transfer document,
 Part II, §14.3).
 
-The open configurations, whose values LF57 changed on purpose (maths.md M-BORDER2), are no longer
+The open configurations, whose values LF57 changed on purpose (maths.md M-CROP), are no longer
 compared: their parity tests are removed (``tests/parity/_compare.py``, ``REMOVED``); the other
 configurations and every check of the fixtures stay.
 """

@@ -24,7 +24,7 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   the masks and reweighting maps of the data and of each downsampling step (M-DOWN-MASK, M-MASK),
   and the rules of borders and masks. Everything that depends on the wavelets and on the geometry
   comes from it: this module holds no geometry formula.
-* **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-BORDER2): 1 on
+* **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-CROP): 1 on
   the pixels that enter the mean, 0 elsewhere, and their sum; and the means that have no
   valid pixel, whose coefficients are NaN (OP-3).
 
@@ -59,7 +59,7 @@ the scales of the convolutions applied, which in ESTEL is plan data rather than 
 
 The plan lists these means, and the wavelet operator gives their weights
 (``WaveletOperatorSingleDomain.mean_weights``). The window of a mean is the rectangle of its
-map, or for a pair the intersection of the two, the larger of their widths (M-BORDER2, since
+map, or for a pair the intersection of the two, the larger of their widths (M-CROP, since
 LF57: the widths come from the padded fraction of each map, computed from the kernels); the
 geometry turns it into weights, never reduced to fit the grid, so that a mean whose crop leaves
 no pixel is empty (OP-3; the reduction of OP-13 is removed). The invalid pixels of a mean are
@@ -196,7 +196,7 @@ class SecondLayerWindowsSingleDomain:
     Gram form (maths_step2.md M-GRAM; reference, §10.5.3); they are computed at the level of j3.
 
     The window of a map is the weights of a mean of that map alone: the crop of its own width
-    (M-BORDER2) times its own valid pixels (M-MASK). The window of a pair of maps is the
+    (M-CROP) times its own valid pixels (M-MASK). The window of a pair of maps is the
     intersection of their windows, the larger of their widths and the union of their masks,
     which is the weights of their mean in the plan (``s3``, ``s4``).
     """
@@ -638,7 +638,7 @@ def build_plan_with_tables_single_domain(
     values of ``data.array`` are not read. Raises a ``ValueError`` when the sizes are not
     divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8), and when a whole family of statistics has
     no mean with a valid pixel (M-MEAN, OP-3). Warns once when some means have no valid pixel,
-    listing them (their coefficients are NaN, OP-3): the missing values, or a crop of M-BORDER2
+    listing them (their coefficients are NaN, OP-3): the missing values, or a crop of M-CROP
     that leaves no pixel, never reduced to fit the grid. ``stacklevel`` places the warning, as
     for ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller.
 

@@ -1,12 +1,12 @@
 """Consistency of the estimators (reference, §5.1; task T2.16, issue #98, second start; LF57, issue
-#158; maths.md M-BORDER2, M-MASK, M-DOWN-MASK, M-MEAN, OP-13, OP-61).
+#158; maths.md M-CROP, M-MASK, M-DOWN-MASK, M-MEAN, OP-13, OP-61).
 
 The statistics of one stationary process, estimated in three ways on the same periodic fields,
 must agree within their statistical error:
 
 - **periodic**: the whole field, ``pbc=True``, no mask: the reference;
 - **non-periodic**: the same field read with ``pbc=False``, no mask: the same pixels, the
-  borders cropped (M-BORDER2 since LF57);
+  borders cropped (M-CROP since LF57);
 - **masked**: the same field with holes, ``pbc=True``: a fixed, seeded mask of five square holes
   of different sizes, 10.1 % of the pixels (M-MASK, M-DOWN-MASK).
 
@@ -27,11 +27,11 @@ and equal the periodic ones.
 **The rule of the compared coefficients**, revisited by LF57 (issue #158, finding 5 of the
 study): a coefficient of the non-periodic estimate is compared when its mean keeps a pixel; one
 of the masked estimate when its mean keeps at least a quarter of the pixels of its level. The
-pixels are those left by the border crop (M-BORDER2) and by the masks (M-MASK), counted by the
+pixels are those left by the border crop (M-CROP) and by the masks (M-MASK), counted by the
 plan, over the (N / 2^j)² pixels of the level of the mean; the means with no pixel (OP-3) are
 left out. Until LF57 both estimates took the quarter, which kept the means whose border OP-13
 had reduced out of the comparison but at N = 64, where they made the positive control. The crop
-of M-BORDER2 bounds the share of the padding in every pixel it keeps, so that a non-periodic
+of M-CROP bounds the share of the padding in every pixel it keeps, so that a non-periodic
 mean over a few pixels is unbiased: those of 2 x 2 pixels at N = 64 are compared and pass. The
 masks are not LF57's, and the masked estimate keeps its rule.
 
@@ -55,7 +55,7 @@ that risk: at 6.1 one comparison is beyond the threshold with probability 2.0e-5
 and 9.2e-7 with 32, so 0.28 and 0.013 false alarms expected on the 13 828 comparisons of these
 two sizes, against 9.9e-4 with 64. Measured on seeds 0 to 5 at these two sizes, with the crop of
 1.0.0, the largest |z| was 7.01 with 16 draws (three runs of 12 beyond 6.1), 4.96 with 32 and
-5.06 with 64. The seed, 0, was fixed before its result was seen; with the crop of M-BORDER2,
+5.06 with 64. The seed, 0, was fixed before its result was seen; with the crop of M-CROP,
 seeds 1 to 5 pass as well, with largest |z| 3.95, 4.33, 4.35, 4.05 and 3.71 over the three
 sizes.
 
@@ -65,7 +65,7 @@ it, was reduced to 1 pixel (OP-13); the non-periodic S2 was 18.8 to 24.7 % below
 according to the orientation (z from -7.5 to -11.5), S1 10.2 to 13.7 % below (z from -7.4 to
 -12.1), and 446 of the 2 064 real numbers of S3 and S4 at that scale were beyond 6.1, as in
 STL (``master``, parity container, to 5e-16 of the largest coefficient). With the crop of
-M-BORDER2 every pixel of that level takes at least 27.5 % of its value from the padding (issue
+M-CROP every pixel of that level takes at least 27.5 % of its value from the padding (issue
 #158): these means keep no pixel, and are empty, NaN, not computed (OP-3). The test asserts it,
 and that every compared coefficient of N = 64, those of scale 3 over 2 x 2 pixels included, is
 within the threshold: the gap is gone.
@@ -102,7 +102,7 @@ non-periodic S1 to S4 of scale 4 are empty; at N = 128 and N = 256 every mean ke
 With the crop of 1.0.0, STL gave the same statistics as ESTEL on the nine configurations of this
 test (the three estimates at the three sizes, on these fields), to 2.5e-15 of the largest
 coefficient of each family, with NaN at the same positions; since LF57 the non-periodic estimate
-is ESTEL's own (M-BORDER2), and the periodic and masked ones are still STL's.
+is ESTEL's own (M-CROP), and the periodic and masked ones are still STL's.
 
 **What "no gap" means.** The smallest relative gap of S2 that reaches 6.1 standard errors with
 64 draws (the largest over seeds 0 to 5, measured with the crop of 1.0.0), from j = 0 to the
@@ -166,12 +166,12 @@ SCALE_AXIS = {"S1": 0, "S2": 0, "S3": 1, "S4": 2}
 grid without the draws."""
 OP_61_SCALE = J - 1
 """OP-61: at N = 64 the level of scale 4 has 4 x 4 pixels. With the crop of 1.0.0 its border was
-reduced to 1 pixel (OP-13) and biased its means; with that of M-BORDER2 it keeps no pixel, and
+reduced to 1 pixel (OP-13) and biased its means; with that of M-CROP it keeps no pixel, and
 its means are empty (OP-3)."""
 
 pytestmark = [
     pytest.mark.slow,
-    pytest.mark.maths("M-BORDER2", "M-MASK", "M-DOWN-MASK", "M-MEAN"),
+    pytest.mark.maths("M-CROP", "M-MASK", "M-DOWN-MASK", "M-MEAN"),
 ]
 
 
@@ -217,7 +217,7 @@ def _holes(n: int) -> NDArray[np.bool_]:
 
 def _estimate(fields: NDArray[np.float64], mask: NDArray[np.bool_] | None, pbc: bool) -> Estimate:
     """The raw statistics of ``fields``, ``(K, N, N)``, and the fraction of the pixels each mean
-    keeps, read in the plan (M-BORDER2, M-MASK)."""
+    keeps, read in the plan (M-CROP, M-MASK)."""
     n = fields.shape[-1]
     data = Data2D(fields[:, None], mask=mask, pbc=pbc)
     with warnings.catch_warnings():
@@ -350,7 +350,7 @@ def test_the_estimates_agree_within_their_statistical_error(n: int, draws: int) 
 
 
 def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:
-    """OP-61, closed by LF57 (M-BORDER2): at N = 64 the non-periodic means of scale 4, which the
+    """OP-61, closed by LF57 (M-CROP): at N = 64 the non-periodic means of scale 4, which the
     crop of 1.0.0 biased by 10 to 25 %, keep no pixel: they are empty, NaN in every draw, and
     compared nowhere. Every other mean that keeps a pixel is compared, the means of 2 x 2 pixels
     at scale 3 included, and every compared coefficient, of both estimates, is within ``Z_MAX``:

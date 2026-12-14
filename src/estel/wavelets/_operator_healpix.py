@@ -98,7 +98,7 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
         return 0
 
     def crop_width(self, history: History, level: int) -> int:
-        """No border on HEALPix (M-MASK-HEALPIX, OP-50; M-BORDER2, "Where")."""
+        """No border on HEALPix (M-MASK-HEALPIX, OP-50; M-CROP, "Where")."""
         return 0
 
     def level_cell_ids(self, level: int) -> NDArray[np.int64] | None:

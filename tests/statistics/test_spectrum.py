@@ -11,7 +11,7 @@ spectrum (``build_plan_single_domain(..., compute_PS=True)``, the private path u
 them back through ``STStatistics``: the positions, the normalisation, its references and the flat
 vectors are compared with the fixture, in float64, with the tolerances of transfer document, Part
 II, §14.3. The normalisation of the open configurations, whose scattering statistics LF57 changed
-on purpose (maths.md M-BORDER2), is no longer compared with STL (``tests/parity/_compare.py``,
+on purpose (maths.md M-CROP), is no longer compared with STL (``tests/parity/_compare.py``,
 ``REMOVED``).
 """
 

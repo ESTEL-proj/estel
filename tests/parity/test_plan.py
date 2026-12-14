@@ -38,7 +38,7 @@ def _parameters(case: str) -> dict[str, Any]:
 
 def _configs(only_kept: bool = False) -> list[tuple[str, str]]:
     """The configurations of every case; with ``only_kept``, without those whose denominators
-    changed on purpose (``kept``: the crop of M-BORDER2 on non-periodic data)."""
+    changed on purpose (``kept``: the crop of M-CROP on non-periodic data)."""
     return [
         (case, name)
         for case in sorted(CASES)
@@ -91,7 +91,7 @@ def _build(data: Data, J: int, L: int) -> STPlanSingleDomain:  # noqa: N803
 def test_borders_equal_stl(case: str, name: str) -> None:
     """M-BORDER: the border of each mean, before the reduction of OP-13, is STL's. The rule
     serves the blocks of tensor products (M-BORDER-TENSORPROD) until LF57 reaches them; the means
-    of 1D and 2D data take M-BORDER2."""
+    of 1D and 2D data take M-CROP."""
     fixture = load_fixture(case)
     data, n_scales = _data(case, name, fixture)
     kernel_size = _parameters(case)["K"]

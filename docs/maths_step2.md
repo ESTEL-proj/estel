@@ -29,7 +29,7 @@
 - [6.10 Requirements on the filters — M-FB](#610-requirements-on-the-filters--m-fb)
 - [6.11 Strided second layer — M-STRIDE](#611-strided-second-layer--m-stride)
 - 6.12: M-MASK-TENSORPROD, moved to `docs/maths.md`, §3.11, on 11 December 2026
-- 6.13: M-BORDER2, moved to `docs/maths.md`, §1.12, on 11 December 2026
+- 6.13: M-CROP, moved to `docs/maths.md`, §1.12, on 14 December 2026
 
 ---
 

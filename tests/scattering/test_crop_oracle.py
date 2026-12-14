@@ -1,4 +1,4 @@
-"""The crop of every mean of 1D and 2D data, ESTEL against the oracle (maths.md M-BORDER2, with
+"""The crop of every mean of 1D and 2D data, ESTEL against the oracle (maths.md M-CROP, with
 M-MASK and M-MEAN; LF57, "Done when").
 
 The plan's weights of each mean are compared, exactly, with the window of the oracle:
@@ -26,7 +26,7 @@ from estel._spec import cartesian
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
 from estel.wavelets._operator import MeanWeights
 
-pytestmark = pytest.mark.maths("M-BORDER2", "M-MASK", "M-MEAN")
+pytestmark = pytest.mark.maths("M-CROP", "M-MASK", "M-MEAN")
 Mask = NDArray[np.bool_] | None
 
 
@@ -158,7 +158,7 @@ def test_the_window_of_every_mean_is_the_oracles(
 
 def test_every_coefficient_of_1_0_0_keeps_a_value_at_128() -> None:
     """LF57, "Done when": at 128 x 128 with J = 5, non-periodic, every mean of 1.0.0 keeps a
-    pixel (M-BORDER2 with ε = 0.05: 3 pixels at most on the 8 x 8 level of scale 4)."""
+    pixel (M-CROP with ε = 0.05: 3 pixels at most on the 8 x 8 level of scale 4)."""
     plan = _plan(Data2D(np.zeros((128, 128)), pbc=False), 5, 4)
     assert (plan.empty_scales, plan.empty_s3_pairs, plan.empty_s4_triples) == ((), (), ())
     assert max(w.border for w in plan.s4.values()) == 3

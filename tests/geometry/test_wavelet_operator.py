@@ -141,9 +141,9 @@ def test_downsample_is_the_hook_step_with_the_maps_of_its_level(
     _equal(backend, u2, expected)
 
 
-@pytest.mark.maths("M-BORDER2", "M-MASK", "M-MEAN")
+@pytest.mark.maths("M-CROP", "M-MASK", "M-MEAN")
 def test_mean_weights_are_the_crop_times_the_union_of_the_masks() -> None:
-    """The weights of a covariance: the crop of the larger width of its operands (M-BORDER2),
+    """The weights of a covariance: the crop of the larger width of its operands (M-CROP),
     0 on the union of their masks (M-MASK); ``None`` when no pixel is left (OP-3), with no
     warning here: a width too large for the grid is never reduced (OP-13 removed)."""
     mask = np.zeros((32, 32), dtype=bool)

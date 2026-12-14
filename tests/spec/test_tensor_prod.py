@@ -150,7 +150,7 @@ def test_normalised_statistics_equal_the_fixture() -> None:
 _UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
     strict=True,
     reason="OP-82 on open data: since LF57 the oracle of 1D and 2D data takes the crop of "
-    "M-BORDER2, that of tensor products M-BORDER-TENSORPROD until LF57's pull request for tensor "
+    "M-CROP, that of tensor products M-BORDER-TENSORPROD until LF57's pull request for tensor "
     "products, which removes this mark",
 )
 

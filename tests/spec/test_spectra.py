@@ -16,7 +16,7 @@ float64 (decision of the maintainer on #149); the borders that depend on it are 
 STL's in ``spectrum_2d``.
 
 Every test runs in the fast tier. The open configurations of ``statistics_ps_2d``, whose scattering
-statistics LF57 changed on purpose (M-BORDER2), are no longer compared with STL
+statistics LF57 changed on purpose (M-CROP), are no longer compared with STL
 (``tests/parity/_compare.py``, ``REMOVED``).
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
