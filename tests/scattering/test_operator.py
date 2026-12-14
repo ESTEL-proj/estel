@@ -130,17 +130,18 @@ def _open_masked_2d() -> Data2D:
     ("message", "data", "J"),
     [
         ("have no pixel left", _open_masked_2d, 3),
-        ("too small for a border crop", lambda: Data1D(_field((16,)), pbc=False), 4),
+        ("have no pixel left", lambda: Data1D(_field((16,)), pbc=False), 4),
     ],
-    ids=["OP-3", "OP-13"],
+    ids=["OP-3-mask", "OP-3-crop"],
 )
 def test_warnings_of_the_plan_point_at_the_line_that_builds_the_operator(
     message: str,
     data: Callable[[], Data],
     J: int,  # noqa: N803 (maths.md notation)
 ) -> None:
-    """The warnings of the empty means (OP-3) and of a border too large for the grid (OP-13),
-    given while the plan is built, point at the user's line, not inside ESTEL."""
+    """The warning of the empty means (OP-3), left by a mask or by a crop too large for the grid
+    (M-CROP, never reduced), given while the plan is built, points at the user's line, not
+    inside ESTEL."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         STOperator(data(), J, compute_PS=False)
@@ -381,7 +382,9 @@ _SHORT = r"with pbc(\[\d\])?=True needs every axis of .* to hold at least {} sam
     [
         ("1D", (4,), 2, None, True, None),
         ("1D", (4,), 3, None, True, _SHORT.format(8) + r".*Use J ≤ 2, or larger data"),
-        ("1D", (4,), 3, None, False, None),
+        ("1D", (4,), 3, None, False, r"no S1 and S2 coefficient can be computed.*OP-3"),
+        ("1D", (8,), 4, None, True, _SHORT.format(16) + r".*Use J ≤ 3, or larger data"),
+        ("1D", (8,), 4, None, False, None),
         ("2D", (8, 8), 3, None, True, None),
         ("2D", (8, 8), 4, None, True, _SHORT.format(16) + r".*Use J ≤ 3, or larger data"),
         ("1D+2D", (4, 32, 32), [2, 3], None, True, None),
@@ -405,8 +408,10 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
     """A periodic axis needs 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
     M-DATA-2D, "Size"; issue #373): a shorter one is refused when the operator is built, with
     the largest J that fits and, when dropping the low-pass filter lets a larger J fit,
-    ``lowpass=None``; the configurations that fit, and an open axis of the same size, are built
-    and applied."""
+    ``lowpass=None``; the configurations that fit, and an open axis shorter than 2^J (8 samples
+    at J = 4, its coarsest means empty, OP-3), are built and applied. An open axis of 4 samples
+    at J = 3 is refused for another reason: the crop of M-CROP, 2 samples at each end for S1 and
+    S2, is never reduced, so that no S1 is left (M-MEAN, OP-3)."""
     field = _field((1, 1, *sizes))
 
     def build() -> tuple[Any, Any]:

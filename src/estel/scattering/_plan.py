@@ -24,7 +24,7 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   the masks and reweighting maps of the data and of each downsampling step (M-DOWN-MASK, M-MASK),
   and the rules of borders and masks. Everything that depends on the wavelets and on the geometry
   comes from it: this module holds no geometry formula.
-* **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-BORDER): 1 on
+* **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-CROP): 1 on
   the pixels that enter the mean, 0 elsewhere, and their sum; and the means that have no
   valid pixel, whose coefficients are NaN (OP-3).
 
@@ -58,9 +58,11 @@ the scales of the convolutions applied, which in ESTEL is plan data rather than 
 * S4 at ``(j1, j2, j3)``: ``(j1, j3)`` and ``(j2, j3)``, at the level of scale ``j3``.
 
 The plan lists these means, and the wavelet operator gives their weights
-(``WaveletOperatorSingleDomain.mean_weights``). The border of a mean is the larger of its operands'
-borders (M-BORDER, "fully flexible"); the geometry turns it into weights, reducing a border too
-large for the grid as STL does, with one warning per plan (OP-13). The invalid pixels of a mean are
+(``WaveletOperatorSingleDomain.mean_weights``). The window of a mean is the rectangle of its
+map, or for a pair the intersection of the two, the larger of their widths (M-CROP, since
+LF57: the widths come from the padded fraction of each map, computed from the kernels); the
+geometry turns it into weights, never reduced to fit the grid, so that a mean whose crop leaves
+no pixel is empty (OP-3; the reduction of OP-13 is removed). The invalid pixels of a mean are
 the union of its operands' masks (M-MASK, "Covariances"). STL takes the mask of the operand
 with more convolutions instead, assuming that it contains the other one; where it does not
 (masked 1D data), STL's S3 is NaN, and the union gives a value (OP-35). Without missing values
@@ -193,9 +195,9 @@ class SecondLayerWindowsSingleDomain:
     """The second-layer maps of one scale j3 of the second convolution and their windows, for the
     Gram form (maths_step2.md M-GRAM; reference, §10.5.3); they are computed at the level of j3.
 
-    The window of a map is the weights of a mean of that map alone: the crop of its own border
-    (M-BORDER) times its own valid pixels (M-MASK). The window of a pair of maps is the
-    intersection of their windows, the larger of their borders and the union of their masks,
+    The window of a map is the weights of a mean of that map alone: the crop of its own width
+    (M-CROP) times its own valid pixels (M-MASK). The window of a pair of maps is the
+    intersection of their windows, the larger of their widths and the union of their masks,
     which is the weights of their mean in the plan (``s3``, ``s4``).
     """
 
@@ -636,9 +638,9 @@ def build_plan_with_tables_single_domain(
     values of ``data.array`` are not read. Raises a ``ValueError`` when the sizes are not
     divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8), and when a whole family of statistics has
     no mean with a valid pixel (M-MEAN, OP-3). Warns once when some means have no valid pixel,
-    listing them (their coefficients are NaN, OP-3), and once when a border is too large for the
-    grid and is reduced (M-BORDER, OP-13). ``stacklevel`` places these warnings, as for
-    ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller.
+    listing them (their coefficients are NaN, OP-3): the missing values, or a crop of M-CROP
+    that leaves no pixel, never reduced to fit the grid. ``stacklevel`` places the warning, as
+    for ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller.
 
     With ``compute_PS``, the statistics also hold the 2D power spectrum (``None``: on 2D data
     only, the default of ``STOperator``), with ``n_bins`` bins,
@@ -682,9 +684,7 @@ def build_plan_with_tables_single_domain(
             for j1, j2, j3 in s4_triples
         },
     }
-    candidates = WaveletOperatorSingleDomain.from_parts(data, wavelets).mean_weights(
-        means, stacklevel=stacklevel + 1
-    )
+    candidates = WaveletOperatorSingleDomain.from_parts(data, wavelets).mean_weights(means)
     weights = {key: w for key, w in candidates.items() if w is not None}
     _check_empty_means(
         tuple(means), frozenset(key for key in means if key not in weights), stacklevel + 1
@@ -1033,7 +1033,8 @@ def build_statistics_plan_tensor_prod(
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     pairs = channel_pairs(matrix)
     # The crops of the blocks warn for each border too large for a block (OP-13): the plan
-    # gives the first of these warnings, once, as the single-domain plan does (mean_weights).
+    # gives the first of these warnings, once. Single-domain data have no such warning since
+    # LF57 (M-CROP: a crop is never reduced); tensor products keep it until LF57 reaches them.
     # The crops come from the data's hook, through the wavelet operator bound to them.
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

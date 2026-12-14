@@ -266,21 +266,29 @@ class DataCartesian(Data):
         return out if reweight is None else out * reweight
 
     def _crop_weights(self, level: int, border: int) -> NDArray[np.float64]:
-        """Cartesian ``_crop_weights``: :meth:`_crop_weights_along` on the spatial shape."""
+        """Cartesian ``_crop_weights``: :meth:`_crop_weights_along` on the spatial shape, the
+        rectangle of maths.md M-CROP, never reduced: a width that leaves no pixel gives
+        weights of 0 everywhere, an empty window (OP-3)."""
         return type(self)._crop_weights_along(
-            self.shape[2:], level, border, owner=f"{type(self).__name__}._crop_weights"
+            self.shape[2:],
+            level,
+            border,
+            owner=f"{type(self).__name__}._crop_weights",
+            reduce=False,
         )
 
     @classmethod
     def _crop_weights_along(
-        cls, shape: tuple[int, ...], level: int, border: int, *, owner: str
+        cls, shape: tuple[int, ...], level: int, border: int, *, owner: str, reduce: bool = True
     ) -> NDArray[np.float64]:
         """0 on ``border`` pixels at both ends of every axis of the grid of full-resolution
-        ``shape`` taken at ``level``, 1 elsewhere (maths.md M-BORDER; M-BORDER-TENSORPROD for one
-        block of a tensor product; STL ``_crop``).
+        ``shape`` taken at ``level``, 1 elsewhere (maths.md M-CROP on 1D and 2D data;
+        M-BORDER-TENSORPROD for one block of a tensor product; STL ``_crop``).
 
-        As in STL, a border that leaves no pixel on the shortest axis (2·border ≥ its length) is
-        reduced to ⌊(min N - 1)/2⌋, with a warning (OP-13). A border of 0 is never reduced.
+        With ``reduce``, as in STL and M-BORDER-TENSORPROD, a border that leaves no pixel on the
+        shortest axis (2·border ≥ its length) is reduced to ⌊(min N - 1)/2⌋, with a warning
+        (OP-13); a border of 0 is never reduced. Without it (M-CROP), such a border leaves
+        no pixel: the weights are 0 everywhere.
         """
         if isinstance(level, bool) or not isinstance(level, Integral) or level < 0:
             raise ValueError(f"{owner}: level={level!r}; pass a level ≥ 0.")
@@ -298,6 +306,8 @@ class DataCartesian(Data):
             )
         grid = tuple(n // 2 ** int(level) for n in full)
         width = int(border)
+        if not reduce and min(grid) <= 2 * width:
+            return np.zeros(grid, dtype=np.float64)
         if width and min(grid) <= 2 * width:
             reduced = (min(grid) - 1) // 2
             warnings.warn(

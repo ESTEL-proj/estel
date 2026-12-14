@@ -1,4 +1,4 @@
-"""The oracle of the border crop of step 2, M-CROP (``docs/maths_step2.md`` §6.13; register card
+"""The oracle of the border crop of step 2, M-CROP (``docs/maths.md`` §1.12; register card
 LF57, issue #158), for the blocks of tensor products: one width per block, from the history of
 that block alone; the low-pass scale of a block keeps its border of 1.0.0 (OP-81); the window of a
 mean, the larger width in each block, without the invalid samples.

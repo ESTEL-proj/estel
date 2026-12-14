@@ -147,7 +147,7 @@ class STOperator:
             n_bins=n_bins,
             Jmin=Jmin,
             spectrum_method=spectrum_method,
-            stacklevel=2,  # OP-3 and OP-13 at the line that builds the operator
+            stacklevel=2,  # OP-3 at the line that builds the operator
         )
         plan.wavelets.bank()  # validates L for the geometry (M-WAV-1D)
         self._setup(plan, data.backend, default_dtype(), default_device(), engine, None, tables)

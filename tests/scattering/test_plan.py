@@ -32,7 +32,7 @@ def _data(ndim: int, n: int, pbc: bool, mask: NDArray[np.bool_] | None = None) -
 
 def _plan(data: Data, J: int, L: int = 4) -> STPlanSingleDomain:  # noqa: N803
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13, tested on its own below
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, tested on its own below
         return build_plan_single_domain(data, J, L)
 
 
@@ -41,9 +41,10 @@ def _all_means(plan: STPlanSingleDomain) -> list[MeanWeights]:
 
 
 def _crop(shape: tuple[int, ...], border: int) -> NDArray[np.float64]:
-    """STL's ``_crop`` as weights, with its reduction of a border too large (OP-13)."""
-    if border and min(shape) <= 2 * border:
-        border = (min(shape) - 1) // 2
+    """The rectangle of maths.md M-CROP as weights, never reduced: empty when the width
+    leaves no pixel."""
+    if min(shape) <= 2 * border:
+        return np.zeros(shape)
     return np.pad(np.ones(tuple(n - 2 * border for n in shape)), border)
 
 
@@ -127,24 +128,27 @@ def test_border_width_fully_flexible() -> None:
         border_width_cartesian((0, 1, 2), 2, 5, pbc=False)
 
 
-@pytest.mark.maths("M-BORDER")
+@pytest.mark.maths("M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_mean_borders_are_the_larger_of_the_operands(ndim: int) -> None:
-    plan = _plan(_data(ndim, 64, pbc=False), 4, L=1)
+    """The width of a mean is the larger of the widths of its maps (M-CROP, "A mean"), with
+    the values of the entry for the kernels of 1.0.0: 2 px for W_j x; for ψ ⋆ U_j2 at the level
+    of j3, in 2D (L = 4) 3 px when j3 - j2 ≤ 1 and 2 px otherwise, in 1D (L = 1) 3 px when
+    j3 = j2 and 2 px otherwise."""
+    n, L = (64, 4) if ndim == 2 else (128, 1)  # noqa: N806
+    plan = _plan(_data(ndim, n, pbc=False), 4, L)
+    width = plan.wavelets.crop_width
+    reach = 1 if ndim == 2 else 0
     assert plan.moments.border == 0
-    assert all(w.border == 2 for w in plan.first_layer.values())
+    assert all(w.border == width((j,), j) == 2 for j, w in plan.first_layer.items())
     for (j2, j3), w in plan.s3.items():
-        assert w.border == max(border_width_cartesian((j2, j3), j3, 5, False), 2)
-        assert w.border == (4 if j2 == j3 else 3)
+        assert width((j2, j3), j3) == (3 if j3 - j2 <= reach else 2)
+        assert w.border == max(width((j2, j3), j3), width((j3,), j3))
     for (j1, j2, j3), w in plan.s4.items():
-        expected = max(
-            border_width_cartesian((j1, j3), j3, 5, False),
-            border_width_cartesian((j2, j3), j3, 5, False),
-        )
-        assert w.border == expected
+        assert w.border == max(width((j1, j3), j3), width((j2, j3), j3))
 
 
-@pytest.mark.maths("M-BORDER", "M-MEAN")
+@pytest.mark.maths("M-CROP", "M-MEAN")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_weights_without_mask_are_the_crop(ndim: int) -> None:
     """Without missing values, the weights are the border crop and the denominators its size;
@@ -164,20 +168,24 @@ def test_weights_without_mask_are_the_crop(ndim: int) -> None:
     assert open_.first_layer[0].denominator == 60**ndim
 
 
-@pytest.mark.maths("M-BORDER")
+@pytest.mark.maths("M-CROP", "M-MEAN")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
-def test_a_border_too_large_is_reduced_with_one_warning(ndim: int) -> None:
-    """OP-13: at N = 32, J = 4, level 3 has 4 pixels per axis, too few for the borders 2, 3
-    and 4 of S1, S3 and S4; STL reduces them to 1 and warns once per operator."""
+def test_a_crop_too_large_leaves_the_mean_empty_with_one_warning(ndim: int) -> None:
+    """M-CROP: at N = 32, J = 4, level 3 has 4 pixels per axis, too few for the widths 2 and
+    3 of its means. No width is reduced (OP-13 removed): every mean of j3 = 3 is empty, NaN and
+    not computed, and building the plan warns once, as for a mean with no valid pixel (OP-3)."""
     data = _data(ndim, 32, pbc=False)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         plan = build_plan_single_domain(data, 4, 1)
-    assert [str(w.message).count("OP-13") for w in caught] == [1]
-    assert plan.first_layer[3].border == 2
-    assert plan.first_layer[3].denominator == 2**ndim
-    assert plan.s3[(3, 3)].border == 4
-    assert plan.s3[(3, 3)].denominator == 2**ndim
+    messages = [str(w.message) for w in caught]
+    assert len(messages) == 1
+    assert "OP-3" in messages[0]
+    assert "OP-13" not in messages[0]
+    assert plan.empty_scales == (3,)
+    assert plan.empty_s3_pairs == tuple((j2, 3) for j2 in range(4))
+    assert plan.empty_s4_triples == tuple(t for t in plan.s4_triples if t[2] == 3)
+    assert all(w.level < 3 for w in _all_means(plan))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         build_plan_single_domain(_data(ndim, 32, pbc=True), 4, 1)  # periodic: no crop, no warning
@@ -212,7 +220,7 @@ def _expected_invalid(
     return expected
 
 
-@pytest.mark.maths("M-MASK", "M-MEAN", "M-BORDER")
+@pytest.mark.maths("M-MASK", "M-MEAN", "M-CROP")
 @pytest.mark.parametrize("pbc", [False, True])
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_masked_weights_are_crop_times_valid_union(ndim: int, pbc: bool) -> None:
@@ -235,7 +243,7 @@ def test_masked_weights_are_crop_times_valid_union(ndim: int, pbc: bool) -> None
         assert not w.weights.flags.writeable
 
 
-@pytest.mark.maths("M-MASK", "M-MEAN", "M-BORDER")
+@pytest.mark.maths("M-MASK", "M-MEAN", "M-CROP")
 @pytest.mark.parametrize("pbc", [False, True])
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_second_layer_windows_give_the_weights_of_every_pair(ndim: int, pbc: bool) -> None:
@@ -271,7 +279,7 @@ def test_second_layer_has_no_window_on_periodic_data_without_missing_values() ->
         assert (level.windows, level.arm_windows, level.band_window) == ((), (), None)
 
 
-@pytest.mark.maths("M-MEAN", "M-BORDER")
+@pytest.mark.maths("M-MEAN", "M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_windows_have_a_kind(ndim: int) -> None:
     """maths_step2.md M-WIN: a window is full on periodic data without missing values, a
@@ -321,17 +329,17 @@ def test_s3_uses_the_union_where_the_layer_2_mask_misses_layer_1() -> None:
 
 def _deep_mask(ndim: int) -> tuple[int, NDArray[np.bool_]]:
     """A mask for which some, not all, S3 and S4 means of an open plan with J = 4 have no valid
-    pixel (the masks of the parity cases ``plan_2d`` and ``plan_1d``)."""
+    pixel, and none of a periodic one: in 2D the mask of the parity case ``plan_2d``; in 1D a
+    gap of 48 samples in the middle (that of ``plan_1d`` leaves every S3 a valid sample with the
+    crop of M-CROP): at j3 = 3 the crop and the grown mask leave some windows nothing."""
     if ndim == 2:
         mask = np.zeros((64, 64), dtype=bool)
         mask[30:33, 30:34] = True
         return 64, mask
-    rng = np.random.default_rng(2)
-    gap = (np.arange(128) >= 40) & (np.arange(128) < 47)
-    return 128, (rng.random(128) < 0.05) | gap
+    return 128, (np.arange(128) >= 40) & (np.arange(128) < 88)
 
 
-@pytest.mark.maths("M-MEAN", "M-MASK", "M-BORDER")
+@pytest.mark.maths("M-MEAN", "M-MASK", "M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_means_without_valid_pixel_are_listed_not_computed(ndim: int) -> None:
     """OP-3 (revised): a mean with no valid pixel is NaN, as in STL, decided by the plan. It has
@@ -349,7 +357,7 @@ def test_means_without_valid_pixel_are_listed_not_computed(ndim: int) -> None:
         )
 
     def border(histories: tuple[tuple[int, ...], ...], level: int) -> int:
-        return max(border_width_cartesian(h, level, 5, False) for h in histories)
+        return max(plan.wavelets.crop_width(h, level) for h in histories)
 
     empty_s3 = tuple(
         (j2, j3)

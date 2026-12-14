@@ -48,7 +48,7 @@ from .common import (
     spec_reference,
     spec_scale_cosine,
     spec_standardize,
-    spec_valid_mean,
+    spec_window_mean,
 )
 
 FOURIER_GRID = 256
@@ -61,7 +61,7 @@ NAN_THRESHOLD = {2: 0.33, 1: 0.5}
 """τ, per number of spatial axes (M-DOWN-MASK, M-SMOOTH-1D)."""
 CROP_EPSILON_CARTESIAN = 0.05
 """ε of the crop: a pixel stays in the window of a map only where the padded fraction is at most
-ε (M-CROP of ``docs/maths_step2.md``, "The crop": "ε = 0.05, a constant of ESTEL, not an
+ε (M-CROP of ``docs/maths.md`` §1.12, "The crop": "ε = 0.05, a constant of ESTEL, not an
 option")."""
 
 
@@ -396,7 +396,7 @@ def _pad_fraction(f: Array, before: int, after: int, pbc: bool) -> Array:
 
 def spec_fraction_conv_cartesian(f: Array, kernel: Array, pbc: bool) -> Array:
     """The padded fraction after a filtering by ``kernel``, a wavelet ψ_l at its level, from the
-    fraction ``f`` of its input. Implements M-CROP of ``docs/maths_step2.md`` ("The padded
+    fraction ``f`` of its input. Implements M-CROP of ``docs/maths.md`` §1.12 ("The padded
     fraction": an operation with a kernel), with the correlation of M-CONV.
 
     ``f_out[n] = Σ_m |k[m]| f̃[n + m - p] / Σ_m |k[m]|``, the correlation of M-CONV with the
@@ -416,7 +416,7 @@ def spec_fraction_conv_cartesian(f: Array, kernel: Array, pbc: bool) -> Array:
 
 def spec_fraction_down_cartesian(f: Array, pbc: bool) -> Array:
     """The padded fraction after one downsampling step, from the fraction ``f`` of its input,
-    one axis (1D) or two (2D). Implements M-CROP of ``docs/maths_step2.md`` ("The padded
+    one axis (1D) or two (2D). Implements M-CROP of ``docs/maths.md`` §1.12 ("The padded
     fraction": an operation with a kernel), with M-DOWN, M-SMOOTH-2D and M-SMOOTH-1D.
 
     ``f_out[n] = Σ_m |s[m]| f̃[2n + m] / Σ_m |s[m]|``, the step of M-DOWN with the moduli of the
@@ -447,7 +447,7 @@ def spec_padded_fraction_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> Array:
     """The padded fraction f of a map at ``level``, the largest over its orientation indices,
-    sample by sample. Implements M-CROP of ``docs/maths_step2.md`` ("The padded fraction").
+    sample by sample. Implements M-CROP of ``docs/maths.md`` §1.12 ("The padded fraction").
 
     ``spatial_shape`` is the shape of level 0, 1D or 2D. ``history`` holds the scales of the
     wavelet filterings of the map, as in M-BORDER: none (the field, at level 0 only: above it,
@@ -490,7 +490,7 @@ def spec_padded_fraction_cartesian(
 
 def spec_rectangle_width_cartesian(fraction: Array) -> int:
     """β, the width of the window of a map, from its padded fraction at its level, 1D or 2D.
-    Implements M-CROP of ``docs/maths_step2.md`` ("The crop").
+    Implements M-CROP of ``docs/maths.md`` §1.12 ("The crop").
 
     The window is a rectangle: the level without β samples at both ends of each axis, β the
     smallest width such that f ≤ ε on the whole rectangle, ε = ``CROP_EPSILON_CARTESIAN``. One
@@ -517,7 +517,7 @@ def spec_crop_width_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> int:
     """β, the width of the window of a map, 1D or 2D: 0 on a periodic axis, otherwise from the
-    padded fraction of the map. Implements M-CROP of ``docs/maths_step2.md`` ("Where", "The
+    padded fraction of the map. Implements M-CROP of ``docs/maths.md`` §1.12 ("Where", "The
     crop").
 
     The arguments are those of ``spec_padded_fraction_cartesian``; the width is that of
@@ -539,7 +539,7 @@ def spec_common_width_cartesian(
 ) -> int:
     """The width of the common window of ``level``, with centring (LF33): the largest width of the
     maps whose means are taken at that level, W_d x and ψ ⋆ D_{j2→d} U_{j2} x for j2 ≤ d.
-    Implements M-CROP of ``docs/maths_step2.md`` ("A mean", with centring).
+    Implements M-CROP of ``docs/maths.md`` §1.12 ("A mean", with centring).
     """
     histories: list[tuple[int, ...]] = [(level,)] + [(j2, level) for j2 in range(level + 1)]
     return max(
@@ -551,7 +551,7 @@ def spec_crop_window_cartesian(
     level_shape: tuple[int, ...], widths: tuple[int, ...], invalid: Mask = None
 ) -> NDArray[np.bool_]:
     """The window of a mean at a level, True on the samples it reads, 1D or 2D. Implements
-    M-CROP of ``docs/maths_step2.md`` ("A mean"), with M-MASK and M-MEAN.
+    M-CROP of ``docs/maths.md`` §1.12 ("A mean"), with M-MASK and M-MEAN.
 
     ``widths`` holds the widths of the maps of the mean: one for a map, two for a pair, those of
     every map of the level for the common window. The window is their intersection: the level
@@ -597,17 +597,35 @@ def spec_scattering(
 ) -> Statistics:
     """The scattering statistics S1 to S4 of ``x``, ``(Nb, Nc, *spatial)`` with NaN at its
     ``invalid`` pixels, in STL's full grids. Implements M-S1, M-S2, M-S3, M-S4 and M-CHAN, with
-    the masks of M-MASK, the borders of M-BORDER and the first layer of M-W1.
+    the masks of M-MASK, the crop of M-CROP and the first layer of M-W1.
 
-    Every mean is taken at the level of its arguments, over the pixels left by the larger of
-    their two borders and by the union of their two masks. S1 and S2 are filled for the pairs
-    c1 ≤ c2 of ``cross_matrix`` only; S3 and S4 for both orders of each pair. Everything is
-    stored complex, and NaN where it is not computed.
+    Every mean is taken at the level of its arguments, over the window of M-CROP: the
+    rectangle of the larger of their two widths (``spec_crop_width_cartesian``), without the
+    union of their two masks (``spec_crop_window_cartesian``, ``spec_window_mean``); a window
+    with no pixel gives NaN. S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``
+    only; S3 and S4 for both orders of each pair. Everything is stored complex, and NaN where
+    it is not computed.
     """
     _check_ndim(ndim)
     nb, nc = x.shape[:2]
     pairs = _channel_pairs(cross_matrix, nc)
     psi = _wavelets_cartesian(ndim, L, K)
+    spatial = tuple(int(n) for n in x.shape[2:])
+
+    def width(history: tuple[int, ...]) -> int:
+        """The width of M-CROP of the map ``history`` at the level of its last scale."""
+        return spec_crop_width_cartesian(spatial, history, history[-1], L, pbc, K)
+
+    histories: list[tuple[int, ...]] = [(j,) for j in range(J)]
+    histories += [(j2, j3) for j3 in range(J) for j2 in range(j3 + 1)]
+    widths = {history: width(history) for history in histories}
+
+    def window(
+        level_shape: tuple[int, ...], histories: tuple[tuple[int, ...], ...], invalid: Mask
+    ) -> NDArray[np.bool_]:
+        """The window of a mean of the maps ``histories`` at a level of shape ``level_shape``."""
+        found = tuple(widths[h] for h in histories)
+        return spec_crop_window_cartesian(level_shape, found, invalid)
 
     # Layer 0: the field and its mask at each level (M-DOWN, M-DOWN-MASK).
     field, field_invalid = [x], [invalid]
@@ -649,7 +667,7 @@ def spec_scattering(
             orders = [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]
 
             for j in range(J):
-                border = spec_border_cartesian((j,), j, pbc, K)
+                window1 = window(w[j].shape[-ndim:], ((j,),), mask1[j])
                 for ell in range(L):
                     z1, z2 = w[j][:, c1, ell], w[j][:, c2, ell]
                     if c1 == c2:
@@ -661,37 +679,30 @@ def spec_scattering(
                             r2 = z2 / np.sqrt(np.abs(z2) + S1_EPSILON)
                         first = r1 * np.conj(r2)
                         second = z1 * np.conj(z2)
-                    s1[:, c1, c2, j, ell] = spec_valid_mean(first, ndim, mask1[j], border)
-                    s2[:, c1, c2, j, ell] = spec_valid_mean(second, ndim, mask1[j], border)
+                    s1[:, c1, c2, j, ell] = spec_window_mean(first, window1)
+                    s2[:, c1, c2, j, ell] = spec_window_mean(second, window1)
 
             for a, b in orders:
                 for j3 in range(J):
+                    level_shape = w[j3].shape[-ndim:]
                     for j2 in range(j3 + 1):
-                        border = max(
-                            spec_border_cartesian((j2, j3), j3, pbc, K),
-                            spec_border_cartesian((j3,), j3, pbc, K),
-                        )
                         union = _union(mask2[j2, j3], mask1[j3])
+                        window3 = window(level_shape, ((j2, j3), (j3,)), union)
                         for l2 in range(L):
                             for l3 in range(L):
                                 product = v[j2, j3][:, a, l2, l3] * np.conj(w[j3][:, b, l3])
-                                s3[:, a, b, j2, j3, l2, l3] = spec_valid_mean(
-                                    product, ndim, union, border
-                                )
+                                s3[:, a, b, j2, j3, l2, l3] = spec_window_mean(product, window3)
                         for j1 in range(j2 + 1):
-                            border = max(
-                                spec_border_cartesian((j1, j3), j3, pbc, K),
-                                spec_border_cartesian((j2, j3), j3, pbc, K),
-                            )
                             union = _union(mask2[j1, j3], mask2[j2, j3])
+                            window4 = window(level_shape, ((j1, j3), (j2, j3)), union)
                             for l1 in range(L):
                                 for l2 in range(L):
                                     for l3 in range(L):
                                         product = v[j1, j3][:, a, l1, l3] * np.conj(
                                             v[j2, j3][:, b, l2, l3]
                                         )
-                                        s4[:, a, b, j1, j2, j3, l1, l2, l3] = spec_valid_mean(
-                                            product, ndim, union, border
+                                        s4[:, a, b, j1, j2, j3, l1, l2, l3] = spec_window_mean(
+                                            product, window4
                                         )
     return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
 

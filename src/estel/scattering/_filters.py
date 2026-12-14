@@ -6,7 +6,7 @@ wavelet bank, the smoothing kernel and the maps of each downsampling (maths.md M
 M-WAV-1D, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN-MASK); and everything derived from the plan to apply
 them: the valid pixels, the weights of the means of the field and of the first layer and the
 windows of the second-layer maps, with their border crops, where the data have missing values
-(M-MEAN, M-BORDER, M-MASK; maths_step2.md M-GRAM, M-WIN), and the gather from the sums of the
+(M-MEAN, M-CROP, M-MASK; maths_step2.md M-GRAM, M-WIN), and the gather from the sums of the
 loop to the compact buffer (reference, §10.5.9). They are backend arrays in the operator's dtype,
 built once from the plan (:func:`build_filters_single_domain`) and passed to the computation as an
 argument rather than baked in (reference, §3.1, rules 4 and 7).

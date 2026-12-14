@@ -33,6 +33,11 @@ oracle's functions, in the order of M-ORDER; ``test_statistics.py`` compares the
 Every test runs in the fast tier: the oracle takes at most about 0.1 s of CPU on a configuration
 of these fixtures, the 64 x 64 ones included.
 
+The families whose values LF57 changed on purpose, the oracle's crop of non-periodic means being
+M-CROP since then, are no longer compared with STL: S3, S4, their reductions and the vectors of
+the open configurations (``tests/parity/_compare.py``, ``REMOVED``); their other families,
+references and moments are.
+
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
 oracle, a fixture or a tolerance to make a test pass; report the M- ID, the configuration and
 the coefficients on the issue.
@@ -48,7 +53,7 @@ import pytest
 from numpy.typing import NDArray
 
 from estel._spec import cartesian, common, spectra
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
 
 pytestmark = pytest.mark.maths(
     "M-DATA-2D", "M-DATA-1D", "M-MOM", "M-STD", "M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN",
@@ -139,7 +144,7 @@ def test_scattering_equals_the_fixture(case: str, name: str) -> None:
     )
     scale = float(np.sqrt(np.max(arrays[f"{name}_var"])))
     assert_parity(out["mean"], arrays[f"{name}_mean"], scale=scale)
-    for family in FAMILIES[1:]:
+    for family in (f for f in FAMILIES[1:] if compares(case, name, f)):
         assert_parity(out[family], arrays[f"{name}_{family}"])
     assert ("mean_pre_std" in out) == standardize
     if standardize:
@@ -194,12 +199,14 @@ def test_statistics_equal_the_fixture(case: str, name: str) -> None:
     for kind, out in (("store", store), ("load", load)):
         scale = float(np.sqrt(np.max(arrays[f"{name}_{kind}_var"] * var_ref)))
         assert_parity(out["mean"], arrays[f"{name}_{kind}_mean"], scale=scale)
-        for family in FAMILIES[1:]:
+        for family in (f for f in FAMILIES[1:] if compares(case, name, f)):
             assert_parity(out[family], arrays[f"{name}_{kind}_{family}"])
     reduced = _reductions(store, config["harmonics_angle"], config["harmonics_scale"], config["dj"])
     for key, families in REDUCED.items():
-        for family in families:
+        for family in (f for f in families if compares(case, name, f)):
             assert_parity(reduced[key][family], arrays[f"{name}_{key}_{family}"])
+    if not compares(case, name, "vector"):
+        return
     assert_parity(common.spec_flatten(store, flatten_complex=True), arrays[f"{name}_vector"])
     assert_parity(
         common.spec_flatten(reduced["iso_angular_scale"], flatten_complex=True),
@@ -236,7 +243,7 @@ def test_default_statistics_equal_the_fixture(name: str) -> None:
     for kind, out in (("store", store), ("load", load)):
         scale = float(np.sqrt(np.max(arrays[f"{name}_{kind}_var"] * arrays[f"{name}_var_ref"])))
         assert_parity(out["mean"], arrays[f"{name}_{kind}_mean"], scale=scale)
-        for family in (*FAMILIES[1:], "PS"):
+        for family in (f for f in (*FAMILIES[1:], "PS") if compares(DEFAULT, name, f)):
             assert_parity(out[family], arrays[f"{name}_{kind}_{family}"])
         for key in ("mean_pre_std", "std_pre_std"):
             assert_parity(out[key], arrays[f"{name}_{kind}_{key}"])
@@ -246,8 +253,10 @@ def test_default_statistics_equal_the_fixture(name: str) -> None:
 
     reduced = _reductions(store, None, None, None)
     for key, families in REDUCED.items():
-        for family in families:
+        for family in (f for f in families if compares(DEFAULT, name, f)):
             assert_parity(reduced[key][family], arrays[f"{name}_{key}_{family}"])
+    if not compares(DEFAULT, name, "vector"):
+        return
     vectors = {
         "vector": common.spec_flatten(store),
         "vector_real": common.spec_flatten(store, flatten_complex=True),

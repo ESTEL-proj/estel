@@ -141,11 +141,11 @@ def test_downsample_is_the_hook_step_with_the_maps_of_its_level(
     _equal(backend, u2, expected)
 
 
-@pytest.mark.maths("M-BORDER", "M-MASK", "M-MEAN")
+@pytest.mark.maths("M-CROP", "M-MASK", "M-MEAN")
 def test_mean_weights_are_the_crop_times_the_union_of_the_masks() -> None:
-    """The weights of a covariance: the crop of the larger border of its operands (M-BORDER),
-    0 on the union of their masks (M-MASK); ``None`` when no pixel is left (OP-3); and one
-    warning for all the borders too large for the grid (OP-13)."""
+    """The weights of a covariance: the crop of the larger width of its operands (M-CROP),
+    0 on the union of their masks (M-MASK); ``None`` when no pixel is left (OP-3), with no
+    warning here: a width too large for the grid is never reduced (OP-13 removed)."""
     mask = np.zeros((32, 32), dtype=bool)
     mask[20:22, 20:22] = True
     large = Data2D(np.zeros((32, 32)), mask=mask, pbc=False)
@@ -154,7 +154,7 @@ def test_mean_weights_are_the_crop_times_the_union_of_the_masks() -> None:
     )
     plan = operator.plan
     assert plan.masks is not None
-    assert (plan.border((0, 1), 1), plan.border((1,), 1)) == (3, 2)
+    assert (plan.crop_width((0, 1), 1), plan.crop_width((1,), 1)) == (3, 2)
     found = operator.mean_weights({"s3": (((0, 1), (1,)), 1), "field": (((),), 0)})
     s3, field = found["s3"], found["field"]
     assert s3 is not None
@@ -170,10 +170,10 @@ def test_mean_weights_are_the_crop_times_the_union_of_the_masks() -> None:
     small = WaveletOperatorSingleDomain.from_parts(
         data, build_wavelet_plan_single_domain(data, 3, 4)
     )
-    with pytest.warns(UserWarning, match="OP-13") as caught:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
         empty = small.mean_weights({"a": (((0, 2),), 2), "b": (((1, 2),), 2)})
-    assert len(caught) == 1
-    assert empty == {"a": None, "b": None}  # 4 x 4 pixels, all under the propagated mask
+    assert empty == {"a": None, "b": None}  # 4 x 4 pixels: widths 2 and 3 leave none
 
 
 def test_static_part_gives_the_levels_and_is_hashable() -> None:
