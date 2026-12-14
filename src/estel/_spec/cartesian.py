@@ -757,20 +757,20 @@ def spec_windows_centred_cartesian(
 ) -> dict[str, Any]:
     """The window of every mean of the centred statistics, True on the samples it reads, and
     whether each level is centred, 1D or 2D. Implements M-COV of ``docs/maths_step2.md`` ("What
-    the plan centres", "The window") and M-WIN, with the widths of M-BORDER2 and the masks of
+    the plan centres", "The window") and M-WIN, with the widths of M-CROP and the masks of
     ``maps`` (``spec_maps_cartesian``; M-MASK).
 
     - ``"centred"[d]``: every map of level d ends with a wavelet, so the plan proves its mean
       zero exactly when its window is the whole level of a periodic domain without mask; the
       level is centred otherwise.
-    - ``"S1"[j]``: the window of the map W_j x, its width of M-BORDER2 and its mask, in every
+    - ``"S1"[j]``: the window of the map W_j x, its width of M-CROP and its mask, in every
       case: S1 takes no correction and keeps the largest window it can have.
     - At a centred level, ``"S2"[j]``, ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]`` are its common
-      window: the rectangle of the largest width of M-BORDER2 among the maps of the level
+      window: the rectangle of the largest width of M-CROP among the maps of the level
       (``spec_common_width_cartesian``), without the invalid pixels of every map of the level.
     - At a level not centred, each mean keeps its own window: that of W_j x for S2; for S3 and
       S4 the intersection of the windows of their two maps, the larger width and the union of
-      their masks (M-BORDER2, "A mean").
+      their masks (M-CROP, "A mean").
     """
     level_shape = [tuple(n >> d for n in spatial_shape) for d in range(J)]
     mask1, mask2 = maps["mask1"], maps["mask2"]
@@ -828,7 +828,7 @@ def spec_statistics_centred_cartesian(
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, 1D or 2D, with its
     ``invalid`` pixels, in STL's full grids, centred as M-COV of ``docs/maths_step2.md`` says.
-    Implements M-COV, with M-WIN, M-BORDER2, M-S1 to M-S4 and M-CHAN.
+    Implements M-COV, with M-WIN, M-CROP, M-S1 to M-S4 and M-CHAN.
 
     1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``):
        ``mean`` is μ, ``var`` the variance of the field, and with ``standardize`` the field is

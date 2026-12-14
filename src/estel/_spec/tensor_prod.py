@@ -1189,7 +1189,7 @@ def spec_windows_centred_tensor_prod(
     """The window of every mean of the centred statistics on a tensor product, True on the
     samples it reads, and whether each level is centred. Implements M-COV of
     ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN, with the widths of
-    M-BORDER2 per block (``spec_crop_width_tensor_prod``) and the masks of ``maps``
+    M-CROP per block (``spec_crop_width_tensor_prod``) and the masks of ``maps``
     (``spec_maps_tensor_prod``; M-MASK-TENSORPROD).
 
     - ``"centred"[j]``: whether level j is centred, that is whether the plan does not prove the
@@ -1268,7 +1268,7 @@ def spec_statistics_centred_tensor_prod(
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of a tensor-product field ``x``, ``(Nb, Nc, *spatial)``,
     with the mask m⁽⁰⁾ ``invalid``, in STL's full grids, centred as M-COV of
-    ``docs/maths_step2.md`` says. Implements M-COV, with M-WIN, M-BORDER2, M-LP, M-S-TENSORPROD
+    ``docs/maths_step2.md`` says. Implements M-COV, with M-WIN, M-CROP, M-LP, M-S-TENSORPROD
     and M-CHAN.
 
     1. The data mean removed first over the spatial axes of every block together, whatever

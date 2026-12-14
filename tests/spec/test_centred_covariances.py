@@ -66,7 +66,7 @@ def _mask(shape: tuple[int, ...], pixels: list[tuple[int, ...]]) -> Bool:
 
 # ---------------------------------------------------------------------- the cases
 #
-# Each case is a small field with what it exercises: a non-periodic axis (borders of M-BORDER2), a
+# Each case is a small field with what it exercises: a non-periodic axis (borders of M-CROP), a
 # mask, periodic data, low-pass and mixed scales of tensor products, HEALPix on the full sky, with a
 # mask and on a partial sky. Two channels, so that the cross terms are checked too; the fields have
 # a non-zero mean. The sizes are the smallest that keep every window of a masked case large enough
@@ -386,7 +386,7 @@ class TestPeriodicAsBefore:
 
 class TestMaskedMaps:
     """The maps under a mask, which the direct check takes from the oracle: on periodic data with
-    a mask, M-BORDER2 crops nothing, and S1, never corrected, is that of 1.0.0, from the maps of
+    a mask, M-CROP crops nothing, and S1, never corrected, is that of 1.0.0, from the maps of
     1.0.0 on the same centred field (on a tensor product, the low-pass map centred over its
     valid samples, as 1.0.0 does)."""
 
@@ -550,11 +550,11 @@ class TestMixedScale:
 @pytest.mark.maths("M-WIN")
 class TestWindows:
     """At a centred level S2, S3 and S4 share one window, the rectangle of the largest width of
-    M-BORDER2 among the maps of the level without the invalid pixels of every one; S1 keeps the
+    M-CROP among the maps of the level without the invalid pixels of every one; S1 keeps the
     window of its own map; a level not centred keeps each mean's own window."""
 
     def test_the_common_window_takes_the_largest_width(self) -> None:
-        # At 32² the widths of M-BORDER2 are 2 for W_j x and 3 for ψ ⋆ U_j at its own level.
+        # At 32² the widths of M-CROP are 2 for W_j x and 3 for ψ ⋆ U_j at its own level.
         maps = cartesian.spec_maps_cartesian(np.zeros((1, 1, 32, 32)), 2, 3, 4, False)
         windows = cartesian.spec_windows_centred_cartesian((32, 32), 3, 4, False, maps)
         three = np.zeros((16, 16), dtype=bool)
@@ -579,7 +579,7 @@ class TestWindows:
 
     def test_the_common_window_takes_the_largest_width_per_block_tensor_prod(self) -> None:
         """``tensor-prod-open``, level (0, 0), 8 samples per axis: in each block, W_j x crops 2
-        and ψ ⋆ U_j at its own level 3 (M-BORDER2), so the common window crops 3 in each block
+        and ψ ⋆ U_j at its own level 3 (M-CROP), so the common window crops 3 in each block
         and S1 keeps its 2."""
         _, windows = _maps_and_windows(CASES["tensor-prod-open"])
         three = np.zeros((8, 8, 8), dtype=bool)
