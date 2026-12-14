@@ -152,14 +152,15 @@ def _corner_hole_32() -> Bool:
     return hole
 
 
-def _middle_hole_32() -> Bool:
-    """A 3 x 2 hole inside a 32 x 32 periodic block, for J = 3 on that block: it reaches the
+def _side_hole_32() -> Bool:
+    """A 3 x 2 hole near a side of a 32 x 32 open block, for J = 3 on that block: it reaches the
     level 1 (16 x 16), so that the first-layer data of scale 0 are brought down two levels and
     the arms of the second layer along the 2D block are brought several levels, several arms per
-    stack; it is gone at level 2 (8 x 8), where one invalid pixel would cover the level once
-    dilated twice and leave S3 and S4 without a valid pixel."""
+    stack. Near the side, its dilations leave a pixel to the 2 x 2 window that the crop of M-CROP
+    leaves at level 2 (8 x 8), where the two pairs of some S4 have different widths (3 and 2
+    pixels); a hole in the middle covers it."""
     hole = np.zeros((32, 32), dtype=bool)
-    hole[10:13, 20:22] = True
+    hole[3:6, 27:29] = True
     return hole
 
 
@@ -254,9 +255,9 @@ CASES = {
         (2, 1, 1), (16, 16, 8, 4), (True, False, True), (2, 1, 1), (2, 2, 2), "ST", 1, True,
         "none", hole=_edge_hole_16(), listed=True,
     ),
-    "1d-2d, J = 3 on the 2D block": _hole_case(
-        (1, 2), (8, 32, 32), (True, True), (2, 3), (2, 2), "ST", 1, False, "none",
-        hole=_middle_hole_32(), listed=True,
+    "1d-2d, J = 3 on the open 2D block": _hole_case(
+        (1, 2), (8, 32, 32), (True, False), (2, 3), (2, 2), "ST", 1, False, "none",
+        hole=_side_hole_32(), listed=True,
     ),
     "1d-1d-2d, two blocks before the 2D block": _hole_case(
         (1, 1, 2), (4, 8, 16, 16), (True, False, True), (2, 1, 2), (2, 2, 2), None, 1, False,
@@ -617,10 +618,10 @@ def _varies(case: Case, a: int) -> bool:
 def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
     """A guard of the configurations, which reads the oracle only and nothing of ESTEL. It checks
     that the cases above reach, each in at least one case: a mask with the low-pass filter in
-    every block whose field at the coarsest level, m⁽ᴶ⁾, has an invalid pixel; an open block
+    every block whose field at the coarsest level, m⁽ᴶ⁾, has an invalid pixel; an open 2D block
     where the widths of M-CROP of the two pairs (j₁, j₃) and (j₂, j₃) of some S4 differ along
-    that block, the window of that S4 holding a pixel (with J = 2, an open 2D block gives both
-    pairs 3 pixels, an open 1D block 3 or 2); a periodic 2D block whose hole has a
+    that block, the window of that S4 holding a pixel (it needs J ≥ 3 on that block: 3 pixels
+    when j₃ - j₂ ≤ 1, 2 otherwise); a periodic 2D block whose hole has a
     sample on its first and on its last row; a first downsampling of the 2D block with a
     fraction f, 0.33 < f ≤ 0.5, at some pixel; a mask that varies along a 1D block and along the
     2D block, periodic and open; a mask that varies along a 1D block only; a mask that varies
@@ -648,8 +649,7 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
         )
         for j1, j2, j3 in windows["S4"]:
             one, two = widths[j1, j3], widths[j2, j3]
-            differ = any(not p and w1 != w2 for p, w1, w2 in zip(case.pbc, one, two, strict=True))
-            if differ and windows["S4"][j1, j2, j3].any():
+            if not case.pbc[m] and one[m] != two[m] and windows["S4"][j1, j2, j3].any():
                 reached["borders"].append(name)
                 break
         if case.pbc[m] and hole[0].any() and hole[-1].any():

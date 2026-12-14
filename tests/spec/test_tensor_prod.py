@@ -36,6 +36,7 @@ from tests.parity._compare import (
     full_grid,
     load_fixture,
     read_manifest,
+    without_removed_means,
 )
 
 pytestmark = pytest.mark.maths(
@@ -83,7 +84,8 @@ def _scattering_runs() -> list[Any]:
 def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     """``mean``, ``var``, S1 to S4 as stored (S1 and S2 only with ``lowpass=None``), and the
     moments of the standardisation, of each configuration of ``scattering_tensor_prod``, without
-    normalisation; but the families that the crop of M-CROP changes on open blocks since LF57.
+    normalisation; but what the crop of M-CROP changes on open blocks since LF57: S3 and S4
+    there, and the S1 and S2 means it leaves empty, which are NaN in the oracle.
 
     Slow: case D, three blocks, about 0.8 s of CPU locally and over 1 s on CI.
     """
@@ -106,9 +108,12 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     assert_parity(out["mean"], arrays[f"{prefix}_mean"], scale=scale)
     assert_parity(out["var"], arrays[f"{prefix}_var"])
     for family in GRIDS if lowpass == "ST" else ("S1", "S2"):
-        # Not the families that LF57 changed on purpose (``tests/parity/_compare.REMOVED``).
+        # Not what LF57 changed on purpose (``tests/parity/_compare.REMOVED``): S3 and S4 of the
+        # open blocks, and the S1 and S2 means that the crop leaves empty, NaN in both here.
         if compares("scattering_tensor_prod", name, family):
-            assert_parity(out[family], full_grid(arrays, f"{prefix}_{family}"))
+            grid = full_grid(arrays, f"{prefix}_{family}")
+            grid = without_removed_means(grid, "scattering_tensor_prod", name)
+            assert_parity(out[family], grid)
     if config.get("standardize", False):
         for key in ("mean_pre_std", "std_pre_std"):
             assert_parity(out[key], arrays[f"{prefix}_{key}"])

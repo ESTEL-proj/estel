@@ -692,7 +692,7 @@ The low-pass filter is not counted: the scale with the low-pass filter of a bloc
 
 **Checked by** the widths above, reproduced by the oracle at 128² with J = 5 and L = 4, and a 1D case derived by hand from the taps of M-SMOOTH-1D and M-WAV-1D, written in its test; and by ESTEL against the oracle, on the window of every mean of 2D and 1D data and of tensor products, with and without a mask (`tests/scattering/test_crop_oracle.py`, `tests/scattering/test_masks_oracle_tensor_prod.py`).
 
-**Changes values?** On non-periodic data only, and in a tensor product along its non-periodic blocks: the S3 and S4 whose width changes (3 px instead of 4 at j₃ = j₂; 2 px instead of 3 at j₃ − j₂ ≥ 2, and in 1D at j₃ − j₂ = 1 too), and every mean whose border OP-13 reduced, now NaN or over its new window. In 2D and 1D, S1, S2, mean and var keep their values where no border was reduced. Periodic data: no change.
+**Changes values?** On non-periodic data only, and in a tensor product along its non-periodic blocks: the S3 and S4 whose width changes (3 px instead of 4 at j₃ = j₂; 2 px instead of 3 at j₃ − j₂ ≥ 2, and in 1D at j₃ − j₂ = 1 too), and every mean whose border OP-13 reduced, now NaN or over its new window. In 2D and 1D, and in tensor products, S1, S2, mean and var keep their values where no border was reduced. Periodic data: no change.
 
 **Open.** ε to measure again when LF22 changes the kernels (the study's range: 0.04 to 0.07, on one process, J = 5, L = 4); the crop of the low-pass scale, with LF60.
 

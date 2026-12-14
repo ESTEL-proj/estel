@@ -1194,8 +1194,8 @@ def _check_empty_means(means: Sequence[Any], empty: Collection[Any], stacklevel:
         return
     advice = (
         "Use a smaller J or data with fewer missing values: the mask grows at each layer, and, on "
-        "1D and 2D data that are not periodic, the border crop grows with depth (pbc=True if "
-        "they are periodic)."
+        "1D and 2D data and on the blocks of a tensor product that are not periodic, the border "
+        "crop grows with depth (pbc=True if they are periodic)."
     )
     for family, name in _MEAN_FAMILIES.items():
         members = [key for key in means if _family_of_mean(key) == family]
