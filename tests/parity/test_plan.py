@@ -46,6 +46,12 @@ def _family(key: Any) -> str:
     return "mean" if key == "moments" else str(key[0])
 
 
+def _compared(case: str, name: str, key: Any) -> bool:
+    """Whether the mean ``key`` of ``name`` is still compared with STL: neither its family nor
+    the mean itself removed (``compares``)."""
+    return compares(case, name, _family(key)) and compares(case, name, key)
+
+
 def _stl_order(J: int) -> list[tuple[str, tuple[tuple[int, ...], ...], int, Any]]:  # noqa: N803
     """The means of the fixtures, in STL's loop order: (label, histories, level, plan key)."""
     order: list[tuple[str, tuple[tuple[int, ...], ...], int, Any]] = [
@@ -107,9 +113,10 @@ def test_borders_equal_stl(case: str, name: str) -> None:
 @pytest.mark.parametrize(("case", "name"), _configs())
 def test_denominators_and_weights_equal_stl(case: str, name: str) -> None:
     """M-MEAN: the means where STL divides by zero are the plan's empty means (OP-3); every
-    other denominator, and the averaged pixels where stored, are STL's. The means of a family
-    whose windows changed on purpose (``compares``: S3 and S4 of the open configurations since
-    M-CROP) are not compared; those of mean, var, S1 and S2 are."""
+    other denominator, and the averaged pixels where stored, are STL's. The means whose windows
+    changed on purpose (``compares``: those of S3 and S4 on open data since M-CROP, and the S1
+    and S2 mean of scale 3 of the open configurations, now empty) are not compared; every other
+    mean is."""
     fixture = load_fixture(case)
     parameters = _parameters(case)
     data, n_scales = _data(case, name, fixture)
@@ -119,14 +126,14 @@ def test_denominators_and_weights_equal_stl(case: str, name: str) -> None:
     plan = _build(data, n_scales, parameters["L"])
     # The means of STL's loop with their counts, then the compared ones only.
     means = [(entry[3], int(count)) for entry, count in zip(order, counts, strict=True)]
-    compared = [(key, count) for key, count in means if compares(case, name, _family(key))]
+    compared = [(key, count) for key, count in means if _compared(case, name, key)]
     empty = {key for key, count in compared if count == 0}
     listed = {
         *(("S1", j) for j in plan.empty_scales),
         *(("S3", *p) for p in plan.empty_s3_pairs),
         *(("S4", *t) for t in plan.empty_s4_triples),
     }
-    assert {key for key in listed if compares(case, name, _family(key))} == empty
+    assert {key for key in listed if _compared(case, name, key)} == empty
     for key in empty:
         with pytest.raises(KeyError):
             _lookup(plan, key)

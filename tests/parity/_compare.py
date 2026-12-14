@@ -33,7 +33,10 @@ LF57 = frozenset({"S3", "S4", "vector"})
 """The families whose values LF57 changes on non-periodic 1D and 2D data (maths.md M-CROP): S3
 and S4, their reductions, and the vectors, which hold them; mean, var, S1, S2, PS and the
 references (var, sigma) are unchanged."""
-REMOVED: dict[str, dict[str, frozenset[str]]] = {
+Removed = frozenset[str | tuple[Any, ...]]
+"""What a configuration no longer compares: families by their names, and single means by the
+keys of the plan (``("S1", j)`` for the S1 and S2 mean of scale j)."""
+REMOVED: dict[str, dict[str, Removed]] = {
     "scattering_2d": dict.fromkeys(("open", "masked_open", "standardized", "deep_open"), LF57),
     "scattering_1d": dict.fromkeys(
         ("open", "masked_open", "standardized", "conjugate", "deep_open"), LF57
@@ -45,9 +48,9 @@ REMOVED: dict[str, dict[str, frozenset[str]]] = {
     "statistics_ps_2d": dict.fromkeys(("open", "open_masked"), LF57),
     "statistics_default_2d": {"seeded": LF57},
     # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
-    # S2 mean, M-CROP leaves it no pixel, so that mean is empty since LF57 (OP-3).
-    "plan_2d": {"open": LF57 | {"S1"}, "masked_open": LF57, "deep_open": LF57},
-    "plan_1d": {"open": LF57 | {"S1"}, "masked_open": LF57, "deep_open": LF57},
+    # S2 mean, M-CROP leaves it no pixel, so that mean alone is empty since LF57 (OP-3).
+    "plan_2d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
+    "plan_1d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
     "empty_means_1d": {"deep_open": LF57},
 }
 """The comparisons with STL removed, by fixture, configuration and family: ESTEL changed these
@@ -62,17 +65,19 @@ references. A test that compares family by family skips the families of its conf
 (:func:`compares`); a test that compares only quantities mixing the families, a vector or the
 denominators of a family that changed, skips what holds them. A family is named as the
 statistics name it (``"S3"``, ``"S4"``, ``"vector"`` for the flat vectors); the reductions and the
-denominators of a family carry its name.
+denominators of a family carry its name. Where one mean of a family changes and its others do
+not, the key of that mean in the plan (``("S1", 3)``) removes that mean alone, in the tests that
+compare mean by mean.
 
 LF57, the border crop of non-periodic 1D and 2D data: S3, S4 and the vectors (:data:`LF57`) of
-every configuration above, and the means of S1 and S2 of the open configurations of the plan
-fixtures, where the crop leaves the coarsest of them empty."""
+every configuration above, and the S1 and S2 mean of scale 3 of the open configurations of the
+plan fixtures, which the crop leaves empty."""
 
 
-def compares(case: str, config: str, family: str) -> bool:
-    """Whether the parity tests still compare ``family`` of ``config`` of the fixture ``case``
-    with STL: not removed in :data:`REMOVED`."""
-    return family not in REMOVED.get(case, {}).get(config, frozenset())
+def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
+    """Whether the parity tests still compare ``what``, a family or the key of a mean, of
+    ``config`` of the fixture ``case`` with STL: not removed in :data:`REMOVED`."""
+    return what not in REMOVED.get(case, {}).get(config, frozenset())
 
 
 def kept(case: str, config: str) -> bool:
