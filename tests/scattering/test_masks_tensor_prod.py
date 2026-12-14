@@ -290,11 +290,16 @@ _UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
 )
 
 
+_MASK_1D = np.arange(64) == 20
+
+
 @pytest.mark.parametrize(
-    ("cls", "shape", "L", "mask"),
+    ("cls", "shape", "L", "mask", "pbc"),
     [
-        pytest.param(Data2D, (N, N), 4, _hole(), marks=_UNTIL_LF57_TENSOR_PROD, id="2D"),
-        pytest.param(Data1D, (64,), 2, np.arange(64) == 20, marks=_UNTIL_LF57_TENSOR_PROD, id="1D"),
+        pytest.param(Data2D, (N, N), 4, _hole(), False, marks=_UNTIL_LF57_TENSOR_PROD, id="2D"),
+        pytest.param(Data1D, (64,), 2, _MASK_1D, False, marks=_UNTIL_LF57_TENSOR_PROD, id="1D"),
+        pytest.param(Data2D, (N, N), 4, _hole(), True, id="2D-periodic"),
+        pytest.param(Data1D, (64,), 2, _MASK_1D, True, id="1D-periodic"),
     ],
 )
 def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
@@ -302,13 +307,14 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     shape: tuple[int, ...],
     L: int,  # noqa: N803
     mask: NDArray[np.bool_],
+    pbc: bool,
 ) -> None:
     """A tensor product of one block, ``lowpass=None``, with a mask gives the statistics of
     ``Data2D`` or ``Data1D`` with the same mask, to rounding, family by family (maths.md OP-82;
-    M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"), on open data."""
+    M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"), on open and periodic data."""
     field = np.where(mask, np.nan, _field(shape))
-    plain = cls(field, mask=mask, pbc=False)
-    product = DataTensorProd(field, [cls], mask=mask, pbc=[False])
+    plain = cls(field, mask=mask, pbc=pbc)
+    product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-13
         expected = estel.STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)

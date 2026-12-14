@@ -62,24 +62,27 @@ _UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
 
 
 @pytest.mark.parametrize(
-    ("cls", "shape", "L"),
+    ("cls", "shape", "L", "pbc"),
     [
-        pytest.param(Data2D, (2, 2, 16, 16), 4, marks=_UNTIL_LF57_TENSOR_PROD, id="2D"),
-        pytest.param(Data1D, (1, 2, 32), 2, marks=_UNTIL_LF57_TENSOR_PROD, id="1D"),
+        pytest.param(Data2D, (2, 2, 16, 16), 4, False, marks=_UNTIL_LF57_TENSOR_PROD, id="2D"),
+        pytest.param(Data1D, (1, 2, 32), 2, False, marks=_UNTIL_LF57_TENSOR_PROD, id="1D"),
+        pytest.param(Data2D, (2, 2, 16, 16), 4, True, id="2D-periodic"),
+        pytest.param(Data1D, (1, 2, 32), 2, True, id="1D-periodic"),
     ],
 )
 def test_one_block_without_lowpass_is_the_cartesian_geometry(
     cls: type[estel.Data],
     shape: tuple[int, ...],
     L: int,  # noqa: N803
+    pbc: bool,
 ) -> None:
     """A tensor product of one block with ``lowpass=None`` gives the statistics of its
-    Cartesian geometry, family by family (maths.md OP-82, M-IDX-TENSORPROD, "One block"), here
-    open, with cross channels, ``norm="self"`` and the standardisation; with ``lowpass="ST"``, S1
-    and S2 have one scale more."""
+    Cartesian geometry, family by family (maths.md OP-82, M-IDX-TENSORPROD, "One block"), open
+    and periodic, with cross channels, ``norm="self"`` and the standardisation; with
+    ``lowpass="ST"``, S1 and S2 have one scale more."""
     field = _field(shape)
-    plain = cls(field, pbc=False)
-    product = DataTensorProd(field, [cls], pbc=[False])
+    plain = cls(field, pbc=pbc)
+    product = DataTensorProd(field, [cls], pbc=[pbc])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-13
         expected = STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)

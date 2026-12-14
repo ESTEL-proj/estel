@@ -46,9 +46,9 @@ threshold, and the smallest number of draws is 64, so 63 degrees of freedom. For
 risk of 1e-3 (Bonferroni), each comparison may be beyond the threshold with probability
 1e-3 / 17 582 = 5.7e-8, both tails together, which Student's law with 63 degrees of freedom
 gives at |z| = 6.16; the threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12
-then), and stays: at 6.1 the probability is 7.2e-8 for one comparison with 64 draws and 2.1e-9
-with the 512 draws of N = 64 (1.1e-9 for a Gaussian value), so the risk of the whole test is
-13 828 x 7.2e-8 + 3 754 x 2.1e-9 = 1.0e-3 (9.99e-4).
+then), and stays: at 6.1 the probability is 7.17e-8 for one comparison with 64 draws and
+2.10e-9 with the 512 draws of N = 64 (1.1e-9 for a Gaussian value), so the risk of the whole
+test is 13 828 x 7.17e-8 + 3 754 x 2.10e-9 = 9.99e-4, within 1e-3.
 
 **The number of draws** at N = 128 and N = 256 is 64, the smallest of 16, 32 and 64 that keeps
 that risk: at 6.1 one comparison is beyond the threshold with probability 2.0e-5 with 16 draws
@@ -117,8 +117,8 @@ gap.
 
 Slow: 512 draws at 64 x 64 and 64 draws at 128 x 128 and 256 x 256, three estimates of each with
 J = 5, since the standard error of a mean falls only as the root of the number of pixels and of
-draws: about 35 s of CPU time in one process (8 s, 2 s and 25 s, measured with LF57 on a loaded
-laptop); full tier only. PyTorch, float64, one thread (``conftest.py``).
+draws: 18 s of CPU time in one process (6 s, 2 s and 10 s) before LF57, which leaves the time
+of the computation unchanged (up to 35 s measured on a loaded laptop); full tier only. PyTorch, float64, one thread (``conftest.py``).
 """
 
 from __future__ import annotations

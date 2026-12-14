@@ -189,12 +189,11 @@ def crop_widths_cartesian(
     n_orientations: int,
     kernel_size: int,
     scale_levels: tuple[int, ...],
-    levels: tuple[int, ...],
 ) -> Mapping[tuple[History, int], int]:
     """The widths β of maths.md M-CROP of the maps of non-periodic 1D or 2D data of
-    full-resolution shape ``spatial``: for each history ``(j,)`` and ``(j2, j3)``, j2 ≤ j3, at
-    each level from that of its last scale to the last of ``levels``, the width of the window of
-    the map.
+    full-resolution shape ``spatial``: for each history ``(j,)`` and ``(j2, j3)``, j2 ≤ j3, the
+    width of the window of the map at the level of its last scale, where its means are taken
+    (M-S1 to M-S4), keyed ``(history, level)``.
 
     The padded fraction f starts at 0 on the field at level 0; a downsampling, from one level to
     the next, and a wavelet ψ_l at the level of its scale apply :func:`_fraction_step_cartesian`
@@ -219,17 +218,14 @@ def crop_widths_cartesian(
         return np.stack(steps, axis=-1 - ndim)
 
     def record(history: History, f: NDArray[np.float64], level: int) -> None:
-        """The widths of ``history`` from ``level`` to the last level, f its fractions there."""
-        while True:
-            peak = f.reshape(-1, *f.shape[f.ndim - ndim :]).max(axis=0)
-            widths.append(((history, level), _rectangle_width_cartesian(peak)))
-            if level == levels[-1]:
-                return
-            f, level = down(f), level + 1
+        """The width of ``history`` at ``level``, f its fractions there, one per orientation
+        index: the largest of them, sample by sample, gives the window."""
+        peak = f.reshape(-1, *f.shape[f.ndim - ndim :]).max(axis=0)
+        widths.append(((history, level), _rectangle_width_cartesian(peak)))
 
     widths: list[tuple[tuple[History, int], int]] = []
     fields = [np.zeros(spatial)]  # the field at each level, f = 0 at level 0
-    for _ in levels[1:]:
+    for _ in range(max(scale_levels)):
         fields.append(down(fields[-1]))
     for j2, level2 in enumerate(scale_levels):
         first = filtered(fields[level2])
@@ -278,7 +274,7 @@ def default_orientations_cartesian(data: Data) -> int:
 
 @dataclass(frozen=True, eq=False)
 class MeanWeights:
-    """The static weights of one mean (maths.md M-MEAN, M-BORDER, M-MASK).
+    """The static weights of one mean (maths.md M-MEAN, M-CROP, M-MASK).
 
     The mean of an array ``a`` at ``level`` is ``sum(weights · a) / denominator`` over the
     spatial axes (reference, §3.1.1), which is STL's ``maskmean`` of the cropped array.
@@ -557,14 +553,14 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         if self.pbc or not history:
             return 0
         widths = crop_widths_cartesian(
-            self.spatial_shape, self.L, self.kernel_size, self.scale_levels, self.wavelet_levels
+            self.spatial_shape, self.L, self.kernel_size, self.scale_levels
         )
         if (history, level) not in widths:
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"crop_width(history={history!r}, level={level!r}): a history is (j,) or "
-                f"(j2, j3) with 0 ≤ j2 ≤ j3 < J = {self.J}, at the level of its last scale or "
-                f"below, down to level {self.wavelet_levels[-1]} (maths.md M-CROP)."
+                f"(j2, j3) with 0 ≤ j2 ≤ j3 < J = {self.J}, taken at the level of its last "
+                "scale, where its means are (maths.md M-CROP, M-S1 to M-S4)."
             )
         return widths[(history, level)]
 

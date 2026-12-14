@@ -148,7 +148,7 @@ def test_mean_borders_are_the_larger_of_the_operands(ndim: int) -> None:
         assert w.border == max(width((j1, j3), j3), width((j2, j3), j3))
 
 
-@pytest.mark.maths("M-BORDER", "M-MEAN")
+@pytest.mark.maths("M-CROP", "M-MEAN")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_weights_without_mask_are_the_crop(ndim: int) -> None:
     """Without missing values, the weights are the border crop and the denominators its size;
@@ -220,7 +220,7 @@ def _expected_invalid(
     return expected
 
 
-@pytest.mark.maths("M-MASK", "M-MEAN", "M-BORDER")
+@pytest.mark.maths("M-MASK", "M-MEAN", "M-CROP")
 @pytest.mark.parametrize("pbc", [False, True])
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_masked_weights_are_crop_times_valid_union(ndim: int, pbc: bool) -> None:
@@ -243,7 +243,7 @@ def test_masked_weights_are_crop_times_valid_union(ndim: int, pbc: bool) -> None
         assert not w.weights.flags.writeable
 
 
-@pytest.mark.maths("M-MASK", "M-MEAN", "M-BORDER")
+@pytest.mark.maths("M-MASK", "M-MEAN", "M-CROP")
 @pytest.mark.parametrize("pbc", [False, True])
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_second_layer_windows_give_the_weights_of_every_pair(ndim: int, pbc: bool) -> None:
@@ -279,7 +279,7 @@ def test_second_layer_has_no_window_on_periodic_data_without_missing_values() ->
         assert (level.windows, level.arm_windows, level.band_window) == ((), (), None)
 
 
-@pytest.mark.maths("M-MEAN", "M-BORDER")
+@pytest.mark.maths("M-MEAN", "M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_windows_have_a_kind(ndim: int) -> None:
     """maths_step2.md M-WIN: a window is full on periodic data without missing values, a
@@ -339,7 +339,7 @@ def _deep_mask(ndim: int) -> tuple[int, NDArray[np.bool_]]:
     return 128, (np.arange(128) >= 40) & (np.arange(128) < 88)
 
 
-@pytest.mark.maths("M-MEAN", "M-MASK", "M-BORDER")
+@pytest.mark.maths("M-MEAN", "M-MASK", "M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_means_without_valid_pixel_are_listed_not_computed(ndim: int) -> None:
     """OP-3 (revised): a mean with no valid pixel is NaN, as in STL, decided by the plan. It has

@@ -48,7 +48,7 @@ hook ``_loop._global_sum``, read from its module at each call, then divides (``_
 
 Missing values are weights (reference, §3.1.1; maths.md OP-27): the field is set to 0 at its
 missing pixels before anything else, so that every intermediate array is finite, and every mean
-reads only the pixels its weights keep (M-MEAN, M-MASK, M-BORDER). The means the plan lists as
+reads only the pixels its weights keep (M-MEAN, M-MASK, M-CROP). The means the plan lists as
 empty (OP-3) are not computed: they are absent from the buffer, and NaN in the full-grid view,
 like the structural NaN (M-CHAN).
 """
