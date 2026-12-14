@@ -45,12 +45,10 @@ from estel._spec import tensor_prod as spec
 from estel.backend import _registry
 from estel.scattering._plan import STPlanTensorProd
 from estel.scattering._tensor_prod import arm_order, lexicographic
+from tests._crop_tensor_prod import crop_widths_tensor_prod, crop_windows_tensor_prod
 from tests._tolerances import ROUNDING
 
-pytestmark = [
-    pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK", "M-MEAN"),
-    pytest.mark.filterwarnings("ignore:.*too small for a border crop:UserWarning"),  # OP-13
-]
+pytestmark = pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK", "M-MEAN", "M-CROP")
 GEOMETRIES = {2: Data2D, 1: Data1D}
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 Bool = NDArray[np.bool_]
@@ -253,7 +251,7 @@ CASES = {
         hole=_edge_hole_16(), listed=True,
     ),
     "2d-1d-1d, standardised": _hole_case(
-        (2, 1, 1), (16, 16, 4, 4), (True, False, True), (2, 1, 1), (2, 2, 2), "ST", 1, True,
+        (2, 1, 1), (16, 16, 8, 4), (True, False, True), (2, 1, 1), (2, 2, 2), "ST", 1, True,
         "none", hole=_edge_hole_16(), listed=True,
     ),
     "1d-2d, J = 3 on the 2D block": _hole_case(
@@ -261,11 +259,13 @@ CASES = {
         hole=_middle_hole_32(), listed=True,
     ),
     "1d-1d-2d, two blocks before the 2D block": _hole_case(
-        (1, 1, 2), (4, 4, 16, 16), (True, False, True), (2, 1, 2), (2, 2, 2), None, 1, False,
+        (1, 1, 2), (4, 8, 16, 16), (True, False, True), (2, 1, 2), (2, 2, 2), None, 1, False,
         "none", hole=_edge_hole_16(), listed=False,
     ),
 }  # fmt: skip
-"""A hole of the one 2D block, constant along the 1D blocks."""
+"""A hole of the one 2D block, constant along the 1D blocks. An open 1D block has 8 samples:
+with 4, the crop of M-CROP (2 samples for S1 and S2, 3 for S3 and S4 at its level 0) would
+leave no pixel to a whole family, and the plan refuses such a configuration (M-MEAN, OP-3)."""
 
 GENERAL = {
     "2d-1d periodic, separable, list": _case(
@@ -318,7 +318,7 @@ def _operator(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd]:
 
 def _built(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd, list[str]]:
     """The operator of ``case``, its data, and the warnings its construction gave (OP-3,
-    OP-13, OP-34)."""
+    OP-34)."""
     field = _field(case)
     data = DataTensorProd(
         field, [GEOMETRIES[n] for n in case.blocks], case.mask, pbc=list(case.pbc)
@@ -445,19 +445,20 @@ def test_the_masks_and_maps_equal_the_oracle(name: str) -> None:
 @pytest.mark.parametrize("name", list(ALL))
 def test_the_windows_equal_the_oracle(name: str) -> None:
     """The window of every mean, from the engine's 0/1 maps of the product grid, equals the
-    oracle's exactly, by the table of M-MASK-TENSORPROD ("Windows"): mean and var over m⁽⁰⁾; S1 and
-    S2 over m₁(j) with the border of j; the centring of the scale with the low-pass filter in
-    every block over m⁽ᴶ⁾; S3 over m₂(j₂, j₃) or m₁(j₃) and S4 over m₂(j₁, j₃) or m₂(j₂, j₃), with
-    the larger border per block, as products of the windows of the arms and of the band map.
-    Each factor equals its own window too: the band map over the window of S1 at j₃, each arm over
-    its layer-2 mask with its border. Each denominator is the number of pixels of its window; a
+    oracle's exactly, by the table of M-MASK-TENSORPROD ("Windows") with the widths of M-CROP
+    (``tests/_crop_tensor_prod.py``): mean and var over m⁽⁰⁾; S1 and S2 over m₁(j) with the width
+    of W_j x; the centring of the scale with the low-pass filter in every block over m⁽ᴶ⁾; S3
+    over m₂(j₂, j₃) or m₁(j₃) and S4 over m₂(j₁, j₃) or m₂(j₂, j₃), with the larger width per
+    block, as products of the windows of the arms and of the band map. Each factor equals its own
+    window too: the band map over the window of S1 at j₃, each arm over its layer-2 mask with its
+    width. Each denominator is the number of pixels of its window; a
     window with no pixel is that of a mean the plan leaves out (OP-3)."""
     case = ALL[name]
     operator, _ = _operator(case)
     plan = _plan(operator)
     loop = plan.loop
     oracle = _oracle_masks(case)
-    windows = oracle["windows"]
+    windows = crop_windows_tensor_prod(oracle, case.blocks, case.J, case.L, case.pbc)
 
     assert loop.moments_weights is not None
     np.testing.assert_array_equal(loop.moments_weights, windows["mean"])
@@ -485,9 +486,7 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
         arm = {j2: second.arm_windows[position[j2]] for j2 in heads}
         np.testing.assert_array_equal(second.band_window, windows["S1"][j3], f"band of {j3}")
         for j2 in heads:
-            borders = spec.spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, case.pbc)
-            expected = spec.spec_window_tensor_prod(oracle["layer2"][j2, j3], case.blocks, borders)
-            np.testing.assert_array_equal(arm[j2], expected, f"arm {j2} of {j3}")
+            np.testing.assert_array_equal(arm[j2], windows["arms"][j2, j3], f"arm {j2} of {j3}")
         s3 = [windows["S3"][j2, j3] for j2 in heads]
         for j2, expected in zip(heads, s3, strict=True):
             found = arm[j2] * second.band_window
@@ -554,7 +553,7 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     case = EMPTY_CASES[name]
     operator, data, caught = _built(case)
     plan = _plan(operator)
-    windows = _oracle_masks(case)["windows"]
+    windows = crop_windows_tensor_prod(_oracle_masks(case), case.blocks, case.J, case.L, case.pbc)
     empty = {
         family: {key for key, w in windows[family].items() if not w.any()}
         for family in ("S1", "S3", "S4")
@@ -618,9 +617,10 @@ def _varies(case: Case, a: int) -> bool:
 def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
     """A guard of the configurations, which reads the oracle only and nothing of ESTEL. It checks
     that the cases above reach, each in at least one case: a mask with the low-pass filter in
-    every block whose field at the coarsest level, m⁽ᴶ⁾, has an invalid pixel; an open 2D block
-    where the borders β of the two pairs (j₁, j₃) and (j₂, j₃) of some S4 differ along that
-    block, the oracle's window of that S4 holding a pixel; a periodic 2D block whose hole has a
+    every block whose field at the coarsest level, m⁽ᴶ⁾, has an invalid pixel; an open block
+    where the widths of M-CROP of the two pairs (j₁, j₃) and (j₂, j₃) of some S4 differ along
+    that block, the window of that S4 holding a pixel (with J = 2, an open 2D block gives both
+    pairs 3 pixels, an open 1D block 3 or 2); a periodic 2D block whose hole has a
     sample on its first and on its last row; a first downsampling of the 2D block with a
     fraction f, 0.33 < f ≤ 0.5, at some pixel; a mask that varies along a 1D block and along the
     2D block, periodic and open; a mask that varies along a 1D block only; a mask that varies
@@ -640,13 +640,16 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
         others = tuple(i for i in range(case.grid.ndim) if not first <= i < first + 2)
         hole = np.asarray(case.grid.any(axis=others))  # the 2D samples missing somewhere
         oracle = _oracle_masks(case)
-        windows = oracle["windows"]
+        windows = crop_windows_tensor_prod(oracle, case.blocks, case.J, case.L, case.pbc)
         if all(oracle["lowpass"]) and oracle["field"][tuple(case.J)].any():
             reached["survives"].append(name)
+        _, widths = crop_widths_tensor_prod(
+            case.grid.shape, case.blocks, case.J, case.L, case.pbc, oracle["lowpass"]
+        )
         for j1, j2, j3 in windows["S4"]:
-            one = spec.spec_border_tensor_prod(list(zip(j1, j3, strict=True)), j3, case.pbc)
-            two = spec.spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, case.pbc)
-            if not case.pbc[m] and one[m] != two[m] and windows["S4"][j1, j2, j3].any():
+            one, two = widths[j1, j3], widths[j2, j3]
+            differ = any(not p and w1 != w2 for p, w1, w2 in zip(case.pbc, one, two, strict=True))
+            if differ and windows["S4"][j1, j2, j3].any():
                 reached["borders"].append(name)
                 break
         if case.pbc[m] and hole[0].any() and hole[-1].any():

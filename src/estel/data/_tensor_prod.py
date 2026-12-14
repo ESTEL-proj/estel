@@ -248,13 +248,12 @@ class DataTensorProd(Data):
     def _crop_weights(
         self, level: int, border: int, *, block: int | None = None
     ) -> NDArray[np.float64]:
-        """The border crop of block a = ``block`` at its level ``level`` (maths.md
-        M-BORDER-TENSORPROD): a NumPy float64 array of the shape of block a at that level, 0 on
-        ``border`` pixels at both ends of each of its axes, reduced as in M-BORDER when too
-        large for the block (OP-13). The crop of the field is the outer product of those of its
-        blocks."""
+        """The border crop of block a = ``block`` at its level ``level`` (maths.md M-CROP): a
+        NumPy float64 array of the shape of block a at that level, 0 on ``border`` pixels at both
+        ends of each of its axes, never reduced to fit the block (OP-13 removed): a border that
+        leaves no pixel gives 0 everywhere. The crop of the field is the outer product of those
+        of its blocks."""
         spec = self._spec(block, "_crop_weights")
-        # The OP-13 warning opens with the owner's part before its first dot: name the block.
         return spec.geometry._crop_weights_along(
             tuple(self.shape[a] for a in spec.axes),
             level,

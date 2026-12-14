@@ -37,7 +37,13 @@ from estel.scattering._plan import (
 from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics._arrays import constant
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, full_grid, load_fixture, read_manifest
+from tests.parity._compare import (
+    assert_parity,
+    compares,
+    full_grid,
+    load_fixture,
+    read_manifest,
+)
 from tests.statistics.test_layout import _static_elements
 
 pytestmark = pytest.mark.maths(
@@ -108,7 +114,8 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
     index sets holds a coefficient exactly where STL's full grid is finite, family by family: the
     values placed in the buffer come back through ``full_grid`` with STL's shapes and NaN at
     the same positions (transfer document, Part II, §14.3). S3 and S4 of ``lowpass=None`` are those
-    of ``"ST"`` (maths.md M-LP)."""
+    of ``"ST"`` (maths.md M-LP). The families of G whose means the crop of M-CROP leaves empty
+    since LF57 have fewer positions than STL's grid, and are not compared."""
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
     case = parameters["cases"][config["case"]]
@@ -130,8 +137,12 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
         **{f: full_grid(arrays, f"{name}_st_{f}") for f in ("S3", "S4")},
     }
     stats = statistics_of(_buffer(_layout.layout_tensor_prod(plan), grids), plan)
+    # The positions change only where the crop of M-CROP leaves a mean empty (G): there, not the
+    # families that LF57 changed (``tests/parity/_compare.REMOVED``).
+    empty = bool(plan.empty_scales or plan.empty_s3_pairs or plan.empty_s4_triples)
     for family in FAMILIES:
-        assert_parity(_numpy(stats.full_grid(family)), grids[family])
+        if not empty or compares("scattering_tensor_prod", name, family):
+            assert_parity(_numpy(stats.full_grid(family)), grids[family])
 
 
 @cache

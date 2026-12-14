@@ -11,7 +11,8 @@ The configurations are not those of the parity fixtures: three small fields that
 fixtures leave to their full tier or do not hold, each in under a second: a ``[2D, 1D]`` field
 open in its 2D block, two channels and two maps with ``norm="self"``; a ``[1D, 2D, 1D]`` field,
 three blocks with J = 1 in each, standardised, with a ``cross_matrix``; and ``norm="ref"`` with
-``ref_batch_mean``, by the reference of another field.
+``ref_batch_mean``, by the reference of another field. Since LF57 both compute the crop of M-CROP
+on the open blocks.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ pytestmark = pytest.mark.maths(
     "M-LP",
     "M-IDX-TENSORPROD",
     "M-S-TENSORPROD",
+    "M-CROP",
     "M-BORDER-TENSORPROD",
     "M-NORM-TENSORPROD",
     "M-MOM",
@@ -73,7 +75,7 @@ def _run(
 ) -> tuple[STOperatorTensorProd, DataTensorProd]:
     data = DataTensorProd(field, [GEOMETRIES[n] for n in blocks], pbc=pbc)
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3: the means the crop leaves empty
         return STOperatorTensorProd(data, J, **options), data
 
 
@@ -92,12 +94,13 @@ def test_open_block_two_channels_norm_self() -> None:
 
 
 def test_three_blocks_standardized_cross_matrix() -> None:
-    """[1D, 2D, 1D], 8 x 8 x 8 x 4, J = 1 in every block, open in the first and last blocks,
+    """[1D, 2D, 1D], 8 x 8 x 8 x 8, J = 1 in every block, open in the first and last blocks,
     standardised, with a ``cross_matrix`` where channel 1 has cross statistics only (OP-30),
-    ``norm="none"``: every family and the moments removed."""
+    ``norm="none"``: every family and the moments removed. An open 1D block has 8 samples: with
+    4, the crop of M-CROP leaves no pixel to S3, and the operator is refused (OP-3)."""
     blocks, pbc, J = (1, 2, 1), [False, True, False], [1, 1, 1]  # noqa: N806
     matrix = np.array([[True, True], [False, False]])
-    field = _field((1, 2, 8, 8, 8, 4), 1)
+    field = _field((1, 2, 8, 8, 8, 8), 1)
     operator, data = _run(field, blocks, pbc, J, standardize=True, cross_matrix=matrix)
     stats = operator.apply(data, norm="none")
     expected = spec.spec_apply_tensor_prod(
@@ -110,11 +113,11 @@ def test_three_blocks_standardized_cross_matrix() -> None:
 
 
 def test_norm_ref_with_batch_mean() -> None:
-    """[2D, 1D], 8 x 8 x 4, open in both blocks, J = (2, 1), the reference of another field
+    """[2D, 1D], 8 x 8 x 8, open in both blocks, J = (2, 1), the reference of another field
     averaged over its two maps (``ref_batch_mean``), then ``norm="ref"`` on a field of two
-    maps."""
+    maps. The 1D block has 8 samples, as in the test above."""
     blocks, pbc, J = (2, 1), [False, False], [2, 1]  # noqa: N806
-    target, other = _field((2, 1, 8, 8, 4), 2), _field((2, 1, 8, 8, 4), 3)
+    target, other = _field((2, 1, 8, 8, 8), 2), _field((2, 1, 8, 8, 8), 3)
     operator, data = _run(target, blocks, pbc, J)
     operator.apply(data, norm="self", ref_batch_mean=True)
     stats = operator.apply(data.with_array(_backend_array(other)), norm="ref")

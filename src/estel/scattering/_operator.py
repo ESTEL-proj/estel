@@ -383,7 +383,7 @@ class STOperatorTensorProd(STOperator):
             lowpass=lowpass,
             cross_matrix=_as_numpy(cross_matrix),
             standardize=standardize,
-            stacklevel=2,  # OP-3, OP-34 and OP-13 at the line that builds the operator
+            stacklevel=2,  # OP-3 and OP-34 at the line that builds the operator
         )
         for block in plan.wavelets.blocks:
             block.bank()  # validates L for the geometry of the block (M-WAV-1D)

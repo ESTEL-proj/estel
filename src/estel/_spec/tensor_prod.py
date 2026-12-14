@@ -28,6 +28,12 @@ standardisation, the reference and the flattening are those of ``common.py``.
   True where a sample is invalid, as in ``common``; a window is a 0/1 map of weights. The masked
   path holds no NaN: the missing samples are set to 0 (OP-27), and only a mean with an empty
   window is NaN (M-MEAN, OP-3). ``spec_masks_tensor_prod`` returns every mask and window.
+- The crop (M-CROP, since LF57): the means of the statistics take the windows of M-CROP, one
+  width per block (``spec_crop_width_tensor_prod``, ``spec_crop_window_tensor_prod``), but
+  along a block at its low-pass scale (M-BORDER-TENSORPROD, OP-81). ``spec_border_tensor_prod``
+  and the functions that crop with it (``spec_crop_tensor_prod``, ``spec_mean_tensor_prod``,
+  ``spec_window_tensor_prod``, the ``"windows"`` of ``spec_masks_tensor_prod``) keep
+  M-BORDER-TENSORPROD and its reduction (OP-13); the statistics no longer use them.
 - The statistics are STL's full grids (M-S-TENSORPROD, "Shapes"): ``mean`` and ``var`` ``(Nb, Nc)``,
   real; S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3 ``(Nb, Nc, Nc, *J, *J, *L, *L)`` indexed
   ``[c1, c2, *j2, *j3, *l2, *l3]`` and S4 ``(Nb, Nc, Nc, *J, *J, *J, *L, *L, *L)`` indexed
@@ -866,6 +872,39 @@ def spec_second_layer_masked_tensor_prod(
 # ---------------------------------------------------------------------- statistics
 
 
+def _crop_widths(
+    spatial_shape: Sequence[int],
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+    lowpass: Sequence[bool],
+) -> tuple[dict[Scale, list[int]], dict[tuple[Scale, Scale], list[int]]]:
+    """The widths of M-CROP per block (``spec_crop_width_tensor_prod``) of every map of the
+    statistics: W_j x for j ∈ J_all, from the history (j_a,) of each block, empty along a block
+    at its low-pass scale (OP-81); and the arm (j₂, j₃) of every pair of S3, from (j₂,ₐ, j₃,ₐ),
+    at the level of j₃."""
+    sets = spec_index_sets_tensor_prod(J, lowpass)
+    first = {
+        j: spec_crop_width_tensor_prod(
+            spatial_shape,
+            blocks,
+            [(j_a,) if j_a < J_a else () for j_a, J_a in zip(j, J, strict=True)],
+            j,
+            L,
+            pbc,
+        )
+        for j in sets["all"]
+    }
+    second = {
+        (j2, j3): spec_crop_width_tensor_prod(
+            spatial_shape, blocks, list(zip(j2, j3, strict=True)), j3, L, pbc
+        )
+        for j2, j3 in sets["S3"]
+    }
+    return first, second
+
+
 def _at(*index: Any) -> tuple[Any, ...]:
     """An index of the batch axis whole and of the given entries: ``[:, *index]``."""
     return (slice(None), *index)
@@ -886,15 +925,17 @@ def spec_scattering_tensor_prod(
     cross_matrix: Any = None,
 ) -> Statistics:
     """The scattering statistics S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, in STL's full
-    grids. Implements M-S-TENSORPROD, with M-IDX-TENSORPROD, M-LP, M-BORDER-TENSORPROD and M-CHAN.
+    grids. Implements M-S-TENSORPROD, with M-IDX-TENSORPROD, M-LP, M-CROP and M-CHAN, and
+    M-BORDER-TENSORPROD along a block at its low-pass scale (OP-81).
 
     S1 and S2 (M-S1, M-S2) at every scale of J_all, on W_{j,l} of ``spec_first_layer_tensor_prod``:
     the centred field at the scale with the low-pass filter in every block, orientation 0 only along
     a block at its low-pass scale. S3 and S4 (M-S3, M-S4) on the wavelet scales only (OP-43):
     U_{j₂,l₂} at level j₂ is downsampled block by block to the level of j₃ (D_{j₂→j₃}), then the
     block convolutions of scale j₃ are applied (``spec_wavelet_transform_tensor_prod``). Every mean
-    is taken at the level of its arguments, over the pixels left by the larger of their two borders,
-    block by block. S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix`` only; S3 and S4
+    is taken at the level of its arguments, over the window of M-CROP: in each block, the larger
+    of the widths of its two maps (``spec_crop_width_tensor_prod``,
+    ``spec_crop_window_tensor_prod``); a window with no pixel gives NaN (OP-3). S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix`` only; S3 and S4
     for both orders of each pair. Everything is stored complex, and NaN where it is not computed.
     """
     blocks = _check_blocks(blocks)
@@ -905,14 +946,14 @@ def spec_scattering_tensor_prod(
     extended = [j_a + int(lp) for j_a, lp in zip(J, lowpass, strict=True)]
     n_orient = math.prod(L)
 
-    # Layer 1: W_j x at level j for every j of J_all, (Nb, Nc, *L', *spatial), and its borders.
+    # Layer 1: W_j x at level j for every j of J_all, (Nb, Nc, *L', *spatial), and the widths
+    # of M-CROP of every map.
     w = {j: spec_first_layer_tensor_prod(x, blocks, j, J, L, pbc) for j in sets["all"]}
-    border1 = {
-        j: spec_border_tensor_prod(
-            [(j_a,) if j_a < J_a else () for j_a, J_a in zip(j, J, strict=True)], j, pbc
-        )
-        for j in sets["all"]
-    }
+    width1, width2 = _crop_widths(x.shape[2:], blocks, J, L, pbc, lowpass)
+
+    def window(j: Scale, widths: list[list[int]]) -> NDArray[np.bool_]:
+        """The window of a mean at the level of j, of the maps of ``widths``."""
+        return spec_crop_window_tensor_prod(w[j].shape[w[j].ndim - n_spatial :], blocks, widths)
 
     # Layer 2: W_{j3} D_{j2→j3} U_{j2} x at level j3, (Nb, Nc, *L(l2), *L(l3), *spatial).
     every_block = [True] * n_blocks
@@ -921,9 +962,6 @@ def spec_scattering_tensor_prod(
         steps = [b - a for a, b in zip(j2, j3, strict=True)]
         modulus = spec_level_tensor_prod(np.abs(w[j2]), blocks, steps, pbc)
         v[j2, j3] = spec_wavelet_transform_tensor_prod(modulus, blocks, L, pbc, every_block)
-
-    def border2(j2: Scale, j3: Scale) -> list[int]:
-        return spec_border_tensor_prod(list(zip(j2, j3, strict=True)), j3, pbc)
 
     s1 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
     s2 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
@@ -938,6 +976,7 @@ def spec_scattering_tensor_prod(
 
             for j in sets["all"]:
                 orientations = w[j].shape[2 : 2 + n_blocks]
+                window1 = window(j, [width1[j]])
                 for ell in itertools.product(*(range(n) for n in orientations)):
                     z1, z2 = w[j][_at(c1, *ell)], w[j][_at(c2, *ell)]
                     if c1 == c2:
@@ -948,32 +987,29 @@ def spec_scattering_tensor_prod(
                         r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
                         first = r1 * np.conj(r2)
                         second = z1 * np.conj(z2)
-                    s1[_at(c1, c2, *j, *ell)] = spec_mean_tensor_prod(first, blocks, border1[j])
-                    s2[_at(c1, c2, *j, *ell)] = spec_mean_tensor_prod(second, blocks, border1[j])
+                    s1[_at(c1, c2, *j, *ell)] = common.spec_window_mean(first, window1)
+                    s2[_at(c1, c2, *j, *ell)] = common.spec_window_mean(second, window1)
 
-            # S3 and S4: the sums over pixels, every orientation at once, after the crop.
-            # Orientations are flattened in row-major order (block 0 slowest), then unflattened.
+            # S3 and S4: the sums over the pixels of the window, every orientation at once; a
+            # window with no pixel leaves the mean NaN (OP-3). Orientations are flattened in
+            # row-major order (block 0 slowest), then unflattened.
             for a, b in orders:
                 for j2, j3 in sets["S3"]:
-                    border = np.maximum(border2(j2, j3), border1[j3]).tolist()
-                    second_layer = _pixels(
-                        spec_crop_tensor_prod(v[j2, j3][:, a], blocks, border), n_spatial
-                    )
-                    first_layer = _pixels(
-                        spec_crop_tensor_prod(w[j3][:, b], blocks, border), n_spatial
-                    )
+                    window3 = window(j3, [width2[j2, j3], width1[j3]])
+                    if not window3.any():
+                        continue
+                    second_layer = v[j2, j3][:, a][..., window3]
+                    first_layer = w[j3][:, b][..., window3]
                     second_layer = second_layer.reshape(nb, n_orient, n_orient, -1)
                     first_layer = first_layer.reshape(nb, n_orient, -1)
                     total = np.einsum("bikp,bkp->bik", second_layer, np.conj(first_layer))
                     s3[_at(a, b, *j2, *j3)] = (total / second_layer.shape[-1]).reshape(nb, *L, *L)
                 for j1, j2, j3 in sets["S4"]:
-                    border = np.maximum(border2(j1, j3), border2(j2, j3)).tolist()
-                    left = _pixels(
-                        spec_crop_tensor_prod(v[j1, j3][:, a], blocks, border), n_spatial
-                    )
-                    right = _pixels(
-                        spec_crop_tensor_prod(v[j2, j3][:, b], blocks, border), n_spatial
-                    )
+                    window4 = window(j3, [width2[j1, j3], width2[j2, j3]])
+                    if not window4.any():
+                        continue
+                    left = v[j1, j3][:, a][..., window4]
+                    right = v[j2, j3][:, b][..., window4]
                     left = left.reshape(nb, n_orient, n_orient, -1)
                     right = right.reshape(nb, n_orient, n_orient, -1)
                     total = np.einsum("bikp,bjkp->bijk", left, np.conj(right))
@@ -993,15 +1029,17 @@ def spec_scattering_masked_tensor_prod(
 ) -> Statistics:
     """The scattering statistics S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, with the mask m⁽⁰⁾
     ``invalid``, in STL's full grids. Implements M-MASK-TENSORPROD, with M-S-TENSORPROD,
-    M-IDX-TENSORPROD, M-LP, M-BORDER-TENSORPROD, M-MEAN and M-CHAN.
+    M-IDX-TENSORPROD, M-LP, M-CROP, M-MEAN and M-CHAN, and M-BORDER-TENSORPROD along a block at
+    its low-pass scale (OP-81).
 
     As ``spec_scattering_tensor_prod``, in the order of M-MASK-TENSORPROD: the first layer by
     ``spec_first_layer_masked_tensor_prod`` and the second by
     ``spec_second_layer_masked_tensor_prod``, data and masks together. Every mean is taken over its
-    window, by the table of the entry (``spec_masks_tensor_prod``, ``"windows"``): S1 and S2 at j
-    over m₁(j) with the border of j; S3 over m₂(j₂, j₃) union m₁(j₃) and S4 over m₂(j₁, j₃)
-    union m₂(j₂, j₃), with the larger border per block. A mean whose window is empty is NaN
-    (M-MEAN, OP-3). The samples of ``x`` on m⁽⁰⁾ are never read by a valid output (the entry,
+    window, by the table of M-MASK-TENSORPROD ("Windows") with the widths of M-CROP
+    (``spec_crop_width_tensor_prod``, ``spec_crop_window_tensor_prod``): S1 and S2 at j over
+    m₁(j) with the width of W_j x; S3 over m₂(j₂, j₃) union m₁(j₃) and S4 over m₂(j₁, j₃) union
+    m₂(j₂, j₃), with the larger width per block. A mean whose window is empty is NaN (M-MEAN,
+    OP-3). The samples of ``x`` on m⁽⁰⁾ are never read by a valid output (the entry,
     "Moments and standardisation").
     """
     blocks = _check_blocks(blocks)
@@ -1023,7 +1061,32 @@ def spec_scattering_masked_tensor_prod(
         v[j2, j3], layer2[j2, j3] = spec_second_layer_masked_tensor_prod(
             np.abs(w[j2]), layer1[j2], blocks, j2, j3, L, pbc
         )
-    windows = _windows(invalid, layer1, layer2, blocks, J, pbc, lowpass)
+    # The window of every mean (M-MASK-TENSORPROD, "Windows"; M-CROP, "A mean").
+    width1, width2 = _crop_widths(invalid.shape, blocks, J, L, pbc, lowpass)
+    windows: dict[str, dict[Any, NDArray[np.bool_]]] = {
+        "S1": {
+            j: spec_crop_window_tensor_prod(layer1[j].shape, blocks, [width1[j]], layer1[j])
+            for j in sets["all"]
+        },
+        "S3": {
+            (j2, j3): spec_crop_window_tensor_prod(
+                layer1[j3].shape,
+                blocks,
+                [width2[j2, j3], width1[j3]],
+                layer2[j2, j3] | layer1[j3],
+            )
+            for j2, j3 in sets["S3"]
+        },
+        "S4": {
+            (j1, j2, j3): spec_crop_window_tensor_prod(
+                layer1[j3].shape,
+                blocks,
+                [width2[j1, j3], width2[j2, j3]],
+                layer2[j1, j3] | layer2[j2, j3],
+            )
+            for j1, j2, j3 in sets["S4"]
+        },
+    }
 
     s1 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
     s2 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
@@ -1049,15 +1112,15 @@ def spec_scattering_masked_tensor_prod(
                     second = z1 * np.conj(z2)
                 orientations = tuple(slice(0, n) for n in w[j].shape[2 : 2 + n_blocks])
                 window = windows["S1"][j]
-                s1[_at(c1, c2, *j, *orientations)] = spec_masked_mean_tensor_prod(first, window)
-                s2[_at(c1, c2, *j, *orientations)] = spec_masked_mean_tensor_prod(second, window)
+                s1[_at(c1, c2, *j, *orientations)] = common.spec_window_mean(first, window)
+                s2[_at(c1, c2, *j, *orientations)] = common.spec_window_mean(second, window)
 
             # S3, [b, *l2, *l3], and S4, [b, *l1, *l2, *l3]: every orientation at once.
             for a, b in orders:
                 for j2, j3 in sets["S3"]:
                     right = w[j3][:, b]  # (Nb, *L(l3), *spatial)
                     right = right.reshape(nb, *ones, *right.shape[1:])
-                    s3[_at(a, b, *j2, *j3)] = spec_masked_mean_tensor_prod(
+                    s3[_at(a, b, *j2, *j3)] = common.spec_window_mean(
                         v[j2, j3][:, a] * np.conj(right), windows["S3"][j2, j3]
                     )
                 for j1, j2, j3 in sets["S4"]:
@@ -1065,7 +1128,7 @@ def spec_scattering_masked_tensor_prod(
                     right = v[j2, j3][:, b]  # (Nb, *L(l2), *L(l3), *spatial)
                     left = left.reshape(nb, *L, *ones, *left.shape[1 + n_blocks :])
                     right = right.reshape(nb, *ones, *right.shape[1:])
-                    s4[_at(a, b, *j1, *j2, *j3)] = spec_masked_mean_tensor_prod(
+                    s4[_at(a, b, *j1, *j2, *j3)] = common.spec_window_mean(
                         left * np.conj(right), windows["S4"][j1, j2, j3]
                     )
     return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}

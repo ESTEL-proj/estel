@@ -12,9 +12,9 @@ and the file round trip. The masks, the windows and the values against the oracl
 M-MASK-TENSORPROD are in ``test_masks_oracle_tensor_prod.py``.
 
 The open 2D block of 32 x 32 with J = 2 is the smallest that leaves a valid pixel to every
-second-layer mean with a hole: two 5-tap supports and a border of 4 on a 16 x 16 level (OP-13)
-cover a 16 x 16 block whatever the hole, and the single-domain plan lists the same empty means
-on the same hole (``test_an_empty_mean_is_left_out_as_on_single_domain_data``).
+second-layer mean with a hole: two 5-tap supports and the crop of the second layer on a 16 x 16
+level cover a 16 x 16 block whatever the hole, and the single-domain plan lists the same empty
+means on the same hole (``test_an_empty_mean_is_left_out_as_on_single_domain_data``).
 """
 
 from __future__ import annotations
@@ -38,8 +38,8 @@ from tests._tolerances import ROUNDING
 
 pytestmark = [
     pytest.mark.maths("M-MASK", "M-DOWN-MASK", "M-MEAN", "M-DATA-TENSORPROD"),
-    # OP-13 on the open 8-point time block.
-    pytest.mark.filterwarnings("ignore:.*too small for a border crop:UserWarning"),
+    # OP-3: the means that the crop of M-CROP leaves empty on the open 8-point time block.
+    pytest.mark.filterwarnings("ignore:.*have no pixel left:UserWarning"),
 ]
 
 N, T = 32, 8
@@ -75,7 +75,7 @@ def _data(field: NDArray[np.float64], mask: Any) -> DataTensorProd:
 
 def _operator(data: DataTensorProd, **options: Any) -> STOperatorTensorProd:
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         return STOperatorTensorProd(data, J, L, standardize=False, **options)
 
 
@@ -263,7 +263,7 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
         np.moveaxis(field, -1, 0), [Data1D, Data2D], mask=[None, mask], pbc=[False, False]
     )
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         stats = STOperatorTensorProd(first, scales, L, standardize=False).apply(first, norm="none")
         other = STOperatorTensorProd(second, scales[::-1], L[::-1], standardize=False).apply(
             second, norm="none"
@@ -282,23 +282,14 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
         )
 
 
-_UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="OP-82 on open data: since LF57 the means of 1D and 2D data take the crop of "
-    "M-CROP, the blocks of a tensor product that of M-BORDER-TENSORPROD until LF57's pull "
-    "request for tensor products, which removes this mark",
-)
-
-
 _MASK_1D = np.arange(64) == 20
 
 
 @pytest.mark.parametrize(
     ("cls", "shape", "L", "mask", "pbc"),
     [
-        pytest.param(Data2D, (N, N), 4, _hole(), False, marks=_UNTIL_LF57_TENSOR_PROD, id="2D"),
-        pytest.param(Data1D, (64,), 2, _MASK_1D, False, marks=_UNTIL_LF57_TENSOR_PROD, id="1D"),
+        pytest.param(Data2D, (N, N), 4, _hole(), False, id="2D"),
+        pytest.param(Data1D, (64,), 2, _MASK_1D, False, id="1D"),
         pytest.param(Data2D, (N, N), 4, _hole(), True, id="2D-periodic"),
         pytest.param(Data1D, (64,), 2, _MASK_1D, True, id="1D-periodic"),
     ],
@@ -317,7 +308,7 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     plain = cls(field, mask=mask, pbc=pbc)
     product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         expected = estel.STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)
         found = STOperatorTensorProd(product, [2], [L], lowpass=None)
     stats, reference = found.apply(product, norm="none"), expected.apply(plain, norm="none")
@@ -457,7 +448,7 @@ def test_every_mask_of_the_definition_is_computed(
     field = np.where(data.mask, 0.0, _numpy(data.array))
     as_array = DataTensorProd(field, list(data.blocks), data.mask.copy(), pbc=list(data.pbc))
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         operator = STOperatorTensorProd(data, *scales, standardize=False)
         other = STOperatorTensorProd(as_array, *scales, standardize=False)
     vector = _vector(operator, data)

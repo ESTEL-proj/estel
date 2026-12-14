@@ -7,7 +7,7 @@ with its scale and orientation axes permuted block by block, within each group (
 j3, or j1, j2 and j3; and the orientations alike). STL's order of the blocks only changes the
 rounding (maths.md M-W1-TENSORPROD, "Checked": 1.0e-15), so the two sides are compared in float64
 with the tolerances of transfer document, Part II, §14.3. The fields are open in the 2D block and
-periodic in the 1D block, so that the borders of the blocks are permuted too (M-BORDER-TENSORPROD),
+periodic in the 1D block, so that the crops of the blocks are permuted too (M-CROP),
 with the low-pass filter of every block and the centred scale (M-LP); and with ``norm="self"``, so
 that the normalisation is permuted with them.
 """
@@ -25,8 +25,8 @@ from estel.backend import _registry
 from tests.parity._compare import assert_parity
 
 pytestmark = [
-    pytest.mark.maths("M-W1-TENSORPROD", "M-S-TENSORPROD", "M-BORDER-TENSORPROD", "M-LP"),
-    pytest.mark.filterwarnings("ignore:.*too small for a border crop:UserWarning"),  # OP-13
+    pytest.mark.maths("M-W1-TENSORPROD", "M-S-TENSORPROD", "M-CROP", "M-LP"),
+    pytest.mark.filterwarnings("ignore:.*have no pixel left:UserWarning"),  # OP-3
 ]
 # The number of index groups (of scales, then of orientations) of each family.
 GROUPS = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}

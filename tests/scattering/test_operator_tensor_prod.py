@@ -1,6 +1,6 @@
 """``STOperatorTensorProd``: its construction, its errors, and what it shares with
 ``STOperator`` (task T3.2, issue #23; transfer document, Part II, §12.6; maths.md M-DATA-TENSORPROD,
-M-DEF-TENSORPROD, M-LP, M-IDX-TENSORPROD, OP-8, OP-13, OP-34, OP-41, OP-82, OP-83).
+M-DEF-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-CROP, OP-3, OP-8, OP-34, OP-41, OP-82, OP-83).
 
 The values are compared with STL in ``tests/parity/test_tensor_prod.py`` and with the oracle in
 ``tests/spec/test_operator_tensor_prod.py``; these tests check the operator itself: a tensor
@@ -30,8 +30,8 @@ from tests.parity._compare import assert_parity
 
 pytestmark = [
     pytest.mark.maths("M-DATA-TENSORPROD", "M-DEF-TENSORPROD", "M-LP", "M-IDX-TENSORPROD"),
-    # OP-13 on these small open blocks; tested in the last test.
-    pytest.mark.filterwarnings("ignore:.*too small for a border crop:UserWarning"),
+    # OP-3: the crop leaves some means of these small open blocks empty; tested below.
+    pytest.mark.filterwarnings("ignore:.*have no pixel left:UserWarning"),
 ]
 
 
@@ -53,20 +53,11 @@ def _space_time(shape: tuple[int, ...] = (1, 1, 8, 8, 8), seed: int = 0) -> Data
     return DataTensorProd(_field(shape, seed), [Data2D, Data1D], pbc=[True, False])
 
 
-_UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="OP-82 on open data: since LF57 the means of 1D and 2D data take the crop of "
-    "M-CROP, the blocks of a tensor product that of M-BORDER-TENSORPROD until LF57's pull "
-    "request for tensor products, which removes this mark",
-)
-
-
 @pytest.mark.parametrize(
     ("cls", "shape", "L", "pbc"),
     [
-        pytest.param(Data2D, (2, 2, 16, 16), 4, False, marks=_UNTIL_LF57_TENSOR_PROD, id="2D"),
-        pytest.param(Data1D, (1, 2, 32), 2, False, marks=_UNTIL_LF57_TENSOR_PROD, id="1D"),
+        pytest.param(Data2D, (2, 2, 16, 16), 4, False, id="2D"),
+        pytest.param(Data1D, (1, 2, 32), 2, False, id="1D"),
         pytest.param(Data2D, (2, 2, 16, 16), 4, True, id="2D-periodic"),
         pytest.param(Data1D, (1, 2, 32), 2, True, id="1D-periodic"),
     ],
@@ -85,7 +76,7 @@ def test_one_block_without_lowpass_is_the_cartesian_geometry(
     plain = cls(field, pbc=pbc)
     product = DataTensorProd(field, [cls], pbc=[pbc])
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         expected = STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)
         found = STOperatorTensorProd(product, [2], [L], lowpass=None)
         with_lowpass = STOperatorTensorProd(product, [2], [L])
@@ -221,8 +212,8 @@ def test_arguments_are_checked_at_construction() -> None:
 
 def test_warnings_of_the_lowpass_filter_and_of_the_borders() -> None:
     """A block whose sizes are not divisible by 2^J_a warns and has no low-pass filter
-    (OP-34); a border too large for a block is reduced with one warning for the operator
-    (OP-13)."""
+    (OP-34); a crop that leaves no pixel to a mean is never reduced (M-CROP, OP-13 removed): the
+    mean is NaN, with one warning for the operator that lists it (OP-3)."""
     data = DataTensorProd(_field((1, 1, 8, 8, 12)), [Data2D, Data1D], pbc=[True, True])
     with pytest.warns(UserWarning, match=r"block 1 .* has no low-pass filter") as record:
         operator = STOperatorTensorProd(data, [2, 3])
@@ -234,11 +225,16 @@ def test_warnings_of_the_lowpass_filter_and_of_the_borders() -> None:
     open_data = DataTensorProd(_field((1, 1, 8, 8, 8)), [Data2D, Data1D], pbc=[False, False])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        STOperatorTensorProd(open_data, [2, 2])
-    reduced = [w for w in caught if "too small for a border crop" in str(w.message)]
-    assert len(reduced) == 1
+        open_operator = STOperatorTensorProd(open_data, [2, 2])
+    assert not [w for w in caught if "too small for a border crop" in str(w.message)]
+    empty = [w for w in caught if "have no pixel left" in str(w.message)]
+    assert len(empty) == 1
+    # At j3 = (1, 1) the 1D block has 4 samples, fewer than twice the width of any arm.
+    open_plan = open_operator.plan
+    assert isinstance(open_plan, STPlanTensorProd)
+    assert ((0, 0), (1, 1)) in open_plan.empty_s3_pairs
     # Both warnings point at the line that builds the operator.
-    assert reduced[0].filename == __file__
+    assert empty[0].filename == __file__
 
 
 def test_tables_of_the_loop_grow_with_the_chunks() -> None:

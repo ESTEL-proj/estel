@@ -30,7 +30,13 @@ from numpy.typing import NDArray
 
 from estel._spec import cartesian, common
 from estel._spec import tensor_prod as spec
-from tests.parity._compare import assert_parity, full_grid, load_fixture, read_manifest
+from tests.parity._compare import (
+    assert_parity,
+    compares,
+    full_grid,
+    load_fixture,
+    read_manifest,
+)
 
 pytestmark = pytest.mark.maths(
     "M-NOT-TENSORPROD",
@@ -77,7 +83,7 @@ def _scattering_runs() -> list[Any]:
 def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     """``mean``, ``var``, S1 to S4 as stored (S1 and S2 only with ``lowpass=None``), and the
     moments of the standardisation, of each configuration of ``scattering_tensor_prod``, without
-    normalisation.
+    normalisation; but the families that the crop of M-CROP changes on open blocks since LF57.
 
     Slow: case D, three blocks, about 0.8 s of CPU locally and over 1 s on CI.
     """
@@ -100,7 +106,9 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     assert_parity(out["mean"], arrays[f"{prefix}_mean"], scale=scale)
     assert_parity(out["var"], arrays[f"{prefix}_var"])
     for family in GRIDS if lowpass == "ST" else ("S1", "S2"):
-        assert_parity(out[family], full_grid(arrays, f"{prefix}_{family}"))
+        # Not the families that LF57 changed on purpose (``tests/parity/_compare.REMOVED``).
+        if compares("scattering_tensor_prod", name, family):
+            assert_parity(out[family], full_grid(arrays, f"{prefix}_{family}"))
     if config.get("standardize", False):
         for key in ("mean_pre_std", "std_pre_std"):
             assert_parity(out[key], arrays[f"{prefix}_{key}"])
@@ -147,20 +155,11 @@ def test_normalised_statistics_equal_the_fixture() -> None:
     assert_parity(store["vector"], arrays["vector_real"])
 
 
-_UNTIL_LF57_TENSOR_PROD = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="OP-82 on open data: since LF57 the oracle of 1D and 2D data takes the crop of "
-    "M-CROP, that of tensor products M-BORDER-TENSORPROD until LF57's pull request for tensor "
-    "products, which removes this mark",
-)
-
-
 @pytest.mark.parametrize(
     ("ndim", "shape", "pbc"),
     [
         pytest.param(2, (16, 16), True, id="2d"),
-        pytest.param(1, (16,), False, marks=_UNTIL_LF57_TENSOR_PROD, id="1d"),
+        pytest.param(1, (16,), False, id="1d"),
         pytest.param(1, (16,), True, id="1d-periodic"),
     ],
 )

@@ -52,6 +52,13 @@ REMOVED: dict[str, dict[str, Removed]] = {
     "plan_2d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
     "plan_1d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
     "empty_means_1d": {"deep_open": LF57},
+    # Tensor products: S3 and S4 of every configuration with an open block; with J = 3 (G), the
+    # S1 and S2 means of the 8 x 4 level of the 2D block too, reduced by OP-13 and left empty by
+    # M-CROP (OP-3).
+    "scattering_tensor_prod": {
+        **dict.fromkeys(("B", "D", "E", "one_d_one_d", "single_1d"), frozenset({"S3", "S4"})),
+        "G": frozenset({"S1", "S2", "S3", "S4"}),
+    },
 }
 """The comparisons with STL removed, by fixture, configuration and family: ESTEL changed these
 values on purpose, so that STL no longer gives them. A pull request that changes values removes
@@ -71,7 +78,11 @@ compare mean by mean.
 
 LF57, the border crop of non-periodic 1D and 2D data: S3, S4 and the vectors (:data:`LF57`) of
 every configuration above, and the S1 and S2 mean of scale 3 of the open configurations of the
-plan fixtures, which the crop leaves empty."""
+plan fixtures, which the crop leaves empty. LF57 on tensor products: S3 and S4 of the
+configurations of ``scattering_tensor_prod`` with an open block, and S1 and S2 of G; mean and var
+stay compared, and every configuration whose blocks are all periodic (A, F, single_2d and the
+variants of A) or whose crop is unchanged (C: one open 1D block of 8 samples, J = 1) keeps every
+family."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:

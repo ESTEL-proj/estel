@@ -44,7 +44,7 @@ def _differentiated(data: DataTensorProd, scales: list[int]) -> tuple[Any, Any]:
     """The array of ``data`` and ``to_vector`` of its statistics, ``norm="self"``, as a
     function of that array."""
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         operator = STOperatorTensorProd(data, scales, standardize=False)
 
     def function(array: Any) -> Any:
