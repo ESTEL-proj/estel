@@ -1,4 +1,4 @@
-"""The oracle of the border crop of step 2, M-BORDER2 (``docs/maths_step2.md`` §6.13; register card
+"""The oracle of the border crop of step 2, M-CROP (``docs/maths_step2.md`` §6.13; register card
 LF57, issue #158), for Cartesian data, 1D and 2D, and its independent check.
 
 The independent check is the one the card names in "Done when":
@@ -29,7 +29,7 @@ from estel._spec import cartesian, common
 from estel._spec.cartesian import CROP_EPSILON_CARTESIAN as EPSILON
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-BORDER2")
+pytestmark = pytest.mark.maths("M-CROP")
 
 
 def _close(actual: Any, expected: Any) -> None:
@@ -49,7 +49,7 @@ SECOND_LAYER = [(j2, j3) for j3 in range(J_2D) for j2 in range(j3 + 1)]
 
 
 class TestWidthsOfTheEntry2D:
-    """The widths of "Values" of M-BORDER2, reproduced at 128² with J = 5 and L = 4, without
+    """The widths of "Values" of M-CROP, reproduced at 128² with J = 5 and L = 4, without
     periodicity; and the fractions of the study's findings (issue #158)."""
 
     @pytest.mark.parametrize("j", range(J_2D), ids=lambda j: f"j={j}")
@@ -155,7 +155,7 @@ class TestHandDerivation1D:
     q_m = |s[m]|, m = 0 … 5, the moduli of the kernel of M-SMOOTH-1D: 0.04879, 0.05638, 0.49241,
     0.49241, 0.05638, 0.04879, Q = Σ q_m = 1.19517.
 
-    **The rules** (M-BORDER2, "The padded fraction"). A filtering reads, for the output n, the
+    **The rules** (M-CROP, "The padded fraction"). A filtering reads, for the output n, the
     samples n - 2 … n + 2 on the taps 0 … 4 (M-CONV): f'[n] = Σ_m p_m f[n + m - 2] / P. A
     downsampling reads the samples 2n - 2 … 2n + 3 on the taps 0 … 5 (M-DOWN, OP-2): f'[n] = Σ_m
     q_m f[2n - 2 + m] / Q. A sample of the padding (index < 0 or ≥ N) counts 1; the field at
@@ -220,7 +220,7 @@ class TestHandDerivation1D:
 
 
 class TestWidths1D:
-    """The 1D widths at 128 samples with J = 5, which the entry gives (M-BORDER2, "Values"):
+    """The 1D widths at 128 samples with J = 5, which the entry gives (M-CROP, "Values"):
     2 px for W_j x; for ψ ⋆ U_j2 at the level of j3, 3 px when j3 = j2 and 2 px otherwise (in
     2D, 3 px up to j3 - j2 = 1); 3 px for the common window.
     The cases j3 - j2 ≤ 1 at the finest levels are derived by hand in ``TestHandDerivation1D``."""

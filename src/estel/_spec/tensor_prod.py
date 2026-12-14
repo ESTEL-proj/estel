@@ -584,7 +584,7 @@ def spec_crop_width_tensor_prod(
     L: Sequence[int],  # noqa: N803
     pbc: Sequence[bool],
 ) -> list[int]:
-    """β_a, the width of the window of a map in each block. Implements M-BORDER2 of
+    """β_a, the width of the window of a map in each block. Implements M-CROP of
     ``docs/maths_step2.md`` (in a tensor product, one width per block), with M-BORDER-TENSORPROD
     for the low-pass scale (OP-81).
 
@@ -624,7 +624,7 @@ def spec_crop_window_tensor_prod(
     invalid: Mask = None,
 ) -> NDArray[np.bool_]:
     """The window of a mean on the product grid at its level, True on the samples it reads.
-    Implements M-BORDER2 of ``docs/maths_step2.md`` ("A mean"), with M-MASK-TENSORPROD and
+    Implements M-CROP of ``docs/maths_step2.md`` ("A mean"), with M-MASK-TENSORPROD and
     M-MEAN.
 
     ``widths`` holds, for each map of the mean (one, or two for a pair), its width in each block
