@@ -63,7 +63,7 @@ the covariance is
 C_{ik} = G_{ik} - m_i\, \overline{m_k}
 ```
 
-- **Rule.** C\_ik = G\_ik, with no correction, when the plan proves that m\_i = 0 or m\_k = 0: the last filter of that map is band-pass and w is full. Otherwise the correction is applied.
+- **Rule.** C\_ik = G\_ik, with no correction, when the plan proves that m\_i = 0 or m\_k = 0 ("What the plan centres", below). Otherwise the correction is applied.
 - **Cost.** One sum per map for m, and an outer product on arrays of coefficients.
 - **Numerical stability.** G − m m^H subtracts two close numbers when the mean dominates the fluctuations. Measured in float32, on the maps that end with a low-pass filter:
 
