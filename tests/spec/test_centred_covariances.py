@@ -837,6 +837,20 @@ class TestWindows:
         np.testing.assert_array_equal(windows["S4"][0, 0, 2], two_2)
         np.testing.assert_array_equal(windows["S4"][0, 1, 2], three_2)
 
+    def test_the_windows_of_open_masked_1d_data(self) -> None:
+        """``1d-open-mask``, level 1, 32 samples: the widths of M-CROP in 1D (2 for W_j x and
+        for ψ ⋆ D U_{j2} x with j3 > j2, 3 with j3 = j2), each window without the invalid samples
+        of its own map, and the pairs their intersection."""
+        maps, windows = _maps_and_windows(CASES["1d-open-mask"])
+        two, three = self._rectangle((32,), (2,)), self._rectangle((32,), (3,))
+        band, arm_0, arm_1 = maps["mask1"][1], maps["mask2"][0, 1], maps["mask2"][1, 1]
+        np.testing.assert_array_equal(windows["first"][1], two & ~band)
+        np.testing.assert_array_equal(windows["second"][0, 1], two & ~arm_0)
+        np.testing.assert_array_equal(windows["second"][1, 1], three & ~arm_1)
+        np.testing.assert_array_equal(windows["S2"][1], two & ~band)
+        np.testing.assert_array_equal(windows["S3"][0, 1], two & ~(arm_0 | band))
+        np.testing.assert_array_equal(windows["S4"][0, 1, 1], three & ~(arm_0 | arm_1))
+
     @pytest.mark.parametrize("name", MASKED_PERIODIC_CASES)
     def test_on_periodic_data_with_a_mask_the_windows_are_those_of_1_0_0(self, name: str) -> None:
         """No border on periodic data: S2 runs over the valid pixels of its map (the S2 window of
