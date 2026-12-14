@@ -118,7 +118,8 @@ gap.
 Slow: 512 draws at 64 x 64 and 64 draws at 128 x 128 and 256 x 256, three estimates of each with
 J = 5, since the standard error of a mean falls only as the root of the number of pixels and of
 draws: 18 s of CPU time in one process (6 s, 2 s and 10 s) before LF57, which leaves the time
-of the computation unchanged (up to 35 s measured on a loaded laptop); full tier only. PyTorch, float64, one thread (``conftest.py``).
+of the computation unchanged (up to 35 s measured on a loaded laptop); full tier only. PyTorch,
+float64, one thread (``conftest.py``).
 """
 
 from __future__ import annotations
