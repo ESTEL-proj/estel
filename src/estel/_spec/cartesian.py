@@ -755,66 +755,51 @@ def spec_windows_centred_cartesian(
     maps: dict[str, Any],
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> dict[str, Any]:
-    """The window of every mean of the centred statistics, True on the samples it reads, and
-    whether each level is centred, 1D or 2D. Implements M-COV of ``docs/maths_step2.md`` ("What
-    the plan centres", "The window") and M-WIN, with the widths of M-CROP and the masks of
-    ``maps`` (``spec_maps_cartesian``; M-MASK).
+    """The window of every map and of every mean of the centred statistics, True on the samples
+    it reads, and whether the covariances of each level are corrected, 1D or 2D. Implements M-COV
+    of ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN (one window per
+    pair), with the widths of M-CROP and the masks of ``maps`` (``spec_maps_cartesian``; M-MASK).
 
     - ``"centred"[d]``: every map of level d ends with a wavelet, so the plan proves its mean
       zero exactly when its window is the whole level of a periodic domain without mask; the
-      level is centred otherwise.
-    - ``"S1"[j]``: the window of the map W_j x, its width of M-CROP and its mask, in every
-      case: S1 takes no correction and keeps the largest window it can have.
-    - At a centred level, ``"S2"[j]``, ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]`` are its common
-      window: the rectangle of the largest width of M-CROP among the maps of the level
-      (``spec_common_width_cartesian``), without the invalid pixels of every map of the level.
-    - At a level not centred, each mean keeps its own window: that of W_j x for S2; for S3 and
-      S4 the intersection of the windows of their two maps, the larger width and the union of
-      their masks (M-CROP, "A mean"). On 2D and 1D data a level is not centred only on a
-      periodic domain without mask, where every width is 0 and every mask ``None``: these
-      windows are then the whole level. The general form is kept as the entry states it.
+      covariances of the level are corrected otherwise.
+    - ``"first"[j]``: the window of the map W_j x, the rectangle of its width of M-CROP without
+      its invalid pixels; ``"second"[j2, j3]``: that of ψ ⋆ D_{j2→j3} U_{j2} x. A map's window
+      depends on its history only, not on its orientation or its channel.
+    - ``"S1"[j]`` and ``"S2"[j]``: the window of W_j x: S1 takes no correction and keeps its own
+      window, and S2 runs over the window of its map, that of S1.
+    - ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]``: the window of the pair, the intersection of the
+      windows of its two maps, that is the rectangle of the larger of their two widths without
+      the invalid pixels of either map (M-MASK, OP-35). Its second moment and its two means run
+      over it.
     """
     level_shape = [tuple(n >> d for n in spatial_shape) for d in range(J)]
     mask1, mask2 = maps["mask1"], maps["mask2"]
     proved = pbc and mask1[0] is None
 
-    def width(history: tuple[int, ...], level: int) -> int:
-        return spec_crop_width_cartesian(spatial_shape, history, level, L, pbc, K)
+    def window(history: tuple[int, ...], level: int, invalid: Mask) -> NDArray[np.bool_]:
+        width = spec_crop_width_cartesian(spatial_shape, history, level, L, pbc, K)
+        return spec_crop_window_cartesian(level_shape[level], (width,), invalid)
 
-    centred = [not proved for _ in range(J)]
-    s1 = [spec_crop_window_cartesian(level_shape[j], (width((j,), j),), mask1[j]) for j in range(J)]
-    common_window = []
-    for d in range(J):
-        invalid = mask1[d]
-        for j2 in range(d + 1):
-            invalid = _union(invalid, mask2[j2, d])
-        common_width = spec_common_width_cartesian(spatial_shape, d, L, pbc, K)
-        common_window.append(spec_crop_window_cartesian(level_shape[d], (common_width,), invalid))
-
-    def own(level: int, histories: list[tuple[int, ...]], masks: list[Mask]) -> Any:
-        union: Mask = None
-        for m in masks:
-            union = _union(union, m)
-        widths = tuple(width(h, level) for h in histories)
-        return spec_crop_window_cartesian(level_shape[level], widths, union)
-
-    s2, s3, s4 = [], {}, {}
-    for j in range(J):
-        s2.append(common_window[j] if centred[j] else s1[j])
+    first = [window((j,), j, mask1[j]) for j in range(J)]
+    second = {
+        (j2, j3): window((j2, j3), j3, mask2[j2, j3]) for j3 in range(J) for j2 in range(j3 + 1)
+    }
+    s3, s4 = {}, {}
     for j3 in range(J):
         for j2 in range(j3 + 1):
-            s3[j2, j3] = (
-                common_window[j3]
-                if centred[j3]
-                else own(j3, [(j2, j3), (j3,)], [mask2[j2, j3], mask1[j3]])
-            )
+            s3[j2, j3] = second[j2, j3] & first[j3]
             for j1 in range(j2 + 1):
-                s4[j1, j2, j3] = (
-                    common_window[j3]
-                    if centred[j3]
-                    else own(j3, [(j1, j3), (j2, j3)], [mask2[j1, j3], mask2[j2, j3]])
-                )
-    return {"centred": centred, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
+                s4[j1, j2, j3] = second[j1, j3] & second[j2, j3]
+    return {
+        "centred": [not proved for _ in range(J)],
+        "first": first,
+        "second": second,
+        "S1": list(first),
+        "S2": list(first),
+        "S3": s3,
+        "S4": s4,
+    }
 
 
 def spec_statistics_centred_cartesian(
@@ -839,9 +824,10 @@ def spec_statistics_centred_cartesian(
     2. The maps of that field (``spec_maps_cartesian``) and their windows
        (``spec_windows_centred_cartesian``).
     3. S1, auto and cross, the means of M-S1 over the window of its own map, never corrected.
-       S2, S3 and S4 the covariances of M-S2, M-S3 and M-S4, ``G - m conj(m')`` at a centred
-       level, over its common window, and ``G`` alone at a level whose means are proved zero
-       (``common.spec_covariance_window``). An empty window gives NaN (OP-3).
+       S2, S3 and S4 the covariances of M-S2, M-S3 and M-S4 over the window of their pair (S2
+       over that of its map), ``G - m_{i|k} conj(m_{k|i})`` with the two means over that same
+       window where the level is corrected, and ``G`` alone at a level whose means are proved
+       zero (``common.spec_covariance_window``). An empty window gives NaN (OP-3).
 
     S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``, S3 and S4 for both orders of
     each pair, as in ``spec_scattering``; no normalisation and no reduction.
@@ -870,8 +856,9 @@ def spec_statistics_centred_cartesian(
                     if c1 == c2:
                         first = np.abs(z1)
                     else:
-                        r1 = z1 / np.sqrt(np.abs(z1) + S1_EPSILON)
-                        r2 = z2 / np.sqrt(np.abs(z2) + S1_EPSILON)
+                        with np.errstate(invalid="ignore"):  # NaN at the invalid pixels
+                            r1 = z1 / np.sqrt(np.abs(z1) + S1_EPSILON)
+                            r2 = z2 / np.sqrt(np.abs(z2) + S1_EPSILON)
                         first = r1 * np.conj(r2)
                     s1[:, c1, c2, j, ell] = spec_window_mean(first, windows["S1"][j])
                     s2[:, c1, c2, j, ell] = spec_covariance_window(
