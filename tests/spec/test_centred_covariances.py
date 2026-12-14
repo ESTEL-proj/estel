@@ -103,7 +103,7 @@ MASK1D = _mask((64,), [(9,), (40,)])
 # The smoothing kernel has negative taps, so the masks of two arms need not be nested: with this
 # mask, at level 1, the masks of ψ ⋆ D U_0 and ψ ⋆ U_1 each hold samples the other lacks, and the
 # window of their pair, without both, keeps 9 of 32 samples (13 and 15 without either alone).
-MASK1D_SCATTER = _mask((64,), [(7,), (9,), (23,), (24,), (51,)])
+MASK_SCATTER_1D = _mask((64,), [(7,), (9,), (23,), (24,), (51,)])
 MASKTP = _mask((16, 16, 8), [(3, 4, 2)])
 MASKTP_TWO = _mask((16, 16, 8), [(3, 4, 2), (12, 9, 5)])
 MASKHP = _mask((12 * 64,), [(5,), (6,), (400,)])
@@ -173,7 +173,7 @@ CASES: dict[str, dict[str, Any]] = {
         "J": 3,
         "L": 2,
         "pbc": True,
-        "invalid": MASK1D_SCATTER,
+        "invalid": MASK_SCATTER_1D,
     },
     "tensor-prod-mixed-periodicity": {
         "geometry": "tensor_prod",
