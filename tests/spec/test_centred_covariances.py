@@ -26,6 +26,7 @@ make them agree; report the case on the card's issue.
 
 from __future__ import annotations
 
+import functools
 import itertools
 from typing import Any
 
@@ -96,6 +97,7 @@ MASK2D = _mask((16, 16), [(5, 6), (6, 6), (11, 2)])
 MASK_LARGE_2D = _mask((32, 32), [(5, 6), (6, 6), (21, 12)])
 MASK1D = _mask((64,), [(9,), (40,)])
 MASKTP = _mask((16, 16, 8), [(3, 4, 2)])
+MASKTP_TWO = _mask((16, 16, 8), [(3, 4, 2), (12, 9, 5)])
 MASKHP = _mask((12 * 64,), [(5,), (6,), (400,)])
 
 CASES: dict[str, dict[str, Any]] = {
@@ -151,6 +153,18 @@ CASES: dict[str, dict[str, Any]] = {
         "pbc": (True, True),
         "lowpass": (True, True),
         "invalid": MASKTP,
+    },
+    # J = (2, 1): the wavelet level (1, 0) holds two arms, ψ ⋆ D U_(0, 0) and ψ ⋆ U_(1, 0), so the
+    # common window takes the masks and widths of several arms, the second layer downsamples under
+    # the mask, and S3 and S4 have j2 ≠ j3.
+    "tensor-prod-mask-two-scales": {
+        "geometry": "tensor_prod",
+        "x": XTP_MASKED,
+        "J": (2, 1),
+        "L": (4, 2),
+        "pbc": (True, True),
+        "lowpass": (True, True),
+        "invalid": MASKTP_TWO,
     },
     "healpix-full-sky": {"geometry": "healpix", "x": XHP, "nside": 4, "J": 2, "L": 4},
     "healpix-mask": {
@@ -330,17 +344,30 @@ def _expected(case: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+@functools.cache
+def _statistics_of(name: str) -> Any:
+    """The centred statistics of the case ``name``, computed once for every family."""
+    return _statistics(CASES[name])
+
+
+@functools.cache
+def _expected_of(name: str) -> Any:
+    """The direct formulas of the case ``name``, computed once for every family."""
+    return _expected(CASES[name])
+
+
 class TestDirectCovariance:
-    """The independent check of the card: each coefficient against its direct formula."""
+    """The independent check of the card: each coefficient against its direct formula. The
+    statistics and the direct formulas of a case are computed once (``_statistics_of``,
+    ``_expected_of``), and each test reads one family."""
 
     @pytest.mark.parametrize("name", CASE_IDS)
     @pytest.mark.parametrize("family", SCATTERING)
     def test_each_coefficient_is_the_direct_covariance_of_its_maps(
         self, name: str, family: str
     ) -> None:
-        case = CASES[name]
-        actual = _statistics(case)[family]
-        expected = _expected(case)[family]
+        actual = _statistics_of(name)[family]
+        expected = _expected_of(name)[family]
         assert np.isfinite(expected).any()
         _close(actual, expected)
 
@@ -412,31 +439,147 @@ class TestPeriodicAsBefore:
         _close_families(actual, expected, SCATTERING)
 
 
-class TestMaskedMaps:
-    """The maps under a mask, which the direct check takes from the oracle: on periodic data with
-    a mask, M-CROP crops nothing, and S1, never corrected, is that of 1.0.0, from the maps of
-    1.0.0 on the same centred field (on a tensor product, the low-pass map centred over its
-    valid samples, as 1.0.0 does)."""
+MASKED_PERIODIC_CASES = [
+    "2d-periodic-mask",
+    "tensor-prod-mask",
+    "tensor-prod-mask-two-scales",
+    "healpix-mask",
+]
 
-    @pytest.mark.parametrize("name", ["2d-periodic-mask", "tensor-prod-mask", "healpix-mask"])
+
+@functools.cache
+def _statistics_1_0_0(name: str) -> Any:
+    """S1 to S4 of the oracle of 1.0.0, raw, on the centred field of the case ``name``: the maps
+    and the windows of 1.0.0, apart from those of the new oracle."""
+    case = CASES[name]
+    invalid = case.get("invalid")
+    if case["geometry"] == "cartesian":
+        field, _ = common.spec_centre_data(case["x"], case["ndim"], invalid, False)
+        return cartesian.spec_scattering(
+            field, case["ndim"], case["J"], case["L"], case["pbc"], invalid
+        )
+    if case["geometry"] == "tensor_prod":
+        field, _ = common.spec_centre_data(case["x"], 3, invalid, False)
+        if invalid is None:
+            return tensor_prod.spec_scattering_tensor_prod(
+                field, (2, 1), case["J"], case["L"], case["pbc"], case["lowpass"]
+            )
+        return tensor_prod.spec_scattering_masked_tensor_prod(
+            field, invalid, (2, 1), case["J"], case["L"], case["pbc"], case["lowpass"]
+        )
+    field, _ = common.spec_centre_data(case["x"], 1, invalid, False)
+    return healpix.spec_scattering_healpix(
+        field, case["nside"], case.get("cell_ids"), case["J"], case["L"], invalid
+    )
+
+
+def _pair_windows_1_0_0(case: dict[str, Any], maps: dict[str, Any]) -> tuple[Any, Any]:
+    """The windows of the pairs of S3 and S4 in 1.0.0, on periodic data with a mask (no border):
+    the valid pixels of the union of the masks of the two maps (M-MASK, OP-35); on a tensor
+    product, the windows of M-MASK-TENSORPROD of the oracle of 1.0.0."""
+    if case["geometry"] == "tensor_prod":
+        windows = tensor_prod.spec_masks_tensor_prod(
+            case["invalid"], (2, 1), case["pbc"], case["J"]
+        )["windows"]
+        return (
+            {k: w > 0 for k, w in windows["S3"].items()},
+            {k: w > 0 for k, w in windows["S4"].items()},
+        )
+    mask1, mask2, J = maps["mask1"], maps["mask2"], case["J"]  # noqa: N806
+    s3, s4 = {}, {}
+    for j3 in range(J):
+        for j2 in range(j3 + 1):
+            s3[j2, j3] = ~(mask2[j2, j3] | mask1[j3])
+            for j1 in range(j2 + 1):
+                s4[j1, j2, j3] = ~(mask2[j1, j3] | mask2[j2, j3])
+    return s3, s4
+
+
+@functools.cache
+def _raw_second_layer(name: str) -> dict[str, Any]:
+    """S3 and S4 without correction, G of the new oracle's maps over the windows of the pairs of
+    1.0.0, in the layout of the oracle."""
+    case = CASES[name]
+    maps, _ = _maps_and_windows(case)
+    s3_windows, s4_windows = _pair_windows_1_0_0(case, maps)
+    single = case["geometry"] != "tensor_prod"
+    J = (case["J"],) if single else tuple(case["J"])  # noqa: N806
+    L = (case["L"],) if single else tuple(case["L"])  # noqa: N806
+    lowpass = (False,) if single else tuple(case["lowpass"])
+    nb, nc = case["x"].shape[:2]
+    n_blocks, ones = len(J), (1,) * len(J)
+    sets = tensor_prod.spec_index_sets_tensor_prod(J, lowpass)
+
+    def key(j: tuple[int, ...]) -> Any:
+        return j[0] if single else j
+
+    def raw(a: Any, b: Any, window: Bool) -> Any:
+        product = a * np.conj(b)
+        return product[..., window].mean(axis=-1)
+
+    first, second = maps["first"], maps["second"]
+    out = {
+        "S3": np.full((nb, nc, nc, *J, *J, *L, *L), np.nan, dtype=complex),
+        "S4": np.full((nb, nc, nc, *J, *J, *J, *L, *L, *L), np.nan, dtype=complex),
+    }
+    for a, b in itertools.product(range(nc), repeat=2):
+        for j2, j3 in sets["S3"]:
+            right = first[key(j3)][:, b]
+            right = right.reshape(nb, *ones, *right.shape[1:])
+            out["S3"][(slice(None), a, b, *j2, *j3)] = raw(
+                second[key(j2), key(j3)][:, a], right, s3_windows[key(j2), key(j3)]
+            )
+        for j1, j2, j3 in sets["S4"]:
+            left = second[key(j1), key(j3)][:, a]
+            left = left.reshape(nb, *L, *ones, *left.shape[1 + n_blocks :])
+            right = second[key(j2), key(j3)][:, b]
+            right = right.reshape(nb, *ones, *right.shape[1:])
+            out["S4"][(slice(None), a, b, *j1, *j2, *j3)] = raw(
+                left, right, s4_windows[key(j1), key(j2), key(j3)]
+            )
+    return out
+
+
+class TestMaskedMaps:
+    """The maps under a mask, which the direct check takes from the oracle, checked against the
+    oracle of 1.0.0 on the same centred field. On periodic data with a mask, M-CROP crops
+    nothing: S1, never corrected, is that of 1.0.0 (on a tensor product the low-pass map centred
+    over its valid samples, as 1.0.0 does); and the second moments G of the second-layer maps,
+    taken over the windows of the pairs of 1.0.0, are S3 and S4 of 1.0.0, which are not
+    corrected."""
+
+    @pytest.mark.parametrize("name", MASKED_PERIODIC_CASES)
     def test_s1_is_that_of_1_0_0(self, name: str) -> None:
-        case = CASES[name]
-        invalid = case["invalid"]
-        actual = _statistics(case)["S1"]
-        if case["geometry"] == "cartesian":
-            field, _ = common.spec_centre_data(case["x"], 2, invalid, False)
-            expected = cartesian.spec_scattering(field, 2, case["J"], case["L"], True, invalid)
-        elif case["geometry"] == "tensor_prod":
-            field, _ = common.spec_centre_data(case["x"], 3, invalid, False)
-            expected = tensor_prod.spec_scattering_masked_tensor_prod(
-                field, invalid, (2, 1), case["J"], case["L"], case["pbc"], case["lowpass"]
-            )
-        else:
-            field, _ = common.spec_centre_data(case["x"], 1, invalid, False)
-            expected = healpix.spec_scattering_healpix(
-                field, case["nside"], None, case["J"], case["L"], invalid
-            )
-        _close(actual, expected["S1"])
+        _close(_statistics_of(name)["S1"], _statistics_1_0_0(name)["S1"])
+
+    @pytest.mark.parametrize("name", MASKED_PERIODIC_CASES)
+    @pytest.mark.parametrize("family", ["S3", "S4"])
+    def test_the_second_layer_is_that_of_1_0_0(self, name: str, family: str) -> None:
+        expected = _statistics_1_0_0(name)[family]
+        actual = _raw_second_layer(name)[family]
+        assert np.isfinite(expected).any()
+        _close(actual, expected)
+
+
+class TestOpenProductAsBefore:
+    """On a tensor product with no periodic block, the low-pass filter keeps its border of 0
+    (OP-81, until LF60): S1 and S2 of the scale with the low-pass filter in every block, and S1
+    of the mixed scales, never corrected, are those of 1.0.0 on the same centred field, which
+    the windows of M-CROP keep. The S2 of a mixed scale is corrected and is not compared."""
+
+    @pytest.mark.parametrize(
+        ("family", "scale"),
+        [("S1", (1, 1)), ("S2", (1, 1)), ("S1", (0, 1)), ("S1", (1, 0))],
+        ids=["s1-low-pass", "s2-low-pass", "s1-mixed-0-1", "s1-mixed-1-0"],
+    )
+    def test_the_low_pass_terms_are_those_of_1_0_0(
+        self, family: str, scale: tuple[int, int]
+    ) -> None:
+        index = (slice(None), slice(None), slice(None), *scale)
+        actual = _statistics_of("tensor-prod-open")[family][index]
+        expected = _statistics_1_0_0("tensor-prod-open")[family][index]
+        assert np.isfinite(expected).any()
+        _close(actual, expected)
 
 
 # ---------------------------------------------------------------------- the data mean
@@ -635,6 +778,25 @@ class TestWindows:
         np.testing.assert_array_equal(windows["S1"][0, 0], ~maps["mask1"][0, 0])
         assert (windows["S1"][0, 0] & ~windows["S2"][0, 0]).any()
 
+    def test_the_common_window_drops_the_invalid_samples_of_several_arms_tensor_prod(
+        self,
+    ) -> None:
+        """``tensor-prod-mask-two-scales``, J = (2, 1), level (1, 0), periodic: the level holds
+        W_(1, 0) x and two arms, ψ ⋆ D U_(0, 0) and ψ ⋆ U_(1, 0); the window is the samples valid
+        in all three, by the layer masks of M-MASK-TENSORPROD (the oracle of 1.0.0)."""
+        case = CASES["tensor-prod-mask-two-scales"]
+        masks = tensor_prod.spec_masks_tensor_prod(case["invalid"], (2, 1), case["pbc"], case["J"])
+        level, arms = (1, 0), [(0, 0), (1, 0)]
+        invalid = masks["layer1"][level] | np.logical_or.reduce(
+            [masks["layer2"][arm, level] for arm in arms]
+        )
+        _, windows = _maps_and_windows(case)
+        np.testing.assert_array_equal(windows["S2"][level], ~invalid)
+        np.testing.assert_array_equal(windows["S3"][(0, 0), level], ~invalid)
+        np.testing.assert_array_equal(windows["S4"][(0, 0), (1, 0), level], ~invalid)
+        # Each arm alone would leave more: the window takes both.
+        assert (~invalid).sum() < (~(masks["layer1"][level] | masks["layer2"][level, level])).sum()
+
     @pytest.mark.parametrize("level", [0, 1], ids=["level=0", "level=1"])
     def test_the_common_window_drops_the_invalid_pixels_of_every_map_healpix(
         self, level: int
@@ -649,11 +811,19 @@ class TestWindows:
         assert (windows["S1"][level] & ~windows["S2"][level]).any()
 
     def test_a_level_not_centred_keeps_each_window(self) -> None:
+        """``tensor-prod-mixed-periodicity``, level (0, 0), 8 samples per axis: proved, since
+        block 1 is periodic. Block 0 is open: W_j x crops 2 there and ψ ⋆ U_j 3 (M-CROP); block 1
+        crops nothing. S2 keeps the window of W_j x; S3 and S4 that of their two maps, the larger
+        width along block 0."""
         _, windows = _maps_and_windows(CASES["tensor-prod-mixed-periodicity"])
-        # Level (0, 0) is proved: S2 keeps the window of W_j x, S3 the larger width of its two
-        # maps, along block 0 only (block 1 is periodic).
-        np.testing.assert_array_equal(windows["S2"][0, 0], windows["S1"][0, 0])
-        assert windows["S3"][(0, 0), (0, 0)].sum() < windows["S2"][0, 0].sum()
+        two = np.zeros((8, 8, 8), dtype=bool)
+        two[2:6, 2:6, :] = True
+        three = np.zeros((8, 8, 8), dtype=bool)
+        three[3:5, 3:5, :] = True
+        np.testing.assert_array_equal(windows["S1"][0, 0], two)
+        np.testing.assert_array_equal(windows["S2"][0, 0], two)
+        np.testing.assert_array_equal(windows["S3"][(0, 0), (0, 0)], three)
+        np.testing.assert_array_equal(windows["S4"][(0, 0), (0, 0), (0, 0)], three)
 
     @pytest.mark.parametrize(("family", "level_axis"), [("S2", 3), ("S3", 4), ("S4", 5)])
     def test_an_empty_window_gives_nan(self, family: str, level_axis: int) -> None:

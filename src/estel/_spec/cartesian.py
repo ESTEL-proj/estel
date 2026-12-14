@@ -770,7 +770,9 @@ def spec_windows_centred_cartesian(
       (``spec_common_width_cartesian``), without the invalid pixels of every map of the level.
     - At a level not centred, each mean keeps its own window: that of W_j x for S2; for S3 and
       S4 the intersection of the windows of their two maps, the larger width and the union of
-      their masks (M-CROP, "A mean").
+      their masks (M-CROP, "A mean"). On 2D and 1D data a level is not centred only on a
+      periodic domain without mask, where every width is 0 and every mask ``None``: these
+      windows are then the whole level. The general form is kept as the entry states it.
     """
     level_shape = [tuple(n >> d for n in spatial_shape) for d in range(J)]
     mask1, mask2 = maps["mask1"], maps["mask2"]
