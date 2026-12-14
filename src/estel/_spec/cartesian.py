@@ -831,8 +831,9 @@ def spec_statistics_centred_cartesian(
     Implements M-COV, with M-WIN, M-CROP, M-S1 to M-S4 and M-CHAN.
 
     1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``):
-       ``mean`` is μ, ``var`` the variance of the field, and with ``standardize`` the field is
-       divided by sigma, μ and sigma kept as ``mean_pre_std`` and ``std_pre_std``.
+       without ``standardize``, ``mean`` is μ; with it, the field is divided by sigma, μ and
+       sigma are kept as ``mean_pre_std`` and ``std_pre_std``, and ``mean`` is that of the
+       standardised field, 0 up to rounding, as in 1.0.0. ``var`` is the variance of the field.
     2. The maps of that field (``spec_maps_cartesian``) and their windows
        (``spec_windows_centred_cartesian``).
     3. S1, auto and cross, the means of M-S1 over the window of its own map, never corrected.

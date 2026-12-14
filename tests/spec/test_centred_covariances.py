@@ -57,6 +57,14 @@ def _close_families(actual: Any, expected: Any, families: tuple[str, ...]) -> No
         _close(actual[family], expected[family])
 
 
+def _zero(actual: Any, scale: float) -> None:
+    """0 up to rounding, ``[rounding.float64]`` of ``tests/tolerances.toml`` relative to
+    ``scale``, the size of the quantity it is the mean of: a relative tolerance has no scale at
+    0."""
+    rtol, _ = ROUNDING["float64"]
+    assert np.abs(np.asarray(actual)).max() <= rtol * scale
+
+
 def _mask(shape: tuple[int, ...], pixels: list[tuple[int, ...]]) -> Bool:
     out = np.zeros(shape, dtype=bool)
     for pixel in pixels:
@@ -331,17 +339,26 @@ class TestDirectCovariance:
 
 class TestShift:
     """x → x + c leaves every statistic but ``mean`` unchanged, in every case, borders and masks
-    included. Since the data mean is removed first, x and x + c give the same field: this checks
+    included; without ``standardize``, ``mean`` moves by c, and with it, ``mean`` stays 0 up to
+    rounding. Since the data mean is removed first, x and x + c give the same field: this checks
     that removal in every geometry, not the correction, which the direct check covers."""
 
     @pytest.mark.parametrize("name", CASE_IDS)
-    @pytest.mark.parametrize("standardize", [False, True], ids=["raw", "standardized"])
-    def test_a_constant_changes_only_the_mean(self, name: str, standardize: bool) -> None:
+    def test_a_constant_moves_only_the_mean(self, name: str) -> None:
         case = CASES[name]
-        before = _statistics(case, standardize=standardize)
-        after = _statistics(case, case["x"] + 7.25, standardize=standardize)
+        before = _statistics(case, standardize=False)
+        after = _statistics(case, case["x"] + 7.25, standardize=False)
         _close_families(after, before, ("var", *SCATTERING))
         _close(after["mean"], before["mean"] + 7.25)
+
+    @pytest.mark.parametrize("name", CASE_IDS)
+    def test_a_constant_changes_nothing_once_standardised(self, name: str) -> None:
+        case = CASES[name]
+        before = _statistics(case, standardize=True)
+        after = _statistics(case, case["x"] + 7.25, standardize=True)
+        _close_families(after, before, ("var", *SCATTERING))
+        _zero(after["mean"], 1.0)  # the standardised field has unit variance
+        _zero(before["mean"], 1.0)
 
 
 class TestPeriodicAsBefore:
@@ -415,28 +432,33 @@ class TestMaskedMaps:
 
 
 class TestDataMean:
-    """The data mean is removed first, whatever ``standardize`` says, and kept as ``mean``;
-    ``var`` is the variance of the field over its valid pixels."""
+    """The data mean is removed first, whatever ``standardize`` says. Without ``standardize``,
+    ``mean`` is μ; with it, μ and sigma are kept as ``mean_pre_std`` and ``std_pre_std``, and
+    ``mean``, that of the standardised field, is 0 up to rounding, as in 1.0.0. ``var`` is the
+    variance of the field over its valid pixels."""
 
     @pytest.mark.parametrize("invalid", [None, MASK2D], ids=["full", "mask"])
-    @pytest.mark.parametrize("standardize", [False, True], ids=["raw", "standardized"])
-    def test_mean_is_the_data_mean_and_var_the_variance_of_the_field(
-        self, invalid: Any, standardize: bool
-    ) -> None:
+    def test_without_standardisation_mean_is_mu_and_var_the_variance(self, invalid: Any) -> None:
         valid = np.ones((16, 16), dtype=bool) if invalid is None else ~invalid
         samples = X2D[..., valid]
-        mu = samples.mean(axis=-1)
-        sigma2 = samples.var(axis=-1)
         actual = cartesian.spec_statistics_centred_cartesian(
-            X2D, 2, 2, 4, False, invalid, standardize=standardize
+            X2D, 2, 2, 4, False, invalid, standardize=False
         )
-        _close(actual["mean"], mu)
-        _close(actual["var"], np.ones_like(sigma2) if standardize else sigma2)
-        if standardize:
-            _close(actual["mean_pre_std"], mu)
-            _close(actual["std_pre_std"], np.sqrt(sigma2))
-        else:
-            assert "mean_pre_std" not in actual
+        _close(actual["mean"], samples.mean(axis=-1))
+        _close(actual["var"], samples.var(axis=-1))
+        assert "mean_pre_std" not in actual
+
+    @pytest.mark.parametrize("invalid", [None, MASK2D], ids=["full", "mask"])
+    def test_with_standardisation_mean_is_zero_and_mu_is_kept_apart(self, invalid: Any) -> None:
+        valid = np.ones((16, 16), dtype=bool) if invalid is None else ~invalid
+        samples = X2D[..., valid]
+        actual = cartesian.spec_statistics_centred_cartesian(
+            X2D, 2, 2, 4, False, invalid, standardize=True
+        )
+        _zero(actual["mean"], 1.0)  # the standardised field has unit variance
+        _close(actual["var"], np.ones((2, 2)))
+        _close(actual["mean_pre_std"], samples.mean(axis=-1))
+        _close(actual["std_pre_std"], samples.std(axis=-1))
 
     def test_the_field_is_centred_and_its_invalid_pixels_hold_zero(self) -> None:
         field, _ = common.spec_centre_data(X2D, 2, MASK2D, False)

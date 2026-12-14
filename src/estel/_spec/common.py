@@ -122,23 +122,25 @@ def spec_centre_data(
     """The field with the mean of each map removed first, and its ``mean`` and ``var``.
     Implements M-COV of ``docs/maths_step2.md`` ("The data mean, first"), with M-MEAN and M-STD.
 
-    ``μ = ⟨x⟩`` over the valid pixels is removed whatever ``standardize`` says, and kept as
-    ``mean``; with ``standardize`` the centred field is also divided by sigma,
-    ``sigma² = ⟨(x - μ)²⟩``, and μ and sigma are kept as ``mean_pre_std`` and ``std_pre_std``, as
-    in M-STD. ``var`` is the
+    ``μ = ⟨x⟩`` over the valid pixels is removed whatever ``standardize`` says. Without
+    ``standardize``, μ is kept as ``mean``. With ``standardize``, the centred field is also
+    divided by sigma, ``sigma² = ⟨(x - μ)²⟩``, μ and sigma are kept as ``mean_pre_std`` and
+    ``std_pre_std``, and ``mean`` is that of the standardised field over its valid pixels, 0 up
+    to rounding, as M-STD and M-ORDER say: ``mean`` keeps its values of 1.0.0. ``var`` is the
     variance of the field over its valid pixels, ``⟨x'²⟩`` with x' the field returned (OP-11).
     The invalid pixels of the field returned hold 0: no mean reads them.
     """
     expand = (..., *(None,) * ndim)
     mu = spec_valid_mean(x, ndim, invalid)
     field = x - mu[expand]
-    out: Statistics = {"mean": mu}
+    out: Statistics = {}
     if standardize:
         sigma = np.sqrt(spec_valid_mean(field * field, ndim, invalid))
         field = field / sigma[expand]
         out["mean_pre_std"], out["std_pre_std"] = mu, sigma
     if invalid is not None:
         field = np.where(invalid, 0.0, field)
+    out["mean"] = spec_valid_mean(field, ndim, invalid) if standardize else mu
     out["var"] = spec_valid_mean(field * field, ndim, invalid)
     return field, out
 
