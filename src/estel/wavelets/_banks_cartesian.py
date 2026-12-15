@@ -219,7 +219,7 @@ def check_zero_sums(bank: NDArray[np.complex128], name: str) -> NDArray[np.compl
     if not bool((ratio <= ZERO_SUM_TOLERANCE).all()):
         raise ValueError(
             f"{name}: a band-pass kernel sums to {float(ratio.max()):.3g} of the sum of its "
-            f"moduli, more than {ZERO_SUM_TOLERANCE:g} (maths.md M-COV, \"Zero sums\"): the plan "
+            f'moduli, more than {ZERO_SUM_TOLERANCE:g} (maths.md M-COV, "Zero sums"): the plan '
             "proves the means of wavelet maps zero from these sums. Use kernels that sum to "
             "zero."
         )
