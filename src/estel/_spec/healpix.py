@@ -855,14 +855,17 @@ def spec_maps_healpix(
 
 
 def spec_windows_centred_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]:  # noqa: N803
-    """The window of every mean of the centred statistics on HEALPix data, True on the pixels it
-    reads, and whether each level is centred. Implements M-COV of ``docs/maths_step2.md`` ("What
-    the plan centres", "The window") and M-WIN, with M-MASK-HEALPIX (no border).
+    """The window of every map and of every mean of the centred statistics on HEALPix data, True
+    on the pixels it reads, and whether the covariances of each level are corrected. Implements
+    M-COV of ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN (one
+    window per pair), with M-MASK-HEALPIX (no border: the windows are the masks only).
 
     - ``"centred"[d]``: True at every level, since on HEALPix data the plan proves no mean zero.
-    - ``"S1"[j]``: the valid pixels of the map W_j x, its own window.
-    - ``"S2"[j]``, ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]``: the common window of their level,
-      the pixels valid in every map of the level, W_d x and ψ ⋆ D U_{j2} x for j2 ≤ d.
+    - ``"first"[j]``: the valid pixels of the map W_j x; ``"second"[j2, j3]``: those of
+      ψ ⋆ D_{j2→j3} U_{j2} x.
+    - ``"S1"[j]`` and ``"S2"[j]``: the window of W_j x, S1's own and that of S2's map.
+    - ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]``: the window of the pair, the pixels valid in both
+      of its maps (M-MASK, OP-35). Its second moment and its two means run over it.
     """
     mask1, mask2, n_pixels = maps["mask1"], maps["mask2"], maps["n_pixels"]
 
@@ -872,19 +875,17 @@ def spec_windows_centred_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]
         out: NDArray[np.bool_] = ~invalid
         return out
 
-    common_window = []
-    for d in range(J):
-        invalid = mask1[d]
-        for j2 in range(d + 1):
-            invalid = common._union(invalid, mask2[j2, d])
-        common_window.append(valid(invalid, d))
+    first = [valid(mask1[j], j) for j in range(J)]
+    second = {(j2, j3): valid(mask2[j2, j3], j3) for j3 in range(J) for j2 in range(j3 + 1)}
     return {
         "centred": [True] * J,
-        "S1": [valid(mask1[j], j) for j in range(J)],
-        "S2": list(common_window),
-        "S3": {(j2, j3): common_window[j3] for j3 in range(J) for j2 in range(j3 + 1)},
+        "first": first,
+        "second": second,
+        "S1": list(first),
+        "S2": list(first),
+        "S3": {(j2, j3): second[j2, j3] & first[j3] for j3 in range(J) for j2 in range(j3 + 1)},
         "S4": {
-            (j1, j2, j3): common_window[j3]
+            (j1, j2, j3): second[j1, j3] & second[j2, j3]
             for j3 in range(J)
             for j2 in range(j3 + 1)
             for j1 in range(j2 + 1)
@@ -911,9 +912,9 @@ def spec_statistics_centred_healpix(
     2. The maps of that field (``spec_maps_healpix``) and their windows
        (``spec_windows_centred_healpix``).
     3. S1, auto and cross, over the valid pixels of its own map, never corrected; S2, S3 and S4
-       the covariances ``G - m conj(m')`` over the common window of their level, always
-       corrected, since the plan proves no mean zero on HEALPix data. An empty window gives NaN
-       (OP-3).
+       the covariances ``G - m_{i|k} conj(m_{k|i})`` over the window of their pair (S2 over that
+       of its map), the two means over that same window, always corrected, since the plan proves
+       no mean zero on HEALPix data. An empty window gives NaN (OP-3).
 
     The pairs of channels as in ``spec_scattering_healpix``; no normalisation and no reduction.
     """

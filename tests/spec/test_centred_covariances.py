@@ -1,23 +1,27 @@
 """The oracle of centred covariances, M-COV (``docs/maths_step2.md`` §6.2; register card LF33),
-with the common window of M-WIN, in every geometry of ``estel._spec``, and its independent check.
+with one window per pair (M-WIN), in every geometry of ``estel._spec``, and its independent check.
 
 The independent check is the one the card names in "Done when", and M-COV in "Checked by":
 
 - **A direct NumPy covariance** (``TestDirectCovariance``): every S2, S3 and S4 of the oracle
-  equals ``⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩`` of its two maps over its window, computed here from the maps
-  and the windows the oracle exposes, by centring each map first, apart from the oracle's own
-  ``G - m conj(m')``; S1 equals the mean of the modulus over the window of its own map, never
-  corrected, the map with the low-pass filter in every block centred first.
+  equals ``⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩`` of its two maps over the window of its pair, the means taken
+  over that same window. The pair's window is built here, the intersection of the windows of its
+  two maps that the oracle exposes (S2 over that of its map), and each map is centred first,
+  apart from the oracle's own ``G - m_{i|k} conj(m_{k|i})``; S1 equals the mean of the modulus
+  over the window of its own map, never corrected, the map with the low-pass filter in every
+  block centred first.
 - **x → x + c** (``TestShift``) leaves every statistic but ``mean`` unchanged in every geometry,
   borders and masks included: a check of the data mean removed first.
 - **Periodic 2D and 1D data without mask** (``TestPeriodicAsBefore``) keep S1 to S4 of the oracle
   of 1.0.0, and so do tensor products without mask, with and without low-pass terms.
 
-The direct check takes the maps and the windows from the oracle, so two more tests check them:
-the windows of M-WIN in every geometry (``TestWindows``), and the maps under a mask, whose S1, on
-periodic data, equals that of 1.0.0 (``TestMaskedMaps``). Then the parts of the entry: the data
-mean removed first (``mean``, ``var``), what the plan proves, a mixed scale of a tensor product,
-and an empty window. Comparisons of two float64 computations use
+The direct check takes the maps and the windows of the maps from the oracle, so more tests check
+them: the windows of M-WIN in every geometry (``TestWindows``: the widths of M-CROP, the masks,
+and on periodic data with a mask the windows of the pairs of 1.0.0), and the maps under a mask,
+whose S1, on periodic data, equals that of 1.0.0 (``TestMaskedMaps``). Then the parts of the
+entry: the data mean removed first (``mean``, ``var``), what the plan proves, a mixed scale of a
+tensor product, an empty window, and a mask that emptied the window common to a level, which one
+window per pair replaced. Comparisons of two float64 computations use
 ``[rounding.float64]`` of ``tests/tolerances.toml``, atol relative to the largest expected value.
 
 A disagreement is a finding about the entry or the oracle: do not change the oracle or a test to
@@ -96,9 +100,32 @@ PARTIAL_CELLS = np.arange(128)  # two of the twelve faces at nside 8, NESTED ind
 MASK2D = _mask((16, 16), [(5, 6), (6, 6), (11, 2)])
 MASK_LARGE_2D = _mask((32, 32), [(5, 6), (6, 6), (21, 12)])
 MASK1D = _mask((64,), [(9,), (40,)])
+# The smoothing kernel has negative taps, so the masks of two arms need not be nested: with this
+# mask, at level 1, the masks of ψ ⋆ D U_0 and ψ ⋆ U_1 each hold samples the other lacks, and the
+# window of their pair, without both, keeps 9 of 32 samples (13 and 15 without either alone).
+MASK_SCATTER_1D = _mask((64,), [(7,), (9,), (23,), (24,), (51,)])
 MASKTP = _mask((16, 16, 8), [(3, 4, 2)])
 MASKTP_TWO = _mask((16, 16, 8), [(3, 4, 2), (12, 9, 5)])
 MASKHP = _mask((12 * 64,), [(5,), (6,), (400,)])
+
+
+def _scatter_hole_mask() -> Bool:
+    """The mask ``scatter_hole`` of the reference configuration ``scattering_2d standardized``
+    (``tools/stl_parity/cases/scattering_2d.py``, ``input_mask``): 32², a seeded scatter of 3 %
+    of the pixels and a hole of rows 10 to 16 and columns 4 to 12."""
+    n = 32
+    scatter = np.random.default_rng(1).random((n, n)) < 0.03
+    rows = (np.arange(n) >= 10) & (np.arange(n) < 17)
+    cols = (np.arange(n) >= 4) & (np.arange(n) < 13)
+    return scatter | (rows[:, None] & cols[None, :])
+
+
+# The reference configuration ``scattering_2d standardized``: its mask empties the window that was
+# common to level 1, while S1 and S2 there keep pixels (``TestMaskThatEmptiedTheLevel``).
+MASK_SCATTER_HOLE = _scatter_hole_mask()
+X_SCATTER_HOLE = np.where(
+    MASK_SCATTER_HOLE, np.nan, np.random.default_rng(14).standard_normal((1, 1, 32, 32)) + 0.3
+)
 
 CASES: dict[str, dict[str, Any]] = {
     "2d-open": {"geometry": "cartesian", "x": X_LARGE_2D, "ndim": 2, "J": 2, "L": 4, "pbc": False},
@@ -112,6 +139,15 @@ CASES: dict[str, dict[str, Any]] = {
         "invalid": MASK_LARGE_2D,
     },
     "2d-periodic": {"geometry": "cartesian", "x": X2D, "ndim": 2, "J": 2, "L": 4, "pbc": True},
+    "2d-open-scatter-hole": {
+        "geometry": "cartesian",
+        "x": X_SCATTER_HOLE,
+        "ndim": 2,
+        "J": 3,
+        "L": 4,
+        "pbc": False,
+        "invalid": MASK_SCATTER_HOLE,
+    },
     "1d-open-mask": {
         "geometry": "cartesian",
         "x": X_LARGE_1D,
@@ -129,6 +165,15 @@ CASES: dict[str, dict[str, Any]] = {
         "L": 2,
         "pbc": True,
         "invalid": MASK1D,
+    },
+    "1d-periodic-scatter": {
+        "geometry": "cartesian",
+        "x": X_LARGE_1D,
+        "ndim": 1,
+        "J": 3,
+        "L": 2,
+        "pbc": True,
+        "invalid": MASK_SCATTER_1D,
     },
     "tensor-prod-mixed-periodicity": {
         "geometry": "tensor_prod",
@@ -164,8 +209,8 @@ CASES: dict[str, dict[str, Any]] = {
         "invalid": MASKTP,
     },
     # J = (2, 1): the wavelet level (1, 0) holds two arms, ψ ⋆ D U_(0, 0) and ψ ⋆ U_(1, 0), so the
-    # common window takes the masks and widths of several arms, the second layer downsamples under
-    # the mask, and S3 and S4 have j2 ≠ j3.
+    # pairs of S4 take the masks of two different arms, the second layer downsamples under the
+    # mask, and S3 and S4 have j2 ≠ j3.
     "tensor-prod-mask-two-scales": {
         "geometry": "tensor_prod",
         "x": XTP_MASKED,
@@ -288,18 +333,38 @@ def _direct_first(z1: Any, z2: Any, window: Bool, auto: bool) -> Any:
     if auto:
         first = np.abs(z1)
     else:
-        first = (z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)) * np.conj(
-            z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-        )
+        with np.errstate(invalid="ignore"):  # NaN at the invalid pixels, outside the window
+            first = (z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)) * np.conj(
+                z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
+            )
     inside = first[..., window]
     if inside.shape[-1] == 0:
         return np.full(inside.shape[:-1], np.nan)
     return inside.mean(axis=-1)
 
 
+def _pair_windows(windows: dict[str, Any]) -> dict[str, Any]:
+    """The window of each mean, built here from the windows of the maps the oracle exposes (M-WIN,
+    one window per pair): S1 and S2 over the window of their map W_j x, S3 and S4 over the
+    intersection of the windows of their two maps."""
+    first, second = windows["first"], windows["second"]
+    return {
+        "S1": first,
+        "S2": first,
+        "S3": {(j2, j3): w & first[j3] for (j2, j3), w in second.items()},
+        "S4": {
+            (j1, j2, j3): second[j1, j3] & second[j2, j3]
+            for (j1, j3) in second
+            for (j2, k3) in second
+            if k3 == j3
+        },
+    }
+
+
 def _expected(case: dict[str, Any]) -> dict[str, Any]:
     """Every S1 to S4 of the case from the direct formulas, in the layout of the oracle."""
-    maps, windows = _maps_and_windows(case)
+    maps, oracle_windows = _maps_and_windows(case)
+    windows = {"centred": oracle_windows["centred"], **_pair_windows(oracle_windows)}
     single = case["geometry"] != "tensor_prod"
     J = (case["J"],) if single else tuple(case["J"])  # noqa: N806
     L = (case["L"],) if single else tuple(case["L"])  # noqa: N806
@@ -451,6 +516,7 @@ class TestPeriodicAsBefore:
 MASKED_PERIODIC_CASES = [
     "2d-periodic-mask",
     "1d-periodic-mask",
+    "1d-periodic-scatter",
     "tensor-prod-mask",
     "tensor-prod-mask-two-scales",
     "healpix-mask",
@@ -527,6 +593,8 @@ def _raw_second_layer(name: str) -> dict[str, Any]:
 
     def raw(a: Any, b: Any, window: Bool) -> Any:
         product = a * np.conj(b)
+        if not window.any():
+            return np.full(product.shape[: product.ndim - window.ndim], np.nan)
         return product[..., window].mean(axis=-1)
 
     first, second = maps["first"], maps["second"]
@@ -738,103 +806,102 @@ class TestMixedScale:
 
 @pytest.mark.maths("M-WIN")
 class TestWindows:
-    """At a centred level S2, S3 and S4 share one window, the rectangle of the largest width of
-    M-CROP among the maps of the level without the invalid pixels of every one; S1 keeps the
-    window of its own map; a level not centred keeps each mean's own window."""
+    """One window per pair: S1 and S2 over the window of their map W_j x; S3 and S4 over the
+    window of their pair, the rectangle of the larger of the two widths of M-CROP (per block on a
+    tensor product) without the invalid pixels of either map. The windows of the maps are checked
+    here, apart from the direct check, which builds each pair's from them."""
 
-    def test_the_common_window_takes_the_largest_width(self) -> None:
-        # At 32² the widths of M-CROP are 2 for W_j x and 3 for ψ ⋆ U_j at its own level.
+    @staticmethod
+    def _rectangle(shape: tuple[int, ...], widths: tuple[int, ...]) -> Bool:
+        """The rectangle of ``shape`` without ``widths[i]`` samples at both ends of axis i."""
+        out = np.zeros(shape, dtype=bool)
+        out[tuple(slice(w, n - w) for n, w in zip(shape, widths, strict=True))] = True
+        return out
+
+    def test_each_pair_takes_the_larger_width_of_its_two_maps(self) -> None:
+        """At 32² with J = 3 the widths of M-CROP are 2 for W_j x, 3 for ψ ⋆ D U_{j2} x with
+        j3 - j2 ≤ 1 and 2 with j3 - j2 = 2. At level 2, S4 of the arms (0, 0) has a width of 2,
+        where a window common to the level would crop 3."""
         maps = cartesian.spec_maps_cartesian(np.zeros((1, 1, 32, 32)), 2, 3, 4, False)
         windows = cartesian.spec_windows_centred_cartesian((32, 32), 3, 4, False, maps)
-        three = np.zeros((16, 16), dtype=bool)
-        three[3:13, 3:13] = True
-        two = np.zeros((16, 16), dtype=bool)
-        two[2:14, 2:14] = True
-        np.testing.assert_array_equal(windows["S2"][1], three)
-        np.testing.assert_array_equal(windows["S3"][0, 1], three)
-        np.testing.assert_array_equal(windows["S4"][0, 1, 1], three)
-        np.testing.assert_array_equal(windows["S1"][1], two)
+        two_1, three_1 = self._rectangle((16, 16), (2, 2)), self._rectangle((16, 16), (3, 3))
+        two_2, three_2 = self._rectangle((8, 8), (2, 2)), self._rectangle((8, 8), (3, 3))
+        np.testing.assert_array_equal(windows["first"][1], two_1)
+        np.testing.assert_array_equal(windows["second"][0, 1], three_1)
+        np.testing.assert_array_equal(windows["second"][0, 2], two_2)
+        np.testing.assert_array_equal(windows["second"][1, 2], three_2)
+        np.testing.assert_array_equal(windows["S1"][1], two_1)
+        np.testing.assert_array_equal(windows["S2"][1], two_1)
+        np.testing.assert_array_equal(windows["S3"][0, 1], three_1)
+        np.testing.assert_array_equal(windows["S3"][0, 2], two_2)
+        np.testing.assert_array_equal(windows["S4"][0, 0, 2], two_2)
+        np.testing.assert_array_equal(windows["S4"][0, 1, 2], three_2)
 
-    @pytest.mark.parametrize("level", [0, 1], ids=["level=0", "level=1"])
-    def test_the_common_window_drops_the_invalid_pixels_of_every_map(self, level: int) -> None:
-        """Periodic with a mask: no border, the window is the valid pixels of every map of the
-        level, W_d x and ψ ⋆ D U_{j2} x for j2 ≤ d; S1 keeps the valid pixels of W_d x, more."""
-        maps, windows = _maps_and_windows(CASES["2d-periodic-mask"])
-        arms = np.logical_or.reduce([maps["mask2"][j2, level] for j2 in range(level + 1)])
-        expected = ~(maps["mask1"][level] | arms)
-        np.testing.assert_array_equal(windows["S2"][level], expected)
-        np.testing.assert_array_equal(windows["S1"][level], ~maps["mask1"][level])
-        assert (windows["S1"][level] & ~windows["S2"][level]).any()
+    def test_the_windows_of_open_masked_1d_data(self) -> None:
+        """``1d-open-mask``, level 1, 32 samples: the widths of M-CROP in 1D (2 for W_j x and
+        for ψ ⋆ D U_{j2} x with j3 > j2, 3 with j3 = j2), each window without the invalid samples
+        of its own map, and the pairs their intersection."""
+        maps, windows = _maps_and_windows(CASES["1d-open-mask"])
+        two, three = self._rectangle((32,), (2,)), self._rectangle((32,), (3,))
+        band, arm_0, arm_1 = maps["mask1"][1], maps["mask2"][0, 1], maps["mask2"][1, 1]
+        np.testing.assert_array_equal(windows["first"][1], two & ~band)
+        np.testing.assert_array_equal(windows["second"][0, 1], two & ~arm_0)
+        np.testing.assert_array_equal(windows["second"][1, 1], three & ~arm_1)
+        np.testing.assert_array_equal(windows["S2"][1], two & ~band)
+        np.testing.assert_array_equal(windows["S3"][0, 1], two & ~(arm_0 | band))
+        np.testing.assert_array_equal(windows["S4"][0, 1, 1], three & ~(arm_0 | arm_1))
 
-    def test_the_common_window_takes_the_largest_width_per_block_tensor_prod(self) -> None:
+    @pytest.mark.parametrize("name", MASKED_PERIODIC_CASES)
+    def test_on_periodic_data_with_a_mask_the_windows_are_those_of_1_0_0(self, name: str) -> None:
+        """No border on periodic data: S2 runs over the valid pixels of its map (the S2 window of
+        1.0.0), and S3 and S4 over the windows of the pairs of 1.0.0, the union of the masks of
+        the two maps (M-MASK, OP-35; on a tensor product the windows of M-MASK-TENSORPROD built
+        by the oracle of 1.0.0)."""
+        case = CASES[name]
+        maps, windows = _maps_and_windows(case)
+        s3_windows, s4_windows = _pair_windows_1_0_0(case, maps)
+        mask1 = maps["mask1"]
+        for key, mask in mask1.items() if isinstance(mask1, dict) else enumerate(mask1):
+            np.testing.assert_array_equal(windows["S2"][key], ~mask)
+        assert windows["S3"].keys() == s3_windows.keys()
+        assert windows["S4"].keys() == s4_windows.keys()
+        for key, window in s3_windows.items():
+            np.testing.assert_array_equal(windows["S3"][key], window)
+        for key, window in s4_windows.items():
+            np.testing.assert_array_equal(windows["S4"][key], window)
+
+    def test_a_pair_drops_the_invalid_pixels_of_both_maps(self) -> None:
+        """``1d-periodic-scatter``, S4 of the arms j1 = 0 and j2 = 1 at level 1: neither arm's
+        mask contains the other's, so the window of the pair, without the invalid samples of
+        both (M-MASK, OP-35), keeps fewer samples than either mask alone would leave."""
+        maps, windows = _maps_and_windows(CASES["1d-periodic-scatter"])
+        first, second = maps["mask2"][0, 1], maps["mask2"][1, 1]
+        nested = (
+            "precondition of the case: the masks of the two arms are nested; choose missing "
+            "samples for which each holds samples the other lacks."
+        )
+        assert (first & ~second).any(), nested
+        assert (second & ~first).any(), nested
+        expected = ~(first | second)
+        assert expected.any()
+        np.testing.assert_array_equal(windows["S4"][0, 1, 1], expected)
+
+    def test_each_pair_takes_the_larger_width_per_block_tensor_prod(self) -> None:
         """``tensor-prod-open``, level (0, 0), 8 samples per axis: in each block, W_j x crops 2
-        and ψ ⋆ U_j at its own level 3 (M-CROP), so the common window crops 3 in each block
-        and S1 keeps its 2."""
+        and ψ ⋆ U_j at its own level 3 (M-CROP): S1 and S2 crop 2, S3 and S4 3."""
         _, windows = _maps_and_windows(CASES["tensor-prod-open"])
-        three = np.zeros((8, 8, 8), dtype=bool)
-        three[3:5, 3:5, 3:5] = True
-        two = np.zeros((8, 8, 8), dtype=bool)
-        two[2:6, 2:6, 2:6] = True
-        np.testing.assert_array_equal(windows["S2"][0, 0], three)
+        three = self._rectangle((8, 8, 8), (3, 3, 3))
+        two = self._rectangle((8, 8, 8), (2, 2, 2))
+        np.testing.assert_array_equal(windows["S1"][0, 0], two)
+        np.testing.assert_array_equal(windows["S2"][0, 0], two)
         np.testing.assert_array_equal(windows["S3"][(0, 0), (0, 0)], three)
         np.testing.assert_array_equal(windows["S4"][(0, 0), (0, 0), (0, 0)], three)
-        np.testing.assert_array_equal(windows["S1"][0, 0], two)
 
-    def test_the_common_window_drops_the_invalid_samples_of_every_map_tensor_prod(self) -> None:
-        """``tensor-prod-mask``, level (0, 0), periodic: no border, the window is the valid
-        samples of W_j x and of ψ ⋆ U_j; S1 keeps those of W_j x, more."""
-        maps, windows = _maps_and_windows(CASES["tensor-prod-mask"])
-        expected = ~(maps["mask1"][0, 0] | maps["mask2"][(0, 0), (0, 0)])
-        np.testing.assert_array_equal(windows["S2"][0, 0], expected)
-        np.testing.assert_array_equal(windows["S3"][(0, 0), (0, 0)], expected)
-        np.testing.assert_array_equal(windows["S1"][0, 0], ~maps["mask1"][0, 0])
-        assert (windows["S1"][0, 0] & ~windows["S2"][0, 0]).any()
-
-    def test_the_common_window_drops_the_invalid_samples_of_several_arms_tensor_prod(
-        self,
-    ) -> None:
-        """``tensor-prod-mask-two-scales``, J = (2, 1), level (1, 0), periodic: the level holds
-        W_(1, 0) x and two arms, ψ ⋆ D U_(0, 0) and ψ ⋆ U_(1, 0); the window is the samples valid
-        in all three, by the layer masks of M-MASK-TENSORPROD (the oracle of 1.0.0).
-
-        A precondition of the case, not a property of M-WIN: its mask is chosen so that the
-        coarser arm sets the window, and the arm of the level's own scale alone would leave more
-        samples. A window built from the own-level arm only then differs from the expected one,
-        which makes that mistake visible here."""
-        case = CASES["tensor-prod-mask-two-scales"]
-        masks = tensor_prod.spec_masks_tensor_prod(case["invalid"], (2, 1), case["pbc"], case["J"])
-        level, arms = (1, 0), [(0, 0), (1, 0)]
-        invalid = masks["layer1"][level] | np.logical_or.reduce(
-            [masks["layer2"][arm, level] for arm in arms]
-        )
-        own_arm_alone = ~(masks["layer1"][level] | masks["layer2"][level, level])
-        assert (~invalid).sum() < own_arm_alone.sum(), (
-            "precondition of the case: its mask no longer makes the coarser arm set the window; "
-            "choose missing samples for which it does."
-        )
-        _, windows = _maps_and_windows(case)
-        np.testing.assert_array_equal(windows["S2"][level], ~invalid)
-        np.testing.assert_array_equal(windows["S3"][(0, 0), level], ~invalid)
-        np.testing.assert_array_equal(windows["S4"][(0, 0), (1, 0), level], ~invalid)
-
-    @pytest.mark.parametrize("level", [0, 1], ids=["level=0", "level=1"])
-    def test_the_common_window_drops_the_invalid_pixels_of_every_map_healpix(
-        self, level: int
-    ) -> None:
-        """``healpix-mask``: no border, the window is the valid pixels of every map of the
-        level; S1 keeps those of W_d x, more."""
-        maps, windows = _maps_and_windows(CASES["healpix-mask"])
-        arms = np.logical_or.reduce([maps["mask2"][j2, level] for j2 in range(level + 1)])
-        expected = ~(maps["mask1"][level] | arms)
-        np.testing.assert_array_equal(windows["S2"][level], expected)
-        np.testing.assert_array_equal(windows["S1"][level], ~maps["mask1"][level])
-        assert (windows["S1"][level] & ~windows["S2"][level]).any()
-
-    def test_a_level_not_centred_keeps_each_window(self) -> None:
+    def test_a_proved_level_has_the_same_windows(self) -> None:
         """``tensor-prod-mixed-periodicity``, level (0, 0), 8 samples per axis: proved, since
-        block 1 is periodic. Block 0 is open: W_j x crops 2 there and ψ ⋆ U_j 3 (M-CROP); block 1
-        crops nothing. S2 keeps the window of W_j x; S3 and S4 that of their two maps, the larger
-        width along block 0."""
+        block 1 is periodic, and its windows follow the same rule as a corrected level. Block 0
+        is open: W_j x crops 2 there and ψ ⋆ U_j 3 (M-CROP); block 1 crops nothing. S2 keeps the
+        window of W_j x; S3 and S4 that of their two maps, the larger width along block 0."""
         _, windows = _maps_and_windows(CASES["tensor-prod-mixed-periodicity"])
         two = np.zeros((8, 8, 8), dtype=bool)
         two[2:6, 2:6, :] = True
@@ -847,9 +914,32 @@ class TestWindows:
 
     @pytest.mark.parametrize(("family", "level_axis"), [("S2", 3), ("S3", 4), ("S4", 5)])
     def test_an_empty_window_gives_nan(self, family: str, level_axis: int) -> None:
-        """At 16² with J = 3, level 2 is 4 x 4 and its common window, 3 px on each side, is
-        empty: its S2, S3 and S4 are NaN; the finer levels are not. ``level_axis`` is the axis
-        of the scale of the level, j for S2 and j3 for S3 and S4."""
+        """At 16² with J = 3, level 2 is 4 x 4 and the window of each of its pairs, 2 or 3 px
+        on each side, is empty: its S2, S3 and S4 are NaN; the finer levels are not.
+        ``level_axis`` is the axis of the scale of the level, j for S2 and j3 for S3 and S4."""
         actual = cartesian.spec_statistics_centred_cartesian(X2D, 2, 3, 4, False)[family]
         assert np.isnan(np.take(actual, 2, axis=level_axis)).all()
         assert np.isfinite(np.take(actual, 1, axis=level_axis)).any()
+
+
+@pytest.mark.maths("M-WIN")
+class TestMaskThatEmptiedTheLevel:
+    """The case that led to one window per pair (the maintainer's decision of 14 December 2026):
+    ``scattering_2d standardized``, 32², open, J = 3, the mask ``scatter_hole``."""
+
+    def test_s2_is_finite_wherever_s1_is(self) -> None:
+        """At scale 1 the arm ψ ⋆ D U_0 keeps no pixel, so a window common to the level would be
+        empty and S2 NaN, while S1 keeps pixels. With one window per pair, S2 is finite wherever
+        S1 is."""
+        case = CASES["2d-open-scatter-hole"]
+        _, windows = _maps_and_windows(case)
+        level_1 = windows["first"][1] & windows["second"][0, 1] & windows["second"][1, 1]
+        precondition = (
+            "precondition of the case: the window common to level 1 is empty and that of S1 is "
+            "not; the mask of the reference configuration no longer shows the point."
+        )
+        assert windows["first"][1].any(), precondition
+        assert not level_1.any(), precondition
+        stats = _statistics(case, standardize=True)
+        np.testing.assert_array_equal(np.isfinite(stats["S2"]), np.isfinite(stats["S1"]))
+        assert np.isfinite(stats["S2"][:, :, :, 1]).all()
