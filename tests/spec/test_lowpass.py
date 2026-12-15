@@ -79,12 +79,23 @@ XTP = RNG.standard_normal((1, 2, 16, 16, 8)) + 0.5
 XHP = RNG.standard_normal((1, 2, 12 * 16)) + 1.0
 XHP_LARGE = RNG.standard_normal((1, 2, 12 * 64)) + 1.0
 MASK_LARGE_2D = _mask((32, 32), [(9, 10), (10, 10), (20, 14)])
+MASK2D = _mask((16, 16), [(4, 5), (5, 5), (11, 9)])
 MASK1D = _mask((64,), [(20,), (41,)])
 MASKTP = _mask((16, 16, 8), [(7, 8, 3)])
 MASKHP = _mask((12 * 64,), [(5,), (6,), (400,)])
 
 CASES: dict[str, dict[str, Any]] = {
     "2d-periodic": {"geometry": "cartesian", "x": X2D, "ndim": 2, "J": 2, "L": 4, "pbc": True},
+    # Periodic with a mask: nothing is proved, so X is centred and S2, S3 corrected.
+    "2d-periodic-mask": {
+        "geometry": "cartesian",
+        "x": X2D,
+        "ndim": 2,
+        "J": 2,
+        "L": 4,
+        "pbc": True,
+        "invalid": MASK2D,
+    },
     "2d-open": {"geometry": "cartesian", "x": X_LARGE_2D, "ndim": 2, "J": 2, "L": 4, "pbc": False},
     "2d-open-mask": {
         "geometry": "cartesian",
@@ -210,6 +221,18 @@ def _lowpass_apart(x: Any, axes_levels: list[tuple[tuple[int, ...], int]]) -> An
     return y
 
 
+def _gaussian_apart(nside: int) -> Any:
+    """Φ on the full sky of ``nside``, apart from the oracle: for each pixel, the Gaussian weights
+    of the pixels within rho = 3 pixel sizes, sigma = rho / 2, normalised (M-LP2, "HEALPix")."""
+    theta, phi = healpix.spec_pixel_centres(nside)
+    sin = np.sin(theta)
+    points = np.stack([sin * np.cos(phi), sin * np.sin(phi), np.cos(theta)], -1)
+    rho = 3 * np.sqrt(4 * np.pi / (12 * nside**2))
+    gamma = np.arccos(np.clip(points @ points.T, -1, 1))
+    weights = np.where(gamma <= rho, np.exp(-(gamma**2) / (2 * (rho / 2) ** 2)), 0.0)
+    return weights / weights.sum(axis=1, keepdims=True)
+
+
 def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
     """⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩ over the window, each map centred first; NaN when it is empty."""
     a, b = np.broadcast_arrays(a, b)
@@ -248,6 +271,19 @@ class TestComputedApart:
         upper = np.triu(np.ones(covariance.shape[1:], dtype=bool))
         _close(actual[:, upper], covariance[:, upper])
         assert lowpass.ndim - 2 == n_spatial  # every spatial axis smoothed
+
+    def test_s2_at_j_on_the_full_sky_is_the_variance_of_the_smoothed_field(self) -> None:
+        """HEALPix, nside 4 and J = 2: X = Φ D x, D the decimation of M-DOWN-HEALPIX (the oracle of
+        1.0.0) and Φ the Gaussian of level 1 built here."""
+        case = CASES["healpix-full-sky"]
+        x = case["x"] - case["x"].mean(axis=-1, keepdims=True)
+        down, _ = healpix.spec_decimation_healpix(4)
+        lowpass = x @ down.T @ _gaussian_apart(2).T  # (Nb, Nc, Npix of level 1)
+        centred = lowpass - lowpass.mean(axis=-1, keepdims=True)
+        covariance = np.einsum("bcn,bdn->bcd", centred, centred) / centred.shape[-1]
+        upper = np.triu(np.ones(covariance.shape[1:], dtype=bool))
+        actual = _statistics_of("healpix-full-sky", "a")["S2"][:, :, :, 2, 0]
+        _close(actual[:, upper], covariance[:, upper])
 
     def test_every_low_pass_term_of_periodic_2d_data(self) -> None:
         """X, U_J = |X| (its mean is proved zero), the arms Φ D U_{j₁} and Φ U_J, computed
@@ -341,15 +377,66 @@ class TestSmoothing:
     def test_healpix_phi_is_the_gaussian_of_the_level(self) -> None:
         """Row n₀ of Φ: the Gaussian weights of the pixels within rho = 3 pixel sizes of n₀,
         sigma = rho / 2, normalised; computed apart from the pixel centres."""
-        nside = 4
-        matrix = healpix.spec_smoothing_healpix(nside)
-        theta, phi = healpix.spec_pixel_centres(nside)
-        sin = np.sin(theta)
-        points = np.stack([sin * np.cos(phi), sin * np.sin(phi), np.cos(theta)], -1)
-        rho = 3 * np.sqrt(4 * np.pi / (12 * nside**2))
-        gamma = np.arccos(np.clip(points @ points.T, -1, 1))
-        weights = np.where(gamma <= rho, np.exp(-(gamma**2) / (2 * (rho / 2) ** 2)), 0.0)
-        _close(matrix, weights / weights.sum(axis=1, keepdims=True))
+        _close(healpix.spec_smoothing_healpix(4), _gaussian_apart(4))
+
+
+# ---------------------------------------------------------------------- the masks of the maps
+
+
+class TestMasks:
+    """The masks of the low-pass maps, built here from the steps of 1.0.0 (M-DOWN-MASK, M-MASK
+    and their HEALPix forms) and Φ's threshold: m⁽ᴶ⁻¹⁾ for X; for an arm Φ D U_{j₁}, the layer-1
+    mask of j₁ brought to level J - 1 and thresholded; for Φ U_J, the mask of X. The direct check
+    takes the windows of the maps from the oracle, so their masks are checked here."""
+
+    @pytest.mark.parametrize("name", ["2d-periodic-mask", "2d-open-mask", "1d-open-mask"])
+    def test_the_masks_of_cartesian_maps(self, name: str) -> None:
+        case = CASES[name]
+        ndim, J, L, pbc, invalid = (case[k] for k in ("ndim", "J", "L", "pbc", "invalid"))  # noqa: N806
+        tau = 0.33 if ndim == 2 else 0.5
+
+        def phi(m: Bool) -> Bool:
+            out: Bool = cartesian.spec_smooth_cartesian(m.astype(float), ndim, pbc) > tau
+            return out
+
+        def down(m: Bool) -> Bool:
+            out: Bool = cartesian.spec_downsample_masked(np.zeros(m.shape), m, ndim, pbc)[1]
+            return out
+
+        field = [invalid]
+        for _ in range(1, J):
+            field.append(down(field[-1]))
+        centred, _ = common.spec_centre_data(case["x"], ndim, invalid, False)
+        maps = cartesian.spec_maps_lowpass_cartesian(centred, ndim, J, L, pbc, invalid)
+        np.testing.assert_array_equal(maps["mask_X"], phi(field[J - 1]))
+        np.testing.assert_array_equal(maps["mask_lowpass_arm"], phi(phi(field[J - 1])))
+        for j1 in range(J):
+            m = cartesian.spec_mask_conv(field[j1], ndim, pbc)
+            assert m is not None  # the case has a mask
+            for _ in range(j1, J - 1):
+                m = down(m)
+            np.testing.assert_array_equal(maps["mask_arms"][j1], phi(m))
+        assert any(maps["mask_arms"][j1].any() for j1 in range(J))  # the masks matter
+
+    def test_the_masks_of_healpix_maps(self) -> None:
+        case = CASES["healpix-mask"]
+        J, invalid = case["J"], case["invalid"]  # noqa: N806
+        levels = healpix.spec_levels_healpix(case["nside"], None, J)
+        masks = healpix.spec_masks_healpix(levels, invalid)
+        gaussian = _gaussian_apart(case["nside"] >> (J - 1))
+
+        def phi(m: Bool) -> Bool:
+            out: Bool = gaussian @ m.astype(float) > 0.33
+            return out
+
+        centred, _ = common.spec_centre_data(case["x"], 1, invalid, False)
+        maps = healpix.spec_maps_lowpass_healpix(centred, case["nside"], None, J, 4, invalid)
+        np.testing.assert_array_equal(maps["mask_X"], phi(masks["field"][J - 1]))
+        np.testing.assert_array_equal(maps["mask_lowpass_arm"], phi(phi(masks["field"][J - 1])))
+        for j1 in range(J):
+            arm = masks["layer1"][j1] if j1 == J - 1 else masks["down1"][J - 1, j1]
+            np.testing.assert_array_equal(maps["mask_arms"][j1], phi(arm))
+        assert any(maps["mask_arms"][j1].any() for j1 in range(J))  # the masks matter
 
 
 # ---------------------------------------------------------------------- the crops
@@ -398,6 +485,32 @@ class TestCrops:
         sides = cartesian.spec_lowpass_sides_cartesian((64,), history, 2, False, crop="c")
         assert sides == ((start, end),)
         assert start < end
+
+    @pytest.mark.parametrize(
+        ("J", "key"), [(2, "X"), (2, 1), (3, "X")], ids=["X-2", "arm-2", "X-3"]
+    )
+    def test_crop_c_lowers_the_sides_in_their_order_in_2d(self, J: int, key: Any) -> None:  # noqa: N803
+        """At 32², the order axis 0 start, axis 0 end, axis 1 start, axis 1 end, each side on the
+        rectangle of the sides already set (the others at β), built here; on X at J = 2 the two
+        axes end up different, ((1, 2), (2, 3)), so the order shows."""
+        history = cartesian.spec_lowpass_histories_cartesian(J)[key]
+        fraction = cartesian.spec_padded_fraction_history_cartesian((32, 32), history, 4, False)
+        beta = cartesian.spec_rectangle_width_cartesian(fraction)
+        eps = cartesian.CROP_EPSILON_CARTESIAN
+        n = fraction.shape[0]
+        widths = [[beta, beta], [beta, beta]]
+        for axis, side in ((0, 0), (0, 1), (1, 0), (1, 1)):
+            for lower in range(beta):
+                trial = [list(w) for w in widths]
+                trial[axis][side] = lower
+                rectangle = fraction[trial[0][0] : n - trial[0][1], trial[1][0] : n - trial[1][1]]
+                if rectangle.size and rectangle.max() <= eps:
+                    widths = trial
+                    break
+        sides = cartesian.spec_lowpass_sides_cartesian((32, 32), history, 4, False, crop="c")
+        assert sides == tuple(tuple(w) for w in widths)
+        if (J, key) == (2, "X"):
+            assert sides == ((1, 2), (2, 3))
 
     @pytest.mark.parametrize(
         ("J", "key"), [(2, "X"), (3, 2), (4, 3)], ids=["X-2", "arm-3", "arm-4"]
@@ -572,14 +685,25 @@ def _expected_tensor_prod(name: str, crop: str) -> dict[str, Any]:
     nb, nc = field.shape[:2]
     extended = [j + 1 for j in J]
     out = {
+        "S1": np.full((nb, nc, nc, *extended, *L), np.nan, complex),
         "S2": np.full((nb, nc, nc, *extended, *L), np.nan, complex),
         "S3": np.full((nb, nc, nc, *extended, *extended, *L, *L), np.nan, complex),
         "S4": np.full((nb, nc, nc, *extended, *extended, *extended, *L, *L, *L), np.nan, complex),
     }
     for c1, c2 in itertools.combinations_with_replacement(range(nc), 2):
         for j in sets["all"]:
-            expected = _direct_covariance(w[j][:, c1], w[j][:, c2], own[j])
-            out["S2"][(slice(None), c1, c2, *j, *(slice(n) for n in expected.shape[1:]))] = expected
+            z1, z2 = w[j][:, c1], w[j][:, c2]
+            if c1 == c2:
+                first = np.abs(z1)
+            else:
+                r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
+                r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
+                first = r1 * np.conj(r2)
+            expected = first[..., own[j]].mean(axis=-1)  # S1, never corrected
+            orientations = tuple(slice(n) for n in expected.shape[1:])
+            out["S1"][(slice(None), c1, c2, *j, *orientations)] = expected
+            expected = _direct_covariance(z1, z2, own[j])
+            out["S2"][(slice(None), c1, c2, *j, *orientations)] = expected
         for a, b in {(c1, c2), (c2, c1)}:
             for j2, j3 in sets["S3"]:
                 left = v[j2, j3][:, a]  # (Nb, *l2, *l3, *spatial)
@@ -606,7 +730,7 @@ class TestDirectCovarianceTensorProd:
     def test_each_coefficient_is_the_direct_covariance(self, name: str, crop: str) -> None:
         actual = _statistics_of(name, crop)
         expected = _expected_tensor_prod(name, crop)
-        for family in ("S2", "S3", "S4"):
+        for family in SCATTERING:
             _close(actual[family], expected[family])
         assert np.isfinite(expected["S4"]).any()
 
@@ -697,6 +821,8 @@ class TestCounts:
 
     @pytest.mark.parametrize("name", PERIODIC)
     def test_every_periodic_case_has_the_counts_of_the_entry(self, name: str) -> None:
+        """Periodic data without mask, where no window is empty; with a mask or a border some
+        windows are empty at these sizes, the masks being checked in ``TestMasks``."""
         case = CASES[name]
         J = tuple(case["J"]) if case["geometry"] == "tensor_prod" else (case["J"],)  # noqa: N806
         L = tuple(case["L"]) if case["geometry"] == "tensor_prod" else (case["L"],)  # noqa: N806
