@@ -1186,24 +1186,24 @@ def spec_windows_centred_tensor_prod(
     lowpass: Sequence[bool],
     maps: dict[str, Any],
 ) -> dict[str, Any]:
-    """The window of every mean of the centred statistics on a tensor product, True on the
-    samples it reads, and whether each level is centred. Implements M-COV of
-    ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN, with the widths of
-    M-CROP per block (``spec_crop_width_tensor_prod``) and the masks of ``maps``
-    (``spec_maps_tensor_prod``; M-MASK-TENSORPROD).
+    """The window of every map and of every mean of the centred statistics on a tensor product,
+    True on the samples it reads, and whether the covariances of each scale are corrected.
+    Implements M-COV of ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN
+    (one window per pair), with the widths of M-CROP per block (``spec_crop_width_tensor_prod``)
+    and the masks of ``maps`` (``spec_maps_tensor_prod``; M-MASK-TENSORPROD).
 
-    - ``"centred"[j]``: whether level j is centred, that is whether the plan does not prove the
-      mean of its maps zero (``spec_proved_zero_tensor_prod``). The maps of one level share their
-      last filters: at a wavelet level W_j x and every ψ ⋆ D U_{j2} x end with a wavelet in every
-      block, and a level with a low-pass filter holds W_j x alone.
-    - ``"S1"[j]``: the window of W_j x, its widths per block and its mask, in every case; it is
-      also the window over which the map with the low-pass filter in every block is centred.
-    - At a centred level, ``"S2"[j]``, ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]`` are its common
-      window: in each block the largest width among the maps of the level, without the invalid
-      samples of every map of the level.
-    - At a level not centred, each mean keeps its own window: that of W_j x for S2; for S3 and
-      S4 the intersection of the windows of their two maps, the larger width per block and the
-      union of their masks.
+    - ``"centred"[j]``: whether the covariances of scale j are corrected, that is whether the
+      plan does not prove the mean of its maps zero (``spec_proved_zero_tensor_prod``). The maps
+      of one scale share their last filters: at a wavelet scale W_j x and every ψ ⋆ D U_{j2} x
+      end with a wavelet in every block, and a scale with a low-pass filter holds W_j x alone.
+    - ``"first"[j]``: the window of the map W_j x, its widths per block and its mask;
+      ``"second"[j2, j3]``: that of ψ ⋆ D_{j2→j3} U_{j2} x.
+    - ``"S1"[j]`` and ``"S2"[j]``: the window of W_j x. S1 takes no correction and keeps its own
+      window, also the one over which the map with the low-pass filter in every block is
+      centred; S2 runs over the window of its map, that of S1.
+    - ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]``: the window of the pair, the intersection of the
+      windows of its two maps, that is in each block the larger of their two widths, without the
+      invalid samples of either map. Its second moment and its two means run over it.
     """
     blocks = _check_blocks(blocks)
     sets = spec_index_sets_tensor_prod(J, lowpass)
@@ -1222,37 +1222,24 @@ def spec_windows_centred_tensor_prod(
         histories = list(zip(j2, j3, strict=True))
         return spec_crop_width_tensor_prod(spatial_shape, blocks, histories, j3, L, pbc)
 
-    def window(j: Scale, widths: list[list[int]], masks: list[Any]) -> NDArray[np.bool_]:
-        union: Mask = None
-        for m in masks:
-            union = common._union(union, m)
-        return spec_crop_window_tensor_prod(level_shape(j), blocks, widths, union)
+    def window(j: Scale, widths: list[int], invalid: Mask) -> NDArray[np.bool_]:
+        return spec_crop_window_tensor_prod(level_shape(j), blocks, [widths], invalid)
 
-    centred, s1, common_window = {}, {}, {}
+    centred, first = {}, {}
     for j in sets["all"]:
         wavelet = [j_a < J_a for j_a, J_a in zip(j, J, strict=True)]
         centred[j] = not spec_proved_zero_tensor_prod(wavelet, pbc, masked)
-        s1[j] = window(j, [widths1(j)], [mask1[j]])
-        arms = [j2 for j2, j3 in sets["S3"] if j3 == j]
-        common_window[j] = window(
-            j,
-            [widths1(j)] + [widths2(j2, j) for j2 in arms],
-            [mask1[j]] + [mask2[j2, j] for j2 in arms],
-        )
-    s2 = {j: common_window[j] if centred[j] else s1[j] for j in sets["all"]}
-    s3 = {
-        (j2, j3): common_window[j3]
-        if centred[j3]
-        else window(j3, [widths2(j2, j3), widths1(j3)], [mask2[j2, j3], mask1[j3]])
-        for j2, j3 in sets["S3"]
+        first[j] = window(j, widths1(j), mask1[j])
+    second = {(j2, j3): window(j3, widths2(j2, j3), mask2[j2, j3]) for j2, j3 in sets["S3"]}
+    return {
+        "centred": centred,
+        "first": first,
+        "second": second,
+        "S1": dict(first),
+        "S2": dict(first),
+        "S3": {(j2, j3): second[j2, j3] & first[j3] for j2, j3 in sets["S3"]},
+        "S4": {(j1, j2, j3): second[j1, j3] & second[j2, j3] for j1, j2, j3 in sets["S4"]},
     }
-    s4 = {
-        (j1, j2, j3): common_window[j3]
-        if centred[j3]
-        else window(j3, [widths2(j1, j3), widths2(j2, j3)], [mask2[j1, j3], mask2[j2, j3]])
-        for j1, j2, j3 in sets["S4"]
-    }
-    return {"centred": centred, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 
 def spec_statistics_centred_tensor_prod(
@@ -1279,9 +1266,10 @@ def spec_statistics_centred_tensor_prod(
        X - ⟨X⟩, unless the plan proves its mean zero; a map with a wavelet in some block is never
        centred.
     4. S1, auto and cross, the means of M-S1 over the window of its own map, never corrected. S2,
-       S3 and S4 the covariances ``G - m conj(m')`` at a centred level, over its common window,
-       and ``G`` alone at a level whose means are proved zero (``common.spec_covariance_window``).
-       An empty window gives NaN (OP-3).
+       S3 and S4 the covariances over the window of their pair (S2 over that of its map),
+       ``G - m_{i|k} conj(m_{k|i})`` with the two means over that same window where the scale is
+       corrected, and ``G`` alone where its means are proved zero
+       (``common.spec_covariance_window``). An empty window gives NaN (OP-3).
 
     S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``, S3 and S4 for both orders of
     each pair; no normalisation.
