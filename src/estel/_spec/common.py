@@ -501,7 +501,8 @@ def spec_scale_cosine_lowpass(
       and S4[…, harmonics, a, b] = S4[J - b, J - b + a, J], for 0 ≤ a ≤ b ≤ dj.
 
     The reparametrisation axes run to dj (dj + 1 entries), the last of which no wavelet term
-    reaches; every other entry is NaN. NaN in no harmonic: the terms at J do not enter the
+    reaches, a consequence of option (i) that M-LP2's "Reductions" is to say when the entry moves;
+    every other entry is NaN. NaN in no harmonic: the terms at J do not enter the
     transform.
     """
     out = dict(stats)

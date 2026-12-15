@@ -1569,7 +1569,9 @@ def spec_map_window_lowpass_tensor_prod(
     In each block the widths at the start and the end of each axis of
     ``cartesian.spec_lowpass_sides_cartesian`` with ``crop``, on the history of that block alone
     (``spec_histories_lowpass_tensor_prod``) and with its L_a and periodicity: a block whose
-    history has no Φ keeps its width of M-CROP. Then without the invalid samples of the map.
+    history has no Φ keeps its width of M-CROP under every crop, since it is a wavelet block and
+    LF60's question is the crop of the low-pass filter only (settled by the orchestrator, 15
+    December 2026). Then without the invalid samples of the map.
     """
     blocks = _check_blocks(blocks)
     sizes = _block_sizes(spatial_shape, blocks)
@@ -1645,13 +1647,28 @@ def spec_proved_zero_lowpass_tensor_prod(
     return spec_proved_zero_tensor_prod(wavelet, pbc, masked)
 
 
+def spec_lowpass_flags_tensor_prod(blocks: Sequence[int], lowpass: str | None = "ST") -> list[bool]:
+    """Whether each block has its low-pass filter, with the low-pass filter of M-LP2. Implements
+    M-LP2 of ``docs/maths_step2.md`` ("Index": in a tensor product each block has the scale
+    j_a = J_a with ``lowpass="ST"``; "Tensor products": OP-34 removed).
+
+    With ``lowpass="ST"`` every block has its low-pass filter, whatever its sizes: its level J_a - 1
+    needs them divisible by 2^(J_a - 1) only, as its wavelets do. With ``lowpass=None`` no block
+    has one. 1.0.0's rule, which drops it with a warning when a size is not divisible by 2^J_a, is
+    ``spec_lowpass_tensor_prod``.
+    """
+    if lowpass not in LOWPASS:
+        raise ValueError(f'lowpass={lowpass!r}: pass "ST" or None (M-LP2, M-LP).')
+    return [lowpass == "ST"] * len(_check_blocks(blocks))
+
+
 def spec_statistics_lowpass_tensor_prod(
     x: Array,
     blocks: Sequence[int],
     J: Sequence[int],  # noqa: N803
     L: Sequence[int],  # noqa: N803
     pbc: Sequence[bool],
-    lowpass: Sequence[bool],
+    lowpass: str | None = "ST",
     invalid: Mask = None,
     cross_matrix: Any = None,
     standardize: bool = True,
@@ -1676,18 +1693,20 @@ def spec_statistics_lowpass_tensor_prod(
        (``spec_proved_zero_lowpass_tensor_prod``), corrected otherwise. An empty window gives NaN
        (OP-3).
 
-    Every block's low-pass filter exists, whatever its sizes (OP-34 removed): ``lowpass[a]`` says
-    whether block a has one (``"ST"``) or not (``None``). The shapes: S1 and S2
-    ``(Nb, Nc, Nc, *J', *L)``, S3 ``(…, *J', *J', *L, *L)``, S4 ``(…, *J', *J', *J', *L, *L,
-    *L)``, J'_a = J_a + 1 with the low-pass filter; NaN at the other orientations of a low-pass
-    block. ``crop`` is one of ``cartesian.LOWPASS_CROPS``, with no default. No normalisation.
+    ``lowpass`` is ``"ST"`` or ``None``, read by ``spec_lowpass_flags_tensor_prod``: with
+    ``"ST"`` every block has its low-pass filter, whatever its sizes (OP-34 removed). The
+    shapes: S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3 ``(…, *J', *J', *L, *L)``, S4
+    ``(…, *J', *J', *J', *L, *L, *L)``, J'_a = J_a + 1 with the low-pass filter; NaN at the other
+    orientations of a low-pass block. ``crop`` is one of ``cartesian.LOWPASS_CROPS``, with no
+    default. No normalisation.
     """
     blocks = _check_blocks(blocks)
     n_blocks, n_spatial = len(blocks), sum(blocks)
     nb, nc = x.shape[:2]
     pairs = common._channel_pairs(cross_matrix, nc)
-    sets = spec_index_sets_lowpass_tensor_prod(J, lowpass)
-    extended = [j_a + int(lp) for j_a, lp in zip(J, lowpass, strict=True)]
+    flags = spec_lowpass_flags_tensor_prod(blocks, lowpass)
+    sets = spec_index_sets_lowpass_tensor_prod(J, flags)
+    extended = [j_a + int(lp) for j_a, lp in zip(J, flags, strict=True)]
     ones = (1,) * n_blocks
     masked = invalid is not None
 
@@ -1717,7 +1736,7 @@ def spec_statistics_lowpass_tensor_prod(
             np.abs(w[j2]), mask1[j2], blocks, j2, j3, J, L, pbc
         )
     windows = spec_windows_lowpass_tensor_prod(
-        x.shape[2:], blocks, J, L, pbc, lowpass, mask1, mask2, crop=crop
+        x.shape[2:], blocks, J, L, pbc, flags, mask1, mask2, crop=crop
     )
 
     s1 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
@@ -1777,7 +1796,7 @@ def spec_normalize_lowpass_tensor_prod(
     stats: Statistics,
     reference: Statistics,
     J: Sequence[int],  # noqa: N803
-    lowpass: Sequence[bool],
+    lowpass: str | None = "ST",
 ) -> Statistics:
     """The statistics with the low-pass filter in S3 and S4 divided by the reference. Implements
     M-LP2 of ``docs/maths_step2.md`` ("Normalisation": in a tensor product the low-pass scales
@@ -1785,9 +1804,12 @@ def spec_normalize_lowpass_tensor_prod(
 
     The division of ``spec_normalize_tensor_prod`` over every scale of J_all, the low-pass
     scales of the reference included: S3 by sigma_{c1}(j₂, l₂) sigma_{c2}(j₃, l₃) and S4 by
-    sigma_{c1}(j₁, l₁) sigma_{c2}(j₂, l₂), with j ∈ J_all.
+    sigma_{c1}(j₁, l₁) sigma_{c2}(j₂, l₂), with j ∈ J_all. ``lowpass`` as in
+    ``spec_statistics_lowpass_tensor_prod``.
     """
-    extended = [j_a + int(lp) for j_a, lp in zip(J, lowpass, strict=True)]
+    if lowpass not in LOWPASS:
+        raise ValueError(f'lowpass={lowpass!r}: pass "ST" or None (M-LP2, M-LP).')
+    extended = [j_a + int(lowpass == "ST") for j_a in J]
     return spec_normalize_tensor_prod(stats, reference, extended)
 
 

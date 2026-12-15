@@ -78,11 +78,30 @@ X1D = RNG.standard_normal((1, 2, 64)) - 0.5
 XTP = RNG.standard_normal((1, 2, 16, 16, 8)) + 0.5
 XHP = RNG.standard_normal((1, 2, 12 * 16)) + 1.0
 XHP_LARGE = RNG.standard_normal((1, 2, 12 * 64)) + 1.0
-MASK_LARGE_2D = _mask((32, 32), [(9, 10), (10, 10), (20, 14)])
-MASK2D = _mask((16, 16), [(4, 5), (5, 5), (11, 9)])
-MASK1D = _mask((64,), [(20,), (41,)])
-MASKTP = _mask((16, 16, 8), [(7, 8, 3)])
-MASKHP = _mask((12 * 64,), [(5,), (6,), (400,)])
+
+
+# Each mask holds a few scattered samples and a block of invalid samples large enough to survive the
+# thresholded downsamplings down to level J - 1, so that X, its centring and the mask of Φ U_J are
+# masked too: 4 x 4 in 2D, 8 samples in 1D, a 4 x 4 x 6 box on the tensor product of two scales,
+# and on HEALPix one base face, 64 NESTED pixels (an 8 x 8 patch: a 4 x 4 patch does not survive
+# the decimation and the Gaussian of level 1, whose radius is 3 of its pixels).
+def _with_block(mask: Bool, block: tuple[slice, ...]) -> Bool:
+    mask = mask.copy()
+    mask[block] = True
+    return mask
+
+
+MASK_LARGE_2D = _with_block(
+    _mask((32, 32), [(9, 10), (10, 10), (20, 14)]), (slice(20, 24), slice(4, 8))
+)
+MASK2D = _with_block(_mask((16, 16), [(4, 5), (5, 5)]), (slice(8, 12), slice(8, 12)))
+MASK1D = _with_block(_mask((64,), [(20,), (41,)]), (slice(48, 56),))
+MASKTP_BLOCK = _with_block(
+    _mask((16, 16, 8), [(13, 2, 6)]), (slice(4, 8), slice(8, 12), slice(1, 7))
+)
+MASKHP = _with_block(_mask((12 * 64,), [(5,), (6,), (400,)]), (slice(64, 128),))
+XHP_PARTIAL = RNG.standard_normal((1, 2, 128)) + 1.0
+PARTIAL_CELLS = np.arange(128)  # two of the twelve faces at nside 8, NESTED indices
 
 CASES: dict[str, dict[str, Any]] = {
     "2d-periodic": {"geometry": "cartesian", "x": X2D, "ndim": 2, "J": 2, "L": 4, "pbc": True},
@@ -130,15 +149,26 @@ CASES: dict[str, dict[str, Any]] = {
         "L": (4, 2),
         "pbc": (False, True),
     },
-    "tensor-prod-mask": {
+    # J = (2, 2): the low-pass level of each block is 1, so masked downsamplings enter the low-pass
+    # maps, and block 1 downsamples after block 0 has filtered, so the order of the entry shows;
+    # the mixed scales smooth along one block what the other filtered. Block 0 open, for the crops.
+    "tensor-prod-mask-two-scales": {
         "geometry": "tensor_prod",
         "x": XTP,
-        "J": (1, 1),
+        "J": (2, 2),
         "L": (4, 2),
-        "pbc": (True, True),
-        "invalid": MASKTP,
+        "pbc": (False, True),
+        "invalid": MASKTP_BLOCK,
     },
     "healpix-full-sky": {"geometry": "healpix", "x": XHP, "nside": 4, "J": 2, "L": 4},
+    "healpix-partial-sky": {
+        "geometry": "healpix",
+        "x": XHP_PARTIAL,
+        "nside": 8,
+        "cell_ids": PARTIAL_CELLS,
+        "J": 2,
+        "L": 4,
+    },
     "healpix-mask": {
         "geometry": "healpix",
         "x": XHP_LARGE,
@@ -149,17 +179,18 @@ CASES: dict[str, dict[str, Any]] = {
     },
 }
 CASE_IDS = list(CASES)
-# Each case with each crop; HEALPix data have no border, so one crop is enough there.
-CASE_CROPS = [
-    (name, crop)
-    for name in CASE_IDS
-    for crop in (("a",) if CASES[name]["geometry"] == "healpix" else CROPS)
-]
 # The periodic cases without mask, where no window is empty, for the counts.
 PERIODIC = [
     name
     for name in CASE_IDS
     if "invalid" not in CASES[name] and np.all(CASES[name].get("pbc", True))
+]
+# Each case with each crop where an axis has a border; where none has (a periodic domain, HEALPix)
+# the three crops agree (``TestCrops.test_the_crops_agree_on_periodic_data``), and one is enough.
+CASE_CROPS = [
+    (name, crop)
+    for name in CASE_IDS
+    for crop in (CROPS if not np.all(CASES[name].get("pbc", True)) else ("a",))
 ]
 
 
@@ -174,7 +205,7 @@ def _statistics(case: dict[str, Any], crop: str, x: Any = None, standardize: boo
         )  # fmt: skip
     if case["geometry"] == "tensor_prod":
         return tensor_prod.spec_statistics_lowpass_tensor_prod(
-            x, (2, 1), case["J"], case["L"], case["pbc"], (True, True), invalid,
+            x, (2, 1), case["J"], case["L"], case["pbc"], "ST", invalid,
             standardize=standardize, crop=crop,
         )  # fmt: skip
     return healpix.spec_statistics_lowpass_healpix(
@@ -416,7 +447,10 @@ class TestMasks:
             for _ in range(j1, J - 1):
                 m = down(m)
             np.testing.assert_array_equal(maps["mask_arms"][j1], phi(m))
-        assert any(maps["mask_arms"][j1].any() for j1 in range(J))  # the masks matter
+        # The masks matter: the block of invalid samples reaches X, Φ U_J and an arm.
+        assert maps["mask_X"].any()
+        assert maps["mask_lowpass_arm"].any()
+        assert any(maps["mask_arms"][j1].any() for j1 in range(J))
 
     def test_the_masks_of_healpix_maps(self) -> None:
         case = CASES["healpix-mask"]
@@ -436,7 +470,26 @@ class TestMasks:
         for j1 in range(J):
             arm = masks["layer1"][j1] if j1 == J - 1 else masks["down1"][J - 1, j1]
             np.testing.assert_array_equal(maps["mask_arms"][j1], phi(arm))
-        assert any(maps["mask_arms"][j1].any() for j1 in range(J))  # the masks matter
+        # The masks matter: the patch of invalid pixels reaches X, Φ U_J and an arm.
+        assert maps["mask_X"].any()
+        assert maps["mask_lowpass_arm"].any()
+        assert any(maps["mask_arms"][j1].any() for j1 in range(J))
+
+    def test_phi_on_a_partial_sky_is_renormalised_over_its_pixels(self) -> None:
+        """OP-50: on a partial sky, the Gaussian weights of each pixel of level J - 1 over the
+        available pixels of that level only, built here from their centres."""
+        case = CASES["healpix-partial-sky"]
+        coarse = np.unique(case["cell_ids"] // 4)  # level 1, nside 4
+        theta, phi = healpix.spec_pixel_centres(4, coarse)
+        sin = np.sin(theta)
+        points = np.stack([sin * np.cos(phi), sin * np.sin(phi), np.cos(theta)], -1)
+        rho = 3 * np.sqrt(4 * np.pi / (12 * 4**2))
+        gamma = np.arccos(np.clip(points @ points.T, -1, 1))
+        weights = np.where(gamma <= rho, np.exp(-(gamma**2) / (2 * (rho / 2) ** 2)), 0.0)
+        expected = weights / weights.sum(axis=1, keepdims=True)
+        _close(healpix.spec_smoothing_healpix(4, coarse), expected)
+        full = _gaussian_apart(4)[np.ix_(coarse, coarse)]
+        assert not np.allclose(full, expected)  # the edge pixels lose weight, renormalised
 
 
 # ---------------------------------------------------------------------- the crops
@@ -584,7 +637,9 @@ def _expected_single(name: str, crop: str) -> dict[str, Any]:
             return cartesian.spec_smooth_masked_cartesian(y, m, ndim, case["pbc"])[0]
     else:
         field, _ = common.spec_centre_data(case["x"], 1, invalid, False)
-        maps = healpix.spec_maps_lowpass_healpix(field, case["nside"], None, J, L, invalid)
+        maps = healpix.spec_maps_lowpass_healpix(
+            field, case["nside"], case.get("cell_ids"), J, L, invalid
+        )
         windows = healpix.spec_windows_lowpass_healpix(J, maps)["maps"]
         proved = False
 
@@ -699,7 +754,10 @@ def _expected_tensor_prod(name: str, crop: str) -> dict[str, Any]:
                 r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
                 r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
                 first = r1 * np.conj(r2)
-            expected = first[..., own[j]].mean(axis=-1)  # S1, never corrected
+            if own[j].any():
+                expected = first[..., own[j]].mean(axis=-1)  # S1, never corrected
+            else:
+                expected = np.full(first.shape[: first.ndim - 3], np.nan)
             orientations = tuple(slice(n) for n in expected.shape[1:])
             out["S1"][(slice(None), c1, c2, *j, *orientations)] = expected
             expected = _direct_covariance(z1, z2, own[j])
@@ -725,7 +783,8 @@ class TestDirectCovarianceTensorProd:
     against its direct formula over the window of its pair, built here."""
 
     @pytest.mark.parametrize(
-        ("name", "crop"), [("tensor-prod-open", "c"), ("tensor-prod-mask", "a")]
+        ("name", "crop"),
+        [("tensor-prod-open", "c"), ("tensor-prod-mask-two-scales", "c")],
     )
     def test_each_coefficient_is_the_direct_covariance(self, name: str, crop: str) -> None:
         actual = _statistics_of(name, crop)
@@ -740,13 +799,19 @@ class TestDirectCovarianceTensorProd:
 
 class TestShift:
     """x → x + c leaves every statistic but ``mean`` unchanged, low-pass terms included, masks
-    and borders included, in every geometry. One crop per case, (c), whose windows depend on the
-    most steps: the data mean is removed before any of them, so the crop does not change what
-    this checks (HEALPix data have no border)."""
+    and borders included, in every geometry. On the cases with a mask or a border: on periodic
+    data without mask the low-pass terms are computed apart (``TestComputedApart``), which this
+    adds nothing to. One crop per case, (c) where an axis has a border, whose windows depend on
+    the most steps: the data mean is removed before any of them, so the crop does not change
+    what this checks."""
 
     @pytest.mark.parametrize(
         ("name", "crop"),
-        [(name, "a" if CASES[name]["geometry"] == "healpix" else "c") for name in CASE_IDS],
+        [
+            (name, "a" if np.all(CASES[name].get("pbc", True)) else "c")
+            for name in CASE_IDS
+            if name not in PERIODIC
+        ],
     )
     def test_a_constant_changes_no_low_pass_term(self, name: str, crop: str) -> None:
         case = CASES[name]
@@ -757,30 +822,21 @@ class TestShift:
 
 
 class TestWaveletTermsKept:
-    """The wavelet terms keep the values of LF33's centred oracle (M-LP2, "Changes values?")."""
+    """The wavelet terms keep the values of LF33's centred oracle (M-LP2, "Changes values?"). On
+    tensor products only: there the low-pass oracle computes every scale itself, in the order of
+    M-MASK-TENSORPROD, while on 2D, 1D and HEALPix data it copies LF33's output by construction."""
 
-    @pytest.mark.parametrize("name", CASE_IDS)
+    @pytest.mark.parametrize(
+        "name", [name for name in CASE_IDS if CASES[name]["geometry"] == "tensor_prod"]
+    )
     def test_the_wavelet_terms_are_those_of_lf33(self, name: str) -> None:
         case = CASES[name]
-        invalid = case.get("invalid")
-        actual = _statistics_of(name, "b")
-        if case["geometry"] == "cartesian":
-            old = cartesian.spec_statistics_centred_cartesian(
-                case["x"], case["ndim"], case["J"], case["L"], case["pbc"], invalid,
-                standardize=False,
-            )  # fmt: skip
-            wavelet: tuple[slice, ...] = (slice(case["J"]),)
-        elif case["geometry"] == "healpix":
-            old = healpix.spec_statistics_centred_healpix(
-                case["x"], case["nside"], None, case["J"], case["L"], invalid, standardize=False
-            )
-            wavelet = (slice(case["J"]),)
-        else:
-            old = tensor_prod.spec_statistics_centred_tensor_prod(
-                case["x"], (2, 1), case["J"], case["L"], case["pbc"], (False, False), invalid,
-                standardize=False,
-            )  # fmt: skip
-            wavelet = tuple(slice(j) for j in case["J"])
+        actual = _statistics_of(name, "a")
+        old = tensor_prod.spec_statistics_centred_tensor_prod(
+            case["x"], (2, 1), case["J"], case["L"], case["pbc"], (False, False),
+            case.get("invalid"), standardize=False,
+        )  # fmt: skip
+        wavelet = tuple(slice(j) for j in case["J"])
         parts = {"S1": wavelet, "S2": wavelet, "S3": wavelet * 2, "S4": wavelet * 3}
         for family, scales in parts.items():
             _close(actual[family][(slice(None),) * 3 + scales], old[family])
@@ -847,17 +903,119 @@ class TestCaseF:
     warning (OP-34). Its level J_a - 1 = 2 needs sizes divisible by 4 only."""
 
     def test_a_block_of_size_12_has_its_low_pass_filter(self) -> None:
+        """With ``lowpass="ST"`` every block has its low-pass filter (M-LP2), where 1.0.0's rule
+        drops block 1's (``spec_lowpass_tensor_prod``, OP-34)."""
         x = RNG.standard_normal((1, 1, 8, 8, 12))
+        assert tensor_prod.spec_lowpass_tensor_prod((2, 1), (8, 8, 12), (1, 3)) == [True, False]
+        assert tensor_prod.spec_lowpass_flags_tensor_prod((2, 1), "ST") == [True, True]
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             stats = tensor_prod.spec_statistics_lowpass_tensor_prod(
-                x, (2, 1), (1, 3), (4, 2), (True, True), (True, True), crop="a"
+                x, (2, 1), (1, 3), (4, 2), (True, True), "ST", crop="a"
             )
         assert stats["S1"].shape == (1, 1, 1, 2, 4, 4, 2)
         assert _finite(stats) == _counts((1, 3), (4, 2))
 
+    def test_without_low_pass_filter_no_block_has_one(self) -> None:
+        assert tensor_prod.spec_lowpass_flags_tensor_prod((2, 1), None) == [False, False]
+        with pytest.raises(ValueError, match="lowpass"):
+            tensor_prod.spec_lowpass_flags_tensor_prod((2, 1), "PS")
+
 
 # ---------------------------------------------------------------------- tensor products
+
+
+def _phi_apart(y: Any, ndim: int, pbc: bool) -> Any:
+    """Φ along the last ``ndim`` axes, apart from the oracle: Σ_m s[m] ỹ[n + m], ỹ padded by 2
+    before and 3 after, circular or replicate (M-LP2, "Realisation")."""
+    s = _kernel(ndim)
+    widths = [(0, 0)] * (y.ndim - ndim) + [(2, 3)] * ndim
+    padded = np.pad(y, widths, mode="wrap" if pbc else "edge")
+    spatial = y.shape[y.ndim - ndim :]
+    out = np.zeros(y.shape, dtype=np.result_type(y.dtype, np.float64))
+    for m in np.ndindex(s.shape):
+        window: tuple[Any, ...] = (..., *(slice(m[i], m[i] + spatial[i]) for i in range(ndim)))
+        out = out + s[m] * padded[window]
+    return out
+
+
+def _filter_apart(y: Any, mask: Bool, a: int, wavelet: bool, case: dict[str, Any]) -> Any:
+    """The filter of block a with its mask, in the steps of M-MASK-TENSORPROD and M-LP2: the
+    wavelets with Δ_a (the oracle of LF8), or Φ⁽ᵃ⁾ as a step of M-DOWN-MASK without the stride,
+    written here."""
+    blocks, pbc = (2, 1), case["pbc"]
+    if wavelet:
+        y = tensor_prod._block_wavelets(y, blocks, a, case["L"], pbc)
+        return y, tensor_prod.spec_mask_conv_tensor_prod(mask, blocks, a, pbc)
+
+    def phi(z: Any) -> Any:
+        return tensor_prod.spec_along_block_tensor_prod(
+            z, blocks, a, lambda w: _phi_apart(w, blocks[a], pbc[a])
+        )
+
+    fraction = phi(mask.astype(float))
+    invalid = fraction > (0.33 if blocks[a] == 2 else 0.5)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        y = np.where(invalid, 0.0, phi(np.where(mask, 0.0, y)) / (1.0 - fraction))
+    return np.expand_dims(y, y.ndim - 3), invalid
+
+
+def _layers_apart(case: dict[str, Any]) -> tuple[dict[Any, Any], dict[Any, Any]]:
+    """The first layer and the arms of a masked tensor-product case, with their masks, built
+    here in the order of M-MASK-TENSORPROD: block 0 first; along each block, its downsamplings
+    (M-DOWN-MASK, the oracle of LF8) to the level of the scale (J_a - 1 at the low-pass scale),
+    then its filter; the arms from the moduli of the first layer."""
+    J, pbc, invalid = case["J"], case["pbc"], case["invalid"]  # noqa: N806
+    field, _ = common.spec_centre_data(case["x"], 3, invalid, False)
+    sets = tensor_prod.spec_index_sets_lowpass_tensor_prod(J, (True, True))
+
+    def level(j_a: int, top: int) -> int:
+        return min(j_a, top - 1)
+
+    first: dict[Any, Any] = {}
+    for j in sets["all"]:
+        y, mask = field, invalid
+        for a in range(2):
+            for _ in range(level(j[a], J[a])):
+                y, mask = tensor_prod.spec_downsample_masked_tensor_prod(y, mask, (2, 1), a, pbc)
+            y, mask = _filter_apart(y, mask, a, j[a] < J[a], case)
+        first[j] = (y, mask)
+    second: dict[Any, Any] = {}
+    for j2, j3 in sets["S3"]:
+        y, mask = np.abs(first[j2][0]), first[j2][1]
+        for a in range(2):
+            for _ in range(level(j3[a], J[a]) - level(j2[a], J[a])):
+                y, mask = tensor_prod.spec_downsample_masked_tensor_prod(y, mask, (2, 1), a, pbc)
+            y, mask = _filter_apart(y, mask, a, j3[a] < J[a], case)
+        second[j2, j3] = (y, mask)
+    return first, second
+
+
+class TestMaskedTensorProd:
+    """A masked tensor product whose low-pass maps go through masked downsamplings
+    (``tensor-prod-mask-two-scales``, J = (2, 1), a block of invalid samples): every map of the
+    oracle's layers, and its mask, against the same map built here in the order of
+    M-MASK-TENSORPROD. Since the masked steps do not commute, a wrong order of the blocks or of
+    the downsamplings and the filters changes these maps."""
+
+    def test_the_layers_follow_the_order_of_the_entry(self) -> None:
+        case = CASES["tensor-prod-mask-two-scales"]
+        J, L, pbc, invalid = case["J"], case["L"], case["pbc"], case["invalid"]  # noqa: N806
+        field, _ = common.spec_centre_data(case["x"], 3, invalid, False)
+        first, second = _layers_apart(case)
+        for j, (expected, expected_mask) in first.items():
+            actual, mask = tensor_prod.spec_first_layer_lowpass_tensor_prod(
+                field, invalid, (2, 1), j, J, L, pbc
+            )
+            np.testing.assert_array_equal(mask, expected_mask)
+            _close(actual, expected)
+        for (j2, j3), (expected, expected_mask) in second.items():
+            actual, mask = tensor_prod.spec_second_layer_lowpass_tensor_prod(
+                np.abs(first[j2][0]), first[j2][1], (2, 1), j2, j3, J, L, pbc
+            )
+            np.testing.assert_array_equal(mask, expected_mask)
+            _close(actual, expected)
+        assert first[tuple(J)][1].any()  # the mask reaches X
 
 
 class TestTensorProd:
@@ -895,26 +1053,27 @@ class TestTensorProd:
         assert not proved((False, False), (True, True), True, True)  # a mask
 
     def test_the_masked_mixed_scale_is_not_centred(self) -> None:
-        """``tensor-prod-mask``, scale (0, 1): a wavelet map, S1 = ⟨|W|⟩ over its own window."""
-        case = CASES["tensor-prod-mask"]
+        """``tensor-prod-mask-two-scales``, scale (0, 2): a wavelet in block 0 and the low-pass
+        filter in block 1, a wavelet map: S1 = ⟨|W|⟩ over its own window, not centred."""
+        case = CASES["tensor-prod-mask-two-scales"]
+        J, L, pbc = case["J"], case["L"], case["pbc"]  # noqa: N806
         field, _ = common.spec_centre_data(case["x"], 3, case["invalid"], False)
         w, mask = tensor_prod.spec_first_layer_lowpass_tensor_prod(
-            field, case["invalid"], (2, 1), (0, 1), (1, 1), (4, 2), (True, True)
+            field, case["invalid"], (2, 1), (0, 2), J, L, pbc
         )
         window = tensor_prod.spec_map_window_lowpass_tensor_prod(
-            (16, 16, 8), (2, 1), (1, 1), (4, 2), (True, True), None, (0, 1), mask, crop="a"
+            (16, 16, 8), (2, 1), J, L, pbc, None, (0, 2), mask, crop="c"
         )
         expected = np.abs(w)[..., window].mean(axis=-1)  # (Nb, Nc, L0, 1)
-        s1 = _statistics_of("tensor-prod-mask", "a")["S1"]
+        s1 = _statistics_of("tensor-prod-mask-two-scales", "c")["S1"]
         auto = np.moveaxis(np.diagonal(s1, axis1=1, axis2=2), -1, 1)  # (Nb, Nc, *J', *L)
-        _close(auto[:, :, 0, 1, :, :1], expected)
+        _close(auto[:, :, 0, 2, :, :1], expected)
+        assert np.isfinite(expected).all()
 
     def test_the_normalisation_takes_the_low_pass_scales_of_the_reference(self) -> None:
         stats = _statistics_of("tensor-prod-periodic", "a")
         reference = common.spec_reference(stats)
-        normalized = tensor_prod.spec_normalize_lowpass_tensor_prod(
-            stats, reference, (1, 2), (True, True)
-        )
+        normalized = tensor_prod.spec_normalize_lowpass_tensor_prod(stats, reference, (1, 2), "ST")
         sigma = reference["sigma"]  # (Nr, Nc, J'0, J'1, L0, L1)
         j2, l2 = (0, 1), (2, 1)  # a wavelet in block 0, an orientation of block 1's wavelet
         j3, l3 = (1, 2), (0, 0)  # the low-pass filter in both blocks
@@ -985,6 +1144,22 @@ class TestNormalisationAndReductions:
             for a in range(b + 1):
                 _close(out["S4"][:, :, :, J, a, b], stats["S4"][:, :, :, J - b, J - b + a, J])
         assert np.isfinite(out["S3"][:, :, :, J, :, 0]).all()
+
+    def test_scale_cosine_with_fewer_harmonics_puts_the_terms_at_j_at_index_harmonics(
+        self,
+    ) -> None:
+        """With harmonics = 1 < J the harmonic axis has 2 entries: harmonic 0 of 1.0.0, then the
+        terms at J at the index ``harmonics`` = 1, not at the top of a J + 1 axis."""
+        stats = common.spec_iso_lowpass(_statistics_of("2d-open", "c"))
+        out = common.spec_scale_cosine_lowpass(stats, harmonics=1)
+        J = 2  # noqa: N806
+        reference = common.spec_scale_cosine(_wavelet_part(stats), harmonics=1)
+        assert out["S3"].shape[3] == 2
+        _close(out["S3"][:, :, :, :1, :J], reference["S3"])
+        for b in range(J + 1):
+            _close(out["S3"][:, :, :, 1, b], stats["S3"][:, :, :, J - b, J])
+            for a in range(b + 1):
+                _close(out["S4"][:, :, :, 1, a, b], stats["S4"][:, :, :, J - b, J - b + a, J])
 
     @pytest.mark.parametrize("after_iso", [False, True], ids=["raw", "after-iso"])
     def test_angular_fourier_keeps_harmonic_0_of_a_filter_at_j(self, after_iso: bool) -> None:

@@ -1060,8 +1060,9 @@ def spec_fraction_sides_cartesian(fraction: Array) -> tuple[tuple[int, int], ...
     axis 1 start, axis 1 end. Each is lowered to the smallest width such that f ≤ ε on the
     rectangle of the sides already set, the sides not yet set still at β; so the window has
     f ≤ ε everywhere, its corners included. A rectangle with no sample does not pass: a side whose
-    lowering would leave the rectangle empty stays at β (the window of β may itself be empty).
-    The settlement of 15 December 2026 (the orchestrator, for LF60's study).
+    lowering would leave the rectangle empty stays at β (the window of β may itself be empty,
+    even where a smaller window with f ≤ ε exists: a case flagged for LF60's study). The
+    settlement of 15 December 2026 (the orchestrator, for LF60's study).
     """
     beta = spec_rectangle_width_cartesian(fraction)
     bounds = [[beta, n - beta] for n in fraction.shape]  # [start, stop) on each axis
