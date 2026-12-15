@@ -6,7 +6,7 @@ wavelet bank, the smoothing kernel and the maps of each downsampling (maths.md M
 M-WAV-1D, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN-MASK); and everything derived from the plan to apply
 them: the valid pixels, the weights of the means of the field and of the first layer and the
 windows of the second-layer maps, with their border crops, where the data have missing values
-(M-MEAN, M-CROP, M-MASK; maths_step2.md M-GRAM, M-WIN), the tables of the means of the
+(M-MEAN, M-CROP, M-MASK, M-WIN; maths_step2.md M-GRAM), the tables of the means of the
 centring (M-COV), and the gather from the sums of the loop to the compact buffer (reference,
 §10.5.9). They are backend arrays in the operator's dtype,
 built once from the plan (:func:`build_filters_single_domain`) and passed to the computation as an
@@ -45,7 +45,7 @@ from ._loop import gram_corners
 from ._tensor_prod import ScaleTensorProd
 
 if TYPE_CHECKING:
-    from ._plan import SecondLayerMeans, STPlanSingleDomain, STPlanTensorProd
+    from ._plan import SecondLayerMeansSingleDomain, STPlanSingleDomain, STPlanTensorProd
 
 
 @dataclass(frozen=True, eq=False)
@@ -61,7 +61,7 @@ class _FilterFieldsSingleDomain:
     moments: Any
     """The weights of ``mean`` and ``var`` (``plan.moments``), or ``None`` when their window
     needs none: only a window of kind ``weights``, that of data with missing values, has an
-    array (maths_step2.md M-WIN); the loop reads the other kinds from the plan
+    array (maths.md M-WIN); the loop reads the other kinds from the plan
     (:func:`window_single_domain`)."""
     first_layer: Mapping[int, Any]
     """The weights of S1 and S2, per scale of ``plan.first_layer``, or ``None`` likewise."""
@@ -140,7 +140,7 @@ class STFiltersSingleDomain(_FilterFieldsSingleDomain, STFilters):
 
 
 def window_single_domain(weights: MeanWeights, array: Any) -> Any:
-    """The window of a mean as the sums take it (``sum_valid``; maths_step2.md M-WIN):
+    """The window of a mean as the sums take it (``sum_valid``; maths.md M-WIN):
     ``None`` for a full window, a tuple of slices for a rectangle, both read from the plan, and
     ``array``, the weights of the filters, otherwise."""
     if weights.box is None:
@@ -179,7 +179,7 @@ def build_filters_single_domain(
         for j3, rows in gather.s4_rows.items()
     }
 
-    def centring(means: SecondLayerMeans) -> tuple[Any, Any, Any]:
+    def centring(means: SecondLayerMeansSingleDomain) -> tuple[Any, Any, Any]:
         # The rows of the Gram product are (arm, l2, c): each has the window of its arm.
         own = np.repeat(np.asarray(means.arm_windows, dtype=np.int64), plan.L * plan.n_channels)
         pairs = means.counts[own][:, own]

@@ -37,7 +37,7 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   STL's windows are reproduced exactly. Weights are stored once per distinct level, border and mask:
   the means that have the same three share one array.
 
-* **Windows have a kind** (``MeanWeights.kind``; maths_step2.md M-WIN; transfer document, Part III,
+* **Windows have a kind** (``MeanWeights.kind``; maths.md M-WIN; transfer document, Part III,
   §19.12, point 1; task T2.13): ``full``, every pixel of the level (periodic data without missing
   values); ``slice``, a rectangle (non-periodic data without missing values); ``weights``, a
   0/1 map (data with missing values). For the means of the field and of the first layer, the
@@ -228,7 +228,7 @@ CentringRegime = Literal["proved", "slices", "weights"]
 
 
 @dataclass(frozen=True, eq=False)
-class SecondLayerMeans:
+class SecondLayerMeansSingleDomain:
     """The windows over which the loop takes the means of the second-layer maps and of the band
     map of one scale j3, for the correction of M-COV (``C_ik = G_ik - m_{i|k} conj(m_{k|i})``,
     each mean over the window of its pair; M-WIN).
@@ -272,7 +272,7 @@ class CentringSingleDomain:
     1.0.0. ``"slices"``: non-periodic data without mask; the windows are rectangles, one per
     width. ``"weights"``: data with missing values; the windows are 0/1 maps, and the means of
     a level are one product of its zeroed maps with its windows."""
-    second_layer: Mapping[int, SecondLayerMeans]
+    second_layer: Mapping[int, SecondLayerMeansSingleDomain]
     """Per scale j3 of the plan's ``second_layer``, its windows for the means; empty with
     ``"proved"``."""
 
@@ -1222,11 +1222,11 @@ def _second_layer_means(
     regime: CentringRegime,
     weights: Mapping[Any, MeanWeights],
     s3: Mapping[tuple[int, int], MeanWeights],
-) -> SecondLayerMeans:
-    """The :class:`SecondLayerMeans` of the scale ``j3``: the windows of the arms (those of S4
-    at (j2, j2, j3)) and of the band map (that of S1 at j3), as rectangles when there are no
-    0/1 maps (without mask, or a mask with no missing pixel, whose windows are the whole level),
-    and the number of pixels of each intersection."""
+) -> SecondLayerMeansSingleDomain:
+    """The :class:`SecondLayerMeansSingleDomain` of the scale ``j3``: the windows of the arms
+    (those of S4 at (j2, j2, j3)) and of the band map (that of S1 at j3), as rectangles when there
+    are no 0/1 maps (without mask, or a mask with no missing pixel, whose windows are the whole
+    level), and the number of pixels of each intersection."""
     own = [weights[("S4", j2, j2, j3)] for j2 in maps.arms]
     band = weights[("S1", j3)] if any((j2, j3) in s3 for j2 in maps.arms) else None
     if regime == "weights" and maps.windows:
@@ -1235,7 +1235,7 @@ def _second_layer_means(
             dtype=np.float64,
         )
         counts.flags.writeable = False
-        return SecondLayerMeans(
+        return SecondLayerMeansSingleDomain(
             boxes=(), arm_windows=maps.arm_windows, band_window=maps.band_window, counts=counts
         )
     used = [*own, *([] if band is None else [band])]
@@ -1248,7 +1248,7 @@ def _second_layer_means(
     position = {box: i for i, box in enumerate(boxes)}
     counts = np.array([[_box_overlap(a, b) for b in boxes] for a in boxes], dtype=np.float64)
     counts.flags.writeable = False
-    return SecondLayerMeans(
+    return SecondLayerMeansSingleDomain(
         boxes=boxes,
         arm_windows=tuple(position[cast(Box, w.box)] for w in own),
         band_window=None if band is None else position[cast(Box, band.box)],

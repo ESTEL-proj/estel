@@ -819,8 +819,7 @@ def spec_maps_healpix(
     ``"first"[j]``, W_j x at level j, ``(Nb, Nc, L, Npix_j)``, with ``"mask1"[j]``;
     ``"second"[j2, j3]``, ψ_{l3} ⋆ D_{j2→j3} U_{j2} x at level j3, ``(Nb, Nc, L2, L3, Npix_j3)``,
     with ``"mask2"[j2, j3]``; ``"n_pixels"[d]``, the number of pixels of level d. Implements the
-    maps A₁ … A_P of M-COV of ``docs/maths_step2.md``, with M-MASK-HEALPIX, M-CONV-HEALPIX and
-    M-DOWN-HEALPIX.
+    maps A₁ … A_P of M-COV, with M-MASK-HEALPIX, M-CONV-HEALPIX and M-DOWN-HEALPIX.
 
     The steps of ``spec_scattering_healpix``, the maps kept instead of averaged; the invalid
     pixels of the field are set to 0 first, and those of every decimated level hold 0. Without a
@@ -857,8 +856,8 @@ def spec_maps_healpix(
 def spec_windows_centred_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]:  # noqa: N803
     """The window of every map and of every mean of the centred statistics on HEALPix data, True
     on the pixels it reads, and whether the covariances of each level are corrected. Implements
-    M-COV of ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN (one
-    window per pair), with M-MASK-HEALPIX (no border: the windows are the masks only).
+    M-COV ("What the plan centres", "The window") and M-WIN (one window per pair), with
+    M-MASK-HEALPIX (no border: the windows are the masks only).
 
     - ``"centred"[d]``: True at every level, since on HEALPix data the plan proves no mean zero.
     - ``"first"[j]``: the valid pixels of the map W_j x; ``"second"[j2, j3]``: those of
@@ -905,8 +904,8 @@ def spec_statistics_centred_healpix(
     K: int = KERNEL_SIZE,  # noqa: N803
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of HEALPix data ``x``, ``(Nb, Nc, Npix)``, with its
-    ``invalid`` pixels, in STL's full grids, centred as M-COV of ``docs/maths_step2.md`` says.
-    Implements M-COV, with M-WIN, M-MASK-HEALPIX, M-S1 to M-S4 and M-CHAN.
+    ``invalid`` pixels, in STL's full grids, centred as M-COV says. Implements M-COV, with
+    M-WIN, M-MASK-HEALPIX, M-S1 to M-S4 and M-CHAN.
 
     1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``).
     2. The maps of that field (``spec_maps_healpix``) and their windows

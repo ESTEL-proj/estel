@@ -25,30 +25,35 @@ not compared, nor are ``mean`` and ``var`` of the non-periodic estimate, which h
 and equal the periodic ones.
 
 **The rule of the compared coefficients**, revisited by LF57 (issue #158, finding 5 of the
-study): a coefficient of the non-periodic estimate is compared when its mean keeps a pixel; one
-of the masked estimate when its mean keeps at least a quarter of the pixels of its level. The
-pixels are those left by the border crop (M-CROP) and by the masks (M-MASK), counted by the
-plan, over the (N / 2^j)² pixels of the level of the mean; the means with no pixel (OP-3) are
-left out. Until LF57 both estimates took the quarter, which kept the means whose border OP-13
-had reduced out of the comparison but at N = 64, where they made the positive control. The crop
-of M-CROP bounds the share of the padding in every pixel it keeps, so that a non-periodic
-mean over a few pixels is unbiased: those of 2 x 2 pixels at N = 64 are compared and pass. The
-masks are not LF57's, and the masked estimate keeps its rule.
+study) and by LF33 (the maintainer's decision of 15 December 2026): a coefficient of the masked
+estimate is compared when its mean keeps at least a quarter of the pixels of its level; of the
+non-periodic estimate, an S1 when its mean keeps a pixel, and a covariance S2, S3 or S4 when it
+keeps a quarter. The pixels are those left by the border crop (M-CROP) and by the masks
+(M-MASK), counted by the plan, over the (N / 2^j)² pixels of the level of the mean; the means
+with no pixel (OP-3) are left out. Until LF57 both estimates took the quarter, which kept the
+means whose border OP-13 had reduced out of the comparison but at N = 64, where they made the
+positive control. The crop of M-CROP bounds the share of the padding in every pixel it keeps, so
+that a non-periodic mean over a few pixels is unbiased; LF57 compared them all. Since LF33 the
+non-periodic S2, S3 and S4 are covariances, C = G - m m' (maths.md M-COV), biased by a factor of
+order 1 - 1/N_eff over a window of N_eff independent samples, not corrected, while the periodic
+estimate takes no correction: over 2 x 2 pixels the gap reached 18 standard errors at N = 64.
+They take the quarter again; S1, never corrected, keeps LF57's rule. The masks are not LF57's,
+and the masked estimate keeps its rule.
 
 **Sizes and draws** (J = 5, L = 4, raw statistics, ``norm="none"``; sized on the issue before the
 test was written): N = 64 with 512 draws, where OP-61's gap was; N = 128 and N = 256 with 64
-draws each. The test compares 17 582 real numbers: 3 754 at N = 64, 6 314 at N = 128 and
+draws each. The test compares 15 470 real numbers: 2 826 at N = 64, 5 130 at N = 128 and
 7 514 at N = 256.
 
 **The threshold** comes from Student's law. With K draws, z follows Student's law with K - 1
-degrees of freedom, not the Gaussian one. The test holds the 17 582 real numbers to the
+degrees of freedom, not the Gaussian one. The test holds the 15 470 real numbers to the
 threshold, and the smallest number of draws is 64, so 63 degrees of freedom. For a family-wise
 risk of 1e-3 (Bonferroni), each comparison may be beyond the threshold with probability
-1e-3 / 17 582 = 5.7e-8, both tails together, which Student's law with 63 degrees of freedom
-gives at |z| = 6.16; the threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12
+1e-3 / 15 470 = 6.5e-8, both tails together, which Student's law with 63 degrees of freedom
+gives at |z| = 6.13; the threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12
 then), and stays: at 6.1 the probability is 7.17e-8 for one comparison with 64 draws and
 2.10e-9 with the 512 draws of N = 64 (1.1e-9 for a Gaussian value), so the risk of the whole
-test is 13 828 x 7.17e-8 + 3 754 x 2.10e-9 = 9.99e-4, within 1e-3.
+test is 12 644 x 7.17e-8 + 2 826 x 2.10e-9 = 9.12e-4, within 1e-3.
 
 **The number of draws** at N = 128 and N = 256 is 64, the smallest of 16, 32 and 64 that keeps
 that risk: at 6.1 one comparison is beyond the threshold with probability 2.0e-5 with 16 draws
@@ -67,38 +72,42 @@ according to the orientation (z from -7.5 to -11.5), S1 10.2 to 13.7 % below (z 
 STL (``master``, parity container, to 5e-16 of the largest coefficient). With the crop of
 M-CROP every pixel of that level takes at least 27.5 % of its value from the padding (issue
 #158): these means keep no pixel, and are empty, NaN, not computed (OP-3). The test asserts it,
-and that every compared coefficient of N = 64, those of scale 3 over 2 x 2 pixels included, is
-within the threshold: the gap is gone.
+and that every compared coefficient of N = 64 is within the threshold: the gap is gone. Of the
+coarsest means that keep pixels, on the 8 x 8 level of scale 3, the test asserts that S1, over
+4 x 4 pixels, is compared, and that the covariances S3 and S4 over 2 x 2 pixels are left out
+since LF33 (above).
 
-**Measured** (seed 0; for each family the largest |z| and the mean of z², about 1 if the
-standard errors are right, with the number of compared real numbers):
+**Measured** (seed 0, since LF33; for each family the largest |z| and the mean of z², about 1 if
+the standard errors are right, with the number of compared real numbers):
 
 =======  ====  ==================  ==================
 size     fam.  non-periodic        masked
 =======  ====  ==================  ==================
 N = 64   mean  equal               0.14, 0.02 (1)
-N = 64   var   equal               1.08, 1.17 (1)
+N = 64   var   equal               1.16, 1.35 (1)
 N = 64   S1    2.51, 1.28 (16)     1.23, 0.64 (12)
-N = 64   S2    2.22, 1.01 (16)     1.06, 0.54 (12)
-N = 64   S3    2.53, 0.78 (320)    2.60, 1.17 (160)
-N = 64   S4    3.69, 1.05 (2400)   2.84, 0.97 (816)
+N = 64   S2    2.86, 1.94 (16)     1.06, 0.62 (12)
+N = 64   S3    3.87, 1.17 (256)    2.60, 1.25 (160)
+N = 64   S4    5.04, 1.39 (1536)   2.92, 1.03 (816)
 N = 128  mean  equal               0.49, 0.24 (1)
-N = 128  var   equal               0.90, 0.80 (1)
+N = 128  var   equal               0.97, 0.94 (1)
 N = 128  S1    1.89, 1.01 (20)     0.72, 0.20 (16)
-N = 128  S2    1.95, 0.97 (20)     1.18, 0.38 (16)
-N = 128  S3    2.92, 1.07 (480)    2.79, 0.86 (224)
-N = 128  S4    3.55, 1.01 (4240)   3.28, 1.02 (1296)
+N = 128  S2    2.08, 1.15 (20)     1.19, 0.40 (16)
+N = 128  S3    2.92, 1.08 (416)    2.79, 0.87 (224)
+N = 128  S4    3.53, 1.02 (3120)   3.30, 1.03 (1296)
 N = 256  mean  equal               1.02, 1.05 (1)
-N = 256  var   equal               1.89, 3.58 (1)
+N = 256  var   equal               1.89, 3.57 (1)
 N = 256  S1    2.05, 1.61 (20)     2.51, 1.48 (16)
-N = 256  S2    2.26, 1.58 (20)     2.46, 2.13 (16)
-N = 256  S3    3.90, 1.15 (480)    3.75, 1.33 (320)
-N = 256  S4    5.06, 1.17 (4240)   3.57, 1.25 (2400)
+N = 256  S2    2.25, 1.58 (20)     2.46, 2.14 (16)
+N = 256  S3    3.88, 1.14 (480)    3.75, 1.34 (320)
+N = 256  S4    5.05, 1.17 (4240)   3.57, 1.25 (2400)
 =======  ====  ==================  ==================
 
 The coefficients of a family are correlated, so the mean of z² of a small family moves far from
 1 from one seed to the next: it is an indication, not asserted. No gap is found. At N = 64 the
-non-periodic S1 to S4 of scale 4 are empty; at N = 128 and N = 256 every mean keeps a pixel.
+non-periodic S1 to S4 of scale 4 are empty; at N = 128 and N = 256 every mean keeps a pixel. The
+non-periodic S2, S3 and S4 left out by the quarter are those of 2 x 2 pixels at the coarsest
+compared level: 928 real numbers at N = 64 and 1 184 at N = 128.
 With the crop of 1.0.0, STL gave the same statistics as ESTEL on the nine configurations of this
 test (the three estimates at the three sizes, on these fields), to 2.5e-15 of the largest
 coefficient of each family, with NaN at the same positions; since LF57 the non-periodic estimate
@@ -149,12 +158,22 @@ HOLES_PER_512 = (112, 88, 64, 40, 24)
 as in the benchmark case ``planar-masked``."""
 MIN_KEPT = 0.25
 """A coefficient of the masked estimate is compared when its mean keeps at least this fraction of
-the pixels of its level; one of the non-periodic estimate when its mean keeps a pixel
-(``MIN_KEPT_OF``)."""
-MIN_KEPT_OF = {"non-periodic": MIN_KEPT, "masked": MIN_KEPT}
-"""The rule of the compared coefficients of each estimate (module docstring, *The rule of the
-compared coefficients*): a mean must keep more than none of its pixels, and at least this
-fraction of them."""
+the pixels of its level; so is a covariance S2, S3 or S4 of the non-periodic estimate, since LF33
+(maths.md M-COV, "Bias"), while its ``mean``, ``var`` and S1 are compared when their mean keeps a
+pixel (``MIN_KEPT_OF``)."""
+MIN_KEPT_OF = {
+    "non-periodic": {
+        "mean": 0.0,
+        "var": 0.0,
+        "S1": 0.0,
+        **dict.fromkeys(("S2", "S3", "S4"), MIN_KEPT),
+    },
+    "masked": dict.fromkeys(FAMILIES, MIN_KEPT),
+}
+"""The rule of the compared coefficients of each estimate and family (module docstring, *The
+rule of the compared coefficients*): a mean must keep more than none of its pixels, and at least
+this fraction of them. The non-periodic covariances S2, S3 and S4 take the quarter since LF33,
+for their small-sample bias (maths.md M-COV, "Bias"); S1, never corrected, a pixel."""
 Z_MAX = 6.1
 """The largest |z| allowed, from Student's law (module docstring, *The threshold*): never raise
 it."""
@@ -264,11 +283,12 @@ class Scores:
 
 
 def _z_scores(
-    estimate: Estimate, periodic: Estimate, min_kept: float = MIN_KEPT
+    estimate: Estimate, periodic: Estimate, min_kept: dict[str, float]
 ) -> dict[str, Scores]:
     """The scores of each family of ``estimate`` against ``periodic``, compared where a mean
-    keeps a pixel and at least ``min_kept`` of the pixels of its level. The two estimates are of
-    the same draws, so they are paired: the standard error is that of their differences."""
+    keeps a pixel and at least ``min_kept[family]`` of the pixels of its level. The two
+    estimates are of the same draws, so they are paired: the standard error is that of their
+    differences."""
     scores = {}
     for family in FAMILIES:
         ours, reference = estimate.values[family], periodic.values[family]
@@ -281,7 +301,7 @@ def _z_scores(
         gap = ours.mean(axis=0) - reference.mean(axis=0)
         error = (ours - reference).std(axis=0, ddof=1) / np.sqrt(draws)
         fraction = estimate.kept[family]
-        kept = np.broadcast_to((fraction > 0) & (fraction >= min_kept), gap.shape)
+        kept = np.broadcast_to((fraction > 0) & (fraction >= min_kept[family]), gap.shape)
         compared = kept & np.isfinite(gap) & (error > 0)
         # Where nothing varies over the draws, the two estimates are equal: a structural zero,
         # or mean and var without border or mask.
@@ -353,9 +373,9 @@ def test_the_estimates_agree_within_their_statistical_error(n: int, draws: int) 
 def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:
     """OP-61, closed by LF57 (M-CROP): at N = 64 the non-periodic means of scale 4, which the
     crop of 1.0.0 biased by 10 to 25 %, keep no pixel: they are empty, NaN in every draw, and
-    compared nowhere. Every other mean that keeps a pixel is compared, the means of 2 x 2 pixels
-    at scale 3 included, and every compared coefficient, of both estimates, is within ``Z_MAX``:
-    no coefficient is exempt."""
+    compared nowhere. At scale 3, S1 over 4 x 4 pixels is compared, and the covariances S3 and S4
+    over 2 x 2 pixels are left out by the quarter of their level (LF33, M-COV "Bias"); every
+    compared coefficient, of both estimates, is within ``Z_MAX``: no coefficient is exempt."""
     n, draws = SMALL
     comparisons = _comparisons(n, draws)
     for family in SCALE_AXIS:
@@ -365,10 +385,15 @@ def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:
         assert np.isnan(coarsest).all(), family
         finer = np.moveaxis(scores.compared, 1 + SCALE_AXIS[family], 0)[:OP_61_SCALE]
         assert finer.any(), family
-    # The means of 2 x 2 pixels: S3 at j3 = 3 with j2 = 2 or 3, of width 3 on the 8 x 8 level of
-    # scale 3 (M-CROP). Since LF33 they are covariances over 4 pixels, biased by a factor of
-    # order 1 - 1/N_eff (maths.md M-COV, "Bias", not corrected): they keep less than a quarter
-    # of their level, and are not compared.
+    # The coarsest means that keep pixels, on the 8 x 8 level of scale 3 (M-CROP): S1, never
+    # corrected, over 4 x 4 pixels, compared; the covariances of 2 x 2 pixels, S3 and S4 at
+    # j3 = 3 with j2 = 2 or 3, left out since LF33: biased by a factor of order 1 - 1/N_eff
+    # (maths.md M-COV, "Bias", not corrected), they keep less than a quarter of their level.
+    s1 = comparisons["non-periodic"]["S1"].compared  # [part, j, l]
+    assert s1[0, OP_61_SCALE - 1].all()
     s3 = comparisons["non-periodic"]["S3"].compared  # [part, j2, j3, l2, l3]
     assert not s3[0, OP_61_SCALE - 2 : OP_61_SCALE, OP_61_SCALE - 1].any()
+    s4 = comparisons["non-periodic"]["S4"].compared  # [part, j1, j2, j3, l1, l2, l3]
+    scales = slice(OP_61_SCALE - 2, OP_61_SCALE)
+    assert not s4[0, scales, scales, OP_61_SCALE - 1].any()
     _assert_no_outlier(n, draws, comparisons)

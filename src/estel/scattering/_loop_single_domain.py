@@ -81,7 +81,7 @@ from ._loop import (
 )
 
 if TYPE_CHECKING:
-    from ._plan import ChannelPairs, SecondLayerMeans, STPlanSingleDomain
+    from ._plan import ChannelPairs, SecondLayerMeansSingleDomain, STPlanSingleDomain
 
 
 def values_single_domain(
@@ -287,7 +287,7 @@ of the maps last, returns the corrected means, the maps' means removed."""
 
 
 def _window_sums(
-    backend: Backend, maps: Any, means: SecondLayerMeans, windows: Any, ndim: int
+    backend: Backend, maps: Any, means: SecondLayerMeansSingleDomain, windows: Any, ndim: int
 ) -> Any:
     """The sums of ``maps``, ``(..., *spatial)``, already zero outside their own windows, over
     each window of the level (maths.md M-COV, "Cost"), ``(..., D)``: over slices, without
@@ -351,7 +351,7 @@ def _first_layer_centring(
 
 def _second_layer_centring(
     backend: Backend,
-    means: SecondLayerMeans,
+    means: SecondLayerMeansSingleDomain,
     tables: tuple[Any, Any, Any],
     windows: Any,
     rows_maps: Any,

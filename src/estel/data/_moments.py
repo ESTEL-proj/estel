@@ -70,7 +70,7 @@ def divide(x: Any, y: Any, eps: float = 1e-8, pow: float = 1.0) -> Any:
 
 def crop(x: Any, window: Any) -> Any:
     """``x`` on the pixels of a window that is a rectangle: ``window`` is a tuple of slices,
-    one per trailing (spatial) axis of ``x``. A view, no weights (maths_step2.md M-WIN)."""
+    one per trailing (spatial) axis of ``x``. A view, no weights (maths.md M-WIN)."""
     return x[(Ellipsis, *window)]
 
 
@@ -79,7 +79,7 @@ def sum_valid(x: Any, weights: Any, axes: Sequence[int]) -> Any:
     numerator of a mean of M-NOT, ``sum(w · x) / sum(w)``, before the division by its
     denominator.
 
-    ``weights`` is the window, in one of its three kinds (maths_step2.md M-WIN; transfer document,
+    ``weights`` is the window, in one of its three kinds (maths.md M-WIN; transfer document,
     Part III, §19.12, point 1): ``None``, every pixel, a plain sum; a tuple of slices, one per
     spatial axis, a sum over that slice; or the 0/1 array of the plan, ``sum(weights · x)``, for
     data with missing values. The three give the same value up to the order of the sum.

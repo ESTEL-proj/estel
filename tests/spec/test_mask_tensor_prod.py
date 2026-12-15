@@ -695,14 +695,13 @@ OPEN_AND_PERIODIC = [False, True]
 """``pbc`` of the comparisons of one block with its Cartesian geometry."""
 
 
+UNTIL_LF33_TENSOR_PROD = ("S1", "S2", "S3", "S4")
+"""The families of a masked block that differ from the Cartesian oracle (OP-82): since LF33 the
+oracle of 1D and 2D data is centred (M-COV), its S1 normalised by the centred S2, that of tensor
+products not until LF33's pull request for tensor products, which compares them again."""
+
+
 @pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK")
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="OP-82 with a mask: since LF33 the oracle of 1D and 2D data is centred (M-COV), that "
-    "of tensor products not until LF33's pull request for tensor products, which removes this "
-    "mark",
-)
 @pytest.mark.parametrize("pbc", OPEN_AND_PERIODIC)
 @pytest.mark.parametrize(("ndim", "shape", "J", "L"), ONE_BLOCK)
 def test_one_block_equals_the_cartesian_oracle_with_its_mask(
@@ -715,7 +714,9 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     """Check C: a tensor product of one block with a mask is its Cartesian geometry with that mask
     (OP-82): the masks of the layers, by the functions of the Cartesian oracle (the entry: "For
     B = 1 these are the layers of M-MASK"), and the statistics of ``cartesian.spec_apply``, with
-    ``lowpass=None`` so that both compute the same coefficients."""
+    ``lowpass=None`` so that both compute the same coefficients. The families of
+    ``UNTIL_LF33_TENSOR_PROD`` differ, and the test asserts it, family by family, until LF33's
+    pull request for tensor products."""
     mask = _one_block_mask(shape)
     out = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], lowpass=None)
     expected = _masks_cartesian(mask, ndim, pbc, J)
@@ -731,7 +732,11 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     tensor = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [J], [L], mask=mask, lowpass=None)
     flat = cartesian.spec_apply(field, ndim, pbc, mask, J, L)
     for family in FAMILIES:
-        _close(tensor[family], flat[family])
+        if family in UNTIL_LF33_TENSOR_PROD:
+            with pytest.raises(AssertionError):
+                _close(tensor[family], flat[family])
+        else:
+            _close(tensor[family], flat[family])
 
 
 SEPARABLE_SHAPE = (16, 16, 8)
