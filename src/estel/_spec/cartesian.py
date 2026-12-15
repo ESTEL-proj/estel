@@ -1055,30 +1055,26 @@ def spec_fraction_sides_cartesian(fraction: Array) -> tuple[tuple[int, int], ...
     Implements M-LP2 of ``docs/maths_step2.md`` ("Windows", crop (c), each side apart), with the
     crop of M-CROP and ε = ``CROP_EPSILON_CARTESIAN``.
 
-    First the width β of M-CROP, the same on every side (``spec_rectangle_width_cartesian``); then
-    each side apart is lowered to the smallest width such that f ≤ ε on the rectangle with that
-    side at it and every other side at β. A side is lowered only to a rectangle that keeps
-    samples: where β leaves no sample, and the other sides keep the rectangle empty, it stays at β.
+    First the width β of M-CROP, the same on every side (``spec_rectangle_width_cartesian``).
+    Then the sides are lowered one after the other, in a fixed order: axis 0 start, axis 0 end,
+    axis 1 start, axis 1 end. Each is lowered to the smallest width such that f ≤ ε on the
+    rectangle of the sides already set, the sides not yet set still at β; so the window has
+    f ≤ ε everywhere, its corners included. A rectangle with no sample does not pass: a side whose
+    lowering would leave the rectangle empty stays at β (the window of β may itself be empty).
+    The settlement of 15 December 2026 (the orchestrator, for LF60's study).
     """
     beta = spec_rectangle_width_cartesian(fraction)
-    sides = []
+    bounds = [[beta, n - beta] for n in fraction.shape]  # [start, stop) on each axis
     for axis in range(fraction.ndim):
-        pair = []
         for side in (0, 1):
-            width = beta
             for lower in range(beta):
-                bounds = [[beta, n - beta] for n in fraction.shape]
-                if side == 0:
-                    bounds[axis][0] = lower
-                else:
-                    bounds[axis][1] = fraction.shape[axis] - lower
-                inside = fraction[tuple(slice(lo, max(hi, lo)) for lo, hi in bounds)]
+                trial = [list(pair) for pair in bounds]
+                trial[axis][side] = lower if side == 0 else fraction.shape[axis] - lower
+                inside = fraction[tuple(slice(lo, max(hi, lo)) for lo, hi in trial)]
                 if inside.size and inside.max() <= CROP_EPSILON_CARTESIAN:
-                    width = lower
+                    bounds = trial
                     break
-            pair.append(width)
-        sides.append((pair[0], pair[1]))
-    return tuple(sides)
+    return tuple((lo, n - hi) for (lo, hi), n in zip(bounds, fraction.shape, strict=True))
 
 
 def _wavelet_history(history: tuple[str, ...]) -> tuple[tuple[int, ...], int]:

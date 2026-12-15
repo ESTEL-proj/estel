@@ -385,18 +385,37 @@ class TestCrops:
         sides = cartesian.spec_lowpass_sides_cartesian((64, 64), histories[1], 4, False, crop="a")
         assert sides == ((beta, beta),) * 2
 
-    def test_crop_c_lowers_each_side_apart(self) -> None:
-        """In 1D, from the padded fraction: β of M-CROP, then each side lowered to the smallest
-        width with f ≤ ε, the other side at β; the half-pixel shift makes the start narrower."""
+    def test_crop_c_lowers_each_side_in_turn(self) -> None:
+        """In 1D, from the padded fraction: β of M-CROP, then the start lowered to the smallest
+        width with f ≤ ε, the end still at β, then the end, the start already lowered; the
+        half-pixel shift makes the start narrower."""
         history = cartesian.spec_lowpass_histories_cartesian(3)["X"]
         fraction = cartesian.spec_padded_fraction_history_cartesian((64,), history, 2, False)
         beta = cartesian.spec_rectangle_width_cartesian(fraction)
         eps = cartesian.CROP_EPSILON_CARTESIAN
         start = min(w for w in range(beta + 1) if fraction[w : 16 - beta].max() <= eps)
-        end = min(w for w in range(beta + 1) if fraction[beta : 16 - w].max() <= eps)
+        end = min(w for w in range(beta + 1) if fraction[start : 16 - w].max() <= eps)
         sides = cartesian.spec_lowpass_sides_cartesian((64,), history, 2, False, crop="c")
         assert sides == ((start, end),)
         assert start < end
+
+    @pytest.mark.parametrize(
+        ("J", "key"), [(2, "X"), (3, 2), (4, 3)], ids=["X-2", "arm-3", "arm-4"]
+    )
+    def test_the_window_of_crop_c_has_f_at_most_epsilon(self, J: int, key: Any) -> None:  # noqa: N803
+        """At 128², the maps whose sides lowered apart left corners with f > ε (0.088 on X at
+        J = 2, 0.052 and 0.055 on the arm Φ D U_{J-1} at J = 3 and 4): lowered in turn, the
+        window of (c) has f ≤ ε on every sample, and is not narrower than M-CROP's."""
+        history = cartesian.spec_lowpass_histories_cartesian(J)[key]
+        fraction = cartesian.spec_padded_fraction_history_cartesian((128, 128), history, 4, False)
+        sides = cartesian.spec_fraction_sides_cartesian(fraction)
+        bounds = zip(fraction.shape, sides, strict=True)
+        inside = fraction[tuple(slice(lo, n - hi) for n, (lo, hi) in bounds)]
+        assert inside.size
+        assert inside.max() <= cartesian.CROP_EPSILON_CARTESIAN
+        beta = cartesian.spec_rectangle_width_cartesian(fraction)
+        assert all(lo <= beta and hi <= beta for lo, hi in sides)
+        assert any(lo < beta or hi < beta for lo, hi in sides)
 
     def test_the_padded_fraction_of_phi(self) -> None:
         """f after Φ: the correlation of the moduli of the taps with f padded by 1, 2 before and
@@ -823,6 +842,23 @@ class TestNormalisationAndReductions:
             _close(iso["S4"][..., 0, 1, 2, d2, 0], np.mean(terms, axis=0))
         _close(iso["S4"][..., 1, 2, 2, 0, 0], stats["S4"][..., 1, 2, 2, :, 0, 0].mean(axis=-1))
         _close(iso["S4"][..., 2, 2, 2, 0, 0], stats["S4"][..., 2, 2, 2, 0, 0, 0])
+
+    def test_scale_cosine_keeps_the_terms_at_j_at_one_more_harmonic(self) -> None:
+        """After ``iso``: the wavelet harmonics are those of 1.0.0 without the terms at J; the
+        index ``harmonics`` holds S3[J - a, J] and S4[J - b, J - b + a, J], untransformed."""
+        stats = common.spec_iso_lowpass(_statistics_of("2d-open", "c"))
+        out = common.spec_scale_cosine_lowpass(stats)
+        J = 2  # noqa: N806
+        reference = common.spec_scale_cosine(_wavelet_part(stats))
+        assert out["S3"].shape[3:5] == (J + 1, J + 1)
+        assert out["S4"].shape[3:6] == (J + 1, J + 1, J + 1)
+        _close(out["S3"][:, :, :, :J, :J], reference["S3"])
+        _close(out["S4"][:, :, :, :J, :J, :J], reference["S4"])
+        for b in range(J + 1):
+            _close(out["S3"][:, :, :, J, b], stats["S3"][:, :, :, J - b, J])
+            for a in range(b + 1):
+                _close(out["S4"][:, :, :, J, a, b], stats["S4"][:, :, :, J - b, J - b + a, J])
+        assert np.isfinite(out["S3"][:, :, :, J, :, 0]).all()
 
     @pytest.mark.parametrize("after_iso", [False, True], ids=["raw", "after-iso"])
     def test_angular_fourier_keeps_harmonic_0_of_a_filter_at_j(self, after_iso: bool) -> None:

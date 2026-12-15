@@ -484,6 +484,54 @@ def spec_angular_fourier_lowpass(
     return out
 
 
+def spec_scale_cosine_lowpass(
+    stats: Statistics, harmonics: int | None = None, dj: int | None = None
+) -> Statistics:
+    """The scale cosine transform of S3 and S4 of full grids with the low-pass filter as their
+    last scale J, after ``iso`` (``spec_iso_lowpass``). Implements M-LP2 of
+    ``docs/maths_step2.md`` ("Reductions": ``scale_cosine``), with M-RED-SCALE; the layout is the
+    maintainer's decision of 15 December 2026 (option (i)).
+
+    - The wavelet terms, j₃ < J: the transform of ``spec_scale_cosine`` over the wavelet scales,
+      computed without the terms at J, its harmonics k < ``harmonics`` (J by default) at the
+      indices 0 … harmonics - 1 of the harmonic axis, and its reparametrisation a, b < ``dj`` (J
+      by default).
+    - The terms whose last filter is at J, untransformed, at one more entry of the harmonic axis,
+      the index ``harmonics``, in the same reparametrisation: S3[…, harmonics, a] = S3[J - a, J]
+      and S4[…, harmonics, a, b] = S4[J - b, J - b + a, J], for 0 ≤ a ≤ b ≤ dj.
+
+    The reparametrisation axes run to dj (dj + 1 entries), the last of which no wavelet term
+    reaches; every other entry is NaN. NaN in no harmonic: the terms at J do not enter the
+    transform.
+    """
+    out = dict(stats)
+    top = stats["S3"].shape[3] - 1  # J
+    width = top if dj is None else dj
+    kept = top if harmonics is None else harmonics
+    wavelet = {
+        family: stats[family][(slice(None),) * 3 + (slice(top),) * N_SCALE_AXES[family]]
+        for family in ("S3", "S4")
+    }
+    transformed = spec_scale_cosine(wavelet, harmonics, dj)
+    for family in ("S3", "S4"):
+        x = stats[family]
+        n_axes = N_SCALE_AXES[family]
+        rest = x.shape[3 + n_axes :]
+        result = np.full(
+            (*x.shape[:3], kept + 1, *(width + 1,) * (n_axes - 1), *rest), np.nan, x.dtype
+        )
+        wavelet_entries = (slice(None),) * 3 + (slice(kept),) + (slice(width),) * (n_axes - 1)
+        result[wavelet_entries] = transformed[family]
+        for b in range(min(width, top) + 1):
+            if family == "S3":
+                result[:, :, :, kept, b] = x[:, :, :, top - b, top]
+            else:
+                for a in range(b + 1):
+                    result[:, :, :, kept, a, b] = x[:, :, :, top - b, top - b + a, top]
+        out[family] = result
+    return out
+
+
 # ---------------------------------------------------------------------- flattening
 
 
