@@ -53,11 +53,20 @@ def _space_time(shape: tuple[int, ...] = (1, 1, 8, 8, 8), seed: int = 0) -> Data
     return DataTensorProd(_field(shape, seed), [Data2D, Data1D], pbc=[True, False])
 
 
+_UNTIL_LF33_TENSOR_PROD = pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="OP-82 on open or masked data: since LF33 the statistics of 1D and 2D data are "
+    "centred (M-COV), those of a tensor product not until LF33's pull request for tensor "
+    "products, which removes this mark",
+)
+
+
 @pytest.mark.parametrize(
     ("cls", "shape", "L", "pbc"),
     [
-        pytest.param(Data2D, (2, 2, 16, 16), 4, False, id="2D"),
-        pytest.param(Data1D, (1, 2, 32), 2, False, id="1D"),
+        pytest.param(Data2D, (2, 2, 16, 16), 4, False, marks=_UNTIL_LF33_TENSOR_PROD, id="2D"),
+        pytest.param(Data1D, (1, 2, 32), 2, False, marks=_UNTIL_LF33_TENSOR_PROD, id="1D"),
         pytest.param(Data2D, (2, 2, 16, 16), 4, True, id="2D-periodic"),
         pytest.param(Data1D, (1, 2, 32), 2, True, id="1D-periodic"),
     ],

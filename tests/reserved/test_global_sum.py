@@ -55,10 +55,13 @@ def _vector(data: Data, operator: STOperator) -> Any:
     return np.asarray(operator.apply(data, norm="none").to_vector())
 
 
-@pytest.mark.parametrize(("standardize", "extra"), [(False, 0), (True, 2)])
+@pytest.mark.parametrize(("standardize", "extra"), [(False, 1), (True, 2)])
 def test_global_sum_is_called_once_per_level(
     replace_global_sum: Callable[[Any], None], standardize: bool, extra: int
 ) -> None:
+    """Once per level, and before the levels once per moment the field needs first: on 1D and
+    2D data the data mean is removed first (maths.md M-COV, "The data mean, first"; LF33), one
+    call, and the standardisation removes the mean and divides by the standard deviation, two."""
     data = Data2D(np.random.default_rng(0).standard_normal((2, 2, 32, 32)), pbc=False)
     operator = _operator(data, 3, standardize=standardize)
     baseline = _vector(data, operator)
@@ -117,18 +120,23 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
 def test_global_sum_sits_between_the_sum_and_the_division(
     replace_global_sum: Callable[[Any], None],
 ) -> None:
-    """Doubling every partial sum, as two identical partitions would, doubles every mean."""
+    """Doubling every partial sum, as two identical partitions would, doubles every mean. The
+    data mean removed first (maths.md M-COV, "The data mean, first") goes through the hook too:
+    it is doubled, 2μ, so that ``var`` reads 2⟨(x - 2μ)²⟩ = 2 (var + μ²); S1 to S4 of these
+    periodic data do not see the constant removed, and are doubled."""
     data = Data1D(np.random.default_rng(1).standard_normal((1, 2, 64)) + 0.5, pbc=True)
     operator = _operator(data, 3)
     baseline = operator.apply(data, norm="none")
     replace_global_sum(lambda partial_sums: 2 * partial_sums)
     doubled = operator.apply(data, norm="none")
-    for family in ("mean", "var", "S1", "S2", "S3", "S4"):
+    mean = np.asarray(baseline.full_grid("mean"))
+    expected = {
+        "var": 2 * (np.asarray(baseline.full_grid("var")) + mean**2),
+        **{f: 2 * np.asarray(baseline.full_grid(f)) for f in ("mean", "S1", "S2", "S3", "S4")},
+    }
+    for family, value in expected.items():
         np.testing.assert_allclose(
-            np.asarray(doubled.full_grid(family)),
-            2 * np.asarray(baseline.full_grid(family)),
-            rtol=1e-5,
-            err_msg=family,
+            np.asarray(doubled.full_grid(family)), value, rtol=1e-5, err_msg=family
         )
 
 

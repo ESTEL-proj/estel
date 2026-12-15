@@ -54,8 +54,10 @@ def _global_sum(partial_sums: Any) -> Any:
     scale stacked as one real ``(Nb, n)`` array, and once on the sum of the field at the scale
     with the low-pass filter in every block, before it is centred (M-LP, OP-42): a real
     ``(Nb, 1, …, 1, Nc)`` array, unstacked, one axis per block. With ``standardize``, both loops
-    call it once more for each of the two moments, on a real ``(Nb, Nc)`` array. It must
-    therefore add element by element, whatever the shape, as an Allreduce does.
+    call it once more for each of the two moments, on a real ``(Nb, Nc)`` array; without it, the
+    loop of 1D and 2D data calls it once more for the data mean it removes first (maths.md M-COV,
+    "The data mean, first"). It must therefore add element by element, whatever the shape, as an
+    Allreduce does.
 
     In 1.0.0 the data are never partitioned, and this is the identity. In step 2, each MPI rank
     holds a partition of the data (``DataHealpix(partition=…)``), and this is an MPI Allreduce
@@ -102,17 +104,40 @@ class FieldMoments(NamedTuple):
 
 
 def field_moments(
-    x: Any, weights: Any, denominator: float, axes: tuple[int, ...], standardized: bool
+    x: Any,
+    weights: Any,
+    denominator: float,
+    axes: tuple[int, ...],
+    standardized: bool,
+    centred: bool = False,
 ) -> FieldMoments:
     """The field standardised when ``standardized`` (STL's ``apply(standardize=True)``, M-MOM,
     M-STD), with the mean and the standard deviation removed, and the sums of its ``mean`` and
     ``var`` over the window ``weights`` (``window_single_domain``), waiting for their division
     (M-MOM). Shared by the loops of single-domain data and of tensor products; every sum goes
-    through :func:`_global_sum`."""
+    through :func:`_global_sum`.
+
+    With ``centred`` (maths.md M-COV, "The data mean, first"; reference, §10.7.11, rule 7), the
+    mean μ of each map over its valid pixels is removed first, whatever ``standardized`` says:
+    without the standardisation, ``mean`` is μ and ``var`` the variance of the field; with it,
+    the standardisation has removed μ already, and both are those of 1.0.0."""
     mean_pre_std = std_pre_std = None
     if standardized:
         x, mean_pre_std, std_pre_std = standardize(
             x, weights, denominator, axes, global_sum=_global_sum
+        )
+    elif centred:
+        sum_x = sum_valid(x, weights, axes)
+        mean = _global_sum(sum_x) / denominator
+        x = x - mean[(Ellipsis, *([None] * len(axes)))]
+        return FieldMoments(
+            x,
+            [
+                _Sum("mean", sum_x, denominator),
+                _Sum("var", cov_sum_valid(x, x, weights, axes), denominator),
+            ],
+            mean_pre_std,
+            std_pre_std,
         )
     sums = [
         _Sum("mean", sum_valid(x, weights, axes), denominator),

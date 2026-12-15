@@ -164,7 +164,19 @@ def test_normalised_statistics_equal_the_fixture() -> None:
     ("ndim", "shape", "pbc"),
     [
         pytest.param(2, (16, 16), True, id="2d"),
-        pytest.param(1, (16,), False, id="1d"),
+        pytest.param(
+            1,
+            (16,),
+            False,
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=AssertionError,
+                reason="OP-82 on open data: since LF33 the oracle of 1D and 2D data is centred "
+                "(M-COV), that of tensor products not until LF33's pull request for tensor "
+                "products, which removes this mark",
+            ),
+            id="1d",
+        ),
         pytest.param(1, (16,), True, id="1d-periodic"),
     ],
 )

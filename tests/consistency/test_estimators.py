@@ -151,7 +151,7 @@ MIN_KEPT = 0.25
 """A coefficient of the masked estimate is compared when its mean keeps at least this fraction of
 the pixels of its level; one of the non-periodic estimate when its mean keeps a pixel
 (``MIN_KEPT_OF``)."""
-MIN_KEPT_OF = {"non-periodic": 0.0, "masked": MIN_KEPT}
+MIN_KEPT_OF = {"non-periodic": MIN_KEPT, "masked": MIN_KEPT}
 """The rule of the compared coefficients of each estimate (module docstring, *The rule of the
 compared coefficients*): a mean must keep more than none of its pixels, and at least this
 fraction of them."""
@@ -366,7 +366,9 @@ def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:
         finer = np.moveaxis(scores.compared, 1 + SCALE_AXIS[family], 0)[:OP_61_SCALE]
         assert finer.any(), family
     # The means of 2 x 2 pixels: S3 at j3 = 3 with j2 = 2 or 3, of width 3 on the 8 x 8 level of
-    # scale 3 (M-CROP), compared on their real parts, every orientation.
+    # scale 3 (M-CROP). Since LF33 they are covariances over 4 pixels, biased by a factor of
+    # order 1 - 1/N_eff (maths.md M-COV, "Bias", not corrected): they keep less than a quarter
+    # of their level, and are not compared.
     s3 = comparisons["non-periodic"]["S3"].compared  # [part, j2, j3, l2, l3]
-    assert s3[0, OP_61_SCALE - 2 : OP_61_SCALE, OP_61_SCALE - 1].all()
+    assert not s3[0, OP_61_SCALE - 2 : OP_61_SCALE, OP_61_SCALE - 1].any()
     _assert_no_outlier(n, draws, comparisons)

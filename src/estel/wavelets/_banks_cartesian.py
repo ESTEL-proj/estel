@@ -204,19 +204,44 @@ def bump_steerable_1d(
     return kernel
 
 
+ZERO_SUM_TOLERANCE = 1e-12
+"""The largest ``|Σ k| / Σ |k|`` of a band-pass kernel (maths.md M-COV, "Zero sums";
+reference, §10.7.11, rule 3): the plan proves the mean of a wavelet map on a periodic domain
+zero on it."""
+
+
+def check_zero_sums(bank: NDArray[np.complex128], name: str) -> NDArray[np.complex128]:
+    """``bank``, ``(L, *kernel)``, when every kernel sums to zero, ``|Σ k| ≤ 1e-12 Σ |k|``
+    (maths.md M-COV, "Zero sums"); a ``ValueError`` otherwise: the construction of the bank
+    fails, since the plan proves zero means from these sums."""
+    axes = tuple(range(1, bank.ndim))
+    ratio = np.abs(bank.sum(axis=axes)) / np.abs(bank).sum(axis=axes)
+    if not bool((ratio <= ZERO_SUM_TOLERANCE).all()):
+        raise ValueError(
+            f"{name}: a band-pass kernel sums to {float(ratio.max()):.3g} of the sum of its "
+            f"moduli, more than {ZERO_SUM_TOLERANCE:g} (maths.md M-COV, \"Zero sums\"): the plan "
+            "proves the means of wavelet maps zero from these sums. Use kernels that sum to "
+            "zero."
+        )
+    return bank
+
+
 def wavelet_bank_cartesian(
     ndim: int, n_orientations: int, size: int = KERNEL_SIZE_CARTESIAN
 ) -> NDArray[np.complex128]:
-    """The wavelet bank of the geometry, ``(L, *kernel)`` (maths.md M-WAV-2D, M-WAV-1D)."""
+    """The wavelet bank of the geometry, ``(L, *kernel)`` (maths.md M-WAV-2D, M-WAV-1D), each
+    kernel summing to zero (M-COV, "Zero sums"; :func:`check_zero_sums`)."""
     if ndim == 2:
-        return bump_steerable_2d(n_orientations, size)
+        return check_zero_sums(bump_steerable_2d(n_orientations, size), "bump_steerable_2d")
     if ndim == 1:
         if n_orientations not in (1, 2):
             raise ValueError(
                 f"L={n_orientations}: 1D data have L = 1 (the default) or L = 2, the analytic "
                 "wavelet and its conjugate (maths.md M-WAV-1D)."
             )
-        return bump_steerable_1d(size=size, conjugate=n_orientations == 2)
+        return check_zero_sums(
+            bump_steerable_1d(size=size, conjugate=n_orientations == 2), "bump_steerable_1d"
+        )
     raise ValueError(
         f"STOperator builds the bump-steerable wavelets for 1D and 2D data only; got {ndim} "
         "spatial axes: build the data with Data1D or Data2D."

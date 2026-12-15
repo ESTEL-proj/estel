@@ -6,8 +6,9 @@ wavelet bank, the smoothing kernel and the maps of each downsampling (maths.md M
 M-WAV-1D, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN-MASK); and everything derived from the plan to apply
 them: the valid pixels, the weights of the means of the field and of the first layer and the
 windows of the second-layer maps, with their border crops, where the data have missing values
-(M-MEAN, M-CROP, M-MASK; maths_step2.md M-GRAM, M-WIN), and the gather from the sums of the
-loop to the compact buffer (reference, §10.5.9). They are backend arrays in the operator's dtype,
+(M-MEAN, M-CROP, M-MASK; maths_step2.md M-GRAM, M-WIN), the tables of the means of the
+centring (M-COV), and the gather from the sums of the loop to the compact buffer (reference,
+§10.5.9). They are backend arrays in the operator's dtype,
 built once from the plan (:func:`build_filters_single_domain`) and passed to the computation as an
 argument rather than baked in (reference, §3.1, rules 4 and 7).
 
@@ -44,7 +45,7 @@ from ._loop import gram_corners
 from ._tensor_prod import ScaleTensorProd
 
 if TYPE_CHECKING:
-    from ._plan import STPlanSingleDomain, STPlanTensorProd
+    from ._plan import SecondLayerMeans, STPlanSingleDomain, STPlanTensorProd
 
 
 @dataclass(frozen=True, eq=False)
@@ -87,6 +88,13 @@ class _FilterFieldsSingleDomain:
     spectrum: SpectrumEstimatorFilters2D | None = None
     """The static arrays of the 2D power spectrum (maths.md §1.9; task T4.1), or ``None``
     without it."""
+    centring: Mapping[int, tuple[Any, Any, Any]] = field(default_factory=dict)
+    """Per scale j3 of ``plan.centring.second_layer`` (maths.md M-COV; LF33), the tables of the
+    means of its second-layer maps over the windows of their pairs, the rows of the Gram product
+    ``(arm, l2, c)`` flattened: the window of each row, ``(P,)`` int32; the number of pixels of
+    the window of each pair of rows, ``(P, P)``, 1 where it is 0 (a pair the loop does not read);
+    and that of each row with the band map, ``(P,)``, likewise, or ``None`` without S3. Empty
+    when nothing is corrected."""
 
 
 class STFilters:
@@ -170,6 +178,17 @@ def build_filters_single_domain(
         j3: gram_corners(rows, (plan.L,), len(plan.second_layer[j3].arms), plan.n_channels)
         for j3, rows in gather.s4_rows.items()
     }
+
+    def centring(means: SecondLayerMeans) -> tuple[Any, Any, Any]:
+        # The rows of the Gram product are (arm, l2, c): each has the window of its arm.
+        own = np.repeat(np.asarray(means.arm_windows, dtype=np.int64), plan.L * plan.n_channels)
+        pairs = means.counts[own][:, own]
+        with_band = None
+        if means.band_window is not None:
+            counts = means.counts[own, means.band_window]
+            with_band = real(np.where(counts > 0, counts, 1.0))
+        return index(own), real(np.where(pairs > 0, pairs, 1.0)), with_band
+
     return STFiltersSingleDomain(
         wavelets=plan.wavelets._build_filters(backend_name, dtype, device, tables),
         valid=None if plan.mask is None else boolean(~plan.mask),
@@ -195,6 +214,9 @@ def build_filters_single_domain(
             dtype,
             device,
         ),
+        centring={}
+        if plan.centring is None
+        else {j3: centring(means) for j3, means in plan.centring.second_layer.items()},
         _plan_key=plan._key,
     )
 

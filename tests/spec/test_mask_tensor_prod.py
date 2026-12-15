@@ -696,6 +696,13 @@ OPEN_AND_PERIODIC = [False, True]
 
 
 @pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK")
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="OP-82 with a mask: since LF33 the oracle of 1D and 2D data is centred (M-COV), that "
+    "of tensor products not until LF33's pull request for tensor products, which removes this "
+    "mark",
+)
 @pytest.mark.parametrize("pbc", OPEN_AND_PERIODIC)
 @pytest.mark.parametrize(("ndim", "shape", "J", "L"), ONE_BLOCK)
 def test_one_block_equals_the_cartesian_oracle_with_its_mask(

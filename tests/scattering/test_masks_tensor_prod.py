@@ -284,14 +284,26 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
 
 _MASK_1D = np.arange(64) == 20
 
+_UNTIL_LF33_TENSOR_PROD = pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="OP-82 with a mask: since LF33 the statistics of 1D and 2D data are centred "
+    "(M-COV), those of a tensor product not until LF33's pull request for tensor products, "
+    "which removes this mark",
+)
+
 
 @pytest.mark.parametrize(
     ("cls", "shape", "L", "mask", "pbc"),
     [
-        pytest.param(Data2D, (N, N), 4, _hole(), False, id="2D"),
-        pytest.param(Data1D, (64,), 2, _MASK_1D, False, id="1D"),
-        pytest.param(Data2D, (N, N), 4, _hole(), True, id="2D-periodic"),
-        pytest.param(Data1D, (64,), 2, _MASK_1D, True, id="1D-periodic"),
+        pytest.param(Data2D, (N, N), 4, _hole(), False, marks=_UNTIL_LF33_TENSOR_PROD, id="2D"),
+        pytest.param(Data1D, (64,), 2, _MASK_1D, False, marks=_UNTIL_LF33_TENSOR_PROD, id="1D"),
+        pytest.param(
+            Data2D, (N, N), 4, _hole(), True, marks=_UNTIL_LF33_TENSOR_PROD, id="2D-periodic"
+        ),
+        pytest.param(
+            Data1D, (64,), 2, _MASK_1D, True, marks=_UNTIL_LF33_TENSOR_PROD, id="1D-periodic"
+        ),
     ],
 )
 def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
