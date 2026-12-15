@@ -387,6 +387,103 @@ def spec_scale_cosine(
     return out
 
 
+# ---------------------------------------------------------------------- reductions with J (LF6)
+
+
+def spec_iso_lowpass(stats: Statistics) -> Statistics:
+    """The isotropic statistics of full grids with the low-pass filter as their last scale J.
+    Implements M-LP2 of ``docs/maths_step2.md`` ("Reductions": ``iso``), with M-RED-ISO.
+
+    The wavelet terms as ``spec_iso``. A filter at J has no orientation to reduce: a term is
+    averaged over the orientations of its wavelets only, at fixed differences between them, the
+    reduced value stored at the difference 0 along every axis of a filter at J:
+
+    - S1[J] and S2[J]: their value at orientation 0, unchanged;
+    - S3[j₂; J], j₂ < J: (1/L) Σ_{l2} S3[j₂, J, l2, 0] at δ = 0; S3[J; J] unchanged at δ = 0;
+    - S4[j₁, j₂; J], j₂ < J: (1/L) Σ_{l1} S4[j₁, j₂, J, l1, l1 + δ₂, 0] at (δ₂, 0);
+      S4[j₁, J; J], j₁ < J: (1/L) Σ_{l1} S4[j₁, J, J, l1, 0, 0] at (0, 0); S4[J, J; J] unchanged
+      at (0, 0).
+
+    The orientations are taken modulo L (OP-5); the other entries are NaN.
+    """
+    s1, s2, s3, s4 = (stats[k] for k in SCATTERING)
+    n_scales, n_orient = s1.shape[3], s1.shape[-1]
+    top = n_scales - 1  # J
+    iso1 = np.concatenate([s1[..., :top, :].mean(axis=-1), s1[..., top:, 0]], axis=-1)
+    iso2 = np.concatenate([s2[..., :top, :].mean(axis=-1), s2[..., top:, 0]], axis=-1)
+    iso3 = np.full(s3.shape[:-1], np.nan, dtype=s3.dtype)
+    iso4 = np.full(s4.shape[:-1], np.nan, dtype=s4.dtype)
+    for j2, j3 in np.ndindex(n_scales, n_scales):
+        term = s3[:, :, :, j2, j3]  # (Nb, Nc, Nc, l2, l3)
+        if j3 < top:
+            for delta in range(n_orient):
+                total = sum(term[..., l2, (l2 + delta) % n_orient] for l2 in range(n_orient))
+                iso3[:, :, :, j2, j3, delta] = total / n_orient
+        elif j2 < top:
+            iso3[:, :, :, j2, j3, 0] = term[..., :, 0].mean(axis=-1)
+        else:
+            iso3[:, :, :, j2, j3, 0] = term[..., 0, 0]
+    for j1, j2, j3 in np.ndindex(n_scales, n_scales, n_scales):
+        term = s4[:, :, :, j1, j2, j3]  # (Nb, Nc, Nc, l1, l2, l3)
+        if j3 < top:
+            for d2, d3 in np.ndindex(n_orient, n_orient):
+                total = sum(
+                    term[..., l1, (l1 + d2) % n_orient, (l1 + d3) % n_orient]
+                    for l1 in range(n_orient)
+                )
+                iso4[:, :, :, j1, j2, j3, d2, d3] = total / n_orient
+        elif j2 < top:
+            for d2 in range(n_orient):
+                total = sum(term[..., l1, (l1 + d2) % n_orient, 0] for l1 in range(n_orient))
+                iso4[:, :, :, j1, j2, j3, d2, 0] = total / n_orient
+        elif j1 < top:
+            iso4[:, :, :, j1, j2, j3, 0, 0] = term[..., :, 0, 0].mean(axis=-1)
+        else:
+            iso4[:, :, :, j1, j2, j3, 0, 0] = term[..., 0, 0, 0]
+    return {**stats, "S1": iso1, "S2": iso2, "S3": iso3, "S4": iso4}
+
+
+def spec_angular_fourier_lowpass(
+    stats: Statistics, harmonics: int | None = None, after_iso: bool = False
+) -> Statistics:
+    """The angular Fourier transform of S3 and S4 of full grids with the low-pass filter as their
+    last scale J. Implements M-LP2 of ``docs/maths_step2.md`` ("Reductions": ``angular_fourier``),
+    with M-RED-ANG.
+
+    Along each orientation axis of a wavelet, the transform of ``spec_angular_fourier``: an
+    orthonormal DFT, ``L^(-1/2) Σ_l x[l] exp(-2πi h l / L)``, the harmonics h < ``harmonics`` kept
+    (all L by default, OP-17). Along the orientation axis of a filter at J, its harmonic 0, which
+    equals the term at orientation 0 (or at the difference 0 after ``iso``), the other harmonics
+    NaN. The axes are l₂, l₃ for S3 and l₁, l₂, l₃ for S4, their filters at the scales j₂, j₃ and
+    j₁, j₂, j₃; after ``iso``, δ for S3 and δ₂, δ₃ for S4, at the scales j₃ and j₂, j₃.
+    """
+    out = dict(stats)
+    for family in ("S3", "S4"):
+        x = stats[family]
+        n_orient = x.shape[-1]
+        kept = n_orient if harmonics is None else harmonics
+        h, ell = np.arange(kept), np.arange(n_orient)
+        basis = np.exp(-2j * np.pi * np.outer(h, ell) / n_orient) / math.sqrt(n_orient)  # [h, l]
+        n_scale_axes = N_SCALE_AXES[family]
+        n_axes = N_ORIENTATION_AXES[family] - (1 if after_iso else 0)
+        scale_shape = x.shape[3 : 3 + n_scale_axes]
+        top = scale_shape[0] - 1  # J
+        transformed = np.full((*x.shape[:3], *scale_shape, *(kept,) * n_axes), np.nan, complex)
+        for scales in np.ndindex(*scale_shape):
+            term = x[(slice(None),) * 3 + scales]  # (Nb, Nc, Nc, *orientations)
+            # The scale of the filter of each orientation axis: the last n_axes of the scales.
+            for axis, scale in zip(range(-n_axes, 0), scales[-n_axes:], strict=True):
+                if scale == top:
+                    harmonic0 = np.take(term, [0], axis=axis)
+                    rest = np.full_like(np.take(term, [0] * (kept - 1), axis=axis), np.nan)
+                    term = np.concatenate([harmonic0, rest], axis=axis)
+                else:
+                    term = np.moveaxis(np.tensordot(term, basis, axes=([axis], [1])), -1, axis)
+            transformed[(slice(None),) * 3 + scales] = term
+        out[family] = transformed
+    return out
+
+
 # ---------------------------------------------------------------------- flattening
 
 
