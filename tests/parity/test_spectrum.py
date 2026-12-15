@@ -17,8 +17,10 @@ target and ``load_ref`` on a second field. ESTEL computes them with one ``STOper
 spectrum is on by default for 2D data), at the J of the configuration, with STL's
 ``standardize=False``, applied with ``norm="self"`` then ``norm="ref"`` (task T2.19). In its open
 configurations, S3, S4 and the vectors, whose values LF57 changed on purpose (maths.md M-CROP),
+and the families LF33 changed (maths.md M-COV: var and its reference everywhere, S1, S2 and the
+s2 reference with a mask or open, S3 and S4 with a mask, the vectors where one of them moves),
 are no longer compared (``tests/parity/_compare.py``, ``REMOVED``); the other families, PS
-included, and the references are.
+included, and the other references are.
 
 Every array is compared with ``assert_parity`` (same shape, NaN at the same positions, the
 tolerances of transfer document, Part II, §14.3) in the run's dtype: float64, and float32 for the
@@ -220,8 +222,11 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
             )
     reference = run.store._reference
     assert reference is not None
-    assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
-    assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"], dtype)
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
+    if compares(STATISTICS, name, "var"):
+        assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
+    if compares(STATISTICS, name, "S2"):
+        assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"], dtype)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
     if not compares(STATISTICS, name, "vector"):
         return

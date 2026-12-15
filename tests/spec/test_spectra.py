@@ -16,7 +16,9 @@ float64 (decision of the maintainer on #149); the borders that depend on it are 
 STL's in ``spectrum_2d``.
 
 Every test runs in the fast tier. In the open configurations of ``statistics_ps_2d``, S3, S4 and
-the vectors, whose values LF57 changed on purpose (M-CROP), are no longer compared with STL
+the vectors, whose values LF57 changed on purpose (M-CROP), and the families LF33 changed
+(M-COV: var and its reference everywhere, S1, S2 and the s2 reference open or masked, S3 and S4
+masked, the vectors where one of them moves), are no longer compared with STL
 (``tests/parity/_compare.py``, ``REMOVED``); the other families, PS included, are.
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
@@ -182,8 +184,11 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
         for family in (f for f in FAMILIES if compares("statistics_ps_2d", name, f)):
             scale = float(np.sqrt(np.nanmax(var))) if family == "mean" else None
             assert_parity(out[family], arrays[f"{name}_{prefix}_{family}"], scale=scale)
-    assert_parity(reference["var"], arrays[f"{name}_var_ref"])
-    assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
+    if compares("statistics_ps_2d", name, "var"):
+        assert_parity(reference["var"], arrays[f"{name}_var_ref"])
+    if compares("statistics_ps_2d", name, "S2"):
+        assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
     assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     if not compares("statistics_ps_2d", name, "vector"):

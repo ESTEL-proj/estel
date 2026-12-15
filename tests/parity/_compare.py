@@ -36,17 +36,50 @@ references (var, sigma) are unchanged."""
 Removed = frozenset[str | tuple[Any, ...]]
 """What a configuration no longer compares: families by their names, and single means by the
 keys of the plan (``("S1", j)`` for the S1 and S2 mean of scale j)."""
+VAR = frozenset({"var"})
+"""LF33 on data whose mean is not zero: ``var`` is the variance, its reference ``var_ref`` too."""
+COV = frozenset({"S2", "var"})
+"""LF33 on open or masked data, raw statistics: var, and S2, a covariance there."""
+COV_NORM = frozenset({"S1", "S2", "var"})
+"""LF33 on open or masked data, normalised statistics: S1 and S2 are divided by the s2 reference,
+the square root of S2 (sigma, ``s2_ref``), which changed."""
+SINGLE = "default"
+"""The configuration name of a fixture that holds one case (the 2D syntheses)."""
 REMOVED: dict[str, dict[str, Removed]] = {
-    "scattering_2d": dict.fromkeys(("open", "masked_open", "standardized", "deep_open"), LF57),
-    "scattering_1d": dict.fromkeys(
-        ("open", "masked_open", "standardized", "conjugate", "deep_open"), LF57
-    ),
-    "scattering_l2_2d": {"open": LF57},
-    "scattering_rect_2d": {"masked_open": LF57},
-    "statistics_2d": dict.fromkeys(("masked_batch_mean", "deep_open"), LF57),
-    "statistics_1d": dict.fromkeys(("conjugate_batch_mean", "masked_open", "deep_open"), LF57),
-    "statistics_ps_2d": dict.fromkeys(("open", "open_masked"), LF57),
-    "statistics_default_2d": {"seeded": LF57},
+    "scattering_2d": {
+        **dict.fromkeys(("periodic", "cross_matrix"), VAR),
+        "open": LF57 | COV,
+        "masked_open": LF57 | COV | {("S1", 1)},
+        "masked_periodic": COV | {"S3", "S4", ("S1", 1), ("S1", 2)},
+        "standardized": LF57 | {"S2"},
+        "deep_open": LF57 | COV | {("S1", 2), ("S1", 3)},
+    },
+    "scattering_1d": {
+        **dict.fromkeys(("periodic", "cross_matrix"), VAR),
+        **dict.fromkeys(("open", "masked_open", "conjugate", "deep_open"), LF57 | COV),
+        "masked_periodic": COV | {"S3", "S4"},
+        "standardized": LF57 | {"S2"},
+    },
+    "scattering_l2_2d": {"periodic": VAR, "open": LF57 | COV},
+    "scattering_rect_2d": {"periodic": VAR, "masked_open": LF57 | COV},
+    "statistics_2d": {
+        **dict.fromkeys(("periodic", "cross_matrix"), VAR),
+        **dict.fromkeys(("masked_batch_mean", "deep_open"), LF57 | COV_NORM),
+    },
+    "statistics_1d": {
+        **dict.fromkeys(("periodic", "cross_matrix"), VAR),
+        **dict.fromkeys(("conjugate_batch_mean", "masked_open", "deep_open"), LF57 | COV_NORM),
+    },
+    "statistics_ps_2d": {
+        **dict.fromkeys(
+            ("periodic", "periodic_J2", "spectrum_options", "cross_matrix"), VAR | {"vector"}
+        ),
+        **dict.fromkeys(("open", "open_masked"), LF57 | COV_NORM),
+        "periodic_masked": COV_NORM | {"S3", "S4", "vector"},
+    },
+    "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"}},
+    "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
+    "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field"})},
     # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
     # S2 mean, M-CROP leaves it no pixel, so that mean alone is empty since LF57 (OP-3).
     "plan_2d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
@@ -77,13 +110,30 @@ not, the key of that mean in the plan (``("S1", 3)``) removes that mean alone, i
 compare mean by mean.
 
 LF57, the border crop of non-periodic 1D and 2D data: S3, S4 and the vectors (:data:`LF57`) of
-every configuration above, and the S1 and S2 mean of scale 3 of the open configurations of the
-plan fixtures, which the crop leaves empty. LF57 on tensor products: S3 and S4 of the
-configurations of ``scattering_tensor_prod`` with an open block, and the S1 and S2 means of G that
-the crop leaves empty, the multi-indices of their scales (decision of the maintainer on PR #384);
-the other S1 and S2 coefficients of G, mean and var stay compared, and every configuration whose
-blocks are all periodic (A, F, single_2d and the variants of A) or whose crop is unchanged (C: one
-open 1D block of 8 samples, J = 1) keeps every family."""
+the non-periodic configurations above, and the S1 and S2 mean of scale 3 of the open
+configurations of the plan fixtures, which the crop leaves empty. LF57 on tensor products: S3 and
+S4 of the configurations of ``scattering_tensor_prod`` with an open block, and the S1 and S2
+means of G that the crop leaves empty, the multi-indices of their scales (decision of the
+maintainer on PR #384); the other S1 and S2 coefficients of G, mean and var stay compared, and
+every configuration whose blocks are all periodic (A, F, single_2d and the variants of A) or whose
+crop is unchanged (C: one open 1D block of 8 samples, J = 1) keeps every family.
+
+LF33, the centred covariances of 1D and 2D data (maths.md M-COV): the data mean is removed first,
+so ``var`` is the variance, STL's minus the squared mean, in every configuration whose data have
+a nonzero mean (:data:`VAR`; the standardised ones keep it), with its reference ``var_ref``, and
+the normalised ``var`` of the second field; mean and PS are unchanged. Where the plan cannot
+prove a zero mean, open or masked data, S2, S3 and S4 are covariances (:data:`COV`, S3 and S4
+beside LF57's), and the s2 reference (sigma, ``s2_ref``), which carries the name S2, changes with
+S2, so the normalised S1 changes too (:data:`COV_NORM`). Masked 2D data change their raw S1 by
+about 1e-9 relatively at some scales, beyond the float64 tolerance only: the 2D smoothing kernel
+sums to 1.00000004 (OP-59), so removing the mean of masked 2D data is not exactly invisible to
+S1. The keys ``("S1", j)`` of those scales remove these means alone, the other S1 means staying
+compared. The flat vectors hold var: ``"vector"`` goes wherever one of the compared vectors
+changes (the spectrum fixture), and stays elsewhere (the normalised vectors of the periodic
+fixtures, whose var is 1). The losses of the 2D syntheses (``synthesis_2d``, ``synthesis_ps_2d``,
+configuration :data:`SINGLE`) differ from STL's by their var term from the start, so their losses
+(``"loss"``) and final fields (``"field"``) are removed, their iteration counts, operators and
+references staying compared; the HEALPix synthesis is unchanged."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
@@ -96,8 +146,9 @@ def without_removed_means(grid: NDArray[Any], case: str, config: str) -> NDArray
     """STL's full grid of S1 or S2 of ``config`` of the fixture ``case``, ``(Nb, Nc, Nc, *scales,
     *orientations)``, with NaN at the means removed in :data:`REMOVED` (the keys ``("S1", j)``,
     j a scale, or a multi-index on a tensor product), so that a full-grid comparison checks the
-    other means and that ESTEL's are NaN there. A key of a scale outside the grid (the low-pass
-    scale with ``lowpass=None``) is skipped."""
+    other means and that ESTEL's are NaN there. Applied to ESTEL's grid too, it leaves out of the
+    comparison the means that changed without becoming empty (LF33 on masked 2D data). A key of a
+    scale outside the grid (the low-pass scale with ``lowpass=None``) is skipped."""
     out = np.array(grid, copy=True)
     for key in REMOVED.get(case, {}).get(config, frozenset()):
         if not (isinstance(key, tuple) and key[0] == "S1"):

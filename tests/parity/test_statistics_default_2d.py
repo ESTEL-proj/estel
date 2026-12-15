@@ -29,8 +29,9 @@ themselves, which ``tests/conftest.py`` then leaves as it is, as
 ``tests/parity/test_operator_healpix.py`` does for its float64 masks.
 
 In ``seeded``, open, S3, S4 and the vectors, whose values LF57 changed on purpose (maths.md
-M-CROP), are no longer compared (``tests/parity/_compare.py``, ``REMOVED``); its other families,
-PS, the standardisation and the references are.
+M-CROP), and S1, S2 and the s2 reference, which LF33 changed (maths.md M-COV), are no longer
+compared (``tests/parity/_compare.py``, ``REMOVED``); its other families, PS, the
+standardisation and the references of var and PS are.
 
 The configurations are named here rather than read from the manifest at collection, so that
 before the fixture exists each test fails on ``load_fixture``'s message, which says to ask a
@@ -174,8 +175,11 @@ def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
             assert_parity(_numpy(removed), arrays[f"{name}_{kind}_{key}"], dtype)
     reference = run.store._reference
     assert reference is not None
-    assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
-    assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"], dtype)
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
+    if compares(CASE, name, "var"):
+        assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
+    if compares(CASE, name, "S2"):
+        assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"], dtype)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
 
 
