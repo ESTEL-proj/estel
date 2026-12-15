@@ -68,7 +68,7 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
   - on a periodic domain without mask, every window is the whole level: one mean per map, and none for a map whose mean the plan proves zero ("What the plan centres");
   - on non-periodic data without mask, the windows are rectangles that differ only by their width (2 or 3 pixels with the kernels of 1.0.0): one mean per map and per width, as slices, without weights (rule 5), the larger window's sum being the smaller one's plus a frame;
   - with a mask, one product of the maps, each set to zero outside its own window, with the 0/1 windows of the level, which are few ("Few windows per level", M-WIN). Measured with NumPy at 512² with J = 7, L = 4 and a mask: about 15 % of the level's Gram products, 2 % of the forward pass **[to verify]** on PyTorch and JAX (LF62).
-- **Numerical stability.** G − m m^H subtracts two close numbers when the mean dominates the fluctuations. Measured in float32, on the maps that end with a low-pass filter:
+- **Numerical stability.** The correction subtracts two close numbers when the mean dominates the fluctuations. Measured in float32, on the maps that end with a low-pass filter:
 
 | Field | (second moment) / (covariance) | coefficients corrected, float32 sums | coefficients corrected, float64 sums | maps centred first, float32 |
 | --- | --- | --- | --- | --- |
