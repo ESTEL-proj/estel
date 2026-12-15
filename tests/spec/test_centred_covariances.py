@@ -121,7 +121,7 @@ def _scatter_hole_mask() -> Bool:
 
 
 # The reference configuration ``scattering_2d standardized``: its mask empties the window that was
-# common to level 1, and the masks of its arms are not nested, so a pair window needs their union.
+# common to level 1, while S1 and S2 there keep pixels (``TestMaskThatEmptiedTheLevel``).
 MASK_SCATTER_HOLE = _scatter_hole_mask()
 X_SCATTER_HOLE = np.where(
     MASK_SCATTER_HOLE, np.nan, np.random.default_rng(14).standard_normal((1, 1, 32, 32)) + 0.3
