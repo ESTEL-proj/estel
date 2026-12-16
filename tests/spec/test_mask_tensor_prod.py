@@ -670,7 +670,9 @@ def _masks_cartesian(mu: Bool, ndim: int, pbc: bool, levels: int) -> dict[str, A
 
 ONE_BLOCK = [
     pytest.param(2, (16, 16), 2, 4, id="2d"),
-    pytest.param(1, (32,), 3, 2, id="1d"),
+    # 64 pixels: with 32, S3 (0, 2) and S4 (0, 0, 2) of the open block have one pixel, left out
+    # by the Cartesian oracle (M-COV, "The window") and not yet by that of tensor products.
+    pytest.param(1, (64,), 3, 2, id="1d"),
 ]
 
 
@@ -1213,7 +1215,8 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
     block (issue #357, item 2): the field at every level, layer 1 and layer 2 exactly; the layer
     1 masks brought down a level and the reweighting maps from the oracle's steps,
     ``spec_mask_down_tensor_prod`` (the maps to rounding); the window of every mean exactly, with
-    the widths of M-CROP (``tests/_crop_tensor_prod.py``), and the empty ones listed as empty."""
+    the widths of M-CROP (``tests/_crop_tensor_prod.py``), the empty ones listed as empty, and
+    those of one pixel as such (M-COV, "The window")."""
     J = 3  # noqa: N806
     mask = _one_block_mask(shape)
     with warnings.catch_warnings():
@@ -1264,7 +1267,10 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
         **{("S4", *k): w.weights for k, w in plan.s4.items()},
     }
     empty = {key for key, w in expected_weights.items() if not w.any()}
-    assert set(engine_weights) == set(expected_weights) - empty
+    # Since LF33, the means over one pixel are left out too, and listed apart (M-COV).
+    one_pixel = {key for key, w in expected_weights.items() if w.sum() == 1}
+    assert set(plan.one_pixel) == one_pixel
+    assert set(engine_weights) == set(expected_weights) - empty - one_pixel
     assert empty == {
         *(("S1", j) for j in plan.empty_scales),
         *(("S3", *p) for p in plan.empty_s3_pairs),

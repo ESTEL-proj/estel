@@ -11,6 +11,8 @@
   a cross pair, with and without ``standardize``, on the smallest data that reach every regime.
 - **Periodic data without mask** keep S1 to S4 of 1.0.0, those of the uncentred oracle
   (``cartesian.spec_scattering``), and ``var`` is the variance.
+- **Windows of one pixel** (M-COV, "The window"): the means left out, as in the oracle, with a
+  warning of their own.
 - **Single precision**: the corrections in float32 against float64, on a white noise of
   1024 x 1024, the field of M-COV's table, open and with a mask.
 """
@@ -27,7 +29,13 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D, DataHealpix, STOperator, _config
 from estel._spec import cartesian
 from estel.backend import _registry
-from estel.scattering._plan import STPlanSingleDomain
+from estel.data import _moments
+from estel.scattering._loop_single_domain import _window_sums
+from estel.scattering._plan import (
+    SecondLayerMeansSingleDomain,
+    STPlanSingleDomain,
+    _check_empty_means,
+)
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-COV", "M-WIN")
@@ -217,7 +225,179 @@ def test_periodic_data_without_mask_keep_the_statistics_of_1_0_0(
     np.testing.assert_allclose(_numpy(stats.full_grid("var")), variance, rtol=rtol)
 
 
+# ---------------------------------------------------------------------- windows of one pixel
+
+ONE_PIXEL = [
+    # The window of W_2 x keeps one pixel, as in TestOnePixel (tests/spec); four means keep none.
+    pytest.param(
+        Data1D,
+        (1, 2, 32),
+        ((7,), (8,)),
+        3,
+        (
+            ("S1", 2),
+            *(("S3", j2, 2) for j2 in (0, 1)),
+            *(("S4", j1, j2, 2) for j1, j2 in ((0, 0), (0, 1), (1, 1))),
+        ),
+        id="1d-scale",
+    ),
+    # One pair only: its two maps keep 3 and 7 pixels.
+    pytest.param(
+        Data2D,
+        (1, 1, 20, 20),
+        ((2, 2), (2, 3), (14, 19), (17, 8)),
+        2,
+        (("S4", 0, 1, 1),),
+        id="2d-pair",
+    ),
+]
+
+
+def _with_missing(
+    geometry: type[Data], shape: tuple[int, ...], missing: tuple[tuple[int, ...], ...]
+) -> Data:
+    """Non-periodic data of ``shape`` with the pixels ``missing`` masked."""
+    mask = np.zeros(shape[2:], dtype=bool)
+    mask[tuple(np.array(missing).T)] = True
+    field = np.random.default_rng(3).standard_normal(shape) + 0.7
+    return geometry(np.where(mask, np.nan, field), mask=mask, pbc=False)
+
+
+@pytest.mark.parametrize("norm", ["none", "self"])
+@pytest.mark.parametrize(("geometry", "shape", "missing", "J", "one_pixel"), ONE_PIXEL)
+def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
+    geometry: type[Data],
+    shape: tuple[int, ...],
+    missing: tuple[tuple[int, ...], ...],
+    J: int,  # noqa: N803
+    one_pixel: tuple[tuple[Any, ...], ...],
+    norm: str,
+) -> None:
+    """Over a window of one pixel (M-COV, "The window"), S1 and S2 together, S3 and S4 are not
+    computed: named by the plan, absent from the vector, NaN in the full grid exactly where the
+    oracle has NaN, raw and normalised; the other coefficients equal the oracle's, and the
+    gradient of the statistics is finite."""
+    data = _with_missing(geometry, shape, missing)
+    operator = _operator(data, J, 2)
+    assert _plan(operator).one_pixel == one_pixel
+    stats = operator.apply(data, norm=norm)  # type: ignore[arg-type]
+    backend = _registry.current_backend()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        expected = cartesian.spec_apply(
+            _numpy(data.array), len(shape) - 2, False, data.mask, J, 2, norm=norm, standardize=False
+        )
+    rtol, atol = ROUNDING["float64"]
+    for family in FAMILIES:
+        got, want = _numpy(stats.full_grid(family)), np.asarray(expected[family])
+        np.testing.assert_array_equal(np.isnan(got), np.isnan(want), family)
+        finite = ~np.isnan(want)
+        scale = float(np.max(np.abs(want[finite])))
+        np.testing.assert_allclose(
+            got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
+        )
+    for name, *scales in one_pixel:
+        for family in ("S1", "S2") if name == "S1" else (name,):
+            grid = _numpy(stats.full_grid(family))
+            assert np.isnan(grid[(slice(None),) * 3 + tuple(scales)]).all(), (family, scales)
+
+    other = _operator(data, J, 2)
+
+    def loss(array: Any) -> Any:
+        vector = other.apply(data.with_array(array), norm=norm).to_vector()  # type: ignore[arg-type]
+        return backend.xp.sum(vector**2)
+
+    _, gradient = backend.value_and_grad(loss)(data.array)
+    assert np.isfinite(_numpy(gradient)).all()
+
+
+_ADVICE = (
+    " Use a smaller J or data with fewer missing values: the mask grows at each layer, and, on 1D "
+    "and 2D data and on the blocks of a tensor product that are not periodic, the border crop "
+    "grows with depth (pbc=True if they are periodic)."
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "n_empty", "listed"),
+    [
+        pytest.param(
+            0,
+            4,
+            "6 mean(s) have a single pixel left after the missing values and the border crop: S1 "
+            "and S2 (j=2); S3 (j2=0, j3=2); S3 (j2=1, j3=2); S4 (j1=0, j2=0, j3=2); S4 (j1=0, "
+            "j2=1, j3=2); S4 (j1=1, j2=1, j3=2).",
+            id="1d-scale-and-empty",
+        ),
+        pytest.param(
+            1,
+            None,
+            "1 mean(s) have a single pixel left after the missing values and the border crop: S4 "
+            "(j1=0, j2=1, j3=1).",
+            id="2d-pair",
+        ),
+    ],
+)
+def test_the_means_over_one_pixel_have_a_warning_of_their_own(
+    case: int, n_empty: int | None, listed: str
+) -> None:
+    """One warning names the means over one pixel, apart from that of the empty windows, given
+    once too when there are some; both point at the line that builds the operator."""
+    geometry, shape, missing, J, _ = ONE_PIXEL[case].values  # noqa: N806
+    data = _with_missing(geometry, shape, missing)  # type: ignore[arg-type]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        STOperator(data, J, 2, compute_PS=False)  # type: ignore[arg-type]
+    messages = [str(w.message) for w in caught]
+    assert messages[-1] == (
+        f"{listed} They are not computed, and their coefficients are NaN (maths.md M-COV, "
+        '"The window"): over one pixel a covariance is 0 whatever the data, and S1 is the value '
+        f"of that pixel, too noisy to be worth its cost.{_ADVICE}"
+    )
+    if n_empty is None:
+        assert len(messages) == 1
+    else:
+        assert len(messages) == 2
+        assert messages[0].startswith(f"{n_empty} mean(s) have no pixel left")
+    assert all(w.filename == __file__ for w in caught)
+
+
+def test_a_family_with_at_most_one_pixel_everywhere_is_an_error() -> None:
+    """A family whose every mean has no pixel or one is refused, with "at most one pixel"; one
+    whose every mean has none keeps its message (OP-3)."""
+    means = ("moments", ("S1", 0), ("S1", 1), ("S3", 0, 0), ("S3", 0, 1), ("S4", 0, 0, 0))
+    empty = {("S3", 0, 1)}
+    with pytest.raises(ValueError, match=r"no S3 .* leave at most one pixel for any of them"):
+        _check_empty_means(means, empty, 1, (("S3", 0, 0),))
+    with pytest.raises(ValueError, match=r"no S3 .* leave no pixel for any of them"):
+        _check_empty_means(means, {*empty, ("S3", 0, 0)}, 1, (("S1", 1),))
+    with pytest.raises(ValueError, match=r"no S3 .* leave at most one pixel for any of them"):
+        STOperator(Data1D(np.zeros((1, 1, 7)), pbc=False), 1, 1)
+
+
 # ---------------------------------------------------------------------- single precision
+
+
+def test_the_window_sums_are_accumulated_in_double_precision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With a mask and in single precision, the sums of the real and imaginary parts of the maps
+    over the 0/1 windows add their blocks of pixels in double precision (M-COV, "Numerical
+    stability"; ``data._moments.gram_sum``): of 10⁸, 1 and -10⁸, one pixel per block, the sum is
+    1, where single precision gives 0."""
+    backend = _registry.current_backend()
+    if backend.xp.result_type(backend.xp.float64) != backend.xp.float64:
+        pytest.skip("JAX in its 32-bit mode has no double precision")
+    monkeypatch.setattr(_moments, "GRAM_BLOCK", 1)
+    row = np.array([1e8, 1.0, -1e8])
+    maps = backend.asarray((row - 1j * row)[None], "complex64")  # one map of 3 pixels
+    windows = backend.asarray(np.array([[1.0, 1.0, 1.0], [0.0, 1.0, 1.0]]), "float32")
+    means = SecondLayerMeansSingleDomain(
+        boxes=(), arm_windows=(0,), band_window=None, counts=np.array([[3.0, 2.0], [2.0, 2.0]])
+    )
+    found = _numpy(_window_sums(backend, maps, means, windows, 1))
+    assert found.dtype == np.complex64
+    np.testing.assert_array_equal(found, np.array([[1 - 1j, (1 - 1e8) * (1 - 1j)]], np.complex64))
 
 
 @pytest.mark.slow

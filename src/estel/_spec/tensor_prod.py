@@ -1699,8 +1699,8 @@ def spec_proved_zero_lowpass_tensor_prod(
 ) -> bool:
     """Whether the plan proves the mean of a map zero, from the last filter of each block
     (``wavelet[a]``), the periodicity, the mask, and whether the map is a first-layer map of the
-    field (``field``) or an arm. Implements M-COV of ``docs/maths_step2.md`` ("What the plan
-    centres"), with M-LP2.
+    field (``field``) or an arm. Implements M-COV ("What the plan centres"), with M-LP2 of
+    ``docs/maths_step2.md``.
 
     A map with a wavelet in some block: proved when one such block is periodic and there is no
     mask (``spec_proved_zero_tensor_prod``). With the low-pass filter in every block: proved for

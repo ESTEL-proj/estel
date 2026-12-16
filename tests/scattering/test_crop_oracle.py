@@ -112,7 +112,8 @@ def test_the_window_of_every_mean_is_the_oracles(
     pbc: bool,
 ) -> None:
     """The weights, width and denominator of every mean of the plan are those of the oracle's
-    window, and the means whose window is empty are exactly the plan's empty means."""
+    window, the means whose window is empty are exactly the plan's empty means, and
+    those over one pixel exactly the means it lists as such (M-COV, "The window")."""
     ndim = len(shape)
     mask = _hole(shape) if masked else None
     plan = _plan(geometry(np.zeros(shape), mask=mask, pbc=pbc), J, L)
@@ -148,7 +149,9 @@ def test_the_window_of_every_mean_is_the_oracles(
         **{("S4", *k): w for k, w in plan.s4.items()},
     }
     empty = {key for key, (window, _) in expected.items() if not window.any()}
-    assert set(found) == set(expected) - empty
+    one_pixel = {key for key, (window, _) in expected.items() if window.sum() == 1}
+    assert set(plan.one_pixel) == one_pixel
+    assert set(found) == set(expected) - empty - one_pixel
     assert empty == {
         *(("S1", j) for j in plan.empty_scales),
         *(("S3", *p) for p in plan.empty_s3_pairs),

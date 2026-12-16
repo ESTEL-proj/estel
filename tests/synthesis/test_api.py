@@ -428,6 +428,17 @@ def _hole_stats() -> Any:
     return STOperator(data, 3, compute_PS=False).apply(data, norm="self")
 
 
+def _one_pixel_stats() -> Any:
+    """The statistics of a periodic 20 x 20 field with four missing pixels, J = 2: the mask
+    leaves the window of S4 at (0, 1, 1) a single pixel (M-COV, "The window")."""
+    field = np.random.default_rng(0).standard_normal((20, 20))
+    for pixel in ((10, 0), (10, 1), (15, 12), (18, 7)):
+        field[pixel] = np.nan
+    return STOperator(Data2D(field, pbc=True), 2, 1, compute_PS=False).apply(
+        Data2D(field, pbc=True), norm="self"
+    )
+
+
 def _stats_tensor_prod() -> Any:
     """The statistics of a tensor product of one periodic 2D block."""
     product = estel.DataTensorProd(_maps(), [Data2D], pbc=[True])
@@ -495,6 +506,13 @@ STATS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
         r"4 mean\(s\) of these statistics have no valid pixel.*S3 \(j2=2, j3=2\); S4 \(j1=0, "
         r"j2=2, j3=2\).*Compute the target statistics without the mask.*LF47",
         _hole_stats,
+        {},
+    ),
+    "masked-one-pixel": (
+        ValueError,
+        r"1 mean\(s\) of these statistics have at most one valid pixel.*: S4 \(j1=0, j2=1, "
+        r"j3=1\)\. .*every mean keeps at least two valid pixels.*LF47",
+        _one_pixel_stats,
         {},
     ),
     "map-by-map": (
