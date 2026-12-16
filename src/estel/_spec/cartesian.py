@@ -45,7 +45,6 @@ from .common import (
     spec_covariance_window,
     spec_flatten,
     spec_iso,
-    spec_moments,
     spec_normalize,
     spec_reference,
     spec_scale_cosine,
@@ -724,8 +723,8 @@ def spec_maps_cartesian(
     """The maps whose moments the statistics take, and their masks, 1D or 2D: ``"first"[j]``,
     W_j x at level j, ``(Nb, Nc, L, *spatial)``, with ``"mask1"[j]``; ``"second"[j2, j3]``,
     ψ_{l3} ⋆ D_{j2→j3} U_{j2} x at level j3, ``(Nb, Nc, L2, L3, *spatial)``, with
-    ``"mask2"[j2, j3]``. Implements the maps A₁ … A_P of M-COV of ``docs/maths_step2.md``, with
-    M-W1, M-DOWN, M-DOWN-MASK and M-MASK.
+    ``"mask2"[j2, j3]``. Implements the maps A₁ … A_P of M-COV, with M-W1, M-DOWN, M-DOWN-MASK
+    and M-MASK.
 
     The steps of ``spec_scattering``, the maps kept instead of averaged: the field downsampled
     level by level, the first layer at each scale, the moduli downsampled to each level j3 ≥ j2
@@ -767,8 +766,8 @@ def spec_windows_centred_cartesian(
 ) -> dict[str, Any]:
     """The window of every map and of every mean of the centred statistics, True on the samples
     it reads, and whether the covariances of each level are corrected, 1D or 2D. Implements M-COV
-    of ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN (one window per
-    pair), with the widths of M-CROP and the masks of ``maps`` (``spec_maps_cartesian``; M-MASK).
+    ("What the plan centres", "The window") and M-WIN (one window per pair), with the widths of
+    M-CROP and the masks of ``maps`` (``spec_maps_cartesian``; M-MASK).
 
     - ``"centred"[d]``: every map of level d ends with a wavelet, so the plan proves its mean
       zero exactly when its window is the whole level of a periodic domain without mask; the
@@ -824,8 +823,8 @@ def spec_statistics_centred_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, 1D or 2D, with its
-    ``invalid`` pixels, in STL's full grids, centred as M-COV of ``docs/maths_step2.md`` says.
-    Implements M-COV, with M-WIN, M-CROP, M-S1 to M-S4 and M-CHAN.
+    ``invalid`` pixels, in STL's full grids, centred as M-COV says. Implements M-COV, with
+    M-WIN, M-CROP, M-S1 to M-S4 and M-CHAN.
 
     1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``):
        without ``standardize``, ``mean`` is μ; with it, the field is divided by sigma, μ and
@@ -931,9 +930,10 @@ def spec_apply(
     """The statistics of ``array``: the whole of ``apply``, in its order. Implements M-ORDER.
 
     1. promotion to ``(Nb, Nc, …)`` and channel pairs (M-DATA-2D, M-DATA-1D, M-CHAN);
-    2. standardisation, if asked (M-STD);
-    3. ``mean`` and ``var`` (M-MOM);
-    4. the scattering statistics S1 to S4 (M-S1 to M-S4);
+    2. to 4. ``spec_statistics_centred_cartesian`` (M-COV, M-WIN; since LF33): the data mean
+       removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM, ``var``
+       the variance), and the scattering statistics S1 to S4 (M-S1 to M-S4), centred where the
+       plan cannot prove a zero mean;
     5. the power spectrum, if asked (``compute_PS``, 2D only; M-PS-2D): ``spectra.spec_spectra_2d``
        on the field at full resolution, after the standardisation, with the J of the operator,
        the pairs of ``cross_matrix``, ``Jmin``, ``n_bins`` and ``spectrum_method`` (the
@@ -980,14 +980,15 @@ def spec_apply(
         )
 
     x, invalid = spec_data(array, ndim, n_scales, mask, pbc)  # 1
-    out: Statistics = {}
-    if standardize:  # 2
-        x, out["mean_pre_std"], out["std_pre_std"] = spec_standardize(x, ndim, invalid)
-    out["mean"], out["var"] = spec_moments(x, ndim, invalid)  # 3
-    out.update(spec_scattering(x, ndim, n_scales, n_orient, pbc, invalid, cross_matrix))  # 4
-    if compute_PS:  # 5
+    # 2 to 4: the data mean removed first, the standardisation, mean and var, and S1 to S4,
+    # centred where the plan cannot prove a zero mean (M-COV, M-WIN; LF33).
+    out: Statistics = spec_statistics_centred_cartesian(
+        x, ndim, n_scales, n_orient, pbc, invalid, cross_matrix, standardize
+    )
+    if compute_PS:  # 5, on the field after the standardisation, as in 1.0.0 (M-COV)
+        field = spec_standardize(x, ndim, invalid)[0] if standardize else x
         out["PS"] = spectra.spec_spectra_2d(
-            x, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
+            field, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
         )["PS"]
     out["reference"] = None
     if norm != "none":  # 6

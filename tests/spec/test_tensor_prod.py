@@ -172,13 +172,22 @@ def test_one_block_equals_the_cartesian_oracle(
     ndim: int, shape: tuple[int, ...], pbc: bool
 ) -> None:
     """With ``lowpass=None``, a tensor product of one block is its Cartesian geometry (OP-82):
-    same families, same full grids, the 1D block with its tensor default L = 2."""
+    same families, same full grids, the 1D block with its tensor default L = 2. On open data,
+    since LF33, the oracle of 1D and 2D data is centred (M-COV), and so S1, normalised by the
+    centred S2, to S4 differ, that of tensor products not until LF33's pull request for tensor
+    products: the test asserts it, family by family, until then."""
     field = np.random.default_rng(12).standard_normal((2, *shape))
     out = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [2], lowpass=None, norm="self")
     assert out["L"] == [4 if ndim == 2 else 2]
     expected = cartesian.spec_apply(field, ndim, pbc, None, 2, out["L"][0], norm="self")
     for family in ("mean", "var", *GRIDS):
-        assert_parity(out[family], expected[family])
+        if not pbc and family in GRIDS:
+            assert out[family].shape == expected[family].shape, family
+            np.testing.assert_array_equal(np.isnan(out[family]), np.isnan(expected[family]), family)
+            with pytest.raises(AssertionError, match="coefficients differ"):
+                assert_parity(out[family], expected[family])
+        else:
+            assert_parity(out[family], expected[family])
 
 
 def _with_nan() -> NDArray[np.float64]:

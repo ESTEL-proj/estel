@@ -102,7 +102,7 @@ Box = tuple[tuple[int, int], ...]
 """A rectangle of pixels of a level: its bounds ``(start, stop)`` on each spatial axis."""
 
 WindowKind = Literal["full", "slice", "weights"]
-"""The kinds of the window of a mean (maths_step2.md M-WIN)."""
+"""The kinds of the window of a mean (maths.md M-WIN)."""
 
 COMPLEX: dict[FloatDType, DType] = {"float32": "complex64", "float64": "complex128"}
 
@@ -298,13 +298,13 @@ class MeanWeights:
     box: Box | None = None
     """When the window is a rectangle, its bounds ``(start, stop)`` on each spatial axis:
     ``weights`` is 1 inside and 0 outside, and the mean is a sum over a slice, or over the
-    whole grid, with no weights (maths_step2.md M-WIN). ``None`` when it is not: data with
+    whole grid, with no weights (maths.md M-WIN). ``None`` when it is not: data with
     missing values."""
 
     @property
     def kind(self) -> WindowKind:
-        """The kind of the window (maths_step2.md M-WIN; transfer document, Part III, §19.12, point
-        1): ``"full"``, every pixel of the level; ``"slice"``, a rectangle; ``"weights"``, a 0/1
+        """The kind of the window (maths.md M-WIN; transfer document, Part III, §19.12, point 1):
+        ``"full"``, every pixel of the level; ``"slice"``, a rectangle; ``"weights"``, a 0/1
         map."""
         if self.box is None:
             return "weights"

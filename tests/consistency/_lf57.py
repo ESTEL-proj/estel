@@ -1,6 +1,6 @@
 """The study of LF57, "A less conservative border crop" (docs/register/LF57.md, *Study*): which
-crop rule the means of non-periodic data use (maths.md M-BORDER, M-MEAN, OP-13, OP-61, OP-3;
-maths_step2.md M-WIN; reference, §10.7.11, rules 4 and 5). A report, not a change: ``src/estel``
+crop rule the means of non-periodic data use (maths.md M-BORDER, M-MEAN, OP-13, OP-61, OP-3,
+M-WIN; reference, §10.7.11, rules 4 and 5). A report, not a change: ``src/estel``
 is not modified, and nothing here is collected as a test. Run from the repository root::
 
     .venv/bin/python -m tests.consistency._lf57 [--factor F [--new]] [--sizes 64 128] [--out FILE]

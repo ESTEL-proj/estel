@@ -17,9 +17,11 @@ data as its scale: atol = 0.1 x rtol x sqrt(max(var)), with the variance before 
 (transfer document, Part II, §14.3).
 
 The families whose values LF57 changed on purpose (maths.md M-CROP), S3 and S4 of the
-non-periodic configurations, their reductions and the vectors that hold them, are no longer
-compared (``tests/parity/_compare.py``, ``REMOVED``); every other family and reference of every
-configuration, the reductions of S1 and S2, and the checks of the fixtures stay.
+non-periodic configurations, their reductions and the vectors that hold them, and those LF33
+changed (maths.md M-COV), var and its reference wherever the data mean is not zero, S1, S2 and
+the s2 reference on open or masked data, are no longer compared (``tests/parity/_compare.py``,
+``REMOVED``); every other family and reference of every configuration, their reductions, the
+vectors where they still match, and the checks of the fixtures stay.
 
 Slow: the configuration ``statistics_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
 tier only (``MARKS``).
@@ -38,7 +40,7 @@ from numpy.typing import NDArray
 from estel import Data1D, Data2D, STOperator, STStatistics, _config
 from estel.backend._protocol import DType
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, compares, kept, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
 
 CASES: dict[str, type[Data2D] | type[Data1D]] = {"statistics_2d": Data2D, "statistics_1d": Data1D}
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
@@ -83,16 +85,15 @@ def _without_a_diagonal(case: str, name: str) -> bool:
     return matrix is not None and not np.diag(np.array(matrix, dtype=bool)).all()
 
 
-def _configs(without_a_diagonal: bool | None = None, *, whole: bool = False) -> list[Any]:
+def _configs(without_a_diagonal: bool | None = None, *, vectors: bool = False) -> list[Any]:
     """Every configuration; with ``without_a_diagonal``, only those whose ``cross_matrix`` leaves
-    a channel without its diagonal entry (True), or the others; with ``whole``, only those whose
-    every family is still compared with STL (``kept``), for a test of quantities that mix the
-    families."""
+    a channel without its diagonal entry (True), or the others; with ``vectors``, only those
+    whose flat vectors, which mix the families, are still compared with STL (``compares``)."""
     return [
         pytest.param(case, name, marks=MARKS.get((case, name), ()))
         for case in sorted(CASES)
         for name in _parameters(case)["configs"]
-        if (not whole or kept(case, name))
+        if (not vectors or compares(case, name, "vector"))
         and (without_a_diagonal is None or _without_a_diagonal(case, name) == without_a_diagonal)
     ]
 
@@ -176,8 +177,11 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
     reference = run.stored._reference
     assert reference is not None
     var_ref = run.expected(name, "var_ref")
-    assert_parity(np.asarray(reference.var), var_ref, dtype)
-    assert_parity(np.asarray(reference.s2_sqrt), run.expected(name, "s2_ref"), dtype)
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
+    if compares(case, name, "var"):
+        assert_parity(np.asarray(reference.var), var_ref, dtype)
+    if compares(case, name, "S2"):
+        assert_parity(np.asarray(reference.s2_sqrt), run.expected(name, "s2_ref"), dtype)
     for kind, stats in (("store", run.stored), ("load", run.loaded)):
         # The variance before normalisation, for the scale of mean (transfer document, Part II,
         # §14.3).
@@ -199,7 +203,7 @@ def test_reduced_statistics_equal_stl(case: str, name: str, dtype: DType) -> Non
             assert_parity(np.asarray(run.reduced[key].full_grid(family)), expected, dtype)
 
 
-@pytest.mark.parametrize(("case", "name"), _configs(whole=True))
+@pytest.mark.parametrize(("case", "name"), _configs(vectors=True))
 def test_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
     """``to_vector`` is STL's ``to_flatten(flatten_complex=True)``, OP-37 included; the
     coefficients it leaves out (structural, OP-3, OP-30, missing scales of ``scale_cosine``) are

@@ -1178,8 +1178,8 @@ def spec_maps_tensor_prod(
     """The maps whose moments the statistics take, and their masks, on a tensor product:
     ``"first"[j]``, W_j x at level j for every j of J_all, ``(Nb, Nc, *L', *spatial)``, with
     ``"mask1"[j]``; ``"second"[j2, j3]`` for the pairs of S3, ``(Nb, Nc, *L(l2), *L(l3),
-    *spatial)``, with ``"mask2"[j2, j3]``. Implements the maps A₁ … A_P of M-COV of
-    ``docs/maths_step2.md``, with M-W1-TENSORPROD, M-LP, M-S-TENSORPROD and M-MASK-TENSORPROD.
+    *spatial)``, with ``"mask2"[j2, j3]``. Implements the maps A₁ … A_P of M-COV, with
+    M-W1-TENSORPROD, M-LP, M-S-TENSORPROD and M-MASK-TENSORPROD.
 
     Without a mask, the field brought to the level of j in every block, then the block wavelets in
     block order; with one, the order of M-MASK-TENSORPROD, data and masks together. No map is
@@ -1227,7 +1227,7 @@ def spec_proved_zero_tensor_prod(
 ) -> bool:
     """Whether the plan proves the mean of a map zero on a tensor product, from the last filter
     of each block (``wavelet[a]``: a wavelet, or the low-pass filter), the periodicity of the
-    blocks and the mask. Implements M-COV of ``docs/maths_step2.md`` ("What the plan centres").
+    blocks and the mask. Implements M-COV ("What the plan centres").
 
     A map with a wavelet in some block: proved when one block whose last filter is a wavelet is
     periodic and there is no mask, whatever the windows of the other blocks (OP-42). The map with
@@ -1252,8 +1252,8 @@ def spec_windows_centred_tensor_prod(
 ) -> dict[str, Any]:
     """The window of every map and of every mean of the centred statistics on a tensor product,
     True on the samples it reads, and whether the covariances of each scale are corrected.
-    Implements M-COV of ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN
-    (one window per pair), with the widths of M-CROP per block (``spec_crop_width_tensor_prod``)
+    Implements M-COV ("What the plan centres", "The window") and M-WIN (one window per pair),
+    with the widths of M-CROP per block (``spec_crop_width_tensor_prod``)
     and the masks of ``maps`` (``spec_maps_tensor_prod``; M-MASK-TENSORPROD).
 
     - ``"centred"[j]``: whether the covariances of scale j are corrected, that is whether the
@@ -1318,9 +1318,8 @@ def spec_statistics_centred_tensor_prod(
     standardize: bool = True,
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of a tensor-product field ``x``, ``(Nb, Nc, *spatial)``,
-    with the mask m⁽⁰⁾ ``invalid``, in STL's full grids, centred as M-COV of
-    ``docs/maths_step2.md`` says. Implements M-COV, with M-WIN, M-CROP, M-LP, M-S-TENSORPROD
-    and M-CHAN.
+    with the mask m⁽⁰⁾ ``invalid``, in STL's full grids, centred as M-COV says. Implements
+    M-COV, with M-WIN, M-CROP, M-LP, M-S-TENSORPROD and M-CHAN.
 
     1. The data mean removed first over the spatial axes of every block together, whatever
        ``standardize`` says (``common.spec_centre_data``).

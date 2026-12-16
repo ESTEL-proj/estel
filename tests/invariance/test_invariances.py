@@ -197,18 +197,19 @@ def test_scaling(case: Case, a: float, norm: str) -> None:
     _assert_equal(scaled, expected, scale)
 
 
-@pytest.mark.parametrize(
-    "case",
-    _cases(Case(2, True, False, "functional", J=2), lambda c: not (c.ndim == 2 and c.masked)),
-)
+@pytest.mark.parametrize("case", _cases(Case(2, True, False, "functional", J=2)))
 def test_constant_shift(case: Case) -> None:
-    """x → x + constant: S1 to S4 are unchanged, since the wavelets have a zero mean; with
-    ``standardize`` every family is, since the mean is removed first. In 2D without a mask only
-    (OP-59)."""
+    """x → x + constant leaves every statistic but ``mean`` unchanged, borders and masks
+    included: the data mean is removed first (maths.md M-COV, "The data mean, first"; LF33), so
+    that the transform reads the same field; with ``standardize`` ``mean`` is unchanged too.
+    Before LF33 only S1 to S4, and not in 2D with a mask (OP-59)."""
     fields, mask = _fields(case), _mask(case)
     shifted = fields + 3.0
     _assert_equal(
-        _statistics(case, shifted, mask), _statistics(case, fields, mask), 1.0, SCATTERING
+        _statistics(case, shifted, mask),
+        _statistics(case, fields, mask),
+        1.0,
+        ("var", *SCATTERING),
     )
     # Standardised data have a unit standard deviation: the scale of their mean, zero in theory.
     _assert_equal(

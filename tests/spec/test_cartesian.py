@@ -35,8 +35,11 @@ of these fixtures, the 64 x 64 ones included.
 
 The families whose values LF57 changed on purpose, the oracle's crop of non-periodic means being
 M-CROP since then, are no longer compared with STL: S3, S4, their reductions and the vectors of
-the open configurations (``tests/parity/_compare.py``, ``REMOVED``); their other families,
-references and moments are.
+the open configurations (``tests/parity/_compare.py``, ``REMOVED``); nor are those LF33 changed,
+the oracle's default being the centred covariances of M-COV: var and its reference where the data
+mean is not zero, S2 to S4 on open or masked data, with the normalised S1 and the s2 reference,
+and the S1 means of masked 2D data that moved. Their other families, S1 means, references and
+moments are.
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
 oracle, a fixture or a tolerance to make a test pass; report the M- ID, the configuration and
@@ -53,7 +56,13 @@ import pytest
 from numpy.typing import NDArray
 
 from estel._spec import cartesian, common, spectra
-from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
+from tests.parity._compare import (
+    assert_parity,
+    compares,
+    load_fixture,
+    read_manifest,
+    without_removed_means,
+)
 
 pytestmark = pytest.mark.maths(
     "M-DATA-2D", "M-DATA-1D", "M-MOM", "M-STD", "M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN",
@@ -145,7 +154,12 @@ def test_scattering_equals_the_fixture(case: str, name: str) -> None:
     scale = float(np.sqrt(np.max(arrays[f"{name}_var"])))
     assert_parity(out["mean"], arrays[f"{name}_mean"], scale=scale)
     for family in (f for f in FAMILIES[1:] if compares(case, name, f)):
-        assert_parity(out[family], arrays[f"{name}_{family}"])
+        actual, expected = out[family], arrays[f"{name}_{family}"]
+        if family == "S1":
+            # The S1 means removed one by one (the keys ("S1", j) of REMOVED), on both sides.
+            actual = without_removed_means(actual, case, name)
+            expected = without_removed_means(expected, case, name)
+        assert_parity(actual, expected)
     assert ("mean_pre_std" in out) == standardize
     if standardize:
         for key in ("mean_pre_std", "std_pre_std"):
@@ -194,8 +208,11 @@ def test_statistics_equal_the_fixture(case: str, name: str) -> None:
         load = oracle(other, norm="ref", ref=reference)
 
     var_ref = arrays[f"{name}_var_ref"]
-    assert_parity(reference["var"], var_ref)
-    assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
+    if compares(case, name, "var"):
+        assert_parity(reference["var"], var_ref)
+    if compares(case, name, "S2"):
+        assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
     for kind, out in (("store", store), ("load", load)):
         scale = float(np.sqrt(np.max(arrays[f"{name}_{kind}_var"] * var_ref)))
         assert_parity(out["mean"], arrays[f"{name}_{kind}_mean"], scale=scale)
@@ -247,8 +264,10 @@ def test_default_statistics_equal_the_fixture(name: str) -> None:
             assert_parity(out[family], arrays[f"{name}_{kind}_{family}"])
         for key in ("mean_pre_std", "std_pre_std"):
             assert_parity(out[key], arrays[f"{name}_{kind}_{key}"])
-    assert_parity(reference["var"], arrays[f"{name}_var_ref"])
-    assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
+    if compares(DEFAULT, name, "var"):
+        assert_parity(reference["var"], arrays[f"{name}_var_ref"])
+    if compares(DEFAULT, name, "S2"):
+        assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
     assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     reduced = _reductions(store, None, None, None)

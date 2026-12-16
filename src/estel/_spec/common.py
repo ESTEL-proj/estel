@@ -102,8 +102,8 @@ def spec_window_mean(a: Array, window: NDArray[np.bool_]) -> Array:
 def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correct: bool) -> Array:
     """The covariance of ``a`` and ``b`` over a window: ``C = G - m_a conj(m_b)``, with
     ``G = ⟨a conj(b)⟩_w``, ``m_a = ⟨a⟩_w`` and ``m_b = ⟨b⟩_w``, or ``G`` alone where the plan
-    proves a zero mean (``correct=False``). Implements M-COV of ``docs/maths_step2.md`` (the
-    formulas, "What the plan centres"), with M-MEAN.
+    proves a zero mean (``correct=False``). Implements M-COV (the formulas, "What the plan
+    centres"), with M-MEAN.
 
     ``a`` and ``b`` broadcast against each other; the means run over the last ``window.ndim``
     axes, the second moment and both means over the same window ("The window"). An empty window
@@ -120,7 +120,7 @@ def spec_centre_data(
     x: Array, ndim: int, invalid: Mask = None, standardize: bool = True
 ) -> tuple[Array, Statistics]:
     """The field with the mean of each map removed first, and its ``mean`` and ``var``.
-    Implements M-COV of ``docs/maths_step2.md`` ("The data mean, first"), with M-MEAN and M-STD.
+    Implements M-COV ("The data mean, first"), with M-MEAN and M-STD.
 
     ``μ = ⟨x⟩`` over the valid pixels is removed whatever ``standardize`` says. Without
     ``standardize``, μ is kept as ``mean``. With ``standardize``, the centred field is also

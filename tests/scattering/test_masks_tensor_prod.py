@@ -284,6 +284,12 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
 
 _MASK_1D = np.arange(64) == 20
 
+_UNTIL_LF33_TENSOR_PROD = ("S2", "S3", "S4")
+"""The families of masked data that differ from their Cartesian geometry (OP-82): since LF33 the
+covariances of 1D and 2D data are centred (M-COV), those of a tensor product not until LF33's
+pull request for tensor products, which compares them again. ``mean``, ``var`` and the raw S1
+still agree."""
+
 
 @pytest.mark.parametrize(
     ("cls", "shape", "L", "mask", "pbc"),
@@ -303,7 +309,9 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
 ) -> None:
     """A tensor product of one block, ``lowpass=None``, with a mask gives the statistics of
     ``Data2D`` or ``Data1D`` with the same mask, to rounding, family by family (maths.md OP-82;
-    M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"), on open and periodic data."""
+    M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"), on open and periodic data;
+    the families of ``_UNTIL_LF33_TENSOR_PROD`` differ, and the test asserts it, family by
+    family, until LF33's pull request for tensor products."""
     field = np.where(mask, np.nan, _field(shape))
     plain = cls(field, mask=mask, pbc=pbc)
     product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
@@ -317,7 +325,11 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
         got = _numpy(stats.full_grid(family))
         assert np.array_equal(np.isnan(got), np.isnan(want)), family
         # [rounding.float64] of tests/tolerances.toml.
-        _close(got[~np.isnan(want)], want[~np.isnan(want)], family)
+        if family in _UNTIL_LF33_TENSOR_PROD:
+            with pytest.raises(AssertionError):
+                _close(got[~np.isnan(want)], want[~np.isnan(want)], family)
+        else:
+            _close(got[~np.isnan(want)], want[~np.isnan(want)], family)
 
 
 # ---------------------------------------------------------------------- errors and files

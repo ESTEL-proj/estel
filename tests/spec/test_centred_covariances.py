@@ -1,4 +1,4 @@
-"""The oracle of centred covariances, M-COV (``docs/maths_step2.md`` §6.2; register card LF33),
+"""The oracle of centred covariances, M-COV (``docs/maths.md`` §1.14; register card LF33),
 with one window per pair (M-WIN), in every geometry of ``estel._spec``, and its independent check.
 
 The independent check is the one the card names in "Done when", and M-COV in "Checked by":

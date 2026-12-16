@@ -11,8 +11,10 @@ spectrum (``build_plan_single_domain(..., compute_PS=True)``, the private path u
 them back through ``STStatistics``: the positions, the normalisation, its references and the flat
 vectors are compared with the fixture, in float64, with the tolerances of transfer document, Part
 II, §14.3. In the open configurations, S3, S4 and the vectors, whose values LF57 changed on
-purpose (maths.md M-CROP), are no longer compared with STL (``tests/parity/_compare.py``,
-``REMOVED``); the other families, PS and the references are.
+purpose (maths.md M-CROP), and the families LF33 changed (maths.md M-COV: var and its reference
+everywhere, S1, S2 and the s2 reference open or masked, S3 and S4 masked, the vectors where one of
+them moves), are no longer compared with STL (``tests/parity/_compare.py``, ``REMOVED``); the
+other families, PS and the other references are.
 """
 
 from __future__ import annotations
@@ -176,8 +178,11 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
             assert_parity(_numpy(stats.full_grid(family)), arrays[f"{name}_{run}_{family}"])
     reference = runs["store"]._reference
     assert reference is not None
-    assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"])
-    assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"])
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
+    if compares(CASE, name, "var"):
+        assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"])
+    if compares(CASE, name, "S2"):
+        assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"])
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"])
     store = runs["store"]
     if compares(CASE, name, "vector"):

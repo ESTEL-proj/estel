@@ -37,7 +37,7 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   STL's windows are reproduced exactly. Weights are stored once per distinct level, border and mask:
   the means that have the same three share one array.
 
-* **Windows have a kind** (``MeanWeights.kind``; maths_step2.md M-WIN; transfer document, Part III,
+* **Windows have a kind** (``MeanWeights.kind``; maths.md M-WIN; transfer document, Part III,
   §19.12, point 1; task T2.13): ``full``, every pixel of the level (periodic data without missing
   values); ``slice``, a rectangle (non-periodic data without missing values); ``weights``, a
   0/1 map (data with missing values). For the means of the field and of the first layer, the
@@ -45,7 +45,12 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   sum over a slice. In the second layer a full window sets nothing to zero, and the other two
   multiply each map by its 0/1 window: summing the nested rectangles of a level on slices,
   one product per shell between two of them, was measured slower with the gradient than this
-  product (issue #91), and the common window of M-WIN would change values.
+  product (issue #91). The windows of the pairs are those of M-WIN (one window per pair).
+
+* **The centring** (``centring``, a :class:`CentringSingleDomain`; M-COV, M-WIN; LF33): whether
+  the plan proves the means of the maps zero, and otherwise the windows over which it takes
+  them, the windows of the pairs: no mean on a periodic domain without mask, rectangles on
+  non-periodic data without mask, the 0/1 windows of the level with a mask.
 
 Each mean of the loop is a (co)variance of operands described by their convolution history,
 the scales of the convolutions applied, which in ESTEL is plan data rather than data state
@@ -100,7 +105,7 @@ import warnings
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -128,9 +133,11 @@ from ..statistics._normalization import (
     spectrum_reference_of,
 )
 from ..wavelets._operator import (
+    Box,
     History,
     MeanWeights,
     WaveletOperatorSingleDomain,
+    WaveletPlanCartesian,
     WaveletPlanSingleDomain,
     build_wavelet_plan_with_tables_single_domain,
 )
@@ -214,6 +221,65 @@ class SecondLayerWindowsSingleDomain:
     band_window: int | None
     """The position in :attr:`windows` of the window of the band map W_{j3} x, the other
     operand of S3; ``None`` when :attr:`windows` is empty or j3 has no S3."""
+
+
+CentringRegime = Literal["proved", "slices", "weights"]
+"""How the plan takes the means of the centring (maths.md M-COV, "Cost"; M-WIN)."""
+
+
+@dataclass(frozen=True, eq=False)
+class SecondLayerMeansSingleDomain:
+    """The windows over which the loop takes the means of the second-layer maps and of the band
+    map of one scale j3, for the correction of M-COV (``C_ik = G_ik - m_{i|k} conj(m_{k|i})``,
+    each mean over the window of its pair; M-WIN).
+
+    A map's window depends on its history only (M-WIN, "Few windows per level"): the level has
+    the window of the band map and one per arm scale j2, which are those of
+    :class:`SecondLayerWindowsSingleDomain`. The window of a pair is the intersection of its two
+    maps' windows; a map is already zero outside its own window, so its mean over the pair's
+    window is its sum over its partner's window, divided by :attr:`counts`."""
+
+    boxes: tuple[Box, ...]
+    """With the regime ``"slices"``: the distinct windows of the maps, rectangles, at most one
+    per width, each as its bounds per spatial axis; the sums are sums over slices, without
+    weights (maths.md M-COV, rule 5). Empty with ``"weights"``, whose windows are the 0/1 maps
+    of :attr:`SecondLayerWindowsSingleDomain.windows`."""
+    arm_windows: tuple[int, ...]
+    """For each arm of :attr:`SecondLayerWindowsSingleDomain.arms`, the position of its window
+    among the windows of the means (:attr:`boxes`, or the 0/1 maps)."""
+    band_window: int | None
+    """The position of the window of the band map, ``None`` when j3 has no S3."""
+    counts: NDArray[np.float64]
+    """``(D, D)``, read-only: the number of pixels of the intersection of the windows ``a`` and
+    ``b``, the denominator of the mean over a pair's window."""
+
+
+@dataclass(frozen=True, eq=False)
+class CentringSingleDomain:
+    """How the plan centres the statistics of 1D and 2D data (maths.md M-COV, M-WIN; reference,
+    §10.7.11, rules 1, 2, 4, 5 and 7; LF33).
+
+    The data mean is removed first, always (rule 7). S1 takes no correction. S2, S3 and S4 are
+    the covariances ``G - m conj(m')`` of their maps, each mean over the window of its pair,
+    unless the plan proves the means zero (rule 2): every map of S2, S3 and S4 ends with a
+    wavelet, whose mean is zero when its window is the whole level of a periodic domain without
+    mask.
+    """
+
+    regime: CentringRegime
+    """``"proved"``: a periodic domain without mask; every window is the whole level and every
+    mean is proved zero: no mean is taken and nothing is corrected, the values and the cost of
+    1.0.0. ``"slices"``: non-periodic data without mask; the windows are rectangles, one per
+    width. ``"weights"``: data with missing values; the windows are 0/1 maps, and the means of
+    a level are one product of its zeroed maps with its windows."""
+    second_layer: Mapping[int, SecondLayerMeansSingleDomain]
+    """Per scale j3 of the plan's ``second_layer``, its windows for the means; empty with
+    ``"proved"``."""
+
+    @property
+    def corrects(self) -> bool:
+        """Whether S2, S3 and S4 take the correction: not where every mean is proved zero."""
+        return self.regime != "proved"
 
 
 class _SharedFields:
@@ -426,7 +492,11 @@ class _PlanFieldsSingleDomain:
     """The power spectrum of the statistics (maths.md §1.9), or ``None`` when they do not hold
     it (``compute_PS=False``, or data that are not 2D). The loop computes it with the estimators
     of ``spectra._estimators`` on the field after the standardisation, and
-    writes it after the values of the loop, the last floats of the buffer (task T4.1)."""
+    writes it after the values of the loop, the last floats of the buffer (task T4.1). It reads
+    the field as in 1.0.0: not centred when ``standardize=False`` (maths.md M-COV)."""
+    centring: CentringSingleDomain | None = None
+    """How the plan centres (M-COV, M-WIN; LF33) on 1D and 2D data; ``None`` on HEALPix data,
+    which keep the moments of 1.0.0 until LF33's pull request for them."""
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -691,6 +761,11 @@ def build_plan_with_tables_single_domain(
     )
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
+    second_layer = {
+        j3: maps
+        for j3 in scales
+        if (maps := _second_layer_windows_single_domain(j3, weights, s3, s4)) is not None
+    }
 
     plan = STPlanSingleDomain(
         n_channels=data.n_channels,
@@ -707,13 +782,7 @@ def build_plan_with_tables_single_domain(
         ),
         s3=MappingProxyType(s3),
         s4=MappingProxyType(s4),
-        second_layer=MappingProxyType(
-            {
-                j3: maps
-                for j3 in scales
-                if (maps := _second_layer_windows_single_domain(j3, weights, s3, s4)) is not None
-            }
-        ),
+        second_layer=MappingProxyType(second_layer),
         empty_scales=tuple(j for j in scales if ("S1", j) not in weights),
         empty_s3_pairs=tuple(p for p in s3_pairs if ("S3", *p) not in weights),
         empty_s4_triples=tuple(t for t in s4_triples if ("S4", *t) not in weights),
@@ -726,6 +795,7 @@ def build_plan_with_tables_single_domain(
             spectrum,
         ),
         spectrum=spectrum,
+        centring=_centring_single_domain(wavelets, weights, s3, second_layer),
     )
     return plan, tables
 
@@ -1118,6 +1188,79 @@ def _second_layer_windows_single_domain(
         arm_windows=tuple(position[id(w.weights)] for w in of_arms),
         band_window=None if of_band is None else position[id(of_band.weights)],
     )
+
+
+def _centring_single_domain(
+    wavelets: WaveletPlanSingleDomain,
+    weights: Mapping[Any, MeanWeights],
+    s3: Mapping[tuple[int, int], MeanWeights],
+    second_layer: Mapping[int, SecondLayerWindowsSingleDomain],
+) -> CentringSingleDomain | None:
+    """The :class:`CentringSingleDomain` of a plan (maths.md M-COV, "Cost", "What the plan
+    centres"; M-WIN), from its wavelet plan and the weights of its means; ``None`` on HEALPix
+    data (LF33's pull request for them).
+
+    On a periodic domain without mask every mean is proved zero: no window is kept. Otherwise,
+    per scale j3, the windows of the maps of its level, the window of each arm (that of S4 at
+    (j2, j2, j3), a mean of that map alone) and of the band map (that of S1 at j3), with the
+    number of pixels of each intersection: rectangles without mask, at most one per width, and
+    the 0/1 maps of ``second_layer`` with a mask."""
+    if not isinstance(wavelets, WaveletPlanCartesian):
+        return None
+    if wavelets.mask is None and wavelets.pbc:
+        return CentringSingleDomain(regime="proved", second_layer=MappingProxyType({}))
+    regime: CentringRegime = "slices" if wavelets.mask is None else "weights"
+    means = {
+        j3: _second_layer_means_single_domain(j3, maps, regime, weights, s3)
+        for j3, maps in second_layer.items()
+    }
+    return CentringSingleDomain(regime=regime, second_layer=MappingProxyType(means))
+
+
+def _second_layer_means_single_domain(
+    j3: int,
+    maps: SecondLayerWindowsSingleDomain,
+    regime: CentringRegime,
+    weights: Mapping[Any, MeanWeights],
+    s3: Mapping[tuple[int, int], MeanWeights],
+) -> SecondLayerMeansSingleDomain:
+    """The :class:`SecondLayerMeansSingleDomain` of the scale ``j3``: the windows of the arms
+    (those of S4 at (j2, j2, j3)) and of the band map (that of S1 at j3), as rectangles when there
+    are no 0/1 maps (without mask, or a mask with no missing pixel, whose windows are the whole
+    level), and the number of pixels of each intersection."""
+    own = [weights[("S4", j2, j2, j3)] for j2 in maps.arms]
+    band = weights[("S1", j3)] if any((j2, j3) in s3 for j2 in maps.arms) else None
+    if regime == "weights" and maps.windows:
+        counts = np.array(
+            [[float((a * b).sum()) for b in maps.windows] for a in maps.windows],
+            dtype=np.float64,
+        )
+        counts.flags.writeable = False
+        return SecondLayerMeansSingleDomain(
+            boxes=(), arm_windows=maps.arm_windows, band_window=maps.band_window, counts=counts
+        )
+    used = [*own, *([] if band is None else [band])]
+    if any(w.box is None for w in used):
+        raise RuntimeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            "A window of data without missing values is not a rectangle."
+        )
+    boxes = tuple(dict.fromkeys(cast(Box, w.box) for w in used))
+    position = {box: i for i, box in enumerate(boxes)}
+    counts = np.array([[_box_overlap(a, b) for b in boxes] for a in boxes], dtype=np.float64)
+    counts.flags.writeable = False
+    return SecondLayerMeansSingleDomain(
+        boxes=boxes,
+        arm_windows=tuple(position[cast(Box, w.box)] for w in own),
+        band_window=None if band is None else position[cast(Box, band.box)],
+        counts=counts,
+    )
+
+
+def _box_overlap(a: Box, b: Box) -> float:
+    """The number of pixels of the intersection of two rectangles, given by their bounds."""
+    sizes = [max(0, min(sa, sb) - max(ta, tb)) for (ta, sa), (tb, sb) in zip(a, b, strict=True)]
+    return float(np.prod(sizes))
 
 
 def _cross_matrix(matrix: Any, n_channels: int) -> NDArray[np.bool_]:

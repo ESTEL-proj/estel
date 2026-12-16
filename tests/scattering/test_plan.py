@@ -282,7 +282,7 @@ def test_second_layer_has_no_window_on_periodic_data_without_missing_values() ->
 @pytest.mark.maths("M-MEAN", "M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_windows_have_a_kind(ndim: int) -> None:
-    """maths_step2.md M-WIN: a window is full on periodic data without missing values, a
+    """maths.md M-WIN: a window is full on periodic data without missing values, a
     slice, the rectangle inside the border, on non-periodic data without missing values, and
     weights where pixels are missing; the rectangle is the one its weights fill. A map keeps
     no missing pixel at a coarse level where the downsampling validated them all (M-DOWN-MASK):

@@ -70,7 +70,7 @@ def divide(x: Any, y: Any, eps: float = 1e-8, pow: float = 1.0) -> Any:
 
 def crop(x: Any, window: Any) -> Any:
     """``x`` on the pixels of a window that is a rectangle: ``window`` is a tuple of slices,
-    one per trailing (spatial) axis of ``x``. A view, no weights (maths_step2.md M-WIN)."""
+    one per trailing (spatial) axis of ``x``. A view, no weights (maths.md M-WIN)."""
     return x[(Ellipsis, *window)]
 
 
@@ -79,7 +79,7 @@ def sum_valid(x: Any, weights: Any, axes: Sequence[int]) -> Any:
     numerator of a mean of M-NOT, ``sum(w · x) / sum(w)``, before the division by its
     denominator.
 
-    ``weights`` is the window, in one of its three kinds (maths_step2.md M-WIN; transfer document,
+    ``weights`` is the window, in one of its three kinds (maths.md M-WIN; transfer document,
     Part III, §19.12, point 1): ``None``, every pixel, a plain sum; a tuple of slices, one per
     spatial axis, a sum over that slice; or the 0/1 array of the plan, ``sum(weights · x)``, for
     data with missing values. The three give the same value up to the order of the sum.
@@ -115,10 +115,11 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     those of ``b``, as a matrix product: ``G[..., p, q] = Σ_n a[..., p, n] · conj(b[..., q, n])``,
     that is ``a b^H`` (maths_step2.md M-GRAM). Without ``b``, the Gram matrix ``a a^H``.
 
-    ``a`` is ``(..., P, n)`` and ``b`` ``(..., Q, n)``, complex, with their pixels flattened on
-    the last axis; the result is ``(..., P, Q)``, in the dtype of ``a``. The maps are already
-    zero outside their windows: no weight enters the product, and the sum of a pair runs over
-    the intersection of its two windows.
+    ``a`` is ``(..., P, n)`` and ``b`` ``(..., Q, n)``, both complex or both real (the maps'
+    real and imaginary parts with 0/1 windows: M-COV), with their pixels flattened on the last
+    axis; the result is ``(..., P, Q)``, in the dtype of ``a``. The maps are already zero outside
+    their windows: no weight enters the product, and the sum of a pair runs over the intersection
+    of its two windows.
 
     **Single precision.** One product over all the pixels would accumulate in the precision of
     the data. In single precision the pixels are cut in blocks of :data:`GRAM_BLOCK`, each block
@@ -130,11 +131,14 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     backend = _registry.backend_object_of(a)
     xp = backend.xp
     other = a if b is None else b
+    is_complex = _is_complex(xp, a)
 
     def product(x: Any, y: Any) -> Any:
-        return backend.matmul(x, xp.conj(xp.matrix_transpose(y)))
+        transposed = xp.matrix_transpose(y)
+        return backend.matmul(x, xp.conj(transposed) if is_complex else transposed)
 
-    wide = xp.result_type(xp.complex128)  # complex64 on JAX in its 32-bit mode
+    # Double precision; single precision on JAX in its 32-bit mode.
+    wide = xp.result_type(xp.complex128 if is_complex else xp.float64)
     n = int(a.shape[-1])
     if a.dtype == wide or n <= GRAM_BLOCK:
         return product(a, other)

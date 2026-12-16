@@ -130,7 +130,9 @@ class _NormReference:
 
     Internal (issue #17): the operator stores it at each call of ``apply`` with ``norm="self"``,
     and ``norm="ref"`` reads it from the operator or from the statistics passed to ``apply``.
-    From step 2 it also holds the first moments of the centred covariances (reference, §10.7.11).
+    It holds no first moment: ``norm`` is unchanged by the centred covariances, which are
+    centred on their own means, never on those of a reference (reference, §10.7.11, rule 6;
+    maths.md M-COV).
     """
 
     var: Any
