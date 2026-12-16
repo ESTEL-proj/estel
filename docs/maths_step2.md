@@ -68,29 +68,50 @@ hold every S4 and every S3 of that band and orientation: S4\[j₁, ℓ₁, j₂,
 
 ## 6.4 Low-pass filter in every family — M-LP2
 
-*Decided in principle (LF6; reference, §10.7.1, §10.7.10, §10.7.11); the combinations and the half-pixel shift decided on 23 November 2026 (LF6). One choice below is open.*
+*Decided (LF6; reference, §10.7.1, §10.7.10, §10.7.11): the combinations, the half-pixel shift and the plan on 23 November 2026; the low-pass filter in every geometry, its masks and its reductions on 14 December 2026. The crop of the low-pass filter on non-periodic data is set by LF60. A dedicated kernel φ stays open.*
 
-- **Index.** In every geometry, the low-pass filter is the scale j = J, after the wavelets j = 0 … J−1, with one orientation.
-- **Realisation.** The smoothing kernel applied at level J−1, **without the final downsampling** (decided, 13 November 2026). For a map y at level J−1:
-
-```latex
-\Phi\, y = s \star y
-```
-
-  with the padding of M-DOWN, and no stride. The effective filter is that of STL's cascade; the statistics are means over four times more pixels in 2D, and no size constraint is added (OP-34).
-- **Statistics.** With the mean of the data removed first (reference, §10.7.11, rule 7):
+- **Index.** In every geometry, the low-pass filter is the scale j = J, after the wavelets j = 0 … J−1, with one orientation, stored at index 0; the other orientation entries of that scale are NaN. 2D, 1D and HEALPix data always have it, with no argument to remove it; in a tensor product, each block a has the scale j\_a = J\_a with `lowpass="ST"`, as in M-LP.
+- **Realisation.** The smoothing kernel s applied at level J−1, **without the final downsampling** (decided, 13 November 2026). For a map y at level J−1, with ỹ the map padded as M-DOWN pads it (2 samples before and 3 after on each axis, circular or replicate):
 
 ```latex
-S_1[J] = \langle \lvert \Phi\, x^{(J-1)} \rvert \rangle, \qquad S_2[J] = \mathrm{Cov}(\Phi x^{(J-1)}, \Phi x^{(J-1)})
-```
-```latex
-S_3[j_1,\ell_1; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ \Phi\, x^{(J-1)}\big), \qquad
-S_4[j_1,\ell_1,j_2,\ell_2; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ \Phi\, D\, U_{j_2,\ell_2} x\big)
+\Phi\, y\,[n] = \sum_{m} s[m]\ \tilde y[n + m]
 ```
 
-  All are centred: their last filter is a low-pass filter (M-COV, `docs/maths.md` §1.14). The first moment of Φ D U\_{j₁,ℓ₁} x is S1\[j₁, ℓ₁\] up to window effects.
-- **Which combinations** (decided, 23 November 2026; LF6). All combinations: the low-pass filter may replace any wavelet of S3 and S4, as the last filter, as above, or as a first filter, with arms U\_J = |Φ x|, in each block independently, the mixed scales of tensor products included. Counted with the formulas of M-IDX-TENSORPROD: plain 2D with J = 4 and L = 4 gains 196 coefficients, 1,474 → 1,670; the 2D+1D and 2D+1D+1D cases of the STOC deliverable (§5) gain 38.2 % and 111.8 %. The formulas of the low-pass filter as a first filter are written by LF6's task 1. The fully low-passed field alone in tensor products is LF66.
+  that is M-DOWN without the stride: Φ y has the size of level J−1. s is M-SMOOTH-2D in 2D and M-SMOOTH-1D in 1D; complex maps are smoothed part by part. The effective filter of the scale J is that of STL's cascade, sampled at every pixel of level J−1: its means run over four times more pixels than at level J in 2D, twice more in 1D. No size constraint is added: the data keep that of M-DATA-2D and M-DATA-1D (N divisible by 2^(J−1)).
+- **HEALPix.** Φ is the smoothing of M-DOWN-HEALPIX without its decimation: for each pixel n₀ of level J−1, the mean of the pixels of level J−1 within ρ of n₀, with the Gaussian weights of M-DOWN-HEALPIX, ρ = 3 pixel sizes of level J−1 and σ = ρ / 2, renormalised over the available pixels on a partial sky (OP-50). Φ y has the pixels of level J−1.
+- **Tensor products.** Along block a, Φ⁽ᵃ⁾ is the smoothing of that block at level J\_a − 1, with no further downsampling: the level of block a at its low-pass scale is J\_a − 1, where 1.0.0 has J\_a. So a block's sizes need only be divisible by 2^(J\_a − 1), as its wavelets already require, and every block has its low-pass filter: OP-34 is removed. A scale that mixes it with wavelets of other blocks smooths along block a the complex result of the earlier blocks, in block order, as M-W1-TENSORPROD and M-LP do.
+- **With a mask.** Φ is one step of M-DOWN-MASK without the stride: the invalid samples of y are set to 0, and Φ of the result is multiplied by 1/(1 − f), with f = Φ m the share of invalid input at each output sample, m the invalid 0/1 mask of y; an output sample is invalid where f > τ (τ = 0.33 in 2D and on HEALPix, 0.5 in 1D; OP-12). The mask of y is that of its layer: m⁽ᴶ⁻¹⁾ for the field; for an arm D U\_{j₁}, the layer-1 mask of scale j₁ brought to level J−1 and thresholded, as M-MASK does for layer 2.
+- **Maps.** With the mean of the data removed first (M-COV, `docs/maths.md` §1.14, "The data mean, first"):
+  - the low-pass map X = Φ x⁽ᴶ⁻¹⁾, at level J−1;
+  - its first-layer map U\_J = |X − ⟨X⟩|, centred over the window of S1\[J\] (M-COV, "What the plan centres"), unless the plan proves ⟨X⟩ = 0;
+  - the arms of the low-pass band: Φ D\_{j₁→J−1} U\_{j₁,ℓ₁} x for j₁ < J (D the identity when j₁ = J−1), and Φ U\_J for j₁ = J, the low-pass filter as a first filter. The arms of a wavelet band j < J are those of 1.0.0: since j₁ ≤ j, no low-pass filter enters them.
+- **Statistics,** all centred, their last filter being a low-pass filter (M-COV):
+
+```latex
+S_1[J] = \langle U_J \rangle, \qquad S_2[J] = \mathrm{Cov}(X, X)
+```
+```latex
+S_3[j_1,\ell_1; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ X\big)\ (j_1 < J), \qquad S_3[J; J] = \mathrm{Cov}\big(\Phi\, U_J,\ X\big)
+```
+```latex
+S_4[j_1,\ell_1,j_2,\ell_2; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ \Phi\, D\, U_{j_2,\ell_2} x\big)\ (j_1 \le j_2 < J), \quad S_4[j_1,\ell_1,J; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ \Phi\, U_J\big), \quad S_4[J,J;J] = \mathrm{Cov}\big(\Phi\, U_J,\ \Phi\, U_J\big)
+```
+
+  Cross-channel terms as M-S1 to M-S4 and M-CHAN. Since j₁ ≤ j₂ ≤ j₃, the low-pass filter as a first filter (the arm Φ U\_J) occurs only with a low-pass filter after it. In a tensor product these hold block by block: the filter of scale j in block a is ψ⁽ᵃ⁾ at a wavelet scale and Φ⁽ᵃ⁾ at j\_a = J\_a, and M-S-TENSORPROD applies with D\_{j₂→j₃} bringing block a to the level of j₃,ₐ in that block (J\_a − 1 at its low-pass scale). A map whose last filter is a low-pass filter in some blocks and a wavelet in another is a wavelet map (M-COV): its S1 is not centred.
+- **Which combinations** (decided, 23 November 2026; LF6). All combinations: the low-pass filter may replace any wavelet of S3 and S4, as the last filter or as a first filter, in each block independently, the mixed scales of tensor products included (OP-43 removed). In 2D, 1D and HEALPix: S1 and S2 at every j ≤ J; S3 at j₂ ≤ j₃ ≤ J; S4 at j₁ ≤ j₂ ≤ j₃ ≤ J; every filter at J with its one orientation. In a tensor product: M-IDX-TENSORPROD with j₃ ∈ 𝒥 in place of 𝒥\_w. Per channel pair, with L orientations, a single domain has
+
+```latex
+n_{S_1} = n_{S_2} = JL + 1, \quad n_{S_3} = L^2 \tfrac{J(J+1)}{2} + JL + 1, \quad n_{S_4} = L^3 \tfrac{J(J+1)(J+2)}{6} + L^2 \tfrac{J(J+1)}{2} + JL + 1
+```
+
+  and a tensor product the product over its blocks of these numbers, each with its J\_a and L\_a. Plain 2D with J = 4 and L = 4: 17, 17, 177 and 1,457, with `mean` and `var` 1,670 (1,474 in 1.0.0); the 2D+1D and 2D+1D+1D cases of the STOC deliverable (§5) gain 38.2 % and 111.8 %. The fully low-passed field alone in tensor products is LF66.
+- **Storage.** The full-grid tensors gain the scale J on each scale axis: S1 and S2 `(Nb, Nc, Nc, J+1, L)`, S3 `(…, J+1, J+1, L, L)`, S4 `(…, J+1, J+1, J+1, L, L, L)`; in a tensor product, J′\_a = J\_a + 1 on every scale axis of block a. `STStatistics` keeps its interface (transfer document, Part III, §19.12, point 6); `to_vector` keeps the low-pass terms.
+- **Windows.** The crop of the low-pass filter on non-periodic data is set by LF60's study, before the pull requests per geometry of LF6 (`docs/register/decisions.md`, 11 December 2026). The oracle of LF6 computes the low-pass terms with the three crops the study compares: (a) the low-pass filter not counted, a width of 0 for S1\[J\] (as OP-81 in tensor products), the arms keeping the width of M-CROP of the map they smooth; (b) the low-pass filter counted by its support, like a convolution; (c) the low-pass filter counted as M-CROP counts every operation, by the share of the padded values in each output pixel, each side apart (the half-pixel shift, below). In all three, the low-pass maps are maps of level J−1, and their S2, S3 and S4 run over the windows of their pairs (M-WIN; M-COV, "The window"). This entry then keeps the crop the study selects.
+- **Normalisation.** M-NORM, the reference holding the scale J: σ\_c(J, 0) = √S2\_ref\[c, c, J, 0\], and every S3 and S4 with a filter at J is divided as M-NORM's table says. In a tensor product the low-pass scales of the reference serve S3 and S4 too.
+- **Reductions,** until LF32 revisits them (decided, 14 December 2026). They act on the wavelet terms as in 1.0.0. A filter at J has no orientation to reduce: `iso` averages a term over the orientations of its wavelets only, at fixed differences between those orientations (so S1\[J\] and S2\[J\] are unchanged, and S3\[j₁; J\] is the mean of S3\[j₁, ℓ₁; J\] over ℓ₁), the reduced value stored at the difference 0; `angular_fourier` keeps, along the orientation axis of a filter at J, its harmonic 0, which equals the term; `scale_cosine` transforms over the wavelet scales and keeps the terms with a filter at J as they are, NaN in no harmonic.
 - **The half-pixel shift** (decided, 23 November 2026; LF6). The smoothing kernel has an even size, so Φ y is shifted by half a pixel with respect to y (OP-2). For a mean this has no effect on a periodic domain; with a window, the outputs that read the padding are 2 at the start of each axis and 3 at the end, so a crop of the same width on both sides either keeps a contaminated pixel or drops a clean one. The 6-tap kernel and the padding of M-DOWN, 2 before and 3 after, are kept without the final downsampling: no periodic mean moves, and with a window the crop counts each side apart (LF60). Centred kernels come with LF25 (step 2b).
+- **Changes values?** Yes: new coefficients in every geometry. In tensor products, the low-pass terms of 1.0.0 change too: their level is J\_a − 1 instead of J\_a. The wavelet terms keep the values that LF57 and LF33 give them.
+- **Checked by** S2\[J\] on periodic data equal to the variance of Φ x⁽ᴶ⁻¹⁾ computed apart in NumPy; x → x + c leaving every low-pass term unchanged, masks included; the counts above; case F of M-LP (a block of size 12 with J = 3) with its low-pass filter and no warning.
 - **Open: a dedicated kernel φ.** It remains possible (reference, §10.7.10); the plan describes the realisation.
 
 ## 6.5 Canonical coefficient set — M-CANON
