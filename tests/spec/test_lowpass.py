@@ -477,7 +477,8 @@ class TestMasks:
 
     def test_phi_on_a_partial_sky_is_renormalised_over_its_pixels(self) -> None:
         """OP-50: on a partial sky, the Gaussian weights of each pixel of level J - 1 over the
-        available pixels of that level only, built here from their centres."""
+        available pixels of that level only, built here from their centres; it is the matrix
+        with which the maps of the case are smoothed."""
         case = CASES["healpix-partial-sky"]
         coarse = np.unique(case["cell_ids"] // 4)  # level 1, nside 4
         theta, phi = healpix.spec_pixel_centres(4, coarse)
@@ -488,6 +489,10 @@ class TestMasks:
         weights = np.where(gamma <= rho, np.exp(-(gamma**2) / (2 * (rho / 2) ** 2)), 0.0)
         expected = weights / weights.sum(axis=1, keepdims=True)
         _close(healpix.spec_smoothing_healpix(4, coarse), expected)
+        maps = healpix.spec_maps_lowpass_healpix(case["x"], 8, case["cell_ids"], 2, 4)
+        _close(maps["smoothing"], expected)
+        down, _ = healpix.spec_decimation_healpix(8, case["cell_ids"])
+        _close(maps["X"], case["x"] @ down.T @ expected.T)
         full = _gaussian_apart(4)[np.ix_(coarse, coarse)]
         assert not np.allclose(full, expected)  # the edge pixels lose weight, renormalised
 
@@ -779,19 +784,32 @@ def _expected_tensor_prod(name: str, crop: str) -> dict[str, Any]:
 
 
 class TestDirectCovarianceTensorProd:
-    """Every S2, S3 and S4 of a tensor product, the low-pass scales and the mixed ones included,
-    against its direct formula over the window of its pair, built here."""
+    """Every S1 to S4 of a tensor product, the low-pass scales and the mixed ones included,
+    against its direct formula over the window of its pair, built here. The masked case runs under
+    two crops: under (c) the windows of the arm Φ U_J are empty, and its terms NaN; under (a)
+    they are not, and the mask of that arm is checked."""
 
     @pytest.mark.parametrize(
-        ("name", "crop"),
-        [("tensor-prod-open", "c"), ("tensor-prod-mask-two-scales", "c")],
+        ("name", "crop", "arm_is_finite"),
+        [
+            ("tensor-prod-open", "c", False),
+            ("tensor-prod-mask-two-scales", "c", False),
+            ("tensor-prod-mask-two-scales", "a", True),
+        ],
     )
-    def test_each_coefficient_is_the_direct_covariance(self, name: str, crop: str) -> None:
+    def test_each_coefficient_is_the_direct_covariance(
+        self, name: str, crop: str, arm_is_finite: bool
+    ) -> None:
         actual = _statistics_of(name, crop)
         expected = _expected_tensor_prod(name, crop)
         for family in SCATTERING:
             _close(actual[family], expected[family])
         assert np.isfinite(expected["S4"]).any()
+        if arm_is_finite:  # S3[J; J] and S4[J, J; J], orientation 0 in every block
+            top = tuple(CASES[name]["J"])
+            everywhere = (slice(None),) * 3
+            assert np.isfinite(actual["S3"][(*everywhere, *top * 2, *(0,) * 4)]).all()
+            assert np.isfinite(actual["S4"][(*everywhere, *top * 3, *(0,) * 6)]).all()
 
 
 # ---------------------------------------------------------------------- shift and LF33
@@ -921,6 +939,26 @@ class TestCaseF:
         with pytest.raises(ValueError, match="lowpass"):
             tensor_prod.spec_lowpass_flags_tensor_prod((2, 1), "PS")
 
+    def test_without_low_pass_filter_the_statistics_are_those_of_lf33(self) -> None:
+        """``lowpass=None``: no scale J in any block, so the statistics are LF33's without
+        low-pass filter, and their normalisation that of 1.0.0."""
+        case = CASES["tensor-prod-periodic"]
+        x, J, L, pbc = (case[k] for k in ("x", "J", "L", "pbc"))  # noqa: N806
+        actual = tensor_prod.spec_statistics_lowpass_tensor_prod(
+            x, (2, 1), J, L, pbc, None, standardize=False, crop="a"
+        )
+        expected = tensor_prod.spec_statistics_centred_tensor_prod(
+            x, (2, 1), J, L, pbc, (False, False), standardize=False
+        )
+        for family in ("mean", "var", *SCATTERING):
+            assert actual[family].shape == expected[family].shape
+            _close(actual[family], expected[family])
+        reference = common.spec_reference(expected)
+        normalized = tensor_prod.spec_normalize_lowpass_tensor_prod(actual, reference, J, None)
+        expected = tensor_prod.spec_normalize_tensor_prod(expected, reference, J)
+        for family in ("var", *SCATTERING):
+            _close(normalized[family], expected[family])
+
 
 # ---------------------------------------------------------------------- tensor products
 
@@ -993,7 +1031,7 @@ def _layers_apart(case: dict[str, Any]) -> tuple[dict[Any, Any], dict[Any, Any]]
 
 class TestMaskedTensorProd:
     """A masked tensor product whose low-pass maps go through masked downsamplings
-    (``tensor-prod-mask-two-scales``, J = (2, 1), a block of invalid samples): every map of the
+    (``tensor-prod-mask-two-scales``, J = (2, 2), a block of invalid samples): every map of the
     oracle's layers, and its mask, against the same map built here in the order of
     M-MASK-TENSORPROD. Since the masked steps do not commute, a wrong order of the blocks or of
     the downsamplings and the filters changes these maps."""
