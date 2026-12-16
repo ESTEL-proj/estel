@@ -265,10 +265,11 @@ def _gaussian_apart(nside: int) -> Any:
 
 
 def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
-    """⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩ over the window, each map centred first; NaN when it is empty."""
+    """⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩ over the window, each map centred first; NaN when it is empty or has
+    one sample (M-COV, "The window")."""
     a, b = np.broadcast_arrays(a, b)
     inside_a, inside_b = a[..., window], b[..., window]
-    if inside_a.shape[-1] == 0:
+    if inside_a.shape[-1] < 2:
         return np.full(inside_a.shape[:-1], np.nan)
     inside_a = inside_a - inside_a.mean(axis=-1, keepdims=True)
     inside_b = inside_b - inside_b.mean(axis=-1, keepdims=True)
@@ -849,6 +850,28 @@ class TestOnePixel:
         assert np.isnan(stats["S1"][:, :, :, 1, 1]).all()
         assert np.isnan(stats["S2"][:, :, :, 1, 1]).all()
         assert np.isfinite(stats["S1"][:, 0, :, 0, 0]).all()
+
+    def test_a_mixed_scale_over_one_sample_keeps_its_s1(self) -> None:
+        """Blocks 6 x 6 and 5, open, J = (1, 1), crop (b): at the scale (1, 0), the low-pass
+        filter then a wavelet, the map has one sample in its window. It is a wavelet map, not
+        centred: its S1 is the modulus of that sample, and its S2 is left out."""
+        x = RNG.standard_normal((1, 1, 6, 6, 5))
+        J, L, pbc = (1, 1), (4, 2), (False, False)  # noqa: N806
+        field, _ = common.spec_centre_data(x, 3, None, False)
+        w, _ = tensor_prod.spec_first_layer_lowpass_tensor_prod(
+            field, None, (2, 1), (1, 0), J, L, pbc
+        )
+        window = tensor_prod.spec_map_window_lowpass_tensor_prod(
+            (6, 6, 5), (2, 1), J, L, pbc, None, (1, 0), None, crop="b"
+        )
+        assert window.sum() == 1, "precondition of the case"
+        stats = tensor_prod.spec_statistics_lowpass_tensor_prod(
+            x, (2, 1), J, L, pbc, "ST", standardize=False, crop="b"
+        )
+        expected = np.abs(w[:, 0][..., window])[..., 0]  # (Nb, 1, L1)
+        _close(stats["S1"][:, 0, 0, 1, 0, :1], expected)
+        assert (expected > 0).all()
+        assert np.isnan(stats["S2"][:, :, :, 1, 0]).all()
 
 
 # ---------------------------------------------------------------------- shift and LF33

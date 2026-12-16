@@ -1288,8 +1288,8 @@ def spec_statistics_lowpass_cartesian(
         Cov(Φ U_J, Φ U_J): each over the window of its pair, G and both means alike
         (``common.spec_covariance_window``), with no correction where the plan proves the mean of
         X zero (S2 and S3 on a periodic domain without mask), corrected otherwise. An empty
-        window gives NaN (OP-3), and so does a window of one pixel, for S1[J] too (M-COV, "The
-        window"; ``common.spec_first_moment_centred``).
+        window gives NaN (OP-3); a window of one pixel gives NaN for S2, S3, S4 and S1[J], and
+        every other S1 keeps its mean (M-COV, "The window"; ``common.spec_first_moment_centred``).
 
     ``crop`` is one of ``LOWPASS_CROPS``, with no default; on a periodic domain the three agree.
     The pairs of channels as in ``spec_statistics_centred_cartesian``; no normalisation, no
