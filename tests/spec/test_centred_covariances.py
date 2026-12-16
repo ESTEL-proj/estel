@@ -94,6 +94,9 @@ XTP = RNG.standard_normal((1, 2, 8, 8, 8)) + 0.5
 # 16 x 16 in block 0, so that the second layer keeps valid samples around the missing one.
 XTP_MASKED = RNG.standard_normal((1, 2, 16, 16, 8)) + 0.5
 XHP = RNG.standard_normal((1, 2, 12 * 16)) + 1.0
+X_ONE_TENSOR_PROD = np.random.default_rng(16).standard_normal(
+    (1, 2, 5, 5, 5)
+)  # one sample in the window
 XHP_LARGE = RNG.standard_normal((1, 2, 12 * 64)) + 1.0
 XHP_PARTIAL = RNG.standard_normal((1, 2, 128)) + 1.0
 PARTIAL_CELLS = np.arange(128)  # two of the twelve faces at nside 8, NESTED indices
@@ -1023,22 +1026,30 @@ class TestOnePixel:
               "pbc": False}, [2]),
             ({"geometry": "healpix", "x": X_LARGE_1D[..., :4], "nside": 2, "J": 2, "L": 4,
               "cell_ids": np.arange(4)}, [4, 1]),
+            ({"geometry": "tensor_prod", "x": X_ONE_TENSOR_PROD, "J": (1, 1), "L": (4, 2),
+              "pbc": (False, False), "lowpass": (False, False)}, [1]),
+            ({"geometry": "tensor_prod", "x": X_ONE_TENSOR_PROD[..., :1], "J": (1, 1), "L": (4, 2),
+              "pbc": (False, True), "lowpass": (False, False)}, [1]),
         ],
-        ids=["2d-one", "2d-two", "healpix-one"],
+        ids=["2d-one", "2d-two", "healpix-one", "tensor-prod-one", "tensor-prod-one-periodic"],
     )  # fmt: skip
-    def test_a_wavelet_scale_needs_two_pixels_in_2d_and_on_healpix(
+    def test_a_wavelet_scale_needs_two_pixels(
         self, case: dict[str, Any], n_pixels: list[int]
     ) -> None:
-        """2D, open, J = 1: 5 x 5 leaves one pixel and 5 x 6 two, 2 cut on each side. HEALPix, the
-        4 children of one pixel of nside 1, J = 2: level 1 has one pixel."""
+        """S1 and S2 of each scale are finite over two pixels or more, both NaN over one. 2D, open,
+        J = 1: 5 x 5 leaves one pixel and 5 x 6 two, 2 cut on each side. HEALPix, the 4 children of
+        one pixel of nside 1, J = 2: level 1 has one pixel. Tensor products, J = (1, 1): 5 x 5 and
+        5, both open, and 5 x 5, open, with a periodic block of one sample, where the plan proves a
+        zero mean."""
         _, windows = _maps_and_windows(case)
-        assert [int(w.sum()) for w in windows["first"]] == n_pixels, "precondition of the case"
+        first = windows["first"]
+        kept = [int(w.sum()) for w in (first.values() if isinstance(first, dict) else first)]
+        assert kept == n_pixels, "precondition of the case"
         stats = _statistics(case)
-        nc = case["x"].shape[1]
-        upper = np.triu(np.ones((nc, nc), dtype=bool))
-        for j, n in enumerate(n_pixels):
-            for family in ("S1", "S2"):
-                np.testing.assert_array_equal(np.isfinite(stats[family][:, upper, j]), n > 1)
+        upper = np.triu(np.ones((2, 2), dtype=bool))
+        s1_s2 = np.stack([stats["S1"], stats["S2"]], axis=-1)[:, upper]  # (Nb, pairs, j, …)
+        expected = np.reshape(np.array(n_pixels) > 1, (-1, *(1,) * (s1_s2.ndim - 3)))
+        np.testing.assert_array_equal(np.isfinite(s1_s2), np.broadcast_to(expected, s1_s2.shape))
 
 
 @pytest.mark.maths("M-WIN")
