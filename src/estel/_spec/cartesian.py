@@ -43,6 +43,7 @@ from .common import (
     spec_angular_fourier,
     spec_centre_data,
     spec_covariance_window,
+    spec_first_moment_centred,
     spec_flatten,
     spec_iso,
     spec_moments,
@@ -827,7 +828,8 @@ def spec_statistics_centred_cartesian(
        S2, S3 and S4 the covariances of M-S2, M-S3 and M-S4 over the window of their pair (S2
        over that of its map), ``G - m_{i|k} conj(m_{k|i})`` with the two means over that same
        window where the level is corrected, and ``G`` alone at a level whose means are proved
-       zero (``common.spec_covariance_window``). An empty window gives NaN (OP-3).
+       zero (``common.spec_covariance_window``). An empty window gives NaN (OP-3); a window of
+       one pixel gives NaN for S2, S3 and S4, and S1 keeps its mean (M-COV, "The window").
 
     S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``, S3 and S4 for both orders of
     each pair, as in ``spec_scattering``; no normalisation and no reduction.
@@ -1286,7 +1288,8 @@ def spec_statistics_lowpass_cartesian(
         Cov(Φ U_J, Φ U_J): each over the window of its pair, G and both means alike
         (``common.spec_covariance_window``), with no correction where the plan proves the mean of
         X zero (S2 and S3 on a periodic domain without mask), corrected otherwise. An empty
-        window gives NaN (OP-3).
+        window gives NaN (OP-3), and so does a window of one pixel, for S1[J] too (M-COV, "The
+        window"; ``common.spec_first_moment_centred``).
 
     ``crop`` is one of ``LOWPASS_CROPS``, with no default; on a periodic domain the three agree.
     The pairs of channels as in ``spec_statistics_centred_cartesian``; no normalisation, no
@@ -1332,7 +1335,7 @@ def spec_statistics_lowpass_cartesian(
                     r1 = z1 / np.sqrt(np.abs(z1) + S1_EPSILON)
                     r2 = z2 / np.sqrt(np.abs(z2) + S1_EPSILON)
                 first = r1 * np.conj(r2)
-            s1[:, c1, c2, J, 0] = spec_window_mean(first, windows["S1"])
+            s1[:, c1, c2, J, 0] = spec_first_moment_centred(first, windows["S1"])
             s2[:, c1, c2, J, 0] = spec_covariance_window(z1, z2, windows["S2"], not proved)
             for a, b in [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]:
                 for j1 in range(J + 1):

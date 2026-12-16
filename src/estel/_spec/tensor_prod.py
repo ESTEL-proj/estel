@@ -1269,7 +1269,9 @@ def spec_statistics_centred_tensor_prod(
        S3 and S4 the covariances over the window of their pair (S2 over that of its map),
        ``G - m_{i|k} conj(m_{k|i})`` with the two means over that same window where the scale is
        corrected, and ``G`` alone where its means are proved zero
-       (``common.spec_covariance_window``). An empty window gives NaN (OP-3).
+       (``common.spec_covariance_window``). An empty window gives NaN (OP-3); a window of one
+       sample gives NaN for S2, S3, S4 and the S1 of X, and every other S1 keeps its mean (M-COV,
+       "The window").
 
     S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``, S3 and S4 for both orders of
     each pair; no normalisation.
@@ -1311,7 +1313,13 @@ def spec_statistics_centred_tensor_prod(
                     first = r1 * np.conj(r2)
                 orientations = tuple(slice(0, n) for n in w[j].shape[2 : 2 + n_blocks])
                 index = _at(c1, c2, *j, *orientations)
-                s1[index] = common.spec_window_mean(first, windows["S1"][j])
+                # X, the low-pass filter in every block, is centred first: its S1 needs two samples.
+                s1_mean = (
+                    common.spec_first_moment_centred
+                    if _lowpass_map(j, J)
+                    else common.spec_window_mean
+                )
+                s1[index] = s1_mean(first, windows["S1"][j])
                 s2[index] = common.spec_covariance_window(z1, z2, windows["S2"][j], centred[j])
             # S3, [b, *l2, *l3], and S4, [b, *l1, *l2, *l3]: every orientation at once.
             for a, b in orders:
@@ -1691,7 +1699,8 @@ def spec_statistics_lowpass_tensor_prod(
        covariances of M-S-TENSORPROD over the window of their pair, G and both means alike,
        with no correction where the plan proves the mean of one of the two maps zero
        (``spec_proved_zero_lowpass_tensor_prod``), corrected otherwise. An empty window gives NaN
-       (OP-3).
+       (OP-3); a window of one sample gives NaN for S2, S3, S4 and the S1 of X, and every other S1
+       keeps its mean (M-COV, "The window").
 
     ``lowpass`` is ``"ST"`` or ``None``, read by ``spec_lowpass_flags_tensor_prod``: with
     ``"ST"`` every block has its low-pass filter, whatever its sizes (OP-34 removed). The
@@ -1760,7 +1769,13 @@ def spec_statistics_lowpass_tensor_prod(
                     first = r1 * np.conj(r2)
                 orientations = tuple(slice(0, n) for n in w[j].shape[2 : 2 + n_blocks])
                 index = _at(c1, c2, *j, *orientations)
-                s1[index] = common.spec_window_mean(first, windows["S1"][j])
+                # X, the low-pass filter in every block, is centred first: its S1 needs two samples.
+                s1_mean = (
+                    common.spec_window_mean
+                    if any(wavelets(j))
+                    else common.spec_first_moment_centred
+                )
+                s1[index] = s1_mean(first, windows["S1"][j])
                 s2[index] = common.spec_covariance_window(
                     z1, z2, windows["S2"][j], not proved(j, True)
                 )

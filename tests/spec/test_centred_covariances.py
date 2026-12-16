@@ -317,10 +317,11 @@ def _maps_and_windows(case: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
 def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
     """⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩ over the window, each map centred first: the samples of the
     window taken out, their mean removed, then the mean of the products; NaN when it is
-    empty. ``a`` and ``b`` broadcast against each other."""
+    empty or has one sample (M-COV, "The window"). ``a`` and ``b`` broadcast against each
+    other."""
     a, b = np.broadcast_arrays(a, b)
     inside_a, inside_b = a[..., window], b[..., window]
-    if inside_a.shape[-1] == 0:
+    if inside_a.shape[-1] < 2:
         return np.full(inside_a.shape[:-1], np.nan)
     inside_a = inside_a - inside_a.mean(axis=-1, keepdims=True)
     inside_b = inside_b - inside_b.mean(axis=-1, keepdims=True)
@@ -920,6 +921,65 @@ class TestWindows:
         actual = cartesian.spec_statistics_centred_cartesian(X2D, 2, 3, 4, False)[family]
         assert np.isnan(np.take(actual, 2, axis=level_axis)).all()
         assert np.isfinite(np.take(actual, 1, axis=level_axis)).any()
+
+
+class TestOnePixel:
+    """A window of one pixel leaves out a covariance, NaN, as an empty one does: it would be 0
+    whatever the data (M-COV, "The window"; the maintainer's decision of 16 December 2026). It
+    leaves out too the S1 of a map centred first over its window; every other S1 keeps its
+    mean."""
+
+    @pytest.mark.parametrize("correct", [True, False], ids=["corrected", "proved"])
+    def test_a_covariance_needs_two_pixels(self, correct: bool) -> None:
+        a, b = np.array([[1.0 + 2.0j, 3.0, 5.0]]), np.array([[2.0, 4.0j, 7.0]])
+        for pixels in ([], [1]):
+            window = np.isin(np.arange(3), pixels)
+            assert np.isnan(common.spec_covariance_window(a, b, window, correct)).all()
+        actual = common.spec_covariance_window(a, b, np.array([True, True, False]), correct)
+        second = ((1.0 + 2.0j) * 2.0 + 3.0 * -4.0j) / 2
+        means = (4.0 + 2.0j) / 2 * (2.0 - 4.0j) / 2
+        _close(actual, [second - means if correct else second])
+
+    def test_a_wavelet_scale_over_one_pixel_keeps_its_raw_s1_only(self) -> None:
+        """1D, open, 32 samples, J = 3, samples 7 and 8 missing: the window of W_2 x keeps one
+        pixel. Its S1 is finite and its S2 NaN, not 0, so that what M-NORM divides by that S2 is
+        NaN: S1 and S2 at j = 2, S3 with j2 or j3 = 2, S4 with j1 or j2 = 2. Nothing is infinite."""
+        invalid = _mask((32,), [(7,), (8,)])
+        case = {"geometry": "cartesian", "x": X_LARGE_1D[..., :32], "ndim": 1, "J": 3, "L": 2,
+                "pbc": False, "invalid": invalid}  # fmt: skip
+        _, windows = _maps_and_windows(case)
+        assert [int(w.sum()) for w in windows["first"]] == [22, 7, 1], "precondition of the case"
+        stats = _statistics(case)
+        upper = np.triu(np.ones((2, 2), dtype=bool))  # S1 and S2 hold the pairs c1 ≤ c2
+        assert np.isfinite(stats["S1"][:, upper]).all()
+        assert np.isfinite(stats["S2"][:, upper, :2]).all()
+        assert np.isnan(stats["S2"][:, :, :, 2]).all()
+        normalized = common.spec_normalize(stats, common.spec_reference(stats))
+        for divided in (
+            normalized["S1"][:, :, :, 2],
+            normalized["S2"][:, :, :, 2],
+            normalized["S3"][:, :, :, 2],
+            normalized["S3"][:, :, :, :, 2],
+            normalized["S4"][:, :, :, 2],
+            normalized["S4"][:, :, :, :, 2],
+        ):
+            assert np.isnan(divided).all()
+        assert np.isfinite(normalized["S1"][:, upper, :2]).all()
+        for family in ("var", *SCATTERING):
+            assert not np.isinf(stats[family]).any()
+            assert not np.isinf(normalized[family]).any()
+
+    def test_the_s1_of_the_low_pass_map_needs_two_pixels_tensor_prod(self) -> None:
+        """Sizes 2 x 2 and 2 with J = (1, 1), open: the map with the low-pass filter in every block
+        has one sample at its level, so it is X - ⟨X⟩ = 0 and its S1 is left out."""
+        x = RNG.standard_normal((1, 2, 2, 2, 2))
+        case = {"geometry": "tensor_prod", "x": x, "J": (1, 1), "L": (4, 2),
+                "pbc": (False, False), "lowpass": (True, True)}  # fmt: skip
+        _, windows = _maps_and_windows(case)
+        assert windows["S1"][1, 1].sum() == 1, "precondition of the case"
+        stats = _statistics(case)
+        assert np.isnan(stats["S1"][:, :, :, 1, 1]).all()
+        assert np.isnan(stats["S2"][:, :, :, 1, 1]).all()
 
 
 @pytest.mark.maths("M-WIN")

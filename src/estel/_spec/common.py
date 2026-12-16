@@ -107,13 +107,31 @@ def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correc
 
     ``a`` and ``b`` broadcast against each other; the means run over the last ``window.ndim``
     axes, the second moment and both means over the same window ("The window"). An empty window
-    gives NaN (OP-3).
+    gives NaN (OP-3), and so does a window of one pixel, whatever ``correct`` says: each mean is
+    the pixel itself, so the covariance would be 0 whatever the data. Where the plan proves a zero
+    mean, a level of one pixel holds 0, and ``G`` alone would be 0 too: no exception.
     """
     second = spec_window_mean(a * np.conj(b), window)
+    if int(window.sum()) == 1:
+        return np.full_like(second, np.nan)
     if not correct:
         return second
     out: Array = second - spec_window_mean(a, window) * np.conj(spec_window_mean(b, window))
     return out
+
+
+def spec_first_moment_centred(first: Array, window: NDArray[np.bool_]) -> Array:
+    """The S1 of a map centred first over its window, whose last filter is a low-pass filter: the
+    mean of ``first``, |X - ⟨X⟩| (auto) or its cross form (M-S1), over ``window``. Implements
+    M-COV of ``docs/maths_step2.md`` ("The window", "What the plan centres"), with M-MEAN.
+
+    NaN over an empty window (OP-3), and over a window of one pixel, where X - ⟨X⟩ is 0 whatever
+    the data. Every other S1 is ``spec_window_mean``, which keeps its mean over one pixel.
+    """
+    mean = spec_window_mean(first, window)
+    if int(window.sum()) == 1:
+        return np.full_like(mean, np.nan)
+    return mean
 
 
 def spec_centre_data(

@@ -812,6 +812,45 @@ class TestDirectCovarianceTensorProd:
             assert np.isfinite(actual["S4"][(*everywhere, *top * 3, *(0,) * 6)]).all()
 
 
+class TestOnePixel:
+    """The S1 of X, centred first over its window, is left out (NaN) when that window has one
+    pixel, where X - ⟨X⟩ is 0 whatever the data (M-COV, "The window"), and its S2 with it."""
+
+    def test_s1_at_j_on_cartesian_data(self) -> None:
+        """1D, open, 6 samples, J = 1: crop (b) leaves Φ x one sample, 2 cut before and 3 after;
+        W_0 x keeps 2 of them."""
+        x = RNG.standard_normal((1, 2, 6))
+        maps = cartesian.spec_maps_lowpass_cartesian(x, 1, 1, 2, False)
+        windows = cartesian.spec_windows_lowpass_cartesian((6,), 1, 2, False, maps, crop="b")
+        assert windows["S1"].sum() == 1, "precondition of the case"
+        stats = cartesian.spec_statistics_lowpass_cartesian(x, 1, 1, 2, False, crop="b")
+        assert np.isnan(stats["S1"][:, :, :, 1]).all()
+        assert np.isnan(stats["S2"][:, :, :, 1]).all()
+        assert np.isfinite(stats["S1"][:, 0, :, 0]).all()
+
+    def test_s1_at_j_on_healpix_data(self) -> None:
+        """The 4 children of one pixel of nside 1, J = 2: level 1 has one pixel."""
+        x = RNG.standard_normal((1, 2, 4))
+        stats = healpix.spec_statistics_lowpass_healpix(x, 2, np.arange(4), 2, 4)
+        assert np.isnan(stats["S1"][:, :, :, 2]).all()
+        assert np.isnan(stats["S2"][:, :, :, 2]).all()
+        assert np.isfinite(stats["S1"][:, 0, :, :2]).all()  # a wavelet map keeps its S1
+
+    def test_s1_with_the_low_pass_filter_in_every_block(self) -> None:
+        """Blocks 6 x 6 and 6, open, J = (1, 1): crop (b) leaves X one sample."""
+        x = RNG.standard_normal((1, 2, 6, 6, 6))
+        window = tensor_prod.spec_map_window_lowpass_tensor_prod(
+            (6, 6, 6), (2, 1), (1, 1), (4, 2), (False, False), None, (1, 1), None, crop="b"
+        )
+        assert window.sum() == 1, "precondition of the case"
+        stats = tensor_prod.spec_statistics_lowpass_tensor_prod(
+            x, (2, 1), (1, 1), (4, 2), (False, False), "ST", crop="b"
+        )
+        assert np.isnan(stats["S1"][:, :, :, 1, 1]).all()
+        assert np.isnan(stats["S2"][:, :, :, 1, 1]).all()
+        assert np.isfinite(stats["S1"][:, 0, :, 0, 0]).all()
+
+
 # ---------------------------------------------------------------------- shift and LF33
 
 
