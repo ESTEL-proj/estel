@@ -973,6 +973,188 @@ def spec_statistics_centred_healpix(
     return {**out, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 
+# ---------------------------------------------------------------------- the low-pass filter (LF6)
+
+
+def spec_smoothing_healpix(nside: int, cell_ids: Any = None) -> Array:
+    """The matrix ``(N, N)`` of the low-pass filter Φ on the pixels ``cell_ids`` of ``nside`` (the
+    full sky by default): the smoothing of M-DOWN-HEALPIX without its decimation. Implements M-LP2
+    of ``docs/maths_step2.md`` ("HEALPix"), with M-DOWN-HEALPIX.
+
+    Row n₀ holds e^(-gamma²/2sigma²) for every pixel of ``cell_ids`` whose centre is within rho of
+    that of n₀, gamma the angular distance between the centres, divided by its sum: rho = 3 pixel
+    sizes of this level, 3 √(4π / (12 nside²)), and sigma = rho / 2. On a partial sky the weights
+    are renormalised over the available pixels (OP-50); n₀ itself is within rho, so each row has a
+    positive sum.
+    """
+    nside = _check_nside(nside)
+    ids = _as_cell_ids(nside, cell_ids)
+    rho = DECIMATION_RADIUS * math.sqrt(4.0 * math.pi / (12.0 * nside * nside))
+    sigma = DECIMATION_WIDTH * rho
+    theta, phi = spec_pixel_centres(nside, ids)
+    points = np.stack([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)], -1)
+    matrix = np.zeros((ids.size, ids.size))
+    for row, centre in enumerate(points):
+        chord = np.linalg.norm(points - centre, axis=-1)
+        gamma = 2.0 * np.arcsin(np.minimum(chord / 2.0, 1.0))
+        weights = np.where(gamma <= rho, np.exp(-(gamma**2) / (2.0 * sigma**2)), 0.0)
+        matrix[row] = weights / weights.sum()
+    return matrix
+
+
+def spec_maps_lowpass_healpix(
+    x: Array,
+    nside: int,
+    cell_ids: Any,
+    J: int,  # noqa: N803
+    L: int = N_GAUGES,  # noqa: N803
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE,  # noqa: N803
+) -> dict[str, Any]:
+    """The maps of the low-pass band on the pixels of level J-1, from the centred field ``x``,
+    ``(Nb, Nc, Npix)``, and their masks. Implements M-LP2 of ``docs/maths_step2.md`` ("HEALPix",
+    "Maps", "With a mask"), with M-DOWN-HEALPIX, M-CONV-HEALPIX and M-MASK-HEALPIX.
+
+    - ``"X"``: X = Φ x⁽ᴶ⁻¹⁾, with ``"mask_X"``, from m⁽ᴶ⁻¹⁾;
+    - ``"arms"[j1]`` for j₁ < J: Φ D_{j₁→J-1} U_{j₁} x, ``(Nb, Nc, L, Npix)``, with
+      ``"mask_arms"[j1]``, from the layer-1 mask of scale j₁ decimated to level J-1;
+    - ``"mask_lowpass_arm"``: the mask of the arm Φ U_J, from that of X.
+
+    Φ is the matrix of ``spec_smoothing_healpix`` at level J-1, applied with a mask as one step of
+    M-DOWN-MASK (``spec_downsample_healpix``: the invalid pixels set to 0, the result divided by
+    1 - f, invalid where f > τ = 0.33, and 0 there). Every mask is ``None`` without a mask.
+    """
+    levels = spec_levels_healpix(nside, cell_ids, J, L, K)
+    masks = spec_masks_healpix(levels, invalid)
+    kernel = spec_wavelet_healpix(K)
+    smoothing = spec_smoothing_healpix(levels[J - 1]["nside"], levels[J - 1]["cell_ids"])
+    field = [x if invalid is None else np.where(invalid, 0.0, x)]
+    for d in range(1, J):
+        field.append(
+            spec_downsample_healpix(field[-1], levels[d - 1]["down"], masks["field"][d - 1])[0]
+        )
+    lowpass, mask_lowpass = spec_downsample_healpix(field[J - 1], smoothing, masks["field"][J - 1])
+    arms, mask_arms = {}, {}
+    for j1 in range(J):
+        modulus = np.abs(spec_conv_healpix(field[j1], levels[j1]["conv"], kernel))
+        modulus_invalid = masks["layer1"][j1]
+        for d in range(j1 + 1, J):
+            modulus = spec_downsample_healpix(modulus, levels[d - 1]["down"], modulus_invalid)[0]
+            modulus_invalid = masks["down1"][d, j1]
+        arms[j1], mask_arms[j1] = spec_downsample_healpix(modulus, smoothing, modulus_invalid)
+    mask_lowpass_arm = None
+    if mask_lowpass is not None:
+        mask_lowpass_arm = smoothing @ mask_lowpass.astype(np.float64) > NAN_THRESHOLD
+    return {
+        "X": lowpass,
+        "mask_X": mask_lowpass,
+        "arms": arms,
+        "mask_arms": mask_arms,
+        "mask_lowpass_arm": mask_lowpass_arm,
+        "smoothing": smoothing,
+        "n_pixels": smoothing.shape[0],
+    }
+
+
+def spec_windows_lowpass_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]:  # noqa: N803
+    """The windows of the low-pass band at level J-1, True on the pixels a mean reads. Implements
+    M-LP2 of ``docs/maths_step2.md`` ("Windows": HEALPix data have no border), M-WIN (one window
+    per pair) and M-COV (on HEALPix data the plan proves nothing).
+
+    ``"maps"``: the valid pixels of each map, keyed ``"X"``, j₁ < J (the arm Φ D U_{j₁}) and J
+    (the arm Φ U_J); ``"S1"`` and ``"S2"``: that of X; ``"S3"[j1]``: the pair (arm j₁, X);
+    ``"S4"[j1, j2]``, j₁ ≤ j₂ ≤ J: the pair of the two arms, each the intersection of the windows
+    of its two maps.
+    """
+    n = maps["n_pixels"]
+    masks: dict[Any, Mask] = {"X": maps["mask_X"], J: maps["mask_lowpass_arm"], **maps["mask_arms"]}
+    windows = {key: np.ones(n, dtype=bool) if m is None else ~m for key, m in masks.items()}
+    return {
+        "maps": windows,
+        "S1": windows["X"],
+        "S2": windows["X"],
+        "S3": {j1: windows[j1] & windows["X"] for j1 in range(J + 1)},
+        "S4": {(j1, j2): windows[j1] & windows[j2] for j2 in range(J + 1) for j1 in range(j2 + 1)},
+    }
+
+
+def spec_statistics_lowpass_healpix(
+    x: Array,
+    nside: int,
+    cell_ids: Any,
+    J: int,  # noqa: N803
+    L: int = N_GAUGES,  # noqa: N803
+    invalid: Mask = None,
+    cross_matrix: Any = None,
+    standardize: bool = True,
+    K: int = KERNEL_SIZE,  # noqa: N803
+) -> Statistics:
+    """``mean``, ``var`` and S1 to S4 of HEALPix data ``x``, ``(Nb, Nc, Npix)``, with the low-pass
+    filter as the scale J, in full grids with J + 1 scales, centred as M-COV says. Implements
+    M-LP2 of ``docs/maths_step2.md`` ("Index", "HEALPix", "Statistics", "Which combinations",
+    "Storage"), with M-COV, M-WIN, M-S1 to M-S4 and M-CHAN.
+
+    As ``cartesian.spec_statistics_lowpass_cartesian``, with the maps of
+    ``spec_maps_lowpass_healpix`` and the windows of ``spec_windows_lowpass_healpix``: the wavelet
+    terms those of ``spec_statistics_centred_healpix`` (LF33); X always centred over its valid
+    pixels, since the plan proves no mean zero on HEALPix data, and every S2, S3 and S4 at J
+    corrected. There is no border, so no crop to choose. An empty window gives NaN (OP-3).
+    """
+    nb, nc = x.shape[:2]
+    pairs = common._channel_pairs(cross_matrix, nc)
+    wavelet = spec_statistics_centred_healpix(
+        x, nside, cell_ids, J, L, invalid, cross_matrix, standardize, K
+    )
+    field, _ = common.spec_centre_data(x, 1, invalid, standardize)
+    maps = spec_maps_lowpass_healpix(field, nside, cell_ids, J, L, invalid, K)
+    windows = spec_windows_lowpass_healpix(J, maps)
+    centre = common.spec_window_mean(maps["X"], windows["S1"])
+    lowpass = maps["X"] - centre[..., None]
+    arms = dict(maps["arms"])
+    lowpass_arm = spec_downsample_healpix(np.abs(lowpass), maps["smoothing"], maps["mask_X"])[0]
+    arms[J] = lowpass_arm[:, :, None]
+    n_orient = {j1: (L if j1 < J else 1) for j1 in range(J + 1)}
+
+    s1 = np.full((nb, nc, nc, J + 1, L), np.nan, dtype=np.complex128)
+    s2 = np.full((nb, nc, nc, J + 1, L), np.nan, dtype=np.complex128)
+    s3 = np.full((nb, nc, nc, J + 1, J + 1, L, L), np.nan, dtype=np.complex128)
+    s4 = np.full((nb, nc, nc, J + 1, J + 1, J + 1, L, L, L), np.nan, dtype=np.complex128)
+    s1[:, :, :, :J] = wavelet["S1"]
+    s2[:, :, :, :J] = wavelet["S2"]
+    s3[:, :, :, :J, :J] = wavelet["S3"]
+    s4[:, :, :, :J, :J, :J] = wavelet["S4"]
+    for c1 in range(nc):
+        for c2 in range(c1, nc):
+            if not pairs[c1, c2]:
+                continue
+            z1, z2 = lowpass[:, c1], lowpass[:, c2]
+            if c1 == c2:
+                first = np.abs(z1)
+            else:
+                r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
+                r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
+                first = r1 * np.conj(r2)
+            s1[:, c1, c2, J, 0] = common.spec_window_mean(first, windows["S1"])
+            s2[:, c1, c2, J, 0] = common.spec_covariance_window(z1, z2, windows["S2"], True)
+            for a, b in [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]:
+                for j1 in range(J + 1):
+                    for l1 in range(n_orient[j1]):
+                        s3[:, a, b, j1, J, l1, 0] = common.spec_covariance_window(
+                            arms[j1][:, a, l1], lowpass[:, b], windows["S3"][j1], True
+                        )
+                for j2 in range(J + 1):
+                    for j1 in range(j2 + 1):
+                        for l1 in range(n_orient[j1]):
+                            for l2 in range(n_orient[j2]):
+                                s4[:, a, b, j1, j2, J, l1, l2, 0] = common.spec_covariance_window(
+                                    arms[j1][:, a, l1],
+                                    arms[j2][:, b, l2],
+                                    windows["S4"][j1, j2],
+                                    True,
+                                )
+    return {**wavelet, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
+
+
 # ---------------------------------------------------------------------- apply
 
 
