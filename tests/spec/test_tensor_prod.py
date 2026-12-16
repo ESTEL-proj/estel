@@ -182,7 +182,9 @@ def test_one_block_equals_the_cartesian_oracle(
     expected = cartesian.spec_apply(field, ndim, pbc, None, 2, out["L"][0], norm="self")
     for family in ("mean", "var", *GRIDS):
         if not pbc and family in GRIDS:
-            with pytest.raises(AssertionError):
+            assert out[family].shape == expected[family].shape, family
+            np.testing.assert_array_equal(np.isnan(out[family]), np.isnan(expected[family]), family)
+            with pytest.raises(AssertionError, match="coefficients differ"):
                 assert_parity(out[family], expected[family])
         else:
             assert_parity(out[family], expected[family])

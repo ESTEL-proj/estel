@@ -95,7 +95,9 @@ def test_one_block_without_lowpass_is_the_cartesian_geometry(
             _numpy(reference.full_grid(family)),
         )
         if not pbc and family in _UNTIL_LF33_TENSOR_PROD:
-            with pytest.raises(AssertionError):
+            assert found_grid.shape == expected_grid.shape, family
+            np.testing.assert_array_equal(np.isnan(found_grid), np.isnan(expected_grid), family)
+            with pytest.raises(AssertionError, match="coefficients differ"):
                 assert_parity(found_grid, expected_grid)
         else:
             assert_parity(found_grid, expected_grid)

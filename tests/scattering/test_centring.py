@@ -132,6 +132,9 @@ def test_healpix_data_keep_the_moments_of_1_0_0() -> None:
 
 CASES = [
     pytest.param(Data2D, (2, 1, 16, 16), False, False, 2, 4, False, id="2d-open"),
+    # J = 3: at the level of j3 = 2 the arms have two widths, 2 px for j2 = 0 and 3 px for j2 = 1
+    # and 2 (M-CROP), so a pair's window differs from its maps' own.
+    pytest.param(Data2D, (1, 1, 32, 32), False, False, 3, 2, False, id="2d-open-two-widths"),
     pytest.param(Data2D, (2, 1, 16, 16), True, False, 2, 4, False, id="2d-periodic"),
     pytest.param(Data2D, (1, 2, 16, 16), False, True, 2, 2, False, id="2d-open-mask-cross"),
     pytest.param(Data2D, (1, 2, 16, 16), True, True, 2, 2, True, id="2d-periodic-mask-cross-std"),

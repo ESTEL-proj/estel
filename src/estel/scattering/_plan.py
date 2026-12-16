@@ -1211,12 +1211,13 @@ def _centring_single_domain(
         return CentringSingleDomain(regime="proved", second_layer=MappingProxyType({}))
     regime: CentringRegime = "slices" if wavelets.mask is None else "weights"
     means = {
-        j3: _second_layer_means(j3, maps, regime, weights, s3) for j3, maps in second_layer.items()
+        j3: _second_layer_means_single_domain(j3, maps, regime, weights, s3)
+        for j3, maps in second_layer.items()
     }
     return CentringSingleDomain(regime=regime, second_layer=MappingProxyType(means))
 
 
-def _second_layer_means(
+def _second_layer_means_single_domain(
     j3: int,
     maps: SecondLayerWindowsSingleDomain,
     regime: CentringRegime,

@@ -70,7 +70,7 @@ SMALLEST = Case("1d-pbc", Data1D, (1, 1, 8), pbc=True, options={"norm": "none"})
 
 CASES = (
     SMALLEST,
-    # 32 samples: with 16, the window of the auto S2 at the coarse scale has one sample, its
+    # 32 pixels: with 16, the window of the auto S2 at the coarse scale has one pixel, its
     # covariance is 0 (maths.md M-COV, since LF33) and its normalisation 0/0.
     Case(
         "1d-open-mask-cross-self",

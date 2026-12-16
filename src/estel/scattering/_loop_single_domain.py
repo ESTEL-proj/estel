@@ -291,8 +291,10 @@ def _window_sums(
 ) -> Any:
     """The sums of ``maps``, ``(..., *spatial)``, already zero outside their own windows, over
     each window of the level (maths.md M-COV, "Cost"), ``(..., D)``: over slices, without
-    weights, for rectangles (non-periodic data without mask); one product of the maps with the
-    0/1 windows ``windows``, ``(D, *spatial)``, with a mask (``data._moments.gram_sum``)."""
+    weights, for rectangles (non-periodic data without mask); with a mask, one real product of
+    the real and the imaginary parts of the maps, as rows, with the 0/1 windows ``windows``,
+    ``(D, *spatial)`` (``data._moments.gram_sum``): half the work of a complex product, whose
+    windows would have a zero imaginary part."""
     xp = backend.xp
     spatial = tuple(range(-ndim, 0))
     if means.boxes:
@@ -305,7 +307,10 @@ def _window_sums(
         )
     lead = tuple(int(n) for n in maps.shape[: len(maps.shape) - ndim])
     flat = xp.reshape(maps, (*lead, -1))
-    return gram_sum(flat, xp.reshape(xp.astype(windows, maps.dtype), (int(windows.shape[0]), -1)))
+    parts = xp.concat([xp.real(flat), xp.imag(flat)], axis=-2)  # (..., 2P, n)
+    sums = gram_sum(parts, xp.reshape(windows, (int(windows.shape[0]), -1)))  # (..., 2P, D)
+    re, im = sums[..., : lead[-1], :], sums[..., lead[-1] :, :]
+    return backend.real_pairs_to_complex(xp.stack([re, im], axis=-1))
 
 
 def _first_layer_centring(

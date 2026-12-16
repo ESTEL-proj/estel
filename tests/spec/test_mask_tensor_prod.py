@@ -733,6 +733,8 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     flat = cartesian.spec_apply(field, ndim, pbc, mask, J, L)
     for family in FAMILIES:
         if family in UNTIL_LF33_TENSOR_PROD:
+            assert tensor[family].shape == flat[family].shape, family
+            np.testing.assert_array_equal(np.isnan(tensor[family]), np.isnan(flat[family]), family)
             with pytest.raises(AssertionError):
                 _close(tensor[family], flat[family])
         else:
