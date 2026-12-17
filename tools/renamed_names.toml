@@ -23,7 +23,7 @@
 # it.
 #
 # The IDs of docs/maths_step2.md are proposals of step 2: their form (rule 9) is checked when
-# they enter docs/maths.md (T7.12, decision 2 on #203), so M-LP2 and M-ISO2 have no row.
+# they enter docs/maths.md (T7.12, decision 2 on #203), so M-ISO2 has no row.
 
 row = [
 
@@ -303,7 +303,7 @@ row = [
     { old = "M-DEF-TP", new = "M-DEF-TENSORPROD", kind = "rename", task = "T7.10", done = true },
     { old = "M-DOWN-HPX", new = "M-DOWN-HEALPIX", kind = "rename", task = "T7.10", done = true },
     { old = "M-IDX-TP", new = "M-IDX-TENSORPROD", kind = "rename", task = "T7.10", done = true },
-    { old = "M-LP34", new = "`M-LP2` (docs/maths_step2.md §6.4)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of reference, §4.3, not an ID: new text, not a new ID (decision on #193)" },
+    { old = "M-LP34", new = "`M-LOWPASS` (docs/maths_step2.md §6.4)", kind = "rename", task = "T7.10", done = true, note = "a label of the outline of reference, §4.3, not an ID: new text, not a new ID (decision on #193)" },
     { old = "M-MASK-HPX", new = "M-MASK-HEALPIX", kind = "rename", task = "T7.10", done = true },
     { old = "M-NORM-TP", new = "M-NORM-TENSORPROD", kind = "rename", task = "T7.10", done = true },
     { old = "M-NOT-TP", new = "M-NOT-TENSORPROD", kind = "rename", task = "T7.10", done = true },
@@ -422,4 +422,5 @@ row = [
 
   # Later renames, each in its own pull request.
     { old = "M-BORDER2", new = "M-CROP", kind = "rename", task = "LF57", done = true, note = "rule 9: no digit in a maths ID once it enters docs/maths.md; renamed before its move (decision of 11 December 2026)" },
+    { old = "M-LP2", new = "M-LOWPASS", kind = "rename", task = "LF6", done = true, note = "rule 9: no digit in a maths ID once it enters docs/maths.md; renamed before its move (decision of 17 December 2026)" },
 ]

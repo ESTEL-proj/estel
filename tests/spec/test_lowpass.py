@@ -1,8 +1,8 @@
-"""The oracle of the low-pass filter in every geometry and in S3 and S4, M-LP2
+"""The oracle of the low-pass filter in every geometry and in S3 and S4, M-LOWPASS
 (``docs/maths_step2.md`` §6.4; register card LF6), centred as M-COV says, with its independent
 check.
 
-The independent check is the one the card names in "Done when", and M-LP2 in "Checked by":
+The independent check is the one the card names in "Done when", and M-LOWPASS in "Checked by":
 
 - **S2[J] on periodic data** equals the variance of Φ x⁽ᴶ⁻¹⁾ computed apart here, from the
   centred field and the smoothing kernel, with ``np.roll`` (``TestComputedApart``): in 2D, in 1D
@@ -42,7 +42,7 @@ from numpy.typing import NDArray
 from estel._spec import cartesian, common, healpix, tensor_prod
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-LP2")
+pytestmark = pytest.mark.maths("M-LOWPASS")
 Bool = NDArray[np.bool_]
 SCATTERING = ("S1", "S2", "S3", "S4")
 
@@ -247,7 +247,7 @@ def _lowpass_apart(x: Any, axes_levels: list[tuple[tuple[int, ...], int]]) -> An
 
 def _gaussian_apart(nside: int) -> Any:
     """Φ on the full sky of ``nside``, apart from the oracle: for each pixel, the Gaussian weights
-    of the pixels within rho = 3 pixel sizes, sigma = rho / 2, normalised (M-LP2, "HEALPix")."""
+    of the pixels within rho = 3 pixel sizes, sigma = rho / 2, normalised (M-LOWPASS, "HEALPix")."""
     theta, phi = healpix.spec_pixel_centres(nside)
     sin = np.sin(theta)
     points = np.stack([sin * np.cos(phi), sin * np.sin(phi), np.cos(theta)], -1)
@@ -501,8 +501,8 @@ def _windows_without_mask(shape: tuple[int, ...], J: int, L: int, pbc: bool) -> 
 
 
 class TestWindows:
-    """The rule of M-LP2, "Windows", against values written by hand: on a non-periodic axis, a map
-    whose last filter is Φ loses β at the start and max(β, q) at the end, β its width of M-CROP
+    """The rule of M-LOWPASS, "Windows", against values written by hand: on a non-periodic axis, a
+    map whose last filter is Φ loses β at the start and max(β, q) at the end, β its width of M-CROP
     without its Φ and q the number of times Φ was applied. (first, last + 1) of the samples kept on
     each axis of level J - 1."""
 
@@ -867,7 +867,7 @@ class TestShift:
 
 
 class TestWaveletTermsKept:
-    """The wavelet terms keep the values of LF33's centred oracle (M-LP2, "Changes values?"). On
+    """The wavelet terms keep the values of LF33's centred oracle (M-LOWPASS, "Changes values?"). On
     tensor products only: there the low-pass oracle computes every scale itself, in the order of
     M-MASK-TENSORPROD, while on 2D, 1D and HEALPix data it copies LF33's output by construction."""
 
@@ -893,7 +893,7 @@ class TestWaveletTermsKept:
 
 
 def _counts(scales: tuple[int, ...], orientations: tuple[int, ...]) -> dict[str, int]:
-    """The counts of M-LP2 per channel pair, as the entry writes them: the product over the
+    """The counts of M-LOWPASS per channel pair, as the entry writes them: the product over the
     blocks of n_S1 = n_S2 = JL + 1, n_S3 = L² J(J+1)/2 + JL + 1 and
     n_S4 = L³ J(J+1)(J+2)/6 + L² J(J+1)/2 + JL + 1, each with the J and L of its block."""
     out = {family: 1 for family in SCATTERING}
@@ -948,7 +948,7 @@ class TestCaseF:
     warning (OP-34). Its level J_a - 1 = 2 needs sizes divisible by 4 only."""
 
     def test_a_block_of_size_12_has_its_low_pass_filter(self) -> None:
-        """With ``lowpass="ST"`` every block has its low-pass filter (M-LP2), where 1.0.0's rule
+        """With ``lowpass="ST"`` every block has its low-pass filter (M-LOWPASS), where 1.0.0's rule
         drops block 1's (``spec_lowpass_tensor_prod``, OP-34)."""
         x = RNG.standard_normal((1, 1, 8, 8, 12))
         assert tensor_prod.spec_lowpass_tensor_prod((2, 1), (8, 8, 12), (1, 3)) == [True, False]
@@ -992,7 +992,7 @@ class TestCaseF:
 
 def _phi_apart(y: Any, ndim: int, pbc: bool) -> Any:
     """Φ along the last ``ndim`` axes, apart from the oracle: Σ_m s[m] ỹ[n + m], ỹ padded by 2
-    before and 3 after, circular or replicate (M-LP2, "Realisation")."""
+    before and 3 after, circular or replicate (M-LOWPASS, "Realisation")."""
     s = _kernel(ndim)
     widths = [(0, 0)] * (y.ndim - ndim) + [(2, 3)] * ndim
     padded = np.pad(y, widths, mode="wrap" if pbc else "edge")
@@ -1005,7 +1005,7 @@ def _phi_apart(y: Any, ndim: int, pbc: bool) -> Any:
 
 
 def _filter_apart(y: Any, mask: Bool, a: int, wavelet: bool, case: dict[str, Any]) -> Any:
-    """The filter of block a with its mask, in the steps of M-MASK-TENSORPROD and M-LP2: the
+    """The filter of block a with its mask, in the steps of M-MASK-TENSORPROD and M-LOWPASS: the
     wavelets with Δ_a (the oracle of LF8), or Φ⁽ᵃ⁾ as a step of M-DOWN-MASK without the stride,
     written here."""
     blocks, pbc = (2, 1), case["pbc"]

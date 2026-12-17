@@ -498,7 +498,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         Realised as the plan of the block says (``lowpass_realization``): in 1.0.0,
         ``"smoothing_cascade"``, one smoothing step with its downsampling, so that φ⁽ᵃ⁾ is the
         cascade of the smoothing kernels of J_a downsamplings, as in STL; computing it without
-        the final downsampling (LF6, M-LP2) changes the plan, not the loop. ``x`` is
+        the final downsampling (LF6, M-LOWPASS) changes the plan, not the loop. ``x`` is
         ``(Nb, *O, *spatial)``, real or complex; the result has the spatial shape of the new
         level. With missing values, ``maps`` are those of the step, as for :meth:`downsample`:
         one more thresholded step of M-DOWN-MASK (maths.md M-MASK-TENSORPROD). Pure."""

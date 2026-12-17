@@ -20,7 +20,7 @@
 - [6.1 Windows — M-WIN](#61-windows--m-win)
 - [6.2 Centred covariances — M-COV](#62-centred-covariances--m-cov)
 - [6.3 Gram form — M-GRAM](#63-gram-form--m-gram)
-- [6.4 Low-pass filter in every family — M-LP2](#64-low-pass-filter-in-every-family--m-lp2)
+- [6.4 Low-pass filter in every family — M-LOWPASS](#64-low-pass-filter-in-every-family--m-lowpass)
 - [6.5 Canonical coefficient set — M-CANON](#65-canonical-coefficient-set--m-canon)
 - [6.6 Strict scale order — M-STRICT](#66-strict-scale-order--m-strict)
 - [6.7 Isotropic reduction and conjugation — M-ISO2](#67-isotropic-reduction-and-conjugation--m-iso2)
@@ -123,7 +123,7 @@ hold every S4 and every S3 of that band and orientation: S4\[j₁, ℓ₁, j₂,
 - **Tensor products:** the present form has one operation per triple of scales, 22,400 for 2D+1D+1D with J = (6, 4, 4), each with a temporary of 4,096 numbers per pixel. The Gram form is a prerequisite there, used from the start (transfer document, Part II, §15.2, T3.2).
 - Measured on CPU in step 1 (transfer document, Part III, §19.14); **[to verify]** on GPU (LF62).
 
-## 6.4 Low-pass filter in every family — M-LP2
+## 6.4 Low-pass filter in every family — M-LOWPASS
 
 *Decided (LF6; reference, §10.7.1, §10.7.10, §10.7.11): the combinations, the half-pixel shift and the plan on 23 November 2026; the low-pass filter in every geometry, its masks and its reductions on 14 December 2026. The crop of the low-pass filter on non-periodic data on 17 December 2026, for now (LF60, which stays open). A dedicated kernel φ stays open.*
 
