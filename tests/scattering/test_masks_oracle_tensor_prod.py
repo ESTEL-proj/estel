@@ -260,7 +260,7 @@ CASES = {
         hole=_side_hole_32(), listed=True,
     ),
     "1d-1d-2d, two blocks before the 2D block": _hole_case(
-        (1, 1, 2), (4, 8, 16, 16), (True, False, True), (2, 1, 2), (2, 2, 2), None, 1, False,
+        (1, 1, 2), (4, 8, 16, 16), (True, False, True), (2, 1, 2), (1, 2, 2), None, 1, False,
         "none", hole=_edge_hole_16(), listed=False,
     ),
 }  # fmt: skip
@@ -286,7 +286,7 @@ GENERAL = {
         mask=[None, _time_step(16, 9)],
     ),
     "1d-2d, varying along both, two channels": _case(
-        (1, 2), (16, 16, 16), (True, True), (2, 2), (2, 4), "ST", 2, True, "none",
+        (1, 2), (16, 16, 16), (True, True), (2, 2), (2, 2), "ST", 2, True, "none",
         mask=np.moveaxis(_disc_in_time(2), -1, 0).copy(),
     ),
     "2d-1d periodic, two pixels, the order of layer 2": _case(

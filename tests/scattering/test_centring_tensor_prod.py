@@ -161,27 +161,46 @@ def _assert_equal(stats: Any, expected: dict[str, Any], families: tuple[str, ...
 
 
 @pytest.mark.parametrize(
-    ("shape", "blocks", "pbc", "lowpass", "norm"),
+    ("shape", "blocks", "pbc", "J", "L", "lowpass", "norm"),
     [
-        pytest.param((1, 2, 16, 16), (1, 1), (False, False), "ST", "self", id="1d-1d-open-cross"),
-        pytest.param((2, 1, 16, 16), (1, 1), (True, False), "ST", "none", id="1d-1d-one-periodic"),
-        pytest.param((1, 2, 16, 16), (1, 1), (True, True), "ST", "none", id="1d-1d-periodic-cross"),
-        pytest.param((1, 1, 16, 16, 16), (2, 1), (False, False), None, "none", id="2d-1d-open"),
+        pytest.param(
+            (1, 2, 16, 16), (1, 1), (False, False), (2, 2), (2, 2), "ST", "self",
+            id="1d-1d-open-cross",
+        ),
+        pytest.param(
+            (2, 1, 16, 16), (1, 1), (True, False), (2, 2), (2, 2), "ST", "none",
+            id="1d-1d-one-periodic",
+        ),
+        pytest.param(
+            (1, 2, 16, 16), (1, 1), (True, True), (2, 2), (2, 2), "ST", "none",
+            id="1d-1d-periodic-cross",
+        ),
+        pytest.param(
+            (1, 1, 16, 16, 16), (2, 1), (False, False), (2, 2), (2, 2), None, "none",
+            id="2d-1d-open",
+        ),
+        # Another number of orientations in each block, without a mask: those with one are in
+        # test_masks_oracle_tensor_prod.py. Every S3 and S4 is corrected, and none left out.
+        pytest.param(
+            (1, 1, 8, 16, 16), (1, 2), (False, False), (1, 2), (2, 4), "ST", "none",
+            id="1d-2d-open-l-2-4",
+        ),
     ],
-)
+)  # fmt: skip
 def test_the_statistics_equal_the_oracle(
     shape: tuple[int, ...],
     blocks: tuple[int, ...],
     pbc: tuple[bool, ...],
+    J: tuple[int, ...],  # noqa: N803
+    L: tuple[int, ...],  # noqa: N803
     lowpass: str | None,
     norm: str,
 ) -> None:
     """``mean``, ``var`` and S1 to S4 of ESTEL equal those of the oracle, centred as M-COV
-    says, with J = 2 and L = 2 in every block, so that a level has arms of two widths and a
-    pair's window differs from its maps' own."""
-    J, L = [2] * len(blocks), [2] * len(blocks)  # noqa: N806
+    says. With J = 2 in a block, a level has arms of two widths, so that a pair's window differs
+    from its maps' own."""
     data = _data(shape, blocks, pbc)
-    stats = _operator(data, J, L, lowpass=lowpass).apply(data, norm=norm)
+    stats = _operator(data, list(J), list(L), lowpass=lowpass).apply(data, norm=norm)
     expected = spec.spec_apply_tensor_prod(
         _numpy(data.array), blocks, list(pbc), J, L, lowpass=lowpass, norm=norm, standardize=False
     )
