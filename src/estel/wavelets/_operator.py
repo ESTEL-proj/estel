@@ -449,6 +449,13 @@ class WaveletPlanSingleDomain(WaveletPlan):
         product along that block, in pixels at ``level``, convolved at the scales ``history``
         (M-CROP on 1D and 2D data and blocks, 0 on HEALPix)."""
 
+    @property
+    @abstractmethod
+    def proves_zero_mean(self) -> bool:
+        """Whether every wavelet map of this plan is proved to have a zero mean over its window,
+        so that no covariance of such maps is corrected (maths.md M-COV, "What the plan
+        centres"): periodic Cartesian data without a mask; never on HEALPix."""
+
     def invalid(self, history: History, level: int) -> BoolMap | None:
         """The invalid pixels at ``level`` of data convolved at the scales ``history``
         (M-MASK; STL ``_find_mask``), or ``None`` when no value is missing."""
@@ -555,6 +562,14 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
                 "scale, where its means are (maths.md M-CROP, M-S1 to M-S4)."
             )
         return widths[(history, level)]
+
+    @property
+    def proves_zero_mean(self) -> bool:
+        """On a periodic domain without a mask: the window of a map is its whole level, where a
+        convolution by a wavelet, whose taps sum to zero, has a zero sum (maths.md M-COV). The
+        plan of a block of a tensor product holds no mask: that of the product is read apart
+        (``scattering._tensor_prod``)."""
+        return self.pbc and self.mask is None
 
 
 def build_wavelet_plan_single_domain(

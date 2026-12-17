@@ -8,8 +8,8 @@ off, through ``STOperator.apply`` and through ``estel.functional.scattering``:
   S3 ∝ a·|a|, since its first argument goes through a modulus and its second does not (M-S3).
   With ``norm="self"`` the divisors of M-NORM follow, so var, the auto S1, S2 and S4 are
   unchanged and S3 is multiplied by the sign of a; mean, which is not normalised, stays ∝ a;
-- **constant shift**, x → x + constant: S1 to S4 unchanged, and every family with
-  ``standardize``;
+- **constant shift**, x → x + constant: every family but ``mean`` unchanged, and every family with
+  ``standardize``; on HEALPix data too, the full sky and a partial one, without and with a mask;
 - **time reversal** in 1D with L = 2: the statistics of the reversed field are those of the field
   with the two orientations swapped (ψ₁ = conj(ψ₀), M-WAV-1D);
 - **batch independence**: the statistics of a batch are those of each of its maps alone;
@@ -50,7 +50,7 @@ import pytest
 from numpy.typing import NDArray
 
 import estel
-from estel import Data, Data1D, Data2D, STOperator
+from estel import Data, Data1D, Data2D, DataHealpix, STOperator
 from tests.parity._compare import assert_parity
 
 Statistics = dict[str, NDArray[Any]]
@@ -217,6 +217,28 @@ def test_constant_shift(case: Case) -> None:
         _statistics(case, fields, mask, standardize=True),
         1.0,
     )
+
+
+@pytest.mark.maths("M-COV")
+@pytest.mark.parametrize("sky", ["full", "full-masked", "partial", "partial-masked"])
+def test_constant_shift_healpix(sky: str) -> None:
+    """x → x + constant on HEALPix data, two channels at ``nside`` 4, J = 2: every statistic but
+    ``mean``, which moves by the constant, is unchanged, with a mask and on a partial sky too
+    (maths.md M-COV, "The data mean, first"; LF33)."""
+    pixels = np.arange(40, 150) if sky.startswith("partial") else np.arange(192)
+    cell_ids = pixels if sky.startswith("partial") else None
+    # One missing pixel that leaves every mean several pixels.
+    mask = pixels == 63 if sky.endswith("masked") else None
+    fields = np.random.default_rng(2028).normal(size=(1, 2, pixels.size)) + 0.3
+    data, moved = (
+        DataHealpix(fields + c, mask=mask, depth=2, cell_ids=cell_ids) for c in (0.0, 3.0)
+    )
+    operator = STOperator(data, 2, 2, standardize=False)
+    expected, found = (
+        {f: np.asarray(operator.apply(x, norm="none").full_grid(f)) for f in FAMILIES}
+        for x in (data, moved)
+    )
+    _assert_equal(found, {**expected, "mean": expected["mean"] + 3.0}, 1.0)
 
 
 @pytest.mark.parametrize(

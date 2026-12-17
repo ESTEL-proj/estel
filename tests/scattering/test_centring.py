@@ -4,8 +4,7 @@
   mean is proved zero, and the plan holds no window and the filters no table, so that S1 to S4
   keep the values and the cost of 1.0.0; on non-periodic data without mask the windows of the
   means are rectangles, at most one per width, summed over slices; only with a mask are they the
-  0/1 maps of the level, one product. HEALPix data keep the moments of 1.0.0 until LF33's pull
-  request for them.
+  0/1 maps of the level, one product. HEALPix data: ``test_centring_healpix.py``.
 - **ESTEL against the oracle** (``cartesian.spec_apply``, centred since LF33): ``mean``,
   ``var`` and S1 to S4, 2D and 1D, periodic and open, with and without a mask, one channel and
   a cross pair, with and without ``standardize``, on the smallest data that reach every regime.
@@ -26,7 +25,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from estel import Data, Data1D, Data2D, DataHealpix, STOperator, _config
+from estel import Data, Data1D, Data2D, STOperator, _config
 from estel._spec import cartesian
 from estel.backend import _registry
 from estel.data import _moments
@@ -82,7 +81,6 @@ def test_periodic_data_without_mask_take_no_mean() -> None:
     data = Data2D(np.zeros((1, 1, 16, 16)), pbc=True)
     operator = _operator(data, 2, 4)
     centring = _plan(operator).centring
-    assert centring is not None
     assert centring.regime == "proved"
     assert not centring.corrects
     assert dict(centring.second_layer) == {}
@@ -99,7 +97,6 @@ def test_open_data_without_mask_take_their_means_over_rectangles(geometry: type[
     )
     plan = _plan(operator)
     centring = plan.centring
-    assert centring is not None
     assert centring.regime == "slices"
     assert set(centring.second_layer) == set(plan.second_layer)
     for means in centring.second_layer.values():
@@ -116,7 +113,6 @@ def test_masked_data_take_their_means_with_the_windows_of_the_level() -> None:
     data = Data2D(np.zeros((1, 1, 16, 16)), mask=_hole((16, 16)), pbc=True)
     plan = _plan(_operator(data, 2, 2))
     centring = plan.centring
-    assert centring is not None
     assert centring.regime == "weights"
     for j3, means in centring.second_layer.items():
         windows = plan.second_layer[j3].windows
@@ -124,21 +120,6 @@ def test_masked_data_take_their_means_with_the_windows_of_the_level() -> None:
         assert means.counts.shape == (len(windows), len(windows))
         expected = [[float((a * b).sum()) for b in windows] for a in windows]
         np.testing.assert_array_equal(means.counts, expected)
-
-
-def test_healpix_data_keep_the_moments_of_1_0_0() -> None:
-    """HEALPix data are not centred, and keep their means over one pixel, until LF33's pull
-    request for them: four pixels of a partial sky leave one at the coarse scale."""
-    data = DataHealpix(np.zeros((1, 1, 192)))
-    assert _plan(_operator(data, 2, 1)).centring is None
-    field = np.random.default_rng(0).standard_normal((1, 1, 4))
-    small = DataHealpix(field, depth=1, cell_ids=np.arange(4))
-    operator = _operator(small, 2, 1)
-    plan = _plan(operator)
-    assert plan.first_layer[1].denominator == 1
-    assert plan.one_pixel == ()
-    s1 = _numpy(operator.apply(small, norm="none").full_grid("S1"))
-    assert np.isfinite(s1[0, 0, 0, 1]).all()
 
 
 # ---------------------------------------------------------------------- ESTEL against the oracle
@@ -403,7 +384,6 @@ def test_the_data_mean_left_in_single_precision_is_negligible(
         float((~mask).sum()),
         (-2, -1),
         standardized,
-        centred=True,
     )
     left = _numpy(found.x)
     assert left.dtype == np.float32

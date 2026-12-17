@@ -111,7 +111,7 @@ def values_tensor_prod(
     if filters.valid is not None:
         x = xp.where(filters.valid, x, xp.zeros_like(x))
     x, sums, mean_pre_std, std_pre_std = field_moments(
-        x, filters.moments, loop.moments_denominator, axes, plan.standardize, centred=True
+        x, filters.moments, loop.moments_denominator, axes, plan.standardize
     )
     moments = _divide_level(backend, sums, _loop._global_sum)
 

@@ -70,9 +70,9 @@ SMALLEST = Case("1d-pbc", Data1D, (1, 1, 8), pbc=True, options={"norm": "none"})
 
 CASES = (
     SMALLEST,
-    # 24 pixels, the smallest even size that keeps every mean, the pairs j2 < j3 included: the
-    # only case where a gradient flows through the means of a level with several arms over the
-    # windows of their pairs, with a mask (maths.md M-COV, "Gradients").
+    # 24 pixels, the smallest even size that keeps every mean, the pairs j2 < j3 included: with
+    # healpix-partial-mask-self, the cases where a gradient flows through the means of a level with
+    # several arms over the windows of their pairs, with a mask (maths.md M-COV, "Gradients").
     Case(
         "1d-open-mask-cross-self",
         Data1D,

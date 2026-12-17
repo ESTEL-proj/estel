@@ -382,7 +382,7 @@ def synthesize_from_stats(
     without it from statistics that hold it, pass
     ``stats.select(["mean", "var", "S1", "S2", "S3", "S4"])``. The synthesised
     fields are periodic and without missing values; statistics whose mask left a mean without
-    valid pixels (OP-3), or with a single one on 2D data (M-COV), are refused (LF47); the
+    valid pixels (OP-3), or with a single one (M-COV), are refused (LF47); the
     statistics of a partial HEALPix sky are refused (LF47). The running fields have the geometry
     and the static metadata of ``stats`` (their depth, on HEALPix data), and every option of the
     running operator, J, L, the channel pairs and, with the spectrum, its number of bins and

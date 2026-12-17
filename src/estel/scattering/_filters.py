@@ -220,9 +220,7 @@ def build_filters_single_domain(
             dtype,
             device,
         ),
-        centring={}
-        if plan.centring is None
-        else {
+        centring={
             j3: centring_tables(means, plan.L * plan.n_channels, real, index)
             for j3, means in plan.centring.second_layer.items()
         },
