@@ -90,7 +90,7 @@ def _global_sum(partial_sums: Any) -> Any:
 class ScatteringValues(NamedTuple):
     """The statistics without normalisation, in the compact buffer of
     ``statistics._layout.layout_single_domain(plan)`` (reference, §10.5.2, §10.5.4; maths.md M-MOM,
-    M-S1 to M-S4, M-CHAN): every coefficient STL computes, and only those, real entries as one
+    M-S1 to M-S4, M-CHAN): every coefficient that exists, and only those, real entries as one
     float, complex entries as (re, im). ``estel.functional.scattering`` stores them in
     ``STStatistics``."""
 

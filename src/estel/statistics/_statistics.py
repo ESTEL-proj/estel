@@ -2,7 +2,7 @@
 §12.7; maths.md §1.8; reference, §10.5; tasks T2.5, T2.15).
 
 An ``STStatistics`` holds the statistics in the compact layout (reference, §10.5.2, §10.5.4;
-``_layout.py``): one real buffer ``(Nb, n_floats)``, every coefficient STL computes and only
+``_layout.py``): one real buffer ``(Nb, n_floats)``, every coefficient that exists and only
 those, real entries as one float and complex entries as (re, im), with its static
 :class:`_layout.Layout` (for each family its named axes, its coordinates, and the position of
 every entry). The normalisation they were computed with (``norm`` and ``ref_batch_mean``, chosen

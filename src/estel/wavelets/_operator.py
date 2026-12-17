@@ -42,7 +42,7 @@ filters only through their hooks; an abstract class cannot be built.
 The code proper to each geometry stays in the hooks of its ``Data`` subclass and in the NumPy
 functions that build its tables. Only this module calls the hooks of filtering and
 downsampling, ``_conv(x, tables, level)``, ``_downsample(x, weights, level)`` and
-``_crop_weights(level, border)``, and only this module reads the banks of ``estel.wavelets``
+``_crop_weights(level, border, end)``, and only this module reads the banks of ``estel.wavelets``
 and the mask builders of ``estel.data``: CI checks it (reference, §2.4). A tensor product composes
 the plans and arrays of its blocks in ``_operator_tensor_prod.py``, whose operator calls the hooks
 of ``DataTensorProd`` block by block. The low-pass filter is described here, and applied as the
@@ -1429,7 +1429,7 @@ def _check_scales_cartesian(
     return n
 
 
-def _has_lowpass_cartesian(spatial: tuple[int, ...], n_scales: int, lowpass: str | None) -> bool:
+def _has_lowpass_tensor_prod(spatial: tuple[int, ...], n_scales: int, lowpass: str | None) -> bool:
     """Whether a block of a tensor product of full-resolution shape ``spatial`` with ``n_scales``
     scales has a low-pass filter: with ``lowpass="ST"``, when its sizes are all divisible by 2^J_a
     (maths.md M-LP, OP-34)."""
@@ -1441,10 +1441,10 @@ def _realization_cartesian(
 ) -> LowpassRealization | None:
     """How the low-pass filter of a Cartesian grid is computed: without the last stride on 1D and
     2D data, always (maths.md M-LOWPASS); as one more downsampling on a block of a tensor product
-    that has one (:func:`_has_lowpass_cartesian`), ``None`` on one that has none."""
+    that has one (:func:`_has_lowpass_tensor_prod`), ``None`` on one that has none."""
     if not tensor_prod:
         return "smoothing_undecimated"
-    return "smoothing_cascade" if _has_lowpass_cartesian(spatial, n_scales, lowpass) else None
+    return "smoothing_cascade" if _has_lowpass_tensor_prod(spatial, n_scales, lowpass) else None
 
 
 def _periodic_overrun_cartesian(

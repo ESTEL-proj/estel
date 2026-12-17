@@ -20,7 +20,8 @@ geometry calls these functions: ``cartesian`` (1D and 2D grids), ``healpix`` and
 - The statistics are STL's full grids (M-CHAN, §2.4): ``mean`` and ``var`` are ``(Nb, Nc)``,
   real; S1 and S2 ``(Nb, Nc, Nc, J, L)``, S3 ``(Nb, Nc, Nc, J, J, L, L)`` indexed
   ``[c1, c2, j2, j3, l2, l3]`` and S4 ``(Nb, Nc, Nc, J, J, J, L, L, L)`` indexed
-  ``[c1, c2, j1, j2, j3, l1, l2, l3]``, complex, NaN where no coefficient exists.
+  ``[c1, c2, j1, j2, j3, l1, l2, l3]``, complex, NaN where no coefficient exists; on 1D and 2D
+  data with J + 1 scales, the last one that of the low-pass filter (M-LOWPASS).
 
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
 the mapping in both directions.

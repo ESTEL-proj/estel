@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D, STOperator, STStatistics, _config
 from estel.backend import _registry
 from estel.io import _schema
-from estel.scattering._plan import STPlanSingleDomain, _check_lowpass_arm
+from estel.scattering._plan import STPlanSingleDomain, _check_lowpass_arm_single_domain
 from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
 from tests._tolerances import ROUNDING
 
@@ -80,7 +80,7 @@ def test_the_count_of_the_card() -> None:
 def test_s1_and_s2_are_those_of_the_smoothed_field(ndim: int) -> None:
     """On periodic data, S2[J] is the variance of X = Φ x⁽ᴶ⁻¹⁾ and S1[J] the mean of |X|, with the
     cascade and the smoothing written here with NumPy: Σ_m s[m] x[n - 2 + m] along each axis, one
-    sample in two kept by a downsampling and every one by Φ (M-DOWN; "Φ")."""
+    sample in two kept by a downsampling and every one by Φ (M-DOWN; "Realisation")."""
     n, J = 16, 2  # noqa: N806
     field = _field((1, 1, *(n,) * ndim))
     stats = _statistics((Data2D if ndim == 2 else Data1D)(field, pbc=True), J, 1)
@@ -190,10 +190,10 @@ def test_an_arm_of_the_low_pass_map_without_it_is_an_inconsistency() -> None:
         plan = STOperator(data, 1, 1).plan
     assert isinstance(plan, STPlanSingleDomain)
     weights: dict[Any, Any] = {("S4", 1, 1, 1): plan.s4[1, 1, 1], ("S1", 1): plan.first_layer[1]}
-    _check_lowpass_arm(weights, 1)
+    _check_lowpass_arm_single_domain(weights, 1)
     del weights["S1", 1]
     with pytest.raises(RuntimeError, match=r"report it as a bug.*S4 \(j1=1, j2=1, j3=1\)"):
-        _check_lowpass_arm(weights, 1)
+        _check_lowpass_arm_single_domain(weights, 1)
 
 
 # ---------------------------------------------------------------------- single precision

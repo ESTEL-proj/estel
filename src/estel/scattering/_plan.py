@@ -787,7 +787,7 @@ def build_plan_with_tables_single_domain(
     # The means that are computed.
     weights = {k: w for k, w in candidates.items() if w is not None and k not in one_pixel}
     if wavelets.has_lowpass:
-        _check_lowpass_arm(weights, wavelets.J)
+        _check_lowpass_arm_single_domain(weights, wavelets.J)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
     second_layer = {
@@ -1236,7 +1236,7 @@ def _second_layer_windows_single_domain(
     )
 
 
-def _check_lowpass_arm(weights: Mapping[Any, MeanWeights], n_scales: int) -> None:
+def _check_lowpass_arm_single_domain(weights: Mapping[Any, MeanWeights], n_scales: int) -> None:
     """Raise if the plan computes a mean of Φ U_J, the low-pass map of the modulus of the
     low-pass map X, while the window of X, over which X is centred before its modulus is taken
     (maths.md M-LOWPASS, "Maps"), has at most one pixel. No data give such a plan: Φ U_J is valid

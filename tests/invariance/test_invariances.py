@@ -175,7 +175,7 @@ def _assert_equal(
 
 
 def _auto(s1: NDArray[Any]) -> NDArray[Any]:
-    """The auto terms of S1, ``(Nb, Nc, J, L)``."""
+    """The auto terms of S1, ``(Nb, Nc, J + 1, L)``."""
     return np.stack([s1[:, c, c] for c in range(s1.shape[1])], axis=1)
 
 

@@ -3,8 +3,8 @@ document, Part IV, §22, "Storage of the compact layout" and "The compact layout
 tasks T2.15, T3.7).
 
 The statistics are stored in one real buffer ``(Nb, n_floats)``: every coefficient STL computes,
-and only those, each real entry as one float (mean, var, the auto S1 and S2, the diagonal of S4,
-every entry of PS),
+those of the low-pass scale on 1D and 2D data (maths.md M-LOWPASS), and no other, each real entry
+as one float (mean, var, the auto S1 and S2, the diagonal of S4, every entry of PS),
 each complex entry as two consecutive floats, (re, im). STL's conjugate duplicates are kept
 (reference, §10.5.8, option a). Nothing is NaN: absent coefficients are not stored.
 
@@ -541,7 +541,7 @@ def layout_tensor_prod(plan: STPlanTensorProd) -> Layout:
     return layout
 
 
-class GramSegment(NamedTuple):
+class GramSegmentSingleDomain(NamedTuple):
     """The chunks of one segment of S3 or S4, as the loop of single-domain data reads them from
     the Gram products of their scale j3 (``scattering._loop.gram_chunk_sums``), in the order of
     the buffer."""
@@ -562,10 +562,10 @@ class GatherSingleDomain(NamedTuple):
 
     first_pairs: tuple[tuple[int, int], ...]
     """The channel pairs of the S1 and S2 chunks of one scale, in the order of the buffer."""
-    s3: Mapping[int, tuple[GramSegment, ...]]
+    s3: Mapping[int, tuple[GramSegmentSingleDomain, ...]]
     """Per scale j3 of the second layer, its S3 segments: one, or, at the low-pass scale J, one per
     orientation shape."""
-    s4: Mapping[int, tuple[GramSegment, ...]]
+    s4: Mapping[int, tuple[GramSegmentSingleDomain, ...]]
     """Per j3, its S4 segments likewise."""
     s4_packs: tuple[Pack, ...]
     """How the dense S4 chunks, ``(Nb, n, n_orientations, 2)`` in the order of the buffer, are
@@ -670,10 +670,10 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
     def tables(
         row_of: Callable[..., tuple[int, float]],
         chunks: dict[int, list[tuple[tuple[int, ...], list[tuple[int, ...]]]]],
-    ) -> dict[int, tuple[GramSegment, ...]]:
+    ) -> dict[int, tuple[GramSegmentSingleDomain, ...]]:
         return {
             j3: tuple(
-                GramSegment(
+                GramSegmentSingleDomain(
                     rows=table([row_of(j3, *c)[0] for c in group], np.int64),
                     denominators=table([row_of(j3, *c)[1] for c in group], np.float64),
                     orientations=shape,
