@@ -742,7 +742,7 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
 - **Rule.** C\_ik = G\_ik, with no correction, when the plan proves that m\_i = 0 or m\_k = 0 ("What the plan centres", below). Otherwise the correction is applied.
 - **Cost.** The plan computes the mean of a map once per distinct window among its pairs, then applies an element-wise correction on arrays of coefficients:
   - on a periodic domain, and on HEALPix data, partial skies included, without mask, every window is the whole level: one mean per map, and none for a map whose mean the plan proves zero ("What the plan centres");
-  - on data with a border, without mask, the windows are rectangles that differ only by their width (2 or 3 pixels with the kernels of 1.0.0): one mean per map and per width, as slices, without weights (rule 5), the larger window's sum being the smaller one's plus a frame;
+  - on data with a border, without mask, the windows are rectangles that differ only by their widths at each end: 2 or 3 pixels on every side with the kernels of 1.0.0, and, at the level J−1, (0, 1) for X, (0, 2) for Φ U\_J and (β, β) for the arms (M-LOWPASS, "Windows"): one mean per map and per pair of widths, as slices, without weights (rule 5), the larger window's sum being the smaller one's plus a frame;
   - with a mask, one product of the maps, each set to zero outside its own window, with the 0/1 windows of the level, which are few ("Few windows per level", M-WIN). Measured with NumPy at 512² with J = 7, L = 4 and a mask: about 15 % of the level's Gram products, 2 % of the forward pass **[to verify]** on PyTorch and JAX (LF62).
 - **Numerical stability.** The correction subtracts two close numbers when the mean dominates the fluctuations. Measured in float32, on the maps that end with a low-pass filter:
 
