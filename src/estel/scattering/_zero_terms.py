@@ -11,10 +11,10 @@ leaves it out, NaN and not computed, as a window of one pixel (M-COV, "The windo
   window by less than :data:`ZERO_TERMS_TOLERANCE` of its largest absolute value there, for both.
 - :func:`zero_lowpass_pairs_static_cartesian` checks it, from the two patterns measured on 1,407
   configurations: X - ⟨X⟩ spanning a single direction over the samples Φ reads, and a periodic
-  1D axis of 4 samples at level J-1 without invalid sample. **Temporary**: at the release that ships the
-  group LF57, LF33, LF6, LF60, it leaves the plan for the tests (the maintainer's decision of
-  17 December 2026). Where the two disagree, the plan keeps the first and warns with
-  :class:`InternalInconsistencyWarning`, an error in the tests.
+  1D axis of 4 samples at level J-1 without invalid sample. **Temporary**: at the release that
+  ships the group LF57, LF33, LF6, LF60, it leaves the plan for the tests (the maintainer's
+  decision of 17 December 2026). Where the two disagree, the plan keeps the first and warns
+  with :class:`InternalInconsistencyWarning`, an error in the tests.
 """
 
 from __future__ import annotations
