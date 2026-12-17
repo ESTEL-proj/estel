@@ -255,11 +255,15 @@ def test_time_reversal_swaps_the_orientations(case: Case) -> None:
     field, with its mask reversed, are those of the field with the two orientations swapped
     along every orientation axis; the low-pass scale J has one orientation, that stays.
 
-    At J, the property holds where the two maps of a mean have been smoothed as many times, by a
-    kernel that shifts them by half a sample each time (M-LOWPASS, "The half-pixel shift"), and
-    their window is its own mirror image up to that shift: S1 and S2, whose window is (0, 1), and
-    on periodic data every pair but those of Φ U_J, smoothed twice, with a map smoothed once. The
-    others are left out (``_symmetric``)."""
+    At J it holds only in part. The downsampling and ψ commute with reversal, but Φ does not: Φ
+    of the reversed map is the reversed Φ shifted by one sample (M-LOWPASS, "The half-pixel
+    shift"). X and the arms Φ D U_j are smoothed once, Φ U_J twice. The terms kept are exact:
+    on periodic data, where the window is the whole axis, every pair whose two maps are smoothed
+    as many times, so that the shift is common to both: S1, S2, S3[j; J], S4[j, j'; J] and
+    S4[J, J; J]; on open data only S1 and S2, whose crop (0, 1) takes in exactly the sample the
+    shift moves. The others are left out (``_symmetric``): S3[J; J] and S4[j, J; J] everywhere,
+    whose two maps are smoothed a different number of times, and on open data every other pair,
+    whose window, or U_J inside Φ U_J, reads samples the shift moves across its edge."""
     fields, mask = _fields(case), _mask(case)
     base = _statistics(case, fields, mask)
     reversed_mask = None if mask is None else mask[::-1].copy()
@@ -281,8 +285,9 @@ def test_time_reversal_swaps_the_orientations(case: Case) -> None:
 
 def _symmetric(scales: tuple[int, ...], case: Case) -> bool:
     """Whether the coefficient at ``scales``, of S1 or S2 ``(j,)``, S3 ``(j2, j3)`` or S4 ``(j1,
-    j2, j3)``, is exactly that of the reversed field: every one with j3 < J, and those at J listed
-    in ``test_time_reversal_swaps_the_orientations``."""
+    j2, j3)``, is exactly that of the reversed field: every one with j3 < J, S1 and S2 at J, and,
+    on periodic data, the pairs at J whose two maps are smoothed as many times
+    (``test_time_reversal_swaps_the_orientations``)."""
     *arms, last = scales
     if last < case.J or not arms:
         return True
