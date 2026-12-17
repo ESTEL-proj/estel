@@ -225,7 +225,11 @@ def test_constant_shift(case: Case) -> None:
 def test_constant_shift_healpix(sky: str) -> None:
     """x → x + constant on HEALPix data, two channels at ``nside`` 4, J = 2: every statistic but
     ``mean``, which moves by the constant, is unchanged, with a mask and on a partial sky too
-    (maths.md M-COV, "The data mean, first"; LF33)."""
+    (maths.md M-COV, "The data mean, first"; LF33).
+
+    On HEALPix a constant gives a zero wavelet map in float64, so this test sees the removal of the
+    mean through ``var`` only. The removal itself, shared by every geometry, is tested in float32
+    in ``tests/scattering/test_centring.py``."""
     pixels = np.arange(40, 150) if sky.startswith("partial") else np.arange(192)
     cell_ids = pixels if sky.startswith("partial") else None
     # One missing pixel that leaves every mean several pixels.
