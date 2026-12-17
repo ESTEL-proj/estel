@@ -895,12 +895,6 @@ def spec_statistics_centred_cartesian(
 
 # ---------------------------------------------------------------------- the low-pass filter (LF6)
 
-LOWPASS_CROPS = ("a", "b", "c")
-"""The three crops of the low-pass terms on non-periodic axes that LF60's study compares (M-LP2 of
-``docs/maths_step2.md``, "Windows"): ``"a"``, the low-pass filter not counted; ``"b"``, every step
-counted by its support, like a convolution; ``"c"``, every step counted by its padded fraction, as
-M-CROP counts its operations, each side apart. No default: nothing in the oracle chooses for the
-study."""
 STEPS = ("down", "psi", "phi")
 """The steps of a map's history along one Cartesian domain: a downsampling (M-DOWN, stride 2), a
 wavelet ψ_l at its level (M-CONV) and the low-pass filter Φ (M-DOWN without the stride, M-LP2)."""
@@ -953,137 +947,9 @@ def _check_history(history: tuple[str, ...]) -> None:
         raise ValueError(f"history={history!r}: pass a tuple of the steps {STEPS}.")
 
 
-def _support_step(contaminated: NDArray[np.bool_], step: str, K: int) -> NDArray[np.bool_]:  # noqa: N803
-    """The samples of one axis that a step makes read a padded or contaminated sample: the output
-    n reads the padded input at stride·n + m for the taps m of the step's kernel, the padding
-    counting as contaminated (crop (b))."""
-    before, after, size, stride = {
-        "down": (2, 3, 6, 2),
-        "phi": (2, 3, 6, 1),
-        "psi": (K // 2, K // 2, K, 1),
-    }[step]
-    padded = np.concatenate([np.ones(before, bool), contaminated, np.ones(after, bool)])
-    n_out = contaminated.size // stride
-    return np.array([padded[stride * n : stride * n + size].any() for n in range(n_out)])
-
-
-def spec_support_sides_cartesian(
-    spatial_shape: tuple[int, ...],
-    history: tuple[str, ...],
-    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
-) -> tuple[tuple[int, int], ...]:
-    """Crop (b) of a map on a non-periodic domain: on each axis, the number of samples at its
-    start and at its end that read the padding, through every step of the map's ``history``
-    counted by its support, like a convolution. Implements M-LP2 of ``docs/maths_step2.md``
-    ("Windows", crop (b)), with M-DOWN and M-CONV.
-
-    ``spatial_shape`` is the shape of level 0, ``history`` the steps of the map from the field at
-    level 0, each of ``STEPS``. A sample of the padding is contaminated; a step's output sample is
-    contaminated where its kernel reads a contaminated sample: a downsampling reads 2n - 2 … 2n + 3
-    (6 taps, padding 2 before and 3 after, stride 2), the low-pass filter n - 2 … n + 3, a wavelet
-    n - ⌊K/2⌋ … n + ⌊K/2⌋. The counts are those of the output samples, at the level of the map, each
-    side apart: from level 0, one at each end after one downsampling, two from level 2 on, and on
-    Φ x⁽ᴶ⁻¹⁾ four at the start and five at the end. A level contaminated through leaves no sample.
-    """
-    _check_history(history)
-    sides = []
-    for n in spatial_shape:
-        contaminated = np.zeros(n, dtype=bool)
-        for step in history:
-            contaminated = _support_step(contaminated, step, K)
-        clean = np.flatnonzero(~contaminated)
-        if clean.size == 0:
-            sides.append((contaminated.size, contaminated.size))
-        else:
-            sides.append((int(clean[0]), int(contaminated.size - 1 - clean[-1])))
-    return tuple(sides)
-
-
-def spec_fraction_smooth_cartesian(f: Array, pbc: bool) -> Array:
-    """The padded fraction after the low-pass filter Φ, from the fraction ``f`` of its input, one
-    axis (1D) or two (2D). Implements M-LP2 of ``docs/maths_step2.md`` ("Windows", crop (c)), with
-    the rule of M-CROP ("The padded fraction": an operation with a kernel).
-
-    ``f_out[n] = Σ_m |s[m]| f̃[n + m] / Σ_m |s[m]|``: the step of ``spec_fraction_down_cartesian``
-    without the stride, f̃ padded by 2 samples before and 3 after, by 1 without periodicity.
-    """
-    ndim = f.ndim
-    _check_ndim(ndim)
-    moduli = np.abs(_smoothing_kernel(ndim))
-    padded = _pad_fraction(f, 2, 3, pbc)
-    total = np.zeros(f.shape)
-    for m in np.ndindex(moduli.shape):
-        window = tuple(slice(m[i], m[i] + f.shape[i]) for i in range(ndim))
-        total = total + moduli[m] * padded[window]
-    out: Array = total / moduli.sum()
-    return out
-
-
-def spec_padded_fraction_history_cartesian(
-    spatial_shape: tuple[int, ...],
-    history: tuple[str, ...],
-    L: int,  # noqa: N803
-    pbc: bool,
-    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
-) -> Array:
-    """The padded fraction f of a map with the steps ``history`` from the field at level 0, the
-    largest over its orientation indices. Implements M-LP2 of ``docs/maths_step2.md`` ("Windows",
-    crop (c)), with M-CROP ("The padded fraction").
-
-    From f = 0 at level 0, every step as M-CROP counts an operation: a downsampling by
-    ``spec_fraction_down_cartesian``, a wavelet by ``spec_fraction_conv_cartesian`` for each of its
-    L orientations, the low-pass filter by ``spec_fraction_smooth_cartesian``; the modulus leaves f
-    unchanged. One fraction per orientation index reached, then the largest: one per map.
-    """
-    _check_history(history)
-    psi = _wavelets_cartesian(len(spatial_shape), L, K)
-    fractions = [np.zeros(spatial_shape)]
-    for step in history:
-        if step == "down":
-            fractions = [spec_fraction_down_cartesian(f, pbc) for f in fractions]
-        elif step == "phi":
-            fractions = [spec_fraction_smooth_cartesian(f, pbc) for f in fractions]
-        else:
-            fractions = [
-                spec_fraction_conv_cartesian(f, psi[ell], pbc)
-                for f in fractions
-                for ell in range(L)
-            ]
-    out: Array = np.max(np.stack(fractions), axis=0)
-    return out
-
-
-def spec_fraction_sides_cartesian(fraction: Array) -> tuple[tuple[int, int], ...]:
-    """Crop (c) from a padded fraction: a width at the start and one at the end of each axis.
-    Implements M-LP2 of ``docs/maths_step2.md`` ("Windows", crop (c), each side apart), with the
-    crop of M-CROP and ε = ``CROP_EPSILON_CARTESIAN``.
-
-    First the width β of M-CROP, the same on every side (``spec_rectangle_width_cartesian``).
-    Then the sides are lowered one after the other, in a fixed order: axis 0 start, axis 0 end,
-    axis 1 start, axis 1 end. Each is lowered to the smallest width such that f ≤ ε on the
-    rectangle of the sides already set, the sides not yet set still at β; so the window has
-    f ≤ ε everywhere, its corners included. A rectangle with no sample does not pass: a side whose
-    lowering would leave the rectangle empty stays at β (the window of β may itself be empty,
-    even where a smaller window with f ≤ ε exists: a case flagged for LF60's study). The
-    settlement of 15 December 2026 (the orchestrator, for LF60's study).
-    """
-    beta = spec_rectangle_width_cartesian(fraction)
-    bounds = [[beta, n - beta] for n in fraction.shape]  # [start, stop) on each axis
-    for axis in range(fraction.ndim):
-        for side in (0, 1):
-            for lower in range(beta):
-                trial = [list(pair) for pair in bounds]
-                trial[axis][side] = lower if side == 0 else fraction.shape[axis] - lower
-                inside = fraction[tuple(slice(lo, max(hi, lo)) for lo, hi in trial)]
-                if inside.size and inside.max() <= CROP_EPSILON_CARTESIAN:
-                    bounds = trial
-                    break
-    return tuple((lo, n - hi) for (lo, hi), n in zip(bounds, fraction.shape, strict=True))
-
-
 def _wavelet_history(history: tuple[str, ...]) -> tuple[tuple[int, ...], int]:
-    """The scales of the wavelet filterings of a history without Φ, as M-CROP takes them, and the
-    level the history ends at."""
+    """The scales of the wavelet filterings of a history, its Φ left out, as M-CROP takes them, and
+    the level the history ends at."""
     scales, level = [], 0
     for step in history:
         if step == "down":
@@ -1098,41 +964,31 @@ def spec_lowpass_sides_cartesian(
     history: tuple[str, ...],
     L: int,  # noqa: N803
     pbc: bool,
-    *,
-    crop: str,
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> tuple[tuple[int, int], ...]:
     """The widths at the start and at the end of each axis of the window of a map, 1D or 2D, from
     its ``history`` (the steps of ``STEPS`` from the field at level 0). Implements M-LP2 of
     ``docs/maths_step2.md`` ("Windows"), with M-CROP.
 
-    - A periodic axis has no border: every width is 0, whatever the crop.
-    - A map with no low-pass filter Φ in its history is a wavelet map: the width of M-CROP
-      (``spec_crop_width_cartesian``), the same on every side, whatever the crop.
-    - A map with Φ in its history, by ``crop``:
-      - ``"a"``, the low-pass filter not counted: 0 for X = Φ x⁽ᴶ⁻¹⁾, U_J and Φ U_J; for an arm
-        Φ D U_{j₁}, the width of M-CROP of D U_{j₁} at level J-1, its history without Φ;
-      - ``"b"``, every step counted by its support (``spec_support_sides_cartesian``);
-      - ``"c"``, every step counted by its padded fraction
-        (``spec_padded_fraction_history_cartesian``), each side apart
-        (``spec_fraction_sides_cartesian``).
+    A periodic axis has no border: both widths are 0. On a non-periodic axis, β at the start and
+    max(β, q) at the end, with
+
+    - q, the number of times the low-pass filter Φ was applied: each application spoils mostly the
+      last pixel of its output, where the second of the two central taps of the smoothing kernel
+      falls on a padded sample;
+    - β, the width of M-CROP of the map without its Φ (``spec_crop_width_cartesian``), 0 for a map
+      that no wavelet has filtered.
+
+    So X = Φ x⁽ᴶ⁻¹⁾ loses (0, 1) and Φ U_J (0, 2); an arm Φ D U_{j₁} keeps the width of M-CROP of
+    D U_{j₁} on both sides, as long as it is at least 1; a map without Φ, a wavelet map, keeps its
+    width of M-CROP.
     """
-    if crop not in LOWPASS_CROPS:
-        raise ValueError(f"crop={crop!r}: pass one of {LOWPASS_CROPS} (M-LP2, Windows).")
     _check_history(history)
-    ndim = len(spatial_shape)
     if pbc:
-        return ((0, 0),) * ndim
-    if "phi" not in history or crop == "a":
-        scales, level = _wavelet_history(tuple(step for step in history if step != "phi"))
-        if not scales:
-            return ((0, 0),) * ndim
-        beta = spec_crop_width_cartesian(spatial_shape, scales, level, L, pbc, K)
-        return ((beta, beta),) * ndim
-    if crop == "b":
-        return spec_support_sides_cartesian(spatial_shape, history, K)
-    fraction = spec_padded_fraction_history_cartesian(spatial_shape, history, L, pbc, K)
-    return spec_fraction_sides_cartesian(fraction)
+        return ((0, 0),) * len(spatial_shape)
+    scales, level = _wavelet_history(history)
+    beta = spec_crop_width_cartesian(spatial_shape, scales, level, L, pbc, K) if scales else 0
+    return ((beta, max(beta, history.count("phi"))),) * len(spatial_shape)
 
 
 def spec_window_sides_cartesian(
@@ -1217,8 +1073,6 @@ def spec_windows_lowpass_cartesian(
     L: int,  # noqa: N803
     pbc: bool,
     maps: dict[str, Any],
-    *,
-    crop: str,
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> dict[str, Any]:
     """The windows of the low-pass band at level J-1, True on the samples a mean reads, and what
@@ -1227,7 +1081,7 @@ def spec_windows_lowpass_cartesian(
     (``spec_maps_lowpass_cartesian``).
 
     - ``"maps"``: the window of each map, keyed ``"X"``, j₁ < J (the arm Φ D U_{j₁}) and J (the
-      arm Φ U_J, whose input U_J has the mask of X): the rectangle of its widths by ``crop``
+      arm Φ U_J, whose input U_J has the mask of X): the rectangle of its widths
       (``spec_lowpass_sides_cartesian`` on its history, ``spec_lowpass_histories_cartesian``)
       without its invalid samples. U_J has the window of X.
     - ``"S1"`` and ``"S2"``: the window of X, that of S1[J] and of the centring of U_J.
@@ -1242,7 +1096,7 @@ def spec_windows_lowpass_cartesian(
     windows = {
         key: spec_window_sides_cartesian(
             level_shape,
-            spec_lowpass_sides_cartesian(spatial_shape, history, L, pbc, crop=crop, K=K),
+            spec_lowpass_sides_cartesian(spatial_shape, history, L, pbc, K),
             masks[key],
         )
         for key, history in histories.items()
@@ -1267,8 +1121,6 @@ def spec_statistics_lowpass_cartesian(
     cross_matrix: Any = None,
     standardize: bool = True,
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
-    *,
-    crop: str,
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, 1D or 2D, with the
     low-pass filter as the scale J, in full grids with J + 1 scales, centred as M-COV says.
@@ -1278,8 +1130,7 @@ def spec_statistics_lowpass_cartesian(
     - The wavelet terms, every j < J and every S3 and S4 with j₃ < J, and ``mean`` and ``var``:
       those of ``spec_statistics_centred_cartesian`` (LF33), unchanged.
     - The scale J, orientation 0 (the other orientations NaN), from the maps of
-      ``spec_maps_lowpass_cartesian`` over the windows of ``spec_windows_lowpass_cartesian`` with
-      ``crop``:
+      ``spec_maps_lowpass_cartesian`` over the windows of ``spec_windows_lowpass_cartesian``:
       - X centred first over the window of S1[J], X - ⟨X⟩, unless the plan proves ⟨X⟩ = 0;
         U_J = |X - ⟨X⟩| and its arm Φ U_J (``spec_smooth_masked_cartesian``, the mask of X);
       - S1[J] = ⟨U_J⟩, and the cross S1 of M-S1 on X - ⟨X⟩, never corrected;
@@ -1292,7 +1143,6 @@ def spec_statistics_lowpass_cartesian(
         window gives NaN (OP-3); a window of one pixel gives NaN too, for S1 as for S2, S3 and
         S4 (M-COV, "The window"; ``common.spec_first_moment_window``).
 
-    ``crop`` is one of ``LOWPASS_CROPS``, with no default; on a periodic domain the three agree.
     The pairs of channels as in ``spec_statistics_centred_cartesian``; no normalisation, no
     reduction.
     """
@@ -1304,7 +1154,7 @@ def spec_statistics_lowpass_cartesian(
     )
     field, _ = spec_centre_data(x, ndim, invalid, standardize)
     maps = spec_maps_lowpass_cartesian(field, ndim, J, L, pbc, invalid, K)
-    windows = spec_windows_lowpass_cartesian(x.shape[2:], J, L, pbc, maps, crop=crop, K=K)
+    windows = spec_windows_lowpass_cartesian(x.shape[2:], J, L, pbc, maps, K)
     proved = windows["proved"]
     lowpass = maps["X"]
     if not proved:

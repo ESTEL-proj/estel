@@ -1560,8 +1560,6 @@ def spec_map_window_lowpass_tensor_prod(
     j2: Scale | None,
     j3: Scale,
     invalid: Mask,
-    *,
-    crop: str,
 ) -> NDArray[np.bool_]:
     """The window of one map, the first-layer map W_{j₃} x (``j2`` ``None``) or the arm
     W_{j₃} D_{j₂→j₃} U_{j₂} x, with its mask ``invalid``. Implements M-LP2 of
@@ -1569,11 +1567,9 @@ def spec_map_window_lowpass_tensor_prod(
     and M-WIN.
 
     In each block the widths at the start and the end of each axis of
-    ``cartesian.spec_lowpass_sides_cartesian`` with ``crop``, on the history of that block alone
-    (``spec_histories_lowpass_tensor_prod``) and with its L_a and periodicity: a block whose
-    history has no Φ keeps its width of M-CROP under every crop, since it is a wavelet block and
-    LF60's question is the crop of the low-pass filter only (settled by the orchestrator, 15
-    December 2026). Then without the invalid samples of the map.
+    ``cartesian.spec_lowpass_sides_cartesian`` on the history of that block alone
+    (``spec_histories_lowpass_tensor_prod``), with its L_a and periodicity: a block whose last
+    filter is a wavelet keeps its width of M-CROP. Then without the invalid samples of the map.
     """
     blocks = _check_blocks(blocks)
     sizes = _block_sizes(spatial_shape, blocks)
@@ -1582,7 +1578,7 @@ def spec_map_window_lowpass_tensor_prod(
     for a, history in enumerate(spec_histories_lowpass_tensor_prod(j2, j3, J)):
         level = _level_lowpass(j3[a], J[a])
         shape += [n >> level for n in sizes[a]]
-        sides += cartesian.spec_lowpass_sides_cartesian(sizes[a], history, L[a], pbc[a], crop=crop)
+        sides += cartesian.spec_lowpass_sides_cartesian(sizes[a], history, L[a], pbc[a])
     return cartesian.spec_window_sides_cartesian(tuple(shape), tuple(sides), invalid)
 
 
@@ -1595,8 +1591,6 @@ def spec_windows_lowpass_tensor_prod(
     lowpass: Sequence[bool],
     mask1: dict[Scale, Mask],
     mask2: dict[tuple[Scale, Scale], Mask],
-    *,
-    crop: str,
 ) -> dict[str, Any]:
     """The window of every map and of every mean on a tensor product with the low-pass filter in
     S3 and S4, True on the samples it reads. Implements M-LP2 of ``docs/maths_step2.md``
@@ -1604,9 +1598,9 @@ def spec_windows_lowpass_tensor_prod(
     the first-layer maps and of the arms.
 
     - ``"first"[j]`` and ``"second"[j2, j3]``: the window of each map, in each block the widths of
-      ``cartesian.spec_lowpass_sides_cartesian`` with ``crop`` on the history of that block alone
-      (``spec_histories_lowpass_tensor_prod``): a block whose history has no Φ keeps its width of
-      M-CROP, as in LF57; then without the map's invalid samples.
+      ``cartesian.spec_lowpass_sides_cartesian`` on the history of that block alone
+      (``spec_histories_lowpass_tensor_prod``): a block whose last filter is a wavelet keeps its
+      width of M-CROP, as in LF57; then without the map's invalid samples.
     - ``"S1"[j]`` and ``"S2"[j]``: the window of W_j x; ``"S3"[j2, j3]``: the pair (arm, W_{j₃}
       x); ``"S4"[j1, j2, j3]``: the pair of the two arms; each the intersection of its two maps'
       windows.
@@ -1616,7 +1610,7 @@ def spec_windows_lowpass_tensor_prod(
 
     def window(j2: Scale | None, j3: Scale, invalid: Mask) -> NDArray[np.bool_]:
         return spec_map_window_lowpass_tensor_prod(
-            spatial_shape, blocks, J, L, pbc, j2, j3, invalid, crop=crop
+            spatial_shape, blocks, J, L, pbc, j2, j3, invalid
         )
 
     first = {j: window(None, j, mask1[j]) for j in sets["all"]}
@@ -1674,8 +1668,6 @@ def spec_statistics_lowpass_tensor_prod(
     invalid: Mask = None,
     cross_matrix: Any = None,
     standardize: bool = True,
-    *,
-    crop: str,
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of a tensor-product field ``x``, ``(Nb, Nc, *spatial)``,
     with the mask m⁽⁰⁾ ``invalid``, with the low-pass filter of each block at level J_a - 1 and in
@@ -1685,9 +1677,9 @@ def spec_statistics_lowpass_tensor_prod(
 
     1. The data mean removed first (``common.spec_centre_data``).
     2. The first-layer maps of every scale of J_all (``spec_first_layer_lowpass_tensor_prod``),
-       their windows (``spec_windows_lowpass_tensor_prod`` with ``crop``); the map with the
-       low-pass filter in every block, X, centred first over its own window unless the plan proves
-       its mean zero; U_j = |W_j x|, U_J = |X - ⟨X⟩|; then the arms of every pair of S3, j₃ ∈ J_all
+       their windows (``spec_windows_lowpass_tensor_prod``); the map with the low-pass filter in
+       every block, X, centred first over its own window unless the plan proves its mean zero;
+       U_j = |W_j x|, U_J = |X - ⟨X⟩|; then the arms of every pair of S3, j₃ ∈ J_all
        (``spec_second_layer_lowpass_tensor_prod``).
     3. S1, auto and cross, over the window of its own map, never corrected. S2, S3 and S4 the
        covariances of M-S-TENSORPROD over the window of their pair, G and both means alike,
@@ -1700,8 +1692,7 @@ def spec_statistics_lowpass_tensor_prod(
     ``"ST"`` every block has its low-pass filter, whatever its sizes (OP-34 removed). The
     shapes: S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3 ``(…, *J', *J', *L, *L)``, S4
     ``(…, *J', *J', *J', *L, *L, *L)``, J'_a = J_a + 1 with the low-pass filter; NaN at the other
-    orientations of a low-pass block. ``crop`` is one of ``cartesian.LOWPASS_CROPS``, with no
-    default. No normalisation.
+    orientations of a low-pass block. No normalisation.
     """
     blocks = _check_blocks(blocks)
     n_blocks, n_spatial = len(blocks), sum(blocks)
@@ -1728,7 +1719,7 @@ def spec_statistics_lowpass_tensor_prod(
         if not any(wavelets(j)) and not proved(j, True):
             # X, centred over its own window, that of S1 (M-COV, "What the plan centres").
             own = spec_map_window_lowpass_tensor_prod(
-                x.shape[2:], blocks, J, L, pbc, None, j, mask1[j], crop=crop
+                x.shape[2:], blocks, J, L, pbc, None, j, mask1[j]
             )
             centre = common.spec_window_mean(w[j], own)
             w[j] = w[j] - centre.reshape(*centre.shape, *(1,) * n_spatial)
@@ -1738,9 +1729,7 @@ def spec_statistics_lowpass_tensor_prod(
         v[j2, j3], mask2[j2, j3] = spec_second_layer_lowpass_tensor_prod(
             np.abs(w[j2]), mask1[j2], blocks, j2, j3, J, L, pbc
         )
-    windows = spec_windows_lowpass_tensor_prod(
-        x.shape[2:], blocks, J, L, pbc, flags, mask1, mask2, crop=crop
-    )
+    windows = spec_windows_lowpass_tensor_prod(x.shape[2:], blocks, J, L, pbc, flags, mask1, mask2)
 
     s1 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
     s2 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)

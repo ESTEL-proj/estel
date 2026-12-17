@@ -1099,8 +1099,8 @@ def spec_statistics_lowpass_healpix(
     ``spec_maps_lowpass_healpix`` and the windows of ``spec_windows_lowpass_healpix``: the wavelet
     terms those of ``spec_statistics_centred_healpix`` (LF33); X always centred over its valid
     pixels, since the plan proves no mean zero on HEALPix data, and every S2, S3 and S4 at J
-    corrected. There is no border, so no crop to choose. An empty window gives NaN (OP-3); a window
-    of one pixel gives NaN too, for S1 as for S2, S3 and S4 (M-COV, "The window").
+    corrected. There is no border. An empty window gives NaN (OP-3); a window of one pixel gives
+    NaN too, for S1 as for S2, S3 and S4 (M-COV, "The window").
     """
     nb, nc = x.shape[:2]
     pairs = common._channel_pairs(cross_matrix, nc)
