@@ -109,7 +109,9 @@ def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correc
     axes, the second moment and both means over the same window ("The window"). An empty window
     gives NaN (OP-3), and so does a window of one pixel, whatever ``correct`` says: each mean is
     the pixel itself, so the covariance would be 0 whatever the data. Where the plan proves a zero
-    mean, a level of one pixel holds 0, and ``G`` alone would be 0 too: no exception.
+    mean, ``G`` alone would be 0 too, so there is no exception: one pixel is then the whole level,
+    or, on a tensor product, its periodic block has one sample while the level is larger, and the
+    map holds 0 there, the sum of its wavelet along that block.
     """
     second = spec_window_mean(a * np.conj(b), window)
     if int(window.sum()) == 1:
@@ -120,13 +122,14 @@ def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correc
     return out
 
 
-def spec_first_moment_centred(first: Array, window: NDArray[np.bool_]) -> Array:
-    """The S1 of a map centred first over its window, whose last filter is a low-pass filter: the
-    mean of ``first``, |X - ⟨X⟩| (auto) or its cross form (M-S1), over ``window``. Implements
-    M-COV of ``docs/maths_step2.md`` ("The window", "What the plan centres"), with M-MEAN.
+def spec_first_moment_window(first: Array, window: NDArray[np.bool_]) -> Array:
+    """The S1 of a map over its window: the mean of ``first``, the modulus of the map (auto) or
+    its cross form (M-S1), over ``window``. Implements M-COV of ``docs/maths_step2.md`` ("The
+    window"), with M-MEAN.
 
-    NaN over an empty window (OP-3), and over a window of one pixel, where X - ⟨X⟩ is 0 whatever
-    the data. Every other S1 is ``spec_window_mean``, which keeps its mean over one pixel.
+    NaN over an empty window (OP-3) and over a window of one pixel, where S1 would be the value of
+    a single pixel: S1 and S2, which share the window of their map, are left out together, whatever
+    the last filter of the map.
     """
     mean = spec_window_mean(first, window)
     if int(window.sum()) == 1:
