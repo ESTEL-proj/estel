@@ -424,9 +424,11 @@ def test_statistics_equal_the_fixture(name: str) -> None:
     runs on the fields with their NaN and the mask given, as STL builds its operator.
 
     The families whose values changed on purpose (``compares``; LF33: var, S2, S3, S4 and what they
-    normalise) are not compared. The reductions and the flattening are compared whole, on STL's own
-    ``store`` statistics. ``spec_apply_healpix`` with ``norm="self"``, the reductions and the
-    flattening gives what its steps give one by one.
+    normalise) are not compared. The second moments S1 to S4 of 1.0.0, ``spec_scattering_healpix``
+    on the same maps and masks, stay compared with STL's statistics without normalisation
+    (``tests/spec/test_centred_covariances.py`` ties them to the centred ones). The reductions and
+    the flattening are compared whole, on STL's own ``store`` statistics. ``spec_apply_healpix``
+    with ``norm="self"``, the reductions and the flattening gives what its steps give one by one.
 
     Slow: the oracle loops over the coefficients of J = 3 at ``nside`` 16 (decision 4 on #165).
     """
@@ -445,6 +447,11 @@ def test_statistics_equal_the_fixture(name: str) -> None:
         "L": 4,
         "standardize": False,  # as STL computed the fixture (OP-120)
     }
+    moments = spec.spec_scattering_healpix(
+        expected("field"), nside, cell_ids, config["J"], 4, options["mask"]
+    )
+    for family in common.SCATTERING:
+        assert_parity(moments[family], expected(f"vanilla_{family}"))
     vanilla = spec.spec_apply_healpix(expected("field"), norm="none", **options)
     reference = common.spec_reference(vanilla, config["norm_batch_mean"])
     stored = common.spec_normalize(vanilla, reference)

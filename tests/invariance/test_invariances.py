@@ -9,7 +9,8 @@ off, through ``STOperator.apply`` and through ``estel.functional.scattering``:
   With ``norm="self"`` the divisors of M-NORM follow, so var, the auto S1, S2 and S4 are
   unchanged and S3 is multiplied by the sign of a; mean, which is not normalised, stays ∝ a;
 - **constant shift**, x → x + constant: every family but ``mean`` unchanged, and every family with
-  ``standardize``; on HEALPix data too, the full sky and a partial one, without and with a mask;
+  ``standardize``; without it, on HEALPix data too, the full sky and a partial one, without and
+  with a mask;
 - **time reversal** in 1D with L = 2: the statistics of the reversed field are those of the field
   with the two orientations swapped (ψ₁ = conj(ψ₀), M-WAV-1D);
 - **batch independence**: the statistics of a batch are those of each of its maps alone;

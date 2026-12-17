@@ -38,14 +38,14 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   the means that have the same three share one array.
 
 * **Windows have a kind** (``MeanWeights.kind``; maths.md M-WIN; transfer document, Part III,
-  §19.12, point 1; task T2.13): ``full``, every pixel of the level (periodic data without missing
-  values); ``slice``, a rectangle (non-periodic data without missing values); ``weights``, a
-  0/1 map (data with missing values). For the means of the field and of the first layer, the
-  loop multiplies by the weights only for the third: a full window is a plain sum, a slice a
-  sum over a slice. In the second layer a full window sets nothing to zero, and the other two
-  multiply each map by its 0/1 window: summing the nested rectangles of a level on slices,
-  one product per shell between two of them, was measured slower with the gradient than this
-  product (issue #91). The windows of the pairs are those of M-WIN (one window per pair).
+  §19.12, point 1; task T2.13): ``full``, every pixel of the level (periodic and HEALPix data
+  without missing values); ``slice``, a rectangle (data with a border, without missing values);
+  ``weights``, a 0/1 map (data with missing values). For the means of the field and of the
+  first layer, the loop multiplies by the weights only for the third: a full window is a plain
+  sum, a slice a sum over a slice. In the second layer a full window sets nothing to zero, and
+  the other two multiply each map by its 0/1 window: summing the nested rectangles of a level
+  on slices, one product per shell between two of them, was measured slower with the gradient
+  than this product (issue #91). The windows of the pairs are those of M-WIN (one per pair).
 
 * **The centring** (``centring``, a :class:`CentringSingleDomain`; M-COV, M-WIN; LF33): whether
   the wavelet plan proves the means of the maps zero (``proves_zero_mean``), and otherwise the
@@ -215,7 +215,7 @@ class SecondLayerWindowsSingleDomain:
     windows: tuple[NDArray[np.float64], ...]
     """The distinct windows of these maps, each 1 on the pixels of the window and 0 elsewhere,
     read-only, of the spatial shape of the level of j3; empty when every window is the whole grid
-    (periodic data without missing values), and nothing is set to zero."""
+    (periodic and HEALPix data without missing values), and nothing is set to zero."""
     arm_windows: tuple[int, ...]
     """For each scale of :attr:`arms`, the position of its window in :attr:`windows`; empty
     when :attr:`windows` is."""

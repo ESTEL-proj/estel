@@ -50,9 +50,9 @@ def _data(
     masked: bool = False,
     depth: int = 2,
 ) -> DataHealpix:
-    """A seeded sky of nonzero mean; ``masked``, NaN at the NESTED pixel 63 of ``nside`` 4, one of
-    those that leave the most pixels to the map of the pair (0, 1) at the coarse level: 4 on the
-    full sky, 5 on :data:`PARTIAL`, with L = 4."""
+    """A seeded sky of nonzero mean; ``masked``, NaN at the NESTED pixel 63 of ``nside`` 4, which
+    leaves 4 pixels to the map of the pair (0, 1) at the coarse level, with L = 4, on the full sky,
+    where none leaves more, and on :data:`PARTIAL`."""
     pixels = np.arange(12 * 4**depth) if cell_ids is None else cell_ids
     field = np.random.default_rng(3).standard_normal((1, n_channels, pixels.size)) + 0.7
     mask = None

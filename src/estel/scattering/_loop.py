@@ -418,9 +418,9 @@ class SecondLayerMeans:
     boxes: tuple[Box, ...]
     """Without missing values, the distinct windows of the maps, rectangles, at most one per
     width of M-CROP, or per combination of the widths of the blocks of a tensor product (one, the
-    whole level, on HEALPix data), each as
-    its bounds per spatial axis; the sums are sums over slices, without weights (maths.md M-COV,
-    "Cost"). Empty with missing values, whose windows are the 0/1 maps of the level."""
+    whole level, on HEALPix data), each as its bounds per spatial axis; the sums are sums over
+    slices, without weights (maths.md M-COV, "Cost"). Empty with missing values,
+    whose windows are the 0/1 maps of the level."""
     arm_windows: tuple[int, ...]
     """For each arm, the position of its window among the windows of the means (:attr:`boxes`, or
     the 0/1 maps of the level)."""
@@ -581,7 +581,7 @@ def window_sums(
 ) -> Any:
     """The sums of ``maps``, ``(..., *spatial)``, already zero outside their own windows, over
     each window of the level (maths.md M-COV, "Cost"), ``(..., D)``: over slices, without
-    weights, for rectangles (non-periodic data without mask); with a mask, one real product of
+    weights, for rectangles (data without mask); with a mask, one real product of
     the real and the imaginary parts of the maps, as rows, with the 0/1 windows ``windows``,
     ``(D, *spatial)`` (``data._moments.gram_sum``): half the work of a complex product, whose
     windows would have a zero imaginary part."""

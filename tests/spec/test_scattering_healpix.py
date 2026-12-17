@@ -10,12 +10,13 @@ the data as its scale). The helper's messages name STL as the expected side: her
 Two kinds of cases, under decision 7 of the maintainer on #167:
 
 - **The partial skies of the fixtures,** ``disc_16`` and ``disc_nan_16`` of ``statistics_healpix``,
-  in full, as the full skies are compared with STL (``tests/parity/test_statistics_healpix.py``):
-  the statistics without normalisation, with ``norm="self"`` and its reference, those of the
-  second field with ``norm="ref"``, the five chains of reductions and the two vectors. They are
-  not compared with STL, whose values at the edge of a partial sky are set by its rounding, but
-  with the oracle, which applies the threshold of OP-110 as ESTEL does (decision 3 on #26 and
-  #165). ``disc_nan_16`` has its mask inferred from the NaN of its single map.
+  in full (the full skies against STL: ``tests/parity/test_statistics_healpix.py``, for the families
+  LF33 left unchanged): the statistics without normalisation, with ``norm="self"`` and its
+  reference, those of the second field with ``norm="ref"``, the five chains of reductions and the
+  two vectors. They are not compared with STL, whose values at the edge of a partial sky are set by
+  its rounding, but with the oracle, which applies the threshold of OP-110 as ESTEL does
+  (decision 3 on #26 and #165). ``disc_nan_16`` has its mask inferred from the NaN of its single
+  map.
 - **The options the fixtures do not cover,** at ``nside`` 4 and J = 2, on a masked full sky
   and a masked partial sky: ``standardize=True``, a ``cross_matrix`` without the auto statistics
   of a channel (OP-30), and ``norm="ref"`` with a reference taken with and without

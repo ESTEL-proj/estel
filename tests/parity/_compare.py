@@ -177,7 +177,8 @@ LF33 on HEALPix data, whose plan proves no mean zero: ``var``, S2, S3 and S4 of 
 of ``statistics_healpix`` compared with STL, full skies without a mask included, with the references
 (``var_ref``, ``s2_ref``), and what they normalise or hold: the normalised S1, the reductions and
 the vectors (:data:`COV_HEALPIX`). ``mean`` and the raw S1 stay compared, and so do the operators,
-the masks and the tables of ``operators_healpix``. The loss and the final field of
+the masks and the tables of ``operators_healpix``, and the raw S1 to S4 of the oracle of 1.0.0
+(``tests/spec/test_healpix.py``). The loss and the final field of
 ``synthesis_healpix`` are removed as those of the 2D syntheses, its iteration counts and settings
 staying compared."""
 
