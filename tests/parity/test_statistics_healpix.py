@@ -6,13 +6,20 @@ configuration: STL's statistics without normalisation (``vanilla``), with ``norm
 on a target field (``store``) and the reference its operator stored (``var_ref``, ``s2_ref``),
 the statistics of a second field with ``norm="load_ref"`` and that reference (``load``), the
 five chains of reductions of the ``store`` statistics, and the two flat vectors of
-``to_flatten(flatten_complex=True)``. ESTEL computes the same on the stored inputs with one
+``to_flatten(flatten_complex=True)``. ESTEL computes the first three on the stored inputs with one
 ``STOperator``, built with STL's ``standardize=False`` and applied with ``norm="none"``,
-``"self"`` and ``"ref"`` (task T2.19), and one call of
-``STStatistics.reduce`` per chain, and every array is compared with ``assert_parity``: same
+``"self"`` and ``"ref"`` (task T2.19), and the arrays are compared with ``assert_parity``: same
 shape, NaN at the same positions, values within the tolerances of transfer document, Part II, §14.3,
 in the run's dtype. ``mean`` takes the standard deviation of the data as its scale (transfer
 document, Part II, §14.3).
+
+**LF33.** On HEALPix data every S2, S3 and S4 is a covariance and ``var`` the variance (maths.md
+M-COV), so that STL no longer gives them, nor what they normalise or hold: the raw S1 and ``mean``
+stay compared, and nothing is left of the reductions and of the vectors
+(``tests/parity/_compare.py``, ``REMOVED``). ESTEL is compared with the oracle on all of them
+(``tests/spec/test_scattering_healpix.py``, ``tests/scattering/test_centring_healpix.py``), and the
+oracle's reductions and flattening with STL's, on STL's own statistics
+(``tests/spec/test_healpix.py``).
 
 The configurations compared with STL are the full skies, ``full_8``, ``full_16_cross`` and
 ``nan_16``. ``nan_16`` runs on the fields with their NaN and its mask given, as STL builds its
@@ -32,7 +39,6 @@ on the issue, and change no fixture, tolerance or reference to make a test pass.
 
 from __future__ import annotations
 
-import functools
 import warnings
 from typing import Any
 
@@ -40,19 +46,12 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from estel import DataHealpix, STOperator, STStatistics, _config
+from estel import DataHealpix, STOperator, _config
 from estel.backend._protocol import DType
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
 
 CASE = "statistics_healpix"
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
-REDUCED = {
-    "iso": ("S1", "S2", "S3", "S4"),
-    "angular": ("S3", "S4"),
-    "iso_angular": ("S3", "S4"),
-    "iso_scale": ("S3", "S4"),
-    "iso_angular_scale": ("S3", "S4"),
-}
 COMPARED_WITH_STL = ("full_8", "full_16_cross", "nan_16")
 """The configurations of ``statistics_healpix`` compared with STL: every full sky (OP-110)."""
 MARKS = {
@@ -61,9 +60,8 @@ MARKS = {
     "nan_16": (pytest.mark.slow,),  # nside 16, with the masks of the plan
 }
 pytestmark = pytest.mark.maths(
-    "M-DATA-HEALPIX", "M-MASK-HEALPIX", "M-MEAN", "M-MOM", "M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN",
-    "M-NORM", "M-RED-ISO", "M-RED-ANG", "M-RED-SCALE", "M-FLAT",
-)  # fmt: skip
+    "M-DATA-HEALPIX", "M-MASK-HEALPIX", "M-MEAN", "M-MOM", "M-S1", "M-CHAN", "M-NORM"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -82,7 +80,7 @@ def _params() -> list[Any]:
 
 
 class _Run:
-    """ESTEL on one configuration: the three operators, their statistics and the reductions."""
+    """ESTEL on one configuration: its operator and its statistics with each normalisation."""
 
     def __init__(self, name: str) -> None:
         self.config = config = _configs()[name]
@@ -110,75 +108,37 @@ class _Run:
                 target, norm="self", ref_batch_mean=config["norm_batch_mean"]
             )
             self.loaded = self.operator.apply(other, norm="ref")
-        angular: dict[str, Any] = {
-            "angular_fourier": True,
-            "angular_harmonics": config["harmonics_angle"],
-        }
-        scale: dict[str, Any] = {
-            "scale_cosine": True,
-            "scale_harmonics": config["harmonics_scale"],
-            "dj": config["dj"],
-        }
-        stored = self.stored
-        self.reduced: dict[str, STStatistics] = {
-            "iso": stored.reduce(iso=True),
-            "angular": stored.reduce(**angular),
-            "iso_angular": stored.reduce(iso=True, **angular),
-            "iso_scale": stored.reduce(iso=True, **scale),
-            "iso_angular_scale": stored.reduce(iso=True, **angular, **scale),
-        }
 
     def expected(self, name: str, key: str) -> NDArray[Any]:
         return self.fixture[f"{name}_{key}"]
 
 
-@functools.cache
-def _run(name: str, dtype: DType) -> _Run:
-    """One run per configuration and dtype, shared by the three tests below, which check
-    different outputs of the same computation; ``dtype`` is the run's, which ``_run_dtype``
-    sets."""
-    return _Run(name)
-
-
 @pytest.mark.parametrize("name", _params())
 def test_statistics_equal_stl(name: str, dtype: DType) -> None:
     """The statistics without normalisation, with ``norm="self"`` and its reference, and those of
-    a second field with ``norm="ref"``."""
-    run = _run(name, dtype)
+    a second field with ``norm="ref"``: every family but those whose values changed on purpose
+    (``compares``), the normalised S1 apart from the raw one (``"S1_norm"``)."""
+    run = _Run(name)
     reference = run.operator._reference
     assert reference is not None
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
     var_ref = run.expected(name, "var_ref")
-    assert_parity(np.asarray(reference.var), var_ref, dtype)
-    assert_parity(np.asarray(reference.s2_sqrt), run.expected(name, "s2_ref"), dtype)
+    if compares(CASE, name, "var"):
+        assert_parity(np.asarray(reference.var), var_ref, dtype)
+    if compares(CASE, name, "S2"):
+        assert_parity(np.asarray(reference.s2_sqrt), run.expected(name, "s2_ref"), dtype)
     raw = run.expected(name, "vanilla_var")
     for kind, stats in (("vanilla", run.vanilla), ("store", run.stored), ("load", run.loaded)):
         # The variance before normalisation, for the scale of mean (transfer document, Part II,
         # §14.3).
         raw_var = raw if kind == "vanilla" else run.expected(name, f"{kind}_var") * var_ref
         for family in FAMILIES:
+            key = "S1_norm" if family == "S1" and kind != "vanilla" else family
+            if not compares(CASE, name, key):
+                continue
             scale = float(np.sqrt(np.max(raw_var))) if family == "mean" else None
             expected = run.expected(name, f"{kind}_{family}")
             assert_parity(np.asarray(stats.full_grid(family)), expected, dtype, scale=scale)
-
-
-@pytest.mark.parametrize("name", _params())
-def test_reduced_statistics_equal_stl(name: str, dtype: DType) -> None:
-    """The five chains of STL's reductions, each one call of ``reduce``."""
-    run = _run(name, dtype)
-    for key, families in REDUCED.items():
-        for family in families:
-            expected = run.expected(name, f"{key}_{family}")
-            assert_parity(np.asarray(run.reduced[key].full_grid(family)), expected, dtype)
-
-
-@pytest.mark.parametrize("name", _params())
-def test_vectors_equal_stl(name: str, dtype: DType) -> None:
-    """``to_vector`` is STL's ``to_flatten(flatten_complex=True)``, of the ``norm="self"``
-    statistics and of their three reductions in a row."""
-    run = _run(name, dtype)
-    assert_parity(np.asarray(run.stored.to_vector()), run.expected(name, "vector"), dtype)
-    reduced = run.reduced["iso_angular_scale"].to_vector()
-    assert_parity(np.asarray(reduced), run.expected(name, "vector_reduced"), dtype)
 
 
 def test_the_configurations_exercise_what_they_are_named_for() -> None:

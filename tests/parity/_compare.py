@@ -51,8 +51,12 @@ COV = frozenset({"S2", "var"})
 COV_NORM = frozenset({"S1", "S2", "var"})
 """LF33 on open or masked data, normalised statistics: S1 and S2 are divided by the s2 reference,
 the square root of S2 (sigma, ``s2_ref``), which changed."""
+COV_HEALPIX = frozenset({"S2", "S3", "S4", "var", "vector", "S1_norm"})
+"""LF33 on HEALPix data, where every S2, S3 and S4 is corrected, full skies included. The fixture
+holds raw and normalised statistics: ``"S1_norm"`` removes the normalised S1 alone (``store``,
+``load`` and their reductions), the raw S1 staying compared."""
 SINGLE = "default"
-"""The configuration name of a fixture that holds one case (the 2D syntheses)."""
+"""The configuration name of a fixture that holds one case (the syntheses)."""
 REMOVED: dict[str, dict[str, Removed]] = {
     "scattering_2d": {
         **dict.fromkeys(("periodic", "cross_matrix"), VAR),
@@ -88,6 +92,8 @@ REMOVED: dict[str, dict[str, Removed]] = {
     "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"}},
     "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
     "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field"})},
+    "statistics_healpix": dict.fromkeys(("full_8", "full_16_cross", "nan_16"), COV_HEALPIX),
+    "synthesis_healpix": {SINGLE: frozenset({"loss", "field"})},
     # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
     # S2 mean, M-CROP leaves it no pixel, so that mean alone is empty since LF57 (OP-3).
     "plan_2d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
@@ -155,7 +161,7 @@ changes (the spectrum fixture), and stays elsewhere (the normalised vectors of t
 fixtures, whose var is 1). The losses of the 2D syntheses (``synthesis_2d``, ``synthesis_ps_2d``,
 configuration :data:`SINGLE`) differ from STL's by their var term from the start, so their losses
 (``"loss"``) and final fields (``"field"``) are removed, their iteration counts, operators and
-references staying compared; the HEALPix synthesis is unchanged.
+references staying compared.
 
 LF33 on tensor products: ``var`` of every configuration of ``scattering_tensor_prod`` but the
 standardised one, and the S2 of the scales the plan corrects, alone (the keys ``("S2", j)``):
@@ -165,7 +171,16 @@ compared, and so do S3 and S4 where a block is periodic at J = 1 (C) or every bl
 single_2d). In ``statistics_tensor_prod``, the blocks of C, the normalised S1 and S2 of the one
 scale corrected, its reference, var and the two flat vectors, which hold them. The synthesis loss
 of ``gradient_tensor_prod`` holds var and that scale, so that its value and its gradient differ
-from STL's as a whole: its test is removed."""
+from STL's as a whole: its test is removed.
+
+LF33 on HEALPix data, whose plan proves no mean zero: ``var``, S2, S3 and S4 of every configuration
+of ``statistics_healpix`` compared with STL, full skies without a mask included, with the references
+(``var_ref``, ``s2_ref``), and what they normalise or hold: the normalised S1, the reductions and
+the vectors (:data:`COV_HEALPIX`). ``mean`` and the raw S1 stay compared, and so do the operators,
+the masks and the tables of ``operators_healpix``, and the raw S1 to S4 of the oracle of 1.0.0
+(``tests/spec/test_healpix.py``). The loss and the final field of
+``synthesis_healpix`` are removed as those of the 2D syntheses, its iteration counts and settings
+staying compared."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:

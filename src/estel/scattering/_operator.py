@@ -76,7 +76,7 @@ class STOperator:
         Remove the mean and divide by the standard deviation of each map before the transform
         (M-STD), True by default (OP-120); both values are kept with the statistics. A map of
         zero variance then has NaN statistics. ``standardize=False`` does not divide; the mean,
-        kept as the statistic ``mean``, is still removed first, except on HEALPix data (M-COV).
+        kept as the statistic ``mean``, is still removed first (M-COV).
     cross_matrix : array_like or None
         A boolean ``(Nc, Nc)`` array: the diagonal entry of a channel asks for its auto
         statistics, the entry ``[c1, c2]``, c1 < c2, for the cross statistics of the pair; the

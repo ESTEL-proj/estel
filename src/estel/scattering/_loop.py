@@ -72,10 +72,9 @@ def _global_sum(partial_sums: Any) -> Any:
     with the low-pass filter in every block, where the plan centres it, before it does (M-LP,
     OP-42): a real ``(Nb, 1, …, 1, Nc)`` array, in double precision where the backend has it,
     unstacked, one axis per block. Before all this, both loops call it twice for the data mean,
-    which they remove twice (maths.md M-COV, "The data mean, first"; on HEALPix data with
-    ``standardize`` only), and once for the standard deviation with ``standardize``, each
-    time on a real ``(Nb, Nc)`` array. It must therefore add element by element, whatever the
-    shape, as an Allreduce does.
+    which they remove twice (maths.md M-COV, "The data mean, first"), and once for the standard
+    deviation with ``standardize``, each time on a real ``(Nb, Nc)`` array. It must therefore add
+    element by element, whatever the shape, as an Allreduce does.
 
     In 1.0.0 the data are never partitioned, and this is the identity. In step 2, each MPI rank
     holds a partition of the data (``DataHealpix(partition=…)``), and this is an MPI Allreduce
@@ -127,7 +126,6 @@ def field_moments(
     denominator: float,
     axes: tuple[int, ...],
     standardized: bool,
-    centred: bool = False,
 ) -> FieldMoments:
     """The field standardised when ``standardized`` (STL's ``apply(standardize=True)``, M-MOM,
     M-STD), with the mean and the standard deviation removed, and the sums of its ``mean`` and
@@ -135,29 +133,21 @@ def field_moments(
     (M-MOM). Shared by the loops of single-domain data and of tensor products; every sum goes
     through :func:`_global_sum`.
 
-    With ``centred`` (maths.md M-COV, "The data mean, first"; reference, §10.7.11, rule 7), the
-    mean μ of each map over its valid pixels is removed first, whatever ``standardized`` says,
-    and twice (``data._moments.remove_mean``): without the standardisation, ``mean`` is μ and
-    ``var`` the variance of the field; with it, the standardisation has removed μ already, and
-    both are those of 1.0.0."""
+    The mean μ of each map over its valid pixels is removed first, whatever ``standardized``
+    says, and twice (maths.md M-COV, "The data mean, first"; reference, §10.7.11, rule 7;
+    ``data._moments.remove_mean``): without the standardisation, ``mean`` is μ and ``var`` the
+    variance of the field; with it, the standardisation has removed μ already, and both are those
+    of 1.0.0."""
     mean_pre_std = std_pre_std = None
     if standardized:
         x, mean_pre_std, std_pre_std = standardize(
             x, weights, denominator, axes, global_sum=_global_sum
         )
-    elif centred:
+        sum_x = sum_valid(x, weights, axes)
+    else:
         x, _, sum_x = remove_mean(x, weights, denominator, axes, _global_sum)
-        return FieldMoments(
-            x,
-            [
-                _Sum("mean", sum_x, denominator),
-                _Sum("var", cov_sum_valid(x, x, weights, axes), denominator),
-            ],
-            mean_pre_std,
-            std_pre_std,
-        )
     sums = [
-        _Sum("mean", sum_valid(x, weights, axes), denominator),
+        _Sum("mean", sum_x, denominator),
         _Sum("var", cov_sum_valid(x, x, weights, axes), denominator),
     ]
     return FieldMoments(x, sums, mean_pre_std, std_pre_std)
@@ -427,9 +417,10 @@ class SecondLayerMeans:
 
     boxes: tuple[Box, ...]
     """Without missing values, the distinct windows of the maps, rectangles, at most one per
-    width of M-CROP, or per combination of the widths of the blocks of a tensor product, each as
-    its bounds per spatial axis; the sums are sums over slices, without weights (maths.md M-COV,
-    "Cost"). Empty with missing values, whose windows are the 0/1 maps of the level."""
+    width of M-CROP, or per combination of the widths of the blocks of a tensor product (one, the
+    whole level, on HEALPix data), each as its bounds per spatial axis; the sums are sums over
+    slices, without weights (maths.md M-COV, "Cost"). Empty with missing values,
+    whose windows are the 0/1 maps of the level."""
     arm_windows: tuple[int, ...]
     """For each arm, the position of its window among the windows of the means (:attr:`boxes`, or
     the 0/1 maps of the level)."""
@@ -590,7 +581,7 @@ def window_sums(
 ) -> Any:
     """The sums of ``maps``, ``(..., *spatial)``, already zero outside their own windows, over
     each window of the level (maths.md M-COV, "Cost"), ``(..., D)``: over slices, without
-    weights, for rectangles (non-periodic data without mask); with a mask, one real product of
+    weights, for rectangles (data without mask); with a mask, one real product of
     the real and the imaginary parts of the maps, as rows, with the 0/1 windows ``windows``,
     ``(D, *spatial)`` (``data._moments.gram_sum``): half the work of a complex product, whose
     windows would have a zero imaginary part."""

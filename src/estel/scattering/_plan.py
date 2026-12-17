@@ -26,8 +26,7 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   comes from it: this module holds no geometry formula.
 * **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-CROP): 1 on
   the pixels that enter the mean, 0 elsewhere, and their sum; and the means that have no
-  valid pixel, or a single one on 1D and 2D data and on tensor products, whose coefficients are
-  NaN (OP-3; M-COV, "The window").
+  valid pixel, or a single one, whose coefficients are NaN (OP-3; M-COV, "The window").
 
 * **The windows of the second layer** (``second_layer``, one :class:`SecondLayerWindowsSingleDomain`
   per scale j3 of the second convolution; maths_step2.md M-GRAM): the scales j2 whose second-layer
@@ -39,19 +38,20 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   the means that have the same three share one array.
 
 * **Windows have a kind** (``MeanWeights.kind``; maths.md M-WIN; transfer document, Part III,
-  §19.12, point 1; task T2.13): ``full``, every pixel of the level (periodic data without missing
-  values); ``slice``, a rectangle (non-periodic data without missing values); ``weights``, a
-  0/1 map (data with missing values). For the means of the field and of the first layer, the
-  loop multiplies by the weights only for the third: a full window is a plain sum, a slice a
-  sum over a slice. In the second layer a full window sets nothing to zero, and the other two
-  multiply each map by its 0/1 window: summing the nested rectangles of a level on slices,
-  one product per shell between two of them, was measured slower with the gradient than this
-  product (issue #91). The windows of the pairs are those of M-WIN (one window per pair).
+  §19.12, point 1; task T2.13): ``full``, every pixel of the level (periodic and HEALPix data
+  without missing values); ``slice``, a rectangle (data with a border, without missing values);
+  ``weights``, a 0/1 map (data with missing values). For the means of the field and of the
+  first layer, the loop multiplies by the weights only for the third: a full window is a plain
+  sum, a slice a sum over a slice. In the second layer a full window sets nothing to zero, and
+  the other two multiply each map by its 0/1 window: summing the nested rectangles of a level
+  on slices, one product per shell between two of them, was measured slower with the gradient
+  than this product (issue #91). The windows of the pairs are those of M-WIN (one per pair).
 
 * **The centring** (``centring``, a :class:`CentringSingleDomain`; M-COV, M-WIN; LF33): whether
-  the plan proves the means of the maps zero, and otherwise the windows over which it takes
-  them, the windows of the pairs: no mean on a periodic domain without mask, rectangles on
-  non-periodic data without mask, the 0/1 windows of the level with a mask.
+  the wavelet plan proves the means of the maps zero (``proves_zero_mean``), and otherwise the
+  windows over which the loop takes them, the windows of the pairs: no mean on a periodic 1D or
+  2D domain without mask; without mask, rectangles on non-periodic 1D and 2D data, and the whole
+  level on HEALPix data, which have no border; the 0/1 windows of the level with a mask.
 
 Each mean of the loop is a (co)variance of operands described by their convolution history,
 the scales of the convolutions applied, which in ESTEL is plan data rather than data state
@@ -90,10 +90,10 @@ whose fields are those of the private base class ``_PlanFieldsSingleDomain``, an
 A mean with no pixel left is where STL divides by zero, and its coefficient is NaN (M-MEAN,
 OP-3). The plan knows these means statically: it leaves them out of ``first_layer``, ``s3``
 and ``s4``, lists them in ``empty_scales``, ``empty_s3_pairs`` and ``empty_s4_triples``, and
-warns once, naming them. On 1D and 2D data it leaves out the means over a single pixel likewise,
-listed in ``one_pixel``, with a warning of their own (M-COV, "The window"). The
-computation does not compute them, the full grid holds NaN there, like the structural NaN, with
-no division 0/0 and so no NaN in gradients, and ``to_vector`` leaves them out (tasks T2.4, T2.5).
+warns once, naming them. It leaves out the means over a single pixel likewise, listed in
+``one_pixel``, with a warning of their own (M-COV, "The window"). The computation does not
+compute them, the full grid holds NaN there, like the structural NaN, with no division 0/0 and so
+no NaN in gradients, and ``to_vector`` leaves them out (tasks T2.4, T2.5).
 Building the plan raises an error only when a whole family (mean and var, S1 and S2, S3, S4) has
 no computable coefficient. The plan of a tensor product does the same with multi-indices: its
 loop lists these means (``LoopTensorProd.empty``, ``LoopTensorProd.one_pixel``) and leaves them out
@@ -139,7 +139,6 @@ from ..wavelets._operator import (
     History,
     MeanWeights,
     WaveletOperatorSingleDomain,
-    WaveletPlanCartesian,
     WaveletPlanSingleDomain,
     build_wavelet_plan_with_tables_single_domain,
 )
@@ -216,7 +215,7 @@ class SecondLayerWindowsSingleDomain:
     windows: tuple[NDArray[np.float64], ...]
     """The distinct windows of these maps, each 1 on the pixels of the window and 0 elsewhere,
     read-only, of the spatial shape of the level of j3; empty when every window is the whole grid
-    (periodic data without missing values), and nothing is set to zero."""
+    (periodic and HEALPix data without missing values), and nothing is set to zero."""
     arm_windows: tuple[int, ...]
     """For each scale of :attr:`arms`, the position of its window in :attr:`windows`; empty
     when :attr:`windows` is."""
@@ -231,22 +230,23 @@ CentringRegime = Literal["proved", "slices", "weights"]
 
 @dataclass(frozen=True, eq=False)
 class CentringSingleDomain:
-    """How the plan centres the statistics of 1D and 2D data (maths.md M-COV, M-WIN; reference,
-    §10.7.11, rules 1, 2, 4, 5 and 7; LF33).
+    """How the plan centres the statistics of single-domain data, 1D, 2D and HEALPix (maths.md
+    M-COV, M-WIN; reference, §10.7.11, rules 1, 2, 4, 5 and 7; LF33).
 
     The data mean is removed first, always (rule 7). S1 takes no correction. S2, S3 and S4 are
     the covariances ``G - m conj(m')`` of their maps, each mean over the window of its pair,
     unless the plan proves the means zero (rule 2): every map of S2, S3 and S4 ends with a
-    wavelet, whose mean is zero when its window is the whole level of a periodic domain without
-    mask.
+    wavelet, and the wavelet plan says whether the mean of such a map is proved zero
+    (``WaveletPlanSingleDomain.proves_zero_mean``).
     """
 
     regime: CentringRegime
-    """``"proved"``: a periodic domain without mask; every window is the whole level and every
-    mean is proved zero: no mean is taken and nothing is corrected, the values and the cost of
-    1.0.0. ``"slices"``: non-periodic data without mask; the windows are rectangles, one per
-    width. ``"weights"``: data with missing values; the windows are 0/1 maps, and the means of
-    a level are one product of its zeroed maps with its windows."""
+    """``"proved"``: every mean is proved zero (periodic 1D and 2D data without mask): no mean is
+    taken and nothing is corrected, the values and the cost of 1.0.0. ``"slices"``: no mask; the
+    windows are rectangles, one per width on non-periodic 1D and 2D data, and the whole level on
+    HEALPix data, which have no border: one plain sum per map. ``"weights"``: data with missing
+    values; the windows are 0/1 maps, and the means of a level are one product of its zeroed maps
+    with its windows."""
     second_layer: Mapping[int, SecondLayerMeans]
     """Per scale j3 of the plan's ``second_layer``, its windows for the means; empty with
     ``"proved"``."""
@@ -462,6 +462,8 @@ class _PlanFieldsSingleDomain:
     files store it (``Data._meta_content``). The equality and the hash of plans rest on the
     wavelet plan (``wavelets._key``, in ``_key``), which holds the same metadata; ``meta`` is
     what ``_check_data`` and the files read."""
+    centring: CentringSingleDomain
+    """How the plan centres (M-COV, M-WIN; LF33)."""
     _key: tuple[Any, ...] = field(repr=False)
     spectrum: SpectrumEstimatorPlan2D | None = None
     """The power spectrum of the statistics (maths.md §1.9), or ``None`` when they do not hold
@@ -469,15 +471,11 @@ class _PlanFieldsSingleDomain:
     of ``spectra._estimators`` on the field after the standardisation, and
     writes it after the values of the loop, the last floats of the buffer (task T4.1). It reads
     the field as in 1.0.0: not centred when ``standardize=False`` (maths.md M-COV)."""
-    centring: CentringSingleDomain | None = None
-    """How the plan centres (M-COV, M-WIN; LF33) on 1D and 2D data; ``None`` on HEALPix data,
-    which keep the moments of 1.0.0 until LF33's pull request for them."""
     one_pixel: tuple[tuple[Any, ...], ...] = ()
-    """The means of 1D and 2D data whose window has one pixel: ``("S1", j)``, S1 and S2,
-    ``("S3", j2, j3)`` and ``("S4", j1, j2, j3)``. They are left out as the empty ones are: NaN
-    coefficients, not computed (maths.md M-COV, "The window"). Empty on periodic data without
-    mask, whose levels have at least 2 pixels per axis, and on HEALPix data until LF33's pull
-    request for them."""
+    """The means whose window has one pixel: ``("S1", j)``, S1 and S2, ``("S3", j2, j3)`` and
+    ``("S4", j1, j2, j3)``. They are left out as the empty ones are: NaN coefficients, not
+    computed (maths.md M-COV, "The window"). Empty on periodic data without mask, whose levels
+    have at least 2 pixels per axis, and 12 on a full HEALPix sky."""
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -690,9 +688,9 @@ def build_plan_with_tables_single_domain(
     divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8), and when no mean of a whole family of
     statistics can be computed (M-MEAN, OP-3). Warns once when some means have no valid pixel,
     listing them (their coefficients are NaN, OP-3): the missing values, or a crop of M-CROP
-    that leaves no pixel, never reduced to fit the grid; and once, on 1D and 2D data, when some
-    have a single pixel (M-COV, "The window"). ``stacklevel`` places the warnings, as
-    for ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller.
+    that leaves no pixel, never reduced to fit the grid; and once when some have a single
+    pixel (M-COV, "The window"). ``stacklevel`` places the warnings, as for ``warnings.warn``,
+    from the caller of this function: 1 for that caller, 2 for its caller.
 
     With ``compute_PS``, the statistics also hold the 2D power spectrum (``None``: on 2D data
     only, the default of ``STOperator``), with ``n_bins`` bins,
@@ -738,14 +736,10 @@ def build_plan_with_tables_single_domain(
     }
     candidates = WaveletOperatorSingleDomain.from_parts(data, wavelets).mean_weights(means)
     empty = frozenset(key for key, w in candidates.items() if w is None)
-    # HEALPix data keep the means over one pixel until LF33's pull request for them.
     one_pixel = tuple(
         key
         for key, w in candidates.items()
-        if isinstance(wavelets, WaveletPlanCartesian)
-        and key != "moments"
-        and w is not None
-        and w.denominator == 1
+        if key != "moments" and w is not None and w.denominator == 1
     )
     _check_empty_means(tuple(means), empty, stacklevel + 1, one_pixel)
     # The means that are computed.
@@ -778,6 +772,7 @@ def build_plan_with_tables_single_domain(
         empty_s3_pairs=tuple(p for p in s3_pairs if ("S3", *p) in empty),
         empty_s4_triples=tuple(t for t in s4_triples if ("S4", *t) in empty),
         meta=data._meta(),
+        centring=_centring_single_domain(wavelets, weights, s3, second_layer),
         _key=(
             wavelets,
             data.n_channels,
@@ -786,7 +781,6 @@ def build_plan_with_tables_single_domain(
             spectrum,
         ),
         spectrum=spectrum,
-        centring=_centring_single_domain(wavelets, weights, s3, second_layer),
         one_pixel=one_pixel,
     )
     return plan, tables
@@ -964,7 +958,7 @@ class STPlanTensorProd(STPlan):
     def one_pixel(self) -> tuple[tuple[Any, ...], ...]:
         """The keys of the means whose window has a single pixel, ``("S1", j)`` (S1 and S2),
         ``("S3", j2, j3)`` and ``("S4", j1, j2, j3)``, in the order of the loop: NaN coefficients,
-        not computed and not stored (M-COV, "The window"), as on 1D and 2D data. They are not
+        not computed and not stored (M-COV, "The window"), as on single-domain data. They are not
         in the three above, which have none."""
         return tuple(key for key in self.loop.means if key in self.loop.one_pixel)
 
@@ -1203,19 +1197,16 @@ def _centring_single_domain(
     weights: Mapping[Any, MeanWeights],
     s3: Mapping[tuple[int, int], MeanWeights],
     second_layer: Mapping[int, SecondLayerWindowsSingleDomain],
-) -> CentringSingleDomain | None:
+) -> CentringSingleDomain:
     """The :class:`CentringSingleDomain` of a plan (maths.md M-COV, "Cost", "What the plan
-    centres"; M-WIN), from its wavelet plan and the weights of its means; ``None`` on HEALPix
-    data (LF33's pull request for them).
+    centres"; M-WIN), from its wavelet plan and the weights of its means.
 
-    On a periodic domain without mask every mean is proved zero: no window is kept. Otherwise,
-    per scale j3, the windows of the maps of its level, the window of each arm (that of S4 at
-    (j2, j2, j3), a mean of that map alone) and of the band map (that of S1 at j3), with the
-    number of pixels of each intersection: rectangles without mask, at most one per width, and
-    the 0/1 maps of ``second_layer`` with a mask."""
-    if not isinstance(wavelets, WaveletPlanCartesian):
-        return None
-    if wavelets.mask is None and wavelets.pbc:
+    Where the wavelet plan proves every mean zero, no window is kept. Otherwise, per scale j3,
+    the windows of the maps of its level, the window of each arm (that of S4 at (j2, j2, j3), a
+    mean of that map alone) and of the band map (that of S1 at j3), with the number of pixels of
+    each intersection: rectangles without mask, at most one per width, and the 0/1 maps of
+    ``second_layer`` with a mask."""
+    if wavelets.proves_zero_mean:
         return CentringSingleDomain(regime="proved", second_layer=MappingProxyType({}))
     regime: CentringRegime = "slices" if wavelets.mask is None else "weights"
     means = {

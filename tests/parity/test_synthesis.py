@@ -30,11 +30,12 @@ difference of the field 1.3e-13 for values up to 6.0. On HEALPix (T5.8, measured
 of the loss is at most 5.0e-13, at iteration 17, and the largest difference of the field 9.1e-13 for
 values up to 9.0.
 
-**LF33.** On 2D data ``var`` is the variance (maths.md M-COV): the loss of the two 2D cases moves
-by the change of its var term at the start (6.5e-5, a relative 2.5e-8), and then along the
-iterations. Their losses (``"loss"``, the first evaluation included) and final fields
-(``"field"``) are no longer compared with STL (``tests/parity/_compare.py``, ``REMOVED``); their
-iteration counts, operators and references are, and the HEALPix case is compared whole.
+**LF33.** ``var`` is the variance (maths.md M-COV): the loss of the two 2D cases moves by the change
+of its var term at the start (6.5e-5, a relative 2.5e-8), and then along the iterations. On HEALPix,
+S2, S3 and S4 change too, and the loss by up to 5 % within the 20 iterations. The losses of the
+three cases (``"loss"``, the first evaluation included) and their final fields (``"field"``) are no
+longer compared with STL (``tests/parity/_compare.py``, ``REMOVED``); their iteration counts, their
+settings and, in 2D, their operators and references are.
 """
 
 from __future__ import annotations

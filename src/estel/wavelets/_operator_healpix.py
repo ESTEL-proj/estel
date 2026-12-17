@@ -98,6 +98,13 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
         M-CROP, "Where")."""
         return 0
 
+    @property
+    def proves_zero_mean(self) -> bool:
+        """Never, even on the full sky without a mask, whose ``pbc`` is True: the stencils turn
+        with the gauge and interpolate between pixels, so a wavelet map keeps a small mean
+        (maths.md M-COV, "What the plan centres")."""
+        return False
+
     def level_cell_ids(self, level: int) -> NDArray[np.int64] | None:
         """The NESTED pixels of ``level``, ascending, or ``None`` on the full sky."""
         return None if self.cell_ids is None else self.cell_ids.at_level(level)

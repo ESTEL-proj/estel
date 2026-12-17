@@ -9,12 +9,13 @@ positions the static layout marks present), and the moments removed by ``standar
 
 The cases are the smallest data that run the whole loop, J = 2. Together they cover 1D, 2D and
 HEALPix (task T5.6: the full sky at ``nside`` 4, and a partial sky of 80 pixels at ``nside`` 8
-with 2 missing pixels, the smallest where every mean keeps a valid pixel), ``pbc`` on
-and off, missing values, two channels with their cross terms, ``standardize``, a batch, and the
-three normalisations (M-NORM), passed at the call of ``estel.functional.scattering`` (task
-T2.19). With ``norm="self"`` the reference is part of the function, so its derivative is part of
-what is checked; with ``norm="ref"`` the reference comes from other data and is fixed. The
-operators are built with ``standardize=False`` unless the case standardises.
+with 2 missing pixels, the fewest whole pixels of ``nside`` 2, counted from pixel 0, where every
+mean keeps two valid pixels), ``pbc`` on and off, missing values, two channels with their cross
+terms, ``standardize``, a batch, and the three normalisations (M-NORM), passed at the call of
+``estel.functional.scattering`` (task T2.19). With ``norm="self"`` the reference is part of the
+function, so its derivative is part of what is checked; with ``norm="ref"`` the reference comes
+from other data and is fixed. The operators are built with ``standardize=False`` unless the case
+standardises.
 """
 
 from __future__ import annotations
@@ -70,9 +71,9 @@ SMALLEST = Case("1d-pbc", Data1D, (1, 1, 8), pbc=True, options={"norm": "none"})
 
 CASES = (
     SMALLEST,
-    # 24 pixels, the smallest even size that keeps every mean, the pairs j2 < j3 included: the
-    # only case where a gradient flows through the means of a level with several arms over the
-    # windows of their pairs, with a mask (maths.md M-COV, "Gradients").
+    # 24 pixels, the smallest even size that keeps every mean, the pairs j2 < j3 included: with
+    # healpix-partial-mask-self, the cases where a gradient flows through the means of a level with
+    # several arms over the windows of their pairs, with a mask (maths.md M-COV, "Gradients").
     Case(
         "1d-open-mask-cross-self",
         Data1D,

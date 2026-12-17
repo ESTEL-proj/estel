@@ -111,8 +111,6 @@ def values_single_domain(
     if filters.valid is not None:
         x = xp.where(filters.valid, x, xp.zeros_like(x))
     moments = plan.moments
-    centring = plan.centring
-    corrects = centring is not None and centring.corrects
     raw = x
     x, pending, mean_pre_std, std_pre_std = field_moments(
         x,
@@ -120,7 +118,6 @@ def values_single_domain(
         moments.denominator,
         axes,
         plan.standardize,
-        centred=centring is not None,
     )
     # The field of the spectrum, at full resolution, as in 1.0.0: after the standardisation, not
     # centred without it (maths.md M-COV, "The data mean, first").
@@ -143,7 +140,7 @@ def values_single_domain(
                 denominator = plan.first_layer[j3].denominator
                 found = first_layer_sums(w, u, weights, denominator, pairs, axes)
                 fix = None
-                if corrects:
+                if plan.centring.corrects:
                     found, fix = first_layer_centring(
                         backend, w, weights, denominator, pairs, axes, found
                     )
@@ -259,7 +256,7 @@ def _second_layer(
     )
     centring = plan.centring
     # Read by their keys: missing windows or tables fail, never leave S3 and S4 uncentred.
-    means = centring.second_layer[j3] if centring is not None and centring.corrects else None
+    means = centring.second_layer[j3] if centring.corrects else None
     return second_layer_sums(
         backend,
         xp.reshape(v, (n_batch, L, n_arms, L * n_channels, *tuple(v.shape[5:]))),

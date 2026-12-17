@@ -1184,9 +1184,10 @@ def spec_apply_healpix(
     Implements M-DATA-HEALPIX and M-DEF-HEALPIX, with M-ORDER.
 
     1. promotion to ``(Nb, Nc, Npix)``, ``nside`` and ``cell_ids`` (M-DATA-HEALPIX);
-    2. standardisation, if asked (M-STD);
-    3. ``mean`` and ``var``, the plain means over the valid pixels (M-MOM);
-    4. the scattering statistics S1 to S4 (``spec_scattering_healpix``);
+    2. to 4. ``spec_statistics_centred_healpix`` (M-COV, M-WIN; since LF33): the data mean
+       removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM, ``var``
+       the variance), and the scattering statistics S1 to S4, S2, S3 and S4 always centred, since
+       the plan proves no mean zero on HEALPix data;
     5. normalisation (M-NORM): ``"self"``, ``"ref"`` with ``ref``, the ``"reference"`` of other
        statistics, or ``"none"``;
     6. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``;
@@ -1209,12 +1210,10 @@ def spec_apply_healpix(
     if scale_cosine and not iso:
         raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE).")
 
-    out: Statistics = {}
-    if standardize:  # 2
-        x, out["mean_pre_std"], out["std_pre_std"] = common.spec_standardize(x, 1, invalid)
-    out["mean"], out["var"] = common.spec_moments(x, 1, invalid)  # 3
-    out.update(  # 4
-        spec_scattering_healpix(x, nside, ids, n_scales, n_gauges, invalid, cross_matrix)
+    # 2 to 4: the data mean removed first, the standardisation, mean and var, and S1 to S4,
+    # centred (M-COV, M-WIN; LF33).
+    out: Statistics = spec_statistics_centred_healpix(
+        x, nside, ids, n_scales, n_gauges, invalid, cross_matrix, standardize
     )
     out["reference"] = None
     if norm != "none":  # 5
