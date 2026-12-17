@@ -1151,8 +1151,9 @@ def spec_window_sides_cartesian(
 ) -> NDArray[np.bool_]:
     """The window of a map at its level, True on the samples it reads: the level without
     ``sides[i][0]`` samples at the start and ``sides[i][1]`` at the end of axis i, minus its
-    ``invalid`` samples. Implements M-WIN of ``docs/maths_step2.md`` (the window of a map), with
-    M-LP2 ("Windows"). The window of a pair is the intersection of the windows of its two maps."""
+    ``invalid`` samples. Implements M-WIN (the window of a map), with M-LP2 of
+    ``docs/maths_step2.md`` ("Windows"). The window of a pair is the intersection of the windows
+    of its two maps."""
     window = np.zeros(level_shape, dtype=bool)
     inside = zip(level_shape, sides, strict=True)
     window[tuple(slice(lo, max(n - hi, lo)) for n, (lo, hi) in inside)] = True

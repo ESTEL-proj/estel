@@ -70,12 +70,13 @@ SMALLEST = Case("1d-pbc", Data1D, (1, 1, 8), pbc=True, options={"norm": "none"})
 
 CASES = (
     SMALLEST,
-    # 32 pixels: with 16, the window of the auto S2 at the coarse scale has one pixel, its
-    # covariance is 0 (maths.md M-COV, since LF33) and its normalisation 0/0.
+    # 24 pixels, the smallest even size that keeps every mean, the pairs j2 < j3 included: the
+    # only case where a gradient flows through the means of a level with several arms over the
+    # windows of their pairs, with a mask (maths.md M-COV, "Gradients").
     Case(
         "1d-open-mask-cross-self",
         Data1D,
-        (1, 2, 32),
+        (1, 2, 24),
         pbc=False,
         masked=True,
         options={"norm": "self", "L": 2},

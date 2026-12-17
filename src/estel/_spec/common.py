@@ -124,8 +124,7 @@ def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correc
 
 def spec_first_moment_window(first: Array, window: NDArray[np.bool_]) -> Array:
     """The S1 of a map over its window: the mean of ``first``, the modulus of the map (auto) or
-    its cross form (M-S1), over ``window``. Implements M-COV of ``docs/maths_step2.md`` ("The
-    window"), with M-MEAN.
+    its cross form (M-S1), over ``window``. Implements M-COV ("The window"), with M-MEAN.
 
     NaN over an empty window (OP-3) and over a window of one pixel, where S1 would be the value of
     a single pixel: S1 and S2, which share the window of their map, are left out together, whatever

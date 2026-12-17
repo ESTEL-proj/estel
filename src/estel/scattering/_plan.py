@@ -26,7 +26,8 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   comes from it: this module holds no geometry formula.
 * **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-CROP): 1 on
   the pixels that enter the mean, 0 elsewhere, and their sum; and the means that have no
-  valid pixel, whose coefficients are NaN (OP-3).
+  valid pixel, or a single one on 1D and 2D data, whose coefficients are NaN (OP-3; M-COV, "The
+  window").
 
 * **The windows of the second layer** (``second_layer``, one :class:`SecondLayerWindowsSingleDomain`
   per scale j3 of the second convolution; maths_step2.md M-GRAM): the scales j2 whose second-layer
@@ -89,7 +90,8 @@ whose fields are those of the private base class ``_PlanFieldsSingleDomain``, an
 A mean with no pixel left is where STL divides by zero, and its coefficient is NaN (M-MEAN,
 OP-3). The plan knows these means statically: it leaves them out of ``first_layer``, ``s3``
 and ``s4``, lists them in ``empty_scales``, ``empty_s3_pairs`` and ``empty_s4_triples``, and
-warns once, naming them. The
+warns once, naming them. On 1D and 2D data it leaves out the means over a single pixel likewise,
+listed in ``one_pixel``, with a warning of their own (M-COV, "The window"). The
 computation does not compute them, the full grid holds NaN there, like the structural NaN, with
 no division 0/0 and so no NaN in gradients, and ``to_vector`` leaves them out (tasks T2.4, T2.5).
 Building the plan raises an error only when a whole family (mean and var, S1 and S2, S3, S4) has
@@ -209,7 +211,7 @@ class SecondLayerWindowsSingleDomain:
     """
 
     arms: tuple[int, ...]
-    """The scales j2 ≤ j3 whose maps ψ_{j3} ⋆ U_{j2} enter a mean with a valid pixel, in
+    """The scales j2 ≤ j3 whose maps ψ_{j3} ⋆ U_{j2} enter a mean that is computed, in
     increasing order: the rows of the Gram matrix, with the channels and the orientations."""
     windows: tuple[NDArray[np.float64], ...]
     """The distinct windows of these maps, each 1 on the pixels of the window and 0 elsewhere,
@@ -462,14 +464,14 @@ class _PlanFieldsSingleDomain:
     moments: MeanWeights
     """The weights of ``mean`` and ``var``, at level 0 (M-MOM)."""
     first_layer: Mapping[int, MeanWeights]
-    """For each scale ``j`` of :attr:`scales` not in :attr:`empty_scales`: the weights of S1
-    and S2 at ``j`` (M-S1, M-S2), at the level of scale ``j``."""
+    """For each scale ``j`` of :attr:`scales` not in :attr:`empty_scales` nor :attr:`one_pixel`:
+    the weights of S1 and S2 at ``j`` (M-S1, M-S2), at the level of scale ``j``."""
     s3: Mapping[tuple[int, int], MeanWeights]
-    """For each pair of :attr:`s3_pairs` not in :attr:`empty_s3_pairs`: the weights of S3, at
-    the level of scale ``j3`` (M-S3)."""
+    """For each pair of :attr:`s3_pairs` not in :attr:`empty_s3_pairs` nor :attr:`one_pixel`:
+    the weights of S3, at the level of scale ``j3`` (M-S3)."""
     s4: Mapping[tuple[int, int, int], MeanWeights]
-    """For each triple of :attr:`s4_triples` not in :attr:`empty_s4_triples`: the weights of
-    S4, at the level of scale ``j3`` (M-S4)."""
+    """For each triple of :attr:`s4_triples` not in :attr:`empty_s4_triples` nor
+    :attr:`one_pixel`: the weights of S4, at the level of scale ``j3`` (M-S4)."""
     second_layer: Mapping[int, SecondLayerWindowsSingleDomain]
     """For each scale j3 with an S3 or an S4 mean: its second-layer maps and their windows
     (M-GRAM)."""
@@ -497,6 +499,12 @@ class _PlanFieldsSingleDomain:
     centring: CentringSingleDomain | None = None
     """How the plan centres (M-COV, M-WIN; LF33) on 1D and 2D data; ``None`` on HEALPix data,
     which keep the moments of 1.0.0 until LF33's pull request for them."""
+    one_pixel: tuple[tuple[Any, ...], ...] = ()
+    """The means of 1D and 2D data whose window has one pixel: ``("S1", j)``, S1 and S2,
+    ``("S3", j2, j3)`` and ``("S4", j1, j2, j3)``. They are left out as the empty ones are: NaN
+    coefficients, not computed (maths.md M-COV, "The window"). Empty on periodic data without
+    mask, whose levels have at least 2 pixels per axis, and on HEALPix data until LF33's pull
+    request for them."""
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -706,10 +714,11 @@ def build_plan_with_tables_single_domain(
     ``None`` for every pair c1 ≤ c2, the upper triangle (M-CHAN, M-DEF); ``standardize`` is the
     operator's option (M-STD). The
     values of ``data.array`` are not read. Raises a ``ValueError`` when the sizes are not
-    divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8), and when a whole family of statistics has
-    no mean with a valid pixel (M-MEAN, OP-3). Warns once when some means have no valid pixel,
+    divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8), and when no mean of a whole family of
+    statistics can be computed (M-MEAN, OP-3). Warns once when some means have no valid pixel,
     listing them (their coefficients are NaN, OP-3): the missing values, or a crop of M-CROP
-    that leaves no pixel, never reduced to fit the grid. ``stacklevel`` places the warning, as
+    that leaves no pixel, never reduced to fit the grid; and once, on 1D and 2D data, when some
+    have a single pixel (M-COV, "The window"). ``stacklevel`` places the warnings, as
     for ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller.
 
     With ``compute_PS``, the statistics also hold the 2D power spectrum (``None``: on 2D data
@@ -755,10 +764,19 @@ def build_plan_with_tables_single_domain(
         },
     }
     candidates = WaveletOperatorSingleDomain.from_parts(data, wavelets).mean_weights(means)
-    weights = {key: w for key, w in candidates.items() if w is not None}
-    _check_empty_means(
-        tuple(means), frozenset(key for key in means if key not in weights), stacklevel + 1
+    empty = frozenset(key for key, w in candidates.items() if w is None)
+    # HEALPix data keep the means over one pixel until LF33's pull request for them.
+    one_pixel = tuple(
+        key
+        for key, w in candidates.items()
+        if isinstance(wavelets, WaveletPlanCartesian)
+        and key != "moments"
+        and w is not None
+        and w.denominator == 1
     )
+    _check_empty_means(tuple(means), empty, stacklevel + 1, one_pixel)
+    # The means that are computed.
+    weights = {k: w for k, w in candidates.items() if w is not None and k not in one_pixel}
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
     second_layer = {
@@ -783,9 +801,9 @@ def build_plan_with_tables_single_domain(
         s3=MappingProxyType(s3),
         s4=MappingProxyType(s4),
         second_layer=MappingProxyType(second_layer),
-        empty_scales=tuple(j for j in scales if ("S1", j) not in weights),
-        empty_s3_pairs=tuple(p for p in s3_pairs if ("S3", *p) not in weights),
-        empty_s4_triples=tuple(t for t in s4_triples if ("S4", *t) not in weights),
+        empty_scales=tuple(j for j in scales if ("S1", j) in empty),
+        empty_s3_pairs=tuple(p for p in s3_pairs if ("S3", *p) in empty),
+        empty_s4_triples=tuple(t for t in s4_triples if ("S4", *t) in empty),
         meta=data._meta(),
         _key=(
             wavelets,
@@ -796,6 +814,7 @@ def build_plan_with_tables_single_domain(
         ),
         spectrum=spectrum,
         centring=_centring_single_domain(wavelets, weights, s3, second_layer),
+        one_pixel=one_pixel,
     )
     return plan, tables
 
@@ -1163,7 +1182,7 @@ def _second_layer_windows_single_domain(
 
     The window of the map ψ_{j3} ⋆ U_{j2} is the weights of S4 at (j2, j2, j3), a mean of that
     map alone, and the window of the band map W_{j3} x those of S1 at j3: a map that enters a
-    mean with a valid pixel has a valid pixel itself, so both exist.
+    mean that is computed keeps at least the pixels of that mean, so both exist.
     """
     arms = tuple(
         j2
@@ -1324,16 +1343,23 @@ def _label_of_mean(key: Any) -> str:
     return f"{_MEAN_FAMILIES[family]} ({scales})"
 
 
-def _check_empty_means(means: Sequence[Any], empty: Collection[Any], stacklevel: int) -> None:
-    """Raise if a whole family has no mean with a valid pixel; otherwise warn once, listing the
-    means of ``empty``, which have none and whose coefficients are NaN (M-MEAN, OP-3), family by
-    family, each in the order of ``means``; ``stacklevel`` places the warning from the caller of
+def _check_empty_means(
+    means: Sequence[Any],
+    empty: Collection[Any],
+    stacklevel: int,
+    one_pixel: Collection[Any] = (),
+) -> None:
+    """Raise if no mean of a whole family can be computed; otherwise warn once, listing the
+    means of ``empty``, which have no valid pixel and whose coefficients are NaN (M-MEAN, OP-3),
+    and once more, listing those of ``one_pixel``, which have a single one and are left out too
+    (M-COV, "The window"); each list family by family, each in the order of ``means``.
+    ``stacklevel`` places the warnings from the caller of
     this function. ``means`` holds the key of every mean of the plan: ``"moments"``, or a tuple
     whose first item is its family, ``"S1"`` (S1 and S2), ``"S3"`` or ``"S4"``, then its scales,
     ints on single-domain data, multi-indices in a tensor product (maths.md M-MASK-TENSORPROD,
     "Empty windows"). One function and one advice for every geometry (the amendment to decision
     2 on #167)."""
-    if not empty:
+    if not empty and not one_pixel:
         return
     advice = (
         "Use a smaller J or data with fewer missing values: the mask grows at each layer, and, on "
@@ -1342,21 +1368,38 @@ def _check_empty_means(means: Sequence[Any], empty: Collection[Any], stacklevel:
     )
     for family, name in _MEAN_FAMILIES.items():
         members = [key for key in means if _family_of_mean(key) == family]
-        if members and all(key in empty for key in members):
+        if members and all(key in empty or key in one_pixel for key in members):
+            left, rule = "no pixel", "M-MEAN, OP-3"
+            if any(key in one_pixel for key in members):
+                left, rule = "at most one pixel", 'M-MEAN, OP-3; M-COV, "The window"'
             raise ValueError(
                 f"no {name} coefficient can be computed: the missing values and the border crops "
-                f"leave no pixel for any of them (maths.md M-MEAN, OP-3). {advice}"
+                f"leave {left} for any of them (maths.md {rule}). {advice}"
             )
-    listed = "; ".join(
-        _label_of_mean(key)
-        for family in _MEAN_FAMILIES
-        for key in means
-        if key in empty and _family_of_mean(key) == family
-    )
-    warnings.warn(
-        f"{len(empty)} mean(s) have no pixel left after the missing values and the border crop, "
-        f"so their coefficients are NaN and are not computed (maths.md M-MEAN, OP-3): "
-        f"{listed}. {advice}",
-        UserWarning,
-        stacklevel=stacklevel + 1,
-    )
+
+    def listed(keys: Collection[Any]) -> str:
+        return "; ".join(
+            _label_of_mean(key)
+            for family in _MEAN_FAMILIES
+            for key in means
+            if key in keys and _family_of_mean(key) == family
+        )
+
+    if empty:
+        warnings.warn(
+            f"{len(empty)} mean(s) have no pixel left after the missing values and the border "
+            "crop, so their coefficients are NaN and are not computed (maths.md M-MEAN, OP-3): "
+            f"{listed(empty)}. {advice}",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )
+    if one_pixel:
+        warnings.warn(
+            f"{len(one_pixel)} mean(s) have a single pixel left after the missing values and the "
+            f"border crop: {listed(one_pixel)}. They are not computed, and their coefficients are "
+            'NaN (maths.md M-COV, "The window"): over one pixel a covariance is 0 whatever the '
+            "data, and S1 is the value of that pixel, too noisy to be worth its cost. "
+            f"{advice}",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )

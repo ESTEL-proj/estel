@@ -674,20 +674,20 @@ ONE_BLOCK = [
 ]
 
 
-def _one_block_mask(shape: tuple[int, ...]) -> Bool:
+def _one_block_mask(shape: tuple[int, ...], run: int = 9) -> Bool:
     """In 2D, a 2 x 2 hole, one pixel, and a hole of 2 rows by 3 columns on the taps (2, 3) x
     (0, 1, 2) of the output (5, 2) of a downsampling: 0.9848 x 0.5 = 0.4924 for the hole, and
     f = 0.4897 with the pixel (12, 2) on a negative tap of the same output; invalid with
     τ = 0.33 and valid with 0.5, so the 2D threshold is seen (E6 of the adversarial review). In
-    1D, a run of three samples, alone so that the larger of the two borders of S4 changes its
-    values without a mask (E2)."""
+    1D, a run of three samples from ``run``, alone so that the larger of the two borders of S4
+    changes its values without a mask (E2)."""
     mask = np.zeros(shape, dtype=bool)
     if len(shape) == 2:
         mask[5:7, 9:11] = True
         mask[12, 2] = True
         mask[10:12, 2:5] = True
     else:
-        mask[9:12] = True
+        mask[run : run + 3] = True
     return mask
 
 
@@ -717,7 +717,9 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     ``lowpass=None`` so that both compute the same coefficients. The families of
     ``UNTIL_LF33_TENSOR_PROD`` differ, and the test asserts it, family by family, until LF33's
     pull request for tensor products."""
-    mask = _one_block_mask(shape)
+    # With the run at 9, two means of the open 1D block have one pixel, left out by the Cartesian
+    # oracle (M-COV, "The window") and not yet by that of tensor products; at 11, only empty ones.
+    mask = _one_block_mask(shape, run=11)
     out = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], lowpass=None)
     expected = _masks_cartesian(mask, ndim, pbc, J)
     assert set(out["field"]) == {(d,) for d in range(J)}
@@ -1213,7 +1215,8 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
     block (issue #357, item 2): the field at every level, layer 1 and layer 2 exactly; the layer
     1 masks brought down a level and the reweighting maps from the oracle's steps,
     ``spec_mask_down_tensor_prod`` (the maps to rounding); the window of every mean exactly, with
-    the widths of M-CROP (``tests/_crop_tensor_prod.py``), and the empty ones listed as empty."""
+    the widths of M-CROP (``tests/_crop_tensor_prod.py``), the empty ones listed as empty, and
+    those of one pixel as such (M-COV, "The window")."""
     J = 3  # noqa: N806
     mask = _one_block_mask(shape)
     with warnings.catch_warnings():
@@ -1264,7 +1267,10 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
         **{("S4", *k): w.weights for k, w in plan.s4.items()},
     }
     empty = {key for key, w in expected_weights.items() if not w.any()}
-    assert set(engine_weights) == set(expected_weights) - empty
+    # Since LF33, the means over one pixel are left out too, and listed apart (M-COV).
+    one_pixel = {key for key, w in expected_weights.items() if w.sum() == 1}
+    assert set(plan.one_pixel) == one_pixel
+    assert set(engine_weights) == set(expected_weights) - empty - one_pixel
     assert empty == {
         *(("S1", j) for j in plan.empty_scales),
         *(("S3", *p) for p in plan.empty_s3_pairs),
