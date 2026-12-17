@@ -1,5 +1,5 @@
 # The full tier of a pull request labelled full-ci (reference, §5.4; issue #370): every test, on
-# both backends, in both dtypes, slow tests included, in the five jobs and under the names they
+# both backends, in both dtypes, slow tests included, in the six jobs and under the names they
 # have in tier0.yml, which runs the full tier of main, of the nightly run and of a run by hand.
 # The ruleset of main does not require them: a failing full-tier job shows on the pull request and
 # does not block its merge; read it before merging.
@@ -97,8 +97,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "float64, part 1 of 2", dtype: float64, shard: "1/2" }
-          - { name: "float64, part 2 of 2", dtype: float64, shard: "2/2" }
+          - { name: "float64, part 1 of 3", dtype: float64, shard: "1/3" }
+          - { name: "float64, part 2 of 3", dtype: float64, shard: "2/3" }
+          - { name: "float64, part 3 of 3", dtype: float64, shard: "3/3" }
           - { name: "float32, part 1 of 2", dtype: float32, shard: "1/2" }
           - { name: "float32, part 2 of 2", dtype: float32, shard: "2/2" }
     steps:
