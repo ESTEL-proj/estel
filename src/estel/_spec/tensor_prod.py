@@ -1460,7 +1460,7 @@ def spec_normalize_tensor_prod(
 
 def _level_lowpass(j_a: int, J_a: int) -> int:  # noqa: N803
     """The level of block a at scale j_a: j_a for a wavelet, J_a - 1 for the low-pass filter
-    (M-LP2, "Tensor products")."""
+    (M-LOWPASS, "Tensor products")."""
     return min(j_a, J_a - 1)
 
 
@@ -1469,7 +1469,7 @@ def spec_index_sets_lowpass_tensor_prod(
     lowpass: Sequence[bool],
 ) -> dict[str, list[Any]]:
     """The index sets with the low-pass filter in S3 and S4, in lexicographic order. Implements
-    M-LP2 of ``docs/maths_step2.md`` ("Which combinations": M-IDX-TENSORPROD with j₃ ∈ J_all in
+    M-LOWPASS of ``docs/maths_step2.md`` ("Which combinations": M-IDX-TENSORPROD with j₃ ∈ J_all in
     place of J_w).
 
     ``"all"``: J_all, 0 ≤ j_a ≤ J'_a - 1, J'_a = J_a + 1 when block a has its low-pass filter;
@@ -1489,7 +1489,7 @@ def spec_smooth_masked_tensor_prod(
     y: Array, invalid: Mask, blocks: Sequence[int], a: int, pbc: Sequence[bool]
 ) -> tuple[Array, Mask]:
     """Φ⁽ᵃ⁾ y along block a, with the mask m of y: the smoothed array and its mask. Implements
-    M-LP2 of ``docs/maths_step2.md`` ("Tensor products", "With a mask"), with M-MASK-TENSORPROD
+    M-LOWPASS of ``docs/maths_step2.md`` ("Tensor products", "With a mask"), with M-MASK-TENSORPROD
     and M-DOWN-MASK.
 
     Without a mask, the smoothing of block a at its level with no stride
@@ -1550,7 +1550,7 @@ def spec_first_layer_lowpass_tensor_prod(
     pbc: Sequence[bool],
 ) -> tuple[Array, Mask]:
     """W_{j,l} x for every orientation l of scale ``j``, with the mask m⁽⁰⁾ ``invalid`` (or
-    ``None``), and its mask. Implements M-LP2 of ``docs/maths_step2.md`` ("Tensor products",
+    ``None``), and its mask. Implements M-LOWPASS of ``docs/maths_step2.md`` ("Tensor products",
     "With a mask"), with M-W1-TENSORPROD and M-MASK-TENSORPROD ("Order", "Layer 1").
 
     Block 0 first; along each block a, its downsamplings to the level of j_a (j_a for a wavelet,
@@ -1578,7 +1578,7 @@ def spec_second_layer_lowpass_tensor_prod(
     pbc: Sequence[bool],
 ) -> tuple[Array, Mask]:
     """The arm W_{j₃,l₃} D_{j₂→j₃} U_{j₂,l₂} x, from ``u`` = U_{j₂} x at the level of j₂ and its
-    mask, and the arm's mask. Implements M-LP2 of ``docs/maths_step2.md`` ("Statistics", in a
+    mask, and the arm's mask. Implements M-LOWPASS of ``docs/maths_step2.md`` ("Statistics", in a
     tensor product block by block), with M-S-TENSORPROD and M-MASK-TENSORPROD ("Layer 2").
 
     Block 0 first; along each block a, the downsamplings from the level of j₂,ₐ to that of j₃,ₐ
@@ -1601,8 +1601,8 @@ def spec_histories_lowpass_tensor_prod(
 ) -> list[tuple[str, ...]]:
     """The history of a map along each block, the steps of ``cartesian.STEPS`` from the field at
     level 0: the first-layer map W_{j₃} x (``j2`` ``None``), or the arm
-    W_{j₃} D_{j₂→j₃} U_{j₂} x. Implements M-LP2 of ``docs/maths_step2.md`` ("Windows": each block
-    from its own history, as M-CROP)."""
+    W_{j₃} D_{j₂→j₃} U_{j₂} x. Implements M-LOWPASS of ``docs/maths_step2.md`` ("Windows": each
+    block from its own history, as M-CROP)."""
     histories = []
     for a, J_a in enumerate(J):  # noqa: N806
         steps: tuple[str, ...] = ()
@@ -1624,20 +1624,16 @@ def spec_map_window_lowpass_tensor_prod(
     j2: Scale | None,
     j3: Scale,
     invalid: Mask,
-    *,
-    crop: str,
 ) -> NDArray[np.bool_]:
     """The window of one map, the first-layer map W_{j₃} x (``j2`` ``None``) or the arm
-    W_{j₃} D_{j₂→j₃} U_{j₂} x, with its mask ``invalid``. Implements M-LP2 of
+    W_{j₃} D_{j₂→j₃} U_{j₂} x, with its mask ``invalid``. Implements M-LOWPASS of
     ``docs/maths_step2.md`` ("Windows"), with M-CROP (in a tensor product, one width per block)
     and M-WIN.
 
     In each block the widths at the start and the end of each axis of
-    ``cartesian.spec_lowpass_sides_cartesian`` with ``crop``, on the history of that block alone
-    (``spec_histories_lowpass_tensor_prod``) and with its L_a and periodicity: a block whose
-    history has no Φ keeps its width of M-CROP under every crop, since it is a wavelet block and
-    LF60's question is the crop of the low-pass filter only (settled by the orchestrator, 15
-    December 2026). Then without the invalid samples of the map.
+    ``cartesian.spec_lowpass_sides_cartesian`` on the history of that block alone
+    (``spec_histories_lowpass_tensor_prod``), with its L_a and periodicity: a block whose last
+    filter is a wavelet keeps its width of M-CROP. Then without the invalid samples of the map.
     """
     blocks = _check_blocks(blocks)
     sizes = _block_sizes(spatial_shape, blocks)
@@ -1646,7 +1642,7 @@ def spec_map_window_lowpass_tensor_prod(
     for a, history in enumerate(spec_histories_lowpass_tensor_prod(j2, j3, J)):
         level = _level_lowpass(j3[a], J[a])
         shape += [n >> level for n in sizes[a]]
-        sides += cartesian.spec_lowpass_sides_cartesian(sizes[a], history, L[a], pbc[a], crop=crop)
+        sides += cartesian.spec_lowpass_sides_cartesian(sizes[a], history, L[a], pbc[a])
     return cartesian.spec_window_sides_cartesian(tuple(shape), tuple(sides), invalid)
 
 
@@ -1659,18 +1655,16 @@ def spec_windows_lowpass_tensor_prod(
     lowpass: Sequence[bool],
     mask1: dict[Scale, Mask],
     mask2: dict[tuple[Scale, Scale], Mask],
-    *,
-    crop: str,
 ) -> dict[str, Any]:
     """The window of every map and of every mean on a tensor product with the low-pass filter in
-    S3 and S4, True on the samples it reads. Implements M-LP2 of ``docs/maths_step2.md``
+    S3 and S4, True on the samples it reads. Implements M-LOWPASS of ``docs/maths_step2.md``
     ("Windows"), M-WIN (one window per pair) and M-CROP, with the masks ``mask1`` and ``mask2`` of
     the first-layer maps and of the arms.
 
     - ``"first"[j]`` and ``"second"[j2, j3]``: the window of each map, in each block the widths of
-      ``cartesian.spec_lowpass_sides_cartesian`` with ``crop`` on the history of that block alone
-      (``spec_histories_lowpass_tensor_prod``): a block whose history has no Φ keeps its width of
-      M-CROP, as in LF57; then without the map's invalid samples.
+      ``cartesian.spec_lowpass_sides_cartesian`` on the history of that block alone
+      (``spec_histories_lowpass_tensor_prod``): a block whose last filter is a wavelet keeps its
+      width of M-CROP, as in LF57; then without the map's invalid samples.
     - ``"S1"[j]`` and ``"S2"[j]``: the window of W_j x; ``"S3"[j2, j3]``: the pair (arm, W_{j₃}
       x); ``"S4"[j1, j2, j3]``: the pair of the two arms; each the intersection of its two maps'
       windows.
@@ -1680,7 +1674,7 @@ def spec_windows_lowpass_tensor_prod(
 
     def window(j2: Scale | None, j3: Scale, invalid: Mask) -> NDArray[np.bool_]:
         return spec_map_window_lowpass_tensor_prod(
-            spatial_shape, blocks, J, L, pbc, j2, j3, invalid, crop=crop
+            spatial_shape, blocks, J, L, pbc, j2, j3, invalid
         )
 
     first = {j: window(None, j, mask1[j]) for j in sets["all"]}
@@ -1700,7 +1694,7 @@ def spec_proved_zero_lowpass_tensor_prod(
 ) -> bool:
     """Whether the plan proves the mean of a map zero, from the last filter of each block
     (``wavelet[a]``), the periodicity, the mask, and whether the map is a first-layer map of the
-    field (``field``) or an arm. Implements M-COV ("What the plan centres"), with M-LP2 of
+    field (``field``) or an arm. Implements M-COV ("What the plan centres"), with M-LOWPASS of
     ``docs/maths_step2.md``.
 
     A map with a wavelet in some block: proved when one such block is periodic and there is no
@@ -1714,8 +1708,8 @@ def spec_proved_zero_lowpass_tensor_prod(
 
 
 def spec_lowpass_flags_tensor_prod(blocks: Sequence[int], lowpass: str | None = "ST") -> list[bool]:
-    """Whether each block has its low-pass filter, with the low-pass filter of M-LP2. Implements
-    M-LP2 of ``docs/maths_step2.md`` ("Index": in a tensor product each block has the scale
+    """Whether each block has its low-pass filter, with the low-pass filter of M-LOWPASS. Implements
+    M-LOWPASS of ``docs/maths_step2.md`` ("Index": in a tensor product each block has the scale
     j_a = J_a with ``lowpass="ST"``; "Tensor products": OP-34 removed).
 
     With ``lowpass="ST"`` every block has its low-pass filter, whatever its sizes: its level J_a - 1
@@ -1724,7 +1718,7 @@ def spec_lowpass_flags_tensor_prod(blocks: Sequence[int], lowpass: str | None = 
     ``spec_lowpass_tensor_prod``.
     """
     if lowpass not in LOWPASS:
-        raise ValueError(f'lowpass={lowpass!r}: pass "ST" or None (M-LP2, M-LP).')
+        raise ValueError(f'lowpass={lowpass!r}: pass "ST" or None (M-LOWPASS, M-LP).')
     return [lowpass == "ST"] * len(_check_blocks(blocks))
 
 
@@ -1738,20 +1732,18 @@ def spec_statistics_lowpass_tensor_prod(
     invalid: Mask = None,
     cross_matrix: Any = None,
     standardize: bool = True,
-    *,
-    crop: str,
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of a tensor-product field ``x``, ``(Nb, Nc, *spatial)``,
     with the mask m⁽⁰⁾ ``invalid``, with the low-pass filter of each block at level J_a - 1 and in
-    S3 and S4, all combinations, in full grids, centred as M-COV says. Implements M-LP2 of
+    S3 and S4, all combinations, in full grids, centred as M-COV says. Implements M-LOWPASS of
     ``docs/maths_step2.md`` ("Index", "Tensor products", "Statistics", "Which combinations",
     "Storage", "Windows"), with M-COV, M-WIN, M-S-TENSORPROD and M-CHAN.
 
     1. The data mean removed first (``common.spec_centre_data``).
     2. The first-layer maps of every scale of J_all (``spec_first_layer_lowpass_tensor_prod``),
-       their windows (``spec_windows_lowpass_tensor_prod`` with ``crop``); the map with the
-       low-pass filter in every block, X, centred first over its own window unless the plan proves
-       its mean zero; U_j = |W_j x|, U_J = |X - ⟨X⟩|; then the arms of every pair of S3, j₃ ∈ J_all
+       their windows (``spec_windows_lowpass_tensor_prod``); the map with the low-pass filter in
+       every block, X, centred first over its own window unless the plan proves its mean zero;
+       U_j = |W_j x|, U_J = |X - ⟨X⟩|; then the arms of every pair of S3, j₃ ∈ J_all
        (``spec_second_layer_lowpass_tensor_prod``).
     3. S1, auto and cross, over the window of its own map, never corrected. S2, S3 and S4 the
        covariances of M-S-TENSORPROD over the window of their pair, G and both means alike,
@@ -1764,8 +1756,7 @@ def spec_statistics_lowpass_tensor_prod(
     ``"ST"`` every block has its low-pass filter, whatever its sizes (OP-34 removed). The
     shapes: S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3 ``(…, *J', *J', *L, *L)``, S4
     ``(…, *J', *J', *J', *L, *L, *L)``, J'_a = J_a + 1 with the low-pass filter; NaN at the other
-    orientations of a low-pass block. ``crop`` is one of ``cartesian.LOWPASS_CROPS``, with no
-    default. No normalisation.
+    orientations of a low-pass block. No normalisation.
     """
     blocks = _check_blocks(blocks)
     n_blocks, n_spatial = len(blocks), sum(blocks)
@@ -1792,7 +1783,7 @@ def spec_statistics_lowpass_tensor_prod(
         if not any(wavelets(j)) and not proved(j, True):
             # X, centred over its own window, that of S1 (M-COV, "What the plan centres").
             own = spec_map_window_lowpass_tensor_prod(
-                x.shape[2:], blocks, J, L, pbc, None, j, mask1[j], crop=crop
+                x.shape[2:], blocks, J, L, pbc, None, j, mask1[j]
             )
             centre = common.spec_window_mean(w[j], own)
             w[j] = w[j] - centre.reshape(*centre.shape, *(1,) * n_spatial)
@@ -1802,9 +1793,7 @@ def spec_statistics_lowpass_tensor_prod(
         v[j2, j3], mask2[j2, j3] = spec_second_layer_lowpass_tensor_prod(
             np.abs(w[j2]), mask1[j2], blocks, j2, j3, J, L, pbc
         )
-    windows = spec_windows_lowpass_tensor_prod(
-        x.shape[2:], blocks, J, L, pbc, flags, mask1, mask2, crop=crop
-    )
+    windows = spec_windows_lowpass_tensor_prod(x.shape[2:], blocks, J, L, pbc, flags, mask1, mask2)
 
     s1 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
     s2 = np.full((nb, nc, nc, *extended, *L), np.nan, dtype=np.complex128)
@@ -1866,7 +1855,7 @@ def spec_normalize_lowpass_tensor_prod(
     lowpass: str | None = "ST",
 ) -> Statistics:
     """The statistics with the low-pass filter in S3 and S4 divided by the reference. Implements
-    M-LP2 of ``docs/maths_step2.md`` ("Normalisation": in a tensor product the low-pass scales
+    M-LOWPASS of ``docs/maths_step2.md`` ("Normalisation": in a tensor product the low-pass scales
     of the reference serve S3 and S4 too), with M-NORM-TENSORPROD.
 
     The division of ``spec_normalize_tensor_prod`` over every scale of J_all, the low-pass
@@ -1875,7 +1864,7 @@ def spec_normalize_lowpass_tensor_prod(
     ``spec_statistics_lowpass_tensor_prod``.
     """
     if lowpass not in LOWPASS:
-        raise ValueError(f'lowpass={lowpass!r}: pass "ST" or None (M-LP2, M-LP).')
+        raise ValueError(f'lowpass={lowpass!r}: pass "ST" or None (M-LOWPASS, M-LP).')
     extended = [j_a + int(lowpass == "ST") for j_a in J]
     return spec_normalize_tensor_prod(stats, reference, extended)
 

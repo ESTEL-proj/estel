@@ -256,8 +256,10 @@ INSTRUMENTS = frozenset(
 # The text that states the rule, and the rows of the tasks that apply it, cite the names they
 # retire (as RETIRED_ROWS does for a retired public name): its archived text, the transfer
 # document, Part I, §2.4.1, and the rows T7.2 to T7.12 of the transfer document, Part II, §15.2.
-# The reference, §2.4.1, names none of them and is checked like any text.
-RULE_SECTION = ("docs/transfer/part1.md", "#### 2.4.1 ")
+# The reference, §2.4.1, names none of them and is checked like any text. The archived outline of
+# maths.md, the transfer document, Part I, §4.3, is history too: it names the IDs of step 2 as they
+# were at 1.0.0, and one renamed since (M-LP2, LF6) stays there.
+ARCHIVED_SECTIONS = ("docs/transfer/part1.md", ("#### 2.4.1 ", "### 4.3 "))
 P7_ROWS = ("docs/transfer/part2.md", re.compile(r"^\|\s*T7\.(?:[2-9]|1[0-2])\s*\|"))
 
 # Modules named by an import contract that do not exist yet, each with its reason.
@@ -766,11 +768,11 @@ def _skipped_lines(rel: str, lines: list[str]) -> set[int]:
                 inside = bool(log_heading.match(line))
             if inside:
                 skip.add(number)
-    if rel == RULE_SECTION[0]:
+    if rel == ARCHIVED_SECTIONS[0]:
         inside = False
         for number, line in enumerate(lines, 1):
             if line.startswith("#"):
-                inside = line.startswith(RULE_SECTION[1])
+                inside = line.startswith(ARCHIVED_SECTIONS[1])
             if inside:
                 skip.add(number)
     if rel == P7_ROWS[0]:
