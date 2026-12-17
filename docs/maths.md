@@ -4,7 +4,7 @@
 
 [Back to the reference](reference/README.md)
 
-**Status:** the mathematics of ESTEL 1.0.0, 3 December 2026, and the entries defined since: M-MASK-TENSORPROD, missing data in tensor products (LF8, 11 December 2026); M-CROP, the border crop of non-periodic means (LF57, 14 December 2026); M-WIN and M-COV, the windows and the centred covariances (LF33, 15 December 2026). Sections 1 (2D, reviewed against `master`) and 2 (1D) are written from the STL code by reading it, and checked numerically by the oracle `estel._spec`, which agrees with ESTEL to the parity tolerance (task T2.6); ESTEL itself agrees with STL's fixtures. Section 3 (tensor products) is checked against STL's code (task T3.0), and numerically by the oracle, which agrees with STL's parity fixtures to the parity tolerance (tasks T3.3 and T3.4). Section 4 (HEALPix) is checked against STL's code, and numerically where it says so (task T5.0), its scattering loop against that of `master` and against section 1 (task T5.2). Section 1.9 (the power spectrum) is checked against STL's code, entry by entry, and numerically in the parity container (task T4.0). Section 5 (syntheses) is checked against STL's code for periodic syntheses, and numerically where it says so (task T6.0), and for full-sky HEALPix syntheses without the prefilter and without the spectrum (task T5.2); its non-periodic and masked parts come after 1.0.0 (reference, §10.1, LF47). It has no oracle: the syntheses are validated against STL's trajectory and by their own tests (task T6.1; transfer document, Part IV, §22).
+**Status:** the mathematics of ESTEL 1.0.0, 3 December 2026, and the entries defined since: M-MASK-TENSORPROD, missing data in tensor products (LF8, 11 December 2026); M-CROP, the border crop of non-periodic means (LF57, 14 December 2026); M-WIN and M-COV, the windows and the centred covariances (LF33, 15 December 2026); M-LOWPASS, the low-pass filter in every family (LF6, 17 December 2026). Sections 1 (2D, reviewed against `master`) and 2 (1D) are written from the STL code by reading it, and checked numerically by the oracle `estel._spec`, which agrees with ESTEL to the parity tolerance (task T2.6); ESTEL itself agrees with STL's fixtures. Section 3 (tensor products) is checked against STL's code (task T3.0), and numerically by the oracle, which agrees with STL's parity fixtures to the parity tolerance (tasks T3.3 and T3.4). Section 4 (HEALPix) is checked against STL's code, and numerically where it says so (task T5.0), its scattering loop against that of `master` and against section 1 (task T5.2). Section 1.9 (the power spectrum) is checked against STL's code, entry by entry, and numerically in the parity container (task T4.0). Section 5 (syntheses) is checked against STL's code for periodic syntheses, and numerically where it says so (task T6.0), and for full-sky HEALPix syntheses without the prefilter and without the spectrum (task T5.2); its non-periodic and masked parts come after 1.0.0 (reference, §10.1, LF47). It has no oracle: the syntheses are validated against STL's trajectory and by their own tests (task T6.1; transfer document, Part IV, §22).
 
 **Role of this file.** This file is the reference version of the mathematics of step 1; it changes only through pull requests that a maintainer requests and merges.
 
@@ -23,7 +23,7 @@
 ## Contents of this tab
 
 - [1. 2D](#1-2d)
-  - [1.0 Notation — M-NOT](#10-notation--m-not) · [1.1 Data — M-DATA-2D](#11-data--m-data-2d) · [1.2 Wavelets](#12-wavelets) — [M-CONV](#m-conv--convolution-is-a-correlation), [M-WAV-2D](#m-wav-2d--bump-steerable-wavelets) · [1.3 Downsampling](#13-downsampling) — [M-SMOOTH-2D](#m-smooth-2d--smoothing-kernel), [M-DOWN](#m-down--downsampling-without-mask), [M-DOWN-MASK](#m-down-mask--downsampling-with-missing-data) · [1.4 Masks of the scattering layers — M-MASK](#14-masks-of-the-scattering-layers--m-mask) · [1.5 Borders — M-BORDER](#15-borders--m-border) · [1.6 Moments and first layer](#16-moments-and-first-layer) — [M-MEAN](#m-mean--masked-mean), [M-MOM](#m-mom--mean-and-var), [M-STD](#m-std--standardisation), [M-W1](#m-w1--first-layer) · [1.7 Scattering statistics — vanilla ScatCov](#17-scattering-statistics--vanilla-scatcov) — [M-S1](#m-s1), [M-S2](#m-s2), [M-S3](#m-s3), [M-S4](#m-s4), [M-CHAN](#m-chan--storage-of-channel-pairs) · [1.8 Normalisation and reductions](#18-normalisation-and-reductions) — [M-ORDER](#m-order--order-of-the-operations-of-apply), [M-NORM](#m-norm), [M-RED-ISO](#m-red-iso--isotropy), [M-RED-ANG](#m-red-ang--angular-fourier-transform), [M-RED-SCALE](#m-red-scale--scale-cosine-transform), [M-FLAT](#m-flat--flattening) · [1.9 Power spectrum — M-PS-2D (from master, v1.6.0)](#19-power-spectrum--m-ps-2d-from-master-v160) · [1.10 Defaults — M-DEF](#110-defaults--m-def) · [1.11 Open points found in the 2D code](#111-open-points-found-in-the-2d-code) · [1.12 Border crop — M-CROP](#112-border-crop--m-crop) · [1.13 Windows — M-WIN](#113-windows--m-win) · [1.14 Centred covariances — M-COV](#114-centred-covariances--m-cov)
+  - [1.0 Notation — M-NOT](#10-notation--m-not) · [1.1 Data — M-DATA-2D](#11-data--m-data-2d) · [1.2 Wavelets](#12-wavelets) — [M-CONV](#m-conv--convolution-is-a-correlation), [M-WAV-2D](#m-wav-2d--bump-steerable-wavelets) · [1.3 Downsampling](#13-downsampling) — [M-SMOOTH-2D](#m-smooth-2d--smoothing-kernel), [M-DOWN](#m-down--downsampling-without-mask), [M-DOWN-MASK](#m-down-mask--downsampling-with-missing-data) · [1.4 Masks of the scattering layers — M-MASK](#14-masks-of-the-scattering-layers--m-mask) · [1.5 Borders — M-BORDER](#15-borders--m-border) · [1.6 Moments and first layer](#16-moments-and-first-layer) — [M-MEAN](#m-mean--masked-mean), [M-MOM](#m-mom--mean-and-var), [M-STD](#m-std--standardisation), [M-W1](#m-w1--first-layer) · [1.7 Scattering statistics — vanilla ScatCov](#17-scattering-statistics--vanilla-scatcov) — [M-S1](#m-s1), [M-S2](#m-s2), [M-S3](#m-s3), [M-S4](#m-s4), [M-CHAN](#m-chan--storage-of-channel-pairs) · [1.8 Normalisation and reductions](#18-normalisation-and-reductions) — [M-ORDER](#m-order--order-of-the-operations-of-apply), [M-NORM](#m-norm), [M-RED-ISO](#m-red-iso--isotropy), [M-RED-ANG](#m-red-ang--angular-fourier-transform), [M-RED-SCALE](#m-red-scale--scale-cosine-transform), [M-FLAT](#m-flat--flattening) · [1.9 Power spectrum — M-PS-2D (from master, v1.6.0)](#19-power-spectrum--m-ps-2d-from-master-v160) · [1.10 Defaults — M-DEF](#110-defaults--m-def) · [1.11 Open points found in the 2D code](#111-open-points-found-in-the-2d-code) · [1.12 Border crop — M-CROP](#112-border-crop--m-crop) · [1.13 Windows — M-WIN](#113-windows--m-win) · [1.14 Centred covariances — M-COV](#114-centred-covariances--m-cov) · [1.15 Low-pass filter in every family — M-LOWPASS](#115-low-pass-filter-in-every-family--m-lowpass)
 - [2. 1D](#2-1d)
   - [2.0 Data — M-DATA-1D](#20-data--m-data-1d) · [2.1 Wavelets — M-WAV-1D](#21-wavelets--m-wav-1d) · [2.2 Downsampling](#22-downsampling) — [M-SMOOTH-1D](#m-smooth-1d--smoothing-kernel) · [2.3 Masks, borders, moments and first layer](#23-masks-borders-moments-and-first-layer) · [2.4 Scattering statistics, normalisation and reductions](#24-scattering-statistics-normalisation-and-reductions) · [2.5 Defaults — M-DEF-1D](#25-defaults--m-def-1d) · [2.6 Open points found in the 1D code](#26-open-points-found-in-the-1d-code)
 - [3. Tensor products](#3-tensor-products)
@@ -64,7 +64,7 @@
 
 - **Field.** x\[b, c, n\], with batch index b = 0 … N\_b−1, channel c = 0 … N\_c−1, and pixel n = (n₁, n₂) with 0 ≤ nᵢ < Nᵢ. Axis 1 is the first array axis (rows), axis 2 the second (columns).
 - **Resolution level.** d ≥ 0; level d has Nᵢ / 2ᵈ pixels per axis. x⁽ᵈ⁾ is x downsampled d times (§1.3).
-- **Scales and orientations.** J scales, j = 0 … J−1; L orientations, ℓ = 0 … L−1. Scale j is computed at level d = j (§1.2).
+- **Scales and orientations.** J scales, j = 0 … J−1; L orientations, ℓ = 0 … L−1. Scale j is computed at level d = j (§1.2). Since LF6, 2D and 1D data have one more scale, j = J, the low-pass filter, with ℓ = 0 only, at level J−1 (M-LOWPASS).
 - **Valid-pixel mean** of an array a with invalid mask m (True = invalid), computed after the border crop of §1.5:
 
 ```latex
@@ -115,7 +115,7 @@
 ### 1.1 Data — M-DATA-2D
 
 - **Shape.** Arrays are `(Nb, Nc, N1, N2)`; a 2D array is promoted to `(1, 1, N1, N2)`, a 3D one to `(1, Nc, N1, N2)`. Data must be real.
-- **Size.** N₁ and N₂ must be divisible by 2^(J−1). The constraint comes from the downsampling of the scattering loop, which goes down to level d = J−1 and raises an error at any step with an odd size; nothing pads or resizes the input beforehand. The spectrum operator itself accepts any size (but see OP-20). The default J can violate the constraint for sizes that are not powers of two: for N = 200, J = 5 requires divisibility by 16. **⚠ OP-8** A periodic axis must also hold at least 2^J samples, and 2^(J+1) along a block of a tensor product that has a low-pass filter (M-LP): the last downsampling starts from a level of at least 4 samples, since it pads its axis by 2 and 3 samples (M-DOWN), more than a periodic axis of 2 samples gives in one wrap. ESTEL refuses a shorter periodic axis when the operator is built, as it does for OP-8.
+- **Size.** N₁ and N₂ must be divisible by 2^(J−1). The constraint comes from the downsampling of the scattering loop, which goes down to level d = J−1 and raises an error at any step with an odd size; nothing pads or resizes the input beforehand. The spectrum operator itself accepts any size (but see OP-20). The default J can violate the constraint for sizes that are not powers of two: for N = 200, J = 5 requires divisibility by 16. **⚠ OP-8** On 2D and 1D data, a periodic axis must also hold more than 2^J samples, that is at least 3 at the level J−1 (since LF6): on 2 samples the low-pass map is constant (M-LOWPASS, "Realisation"), and the smoothing, which pads its axis by 2 and 3 samples (M-DOWN), would need more than one wrap. On a tensor product, until LF6's pull request for them, a periodic block must hold at least 2^(J+1) samples when it has a low-pass filter (M-LP), and 2^J otherwise. ESTEL refuses a shorter periodic axis when the operator is built, with the largest J that fits, as it does for OP-8.
 - **Periodicity.** `pbc` is a boolean per field. The data class allows `pbc=None`, but every convolution requires a boolean, so the scattering transform fails on `pbc=None`, while the spectrum operator treats `None` as periodic. **⚠ OP-4**
 - **Missing data.** A single boolean mask `mask_full_res` of shape `(N1, N2)` (True = missing), shared by every batch element and every channel. If none is given, it is detected from the NaN of the example data, which then must be a single 2D map. **⚠ OP-26**
 - **Source:** `Base_DataClass`, `STL_2D_Kernel_Torch`, `ST_Operator.apply`, `get_wavelet_op`.
@@ -296,7 +296,7 @@ W_{j,\ell}\, x_c = \psi_\ell \star x_c^{(d)}, \qquad U_{j,\ell}\, x_c = \lvert W
 
 ### 1.7 Scattering statistics — vanilla ScatCov
 
-All means below are masked means at the level of the data (§1.6), with the border of §1.5. Channel pairs (c₁, c₂) are those of `cross_matrix` (STL's `compute_cross_matrix`), by default the upper triangle c₁ ≤ c₂. Storage conventions are in M-CHAN.
+All means below are masked means at the level of the data (§1.6), with the border of §1.5. Channel pairs (c₁, c₂) are those of `cross_matrix` (STL's `compute_cross_matrix`), by default the upper triangle c₁ ≤ c₂. Storage conventions are in M-CHAN. The scales below are those of the wavelets; since LF6, on 2D and 1D data, they run to J, the low-pass filter taking the place of ψ at the scale J: M-LOWPASS gives these terms and the counts.
 
 #### M-S1
 
@@ -387,6 +387,8 @@ With `norm="self"` (STL's `store_ref`; the default), the reference is the statis
 | S4\[c₁, c₂, j₁, j₂, j₃, ℓ₁, ℓ₂, ℓ₃\] | σ\_{c₁}(j₁, ℓ₁) · σ\_{c₂}(j₂, ℓ₂) |
 | PS\[c₁, c₂, b\] | σᴾˢ\_{c₁}(b) · σᴾˢ\_{c₂}(b), with σᴾˢ\_c(b) = √PS\_ref\[c, c, b\] (checked, §1.9) |
 
+Since LF6, on 2D and 1D data, the reference holds the low-pass scale J too, σ\_c(J, 0) (M-LOWPASS, "Normalisation").
+
 **Other values of `norm`.** `norm="none"` (STL's `vanilla`) computes the statistics without any normalisation. In STL, `norm` is given to the constructor or to `apply`, and must be given: `None` in both the constructor and `apply` is an error. With `norm="self"`, passing a reference to `apply` is an error.
 
 **In ESTEL** (task T2.19; transfer document, Part IV, §22, "One operator for every normalisation"), `norm` and `ref_batch_mean` are arguments of `apply` only, and of `estel.functional.scattering`, chosen at each call: `norm="self"` and `ref_batch_mean=False` by default. One operator serves every normalisation, as STL's one operator applied with STL's `store_ref`, then with STL's `load_ref`. `norm="self"` stores the reference in the operator, replacing the one it held with a warning; `norm="ref"` uses the reference passed as `ref`, else the one the operator holds, and without either is an error that says to call `apply` with `norm="self"` first or to pass `ref`; `norm="none"` stores and reads nothing. A `ref` with `norm="self"` or `norm="none"` is an error, and so is `ref_batch_mean=True` with another `norm` than `"self"`, on which it has no effect. The statistics record the `norm` and the `ref_batch_mean` they were computed with.
@@ -400,6 +402,8 @@ Gradients through the reference follow from the mode (LF21, closed; OP-18): with
 - **Source:** `ST_Statistics.to_norm`, `_normalize_scatcov`, `_get_sqrt_chan_diag`.
 
 #### M-RED-ISO — Isotropy
+
+This entry and the two after it act on the wavelet terms; what they do with a filter at the low-pass scale J, since LF6, is in M-LOWPASS, "Reductions".
 
 - **S1, S2:** averaged over ℓ.
 - **S3 and S4:** averaged over the first orientation, at fixed orientation differences modulo L:
@@ -591,6 +595,7 @@ Not transferred: the legacy windows (`binning_type="legacy"`), `largest_crop`, t
 | L | 4 |
 | K (kernel size) | 5 |
 | Wavelet type | bump-steerable |
+| Low-pass scale | none in STL; in ESTEL the scale J, always, since LF6 (M-LOWPASS) |
 | τ (NaN threshold) | 0.33 |
 | Border method | fully flexible |
 | `norm` | `"self"` (STL's `store_ref`), with `ref_batch_mean=False` (STL's `norm_batch_mean`); in ESTEL, arguments of `apply`, not of the constructor (M-NORM) |
@@ -677,7 +682,7 @@ Grouped in three categories: (A) points that affect values or correctness, (B) c
 
 ### 1.12 Border crop — M-CROP
 
-**Status:** defined by ESTEL (LF57), so this entry has no STL source. Decided: the policy on 23 November 2026, the rule on 24 November 2026, the shape of the windows on 11 December 2026 (`docs/register/decisions.md`). For the means of non-periodic data, it replaces the widths of M-BORDER and M-BORDER-TENSORPROD and their reduction (OP-13, OP-61). ESTEL computes it on 2D and 1D data and on the blocks of tensor products since LF57; the scale with the low-pass filter of a block keeps M-BORDER-TENSORPROD (OP-81) until LF60.
+**Status:** defined by ESTEL (LF57), so this entry has no STL source. Decided: the policy on 23 November 2026, the rule on 24 November 2026, the shape of the windows on 11 December 2026 (`docs/register/decisions.md`). For the means of non-periodic data, it replaces the widths of M-BORDER and M-BORDER-TENSORPROD and their reduction (OP-13, OP-61). ESTEL computes it on 2D and 1D data and on the blocks of tensor products since LF57; the scale with the low-pass filter of a block keeps M-BORDER-TENSORPROD (OP-81) until LF6's pull request for tensor products.
 
 **Where.** Every non-periodic axis: 2D and 1D data with `pbc=False`, and each non-periodic block of a tensor product, block by block. A periodic axis has no border, as in 1.0.0; HEALPix data have none (M-MASK-HEALPIX).
 
@@ -688,7 +693,7 @@ Grouped in three categories: (A) points that affect values or correctness, (B) c
 - the modulus leaves f unchanged;
 - one fraction per map: the largest over all its orientation indices (ℓ for a first-layer map; ℓ₂ and ℓ₃ for a second-layer map).
 
-The low-pass filter is not counted: the scale with the low-pass filter of a block keeps its border of M-BORDER-TENSORPROD (OP-81) until LF60. The mask is not counted either: the invalid pixels follow M-MASK and M-MASK-TENSORPROD, apart from the border.
+The low-pass filter is not counted: on 2D and 1D data, the window of a map that ends with it is that of M-LOWPASS, "Windows"; the scale with the low-pass filter of a block keeps its border of M-BORDER-TENSORPROD (OP-81) until LF6's pull request for tensor products. The mask is not counted either: the invalid pixels follow M-MASK and M-MASK-TENSORPROD, apart from the border.
 
 **The crop.** ε = 0.05, a constant of ESTEL, not an option. The window of a map is a rectangle: the level without β pixels on each side of each axis, β the smallest width such that f ≤ ε on the whole rectangle. One width per map, for all its sides and axes; in a tensor product one width β\_a per block, from the fraction along the axes of block a, computed from the history of that block alone.
 
@@ -700,7 +705,7 @@ The low-pass filter is not counted: the scale with the low-pass filter of a bloc
 
 **Changes values?** On non-periodic data only, and in a tensor product along its non-periodic blocks: the S3 and S4 whose width changes (3 px instead of 4 at j₃ = j₂; 2 px instead of 3 at j₃ − j₂ ≥ 2, and in 1D at j₃ − j₂ = 1 too), and every mean whose border OP-13 reduced, now NaN or over its new window. In 2D and 1D, and in tensor products, S1, S2, mean and var keep their values where no border was reduced. Periodic data: no change.
 
-**Open.** ε to measure again when LF22 changes the kernels (the study's range: 0.04 to 0.07, on one process, J = 5, L = 4); the crop of the low-pass scale, with LF60.
+**Open.** ε to measure again when LF22 changes the kernels (the study's range: 0.04 to 0.07, on one process, J = 5, L = 4); the crop of the low-pass scale, chosen for now (M-LOWPASS, "Windows"), with LF60.
 
 - **Source:** none in STL; the card LF57 and its decisions of 23 and 24 November and 11 December 2026 (`docs/register/decisions.md`), and the study of issue #158.
 
@@ -712,10 +717,10 @@ A window w is the set of pixels of a level that enter a mean, with |w| their num
 
 - **Three kinds,** decided by the plan:
   - **full:** every pixel; the mean is a plain sum. Periodic data, and HEALPix data, partial skies included (M-MASK-HEALPIX), without mask.
-  - **slice:** a rectangle, the level minus a border of β pixels on each side; the mean is a sum over a slice of the array. Data with a border (M-CROP), without mask.
+  - **slice:** a rectangle, the level minus a border of β pixels on each side, or of two widths after a low-pass filter (M-LOWPASS, "Windows"); the mean is a sum over a slice of the array. Data with a border (M-CROP), without mask.
   - **weights:** a 0/1 map. Data with a mask.
 - **One window per pair** for the covariances (M-COV, "The window"), as in 1.0.0: the window of a covariance of two maps is the rectangle of the larger of their two widths of M-CROP, in each block of a tensor product, without the invalid pixels of either map (M-MASK, OP-35; M-MASK-TENSORPROD). Its second moment and its two means run over it. S2 runs over the window of its map, that of S1.
-- **Few windows per level.** A map's window depends on its history only, not on its orientation or its channel: a level has the window of its band map and one per arm scale j₁.
+- **Few windows per level.** A map's window depends on its history only, not on its orientation or its channel: a level has the window of its band map and one per arm scale j₁, and, since LF6, the level J−1 of 2D and 1D data as many again for the low-pass band (M-LOWPASS).
 - **Changes values?** No: these are the windows of 1.0.0 (M-GRAM of `docs/maths_step2.md`, "Rules"), with the widths of M-CROP since LF57. The centring of M-COV changes values, not the windows.
 
 ### 1.14 Centred covariances — M-COV
@@ -759,7 +764,60 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
 - **Zero sums** (reference, §10.7.11, rule 3). Every band-pass kernel sums to zero: the construction of a bank fails when |Σ k| > 10⁻¹² max |k| for one of its kernels. The kernels of 1.0.0 sum to zero within 10⁻¹⁶ of Σ |k| (the 2D kernels at L = 1, 2 and 4, the 1D wavelet, the HEALPix kernel).
 - **The window** (M-WIN; reference, §10.7.11, rule 4). Each covariance runs over the window of its pair, its second moment G and its two means alike, so that the correction uses the same pixels as the moment it corrects: m\_{i|k} = ⟨A\_i⟩ over the window of the pair (i, k), and C\_ik = G\_ik − m\_{i|k} conj(m\_{k|i}). A map has one mean per window of its partners. S2 runs over the window of its map, that of S1; S1, which takes no correction, keeps the window of its own map (M-CROP). An empty window leaves its means empty: NaN, not computed, with one warning (M-MEAN, OP-3). A window of one pixel leaves its coefficients out in the same way, with a warning of its own: each mean is the pixel itself, so a covariance would be 0 whatever the data, and S1 would be the value of a single pixel, too noisy to be worth computing. So S1 and S2, which share the window of their map, are always computed or left out together, whatever the last filter of the map and whatever the normalisation; every other coefficient that M-NORM divides by an S2 left out is left out once normalised. One window per pair was decided on 14 December 2026, in place of one window per level, which a single badly masked arm emptied for every covariance of its level; the rule of one pixel, on 16 December 2026.
 - **Changes values?** Not for periodic 2D and 1D data and tensor products without mask and without low-pass terms, but `var` when `standardize=False` and the mean of the data is not zero. Elsewhere yes: the correction, HEALPix data included; the windows are those of 1.0.0, with the widths of M-CROP.
-- **Checked by** a direct NumPy covariance of the oracle's maps over each window, (A − m\_A)(B − m\_B)\*, against the corrected Gram form; by x → x + c leaving every statistic but `mean` unchanged in every geometry, borders and masks included; and by S1 to S4 of periodic 2D and 1D data and tensor products without mask equal to those of 1.0.0; and by ESTEL against the oracle on 2D and 1D data (`tests/scattering/test_centring.py`), on tensor products (`tests/scattering/test_centring_tensor_prod.py`) and on HEALPix data (`tests/scattering/test_centring_healpix.py`).
+- **Checked by** a direct NumPy covariance of the oracle's maps over each window, (A − m\_A)(B − m\_B)\*, against the corrected Gram form; by x → x + c leaving every statistic but `mean` unchanged in every geometry, borders and masks included; and by the wavelet terms of S1 to S4 of periodic 2D and 1D data and tensor products without mask equal to those of 1.0.0; and by ESTEL against the oracle on 2D and 1D data (`tests/scattering/test_centring.py`), on tensor products (`tests/scattering/test_centring_tensor_prod.py`) and on HEALPix data (`tests/scattering/test_centring_healpix.py`).
+
+### 1.15 Low-pass filter in every family — M-LOWPASS
+
+**Status:** defined by ESTEL (LF6), so this entry has no STL source. Decided (LF6; reference, §10.7.1, §10.7.10, §10.7.11): the combinations, the half-pixel shift and the plan on 23 November 2026; the low-pass filter in every geometry, its masks and its reductions on 14 December 2026; the crop of the low-pass filter on non-periodic data on 17 December 2026, for now (LF60, which stays open); moved from `docs/maths_step2.md` §6.4 on 17 December 2026. ESTEL computes it on 2D and 1D data since LF6; tensor products (M-LP until then) and HEALPix data follow in LF6's next pull requests. A dedicated kernel φ stays open.
+
+- **Index.** In every geometry, the low-pass filter is the scale j = J, after the wavelets j = 0 … J−1, with one orientation, stored at index 0; the other orientation entries of that scale are NaN. 2D, 1D and HEALPix data always have it, with no argument to remove it; in a tensor product, each block a has the scale j\_a = J\_a with `lowpass="ST"`, as in M-LP.
+- **Realisation.** The smoothing kernel s applied at level J−1, **without the final downsampling** (decided, 13 November 2026). For a map y at level J−1, with ỹ the map padded as M-DOWN pads it (2 samples before and 3 after on each axis, circular or replicate):
+
+```latex
+\Phi\, y\,[n] = \sum_{m} s[m]\ \tilde y[n + m]
+```
+
+  that is M-DOWN without the stride: Φ y has the size of level J−1. s is M-SMOOTH-2D in 2D and M-SMOOTH-1D in 1D; complex maps are smoothed part by part. The effective filter of the scale J is that of STL's cascade, sampled at every pixel of level J−1: its means run over four times more pixels than at level J in 2D, twice more in 1D. The sizes keep the divisibility of M-DATA-2D and M-DATA-1D (N divisible by 2^(J−1)), and a periodic axis must hold at least 3 samples at level J−1 (M-DATA-2D, "Size"): on 2 samples the 6 taps of s wrap around the axis, so that each output reads each of the two samples with a total weight of 1/2 (the even and the odd taps of s have the same sum). X is then constant, equal to the mean of the map it smooths, and every covariance at the scale J would be 0 whatever the data.
+- **HEALPix.** Φ is the smoothing of M-DOWN-HEALPIX without its decimation: for each pixel n₀ of level J−1, the mean of the pixels of level J−1 within ρ of n₀, with the Gaussian weights of M-DOWN-HEALPIX, ρ = 3 pixel sizes of level J−1 and σ = ρ / 2, renormalised over the available pixels on a partial sky (OP-50). Φ y has the pixels of level J−1.
+- **Tensor products.** Along block a, Φ⁽ᵃ⁾ is the smoothing of that block at level J\_a − 1, with no further downsampling: the level of block a at its low-pass scale is J\_a − 1, where 1.0.0 has J\_a. So a block's sizes need only be divisible by 2^(J\_a − 1), as its wavelets already require, and every block has its low-pass filter: OP-34 is removed. A scale that mixes it with wavelets of other blocks smooths along block a the complex result of the earlier blocks, in block order, as M-W1-TENSORPROD and M-LP do.
+- **With a mask.** Φ is one step of M-DOWN-MASK without the stride: the invalid samples of y are set to 0, and Φ of the result is multiplied by 1/(1 − f), with f = Φ m the share of invalid input at each output sample, m the invalid 0/1 mask of y; an output sample is invalid where f > τ (τ = 0.33 in 2D and on HEALPix, 0.5 in 1D; OP-12). The mask of y is that of its layer: m⁽ᴶ⁻¹⁾ for the field; for an arm D U\_{j₁}, the layer-1 mask of scale j₁ brought to level J−1 and thresholded, as M-MASK does for layer 2.
+- **Maps.** With the mean of the data removed first (M-COV, "The data mean, first"):
+  - the low-pass map X = Φ x⁽ᴶ⁻¹⁾, at level J−1;
+  - its first-layer map U\_J = |X − ⟨X⟩|, centred over the window of S1\[J\] (M-COV, "What the plan centres"), unless the plan proves ⟨X⟩ = 0;
+  - the arms of the low-pass band: Φ D\_{j₁→J−1} U\_{j₁,ℓ₁} x for j₁ < J (D the identity when j₁ = J−1), and Φ U\_J for j₁ = J, the low-pass filter as a first filter. The arms of a wavelet band j < J are those of 1.0.0: since j₁ ≤ j, no low-pass filter enters them.
+- **Statistics,** all centred, their last filter being a low-pass filter (M-COV):
+
+```latex
+S_1[J] = \langle U_J \rangle, \qquad S_2[J] = \mathrm{Cov}(X, X)
+```
+```latex
+S_3[j_1,\ell_1; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ X\big)\ (j_1 < J), \qquad S_3[J; J] = \mathrm{Cov}\big(\Phi\, U_J,\ X\big)
+```
+```latex
+S_4[j_1,\ell_1,j_2,\ell_2; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ \Phi\, D\, U_{j_2,\ell_2} x\big)\ (j_1 \le j_2 < J), \quad S_4[j_1,\ell_1,J; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ \Phi\, U_J\big), \quad S_4[J,J;J] = \mathrm{Cov}\big(\Phi\, U_J,\ \Phi\, U_J\big)
+```
+
+  Cross-channel terms as M-S1 to M-S4 and M-CHAN. Since j₁ ≤ j₂ ≤ j₃, the low-pass filter as a first filter (the arm Φ U\_J) occurs only with a low-pass filter after it. In a tensor product these hold block by block: the filter of scale j in block a is ψ⁽ᵃ⁾ at a wavelet scale and Φ⁽ᵃ⁾ at j\_a = J\_a, and M-S-TENSORPROD applies with D\_{j₂→j₃} bringing block a to the level of j₃,ₐ in that block (J\_a − 1 at its low-pass scale). A map whose last filter is a low-pass filter in some blocks and a wavelet in another is a wavelet map (M-COV): its S1 is not centred.
+- **Which combinations** (decided, 23 November 2026; LF6). All combinations: the low-pass filter may replace any wavelet of S3 and S4, as the last filter or as a first filter, in each block independently, the mixed scales of tensor products included (OP-43 removed). In 2D, 1D and HEALPix: S1 and S2 at every j ≤ J; S3 at j₂ ≤ j₃ ≤ J; S4 at j₁ ≤ j₂ ≤ j₃ ≤ J; every filter at J with its one orientation. In a tensor product: M-IDX-TENSORPROD with j₃ ∈ 𝒥 in place of 𝒥\_w. Per channel pair, with L orientations, a single domain has
+
+```latex
+n_{S_1} = n_{S_2} = JL + 1, \quad n_{S_3} = L^2 \tfrac{J(J+1)}{2} + JL + 1, \quad n_{S_4} = L^3 \tfrac{J(J+1)(J+2)}{6} + L^2 \tfrac{J(J+1)}{2} + JL + 1
+```
+
+  and a tensor product the product over its blocks of these numbers, each with its J\_a and L\_a. Plain 2D with J = 4 and L = 4: 17, 17, 177 and 1,457, with `mean` and `var` 1,670 (1,474 in 1.0.0); the 2D+1D and 2D+1D+1D cases of the STOC deliverable (§5) gain 38.2 % and 111.8 %. The fully low-passed field alone in tensor products is LF66.
+- **Storage.** The full-grid tensors gain the scale J on each scale axis: S1 and S2 `(Nb, Nc, Nc, J+1, L)`, S3 `(…, J+1, J+1, L, L)`, S4 `(…, J+1, J+1, J+1, L, L, L)`; in a tensor product, J′\_a = J\_a + 1 on every scale axis of block a. `STStatistics` keeps its interface (transfer document, Part III, §19.12, point 6); `to_vector` keeps the low-pass terms.
+- **Windows** (decided for now, 17 December 2026; LF60). A periodic axis has no border. On a non-periodic axis, Φ spoils mostly the last pixel of its output: there the second of the two central taps of s falls on a padded sample. So the window of a map whose last filter along the axis is Φ loses β pixels at the start and max(β, q) at the end, with q the number of times Φ was applied along the axis, and β the width of M-CROP of the map without its Φ, 0 for a map that no wavelet has filtered along the axis:
+  - X = Φ x⁽ᴶ⁻¹⁾: 0 at the start, 1 at the end; this is the window of S1\[J\] and S2\[J\], and that over which U\_J is centred;
+  - Φ U\_J: 0 at the start, 2 at the end;
+  - the arms Φ D U\_{j₁} of a wavelet scale j₁ < J: β on both sides, since their width is at least 1 with the kernels of 1.0.0: the pixel that Φ spoils is already out of the window.
+
+  In a tensor product this holds block by block, from the history of each block alone; a block whose last filter is a wavelet keeps its width of M-CROP. The low-pass maps are maps of level J−1, and their S2, S3 and S4 run over the windows of their pairs (M-WIN; M-COV, "The window"), without the invalid pixels of a mask. Φ is not counted by the share of the padded values, as M-CROP counts every other operation: at the default J, where the level J−1 has 8 pixels per axis, that count leaves out 100 of the 254 low-pass coefficients of a 128 × 128 map, and a count by the support leaves out all of them. What the rule leaves, and what could improve it, is in the report of LF60's card.
+- **Normalisation.** M-NORM, the reference holding the scale J: σ\_c(J, 0) = √S2\_ref\[c, c, J, 0\], and every S3 and S4 with a filter at J is divided as M-NORM's table says. In a tensor product the low-pass scales of the reference serve S3 and S4 too.
+- **Reductions,** until LF32 revisits them (decided, 14 December 2026). They act on the wavelet terms as in 1.0.0. A filter at J has no orientation to reduce: `iso` averages a term over the orientations of its wavelets only, at fixed differences between those orientations (so S1\[J\] and S2\[J\] are unchanged, and S3\[j₁; J\] is the mean of S3\[j₁, ℓ₁; J\] over ℓ₁), the reduced value stored at the difference 0; `angular_fourier` keeps, along the orientation axis of a filter at J, its harmonic 0, which equals the term; `scale_cosine` transforms over the wavelet scales, as in 1.0.0, and keeps the terms with a filter at J as they are, at one more entry of its harmonic axis, the last. With H harmonics kept and the differences of scales up to dj, that entry holds S3\[J − a; J\] at (H, a) and S4\[J − b, J − b + a; J\] at (H, a, b), for 0 ≤ a ≤ b ≤ dj. So the harmonic axis has H + 1 entries, and the axes a and b have dj + 1, the last of which only the terms at J reach; every other entry is NaN.
+- **The half-pixel shift** (decided, 23 November 2026; LF6). The smoothing kernel has an even size, so Φ y is shifted by half a pixel with respect to y (OP-2). For a mean this has no effect on a periodic domain; with a window, the outputs that read the padding are 2 at the start of each axis and 3 at the end, so a crop of the same width on both sides either keeps a contaminated pixel or drops a clean one. The 6-tap kernel and the padding of M-DOWN, 2 before and 3 after, are kept without the final downsampling: no periodic mean moves, and with a window the crop counts each side apart (LF60). Centred kernels come with LF25 (step 2b).
+- **Changes values?** Yes: new coefficients in every geometry. In tensor products, the low-pass terms of 1.0.0 change too: their level is J\_a − 1 instead of J\_a. The wavelet terms keep the values that LF57 and LF33 give them.
+- **Checked by** S2\[J\] on periodic data equal to the variance of Φ x⁽ᴶ⁻¹⁾ computed apart in NumPy; x → x + c leaving every low-pass term unchanged, masks included; the counts above; case F of M-LP (a block of size 12 with J = 3) with its low-pass filter and no warning.
+- **Open: a dedicated kernel φ.** It remains possible (reference, §10.7.10); the plan describes the realisation.
 
 ## 2. 1D
 
@@ -768,7 +826,7 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
 ### 2.0 Data — M-DATA-1D
 
 - **Shape.** Arrays are `(Nb, Nc, N)`. A 1D array is promoted to `(1, 1, N)`; a 2D array is promoted to `(1, Nc, N)`: its first axis is read as channels, not as a batch. **⚠ OP-29**
-- **Size.** N must be divisible by 2^(J−1), as in M-DATA-2D, for the same reason (**⚠ OP-8**).
+- **Size.** N must be divisible by 2^(J−1), and exceed 2^J with `pbc=True`, as in M-DATA-2D, for the same reasons (**⚠ OP-8**).
 - **Default J.** J = ⌊log₂ N⌋ − 2, computed by the data class (`get_wavelet_op`), as in 2D. Only the 1D wavelet operator, called directly, requires J.
 - **Periodicity and missing data.** As in M-DATA-2D. The missing-data mask is one 1D array of shape `(N,)`, shared by every batch element and channel (**⚠ OP-26**).
 - **Spectrum.** STL computes a 1D power spectrum by default (`compute_PS=True`, with its `CS_operator_1D_Kernel_Torch`). ESTEL 1.0.0 has no 1D spectrum (reference, §9.1): 1D statistics are computed and compared without it (LF23).
@@ -819,7 +877,7 @@ M-MASK, M-BORDER, M-MEAN, M-MOM and M-W1 apply unchanged, with E the support of 
 
 ### 2.4 Scattering statistics, normalisation and reductions
 
-M-S1 to M-S4, M-CHAN, M-NORM, M-RED-ISO, M-RED-ANG, M-RED-SCALE and M-FLAT apply unchanged, with ℓ ∈ {0, …, L − 1}. The full-grid shapes are S1 and S2 `(Nb, Nc, Nc, J, L)`, S3 `(Nb, Nc, Nc, J, J, L, L)` and S4 `(Nb, Nc, Nc, J, J, J, L, L, L)`; with the default L = 1, every orientation axis has size 1. Without a spectrum, the normalisation has no PS term.
+M-S1 to M-S4, M-CHAN, M-NORM, M-RED-ISO, M-RED-ANG, M-RED-SCALE, M-FLAT and M-LOWPASS apply unchanged, with ℓ ∈ {0, …, L − 1}. The full-grid shapes are S1 and S2 `(Nb, Nc, Nc, J+1, L)`, S3 `(Nb, Nc, Nc, J+1, J+1, L, L)` and S4 `(Nb, Nc, Nc, J+1, J+1, J+1, L, L, L)`, J without the low-pass scale, as in STL; with the default L = 1, every orientation axis has size 1. Without a spectrum, the normalisation has no PS term.
 
 **Reductions in 1D.** `iso`, `angular_fourier` and `scale_cosine` apply to 1D statistics as to 2D ones. With L = 1, `iso` and `angular_fourier` change no value. With L = 2, ℓ = 1 is the conjugate filter, not a rotation: `iso` then averages a coefficient with the one built on the conjugate filter, whose meaning is not established. **⚠ OP-40** `scale_cosine` requires `iso` first, in 1D as in 2D.
 
@@ -991,7 +1049,7 @@ Here W\_{j₃,ℓ₃} applied to a field already at level d = j₃ means the blo
 - A covariance uses, block by block, the larger border of its two arguments.
 - The crop removes the border of block a along the axes of block a.
 - A border too large for a block (2β\_a ≥ the smallest size of the block at that level) is reduced as in M-BORDER, block by block, with one printed warning for the operator (OP-13).
-- Since LF57, the non-periodic means of the blocks use M-CROP (§1.12) instead, without reduction, but along a block at its low-pass scale, which keeps β\_a = 0 (OP-81) until LF60.
+- Since LF57, the non-periodic means of the blocks use M-CROP (§1.12) instead, without reduction, but along a block at its low-pass scale, which keeps β\_a = 0 (OP-81) until LF6's pull request for tensor products.
 - **Checked:** the reference of the cases B, C, D, E and G computes its borders from the rules above, the reduction included (it occurs in each of them: a border of 4 on 8 pixels becomes 3), and agrees with STL to 1.2e-15.
 - **Source:** `_get_crop_border_size_from_children`, `_crop`, `cov`; `mean`, `square_mean` (inherited from the 2D operator).
 

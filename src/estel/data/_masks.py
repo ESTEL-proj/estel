@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import NDArray
@@ -67,6 +67,14 @@ class MaskMaps:
     layer2: Mapping[tuple[int, int], BoolMap]
     """For ``(j3, j2)``, ``j2 ≤ j3``: the invalid pixels of data convolved at scale ``j2``,
     brought to the level of scale ``j3`` and convolved again at ``j3`` (layer 2 of M-MASK)."""
+    lowpass_invalid: Mapping[tuple[int, ...], BoolMap] = field(default_factory=dict)
+    """The invalid outputs of the low-pass filter Φ (M-LOWPASS, "With a mask"), at its level, for
+    each map it is applied to, keyed by what was applied to that map before: ``()``, the field;
+    ``(j,)``, j < J, the modulus of scale ``j`` brought to that level; ``(J,)``, the modulus of the
+    low-pass map, whose invalid pixels are those of ``()``. Empty for data without the low-pass
+    scale."""
+    lowpass_reweight: Mapping[tuple[int, ...], RealMap] = field(default_factory=dict)
+    """For the same keys: the reweighting 1 / (1 - f) of Φ, 0 at invalid pixels."""
 
 
 def _pad(a: RealMap, widths: Sequence[tuple[int, int]], pbc: bool) -> RealMap:
@@ -105,11 +113,17 @@ def _widths(
 
 
 def downsample_step_cartesian(
-    a: RealMap, s: RealMap, pbc: bool, axes: Sequence[int] | None = None
+    a: RealMap,
+    s: RealMap,
+    pbc: bool,
+    axes: Sequence[int] | None = None,
+    *,
+    decimate: bool = True,
 ) -> RealMap:
     """One downsampling step (M-DOWN) along ``axes`` (every axis by default; the axes of one
     block of a tensor product, M-NOT-TENSORPROD): pad by ``(K-1)//2`` before and ``K//2`` after
-    each of them, correlate with ``s``, keep one pixel in two. ``s`` has one axis per axis of
+    each of them, correlate with ``s``, keep one pixel in two, or every pixel with
+    ``decimate=False`` (the low-pass filter Φ, M-LOWPASS). ``s`` has one axis per axis of
     ``axes``."""
     along = tuple(range(a.ndim)) if axes is None else tuple(axes)
     if s.ndim != len(along):
@@ -120,13 +134,13 @@ def downsample_step_cartesian(
             "smoothing_kernel_cartesian(ndim) (maths.md M-SMOOTH-2D, M-SMOOTH-1D)."
         )
     odd = [a.shape[i] for i in along if a.shape[i] % 2]
-    if odd:
+    if decimate and odd:
         raise ValueError(
             f"cannot downsample a map of shape {a.shape}: every axis must be even at each "
             "level, so the sizes must be divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8)."
         )
     widths = _widths(a.shape, along, [((k - 1) // 2, k // 2) for k in s.shape])
-    return _correlate(_pad(a, widths, pbc), s, stride=2, axes=along)
+    return _correlate(_pad(a, widths, pbc), s, stride=2 if decimate else 1, axes=along)
 
 
 def propagate_mask_conv_cartesian(
@@ -178,10 +192,11 @@ def build_mask_maps_cartesian(
     kernel_size: int,
     threshold: float,
     pbc: bool,
+    lowpass: bool = False,
 ) -> MaskMaps:
     """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK, M-MASK), on
     Cartesian data: :func:`build_mask_maps_with` with the box footprint of the wavelets and the
-    smoothing step.
+    smoothing step; with ``lowpass``, those of the low-pass filter too (M-LOWPASS).
 
     ``mask`` is the full-resolution mask (True = missing), with one axis per spatial axis;
     ``scale_levels`` gives, for each scale ``j``, the level at which it is computed, the
@@ -205,6 +220,9 @@ def build_mask_maps_cartesian(
         decimate=lambda d, values: downsample_step_cartesian(values, s, pbc),
         threshold=threshold,
         pbc=pbc,
+        phi=(lambda values: downsample_step_cartesian(values, s, pbc, decimate=False))
+        if lowpass
+        else None,
     )
 
 
@@ -215,6 +233,7 @@ def build_mask_maps_with(
     decimate: Callable[[int, RealMap], RealMap],
     threshold: float,
     pbc: bool,
+    phi: Callable[[RealMap], RealMap] | None = None,
 ) -> MaskMaps:
     """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK, M-MASK,
     M-MASK-HEALPIX), each map on the pixels of its level, for any geometry.
@@ -223,7 +242,9 @@ def build_mask_maps_with(
     invalid pixels are ``invalid`` (Cartesian: the box footprint touches one, M-MASK; HEALPix: the
     support test of M-MASK-HEALPIX); ``decimate(d, a)``: one downsampling step of the map ``a``
     from level ``d`` to ``d + 1`` (M-DOWN, M-DOWN-HEALPIX), applied to the 0/1 invalid map, after
-    its own thresholding, as STL does. ``pbc`` goes to :attr:`MaskMaps.pbc`. The maps are
+    its own thresholding, as STL does. ``phi(a)``, for the data with the low-pass scale: Φ of
+    the map ``a`` at the level of the last scale (M-LOWPASS), applied to the invalid pixels of
+    each map it smooths. ``pbc`` goes to :attr:`MaskMaps.pbc`. The maps are
     computed level by level, every convolution of a level together, so that a geometry whose
     tables are large needs those of one level at a time.
     """
@@ -276,6 +297,22 @@ def build_mask_maps_with(
             },
         }
 
+    # The low-pass filter at the level of the last scale: on the field, on the modulus of every
+    # scale brought to that level, then on that of the low-pass map itself.
+    lowpass: dict[tuple[int, ...], tuple[BoolMap, RealMap]] = {}
+    if phi is not None:
+        last = n_scale_levels - 1
+        before: dict[tuple[int, ...], BoolMap] = {
+            (): smooth[last][0],
+            **{
+                (j,): layer1[j] if level == last else wav[(last, j)][0]
+                for j, level in enumerate(scale_levels)
+            },
+        }
+        lowpass = {h: _threshold(phi(_as_real(m)), threshold) for h, m in before.items()}
+        of_lowpass = _as_real(lowpass[()][0])
+        lowpass = {**lowpass, (len(scale_levels),): _threshold(phi(of_lowpass), threshold)}
+
     return MaskMaps(
         pbc=pbc,
         full_res=m0,
@@ -285,6 +322,8 @@ def build_mask_maps_with(
         wav_reweight={key: value[1] for key, value in wav.items()},
         layer1=layer1,
         layer2=layer2,
+        lowpass_invalid={history: value[0] for history, value in lowpass.items()},
+        lowpass_reweight={history: value[1] for history, value in lowpass.items()},
     )
 
 

@@ -1,5 +1,5 @@
 """The oracle of the low-pass filter in every geometry and in S3 and S4, M-LOWPASS
-(``docs/maths_step2.md`` §6.4; register card LF6), centred as M-COV says, with its independent
+(``docs/maths.md`` §1.15; register card LF6), centred as M-COV says, with its independent
 check.
 
 The independent check is the one the card names in "Done when", and M-LOWPASS in "Checked by":

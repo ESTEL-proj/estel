@@ -44,6 +44,7 @@ from ..scattering._plan import (
     build_statistics_plan_tensor_prod,
 )
 from ..wavelets._checks import _is_int
+from ..wavelets._operator import LOWPASS_GEOMETRIES
 from . import _layout as compact
 from ._arrays import constant, device_of, dtype_name
 from ._grid import REAL_PART_ONLY, FamilyGrid
@@ -189,10 +190,12 @@ class STStatistics:
         """The tensor of ``family`` in its full grid shape, NaN where no coefficient exists.
 
         Without reduction or selection the shapes are: ``(Nb, Nc)`` for mean and var,
-        ``(Nb, Nc, Nc, J, L)`` for S1 and S2, ``(Nb, Nc, Nc, J, J, L, L)`` for S3,
-        ``(Nb, Nc, Nc, J, J, J, L, L, L)`` for S4 and ``(Nb, Nc, Nc, n_bins)`` for PS; mean and
-        var are real, S1 to S4 and PS complex, the coefficients that are real by construction
-        with an imaginary part 0. The view is built on demand from the compact storage.
+        ``(Nb, Nc, Nc, J', L)`` for S1 and S2, ``(Nb, Nc, Nc, J', J', L, L)`` for S3,
+        ``(Nb, Nc, Nc, J', J', J', L, L, L)`` for S4 and ``(Nb, Nc, Nc, n_bins)`` for PS; mean and
+        var are real, S1 to S4 and PS complex, with an imaginary part 0 for the auto S1 and S2
+        and the diagonal of S4. J' is J + 1 on 1D and 2D data: the J wavelet scales, then the
+        low-pass scale J, whose filter has orientation 0 only, NaN at the others (M-LOWPASS); J on
+        HEALPix data. The view is built on demand from the compact storage.
 
         On the statistics of a tensor product, each scale and orientation axis is one axis per
         block (maths.md M-S-TENSORPROD), and a view over 2 GiB, batch included, is refused: read the
@@ -411,17 +414,23 @@ class STStatistics:
         ----------
         iso : bool
             M-RED-ISO: S1 and S2 averaged over the orientations, S3 and S4 averaged over the
-            first orientation at fixed orientation differences modulo L.
+            first orientation at fixed orientation differences modulo L. A filter at the low-pass
+            scale J of 1D and 2D data has one orientation: a term is averaged over those of its
+            wavelets only, its difference along the axis of that filter being 0 (M-LOWPASS).
         angular_fourier : bool
             M-RED-ANG: an orthonormal DFT over the orientation axes of S3 and S4 (over the
             orientation differences after ``iso``), keeping the first ``angular_harmonics``
-            harmonics. It is allowed without ``iso``.
+            harmonics. It is allowed without ``iso``. Along the axis of a filter at J, only the
+            harmonic 0 exists, equal to the term.
         angular_harmonics : int or None
             The harmonics ``angular_fourier`` keeps, between 1 and L; all L by default (OP-17).
         scale_cosine : bool
             M-RED-SCALE, which needs ``iso``: the scales of S3 and S4 reparametrised as
             ``(j1, a, b)`` with ``j2 = j1 + a``, ``j3 = j1 + b`` and ``0 ≤ a ≤ b < dj``, an
-            orthonormal DCT-II along j1, the first ``scale_harmonics`` harmonics kept.
+            orthonormal DCT-II along j1, the first ``scale_harmonics`` harmonics kept. It runs
+            over the wavelet scales. On 1D and 2D data, the terms whose last filter is at the
+            low-pass scale J are kept as they are at one more entry of the axis ``k``, the last,
+            for 0 ≤ a ≤ b ≤ dj: the axes ``a`` and ``b`` have dj + 1 entries (M-LOWPASS).
         scale_harmonics, dj : int or None
             Between 1 and J, and J by default.
         """
@@ -447,14 +456,14 @@ class STStatistics:
         ):
             if not isinstance(flag, bool | np.bool_):
                 raise TypeError(f"reduce({name}={flag!r}): pass True or False.")
-        for name, value, transform, selected in (
+        for name, value, reduction, selected in (
             ("angular_harmonics", angular_harmonics, "angular_fourier", angular_fourier),
             ("scale_harmonics", scale_harmonics, "scale_cosine", scale_cosine),
             ("dj", dj, "scale_cosine", scale_cosine),
         ):
             if value is not None and not selected:
                 raise ValueError(
-                    f"reduce({name}={value!r}) without {transform}=True: pass {transform}=True "
+                    f"reduce({name}={value!r}) without {reduction}=True: pass {reduction}=True "
                     f"as well, or leave {name} out."
                 )
         if not (iso or angular_fourier or scale_cosine):
@@ -474,6 +483,7 @@ class STStatistics:
         # Single-domain: a tensor product raised above.
         plan = cast(STPlanSingleDomain, self._plan)
         L, J = plan.L, plan.J  # noqa: N806
+        n_scales = len(plan.scales)  # the wavelet scales, and the low-pass scale (M-LOWPASS)
         n_angular = _check_count("angular_harmonics", angular_harmonics, L, "L")
         n_scale = _check_count("scale_harmonics", scale_harmonics, J, "J")
         width = _check_count("dj", dj, J, "J")
@@ -488,7 +498,7 @@ class STStatistics:
             )
         if scale_cosine:
             scales = {k: v[0] for k, v in SCALE_AXES.items()}
-            self._check_complete(scales, J, "scale_cosine", "scale")
+            self._check_complete(scales, n_scales, "scale_cosine", "scale")
 
         backend = self._backend_object()
         buffer, layout = self._buffer, self._layout
@@ -498,9 +508,8 @@ class STStatistics:
             for per_axis in reduce_angular_fourier(layout, n_angular, iso):
                 buffer, layout = _reduced(backend, buffer, per_axis)
         if scale_cosine:
-            buffer, layout = _reduced(
-                backend, buffer, reduce_scale_cosine(layout, J, n_scale, width)
-            )
+            transform = reduce_scale_cosine(layout, J, n_scale, width, plan.has_lowpass)
+            buffer, layout = _reduced(backend, buffer, transform)
         reductions = _Reductions(
             iso=iso,
             angular_fourier=n_angular if angular_fourier else None,
@@ -540,6 +549,7 @@ class STStatistics:
             The file to read.
         """
         arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
+        _check_lowpass_scale(path, content.get("plan"))
         on_backend = _arrays_on_backend(arrays)
         try:
             statistics = _from_payload(arrays, on_backend, content)
@@ -641,6 +651,7 @@ class STStatistics:
             else {
                 "ref_batch_mean": self._reference.ref_batch_mean,
                 "n_orientations": self._reference.n_orientations,
+                "lowpass": self._reference.lowpass,
                 **(
                     {}
                     if self._reference.blocks is None
@@ -914,17 +925,12 @@ def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | C
     positions = grid.chunks.astype(np.int64)
     sources = np.arange(grid.n_chunks, dtype=np.int64)
     coords = list(grid.coords)
-    orientation_axes = list(range(k, len(grid.axes)))  # those not dropped yet, in order
-    steps: list[Take] = []
+    turned: dict[int, int | NDArray[np.int64]] = {}  # the orientation axes selected, from 0
     for axis, where in chosen.items():
         column = grid.axis(axis)
         if column >= k:
-            at = orientation_axes.index(column)
-            if isinstance(where, int):
-                steps.append(Take(at, np.array([where], dtype=np.int64), True))
-                orientation_axes = [a for a in orientation_axes if a != column]
-            else:
-                steps.append(Take(at, where, False))
+            turned = {**turned, column - k: where}
+            if not isinstance(where, int):
                 coords = [
                     *coords[:column],
                     tuple(grid.coords[column][int(i)] for i in where),
@@ -956,11 +962,19 @@ def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | C
     dropped = {grid.axis(a) for a, w in chosen.items() if isinstance(w, int)}
     keep = [i for i in range(len(grid.axes)) if i not in dropped]
     chunk_axes = [i for i in range(k) if i not in dropped]
+    found = [_select_orientations(grid, kind, turned) for kind in range(grid.real.shape[0])]
+    # A chunk of the low-pass scale has no coefficient at the orientations it does not hold.
+    inside = np.array([f is not None for f in found], dtype=bool)[grid.kinds[sources]]
+    positions, sources = positions[inside], sources[inside]
     real = grid.real.reshape(-1, *grid.orientations)
-    for step in steps:
-        real = np.take(real, step.positions, axis=1 + step.axis)
-        if step.drop:
-            real = real.reshape(*real.shape[: 1 + step.axis], *real.shape[2 + step.axis :])
+    for a, where in sorted(turned.items(), reverse=True):  # the last axis first
+        real = np.take(real, where, axis=1 + a)
+    full = tuple(len(coords[i]) for i in keep if i >= k)
+    held = [_Held(full, None, ()) if f is None else f for f in found]
+    partial = tuple(
+        next((h.held[a] for h in held if h.held and h.shape[a] < n), tuple(range(n)))
+        for a, n in enumerate(full)
+    )
     new_grid = grid.replace(
         axes=tuple(grid.axes[i] for i in keep),
         coords=tuple(coords[i] for i in keep),
@@ -968,10 +982,53 @@ def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | C
         chunks=positions[:, chunk_axes],
         kinds=grid.kinds[sources],
         real=real.reshape(real.shape[0], -1),
+        shapes=None
+        if all(h.shape == full for h in held)
+        else np.array([h.shape for h in held], dtype=np.int32),
+        partial=None if all(p == tuple(range(len(p))) for p in partial) else partial,
     )
     levels, level_ids = layout.levels(name)
     family = FamilyChunks(new_grid, levels, level_ids[sources])
-    return Chunked(family, sources[:, None], None, tuple(steps))
+    steps = {grid.kind_shape(i): f.steps for i, f in enumerate(found) if f is not None}
+    return Chunked(family, sources[:, None], None, steps)
+
+
+class _Held(NamedTuple):
+    """What ``select`` keeps of the orientations of the chunks of one kind."""
+
+    shape: tuple[int, ...]
+    """Their new orientation shape."""
+    held: tuple[tuple[int, ...], ...] | None
+    """The positions they hold along each new orientation axis (``FamilyGrid.positions_in``)."""
+    steps: tuple[Take, ...]
+    """The steps from the old chunk to the new one."""
+
+
+def _select_orientations(
+    grid: FamilyGrid, kind: int, turned: dict[int, int | NDArray[np.int64]]
+) -> _Held | None:
+    """The :class:`_Held` of the chunks of ``kind`` of ``grid`` once the orientation axes
+    ``turned`` are selected, each by an integer, which drops it, or by a list of positions;
+    ``None`` when nothing of such a chunk is selected. A chunk of the low-pass scale holds
+    orientation 0 only along the axis of its filter: it is kept where the selection has it."""
+    old = grid.positions_in(grid.kind_shape(kind))
+    steps: list[Take] = []
+    new: list[tuple[int, ...]] = []
+    for axis, held in enumerate(old):
+        at = len(new)  # the position of the axis once those dropped before it are gone
+        where = turned.get(axis)
+        if where is None:
+            new.append(held)
+            continue
+        wanted = [where] if isinstance(where, int) else [int(p) for p in where]
+        kept = tuple(i for i, p in enumerate(wanted) if p in held)
+        if wanted and not kept:
+            return None
+        taken = np.array([held.index(wanted[i]) for i in kept], dtype=np.int64)
+        steps.append(Take(at, taken, isinstance(where, int)))
+        if not isinstance(where, int):
+            new.append(kept)
+    return _Held(tuple(len(p) for p in new), tuple(new), tuple(steps))
 
 
 def _mask_positions(mask_st: Any, length: int) -> NDArray[np.int64]:
@@ -1052,6 +1109,22 @@ def _arrays_on_backend(arrays: dict[str, NDArray[Any]]) -> dict[str, Any]:
         for name, array in arrays.items()
         if str(array.dtype) in _SAVED_DTYPES and not name.startswith(("plan__", "layout__"))
     }
+
+
+def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
+    """Raise when the file at ``path``, whose plan has the parameters ``spec``, holds statistics of
+    1D or 2D data without the low-pass scale (maths.md M-LOWPASS; LF6): they lack coefficients, and
+    must not be read as if they were complete. Checked before the file is read further, so that
+    these statistics are recomputed rather than reported as damaged."""
+    if not isinstance(spec, dict) or spec.get("geometry") not in LOWPASS_GEOMETRIES:
+        return
+    if not spec.get("lowpass"):
+        raise ValueError(
+            f"the file {os.fspath(path)} holds the statistics of 1D or 2D data without their "
+            "low-pass scale J, written by a version of ESTEL that did not compute it (maths.md "
+            "§1.15): they have fewer coefficients than those of this version. Compute the "
+            "statistics again and save them with STStatistics.save."
+        )
 
 
 def _check_plan_unchanged(plan: Any, spec: dict[str, Any]) -> None:
@@ -1153,6 +1226,7 @@ def _from_payload(
             ),
             sigma_ps=None if spectrum is None else on_backend["reference__sigma_ps"],
             spectrum=spectrum,
+            lowpass=bool(content["reference"].get("lowpass", False)),
         )
     standardization = None
     if "standardization__mean" in arrays:

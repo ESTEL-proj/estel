@@ -44,6 +44,7 @@ from estel._spec import tensor_prod as spec
 from estel.scattering._plan import build_plan_single_domain
 from tests._crop_tensor_prod import crop_windows_tensor_prod
 from tests._tolerances import ROUNDING
+from tests.parity._compare import SCALE_AXES, wavelet_terms
 
 pytestmark = pytest.mark.maths("M-MASK-TENSORPROD")
 Bool = NDArray[np.bool_]
@@ -726,8 +727,9 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     """Check C: a tensor product of one block with a mask is its Cartesian geometry with that mask
     (OP-82): the masks of the layers, by the functions of the Cartesian oracle (the entry: "For
     B = 1 these are the layers of M-MASK"), and the statistics of ``cartesian.spec_apply``, with
-    ``lowpass=None`` so that both compute the same coefficients; on the open 1D block two means
-    have one pixel, left out by both (M-COV, "The window")."""
+    ``lowpass=None``, at the wavelet scales: until LF6's pull request for tensor products, the
+    low-pass terms of M-LOWPASS are in the Cartesian geometries only. On the open 1D block two
+    means have one pixel, left out by both (M-COV, "The window")."""
     mask = _one_block_mask(shape)
     out = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], lowpass=None)
     expected = _masks_cartesian(mask, ndim, pbc, J)
@@ -743,7 +745,10 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     tensor = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [J], [L], mask=mask, lowpass=None)
     flat = cartesian.spec_apply(field, ndim, pbc, mask, J, L)
     for family in FAMILIES:
-        _close(tensor[family], flat[family])
+        expected_grid = flat[family]
+        if family in SCALE_AXES:
+            expected_grid = wavelet_terms(expected_grid, tensor[family])
+        _close(tensor[family], expected_grid)
 
 
 SEPARABLE_SHAPE = (16, 16, 8)
@@ -1272,12 +1277,15 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
     empty = {key for key, w in expected_weights.items() if not w.any()}
     # Since LF33, the means over one pixel are left out too, and listed apart (M-COV).
     one_pixel = {key for key, w in expected_weights.items() if w.sum() == 1}
-    assert set(plan.one_pixel) == one_pixel
+    # The low-pass scale J, the last of a key, is in no oracle of tensor products yet (LF6).
+    engine_weights = {key: w for key, w in engine_weights.items() if key[-1] < J}
+    assert {key for key in plan.one_pixel if key[-1] < J} == one_pixel
     assert set(engine_weights) == set(expected_weights) - empty - one_pixel
-    assert empty == {
+    engine_empty = {
         *(("S1", j) for j in plan.empty_scales),
         *(("S3", *p) for p in plan.empty_s3_pairs),
         *(("S4", *t) for t in plan.empty_s4_triples),
     }
+    assert empty == {key for key in engine_empty if key[-1] < J}
     for key, weights in engine_weights.items():
         np.testing.assert_array_equal(weights, expected_weights[key], str(key))

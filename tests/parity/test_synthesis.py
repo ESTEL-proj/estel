@@ -36,6 +36,10 @@ S2, S3 and S4 change too, and the loss by up to 5 % within the 20 iterations. Th
 three cases (``"loss"``, the first evaluation included) and their final fields (``"field"``) are no
 longer compared with STL (``tests/parity/_compare.py``, ``REMOVED``); their iteration counts, their
 settings and, in 2D, their operators and references are.
+
+**LF6.** The loss of the two 2D cases holds the terms of the low-pass scale, which STL does not
+compute (maths.md M-LOWPASS): with the spectrum, ESTEL makes 18 iterations and 26 evaluations where
+STL makes 20 and 24, and ``"counts"`` is no longer compared; without it, the counts are still STL's.
 """
 
 from __future__ import annotations
@@ -58,6 +62,7 @@ from tests.parity._compare import (
     compares,
     load_fixture,
     read_manifest,
+    wavelet_terms,
 )
 
 RTOL = PARITY_RTOL["float64"]
@@ -132,10 +137,11 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
     result = estel.synthesize_from_maps(target, **settings)
     expected = fixture["losses"]
     n_iter, n_evals = (int(n) for n in fixture["counts"])
-    assert (result.n_iter, result.n_evals) == (n_iter, n_evals), (
-        f"ESTEL made {result.n_iter} iterations and {result.n_evals} evaluations of the loss, "
-        f"STL {n_iter} and {n_evals}: the settings of M-SYN-LBFGS differ."
-    )
+    if compares(case, SINGLE, "counts"):
+        assert (result.n_iter, result.n_evals) == (n_iter, n_evals), (
+            f"ESTEL made {result.n_iter} iterations and {result.n_evals} evaluations of the loss, "
+            f"STL {n_iter} and {n_evals}: the settings of M-SYN-LBFGS differ."
+        )
     if compares(case, SINGLE, "loss"):
         gap = np.abs(result.losses - expected) / np.abs(expected)
         worst = int(np.argmax(gap))
@@ -184,7 +190,8 @@ def test_operators_and_start_with_the_spectrum(
         )
     reference = setup.objective.reference
     assert_parity(backend.to_numpy(reference.var), fixture["var_ref"], "float64")
-    assert_parity(backend.to_numpy(reference.s2_sqrt), fixture["s2_ref"], "float64")
+    s2_ref = fixture["s2_ref"]  # at the wavelet scales, those of STL (LF6)
+    assert_parity(wavelet_terms(backend.to_numpy(reference.s2_sqrt), s2_ref), s2_ref, "float64")
     assert_parity(backend.to_numpy(reference.ps_sqrt), fixture["ps_ref"], "float64")
     if not compares("synthesis_ps_2d", SINGLE, "loss"):
         return

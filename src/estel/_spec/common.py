@@ -412,7 +412,7 @@ def spec_scale_cosine(
 
 def spec_iso_lowpass(stats: Statistics) -> Statistics:
     """The isotropic statistics of full grids with the low-pass filter as their last scale J.
-    Implements M-LOWPASS of ``docs/maths_step2.md`` ("Reductions": ``iso``), with M-RED-ISO.
+    Implements M-LOWPASS ("Reductions": ``iso``), with M-RED-ISO.
 
     The wavelet terms as ``spec_iso``. A filter at J has no orientation to reduce: a term is
     averaged over the orientations of its wavelets only, at fixed differences between them, the
@@ -467,7 +467,7 @@ def spec_angular_fourier_lowpass(
     stats: Statistics, harmonics: int | None = None, after_iso: bool = False
 ) -> Statistics:
     """The angular Fourier transform of S3 and S4 of full grids with the low-pass filter as their
-    last scale J. Implements M-LOWPASS of ``docs/maths_step2.md`` ("Reductions":
+    last scale J. Implements M-LOWPASS ("Reductions":
     ``angular_fourier``), with M-RED-ANG.
 
     Along each orientation axis of a wavelet, the transform of ``spec_angular_fourier``: an
@@ -508,8 +508,8 @@ def spec_scale_cosine_lowpass(
     stats: Statistics, harmonics: int | None = None, dj: int | None = None
 ) -> Statistics:
     """The scale cosine transform of S3 and S4 of full grids with the low-pass filter as their
-    last scale J, after ``iso`` (``spec_iso_lowpass``). Implements M-LOWPASS of
-    ``docs/maths_step2.md`` ("Reductions": ``scale_cosine``), with M-RED-SCALE; the layout is the
+    last scale J, after ``iso`` (``spec_iso_lowpass``). Implements M-LOWPASS
+    ("Reductions": ``scale_cosine``), with M-RED-SCALE; the layout is the
     maintainer's decision of 15 December 2026 (option (i)).
 
     - The wavelet terms, j₃ < J: the transform of ``spec_scale_cosine`` over the wavelet scales,
@@ -521,8 +521,7 @@ def spec_scale_cosine_lowpass(
       and S4[…, harmonics, a, b] = S4[J - b, J - b + a, J], for 0 ≤ a ≤ b ≤ dj.
 
     The reparametrisation axes run to dj (dj + 1 entries), the last of which no wavelet term
-    reaches, a consequence of option (i) that M-LOWPASS's "Reductions" is to say when the entry
-    moves; every other entry is NaN. NaN in no harmonic: the terms at J do not enter the
+    reaches; every other entry is NaN. NaN in no harmonic: the terms at J do not enter the
     transform.
     """
     out = dict(stats)

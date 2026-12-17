@@ -39,7 +39,8 @@ the open configurations (``tests/parity/_compare.py``, ``REMOVED``); nor are tho
 the oracle's default being the centred covariances of M-COV: var and its reference where the data
 mean is not zero, S2 to S4 on open or masked data, with the normalised S1 and the s2 reference,
 and the S1 means of masked 2D data that moved. Their other families, S1 means, references and
-moments are.
+moments are. The oracle's default has the low-pass scale too since LF6 (M-LOWPASS), which STL does
+not compute: the grids and vectors are compared on the wavelet terms, every entry of STL's.
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
 oracle, a fixture or a tolerance to make a test pass; report the M- ID, the configuration and
@@ -60,7 +61,9 @@ from tests.parity._compare import (
     assert_parity,
     compares,
     load_fixture,
+    lowpass_in_vector,
     read_manifest,
+    wavelet_terms,
     without_removed_means,
 )
 
@@ -120,16 +123,34 @@ def _reductions(
     dj: int | None,
 ) -> dict[str, dict[str, Any]]:
     """STL's five chains of reductions, derived from normalised statistics with the oracle's
-    functions, in the order of M-ORDER (M-RED-ISO, M-RED-ANG, M-RED-SCALE)."""
-    iso = common.spec_iso(store)
-    iso_angular = common.spec_angular_fourier(iso, angular_harmonics, after_iso=True)
+    functions, in the order of M-ORDER (M-RED-ISO, M-RED-ANG, M-RED-SCALE; M-LOWPASS,
+    "Reductions")."""
+    angular, scale = common.spec_angular_fourier_lowpass, common.spec_scale_cosine_lowpass
+    iso = common.spec_iso_lowpass(store)
+    iso_angular = angular(iso, angular_harmonics, after_iso=True)
     return {
         "iso": iso,
-        "angular": common.spec_angular_fourier(store, angular_harmonics, after_iso=False),
+        "angular": angular(store, angular_harmonics, after_iso=False),
         "iso_angular": iso_angular,
-        "iso_scale": common.spec_scale_cosine(iso, scale_harmonics, dj),
-        "iso_angular_scale": common.spec_scale_cosine(iso_angular, scale_harmonics, dj),
+        "iso_scale": scale(iso, scale_harmonics, dj),
+        "iso_angular_scale": scale(iso_angular, scale_harmonics, dj),
     }
+
+
+def _assert_grid_parity(family: str, grid: NDArray[Any], expected: NDArray[Any]) -> None:
+    """The oracle's full grid of ``family`` against STL's, which has no low-pass scale: the
+    wavelet terms, every entry of STL's (LF6)."""
+    assert_parity(wavelet_terms(grid, expected) if family in GRIDS else grid, expected)
+
+
+def _wavelet_vector(stats: dict[str, Any], families: tuple[str, ...], **form: Any) -> NDArray[Any]:
+    """The flat vector of ``stats`` in the ``form`` of ``spec_flatten``, without the terms of the
+    low-pass scale, which STL's vector does not hold (LF6)."""
+    grids = {f: np.asarray(stats[f]) for f in families}
+    if form.get("mean_along_batch"):
+        grids = {f: grid.mean(axis=0, keepdims=True) for f, grid in grids.items()}
+    lowpass = lowpass_in_vector(grids, families, form.get("flatten_complex", False))
+    return common.spec_flatten(stats, mask_st=~lowpass, **form)
 
 
 @pytest.mark.parametrize(("case", "name"), _configs(SCATTERING))
@@ -155,6 +176,8 @@ def test_scattering_equals_the_fixture(case: str, name: str) -> None:
     assert_parity(out["mean"], arrays[f"{name}_mean"], scale=scale)
     for family in (f for f in FAMILIES[1:] if compares(case, name, f)):
         actual, expected = out[family], arrays[f"{name}_{family}"]
+        if family in GRIDS:  # STL has no low-pass scale (LF6)
+            actual = wavelet_terms(actual, expected)
         if family == "S1":
             # The S1 means removed one by one (the keys ("S1", j) of REMOVED), on both sides.
             actual = without_removed_means(actual, case, name)
@@ -212,23 +235,21 @@ def test_statistics_equal_the_fixture(case: str, name: str) -> None:
     if compares(case, name, "var"):
         assert_parity(reference["var"], var_ref)
     if compares(case, name, "S2"):
-        assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
+        _assert_grid_parity("S2", reference["sigma"], arrays[f"{name}_s2_ref"])
     for kind, out in (("store", store), ("load", load)):
         scale = float(np.sqrt(np.max(arrays[f"{name}_{kind}_var"] * var_ref)))
         assert_parity(out["mean"], arrays[f"{name}_{kind}_mean"], scale=scale)
         for family in (f for f in FAMILIES[1:] if compares(case, name, f)):
-            assert_parity(out[family], arrays[f"{name}_{kind}_{family}"])
+            _assert_grid_parity(family, out[family], arrays[f"{name}_{kind}_{family}"])
     reduced = _reductions(store, config["harmonics_angle"], config["harmonics_scale"], config["dj"])
     for key, families in REDUCED.items():
         for family in (f for f in families if compares(case, name, f)):
-            assert_parity(reduced[key][family], arrays[f"{name}_{key}_{family}"])
+            _assert_grid_parity(family, reduced[key][family], arrays[f"{name}_{key}_{family}"])
     if not compares(case, name, "vector"):
         return
-    assert_parity(common.spec_flatten(store, flatten_complex=True), arrays[f"{name}_vector"])
-    assert_parity(
-        common.spec_flatten(reduced["iso_angular_scale"], flatten_complex=True),
-        arrays[f"{name}_vector_reduced"],
-    )
+    for key, stats in (("vector", store), ("vector_reduced", reduced["iso_angular_scale"])):
+        vector = _wavelet_vector(stats, FAMILIES, flatten_complex=True)
+        assert_parity(vector, arrays[f"{name}_{key}"])
 
 
 @pytest.mark.parametrize("name", DEFAULT_CONFIGS)
@@ -261,27 +282,30 @@ def test_default_statistics_equal_the_fixture(name: str) -> None:
         scale = float(np.sqrt(np.max(arrays[f"{name}_{kind}_var"] * arrays[f"{name}_var_ref"])))
         assert_parity(out["mean"], arrays[f"{name}_{kind}_mean"], scale=scale)
         for family in (f for f in (*FAMILIES[1:], "PS") if compares(DEFAULT, name, f)):
-            assert_parity(out[family], arrays[f"{name}_{kind}_{family}"])
+            _assert_grid_parity(family, out[family], arrays[f"{name}_{kind}_{family}"])
         for key in ("mean_pre_std", "std_pre_std"):
             assert_parity(out[key], arrays[f"{name}_{kind}_{key}"])
     if compares(DEFAULT, name, "var"):
         assert_parity(reference["var"], arrays[f"{name}_var_ref"])
     if compares(DEFAULT, name, "S2"):
-        assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
+        _assert_grid_parity("S2", reference["sigma"], arrays[f"{name}_s2_ref"])
     assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     reduced = _reductions(store, None, None, None)
     for key, families in REDUCED.items():
         for family in (f for f in families if compares(DEFAULT, name, f)):
-            assert_parity(reduced[key][family], arrays[f"{name}_{key}_{family}"])
+            _assert_grid_parity(family, reduced[key][family], arrays[f"{name}_{key}_{family}"])
     if not compares(DEFAULT, name, "vector"):
         return
+    every = (*FAMILIES, "PS")
     vectors = {
-        "vector": common.spec_flatten(store),
-        "vector_real": common.spec_flatten(store, flatten_complex=True),
-        "vector_batch_mean": common.spec_flatten(store, mean_along_batch=True),
-        "load_vector": common.spec_flatten(load),
-        "vector_reduced": common.spec_flatten(reduced["iso_angular_scale"], flatten_complex=True),
+        "vector": _wavelet_vector(store, every),
+        "vector_real": _wavelet_vector(store, every, flatten_complex=True),
+        "vector_batch_mean": _wavelet_vector(store, every, mean_along_batch=True),
+        "load_vector": _wavelet_vector(load, every),
+        "vector_reduced": _wavelet_vector(
+            reduced["iso_angular_scale"], every, flatten_complex=True
+        ),
     }
     for key, vector in vectors.items():
         assert_parity(vector, arrays[f"{name}_{key}"])

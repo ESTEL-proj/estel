@@ -19,6 +19,10 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   ``levels``; in 1.0.0 scale ``j`` is computed at level d = j (STL's ``j_to_dg``), so the
   levels are 0 … J-1. Every mean is taken at the level of the scale of the last convolution
   of its operands, read from ``scale_levels``.
+* **The low-pass scale** (maths.md M-LOWPASS; LF6): on 1D and 2D data the index sets hold one
+  more scale, j = J, whose filter is the low-pass filter Φ, with one orientation, at the level of
+  the scale J-1. That level therefore holds two bands, that of the last wavelet scale and that
+  of Φ.
 * **The static part of the wavelet operator** (``wavelets``, a ``WaveletPlanSingleDomain``;
   reference, §2.3): the shape of each level, how the low-pass filter is realised and at which level,
   the masks and reweighting maps of the data and of each downsampling step (M-DOWN-MASK, M-MASK),
@@ -51,7 +55,9 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   the wavelet plan proves the means of the maps zero (``proves_zero_mean``), and otherwise the
   windows over which the loop takes them, the windows of the pairs: no mean on a periodic 1D or
   2D domain without mask; without mask, rectangles on non-periodic 1D and 2D data, and the whole
-  level on HEALPix data, which have no border; the 0/1 windows of the level with a mask.
+  level on HEALPix data, which have no border; the 0/1 windows of the level with a mask. The
+  low-pass maps of the moduli never have a proved zero mean, so S4 at j3 = J is corrected on
+  periodic data too.
 
 Each mean of the loop is a (co)variance of operands described by their convolution history,
 the scales of the convolutions applied, which in ESTEL is plan data rather than data state
@@ -123,6 +129,7 @@ from ..spectra._estimators import (
 from ..statistics._grid import (
     auto_scales_single_domain,
     auto_scales_tensor_prod,
+    orientations_at_single_domain,
     orientations_at_tensor_prod,
 )
 from ..statistics._layout import Layout, layout_single_domain, layout_tensor_prod
@@ -235,26 +242,42 @@ class CentringSingleDomain:
 
     The data mean is removed first, always (rule 7). S1 takes no correction. S2, S3 and S4 are
     the covariances ``G - m conj(m')`` of their maps, each mean over the window of its pair,
-    unless the plan proves the means zero (rule 2): every map of S2, S3 and S4 ends with a
-    wavelet, and the wavelet plan says whether the mean of such a map is proved zero
-    (``WaveletPlanSingleDomain.proves_zero_mean``).
+    unless the plan proves the means zero (rule 2). The wavelet plan says whether the mean of a
+    map that ends with a wavelet, and that of the low-pass map of the field, are proved zero
+    (``WaveletPlanSingleDomain.proves_zero_mean``, one condition for both). The low-pass map of a
+    modulus, an arm of the low-pass scale J, never has a proved zero mean: every S4 at j3 = J is
+    corrected, and its S3 when the mean of the low-pass map of the field is not proved zero.
+
+    At the scale J the maps are also centred first, each over its own window, before their means
+    are taken for the correction (maths.md M-COV, "Numerical stability"): the low-pass map of the
+    field where :attr:`corrects`, the arms always.
     """
 
     regime: CentringRegime
-    """``"proved"``: every mean is proved zero (periodic 1D and 2D data without mask): no mean is
+    """How the means of the wavelet maps, and of the low-pass map of the field, are taken.
+    ``"proved"``: they are proved zero (periodic 1D and 2D data without mask): none is
     taken and nothing is corrected, the values and the cost of 1.0.0. ``"slices"``: no mask; the
     windows are rectangles, one per width on non-periodic 1D and 2D data, and the whole level on
     HEALPix data, which have no border: one plain sum per map. ``"weights"``: data with missing
     values; the windows are 0/1 maps, and the means of a level are one product of its zeroed maps
     with its windows."""
     second_layer: Mapping[int, SecondLayerMeans]
-    """Per scale j3 of the plan's ``second_layer``, its windows for the means; empty with
-    ``"proved"``."""
+    """Per scale j3 of the plan's ``second_layer`` whose S3 or S4 is corrected
+    (:meth:`corrects_second`), its windows for the means: every scale, but with ``"proved"`` the
+    low-pass scale alone, whose windows are then the whole level, and whose S3 is not corrected
+    (``band_window`` ``None``)."""
+    lowpass: int | None = None
+    """The low-pass scale J, or ``None`` when the plan has none."""
 
     @property
     def corrects(self) -> bool:
-        """Whether S2, S3 and S4 take the correction: not where every mean is proved zero."""
+        """Whether S2 takes the correction, at every scale, and S3 and S4 at the wavelet scales:
+        not where the means of the band maps are proved zero."""
         return self.regime != "proved"
+
+    def corrects_second(self, j3: int) -> bool:
+        """Whether S4 at the scale j3 takes the correction: at the low-pass scale always."""
+        return self.corrects or j3 == self.lowpass
 
 
 class _SharedFields:
@@ -429,7 +452,8 @@ class _PlanFieldsSingleDomain:
     low-pass filter and how it is realised, the masks and reweighting maps, and the rules of
     borders and masks."""
     scales: tuple[int, ...]
-    """The index set of S1 and S2: the scales 0 … J-1."""
+    """The index set of S1 and S2: the wavelet scales 0 … J-1, then, on 1D and 2D data, the
+    low-pass scale J (M-LOWPASS)."""
     s3_pairs: tuple[tuple[int, int], ...]
     """The index set of S3: ``(j2, j3)``, j2 ≤ j3, in STL's loop order (M-S3)."""
     s4_triples: tuple[tuple[int, int, int], ...]
@@ -507,6 +531,21 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         return self.wavelets.L
 
     @property
+    def has_lowpass(self) -> bool:
+        """Whether the statistics have the low-pass scale J (M-LOWPASS): on 1D and 2D data."""
+        return self.wavelets.has_lowpass
+
+    def orientations_at(self, j: int) -> int:
+        """The number of orientations of the filter of scale ``j``: L for a wavelet, 1 for the
+        low-pass filter (M-LOWPASS, "Index")."""
+        return orientations_at_single_domain(j, self.J, self.L)
+
+    def arms_at(self, j3: int) -> tuple[tuple[int], ...]:
+        """The orientations of each arm of the scale ``j3`` of :attr:`second_layer`, as the rows
+        of its Gram products hold them (``_loop.GramRows.arms``)."""
+        return tuple((self.orientations_at(j2),) for j2 in self.second_layer[j3].arms)
+
+    @property
     def ndim(self) -> int:
         """The number of spatial axes of the geometry."""
         return self.wavelets.ndim
@@ -534,9 +573,9 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
     @property
     def scale_levels(self) -> tuple[int, ...]:
         """For each scale ``j`` of :attr:`scales`, the resolution level at which it is computed
-        (``wavelets.scale_levels``): level d = j in 1.0.0. The loop and the wavelet operator
-        read it here; nothing derives a level from a scale otherwise."""
-        return self.wavelets.scale_levels
+        (``wavelets.level_of``): level d = j in 1.0.0, and J-1 for the low-pass scale J. The loop
+        and the wavelet operator read it here; nothing derives a level from a scale otherwise."""
+        return tuple(self.wavelets.level_of(j) for j in self.scales)
 
     @property
     def levels(self) -> tuple[int, ...]:
@@ -605,6 +644,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
             spectrum=None
             if self.spectrum is None
             else spectrum_reference_of(self.spectrum, self.pairs),
+            lowpass=self.has_lowpass,
         )
 
     def _content(self) -> tuple[dict[str, Any], dict[str, NDArray[Any]]]:
@@ -612,6 +652,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
             "geometry": self.geometry._geometry,
             "J": self.J,
             "L": self.L,
+            "lowpass": self.has_lowpass,
             "kernel_size": self.wavelets.kernel_size,
             "spatial_shape": list(self.spatial_shape),
             "pbc": self.pbc,
@@ -716,8 +757,9 @@ def build_plan_with_tables_single_domain(
     _check_standardize(standardize)
     pairs = channel_pairs(matrix)
     spectrum = _spectrum_single_domain(wavelets, J, compute_PS, n_bins, Jmin, spectrum_method)
-    scale_levels = wavelets.scale_levels
-    scales = tuple(range(wavelets.J))
+    # The wavelet scales, then the low-pass scale J of 1D and 2D data (M-LOWPASS).
+    scales = tuple(range(wavelets.J + int(wavelets.has_lowpass)))
+    scale_levels = tuple(wavelets.level_of(j) for j in scales)
     s3_pairs = tuple((j2, j3) for j3 in scales for j2 in range(j3 + 1))
     s4_triples = tuple(
         (j1, j2, j3) for j3 in scales for j2 in range(j3 + 1) for j1 in range(j2 + 1)
@@ -744,6 +786,8 @@ def build_plan_with_tables_single_domain(
     _check_empty_means(tuple(means), empty, stacklevel + 1, one_pixel)
     # The means that are computed.
     weights = {k: w for k, w in candidates.items() if w is not None and k not in one_pixel}
+    if wavelets.has_lowpass:
+        _check_lowpass_arm(weights, wavelets.J)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
     second_layer = {
@@ -1192,6 +1236,22 @@ def _second_layer_windows_single_domain(
     )
 
 
+def _check_lowpass_arm(weights: Mapping[Any, MeanWeights], n_scales: int) -> None:
+    """Raise if the plan computes a mean of Φ U_J, the low-pass map of the modulus of the
+    low-pass map X, while the window of X, over which X is centred before its modulus is taken
+    (maths.md M-LOWPASS, "Maps"), has at most one pixel. No data give such a plan: Φ U_J is valid
+    where enough of X is, and it loses one more pixel at the end of a non-periodic axis."""
+    if ("S1", n_scales) in weights:
+        return
+    of_arm = [k for k in weights if k != "moments" and k[0] == "S4" and k[2] == n_scales]
+    if of_arm:
+        raise RuntimeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the shape of the data, "
+            f"their mask and J. {_label_of_mean(of_arm[0])} has more than one pixel, but "
+            f"{_label_of_mean(('S1', n_scales))} has not (maths.md M-LOWPASS)."
+        )
+
+
 def _centring_single_domain(
     wavelets: WaveletPlanSingleDomain,
     weights: Mapping[Any, MeanWeights],
@@ -1201,19 +1261,26 @@ def _centring_single_domain(
     """The :class:`CentringSingleDomain` of a plan (maths.md M-COV, "Cost", "What the plan
     centres"; M-WIN), from its wavelet plan and the weights of its means.
 
-    Where the wavelet plan proves every mean zero, no window is kept. Otherwise, per scale j3,
+    Where the wavelet plan proves the mean of every wavelet map zero, the low-pass scale alone
+    keeps windows, for its arms. Otherwise, per scale j3,
     the windows of the maps of its level, the window of each arm (that of S4 at (j2, j2, j3), a
     mean of that map alone) and of the band map (that of S1 at j3), with the number of pixels of
     each intersection: rectangles without mask, at most one per width, and the 0/1 maps of
     ``second_layer`` with a mask."""
-    if wavelets.proves_zero_mean:
-        return CentringSingleDomain(regime="proved", second_layer=MappingProxyType({}))
-    regime: CentringRegime = "slices" if wavelets.mask is None else "weights"
+    proved = wavelets.proves_zero_mean
+    regime: CentringRegime = (
+        "proved" if proved else "slices" if wavelets.mask is None else "weights"
+    )
+    lowpass = wavelets.J if wavelets.has_lowpass else None
     means = {
-        j3: _second_layer_means_single_domain(j3, maps, regime, weights, s3)
+        # With "proved", the band map of the low-pass scale, Φ x, has a zero mean: no window.
+        j3: _second_layer_means_single_domain(j3, maps, regime, weights, {} if proved else s3)
         for j3, maps in second_layer.items()
+        if not proved or j3 == lowpass
     }
-    return CentringSingleDomain(regime=regime, second_layer=MappingProxyType(means))
+    return CentringSingleDomain(
+        regime=regime, second_layer=MappingProxyType(means), lowpass=lowpass
+    )
 
 
 def _second_layer_means_single_domain(
@@ -1224,7 +1291,8 @@ def _second_layer_means_single_domain(
     s3: Mapping[tuple[int, int], MeanWeights],
 ) -> SecondLayerMeans:
     """The :class:`SecondLayerMeans` of the scale ``j3``: the windows of the arms
-    (those of S4 at (j2, j2, j3)) and of the band map (that of S1 at j3), as rectangles when there
+    (those of S4 at (j2, j2, j3)) and of the band map (that of S1 at j3, when ``s3`` has a mean of
+    j3 to correct), as rectangles when there
     are no 0/1 maps (without mask, or a mask with no missing pixel, whose windows are the whole
     level), and the number of pixels of each intersection."""
     own = [weights[("S4", j2, j2, j3)] for j2 in maps.arms]

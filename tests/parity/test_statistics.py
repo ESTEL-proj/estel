@@ -21,7 +21,9 @@ non-periodic configurations, their reductions and the vectors that hold them, an
 changed (maths.md M-COV), var and its reference wherever the data mean is not zero, S1, S2 and
 the s2 reference on open or masked data, are no longer compared (``tests/parity/_compare.py``,
 ``REMOVED``); every other family and reference of every configuration, their reductions, the
-vectors where they still match, and the checks of the fixtures stay.
+vectors where they still match, and the checks of the fixtures stay. STL has no low-pass scale:
+ESTEL's grids and vectors are compared with STL's on the wavelet terms, every entry of STL's (LF6;
+``wavelet_terms``, ``lowpass_in_vector``).
 
 Slow: the configuration ``statistics_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
 tier only (``MARKS``).
@@ -40,7 +42,15 @@ from numpy.typing import NDArray
 from estel import Data1D, Data2D, STOperator, STStatistics, _config
 from estel.backend._protocol import DType
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    load_fixture,
+    lowpass_in_vector,
+    read_manifest,
+    wavelet_terms,
+)
 
 CASES: dict[str, type[Data2D] | type[Data1D]] = {"statistics_2d": Data2D, "statistics_1d": Data1D}
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
@@ -181,7 +191,8 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
     if compares(case, name, "var"):
         assert_parity(np.asarray(reference.var), var_ref, dtype)
     if compares(case, name, "S2"):
-        assert_parity(np.asarray(reference.s2_sqrt), run.expected(name, "s2_ref"), dtype)
+        s2_ref = run.expected(name, "s2_ref")
+        assert_parity(wavelet_terms(reference.s2_sqrt, s2_ref), s2_ref, dtype)
     for kind, stats in (("store", run.stored), ("load", run.loaded)):
         # The variance before normalisation, for the scale of mean (transfer document, Part II,
         # §14.3).
@@ -189,7 +200,10 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
         for family in (f for f in FAMILIES if compares(case, name, f)):
             scale = float(np.sqrt(np.max(raw_var))) if family == "mean" else None
             expected = run.expected(name, f"{kind}_{family}")
-            assert_parity(np.asarray(stats.full_grid(family)), expected, dtype, scale=scale)
+            actual = np.asarray(stats.full_grid(family))
+            if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
+                actual = wavelet_terms(actual, expected)
+            assert_parity(actual, expected, dtype, scale=scale)
 
 
 @pytest.mark.parametrize(("case", "name"), _configs())
@@ -200,18 +214,22 @@ def test_reduced_statistics_equal_stl(case: str, name: str, dtype: DType) -> Non
     for key, families in REDUCED.items():
         for family in (f for f in families if compares(case, name, f)):
             expected = run.expected(name, f"{key}_{family}")
-            assert_parity(np.asarray(run.reduced[key].full_grid(family)), expected, dtype)
+            actual = wavelet_terms(run.reduced[key].full_grid(family), expected)
+            assert_parity(actual, expected, dtype)
 
 
 @pytest.mark.parametrize(("case", "name"), _configs(vectors=True))
 def test_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
     """``to_vector`` is STL's ``to_flatten(flatten_complex=True)``, OP-37 included; the
     coefficients it leaves out (structural, OP-3, OP-30, missing scales of ``scale_cosine``) are
-    decided statically, and are exactly the NaN STL removes."""
+    decided statically, and are exactly the NaN STL removes. The terms of the low-pass scale, which
+    STL does not compute (LF6), are dropped with ``mask_st``."""
     run = _run(case, name, dtype)
-    assert_parity(np.asarray(run.stored.to_vector()), run.expected(name, "vector"), dtype)
-    reduced = run.reduced["iso_angular_scale"].to_vector()
-    assert_parity(np.asarray(reduced), run.expected(name, "vector_reduced"), dtype)
+    reduced = run.reduced["iso_angular_scale"]
+    for stats, key in ((run.stored, "vector"), (reduced, "vector_reduced")):
+        grids = {family: stats.full_grid(family) for family in FAMILIES}
+        vector = stats.to_vector(mask_st=~lowpass_in_vector(grids, FAMILIES))
+        assert_parity(np.asarray(vector), run.expected(name, key), dtype)
 
 
 @pytest.mark.parametrize(("case", "name"), _configs(without_a_diagonal=True))

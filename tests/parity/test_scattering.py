@@ -29,7 +29,8 @@ The families whose values LF57 changed on purpose (maths.md M-CROP), S3 and S4 o
 configurations, and LF33 (maths.md M-COV), var where the data mean is not zero, S2 to S4 on open
 or masked data and the S1 means of masked 2D data that moved, are no longer compared
 (``tests/parity/_compare.py``, ``REMOVED``); every other family and S1 mean of every
-configuration, and every check of the fixtures, stay.
+configuration, and every check of the fixtures, stay. STL has no low-pass scale: ESTEL's grids are
+compared with STL's on the wavelet terms, every entry of STL's (LF6; ``wavelet_terms``).
 
 Slow: the configuration ``scattering_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
 tier only (``MARKS``).
@@ -47,10 +48,12 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D, STOperator, STStatistics, _config
 from estel.backend._protocol import DType
 from tests.parity._compare import (
+    SCALE_AXES,
     assert_parity,
     compares,
     load_fixture,
     read_manifest,
+    wavelet_terms,
     without_removed_means,
 )
 
@@ -141,6 +144,8 @@ def test_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
         actual = np.asarray(values.full_grid(family))
         assert actual.dtype == np.dtype(real if family == "var" else complex_), family
         expected = fixture[f"{name}_{family}"]
+        if family in SCALE_AXES:  # STL has no low-pass scale (LF6): its terms are the wavelets'
+            actual = wavelet_terms(actual, expected)
         if family == "S1":
             # The S1 means removed one by one (the keys ("S1", j) of REMOVED), on both sides.
             actual = without_removed_means(actual, case, name)

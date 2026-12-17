@@ -257,7 +257,7 @@ def build_wavelet_plan_tensor_prod(
                 n_orientations,
                 wavelet,
                 size,
-                lowpass=has_lowpass,
+                lowpass="smoothing_cascade" if has_lowpass else None,
             )
         )
     axes = tuple(spec.axes for spec in specs)

@@ -68,6 +68,7 @@ pytestmark = pytest.mark.maths(
     "M-RED-ANG",
     "M-RED-SCALE",
     "M-FLAT",
+    "M-LOWPASS",
 )
 
 # Channel 1 has cross statistics but no auto statistics (OP-30).
@@ -214,11 +215,12 @@ def _reduced(normalized: dict[str, Any], chain: dict[str, Any]) -> dict[str, Any
     out = normalized
     iso = bool(chain.get("iso"))
     if iso:
-        out = common.spec_iso(out)
+        out = common.spec_iso_lowpass(out)
     if chain.get("angular_fourier"):
-        out = common.spec_angular_fourier(out, chain.get("angular_harmonics"), after_iso=iso)
+        harmonics = chain.get("angular_harmonics")
+        out = common.spec_angular_fourier_lowpass(out, harmonics, after_iso=iso)
     if chain.get("scale_cosine"):
-        out = common.spec_scale_cosine(out, chain.get("scale_harmonics"), chain.get("dj"))
+        out = common.spec_scale_cosine_lowpass(out, chain.get("scale_harmonics"), chain.get("dj"))
     return {**out, "vector": common.spec_flatten(out, flatten_complex=True)}
 
 

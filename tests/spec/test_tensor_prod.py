@@ -38,6 +38,7 @@ from tests.parity._compare import (
     full_grid,
     load_fixture,
     read_manifest,
+    wavelet_terms,
     without_changed_s2,
     without_removed_means,
 )
@@ -192,13 +193,17 @@ def test_one_block_equals_the_cartesian_oracle(
     ndim: int, shape: tuple[int, ...], pbc: bool
 ) -> None:
     """With ``lowpass=None``, a tensor product of one block is its Cartesian geometry (OP-82):
-    same families, same full grids, the 1D block with its tensor default L = 2."""
+    same families, same full grids at the wavelet scales (until LF6's pull request for tensor
+    products, only the Cartesian geometry has the low-pass terms of M-LOWPASS), the 1D block with
+    its tensor default L = 2."""
     field = np.random.default_rng(12).standard_normal((2, *shape))
     out = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [2], lowpass=None, norm="self")
     assert out["L"] == [4 if ndim == 2 else 2]
     expected = cartesian.spec_apply(field, ndim, pbc, None, 2, out["L"][0], norm="self")
-    for family in ("mean", "var", *GRIDS):
+    for family in ("mean", "var"):
         assert_parity(out[family], expected[family])
+    for family in GRIDS:
+        assert_parity(out[family], wavelet_terms(expected[family], out[family]))
 
 
 def _with_nan() -> NDArray[np.float64]:

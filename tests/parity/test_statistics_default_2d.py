@@ -31,7 +31,8 @@ themselves, which ``tests/conftest.py`` then leaves as it is, as
 In ``seeded``, open, S3, S4 and the vectors, whose values LF57 changed on purpose (maths.md
 M-CROP), and S1, S2 and the s2 reference, which LF33 changed (maths.md M-COV), are no longer
 compared (``tests/parity/_compare.py``, ``REMOVED``); its other families, PS, the
-standardisation and the references of var and PS are.
+standardisation and the references of var and PS are. STL has no low-pass scale: the grids and
+vectors are compared on the wavelet terms, every entry of STL's (LF6).
 
 The configurations are named here rather than read from the manifest at collection, so that
 before the fixture exists each test fails on ``load_fixture``'s message, which says to ask a
@@ -54,7 +55,16 @@ from estel import Data2D, STOperator, STStatistics, _config
 from estel.backend import _registry
 from estel.backend._protocol import DType
 from estel.scattering._plan import STPlanSingleDomain
-from tests.parity._compare import assert_parity, compares, kept, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    kept,
+    load_fixture,
+    lowpass_in_vector,
+    read_manifest,
+    wavelet_terms,
+)
 
 pytestmark = pytest.mark.maths(
     "M-DEF", "M-STD", "M-ORDER", "M-CHAN", "M-PS-2D", "M-NORM", "M-RED-ISO", "M-RED-ANG",
@@ -162,12 +172,10 @@ def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
         # The variance of the standardised data, before normalisation, for the scale of mean.
         scale = float(np.sqrt(np.max(arrays[f"{name}_{kind}_var"] * arrays[f"{name}_var_ref"])))
         for family in (f for f in FAMILIES if compares(CASE, name, f)):
-            assert_parity(
-                _numpy(stats.full_grid(family)),
-                arrays[f"{name}_{kind}_{family}"],
-                dtype,
-                scale=scale if family == "mean" else None,
-            )
+            actual, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{kind}_{family}"]
+            if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
+                actual = wavelet_terms(actual, expected)
+            assert_parity(actual, expected, dtype, scale=scale if family == "mean" else None)
         assert stats._standardization is not None
         for key, removed in zip(
             ("mean_pre_std", "std_pre_std"), stats._standardization, strict=True
@@ -179,7 +187,8 @@ def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
     if compares(CASE, name, "var"):
         assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
     if compares(CASE, name, "S2"):
-        assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"], dtype)
+        s2_ref = arrays[f"{name}_s2_ref"]
+        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref), s2_ref, dtype)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
 
 
@@ -191,23 +200,33 @@ def test_default_reductions_equal_stl(name: str, dtype: DType) -> None:
     for key, families in REDUCED.items():
         for family in (f for f in families if compares(CASE, name, f)):
             expected = run.arrays[f"{name}_{key}_{family}"]
-            assert_parity(_numpy(run.reduced[key].full_grid(family)), expected, dtype)
+            actual = wavelet_terms(_numpy(run.reduced[key].full_grid(family)), expected)
+            assert_parity(actual, expected, dtype)
 
 
 @pytest.mark.parametrize(("name", "dtype"), _configs(whole=True))
 def test_default_vectors_equal_stl(name: str, dtype: DType) -> None:
     """The five flat vectors of the case, PS last (M-FLAT; its real part only in the real form,
-    OP-37)."""
+    OP-37), without the terms of the low-pass scale, which STL does not compute (LF6)."""
     run = _run(name, dtype)
+    reduced = run.reduced["iso_angular_scale"]
+    grids = {f: _numpy(run.store.full_grid(f)) for f in FAMILIES}
+    averaged = {f: grid.mean(axis=0, keepdims=True) for f, grid in grids.items()}
+    of_reduced = {f: _numpy(reduced.full_grid(f)) for f in FAMILIES}
     vectors = {
-        "vector": run.store._to_complex_vector(),
-        "vector_real": run.store.to_vector(),
-        "vector_batch_mean": run.store._to_complex_vector(mean_along_batch=True),
-        "load_vector": run.load._to_complex_vector(),
-        "vector_reduced": run.reduced["iso_angular_scale"].to_vector(),
+        "vector": (run.store._to_complex_vector(), grids, False),
+        "vector_real": (run.store.to_vector(), grids, True),
+        "vector_batch_mean": (
+            run.store._to_complex_vector(mean_along_batch=True),
+            averaged,
+            False,
+        ),
+        "load_vector": (run.load._to_complex_vector(), grids, False),
+        "vector_reduced": (reduced.to_vector(), of_reduced, True),
     }
-    for key, vector in vectors.items():
-        assert_parity(_numpy(vector), run.arrays[f"{name}_{key}"], dtype)
+    for key, (vector, of_vector, flat) in vectors.items():
+        lowpass = lowpass_in_vector(of_vector, FAMILIES, flatten_complex=flat)
+        assert_parity(_numpy(vector)[~lowpass], run.arrays[f"{name}_{key}"], dtype)
 
 
 def test_fixture_covers_the_default_path() -> None:
