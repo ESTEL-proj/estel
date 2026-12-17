@@ -89,7 +89,7 @@ def test_one_block_without_lowpass_is_the_cartesian_geometry(
             _numpy(reference.full_grid(family)),
         )
         if family in SCALE_AXES:
-            expected_grid = wavelet_terms(expected_grid, found_grid)
+            expected_grid = wavelet_terms(expected_grid, found_grid, family)
         assert_parity(found_grid, expected_grid)
     s1 = with_lowpass.apply(product).full_grid("S1")
     assert tuple(s1.shape)[3] == 3

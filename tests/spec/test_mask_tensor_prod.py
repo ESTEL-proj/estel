@@ -747,7 +747,7 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     for family in FAMILIES:
         expected_grid = flat[family]
         if family in SCALE_AXES:
-            expected_grid = wavelet_terms(expected_grid, tensor[family])
+            expected_grid = wavelet_terms(expected_grid, tensor[family], family)
         _close(tensor[family], expected_grid)
 
 

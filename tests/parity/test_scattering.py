@@ -145,7 +145,7 @@ def test_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
         assert actual.dtype == np.dtype(real if family == "var" else complex_), family
         expected = fixture[f"{name}_{family}"]
         if family in SCALE_AXES:  # STL has no low-pass scale (LF6): its terms are the wavelets'
-            actual = wavelet_terms(actual, expected)
+            actual = wavelet_terms(actual, expected, family)
         if family == "S1":
             # The S1 means removed one by one (the keys ("S1", j) of REMOVED), on both sides.
             actual = without_removed_means(actual, case, name)

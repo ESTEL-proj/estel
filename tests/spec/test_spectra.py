@@ -193,14 +193,14 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
             scale = float(np.sqrt(np.nanmax(var))) if family == "mean" else None
             actual, expected = out[family], arrays[f"{name}_{prefix}_{family}"]
             if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
-                actual = wavelet_terms(actual, expected)
+                actual = wavelet_terms(actual, expected, family)
             assert_parity(actual, expected, scale=scale)
     # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
     if compares("statistics_ps_2d", name, "var"):
         assert_parity(reference["var"], arrays[f"{name}_var_ref"])
     if compares("statistics_ps_2d", name, "S2"):
         s2_ref = arrays[f"{name}_s2_ref"]
-        assert_parity(wavelet_terms(reference["sigma"], s2_ref), s2_ref)
+        assert_parity(wavelet_terms(reference["sigma"], s2_ref, "sigma"), s2_ref)
     assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     if not compares("statistics_ps_2d", name, "vector"):

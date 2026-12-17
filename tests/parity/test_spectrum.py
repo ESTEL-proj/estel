@@ -228,7 +228,7 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
         for family in (f for f in FAMILIES[1:] if compares(STATISTICS, name, f)):
             actual, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{which}_{family}"]
             if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
-                actual = wavelet_terms(actual, expected)
+                actual = wavelet_terms(actual, expected, family)
             assert_parity(actual, expected, dtype)
     reference = run.store._reference
     assert reference is not None
@@ -237,7 +237,7 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
         assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
     if compares(STATISTICS, name, "S2"):
         s2_ref = arrays[f"{name}_s2_ref"]
-        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref), s2_ref, dtype)
+        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref, dtype)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
     if not compares(STATISTICS, name, "vector"):
         return

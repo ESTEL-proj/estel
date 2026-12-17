@@ -211,7 +211,7 @@ def test_periodic_data_without_mask_keep_the_statistics_of_1_0_0(
     for family in ("S1", "S2", "S3", "S4"):
         want = np.asarray(expected[family])
         finite = ~np.isnan(want)
-        got = wavelet_terms(_numpy(stats.full_grid(family)), want)[finite]
+        got = wavelet_terms(_numpy(stats.full_grid(family)), want, family)[finite]
         scale = float(np.max(np.abs(want[finite])))
         np.testing.assert_allclose(got, want[finite], rtol=rtol, atol=atol * scale, err_msg=family)
     axes = tuple(range(2, len(shape)))

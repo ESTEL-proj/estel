@@ -138,9 +138,10 @@ def _reductions(
 
 
 def _assert_grid_parity(family: str, grid: NDArray[Any], expected: NDArray[Any]) -> None:
-    """The oracle's full grid of ``family`` against STL's, which has no low-pass scale: the
-    wavelet terms, every entry of STL's (LF6)."""
-    assert_parity(wavelet_terms(grid, expected) if family in GRIDS else grid, expected)
+    """The oracle's full grid of ``family``, or its reference sigma (``"sigma"``), against STL's,
+    which has no low-pass scale: the wavelet terms, every entry of STL's (LF6)."""
+    with_scales = family in GRIDS or family == "sigma"
+    assert_parity(wavelet_terms(grid, expected, family) if with_scales else grid, expected)
 
 
 def _wavelet_vector(stats: dict[str, Any], families: tuple[str, ...], **form: Any) -> NDArray[Any]:
@@ -177,7 +178,7 @@ def test_scattering_equals_the_fixture(case: str, name: str) -> None:
     for family in (f for f in FAMILIES[1:] if compares(case, name, f)):
         actual, expected = out[family], arrays[f"{name}_{family}"]
         if family in GRIDS:  # STL has no low-pass scale (LF6)
-            actual = wavelet_terms(actual, expected)
+            actual = wavelet_terms(actual, expected, family)
         if family == "S1":
             # The S1 means removed one by one (the keys ("S1", j) of REMOVED), on both sides.
             actual = without_removed_means(actual, case, name)
@@ -235,7 +236,7 @@ def test_statistics_equal_the_fixture(case: str, name: str) -> None:
     if compares(case, name, "var"):
         assert_parity(reference["var"], var_ref)
     if compares(case, name, "S2"):
-        _assert_grid_parity("S2", reference["sigma"], arrays[f"{name}_s2_ref"])
+        _assert_grid_parity("sigma", reference["sigma"], arrays[f"{name}_s2_ref"])
     for kind, out in (("store", store), ("load", load)):
         scale = float(np.sqrt(np.max(arrays[f"{name}_{kind}_var"] * var_ref)))
         assert_parity(out["mean"], arrays[f"{name}_{kind}_mean"], scale=scale)
@@ -288,7 +289,7 @@ def test_default_statistics_equal_the_fixture(name: str) -> None:
     if compares(DEFAULT, name, "var"):
         assert_parity(reference["var"], arrays[f"{name}_var_ref"])
     if compares(DEFAULT, name, "S2"):
-        _assert_grid_parity("S2", reference["sigma"], arrays[f"{name}_s2_ref"])
+        _assert_grid_parity("sigma", reference["sigma"], arrays[f"{name}_s2_ref"])
     assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     reduced = _reductions(store, None, None, None)

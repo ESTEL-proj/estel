@@ -184,7 +184,7 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
         for family in (f for f in FAMILIES[1:] if compares(CASE, name, f)):
             found, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{run}_{family}"]
             if family in SCALE_AXES:  # at the wavelet scales, those of STL (LF6)
-                found = wavelet_terms(found, expected)
+                found = wavelet_terms(found, expected, family)
             assert_parity(found, expected)
     reference = runs["store"]._reference
     assert reference is not None
@@ -193,7 +193,7 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
         assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"])
     if compares(CASE, name, "S2"):
         s2_ref = arrays[f"{name}_s2_ref"]
-        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref), s2_ref)
+        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"])
     store = runs["store"]
     if compares(CASE, name, "vector"):

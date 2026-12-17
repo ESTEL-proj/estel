@@ -174,7 +174,7 @@ def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
         for family in (f for f in FAMILIES if compares(CASE, name, f)):
             actual, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{kind}_{family}"]
             if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
-                actual = wavelet_terms(actual, expected)
+                actual = wavelet_terms(actual, expected, family)
             assert_parity(actual, expected, dtype, scale=scale if family == "mean" else None)
         assert stats._standardization is not None
         for key, removed in zip(
@@ -188,7 +188,7 @@ def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
         assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
     if compares(CASE, name, "S2"):
         s2_ref = arrays[f"{name}_s2_ref"]
-        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref), s2_ref, dtype)
+        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref, dtype)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
 
 
@@ -200,7 +200,7 @@ def test_default_reductions_equal_stl(name: str, dtype: DType) -> None:
     for key, families in REDUCED.items():
         for family in (f for f in families if compares(CASE, name, f)):
             expected = run.arrays[f"{name}_{key}_{family}"]
-            actual = wavelet_terms(_numpy(run.reduced[key].full_grid(family)), expected)
+            actual = wavelet_terms(_numpy(run.reduced[key].full_grid(family)), expected, family)
             assert_parity(actual, expected, dtype)
 
 

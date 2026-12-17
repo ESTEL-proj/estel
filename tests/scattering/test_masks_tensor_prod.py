@@ -298,7 +298,7 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
         want = _numpy(reference.full_grid(family))
         got = _numpy(stats.full_grid(family))
         if family in FAMILIES:
-            want = wavelet_terms(want, got)
+            want = wavelet_terms(want, got, family)
         assert np.array_equal(np.isnan(got), np.isnan(want)), family
         # [rounding.float64] of tests/tolerances.toml.
         _close(got[~np.isnan(want)], want[~np.isnan(want)], family)

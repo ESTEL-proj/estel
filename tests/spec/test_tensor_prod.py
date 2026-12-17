@@ -203,7 +203,7 @@ def test_one_block_equals_the_cartesian_oracle(
     for family in ("mean", "var"):
         assert_parity(out[family], expected[family])
     for family in GRIDS:
-        assert_parity(out[family], wavelet_terms(expected[family], out[family]))
+        assert_parity(out[family], wavelet_terms(expected[family], out[family], family))
 
 
 def _with_nan() -> NDArray[np.float64]:

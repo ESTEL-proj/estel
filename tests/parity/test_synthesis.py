@@ -191,7 +191,8 @@ def test_operators_and_start_with_the_spectrum(
     reference = setup.objective.reference
     assert_parity(backend.to_numpy(reference.var), fixture["var_ref"], "float64")
     s2_ref = fixture["s2_ref"]  # at the wavelet scales, those of STL (LF6)
-    assert_parity(wavelet_terms(backend.to_numpy(reference.s2_sqrt), s2_ref), s2_ref, "float64")
+    sigma = wavelet_terms(backend.to_numpy(reference.s2_sqrt), s2_ref, "sigma")
+    assert_parity(sigma, s2_ref, "float64")
     assert_parity(backend.to_numpy(reference.ps_sqrt), fixture["ps_ref"], "float64")
     if not compares("synthesis_ps_2d", SINGLE, "loss"):
         return

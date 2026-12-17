@@ -234,19 +234,31 @@ SCALE_AXES = {"S1": (3,), "S2": (3,), "S3": (3, 4), "S4": (3, 4, 5)}
 ``scale_cosine``, the axes ``k``, ``a`` and ``b``."""
 
 
-def wavelet_terms(grid: Any, expected: NDArray[Any]) -> NDArray[Any]:
-    """ESTEL's full grid ``grid`` of 1D or 2D statistics, raw, normalised or reduced, or that of
-    its reference ``s2_ref``, without the low-pass scale J that STL does not compute (maths.md
-    M-LOWPASS; LF6), to be compared with STL's grid ``expected``. The terms with a filter at J are
-    the last entry of every scale axis, and of no other axis, after the reductions too: each axis
-    is that of STL, or holds one entry more, which is left out. Nothing of STL's grid is."""
+SIGMA_AXES = (2,)
+"""The scale axis of the reference ``s2_ref``, ``(Nr, Nc, J, L)``: ``family="sigma"`` of
+:func:`wavelet_terms`."""
+
+
+def wavelet_terms(
+    grid: Any, expected: NDArray[Any], family: str, axes: tuple[int, ...] | None = None
+) -> NDArray[Any]:
+    """ESTEL's full grid ``grid`` of the family ``family`` of 1D or 2D statistics, raw,
+    normalised or reduced, or that of its reference ``s2_ref`` (``family="sigma"``), without the
+    low-pass scale J that STL does not compute (maths.md M-LOWPASS; LF6), to be compared with
+    STL's grid ``expected``. The terms with a filter at J are the last entry of every scale axis
+    of the family (:data:`SCALE_AXES`, :data:`SIGMA_AXES`, or ``axes`` for a grid of another
+    layout, the oracle's), after the reductions too: each scale axis is that of STL, or holds one
+    entry more, which is left out; every other axis is that of STL, so that a grown orientation
+    axis fails here. Nothing of STL's grid is left out."""
     found = np.asarray(grid)
+    if axes is None:
+        axes = SIGMA_AXES if family == "sigma" else SCALE_AXES[family]
     more = np.subtract(found.shape, expected.shape)
-    grown = np.flatnonzero(more)  # consecutive axes, after the batch and the first channel
-    if set(more[grown]) != {1} or grown[0] < 2 or grown[-1] - grown[0] != grown.size - 1:
+    grown = np.flatnonzero(more)
+    if grown.size == 0 or set(more[grown]) != {1} or not set(grown.tolist()) <= set(axes):
         raise AssertionError(
-            f"shape {found.shape} is not STL's {expected.shape} with one more entry, the low-pass "
-            "scale, on its scale axes (maths.md M-LOWPASS)."
+            f"{family}: shape {found.shape} is not STL's {expected.shape} with one more entry, "
+            f"the low-pass scale, on some of its scale axes {axes} only (maths.md M-LOWPASS)."
         )
     return found[tuple(slice(n) for n in expected.shape)]
 

@@ -192,7 +192,7 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
         assert_parity(np.asarray(reference.var), var_ref, dtype)
     if compares(case, name, "S2"):
         s2_ref = run.expected(name, "s2_ref")
-        assert_parity(wavelet_terms(reference.s2_sqrt, s2_ref), s2_ref, dtype)
+        assert_parity(wavelet_terms(reference.s2_sqrt, s2_ref, "sigma"), s2_ref, dtype)
     for kind, stats in (("store", run.stored), ("load", run.loaded)):
         # The variance before normalisation, for the scale of mean (transfer document, Part II,
         # §14.3).
@@ -202,7 +202,7 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
             expected = run.expected(name, f"{kind}_{family}")
             actual = np.asarray(stats.full_grid(family))
             if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
-                actual = wavelet_terms(actual, expected)
+                actual = wavelet_terms(actual, expected, family)
             assert_parity(actual, expected, dtype, scale=scale)
 
 
@@ -214,7 +214,7 @@ def test_reduced_statistics_equal_stl(case: str, name: str, dtype: DType) -> Non
     for key, families in REDUCED.items():
         for family in (f for f in families if compares(case, name, f)):
             expected = run.expected(name, f"{key}_{family}")
-            actual = wavelet_terms(run.reduced[key].full_grid(family), expected)
+            actual = wavelet_terms(run.reduced[key].full_grid(family), expected, family)
             assert_parity(actual, expected, dtype)
 
 
