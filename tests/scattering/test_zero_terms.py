@@ -207,7 +207,7 @@ def test_the_terms_left_out_have_a_warning_of_their_own() -> None:
     assert [str(w.message) for w in caught] == [
         "4 covariance(s) at the low-pass scale are 0 whatever the data: S3 (j2=2, j3=2); S4 "
         "(j1=0, j2=2, j3=2); S4 (j1=1, j2=2, j3=2); S4 (j1=2, j2=2, j3=2). They are not computed, "
-        'and their coefficients are NaN (maths.md M-LOWPASS, "Terms that are 0 whatever the '
+        'and their coefficients are NaN (maths.md §1.15, "Terms that are 0 whatever the '
         'data"): the arm Φ U_J of their pair is constant over its window for every input. Use a '
         "smaller J or data with fewer missing values: the mask grows at each layer, and, on 1D "
         "and 2D data and on the blocks of a tensor product that are not periodic, the border "

@@ -66,7 +66,7 @@ def _phi(wavelets: WaveletPlanSingleDomain, history: tuple[int, ...]) -> Callabl
 def _centred(maps: NDArray[np.float64], window: NDArray[np.bool_]) -> NDArray[np.float64]:
     """``maps`` ``(n, *shape)`` less their means over ``window``."""
     mean = maps[:, window].mean(axis=1)
-    return maps - mean.reshape(-1, *(1,) * (maps.ndim - 1))
+    return np.asarray(maps - mean.reshape(-1, *(1,) * (maps.ndim - 1)), dtype=np.float64)
 
 
 def _constant(maps: NDArray[np.float64], window: NDArray[np.bool_]) -> bool:

@@ -1179,7 +1179,7 @@ def spec_zero_lowpass_pairs_cartesian(
         safe = np.where(scale > 0, scale, 1.0)
         return float(np.max(np.where(scale > 0, np.abs(covariance) / safe, 0.0)))
 
-    pairs = {
+    pairs: dict[tuple[Any, ...], tuple[Array, Array, NDArray[np.bool_]]] = {
         ("S3", J, J): (arm[:, None], lowpass, windows["S3"][J]),
         **{
             ("S4", j1, J, J): (

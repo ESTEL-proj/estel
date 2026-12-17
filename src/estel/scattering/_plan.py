@@ -1449,7 +1449,7 @@ def _check_empty_means(
                 left, rule = "at most one pixel", 'M-MEAN, OP-3; M-COV, "The window"'
             if any(key in zero for key in members):
                 left = f"{left}, or covariances that are 0 whatever the data,"
-                rule = f'{rule}; M-LOWPASS, "Terms that are 0 whatever the data"'
+                rule = f'{rule}; §1.15, "Terms that are 0 whatever the data"'
             raise ValueError(
                 f"no {name} coefficient can be computed: the missing values and the border crops "
                 f"leave {left} for any of them (maths.md {rule}). {advice}"
@@ -1485,7 +1485,7 @@ def _check_empty_means(
         warnings.warn(
             f"{len(zero)} covariance(s) at the low-pass scale are 0 whatever the data: "
             f"{listed(zero)}. They are not computed, and their coefficients are NaN (maths.md "
-            'M-LOWPASS, "Terms that are 0 whatever the data"): the arm Φ U_J of their pair is '
+            '§1.15, "Terms that are 0 whatever the data"): the arm Φ U_J of their pair is '
             f"constant over its window for every input. {advice}",
             UserWarning,
             stacklevel=stacklevel + 1,
