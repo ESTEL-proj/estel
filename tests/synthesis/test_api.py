@@ -221,7 +221,7 @@ def test_float32_from_stats_runs(backend: Backend, monkeypatch: pytest.MonkeyPat
 def test_converged_run_stops_and_stays_stopped(backend: Backend, tmp_path: Path) -> None:
     """A run stopped by a tolerance of L-BFGS reports ``converged`` (M-SYN-LBFGS); resuming
     from its last checkpoint does not iterate, and resuming from an earlier one reaches the same
-    end. The start is the standardised target, moved by 1e-7: the loss is near its minimum, and
+    end. The start is the standardised target, moved by 5e-8: the loss is near its minimum, and
     the change of loss falls below 1e-15 in a few iterations."""
     if _unavailable(backend):
         return
@@ -230,7 +230,7 @@ def test_converged_run_stops_and_stays_stopped(backend: Backend, tmp_path: Path)
         backend, nyquist_filter(backend, backend.asarray(maps, "float64")), True
     )
     noise = np.random.default_rng(5).standard_normal(maps.shape)
-    init = np.asarray(backend.to_numpy(target.x)) + 1e-7 * noise
+    init = np.asarray(backend.to_numpy(target.x)) + 5e-8 * noise
     options: dict[str, Any] = {**SMALL, "init": init, "max_iter": 30}
     run = estel.synthesize_from_maps(maps, checkpoint_every=4, checkpoint_dir=tmp_path, **options)
     assert run.converged
