@@ -35,7 +35,14 @@ from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
 from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics._arrays import constant
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    load_fixture,
+    read_manifest,
+    wavelet_terms,
+)
 from tests.statistics.test_layout import _static_elements
 from tests.statistics.test_tensor_prod import _buffer, _flat
 
@@ -175,14 +182,18 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
         scale = float(np.sqrt(np.max(arrays[f"{name}_{run}_var"] * arrays[f"{name}_var_ref"])))
         assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{name}_{run}_mean"], scale=scale)
         for family in (f for f in FAMILIES[1:] if compares(CASE, name, f)):
-            assert_parity(_numpy(stats.full_grid(family)), arrays[f"{name}_{run}_{family}"])
+            found, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{run}_{family}"]
+            if family in SCALE_AXES:  # at the wavelet scales, those of STL (LF6)
+                found = wavelet_terms(found, expected)
+            assert_parity(found, expected)
     reference = runs["store"]._reference
     assert reference is not None
     # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
     if compares(CASE, name, "var"):
         assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"])
     if compares(CASE, name, "S2"):
-        assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"])
+        s2_ref = arrays[f"{name}_s2_ref"]
+        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref), s2_ref)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"])
     store = runs["store"]
     if compares(CASE, name, "vector"):
@@ -420,9 +431,7 @@ def test_spectrum_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -
     present = _grid.auto_scales_single_domain(plan)
     assert plan.spectrum is not None
     spectrum = _normalization.spectrum_reference_of(plan.spectrum, plan.pairs).present.tobytes()
-    tables = _normalization._norm_tables(
-        layout, present.shape, present.tobytes(), plan.L, None, spectrum
-    )
+    tables = _normalization._norm_tables(layout, present.shape, present.tobytes(), spectrum)
     floats = _normalization._spectrum_tables(layout, spectrum)
     assert _static_elements((grid, floats, tables.rows["PS"])) < n_coefficients
 

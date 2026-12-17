@@ -40,12 +40,14 @@ def _all_means(plan: STPlanSingleDomain) -> list[MeanWeights]:
     return [plan.moments, *plan.first_layer.values(), *plan.s3.values(), *plan.s4.values()]
 
 
-def _crop(shape: tuple[int, ...], border: int) -> NDArray[np.float64]:
+def _crop(shape: tuple[int, ...], border: int, end: int | None = None) -> NDArray[np.float64]:
     """The rectangle of maths.md M-CROP as weights, never reduced: empty when the width
-    leaves no pixel."""
-    if min(shape) <= 2 * border:
+    leaves no pixel. ``end``: the width at the end of the axes, when it is not that at their start
+    (M-LOWPASS, "Windows")."""
+    end = border if end is None else end
+    if min(shape) <= border + end:
         return np.zeros(shape)
-    return np.pad(np.ones(tuple(n - 2 * border for n in shape)), border)
+    return np.pad(np.ones(tuple(n - border - end for n in shape)), (border, end))
 
 
 def _sparse_mask(ndim: int, n: int, seed: int = 3) -> NDArray[np.bool_]:
@@ -60,15 +62,19 @@ def _sparse_mask(ndim: int, n: int, seed: int = 3) -> NDArray[np.bool_]:
 
 @pytest.mark.parametrize("J", [1, 2, 4])
 def test_index_sets_follow_stls_loops(J: int) -> None:  # noqa: N803
-    """for j3: S1, S2 at j3; for j2 ≤ j3: S3 at (j2, j3); for j1 ≤ j2: S4 at (j1, j2, j3)."""
+    """for j3: S1, S2 at j3; for j2 ≤ j3: S3 at (j2, j3); for j1 ≤ j2: S4 at (j1, j2, j3); the
+    low-pass scale J, which STL does not have, last, with one orientation (M-LOWPASS)."""
     plan = _plan(_data(2, 32, pbc=True), J)
-    loop_s3 = [(j2, j3) for j3 in range(J) for j2 in range(j3 + 1)]
-    loop_s4 = [(j1, j2, j3) for j3 in range(J) for j2 in range(j3 + 1) for j1 in range(j2 + 1)]
-    assert plan.scales == tuple(range(J))
+    n = J + 1
+    loop_s3 = [(j2, j3) for j3 in range(n) for j2 in range(j3 + 1)]
+    loop_s4 = [(j1, j2, j3) for j3 in range(n) for j2 in range(j3 + 1) for j1 in range(j2 + 1)]
+    assert plan.scales == tuple(range(n))
+    assert plan.has_lowpass
+    assert [plan.orientations_at(j) for j in plan.scales] == [4] * J + [1]
     assert list(plan.s3_pairs) == loop_s3
     assert list(plan.s4_triples) == loop_s4
-    assert len(plan.s3_pairs) == J * (J + 1) // 2
-    assert len(plan.s4_triples) == math.comb(J + 2, 3)
+    assert len(plan.s3_pairs) == n * (n + 1) // 2
+    assert len(plan.s4_triples) == math.comb(n + 2, 3)
     assert list(plan.first_layer) == list(plan.scales)
     assert list(plan.s3) == loop_s3
     assert list(plan.s4) == loop_s4
@@ -78,8 +84,11 @@ def test_index_sets_follow_stls_loops(J: int) -> None:  # noqa: N803
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_levels_and_their_shapes(ndim: int) -> None:
     plan = _plan(_data(ndim, 32, pbc=False), 4, L=1)
-    # In 1.0.0, scale j is computed at level d = j (maths.md M-NOT).
-    assert plan.scale_levels == plan.wavelets.scale_levels == plan.scales == (0, 1, 2, 3)
+    # In 1.0.0, scale j is computed at level d = j (maths.md M-NOT); the low-pass scale J is at
+    # the level of the scale J - 1 (M-LOWPASS).
+    assert plan.wavelets.scale_levels == (0, 1, 2, 3)
+    assert plan.scale_levels == (0, 1, 2, 3, 3)
+    level = plan.scale_levels
     assert plan.levels == (0, 1, 2, 3)
     assert plan.wavelets.level_shapes == tuple((32 // 2**d,) * ndim for d in range(4))
     assert (plan.J, plan.L, plan.wavelets.kernel_size, plan.ndim) == (4, 1, 5, ndim)
@@ -87,18 +96,19 @@ def test_levels_and_their_shapes(ndim: int) -> None:
     assert plan.pbc is False
     # Every mean is taken at the level of the last convolution of its operands.
     assert plan.moments.level == 0
-    assert all(w.level == j for j, w in plan.first_layer.items())
-    assert all(w.level == j3 for (_, j3), w in plan.s3.items())
-    assert all(w.level == j3 for (_, _, j3), w in plan.s4.items())
+    assert all(w.level == level[j] for j, w in plan.first_layer.items())
+    assert all(w.level == level[j3] for (_, j3), w in plan.s3.items())
+    assert all(w.level == level[j3] for (_, _, j3), w in plan.s4.items())
     assert all(w.weights.shape == plan.wavelets.level_shapes[w.level] for w in _all_means(plan))
 
 
 def test_lowpass_is_the_cascade_of_smoothing_kernels() -> None:
-    """Transfer document, Part II, §12.6 and maths.md M-NOT: in 1.0.0 the low-pass filter φ_J is the
-    data downsampled J times."""
+    """maths.md M-LOWPASS ("Φ"): the low-pass filter of 2D and 1D data is the J-th smoothing of the
+    cascade without its stride, at the level of the scale J - 1; the blocks of tensor products keep
+    the data downsampled J times (M-LP)."""
     plan = _plan(_data(2, 32, pbc=True), 3)
-    assert plan.wavelets.lowpass_realization == "smoothing_cascade"
-    assert plan.wavelets.lowpass_level == 3
+    assert plan.wavelets.lowpass_realization == "smoothing_undecimated"
+    assert plan.wavelets.lowpass_level == 2
 
 
 # ---------------------------------------------------------------------- borders
@@ -134,18 +144,32 @@ def test_mean_borders_are_the_larger_of_the_operands(ndim: int) -> None:
     """The width of a mean is the larger of the widths of its maps (M-CROP, "A mean"), with
     the values of the entry for the kernels of 1.0.0: 2 px for W_j x; for ψ ⋆ U_j2 at the level
     of j3, in 2D (L = 4) 3 px when j3 - j2 ≤ 1 and 2 px otherwise, in 1D (L = 1) 3 px when
-    j3 = j2 and 2 px otherwise."""
+    j3 = j2 and 2 px otherwise. At the low-pass scale J (M-LOWPASS, "Windows"), the widths at the
+    start and at the end are those of the operands each: (0, 1) for the low-pass map of the
+    field, (0, 2) for that of its modulus, and for an arm the width of its modulus, at least 1
+    at the end."""
     n, L = (64, 4) if ndim == 2 else (128, 1)  # noqa: N806
-    plan = _plan(_data(ndim, n, pbc=False), 4, L)
-    width = plan.wavelets.crop_width
+    J = 4  # noqa: N806
+    plan = _plan(_data(ndim, n, pbc=False), J, L)
+    width, sides = plan.wavelets.crop_width, plan.wavelets.crop_sides
     reach = 1 if ndim == 2 else 0
-    assert plan.moments.border == 0
-    assert all(w.border == width((j,), j) == 2 for j, w in plan.first_layer.items())
-    for (j2, j3), w in plan.s3.items():
+    assert plan.moments.border == plan.moments.border_end == 0
+    assert all(width((j,), j) == 2 for j in range(J))
+    assert (sides((J,), J - 1), sides((J, J), J - 1)) == ((0, 1), (0, 2))
+    for j in range(J):
+        beta = width((j,), J - 1)
+        assert sides((j, J), J - 1) == (beta, max(beta, 1))
+    for j2, j3 in (pair for pair in plan.s3 if pair[1] < J):
         assert width((j2, j3), j3) == (3 if j3 - j2 <= reach else 2)
-        assert w.border == max(width((j2, j3), j3), width((j3,), j3))
-    for (j1, j2, j3), w in plan.s4.items():
-        assert w.border == max(width((j1, j3), j3), width((j2, j3), j3))
+    # Each mean, the scale of its level and its operands.
+    means: list[tuple[MeanWeights, int, tuple[tuple[int, ...], ...]]] = [
+        *((w, j, ((j,),)) for j, w in plan.first_layer.items()),
+        *((w, j3, ((j2, j3), (j3,))) for (j2, j3), w in plan.s3.items()),
+        *((w, j3, ((j1, j3), (j2, j3))) for (j1, j2, j3), w in plan.s4.items()),
+    ]
+    for w, j, operands in means:
+        of_maps = [sides(history, plan.scale_levels[j]) for history in operands]
+        assert (w.border, w.border_end) == tuple(map(max, *of_maps, (0, 0))), operands
 
 
 @pytest.mark.maths("M-CROP", "M-MEAN")
@@ -157,11 +181,11 @@ def test_weights_without_mask_are_the_crop(ndim: int) -> None:
     periodic = _plan(_data(ndim, 64, pbc=True), 4, L=1)
     assert open_.wavelets.masks is None
     for w in _all_means(open_):
-        expected = _crop(open_.wavelets.level_shapes[w.level], w.border)
+        expected = _crop(open_.wavelets.level_shapes[w.level], w.border, w.border_end)
         np.testing.assert_array_equal(w.weights, expected)
         assert w.denominator == expected.sum()
     for w in _all_means(periodic):
-        assert w.border == 0
+        assert w.border == w.border_end == 0
         assert np.all(w.weights == 1.0)
         assert w.denominator == w.weights.size
     assert open_.moments.denominator == 64**ndim
@@ -173,19 +197,27 @@ def test_weights_without_mask_are_the_crop(ndim: int) -> None:
 def test_a_crop_too_large_leaves_the_mean_empty_with_one_warning(ndim: int) -> None:
     """M-CROP: at N = 32, J = 4, level 3 has 4 pixels per axis, too few for the widths 2 and
     3 of its means. No width is reduced (OP-13 removed): every mean of j3 = 3 is empty, NaN and
-    not computed, and building the plan warns once, as for a mean with no valid pixel (OP-3)."""
+    not computed, and building the plan warns once, as for a mean with no valid pixel (OP-3).
+    The low-pass scale 4, at the same level, loses less (M-LOWPASS, "Windows"): S1 and S2 keep 3
+    pixels per axis, and the means with the arm of scale 3, of width 2, are empty."""
     data = _data(ndim, 32, pbc=False)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         plan = build_plan_single_domain(data, 4, 1)
-    messages = [str(w.message) for w in caught]
+    # The means of the low-pass scale left with one pixel have a warning of their own (M-COV).
+    messages = [str(w.message) for w in caught if "no pixel left" in str(w.message)]
     assert len(messages) == 1
     assert "OP-3" in messages[0]
     assert "OP-13" not in messages[0]
+    wide = (2, 3) if ndim == 2 else (3,)  # the arms of width 2 at level 3, where j = 4 is too
     assert plan.empty_scales == (3,)
-    assert plan.empty_s3_pairs == tuple((j2, 3) for j2 in range(4))
-    assert plan.empty_s4_triples == tuple(t for t in plan.s4_triples if t[2] == 3)
-    assert all(w.level < 3 for w in _all_means(plan))
+    assert plan.empty_s3_pairs == (*((j2, 3) for j2 in range(4)), *((j2, 4) for j2 in wide))
+    assert plan.empty_s4_triples == tuple(
+        t for t in plan.s4_triples if t[2] == 3 or (t[2] == 4 and {*t[:2]} & {*wide})
+    )
+    assert plan.first_layer[4].denominator == 3**ndim
+    assert all(w.level < 3 for key, w in plan.s3.items() if key[1] < 4)
+    assert all(w.level < 3 for key, w in plan.s4.items() if key[2] < 4)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         build_plan_single_domain(_data(ndim, 32, pbc=True), 4, 1)  # periodic: no crop, no warning
@@ -209,6 +241,7 @@ def _expected_invalid(
         5,
         GEOMETRIES[ndim]._nan_threshold,
         pbc,
+        lowpass=True,
     )
     expected: dict[Any, NDArray[np.bool_]] = {"moments": maps.full_res}
     for j3 in range(J):
@@ -217,6 +250,12 @@ def _expected_invalid(
             expected[("S3", j2, j3)] = maps.layer2[(j3, j2)] | maps.layer1[j3]
             for j1 in range(j2 + 1):
                 expected[("S4", j1, j2, j3)] = maps.layer2[(j3, j1)] | maps.layer2[(j3, j2)]
+    low = maps.lowpass_invalid  # M-LOWPASS, "With a mask"
+    expected[("S1", J)] = low[()]
+    for j2 in range(J + 1):
+        expected[("S3", j2, J)] = low[(j2,)] | low[()]
+        for j1 in range(j2 + 1):
+            expected[("S4", j1, j2, J)] = low[(j1,)] | low[(j2,)]
     return expected
 
 
@@ -237,7 +276,7 @@ def test_masked_weights_are_crop_times_valid_union(ndim: int, pbc: bool) -> None
     }
     assert set(got) == set(expected)
     for key, w in got.items():
-        crop = _crop(plan.wavelets.level_shapes[w.level], w.border)
+        crop = _crop(plan.wavelets.level_shapes[w.level], w.border, w.border_end)
         np.testing.assert_array_equal(w.weights, np.where(expected[key], 0.0, crop), str(key))
         assert w.denominator == float(w.weights.sum()) > 0
         assert not w.weights.flags.writeable
@@ -253,7 +292,7 @@ def test_second_layer_windows_give_the_weights_of_every_pair(ndim: int, pbc: boo
     border and mask."""
     n = 64 if ndim == 2 else 128
     plan = _plan(_data(ndim, n, pbc, _sparse_mask(ndim, n)), 3, L=1)
-    assert sorted(plan.second_layer) == [0, 1, 2]
+    assert sorted(plan.second_layer) == [0, 1, 2, 3]
     for j3, level in plan.second_layer.items():
         assert level.arms == tuple(range(j3 + 1))
         assert level.band_window is not None
@@ -267,7 +306,8 @@ def test_second_layer_windows_give_the_weights_of_every_pair(ndim: int, pbc: boo
         # One array per distinct window, and no two equal.
         assert len({w.tobytes() for w in level.windows}) == len(level.windows)
     stored = {id(w.weights): w for w in _all_means(plan)}
-    assert len({(w.level, w.border, w.weights.tobytes()) for w in stored.values()}) == len(stored)
+    distinct = {(w.level, w.border, w.border_end, w.weights.tobytes()) for w in stored.values()}
+    assert len(distinct) == len(stored)
     assert len(stored) < len(_all_means(plan))
 
 
@@ -351,24 +391,14 @@ def test_means_without_valid_pixel_are_listed_not_computed(ndim: int) -> None:
         plan = build_plan_single_domain(data, 4, 1)
     expected = _expected_invalid(ndim, mask, 4, pbc=False)
 
-    def empty(key: Any, level: int, border: int) -> bool:
-        return not np.any(
-            np.where(expected[key], 0.0, _crop(plan.wavelets.level_shapes[level], border))
-        )
+    def empty(key: Any, *histories: tuple[int, ...]) -> bool:
+        level = plan.scale_levels[key[-1]]
+        start, end = map(max, *(plan.wavelets.crop_sides(h, level) for h in histories))
+        crop = _crop(plan.wavelets.level_shapes[level], start, end)
+        return not np.any(np.where(expected[key], 0.0, crop))
 
-    def border(histories: tuple[tuple[int, ...], ...], level: int) -> int:
-        return max(plan.wavelets.crop_width(h, level) for h in histories)
-
-    empty_s3 = tuple(
-        (j2, j3)
-        for j2, j3 in plan.s3_pairs
-        if empty(("S3", j2, j3), j3, border(((j2, j3), (j3,)), j3))
-    )
-    empty_s4 = tuple(
-        t
-        for t in plan.s4_triples
-        if empty(("S4", *t), t[2], border(((t[0], t[2]), (t[1], t[2])), t[2]))
-    )
+    empty_s3 = tuple((j2, j3) for j2, j3 in plan.s3_pairs if empty(("S3", j2, j3), (j2, j3), (j3,)))
+    empty_s4 = tuple(t for t in plan.s4_triples if empty(("S4", *t), (t[0], t[2]), (t[1], t[2])))
     assert plan.empty_scales == ()
     assert plan.empty_s3_pairs == empty_s3
     assert plan.empty_s4_triples == empty_s4

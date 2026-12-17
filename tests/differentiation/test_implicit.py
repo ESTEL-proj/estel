@@ -84,7 +84,9 @@ def test_implicit_differentiation_end_to_end(backend: Backend) -> None:
             theta = theta - backend.asarray(step, "float64")
         raise AssertionError(f"Newton's method did not converge: |gradient| = {np.abs(g).max()}")
 
-    phi0 = np.array([0.5, np.log(0.02)])
+    # μ = 0.1: with 0.02, its value until the low-pass terms joined the loss (LF6), Newton's method
+    # started from d leaves the basin of the minimum.
+    phi0 = np.array([0.5, np.log(0.1)])
     phi = backend.asarray(phi0, "float64")
     solution = argmin(phi, d)
     curvature = hessian(solution, phi)

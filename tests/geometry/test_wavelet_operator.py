@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from estel import Data, Data1D, Data2D
+from estel import Data, Data1D, Data2D, DataHealpix
 from estel.backend._protocol import Backend
 from estel.data._base import DownsampleWeights
 from estel.data._masks import build_mask_maps_cartesian
@@ -177,13 +177,13 @@ def test_mean_weights_are_the_crop_times_the_union_of_the_masks() -> None:
 
 
 def test_static_part_gives_the_levels_and_is_hashable() -> None:
-    """The static part: the shape of each level, the low-pass filter of 1.0.0 (M-LP), and an
+    """The static part: the shape of each level, the low-pass filter of 2D data (M-LOWPASS), and an
     identity by value, so that the ``STPlan`` that holds it can be a static argument."""
     data = _data(2, pbc=True, masked=True)
     plan = build_wavelet_plan_single_domain(data, 3)
     assert (plan.J, plan.L, plan.kernel_size, plan.levels) == (3, 4, 5, (0, 1, 2))
     assert plan.level_shapes == ((16, 16), (8, 8), (4, 4))
-    assert (plan.lowpass_realization, plan.lowpass_level) == ("smoothing_cascade", 3)
+    assert (plan.lowpass_realization, plan.lowpass_level) == ("smoothing_undecimated", 2)
     same = build_wavelet_plan_single_domain(_data(2, pbc=True, masked=True, lead=(1, 1)), 3, 4)
     assert plan == same
     assert hash(plan) == hash(same)
@@ -202,8 +202,8 @@ def test_an_abstract_class_of_the_wavelets_cannot_be_built(abstract: type) -> No
 
 
 def test_the_single_domain_operator_is_a_wavelet_operator() -> None:
-    """It gives the members its root declares: its levels and their shapes, those of its plan;
-    the low-pass filter of single-domain data raises, and says it comes with LF6."""
+    """It gives the members its root declares: its levels and their shapes, those of its plan; the
+    low-pass filter of HEALPix data raises, and says it comes with LF6."""
     data = _data(2, pbc=True, lead=(1, 1))
     operator = WaveletOperatorSingleDomain.from_parts(
         data, build_wavelet_plan_single_domain(data, 3)
@@ -213,8 +213,9 @@ def test_the_single_domain_operator_is_a_wavelet_operator() -> None:
     assert [operator.level_shape(d) for d in operator.levels] == [(16, 16), (8, 8), (4, 4)]
     with pytest.raises(ValueError, match=r"the levels are 0 … 2"):
         operator.level_shape(3)
-    with pytest.raises(NotImplementedError, match=r"estel\.STOperatorTensorProd.*LF6"):
-        operator.lowpass(data.array, 2)
+    sphere = DataHealpix(np.zeros((1, 1, 48)))
+    with pytest.raises(NotImplementedError, match=r"DataHealpix data have no low-pass.*LF6"):
+        WaveletOperatorSingleDomain(sphere, 1).lowpass(sphere.array, 0)
 
 
 def test_wavelet_operator_rejects_bad_arguments(backend: Backend) -> None:

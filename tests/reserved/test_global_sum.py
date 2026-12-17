@@ -3,7 +3,8 @@
 In 1.0.0 it is the identity. It sits between the weighted pixel sums of the means and their
 division, and the loop of single-domain data calls it once per level that has means, on the
 stacked sums of that level, plus twice for the data mean, which is removed twice (maths.md M-COV),
-and once for the standard deviation of ``standardize``; the loop of tensor products calls it as
+once for the standard deviation of ``standardize``, and, on 1D and 2D data, once per low-pass map
+centred first (M-LOWPASS); the loop of tensor products calls it as
 often before its layers, then once for the moments of the field, once per scale of the first layer
 and once per wavelet scale of the second, and once for the centring of the low-pass scale. Both
 loops read it from ``estel.scattering._loop`` at each call. These tests exercise the trivial
@@ -25,6 +26,7 @@ from estel.backend import _registry
 from estel.functional import _scattering
 from estel.scattering import _loop
 from estel.scattering._plan import STPlanTensorProd
+from tests.parity._compare import SCALE_AXES
 
 
 @pytest.fixture(autouse=True)
@@ -61,7 +63,8 @@ def _vector(data: Data, operator: STOperator) -> Any:
 def test_global_sum_is_called_once_per_level(
     replace_global_sum: Callable[[Any], None], standardize: bool, extra: int
 ) -> None:
-    """Once per level, and before the levels once per moment the field needs first: on 1D and
+    """Once per level, its two bands at the last one (the scale J - 1 and the low-pass scale J)
+    together, and before the levels once per moment the field needs first: on 1D and
     2D data the data mean is removed first (maths.md M-COV, "The data mean, first"; LF33), one
     call, and the standardisation removes the mean and divides by the standard deviation, two.
     One call more: the mean left by the rounding of the first removal is removed in turn."""
@@ -78,8 +81,13 @@ def test_global_sum_is_called_once_per_level(
     np.testing.assert_array_equal(_vector(data, operator), baseline)
     n_scales = operator.J
     assert isinstance(n_scales, int)  # Cartesian data
-    assert len(calls) == n_scales + extra + 1
-    assert all(len(shape) == 2 and shape[0] == 2 for shape in calls)  # (Nb, n), stacked
+    # One call more per low-pass map centred first (M-COV, "Numerical stability"; LF6): that of the
+    # field, on these open data, and the J + 1 arms of the low-pass scale, over their own windows.
+    arms = [shape for shape in calls if len(shape) == 3]  # (Nb, L, Nc), or one orientation
+    assert arms == [(2, 4, 2)] * n_scales + [(2, 1, 2)]
+    stacked = [shape for shape in calls if len(shape) == 2]  # (Nb, n)
+    assert len(stacked) == len(calls) - len(arms) == n_scales + extra + 1 + 1
+    assert all(shape[0] == 2 for shape in stacked)
 
 
 @pytest.mark.dtype
@@ -138,8 +146,8 @@ def test_global_sum_sits_between_the_sum_and_the_division(
     """Doubling every partial sum, as two identical partitions would, doubles every mean. The
     data mean removed first (maths.md M-COV, "The data mean, first") goes through the hook too:
     it is doubled, 2μ, and so is the mean of x - 2μ removed in turn, -2μ: the field is x again, and
-    ``var`` reads 2⟨x²⟩ = 2 (var + μ²); S1 to S4 of these periodic data do not see a constant,
-    and are doubled."""
+    ``var`` reads 2⟨x²⟩ = 2 (var + μ²); S1 to S4 of these periodic data at the wavelet scales do
+    not see a constant, and are doubled. Those of the low-pass scale do, and are not compared."""
     data = Data1D(np.random.default_rng(1).standard_normal((1, 2, 64)) + 0.5, pbc=True)
     operator = _operator(data, 3)
     baseline = operator.apply(data, norm="none")
@@ -151,8 +159,11 @@ def test_global_sum_sits_between_the_sum_and_the_division(
         **{f: 2 * np.asarray(baseline.full_grid(f)) for f in ("mean", "S1", "S2", "S3", "S4")},
     }
     for family, value in expected.items():
+        # The wavelet scales, 0 … 2, on every scale axis.
+        wavelets = (slice(None),) * 3 + (slice(3),) * len(SCALE_AXES.get(family, ()))
+        kept = wavelets if family in SCALE_AXES else ...
         np.testing.assert_allclose(
-            np.asarray(doubled.full_grid(family)), value, rtol=1e-5, err_msg=family
+            np.asarray(doubled.full_grid(family))[kept], value[kept], rtol=1e-5, err_msg=family
         )
 
 

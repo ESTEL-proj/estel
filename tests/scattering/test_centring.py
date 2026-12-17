@@ -32,6 +32,7 @@ from estel.data import _moments
 from estel.scattering._loop import field_moments, means_over_maps, window_sums
 from estel.scattering._plan import STPlanSingleDomain, _check_empty_means
 from tests._tolerances import ROUNDING
+from tests.parity._compare import wavelet_terms
 
 pytestmark = pytest.mark.maths("M-COV", "M-WIN")
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
@@ -76,21 +77,27 @@ def _plan(operator: STOperator) -> STPlanSingleDomain:
 
 
 def test_periodic_data_without_mask_take_no_mean() -> None:
-    """Periodic, no mask: every mean is proved zero, the plan holds no window for them and the
-    filters no table: no product with windows and no correction, the cost of 1.0.0."""
+    """Periodic, no mask: the mean of every wavelet map is proved zero, the plan holds no window
+    for them and the filters no table: no product with windows and no correction, the cost of
+    1.0.0. The arms of the low-pass scale J are low-pass maps of moduli: every S4 at J is
+    corrected over the whole level, and no S3, the mean of X being proved zero (M-LOWPASS)."""
     data = Data2D(np.zeros((1, 1, 16, 16)), pbc=True)
     operator = _operator(data, 2, 4)
     centring = _plan(operator).centring
     assert centring.regime == "proved"
     assert not centring.corrects
-    assert dict(centring.second_layer) == {}
-    assert dict(operator.filters.centring) == {}  # type: ignore[attr-defined]
+    assert [centring.corrects_second(j3) for j3 in (0, 1, 2)] == [False, False, True]
+    assert set(centring.second_layer) == {2}
+    assert centring.second_layer[2].band_window is None
+    assert centring.second_layer[2].boxes == (((0, 8), (0, 8)),)
+    assert set(operator.filters.centring) <= {2}  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize("geometry", [Data2D, Data1D], ids=["2d", "1d"])
 def test_open_data_without_mask_take_their_means_over_rectangles(geometry: type[Data]) -> None:
     """Non-periodic, no mask: the windows of the means are rectangles, at most one per width of
-    M-CROP, summed over slices; the plan holds no 0/1 map for them."""
+    M-CROP, or per pair of widths after a low-pass filter (M-LOWPASS, "Windows"), summed over
+    slices; the plan holds no 0/1 map for them."""
     spatial = (16, 16) if geometry is Data2D else (32,)
     operator = _operator(
         geometry(np.zeros((1, 1, *spatial)), pbc=False), 3 if spatial == (32,) else 2, 2
@@ -99,10 +106,11 @@ def test_open_data_without_mask_take_their_means_over_rectangles(geometry: type[
     centring = plan.centring
     assert centring.regime == "slices"
     assert set(centring.second_layer) == set(plan.second_layer)
-    for means in centring.second_layer.values():
+    for j3, means in centring.second_layer.items():
         assert means.boxes
-        widths = [box[0][0] for box in means.boxes]  # the width is the start of each axis
-        assert len(widths) == len(set(widths))
+        starts = [box[0][0] for box in means.boxes]  # the width is the start of each axis
+        distinct = starts if j3 < plan.J else [box[0] for box in means.boxes]
+        assert len(distinct) == len(set(distinct))
         assert all(len(box) == len(spatial) for box in means.boxes)
         assert means.counts.shape == (len(means.boxes),) * 2
 
@@ -191,7 +199,7 @@ def test_periodic_data_without_mask_keep_the_statistics_of_1_0_0(
     J: int,  # noqa: N803
     L: int,  # noqa: N803
 ) -> None:
-    """Periodic, no mask: S1 to S4 are those of 1.0.0, the uncentred oracle
+    """Periodic, no mask: S1 to S4 at the wavelet scales are those of 1.0.0, the uncentred oracle
     (``cartesian.spec_scattering``) on the field as given, its mean not removed: the wavelets
     sum to zero (M-COV, "Zero sums"), and no mean is corrected. ``var`` is the variance, no
     longer the second moment (OP-11)."""
@@ -203,7 +211,7 @@ def test_periodic_data_without_mask_keep_the_statistics_of_1_0_0(
     for family in ("S1", "S2", "S3", "S4"):
         want = np.asarray(expected[family])
         finite = ~np.isnan(want)
-        got = _numpy(stats.full_grid(family))[finite]
+        got = wavelet_terms(_numpy(stats.full_grid(family)), want)[finite]
         scale = float(np.max(np.abs(want[finite])))
         np.testing.assert_allclose(got, want[finite], rtol=rtol, atol=atol * scale, err_msg=family)
     axes = tuple(range(2, len(shape)))
@@ -358,8 +366,9 @@ def test_a_family_with_at_most_one_pixel_everywhere_is_an_error() -> None:
         _check_empty_means(means, empty, 1, (("S3", 0, 0),))
     with pytest.raises(ValueError, match=r"no S3 .* leave no pixel for any of them"):
         _check_empty_means(means, {*empty, ("S3", 0, 0)}, 1, (("S1", 1),))
+    # Three samples: the mean of S3[J; J], which loses (0, 2), keeps one, the others none.
     with pytest.raises(ValueError, match=r"no S3 .* leave at most one pixel for any of them"):
-        STOperator(Data1D(np.zeros((1, 1, 7)), pbc=False), 1, 1)
+        STOperator(Data1D(np.zeros((1, 1, 3)), pbc=False), 1, 1)
 
 
 # ---------------------------------------------------------------------- single precision

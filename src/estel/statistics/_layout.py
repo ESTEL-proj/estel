@@ -460,6 +460,9 @@ def build_layout(
         order = np.lexsort((flat, chunk_rank)).astype(np.int64)
         kinds, real, shapes = _canonical_kinds(grid.kinds[order], grid.real, grid.shapes)
         built = grid.replace(chunks=grid.chunks[order], kinds=kinds, real=real, shapes=shapes)
+        kept = ((built.chunks, grid.chunks), (kinds, grid.kinds), (real, grid.real))
+        if all(np.array_equal(a, b) for a, b in kept):
+            built = grid  # a family that a map leaves as it is keeps its arrays, once in memory
         sizes = built.floats_per_kind[built.kinds]
         ranks = chunk_rank[order]
         for r, key in enumerate(used.tolist()):
@@ -758,9 +761,10 @@ class Unpack(NamedTuple):
     starts: NDArray[np.int64]
     """``(n,)``: the first float of each chunk read."""
     kinds: NDArray[np.int64]
-    """``(n,)``: its kind."""
+    """``(n,)``: its kind, a row of ``within``."""
     within: NDArray[np.int64]
-    """``(n_kinds, n_orientations, parts)``: :func:`within_chunk`, the parts kept."""
+    """``(n_kinds, n_orientations, parts)``: :func:`within_chunk` of the kinds of these chunks
+    (:func:`_own_kinds`), the parts kept."""
     view: tuple[int, int] | None
     """When the chunks are consecutive in the buffer and of one kind whose entries are all
     complex (``parts`` 2) or all real: the floats they span, read as a view."""
@@ -771,17 +775,30 @@ def unpack_spec(layout: Layout, name: str, chunks: NDArray[np.int64], parts: int
     in the order wanted) of ``layout``; ``parts`` is 2 for (re, im), 1 for the real part. The
     chunks share one orientation shape (``FamilyGrid.shape_groups``)."""
     grid = layout.grid(name)
-    real = grid.real_in(_shape_of(grid, chunks))
+    used, kinds = _own_kinds(grid, chunks)
+    real = grid.real_in(_shape_of(grid, chunks))[used]
     within = within_chunk(real)[:, :, :parts]
     starts = layout.chunk_starts(name)[chunks]
-    kinds = grid.kinds[chunks].astype(np.int64)
     view = None
-    if starts.shape[0] and (np.diff(chunks) == 1).all() and np.unique(kinds).shape[0] == 1:
-        row = real[kinds[0]]
+    if starts.shape[0] and (np.diff(chunks) == 1).all() and used.shape[0] == 1:
+        row = real[0]
         if row.all() or (not row.any() and parts == 2):
             start = int(starts[0])
-            view = (start, start + starts.shape[0] * int(grid.floats_per_kind[kinds[0]]))
+            view = (start, start + starts.shape[0] * int(grid.floats_per_kind[used[0]]))
     return Unpack(starts, kinds, within, view)
+
+
+def _own_kinds(
+    grid: FamilyGrid, chunks: NDArray[np.int64]
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """The kinds of the chunks ``chunks`` of ``grid``, in increasing order, and the position of
+    that of each chunk among them, so that a map of some chunks holds the table of their kinds
+    only; every kind of ``grid`` when there is no chunk."""
+    kinds = grid.kinds[chunks].astype(np.int64)
+    if not kinds.shape[0]:
+        return np.arange(grid.real.shape[0], dtype=np.int64), kinds
+    used = np.unique(kinds)
+    return used, np.searchsorted(used, kinds).astype(np.int64)
 
 
 ChunkTables = tuple[Any, Any, Any]
@@ -878,9 +895,10 @@ def pack_spec(layout: Layout, name: str, rows: NDArray[np.int64] | None = None) 
             starts=layout.chunk_starts(name) - start,
             n_floats=stop - start,
         )
+    used, kinds = _own_kinds(grid, rows)
     return Pack(
-        kinds=grid.kinds[rows].astype(np.int64),
-        within=within_chunk(grid.real_in(_shape_of(grid, rows))),
+        kinds=kinds,
+        within=within_chunk(grid.real_in(_shape_of(grid, rows))[used]),
         starts=layout.chunk_starts(name)[rows] - start,
         n_floats=stop - start,
         whole=False,

@@ -1281,7 +1281,7 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
     engine_weights = {key: w for key, w in engine_weights.items() if key[-1] < J}
     assert {key for key in plan.one_pixel if key[-1] < J} == one_pixel
     assert set(engine_weights) == set(expected_weights) - empty - one_pixel
-    engine_empty = {
+    engine_empty: set[tuple[Any, ...]] = {
         *(("S1", j) for j in plan.empty_scales),
         *(("S3", *p) for p in plan.empty_s3_pairs),
         *(("S4", *t) for t in plan.empty_s4_triples),

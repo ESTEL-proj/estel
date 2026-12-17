@@ -4,7 +4,8 @@
 The plan's weights of each mean are compared, exactly, with the window of the oracle:
 ``spec_crop_window_cartesian`` of the level, with the widths of ``spec_crop_width_cartesian`` of
 the maps of the mean (one for S1 and S2, two for S3 and S4) and the union of their masks, built
-with the oracle's functions of M-DOWN-MASK and M-MASK in the order of its loop. A window with no
+with the oracle's functions of M-DOWN-MASK and M-MASK in the order of its loop; at the low-pass
+scale J, with ``spec_windows_lowpass_cartesian`` (M-LOWPASS). A window with no
 pixel is an empty mean, listed by the plan and without weights (OP-3). The configurations are the
 smallest that reach every case: a level where the crop leaves nothing (4 pixels at level 3 of a
 32-pixel axis), a mask that empties more, an axis of 1D data with L = 1 and L = 2, a rectangle,
@@ -111,9 +112,10 @@ def test_the_window_of_every_mean_is_the_oracles(
     masked: bool,
     pbc: bool,
 ) -> None:
-    """The weights, width and denominator of every mean of the plan are those of the oracle's
-    window, the means whose window is empty are exactly the plan's empty means, and
-    those over one pixel exactly the means it lists as such (M-COV, "The window")."""
+    """The weights, widths and denominator of every mean of the plan are those of the oracle's
+    window, the means of the low-pass scale J included (M-LOWPASS, "Windows"; LF6); the means whose
+    window is empty are exactly the plan's empty means, and those over one pixel exactly the means
+    it lists as such (M-COV, "The window")."""
     ndim = len(shape)
     mask = _hole(shape) if masked else None
     plan = _plan(geometry(np.zeros(shape), mask=mask, pbc=pbc), J, L)
@@ -125,24 +127,41 @@ def test_the_window_of_every_mean_is_the_oracles(
     def level_shape(j: int) -> tuple[int, ...]:
         return tuple(n // 2**j for n in shape)
 
-    expected: dict[Any, tuple[NDArray[np.bool_], int]] = {}
+    # Per mean, its window and its widths at the start and at the end of the axes, the same at
+    # both ends for a wavelet mean.
+    expected: dict[Any, tuple[NDArray[np.bool_], tuple[int, int]]] = {}
     widths: tuple[int, ...]
     for j3 in range(J):
         widths = (width((j3,)),)
         expected["S1", j3] = (
             cartesian.spec_crop_window_cartesian(level_shape(j3), widths, layer1[j3]),
-            max(widths),
+            (max(widths),) * 2,
         )
         for j2 in range(j3 + 1):
             widths = (width((j2, j3)), width((j3,)))
             invalid = _union(layer2[j2, j3], layer1[j3])
             window = cartesian.spec_crop_window_cartesian(level_shape(j3), widths, invalid)
-            expected["S3", j2, j3] = (window, max(widths))
+            expected["S3", j2, j3] = (window, (max(widths),) * 2)
             for j1 in range(j2 + 1):
                 widths = (width((j1, j3)), width((j2, j3)))
                 invalid = _union(layer2[j1, j3], layer2[j2, j3])
                 window = cartesian.spec_crop_window_cartesian(level_shape(j3), widths, invalid)
-                expected["S4", j1, j2, j3] = (window, max(widths))
+                expected["S4", j1, j2, j3] = (window, (max(widths),) * 2)
+    maps = cartesian.spec_maps_lowpass_cartesian(np.zeros((1, 1, *shape)), ndim, J, L, pbc, mask)
+    lowpass = cartesian.spec_windows_lowpass_cartesian(shape, J, L, pbc, maps)
+    sides = {
+        key: cartesian.spec_lowpass_sides_cartesian(shape, history, L, pbc)[0]
+        for key, history in cartesian.spec_lowpass_histories_cartesian(J).items()
+    }
+
+    def wider(a: Any, b: Any) -> tuple[int, int]:
+        return max(sides[a][0], sides[b][0]), max(sides[a][1], sides[b][1])
+
+    expected["S1", J] = (lowpass["S1"], sides["X"])
+    for j1 in range(J + 1):
+        expected["S3", j1, J] = (lowpass["S3"][j1], wider(j1, "X"))
+    for (j1, j2), window in lowpass["S4"].items():
+        expected["S4", j1, j2, J] = (window, wider(j1, j2))
     found: dict[Any, MeanWeights] = {
         **{("S1", j): w for j, w in plan.first_layer.items()},
         **{("S3", *k): w for k, w in plan.s3.items()},
@@ -158,14 +177,14 @@ def test_the_window_of_every_mean_is_the_oracles(
         *(("S4", *t) for t in plan.empty_s4_triples),
     }
     for key, weights in found.items():
-        window, beta = expected[key]
+        window, borders = expected[key]
         np.testing.assert_array_equal(weights.weights, window.astype(np.float64), str(key))
-        assert weights.border == beta, key
+        assert (weights.border, weights.border_end) == borders, key
         assert weights.denominator == window.sum(), key
     if not pbc and shape[-1] == 32 and J == 4:
         assert empty, "the crop leaves no pixel at level 3: the case is there to show it"
     if pbc:
-        assert not any(w.border for w in found.values())
+        assert not any(w.border or w.border_end for w in found.values())
 
 
 CASES_TENSOR_PROD = [

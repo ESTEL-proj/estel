@@ -12,7 +12,8 @@ off, through ``STOperator.apply`` and through ``estel.functional.scattering``:
   ``standardize``; without it, on HEALPix data too, the full sky and a partial one, without and
   with a mask;
 - **time reversal** in 1D with L = 2: the statistics of the reversed field are those of the field
-  with the two orientations swapped (ψ₁ = conj(ψ₀), M-WAV-1D);
+  with the two orientations swapped (ψ₁ = conj(ψ₀), M-WAV-1D), but for some terms of the low-pass
+  scale, whose smoothing kernel shifts a map by half a sample (M-LOWPASS);
 - **batch independence**: the statistics of a batch are those of each of its maps alone;
 - **channel permutation**: permuting the channels, with ``cross_matrix`` permuted consistently,
   permutes the statistics; a pair of S1 or S2 that moves below the diagonal is stored as its
@@ -252,16 +253,39 @@ def test_constant_shift_healpix(sky: str) -> None:
 def test_time_reversal_swaps_the_orientations(case: Case) -> None:
     """In 1D with L = 2, ψ₁ = conj(ψ₀) is ψ₀ reversed (M-WAV-1D): the statistics of the reversed
     field, with its mask reversed, are those of the field with the two orientations swapped
-    along every orientation axis."""
+    along every orientation axis; the low-pass scale J has one orientation, that stays.
+
+    At J, the property holds where the two maps of a mean have been smoothed as many times, by a
+    kernel that shifts them by half a sample each time (M-LOWPASS, "The half-pixel shift"), and
+    their window is its own mirror image up to that shift: S1 and S2, whose window is (0, 1), and
+    on periodic data every pair but those of Φ U_J, smoothed twice, with a map smoothed once. The
+    others are left out (``_symmetric``)."""
     fields, mask = _fields(case), _mask(case)
     base = _statistics(case, fields, mask)
     reversed_mask = None if mask is None else mask[::-1].copy()
     found = _statistics(case, fields[..., ::-1].copy(), reversed_mask)
     expected = dict(base)
     for family, n_axes in ORIENTATION_AXES.items():
-        expected[family] = np.flip(base[family], axis=tuple(range(-n_axes, 0)))
+        expected[family] = np.full_like(base[family], np.nan)
+        for scales in np.ndindex(base[family].shape[3 : 3 + n_axes]):
+            at = (slice(None),) * 3 + scales
+            if not _symmetric(scales, case):
+                found[family][at] = np.nan
+                continue
+            swapped = tuple(3 + i for i, j in enumerate(scales) if j < case.J)
+            expected[family][at] = np.flip(base[family][at], axis=swapped)
         assert not np.array_equal(expected[family], base[family], equal_nan=True), family
     _assert_equal(found, expected, float(np.std(fields)))
+
+
+def _symmetric(scales: tuple[int, ...], case: Case) -> bool:
+    """Whether the coefficient at ``scales``, of S1 or S2 ``(j,)``, S3 ``(j2, j3)`` or S4 ``(j1,
+    j2, j3)``, is exactly that of the reversed field: every one with j3 < J, and those at J listed
+    in ``test_time_reversal_swaps_the_orientations``."""
+    *arms, last = scales
+    if last < case.J or not arms:
+        return True
+    return case.pbc and (case.J not in arms or arms == [case.J, case.J])
 
 
 @pytest.mark.parametrize(

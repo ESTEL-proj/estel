@@ -42,25 +42,34 @@ and the masked estimate keeps its rule.
 
 **Sizes and draws** (J = 5, L = 4, raw statistics, ``norm="none"``; sized on the issue before the
 test was written): N = 64 with 512 draws, where OP-61's gap was; N = 128 and N = 256 with 64
-draws each. The test compares 15 470 real numbers: 2 826 at N = 64, 5 130 at N = 128 and
-7 514 at N = 256.
+draws each. The test compares 16 538 real numbers: 3 006 at N = 64, 5 538 at N = 128 and
+7 994 at N = 256, those of the low-pass scale included (180, 408 and 480).
+
+**The low-pass scale** (LF6; LF60, "Done when"), with the same rule and the same threshold. At
+N = 128 and N = 256 every term is within it: largest |z| 5.00 non-periodic and 5.12 masked. At
+N = 64, where J = 5 is one more than the default, its 4 x 4 level leaves 2 x 2 pixels, the quarter
+exactly, to most covariances of the non-periodic estimate, and 150 terms are beyond it: S1 is 7 %
+below the periodic estimate, S2 14 %, S3 and S4 42 to 57 %; masked, S3 and S4 19 to 32 %. A
+covariance over a few correlated pixels is biased low (M-COV, "Bias"), and some padding stays
+(LF60). ``test_the_low_pass_terms_agree_at_the_small_size`` holds them to the threshold, and is
+red until the maintainer decides.
 
 **The threshold** comes from Student's law. With K draws, z follows Student's law with K - 1
-degrees of freedom, not the Gaussian one. The test holds the 15 470 real numbers to the
+degrees of freedom, not the Gaussian one. The test holds the 16 538 real numbers to the
 threshold, and the smallest number of draws is 64, so 63 degrees of freedom. For a family-wise
 risk of 1e-3 (Bonferroni), each comparison may be beyond the threshold with probability
-1e-3 / 15 470 = 6.5e-8, both tails together, which Student's law with 63 degrees of freedom
-gives at |z| = 6.13; the threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12
+1e-3 / 16 538 = 6.0e-8, both tails together, which Student's law with 63 degrees of freedom
+gives at |z| = 6.14; the threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12
 then), and stays: at 6.1 the probability is 7.17e-8 for one comparison with 64 draws and
 2.10e-9 with the 512 draws of N = 64 (1.1e-9 for a Gaussian value), so the risk of the whole
-test is 12 644 x 7.17e-8 + 2 826 x 2.10e-9 = 9.12e-4, within 1e-3.
+test is 13 532 x 7.17e-8 + 3 006 x 2.10e-9 = 9.77e-4, within 1e-3.
 
 **The number of draws** at N = 128 and N = 256 is 64, the smallest of 16, 32 and 64 that keeps
 that risk: at 6.1 one comparison is beyond the threshold with probability 2.0e-5 with 16 draws
 and 9.2e-7 with 32, so 0.28 and 0.013 false alarms expected on the 13 828 comparisons of these
-two sizes, against 9.9e-4 with 64. Measured on seeds 0 to 5 at these two sizes, with the crop of
-1.0.0, the largest |z| was 7.01 with 16 draws (three runs of 12 beyond 6.1), 4.96 with 32 and
-5.06 with 64. The seed, 0, was fixed before its result was seen; with the crop of M-CROP,
+two sizes in 1.0.0, against 9.9e-4 with 64. Measured on seeds 0 to 5 at these two sizes, with the
+crop of 1.0.0, the largest |z| was 7.01 with 16 draws (three runs of 12 beyond 6.1), 4.96 with
+32 and 5.06 with 64. The seed, 0, was fixed before its result was seen; with the crop of M-CROP,
 seeds 1 to 5 pass as well, with largest |z| 3.95, 4.33, 4.35, 4.05 and 3.71 over the three
 sizes.
 
@@ -77,8 +86,8 @@ coarsest means that keep pixels, on the 8 x 8 level of scale 3, the test asserts
 4 x 4 pixels, is compared, and that the covariances S3 and S4 over 2 x 2 pixels are left out
 since LF33 (above).
 
-**Measured** (seed 0, since LF33; for each family the largest |z| and the mean of z², about 1 if
-the standard errors are right, with the number of compared real numbers):
+**Measured** (seed 0, since LF33, at the wavelet scales; for each family the largest |z| and the
+mean of z², about 1 if the standard errors are right, with the number of compared real numbers):
 
 =======  ====  ==================  ==================
 size     fam.  non-periodic        masked
@@ -133,6 +142,7 @@ float64, one thread (``conftest.py``).
 
 from __future__ import annotations
 
+import functools
 import warnings
 from dataclasses import dataclass
 from typing import Any
@@ -250,7 +260,9 @@ def _estimate(fields: NDArray[np.float64], mask: NDArray[np.bool_] | None, pbc: 
         values[family] = grid[:, 0] if family in ("mean", "var") else grid[:, 0, 0]
     plan = operator.plan
     assert isinstance(plan, STPlanSingleDomain)
-    first, s3, s4 = np.zeros(J), np.zeros((J, J)), np.zeros((J, J, J))
+    # The wavelet scales and the low-pass scale J (M-LOWPASS), in the order of the full grids.
+    n_scales = len(plan.scales)
+    first, s3, s4 = (np.zeros((n_scales,) * n_axes) for n_axes in (1, 2, 3))
     for j, weights in plan.first_layer.items():
         first[j] = weights.denominator / (n >> weights.level) ** 2
     for pair, weights in plan.s3.items():
@@ -313,6 +325,7 @@ def _z_scores(
     return scores
 
 
+@functools.lru_cache(maxsize=1)
 def _comparisons(n: int, draws: int) -> dict[str, dict[str, Scores]]:
     """The z-scores of the non-periodic and masked estimates against the periodic one, for ``draws``
     draws at side ``n``."""
@@ -328,15 +341,28 @@ def _comparisons(n: int, draws: int) -> dict[str, dict[str, Scores]]:
     }
 
 
-def _outliers(n: int, comparisons: dict[str, dict[str, Scores]]) -> list[str]:
-    """The compared coefficients farther than ``Z_MAX`` from the periodic estimate."""
+def _of_band(family: str, shape: tuple[int, ...], band: str) -> NDArray[np.bool_]:
+    """Which real numbers of ``family``, in the shape of its :class:`Scores`, are of ``band``:
+    ``"low-pass"``, those whose mean is at the low-pass scale J; ``"wavelet"``, the others."""
+    lowpass = np.zeros(shape, dtype=bool)
+    if family in SCALE_AXIS:
+        np.moveaxis(lowpass, 1 + SCALE_AXIS[family], 0)[J] = True
+    return lowpass if band == "low-pass" else ~lowpass
+
+
+def _outliers(
+    n: int, comparisons: dict[str, dict[str, Scores]], bands: tuple[str, ...]
+) -> list[str]:
+    """The compared coefficients of ``bands`` farther than ``Z_MAX`` from the periodic
+    estimate."""
     outliers = []
-    for name, scores in comparisons.items():
-        for family in FAMILIES:
-            z, compared = scores[family].z, scores[family].compared
+    for name, scores, band in ((*item, band) for item in comparisons.items() for band in bands):
+        for family in FAMILIES if band == "wavelet" else SCALE_AXIS:
+            z = scores[family].z
+            compared = scores[family].compared & _of_band(family, z.shape, band)
             # Without a border, mean and var of the non-periodic estimate equal the periodic ones.
             without_border = name == "non-periodic" and family in ("mean", "var")
-            assert compared.any() or without_border, (name, family)
+            assert compared.any() or without_border, (name, family, band)
             for index in np.argwhere(compared & (np.abs(z) > Z_MAX)):
                 where = tuple(int(i) for i in index)
                 outliers.append(
@@ -345,8 +371,13 @@ def _outliers(n: int, comparisons: dict[str, dict[str, Scores]]) -> list[str]:
     return outliers
 
 
-def _assert_no_outlier(n: int, draws: int, comparisons: dict[str, dict[str, Scores]]) -> None:
-    outliers = _outliers(n, comparisons)
+def _assert_no_outlier(
+    n: int,
+    draws: int,
+    comparisons: dict[str, dict[str, Scores]],
+    bands: tuple[str, ...] = ("wavelet", "low-pass"),
+) -> None:
+    outliers = _outliers(n, comparisons, bands)
     assert not outliers, (
         f"N = {n}, {draws} draws: {len(outliers)} coefficient(s) farther than {Z_MAX} standard "
         "errors from the periodic estimate (index: scales, then orientations; part 0 real, 1 "
@@ -375,7 +406,8 @@ def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:
     crop of 1.0.0 biased by 10 to 25 %, keep no pixel: they are empty, NaN in every draw, and
     compared nowhere. At scale 3, S1 over 4 x 4 pixels is compared, and the covariances S3 and S4
     over 2 x 2 pixels are left out by the quarter of their level (LF33, M-COV "Bias"); every
-    compared coefficient, of both estimates, is within ``Z_MAX``: no coefficient is exempt."""
+    compared coefficient of the wavelet scales, of both estimates, is within ``Z_MAX``: none is
+    exempt. Those of the low-pass scale: the next test."""
     n, draws = SMALL
     comparisons = _comparisons(n, draws)
     for family in SCALE_AXIS:
@@ -396,4 +428,17 @@ def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:
     s4 = comparisons["non-periodic"]["S4"].compared  # [part, j1, j2, j3, l1, l2, l3]
     scales = slice(OP_61_SCALE - 2, OP_61_SCALE)
     assert not s4[0, scales, scales, OP_61_SCALE - 1].any()
-    _assert_no_outlier(n, draws, comparisons)
+    _assert_no_outlier(n, draws, comparisons, ("wavelet",))
+
+
+@pytest.mark.maths("M-LOWPASS")
+def test_the_low_pass_terms_agree_at_the_small_size() -> None:
+    """The terms of the low-pass scale at N = 64, over the 4 x 4 level of scale 4: held to
+    ``Z_MAX`` by the same rule as the others (LF60, "Done when").
+
+    Red since LF6, on purpose: S1, S2, 12 terms of S3 and 97 of S4 of the non-periodic estimate,
+    and 8 of S3 and 31 of S4 of the masked one, are beyond it (module docstring, *The low-pass
+    scale*). Neither the threshold nor the rule is changed to hide them: the decision is the
+    maintainer's."""
+    n, draws = SMALL
+    _assert_no_outlier(n, draws, _comparisons(n, draws), ("low-pass",))

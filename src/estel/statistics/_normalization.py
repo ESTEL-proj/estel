@@ -546,10 +546,12 @@ def _norm_tables(
         first, second = _sigma_columns(grid.name, k)
         a, b = row(first), row(second)
         kept = np.flatnonzero((a >= 0) & (b >= 0))
-        family = FamilyChunks(
-            grid.replace(chunks=chunks[kept], kinds=grid.kinds[kept]), levels, level_ids[kept]
+        normalised = grid  # its arrays are shared when every chunk is kept
+        if kept.shape[0] < grid.n_chunks:
+            normalised = grid.replace(chunks=chunks[kept], kinds=grid.kinds[kept])
+        specs.append(
+            Chunked(FamilyChunks(normalised, levels, level_ids[kept]), kept[:, None], None)
         )
-        specs.append(Chunked(family, kept[:, None], None))
         factors = {**factors, grid.name: (a[kept], b[kept])}
     transform = make_map(layout, specs)
     for name, (a, _) in factors.items():

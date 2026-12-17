@@ -26,7 +26,7 @@ from estel.functional import _scattering
 from estel.scattering._plan import STPlanTensorProd
 from estel.statistics._layout import gather_tensor_prod, layout_tensor_prod
 from estel.wavelets._operator_tensor_prod import WaveletOperatorTensorProd
-from tests.parity._compare import assert_parity
+from tests.parity._compare import SCALE_AXES, assert_parity, wavelet_terms
 
 pytestmark = [
     pytest.mark.maths("M-DATA-TENSORPROD", "M-DEF-TENSORPROD", "M-LP", "M-IDX-TENSORPROD"),
@@ -69,9 +69,11 @@ def test_one_block_without_lowpass_is_the_cartesian_geometry(
     pbc: bool,
 ) -> None:
     """A tensor product of one block with ``lowpass=None`` gives the statistics of its
-    Cartesian geometry, family by family (maths.md OP-82, M-IDX-TENSORPROD, "One block"), open
-    and periodic, with cross channels, ``norm="self"`` and the standardisation; with
-    ``lowpass="ST"``, S1 and S2 have one scale more."""
+    Cartesian geometry at the wavelet scales, family by family (maths.md OP-82, M-IDX-TENSORPROD,
+    "One block"), open and periodic, with cross channels, ``norm="self"`` and the
+    standardisation; the low-pass scale of M-LOWPASS is in the Cartesian geometry alone until
+    LF6's pull request for tensor products. With ``lowpass="ST"``, S1 and S2 have one scale
+    more."""
     field = _field(shape)
     plain = cls(field, pbc=pbc)
     product = DataTensorProd(field, [cls], pbc=[pbc])
@@ -86,6 +88,8 @@ def test_one_block_without_lowpass_is_the_cartesian_geometry(
             _numpy(stats.full_grid(family)),
             _numpy(reference.full_grid(family)),
         )
+        if family in SCALE_AXES:
+            expected_grid = wavelet_terms(expected_grid, found_grid)
         assert_parity(found_grid, expected_grid)
     s1 = with_lowpass.apply(product).full_grid("S1")
     assert tuple(s1.shape)[3] == 3

@@ -59,14 +59,16 @@ def statistics_of(
 
 def present(grid: FamilyGrid) -> NDArray[np.bool_]:
     """True where family ``grid`` has a coefficient, over the axes of its full grid after the
-    batch axis: every orientation of each of its chunks, built from the chunks alone, so that a
-    test compares it with the NaN of ``full_grid``. For a family whose chunks share one
-    orientation shape (single-domain statistics, and tensor products without a low-pass
-    scale)."""
-    if grid.shapes is not None:
-        raise ValueError(f"{grid.name}: its chunks have several orientation shapes.")
-    chunks = np.zeros(grid.chunk_shape, dtype=bool)
-    chunks[tuple(grid.chunks.T.astype(np.int64))] = True
-    return np.broadcast_to(
-        chunks.reshape(grid.chunk_shape + (1,) * len(grid.orientations)), grid.shape
-    )
+    batch axis: the orientations of each of its chunks, built from the chunks and the orientation
+    shapes of their kinds alone, so that a test compares it with the NaN of ``full_grid``. A
+    chunk whose shape is smaller along an axis, that of a low-pass filter, holds the first
+    positions, or those of ``partial`` after a selection (``FamilyGrid``)."""
+    found = np.zeros(grid.shape, dtype=bool)
+    for chunk, kind in zip(grid.chunks, grid.kinds, strict=True):
+        shape = grid.orientations if grid.shapes is None else grid.shapes[kind]
+        held = [
+            range(n) if n == full or grid.partial is None else grid.partial[axis]
+            for axis, (n, full) in enumerate(zip(shape, grid.orientations, strict=True))
+        ]
+        found[(*chunk, *np.ix_(*held))] = True
+    return found
