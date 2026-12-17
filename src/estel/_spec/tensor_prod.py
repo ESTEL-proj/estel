@@ -27,7 +27,8 @@ standardisation, the reference and the flattening are those of ``common.py``.
   ``spec_second_layer_masked_tensor_prod``). A mask is a boolean array of the spatial shape,
   True where a sample is invalid, as in ``common``; a window is a 0/1 map of weights. The masked
   path holds no NaN: the missing samples are set to 0 (OP-27), and only a mean with an empty
-  window is NaN (M-MEAN, OP-3). ``spec_masks_tensor_prod`` returns every mask and window.
+  window (M-MEAN, OP-3), or a window of one sample (M-COV, "The window"), is NaN.
+  ``spec_masks_tensor_prod`` returns every mask and window.
 - The crop (M-CROP, since LF57): the means of the statistics take the windows of M-CROP, one
   width per block (``spec_crop_width_tensor_prod``, ``spec_crop_window_tensor_prod``), but
   along a block at its low-pass scale (M-BORDER-TENSORPROD, OP-81). ``spec_border_tensor_prod``

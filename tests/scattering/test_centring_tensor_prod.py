@@ -8,8 +8,8 @@
 - **ESTEL against the oracle** (``tensor_prod.spec_apply_tensor_prod``, centred since LF33),
   without a mask: every block open, one periodic and one open, every block periodic. With a mask:
   ``test_masks_oracle_tensor_prod.py``. One block: ``test_operator_tensor_prod.py``.
-- **Windows of one pixel** (M-COV, "The window"): a wavelet scale, a mixed scale and a pair, left
-  out as in the oracle, beside means with no pixel.
+- **Windows of one pixel** (M-COV, "The window"): a wavelet scale, a mixed scale, the low-pass
+  scale and a pair, left out as in the oracle, beside means with no pixel.
 - **A shift** of open data changes ``mean`` only; with a mask: ``test_masks_tensor_prod.py``.
 - **Single precision**: the corrections in float32 against float64, in the full tier.
 """
@@ -188,6 +188,26 @@ def test_the_statistics_equal_the_oracle(
     _assert_equal(stats, expected, FAMILIES)
 
 
+def test_the_mean_of_an_arm_in_s3_runs_over_the_window_of_the_pair() -> None:
+    """One periodic 1D block of 32 samples, J = 3, the samples 7, 8 and 10 missing: at j3 = 2 the
+    map of the arm j2 = 0 keeps 3 samples, 2 of them in the window of W_2 x, so that its mean
+    over its own window, in place of that of the pair (M-WIN), would change S3 by a large part."""
+    mask = _missing((32,), (7,), (8,), (10,))
+    data = _data((1, 1, 32), (1,), (True,), mask)
+    operator = _operator(data, [3], [2], lowpass=None)
+    means = _plan(operator).loop.second((2,)).means
+    assert means is not None
+    assert means.band_window is not None
+    own = means.counts[means.arm_windows[0]]  # the samples of that map in each window
+    kept = [own[means.arm_windows[0]], own[means.band_window]]
+    assert kept == [3, 2], "precondition of the case"
+    expected = spec.spec_apply_tensor_prod(
+        _numpy(data.array), (1,), [True], [3], [2], mask=mask, lowpass=None, norm="none",
+        standardize=False,
+    )  # fmt: skip
+    _assert_equal(operator.apply(data, norm="none"), expected, FAMILIES)
+
+
 # ---------------------------------------------------------------------- windows of one pixel
 
 ONE_PIXEL = [
@@ -221,6 +241,16 @@ ONE_PIXEL = [
         0,
         id="pair",
     ),
+    # No mask: the low-pass filter of both blocks leaves one sample at its level, 8 / 2³.
+    pytest.param(
+        (1, 2, 8, 8),
+        (False, False),
+        [3, 3],
+        (),
+        (("S1", (3, 3)),),
+        146,
+        id="low-pass-scale",
+    ),
 ]
 
 
@@ -238,7 +268,7 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
     pixel, absent from the vector, NaN in the full grid exactly where the oracle has NaN, with
     what ``norm="self"`` divides by them; the other coefficients equal the oracle's, and the
     gradient is finite."""
-    data = _data(shape, (1, 1), pbc, _missing(shape[2:], *missing))
+    data = _data(shape, (1, 1), pbc, _missing(shape[2:], *missing) if missing else None)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", UserWarning)
         operator = STOperatorTensorProd(data, J, [2, 2], standardize=False)

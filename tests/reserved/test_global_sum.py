@@ -2,9 +2,10 @@
 
 In 1.0.0 it is the identity. It sits between the weighted pixel sums of the means and their
 division, and the loop of single-domain data calls it once per level that has means, on the
-stacked sums of that level, plus once for each of the two moments of ``standardize``; the loop
-of tensor products, once for the moments of the field, once per scale of the first layer and
-once per wavelet scale of the second, and once for the centring of the low-pass scale. Both
+stacked sums of that level, plus twice for the data mean, which is removed twice (maths.md M-COV),
+and once for the standard deviation of ``standardize``; the loop of tensor products calls it as
+often before its layers, then once for the moments of the field, once per scale of the first layer
+and once per wavelet scale of the second, and once for the centring of the low-pass scale. Both
 loops read it from ``estel.scattering._loop`` at each call. These tests exercise the trivial
 implementation through a counting wrapper, on both loops, so that the interface cannot rot
 before step 2 makes it an MPI Allreduce.
@@ -62,7 +63,8 @@ def test_global_sum_is_called_once_per_level(
 ) -> None:
     """Once per level, and before the levels once per moment the field needs first: on 1D and
     2D data the data mean is removed first (maths.md M-COV, "The data mean, first"; LF33), one
-    call, and the standardisation removes the mean and divides by the standard deviation, two."""
+    call, and the standardisation removes the mean and divides by the standard deviation, two.
+    One call more: the mean left by the rounding of the first removal is removed in turn."""
     data = Data2D(np.random.default_rng(0).standard_normal((2, 2, 32, 32)), pbc=False)
     operator = _operator(data, 3, standardize=standardize)
     baseline = _vector(data, operator)
@@ -76,7 +78,7 @@ def test_global_sum_is_called_once_per_level(
     np.testing.assert_array_equal(_vector(data, operator), baseline)
     n_scales = operator.J
     assert isinstance(n_scales, int)  # Cartesian data
-    assert len(calls) == n_scales + extra
+    assert len(calls) == n_scales + extra + 1
     assert all(len(shape) == 2 and shape[0] == 2 for shape in calls)  # (Nb, n), stacked
 
 
@@ -89,11 +91,11 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
     field, once per scale of the first layer, once for the centring of the scale with the
     low-pass filter in every block, where the plan does not prove its mean zero (here a block is
     open), and once per wavelet scale of the second layer; before them, ``extra`` calls for the
-    two moments of the standardisation, or one for the data mean removed first without it
-    (maths.md M-COV, "The data mean, first"; LF33)."""
+    two moments of the standardisation, or one for the data mean removed first without it, and
+    one more, since the mean is removed twice (maths.md M-COV, "The data mean, first"; LF33)."""
     field = np.random.default_rng(2).standard_normal((2, 1, 8, 8, 8))
     data = DataTensorProd(field, [Data2D, Data1D], pbc=[True, False])
-    extra = extra if standardize else extra + 1
+    extra = extra + 1 if standardize else extra + 2
     operator = STOperatorTensorProd(data, J=(1, 1), L=(4, 2), standardize=standardize)
     baseline = _vector(data, operator)
     calls: list[tuple[tuple[int, ...], bool]] = []
@@ -135,8 +137,9 @@ def test_global_sum_sits_between_the_sum_and_the_division(
 ) -> None:
     """Doubling every partial sum, as two identical partitions would, doubles every mean. The
     data mean removed first (maths.md M-COV, "The data mean, first") goes through the hook too:
-    it is doubled, 2μ, so that ``var`` reads 2⟨(x - 2μ)²⟩ = 2 (var + μ²); S1 to S4 of these
-    periodic data do not see the constant removed, and are doubled."""
+    it is doubled, 2μ, and so is the mean of x - 2μ removed in turn, -2μ: the field is x again, and
+    ``var`` reads 2⟨x²⟩ = 2 (var + μ²); S1 to S4 of these periodic data do not see a constant,
+    and are doubled."""
     data = Data1D(np.random.default_rng(1).standard_normal((1, 2, 64)) + 0.5, pbc=True)
     operator = _operator(data, 3)
     baseline = operator.apply(data, norm="none")

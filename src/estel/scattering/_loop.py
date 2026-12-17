@@ -39,7 +39,15 @@ from numpy.typing import NDArray
 
 from ..backend._protocol import Backend
 from ..backend._registry import backend_object_of
-from ..data._moments import cov_sum_valid, crop, divide, gram_sum, standardize, sum_valid
+from ..data._moments import (
+    cov_sum_valid,
+    crop,
+    divide,
+    gram_sum,
+    remove_mean,
+    standardize,
+    sum_valid,
+)
 from ..statistics._arrays import constant
 from ..statistics._layout import Pack, pack
 
@@ -63,11 +71,11 @@ def _global_sum(partial_sums: Any) -> Any:
     scale stacked as one real ``(Nb, n)`` array, and once on the sum of the field at the scale
     with the low-pass filter in every block, where the plan centres it, before it does (M-LP,
     OP-42): a real ``(Nb, 1, …, 1, Nc)`` array, in double precision where the backend has it,
-    unstacked, one axis per block. With ``standardize``, both loops call it once more for each of
-    the two moments, on a real ``(Nb, Nc)`` array; without it, the loops of 1D and 2D data and of
-    tensor products call it once more for the data mean they remove first (maths.md M-COV, "The
-    data mean, first"). It must therefore add element by element, whatever the shape, as an
-    Allreduce does.
+    unstacked, one axis per block. Before all this, both loops call it twice for the data mean,
+    which they remove twice (maths.md M-COV, "The data mean, first"; on HEALPix data with
+    ``standardize`` only), and once for the standard deviation with ``standardize``, each
+    time on a real ``(Nb, Nc)`` array. It must therefore add element by element, whatever the
+    shape, as an Allreduce does.
 
     In 1.0.0 the data are never partitioned, and this is the identity. In step 2, each MPI rank
     holds a partition of the data (``DataHealpix(partition=…)``), and this is an MPI Allreduce
@@ -128,18 +136,17 @@ def field_moments(
     through :func:`_global_sum`.
 
     With ``centred`` (maths.md M-COV, "The data mean, first"; reference, §10.7.11, rule 7), the
-    mean μ of each map over its valid pixels is removed first, whatever ``standardized`` says:
-    without the standardisation, ``mean`` is μ and ``var`` the variance of the field; with it,
-    the standardisation has removed μ already, and both are those of 1.0.0."""
+    mean μ of each map over its valid pixels is removed first, whatever ``standardized`` says,
+    and twice (``data._moments.remove_mean``): without the standardisation, ``mean`` is μ and
+    ``var`` the variance of the field; with it, the standardisation has removed μ already, and
+    both are those of 1.0.0."""
     mean_pre_std = std_pre_std = None
     if standardized:
         x, mean_pre_std, std_pre_std = standardize(
             x, weights, denominator, axes, global_sum=_global_sum
         )
     elif centred:
-        sum_x = sum_valid(x, weights, axes)
-        mean = _global_sum(sum_x) / denominator
-        x = x - mean[(Ellipsis, *([None] * len(axes)))]
+        x, _, sum_x = remove_mean(x, weights, denominator, axes, _global_sum)
         return FieldMoments(
             x,
             [
@@ -516,7 +523,7 @@ def second_layer_sums(
     with_s3: bool,
     with_s4: bool,
     means: SecondLayerMeans | None,
-    tables: tuple[Any, Any, Any] | None,
+    tables: Any,
     windows: Any,
 ) -> tuple[list[_Sum], Fix | None]:
     """The sums of the S3 and S4 means of one scale j3, from two Gram products
@@ -527,13 +534,13 @@ def second_layer_sums(
 
     ``v`` holds the second-layer maps, ``(Nb, L3, n_arms, l2 · c, *spatial)``, and ``band`` the
     band map, ``(Nb, L3, Nc, *spatial)``, both already zero outside their own windows.
-    ``orientations`` are those of one map, in C order; ``tables`` the tables of ``means``
-    (``_filters.centring_tables``), and ``windows`` the 0/1 windows of the level, ``(D,
-    *spatial)``, with missing values."""
+    ``orientations`` are those of one map, in C order; ``tables`` the three tables of ``means``
+    (``_filters.centring_tables``), ``None`` without ``means``, and ``windows`` the 0/1 windows of
+    the level, ``(D, *spatial)``, with missing values."""
     n_arms, n_channels = int(v.shape[2]), int(band.shape[2])
     cross, gram = gram_sums(v, band, with_s3, with_s4)
     found = gram_chunk_sums(backend, cross, gram, rows, orientations, n_arms, n_channels)
-    if means is None or tables is None:
+    if means is None:
         return found, None
 
     # The sum of a map over each window k of the level is its sum over the intersection of its

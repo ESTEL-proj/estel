@@ -406,7 +406,8 @@ def _leaf(
         with_s3,
         with_s4,
         info.means,
-        filters.centring.get(j3),
+        # Read by its key: a missing table fails, never leaves S3 and S4 uncentred.
+        None if info.means is None else filters.centring[j3],
         windows,
     )
 

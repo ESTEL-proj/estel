@@ -174,6 +174,34 @@ class Standardized(NamedTuple):
     """The standard deviation divided by, of the shape of ``mean``."""
 
 
+class Centred(NamedTuple):
+    """What :func:`remove_mean` returns."""
+
+    x: Any
+    """The data without their mean."""
+    mean: Any
+    """The mean μ, ``(Nb, Nc)``."""
+    summed: Any
+    """The sum of the data that gave μ, before ``total`` and the division, ``(Nb, Nc)``."""
+
+
+def remove_mean(
+    x: Any, weights: Any, denominator: float, axes: Sequence[int], total: Callable[[Any], Any]
+) -> Centred:
+    """Remove the mean μ = ⟨x⟩ of each map over the window ``weights``, twice (maths.md M-COV, "The
+    data mean, first"). In single precision μ is rounded at the scale of the data, so x - μ keeps
+    a mean r of that rounding, zero in exact arithmetic; r is removed in turn, its own rounding
+    being negligible since it is small. The mean returned is μ, without r. ``x`` is
+    ``(Nb, Nc, *spatial)``; ``total`` is applied to the two sums before their division
+    (:func:`standardize`, ``global_sum``)."""
+    expand = (Ellipsis, *([None] * len(axes)))
+    summed = sum_valid(x, weights, axes)
+    mean = total(summed) / denominator
+    centred = x - mean[expand]
+    residual = total(sum_valid(centred, weights, axes)) / denominator
+    return Centred(x=centred - residual[expand], mean=mean, summed=summed)
+
+
 def standardize(
     x: Any,
     weights: Any,
@@ -186,14 +214,14 @@ def standardize(
 
     ``x`` is ``(Nb, Nc, *spatial)``, real, with the full-resolution weights of the plan
     (``plan.moments``). μ = ⟨x⟩, then sigma² = ⟨(x - μ)²⟩, both over the valid pixels, with
-    population normalisation; the result is (x - μ) / sigma. μ and sigma are ``(Nb, Nc)``.
+    population normalisation; the result is (x - μ) / sigma. μ and sigma are ``(Nb, Nc)``. The mean
+    is removed twice, before sigma is taken (:func:`remove_mean`).
     ``global_sum``, applied to each weighted sum before its division, adds the partial sums of
     the partitions of the data (``estel.scattering._loop._global_sum``); none by default.
     """
     xp = _registry.backend_object_of(x).xp
     total = _identity if global_sum is None else global_sum
     expand = (Ellipsis, *([None] * len(axes)))
-    mean = total(sum_valid(x, weights, axes)) / denominator
-    centered = x - mean[expand]
+    centered, mean, _ = remove_mean(x, weights, denominator, axes, total)
     std = xp.sqrt(total(cov_sum_valid(centered, centered, weights, axes)) / denominator)
     return Standardized(x=centered / std[expand], mean=mean, std=std)

@@ -128,7 +128,7 @@ class SecondLayerScale:
     arm_crops: tuple[NDArray[np.float64] | None, ...]
     """Without missing values, per block, the crop of each arm along that block,
     ``(n_arms, *shape of the block at j3_a)``, read-only; ``None`` for a block where every crop
-    is the whole block (periodic), and for every block with missing values (:attr:`arm_windows`)."""
+    is the whole block (periodic), and for every block with missing values (:attr:`windows`)."""
     band_crops: tuple[NDArray[np.float64] | None, ...]
     """Per block, the crop of the band map W_{j3} x along that block, or ``None``, as
     :attr:`arm_crops`."""
