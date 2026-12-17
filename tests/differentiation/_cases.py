@@ -67,7 +67,8 @@ class Case:
 
 
 SMALLEST = Case("1d-pbc", Data1D, (1, 1, 8), pbc=True, options={"norm": "none"})
-"""The case of the fast tier: one channel, 8 pixels, 24 coefficients."""
+"""The case of the fast tier: one channel, 8 pixels, 46 coefficients, 22 of them at the low-pass
+scale (M-LOWPASS)."""
 
 CASES = (
     SMALLEST,

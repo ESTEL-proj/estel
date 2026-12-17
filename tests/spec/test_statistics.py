@@ -242,6 +242,21 @@ def test_small_case_equals_the_oracle(ndim: int, pbc: bool) -> None:
     _check_case(ndim, 2, L, pbc, masked=True, reductions=[chain], through_apply=False)
 
 
+@pytest.mark.parametrize(("ndim", "pbc"), [(2, False), (1, True)], ids=["2d-open", "1d-periodic"])
+def test_one_scale_equals_the_oracle(ndim: int, pbc: bool) -> None:
+    """J = 1, with a mask and two channels: the band of the low-pass filter, at level 0 as the
+    wavelets, has the arm of scale 0 and that of its own map only (M-LOWPASS); the statistics,
+    both normalisations, and the reductions each alone and in a row."""
+    L = 2  # noqa: N806
+    scale = {"scale_cosine": True, "scale_harmonics": 1, "dj": 1}
+    chains: list[dict[str, Any]] = [
+        {"iso": True},
+        {"angular_fourier": True, "angular_harmonics": 1},
+        {"iso": True, "angular_fourier": True, **scale},
+    ]
+    _check_case(ndim, 1, L, pbc, masked=True, reductions=chains, nb=1, through_apply=False)
+
+
 def test_odd_number_of_orientations_equals_the_oracle() -> None:
     """2D with L = 3, an odd number of orientations, where the tables of the reductions over
     orientations differ from those of the default L = 4 (decision 2 of the maintainer on #340):

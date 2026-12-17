@@ -91,7 +91,9 @@ class STStatistics:
 
     The named axes, after the batch axis, are ``(c,)`` for mean and var, ``(c1, c2, j, l)`` for
     S1 and S2, ``(c1, c2, j2, j3, l2, l3)`` for S3, ``(c1, c2, j1, j2, j3, l1, l2, l3)`` for
-    S4 and ``(c1, c2, bin)`` for PS. ``iso`` turns the orientations of S3 into ``dl`` and those
+    S4 and ``(c1, c2, bin)`` for PS. On 1D and 2D data, the last index of a scale axis is the scale
+    J of the low-pass filter, whose one orientation is at index 0 (maths.md M-LOWPASS); the full
+    grids hold NaN at the others. ``iso`` turns the orientations of S3 into ``dl`` and those
     of S4 into ``dl2, dl3``; ``angular_fourier`` prefixes the orientation axes it transforms with
     ``h``; ``scale_cosine`` turns the scales of S3 into ``(k, a)`` and those of S4 into
     ``(k, a, b)``.

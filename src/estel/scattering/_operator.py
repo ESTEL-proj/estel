@@ -64,10 +64,11 @@ class STOperator:
         geometry, spatial shape, ``pbc``, mask and number of channels fix the operator, and on
         HEALPix its ``depth`` and ``cell_ids``; its values are not read.
     J : int or None
-        The number of scales; by default ⌊log₂ min N⌋ - 2 (M-DEF, M-DEF-1D). The spatial sizes
-        must be divisible by 2^(J-1) (OP-8), and at least 2^J with ``pbc=True`` (M-DATA-2D,
-        "Size"). On HEALPix, max(1, depth - 1), with
-        1 ≤ J ≤ depth + 1 (M-DEF-HEALPIX).
+        The number of scales of the wavelets, 0 to J - 1; by default ⌊log₂ min N⌋ - 2 (M-DEF,
+        M-DEF-1D). On 1D and 2D data, S1 to S4 have one more, the scale J of the low-pass filter,
+        with one orientation (M-LOWPASS). The spatial sizes must be divisible by 2^(J-1) (OP-8),
+        and exceed 2^J with ``pbc=True``: at least 3 · 2^(J-1) (M-DATA-2D, "Size"). On HEALPix,
+        max(1, depth - 1), with 1 ≤ J ≤ depth + 1 (M-DEF-HEALPIX).
     L : int or None
         The number of orientations; by default 4 in 2D and 1 in 1D. In 1D, L is 1 or 2 (the
         second filter is the conjugate of the first, M-WAV-1D). On HEALPix, the number of gauges,
