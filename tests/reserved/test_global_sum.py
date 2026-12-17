@@ -80,6 +80,7 @@ def test_global_sum_is_called_once_per_level(
     assert all(len(shape) == 2 and shape[0] == 2 for shape in calls)  # (Nb, n), stacked
 
 
+@pytest.mark.dtype
 @pytest.mark.parametrize(("standardize", "extra"), [(False, 0), (True, 2)])
 def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
     replace_global_sum: Callable[[Any], None], standardize: bool, extra: int
