@@ -564,7 +564,7 @@ class TestWindows:
         ],
         ids=["X", "phi-psi", "psi-phi", "arm", "phi-twice-in-2d", "phi-twice", "periodic-1d"],
     )
-    def test_each_block_of_a_tensor_product_has_its_own_widths(
+    def test_each_block_has_its_own_widths_tensor_prod(
         self, pbc: tuple[bool, bool], j2: Any, j3: Any, expected: tuple[tuple[int, int], ...]
     ) -> None:
         """Blocks 32 x 32 and 32, J = (2, 2): 16 samples per axis at a block's low-pass scale, 32
