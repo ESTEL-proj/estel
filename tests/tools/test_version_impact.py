@@ -4,14 +4,16 @@ reference counters and the references do not move together (reference, §7.2).""
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+import version_impact
 from version_impact import next_version
 
-from .conftest import git, run_tool, write
+from .conftest import Templates, feature_branch, git, run_main, run_tool, write
 
 API = {"estel.f": {"kind": "function", "signature": "(x)"}}
 COUNTERS_FILE = "src/estel/_reference.py"
@@ -25,27 +27,25 @@ def manifest(public: dict[str, dict[str, str]]) -> str:
     return json.dumps({"schema": 1, "public": public})
 
 
+BASE = {
+    "pyproject.toml": '[project]\nname = "estel"\nversion = "1.2.0"\n',
+    "api/manifest.json": manifest(API),
+    "tests/reference/s2.npz": "v1",
+    COUNTERS_FILE: counters(),
+    "changes/.gitkeep": "",
+    "README.md": "x",
+}
+
+
+def build(root: Path) -> None:
+    feature_branch(root, BASE)
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """A repository with a ``main`` branch and a checked-out feature branch."""
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.email", "ci@example.invalid")
-    git(tmp_path, "config", "user.name", "CI")
-    write(
-        tmp_path,
-        {
-            "pyproject.toml": '[project]\nname = "estel"\nversion = "1.2.0"\n',
-            "api/manifest.json": manifest(API),
-            "tests/reference/s2.npz": "v1",
-            COUNTERS_FILE: counters(),
-            "changes/.gitkeep": "",
-            "README.md": "x",
-        },
-    )
-    git(tmp_path, "add", "-A")
-    git(tmp_path, "commit", "-q", "-m", "base")
-    git(tmp_path, "checkout", "-q", "-b", "feature")
-    return tmp_path
+def repo(tmp_path: Path, templates: Templates) -> Path:
+    """A repository with a ``main`` branch and a checked-out feature branch, a copy of
+    one built once."""
+    return templates.copy("version_impact", build, tmp_path)
 
 
 def commit(root: Path, files: dict[str, str]) -> None:
@@ -55,7 +55,7 @@ def commit(root: Path, files: dict[str, str]) -> None:
 
 
 def impact(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return run_tool("version_impact.py", "--base", "main", "--root", str(root), *args)
+    return run_main(version_impact.main, "--base", "main", "--root", str(root), *args)
 
 
 def test_docs_change_with_patch_fragment_passes(repo: Path) -> None:
@@ -122,8 +122,10 @@ def test_github_exemption_needs_every_file_under_github(repo: Path, files: dict[
 
 
 def test_empty_diff_still_needs_a_fragment(repo: Path) -> None:
+    """The tool run as CI runs it, as a script, on a failing case: its exit status reaches
+    the process. The other tests call its ``main``."""
     git(repo, "commit", "-q", "--allow-empty", "-m", "empty")
-    result = impact(repo, "--pr", "7")
+    result = run_tool("version_impact.py", "--base", "main", "--root", str(repo), "--pr", "7")
     assert result.returncode == 1
     assert "No news fragment" in result.stderr
 
@@ -331,10 +333,7 @@ def test_code_beside_the_references_is_not_a_reference(repo: Path) -> None:
 
 
 def test_counters_absent_on_base_count_as_zero(tmp_path: Path) -> None:
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.email", "ci@example.invalid")
-    git(tmp_path, "config", "user.name", "CI")
-    write(
+    feature_branch(
         tmp_path,
         {
             "pyproject.toml": '[project]\nname = "estel"\nversion = "1.0.0"\n',
@@ -342,9 +341,6 @@ def test_counters_absent_on_base_count_as_zero(tmp_path: Path) -> None:
             "changes/.gitkeep": "",
         },
     )
-    git(tmp_path, "add", "-A")
-    git(tmp_path, "commit", "-q", "-m", "base")
-    git(tmp_path, "checkout", "-q", "-b", "feature")
     commit(tmp_path, {COUNTERS_FILE: counters(0, 0), "changes/7.patch.md": "Add counters."})
     result = impact(tmp_path, "--pr", "7")
     assert result.returncode == 0, result.stderr
@@ -366,12 +362,25 @@ FENCED = (
 FRAGMENTS = ("changes/5.patch.md",)
 
 
-def on_main(repo: Path, files: dict[str, str], fragments: tuple[str, ...] = FRAGMENTS) -> None:
-    """Merge ``files`` and the ``fragments`` into ``main``, then branch ``release`` off it."""
-    commit(repo, {**files, **{path: "An earlier change." for path in fragments}})
-    git(repo, "checkout", "-q", "main")
-    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "feature")
-    git(repo, "checkout", "-q", "-b", "release")
+def on_main(
+    templates: Templates,
+    repo: Path,
+    files: dict[str, str],
+    fragments: tuple[str, ...] = FRAGMENTS,
+) -> None:
+    """Merge ``files`` and the ``fragments`` into ``main``, then branch ``release`` off it.
+    ``repo`` becomes a copy of that repository, built once for each ``files`` and
+    ``fragments``."""
+
+    def merged(root: Path) -> None:
+        templates.copy("version_impact", build, root)
+        commit(root, {**files, **{path: "An earlier change." for path in fragments}})
+        git(root, "checkout", "-q", "main")
+        git(root, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+        git(root, "checkout", "-q", "-b", "release")
+
+    shutil.rmtree(repo)
+    templates.copy(f"version_impact on main {sorted(files.items())} {fragments}", merged, repo)
 
 
 def release(
@@ -404,10 +413,12 @@ def release(
         pytest.param(PLAIN, "1.3.0rc1", id="release-candidate"),
     ],
 )
-def test_release_pr_needs_no_fragment(repo: Path, header: str, version: str) -> None:
+def test_release_pr_needs_no_fragment(
+    templates: Templates, repo: Path, header: str, version: str
+) -> None:
     """A release PR changes ``project.version`` and adds that version's entry to
     ``CHANGELOG.md``, which replaces the fragments it removes."""
-    on_main(repo, {"CHANGELOG.md": header})
+    on_main(templates, repo, {"CHANGELOG.md": header})
     release(repo, version, header)
     result = impact(repo, "--pr", "9")
     assert result.returncode == 0, result.stderr
@@ -443,8 +454,8 @@ def test_only_a_release_pr_is_spared_the_fragment(
     assert ("If this is the release PR of" in result.stderr) is hint
 
 
-def test_an_entry_already_on_main_is_no_release(repo: Path) -> None:
-    on_main(repo, {"CHANGELOG.md": PLAIN + release_entry("1.3.0")})
+def test_an_entry_already_on_main_is_no_release(templates: Templates, repo: Path) -> None:
+    on_main(templates, repo, {"CHANGELOG.md": PLAIN + release_entry("1.3.0")})
     commit(repo, {"pyproject.toml": '[project]\nname = "estel"\nversion = "1.3.0"\n'})
     result = impact(repo, "--pr", "9")
     assert result.returncode == 1
@@ -465,11 +476,11 @@ def test_an_entry_already_on_main_is_no_release(repo: Path) -> None:
     ],
 )
 def test_release_pr_leaves_no_fragment(
-    repo: Path, extra: dict[str, str], keep: bool, left: str
+    templates: Templates, repo: Path, extra: dict[str, str], keep: bool, left: str
 ) -> None:
     """A fragment in ``changes/`` after the release PR would come back in the next release's
     notes: the PR removes it, whatever its name, and is told only that."""
-    on_main(repo, {"CHANGELOG.md": PLAIN})
+    on_main(templates, repo, {"CHANGELOG.md": PLAIN})
     release(repo, "1.3.0", PLAIN, extra, keep=keep)
     result = impact(repo, "--pr", "9")
     assert result.returncode == 1
@@ -497,11 +508,11 @@ def test_release_pr_leaves_no_fragment(
     ],
 )
 def test_release_pr_changes_no_other_file(
-    repo: Path, extra: dict[str, str], others: str | None, fragment: bool
+    templates: Templates, repo: Path, extra: dict[str, str], others: str | None, fragment: bool
 ) -> None:
     """A release PR changes no file but ``pyproject.toml``, ``uv.lock``, ``CHANGELOG.md`` and the
     fragments it removes; every error of a release PR shows at once, with what to do."""
-    on_main(repo, {"CHANGELOG.md": PLAIN})
+    on_main(templates, repo, {"CHANGELOG.md": PLAIN})
     release(repo, "1.3.0", PLAIN, extra)
     result = impact(repo, "--pr", "9")
     assert result.returncode == (0 if others is None else 1), result.stderr
@@ -510,8 +521,8 @@ def test_release_pr_changes_no_other_file(
     assert ("A release PR removes every news fragment" in result.stderr) is fragment
 
 
-def test_release_pr_carries_no_bench_label(repo: Path) -> None:
-    on_main(repo, {"CHANGELOG.md": PLAIN})
+def test_release_pr_carries_no_bench_label(templates: Templates, repo: Path) -> None:
+    on_main(templates, repo, {"CHANGELOG.md": PLAIN})
     release(repo, "1.3.0", PLAIN)
     result = impact(repo, "--pr", "9", "--labels", "bench")
     assert result.returncode == 1
@@ -545,11 +556,16 @@ def test_release_pr_carries_no_bench_label(repo: Path) -> None:
     ],
 )
 def test_release_version_is_at_least_what_its_fragments_require(
-    repo: Path, base: str, fragments: tuple[str, ...], version: str, message: str | None
+    templates: Templates,
+    repo: Path,
+    base: str,
+    fragments: tuple[str, ...],
+    version: str,
+    message: str | None,
 ) -> None:
     """From 1.0.0, a release PR removing a minor fragment releases at least 1.1.0."""
     pyproject = {"pyproject.toml": f'[project]\nname = "estel"\nversion = "{base}"\n'}
-    on_main(repo, {"CHANGELOG.md": PLAIN, **pyproject}, fragments)
+    on_main(templates, repo, {"CHANGELOG.md": PLAIN, **pyproject}, fragments)
     release(repo, version, PLAIN, fragments=fragments)
     result = impact(repo, "--pr", "9")
     assert result.returncode == (0 if message is None else 1), result.stderr
