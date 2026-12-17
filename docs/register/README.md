@@ -118,7 +118,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF6](LF6.md) | Low-pass filters in every geometry and S3/S4 | 2a.1 | ready | LF33 | — |
 | [LF33](LF33.md) | Centred covariances | 2a.1 | ready | LF57 | — |
 | [LF57](LF57.md) | A less conservative border crop | 2a.1 | ready | — | #158 |
-| [LF60](LF60.md) | Zero border at a block's low-pass scale | 2a.1 | study | LF6, LF33 | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a.3 | study | — | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | study | — | — |
@@ -129,6 +128,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a.X | ready | — | — |
 | [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | ready | — | — |
 | [LF55](LF55.md) | 1D data given as a 2D array | 2a.X | ready | — | — |
+| [LF60](LF60.md) | Crop of the low-pass terms, non-periodic data | 2a.X | study | LF6, LF33 | — |
 | [LF61](LF61.md) | Spectra on odd sizes | 2a.X | ready | — | — |
 | [W3](W3.md) | Cross-backend checks | 2a.X | study | LF1 | — |
 
