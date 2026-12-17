@@ -289,6 +289,7 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
     data = _with_missing(geometry, shape, missing)
     operator = _operator(data, J, 2)
     assert _plan(operator).one_pixel == one_pixel
+    assert _plan(operator).empty_scales == ()  # a scale over one pixel is not an empty one
     stats = operator.apply(data, norm=norm)
     backend = _registry.current_backend()
     with warnings.catch_warnings():

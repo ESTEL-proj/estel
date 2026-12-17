@@ -26,7 +26,8 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   comes from it: this module holds no geometry formula.
 * **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-CROP): 1 on
   the pixels that enter the mean, 0 elsewhere, and their sum; and the means that have no
-  valid pixel, whose coefficients are NaN (OP-3).
+  valid pixel, or a single one on 1D and 2D data, whose coefficients are NaN (OP-3; M-COV, "The
+  window").
 
 * **The windows of the second layer** (``second_layer``, one :class:`SecondLayerWindowsSingleDomain`
   per scale j3 of the second convolution; maths_step2.md M-GRAM): the scales j2 whose second-layer
