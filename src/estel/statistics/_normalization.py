@@ -9,7 +9,7 @@ first averaged over the batch.
 
 The reference (:class:`_NormReference`, internal) holds STL's ``var_ref`` and the normalisation
 scales sigma_c(j, l) = √S2[c, c, j, l], where they exist: the channels with auto statistics, at
-the scales with valid pixels. It stores the scales compactly, and builds STL's
+the scales whose S2 is computed. It stores them compactly, and builds STL's
 ``S2_ref_sqrt_chan_diag`` on demand (:attr:`_NormReference.s2_sqrt`). The divisors of M-NORM are
 products of sigma; where a sigma does not exist the coefficient is NaN in STL (OP-30, OP-3), and
 is not stored. On the compact buffer, for a fixed reference, the normalisation is a static linear

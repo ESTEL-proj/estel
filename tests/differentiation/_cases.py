@@ -71,7 +71,7 @@ SMALLEST = Case("1d-pbc", Data1D, (1, 1, 8), pbc=True, options={"norm": "none"})
 CASES = (
     SMALLEST,
     # The window of the coarse scale has one pixel: its S1 and S2 are left out (maths.md M-COV,
-    # "The window"), and its normalisation, 0/0, with them.
+    # "The window"), and nothing is divided by that S2, which would be 0.
     Case(
         "1d-open-mask-cross-self",
         Data1D,

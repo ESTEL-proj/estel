@@ -210,7 +210,7 @@ class SecondLayerWindowsSingleDomain:
     """
 
     arms: tuple[int, ...]
-    """The scales j2 ≤ j3 whose maps ψ_{j3} ⋆ U_{j2} enter a mean with a valid pixel, in
+    """The scales j2 ≤ j3 whose maps ψ_{j3} ⋆ U_{j2} enter a mean that is computed, in
     increasing order: the rows of the Gram matrix, with the channels and the orientations."""
     windows: tuple[NDArray[np.float64], ...]
     """The distinct windows of these maps, each 1 on the pixels of the window and 0 elsewhere,

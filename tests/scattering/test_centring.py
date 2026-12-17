@@ -131,9 +131,18 @@ def test_masked_data_take_their_means_with_the_windows_of_the_level() -> None:
 
 
 def test_healpix_data_keep_the_moments_of_1_0_0() -> None:
-    """HEALPix data are not centred in this pull request (LF33's pull request for them)."""
+    """HEALPix data are not centred, and keep their means over one pixel, until LF33's pull
+    request for them: four pixels of a partial sky leave one at the coarse scale."""
     data = DataHealpix(np.zeros((1, 1, 192)))
     assert _plan(_operator(data, 2, 1)).centring is None
+    field = np.random.default_rng(0).standard_normal((1, 1, 4))
+    small = DataHealpix(field, depth=1, cell_ids=np.arange(4))
+    operator = _operator(small, 2, 1)
+    plan = _plan(operator)
+    assert plan.first_layer[1].denominator == 1
+    assert plan.one_pixel == ()
+    s1 = _numpy(operator.apply(small, norm="none").full_grid("S1"))
+    assert np.isfinite(s1[0, 0, 0, 1]).all()
 
 
 # ---------------------------------------------------------------------- ESTEL against the oracle
@@ -280,7 +289,7 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
     data = _with_missing(geometry, shape, missing)
     operator = _operator(data, J, 2)
     assert _plan(operator).one_pixel == one_pixel
-    stats = operator.apply(data, norm=norm)  # type: ignore[arg-type]
+    stats = operator.apply(data, norm=norm)
     backend = _registry.current_backend()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
@@ -304,7 +313,7 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
     other = _operator(data, J, 2)
 
     def loss(array: Any) -> Any:
-        vector = other.apply(data.with_array(array), norm=norm).to_vector()  # type: ignore[arg-type]
+        vector = other.apply(data.with_array(array), norm=norm).to_vector()
         return backend.xp.sum(vector**2)
 
     _, gradient = backend.value_and_grad(loss)(data.array)
@@ -386,8 +395,6 @@ def test_the_window_sums_are_accumulated_in_double_precision(
     stability"; ``data._moments.gram_sum``): of 10⁸, 1 and -10⁸, one pixel per block, the sum is
     1, where single precision gives 0."""
     backend = _registry.current_backend()
-    if backend.xp.result_type(backend.xp.float64) != backend.xp.float64:
-        pytest.skip("JAX in its 32-bit mode has no double precision")
     monkeypatch.setattr(_moments, "GRAM_BLOCK", 1)
     row = np.array([1e8, 1.0, -1e8])
     maps = backend.asarray((row - 1j * row)[None], "complex64")  # one map of 3 pixels

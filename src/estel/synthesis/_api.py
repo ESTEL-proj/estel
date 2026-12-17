@@ -382,11 +382,11 @@ def synthesize_from_stats(
     without it from statistics that hold it, pass
     ``stats.select(["mean", "var", "S1", "S2", "S3", "S4"])``. The synthesised
     fields are periodic and without missing values; statistics whose mask left a mean without
-    valid pixels (OP-3) are refused (LF47); the statistics of a partial HEALPix sky are refused
-    (LF47). The running fields have the geometry and the static metadata of ``stats`` (their
-    depth, on HEALPix data), and every option of the running operator, J, L, the channel pairs
-    and, with the spectrum, its number of bins and J_min, comes from ``stats`` (OP-76); the
-    estimator of the spectrum is ``fft``.
+    valid pixels (OP-3), or with a single one on 2D data (M-COV), are refused (LF47); the
+    statistics of a partial HEALPix sky are refused (LF47). The running fields have the geometry
+    and the static metadata of ``stats`` (their depth, on HEALPix data), and every option of the
+    running operator, J, L, the channel pairs and, with the spectrum, its number of bins and
+    J_min, comes from ``stats`` (OP-76); the estimator of the spectrum is ``fft``.
     ``stats`` are not modified (OP-70).
 
     If ``stats`` were computed with ``standardize=True``, the fields are de-standardised with the
@@ -730,12 +730,12 @@ def _check_no_empty_means_single_domain(plan: STPlanSingleDomain) -> None:
     coefficients than the running operator, periodic and without mask, computes (M-MEAN, OP-3;
     M-COV, "The window"): refused, from the static plan, before the running operator is built;
     syntheses from them are LF47."""
-    empty = (
+    left_out = (
         *(("S1", j) for j in plan.empty_scales),
         *(("S3", *pair) for pair in plan.empty_s3_pairs),
         *(("S4", *triple) for triple in plan.empty_s4_triples),
+        *plan.one_pixel,
     )
-    left_out = [*empty, *plan.one_pixel]
     if not left_out:
         return
     left, rule = "no valid pixel", "M-MEAN, OP-3"

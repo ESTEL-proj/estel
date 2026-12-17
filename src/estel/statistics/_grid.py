@@ -4,7 +4,8 @@ tasks T2.5, T2.15).
 
 The statistics are stored in the compact layout (``_layout.py``); their full-grid views are
 STL's full-grid tensors, NaN where no coefficient exists: the structural NaN (j1 ≤ j2 ≤ j3,
-the channel pairs not computed, M-CHAN), the means with no valid pixel (OP-3), the cross
+the channel pairs not computed, M-CHAN), the means with no valid pixel (OP-3), or with one on
+1D and 2D data (M-COV, "The window"), the cross
 statistics of a channel without auto statistics after normalisation (OP-30: ``apply`` refuses
 to normalise them, so only statistics normalised by an earlier version and read from a file
 hold them), and the harmonics of ``scale_cosine`` built from missing scales (M-RED-SCALE).
@@ -406,7 +407,7 @@ def spectrum_grid(n_bins: int, pairs: NDArray[np.bool_]) -> FamilyGrid:
 
 def auto_scales_single_domain(plan: STPlanSingleDomain) -> NDArray[np.bool_]:
     """``(Nc, J)``: where the auto S2 exists, so where the normalisation scale sigma_c(j, l) of
-    M-NORM is defined: the channels with auto statistics, at the scales with valid pixels."""
+    M-NORM is defined: the channels with auto statistics, at the scales whose S2 is computed."""
     present = np.array(
         [
             [c in plan.pairs.auto and j in plan.first_layer for j in range(plan.J)]
