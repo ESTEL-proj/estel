@@ -68,9 +68,10 @@ class Case:
 
 SMALLEST = Case("1d-pbc", Data1D, (1, 1, 10), pbc=True, options={"norm": "none"})
 """The case of the fast tier: one channel, 10 pixels, 46 real numbers, 22 of them at the low-pass
-scale (M-LOWPASS). The smallest size where none of them is 0 whatever the data but the imaginary
-parts that are 0 at every size: at 8 pixels level J−1 has 4 samples, Φ leaves X a single
-frequency, Φ U_J is constant, and 4 more reals are 0 ("Terms that are 0 whatever the data")."""
+scale (M-LOWPASS). The smallest size that keeps every low-pass term, none of them 0 whatever the
+data but the imaginary parts that are 0 at every size: at 8 pixels level J-1 has 4 samples, Φ
+leaves X a single frequency, Φ U_J is constant, and the plan leaves out the 4 pairs that share it
+("Terms that are 0 whatever the data")."""
 
 CASES = (
     SMALLEST,

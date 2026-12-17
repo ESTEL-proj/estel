@@ -246,8 +246,8 @@ ONE_PIXEL = [
         (),
         id="2d-pair",
     ),
-    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[0; J] alone, whose σ(0) is left out,
-    # so S3 is empty once normalised.
+    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[0; J] alone, whose sigma(0) is left
+    # out, so S3 is empty once normalised.
     pytest.param(
         Data1D,
         (1, 1, 8),

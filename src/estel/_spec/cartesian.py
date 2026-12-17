@@ -1122,6 +1122,81 @@ def spec_windows_lowpass_cartesian(
     }
 
 
+ZERO_TERMS_SEED = 1217
+"""The seed of the oracle's own random fields in ``spec_zero_lowpass_pairs_cartesian``."""
+
+ZERO_TERMS_THRESHOLD = 1e-10
+"""A covariance is 0 whatever the data when it is below this share of its operands, on every
+random field (M-LOWPASS, "Terms that are 0 whatever the data")."""
+
+ZERO_TERMS_DRAWS = 64
+"""The number of random fields of ``spec_zero_lowpass_pairs_cartesian``. A covariance can vanish
+for a share of the inputs without vanishing for all: on a window of 3 samples, an arm that is a
+ramp has no covariance with a Φ U_J that is symmetric there, which 3 fields in 4 gave in one
+periodic 1D case of 16 samples, J = 3. Two fields left that pair out; 64 make it unlikely."""
+
+
+def spec_zero_lowpass_pairs_cartesian(
+    spatial_shape: tuple[int, ...],
+    ndim: int,
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    pbc: bool,
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> set[tuple[Any, ...]]:
+    """The pairs that hold the arm Φ U_J, ``("S3", J, J)`` and ``("S4", j1, J, J)``, whose
+    covariance is 0 whatever the data, 1D or 2D. Implements M-LOWPASS ("Terms that are 0 whatever
+    the data").
+
+    :data:`ZERO_TERMS_DRAWS` random fields, from :data:`ZERO_TERMS_SEED`, give the maps and
+    windows of the low-pass band (``spec_maps_lowpass_cartesian``,
+    ``spec_windows_lowpass_cartesian``) and Φ U_J, as ``spec_statistics_lowpass_cartesian``
+    builds them. A pair is 0 whatever the data where its covariance over its window, divided by
+    the square root of the product of the mean squares of its operands there, is below
+    :data:`ZERO_TERMS_THRESHOLD` for every field and every orientation. A window of fewer than
+    two samples is left to M-COV ("The window").
+    """
+    rng = np.random.default_rng(ZERO_TERMS_SEED)
+    x = rng.standard_normal((ZERO_TERMS_DRAWS, 1, *spatial_shape))
+    field, _ = spec_centre_data(x, ndim, invalid, False)
+    maps = spec_maps_lowpass_cartesian(field, ndim, J, L, pbc, invalid, K)
+    windows = spec_windows_lowpass_cartesian(spatial_shape, J, L, pbc, maps, K)
+    lowpass = np.nan_to_num(maps["X"][:, 0])
+    if not windows["proved"]:
+        centre = spec_window_mean(lowpass, windows["S1"])
+        lowpass = lowpass - centre.reshape(*centre.shape, *(1,) * ndim)
+    arm = spec_smooth_masked_cartesian(np.abs(lowpass), maps["mask_X"], ndim, pbc)[0]
+    arm = np.nan_to_num(arm)
+
+    def relative(a: Array, b: Array, window: NDArray[np.bool_]) -> float:
+        """The largest |Cov(a, b)| / √(⟨a²⟩⟨b²⟩) over ``window``, ``a`` ``(Nb, n, *spatial)``
+        and ``b`` ``(Nb, *spatial)``."""
+        first, second = a[..., window], b[..., window][:, None]
+        covariance = (first * second).mean(-1) - first.mean(-1) * second.mean(-1)
+        scale = np.sqrt((first**2).mean(-1) * (second**2).mean(-1))
+        # An operand 0 over the window: the covariance is 0 as well.
+        safe = np.where(scale > 0, scale, 1.0)
+        return float(np.max(np.where(scale > 0, np.abs(covariance) / safe, 0.0)))
+
+    pairs = {
+        ("S3", J, J): (arm[:, None], lowpass, windows["S3"][J]),
+        **{
+            ("S4", j1, J, J): (
+                arm[:, None] if j1 == J else np.nan_to_num(maps["arms"][j1][:, 0]),
+                arm,
+                windows["S4"][j1, J],
+            )
+            for j1 in range(J + 1)
+        },
+    }
+    return {
+        key
+        for key, (a, b, window) in pairs.items()
+        if window.sum() >= 2 and relative(a, b, window) < ZERO_TERMS_THRESHOLD
+    }
+
+
 def spec_statistics_lowpass_cartesian(
     x: Array,
     ndim: int,
@@ -1153,6 +1228,9 @@ def spec_statistics_lowpass_cartesian(
         X zero (S2 and S3 on a periodic domain without mask), corrected otherwise. An empty
         window gives NaN (OP-3); a window of one pixel gives NaN too, for S1 as for S2, S3 and
         S4 (M-COV, "The window"; ``common.spec_first_moment_window``).
+      - The pairs whose covariance is 0 whatever the data give NaN too
+        (``spec_zero_lowpass_pairs_cartesian``; M-LOWPASS, "Terms that are 0 whatever the
+        data").
 
     The pairs of channels as in ``spec_statistics_centred_cartesian``; no normalisation, no
     reduction.
@@ -1215,6 +1293,13 @@ def spec_statistics_lowpass_cartesian(
                                     windows["S4"][j1, j2],
                                     True,
                                 )
+    # The pairs 0 whatever the data are left out, NaN (M-LOWPASS).
+    zero = spec_zero_lowpass_pairs_cartesian(x.shape[2:], ndim, J, L, pbc, invalid, K)
+    for key in zero:
+        if key[0] == "S3":
+            s3[:, :, :, J, J] = np.nan
+        else:
+            s4[:, :, :, key[1], J, J] = np.nan
     return {**wavelet, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 

@@ -165,6 +165,11 @@ def pytest_configure(config: pytest.Config) -> None:
         )
     if _tier(config) == "fast":
         _tools_changed()  # once, here: xdist workers inherit the answer
+    # Two independent computations of ESTEL that disagree fail the test that meets them: the
+    # low-pass terms that are 0 whatever the data (maths.md M-LOWPASS; decided 17 December 2026).
+    config.addinivalue_line(
+        "filterwarnings", "error::estel.scattering._zero_terms.InternalInconsistencyWarning"
+    )
     _one_thread_per_worker(name)
     if name == "jax":
         # JAX keeps float64 only in its process-wide 64-bit mode, which the backend never

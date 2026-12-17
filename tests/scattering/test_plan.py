@@ -218,9 +218,13 @@ def test_a_crop_too_large_leaves_the_mean_empty_with_one_warning(ndim: int) -> N
     assert plan.first_layer[4].denominator == 3**ndim
     assert all(w.level < 3 for key, w in plan.s3.items() if key[1] < 4)
     assert all(w.level < 3 for key, w in plan.s4.items() if key[2] < 4)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        build_plan_single_domain(_data(ndim, 32, pbc=True), 4, 1)  # periodic: no crop, no warning
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        build_plan_single_domain(_data(ndim, 32, pbc=True), 4, 1)  # periodic: no crop
+    # No crop, so no mean is empty; in 1D, level 3 is a periodic axis of 4 samples, where the
+    # terms of Φ U_J are 0 whatever the data (M-LOWPASS), with their own warning.
+    zero = ["6 covariance(s) at the low-pass scale are 0 whatever the data"]
+    assert [str(w.message).split(":")[0] for w in caught] == ([] if ndim == 2 else zero)
 
 
 # ---------------------------------------------------------------------- masks

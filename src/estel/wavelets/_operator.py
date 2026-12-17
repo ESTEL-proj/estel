@@ -74,7 +74,13 @@ from ..backend import _registry
 from ..backend._protocol import DType
 from ..data._base import Data, DownsampleWeights, _StaticMask
 from ..data._healpix import DataHealpix
-from ..data._masks import BoolMap, MaskMaps, RealMap, build_mask_maps_cartesian
+from ..data._masks import (
+    BoolMap,
+    MaskMaps,
+    RealMap,
+    build_mask_maps_cartesian,
+    downsample_step_cartesian,
+)
 from ..data._static import read_only
 from ..data._tensor_prod import DataTensorProd
 from ._banks_cartesian import (
@@ -573,6 +579,26 @@ class WaveletPlanSingleDomain(WaveletPlan):
             for history, reweight in masks.lowpass_reweight.items()
         }
 
+    def lowpass_static(self, maps: RealMap, history: History) -> RealMap:
+        """Φ in NumPy float64, on ``maps`` ``(n, *level_shape)`` at :attr:`lowpass_level`, as the
+        loop applies it to a map of ``history`` (maths.md M-LOWPASS, "Realisation", "With a
+        mask"), for the checks of the plan when the operator is built. Geometries without the
+        low-pass scale raise."""
+        raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            f"lowpass_static: the statistics of {self.geometry.__name__} data have no low-pass "
+            "filter yet (maths.md M-LOWPASS; LF6)."
+        )
+
+    def lowpass_reads(self, window: BoolMap) -> BoolMap:
+        """The samples at :attr:`lowpass_level` that Φ reads to give its outputs on ``window``.
+        Geometries without the low-pass scale raise, as :meth:`lowpass_static`."""
+        raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            f"lowpass_reads: the statistics of {self.geometry.__name__} data have no low-pass "
+            "filter yet (maths.md M-LOWPASS; LF6)."
+        )
+
 
 @dataclass(frozen=True, eq=False)
 class WaveletPlanCartesian(WaveletPlanSingleDomain):
@@ -591,6 +617,30 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
     ) -> WaveletFiltersCartesian:
         """:func:`build_wavelet_filters_cartesian`; 1D and 2D plans have no ``tables``."""
         return build_wavelet_filters_cartesian(self, backend_name, dtype, device)
+
+    def lowpass_static(self, maps: RealMap, history: History) -> RealMap:
+        """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_static`: the invalid inputs of a
+        map of ``history`` set to 0, the smoothing step without its stride
+        (``downsample_step_cartesian``), the reweighting."""
+        valid, reweight = self.lowpass_maps().get(history, (None, None))
+        axes = tuple(range(maps.ndim - self.ndim, maps.ndim))
+        inputs = maps if valid is None else np.where(valid, maps, 0.0)
+        s = smoothing_kernel_cartesian(self.ndim)
+        out = downsample_step_cartesian(inputs, s, self.pbc, axes, decimate=False)
+        return np.asarray(out if reweight is None else out * reweight, dtype=np.float64)
+
+    def lowpass_reads(self, window: BoolMap) -> BoolMap:
+        """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_reads`: each output reads the
+        samples under the nonzero taps of the smoothing kernel, after a padding of ``(K-1)//2``
+        before the first, circular if periodic, the nearest edge otherwise (M-DOWN)."""
+        s = smoothing_kernel_cartesian(self.ndim)
+        shape = np.array(window.shape)
+        outputs = np.argwhere(window)  # (m, ndim)
+        taps = np.argwhere(s != 0) - (np.array(s.shape) - 1) // 2  # (k, ndim)
+        read = outputs[:, None, :] + taps[None, :, :]
+        read = np.mod(read, shape) if self.pbc else np.clip(read, 0, shape - 1)
+        flat = np.ravel_multi_index(tuple(read.reshape(-1, self.ndim).T), window.shape)
+        return np.isin(np.arange(window.size), flat).reshape(window.shape)
 
     def crop_width(self, history: History, level: int) -> int:
         """The width β of maths.md M-CROP, in pixels at ``level``, of the map convolved at the

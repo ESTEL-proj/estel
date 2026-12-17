@@ -165,6 +165,11 @@ from ._loop import ScatteringValues, SecondLayerMeans, means_over_boxes, means_o
 from ._loop_single_domain import values_single_domain
 from ._loop_tensor_prod import values_tensor_prod
 from ._tensor_prod import LoopTensorProd, build_loop_tensor_prod
+from ._zero_terms import (
+    InternalInconsistencyWarning,
+    zero_lowpass_pairs_cartesian,
+    zero_lowpass_pairs_static_cartesian,
+)
 
 ChannelPair = tuple[int, int]
 
@@ -500,6 +505,11 @@ class _PlanFieldsSingleDomain:
     ``("S4", j1, j2, j3)``. They are left out as the empty ones are: NaN coefficients, not
     computed (maths.md M-COV, "The window"). Empty on periodic data without mask, whose levels
     have at least 2 pixels per axis, and 12 on a full HEALPix sky."""
+    zero_terms: tuple[tuple[Any, ...], ...] = ()
+    """The means of the low-pass pairs whose covariance is 0 whatever the data, ``("S3", J,
+    J)`` and ``("S4", j1, J, J)``, apart from those of :attr:`one_pixel`: left out as those are
+    (maths.md M-LOWPASS, "Terms that are 0 whatever the data"; ``_zero_terms``). In 1D only, in
+    the configurations measured."""
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -783,9 +793,11 @@ def build_plan_with_tables_single_domain(
         for key, w in candidates.items()
         if key != "moments" and w is not None and w.denominator == 1
     )
-    _check_empty_means(tuple(means), empty, stacklevel + 1, one_pixel)
+    zero = _zero_terms_single_domain(wavelets, candidates, one_pixel, stacklevel + 1)
+    _check_empty_means(tuple(means), empty, stacklevel + 1, one_pixel, zero)
     # The means that are computed.
-    weights = {k: w for k, w in candidates.items() if w is not None and k not in one_pixel}
+    left_out = {*one_pixel, *zero}
+    weights = {k: w for k, w in candidates.items() if w is not None and k not in left_out}
     if wavelets.has_lowpass:
         _check_lowpass_arm_single_domain(weights, wavelets.J)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
@@ -826,8 +838,40 @@ def build_plan_with_tables_single_domain(
         ),
         spectrum=spectrum,
         one_pixel=one_pixel,
+        zero_terms=zero,
     )
     return plan, tables
+
+
+def _zero_terms_single_domain(
+    wavelets: WaveletPlanSingleDomain,
+    candidates: Mapping[Any, MeanWeights | None],
+    one_pixel: Collection[Any],
+    stacklevel: int,
+) -> tuple[Any, ...]:
+    """The means of the low-pass pairs whose covariance is 0 whatever the data, left out of the
+    plan (maths.md M-LOWPASS, "Terms that are 0 whatever the data"), but those already left out
+    over one pixel: as :func:`zero_lowpass_pairs_cartesian` finds them. Its check by the static
+    patterns, :func:`zero_lowpass_pairs_static_cartesian`, temporary, warns with an
+    :class:`InternalInconsistencyWarning` where it disagrees, placed by ``stacklevel`` as for
+    ``warnings.warn``."""
+    seeded = [k for k in zero_lowpass_pairs_cartesian(wavelets, candidates) if k not in one_pixel]
+    static = [
+        k for k in zero_lowpass_pairs_static_cartesian(wavelets, candidates) if k not in one_pixel
+    ]
+    if set(seeded) != set(static):
+        warnings.warn(
+            "an internal inconsistency of ESTEL: report it as a bug, with the shape of the data, "
+            "their mask, pbc, J and L. The low-pass terms that are 0 whatever the data differ "
+            f"between the plan's two checks (maths.md M-LOWPASS): from random maps {seeded}, "
+            f"from the patterns {static}, on {wavelets.geometry.__name__} data of shape "
+            f"{wavelets.spatial_shape}, pbc={wavelets.pbc}, J={wavelets.J}, L={wavelets.L}, "
+            f"{'no mask' if wavelets.mask is None else f'{int(wavelets.mask.sum())} missing'}. "
+            "The plan keeps those from random maps.",
+            InternalInconsistencyWarning,
+            stacklevel=stacklevel + 1,
+        )
+    return tuple(seeded)
 
 
 def resolve_compute_ps(compute_ps: object, geometry: type[Data]) -> bool:
@@ -1376,18 +1420,21 @@ def _check_empty_means(
     empty: Collection[Any],
     stacklevel: int,
     one_pixel: Collection[Any] = (),
+    zero: Collection[Any] = (),
 ) -> None:
     """Raise if no mean of a whole family can be computed; otherwise warn once, listing the
     means of ``empty``, which have no valid pixel and whose coefficients are NaN (M-MEAN, OP-3),
-    and once more, listing those of ``one_pixel``, which have a single one and are left out too
-    (M-COV, "The window"); each list family by family, each in the order of ``means``.
+    once more, listing those of ``one_pixel``, which have a single one and are left out too
+    (M-COV, "The window"), and once more, listing those of ``zero``, the low-pass pairs whose
+    covariance is 0 whatever the data, left out as well (M-LOWPASS, "Terms that are 0 whatever
+    the data"); each list family by family, each in the order of ``means``.
     ``stacklevel`` places the warnings from the caller of
     this function. ``means`` holds the key of every mean of the plan: ``"moments"``, or a tuple
     whose first item is its family, ``"S1"`` (S1 and S2), ``"S3"`` or ``"S4"``, then its scales,
     ints on single-domain data, multi-indices in a tensor product (maths.md M-MASK-TENSORPROD,
     "Empty windows"). One function and one advice for every geometry (the amendment to decision
     2 on #167)."""
-    if not empty and not one_pixel:
+    if not empty and not one_pixel and not zero:
         return
     advice = (
         "Use a smaller J or data with fewer missing values: the mask grows at each layer, and, on "
@@ -1396,10 +1443,13 @@ def _check_empty_means(
     )
     for family, name in _MEAN_FAMILIES.items():
         members = [key for key in means if _family_of_mean(key) == family]
-        if members and all(key in empty or key in one_pixel for key in members):
+        if members and all(key in empty or key in one_pixel or key in zero for key in members):
             left, rule = "no pixel", "M-MEAN, OP-3"
             if any(key in one_pixel for key in members):
                 left, rule = "at most one pixel", 'M-MEAN, OP-3; M-COV, "The window"'
+            if any(key in zero for key in members):
+                left = f"{left}, or covariances that are 0 whatever the data,"
+                rule = f'{rule}; M-LOWPASS, "Terms that are 0 whatever the data"'
             raise ValueError(
                 f"no {name} coefficient can be computed: the missing values and the border crops "
                 f"leave {left} for any of them (maths.md {rule}). {advice}"
@@ -1428,6 +1478,15 @@ def _check_empty_means(
             'NaN (maths.md M-COV, "The window"): over one pixel a covariance is 0 whatever the '
             "data, and S1 is the value of that pixel, too noisy to be worth its cost. "
             f"{advice}",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )
+    if zero:
+        warnings.warn(
+            f"{len(zero)} covariance(s) at the low-pass scale are 0 whatever the data: "
+            f"{listed(zero)}. They are not computed, and their coefficients are NaN (maths.md "
+            'M-LOWPASS, "Terms that are 0 whatever the data"): the arm Φ U_J of their pair is '
+            f"constant over its window for every input. {advice}",
             UserWarning,
             stacklevel=stacklevel + 1,
         )

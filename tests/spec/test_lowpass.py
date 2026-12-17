@@ -915,7 +915,9 @@ class TestCounts:
     """The counts of the entry, and where the scale J stores its one orientation."""
 
     def test_plain_2d_with_j_4_and_l_4(self) -> None:
-        x = RNG.standard_normal((1, 1, 16, 16))
+        # 24 x 24, the smallest periodic size ESTEL accepts at J = 4: at 16 x 16 level 3 has 2
+        # samples per axis, where every covariance at J is 0 whatever the data (M-LOWPASS).
+        x = RNG.standard_normal((1, 1, 24, 24))
         stats = cartesian.spec_statistics_lowpass_cartesian(x, 2, 4, 4, True)
         assert _finite(stats) == {"S1": 17, "S2": 17, "S3": 177, "S4": 1457}
         assert common.spec_flatten(stats).size == 1670

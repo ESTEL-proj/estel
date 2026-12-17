@@ -170,7 +170,11 @@ def test_the_window_of_every_mean_is_the_oracles(
     empty = {key for key, (window, _) in expected.items() if not window.any()}
     one_pixel = {key for key, (window, _) in expected.items() if window.sum() == 1}
     assert set(plan.one_pixel) == one_pixel
-    assert set(found) == set(expected) - empty - one_pixel
+    # The low-pass pairs 0 whatever the data are left out too (M-LOWPASS): here, in 1D, the
+    # periodic axis of 4 samples at level J-1.
+    zero = cartesian.spec_zero_lowpass_pairs_cartesian(shape, ndim, J, L, pbc, mask) - one_pixel
+    assert set(plan.zero_terms) == zero
+    assert set(found) == set(expected) - empty - one_pixel - zero
     assert empty == {
         *(("S1", j) for j in plan.empty_scales),
         *(("S3", *p) for p in plan.empty_s3_pairs),
