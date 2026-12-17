@@ -5,10 +5,10 @@ tasks T2.5, T2.15).
 The statistics are stored in the compact layout (``_layout.py``); their full-grid views are
 STL's full-grid tensors, NaN where no coefficient exists: the structural NaN (j1 ≤ j2 ≤ j3,
 the channel pairs not computed, M-CHAN), the means with no valid pixel (OP-3), or with one on
-1D and 2D data (M-COV, "The window"), the cross
-statistics of a channel without auto statistics after normalisation (OP-30: ``apply`` refuses
-to normalise them, so only statistics normalised by an earlier version and read from a file
-hold them), and the harmonics of ``scale_cosine`` built from missing scales (M-RED-SCALE).
+1D and 2D data and on tensor products (M-COV, "The window"), the cross statistics of a channel
+without auto statistics after normalisation (OP-30: ``apply`` refuses to normalise them, so only
+statistics normalised by an earlier version and read from a file hold them), and the harmonics of
+``scale_cosine`` built from missing scales (M-RED-SCALE).
 Every one of them is known when the operator is built, from the plan alone, and depends on
 the channels and the scales only: :class:`FamilyGrid` records them by chunks, one row per
 channel pair and scale combination where coefficients exist, each holding the dense array of
@@ -436,7 +436,7 @@ def _product_rows_tensor_prod(
 ) -> NDArray[np.int32]:
     """``(n, 2 + k · B)``: the channel pairs crossed with the Cartesian product of the index
     sets of the blocks (M-IDX-TENSORPROD), each a tuple of k scales, but the scales of
-    ``absent``, the means with no valid pixel (M-MEAN, OP-3), each a tuple of k multi-indices;
+    ``absent``, the means that are not computed, each a tuple of k multi-indices;
     the scales of a chunk are written filter by filter, each with one axis per block. One row
     per chunk: never a table the size of the full grid."""
     n_blocks = len(per_block)
@@ -486,8 +486,9 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     of S1 or S2 at a scale with the low-pass filter of a block holds orientation 0 only along
     that block (M-LP). Real entries are mean, var, the auto S1 and S2, and the diagonal of S4
     (c1 = c2, j1 = j2, l1 = l2 in every block). The means with no valid pixel have no chunk
-    (``STPlanTensorProd.empty_scales``, ``empty_s3_pairs``, ``empty_s4_triples``; M-MEAN, OP-3):
-    NaN in the full grid, as on single-domain data."""
+    (``STPlanTensorProd.empty_scales``, ``empty_s3_pairs``, ``empty_s4_triples``; M-MEAN, OP-3), nor
+    have those with a single one (``one_pixel``; M-COV, "The window"): NaN in the full grid, as on
+    single-domain data."""
     nc, n_blocks = plan.n_channels, plan.n_blocks
     J, L = plan.J, plan.L  # noqa: N806
     n_o = int(np.prod(L, dtype=np.int64))
@@ -512,7 +513,7 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     rows_12 = _product_rows_tensor_prod(
         pairs_12,
         [[(j,) for j in js] for js in plan.first_layer],
-        frozenset((scale,) for scale in plan.empty_scales),
+        plan._left_out("S1"),
     )
     scale_12 = rows_12[:, 2:]
     chunk_shapes = np.array(
@@ -532,7 +533,7 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     shape_12 = (nc, nc, *plan.n_scales)
 
     # S3: one kind, every entry complex.
-    rows_3 = _product_rows_tensor_prod(pairs.ordered, plan.s3, frozenset(plan.empty_s3_pairs))
+    rows_3 = _product_rows_tensor_prod(pairs.ordered, plan.s3, plan._left_out("S3"))
     axes_3 = (
         "c1",
         "c2",
@@ -541,7 +542,7 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     )
 
     # S4: the diagonal kind (c1 = c2, j1 = j2), real where l1 = l2 in every block, and the rest.
-    rows_4 = _product_rows_tensor_prod(pairs.ordered, plan.s4, frozenset(plan.empty_s4_triples))
+    rows_4 = _product_rows_tensor_prod(pairs.ordered, plan.s4, plan._left_out("S4"))
     j1, j2 = rows_4[:, 2 : 2 + n_blocks], rows_4[:, 2 + n_blocks : 2 + 2 * n_blocks]
     off_diagonal = ~((rows_4[:, 0] == rows_4[:, 1]) & (j1 == j2).all(axis=1))
     l1, l2 = np.meshgrid(np.arange(n_o), np.arange(n_o), indexing="ij")
@@ -591,13 +592,13 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
 
 def auto_scales_tensor_prod(plan: STPlanTensorProd) -> NDArray[np.bool_]:
     """``(Nc, J'_0, …, J'_{B-1})``: where the normalisation scale sigma_c(j, l) of M-NORM-TENSORPROD
-    is defined: the channels with auto statistics, at every scale of S1 and S2 with valid pixels,
+    is defined: the channels with auto statistics, at every scale whose S1 and S2 are computed,
     the low-pass scales included, as :func:`auto_scales_single_domain`. Its size is that of the
     channels and the scales, not of the full grid."""
     auto = np.isin(np.arange(plan.n_channels), plan.pairs.auto)
-    empty = frozenset(plan.empty_scales)
+    absent = plan._left_out("S1")
     scales = np.array(
-        [s not in empty for s in itertools.product(*(range(n) for n in plan.n_scales))],
+        [(s,) not in absent for s in itertools.product(*(range(n) for n in plan.n_scales))],
         dtype=bool,
     ).reshape(plan.n_scales)
     present = np.array(auto.reshape(-1, *(1,) * plan.n_blocks) & scales)

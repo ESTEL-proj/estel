@@ -539,25 +539,34 @@ def _mean_b(y: NDArray[Any], window: NDArray[np.float64]) -> Any:
     return np.nan if count == 0 else (y * window).sum(axis=(-3, -2, -1)) / count
 
 
-def _s4_mean_b(left: NDArray[Any], right: NDArray[Any], window: NDArray[np.float64]) -> Any:
-    """⟨left[l₁, l₃] · conj(right[l₂, l₃])⟩_w of two arms, ``left`` ``(l1_0, l1_1, l3_0, l3_1,
-    *spatial)`` and ``right`` ``(l2_0, l2_1, l3_0, l3_1, *spatial)``, for every l₁, l₂ and a
-    shared l₃: ``(l1_0, l1_1, l2_0, l2_1, l3_0, l3_1)``, the sum over the pixels n of
-    left · conj(right) · w[n], divided by the count of w."""
+def _centred_b(y: NDArray[Any], window: NDArray[np.float64]) -> NDArray[Any]:
+    """y - ⟨y⟩_w, so that the mean of a product of two such maps over w is their covariance as
+    defined, ⟨(a - ⟨a⟩)(b - ⟨b⟩)*⟩ (M-COV); the oracle subtracts the product of the means."""
+    found: NDArray[Any] = y - _mean_b(y, window)[..., None, None, None]
+    return found
+
+
+def _s4_covariance_b(left: NDArray[Any], right: NDArray[Any], window: NDArray[np.float64]) -> Any:
+    """The covariance of left[l₁, l₃] and right[l₂, l₃] over w, of two arms, ``left`` ``(l1_0,
+    l1_1, l3_0, l3_1, *spatial)`` and ``right`` ``(l2_0, l2_1, l3_0, l3_1, *spatial)``, for every
+    l₁, l₂ and a shared l₃: ``(l1_0, l1_1, l2_0, l2_1, l3_0, l3_1)``, each map without its mean
+    over w, the sum over the pixels n of left · conj(right) · w[n], divided by the count of w."""
     count = window.sum()
     if count == 0:
         return np.nan
+    left, right = _centred_b(left, window), _centred_b(right, window)
     product = np.einsum("abcdxyz,efcdxyz->abefcd", left * window, np.conj(right), optimize=True)
     return product / count
 
 
 @functools.cache
 def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
-    """Check B's mask, its data with x ← (1 - m⁽⁰⁾) x, the transcribed windows of the
-    statistics, with the widths of M-CROP, and the oracle's statistics without standardisation or
-    normalisation; computed once per process."""
+    """Check B's mask, its data without their mean over the valid samples (M-COV, "The data mean,
+    first"), 0 at the missing ones (OP-27), the transcribed windows of the statistics, with the
+    widths of M-CROP, and the oracle's statistics without standardisation or normalisation;
+    computed once per process."""
     mask = _b_mask()
-    x = np.random.default_rng(31).standard_normal(B_SHAPE)
+    x = _b_field()
     windows = _transcribed_masks(mask, crop=True)["windows"]
     out = spec.spec_apply_tensor_prod(
         x,
@@ -569,7 +578,13 @@ def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
         norm="none",
         standardize=False,
     )
-    return mask, (1.0 - mask) * x, windows, out
+    return mask, (1.0 - mask) * (x - x[~mask].mean()), windows, out
+
+
+def _b_field() -> NDArray[np.float64]:
+    """Check B's field, before its mean is removed."""
+    x: NDArray[np.float64] = np.random.default_rng(31).standard_normal(B_SHAPE)
+    return x
 
 
 @functools.cache
@@ -584,16 +599,17 @@ def test_transcription_gives_the_means_of_the_first_layer() -> None:
     and (1, 1), where a convolution along block 0 comes before the reweighted downsamplings along
     block 1, and at the scale with the low-pass filter in every block, centred over the valid
     pixels of a non-empty m⁽ᴶ⁾ (layer 1), of ``spec_apply_tensor_prod`` without standardisation or
-    normalisation, equal the transcription to rounding."""
+    normalisation, equal the transcription to rounding; ``var`` and S2 are variances (M-COV)."""
     _, kept, windows, out = _b_case()
-    _close(out["mean"][0, 0], _mean_b(kept, windows["mean"]))
+    _close(out["mean"][0, 0], _mean_b(_b_field(), windows["mean"]))
     _close(out["var"][0, 0], _mean_b(kept**2, windows["mean"]))
 
     for j in ((0, 0), (0, 1), (1, 0), (1, 1)):
         w = _b_first(j)[0]  # (L0, L1, *spatial)
         assert windows["S1"][j].any(), j
         _close(out["S1"][(0, 0, 0, *j)], _mean_b(np.abs(w), windows["S1"][j]))
-        _close(out["S2"][(0, 0, 0, *j)], _mean_b(np.abs(w) ** 2, windows["S1"][j]))
+        centred = _centred_b(w, windows["S1"][j])
+        _close(out["S2"][(0, 0, 0, *j)], _mean_b(np.abs(centred) ** 2, windows["S1"][j]))
 
     low = _b_first(B_J)[0][0, 0]  # X at level J
     assert windows["centre"].any()
@@ -608,7 +624,8 @@ def test_transcription_gives_the_means_of_the_second_layer() -> None:
     convolution along block 0, where the order of the second layer changes the values through the
     reweighting (E3); at ((0, 1), (0, 1)); and at ((0, 0), (1, 0)), with a downsampling along block
     0; S4 of two different arms; of ``spec_apply_tensor_prod`` without standardisation or
-    normalisation, equal the transcription to rounding, over the windows of M-CROP. S3 at
+    normalisation, equal the covariances of the transcription (M-COV) to rounding, each over the
+    window of its pair, with the widths of M-CROP. S3 at
     ((0, 0), (1, 1)), whose window is empty, is NaN."""
     _, _, windows, out = _b_case()
     first = {j: _b_first(j) for j in ((0, 0), (0, 1), (1, 0))}
@@ -618,15 +635,16 @@ def test_transcription_gives_the_means_of_the_second_layer() -> None:
         v = arms[j2, j3] = _transcribed_second_layer(np.abs(w2), m2, j2, j3)
         window3 = windows["S3"][j2, j3]
         assert window3.any(), (j2, j3)
-        s3 = _mean_b(v * np.conj(first[j3][0])[None, None], window3)
+        band = _centred_b(first[j3][0], window3)
+        s3 = _mean_b(_centred_b(v, window3) * np.conj(band)[None, None], window3)
         _close(out["S3"][(0, 0, 0, *j2, *j3)], s3)
         # S4 with j₁ = j₂: the arm of j₂ against itself.
-        s4 = _s4_mean_b(v, v, windows["S4"][j2, j2, j3])
+        s4 = _s4_covariance_b(v, v, windows["S4"][j2, j2, j3])
         _close(out["S4"][(0, 0, 0, *j2, *j2, *j3)], s4)
     # S4 of two different arms, j₁ = (0, 0) and j₂ = (0, 1) at j₃ = (0, 1).
     j1, j2, j3 = (0, 0), (0, 1), (0, 1)
     left, right = arms[j1, j3], arms[j2, j3]
-    s4 = _s4_mean_b(left, right, windows["S4"][j1, j2, j3])
+    s4 = _s4_covariance_b(left, right, windows["S4"][j1, j2, j3])
     assert windows["S4"][j1, j2, j3].any()
     _close(out["S4"][(0, 0, 0, *j1, *j2, *j3)], s4)
     assert np.isnan(out["S3"][0, 0, 0, 0, 0, 1, 1]).all()
@@ -674,12 +692,12 @@ ONE_BLOCK = [
 ]
 
 
-def _one_block_mask(shape: tuple[int, ...], run: int = 9) -> Bool:
+def _one_block_mask(shape: tuple[int, ...]) -> Bool:
     """In 2D, a 2 x 2 hole, one pixel, and a hole of 2 rows by 3 columns on the taps (2, 3) x
     (0, 1, 2) of the output (5, 2) of a downsampling: 0.9848 x 0.5 = 0.4924 for the hole, and
     f = 0.4897 with the pixel (12, 2) on a negative tap of the same output; invalid with
     τ = 0.33 and valid with 0.5, so the 2D threshold is seen (E6 of the adversarial review). In
-    1D, a run of three samples from ``run``, alone so that the larger of the two borders of S4
+    1D, a run of three samples, alone so that the larger of the two borders of S4
     changes its values without a mask (E2)."""
     mask = np.zeros(shape, dtype=bool)
     if len(shape) == 2:
@@ -687,18 +705,12 @@ def _one_block_mask(shape: tuple[int, ...], run: int = 9) -> Bool:
         mask[12, 2] = True
         mask[10:12, 2:5] = True
     else:
-        mask[run : run + 3] = True
+        mask[9:12] = True
     return mask
 
 
 OPEN_AND_PERIODIC = [False, True]
 """``pbc`` of the comparisons of one block with its Cartesian geometry."""
-
-
-UNTIL_LF33_TENSOR_PROD = ("S1", "S2", "S3", "S4")
-"""The families of a masked block that differ from the Cartesian oracle (OP-82): since LF33 the
-oracle of 1D and 2D data is centred (M-COV), its S1 normalised by the centred S2, that of tensor
-products not until LF33's pull request for tensor products, which compares them again."""
 
 
 @pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK")
@@ -714,12 +726,9 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     """Check C: a tensor product of one block with a mask is its Cartesian geometry with that mask
     (OP-82): the masks of the layers, by the functions of the Cartesian oracle (the entry: "For
     B = 1 these are the layers of M-MASK"), and the statistics of ``cartesian.spec_apply``, with
-    ``lowpass=None`` so that both compute the same coefficients. The families of
-    ``UNTIL_LF33_TENSOR_PROD`` differ, and the test asserts it, family by family, until LF33's
-    pull request for tensor products."""
-    # With the run at 9, two means of the open 1D block have one pixel, left out by the Cartesian
-    # oracle (M-COV, "The window") and not yet by that of tensor products; at 11, only empty ones.
-    mask = _one_block_mask(shape, run=11)
+    ``lowpass=None`` so that both compute the same coefficients; on the open 1D block two means
+    have one pixel, left out by both (M-COV, "The window")."""
+    mask = _one_block_mask(shape)
     out = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], lowpass=None)
     expected = _masks_cartesian(mask, ndim, pbc, J)
     assert set(out["field"]) == {(d,) for d in range(J)}
@@ -734,13 +743,7 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     tensor = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [J], [L], mask=mask, lowpass=None)
     flat = cartesian.spec_apply(field, ndim, pbc, mask, J, L)
     for family in FAMILIES:
-        if family in UNTIL_LF33_TENSOR_PROD:
-            assert tensor[family].shape == flat[family].shape, family
-            np.testing.assert_array_equal(np.isnan(tensor[family]), np.isnan(flat[family]), family)
-            with pytest.raises(AssertionError):
-                _close(tensor[family], flat[family])
-        else:
-            _close(tensor[family], flat[family])
+        _close(tensor[family], flat[family])
 
 
 SEPARABLE_SHAPE = (16, 16, 8)

@@ -53,12 +53,6 @@ def _space_time(shape: tuple[int, ...] = (1, 1, 8, 8, 8), seed: int = 0) -> Data
     return DataTensorProd(_field(shape, seed), [Data2D, Data1D], pbc=[True, False])
 
 
-_UNTIL_LF33_TENSOR_PROD = ("S1", "S2", "S3", "S4")
-"""The families of open data that differ from their Cartesian geometry (OP-82): since LF33 the
-covariances of 1D and 2D data are centred (M-COV), and S1 normalised by them, those of a tensor
-product not until LF33's pull request for tensor products, which compares them again."""
-
-
 @pytest.mark.parametrize(
     ("cls", "shape", "L", "pbc"),
     [
@@ -77,9 +71,7 @@ def test_one_block_without_lowpass_is_the_cartesian_geometry(
     """A tensor product of one block with ``lowpass=None`` gives the statistics of its
     Cartesian geometry, family by family (maths.md OP-82, M-IDX-TENSORPROD, "One block"), open
     and periodic, with cross channels, ``norm="self"`` and the standardisation; with
-    ``lowpass="ST"``, S1 and S2 have one scale more. On open data the families of
-    ``_UNTIL_LF33_TENSOR_PROD`` differ, and the test asserts it, family by family, until
-    LF33's pull request for tensor products."""
+    ``lowpass="ST"``, S1 and S2 have one scale more."""
     field = _field(shape)
     plain = cls(field, pbc=pbc)
     product = DataTensorProd(field, [cls], pbc=[pbc])
@@ -94,13 +86,7 @@ def test_one_block_without_lowpass_is_the_cartesian_geometry(
             _numpy(stats.full_grid(family)),
             _numpy(reference.full_grid(family)),
         )
-        if not pbc and family in _UNTIL_LF33_TENSOR_PROD:
-            assert found_grid.shape == expected_grid.shape, family
-            np.testing.assert_array_equal(np.isnan(found_grid), np.isnan(expected_grid), family)
-            with pytest.raises(AssertionError, match="coefficients differ"):
-                assert_parity(found_grid, expected_grid)
-        else:
-            assert_parity(found_grid, expected_grid)
+        assert_parity(found_grid, expected_grid)
     s1 = with_lowpass.apply(product).full_grid("S1")
     assert tuple(s1.shape)[3] == 3
 

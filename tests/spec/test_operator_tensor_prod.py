@@ -94,17 +94,18 @@ def test_open_block_two_channels_norm_self() -> None:
 
 
 def test_three_blocks_standardized_cross_matrix() -> None:
-    """[1D, 2D, 1D], 8 x 8 x 8 x 8, J = 1 in every block, open in the first and last blocks,
-    standardised, with a ``cross_matrix`` where channel 1 has cross statistics only (OP-30),
-    ``norm="none"``: every family and the moments removed. An open 1D block has 8 samples: with
-    4, the crop of M-CROP leaves no pixel to S3, and the operator is refused (OP-3)."""
-    blocks, pbc, J = (1, 2, 1), [False, True, False], [1, 1, 1]  # noqa: N806
+    """[1D, 2D, 1D], 8 x 8 x 8 x 8, J = 1 and L = 2 in every block, open in the first and last
+    blocks, standardised, with a ``cross_matrix`` where channel 1 has cross statistics only
+    (OP-30), ``norm="none"``: every family and the moments removed. L = 2 in the 2D block, not
+    its default 4, keeps the test under its second. An open 1D block has 8 samples: with 4, the
+    crop of M-CROP leaves no pixel to S3, and the operator is refused (OP-3)."""
+    blocks, pbc, J, L = (1, 2, 1), [False, True, False], [1, 1, 1], [2, 2, 2]  # noqa: N806
     matrix = np.array([[True, True], [False, False]])
     field = _field((1, 2, 8, 8, 8, 8), 1)
-    operator, data = _run(field, blocks, pbc, J, standardize=True, cross_matrix=matrix)
+    operator, data = _run(field, blocks, pbc, J, L=L, standardize=True, cross_matrix=matrix)
     stats = operator.apply(data, norm="none")
     expected = spec.spec_apply_tensor_prod(
-        field, blocks, pbc, J, norm="none", standardize=True, cross_matrix=matrix
+        field, blocks, pbc, J, L, norm="none", standardize=True, cross_matrix=matrix
     )
     _compare(stats, expected)
     assert stats._standardization is not None

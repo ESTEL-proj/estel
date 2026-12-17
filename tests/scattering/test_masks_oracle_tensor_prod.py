@@ -260,7 +260,7 @@ CASES = {
         hole=_side_hole_32(), listed=True,
     ),
     "1d-1d-2d, two blocks before the 2D block": _hole_case(
-        (1, 1, 2), (4, 8, 16, 16), (True, False, True), (2, 1, 2), (2, 2, 2), None, 1, False,
+        (1, 1, 2), (4, 8, 16, 16), (True, False, True), (2, 1, 2), (1, 2, 2), None, 1, False,
         "none", hole=_edge_hole_16(), listed=False,
     ),
 }  # fmt: skip
@@ -286,7 +286,7 @@ GENERAL = {
         mask=[None, _time_step(16, 9)],
     ),
     "1d-2d, varying along both, two channels": _case(
-        (1, 2), (16, 16, 16), (True, True), (2, 2), (2, 4), "ST", 2, True, "none",
+        (1, 2), (16, 16, 16), (True, True), (2, 2), (2, 2), "ST", 2, True, "none",
         mask=np.moveaxis(_disc_in_time(2), -1, 0).copy(),
     ),
     "2d-1d periodic, two pixels, the order of layer 2": _case(
@@ -453,7 +453,8 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
     block, as products of the windows of the arms and of the band map. Each factor equals its own
     window too: the band map over the window of S1 at j₃, each arm over its layer-2 mask with its
     width. Each denominator is the number of pixels of its window; a
-    window with no pixel is that of a mean the plan leaves out (OP-3)."""
+    window with no pixel is that of a mean the plan leaves out (OP-3), as is one with a single
+    pixel (M-COV, "The window")."""
     case = ALL[name]
     operator, _ = _operator(case)
     plan = _plan(operator)
@@ -471,6 +472,10 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
             assert j in plan.empty_scales, f"S1 {j}"
             assert j not in first, f"S1 {j}"
             continue
+        if expected.sum() == 1:
+            assert ("S1", j) in plan.one_pixel, f"S1 {j}"
+            assert j not in first, f"S1 {j}"
+            continue
         scale = first[j]
         assert scale.weights is not None
         np.testing.assert_array_equal(scale.weights, expected, f"S1 {j}")
@@ -480,17 +485,17 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
 
     for second in loop.second_layer:
         j3 = second.j3
-        assert second.arm_windows is not None
+        assert second.windows is not None
         assert second.band_window is not None
-        position = {j2: i for i, j2 in enumerate(second.arms)}
         heads = lexicographic(tuple(j + 1 for j in j3))
-        arm = {j2: second.arm_windows[position[j2]] for j2 in heads}
-        np.testing.assert_array_equal(second.band_window, windows["S1"][j3], f"band of {j3}")
+        arm = {j2: second.windows[i] for j2, i in zip(second.arms, second.arm_windows, strict=True)}
+        band = second.windows[second.band_window]
+        np.testing.assert_array_equal(band, windows["S1"][j3], f"band of {j3}")
         for j2 in heads:
             np.testing.assert_array_equal(arm[j2], windows["arms"][j2, j3], f"arm {j2} of {j3}")
         s3 = [windows["S3"][j2, j3] for j2 in heads]
         for j2, expected in zip(heads, s3, strict=True):
-            found = arm[j2] * second.band_window
+            found = arm[j2] * band
             np.testing.assert_array_equal(found, expected, f"S3 {j2, j3}")
             assert (j2, j3) in plan.empty_s3_pairs or expected.any(), f"S3 {j2, j3}"
         pairs = [(j1, j2) for j1 in heads for j2 in heads if all(np.less_equal(j1, j2))]
@@ -498,9 +503,9 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
         for (j1, j2), expected in zip(pairs, s4, strict=True):
             np.testing.assert_array_equal(arm[j1] * arm[j2], expected, f"S4 {j1, j2, j3}")
         # The denominators of the chunks, in the order of the buffer: per channel pair, the
-        # windows with a pixel.
+        # windows with two pixels or more.
         for found, kept in ((second.s3_denominators, s3), (second.s4_denominators, s4)):
-            sums = [float(w.sum()) for w in kept if w.any()]
+            sums = [float(w.sum()) for w in kept if w.sum() > 1]
             np.testing.assert_array_equal(found, np.tile(sums, len(found) // max(len(sums), 1)))
 
 
@@ -550,7 +555,8 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     OP-3; M-MASK-TENSORPROD, "Empty windows"): the scales of S1 and S2, the pairs of S3 and the
     triples of S4. The operator warns once, naming each of them, and its vector, which leaves
     them out, is finite and equals the oracle's flattened vector (M-FLAT); the full grids, NaN
-    there, are compared with the oracle by ``test_the_statistics_equal_the_oracle``."""
+    there, are compared with the oracle by ``test_the_statistics_equal_the_oracle``. Likewise
+    the means over a single pixel, listed apart (M-COV, "The window")."""
     case = EMPTY_CASES[name]
     operator, data, caught = _built(case)
     plan = _plan(operator)
@@ -562,6 +568,13 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     assert set(plan.empty_scales) == empty["S1"]
     assert set(plan.empty_s3_pairs) == empty["S3"]
     assert set(plan.empty_s4_triples) == empty["S4"]
+    one_pixel = {
+        (family, *((key,) if family == "S1" else key))
+        for family in ("S1", "S3", "S4")
+        for key, w in windows[family].items()
+        if w.sum() == 1
+    }
+    assert set(plan.one_pixel) == one_pixel
     found = [message for message in caught if "have no pixel left" in message]
     labels = [
         *(f"S1 and S2 (j={j})" for j in plan.empty_scales),

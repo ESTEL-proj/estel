@@ -30,12 +30,8 @@ from estel import Data, Data1D, Data2D, DataHealpix, STOperator, _config
 from estel._spec import cartesian
 from estel.backend import _registry
 from estel.data import _moments
-from estel.scattering._loop_single_domain import _window_sums
-from estel.scattering._plan import (
-    SecondLayerMeansSingleDomain,
-    STPlanSingleDomain,
-    _check_empty_means,
-)
+from estel.scattering._loop import field_moments, means_over_maps, window_sums
+from estel.scattering._plan import STPlanSingleDomain, _check_empty_means
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-COV", "M-WIN")
@@ -388,6 +384,33 @@ def test_a_family_with_at_most_one_pixel_everywhere_is_an_error() -> None:
 # ---------------------------------------------------------------------- single precision
 
 
+@pytest.mark.parametrize("standardized", [False, True], ids=["raw", "standardized"])
+@pytest.mark.parametrize("masked", [False, True], ids=["no-mask", "mask"])
+def test_the_data_mean_left_in_single_precision_is_negligible(
+    masked: bool, standardized: bool
+) -> None:
+    """Eight fields of 16 x 16 pixels of mean 300 and standard deviation 1, in float32: the data
+    mean is removed twice (M-COV, "The data mean, first"), so that the mean left in the field is
+    under 1e-6 of its standard deviation; one removal leaves up to 1e-5, the rounding of a mean
+    of 300. The statistics of every geometry start from this field (``_loop.field_moments``)."""
+    backend = _registry.current_backend()
+    mask = _hole((16, 16)) if masked else np.zeros((16, 16), dtype=bool)
+    field = np.where(mask, 0.0, np.random.default_rng(5).standard_normal((8, 1, 16, 16)) + 300.0)
+    weights = backend.asarray(np.where(mask, 0.0, 1.0), "float32") if masked else None
+    found = field_moments(
+        backend.asarray(field, "float32"),
+        weights,
+        float((~mask).sum()),
+        (-2, -1),
+        standardized,
+        centred=True,
+    )
+    left = _numpy(found.x)
+    assert left.dtype == np.float32
+    valid = left.astype(np.float64)[..., ~mask]
+    assert np.max(np.abs(valid.mean(-1)) / valid.std(-1)) < 1e-6
+
+
 def test_the_window_sums_are_accumulated_in_double_precision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -399,11 +422,9 @@ def test_the_window_sums_are_accumulated_in_double_precision(
     monkeypatch.setattr(_moments, "GRAM_BLOCK", 1)
     row = np.array([1e8, 1.0, -1e8])
     maps = backend.asarray((row - 1j * row)[None], "complex64")  # one map of 3 pixels
-    windows = backend.asarray(np.array([[1.0, 1.0, 1.0], [0.0, 1.0, 1.0]]), "float32")
-    means = SecondLayerMeansSingleDomain(
-        boxes=(), arm_windows=(0,), band_window=None, counts=np.array([[3.0, 2.0], [2.0, 2.0]])
-    )
-    found = _numpy(_window_sums(backend, maps, means, windows, 1))
+    own = np.array([[1.0, 1.0, 1.0], [0.0, 1.0, 1.0]])
+    means = means_over_maps(list(own), (0,), None)
+    found = _numpy(window_sums(backend, maps, means, backend.asarray(own, "float32"), 1))
     assert found.dtype == np.complex64
     np.testing.assert_array_equal(found, np.array([[1 - 1j, (1 - 1e8) * (1 - 1j)]], np.complex64))
 
