@@ -233,6 +233,7 @@ ONE_PIXEL = [
             *(("S3", j2, 2) for j2 in (0, 1)),
             *(("S4", j1, j2, 2) for j1, j2 in ((0, 0), (0, 1), (1, 1))),
         ),
+        (),
         id="1d-scale",
     ),
     # One pair only: its two maps keep 3 and 7 pixels.
@@ -242,7 +243,19 @@ ONE_PIXEL = [
         ((2, 2), (2, 3), (14, 19), (17, 8)),
         2,
         (("S4", 0, 1, 1),),
+        (),
         id="2d-pair",
+    ),
+    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[0; J] alone, whose σ(0) is left out,
+    # so S3 is empty once normalised.
+    pytest.param(
+        Data1D,
+        (1, 1, 8),
+        ((1,), (2,)),
+        2,
+        (("S1", 0), ("S3", 2, 2), ("S4", 0, 2, 2)),
+        (1,),
+        id="1d-empty-family",
     ),
 ]
 
@@ -258,23 +271,27 @@ def _with_missing(
 
 
 @pytest.mark.parametrize("norm", ["none", "self"])
-@pytest.mark.parametrize(("geometry", "shape", "missing", "J", "one_pixel"), ONE_PIXEL)
+@pytest.mark.parametrize(
+    ("geometry", "shape", "missing", "J", "one_pixel", "empty_scales"), ONE_PIXEL
+)
 def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
     geometry: type[Data],
     shape: tuple[int, ...],
     missing: tuple[tuple[int, ...], ...],
     J: int,  # noqa: N803
     one_pixel: tuple[tuple[Any, ...], ...],
+    empty_scales: tuple[int, ...],
     norm: str,
 ) -> None:
     """Over a window of one pixel (M-COV, "The window"), S1 and S2 together, S3 and S4 are not
     computed: named by the plan, absent from the vector, NaN in the full grid exactly where the
-    oracle has NaN, raw and normalised; the other coefficients equal the oracle's, and the
-    gradient of the statistics is finite."""
+    oracle has NaN, raw and normalised, even where a whole family is left with no coefficient;
+    the other coefficients equal the oracle's, and the gradient of the statistics is finite."""
     data = _with_missing(geometry, shape, missing)
     operator = _operator(data, J, 2)
     assert _plan(operator).one_pixel == one_pixel
-    assert _plan(operator).empty_scales == ()  # a scale over one pixel is not an empty one
+    # A scale over one pixel is not an empty one.
+    assert _plan(operator).empty_scales == empty_scales
     stats = operator.apply(data, norm=norm)
     backend = _registry.current_backend()
     with warnings.catch_warnings():
@@ -287,10 +304,12 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
         got, want = _numpy(stats.full_grid(family)), np.asarray(expected[family])
         np.testing.assert_array_equal(np.isnan(got), np.isnan(want), family)
         finite = ~np.isnan(want)
-        scale = float(np.max(np.abs(want[finite])))
+        scale = float(np.max(np.abs(want[finite]), initial=0.0))
         np.testing.assert_allclose(
             got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
         )
+    if empty_scales:  # S3 holds no coefficient once normalised: M-COV, "The window"
+        assert np.isnan(_numpy(stats.full_grid("S3"))).all() == (norm == "self")
     for name, *scales in one_pixel:
         for family in ("S1", "S2") if name == "S1" else (name,):
             grid = _numpy(stats.full_grid(family))
@@ -338,7 +357,7 @@ def test_the_means_over_one_pixel_have_a_warning_of_their_own(
 ) -> None:
     """One warning names the means over one pixel, apart from that of the empty windows, given
     once too when there are some; both point at the line that builds the operator."""
-    geometry, shape, missing, J, _ = ONE_PIXEL[case].values  # noqa: N806
+    geometry, shape, missing, J, *_ = ONE_PIXEL[case].values  # noqa: N806
     data = _with_missing(geometry, shape, missing)  # type: ignore[arg-type]
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

@@ -619,7 +619,10 @@ def _divisor(xp: Any, name: str, first: Any, second: Any, shape: tuple[int, ...]
     product = along(first, axes[0]) * along(second, axes[1])
     if name == "S1":
         product = xp.sqrt(product)
-    return xp.reshape(xp.broadcast_to(product, (n_ref, n, *shape)), (n_ref, n, -1, 1))
+    # The size is explicit: a family can hold no chunk once normalised (its only σ left out,
+    # M-COV, "The window"), and -1 is ambiguous on 0 elements.
+    size = int(np.prod(shape, dtype=np.int64))
+    return xp.reshape(xp.broadcast_to(product, (n_ref, n, *shape)), (n_ref, n, size, 1))
 
 
 def _divisor_groups(
