@@ -651,8 +651,8 @@ def estel_only(case: Case) -> str:
     """Why STL is not run on ``case`` (``case.estel_only``): what its results record."""
     if case.healpix:
         return (
-            "ESTEL only: STL is not measured on HEALPix here; its values are checked against the "
-            "oracle (BENCH_CHECK=oracle), and STL's HEALPix times come with the benchmark of "
+            "ESTEL only: STL is not measured on HEALPix here; BENCH_CHECK=oracle checks its "
+            "values against the oracle, and STL's HEALPix times come with the benchmark of "
             "step 2 (LF62)"
         )
     return (

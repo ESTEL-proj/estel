@@ -82,7 +82,7 @@ target_seed = 9
 # J = 5 (the default of maths.md M-DEF-HEALPIX), L = 4 gauges, one channel, with about 10 % of
 # missing pixels in five discs, so that the masks, whose tables the operator builds, are
 # measured. The field is a white noise averaged over neighbouring pixels (bench/README.md).
-# ESTEL only: its values are checked against the oracle (bench/README.md); STL's HEALPix times
+# ESTEL only: BENCH_CHECK=oracle checks its values (bench/README.md); STL's HEALPix times
 # come with the benchmark of step 2 (LF62).
 geometry = "healpix"
 shape = [49152]     # 12 · 4^6 pixels
