@@ -185,9 +185,9 @@ PYTEST_WORKERS ?= auto
 # One dtype only, in the full tier (CI splits the JAX run by dtype): make test-jax TEST_DTYPE=float32
 TEST_DTYPE ?=
 DTYPE_ENV := $(if $(TEST_DTYPE),ESTEL_TEST_DTYPE=$(TEST_DTYPE))
-# One part of the full tier (CI splits each JAX dtype's run in two jobs; tests/conftest.py,
-# _shard): make test-jax TEST_DTYPE=float64 TEST_SHARD=1/2. The parts are disjoint and together
-# hold every test; the tests marked serial run in every part.
+# One part of the full tier (CI splits the JAX run, float64 in three jobs and float32 in two;
+# tests/conftest.py, _shard): make test-jax TEST_DTYPE=float64 TEST_SHARD=1/3. The parts are
+# disjoint and together hold every test; the tests marked serial run in every part.
 TEST_SHARD ?=
 DTYPE_ENV += $(if $(TEST_SHARD),ESTEL_TEST_SHARD=$(TEST_SHARD))
 
