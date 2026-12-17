@@ -674,7 +674,8 @@ def _expected_single(name: str, crop: str) -> dict[str, Any]:
                 r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
                 r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
             first = r1 * np.conj(r2)
-        out["S1"][:, c1, c2] = first[..., own].mean(axis=-1) if own.any() else np.nan
+        # NaN over one sample or none, as S2 (M-COV, "The window").
+        out["S1"][:, c1, c2] = first[..., own].mean(axis=-1) if own.sum() > 1 else np.nan
         out["S2"][:, c1, c2] = _direct_covariance(z1, z2, own)
         for a, b in {(c1, c2), (c2, c1)}:
             for j1 in range(J + 1):
@@ -760,8 +761,8 @@ def _expected_tensor_prod(name: str, crop: str) -> dict[str, Any]:
                 r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
                 r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
                 first = r1 * np.conj(r2)
-            if own[j].any():
-                expected = first[..., own[j]].mean(axis=-1)  # S1, never corrected
+            if own[j].sum() > 1:  # S1 is left out over one sample, as S2
+                expected = first[..., own[j]].mean(axis=-1)  # never corrected
             else:
                 expected = np.full(first.shape[: first.ndim - 3], np.nan)
             orientations = tuple(slice(n) for n in expected.shape[1:])
@@ -814,8 +815,9 @@ class TestDirectCovarianceTensorProd:
 
 
 class TestOnePixel:
-    """The S1 of X, centred first over its window, is left out (NaN) when that window has one
-    pixel, where X - ⟨X⟩ is 0 whatever the data (M-COV, "The window"), and its S2 with it."""
+    """S1 and S2, which share the window of their map, are left out together (NaN) when it has one
+    pixel, whatever the last filter of the map: X, a wavelet map or a mixed scale (M-COV, "The
+    window")."""
 
     def test_s1_at_j_on_cartesian_data(self) -> None:
         """1D, open, 6 samples, J = 1: crop (b) leaves Φ x one sample, 2 cut before and 3 after;
@@ -830,12 +832,13 @@ class TestOnePixel:
         assert np.isfinite(stats["S1"][:, 0, :, 0]).all()
 
     def test_s1_at_j_on_healpix_data(self) -> None:
-        """The 4 children of one pixel of nside 1, J = 2: level 1 has one pixel."""
+        """The 4 children of one pixel of nside 1, J = 2: level 1 has one pixel, so S1 and S2 are
+        left out at J and at the wavelet scale 1; level 0 has four."""
         x = RNG.standard_normal((1, 2, 4))
         stats = healpix.spec_statistics_lowpass_healpix(x, 2, np.arange(4), 2, 4)
-        assert np.isnan(stats["S1"][:, :, :, 2]).all()
-        assert np.isnan(stats["S2"][:, :, :, 2]).all()
-        assert np.isfinite(stats["S1"][:, 0, :, :2]).all()  # a wavelet map keeps its S1
+        for family in ("S1", "S2"):
+            assert np.isnan(stats[family][:, :, :, 1:]).all()
+            assert np.isfinite(stats[family][:, 0, :, 0]).all()
 
     def test_s1_with_the_low_pass_filter_in_every_block(self) -> None:
         """Blocks 6 x 6 and 6, open, J = (1, 1): crop (b) leaves X one sample."""
@@ -851,12 +854,14 @@ class TestOnePixel:
         assert np.isnan(stats["S2"][:, :, :, 1, 1]).all()
         assert np.isfinite(stats["S1"][:, 0, :, 0, 0]).all()
 
-    def test_a_mixed_scale_over_one_sample_keeps_its_s1(self) -> None:
+    def test_a_mixed_scale_over_one_sample_is_left_out(self) -> None:
         """Blocks 6 x 6 and 5, open, J = (1, 1), crop (b): at the scale (1, 0), the low-pass
         filter then a wavelet, the map has one sample in its window. It is a wavelet map, not
-        centred: its S1 is the modulus of that sample, and its S2 is left out."""
-        x = RNG.standard_normal((1, 1, 6, 6, 5))
+        centred, whose modulus is not 0: its S1 is left out all the same, with its S2, raw and
+        normalised. At the scale (0, 0) the window has four samples, and both are finite."""
+        x = RNG.standard_normal((1, 2, 6, 6, 5))
         J, L, pbc = (1, 1), (4, 2), (False, False)  # noqa: N806
+        upper = np.triu(np.ones((2, 2), dtype=bool))  # S1 and S2 hold the pairs c1 ≤ c2
         field, _ = common.spec_centre_data(x, 3, None, False)
         w, _ = tensor_prod.spec_first_layer_lowpass_tensor_prod(
             field, None, (2, 1), (1, 0), J, L, pbc
@@ -868,10 +873,33 @@ class TestOnePixel:
         stats = tensor_prod.spec_statistics_lowpass_tensor_prod(
             x, (2, 1), J, L, pbc, "ST", standardize=False, crop="b"
         )
-        expected = np.abs(w[:, 0][..., window])[..., 0]  # (Nb, 1, L1)
-        _close(stats["S1"][:, 0, 0, 1, 0, :1], expected)
-        assert (expected > 0).all()
-        assert np.isnan(stats["S2"][:, :, :, 1, 0]).all()
+        assert (np.abs(w[..., window]) > 0).all()
+        reference = common.spec_reference(stats)
+        normalized = tensor_prod.spec_normalize_lowpass_tensor_prod(stats, reference, J)
+        for values in (stats, normalized):
+            for family in ("S1", "S2"):
+                assert np.isnan(values[family][:, :, :, 1, 0]).all()
+                assert np.isfinite(values[family][:, upper, 0, 0]).all()
+
+    @pytest.mark.parametrize(
+        ("size_1d", "periodic_1d"), [(5, False), (1, True)], ids=["open", "one-periodic-sample"]
+    )
+    def test_a_wavelet_scale_over_one_sample_is_left_out(
+        self, size_1d: int, periodic_1d: bool
+    ) -> None:
+        """Blocks 5 x 5, open, and 5, open, or one periodic sample, J = (1, 1), no low-pass filter:
+        the only scale, a wavelet in every block, has one sample in its window."""
+        x = RNG.standard_normal((1, 2, 5, 5, size_1d))
+        J, L, pbc = (1, 1), (4, 2), (False, periodic_1d)  # noqa: N806
+        window = tensor_prod.spec_map_window_lowpass_tensor_prod(
+            x.shape[2:], (2, 1), J, L, pbc, None, (0, 0), None, crop="c"
+        )
+        assert window.sum() == 1, "precondition of the case"
+        stats = tensor_prod.spec_statistics_lowpass_tensor_prod(
+            x, (2, 1), J, L, pbc, None, crop="c", standardize=False
+        )
+        assert np.isnan(stats["S1"]).all()
+        assert np.isnan(stats["S2"]).all()
 
 
 # ---------------------------------------------------------------------- shift and LF33

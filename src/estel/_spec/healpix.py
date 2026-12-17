@@ -914,7 +914,7 @@ def spec_statistics_centred_healpix(
        the covariances ``G - m_{i|k} conj(m_{k|i})`` over the window of their pair (S2 over that
        of its map), the two means over that same window, always corrected, since the plan proves
        no mean zero on HEALPix data. An empty window gives NaN (OP-3); a window of one pixel gives
-       NaN for S2, S3 and S4, and S1 keeps its mean (M-COV, "The window").
+       NaN too, for S1 as for S2, S3 and S4 (M-COV, "The window").
 
     The pairs of channels as in ``spec_scattering_healpix``; no normalisation and no reduction.
     """
@@ -943,7 +943,7 @@ def spec_statistics_centred_healpix(
                         r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
                         r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
                         first = r1 * np.conj(r2)
-                    s1[:, c1, c2, j, ell] = common.spec_window_mean(first, windows["S1"][j])
+                    s1[:, c1, c2, j, ell] = common.spec_first_moment_window(first, windows["S1"][j])
                     s2[:, c1, c2, j, ell] = common.spec_covariance_window(
                         z1, z2, windows["S2"][j], True
                     )
@@ -1099,8 +1099,7 @@ def spec_statistics_lowpass_healpix(
     terms those of ``spec_statistics_centred_healpix`` (LF33); X always centred over its valid
     pixels, since the plan proves no mean zero on HEALPix data, and every S2, S3 and S4 at J
     corrected. There is no border, so no crop to choose. An empty window gives NaN (OP-3); a window
-    of one pixel gives NaN for S2, S3, S4 and S1[J], and every other S1 keeps its mean (M-COV,
-    "The window").
+    of one pixel gives NaN too, for S1 as for S2, S3 and S4 (M-COV, "The window").
     """
     nb, nc = x.shape[:2]
     pairs = common._channel_pairs(cross_matrix, nc)
@@ -1136,7 +1135,7 @@ def spec_statistics_lowpass_healpix(
                 r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
                 r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
                 first = r1 * np.conj(r2)
-            s1[:, c1, c2, J, 0] = common.spec_first_moment_centred(first, windows["S1"])
+            s1[:, c1, c2, J, 0] = common.spec_first_moment_window(first, windows["S1"])
             s2[:, c1, c2, J, 0] = common.spec_covariance_window(z1, z2, windows["S2"], True)
             for a, b in [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]:
                 for j1 in range(J + 1):

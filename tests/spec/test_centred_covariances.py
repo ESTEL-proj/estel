@@ -94,6 +94,9 @@ XTP = RNG.standard_normal((1, 2, 8, 8, 8)) + 0.5
 # 16 x 16 in block 0, so that the second layer keeps valid samples around the missing one.
 XTP_MASKED = RNG.standard_normal((1, 2, 16, 16, 8)) + 0.5
 XHP = RNG.standard_normal((1, 2, 12 * 16)) + 1.0
+X_ONE_TENSOR_PROD = np.random.default_rng(16).standard_normal(
+    (1, 2, 5, 5, 5)
+)  # one sample in the window
 XHP_LARGE = RNG.standard_normal((1, 2, 12 * 64)) + 1.0
 XHP_PARTIAL = RNG.standard_normal((1, 2, 128)) + 1.0
 PARTIAL_CELLS = np.arange(128)  # two of the twelve faces at nside 8, NESTED indices
@@ -330,7 +333,8 @@ def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
 
 def _direct_first(z1: Any, z2: Any, window: Bool, auto: bool) -> Any:
     """S1 over the window of its map: the mean of |z| (auto), or of r1 r2* (cross, M-S1), with
-    no correction; NaN when the window is empty."""
+    no correction; NaN when the window is empty or has one sample, as its S2 (M-COV, "The
+    window")."""
     if auto:
         first = np.abs(z1)
     else:
@@ -339,7 +343,7 @@ def _direct_first(z1: Any, z2: Any, window: Bool, auto: bool) -> Any:
                 z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
             )
     inside = first[..., window]
-    if inside.shape[-1] == 0:
+    if inside.shape[-1] < 2:
         return np.full(inside.shape[:-1], np.nan)
     return inside.mean(axis=-1)
 
@@ -924,10 +928,10 @@ class TestWindows:
 
 
 class TestOnePixel:
-    """A window of one pixel leaves out a covariance, NaN, as an empty one does: it would be 0
-    whatever the data (M-COV, "The window"; the maintainer's decision of 16 December 2026). It
-    leaves out too the S1 of a map centred first over its window; every other S1 keeps its
-    mean."""
+    """A window of one pixel leaves its coefficients out, NaN, as an empty one does (M-COV, "The
+    window"; the maintainer's decisions of 16 December 2026): a covariance would be 0 whatever the
+    data, and S1 the value of a single pixel. S1 and S2 share the window of their map, so they are
+    left out together, whatever its last filter."""
 
     # The values at the samples 0, 1 and 2, worked out by hand over the samples 0 and 1: the second
     # moment G = ((1+2i)·2 + 3·(-4i)) / 2 = 1 - 4i, and the means 2 + i and 1 + 2i.
@@ -956,15 +960,13 @@ class TestOnePixel:
         [([False, False, False], np.nan), ([False, True, False], np.nan), ([True, True, False], 2)],
         ids=["0", "1", "2"],
     )
-    def test_the_s1_of_a_centred_map_needs_two_pixels(
-        self, window: list[bool], expected: float
-    ) -> None:
+    def test_s1_needs_two_pixels(self, window: list[bool], expected: float) -> None:
         first = np.array([[1.0, 3.0, 5.0]])
-        _close(common.spec_first_moment_centred(first, np.array(window)), [expected])
+        _close(common.spec_first_moment_window(first, np.array(window)), [expected])
 
-    def test_a_wavelet_scale_over_one_pixel_keeps_its_raw_s1_only(self) -> None:
+    def test_a_wavelet_scale_over_one_pixel_is_left_out(self) -> None:
         """1D, open, 32 samples, J = 3, samples 7 and 8 missing: the window of W_2 x keeps one
-        pixel. Its S1 is finite and its S2 NaN, not 0, so that what M-NORM divides by that S2 is
+        pixel. Its S1 and its S2 are NaN, not 0 for S2, so that what M-NORM divides by that S2 is
         NaN: S1 and S2 at j = 2, S3 with j2 or j3 = 2, S4 with j1 or j2 = 2. Nothing is infinite."""
         invalid = _mask((32,), [(7,), (8,)])
         case = {"geometry": "cartesian", "x": X_LARGE_1D[..., :32], "ndim": 1, "J": 3, "L": 2,
@@ -973,9 +975,9 @@ class TestOnePixel:
         assert [int(w.sum()) for w in windows["first"]] == [22, 7, 1], "precondition of the case"
         stats = _statistics(case)
         upper = np.triu(np.ones((2, 2), dtype=bool))  # S1 and S2 hold the pairs c1 ≤ c2
-        assert np.isfinite(stats["S1"][:, upper]).all()
-        assert np.isfinite(stats["S2"][:, upper, :2]).all()
-        assert np.isnan(stats["S2"][:, :, :, 2]).all()
+        for family in ("S1", "S2"):
+            assert np.isfinite(stats[family][:, upper, :2]).all()
+            assert np.isnan(stats[family][:, :, :, 2]).all()
         normalized = common.spec_normalize(stats, common.spec_reference(stats))
         assert np.isnan(normalized["S1"][:, :, :, 2]).all()
         assert np.isnan(normalized["S2"][:, :, :, 2]).all()
@@ -1000,10 +1002,10 @@ class TestOnePixel:
         assert np.isnan(stats["S1"][:, :, :, 1, 1]).all()
         assert np.isnan(stats["S2"][:, :, :, 1, 1]).all()
 
-    def test_a_mixed_scale_over_one_sample_keeps_its_s1_tensor_prod(self) -> None:
+    def test_a_mixed_scale_over_one_sample_is_left_out_tensor_prod(self) -> None:
         """Sizes 2 x 2 and 5, open, the low-pass filter in block 0 only: at the scale (1, 0), the
         low-pass filter then a wavelet, the map has one sample in its window. It is a wavelet map,
-        not centred: its S1 is the modulus of that sample, and its S2 is left out."""
+        not centred, whose modulus is not 0: its S1 is left out all the same, with its S2."""
         x = RNG.standard_normal((1, 2, 2, 2, 5))
         case = {"geometry": "tensor_prod", "x": x, "J": (1, 1), "L": (4, 2),
                 "pbc": (False, False), "lowpass": (True, False)}  # fmt: skip
@@ -1011,10 +1013,43 @@ class TestOnePixel:
         window = windows["S1"][1, 0]
         assert window.sum() == 1, "precondition of the case"
         stats = _statistics(case)
-        expected = np.abs(maps["first"][1, 0][:, 0][..., window])[..., 0]  # (Nb, 1, L1)
-        _close(stats["S1"][:, 0, 0, 1, 0, :1], expected)
-        assert (expected > 0).all()
+        assert (np.abs(maps["first"][1, 0][..., window]) > 0).all()
+        assert np.isnan(stats["S1"][:, :, :, 1, 0]).all()
         assert np.isnan(stats["S2"][:, :, :, 1, 0]).all()
+
+    @pytest.mark.parametrize(
+        ("case", "n_pixels"),
+        [
+            ({"geometry": "cartesian", "x": X2D[..., :5, :5], "ndim": 2, "J": 1, "L": 4,
+              "pbc": False}, [1]),
+            ({"geometry": "cartesian", "x": X2D[..., :5, :6], "ndim": 2, "J": 1, "L": 4,
+              "pbc": False}, [2]),
+            ({"geometry": "healpix", "x": X_LARGE_1D[..., :4], "nside": 2, "J": 2, "L": 4,
+              "cell_ids": np.arange(4)}, [4, 1]),
+            ({"geometry": "tensor_prod", "x": X_ONE_TENSOR_PROD, "J": (1, 1), "L": (4, 2),
+              "pbc": (False, False), "lowpass": (False, False)}, [1]),
+            ({"geometry": "tensor_prod", "x": X_ONE_TENSOR_PROD[..., :1], "J": (1, 1), "L": (4, 2),
+              "pbc": (False, True), "lowpass": (False, False)}, [1]),
+        ],
+        ids=["2d-one", "2d-two", "healpix-one", "tensor-prod-one", "tensor-prod-one-periodic"],
+    )  # fmt: skip
+    def test_a_wavelet_scale_needs_two_pixels(
+        self, case: dict[str, Any], n_pixels: list[int]
+    ) -> None:
+        """S1 and S2 of each scale are finite over two pixels or more, both NaN over one. 2D, open,
+        J = 1: 5 x 5 leaves one pixel and 5 x 6 two, 2 cut on each side. HEALPix, the 4 children of
+        one pixel of nside 1, J = 2: level 1 has one pixel. Tensor products, J = (1, 1): 5 x 5 and
+        5, both open, and 5 x 5, open, with a periodic block of one sample, where the plan proves a
+        zero mean."""
+        _, windows = _maps_and_windows(case)
+        first = windows["first"]
+        kept = [int(w.sum()) for w in (first.values() if isinstance(first, dict) else first)]
+        assert kept == n_pixels, "precondition of the case"
+        stats = _statistics(case)
+        upper = np.triu(np.ones((2, 2), dtype=bool))
+        s1_s2 = np.stack([stats["S1"], stats["S2"]], axis=-1)[:, upper]  # (Nb, pairs, j, …)
+        expected = np.reshape(np.array(n_pixels) > 1, (-1, *(1,) * (s1_s2.ndim - 3)))
+        np.testing.assert_array_equal(np.isfinite(s1_s2), np.broadcast_to(expected, s1_s2.shape))
 
 
 @pytest.mark.maths("M-WIN")
