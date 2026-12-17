@@ -264,6 +264,7 @@ def test_time_reversal_swaps_the_orientations(case: Case) -> None:
     base = _statistics(case, fields, mask)
     reversed_mask = None if mask is None else mask[::-1].copy()
     found = _statistics(case, fields[..., ::-1].copy(), reversed_mask)
+    found = {family: grid.copy() for family, grid in found.items()}  # JAX's are read-only
     expected = dict(base)
     for family, n_axes in ORIENTATION_AXES.items():
         expected[family] = np.full_like(base[family], np.nan)
