@@ -897,12 +897,13 @@ def spec_statistics_centred_cartesian(
 
 STEPS = ("down", "psi", "phi")
 """The steps of a map's history along one Cartesian domain: a downsampling (M-DOWN, stride 2), a
-wavelet ψ_l at its level (M-CONV) and the low-pass filter Φ (M-DOWN without the stride, M-LP2)."""
+wavelet ψ_l at its level (M-CONV) and the low-pass filter Φ (M-DOWN without the stride,
+M-LOWPASS)."""
 
 
 def spec_smooth_cartesian(x: Array, ndim: int, pbc: bool) -> Array:
     """Φ y, the smoothing of ``y`` along its last ``ndim`` axes without the stride. Implements
-    M-LP2 of ``docs/maths_step2.md`` ("Realisation"), with M-DOWN, M-SMOOTH-2D and M-SMOOTH-1D.
+    M-LOWPASS of ``docs/maths_step2.md`` ("Realisation"), with M-DOWN, M-SMOOTH-2D and M-SMOOTH-1D.
 
     ``Φ y[n] = Σ_m s[m] ỹ[n + m]``, with s the smoothing kernel and ỹ the array padded as M-DOWN
     pads it, 2 samples before and 3 after on each axis, circular if ``pbc``, replicate otherwise:
@@ -924,7 +925,7 @@ def spec_smooth_masked_cartesian(
     x: Array, invalid: Mask, ndim: int, pbc: bool
 ) -> tuple[Array, Mask]:
     """Φ y with the invalid samples ``invalid`` of y: the smoothed array and its invalid samples.
-    Implements M-LP2 of ``docs/maths_step2.md`` ("With a mask"): one step of M-DOWN-MASK without
+    Implements M-LOWPASS of ``docs/maths_step2.md`` ("With a mask"): one step of M-DOWN-MASK without
     the stride.
 
     The invalid samples of y are set to 0, Φ of the result is divided by 1 - f, with f = Φ m the
@@ -967,7 +968,7 @@ def spec_lowpass_sides_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> tuple[tuple[int, int], ...]:
     """The widths at the start and at the end of each axis of the window of a map, 1D or 2D, from
-    its ``history`` (the steps of ``STEPS`` from the field at level 0). Implements M-LP2 of
+    its ``history`` (the steps of ``STEPS`` from the field at level 0). Implements M-LOWPASS of
     ``docs/maths_step2.md`` ("Windows"), with M-CROP.
 
     A periodic axis has no border: both widths are 0. On a non-periodic axis, β at the start and
@@ -999,7 +1000,8 @@ def spec_window_sides_cartesian(
     """The window of a map at its level, True on the samples it reads: the level without
     ``sides[i][0]`` samples at the start and ``sides[i][1]`` at the end of axis i, minus its
     ``invalid`` samples. Implements M-WIN of ``docs/maths_step2.md`` (the window of a map), with
-    M-LP2 ("Windows"). The window of a pair is the intersection of the windows of its two maps."""
+    M-LOWPASS ("Windows"). The window of a pair is the intersection of the windows of its two
+    maps."""
     window = np.zeros(level_shape, dtype=bool)
     inside = zip(level_shape, sides, strict=True)
     window[tuple(slice(lo, max(n - hi, lo)) for n, (lo, hi) in inside)] = True
@@ -1011,7 +1013,7 @@ def spec_window_sides_cartesian(
 def spec_lowpass_histories_cartesian(J: int) -> dict[Any, tuple[str, ...]]:  # noqa: N803
     """The history of each map of the low-pass band, keyed as in ``spec_maps_lowpass_cartesian``:
     ``"X"``, Φ x⁽ᴶ⁻¹⁾ (J - 1 downsamplings, then Φ); j₁ < J, the arm Φ D U_{j₁} (j₁
-    downsamplings, ψ, J - 1 - j₁ downsamplings, Φ); J, the arm Φ U_J (Φ twice). Implements M-LP2
+    downsamplings, ψ, J - 1 - j₁ downsamplings, Φ); J, the arm Φ U_J (Φ twice). Implements M-LOWPASS
     of ``docs/maths_step2.md`` ("Maps")."""
     out: dict[Any, tuple[str, ...]] = {"X": ("down",) * (J - 1) + ("phi",)}
     for j1 in range(J):
@@ -1030,8 +1032,8 @@ def spec_maps_lowpass_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> dict[str, Any]:
     """The maps of the low-pass band at level J-1, from the centred field ``x``,
-    ``(Nb, Nc, *spatial)``, and their masks, 1D or 2D. Implements M-LP2 of ``docs/maths_step2.md``
-    ("Maps", "With a mask"), with M-DOWN, M-DOWN-MASK, M-W1 and M-MASK.
+    ``(Nb, Nc, *spatial)``, and their masks, 1D or 2D. Implements M-LOWPASS of
+    ``docs/maths_step2.md`` ("Maps", "With a mask"), with M-DOWN, M-DOWN-MASK, M-W1 and M-MASK.
 
     - ``"X"``: X = Φ x⁽ᴶ⁻¹⁾, ``(Nb, Nc, *spatial)``, with ``"mask_X"``, from m⁽ᴶ⁻¹⁾;
     - ``"arms"[j1]`` for j₁ < J: Φ D_{j₁→J-1} U_{j₁} x, ``(Nb, Nc, L, *spatial)``, with
@@ -1076,8 +1078,8 @@ def spec_windows_lowpass_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> dict[str, Any]:
     """The windows of the low-pass band at level J-1, True on the samples a mean reads, and what
-    the plan proves, 1D or 2D. Implements M-LP2 of ``docs/maths_step2.md`` ("Windows"), M-WIN (one
-    window per pair) and M-COV ("What the plan centres"), with the masks of ``maps``
+    the plan proves, 1D or 2D. Implements M-LOWPASS of ``docs/maths_step2.md`` ("Windows"), M-WIN
+    (one window per pair) and M-COV ("What the plan centres"), with the masks of ``maps``
     (``spec_maps_lowpass_cartesian``).
 
     - ``"maps"``: the window of each map, keyed ``"X"``, j₁ < J (the arm Φ D U_{j₁}) and J (the
@@ -1124,7 +1126,7 @@ def spec_statistics_lowpass_cartesian(
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, 1D or 2D, with the
     low-pass filter as the scale J, in full grids with J + 1 scales, centred as M-COV says.
-    Implements M-LP2 of ``docs/maths_step2.md`` ("Index", "Statistics", "Which combinations",
+    Implements M-LOWPASS of ``docs/maths_step2.md`` ("Index", "Statistics", "Which combinations",
     "Storage", "Windows"), with M-COV, M-WIN, M-S1 to M-S4 and M-CHAN.
 
     - The wavelet terms, every j < J and every S3 and S4 with j₃ < J, and ``mean`` and ``var``:
