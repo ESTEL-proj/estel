@@ -75,8 +75,8 @@ class STOperator:
     standardize : bool
         Remove the mean and divide by the standard deviation of each map before the transform
         (M-STD), True by default (OP-120); both values are kept with the statistics. A map of
-        zero variance then has NaN statistics. ``standardize=False`` transforms the map as it
-        is.
+        zero variance then has NaN statistics. ``standardize=False`` does not divide; the mean,
+        kept as the statistic ``mean``, is still removed first, but on HEALPix data (M-COV).
     cross_matrix : array_like or None
         A boolean ``(Nc, Nc)`` array: the diagonal entry of a channel asks for its auto
         statistics, the entry ``[c1, c2]``, c1 < c2, for the cross statistics of the pair; the
@@ -318,9 +318,10 @@ class STOperatorTensorProd(STOperator):
     data : Data
         An example of the data, an ``estel.DataTensorProd``: its blocks, their sizes and
         ``pbc``, its mask and its number of channels fix the operator; its values are not
-        read. A mean with no valid pixel after the mask and the border crops is NaN in the full
-        grid and left out of ``to_vector``, with one warning listing such means; a whole family
-        with none raises (M-MEAN, OP-3).
+        read. A mean with no valid pixel after the mask and the border crops, or with a single
+        one, is NaN in the full grid and left out of ``to_vector``, with one warning for each of
+        the two kinds, listing such means; a family where no mean is left raises (M-MEAN, OP-3;
+        M-COV, "The window").
     J : sequence or None
         One number of scales per block, as a list, for example ``[4, 3]``; an entry ``None``,
         or ``J=None``, gives the default of the block, ⌊log₂ min N⁽ᵃ⁾⌋ - 2 (M-DEF-TENSORPROD). The

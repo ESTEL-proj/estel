@@ -945,8 +945,8 @@ class STPlanTensorProd(STPlan):
     @property
     def empty_scales(self) -> tuple[tuple[int, ...], ...]:
         """The scales whose S1 and S2 have no valid pixel: NaN coefficients, not computed and
-        not stored (M-MEAN, OP-3), in lexicographic order; empty without missing values, as for
-        the next two (``LoopTensorProd.empty``)."""
+        not stored (M-MEAN, OP-3), in lexicographic order (``LoopTensorProd.empty``, as for the
+        next two)."""
         return tuple(j for (j,) in self._empty("S1"))
 
     @property

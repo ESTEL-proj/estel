@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from estel import Data, Data1D, Data2D, DataTensorProd, STOperator, STOperatorTensorProd, _config
+from estel.backend import _registry
 from estel.functional import _scattering
 from estel.scattering import _loop
 from estel.scattering._plan import STPlanTensorProd
@@ -95,10 +96,13 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
     operator = STOperatorTensorProd(data, J=(1, 1), L=(4, 2), standardize=standardize)
     baseline = _vector(data, operator)
     calls: list[tuple[tuple[int, ...], bool]] = []
+    unstacked: list[Any] = []
 
     def counting(partial_sums: Any) -> Any:
         is_complex = "complex" in str(partial_sums.dtype)
         calls.append((tuple(int(n) for n in partial_sums.shape), is_complex))
+        if len(partial_sums.shape) != 2:
+            unstacked.append(partial_sums.dtype)
         return partial_sums
 
     replace_global_sum(counting)
@@ -119,6 +123,10 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
     assert all(shape[0] == 2 for shape in stacked)
     assert [call for call in calls if len(call[0]) != 2] == [((2, 1, 1, 1), False)]
     assert len(stacked) == len(calls) - 1
+    # That sum is in double precision in float32 too, where the backend has it (maths.md M-COV,
+    # "Numerical stability"): no later correction reaches S1.
+    xp = _registry.current_backend().xp
+    assert unstacked == [xp.result_type(xp.float64)]
 
 
 def test_global_sum_sits_between_the_sum_and_the_division(
