@@ -257,7 +257,9 @@ def _second_layer(
         s4_offsets=filters.s4_offsets[j3],
         s4_denominators=filters.s4_denominators[j3],
     )
-    means = None if plan.centring is None else plan.centring.second_layer.get(j3)
+    centring = plan.centring
+    # Read by their keys: missing windows or tables fail, never leave S3 and S4 uncentred.
+    means = centring.second_layer[j3] if centring is not None and centring.corrects else None
     return second_layer_sums(
         backend,
         xp.reshape(v, (n_batch, L, n_arms, L * n_channels, *tuple(v.shape[5:]))),
@@ -267,7 +269,6 @@ def _second_layer(
         with_s3,
         with_s4,
         means,
-        # Read by its key: a missing table fails, never leaves S3 and S4 uncentred.
         None if means is None else filters.centring[j3],
         windows,
     )

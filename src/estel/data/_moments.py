@@ -17,6 +17,7 @@ second order (reference, §3.2.3):
   OP-11, OP-36);
 * :func:`gram_sum`: the sums over the pixels of every product of two maps of a set, as one
   matrix product (maths_step2.md M-GRAM): the second-layer sums of a level;
+* :func:`remove_mean`: the mean of each map of the data removed, twice (M-COV);
 * :func:`standardize`: STL's ``standardize`` with ``mean_field=False`` (M-MOM).
 
 The weights are 0 wherever a pixel does not enter the mean, so the values there must be finite:
