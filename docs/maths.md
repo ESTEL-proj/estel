@@ -266,7 +266,7 @@ Since LF57, the non-periodic means of 2D and 1D data and of the blocks of tensor
 ```
 
 - `var` is **not centred**: it is the second moment, not the variance, unless the data was standardised first (`standardize=True`: off by default in STL, on by default in ESTEL, OP-120). The same holds for every "covariance" in STL: `cov(a, b)` = ⟨a · conj(b)⟩, without subtracting means. **⚠ OP-11**
-- Since LF33, on 2D and 1D data, the data mean is removed first (M-COV, "The data mean, first"): `var` is the variance of the field over its valid pixels, and `mean` keeps its values.
+- Since LF33, on 2D and 1D data and tensor products, the data mean is removed first (M-COV, "The data mean, first"): `var` is the variance of the field over its valid pixels, and `mean` keeps its values.
 - With standardisation (`standardize=True`): see M-STD.
 - **Source:** `ST_Operator.apply`, `cov`, `standardize`.
 
@@ -315,7 +315,7 @@ For c₁ = c₂ this formula reduces to the auto term, up to ε; this defines wh
 
 - **Auto:** S2\[c, c, j, ℓ\] = ⟨ |W\_{j,ℓ} x\_c|² ⟩.
 - **Cross:** S2\[c₁, c₂, j, ℓ\] = ⟨ W\_{j,ℓ} x\_{c₁} · conj(W\_{j,ℓ} x\_{c₂}) ⟩.
-- Since LF33, on 2D and 1D data, a covariance where the plan cannot prove a zero mean (M-COV).
+- Since LF33, on 2D and 1D data and tensor products, a covariance where the plan cannot prove a zero mean (M-COV).
 
 #### M-S3
 
@@ -327,7 +327,7 @@ S_3[c_1,c_2,j_2,j_3,\ell_2,\ell_3] = \Big\langle \big(\psi_{\ell_3} \star D_{j_2
 
 - Both channel orders are computed separately. **⚠ OP-14**
 - STL's own comments call these indices (j₁, j₂), while the code uses (j₂, j₃); this tab follows the code. **⚠ OP-15**
-- Since LF33, on 2D and 1D data, a covariance where the plan cannot prove a zero mean (M-COV).
+- Since LF33, on 2D and 1D data and tensor products, a covariance where the plan cannot prove a zero mean (M-COV).
 
 #### M-S4
 
@@ -337,7 +337,7 @@ For j₁ ≤ j₂ ≤ j₃:
 S_4[c_1,c_2,j_1,j_2,j_3,\ell_1,\ell_2,\ell_3] = \Big\langle \big(\psi_{\ell_3} \star D_{j_1\to j_3} U_{j_1,\ell_1} x_{c_1}\big)\ \overline{\big(\psi_{\ell_3} \star D_{j_2\to j_3} U_{j_2,\ell_2} x_{c_2}\big)} \Big\rangle
 ```
 
-- Since LF33, on 2D and 1D data, a covariance where the plan cannot prove a zero mean (M-COV).
+- Since LF33, on 2D and 1D data and tensor products, a covariance where the plan cannot prove a zero mean (M-COV).
 
 #### M-CHAN — Storage of channel pairs
 
@@ -366,7 +366,7 @@ S_4[c_1,c_2,j_1,j_2,j_3,\ell_1,\ell_2,\ell_3] = \Big\langle \big(\psi_{\ell_3} \
 8. flattening, if asked (M-FLAT).
 
 - With standardisation, `mean` is 0 and `var` is 1 up to rounding, by construction.
-- Since LF33, on 2D and 1D data, the data mean is removed at step 2 whatever `standardize` says, `mean` keeping its value (M-COV, "The data mean, first"); the power spectrum (step 5) reads the field as in 1.0.0.
+- Since LF33, on 2D and 1D data and tensor products, the data mean is removed at step 2 whatever `standardize` says, `mean` keeping its value (M-COV, "The data mean, first"); the power spectrum (step 5) reads the field as in 1.0.0.
 - **Source:** `ST_Operator.apply`, `_finalize_compute`.
 
 #### M-NORM
@@ -434,7 +434,7 @@ Missing entries are set to 0 for the transform; afterwards, a harmonic is NaN wh
 Flattening builds one vector from the statistics.
 
 - **Order:** `mean`, `var`, S1, S2, S3, S4, then PS if it was computed (checked, §1.9); within each family, the order of the stored tensor (row-major).
-- **Missing entries:** the NaN entries are removed (`keepnans=False`, the default): the structural NaN, and the means with no valid pixel.
+- **Missing entries:** the NaN entries are removed (`keepnans=False`, the default): the structural NaN, the means with no valid pixel, and, since LF33, those over a single one (M-COV, "The window").
 - **Batch:** by default the batch axis is flattened with the rest. With `keep_batch_dim=True`, the result is `(Nb, n)`, and the NaN must be at the same positions for every batch element. With `mean_along_batch=True`, every family is first averaged over the batch.
 - **Complex values:** two forms. With `flatten_complex=False`, the default, a complex vector, with `mean` and `var` cast to complex. With `flatten_complex=True`, a real vector: each complex coefficient becomes two reals (real part, imaginary part), except in S1, S2 and PS, of which only the real part is kept. That part is null only for the auto terms: the imaginary part of the cross-channel terms is dropped too. **⚠ OP-37**
 - **`mask_st`:** an optional boolean array over the flattened vector; True keeps a coefficient. Its length must be the vector's.
@@ -637,7 +637,7 @@ Grouped in three categories: (A) points that affect values or correctness, (B) c
 | --- | --- | --- | --- |
 | OP-9 | Width factor 2.5 tuned for L = 4 only: the valid range of L to set | reproduce in 1.0.0; a robust definition of the width factor for every L, tested, in step 2 (LF50) | reproduced |
 | OP-10 | Kernels cropped to 5×5 and centred, not renormalised; effective filters are cascades | reproduce, document; LF51 | reproduced |
-| OP-11 | `var` and every STL "covariance" are non-centred second moments (OP-36) | reproduce, document; changed in step 2 (LF33). Since LF33, on 2D and 1D data, `var` is the variance and S2, S3 and S4 are covariances where the plan cannot prove a zero mean (M-COV, §1.14); tensor products and HEALPix follow in LF33's next pull requests | differs |
+| OP-11 | `var` and every STL "covariance" are non-centred second moments (OP-36) | reproduce, document; changed in step 2 (LF33). Since LF33, on 2D and 1D data and tensor products, `var` is the variance and S2, S3 and S4 are covariances where the plan cannot prove a zero mean (M-COV, §1.14); HEALPix follows in LF33's next pull request | differs |
 | OP-12 | NaN threshold τ = 0.33 in 2D, 0.5 in 1D; reweighting 1/(1−f); a pixel whose missing fraction equals τ exactly is decided by the last bit of the smoothing kernel: ESTEL reproduces STL's correctly rounded smoothing kernel (`math.fsum`), and in float32 such ties may be decided differently from STL | reproduce, document; LF52 | reproduced |
 | OP-13 | Borders too large for the array are reduced, with a warning | reproduce, document; its effect is measured in OP-61. Since LF57, M-CROP (§1.12) replaces the reduction on 2D and 1D data and on the blocks of tensor products: a mean whose crop leaves no pixel is NaN (OP-3) | differs |
 | OP-14 | S1/S2 store c₁ ≤ c₂ only, S3/S4 both orders; conjugate duplicates (LF20) | reproduce; LF20 | reproduced |
@@ -653,7 +653,7 @@ Grouped in three categories: (A) points that affect values or correctness, (B) c
 | OP-32 | The per-level energy partition P of STL's kernels is only close to 1. Measured on the 5-tap kernels: in 1D, within 0.1 of 1 up to ω = 3π/4, falling to 0.23 at the Nyquist frequency; in 2D (L = 4, J = 5, with φ\_J), Λ lies between 0.22 and 1.76 in the disc of radius π, is anisotropic (more energy on the diagonals than on the axes), and is close to 0 in the corners of the frequency square | reproduce, document; LF22 | reproduced |
 | OP-33 | Gain convention: the analytic wavelets have a maximum gain of 1, so on real data they measure half the energy of their band; Λ counts both signs to compensate. Normalised statistics do not depend on it | reproduce, document | reproduced |
 | OP-34 | Tensor products (M-LP): the low-pass filter of a block is dropped, with a warning, when the block size is not divisible by 2^(J\_a), because STL obtains it by one more downsampling than the coarsest wavelet | reproduce, document; LF6 | reproduced |
-| OP-36 | STL computes raw second moments, not covariances; its `cov` has a `remove_mean` argument that was never implemented. This is exact for periodic data without mask. Otherwise the forgotten term M1(A)·conj(M1(B)), relative to the covariance, measured on a test field (orders of magnitude): from 1e-6 at j = 0 to 1e-2 at the coarsest scale for non-periodic data; about ten times more with a mask covering 20 % of the pixels; of order 1 for any term whose last filter is a low-pass filter | reproduce, document; LF33. Since LF33, M-COV (§1.14) subtracts it on 2D and 1D data, where the plan cannot prove a zero mean; tensor products and HEALPix follow in LF33's next pull requests | differs |
+| OP-36 | STL computes raw second moments, not covariances; its `cov` has a `remove_mean` argument that was never implemented. This is exact for periodic data without mask. Otherwise the forgotten term M1(A)·conj(M1(B)), relative to the covariance, measured on a test field (orders of magnitude): from 1e-6 at j = 0 to 1e-2 at the coarsest scale for non-periodic data; about ten times more with a mask covering 20 % of the pixels; of order 1 for any term whose last filter is a low-pass filter | reproduce, document; LF33. Since LF33, M-COV (§1.14) subtracts it on 2D and 1D data and tensor products, where the plan cannot prove a zero mean; HEALPix follows in LF33's next pull request | differs |
 | OP-37 | When flattening to a real vector, STL keeps only the real part of S1, S2 and PS, assuming they are real; this holds for the auto terms, but the imaginary part of the cross-channel terms is dropped, with the information it carries | reproduce, document; LF53 | reproduced |
 | OP-38 | Default of `cross_matrix` (STL's `compute_cross_matrix`): STL's code computes every pair c₁ ≤ c₂; its docstring says auto statistics only. ESTEL follows the code | follow STL's code | reproduced |
 | OP-39 | The real flattening drops the imaginary part of the cross-channel S1 and S2; STL's syntheses use the complex flattening, which keeps it, so `to_vector` and the synthesis loss do not see the same coefficients | reproduce: the synthesis loss keeps the complex form and `to_vector` stays as it is (transfer document, Part IV, §22, "The vector of the synthesis loss") | reproduced |
@@ -706,7 +706,7 @@ The low-pass filter is not counted: the scale with the low-pass filter of a bloc
 
 ### 1.13 Windows — M-WIN
 
-**Status:** defined by ESTEL (LF33), so this entry has no STL source. Decided (reference, §10.7.11, rules 4 and 5; LF33: one window per pair, 14 December 2026); moved from `docs/maths_step2.md` §6.1 on 15 December 2026. ESTEL computes it on 2D and 1D data since LF33; tensor products and HEALPix follow in LF33's next pull requests. This entry makes it precise.
+**Status:** defined by ESTEL (LF33), so this entry has no STL source. Decided (reference, §10.7.11, rules 4 and 5; LF33: one window per pair, 14 December 2026); moved from `docs/maths_step2.md` §6.1 on 15 December 2026. ESTEL computes it on 2D and 1D data and tensor products since LF33; HEALPix follows in LF33's next pull request. This entry makes it precise.
 
 A window w is the set of pixels of a level that enter a mean, with |w| their number. A mean is ⟨a⟩\_w = Σ\_{n ∈ w} a\[n\] / |w|.
 
@@ -720,7 +720,7 @@ A window w is the set of pixels of a level that enter a mean, with |w| their num
 
 ### 1.14 Centred covariances — M-COV
 
-**Status:** defined by ESTEL (LF33), so this entry has no STL source. Decided (reference, §10.7.11; LF33: the method and `center`, 23 November 2026; completed 11 December 2026); moved from `docs/maths_step2.md` §6.2 on 15 December 2026. ESTEL computes it on 2D and 1D data since LF33; tensor products and HEALPix follow in LF33's next pull requests. This entry gives the formulas, and what the plan centres.
+**Status:** defined by ESTEL (LF33), so this entry has no STL source. Decided (reference, §10.7.11; LF33: the method and `center`, 23 November 2026; completed 11 December 2026); moved from `docs/maths_step2.md` §6.2 on 15 December 2026. ESTEL computes it on 2D and 1D data and tensor products since LF33; HEALPix follows in LF33's next pull request. This entry gives the formulas, and what the plan centres.
 
 At a level, let A₁, …, A\_P be the maps whose moments are needed, and w the window of the pair (i, k) ("The window", below). With
 
@@ -759,7 +759,7 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
 - **Zero sums** (reference, §10.7.11, rule 3). Every band-pass kernel sums to zero: the construction of a bank fails when |Σ k| > 10⁻¹² max |k| for one of its kernels. The kernels of 1.0.0 sum to zero within 10⁻¹⁶ of Σ |k| (the 2D kernels at L = 1, 2 and 4, the 1D wavelet, the HEALPix kernel).
 - **The window** (M-WIN; reference, §10.7.11, rule 4). Each covariance runs over the window of its pair, its second moment G and its two means alike, so that the correction uses the same pixels as the moment it corrects: m\_{i|k} = ⟨A\_i⟩ over the window of the pair (i, k), and C\_ik = G\_ik − m\_{i|k} conj(m\_{k|i}). A map has one mean per window of its partners. S2 runs over the window of its map, that of S1; S1, which takes no correction, keeps the window of its own map (M-CROP). An empty window leaves its means empty: NaN, not computed, with one warning (M-MEAN, OP-3). A window of one pixel leaves its coefficients out in the same way, with a warning of its own: each mean is the pixel itself, so a covariance would be 0 whatever the data, and S1 would be the value of a single pixel, too noisy to be worth computing. So S1 and S2, which share the window of their map, are always computed or left out together, whatever the last filter of the map and whatever the normalisation; every other coefficient that M-NORM divides by an S2 left out is left out once normalised. One window per pair was decided on 14 December 2026, in place of one window per level, which a single badly masked arm emptied for every covariance of its level; the rule of one pixel, on 16 December 2026.
 - **Changes values?** Not for periodic 2D and 1D data and tensor products without mask and without low-pass terms, but `var` when `standardize=False` and the mean of the data is not zero. Elsewhere yes: the correction, HEALPix data included; the windows are those of 1.0.0, with the widths of M-CROP.
-- **Checked by** a direct NumPy covariance of the oracle's maps over each window, (A − m\_A)(B − m\_B)\*, against the corrected Gram form; by x → x + c leaving every statistic but `mean` unchanged in every geometry, borders and masks included; and by the statistics of periodic data without mask equal to those of 1.0.0; and by ESTEL against the oracle on 2D and 1D data (`tests/scattering/test_centring.py`).
+- **Checked by** a direct NumPy covariance of the oracle's maps over each window, (A − m\_A)(B − m\_B)\*, against the corrected Gram form; by x → x + c leaving every statistic but `mean` unchanged in every geometry, borders and masks included; and by the statistics of periodic data without mask equal to those of 1.0.0; and by ESTEL against the oracle on 2D and 1D data (`tests/scattering/test_centring.py`) and on tensor products (`tests/scattering/test_centring_tensor_prod.py`).
 
 ## 2. 1D
 
@@ -914,14 +914,14 @@ With `lowpass="ST"` (STL's default), each block may contribute a low-pass filter
 - **Index.** The low-pass filter of block a is the scale j\_a = J\_a, after its wavelets j\_a = 0 … J\_a − 1. It has one orientation, stored at index 0; the other orientation entries are NaN.
 - **Realisation.** The cascade of the smoothing kernels: the field at level d\_a = J\_a along block a, with no further computation; with a mask, each step of the cascade is a step of M-DOWN-MASK (M-MASK-TENSORPROD). In a scale that mixes it with wavelets of earlier blocks, it is the complex result of these blocks that is downsampled to level d\_a = J\_a (M-W1-TENSORPROD).
 - **Existence.** Block a has a low-pass filter only if each of its sizes is divisible by 2^(J\_a), one more downsampling than its wavelets need. Otherwise STL warns (`UserWarning`) and gives the block no low-pass filter; there is then no scale with the low-pass filter in every block. **⚠ OP-34**
-- **Mixed scales.** A scale with the low-pass filter in some blocks and a wavelet in at least one other is a zero-mean filter on a periodic domain, because of its wavelet factor. S1 and S2 are computed as for the wavelets, without centring.
+- **Mixed scales.** A scale with the low-pass filter in some blocks and a wavelet in at least one other is a zero-mean filter on a periodic domain, because of its wavelet factor. S1 and S2 are computed as for the wavelets, without centring; since LF33, S2 is corrected where the plan cannot prove a zero mean (M-COV).
 - **The scale with the low-pass filter in every block** is the only filter without zero mean. With X the field at level d = (J₀, …, J\_{B−1}):
 
 ```latex
 S_1 = \big\langle \lvert X - \langle X \rangle \rvert \big\rangle, \qquad S_2 = \big\langle \lvert X - \langle X \rangle \rvert^2 \big\rangle
 ```
 
-  S2 is then the variance of the coarse-grained field. This is the only centred covariance of STL. ⟨·⟩ runs over every pixel of X, periodic or not (M-BORDER-TENSORPROD); with a mask, over its valid pixels (M-MASK-TENSORPROD). **⚠ OP-42**
+  S2 is then the variance of the coarse-grained field. This is the only centred covariance of STL. ⟨·⟩ runs over every pixel of X, periodic or not (M-BORDER-TENSORPROD); with a mask, over its valid pixels (M-MASK-TENSORPROD). Since LF33, X is centred first only where the plan cannot prove its mean zero, and S2 is then corrected for its residual mean (M-COV). **⚠ OP-42**
 - **Cross-channel terms.** As M-S1 and M-S2, on the filtered field of the scale; for the scale with the low-pass filter in every block, on X − ⟨X⟩.
 - **No low-pass term in S3 and S4.** They are expected to nearly vanish when their last filter contains a low-pass filter, and are not computed. Since j₁ ≤ j₂ ≤ j₃ componentwise and the low-pass filter is the coarsest scale of its block, this removes every S3 and S4 that involves a low-pass filter. The wavelet scales are computed as without low-pass filters. **⚠ OP-43**
 - **Other values of `lowpass`.** `"PS"` adds a low-pass bin to the power spectrum, `("ST", "PS")` both, `None` neither; `True` and `False` are read as `"ST"` and `None`, and any other value raises a `ValueError`. ESTEL 1.0.0 has no tensor-product spectrum: `lowpass` takes `"ST"` or `None`.
@@ -967,6 +967,7 @@ Here W\_{j₃,ℓ₃} applied to a field already at level d = j₃ means the blo
 
 - **`mean` and `var`.** M-MOM over the spatial axes of all the blocks together, without border; the standardisation M-STD likewise. With a mask, over the observed samples (M-MASK-TENSORPROD).
 - **S1 and S2.** M-S1 and M-S2 on U\_{j,ℓ}, for every scale of 𝒥; the low-pass scales follow M-LP.
+- **Centring.** Since LF33, S2, S3 and S4 are covariances where the plan cannot prove a zero mean, scale by scale (M-COV).
 - **How STL reaches the second layer.** As for the first layer (M-W1-TENSORPROD), STL interleaves the downsamplings and the block convolutions: the modulus U\_{j₂} is brought along block 0 to the level of scale j₃ in that block and filtered along block 0, the complex result is downsampled along block 1 and filtered along block 1, and so on, and the result of the blocks 0 … a serves every j₃ that starts with the same indices. The values are those of the formulas up to rounding, without a mask; with one, this order defines them (M-MASK-TENSORPROD).
 - **Shapes** of the full-grid tensors, with one scale axis and one orientation axis per block:
 
@@ -1045,7 +1046,7 @@ The rule of §1.11 applies. OP-3, OP-4, OP-8, OP-12, OP-13, OP-26, OP-27, OP-34 
 | # | Point | Proposal | Status |
 | --- | --- | --- | --- |
 | OP-41 | Missing data are not supported in tensor products: the construction fails in the operator of the first block, with a `NotImplementedError` that asks for a 2D mask | ESTEL computes them, with masks as weights (LF8, M-MASK-TENSORPROD) | differs |
-| OP-42 | The only centred statistics of STL are S1 and S2 of the scale with the low-pass filter in every block; the mixed scales rely on the zero mean of a wavelet factor, exact only on a periodic domain (OP-36). Measured: the mean of a mixed scale is 2 to 7 % of the mean of its modulus when a block is not periodic, on 16 to 32 pixels | reproduce; LF33 | reproduced |
+| OP-42 | The only centred statistics of STL are S1 and S2 of the scale with the low-pass filter in every block; the mixed scales rely on the zero mean of a wavelet factor, exact only on a periodic domain (OP-36). Measured: the mean of a mixed scale is 2 to 7 % of the mean of its modulus when a block is not periodic, on 16 to 32 pixels | reproduce; LF33. Since LF33, M-COV (§1.14) corrects S2, S3 and S4 at every scale where the plan cannot prove a zero mean, the mixed scales included, whose S1 is not centred | differs |
 | OP-43 | No S3 or S4 involves a low-pass filter; they are assumed to nearly vanish | reproduce; LF6 | reproduced |
 | OP-44 | The reductions are not defined on tensor-product statistics. In STL they raise a `TypeError`, after the computation; `to_iso` fails with S1 and S2 already averaged over one axis, and `to_angular_ft` with an integer number of harmonics returns a transform over orientation axes of different blocks, without error | ESTEL raises a clear error, before the computation; LF26 | differs |
 | OP-57 | `conv_history = [[]] * nblock` makes every block share one list. Closed (T3.0): no value depends on it. STL never modifies these lists in place, it replaces them; with one list per block given explicitly, S1 to S4 are bit for bit the same (case B) | nothing to reproduce | closed |
@@ -1119,7 +1120,7 @@ y' = \psi^{(a)}_{\ell_a} \star_a y, \qquad m' = \Delta_a m = \mathbb 1\big[(E_a 
 
 **Low-pass filter** (M-LP). At the scale with the low-pass filter in every block, X − ⟨X⟩\_w, w = Ω\_J ∖ m⁽ᴶ⁾, the window of its S1 and S2: no statistic reads a missing sample.
 
-**Empty windows.** As M-MEAN and OP-3: a coefficient whose window has no pixel is NaN in the full grid, decided by the plan; it is not computed, `to_vector` leaves it out, one warning lists such coefficients when the operator is built, and an error is raised only if a whole family has no computable coefficient.
+**Empty windows.** As M-MEAN and OP-3: a coefficient whose window has no pixel is NaN in the full grid, decided by the plan; it is not computed, `to_vector` leaves it out, one warning lists such coefficients when the operator is built, and an error is raised only if a whole family has no computable coefficient. Since LF33, a window of one pixel leaves its coefficients out in the same way, with a warning of its own (M-COV, "The window").
 
 **Separable masks.** When m⁽⁰⁾ is the union of masks p\_a each on one block, as the list form of `mask` gives, every mask above is the union of the masks of p\_a under M-MASK and M-DOWN-MASK on the geometry of block a, with τ\_a and E\_a, each constant along the other blocks. Along a block b, at fixed coordinates of the other blocks, the mask is either p\_b's or constant: a constant mask is left unchanged, since Δ\_b reads one value and D\_b m = m Σ s\_b, with Σ s\_b = 1 in 1D and 1.00000004 in 2D (OP-59), above τ\_b where m = 1 and 0 elsewhere. The factors (1 − m) and 1/(1 − f) are then products of functions of one block each and commute with the operations along the other blocks: the order of the blocks changes no value, and |w| = ∏\_a #(C\_a ∖ m\_a), the product of per-block valid weights. A mask on one block only, constant along the others, is the case of one p\_a.
 

@@ -1899,15 +1899,17 @@ def spec_apply_tensor_prod(
     flatten: bool = False,
 ) -> Statistics:
     """The statistics of a tensor-product field: the whole of ``apply``, in its order (M-ORDER).
-    Implements M-DATA-TENSORPROD, M-DEF-TENSORPROD, M-S-TENSORPROD, M-NORM-TENSORPROD, and M-MOM,
-    M-STD and M-FLAT over the spatial axes of every block together.
+    Implements M-DATA-TENSORPROD, M-DEF-TENSORPROD, M-S-TENSORPROD, M-NORM-TENSORPROD, M-COV,
+    and M-MOM, M-STD and M-FLAT over the spatial axes of every block together.
 
     1. promotion to ``(Nb, Nc, …)``, J and L per block, and channel pairs (M-DATA-TENSORPROD,
     M-DEF-TENSORPROD,
        M-CHAN); the low-pass filters (M-LP);
-    2. standardisation, if asked, over the spatial axes of every block (M-STD);
-    3. ``mean`` and ``var`` over the same axes, without border (M-MOM);
-    4. the scattering statistics S1 to S4 (M-S-TENSORPROD);
+    2. to 4. ``spec_statistics_centred_tensor_prod`` (M-COV, M-WIN; since LF33): the data mean
+       removed first over the spatial axes of every block, the standardisation if asked (M-STD),
+       ``mean`` and ``var`` over the same axes, without border (M-MOM, ``var`` the variance), and
+       the scattering statistics S1 to S4 (M-S-TENSORPROD), centred where the plan cannot prove a
+       zero mean;
     5. normalisation (M-NORM-TENSORPROD): ``norm="self"`` by the statistics themselves,
     ``norm="ref"``
        by ``ref``, the ``"reference"`` of other statistics, ``norm="none"`` not at all;
@@ -1921,10 +1923,9 @@ def spec_apply_tensor_prod(
     With missing data, ``mask`` or the NaN of a single map (``spec_read_mask_tensor_prod``), the
     statistics are those of M-MASK-TENSORPROD (also implemented): the missing samples are set to 0
     before anything else, x ← (1 - m⁽⁰⁾) x (OP-27); steps 2 and 3 are taken over Ω_0 minus m⁽⁰⁾,
-    population normalisation; step 4 is ``spec_scattering_masked_tensor_prod``; steps 5 and 6 are
-    unchanged, a coefficient with an empty window being NaN and left out of the vector (M-MEAN,
-    OP-3). A mask with no missing pixel goes through this path. Without missing data every step
-    is the path without mask, line for line.
+    population normalisation; step 4 follows the order of M-MASK-TENSORPROD; steps 5 and 6 are
+    unchanged, a coefficient with an empty window, or a window of one sample, being NaN and left
+    out of the vector (M-MEAN, OP-3; M-COV). A mask with no missing pixel goes through this path.
     """
     if norm not in ("self", "ref", "none"):
         raise ValueError(f'norm={norm!r}: pass "self", "ref" or "none" (M-NORM).')
@@ -1940,33 +1941,24 @@ def spec_apply_tensor_prod(
     invalid = spec_read_mask_tensor_prod(x, blocks, mask)
     flags = spec_lowpass_tensor_prod(blocks, x.shape[2:], n_scales, lowpass)
     out: Statistics = {"J": n_scales, "L": n_orient, "lowpass": flags}
-    if invalid is None:
-        # Every pixel of every block, as one axis, for the means of M-MOM and M-STD.
-        flat = x.reshape(*x.shape[:2], -1)
-        if standardize:  # 2
-            flat, out["mean_pre_std"], out["std_pre_std"] = common.spec_standardize(flat, 1)
-            x = flat.reshape(x.shape)
-        out["mean"], out["var"] = common.spec_moments(flat, 1)  # 3
-        out.update(  # 4
-            spec_scattering_tensor_prod(
-                x, blocks, n_scales, n_orient, periodic, flags, cross_matrix
-            )
-        )
-    else:  # M-MASK-TENSORPROD
+    if invalid is not None:
         # x ← (1 - m⁽⁰⁾) x before anything else (OP-27), with where: a NaN read as the mask is 0.
         x = np.where(invalid, 0.0, x)
-        flat, flat_invalid = x.reshape(*x.shape[:2], -1), invalid.reshape(-1)
-        if standardize:  # 2, over Ω_0 minus m⁽⁰⁾
-            flat, out["mean_pre_std"], out["std_pre_std"] = common.spec_standardize(
-                flat, 1, flat_invalid
-            )
-            x = flat.reshape(x.shape)
-        out["mean"], out["var"] = common.spec_moments(flat, 1, flat_invalid)  # 3
-        out.update(  # 4
-            spec_scattering_masked_tensor_prod(
-                x, invalid, blocks, n_scales, n_orient, periodic, flags, cross_matrix
-            )
+    # 2 to 4: the data mean removed first, the standardisation, mean and var, and S1 to S4,
+    # centred where the plan cannot prove a zero mean (M-COV, M-WIN; LF33).
+    out.update(
+        spec_statistics_centred_tensor_prod(
+            x,
+            blocks,
+            n_scales,
+            n_orient,
+            periodic,
+            flags,
+            invalid,
+            cross_matrix,
+            standardize,
         )
+    )
     out["reference"] = None
     if norm != "none":  # 5
         # ref is None exactly with norm="self", checked above (M-NORM).

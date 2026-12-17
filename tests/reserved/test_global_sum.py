@@ -85,9 +85,13 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
 ) -> None:
     """The loop of tensor products reaches a replaced hook too: once for the moments of the
     field, once per scale of the first layer, once for the centring of the scale with the
-    low-pass filter in every block, and once per wavelet scale of the second layer."""
+    low-pass filter in every block, where the plan does not prove its mean zero (here a block is
+    open), and once per wavelet scale of the second layer; before them, ``extra`` calls for the
+    two moments of the standardisation, or one for the data mean removed first without it
+    (maths.md M-COV, "The data mean, first"; LF33)."""
     field = np.random.default_rng(2).standard_normal((2, 1, 8, 8, 8))
-    data = DataTensorProd(field, [Data2D, Data1D], pbc=[True, True])
+    data = DataTensorProd(field, [Data2D, Data1D], pbc=[True, False])
+    extra = extra if standardize else extra + 1
     operator = STOperatorTensorProd(data, J=(1, 1), L=(4, 2), standardize=standardize)
     baseline = _vector(data, operator)
     calls: list[tuple[tuple[int, ...], bool]] = []

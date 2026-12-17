@@ -30,12 +30,8 @@ from estel import Data, Data1D, Data2D, DataHealpix, STOperator, _config
 from estel._spec import cartesian
 from estel.backend import _registry
 from estel.data import _moments
-from estel.scattering._loop_single_domain import _window_sums
-from estel.scattering._plan import (
-    SecondLayerMeansSingleDomain,
-    STPlanSingleDomain,
-    _check_empty_means,
-)
+from estel.scattering._loop import means_over_maps, window_sums
+from estel.scattering._plan import STPlanSingleDomain, _check_empty_means
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-COV", "M-WIN")
@@ -399,11 +395,9 @@ def test_the_window_sums_are_accumulated_in_double_precision(
     monkeypatch.setattr(_moments, "GRAM_BLOCK", 1)
     row = np.array([1e8, 1.0, -1e8])
     maps = backend.asarray((row - 1j * row)[None], "complex64")  # one map of 3 pixels
-    windows = backend.asarray(np.array([[1.0, 1.0, 1.0], [0.0, 1.0, 1.0]]), "float32")
-    means = SecondLayerMeansSingleDomain(
-        boxes=(), arm_windows=(0,), band_window=None, counts=np.array([[3.0, 2.0], [2.0, 2.0]])
-    )
-    found = _numpy(_window_sums(backend, maps, means, windows, 1))
+    own = np.array([[1.0, 1.0, 1.0], [0.0, 1.0, 1.0]])
+    means = means_over_maps(list(own), (0,), None)
+    found = _numpy(window_sums(backend, maps, means, backend.asarray(own, "float32"), 1))
     assert found.dtype == np.complex64
     np.testing.assert_array_equal(found, np.array([[1 - 1j, (1 - 1e8) * (1 - 1j)]], np.complex64))
 

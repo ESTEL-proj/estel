@@ -23,7 +23,8 @@ order of its fields, and whose static part is the key of the plan it was built f
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import math
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
@@ -41,11 +42,11 @@ from ..statistics._layout import (
 )
 from ..wavelets._operator import MeanWeights, WaveletFilters
 from ..wavelets._operator_tensor_prod import build_wavelet_filters_tensor_prod
-from ._loop import gram_corners
+from ._loop import SecondLayerMeans, gram_corners
 from ._tensor_prod import ScaleTensorProd
 
 if TYPE_CHECKING:
-    from ._plan import SecondLayerMeansSingleDomain, STPlanSingleDomain, STPlanTensorProd
+    from ._plan import STPlanSingleDomain, STPlanTensorProd
 
 
 @dataclass(frozen=True, eq=False)
@@ -90,11 +91,8 @@ class _FilterFieldsSingleDomain:
     without it."""
     centring: Mapping[int, tuple[Any, Any, Any]] = field(default_factory=dict)
     """Per scale j3 of ``plan.centring.second_layer`` (maths.md M-COV; LF33), the tables of the
-    means of its second-layer maps over the windows of their pairs, the rows of the Gram product
-    ``(arm, l2, c)`` flattened: the window of each row, ``(P,)`` int32; the number of pixels of
-    the window of each pair of rows, ``(P, P)``, 1 where it is 0 (a pair the loop does not read);
-    and that of each row with the band map, ``(P,)``, likewise, or ``None`` without S3. Empty
-    when nothing is corrected."""
+    means of its maps over the windows of their pairs (:func:`centring_tables`). Empty when
+    nothing is corrected."""
 
 
 class STFilters:
@@ -153,6 +151,24 @@ def window_single_domain(weights: MeanWeights, array: Any) -> Any:
 # ---------------------------------------------------------------------- construction
 
 
+def centring_tables(
+    means: SecondLayerMeans,
+    rows_per_arm: int,
+    real: Callable[[NDArray[Any]], Any],
+    index: Callable[[NDArray[Any]], Any],
+) -> tuple[Any, Any, Any]:
+    """The tables of the means of one scale j3 that ``_loop.second_layer_sums`` reads, cast by
+    ``real`` and ``index``; the rows of the Gram product are ``(arm, l2, c)`` flattened, with
+    ``rows_per_arm`` rows per arm, each with the window of its arm. The window of each row, ``(P,)``
+    int32; the number of pixels each row shares with each window of the level, ``(P, D)``, 1
+    where it is 0 (no pair the loop reads); and the same for the band map, ``(D,)``, or ``None``
+    without S3. Shared by the two geometries."""
+    counts = np.where(means.counts > 0, means.counts, 1.0)
+    own = np.repeat(np.asarray(means.arm_windows, dtype=np.int64), rows_per_arm)
+    of_band = None if means.band_window is None else real(counts[means.band_window])
+    return index(own), real(counts[own]), of_band
+
+
 def build_filters_single_domain(
     plan: STPlanSingleDomain, backend_name: str, dtype: FloatDType, device: Any, tables: Any = None
 ) -> STFiltersSingleDomain:
@@ -178,16 +194,6 @@ def build_filters_single_domain(
         j3: gram_corners(rows, (plan.L,), len(plan.second_layer[j3].arms), plan.n_channels)
         for j3, rows in gather.s4_rows.items()
     }
-
-    def centring(means: SecondLayerMeansSingleDomain) -> tuple[Any, Any, Any]:
-        # The rows of the Gram product are (arm, l2, c): each has the window of its arm.
-        own = np.repeat(np.asarray(means.arm_windows, dtype=np.int64), plan.L * plan.n_channels)
-        pairs = means.counts[own][:, own]
-        with_band = None
-        if means.band_window is not None:
-            counts = means.counts[own, means.band_window]
-            with_band = real(np.where(counts > 0, counts, 1.0))
-        return index(own), real(np.where(pairs > 0, pairs, 1.0)), with_band
 
     return STFiltersSingleDomain(
         wavelets=plan.wavelets._build_filters(backend_name, dtype, device, tables),
@@ -216,7 +222,10 @@ def build_filters_single_domain(
         ),
         centring={}
         if plan.centring is None
-        else {j3: centring(means) for j3, means in plan.centring.second_layer.items()},
+        else {
+            j3: centring_tables(means, plan.L * plan.n_channels, real, index)
+            for j3, means in plan.centring.second_layer.items()
+        },
         _plan_key=plan._key,
     )
 
@@ -257,13 +266,12 @@ class _FilterFieldsTensorProd:
     """With missing values, per scale of S1 and S2 with a pixel, the window of its means
     (``FirstLayerScale.weights``), of the spatial shape at its level; empty without missing
     values."""
-    arm_windows: dict[ScaleTensorProd, Any] = field(default_factory=dict)
-    """With missing values, per wavelet scale j3, the window of each arm
-    (``SecondLayerScale.arm_windows``), ``(n_arms, 1, *spatial)``, which broadcasts over the
-    stack of the arms ``(…, n_arms, L·Nc, *spatial)``; empty without missing values."""
-    band_windows: dict[ScaleTensorProd, Any] = field(default_factory=dict)
-    """With missing values, per wavelet scale j3, the window of the band map, of the spatial
-    shape at j3; empty without missing values."""
+    windows: dict[ScaleTensorProd, Any] = field(default_factory=dict)
+    """With missing values, per wavelet scale j3, the distinct windows of the maps of its level
+    (``SecondLayerScale.windows``), ``(D, *spatial at j3)``; empty without missing values."""
+    centring: dict[ScaleTensorProd, tuple[Any, Any, Any]] = field(default_factory=dict)
+    """Per wavelet scale j3 whose S3 and S4 are corrected (``SecondLayerScale.means``; maths.md
+    M-COV), the tables of the means of its maps (:func:`centring_tables`)."""
     first_steps: dict[tuple[ScaleTensorProd, int], tuple[Any, Any]] = field(default_factory=dict)
     """With missing values, the maps of the steps of the first layer
     (``LoopTensorProd.first_steps``), the valid samples (bool) and the reweighting, of the spatial
@@ -272,8 +280,8 @@ class _FilterFieldsTensorProd:
         default_factory=dict
     )
     """With missing values, the maps of the steps of the second layer
-    (``LoopTensorProd.second_steps``), ``(n_arms, 1, *spatial)`` each, as :attr:`arm_windows`;
-    empty without missing values."""
+    (``LoopTensorProd.second_steps``), ``(n_arms, 1, *spatial)`` each, which broadcasts over the
+    stack of the arms ``(…, n_arms, L·Nc, *spatial)``; empty without missing values."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -335,10 +343,12 @@ def build_filters_tensor_prod(
         valid=None if mask is None else boolean(~mask),
         moments=real(loop.moments_weights),
         first_layer={f.scale: real(f.weights) for f in loop.first_layer if f.weights is not None},
-        arm_windows={
-            s.j3: real(stacked(s.arm_windows)) for s in second if s.arm_windows is not None
+        windows={s.j3: real(s.windows) for s in second if s.windows is not None},
+        centring={
+            s.j3: centring_tables(s.means, math.prod(plan.L) * plan.n_channels, real, index)
+            for s in second
+            if s.means is not None
         },
-        band_windows={s.j3: real(s.band_window) for s in second if s.band_window is not None},
         first_steps={key: (boolean(v), real(w)) for key, (v, w) in loop.first_steps.items()},
         second_steps={
             key: (boolean(stacked(valid)), real(stacked(reweight)))

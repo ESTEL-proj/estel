@@ -38,6 +38,7 @@ from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics._arrays import constant
 from tests._statistics import statistics_of
 from tests.parity._compare import (
+    SINGLE,
     assert_parity,
     compares,
     full_grid,
@@ -182,10 +183,13 @@ def _statistics_tensor_prod() -> dict[str, Any]:
 
 
 def test_normalisation_equals_the_fixture() -> None:
-    """``statistics_tensor_prod``: the normalised statistics of the three runs, their references
-    (``var_ref``, ``S2_ref_sqrt_chan_diag``) and the real and complex flat vectors equal STL's
-    (maths.md M-NORM-TENSORPROD, M-FLAT). S1 and S2 are normalised at every scale, the low-pass
-    scales included, S3 and S4 by the wavelet scales of the reference only."""
+    """``statistics_tensor_prod``: the normalised statistics of the three runs and their
+    references (``S2_ref_sqrt_chan_diag``) equal STL's (maths.md M-NORM-TENSORPROD), but what LF33
+    changed (``tests/parity/_compare.REMOVED``): ``var``, which ``norm="self"`` still sets to 1, its
+    reference, and S1 and S2 at the one scale M-COV corrects. S1 and S2 are normalised at every
+    scale, the low-pass scales included, S3 and S4 by the wavelet scales of the reference only.
+    The flat vectors of STL's own statistics, placed in the layout, equal STL's vectors, real and
+    complex (M-FLAT)."""
     arrays = _arrays("statistics_tensor_prod")
     for run, stats in _statistics_tensor_prod().items():
         var_ref = arrays[
@@ -193,16 +197,31 @@ def test_normalisation_equals_the_fixture() -> None:
         ]
         scale = float(np.sqrt(np.max(arrays[f"{run}_var"] * var_ref)))
         assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{run}_mean"], scale=scale)
-        assert_parity(_numpy(stats.full_grid("var")), arrays[f"{run}_var"])
-        for family in ("S1", "S2", "S3", "S4"):
-            assert_parity(_numpy(stats.full_grid(family)), full_grid(arrays, f"{run}_{family}"))
+        if run == "store":
+            assert_parity(_numpy(stats.full_grid("var")), arrays["store_var"])
+        grids = {
+            f: (_numpy(stats.full_grid(f)), full_grid(arrays, f"{run}_{f}")) for f in FAMILIES[2:]
+        }
         if run != "load":
             assert stats._reference is not None
-            assert_parity(_numpy(stats._reference.var), arrays[f"{run}_var_ref"])
-            assert_parity(_numpy(stats._reference.s2_sqrt), full_grid(arrays, f"{run}_s2_ref"))
-    store = _statistics_tensor_prod()["store"]
-    assert_parity(_numpy(store.to_vector()), arrays["vector_real"])
-    assert_parity(_numpy(store._to_complex_vector()), arrays["vector_complex"])
+            s2_ref = full_grid(arrays, f"{run}_s2_ref")
+            grids["s2_ref"] = (_numpy(stats._reference.s2_sqrt), s2_ref)
+        for family, (found, expected) in grids.items():
+            if family in ("S1", "S2", "s2_ref"):
+                found, expected = (
+                    without_removed_means(g, "statistics_tensor_prod", SINGLE)
+                    for g in (found, expected)
+                )
+            assert_parity(found, expected)
+    plan = _statistics_tensor_prod()["store"]._plan
+    assert isinstance(plan, STPlanTensorProd)
+    stl = {
+        **{f: arrays[f"store_{f}"] for f in FAMILIES[:2]},
+        **{f: full_grid(arrays, f"store_{f}") for f in FAMILIES[2:]},
+    }
+    of_stl = statistics_of(_buffer(_layout.layout_tensor_prod(plan), stl), plan)
+    assert_parity(_numpy(of_stl.to_vector()), arrays["vector_real"])
+    assert_parity(_numpy(of_stl._to_complex_vector()), arrays["vector_complex"])
 
 
 # ---------------------------------------------------------------------- memory

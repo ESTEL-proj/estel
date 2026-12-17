@@ -35,7 +35,15 @@ and S4, their reductions, and the vectors, which hold them; mean, var, S1, S2, P
 references (var, sigma) are unchanged."""
 Removed = frozenset[str | tuple[Any, ...]]
 """What a configuration no longer compares: families by their names, and single means by the
-keys of the plan (``("S1", j)`` for the S1 and S2 mean of scale j)."""
+keys of the plan (``("S1", j)`` for the S1 and S2 mean of scale j), or ``("S2", j)`` for the S2 of
+scale j alone, its S1 staying compared."""
+
+
+def _s2(*scales: tuple[int, ...]) -> Removed:
+    """The keys of the S2 of ``scales``, multi-indices of a tensor product, without their S1."""
+    return frozenset(("S2", j) for j in scales)
+
+
 VAR = frozenset({"var"})
 """LF33 on data whose mean is not zero: ``var`` is the variance, its reference ``var_ref`` too."""
 COV = frozenset({"S2", "var"})
@@ -88,10 +96,24 @@ REMOVED: dict[str, dict[str, Removed]] = {
     # Tensor products: S3 and S4 of every configuration with an open block; with J = 3 (G), the
     # S1 and S2 means of the 8 x 4 level of the 2D block too (scale 2 of block 0, every scale of
     # block 1, its low-pass scale 3 included), reduced by OP-13 and left empty by M-CROP (OP-3).
+    # LF33 removes var everywhere but in A_standardized, and the S2 of the scales it corrects.
     "scattering_tensor_prod": {
-        **dict.fromkeys(("B", "D", "E", "one_d_one_d", "single_1d"), frozenset({"S3", "S4"})),
-        "G": frozenset({"S3", "S4", *(("S1", (2, j)) for j in range(4))}),
+        **dict.fromkeys(("A", "A_cross_matrix", "F", "single_2d"), VAR),
+        "B": VAR | {"S3", "S4"} | _s2(*((i, j) for i in range(3) for j in range(3) if i + j < 4)),
+        "C": VAR | _s2((2, 0)),
+        "D": VAR
+        | {"S3", "S4"}
+        | _s2(*((i, 1, j) for i in range(3) for j in range(3) if i + j < 4)),
+        "E": VAR | {"S3", "S4"} | _s2((0, 2), (1, 2)),
+        "G": VAR
+        | {"S3", "S4"}
+        | {("S1", (2, j)) for j in range(4)}
+        | _s2(*((i, j) for i in (0, 1, 3) for j in range(4) if i + j < 6)),
+        "one_d_one_d": VAR | {"S3", "S4"} | _s2((2, 0), (2, 1)),
+        "single_1d": VAR | {"S3", "S4"} | _s2((0,), (1,)),
     },
+    # As C: the one scale LF33 corrects, with the S1 its S2 normalises.
+    "statistics_tensor_prod": {SINGLE: VAR | {"vector", ("S1", (2, 0))}},
 }
 """The comparisons with STL removed, by fixture, configuration and family: ESTEL changed these
 values on purpose, so that STL no longer gives them. A pull request that changes values removes
@@ -133,7 +155,17 @@ changes (the spectrum fixture), and stays elsewhere (the normalised vectors of t
 fixtures, whose var is 1). The losses of the 2D syntheses (``synthesis_2d``, ``synthesis_ps_2d``,
 configuration :data:`SINGLE`) differ from STL's by their var term from the start, so their losses
 (``"loss"``) and final fields (``"field"``) are removed, their iteration counts, operators and
-references staying compared; the HEALPix synthesis is unchanged."""
+references staying compared; the HEALPix synthesis is unchanged.
+
+LF33 on tensor products: ``var`` of every configuration of ``scattering_tensor_prod`` but the
+standardised one, and the S2 of the scales the plan corrects, alone (the keys ``("S2", j)``):
+without a mask, those where no block with a wavelet is periodic, the scale with the low-pass
+filter in every block apart, whose S2 was centred already (OP-42). mean and every S1 stay
+compared, and so do S3 and S4 where a block is periodic at J = 1 (C) or every block is (A, F,
+single_2d). In ``statistics_tensor_prod``, the blocks of C, the normalised S1 and S2 of the one
+scale corrected, its reference, var and the two flat vectors, which hold them. The synthesis loss
+of ``gradient_tensor_prod`` holds var and that scale, so that its value and its gradient differ
+from STL's as a whole: its test is removed."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
@@ -144,18 +176,35 @@ def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
 
 def without_removed_means(grid: NDArray[Any], case: str, config: str) -> NDArray[Any]:
     """STL's full grid of S1 or S2 of ``config`` of the fixture ``case``, ``(Nb, Nc, Nc, *scales,
-    *orientations)``, with NaN at the means removed in :data:`REMOVED` (the keys ``("S1", j)``,
-    j a scale, or a multi-index on a tensor product), so that a full-grid comparison checks the
-    other means and that ESTEL's are NaN there. Applied to ESTEL's grid too, it leaves out of the
-    comparison the means that changed without becoming empty (LF33 on masked 2D data). A key of a
-    scale outside the grid (the low-pass scale with ``lowpass=None``) is skipped."""
+    *orientations)``, or that of its reference ``s2_ref``, with NaN at the means removed in
+    :data:`REMOVED` (the keys ``("S1", j)``, j a scale, or a multi-index on a tensor product), so
+    that a full-grid comparison checks the other means and that ESTEL's are NaN there. Applied to
+    ESTEL's grid too, it leaves out of the comparison the means that changed without becoming
+    empty (LF33). A key of a scale outside the grid (the low-pass scale with ``lowpass=None``) is
+    skipped."""
+    return _without(grid, case, config, "S1")
+
+
+def without_changed_s2(grid: NDArray[Any], case: str, config: str) -> NDArray[Any]:
+    """The full grid of S2 of ``config`` of the fixture ``case``, ESTEL's or STL's, with NaN at
+    the scales whose S2 alone changed (the keys ``("S2", j)`` of :data:`REMOVED`; LF33 on tensor
+    products), as :func:`without_removed_means`. Applied to both grids, it leaves these S2 out of
+    the comparison, the others, and the S1 of every scale, staying compared."""
+    return _without(grid, case, config, "S2")
+
+
+def _without(grid: NDArray[Any], case: str, config: str, name: str) -> NDArray[Any]:
+    """``grid`` with NaN at the scales of the keys ``(name, j)`` of ``config`` in
+    :data:`REMOVED`."""
     out = np.array(grid, copy=True)
     for key in REMOVED.get(case, {}).get(config, frozenset()):
-        if not (isinstance(key, tuple) and key[0] == "S1"):
+        if not (isinstance(key, tuple) and key[0] == name):
             continue
         scale = key[1] if isinstance(key[1], tuple) else (key[1],)
-        if all(j < n for j, n in zip(scale, out.shape[3:], strict=False)):
-            out[(slice(None),) * 3 + scale] = np.nan
+        # The last axes: one scale per block, then one orientation per block.
+        first = out.ndim - 2 * len(scale)
+        if all(j < n for j, n in zip(scale, out.shape[first:], strict=False)):
+            out[(slice(None),) * first + scale] = np.nan
     return out
 
 

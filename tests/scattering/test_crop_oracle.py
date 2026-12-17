@@ -195,7 +195,8 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
     oracle's (``spec_crop_window_tensor_prod``, with the widths per block of
     ``spec_crop_width_tensor_prod``), and each denominator its number of pixels. The means whose
     window is empty are exactly the plan's empty means, named in one warning, and NaN in the
-    statistics as in the oracle's (OP-3). With a mask: ``test_masks_oracle_tensor_prod.py``."""
+    statistics as in the oracle's (OP-3); those whose window has one pixel are its ``one_pixel``
+    (M-COV, "The window"). With a mask: ``test_masks_oracle_tensor_prod.py``."""
     field = np.random.default_rng(0).standard_normal((1, 1, *shape))
     data = DataTensorProd(field, [{2: Data2D, 1: Data1D}[n] for n in blocks], pbc=list(pbc))
     with warnings.catch_warnings(record=True) as caught:
@@ -218,10 +219,14 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
 
     first = {f.scale: f for f in loop.first_layer}
     empty_s1 = set()
+    one_pixel: set[Any] = set()
     for j, widths in first_widths.items():
         expected = window(j, [widths])
         if not expected.any():
             empty_s1.add(j)
+            continue
+        if expected.sum() == 1:
+            one_pixel.add(("S1", j))
             continue
         np.testing.assert_array_equal(_ones_on(expected.shape, first[j].window), expected, str(j))
         assert first[j].denominator == expected.sum(), j
@@ -250,8 +255,10 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
         for j2 in heads:
             expected = window(j3, [second_widths[j2, j3], first_widths[j3]])
             np.testing.assert_array_equal(product(second, j2, None), expected, str((j2, j3)))
-            if expected.any():
+            if expected.sum() > 1:
                 s3.append(float(expected.sum()))
+            elif expected.any():
+                one_pixel.add(("S3", j2, j3))
             else:
                 empty_s3.add((j2, j3))
         np.testing.assert_array_equal(second.s3_denominators, s3)
@@ -260,13 +267,16 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
             for j2 in (h for h in heads if all(np.less_equal(j1, h))):
                 expected = window(j3, [second_widths[j1, j3], second_widths[j2, j3]])
                 np.testing.assert_array_equal(product(second, j1, j2), expected, str((j1, j2)))
-                if expected.any():
+                if expected.sum() > 1:
                     s4.append(float(expected.sum()))
+                elif expected.any():
+                    one_pixel.add(("S4", j1, j2, j3))
                 else:
                     empty_s4.add((j1, j2, j3))
         np.testing.assert_array_equal(second.s4_denominators, s4)
     assert set(plan.empty_s3_pairs) == empty_s3
     assert set(plan.empty_s4_triples) == empty_s4
+    assert set(plan.one_pixel) == one_pixel
 
     warned = [w for w in caught if "have no pixel left" in str(w.message)]
     assert len(warned) == int(bool(empty_s1 or empty_s3 or empty_s4))

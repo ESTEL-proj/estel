@@ -1,6 +1,6 @@
 """The static description of the scattering loop of a tensor product (transfer document, Part II,
 §12.6; maths.md M-W1-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-S-TENSORPROD, M-CROP,
-M-BORDER-TENSORPROD, M-MASK-TENSORPROD; maths_step2.md M-GRAM; task T3.2).
+M-BORDER-TENSORPROD, M-MASK-TENSORPROD, M-COV, M-WIN; maths_step2.md M-GRAM; task T3.2).
 
 Built once, in NumPy, with the plan (:func:`build_loop_tensor_prod`, called by
 ``_plan.build_statistics_plan_tensor_prod``) and held by it (``STPlanTensorProd.loop``): the index
@@ -11,20 +11,29 @@ what the loop of ``_loop_tensor_prod.py`` reads besides the plan of each block:
   order (the last block fastest), the order in which the loop reaches them: the orientation
   shape of the scale (1 along a block taken at its low-pass scale, M-LP), its window as a
   rectangle (the width of each block, M-CROP, 0 along a block at its low-pass scale, OP-81),
-  its denominator, and whether it is the centred scale with the low-pass filter in
-  every block (OP-42);
+  its denominator, whether its map is centred first (the scale with the low-pass filter in
+  every block, OP-42) and whether its S2 is corrected (M-COV);
 * **the second layer**, one :class:`SecondLayerScale` per wavelet scale j3: the arms j2 ≤ j3
   in the order the loop stacks them, the crop of each block for each arm and for the band map,
   and, for the Gram products of the level, which of their rows are the chunks of the segments
   of S3 and S4 at j3 in the compact layout of T3.6 (``layout_tensor_prod``), with their
-  denominators, each the product of per-block counts of pixels (M-CROP);
+  denominators, each the product of per-block counts of pixels (M-CROP); and the windows of the
+  means of its maps, where its S3 and S4 are corrected (M-COV, M-WIN);
+* **the centring, scale by scale** (M-COV, "What the plan centres"; LF33): the covariances of a
+  scale take no correction when the plan proves the means of its maps zero, that is without
+  missing values, when one block whose last filter is a wavelet is periodic, or, at the scale
+  with the low-pass filter in every block, when every block is. Such a scale holds no window for
+  its means (:attr:`SecondLayerScale.means` ``None``): it keeps the values and the cost of 1.0.0.
+  Otherwise the windows are rectangles without missing values, at most one per combination of the
+  widths of the blocks, and the 0/1 windows of the level with them;
 * **missing values** (maths.md M-MASK-TENSORPROD): the windows of the means as 0/1 maps of the
   product grid, the border crops of the blocks times the valid samples of the mean, their sums
   the denominators, and the maps of every downsampling step the loop takes, per history of the
   map stepped (:attr:`LoopTensorProd.first_steps`, :attr:`LoopTensorProd.second_steps`);
 * **the means with no pixel** (M-MEAN, OP-3): a mean whose window is empty is listed, by its key,
   and left out of the first layer and of the rows of the second, so that it is neither computed
-  nor stored, and nothing divides by 0;
+  nor stored, and nothing divides by 0; so is a mean over a single pixel, listed apart (M-COV,
+  "The window");
 * **the gather**: the order of the channel pairs of the S1 and S2 segments; how the S4 chunks
   are packed comes from the layout, with the filters (``_filters.build_filters_tensor_prod``).
 
@@ -62,6 +71,7 @@ from numpy.typing import NDArray
 from ..data._static import read_only
 from ..wavelets._operator import Box, window_box
 from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
+from ._loop import SecondLayerMeans, means_over_boxes, means_over_maps
 
 ScaleTensorProd = tuple[int, ...]
 """A multi-index scale j = (j₀, …, j_{B-1}) (maths.md M-NOT-TENSORPROD)."""
@@ -90,8 +100,13 @@ class FirstLayerScale(NamedTuple):
     """Its number of pixels: the product of the per-block counts, or the sum of
     :attr:`weights`."""
     centred: bool
-    """Whether j has the low-pass filter in every block: the field X there is centred,
-    X - ⟨X⟩, over all its pixels (maths.md M-LP, OP-42); over its valid pixels with a mask."""
+    """Whether the map is centred first, over the window of S1 and S2: X - ⟨X⟩, at the scale with
+    the low-pass filter in every block alone (maths.md M-LP, OP-42), unless the plan proves its
+    mean zero (M-COV)."""
+    corrected: bool
+    """Whether S2 is corrected for the mean of its map, the residual mean of X - ⟨X⟩ at the
+    :attr:`centred` scale: wherever the plan does not prove it zero (maths.md M-COV, "What the plan
+    centres"). S1 never is."""
     weights: NDArray[np.float64] | None = None
     """With missing values, the window of the means of S1 and S2 (and of the centring of the
     scale with the low-pass filter in every block), a 0/1 map of the product grid at the level,
@@ -125,14 +140,21 @@ class SecondLayerScale:
     s4_rows: NDArray[np.int64]
     """The chunks of the segment of S4 at j3, as rows of ``(arm1, c1, arm2, c2)`` flattened."""
     s4_denominators: NDArray[np.float64]
-    arm_windows: NDArray[np.float64] | None = None
-    """With missing values, the window of each arm, ``(n_arms, *spatial at j3)``, read-only, a
-    0/1 map of the product grid: its border crop without its layer-2 mask m₂(j2, j3) (maths.md
-    M-MASK-TENSORPROD, "Layer 2", "Windows"). The Gram product of two windowed maps then sums
-    over the larger border and the union of the two masks, the window of their covariance."""
-    band_window: NDArray[np.float64] | None = None
-    """With missing values, the window of the band map W_{j3} x, of the spatial shape at j3:
-    that of S1 and S2 at j3 (its layer-1 mask m₁(j3))."""
+    windows: NDArray[np.float64] | None = None
+    """With missing values, the distinct windows of the maps of the level, ``(D, *spatial at
+    j3)``, read-only, 0/1 maps of the product grid: each the border crop of its map without its
+    mask, m₂(j2, j3) for an arm, m₁(j3) for the band map W_{j3} x, whose window is that of S1 and
+    S2 at j3 (maths.md M-MASK-TENSORPROD, "Layer 2", "Windows"). The Gram product of two windowed
+    maps then sums over the larger border and the union of the two masks, the window of their
+    covariance."""
+    arm_windows: tuple[int, ...] = ()
+    """With missing values, for each arm, the position of its window in :attr:`windows`."""
+    band_window: int | None = None
+    """With missing values, the position of the window of the band map."""
+    means: SecondLayerMeans | None = None
+    """The windows of the means that correct S3 and S4 (maths.md M-COV, M-WIN), or ``None`` when
+    the plan proves the means of the maps of j3 zero: no mean is taken and nothing is corrected.
+    Rectangles without missing values, :attr:`windows` with them."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -140,14 +162,14 @@ class LoopTensorProd:
     """The static description of the scattering loop of a tensor product (this module)."""
 
     first_layer: tuple[FirstLayerScale, ...]
-    """Every scale of S1 and S2 whose window has a pixel, in lexicographic order; a scale of
-    :attr:`empty` is not computed (M-MEAN, OP-3)."""
+    """Every scale of S1 and S2 that is computed, in lexicographic order: those of :attr:`empty`
+    and :attr:`one_pixel` are not (M-MEAN, OP-3; M-COV)."""
     pairs: tuple[tuple[int, int], ...]
     """The channel pairs of the chunks of S1 and S2, the same at every scale, in the order of
     the buffer."""
     second_layer: tuple[SecondLayerScale, ...]
     """Every wavelet scale j3, in lexicographic order; its rows leave out the chunks of
-    :attr:`empty`, and a scale may have none."""
+    :attr:`empty` and :attr:`one_pixel`, and a scale may have none."""
     moments_denominator: float
     """The number of pixels of the field, the denominator of mean and var (no border): the
     valid ones with a mask."""
@@ -161,7 +183,11 @@ class LoopTensorProd:
     empty: frozenset[Any] = frozenset()
     """The keys of :attr:`means` whose window has no pixel, after the missing values and the
     border crops: their coefficients are NaN, not computed and not stored (M-MEAN, OP-3; maths.md
-    M-MASK-TENSORPROD, "Empty windows"). Empty without missing values."""
+    M-MASK-TENSORPROD, "Empty windows")."""
+    one_pixel: frozenset[Any] = frozenset()
+    """The keys of :attr:`means`, mean and var apart, whose window has a single pixel: left out
+    like those of :attr:`empty`, S1 and S2 of a scale together, the scales with a low-pass filter
+    included (maths.md M-COV, "The window")."""
     first_steps: Mapping[tuple[ScaleTensorProd, int], StepMaps] = field(default_factory=dict)
     """With missing values, the maps of every downsampling step of the first layer, by
     ``(prefix, d)``: the step along block a = ``len(prefix)``, from its level d, of the field
@@ -221,7 +247,9 @@ def build_loop_tensor_prod(
     pixel, after the missing values and the border crops, is listed in
     :attr:`LoopTensorProd.empty` and left out of the tables, as on single-domain data (maths.md
     M-MEAN, OP-3; M-MASK-TENSORPROD, "Empty windows"): the loop does not compute it, and the
-    caller, the plan, warns or raises (``_plan._check_empty_means``)."""
+    caller, the plan, warns or raises (``_plan._check_empty_means``). A mean over a single pixel
+    is left out likewise, and listed in :attr:`LoopTensorProd.one_pixel` (maths.md M-COV, "The
+    window")."""
     plan = wavelets.plan
     blocks = plan.blocks
     n_blocks, nc = len(blocks), n_channels
@@ -230,6 +258,7 @@ def build_loop_tensor_prod(
     masks = plan.mask_maps()
     means: dict[Any, None] = {}  # the keys of the means, in the order of the loop
     empty: set[Any] = set()
+    one_pixel: set[Any] = set()
 
     @functools.cache
     def crop(a: int, level: int, border: int) -> NDArray[np.float64]:
@@ -250,6 +279,28 @@ def build_loop_tensor_prod(
     def level_of(a: int, j: int) -> int:
         """The level of block a at its scale j: that of the low-pass filter for j = J_a."""
         return blocks[a].lowpass_level if j == J[a] else blocks[a].scale_levels[j]
+
+    def proved_zero(scale: ScaleTensorProd) -> bool:
+        """Whether the mean of the maps whose last filters are those of ``scale`` is proved zero
+        (maths.md M-COV, "What the plan centres"): never with missing values; with a wavelet in
+        some block, when one such block is periodic, whatever the windows of the others; with
+        the low-pass filter in every block (Φ x, the data mean removed first), when every block
+        is periodic."""
+        if masks is not None:
+            return False
+        wavelet = [j < n for j, n in zip(scale, J, strict=True)]
+        if any(wavelet):
+            return any(w and b.pbc for w, b in zip(wavelet, blocks, strict=True))
+        return all(b.pbc for b in blocks)
+
+    def rectangle(level: ScaleTensorProd, widths: list[int]) -> Box:
+        """The level without ``widths[a]`` pixels on each side of each axis of block a, as its
+        bounds; a block left without a pixel has empty bounds."""
+        found: list[tuple[int, int]] = []
+        for a, width in enumerate(widths):
+            cropped = crop(a, level[a], width)
+            found.extend(window_box(cropped) or ((0, 0),) * cropped.ndim)
+        return tuple(found)
 
     def downs(a: int, n: int) -> tuple[tuple[str, int], ...]:
         return (("down", a),) * n
@@ -279,11 +330,14 @@ def build_loop_tensor_prod(
 
     def denominator(key: Any, counts: list[float]) -> float:
         # Every mean is listed once, by its key; a mean with no pixel is in ``empty`` (M-MEAN,
-        # OP-3): its chunks are left out below, and no division by 0 is ever built.
+        # OP-3): its chunks are left out below, and no division by 0 is ever built. So is a mean
+        # over a single pixel (M-COV, "The window"), in ``one_pixel``.
         found = math.prod(counts)
         means.setdefault(key)
         if found == 0.0:
             empty.add(key)
+        elif found == 1.0 and key != "moments":
+            one_pixel.add(key)
         return found
 
     ordered_12 = tuple(sorted(pairs_12))
@@ -307,8 +361,6 @@ def build_loop_tensor_prod(
         level = tuple(level_of(a, j) for a, j in enumerate(scale))
         widths = [0 if lowpass[a] else border(a, (scale[a],), level[a]) for a in range(n_blocks)]
         crops = [crop(a, level[a], widths[a]) for a in range(n_blocks)]
-        boxes = [window_box(c) for c in crops]
-        box: Box = tuple(bound for b in boxes for bound in (b or ()))
         full = all(w == 0 for w in widths)
         weights = None if masks is None else window(crops, masks.invalid(first_history(scale)))
         found = denominator(
@@ -317,16 +369,18 @@ def build_loop_tensor_prod(
         )
         if weights is not None:
             first_weights = {**first_weights, scale: weights}
-        if found == 0.0:
+        if found <= 1.0:
             continue
+        proved = proved_zero(scale)
         first.append(
             FirstLayerScale(
                 scale=scale,
                 level=level,
                 orientations=tuple(1 if lp else b.L for b, lp in zip(blocks, lowpass, strict=True)),
-                window=None if full or masks is not None else box,
+                window=None if full or masks is not None else rectangle(level, widths),
                 denominator=found,
-                centred=all(lowpass),
+                centred=all(lowpass) and not proved,
+                corrected=not proved,
                 weights=weights,
             )
         )
@@ -350,7 +404,8 @@ def build_loop_tensor_prod(
 
         arm_crops: list[NDArray[np.float64] | None] = [None] * n_blocks
         band_crops: list[NDArray[np.float64] | None] = [None] * n_blocks
-        arm_windows = band_window = None
+        windows = band_window = scale_means = None
+        arm_windows: tuple[int, ...] = ()
         if masks is None:
             arm_crops = [
                 read_only(
@@ -364,29 +419,41 @@ def build_loop_tensor_prod(
                 crop(a, level[a], band_border(a)) if band_border(a) else None
                 for a in range(n_blocks)
             ]
-        else:
-            arm_windows = read_only(
-                np.stack(
+            if not proved_zero(j3):
+                scale_means = means_over_boxes(
                     [
-                        window(
-                            [crop(a, level[a], arm_border(a, j2[a])) for a in range(n_blocks)],
-                            masks.invalid(second_history(j2, j3)),
-                        )
+                        rectangle(level, [arm_border(a, j2[a]) for a in range(n_blocks)])
                         for j2 in arms
-                    ]
+                    ],
+                    rectangle(level, [band_border(a) for a in range(n_blocks)]),
+                )
+        else:
+            of_maps = [
+                *(
+                    window(
+                        [crop(a, level[a], arm_border(a, j2[a])) for a in range(n_blocks)],
+                        masks.invalid(second_history(j2, j3)),
+                    )
+                    for j2 in arms
                 ),
-                np.float64,
+                first_weights[j3],
+            ]
+            # Equal windows are one: a window depends on the history of its map only (M-WIN).
+            keys = [w.tobytes() for w in of_maps]
+            distinct = {key: i for i, key in enumerate(dict.fromkeys(keys))}
+            windows = read_only(
+                np.stack(list(dict(zip(keys, of_maps, strict=True)).values())), np.float64
             )
-            band_window = first_weights[j3]
+            *of_arms, band_window = (distinct[key] for key in keys)
+            arm_windows = tuple(of_arms)
+            scale_means = means_over_maps(list(windows), arm_windows, band_window)
         # The number of pixels of the window of each pair, with missing values the sums of the
         # products of the two windows (maths_step2.md M-GRAM, "Windows").
-        flat = None if arm_windows is None else arm_windows.reshape(n_arms, -1)
-        s3_counts = (
-            None
-            if flat is None or band_window is None
-            else np.matmul(flat, band_window.reshape(-1))
-        )
-        s4_counts = None if flat is None else np.matmul(flat, flat.T)
+        s3_counts = s4_counts = None
+        if scale_means is not None and windows is not None:
+            own = np.asarray(arm_windows, dtype=np.int64)
+            s3_counts = scale_means.counts[own, band_window]
+            s4_counts = scale_means.counts[own][:, own]
 
         def s3_count(
             j2: ScaleTensorProd,
@@ -422,7 +489,7 @@ def build_loop_tensor_prod(
         for c1, c2 in ordered_34:
             for j2 in heads:
                 found = denominator(("S3", j2, j3), s3_count(j2))
-                if found > 0.0:
+                if found > 1.0:
                     s3_rows.append((position[j2] * nc + c1) * nc + c2)
                     s3_den.append(found)
 
@@ -431,7 +498,7 @@ def build_loop_tensor_prod(
             for j1 in heads:
                 for j2 in (j for j in heads if precedes(j1, j)):
                     found = denominator(("S4", j1, j2, j3), s4_count(j1, j2))
-                    if found > 0.0:
+                    if found > 1.0:
                         s4_rows.append(((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2)
                         s4_den.append(found)
         second.append(
@@ -445,8 +512,10 @@ def build_loop_tensor_prod(
                 s3_denominators=read_only(s3_den, np.float64),
                 s4_rows=read_only(s4_rows, np.int64),
                 s4_denominators=read_only(s4_den, np.float64),
+                windows=windows,
                 arm_windows=arm_windows,
                 band_window=band_window,
+                means=scale_means,
             )
         )
 
@@ -494,6 +563,7 @@ def build_loop_tensor_prod(
         moments_weights=moments_weights,
         means=tuple(means),
         empty=frozenset(empty),
+        one_pixel=frozenset(one_pixel),
         first_steps=first_steps,
         second_steps=second_steps,
     )

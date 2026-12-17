@@ -4,12 +4,11 @@ time step, and the masks that vary along any block where they matter.
 
 (a) a mask with no missing pixel is kept, with a warning, and gives the statistics of the
 unmasked data to rounding; (b) with a mask every statistic is finite, a shift of the field
-leaves every statistic but the raw moments unchanged (M-MOM: ``var`` is the second moment, not
-centred, OP-11), and the gradient is finite and zero at the missing pixels; (c) the blocks
-exchanged; then the forms of the mask, every mask of the definition taken in each of its forms,
-the errors, the means with no valid pixel, left out as on single-domain data (M-MEAN, OP-3),
-and the file round trip. The masks, the windows and the values against the oracle of
-M-MASK-TENSORPROD are in ``test_masks_oracle_tensor_prod.py``.
+leaves every statistic but ``mean`` unchanged (M-COV, "The data mean, first"), and the gradient is
+finite and zero at the missing pixels; (c) the blocks exchanged; then the forms of the mask, every
+mask of the definition taken in each of its forms, the errors, the means with no valid pixel, left
+out as on single-domain data (M-MEAN, OP-3), and the file round trip. The masks, the windows and
+the values against the oracle of M-MASK-TENSORPROD are in ``test_masks_oracle_tensor_prod.py``.
 
 The open 2D block of 32 x 32 with J = 2 is the smallest that leaves a valid pixel to every
 second-layer mean with a hole: two 5-tap supports and the crop of the second layer on a 16 x 16
@@ -33,7 +32,6 @@ from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, _config
 from estel.backend import _registry
 from estel.backend._protocol import Backend
 from estel.scattering._plan import STPlanSingleDomain, STPlanTensorProd
-from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
 from tests._tolerances import ROUNDING
 
 pytestmark = [
@@ -165,9 +163,9 @@ def test_a_mask_with_no_missing_pixel_is_kept_with_a_warning() -> None:
 def test_masked_statistics_are_finite_and_shift_invariant() -> None:
     """With a mask, every statistic is finite; the missing values are never read (NaN, 0 or a
     huge value there give the same statistics, OP-27); and x -> x + c changes ``mean`` and
-    ``var`` (the raw second moment, M-MOM, OP-11) and nothing else, to rounding: the masked
-    downsampling reproduces a constant on the valid pixels (M-DOWN-MASK), and the wavelets of a
-    constant are 0 where the support reads valid pixels only (M-MASK)."""
+    nothing else, to rounding: the data mean is removed first (maths.md M-COV, "The data mean,
+    first"; LF33), so nothing after it sees the constant, not even through the 2D smoothing
+    kernel, which sums to 1.00000004 (OP-59)."""
     mask = _hole()
     field = _field((N, N, T))
     data = _data(np.where(mask[..., None], np.nan, field), None)
@@ -185,32 +183,13 @@ def test_masked_statistics_are_finite_and_shift_invariant() -> None:
     np.testing.assert_allclose(
         _numpy(moved.full_grid("mean")), _numpy(stats.full_grid("mean")) + shift, rtol=rtol
     )
-    # The centred scale, the low-pass filter in every block (M-LP, OP-42), is not shift
-    # invariant to rounding but to the defect of the 2D smoothing kernel, which sums to
-    # 1.00000004 (M-SMOOTH-2D, OP-59): the normalised downsampling reproduces a constant c as
-    # c (1 + defect) at the reweighted pixels near the hole, and X - <X> moves there by a
-    # quantity of the order of c x defect. No row of tests/tolerances.toml can bound it, since
-    # it is a value of the definition, not rounding: the test allows c x defect, as an absolute
-    # tolerance, an allowance of that order and not a proven maximum (S2, quadratic, moves by
-    # up to 2 |X - <X>| times the move of X; the coefficients of that scale are 0.03 to 0.2,
-    # and the moves measured, 7e-10 in S1 and 2e-10 in S2, are below 1/150 of the allowance).
-    defect = abs(float(smoothing_kernel_cartesian(2).sum()) - 1.0)
-    for family in FAMILIES:
+    for family in ("var", *FAMILIES):
         want, got = _numpy(stats.full_grid(family)), _numpy(moved.full_grid(family))
         finite = np.isfinite(want)
         assert np.array_equal(finite, np.isfinite(got))
         scale = float(np.abs(want[finite]).max())
-        strict = finite.copy()
-        if family in ("S1", "S2"):
-            strict[..., 2, 1, :, :] = False
-            loose = finite & ~strict
-            np.testing.assert_allclose(
-                got[loose], want[loose], rtol=0, atol=defect * shift, err_msg=family
-            )
-        # The wavelet scales see the defect only through the few reweighted pixels their
-        # uncropped support reads: to rounding for this corner hole.
         np.testing.assert_allclose(
-            got[strict], want[strict], rtol=rtol, atol=atol * scale, err_msg=family
+            got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
         )
 
 
@@ -284,12 +263,6 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
 
 _MASK_1D = np.arange(64) == 20
 
-_UNTIL_LF33_TENSOR_PROD = ("S2", "S3", "S4")
-"""The families of masked data that differ from their Cartesian geometry (OP-82): since LF33 the
-covariances of 1D and 2D data are centred (M-COV), those of a tensor product not until LF33's
-pull request for tensor products, which compares them again. ``mean``, ``var`` and the raw S1
-still agree."""
-
 
 @pytest.mark.parametrize(
     ("cls", "shape", "L", "mask", "pbc"),
@@ -310,8 +283,7 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     """A tensor product of one block, ``lowpass=None``, with a mask gives the statistics of
     ``Data2D`` or ``Data1D`` with the same mask, to rounding, family by family (maths.md OP-82;
     M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"), on open and periodic data;
-    the families of ``_UNTIL_LF33_TENSOR_PROD`` differ, and the test asserts it, family by
-    family, until LF33's pull request for tensor products."""
+    both leave out the same means (M-MEAN, OP-3; M-COV, "The window")."""
     field = np.where(mask, np.nan, _field(shape))
     plain = cls(field, mask=mask, pbc=pbc)
     product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
@@ -325,11 +297,7 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
         got = _numpy(stats.full_grid(family))
         assert np.array_equal(np.isnan(got), np.isnan(want)), family
         # [rounding.float64] of tests/tolerances.toml.
-        if family in _UNTIL_LF33_TENSOR_PROD:
-            with pytest.raises(AssertionError):
-                _close(got[~np.isnan(want)], want[~np.isnan(want)], family)
-        else:
-            _close(got[~np.isnan(want)], want[~np.isnan(want)], family)
+        _close(got[~np.isnan(want)], want[~np.isnan(want)], family)
 
 
 # ---------------------------------------------------------------------- errors and files

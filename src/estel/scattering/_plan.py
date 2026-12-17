@@ -26,8 +26,8 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   comes from it: this module holds no geometry formula.
 * **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-CROP): 1 on
   the pixels that enter the mean, 0 elsewhere, and their sum; and the means that have no
-  valid pixel, or a single one on 1D and 2D data, whose coefficients are NaN (OP-3; M-COV, "The
-  window").
+  valid pixel, or a single one on 1D and 2D data and on tensor products, whose coefficients are
+  NaN (OP-3; M-COV, "The window").
 
 * **The windows of the second layer** (``second_layer``, one :class:`SecondLayerWindowsSingleDomain`
   per scale j3 of the second convolution; maths_step2.md M-GRAM): the scales j2 whose second-layer
@@ -96,9 +96,9 @@ computation does not compute them, the full grid holds NaN there, like the struc
 no division 0/0 and so no NaN in gradients, and ``to_vector`` leaves them out (tasks T2.4, T2.5).
 Building the plan raises an error only when a whole family (mean and var, S1 and S2, S3, S4) has
 no computable coefficient. The plan of a tensor product does the same with multi-indices: its
-loop lists these means (``LoopTensorProd.empty``) and leaves them out of its tables, and the one
-function of every geometry, ``_check_empty_means``, warns or raises (maths.md
-M-MASK-TENSORPROD, "Empty windows").
+loop lists these means (``LoopTensorProd.empty``, ``LoopTensorProd.one_pixel``) and leaves them out
+of its tables, and the one function of every geometry, ``_check_empty_means``, warns or raises
+(maths.md M-MASK-TENSORPROD, "Empty windows").
 """
 
 from __future__ import annotations
@@ -155,7 +155,7 @@ from ._filters import (
     build_filters_single_domain,
     build_filters_tensor_prod,
 )
-from ._loop import ScatteringValues
+from ._loop import ScatteringValues, SecondLayerMeans, means_over_boxes, means_over_maps
 from ._loop_single_domain import values_single_domain
 from ._loop_tensor_prod import values_tensor_prod
 from ._tensor_prod import LoopTensorProd, build_loop_tensor_prod
@@ -230,33 +230,6 @@ CentringRegime = Literal["proved", "slices", "weights"]
 
 
 @dataclass(frozen=True, eq=False)
-class SecondLayerMeansSingleDomain:
-    """The windows over which the loop takes the means of the second-layer maps and of the band
-    map of one scale j3, for the correction of M-COV (``C_ik = G_ik - m_{i|k} conj(m_{k|i})``,
-    each mean over the window of its pair; M-WIN).
-
-    A map's window depends on its history only (M-WIN, "Few windows per level"): the level has
-    the window of the band map and one per arm scale j2, which are those of
-    :class:`SecondLayerWindowsSingleDomain`. The window of a pair is the intersection of its two
-    maps' windows; a map is already zero outside its own window, so its mean over the pair's
-    window is its sum over its partner's window, divided by :attr:`counts`."""
-
-    boxes: tuple[Box, ...]
-    """With the regime ``"slices"``: the distinct windows of the maps, rectangles, at most one
-    per width, each as its bounds per spatial axis; the sums are sums over slices, without
-    weights (maths.md M-COV, rule 5). Empty with ``"weights"``, whose windows are the 0/1 maps
-    of :attr:`SecondLayerWindowsSingleDomain.windows`."""
-    arm_windows: tuple[int, ...]
-    """For each arm of :attr:`SecondLayerWindowsSingleDomain.arms`, the position of its window
-    among the windows of the means (:attr:`boxes`, or the 0/1 maps)."""
-    band_window: int | None
-    """The position of the window of the band map, ``None`` when j3 has no S3."""
-    counts: NDArray[np.float64]
-    """``(D, D)``, read-only: the number of pixels of the intersection of the windows ``a`` and
-    ``b``, the denominator of the mean over a pair's window."""
-
-
-@dataclass(frozen=True, eq=False)
 class CentringSingleDomain:
     """How the plan centres the statistics of 1D and 2D data (maths.md M-COV, M-WIN; reference,
     §10.7.11, rules 1, 2, 4, 5 and 7; LF33).
@@ -274,7 +247,7 @@ class CentringSingleDomain:
     1.0.0. ``"slices"``: non-periodic data without mask; the windows are rectangles, one per
     width. ``"weights"``: data with missing values; the windows are 0/1 maps, and the means of
     a level are one product of its zeroed maps with its windows."""
-    second_layer: Mapping[int, SecondLayerMeansSingleDomain]
+    second_layer: Mapping[int, SecondLayerMeans]
     """Per scale j3 of the plan's ``second_layer``, its windows for the means; empty with
     ``"proved"``."""
 
@@ -987,6 +960,20 @@ class STPlanTensorProd(STPlan):
         loop."""
         return tuple(self._empty("S4"))
 
+    @property
+    def one_pixel(self) -> tuple[tuple[Any, ...], ...]:
+        """The keys of the means whose window has a single pixel, ``("S1", j)`` (S1 and S2),
+        ``("S3", j2, j3)`` and ``("S4", j1, j2, j3)``, in the order of the loop: NaN coefficients,
+        not computed and not stored (M-COV, "The window"), as on 1D and 2D data. They are not
+        in the three above, which have none."""
+        return tuple(key for key in self.loop.means if key in self.loop.one_pixel)
+
+    def _left_out(self, family: str) -> frozenset[tuple[tuple[int, ...], ...]]:
+        """The scales of the means of ``family`` that are not computed: those with no valid pixel
+        and those with a single one."""
+        loop = self.loop
+        return frozenset(key[1:] for key in loop.empty | loop.one_pixel if key[0] == family)
+
     def _empty(self, family: str) -> list[tuple[tuple[int, ...], ...]]:
         """The scales of the means of ``family`` in ``loop.empty``, in the order of the loop."""
         loop = self.loop
@@ -1099,8 +1086,9 @@ def build_statistics_plan_tensor_prod(
     low-pass filter (M-LP, OP-34); and once when some means have no valid pixel, after the
     missing values and the crop of maths.md M-CROP, never reduced to fit a block, listing them:
     their coefficients are NaN, not computed and not stored, as on single-domain data (M-MEAN,
-    OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"). Raises a ``ValueError`` when a
-    whole family has no mean with a valid pixel. ``stacklevel`` places the warnings, as for
+    OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"); and once when some have a single pixel,
+    left out likewise (M-COV, "The window"). Raises a ``ValueError`` when no mean of a whole
+    family can be computed. ``stacklevel`` places the warnings, as for
     ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller."""
     if not isinstance(data, Data) or data._geometry != "tensor_prod":
         raise TypeError(
@@ -1129,8 +1117,9 @@ def build_statistics_plan_tensor_prod(
         pairs.ordered,
         data.n_channels,
     )
-    # The means with no pixel left: the check of single-domain data (M-MEAN, OP-3).
-    _check_empty_means(loop.means, loop.empty, stacklevel + 1)
+    # The means with no pixel left, or a single one: the check of single-domain data (M-MEAN,
+    # OP-3; M-COV, "The window").
+    _check_empty_means(loop.means, loop.empty, stacklevel + 1, loop.one_pixel)
     flags = list(wavelets.lowpass_blocks)
     scales = tuple(range(block.J) for block in wavelets.blocks)
     return STPlanTensorProd(
@@ -1242,44 +1231,24 @@ def _second_layer_means_single_domain(
     regime: CentringRegime,
     weights: Mapping[Any, MeanWeights],
     s3: Mapping[tuple[int, int], MeanWeights],
-) -> SecondLayerMeansSingleDomain:
-    """The :class:`SecondLayerMeansSingleDomain` of the scale ``j3``: the windows of the arms
+) -> SecondLayerMeans:
+    """The :class:`SecondLayerMeans` of the scale ``j3``: the windows of the arms
     (those of S4 at (j2, j2, j3)) and of the band map (that of S1 at j3), as rectangles when there
     are no 0/1 maps (without mask, or a mask with no missing pixel, whose windows are the whole
     level), and the number of pixels of each intersection."""
     own = [weights[("S4", j2, j2, j3)] for j2 in maps.arms]
     band = weights[("S1", j3)] if any((j2, j3) in s3 for j2 in maps.arms) else None
     if regime == "weights" and maps.windows:
-        counts = np.array(
-            [[float((a * b).sum()) for b in maps.windows] for a in maps.windows],
-            dtype=np.float64,
-        )
-        counts.flags.writeable = False
-        return SecondLayerMeansSingleDomain(
-            boxes=(), arm_windows=maps.arm_windows, band_window=maps.band_window, counts=counts
-        )
+        return means_over_maps(maps.windows, maps.arm_windows, maps.band_window)
     used = [*own, *([] if band is None else [band])]
     if any(w.box is None for w in used):
         raise RuntimeError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             "A window of data without missing values is not a rectangle."
         )
-    boxes = tuple(dict.fromkeys(cast(Box, w.box) for w in used))
-    position = {box: i for i, box in enumerate(boxes)}
-    counts = np.array([[_box_overlap(a, b) for b in boxes] for a in boxes], dtype=np.float64)
-    counts.flags.writeable = False
-    return SecondLayerMeansSingleDomain(
-        boxes=boxes,
-        arm_windows=tuple(position[cast(Box, w.box)] for w in own),
-        band_window=None if band is None else position[cast(Box, band.box)],
-        counts=counts,
+    return means_over_boxes(
+        [cast(Box, w.box) for w in own], None if band is None else cast(Box, band.box)
     )
-
-
-def _box_overlap(a: Box, b: Box) -> float:
-    """The number of pixels of the intersection of two rectangles, given by their bounds."""
-    sizes = [max(0, min(sa, sb) - max(ta, tb)) for (ta, sa), (tb, sb) in zip(a, b, strict=True)]
-    return float(np.prod(sizes))
 
 
 def _cross_matrix(matrix: Any, n_channels: int) -> NDArray[np.bool_]:
