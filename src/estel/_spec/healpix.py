@@ -1184,13 +1184,15 @@ def spec_apply_healpix(
     Implements M-DATA-HEALPIX and M-DEF-HEALPIX, with M-ORDER.
 
     1. promotion to ``(Nb, Nc, Npix)``, ``nside`` and ``cell_ids`` (M-DATA-HEALPIX);
-    2. to 4. ``spec_statistics_centred_healpix`` (M-COV, M-WIN; since LF33): the data mean
-       removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM, ``var``
-       the variance), and the scattering statistics S1 to S4, S2, S3 and S4 always centred, since
-       the plan proves no mean zero on HEALPix data;
+    2. to 4. ``spec_statistics_lowpass_healpix`` (M-LOWPASS, M-COV, M-WIN; since LF6): the data
+       mean removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM,
+       ``var`` the variance), and the scattering statistics S1 to S4, with the low-pass filter as
+       their last scale J, S2, S3 and S4 always centred, since the plan proves no mean zero on
+       HEALPix data;
     5. normalisation (M-NORM): ``"self"``, ``"ref"`` with ``ref``, the ``"reference"`` of other
        statistics, or ``"none"``;
-    6. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``;
+    6. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``,
+       with the terms at J as M-LOWPASS says (``common.spec_iso_lowpass`` and the two after it);
     7. the flattening, if asked (M-FLAT), in its real form, under ``"vector"``.
 
     J and L default to M-DEF-HEALPIX; ``standardize`` is True by default (M-DEF-HEALPIX, OP-120).
@@ -1211,8 +1213,8 @@ def spec_apply_healpix(
         raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE).")
 
     # 2 to 4: the data mean removed first, the standardisation, mean and var, and S1 to S4,
-    # centred (M-COV, M-WIN; LF33).
-    out: Statistics = spec_statistics_centred_healpix(
+    # centred (M-COV, M-WIN; LF33), with the low-pass filter as their last scale (M-LOWPASS; LF6).
+    out: Statistics = spec_statistics_lowpass_healpix(
         x, nside, ids, n_scales, n_gauges, invalid, cross_matrix, standardize
     )
     out["reference"] = None
@@ -1221,11 +1223,11 @@ def spec_apply_healpix(
         reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {**common.spec_normalize(out, reference), "reference": reference}
     if iso:  # 6
-        out = common.spec_iso(out)
+        out = common.spec_iso_lowpass(out)
     if angular_fourier:
-        out = common.spec_angular_fourier(out, angular_harmonics, after_iso=iso)
+        out = common.spec_angular_fourier_lowpass(out, angular_harmonics, after_iso=iso)
     if scale_cosine:
-        out = common.spec_scale_cosine(out, scale_harmonics, dj)
+        out = common.spec_scale_cosine_lowpass(out, scale_harmonics, dj)
     if flatten:  # 7
         out["vector"] = common.spec_flatten(out, flatten_complex=True)
     return out
