@@ -11,7 +11,8 @@ leaves it out, NaN and not computed, as a window of one pixel (M-COV, "The windo
   over its window by less than :data:`ZERO_TERMS_TOLERANCE` of its largest absolute value
   there, for every map.
 - :func:`zero_lowpass_pairs_static_cartesian` checks it, from the two patterns measured on 1,407
-  configurations: X - ⟨X⟩ spanning a single direction over the samples Φ reads, and a periodic
+  configurations: X - ⟨X⟩ spanning a single direction over the pixels that Φ reads on the window
+  of the pair, and a periodic
   1D axis of 4 samples at level J-1 without invalid sample. **Temporary**: at the release that
   ships the group LF57, LF33, LF6, LF60, it leaves the plan for the tests (the maintainer's
   decision of 17 December 2026). Where the two disagree, the plan keeps the first and warns
@@ -128,9 +129,9 @@ def zero_lowpass_pairs_static_cartesian(
     """The pairs of :func:`zero_lowpass_pairs_cartesian` found from the two patterns where they
     occur (maths.md M-LOWPASS, "Terms that are 0 whatever the data"), without random maps:
 
-    - X - ⟨X⟩ spans a single direction v, whatever x⁽ᴶ⁻¹⁾, over the samples that Φ U_J reads on
-      the window of a pair, the valid samples of X under the taps of Φ there (:func:`_read_by`):
-      the centred linear map from the valid samples of x⁽ᴶ⁻¹⁾ to them has rank at most 1. Then
+    - X - ⟨X⟩ spans a single direction v, whatever x⁽ᴶ⁻¹⁾, over the pixels that Φ reads on the
+      window of the pair, the valid pixels of X under the taps of Φ there (:func:`_read_by`):
+      the centred linear map from the valid pixels of x⁽ᴶ⁻¹⁾ to them has rank at most 1. Then
       Φ U_J = |c| Φ|v| on that window, and the pair is left out where Φ|v| is constant there;
     - a periodic 1D axis of 4 samples at level J-1 where x⁽ᴶ⁻¹⁾ has no invalid sample, so that
       Φ acts there without its mask: Φ removes the Nyquist mode, so X is a single frequency, |X|
