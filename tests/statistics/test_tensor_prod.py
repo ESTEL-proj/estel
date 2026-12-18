@@ -104,15 +104,9 @@ def _numpy(x: Any) -> NDArray[Any]:
 
 
 def _scattering_runs() -> list[Any]:
-    """The configurations and their low-pass settings; D with ``"ST"`` is slow: its positions
-    come from the oracle on three blocks since LF6, 9 s of CPU (``_positions_since_lf6``)."""
+    """The configurations and their low-pass settings."""
     return [
-        pytest.param(
-            name,
-            lowpass,
-            id=f"{name}-{MODES[lowpass]}",
-            marks=(pytest.mark.slow,) if (name, lowpass) == ("D", "ST") else (),
-        )
+        pytest.param(name, lowpass, id=f"{name}-{MODES[lowpass]}")
         for name, config in _parameters("scattering_tensor_prod")["configs"].items()
         for lowpass in config["lowpass"]
     ]
@@ -127,10 +121,7 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
     of ``"ST"`` (maths.md M-LP). In G, the means that the crop of M-CROP leaves empty since LF57
     have no position: S1 and S2 are compared without them, NaN in STL's grid too, and S3 and S4
     are not compared. With ``"ST"``, since LF6, the positions are the oracle's, and STL's at its
-    scales (``_positions_since_lf6``).
-
-    Slow: case D with ``"ST"``, three blocks, takes 9 s of CPU in the oracle, which gives its
-    positions; it runs in the full tier only. Its data are those of STL's fixture."""
+    scales (``_positions_since_lf6``)."""
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
     case = parameters["cases"][config["case"]]
@@ -152,7 +143,7 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
         **{f: full_grid(arrays, f"{name}_st_{f}") for f in ("S3", "S4")},
     }
     if lowpass == "ST":
-        _positions_since_lf6(plan, grids, name, case, arrays[f"{name}_field"], matrix)
+        _positions_since_lf6(plan, grids, name, case, arrays[f"{name}_field"].shape[2:])
         return
     # The positions change only where the crop of M-CROP leaves a mean empty (G): there, S1 and
     # S2 without their empty means, NaN in STL's grid too, and not S3 and S4, removed whole
@@ -166,29 +157,61 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
             assert_parity(_numpy(stats.full_grid(family)), grids[family])
 
 
+def _oracle_positions(
+    case: dict[str, Any], spatial_shape: tuple[int, ...], stl: dict[str, NDArray[Any]]
+) -> dict[str, NDArray[np.float64]]:
+    """The full grids of the oracle with ``lowpass="ST"``, 1 where it computes a coefficient and
+    NaN elsewhere, from its index sets and its windows (``spec_windows_lowpass_tensor_prod``),
+    without its statistics: a coefficient where its window keeps 2 pixels or more (M-COV, "The
+    window"), at the orientations of its scales, one along a block at its low-pass scale. The
+    channel pairs are those of STL's grid, and so are ``mean`` and ``var``: LF6 changes neither.
+    The oracle's statistics on three blocks take 9 s of CPU; their windows 0.1 s."""
+    blocks = [AXES[b] for b in case["blocks"]]
+    defaults = spec.spec_defaults_tensor_prod(blocks, spatial_shape)
+    J, L = case["J"] or defaults["J"], defaults["L"]  # noqa: N806
+    sets = spec.spec_index_sets_lowpass_tensor_prod(J, [True] * len(blocks))
+    windows = spec.spec_windows_lowpass_tensor_prod(
+        spatial_shape,
+        blocks,
+        J,
+        L,
+        case["pbc"],
+        [True] * len(blocks),
+        dict.fromkeys(sets["all"]),
+        dict.fromkeys(sets["S3"]),
+    )
+    extended = [j_a + 1 for j_a in J]
+    grids = {f: np.array(stl[f], dtype=np.float64) for f in ("mean", "var")}
+    for family, n_scales in (("S1", 1), ("S2", 1), ("S3", 2), ("S4", 3)):
+        channels = np.isfinite(stl[family]).reshape(*stl[family].shape[:3], -1).any(axis=-1)
+        grid = np.full((*channels.shape, *extended * n_scales, *L * n_scales), np.nan)
+        for scales, window in windows[family].items():
+            scales = (scales,) if n_scales == 1 else scales
+            if int(window.sum()) < 2:
+                continue
+            kept = tuple(
+                slice(0, L[a] if j[a] < J[a] else 1) for j in scales for a in range(len(J))
+            )
+            grid[(slice(None),) * 3 + tuple(i for j in scales for i in j) + kept] = 1.0
+        grids[family] = np.where(
+            channels.reshape(*channels.shape, *(1,) * (grid.ndim - 3)), grid, np.nan
+        )
+    return grids
+
+
 def _positions_since_lf6(
     plan: STPlanTensorProd,
     stl: dict[str, NDArray[Any]],
     name: str,
     case: dict[str, Any],
-    field: NDArray[np.float64],
-    matrix: Any,
+    spatial_shape: tuple[int, ...],
 ) -> None:
     """With ``lowpass="ST"``, since LF6 (maths.md M-LOWPASS): the layout holds a coefficient
-    exactly where the oracle's full grid is finite, but the terms 0 whatever the data, which
-    the plan leaves out and the oracle computes; and, at STL's scales, exactly where STL's grid
-    is finite, but the S1 and S2 of the scales with a low-pass filter (``_compare.REMOVED``),
-    and S3 and S4 where they are not compared."""
-    oracle = spec.spec_apply_tensor_prod(
-        field,
-        [AXES[b] for b in case["blocks"]],
-        case["pbc"],
-        case["J"],
-        norm="none",
-        standardize=False,
-        cross_matrix=None if matrix is None else np.array(matrix, dtype=bool),
-    )
-    grids = {f: np.array(oracle[f], copy=True) for f in FAMILIES}
+    exactly where the oracle computes one (``_oracle_positions``), but the terms 0 whatever the
+    data, which the plan leaves out and the oracle computes; and, at STL's scales, exactly where
+    STL's grid is finite, but the S1 and S2 of the scales with a low-pass filter
+    (``_compare.REMOVED``), and S3 and S4 where they are not compared."""
+    grids = _oracle_positions(case, spatial_shape, stl)
     for family, *scales in plan.loop.zero:
         grids[family][(slice(None),) * 3 + tuple(j for s in scales for j in s)] = np.nan
     stats = statistics_of(_buffer(_layout.layout_tensor_prod(plan), grids), plan)
@@ -200,8 +223,7 @@ def _positions_since_lf6(
         expected = stl[family]
         if family in ("S1", "S2"):
             at_stl, expected = (
-                without_removed_means(g, "scattering_tensor_prod", name)
-                for g in (at_stl, expected)
+                without_removed_means(g, "scattering_tensor_prod", name) for g in (at_stl, expected)
             )
         elif not compares("scattering_tensor_prod", name, family):
             continue
@@ -288,19 +310,24 @@ def test_normalisation_equals_the_fixture() -> None:
 # ---------------------------------------------------------------------- memory
 
 
-def _three_blocks() -> STPlanTensorProd:
-    """2D + 1D + 1D, 16 x 16 x 16 x 16, J = (2, 2, 2), L = (4, 2, 2), with the low-pass filter
-    of every block: its full-grid S4 has 80,621,568 entries for 751,513 coefficients."""
+def _three_blocks(J: list[int]) -> STPlanTensorProd:  # noqa: N803 (maths.md notation)
+    """2D + 1D + 1D, 16 x 16 x 16 x 16, L = (4, 2, 2), with the low-pass filter of every block."""
     field = np.zeros((1, 1, 16, 16, 16, 16))
-    return _plan(field, ["2D", "1D", "1D"], [True, False, True], [2, 2, 2])
+    return _plan(field, ["2D", "1D", "1D"], [True, False, True], J)
 
 
 def test_three_block_layout_allocates_no_full_grid(monkeypatch: pytest.MonkeyPatch) -> None:
     """Building the layout of a small three-block tensor product and the tables of its
     normalisation allocates nothing the size of its full grid, not even a boolean mask (decision
     of 22 November 2026 on #23; task T3.6), and their static arrays hold fewer elements than the
-    coefficients the layout stores: one row per chunk. Applying the maps (the normalisation of
-    ``norm="self"``, ``to_vector``, ``select``) makes no constant that large either."""
+    coefficients the layout stores: one row per chunk, and one row of orientations per kind.
+    Applying the maps (the normalisation of ``norm="self"``, ``to_vector``, ``select``) makes no
+    constant as large as the coefficients either.
+
+    The layout at J = (2, 2, 2): 751,513 coefficients, 80,621,568 entries in the full grid. The
+    maps on J = (2, 1, 1), 73,382 coefficients: on 1.5 million floats they took 1.1 s of CPU.
+    Since LF6 a family has up to 2^(3B) orientation shapes, each a kind: at J = (2, 1, 1), 82
+    kinds of S4 hold 82 x 4,096 orientations, more than its coefficients."""
 
     def build(plan: STPlanTensorProd) -> tuple[_layout.Layout, Any]:
         present = _grid.auto_scales_tensor_prod(plan)
@@ -310,7 +337,7 @@ def test_three_block_layout_allocates_no_full_grid(monkeypatch: pytest.MonkeyPat
 
     # A tiny tensor product first, so that the one-time costs of NumPy are not counted.
     build(_plan(np.zeros((1, 1, 8, 8, 8)), ["2D", "1D"], [True, True], [1, 1]))
-    plan = _three_blocks()
+    plan = _three_blocks([2, 2, 2])
     _layout.layout_tensor_prod.cache_clear()
     _normalization._norm_tables.cache_clear()
     tracemalloc.start()
@@ -328,6 +355,11 @@ def test_three_block_layout_allocates_no_full_grid(monkeypatch: pytest.MonkeyPat
     # Less than a boolean mask of the full grid, one byte per entry (81 MB here).
     assert peak < full_grid_entries
     assert _static_elements((layout, tables)) < n_coefficients
+
+    plan = _three_blocks([2, 1, 1])
+    layout = _layout.layout_tensor_prod(plan)
+    n_coefficients = sum(layout.entries(g.name).n_entries for g in layout.grids)
+    assert n_coefficients == 2 + 2 * 9 * 3 * 3 + 57 * 7**2 + 313 * 15**2
 
     sizes: list[int] = []
 

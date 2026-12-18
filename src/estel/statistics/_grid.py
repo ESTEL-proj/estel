@@ -42,6 +42,7 @@ only, naming the blocks being LF44.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import itertools
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -330,6 +331,19 @@ def corner(
     return found
 
 
+@functools.cache
+def _corner_row(
+    shape: tuple[int, ...],
+    orientations: tuple[int, ...],
+    partial: tuple[tuple[int, ...], ...] | None,
+) -> NDArray[np.bool_]:
+    """``(prod(orientations),)``, read-only: True on the corner ``shape``. Cached: since LF6 a
+    family holds many kinds of a few orientation shapes, and :attr:`FamilyGrid.exists` is read
+    for each of its maps."""
+    size = int(np.prod(orientations, dtype=np.int64))
+    return read_only(np.isin(np.arange(size), corner(shape, orientations, partial)), bool)
+
+
 def _corners(
     shapes: NDArray[np.int32],
     orientations: tuple[int, ...],
@@ -337,10 +351,7 @@ def _corners(
 ) -> NDArray[np.bool_]:
     """``(n_kinds, prod(orientations))``: the corner of each row of ``shapes``."""
     size = int(np.prod(orientations, dtype=np.int64))
-    rows = [
-        np.isin(np.arange(size), corner(tuple(int(n) for n in row), orientations, partial))
-        for row in shapes
-    ]
+    rows = [_corner_row(tuple(int(n) for n in row), orientations, partial) for row in shapes]
     found: NDArray[np.bool_] = (
         np.stack(rows).reshape(-1, size) if rows else np.zeros((0, size), dtype=bool)
     )

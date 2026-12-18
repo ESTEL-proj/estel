@@ -18,7 +18,6 @@ means on the same hole (``test_an_empty_mean_is_left_out_as_on_single_domain_dat
 
 from __future__ import annotations
 
-import re
 import warnings
 from collections.abc import Callable
 from typing import Any

@@ -395,32 +395,35 @@ def _canonical_kinds(
     if kinds.shape[0] == 0:
         empty = None if shapes is None else np.zeros((0, shapes.shape[1]), dtype=np.int32)
         return kinds.astype(np.int32), np.zeros((0, real.shape[1]), dtype=bool), empty
-    n_o = real.shape[1]
-    table: NDArray[Any] = real
-    if shapes is not None:
-        table = np.concatenate([real.astype(np.int64), shapes.astype(np.int64)], axis=1)
-    rows, row_of_kind = _unique_rows(table)
+    tables = (real,) if shapes is None else (real, shapes)
+    first_of_row, row_of_kind = _unique_rows(tables)
     merged = row_of_kind[kinds]
     used, first = np.unique(merged, return_index=True)
     rank = np.argsort(np.argsort(first))
     renumbered = rank[np.searchsorted(used, merged)]
-    kept = rows[used[np.argsort(first)]]
+    kept = first_of_row[used[np.argsort(first)]]
     if shapes is None:
-        return renumbered.astype(np.int32), kept.astype(bool), None
-    return renumbered.astype(np.int32), kept[:, :n_o].astype(bool), kept[:, n_o:].astype(np.int32)
+        return renumbered.astype(np.int32), real[kept].astype(bool), None
+    return renumbered.astype(np.int32), real[kept].astype(bool), shapes[kept].astype(np.int32)
 
 
-def _unique_rows(table: NDArray[Any]) -> tuple[NDArray[Any], NDArray[np.int64]]:
-    """The distinct rows of ``table``, in the order of their first appearance, and the row of
-    each row of ``table`` among them: ``np.unique(table, axis=0)`` up to the order of the rows,
-    without its structured dtype of one field per column (a few hundred bytes per column, which
-    a row of the orientations of S4 of a tensor product makes megabytes)."""
-    found: dict[bytes, int] = {}
+def _unique_rows(tables: Sequence[NDArray[Any]]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """The distinct rows of ``tables``, read side by side (a row is equal to another when it is
+    in every table), each by the position of its first appearance, in that order, and the
+    distinct row of each row: ``np.unique`` along axis 0 up to the order of the rows, without
+    its structured dtype of one field per column (a few hundred bytes per column, which a row of
+    the orientations of S4 of a tensor product makes megabytes), and without widening the tables
+    to one dtype (a boolean row of S4 made 8 bytes an entry)."""
+    contiguous = [np.ascontiguousarray(t) for t in tables]
+    found: dict[tuple[bytes, ...], int] = {}
     ids = np.array(
-        [found.setdefault(row.tobytes(), len(found)) for row in np.ascontiguousarray(table)],
+        [
+            found.setdefault(tuple(t[i].tobytes() for t in contiguous), len(found))
+            for i in range(contiguous[0].shape[0])
+        ],
         dtype=np.int64,
     )
-    return table[_first_positions(ids, len(found))], ids
+    return _first_positions(ids, len(found)), ids
 
 
 def _first_positions(ids: NDArray[np.int64], n: int) -> NDArray[np.int64]:
@@ -925,9 +928,7 @@ def pack_runs(layout: Layout, name: str) -> tuple[Pack, ...]:
     runs = [_pack_run(layout, name, a, b) for a, b in itertools.pairwise(bounds)]
     shared: dict[tuple[tuple[int, ...], bytes], NDArray[np.int64]] = {}
     return tuple(
-        run._replace(
-            within=shared.setdefault((run.within.shape, run.within.tobytes()), run.within)
-        )
+        run._replace(within=shared.setdefault((run.within.shape, run.within.tobytes()), run.within))
         for run in runs
     )
 

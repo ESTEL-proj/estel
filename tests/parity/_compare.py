@@ -137,7 +137,7 @@ REMOVED: dict[str, dict[str, Removed]] = {
         "single_1d": VAR | {"S3", "S4"} | _s2((0,), (1,)) | _lowpass(2),
     },
     # As C: the one scale LF33 corrects, with the S1 its S2 normalises; and LF6's.
-    "statistics_tensor_prod": {SINGLE: VAR | {"vector", ("S1", (2, 0))} | _lowpass(2, 1)},
+    "statistics_tensor_prod": {SINGLE: VAR | {"vector"} | {("S1", (2, 0))} | _lowpass(2, 1)},
 }
 """The comparisons with STL removed, by fixture, configuration and family: ESTEL changed these
 values on purpose, so that STL no longer gives them. A pull request that changes values removes

@@ -575,6 +575,7 @@ def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
         x, list(B_BLOCKS), list(B_PBC), list(B_J), list(B_L), mask=mask
     )
     invalid = spec.spec_read_mask_tensor_prod(promoted, list(B_BLOCKS), mask)
+    assert invalid is not None
     flags = spec.spec_lowpass_tensor_prod(list(B_BLOCKS), promoted.shape[2:], n_scales, "ST")
     out = spec.spec_statistics_centred_tensor_prod(
         np.where(invalid, 0.0, promoted),
