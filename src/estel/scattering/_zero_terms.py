@@ -6,9 +6,10 @@ window of a pair whatever the data, the covariance of that pair is 0 whatever th
 leaves it out, NaN and not computed, as a window of one pixel (M-COV, "The window").
 
 - :func:`zero_lowpass_pairs_cartesian` decides, when the operator is built, without the data:
-  Φ U_J = Φ|X - ⟨X⟩| from two random maps of level J-1, drawn from a seed of the plan
-  (:data:`ZERO_TERMS_SEED`), in NumPy float64; a pair is left out where Φ U_J varies over its
-  window by less than :data:`ZERO_TERMS_TOLERANCE` of its largest absolute value there, for both.
+  Φ U_J = Φ|X - ⟨X⟩| from :data:`ZERO_TERMS_MAPS` random maps of level J-1, drawn from a seed
+  of the plan (:data:`ZERO_TERMS_SEED`), in NumPy float64; a pair is left out where Φ U_J varies
+  over its window by less than :data:`ZERO_TERMS_TOLERANCE` of its largest absolute value
+  there, for every map.
 - :func:`zero_lowpass_pairs_static_cartesian` checks it, from the two patterns measured on 1,407
   configurations: X - ⟨X⟩ spanning a single direction over the samples Φ reads, and a periodic
   1D axis of 4 samples at level J-1 without invalid sample. **Temporary**: at the release that
@@ -28,8 +29,13 @@ from numpy.typing import NDArray
 from ..wavelets._operator import MeanWeights, WaveletPlanSingleDomain
 
 ZERO_TERMS_SEED = 20261217
-"""The seed of the two random maps of :func:`zero_lowpass_pairs_cartesian`: fixed, so that the
-same data always give the same plan."""
+"""The seed of the random maps of :func:`zero_lowpass_pairs_cartesian`: fixed, so that the same
+data always give the same plan."""
+
+ZERO_TERMS_MAPS = 64
+"""The number of random maps of :func:`zero_lowpass_pairs_cartesian` (decided, 18 December 2026).
+Φ U_J = Φ|X - ⟨X⟩| is linear piece by piece, so it could be constant for a part of the inputs
+only: with a part of 3/4, 64 maps all fall in it about once in 10⁸, 2 maps 56 % of the time."""
 
 ZERO_TERMS_TOLERANCE = 1e-6
 """Φ U_J is constant over a window when it varies there by less than this share of its largest
@@ -99,9 +105,10 @@ def zero_lowpass_pairs_cartesian(
 ) -> tuple[Key, ...]:
     """The pairs of :func:`lowpass_pair_keys` whose covariance is 0 whatever the data (maths.md
     M-LOWPASS, "Terms that are 0 whatever the data"): those over whose window Φ U_J is constant
-    for two random maps of level J-1, drawn from :data:`ZERO_TERMS_SEED` on the valid samples of
-    x⁽ᴶ⁻¹⁾. A map of that level may take any values there, so a pair left out is 0 for every
-    input; at worst a pair kept is 0 for every input. ``candidates`` holds the weights of every
+    for every one of :data:`ZERO_TERMS_MAPS` random maps of level J-1, drawn from
+    :data:`ZERO_TERMS_SEED` on the valid samples of x⁽ᴶ⁻¹⁾. A map of that level may take any
+    values there, so a pair left out is 0 for every input; at worst a pair kept is 0 for every
+    input. ``candidates`` holds the weights of every
     mean of the plan, keyed as ``_label_of_mean`` names them."""
     if not wavelets.has_lowpass:
         return ()
@@ -109,7 +116,7 @@ def zero_lowpass_pairs_cartesian(
     if x_window is None or not pairs:
         return ()
     shape = wavelets.level_shapes[wavelets.lowpass_level]
-    y = np.random.default_rng(ZERO_TERMS_SEED).standard_normal((2, *shape))
+    y = np.random.default_rng(ZERO_TERMS_SEED).standard_normal((ZERO_TERMS_MAPS, *shape))
     x = _centred(_phi(wavelets, ())(y), x_window)
     arm = _phi(wavelets, (wavelets.J,))(np.abs(x))
     return tuple(key for key, window in pairs.items() if _constant(arm, window))
