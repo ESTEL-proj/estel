@@ -150,7 +150,8 @@ def zero_lowpass_pairs_static_single_domain(
     they occur (maths.md M-LOWPASS, "Terms that are 0 whatever the data"), without random maps:
 
     - X - ⟨X⟩ spans a single direction v, whatever x⁽ᴶ⁻¹⁾, over the pixels that Φ reads on the
-      window of the pair, the valid pixels of X under the taps of Φ there (:func:`_read_by`):
+      window of the pair, the valid pixels of X under the taps of Φ there
+      (``WaveletPlanSingleDomain.lowpass_reads``):
       the centred linear map from the valid pixels of x⁽ᴶ⁻¹⁾ to them has rank at most 1. Then
       Φ U_J = |c| Φ|v| on that window, and the pair is left out where Φ|v| is constant there;
     - a periodic 1D axis of 4 samples at level J-1 where x⁽ᴶ⁻¹⁾ has no invalid sample, so that

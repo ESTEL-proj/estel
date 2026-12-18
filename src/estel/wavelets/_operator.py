@@ -1332,8 +1332,8 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         if not plan.has_lowpass:
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-                "lowpass: this plan has no low-pass filter, as a block of a tensor product with "
-                'lowpass=None (maths.md M-LP); pass lowpass="ST" to compute it.'
+                "lowpass: this plan has no low-pass filter, as the plan of a block of a tensor "
+                "product with lowpass=None, which the loop never filters with it (maths.md M-LP)."
             )
         if level != plan.lowpass_level or len(history) > 1:
             raise ValueError(

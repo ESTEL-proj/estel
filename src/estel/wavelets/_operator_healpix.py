@@ -127,7 +127,9 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
         ``history`` set to 0, the table of Φ (:meth:`smoothing_table`), the reweighting."""
         valid, reweight = self.lowpass_maps().get(history, (None, None))
         inputs = maps if valid is None else np.where(valid, maps, 0.0)
-        out = _apply_table(self.smoothing_table(tables), np.asarray(inputs, dtype=np.float64))
+        out = _apply_table_healpix(
+            self.smoothing_table(tables), np.asarray(inputs, dtype=np.float64)
+        )
         return out if reweight is None else out * reweight
 
     def lowpass_reads(self, window: BoolMap, tables: PlanTablesHealpix | None = None) -> BoolMap:
@@ -368,7 +370,7 @@ def _masks_healpix(
         )
 
     def decimate(level: int, values: RealMap) -> RealMap:
-        return _apply_table(decimation(level), values)
+        return _apply_table_healpix(decimation(level), values)
 
     masks = build_mask_maps_with(
         mask,
@@ -377,7 +379,7 @@ def _masks_healpix(
         decimate,
         threshold=DataHealpix._nan_threshold,
         pbc=pbc,
-        phi=lambda values: _apply_table(smoothing, values),
+        phi=lambda values: _apply_table_healpix(smoothing, values),
     )
     # The levels the masks read (every scale level, and the steps between them), each from the
     # cache: nothing is built here.
@@ -389,7 +391,7 @@ def _masks_healpix(
     return masks, tables
 
 
-def _apply_table(table: DecimationHealpix, values: RealMap) -> RealMap:
+def _apply_table_healpix(table: DecimationHealpix, values: RealMap) -> RealMap:
     """The CSR table of a decimation, or of Φ (:func:`decimation_healpix`), applied in NumPy
     float64 to ``values`` ``(..., Nfine)`` along its last axis: ``(..., Nout)``, one ``bincount``
     per map, the sums of the masks of 1.0.0 in their order."""

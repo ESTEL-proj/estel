@@ -212,8 +212,8 @@ def test_the_terms_left_out_have_a_warning_of_their_own() -> None:
         'and their coefficients are NaN (maths.md §1.15, "Terms that are 0 whatever the '
         'data"): the arm Φ U_J of their pair is constant over its window for every input. Use a '
         "smaller J or larger data: these terms come from the last level, J-1, when a periodic "
-        "axis has only 4 pixels there, or when the missing values and the border crop leave it "
-        "very few valid pixels."
+        "axis has only 4 pixels there, or when the missing values, the border crop or the edge of "
+        "a partial sky leave it very few valid pixels."
     ]
     assert all(w.filename == __file__ for w in caught)
 

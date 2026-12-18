@@ -3,8 +3,8 @@
 In 1.0.0 it is the identity. It sits between the weighted pixel sums of the means and their
 division, and the loop of single-domain data calls it once per level that has means, on the
 stacked sums of that level, plus twice for the data mean, which is removed twice (maths.md M-COV),
-once for the standard deviation of ``standardize``, and, on 1D and 2D data, once per low-pass map
-centred first (M-LOWPASS); the loop of tensor products calls it as
+once for the standard deviation of ``standardize``, and, on 1D, 2D and HEALPix data, once per
+low-pass map centred first (M-LOWPASS); the loop of tensor products calls it as
 often before its layers, then once for the moments of the field, once per scale of the first layer
 and once per wavelet scale of the second, and once for the centring of the low-pass scale. Both
 loops read it from ``estel.scattering._loop`` at each call. These tests exercise the trivial

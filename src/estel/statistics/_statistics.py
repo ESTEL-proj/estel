@@ -1137,8 +1137,11 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
     if not isinstance(spec, dict) or "blocks" in spec:
         return
     if not spec.get("lowpass"):
+        geometry = {"1d": "1D", "2d": "2D", "healpix": "HEALPix"}.get(
+            str(spec.get("geometry")), "single-domain"
+        )
         raise ValueError(
-            f"the file {os.fspath(path)} holds the statistics of {spec.get('geometry')} data "
+            f"the file {os.fspath(path)} holds the statistics of {geometry} data "
             "without their low-pass scale J, written by a version of ESTEL that did not compute it "
             "(maths.md §1.15): they have fewer coefficients than those of this version. Compute "
             "the statistics again and save them with STStatistics.save."

@@ -283,8 +283,8 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     """A tensor product of one block, ``lowpass=None``, with a mask gives the statistics of
     ``Data2D`` or ``Data1D`` with the same mask, to rounding, family by family (maths.md OP-82;
     M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"), on open and periodic data;
-    both leave out the same means (M-MEAN, OP-3; M-COV, "The window"). At the wavelet scales,
-    until LF6's pull request for tensor products (M-LOWPASS)."""
+    both leave out the same means (M-MEAN, OP-3; M-COV, "The window"). At the wavelet scales:
+    with ``lowpass=None`` the product has no low-pass scale (M-LOWPASS)."""
     field = np.where(mask, np.nan, _field(shape))
     plain = cls(field, mask=mask, pbc=pbc)
     product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
