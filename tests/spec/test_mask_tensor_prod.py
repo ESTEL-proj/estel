@@ -736,8 +736,8 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     """Check C: a tensor product of one block with a mask is its Cartesian geometry with that mask
     (OP-82): the masks of the layers, by the functions of the Cartesian oracle (the entry: "For
     B = 1 these are the layers of M-MASK"), and the statistics of ``cartesian.spec_apply``, with
-    ``lowpass=None``, at the wavelet scales: until LF6's pull request for tensor products, the
-    low-pass terms of M-LOWPASS are in the Cartesian geometries only. On the open 1D block two
+    ``lowpass=None``, at the wavelet scales: with ``lowpass=None`` the product has no low-pass
+    scale, which the Cartesian geometry has (M-LOWPASS). On the open 1D block two
     means have one pixel, left out by both (M-COV, "The window")."""
     mask = _one_block_mask(shape)
     out = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], lowpass=None)
@@ -1291,7 +1291,8 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
     empty = {key for key, w in expected_weights.items() if not w.any()}
     # Since LF33, the means over one pixel are left out too, and listed apart (M-COV).
     one_pixel = {key for key, w in expected_weights.items() if w.sum() == 1}
-    # The low-pass scale J, the last of a key, is in no oracle of tensor products yet (LF6).
+    # The low-pass scale J, the last of a key, is not in the windows of a product with
+    # lowpass=None, which the oracle is given here (M-LOWPASS).
     engine_weights = {key: w for key, w in engine_weights.items() if key[-1] < J}
     assert {key for key in plan.one_pixel if key[-1] < J} == one_pixel
     assert set(engine_weights) == set(expected_weights) - empty - one_pixel

@@ -64,7 +64,7 @@
 
 - **Field.** x\[b, c, n\], with batch index b = 0 … N\_b−1, channel c = 0 … N\_c−1, and pixel n = (n₁, n₂) with 0 ≤ nᵢ < Nᵢ. Axis 1 is the first array axis (rows), axis 2 the second (columns).
 - **Resolution level.** d ≥ 0; level d has Nᵢ / 2ᵈ pixels per axis. x⁽ᵈ⁾ is x downsampled d times (§1.3).
-- **Scales and orientations.** J scales, j = 0 … J−1; L orientations, ℓ = 0 … L−1. Scale j is computed at level d = j (§1.2). Since LF6, 2D and 1D data have one more scale, j = J, the low-pass filter, with ℓ = 0 only, at level J−1 (M-LOWPASS).
+- **Scales and orientations.** J scales, j = 0 … J−1; L orientations, ℓ = 0 … L−1. Scale j is computed at level d = j (§1.2). Since LF6, 2D, 1D and HEALPix data have one more scale, j = J, the low-pass filter, with ℓ = 0 only, at level J−1 (M-LOWPASS).
 - **Valid-pixel mean** of an array a with invalid mask m (True = invalid), computed after the border crop of §1.5:
 
 ```latex
@@ -296,7 +296,7 @@ W_{j,\ell}\, x_c = \psi_\ell \star x_c^{(d)}, \qquad U_{j,\ell}\, x_c = \lvert W
 
 ### 1.7 Scattering statistics — vanilla ScatCov
 
-All means below are masked means at the level of the data (§1.6), with the border of §1.5. Channel pairs (c₁, c₂) are those of `cross_matrix` (STL's `compute_cross_matrix`), by default the upper triangle c₁ ≤ c₂. Storage conventions are in M-CHAN. The scales below are those of the wavelets; since LF6, on 2D and 1D data, they run to J, the low-pass filter taking the place of ψ at the scale J: M-LOWPASS gives these terms and the counts.
+All means below are masked means at the level of the data (§1.6), with the border of §1.5. Channel pairs (c₁, c₂) are those of `cross_matrix` (STL's `compute_cross_matrix`), by default the upper triangle c₁ ≤ c₂. Storage conventions are in M-CHAN. The scales below are those of the wavelets; since LF6, on 2D, 1D and HEALPix data, they run to J, the low-pass filter taking the place of ψ at the scale J: M-LOWPASS gives these terms and the counts.
 
 #### M-S1
 
@@ -387,7 +387,7 @@ With `norm="self"` (STL's `store_ref`; the default), the reference is the statis
 | S4\[c₁, c₂, j₁, j₂, j₃, ℓ₁, ℓ₂, ℓ₃\] | σ\_{c₁}(j₁, ℓ₁) · σ\_{c₂}(j₂, ℓ₂) |
 | PS\[c₁, c₂, b\] | σᴾˢ\_{c₁}(b) · σᴾˢ\_{c₂}(b), with σᴾˢ\_c(b) = √PS\_ref\[c, c, b\] (checked, §1.9) |
 
-Since LF6, on 2D and 1D data, the reference holds the low-pass scale J too, σ\_c(J, 0) (M-LOWPASS, "Normalisation").
+Since LF6, on 2D, 1D and HEALPix data, the reference holds the low-pass scale J too, σ\_c(J, 0) (M-LOWPASS, "Normalisation").
 
 **Other values of `norm`.** `norm="none"` (STL's `vanilla`) computes the statistics without any normalisation. In STL, `norm` is given to the constructor or to `apply`, and must be given: `None` in both the constructor and `apply` is an error. With `norm="self"`, passing a reference to `apply` is an error.
 
@@ -720,7 +720,7 @@ A window w is the set of pixels of a level that enter a mean, with |w| their num
   - **slice:** a rectangle, the level minus a border of β pixels on each side, or of two widths after a low-pass filter (M-LOWPASS, "Windows"); the mean is a sum over a slice of the array. Data with a border (M-CROP), without mask.
   - **weights:** a 0/1 map. Data with a mask.
 - **One window per pair** for the covariances (M-COV, "The window"), as in 1.0.0: the window of a covariance of two maps is the rectangle of the larger of their two widths of M-CROP (at each end, after a low-pass filter: M-LOWPASS), in each block of a tensor product, without the invalid pixels of either map (M-MASK, OP-35; M-MASK-TENSORPROD). Its second moment and its two means run over it. S2 runs over the window of its map, that of S1.
-- **Few windows per level.** A map's window depends on its history only, not on its orientation or its channel: a level has the window of its band map and one per arm scale j₁, and, since LF6, the level J−1 of 2D and 1D data as many again for the low-pass band (M-LOWPASS).
+- **Few windows per level.** A map's window depends on its history only, not on its orientation or its channel: a level has the window of its band map and one per arm scale j₁, and, since LF6, the level J−1 of 2D, 1D and HEALPix data as many again for the low-pass band (M-LOWPASS).
 - **Changes values?** No: these are the windows of 1.0.0 (M-GRAM of `docs/maths_step2.md`, "Rules"), with the widths of M-CROP since LF57. The centring of M-COV changes values, not the windows.
 
 ### 1.14 Centred covariances — M-COV
@@ -768,7 +768,7 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
 
 ### 1.15 Low-pass filter in every family — M-LOWPASS
 
-**Status:** defined by ESTEL (LF6), so this entry has no STL source. Decided (LF6; reference, §10.7.1, §10.7.10, §10.7.11): the combinations, the half-pixel shift and the plan on 23 November 2026; the low-pass filter in every geometry, its masks and its reductions on 14 December 2026; the crop of the low-pass filter on non-periodic data on 17 December 2026, for now (LF60, which stays open); moved from `docs/maths_step2.md` §6.4 on 17 December 2026. ESTEL computes it on 2D and 1D data and on tensor products since LF6; HEALPix data follow in LF6's next pull request. A dedicated kernel φ stays open.
+**Status:** defined by ESTEL (LF6), so this entry has no STL source. Decided (LF6; reference, §10.7.1, §10.7.10, §10.7.11): the combinations, the half-pixel shift and the plan on 23 November 2026; the low-pass filter in every geometry, its masks and its reductions on 14 December 2026; the crop of the low-pass filter on non-periodic data on 17 December 2026, for now (LF60, which stays open); moved from `docs/maths_step2.md` §6.4 on 17 December 2026. ESTEL computes it in every geometry since LF6. A dedicated kernel φ stays open.
 
 - **Index.** In every geometry, the low-pass filter is the scale j = J, after the wavelets j = 0 … J−1, with one orientation, stored at index 0; the other orientation entries of that scale are NaN. 2D, 1D and HEALPix data always have it, with no argument to remove it; in a tensor product, each block a has the scale j\_a = J\_a with `lowpass="ST"`, as in M-LP.
 - **Realisation.** The smoothing kernel s applied at level J−1, **without the final downsampling** (decided, 13 November 2026). For a map y at level J−1, with ỹ the map padded as M-DOWN pads it (2 samples before and 3 after on each axis, circular or replicate):
@@ -778,7 +778,7 @@ C_{ik} = G_{ik} - m_i\, \overline{m_k}
 ```
 
   that is M-DOWN without the stride: Φ y has the size of level J−1. s is M-SMOOTH-2D in 2D and M-SMOOTH-1D in 1D; complex maps are smoothed part by part. The effective filter of the scale J is that of STL's cascade, sampled at every pixel of level J−1: its means run over four times more pixels than at level J in 2D, twice more in 1D. The sizes keep the divisibility of M-DATA-2D and M-DATA-1D (N divisible by 2^(J−1)), and a periodic axis must hold at least 3 samples at level J−1 (M-DATA-2D, "Size"): on 2 samples the 6 taps of s wrap around the axis, so that each output reads each of the two samples with a total weight of 1/2 (the even and the odd taps of s have the same sum). X is then constant, equal to the mean of the map it smooths, and every covariance at the scale J would be 0 whatever the data. On a larger axis a few of them can still be 0 whatever the data; the plan leaves them out ("Terms that are 0 whatever the data", below).
-- **HEALPix.** Φ is the smoothing of M-DOWN-HEALPIX without its decimation: for each pixel n₀ of level J−1, the mean of the pixels of level J−1 within ρ of n₀, with the Gaussian weights of M-DOWN-HEALPIX, ρ = 3 pixel sizes of level J−1 and σ = ρ / 2, renormalised over the available pixels on a partial sky (OP-50). Φ y has the pixels of level J−1.
+- **HEALPix.** Φ is the smoothing of M-DOWN-HEALPIX without its decimation: for each pixel n₀ of level J−1, the mean of the pixels of level J−1 within ρ of n₀, with the Gaussian weights of M-DOWN-HEALPIX, ρ = 3 pixel sizes of level J−1 and σ = ρ / 2, renormalised over the available pixels on a partial sky (OP-50). Φ y has the pixels of level J−1. J keeps the range it has without a low-pass filter: X is not constant even at `nside` 1, where Φ reads 11 of the 12 pixels. On a partial sky nothing marks the edge (OP-50, LF67), and the low-pass terms feel it more than the wavelet terms: at `nside` 16 with J = 3, on one base face, a cap of 35° and half the sky, S2\[J\] is 1.1 to 2.6 times that of the full-sky X on the same pixels, where S2 at j = 0 is 0.9 to 1.0 times its full-sky value.
 - **Tensor products.** Along block a, Φ⁽ᵃ⁾ is the smoothing of that block at level J\_a − 1, with no further downsampling: the level of block a at its low-pass scale is J\_a − 1, where 1.0.0 has J\_a. So a block's sizes need only be divisible by 2^(J\_a − 1), as its wavelets already require, and every block has its low-pass filter: OP-34 is removed. A periodic block holds at least 3 pixels at level J\_a − 1, as 2D and 1D data do ("Realisation"): on 2 pixels Φ⁽ᵃ⁾ would be the plain mean along the block. A scale that mixes it with wavelets of other blocks smooths along block a the complex result of the earlier blocks, in block order, as M-W1-TENSORPROD and M-LP do.
 - **With a mask.** Φ is one step of M-DOWN-MASK without the stride: the invalid samples of y are set to 0, and Φ of the result is multiplied by 1/(1 − f), with f = Φ m the share of invalid input at each output sample, m the invalid 0/1 mask of y; an output sample is invalid where f > τ (τ = 0.33 in 2D and on HEALPix, 0.5 in 1D; OP-12). The mask of y is that of its layer: m⁽ᴶ⁻¹⁾ for the field; for an arm D U\_{j₁}, the layer-1 mask of scale j₁ brought to level J−1 and thresholded, as M-MASK does for layer 2.
 - **Maps.** With the mean of the data removed first (M-COV, "The data mean, first"):
@@ -1194,7 +1194,7 @@ y' = \psi^{(a)}_{\ell_a} \star_a y, \qquad m' = \Delta_a m = \mathbb 1\big[(E_a 
 
 **Status:** 17 November 2026 (task T5.0); the scattering loop on 24 November 2026 (task T5.2); the interpolation of M-CONV-HEALPIX, step 3, written as a definition and checked against healpy on 24 November 2026 (task T5.4, the oracle). Every entry is checked against the code of STL `HealpixUpdate` and of healpix-analyse, and numerically, in the parity container, where an entry says "Checked": the data conventions, the wavelet, the convolution on the full sky and on a partial sky, the gauges, the downsampling, the masks and the defaults. The numerical checks run in float64, at `nside` 8 and 16 (64 for the gauges), with `ellipsoid="sphere"` and the cache of healpix-analyse disabled unless said; their references are written in NumPy from the definitions below, with healpy for the pixel centres and the bilinear interpolation. The scattering loop of `HealpixUpdate` is checked against that of `master` and against section 1 (T5.2, "Scattering loop" below). Not checked: the angular spectrum (LF24). The model of STL-Dev-MPI's `CLAUDE.md` §3 (commit `d397650`) was read, not run, and agrees with this section: the bilinear interpolation of the 4 nearest pixels, the gauge `"cosmo"`, the decimation by a Gaussian of radius 3 fine pixels with σ = radius / 2 and weights of sum 1, dg(j) = j by default, and the form of S1 to S4; its patch-local engine with hand-written reverse passes is not transferred in step 1 (reference, Appendix B.3; T5.1).
 
-**Source:** STL-Dev `HealpixUpdate` at `90eb1a9` (`STL_Healpix_Kernel_Torch.py`), and healpix-analyse at `aac5e26` (`convol.py`, `down.py`, `healpix_interp.py`), which holds the definitions of the convolution and of the downsampling. `TorchGeometry.py` of the same branch reproduces that geometry in vectorised code, for a sphere and the gauges `"phi"` and `"cosmo"` only; it is the code ESTEL ports (reference, Appendix B.2). The scattering loop, the statistics, the normalisation, the reductions and the flattening are those of section 1, read from `ST_Operator.py` and `ST_Statistics.py` of the same branch (T5.2).
+**Source:** STL-Dev `HealpixUpdate` at `90eb1a9` (`STL_Healpix_Kernel_Torch.py`), and healpix-analyse at `aac5e26` (`convol.py`, `down.py`, `healpix_interp.py`), which holds the definitions of the convolution and of the downsampling. `TorchGeometry.py` of the same branch reproduces that geometry in vectorised code, for a sphere and the gauges `"phi"` and `"cosmo"` only; it is the code ESTEL ports (reference, Appendix B.2). The scattering loop, the statistics, the normalisation, the reductions and the flattening are those of section 1, read from `ST_Operator.py` and `ST_Statistics.py` of the same branch (T5.2); since LF6, ESTEL adds the low-pass scale J of M-LOWPASS, which STL does not compute on HEALPix data.
 
 **Scattering loop** (task T5.2). `ST_Operator.py` of `HealpixUpdate` differs from that of `master` by 116 changed lines, `ST_Statistics.py` by 7. Block by block:
 
@@ -1244,7 +1244,7 @@ S1 to S4, `var` and the vectors have their NaN at the same entries as the refere
 - **Default J:** max(1, ⌊log₂ `nside`⌋ − 1): the coarsest level has `nside` = 4 (for `nside` ≥ 4). This is not the Cartesian default.
 - **Missing data.** One mask of shape `(Npix,)`, shared by the batch and the channels, as OP-26; detected from the NaN of the example data, which then must be a single 1D map (a batch raises an error).
 - **Means.** Every pixel has the same weight (HEALPix pixels have equal areas): ⟨·⟩ is the plain mean over the pixels, or over the valid pixels (M-MEAN).
-- **Checked:** J = 1, 1, 2, 3, 4 for `nside` = 2, 4, 8, 16, 32; `pbc` True for a full sky and False for a disc; a map of 47 pixels without `nside` raises, and a disc of 48 = 12 × 2² pixels without `nside` becomes a full sky of `nside` 2; the mask is inferred from the NaN of one 1D map (17 pixels), and a `(2, Npix)` example with NaN raises; for one map of `nside` 8 the statistics have the shapes of section 1 with J = 2, L = 4 (`mean` `(1, 1)`, S1 `(1, 1, 1, 2, 4)`, S4 `(1, 1, 1, 2, 2, 2, 4, 4, 4)`).
+- **Checked:** J = 1, 1, 2, 3, 4 for `nside` = 2, 4, 8, 16, 32; `pbc` True for a full sky and False for a disc; a map of 47 pixels without `nside` raises, and a disc of 48 = 12 × 2² pixels without `nside` becomes a full sky of `nside` 2; the mask is inferred from the NaN of one 1D map (17 pixels), and a `(2, Npix)` example with NaN raises; for one map of `nside` 8 the statistics have the shapes of section 1 with J = 2, L = 4 (`mean` `(1, 1)`, S1 `(1, 1, 1, 2, 4)`, S4 `(1, 1, 1, 2, 2, 2, 4, 4, 4)`), those of STL; since LF6, ESTEL's have J + 1 entries on each scale axis (M-LOWPASS).
 - **Source:** `STL_Healpix_Kernel_Torch` (`__post_init__`, `_infer_N0`, `get_wavelet_op`), `ST_Operator.apply`.
 
 ### 4.1 Convolution — M-CONV-HEALPIX
@@ -1338,6 +1338,7 @@ x^{(d+1)}[n_0] = \frac{\sum_{\gamma \le \rho} e^{-\gamma^2 / 2\sigma^2}\, x^{(d)
 | τ (NaN threshold) | 0.33 |
 | Border | none |
 | Decimation | radius 3 pixels, σ = radius / 2, weights of sum 1 |
+| Low-pass scale | none in STL; in ESTEL the scale J, always, since LF6 (M-LOWPASS) |
 | `compute_PS` | True in STL: the angular spectrum; unavailable for HEALPix in ESTEL 1.0.0 (LF24) |
 | `norm`, `ref_batch_mean` | as in M-DEF, arguments of `apply` in ESTEL |
 | `standardize` | as in M-DEF: False in STL, True in ESTEL (OP-120) |

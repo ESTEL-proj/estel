@@ -3,8 +3,8 @@ document, Part IV, §22, "Storage of the compact layout" and "The compact layout
 tasks T2.15, T3.7).
 
 The statistics are stored in one real buffer ``(Nb, n_floats)``: every coefficient STL computes,
-those of the low-pass scale on 1D and 2D data (maths.md M-LOWPASS), and no other, each real entry
-as one float (mean, var, the auto S1 and S2, the diagonal of S4, every entry of PS),
+those of the low-pass scale on 1D, 2D and HEALPix data (maths.md M-LOWPASS), and no other, each
+real entry as one float (mean, var, the auto S1 and S2, the diagonal of S4, every entry of PS),
 each complex entry as two consecutive floats, (re, im). STL's conjugate duplicates are kept
 (reference, §10.5.8, option a). Nothing is NaN: absent coefficients are not stored.
 
@@ -72,8 +72,8 @@ if TYPE_CHECKING:
 @dataclass(frozen=True, eq=False)
 class Segment:
     """The chunks of one family at one level, of one band and one orientation shape, in one
-    contiguous range of the buffer (reference, §10.5.4). On 1D and 2D data the level J-1 holds two
-    bands, that of the last wavelet scale and that of the low-pass scale J (maths.md
+    contiguous range of the buffer (reference, §10.5.4). On single-domain data the level J-1 holds
+    two bands, that of the last wavelet scale and that of the low-pass scale J (maths.md
     M-LOWPASS): they are apart, as segments with the same :attr:`level`, the wavelet band first;
     and the S3 and S4 of the low-pass band are one segment per number of filters at J, since the
     orientation axes of these filters have size 1."""
@@ -81,7 +81,7 @@ class Segment:
     family: str
     """``"mean"``, ``"var"``, ``"S1"`` … ``"S4"``, ``"PS"``."""
     level: Level
-    """The output level of its entries: ``(d,)`` for 1D and 2D data, a multi-index in tensor
+    """The output level of its entries: ``(d,)`` for single-domain data, a multi-index in tensor
     products (T3.6); ``()`` when they come from several levels (after ``scale_cosine``)."""
     index_names: tuple[str, ...]
     """The axes of the family's full grid: the columns of :attr:`chunks`, then the
@@ -1055,7 +1055,7 @@ class _Part(NamedTuple):
 class _Grouped(NamedTuple):
     """A family of the output of a :class:`FloatMap` made from chunks of an input family that
     have several orientation shapes: one shape at a time (tensor products, task T3.6; the
-    low-pass scale of 1D and 2D data, maths.md M-LOWPASS)."""
+    low-pass scale of single-domain data, maths.md M-LOWPASS)."""
 
     name: str
     groups: tuple[_Part, ...]

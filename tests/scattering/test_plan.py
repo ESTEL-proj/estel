@@ -105,10 +105,9 @@ def test_levels_and_their_shapes(ndim: int) -> None:
 
 def test_lowpass_is_the_cascade_of_smoothing_kernels() -> None:
     """maths.md M-LOWPASS ("Realisation"): the low-pass filter of 2D and 1D data is the J-th
-    smoothing of the cascade without its stride, at the level of the scale J - 1; the blocks of
-    tensor products keep the data downsampled J times (M-LP)."""
+    smoothing of the cascade without its stride, at the level of the scale J - 1."""
     plan = _plan(_data(2, 32, pbc=True), 3)
-    assert plan.wavelets.lowpass_realization == "smoothing_undecimated"
+    assert plan.wavelets.has_lowpass
     assert plan.wavelets.lowpass_level == 2
 
 

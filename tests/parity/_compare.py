@@ -103,7 +103,7 @@ REMOVED: dict[str, dict[str, Removed]] = {
     "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
     "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
     "statistics_healpix": dict.fromkeys(("full_8", "full_16_cross", "nan_16"), COV_HEALPIX),
-    "synthesis_healpix": {SINGLE: frozenset({"loss", "field"})},
+    "synthesis_healpix": {SINGLE: frozenset({"loss", "field", "counts"})},
     # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
     # S2 mean, M-CROP leaves it no pixel, so that mean alone is empty since LF57 (OP-3).
     "plan_2d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
@@ -212,7 +212,13 @@ the vectors (:data:`COV_HEALPIX`). ``mean`` and the raw S1 stay compared, and so
 the masks and the tables of ``operators_healpix``, and the raw S1 to S4 of the oracle of 1.0.0
 (``tests/spec/test_healpix.py``). The loss and the final field of
 ``synthesis_healpix`` are removed as those of the 2D syntheses, its iteration counts and settings
-staying compared."""
+staying compared.
+
+LF6 on HEALPix data adds the low-pass scale, which STL does not compute there, and changes no
+wavelet term: ``mean`` and the raw S1 stay compared, at the scales of STL (:func:`wavelet_terms`).
+The loss of ``synthesis_healpix`` gains the low-pass terms, and L-BFGS no longer makes as many
+iterations as in STL (19 against 20, with the same 25 evaluations): its ``"counts"`` go, its
+settings staying compared."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:

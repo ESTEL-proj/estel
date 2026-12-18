@@ -44,7 +44,6 @@ from ..scattering._plan import (
     build_statistics_plan_tensor_prod,
 )
 from ..wavelets._checks import _is_int
-from ..wavelets._operator import LOWPASS_GEOMETRIES
 from . import _layout as compact
 from ._arrays import constant, device_of, dtype_name
 from ._grid import REAL_PART_ONLY, FamilyGrid
@@ -91,12 +90,12 @@ class STStatistics:
 
     The named axes, after the batch axis, are ``(c,)`` for mean and var, ``(c1, c2, j, l)`` for
     S1 and S2, ``(c1, c2, j2, j3, l2, l3)`` for S3, ``(c1, c2, j1, j2, j3, l1, l2, l3)`` for
-    S4 and ``(c1, c2, bin)`` for PS. On 1D and 2D data, the last index of a scale axis is the scale
-    J of the low-pass filter, whose one orientation is at index 0 (maths.md M-LOWPASS); the full
-    grids hold NaN at the others. ``iso`` turns the orientations of S3 into ``dl`` and those
-    of S4 into ``dl2, dl3``; ``angular_fourier`` prefixes the orientation axes it transforms with
-    ``h``; ``scale_cosine`` turns the scales of S3 into ``(k, a)`` and those of S4 into
-    ``(k, a, b)``.
+    S4 and ``(c1, c2, bin)`` for PS. On 1D, 2D and HEALPix data, the last index of a scale axis is
+    the scale J of the low-pass filter, whose one orientation is at index 0 (maths.md
+    M-LOWPASS); the full grids hold NaN at the others. ``iso`` turns the orientations of S3 into
+    ``dl`` and those of S4 into ``dl2, dl3``; ``angular_fourier`` prefixes the orientation axes it
+    transforms with ``h``; ``scale_cosine`` turns the scales of S3 into ``(k, a)`` and those of
+    S4 into ``(k, a, b)``.
     """
 
     __slots__ = (
@@ -195,9 +194,9 @@ class STStatistics:
         ``(Nb, Nc, Nc, J', L)`` for S1 and S2, ``(Nb, Nc, Nc, J', J', L, L)`` for S3,
         ``(Nb, Nc, Nc, J', J', J', L, L, L)`` for S4 and ``(Nb, Nc, Nc, n_bins)`` for PS; mean and
         var are real, S1 to S4 and PS complex, with an imaginary part 0 for the auto S1 and S2
-        and the diagonal of S4. J' is J + 1 on 1D and 2D data: the J wavelet scales, then the
-        low-pass scale J, whose filter has orientation 0 only, NaN at the others (M-LOWPASS); J on
-        HEALPix data. The view is built on demand from the compact storage.
+        and the diagonal of S4. J' is J + 1 on 1D, 2D and HEALPix data: the J wavelet scales, then
+        the low-pass scale J, whose filter has orientation 0 only, NaN at the others (M-LOWPASS).
+        The view is built on demand from the compact storage.
 
         On the statistics of a tensor product, each scale and orientation axis is one axis per
         block (maths.md M-S-TENSORPROD), and a view over 2 GiB, batch included, is refused: read the
@@ -417,7 +416,7 @@ class STStatistics:
         iso : bool
             M-RED-ISO: S1 and S2 averaged over the orientations, S3 and S4 averaged over the
             first orientation at fixed orientation differences modulo L. A filter at the low-pass
-            scale J of 1D and 2D data has one orientation: a term is averaged over those of its
+            scale J has one orientation: a term is averaged over those of its
             wavelets only, its difference along the axis of that filter being 0 (M-LOWPASS).
         angular_fourier : bool
             M-RED-ANG: an orthonormal DFT over the orientation axes of S3 and S4 (over the
@@ -430,8 +429,8 @@ class STStatistics:
             M-RED-SCALE, which needs ``iso``: the scales of S3 and S4 reparametrised as
             ``(j1, a, b)`` with ``j2 = j1 + a``, ``j3 = j1 + b`` and ``0 ≤ a ≤ b < dj``, an
             orthonormal DCT-II along j1, the first ``scale_harmonics`` harmonics kept. It runs
-            over the wavelet scales. On 1D and 2D data, the terms whose last filter is at the
-            low-pass scale J are kept as they are at one more entry of the axis ``k``, the last,
+            over the wavelet scales. On 1D, 2D and HEALPix data, the terms whose last filter is at
+            the low-pass scale J are kept as they are at one more entry of the axis ``k``, the last,
             for 0 ≤ a ≤ b ≤ dj: the axes ``a`` and ``b`` have dj + 1 entries (M-LOWPASS).
         scale_harmonics, dj : int or None
             Between 1 and J, and J by default.
@@ -1116,12 +1115,12 @@ def _arrays_on_backend(arrays: dict[str, NDArray[Any]]) -> dict[str, Any]:
 
 def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
     """Raise when the file at ``path``, whose plan has the parameters ``spec``, holds statistics of
-    1D or 2D data without the low-pass scale (maths.md M-LOWPASS; LF6): they lack coefficients, and
-    must not be read as if they were complete. Checked before the file is read further, so that
-    these statistics are recomputed rather than reported as damaged. It reads the parameters of
-    the file, not the plan rebuilt from them, as :func:`_check_plan_unchanged` does: the limit on J
-    of LF6 refuses some of those parameters (4 periodic samples at J = 2), so the plan of an older
-    file may not be rebuilt at all.
+    1D, 2D or HEALPix data without the low-pass scale (maths.md M-LOWPASS; LF6): they lack
+    coefficients, and must not be read as if they were complete. Checked before the file is read
+    further, so that these statistics are recomputed rather than reported as damaged. It reads
+    the parameters of the file, not the plan rebuilt from them, as :func:`_check_plan_unchanged`
+    does: the limit on J of LF6 refuses some of those parameters (4 periodic samples at J = 2), so
+    the plan of an older file may not be rebuilt at all.
 
     A tensor product saved before LF6's pull request for them is refused likewise: it records
     the low-pass flag of each block (``lowpass_blocks``), which no file has written since, every
@@ -1134,14 +1133,17 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
             'S4 differ from those of this version (maths.md §1.15, "Tensor products"). Compute '
             "the statistics again and save them with STStatistics.save."
         )
-    if not isinstance(spec, dict) or spec.get("geometry") not in LOWPASS_GEOMETRIES:
+    if not isinstance(spec, dict) or "blocks" in spec:
         return
     if not spec.get("lowpass"):
+        geometry = {"1d": "1D", "2d": "2D", "healpix": "HEALPix"}.get(
+            str(spec.get("geometry")), "single-domain"
+        )
         raise ValueError(
-            f"the file {os.fspath(path)} holds the statistics of 1D or 2D data without their "
-            "low-pass scale J, written by a version of ESTEL that did not compute it (maths.md "
-            "§1.15): they have fewer coefficients than those of this version. Compute the "
-            "statistics again and save them with STStatistics.save."
+            f"the file {os.fspath(path)} holds the statistics of {geometry} data "
+            "without their low-pass scale J, written by a version of ESTEL that did not compute it "
+            "(maths.md §1.15): they have fewer coefficients than those of this version. Compute "
+            "the statistics again and save them with STStatistics.save."
         )
 
 

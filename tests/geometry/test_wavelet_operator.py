@@ -34,6 +34,7 @@ from estel.wavelets._operator import (
     WaveletPlan,
     WaveletPlanCartesian,
     WaveletPlanSingleDomain,
+    _wavelet_plan_cartesian,
     build_wavelet_filters_cartesian,
     build_wavelet_plan_single_domain,
 )
@@ -183,7 +184,7 @@ def test_static_part_gives_the_levels_and_is_hashable() -> None:
     plan = build_wavelet_plan_single_domain(data, 3)
     assert (plan.J, plan.L, plan.kernel_size, plan.levels) == (3, 4, 5, (0, 1, 2))
     assert plan.level_shapes == ((16, 16), (8, 8), (4, 4))
-    assert (plan.lowpass_realization, plan.lowpass_level) == ("smoothing_undecimated", 2)
+    assert (plan.has_lowpass, plan.lowpass_level) == (True, 2)
     same = build_wavelet_plan_single_domain(_data(2, pbc=True, masked=True, lead=(1, 1)), 3, 4)
     assert plan == same
     assert hash(plan) == hash(same)
@@ -203,7 +204,9 @@ def test_an_abstract_class_of_the_wavelets_cannot_be_built(abstract: type) -> No
 
 def test_the_single_domain_operator_is_a_wavelet_operator() -> None:
     """It gives the members its root declares: its levels and their shapes, those of its plan; the
-    low-pass filter of HEALPix data raises, and says it comes with LF6."""
+    low-pass filter of HEALPix data keeps the pixels of its level (maths.md M-LOWPASS), and a plan
+    without the low-pass scale, that of a block of a tensor product with ``lowpass=None``,
+    raises."""
     data = _data(2, pbc=True, lead=(1, 1))
     operator = WaveletOperatorSingleDomain.from_parts(
         data, build_wavelet_plan_single_domain(data, 3)
@@ -214,8 +217,12 @@ def test_the_single_domain_operator_is_a_wavelet_operator() -> None:
     with pytest.raises(ValueError, match=r"the levels are 0 … 2"):
         operator.level_shape(3)
     sphere = DataHealpix(np.zeros((1, 1, 48)))
-    with pytest.raises(NotImplementedError, match=r"DataHealpix data have no low-pass.*LF6"):
-        WaveletOperatorSingleDomain(sphere, 1).lowpass(sphere.array, 0)
+    assert WaveletOperatorSingleDomain(sphere, 1).lowpass(sphere.array, 0).shape == (1, 1, 48)
+    plain = _wavelet_plan_cartesian(Data2D, (16, 16), True, None, 3, 4, "bump_steerable", 5)
+    with pytest.raises(ValueError, match=r"this plan has no low-pass filter"):
+        WaveletOperatorSingleDomain.from_parts(
+            data, plain, build_wavelet_filters_cartesian(plain, data.backend, "float64", None)
+        ).lowpass(data.array, 2)
 
 
 def test_wavelet_operator_rejects_bad_arguments(backend: Backend) -> None:
