@@ -147,7 +147,9 @@ class DataHealpix(Data):
         The NESTED indices of the pixels of a partial sky, integers, strictly increasing (OP-90),
         one per pixel; ``None`` (the default) for the full sky. ``cell_ids`` that cover the whole
         sphere, 12 · 4^depth of them, raise: omit them for a full sky (rule A6). With
-        ``cell_ids``, ``pbc`` is False.
+        ``cell_ids``, ``pbc`` is False. Nothing marks the edge of a partial sky: the pixels near
+        it enter every mean, and the low-pass terms of the scale J feel it more than the wavelet
+        terms (maths.md M-LOWPASS, "HEALPix"; OP-50).
     partition : None
         Reserved for step 2 (LF34): ``None`` only.
     """
