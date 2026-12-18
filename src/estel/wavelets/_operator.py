@@ -632,15 +632,21 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
     def lowpass_reads(self, window: BoolMap) -> BoolMap:
         """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_reads`: each output reads the
         samples under the nonzero taps of the smoothing kernel, after a padding of ``(K-1)//2``
-        before the first, circular if periodic, the nearest edge otherwise (M-DOWN)."""
+        before the first, circular if periodic, the nearest edge otherwise (M-DOWN). Every tap
+        of the kernel is nonzero, so the taps fill a box and the pixels read are found one axis
+        after the other, in a time linear in the size of the level."""
         s = smoothing_kernel_cartesian(self.ndim)
-        shape = np.array(window.shape)
-        outputs = np.argwhere(window)  # (m, ndim)
-        taps = np.argwhere(s != 0) - (np.array(s.shape) - 1) // 2  # (k, ndim)
-        read = outputs[:, None, :] + taps[None, :, :]
-        read = np.mod(read, shape) if self.pbc else np.clip(read, 0, shape - 1)
-        flat = np.ravel_multi_index(tuple(read.reshape(-1, self.ndim).T), window.shape)
-        return np.isin(np.arange(window.size), flat).reshape(window.shape)
+        if not bool(np.all(s != 0)):
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                "lowpass_reads: the smoothing kernel has a zero tap, so its taps do not fill a box "
+                "(maths.md M-SMOOTH-2D, M-SMOOTH-1D)."
+            )
+        found = np.asarray(window, dtype=bool)
+        for axis, size in enumerate(s.shape):
+            lo = -((size - 1) // 2)
+            found = _reads_along(found, axis, lo, lo + size - 1, self.pbc)
+        return found
 
     def crop_width(self, history: History, level: int) -> int:
         """The width β of maths.md M-CROP, in pixels at ``level``, of the map convolved at the
@@ -1383,6 +1389,27 @@ class WaveletOperatorSingleDomain(WaveletOperator):
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def _reads_along(found: BoolMap, axis: int, lo: int, hi: int, pbc: bool) -> BoolMap:
+    """The pixels along ``axis`` that outputs on ``found`` read through the offsets ``lo`` …
+    ``hi``: output o reads o + d, wrapped if ``pbc``, clipped to the nearest edge otherwise.
+    Without wrap, pixel r is read by the outputs o of [r - hi, r - lo], and by every output whose
+    offsets clip onto it at an edge: o ≤ -lo for the first pixel, o ≥ n - 1 - hi for the last."""
+    n = found.shape[axis]
+    if pbc:
+        return np.asarray(
+            np.logical_or.reduce([np.roll(found, d, axis=axis) for d in range(lo, hi + 1)]),
+            dtype=bool,
+        )
+    r = np.arange(n)
+    start = np.where(r == 0, 0, np.maximum(0, r - hi))
+    stop = np.where(r == n - 1, n - 1, np.minimum(n - 1, r - lo))
+    zero = np.zeros_like(np.take(found, [0], axis=axis), dtype=np.int64)
+    counts = np.concatenate([zero, np.cumsum(found, axis=axis, dtype=np.int64)], axis=axis)
+    inside = np.take(counts, stop + 1, axis=axis) - np.take(counts, start, axis=axis)
+    shape = tuple(n if a == axis else 1 for a in range(found.ndim))
+    return np.asarray((inside > 0) & (start <= stop).reshape(shape), dtype=bool)
 
 
 def window_box(weights: RealMap) -> Box | None:

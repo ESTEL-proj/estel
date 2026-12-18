@@ -22,6 +22,7 @@ leaves it out, NaN and not computed, as a window of one pixel (M-COV, "The windo
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -46,8 +47,9 @@ _RANK_TOLERANCE = 1e-10
 """A singular value below this share of the largest counts as 0, for the rank of
 :func:`zero_lowpass_pairs_static_cartesian`."""
 
-_COLUMNS = 64
-"""The columns of the map to X computed at a time by :func:`_single_direction`."""
+_COLUMNS = 3
+"""The columns of the map to X computed at a time by :func:`_single_direction`: few, since it
+stops at rank 2, and each costs Φ on a whole map of level J-1."""
 
 
 class InternalInconsistencyWarning(Warning):
@@ -117,10 +119,16 @@ def zero_lowpass_pairs_cartesian(
     if x_window is None or not pairs:
         return ()
     shape = wavelets.level_shapes[wavelets.lowpass_level]
-    y = np.random.default_rng(ZERO_TERMS_SEED).standard_normal((ZERO_TERMS_MAPS, *shape))
-    x = _centred(_phi(wavelets, ())(y), x_window)
-    arm = _phi(wavelets, (wavelets.J,))(np.abs(x))
-    return tuple(key for key, window in pairs.items() if _constant(arm, window))
+    rng = np.random.default_rng(ZERO_TERMS_SEED)
+    # The first map, then the others for the pairs it leaves: the same maps as drawn together.
+    left = dict(pairs)
+    for n_maps in (1, ZERO_TERMS_MAPS - 1):
+        x = _centred(_phi(wavelets, ())(rng.standard_normal((n_maps, *shape))), x_window)
+        arm = _phi(wavelets, (wavelets.J,))(np.abs(x))
+        left = {key: window for key, window in left.items() if _constant(arm, window)}
+        if not left:
+            break
+    return tuple(left)
 
 
 def zero_lowpass_pairs_static_cartesian(
@@ -150,16 +158,31 @@ def zero_lowpass_pairs_static_cartesian(
     if wavelets.ndim == 1 and wavelets.pbc and unmasked and shape == (4,):
         return tuple(pairs)
     rows_valid = maps[(wavelets.J,)][0] if (wavelets.J,) in maps else np.ones(shape, dtype=bool)
+    # Shared by the pairs: the valid pixels of x⁽ᴶ⁻¹⁾, those Φ reads on the window of X, and
+    # the columns already computed, by their pixels.
+    inputs = maps[()][0] if () in maps else np.ones(shape, dtype=bool)
+    shared = _Shared(inputs, wavelets.lowpass_reads(x_window), {})
     found = []
     for key, window in pairs.items():
         rows = _read_by(wavelets, window) & rows_valid
-        direction = _single_direction(wavelets, x_window, shape, rows)
+        direction = _single_direction(wavelets, x_window, shape, rows, shared)
         if direction is None:
             continue
         arm = _phi(wavelets, (wavelets.J,))(np.abs(direction)[None])
         if _constant(arm, window):
             found.append(key)
     return tuple(found)
+
+
+@dataclass(frozen=True)
+class _Shared:
+    """What the pairs of :func:`zero_lowpass_pairs_static_cartesian` share: the valid pixels of
+    x⁽ᴶ⁻¹⁾, the pixels Φ reads on the window of X, and the centred columns already computed,
+    keyed by their pixels (a cache filled as the pairs need it)."""
+
+    inputs: NDArray[np.bool_]
+    read_by_x: NDArray[np.bool_]
+    columns: dict[tuple[int, ...], NDArray[np.float64]]
 
 
 def _read_by(wavelets: WaveletPlanSingleDomain, window: NDArray[np.bool_]) -> NDArray[np.bool_]:
@@ -173,29 +196,47 @@ def _single_direction(
     x_window: NDArray[np.bool_],
     shape: tuple[int, ...],
     rows: NDArray[np.bool_],
+    shared: _Shared,
 ) -> NDArray[np.float64] | None:
-    """The direction v that X - ⟨X⟩ spans on the samples ``rows`` (0 elsewhere, and 0 when it is
-    0 for every input), or ``None`` when the centred map from the valid samples of x⁽ᴶ⁻¹⁾ to
-    those samples has rank 2 or more. Its columns, one per valid sample, are computed
+    """The direction v that X - ⟨X⟩ spans on the pixels ``rows`` (0 elsewhere, and 0 when it is
+    0 for every input), or ``None`` when the centred map from the valid pixels of x⁽ᴶ⁻¹⁾ to
+    those pixels has rank 2 or more. Its columns, one per valid pixel, are computed
     :data:`_COLUMNS` at a time, and the rank of those found so far bounds that of the map from
-    below: the search stops at the first chunk that reaches 2."""
-    maps = wavelets.lowpass_maps()
-    inputs = maps[()][0] if () in maps else np.ones(shape, dtype=bool)
-    phi = _phi(wavelets, ())
-    samples = np.flatnonzero(inputs)
-    found = np.zeros((int(rows.sum()), 0))
-    u = np.zeros((int(rows.sum()), 1))
+    below: the search stops at the first chunk that reaches 2.
+
+    Only the pixels that Φ reads on ``rows`` need their own column: on ``rows``, that of any
+    other pixel k is -⟨Φ e_k⟩ over the window of X, a constant. Those far pixels add the
+    constant vector, through the first whose column is not 0, or nothing. ``shared`` holds what
+    the pairs share, the columns computed included."""
     if not rows.any():
         return np.zeros(shape)
-    for start in range(0, samples.size, _COLUMNS):
-        chunk = samples[start : start + _COLUMNS]
-        basis = (chunk[:, None] == np.arange(int(np.prod(shape)))[None, :]).astype(np.float64)
-        columns = _centred(phi(basis.reshape(chunk.size, *shape)), x_window)[:, rows]
-        found = np.concatenate([found, columns.T], axis=1)
-        u, sigma, _ = np.linalg.svd(found, full_matrices=False)
-        rank = int((sigma > _RANK_TOLERANCE * sigma.max()).sum()) if sigma.max() > 0 else 0
-        if rank >= 2:
-            return None
+    near = shared.inputs & wavelets.lowpass_reads(rows)
+    far = shared.inputs & ~near & shared.read_by_x
+    phi = _phi(wavelets, ())
+    size = int(np.prod(shape))
+
+    def columns(chunk: NDArray[np.int64]) -> NDArray[np.float64]:
+        key = tuple(int(k) for k in chunk)
+        if key not in shared.columns:
+            basis = (chunk[:, None] == np.arange(size)[None, :]).astype(np.float64)
+            centred = _centred(phi(basis.reshape(chunk.size, *shape)), x_window)
+            shared.columns.update({key: centred})
+        return shared.columns[key][:, rows].T
+
+    found = np.zeros((int(rows.sum()), 0))
+    u = np.zeros((int(rows.sum()), 1))
+    for pixels, far_pixels in ((np.flatnonzero(near), False), (np.flatnonzero(far), True)):
+        for start in range(0, pixels.size, _COLUMNS):
+            chunk = columns(pixels[start : start + _COLUMNS])
+            if far_pixels and not np.abs(chunk).max() > 0:
+                continue
+            found = np.concatenate([found, chunk], axis=1)
+            u, sigma, _ = np.linalg.svd(found, full_matrices=False)
+            rank = int((sigma > _RANK_TOLERANCE * sigma.max()).sum()) if sigma.max() > 0 else 0
+            if rank >= 2:
+                return None
+            if far_pixels:
+                break  # the constant vector is in; the other far pixels add nothing
     if not found.size or np.abs(found).max() == 0:
         return np.zeros(shape)  # rank 0: X - ⟨X⟩ is 0 there for every input
     # Rank 1: the direction of every column, placed on ``rows``.
