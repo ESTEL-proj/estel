@@ -1893,13 +1893,15 @@ def spec_apply_tensor_prod(
 
     1. promotion to ``(Nb, Nc, …)``, J and L per block, and channel pairs (M-DATA-TENSORPROD,
     M-DEF-TENSORPROD,
-       M-CHAN); the low-pass filters (M-LP);
-    2. to 4. ``spec_statistics_centred_tensor_prod`` (M-COV, M-WIN; since LF33): the data mean
-       removed first over the spatial axes of every block, the standardisation if asked (M-STD),
-       ``mean`` and ``var`` over the same axes, without border (M-MOM, ``var`` the variance), and
-       the scattering statistics S1 to S4 (M-S-TENSORPROD), centred where the plan cannot prove a
-       zero mean;
-    5. normalisation (M-NORM-TENSORPROD): ``norm="self"`` by the statistics themselves,
+       M-CHAN); the low-pass filters, of every block with ``lowpass="ST"``
+       (``spec_lowpass_flags_tensor_prod``; M-LOWPASS, since LF6);
+    2. to 4. ``spec_statistics_lowpass_tensor_prod`` (M-COV, M-WIN; M-LOWPASS, since LF6): the
+       data mean removed first over the spatial axes of every block, the standardisation if
+       asked (M-STD), ``mean`` and ``var`` over the same axes, without border (M-MOM, ``var``
+       the variance), and the scattering statistics S1 to S4 (M-S-TENSORPROD), the low-pass
+       filter of each block in S3 and S4, centred where the plan cannot prove a zero mean;
+    5. normalisation (``spec_normalize_lowpass_tensor_prod``; M-NORM-TENSORPROD over every scale
+       of J'): ``norm="self"`` by the statistics themselves,
     ``norm="ref"``
        by ``ref``, the ``"reference"`` of other statistics, ``norm="none"`` not at all;
     6. the flattening, if asked (M-FLAT), in its real form, under ``"vector"``.
@@ -1928,21 +1930,22 @@ def spec_apply_tensor_prod(
         array, blocks, pbc, J, L, mask=mask
     )
     invalid = spec_read_mask_tensor_prod(x, blocks, mask)
-    flags = spec_lowpass_tensor_prod(blocks, x.shape[2:], n_scales, lowpass)
+    flags = spec_lowpass_flags_tensor_prod(blocks, lowpass)
     out: Statistics = {"J": n_scales, "L": n_orient, "lowpass": flags}
     if invalid is not None:
         # x ← (1 - m⁽⁰⁾) x before anything else (OP-27), with where: a NaN read as the mask is 0.
         x = np.where(invalid, 0.0, x)
     # 2 to 4: the data mean removed first, the standardisation, mean and var, and S1 to S4,
-    # centred where the plan cannot prove a zero mean (M-COV, M-WIN; LF33).
+    # centred where the plan cannot prove a zero mean (M-COV, M-WIN; LF33), with the low-pass
+    # filter of each block in S3 and S4 (M-LOWPASS; LF6).
     out.update(
-        spec_statistics_centred_tensor_prod(
+        spec_statistics_lowpass_tensor_prod(
             x,
             blocks,
             n_scales,
             n_orient,
             periodic,
-            flags,
+            lowpass,
             invalid,
             cross_matrix,
             standardize,
@@ -1952,7 +1955,10 @@ def spec_apply_tensor_prod(
     if norm != "none":  # 5
         # ref is None exactly with norm="self", checked above (M-NORM).
         reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
-        out = {**spec_normalize_tensor_prod(out, reference, n_scales), "reference": reference}
+        out = {
+            **spec_normalize_lowpass_tensor_prod(out, reference, n_scales, lowpass),
+            "reference": reference,
+        }
     if flatten:  # 6
         out["vector"] = common.spec_flatten(out, flatten_complex=True)
     return out
