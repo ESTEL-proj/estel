@@ -232,7 +232,14 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
     # without a mask: no map has an invalid sample.
     no_mask: Any = collections.defaultdict(lambda: None)
     windows = tensor_prod.spec_windows_lowpass_tensor_prod(
-        shape, blocks, J, L, pbc, plan.lowpass_blocks, no_mask, no_mask
+        shape,
+        blocks,
+        J,
+        L,
+        pbc,
+        tensor_prod.spec_lowpass_flags_tensor_prod(blocks, "ST"),
+        no_mask,
+        no_mask,
     )
     sizes = [shape[sum(blocks[:a]) : sum(blocks[: a + 1])] for a in range(len(blocks))]
 

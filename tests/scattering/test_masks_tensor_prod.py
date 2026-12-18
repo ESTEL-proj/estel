@@ -557,12 +557,22 @@ def test_an_empty_mean_is_left_out_as_on_single_domain_data() -> None:
     product = operator.plan
     assert isinstance(product, STPlanTensorProd)
     assert product.empty_scales == ()
-    assert tuple(p for p in product.empty_s3_pairs if p[1][1] == 0) == tuple(
-        ((j2, 0), (j3, 0)) for j2, j3 in plan.empty_s3_pairs
-    )
-    assert tuple(t for t in product.empty_s4_triples if t[2][1] == 0) == tuple(
-        tuple((j, 0) for j in t) for t in plan.empty_s4_triples
-    )
+    # Those of the single-domain plan, the 1D block at its scale 0, then the 8 of j3 = (1, 1),
+    # the 1D block at its low-pass scale.
+    assert set(product.empty_s3_pairs) == {
+        *(((j2, 0), (j3, 0)) for j2, j3 in plan.empty_s3_pairs),
+        ((1, 0), (1, 1)),
+        ((1, 1), (1, 1)),
+    }
+    assert set(product.empty_s4_triples) == {
+        *(tuple((j, 0) for j in t) for t in plan.empty_s4_triples),
+        ((0, 0), (1, 0), (1, 1)),
+        ((0, 0), (1, 1), (1, 1)),
+        ((0, 1), (1, 1), (1, 1)),
+        ((1, 0), (1, 0), (1, 1)),
+        ((1, 0), (1, 1), (1, 1)),
+        ((1, 1), (1, 1), (1, 1)),
+    }
     stats = operator.apply(data, norm="none")
     assert np.isfinite(_numpy(stats.to_vector())).all()
     # Per pair of 2D wavelet scales (the 1D block at its scale 0), whether each S3 and S4

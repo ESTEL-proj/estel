@@ -26,6 +26,7 @@ from numpy.typing import NDArray
 
 import estel
 from estel import Data1D, Data2D, DataTensorProd, STStatistics
+from estel._spec import common as spec_common
 from estel._spec import tensor_prod as spec
 from estel.backend import _registry
 from estel.io import _schema
@@ -81,10 +82,10 @@ def _plan(
         return build_statistics_plan_tensor_prod(data, J, **options)
 
 
-def _buffer(layout: _layout.Layout, grids: dict[str, NDArray[Any]]) -> Any:
+def _buffer(layout: _layout.Layout, grids: dict[str, NDArray[Any]], partial: bool = False) -> Any:
     """The buffer of ``layout`` filled from STL's full grids, with NumPy: each entry at its
     position, its real part, then its imaginary part if it has one; on the current backend, in
-    float64."""
+    float64. With ``partial``, the positions the grids do not hold, NaN there, stay NaN."""
     n_batch = int(grids["mean"].shape[0])
     floats = np.full((n_batch, layout.n_floats), np.nan)
     for grid in layout.grids:
@@ -95,7 +96,7 @@ def _buffer(layout: _layout.Layout, grids: dict[str, NDArray[Any]]) -> Any:
         floats[:, entries.first] = values.real
         floats[:, entries.first[entries.is_complex] + 1] = values.imag[:, entries.is_complex]
     # Every position of the layout holds a coefficient of STL: none falls on a NaN.
-    assert np.isfinite(floats).all()
+    assert partial or np.isfinite(floats).all()
     return _registry.current_backend().asarray(floats, "float64", None)
 
 
@@ -159,13 +160,13 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
 
 def _oracle_positions(
     case: dict[str, Any], spatial_shape: tuple[int, ...], stl: dict[str, NDArray[Any]]
-) -> dict[str, NDArray[np.float64]]:
-    """The full grids of the oracle with ``lowpass="ST"``, 1 where it computes a coefficient and
-    NaN elsewhere, from its index sets and its windows (``spec_windows_lowpass_tensor_prod``),
-    without its statistics: a coefficient where its window keeps 2 pixels or more (M-COV, "The
-    window"), at the orientations of its scales, one along a block at its low-pass scale. The
-    channel pairs are those of STL's grid, and so are ``mean`` and ``var``: LF6 changes neither.
-    The oracle's statistics on three blocks take 9 s of CPU; their windows 0.1 s."""
+) -> dict[str, NDArray[np.bool_]]:
+    """Where the oracle computes a coefficient with ``lowpass="ST"``, True in a full grid without
+    the batch axis, from its index sets and its windows (``spec_windows_lowpass_tensor_prod``),
+    without its statistics: where its window keeps 2 pixels or more (M-COV, "The window"), at the
+    orientations of its scales, one along a block at its low-pass scale. The channel pairs are
+    those of STL's grid, and so are ``mean`` and ``var``: LF6 changes neither. The oracle's
+    statistics on three blocks take 9 s of CPU; their windows 0.1 s."""
     blocks = [AXES[b] for b in case["blocks"]]
     defaults = spec.spec_defaults_tensor_prod(blocks, spatial_shape)
     J, L = case["J"] or defaults["J"], defaults["L"]  # noqa: N806
@@ -181,10 +182,10 @@ def _oracle_positions(
         dict.fromkeys(sets["S3"]),
     )
     extended = [j_a + 1 for j_a in J]
-    grids = {f: np.array(stl[f], dtype=np.float64) for f in ("mean", "var")}
+    grids = {f: np.isfinite(stl[f]).any(axis=0) for f in ("mean", "var")}
     for family, n_scales in (("S1", 1), ("S2", 1), ("S3", 2), ("S4", 3)):
-        channels = np.isfinite(stl[family]).reshape(*stl[family].shape[:3], -1).any(axis=-1)
-        grid = np.full((*channels.shape, *extended * n_scales, *L * n_scales), np.nan)
+        channels = np.isfinite(stl[family]).reshape(*stl[family].shape[:3], -1).any(axis=(0, -1))
+        grid = np.zeros((*extended * n_scales, *L * n_scales), dtype=bool)
         for scales, window in windows[family].items():
             scales = (scales,) if n_scales == 1 else scales
             if int(window.sum()) < 2:
@@ -192,10 +193,8 @@ def _oracle_positions(
             kept = tuple(
                 slice(0, L[a] if j[a] < J[a] else 1) for j in scales for a in range(len(J))
             )
-            grid[(slice(None),) * 3 + tuple(i for j in scales for i in j) + kept] = 1.0
-        grids[family] = np.where(
-            channels.reshape(*channels.shape, *(1,) * (grid.ndim - 3)), grid, np.nan
-        )
+            grid[tuple(i for j in scales for i in j) + kept] = True
+        grids[family] = channels.reshape(*channels.shape, *(1,) * grid.ndim) & grid
     return grids
 
 
@@ -210,17 +209,23 @@ def _positions_since_lf6(
     exactly where the oracle computes one (``_oracle_positions``), but the terms 0 whatever the
     data, which the plan leaves out and the oracle computes; and, at STL's scales, exactly where
     STL's grid is finite, but the S1 and S2 of the scales with a low-pass filter
-    (``_compare.REMOVED``), and S3 and S4 where they are not compared."""
+    (``_compare.REMOVED``), and S3 and S4 where they are not compared. The positions of the
+    layout are compared as flat indices, without a full grid of values: that of S4 on D's three
+    blocks has 24 million entries."""
     grids = _oracle_positions(case, spatial_shape, stl)
     for family, *scales in plan.loop.zero:
-        grids[family][(slice(None),) * 3 + tuple(j for s in scales for j in s)] = np.nan
-    stats = statistics_of(_buffer(_layout.layout_tensor_prod(plan), grids), plan)
+        grids[family][(slice(None),) * 2 + tuple(j for s in scales for j in s)] = False
+    layout = _layout.layout_tensor_prod(plan)
     for family in FAMILIES:
-        assert_parity(_numpy(stats.full_grid(family)), grids[family])
+        grid = layout.grid(family)
+        assert grid.shape == grids[family].shape, family
+        flat = _layout.flat_positions(layout.entries(family).positions, grid.shape)
+        np.testing.assert_array_equal(np.sort(flat), np.flatnonzero(grids[family]), family)
         if family in ("mean", "var"):
             continue
-        at_stl = wavelet_terms_tensor_prod(grids[family], stl[family])
         expected = stl[family]
+        trimmed = grids[family][tuple(slice(n) for n in expected.shape[1:])]
+        at_stl = np.broadcast_to(np.where(trimmed, 1.0, np.nan), expected.shape).copy()
         if family in ("S1", "S2"):
             at_stl, expected = (
                 without_removed_means(g, "scattering_tensor_prod", name) for g in (at_stl, expected)
@@ -265,10 +270,12 @@ def test_normalisation_equals_the_fixture() -> None:
     """``statistics_tensor_prod``: the normalised statistics of the three runs and their
     references (``S2_ref_sqrt_chan_diag``) equal STL's (maths.md M-NORM-TENSORPROD), but what LF33
     changed (``tests/parity/_compare.REMOVED``): ``var``, which ``norm="self"`` still sets to 1, its
-    reference, and S1 and S2 at the one scale M-COV corrects. S1 and S2 are normalised at every
-    scale, the low-pass scales included, S3 and S4 by the wavelet scales of the reference only.
-    The flat vectors of STL's own statistics, placed in the layout, equal STL's vectors, real and
-    complex (M-FLAT)."""
+    reference, and S1 and S2 at the one scale M-COV corrects, and since LF6 the S1 and S2 of the
+    scales with a low-pass filter, whose level changed; the other entries are compared at STL's
+    scales. The complex flat vector of STL's own statistics, placed in the layout, equals STL's
+    complex vector (M-FLAT), once the entries that STL has not, the low-pass entries of S3 and S4
+    (M-LOWPASS), are left out. Since LF6 the real vector is not compared here: the real entries
+    of S4 that STL has not hold NaN and 0 in it, so its floats no longer split by entry."""
     arrays = _arrays("statistics_tensor_prod")
     for run, stats in _statistics_tensor_prod().items():
         var_ref = arrays[
@@ -294,17 +301,27 @@ def test_normalisation_equals_the_fixture() -> None:
                     for g in (found, expected)
                 )
             assert_parity(found, expected)
-    if not compares("statistics_tensor_prod", SINGLE, "vector"):
-        return  # since LF6, STL's statistics no longer fill the layout (M-LOWPASS)
     plan = _statistics_tensor_prod()["store"]._plan
     assert isinstance(plan, STPlanTensorProd)
+    layout = _layout.layout_tensor_prod(plan)
     stl = {
         **{f: arrays[f"store_{f}"] for f in FAMILIES[:2]},
         **{f: full_grid(arrays, f"store_{f}") for f in FAMILIES[2:]},
     }
-    of_stl = statistics_of(_buffer(_layout.layout_tensor_prod(plan), stl), plan)
-    assert_parity(_numpy(of_stl.to_vector()), arrays["vector_real"])
-    assert_parity(_numpy(of_stl._to_complex_vector()), arrays["vector_complex"])
+    for grid in layout.grids:
+        # Since LF6 the layout holds the low-pass entries of S3 and S4, at the end of each scale
+        # axis, which STL has not: NaN there, left out of the vectors below.
+        values = stl[grid.name]
+        empty = complex(np.nan, np.nan) if np.iscomplexobj(values) else np.nan
+        padded = np.full((*values.shape[:1], *grid.shape), empty, dtype=values.dtype)
+        padded[tuple(slice(n) for n in values.shape)] = values
+        stl[grid.name] = padded
+    of_stl = statistics_of(_buffer(layout, stl, partial=True), plan)
+    # The entries STL has, in the complex form: one number per entry, NaN elsewhere.
+    entries = _numpy(of_stl._to_complex_vector()).reshape(-1)
+    expected = spec_common.spec_flatten(stl, flatten_complex=False)
+    assert_parity(entries[~np.isnan(entries)], expected)
+    assert_parity(expected, arrays["vector_complex"])
 
 
 # ---------------------------------------------------------------------- memory

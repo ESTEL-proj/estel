@@ -6,10 +6,11 @@
   and of the second layer at every pair, as the plan builds them for the history of each map
   (``WaveletPlanTensorProd.mask_maps``), equal the oracle's maps (``spec_masks_tensor_prod``)
   exactly; and the maps of every downsampling step the loop takes (``LoopTensorProd.first_steps``,
-  ``second_steps``: the field and the first-layer data brought down along each block, the last
-  step of each low-pass filter, every arm of the second layer), the valid samples exactly and
-  the reweighting to rounding, equal those of the oracle's steps, composed in the order of the
-  entry (``spec_mask_down_tensor_prod``, ``spec_mask_conv_tensor_prod``).
+  ``second_steps``: the field and the first-layer data brought down along each block, each
+  low-pass filter, a step without its stride since LF6, every arm of the second layer), the
+  valid samples exactly and the reweighting to rounding, equal those of the oracle's steps,
+  composed in the order of the entry (``spec_mask_down_tensor_prod``,
+  ``spec_mask_conv_tensor_prod``).
 - **Windows.** The window of every mean (mean and var, S1 and S2, the centring of the scale with
   the low-pass filter in every block, S3, S4), from the engine's 0/1 maps of the product grid,
   equals the oracle's exactly, and each denominator is its number of pixels; a window with no
@@ -319,8 +320,7 @@ def _operator(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd]:
 
 
 def _built(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd, list[str]]:
-    """The operator of ``case``, its data, and the warnings its construction gave (OP-3,
-    OP-34)."""
+    """The operator of ``case``, its data, and the warnings its construction gave (OP-3)."""
     field = _field(case)
     data = DataTensorProd(
         field, [GEOMETRIES[n] for n in case.blocks], case.mask, pbc=list(case.pbc)
@@ -748,10 +748,10 @@ def _varies(case: Case, a: int) -> bool:
 def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
     """A guard of the configurations, which reads the oracle only and nothing of ESTEL. It checks
     that the cases above reach, each in at least one case: a mask with the low-pass filter in
-    every block whose field at the coarsest level, m⁽ᴶ⁾, has an invalid pixel; an open 2D block
-    where the widths of M-CROP of the two pairs (j₁, j₃) and (j₂, j₃) of some S4 differ along
-    that block, the window of that S4 holding a pixel (it needs J ≥ 3 on that block: 3 pixels
-    when j₃ - j₂ ≤ 1, 2 otherwise); a periodic 2D block whose hole has a
+    every block whose field at the level of the low-pass filters, m⁽ᴶ⁻¹⁾, has an invalid pixel;
+    an open 2D block where the widths of M-CROP of the two pairs (j₁, j₃) and (j₂, j₃) of some
+    S4 differ along that block, the window of that S4 holding a pixel (it needs J ≥ 3 on that
+    block: 3 pixels when j₃ - j₂ ≤ 1, 2 otherwise); a periodic 2D block whose hole has a
     sample on its first and on its last row; a first downsampling of the 2D block with a
     fraction f, 0.33 < f ≤ 0.5, at some pixel; a mask that varies along a 1D block and along the
     2D block, periodic and open; a mask that varies along a 1D block only; a mask that varies
@@ -772,7 +772,8 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
         hole = np.asarray(case.grid.any(axis=others))  # the 2D samples missing somewhere
         oracle = _oracle_masks(case)
         windows = crop_windows_tensor_prod(oracle, case.blocks, case.J, case.L, case.pbc)
-        if all(oracle["lowpass"]) and oracle["field"][tuple(case.J)].any():
+        # Since LF6 the low-pass filter of a block smooths at its level J_a - 1 (M-LOWPASS).
+        if case.lowpass == "ST" and oracle["field"][tuple(j - 1 for j in case.J)].any():
             reached["survives"].append(name)
         _, widths = crop_widths_tensor_prod(
             case.grid.shape, case.blocks, case.J, case.L, case.pbc, oracle["lowpass"]

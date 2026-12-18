@@ -156,12 +156,6 @@ class WaveletPlanTensorProd(WaveletPlan):
         """The spatial shape of the data at full resolution."""
         return tuple(n for b in self.blocks for n in b.spatial_shape)
 
-    @property
-    def lowpass_blocks(self) -> tuple[bool, ...]:
-        """Whether each block has a low-pass filter, its plan going down to its level
-        (maths.md M-LP)."""
-        return tuple(b.has_lowpass for b in self.blocks)
-
     def level_shape(self, level: Level) -> tuple[int, ...]:
         """The spatial shape at the multi-index ``level``: each block at its own level."""
         self.check_level(level)
