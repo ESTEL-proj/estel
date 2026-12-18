@@ -1054,7 +1054,8 @@ class STPlanTensorProd(STPlan):
         """The scales of the means of ``family`` that are not computed: those with no valid pixel
         and those with a single one."""
         loop = self.loop
-        return frozenset(key[1:] for key in loop.empty | loop.one_pixel if key[0] == family)
+        left_out = loop.empty | loop.one_pixel | loop.zero
+        return frozenset(key[1:] for key in left_out if key[0] == family)
 
     def _empty(self, family: str) -> list[tuple[tuple[int, ...], ...]]:
         """The scales of the means of ``family`` in ``loop.empty``, in the order of the loop."""
@@ -1203,7 +1204,12 @@ def build_statistics_plan_tensor_prod(
     # OP-3; M-COV, "The window").
     _check_empty_means(loop.means, loop.empty, stacklevel + 1, loop.one_pixel)
     flags = list(wavelets.lowpass_blocks)
-    scales = tuple(range(block.J) for block in wavelets.blocks)
+    if all(flags):
+        _check_lowpass_arm_tensor_prod(loop, wavelets.J)
+    # S3 and S4 at every scale of J', the low-pass scale of each block included (M-LOWPASS).
+    scales = tuple(
+        range(block.J + int(flag)) for block, flag in zip(wavelets.blocks, flags, strict=True)
+    )
     return STPlanTensorProd(
         geometry=type(data),
         wavelets=wavelets,
@@ -1278,6 +1284,26 @@ def _second_layer_windows_single_domain(
         arm_windows=tuple(position[id(w.weights)] for w in of_arms),
         band_window=None if of_band is None else position[id(of_band.weights)],
     )
+
+
+def _check_lowpass_arm_tensor_prod(loop: LoopTensorProd, n_scales: tuple[int, ...]) -> None:
+    """Raise when X, the map with the low-pass filter in every block, keeps at most one pixel
+    while an arm made from it, Φ U_J, keeps two or more: ESTEL relies on there being none
+    (measured on 5,759 random masks, on 1D × 1D and 2D × 1D products), since the loop does not
+    centre X then (maths.md M-COV, "The window")."""
+    low = tuple(n_scales)
+    left_out = loop.empty | loop.one_pixel
+    if ("S1", low) not in left_out:
+        return
+    # The covariances whose arm is Φ U_J: S3[J; J] and S4[j1, J; J], j1 ≤ J.
+    of_x = [key for key in loop.means if key[0] in ("S3", "S4") and key[-2:] == (low, low)]
+    if any(key not in left_out for key in of_x):
+        raise RuntimeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the shape of the "
+            "data, J, L and its mask. The map with the low-pass filter in every block keeps "
+            "at most one pixel, but a covariance of its scale keeps two or more (maths.md "
+            'M-COV, "The window"; M-LOWPASS).'
+        )
 
 
 def _check_lowpass_arm_single_domain(weights: Mapping[Any, MeanWeights], n_scales: int) -> None:

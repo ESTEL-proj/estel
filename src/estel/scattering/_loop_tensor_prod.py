@@ -70,7 +70,7 @@ from ..data._moments import modulus
 from ..statistics._layout import gather_tensor_prod
 from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
 from . import _loop
-from ._filters import STFiltersTensorProd
+from ._filters import STFiltersTensorProd, segments_tensor_prod
 from ._loop import (
     Fix,
     GramRows,
@@ -127,29 +127,28 @@ def values_tensor_prod(
     moduli: dict[ScaleTensorProd, Any] = {}
     for scale, w in maps:
         # A scale of :attr:`LoopTensorProd.empty` or ``one_pixel`` has no S1 and S2 (M-MEAN,
-        # OP-3; M-COV): they are not computed, and a wavelet scale only feeds the second layer,
-        # whose means with no pixel, or a single one, the plan leaves out too.
+        # OP-3; M-COV): they are not computed, but the scale still feeds the second layer, whose
+        # means with no pixel, or a single one, the plan leaves out too.
         info = scales.get(scale)
-        wavelet = not any(j == n for j, n in zip(scale, plan.J, strict=True))
-        if info is None and not wavelet:
-            continue
         weights = filters.first_layer.get(scale)
-        if info is not None and info.centred:  # X - ⟨X⟩ (M-LP, OP-42)
+        if info is not None and info.centred:  # X - ⟨X⟩ (M-COV, M-LOWPASS)
             # A mean of the loop: its sum goes through the hook of distributed runs too. It runs
-            # over every pixel of X without a mask, over its valid pixels with one, the window
-            # of its S1 and S2, Ω_J without m⁽ᴶ⁾ (M-MEAN; maths.md M-MASK-TENSORPROD,
-            # "Low-pass filter"); S2 is then corrected for the residual mean.
-            w = centred_first(backend, w, weights, info.denominator, axes)
-        if not wavelet and not xp.isdtype(w.dtype, "complex floating"):
+            # over the window of S1 and S2 of X, a rectangle or every pixel without a mask, its
+            # valid pixels with one (M-MEAN; maths.md M-MASK-TENSORPROD, "Low-pass filter"); S2
+            # is then corrected for the residual mean.
+            window = weights
+            if window is None and info.window is not None:
+                window = tuple(slice(start, stop) for start, stop in info.window)
+            w = centred_first(backend, w, window, info.denominator, axes)
+        if not xp.isdtype(w.dtype, "complex floating"):
             # X, real with the low-pass filter in every block: complex like the other maps.
             w = xp.astype(w, xp.result_type(w, xp.complex64))
         u = modulus(w)
         if info is not None:
             floats = _first_layer_means(backend, w, u, info, plan.pairs, loop.pairs, axes, weights)
             s12 = {name: [*s12[name], floats[name]] for name in s12}
-        if wavelet:
-            band = {**band, scale: w}
-            moduli = {**moduli, scale: u}
+        band = {**band, scale: w}
+        moduli = {**moduli, scale: u}
 
     # The second layer, every wavelet scale j3 in lexicographic order: its sums, one global
     # sum (the hook of distributed runs), then the division.
@@ -165,8 +164,8 @@ def values_tensor_prod(
     buffer = compact_buffer(
         backend,
         {"moments": moments, **s12, **s34},
-        (gather_tensor_prod(plan),),
-        (filters.s4_pack,),
+        gather_tensor_prod(plan),
+        filters.s4_pack,
     )
     return ScatteringValues(buffer=buffer, mean_pre_std=mean_pre_std, std_pre_std=std_pre_std)
 
@@ -211,10 +210,10 @@ def _first_layer(
             filtered = wavelets.convolve(chain, j, block=a, level=current)
             out.extend(stage(a + 1, (*prefix, j), current, filtered))
         if block.has_lowpass:
-            target = block.lowpass_level - 1
-            chain, current = _bring(wavelets, chain, current, a, target, maps)
-            low = wavelets.lowpass(chain, current, block=a, maps=maps(target))
-            current = _with(current, a, block.lowpass_level)
+            # Φ⁽ᵃ⁾ at the level of the last wavelet scale, without the stride (M-LOWPASS).
+            chain, current = _bring(wavelets, chain, current, a, block.lowpass_level, maps)
+            phi = filters.first_phi[prefix] if masked else None
+            low = wavelets.lowpass(chain, current, block=a, maps=phi)
             low = xp.reshape(low, (int(low.shape[0]), 1, *tuple(low.shape[1:])))
             out.extend(stage(a + 1, (*prefix, block.J), current, low))
         return out
@@ -290,58 +289,87 @@ def _second_layer(
     xp = backend.xp
     blocks = plan.wavelets.blocks
     n_blocks = len(blocks)
-    n_rows = math.prod(plan.L) * plan.n_channels
-    steps = filters.second_steps
+    steps, phis = filters.second_steps, filters.second_phi
     masked = plan.mask is not None
 
     def as_arm(u: Any) -> Any:
-        # (Nb, L_{B-1}, …, L_0, Nc, *spatial) -> (Nb, 1, L·Nc, *spatial): one arm.
+        # (Nb, L'_{B-1}, …, L'_0, Nc, *spatial) -> (Nb, 1, L'·Nc, *spatial): one arm, whose rows
+        # are its orientations (one along a block at its low-pass scale) and channels.
         spatial = tuple(int(n) for n in u.shape[1 + n_blocks + 1 :])
-        return xp.reshape(u, (int(u.shape[0]), 1, n_rows, *spatial))
+        return xp.reshape(u, (int(u.shape[0]), 1, -1, *spatial))
 
     def level_of(prefix: ScaleTensorProd, a: int, j: int, tail: ScaleTensorProd) -> ScaleTensorProd:
-        head = tuple(blocks[b].scale_levels[prefix[b]] for b in range(a))
-        rest = tuple(blocks[a + 1 + i].scale_levels[t] for i, t in enumerate(tail))
-        return (*head, blocks[a].scale_levels[j], *rest)
+        head = tuple(blocks[b].level_of(prefix[b]) for b in range(a))
+        rest = tuple(blocks[a + 1 + i].level_of(t) for i, t in enumerate(tail))
+        return (*head, blocks[a].level_of(j), *rest)
 
-    def stage(
-        a: int, prefix: ScaleTensorProd, groups: dict[ScaleTensorProd, Any]
-    ) -> list[tuple[list[_Sum], Fix | None]]:
-        # ``groups``: for each tail (j2_a, …, j2_{B-1}), the arms with that tail and heads
-        # (j2_0 … j2_{a-1}) ≤ prefix, filtered along the blocks 0 … a - 1, stacked on the axis
-        # after the a band orientations: (Nb, L3_{a-1}, …, L3_0, n_arms, L·Nc, *spatial).
+    Groups = dict[tuple[ScaleTensorProd, tuple[bool, ...]], Any]
+
+    def stage(a: int, prefix: ScaleTensorProd, groups: Groups) -> list[tuple[list[_Sum], Fix | None]]:
+        # ``groups``: for each tail (j2_a, …, j2_{B-1}) and low-pass pattern of the heads
+        # (j2_0 … j2_{a-1}) ≤ prefix (``_tensor_prod.lowpass_pattern``), those arms, filtered
+        # along the blocks 0 … a - 1, stacked on the axis after the a band orientations:
+        # (Nb, L3_{a-1}, …, L3_0, n_arms, rows, *spatial), the rows uniform within the stack.
         if a == n_blocks:
-            (stack,) = groups.values()
-            return [_leaf(backend, plan, filters, prefix, stack, band[prefix])]
+            stacks = [groups[key] for key in sorted(groups, key=lambda key: key[1])]
+            return [_leaf(backend, plan, filters, prefix, stacks, band[prefix])]
         block = blocks[a]
-        tails = sorted({tail[1:] for tail in groups})
+        keys = sorted({(tail[1:], pattern) for tail, pattern in groups})
         out: list[tuple[list[_Sum], Fix | None]] = []
-        chains: dict[ScaleTensorProd, Any] = {}
+        chains: Groups = {}
         # The arms of a chain, along the axis 1 + a: for each j2_a = 0, 1, … in turn, the arms
         # whose scales in the earlier blocks are ≤ prefix (M-S-TENSORPROD).
         for j in range(block.J):
-            filtered: dict[ScaleTensorProd, Any] = {}
-            for tail in tails:
+            filtered: Groups = {}
+            for tail, pattern in keys:
+                chain = (tail, (*pattern, False))
                 level = level_of(prefix, a, j, tail)
-                previous = chains.get(tail)
+                previous = chains.get(chain)
                 if previous is not None:
                     before = level_of(prefix, a, j - 1, tail)
 
                     def maps(
-                        d: int, prefix: ScaleTensorProd = prefix, tail: ScaleTensorProd = tail
+                        d: int,
+                        prefix: ScaleTensorProd = prefix,
+                        tail: ScaleTensorProd = tail,
+                        pattern: tuple[bool, ...] = pattern,
                     ) -> tuple[Any, Any] | None:
                         # Read by their key: with a mask, a missing map fails.
-                        return steps[(prefix, tail, d)] if masked else None
+                        return steps[(prefix, tail, pattern, d)] if masked else None
 
                     previous, _ = _bring(wavelets, previous, before, a, block.scale_levels[j], maps)
-                new = groups[(j, *tail)]
-                stacked = new if previous is None else xp.concat([previous, new], axis=1 + a)
-                chains = {**chains, tail: stacked}
-                filtered = {**filtered, tail: wavelets.convolve(stacked, j, block=a, level=level)}
+                new = groups.get(((j, *tail), pattern))
+                parts = [p for p in (previous, new) if p is not None]
+                if not parts:
+                    continue
+                stacked = parts[0] if len(parts) == 1 else xp.concat(parts, axis=1 + a)
+                chains = {**chains, chain: stacked}
+                filtered = {**filtered, chain: wavelets.convolve(stacked, j, block=a, level=level)}
             out.extend(stage(a + 1, (*prefix, j), filtered))
+        if block.has_lowpass:
+            # j3_a = J_a: Φ⁽ᵃ⁾ at the level of the last wavelet scale, without the stride, on the
+            # chain of the wavelet arms as it stands, and apart on the arms whose filter j2_a is
+            # the low-pass filter too, which have one orientation along the block (M-LOWPASS).
+            filtered = {}
+            for tail, pattern in keys:
+                level = level_of(prefix, a, block.J, tail)
+                for low in (False, True):
+                    chain = (tail, (*pattern, low))
+                    stacked = groups.get(((block.J, *tail), pattern)) if low else chains.get(chain)
+                    if stacked is None:
+                        continue
+                    phi = phis[(prefix, tail, (*pattern, low))] if masked else None
+                    smoothed = wavelets.lowpass(stacked, level, block=a, maps=phi)
+                    filtered = {
+                        **filtered,
+                        chain: xp.reshape(
+                            smoothed, (int(smoothed.shape[0]), 1, *tuple(smoothed.shape[1:]))
+                        ),
+                    }
+            out.extend(stage(a + 1, (*prefix, block.J), filtered))
         return out
 
-    return stage(0, (), {j2: as_arm(u) for j2, u in moduli.items()})
+    return stage(0, (), {(j2, ()): as_arm(u) for j2, u in moduli.items()})
 
 
 def _leaf(
@@ -349,7 +377,7 @@ def _leaf(
     plan: STPlanTensorProd,
     filters: STFiltersTensorProd,
     j3: ScaleTensorProd,
-    stack: Any,
+    stacks: list[Any],
     band: Any,
 ) -> tuple[list[_Sum], Fix | None]:
     """The sums of S3 and S4 at j3, and the fix of their correction or ``None``
@@ -357,7 +385,10 @@ def _leaf(
     without missing values, on the product grid with them, then the Gram products. Their rows P
     are the arms j2 ≤ j3 in the order of ``SecondLayerScale.arms``, each with its orientations
     (in reverse block order) and channels; the band orientations l3 in reverse block order too.
-    No sum when no mean of j3 is computed."""
+    ``stacks`` holds the arms group by group (``SecondLayerScale.groups``), each with its own
+    number of rows: their rows are concatenated, never filled with zeros. At the scale with the
+    low-pass filter in every block, each arm is centred first over its own window (maths.md M-COV,
+    "Numerical stability"). No sum when no mean of j3 is computed."""
     xp = backend.xp
     n_blocks = plan.n_blocks
     info = plan.loop.second(j3)
@@ -365,37 +396,72 @@ def _leaf(
     if not with_s3 and not with_s4:
         return [], None
     n_spatial = len(plan.spatial_shape)
-    spatial = tuple(int(n) for n in stack.shape[len(stack.shape) - n_spatial :])
-    n_batch, n_arms = int(stack.shape[0]), len(info.arms)
-    # (Nb, L3_{B-1}, …, L3_0, n_arms, L·Nc, *spatial) -> (Nb, L3, n_arms, L·Nc, *spatial)
-    v = xp.reshape(stack, (n_batch, -1, n_arms, int(stack.shape[1 + n_blocks + 1]), *spatial))
-    w = xp.reshape(band, (n_batch, -1, plan.n_channels, *spatial))
+    axes = tuple(range(-n_spatial, 0))
+    spatial = tuple(int(n) for n in band.shape[len(band.shape) - n_spatial :])
+    n_batch = int(band.shape[0])
     windows = filters.windows.get(j3)
-    if windows is not None:
-        of_arms = xp.stack([windows[i] for i in info.arm_windows], axis=0)
-        v = v * of_arms[:, None, ...]
+    w = xp.reshape(band, (n_batch, -1, plan.n_channels, *spatial))
+    if windows is not None and info.band_window is not None:
         w = w * windows[info.band_window]
+    rows_of: list[Any] = []
+    for stack, (start, stop) in zip(stacks, info.groups, strict=True):
+        n_arms = stop - start
+        # (Nb, L3_{B-1}, …, L3_0, n, rows, *spatial) -> (Nb, L3, n, rows, *spatial)
+        v = xp.reshape(stack, (n_batch, -1, n_arms, int(stack.shape[1 + n_blocks + 1]), *spatial))
+        if info.centred:
+            v = _centred_arms(backend, v, info.centred[start:stop], windows, info, start, axes)
+        if windows is not None:
+            of_arms = xp.stack([windows[i] for i in info.arm_windows[start:stop]], axis=0)
+            v = v * of_arms[:, None, ...]
+        first = 0
+        for a, axes_a in enumerate(plan.wavelets.axes):
+            n_axes = len(axes_a)
+            before, after = first, n_spatial - first - n_axes
+            crops = filters.arm_crops[j3][a]
+            if crops is not None:
+                own = crops[start:stop]
+                shape = (n_arms, 1, *(1,) * before, *tuple(own.shape[1:]), *(1,) * after)
+                v = v * xp.reshape(own, shape)
+            first += n_axes
+        rows_of.append(xp.reshape(v, (n_batch, int(v.shape[1]), -1, *spatial)))
+    v = rows_of[0] if len(rows_of) == 1 else xp.concat(rows_of, axis=2)
     first = 0
     for a, axes_a in enumerate(plan.wavelets.axes):
         n_axes = len(axes_a)
         before, after = first, n_spatial - first - n_axes
-        crops, band_crop = filters.arm_crops[j3][a], filters.band_crops[j3][a]
-        if crops is not None:
-            shape = (n_arms, 1, *(1,) * before, *tuple(crops.shape[1:]), *(1,) * after)
-            v = v * xp.reshape(crops, shape)
+        band_crop = filters.band_crops[j3][a]
         if band_crop is not None:
             w = w * xp.reshape(band_crop, (*(1,) * before, *tuple(band_crop.shape), *(1,) * after))
         first += n_axes
+    s3_segments = segments_tensor_prod(info.s3_rows, info.s3_denominators, info.s3_segments)
     rows = GramRows(
-        arms=(tuple(plan.L),) * n_arms,
-        band=tuple(plan.L),
+        arms=info.arm_shapes,
+        band=plan.orientations_at(j3),
         n_channels=plan.n_channels,
-        s3=(S3Chunks(info.s3_rows, filters.s3_rows[j3], filters.s3_denominators[j3]),),
-        s4=(S4Chunks(filters.s4_corners[j3], filters.s4_offsets[j3], filters.s4_denominators[j3]),),
+        s3=tuple(
+            S3Chunks(segment_rows, taken, denominators, corners, offsets)
+            for (segment_rows, _), taken, denominators, corners, offsets in zip(
+                s3_segments,
+                filters.s3_rows[j3],
+                filters.s3_denominators[j3],
+                filters.s3_corners[j3],
+                filters.s3_offsets[j3],
+                strict=True,
+            )
+        ),
+        s4=tuple(
+            S4Chunks(*tables)
+            for tables in zip(
+                filters.s4_corners[j3],
+                filters.s4_offsets[j3],
+                filters.s4_denominators[j3],
+                strict=True,
+            )
+        ),
     )
     return second_layer_sums(
         backend,
-        xp.reshape(v, (n_batch, int(v.shape[1]), n_arms * int(v.shape[3]), *spatial)),
+        v,
         w,
         rows,
         with_s3,
@@ -405,6 +471,34 @@ def _leaf(
         None if info.means is None else filters.centring[j3],
         windows,
     )
+
+
+def _centred_arms(
+    backend: Backend,
+    v: Any,
+    centred: tuple[tuple[Any, float], ...],
+    windows: Any,
+    info: Any,
+    start: int,
+    axes: tuple[int, ...],
+) -> Any:
+    """The arms ``v``, ``(Nb, 1, n, rows, *spatial)``, of the scale with the low-pass filter in
+    every block, each centred first over its own window (``_loop.centred_first``), then complex
+    like the other second-layer maps: their mean is never proved zero, and dominates their
+    fluctuations (maths.md M-COV, "Numerical stability", "What the plan centres"). ``centred``
+    holds the window of each arm, a rectangle, or ``None`` with missing values, whose windows
+    are the 0/1 maps ``windows`` of the level."""
+    xp = backend.xp
+    arms = []
+    for i, (box, denominator) in enumerate(centred):
+        window = (
+            windows[info.arm_windows[start + i]]
+            if box is None
+            else tuple(slice(lo, hi) for lo, hi in box)
+        )
+        arms.append(centred_first(backend, v[:, :, i], window, denominator, axes))
+    found = xp.stack(arms, axis=2)
+    return xp.astype(found, xp.result_type(found, xp.complex64))
 
 
 # ---------------------------------------------------------------------- helpers

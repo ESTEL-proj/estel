@@ -82,7 +82,6 @@ from ._operator import (
     WaveletPlanCartesian,
     _check_scales_cartesian,
     _check_wavelet_cartesian,
-    _has_lowpass_tensor_prod,
     _wavelet_plan_cartesian,
 )
 
@@ -195,13 +194,13 @@ def build_wavelet_plan_tensor_prod(
     """The :class:`WaveletPlanTensorProd` of ``data``, with the J and L of each block; the values
     of ``data`` are not read. The defaults are those of M-DEF-TENSORPROD; the arguments are
     validated here, with the sizes of each block divisible by 2^(J_a - 1) (OP-8, OP-83) and long
-    enough along a periodic block (M-DATA-2D, "Size").
+    enough along a periodic block (M-DATA-2D, "Size"): more than 2^J_a samples with
+    ``lowpass="ST"``, at least 2^J_a with ``None``.
 
-    With ``lowpass="ST"``, each block whose sizes are divisible by 2^J_a has a low-pass filter,
-    and its plan goes down to level J_a (maths.md M-LP); each other block warns once, as STL
-    does, and has none (OP-34). With ``None`` (the default here), no block has one.
-    ``stacklevel`` places that warning, as for ``warnings.warn``, from the caller of this
-    function: 1 for that caller, 2 for its caller."""
+    With ``lowpass="ST"``, every block has its low-pass filter Φ⁽ᵃ⁾, at the level of its last
+    wavelet scale, J_a - 1, without the stride (maths.md M-LOWPASS, "Tensor products": OP-34
+    removed). With ``None`` (the default here), no block has one. ``stacklevel`` is kept for the
+    callers, and no longer used: the warning of OP-34 is gone."""
     if not isinstance(data, DataTensorProd):
         raise TypeError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
@@ -236,17 +235,9 @@ def build_wavelet_plan_tensor_prod(
             pbc_label=f"pbc[{a}]",
         )
         n_orientations = _check_block_orientations(l_value, spec.geometry, what, a)
-        has_lowpass = _has_lowpass_tensor_prod(shape, n_scales, lowpass)
-        if lowpass == "ST" and not has_lowpass:
-            warnings.warn(
-                f"block {a} ({spec.geometry.__name__} of shape {shape}) has no low-pass filter: "
-                f"its sizes are not all divisible by 2^J_{a} = {2**n_scales}, which the low-pass "
-                "filter needs, one downsampling more than its wavelets (maths.md M-LP, OP-34). "
-                f"Its S1 and S2 have the wavelet scales only; use a size divisible by "
-                f"{2**n_scales}, or J_{a} = {n_scales - 1}, to keep it.",
-                UserWarning,
-                stacklevel=stacklevel + 1,
-            )
+        # Every block has its low-pass filter with lowpass="ST", whatever its sizes: Φ⁽ᵃ⁾ at the
+        # level of its last wavelet scale, without the stride (maths.md M-LOWPASS, "Tensor
+        # products": OP-34 removed).
         plans.append(
             _wavelet_plan_cartesian(
                 spec.geometry,
@@ -257,7 +248,7 @@ def build_wavelet_plan_tensor_prod(
                 n_orientations,
                 wavelet,
                 size,
-                lowpass="smoothing_cascade" if has_lowpass else None,
+                lowpass="smoothing_undecimated" if lowpass == "ST" else None,
             )
         )
     axes = tuple(spec.axes for spec in specs)
@@ -420,15 +411,20 @@ class WaveletOperatorTensorProd(WaveletOperator):
 
     # ------------------------------------------------------------------ static rules
 
-    def block_crop(self, block: int, level: int, border: int) -> NDArray[np.float64]:
+    def block_crop(
+        self, block: int, level: int, border: int, end: int | None = None
+    ) -> NDArray[np.float64]:
         """The border crop of block a = ``block`` alone at its level ``level`` (maths.md
         M-CROP), through the hook ``_crop_weights`` of the data: a NumPy float64 array of the
-        shape of that block at that level, 0 on ``border`` pixels at both ends of each of its
-        axes, never reduced to fit the block (OP-13 removed): 0 everywhere when the border
-        leaves no pixel. The crop of a map is the outer product of those of its blocks; the
-        scattering loop multiplies a map by them block by block. NumPy only: called when a plan
-        is built."""
-        return self._data._crop_weights(level, border, block=self._block(block, "block_crop"))
+        shape of that block at that level, 0 on ``border`` pixels at the start of each of its
+        axes and on ``end`` at its end, ``border`` too by default (two widths after a low-pass
+        filter, M-LOWPASS, "Windows"), never reduced to fit the block (OP-13 removed): 0
+        everywhere when the border leaves no pixel. The crop of a map is the outer product of
+        those of its blocks; the scattering loop multiplies a map by them block by block. NumPy
+        only: called when a plan is built."""
+        return self._data._crop_weights(
+            level, border, end, block=self._block(block, "block_crop")
+        )
 
     # ------------------------------------------------------------------ pure functions
 
@@ -490,39 +486,33 @@ class WaveletOperatorTensorProd(WaveletOperator):
     def lowpass(
         self, x: Any, level: Level, *, block: int, maps: tuple[Any, Any] | None = None
     ) -> Any:
-        """The last step of the low-pass filter φ⁽ᵃ⁾ of block a = ``block`` (maths.md M-LP), from
-        the multi-index ``level``, whose entry for block a is the level before
-        ``lowpass_level`` of that block, to the level with d_a = ``lowpass_level``.
+        """Φ⁽ᵃ⁾ x, the low-pass filter of block a = ``block`` (maths.md M-LOWPASS, "Tensor
+        products"): the smoothing of block a at its level ``lowpass_level``, J_a - 1, that of its
+        last wavelet scale, without the stride, so that the level is unchanged.
 
-        Realised as the plan of the block says (``lowpass_realization``): in 1.0.0,
-        ``"smoothing_cascade"``, one smoothing step with its downsampling, so that φ⁽ᵃ⁾ is the
-        cascade of the smoothing kernels of J_a downsamplings, as in STL; computing it without
-        the final downsampling (LF6, M-LOWPASS) changes the plan, not the loop. ``x`` is
-        ``(Nb, *O, *spatial)``, real or complex; the result has the spatial shape of the new
-        level. With missing values, ``maps`` are those of the step, as for :meth:`downsample`:
-        one more thresholded step of M-DOWN-MASK (maths.md M-MASK-TENSORPROD). Pure."""
+        ``x`` is ``(Nb, *O, *spatial)`` at the multi-index ``level``, whose entry for block a is
+        ``lowpass_level``, real or complex (smoothed part by part); the result has its shape. With
+        missing values, ``maps`` are those of the step, as for :meth:`downsample`: a step of
+        M-DOWN-MASK without its stride (maths.md M-LOWPASS, "With a mask";
+        M-MASK-TENSORPROD). Pure."""
         plan, filters = self._plan, self._arrays("lowpass")
         a = self._block(block, "lowpass")
         block_plan = plan.blocks[a]
         if not block_plan.has_lowpass:
             raise ValueError(
-                f"lowpass(block={a}): block {a} has no low-pass filter: lowpass=None, or its "
-                f"sizes are not divisible by 2^J_{a} = {2**block_plan.J} (maths.md M-LP, OP-34)."
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                f"lowpass(block={a}): block {a} has no low-pass filter, since lowpass=None "
+                "(maths.md M-LOWPASS)."
             )
-        before = block_plan.lowpass_level - 1
-        if level[a] != before:
+        if level[a] != block_plan.lowpass_level:
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-                f"lowpass(level={level}, block={a}): the last step of the low-pass filter of "
-                f"block {a} starts from its level {before}, the level of its last wavelet scale "
-                f"(maths.md M-LP); bring the map there with downsample(..., block={a}) first."
-            )
-        if block_plan.lowpass_realization != "smoothing_cascade":  # pragma: no cover (LF6)
-            raise NotImplementedError(
-                f"lowpass: the realisation {block_plan.lowpass_realization!r} comes with LF6."
+                f"lowpass(level={level}, block={a}): the low-pass filter of block {a} is applied "
+                f"at its level {block_plan.lowpass_level}, the level of its last wavelet scale "
+                f"(maths.md M-LOWPASS); bring the map there with downsample(..., block={a}) first."
             )
         lead, spatial = self._split(x, level, "lowpass", minimum=1)
-        return self._step(x, lead, spatial, level, a, filters[a], maps)
+        return self._step(x, lead, spatial, level, a, filters[a], maps, decimate=False)
 
     def downsample(
         self, x: Any, level: Level, *, block: int, maps: tuple[Any, Any] | None = None
@@ -563,9 +553,12 @@ class WaveletOperatorTensorProd(WaveletOperator):
         a: int,
         filters: WaveletFilters,
         maps: tuple[Any, Any] | None,
+        *,
+        decimate: bool = True,
     ) -> Any:
         """One smoothing step of ``x``, ``(*lead, *spatial)`` at ``level``, with its downsampling
-        along block a: the hook ``_downsample`` of the block, with its smoothing kernel, on the
+        along block a, or without it (``decimate=False``, the low-pass filter): the hook
+        ``_downsample`` of the block, with its smoothing kernel, on the
         leading axes after the batch axis flattened. With ``maps``, the step of M-DOWN-MASK: the
         invalid inputs selected out (a NaN there is never read, OP-27), the output reweighted,
         each map broadcast over ``x`` as it is, since a map of the product grid may differ from
@@ -582,7 +575,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
             x = xp.where(maps[0], x, xp.zeros_like(x))
         flat = xp.reshape(x, (lead[0], -1, *spatial))
         weights = DownsampleWeights(filters._down_tables(level[a]))
-        out = self._data._downsample(flat, weights, level[a], block=a)
+        out = self._data._downsample(flat, weights, level[a], block=a, decimate=decimate)
         out = xp.reshape(out, (*lead, *tuple(out.shape[2:])))
         return out if maps is None else out * maps[1]
 

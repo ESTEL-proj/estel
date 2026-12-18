@@ -692,11 +692,12 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
 
 
 @functools.lru_cache(maxsize=64)
-def gather_tensor_prod(plan: STPlanTensorProd) -> Pack:
+def gather_tensor_prod(plan: STPlanTensorProd) -> tuple[Pack, ...]:
     """The counterpart of :func:`gather_single_domain` for a tensor product (task T3.2):
-    how the dense S4 chunks of the loop, ``(Nb, n, L³, 2)`` in the order of the buffer, are
-    packed into the floats of S4 (:func:`pack`). S1, S2 and S3 need no table: their chunks are
-    concatenated in the order of the buffer.
+    how the dense S4 chunks of the loop, ``(Nb, n, n_orientations, 2)`` in the order of the
+    buffer, are packed into the floats of S4 (:func:`pack`), one pack per run of segments of one
+    orientation shape (:func:`pack_runs`; maths.md M-LOWPASS). S1, S2 and S3 need no table: their
+    chunks are concatenated in the order of the buffer.
 
     Checks that the chunks the plan's loop computes (``STPlanTensorProd.loop``: the channel pairs
     of S1 and S2, the rows of S3 and S4 per segment) are those of :func:`layout_tensor_prod`, in
@@ -733,7 +734,7 @@ def gather_tensor_prod(plan: STPlanTensorProd) -> Pack:
                 f"estel.STOperatorTensorProd computes {len(rows)} chunks, and its statistics hold "
                 f"{len(expected)}, or in another order ({n_blocks} block(s))."
             )
-    return pack_spec(layout, "S4")
+    return pack_runs(layout, "S4")
 
 
 # ---------------------------------------------------------------------- dense chunks

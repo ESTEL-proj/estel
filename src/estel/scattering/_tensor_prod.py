@@ -80,22 +80,30 @@ StepMaps = tuple[NDArray[np.bool_], NDArray[np.float64]]
 """The maps of one downsampling step with missing values (M-DOWN-MASK): the valid input samples
 and the reweighting of the output, 0 at the invalid outputs."""
 
+SecondChainKey = tuple[ScaleTensorProd, ScaleTensorProd, tuple[bool, ...]]
+"""A chain of arms of the second layer at block a: ``(prefix, tail, pattern)``, the scales of j3
+along the blocks before a, the scales of the arms along the blocks after a, and the low-pass
+pattern of their filters j2 (``LoopTensorProd.second_phi``)."""
+
+SecondStepKey = tuple[ScaleTensorProd, ScaleTensorProd, tuple[bool, ...], int]
+"""A downsampling step of a chain at block a: ``(prefix, tail, pattern, d)``, with the level d
+of the step along block a (``LoopTensorProd.second_steps``)."""
+
 
 class FirstLayerScale(NamedTuple):
-    """One scale j of S1 and S2 (maths.md M-W1-TENSORPROD, M-LP, M-CROP; M-BORDER-TENSORPROD
-    along a block at its low-pass scale, OP-81)."""
+    """One scale j of S1 and S2 (maths.md M-W1-TENSORPROD, M-LOWPASS, M-CROP)."""
 
     scale: ScaleTensorProd
     """j; j_a = J_a along a block taken at its low-pass scale."""
     level: ScaleTensorProd
     """The level of W_j x, read from the plans of the blocks: the level of scale j_a, or
-    ``lowpass_level`` along a block at its low-pass scale."""
+    ``lowpass_level``, J_a - 1, along a block at its low-pass scale (M-LOWPASS)."""
     orientations: tuple[int, ...]
     """L'_a per block, in block order: L_a, or 1 along a block at its low-pass scale."""
     window: Box | None
-    """The rectangle of the means of S1 and S2, the bounds on each spatial axis; ``None`` for
-    every pixel, or when the window is not a rectangle (data with missing values, whose window
-    is :attr:`weights`)."""
+    """The rectangle of the means of S1 and S2, the bounds on each spatial axis, with two widths
+    along a block at its low-pass scale (M-LOWPASS, "Windows"); ``None`` for every pixel, or when
+    the window is not a rectangle (data with missing values, whose window is :attr:`weights`)."""
     denominator: float
     """Its number of pixels: the product of the per-block counts, or the sum of
     :attr:`weights`."""
@@ -116,15 +124,25 @@ class FirstLayerScale(NamedTuple):
 
 @dataclass(frozen=True, eq=False)
 class SecondLayerScale:
-    """The second layer of one wavelet scale j3, at its level (maths.md M-S-TENSORPROD; M-GRAM)."""
+    """The second layer of one scale j3 of J', at its level (maths.md M-S-TENSORPROD, M-LOWPASS;
+    M-GRAM): its filter along each block is a wavelet, or the low-pass filter Φ⁽ᵃ⁾ along a block
+    at its low-pass scale."""
 
     j3: ScaleTensorProd
     level: ScaleTensorProd
-    """The level of j3, read from the plans of the blocks."""
+    """The level of j3, read from the plans of the blocks: J_a - 1 along a block at its low-pass
+    scale, the level of its last wavelet scale, so that up to 2^B scales share one level."""
     arms: tuple[ScaleTensorProd, ...]
-    """The scales j2 ≤ j3 (componentwise), in the order the loop stacks them: sorted on the
-    last block first (``_loop_tensor_prod``). The rows of the Gram matrix, with the orientations and
-    channels of each arm."""
+    """The scales j2 ≤ j3 (componentwise), in the order the loop stacks them
+    (:func:`arm_groups`): group by group, each group sorted on the last block first. The rows
+    of the Gram matrix, with the orientations and channels of each arm."""
+    groups: tuple[tuple[int, int], ...]
+    """The groups of :attr:`arms`, as ``(start, stop)``: the arms whose filters j2 take the
+    low-pass filter in the same blocks, which have the same orientation shape, so the same number
+    of rows; the loop stacks each apart and concatenates their rows (``_loop_tensor_prod``)."""
+    arm_shapes: tuple[tuple[int, ...], ...]
+    """The orientation shape of each arm, in C order, L_a or 1 along a block where its filter j2
+    is the low-pass filter (``_loop.GramRows.arms``)."""
     arm_crops: tuple[NDArray[np.float64] | None, ...]
     """Without missing values, per block, the crop of each arm along that block,
     ``(n_arms, *shape of the block at j3_a)``, read-only; ``None`` for a block where every crop
@@ -133,13 +151,23 @@ class SecondLayerScale:
     """Per block, the crop of the band map W_{j3} x along that block, or ``None``, as
     :attr:`arm_crops`."""
     s3_rows: NDArray[np.int64]
-    """The chunks of the segment of S3 at j3, in the order of the buffer, as rows of the
+    """The chunks of the segments of S3 at j3, in the order of the buffer, as rows of the
     S3 sums ``(arm, c1, c2)`` flattened: ``(arm · Nc + c1) · Nc + c2``."""
     s3_denominators: NDArray[np.float64]
     """The number of pixels of each of these chunks."""
     s4_rows: NDArray[np.int64]
-    """The chunks of the segment of S4 at j3, as rows of ``(arm1, c1, arm2, c2)`` flattened."""
+    """The chunks of the segments of S4 at j3, as rows of ``(arm1, c1, arm2, c2)`` flattened."""
     s4_denominators: NDArray[np.float64]
+    s3_segments: tuple[int, ...] = ()
+    """The number of chunks of each segment of S3 at j3, in the order of :attr:`s3_rows`: one per
+    orientation shape of its chunks, the largest first (``statistics._layout.build_layout``)."""
+    s4_segments: tuple[int, ...] = ()
+    """The same for S4."""
+    centred: tuple[tuple[Box | None, float], ...] = ()
+    """At the scale with the low-pass filter in every block, for each arm, the window over which
+    it is centred first and its number of pixels (maths.md M-COV, "Numerical stability"): its own
+    window, a rectangle, or ``None`` with missing values (the arm's window is then in
+    :attr:`windows`). Empty at every other scale."""
     windows: NDArray[np.float64] | None = None
     """With missing values, the distinct windows of the maps of the level, ``(D, *spatial at
     j3)``, read-only, 0/1 maps of the product grid: each the border crop of its map without its
@@ -168,7 +196,8 @@ class LoopTensorProd:
     """The channel pairs of the chunks of S1 and S2, the same at every scale, in the order of
     the buffer."""
     second_layer: tuple[SecondLayerScale, ...]
-    """Every wavelet scale j3, in lexicographic order; its rows leave out the chunks of
+    """Every scale j3 of J', the low-pass scales included (maths.md M-LOWPASS), in lexicographic
+    order; its rows leave out the chunks of
     :attr:`empty` and :attr:`one_pixel`, and a scale may have none."""
     moments_denominator: float
     """The number of pixels of the field, the denominator of mean and var (no border): the
@@ -188,25 +217,39 @@ class LoopTensorProd:
     """The keys of :attr:`means`, mean and var apart, whose window has a single pixel: left out
     like those of :attr:`empty`, S1 and S2 of a scale together, the scales with a low-pass filter
     included (maths.md M-COV, "The window")."""
+    zero: frozenset[Any] = frozenset()
+    """The keys of the S3 and S4 that are 0 whatever the data, left out like those of
+    :attr:`one_pixel` (maths.md M-LOWPASS, "Terms that are 0 whatever the data"), as the plan
+    found them (``_plan._zero_terms_tensor_prod``)."""
+    first_phi: Mapping[ScaleTensorProd, StepMaps] = field(default_factory=dict)
+    """With missing values, the maps of the low-pass filter of the first layer, by ``prefix``:
+    Φ along block a = ``len(prefix)`` of the field filtered along the blocks before a at the scales
+    ``prefix``, at the level of the last wavelet scale of block a (maths.md M-LOWPASS, "With a
+    mask"). Empty without missing values."""
+    second_phi: Mapping[SecondChainKey, StepMaps] = field(default_factory=dict)
+    """With missing values, the maps of the low-pass filter of the second layer, by ``(prefix,
+    tail, pattern)``: Φ along block a = ``len(prefix)`` of the chain of the arms with that tail
+    and the low-pass ``pattern`` of their filters j2 along the blocks 0 … a, the last entry
+    saying whether j2_a is the low-pass filter of block a, each map ``(n_arms, *spatial)``, in the
+    order of the chain. Empty without missing values."""
     first_steps: Mapping[tuple[ScaleTensorProd, int], StepMaps] = field(default_factory=dict)
     """With missing values, the maps of every downsampling step of the first layer, by
     ``(prefix, d)``: the step along block a = ``len(prefix)``, from its level d, of the field
     filtered along the blocks before a at the scales ``prefix`` (a scale J_b being the low-pass
     filter of block b), of the spatial shape at the levels of the step (maths.md
-    M-MASK-TENSORPROD, "Layer 1"); the last step of the low-pass filter of block a among them.
+    M-MASK-TENSORPROD, "Layer 1"); the low-pass filter of block a is in :attr:`first_phi`.
     Empty without missing values."""
-    second_steps: Mapping[tuple[ScaleTensorProd, ScaleTensorProd, int], StepMaps] = field(
-        default_factory=dict
-    )
+    second_steps: Mapping[SecondStepKey, StepMaps] = field(default_factory=dict)
     """With missing values, the maps of every downsampling step of the second layer, by
-    ``(prefix, tail, d)``: the step along block a = ``len(prefix)``, from its level d, of the
-    arms the loop stacks there, those j2 with ``tail`` = (j2_{a+1}, …), j2_a at that level or
-    before and heads ≤ ``prefix``, filtered along the blocks before a at the scales ``prefix`` of
-    j3 (maths.md M-MASK-TENSORPROD, "Layer 2"); each map ``(n_arms, *spatial)``, the arms in the
-    order of the stack. Empty without missing values."""
+    ``(prefix, tail, pattern, d)``: the step along block a = ``len(prefix)``, from its level d, of
+    the arms the loop stacks there, those j2 with ``tail`` = (j2_{a+1}, …), j2_a at that level or
+    before and heads ≤ ``prefix`` with the low-pass ``pattern`` along the blocks before a, filtered
+    along those blocks at the scales ``prefix`` of j3 (maths.md M-MASK-TENSORPROD, "Layer 2"); each
+    map ``(n_arms, *spatial)``, the arms in the order of the stack. Empty without missing
+    values."""
 
     def second(self, j3: ScaleTensorProd) -> SecondLayerScale:
-        """The :class:`SecondLayerScale` of the wavelet scale ``j3``."""
+        """The :class:`SecondLayerScale` of the scale ``j3``."""
         for found in self.second_layer:
             if found.j3 == j3:
                 return found
@@ -219,10 +262,34 @@ def lexicographic(sizes: tuple[int, ...]) -> list[ScaleTensorProd]:
 
 
 def arm_order(j3: ScaleTensorProd) -> tuple[ScaleTensorProd, ...]:
-    """The scales j2 ≤ j3 in the order the loop stacks them (``_loop_tensor_prod``): at block a, the
-    arms already filtered along the blocks before a are concatenated over j2_a, so the last
-    block varies slowest."""
+    """The scales j2 ≤ j3 in the order the loop stacks them within one group
+    (``_loop_tensor_prod``): at block a, the arms already filtered along the blocks before a are
+    concatenated over j2_a, so the last block varies slowest."""
     return tuple(sorted(lexicographic(tuple(j + 1 for j in j3)), key=lambda j: j[::-1]))
+
+
+def lowpass_pattern(j: ScaleTensorProd, J: tuple[int, ...]) -> tuple[bool, ...]:  # noqa: N803
+    """Whether the filter of scale ``j`` is the low-pass filter, block by block (j_a = J_a)."""
+    return tuple(j_a == J_a for j_a, J_a in zip(j, J, strict=True))
+
+
+def arm_groups(
+    j3: ScaleTensorProd,
+    J: tuple[int, ...],  # noqa: N803
+) -> tuple[tuple[tuple[bool, ...], tuple[ScaleTensorProd, ...]], ...]:
+    """The arms j2 ≤ j3 of the scale ``j3``, by group, in the order the loop stacks them
+    (``_loop_tensor_prod``): one group per pattern of the blocks where j2 takes the low-pass
+    filter (:func:`lowpass_pattern`), the patterns in lexicographic order, ``False`` first, each
+    group in the order of :func:`arm_order`. The arms of a group have one orientation shape; along
+    a block where j2 takes the low-pass filter, j3 takes it too (j2 ≤ j3), and the loop filters
+    these arms apart, as a stack of their own (maths.md M-LOWPASS: the arms no longer have the same
+    number of orientations)."""
+    every = arm_order(j3)
+    patterns = sorted({lowpass_pattern(j2, J) for j2 in every})
+    return tuple(
+        (pattern, tuple(j2 for j2 in every if lowpass_pattern(j2, J) == pattern))
+        for pattern in patterns
+    )
 
 
 def build_loop_tensor_prod(
@@ -230,6 +297,7 @@ def build_loop_tensor_prod(
     pairs_12: tuple[tuple[int, int], ...],
     pairs_34: tuple[tuple[int, int], ...],
     n_channels: int,
+    zero: frozenset[Any] = frozenset(),
 ) -> LoopTensorProd:
     """The :class:`LoopTensorProd` of the wavelet operator ``wavelets``, bound to the data
     (the blocks and their low-pass flags in its plan), with the channel pairs of S1 and S2 and
@@ -261,8 +329,8 @@ def build_loop_tensor_prod(
     one_pixel: set[Any] = set()
 
     @functools.cache
-    def crop(a: int, level: int, border: int) -> NDArray[np.float64]:
-        found = np.asarray(wavelets.block_crop(a, level, border), dtype=np.float64)
+    def crop(a: int, level: int, sides: tuple[int, int]) -> NDArray[np.float64]:
+        found = np.asarray(wavelets.block_crop(a, level, *sides), dtype=np.float64)
         found.flags.writeable = False
         return found
 
@@ -272,57 +340,70 @@ def build_loop_tensor_prod(
         inside = functools.reduce(np.multiply.outer, crops)
         return read_only(np.where(invalid, 0.0, inside), np.float64)
 
-    def border(a: int, history: tuple[int, ...], level: int) -> int:
-        """β_a of maths.md M-CROP: the width of block a, from the history of that block alone."""
-        return blocks[a].crop_width(history, level)
+    def border(a: int, history: tuple[int, ...], level: int) -> tuple[int, int]:
+        """The widths of block a at the start and at the end of each of its axes, from the
+        history of that block alone: β_a of maths.md M-CROP twice, or, when the last filter along
+        the block is its low-pass filter, those of M-LOWPASS, "Windows"
+        (``WaveletPlanCartesian.crop_sides``)."""
+        return blocks[a].crop_sides(history, level)
+
+    def larger(first: tuple[int, int], second: tuple[int, int]) -> tuple[int, int]:
+        """The window of a pair along a block: the larger width at each end (M-WIN)."""
+        return max(first[0], second[0]), max(first[1], second[1])
 
     def level_of(a: int, j: int) -> int:
-        """The level of block a at its scale j: that of the low-pass filter for j = J_a."""
-        return blocks[a].lowpass_level if j == J[a] else blocks[a].scale_levels[j]
+        """The level of block a at its scale j: that of the low-pass filter for j = J_a, the
+        level of its last wavelet scale (M-LOWPASS)."""
+        return blocks[a].level_of(j)
 
-    def proved_zero(scale: ScaleTensorProd) -> bool:
+    def proved_zero(scale: ScaleTensorProd, arm: bool = False) -> bool:
         """Whether the mean of the maps whose last filters are those of ``scale`` is proved zero
         (maths.md M-COV, "What the plan centres"): never with missing values; with a wavelet in
         some block, when one such block is periodic, whatever the windows of the others; with
-        the low-pass filter in every block (Φ x, the data mean removed first), when every block
-        is periodic."""
+        the low-pass filter in every block, for Φ x (the data mean removed first) when every block
+        is periodic, never for an arm (``arm``), which smooths a modulus (M-LOWPASS)."""
         if masks is not None:
             return False
         wavelet = [j < n for j, n in zip(scale, J, strict=True)]
         if any(wavelet):
             return any(w and b.pbc for w, b in zip(wavelet, blocks, strict=True))
-        return all(b.pbc for b in blocks)
+        return not arm and all(b.pbc for b in blocks)
 
-    def rectangle(level: ScaleTensorProd, widths: list[int]) -> Box:
-        """The level without ``widths[a]`` pixels on each side of each axis of block a, as its
-        bounds; a block left without a pixel has empty bounds."""
+    def rectangle(level: ScaleTensorProd, widths: list[tuple[int, int]]) -> Box:
+        """The level without ``widths[a]`` pixels at the start and at the end of each axis of
+        block a, as its bounds; a block left without a pixel has empty bounds."""
         found: list[tuple[int, int]] = []
-        for a, width in enumerate(widths):
-            cropped = crop(a, level[a], width)
+        for a, sides in enumerate(widths):
+            cropped = crop(a, level[a], sides)
             found.extend(window_box(cropped) or ((0, 0),) * cropped.ndim)
         return tuple(found)
 
     def downs(a: int, n: int) -> tuple[tuple[str, int], ...]:
         return (("down", a),) * n
 
+    def filter_step(b: int, j: int) -> tuple[str, int]:
+        """The filter of scale j along block b: its convolution, or its low-pass filter Φ⁽ᵇ⁾ at
+        j = J_b, a step of M-DOWN-MASK without its stride (maths.md M-LOWPASS, "With a mask")."""
+        return ("conv", b) if j < J[b] else ("phi", b)
+
     def first_history(prefix: ScaleTensorProd) -> tuple[tuple[str, int], ...]:
         """The history of the field filtered along the blocks of ``prefix`` at its scales: along
-        each, its downsamplings to the level of the scale, then its convolution, but at the
-        low-pass scale (maths.md M-MASK-TENSORPROD, "Layer 1")."""
+        each, its downsamplings to the level of the scale, then its filter (maths.md
+        M-MASK-TENSORPROD, "Layer 1"; M-LOWPASS)."""
         return tuple(
             step
             for b, j in enumerate(prefix)
-            for step in (*downs(b, level_of(b, j)), *((("conv", b),) if j < J[b] else ()))
+            for step in (*downs(b, level_of(b, j)), filter_step(b, j))
         )
 
     def second_history(j2: ScaleTensorProd, prefix: ScaleTensorProd) -> tuple[tuple[str, int], ...]:
         """The history of the arm j2, U_{j2} x, filtered along the blocks of ``prefix`` at the
         scales of j3 there: along each, its downsamplings from the level of j2 to that of j3,
-        then its convolution (maths.md M-MASK-TENSORPROD, "Layer 2")."""
+        then its filter (maths.md M-MASK-TENSORPROD, "Layer 2"; M-LOWPASS)."""
         return first_history(j2) + tuple(
             step
             for b, j in enumerate(prefix)
-            for step in (*downs(b, level_of(b, j) - level_of(b, j2[b])), ("conv", b))
+            for step in (*downs(b, level_of(b, j) - level_of(b, j2[b])), filter_step(b, j))
         )
 
     def precedes(j: ScaleTensorProd, k: ScaleTensorProd) -> bool:
@@ -357,11 +438,11 @@ def build_loop_tensor_prod(
     first = []
     first_weights: dict[ScaleTensorProd, NDArray[np.float64]] = {}
     for scale in lexicographic(n_scales):
-        lowpass = tuple(j == n for j, n in zip(scale, J, strict=True))
+        lowpass = lowpass_pattern(scale, J)
         level = tuple(level_of(a, j) for a, j in enumerate(scale))
-        widths = [0 if lowpass[a] else border(a, (scale[a],), level[a]) for a in range(n_blocks)]
+        widths = [border(a, (scale[a],), level[a]) for a in range(n_blocks)]
         crops = [crop(a, level[a], widths[a]) for a in range(n_blocks)]
-        full = all(w == 0 for w in widths)
+        full = all(w == (0, 0) for w in widths)
         weights = None if masks is None else window(crops, masks.invalid(first_history(scale)))
         found = denominator(
             ("S1", scale),
@@ -385,47 +466,63 @@ def build_loop_tensor_prod(
             )
         )
 
-    # ---- second layer
+    # ---- second layer: every scale j3 of J', the low-pass filter of a block as a wavelet
     second = []
-    for j3 in lexicographic(J):
-        level = tuple(b.scale_levels[j] for b, j in zip(blocks, j3, strict=True))
-        arms = arm_order(j3)
+    for j3 in lexicographic(n_scales):
+        level = tuple(level_of(a, j) for a, j in enumerate(j3))
+        grouped = arm_groups(j3, J)
+        arms = tuple(j2 for _, members in grouped for j2 in members)
+        sizes = [len(members) for _, members in grouped]
+        starts = list(itertools.accumulate([0, *sizes]))
+        groups = tuple(zip(starts[:-1], starts[1:], strict=True))
         position = {j2: i for i, j2 in enumerate(arms)}
         n_arms = len(arms)
         heads = lexicographic(tuple(j + 1 for j in j3))  # j ≤ j3, in the order of the layout
+        shapes = {
+            j: tuple(1 if low else b.L for b, low in zip(blocks, lowpass_pattern(j, J), strict=True))
+            for j in heads
+        }
+        every_lowpass = all(lowpass_pattern(j3, J))
 
         def arm_border(
             a: int, j2: int, level: ScaleTensorProd = level, j3: ScaleTensorProd = j3
-        ) -> int:
+        ) -> tuple[int, int]:
             return border(a, (j2, j3[a]), level[a])
 
-        def band_border(a: int, level: ScaleTensorProd = level, j3: ScaleTensorProd = j3) -> int:
+        def band_border(
+            a: int, level: ScaleTensorProd = level, j3: ScaleTensorProd = j3
+        ) -> tuple[int, int]:
             return border(a, (j3[a],), level[a])
 
         arm_crops: list[NDArray[np.float64] | None] = [None] * n_blocks
         band_crops: list[NDArray[np.float64] | None] = [None] * n_blocks
         windows = band_window = scale_means = None
         arm_windows: tuple[int, ...] = ()
+        # S4 at the scale with the low-pass filter in every block is always corrected: its arms
+        # smooth a modulus; its S3 only where the mean of X is not proved zero (M-COV).
+        band_proved = proved_zero(j3)
         if masks is None:
             arm_crops = [
                 read_only(
                     np.stack([crop(a, level[a], arm_border(a, j2[a])) for j2 in arms]), np.float64
                 )
-                if any(arm_border(a, j2[a]) for j2 in arms)
+                if any(arm_border(a, j2[a]) != (0, 0) for j2 in arms)
                 else None
                 for a in range(n_blocks)
             ]
             band_crops = [
-                crop(a, level[a], band_border(a)) if band_border(a) else None
+                crop(a, level[a], band_border(a)) if band_border(a) != (0, 0) else None
                 for a in range(n_blocks)
             ]
-            if not proved_zero(j3):
+            if not proved_zero(j3, arm=True):
                 scale_means = means_over_boxes(
                     [
                         rectangle(level, [arm_border(a, j2[a]) for a in range(n_blocks)])
                         for j2 in arms
                     ],
-                    rectangle(level, [band_border(a) for a in range(n_blocks)]),
+                    None
+                    if band_proved
+                    else rectangle(level, [band_border(a) for a in range(n_blocks)]),
                 )
         else:
             of_maps = [
@@ -466,7 +563,7 @@ def build_loop_tensor_prod(
             if counts is not None:
                 return [float(counts[position[j2]])]
             return [
-                float(crop(a, level[a], max(arm_border(a, j2[a]), band_border(a))).sum())
+                float(crop(a, level[a], larger(arm_border(a, j2[a]), band_border(a))).sum())
                 for a in range(n_blocks)
             ]
 
@@ -481,37 +578,81 @@ def build_loop_tensor_prod(
             if counts is not None:
                 return [float(counts[position[j1], position[j2]])]
             return [
-                float(crop(a, level[a], max(arm_border(a, j1[a]), arm_border(a, j2[a]))).sum())
+                float(crop(a, level[a], larger(arm_border(a, j1[a]), arm_border(a, j2[a]))).sum())
                 for a in range(n_blocks)
             ]
 
-        s3_rows, s3_den = [], []
+        # The chunks of j3, each with the orientation shape of its filters: the layout keeps one
+        # segment per shape, the largest first (``statistics._layout.build_layout``).
+        s3_found: list[tuple[tuple[int, ...], int, float]] = []
         for c1, c2 in ordered_34:
             for j2 in heads:
-                found = denominator(("S3", j2, j3), s3_count(j2))
-                if found > 1.0:
-                    s3_rows.append((position[j2] * nc + c1) * nc + c2)
-                    s3_den.append(found)
+                key = ("S3", j2, j3)
+                found = denominator(key, s3_count(j2))
+                if found > 1.0 and key not in zero:
+                    row = (position[j2] * nc + c1) * nc + c2
+                    s3_found.append(((*shapes[j2], *shapes[j3]), row, found))
 
-        s4_rows, s4_den = [], []
+        s4_found: list[tuple[tuple[int, ...], int, float]] = []
         for c1, c2 in ordered_34:
             for j1 in heads:
                 for j2 in (j for j in heads if precedes(j1, j)):
-                    found = denominator(("S4", j1, j2, j3), s4_count(j1, j2))
-                    if found > 1.0:
-                        s4_rows.append(((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2)
-                        s4_den.append(found)
+                    key = ("S4", j1, j2, j3)
+                    found = denominator(key, s4_count(j1, j2))
+                    if found > 1.0 and key not in zero:
+                        row = ((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2
+                        s4_found.append(((*shapes[j1], *shapes[j2], *shapes[j3]), row, found))
+
+        def by_segment(
+            found: list[tuple[tuple[int, ...], int, float]],
+        ) -> tuple[NDArray[np.int64], NDArray[np.float64], tuple[int, ...]]:
+            order = sorted({shape for shape, _, _ in found}, reverse=True)
+            kept = [item for shape in order for item in found if item[0] == shape]
+            return (
+                read_only([row for _, row, _ in kept], np.int64),
+                read_only([d for _, _, d in kept], np.float64),
+                tuple(sum(1 for item in found if item[0] == shape) for shape in order),
+            )
+
+        s3_rows, s3_den, s3_segments = by_segment(s3_found)
+        s4_rows, s4_den, s4_segments = by_segment(s4_found)
+        # Each arm at the scale with the low-pass filter in every block is centred first over its
+        # own window, its mean in double precision (maths.md M-COV, "Numerical stability"). A window
+        # with no pixel, or one, takes no pair the loop reads: its mean is then 0, never 0/0.
+        centred: tuple[tuple[Box | None, float], ...] = ()
+        if every_lowpass:
+            if masks is None:
+                centred = tuple(
+                    (
+                        rectangle(level, [arm_border(a, j2[a]) for a in range(n_blocks)]),
+                        max(
+                            1.0,
+                            math.prod(
+                                float(crop(a, level[a], arm_border(a, j2[a])).sum())
+                                for a in range(n_blocks)
+                            ),
+                        ),
+                    )
+                    for j2 in arms
+                )
+            else:
+                centred = tuple((None, max(1.0, float(w.sum()))) for w in of_maps[:n_arms])
         second.append(
             SecondLayerScale(
                 j3=j3,
                 level=level,
                 arms=arms,
+                groups=groups,
+                arm_shapes=tuple(shapes[j2] for j2 in arms),
                 arm_crops=tuple(arm_crops),
                 band_crops=tuple(band_crops),
-                s3_rows=read_only(s3_rows, np.int64),
-                s3_denominators=read_only(s3_den, np.float64),
-                s4_rows=read_only(s4_rows, np.int64),
-                s4_denominators=read_only(s4_den, np.float64),
+                s3_rows=s3_rows,
+                s3_denominators=s3_den,
+                s4_rows=s4_rows,
+                s4_denominators=s4_den,
+                s3_segments=s3_segments,
+                s4_segments=s4_segments,
+                centred=centred,
                 windows=windows,
                 arm_windows=arm_windows,
                 band_window=band_window,
@@ -521,40 +662,80 @@ def build_loop_tensor_prod(
 
     # ---- the maps of the steps, with missing values: those the loop takes, in its order
     first_steps: dict[tuple[ScaleTensorProd, int], StepMaps] = {}
-    second_steps: dict[tuple[ScaleTensorProd, ScaleTensorProd, int], StepMaps] = {}
+    first_phi: dict[ScaleTensorProd, StepMaps] = {}
+    second_steps: dict[SecondStepKey, StepMaps] = {}
+    second_phi: dict[SecondChainKey, StepMaps] = {}
+
+    def stack(found: list[StepMaps]) -> StepMaps:
+        return (
+            read_only(np.stack([valid for valid, _ in found]), bool),
+            read_only(np.stack([w for _, w in found]), np.float64),
+        )
+
+    def heads_of(prefix: ScaleTensorProd, pattern: tuple[bool, ...]) -> list[ScaleTensorProd]:
+        """The heads of the arms of a chain at the block ``len(prefix)``, in the order of the
+        stack: those ≤ ``prefix`` with the low-pass ``pattern``."""
+        return [h for h in arm_order(prefix) if lowpass_pattern(h, J[: len(prefix)]) == pattern]
+
     if masks is not None:
         for a, block in enumerate(blocks):
-            # The first layer brings the field, filtered along the blocks before a, down along
-            # block a to the level of its last scale, the low-pass filter included.
-            top = block.lowpass_level if block.has_lowpass else block.scale_levels[-1]
-            first_steps = {
-                **first_steps,
-                **{
-                    (prefix, d): masks.step(first_history(prefix) + downs(a, d), a)
-                    for prefix in lexicographic(n_scales[:a])
-                    for d in range(top)
-                },
-            }
-            # The second layer brings each stack of arms along block a from the level of a
-            # wavelet scale to that of the next one.
-            for prefix in lexicographic(J[:a]):
-                for tail in lexicographic(J[a + 1 :]):
-                    for d in range(block.scale_levels[-1]):
-                        stacked = [
-                            masks.step(
-                                second_history(j2, prefix) + downs(a, d - level_of(a, j2[a])), a
-                            )
-                            for k in range(block.J)
-                            if level_of(a, k) <= d
-                            for j2 in ((*h, k, *tail) for h in arm_order(prefix))
-                        ]
-                        second_steps = {
-                            **second_steps,
-                            (prefix, tail, d): (
-                                read_only(np.stack([valid for valid, _ in stacked]), bool),
-                                read_only(np.stack([w for _, w in stacked]), np.float64),
-                            ),
-                        }
+            last = block.scale_levels[-1]
+            for prefix in lexicographic(n_scales[:a]):
+                # The first layer brings the field, filtered along the blocks before a, down
+                # along block a to the level of its last wavelet scale; there, the low-pass filter
+                # of the block smooths it without the stride (M-LOWPASS).
+                history = first_history(prefix)
+                first_steps = {
+                    **first_steps,
+                    **{(prefix, d): masks.step(history + downs(a, d), a) for d in range(last)},
+                }
+                if block.has_lowpass:
+                    first_phi = {
+                        **first_phi,
+                        prefix: masks.phi_step(history + downs(a, block.lowpass_level), a),
+                    }
+            # The second layer brings each chain of arms along block a from the level of a
+            # wavelet scale to that of the next one, and smooths the chains of a scale j3 at the
+            # low-pass filter of the block: the wavelet chain, then that of the arms whose filter
+            # j2 is the low-pass filter of the block.
+            for prefix in lexicographic(n_scales[:a]):
+                patterns = sorted({lowpass_pattern(h, J[:a]) for h in arm_order(prefix)})
+                for pattern in patterns:
+                    heads = heads_of(prefix, pattern)
+                    for tail in lexicographic(n_scales[a + 1 :]):
+                        for d in range(last):
+                            second_steps = {
+                                **second_steps,
+                                (prefix, tail, pattern, d): stack(
+                                    [
+                                        masks.step(
+                                            second_history(j2, prefix)
+                                            + downs(a, d - level_of(a, j2[a])),
+                                            a,
+                                        )
+                                        for k in range(block.J)
+                                        if level_of(a, k) <= d
+                                        for j2 in ((*h, k, *tail) for h in heads)
+                                    ]
+                                ),
+                            }
+                        if not block.has_lowpass:
+                            continue
+                        for low, scales in ((False, range(block.J)), (True, (block.J,))):
+                            second_phi = {
+                                **second_phi,
+                                (prefix, tail, (*pattern, low)): stack(
+                                    [
+                                        masks.phi_step(
+                                            second_history(j2, prefix)
+                                            + downs(a, block.lowpass_level - level_of(a, k)),
+                                            a,
+                                        )
+                                        for k in scales
+                                        for j2 in ((*h, k, *tail) for h in heads)
+                                    ]
+                                ),
+                            }
     return LoopTensorProd(
         first_layer=tuple(first),
         pairs=ordered_12,
@@ -564,6 +745,9 @@ def build_loop_tensor_prod(
         means=tuple(means),
         empty=frozenset(empty),
         one_pixel=frozenset(one_pixel),
+        zero=frozenset(zero),
         first_steps=first_steps,
+        first_phi=first_phi,
         second_steps=second_steps,
+        second_phi=second_phi,
     )
