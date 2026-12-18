@@ -321,22 +321,25 @@ class STOperatorTensorProd(STOperator):
         ``pbc``, its mask and its number of channels fix the operator; its values are not
         read. A mean with no valid pixel after the mask and the border crops, or with a single
         one, is NaN in the full grid and left out of ``to_vector``, with one warning for each of
-        the two kinds, listing such means; a family where no mean is left raises (M-MEAN, OP-3;
-        M-COV, "The window").
+        the two kinds, listing such means; so is an S3 or S4 that is 0 whatever the data, with a
+        warning of its own; a family where no mean is left raises (M-MEAN, OP-3; M-COV, "The
+        window"; M-LOWPASS, "Terms that are 0 whatever the data").
     J : sequence or None
         One number of scales per block, as a list, for example ``[4, 3]``; an entry ``None``,
         or ``J=None``, gives the default of the block, ⌊log₂ min N⁽ᵃ⁾⌋ - 2 (M-DEF-TENSORPROD). The
         sizes of block a must be divisible by 2^(J_a - 1) (OP-8), and, if the block is periodic,
-        at least 2^J_a, or 2^(J_a+1) when it has a low-pass filter (M-DATA-2D, "Size").
+        more than 2^J_a pixels with ``lowpass="ST"``, at least 2^J_a with ``None`` (M-DATA-2D,
+        "Size").
     L : sequence or None
         One number of orientations per block, as a list; by default 4 for a 2D block and 2
         for a 1D block, which takes 1 or 2 (M-DATA-TENSORPROD).
     lowpass : str or None
-        ``"ST"`` (the default): each block whose sizes are divisible by 2^J_a has a low-pass
-        filter, its scale J_a in S1 and S2, and the scale with the low-pass filter in every
-        block is centred (M-LP); a block whose sizes are not warns and has none (OP-34).
-        ``None``: no low-pass filter. ESTEL 1.0.0 has no tensor-product spectrum, so the
-        low-pass bin of the spectrum, ``"PS"``, is not taken (M-LP).
+        ``"ST"`` (the default): every block has its low-pass filter Φ⁽ᵃ⁾, whatever its sizes,
+        at the level J_a - 1 of its last wavelet scale; its scale J_a, with one orientation,
+        enters S1 to S4, so each scale axis of a family has J_a + 1 entries (maths.md
+        M-LOWPASS, "Tensor products"). ``None``: no low-pass filter, J_a entries. ESTEL 1.0.0
+        has no tensor-product spectrum, so the low-pass bin of the spectrum, ``"PS"``, is not
+        taken (M-LP).
     standardize, cross_matrix
         As for :class:`STOperator` (M-STD, M-CHAN): ``standardize`` True by default (OP-120).
     compute_PS : bool or None
@@ -385,7 +388,7 @@ class STOperatorTensorProd(STOperator):
             lowpass=lowpass,
             cross_matrix=_as_numpy(cross_matrix),
             standardize=standardize,
-            stacklevel=2,  # OP-3 and OP-34 at the line that builds the operator
+            stacklevel=2,  # OP-3 at the line that builds the operator
         )
         for block in plan.wavelets.blocks:
             block.bank()  # validates L for the geometry of the block (M-WAV-1D)

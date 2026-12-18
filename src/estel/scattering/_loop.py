@@ -287,6 +287,12 @@ class S3Chunks(NamedTuple):
     ``None`` (single-domain data, read by one slice per arm)."""
     denominators: Any
     """Their denominators, in the operator's dtype."""
+    corners: Any = None
+    """In a tensor product whose arms have uneven numbers of orientations (maths.md M-LOWPASS),
+    for each chunk the position of its entry l2 = 0 among the entries of a band orientation of the
+    product, and :attr:`offsets` the positions of its orientations from there, int32
+    (:func:`gram_s3_corners`): the entries are read where they are, as S4's; ``None`` otherwise."""
+    offsets: Any = None
 
 
 class S4Chunks(NamedTuple):
@@ -349,6 +355,29 @@ def gram_corners(
     return corners.astype(np.int64), offsets.astype(np.int64)
 
 
+def gram_s3_corners(
+    s3_rows: NDArray[np.int64], arms: Sequence[tuple[int, ...]], n_channels: int
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """The tables of :attr:`S3Chunks.corners` and :attr:`S3Chunks.offsets`, in NumPy: the corners
+    of the chunks of the rows ``s3_rows`` of one segment, ``(arm · Nc + c1) · Nc + c2``, and the
+    offsets of their orientations l2, in the entries of one band orientation of the product of the
+    arms with the band map, laid out as ``(arm, l2, c1, c2)``, l2 held in reverse block order
+    (``arms``, the orientations of each arm, in C order; the arms of the chunks of a segment have
+    one shape). For the arms of a tensor product with uneven numbers of orientations."""
+    nc = n_channels
+    sizes = np.array([math.prod(shape) * nc for shape in arms], dtype=np.int64)
+    starts = np.cumsum(sizes) - sizes  # the first row of each arm
+    rows = np.asarray(s3_rows, dtype=np.int64)
+    c2, rest = rows % nc, rows // nc
+    c1, arm = rest % nc, rest // nc
+    corners = (starts[arm] + c1) * nc + c2
+    shape = arms[int(arm[0])] if arm.shape[0] else arms[0]
+    strides = np.cumprod((1, *shape[:-1]))
+    reverse = (strides[:, None] * np.indices(shape).reshape(len(shape), -1)).sum(0)
+    offsets = np.asarray(reverse, dtype=np.int64) * nc * nc
+    return corners.astype(np.int64), offsets.astype(np.int64)
+
+
 def gram_chunk_sums(backend: Backend, cross: Any, gram: Any, rows: GramRows) -> list[_Sum]:
     """The step from the Gram products of one scale j3 (:func:`gram_sums`) to the chunks of
     its S3 and S4 segments, shared by the two loops (reference, §10.5.3): the sums of S3, complex
@@ -383,7 +412,20 @@ def gram_chunk_sums(backend: Backend, cross: Any, gram: Any, rows: GramRows) -> 
         # The arms of the segment, those of one orientation shape: consecutive rows of the product.
         shape = rows.arms[int(s3.rows[0]) // (nc * nc)]
         n_o = math.prod(shape)
-        if s3.taken is None:
+        if s3.corners is not None:
+            # Arms with uneven numbers of orientations (a tensor product, M-LOWPASS):
+            # [Nb, l3, (arm, l2, c1, c2)], the entries of each chunk at its corner plus the
+            # offsets of l2; then [Nb, chunk, l2, l3], each in C order, as S4 below.
+            n_l2 = int(s3.offsets.shape[0])
+            positions = xp.reshape(
+                xp.reshape(s3.corners, (-1, 1)) + xp.reshape(s3.offsets, (1, -1)), (-1,)
+            )
+            flat = xp.reshape(cross, (n_batch, n_band, -1))
+            taken = xp.reshape(
+                xp.take(flat, positions, axis=2), (n_batch, *rows.band[::-1], -1, n_l2)
+            )
+            chunks = xp.permute_dims(taken, (0, b + 1, b + 2, *c_order(1)))
+        elif s3.taken is None:
             first = rows.arms.index(shape)
             n_same = rows.arms.count(shape)
             start = nc * sum(math.prod(s) for s in rows.arms[:first])

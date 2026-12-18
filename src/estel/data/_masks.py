@@ -331,8 +331,9 @@ def build_mask_maps_with(
 
 HistoryTensorProd = tuple[tuple[str, int], ...]
 """The history of a map of a tensor product: the steps it went through, in order, each
-``("down", a)``, one downsampling along block a, or ``("conv", a)``, one convolution along block
-a (maths.md M-MASK-TENSORPROD, "Order"); ``()`` for the field."""
+``("down", a)``, one downsampling along block a, ``("phi", a)``, the low-pass filter of block a,
+a downsampling without its stride (maths.md M-LOWPASS), or ``("conv", a)``, one convolution along
+block a (maths.md M-MASK-TENSORPROD, "Order"); ``()`` for the field."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -378,12 +379,22 @@ class MaskMapsTensorProd:
         self._down: Callable[[HistoryTensorProd, int], tuple[BoolMap, RealMap]] = functools.cache(
             self._down_of
         )
+        self._phi: Callable[[HistoryTensorProd, int], tuple[BoolMap, RealMap]] = functools.cache(
+            self._phi_of
+        )
 
     def step(self, history: HistoryTensorProd, block: int) -> tuple[BoolMap, RealMap]:
         """The valid input samples of one downsampling along ``block`` of a map with the history
         ``history``, of the spatial shape of its level, and the reweighting of its output, of
         the spatial shape of the next level along that block (M-DOWN-MASK)."""
         return ~self.invalid(history), self._down(history, block)[1]
+
+    def phi_step(self, history: HistoryTensorProd, block: int) -> tuple[BoolMap, RealMap]:
+        """The maps of the low-pass filter Φ⁽ᵃ⁾ along ``block`` of a map with the history
+        ``history``, as :meth:`step` gives them for a downsampling: a step of M-DOWN-MASK without
+        its stride, whose output keeps the spatial shape of its level (maths.md M-LOWPASS, "With
+        a mask")."""
+        return ~self.invalid(history), self._phi(history, block)[1]
 
     def _invalid(self, history: HistoryTensorProd) -> BoolMap:
         if not history:
@@ -392,6 +403,8 @@ class MaskMapsTensorProd:
         before = history[:-1]
         if kind == "down":
             return self._down(before, a)[0]
+        if kind == "phi":
+            return self._phi(before, a)[0]
         if kind == "conv":
             rules = self._blocks[a]
             return propagate_mask_conv_cartesian(
@@ -400,12 +413,19 @@ class MaskMapsTensorProd:
         raise ValueError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"a step of the history of a map of a tensor product is {history[-1]!r}: pass "
-            '("down", a) or ("conv", a) (maths.md M-MASK-TENSORPROD).'
+            '("down", a), ("phi", a) or ("conv", a) (maths.md M-MASK-TENSORPROD).'
         )
 
     def _down_of(self, history: HistoryTensorProd, a: int) -> tuple[BoolMap, RealMap]:
         rules = self._blocks[a]
         fraction = downsample_step_cartesian(
             _as_real(self.invalid(history)), rules.kernel, rules.pbc, rules.axes
+        )
+        return _threshold(fraction, rules.threshold)
+
+    def _phi_of(self, history: HistoryTensorProd, a: int) -> tuple[BoolMap, RealMap]:
+        rules = self._blocks[a]
+        fraction = downsample_step_cartesian(
+            _as_real(self.invalid(history)), rules.kernel, rules.pbc, rules.axes, decimate=False
         )
         return _threshold(fraction, rules.threshold)

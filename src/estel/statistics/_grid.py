@@ -42,6 +42,7 @@ only, naming the blocks being LF44.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import itertools
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -79,8 +80,9 @@ def orientations_at_tensor_prod(
 ) -> tuple[int, ...]:
     """The orientation shape of a tensor product at the multi-index ``scale``, for the blocks
     of ``J`` wavelet scales and ``L`` orientations: L_a, or 1 along a block taken at its
-    low-pass scale J_a, which has orientation 0 only (maths.md M-LP). The chunks of S1 and S2
-    and the rows of the normalisation scales sigma have this shape."""
+    low-pass scale J_a, which has orientation 0 only (maths.md M-LOWPASS). The chunks of S1 and
+    S2, each filter of the chunks of S3 and S4, and the rows of the normalisation scales sigma
+    have this shape."""
     return tuple(1 if j == n else size for j, n, size in zip(scale, J, L, strict=True))
 
 
@@ -100,8 +102,9 @@ class FamilyGrid:
     orientation axis, its chunks hold a smaller dense array, the corner of the orientations at
     index 0, and their kind says so (:attr:`shapes`). In
     tensor products (T3.6) each scale becomes one chunk axis per block, and the orientations
-    one axis per block and orientation index; a chunk of S1 or S2 whose scale takes a block at
-    its low-pass scale holds orientation 0 only along that block (M-LP), likewise.
+    one axis per block and orientation index; a chunk whose filter takes a block at its
+    low-pass scale holds orientation 0 only along that block for that filter, in S1 to S4
+    (M-LOWPASS), likewise.
     """
 
     name: str
@@ -328,6 +331,19 @@ def corner(
     return found
 
 
+@functools.cache
+def _corner_row(
+    shape: tuple[int, ...],
+    orientations: tuple[int, ...],
+    partial: tuple[tuple[int, ...], ...] | None,
+) -> NDArray[np.bool_]:
+    """``(prod(orientations),)``, read-only: True on the corner ``shape``. Cached: since LF6 a
+    family holds many kinds of a few orientation shapes, and :attr:`FamilyGrid.exists` is read
+    for each of its maps."""
+    size = int(np.prod(orientations, dtype=np.int64))
+    return read_only(np.isin(np.arange(size), corner(shape, orientations, partial)), bool)
+
+
 def _corners(
     shapes: NDArray[np.int32],
     orientations: tuple[int, ...],
@@ -335,10 +351,7 @@ def _corners(
 ) -> NDArray[np.bool_]:
     """``(n_kinds, prod(orientations))``: the corner of each row of ``shapes``."""
     size = int(np.prod(orientations, dtype=np.int64))
-    rows = [
-        np.isin(np.arange(size), corner(tuple(int(n) for n in row), orientations, partial))
-        for row in shapes
-    ]
+    rows = [_corner_row(tuple(int(n) for n in row), orientations, partial) for row in shapes]
     found: NDArray[np.bool_] = (
         np.stack(rows).reshape(-1, size) if rows else np.zeros((0, size), dtype=bool)
     )
@@ -610,8 +623,25 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     )
     shape_12 = (nc, nc, *plan.n_scales)
 
-    # S3: one kind, every entry complex.
+    def kinds_by_shape(
+        rows: NDArray[np.int32], n_filters: int, flags: NDArray[np.int32]
+    ) -> tuple[NDArray[np.int64], NDArray[np.int32], NDArray[np.int32]]:
+        """The kind of each chunk, from ``flags`` (0 or 1 per chunk) and the orientation shape of
+        its ``n_filters`` filters (L_a, or 1 along a block at its low-pass scale, M-LOWPASS);
+        the distinct keys, ``(flag, *shape)``, sorted. One kind of the full shape when there is
+        no chunk."""
+        scales = rows[:, 2:].reshape(-1, n_filters, n_blocks)
+        shapes = np.where(scales == np.asarray(J, dtype=np.int32), 1, np.asarray(L, dtype=np.int32))
+        keys = np.concatenate([flags.reshape(-1, 1), shapes.reshape(-1, n_filters * n_blocks)], 1)
+        if keys.shape[0] == 0:
+            keys = np.array([[0, *(tuple(L) * n_filters)]], dtype=np.int32)
+            return np.zeros(0, dtype=np.int64), keys[:, :1], keys[:, 1:]
+        distinct, inverse = np.unique(keys, axis=0, return_inverse=True)
+        return inverse.reshape(-1).astype(np.int64), distinct[:, :1], distinct[:, 1:]
+
+    # S3: every entry complex; one kind per orientation shape (M-LOWPASS).
     rows_3 = _product_rows_tensor_prod(pairs.ordered, plan.s3, plan._left_out("S3"))
+    kinds_3, _, shapes_3 = kinds_by_shape(rows_3, 2, np.zeros(rows_3.shape[0], dtype=np.int32))
     axes_3 = (
         "c1",
         "c2",
@@ -619,12 +649,15 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
         *(name for p in ("l2", "l3") for name in block_axes_tensor_prod(p, n_blocks)),
     )
 
-    # S4: the diagonal kind (c1 = c2, j1 = j2), real where l1 = l2 in every block, and the rest.
+    # S4: the diagonal kind (c1 = c2, j1 = j2), real where l1 = l2 in every block, and the rest,
+    # each per orientation shape.
     rows_4 = _product_rows_tensor_prod(pairs.ordered, plan.s4, plan._left_out("S4"))
     j1, j2 = rows_4[:, 2 : 2 + n_blocks], rows_4[:, 2 + n_blocks : 2 + 2 * n_blocks]
     off_diagonal = ~((rows_4[:, 0] == rows_4[:, 1]) & (j1 == j2).all(axis=1))
+    kinds_4, flags_4, shapes_4 = kinds_by_shape(rows_4, 3, off_diagonal.astype(np.int32))
     l1, l2 = np.meshgrid(np.arange(n_o), np.arange(n_o), indexing="ij")
     diagonal = np.broadcast_to((l1 == l2)[:, :, None], (n_o, n_o, n_o)).reshape(-1)
+    real_4 = _corners(shapes_4, (*L, *L, *L)) & diagonal[None, :] & (flags_4 == 0)
     axes_4 = (
         "c1",
         "c2",
@@ -650,20 +683,22 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
         _from_rows_tensor_prod(
             "S3",
             axes_3,
-            (nc, nc, *J, *J),
+            (nc, nc, *plan.n_scales, *plan.n_scales),
             (*L, *L),
             rows_3,
-            np.zeros(rows_3.shape[0], dtype=np.int64),
-            np.zeros((1, n_o * n_o), dtype=bool),
+            kinds_3,
+            np.zeros((shapes_3.shape[0], n_o * n_o), dtype=bool),
+            shapes_3,
         ),
         _from_rows_tensor_prod(
             "S4",
             axes_4,
-            (nc, nc, *J, *J, *J),
+            (nc, nc, *plan.n_scales, *plan.n_scales, *plan.n_scales),
             (*L, *L, *L),
             rows_4,
-            off_diagonal.astype(np.int64),
-            np.stack([diagonal, np.zeros(n_o**3, dtype=bool)]),
+            kinds_4,
+            real_4,
+            shapes_4,
         ),
     )
 

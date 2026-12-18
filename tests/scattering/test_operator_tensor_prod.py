@@ -4,10 +4,10 @@ M-DEF-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-CROP, OP-3, OP-8, OP-34, OP-41, OP-8
 
 The values are compared with STL in ``tests/parity/test_tensor_prod.py`` and with the oracle in
 ``tests/spec/test_operator_tensor_prod.py``; these tests check the operator itself: a tensor
-product of one block with ``lowpass=None`` gives the statistics of its Cartesian geometry
-(OP-82), ``estel.functional.scattering`` is ``apply``, ``from_statistics`` rebuilds the operator, a
-wrong reference is refused before the loop, and the arguments are validated at construction with
-errors that say what to do.
+product of one block gives the statistics of its Cartesian geometry (OP-82),
+``estel.functional.scattering`` is ``apply``, ``from_statistics`` rebuilds the operator, a wrong
+reference is refused before the loop, and the arguments are validated at construction with errors
+that say what to do.
 """
 
 from __future__ import annotations
@@ -62,37 +62,34 @@ def _space_time(shape: tuple[int, ...] = (1, 1, 8, 8, 8), seed: int = 0) -> Data
         pytest.param(Data1D, (1, 2, 32), 2, True, id="1D-periodic"),
     ],
 )
-def test_one_block_without_lowpass_is_the_cartesian_geometry(
+def test_one_block_is_the_cartesian_geometry(
     cls: type[estel.Data],
     shape: tuple[int, ...],
     L: int,  # noqa: N803
     pbc: bool,
 ) -> None:
-    """A tensor product of one block with ``lowpass=None`` gives the statistics of its
-    Cartesian geometry at the wavelet scales, family by family (maths.md OP-82, M-IDX-TENSORPROD,
-    "One block"), open and periodic, with cross channels, ``norm="self"`` and the
-    standardisation; the low-pass scale of M-LOWPASS is in the Cartesian geometry alone until
-    LF6's pull request for tensor products. With ``lowpass="ST"``, S1 and S2 have one scale
-    more."""
+    """A tensor product of one block gives the statistics of its Cartesian geometry (maths.md
+    OP-82, M-IDX-TENSORPROD, "One block"), open and periodic, with cross channels,
+    ``norm="self"`` and the standardisation: with ``lowpass="ST"``, on every coefficient, the
+    low-pass terms of M-LOWPASS included and the terms 0 whatever the data left out alike, since
+    LF6; with ``lowpass=None``, at the wavelet scales."""
     field = _field(shape)
     plain = cls(field, pbc=pbc)
     product = DataTensorProd(field, [cls], pbc=[pbc])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
         expected = STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)
-        found = STOperatorTensorProd(product, [2], [L], lowpass=None)
         with_lowpass = STOperatorTensorProd(product, [2], [L])
-    stats, reference = found.apply(product), expected.apply(plain)
+        without = STOperatorTensorProd(product, [2], [L], lowpass=None)
+    reference = expected.apply(plain)
+    stats, plain_stats = with_lowpass.apply(product), without.apply(product)
     for family in ("mean", "var", "S1", "S2", "S3", "S4"):
-        found_grid, expected_grid = (
-            _numpy(stats.full_grid(family)),
-            _numpy(reference.full_grid(family)),
-        )
+        expected_grid = _numpy(reference.full_grid(family))
+        assert_parity(_numpy(stats.full_grid(family)), expected_grid)
+        found_grid = _numpy(plain_stats.full_grid(family))
         if family in SCALE_AXES:
             expected_grid = wavelet_terms(expected_grid, found_grid, family)
         assert_parity(found_grid, expected_grid)
-    s1 = with_lowpass.apply(product).full_grid("S1")
-    assert tuple(s1.shape)[3] == 3
 
 
 def test_functional_scattering_is_apply() -> None:
@@ -165,7 +162,8 @@ def test_parts_of_another_geometry_are_refused(case: str) -> None:
     product = _space_time()
     single_domain = Data2D(_field((1, 1, 8, 8)), pbc=True)
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-34 on these small blocks
+        # OP-3: the means that the crop leaves without pixels on these small blocks.
+        warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
         of_product = STOperatorTensorProd(product, [1, 1])
     of_single_domain = STOperator(single_domain, 1, compute_PS=False)
     if case == "wavelets":
@@ -218,18 +216,19 @@ def test_arguments_are_checked_at_construction() -> None:
         operator.apply(_space_time((1, 2, 8, 8, 8)))
 
 
-def test_warnings_of_the_lowpass_filter_and_of_the_borders() -> None:
-    """A block whose sizes are not divisible by 2^J_a warns and has no low-pass filter
-    (OP-34); a crop that leaves no pixel to a mean is never reduced (M-CROP, OP-13 removed): the
-    mean is NaN, with one warning for the operator that lists it (OP-3)."""
+def test_every_block_has_its_lowpass_filter_and_empty_means_warn() -> None:
+    """A block whose sizes are not divisible by 2^J_a, 12 pixels with J = 3, has its low-pass
+    filter, without a warning (maths.md M-LOWPASS, "Tensor products": OP-34 removed); a crop
+    that leaves no pixel to a mean is never reduced (M-CROP, OP-13 removed): the mean is NaN,
+    with one warning for the operator that lists it (OP-3)."""
     data = DataTensorProd(_field((1, 1, 8, 8, 12)), [Data2D, Data1D], pbc=[True, True])
-    with pytest.warns(UserWarning, match=r"block 1 .* has no low-pass filter") as record:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
         operator = STOperatorTensorProd(data, [2, 3])
-    assert record[0].filename == __file__
     plan = operator.plan
     assert isinstance(plan, STPlanTensorProd)
-    assert plan.lowpass_blocks == (True, False)
-    assert tuple(operator.apply(data).full_grid("S1").shape[3:]) == (3, 3, 4, 2)
+    assert plan.lowpass_blocks == (True, True)
+    assert tuple(operator.apply(data).full_grid("S1").shape[3:]) == (3, 4, 4, 2)
     open_data = DataTensorProd(_field((1, 1, 8, 8, 8)), [Data2D, Data1D], pbc=[False, False])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -250,7 +249,7 @@ def test_tables_of_the_loop_grow_with_the_chunks() -> None:
     of its gather (``gather_tensor_prod``)
     hold one entry per chunk of a segment, and the pack of S4 one row per kind of chunk, never
     one per coefficient (issue #23, decisions, point 4): here 2D + 1D + 1D, 16⁴, J = (2, 2, 2),
-    269,508 coefficients. The crops are the only pixel arrays, of the shape of one block. The
+    1,519,951 floats. The crops are the only pixel arrays, of the shape of one block. The
     operator is built, not applied."""
     data = DataTensorProd(
         np.zeros((1, 1, 16, 16, 16, 16)), [Data2D, Data1D, Data1D], pbc=[True, False, True]
@@ -265,11 +264,14 @@ def test_tables_of_the_loop_grow_with_the_chunks() -> None:
         s.s3_rows.size + s.s4_rows.size + s.s3_denominators.size + s.s4_denominators.size
         for s in loop.second_layer
     )
-    pack = gather_tensor_prod(plan)
-    tables = n_chunks + pack.within.size + pack.kinds.size + pack.starts.size
-    n_floats = layout_tensor_prod(plan).n_floats  # 531,652
-    # 16,694 here: 310 chunks of S3 and S4 (rows and denominators), and the pack of S4, whose
-    # table of the floats within a chunk is one row of L³ = 4,096 orientations per kind.
+    packs = gather_tensor_prod(plan)  # one per run of S4 segments of one orientation shape
+    # The runs with equal tables of the floats within a chunk share one array: counted once.
+    within = {id(p.within): p.within.size for p in packs}
+    tables = n_chunks + sum(within.values()) + sum(p.kinds.size + p.starts.size for p in packs)
+    n_floats = layout_tensor_prod(plan).n_floats  # 1,519,951
+    # 45,774 here: the chunks of S3 and S4 (rows and denominators), and the packs of S4, whose
+    # table of the floats within a chunk is one row of the orientations of each kind, at most
+    # L³ = 4,096, shared by the runs of the scales j3 (M-LOWPASS: one per orientation shape).
     assert tables < n_floats / 20
     for second in loop.second_layer:
         for a, crops in enumerate(second.arm_crops):

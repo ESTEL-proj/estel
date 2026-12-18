@@ -6,7 +6,8 @@
   1.0.0; with every such block open, the windows of the means are rectangles, at most one per
   combination of the widths of the blocks; with a mask, the distinct 0/1 windows of the level.
 - **ESTEL against the oracle** (``tensor_prod.spec_apply_tensor_prod``, centred since LF33),
-  without a mask: every block open, one periodic and one open, every block periodic. With a mask:
+  without a mask: every block open, one periodic and one open, every block periodic, on
+  1D x 1D, 2D x 1D and three blocks, with the low-pass filter of M-LOWPASS. With a mask:
   ``test_masks_oracle_tensor_prod.py``. One block: ``test_operator_tensor_prod.py``.
 - **Windows of one pixel** (M-COV, "The window"): a wavelet scale, a mixed scale, the low-pass
   scale and a pair, left out as in the oracle, beside means with no pixel.
@@ -16,6 +17,7 @@
 
 from __future__ import annotations
 
+import math
 import warnings
 from typing import Any
 
@@ -84,26 +86,30 @@ def _missing(shape: tuple[int, ...], *samples: tuple[int, ...]) -> NDArray[np.bo
 
 
 def test_a_periodic_block_proves_the_means_of_its_wavelet_scales() -> None:
-    """One block periodic, the other open, no mask: no mean is taken at a wavelet scale, the
-    plan holds no window for it and the filters no table; the S2 of the mixed scales with the
-    low-pass filter in the periodic block is corrected, and the scale with the low-pass filter
-    in every block centred then corrected. With every block periodic, nothing is."""
+    """One block periodic, the other open, no mask: no mean is taken at a scale with a wavelet
+    in the periodic block, the plan holds no window for it and the filters no table; the scales
+    with the low-pass filter in the periodic block are corrected, S2 and the second layer, and
+    the scale with the low-pass filter in every block centred then corrected. With every block
+    periodic, only the second layer of that scale is, since its arms smooth a modulus
+    (M-LOWPASS)."""
     shape, J = (1, 1, 16, 16), [2, 2]  # noqa: N806
     operator = _operator(_data(shape, (1, 1), (True, False)), J, [2, 2])
     loop = _plan(operator).loop
-    assert all(second.means is None for second in loop.second_layer)
-    assert operator.filters.centring == {}  # type: ignore[attr-defined]
-    assert {s.scale for s in loop.first_layer if s.corrected} == {(2, 0), (2, 1), (2, 2)}
+    lowpass_0 = {(2, 0), (2, 1), (2, 2)}
+    assert {second.j3 for second in loop.second_layer if second.means is not None} == lowpass_0
+    assert set(operator.filters.centring) == lowpass_0  # type: ignore[attr-defined]
+    assert {s.scale for s in loop.first_layer if s.corrected} == lowpass_0
     assert {s.scale for s in loop.first_layer if s.centred} == {(2, 2)}
     periodic = _plan(_operator(_data(shape, (1, 1), (True, True)), J, [2, 2])).loop
-    assert all(second.means is None for second in periodic.second_layer)
+    assert {s.j3 for s in periodic.second_layer if s.means is not None} == {(2, 2)}
     assert not any(s.corrected or s.centred for s in periodic.first_layer)
 
 
 def test_open_blocks_take_their_means_over_rectangles() -> None:
     """Every block open, no mask: every S2 is corrected, and the windows of the means of a
-    level are rectangles, at most one per combination of the widths of the blocks (M-CROP: 2 or 3
-    pixels); the counts are the sizes of their intersections."""
+    level are distinct rectangles, whose counts are the sizes of their intersections; at the
+    wavelet scales, at most one per combination of the widths of the blocks (M-CROP: 2 or 3
+    pixels at both ends; those of the low-pass filter differ at the two ends, M-LOWPASS)."""
     loop = _plan(_operator(_data((1, 1, 16, 16), (1, 1), (False, False)), [2, 2], [2, 2])).loop
     assert all(s.corrected for s in loop.first_layer)
     n_windows = []
@@ -111,15 +117,26 @@ def test_open_blocks_take_their_means_over_rectangles() -> None:
         means = second.means
         assert means is not None
         assert second.windows is None
+        assert len(means.boxes) == len(set(means.boxes))
+        np.testing.assert_array_equal(
+            means.counts,
+            [
+                [
+                    math.prod(
+                        max(0, min(stop, end) - max(start, begin))
+                        for (start, stop), (begin, end) in zip(box, other, strict=True)
+                    )
+                    for other in means.boxes
+                ]
+                for box in means.boxes
+            ],
+        )
+        if any(j == 2 for j in second.j3):
+            continue
         widths = [tuple(start for start, _ in box) for box in means.boxes]
-        assert len(widths) == len(set(widths))
         assert all(set(w) <= {2, 3} for w in widths)
         n0, n1 = (16 >> d for d in second.level)
         assert means.boxes == tuple(((a, n0 - a), (b, n1 - b)) for a, b in widths)
-        np.testing.assert_array_equal(
-            means.counts,
-            [[(n0 - 2 * max(a, c)) * (n1 - 2 * max(b, d)) for c, d in widths] for a, b in widths],
-        )
         n_windows.append(len(widths))
     assert max(n_windows) == 4
 
@@ -185,6 +202,16 @@ def _assert_equal(stats: Any, expected: dict[str, Any], families: tuple[str, ...
             (1, 1, 8, 16, 16), (1, 2), (False, False), (1, 2), (2, 4), "ST", "none",
             id="1d-2d-open-l-2-4",
         ),
+        # LF6: the low-pass filter of every block in S3 and S4, the 2D block periodic and the
+        # 1D block open; then three blocks, J = 1 in each.
+        pytest.param(
+            (1, 1, 16, 16, 8), (2, 1), (True, False), (2, 2), (4, 2), "ST", "self",
+            id="2d-1d-one-periodic",
+        ),
+        pytest.param(
+            (1, 1, 8, 8, 8, 8), (2, 1, 1), (False, True, False), (1, 1, 1), (2, 2, 2), "ST",
+            "none", id="2d-1d-1d-mixed",
+        ),
     ],
 )  # fmt: skip
 def test_the_statistics_equal_the_oracle(
@@ -230,24 +257,41 @@ def test_the_mean_of_an_arm_in_s3_runs_over_the_window_of_the_pair() -> None:
 # ---------------------------------------------------------------------- windows of one pixel
 
 ONE_PIXEL = [
-    # The window of W_(0,0) x keeps one sample; five means keep none.
+    # The window of W_(0,0) x keeps one sample; 24 means keep none (5 before LF6 for tensor
+    # products, whose S3 and S4 hold the low-pass filter of each block).
     pytest.param(
         (1, 2, 8, 8),
         (True, True),
         [2, 1],
         ((1, 1), (3, 3), (5, 0), (6, 6), (7, 4)),
         (("S1", (0, 0)),),
-        5,
+        24,
         id="wavelet-scale",
     ),
-    # A wavelet along block 0 and the low-pass filter of block 1; six means keep none.
+    # The low-pass filter of block 0 and a wavelet along block 1; 56 means keep none. Since LF6
+    # the low-pass filter of a block smooths at the level of its last wavelet scale, so the mask
+    # of 1.0.0's case, (8, 4) with 6 missing pixels, leaves no window of one pixel: this one was
+    # found by a search over random masks.
     pytest.param(
-        (1, 2, 8, 4),
+        (1, 2, 8, 6),
         (True, True),
         [2, 1],
-        ((1, 1), (1, 3), (4, 2), (5, 3), (7, 0), (7, 2)),
-        (("S1", (0, 1)),),
-        6,
+        tuple(
+            (row, column)
+            for row, columns in {
+                0: (2, 3, 4),
+                1: (5,),
+                2: (2, 3, 5),
+                3: (0, 2, 4),
+                4: (0, 1, 2, 4, 5),
+                5: (2, 3),
+                6: (2, 4),
+                7: (3, 5),
+            }.items()
+            for column in columns
+        ),
+        (("S1", (2, 0)),),
+        56,
         id="mixed-scale",
     ),
     # One pair only, of two maps with more.
@@ -260,14 +304,15 @@ ONE_PIXEL = [
         0,
         id="pair",
     ),
-    # No mask: the low-pass filter of both blocks leaves one sample at its level, 8 / 2³.
+    # No mask: X keeps one sample of its level, 8 / 2², its window (0, 1) along each open block
+    # (M-LOWPASS, "Windows"); 510 means keep none (146 before LF6 for tensor products).
     pytest.param(
         (1, 2, 8, 8),
         (False, False),
         [3, 3],
         (),
         (("S1", (3, 3)),),
-        146,
+        510,
         id="low-pass-scale",
     ),
 ]

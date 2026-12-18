@@ -12,6 +12,12 @@ product (``Backend.hvp``) in the full tier, in float64, with the tolerances of
 a mask on the 2D block, constant in time, and with a mask that varies along both blocks (LF8). On
 two 1D blocks, both also where every covariance is corrected for the means of its maps (LF33,
 M-COV).
+
+Since LF6 the vectors hold the low-pass filter of every block in S3 and S4 (M-LOWPASS), so the
+derivatives flow through it, at second order on PyTorch and JAX with both masks. In these five
+configurations the plan leaves out no term as 0 whatever the data, and the gradient of the sum of
+the squared low-pass terms of S3 and S4 (j3 at J_a in some block) is not 0 (measured with PyTorch
+when LF6 was written).
 """
 
 from __future__ import annotations

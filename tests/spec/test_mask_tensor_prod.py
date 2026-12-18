@@ -565,19 +565,28 @@ def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
     """Check B's mask, its data without their mean over the valid samples (M-COV, "The data mean,
     first"), 0 at the missing ones (OP-27), the transcribed windows of the statistics, with the
     widths of M-CROP, and the oracle's statistics without standardisation or normalisation;
-    computed once per process."""
+    computed once per process. The transcription is that of 1.0.0's low-pass filter (M-LP), so
+    the statistics are those of the oracle's functions of 1.0.0, steps 1 to 4 of
+    ``spec_apply_tensor_prod`` before LF6, which calls those of M-LOWPASS since."""
     mask = _b_mask()
     x = _b_field()
     windows = _transcribed_masks(mask, crop=True)["windows"]
-    out = spec.spec_apply_tensor_prod(
-        x,
+    promoted, n_scales, n_orient, periodic = spec.spec_data_tensor_prod(
+        x, list(B_BLOCKS), list(B_PBC), list(B_J), list(B_L), mask=mask
+    )
+    invalid = spec.spec_read_mask_tensor_prod(promoted, list(B_BLOCKS), mask)
+    assert invalid is not None
+    flags = spec.spec_lowpass_tensor_prod(list(B_BLOCKS), promoted.shape[2:], n_scales, "ST")
+    out = spec.spec_statistics_centred_tensor_prod(
+        np.where(invalid, 0.0, promoted),
         list(B_BLOCKS),
-        list(B_PBC),
-        list(B_J),
-        list(B_L),
-        mask=mask,
-        norm="none",
-        standardize=False,
+        n_scales,
+        n_orient,
+        periodic,
+        flags,
+        invalid,
+        None,
+        False,
     )
     return mask, (1.0 - mask) * (x - x[~mask].mean()), windows, out
 
@@ -1113,10 +1122,11 @@ def test_the_nan_of_a_single_map_are_its_mask() -> None:
 @pytest.mark.maths("M-MASK-TENSORPROD", "M-MEAN", "M-FLAT")
 def test_an_empty_window_gives_nan_left_out_of_the_vector() -> None:
     """A mean whose window is empty is NaN in the full grid (M-MEAN, OP-3), and the vector leaves
-    it out: in the hand case of check A, m₂((0, 0), (0, 0)) covers the grid, so S3 and S4 are
-    NaN, while S1 at (0, 1) has a value.
+    it out: in the hand case of check A, m₂((0, 0), (0, 0)) covers the grid, so S3 and S4 at the
+    wavelet scales are NaN, while S1 at (0, 1) has a value. (Since LF6, S3 and S4 hold the
+    low-pass filter of each block too, M-LOWPASS; the vector keeps those that have a value.)
 
-    S3 and S4 are here whole families with no computable coefficient. The entry ("Empty
+    S3 and S4 at the wavelet scales have here no computable coefficient. The entry ("Empty
     windows") has the engine raise an error then, and warn once for the empty coefficients; the
     oracle computes values only and leaves both to the engine (E8 of the adversarial review), so
     an engine pull request that reuses this case expects the error, not these NaN."""
@@ -1124,11 +1134,15 @@ def test_an_empty_window_gives_nan_left_out_of_the_vector() -> None:
     out = spec.spec_apply_tensor_prod(
         field, [1, 1], [False, False], [1, 1], mask=HAND_MASK, norm="none", flatten=True
     )
-    assert np.isnan(out["S3"]).all()
-    assert np.isnan(out["S4"]).all()
+    assert np.isnan(out["S3"][:, :, :, :1, :1, :1, :1]).all()
+    assert np.isnan(out["S4"][:, :, :, :1, :1, :1, :1, :1, :1]).all()
     assert np.isfinite(out["S1"][0, 0, 0, 0, 1, :, 0]).all()
     finite = {family: int(np.isfinite(out[family]).sum()) for family in FAMILIES}
-    expected = finite["mean"] + finite["var"] + finite["S1"] + finite["S2"]
+    # One float per entry of mean, var, S1 and S2, two per entry of S3 and S4 (M-FLAT, OP-37).
+    expected = (
+        finite["mean"] + finite["var"] + finite["S1"] + finite["S2"]
+        + 2 * (finite["S3"] + finite["S4"])
+    )  # fmt: skip
     assert out["vector"].shape == (expected,)
     assert np.isfinite(out["vector"]).all()
 

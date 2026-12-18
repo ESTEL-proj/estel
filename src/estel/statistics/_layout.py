@@ -395,32 +395,35 @@ def _canonical_kinds(
     if kinds.shape[0] == 0:
         empty = None if shapes is None else np.zeros((0, shapes.shape[1]), dtype=np.int32)
         return kinds.astype(np.int32), np.zeros((0, real.shape[1]), dtype=bool), empty
-    n_o = real.shape[1]
-    table: NDArray[Any] = real
-    if shapes is not None:
-        table = np.concatenate([real.astype(np.int64), shapes.astype(np.int64)], axis=1)
-    rows, row_of_kind = _unique_rows(table)
+    tables = (real,) if shapes is None else (real, shapes)
+    first_of_row, row_of_kind = _unique_rows(tables)
     merged = row_of_kind[kinds]
     used, first = np.unique(merged, return_index=True)
     rank = np.argsort(np.argsort(first))
     renumbered = rank[np.searchsorted(used, merged)]
-    kept = rows[used[np.argsort(first)]]
+    kept = first_of_row[used[np.argsort(first)]]
     if shapes is None:
-        return renumbered.astype(np.int32), kept.astype(bool), None
-    return renumbered.astype(np.int32), kept[:, :n_o].astype(bool), kept[:, n_o:].astype(np.int32)
+        return renumbered.astype(np.int32), real[kept].astype(bool), None
+    return renumbered.astype(np.int32), real[kept].astype(bool), shapes[kept].astype(np.int32)
 
 
-def _unique_rows(table: NDArray[Any]) -> tuple[NDArray[Any], NDArray[np.int64]]:
-    """The distinct rows of ``table``, in the order of their first appearance, and the row of
-    each row of ``table`` among them: ``np.unique(table, axis=0)`` up to the order of the rows,
-    without its structured dtype of one field per column (a few hundred bytes per column, which
-    a row of the orientations of S4 of a tensor product makes megabytes)."""
-    found: dict[bytes, int] = {}
+def _unique_rows(tables: Sequence[NDArray[Any]]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """The distinct rows of ``tables``, read side by side (a row is equal to another when it is
+    in every table), each by the position of its first appearance, in that order, and the
+    distinct row of each row: ``np.unique`` along axis 0 up to the order of the rows, without
+    its structured dtype of one field per column (a few hundred bytes per column, which a row of
+    the orientations of S4 of a tensor product makes megabytes), and without widening the tables
+    to one dtype (a boolean row of S4 made 8 bytes an entry)."""
+    contiguous = [np.ascontiguousarray(t) for t in tables]
+    found: dict[tuple[bytes, ...], int] = {}
     ids = np.array(
-        [found.setdefault(row.tobytes(), len(found)) for row in np.ascontiguousarray(table)],
+        [
+            found.setdefault(tuple(t[i].tobytes() for t in contiguous), len(found))
+            for i in range(contiguous[0].shape[0])
+        ],
         dtype=np.int64,
     )
-    return table[_first_positions(ids, len(found))], ids
+    return _first_positions(ids, len(found)), ids
 
 
 def _first_positions(ids: NDArray[np.int64], n: int) -> NDArray[np.int64]:
@@ -522,9 +525,11 @@ def spectrum_pairs(layout: Layout) -> tuple[tuple[int, int], ...]:
 def layout_tensor_prod(plan: STPlanTensorProd) -> Layout:
     """The layout of the statistics of a tensor product without normalisation, from the plan
     alone (``_grid.grids_tensor_prod``; task T3.6): one segment per family and multi-index
-    level, S1 and S2 at the level of their scale (the low-pass scale J_a of a block is its
-    level J_a), S3 and S4 at the level of j3 (M-LP, M-S-TENSORPROD), mean and var at level 0. Every
-    table grows with the number of chunks, never with the full grid."""
+    level, S1 and S2 at the level of their scale (the low-pass scale J_a of a block is at the
+    level J_a - 1 of its last wavelet scale), S3 and S4 at the level of j3, at every scale of J'
+    (M-LOWPASS, M-S-TENSORPROD): one segment per scale j3 and orientation shape, the largest
+    first, since up to 2^B scales share a level. mean and var at level 0. Every table grows with
+    the number of chunks, never with the full grid."""
     n_blocks = plan.n_blocks
     origin = (0,) * n_blocks
     families: list[FamilyChunks] = []
@@ -692,11 +697,12 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
 
 
 @functools.lru_cache(maxsize=64)
-def gather_tensor_prod(plan: STPlanTensorProd) -> Pack:
+def gather_tensor_prod(plan: STPlanTensorProd) -> tuple[Pack, ...]:
     """The counterpart of :func:`gather_single_domain` for a tensor product (task T3.2):
-    how the dense S4 chunks of the loop, ``(Nb, n, L³, 2)`` in the order of the buffer, are
-    packed into the floats of S4 (:func:`pack`). S1, S2 and S3 need no table: their chunks are
-    concatenated in the order of the buffer.
+    how the dense S4 chunks of the loop, ``(Nb, n, n_orientations, 2)`` in the order of the
+    buffer, are packed into the floats of S4 (:func:`pack`), one pack per run of segments of one
+    orientation shape (:func:`pack_runs`; maths.md M-LOWPASS). S1, S2 and S3 need no table: their
+    chunks are concatenated in the order of the buffer.
 
     Checks that the chunks the plan's loop computes (``STPlanTensorProd.loop``: the channel pairs
     of S1 and S2, the rows of S3 and S4 per segment) are those of :func:`layout_tensor_prod`, in
@@ -733,7 +739,7 @@ def gather_tensor_prod(plan: STPlanTensorProd) -> Pack:
                 f"estel.STOperatorTensorProd computes {len(rows)} chunks, and its statistics hold "
                 f"{len(expected)}, or in another order ({n_blocks} block(s))."
             )
-    return pack_spec(layout, "S4")
+    return pack_runs(layout, "S4")
 
 
 # ---------------------------------------------------------------------- dense chunks
@@ -908,13 +914,23 @@ def pack_spec(layout: Layout, name: str, rows: NDArray[np.int64] | None = None) 
 def pack_runs(layout: Layout, name: str) -> tuple[Pack, ...]:
     """The :class:`Pack` of each run of consecutive chunks of family ``name`` of ``layout`` that
     share one orientation shape, in the order of the buffer: the floats of the runs, one after the
-    other, are those of the family. One run for a family of one shape, :func:`pack_spec`."""
+    other, are those of the family. One run for a family of one shape, :func:`pack_spec`.
+
+    Runs whose tables of the floats within a chunk are equal share one array (:attr:`Pack.within`,
+    the same object), so that the tables grow with the kinds of chunks, not with the runs: a
+    tensor product has one run per scale j3 and orientation shape (M-LOWPASS), most of them
+    with the same kinds."""
     grid = layout.grid(name)
     if grid.shapes is None:
         return (pack_spec(layout, name),)
     change = np.any(np.diff(grid.shapes[grid.kinds], axis=0) != 0, axis=1)
     bounds = [0, *(np.flatnonzero(change) + 1).tolist(), grid.n_chunks]
-    return tuple(_pack_run(layout, name, a, b) for a, b in itertools.pairwise(bounds))
+    runs = [_pack_run(layout, name, a, b) for a, b in itertools.pairwise(bounds)]
+    shared: dict[tuple[tuple[int, ...], bytes], NDArray[np.int64]] = {}
+    return tuple(
+        run._replace(within=shared.setdefault((run.within.shape, run.within.tobytes()), run.within))
+        for run in runs
+    )
 
 
 def _pack_run(layout: Layout, name: str, first: int, stop: int) -> Pack:

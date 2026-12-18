@@ -39,6 +39,7 @@ from tests.parity._compare import (
     load_fixture,
     read_manifest,
     wavelet_terms,
+    wavelet_terms_tensor_prod,
     without_changed_s2,
     without_removed_means,
 )
@@ -90,7 +91,11 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     moments of the standardisation, of each configuration of ``scattering_tensor_prod``, without
     normalisation; but what ESTEL changed on purpose (``tests/parity/_compare.REMOVED``): on open
     blocks, S3 and S4, and the S1 and S2 means that the crop of M-CROP leaves empty (LF57), which
-    are NaN in the oracle; ``var``, and the S2 of the scales M-COV corrects (LF33).
+    are NaN in the oracle; ``var``, and the S2 of the scales M-COV corrects (LF33); the S1 and S2
+    of the scales with a low-pass filter (LF6). Where S3 and S4 are not compared, the oracle runs
+    with ``lowpass=None``: the same function without the low-pass scales, whose S1 and S2 at the
+    wavelet scales are those of ``"ST"`` (M-LOWPASS), since LF6 computes S3 and S4 at every scale
+    of J' (G took 0.84 s of CPU with them, 0.47 s without).
 
     Slow: case D, three blocks, about 0.8 s of CPU locally and over 1 s on CI.
     """
@@ -99,12 +104,13 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     case = parameters["cases"][config["case"]]
     arrays = _arrays("scattering_tensor_prod")
     prefix = f"{name}_{MODES[lowpass]}"
+    second_layer = any(compares("scattering_tensor_prod", name, f) for f in ("S3", "S4"))
     out = spec.spec_apply_tensor_prod(
         arrays[f"{name}_field"],
         [AXES[block] for block in case["blocks"]],
         case["pbc"],
         case["J"],
-        lowpass=lowpass,
+        lowpass=lowpass if second_layer else None,
         norm="none",
         standardize=config.get("standardize", False),
         cross_matrix=config.get("cross_matrix"),
@@ -115,9 +121,20 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
         assert_parity(out["var"], arrays[f"{prefix}_var"])
     for family in GRIDS if lowpass == "ST" else ("S1", "S2"):
         if compares("scattering_tensor_prod", name, family):
-            found, grid = out[family], full_grid(arrays, f"{prefix}_{family}")
-            if family in ("S1", "S2"):
+            grid = full_grid(arrays, f"{prefix}_{family}")
+            if not second_layer:
+                # STL's low-pass scales, which the oracle did not compute: all removed.
                 grid = without_removed_means(grid, "scattering_tensor_prod", name)
+                inside = tuple(slice(n) for n in np.shape(out[family]))
+                beyond = np.ones(grid.shape, dtype=bool)
+                beyond[inside] = False
+                assert np.isnan(grid[beyond]).all()
+                grid = grid[inside]
+            found = wavelet_terms_tensor_prod(out[family], grid)  # LF6: STL's scales
+            if family in ("S1", "S2"):
+                found, grid = (
+                    without_removed_means(g, "scattering_tensor_prod", name) for g in (found, grid)
+                )
             if family == "S2":
                 found, grid = (
                     without_changed_s2(g, "scattering_tensor_prod", name) for g in (found, grid)
@@ -167,6 +184,8 @@ def test_normalised_statistics_equal_the_fixture() -> None:
         if run != "load":
             grids["s2_ref"] = (out["reference"]["sigma"], full_grid(arrays, f"{run}_s2_ref"))
         for family, (found, expected) in grids.items():
+            # LF6: at STL's scales, the low-pass entries of S3 and S4 left out.
+            found = wavelet_terms_tensor_prod(found, expected, 2 if family == "s2_ref" else 3)
             if family in ("S1", "S2", "s2_ref"):
                 found, expected = (
                     without_removed_means(g, "statistics_tensor_prod", SINGLE)

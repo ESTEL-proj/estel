@@ -1072,7 +1072,8 @@ def _plan_tensor_prod(
     cls = geometry_class(spec["geometry"])
     blocks = [geometry_class(name) for name in spec["blocks"]]
     with warnings.catch_warnings():
-        # OP-3, OP-13, OP-34, and a mask with no missing pixel, were shown when computed.
+        # OP-3, the terms 0 whatever the data, and a mask with no missing pixel, were shown
+        # when computed.
         warnings.simplefilter("ignore", UserWarning)
         example = cast(Any, cls)(
             np.zeros((1, spec["n_channels"], *spec["spatial_shape"])),
@@ -1120,7 +1121,19 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
     these statistics are recomputed rather than reported as damaged. It reads the parameters of
     the file, not the plan rebuilt from them, as :func:`_check_plan_unchanged` does: the limit on J
     of LF6 refuses some of those parameters (4 periodic samples at J = 2), so the plan of an older
-    file may not be rebuilt at all."""
+    file may not be rebuilt at all.
+
+    A tensor product saved before LF6's pull request for them is refused likewise: it records
+    the low-pass flag of each block (``lowpass_blocks``), which no file has written since, every
+    block having its low-pass filter with ``lowpass="ST"`` and S3 and S4 their low-pass scales
+    (maths.md M-LOWPASS, "Tensor products")."""
+    if isinstance(spec, dict) and "blocks" in spec and "lowpass_blocks" in spec:
+        raise ValueError(
+            f"the file {os.fspath(path)} holds the statistics of a tensor product written by a "
+            "version of ESTEL before LF6 for tensor products, whose low-pass filters and S3 and "
+            'S4 differ from those of this version (maths.md §1.15, "Tensor products"). Compute '
+            "the statistics again and save them with STStatistics.save."
+        )
     if not isinstance(spec, dict) or spec.get("geometry") not in LOWPASS_GEOMETRIES:
         return
     if not spec.get("lowpass"):
@@ -1133,17 +1146,13 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
 
 
 def _check_plan_unchanged(plan: Any, spec: dict[str, Any]) -> None:
-    """The plan rebuilt from the parameters of a file gives what the file records: the low-pass
-    flags of a tensor product (maths.md M-LP), the NaN threshold of single-domain data. Checked
-    once the file has been read, so that statistics of another version of ESTEL are recomputed
-    rather than reported as damaged."""
+    """The plan rebuilt from the parameters of a file gives what the file records: the NaN
+    threshold of single-domain data. Checked once the file has been read, so that statistics of
+    another version of ESTEL are recomputed rather than reported as damaged. A tensor product
+    records nothing of the kind since LF6 (:func:`_check_lowpass_scale`)."""
     if "blocks" in spec:
-        if list(plan.lowpass_blocks) != spec.get("lowpass_blocks"):
-            raise ValueError(
-                f"the file has the low-pass flags {spec.get('lowpass_blocks')}, but its blocks "
-                f"now give {list(plan.lowpass_blocks)} (maths.md M-LP): recompute the statistics."
-            )
-    elif plan.nan_threshold != spec.get("nan_threshold"):
+        return
+    if plan.nan_threshold != spec.get("nan_threshold"):
         raise ValueError(
             f"the file was computed with a NaN threshold {spec.get('nan_threshold')}, but "
             f"{geometry_class(spec['geometry']).__name__} now uses {plan.nan_threshold}: "

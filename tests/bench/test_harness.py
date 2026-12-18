@@ -198,7 +198,8 @@ def test_harness_measures_tiny_tensor_prod_data(
     assert measurements["forward_seconds"] > 0
     assert measurements["gradient_seconds"] > 0
     assert arrays["gradient"].shape == inputs.field.shape
-    assert arrays["S4"].shape[3:] == (1, 1, 1, 1, 1, 1, 4, 2, 4, 2, 4, 2)
+    # J = (1, 1) and the low-pass filter of each block: two scales per axis (M-LOWPASS).
+    assert arrays["S4"].shape[3:] == (2, 2, 2, 2, 2, 2, 4, 2, 4, 2, 4, 2)
     check_against_oracle(case, arrays, oracle_statistics(case, inputs), "float32")
 
 
