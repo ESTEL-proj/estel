@@ -41,10 +41,11 @@ import pytest
 from numpy.typing import NDArray
 
 from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, _config
+from estel._spec import cartesian
 from estel._spec import tensor_prod as spec
 from estel.backend import _registry
 from estel.scattering._plan import STPlanTensorProd
-from estel.scattering._tensor_prod import arm_order, lexicographic
+from estel.scattering._tensor_prod import arm_order, lexicographic, lowpass_pattern
 from tests._crop_tensor_prod import crop_widths_tensor_prod, crop_windows_tensor_prod
 from tests._tolerances import ROUNDING
 
@@ -344,6 +345,43 @@ def _oracle_masks(case: Case) -> dict[str, Any]:
     )
 
 
+def _lowpass_windows(case: Case) -> dict[str, Any]:
+    """The oracle's window of every mean of ``case`` (``spec_windows_lowpass_tensor_prod``), with
+    the masks of its maps from its first and second layers (M-LOWPASS, M-MASK-TENSORPROD), as
+    0/1 maps: ``"mean"``, ``"S1"``, ``"S3"``, ``"S4"``, the arms by (j2, j3), and ``"centre"``,
+    that of X, its S1 (Part X4 of the texts of LF6)."""
+    J, L, blocks, pbc = list(case.J), list(case.L), case.blocks, case.pbc  # noqa: N806
+    flags = spec.spec_lowpass_flags_tensor_prod(blocks, case.lowpass)
+    sets = spec.spec_index_sets_lowpass_tensor_prod(J, flags)
+    x = np.zeros((1, 1, *case.grid.shape))
+    w, mask1, mask2 = {}, {}, {}
+    for j in sets["all"]:
+        w[j], mask1[j] = spec.spec_first_layer_lowpass_tensor_prod(
+            x, case.grid, blocks, j, J, L, pbc
+        )
+    for j2, j3 in sets["S3"]:
+        _, mask2[j2, j3] = spec.spec_second_layer_lowpass_tensor_prod(
+            np.abs(w[j2]), mask1[j2], blocks, j2, j3, J, L, pbc
+        )
+    found = spec.spec_windows_lowpass_tensor_prod(
+        case.grid.shape, blocks, J, L, pbc, flags, mask1, mask2
+    )
+    as_real = {
+        family: {key: window.astype(np.float64) for key, window in found[family].items()}
+        for family in ("S1", "S3", "S4", "second")
+    }
+    windows: dict[str, Any] = {
+        "mean": (~case.grid).astype(np.float64),
+        "S1": as_real["S1"],
+        "S3": as_real["S3"],
+        "S4": as_real["S4"],
+        "arms": as_real["second"],
+    }
+    if all(flags):
+        windows["centre"] = as_real["S1"][tuple(J)]
+    return windows
+
+
 def _plan(operator: STOperatorTensorProd) -> STPlanTensorProd:
     plan = operator.plan
     assert isinstance(plan, STPlanTensorProd)
@@ -357,23 +395,37 @@ def _down(a: int, n: int) -> Steps:
     return (("down", a),) * n
 
 
+def _level(j_a: int, J_a: int) -> int:  # noqa: N803
+    """The level of scale j_a of a block: j_a, and J_a - 1 for its low-pass filter (M-LOWPASS)."""
+    return min(j_a, J_a - 1)
+
+
+def _filter(a: int, j_a: int, J_a: int) -> Steps:  # noqa: N803
+    """The filter of scale j_a along block a: its convolution, or its low-pass filter Φ⁽ᵃ⁾."""
+    return (("conv", a),) if j_a < J_a else (("phi", a),)
+
+
 def _layer1(j: tuple[int, ...], J: Sequence[int]) -> Steps:  # noqa: N803
-    """The steps of W_j x, maths.md M-MASK-TENSORPROD, "Layer 1": along each block in order, j_a
-    downsamplings (the level of scale j_a is j_a in 1.0.0), then its convolution, but at the
-    low-pass scale j_a = J_a."""
+    """The steps of W_j x, maths.md M-MASK-TENSORPROD, "Layer 1": along each block in order, the
+    downsamplings to the level of j_a, then its filter, the low-pass filter at j_a = J_a, after
+    J_a - 1 downsamplings (M-LOWPASS, since LF6)."""
     steps: Steps = ()
     for a, j_a in enumerate(j):
-        convolved: Steps = (("conv", a),) if j_a < J[a] else ()
-        steps = steps + _down(a, j_a) + convolved
+        steps = steps + _down(a, _level(j_a, J[a])) + _filter(a, j_a, J[a])
     return steps
 
 
 def _layer2(j2: tuple[int, ...], j3: Sequence[int], J: Sequence[int]) -> Steps:  # noqa: N803
     """The steps of the arm j2 filtered at the scales ``j3`` of the first ``len(j3)`` blocks
-    ("Layer 2"): after those of j2, along each of these blocks, j3_a - j2_a downsamplings, then
-    its convolution."""
+    ("Layer 2"): after those of j2, along each of these blocks, the downsamplings from the level
+    of j2_a to that of j3_a, then its filter."""
     return _layer1(j2, J) + tuple(
-        step for a, j3_a in enumerate(j3) for step in (*_down(a, j3_a - j2[a]), ("conv", a))
+        step
+        for a, j3_a in enumerate(j3)
+        for step in (
+            *_down(a, _level(j3_a, J[a]) - _level(j2[a], J[a])),
+            *_filter(a, j3_a, J[a]),
+        )
     )
 
 
@@ -389,9 +441,23 @@ def _oracle_steps(case: Case) -> Any:
         before = mask(steps[:-1])
         if kind == "down":
             return spec.spec_mask_down_tensor_prod(before, case.blocks, a, case.pbc)[0]
+        if kind == "phi":
+            zeros = np.zeros(before.shape)
+            found = spec.spec_smooth_masked_tensor_prod(zeros, before, case.blocks, a, case.pbc)
+            assert found[1] is not None
+            return found[1]
         return spec.spec_mask_conv_tensor_prod(before, case.blocks, a, case.pbc)
 
     return mask
+
+
+def _phi_fraction(case: Case, invalid: Bool, a: int) -> Any:
+    """f = Φ_a m, the share of invalid input of each output of the low-pass filter of block a
+    (M-LOWPASS, "With a mask"), from the oracle's smoothing along the block."""
+    smooth = functools.partial(
+        cartesian.spec_smooth_cartesian, ndim=case.blocks[a], pbc=case.pbc[a]
+    )
+    return spec.spec_along_block_tensor_prod(invalid.astype(np.float64), case.blocks, a, smooth)
 
 
 @pytest.mark.parametrize("name", list(WITH_STEPS))
@@ -409,21 +475,35 @@ def test_the_masks_and_maps_equal_the_oracle(name: str) -> None:
     assert masks is not None
     oracle, mask = _oracle_masks(case), _oracle_steps(case)
     J = case.J  # noqa: N806
+    # The masks of 1.0.0's oracle (``spec_masks_tensor_prod``) where LF6 leaves them: the field
+    # at the levels of the wavelets, the maps whose filters are wavelets; the others from the
+    # oracle's steps, Φ⁽ᵃ⁾ included (M-LOWPASS).
     for d, expected in oracle["field"].items():
+        if any(d_a >= J_a for d_a, J_a in zip(d, J, strict=True)):
+            continue  # 1.0.0's level of the low-pass filter, which no map reaches since LF6
         steps = tuple(s for a, d_a in enumerate(d) for s in _down(a, d_a))
         np.testing.assert_array_equal(masks.invalid(steps), expected, f"field {d}")
     for j, expected in oracle["layer1"].items():
+        if any(j_a == J_a for j_a, J_a in zip(j, J, strict=True)):
+            expected = mask(_layer1(j, J))
         np.testing.assert_array_equal(masks.invalid(_layer1(j, J)), expected, f"layer 1 {j}")
     for (j2, j3), expected in oracle["layer2"].items():
         found = masks.invalid(_layer2(j2, j3, J))
         np.testing.assert_array_equal(found, expected, f"layer 2 {j2, j3}")
 
-    def check(found: Any, steps: Steps, a: int, what: str) -> None:
-        down, fraction = spec.spec_mask_down_tensor_prod(mask(steps), case.blocks, a, case.pbc)
+    def check(found: Any, steps: Steps, a: int, what: str, phi: bool = False) -> None:
+        if phi:
+            fraction = _phi_fraction(case, mask(steps), a)
+            down = fraction > spec.THRESHOLDS[case.blocks[a]]
+        else:
+            down, fraction = spec.spec_mask_down_tensor_prod(mask(steps), case.blocks, a, case.pbc)
         with np.errstate(divide="ignore"):
             reweight = np.where(down, 0.0, 1.0 / (1.0 - fraction))
         np.testing.assert_array_equal(found[0], ~mask(steps), what)
         _close(found[1], reweight, what, scale=1.0)
+
+    def heads_of(prefix: tuple[int, ...], pattern: tuple[bool, ...]) -> list[tuple[int, ...]]:
+        return [h for h in arm_order(prefix) if lowpass_pattern(h, J[: len(prefix)]) == pattern]
 
     loop = plan.loop
     assert loop.first_steps
@@ -431,13 +511,36 @@ def test_the_masks_and_maps_equal_the_oracle(name: str) -> None:
     for (prefix, d), maps in loop.first_steps.items():
         a = len(prefix)
         check(maps, _layer1(prefix, J) + _down(a, d), a, f"first layer {prefix}, step {d}")
-    for (prefix, tail, d), (valid, reweight) in loop.second_steps.items():
+    for prefix, maps in loop.first_phi.items():
         a = len(prefix)
-        arms = [(*h, k, *tail) for k in range(J[a]) if k <= d for h in arm_order(prefix)]
+        steps = _layer1(prefix, J) + _down(a, J[a] - 1)
+        check(maps, steps, a, f"first layer {prefix}, Φ", phi=True)
+    for (prefix, tail, pattern, d), (valid, reweight) in loop.second_steps.items():
+        a = len(prefix)
+        arms = [
+            (*h, k, *tail)
+            for k in range(J[a])
+            if _level(k, J[a]) <= d
+            for h in heads_of(prefix, pattern)
+        ]
         assert valid.shape[0] == len(arms)
         for i, j2 in enumerate(arms):
-            steps = _layer2(j2, prefix, J) + _down(a, d - j2[a])
+            steps = _layer2(j2, prefix, J) + _down(a, d - _level(j2[a], J[a]))
             check((valid[i], reweight[i]), steps, a, f"arm {j2} at {prefix, tail}, step {d}")
+    for (prefix, tail, chain), (valid, reweight) in loop.second_phi.items():
+        a, pattern, low = len(prefix), chain[:-1], chain[-1]
+        arms = [
+            (*h, k, *tail)
+            for k in ((J[a],) if low else range(J[a]))
+            for h in heads_of(prefix, pattern)
+        ]
+        assert valid.shape[0] == len(arms)
+        for i, j2 in enumerate(arms):
+            steps = _layer2(j2, prefix, J) + _down(a, J[a] - 1 - _level(j2[a], J[a]))
+            check((valid[i], reweight[i]), steps, a, f"arm {j2} at {prefix, tail}, Φ", phi=True)
+    if all(oracle["lowpass"]):
+        assert loop.first_phi
+        assert loop.second_phi
 
 
 # ---------------------------------------------------------------------- windows
@@ -446,9 +549,10 @@ def test_the_masks_and_maps_equal_the_oracle(name: str) -> None:
 @pytest.mark.parametrize("name", list(ALL))
 def test_the_windows_equal_the_oracle(name: str) -> None:
     """The window of every mean, from the engine's 0/1 maps of the product grid, equals the
-    oracle's exactly, by the table of M-MASK-TENSORPROD ("Windows") with the widths of M-CROP
-    (``tests/_crop_tensor_prod.py``): mean and var over m⁽⁰⁾; S1 and S2 over m₁(j) with the width
-    of W_j x; the centring of the scale with the low-pass filter in every block over m⁽ᴶ⁾; S3
+    oracle's exactly, by the table of M-MASK-TENSORPROD ("Windows") with the widths of M-CROP and
+    of M-LOWPASS, "Windows" (``spec_windows_lowpass_tensor_prod``): mean and var over m⁽⁰⁾; S1
+    and S2 over m₁(j) with the width of W_j x; the centring of the scale with the low-pass
+    filter in every block over the window of its S1 and S2; S3
     over m₂(j₂, j₃) or m₁(j₃) and S4 over m₂(j₁, j₃) or m₂(j₂, j₃), with the larger width per
     block, as products of the windows of the arms and of the band map. Each factor equals its own
     window too: the band map over the window of S1 at j₃, each arm over its layer-2 mask with its
@@ -459,12 +563,16 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
     operator, _ = _operator(case)
     plan = _plan(operator)
     loop = plan.loop
-    oracle = _oracle_masks(case)
-    windows = crop_windows_tensor_prod(oracle, case.blocks, case.J, case.L, case.pbc)
+    windows = _lowpass_windows(case)
 
     assert loop.moments_weights is not None
     np.testing.assert_array_equal(loop.moments_weights, windows["mean"])
     assert loop.moments_denominator == windows["mean"].sum()
+
+    n_pairs = case.channels * case.channels  # every ordered pair of S3 and S4 (cross_matrix)
+
+    def shape_of(*scales: tuple[int, ...]) -> tuple[int, ...]:
+        return tuple(n for j in scales for n in plan.orientations_at(j))
 
     first = {f.scale: f for f in loop.first_layer}
     for j, expected in windows["S1"].items():
@@ -502,11 +610,20 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
         s4 = [windows["S4"][j1, j2, j3] for j1, j2 in pairs]
         for (j1, j2), expected in zip(pairs, s4, strict=True):
             np.testing.assert_array_equal(arm[j1] * arm[j2], expected, f"S4 {j1, j2, j3}")
-        # The denominators of the chunks, in the order of the buffer: per channel pair, the
-        # windows with two pixels or more.
-        for found, kept in ((second.s3_denominators, s3), (second.s4_denominators, s4)):
-            sums = [float(w.sum()) for w in kept if w.sum() > 1]
-            np.testing.assert_array_equal(found, np.tile(sums, len(found) // max(len(sums), 1)))
+        # The denominators of the chunks, in the order of the buffer: per orientation shape, the
+        # largest first, then per channel pair, the windows with two pixels or more.
+        shapes_3 = [shape_of(j2, j3) for j2 in heads]
+        shapes_4 = [shape_of(j1, j2, j3) for j1, j2 in pairs]
+        for found, kept, shapes in (
+            (second.s3_denominators, s3, shapes_3),
+            (second.s4_denominators, s4, shapes_4),
+        ):
+            expected_order: list[float] = []
+            for shape in sorted(set(shapes), reverse=True):
+                sums = [float(w.sum()) for w, s in zip(kept, shapes, strict=True) if s == shape]
+                kept_sums = [total for total in sums if total > 1]
+                expected_order += kept_sums * n_pairs
+            np.testing.assert_array_equal(found, expected_order)
 
 
 # ---------------------------------------------------------------------- statistics
@@ -560,7 +677,7 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     case = EMPTY_CASES[name]
     operator, data, caught = _built(case)
     plan = _plan(operator)
-    windows = crop_windows_tensor_prod(_oracle_masks(case), case.blocks, case.J, case.L, case.pbc)
+    windows = _lowpass_windows(case)
     empty = {
         family: {key for key, w in windows[family].items() if not w.any()}
         for family in ("S1", "S3", "S4")
