@@ -23,7 +23,7 @@ from check_test_changes import (
     skips,
 )
 
-from .conftest import git, write
+from .conftest import Templates, feature_branch, git, write
 
 HEADER = "import unittest\n\nimport pytest\n\n"
 
@@ -269,18 +269,15 @@ def test_compare_tolerances_with_the_label_is_a_note() -> None:
 # ---------------------------------------------------------------- end to end
 
 
+def build(root: Path) -> None:
+    feature_branch(root, {"tests/test_a.py": "def test_a():\n    pass\n", TOLERANCES: TABLE})
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, templates: Templates) -> Path:
     """A repository whose ``main`` has one test and a table of tolerances, on a checked-out
-    feature branch."""
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.email", "ci@example.invalid")
-    git(tmp_path, "config", "user.name", "CI")
-    write(tmp_path, {"tests/test_a.py": "def test_a():\n    pass\n", TOLERANCES: TABLE})
-    git(tmp_path, "add", "-A")
-    git(tmp_path, "commit", "-q", "-m", "base")
-    git(tmp_path, "checkout", "-q", "-b", "feature")
-    return tmp_path
+    feature branch: a copy of one built once."""
+    return templates.copy("check_test_changes", build, tmp_path)
 
 
 def _fake_collect(

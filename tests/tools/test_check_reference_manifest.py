@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import git, run_tool, write
+import check_reference_manifest
+
+from .conftest import Templates, feature_branch, git, run_main, run_tool, write
 
 COUNTERS_FILE = "src/estel/_reference.py"
 REFERENCE = "tests/reference/"
@@ -20,7 +22,7 @@ def line(content: str, name: str) -> str:
 
 
 def check(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return run_tool("check_reference_manifest.py", "--root", str(root), *args)
+    return run_main(check_reference_manifest.main, "--root", str(root), *args)
 
 
 def test_no_manifest_and_no_reference_passes_and_says_so(tmp_path: Path) -> None:
@@ -31,8 +33,10 @@ def test_no_manifest_and_no_reference_passes_and_says_so(tmp_path: Path) -> None
 
 
 def test_references_without_a_manifest_fail(tmp_path: Path) -> None:
+    """The tool run as CI runs it, as a script, on a failing case: its exit status reaches
+    the process. The other tests call its ``main``."""
     write(tmp_path, {f"{REFERENCE}s2.npz": "v1"})
-    result = check(tmp_path)
+    result = run_tool("check_reference_manifest.py", "--root", str(tmp_path))
     assert result.returncode == 1
     assert "holds reference files (s2.npz) but no MANIFEST.sha256" in result.stderr
     assert "python tools/make_reference.py" in result.stderr
@@ -87,18 +91,15 @@ def test_a_manifest_that_does_not_match_fails(
     assert message in result.stderr
 
 
+def build(root: Path) -> None:
+    feature_branch(root, {COUNTERS_FILE: counters(1), **pyproject("1.0.0"), **references("v1")})
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, templates: Templates) -> Path:
     """A repository whose ``main`` is at version 1.0.0, with one reference file, its manifest and
-    the counters at 1."""
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.email", "ci@example.invalid")
-    git(tmp_path, "config", "user.name", "CI")
-    write(tmp_path, {COUNTERS_FILE: counters(1), **pyproject("1.0.0"), **references("v1")})
-    git(tmp_path, "add", "-A")
-    git(tmp_path, "commit", "-q", "-m", "base")
-    git(tmp_path, "checkout", "-q", "-b", "feature")
-    return tmp_path
+    the counters at 1: a copy of one built once."""
+    return templates.copy("check_reference_manifest", build, tmp_path)
 
 
 def counters(statistics: int) -> str:

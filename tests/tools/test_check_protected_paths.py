@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import git, run_tool, write
+import check_protected_paths
+
+from .conftest import Templates, feature_branch, git, run_main, run_tool, write
 
 OWNERS = "@Eralys"
 CODEOWNERS = f"""# Protected paths.
@@ -28,17 +30,15 @@ BASE_FILES = {
 }
 
 
+def build(root: Path) -> None:
+    feature_branch(root, BASE_FILES)
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """A repository whose ``main`` holds the CODEOWNERS above, on a branch ``feature``."""
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.email", "ci@example.invalid")
-    git(tmp_path, "config", "user.name", "CI")
-    write(tmp_path, BASE_FILES)
-    git(tmp_path, "add", "-A")
-    git(tmp_path, "commit", "-q", "-m", "base")
-    git(tmp_path, "checkout", "-q", "-b", "feature")
-    return tmp_path
+def repo(tmp_path: Path, templates: Templates) -> Path:
+    """A repository whose ``main`` holds the CODEOWNERS above, on a branch ``feature``: a
+    copy of one built once."""
+    return templates.copy("check_protected_paths", build, tmp_path)
 
 
 def commit(root: Path, files: dict[str, str]) -> None:
@@ -47,7 +47,7 @@ def commit(root: Path, files: dict[str, str]) -> None:
     git(root, "commit", "-q", "-m", "change")
 
 
-def check(root: Path, *args: str, author: str | None = None) -> subprocess.CompletedProcess[str]:
+def environment(author: str | None) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
@@ -55,8 +55,18 @@ def check(root: Path, *args: str, author: str | None = None) -> subprocess.Compl
     }
     if author is not None:
         env["PR_AUTHOR"] = author
-    return run_tool(
-        "check_protected_paths.py", "--root", str(root), "--base", "main", *args, env=env
+    return env
+
+
+def check(root: Path, *args: str, author: str | None = None) -> subprocess.CompletedProcess[str]:
+    return run_main(
+        check_protected_paths.main,
+        "--root",
+        str(root),
+        "--base",
+        "main",
+        *args,
+        env=environment(author),
     )
 
 
@@ -192,9 +202,14 @@ def test_the_list_is_read_from_the_base(repo: Path) -> None:
 
 
 def test_a_renamed_file_counts_under_its_old_name(repo: Path) -> None:
+    """The tool run as CI runs it, as a script, on a failing case: its exit status reaches
+    the process. The other tests call its ``main``."""
     git(repo, "mv", "docs/maths.md", "docs/other.md")
     git(repo, "commit", "-q", "-m", "move")
-    result = describe(repo, section("none"))
+    path = repo / ".git" / "description.md"
+    path.write_text(section("none"))
+    args = ("--root", str(repo), "--base", "main", "--body-file", str(path))
+    result = run_tool("check_protected_paths.py", *args, env=environment(None))
     assert result.returncode == 1
     assert "`docs/maths.md`" in result.stderr
 
