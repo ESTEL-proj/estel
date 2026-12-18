@@ -218,18 +218,19 @@ def test_arguments_are_checked_at_construction() -> None:
         operator.apply(_space_time((1, 2, 8, 8, 8)))
 
 
-def test_warnings_of_the_lowpass_filter_and_of_the_borders() -> None:
-    """A block whose sizes are not divisible by 2^J_a warns and has no low-pass filter
-    (OP-34); a crop that leaves no pixel to a mean is never reduced (M-CROP, OP-13 removed): the
-    mean is NaN, with one warning for the operator that lists it (OP-3)."""
+def test_every_block_has_its_lowpass_filter_and_empty_means_warn() -> None:
+    """A block whose sizes are not divisible by 2^J_a, 12 pixels with J = 3, has its low-pass
+    filter, without a warning (maths.md M-LOWPASS, "Tensor products": OP-34 removed); a crop
+    that leaves no pixel to a mean is never reduced (M-CROP, OP-13 removed): the mean is NaN,
+    with one warning for the operator that lists it (OP-3)."""
     data = DataTensorProd(_field((1, 1, 8, 8, 12)), [Data2D, Data1D], pbc=[True, True])
-    with pytest.warns(UserWarning, match=r"block 1 .* has no low-pass filter") as record:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
         operator = STOperatorTensorProd(data, [2, 3])
-    assert record[0].filename == __file__
     plan = operator.plan
     assert isinstance(plan, STPlanTensorProd)
-    assert plan.lowpass_blocks == (True, False)
-    assert tuple(operator.apply(data).full_grid("S1").shape[3:]) == (3, 3, 4, 2)
+    assert plan.lowpass_blocks == (True, True)
+    assert tuple(operator.apply(data).full_grid("S1").shape[3:]) == (3, 4, 4, 2)
     open_data = DataTensorProd(_field((1, 1, 8, 8, 8)), [Data2D, Data1D], pbc=[False, False])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -250,7 +251,7 @@ def test_tables_of_the_loop_grow_with_the_chunks() -> None:
     of its gather (``gather_tensor_prod``)
     hold one entry per chunk of a segment, and the pack of S4 one row per kind of chunk, never
     one per coefficient (issue #23, decisions, point 4): here 2D + 1D + 1D, 16⁴, J = (2, 2, 2),
-    269,508 coefficients. The crops are the only pixel arrays, of the shape of one block. The
+    1,519,951 floats. The crops are the only pixel arrays, of the shape of one block. The
     operator is built, not applied."""
     data = DataTensorProd(
         np.zeros((1, 1, 16, 16, 16, 16)), [Data2D, Data1D, Data1D], pbc=[True, False, True]
@@ -265,11 +266,14 @@ def test_tables_of_the_loop_grow_with_the_chunks() -> None:
         s.s3_rows.size + s.s4_rows.size + s.s3_denominators.size + s.s4_denominators.size
         for s in loop.second_layer
     )
-    pack = gather_tensor_prod(plan)
-    tables = n_chunks + pack.within.size + pack.kinds.size + pack.starts.size
-    n_floats = layout_tensor_prod(plan).n_floats  # 531,652
-    # 16,694 here: 310 chunks of S3 and S4 (rows and denominators), and the pack of S4, whose
-    # table of the floats within a chunk is one row of L³ = 4,096 orientations per kind.
+    packs = gather_tensor_prod(plan)  # one per run of S4 segments of one orientation shape
+    # The runs with equal tables of the floats within a chunk share one array: counted once.
+    within = {id(p.within): p.within.size for p in packs}
+    tables = n_chunks + sum(within.values()) + sum(p.kinds.size + p.starts.size for p in packs)
+    n_floats = layout_tensor_prod(plan).n_floats  # 1,519,951
+    # 45,774 here: the chunks of S3 and S4 (rows and denominators), and the packs of S4, whose
+    # table of the floats within a chunk is one row of the orientations of each kind, at most
+    # L³ = 4,096, shared by the runs of the scales j3 (M-LOWPASS: one per orientation shape).
     assert tables < n_floats / 20
     for second in loop.second_layer:
         for a, crops in enumerate(second.arm_crops):

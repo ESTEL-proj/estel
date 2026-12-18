@@ -20,6 +20,7 @@ windows are compared in ``tests/scattering/test_masks_oracle_tensor_prod.py``.
 
 from __future__ import annotations
 
+import collections
 import functools
 import warnings
 from typing import Any
@@ -34,7 +35,6 @@ from estel.backend import _registry
 from estel.scattering._plan import STPlanSingleDomain, STPlanTensorProd, build_plan_single_domain
 from estel.scattering._tensor_prod import lexicographic
 from estel.wavelets._operator import MeanWeights
-from tests._crop_tensor_prod import crop_widths_tensor_prod
 
 pytestmark = pytest.mark.maths("M-CROP", "M-MASK", "M-MEAN")
 Mask = NDArray[np.bool_] | None
@@ -228,23 +228,25 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
     plan = operator.plan
     assert isinstance(plan, STPlanTensorProd)
     loop = plan.loop
-    first_widths, second_widths = crop_widths_tensor_prod(
-        shape, blocks, J, L, pbc, plan.lowpass_blocks
+    # The oracle's windows with the low-pass filter of each block (M-LOWPASS, "Windows"), here
+    # without a mask: no map has an invalid sample.
+    no_mask: Any = collections.defaultdict(lambda: None)
+    windows = tensor_prod.spec_windows_lowpass_tensor_prod(
+        shape, blocks, J, L, pbc, plan.lowpass_blocks, no_mask, no_mask
     )
     sizes = [shape[sum(blocks[:a]) : sum(blocks[: a + 1])] for a in range(len(blocks))]
 
     def level_shape(j: tuple[int, ...]) -> tuple[int, ...]:
-        return tuple(n >> j[a] for a in range(len(blocks)) for n in sizes[a])
+        return tuple(n >> blocks_level(a, j[a]) for a in range(len(blocks)) for n in sizes[a])
 
-    def window(j: tuple[int, ...], widths: list[list[int]]) -> NDArray[np.float64]:
-        found = tensor_prod.spec_crop_window_tensor_prod(level_shape(j), blocks, widths)
-        return found.astype(np.float64)
+    def blocks_level(a: int, j: int) -> int:
+        return min(j, J[a] - 1)  # the low-pass filter at the level of the last wavelet scale
 
     first = {f.scale: f for f in loop.first_layer}
     empty_s1 = set()
     one_pixel: set[Any] = set()
-    for j, widths in first_widths.items():
-        expected = window(j, [widths])
+    for j, found_window in windows["S1"].items():
+        expected = found_window.astype(np.float64)
         if not expected.any():
             empty_s1.add(j)
             continue
@@ -270,33 +272,43 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
         ]
         return functools.reduce(np.multiply.outer, per_block)
 
+    def shape_of(*scales: tuple[int, ...]) -> tuple[int, ...]:
+        """The orientation shape of a chunk whose filters have these scales."""
+        return tuple(n for j in scales for n in plan.orientations_at(j))
+
+    def by_segment(found: list[tuple[tuple[int, ...], float]]) -> list[float]:
+        """The denominators in the order of the layout: one segment per orientation shape, the
+        largest first (``statistics._layout``)."""
+        shapes = sorted({shape for shape, _ in found}, reverse=True)
+        return [d for shape in shapes for s, d in found if s == shape]
+
     empty_s3, empty_s4 = set(), set()
     for second in loop.second_layer:
         j3 = second.j3
         heads = lexicographic(tuple(j + 1 for j in j3))
-        s3 = []
+        s3: list[tuple[tuple[int, ...], float]] = []
         for j2 in heads:
-            expected = window(j3, [second_widths[j2, j3], first_widths[j3]])
+            expected = windows["S3"][j2, j3].astype(np.float64)
             np.testing.assert_array_equal(product(second, j2, None), expected, str((j2, j3)))
             if expected.sum() > 1:
-                s3.append(float(expected.sum()))
+                s3.append((shape_of(j2, j3), float(expected.sum())))
             elif expected.any():
                 one_pixel.add(("S3", j2, j3))
             else:
                 empty_s3.add((j2, j3))
-        np.testing.assert_array_equal(second.s3_denominators, s3)
-        s4 = []
+        np.testing.assert_array_equal(second.s3_denominators, by_segment(s3))
+        s4: list[tuple[tuple[int, ...], float]] = []
         for j1 in heads:
             for j2 in (h for h in heads if all(np.less_equal(j1, h))):
-                expected = window(j3, [second_widths[j1, j3], second_widths[j2, j3]])
+                expected = windows["S4"][j1, j2, j3].astype(np.float64)
                 np.testing.assert_array_equal(product(second, j1, j2), expected, str((j1, j2)))
                 if expected.sum() > 1:
-                    s4.append(float(expected.sum()))
+                    s4.append((shape_of(j1, j2, j3), float(expected.sum())))
                 elif expected.any():
                     one_pixel.add(("S4", j1, j2, j3))
                 else:
                     empty_s4.add((j1, j2, j3))
-        np.testing.assert_array_equal(second.s4_denominators, s4)
+        np.testing.assert_array_equal(second.s4_denominators, by_segment(s4))
     assert set(plan.empty_s3_pairs) == empty_s3
     assert set(plan.empty_s4_triples) == empty_s4
     assert set(plan.one_pixel) == one_pixel

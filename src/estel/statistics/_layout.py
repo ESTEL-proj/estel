@@ -911,13 +911,25 @@ def pack_spec(layout: Layout, name: str, rows: NDArray[np.int64] | None = None) 
 def pack_runs(layout: Layout, name: str) -> tuple[Pack, ...]:
     """The :class:`Pack` of each run of consecutive chunks of family ``name`` of ``layout`` that
     share one orientation shape, in the order of the buffer: the floats of the runs, one after the
-    other, are those of the family. One run for a family of one shape, :func:`pack_spec`."""
+    other, are those of the family. One run for a family of one shape, :func:`pack_spec`.
+
+    Runs whose tables of the floats within a chunk are equal share one array (:attr:`Pack.within`,
+    the same object), so that the tables grow with the kinds of chunks, not with the runs: a
+    tensor product has one run per scale j3 and orientation shape (M-LOWPASS), most of them
+    with the same kinds."""
     grid = layout.grid(name)
     if grid.shapes is None:
         return (pack_spec(layout, name),)
     change = np.any(np.diff(grid.shapes[grid.kinds], axis=0) != 0, axis=1)
     bounds = [0, *(np.flatnonzero(change) + 1).tolist(), grid.n_chunks]
-    return tuple(_pack_run(layout, name, a, b) for a, b in itertools.pairwise(bounds))
+    runs = [_pack_run(layout, name, a, b) for a, b in itertools.pairwise(bounds)]
+    shared: dict[tuple[tuple[int, ...], bytes], NDArray[np.int64]] = {}
+    return tuple(
+        run._replace(
+            within=shared.setdefault((run.within.shape, run.within.tobytes()), run.within)
+        )
+        for run in runs
+    )
 
 
 def _pack_run(layout: Layout, name: str, first: int, stop: int) -> Pack:

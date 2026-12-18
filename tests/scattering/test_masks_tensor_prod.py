@@ -546,21 +546,31 @@ def test_an_empty_mean_is_left_out_as_on_single_domain_data() -> None:
         operator = STOperatorTensorProd(data, J, L, standardize=False)
     found = [str(w.message) for w in caught if "have no pixel left" in str(w.message)]
     assert len(found) == 1
-    scales = (re.escape(str(j)) for j in ((1, 0), (1, 0), (0, 0)))
-    assert re.search(listed.format(*scales), found[0])
+    # Since LF6, 8 more means are empty, with the 1D block at its low-pass scale, 1, in S3 and
+    # S4 (M-LOWPASS): its window keeps the hole of the 2D block.
+    assert found[0].startswith("11 mean(s) have no pixel left")
+    for label in (
+        "S3 (j2=(1, 0), j3=(1, 0))",
+        "S4 (j1=(0, 0), j2=(1, 0), j3=(1, 0))",
+        "S4 (j1=(1, 0), j2=(1, 0), j3=(1, 0))",
+    ):
+        assert label in found[0]
     product = operator.plan
     assert isinstance(product, STPlanTensorProd)
     assert product.empty_scales == ()
-    assert product.empty_s3_pairs == tuple(((j2, 0), (j3, 0)) for j2, j3 in plan.empty_s3_pairs)
-    assert product.empty_s4_triples == tuple(
+    assert tuple(p for p in product.empty_s3_pairs if p[1][1] == 0) == tuple(
+        ((j2, 0), (j3, 0)) for j2, j3 in plan.empty_s3_pairs
+    )
+    assert tuple(t for t in product.empty_s4_triples if t[2][1] == 0) == tuple(
         tuple((j, 0) for j in t) for t in plan.empty_s4_triples
     )
     stats = operator.apply(data, norm="none")
     assert np.isfinite(_numpy(stats.to_vector())).all()
-    # Per pair of 2D scales (the 1D block at its scale 0), whether each S3 and S4 exists: j2 ≤ j3
-    # (j1 ≤ j2 ≤ j3) and not empty; the full grid is finite there and NaN elsewhere.
-    s3 = _numpy(stats.full_grid("S3"))[0, 0, 0][:, 0, :, 0]
-    s4 = _numpy(stats.full_grid("S4"))[0, 0, 0][:, 0, :, 0, :, 0]
+    # Per pair of 2D wavelet scales (the 1D block at its scale 0), whether each S3 and S4
+    # exists: j2 ≤ j3 (j1 ≤ j2 ≤ j3) and not empty; the full grid is finite there and NaN
+    # elsewhere.
+    s3 = _numpy(stats.full_grid("S3"))[0, 0, 0][:2, 0, :2, 0]
+    s4 = _numpy(stats.full_grid("S4"))[0, 0, 0][:2, 0, :2, 0, :2, 0]
     computed_3 = set(plan.s3_pairs) - set(plan.empty_s3_pairs)
     computed_4 = set(plan.s4_triples) - set(plan.empty_s4_triples)
     exists_3 = np.array([[(j2, j3) in computed_3 for j3 in range(2)] for j2 in range(2)])

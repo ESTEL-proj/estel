@@ -98,7 +98,8 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
     """The loop of tensor products reaches a replaced hook too: once for the moments of the
     field, once per scale of the first layer, once for the centring of the scale with the
     low-pass filter in every block, where the plan does not prove its mean zero (here a block is
-    open), and once per wavelet scale of the second layer; before them, ``extra`` calls for the
+    open), once per arm of that scale, centred first, and once per scale of the second layer;
+    before them, ``extra`` calls for the
     two moments of the standardisation, or one for the data mean removed first without it, and
     one more, since the mean is removed twice (maths.md M-COV, "The data mean, first"; LF33)."""
     field = np.random.default_rng(2).standard_normal((2, 1, 8, 8, 8))
@@ -123,21 +124,29 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
     loop = plan.loop
     centred = sum(scale.centred for scale in loop.first_layer)
     assert centred == 1
-    assert len(calls) == 1 + len(loop.first_layer) + centred + len(loop.second_layer) + extra
-    # Every call but one takes the sums of a scale (or a moment) stacked as a real (Nb, n)
-    # array, as the single-domain loop does for a level. The exception is the sum of the field
-    # at the scale with the low-pass filter in every block, before its centring (M-LP, OP-42):
-    # the loop passes it unstacked, (Nb, 1, 1, Nc), one orientation per block; it is real, the
-    # loop makes the field complex only after centring it.
+    # Since LF6, the arms of the scale with the low-pass filter in every block are centred first
+    # too, one sum each (M-LOWPASS; M-COV, "Numerical stability"): 4 arms, j2 ≤ (1, 1).
+    arms = sum(len(second.centred) for second in loop.second_layer)
+    assert arms == 4
+    assert len(calls) == (
+        1 + len(loop.first_layer) + centred + arms + len(loop.second_layer) + extra
+    )
+    # Every other call takes the sums of a scale (or a moment) stacked as a real (Nb, n) array,
+    # as the single-domain loop does for a level. The exceptions are the sums of the maps
+    # centred first, X and the arms of its scale, before their centring (M-LP, OP-42;
+    # M-LOWPASS): the loop passes them unstacked, X as (Nb, 1, 1, Nc), one orientation per block,
+    # each arm as (Nb, 1, its rows); they are real, the loop makes them complex only after.
     stacked = [shape for shape, is_complex in calls if len(shape) == 2]
     assert not any(is_complex for _, is_complex in calls)
     assert all(shape[0] == 2 for shape in stacked)
-    assert [call for call in calls if len(call[0]) != 2] == [((2, 1, 1, 1), False)]
-    assert len(stacked) == len(calls) - 1
-    # That sum is in double precision in float32 too, where the backend has it (maths.md M-COV,
-    # "Numerical stability"): no later correction reaches S1.
+    unstacked_calls = [call for call in calls if len(call[0]) != 2]
+    assert unstacked_calls[0] == ((2, 1, 1, 1), False)
+    assert all(len(shape) == 3 and shape[:2] == (2, 1) for shape, _ in unstacked_calls[1:])
+    assert len(stacked) == len(calls) - 1 - arms
+    # Those sums are in double precision in float32 too, where the backend has it (maths.md
+    # M-COV, "Numerical stability"): no later correction reaches S1.
     xp = _registry.current_backend().xp
-    assert unstacked == [xp.result_type(xp.float64)]
+    assert unstacked == [xp.result_type(xp.float64)] * (1 + arms)
 
 
 def test_global_sum_sits_between_the_sum_and_the_division(
