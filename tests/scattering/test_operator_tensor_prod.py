@@ -4,10 +4,10 @@ M-DEF-TENSORPROD, M-LP, M-IDX-TENSORPROD, M-CROP, OP-3, OP-8, OP-34, OP-41, OP-8
 
 The values are compared with STL in ``tests/parity/test_tensor_prod.py`` and with the oracle in
 ``tests/spec/test_operator_tensor_prod.py``; these tests check the operator itself: a tensor
-product of one block with ``lowpass=None`` gives the statistics of its Cartesian geometry
-(OP-82), ``estel.functional.scattering`` is ``apply``, ``from_statistics`` rebuilds the operator, a
-wrong reference is refused before the loop, and the arguments are validated at construction with
-errors that say what to do.
+product of one block gives the statistics of its Cartesian geometry (OP-82),
+``estel.functional.scattering`` is ``apply``, ``from_statistics`` rebuilds the operator, a wrong
+reference is refused before the loop, and the arguments are validated at construction with errors
+that say what to do.
 """
 
 from __future__ import annotations
@@ -62,37 +62,34 @@ def _space_time(shape: tuple[int, ...] = (1, 1, 8, 8, 8), seed: int = 0) -> Data
         pytest.param(Data1D, (1, 2, 32), 2, True, id="1D-periodic"),
     ],
 )
-def test_one_block_without_lowpass_is_the_cartesian_geometry(
+def test_one_block_is_the_cartesian_geometry(
     cls: type[estel.Data],
     shape: tuple[int, ...],
     L: int,  # noqa: N803
     pbc: bool,
 ) -> None:
-    """A tensor product of one block with ``lowpass=None`` gives the statistics of its
-    Cartesian geometry at the wavelet scales, family by family (maths.md OP-82, M-IDX-TENSORPROD,
-    "One block"), open and periodic, with cross channels, ``norm="self"`` and the
-    standardisation; the low-pass scale of M-LOWPASS is in the Cartesian geometry alone until
-    LF6's pull request for tensor products. With ``lowpass="ST"``, S1 and S2 have one scale
-    more."""
+    """A tensor product of one block gives the statistics of its Cartesian geometry (maths.md
+    OP-82, M-IDX-TENSORPROD, "One block"), open and periodic, with cross channels,
+    ``norm="self"`` and the standardisation: with ``lowpass="ST"``, on every coefficient, the
+    low-pass terms of M-LOWPASS included and the terms 0 whatever the data left out alike, since
+    LF6; with ``lowpass=None``, at the wavelet scales."""
     field = _field(shape)
     plain = cls(field, pbc=pbc)
     product = DataTensorProd(field, [cls], pbc=[pbc])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
         expected = STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)
-        found = STOperatorTensorProd(product, [2], [L], lowpass=None)
         with_lowpass = STOperatorTensorProd(product, [2], [L])
-    stats, reference = found.apply(product), expected.apply(plain)
+        without = STOperatorTensorProd(product, [2], [L], lowpass=None)
+    reference = expected.apply(plain)
+    stats, plain_stats = with_lowpass.apply(product), without.apply(product)
     for family in ("mean", "var", "S1", "S2", "S3", "S4"):
-        found_grid, expected_grid = (
-            _numpy(stats.full_grid(family)),
-            _numpy(reference.full_grid(family)),
-        )
+        expected_grid = _numpy(reference.full_grid(family))
+        assert_parity(_numpy(stats.full_grid(family)), expected_grid)
+        found_grid = _numpy(plain_stats.full_grid(family))
         if family in SCALE_AXES:
             expected_grid = wavelet_terms(expected_grid, found_grid, family)
         assert_parity(found_grid, expected_grid)
-    s1 = with_lowpass.apply(product).full_grid("S1")
-    assert tuple(s1.shape)[3] == 3
 
 
 def test_functional_scattering_is_apply() -> None:

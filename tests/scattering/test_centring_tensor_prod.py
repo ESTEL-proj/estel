@@ -6,7 +6,8 @@
   1.0.0; with every such block open, the windows of the means are rectangles, at most one per
   combination of the widths of the blocks; with a mask, the distinct 0/1 windows of the level.
 - **ESTEL against the oracle** (``tensor_prod.spec_apply_tensor_prod``, centred since LF33),
-  without a mask: every block open, one periodic and one open, every block periodic. With a mask:
+  without a mask: every block open, one periodic and one open, every block periodic, on
+  1D x 1D, 2D x 1D and three blocks, with the low-pass filter of M-LOWPASS. With a mask:
   ``test_masks_oracle_tensor_prod.py``. One block: ``test_operator_tensor_prod.py``.
 - **Windows of one pixel** (M-COV, "The window"): a wavelet scale, a mixed scale, the low-pass
   scale and a pair, left out as in the oracle, beside means with no pixel.
@@ -200,6 +201,16 @@ def _assert_equal(stats: Any, expected: dict[str, Any], families: tuple[str, ...
         pytest.param(
             (1, 1, 8, 16, 16), (1, 2), (False, False), (1, 2), (2, 4), "ST", "none",
             id="1d-2d-open-l-2-4",
+        ),
+        # LF6: the low-pass filter of every block in S3 and S4, the 2D block periodic and the
+        # 1D block open; then three blocks, J = 1 in each.
+        pytest.param(
+            (1, 1, 16, 16, 8), (2, 1), (True, False), (2, 2), (4, 2), "ST", "self",
+            id="2d-1d-one-periodic",
+        ),
+        pytest.param(
+            (1, 1, 8, 8, 8, 8), (2, 1, 1), (False, True, False), (1, 1, 1), (2, 2, 2), "ST",
+            "none", id="2d-1d-1d-mixed",
         ),
     ],
 )  # fmt: skip
