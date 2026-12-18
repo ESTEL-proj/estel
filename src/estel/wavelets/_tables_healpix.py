@@ -56,9 +56,11 @@ ascending:
   the product with the complex kernel being two real products, with its real and imaginary
   parts (reference, §3.1, rule 6).
 * **Decimation** (M-DOWN-HEALPIX), :func:`decimation_healpix`: a CSR matrix of ``nnz`` entries,
-  sorted by coarse pixel then by fine pixel. ``index`` and ``weight`` of shape ``(nnz, 1, 1)``,
-  the positions in ``cell_ids`` of the fine pixels and their weights; ``segment_ids`` of shape
-  ``(nnz, )``, the position of the coarse pixel in ``cell_ids_out``. Then::
+  sorted by coarse pixel then by fine pixel. With ``decimate=False``, the same smoothing without
+  the decimation, the low-pass filter Φ (M-LOWPASS), whose output pixels are the fine ones.
+  ``index`` and ``weight`` of shape ``(nnz, 1, 1)``, the positions in ``cell_ids`` of the fine
+  pixels and their weights; ``segment_ids`` of shape ``(nnz, )``, the position of the output
+  pixel in ``cell_ids_out``. Then::
 
       z = gather_weighted(x, -1, index, weight)       # (..., nnz, 1)
       y = segment_sum(z[..., 0], -1, segment_ids, len(cell_ids_out))   # (..., Npix_coarse)
@@ -480,22 +482,29 @@ class DecimationHealpix:
         return int(self.cell_ids_out.size)
 
 
-def decimation_healpix(cell_ids: ArrayLike | None, depth: int) -> DecimationHealpix:
-    """The tables of one decimation step, from ``depth`` to ``depth - 1`` (maths.md M-DOWN-HEALPIX).
+def decimation_healpix(
+    cell_ids: ArrayLike | None, depth: int, *, decimate: bool = True
+) -> DecimationHealpix:
+    """The tables of one decimation step, from ``depth`` to ``depth - 1`` (maths.md M-DOWN-HEALPIX),
+    or, with ``decimate=False``, of the same smoothing without its decimation, the low-pass filter
+    Φ at ``depth`` (M-LOWPASS, "HEALPix").
 
     ``cell_ids``: the NESTED fine pixels, strictly increasing, or ``None`` for the full sky;
-    ``depth``: log2(nside) of the fine level, 1 to :data:`MAX_DEPTH`. The coarse pixels are the
-    parents of the fine ones, ascending. The weight of fine pixel n for coarse pixel n₀ is
-    exp(-gamma² / 2 sigma²), gamma the angular distance of their centres, over every available
-    fine pixel with gamma ≤ rho, rho = 3 fine pixel sizes, sigma = rho / 2, normalised to sum to 1
-    for each coarse pixel. On a partial sky, only the fine pixels of ``cell_ids`` enter (OP-50).
-    Layout: the module docstring.
+    ``depth``: log2(nside) of the fine level, 1 to :data:`MAX_DEPTH`, or 0 to :data:`MAX_DEPTH`
+    without the decimation. The output pixels are the parents of the fine ones, ascending, or
+    without the decimation the fine pixels themselves. The weight of fine pixel n for output pixel
+    n₀ is exp(-gamma² / 2 sigma²), gamma the angular distance of their centres, over every
+    available fine pixel with gamma ≤ rho, rho = 3 fine pixel sizes, sigma = rho / 2, normalised
+    to sum to 1 for each output pixel. On a partial sky, only the fine pixels of ``cell_ids``
+    enter (OP-50). One function for both, so that Φ is the decimation's smoothing exactly: only the
+    output pixels and their centres differ. Layout: the module docstring, ``cell_ids_out`` the
+    output pixels.
     """
-    depth = _check_depth(depth, minimum=1)
+    depth = _check_depth(depth, minimum=1 if decimate else 0)
     fine = _pixels(cell_ids, depth)
     nside = 1 << depth
-    coarse = np.unique(fine // 4)
-    lon_c, lat_c = centres_lonlat(coarse, depth - 1)
+    coarse = np.unique(fine // 4) if decimate else fine
+    lon_c, lat_c = centres_lonlat(coarse, depth - 1 if decimate else depth)
     lon_f, lat_f = centres_lonlat(fine, depth)
     pix_deg = math.degrees(math.sqrt(4.0 * math.pi / (12 * nside * nside)))
     radius = math.radians(3.0 * pix_deg)
@@ -505,7 +514,8 @@ def decimation_healpix(cell_ids: ArrayLike | None, depth: int) -> DecimationHeal
     row_sum = np.bincount(rows, weights=w, minlength=coarse.size)
     if not np.all(row_sum > 0):
         # healpix-analyse's fallbacks (uniform weights, or a zero row) cannot be reached: every
-        # coarse pixel has a fine child within rho of its centre.
+        # coarse pixel has a fine child within rho of its centre, and without the decimation every
+        # pixel reads itself.
         raise RuntimeError(
             "an internal inconsistency of ESTEL: report it as a bug, with cell_ids and depth. "
             "decimation_healpix: a coarse pixel has no fine pixel within the radius."
