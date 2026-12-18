@@ -18,21 +18,27 @@ along block 0 to the level of j₀ and filtered along block 0; the complex resul
 block 1 to the level of j₁ and filtered along block 1; and so on. The result of the blocks
 0 … a is kept, and serves every scale that starts with (j₀, …, j_a): the cache of prefixes is
 the recursion of :func:`_first_layer`, depth first, in lexicographic order. Along a block taken
-at its low-pass scale, the map is brought to the level of the low-pass filter
-(``WaveletOperatorTensorProd.lowpass``, M-LP) and nothing is filtered; at the scale with the
-low-pass filter in every block, the real field X is centred, X - ⟨X⟩ (OP-42), unless the plan
-proves its mean zero (M-COV).
+at its low-pass scale, the map, at the level of the last wavelet scale of the block, is smoothed
+by its low-pass filter Φ⁽ᵃ⁾ without the stride (``WaveletOperatorTensorProd.lowpass``,
+M-LOWPASS); at the scale with the low-pass filter in every block, the real field X is centred
+first over its window, X - ⟨X⟩ (OP-42), unless the plan proves its mean zero (M-COV).
 
 **The second layer** follows STL too (M-S-TENSORPROD, "How STL reaches the second layer"): for each
 j3, the moduli U_{j2}, j2 ≤ j3, are brought along block 0 to the level of j3₀ and filtered
 along block 0, the complex results are downsampled along block 1 and filtered along block 1,
-and so on; the result of the blocks 0 … a serves every j3 that starts with (j3₀, …, j3_a). At
-block a, the arms that are at one level in every later block are concatenated, so that one
-convolution filters them all; at the last block they form, for each band orientation l3, the
-rows of the Gram matrix A of M-GRAM, and the sums of every S4 of j3 are A A^H, those of every
-S3 the product of A with the band map, after each map is set to zero outside its window, block
-by block (``_tensor_prod``). The rows outside M-IDX-TENSORPROD (j1 not ≤ j2) are computed and not
-read.
+and so on; the result of the blocks 0 … a serves every j3 that starts with (j3₀, …, j3_a), the
+low-pass scale of each block included (M-LOWPASS): at j3_a = J_a the arms are smoothed by Φ⁽ᵃ⁾,
+and the arms whose own filter along block a is Φ⁽ᵃ⁾ join them there. At block a, the arms that
+are at one level in every later block, with the same blocks where their filter is the low-pass
+filter, are concatenated, so that one convolution filters them all; at the last block they
+form, for each band orientation l3, the rows of the Gram matrix A of M-GRAM, group by group,
+each group with the orientations of its arms (one along a block where their filter is the
+low-pass filter), and the sums of every S4 of j3 are A A^H, those of every S3 the product of A
+with the band map, after each map is set to zero outside its window, block by block
+(``_tensor_prod``). No row of zeros pads a group. The rows outside M-IDX-TENSORPROD (j1 not
+≤ j2) are computed and not read. At the scale with the low-pass filter in every block, each
+arm is centred first over its own window, since it smooths a modulus (M-COV, "Numerical
+stability").
 
 **Centred covariances** (M-COV, M-WIN; LF33). The data mean is removed first, over every block
 together. At a scale where the plan does not prove the means of the maps zero, S2, S3 and S4 are
@@ -154,7 +160,7 @@ def values_tensor_prod(
         band = {**band, scale: w}
         moduli = {**moduli, scale: u}
 
-    # The second layer, every wavelet scale j3 in lexicographic order: its sums, one global
+    # The second layer, every scale j3 of J' in lexicographic order: its sums, one global
     # sum (the hook of distributed runs), then the division.
     s34: dict[str, list[Any]] = {"S3": [], "S4": []}
     for sums, fix in _second_layer(backend, wavelets, plan, moduli, band, filters):
@@ -187,7 +193,8 @@ def _first_layer(
     """W_j x for every scale j of S1 and S2, in lexicographic order, with STL's cache of
     prefixes (M-W1-TENSORPROD): the map filtered along the blocks 0 … a - 1 is downsampled along
     block a level by level, filtered at each wavelet scale of block a, and, when the block has a
-    low-pass filter, brought to its level (M-LP). With missing values, each step takes the maps
+    low-pass filter, smoothed by it at the level of its last wavelet scale (M-LOWPASS). With
+    missing values, each step takes the maps
     of the history of its map (``STFiltersTensorProd.first_steps``; maths.md M-MASK-TENSORPROD,
     "Layer 1")."""
     blocks = plan.wavelets.blocks
@@ -279,7 +286,7 @@ def _second_layer(
     band: dict[ScaleTensorProd, Any],
     filters: STFiltersTensorProd,
 ) -> list[tuple[list[_Sum], Fix | None]]:
-    """For each wavelet scale j3, in lexicographic order, the sums of its S3 and S4 means, from
+    """For each scale j3 of J', in lexicographic order, the sums of its S3 and S4 means, from
     the Gram products of its level (M-GRAM), and the fix that corrects them once divided, where
     the plan does (:func:`_leaf`).
 

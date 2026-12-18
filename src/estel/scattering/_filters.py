@@ -276,10 +276,10 @@ class _FilterFieldsTensorProd:
     (``FirstLayerScale.weights``), of the spatial shape at its level; empty without missing
     values."""
     windows: dict[ScaleTensorProd, Any] = field(default_factory=dict)
-    """With missing values, per wavelet scale j3, the distinct windows of the maps of its level
+    """With missing values, per scale j3 of J', the distinct windows of the maps of its level
     (``SecondLayerScale.windows``), ``(D, *spatial at j3)``; empty without missing values."""
     centring: dict[ScaleTensorProd, tuple[Any, Any, Any]] = field(default_factory=dict)
-    """Per wavelet scale j3 whose S3 and S4 are corrected (``SecondLayerScale.means``; maths.md
+    """Per scale j3 of J' whose S3 and S4 are corrected (``SecondLayerScale.means``; maths.md
     M-COV), the tables of the means of its maps (:func:`centring_tables`)."""
     first_steps: dict[tuple[ScaleTensorProd, int], tuple[Any, Any]] = field(default_factory=dict)
     """With missing values, the maps of the steps of the first layer

@@ -1042,7 +1042,7 @@ class STPlanTensorProd(STPlan):
     """Whether each map is standardised before the transform (M-MOM, M-STD)."""
     loop: LoopTensorProd
     """The static description of the loop (``_tensor_prod``; task T3.2): per scale, the
-    windows and denominators of S1 and S2; per wavelet scale j3, the arms, the crops of the
+    windows and denominators of S1 and S2; per scale j3 of J', the arms, the crops of the
     blocks, and the rows and denominators of the chunks of S3 and S4. Determined by the other
     fields, so not part of the identity of the plan."""
     first_layer: tuple[tuple[int, ...], ...]

@@ -79,8 +79,9 @@ def orientations_at_tensor_prod(
 ) -> tuple[int, ...]:
     """The orientation shape of a tensor product at the multi-index ``scale``, for the blocks
     of ``J`` wavelet scales and ``L`` orientations: L_a, or 1 along a block taken at its
-    low-pass scale J_a, which has orientation 0 only (maths.md M-LP). The chunks of S1 and S2
-    and the rows of the normalisation scales sigma have this shape."""
+    low-pass scale J_a, which has orientation 0 only (maths.md M-LOWPASS). The chunks of S1 and
+    S2, each filter of the chunks of S3 and S4, and the rows of the normalisation scales sigma
+    have this shape."""
     return tuple(1 if j == n else size for j, n, size in zip(scale, J, L, strict=True))
 
 
@@ -100,8 +101,9 @@ class FamilyGrid:
     orientation axis, its chunks hold a smaller dense array, the corner of the orientations at
     index 0, and their kind says so (:attr:`shapes`). In
     tensor products (T3.6) each scale becomes one chunk axis per block, and the orientations
-    one axis per block and orientation index; a chunk of S1 or S2 whose scale takes a block at
-    its low-pass scale holds orientation 0 only along that block (M-LP), likewise.
+    one axis per block and orientation index; a chunk whose filter takes a block at its
+    low-pass scale holds orientation 0 only along that block for that filter, in S1 to S4
+    (M-LOWPASS), likewise.
     """
 
     name: str

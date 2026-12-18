@@ -522,9 +522,11 @@ def spectrum_pairs(layout: Layout) -> tuple[tuple[int, int], ...]:
 def layout_tensor_prod(plan: STPlanTensorProd) -> Layout:
     """The layout of the statistics of a tensor product without normalisation, from the plan
     alone (``_grid.grids_tensor_prod``; task T3.6): one segment per family and multi-index
-    level, S1 and S2 at the level of their scale (the low-pass scale J_a of a block is its
-    level J_a), S3 and S4 at the level of j3 (M-LP, M-S-TENSORPROD), mean and var at level 0. Every
-    table grows with the number of chunks, never with the full grid."""
+    level, S1 and S2 at the level of their scale (the low-pass scale J_a of a block is at the
+    level J_a - 1 of its last wavelet scale), S3 and S4 at the level of j3, at every scale of J'
+    (M-LOWPASS, M-S-TENSORPROD): one segment per scale j3 and orientation shape, the largest
+    first, since up to 2^B scales share a level. mean and var at level 0. Every table grows with
+    the number of chunks, never with the full grid."""
     n_blocks = plan.n_blocks
     origin = (0,) * n_blocks
     families: list[FamilyChunks] = []

@@ -9,11 +9,14 @@ what the loop of ``_loop_tensor_prod.py`` reads besides the plan of each block:
 
 * **the first layer**, one :class:`FirstLayerScale` per scale j of S1 and S2, in lexicographic
   order (the last block fastest), the order in which the loop reaches them: the orientation
-  shape of the scale (1 along a block taken at its low-pass scale, M-LP), its window as a
-  rectangle (the width of each block, M-CROP, 0 along a block at its low-pass scale, OP-81),
+  shape of the scale (1 along a block taken at its low-pass scale, M-LOWPASS), its window as a
+  rectangle (the widths of each block at both ends, M-CROP, those of M-LOWPASS, "Windows",
+  along a block at its low-pass scale),
   its denominator, whether its map is centred first (the scale with the low-pass filter in
   every block, OP-42) and whether its S2 is corrected (M-COV);
-* **the second layer**, one :class:`SecondLayerScale` per wavelet scale j3: the arms j2 ≤ j3
+* **the second layer**, one :class:`SecondLayerScale` per scale j3 of J', the low-pass scale of
+  each block included (M-LOWPASS): the arms j2 ≤ j3, grouped by the blocks where their filter
+  is the low-pass filter, each group with its own orientations,
   in the order the loop stacks them, the crop of each block for each arm and for the band map,
   and, for the Gram products of the level, which of their rows are the chunks of the segments
   of S3 and S4 at j3 in the compact layout of T3.6 (``layout_tensor_prod``), with their
@@ -22,7 +25,8 @@ what the loop of ``_loop_tensor_prod.py`` reads besides the plan of each block:
 * **the centring, scale by scale** (M-COV, "What the plan centres"; LF33): the covariances of a
   scale take no correction when the plan proves the means of its maps zero, that is without
   missing values, when one block whose last filter is a wavelet is periodic, or, at the scale
-  with the low-pass filter in every block, when every block is. Such a scale holds no window for
+  with the low-pass filter in every block, for X when every block is, and never for the arms,
+  which smooth a modulus: those are centred first (M-LOWPASS). Such a scale holds no window for
   its means (:attr:`SecondLayerScale.means` ``None``): it keeps the values and the cost of 1.0.0.
   Otherwise the windows are rectangles without missing values, at most one per combination of the
   widths of the blocks, and the 0/1 windows of the level with them;
