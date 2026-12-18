@@ -29,6 +29,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..wavelets._operator import MeanWeights, WaveletPlanSingleDomain
+from ..wavelets._operator_tensor_prod import WaveletPlanTensorProd
 
 ZERO_TERMS_SEED = 20261217
 """The seed of the random maps of :func:`zero_lowpass_pairs_cartesian`: fixed, so that the same
@@ -152,6 +153,17 @@ def zero_lowpass_pairs_static_cartesian(
     x_window, pairs = _windows(wavelets, candidates)
     if x_window is None or not pairs:
         return ()
+    return zero_lowpass_pairs_static_windows_cartesian(wavelets, x_window, pairs)
+
+
+def zero_lowpass_pairs_static_windows_cartesian(
+    wavelets: WaveletPlanSingleDomain,
+    x_window: NDArray[np.bool_],
+    pairs: Mapping[Key, NDArray[np.bool_]],
+) -> tuple[Key, ...]:
+    """:func:`zero_lowpass_pairs_static_cartesian` from the windows themselves: that of X,
+    ``x_window``, and those of the pairs, ``pairs``, by their keys. For a tensor product of one
+    block, whose keys and windows its loop holds (``_plan._zero_terms_tensor_prod``)."""
     shape = wavelets.level_shapes[wavelets.lowpass_level]
     maps = wavelets.lowpass_maps()
     unmasked = () not in maps or bool(maps[()][0].all())  # x⁽ᴶ⁻¹⁾ without invalid sample
@@ -172,6 +184,48 @@ def zero_lowpass_pairs_static_cartesian(
         if _constant(arm, window):
             found.append(key)
     return tuple(found)
+
+
+def zero_lowpass_pairs_tensor_prod(
+    wavelets: WaveletPlanTensorProd,
+    masks: Any,
+    x_window: NDArray[np.bool_],
+    pairs: Mapping[Key, NDArray[np.bool_]],
+) -> tuple[Key, ...]:
+    """:func:`zero_lowpass_pairs_cartesian` on a tensor product whose blocks all have their
+    low-pass filter (maths.md M-LOWPASS, "Terms that are 0 whatever the data", "Tensor
+    products"): the pairs of ``pairs``, keyed as the loop names them, over whose windows
+    Φ U_J = Φ|X - ⟨X⟩| is constant for every one of :data:`ZERO_TERMS_MAPS` random maps, drawn
+    from :data:`ZERO_TERMS_SEED`; Φ is the low-pass filter of every block, X that of the field
+    centred over its window ``x_window``. The maps are drawn where the first low-pass filter
+    acts, at the level J₀ - 1 of block 0 and at full resolution along the others, and the
+    steps of the loop follow, with their masks (``masks``, those of
+    ``WaveletPlanTensorProd.mask_maps``, ``None`` without missing values): the downsamplings
+    of each next block interleave with the filters, so the masks of a level J - 1 of every
+    block would not be those of the loop. With one block, these are the maps and the steps of
+    :func:`zero_lowpass_pairs_cartesian`."""
+    if not pairs:
+        return ()
+    n_blocks = len(wavelets.blocks)
+    levels = [block.lowpass_level for block in wavelets.blocks]
+    first = (("down", 0),) * levels[0]
+    to_x = (
+        ("phi", 0),
+        *(step for b in range(1, n_blocks) for step in (*(("down", b),) * levels[b], ("phi", b))),
+    )
+    to_arm = tuple(("phi", b) for b in range(n_blocks))
+    shape = wavelets.level_shape((levels[0], *(0,) * (n_blocks - 1)))
+    rng = np.random.default_rng(ZERO_TERMS_SEED)
+    # The first map, then the others for the pairs it leaves: the same maps as drawn together.
+    left = dict(pairs)
+    for n_maps in (1, ZERO_TERMS_MAPS - 1):
+        drawn = rng.standard_normal((n_maps, *shape))
+        x = _centred(wavelets.steps_static(drawn, first, to_x, masks), x_window)
+        arm = wavelets.steps_static(np.abs(x), first + to_x, to_arm, masks)
+        left = {key: window for key, window in left.items() if _constant(arm, window)}
+        if not left:
+            break
+    return tuple(left)
 
 
 @dataclass(frozen=True)

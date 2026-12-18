@@ -61,7 +61,7 @@ from __future__ import annotations
 import functools
 import itertools
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
@@ -88,6 +88,12 @@ pattern of their filters j2 (``LoopTensorProd.second_phi``)."""
 SecondStepKey = tuple[ScaleTensorProd, ScaleTensorProd, tuple[bool, ...], int]
 """A downsampling step of a chain at block a: ``(prefix, tail, pattern, d)``, with the level d
 of the step along block a (``LoopTensorProd.second_steps``)."""
+
+FindZero = Callable[[Any, NDArray[np.bool_], Mapping[Any, NDArray[np.bool_]]], Collection[Any]]
+"""How the plan decides the S3 and S4 that are 0 whatever the data (maths.md M-LOWPASS): from the
+mask maps of the loop (``WaveletPlanTensorProd.mask_maps``, ``None`` without missing values),
+the window of X and those of the pairs whose arm is Φ U_J, by their keys, the keys it leaves
+out (``_plan._zero_terms_tensor_prod``)."""
 
 
 class FirstLayerScale(NamedTuple):
@@ -297,7 +303,7 @@ def build_loop_tensor_prod(
     pairs_12: tuple[tuple[int, int], ...],
     pairs_34: tuple[tuple[int, int], ...],
     n_channels: int,
-    zero: frozenset[Any] = frozenset(),
+    find_zero: FindZero | None = None,
 ) -> LoopTensorProd:
     """The :class:`LoopTensorProd` of the wavelet operator ``wavelets``, bound to the data
     (the blocks and their low-pass flags in its plan), with the channel pairs of S1 and S2 and
@@ -317,7 +323,11 @@ def build_loop_tensor_prod(
     M-MEAN, OP-3; M-MASK-TENSORPROD, "Empty windows"): the loop does not compute it, and the
     caller, the plan, warns or raises (``_plan._check_empty_means``). A mean over a single pixel
     is left out likewise, and listed in :attr:`LoopTensorProd.one_pixel` (maths.md M-COV, "The
-    window")."""
+    window"). So are the S3 and S4 that are 0 whatever the data, those whose arm is Φ U_J,
+    listed in :attr:`LoopTensorProd.zero` (maths.md M-LOWPASS, "Terms that are 0 whatever the
+    data"): at the scale with the low-pass filter in every block, ``find_zero`` decides them
+    from the window of X and those of the pairs that remain (``_plan._zero_terms_tensor_prod``;
+    ``None``, none)."""
     plan = wavelets.plan
     blocks = plan.blocks
     n_blocks, nc = len(blocks), n_channels
@@ -327,6 +337,7 @@ def build_loop_tensor_prod(
     means: dict[Any, None] = {}  # the keys of the means, in the order of the loop
     empty: set[Any] = set()
     one_pixel: set[Any] = set()
+    zero: frozenset[Any] = frozenset()
 
     @functools.cache
     def crop(a: int, level: int, sides: tuple[int, int]) -> NDArray[np.float64]:
@@ -474,12 +485,14 @@ def build_loop_tensor_prod(
         arms = tuple(j2 for _, members in grouped for j2 in members)
         sizes = [len(members) for _, members in grouped]
         starts = list(itertools.accumulate([0, *sizes]))
-        groups = tuple(zip(starts[:-1], starts[1:], strict=True))
+        groups = tuple(itertools.pairwise(starts))
         position = {j2: i for i, j2 in enumerate(arms)}
         n_arms = len(arms)
         heads = lexicographic(tuple(j + 1 for j in j3))  # j ≤ j3, in the order of the layout
         shapes = {
-            j: tuple(1 if low else b.L for b, low in zip(blocks, lowpass_pattern(j, J), strict=True))
+            j: tuple(
+                1 if low else b.L for b, low in zip(blocks, lowpass_pattern(j, J), strict=True)
+            )
             for j in heads
         }
         every_lowpass = all(lowpass_pattern(j3, J))
@@ -582,6 +595,44 @@ def build_loop_tensor_prod(
                 for a in range(n_blocks)
             ]
 
+        # The pairs whose arm is Φ U_J and that are 0 whatever the data (M-LOWPASS), from the
+        # windows of X and of those pairs, both maps of the level: the windows of the loop.
+        if every_lowpass and find_zero is not None and ("S1", j3) not in empty:
+            if masks is None:
+
+                def box(sides: list[tuple[int, int]], level: ScaleTensorProd = level) -> Any:
+                    found = functools.reduce(
+                        np.multiply.outer, [crop(a, level[a], s) for a, s in enumerate(sides)]
+                    )
+                    return found != 0
+
+                x_window = box([band_border(a) for a in range(n_blocks)])
+                s3_window = box(
+                    [larger(arm_border(a, j3[a]), band_border(a)) for a in range(n_blocks)]
+                )
+                s4_windows = {
+                    j1: box(
+                        [
+                            larger(arm_border(a, j1[a]), arm_border(a, j3[a]))
+                            for a in range(n_blocks)
+                        ]
+                    )
+                    for j1 in heads
+                }
+            else:
+                low_arm = of_maps[position[j3]]
+                x_window = first_weights[j3] != 0
+                s3_window = (low_arm * first_weights[j3]) != 0
+                s4_windows = {j1: (of_maps[position[j1]] * low_arm) != 0 for j1 in heads}
+            candidates = {
+                key: window
+                for key, window in (
+                    (("S3", j3, j3), s3_window),
+                    *((("S4", j1, j3, j3), s4_windows[j1]) for j1 in heads),
+                )
+                if int(window.sum()) > 1
+            }
+            zero = frozenset(find_zero(masks, x_window, candidates))
         # The chunks of j3, each with the orientation shape of its filters: the layout keeps one
         # segment per shape, the largest first (``statistics._layout.build_layout``).
         s3_found: list[tuple[tuple[int, ...], int, float]] = []
@@ -597,9 +648,9 @@ def build_loop_tensor_prod(
         for c1, c2 in ordered_34:
             for j1 in heads:
                 for j2 in (j for j in heads if precedes(j1, j)):
-                    key = ("S4", j1, j2, j3)
-                    found = denominator(key, s4_count(j1, j2))
-                    if found > 1.0 and key not in zero:
+                    s4_key = ("S4", j1, j2, j3)
+                    found = denominator(s4_key, s4_count(j1, j2))
+                    if found > 1.0 and s4_key not in zero:
                         row = ((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2
                         s4_found.append(((*shapes[j1], *shapes[j2], *shapes[j3]), row, found))
 

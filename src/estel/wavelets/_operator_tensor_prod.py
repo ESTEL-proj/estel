@@ -54,7 +54,6 @@ by 2^(J_a - 1) and, along a periodic block, at least 2^J_a, or 2^(J_a+1) with a 
 from __future__ import annotations
 
 import itertools
-import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -65,7 +64,11 @@ from numpy.typing import NDArray
 from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data, DownsampleWeights
-from ..data._masks import BlockMaskRulesCartesianTensorProd, MaskMapsTensorProd
+from ..data._masks import (
+    BlockMaskRulesCartesianTensorProd,
+    MaskMapsTensorProd,
+    downsample_step_cartesian,
+)
 from ..data._static import StaticArray
 from ..data._tensor_prod import DataTensorProd
 from ._banks_cartesian import (
@@ -179,6 +182,73 @@ class WaveletPlanTensorProd(WaveletPlan):
                     f"level={level}: block {a} has the levels {plan.levels[0]} … "
                     f"{plan.levels[-1]} (J_{a} = {plan.J})."
                 )
+
+    def steps_static(
+        self,
+        maps: NDArray[np.float64],
+        history: tuple[tuple[str, int], ...],
+        steps: tuple[tuple[str, int], ...],
+        masks: MaskMapsTensorProd | None,
+    ) -> NDArray[np.float64]:
+        """``steps`` in NumPy float64, in order, on ``maps`` ``(n, *level_shape)`` of the
+        history ``history``, as the loop applies them: ``("down", a)`` a downsampling along
+        block a, ``("phi", a)`` its low-pass filter Φ⁽ᵃ⁾, the same step without the stride
+        (maths.md M-LOWPASS), each with the maps of :meth:`mask_maps` (``masks``, ``None``
+        without missing values): the invalid inputs set to 0, the output reweighted
+        (M-DOWN-MASK). For the checks of the plan when the operator is built."""
+        found = np.asarray(maps, dtype=np.float64)
+        for kind, a in steps:
+            block = self.blocks[a]
+            if kind not in ("down", "phi") or (kind == "phi" and not block.has_lowpass):
+                raise ValueError(
+                    "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                    f"steps_static: a step {(kind, a)!r} on a block "
+                    f"{'with' if block.has_lowpass else 'without'} a low-pass filter: pass "
+                    '("down", a), or ("phi", a) with lowpass="ST" (maths.md M-LOWPASS).'
+                )
+            axes = tuple(axis - 1 for axis in self.axes[a])  # (n, *spatial), not (Nb, Nc, …)
+            if masks is None:
+                valid, reweight = None, None
+            elif kind == "down":
+                valid, reweight = masks.step(history, a)
+            else:
+                valid, reweight = masks.phi_step(history, a)
+            inputs = found if valid is None else np.where(valid, found, 0.0)
+            out = downsample_step_cartesian(
+                inputs,
+                smoothing_kernel_cartesian(block.ndim),
+                block.pbc,
+                axes,
+                decimate=kind == "down",
+            )
+            found = np.asarray(out if reweight is None else out * reweight, dtype=np.float64)
+            history = (*history, (kind, a))
+        return found
+
+    def cartesian_of_block(self) -> WaveletPlanCartesian:
+        """The plan of 1D or 2D data that a tensor product of one block is: that of its block,
+        with the mask of the product (maths.md M-NOT-TENSORPROD, "One block"). For the static
+        check of the terms that are 0 whatever the data, which reads no wavelet bank, so the
+        only Cartesian wavelet of 1.0.0 is given (M-LOWPASS, "Terms that are 0 whatever the
+        data"). A product of two blocks or more raises."""
+        if len(self.blocks) != 1:
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                f"cartesian_of_block: a tensor product of {len(self.blocks)} blocks is no 1D or "
+                "2D data; only a product of one block is."
+            )
+        (block,) = self.blocks
+        return _wavelet_plan_cartesian(
+            block.geometry,
+            block.spatial_shape,
+            block.pbc,
+            self.mask,
+            block.J,
+            block.L,
+            "bump_steerable",
+            block.kernel_size,
+            lowpass="smoothing_undecimated" if block.has_lowpass else None,
+        )
 
 
 def build_wavelet_plan_tensor_prod(
@@ -422,9 +492,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         everywhere when the border leaves no pixel. The crop of a map is the outer product of
         those of its blocks; the scattering loop multiplies a map by them block by block. NumPy
         only: called when a plan is built."""
-        return self._data._crop_weights(
-            level, border, end, block=self._block(block, "block_crop")
-        )
+        return self._data._crop_weights(level, border, end, block=self._block(block, "block_crop"))
 
     # ------------------------------------------------------------------ pure functions
 

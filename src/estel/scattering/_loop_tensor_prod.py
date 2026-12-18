@@ -89,6 +89,10 @@ from ._loop import (
 )
 from ._tensor_prod import FirstLayerScale, ScaleTensorProd
 
+_Groups = dict[tuple[ScaleTensorProd, tuple[bool, ...]], Any]
+"""The chains of arms of the second layer at a block: by the scales of their arms along the
+blocks after it and the low-pass pattern of their heads, the stacked arms."""
+
 if TYPE_CHECKING:
     from ._plan import ChannelPairs, STPlanTensorProd
 
@@ -303,9 +307,9 @@ def _second_layer(
         rest = tuple(blocks[a + 1 + i].level_of(t) for i, t in enumerate(tail))
         return (*head, blocks[a].level_of(j), *rest)
 
-    Groups = dict[tuple[ScaleTensorProd, tuple[bool, ...]], Any]
-
-    def stage(a: int, prefix: ScaleTensorProd, groups: Groups) -> list[tuple[list[_Sum], Fix | None]]:
+    def stage(
+        a: int, prefix: ScaleTensorProd, groups: _Groups
+    ) -> list[tuple[list[_Sum], Fix | None]]:
         # ``groups``: for each tail (j2_a, …, j2_{B-1}) and low-pass pattern of the heads
         # (j2_0 … j2_{a-1}) ≤ prefix (``_tensor_prod.lowpass_pattern``), those arms, filtered
         # along the blocks 0 … a - 1, stacked on the axis after the a band orientations:
@@ -316,11 +320,11 @@ def _second_layer(
         block = blocks[a]
         keys = sorted({(tail[1:], pattern) for tail, pattern in groups})
         out: list[tuple[list[_Sum], Fix | None]] = []
-        chains: Groups = {}
+        chains: _Groups = {}
         # The arms of a chain, along the axis 1 + a: for each j2_a = 0, 1, … in turn, the arms
         # whose scales in the earlier blocks are ≤ prefix (M-S-TENSORPROD).
         for j in range(block.J):
-            filtered: Groups = {}
+            filtered: _Groups = {}
             for tail, pattern in keys:
                 chain = (tail, (*pattern, False))
                 level = level_of(prefix, a, j, tail)

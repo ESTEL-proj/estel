@@ -164,11 +164,13 @@ from ._filters import (
 from ._loop import ScatteringValues, SecondLayerMeans, means_over_boxes, means_over_maps
 from ._loop_single_domain import values_single_domain
 from ._loop_tensor_prod import values_tensor_prod
-from ._tensor_prod import LoopTensorProd, build_loop_tensor_prod
+from ._tensor_prod import FindZero, LoopTensorProd, build_loop_tensor_prod
 from ._zero_terms import (
     InternalInconsistencyWarning,
     zero_lowpass_pairs_cartesian,
     zero_lowpass_pairs_static_cartesian,
+    zero_lowpass_pairs_static_windows_cartesian,
+    zero_lowpass_pairs_tensor_prod,
 )
 
 ChannelPair = tuple[int, int]
@@ -874,6 +876,46 @@ def _zero_terms_single_domain(
     return tuple(seeded)
 
 
+def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) -> FindZero:
+    """How the loop of a tensor product decides its S3 and S4 that are 0 whatever the data
+    (maths.md M-LOWPASS, "Terms that are 0 whatever the data"; ``_tensor_prod.FindZero``): as
+    :func:`zero_lowpass_pairs_tensor_prod` finds them. A product of one block is 1D or 2D data,
+    where the static patterns of :func:`zero_lowpass_pairs_static_cartesian` are defined: there
+    they check it, with the warning of :func:`_zero_terms_single_domain` where they disagree,
+    placed by ``stacklevel`` as for ``warnings.warn``. On two blocks or more no pattern is
+    defined, and none of 1,500 configurations measured had such a term."""
+
+    def find(
+        masks: Any, x_window: NDArray[np.bool_], pairs: Mapping[Any, NDArray[np.bool_]]
+    ) -> tuple[Any, ...]:
+        seeded = zero_lowpass_pairs_tensor_prod(wavelets, masks, x_window, pairs)
+        if len(wavelets.blocks) != 1:
+            return seeded
+        # The keys of 1D and 2D data, ints, for the patterns: ("S3", (J,), (J,)) is ("S3", J, J).
+        cartesian = {(key[0], *(j for (j,) in key[1:])): key for key in pairs}
+        block = wavelets.cartesian_of_block()
+        found = zero_lowpass_pairs_static_windows_cartesian(
+            block, x_window, {key: pairs[mine] for key, mine in cartesian.items()}
+        )
+        static = [cartesian[key] for key in found]
+        if set(seeded) != set(static):
+            warnings.warn(
+                "an internal inconsistency of ESTEL: report it as a bug, with the shape of the "
+                "data, their mask, pbc, J and L. The low-pass terms that are 0 whatever the data "
+                f"differ between the plan's two checks (maths.md M-LOWPASS): from random maps "
+                f"{list(seeded)}, from the patterns {static}, on a tensor product of one "
+                f"{block.geometry.__name__} block of shape {block.spatial_shape}, "
+                f"pbc={block.pbc}, J={block.J}, L={block.L}, "
+                f"{'no mask' if block.mask is None else f'{int(block.mask.sum())} missing'}. "
+                "The plan keeps those from random maps.",
+                InternalInconsistencyWarning,
+                stacklevel=stacklevel + 2,
+            )
+        return seeded
+
+    return find
+
+
 def resolve_compute_ps(compute_ps: object, geometry: type[Data]) -> bool:
     """Whether an operator on data of the class ``geometry`` computes the power spectrum, from
     its ``compute_PS``: ``None`` (the default) means the spectrum on 2D data and none on other
@@ -1199,10 +1241,11 @@ def build_statistics_plan_tensor_prod(
         tuple({(c, c) for c in pairs.auto} | set(pairs.cross)),
         pairs.ordered,
         data.n_channels,
+        _zero_terms_tensor_prod(wavelets, stacklevel + 1) if lowpass == "ST" else None,
     )
-    # The means with no pixel left, or a single one: the check of single-domain data (M-MEAN,
-    # OP-3; M-COV, "The window").
-    _check_empty_means(loop.means, loop.empty, stacklevel + 1, loop.one_pixel)
+    # The means with no pixel left, or a single one, and the terms 0 whatever the data: the check
+    # of single-domain data (M-MEAN, OP-3; M-COV, "The window"; M-LOWPASS).
+    _check_empty_means(loop.means, loop.empty, stacklevel + 1, loop.one_pixel, loop.zero)
     flags = list(wavelets.lowpass_blocks)
     if all(flags):
         _check_lowpass_arm_tensor_prod(loop, wavelets.J)
@@ -1289,7 +1332,7 @@ def _second_layer_windows_single_domain(
 def _check_lowpass_arm_tensor_prod(loop: LoopTensorProd, n_scales: tuple[int, ...]) -> None:
     """Raise when X, the map with the low-pass filter in every block, keeps at most one pixel
     while an arm made from it, Φ U_J, keeps two or more: ESTEL relies on there being none
-    (measured on 5,759 random masks, on 1D × 1D and 2D × 1D products), since the loop does not
+    (measured on 5,759 random masks, on 1D x 1D and 2D x 1D products), since the loop does not
     centre X then (maths.md M-COV, "The window")."""
     low = tuple(n_scales)
     left_out = loop.empty | loop.one_pixel
