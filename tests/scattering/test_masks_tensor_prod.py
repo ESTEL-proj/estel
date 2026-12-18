@@ -33,6 +33,7 @@ from estel.backend import _registry
 from estel.backend._protocol import Backend
 from estel.scattering._plan import STPlanSingleDomain, STPlanTensorProd
 from tests._tolerances import ROUNDING
+from tests.parity._compare import wavelet_terms
 
 pytestmark = [
     pytest.mark.maths("M-MASK", "M-DOWN-MASK", "M-MEAN", "M-DATA-TENSORPROD"),
@@ -283,7 +284,8 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     """A tensor product of one block, ``lowpass=None``, with a mask gives the statistics of
     ``Data2D`` or ``Data1D`` with the same mask, to rounding, family by family (maths.md OP-82;
     M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"), on open and periodic data;
-    both leave out the same means (M-MEAN, OP-3; M-COV, "The window")."""
+    both leave out the same means (M-MEAN, OP-3; M-COV, "The window"). At the wavelet scales,
+    until LF6's pull request for tensor products (M-LOWPASS)."""
     field = np.where(mask, np.nan, _field(shape))
     plain = cls(field, mask=mask, pbc=pbc)
     product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
@@ -295,6 +297,8 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     for family in ("mean", "var", "S1", "S2", "S3", "S4"):
         want = _numpy(reference.full_grid(family))
         got = _numpy(stats.full_grid(family))
+        if family in FAMILIES:
+            want = wavelet_terms(want, got, family)
         assert np.array_equal(np.isnan(got), np.isnan(want)), family
         # [rounding.float64] of tests/tolerances.toml.
         _close(got[~np.isnan(want)], want[~np.isnan(want)], family)

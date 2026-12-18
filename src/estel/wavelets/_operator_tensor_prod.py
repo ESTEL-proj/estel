@@ -82,7 +82,7 @@ from ._operator import (
     WaveletPlanCartesian,
     _check_scales_cartesian,
     _check_wavelet_cartesian,
-    _has_lowpass_cartesian,
+    _has_lowpass_tensor_prod,
     _wavelet_plan_cartesian,
 )
 
@@ -236,7 +236,7 @@ def build_wavelet_plan_tensor_prod(
             pbc_label=f"pbc[{a}]",
         )
         n_orientations = _check_block_orientations(l_value, spec.geometry, what, a)
-        has_lowpass = _has_lowpass_cartesian(shape, n_scales, lowpass)
+        has_lowpass = _has_lowpass_tensor_prod(shape, n_scales, lowpass)
         if lowpass == "ST" and not has_lowpass:
             warnings.warn(
                 f"block {a} ({spec.geometry.__name__} of shape {shape}) has no low-pass filter: "
@@ -257,7 +257,7 @@ def build_wavelet_plan_tensor_prod(
                 n_orientations,
                 wavelet,
                 size,
-                lowpass=has_lowpass,
+                lowpass="smoothing_cascade" if has_lowpass else None,
             )
         )
     axes = tuple(spec.axes for spec in specs)

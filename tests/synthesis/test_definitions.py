@@ -128,7 +128,9 @@ def test_loss_from_statistics_and_its_division_by_the_target_nb(
     running = Data2D(x0, pbc=True)
     phi_u = STOperator(running, 2, standardize=False).apply(running, stats, norm="ref")
     target, start = _weighted(stats, mean_field), _weighted(phi_u, mean_field)
-    assert sum(v.shape[1] for v in target.values()) == 1 + 1 + 8 + 8 + 48 + 256 + 4
+    # J = 2, L = 4: the wavelet terms, then those of the low-pass scale (M-LOWPASS, "Index").
+    wavelet, lowpass = 1 + 1 + 8 + 8 + 48 + 256 + 4, 1 + 1 + 9 + 57
+    assert sum(v.shape[1] for v in target.values()) == wavelet + lowpass
     total = sum(float(np.sum(np.abs(start[f] - target[f]) ** 2)) for f in WEIGHTS)
     expected = np.asarray(total / 3 if mean_field else total)  # the target's Nb, not n_batch
     _assert_close(float(fun(x0)), expected)

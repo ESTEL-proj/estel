@@ -223,7 +223,8 @@ def test_angular_fourier_is_applied_one_axis_at_a_time(dtype: str) -> None:
         step.columns.shape[1]
         for m in maps
         for p in m.parts
-        for step in getattr(p, "steps", ())
+        for part in getattr(p, "groups", (p,))  # one per orientation shape
+        for step in getattr(part, "steps", ())
         if isinstance(step, _layout.OnOrientations)
     ]
     assert widths
@@ -261,7 +262,7 @@ def test_layout_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -> 
     coefficient. Applying the maps (the normalisation of ``norm="self"``, ``to_vector``, the
     reductions, ``select``) makes no constant that large either: their indices are built inside
     the computation, from the tables of the chunks."""
-    data = Data2D(_field((1, 1, 32, 32)), pbc=True)
+    data = Data2D(_field((1, 1, 48, 48)), pbc=True)  # 3 · 2^(J-1), the smallest for J = 5
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         operator = STOperator(data, 5, L=4, compute_PS=False)
@@ -269,11 +270,11 @@ def test_layout_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -> 
     assert isinstance(plan, STPlanSingleDomain)
     layout = _layout.layout_single_domain(plan)
     auto = _grid.auto_scales_single_domain(plan)
-    tables = _normalization._norm_tables(layout, auto.shape, auto.tobytes(), plan.L)
+    tables = _normalization._norm_tables(layout, auto.shape, auto.tobytes())
     assert all(
         layout.chunk_starts(name).shape == (layout.grid(name).n_chunks,) for name in layout.names
     )
-    n_coefficients = sum(g.n_chunks * g.n_orientations for g in layout.grids)
+    n_coefficients = sum(layout.entries(g.name).n_entries for g in layout.grids)
     assert n_coefficients == sum(int(np.count_nonzero(present(g))) for g in layout.grids)
     assert _static_elements((layout, tables)) < n_coefficients
 

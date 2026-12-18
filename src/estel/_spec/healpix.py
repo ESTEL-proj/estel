@@ -979,7 +979,7 @@ def spec_statistics_centred_healpix(
 def spec_smoothing_healpix(nside: int, cell_ids: Any = None) -> Array:
     """The matrix ``(N, N)`` of the low-pass filter Φ on the pixels ``cell_ids`` of ``nside`` (the
     full sky by default): the smoothing of M-DOWN-HEALPIX without its decimation. Implements
-    M-LOWPASS of ``docs/maths_step2.md`` ("HEALPix"), with M-DOWN-HEALPIX.
+    M-LOWPASS ("HEALPix"), with M-DOWN-HEALPIX.
 
     Row n₀ holds e^(-gamma²/2sigma²) for every pixel of ``cell_ids`` whose centre is within rho of
     that of n₀, gamma the angular distance between the centres, divided by its sum: rho = 3 pixel
@@ -1012,7 +1012,7 @@ def spec_maps_lowpass_healpix(
     K: int = KERNEL_SIZE,  # noqa: N803
 ) -> dict[str, Any]:
     """The maps of the low-pass band on the pixels of level J-1, from the centred field ``x``,
-    ``(Nb, Nc, Npix)``, and their masks. Implements M-LOWPASS of ``docs/maths_step2.md`` ("HEALPix",
+    ``(Nb, Nc, Npix)``, and their masks. Implements M-LOWPASS ("HEALPix",
     "Maps", "With a mask"), with M-DOWN-HEALPIX, M-CONV-HEALPIX and M-MASK-HEALPIX.
 
     - ``"X"``: X = Φ x⁽ᴶ⁻¹⁾, with ``"mask_X"``, from m⁽ᴶ⁻¹⁾;
@@ -1058,7 +1058,7 @@ def spec_maps_lowpass_healpix(
 
 def spec_windows_lowpass_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]:  # noqa: N803
     """The windows of the low-pass band at level J-1, True on the pixels a mean reads. Implements
-    M-LOWPASS of ``docs/maths_step2.md`` ("Windows": HEALPix data have no border), M-WIN (one window
+    M-LOWPASS ("Windows": HEALPix data have no border), M-WIN (one window
     per pair) and M-COV (on HEALPix data the plan proves nothing).
 
     ``"maps"``: the valid pixels of each map, keyed ``"X"``, j₁ < J (the arm Φ D U_{j₁}) and J
@@ -1091,7 +1091,7 @@ def spec_statistics_lowpass_healpix(
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of HEALPix data ``x``, ``(Nb, Nc, Npix)``, with the low-pass
     filter as the scale J, in full grids with J + 1 scales, centred as M-COV says. Implements
-    M-LOWPASS of ``docs/maths_step2.md`` ("Index", "HEALPix", "Statistics", "Which combinations",
+    M-LOWPASS ("Index", "HEALPix", "Statistics", "Which combinations",
     "Storage"), with M-COV, M-WIN, M-S1 to M-S4 and M-CHAN.
 
     As ``cartesian.spec_statistics_lowpass_cartesian``, with the maps of

@@ -307,13 +307,21 @@ class DataHealpix(Data):
         # (Nb, Nc, L, Npix, 2) -> (Nb, L, Nc, Npix, 2): the orientation after the batch axis.
         return backend.real_pairs_to_complex(xp.permute_dims(pairs, (0, 2, 1, 3, 4)))
 
-    def _downsample(self, x: Any, weights: DownsampleWeights, level: int) -> Any:
+    def _downsample(
+        self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
+    ) -> Any:
         """One step of maths.md M-DOWN-HEALPIX, from ``level`` to ``level + 1``, with the
         :class:`DownTablesHealpix` of the step in ``weights.kernel``; normalised as M-DOWN-MASK
         with missing values: invalid input pixels set to 0 (never read, OP-27), then the
         reweighting 1 / (1 - f) of the output (M-MASK-HEALPIX). A complex map is decimated part by
-        part."""
+        part. The low-pass filter, ``decimate=False``, comes with LF6 on HEALPix data."""
         owner = "DataHealpix._downsample"
+        if not decimate:
+            raise NotImplementedError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                f"{owner}(decimate=False): the statistics of HEALPix data have no low-pass filter "
+                "yet (maths.md M-LOWPASS; LF6)."
+            )
         self._check_array(x, level, "_downsample")
         tables, valid, reweight = weights
         if not isinstance(tables, DownTablesHealpix):
@@ -344,9 +352,9 @@ class DataHealpix(Data):
             out = step(x)
         return out if reweight is None else out * reweight
 
-    def _crop_weights(self, level: int, border: int) -> NDArray[np.float64]:
+    def _crop_weights(self, level: int, border: int, end: int | None = None) -> NDArray[np.float64]:
         """No border on HEALPix (maths.md M-MASK-HEALPIX, OP-50): 1 on every pixel of ``level``,
-        whatever ``border``."""
+        whatever ``border`` and ``end``."""
         return np.ones(self._n_pixels(level), dtype=np.float64)
 
     def _nyquist_filter(self, x: Any) -> Any:

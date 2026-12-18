@@ -244,13 +244,7 @@ def test_three_block_layout_allocates_no_full_grid(monkeypatch: pytest.MonkeyPat
     def build(plan: STPlanTensorProd) -> tuple[_layout.Layout, Any]:
         present = _grid.auto_scales_tensor_prod(plan)
         layout = _layout.layout_tensor_prod(plan)
-        tables = _normalization._norm_tables(
-            layout,
-            present.shape,
-            present.tobytes(),
-            int(np.prod(plan.L)),
-            _normalization.blocks_tensor_prod(plan),
-        )
+        tables = _normalization._norm_tables(layout, present.shape, present.tobytes())
         return layout, tables
 
     # A tiny tensor product first, so that the one-time costs of NumPy are not counted.

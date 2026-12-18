@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -91,7 +92,7 @@ REMOVED: dict[str, dict[str, Removed]] = {
     },
     "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"}},
     "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
-    "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field"})},
+    "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
     "statistics_healpix": dict.fromkeys(("full_8", "full_16_cross", "nan_16"), COV_HEALPIX),
     "synthesis_healpix": {SINGLE: frozenset({"loss", "field"})},
     # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
@@ -163,6 +164,11 @@ configuration :data:`SINGLE`) differ from STL's by their var term from the start
 (``"loss"``) and final fields (``"field"``) are removed, their iteration counts, operators and
 references staying compared.
 
+LF6 on 2D and 1D data adds the low-pass scale and changes no wavelet term: the families above stay
+compared, at the scales of STL (:func:`wavelet_terms`, :func:`lowpass_in_vector`). The losses of
+the 2D syntheses gain its terms: with the spectrum, L-BFGS no longer makes as many iterations and
+evaluations as in STL (``"counts"`` of ``synthesis_ps_2d``); without it, it still does.
+
 LF33 on tensor products: ``var`` of every configuration of ``scattering_tensor_prod`` but the
 standardised one, and the S2 of the scales the plan corrects, alone (the keys ``("S2", j)``):
 without a mask, those where no block with a wavelet is periodic, the scale with the low-pass
@@ -221,6 +227,60 @@ def _without(grid: NDArray[Any], case: str, config: str, name: str) -> NDArray[A
         if all(j < n for j, n in zip(scale, out.shape[first:], strict=False)):
             out[(slice(None),) * first + scale] = np.nan
     return out
+
+
+SCALE_AXES = {"S1": (3,), "S2": (3,), "S3": (3, 4), "S4": (3, 4, 5)}
+"""The scale axes of each full grid, ``(Nb, Nc, Nc, *scales, *orientations)``; after
+``scale_cosine``, the axes ``k``, ``a`` and ``b``."""
+
+
+SIGMA_AXES = (2,)
+"""The scale axis of the reference ``s2_ref``, ``(Nr, Nc, J, L)``: ``family="sigma"`` of
+:func:`wavelet_terms`."""
+
+
+def wavelet_terms(
+    grid: Any, expected: NDArray[Any], family: str, axes: tuple[int, ...] | None = None
+) -> NDArray[Any]:
+    """ESTEL's full grid ``grid`` of the family ``family`` of 1D or 2D statistics, raw,
+    normalised or reduced, or that of its reference ``s2_ref`` (``family="sigma"``), without the
+    low-pass scale J that STL does not compute (maths.md M-LOWPASS; LF6), to be compared with
+    STL's grid ``expected``. The terms with a filter at J are the last entry of every scale axis
+    of the family (:data:`SCALE_AXES`, :data:`SIGMA_AXES`, or ``axes`` for a grid of another
+    layout, the oracle's), after the reductions too: each scale axis is that of STL, or holds one
+    entry more, which is left out; every other axis is that of STL, so that a grown orientation
+    axis fails here. Nothing of STL's grid is left out."""
+    found = np.asarray(grid)
+    if axes is None:
+        axes = SIGMA_AXES if family == "sigma" else SCALE_AXES[family]
+    more = np.subtract(found.shape, expected.shape)
+    grown = np.flatnonzero(more)
+    if grown.size == 0 or set(more[grown]) != {1} or not set(grown.tolist()) <= set(axes):
+        raise AssertionError(
+            f"{family}: shape {found.shape} is not STL's {expected.shape} with one more entry, "
+            f"the low-pass scale, on some of its scale axes {axes} only (maths.md M-LOWPASS)."
+        )
+    return found[tuple(slice(n) for n in expected.shape)]
+
+
+def lowpass_in_vector(
+    grids: Mapping[str, Any], families: Sequence[str], flatten_complex: bool = True
+) -> NDArray[np.bool_]:
+    """Which coefficients of the flat vector of 1D or 2D statistics have a filter at the low-pass
+    scale J: those STL's vector does not hold (maths.md M-LOWPASS, M-FLAT; LF6). ``grids`` holds
+    the full grid of each of ``families``, in the order of the vector; with ``flatten_complex``,
+    the real form, S3 and S4 have two entries per coefficient. The vector without them,
+    ``to_vector(mask_st=~found)``, is compared with STL's whole."""
+    found = []
+    for family in families:
+        grid = np.asarray(grids[family])
+        at_lowpass = np.zeros(grid.shape, dtype=bool)
+        for axis in SCALE_AXES.get(family, ()):
+            last = np.arange(grid.shape[axis]) == grid.shape[axis] - 1
+            at_lowpass |= last.reshape(-1, *(1,) * (grid.ndim - 1 - axis))
+        kept = at_lowpass[~np.isnan(grid)]
+        found.append(np.repeat(kept, 2) if flatten_complex and family in ("S3", "S4") else kept)
+    return np.concatenate(found)
 
 
 def kept(case: str, config: str) -> bool:

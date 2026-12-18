@@ -24,7 +24,7 @@ order of its fields, and whose static part is the key of the plan it was built f
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
@@ -73,19 +73,20 @@ class _FilterFieldsSingleDomain:
     ``None`` when every window is the whole grid (maths_step2.md M-GRAM). S3 and S4 need no
     other weights: each mean is a Gram product of windowed maps, divided by the denominator
     of the plan."""
-    s3_denominators: Mapping[int, Any]
-    """Per scale j3 of ``plan.second_layer``, the denominators of the chunks of its S3
-    segment, in the order of the buffer, in the operator's dtype (their rows, static, are read
+    s3_denominators: Mapping[int, tuple[Any, ...]]
+    """Per scale j3 of ``plan.second_layer``, the denominators of the chunks of each of its S3
+    segments, in the order of the buffer, in the operator's dtype (their rows, static, are read
     from ``statistics._layout.gather_single_domain``; reference, §10.5.3, §10.5.9; task T3.7)."""
-    s4_corners: Mapping[int, Any]
-    """Per j3, the corners of the chunks of its S4 segment in its Gram product, and
+    s4_corners: Mapping[int, tuple[Any, ...]]
+    """Per j3, the corners of the chunks of each of its S4 segments in its Gram product, and
     :attr:`s4_offsets` the offsets of their orientations (int32; ``scattering._loop.gram_corners``,
     from the rows of ``statistics._layout.gather_single_domain``)."""
-    s4_offsets: Mapping[int, Any]
-    s4_denominators: Mapping[int, Any]
+    s4_offsets: Mapping[int, tuple[Any, ...]]
+    s4_denominators: Mapping[int, tuple[Any, ...]]
     """Per j3, their denominators."""
-    s4_pack: ChunkTables
-    """The tables of the packing of S4 into its floats (``statistics._layout.pack``)."""
+    s4_pack: tuple[ChunkTables, ...]
+    """The tables of the packing of S4 into its floats, one set per run of chunks of one
+    orientation shape (``statistics._layout.pack_runs``)."""
     spectrum: SpectrumEstimatorFilters2D | None = None
     """The static arrays of the 2D power spectrum (maths.md §1.9; task T4.1), or ``None``
     without it."""
@@ -153,16 +154,17 @@ def window_single_domain(weights: MeanWeights, array: Any) -> Any:
 
 def centring_tables(
     means: SecondLayerMeans,
-    rows_per_arm: int,
+    rows_per_arm: int | Sequence[int],
     real: Callable[[NDArray[Any]], Any],
     index: Callable[[NDArray[Any]], Any],
 ) -> tuple[Any, Any, Any]:
     """The tables of the means of one scale j3 that ``_loop.second_layer_sums`` reads, cast by
     ``real`` and ``index``; the rows of the Gram product are ``(arm, l2, c)`` flattened, with
-    ``rows_per_arm`` rows per arm, each with the window of its arm. The window of each row, ``(P,)``
+    ``rows_per_arm`` rows per arm (one number for all, or one per arm), each with the window of its
+    arm. The window of each row, ``(P,)``
     int32; the number of pixels each row shares with each window of the level, ``(P, D)``, 1
     where it is 0 (no pair the loop reads); and the same for the band map, ``(D,)``, or ``None``
-    without S3. Shared by the two geometries."""
+    when S3 takes no correction. Shared by the two geometries."""
     counts = np.where(means.counts > 0, means.counts, 1.0)
     own = np.repeat(np.asarray(means.arm_windows, dtype=np.int64), rows_per_arm)
     of_band = None if means.band_window is None else real(counts[means.band_window])
@@ -191,8 +193,8 @@ def build_filters_single_domain(
 
     gather = gather_single_domain(plan)
     corners = {
-        j3: gram_corners(rows, (plan.L,), len(plan.second_layer[j3].arms), plan.n_channels)
-        for j3, rows in gather.s4_rows.items()
+        j3: tuple(gram_corners(s.rows, plan.arms_at(j3), plan.n_channels) for s in segments)
+        for j3, segments in gather.s4.items()
     }
 
     return STFiltersSingleDomain(
@@ -204,11 +206,11 @@ def build_filters_single_domain(
             j3: real(np.stack(maps.windows)) if maps.windows else None
             for j3, maps in plan.second_layer.items()
         },
-        s3_denominators={j3: real(d) for j3, d in gather.s3_denominators.items()},
-        s4_corners={j3: index(corners[j3][0]) for j3 in corners},
-        s4_offsets={j3: index(corners[j3][1]) for j3 in corners},
-        s4_denominators={j3: real(d) for j3, d in gather.s4_denominators.items()},
-        s4_pack=(index(gather.s4.within), index(gather.s4.kinds), index(gather.s4.starts)),
+        s3_denominators={j3: tuple(real(s.denominators) for s in g) for j3, g in gather.s3.items()},
+        s4_corners={j3: tuple(index(c) for c, _ in found) for j3, found in corners.items()},
+        s4_offsets={j3: tuple(index(o) for _, o in found) for j3, found in corners.items()},
+        s4_denominators={j3: tuple(real(s.denominators) for s in g) for j3, g in gather.s4.items()},
+        s4_pack=tuple((index(p.within), index(p.kinds), index(p.starts)) for p in gather.s4_packs),
         spectrum=None
         if plan.spectrum is None
         else build_spectrum_filters_2d(
@@ -221,7 +223,9 @@ def build_filters_single_domain(
             device,
         ),
         centring={
-            j3: centring_tables(means, plan.L * plan.n_channels, real, index)
+            j3: centring_tables(
+                means, [n_l * plan.n_channels for (n_l,) in plan.arms_at(j3)], real, index
+            )
             for j3, means in plan.centring.second_layer.items()
         },
         _plan_key=plan._key,
@@ -325,7 +329,8 @@ def build_filters_tensor_prod(
     mask = plan.mask
     second = loop.second_layer
     corners = {
-        s.j3: gram_corners(s.s4_rows, tuple(plan.L), len(s.arms), plan.n_channels) for s in second
+        s.j3: gram_corners(s.s4_rows, (tuple(plan.L),) * len(s.arms), plan.n_channels)
+        for s in second
     }
     pack = gather_tensor_prod(plan)
     return STFiltersTensorProd(

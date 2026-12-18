@@ -39,7 +39,15 @@ from numpy.typing import NDArray
 
 from estel._spec import cartesian, common
 from estel._spec import spectra as spec
-from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    load_fixture,
+    lowpass_in_vector,
+    read_manifest,
+    wavelet_terms,
+)
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-CHAN", "M-NORM", "M-FLAT")
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4", "PS")
@@ -183,21 +191,30 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
         _, var = common.spec_moments(data, 2, invalid)
         for family in (f for f in FAMILIES if compares("statistics_ps_2d", name, f)):
             scale = float(np.sqrt(np.nanmax(var))) if family == "mean" else None
-            assert_parity(out[family], arrays[f"{name}_{prefix}_{family}"], scale=scale)
+            actual, expected = out[family], arrays[f"{name}_{prefix}_{family}"]
+            if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
+                actual = wavelet_terms(actual, expected, family)
+            assert_parity(actual, expected, scale=scale)
     # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
     if compares("statistics_ps_2d", name, "var"):
         assert_parity(reference["var"], arrays[f"{name}_var_ref"])
     if compares("statistics_ps_2d", name, "S2"):
-        assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
+        s2_ref = arrays[f"{name}_s2_ref"]
+        assert_parity(wavelet_terms(reference["sigma"], s2_ref, "sigma"), s2_ref)
     assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     if not compares("statistics_ps_2d", name, "vector"):
         return
+    # The vectors without the terms of the low-pass scale, which STL does not compute (LF6).
+    averaged = {f: store[f].mean(axis=0, keepdims=True) for f in FAMILIES}
+    kept = ~lowpass_in_vector(store, FAMILIES, flatten_complex=False)
+    real = ~lowpass_in_vector(store, FAMILIES)
+    of_mean = ~lowpass_in_vector(averaged, FAMILIES, flatten_complex=False)
     vectors = {
-        "vector": common.spec_flatten(store),
-        "vector_real": common.spec_flatten(store, flatten_complex=True),
-        "vector_batch_mean": common.spec_flatten(store, mean_along_batch=True),
-        "load_vector": common.spec_flatten(load),
+        "vector": common.spec_flatten(store, mask_st=kept),
+        "vector_real": common.spec_flatten(store, flatten_complex=True, mask_st=real),
+        "vector_batch_mean": common.spec_flatten(store, mean_along_batch=True, mask_st=of_mean),
+        "load_vector": common.spec_flatten(load, mask_st=kept),
     }
     for key, vector in vectors.items():
         assert_parity(vector, arrays[f"{name}_{key}"])

@@ -35,6 +35,7 @@ from estel._spec import cartesian as spec
 from estel.backend import _registry
 from estel.backend._protocol import Backend, DType
 from estel.scattering._plan import STPlanSingleDomain, channel_pairs
+from estel.scattering._zero_terms import InternalInconsistencyWarning
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN", "M-MEAN")
@@ -95,29 +96,37 @@ def test_full_grids_have_stls_shapes_dtypes_and_nan(
     complex_dtype = {"float32": np.complex64, "float64": np.complex128}[dtype]
     assert values["mean"].shape == values["var"].shape == (nb, nc)
     assert values["mean"].dtype == values["var"].dtype == np.dtype(dtype)
+    n_scales = J + 1  # STL's, and the low-pass scale J, at the orientation 0 alone (M-LOWPASS)
     shapes = {
-        "S1": (nb, nc, nc, J, L),
-        "S2": (nb, nc, nc, J, L),
-        "S3": (nb, nc, nc, J, J, L, L),
-        "S4": (nb, nc, nc, J, J, J, L, L, L),
+        "S1": (nb, nc, nc, *(n_scales,) * 1, L),
+        "S2": (nb, nc, nc, *(n_scales,) * 1, L),
+        "S3": (nb, nc, nc, *(n_scales,) * 2, L, L),
+        "S4": (nb, nc, nc, *(n_scales,) * 3, L, L, L),
     }
+
+    def check(grid: NDArray[Any], scales: tuple[int, ...], computed: bool) -> None:
+        """Finite at the orientations of ``scales`` where computed, NaN elsewhere."""
+        valid = np.zeros(grid.shape, dtype=bool)
+        if computed:
+            valid[(..., *(slice(None) if j < J else 0 for j in scales))] = True
+        np.testing.assert_array_equal(np.isfinite(grid), valid, str(scales))
+        assert np.isnan(grid[~valid]).all()
+
     for family, shape in shapes.items():
         assert values[family].shape == shape, family
         assert values[family].dtype == complex_dtype, family
     # M-CHAN: (c2, c1) of S1 and S2 is NaN, both orders of S3 and S4 are computed.
     for family in ("S1", "S2"):
         assert np.isnan(values[family][:, 1, 0]).all()
-        assert np.isfinite(values[family][:, [0, 0, 1], [0, 1, 1]]).all()
+        for j in range(n_scales):
+            check(values[family][:, [0, 0, 1], [0, 1, 1], j], (j,), True)
         # The auto terms are real, stored complex.
-        np.testing.assert_array_equal(values[family][:, [0, 1], [0, 1]].imag, 0.0)
-    for j2 in range(J):
-        for j3 in range(J):
-            s3 = values["S3"][:, :, :, j2, j3]
-            assert np.isfinite(s3).all() if j2 <= j3 else np.isnan(s3).all()
-    for index in np.ndindex(J, J, J):
-        j1, j2, j3 = index
-        s4 = values["S4"][:, :, :, j1, j2, j3]
-        assert np.isfinite(s4).all() if j1 <= j2 <= j3 else np.isnan(s4).all()
+        auto = values[family][:, [0, 1], [0, 1]]
+        np.testing.assert_array_equal(auto[np.isfinite(auto)].imag, 0.0)
+    for j2, j3 in np.ndindex(n_scales, n_scales):
+        check(values["S3"][:, :, :, j2, j3], (j2, j3), j2 <= j3)
+    for j1, j2, j3 in np.ndindex(n_scales, n_scales, n_scales):
+        check(values["S4"][:, :, :, j1, j2, j3], (j1, j2, j3), j1 <= j2 <= j3)
 
 
 def _open_masked_2d() -> Data2D:
@@ -144,6 +153,7 @@ def test_warnings_of_the_plan_point_at_the_line_that_builds_the_operator(
     inside ESTEL."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        warnings.simplefilter("error", InternalInconsistencyWarning)  # still an error here
         STOperator(data(), J, compute_PS=False)
     assert any(message in str(w.message) for w in caught), message
     assert all(w.filename == __file__ for w in caught), [(w.filename, w.lineno) for w in caught]
@@ -162,12 +172,15 @@ def test_empty_means_are_nan_and_the_rest_finite() -> None:
     assert plan.empty_s3_pairs
     assert plan.empty_s4_triples
     values = _numpy(operator.apply(data, norm="none"))
-    for j2, j3 in plan.s3_pairs:
-        s3 = values["S3"][0, 0, 0, j2, j3]
-        assert np.isnan(s3).all() if (j2, j3) in plan.empty_s3_pairs else np.isfinite(s3).all()
-    for t in plan.s4_triples:
-        s4 = values["S4"][(0, 0, 0, *t)]
-        assert np.isnan(s4).all() if t in plan.empty_s4_triples else np.isfinite(s4).all()
+    for family, sets, empty in (
+        ("S3", plan.s3_pairs, plan.empty_s3_pairs),
+        ("S4", plan.s4_triples, plan.empty_s4_triples),
+    ):
+        for scales in sets:
+            # At the low-pass scale J = 4, the orientation 0 alone (M-LOWPASS).
+            orientations = tuple(slice(None) if j < 4 else 0 for j in scales)
+            found = values[family][(0, 0, 0, *scales, *orientations)]
+            assert (np.isnan if scales in empty else np.isfinite)(found).all(), scales
 
 
 def test_custom_cross_matrix(dtype: str) -> None:
@@ -380,13 +393,15 @@ _SHORT = r"with pbc(\[\d\])?=True needs every axis of .* to hold at least {} sam
 @pytest.mark.parametrize(
     ("geometry", "sizes", "J", "lowpass", "pbc", "refused"),
     [
-        ("1D", (4,), 2, None, True, None),
-        ("1D", (4,), 3, None, True, _SHORT.format(8) + r".*Use J ≤ 2, or larger data"),
+        ("1D", (6,), 2, None, True, None),
+        ("1D", (4,), 2, None, True, _SHORT.format(6) + r".*Use J ≤ 1, or larger data"),
+        ("1D", (4,), 3, None, True, _SHORT.format(12) + r".*Use J ≤ 1, or larger data"),
         ("1D", (4,), 3, None, False, r"no S1 and S2 coefficient can be computed.*OP-3"),
-        ("1D", (8,), 4, None, True, _SHORT.format(16) + r".*Use J ≤ 3, or larger data"),
+        ("1D", (8,), 4, None, True, _SHORT.format(24) + r".*Use J ≤ 2, or larger data"),
         ("1D", (8,), 4, None, False, None),
-        ("2D", (8, 8), 3, None, True, None),
-        ("2D", (8, 8), 4, None, True, _SHORT.format(16) + r".*Use J ≤ 3, or larger data"),
+        ("2D", (12, 12), 3, None, True, None),
+        ("2D", (8, 8), 3, None, True, _SHORT.format(12) + r".*Use J ≤ 2, or larger data"),
+        ("2D", (12, 8), 3, None, True, _SHORT.format(12) + r".*Use J ≤ 2, or larger data"),
         ("1D+2D", (4, 32, 32), [2, 3], None, True, None),
         ("1D+2D", (4, 32, 32), [2, 3], "ST", True, r"J\[0\]=2 .*J\[0\] ≤ 1, lowpass=None,"),
         ("1D+2D", (4, 32, 32), [3, 3], None, True, r"J\[0\]=3 .*Use J\[0\] ≤ 2, or larger"),
@@ -405,9 +420,10 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
     pbc: bool,
     refused: str | None,
 ) -> None:
-    """A periodic axis needs 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
-    M-DATA-2D, "Size"; issue #373): a shorter one is refused when the operator is built, with
-    the largest J that fits and, when dropping the low-pass filter lets a larger J fit,
+    """A periodic axis of 1D and 2D data needs more than 2^J samples, so 3 · 2^(J-1), for the
+    low-pass filter (LF6); one of a block of a tensor product 2^J, 2^(J+1) with a low-pass filter
+    (maths.md M-DATA-2D, "Size"; issue #373): a shorter one is refused when the operator is
+    built, with the largest J that fits and, when dropping the low-pass filter lets a larger J fit,
     ``lowpass=None``; the configurations that fit, and an open axis shorter than 2^J (8 samples
     at J = 4, its coarsest means empty, OP-3), are built and applied. An open axis of 4 samples
     at J = 3 is refused for another reason: the crop of M-CROP, 2 samples at each end for S1 and

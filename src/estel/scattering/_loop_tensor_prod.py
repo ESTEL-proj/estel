@@ -74,9 +74,12 @@ from ._filters import STFiltersTensorProd
 from ._loop import (
     Fix,
     GramRows,
+    S3Chunks,
+    S4Chunks,
     ScatteringValues,
     _divide_level,
     _Sum,
+    centred_first,
     compact_buffer,
     field_moments,
     first_layer_centring,
@@ -135,13 +138,8 @@ def values_tensor_prod(
             # A mean of the loop: its sum goes through the hook of distributed runs too. It runs
             # over every pixel of X without a mask, over its valid pixels with one, the window
             # of its S1 and S2, Ω_J without m⁽ᴶ⁾ (M-MEAN; maths.md M-MASK-TENSORPROD,
-            # "Low-pass filter"). In double precision where the backend has it (M-COV, "Numerical
-            # stability"); S2 is then corrected for the residual mean.
-            summed = w if weights is None else w * weights
-            wide = xp.astype(summed, xp.result_type(xp.float64))
-            mean = _loop._global_sum(xp.sum(wide, axis=axes)) / info.denominator
-            mean = xp.astype(mean, w.dtype)
-            w = w - xp.reshape(mean, (*tuple(mean.shape), *(1,) * len(axes)))
+            # "Low-pass filter"); S2 is then corrected for the residual mean.
+            w = centred_first(backend, w, weights, info.denominator, axes)
         if not wavelet and not xp.isdtype(w.dtype, "complex floating"):
             # X, real with the low-pass filter in every block: complex like the other maps.
             w = xp.astype(w, xp.result_type(w, xp.complex64))
@@ -167,9 +165,8 @@ def values_tensor_prod(
     buffer = compact_buffer(
         backend,
         {"moments": moments, **s12, **s34},
-        math.prod(plan.L),
-        gather_tensor_prod(plan),
-        filters.s4_pack,
+        (gather_tensor_prod(plan),),
+        (filters.s4_pack,),
     )
     return ScatteringValues(buffer=buffer, mean_pre_std=mean_pre_std, std_pre_std=std_pre_std)
 
@@ -390,19 +387,17 @@ def _leaf(
             w = w * xp.reshape(band_crop, (*(1,) * before, *tuple(band_crop.shape), *(1,) * after))
         first += n_axes
     rows = GramRows(
-        s3_rows=info.s3_rows,
-        s3_taken=filters.s3_rows[j3],
-        s3_denominators=filters.s3_denominators[j3],
-        s4_corners=filters.s4_corners[j3],
-        s4_offsets=filters.s4_offsets[j3],
-        s4_denominators=filters.s4_denominators[j3],
+        arms=(tuple(plan.L),) * n_arms,
+        band=tuple(plan.L),
+        n_channels=plan.n_channels,
+        s3=(S3Chunks(info.s3_rows, filters.s3_rows[j3], filters.s3_denominators[j3]),),
+        s4=(S4Chunks(filters.s4_corners[j3], filters.s4_offsets[j3], filters.s4_denominators[j3]),),
     )
     return second_layer_sums(
         backend,
-        v,
+        xp.reshape(v, (n_batch, int(v.shape[1]), n_arms * int(v.shape[3]), *spatial)),
         w,
         rows,
-        plan.L,
         with_s3,
         with_s4,
         info.means,

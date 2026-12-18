@@ -42,25 +42,41 @@ and the masked estimate keeps its rule.
 
 **Sizes and draws** (J = 5, L = 4, raw statistics, ``norm="none"``; sized on the issue before the
 test was written): N = 64 with 512 draws, where OP-61's gap was; N = 128 and N = 256 with 64
-draws each. The test compares 15 470 real numbers: 2 826 at N = 64, 5 130 at N = 128 and
-7 514 at N = 256.
+draws each. The test compares 16 358 real numbers: 2 826 at N = 64, 5 538 at N = 128 and
+7 994 at N = 256, the last two with those of the low-pass scale (408 and 480).
+
+**The low-pass scale** (LF6; LF60, "Done when") is compared where J is at most the default J of
+the size, so where the level J - 1 has at least 8 samples per axis (the maintainer's decision of 17
+December 2026): at N = 128 and N = 256, not at N = 64, where J = 5 is one more than the default.
+The rule of the quarter and the threshold are those of the wavelet terms. At the two sizes every
+term is within it: largest |z| 5.00 non-periodic and 5.12 masked.
+
+At N = 64 the 4 x 4 level leaves 2 x 2 pixels, the quarter exactly, to most of its covariances.
+Measured there, 150 of its 180 terms were beyond the threshold: non-periodic, S1 was 7 % below the
+periodic estimate, S2 14 %, S3 and S4 42 to 57 %; masked, S3 and S4 19 to 32 %. The reason is the
+bias of a covariance over a few correlated pixels (M-COV, "Bias"), and of S1, whose map is centred
+over the same window; LF60 leaves it open ("To decide", "The coarsest arms at the default J").
+
+The two other sizes do not show that this bias is gone there. LF60 measured the S4 of the
+coarsest arm, j1 = j2 = J - 1, about 30 % low at N = 128 with J = 5, with 2 048 draws: 64 draws do
+not see it at this threshold.
 
 **The threshold** comes from Student's law. With K draws, z follows Student's law with K - 1
-degrees of freedom, not the Gaussian one. The test holds the 15 470 real numbers to the
+degrees of freedom, not the Gaussian one. The test holds the 16 358 real numbers to the
 threshold, and the smallest number of draws is 64, so 63 degrees of freedom. For a family-wise
 risk of 1e-3 (Bonferroni), each comparison may be beyond the threshold with probability
-1e-3 / 15 470 = 6.5e-8, both tails together, which Student's law with 63 degrees of freedom
-gives at |z| = 6.13; the threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12
+1e-3 / 16 358 = 6.1e-8, both tails together, which Student's law with 63 degrees of freedom
+gives at |z| = 6.14; the threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12
 then), and stays: at 6.1 the probability is 7.17e-8 for one comparison with 64 draws and
 2.10e-9 with the 512 draws of N = 64 (1.1e-9 for a Gaussian value), so the risk of the whole
-test is 12 644 x 7.17e-8 + 2 826 x 2.10e-9 = 9.12e-4, within 1e-3.
+test is 13 532 x 7.17e-8 + 2 826 x 2.10e-9 = 9.76e-4, within 1e-3.
 
 **The number of draws** at N = 128 and N = 256 is 64, the smallest of 16, 32 and 64 that keeps
 that risk: at 6.1 one comparison is beyond the threshold with probability 2.0e-5 with 16 draws
 and 9.2e-7 with 32, so 0.28 and 0.013 false alarms expected on the 13 828 comparisons of these
-two sizes, against 9.9e-4 with 64. Measured on seeds 0 to 5 at these two sizes, with the crop of
-1.0.0, the largest |z| was 7.01 with 16 draws (three runs of 12 beyond 6.1), 4.96 with 32 and
-5.06 with 64. The seed, 0, was fixed before its result was seen; with the crop of M-CROP,
+two sizes in 1.0.0, against 9.9e-4 with 64. Measured on seeds 0 to 5 at these two sizes, with the
+crop of 1.0.0, the largest |z| was 7.01 with 16 draws (three runs of 12 beyond 6.1), 4.96 with
+32 and 5.06 with 64. The seed, 0, was fixed before its result was seen; with the crop of M-CROP,
 seeds 1 to 5 pass as well, with largest |z| 3.95, 4.33, 4.35, 4.05 and 3.71 over the three
 sizes.
 
@@ -77,8 +93,8 @@ coarsest means that keep pixels, on the 8 x 8 level of scale 3, the test asserts
 4 x 4 pixels, is compared, and that the covariances S3 and S4 over 2 x 2 pixels are left out
 since LF33 (above).
 
-**Measured** (seed 0, since LF33; for each family the largest |z| and the mean of z², about 1 if
-the standard errors are right, with the number of compared real numbers):
+**Measured** (seed 0, since LF33, at the wavelet scales; for each family the largest |z| and the
+mean of z², about 1 if the standard errors are right, with the number of compared real numbers):
 
 =======  ====  ==================  ==================
 size     fam.  non-periodic        masked
@@ -174,6 +190,9 @@ MIN_KEPT_OF = {
 rule of the compared coefficients*): a mean must keep more than none of its pixels, and at least
 this fraction of them. The non-periodic covariances S2, S3 and S4 take the quarter since LF33,
 for their small-sample bias (maths.md M-COV, "Bias"); S1, never corrected, a pixel."""
+MIN_LOWPASS_SIDE = 8
+"""The low-pass terms are compared where the level J - 1 has at least this many samples per axis,
+that is where J is at most the default, ⌊log₂ N⌋ - 2 (M-DEF)."""
 Z_MAX = 6.1
 """The largest |z| allowed, from Student's law (module docstring, *The threshold*): never raise
 it."""
@@ -191,7 +210,7 @@ its means are empty (OP-3)."""
 
 pytestmark = [
     pytest.mark.slow,
-    pytest.mark.maths("M-CROP", "M-MASK", "M-DOWN-MASK", "M-MEAN"),
+    pytest.mark.maths("M-CROP", "M-MASK", "M-DOWN-MASK", "M-MEAN", "M-LOWPASS"),
 ]
 
 
@@ -250,7 +269,9 @@ def _estimate(fields: NDArray[np.float64], mask: NDArray[np.bool_] | None, pbc: 
         values[family] = grid[:, 0] if family in ("mean", "var") else grid[:, 0, 0]
     plan = operator.plan
     assert isinstance(plan, STPlanSingleDomain)
-    first, s3, s4 = np.zeros(J), np.zeros((J, J)), np.zeros((J, J, J))
+    # The wavelet scales and the low-pass scale J (M-LOWPASS), in the order of the full grids.
+    n_scales = len(plan.scales)
+    first, s3, s4 = (np.zeros((n_scales,) * n_axes) for n_axes in (1, 2, 3))
     for j, weights in plan.first_layer.items():
         first[j] = weights.denominator / (n >> weights.level) ** 2
     for pair, weights in plan.s3.items():
@@ -328,15 +349,31 @@ def _comparisons(n: int, draws: int) -> dict[str, dict[str, Scores]]:
     }
 
 
+def _bands(n: int) -> tuple[str, ...]:
+    """The bands compared at side ``n``: the wavelet scales, and the low-pass scale where J is at
+    most the default J of that side (module docstring, *The low-pass scale*)."""
+    return ("wavelet", "low-pass") if n >> (J - 1) >= MIN_LOWPASS_SIDE else ("wavelet",)
+
+
+def _of_band(family: str, shape: tuple[int, ...], band: str) -> NDArray[np.bool_]:
+    """Which real numbers of ``family``, in the shape of its :class:`Scores`, are of ``band``:
+    ``"low-pass"``, those whose mean is at the low-pass scale J; ``"wavelet"``, the others."""
+    lowpass = np.zeros(shape, dtype=bool)
+    if family in SCALE_AXIS:
+        np.moveaxis(lowpass, 1 + SCALE_AXIS[family], 0)[J] = True
+    return lowpass if band == "low-pass" else ~lowpass
+
+
 def _outliers(n: int, comparisons: dict[str, dict[str, Scores]]) -> list[str]:
     """The compared coefficients farther than ``Z_MAX`` from the periodic estimate."""
     outliers = []
-    for name, scores in comparisons.items():
-        for family in FAMILIES:
-            z, compared = scores[family].z, scores[family].compared
+    for name, scores, band in ((*item, b) for item in comparisons.items() for b in _bands(n)):
+        for family in FAMILIES if band == "wavelet" else SCALE_AXIS:
+            z = scores[family].z
+            compared = scores[family].compared & _of_band(family, z.shape, band)
             # Without a border, mean and var of the non-periodic estimate equal the periodic ones.
             without_border = name == "non-periodic" and family in ("mean", "var")
-            assert compared.any() or without_border, (name, family)
+            assert compared.any() or without_border, (name, family, band)
             for index in np.argwhere(compared & (np.abs(z) > Z_MAX)):
                 where = tuple(int(i) for i in index)
                 outliers.append(
@@ -375,7 +412,8 @@ def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:
     crop of 1.0.0 biased by 10 to 25 %, keep no pixel: they are empty, NaN in every draw, and
     compared nowhere. At scale 3, S1 over 4 x 4 pixels is compared, and the covariances S3 and S4
     over 2 x 2 pixels are left out by the quarter of their level (LF33, M-COV "Bias"); every
-    compared coefficient, of both estimates, is within ``Z_MAX``: no coefficient is exempt."""
+    compared coefficient of the wavelet scales, of both estimates, is within ``Z_MAX``: none is
+    exempt. Those of the low-pass scale are not compared at this size (``_bands``)."""
     n, draws = SMALL
     comparisons = _comparisons(n, draws)
     for family in SCALE_AXIS:

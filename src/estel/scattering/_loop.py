@@ -68,10 +68,13 @@ def _global_sum(partial_sums: Any) -> Any:
     per level that has means, on every sum of that level stacked as one real ``(Nb, n)`` array.
     The loop of tensor products calls it once for the mean and var of the field, once per scale
     of the first layer and once per wavelet scale of the second, each time on the sums of that
-    scale stacked as one real ``(Nb, n)`` array, and once on the sum of the field at the scale
-    with the low-pass filter in every block, where the plan centres it, before it does (M-LP,
-    OP-42): a real ``(Nb, 1, …, 1, Nc)`` array, in double precision where the backend has it,
-    unstacked, one axis per block. Before all this, both loops call it twice for the data mean,
+    scale stacked as one real ``(Nb, n)`` array. Both loops call it too for each map that ends
+    with a low-pass filter and that they centre first (:func:`centred_first`), on its sum alone,
+    real, in double precision where the backend has it, unstacked: the field at the scale with
+    the low-pass filter in every block of a tensor product, ``(Nb, 1, …, 1, Nc)``, one axis per
+    block (M-LP, OP-42); on 1D and 2D data, the low-pass map of the field, ``(Nb, 1, Nc)``, and
+    each arm of the low-pass scale, ``(Nb, L, Nc)`` or ``(Nb, 1, Nc)`` (M-LOWPASS). Before all
+    this, both loops call it twice for the data mean,
     which they remove twice (maths.md M-COV, "The data mean, first"), and once for the standard
     deviation with ``standardize``, each time on a real ``(Nb, Nc)`` array. It must therefore add
     element by element, whatever the shape, as an Allreduce does.
@@ -87,7 +90,7 @@ def _global_sum(partial_sums: Any) -> Any:
 class ScatteringValues(NamedTuple):
     """The statistics without normalisation, in the compact buffer of
     ``statistics._layout.layout_single_domain(plan)`` (reference, §10.5.2, §10.5.4; maths.md M-MOM,
-    M-S1 to M-S4, M-CHAN): every coefficient STL computes, and only those, real entries as one
+    M-S1 to M-S4, M-CHAN): every coefficient that exists, and only those, real entries as one
     float, complex entries as (re, im). ``estel.functional.scattering`` stores them in
     ``STStatistics``."""
 
@@ -184,15 +187,15 @@ def first_layer_sums(
 
 def gram_sums(v: Any, band: Any, with_s3: bool, with_s4: bool) -> tuple[Any, Any]:
     """The sums of every S3 and S4 mean of one level, as two Gram products (maths_step2.md
-    M-GRAM): ``v`` holds the second-layer maps, ``(Nb, L3, n_arms, r, *spatial)``, the band
-    orientation leading, then the arms, each with ``r`` rows (its orientations and channels),
+    M-GRAM): ``v`` holds the second-layer maps, ``(Nb, L3, P, *spatial)``, the band
+    orientation leading, then the rows, those of every arm (its orientations and channels),
     and ``band`` the band map W_{j3} x, ``(Nb, L3, Nc, *spatial)``, both already zero outside
     their windows. Returns the products with the band map, ``(Nb, L3, P, Nc)``, and the Gram
-    matrix, ``(Nb, L3, P, P)``, P = n_arms · r, each ``None`` when not asked. Shared by the
+    matrix, ``(Nb, L3, P, P)``, each ``None`` when not asked. Shared by the
     loops of single-domain data and of tensor products."""
     xp = backend_object_of(v).xp
     n_batch, n_band = int(v.shape[0]), int(v.shape[1])
-    rows = xp.reshape(v, (n_batch, n_band, int(v.shape[2]) * int(v.shape[3]), -1))
+    rows = xp.reshape(v, (n_batch, n_band, int(v.shape[2]), -1))
     cross = gram = None
     if with_s3:
         cross = gram_sum(rows, xp.reshape(band, (n_batch, n_band, int(band.shape[2]), -1)))
@@ -274,90 +277,119 @@ def first_layer_floats(
     }
 
 
-class GramRows(NamedTuple):
-    """The tables of :func:`gram_chunk_sums` for one scale j3, built in NumPy with the plan
-    (:func:`gram_corners`): for S3 and S4, the chunks of the segments of j3 in the order of the
-    buffer, and their denominators. They grow with the chunks and the orientations, never with
-    the coefficients (T3.7)."""
+class S3Chunks(NamedTuple):
+    """The chunks of one S3 segment of a scale j3, as :func:`gram_chunk_sums` reads them."""
 
-    s3_rows: NDArray[np.int64]
-    """The rows of S3 in the product, ``(arm · Nc + c1) · Nc + c2``, static: NumPy."""
-    s3_taken: Any
+    rows: NDArray[np.int64]
+    """Their rows in the product, ``(arm · Nc + c1) · Nc + c2``, static: NumPy."""
+    taken: Any
     """The same rows as an int32 array of the backend, read by ``take`` (tensor products), or
     ``None`` (single-domain data, read by one slice per arm)."""
-    s3_denominators: Any
+    denominators: Any
     """Their denominators, in the operator's dtype."""
-    s4_corners: Any
-    """For each S4 chunk, the position of its entry (l1, l2) = (0, 0) among the entries of a
+
+
+class S4Chunks(NamedTuple):
+    """The chunks of one S4 segment of a scale j3 (:func:`gram_corners`)."""
+
+    corners: Any
+    """For each chunk, the position of its entry (l1, l2) = (0, 0) among the entries of a
     band orientation of the Gram product, int32."""
-    s4_offsets: Any
+    offsets: Any
     """For each (l1, l2), in C order, its position from the corner of a chunk, int32."""
-    s4_denominators: Any
+    denominators: Any
     """Their denominators, in the operator's dtype."""
+
+
+class GramRows(NamedTuple):
+    """The rows of the Gram products of one scale j3, and the tables of :func:`gram_chunk_sums`,
+    built in NumPy with the plan: for S3 and S4, the chunks of the segments of j3 in the order of
+    the buffer, and their denominators. They grow with the chunks and the orientations, never with
+    the coefficients (T3.7). Each family has one segment, or, at the low-pass scale of 1D and 2D
+    data, one per orientation shape of its chunks (maths.md M-LOWPASS)."""
+
+    arms: tuple[tuple[int, ...], ...]
+    """The orientations of each arm, in C order (one axis per block of a tensor product): those of
+    its filter j2, L, or 1 for the low-pass filter. An arm has as many rows as it has orientations,
+    times the channels."""
+    band: tuple[int, ...]
+    """The orientations of the band map and of the last filter of the arms, j3, likewise."""
+    n_channels: int
+    """Nc."""
+    s3: tuple[S3Chunks, ...]
+    s4: tuple[S4Chunks, ...]
 
 
 def gram_corners(
-    s4_rows: NDArray[np.int64], orientations: tuple[int, ...], n_arms: int, n_channels: int
+    s4_rows: NDArray[np.int64], arms: Sequence[tuple[int, ...]], n_channels: int
 ) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
-    """The S4 tables of :class:`GramRows`, in NumPy: the corners of the chunks of the rows
-    ``s4_rows``, ``((arm1 · Nc + c1) · n_arms + arm2) · Nc + c2``, and the offsets of their
-    orientations, in the entries of one band orientation of the Gram product, laid out as
-    ``(arm1, l1, c1, arm2, l2, c2)``, each l held in reverse block order (``orientations`` in C
-    order)."""
-    nc, n_o = n_channels, math.prod(orientations)
-    size2 = n_o * nc
-    size1 = nc * n_arms * size2
+    """The tables of :class:`S4Chunks`, in NumPy: the corners of the chunks of the rows
+    ``s4_rows`` of one segment, ``((arm1 · Nc + c1) · n_arms + arm2) · Nc + c2``, and the offsets of
+    their orientations, in the entries of one band orientation of the Gram product, laid out as
+    ``(arm1, l1, c1, arm2, l2, c2)``, each l held in reverse block order (``arms``, the
+    orientations of each arm, in C order: those of the first arms of the chunks are one shape, and
+    those of the second arms)."""
+    nc, n_arms = n_channels, len(arms)
+    sizes = np.array([math.prod(shape) * nc for shape in arms], dtype=np.int64)
+    starts, n_rows = np.cumsum(sizes) - sizes, int(sizes.sum())  # the first row of each arm, P
     rows = np.asarray(s4_rows, dtype=np.int64)
     c2, rest = rows % nc, rows // nc
     arm2, rest = rest % n_arms, rest // n_arms
     c1, arm1 = rest % nc, rest // nc
-    corners = arm1 * (n_o * size1) + c1 * (n_arms * size2) + arm2 * size2 + c2
-    strides = np.cumprod((1, *orientations[:-1]))
-    reverse = (strides[:, None] * np.indices(orientations).reshape(len(orientations), -1)).sum(0)
-    offsets = (reverse[:, None] * size1 + reverse[None, :] * nc).reshape(-1)
+    corners = (starts[arm1] + c1) * n_rows + starts[arm2] + c2
+
+    def reverse(of_arm: NDArray[np.int64]) -> NDArray[np.int64]:
+        """For each orientation in C order, its position in reverse block order."""
+        shape = arms[int(of_arm[0])] if of_arm.shape[0] else arms[0]
+        strides = np.cumprod((1, *shape[:-1]))
+        found = (strides[:, None] * np.indices(shape).reshape(len(shape), -1)).sum(0)
+        return np.asarray(found, dtype=np.int64)
+
+    offsets = (reverse(arm1)[:, None] * nc * n_rows + reverse(arm2)[None, :] * nc).reshape(-1)
     return corners.astype(np.int64), offsets.astype(np.int64)
 
 
-def gram_chunk_sums(
-    backend: Backend,
-    cross: Any,
-    gram: Any,
-    rows: GramRows,
-    orientations: tuple[int, ...],
-    n_arms: int,
-    n_channels: int,
-) -> list[_Sum]:
+def gram_chunk_sums(backend: Backend, cross: Any, gram: Any, rows: GramRows) -> list[_Sum]:
     """The step from the Gram products of one scale j3 (:func:`gram_sums`) to the chunks of
     its S3 and S4 segments, shared by the two loops (reference, §10.5.3): the sums of S3, complex
-    ``(Nb, n3, n_o²)``, when ``cross`` is given, then those of S4, ``(Nb, n4, n_o³)``, when
-    ``gram`` is, each with its per-chunk denominators, waiting for :func:`_divide_level`. The
+    ``(Nb, n3, n_o2 · n_o3)``, when ``cross`` is given, then those of S4,
+    ``(Nb, n4, n_o1 · n_o2 · n_o3)``, when ``gram`` is, one item per segment,
+    each with its per-chunk denominators, waiting for :func:`_divide_level`. The
     chunks are in the order of the buffer, the orientations of each chunk in C order (l1, l2,
     l3, each with one axis per block of a tensor product).
 
-    The rows P of the products are the arms, each with its orientations (``orientations`` in C
-    order, held in reverse block order) and channels; the band orientations l3 lead, in reverse
+    The rows P of the products are the arms, each with its orientations (``rows.arms``, held in
+    reverse block order) and channels; the band orientations l3 lead, in reverse
     block order too. S4 is read where it is, never transposed whole: one ``take`` of the entries
     of its chunks, at the corners of the chunks plus the offsets of their orientations; only the
     small result is put in the order of the buffer. S3, a smaller product, is read by one slice
-    per arm, every channel pair at once (single-domain data, ``rows.s3_taken`` ``None``), or
+    per arm, every channel pair at once (single-domain data, ``S3Chunks.taken`` ``None``), or
     transposed whole, then one ``take`` of its rows (tensor products): the same values either
     way, and each the read with which JAX compiles the gradient of its loop as before this step
     was shared, bit for bit (XLA contracts products and sums differently after another read)."""
     xp = backend.xp
-    nc, b = n_channels, len(orientations)
+    nc, b = rows.n_channels, len(rows.band)
     n_batch = int(cross.shape[0] if cross is not None else gram.shape[0])
-    n_o = math.prod(orientations)
-    lrev = orientations[::-1]
+    n_band, n_arms = math.prod(rows.band), len(rows.arms)
 
     def c_order(first: int) -> tuple[int, ...]:
         # The axes first … first + B - 1 hold one orientation per block, in reverse order.
         return tuple(first + b - 1 - i for i in range(b))
 
     sums: list[_Sum] = []
-    if cross is not None and rows.s3_rows.shape[0] > 0:
-        if rows.s3_taken is None:
+    for s3 in rows.s3 if cross is not None else ():
+        if s3.rows.shape[0] == 0:
+            continue
+        # The arms of the segment, those of one orientation shape: consecutive rows of the product.
+        shape = rows.arms[int(s3.rows[0]) // (nc * nc)]
+        n_o = math.prod(shape)
+        if s3.taken is None:
+            first = rows.arms.index(shape)
+            n_same = rows.arms.count(shape)
+            start = nc * sum(math.prod(s) for s in rows.arms[:first])
+            own = cross if n_same == n_arms else cross[:, :, start : start + n_same * n_o * nc]
             # The arms and the channel pairs of the chunks: rows = (pair, arm), pairs outer.
-            table = np.asarray(rows.s3_rows, dtype=np.int64)
+            table = np.asarray(s3.rows, dtype=np.int64) - first * nc * nc
             arms = tuple(int(a) for a in dict.fromkeys((table // (nc * nc)).tolist()))
             pairs = np.unique(table % (nc * nc))
             if not np.array_equal(table, (pairs[:, None] + np.array(arms) * nc * nc).ravel()):
@@ -368,31 +400,34 @@ def gram_chunk_sums(
                 )
             # [Nb, l3, arm, l2, c1, c2]: one arm at a time, each moved to [Nb, c1, c2, l2, l3]
             # before the arms are stacked, [Nb, c1, c2, arm, l2, l3], then the pairs kept.
-            grid = xp.reshape(cross, (n_batch, n_o, n_arms, n_o, nc * nc))
+            grid = xp.reshape(own, (n_batch, n_band, n_same, n_o, nc * nc))
             moved = xp.stack([xp.permute_dims(grid[:, :, a], (0, 3, 2, 1)) for a in arms], axis=2)
-            chunks = _c_order(xp, moved, orientations, 2)
+            chunks = _c_order(xp, moved, (shape, rows.band))
             if pairs.shape[0] < nc * nc:
                 chunks = xp.take(chunks, constant(backend, pairs, chunks, "int32"), axis=1)
         else:
             # [Nb, l3 (B, reversed), arm, l2 (B, reversed), c1, c2] -> [Nb, arm, c1, c2, l2, l3]
-            grid = xp.reshape(cross, (n_batch, *lrev, n_arms, *lrev, nc, nc))
+            grid = xp.reshape(cross, (n_batch, *rows.band[::-1], n_arms, *shape[::-1], nc, nc))
             moved = xp.permute_dims(
                 grid, (0, b + 1, 2 * b + 2, 2 * b + 3, *c_order(b + 2), *c_order(1))
             )
-            flat = xp.reshape(moved, (n_batch, n_arms * nc * nc, n_o * n_o))
-            chunks = xp.take(flat, rows.s3_taken, axis=1)
-        value = xp.reshape(chunks, (n_batch, -1, n_o * n_o))
-        sums.append(_Sum("S3", value, rows.s3_denominators))
-    if gram is not None and int(rows.s4_corners.shape[0]) > 0:
+            flat = xp.reshape(moved, (n_batch, n_arms * nc * nc, n_o * n_band))
+            chunks = xp.take(flat, s3.taken, axis=1)
+        value = xp.reshape(chunks, (n_batch, -1, n_o * n_band))
+        sums.append(_Sum("S3", value, s3.denominators))
+    for s4 in rows.s4 if gram is not None else ():
+        if int(s4.corners.shape[0]) == 0:
+            continue
         # [Nb, l3, (arm1, l1, c1, arm2, l2, c2)]: the entries of each chunk, at its corner plus
         # the offsets of (l1, l2); then [Nb, chunk, (l1, l2), l3], l3 in C order.
+        n_l12 = int(s4.offsets.shape[0])
         positions = xp.reshape(
-            xp.reshape(rows.s4_corners, (-1, 1)) + xp.reshape(rows.s4_offsets, (1, -1)), (-1,)
+            xp.reshape(s4.corners, (-1, 1)) + xp.reshape(s4.offsets, (1, -1)), (-1,)
         )
-        flat = xp.reshape(gram, (n_batch, n_o, -1))
-        taken = xp.reshape(xp.take(flat, positions, axis=2), (n_batch, *lrev, -1, n_o * n_o))
+        flat = xp.reshape(gram, (n_batch, n_band, -1))
+        taken = xp.reshape(xp.take(flat, positions, axis=2), (n_batch, *rows.band[::-1], -1, n_l12))
         moved = xp.permute_dims(taken, (0, b + 1, b + 2, *c_order(1)))
-        sums.append(_Sum("S4", xp.reshape(moved, (n_batch, -1, n_o**3)), rows.s4_denominators))
+        sums.append(_Sum("S4", xp.reshape(moved, (n_batch, -1, n_l12 * n_band)), s4.denominators))
     return sums
 
 
@@ -401,6 +436,22 @@ def gram_chunk_sums(
 Fix = Callable[[list[Any]], list[Any]]
 """Corrects the divided means of a level or a scale (M-COV): takes them with the means of the
 maps last, returns the corrected means, the maps' means removed."""
+
+
+def centred_first(
+    backend: Backend, x: Any, window: Any, denominator: float, axes: tuple[int, ...]
+) -> Any:
+    """``x``, a real map that ends with a low-pass filter, minus its mean over its window, taken in
+    double precision where the backend has it (maths.md M-COV, "Numerical stability"): the mean
+    of such a map can dominate its fluctuations, so that correcting its covariances alone would
+    lose digits in single precision. They are then corrected for the residual mean. ``window``
+    is the window as ``sum_valid`` takes it, and ``denominator`` its number of pixels; the sum
+    goes through :func:`_global_sum`. Shared by the two loops."""
+    xp = backend.xp
+    wide = xp.astype(x, xp.result_type(xp.float64))
+    mean = _global_sum(sum_valid(wide, window, axes)) / denominator
+    mean = xp.astype(mean, x.dtype)
+    return x - xp.reshape(mean, (*tuple(mean.shape), *(1,) * len(axes)))
 
 
 @dataclass(frozen=True, eq=False)
@@ -425,7 +476,9 @@ class SecondLayerMeans:
     """For each arm, the position of its window among the windows of the means (:attr:`boxes`, or
     the 0/1 maps of the level)."""
     band_window: int | None
-    """The position of the window of the band map, ``None`` when j3 has no S3."""
+    """The position of the window of the band map, ``None`` when j3 has no S3, or an S3 that takes
+    no correction since the mean of the band map is proved zero: that of the low-pass scale on
+    periodic data without mask (maths.md M-LOWPASS), whose S4 is corrected."""
     counts: NDArray[np.float64]
     """``(D, D)``, read-only: the number of pixels of the intersection of the windows ``a`` and
     ``b``, the denominator of the mean over a pair's window."""
@@ -510,7 +563,6 @@ def second_layer_sums(
     v: Any,
     band: Any,
     rows: GramRows,
-    orientations: tuple[int, ...],
     with_s3: bool,
     with_s4: bool,
     means: SecondLayerMeans | None,
@@ -523,14 +575,15 @@ def second_layer_sums(
     the plan centres"), the sums of the means of the maps over the windows of the level, with the
     fix that corrects S3 and S4 once they are divided. Shared by the two loops.
 
-    ``v`` holds the second-layer maps, ``(Nb, L3, n_arms, l2 · c, *spatial)``, and ``band`` the
+    ``v`` holds the second-layer maps, ``(Nb, L3, P, *spatial)``, P the rows of the products, each
+    arm with its orientations and channels (``rows.arms``), and ``band`` the
     band map, ``(Nb, L3, Nc, *spatial)``, both already zero outside their own windows.
-    ``orientations`` are those of one map, in C order; ``tables`` the three tables of ``means``
+    ``tables`` are the three tables of ``means``
     (``_filters.centring_tables``), ``None`` without ``means``, and ``windows`` the 0/1 windows of
-    the level, ``(D, *spatial)``, with missing values."""
-    n_arms, n_channels = int(v.shape[2]), int(band.shape[2])
+    the level, ``(D, *spatial)``, with missing values. S3 is not corrected when ``means`` has no
+    window for the band map."""
     cross, gram = gram_sums(v, band, with_s3, with_s4)
-    found = gram_chunk_sums(backend, cross, gram, rows, orientations, n_arms, n_channels)
+    found = gram_chunk_sums(backend, cross, gram, rows)
     if means is None:
         return found, None
 
@@ -538,16 +591,18 @@ def second_layer_sums(
     # own window with k. Divided by the number of pixels of that intersection, it is m_{p|q},
     # the mean of the map p over the window of its pair with any map q of window k.
     xp = backend.xp
-    ndim = len(v.shape) - 4
-    n_batch, n_band, n_rows = int(v.shape[0]), int(v.shape[1]), n_arms * int(v.shape[3])
+    ndim = len(v.shape) - 3
+    n_batch, n_band, n_rows = (int(n) for n in v.shape[:3])
     own, row_counts, band_counts = tables
-    maps = xp.reshape(v, (n_batch, n_band, n_rows, *tuple(v.shape[4:])))
-    arm_sums = window_sums(backend, maps, means, windows, ndim)  # (Nb, L3, P, D)
+    band_window = means.band_window
+    fix_s3 = with_s3 and band_window is not None
+    arm_sums = window_sums(backend, v, means, windows, ndim)  # (Nb, L3, P, D)
     sums = [*found, _Sum("mean", arm_sums, 1.0)]
-    if with_s3:
+    if fix_s3:
         sums.append(_Sum("mean", window_sums(backend, band, means, windows, ndim), 1.0))
     n_found, n_windows = len(found), int(arm_sums.shape[-1])
-    band_window = means.band_window
+    # The items that take no correction, the S3 of a band map whose mean is proved zero, first.
+    n_exact = 0 if fix_s3 else sum(item.family == "S3" for item in found)
 
     def as_complex(flat: Any, shape: tuple[int, ...]) -> Any:
         return backend.real_pairs_to_complex(xp.reshape(flat, (*shape, 2)))
@@ -559,18 +614,20 @@ def second_layer_sums(
         if with_s4:
             pair_means = xp.take(of_rows, own, axis=-1)  # m_{p|q}, (Nb, L3, P, P)
             of_pairs = pair_means * xp.conj(xp.matrix_transpose(pair_means))
-        if with_s3:
-            of_band = as_complex(parts[n_found + 1], (n_batch, n_band, n_channels, n_windows))
+        if fix_s3:
+            shape = (n_batch, n_band, rows.n_channels, n_windows)
+            of_band = as_complex(parts[n_found + 1], shape)
             band_on_rows = xp.take(of_band / band_counts, own, axis=-1)  # m_{band c|p}
             of_cross = of_rows[..., band_window][..., None] * xp.conj(
                 xp.matrix_transpose(band_on_rows)
             )
-        corrections = gram_chunk_sums(
-            backend, of_cross, of_pairs, rows, orientations, n_arms, n_channels
-        )
+        corrections = gram_chunk_sums(backend, of_cross, of_pairs, rows)
         return [
-            part - xp.reshape(backend.complex_to_real_pairs(item.value), (n_batch, -1))
-            for part, item in zip(kept, corrections, strict=True)
+            *kept[:n_exact],
+            *(
+                part - xp.reshape(backend.complex_to_real_pairs(item.value), (n_batch, -1))
+                for part, item in zip(kept[n_exact:], corrections, strict=True)
+            ),
         ]
 
     return sums, fix
@@ -606,42 +663,44 @@ def window_sums(
 # ---------------------------------------------------------------------- the buffer
 
 
-def _c_order(xp: Any, value: Any, orientations: tuple[int, ...], n_groups: int) -> Any:
-    """``value``, ``(Nb, n, …, n_o)`` with its last ``n_groups`` axes of n_o orientations each
-    held in reverse block order, with each of them in C order: nothing to do for one block."""
-    if len(orientations) == 1:
+def _c_order(xp: Any, value: Any, groups: tuple[tuple[int, ...], ...]) -> Any:
+    """``value``, ``(Nb, n, …)`` with its last axes, one per entry of ``groups``, the orientations
+    of one filter each, held in reverse block order, with each of them in C order (``groups``
+    holds the orientations of each, in C order): nothing to do for one block."""
+    if all(len(shape) == 1 for shape in groups):
         return value
-    b = len(orientations)
-    head = tuple(int(n) for n in value.shape[: len(value.shape) - n_groups])
-    grid = xp.reshape(value, (*head, *(orientations[::-1] * n_groups)))
+    head = tuple(int(n) for n in value.shape[: len(value.shape) - len(groups)])
+    grid = xp.reshape(value, (*head, *(n for shape in groups for n in shape[::-1])))
+    b = len(groups[0])
     first = len(head)
-    order = tuple(first + g * b + b - 1 - i for g in range(n_groups) for i in range(b))
+    order = tuple(first + g * b + b - 1 - i for g in range(len(groups)) for i in range(b))
     moved = xp.permute_dims(grid, (*range(first), *order))
-    return xp.reshape(moved, (*head, *(math.prod(orientations),) * n_groups))
+    return xp.reshape(moved, (*head, *(math.prod(shape) for shape in groups)))
 
 
 def compact_buffer(
     backend: Backend,
     families: Mapping[str, Sequence[Any]],
-    n_orientations: int,
-    s4_pack: Pack,
-    s4_tables: Any,
+    s4_packs: Sequence[Pack],
+    s4_tables: Sequence[Any],
 ) -> Any:
     """The compact buffer ``(Nb, n_floats)`` of a loop from its divided means, by family in
     the order of the buffer: ``families`` holds, for mean and var, S1, S2 and S3, real
     ``(Nb, m)`` arrays whose concatenation is the floats of the family, and for S4 the divided
-    sums of :func:`gram_chunk_sums`, scale by scale, their chunks packed with their real
-    diagonal (``statistics._layout.pack``, by ``s4_pack`` and its tables ``s4_tables``;
-    ``n_orientations`` is n_o, the orientations of one map). Shared by the two loops."""
+    sums of :func:`gram_chunk_sums`, segment by segment, their chunks packed with their real
+    diagonal (``statistics._layout.pack``), by ``s4_packs`` and their tables ``s4_tables``, one
+    per run of segments of one orientation shape (``statistics._layout.pack_runs``). Shared by the
+    two loops."""
     xp = backend.xp
     parts = [*families["moments"], *families["S1"], *families["S2"], *families["S3"]]
-    if families["S4"]:
-        dense = xp.concat(
-            [
-                xp.reshape(value, (int(value.shape[0]), -1, n_orientations**3, 2))
-                for value in families["S4"]
-            ],
-            axis=1,
-        )
-        parts.append(pack(backend, dense, s4_pack, s4_tables))
+    values = list(families["S4"])
+    if not values:
+        return xp.concat(parts, axis=1)
+    for spec, tables in zip(s4_packs, s4_tables, strict=True):
+        n_o = int(spec.within.shape[1])
+        run: list[Any] = []
+        while sum(int(v.shape[1]) for v in run) < int(spec.kinds.shape[0]):
+            value, values = values[0], values[1:]
+            run = [*run, xp.reshape(value, (int(value.shape[0]), -1, n_o, 2))]
+        parts.append(pack(backend, xp.concat(run, axis=1), spec, tables))
     return xp.concat(parts, axis=1)

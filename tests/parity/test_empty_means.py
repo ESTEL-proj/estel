@@ -63,13 +63,13 @@ def _per_index(nan: NDArray[np.float64], n_scale_axes: int) -> dict[tuple[int, .
 @pytest.mark.parametrize(("case", "name"), _configs())
 def test_nan_coefficients_equal_stl(case: str, name: str) -> None:
     """The NaN positions of every family but those whose values changed on purpose
-    (``compares``)."""
+    (``compares``), at the wavelet scales, those of STL (LF6)."""
     fixture = load_fixture(case)
     plan = _plan(case, name, fixture)
     assert not np.any(fixture[f"{name}_mean_nan"])
     assert not np.any(fixture[f"{name}_var_nan"])
     for family in (f for f in ("S1", "S2") if compares(case, name, f)):
-        expected = {(j,): j in plan.empty_scales for j in plan.scales}
+        expected = {(j,): j in plan.empty_scales for j in range(plan.J)}
         assert _per_index(fixture[f"{name}_{family}_nan"], 1) == expected, family
     if compares(case, name, "S3"):
         s3 = {
