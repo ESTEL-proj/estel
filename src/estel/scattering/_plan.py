@@ -1486,7 +1486,9 @@ def _check_empty_means(
             f"{len(zero)} covariance(s) at the low-pass scale are 0 whatever the data: "
             f"{listed(zero)}. They are not computed, and their coefficients are NaN (maths.md "
             '§1.15, "Terms that are 0 whatever the data"): the arm Φ U_J of their pair is '
-            f"constant over its window for every input. {advice}",
+            "constant over its window for every input. Use a smaller J or larger data: these "
+            "terms come from the last level, J-1, when a periodic axis has only 4 pixels there, "
+            "or when the missing values and the border crop leave it very few valid pixels.",
             UserWarning,
             stacklevel=stacklevel + 1,
         )
