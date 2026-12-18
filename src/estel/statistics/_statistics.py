@@ -1116,12 +1116,11 @@ def _arrays_on_backend(arrays: dict[str, NDArray[Any]]) -> dict[str, Any]:
 def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
     """Raise when the file at ``path``, whose plan has the parameters ``spec``, holds statistics of
     1D, 2D or HEALPix data without the low-pass scale (maths.md M-LOWPASS; LF6): they lack
-    coefficients, and
-    must not be read as if they were complete. Checked before the file is read further, so that
-    these statistics are recomputed rather than reported as damaged. It reads the parameters of
-    the file, not the plan rebuilt from them, as :func:`_check_plan_unchanged` does: the limit on J
-    of LF6 refuses some of those parameters (4 periodic samples at J = 2), so the plan of an older
-    file may not be rebuilt at all.
+    coefficients, and must not be read as if they were complete. Checked before the file is read
+    further, so that these statistics are recomputed rather than reported as damaged. It reads
+    the parameters of the file, not the plan rebuilt from them, as :func:`_check_plan_unchanged`
+    does: the limit on J of LF6 refuses some of those parameters (4 periodic samples at J = 2), so
+    the plan of an older file may not be rebuilt at all.
 
     A tensor product saved before LF6's pull request for them is refused likewise: it records
     the low-pass flag of each block (``lowpass_blocks``), which no file has written since, every

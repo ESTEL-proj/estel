@@ -12,15 +12,17 @@ float32 against float64 on a full sky, in ``test_centring_healpix.py`` (full tie
 from __future__ import annotations
 
 import warnings
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from estel import DataHealpix, STOperator, _config
+from estel import DataHealpix, STOperator, STStatistics, _config
 from estel._spec import common, healpix
 from estel.backend import _registry
+from estel.io import _schema
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
 from estel.statistics._layout import layout_single_domain
 from estel.wavelets._tables_healpix import decimation_healpix
@@ -133,6 +135,21 @@ def test_the_statistics_equal_the_oracle_at_every_scale_count(
     _assert_equal(operator.apply(data, norm="self"), normalised, spread)
 
 
+def test_a_file_without_the_low_pass_scale_is_refused(tmp_path: Path) -> None:
+    """The statistics of HEALPix data saved before LF6 on HEALPix hold fewer coefficients:
+    ``load`` says to compute them again, names the geometry, and does not call the file
+    damaged."""
+    data = DataHealpix(np.random.default_rng(1).standard_normal(48))
+    STOperator(data, 1, 2).apply(data, norm="none").save(tmp_path / "new.npz")
+    arrays, content = _schema.read(tmp_path / "new.npz", _schema.STATISTICS_FORMAT)
+    assert content["plan"].pop("lowpass") is True  # the entry LF6 adds
+    _schema.write(tmp_path / "old.npz", _schema.STATISTICS_FORMAT, arrays, content)
+    with pytest.raises(ValueError, match=r"old\.npz .* HEALPix data without their low-pass") as e:
+        STStatistics.load(tmp_path / "old.npz")
+    assert "Compute the statistics again" in str(e.value)
+    assert e.value.__cause__ is None
+
+
 # ---------------------------------------------------------------------- terms 0 whatever the data
 
 
@@ -150,11 +167,19 @@ configurations with the oracle, ``nside`` 1 to 4, where such terms occur on part
 
 @pytest.mark.parametrize("case", ZERO_CASES)
 def test_the_terms_left_out_are_those_of_the_oracle(case: str) -> None:
-    """The pairs that share the arm Φ U_J and that the plan leaves out (maths.md M-LOWPASS, "Terms
-    that are 0 whatever the data") are those whose covariance the oracle finds 0 on 64 random
-    fields: within 1e-12 of its largest value over the fields, or rounding noise on every field,
-    within 1e-10 of the largest modulus of S1 to S4. The plan's static patterns agree with its
-    random maps (an ``InternalInconsistencyWarning`` would fail the test)."""
+    """On these four skies, the pairs that share the arm Φ U_J and that the plan leaves out
+    (maths.md M-LOWPASS, "Terms that are 0 whatever the data") are exactly those whose covariance
+    the oracle finds 0 on 64 random fields: within 1e-12 of its largest value over the fields, or
+    rounding noise on every field, within 1e-10 of the largest modulus of S1 to S4. The plan's
+    static patterns agree with its random maps (an ``InternalInconsistencyWarning`` would fail
+    the test).
+
+    The equality is checked here, not in general. On other partial skies of 3 to 12 pixels, the
+    oracle finds some S4[j₁, J; J] 0 for every input where the plan keeps them: their other arm,
+    Φ D U_{j₁}, is constant over the pair's window, and the rule leaves out only the pairs over
+    which Φ U_J is (the maintainer's decision of 18 December 2026).
+    Measured: 80 of 4,556 random configurations; the plan's set was always within the
+    oracle's."""
     depth, cells, J, L, missing = ZERO_CASES[case]  # noqa: N806
     cell_ids = None if cells is None else np.asarray(cells)
     npix = 12 * 4**depth if cell_ids is None else cell_ids.size

@@ -257,3 +257,11 @@ def test_float32_corrections_stay_within_the_float32_tolerance(
         finite = ~np.isnan(want)
         error = np.max(np.abs(got[finite] - want[finite])) / np.max(np.abs(want[finite]))
         assert error <= rtol, (family, error)
+    # The terms of the low-pass scale J on their own, against their own largest value: they are a
+    # small part of each family (maths.md M-LOWPASS).
+    for family, n_scales in (("S1", 1), ("S2", 1), ("S3", 2), ("S4", 3)):
+        last = 3 + n_scales - 1  # the last scale axis, that of the band
+        want, got = (np.take(found[d][family], -1, axis=last) for d in ("float64", "float32"))
+        finite = ~np.isnan(want)
+        error = np.max(np.abs(got[finite] - want[finite])) / np.max(np.abs(want[finite]))
+        assert error <= rtol, (family, "J", error)
