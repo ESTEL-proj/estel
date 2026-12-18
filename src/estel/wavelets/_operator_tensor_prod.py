@@ -225,7 +225,7 @@ class WaveletPlanTensorProd(WaveletPlan):
             history = (*history, (kind, a))
         return found
 
-    def cartesian_of_block(self) -> WaveletPlanCartesian:
+    def block_plan_cartesian(self) -> WaveletPlanCartesian:
         """The plan of 1D or 2D data that a tensor product of one block is: that of its block,
         with the mask of the product (maths.md M-NOT-TENSORPROD, "One block"). For the static
         check of the terms that are 0 whatever the data, which reads no wavelet bank, so the
@@ -234,7 +234,7 @@ class WaveletPlanTensorProd(WaveletPlan):
         if len(self.blocks) != 1:
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-                f"cartesian_of_block: a tensor product of {len(self.blocks)} blocks is no 1D or "
+                f"block_plan_cartesian: a tensor product of {len(self.blocks)} blocks is no 1D or "
                 "2D data; only a product of one block is."
             )
         (block,) = self.blocks

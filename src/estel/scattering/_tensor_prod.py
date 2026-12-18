@@ -93,7 +93,9 @@ SecondStepKey = tuple[ScaleTensorProd, ScaleTensorProd, tuple[bool, ...], int]
 """A downsampling step of a chain at block a: ``(prefix, tail, pattern, d)``, with the level d
 of the step along block a (``LoopTensorProd.second_steps``)."""
 
-FindZero = Callable[[Any, NDArray[np.bool_], Mapping[Any, NDArray[np.bool_]]], Collection[Any]]
+FindZeroTensorProd = Callable[
+    [Any, NDArray[np.bool_], Mapping[Any, NDArray[np.bool_]]], Collection[Any]
+]
 """How the plan decides the S3 and S4 that are 0 whatever the data (maths.md M-LOWPASS): from the
 mask maps of the loop (``WaveletPlanTensorProd.mask_maps``, ``None`` without missing values),
 the window of X and those of the pairs whose arm is Φ U_J, by their keys, the keys it leaves
@@ -307,7 +309,7 @@ def build_loop_tensor_prod(
     pairs_12: tuple[tuple[int, int], ...],
     pairs_34: tuple[tuple[int, int], ...],
     n_channels: int,
-    find_zero: FindZero | None = None,
+    find_zero: FindZeroTensorProd | None = None,
 ) -> LoopTensorProd:
     """The :class:`LoopTensorProd` of the wavelet operator ``wavelets``, bound to the data
     (the blocks and their low-pass flags in its plan), with the channel pairs of S1 and S2 and

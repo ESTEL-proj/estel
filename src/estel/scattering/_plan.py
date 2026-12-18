@@ -164,7 +164,7 @@ from ._filters import (
 from ._loop import ScatteringValues, SecondLayerMeans, means_over_boxes, means_over_maps
 from ._loop_single_domain import values_single_domain
 from ._loop_tensor_prod import values_tensor_prod
-from ._tensor_prod import FindZero, LoopTensorProd, build_loop_tensor_prod
+from ._tensor_prod import FindZeroTensorProd, LoopTensorProd, build_loop_tensor_prod
 from ._zero_terms import (
     InternalInconsistencyWarning,
     zero_lowpass_pairs_cartesian,
@@ -876,14 +876,15 @@ def _zero_terms_single_domain(
     return tuple(seeded)
 
 
-def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) -> FindZero:
+def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) -> FindZeroTensorProd:
     """How the loop of a tensor product decides its S3 and S4 that are 0 whatever the data
-    (maths.md M-LOWPASS, "Terms that are 0 whatever the data"; ``_tensor_prod.FindZero``): as
-    :func:`zero_lowpass_pairs_tensor_prod` finds them. A product of one block is 1D or 2D data,
-    where the static patterns of :func:`zero_lowpass_pairs_static_cartesian` are defined: there
-    they check it, with the warning of :func:`_zero_terms_single_domain` where they disagree,
-    placed by ``stacklevel`` as for ``warnings.warn``. On two blocks or more no pattern is
-    defined, and none of 1,500 configurations measured had such a term."""
+    (maths.md M-LOWPASS, "Terms that are 0 whatever the data";
+    ``_tensor_prod.FindZeroTensorProd``): as :func:`zero_lowpass_pairs_tensor_prod` finds them.
+    A product of one block is 1D or 2D data, where the static patterns of
+    :func:`zero_lowpass_pairs_static_cartesian` are defined: there they check it, with the
+    warning of :func:`_zero_terms_single_domain` where they disagree, placed by ``stacklevel`` as
+    for ``warnings.warn``. On two blocks or more no pattern is defined, and none of 1,500
+    configurations measured had such a term."""
 
     def find(
         masks: Any, x_window: NDArray[np.bool_], pairs: Mapping[Any, NDArray[np.bool_]]
@@ -893,7 +894,7 @@ def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) ->
             return seeded
         # The keys of 1D and 2D data, ints, for the patterns: ("S3", (J,), (J,)) is ("S3", J, J).
         cartesian = {(key[0], *(j for (j,) in key[1:])): key for key in pairs}
-        block = wavelets.cartesian_of_block()
+        block = wavelets.block_plan_cartesian()
         found = zero_lowpass_pairs_static_windows_cartesian(
             block, x_window, {key: pairs[mine] for key, mine in cartesian.items()}
         )
