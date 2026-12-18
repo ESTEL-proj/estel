@@ -1032,9 +1032,6 @@ class STPlanTensorProd(STPlan):
     """The spatial shape of the data at full resolution, the axes of every block in order."""
     lowpass: str | None
     """``"ST"`` or ``None`` (:data:`LOWPASS_TENSOR_PROD`)."""
-    lowpass_blocks: tuple[bool, ...]
-    """Whether each block has a low-pass filter (M-LP): ``lowpass="ST"`` and every size of the
-    block divisible by 2^J_a."""
     n_channels: int
     """Nc, fixed when the plan is built."""
     cross_matrix: NDArray[np.bool_]
@@ -1052,14 +1049,22 @@ class STPlanTensorProd(STPlan):
     """For each block, its scales of S1 and S2: 0 … J'_a - 1, with J'_a = J_a + 1 when the
     block has a low-pass filter, whose scale is J_a (M-IDX-TENSORPROD, M-LP)."""
     s3: tuple[tuple[tuple[int, int], ...], ...]
-    """For each block, its pairs ``(j2, j3)`` of S3, j2 ≤ j3 < J_a (M-IDX-TENSORPROD)."""
+    """For each block, its pairs ``(j2, j3)`` of S3, j2 ≤ j3 < J'_a, its low-pass scale
+    included (M-IDX-TENSORPROD, M-LOWPASS)."""
     s4: tuple[tuple[tuple[int, int, int], ...], ...]
-    """For each block, its triples ``(j1, j2, j3)`` of S4, j1 ≤ j2 ≤ j3 < J_a (M-IDX-TENSORPROD)."""
+    """For each block, its triples ``(j1, j2, j3)`` of S4, j1 ≤ j2 ≤ j3 < J'_a, its low-pass
+    scale included (M-IDX-TENSORPROD, M-LOWPASS)."""
     _key: tuple[Any, ...] = field(repr=False)
 
     @property
     def n_blocks(self) -> int:
         return len(self.J)
+
+    @property
+    def lowpass_blocks(self) -> tuple[bool, ...]:
+        """Whether each block has a low-pass filter: every block with ``lowpass="ST"``, none with
+        ``None``, whatever its sizes (maths.md M-LOWPASS, "Tensor products"; OP-34 removed)."""
+        return (self.lowpass == "ST",) * self.n_blocks
 
     @property
     def n_scales(self) -> tuple[int, ...]:
@@ -1178,7 +1183,6 @@ class STPlanTensorProd(STPlan):
             "J": list(self.J),
             "L": list(self.L),
             "lowpass": self.lowpass,
-            "lowpass_blocks": list(self.lowpass_blocks),
             "kernel_size": self.kernel_size,
             "spatial_shape": list(self.spatial_shape),
             "pbc": list(self.pbc),
@@ -1207,12 +1211,14 @@ def build_statistics_plan_tensor_prod(
     :func:`build_plan_single_domain`. The static description of the loop, its index tables, crop
     widths and mean denominators, is built here too (:attr:`STPlanTensorProd.loop`).
 
-    Warns once, as STL does, for each block whose sizes are not divisible by 2^J_a: it has no
-    low-pass filter (M-LP, OP-34); and once when some means have no valid pixel, after the
-    missing values and the crop of maths.md M-CROP, never reduced to fit a block, listing them:
-    their coefficients are NaN, not computed and not stored, as on single-domain data (M-MEAN,
-    OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"); and once when some have a single pixel,
-    left out likewise (M-COV, "The window"). Raises a ``ValueError`` when no mean of a whole
+    With ``lowpass="ST"`` every block has its low-pass filter, whatever its sizes (maths.md
+    M-LOWPASS, "Tensor products": OP-34 removed). Warns once when some means have no valid
+    pixel, after the missing values and the crop of maths.md M-CROP, never reduced to fit a
+    block, listing them: their coefficients are NaN, not computed and not stored, as on
+    single-domain data (M-MEAN, OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"); once when
+    some have a single pixel, left out likewise (M-COV, "The window"); and once when some S3 or
+    S4 are 0 whatever the data, left out likewise (M-LOWPASS, "Terms that are 0 whatever the
+    data"). Raises a ``ValueError`` when no mean of a whole
     family can be computed. ``stacklevel`` places the warnings, as for
     ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller."""
     if not isinstance(data, Data) or data._geometry != "tensor_prod":
@@ -1228,9 +1234,9 @@ def build_statistics_plan_tensor_prod(
             "not available."
         )
     _check_standardize(standardize)
-    # The low-pass flags (M-LP, OP-34), with STL's warning, come with the plans of the blocks.
+    # The low-pass filter of every block, or of none (M-LOWPASS), comes with their plans.
     wavelets = build_wavelet_plan_tensor_prod(
-        cast(Any, data), J, L, kernel_size=kernel_size, lowpass=lowpass, stacklevel=stacklevel + 1
+        cast(Any, data), J, L, kernel_size=kernel_size, lowpass=lowpass
     )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     pairs = channel_pairs(matrix)
@@ -1246,13 +1252,10 @@ def build_statistics_plan_tensor_prod(
     # The means with no pixel left, or a single one, and the terms 0 whatever the data: the check
     # of single-domain data (M-MEAN, OP-3; M-COV, "The window"; M-LOWPASS).
     _check_empty_means(loop.means, loop.empty, stacklevel + 1, loop.one_pixel, loop.zero)
-    flags = list(wavelets.lowpass_blocks)
-    if all(flags):
+    if lowpass == "ST":
         _check_lowpass_arm_tensor_prod(loop, wavelets.J)
-    # S3 and S4 at every scale of J', the low-pass scale of each block included (M-LOWPASS).
-    scales = tuple(
-        range(block.J + int(flag)) for block, flag in zip(wavelets.blocks, flags, strict=True)
-    )
+    # S1 to S4 at every scale of J', the low-pass scale of each block included (M-LOWPASS).
+    scales = tuple(range(block.J + int(lowpass == "ST")) for block in wavelets.blocks)
     return STPlanTensorProd(
         geometry=type(data),
         wavelets=wavelets,
@@ -1263,16 +1266,12 @@ def build_statistics_plan_tensor_prod(
         kernel_size=wavelets.blocks[0].kernel_size,
         spatial_shape=wavelets.spatial_shape,
         lowpass=lowpass,
-        lowpass_blocks=tuple(flags),
         n_channels=data.n_channels,
         cross_matrix=matrix,
         pairs=pairs,
         standardize=bool(standardize),
         loop=loop,
-        first_layer=tuple(
-            tuple(range(block.J + int(flag)))
-            for block, flag in zip(wavelets.blocks, flags, strict=True)
-        ),
+        first_layer=tuple(tuple(js) for js in scales),
         s3=tuple(tuple((j2, j3) for j3 in js for j2 in range(j3 + 1)) for js in scales),
         s4=tuple(
             tuple((j1, j2, j3) for j3 in js for j2 in range(j3 + 1) for j1 in range(j2 + 1))

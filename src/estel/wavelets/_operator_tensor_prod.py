@@ -23,15 +23,15 @@ through a field of one geometry, and applies them along the axes of each block, 
 
 * :meth:`WaveletOperatorTensorProd.convolve`, the same convolution with its orientation right
   after the batch axis, as ``WaveletOperatorSingleDomain.apply`` places it, for the scattering loop;
-* :meth:`WaveletOperatorTensorProd.lowpass`, the last step of the low-pass filter φ⁽ᵃ⁾ of block
-  a (M-LP), realised as the plan of the block says (``lowpass_realization``,
-  ``lowpass_level``).
+* :meth:`WaveletOperatorTensorProd.lowpass`, the low-pass filter Φ⁽ᵃ⁾ of block a, the
+  smoothing of the block without its stride at the level of its last wavelet scale, J_a - 1
+  (maths.md M-LOWPASS, ``lowpass_level``).
 
 The wavelet W_j of M-W1-TENSORPROD is the product of the block convolutions, applied block after
 block in block order, block 0 first, as STL does; the scattering loop of task T3.2 composes
-them (``estel.scattering._loop_tensor_prod``). A block has a low-pass filter when
-``lowpass="ST"`` and its sizes are divisible by 2^J_a (M-LP, OP-34): its plan then goes down to
-level J_a, one downsampling more than its wavelets need.
+them (``estel.scattering._loop_tensor_prod``). With ``lowpass="ST"`` every block has its low-pass
+filter, whatever its sizes (M-LOWPASS, "Tensor products": OP-34 removed), and its plan goes down
+no further than its wavelets need.
 
 **Missing values** (LF8; maths.md M-MASK-TENSORPROD): the plan holds the mask m⁽⁰⁾ of the data
 on the product grid (:attr:`WaveletPlanTensorProd.mask`), which may vary along any block; the
@@ -47,8 +47,8 @@ plain step of the block (M-DOWN-MASK): the invalid inputs set to 0, the output r
 ``_operator.py``, and L_a = 4 for a 2D block, 2 for a 1D block. **Arguments** (OP-83,
 OP-8): J and L are lists with one entry per block, an entry ``None`` giving the default of the
 block; they are validated when the operator is built, with the sizes of each block divisible
-by 2^(J_a - 1) and, along a periodic block, at least 2^J_a, or 2^(J_a+1) with a low-pass filter
-(M-DATA-2D, "Size"), and the caller's lists are never modified.
+by 2^(J_a - 1) and, along a periodic block, more than 2^J_a pixels with a low-pass filter, at
+least 2^J_a without (M-DATA-2D, "Size"), and the caller's lists are never modified.
 """
 
 from __future__ import annotations
@@ -259,18 +259,16 @@ def build_wavelet_plan_tensor_prod(
     *,
     kernel_size: int | None = None,
     lowpass: str | None = None,
-    stacklevel: int = 1,
 ) -> WaveletPlanTensorProd:
     """The :class:`WaveletPlanTensorProd` of ``data``, with the J and L of each block; the values
     of ``data`` are not read. The defaults are those of M-DEF-TENSORPROD; the arguments are
     validated here, with the sizes of each block divisible by 2^(J_a - 1) (OP-8, OP-83) and long
-    enough along a periodic block (M-DATA-2D, "Size"): more than 2^J_a samples with
+    enough along a periodic block (M-DATA-2D, "Size"): more than 2^J_a pixels with
     ``lowpass="ST"``, at least 2^J_a with ``None``.
 
     With ``lowpass="ST"``, every block has its low-pass filter Φ⁽ᵃ⁾, at the level of its last
     wavelet scale, J_a - 1, without the stride (maths.md M-LOWPASS, "Tensor products": OP-34
-    removed). With ``None`` (the default here), no block has one. ``stacklevel`` is kept for the
-    callers, and no longer used: the warning of OP-34 is gone."""
+    removed). With ``None`` (the default here), no block has one."""
     if not isinstance(data, DataTensorProd):
         raise TypeError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
@@ -408,8 +406,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
     wavelet:
         ``"bump_steerable"``, the only wavelets of 1.0.0.
     lowpass:
-        ``"ST"``: the low-pass filter of each block whose sizes allow it (M-LP); ``None``, the
-        default here: none.
+        ``"ST"``: the low-pass filter of every block, whatever its sizes (M-LOWPASS);
+        ``None``, the default here: none.
     """
 
     __slots__ = ("_data", "_filters", "_plan")
@@ -429,7 +427,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         lowpass: str | None = None,
     ) -> None:
         plan = build_wavelet_plan_tensor_prod(
-            data, J, L, wavelet, kernel_size=kernel_size, lowpass=lowpass, stacklevel=2
+            data, J, L, wavelet, kernel_size=kernel_size, lowpass=lowpass
         )
         filters = build_wavelet_filters_tensor_prod(
             plan, data.backend, default_dtype(), default_device()
