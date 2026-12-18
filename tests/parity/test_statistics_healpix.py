@@ -21,6 +21,10 @@ stay compared, and nothing is left of the reductions and of the vectors
 oracle's reductions and flattening with STL's, on STL's own statistics
 (``tests/spec/test_healpix.py``).
 
+**LF6.** The low-pass scale J (maths.md M-LOWPASS) adds one entry to every scale axis and
+changes no wavelet term, which STL does not compute on HEALPix data: what LF33 left compared stays
+compared, at STL's scales (``_compare.wavelet_terms``).
+
 The configurations compared with STL are the full skies, ``full_8``, ``full_16_cross`` and
 ``nan_16``. ``nan_16`` runs on the fields with their NaN and its mask given, as STL builds its
 operator (OP-102), with ``ref_batch_mean=True``. The partial skies ``disc_16`` and
@@ -48,7 +52,14 @@ from numpy.typing import NDArray
 
 from estel import DataHealpix, STOperator, _config
 from estel.backend._protocol import DType
-from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    load_fixture,
+    read_manifest,
+    wavelet_terms,
+)
 
 CASE = "statistics_healpix"
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
@@ -138,7 +149,10 @@ def test_statistics_equal_stl(name: str, dtype: DType) -> None:
                 continue
             scale = float(np.sqrt(np.max(raw_var))) if family == "mean" else None
             expected = run.expected(name, f"{kind}_{family}")
-            assert_parity(np.asarray(stats.full_grid(family)), expected, dtype, scale=scale)
+            found = stats.full_grid(family)
+            if family in SCALE_AXES:  # at STL's scales, without the low-pass scale J (LF6)
+                found = wavelet_terms(found, expected, family)
+            assert_parity(np.asarray(found), expected, dtype, scale=scale)
 
 
 def test_the_configurations_exercise_what_they_are_named_for() -> None:

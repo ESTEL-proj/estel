@@ -83,16 +83,17 @@ def test_a_sky_without_mask_takes_one_plain_sum_per_map(
 ) -> None:
     """Without a mask, on the full sky, whose ``pbc`` is True, as on a partial one: nothing is
     proved, and every window is the whole level. The plan holds that one window per scale j3, as its
-    bounds, and neither the plan nor the filters hold a 0/1 map."""
+    bounds, the low-pass scale J included (maths.md M-LOWPASS), and neither the plan nor the
+    filters hold a 0/1 map."""
     data = _data(1, cell_ids)
     assert data.pbc is (cell_ids is None)
     operator = _operator(data, 2)
     plan = _plan(operator)
     assert plan.centring.regime == "slices"
     assert plan.centring.corrects
-    assert set(plan.centring.second_layer) == set(plan.second_layer) == {0, 1}
+    assert set(plan.centring.second_layer) == set(plan.second_layer) == {0, 1, 2}
     for j3, means in plan.centring.second_layer.items():
-        (npix,) = plan.wavelets.level_shapes[j3]
+        (npix,) = plan.wavelets.level_shapes[plan.wavelets.level_of(j3)]
         assert means.boxes == (((0, npix),),)
         np.testing.assert_array_equal(means.counts, [[npix]])
         assert plan.second_layer[j3].windows == ()
@@ -104,14 +105,28 @@ def test_a_sky_without_mask_takes_one_plain_sum_per_map(
 def test_a_masked_sky_takes_its_means_with_the_windows_of_the_level(
     cell_ids: NDArray[np.int64] | None,
 ) -> None:
-    """With a mask: the windows of the means are the distinct 0/1 maps of the level, one product of
-    the zeroed maps with them; their intersections counted by the plan."""
-    plan = _plan(_operator(_data(1, cell_ids, masked=True), 2))
+    """With a mask: the windows of the means are the distinct 0/1 maps of the level, those of the
+    oracle's maps (the low-pass band at J included, maths.md M-LOWPASS), one product of the zeroed
+    maps with them; their intersections counted by the plan."""
+    data = _data(1, cell_ids, masked=True)
+    plan = _plan(_operator(data, 2))
     assert plan.centring.regime == "weights"
-    assert set(plan.centring.second_layer) == {0, 1}
+    assert set(plan.centring.second_layer) == {0, 1, 2}
+    zero = np.zeros((1, 1, data.shape[-1]))
+    wavelet = healpix.spec_windows_centred_healpix(
+        2, healpix.spec_maps_healpix(zero, 4, cell_ids, 2, 2, data.mask)
+    )
+    lowpass = healpix.spec_windows_lowpass_healpix(
+        2, healpix.spec_maps_lowpass_healpix(zero, 4, cell_ids, 2, 2, data.mask)
+    )
+    oracle = {
+        j3: [wavelet["first"][j3], *(wavelet["second"][j2, j3] for j2 in range(j3 + 1))]
+        for j3 in (0, 1)
+    }
+    oracle[2] = list(lowpass["maps"].values())
     for j3, means in plan.centring.second_layer.items():
         windows = plan.second_layer[j3].windows
-        assert len(windows) == 2
+        assert len(windows) == len({w.tobytes() for w in oracle[j3]})
         assert means.boxes == ()
         expected = [[float((a * b).sum()) for b in windows] for a in windows]
         np.testing.assert_array_equal(means.counts, expected)
@@ -176,20 +191,22 @@ def test_the_statistics_equal_the_oracle(
 
 @pytest.mark.parametrize("norm", ["none", "self"])
 def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(norm: str) -> None:
-    """The four pixels of depth 1 of one pixel of ``nside`` 1, J = 2: scale 1 has one pixel, so its
-    S1 and S2 together, its S3 and its S4 are not computed (M-COV, "The window"), although the sky
-    has no mask: named by the plan and by one warning, absent from the vector, NaN in the full grid
-    exactly where the oracle has NaN; the other coefficients equal the oracle's, and the gradient
-    is finite."""
+    """The four pixels of depth 1 of one pixel of ``nside`` 1, J = 2: scale 1 has one pixel, and the
+    low-pass scale 2 with it, at the same level (maths.md M-LOWPASS), so their S1 and S2 together,
+    their S3 and their S4 are not computed (M-COV, "The window"), although the sky has no mask:
+    named by the plan and by one warning, absent from the vector, NaN in the full grid exactly
+    where the oracle has NaN; the other coefficients equal the oracle's, and the gradient is
+    finite."""
     cell_ids = np.arange(4)
     data = _data(2, cell_ids, depth=1)
-    with pytest.warns(UserWarning, match=r"^6 mean\(s\) have a single pixel left") as caught:
+    with pytest.warns(UserWarning, match=r"^16 mean\(s\) have a single pixel left") as caught:
         operator = STOperator(data, 2, 2, standardize=False)
     assert len(caught) == 1
     assert _plan(operator).one_pixel == (
         ("S1", 1),
-        *(("S3", j2, 1) for j2 in (0, 1)),
-        *(("S4", j1, j2, 1) for j1, j2 in ((0, 0), (0, 1), (1, 1))),
+        ("S1", 2),
+        *(("S3", j2, j3) for j3 in (1, 2) for j2 in range(j3 + 1)),
+        *(("S4", j1, j2, j3) for j3 in (1, 2) for j2 in range(j3 + 1) for j1 in range(j2 + 1)),
     )
     assert _plan(operator).empty_scales == ()  # a scale over one pixel is not an empty one
     stats = operator.apply(data, norm=norm)
@@ -199,7 +216,7 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(norm: str) -> No
     )
     _assert_equal(stats, expected, 1.0)
     for family in ("S1", "S2"):
-        assert np.isnan(_numpy(stats.full_grid(family))[:, :, :, 1]).all()
+        assert np.isnan(_numpy(stats.full_grid(family))[:, :, :, 1:]).all()
 
     backend = _registry.current_backend()
     other = _operator(data, 2)

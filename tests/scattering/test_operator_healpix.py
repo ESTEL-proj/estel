@@ -237,16 +237,17 @@ def test_a_masked_operator_builds_the_tables_of_a_level_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The masks of the plan and the filters share the tables of each level (task T5.7): a
-    masked operator builds the stencils and the decimation of a level once, its plan holds none
+    masked operator builds the stencils and the decimation of a level once, and the table of
+    the low-pass filter once (``decimate=False``, maths.md M-LOWPASS); its plan holds none
     of them (they pass from the plan's construction to the filters' as a value), and filters
     built again from the plan build theirs."""
-    builds: list[tuple[str, int]] = []
+    builds: list[tuple[str, int, bool]] = []
 
     def counted(name: str) -> Any:
         build = getattr(_operator_healpix, name)
 
         def wrapper(cell_ids: Any, depth: int, **kwargs: Any) -> Any:
-            builds.append((name, depth))
+            builds.append((name, depth, kwargs.get("decimate", True)))
             return build(cell_ids, depth, **kwargs)
 
         return wrapper
@@ -255,19 +256,17 @@ def test_a_masked_operator_builds_the_tables_of_a_level_once(
         monkeypatch.setattr(_operator_healpix, name, counted(name))
     data = DataHealpix(_field((192,)), mask=_hole(192))
     operator = _operator(data, 2)
-    assert sorted(builds) == [
-        ("decimation_healpix", 2),
-        ("stencils_healpix", 1),
-        ("stencils_healpix", 2),
+    expected = [
+        ("decimation_healpix", 1, False),  # Φ at the level of the last scale, nside 2
+        ("decimation_healpix", 2, True),
+        ("stencils_healpix", 1, True),
+        ("stencils_healpix", 2, True),
     ]
+    assert sorted(builds) == expected
     wavelets = cast(Any, operator.plan).wavelets
     assert isinstance(wavelets, _operator_healpix.WaveletPlanHealpix)
     held = [getattr(wavelets, f.name) for f in dataclasses.fields(wavelets)]
     assert not any(isinstance(v, _operator_healpix.PlanTablesHealpix) for v in held)
     builds.clear()
     STOperator.from_statistics(operator.apply(data))
-    assert sorted(builds) == [
-        ("decimation_healpix", 2),
-        ("stencils_healpix", 1),
-        ("stencils_healpix", 2),
-    ]
+    assert sorted(builds) == expected

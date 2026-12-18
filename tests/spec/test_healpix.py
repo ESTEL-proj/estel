@@ -49,7 +49,14 @@ from numpy.typing import NDArray
 
 from estel._spec import common
 from estel._spec import healpix as spec
-from tests.parity._compare import assert_parity, compares, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    load_fixture,
+    read_manifest,
+    wavelet_terms,
+)
 
 CASE = "statistics_healpix"
 """The fixture of STL's statistics (T5.3)."""
@@ -429,6 +436,8 @@ def test_statistics_equal_the_fixture(name: str) -> None:
     (``tests/spec/test_centred_covariances.py`` ties them to the centred ones). The reductions and
     the flattening are compared whole, on STL's own ``store`` statistics. ``spec_apply_healpix``
     with ``norm="self"``, the reductions and the flattening gives what its steps give one by one.
+    Since LF6 its families hold the low-pass scale J, which STL does not compute: they are compared
+    at STL's scales (``_compare.wavelet_terms``), and its reductions are those of M-LOWPASS.
 
     Slow: the oracle loops over the coefficients of J = 3 at ``nside`` 16 (decision 4 on #165).
     """
@@ -469,7 +478,10 @@ def test_statistics_equal_the_fixture(name: str) -> None:
             if not compares(CASE, name, key):
                 continue
             scale = float(np.sqrt(np.max(raw_var))) if family == "mean" else None
-            assert_parity(stats[family], expected(f"{kind}_{family}"), scale=scale)
+            found = stats[family]
+            if family in SCALE_AXES:  # at STL's scales, without the low-pass scale J (LF6)
+                found = wavelet_terms(found, expected(f"{kind}_{family}"), family)
+            assert_parity(found, expected(f"{kind}_{family}"), scale=scale)
 
     def reduce(stats: dict[str, Any], iso: bool, angular: bool, scale: bool) -> dict[str, Any]:
         out = common.spec_iso(stats) if iso else stats
@@ -515,7 +527,14 @@ def test_statistics_equal_the_fixture(name: str) -> None:
         flatten=True,
         **self_options,
     )
-    reduced = reduce(stored, True, True, True)
+    # With the terms at the low-pass scale J, as M-LOWPASS reduces them (LF6).
+    reduced = common.spec_scale_cosine_lowpass(
+        common.spec_angular_fourier_lowpass(
+            common.spec_iso_lowpass(stored), config["harmonics_angle"], after_iso=True
+        ),
+        config["harmonics_scale"],
+        config["dj"],
+    )
     for family in ("S3", "S4"):
         np.testing.assert_array_equal(applied[family], reduced[family])
     np.testing.assert_array_equal(
