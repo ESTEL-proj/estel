@@ -42,6 +42,7 @@ from tests.parity._compare import (
     full_grid,
     load_fixture,
     read_manifest,
+    wavelet_terms_tensor_prod,
     without_changed_s2,
     without_removed_means,
 )
@@ -136,8 +137,10 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
         assert_parity(_numpy(stats.full_grid("var")), arrays[f"{prefix}_var"])
     for family in ("S1", "S2"):
         grid = full_grid(arrays, f"{prefix}_{family}")
-        grid = without_removed_means(grid, "scattering_tensor_prod", name)
-        found = _numpy(stats.full_grid(family))
+        found = wavelet_terms_tensor_prod(_numpy(stats.full_grid(family)), grid)
+        found, grid = (
+            without_removed_means(g, "scattering_tensor_prod", name) for g in (found, grid)
+        )
         if family == "S2":
             found, grid = (
                 without_changed_s2(g, "scattering_tensor_prod", name) for g in (found, grid)
@@ -146,7 +149,7 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
     for family in ("S3", "S4"):
         if compares("scattering_tensor_prod", name, family):
             grid = full_grid(arrays, f"{name}_st_{family}")
-            assert_parity(_numpy(stats.full_grid(family)), grid)
+            assert_parity(wavelet_terms_tensor_prod(_numpy(stats.full_grid(family)), grid), grid)
     if config.get("standardize", False):
         assert stats._standardization is not None
         for key, removed in zip(
@@ -187,6 +190,8 @@ def test_normalised_statistics_equal_stl() -> None:
             s2_ref = full_grid(arrays, f"{run}_s2_ref")
             grids["s2_ref"] = (_numpy(stats._reference.s2_sqrt), s2_ref)
         for family, (found, expected) in grids.items():
+            # LF6: at STL's scales, the low-pass entries of S3 and S4 left out.
+            found = wavelet_terms_tensor_prod(found, expected, 2 if family == "s2_ref" else 3)
             if family in ("S1", "S2", "s2_ref"):
                 found, expected = (
                     without_removed_means(g, "statistics_tensor_prod", SINGLE)

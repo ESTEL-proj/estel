@@ -20,6 +20,7 @@ tolerance to make it pass.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -43,6 +44,14 @@ scale j alone, its S1 staying compared."""
 def _s2(*scales: tuple[int, ...]) -> Removed:
     """The keys of the S2 of ``scales``, multi-indices of a tensor product, without their S1."""
     return frozenset(("S2", j) for j in scales)
+
+
+def _lowpass(*J: int) -> Removed:  # noqa: N803 (maths.md notation)
+    """LF6 on tensor products: the keys of the S1 and S2 means of every scale with the low-pass
+    filter of some block, j_a = J_a, whose level changed from J_a to J_a - 1 (maths.md
+    M-LOWPASS), for the blocks of J scales ``J``."""
+    scales = itertools.product(*(range(n + 1) for n in J))
+    return frozenset(("S1", j) for j in scales if any(a == n for a, n in zip(j, J, strict=True)))
 
 
 VAR = frozenset({"var"})
@@ -105,22 +114,30 @@ REMOVED: dict[str, dict[str, Removed]] = {
     # block 1, its low-pass scale 3 included), reduced by OP-13 and left empty by M-CROP (OP-3).
     # LF33 removes var everywhere but in A_standardized, and the S2 of the scales it corrects.
     "scattering_tensor_prod": {
-        **dict.fromkeys(("A", "A_cross_matrix", "F", "single_2d"), VAR),
-        "B": VAR | {"S3", "S4"} | _s2(*((i, j) for i in range(3) for j in range(3) if i + j < 4)),
-        "C": VAR | _s2((2, 0)),
+        **dict.fromkeys(("A", "A_cross_matrix"), VAR | _lowpass(2, 2)),
+        "A_standardized": _lowpass(2, 2),
+        "F": VAR | _lowpass(2, 3),
+        "single_2d": VAR | _lowpass(2),
+        "B": VAR
+        | {"S3", "S4"}
+        | _s2(*((i, j) for i in range(3) for j in range(3) if i + j < 4))
+        | _lowpass(2, 2),
+        "C": VAR | _s2((2, 0)) | _lowpass(2, 1),
         "D": VAR
         | {"S3", "S4"}
-        | _s2(*((i, 1, j) for i in range(3) for j in range(3) if i + j < 4)),
-        "E": VAR | {"S3", "S4"} | _s2((0, 2), (1, 2)),
+        | _s2(*((i, 1, j) for i in range(3) for j in range(3) if i + j < 4))
+        | _lowpass(2, 1, 2),
+        "E": VAR | {"S3", "S4"} | _s2((0, 2), (1, 2)) | _lowpass(2, 2),
         "G": VAR
         | {"S3", "S4"}
         | {("S1", (2, j)) for j in range(4)}
-        | _s2(*((i, j) for i in (0, 1, 3) for j in range(4) if i + j < 6)),
-        "one_d_one_d": VAR | {"S3", "S4"} | _s2((2, 0), (2, 1)),
-        "single_1d": VAR | {"S3", "S4"} | _s2((0,), (1,)),
+        | _s2(*((i, j) for i in (0, 1, 3) for j in range(4) if i + j < 6))
+        | _lowpass(3, 3),
+        "one_d_one_d": VAR | {"S3", "S4"} | _s2((2, 0), (2, 1)) | _lowpass(2, 2),
+        "single_1d": VAR | {"S3", "S4"} | _s2((0,), (1,)) | _lowpass(2),
     },
-    # As C: the one scale LF33 corrects, with the S1 its S2 normalises.
-    "statistics_tensor_prod": {SINGLE: VAR | {"vector", ("S1", (2, 0))}},
+    # As C: the one scale LF33 corrects, with the S1 its S2 normalises; and LF6's.
+    "statistics_tensor_prod": {SINGLE: VAR | {"vector", ("S1", (2, 0))} | _lowpass(2, 1)},
 }
 """The comparisons with STL removed, by fixture, configuration and family: ESTEL changed these
 values on purpose, so that STL no longer gives them. A pull request that changes values removes
@@ -178,6 +195,15 @@ single_2d). In ``statistics_tensor_prod``, the blocks of C, the normalised S1 an
 scale corrected, its reference, var and the two flat vectors, which hold them. The synthesis loss
 of ``gradient_tensor_prod`` holds var and that scale, so that its value and its gradient differ
 from STL's as a whole: its test is removed.
+
+LF6 on tensor products (maths.md M-LOWPASS, "Tensor products"): the low-pass filter of a block
+is at the level J_a - 1, not J_a, so the S1 and S2 of every scale with the low-pass filter of
+some block change: their means go, configuration by configuration (the keys of :func:`_lowpass`),
+the reference ``s2_ref`` there with them. The wavelet entries of S1 to S4 stay compared, at the
+scales of STL (:func:`wavelet_terms_tensor_prod`): S3 and S4 where LF57 and LF33 left them
+compared (A and its variants, C, F, single_2d), and the S1 and S2 of the wavelet scales; the
+low-pass entries that S3 and S4 gain, and the scale that F's block of 12 pixels gains (OP-34
+removed), have no counterpart in STL.
 
 LF33 on HEALPix data, whose plan proves no mean zero: ``var``, S2, S3 and S4 of every configuration
 of ``statistics_healpix`` compared with STL, full skies without a mask included, with the references
@@ -261,6 +287,24 @@ def wavelet_terms(
             f"the low-pass scale, on some of its scale axes {axes} only (maths.md M-LOWPASS)."
         )
     return found[tuple(slice(n) for n in expected.shape)]
+
+
+def wavelet_terms_tensor_prod(grid: Any, expected: NDArray[Any], first: int = 3) -> NDArray[Any]:
+    """ESTEL's full grid ``grid`` of a family of a tensor product, or its reference ``s2_ref``
+    (``first=2``), at the scales of STL's grid ``expected`` (maths.md M-LOWPASS; LF6): the axes
+    from ``first`` on are the scale axes, then as many orientation axes; each scale axis is
+    STL's or one entry longer, the low-pass scale of a block that STL's family does not hold, at
+    its end, which is left out; every other axis is STL's. Nothing of STL's grid is left out."""
+    found = np.asarray(grid)
+    n_scales = (found.ndim - first) // 2
+    more = np.subtract(found.shape, np.shape(expected))
+    grown = set(np.flatnonzero(more).tolist())
+    if not grown <= set(range(first, first + n_scales)) or not set(more.tolist()) <= {0, 1}:
+        raise AssertionError(
+            f"shape {found.shape} is not STL's {np.shape(expected)} with at most one more "
+            f"entry, the low-pass scale of a block, on its scale axes (maths.md M-LOWPASS)."
+        )
+    return found[tuple(slice(n) for n in np.shape(expected))]
 
 
 def lowpass_in_vector(
