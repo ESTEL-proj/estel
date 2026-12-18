@@ -42,8 +42,8 @@ are concatenated at the end, S4 packed with its real diagonal (``_loop.compact_b
 §10.5.3, §10.5.9): no full-grid tensor is written in the computation (review rule X5). The
 loops run over scales, levels and channel pairs, as STL's, never over pixels or orientations.
 
-**The low-pass scale** (maths.md M-LOWPASS; LF6). On 1D and 2D data the last level holds one
-more scale, j = J, after the wavelet scale J-1: its filter is the low-pass filter Φ, with one
+**The low-pass scale** (maths.md M-LOWPASS; LF6). On 1D, 2D and HEALPix data the last level holds
+one more scale, j = J, after the wavelet scale J-1: its filter is the low-pass filter Φ, with one
 orientation. The band map is X = Φ x (:func:`_lowpass_map`), the arms are the low-pass maps Φ
 U_{j2} of every modulus and of that of X itself (:func:`_lowpass_arms`), and their means go the
 way of those of the other scales, S3 and S4 being one Gram product of J L + 1 rows per channel.

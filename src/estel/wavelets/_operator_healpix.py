@@ -130,9 +130,7 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
         out = _apply_table(self.smoothing_table(tables), np.asarray(inputs, dtype=np.float64))
         return out if reweight is None else out * reweight
 
-    def lowpass_reads(
-        self, window: BoolMap, tables: PlanTablesHealpix | None = None
-    ) -> BoolMap:
+    def lowpass_reads(self, window: BoolMap, tables: PlanTablesHealpix | None = None) -> BoolMap:
         """HEALPix :meth:`WaveletPlanSingleDomain.lowpass_reads`: the pixels of the rows of the
         table of Φ whose output pixel is in ``window``."""
         table = self.smoothing_table(tables)
@@ -290,7 +288,6 @@ def build_wavelet_plan_with_tables_healpix(
         scale_levels=scale_levels,
         levels=levels,
         level_shapes=level_shapes,
-        lowpass_realization="smoothing_undecimated",
         lowpass_level=last,
         masks=masks,
         _key=(DataHealpix, n_scales, n_gauges, size, depth, static_ids, static_mask, "healpix"),

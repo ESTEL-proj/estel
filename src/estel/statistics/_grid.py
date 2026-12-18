@@ -25,8 +25,9 @@ The axes have names, used by ``STStatistics.select`` (transfer document, Part II
   chunk per channel pair, holding the dense array of its bins (the axis ``bin`` plays the role
   of the orientations of the other families), every entry real (task T4.4).
 
-On 1D and 2D data every scale axis holds the J wavelet scales, then the low-pass scale J, whose
-filter has orientation 0 only (maths.md M-LOWPASS): the full grid is NaN at its other orientations.
+On 1D, 2D and HEALPix data every scale axis holds the J wavelet scales, then the low-pass scale J,
+whose filter has orientation 0 only (maths.md M-LOWPASS): the full grid is NaN at its other
+orientations.
 
 ``iso`` replaces the orientations of S1 and S2 by nothing, those of S3 by ``dl`` (l3 - l2 mod
 L) and those of S4 by ``dl2``, ``dl3`` (l2 - l1, l3 - l1 mod L); ``angular_fourier`` prefixes

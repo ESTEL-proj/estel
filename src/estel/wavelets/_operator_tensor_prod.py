@@ -241,7 +241,7 @@ class WaveletPlanTensorProd(WaveletPlan):
             block.L,
             "bump_steerable",
             block.kernel_size,
-            lowpass="smoothing_undecimated" if block.has_lowpass else None,
+            lowpass=block.has_lowpass,
         )
 
 
@@ -310,7 +310,7 @@ def build_wavelet_plan_tensor_prod(
                 n_orientations,
                 wavelet,
                 size,
-                lowpass="smoothing_undecimated" if lowpass == "ST" else None,
+                lowpass=lowpass == "ST",
             )
         )
     axes = tuple(spec.axes for spec in specs)

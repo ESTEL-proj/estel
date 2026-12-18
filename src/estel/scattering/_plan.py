@@ -19,7 +19,7 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   ``levels``; in 1.0.0 scale ``j`` is computed at level d = j (STL's ``j_to_dg``), so the
   levels are 0 … J-1. Every mean is taken at the level of the scale of the last convolution
   of its operands, read from ``scale_levels``.
-* **The low-pass scale** (maths.md M-LOWPASS; LF6): on 1D and 2D data the index sets hold one
+* **The low-pass scale** (maths.md M-LOWPASS; LF6): on single-domain data the index sets hold one
   more scale, j = J, whose filter is the low-pass filter Φ, with one orientation, at the level of
   the scale J-1. That level therefore holds two bands, that of the last wavelet scale and that
   of Φ.
@@ -459,8 +459,8 @@ class _PlanFieldsSingleDomain:
     low-pass filter and how it is realised, the masks and reweighting maps, and the rules of
     borders and masks."""
     scales: tuple[int, ...]
-    """The index set of S1 and S2: the wavelet scales 0 … J-1, then, on 1D and 2D data, the
-    low-pass scale J (M-LOWPASS)."""
+    """The index set of S1 and S2: the wavelet scales 0 … J-1, then the low-pass scale J
+    (M-LOWPASS)."""
     s3_pairs: tuple[tuple[int, int], ...]
     """The index set of S3: ``(j2, j3)``, j2 ≤ j3, in STL's loop order (M-S3)."""
     s4_triples: tuple[tuple[int, int, int], ...]
@@ -544,7 +544,8 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
 
     @property
     def has_lowpass(self) -> bool:
-        """Whether the statistics have the low-pass scale J (M-LOWPASS): on 1D and 2D data."""
+        """Whether the statistics have the low-pass scale J (M-LOWPASS): always, on 1D, 2D and
+        HEALPix data."""
         return self.wavelets.has_lowpass
 
     def orientations_at(self, j: int) -> int:
@@ -769,7 +770,7 @@ def build_plan_with_tables_single_domain(
     _check_standardize(standardize)
     pairs = channel_pairs(matrix)
     spectrum = _spectrum_single_domain(wavelets, J, compute_PS, n_bins, Jmin, spectrum_method)
-    # The wavelet scales, then the low-pass scale J of 1D and 2D data (M-LOWPASS).
+    # The wavelet scales, then the low-pass scale J (M-LOWPASS).
     scales = tuple(range(wavelets.J + int(wavelets.has_lowpass)))
     scale_levels = tuple(wavelets.level_of(j) for j in scales)
     s3_pairs = tuple((j2, j3) for j3 in scales for j2 in range(j3 + 1))
@@ -1566,7 +1567,8 @@ def _check_empty_means(
             '§1.15, "Terms that are 0 whatever the data"): the arm Φ U_J of their pair is '
             "constant over its window for every input. Use a smaller J or larger data: these "
             "terms come from the last level, J-1, when a periodic axis has only 4 pixels there, "
-            "or when the missing values and the border crop leave it very few valid pixels.",
+            "or when the missing values, the border crop or the edge of a partial sky leave it "
+            "very few valid pixels.",
             UserWarning,
             stacklevel=stacklevel + 1,
         )

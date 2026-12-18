@@ -45,9 +45,10 @@ downsampling, ``_conv(x, tables, level)``, ``_downsample(x, weights, level)`` an
 ``_crop_weights(level, border, end)``, and only this module reads the banks of ``estel.wavelets``
 and the mask builders of ``estel.data``: CI checks it (reference, §2.4). A tensor product composes
 the plans and arrays of its blocks in ``_operator_tensor_prod.py``, whose operator calls the hooks
-of ``DataTensorProd`` block by block. The low-pass filter is described here, and applied as the
-plan says (:data:`LowpassRealization`): :meth:`WaveletOperatorSingleDomain.lowpass` on 1D and 2D
-data (maths.md M-LOWPASS), ``WaveletOperatorTensorProd.lowpass`` on tensor products (M-LP).
+of ``DataTensorProd`` block by block. The low-pass filter is described here, the smoothing of a
+downsampling step without its stride at the level of the last scale (maths.md M-LOWPASS):
+:meth:`WaveletOperatorSingleDomain.lowpass` on 1D, 2D and HEALPix data,
+``WaveletOperatorTensorProd.lowpass`` on tensor products.
 
 **Scales and levels** (maths.md M-NOT; transfer document, Part III, §19.12, point 5): a scale ``j``
 indexes a wavelet, a level ``d`` a resolution, the data downsampled ``d`` times. The plan holds the
@@ -104,17 +105,6 @@ Level = tuple[int, ...]
 """A level of any geometry, as a tuple: ``(d,)`` for single-domain data, the multi-index
 d = (d₀, …, d_{B-1}) of a tensor product, the field downsampled d_a times along block a
 (maths.md M-NOT, M-NOT-TENSORPROD; the segments of ``statistics._layout``)."""
-
-LowpassRealization = Literal["smoothing_cascade", "smoothing_undecimated"]
-"""How a low-pass filter is computed from the level of the last wavelet scale:
-``"smoothing_cascade"``, one more downsampling, as in STL (maths.md M-LP: the blocks of tensor
-products of 1.0.0; the default of a plan without the low-pass scale, HEALPix data);
-``"smoothing_undecimated"``, the smoothing of that step without its stride (M-LOWPASS: 1D and 2D
-data, and the blocks of tensor products since LF6)."""
-
-LOWPASS_GEOMETRIES = ("1d", "2d")
-"""The single-domain geometries whose statistics have the low-pass scale J (maths.md M-LOWPASS), by
-the name they declare (``Data._geometry``); HEALPix data follow with LF6."""
 
 Box = tuple[tuple[int, int], ...]
 """A rectangle of pixels of a level: its bounds ``(start, stop)`` on each spatial axis."""
@@ -426,16 +416,12 @@ class WaveletPlanSingleDomain(WaveletPlan):
     :attr:`scale_levels` (0 … J-1 in 1.0.0)."""
     level_shapes: tuple[tuple[int, ...], ...]
     """The spatial shape at each level of :attr:`levels`."""
-    lowpass_realization: LowpassRealization
-    """How the low-pass filter φ_J is realised (:data:`LowpassRealization`): the cascade of the
-    smoothing kernels of J downsamplings (maths.md M-NOT), the last one without its stride on 1D
-    and 2D data (M-LOWPASS), with it along the blocks of tensor products, as in STL (M-LP)."""
     lowpass_level: int
-    """The level at which the low-pass filter is read. On 1D and 2D data, and along a block of a
-    tensor product with ``lowpass="ST"``, the level of the last wavelet scale, J-1 (maths.md
-    M-LOWPASS). With ``"smoothing_cascade"``, one below it, J, the data downsampled J times: the
-    :attr:`levels` of HEALPix data, whose statistics have no low-pass coefficient yet (LF6), stop
-    before it."""
+    """The level at which the low-pass filter is read: that of the last wavelet scale, J-1, where
+    the smoothing of the next downsampling step is applied without its stride (maths.md
+    M-LOWPASS), on 1D, 2D and HEALPix data and along a block of a tensor product with
+    ``lowpass="ST"``. A block with ``lowpass=None`` has no low-pass filter: its
+    ``lowpass_level`` is J, one past its :attr:`levels`."""
     masks: MaskMaps | None
     """The static masks and reweighting maps of the data (M-DOWN-MASK, M-MASK), or ``None``
     when no value is missing."""
@@ -444,8 +430,8 @@ class WaveletPlanSingleDomain(WaveletPlan):
     @property
     def has_lowpass(self) -> bool:
         """Whether the plan goes down to :attr:`lowpass_level`, so that the low-pass filter is
-        computed: always on 1D and 2D data (maths.md M-LOWPASS), and on a block of a tensor product
-        whose sizes are divisible by 2^J, with ``lowpass="ST"`` (M-LP)."""
+        computed: always on 1D, 2D and HEALPix data (maths.md M-LOWPASS), and on every block of a
+        tensor product with ``lowpass="ST"``."""
         return self.lowpass_level in self.levels
 
     def level_of(self, j: int) -> int:
@@ -760,7 +746,7 @@ def build_wavelet_plan_with_tables_single_domain(
         n_orientations,
         wavelet or WAVELETS_CARTESIAN[0],
         size,
-        lowpass="smoothing_undecimated",
+        lowpass=True,
     )
     return plan, None
 
@@ -784,15 +770,15 @@ def _wavelet_plan_cartesian(
     wavelet: str,
     size: int,
     *,
-    lowpass: LowpassRealization | None = None,
+    lowpass: bool = False,
 ) -> WaveletPlanCartesian:
     """The :class:`WaveletPlanCartesian` of a Cartesian ``geometry`` with the static metadata
     given, and J, L and K already validated: of data (:func:`build_wavelet_plan_single_domain`),
     or of one block of a tensor product (``estel.wavelets._operator_tensor_prod``).
 
-    ``lowpass`` says how its low-pass filter is computed: ``"smoothing_undecimated"`` for 1D and
-    2D data and for a block of a tensor product with ``lowpass="ST"``, at the level of the last
-    wavelet scale (maths.md M-LOWPASS); ``None`` for a block with ``lowpass=None``."""
+    ``lowpass`` says whether it has its low-pass filter, at the level of the last wavelet scale
+    (maths.md M-LOWPASS): True for 1D and 2D data and for a block of a tensor product with
+    ``lowpass="ST"``, False for a block with ``lowpass=None``."""
     ndim = cast(int, geometry.ndim)  # the class constant of a Cartesian geometry
     scale_levels, lowpass_level, levels = _levels_cartesian(n_scales, lowpass)
     # The blocks of a tensor product hold no mask: the masks of the product grid are those of
@@ -807,7 +793,7 @@ def _wavelet_plan_cartesian(
             kernel_size=size,
             threshold=geometry._nan_threshold,
             pbc=pbc,
-            lowpass=lowpass == "smoothing_undecimated",
+            lowpass=lowpass,
         )
     )
     static_mask = None if mask is None else _StaticMask(mask)
@@ -824,7 +810,6 @@ def _wavelet_plan_cartesian(
         scale_levels=scale_levels,
         levels=levels,
         level_shapes=tuple(tuple(n // 2**d for n in spatial) for d in levels),
-        lowpass_realization=lowpass or "smoothing_cascade",
         lowpass_level=lowpass_level,
         masks=masks,
         _key=(
@@ -844,22 +829,17 @@ def _wavelet_plan_cartesian(
     )
 
 
-def _levels_cartesian(
-    n_scales: int, lowpass: LowpassRealization | None
-) -> tuple[tuple[int, ...], int, tuple[int, ...]]:
+def _levels_cartesian(n_scales: int, lowpass: bool) -> tuple[tuple[int, ...], int, tuple[int, ...]]:
     """The levels of a Cartesian plan with ``n_scales`` scales: the level of each scale, that of
-    the low-pass filter, and those the loop goes through, down to the low-pass level when the
-    plan has a low-pass filter (:attr:`WaveletPlanSingleDomain.scale_levels`, ``lowpass_level``,
-    ``levels``). One function for the plan and for the check of its periodic axes
-    (:func:`_periodic_overrun_cartesian`)."""
+    the low-pass filter, and those the loop goes through
+    (:attr:`WaveletPlanSingleDomain.scale_levels`, ``lowpass_level``, ``levels``). One function
+    for the plan and for the check of its periodic axes (:func:`_periodic_overrun_cartesian`)."""
     # The level of each scale: in 1.0.0, scale j at level d = j (maths.md M-NOT).
     scale_levels = tuple(range(n_scales))
-    # The low-pass filter φ_J is read at the level of the last wavelet scale (M-LOWPASS), or one
-    # level below it, after the last downsampling of the cascade (M-LP).
+    # The low-pass filter φ_J is read at the level of the last wavelet scale (M-LOWPASS); a plan
+    # without it has its lowpass_level one past its levels.
     last = max(scale_levels)
-    lowpass_level = last if lowpass == "smoothing_undecimated" else last + 1
-    levels = tuple(range((last if lowpass is None else lowpass_level) + 1))
-    return scale_levels, lowpass_level, levels
+    return scale_levels, last if lowpass else last + 1, tuple(range(last + 1))
 
 
 # ---------------------------------------------------------------------- the arrays
@@ -1523,21 +1503,18 @@ def _check_scales_cartesian(
     return n
 
 
-def _realization_cartesian(lowpass: str | None, tensor_prod: bool) -> LowpassRealization | None:
-    """How the low-pass filter of a Cartesian grid is computed: without the last stride, on 1D and
-    2D data always, and on every block of a tensor product with ``lowpass="ST"``, whatever its sizes
-    (maths.md M-LOWPASS, "Tensor products": OP-34 removed); ``None`` on a block with
-    ``lowpass=None``."""
-    if not tensor_prod or lowpass == "ST":
-        return "smoothing_undecimated"
-    return None
+def _has_lowpass_cartesian(lowpass: str | None, tensor_prod: bool) -> bool:
+    """Whether a Cartesian grid has its low-pass filter: 1D and 2D data always, and every block of
+    a tensor product with ``lowpass="ST"``, whatever its sizes (maths.md M-LOWPASS, "Tensor
+    products": OP-34 removed); not a block with ``lowpass=None``."""
+    return not tensor_prod or lowpass == "ST"
 
 
 def _periodic_overrun_cartesian(
     spatial: tuple[int, ...],
     n_scales: int,
     kernel_size: int,
-    lowpass: LowpassRealization | None,
+    lowpass: bool,
 ) -> tuple[int, int, int, str] | None:
     """The first step of the loop of a Cartesian plan that pads a periodic axis by more than the
     axis holds, which circular padding cannot give in one wrap: ``(level, size, width, step)``,
@@ -1547,8 +1524,8 @@ def _periodic_overrun_cartesian(
     Read from the levels of the plan (:func:`_levels_cartesian`): each level of a wavelet scale
     convolves, padding each axis by ⌊K/2⌋ (maths.md M-CONV), and each level but the last
     downsamples, padding it by 2 before and 3 after, the smoothing kernel (M-DOWN); with
-    ``lowpass``, the smoothing from the level of the last scale is the low-pass filter (M-LP,
-    M-LOWPASS), with the same padding."""
+    ``lowpass``, the smoothing from the level of the last scale is the low-pass filter
+    (M-LOWPASS), with the same padding."""
     scale_levels, _, levels = _levels_cartesian(n_scales, lowpass)
     smoothing = smoothing_kernel_cartesian(len(spatial)).shape
     down = max(max((k - 1) // 2, k // 2) for k in smoothing)
@@ -1559,7 +1536,7 @@ def _periodic_overrun_cartesian(
             steps.append(("convolution", kernel_size // 2))
         if d < max(scale_levels):
             steps.append(("downsampling", down))
-        elif d == max(scale_levels) and lowpass is not None:
+        elif d == max(scale_levels) and lowpass:
             steps.append(("lowpass", down))
         for step, width in steps:
             if width > size:
@@ -1587,22 +1564,22 @@ def _check_periodic_cartesian(
     these sizes, and, for a tensor product with ``lowpass="ST"``, ``lowpass=None`` (with the
     largest J that then fits) when it lets a larger J fit. The arguments are those of
     :func:`_check_scales_cartesian`, ``source`` the J it checks, as the message names it."""
-    realization = _realization_cartesian(lowpass, tensor_prod)
-    overrun = _periodic_overrun_cartesian(spatial, n_scales, kernel_size, realization)
+    has_lowpass = _has_lowpass_cartesian(lowpass, tensor_prod)
+    overrun = _periodic_overrun_cartesian(spatial, n_scales, kernel_size, has_lowpass)
     if overrun is None:
         return
     level, size, width, step = overrun
 
     def fits(m: int, option: str | None) -> bool:
         divisible = all(s % 2 ** (m - 1) == 0 for s in spatial)
-        found = _realization_cartesian(option, tensor_prod)
+        found = _has_lowpass_cartesian(option, tensor_prod)
         return divisible and _periodic_overrun_cartesian(spatial, m, kernel_size, found) is None
 
     # A block of a tensor product names its low-pass filter, which the user may turn off.
-    named = tensor_prod and realization is not None
+    named = tensor_prod and has_lowpass
     unit = 2 ** (n_scales - 1)
     least = unit
-    while _periodic_overrun_cartesian((least,), n_scales, kernel_size, realization) is not None:
+    while _periodic_overrun_cartesian((least,), n_scales, kernel_size, has_lowpass) is not None:
         least += unit
     # The largest J that fits with the caller's lowpass, and, for a tensor product with
     # lowpass="ST", the largest J that fits without a low-pass filter, if it is larger.

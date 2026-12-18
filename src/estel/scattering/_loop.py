@@ -72,7 +72,7 @@ def _global_sum(partial_sums: Any) -> Any:
     with a low-pass filter and that they centre first (:func:`centred_first`), on its sum alone,
     real, in double precision where the backend has it, unstacked: the field at the scale with
     the low-pass filter in every block of a tensor product, ``(Nb, 1, …, 1, Nc)``, one axis per
-    block (M-LP, OP-42); on 1D and 2D data, the low-pass map of the field, ``(Nb, 1, Nc)``, and
+    block (M-LP, OP-42); on single-domain data, the low-pass map of the field, ``(Nb, 1, Nc)``, and
     each arm of the low-pass scale, ``(Nb, L, Nc)`` or ``(Nb, 1, Nc)`` (M-LOWPASS). Before all
     this, both loops call it twice for the data mean,
     which they remove twice (maths.md M-COV, "The data mean, first"), and once for the standard
