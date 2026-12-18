@@ -136,8 +136,8 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
         """HEALPix :meth:`WaveletPlanSingleDomain.lowpass_reads`: the pixels of the rows of the
         table of Φ whose output pixel is in ``window``."""
         table = self.smoothing_table(tables)
-        found = np.zeros(table.num_segments, dtype=bool)
-        found[table.index[:, 0, 0][np.asarray(window, dtype=bool)[table.segment_ids]]] = True
+        read = table.index[:, 0, 0][np.asarray(window, dtype=bool)[table.segment_ids]]
+        found: BoolMap = np.bincount(read, minlength=table.num_segments) > 0
         return found
 
     def _build_filters(
