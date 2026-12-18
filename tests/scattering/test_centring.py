@@ -31,6 +31,7 @@ from estel.backend import _registry
 from estel.data import _moments
 from estel.scattering._loop import field_moments, means_over_maps, window_sums
 from estel.scattering._plan import STPlanSingleDomain, _check_empty_means
+from estel.scattering._zero_terms import InternalInconsistencyWarning
 from tests._tolerances import ROUNDING
 from tests.parity._compare import wavelet_terms
 
@@ -361,6 +362,7 @@ def test_the_means_over_one_pixel_have_a_warning_of_their_own(
     data = _with_missing(geometry, shape, missing)  # type: ignore[arg-type]
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        warnings.simplefilter("error", InternalInconsistencyWarning)  # still an error here
         STOperator(data, J, 2, compute_PS=False)  # type: ignore[arg-type]
     messages = [str(w.message) for w in caught]
     assert messages[-1] == (

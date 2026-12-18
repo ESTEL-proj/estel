@@ -20,6 +20,7 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D
 from estel.data._masks import build_mask_maps_cartesian
 from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
+from estel.scattering._zero_terms import InternalInconsistencyWarning
 from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
 from estel.wavelets._operator import MeanWeights, border_width_cartesian
 
@@ -203,6 +204,7 @@ def test_a_crop_too_large_leaves_the_mean_empty_with_one_warning(ndim: int) -> N
     data = _data(ndim, 32, pbc=False)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        warnings.simplefilter("error", InternalInconsistencyWarning)  # still an error here
         plan = build_plan_single_domain(data, 4, 1)
     # The means of the low-pass scale left with one pixel have a warning of their own (M-COV).
     messages = [str(w.message) for w in caught if "no pixel left" in str(w.message)]
@@ -220,6 +222,7 @@ def test_a_crop_too_large_leaves_the_mean_empty_with_one_warning(ndim: int) -> N
     assert all(w.level < 3 for key, w in plan.s4.items() if key[2] < 4)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        warnings.simplefilter("error", InternalInconsistencyWarning)  # still an error here
         build_plan_single_domain(_data(ndim, 32, pbc=True), 4, 1)  # periodic: no crop
     # No crop, so no mean is empty; in 1D, level 3 is a periodic axis of 4 samples, where the
     # terms of Φ U_J are 0 whatever the data (M-LOWPASS), with their own warning.
@@ -392,6 +395,7 @@ def test_means_without_valid_pixel_are_listed_not_computed(ndim: int) -> None:
     data = _data(ndim, n, pbc=False, mask=mask)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        warnings.simplefilter("error", InternalInconsistencyWarning)  # still an error here
         plan = build_plan_single_domain(data, 4, 1)
     expected = _expected_invalid(ndim, mask, 4, pbc=False)
 

@@ -35,6 +35,7 @@ from estel._spec import cartesian as spec
 from estel.backend import _registry
 from estel.backend._protocol import Backend, DType
 from estel.scattering._plan import STPlanSingleDomain, channel_pairs
+from estel.scattering._zero_terms import InternalInconsistencyWarning
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-S1", "M-S2", "M-S3", "M-S4", "M-CHAN", "M-MEAN")
@@ -152,6 +153,7 @@ def test_warnings_of_the_plan_point_at_the_line_that_builds_the_operator(
     inside ESTEL."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        warnings.simplefilter("error", InternalInconsistencyWarning)  # still an error here
         STOperator(data(), J, compute_PS=False)
     assert any(message in str(w.message) for w in caught), message
     assert all(w.filename == __file__ for w in caught), [(w.filename, w.lineno) for w in caught]
