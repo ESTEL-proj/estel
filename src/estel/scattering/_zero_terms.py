@@ -5,18 +5,20 @@ S3[J; J], S4[j₁, ℓ₁, J; J] and S4[J, J; J] share the arm Φ U_J. Where Φ 
 window of a pair whatever the data, the covariance of that pair is 0 whatever the data: the plan
 leaves it out, NaN and not computed, as a window of one pixel (M-COV, "The window").
 
-- :func:`zero_lowpass_pairs_cartesian` decides, when the operator is built, without the data:
+- :func:`zero_lowpass_pairs_single_domain` decides, when the operator is built, without the data:
   Φ U_J = Φ|X - ⟨X⟩| from :data:`ZERO_TERMS_MAPS` random maps of level J-1, drawn from a seed
   of the plan (:data:`ZERO_TERMS_SEED`), in NumPy float64; a pair is left out where Φ U_J varies
   over its window by less than :data:`ZERO_TERMS_TOLERANCE` of its largest absolute value
-  there, for every map.
-- :func:`zero_lowpass_pairs_static_cartesian` checks it, from the two patterns measured on 1,407
-  configurations: X - ⟨X⟩ spanning a single direction over the pixels that Φ reads on the window
-  of the pair, and a periodic
-  1D axis of 4 samples at level J-1 without invalid sample. **Temporary**: at the release that
-  ships the group LF57, LF33, LF6, LF60, it leaves the plan for the tests (the maintainer's
-  decision of 17 December 2026). Where the two disagree, the plan keeps the first and warns
-  with :class:`InternalInconsistencyWarning`, an error in the tests.
+  there, for every map. On 1D, 2D and HEALPix data, through the hooks of their wavelet plans
+  (``lowpass_static``, ``lowpass_reads``).
+- :func:`zero_lowpass_pairs_static_single_domain` checks it, from the two patterns measured on
+  1,407 configurations of 1D and 2D data: X - ⟨X⟩ spanning a single direction over the pixels
+  that Φ reads on the window of the pair, which does not depend on the geometry, and a periodic
+  1D axis of 4 samples at level J-1 without invalid sample, which HEALPix data never have.
+  **Temporary**: at the release that ships the group LF57, LF33, LF6, LF60, it leaves the plan
+  for the tests (the maintainer's decision of 17 December 2026). Where the two disagree, the
+  plan keeps the first and warns with :class:`InternalInconsistencyWarning`, an error in the
+  tests.
 """
 
 from __future__ import annotations
@@ -32,11 +34,12 @@ from ..wavelets._operator import MeanWeights, WaveletPlanSingleDomain
 from ..wavelets._operator_tensor_prod import WaveletPlanTensorProd
 
 ZERO_TERMS_SEED = 20261217
-"""The seed of the random maps of :func:`zero_lowpass_pairs_cartesian`: fixed, so that the same
-data always give the same plan."""
+"""The seed of the random maps of :func:`zero_lowpass_pairs_single_domain`: fixed, so that the
+same data always give the same plan."""
 
 ZERO_TERMS_MAPS = 64
-"""The number of random maps of :func:`zero_lowpass_pairs_cartesian` (decided, 18 December 2026).
+"""The number of random maps of :func:`zero_lowpass_pairs_single_domain` (decided, 18 December
+2026).
 Φ U_J = Φ|X - ⟨X⟩| is linear piece by piece, so it could be constant for a part of the inputs
 only: with a part of 3/4, 64 maps all fall in it about once in 10⁸, 2 maps 56 % of the time."""
 
@@ -46,7 +49,7 @@ absolute value. Measured: 5.5e-14 where it is constant, 5e-2 at least where it i
 
 _RANK_TOLERANCE = 1e-10
 """A singular value below this share of the largest counts as 0, for the rank of
-:func:`zero_lowpass_pairs_static_cartesian`."""
+:func:`zero_lowpass_pairs_static_single_domain`."""
 
 _COLUMNS = 3
 """The columns of the map to X computed at a time by :func:`_single_direction`: few, since it
@@ -67,10 +70,13 @@ def lowpass_pair_keys(J: int) -> tuple[Key, ...]:  # noqa: N803 (maths.md notati
     return (("S3", J, J), *(("S4", j1, J, J) for j1 in range(J + 1)))
 
 
-def _phi(wavelets: WaveletPlanSingleDomain, history: tuple[int, ...]) -> Callable[[Any], Any]:
+def _phi(
+    wavelets: WaveletPlanSingleDomain, history: tuple[int, ...], tables: Any
+) -> Callable[[Any], Any]:
     """Φ of the plan in NumPy float64, on maps ``(n, *level_shape)`` at the level J-1, as the
-    loop applies it to a map of ``history`` (``WaveletPlanSingleDomain.lowpass_static``)."""
-    return lambda maps: wavelets.lowpass_static(maps, history)
+    loop applies it to a map of ``history`` (``WaveletPlanSingleDomain.lowpass_static``), with the
+    ``tables`` the plan was built with."""
+    return lambda maps: wavelets.lowpass_static(maps, history, tables)
 
 
 def _centred(maps: NDArray[np.float64], window: NDArray[np.bool_]) -> NDArray[np.float64]:
@@ -104,16 +110,19 @@ def _windows(
     return (None if x_window is None else x_window.weights != 0), pairs
 
 
-def zero_lowpass_pairs_cartesian(
-    wavelets: WaveletPlanSingleDomain, candidates: Mapping[Any, MeanWeights | None]
+def zero_lowpass_pairs_single_domain(
+    wavelets: WaveletPlanSingleDomain,
+    candidates: Mapping[Any, MeanWeights | None],
+    tables: Any = None,
 ) -> tuple[Key, ...]:
     """The pairs of :func:`lowpass_pair_keys` whose covariance is 0 whatever the data (maths.md
     M-LOWPASS, "Terms that are 0 whatever the data"): those over whose window Φ U_J is constant
     for every one of :data:`ZERO_TERMS_MAPS` random maps of level J-1, drawn from
-    :data:`ZERO_TERMS_SEED` on the valid samples of x⁽ᴶ⁻¹⁾. A map of that level may take any
+    :data:`ZERO_TERMS_SEED` on the valid pixels of x⁽ᴶ⁻¹⁾. A map of that level may take any
     values there, so a pair left out is 0 for every input; at worst a pair kept is 0 for every
-    input. ``candidates`` holds the weights of every
-    mean of the plan, keyed as ``_label_of_mean`` names them."""
+    input. ``candidates`` holds the weights of every mean of the plan, keyed as
+    ``_label_of_mean`` names them; ``tables`` those the plan was built with
+    (``build_wavelet_plan_with_tables_single_domain``), or ``None``."""
     if not wavelets.has_lowpass:
         return ()
     x_window, pairs = _windows(wavelets, candidates)
@@ -124,19 +133,21 @@ def zero_lowpass_pairs_cartesian(
     # The first map, then the others for the pairs it leaves: the same maps as drawn together.
     left = dict(pairs)
     for n_maps in (1, ZERO_TERMS_MAPS - 1):
-        x = _centred(_phi(wavelets, ())(rng.standard_normal((n_maps, *shape))), x_window)
-        arm = _phi(wavelets, (wavelets.J,))(np.abs(x))
+        x = _centred(_phi(wavelets, (), tables)(rng.standard_normal((n_maps, *shape))), x_window)
+        arm = _phi(wavelets, (wavelets.J,), tables)(np.abs(x))
         left = {key: window for key, window in left.items() if _constant(arm, window)}
         if not left:
             break
     return tuple(left)
 
 
-def zero_lowpass_pairs_static_cartesian(
-    wavelets: WaveletPlanSingleDomain, candidates: Mapping[Any, MeanWeights | None]
+def zero_lowpass_pairs_static_single_domain(
+    wavelets: WaveletPlanSingleDomain,
+    candidates: Mapping[Any, MeanWeights | None],
+    tables: Any = None,
 ) -> tuple[Key, ...]:
-    """The pairs of :func:`zero_lowpass_pairs_cartesian` found from the two patterns where they
-    occur (maths.md M-LOWPASS, "Terms that are 0 whatever the data"), without random maps:
+    """The pairs of :func:`zero_lowpass_pairs_single_domain` found from the two patterns where
+    they occur (maths.md M-LOWPASS, "Terms that are 0 whatever the data"), without random maps:
 
     - X - ⟨X⟩ spans a single direction v, whatever x⁽ᴶ⁻¹⁾, over the pixels that Φ reads on the
       window of the pair, the valid pixels of X under the taps of Φ there (:func:`_read_by`):
@@ -144,43 +155,46 @@ def zero_lowpass_pairs_static_cartesian(
       Φ U_J = |c| Φ|v| on that window, and the pair is left out where Φ|v| is constant there;
     - a periodic 1D axis of 4 samples at level J-1 where x⁽ᴶ⁻¹⁾ has no invalid sample, so that
       Φ acts there without its mask: Φ removes the Nyquist mode, so X is a single frequency, |X|
-      has period 2, and Φ|X| is constant: every pair is left out.
+      has period 2, and Φ|X| is constant: every pair is left out. HEALPix data never have it:
+      a level of the sphere has 12 · 4^d pixels, or those of a partial sky, which is not periodic.
 
-    Temporary: a check of :func:`zero_lowpass_pairs_cartesian` in the plan until the release
-    that ships the group LF57, LF33, LF6, LF60, then in the tests only."""
+    ``tables`` as for :func:`zero_lowpass_pairs_single_domain`. Temporary: a check of
+    :func:`zero_lowpass_pairs_single_domain` in the plan until the release that ships the group
+    LF57, LF33, LF6, LF60, then in the tests only."""
     if not wavelets.has_lowpass:
         return ()
     x_window, pairs = _windows(wavelets, candidates)
     if x_window is None or not pairs:
         return ()
-    return zero_lowpass_pairs_static_windows_cartesian(wavelets, x_window, pairs)
+    return zero_lowpass_pairs_static_windows_single_domain(wavelets, x_window, pairs, tables)
 
 
-def zero_lowpass_pairs_static_windows_cartesian(
+def zero_lowpass_pairs_static_windows_single_domain(
     wavelets: WaveletPlanSingleDomain,
     x_window: NDArray[np.bool_],
     pairs: Mapping[Key, NDArray[np.bool_]],
+    tables: Any = None,
 ) -> tuple[Key, ...]:
-    """:func:`zero_lowpass_pairs_static_cartesian` from the windows themselves: that of X,
+    """:func:`zero_lowpass_pairs_static_single_domain` from the windows themselves: that of X,
     ``x_window``, and those of the pairs, ``pairs``, by their keys. For a tensor product of one
     block, whose keys and windows its loop holds (``_plan._zero_terms_tensor_prod``)."""
     shape = wavelets.level_shapes[wavelets.lowpass_level]
     maps = wavelets.lowpass_maps()
-    unmasked = () not in maps or bool(maps[()][0].all())  # x⁽ᴶ⁻¹⁾ without invalid sample
+    unmasked = () not in maps or bool(maps[()][0].all())  # x⁽ᴶ⁻¹⁾ without invalid pixel
     if wavelets.ndim == 1 and wavelets.pbc and unmasked and shape == (4,):
         return tuple(pairs)
     rows_valid = maps[(wavelets.J,)][0] if (wavelets.J,) in maps else np.ones(shape, dtype=bool)
     # Shared by the pairs: the valid pixels of x⁽ᴶ⁻¹⁾, those Φ reads on the window of X, and
     # the columns already computed, by their pixels.
     inputs = maps[()][0] if () in maps else np.ones(shape, dtype=bool)
-    shared = _Shared(inputs, wavelets.lowpass_reads(x_window), {})
+    shared = _Shared(inputs, wavelets.lowpass_reads(x_window, tables), {}, tables)
     found = []
     for key, window in pairs.items():
-        rows = _read_by(wavelets, window) & rows_valid
+        rows = wavelets.lowpass_reads(window, tables) & rows_valid
         direction = _single_direction(wavelets, x_window, shape, rows, shared)
         if direction is None:
             continue
-        arm = _phi(wavelets, (wavelets.J,))(np.abs(direction)[None])
+        arm = _phi(wavelets, (wavelets.J,), tables)(np.abs(direction)[None])
         if _constant(arm, window):
             found.append(key)
     return tuple(found)
@@ -192,7 +206,7 @@ def zero_lowpass_pairs_tensor_prod(
     x_window: NDArray[np.bool_],
     pairs: Mapping[Key, NDArray[np.bool_]],
 ) -> tuple[Key, ...]:
-    """:func:`zero_lowpass_pairs_cartesian` on a tensor product whose blocks all have their
+    """:func:`zero_lowpass_pairs_single_domain` on a tensor product whose blocks all have their
     low-pass filter (maths.md M-LOWPASS, "Terms that are 0 whatever the data", "Tensor
     products"): the pairs of ``pairs``, keyed as the loop names them, over whose windows
     Φ U_J = Φ|X - ⟨X⟩| is constant for every one of :data:`ZERO_TERMS_MAPS` random maps, drawn
@@ -203,7 +217,7 @@ def zero_lowpass_pairs_tensor_prod(
     ``WaveletPlanTensorProd.mask_maps``, ``None`` without missing values): the downsamplings
     of each next block interleave with the filters, so the masks of a level J - 1 of every
     block would not be those of the loop. With one block, these are the maps and the steps of
-    :func:`zero_lowpass_pairs_cartesian`."""
+    :func:`zero_lowpass_pairs_single_domain`."""
     if not pairs:
         return ()
     n_blocks = len(wavelets.blocks)
@@ -230,19 +244,15 @@ def zero_lowpass_pairs_tensor_prod(
 
 @dataclass(frozen=True)
 class _Shared:
-    """What the pairs of :func:`zero_lowpass_pairs_static_cartesian` share: the valid pixels of
-    x⁽ᴶ⁻¹⁾, the pixels Φ reads on the window of X, and the centred columns already computed,
-    keyed by their pixels (a cache filled as the pairs need it)."""
+    """What the pairs of :func:`zero_lowpass_pairs_static_single_domain` share: the valid pixels
+    of x⁽ᴶ⁻¹⁾, the pixels Φ reads on the window of X, the centred columns already computed,
+    keyed by their pixels (a cache filled as the pairs need it), and the tables the plan was
+    built with."""
 
     inputs: NDArray[np.bool_]
     read_by_x: NDArray[np.bool_]
     columns: dict[tuple[int, ...], NDArray[np.float64]]
-
-
-def _read_by(wavelets: WaveletPlanSingleDomain, window: NDArray[np.bool_]) -> NDArray[np.bool_]:
-    """The samples Φ reads to give its outputs on ``window``
-    (``WaveletPlanSingleDomain.lowpass_reads``)."""
-    return wavelets.lowpass_reads(window)
+    tables: Any = None
 
 
 def _single_direction(
@@ -264,9 +274,9 @@ def _single_direction(
     the pairs share, the columns computed included."""
     if not rows.any():
         return np.zeros(shape)
-    near = shared.inputs & wavelets.lowpass_reads(rows)
+    near = shared.inputs & wavelets.lowpass_reads(rows, shared.tables)
     far = shared.inputs & ~near & shared.read_by_x
-    phi = _phi(wavelets, ())
+    phi = _phi(wavelets, (), shared.tables)
     size = int(np.prod(shape))
 
     def columns(chunk: NDArray[np.int64]) -> NDArray[np.float64]:

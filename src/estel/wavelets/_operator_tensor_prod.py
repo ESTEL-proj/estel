@@ -618,7 +618,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
     ) -> Any:
         """One smoothing step of ``x``, ``(*lead, *spatial)`` at ``level``, with its downsampling
         along block a, or without it (``decimate=False``, the low-pass filter): the hook
-        ``_downsample`` of the block, with its smoothing kernel, on the
+        ``_downsample`` of the block, with its smoothing kernel (``_down_tables``, or
+        ``_lowpass_tables`` for the low-pass filter), on the
         leading axes after the batch axis flattened. With ``maps``, the step of M-DOWN-MASK: the
         invalid inputs selected out (a NaN there is never read, OP-27), the output reweighted,
         each map broadcast over ``x`` as it is, since a map of the product grid may differ from
@@ -634,7 +635,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
         if maps is not None:
             x = xp.where(maps[0], x, xp.zeros_like(x))
         flat = xp.reshape(x, (lead[0], -1, *spatial))
-        weights = DownsampleWeights(filters._down_tables(level[a]))
+        tables = filters._down_tables if decimate else filters._lowpass_tables
+        weights = DownsampleWeights(tables(level[a]))
         out = self._data._downsample(flat, weights, level[a], block=a, decimate=decimate)
         out = xp.reshape(out, (*lead, *tuple(out.shape[2:])))
         return out if maps is None else out * maps[1]

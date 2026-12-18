@@ -580,25 +580,18 @@ class WaveletPlanSingleDomain(WaveletPlan):
             for history, reweight in masks.lowpass_reweight.items()
         }
 
-    def lowpass_static(self, maps: RealMap, history: History) -> RealMap:
+    @abstractmethod
+    def lowpass_static(self, maps: RealMap, history: History, tables: Any = None) -> RealMap:
         """Φ in NumPy float64, on ``maps`` ``(n, *level_shape)`` at :attr:`lowpass_level`, as the
         loop applies it to a map of ``history`` (maths.md M-LOWPASS, "Realisation", "With a
-        mask"), for the checks of the plan when the operator is built. Geometries without the
-        low-pass scale raise."""
-        raise NotImplementedError(
-            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-            f"lowpass_static: the statistics of {self.geometry.__name__} data have no low-pass "
-            "filter yet (maths.md M-LOWPASS; LF6)."
-        )
+        mask"), for the checks of the plan when the operator is built. ``tables``: those
+        :func:`build_wavelet_plan_with_tables_single_domain` returned with this plan, or
+        ``None``."""
 
-    def lowpass_reads(self, window: BoolMap) -> BoolMap:
-        """The samples at :attr:`lowpass_level` that Φ reads to give its outputs on ``window``.
-        Geometries without the low-pass scale raise, as :meth:`lowpass_static`."""
-        raise NotImplementedError(
-            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-            f"lowpass_reads: the statistics of {self.geometry.__name__} data have no low-pass "
-            "filter yet (maths.md M-LOWPASS; LF6)."
-        )
+    @abstractmethod
+    def lowpass_reads(self, window: BoolMap, tables: Any = None) -> BoolMap:
+        """The pixels at :attr:`lowpass_level` that Φ reads to give its outputs on ``window``;
+        ``tables`` as for :meth:`lowpass_static`."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -619,10 +612,10 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         """:func:`build_wavelet_filters_cartesian`; 1D and 2D plans have no ``tables``."""
         return build_wavelet_filters_cartesian(self, backend_name, dtype, device)
 
-    def lowpass_static(self, maps: RealMap, history: History) -> RealMap:
+    def lowpass_static(self, maps: RealMap, history: History, tables: Any = None) -> RealMap:
         """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_static`: the invalid inputs of a
         map of ``history`` set to 0, the smoothing step without its stride
-        (``downsample_step_cartesian``), the reweighting."""
+        (``downsample_step_cartesian``), the reweighting. 1D and 2D plans have no ``tables``."""
         valid, reweight = self.lowpass_maps().get(history, (None, None))
         axes = tuple(range(maps.ndim - self.ndim, maps.ndim))
         inputs = maps if valid is None else np.where(valid, maps, 0.0)
@@ -630,7 +623,7 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         out = downsample_step_cartesian(inputs, s, self.pbc, axes, decimate=False)
         return np.asarray(out if reweight is None else out * reweight, dtype=np.float64)
 
-    def lowpass_reads(self, window: BoolMap) -> BoolMap:
+    def lowpass_reads(self, window: BoolMap, tables: Any = None) -> BoolMap:
         """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_reads`: each output reads the
         samples under the nonzero taps of the smoothing kernel, after a padding of ``(K-1)//2``
         before the first, circular if periodic, the nearest edge otherwise (M-DOWN). Every tap
@@ -732,7 +725,8 @@ def build_wavelet_plan_with_tables_single_domain(
 
     Beside the plan, the NumPy tables built with it, a value that only its own
     :meth:`WaveletPlanSingleDomain._build_filters` reads (``tables=``), so that the operator
-    builds them once (task T5.7): the tables of a masked HEALPix plan, ``None`` otherwise.
+    builds them once (task T5.7): the tables of a HEALPix plan (its low-pass filter, and with
+    missing values those of its masks), ``None`` for 1D and 2D data.
     """
     if not isinstance(data, Data):
         raise TypeError(
@@ -890,6 +884,9 @@ class WaveletFilters(ABC):
     """Per ``(d, j)``, d a level but the last and j a scale computed at d or before, the maps
     of first-layer data convolved at j from d to d+1, or no entry without missing values
     (``WaveletPlanSingleDomain.downsample_maps(d, (j,))``)."""
+    lowpass_down: Mapping[History, tuple[Any, Any]]
+    """Per history of a map the low-pass filter is applied to, its ``(valid, reweight)`` maps, or
+    no entry without missing values (``WaveletPlanSingleDomain.lowpass_maps``)."""
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         _refuse_abstract(cls, "wavelet filters")
@@ -902,6 +899,12 @@ class WaveletFilters(ABC):
     @abstractmethod
     def _down_tables(self, level: int) -> Any:
         """The tables of the downsampling step from ``level`` to ``level + 1``."""
+
+    @abstractmethod
+    def _lowpass_tables(self, level: int) -> Any:
+        """The tables of the low-pass filter Φ at ``level``, the level of the low-pass filter: the
+        smoothing of the downsampling step from ``level`` without its stride (maths.md
+        M-LOWPASS), passed to ``Data._downsample`` with ``decimate=False``."""
 
     @property
     @abstractmethod
@@ -942,6 +945,10 @@ class WaveletFiltersCartesian(WaveletFilters):
         """The kernel of the downsampling step from ``level``: the smoothing kernel."""
         return self.smoothing
 
+    def _lowpass_tables(self, level: int) -> Any:
+        """The kernel of the low-pass filter: the smoothing kernel, without the stride."""
+        return self.smoothing
+
     @property
     def _any_array(self) -> Any:
         """A real array of the operator's dtype, which gives the filters' backend and dtype."""
@@ -978,14 +985,25 @@ def build_wavelet_filters_cartesian(
         smoothing=backend.asarray(smoothing_kernel_cartesian(plan.ndim), dtype, device),
         field_down=field_down,
         modulus_down=modulus_down,
-        lowpass_down={
-            history: (
-                backend.asarray(np.asarray(valid, dtype=bool), "bool", device),
-                backend.asarray(np.asarray(reweight, dtype=np.float64), dtype, device),
-            )
-            for history, (valid, reweight) in plan.lowpass_maps().items()
-        },
+        lowpass_down=lowpass_maps_of(plan, backend_name, dtype, device),
     )
+
+
+def lowpass_maps_of(
+    plan: WaveletPlanSingleDomain, backend_name: str, dtype: FloatDType, device: Any
+) -> dict[History, tuple[Any, Any]]:
+    """The ``(valid, reweight)`` maps of the low-pass filter of ``plan``, per history of the map
+    it smooths, on the backend in ``dtype`` (``WaveletPlanSingleDomain.lowpass_maps``; maths.md
+    M-LOWPASS, "With a mask"). Empty without missing values. Shared by the filters of every
+    geometry."""
+    backend = _registry.backend_named(backend_name)
+    return {
+        history: (
+            backend.asarray(np.asarray(valid, dtype=bool), "bool", device),
+            backend.asarray(np.asarray(reweight, dtype=np.float64), dtype, device),
+        )
+        for history, (valid, reweight) in plan.lowpass_maps().items()
+    }
 
 
 def downsample_maps_of(
@@ -1321,22 +1339,21 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         return xp.reshape(out, (*lead, *tuple(out.shape[2:])))
 
     def lowpass(self, x: Any, level: int, history: History = ()) -> Any:
-        """Φ x, the low-pass filter of 1D and 2D data (maths.md M-LOWPASS): the smoothing of one
-        downsampling step without its stride, normalised with the masks and reweighting maps of
-        the plan when values are missing. The plan of other data has none, and this raises.
+        """Φ x, the low-pass filter (maths.md M-LOWPASS): the smoothing of one downsampling step
+        without its stride, normalised with the masks and reweighting maps of the plan when values
+        are missing. A plan without the low-pass scale (a block of a tensor product with
+        ``lowpass=None``) has none, and this raises.
 
         ``x`` is ``(Nb, Nc, *O, *spatial)`` at ``level``, the level of the low-pass filter
         (``lowpass_level``), and the result has its shape. ``history`` says what was applied to
         ``x`` before, as for :meth:`downsample`: ``()`` for the field, ``(j,)`` for the modulus of
         scale j < J, ``(J,)`` for that of the low-pass map. Pure."""
         plan, filters = self._plan, self._arrays("lowpass")
-        if not isinstance(filters, WaveletFiltersCartesian) or (
-            plan.lowpass_realization != "smoothing_undecimated"
-        ):
-            raise NotImplementedError(
+        if not plan.has_lowpass:
+            raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-                f"lowpass: the statistics of {plan.geometry.__name__} data have no low-pass "
-                "filter yet (maths.md M-LOWPASS; LF6)."
+                "lowpass: this plan has no low-pass filter, as a block of a tensor product with "
+                'lowpass=None (maths.md M-LP); pass lowpass="ST" to compute it.'
             )
         if level != plan.lowpass_level or len(history) > 1:
             raise ValueError(
@@ -1349,7 +1366,7 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         valid, reweight = (None, None) if plan.masks is None else filters.lowpass_down[history]
         xp = _registry.backend_named(self._data.backend).xp
         flat = xp.reshape(x, (lead[0], -1, *spatial))
-        weights = DownsampleWeights(filters._down_tables(level), valid, reweight)
+        weights = DownsampleWeights(filters._lowpass_tables(level), valid, reweight)
         out = self._data._downsample(flat, weights, level, decimate=False)
         return xp.reshape(out, (*lead, *spatial))
 

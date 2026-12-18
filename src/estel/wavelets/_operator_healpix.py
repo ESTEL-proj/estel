@@ -16,12 +16,14 @@ the first layer, as M-DOWN-MASK). The tables of T5.1 (``stencils_healpix``,
 cast at once to the operator's dtype (indices int32), and the float64 arrays are dropped: at
 ``nside`` 128 the stencils of one level take 900 MiB in float64 (#168). The kernel of M-WAV-HEALPIX
 is folded into the stencils (:func:`_fold_kernel`; task T5.7): each row reads its distinct
-pixels once, as real pairs. With missing values the
-plan builds them first, for the support test and the decimated fractions of the masks, and
-returns them beside the plan, as a value (:class:`PlanTablesHealpix`; task T5.7): the
-constructor of the operator passes them to the builder of its filters, which reads them instead
-of building them again, so the tables of a level are built once in an operator. The plan holds
-none of them, and nothing is shared between operators.
+pixels once, as real pairs. The plan builds the table
+of the low-pass filter Φ (maths.md M-LOWPASS, "HEALPix"), the decimation's smoothing without the
+decimation, at the level of the last scale, for its terms that are 0 whatever the data; with
+missing values it builds the others first too, for the support test and the decimated fractions
+of the masks. It returns them beside the plan, as a value (:class:`PlanTablesHealpix`; task
+T5.7): the constructor of the operator passes them to the builder of its filters, which reads
+them instead of building them again, so the tables of a level are built once in an operator. The
+plan holds none of them, and nothing is shared between operators.
 
 **The rules of HEALPix** (maths.md M-MASK-HEALPIX, M-DEF-HEALPIX): no border (β = 0 on the full sky
 and on a partial sky, OP-50); the support of a pixel is what its interpolation reads, above 10⁻¹²
@@ -62,6 +64,7 @@ from ._operator import (
     WaveletPlanSingleDomain,
     _register_filters,
     downsample_maps_of,
+    lowpass_maps_of,
 )
 from ._tables_healpix import (
     DecimationHealpix,
@@ -109,6 +112,34 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
         """The NESTED pixels of ``level``, ascending, or ``None`` on the full sky."""
         return None if self.cell_ids is None else self.cell_ids.at_level(level)
 
+    def smoothing_table(self, tables: PlanTablesHealpix | None = None) -> DecimationHealpix:
+        """The table of the low-pass filter Φ at :attr:`lowpass_level` (maths.md M-LOWPASS,
+        "HEALPix"): that of ``tables``, built with the plan, or built here without them."""
+        if tables is not None:
+            return tables.smoothing
+        level = self.lowpass_level
+        return decimation_healpix(self.level_cell_ids(level), self.depth - level, decimate=False)
+
+    def lowpass_static(
+        self, maps: RealMap, history: History, tables: PlanTablesHealpix | None = None
+    ) -> RealMap:
+        """HEALPix :meth:`WaveletPlanSingleDomain.lowpass_static`: the invalid inputs of a map of
+        ``history`` set to 0, the table of Φ (:meth:`smoothing_table`), the reweighting."""
+        valid, reweight = self.lowpass_maps().get(history, (None, None))
+        inputs = maps if valid is None else np.where(valid, maps, 0.0)
+        out = _apply_table(self.smoothing_table(tables), np.asarray(inputs, dtype=np.float64))
+        return out if reweight is None else out * reweight
+
+    def lowpass_reads(
+        self, window: BoolMap, tables: PlanTablesHealpix | None = None
+    ) -> BoolMap:
+        """HEALPix :meth:`WaveletPlanSingleDomain.lowpass_reads`: the pixels of the rows of the
+        table of Φ whose output pixel is in ``window``."""
+        table = self.smoothing_table(tables)
+        found = np.zeros(table.num_segments, dtype=bool)
+        found[table.index[:, 0, 0][np.asarray(window, dtype=bool)[table.segment_ids]]] = True
+        return found
+
     def _build_filters(
         self, backend_name: str, dtype: FloatDType, device: Any, tables: Any = None
     ) -> WaveletFiltersHealpix:
@@ -116,22 +147,30 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
 
 
 class PlanTablesHealpix(NamedTuple):
-    """The NumPy tables, float64, that the masks of a plan were built from, by level (task T5.7,
-    issue #168): returned beside the plan by :func:`build_wavelet_plan_with_tables_healpix`, a
-    value that the constructor of the operator passes to the builder of its filters, so that the
-    tables of a level are built once in an operator instead of twice. Read-only mappings; the
-    plan does not hold them."""
+    """The NumPy tables, float64, that a plan was built with, by level (task T5.7, issue #168):
+    the table of the low-pass filter, which the plan reads for its terms that are 0 whatever the
+    data (maths.md M-LOWPASS), and, with missing values, those its masks were built from. Returned
+    beside the plan by :func:`build_wavelet_plan_with_tables_healpix`, a value that the
+    constructor of the operator passes to the builder of its filters, so that the tables of a
+    level are built once in an operator instead of twice. Read-only mappings; the plan does not
+    hold them."""
 
     stencils: Mapping[int, StencilsHealpix]
-    """The stencils of each scale level, as :func:`stencils_healpix` gives them."""
+    """The stencils of each scale level, as :func:`stencils_healpix` gives them; empty without
+    missing values."""
     decimation: Mapping[int, DecimationHealpix]
-    """The decimation from each level the masks downsample, as :func:`decimation_healpix`."""
+    """The decimation from each level the masks downsample, as :func:`decimation_healpix`; empty
+    without missing values."""
+    smoothing: DecimationHealpix
+    """The low-pass filter Φ at the level of the last scale, :func:`decimation_healpix` without
+    the decimation (M-LOWPASS, "HEALPix")."""
 
 
 @dataclass(frozen=True, eq=False)
 class WaveletFiltersHealpix(WaveletFilters):
     """The arrays of the wavelet operator of HEALPix data, on the operator's backend and dtype:
-    the tables of every level, and the maps of each downsampling step. A pytree whose leaves are
+    the tables of every level and of the low-pass filter, and the maps of each downsampling step
+    and of the low-pass filter. A pytree whose leaves are
     its arrays, in the order of its fields (``_operator._register_filters``)."""
 
     conv: tuple[ConvTablesHealpix, ...]
@@ -144,6 +183,12 @@ class WaveletFiltersHealpix(WaveletFilters):
     modulus_down: dict[tuple[int, int], tuple[Any, Any]]
     """As ``WaveletFilters.modulus_down``: per ``(d, j)``, the maps of first-layer data
     convolved at scale j from d to d + 1, or no entry without missing values."""
+    lowpass: DownTablesHealpix
+    """The tables of the low-pass filter Φ at the level of the last scale (maths.md M-LOWPASS,
+    "HEALPix"): those of the decimation's smoothing without the decimation."""
+    lowpass_down: dict[History, tuple[Any, Any]]
+    """As ``WaveletFilters.lowpass_down``: per history of a map Φ smooths, its maps, or no
+    entry without missing values."""
 
     def _conv_tables(self, level: int) -> ConvTablesHealpix:
         """The tables of ``_conv`` at ``level``."""
@@ -152,6 +197,10 @@ class WaveletFiltersHealpix(WaveletFilters):
     def _down_tables(self, level: int) -> DownTablesHealpix:
         """The tables of the step from ``level`` to ``level + 1``."""
         return self.down[level]
+
+    def _lowpass_tables(self, level: int) -> DownTablesHealpix:
+        """The tables of Φ, at the level of the last scale, the only one it acts at."""
+        return self.lowpass
 
     @property
     def _any_array(self) -> Any:
@@ -189,11 +238,12 @@ def build_wavelet_plan_with_tables_healpix(
     wavelet: str | None = None,
     *,
     kernel_size: int,
-) -> tuple[WaveletPlanHealpix, PlanTablesHealpix | None]:
+) -> tuple[WaveletPlanHealpix, PlanTablesHealpix]:
     """The :class:`WaveletPlanHealpix` of ``data`` with ``J`` scales and ``L`` gauges: J by
-    default max(1, depth - 1), L = 4, K = 5 (maths.md M-DEF-HEALPIX); its values are not read. With
-    missing values, also the tables its masks were built from (:class:`PlanTablesHealpix`),
-    for the filters of the same operator; ``None`` without.
+    default max(1, depth - 1), L = 4, K = 5 (maths.md M-DEF-HEALPIX); its values are not read.
+    Also the tables it was built with (:class:`PlanTablesHealpix`), for the plan's checks and the
+    filters of the same operator: the table of the low-pass filter Φ, at the level of the last
+    scale (maths.md M-LOWPASS), and with missing values those its masks were built from.
 
     Raises when J is not an integer in 1 … depth + 1 (each scale one level coarser, down to
     ``nside`` 1: the bound STL accepts), when L is not an integer ≥ 1, when K is not odd and
@@ -214,10 +264,17 @@ def build_wavelet_plan_with_tables_healpix(
     scale_levels = tuple(range(n_scales))
     levels = scale_levels
     level_shapes = tuple((data._n_pixels(d),) for d in levels)
-    masks, tables = None, None
+    # The low-pass filter Φ acts at the level of the last scale, without a decimation (maths.md
+    # M-LOWPASS, "HEALPix"): its table, built once, serves the masks, the plan and the filters.
+    last = scale_levels[-1]
+    smoothing = decimation_healpix(
+        None if static_ids is None else static_ids.at_level(last), depth - last, decimate=False
+    )
+    masks = None
+    tables = PlanTablesHealpix(stencils={}, decimation={}, smoothing=smoothing)
     if data.mask is not None:
         masks, tables = _masks_healpix(
-            data.mask, depth, static_ids, scale_levels, n_gauges, size, data.pbc
+            data.mask, depth, static_ids, scale_levels, n_gauges, size, data.pbc, smoothing
         )
     static_mask = None if data.mask is None else _StaticMask(data.mask)
     plan = WaveletPlanHealpix(
@@ -233,8 +290,8 @@ def build_wavelet_plan_with_tables_healpix(
         scale_levels=scale_levels,
         levels=levels,
         level_shapes=level_shapes,
-        lowpass_realization="smoothing_cascade",
-        lowpass_level=n_scales,
+        lowpass_realization="smoothing_undecimated",
+        lowpass_level=last,
         masks=masks,
         _key=(DataHealpix, n_scales, n_gauges, size, depth, static_ids, static_mask, "healpix"),
         depth=depth,
@@ -270,9 +327,13 @@ def _masks_healpix(
     n_gauges: int,
     size: int,
     pbc: bool,
+    smoothing: DecimationHealpix,
 ) -> tuple[MaskMaps, PlanTablesHealpix]:
     """The masks and reweighting maps of M-MASK-HEALPIX, from the tables of each level, each built
-    once, and those tables, for the filters of the operator (module docstring)."""
+    once, and those tables, for the filters of the operator (module docstring); with the maps of
+    the low-pass filter, from its table ``smoothing``, at the level of the last scale (maths.md
+    M-LOWPASS, "With a mask": one step of M-DOWN-MASK without the decimation, τ = 0.33, on the
+    field, the modulus of each scale and that of X)."""
 
     def ids(level: int) -> NDArray[np.int64] | None:
         return None if static_ids is None else static_ids.at_level(level)
@@ -310,21 +371,37 @@ def _masks_healpix(
         )
 
     def decimate(level: int, values: RealMap) -> RealMap:
-        tables = decimation(level)
-        gathered = values[tables.index[:, 0, 0]] * tables.weight[:, 0, 0]
-        summed = np.bincount(tables.segment_ids, weights=gathered, minlength=tables.num_segments)
-        return np.asarray(summed, dtype=np.float64)
+        return _apply_table(decimation(level), values)
 
     masks = build_mask_maps_with(
-        mask, scale_levels, support, decimate, threshold=DataHealpix._nan_threshold, pbc=pbc
+        mask,
+        scale_levels,
+        support,
+        decimate,
+        threshold=DataHealpix._nan_threshold,
+        pbc=pbc,
+        phi=lambda values: _apply_table(smoothing, values),
     )
     # The levels the masks read (every scale level, and the steps between them), each from the
     # cache: nothing is built here.
     tables = PlanTablesHealpix(
         stencils=MappingProxyType({d: built_stencils(d) for d in scale_levels}),
         decimation=MappingProxyType({d: decimation(d) for d in range(max(scale_levels))}),
+        smoothing=smoothing,
     )
     return masks, tables
+
+
+def _apply_table(table: DecimationHealpix, values: RealMap) -> RealMap:
+    """The CSR table of a decimation, or of Φ (:func:`decimation_healpix`), applied in NumPy
+    float64 to ``values`` ``(..., Nfine)`` along its last axis: ``(..., Nout)``, one ``bincount``
+    per map, the sums of the masks of 1.0.0 in their order."""
+    flat = np.asarray(values, dtype=np.float64)
+    rows = flat.reshape(-1, flat.shape[-1])[:, table.index[:, 0, 0]] * table.weight[:, 0, 0]
+    summed = [
+        np.bincount(table.segment_ids, weights=row, minlength=table.num_segments) for row in rows
+    ]
+    return np.asarray(summed, dtype=np.float64).reshape(*flat.shape[:-1], table.num_segments)
 
 
 # ---------------------------------------------------------------------- the arrays
@@ -339,11 +416,12 @@ def build_wavelet_filters_healpix(
 ) -> WaveletFiltersHealpix:
     """The arrays of ``plan`` on the backend ``backend_name``: the tables of T5.1 of each level,
     built in float64 and cast once to ``dtype`` on ``device``, indices int32 (reference, §3.1,
-    rules 4 and 7; OP-46); the float64 tables are not kept. ``tables``, the tables the masks of
-    ``plan`` were built from (:class:`PlanTablesHealpix`), are read instead of built again;
-    without them (``from_statistics``), every table is built here."""
+    rules 4 and 7; OP-46); the float64 tables are not kept. ``tables``, the tables ``plan`` was
+    built with (:class:`PlanTablesHealpix`), are read instead of built again; without them, every
+    table is built here."""
     backend = _registry.backend_named(backend_name)
-    handed = tables or PlanTablesHealpix(stencils={}, decimation={})
+    smoothing = plan.smoothing_table(tables)
+    handed = tables or PlanTablesHealpix(stencils={}, decimation={}, smoothing=smoothing)
     kernel = plan.bank()  # folded into the stencils (_fold_kernel)
 
     def conv(level: int) -> ConvTablesHealpix:
@@ -360,14 +438,17 @@ def build_wavelet_filters_healpix(
             weight=backend.asarray(weight.reshape(*rows, *weight.shape[1:]), dtype, device),
         )
 
-    def down(level: int) -> DownTablesHealpix:
-        found = handed.decimation.get(level) or decimation_healpix(
-            plan.level_cell_ids(level), plan.depth - level
-        )
+    def cast(found: DecimationHealpix) -> DownTablesHealpix:
         return DownTablesHealpix(
             index=backend.asarray(found.index, "int32", device),
             weight=backend.asarray(found.weight, dtype, device),
             segment_ids=backend.asarray(found.segment_ids, "int32", device),
+        )
+
+    def down(level: int) -> DownTablesHealpix:
+        return cast(
+            handed.decimation.get(level)
+            or decimation_healpix(plan.level_cell_ids(level), plan.depth - level)
         )
 
     field_down, modulus_down = downsample_maps_of(plan, backend_name, dtype, device)
@@ -376,6 +457,8 @@ def build_wavelet_filters_healpix(
         down=tuple(down(d) for d in plan.wavelet_levels[:-1]),
         field_down=field_down,
         modulus_down=modulus_down,
+        lowpass=cast(smoothing),
+        lowpass_down=lowpass_maps_of(plan, backend_name, dtype, device),
     )
 
 

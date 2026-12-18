@@ -314,14 +314,10 @@ class DataHealpix(Data):
         :class:`DownTablesHealpix` of the step in ``weights.kernel``; normalised as M-DOWN-MASK
         with missing values: invalid input pixels set to 0 (never read, OP-27), then the
         reweighting 1 / (1 - f) of the output (M-MASK-HEALPIX). A complex map is decimated part by
-        part. The low-pass filter, ``decimate=False``, comes with LF6 on HEALPix data."""
+        part. With ``decimate=False``, the low-pass filter Φ at ``level`` (M-LOWPASS, "HEALPix"):
+        the same step with the tables of the smoothing without its decimation, whose output has
+        the pixels of ``level``."""
         owner = "DataHealpix._downsample"
-        if not decimate:
-            raise NotImplementedError(
-                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-                f"{owner}(decimate=False): the statistics of HEALPix data have no low-pass filter "
-                "yet (maths.md M-LOWPASS; LF6)."
-            )
         self._check_array(x, level, "_downsample")
         tables, valid, reweight = weights
         if not isinstance(tables, DownTablesHealpix):
@@ -339,7 +335,7 @@ class DataHealpix(Data):
         xp = backend.xp
         if valid is not None:
             x = xp.where(valid, x, xp.zeros_like(x))
-        n_out = self._n_pixels(level + 1)
+        n_out = self._n_pixels(level + 1 if decimate else level)
 
         def step(a: Any) -> Any:
             return _decimation_rows(backend, a, tables, n_out)

@@ -167,9 +167,9 @@ from ._loop_tensor_prod import values_tensor_prod
 from ._tensor_prod import FindZeroTensorProd, LoopTensorProd, build_loop_tensor_prod
 from ._zero_terms import (
     InternalInconsistencyWarning,
-    zero_lowpass_pairs_cartesian,
-    zero_lowpass_pairs_static_cartesian,
-    zero_lowpass_pairs_static_windows_cartesian,
+    zero_lowpass_pairs_single_domain,
+    zero_lowpass_pairs_static_single_domain,
+    zero_lowpass_pairs_static_windows_single_domain,
     zero_lowpass_pairs_tensor_prod,
 )
 
@@ -795,7 +795,7 @@ def build_plan_with_tables_single_domain(
         for key, w in candidates.items()
         if key != "moments" and w is not None and w.denominator == 1
     )
-    zero = _zero_terms_single_domain(wavelets, candidates, one_pixel, stacklevel + 1)
+    zero = _zero_terms_single_domain(wavelets, candidates, one_pixel, stacklevel + 1, tables)
     _check_empty_means(tuple(means), empty, stacklevel + 1, one_pixel, zero)
     # The means that are computed.
     left_out = {*one_pixel, *zero}
@@ -850,16 +850,24 @@ def _zero_terms_single_domain(
     candidates: Mapping[Any, MeanWeights | None],
     one_pixel: Collection[Any],
     stacklevel: int,
+    tables: Any = None,
 ) -> tuple[Any, ...]:
     """The means of the low-pass pairs whose covariance is 0 whatever the data, left out of the
     plan (maths.md M-LOWPASS, "Terms that are 0 whatever the data"), but those already left out
-    over one pixel: as :func:`zero_lowpass_pairs_cartesian` finds them. Its check by the static
-    patterns, :func:`zero_lowpass_pairs_static_cartesian`, temporary, warns with an
+    over one pixel: as :func:`zero_lowpass_pairs_single_domain` finds them, on 1D, 2D and
+    HEALPix data alike, with the ``tables`` the wavelet plan was built with. Its check by the
+    static patterns, :func:`zero_lowpass_pairs_static_single_domain`, temporary, warns with an
     :class:`InternalInconsistencyWarning` where it disagrees, placed by ``stacklevel`` as for
     ``warnings.warn``."""
-    seeded = [k for k in zero_lowpass_pairs_cartesian(wavelets, candidates) if k not in one_pixel]
+    seeded = [
+        k
+        for k in zero_lowpass_pairs_single_domain(wavelets, candidates, tables)
+        if k not in one_pixel
+    ]
     static = [
-        k for k in zero_lowpass_pairs_static_cartesian(wavelets, candidates) if k not in one_pixel
+        k
+        for k in zero_lowpass_pairs_static_single_domain(wavelets, candidates, tables)
+        if k not in one_pixel
     ]
     if set(seeded) != set(static):
         warnings.warn(
@@ -881,7 +889,7 @@ def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) ->
     (maths.md M-LOWPASS, "Terms that are 0 whatever the data";
     ``_tensor_prod.FindZeroTensorProd``): as :func:`zero_lowpass_pairs_tensor_prod` finds them.
     A product of one block is 1D or 2D data, where the static patterns of
-    :func:`zero_lowpass_pairs_static_cartesian` are defined: there they check it, with the
+    :func:`zero_lowpass_pairs_static_single_domain` are defined: there they check it, with the
     warning of :func:`_zero_terms_single_domain` where they disagree, placed by ``stacklevel`` as
     for ``warnings.warn``. On two blocks or more no pattern is defined, and the random maps
     decide alone: such terms are rare there (none in 1,500 random products measured when LF6
@@ -896,7 +904,7 @@ def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) ->
         # The keys of 1D and 2D data, ints, for the patterns: ("S3", (J,), (J,)) is ("S3", J, J).
         cartesian = {(key[0], *(j for (j,) in key[1:])): key for key in pairs}
         block = wavelets.block_plan_cartesian()
-        found = zero_lowpass_pairs_static_windows_cartesian(
+        found = zero_lowpass_pairs_static_windows_single_domain(
             block, x_window, {key: pairs[mine] for key, mine in cartesian.items()}
         )
         static = [cartesian[key] for key in found]

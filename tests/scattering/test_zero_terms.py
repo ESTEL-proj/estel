@@ -28,8 +28,8 @@ from estel.scattering import _plan
 from estel.scattering._plan import STPlanSingleDomain
 from estel.scattering._zero_terms import (
     InternalInconsistencyWarning,
-    zero_lowpass_pairs_cartesian,
-    zero_lowpass_pairs_static_cartesian,
+    zero_lowpass_pairs_single_domain,
+    zero_lowpass_pairs_static_single_domain,
 )
 from estel.wavelets._operator import WaveletOperatorSingleDomain
 from tests._tolerances import ROUNDING
@@ -177,8 +177,10 @@ def test_the_two_checks_of_the_plan_agree(
     plan = _plan_of(data, J, L)
     wavelets = plan.wavelets
     candidates = _candidates(data, plan)
-    seeded = set(zero_lowpass_pairs_cartesian(wavelets, candidates)) - set(plan.one_pixel)
-    static = set(zero_lowpass_pairs_static_cartesian(wavelets, candidates)) - set(plan.one_pixel)
+    seeded = set(zero_lowpass_pairs_single_domain(wavelets, candidates)) - set(plan.one_pixel)
+    static = set(zero_lowpass_pairs_static_single_domain(wavelets, candidates)) - set(
+        plan.one_pixel
+    )
     assert seeded == static == set(zero)
 
 
@@ -221,7 +223,7 @@ def test_two_checks_that_disagree_warn_of_an_internal_inconsistency(
 ) -> None:
     """Where the static patterns miss what the random maps find, the plan keeps the latter and
     warns with an ``InternalInconsistencyWarning``, an error in the tests but here."""
-    monkeypatch.setattr(_plan, "zero_lowpass_pairs_static_cartesian", lambda *_: ())
+    monkeypatch.setattr(_plan, "zero_lowpass_pairs_static_single_domain", lambda *_: ())
     data = Data1D(np.random.default_rng(0).standard_normal((1, 1, 8)), pbc=True)
     with pytest.warns(
         InternalInconsistencyWarning,
