@@ -883,8 +883,9 @@ def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) ->
     A product of one block is 1D or 2D data, where the static patterns of
     :func:`zero_lowpass_pairs_static_cartesian` are defined: there they check it, with the
     warning of :func:`_zero_terms_single_domain` where they disagree, placed by ``stacklevel`` as
-    for ``warnings.warn``. On two blocks or more no pattern is defined, and none of 1,500
-    configurations measured had such a term."""
+    for ``warnings.warn``. On two blocks or more no pattern is defined, and the random maps
+    decide alone: such terms are rare there (none in 1,500 random products measured when LF6
+    was written), but they exist, for example on 1D x 1D data whose mask leaves X 3 pixels."""
 
     def find(
         masks: Any, x_window: NDArray[np.bool_], pairs: Mapping[Any, NDArray[np.bool_]]

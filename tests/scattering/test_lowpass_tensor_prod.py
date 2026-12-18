@@ -5,7 +5,7 @@ Elsewhere: ESTEL against the oracle, in ``test_centring_tensor_prod.py`` (withou
 ``test_masks_oracle_tensor_prod.py`` (with one); a product of one block against its Cartesian
 geometry, in ``test_operator_tensor_prod.py``; the windows, in ``test_crop_oracle.py``; the limit on
 J and the block of 12 pixels, in ``test_operator.py`` and ``test_operator_tensor_prod.py``; the
-terms 0 whatever the data, in ``test_zero_terms.py``; the gradients, with a mask, in
+terms 0 whatever the data, in ``test_zero_terms_tensor_prod.py``; the gradients, with a mask, in
 ``tests/differentiation/test_tensor_prod.py``.
 """
 

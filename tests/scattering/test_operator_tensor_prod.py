@@ -162,7 +162,8 @@ def test_parts_of_another_geometry_are_refused(case: str) -> None:
     product = _space_time()
     single_domain = Data2D(_field((1, 1, 8, 8)), pbc=True)
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-34 on these small blocks
+        # OP-3: the means that the crop leaves without pixels on these small blocks.
+        warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
         of_product = STOperatorTensorProd(product, [1, 1])
     of_single_domain = STOperator(single_domain, 1, compute_PS=False)
     if case == "wavelets":

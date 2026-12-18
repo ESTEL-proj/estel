@@ -434,7 +434,10 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
         if geometry == "1D+2D":
             data = DataTensorProd(field, [Data1D, Data2D], pbc=[pbc, pbc])
             with warnings.catch_warnings():
-                warnings.simplefilter("ignore", UserWarning)  # OP-13, OP-34
+                # OP-3: the means that the crop leaves without pixels on these small blocks.
+                warnings.filterwarnings(
+                    "ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning
+                )
                 return data, STOperatorTensorProd(data, J, lowpass=lowpass, standardize=False)
         single = (Data1D if geometry == "1D" else Data2D)(field, pbc=pbc)
         return single, _operator(single, J)

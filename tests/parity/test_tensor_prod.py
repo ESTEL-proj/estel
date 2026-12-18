@@ -88,7 +88,8 @@ def _data(field: NDArray[np.float64], blocks: list[str], pbc: list[bool]) -> Dat
 
 def _operator(data: DataTensorProd, J: Any, **options: Any) -> STOperatorTensorProd:  # noqa: N803
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-34: tested in tests/scattering
+        # OP-3, tested in tests/scattering: the means that the crop leaves without pixels.
+        warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
         # STL's standardize=False (OP-120), unless the case standardises.
         return STOperatorTensorProd(data, J, **{"standardize": False, **options})
 

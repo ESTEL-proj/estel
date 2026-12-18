@@ -7,8 +7,9 @@ one block, the static patterns of the Cartesian geometry check it. The oracle de
 it has no function of these terms for tensor products, so a term is 0 for every input when its
 covariance in ``spec_statistics_lowpass_tensor_prod`` is at most 1e-10 of the largest of its family
 on each of 64 random fields; on one block, ``cartesian.spec_zero_lowpass_pairs_cartesian`` too.
-Products of two or three blocks have none: none was found, total or partial, in 1,500 random
-configurations of 1D x 1D and 2D x 1D data when LF6 was written.
+In products of two blocks they are rare: when LF6 was written, none was found in 1,500 random
+configurations of 1D x 1D and 2D x 1D data, but the review of LF6 found one, on 1D x 1D data whose
+mask leaves X 3 pixels (``CASES``, "1d-1d-mask-three-pixels").
 """
 
 from __future__ import annotations
@@ -102,6 +103,14 @@ def _missing_20() -> NDArray[np.bool_]:
     return mask
 
 
+def _three_pixels() -> NDArray[np.bool_]:
+    """20 x 8 pixels of two 1D blocks, valid where pixels 8 to 15 of block 0 meet pixels 0 and 1
+    of block 1: at J = (3, 2), X keeps 3 pixels and the pair windows of its arm 2."""
+    valid = np.zeros((20, 8), dtype=bool)
+    valid[8:16, 0:2] = True
+    return ~valid
+
+
 def _hole_8_8() -> NDArray[np.bool_]:
     """8 x 8 pixels of two 1D blocks, a pixel missing at two times."""
     mask = np.zeros((8, 8), dtype=bool)
@@ -130,10 +139,21 @@ CASES = [
     pytest.param(
         (8, 8, 8), (2, 1), (False, True), None, (2, 2), (2, 1), set(), id="2d-1d-four-pixels"
     ),
+    pytest.param(
+        (20, 8), (1, 1), (True, False), _three_pixels(), (3, 2), (2, 2),
+        {
+            ("S3", (3, 2), (3, 2)),
+            ("S4", (0, 2), (3, 2), (3, 2)),
+            ("S4", (3, 2), (3, 2), (3, 2)),
+        },
+        id="1d-1d-mask-three-pixels",
+    ),
 ]  # fmt: skip
-"""Products of one block, where the patterns of the Cartesian geometry hold, and of two blocks
-whose level J_a - 1 keeps 4 pixels along a periodic 1D block, which in 1D data makes terms 0
-whatever the data, with and without a mask: none in a product."""
+"""Products of one block, where the patterns of the Cartesian geometry hold; of two blocks whose
+level J_a - 1 keeps 4 pixels along a periodic 1D block, which in 1D data makes terms 0 whatever
+the data, with and without a mask, where these products have none; and a product of two blocks
+whose mask leaves X 3 pixels, where three terms are 0 whatever the data (found by the review of
+LF6)."""
 
 
 @pytest.mark.parametrize(("shape", "blocks", "pbc", "mask", "J", "L", "zero"), CASES)
@@ -184,7 +204,7 @@ def test_the_terms_left_out_are_the_oracles(
 def test_the_plan_and_the_oracle_agree_on_random_small_products() -> None:
     """On 60 random small products of two blocks, 1D x 1D and 2D x 1D, periodic and open,
     without a mask, with one on a block and with one along every block, J_a from 1 to 3: the
-    plan and the oracle leave out the same terms, none.
+    plan and the oracle leave out the same terms.
 
     Slow: 60 operators built and as many calls to the oracle on 64 fields, about 5 s."""
     rng = np.random.default_rng(2000)
@@ -210,6 +230,6 @@ def test_the_plan_and_the_oracle_agree_on_random_small_products() -> None:
             continue  # too small, or no coefficient of a whole family
         plan = _plan(operator)
         oracle = _oracle_zero(shape, blocks, pbc, mask, J, L)
-        assert plan.loop.zero == oracle - set(plan.loop.one_pixel) == set(), (shape, J, L, pbc)
+        assert plan.loop.zero == oracle - set(plan.loop.one_pixel), (shape, J, L, pbc)
         checked += 1
     assert checked > 30

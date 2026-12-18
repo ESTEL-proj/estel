@@ -78,7 +78,8 @@ def _plan(
 ) -> STPlanTensorProd:
     data = DataTensorProd(field, [GEOMETRIES[b] for b in blocks], pbc=pbc)
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-34
+        # OP-3: the means that the crop leaves without pixels (G, D).
+        warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
         return build_statistics_plan_tensor_prod(data, J, **options)
 
 
@@ -244,18 +245,32 @@ def _statistics_tensor_prod() -> dict[str, Any]:
     arrays = _arrays("statistics_tensor_prod")
     blocks, pbc, J = parameters["blocks"], parameters["pbc"], parameters["J"]  # noqa: N806
 
+    # One call of the oracle on both fields stacked along the batch, each map independent with
+    # norm="none" (its mean removed alone, M-COV): two calls took 0.47 s of CPU since LF6.
+    keys = ("field", "other_field")
+    stacked = spec.spec_apply_tensor_prod(
+        np.concatenate([arrays[k] for k in keys]),
+        [AXES[b] for b in blocks],
+        pbc,
+        J,
+        lowpass="ST",
+        norm="none",
+        standardize=False,  # STL's default (OP-120)
+    )
+    n_batch = arrays["field"].shape[0]
+    assert arrays["other_field"].shape[0] == n_batch
+
+    def raw_of(key: str) -> Any:
+        part = slice(n_batch * keys.index(key), n_batch * (keys.index(key) + 1))
+        return {f: stacked[f][part] for f in FAMILIES}
+
+    @cache
+    def plan_of(key: str) -> STPlanTensorProd:
+        return _plan(arrays[key], blocks, pbc, J)
+
     def run(key: str, norm: str, ref: Any = None, batch_mean: bool = False) -> STStatistics:
-        raw = spec.spec_apply_tensor_prod(
-            arrays[key],
-            [AXES[b] for b in blocks],
-            pbc,
-            J,
-            lowpass="ST",
-            norm="none",
-            standardize=False,  # STL's default (OP-120)
-        )
-        plan = _plan(arrays[key], blocks, pbc, J)
-        buffer = _buffer(_layout.layout_tensor_prod(plan), raw)
+        plan = plan_of(key)
+        buffer = _buffer(_layout.layout_tensor_prod(plan), raw_of(key))
         return statistics_of(buffer, plan, ref, norm=norm, ref_batch_mean=batch_mean)
 
     store = run("field", "self")
