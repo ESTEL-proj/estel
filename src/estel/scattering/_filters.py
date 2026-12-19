@@ -6,8 +6,9 @@ wavelet bank, the smoothing kernel and the maps of each downsampling (maths.md M
 M-WAV-1D, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN-MASK); and everything derived from the plan to apply
 them: the valid pixels, the weights of the means of the field and of the first layer and the
 windows of the second-layer maps, with their border crops, where the data have missing values
-(M-MEAN, M-BORDER, M-MASK; maths_step2.md M-GRAM, M-WIN), and the gather from the sums of the
-loop to the compact buffer (reference, §10.5.9). They are backend arrays in the operator's dtype,
+(M-MEAN, M-CROP, M-MASK, M-WIN; maths_step2.md M-GRAM), the tables of the means of the
+centring (M-COV), and the gather from the sums of the loop to the compact buffer (reference,
+§10.5.9). They are backend arrays in the operator's dtype,
 built once from the plan (:func:`build_filters_single_domain`) and passed to the computation as an
 argument rather than baked in (reference, §3.1, rules 4 and 7).
 
@@ -22,7 +23,8 @@ order of its fields, and whose static part is the key of the plan it was built f
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import math
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
@@ -40,7 +42,7 @@ from ..statistics._layout import (
 )
 from ..wavelets._operator import MeanWeights, WaveletFilters
 from ..wavelets._operator_tensor_prod import build_wavelet_filters_tensor_prod
-from ._loop import gram_corners
+from ._loop import SecondLayerMeans, gram_corners, gram_s3_corners
 from ._tensor_prod import ScaleTensorProd
 
 if TYPE_CHECKING:
@@ -60,7 +62,7 @@ class _FilterFieldsSingleDomain:
     moments: Any
     """The weights of ``mean`` and ``var`` (``plan.moments``), or ``None`` when their window
     needs none: only a window of kind ``weights``, that of data with missing values, has an
-    array (maths_step2.md M-WIN); the loop reads the other kinds from the plan
+    array (maths.md M-WIN); the loop reads the other kinds from the plan
     (:func:`window_single_domain`)."""
     first_layer: Mapping[int, Any]
     """The weights of S1 and S2, per scale of ``plan.first_layer``, or ``None`` likewise."""
@@ -71,22 +73,27 @@ class _FilterFieldsSingleDomain:
     ``None`` when every window is the whole grid (maths_step2.md M-GRAM). S3 and S4 need no
     other weights: each mean is a Gram product of windowed maps, divided by the denominator
     of the plan."""
-    s3_denominators: Mapping[int, Any]
-    """Per scale j3 of ``plan.second_layer``, the denominators of the chunks of its S3
-    segment, in the order of the buffer, in the operator's dtype (their rows, static, are read
+    s3_denominators: Mapping[int, tuple[Any, ...]]
+    """Per scale j3 of ``plan.second_layer``, the denominators of the chunks of each of its S3
+    segments, in the order of the buffer, in the operator's dtype (their rows, static, are read
     from ``statistics._layout.gather_single_domain``; reference, §10.5.3, §10.5.9; task T3.7)."""
-    s4_corners: Mapping[int, Any]
-    """Per j3, the corners of the chunks of its S4 segment in its Gram product, and
+    s4_corners: Mapping[int, tuple[Any, ...]]
+    """Per j3, the corners of the chunks of each of its S4 segments in its Gram product, and
     :attr:`s4_offsets` the offsets of their orientations (int32; ``scattering._loop.gram_corners``,
     from the rows of ``statistics._layout.gather_single_domain``)."""
-    s4_offsets: Mapping[int, Any]
-    s4_denominators: Mapping[int, Any]
+    s4_offsets: Mapping[int, tuple[Any, ...]]
+    s4_denominators: Mapping[int, tuple[Any, ...]]
     """Per j3, their denominators."""
-    s4_pack: ChunkTables
-    """The tables of the packing of S4 into its floats (``statistics._layout.pack``)."""
+    s4_pack: tuple[ChunkTables, ...]
+    """The tables of the packing of S4 into its floats, one set per run of chunks of one
+    orientation shape (``statistics._layout.pack_runs``)."""
     spectrum: SpectrumEstimatorFilters2D | None = None
     """The static arrays of the 2D power spectrum (maths.md §1.9; task T4.1), or ``None``
     without it."""
+    centring: Mapping[int, tuple[Any, Any, Any]] = field(default_factory=dict)
+    """Per scale j3 of ``plan.centring.second_layer`` (maths.md M-COV; LF33), the tables of the
+    means of its maps over the windows of their pairs (:func:`centring_tables`). Empty when
+    nothing is corrected."""
 
 
 class STFilters:
@@ -132,7 +139,7 @@ class STFiltersSingleDomain(_FilterFieldsSingleDomain, STFilters):
 
 
 def window_single_domain(weights: MeanWeights, array: Any) -> Any:
-    """The window of a mean as the sums take it (``sum_valid``; maths_step2.md M-WIN):
+    """The window of a mean as the sums take it (``sum_valid``; maths.md M-WIN):
     ``None`` for a full window, a tuple of slices for a rectangle, both read from the plan, and
     ``array``, the weights of the filters, otherwise."""
     if weights.box is None:
@@ -143,6 +150,25 @@ def window_single_domain(weights: MeanWeights, array: Any) -> Any:
 
 
 # ---------------------------------------------------------------------- construction
+
+
+def centring_tables(
+    means: SecondLayerMeans,
+    rows_per_arm: int | Sequence[int],
+    real: Callable[[NDArray[Any]], Any],
+    index: Callable[[NDArray[Any]], Any],
+) -> tuple[Any, Any, Any]:
+    """The tables of the means of one scale j3 that ``_loop.second_layer_sums`` reads, cast by
+    ``real`` and ``index``; the rows of the Gram product are ``(arm, l2, c)`` flattened, with
+    ``rows_per_arm`` rows per arm (one number for all, or one per arm), each with the window of its
+    arm. The window of each row, ``(P,)``
+    int32; the number of pixels each row shares with each window of the level, ``(P, D)``, 1
+    where it is 0 (no pair the loop reads); and the same for the band map, ``(D,)``, or ``None``
+    when S3 takes no correction. Shared by the two geometries."""
+    counts = np.where(means.counts > 0, means.counts, 1.0)
+    own = np.repeat(np.asarray(means.arm_windows, dtype=np.int64), rows_per_arm)
+    of_band = None if means.band_window is None else real(counts[means.band_window])
+    return index(own), real(counts[own]), of_band
 
 
 def build_filters_single_domain(
@@ -167,9 +193,10 @@ def build_filters_single_domain(
 
     gather = gather_single_domain(plan)
     corners = {
-        j3: gram_corners(rows, (plan.L,), len(plan.second_layer[j3].arms), plan.n_channels)
-        for j3, rows in gather.s4_rows.items()
+        j3: tuple(gram_corners(s.rows, plan.arms_at(j3), plan.n_channels) for s in segments)
+        for j3, segments in gather.s4.items()
     }
+
     return STFiltersSingleDomain(
         wavelets=plan.wavelets._build_filters(backend_name, dtype, device, tables),
         valid=None if plan.mask is None else boolean(~plan.mask),
@@ -179,11 +206,11 @@ def build_filters_single_domain(
             j3: real(np.stack(maps.windows)) if maps.windows else None
             for j3, maps in plan.second_layer.items()
         },
-        s3_denominators={j3: real(d) for j3, d in gather.s3_denominators.items()},
-        s4_corners={j3: index(corners[j3][0]) for j3 in corners},
-        s4_offsets={j3: index(corners[j3][1]) for j3 in corners},
-        s4_denominators={j3: real(d) for j3, d in gather.s4_denominators.items()},
-        s4_pack=(index(gather.s4.within), index(gather.s4.kinds), index(gather.s4.starts)),
+        s3_denominators={j3: tuple(real(s.denominators) for s in g) for j3, g in gather.s3.items()},
+        s4_corners={j3: tuple(index(c) for c, _ in found) for j3, found in corners.items()},
+        s4_offsets={j3: tuple(index(o) for _, o in found) for j3, found in corners.items()},
+        s4_denominators={j3: tuple(real(s.denominators) for s in g) for j3, g in gather.s4.items()},
+        s4_pack=tuple((index(p.within), index(p.kinds), index(p.starts)) for p in gather.s4_packs),
         spectrum=None
         if plan.spectrum is None
         else build_spectrum_filters_2d(
@@ -195,6 +222,12 @@ def build_filters_single_domain(
             dtype,
             device,
         ),
+        centring={
+            j3: centring_tables(
+                means, [n_l * plan.n_channels for (n_l,) in plan.arms_at(j3)], real, index
+            )
+            for j3, means in plan.centring.second_layer.items()
+        },
         _plan_key=plan._key,
     )
 
@@ -209,22 +242,29 @@ class _FilterFieldsTensorProd:
     wavelets: tuple[WaveletFilters, ...]
     """The arrays of the wavelet operator of each block: its bank and smoothing kernel."""
     arm_crops: dict[ScaleTensorProd, tuple[Any, ...]]
-    """Per wavelet scale j3, per block, the crops of the arms along that block,
+    """Per scale j3, per block, the crops of the arms along that block,
     ``(n_arms, *shape of the block)``, or ``None`` (``SecondLayerScale.arm_crops``)."""
     band_crops: dict[ScaleTensorProd, tuple[Any, ...]]
-    """Per wavelet scale j3, per block, the crop of the band map, or ``None``."""
-    s3_rows: dict[ScaleTensorProd, Any]
-    """Per j3, the rows of the S3 sums that are the chunks of its segment (int32)."""
-    s3_denominators: dict[ScaleTensorProd, Any]
-    """Per j3, their denominators, in the operator's dtype."""
-    s4_corners: dict[ScaleTensorProd, Any]
-    """Per j3, the corners of the chunks of its S4 segment in its Gram product, and
+    """Per scale j3, per block, the crop of the band map, or ``None``."""
+    s3_rows: dict[ScaleTensorProd, tuple[Any, ...]]
+    """Per j3, per segment of S3 (``SecondLayerScale.s3_segments``), the rows of the S3 sums that
+    are its chunks (int32), when the arms of j3 have one orientation shape; ``None`` otherwise."""
+    s3_corners: dict[ScaleTensorProd, tuple[Any, ...]]
+    """Per j3, per segment, when the arms have uneven numbers of orientations, the corners of its
+    chunks in the product of the arms with the band map, and :attr:`s3_offsets` the offsets of
+    their orientations (int32; ``scattering._loop.gram_s3_corners``); ``None`` otherwise."""
+    s3_offsets: dict[ScaleTensorProd, tuple[Any, ...]]
+    s3_denominators: dict[ScaleTensorProd, tuple[Any, ...]]
+    """Per j3, per segment, the denominators of its chunks, in the operator's dtype."""
+    s4_corners: dict[ScaleTensorProd, tuple[Any, ...]]
+    """Per j3, per segment of S4, the corners of its chunks in the Gram product, and
     :attr:`s4_offsets` the offsets of their orientations (int32;
     ``scattering._loop.gram_corners``, from ``SecondLayerScale.s4_rows``)."""
-    s4_offsets: dict[ScaleTensorProd, Any]
-    s4_denominators: dict[ScaleTensorProd, Any]
-    s4_pack: ChunkTables
-    """The tables of the packing of S4 into its floats (``statistics._layout.pack``)."""
+    s4_offsets: dict[ScaleTensorProd, tuple[Any, ...]]
+    s4_denominators: dict[ScaleTensorProd, tuple[Any, ...]]
+    s4_pack: tuple[ChunkTables, ...]
+    """The tables of the packing of S4 into its floats (``statistics._layout.pack``), one per run
+    of segments of one orientation shape (``statistics._layout.pack_runs``)."""
     valid: Any = None
     """With missing values, the valid samples of the field at full resolution (bool), of the
     spatial shape, which broadcasts over the field ``(Nb, Nc, *spatial)``; ``None`` otherwise."""
@@ -235,23 +275,26 @@ class _FilterFieldsTensorProd:
     """With missing values, per scale of S1 and S2 with a pixel, the window of its means
     (``FirstLayerScale.weights``), of the spatial shape at its level; empty without missing
     values."""
-    arm_windows: dict[ScaleTensorProd, Any] = field(default_factory=dict)
-    """With missing values, per wavelet scale j3, the window of each arm
-    (``SecondLayerScale.arm_windows``), ``(n_arms, 1, *spatial)``, which broadcasts over the
-    stack of the arms ``(…, n_arms, L·Nc, *spatial)``; empty without missing values."""
-    band_windows: dict[ScaleTensorProd, Any] = field(default_factory=dict)
-    """With missing values, per wavelet scale j3, the window of the band map, of the spatial
-    shape at j3; empty without missing values."""
+    windows: dict[ScaleTensorProd, Any] = field(default_factory=dict)
+    """With missing values, per scale j3 of J', the distinct windows of the maps of its level
+    (``SecondLayerScale.windows``), ``(D, *spatial at j3)``; empty without missing values."""
+    centring: dict[ScaleTensorProd, tuple[Any, Any, Any]] = field(default_factory=dict)
+    """Per scale j3 of J' whose S3 and S4 are corrected (``SecondLayerScale.means``; maths.md
+    M-COV), the tables of the means of its maps (:func:`centring_tables`)."""
     first_steps: dict[tuple[ScaleTensorProd, int], tuple[Any, Any]] = field(default_factory=dict)
     """With missing values, the maps of the steps of the first layer
     (``LoopTensorProd.first_steps``), the valid samples (bool) and the reweighting, of the spatial
     shape; empty without missing values."""
-    second_steps: dict[tuple[ScaleTensorProd, ScaleTensorProd, int], tuple[Any, Any]] = field(
-        default_factory=dict
-    )
+    first_phi: dict[ScaleTensorProd, tuple[Any, Any]] = field(default_factory=dict)
+    """With missing values, the maps of the low-pass filter of the first layer
+    (``LoopTensorProd.first_phi``), as :attr:`first_steps`."""
+    second_steps: dict[Any, tuple[Any, Any]] = field(default_factory=dict)
     """With missing values, the maps of the steps of the second layer
-    (``LoopTensorProd.second_steps``), ``(n_arms, 1, *spatial)`` each, as :attr:`arm_windows`;
-    empty without missing values."""
+    (``LoopTensorProd.second_steps``), ``(n_arms, 1, *spatial)`` each, which broadcasts over the
+    stack of the arms ``(…, n_arms, rows, *spatial)``; empty without missing values."""
+    second_phi: dict[Any, tuple[Any, Any]] = field(default_factory=dict)
+    """With missing values, the maps of the low-pass filter of the second layer
+    (``LoopTensorProd.second_phi``), as :attr:`second_steps`."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -296,33 +339,82 @@ def build_filters_tensor_prod(
 
     mask = plan.mask
     second = loop.second_layer
-    corners = {
-        s.j3: gram_corners(s.s4_rows, tuple(plan.L), len(s.arms), plan.n_channels) for s in second
+    nc = plan.n_channels
+    s3 = {s.j3: segments_tensor_prod(s.s3_rows, s.s3_denominators, s.s3_segments) for s in second}
+    s4 = {s.j3: segments_tensor_prod(s.s4_rows, s.s4_denominators, s.s4_segments) for s in second}
+    uniform = {s.j3: len(set(s.arm_shapes)) == 1 for s in second}
+    s3_corners = {
+        s.j3: tuple(
+            None if uniform[s.j3] else gram_s3_corners(rows, s.arm_shapes, nc)
+            for rows, _ in s3[s.j3]
+        )
+        for s in second
+    }
+    s4_corners = {
+        s.j3: tuple(gram_corners(rows, s.arm_shapes, nc) for rows, _ in s4[s.j3]) for s in second
     }
     pack = gather_tensor_prod(plan)
+    # The runs of S4 with equal tables share one array (``_layout.pack_runs``), and so one array
+    # of the backend.
+    within = {id(p.within): index(p.within) for p in pack}
     return STFiltersTensorProd(
         wavelets=build_wavelet_filters_tensor_prod(plan.wavelets, backend_name, dtype, device),
         arm_crops={s.j3: tuple(real(c) for c in s.arm_crops) for s in second},
         band_crops={s.j3: tuple(real(c) for c in s.band_crops) for s in second},
-        s3_rows={s.j3: index(s.s3_rows) for s in second},
-        s3_denominators={s.j3: real(s.s3_denominators) for s in second},
-        s4_corners={s.j3: index(corners[s.j3][0]) for s in second},
-        s4_offsets={s.j3: index(corners[s.j3][1]) for s in second},
-        s4_denominators={s.j3: real(s.s4_denominators) for s in second},
-        s4_pack=(index(pack.within), index(pack.kinds), index(pack.starts)),
+        s3_rows={
+            j3: tuple(index(rows) if uniform[j3] else None for rows, _ in found)
+            for j3, found in s3.items()
+        },
+        s3_corners={
+            j3: tuple(None if c is None else index(c[0]) for c in found)
+            for j3, found in s3_corners.items()
+        },
+        s3_offsets={
+            j3: tuple(None if c is None else index(c[1]) for c in found)
+            for j3, found in s3_corners.items()
+        },
+        s3_denominators={j3: tuple(real(d) for _, d in found) for j3, found in s3.items()},
+        s4_corners={j3: tuple(index(c) for c, _ in found) for j3, found in s4_corners.items()},
+        s4_offsets={j3: tuple(index(o) for _, o in found) for j3, found in s4_corners.items()},
+        s4_denominators={j3: tuple(real(d) for _, d in found) for j3, found in s4.items()},
+        s4_pack=tuple((within[id(p.within)], index(p.kinds), index(p.starts)) for p in pack),
         valid=None if mask is None else boolean(~mask),
         moments=real(loop.moments_weights),
         first_layer={f.scale: real(f.weights) for f in loop.first_layer if f.weights is not None},
-        arm_windows={
-            s.j3: real(stacked(s.arm_windows)) for s in second if s.arm_windows is not None
+        windows={s.j3: real(s.windows) for s in second if s.windows is not None},
+        centring={
+            s.j3: centring_tables(
+                s.means, [math.prod(shape) * nc for shape in s.arm_shapes], real, index
+            )
+            for s in second
+            if s.means is not None
         },
-        band_windows={s.j3: real(s.band_window) for s in second if s.band_window is not None},
         first_steps={key: (boolean(v), real(w)) for key, (v, w) in loop.first_steps.items()},
+        first_phi={key: (boolean(v), real(w)) for key, (v, w) in loop.first_phi.items()},
         second_steps={
             key: (boolean(stacked(valid)), real(stacked(reweight)))
             for key, (valid, reweight) in loop.second_steps.items()
         },
+        second_phi={
+            key: (boolean(stacked(valid)), real(stacked(reweight)))
+            for key, (valid, reweight) in loop.second_phi.items()
+        },
         _plan_key=plan._key,
+    )
+
+
+def segments_tensor_prod(
+    rows: NDArray[np.int64], denominators: NDArray[np.float64], sizes: tuple[int, ...]
+) -> tuple[tuple[NDArray[np.int64], NDArray[np.float64]], ...]:
+    """The rows and denominators of the chunks of one scale j3 of a tensor product
+    (``SecondLayerScale.s3_rows``, ``s4_rows``), cut into its segments, one per orientation shape
+    (``SecondLayerScale.s3_segments``, ``s4_segments``), in NumPy: the loop reads each segment
+    apart (``_loop.gram_chunk_sums``)."""
+    stops = np.cumsum(np.asarray(sizes, dtype=np.int64))
+    starts = stops - np.asarray(sizes, dtype=np.int64)
+    return tuple(
+        (rows[int(a) : int(b)], denominators[int(a) : int(b)])
+        for a, b in zip(starts, stops, strict=True)
     )
 
 

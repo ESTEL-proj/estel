@@ -198,19 +198,21 @@ def test_harness_measures_tiny_tensor_prod_data(
     assert measurements["forward_seconds"] > 0
     assert measurements["gradient_seconds"] > 0
     assert arrays["gradient"].shape == inputs.field.shape
-    assert arrays["S4"].shape[3:] == (1, 1, 1, 1, 1, 1, 4, 2, 4, 2, 4, 2)
+    # J = (1, 1) and the low-pass filter of each block: two scales per axis (M-LOWPASS).
+    assert arrays["S4"].shape[3:] == (2, 2, 2, 2, 2, 2, 4, 2, 4, 2, 4, 2)
     check_against_oracle(case, arrays, oracle_statistics(case, inputs), "float32")
 
 
 def test_harness_measures_a_tiny_healpix_sky(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A HEALPix case (task T5.7): a full sky at nside 4, J = 2, missing pixels in two discs,
-    measured on ESTEL only; its seeded inputs read back, the build timed apart."""
+    """A HEALPix case (task T5.7): a full sky at nside 4, J = 2, missing pixels in two discs, small
+    enough to leave several pixels to S3 at each scale (maths.md M-COV, "The window"), measured on
+    ESTEL only; its seeded inputs read back, the build timed apart."""
     monkeypatch.setattr(_config, "_dtype", "float32")
     case = Case(
         name="tiny-sky", shape=(192,), channels=1, J=2, L=4, pbc=True, seed=1, target_seed=2,
-        mask_seed=3, mask_discs=(25.0, 15.0), geometry="healpix",
+        mask_seed=3, mask_discs=(15.0, 10.0), geometry="healpix",
     )  # fmt: skip
     path = tmp_path / "tiny-sky.npz"
     digest = write_inputs(case, "float32", path)

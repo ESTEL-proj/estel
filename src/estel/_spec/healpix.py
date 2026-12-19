@@ -819,8 +819,7 @@ def spec_maps_healpix(
     ``"first"[j]``, W_j x at level j, ``(Nb, Nc, L, Npix_j)``, with ``"mask1"[j]``;
     ``"second"[j2, j3]``, ψ_{l3} ⋆ D_{j2→j3} U_{j2} x at level j3, ``(Nb, Nc, L2, L3, Npix_j3)``,
     with ``"mask2"[j2, j3]``; ``"n_pixels"[d]``, the number of pixels of level d. Implements the
-    maps A₁ … A_P of M-COV of ``docs/maths_step2.md``, with M-MASK-HEALPIX, M-CONV-HEALPIX and
-    M-DOWN-HEALPIX.
+    maps A₁ … A_P of M-COV, with M-MASK-HEALPIX, M-CONV-HEALPIX and M-DOWN-HEALPIX.
 
     The steps of ``spec_scattering_healpix``, the maps kept instead of averaged; the invalid
     pixels of the field are set to 0 first, and those of every decimated level hold 0. Without a
@@ -857,8 +856,8 @@ def spec_maps_healpix(
 def spec_windows_centred_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]:  # noqa: N803
     """The window of every map and of every mean of the centred statistics on HEALPix data, True
     on the pixels it reads, and whether the covariances of each level are corrected. Implements
-    M-COV of ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN (one
-    window per pair), with M-MASK-HEALPIX (no border: the windows are the masks only).
+    M-COV ("What the plan centres", "The window") and M-WIN (one window per pair), with
+    M-MASK-HEALPIX (no border: the windows are the masks only).
 
     - ``"centred"[d]``: True at every level, since on HEALPix data the plan proves no mean zero.
     - ``"first"[j]``: the valid pixels of the map W_j x; ``"second"[j2, j3]``: those of
@@ -905,8 +904,8 @@ def spec_statistics_centred_healpix(
     K: int = KERNEL_SIZE,  # noqa: N803
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of HEALPix data ``x``, ``(Nb, Nc, Npix)``, with its
-    ``invalid`` pixels, in STL's full grids, centred as M-COV of ``docs/maths_step2.md`` says.
-    Implements M-COV, with M-WIN, M-MASK-HEALPIX, M-S1 to M-S4 and M-CHAN.
+    ``invalid`` pixels, in STL's full grids, centred as M-COV says. Implements M-COV, with
+    M-WIN, M-MASK-HEALPIX, M-S1 to M-S4 and M-CHAN.
 
     1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``).
     2. The maps of that field (``spec_maps_healpix``) and their windows
@@ -980,7 +979,7 @@ def spec_statistics_centred_healpix(
 def spec_smoothing_healpix(nside: int, cell_ids: Any = None) -> Array:
     """The matrix ``(N, N)`` of the low-pass filter Φ on the pixels ``cell_ids`` of ``nside`` (the
     full sky by default): the smoothing of M-DOWN-HEALPIX without its decimation. Implements
-    M-LOWPASS of ``docs/maths_step2.md`` ("HEALPix"), with M-DOWN-HEALPIX.
+    M-LOWPASS ("HEALPix"), with M-DOWN-HEALPIX.
 
     Row n₀ holds e^(-gamma²/2sigma²) for every pixel of ``cell_ids`` whose centre is within rho of
     that of n₀, gamma the angular distance between the centres, divided by its sum: rho = 3 pixel
@@ -1013,7 +1012,7 @@ def spec_maps_lowpass_healpix(
     K: int = KERNEL_SIZE,  # noqa: N803
 ) -> dict[str, Any]:
     """The maps of the low-pass band on the pixels of level J-1, from the centred field ``x``,
-    ``(Nb, Nc, Npix)``, and their masks. Implements M-LOWPASS of ``docs/maths_step2.md`` ("HEALPix",
+    ``(Nb, Nc, Npix)``, and their masks. Implements M-LOWPASS ("HEALPix",
     "Maps", "With a mask"), with M-DOWN-HEALPIX, M-CONV-HEALPIX and M-MASK-HEALPIX.
 
     - ``"X"``: X = Φ x⁽ᴶ⁻¹⁾, with ``"mask_X"``, from m⁽ᴶ⁻¹⁾;
@@ -1059,7 +1058,7 @@ def spec_maps_lowpass_healpix(
 
 def spec_windows_lowpass_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]:  # noqa: N803
     """The windows of the low-pass band at level J-1, True on the pixels a mean reads. Implements
-    M-LOWPASS of ``docs/maths_step2.md`` ("Windows": HEALPix data have no border), M-WIN (one window
+    M-LOWPASS ("Windows": HEALPix data have no border), M-WIN (one window
     per pair) and M-COV (on HEALPix data the plan proves nothing).
 
     ``"maps"``: the valid pixels of each map, keyed ``"X"``, j₁ < J (the arm Φ D U_{j₁}) and J
@@ -1092,7 +1091,7 @@ def spec_statistics_lowpass_healpix(
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of HEALPix data ``x``, ``(Nb, Nc, Npix)``, with the low-pass
     filter as the scale J, in full grids with J + 1 scales, centred as M-COV says. Implements
-    M-LOWPASS of ``docs/maths_step2.md`` ("Index", "HEALPix", "Statistics", "Which combinations",
+    M-LOWPASS ("Index", "HEALPix", "Statistics", "Which combinations",
     "Storage"), with M-COV, M-WIN, M-S1 to M-S4 and M-CHAN.
 
     As ``cartesian.spec_statistics_lowpass_cartesian``, with the maps of
@@ -1185,12 +1184,15 @@ def spec_apply_healpix(
     Implements M-DATA-HEALPIX and M-DEF-HEALPIX, with M-ORDER.
 
     1. promotion to ``(Nb, Nc, Npix)``, ``nside`` and ``cell_ids`` (M-DATA-HEALPIX);
-    2. standardisation, if asked (M-STD);
-    3. ``mean`` and ``var``, the plain means over the valid pixels (M-MOM);
-    4. the scattering statistics S1 to S4 (``spec_scattering_healpix``);
+    2. to 4. ``spec_statistics_lowpass_healpix`` (M-LOWPASS, M-COV, M-WIN; since LF6): the data
+       mean removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM,
+       ``var`` the variance), and the scattering statistics S1 to S4, with the low-pass filter as
+       their last scale J, S2, S3 and S4 always centred, since the plan proves no mean zero on
+       HEALPix data;
     5. normalisation (M-NORM): ``"self"``, ``"ref"`` with ``ref``, the ``"reference"`` of other
        statistics, or ``"none"``;
-    6. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``;
+    6. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``,
+       with the terms at J as M-LOWPASS says (``common.spec_iso_lowpass`` and the two after it);
     7. the flattening, if asked (M-FLAT), in its real form, under ``"vector"``.
 
     J and L default to M-DEF-HEALPIX; ``standardize`` is True by default (M-DEF-HEALPIX, OP-120).
@@ -1210,12 +1212,10 @@ def spec_apply_healpix(
     if scale_cosine and not iso:
         raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE).")
 
-    out: Statistics = {}
-    if standardize:  # 2
-        x, out["mean_pre_std"], out["std_pre_std"] = common.spec_standardize(x, 1, invalid)
-    out["mean"], out["var"] = common.spec_moments(x, 1, invalid)  # 3
-    out.update(  # 4
-        spec_scattering_healpix(x, nside, ids, n_scales, n_gauges, invalid, cross_matrix)
+    # 2 to 4: the data mean removed first, the standardisation, mean and var, and S1 to S4,
+    # centred (M-COV, M-WIN; LF33), with the low-pass filter as their last scale (M-LOWPASS; LF6).
+    out: Statistics = spec_statistics_lowpass_healpix(
+        x, nside, ids, n_scales, n_gauges, invalid, cross_matrix, standardize
     )
     out["reference"] = None
     if norm != "none":  # 5
@@ -1223,11 +1223,11 @@ def spec_apply_healpix(
         reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {**common.spec_normalize(out, reference), "reference": reference}
     if iso:  # 6
-        out = common.spec_iso(out)
+        out = common.spec_iso_lowpass(out)
     if angular_fourier:
-        out = common.spec_angular_fourier(out, angular_harmonics, after_iso=iso)
+        out = common.spec_angular_fourier_lowpass(out, angular_harmonics, after_iso=iso)
     if scale_cosine:
-        out = common.spec_scale_cosine(out, scale_harmonics, dj)
+        out = common.spec_scale_cosine_lowpass(out, scale_harmonics, dj)
     if flatten:  # 7
         out["vector"] = common.spec_flatten(out, flatten_complex=True)
     return out

@@ -44,7 +44,7 @@ def _point(case: Case, backend: Backend) -> tuple[torch.Tensor, Function]:
 
 def test_gradcheck_of_the_smallest_case(backend: Backend) -> None:
     """The VJP of the whole loop against finite differences: the one differentiation check of
-    the fast tier (8 pixels, J = 2, 24 coefficients)."""
+    the fast tier (10 pixels, J = 2, 46 real numbers)."""
     x, function = _point(SMALLEST, backend)
     assert torch.autograd.gradcheck(function, (x,), eps=EPS, atol=ATOL, rtol=RTOL)
 

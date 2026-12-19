@@ -178,7 +178,9 @@ def _frame() -> NDArray[np.bool_]:
             r'whole image.*spectrum_method="nan_mask", or pass compute_PS=False',
             id="pbc-nan-mask-border-covers-the-image",
         ),
-        # nan_mask has no border: the same data and bins build.
+        # nan_mask has no border: the spectrum accepts the same data and bins, and the operator is
+        # built: the crop (M-CROP) and the mask leave no pixel to the means of the wavelet scales
+        # (M-MEAN, OP-3), but some to those of the low-pass scale (M-LOWPASS, "Windows").
         pytest.param(
             lambda: Data2D(_field((1, 1, 8, 8)), mask=_pixel(), pbc=False),
             {"J": 2, "n_bins": 30, "spectrum_method": "nan_mask"},

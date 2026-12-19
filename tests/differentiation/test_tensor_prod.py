@@ -9,9 +9,15 @@ two channels with their cross terms, J = (2, 1). The JVP through the L0 primitiv
 (``Backend.jvp``) is compared with central differences in the fast tier, and the Hessian-vector
 product (``Backend.hvp``) in the full tier, in float64, with the tolerances of
 ``[differentiation.float64]`` in ``tests/tolerances.toml``; the Hessian-vector product also with
-a mask on the 2D block, constant in time, and with a mask that varies along both blocks (LF8).
-The parity of the gradient of the synthesis loss with STL is in
-``tests/parity/test_tensor_prod.py``.
+a mask on the 2D block, constant in time, and with a mask that varies along both blocks (LF8). On
+two 1D blocks, both also where every covariance is corrected for the means of its maps (LF33,
+M-COV).
+
+Since LF6 the vectors hold the low-pass filter of every block in S3 and S4 (M-LOWPASS), so the
+derivatives flow through it, at second order on PyTorch and JAX with both masks. In these five
+configurations the plan leaves out no term as 0 whatever the data, and the gradient of the sum of
+the squared low-pass terms of S3 and S4 (j3 at J_a in some block) is not 0 (measured with PyTorch
+when LF6 was written).
 """
 
 from __future__ import annotations
@@ -44,7 +50,7 @@ def _differentiated(data: DataTensorProd, scales: list[int]) -> tuple[Any, Any]:
     """The array of ``data`` and ``to_vector`` of its statistics, ``norm="self"``, as a
     function of that array."""
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         operator = STOperatorTensorProd(data, scales, standardize=False)
 
     def function(array: Any) -> Any:
@@ -115,6 +121,49 @@ def test_hvp_with_a_mask_varying_in_time_matches_finite_differences(backend: Bac
         mask[5:7, 9 + k : 11 + k, k] = True
     data = DataTensorProd(field, [Data2D, Data1D], mask, pbc=[True, True])
     _check_hvp(backend, *_differentiated(data, [2, 1]))
+
+
+def _through_the_means(masked: bool) -> tuple[Any, Any]:
+    """Two 1D blocks of 16 samples with J = (2, 1), one map of two channels, where every
+    covariance is corrected (maths.md M-COV): both open without a mask, so that the means are
+    sums over slices, or both periodic with one missing sample, so that they are a product with
+    the 0/1 windows. Either way every mean is kept, so that the level of j3 = (1, 0) has two arms,
+    each with a mean over the window of its pair with the other. With 8 samples, the second-layer
+    mask would cover the whole periodic block at the samples it reaches: the windows would be
+    constant along it, and every mean 0, the sum of its wavelet."""
+    field = np.random.default_rng(0).standard_normal((1, 2, 16, 16)) + 0.2
+    mask = None
+    if masked:
+        mask = np.zeros((16, 16), dtype=bool)
+        mask[5, 3] = True
+    data = DataTensorProd(field, [Data1D, Data1D], mask, pbc=[masked, masked])
+    return _differentiated(data, [2, 1])
+
+
+@pytest.mark.maths("M-COV")
+@pytest.mark.parametrize("masked", [False, True], ids=["open", "periodic-mask"])
+def test_jvp_through_the_means_matches_finite_differences(backend: Backend, masked: bool) -> None:
+    """``Backend.jvp`` against central differences where every covariance is corrected for the
+    means of its maps: the gradients flow through them (maths.md M-COV, "Gradients")."""
+    x, function = _through_the_means(masked)
+    v = _direction(backend, x, 1)
+    _, tangent = backend.jvp(function, (x,), (v,))
+    np.testing.assert_allclose(
+        backend.to_numpy(tangent),
+        _central_difference(backend, function, x, v),
+        rtol=RTOL,
+        atol=ATOL,
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.maths("M-COV")
+@pytest.mark.parametrize("masked", [False, True], ids=["open", "periodic-mask"])
+def test_hvp_through_the_means_matches_finite_differences(backend: Backend, masked: bool) -> None:
+    """As :func:`test_jvp_through_the_means_matches_finite_differences`, at second order.
+
+    Slow: second order through the whole loop, in the full tier as the tests above."""
+    _check_hvp(backend, *_through_the_means(masked))
 
 
 def _check_hvp(backend: Backend, x: Any, function: Any) -> None:

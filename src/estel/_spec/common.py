@@ -20,7 +20,8 @@ geometry calls these functions: ``cartesian`` (1D and 2D grids), ``healpix`` and
 - The statistics are STL's full grids (M-CHAN, §2.4): ``mean`` and ``var`` are ``(Nb, Nc)``,
   real; S1 and S2 ``(Nb, Nc, Nc, J, L)``, S3 ``(Nb, Nc, Nc, J, J, L, L)`` indexed
   ``[c1, c2, j2, j3, l2, l3]`` and S4 ``(Nb, Nc, Nc, J, J, J, L, L, L)`` indexed
-  ``[c1, c2, j1, j2, j3, l1, l2, l3]``, complex, NaN where no coefficient exists.
+  ``[c1, c2, j1, j2, j3, l1, l2, l3]``, complex, NaN where no coefficient exists; on 1D and 2D
+  data with J + 1 scales, the last one that of the low-pass filter (M-LOWPASS).
 
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
 the mapping in both directions.
@@ -84,7 +85,7 @@ def spec_valid_mean(a: Array, ndim: int, invalid: Mask = None, border: int = 0) 
 
 def spec_window_mean(a: Array, window: NDArray[np.bool_]) -> Array:
     """The mean of ``a`` over a window, over the last ``window.ndim`` axes: ``⟨a⟩_w = Σ_{n ∈ w}
-    a[n] / |w|``. Implements M-CROP of ``docs/maths_step2.md`` ("A mean"), with M-MEAN.
+    a[n] / |w|``. Implements M-CROP of ``docs/maths.md`` §1.12 ("A mean"), with M-MEAN.
 
     ``window`` is True on the samples the mean reads: the rectangle of the crop, without the
     invalid samples. A window with no sample leaves the mean empty: the result is NaN (OP-3).
@@ -102,8 +103,8 @@ def spec_window_mean(a: Array, window: NDArray[np.bool_]) -> Array:
 def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correct: bool) -> Array:
     """The covariance of ``a`` and ``b`` over a window: ``C = G - m_a conj(m_b)``, with
     ``G = ⟨a conj(b)⟩_w``, ``m_a = ⟨a⟩_w`` and ``m_b = ⟨b⟩_w``, or ``G`` alone where the plan
-    proves a zero mean (``correct=False``). Implements M-COV of ``docs/maths_step2.md`` (the
-    formulas, "What the plan centres"), with M-MEAN.
+    proves a zero mean (``correct=False``). Implements M-COV (the formulas, "What the plan
+    centres"), with M-MEAN.
 
     ``a`` and ``b`` broadcast against each other; the means run over the last ``window.ndim``
     axes, the second moment and both means over the same window ("The window"). An empty window
@@ -124,8 +125,7 @@ def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correc
 
 def spec_first_moment_window(first: Array, window: NDArray[np.bool_]) -> Array:
     """The S1 of a map over its window: the mean of ``first``, the modulus of the map (auto) or
-    its cross form (M-S1), over ``window``. Implements M-COV of ``docs/maths_step2.md`` ("The
-    window"), with M-MEAN.
+    its cross form (M-S1), over ``window``. Implements M-COV ("The window"), with M-MEAN.
 
     NaN over an empty window (OP-3) and over a window of one pixel, where S1 would be the value of
     a single pixel: S1 and S2, which share the window of their map, are left out together, whatever
@@ -141,11 +141,14 @@ def spec_centre_data(
     x: Array, ndim: int, invalid: Mask = None, standardize: bool = True
 ) -> tuple[Array, Statistics]:
     """The field with the mean of each map removed first, and its ``mean`` and ``var``.
-    Implements M-COV of ``docs/maths_step2.md`` ("The data mean, first"), with M-MEAN and M-STD.
+    Implements M-COV ("The data mean, first"), with M-MEAN and M-STD.
 
-    ``μ = ⟨x⟩`` over the valid pixels is removed whatever ``standardize`` says. Without
-    ``standardize``, μ is kept as ``mean``. With ``standardize``, the centred field is also
-    divided by sigma, ``sigma² = ⟨(x - μ)²⟩``, μ and sigma are kept as ``mean_pre_std`` and
+    ``μ = ⟨x⟩`` over the valid pixels is removed whatever ``standardize`` says, and removed
+    twice: μ is rounded at the scale of the data, so the mean of ``x - μ`` over the valid pixels,
+    zero in exact arithmetic, is removed in turn, and is not counted in μ. Both removals come
+    before the standardisation and before ``mean`` and ``var`` are taken. Without
+    ``standardize``, μ is kept as ``mean``. With ``standardize``, the centred field x_c is also
+    divided by sigma, ``sigma² = ⟨x_c²⟩``, μ and sigma are kept as ``mean_pre_std`` and
     ``std_pre_std``, and ``mean`` is that of the standardised field over its valid pixels, 0 up
     to rounding, as M-STD and M-ORDER say: ``mean`` keeps its values of 1.0.0. ``var`` is the
     variance of the field over its valid pixels, ``⟨x'²⟩`` with x' the field returned (OP-11).
@@ -154,6 +157,7 @@ def spec_centre_data(
     expand = (..., *(None,) * ndim)
     mu = spec_valid_mean(x, ndim, invalid)
     field = x - mu[expand]
+    field = field - spec_valid_mean(field, ndim, invalid)[expand]
     out: Statistics = {}
     if standardize:
         sigma = np.sqrt(spec_valid_mean(field * field, ndim, invalid))
@@ -413,7 +417,7 @@ def spec_scale_cosine(
 
 def spec_iso_lowpass(stats: Statistics) -> Statistics:
     """The isotropic statistics of full grids with the low-pass filter as their last scale J.
-    Implements M-LOWPASS of ``docs/maths_step2.md`` ("Reductions": ``iso``), with M-RED-ISO.
+    Implements M-LOWPASS ("Reductions": ``iso``), with M-RED-ISO.
 
     The wavelet terms as ``spec_iso``. A filter at J has no orientation to reduce: a term is
     averaged over the orientations of its wavelets only, at fixed differences between them, the
@@ -468,7 +472,7 @@ def spec_angular_fourier_lowpass(
     stats: Statistics, harmonics: int | None = None, after_iso: bool = False
 ) -> Statistics:
     """The angular Fourier transform of S3 and S4 of full grids with the low-pass filter as their
-    last scale J. Implements M-LOWPASS of ``docs/maths_step2.md`` ("Reductions":
+    last scale J. Implements M-LOWPASS ("Reductions":
     ``angular_fourier``), with M-RED-ANG.
 
     Along each orientation axis of a wavelet, the transform of ``spec_angular_fourier``: an
@@ -509,8 +513,8 @@ def spec_scale_cosine_lowpass(
     stats: Statistics, harmonics: int | None = None, dj: int | None = None
 ) -> Statistics:
     """The scale cosine transform of S3 and S4 of full grids with the low-pass filter as their
-    last scale J, after ``iso`` (``spec_iso_lowpass``). Implements M-LOWPASS of
-    ``docs/maths_step2.md`` ("Reductions": ``scale_cosine``), with M-RED-SCALE; the layout is the
+    last scale J, after ``iso`` (``spec_iso_lowpass``). Implements M-LOWPASS
+    ("Reductions": ``scale_cosine``), with M-RED-SCALE; the layout is the
     maintainer's decision of 15 December 2026 (option (i)).
 
     - The wavelet terms, j₃ < J: the transform of ``spec_scale_cosine`` over the wavelet scales,
@@ -522,8 +526,7 @@ def spec_scale_cosine_lowpass(
       and S4[…, harmonics, a, b] = S4[J - b, J - b + a, J], for 0 ≤ a ≤ b ≤ dj.
 
     The reparametrisation axes run to dj (dj + 1 entries), the last of which no wavelet term
-    reaches, a consequence of option (i) that M-LOWPASS's "Reductions" is to say when the entry
-    moves; every other entry is NaN. NaN in no harmonic: the terms at J do not enter the
+    reaches; every other entry is NaN. NaN in no harmonic: the terms at J do not enter the
     transform.
     """
     out = dict(stats)

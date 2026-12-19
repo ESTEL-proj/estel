@@ -1,5 +1,5 @@
 """The oracle of the low-pass filter in every geometry and in S3 and S4, M-LOWPASS
-(``docs/maths_step2.md`` §6.4; register card LF6), centred as M-COV says, with its independent
+(``docs/maths.md`` §1.15; register card LF6), centred as M-COV says, with its independent
 check.
 
 The independent check is the one the card names in "Done when", and M-LOWPASS in "Checked by":
@@ -151,12 +151,13 @@ CASES: dict[str, dict[str, Any]] = {
     # J = (2, 2): the low-pass level of each block is 1, so masked downsamplings enter the low-pass
     # maps, and block 1 downsamples after block 0 has filtered, so the order of the entry shows;
     # the mixed scales smooth along one block what the other filtered. Block 0 open, so that the
-    # windows have a border.
+    # windows have a border. L = 2 in both blocks, which halves the oracle's time; the other
+    # tensor-product cases keep L = 4 in the 2D block.
     "tensor-prod-mask-two-scales": {
         "geometry": "tensor_prod",
         "x": XTP,
         "J": (2, 2),
-        "L": (4, 2),
+        "L": (2, 2),
         "pbc": (False, True),
         "invalid": MASKTP_BLOCK,
     },
@@ -198,7 +199,7 @@ def _statistics(case: dict[str, Any], x: Any = None, standardize: bool = False) 
         )  # fmt: skip
     if case["geometry"] == "tensor_prod":
         return tensor_prod.spec_statistics_lowpass_tensor_prod(
-            x, (2, 1), case["J"], case["L"], case["pbc"], "ST", invalid,
+            x, (2, 1), case["J"], case["L"], case["pbc"], invalid,
             standardize=standardize,
         )  # fmt: skip
     return healpix.spec_statistics_lowpass_healpix(
@@ -685,21 +686,18 @@ def _expected_tensor_prod(name: str) -> dict[str, Any]:
             case["x"].shape[2:], (2, 1), J, L, pbc, j2, j3, mask
         )
 
-    w, own = {}, {}
+    w, own, first_mask = {}, {}, {}
     for j in sets["all"]:
-        w[j], mask = tensor_prod.spec_first_layer_lowpass_tensor_prod(
+        w[j], first_mask[j] = tensor_prod.spec_first_layer_lowpass_tensor_prod(
             field, invalid, (2, 1), j, J, L, pbc
         )
-        own[j] = window(None, j, mask)
+        own[j] = window(None, j, first_mask[j])
         if j == tuple(J) and not proved:
             w[j] = w[j] - w[j][..., own[j]].mean(axis=-1)[(..., *(None,) * 3)]
     v, arm = {}, {}
     for j2, j3 in sets["S3"]:
-        _, mask2 = tensor_prod.spec_first_layer_lowpass_tensor_prod(
-            field, invalid, (2, 1), j2, J, L, pbc
-        )
         v[j2, j3], mask = tensor_prod.spec_second_layer_lowpass_tensor_prod(
-            np.abs(w[j2]), mask2, (2, 1), j2, j3, J, L, pbc
+            np.abs(w[j2]), first_mask[j2], (2, 1), j2, j3, J, L, pbc
         )
         arm[j2, j3] = window(j2, j3, mask)
     nb, nc = field.shape[:2]
@@ -795,7 +793,7 @@ class TestOnePixel:
             (1, 1, 8), (2, 1), J, L, pbc, None, J, None
         )
         assert window.sum() == 1, "precondition of the case"
-        stats = tensor_prod.spec_statistics_lowpass_tensor_prod(x, (2, 1), J, L, pbc, "ST")
+        stats = tensor_prod.spec_statistics_lowpass_tensor_prod(x, (2, 1), J, L, pbc)
         assert np.isnan(stats["S1"][:, :, :, 1, 3]).all()
         assert np.isnan(stats["S2"][:, :, :, 1, 3]).all()
         assert np.isfinite(stats["S1"][:, 0, :, 1, 0, 0]).all()
@@ -817,7 +815,7 @@ class TestOnePixel:
         )
         assert window.sum() == 1, "precondition of the case"
         stats = tensor_prod.spec_statistics_lowpass_tensor_prod(
-            x, (2, 1), J, L, pbc, "ST", standardize=False
+            x, (2, 1), J, L, pbc, standardize=False
         )
         assert (np.abs(w[..., window]) > 0).all()
         reference = common.spec_reference(stats)
@@ -833,8 +831,8 @@ class TestOnePixel:
     def test_a_wavelet_scale_over_one_sample_is_left_out(
         self, size_1d: int, periodic_1d: bool
     ) -> None:
-        """Blocks 5 x 5, open, and 5, open, or one periodic sample, J = (1, 1), no low-pass filter:
-        the only scale, a wavelet in every block, has one sample in its window."""
+        """Blocks 5 x 5, open, and 5, open, or one periodic sample, J = (1, 1): the scale with a
+        wavelet in every block has one sample in its window, and its S1 and S2 are left out."""
         x = RNG.standard_normal((1, 2, 5, 5, size_1d))
         J, L, pbc = (1, 1), (4, 2), (False, periodic_1d)  # noqa: N806
         window = tensor_prod.spec_map_window_lowpass_tensor_prod(
@@ -842,10 +840,10 @@ class TestOnePixel:
         )
         assert window.sum() == 1, "precondition of the case"
         stats = tensor_prod.spec_statistics_lowpass_tensor_prod(
-            x, (2, 1), J, L, pbc, None, standardize=False
+            x, (2, 1), J, L, pbc, standardize=False
         )
-        assert np.isnan(stats["S1"]).all()
-        assert np.isnan(stats["S2"]).all()
+        assert np.isnan(stats["S1"][:, :, :, 0, 0]).all()
+        assert np.isnan(stats["S2"][:, :, :, 0, 0]).all()
 
 
 # ---------------------------------------------------------------------- shift and LF33
@@ -915,7 +913,9 @@ class TestCounts:
     """The counts of the entry, and where the scale J stores its one orientation."""
 
     def test_plain_2d_with_j_4_and_l_4(self) -> None:
-        x = RNG.standard_normal((1, 1, 16, 16))
+        # 24 x 24, the smallest periodic size ESTEL accepts at J = 4: at 16 x 16 level 3 has 2
+        # samples per axis, where every covariance at J is 0 whatever the data (M-LOWPASS).
+        x = RNG.standard_normal((1, 1, 24, 24))
         stats = cartesian.spec_statistics_lowpass_cartesian(x, 2, 4, 4, True)
         assert _finite(stats) == {"S1": 17, "S2": 17, "S3": 177, "S4": 1457}
         assert common.spec_flatten(stats).size == 1670
@@ -948,43 +948,18 @@ class TestCaseF:
     warning (OP-34). Its level J_a - 1 = 2 needs sizes divisible by 4 only."""
 
     def test_a_block_of_size_12_has_its_low_pass_filter(self) -> None:
-        """With ``lowpass="ST"`` every block has its low-pass filter (M-LOWPASS), where 1.0.0's rule
-        drops block 1's (``spec_lowpass_tensor_prod``, OP-34)."""
+        """Every block has its low-pass filter (M-LOWPASS, M-LP), where 1.0.0's rule drops block
+        1's (``spec_lowpass_tensor_prod``, OP-34)."""
         x = RNG.standard_normal((1, 1, 8, 8, 12))
         assert tensor_prod.spec_lowpass_tensor_prod((2, 1), (8, 8, 12), (1, 3)) == [True, False]
-        assert tensor_prod.spec_lowpass_flags_tensor_prod((2, 1), "ST") == [True, True]
+        assert tensor_prod.spec_lowpass_flags_tensor_prod((2, 1)) == [True, True]
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             stats = tensor_prod.spec_statistics_lowpass_tensor_prod(
-                x, (2, 1), (1, 3), (4, 2), (True, True), "ST"
+                x, (2, 1), (1, 3), (4, 2), (True, True)
             )
         assert stats["S1"].shape == (1, 1, 1, 2, 4, 4, 2)
         assert _finite(stats) == _counts((1, 3), (4, 2))
-
-    def test_without_low_pass_filter_no_block_has_one(self) -> None:
-        assert tensor_prod.spec_lowpass_flags_tensor_prod((2, 1), None) == [False, False]
-        with pytest.raises(ValueError, match="lowpass"):
-            tensor_prod.spec_lowpass_flags_tensor_prod((2, 1), "PS")
-
-    def test_without_low_pass_filter_the_statistics_are_those_of_lf33(self) -> None:
-        """``lowpass=None``: no scale J in any block, so the statistics are LF33's without
-        low-pass filter, and their normalisation that of 1.0.0."""
-        case = CASES["tensor-prod-periodic"]
-        x, J, L, pbc = (case[k] for k in ("x", "J", "L", "pbc"))  # noqa: N806
-        actual = tensor_prod.spec_statistics_lowpass_tensor_prod(
-            x, (2, 1), J, L, pbc, None, standardize=False
-        )
-        expected = tensor_prod.spec_statistics_centred_tensor_prod(
-            x, (2, 1), J, L, pbc, (False, False), standardize=False
-        )
-        for family in ("mean", "var", *SCATTERING):
-            assert actual[family].shape == expected[family].shape
-            _close(actual[family], expected[family])
-        reference = common.spec_reference(expected)
-        normalized = tensor_prod.spec_normalize_lowpass_tensor_prod(actual, reference, J, None)
-        expected = tensor_prod.spec_normalize_tensor_prod(expected, reference, J)
-        for family in ("var", *SCATTERING):
-            _close(normalized[family], expected[family])
 
 
 # ---------------------------------------------------------------------- tensor products
@@ -1138,7 +1113,7 @@ class TestTensorProd:
     def test_the_normalisation_takes_the_low_pass_scales_of_the_reference(self) -> None:
         stats = _statistics_of("tensor-prod-periodic")
         reference = common.spec_reference(stats)
-        normalized = tensor_prod.spec_normalize_lowpass_tensor_prod(stats, reference, (1, 2), "ST")
+        normalized = tensor_prod.spec_normalize_lowpass_tensor_prod(stats, reference, (1, 2))
         sigma = reference["sigma"]  # (Nr, Nc, J'0, J'1, L0, L1)
         j2, l2 = (0, 1), (2, 1)  # a wavelet in block 0, an orientation of block 1's wavelet
         j3, l3 = (1, 2), (0, 0)  # the low-pass filter in both blocks

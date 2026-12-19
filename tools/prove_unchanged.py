@@ -511,22 +511,14 @@ def case_mask_healpix(ctx: Context) -> None:
     _apply(ctx, "healpix-mask", operator, data)
 
 
-def _tensor_prod(ctx: Context, lowpass: str | None) -> None:
+def case_st_tensor_prod(ctx: Context) -> None:
     from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd
 
     data = DataTensorProd(_field((1, 1, 16, 16, 8)), [Data2D, Data1D], pbc=[True, True])
-    operator = STOperatorTensorProd(data, [2, 2], lowpass=lowpass)
-    name = f"tensor-prod-{lowpass}"
+    operator = STOperatorTensorProd(data, [2, 2])
+    name = "tensor-prod-ST"
     _record_plan(ctx, name, operator.plan)
     _apply(ctx, name, operator, data)
-
-
-def case_st_tensor_prod(ctx: Context) -> None:
-    _tensor_prod(ctx, "ST")
-
-
-def case_none_tensor_prod(ctx: Context) -> None:
-    _tensor_prod(ctx, None)
 
 
 def case_spectrum_auto(ctx: Context) -> None:
@@ -696,18 +688,10 @@ def case_oracle(ctx: Context) -> None:
     hole = np.zeros(192, dtype=bool)
     hole[[5, 6, 70]] = True
     ctx.record("oracle/healpix-mask", spec_apply_hpx(_sky(2), nside=4, mask=hole, J=2))
-    for lowpass in ("ST", None):
-        ctx.record(
-            f"oracle/tensor-prod-{lowpass}",
-            spec_tensor_prod(
-                _field((1, 1, 16, 16, 8)),
-                [2, 1],
-                [True, True],
-                [2, 2],
-                lowpass=lowpass,
-                norm="self",
-            ),
-        )
+    ctx.record(
+        "oracle/tensor-prod-ST",
+        spec_tensor_prod(_field((1, 1, 16, 16, 8)), [2, 1], [True, True], [2, 2], norm="self"),
+    )
     spec_spectra = names.resolve("estel._spec.spectra:spec_spectra")
     ctx.record("oracle/spectrum-auto", spec_spectra(_field((1, 1, 32, 32)), True, J=3))
     masked = _field((1, 1, 32, 32))
@@ -730,7 +714,6 @@ CASES: dict[str, Callable[[Context], None]] = {
     "healpix-partial": case_partial_healpix,
     "healpix-mask": case_mask_healpix,
     "tensor-prod-st": case_st_tensor_prod,
-    "tensor-prod-none": case_none_tensor_prod,
     "spectrum-auto": case_spectrum_auto,
     "spectrum-masked": case_spectrum_masked,
     "spectrum-pbc-mask": case_spectrum_pbc_mask,

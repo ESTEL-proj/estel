@@ -395,40 +395,27 @@ def _spectrum(module: ModuleType, case: Case) -> Built:
 
 def _scattering_tensor_prod(module: ModuleType, case: Case) -> Built:
     """The vanilla statistics of tensor products (``scattering_tensor_prod``): ``<config>_st``,
-    with the default low-pass, for each configuration of the case kept, and ``<config>_none``,
-    without low-pass, for those of ``options["lowpass_none"]`` only; ``<config>_none`` shares the
-    field of ``<config>_st`` and its S3 and S4, which do not depend on the low-pass filters
-    (M-LP, "Checked")."""
+    every block with its low-pass filter (M-LOWPASS), for each configuration of the case kept.
+    STL's parity cases also run STL without low-pass, which ESTEL no longer offers (#406)."""
     built = Built({}, module.PARAMETERS)
-    without_lowpass = case.options.get("lowpass_none", ())
     for name, config in _configs(module, case).items():
         geometry = module.CASES[config["case"]]
         field_ = module.case_field(geometry, config["Nb"], config["Nc"], config["seed"])
         built.inputs[f"{name}_field"] = field_
-        for lowpass in config["lowpass"]:
-            if lowpass is None and name not in without_lowpass:
-                continue
-            settings = {
-                "geometry": "tensor_prod",
-                "blocks": list(geometry["blocks"]),
-                "pbc": list(geometry["pbc"]),
-                "J": None if geometry["J"] is None else list(geometry["J"]),
-                "L": None,
-                "lowpass": lowpass,
-                "standardize": config.get("standardize", False),
-                "cross_matrix": _matrix(config),
-                "ref_batch_mean": False,
-                "runs": ["raw"],
-            }
-            label = f"{name}_{module.MODES[lowpass]}"
-            if lowpass is None and "ST" in config["lowpass"]:
-                settings["shares"] = {
-                    "config": f"{name}_{module.MODES['ST']}",
-                    "inputs": True,
-                    "values": ["raw.S3", "raw.S4"],
-                }
-            sources = {"field": f"{name}_field"}
-            built.configurations.append(Configuration(label, settings, {"field": field_}, sources))
+        settings = {
+            "geometry": "tensor_prod",
+            "blocks": list(geometry["blocks"]),
+            "pbc": list(geometry["pbc"]),
+            "J": None if geometry["J"] is None else list(geometry["J"]),
+            "L": None,
+            "standardize": config.get("standardize", False),
+            "cross_matrix": _matrix(config),
+            "ref_batch_mean": False,
+            "runs": ["raw"],
+        }
+        label = f"{name}_{module.MODES['ST']}"
+        sources = {"field": f"{name}_field"}
+        built.configurations.append(Configuration(label, settings, {"field": field_}, sources))
     return built
 
 
@@ -449,7 +436,6 @@ def _statistics_tensor_prod(module: ModuleType, case: Case) -> Built:
         "pbc": list(p["pbc"]),
         "J": p["J"],
         "L": None,
-        "lowpass": p["lowpass"],
         "standardize": False,
         "cross_matrix": None,
     }
@@ -510,8 +496,7 @@ CASES: dict[str, Case] = {
     "scattering_tensor_prod": Case(
         _scattering_tensor_prod,
         "tensor_prod",
-        ("B_st", "C_st", "D_st", "E_st", "F_st", "F_none", "one_d_one_d_st",
-         "A_standardized_st"),
+        ("B_st", "C_st", "D_st", "E_st", "F_st", "one_d_one_d_st", "A_standardized_st"),
         excluded={
             # The size of the file (the maintainer, 30 November 2026): the three largest
             # configurations but D, 1.0 to 1.3 MB each, are left out. D (1.4 MB) is kept: it is
@@ -530,9 +515,6 @@ CASES: dict[str, Case] = {
             "single_1d": "a single block equals the Cartesian geometry of its block, which has "
             "its own references (Part I, §5.1, Invariances)",
         },
-        # Without low-pass on F alone: its blocks have different J (2 and 3) and its 1D block 12
-        # samples, so the low-pass scale of each block sits at another place of J'.
-        options={"lowpass_none": ("F",)},
     ),
     "statistics_tensor_prod": Case(_statistics_tensor_prod, "tensor_prod", ("C", "C_batch_mean")),
     "statistics_default_2d": Case(_statistics_default, "2d", ("seeded", "turbulence")),
@@ -635,7 +617,7 @@ def raw_statistics(
         )  # fmt: skip
     blocks = [BLOCK_AXES[b] for b in p["blocks"]]
     return tensor_prod.spec_apply_tensor_prod(
-        array, blocks, p["pbc"], p["J"], p["L"], lowpass=p["lowpass"], norm="none",
+        array, blocks, p["pbc"], p["J"], p["L"], norm="none",
         standardize=p["standardize"], cross_matrix=matrix,
     )  # fmt: skip
 
@@ -657,15 +639,18 @@ def normalize(
     stats: Mapping[str, Any], reference: Mapping[str, Any], parameters: Mapping[str, Any]
 ) -> Statistics:
     """``stats`` divided by ``reference`` as M-NORM divides (``common.spec_normalize``; for
-    tensor products ``tensor_prod.spec_normalize_tensor_prod``, at the scales
-    ``parameters["scales"]``; the spectrum alone by sigma_PS(c1) sigma_PS(c2)). ``mean`` and the
-    moments of ``standardize`` are not normalised."""
+    tensor products ``tensor_prod.spec_normalize_lowpass_tensor_prod``, at the scales
+    ``parameters["scales"]`` and the low-pass scale of every block, M-LOWPASS; the spectrum alone
+    by sigma_PS(c1) sigma_PS(c2)). ``mean`` and the moments of ``standardize`` are not
+    normalised."""
     stats = dict(stats)
     if "S2" not in stats:
         sigma = np.asarray(reference["sigma_PS"])
         return {**stats, "PS": np.asarray(stats["PS"]) / (sigma[:, :, None] * sigma[:, None])}
     if parameters["geometry"] == "tensor_prod":
-        return tensor_prod.spec_normalize_tensor_prod(stats, dict(reference), parameters["scales"])
+        return tensor_prod.spec_normalize_lowpass_tensor_prod(
+            stats, dict(reference), parameters["scales"]
+        )
     return common.spec_normalize(stats, dict(reference))
 
 
@@ -676,17 +661,18 @@ def families(stats: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def reduce(stats: Statistics, reductions: Mapping[str, Any]) -> dict[str, Statistics]:
-    """The five chains of reductions of ``stats`` (M-RED-ISO, M-RED-ANG, M-RED-SCALE), as
-    ``STStatistics.reduce`` applies them, in the order of M-ORDER."""
+    """The five chains of reductions of ``stats`` (M-RED-ISO, M-RED-ANG, M-RED-SCALE), with the
+    low-pass filter as the last scale J (M-LOWPASS, "Reductions"), as ``STStatistics.reduce``
+    applies them, in the order of M-ORDER."""
     h, k, dj = reductions["angular_harmonics"], reductions["scale_harmonics"], reductions["dj"]
-    iso = common.spec_iso(stats)
-    iso_angular = common.spec_angular_fourier(iso, h, after_iso=True)
+    iso = common.spec_iso_lowpass(stats)
+    iso_angular = common.spec_angular_fourier_lowpass(iso, h, after_iso=True)
     return {
         "iso": iso,
-        "angular": common.spec_angular_fourier(stats, h),
+        "angular": common.spec_angular_fourier_lowpass(stats, h),
         "iso_angular": iso_angular,
-        "iso_scale": common.spec_scale_cosine(iso, k, dj),
-        "iso_angular_scale": common.spec_scale_cosine(iso_angular, k, dj),
+        "iso_scale": common.spec_scale_cosine_lowpass(iso, k, dj),
+        "iso_angular_scale": common.spec_scale_cosine_lowpass(iso_angular, k, dj),
     }
 
 

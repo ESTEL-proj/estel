@@ -28,14 +28,21 @@ from estel.wavelets._operator_healpix import WaveletPlanHealpix
 from tests.parity._compare import assert_parity, load_fixture
 from tests.parity.test_tables_healpix import EXCLUDED_ROWS, _well_conditioned_rows
 
+
+def _group(name: str) -> pytest.MarkDecorator:
+    return pytest.mark.xdist_group(f"operator-healpix-{name}")
+
+
 DOMAINS = [
-    pytest.param("full_8", marks=pytest.mark.dtype),
-    pytest.param("disc_8", marks=pytest.mark.dtype),
-    "full_16",
-    "disc_16",
+    pytest.param("full_8", marks=[pytest.mark.dtype, _group("full_8")]),
+    pytest.param("disc_8", marks=[pytest.mark.dtype, _group("disc_8")]),
+    pytest.param("full_16", marks=_group("full_16")),
+    pytest.param("disc_16", marks=_group("disc_16")),
 ]
 """The domains of ``operators_healpix``; the representative cases of ``nside`` 8 also run in
-float32 in the fast tier (``dtype``), those of ``nside`` 16 in float64 there."""
+float32 in the fast tier (``dtype``), those of ``nside`` 16 in float64 there. Each in the xdist
+group of its domain, so that its convolution and its decimation share one operator
+(``_operator``) in one worker."""
 
 
 @pytest.fixture(autouse=True)
@@ -57,21 +64,24 @@ def _statistics() -> dict[str, NDArray[Any]]:
     return load_fixture("statistics_healpix")
 
 
-def _operator(name: str, J: int) -> WaveletOperatorSingleDomain:  # noqa: N803
-    """The operator of a domain of ``operators_healpix``, on its 3 maps as 3 batch elements."""
+@functools.cache
+def _operator(name: str, dtype: DType) -> WaveletOperatorSingleDomain:
+    """The operator of a domain of ``operators_healpix`` with J = 2, built in the run's ``dtype``,
+    on its 3 maps as 3 batch elements: its scale 0 for the convolution, its level 0 for the
+    decimation. Shared by the tests of the domain, which change nothing in it."""
     fixture = _operators()
     ids = fixture[f"{name}_cell_ids"].astype(np.int64)
     maps = fixture[f"{name}_maps"][:, None]  # (3, 1, Npix)
     if name.startswith("full"):
-        return WaveletOperatorSingleDomain(DataHealpix(maps), J)
+        return WaveletOperatorSingleDomain(DataHealpix(maps), 2)
     depth = int(name.split("_")[1]).bit_length() - 1
-    return WaveletOperatorSingleDomain(DataHealpix(maps, depth=depth, cell_ids=ids), J)
+    return WaveletOperatorSingleDomain(DataHealpix(maps, depth=depth, cell_ids=ids), 2)
 
 
 @pytest.mark.maths("M-CONV-HEALPIX", "M-WAV-HEALPIX")
 @pytest.mark.parametrize("name", DOMAINS)
 def test_convolution_equals_stl(name: str, dtype: DType) -> None:
-    operator = _operator(name, 1)
+    operator = _operator(name, dtype)
     actual = _numpy(operator.apply(operator._data.array, 0))[:, :, 0]  # (3, L, Npix)
     expected = _operators()[f"{name}_conv"]
     if name.startswith("full"):
@@ -86,7 +96,7 @@ def test_convolution_equals_stl(name: str, dtype: DType) -> None:
 @pytest.mark.maths("M-DOWN-HEALPIX")
 @pytest.mark.parametrize("name", DOMAINS)
 def test_decimation_equals_stl(name: str, dtype: DType) -> None:
-    operator = _operator(name, 2)
+    operator = _operator(name, dtype)
     actual = _numpy(operator.downsample(operator._data.array, 0))[:, 0]
     assert_parity(actual, _operators()[f"{name}_down"], dtype)
     plan = operator.plan

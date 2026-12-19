@@ -15,7 +15,13 @@ the numbers.
 ``statistics_ps_2d`` (T4.3): STL's scattering operator with the spectrum, ``store_ref`` on a
 target and ``load_ref`` on a second field. ESTEL computes them with one ``STOperator`` (the
 spectrum is on by default for 2D data), at the J of the configuration, with STL's
-``standardize=False``, applied with ``norm="self"`` then ``norm="ref"`` (task T2.19).
+``standardize=False``, applied with ``norm="self"`` then ``norm="ref"`` (task T2.19). In its open
+configurations, S3, S4 and the vectors, whose values LF57 changed on purpose (maths.md M-CROP),
+and the families LF33 changed (maths.md M-COV: var and its reference everywhere, S1, S2 and the
+s2 reference with a mask or open, S3 and S4 with a mask, the vectors where one of them moves),
+are no longer compared (``tests/parity/_compare.py``, ``REMOVED``); the other families, PS
+included, and the other references are. STL has no low-pass scale: the grids and vectors are
+compared on the wavelet terms, every entry of STL's (LF6).
 
 Every array is compared with ``assert_parity`` (same shape, NaN at the same positions, the
 tolerances of transfer document, Part II, §14.3) in the run's dtype: float64, and float32 for the
@@ -36,7 +42,15 @@ from estel import Data2D, STOperator, _config
 from estel.backend import _registry
 from estel.backend._protocol import DType
 from estel.scattering._plan import STPlanSingleDomain
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    load_fixture,
+    lowpass_in_vector,
+    read_manifest,
+    wavelet_terms,
+)
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-NORM", "M-FLAT")
 SPECTRUM, STATISTICS = "spectrum_2d", "statistics_ps_2d"
@@ -201,7 +215,8 @@ def _without_a_diagonal(name: str) -> bool:
 )
 def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None:
     """``STOperator`` with the spectrum: the estimator, the positions, ``store`` and ``load`` of
-    every family, the three references and the four vectors (maths.md §1.9, M-NORM, M-FLAT)."""
+    every family, the three references and the four vectors (maths.md §1.9, M-NORM, M-FLAT), but
+    the families and vectors whose values changed on purpose (``compares``)."""
     arrays = _arrays(STATISTICS)
     run = _run(name, dtype)
     spectrum = getattr(run.store_op.plan, "spectrum", None)
@@ -210,23 +225,38 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
     for which, stats in (("store", run.store), ("load", run.load)):
         scale = float(np.sqrt(np.max(arrays[f"{name}_{which}_var"] * arrays[f"{name}_var_ref"])))
         assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{name}_{which}_mean"], dtype, scale)
-        for family in FAMILIES[1:]:
-            assert_parity(
-                _numpy(stats.full_grid(family)), arrays[f"{name}_{which}_{family}"], dtype
-            )
+        for family in (f for f in FAMILIES[1:] if compares(STATISTICS, name, f)):
+            actual, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{which}_{family}"]
+            if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
+                actual = wavelet_terms(actual, expected, family)
+            assert_parity(actual, expected, dtype)
     reference = run.store._reference
     assert reference is not None
-    assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
-    assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"], dtype)
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
+    if compares(STATISTICS, name, "var"):
+        assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"], dtype)
+    if compares(STATISTICS, name, "S2"):
+        s2_ref = arrays[f"{name}_s2_ref"]
+        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref, dtype)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
-    assert_parity(_numpy(run.store._to_complex_vector()), arrays[f"{name}_vector"], dtype)
-    assert_parity(_numpy(run.store.to_vector()), arrays[f"{name}_vector_real"], dtype)
-    assert_parity(
-        _numpy(run.store._to_complex_vector(mean_along_batch=True)),
-        arrays[f"{name}_vector_batch_mean"],
-        dtype,
-    )
-    assert_parity(_numpy(run.load._to_complex_vector()), arrays[f"{name}_load_vector"], dtype)
+    if not compares(STATISTICS, name, "vector"):
+        return
+    # The vectors without the terms of the low-pass scale, which STL does not compute (LF6).
+    grids = {f: _numpy(run.store.full_grid(f)) for f in FAMILIES}
+    averaged = {f: grid.mean(axis=0, keepdims=True) for f, grid in grids.items()}
+    vectors = {
+        "vector": (run.store._to_complex_vector(), grids, False),
+        "vector_real": (run.store.to_vector(), grids, True),
+        "vector_batch_mean": (
+            run.store._to_complex_vector(mean_along_batch=True),
+            averaged,
+            False,
+        ),
+        "load_vector": (run.load._to_complex_vector(), grids, False),
+    }
+    for key, (vector, of_vector, flat) in vectors.items():
+        lowpass = lowpass_in_vector(of_vector, FAMILIES, flatten_complex=flat)
+        assert_parity(_numpy(vector)[~lowpass], arrays[f"{name}_{key}"], dtype)
 
 
 @pytest.mark.parametrize("name", [n for n in _statistics_configs() if _without_a_diagonal(n)])

@@ -8,10 +8,12 @@ off, through ``STOperator.apply`` and through ``estel.functional.scattering``:
   S3 ∝ a·|a|, since its first argument goes through a modulus and its second does not (M-S3).
   With ``norm="self"`` the divisors of M-NORM follow, so var, the auto S1, S2 and S4 are
   unchanged and S3 is multiplied by the sign of a; mean, which is not normalised, stays ∝ a;
-- **constant shift**, x → x + constant: S1 to S4 unchanged, and every family with
-  ``standardize``;
+- **constant shift**, x → x + constant: every family but ``mean`` unchanged, and every family with
+  ``standardize``; without it, on HEALPix data too, the full sky and a partial one, without and
+  with a mask;
 - **time reversal** in 1D with L = 2: the statistics of the reversed field are those of the field
-  with the two orientations swapped (ψ₁ = conj(ψ₀), M-WAV-1D);
+  with the two orientations swapped (ψ₁ = conj(ψ₀), M-WAV-1D), but for some terms of the low-pass
+  scale, whose smoothing kernel shifts a map by half a sample (M-LOWPASS);
 - **batch independence**: the statistics of a batch are those of each of its maps alone;
 - **channel permutation**: permuting the channels, with ``cross_matrix`` permuted consistently,
   permutes the statistics; a pair of S1 or S2 that moves below the diagonal is stored as its
@@ -50,7 +52,7 @@ import pytest
 from numpy.typing import NDArray
 
 import estel
-from estel import Data, Data1D, Data2D, STOperator
+from estel import Data, Data1D, Data2D, DataHealpix, STOperator
 from tests.parity._compare import assert_parity
 
 Statistics = dict[str, NDArray[Any]]
@@ -173,7 +175,7 @@ def _assert_equal(
 
 
 def _auto(s1: NDArray[Any]) -> NDArray[Any]:
-    """The auto terms of S1, ``(Nb, Nc, J, L)``."""
+    """The auto terms of S1, ``(Nb, Nc, J + 1, L)``."""
     return np.stack([s1[:, c, c] for c in range(s1.shape[1])], axis=1)
 
 
@@ -197,18 +199,19 @@ def test_scaling(case: Case, a: float, norm: str) -> None:
     _assert_equal(scaled, expected, scale)
 
 
-@pytest.mark.parametrize(
-    "case",
-    _cases(Case(2, True, False, "functional", J=2), lambda c: not (c.ndim == 2 and c.masked)),
-)
+@pytest.mark.parametrize("case", _cases(Case(2, True, False, "functional", J=2)))
 def test_constant_shift(case: Case) -> None:
-    """x → x + constant: S1 to S4 are unchanged, since the wavelets have a zero mean; with
-    ``standardize`` every family is, since the mean is removed first. In 2D without a mask only
-    (OP-59)."""
+    """x → x + constant leaves every statistic but ``mean`` unchanged, borders and masks
+    included: the data mean is removed first (maths.md M-COV, "The data mean, first"; LF33), so
+    that the transform reads the same field; with ``standardize`` ``mean`` is unchanged too.
+    Before LF33 only S1 to S4, and not in 2D with a mask (OP-59)."""
     fields, mask = _fields(case), _mask(case)
     shifted = fields + 3.0
     _assert_equal(
-        _statistics(case, shifted, mask), _statistics(case, fields, mask), 1.0, SCATTERING
+        _statistics(case, shifted, mask),
+        _statistics(case, fields, mask),
+        1.0,
+        ("var", *SCATTERING),
     )
     # Standardised data have a unit standard deviation: the scale of their mean, zero in theory.
     _assert_equal(
@@ -218,22 +221,78 @@ def test_constant_shift(case: Case) -> None:
     )
 
 
+@pytest.mark.maths("M-COV")
+@pytest.mark.parametrize("sky", ["full", "full-masked", "partial", "partial-masked"])
+def test_constant_shift_healpix(sky: str) -> None:
+    """x → x + constant on HEALPix data, two channels at ``nside`` 4, J = 2: every statistic but
+    ``mean``, which moves by the constant, is unchanged, with a mask and on a partial sky too
+    (maths.md M-COV, "The data mean, first"; LF33).
+
+    On HEALPix a constant gives a zero wavelet map in float64, so this test sees the removal of the
+    mean through ``var`` and the low-pass scale J (maths.md M-LOWPASS; LF6), whose filter keeps a
+    constant: every term at J is compared too. The removal itself, shared by every geometry, is
+    tested in float32 in ``tests/scattering/test_centring.py``."""
+    pixels = np.arange(40, 150) if sky.startswith("partial") else np.arange(192)
+    cell_ids = pixels if sky.startswith("partial") else None
+    # One missing pixel that leaves every mean several pixels.
+    mask = pixels == 63 if sky.endswith("masked") else None
+    fields = np.random.default_rng(2028).normal(size=(1, 2, pixels.size)) + 0.3
+    data, moved = (
+        DataHealpix(fields + c, mask=mask, depth=2, cell_ids=cell_ids) for c in (0.0, 3.0)
+    )
+    operator = STOperator(data, 2, 2, standardize=False)
+    expected, found = (
+        {f: np.asarray(operator.apply(x, norm="none").full_grid(f)) for f in FAMILIES}
+        for x in (data, moved)
+    )
+    _assert_equal(found, {**expected, "mean": expected["mean"] + 3.0}, 1.0)
+
+
 @pytest.mark.parametrize(
     "case", _cases(Case(1, False, True, "functional", J=2), lambda c: c.ndim == 1)
 )
 def test_time_reversal_swaps_the_orientations(case: Case) -> None:
     """In 1D with L = 2, ψ₁ = conj(ψ₀) is ψ₀ reversed (M-WAV-1D): the statistics of the reversed
     field, with its mask reversed, are those of the field with the two orientations swapped
-    along every orientation axis."""
+    along every orientation axis; the low-pass scale J has one orientation, that stays.
+
+    At J it holds only in part. The downsampling and ψ commute with reversal, but Φ does not: Φ
+    of the reversed map is the reversed Φ shifted by one sample (M-LOWPASS, "The half-pixel
+    shift"). X and the arms Φ D U_j are smoothed once, Φ U_J twice. The terms kept are exact:
+    on periodic data, where the window is the whole axis, every pair whose two maps are smoothed
+    as many times, so that the shift is common to both: S1, S2, S3[j; J], S4[j, j'; J] and
+    S4[J, J; J]; on open data only S1 and S2, whose crop (0, 1) takes in exactly the sample the
+    shift moves. The others are left out (``_symmetric``): S3[J; J] and S4[j, J; J] everywhere,
+    whose two maps are smoothed a different number of times, and on open data every other pair,
+    whose window, or U_J inside Φ U_J, reads samples the shift moves across its edge."""
     fields, mask = _fields(case), _mask(case)
     base = _statistics(case, fields, mask)
     reversed_mask = None if mask is None else mask[::-1].copy()
     found = _statistics(case, fields[..., ::-1].copy(), reversed_mask)
+    found = {family: grid.copy() for family, grid in found.items()}  # JAX's are read-only
     expected = dict(base)
     for family, n_axes in ORIENTATION_AXES.items():
-        expected[family] = np.flip(base[family], axis=tuple(range(-n_axes, 0)))
+        expected[family] = np.full_like(base[family], np.nan)
+        for scales in np.ndindex(base[family].shape[3 : 3 + n_axes]):
+            at = (slice(None),) * 3 + scales
+            if not _symmetric(scales, case):
+                found[family][at] = np.nan
+                continue
+            swapped = tuple(3 + i for i, j in enumerate(scales) if j < case.J)
+            expected[family][at] = np.flip(base[family][at], axis=swapped)
         assert not np.array_equal(expected[family], base[family], equal_nan=True), family
     _assert_equal(found, expected, float(np.std(fields)))
+
+
+def _symmetric(scales: tuple[int, ...], case: Case) -> bool:
+    """Whether the coefficient at ``scales``, of S1 or S2 ``(j,)``, S3 ``(j2, j3)`` or S4 ``(j1,
+    j2, j3)``, is exactly that of the reversed field: every one with j3 < J, S1 and S2 at J, and,
+    on periodic data, the pairs at J whose two maps are smoothed as many times
+    (``test_time_reversal_swaps_the_orientations``)."""
+    *arms, last = scales
+    if last < case.J or not arms:
+        return True
+    return case.pbc and (case.J not in arms or arms == [case.J, case.J])
 
 
 @pytest.mark.parametrize(

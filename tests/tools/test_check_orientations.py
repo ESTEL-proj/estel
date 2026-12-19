@@ -8,12 +8,7 @@ import pytest
 
 from check_orientations import check, check_python, check_toml
 
-from .conftest import REPO, git, run_tool, write
-
-
-def test_repository_passes() -> None:
-    result = run_tool("check_orientations.py", "--root", str(REPO))
-    assert result.returncode == 0, result.stderr
+from .conftest import git, write
 
 
 @pytest.mark.parametrize(

@@ -15,7 +15,11 @@ Python's ``decimal``, not against ``torch.special.bessel_j0``, which is off by u
 float64 (decision of the maintainer on #149); the borders that depend on it are compared with
 STL's in ``spectrum_2d``.
 
-Every test runs in the fast tier.
+Every test runs in the fast tier. In the open configurations of ``statistics_ps_2d``, S3, S4 and
+the vectors, whose values LF57 changed on purpose (M-CROP), and the families LF33 changed
+(M-COV: var and its reference everywhere, S1, S2 and the s2 reference open or masked, S3 and S4
+masked, the vectors where one of them moves), are no longer compared with STL
+(``tests/parity/_compare.py``, ``REMOVED``); the other families, PS included, are.
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
 oracle, a fixture or a tolerance to make a test pass; report the configuration and the
@@ -35,7 +39,15 @@ from numpy.typing import NDArray
 
 from estel._spec import cartesian, common
 from estel._spec import spectra as spec
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    load_fixture,
+    lowpass_in_vector,
+    read_manifest,
+    wavelet_terms,
+)
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-CHAN", "M-NORM", "M-FLAT")
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4", "PS")
@@ -127,7 +139,8 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     """For each configuration of ``statistics_ps_2d``: the estimator, the spectrum without
     normalisation, every family of ``norm="self"`` (STL's ``store_ref``) and of ``norm="ref"``
     on the second field (``load_ref``), PS included, the reference (σᴾˢ included), and the four
-    flat vectors, PS last (M-FLAT; its real part only in the real form, OP-37)."""
+    flat vectors, PS last (M-FLAT; its real part only in the real form, OP-37); but the families
+    and vectors whose values changed on purpose (``compares``)."""
     config, arrays = _configs("statistics_ps_2d")[name], _arrays("statistics_ps_2d")
     J, J_PS, Jmin, n_bins = (int(v) for v in arrays[f"{name}_ps_bins"])  # noqa: N806
     assert J == J_PS
@@ -176,18 +189,32 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     for prefix, out, field in (("store", store, target), ("load", load, other)):
         data, invalid = cartesian.spec_data(field, 2, J, mask, pbc)
         _, var = common.spec_moments(data, 2, invalid)
-        for family in FAMILIES:
+        for family in (f for f in FAMILIES if compares("statistics_ps_2d", name, f)):
             scale = float(np.sqrt(np.nanmax(var))) if family == "mean" else None
-            assert_parity(out[family], arrays[f"{name}_{prefix}_{family}"], scale=scale)
-    assert_parity(reference["var"], arrays[f"{name}_var_ref"])
-    assert_parity(reference["sigma"], arrays[f"{name}_s2_ref"])
+            actual, expected = out[family], arrays[f"{name}_{prefix}_{family}"]
+            if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
+                actual = wavelet_terms(actual, expected, family)
+            assert_parity(actual, expected, scale=scale)
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
+    if compares("statistics_ps_2d", name, "var"):
+        assert_parity(reference["var"], arrays[f"{name}_var_ref"])
+    if compares("statistics_ps_2d", name, "S2"):
+        s2_ref = arrays[f"{name}_s2_ref"]
+        assert_parity(wavelet_terms(reference["sigma"], s2_ref, "sigma"), s2_ref)
     assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
+    if not compares("statistics_ps_2d", name, "vector"):
+        return
+    # The vectors without the terms of the low-pass scale, which STL does not compute (LF6).
+    averaged = {f: store[f].mean(axis=0, keepdims=True) for f in FAMILIES}
+    kept = ~lowpass_in_vector(store, FAMILIES, flatten_complex=False)
+    real = ~lowpass_in_vector(store, FAMILIES)
+    of_mean = ~lowpass_in_vector(averaged, FAMILIES, flatten_complex=False)
     vectors = {
-        "vector": common.spec_flatten(store),
-        "vector_real": common.spec_flatten(store, flatten_complex=True),
-        "vector_batch_mean": common.spec_flatten(store, mean_along_batch=True),
-        "load_vector": common.spec_flatten(load),
+        "vector": common.spec_flatten(store, mask_st=kept),
+        "vector_real": common.spec_flatten(store, flatten_complex=True, mask_st=real),
+        "vector_batch_mean": common.spec_flatten(store, mean_along_batch=True, mask_st=of_mean),
+        "load_vector": common.spec_flatten(load, mask_st=kept),
     }
     for key, vector in vectors.items():
         assert_parity(vector, arrays[f"{name}_{key}"])

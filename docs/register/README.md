@@ -93,7 +93,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-29 entries: 13 need a human, 16 can be treated.
+26 entries: 13 need a human, 13 can be treated.
 
 ### Needs a human
 
@@ -110,16 +110,13 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
 | [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | — | Mathematical choice |
 | [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a.4 | — | Mathematical choice |
-| [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | N_max on blocks of different sizes and dimensions; J_PS on blocks of different sizes and dimensions; the joint bins of a tensor product; the border β_b on 1D and product blocks (its J₀ Hankel transform is 2D); the spectral coverage in every geometry: the band of frequencies, the number and the width of the bins | New feature |
+| [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | N_max on blocks of different sizes and dimensions; J_PS on blocks of different sizes and dimensions; the joint bins of a tensor product; the border β_b on 1D and product blocks (its J₀ Hankel transform is 2D); the spectral coverage in every geometry: the band of frequencies, the number and the width of the bins; how the spectra of 1D and tensor-product data ask for their low-pass bins, since no operator has a lowpass parameter (19 December 2026) | New feature |
 | [LF11](LF11.md) | Plotting, diagnostics and gaussianise | 2a.X | the generator of `gaussianise`, after the comparison: the default, one function with `method=` or several, the names | New feature |
 
 ### Can be treated
 
 | ID | Title | Phase | Status | Depends | Issue |
 | --- | --- | --- | --- | --- | --- |
-| [LF6](LF6.md) | Low-pass filters in every geometry and S3/S4 | 2a.1 | ready | LF33 | — |
-| [LF33](LF33.md) | Centred covariances | 2a.1 | ready | LF57 | — |
-| [LF57](LF57.md) | A less conservative border crop | 2a.1 | ready | — | #158 |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a.3 | study | — | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | study | — | — |
@@ -199,6 +196,10 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-0 entries.
+3 entries.
 
-(none)
+| ID | Title | Step | Phase | Issue |
+| --- | --- | --- | --- | --- |
+| [LF6](LF6.md) | Low-pass filters in every geometry and S3/S4 | 2a | 2a.1 | — |
+| [LF33](LF33.md) | Centred covariances | 2a | 2a.1 | — |
+| [LF57](LF57.md) | A less conservative border crop | 2a | 2a.1 | #158 |

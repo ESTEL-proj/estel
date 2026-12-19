@@ -50,12 +50,15 @@ The statistics come in families: `mean` and `var`, the scattering statistics `S1
 `PS`, the power spectrum, which the operator computes on 2D data by default.
 {py:meth}`~estel.STStatistics.full_grid` returns one family as an array of the backend, with the
 batch axis first; after it come the channel axes, `(c,)` for mean and var and `(c1, c2)` for the others, then the scales and orientations:
-`(j, l)` for S1 and S2, `(j2, j3, l2, l3)` for S3, `(j1, j2, j3, l1, l2, l3)` for S4. The grid
-holds NaN where no coefficient exists.
+`(j, l)` for S1 and S2, `(j2, j3, l2, l3)` for S3, `(j1, j2, j3, l1, l2, l3)` for S4. A scale
+axis has `J + 1` entries: the `J` scales of the wavelets, then that of the low-pass filter, which
+keeps what is larger than every wavelet
+([M-LOWPASS](maths.md#115-low-pass-filter-in-every-family--m-lowpass)). The grid holds NaN where no
+coefficient exists: the low-pass scale, for example, has one orientation, at index 0.
 
 The normalisation is chosen at each call of `apply`. By default (`norm="self"`) it divides the
 statistics by a reference computed from the statistics themselves, which the operator keeps: here,
-S2 is divided by itself, and is 1.
+S2 is divided by itself, and is 1 where it exists.
 
 ```{code-cell} ipython3
 stats.full_grid("S2")[0, 0, 0].real

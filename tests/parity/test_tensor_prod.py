@@ -1,20 +1,20 @@
 """Parity of ``STOperatorTensorProd`` with STL on tensor products (task T3.2, issue #23; transfer
 document, Part II, §14.3, §14.4; maths.md M-DATA-TENSORPROD, M-W1-TENSORPROD, M-LP,
-M-IDX-TENSORPROD, M-S-TENSORPROD, M-BORDER-TENSORPROD, M-NORM-TENSORPROD, M-FLAT, M-SYN-LOSS; OP-30,
-OP-34, OP-42, OP-43, OP-81, OP-82).
+M-IDX-TENSORPROD, M-S-TENSORPROD, M-BORDER-TENSORPROD, M-NORM-TENSORPROD; OP-30, OP-34, OP-42,
+OP-43, OP-81, OP-82).
 
 The fixtures of T3.4 (STL `2D+1D` at ``8f51143``):
 
-* ``scattering_tensor_prod``: the vanilla statistics of every configuration, ``lowpass="ST"`` and
-  ``None``; ESTEL's operator runs with ``norm="none"`` on the stored field, with the parameters
-  the manifest records;
+* ``scattering_tensor_prod``: the vanilla statistics of every configuration, STL's
+  ``lowpass="ST"`` and ``None``; ESTEL's operator, which has no ``lowpass`` (M-LP), runs with
+  ``norm="none"`` on the stored field, with the other parameters the manifest records;
 * ``statistics_tensor_prod``: the normalised statistics of three runs (``norm="self"``,
 ``norm="ref"`` by
   the first one's reference, ``norm="self"`` with ``ref_batch_mean``), their references and the
-  two flat vectors; ESTEL's operators are built with STL's ``standardize=False``;
-* ``gradient_tensor_prod``: the synthesis loss of M-SYN-LOSS on a running field against a target and
-its
-  gradient with respect to the field (transfer document, Part II, §14.3, "Gradients").
+  two flat vectors; ESTEL's operators are built with STL's ``standardize=False``.
+
+What ESTEL changed on purpose since (LF57, LF33) is no longer compared (``_compare.REMOVED``): the
+synthesis loss and its gradient (``gradient_tensor_prod``), which hold ``var``, not at all.
 
 Every comparison is in float64, with the tolerances of transfer document, Part II, §14.3: same
 full-grid shapes, NaN at the same positions, values within rtol 1e-10 and atol 0.1 x rtol x max|STL|
@@ -35,9 +35,17 @@ from numpy.typing import NDArray
 
 from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, STStatistics, _config
 from estel.backend import _registry
-from estel.functional._loss import loss
-from estel.synthesis._loss import flatten
-from tests.parity._compare import assert_parity, full_grid, load_fixture, read_manifest
+from tests.parity._compare import (
+    SINGLE,
+    assert_parity,
+    compares,
+    full_grid,
+    load_fixture,
+    read_manifest,
+    wavelet_terms_tensor_prod,
+    without_changed_s2,
+    without_removed_means,
+)
 
 pytestmark = pytest.mark.maths(
     "M-DATA-TENSORPROD",
@@ -47,10 +55,9 @@ pytestmark = pytest.mark.maths(
     "M-S-TENSORPROD",
     "M-BORDER-TENSORPROD",
     "M-NORM-TENSORPROD",
-    "M-FLAT",
 )
 GEOMETRIES = {"2D": Data2D, "1D": Data1D}
-FAMILIES = ("var", "S1", "S2", "S3", "S4")
+FAMILIES = ("S1", "S2", "S3", "S4")
 MODES = {"ST": "st", None: "none"}
 SLOW = ("D",)  # three blocks: 1.5 s of CPU on one thread
 
@@ -81,7 +88,8 @@ def _data(field: NDArray[np.float64], blocks: list[str], pbc: list[bool]) -> Dat
 
 def _operator(data: DataTensorProd, J: Any, **options: Any) -> STOperatorTensorProd:  # noqa: N803
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13, OP-34: tested in tests/scattering
+        # OP-3, tested in tests/scattering: the means that the crop leaves without pixels.
+        warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
         # STL's standardize=False (OP-120), unless the case standardises.
         return STOperatorTensorProd(data, J, **{"standardize": False, **options})
 
@@ -101,9 +109,14 @@ def _scattering_runs() -> list[Any]:
 
 @pytest.mark.parametrize(("name", "lowpass"), _scattering_runs())
 def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
-    """``scattering_tensor_prod``: mean, var and S1 to S4 of each configuration and low-pass
-    setting, and the moments removed by ``standardize``, equal STL's (S3 and S4 of ``lowpass=None``
-    are those of ``"ST"``, maths.md M-LP).
+    """``scattering_tensor_prod``: mean, var and S1 to S4 of each configuration, and the moments
+    removed by ``standardize``, equal STL's runs with each of its low-pass settings ``lowpass``.
+    ESTEL has no ``lowpass`` (maths.md M-LP): its one run, with the low-pass filter of every
+    block, is compared with both, at STL's scales; in STL the wavelet scales of ``lowpass=None``
+    are bit for bit those of ``"ST"``, and so are S3 and S4. But what ESTEL changed on purpose
+    (``_compare.REMOVED``): on open blocks, S3 and S4, and the S1 and S2 means that the crop of
+    M-CROP leaves empty (LF57), which are NaN in ESTEL; ``var``, and the S2 of the scales the
+    plan corrects (LF33, M-COV).
 
     Slow: case D, three blocks (2D + 1D + 1D), takes 1.5 s of CPU on one thread; it runs in the
     full tier only."""
@@ -116,18 +129,29 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
     stats = _operator(
         data,
         case["J"],
-        lowpass=lowpass,
         standardize=config.get("standardize", False),
         cross_matrix=None if matrix is None else np.array(matrix, dtype=bool),
     ).apply(data, norm="none")
     prefix = f"{name}_{MODES[lowpass]}"
     scale = float(np.sqrt(np.max(arrays[f"{prefix}_var"])))
     assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{prefix}_mean"], scale=scale)
-    assert_parity(_numpy(stats.full_grid("var")), arrays[f"{prefix}_var"])
+    if compares("scattering_tensor_prod", name, "var"):
+        assert_parity(_numpy(stats.full_grid("var")), arrays[f"{prefix}_var"])
     for family in ("S1", "S2"):
-        assert_parity(_numpy(stats.full_grid(family)), full_grid(arrays, f"{prefix}_{family}"))
+        grid = full_grid(arrays, f"{prefix}_{family}")
+        found = wavelet_terms_tensor_prod(_numpy(stats.full_grid(family)), grid)
+        found, grid = (
+            without_removed_means(g, "scattering_tensor_prod", name) for g in (found, grid)
+        )
+        if family == "S2":
+            found, grid = (
+                without_changed_s2(g, "scattering_tensor_prod", name) for g in (found, grid)
+            )
+        assert_parity(found, grid)
     for family in ("S3", "S4"):
-        assert_parity(_numpy(stats.full_grid(family)), full_grid(arrays, f"{name}_st_{family}"))
+        if compares("scattering_tensor_prod", name, family):
+            grid = full_grid(arrays, f"{name}_st_{family}")
+            assert_parity(wavelet_terms_tensor_prod(_numpy(stats.full_grid(family)), grid), grid)
     if config.get("standardize", False):
         assert stats._standardization is not None
         for key, removed in zip(
@@ -138,61 +162,45 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
         assert stats._standardization is None
 
 
-def test_normalised_statistics_equal_stl() -> None:
-    """``statistics_tensor_prod``: the three runs, the references of the two ``norm="self"`` runs
-    (``var_ref`` and ``S2_ref_sqrt_chan_diag``) and the real and complex flat vectors equal
-    STL's (maths.md M-NORM-TENSORPROD, M-FLAT). As in STL, the first two runs are one operator,
-    applied with ``norm="self"`` then ``norm="ref"`` (STL's ``store_ref`` then ``load_ref``), whose
-    stored reference normalises the other field; the third is a new operator (task T2.19)."""
+@pytest.mark.parametrize("operator_runs", ["store-load", "store_batch_mean"])
+def test_normalised_statistics_equal_stl(operator_runs: str) -> None:
+    """``statistics_tensor_prod``: the three runs and the references of the two ``norm="self"``
+    runs (``S2_ref_sqrt_chan_diag``) equal STL's (maths.md M-NORM-TENSORPROD), but what LF33
+    changed (``_compare.REMOVED``): ``var``, which ``norm="self"`` still sets to 1, its reference,
+    S1 and S2 at the one scale the plan corrects, and the flat vectors. As in STL, the first two
+    runs are one operator, applied with ``norm="self"`` then ``norm="ref"`` (STL's ``store_ref``
+    then ``load_ref``), whose stored reference normalises the other field; the third is a new
+    operator (task T2.19). One operator per test (``operator_runs``), each under 0.3 s of CPU."""
     parameters = _parameters("statistics_tensor_prod")
     arrays = _arrays("statistics_tensor_prod")
     blocks, pbc, J = parameters["blocks"], parameters["pbc"], parameters["J"]  # noqa: N806
-    field, other = (_data(arrays[k], blocks, pbc) for k in ("field", "other_field"))
+    field = _data(arrays["field"], blocks, pbc)
     operator = _operator(field, J)
-    runs: dict[str, STStatistics] = {"store": operator.apply(field, norm="self")}
-    runs["load"] = operator.apply(other, norm="ref")
-    runs["store_batch_mean"] = _operator(field, J).apply(field, ref_batch_mean=True)
+    runs: dict[str, STStatistics] = {}
+    if operator_runs == "store-load":
+        runs["store"] = operator.apply(field, norm="self")
+        runs["load"] = operator.apply(_data(arrays["other_field"], blocks, pbc), norm="ref")
+    else:
+        runs["store_batch_mean"] = operator.apply(field, ref_batch_mean=True)
     for run, stats in runs.items():
         var_ref = arrays[
             "store_batch_mean_var_ref" if run == "store_batch_mean" else "store_var_ref"
         ]
         scale = float(np.sqrt(np.max(arrays[f"{run}_var"] * var_ref)))
         assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{run}_mean"], scale=scale)
-        for family in FAMILIES:
-            expected = (
-                arrays[f"{run}_var"] if family == "var" else full_grid(arrays, f"{run}_{family}")
-            )
-            assert_parity(_numpy(stats.full_grid(family)), expected)
+        if run == "store":
+            assert_parity(_numpy(stats.full_grid("var")), arrays["store_var"])
+        grids = {f: (_numpy(stats.full_grid(f)), full_grid(arrays, f"{run}_{f}")) for f in FAMILIES}
         if run != "load":
             assert stats._reference is not None
-            assert_parity(_numpy(stats._reference.var), arrays[f"{run}_var_ref"])
-            assert_parity(_numpy(stats._reference.s2_sqrt), full_grid(arrays, f"{run}_s2_ref"))
-    assert_parity(_numpy(runs["store"].to_vector()), arrays["vector_real"])
-    assert_parity(_numpy(runs["store"]._to_complex_vector()), arrays["vector_complex"])
-
-
-def test_gradient_of_the_loss_equals_stl() -> None:
-    """``gradient_tensor_prod``: the synthesis loss of M-SYN-LOSS (the target's statistics with
-    ``norm="self"`` and ``ref_batch_mean``, the running field's with the target's reference,
-    both weighted, averaged over the batch and flattened in the complex form of M-FLAT) and its
-    gradient with respect to the running field equal STL's (transfer document, Part II, §14.3,
-    "Gradients")."""
-    parameters = _parameters("gradient_tensor_prod")
-    arrays = _arrays("gradient_tensor_prod")
-    blocks, pbc, J = parameters["blocks"], parameters["pbc"], parameters["J"]  # noqa: N806
-    backend = _registry.current_backend()
-    target = _data(arrays["target"], blocks, pbc)
-    # One operator, as STL's synthesis model: norm="self" on the target, then norm="ref" on the
-    # running field, by the reference it stored (task T2.19).
-    operator = _operator(target, J)
-    target_stats = operator.apply(target, norm="self", ref_batch_mean=True)
-    target_vector = flatten(target_stats, mean_field=True, keep_batch_dim=False)
-    field = _data(arrays["field"], blocks, pbc)
-
-    def objective(u: Any) -> Any:
-        stats = operator.apply(field.with_array(u), norm="ref")
-        return loss(flatten(stats, mean_field=True, keep_batch_dim=False), target_vector)
-
-    value, gradient = backend.value_and_grad(objective)(field.array)
-    assert_parity(np.reshape(_numpy(value), (1,)), arrays["loss"])
-    assert_parity(_numpy(gradient), arrays["gradient"])
+            s2_ref = full_grid(arrays, f"{run}_s2_ref")
+            grids["s2_ref"] = (_numpy(stats._reference.s2_sqrt), s2_ref)
+        for family, (found, expected) in grids.items():
+            # LF6: at STL's scales, the low-pass entries of S3 and S4 left out.
+            found = wavelet_terms_tensor_prod(found, expected, 2 if family == "s2_ref" else 3)
+            if family in ("S1", "S2", "s2_ref"):
+                found, expected = (
+                    without_removed_means(g, "statistics_tensor_prod", SINGLE)
+                    for g in (found, expected)
+                )
+            assert_parity(found, expected)

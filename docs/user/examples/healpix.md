@@ -49,7 +49,10 @@ stats = operator.apply(data, norm="none")
 ```
 
 On the sphere the wavelets have `L = 4` orientations by default, as in 2D: here they are gauges,
-the directions of the wavelet at each pixel. The operator computes the same families. The power spectrum of HEALPix data is not in ESTEL 1.0.0.
+the directions of the wavelet at each pixel. The operator computes the same families, with one
+more index than `J` on each scale axis: the last scale is the low-pass filter, a Gaussian
+smoothing of the coarsest level, with a single orientation, so the grid holds NaN at the others.
+The power spectrum of HEALPix data is not in ESTEL 1.0.0.
 
 ## A synthesis on the full sky
 
@@ -69,13 +72,19 @@ plt.show()
 ```
 
 The S1 of the synthesised field against that of the target, without standardisation or
-normalisation:
+normalisation, averaged over the orientations that exist; the last scale is the low-pass filter:
 
 ```{code-cell} ipython3
 raw = estel.STOperator(target, J=3, standardize=False)
 synthesised = estel.DataHealpix(np.asarray(result.field).reshape(npix))
-target_s1 = raw.apply(target, norm="none").full_grid("S1")[0, 0, 0].real.mean(axis=-1)
-synthesis_s1 = raw.apply(synthesised, norm="none").full_grid("S1")[0, 0, 0].real.mean(axis=-1)
+
+
+def s1_of(field):
+    s1 = raw.apply(field, norm="none").full_grid("S1")[0, 0, 0].real
+    return np.nanmean(np.asarray(s1), axis=-1)
+
+
+target_s1, synthesis_s1 = s1_of(target), s1_of(synthesised)
 
 fig, ax = plt.subplots(figsize=(5, 2.6))
 ax.plot(target_s1, "o-", label="target")

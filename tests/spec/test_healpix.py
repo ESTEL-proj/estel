@@ -49,8 +49,17 @@ from numpy.typing import NDArray
 
 from estel._spec import common
 from estel._spec import healpix as spec
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    load_fixture,
+    read_manifest,
+    wavelet_terms,
+)
 
+CASE = "statistics_healpix"
+"""The fixture of STL's statistics (T5.3)."""
 pytestmark = pytest.mark.maths(
     "M-DATA-HEALPIX",
     "M-CONV-HEALPIX",
@@ -357,13 +366,11 @@ def test_decimation_equals_the_fixture(name: str) -> None:
 
 @cache
 def _statistics() -> dict[str, NDArray[Any]]:
-    return load_fixture("statistics_healpix")
+    return load_fixture(CASE)
 
 
 def _configs() -> dict[str, dict[str, Any]]:
-    configs: dict[str, dict[str, Any]] = read_manifest()["statistics_healpix.npz"]["parameters"][
-        "configs"
-    ]
+    configs: dict[str, dict[str, Any]] = read_manifest()[f"{CASE}.npz"]["parameters"]["configs"]
     return configs
 
 
@@ -421,9 +428,16 @@ def test_statistics_equal_the_fixture(name: str) -> None:
     reference, the reductions and the vectors of every full-sky configuration of
     ``statistics_healpix``, the NaN at the same positions; the partial skies ``disc_16`` and
     ``disc_nan_16`` are left to T5.6 (OP-110, see the module docstring). The masked configuration
-    runs on the fields with their NaN and the mask given, as STL builds its operator. The
-    statistics are also computed through the whole of ``spec_apply_healpix`` with ``norm="self"``,
-    the reductions and the flattening.
+    runs on the fields with their NaN and the mask given, as STL builds its operator.
+
+    The families whose values changed on purpose (``compares``; LF33: var, S2, S3, S4 and what they
+    normalise) are not compared. The second moments S1 to S4 of 1.0.0, ``spec_scattering_healpix``
+    on the same maps and masks, stay compared with STL's statistics without normalisation
+    (``tests/spec/test_centred_covariances.py`` ties them to the centred ones). The reductions and
+    the flattening are compared whole, on STL's own ``store`` statistics. ``spec_apply_healpix``
+    with ``norm="self"``, the reductions and the flattening gives what its steps give one by one.
+    Since LF6 its families hold the low-pass scale J, which STL does not compute: they are compared
+    at STL's scales (``_compare.wavelet_terms``), and its reductions are those of M-LOWPASS.
 
     Slow: the oracle loops over the coefficients of J = 3 at ``nside`` 16 (decision 4 on #165).
     """
@@ -442,22 +456,35 @@ def test_statistics_equal_the_fixture(name: str) -> None:
         "L": 4,
         "standardize": False,  # as STL computed the fixture (OP-120)
     }
+    moments = spec.spec_scattering_healpix(
+        expected("field"), nside, cell_ids, config["J"], 4, options["mask"]
+    )
+    for family in common.SCATTERING:
+        assert_parity(moments[family], expected(f"vanilla_{family}"))
     vanilla = spec.spec_apply_healpix(expected("field"), norm="none", **options)
     reference = common.spec_reference(vanilla, config["norm_batch_mean"])
     stored = common.spec_normalize(vanilla, reference)
     loaded = spec.spec_apply_healpix(expected("ref_field"), norm="ref", ref=reference, **options)
-    assert_parity(reference["var"], expected("var_ref"))
-    assert_parity(reference["sigma"], expected("s2_ref"))
+    if compares(CASE, name, "var"):
+        assert_parity(reference["var"], expected("var_ref"))
+    if compares(CASE, name, "S2"):
+        assert_parity(reference["sigma"], expected("s2_ref"))
     for kind, stats in (("vanilla", vanilla), ("store", stored), ("load", loaded)):
         raw_var = (
             vanilla["var"] if kind == "vanilla" else expected(f"{kind}_var") * expected("var_ref")
         )
         for family in common.FAMILIES:
+            key = "S1_norm" if family == "S1" and kind != "vanilla" else family
+            if not compares(CASE, name, key):
+                continue
             scale = float(np.sqrt(np.max(raw_var))) if family == "mean" else None
-            assert_parity(stats[family], expected(f"{kind}_{family}"), scale=scale)
+            found = stats[family]
+            if family in SCALE_AXES:  # at STL's scales, without the low-pass scale J (LF6)
+                found = wavelet_terms(found, expected(f"{kind}_{family}"), family)
+            assert_parity(found, expected(f"{kind}_{family}"), scale=scale)
 
-    def reduce(iso: bool, angular: bool, scale: bool) -> dict[str, Any]:
-        out = common.spec_iso(stored) if iso else stored
+    def reduce(stats: dict[str, Any], iso: bool, angular: bool, scale: bool) -> dict[str, Any]:
+        out = common.spec_iso(stats) if iso else stats
         if angular:
             out = common.spec_angular_fourier(out, config["harmonics_angle"], after_iso=iso)
         if scale:
@@ -471,22 +498,24 @@ def test_statistics_equal_the_fixture(name: str) -> None:
         "iso_scale": (True, False, True),
         "iso_angular_scale": (True, True, True),
     }
+    of_stl = {family: expected(f"store_{family}") for family in common.FAMILIES}
     for key, chain in reductions.items():
-        reduced = reduce(*chain)
+        reduced = reduce(of_stl, *chain)
         for family in common.SCATTERING if key == "iso" else ("S3", "S4"):
             assert_parity(reduced[family], expected(f"{key}_{family}"))
-    assert_parity(common.spec_flatten(stored, flatten_complex=True), expected("vector"))
-    reduced = reduce(True, True, True)
+    assert_parity(common.spec_flatten(of_stl, flatten_complex=True), expected("vector"))
+    reduced = reduce(of_stl, True, True, True)
     assert_parity(common.spec_flatten(reduced, flatten_complex=True), expected("vector_reduced"))
 
     # The whole of apply (M-ORDER) with norm="self", the reductions and the flattening.
     self_options = {**options, "norm": "self", "ref_batch_mean": config["norm_batch_mean"]}
     applied = spec.spec_apply_healpix(expected("field"), flatten=True, **self_options)
-    assert_parity(applied["reference"]["sigma"], expected("s2_ref"))
+    np.testing.assert_array_equal(applied["reference"]["sigma"], reference["sigma"])
     for family in common.FAMILIES:
-        scale = float(np.sqrt(np.max(vanilla["var"]))) if family == "mean" else None
-        assert_parity(applied[family], expected(f"store_{family}"), scale=scale)
-    assert_parity(applied["vector"], expected("vector"))
+        np.testing.assert_array_equal(applied[family], stored[family])
+    np.testing.assert_array_equal(
+        applied["vector"], common.spec_flatten(stored, flatten_complex=True)
+    )
     applied = spec.spec_apply_healpix(
         expected("field"),
         iso=True,
@@ -498,9 +527,19 @@ def test_statistics_equal_the_fixture(name: str) -> None:
         flatten=True,
         **self_options,
     )
+    # With the terms at the low-pass scale J, as M-LOWPASS reduces them (LF6).
+    reduced = common.spec_scale_cosine_lowpass(
+        common.spec_angular_fourier_lowpass(
+            common.spec_iso_lowpass(stored), config["harmonics_angle"], after_iso=True
+        ),
+        config["harmonics_scale"],
+        config["dj"],
+    )
     for family in ("S3", "S4"):
-        assert_parity(applied[family], expected(f"iso_angular_scale_{family}"))
-    assert_parity(applied["vector"], expected("vector_reduced"))
+        np.testing.assert_array_equal(applied[family], reduced[family])
+    np.testing.assert_array_equal(
+        applied["vector"], common.spec_flatten(reduced, flatten_complex=True)
+    )
 
 
 # ---------------------------------------------------------------------- data and defaults
