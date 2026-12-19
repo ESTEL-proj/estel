@@ -479,10 +479,12 @@ class TestShift:
 
     def test_a_large_mean_is_removed_twice(self) -> None:
         """The data mean is removed twice (M-COV, "The data mean, first"): μ is rounded at the
-        scale of the data, and the low-pass S3, ⟨A·X⟩ with ⟨X⟩ proved 0 on periodic data, takes
-        no correction for what of it is left. The field lives on a grid of 2^-20 and the shifts
-        are integers, so x + c is exact and both fields are one field moved by a constant; with
-        μ removed once, the shift by 10⁹ moves the low-pass S3 by 10⁵ times the tolerance."""
+        scale of the data, and on periodic data, where ⟨X⟩ is proved 0, X is not centred again:
+        what is left of μ would reach every coefficient whose last scale is the low-pass J, S1[J],
+        S3[·, J] and S4[·, J, J]. The field lives on a grid of 2^-20 and the shifts are integers,
+        so x + c is exact and both fields are one field moved by a constant; with μ removed once,
+        the shift by 10⁹ moves S3[·, J], S4[·, J, J] and S1[J] by up to 2.4e5, 8.9e4 and 117
+        times the tolerance, and nothing else."""
         grid = np.round(X2D[:1, :1] * 2.0**20) / 2.0**20
         before, after = (
             cartesian.spec_statistics_lowpass_cartesian(grid + c, 2, 2, 4, True, standardize=True)
