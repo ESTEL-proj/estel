@@ -272,7 +272,8 @@ def _one_thread_per_worker(name: str) -> None:
     start one compute thread per CPU, and the workers would slow each other down. On JAX, in every
     process of the run, workers or not: XLA's flags are part of the key of JAX's compilation
     cache, so every run, of either tier, with or without workers, uses the same flags, and the
-    runs that share a cache (``_persistent_jax_cache``) load what the others compiled."""
+    runs that share a cache (``_persistent_jax_cache``) load what the others compiled. On JAX
+    also, XLA fuses no operation through YNNPACK, unless ``XLA_FLAGS`` already chooses."""
     if name == "torch":
         if "PYTEST_XDIST_WORKER" not in os.environ:
             return
@@ -283,9 +284,13 @@ def _one_thread_per_worker(name: str) -> None:
     else:
         # Read by XLA when JAX starts its CPU client, at the first array (_warm_up).
         flags = os.environ.get("XLA_FLAGS", "")
-        os.environ["XLA_FLAGS"] = (
-            f"{flags} --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
-        ).strip()
+        if "--xla_cpu_experimental_ynn_fusion_type" not in flags:
+            # With jaxlib 0.10.2, float32 programs crashed inside YNNPACK's transpose on CI's
+            # runners without AVX-512 (AMD EPYC 7763); the empty list fuses nothing through it.
+            flags += " --xla_cpu_experimental_ynn_fusion_type="
+        # Last: XLA ignores every flag after the first word without "--".
+        flags += " --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+        os.environ["XLA_FLAGS"] = flags.strip()
 
 
 def _warm_up(backend: Backend) -> None:

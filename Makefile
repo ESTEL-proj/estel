@@ -194,11 +194,13 @@ DTYPE_ENV += $(if $(TEST_SHARD),ESTEL_TEST_SHARD=$(TEST_SHARD))
 # One run per backend, float32 and float64 in the same process (tests/conftest.py); the JAX run
 # switches JAX's 64-bit mode on at start. The tests run in parallel, in xdist workers; in the full
 # tier, the tests marked serial (fresh processes, process-wide settings) then run alone, in one
-# process. The fast tier leaves them out: a process of their own costs more than they do.
+# process. The fast tier leaves them out: a process of their own costs more than they do. A worker
+# that crashes is not replaced (--max-worker-restart=0): the run fails at once instead of hanging
+# until CI's time limit.
 test-torch test-jax test-fast-torch test-fast-jax: TIER = $(if $(findstring fast,$@),fast,full)
 test-torch test-jax test-fast-torch test-fast-jax: BACKEND = $(lastword $(subst -, ,$@))
 test-torch test-jax test-fast-torch test-fast-jax:
-	ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -n $(PYTEST_WORKERS) --dist loadgroup --tier $(TIER) -m "not serial"
+	ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -n $(PYTEST_WORKERS) --max-worker-restart=0 --dist loadgroup --tier $(TIER) -m "not serial"
 	$(if $(filter full,$(TIER)),ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -p no:xdist --tier full -m serial)
 
 # Spec parity (reference, §5.1; task T2.6): ESTEL against the oracle estel._spec, in float64, on
