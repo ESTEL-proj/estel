@@ -4,8 +4,9 @@ Run it with ``make demo``. It writes two files beside it:
 
 - ``synthesis.gif``: the initial noise, the final synthesis and the target, with the running map
   sliding in front of them, from the noise onto the final synthesis;
-- ``iteration_20.npz``: the map at iteration 20 and the first 20 losses, which the check
-  ``tests/synthesis/test_demo.py`` compares with a run of 20 iterations.
+- ``check.npz``: the map at iteration 10 and the 10 losses of the same call in float64, and the
+  defaults of ``synthesize_from_maps`` that the demonstration relies on, which the check
+  ``tests/synthesis/test_demo.py`` compares with.
 
 The synthesis is the path of a user: ``estel.synthesize_from_maps`` on the target, with its
 defaults (100 iterations, seed 0), on CPU, in float32, with one argument more, an explicit start
@@ -14,14 +15,20 @@ start is a Gaussian white noise of fixed seed, which the synthesis pre-filters (
 M-SYN-INIT, M-SYN-NYQ); the panel ``INITIAL NOISE`` shows it after that filter, written here in
 NumPy.
 
+The check runs the same call in float64, for 10 iterations, not the GIF's float32 run: in
+float32, L-BFGS takes another path from its first step on another machine (CI's x86 runner
+against an Apple M1 Pro), so a float32 run cannot be compared across machines.
+
 The script uses the public API of ESTEL, NumPy, matplotlib (the colour map, and a font where
 Helvetica Neue is not installed) and Pillow (the GIF). The check imports it, and uses only
-:func:`target_map`, :func:`start` and :func:`synthesize`: matplotlib and Pillow are imported by
-:func:`make_gif` alone, so that the check runs without them.
+:func:`target_map`, :func:`start`, :func:`synthesize` and :func:`defaults`: matplotlib and Pillow
+are imported by :func:`make_gif` alone, so that the check runs without them.
 """
 
 from __future__ import annotations
 
+import inspect
+import json
 import sys
 import tempfile
 import warnings
@@ -35,7 +42,7 @@ import estel
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 GIF = HERE / "synthesis.gif"
-CHECK = HERE / "iteration_20.npz"
+CHECK = HERE / "check.npz"
 
 # The target: turbulence map 0, 64 x 64, of the reference inputs (reference, Appendix B.5).
 TARGET_FILE = REPO / "tests" / "reference" / "statistics_default_2d.npz"
@@ -45,9 +52,19 @@ START_SEED = 0
 """The seed of NumPy's generator that draws the explicit start."""
 MAX_ITER = 100
 """The iterations of the demonstration: the default of ``synthesize_from_maps``."""
-CHECK_ITER = 20
-"""The iterations of the check. A run of 20 iterations is, bit for bit, the first 20 iterations
-of the demonstration; fewer could stop earlier, on the cap of evaluations (M-SYN-LBFGS)."""
+CHECK_ITER = 10
+"""The iterations of the check's run."""
+CHECK_MAX_ITER = 12
+"""The ``max_iter`` of the check's run. L-BFGS also stops at ⌊5 x ``max_iter`` / 4⌋ evaluations
+of the loss (M-SYN-LBFGS): in float64, ``max_iter=10`` stops after 8 iterations, and
+``max_iter=12`` (15 evaluations) after exactly 10, bit for bit the first 10 iterations of a run
+of 100."""
+CHECK_DTYPE = "float64"
+"""The dtype of the check's run: in float64, rounding moves the map at iteration 10 by about
+1e-15 and a change of the statistics by 1e-3 or more (measured on PR #403)."""
+NOT_SETTINGS = ("init", "max_iter", "checkpoint_every", "checkpoint_dir", "resume_from")
+"""The keywords of ``synthesize_from_maps`` that are not defaults the demonstration relies on:
+those it passes, and those that do not change the run."""
 
 # The frames: iterations 1 to 19 one by one, 20 to 48 two by two, 52 to 100 four by four.
 FRAMES = (*range(1, 20), *range(20, 49, 2), *range(52, 101, 4))
@@ -79,14 +96,15 @@ def target_map() -> np.ndarray:
 # The README shows the call of start() and synthesize() as a user writes it: change them together.
 def start(shape: tuple[int, int]) -> np.ndarray:
     """The explicit start: a Gaussian white noise of unit variance, in float32, the dtype of the
-    run, so that the synthesis starts from exactly these numbers."""
+    GIF's run, so that the synthesis starts from exactly these numbers (in float64 too)."""
     return np.random.default_rng(START_SEED).standard_normal(shape).astype(np.float32)
 
 
 def synthesize(max_iter: int, checkpoint_dir: Path | None = None) -> Any:
     """The demonstration's call, ``max_iter`` iterations: on the default device and in the
-    default dtype, which the caller sets (CPU, float32). With ``checkpoint_dir``, the running
-    map of every iteration is written there; checkpoints do not change the run."""
+    default dtype, which the caller sets (CPU; float32 for the GIF, float64 for the check). With
+    ``checkpoint_dir``, the running map of every iteration is written there; checkpoints do not
+    change the run."""
     target = target_map()
     checkpoints: dict[str, Any] = (
         {} if checkpoint_dir is None else {"checkpoint_every": 1, "checkpoint_dir": checkpoint_dir}
@@ -94,6 +112,20 @@ def synthesize(max_iter: int, checkpoint_dir: Path | None = None) -> Any:
     return estel.synthesize_from_maps(
         target, init=start(target.shape), max_iter=max_iter, **checkpoints
     )
+
+
+def defaults() -> dict[str, Any]:
+    """The defaults of ``synthesize_from_maps`` that the demonstration relies on, read from its
+    current signature: ``history_size``, ``lr``, ``seed`` and the others it does not pass.
+
+    The check compares them with those stored by ``make demo``: a change of a default such as
+    ``history_size`` (50) acts only after more iterations than the check runs.
+    """
+    return {
+        name: parameter.default
+        for name, parameter in inspect.signature(estel.synthesize_from_maps).parameters.items()
+        if parameter.default is not inspect.Parameter.empty and name not in NOT_SETTINGS
+    }
 
 
 def to_numpy(field: Any) -> np.ndarray:
@@ -244,8 +276,7 @@ def main() -> None:
     estel.set_default_dtype("float32")
     target = target_map()
     with tempfile.TemporaryDirectory() as tmp:
-        demo_dir, check_dir = Path(tmp) / "demo", Path(tmp) / "check"
-        result = synthesize(MAX_ITER, demo_dir)
+        result = synthesize(MAX_ITER, Path(tmp))
         if result.n_iter != MAX_ITER:
             sys.exit(
                 f"The demonstration stopped after {result.n_iter} iterations, not {MAX_ITER}: "
@@ -253,22 +284,21 @@ def main() -> None:
                 "rules of the synthesis (maths.md M-SYN-LBFGS)."
             )
         final = to_numpy(result.field).astype(np.float64)
-        running, sigma, mu = running_maps(demo_dir, final)
-        # The check's run is the demonstration's first 20 iterations, bit for bit.
-        check = synthesize(CHECK_ITER, check_dir)
-        same_losses = np.array_equal(check.losses, result.losses[:CHECK_ITER])
-        with (
-            np.load(demo_dir / f"checkpoint_{CHECK_ITER:06d}.npz") as a,
-            np.load(check_dir / f"checkpoint_{CHECK_ITER:06d}.npz") as b,
-        ):
-            same_field = np.array_equal(a["field"], b["field"])
-        if not (same_losses and same_field):
-            sys.exit(
-                f"A run of {CHECK_ITER} iterations is not the first {CHECK_ITER} iterations of "
-                f"the demonstration (losses equal: {same_losses}, map equal: {same_field}), so "
-                "tests/synthesis/test_demo.py would check another run: nothing written."
-            )
-    np.savez_compressed(CHECK, field=to_numpy(check.field), losses=check.losses)
+        running, sigma, mu = running_maps(Path(tmp), final)
+    estel.set_default_dtype(CHECK_DTYPE)
+    check = synthesize(CHECK_MAX_ITER)
+    if check.n_iter != CHECK_ITER:
+        sys.exit(
+            f"The check's run, max_iter={CHECK_MAX_ITER}, stopped after {check.n_iter} iterations, "
+            f"not {CHECK_ITER}: the evaluations of its line searches changed. Choose the "
+            f"max_iter that stops after {CHECK_ITER} iterations again (M-SYN-LBFGS)."
+        )
+    np.savez_compressed(
+        CHECK,
+        field=to_numpy(check.field),
+        losses=check.losses,
+        settings=np.array(json.dumps(defaults(), sort_keys=True)),
+    )
     initial = nyquist(start(target.shape).astype(np.float64)) * sigma + mu
     size = make_gif(initial, running, final, target, GIF)
     for path, n_bytes in ((GIF, size), (CHECK, CHECK.stat().st_size)):

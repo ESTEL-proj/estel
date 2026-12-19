@@ -2,15 +2,24 @@
 made again.
 
 The demonstration is a synthesis of the turbulence map, 100 iterations on CPU in float32 from an
-explicit start (``assets/demo/make_demo.py``). Its last iterations amplify rounding about 10⁴
-times, so its final map cannot be checked across machines; its first 20 iterations can. A run
-of 20 iterations is, bit for bit, those first 20 iterations on one machine, and any change of the
-statistics, of the loss or of L-BFGS moves them from iteration 1. The test runs it with the
-script's own call, and compares the map at iteration 20 and the first 20 losses with
-``assets/demo/iteration_20.npz``, which ``make demo`` writes with the GIF.
+explicit start (``assets/demo/make_demo.py``). The check does not replay that float32 run: in
+float32, L-BFGS takes another path from its first step on another machine (the map at iteration
+20 of CI's x86 runner was 0.069 from that of an Apple M1 Pro, as far as a float64 run), so no
+tolerance separates rounding from a real change. It runs the same call in float64 for 10
+iterations, where rounding moves the map by about 1e-15 and a small change of the statistics or
+of the step of L-BFGS by 1e-3 or more (measured on PR #403), and compares the number of
+iterations, the map at iteration 10 and the 10 losses with ``assets/demo/check.npz``, which
+``make demo`` writes with the GIF. The run takes ``max_iter=12``: L-BFGS also stops at
+⌊5 x ``max_iter`` / 4⌋ evaluations of the loss (M-SYN-LBFGS), and in float64 ``max_iter=10``
+stops after 8 iterations, ``max_iter=12`` (15 evaluations) after exactly 10, those of a run of
+100.
+
+Ten iterations see no change of a default that acts later, such as ``history_size`` (50): the
+check also compares the defaults of ``synthesize_from_maps`` that the demonstration relies on
+with those stored by ``make demo``.
 
 It runs in the fast tier, so that a pull request that changes the statistics or the synthesis
-fails before it merges, and its author runs ``make demo``. It runs on PyTorch in float32,
+fails before it merges, and its author runs ``make demo``. It runs on PyTorch in float64,
 whatever the dtype of the run, on the 64 x 64 map of the demonstration, which a smaller map would
 not check. On the JAX backend, which has no L-BFGS before step 2 (LF1), it does nothing:
 ``tests/synthesis/test_api.py`` checks the error a synthesis raises there.
@@ -19,6 +28,7 @@ not check. On the JAX backend, which has no L-BFGS before step 2 (LF1), it does 
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 from types import ModuleType
 
@@ -34,20 +44,20 @@ SCRIPT = REPO / "assets" / "demo" / "make_demo.py"
 
 # Provisional tolerances, kept here and not in tests/tolerances.toml by the maintainer's decision
 # of 19 December 2026, until the maintainer measures another machine (a GPU and an x86 CPU on
-# Datarmor) and sets them by the rule of docs/policy/TOLERANCES.md, the largest spread x 10. They
-# are about 50 times the largest spread measured on one machine, an Apple M1 Pro, where the
-# rounding of the start moved the map at iteration 20 by 2e-6; a change of the statistics moved it
-# by 0.9, and the losses by 24 to 72 %.
-MAP_RTOL = 1e-4
-"""The map at iteration 20: ‖a - b‖ / ‖b - mean(b)‖, b the stored map; relative to the stored
+# Datarmor) and sets them by the rule of docs/policy/TOLERANCES.md, the largest spread x 10. On
+# an Apple M1 Pro, in float64: a start moved by one ulp moved the map at iteration 10 by 8e-16,
+# and relative noise of 1e-10 at every evaluation by 1.6e-10; |W x|^1.001 moved it by 1.7e-3,
+# a step size of 0.99 by 9.4e-3.
+MAP_RTOL = 1e-9
+"""The map at iteration 10: ‖a - b‖ / ‖b - mean(b)‖, b the stored map; relative to the stored
 map with its mean removed, since its mean, 20.3, is 80 times its standard deviation."""
-LOSSES_RTOL = 1e-4
-"""The first 20 losses, each relative to the stored one."""
+LOSSES_RTOL = 1e-9
+"""The 10 losses, each relative to the stored one."""
 
 REMAKE = (
     "The demonstration of the README is out of date: the statistics or the synthesis changed. "
     "Run `make demo` in this pull request, which makes assets/demo/synthesis.gif and "
-    "assets/demo/iteration_20.npz again, and commit both files."
+    "assets/demo/check.npz again, and commit both files."
 )
 
 
@@ -61,21 +71,27 @@ def _script() -> ModuleType:
 
 
 def test_demonstration_is_up_to_date(backend: Backend, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The first 20 iterations of the demonstration are those stored with its GIF."""
+    """The defaults, the map at iteration 10 and the 10 losses of the demonstration's call in
+    float64 are those stored with its GIF."""
     if "lbfgs" in getattr(backend, "not_provided", frozenset()):
         return  # no synthesis on this backend: tests/synthesis/test_api.py checks the error
     demo = _script()
-    monkeypatch.setattr(_config, "_dtype", "float32")
-    monkeypatch.setattr(_registry, "_device", "cpu")
-    result = demo.synthesize(demo.CHECK_ITER)
-    actual = np.asarray(backend.to_numpy(result.field), dtype=np.float64)
     with np.load(demo.CHECK) as stored:
         expected = np.asarray(stored["field"], dtype=np.float64)
         expected_losses = np.asarray(stored["losses"], dtype=np.float64)
+        expected_settings = json.loads(str(stored["settings"]))
+    settings = json.loads(json.dumps(demo.defaults()))
+    keys = settings.keys() | expected_settings.keys()
+    changed = sorted(k for k in keys if settings.get(k) != expected_settings.get(k))
+    assert not changed, f"{REMAKE} Defaults of synthesize_from_maps changed: {', '.join(changed)}."
 
+    monkeypatch.setattr(_config, "_dtype", demo.CHECK_DTYPE)
+    monkeypatch.setattr(_registry, "_device", "cpu")
+    result = demo.synthesize(demo.CHECK_MAX_ITER)
+    actual = np.asarray(backend.to_numpy(result.field), dtype=np.float64)
     assert result.n_iter == expected_losses.shape[0] == demo.CHECK_ITER, REMAKE
     distance = np.linalg.norm(actual - expected) / np.linalg.norm(expected - expected.mean())
-    assert distance <= MAP_RTOL, f"{REMAKE} The map at iteration 20 moved by {distance:.3g}."
+    assert distance <= MAP_RTOL, f"{REMAKE} The map at iteration 10 moved by {distance:.3g}."
     losses = np.asarray(result.losses, dtype=np.float64)
     worst = float(np.max(np.abs(losses - expected_losses) / np.abs(expected_losses)))
-    assert worst <= LOSSES_RTOL, f"{REMAKE} The first 20 losses moved by up to {worst:.3g}."
+    assert worst <= LOSSES_RTOL, f"{REMAKE} The 10 losses moved by up to {worst:.3g}."
