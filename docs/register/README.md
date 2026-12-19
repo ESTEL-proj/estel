@@ -93,7 +93,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-29 entries: 13 need a human, 16 can be treated.
+26 entries: 13 need a human, 13 can be treated.
 
 ### Needs a human
 
@@ -117,9 +117,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 | ID | Title | Phase | Status | Depends | Issue |
 | --- | --- | --- | --- | --- | --- |
-| [LF6](LF6.md) | Low-pass filters in every geometry and S3/S4 | 2a.1 | ready | LF33 | — |
-| [LF33](LF33.md) | Centred covariances | 2a.1 | ready | LF57 | — |
-| [LF57](LF57.md) | A less conservative border crop | 2a.1 | ready | — | #158 |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a.3 | study | — | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | study | — | — |
@@ -199,6 +196,10 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-0 entries.
+3 entries.
 
-(none)
+| ID | Title | Step | Phase | Issue |
+| --- | --- | --- | --- | --- |
+| [LF6](LF6.md) | Low-pass filters in every geometry and S3/S4 | 2a | 2a.1 | — |
+| [LF33](LF33.md) | Centred covariances | 2a | 2a.1 | — |
+| [LF57](LF57.md) | A less conservative border crop | 2a | 2a.1 | #158 |

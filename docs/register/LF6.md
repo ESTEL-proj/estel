@@ -4,7 +4,7 @@ title = "Low-pass filters in every geometry and S3/S4"
 category = "New feature"
 step = "2a"
 phase = "2a.1"
-status = "ready"
+status = "done"
 decide = []
 depends = ["LF33"]
 changes_values = "yes (new default); reference bump; next 1.x minor"
@@ -24,7 +24,7 @@ The largest scales enter every family: S1 and S2 at the low-pass scale j = J, an
 ## Inputs
 
 - maths_step2 M-LOWPASS, M-COV, M-WIN; reference, §10.7.1, §10.7.10 (last paragraph), §10.7.11 rules 1, 2 and 7; transfer document, Part III, §19.12 points 4 to 6; maths M-LP, M-IDX-TENSORPROD, M-BORDER-TENSORPROD, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN, M-DOWN-MASK, M-DOWN-HEALPIX; OP-2, OP-34, OP-42, OP-43, OP-81; transfer document, Part II, §12.4 and §12.5 (`_lowpass`, `.lowpass`); transfer document, Part IV, §22, G1.
-- Modules: `src/estel/wavelets/_operator.py` (`WaveletPlanSingleDomain.lowpass_realization`, `lowpass_level`), `src/estel/data/_base.py`, `src/estel/data/_cartesian.py`, `src/estel/scattering/_plan.py`, `src/estel/scattering/_loop_single_domain.py`, `src/estel/statistics/_grid.py`, `src/estel/_spec/cartesian.py`; the tensor-product and HEALPix modules.
+- Modules: `src/estel/wavelets/_operator.py` (`WaveletPlanSingleDomain.lowpass_level`, `has_lowpass`, `level_of`), `src/estel/data/_base.py`, `src/estel/data/_cartesian.py`, `src/estel/scattering/_plan.py`, `src/estel/scattering/_loop_single_domain.py`, `src/estel/statistics/_grid.py`, `src/estel/_spec/cartesian.py`; the tensor-product and HEALPix modules.
 
 ## Tasks
 
