@@ -1136,9 +1136,7 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
         )
     if isinstance(spec, dict) and "blocks" in spec and spec.get("lowpass") != "ST":
         recorded = (
-            f'records lowpass={spec["lowpass"]!r}'
-            if "lowpass" in spec
-            else "records no lowpass"
+            f"records lowpass={spec['lowpass']!r}" if "lowpass" in spec else "records no lowpass"
         )
         raise ValueError(
             f"the file {os.fspath(path)} holds the statistics of a tensor product whose plan "
