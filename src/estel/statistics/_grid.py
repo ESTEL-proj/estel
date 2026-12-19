@@ -538,25 +538,15 @@ def _product_rows_tensor_prod(
     index = np.indices(sizes).reshape(n_blocks, -1)
     tables = [np.array(scales, dtype=np.int64).reshape(len(scales), k) for scales in per_block]
     combos = np.stack([table[i] for table, i in zip(tables, index, strict=True)], axis=2)
-    # The chunks of ``absent``, found by the position of their tuple of k scales in each block.
-    positions = [
-        {
-            tuple(scale): [i for i, other in enumerate(scales) if tuple(other) == tuple(scale)]
-            for scale in scales
-        }
-        for scales in per_block
-    ]
+    # The chunks of ``absent``, found by the position of their tuple of k scales in each block
+    # (an index set: each tuple once).
+    positions = [{tuple(scale): i for i, scale in enumerate(scales)} for scales in per_block]
     where = (
-        [positions[a].get(tuple(multi[a] for multi in key), []) for a in range(n_blocks)]
+        [positions[a].get(tuple(multi[a] for multi in key)) for a in range(n_blocks)]
         for key in absent
-        if len(key) == k and all(len(multi) == n_blocks for multi in key)
     )
-    dropped = [
-        np.ravel_multi_index(tuple(np.meshgrid(*found, indexing="ij")), sizes).ravel()
-        for found in where
-        if all(found)
-    ]
-    keep = ~np.isin(np.arange(combos.shape[0]), np.concatenate([np.zeros(0, np.int64), *dropped]))
+    dropped = [np.ravel_multi_index(found, sizes) for found in where if None not in found]
+    keep = ~np.isin(np.arange(combos.shape[0]), np.asarray(dropped, dtype=np.int64))
     scales = combos.reshape(combos.shape[0], k * n_blocks)[keep]
     rows = [
         np.concatenate([np.tile(np.array([c1, c2], dtype=np.int64), (len(scales), 1)), scales], 1)
