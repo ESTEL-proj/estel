@@ -120,8 +120,8 @@ def _run_dtypes() -> tuple[str, ...]:
 
 def _shard() -> tuple[int, int] | None:
     """``ESTEL_TEST_SHARD=i/n``: this run is part ``i`` of ``n`` of the full tier (task T2.17).
-    CI splits the JAX run of the full tier this way, float64 into five jobs and float32 into
-    three, each under its time limit. The parts are disjoint and together hold every test: a
+    CI splits the JAX run of the full tier this way, float64 into three jobs and float32 into
+    two, each well under its time limit. The parts are disjoint and together hold every test: a
     test belongs to one part by a checksum of its ID (``in_shard``), the same in every process and
     on every machine. The tests marked ``serial`` are few and run in every part."""
     value = os.environ.get("ESTEL_TEST_SHARD")
