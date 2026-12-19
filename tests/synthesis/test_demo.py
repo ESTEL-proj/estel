@@ -81,8 +81,9 @@ def test_demonstration_is_up_to_date(backend: Backend, monkeypatch: pytest.Monke
         expected_losses = np.asarray(stored["losses"], dtype=np.float64)
         expected_settings = json.loads(str(stored["settings"]))
     settings = json.loads(json.dumps(demo.defaults()))
-    keys = settings.keys() | expected_settings.keys()
-    changed = sorted(k for k in keys if settings.get(k) != expected_settings.get(k))
+    both = settings.keys() & expected_settings.keys()
+    one_side = settings.keys() ^ expected_settings.keys()  # a keyword added or removed
+    changed = sorted(one_side | {k for k in both if settings[k] != expected_settings[k]})
     assert not changed, f"{REMAKE} Defaults of synthesize_from_maps changed: {', '.join(changed)}."
 
     monkeypatch.setattr(_config, "_dtype", demo.CHECK_DTYPE)

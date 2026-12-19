@@ -62,9 +62,10 @@ of 100."""
 CHECK_DTYPE = "float64"
 """The dtype of the check's run: in float64, rounding moves the map at iteration 10 by about
 1e-15 and a change of the statistics by 1e-3 or more (measured on PR #403)."""
-NOT_SETTINGS = ("init", "max_iter", "checkpoint_every", "checkpoint_dir", "resume_from")
+NOT_SETTINGS = ("init", "checkpoint_every", "checkpoint_dir", "resume_from")
 """The keywords of ``synthesize_from_maps`` that are not defaults the demonstration relies on:
-those it passes, and those that do not change the run."""
+``init``, which the README's lines pass, and those that do not change the run. ``max_iter``
+stays: the script passes 100, but the README's lines rely on its default."""
 
 # The frames: iterations 1 to 19 one by one, 20 to 48 two by two, 52 to 100 four by four.
 FRAMES = (*range(1, 20), *range(20, 49, 2), *range(52, 101, 4))
@@ -116,7 +117,7 @@ def synthesize(max_iter: int, checkpoint_dir: Path | None = None) -> Any:
 
 def defaults() -> dict[str, Any]:
     """The defaults of ``synthesize_from_maps`` that the demonstration relies on, read from its
-    current signature: ``history_size``, ``lr``, ``seed`` and the others it does not pass.
+    current signature: ``max_iter``, ``history_size``, ``lr``, ``seed`` and the others.
 
     The check compares them with those stored by ``make demo``: a change of a default such as
     ``history_size`` (50) acts only after more iterations than the check runs.
