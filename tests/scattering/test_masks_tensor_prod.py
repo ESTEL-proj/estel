@@ -71,10 +71,10 @@ def _data(field: NDArray[np.float64], mask: Any) -> DataTensorProd:
     return DataTensorProd(field, [Data2D, Data1D], mask=mask, pbc=[False, False])
 
 
-def _operator(data: DataTensorProd, **options: Any) -> STOperatorTensorProd:
+def _operator(data: DataTensorProd, orientations: Any = L, **options: Any) -> STOperatorTensorProd:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
-        return STOperatorTensorProd(data, J, L, standardize=False, **options)
+        return STOperatorTensorProd(data, J, orientations, standardize=False, **options)
 
 
 def _vector(operator: STOperatorTensorProd, data: DataTensorProd) -> NDArray[np.float64]:
@@ -165,11 +165,12 @@ def test_masked_statistics_are_finite_and_shift_invariant() -> None:
     huge value there give the same statistics, OP-27); and x -> x + c changes ``mean`` and
     nothing else, to rounding: the data mean is removed first (maths.md M-COV, "The data mean,
     first"; LF33), so nothing after it sees the constant, not even through the 2D smoothing
-    kernel, which sums to 1.00000004 (OP-59)."""
+    kernel, which sums to 1.00000004 (OP-59). Two orientations in the 2D block keep the four
+    computations fast."""
     mask = _hole()
     field = _field((N, N, T))
     data = _data(np.where(mask[..., None], np.nan, field), None)
-    operator = _operator(data)
+    operator = _operator(data, [2, L[1]])
     stats = operator.apply(data, norm="none")
     vector = _numpy(stats.to_vector())
     assert np.isfinite(vector).all()
@@ -377,9 +378,12 @@ def _one_pixel(size: int) -> NDArray[np.bool_]:
         ),
         pytest.param(
             lambda: DataTensorProd(
-                _field((N, N, 16)), [Data2D, Data1D], [None, _one_sample(16, 8)], pbc=[False, True]
+                _field((16, 16, 16)),
+                [Data2D, Data1D],
+                [None, _one_sample(16, 8)],
+                pbc=[False, True],
             ),
-            lambda: np.broadcast_to(_one_sample(16, 8), (N, N, 16)),
+            lambda: np.broadcast_to(_one_sample(16, 8), (16, 16, 16)),
             ([2, 1], [4, 2]),
             id="entry on the 1D block",
         ),
@@ -391,7 +395,7 @@ def _one_pixel(size: int) -> NDArray[np.bool_]:
                 pbc=[False, True],
             ),
             lambda: _hole()[..., None] | _one_sample(16, 8),
-            ([2, 1], [4, 2]),
+            ([2, 1], [2, 2]),
             id="entries on both blocks",
         ),
         pytest.param(
@@ -424,7 +428,9 @@ def test_every_mask_of_the_definition_is_computed(
     and the same whatever the form of the mask: an operator built from the same mask given as an
     array, on a field without NaN, gives the same vector, bit for bit, since the missing values
     are never read (OP-27). The sizes leave a valid pixel to every family: one missing time step,
-    dilated by two supports of 5 samples, covers a series of 8."""
+    dilated by two supports of 5 samples, covers a series of 8. With an entry on the 1D block,
+    the 2D block of 16 x 16 without one, and the hole of the 2D block on 32 x 32 with two
+    orientations, leave one to every mean and keep the test fast."""
     data = build()
     assert data.mask is not None
     np.testing.assert_array_equal(data.mask, expected())

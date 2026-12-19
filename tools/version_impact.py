@@ -49,6 +49,8 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
+import io
 import re
 import subprocess
 import sys
@@ -135,6 +137,56 @@ def show(root: Path, rev: str, path: str) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
+@dataclass
+class Files:
+    """The files an assessment reads, at its revisions, read beforehand by ``read_files``:
+    ``show(rev, path)`` gives what the function ``show`` gives, and reads with it a file not
+    read beforehand."""
+
+    root: Path
+    texts: dict[tuple[str, str], str] = field(default_factory=dict)
+
+    def show(self, rev: str, path: str) -> str:
+        text = self.texts.get((rev, path))
+        return show(self.root, rev, path) if text is None else text
+
+
+def read_files(root: Path, revs: tuple[str, ...], paths: tuple[str, ...]) -> Files:
+    """Every ``path`` at every ``rev``, read by one git call, ``git cat-file --batch``, in place
+    of one ``git show`` each: each text is what ``show`` gives, decoded as ``subprocess.run``
+    decodes it with ``text=True`` (the locale's encoding, universal newlines), or an empty
+    string where the path does not exist at the revision. What the batch does not give as a
+    file (a directory, an ambiguous name), or a batch that fails, is left to ``show``."""
+    specs = [(rev, path) for rev in revs for path in paths]
+    request = "".join(f"{rev}:{path}\n" for rev, path in specs).encode()
+    result = subprocess.run(
+        ["git", "cat-file", "--batch"], cwd=root, input=request, capture_output=True, check=False
+    )
+    files = Files(root)
+    if result.returncode != 0:
+        return files
+    out, at = result.stdout, 0
+    texts: dict[tuple[str, str], str] = {}
+    try:
+        for spec in specs:
+            end = out.index(b"\n", at)
+            header = out[at:end].split()
+            at = end + 1
+            if len(header) == 3 and header[2].isdigit():  # <object> <type> <size>
+                size = int(header[2])
+                # A file it cannot decode is left to show, which meets the same error.
+                if header[1] == b"blob":
+                    with contextlib.suppress(UnicodeDecodeError):
+                        texts[spec] = io.TextIOWrapper(io.BytesIO(out[at : at + size])).read()
+                at += size + 1  # the content, then a newline
+            elif header[-1:] == [b"missing"]:  # <rev>:<path> missing
+                texts[spec] = ""
+    except ValueError:  # output it cannot parse (no newline, a bad size): every file to show
+        return files
+    files.texts = texts
+    return files
+
+
 def project_version(pyproject_text: str) -> str | None:
     """``project.version`` of a ``pyproject.toml``, or None when there is none."""
     if not pyproject_text:
@@ -174,13 +226,13 @@ def next_version(version: str, level: str) -> str:
     return f"{major}.{minor}.{patch}" if pre else f"{major}.{minor}.{patch + 1}"
 
 
-def new_version(root: Path, base: str, head: str) -> str | None:
+def new_version(files: Files, base: str, head: str) -> str | None:
     """The version ``head`` sets in ``pyproject.toml``, when it differs from ``base``'s."""
-    after = project_version(show(root, head, "pyproject.toml"))
-    return after if after != project_version(show(root, base, "pyproject.toml")) else None
+    after = project_version(files.show(head, "pyproject.toml"))
+    return after if after != project_version(files.show(base, "pyproject.toml")) else None
 
 
-def changelog_versions(root: Path, rev: str) -> set[str]:
+def changelog_versions(files: Files, rev: str) -> set[str]:
     """The versions of the entries of ``CHANGELOG.md`` at ``rev``, read as
     ``tools/check_changelog.py`` reads them (the example of the format, in a code block of the
     header, is no entry)."""
@@ -188,16 +240,16 @@ def changelog_versions(root: Path, rev: str) -> set[str]:
     # top would be circular.
     from check_changelog import parse
 
-    return {entry.version for entry in parse(show(root, rev, CHANGELOG))[0]}
+    return {entry.version for entry in parse(files.show(rev, CHANGELOG))[0]}
 
 
-def released_version(root: Path, base: str, head: str) -> str | None:
+def released_version(files: Files, base: str, head: str) -> str | None:
     """The version a release PR releases, or None: the PR changes ``project.version`` and adds
     the entry of that version to ``CHANGELOG.md``."""
-    version = new_version(root, base, head)
-    if version is None or version not in changelog_versions(root, head):
+    version = new_version(files, base, head)
+    if version is None or version not in changelog_versions(files, head):
         return None
-    return version if version not in changelog_versions(root, base) else None
+    return version if version not in changelog_versions(files, base) else None
 
 
 def fragments(paths: list[str]) -> list[str]:
@@ -207,7 +259,7 @@ def fragments(paths: list[str]) -> list[str]:
 
 
 def check_release(
-    root: Path,
+    files: Files,
     merge_base: str,
     head: str,
     release: str,
@@ -223,7 +275,9 @@ def check_release(
         f"release PR of {release}: its entry in {CHANGELOG} replaces the news fragments, so it "
         "needs none."
     )
-    left = fragments(git(root, "ls-tree", "-r", "--name-only", head, "--", "changes/").splitlines())
+    left = fragments(
+        git(files.root, "ls-tree", "-r", "--name-only", head, "--", "changes/").splitlines()
+    )
     if left:
         impact.errors.append(
             f"A release PR removes every news fragment: the entry of {release} in {CHANGELOG} "
@@ -247,7 +301,7 @@ def check_release(
         for status, path in changes
         if status == "D" and (match := FRAGMENT_RE.match(path))
     ]
-    check_release_version(root, merge_base, release, removed, impact)
+    check_release_version(files, merge_base, release, removed, impact)
     if any(reason.endswith(BENCH_REASON) for reason in impact.reasons):
         impact.errors.append(
             "The `bench` label requires a minor for a change of performance, but a release PR "
@@ -257,13 +311,13 @@ def check_release(
 
 
 def check_release_version(
-    root: Path, merge_base: str, release: str, removed: list[tuple[str, str]], impact: Impact
+    files: Files, merge_base: str, release: str, removed: list[tuple[str, str]], impact: Impact
 ) -> None:
     """The version of a release PR is at least the one the news fragments it removes require,
     from the version of the base branch: the next major if one of them is a major, else the next
     minor if one is a minor, else the next patch (decision of the maintainer, 5 December 2026).
     ``removed`` holds the path and the level of each fragment the PR removes."""
-    base = project_version(show(root, merge_base, "pyproject.toml")) or "0.0.0"
+    base = project_version(files.show(merge_base, "pyproject.toml")) or "0.0.0"
     release_key = version_key(release)
     unknown = [version for version in (release, base) if version_key(version) is None]
     if release_key is None or unknown:
@@ -330,12 +384,12 @@ def read_counters(text: str, origin: str) -> tuple[dict[str, int], list[str]]:
 
 
 def check_counters(
-    root: Path, merge_base: str, head: str, changed: set[str], impact: Impact
+    files: Files, merge_base: str, head: str, changed: set[str], impact: Impact
 ) -> None:
     """Apply the reference-counter rule of reference, §7.2, and require at least a minor for a
     change of reference values (reference, §7.1; decision of the maintainer, 5 December 2026)."""
-    base_text = show(root, merge_base, COUNTERS_FILE)
-    head_text = show(root, head, COUNTERS_FILE)
+    base_text = files.show(merge_base, COUNTERS_FILE)
+    head_text = files.show(head, COUNTERS_FILE)
     if base_text:
         old, problems = read_counters(base_text, f"{COUNTERS_FILE} on the base branch")
         if problems:  # the base branch is what it is; compare with what can be read
@@ -420,11 +474,16 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
             )
         return impact
 
-    # Public API.
+    # The files read at the merge base and at the head: one git call (read_files).
     manifest = str(MANIFEST)
+    files = read_files(
+        root, (merge_base, head), (COUNTERS_FILE, "pyproject.toml", CHANGELOG, manifest)
+    )
+
+    # Public API.
     if manifest in changed:
-        old = load_manifest_text(show(root, merge_base, manifest), f"{manifest} at {base}")
-        new = load_manifest_text(show(root, head, manifest), f"{manifest} at {head}")
+        old = load_manifest_text(files.show(merge_base, manifest), f"{manifest} at {base}")
+        new = load_manifest_text(files.show(head, manifest), f"{manifest} at {head}")
         diff = compare(old, new)
         for name in diff.removed:
             impact.require("major", f"{name} removed from {manifest}")
@@ -442,11 +501,11 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
         impact.require("minor", BENCH_REASON)
 
     # Reference counters.
-    check_counters(root, merge_base, head, changed, impact)
+    check_counters(files, merge_base, head, changed, impact)
 
-    release = released_version(root, merge_base, head)
+    release = released_version(files, merge_base, head)
     if release is not None:
-        check_release(root, merge_base, head, release, changes, impact)
+        check_release(files, merge_base, head, release, changes, impact)
         return impact
 
     # Declared bump, from the news fragments.
@@ -469,10 +528,10 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
             declared = level
 
     if declared is None:
-        version = new_version(root, merge_base, head)
+        version = new_version(files, merge_base, head)
         if version is None:
             release_hint = ""
-        elif version in changelog_versions(root, merge_base):
+        elif version in changelog_versions(files, merge_base):
             release_hint = (
                 f" The entry of {version} is already in {CHANGELOG} on the base branch, so this "
                 "is no release PR: a release PR adds the version and its entry together."
