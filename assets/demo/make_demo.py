@@ -314,7 +314,8 @@ def write_gif(path: Path, frames: list[Any], colours: list[int], durations: list
             box, disposal = (0, 0, width, height), 1
         else:
             ys, xs = np.nonzero(index != base)
-            box, disposal = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1), 3
+            box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1) if xs.size else (0, 0, 1, 1)
+            disposal = 3
         x0, y0, x1, y1 = (int(v) for v in box)
         crop = Image.fromarray(np.ascontiguousarray(index[y0:y1, x0:x1]), mode="P")
         crop.putpalette(colours)
@@ -326,6 +327,29 @@ def write_gif(path: Path, frames: list[Any], colours: list[int], durations: list
         out += _image_data(encoded.getvalue())
     out += b"\x3b"
     path.write_bytes(bytes(out))
+    _check_gif(path, frames, colours)
+
+
+def _check_gif(path: Path, frames: list[Any], colours: list[int]) -> None:
+    """Decode the GIF with Pillow, which applies the disposals, and stop if a frame differs from
+    the one meant: ``write_gif`` relies on Pillow keeping the palette's order when it compresses
+    a rectangle, which a later Pillow could change."""
+    from PIL import Image, ImageSequence
+
+    palette = np.array(colours, dtype=np.uint8).reshape(-1, 3)
+    with Image.open(path) as gif:
+        decoded = [np.array(frame.convert("RGBA")) for frame in ImageSequence.Iterator(gif)]
+    for i, (frame, got) in enumerate(zip(frames, decoded, strict=True)):
+        index = np.asarray(frame)
+        meant = np.concatenate([palette[index], np.full((*index.shape, 1), 255, np.uint8)], -1)
+        meant[index == 255] = 0
+        got[got[..., 3] == 0] = 0
+        if not np.array_equal(meant, got):
+            sys.exit(
+                f"{path.name}: frame {i} decodes differently from the frame meant. Check how "
+                "this Pillow writes a one-frame GIF (write_gif, _image_data): palette order, "
+                "interlacing."
+            )
 
 
 def _image_data(gif: bytes) -> bytes:
