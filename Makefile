@@ -19,7 +19,7 @@ RUN ?= uv run --locked
         bench-reports bench-reports-check changelog reference-manifest \
         test test-fast test-torch test-jax test-fast-torch test-fast-jax \
         test-spec version-impact clean-worktrees parity-image parity parity-fixtures container-runtime bench \
-        docs prove
+        docs prove demo
 
 # Backends the tests run on (reference, §3.1). CI runs one per job:
 # make test-fast TEST_BACKENDS=torch
@@ -264,6 +264,14 @@ DOCS_BUILD := docs/user/_build
 
 docs:
 	$(RUN) --group docs sphinx-build -W --keep-going -b html docs/user $(DOCS_BUILD)/html
+
+# The demonstration of the README (assets/demo/make_demo.py): a synthesis of the turbulence map,
+# its GIFs for a light and a dark page (synthesis-light.gif, synthesis-dark.gif) and the file that
+# tests/synthesis/test_demo.py compares with; prints the files written and their sizes. When that
+# check fails, the statistics or the synthesis changed: run make demo in the pull request that
+# changed them, and commit the three files.
+demo:
+	$(RUN) --group docs python assets/demo/make_demo.py
 
 # The proof of phase P7 (task T7.2; tools/prove_unchanged.py): the outputs of a fixed set of cases
 # on origin/main and on the working tree, bitwise equal, on CPU with one thread, both backends,
