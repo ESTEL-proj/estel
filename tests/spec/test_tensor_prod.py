@@ -149,7 +149,9 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     run is then the same for both runs of the configuration, and computed once
     (``_oracle_without_lowpass``).
 
-    Slow: case D, three blocks, about 0.8 s of CPU locally and over 1 s on CI.
+    Slow: case D, three blocks, which took about 0.8 s of CPU locally and over 1 s on CI while
+    the oracle computed its S3 and S4, which it does not compare; without them it takes under
+    0.4 s, and whether it returns to the fast tier is the maintainer's call.
     """
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
