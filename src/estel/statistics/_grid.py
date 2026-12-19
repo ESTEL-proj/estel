@@ -533,13 +533,27 @@ def _product_rows_tensor_prod(
     per chunk: never a table the size of the full grid."""
     n_blocks = len(per_block)
     k = len(per_block[0][0]) if per_block and per_block[0] else 0
-    combos = (
-        tuple(tuple(combo[a][i] for a in range(n_blocks)) for i in range(k))
-        for combo in itertools.product(*per_block)
+    sizes = tuple(len(scales) for scales in per_block)
+    # The chunks in the order of itertools.product(*per_block), the last block fastest: (n, k, B).
+    index = np.indices(sizes).reshape(n_blocks, -1)
+    tables = [np.array(scales, dtype=np.int64).reshape(len(scales), k) for scales in per_block]
+    combos = np.stack([table[i] for table, i in zip(tables, index, strict=True)], axis=2)
+    # The chunks of ``absent``, found by the position of their tuple of k scales in each block
+    # (an index set: each tuple once); -1 where the block has no such tuple.
+    positions = [{tuple(scale): i for i, scale in enumerate(scales)} for scales in per_block]
+    where = (
+        [positions[a].get(tuple(multi[a] for multi in key), -1) for a in range(n_blocks)]
+        for key in absent
     )
-    scales = [[j for multi in key for j in multi] for key in combos if key not in absent]
-    rows = [[c1, c2, *row] for c1, c2 in pairs for row in scales]
-    return np.array(rows, dtype=np.int32).reshape(len(rows), 2 + k * n_blocks)
+    dropped = [np.ravel_multi_index(found, sizes) for found in where if min(found) >= 0]
+    keep = ~np.isin(np.arange(combos.shape[0]), np.asarray(dropped, dtype=np.int64))
+    scales = combos.reshape(combos.shape[0], k * n_blocks)[keep]
+    rows = [
+        np.concatenate([np.tile(np.array([c1, c2], dtype=np.int64), (len(scales), 1)), scales], 1)
+        for c1, c2 in pairs
+    ]
+    found_rows = np.concatenate(rows) if rows else np.zeros((0, 2 + k * n_blocks), np.int64)
+    return found_rows.astype(np.int32).reshape(-1, 2 + k * n_blocks)
 
 
 def _from_rows_tensor_prod(
