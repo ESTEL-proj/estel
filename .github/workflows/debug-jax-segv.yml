@@ -8,6 +8,8 @@
 # - core dumps switched on, and gdb's stacks of every thread of each core in the log and as an
 #   artifact of the job (the stacks only, not the cores);
 # - the CPU of the runner and the versions of jax and jaxlib in the log.
+# Round 2 (approved by the maintainer on 19 December 2026): the same, with YNNPACK fusion switched
+# off (XLA_FLAGS=--xla_cpu_experimental_ynn_fusion_type=), and evidence that the flag takes effect.
 name: debug-jax-segv
 
 on:
@@ -58,6 +60,30 @@ jobs:
           free -h
           .venv/bin/python -c "import jax, jaxlib; print('jax', jax.__version__, 'jaxlib', jaxlib.__version__); jax.print_environment_info()"
 
+      # Round 2: the evidence that the flag switches YNNPACK fusion off on this runner. The test
+      # that crashed in round 1 runs once with XLA's default flags and once with the flag, without
+      # workers and without JAX's compilation cache (so that XLA compiles), each dumping its
+      # optimised HLO; the YNN fusions of each dump are counted. Before core dumps are switched
+      # on: a crash of the default run here is reported and does not stop the job.
+      - name: Evidence that the flag switches YNN fusion off
+        env:
+          TEST_ID: tests/parity/test_statistics_default_2d.py::test_default_reductions_equal_stl[seeded-float32]
+        run: |
+          for mode in default no-ynn; do
+            dump="$RUNNER_TEMP/hlo-$mode"
+            flags="--xla_dump_to=$dump --xla_dump_hlo_as_text"
+            if [ "$mode" = no-ynn ]; then flags="$flags --xla_cpu_experimental_ynn_fusion_type="; fi
+            echo "=== $mode: XLA_FLAGS=$flags"
+            ESTEL_TEST_BACKEND=jax ESTEL_TEST_DTYPE=float32 XLA_FLAGS="$flags" \
+              uv run --locked pytest -p no:xdist -p no:cacheprovider --tier full -q "$TEST_ID" \
+              || echo "=== $mode: pytest exited with status $?"
+            files=("$dump"/*after_optimizations.txt)
+            echo "=== $mode: ${#files[@]} optimised HLO modules; modules that mention ynn:"
+            grep -l -i ynn "${files[@]}" | wc -l
+            echo "=== $mode: words with ynn in the optimised HLO, counted:"
+            grep -o -h -i -E "[A-Za-z_]*ynn[A-Za-z_]*" "${files[@]}" | sort | uniq -c || echo "none"
+          done
+
       - name: Install gdb, switch core dumps on
         run: |
           sudo apt-get update -q
@@ -70,7 +96,10 @@ jobs:
       - name: Tests on JAX, full tier, float32, one part
         env:
           SHARD: ${{ matrix.part }}/4
+          # Round 2: YNNPACK fusion switched off (an empty list overwrites XLA's default).
+          XLA_FLAGS: --xla_cpu_experimental_ynn_fusion_type=
         run: |
+          echo "XLA_FLAGS=$XLA_FLAGS"
           ulimit -c unlimited
           ulimit -c
           make test TEST_BACKENDS=jax TEST_DTYPE=float32 TEST_SHARD="$SHARD" PYTEST_WORKERS="auto --max-worker-restart=0"
