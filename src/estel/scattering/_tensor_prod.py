@@ -351,6 +351,12 @@ def build_loop_tensor_prod(
         found.flags.writeable = False
         return found
 
+    @functools.cache
+    def count(a: int, level: int, sides: tuple[int, int]) -> float:
+        """The number of pixels of the crop of block a at ``level`` without ``sides`` (M-CROP):
+        summed once per block, level and widths, for every pair that reads it."""
+        return float(crop(a, level, sides).sum())
+
     def window(crops: list[NDArray[np.float64]], invalid: NDArray[np.bool_]) -> NDArray[np.float64]:
         """The window of a mean on the product grid: the outer product of the crops of its
         blocks, without its invalid samples (M-MASK-TENSORPROD, "Windows")."""
@@ -422,9 +428,6 @@ def build_loop_tensor_prod(
             for b, j in enumerate(prefix)
             for step in (*downs(b, level_of(b, j) - level_of(b, j2[b])), filter_step(b, j))
         )
-
-    def precedes(j: ScaleTensorProd, k: ScaleTensorProd) -> bool:
-        return all(x <= y for x, y in zip(j, k, strict=True))
 
     def denominator(key: Any, counts: list[float]) -> float:
         # Every mean is listed once, by its key; a mean with no pixel is in ``empty`` (M-MEAN,
@@ -570,36 +573,41 @@ def build_loop_tensor_prod(
             own = np.asarray(arm_windows, dtype=np.int64)
             s3_counts = scale_means.counts[own, band_window]
             s4_counts = scale_means.counts[own][:, own]
+        # Without missing values, the count of block a depends only on the scales of the arms
+        # along a, j ≤ j3_a: one table per block, for the band and for every pair of arms.
+        s3_table: list[list[float]] = []
+        s4_table: list[list[list[float]]] = []
+        if s3_counts is None:
+            arm_sides = [[arm_border(a, j) for j in range(j3[a] + 1)] for a in range(n_blocks)]
+            s3_table = [
+                [count(a, level[a], larger(x, band_border(a))) for x in sides]
+                for a, sides in enumerate(arm_sides)
+            ]
+            s4_table = [
+                [[count(a, level[a], larger(x, y)) for y in sides] for x in sides]
+                for a, sides in enumerate(arm_sides)
+            ]
 
         def s3_count(
             j2: ScaleTensorProd,
-            level: ScaleTensorProd = level,
             counts: Any = s3_counts,
             position: dict[ScaleTensorProd, int] = position,
-            arm_border: Any = arm_border,
-            band_border: Any = band_border,
+            table: list[list[float]] = s3_table,
         ) -> list[float]:
             if counts is not None:
                 return [float(counts[position[j2]])]
-            return [
-                float(crop(a, level[a], larger(arm_border(a, j2[a]), band_border(a))).sum())
-                for a in range(n_blocks)
-            ]
+            return [table[a][j2[a]] for a in range(n_blocks)]
 
         def s4_count(
             j1: ScaleTensorProd,
             j2: ScaleTensorProd,
-            level: ScaleTensorProd = level,
             counts: Any = s4_counts,
             position: dict[ScaleTensorProd, int] = position,
-            arm_border: Any = arm_border,
+            table: list[list[list[float]]] = s4_table,
         ) -> list[float]:
             if counts is not None:
                 return [float(counts[position[j1], position[j2]])]
-            return [
-                float(crop(a, level[a], larger(arm_border(a, j1[a]), arm_border(a, j2[a]))).sum())
-                for a in range(n_blocks)
-            ]
+            return [table[a][j1[a]][j2[a]] for a in range(n_blocks)]
 
         # The pairs whose arm is Φ U_J and that are 0 whatever the data (M-LOWPASS), from the
         # windows of X and of those pairs, both maps of the level: the windows of the loop.
@@ -651,9 +659,19 @@ def build_loop_tensor_prod(
                     s3_found.append(((*shapes[j2], *shapes[j3]), row, found))
 
         s4_found: list[tuple[tuple[int, ...], int, float]] = []
+        # The scales j2 with j1 ≤ j2 ≤ j3 of each j1, in the order of ``heads``.
+        later = {
+            j1: [
+                tuple(index)
+                for index in itertools.product(
+                    *(range(x, y + 1) for x, y in zip(j1, j3, strict=True))
+                )
+            ]
+            for j1 in heads
+        }
         for c1, c2 in ordered_34:
             for j1 in heads:
-                for j2 in (j for j in heads if precedes(j1, j)):
+                for j2 in later[j1]:
                     s4_key = ("S4", j1, j2, j3)
                     found = denominator(s4_key, s4_count(j1, j2))
                     if found > 1.0 and s4_key not in zero:
