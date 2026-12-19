@@ -551,7 +551,11 @@ def _product_rows_tensor_prod(
         for key in absent
         if len(key) == k and all(len(multi) == n_blocks for multi in key)
     )
-    dropped = [np.ravel_multi_index(np.ix_(*found), sizes).ravel() for found in where if all(found)]
+    dropped = [
+        np.ravel_multi_index(tuple(np.meshgrid(*found, indexing="ij")), sizes).ravel()
+        for found in where
+        if all(found)
+    ]
     keep = ~np.isin(np.arange(combos.shape[0]), np.concatenate([np.zeros(0, np.int64), *dropped]))
     scales = combos.reshape(combos.shape[0], k * n_blocks)[keep]
     rows = [
