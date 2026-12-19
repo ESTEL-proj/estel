@@ -205,7 +205,7 @@ def test_an_abstract_class_of_the_wavelets_cannot_be_built(abstract: type) -> No
 def test_the_single_domain_operator_is_a_wavelet_operator() -> None:
     """It gives the members its root declares: its levels and their shapes, those of its plan; the
     low-pass filter of HEALPix data keeps the pixels of its level (maths.md M-LOWPASS), and a plan
-    without the low-pass scale, that of a block of a tensor product with ``lowpass=None``,
+    without the low-pass scale, which only tests build (every plan of ESTEL has one, M-LP),
     raises."""
     data = _data(2, pbc=True, lead=(1, 1))
     operator = WaveletOperatorSingleDomain.from_parts(

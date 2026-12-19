@@ -44,7 +44,6 @@ from estel._spec import tensor_prod as spec
 from estel.scattering._plan import build_plan_single_domain
 from tests._crop_tensor_prod import crop_windows_tensor_prod
 from tests._tolerances import ROUNDING
-from tests.parity._compare import SCALE_AXES, wavelet_terms
 
 pytestmark = pytest.mark.maths("M-MASK-TENSORPROD")
 Bool = NDArray[np.bool_]
@@ -576,7 +575,7 @@ def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
     )
     invalid = spec.spec_read_mask_tensor_prod(promoted, list(B_BLOCKS), mask)
     assert invalid is not None
-    flags = spec.spec_lowpass_tensor_prod(list(B_BLOCKS), promoted.shape[2:], n_scales, "ST")
+    flags = spec.spec_lowpass_tensor_prod(list(B_BLOCKS), promoted.shape[2:], n_scales)
     out = spec.spec_statistics_centred_tensor_prod(
         np.where(invalid, 0.0, promoted),
         list(B_BLOCKS),
@@ -735,12 +734,11 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
 ) -> None:
     """Check C: a tensor product of one block with a mask is its Cartesian geometry with that mask
     (OP-82): the masks of the layers, by the functions of the Cartesian oracle (the entry: "For
-    B = 1 these are the layers of M-MASK"), and the statistics of ``cartesian.spec_apply``, with
-    ``lowpass=None``, at the wavelet scales: with ``lowpass=None`` the product has no low-pass
-    scale, which the Cartesian geometry has (M-LOWPASS). On the open 1D block two
-    means have one pixel, left out by both (M-COV, "The window")."""
+    B = 1 these are the layers of M-MASK"), at the wavelet scales (``flags=[False]``), and the
+    statistics of ``cartesian.spec_apply``, the low-pass scale of M-LOWPASS included (M-LP). On
+    the open 1D block two means have one pixel, left out by both (M-COV, "The window")."""
     mask = _one_block_mask(shape)
-    out = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], lowpass=None)
+    out = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], flags=[False])
     expected = _masks_cartesian(mask, ndim, pbc, J)
     assert set(out["field"]) == {(d,) for d in range(J)}
     for d in range(J):
@@ -751,13 +749,10 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
         np.testing.assert_array_equal(out["layer2"][(j2,), (j3,)], m)
 
     field = np.random.default_rng(14).standard_normal((2, *shape))
-    tensor = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [J], [L], mask=mask, lowpass=None)
+    tensor = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [J], [L], mask=mask)
     flat = cartesian.spec_apply(field, ndim, pbc, mask, J, L)
     for family in FAMILIES:
-        expected_grid = flat[family]
-        if family in SCALE_AXES:
-            expected_grid = wavelet_terms(expected_grid, tensor[family], family)
-        _close(tensor[family], expected_grid)
+        _close(tensor[family], flat[family])
 
 
 SEPARABLE_SHAPE = (16, 16, 8)
@@ -1034,7 +1029,7 @@ def test_the_data_path_carries_the_masks_of_the_masks_function(
     it changes S3 and S4 at ((0, 0), (0, 1)), and not on ``[1D, 2D]`` or three blocks."""
     mask = _chain_mask(shape, blocks, chain)
     x = np.random.default_rng(21).standard_normal((1, 1, *shape))
-    lowpass = spec.spec_lowpass_tensor_prod(blocks, shape, J, "ST")
+    lowpass = spec.spec_lowpass_tensor_prod(blocks, shape, J)
     sets = spec.spec_index_sets_tensor_prod(J, lowpass)
     L = [spec.ORIENTATIONS[n] for n in blocks]  # noqa: N806
     masks = spec.spec_masks_tensor_prod(mask, blocks, list(pbc), J)
@@ -1246,7 +1241,7 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
         plan = build_plan_single_domain(geometry(np.zeros(shape), mask=mask, pbc=pbc), J, L)
     maps = plan.wavelets.masks
     assert maps is not None
-    oracle = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], lowpass=None)
+    oracle = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], flags=[False])
     blocks, periodic = [ndim], [pbc]
 
     def step(m: Bool) -> tuple[Bool, NDArray[np.float64]]:
@@ -1291,8 +1286,8 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
     empty = {key for key, w in expected_weights.items() if not w.any()}
     # Since LF33, the means over one pixel are left out too, and listed apart (M-COV).
     one_pixel = {key for key, w in expected_weights.items() if w.sum() == 1}
-    # The low-pass scale J, the last of a key, is not in the windows of a product with
-    # lowpass=None, which the oracle is given here (M-LOWPASS).
+    # The low-pass scale J, the last of a key, is not in the windows of the oracle's masks at the
+    # wavelet scales alone (flags=[False]), which it is given here (M-LOWPASS).
     engine_weights = {key: w for key, w in engine_weights.items() if key[-1] < J}
     assert {key for key in plan.one_pixel if key[-1] < J} == one_pixel
     assert set(engine_weights) == set(expected_weights) - empty - one_pixel

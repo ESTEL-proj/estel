@@ -29,9 +29,9 @@ through a field of one geometry, and applies them along the axes of each block, 
 
 The wavelet W_j of M-W1-TENSORPROD is the product of the block convolutions, applied block after
 block in block order, block 0 first, as STL does; the scattering loop of task T3.2 composes
-them (``estel.scattering._loop_tensor_prod``). With ``lowpass="ST"`` every block has its low-pass
-filter, whatever its sizes (M-LOWPASS, "Tensor products": OP-34 removed), and its plan goes down
-no further than its wavelets need.
+them (``estel.scattering._loop_tensor_prod``). Every block has its low-pass filter, whatever its
+sizes (M-LOWPASS, "Tensor products": OP-34 removed; M-LP), and its plan goes down no further than
+its wavelets need.
 
 **Missing values** (LF8; maths.md M-MASK-TENSORPROD): the plan holds the mask m⁽⁰⁾ of the data
 on the product grid (:attr:`WaveletPlanTensorProd.mask`), which may vary along any block; the
@@ -198,7 +198,7 @@ class WaveletPlanTensorProd(WaveletPlan):
                     "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                     f"steps_static: a step {(kind, a)!r} on a block "
                     f"{'with' if block.has_lowpass else 'without'} a low-pass filter: pass "
-                    '("down", a), or ("phi", a) with lowpass="ST" (maths.md M-LOWPASS).'
+                    '("down", a), or ("phi", a) on a block with one (maths.md M-LOWPASS).'
                 )
             axes = tuple(axis - 1 for axis in self.axes[a])  # (n, *spatial), not (Nb, Nc, …)
             if masks is None:
@@ -252,17 +252,14 @@ def build_wavelet_plan_tensor_prod(
     wavelet: str = "bump_steerable",
     *,
     kernel_size: int | None = None,
-    lowpass: str | None = None,
 ) -> WaveletPlanTensorProd:
     """The :class:`WaveletPlanTensorProd` of ``data``, with the J and L of each block; the values
     of ``data`` are not read. The defaults are those of M-DEF-TENSORPROD; the arguments are
     validated here, with the sizes of each block divisible by 2^(J_a - 1) (OP-8, OP-83) and long
-    enough along a periodic block (M-DATA-2D, "Size"): more than 2^J_a pixels with
-    ``lowpass="ST"``, at least 2^J_a with ``None``.
+    enough along a periodic block (M-DATA-2D, "Size"): more than 2^J_a pixels.
 
-    With ``lowpass="ST"``, every block has its low-pass filter Φ⁽ᵃ⁾, at the level of its last
-    wavelet scale, J_a - 1, without the stride (maths.md M-LOWPASS, "Tensor products": OP-34
-    removed). With ``None`` (the default here), no block has one."""
+    Every block has its low-pass filter Φ⁽ᵃ⁾, at the level of its last wavelet scale, J_a - 1,
+    without the stride (maths.md M-LOWPASS, "Tensor products": OP-34 removed; M-LP)."""
     if not isinstance(data, DataTensorProd):
         raise TypeError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
@@ -293,13 +290,12 @@ def build_wavelet_plan_tensor_prod(
             tensor_prod=True,
             pbc=spec.pbc,
             kernel_size=size,
-            lowpass=lowpass,
             pbc_label=f"pbc[{a}]",
         )
         n_orientations = _check_block_orientations(l_value, spec.geometry, what, a)
-        # Every block has its low-pass filter with lowpass="ST", whatever its sizes: Φ⁽ᵃ⁾ at the
-        # level of its last wavelet scale, without the stride (maths.md M-LOWPASS, "Tensor
-        # products": OP-34 removed).
+        # Every block has its low-pass filter, whatever its sizes: Φ⁽ᵃ⁾ at the level of its last
+        # wavelet scale, without the stride (maths.md M-LOWPASS, "Tensor products": OP-34
+        # removed; M-LP).
         plans.append(
             _wavelet_plan_cartesian(
                 spec.geometry,
@@ -310,7 +306,7 @@ def build_wavelet_plan_tensor_prod(
                 n_orientations,
                 wavelet,
                 size,
-                lowpass=lowpass == "ST",
+                lowpass=True,
             )
         )
     axes = tuple(spec.axes for spec in specs)
@@ -399,9 +395,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
         a 1D block.
     wavelet:
         ``"bump_steerable"``, the only wavelets of 1.0.0.
-    lowpass:
-        ``"ST"``: the low-pass filter of every block, whatever its sizes (M-LOWPASS);
-        ``None``, the default here: none.
+
+    Every block has its low-pass filter, whatever its sizes (M-LOWPASS, M-LP).
     """
 
     __slots__ = ("_data", "_filters", "_plan")
@@ -418,11 +413,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
         wavelet: str = "bump_steerable",
         *,
         kernel_size: int | None = None,
-        lowpass: str | None = None,
     ) -> None:
-        plan = build_wavelet_plan_tensor_prod(
-            data, J, L, wavelet, kernel_size=kernel_size, lowpass=lowpass
-        )
+        plan = build_wavelet_plan_tensor_prod(data, J, L, wavelet, kernel_size=kernel_size)
         filters = build_wavelet_filters_tensor_prod(
             plan, data.backend, default_dtype(), default_device()
         )
@@ -561,8 +553,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
         if not block_plan.has_lowpass:
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-                f"lowpass(block={a}): block {a} has no low-pass filter, since lowpass=None "
-                "(maths.md M-LOWPASS)."
+                f"lowpass(block={a}): block {a} has no low-pass filter, which every block of a "
+                "tensor product has (maths.md M-LOWPASS, M-LP)."
             )
         if level[a] != block_plan.lowpass_level:
             raise ValueError(

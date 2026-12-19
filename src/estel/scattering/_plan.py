@@ -996,11 +996,6 @@ def _spectrum_single_domain(
 
 # ---------------------------------------------------------------------- tensor products
 
-LOWPASS_TENSOR_PROD = ("ST", None)
-"""The values of ``lowpass`` of a tensor product in ESTEL 1.0.0 (maths.md M-LP): ``"ST"``, the
-low-pass filter of each block where it exists, or ``None``. ESTEL 1.0.0 has no tensor-product
-spectrum, so STL's ``"PS"`` and ``("ST", "PS")`` are not taken."""
-
 
 @dataclass(frozen=True, eq=False)
 class STPlanTensorProd(STPlan):
@@ -1041,8 +1036,6 @@ class STPlanTensorProd(STPlan):
     """K, the size of the wavelet kernels, the same in every block (M-W1-TENSORPROD)."""
     spatial_shape: tuple[int, ...]
     """The spatial shape of the data at full resolution, the axes of every block in order."""
-    lowpass: str | None
-    """``"ST"`` or ``None`` (:data:`LOWPASS_TENSOR_PROD`)."""
     n_channels: int
     """Nc, fixed when the plan is built."""
     cross_matrix: NDArray[np.bool_]
@@ -1073,9 +1066,11 @@ class STPlanTensorProd(STPlan):
 
     @property
     def lowpass_blocks(self) -> tuple[bool, ...]:
-        """Whether each block has a low-pass filter: every block with ``lowpass="ST"``, none with
-        ``None``, whatever its sizes (maths.md M-LOWPASS, "Tensor products"; OP-34 removed)."""
-        return (self.lowpass == "ST",) * self.n_blocks
+        """Whether each block has a low-pass filter: every block, whatever its sizes (maths.md
+        M-LOWPASS, "Tensor products"; OP-34 removed), read from the plans of the blocks. The
+        flags are kept for the normalisation and the saved files, which record them per block
+        (``blocks_tensor_prod``)."""
+        return tuple(block.has_lowpass for block in self.wavelets.blocks)
 
     @property
     def n_scales(self) -> tuple[int, ...]:
@@ -1193,7 +1188,9 @@ class STPlanTensorProd(STPlan):
             "blocks": [g._geometry for g in self.block_geometries],
             "J": list(self.J),
             "L": list(self.L),
-            "lowpass": self.lowpass,
+            # The format of the files is kept: "ST", the only low-pass filter of the blocks since
+            # 19 December 2026 (maths.md M-LP); a file with another value is refused on loading.
+            "lowpass": "ST",
             "kernel_size": self.kernel_size,
             "spatial_shape": list(self.spatial_shape),
             "pbc": list(self.pbc),
@@ -1209,7 +1206,6 @@ def build_statistics_plan_tensor_prod(
     J: Any = None,  # noqa: N803 (maths.md notation)
     L: Any = None,  # noqa: N803
     *,
-    lowpass: str | None = "ST",
     kernel_size: int | None = None,
     cross_matrix: Any = None,
     standardize: bool = False,
@@ -1217,16 +1213,15 @@ def build_statistics_plan_tensor_prod(
 ) -> STPlanTensorProd:
     """The :class:`STPlanTensorProd` of a ``DataTensorProd``, with one J and one L per block
     (M-DATA-TENSORPROD, M-DEF-TENSORPROD: a list, an entry ``None`` giving the default of the
-    block). The values of ``data`` are not read. ``lowpass`` is ``"ST"`` (STL's default) or ``None``
-    (M-LP); ``cross_matrix`` and ``standardize`` are those of
-    :func:`build_plan_single_domain`. The static description of the loop, its index tables, crop
-    widths and mean denominators, is built here too (:attr:`STPlanTensorProd.loop`).
+    block). The values of ``data`` are not read. ``cross_matrix`` and ``standardize`` are those
+    of :func:`build_plan_single_domain`. The static description of the loop, its index tables,
+    crop widths and mean denominators, is built here too (:attr:`STPlanTensorProd.loop`).
 
-    With ``lowpass="ST"`` every block has its low-pass filter, whatever its sizes (maths.md
-    M-LOWPASS, "Tensor products": OP-34 removed). Warns once when some means have no valid
-    pixel, after the missing values and the crop of maths.md M-CROP, never reduced to fit a
-    block, listing them: their coefficients are NaN, not computed and not stored, as on
-    single-domain data (M-MEAN, OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"); once when
+    Every block has its low-pass filter, whatever its sizes (maths.md M-LOWPASS, "Tensor
+    products": OP-34 removed; M-LP). Warns once when some means have no valid pixel, after the
+    missing values and the crop of maths.md M-CROP, never reduced to fit a block, listing them:
+    their coefficients are NaN, not computed and not stored, as on single-domain data (M-MEAN,
+    OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"); once when
     some have a single pixel, left out likewise (M-COV, "The window"); and once when some S3 or
     S4 are 0 whatever the data, left out likewise (M-LOWPASS, "Terms that are 0 whatever the
     data"). Raises a ``ValueError`` when no mean of a whole
@@ -1238,17 +1233,9 @@ def build_statistics_plan_tensor_prod(
             f"the statistics of a tensor product take a DataTensorProd, got "
             f"{type(data).__name__}; for 1D, 2D and HEALPix data, use build_plan_single_domain."
         )
-    if isinstance(lowpass, bool) or lowpass not in LOWPASS_TENSOR_PROD:
-        raise ValueError(
-            f'lowpass={lowpass!r}: pass "ST" (the low-pass filter of each block, the default) '
-            'or None (maths.md M-LP); ESTEL 1.0.0 has no tensor-product spectrum, so "PS" is '
-            "not available."
-        )
     _check_standardize(standardize)
-    # The low-pass filter of every block, or of none (M-LOWPASS), comes with their plans.
-    wavelets = build_wavelet_plan_tensor_prod(
-        cast(Any, data), J, L, kernel_size=kernel_size, lowpass=lowpass
-    )
+    # The low-pass filter of every block (M-LOWPASS) comes with their plans.
+    wavelets = build_wavelet_plan_tensor_prod(cast(Any, data), J, L, kernel_size=kernel_size)
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     pairs = channel_pairs(matrix)
     # The crops come from the data's hook, through the wavelet operator bound to them; since
@@ -1258,15 +1245,14 @@ def build_statistics_plan_tensor_prod(
         tuple({(c, c) for c in pairs.auto} | set(pairs.cross)),
         pairs.ordered,
         data.n_channels,
-        _zero_terms_tensor_prod(wavelets, stacklevel + 1) if lowpass == "ST" else None,
+        _zero_terms_tensor_prod(wavelets, stacklevel + 1),
     )
     # The means with no pixel left, or a single one, and the terms 0 whatever the data: the check
     # of single-domain data (M-MEAN, OP-3; M-COV, "The window"; M-LOWPASS).
     _check_empty_means(loop.means, loop.empty, stacklevel + 1, loop.one_pixel, loop.zero)
-    if lowpass == "ST":
-        _check_lowpass_arm_tensor_prod(loop, wavelets.J)
+    _check_lowpass_arm_tensor_prod(loop, wavelets.J)
     # S1 to S4 at every scale of J', the low-pass scale of each block included (M-LOWPASS).
-    scales = tuple(range(block.J + int(lowpass == "ST")) for block in wavelets.blocks)
+    scales = tuple(range(block.J + 1) for block in wavelets.blocks)
     return STPlanTensorProd(
         geometry=type(data),
         wavelets=wavelets,
@@ -1276,7 +1262,6 @@ def build_statistics_plan_tensor_prod(
         L=wavelets.L,
         kernel_size=wavelets.blocks[0].kernel_size,
         spatial_shape=wavelets.spatial_shape,
-        lowpass=lowpass,
         n_channels=data.n_channels,
         cross_matrix=matrix,
         pairs=pairs,
@@ -1290,7 +1275,6 @@ def build_statistics_plan_tensor_prod(
         ),
         _key=(
             wavelets,
-            lowpass,
             data.n_channels,
             matrix.tobytes(),
             bool(standardize),

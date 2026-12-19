@@ -391,24 +391,23 @@ _SHORT = r"with pbc(\[\d\])?=True needs every axis of .* to hold at least {} sam
 
 @pytest.mark.maths("M-DATA-2D", "M-DOWN", "M-LP")
 @pytest.mark.parametrize(
-    ("geometry", "sizes", "J", "lowpass", "pbc", "refused"),
+    ("geometry", "sizes", "J", "pbc", "refused"),
     [
-        ("1D", (6,), 2, None, True, None),
-        ("1D", (4,), 2, None, True, _SHORT.format(6) + r".*Use J ≤ 1, or larger data"),
-        ("1D", (4,), 3, None, True, _SHORT.format(12) + r".*Use J ≤ 1, or larger data"),
-        ("1D", (4,), 3, None, False, r"no S1 and S2 coefficient can be computed.*OP-3"),
-        ("1D", (8,), 4, None, True, _SHORT.format(24) + r".*Use J ≤ 2, or larger data"),
-        ("1D", (8,), 4, None, False, None),
-        ("2D", (12, 12), 3, None, True, None),
-        ("2D", (8, 8), 3, None, True, _SHORT.format(12) + r".*Use J ≤ 2, or larger data"),
-        ("2D", (12, 8), 3, None, True, _SHORT.format(12) + r".*Use J ≤ 2, or larger data"),
-        ("1D+2D", (4, 32, 32), [2, 3], None, True, None),
-        ("1D+2D", (4, 32, 32), [2, 3], "ST", True, r"J\[0\]=2 .*J\[0\] ≤ 1, lowpass=None,"),
-        ("1D+2D", (4, 32, 32), [3, 3], None, True, r"J\[0\]=3 .*Use J\[0\] ≤ 2, or larger"),
-        ("1D+2D", (8, 8, 8), [3, 2], "ST", True, _SHORT.format(12) + r" with its low-pass"),
-        ("1D+2D", (12, 8, 8), [3, 2], "ST", True, None),
-        ("1D+2D", (16, 8, 8), [2, 3], "ST", True, r"J\[1\]=3 with pbc\[1\]=True .* block 1"),
-        ("1D+2D", (2, 8, 8), [2, 1], "ST", True, r"Use lowpass=None with J\[0\] ≤ 1, or larger"),
+        ("1D", (6,), 2, True, None),
+        ("1D", (4,), 2, True, _SHORT.format(6) + r".*Use J ≤ 1, or larger data"),
+        ("1D", (4,), 3, True, _SHORT.format(12) + r".*Use J ≤ 1, or larger data"),
+        ("1D", (4,), 3, False, r"no S1 and S2 coefficient can be computed.*OP-3"),
+        ("1D", (8,), 4, True, _SHORT.format(24) + r".*Use J ≤ 2, or larger data"),
+        ("1D", (8,), 4, False, None),
+        ("2D", (12, 12), 3, True, None),
+        ("2D", (8, 8), 3, True, _SHORT.format(12) + r".*Use J ≤ 2, or larger data"),
+        ("2D", (12, 8), 3, True, _SHORT.format(12) + r".*Use J ≤ 2, or larger data"),
+        ("1D+2D", (4, 32, 32), [2, 3], True, r"J\[0\]=2 .*Use J\[0\] ≤ 1, or larger data"),
+        ("1D+2D", (4, 32, 32), [3, 3], True, r"J\[0\]=3 .*Use J\[0\] ≤ 1, or larger data"),
+        ("1D+2D", (8, 8, 8), [3, 2], True, _SHORT.format(12) + r", but its shape is \(8,\)"),
+        ("1D+2D", (12, 8, 8), [3, 2], True, None),
+        ("1D+2D", (16, 8, 8), [2, 3], True, r"J\[1\]=3 with pbc\[1\]=True .* block 1"),
+        ("1D+2D", (2, 8, 8), [2, 1], True, r"J\[0\]=2 .*Use larger data"),
     ],
     ids=lambda value: str(value).replace(" ", ""),
 )
@@ -416,15 +415,13 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
     geometry: str,
     sizes: tuple[int, ...],
     J: Any,  # noqa: N803
-    lowpass: str | None,
     pbc: bool,
     refused: str | None,
 ) -> None:
-    """A periodic axis of 1D and 2D data needs more than 2^J samples, so 3 · 2^(J-1), for the
-    low-pass filter (LF6); one of a block of a tensor product 2^J, 2^(J+1) with a low-pass filter
-    (maths.md M-DATA-2D, "Size"; issue #373): a shorter one is refused when the operator is
-    built, with the largest J that fits and, when dropping the low-pass filter lets a larger J fit,
-    ``lowpass=None``; the configurations that fit, and an open axis shorter than 2^J (8 samples
+    """A periodic axis of 1D and 2D data, and of every block of a tensor product, needs more
+    than 2^J samples, so 3 · 2^(J-1), for the low-pass filter (LF6; maths.md M-DATA-2D, "Size";
+    M-LP; issue #373): a shorter one is refused when the operator is built, with the largest J
+    that fits; the configurations that fit, and an open axis shorter than 2^J (8 samples
     at J = 4, its coarsest means empty, OP-3), are built and applied. An open axis of 4 samples
     at J = 3 is refused for another reason: the crop of M-CROP, 2 samples at each end for S1 and
     S2, is never reduced, so that no S1 is left (M-MEAN, OP-3)."""
@@ -438,7 +435,7 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
                 warnings.filterwarnings(
                     "ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning
                 )
-                return data, STOperatorTensorProd(data, J, lowpass=lowpass, standardize=False)
+                return data, STOperatorTensorProd(data, J, standardize=False)
         single = (Data1D if geometry == "1D" else Data2D)(field, pbc=pbc)
         return single, _operator(single, J)
 

@@ -116,10 +116,7 @@
     },
     "estel.STOperatorTensorProd": {
       "kind": "class",
-      "signature": "(self, data: Data, J: Sequence[int | None] | None=None, L: Sequence[int | None] | None=None, *, lowpass: str | None='ST', standardize: bool=True, cross_matrix: Any=None, compute_PS: bool | None=None, engine: str='python') -> None"
-    },
-    "estel.STOperatorTensorProd.lowpass": {
-      "kind": "property"
+      "signature": "(self, data: Data, J: Sequence[int | None] | None=None, L: Sequence[int | None] | None=None, *, standardize: bool=True, cross_matrix: Any=None, compute_PS: bool | None=None, engine: str='python') -> None"
     },
     "estel.STPlan": {
       "kind": "class",

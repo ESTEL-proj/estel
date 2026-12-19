@@ -40,7 +40,6 @@ from tests.parity._compare import (
     full_grid,
     load_fixture,
     read_manifest,
-    wavelet_terms,
     wavelet_terms_tensor_prod,
     without_changed_s2,
     without_removed_means,
@@ -82,7 +81,7 @@ def _scattering_runs() -> list[Any]:
     out = []
     for name, config in _parameters("scattering_tensor_prod")["configs"].items():
         for lowpass in config["lowpass"]:
-            # The runs of one configuration in one worker: they share _oracle_without_lowpass.
+            # The runs of one configuration in one worker: they share _oracle_first_layer.
             marks: tuple[Any, ...] = (pytest.mark.xdist_group(f"spec_tensor_prod_{name}"),)
             marks += (pytest.mark.slow,) if name in SLOW else ()
             out.append(pytest.param(name, lowpass, id=f"{name}-{MODES[lowpass]}", marks=marks))
@@ -92,7 +91,7 @@ def _scattering_runs() -> list[Any]:
 INDEX_SETS = spec.spec_index_sets_lowpass_tensor_prod
 
 
-def _oracle(name: str, lowpass: str | None, second_layer: bool) -> dict[str, Any]:
+def _oracle(name: str, second_layer: bool) -> dict[str, Any]:
     """The oracle on the field of the configuration ``name`` of ``scattering_tensor_prod``,
     without normalisation, with its parameters, computing only what the test compares: the
     first-layer maps, S1 and S2 at STL's scales, the wavelet scales of every block (those
@@ -127,7 +126,6 @@ def _oracle(name: str, lowpass: str | None, second_layer: bool) -> dict[str, Any
             [AXES[block] for block in case["blocks"]],
             case["pbc"],
             case["J"],
-            lowpass=lowpass,
             norm="none",
             standardize=config.get("standardize", False),
             cross_matrix=config.get("cross_matrix"),
@@ -135,15 +133,15 @@ def _oracle(name: str, lowpass: str | None, second_layer: bool) -> dict[str, Any
 
 
 @cache
-def _oracle_without_lowpass(name: str) -> dict[str, Any]:
-    """``_oracle(name, None, False)``, without S3 and S4, computed once for both runs of a
+def _oracle_first_layer(name: str) -> dict[str, Any]:
+    """``_oracle(name, False)``, without S3 and S4, computed once for both runs of a
     configuration where they compare none. The tests read it and never change it."""
-    return _oracle(name, None, False)
+    return _oracle(name, False)
 
 
 @pytest.mark.parametrize(("name", "lowpass"), _scattering_runs())
 def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
-    """``mean``, ``var``, S1 to S4 as stored (S1 and S2 only with ``lowpass=None``), and the
+    """``mean``, ``var``, S1 to S4 as stored (S1 and S2 only for STL's ``lowpass=None``), and the
     moments of the standardisation, of each configuration of ``scattering_tensor_prod``, without
     normalisation; but what ESTEL changed on purpose (``tests/parity/_compare.REMOVED``): on open
     blocks, S3 and S4, and the S1 and S2 means that the crop of M-CROP leaves empty (LF57), which
@@ -153,10 +151,10 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     took 0.71 s of CPU with them all, 0.42 s with these; G-st 0.70 s, 0.04 s without them), and
     the first layer, S1 and S2 at the wavelet scales, those of the low-pass scales being removed
     (A-st 0.35 s alone; what is left, the arms and S3 and S4 at STL's scales, is compared).
-    Where they are not compared, it runs with ``lowpass=None``: the same function without the
-    low-pass scales, whose S1 and S2 at the wavelet scales are those of ``"ST"`` (M-LOWPASS); its
-    run is then the same for both runs of the configuration, and computed once
-    (``_oracle_without_lowpass``).
+    ``lowpass`` is the setting of STL's run in the fixture: the oracle has no such argument (M-LP),
+    and its wavelet scales are those of STL's ``lowpass=None`` and ``"ST"`` alike, bit for bit in
+    STL (M-LP, "Checked"). Where S3 and S4 are not compared, its run is the same for both STL
+    runs of the configuration, and computed once (``_oracle_first_layer``).
 
     Slow: case D, three blocks, which took about 0.8 s of CPU locally and over 1 s on CI while
     the oracle computed its S3 and S4, which it does not compare; without them it takes under
@@ -169,7 +167,7 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     second_layer = lowpass == "ST" and any(
         compares("scattering_tensor_prod", name, f) for f in ("S3", "S4")
     )
-    out = _oracle(name, lowpass, True) if second_layer else _oracle_without_lowpass(name)
+    out = _oracle(name, True) if second_layer else _oracle_first_layer(name)
     scale = float(np.sqrt(np.max(arrays[f"{prefix}_var"])))
     assert_parity(out["mean"], arrays[f"{prefix}_mean"], scale=scale)
     if compares("scattering_tensor_prod", name, "var"):
@@ -206,7 +204,6 @@ def _normalised_options() -> dict[str, Any]:
         "blocks": [AXES[block] for block in parameters["blocks"]],
         "pbc": parameters["pbc"],
         "J": parameters["J"],
-        "lowpass": parameters["lowpass"],
         "standardize": False,  # as STL computed the fixture (OP-120)
     }
 
@@ -287,18 +284,15 @@ def test_flattening_follows_the_fixture() -> None:
 def test_one_block_equals_the_cartesian_oracle(
     ndim: int, shape: tuple[int, ...], pbc: bool
 ) -> None:
-    """With ``lowpass=None``, a tensor product of one block is its Cartesian geometry (OP-82):
-    same families, same full grids at the wavelet scales (with ``lowpass=None`` the product has
-    no low-pass scale, which the Cartesian geometry has: M-LOWPASS), the 1D block with its tensor
-    default L = 2."""
+    """A tensor product of one block is its Cartesian geometry (OP-82): same families, same full
+    grids, the low-pass scale of M-LOWPASS included (M-LP), the 1D block with its tensor default
+    L = 2."""
     field = np.random.default_rng(12).standard_normal((2, *shape))
-    out = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [2], lowpass=None, norm="self")
+    out = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [2], norm="self")
     assert out["L"] == [4 if ndim == 2 else 2]
     expected = cartesian.spec_apply(field, ndim, pbc, None, 2, out["L"][0], norm="self")
-    for family in ("mean", "var"):
+    for family in ("mean", "var", *GRIDS):
         assert_parity(out[family], expected[family])
-    for family in GRIDS:
-        assert_parity(out[family], wavelet_terms(expected[family], out[family], family))
 
 
 def _with_nan() -> NDArray[np.float64]:
@@ -330,12 +324,14 @@ def test_invalid_data_raise(array: NDArray[Any], J: Any, L: Any, match: str) -> 
 
 @pytest.mark.maths("M-DEF-TENSORPROD")
 def test_the_oracle_applies_its_own_defaults() -> None:
-    """``spec_apply_tensor_prod`` called without ``lowpass``, ``norm``, ``ref_batch_mean`` or
-    ``standardize`` takes the defaults of M-DEF-TENSORPROD, as ``spec_defaults_tensor_prod``
-    lists them."""
+    """``spec_apply_tensor_prod`` called without ``norm``, ``ref_batch_mean`` or ``standardize``
+    takes the defaults of M-DEF-TENSORPROD, as ``spec_defaults_tensor_prod`` lists them; it has
+    no ``lowpass`` (M-LP)."""
     defaults = spec.spec_defaults_tensor_prod([2, 1], (8, 8, 8))
     parameters = inspect.signature(spec.spec_apply_tensor_prod).parameters
-    for name in ("lowpass", "norm", "ref_batch_mean", "standardize"):
+    assert "lowpass" not in parameters
+    assert "lowpass" not in defaults
+    for name in ("norm", "ref_batch_mean", "standardize"):
         assert parameters[name].default == defaults[name], name
 
 

@@ -1084,7 +1084,6 @@ def _plan_tensor_prod(
             example,
             list(spec["J"]),
             list(spec["L"]),
-            lowpass=spec["lowpass"],
             kernel_size=spec["kernel_size"],
             cross_matrix=cross_matrix,
             standardize=spec["standardize"],
@@ -1124,14 +1123,24 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
 
     A tensor product saved before LF6's pull request for them is refused likewise: it records
     the low-pass flag of each block (``lowpass_blocks``), which no file has written since, every
-    block having its low-pass filter with ``lowpass="ST"`` and S3 and S4 their low-pass scales
-    (maths.md M-LOWPASS, "Tensor products")."""
+    block having its low-pass filter and S3 and S4 their low-pass scales (maths.md M-LOWPASS,
+    "Tensor products"). So is one saved with ``lowpass=None``, which records ``"lowpass": null``:
+    since 19 December 2026 every block always has its low-pass filter, and the files record
+    ``"ST"`` (maths.md M-LP)."""
     if isinstance(spec, dict) and "blocks" in spec and "lowpass_blocks" in spec:
         raise ValueError(
             f"the file {os.fspath(path)} holds the statistics of a tensor product written by a "
             "version of ESTEL before LF6 for tensor products, whose low-pass filters and S3 and "
             'S4 differ from those of this version (maths.md §1.15, "Tensor products"). Compute '
             "the statistics again and save them with STStatistics.save."
+        )
+    if isinstance(spec, dict) and "blocks" in spec and spec.get("lowpass") != "ST":
+        raise ValueError(
+            f"the file {os.fspath(path)} holds the statistics of a tensor product computed with "
+            f"lowpass={spec.get('lowpass')!r}, without the low-pass filters of its blocks, which "
+            "this version always computes (maths.md M-LP, M-LOWPASS): they have fewer "
+            "coefficients than those of this version. Compute the statistics again and save "
+            "them with STStatistics.save."
         )
     if not isinstance(spec, dict) or "blocks" in spec:
         return

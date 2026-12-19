@@ -237,7 +237,7 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
         J,
         L,
         pbc,
-        tensor_prod.spec_lowpass_flags_tensor_prod(blocks, "ST"),
+        tensor_prod.spec_lowpass_flags_tensor_prod(blocks),
         no_mask,
         no_mask,
     )

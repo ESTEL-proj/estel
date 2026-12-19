@@ -233,8 +233,8 @@ def without_removed_means(grid: NDArray[Any], case: str, config: str) -> NDArray
     :data:`REMOVED` (the keys ``("S1", j)``, j a scale, or a multi-index on a tensor product), so
     that a full-grid comparison checks the other means and that ESTEL's are NaN there. Applied to
     ESTEL's grid too, it leaves out of the comparison the means that changed without becoming
-    empty (LF33). A key of a scale outside the grid (the low-pass scale with ``lowpass=None``) is
-    skipped."""
+    empty (LF33). A key of a scale outside the grid (the low-pass scale in a grid of STL's
+    ``lowpass=None``) is skipped."""
     return _without(grid, case, config, "S1")
 
 
