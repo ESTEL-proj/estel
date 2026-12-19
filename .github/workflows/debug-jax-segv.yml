@@ -1,0 +1,113 @@
+# TEMPORARY, never merged: an investigation of the segmentation faults of the float32 JAX
+# full-tier jobs of PR #408 (decided by the maintainer on 19 December 2026). It runs only on a push
+# to the throwaway branch debug-jax-segv, and is deleted with it.
+#
+# The four float32 parts of #408 (the commit pushed), four copies each, and the four float32 parts
+# of main as a control, as the job full-jax of full-tier.yml runs them, with:
+# - --max-worker-restart=0, so that a crashed worker ends the run instead of hanging xdist;
+# - core dumps switched on, and gdb's stacks of every thread of each core in the log and as an
+#   artifact of the job (the stacks only, not the cores);
+# - the CPU of the runner and the versions of jax and jaxlib in the log.
+name: debug-jax-segv
+
+on:
+  push:
+    branches: [debug-jax-segv]
+
+permissions:
+  contents: read
+
+jobs:
+  segv:
+    name: debug segv (${{ matrix.run }}, float32 part ${{ matrix.part }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+        run: [pr408-a, pr408-b, pr408-c, pr408-d, main]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The control jobs check out main; the others the commit pushed (#408 plus this file).
+          ref: ${{ matrix.run == 'main' && 'main' || '' }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: false  # the environment itself is cached below
+
+      - name: Restore the environment
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .venv
+            ${{ runner.temp }}/uv-python-dir
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+
+      - name: Install the locked environment
+        run: uv sync --locked
+
+      - name: The runner, jax and jaxlib
+        run: |
+          git log --oneline -1
+          lscpu
+          nproc
+          free -h
+          .venv/bin/python -c "import jax, jaxlib; print('jax', jax.__version__, 'jaxlib', jaxlib.__version__); jax.print_environment_info()"
+
+      - name: Install gdb, switch core dumps on
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gdb
+          mkdir -p "$RUNNER_TEMP/cores"
+          chmod 1777 "$RUNNER_TEMP/cores"
+          sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/cores/core.%e.%p"
+          cat /proc/sys/kernel/core_pattern
+
+      - name: Tests on JAX, full tier, float32, one part
+        env:
+          SHARD: ${{ matrix.part }}/4
+        run: |
+          ulimit -c unlimited
+          ulimit -c
+          make test TEST_BACKENDS=jax TEST_DTYPE=float32 TEST_SHARD="$SHARD" PYTEST_WORKERS="auto --max-worker-restart=0"
+
+      - name: Stacks of the crashed processes
+        if: always()
+        run: |
+          sudo dmesg | grep -i -E "segfault|general protection|trap" || echo "dmesg: no segfault line."
+          mkdir -p "$RUNNER_TEMP/stacks"
+          shopt -s nullglob
+          cores=("$RUNNER_TEMP"/cores/core.*)
+          if [ "${#cores[@]}" -eq 0 ]; then
+            echo "No core file: no process crashed in this job."
+            exit 0
+          fi
+          ls -l "${cores[@]}"
+          for core in "${cores[@]}"; do
+            out="$RUNNER_TEMP/stacks/$(basename "$core").txt"
+            echo "::group::stacks of $core"
+            gdb -batch -nx \
+              -ex "echo === the thread that received the signal ===\n" \
+              -ex "bt" \
+              -ex "echo === registers and instruction ===\n" \
+              -ex "info registers rip" \
+              -ex "echo === threads ===\n" \
+              -ex "info threads" \
+              -ex "echo === all threads ===\n" \
+              -ex "thread apply all bt" \
+              "$(readlink -f .venv/bin/python)" "$core" 2>&1 | tee "$out"
+            echo "::endgroup::"
+          done
+
+      - name: Upload the stacks
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stacks-${{ matrix.run }}-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/stacks/
+          if-no-files-found: ignore
+          retention-days: 14
