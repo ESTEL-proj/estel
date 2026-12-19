@@ -261,7 +261,7 @@ CASES = {
         hole=_side_hole_32(), listed=True,
     ),
     "1d-1d-2d, two blocks before the 2D block": _hole_case(
-        (1, 1, 2), (6, 8, 16, 16), (True, False, True), (2, 1, 2), (1, 2, 2), 1, False, "none",
+        (1, 1, 2), (4, 8, 16, 16), (True, False, True), (1, 1, 2), (1, 2, 2), 1, False, "none",
         hole=_edge_hole_16(), listed=False,
     ),
 }  # fmt: skip
