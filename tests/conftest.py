@@ -273,7 +273,8 @@ def _one_thread_per_worker(name: str) -> None:
     process of the run, workers or not: XLA's flags are part of the key of JAX's compilation
     cache, so every run, of either tier, with or without workers, uses the same flags, and the
     runs that share a cache (``_persistent_jax_cache``) load what the others compiled. On JAX
-    also, XLA fuses no operation through YNNPACK, unless ``XLA_FLAGS`` already chooses."""
+    also, XLA fuses no operation through YNNPACK, unless ``XLA_FLAGS`` already sets
+    ``--xla_cpu_experimental_ynn_fusion_type``."""
     if name == "torch":
         if "PYTEST_XDIST_WORKER" not in os.environ:
             return
