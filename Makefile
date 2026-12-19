@@ -266,9 +266,10 @@ docs:
 	$(RUN) --group docs sphinx-build -W --keep-going -b html docs/user $(DOCS_BUILD)/html
 
 # The demonstration of the README (assets/demo/make_demo.py): a synthesis of the turbulence map,
-# its GIF and the file that tests/synthesis/test_demo.py compares with; prints the files written
-# and their sizes. When that check fails, the statistics or the synthesis changed: run make demo
-# in the pull request that changed them, and commit both files.
+# its GIFs for a light and a dark page (synthesis-light.gif, synthesis-dark.gif) and the file that
+# tests/synthesis/test_demo.py compares with; prints the files written and their sizes. When that
+# check fails, the statistics or the synthesis changed: run make demo in the pull request that
+# changed them, and commit the three files.
 demo:
 	$(RUN) --group docs python assets/demo/make_demo.py
 

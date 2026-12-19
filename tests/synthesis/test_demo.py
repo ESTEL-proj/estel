@@ -1,4 +1,4 @@
-"""The check of the demonstration of the README (``assets/demo/``): it says when the GIF must be
+"""The check of the demonstration of the README (``assets/demo/``): it says when its GIFs must be
 made again.
 
 The demonstration is a synthesis of the turbulence map, 100 iterations on CPU in float32 from an
@@ -9,7 +9,7 @@ tolerance separates rounding from a real change. It runs the same call in float6
 iterations, where rounding moves the map by about 1e-15 and a small change of the statistics or
 of the step of L-BFGS by 1e-3 or more (measured on PR #403), and compares the number of
 iterations, the map at iteration 10 and the 10 losses with ``assets/demo/check.npz``, which
-``make demo`` writes with the GIF. The run takes ``max_iter=12``: L-BFGS also stops at
+``make demo`` writes with the GIFs. The run takes ``max_iter=12``: L-BFGS also stops at
 ⌊5 x ``max_iter`` / 4⌋ evaluations of the loss (M-SYN-LBFGS), and in float64 ``max_iter=10``
 stops after 8 iterations, ``max_iter=12`` (15 evaluations) after exactly 10, those of a run of
 100.
@@ -56,8 +56,8 @@ LOSSES_RTOL = 1e-9
 
 REMAKE = (
     "The demonstration of the README is out of date: the statistics or the synthesis changed. "
-    "Run `make demo` in this pull request, which makes assets/demo/synthesis.gif and "
-    "assets/demo/check.npz again, and commit both files."
+    "Run `make demo` in this pull request, which makes assets/demo/synthesis-light.gif, "
+    "assets/demo/synthesis-dark.gif and assets/demo/check.npz again, and commit the three files."
 )
 
 
@@ -72,7 +72,7 @@ def _script() -> ModuleType:
 
 def test_demonstration_is_up_to_date(backend: Backend, monkeypatch: pytest.MonkeyPatch) -> None:
     """The defaults, the map at iteration 10 and the 10 losses of the demonstration's call in
-    float64 are those stored with its GIF."""
+    float64 are those stored with its GIFs."""
     if "lbfgs" in getattr(backend, "not_provided", frozenset()):
         return  # no synthesis on this backend: tests/synthesis/test_api.py checks the error
     demo = _script()
