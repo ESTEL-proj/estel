@@ -720,7 +720,9 @@ def spec_masks_tensor_prod(
     array of the spatial shape, True where a sample is missing, as ``spec_read_mask_tensor_prod``
     returns it) and a configuration: ``blocks``, ``pbc`` and J per block, with the low-pass
     filters of 1.0.0's rule (``spec_lowpass_tensor_prod``, M-LP), or of ``flags``, one per block,
-    when given (all False: the wavelet scales alone, as the masks of 1D and 2D data in 1.0.0).
+    when given. ``flags`` is for tests only: all False gives the masks of the wavelet scales
+    alone, as those of 1D and 2D data in 1.0.0 (``tests/spec/test_mask_tensor_prod.py``, the
+    tests of one block); no public name of ESTEL turns the low-pass filter off.
     Implements M-MASK-TENSORPROD, with M-MASK, M-DOWN-MASK, M-BORDER-TENSORPROD and M-LP.
 
     Each mask is a boolean map of the product grid at its level, True (1) where invalid, keyed by

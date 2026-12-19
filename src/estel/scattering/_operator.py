@@ -307,7 +307,8 @@ class STOperator:
 _NO_LOWPASS = (
     "STOperatorTensorProd takes no lowpass since 19 December 2026: every block of a tensor "
     "product always has its low-pass filter, as 1D, 2D and HEALPix data with STOperator, and "
-    'its statistics are those of the former default, lowpass="ST" (maths.md M-LP, M-LOWPASS; '
+    'its statistics are those of the former default, lowpass="ST"; those of lowpass=None are '
+    "its wavelet scales, j_a < J_a in every block (maths.md M-LP, M-LOWPASS; "
     "docs/register/decisions.md). Remove the argument lowpass."
 )
 """The message of a ``lowpass`` passed to :class:`STOperatorTensorProd`, which names the

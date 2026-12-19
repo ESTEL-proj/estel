@@ -242,9 +242,8 @@ def _plan_of(key: str) -> STPlanTensorProd:
 def _raw_buffer(key: str) -> Any:
     """The raw statistics of the oracle (``norm="none"``) on the field ``key`` of
     ``statistics_tensor_prod``, in the buffer of its layout, the low-pass scales of M-LOWPASS
-    included, which the test of the normalisation does not compare (0.15 s of CPU on one field;
-    0.07 s before the removal of ``lowpass``, when this ran without them). Read only, never
-    changed."""
+    included, which the test of the normalisation does not compare (0.15 s of CPU on one field).
+    Read only, never changed."""
     parameters = _parameters("statistics_tensor_prod")
     blocks, pbc, J = parameters["blocks"], parameters["pbc"], parameters["J"]  # noqa: N806
     raw = spec.spec_apply_tensor_prod(
