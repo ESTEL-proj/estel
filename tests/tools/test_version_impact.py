@@ -260,6 +260,50 @@ def test_crafted_violation_fails(
     assert message in result.stderr
 
 
+LOWERED = "major lowered to minor by the label minor-api-break, set by a maintainer"
+
+
+@pytest.mark.parametrize("label", [False, True], ids=["no-label", "minor-api-break"])
+def test_removed_entry_in_a_minor_needs_the_label(repo: Path, label: bool) -> None:
+    """In step 2, a public name removed may ship in a minor when a maintainer sets the label
+    ``minor-api-break`` (docs/policy/VERSIONING.md); the reason says the label lowered it."""
+    commit(repo, {"api/manifest.json": manifest({}), "changes/7.minor.md": "Drop f."})
+    result = impact(repo, "--pr", "7", *(("--labels", "minor-api-break") if label else ()))
+    assert result.returncode == (0 if label else 1), result.stderr
+    assert (f"minor: estel.f removed from api/manifest.json ({LOWERED})" in result.stdout) is label
+    assert ("requires major" in result.stderr) is not label
+
+
+def test_minor_api_break_lowers_nothing_else(repo: Path) -> None:
+    """With the label, the removed entry is lowered, and a change of references without its
+    counter bump still fails as it did."""
+    commit(
+        repo,
+        {
+            "api/manifest.json": manifest({}),
+            "tests/reference/s2.npz": "v2",
+            "changes/7.minor.md": "Drop f.",
+        },
+    )
+    result = impact(repo, "--pr", "7", "--labels", "minor-api-break")
+    assert result.returncode == 1
+    assert LOWERED in result.stdout
+    assert "but STATISTICS_REFERENCE went from 3 to 3; it must increase by exactly one, to 4" in (
+        result.stderr
+    )
+
+
+def test_minor_api_break_without_a_manifest_change_is_noted(repo: Path) -> None:
+    commit(repo, {"README.md": "y", "changes/7.patch.md": "Docs."})
+    result = impact(repo, "--pr", "7", "--labels", "minor-api-break")
+    assert result.returncode == 0, result.stderr
+    assert "required bump: patch" in result.stdout
+    assert (
+        "the label minor-api-break has no effect: no entry of api/manifest.json is removed or "
+        "changed. It can be removed." in result.stdout
+    )
+
+
 def test_counter_file_deleted_fails(repo: Path) -> None:
     git(repo, "rm", "-q", COUNTERS_FILE)
     commit(repo, {"changes/7.patch.md": "Drop counters."})

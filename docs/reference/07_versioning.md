@@ -39,7 +39,7 @@ The tagged commit is that of the **release PR**, which changes `project.version`
 `tools/version_impact.py` runs in tier 0 and determines the **required** bump:
 
 - a changed `tests/reference/` → `STATISTICS_REFERENCE` (or `SYNTHESIS_REFERENCE`) must be bumped, with CODEOWNER approval, and the PR requires at least a minor, since a patch leaves reference values unchanged (§7.1); whether it is a major is decided by the maintainers; reference tests outside tolerance fail CI on their own;
-- `api/manifest.json`: an entry removed or changed → major, an entry added → minor;
+- `api/manifest.json`: an entry removed or changed → major, or minor with the label `minor-api-break`, which only a maintainer sets (step 2, `docs/policy/VERSIONING.md`), an entry added → minor;
 - the geometry registry changed → major: not enforced in 1.0.0, since the tool watches no path yet (`GEOMETRY_REGISTRY` is empty) while each geometry registers itself from its own module; whether a new geometry stays a major, and how the tool watches it, is open: card [LF81](../register/LF81.md);
 - the `bench` label → minor.
 - a PR that changes only `.github/` needs no news fragment: it does not change the package. Such PRs, including Dependabot's, still need CODEOWNER approval, since `.github/` is protected.
