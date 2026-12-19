@@ -254,7 +254,7 @@ CASES = {
         hole=_edge_hole_16(), listed=True,
     ),
     "2d-1d-1d, standardised": _hole_case(
-        (2, 1, 1), (16, 16, 8, 4), (True, False, True), (2, 1, 1), (2, 2, 2), "ST", 1, True,
+        (2, 1, 1), (16, 16, 8, 4), (True, False, True), (2, 1, 1), (2, 1, 1), "ST", 1, True,
         "none", hole=_edge_hole_16(), listed=True,
     ),
     "1d-2d, J = 3 on the open 2D block": _hole_case(
@@ -268,7 +268,10 @@ CASES = {
 }  # fmt: skip
 """A hole of the one 2D block, constant along the 1D blocks. An open 1D block has 8 samples:
 with 4, the crop of M-CROP (2 samples for S1 and S2, 3 for S3 and S4 at its level 0) would
-leave no pixel to a whole family, and the plan refuses such a configuration (M-MEAN, OP-3)."""
+leave no pixel to a whole family, and the plan refuses such a configuration (M-MEAN, OP-3). The
+1D blocks of "2d-1d-1d" have one orientation each, L = (2, 1, 1), to keep the test fast: the
+cost of S3 and S4 grows with the square and the cube of the product of the L_a, and the other
+cases give two orientations to their 1D blocks, but the first of "1d-1d-2d"."""
 
 GENERAL = {
     "2d-1d periodic, separable, list": _case(
@@ -276,7 +279,7 @@ GENERAL = {
         mask=[_land_16(), _time_step(16, 5)],
     ),
     "2d-1d open, separable, list, standardised": _case(
-        (2, 1), (16, 16, 16), (False, False), (2, 2), (4, 2), "ST", 1, True, "self",
+        (2, 1), (16, 16, 16), (False, False), (2, 2), (2, 2), "ST", 1, True, "self",
         mask=[_corner_hole_32()[16:, 16:], _time_step(16, 0)],
     ),
     "2d-1d open, varying in time, array": _case(
@@ -299,7 +302,8 @@ GENERAL = {
 """General masks (the card's "Done when"): on 2D+1D data of 16 x 16 x 16 with J = (2, 2),
 periodic and not, separable and varying in time, on the 1D block alone, with the 2D block
 second, where the mask varies along both blocks, and with two pixels for which the order of the
-steps of layer 2 changes the masks."""
+steps of layer 2 changes the masks. The open case standardised has L = (2, 2), to keep its test
+of the statistics fast; the others, L = (4, 2) or (2, 2) with the 2D block second."""
 
 WITH_STEPS: dict[str, Case] = {**CASES, **GENERAL}
 """The cases of the test of the masks and maps: every mean of these has a valid pixel."""
@@ -349,19 +353,25 @@ def _lowpass_windows(case: Case) -> dict[str, Any]:
     """The oracle's window of every mean of ``case`` (``spec_windows_lowpass_tensor_prod``), with
     the masks of its maps from its first and second layers (M-LOWPASS, M-MASK-TENSORPROD), as
     0/1 maps: ``"mean"``, ``"S1"``, ``"S3"``, ``"S4"``, the arms by (j2, j3), and ``"centre"``,
-    that of X, its S1 (Part X4 of the texts of LF6)."""
+    that of X, its S1 (Part X4 of the texts of LF6).
+
+    The layers run on zeros with one orientation per block: the oracle computes each mask from
+    the mask before it alone (``spec_mask_down_tensor_prod``, ``spec_mask_conv_tensor_prod``,
+    ``spec_smooth_masked_tensor_prod``), never from the values or the orientations, so that these
+    are the masks of every orientation of L; the windows themselves take L."""
     J, L, blocks, pbc = list(case.J), list(case.L), case.blocks, case.pbc  # noqa: N806
+    one = [1] * len(blocks)
     flags = spec.spec_lowpass_flags_tensor_prod(blocks, case.lowpass)
     sets = spec.spec_index_sets_lowpass_tensor_prod(J, flags)
     x = np.zeros((1, 1, *case.grid.shape))
     w, mask1, mask2 = {}, {}, {}
     for j in sets["all"]:
         w[j], mask1[j] = spec.spec_first_layer_lowpass_tensor_prod(
-            x, case.grid, blocks, j, J, L, pbc
+            x, case.grid, blocks, j, J, one, pbc
         )
     for j2, j3 in sets["S3"]:
         _, mask2[j2, j3] = spec.spec_second_layer_lowpass_tensor_prod(
-            np.abs(w[j2]), mask1[j2], blocks, j2, j3, J, L, pbc
+            np.abs(w[j2]), mask1[j2], blocks, j2, j3, J, one, pbc
         )
     found = spec.spec_windows_lowpass_tensor_prod(
         case.grid.shape, blocks, J, L, pbc, flags, mask1, mask2

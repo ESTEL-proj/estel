@@ -161,22 +161,26 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
         assert stats._standardization is None
 
 
-def test_normalised_statistics_equal_stl() -> None:
+@pytest.mark.parametrize("operator_runs", ["store-load", "store_batch_mean"])
+def test_normalised_statistics_equal_stl(operator_runs: str) -> None:
     """``statistics_tensor_prod``: the three runs and the references of the two ``norm="self"``
     runs (``S2_ref_sqrt_chan_diag``) equal STL's (maths.md M-NORM-TENSORPROD), but what LF33
     changed (``_compare.REMOVED``): ``var``, which ``norm="self"`` still sets to 1, its reference,
     S1 and S2 at the one scale the plan corrects, and the flat vectors. As in STL, the first two
     runs are one operator, applied with ``norm="self"`` then ``norm="ref"`` (STL's ``store_ref``
     then ``load_ref``), whose stored reference normalises the other field; the third is a new
-    operator (task T2.19)."""
+    operator (task T2.19). One operator per test (``operator_runs``), each under 0.3 s of CPU."""
     parameters = _parameters("statistics_tensor_prod")
     arrays = _arrays("statistics_tensor_prod")
     blocks, pbc, J = parameters["blocks"], parameters["pbc"], parameters["J"]  # noqa: N806
-    field, other = (_data(arrays[k], blocks, pbc) for k in ("field", "other_field"))
+    field = _data(arrays["field"], blocks, pbc)
     operator = _operator(field, J)
-    runs: dict[str, STStatistics] = {"store": operator.apply(field, norm="self")}
-    runs["load"] = operator.apply(other, norm="ref")
-    runs["store_batch_mean"] = _operator(field, J).apply(field, ref_batch_mean=True)
+    runs: dict[str, STStatistics] = {}
+    if operator_runs == "store-load":
+        runs["store"] = operator.apply(field, norm="self")
+        runs["load"] = operator.apply(_data(arrays["other_field"], blocks, pbc), norm="ref")
+    else:
+        runs["store_batch_mean"] = operator.apply(field, ref_batch_mean=True)
     for run, stats in runs.items():
         var_ref = arrays[
             "store_batch_mean_var_ref" if run == "store_batch_mean" else "store_var_ref"

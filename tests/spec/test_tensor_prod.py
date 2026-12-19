@@ -22,8 +22,10 @@ the coefficients on the issue.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Sequence
 from functools import cache
 from typing import Any
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -80,9 +82,63 @@ def _scattering_runs() -> list[Any]:
     out = []
     for name, config in _parameters("scattering_tensor_prod")["configs"].items():
         for lowpass in config["lowpass"]:
-            marks = (pytest.mark.slow,) if name in SLOW else ()
+            # The runs of one configuration in one worker: they share _oracle_without_lowpass.
+            marks: tuple[Any, ...] = (pytest.mark.xdist_group(f"spec_tensor_prod_{name}"),)
+            marks += (pytest.mark.slow,) if name in SLOW else ()
             out.append(pytest.param(name, lowpass, id=f"{name}-{MODES[lowpass]}", marks=marks))
     return out
+
+
+INDEX_SETS = spec.spec_index_sets_lowpass_tensor_prod
+
+
+def _oracle(name: str, lowpass: str | None, second_layer: bool) -> dict[str, Any]:
+    """The oracle on the field of the configuration ``name`` of ``scattering_tensor_prod``,
+    without normalisation, with its parameters, computing only what the test compares: the
+    first-layer maps, S1 and S2 at STL's scales, the wavelet scales of every block (those
+    ``wavelet_terms_tensor_prod`` keeps; the S1 and S2 of the low-pass scales are removed,
+    ``_compare.REMOVED``), their grids staying NaN at the low-pass scales; S3 and S4 at STL's
+    scales with ``second_layer``, at none without. For the run, the index sets that
+    ``spec_statistics_lowpass_tensor_prod`` and its windows read
+    (``spec_index_sets_lowpass_tensor_prod``) keep those scales only: every coefficient computed
+    takes the same steps as in the whole run, and the same value, bit for bit (no map of a
+    wavelet scale reads one of a low-pass scale)."""
+
+    def index_sets(J: Sequence[int], flags: Sequence[bool]) -> dict[str, list[Any]]:  # noqa: N803
+        sets = INDEX_SETS(J, flags)
+
+        def wavelet(j: tuple[int, ...]) -> bool:
+            return all(j_a < J_a for j_a, J_a in zip(j, J, strict=True))
+
+        def kept(scales: tuple[tuple[int, ...], ...]) -> bool:
+            return second_layer and all(map(wavelet, scales))
+
+        return {
+            "all": [j for j in sets["all"] if wavelet(j)],
+            **{f: [s for s in sets[f] if kept(s)] for f in ("S3", "S4")},
+        }
+
+    parameters = _parameters("scattering_tensor_prod")
+    config = parameters["configs"][name]
+    case = parameters["cases"][config["case"]]
+    with mock.patch.object(spec, "spec_index_sets_lowpass_tensor_prod", index_sets):
+        return spec.spec_apply_tensor_prod(
+            _arrays("scattering_tensor_prod")[f"{name}_field"],
+            [AXES[block] for block in case["blocks"]],
+            case["pbc"],
+            case["J"],
+            lowpass=lowpass,
+            norm="none",
+            standardize=config.get("standardize", False),
+            cross_matrix=config.get("cross_matrix"),
+        )
+
+
+@cache
+def _oracle_without_lowpass(name: str) -> dict[str, Any]:
+    """``_oracle(name, None, False)``, without S3 and S4, computed once for both runs of a
+    configuration where they compare none. The tests read it and never change it."""
+    return _oracle(name, None, False)
 
 
 @pytest.mark.parametrize(("name", "lowpass"), _scattering_runs())
@@ -92,29 +148,28 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     normalisation; but what ESTEL changed on purpose (``tests/parity/_compare.REMOVED``): on open
     blocks, S3 and S4, and the S1 and S2 means that the crop of M-CROP leaves empty (LF57), which
     are NaN in the oracle; ``var``, and the S2 of the scales M-COV corrects (LF33); the S1 and S2
-    of the scales with a low-pass filter (LF6). Where S3 and S4 are not compared, the oracle runs
-    with ``lowpass=None``: the same function without the low-pass scales, whose S1 and S2 at the
-    wavelet scales are those of ``"ST"`` (M-LOWPASS), since LF6 computes S3 and S4 at every scale
-    of J' (G took 0.84 s of CPU with them, 0.47 s without).
+    of the scales with a low-pass filter (LF6). The oracle computes only what is compared
+    (``_oracle``): S3 and S4 at STL's scales, since LF6 computes them at every scale of J' (A-st
+    took 0.71 s of CPU with them all, 0.42 s with these; G-st 0.70 s, 0.04 s without them), and
+    the first layer, S1 and S2 at the wavelet scales, those of the low-pass scales being removed
+    (A-st 0.35 s alone; what is left, the arms and S3 and S4 at STL's scales, is compared).
+    Where they are not compared, it runs with ``lowpass=None``: the same function without the
+    low-pass scales, whose S1 and S2 at the wavelet scales are those of ``"ST"`` (M-LOWPASS); its
+    run is then the same for both runs of the configuration, and computed once
+    (``_oracle_without_lowpass``).
 
-    Slow: case D, three blocks, about 0.8 s of CPU locally and over 1 s on CI.
+    Slow: case D, three blocks, which took about 0.8 s of CPU locally and over 1 s on CI while
+    the oracle computed its S3 and S4, which it does not compare; without them it takes under
+    0.4 s, and whether it returns to the fast tier is the maintainer's call.
     """
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
-    case = parameters["cases"][config["case"]]
     arrays = _arrays("scattering_tensor_prod")
     prefix = f"{name}_{MODES[lowpass]}"
-    second_layer = any(compares("scattering_tensor_prod", name, f) for f in ("S3", "S4"))
-    out = spec.spec_apply_tensor_prod(
-        arrays[f"{name}_field"],
-        [AXES[block] for block in case["blocks"]],
-        case["pbc"],
-        case["J"],
-        lowpass=lowpass if second_layer else None,
-        norm="none",
-        standardize=config.get("standardize", False),
-        cross_matrix=config.get("cross_matrix"),
+    second_layer = lowpass == "ST" and any(
+        compares("scattering_tensor_prod", name, f) for f in ("S3", "S4")
     )
+    out = _oracle(name, lowpass, True) if second_layer else _oracle_without_lowpass(name)
     scale = float(np.sqrt(np.max(arrays[f"{prefix}_var"])))
     assert_parity(out["mean"], arrays[f"{prefix}_mean"], scale=scale)
     if compares("scattering_tensor_prod", name, "var"):
@@ -145,53 +200,74 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
             assert_parity(out[key], arrays[f"{prefix}_{key}"])
 
 
-def test_normalised_statistics_equal_the_fixture() -> None:
-    """The three runs of ``statistics_tensor_prod`` (``norm="self"``, ``norm="ref"`` with its
-    reference, ``norm="self"`` with ``ref_batch_mean``) and their references, but what LF33
-    changed (``tests/parity/_compare.REMOVED``): ``var``, which ``norm="self"`` still sets to 1,
-    its reference, S1 and S2 at the one scale M-COV corrects, and the two flat vectors. The
-    flattening itself still follows STL: STL's grids, flattened by ``spec_flatten``, give STL's
-    vectors."""
+def _normalised_options() -> dict[str, Any]:
     parameters = _parameters("statistics_tensor_prod")
-    arrays = _arrays("statistics_tensor_prod")
-    options = {
+    return {
         "blocks": [AXES[block] for block in parameters["blocks"]],
         "pbc": parameters["pbc"],
         "J": parameters["J"],
         "lowpass": parameters["lowpass"],
         "standardize": False,  # as STL computed the fixture (OP-120)
     }
-    store = spec.spec_apply_tensor_prod(arrays["field"], norm="self", flatten=True, **options)
-    runs = {
-        "store": store,
-        "load": spec.spec_apply_tensor_prod(
-            arrays["other_field"], norm="ref", ref=store["reference"], **options
-        ),
-        "store_batch_mean": spec.spec_apply_tensor_prod(
-            arrays["field"], norm="self", ref_batch_mean=True, **options
-        ),
-    }
-    for run, out in runs.items():
-        # The raw var of the run, from the expected side: its normalised var times var_ref.
-        var_ref = arrays[
-            "store_batch_mean_var_ref" if run == "store_batch_mean" else "store_var_ref"
-        ]
-        scale = float(np.sqrt(np.max(arrays[f"{run}_var"] * var_ref)))
-        assert_parity(out["mean"], arrays[f"{run}_mean"], scale=scale)
-        if run == "store":
-            assert_parity(out["var"], arrays["store_var"])
-        grids = {f: (out[f], full_grid(arrays, f"{run}_{f}")) for f in GRIDS}
-        if run != "load":
-            grids["s2_ref"] = (out["reference"]["sigma"], full_grid(arrays, f"{run}_s2_ref"))
-        for family, (found, expected) in grids.items():
-            # LF6: at STL's scales, the low-pass entries of S3 and S4 left out.
-            found = wavelet_terms_tensor_prod(found, expected, 2 if family == "s2_ref" else 3)
-            if family in ("S1", "S2", "s2_ref"):
-                found, expected = (
-                    without_removed_means(g, "statistics_tensor_prod", SINGLE)
-                    for g in (found, expected)
-                )
-            assert_parity(found, expected)
+
+
+@cache
+def _store() -> dict[str, Any]:
+    """The run ``store`` of ``statistics_tensor_prod``, computed once: the run ``load`` takes its
+    reference. The tests read it and never change it."""
+    field = _arrays("statistics_tensor_prod")["field"]
+    return spec.spec_apply_tensor_prod(field, norm="self", flatten=True, **_normalised_options())
+
+
+def _normalised_run(run: str) -> dict[str, Any]:
+    arrays = _arrays("statistics_tensor_prod")
+    if run == "store":
+        return _store()
+    if run == "load":
+        reference = _store()["reference"]
+        return spec.spec_apply_tensor_prod(
+            arrays["other_field"], norm="ref", ref=reference, **_normalised_options()
+        )
+    return spec.spec_apply_tensor_prod(
+        arrays["field"], norm="self", ref_batch_mean=True, **_normalised_options()
+    )
+
+
+@pytest.mark.xdist_group("spec_statistics_tensor_prod")  # the runs share _store()
+@pytest.mark.parametrize("run", ["store", "load", "store_batch_mean"])
+def test_normalised_statistics_equal_the_fixture(run: str) -> None:
+    """Each of the three runs of ``statistics_tensor_prod`` (``norm="self"``, ``norm="ref"`` with
+    the reference of the first, ``norm="self"`` with ``ref_batch_mean``) and the references of
+    the two ``norm="self"`` runs, but what LF33 changed (``tests/parity/_compare.REMOVED``):
+    ``var``, which ``norm="self"`` still sets to 1, its reference, S1 and S2 at the one scale
+    M-COV corrects, and the two flat vectors (``test_flattening_follows_the_fixture``). One run
+    per test, each under 0.3 s of CPU; the run ``store`` is computed once (``_store``)."""
+    arrays = _arrays("statistics_tensor_prod")
+    out = _normalised_run(run)
+    # The raw var of the run, from the expected side: its normalised var times var_ref.
+    var_ref = arrays["store_batch_mean_var_ref" if run == "store_batch_mean" else "store_var_ref"]
+    scale = float(np.sqrt(np.max(arrays[f"{run}_var"] * var_ref)))
+    assert_parity(out["mean"], arrays[f"{run}_mean"], scale=scale)
+    if run == "store":
+        assert_parity(out["var"], arrays["store_var"])
+    grids = {f: (out[f], full_grid(arrays, f"{run}_{f}")) for f in GRIDS}
+    if run != "load":
+        grids["s2_ref"] = (out["reference"]["sigma"], full_grid(arrays, f"{run}_s2_ref"))
+    for family, (found, expected) in grids.items():
+        # LF6: at STL's scales, the low-pass entries of S3 and S4 left out.
+        found = wavelet_terms_tensor_prod(found, expected, 2 if family == "s2_ref" else 3)
+        if family in ("S1", "S2", "s2_ref"):
+            found, expected = (
+                without_removed_means(g, "statistics_tensor_prod", SINGLE)
+                for g in (found, expected)
+            )
+        assert_parity(found, expected)
+
+
+def test_flattening_follows_the_fixture() -> None:
+    """The flattening still follows STL (M-FLAT): STL's grids of the run ``store`` of
+    ``statistics_tensor_prod``, flattened by ``spec_flatten``, give STL's two flat vectors."""
+    arrays = _arrays("statistics_tensor_prod")
     stl = {
         **{f: arrays[f"store_{f}"] for f in ("mean", "var")},
         **{f: full_grid(arrays, f"store_{f}") for f in GRIDS},

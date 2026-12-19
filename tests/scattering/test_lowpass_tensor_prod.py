@@ -52,6 +52,7 @@ def _statistics(data: DataTensorProd, J: list[int], L: list[int]) -> STStatistic
 # ---------------------------------------------------------------------- the coefficients
 
 
+@pytest.mark.parametrize("lowpass", ["ST", None], ids=["ST", "none"])
 @pytest.mark.parametrize(
     ("shape", "J", "L", "with_lowpass", "without"),
     [
@@ -65,23 +66,21 @@ def test_the_counts_of_the_card(
     L: list[int],  # noqa: N803
     with_lowpass: int,
     without: int,
+    lowpass: str | None,
 ) -> None:
     """The coefficients of one channel, ``mean`` and ``var`` included, from the grids of the
     layout and without computing the statistics (maths.md §3.9): 811,678 for J = (4, 6) and
     L = (4, 2), +38.2 % on ``lowpass=None``; 39,203,270 for J = (4, 6, 2) and L = (4, 2, 2),
-    +111.8 %. Periodic blocks of the smallest sizes the limit on J accepts."""
+    +111.8 %. Periodic blocks of the smallest sizes the limit on J accepts. Each case counts
+    with one value of ``lowpass``, so that each builds one plan."""
     geometries = [Data2D, *[Data1D] * (len(J) - 1)]
     data = DataTensorProd(np.zeros((1, 1, *shape)), geometries, pbc=[True] * len(J))
-    counts = []
-    for lowpass in ("ST", None):
-        plan = build_statistics_plan_tensor_prod(data, J, L=L, lowpass=lowpass)
-        counts.append(
-            sum(
-                int(np.count_nonzero(grid.exists, axis=1)[grid.kinds].sum())
-                for grid in _grid.grids_tensor_prod(plan)
-            )
-        )
-    assert counts == [with_lowpass, without]
+    plan = build_statistics_plan_tensor_prod(data, J, L=L, lowpass=lowpass)
+    count = sum(
+        int(np.count_nonzero(grid.exists, axis=1)[grid.kinds].sum())
+        for grid in _grid.grids_tensor_prod(plan)
+    )
+    assert count == (with_lowpass if lowpass == "ST" else without)
     gain = {"2d-1d": 38.2, "2d-1d-1d": 111.8}[f"2d{'-1d' * (len(J) - 1)}"]
     assert round(100 * (with_lowpass / without - 1), 1) == gain
 

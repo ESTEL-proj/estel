@@ -62,6 +62,7 @@ import pytest
 
 from estel.backend._protocol import Backend
 from estel.backend._registry import set_backend
+from tests import _xdist_groups
 from tests._backends import backend_name, make_backend
 
 DTYPES = ("float32", "float64")
@@ -170,6 +171,8 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "filterwarnings", "error::estel.scattering._zero_terms.InternalInconsistencyWarning"
     )
+    # pytest-xdist 3.8.0 and pytest 9.2.0: without it, --dist loadgroup splits every group.
+    config.pluginmanager.register(_xdist_groups, "estel-xdist-groups")
     _one_thread_per_worker(name)
     if name == "jax":
         # JAX keeps float64 only in its process-wide 64-bit mode, which the backend never

@@ -151,12 +151,13 @@ CASES: dict[str, dict[str, Any]] = {
     # J = (2, 2): the low-pass level of each block is 1, so masked downsamplings enter the low-pass
     # maps, and block 1 downsamples after block 0 has filtered, so the order of the entry shows;
     # the mixed scales smooth along one block what the other filtered. Block 0 open, so that the
-    # windows have a border.
+    # windows have a border. L = 2 in both blocks, which halves the oracle's time; the other
+    # tensor-product cases keep L = 4 in the 2D block.
     "tensor-prod-mask-two-scales": {
         "geometry": "tensor_prod",
         "x": XTP,
         "J": (2, 2),
-        "L": (4, 2),
+        "L": (2, 2),
         "pbc": (False, True),
         "invalid": MASKTP_BLOCK,
     },
@@ -685,21 +686,18 @@ def _expected_tensor_prod(name: str) -> dict[str, Any]:
             case["x"].shape[2:], (2, 1), J, L, pbc, j2, j3, mask
         )
 
-    w, own = {}, {}
+    w, own, first_mask = {}, {}, {}
     for j in sets["all"]:
-        w[j], mask = tensor_prod.spec_first_layer_lowpass_tensor_prod(
+        w[j], first_mask[j] = tensor_prod.spec_first_layer_lowpass_tensor_prod(
             field, invalid, (2, 1), j, J, L, pbc
         )
-        own[j] = window(None, j, mask)
+        own[j] = window(None, j, first_mask[j])
         if j == tuple(J) and not proved:
             w[j] = w[j] - w[j][..., own[j]].mean(axis=-1)[(..., *(None,) * 3)]
     v, arm = {}, {}
     for j2, j3 in sets["S3"]:
-        _, mask2 = tensor_prod.spec_first_layer_lowpass_tensor_prod(
-            field, invalid, (2, 1), j2, J, L, pbc
-        )
         v[j2, j3], mask = tensor_prod.spec_second_layer_lowpass_tensor_prod(
-            np.abs(w[j2]), mask2, (2, 1), j2, j3, J, L, pbc
+            np.abs(w[j2]), first_mask[j2], (2, 1), j2, j3, J, L, pbc
         )
         arm[j2, j3] = window(j2, j3, mask)
     nb, nc = field.shape[:2]

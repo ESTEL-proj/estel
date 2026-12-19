@@ -122,9 +122,13 @@ def test_an_unknown_base_fails_and_says_what_to_do(repo: Path) -> None:
     assert "fetch-depth: 0" in result.stderr
 
 
-def test_the_tests_of_this_repository_read_maths_md() -> None:
-    """tests/backend/test_protocol.py reads docs/maths.md: changing it runs the whole suite."""
-    assert "docs/maths.md" in inputs_read_by_tests(REPO)
+def test_the_tests_of_this_repository_read_maths_md(tmp_path: Path) -> None:
+    """tests/backend/test_protocol.py reads docs/maths.md: changing it runs the whole suite. The
+    file is read as it is in the repository, alone, not with the whole of tests/, which took
+    1.1 s of CPU on a slow runner."""
+    protocol = "tests/backend/test_protocol.py"
+    write(tmp_path, {protocol: (REPO / protocol).read_text()})
+    assert "docs/maths.md" in inputs_read_by_tests(tmp_path)
 
 
 def test_a_test_naming_no_no_test_path_is_not_parsed(tmp_path: Path) -> None:

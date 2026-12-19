@@ -10,7 +10,8 @@ compared with the float64 tolerances of transfer document, Part II, §14.3.
 The configurations are not those of the parity fixtures: three small fields that cover what the
 fixtures leave to their full tier or do not hold, each in under a second: a ``[2D, 1D]`` field
 open in its 2D block, two channels and two maps with ``norm="self"``; a ``[1D, 2D, 1D]`` field,
-three blocks with J = 1 in each, standardised, with a ``cross_matrix``; and ``norm="ref"`` with
+three blocks with J = 1 in each and a 2D block of 4 x 4 pixels, standardised, with a
+``cross_matrix``; and ``norm="ref"`` with
 ``ref_batch_mean``, by the reference of another field. Since LF57 both compute the crop of M-CROP
 on the open blocks.
 """
@@ -94,14 +95,17 @@ def test_open_block_two_channels_norm_self() -> None:
 
 
 def test_three_blocks_standardized_cross_matrix() -> None:
-    """[1D, 2D, 1D], 8 x 8 x 8 x 8, J = 1 and L = 2 in every block, open in the first and last
+    """[1D, 2D, 1D], 8 x 4 x 4 x 8, J = 1 and L = 2 in every block, open in the first and last
     blocks, standardised, with a ``cross_matrix`` where channel 1 has cross statistics only
     (OP-30), ``norm="none"``: every family and the moments removed. L = 2 in the 2D block, not
-    its default 4, keeps the test under its second. An open 1D block has 8 samples: with 4, the
-    crop of M-CROP leaves no pixel to S3, and the operator is refused (OP-3)."""
+    its default 4, and its 4 x 4 pixels keep the test under 0.3 s of CPU: the block is periodic,
+    so at J = 1 no pixel is cropped and every coefficient the 8 x 8 block defined is still
+    defined (the same entries, not the same values), and compared with the oracle. An open 1D
+    block has 8 pixels: with 4, the crop of M-CROP leaves no pixel to S3, and the operator is
+    refused (OP-3)."""
     blocks, pbc, J, L = (1, 2, 1), [False, True, False], [1, 1, 1], [2, 2, 2]  # noqa: N806
     matrix = np.array([[True, True], [False, False]])
-    field = _field((1, 2, 8, 8, 8, 8), 1)
+    field = _field((1, 2, 8, 4, 4, 8), 1)
     operator, data = _run(field, blocks, pbc, J, L=L, standardize=True, cross_matrix=matrix)
     stats = operator.apply(data, norm="none")
     expected = spec.spec_apply_tensor_prod(
