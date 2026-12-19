@@ -84,7 +84,7 @@ def _close(actual: Any, expected: Any, what: str, scale: float | None = None) ->
 
 class Case(NamedTuple):
     """One configuration: the blocks (their numbers of axes, in order), the spatial shape, the
-    ``pbc``, J and L of each block, ``lowpass``, the number of channels, ``standardize``,
+    ``pbc``, J and L of each block, the number of channels, ``standardize``,
     ``norm``, the mask on the product grid, the entries of its list form (``mask`` is then given
     as a list, else as the array of the spatial shape), and the number of batch elements."""
 
@@ -93,7 +93,6 @@ class Case(NamedTuple):
     pbc: tuple[bool, ...]
     J: tuple[int, ...]
     L: tuple[int, ...]
-    lowpass: str | None
     channels: int
     standardize: bool
     norm: str
@@ -220,15 +219,15 @@ def _time_step(t: int, at: int) -> Bool:
 
 EMPTY_CASES = {
     "2d-1d, means with no pixel, list": _hole_case(
-        (2, 1), (16, 16, 4), (True, True), (3, 1), (2, 2), "ST", 1, True, "self",
+        (2, 1), (16, 16, 4), (True, True), (3, 1), (2, 2), 1, True, "self",
         hole=_frame_16(), listed=True,
     ),
     "1d-2d, means with no pixel, array": _hole_case(
-        (1, 2), (4, 16, 16), (True, True), (1, 3), (2, 2), "ST", 1, True, "self",
+        (1, 2), (4, 16, 16), (True, True), (1, 3), (2, 2), 1, True, "self",
         hole=_frame_16(), listed=False,
     ),
     "2d-1d periodic, a disc moving in time, means with no pixel": _case(
-        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
+        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), 1, False, "none",
         mask=_disc_in_time(3),
     ),
 }  # fmt: skip
@@ -238,32 +237,32 @@ along every block."""
 
 CASES = {
     "2d-1d periodic, hole on the edge, list": _hole_case(
-        (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
+        (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), 1, False, "none",
         hole=_edge_hole_16(), listed=True,
     ),
     "2d-1d periodic, hole on the edge, array, two maps": _hole_case(
-        (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
+        (2, 1), (16, 16, 8), (True, True), (2, 2), (4, 2), 1, False, "none",
         hole=_edge_hole_16(), listed=False, batch=2,
     ),
     "2d-1d open, two channels, standardised": _hole_case(
-        (2, 1), (32, 32, 8), (False, False), (2, 2), (2, 2), "ST", 2, True, "self",
+        (2, 1), (32, 32, 8), (False, False), (2, 2), (2, 2), 2, True, "self",
         hole=_corner_hole_32(), listed=False,
     ),
-    "1d-2d, no low-pass filter, standardised": _hole_case(
-        (1, 2), (8, 16, 16), (False, True), (2, 2), (2, 4), None, 1, True, "none",
+    "1d-2d, standardised": _hole_case(
+        (1, 2), (8, 16, 16), (False, True), (2, 2), (2, 4), 1, True, "none",
         hole=_edge_hole_16(), listed=True,
     ),
     "2d-1d-1d, standardised": _hole_case(
-        (2, 1, 1), (16, 16, 8, 4), (True, False, True), (2, 1, 1), (2, 1, 1), "ST", 1, True,
-        "none", hole=_edge_hole_16(), listed=True,
+        (2, 1, 1), (16, 16, 8, 4), (True, False, True), (2, 1, 1), (2, 1, 1), 1, True, "none",
+        hole=_edge_hole_16(), listed=True,
     ),
     "1d-2d, J = 3 on the open 2D block": _hole_case(
-        (1, 2), (8, 32, 32), (True, False), (2, 3), (2, 2), "ST", 1, False, "none",
+        (1, 2), (8, 32, 32), (True, False), (2, 3), (2, 2), 1, False, "none",
         hole=_side_hole_32(), listed=True,
     ),
     "1d-1d-2d, two blocks before the 2D block": _hole_case(
-        (1, 1, 2), (4, 8, 16, 16), (True, False, True), (2, 1, 2), (1, 2, 2), None, 1, False,
-        "none", hole=_edge_hole_16(), listed=False,
+        (1, 1, 2), (4, 8, 16, 16), (True, False, True), (1, 1, 2), (1, 2, 2), 1, False, "none",
+        hole=_edge_hole_16(), listed=False,
     ),
 }  # fmt: skip
 """A hole of the one 2D block, constant along the 1D blocks. An open 1D block has 8 samples:
@@ -275,27 +274,27 @@ cases give two orientations to their 1D blocks, but the first of "1d-1d-2d"."""
 
 GENERAL = {
     "2d-1d periodic, separable, list": _case(
-        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
+        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), 1, False, "none",
         mask=[_land_16(), _time_step(16, 5)],
     ),
     "2d-1d open, separable, list, standardised": _case(
-        (2, 1), (16, 16, 16), (False, False), (2, 2), (2, 2), "ST", 1, True, "self",
+        (2, 1), (16, 16, 16), (False, False), (2, 2), (2, 2), 1, True, "self",
         mask=[_corner_hole_32()[16:, 16:], _time_step(16, 0)],
     ),
     "2d-1d open, varying in time, array": _case(
-        (2, 1), (16, 16, 16), (False, False), (2, 2), (4, 2), "ST", 1, False, "none",
+        (2, 1), (16, 16, 16), (False, False), (2, 2), (4, 2), 1, False, "none",
         mask=_corner_in_time(),
     ),
     "2d-1d, on the 1D block alone, list": _case(
-        (2, 1), (16, 16, 16), (True, False), (2, 2), (4, 2), "ST", 1, False, "none",
+        (2, 1), (16, 16, 16), (True, False), (2, 2), (4, 2), 1, False, "none",
         mask=[None, _time_step(16, 9)],
     ),
     "1d-2d, varying along both, two channels": _case(
-        (1, 2), (16, 16, 16), (True, True), (2, 2), (2, 2), "ST", 2, True, "none",
+        (1, 2), (16, 16, 16), (True, True), (2, 2), (2, 2), 2, True, "none",
         mask=np.moveaxis(_disc_in_time(2), -1, 0).copy(),
     ),
     "2d-1d periodic, two pixels, the order of layer 2": _case(
-        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), "ST", 1, False, "none",
+        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), 1, False, "none",
         mask=_two_pixels(),
     ),
 }  # fmt: skip
@@ -336,7 +335,6 @@ def _built(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd, list[str]]
             data,
             list(case.J),
             list(case.L),
-            lowpass=case.lowpass,
             standardize=case.standardize,
             cross_matrix=cross,
         )
@@ -344,9 +342,7 @@ def _built(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd, list[str]]
 
 
 def _oracle_masks(case: Case) -> dict[str, Any]:
-    return spec.spec_masks_tensor_prod(
-        case.grid.copy(), case.blocks, case.pbc, case.J, lowpass=case.lowpass
-    )
+    return spec.spec_masks_tensor_prod(case.grid.copy(), case.blocks, case.pbc, case.J)
 
 
 def _lowpass_windows(case: Case) -> dict[str, Any]:
@@ -361,7 +357,7 @@ def _lowpass_windows(case: Case) -> dict[str, Any]:
     are the masks of every orientation of L; the windows themselves take L."""
     J, L, blocks, pbc = list(case.J), list(case.L), case.blocks, case.pbc  # noqa: N806
     one = [1] * len(blocks)
-    flags = spec.spec_lowpass_flags_tensor_prod(blocks, case.lowpass)
+    flags = spec.spec_lowpass_flags_tensor_prod(blocks)
     sets = spec.spec_index_sets_lowpass_tensor_prod(J, flags)
     x = np.zeros((1, 1, *case.grid.shape))
     w, mask1, mask2 = {}, {}, {}
@@ -642,8 +638,8 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
 @pytest.mark.parametrize("name", list(ALL))
 def test_the_statistics_equal_the_oracle(name: str) -> None:
     """Every family, ``mean``, ``var`` and S1 to S4 in STL's full grids, equals
-    ``spec_apply_tensor_prod(..., mask=...)`` in float64, with the same ``lowpass``,
-    ``standardize``, cross terms and ``norm``; with ``standardize``, the moments it removes
+    ``spec_apply_tensor_prod(..., mask=...)`` in float64, with the same ``standardize``, cross
+    terms and ``norm``; with ``standardize``, the moments it removes
     too. The missing samples hold NaN in both inputs. Where a mean has no valid pixel, both are
     NaN (M-MEAN, OP-3), and its normalisation too."""
     case = ALL[name]
@@ -657,7 +653,6 @@ def test_the_statistics_equal_the_oracle(name: str) -> None:
         list(case.J),
         list(case.L),
         mask=case.mask,
-        lowpass=case.lowpass,
         norm=case.norm,
         standardize=case.standardize,
         cross_matrix=cross,
@@ -718,7 +713,6 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
         list(case.J),
         list(case.L),
         mask=case.mask,
-        lowpass=case.lowpass,
         norm=case.norm,
         standardize=case.standardize,
         cross_matrix=np.ones((case.channels, case.channels), dtype=bool),
@@ -783,7 +777,7 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
         oracle = _oracle_masks(case)
         windows = crop_windows_tensor_prod(oracle, case.blocks, case.J, case.L, case.pbc)
         # Since LF6 the low-pass filter of a block smooths at its level J_a - 1 (M-LOWPASS).
-        if case.lowpass == "ST" and oracle["field"][tuple(j - 1 for j in case.J)].any():
+        if oracle["field"][tuple(j - 1 for j in case.J)].any():
             reached["survives"].append(name)
         _, widths = crop_widths_tensor_prod(
             case.grid.shape, case.blocks, case.J, case.L, case.pbc, oracle["lowpass"]

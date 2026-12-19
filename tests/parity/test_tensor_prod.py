@@ -5,9 +5,9 @@ OP-43, OP-81, OP-82).
 
 The fixtures of T3.4 (STL `2D+1D` at ``8f51143``):
 
-* ``scattering_tensor_prod``: the vanilla statistics of every configuration, ``lowpass="ST"`` and
-  ``None``; ESTEL's operator runs with ``norm="none"`` on the stored field, with the parameters
-  the manifest records;
+* ``scattering_tensor_prod``: the vanilla statistics of every configuration, STL's
+  ``lowpass="ST"`` and ``None``; ESTEL's operator, which has no ``lowpass`` (M-LP), runs with
+  ``norm="none"`` on the stored field, with the other parameters the manifest records;
 * ``statistics_tensor_prod``: the normalised statistics of three runs (``norm="self"``,
 ``norm="ref"`` by
   the first one's reference, ``norm="self"`` with ``ref_batch_mean``), their references and the
@@ -109,9 +109,11 @@ def _scattering_runs() -> list[Any]:
 
 @pytest.mark.parametrize(("name", "lowpass"), _scattering_runs())
 def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
-    """``scattering_tensor_prod``: mean, var and S1 to S4 of each configuration and low-pass
-    setting, and the moments removed by ``standardize``, equal STL's (S3 and S4 of ``lowpass=None``
-    are those of ``"ST"``, maths.md M-LP), but what ESTEL changed on purpose
+    """``scattering_tensor_prod``: mean, var and S1 to S4 of each configuration, and the moments
+    removed by ``standardize``, equal STL's runs with each of its low-pass settings ``lowpass``.
+    ESTEL has no ``lowpass`` (maths.md M-LP): its one run, with the low-pass filter of every
+    block, is compared with both, at STL's scales; in STL the wavelet scales of ``lowpass=None``
+    are bit for bit those of ``"ST"``, and so are S3 and S4. But what ESTEL changed on purpose
     (``_compare.REMOVED``): on open blocks, S3 and S4, and the S1 and S2 means that the crop of
     M-CROP leaves empty (LF57), which are NaN in ESTEL; ``var``, and the S2 of the scales the
     plan corrects (LF33, M-COV).
@@ -127,7 +129,6 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
     stats = _operator(
         data,
         case["J"],
-        lowpass=lowpass,
         standardize=config.get("standardize", False),
         cross_matrix=None if matrix is None else np.array(matrix, dtype=bool),
     ).apply(data, norm="none")

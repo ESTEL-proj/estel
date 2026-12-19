@@ -419,9 +419,9 @@ class WaveletPlanSingleDomain(WaveletPlan):
     lowpass_level: int
     """The level at which the low-pass filter is read: that of the last wavelet scale, J-1, where
     the smoothing of the next downsampling step is applied without its stride (maths.md
-    M-LOWPASS), on 1D, 2D and HEALPix data and along a block of a tensor product with
-    ``lowpass="ST"``. A block with ``lowpass=None`` has no low-pass filter: its
-    ``lowpass_level`` is J, one past its :attr:`levels`."""
+    M-LOWPASS), on 1D, 2D and HEALPix data and along every block of a tensor product. A plan
+    built without it (``_wavelet_plan_cartesian(..., lowpass=False)``, which only tests do) has
+    a ``lowpass_level`` of J, one past its :attr:`levels`."""
     masks: MaskMaps | None
     """The static masks and reweighting maps of the data (M-DOWN-MASK, M-MASK), or ``None``
     when no value is missing."""
@@ -430,8 +430,8 @@ class WaveletPlanSingleDomain(WaveletPlan):
     @property
     def has_lowpass(self) -> bool:
         """Whether the plan goes down to :attr:`lowpass_level`, so that the low-pass filter is
-        computed: always on 1D, 2D and HEALPix data (maths.md M-LOWPASS), and on every block of a
-        tensor product with ``lowpass="ST"``."""
+        computed: always on 1D, 2D and HEALPix data and on every block of a tensor product
+        (maths.md M-LOWPASS, M-LP)."""
         return self.lowpass_level in self.levels
 
     def level_of(self, j: int) -> int:
@@ -770,15 +770,17 @@ def _wavelet_plan_cartesian(
     wavelet: str,
     size: int,
     *,
-    lowpass: bool = False,
+    lowpass: bool,
 ) -> WaveletPlanCartesian:
     """The :class:`WaveletPlanCartesian` of a Cartesian ``geometry`` with the static metadata
     given, and J, L and K already validated: of data (:func:`build_wavelet_plan_single_domain`),
     or of one block of a tensor product (``estel.wavelets._operator_tensor_prod``).
 
     ``lowpass`` says whether it has its low-pass filter, at the level of the last wavelet scale
-    (maths.md M-LOWPASS): True for 1D and 2D data and for a block of a tensor product with
-    ``lowpass="ST"``, False for a block with ``lowpass=None``."""
+    (maths.md M-LOWPASS): True for 1D and 2D data and for every block of a tensor product
+    (M-LP), as every caller of ESTEL passes it. False is kept for the tests that need the index
+    sets without the low-pass scale; there is no default, so that no caller drops the filter
+    by omission."""
     ndim = cast(int, geometry.ndim)  # the class constant of a Cartesian geometry
     scale_levels, lowpass_level, levels = _levels_cartesian(n_scales, lowpass)
     # The blocks of a tensor product hold no mask: the masks of the product grid are those of
@@ -1321,8 +1323,9 @@ class WaveletOperatorSingleDomain(WaveletOperator):
     def lowpass(self, x: Any, level: int, history: History = ()) -> Any:
         """Φ x, the low-pass filter (maths.md M-LOWPASS): the smoothing of one downsampling step
         without its stride, normalised with the masks and reweighting maps of the plan when values
-        are missing. A plan without the low-pass scale (a block of a tensor product with
-        ``lowpass=None``) has none, and this raises.
+        are missing. A plan without the low-pass scale (built with
+        ``_wavelet_plan_cartesian(..., lowpass=False)``, by tests only) has none, and this
+        raises.
 
         ``x`` is ``(Nb, Nc, *O, *spatial)`` at ``level``, the level of the low-pass filter
         (``lowpass_level``), and the result has its shape. ``history`` says what was applied to
@@ -1332,8 +1335,8 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         if not plan.has_lowpass:
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
-                "lowpass: this plan has no low-pass filter, as the plan of a block of a tensor "
-                "product with lowpass=None, which the loop never filters with it (maths.md M-LP)."
+                "lowpass: this plan has no low-pass filter, which every plan of 1D, 2D and "
+                "HEALPix data and of a block of a tensor product has (maths.md M-LOWPASS, M-LP)."
             )
         if level != plan.lowpass_level or len(history) > 1:
             raise ValueError(
@@ -1460,7 +1463,6 @@ def _check_scales_cartesian(
     tensor_prod: bool = False,
     pbc: bool = False,
     kernel_size: int = KERNEL_SIZE_CARTESIAN,
-    lowpass: str | None = None,
     pbc_label: str = "pbc",
 ) -> int:
     """J as an int, :func:`default_scales_of_cartesian` if ``value`` is None: at least 1, every
@@ -1471,9 +1473,9 @@ def _check_scales_cartesian(
     ``name`` is J, or J_a for block a; ``label`` the argument as the caller wrote it, J or J[a];
     ``what`` the grid; ``tensor_prod`` makes the messages cite the rules of tensor products
     (M-DEF-TENSORPROD, M-DATA-TENSORPROD) instead of those of Cartesian data. ``kernel_size`` is
-    K, already validated; ``lowpass`` the argument of a tensor product (``"ST"`` or ``None``),
-    ``None`` for single-domain data, which always have their low-pass filter; ``pbc_label`` the
-    argument that makes the grid periodic, as the caller wrote it, pbc or pbc[a]."""
+    K, already validated; ``pbc_label`` the argument that makes the grid periodic, as the caller
+    wrote it, pbc or pbc[a]. The grid has its low-pass filter: 1D and 2D data and every block of
+    a tensor product always have it (maths.md M-LOWPASS, M-LP)."""
     default_rule, size_rule = _rules_cartesian(tensor_prod)
     if value is None:
         n = default_scales_of_cartesian(spatial, name, what, tensor_prod=tensor_prod)
@@ -1498,16 +1500,9 @@ def _check_scales_cartesian(
         )
     if pbc:
         _check_periodic_cartesian(
-            n, spatial, kernel_size, lowpass, source, label, what, size_rule, pbc_label, tensor_prod
+            n, spatial, kernel_size, source, label, what, size_rule, pbc_label
         )
     return n
-
-
-def _has_lowpass_cartesian(lowpass: str | None, tensor_prod: bool) -> bool:
-    """Whether a Cartesian grid has its low-pass filter: 1D and 2D data always, and every block of
-    a tensor product with ``lowpass="ST"``, whatever its sizes (maths.md M-LOWPASS, "Tensor
-    products": OP-34 removed); not a block with ``lowpass=None``."""
-    return not tensor_prod or lowpass == "ST"
 
 
 def _periodic_overrun_cartesian(
@@ -1548,51 +1543,34 @@ def _check_periodic_cartesian(
     n_scales: int,
     spatial: tuple[int, ...],
     kernel_size: int,
-    lowpass: str | None,
     source: str,
     label: str,
     what: str,
     size_rule: str,
     pbc_label: str,
-    tensor_prod: bool,
 ) -> None:
     """Raise when a step of the loop would pad a periodic axis of the grid of full-resolution
     shape ``spatial`` by more than it holds (:func:`_periodic_overrun_cartesian`): on 1D and 2D
-    data, and along a block of a tensor product with ``lowpass="ST"``, a periodic axis must hold
-    more than 2^J samples; along a block with ``lowpass=None``, at least 2^J (maths.md M-DATA-2D,
-    "Size"). The message gives the smallest size that fits, the largest J that fits
-    these sizes, and, for a tensor product with ``lowpass="ST"``, ``lowpass=None`` (with the
-    largest J that then fits) when it lets a larger J fit. The arguments are those of
-    :func:`_check_scales_cartesian`, ``source`` the J it checks, as the message names it."""
-    has_lowpass = _has_lowpass_cartesian(lowpass, tensor_prod)
-    overrun = _periodic_overrun_cartesian(spatial, n_scales, kernel_size, has_lowpass)
+    data, and along every block of a tensor product, a periodic axis must hold more than 2^J
+    samples, the low-pass filter included (maths.md M-DATA-2D, "Size"; M-LOWPASS). The message
+    gives the smallest size that fits and the largest J that fits these sizes. The arguments are
+    those of :func:`_check_scales_cartesian`, ``source`` the J it checks, as the message names
+    it."""
+    overrun = _periodic_overrun_cartesian(spatial, n_scales, kernel_size, True)
     if overrun is None:
         return
     level, size, width, step = overrun
 
-    def fits(m: int, option: str | None) -> bool:
+    def fits(m: int) -> bool:
         divisible = all(s % 2 ** (m - 1) == 0 for s in spatial)
-        found = _has_lowpass_cartesian(option, tensor_prod)
-        return divisible and _periodic_overrun_cartesian(spatial, m, kernel_size, found) is None
+        return divisible and _periodic_overrun_cartesian(spatial, m, kernel_size, True) is None
 
-    # A block of a tensor product names its low-pass filter, which the user may turn off.
-    named = tensor_prod and has_lowpass
     unit = 2 ** (n_scales - 1)
     least = unit
-    while _periodic_overrun_cartesian((least,), n_scales, kernel_size, has_lowpass) is not None:
+    while _periodic_overrun_cartesian((least,), n_scales, kernel_size, True) is not None:
         least += unit
-    # The largest J that fits with the caller's lowpass, and, for a tensor product with
-    # lowpass="ST", the largest J that fits without a low-pass filter, if it is larger.
-    largest = max((m for m in range(1, n_scales) if fits(m, lowpass)), default=None)
+    largest = max((m for m in range(1, n_scales) if fits(m)), default=None)
     remedies = [f"{label} ≤ {largest}"] if largest is not None else []
-    if lowpass == "ST":
-        open_largest = max((m for m in range(1, n_scales + 1) if fits(m, None)), default=None)
-        if open_largest is not None and (largest is None or open_largest > largest):
-            remedies.append(
-                "lowpass=None"
-                if open_largest == n_scales
-                else f"lowpass=None with {label} ≤ {open_largest}"
-            )
     samples = f"{size} sample{'s' if size != 1 else ''}"
     held = (
         f"an axis holds {samples}"
@@ -1602,9 +1580,7 @@ def _check_periodic_cartesian(
     the_step = {
         "convolution": "the convolution",
         "downsampling": "the next downsampling",
-        "lowpass": 'the smoothing of the low-pass filter (lowpass="ST")'
-        if named
-        else "the smoothing of the low-pass filter",
+        "lowpass": "the smoothing of the low-pass filter",
     }[step]
     rules = ", ".join(
         [size_rule, "M-CONV" if step == "convolution" else "M-DOWN"]
@@ -1613,7 +1589,7 @@ def _check_periodic_cartesian(
     use = ", ".join([*remedies, "or larger data"]) if remedies else "larger data"
     raise ValueError(
         f"{source} with {pbc_label}=True needs every axis of {what} to hold at least "
-        f"{least} samples{' with its low-pass filter' if named else ''}, but its shape is "
+        f"{least} samples, but its shape is "
         f"{tuple(spatial)}: {held}, and {the_step} pads it by {width}, more than a periodic "
         f"axis gives in one wrap (maths.md {rules}). Use {use}."
     )

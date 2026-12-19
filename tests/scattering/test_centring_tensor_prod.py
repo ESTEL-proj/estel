@@ -178,39 +178,39 @@ def _assert_equal(stats: Any, expected: dict[str, Any], families: tuple[str, ...
 
 
 @pytest.mark.parametrize(
-    ("shape", "blocks", "pbc", "J", "L", "lowpass", "norm"),
+    ("shape", "blocks", "pbc", "J", "L", "norm"),
     [
         pytest.param(
-            (1, 2, 16, 16), (1, 1), (False, False), (2, 2), (2, 2), "ST", "self",
+            (1, 2, 16, 16), (1, 1), (False, False), (2, 2), (2, 2), "self",
             id="1d-1d-open-cross",
         ),
         pytest.param(
-            (2, 1, 16, 16), (1, 1), (True, False), (2, 2), (2, 2), "ST", "none",
+            (2, 1, 16, 16), (1, 1), (True, False), (2, 2), (2, 2), "none",
             id="1d-1d-one-periodic",
         ),
         pytest.param(
-            (1, 2, 16, 16), (1, 1), (True, True), (2, 2), (2, 2), "ST", "none",
+            (1, 2, 16, 16), (1, 1), (True, True), (2, 2), (2, 2), "none",
             id="1d-1d-periodic-cross",
         ),
         pytest.param(
-            (1, 1, 16, 16, 16), (2, 1), (False, False), (2, 2), (2, 2), None, "none",
+            (1, 1, 16, 16, 16), (2, 1), (False, False), (2, 2), (2, 2), "none",
             id="2d-1d-open",
         ),
         # Another number of orientations in each block, without a mask: those with one are in
         # test_masks_oracle_tensor_prod.py. Every S3 and S4 is corrected, and none left out.
         pytest.param(
-            (1, 1, 8, 16, 16), (1, 2), (False, False), (1, 2), (2, 4), "ST", "none",
+            (1, 1, 8, 16, 16), (1, 2), (False, False), (1, 2), (2, 4), "none",
             id="1d-2d-open-l-2-4",
         ),
         # LF6: the low-pass filter of every block in S3 and S4, the 2D block periodic and the
         # 1D block open; then three blocks, J = 1 in each.
         pytest.param(
-            (1, 1, 16, 16, 8), (2, 1), (True, False), (2, 2), (4, 2), "ST", "self",
+            (1, 1, 16, 16, 8), (2, 1), (True, False), (2, 2), (4, 2), "self",
             id="2d-1d-one-periodic",
         ),
         pytest.param(
-            (1, 1, 8, 8, 8, 8), (2, 1, 1), (False, True, False), (1, 1, 1), (2, 2, 2), "ST",
-            "none", id="2d-1d-1d-mixed",
+            (1, 1, 8, 8, 8, 8), (2, 1, 1), (False, True, False), (1, 1, 1), (2, 2, 2), "none",
+            id="2d-1d-1d-mixed",
         ),
     ],
 )  # fmt: skip
@@ -220,16 +220,15 @@ def test_the_statistics_equal_the_oracle(
     pbc: tuple[bool, ...],
     J: tuple[int, ...],  # noqa: N803
     L: tuple[int, ...],  # noqa: N803
-    lowpass: str | None,
     norm: str,
 ) -> None:
     """``mean``, ``var`` and S1 to S4 of ESTEL equal those of the oracle, centred as M-COV
-    says. With J = 2 in a block, a level has arms of two widths, so that a pair's window differs
-    from its maps' own."""
+    says, the low-pass filter of every block included (M-LOWPASS, M-LP). With J = 2 in a block,
+    a level has arms of two widths, so that a pair's window differs from its maps' own."""
     data = _data(shape, blocks, pbc)
-    stats = _operator(data, list(J), list(L), lowpass=lowpass).apply(data, norm=norm)
+    stats = _operator(data, list(J), list(L)).apply(data, norm=norm)
     expected = spec.spec_apply_tensor_prod(
-        _numpy(data.array), blocks, list(pbc), J, L, lowpass=lowpass, norm=norm, standardize=False
+        _numpy(data.array), blocks, list(pbc), J, L, norm=norm, standardize=False
     )
     _assert_equal(stats, expected, FAMILIES)
 
@@ -240,7 +239,7 @@ def test_the_mean_of_an_arm_in_s3_runs_over_the_window_of_the_pair() -> None:
     over its own window, in place of that of the pair (M-WIN), would change S3 by a large part."""
     mask = _missing((32,), (7,), (8,), (10,))
     data = _data((1, 1, 32), (1,), (True,), mask)
-    operator = _operator(data, [3], [2], lowpass=None)
+    operator = _operator(data, [3], [2])
     means = _plan(operator).loop.second((2,)).means
     assert means is not None
     assert means.band_window is not None
@@ -248,8 +247,7 @@ def test_the_mean_of_an_arm_in_s3_runs_over_the_window_of_the_pair() -> None:
     kept = [own[means.arm_windows[0]], own[means.band_window]]
     assert kept == [3, 2], "precondition of the case"
     expected = spec.spec_apply_tensor_prod(
-        _numpy(data.array), (1,), [True], [3], [2], mask=mask, lowpass=None, norm="none",
-        standardize=False,
+        _numpy(data.array), (1,), [True], [3], [2], mask=mask, norm="none", standardize=False,
     )  # fmt: skip
     _assert_equal(operator.apply(data, norm="none"), expected, FAMILIES)
 

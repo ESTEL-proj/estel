@@ -12,6 +12,7 @@ terms 0 whatever the data, in ``test_zero_terms_tensor_prod.py``; the gradients,
 from __future__ import annotations
 
 import itertools
+import math
 import warnings
 from typing import Any
 
@@ -52,7 +53,6 @@ def _statistics(data: DataTensorProd, J: list[int], L: list[int]) -> STStatistic
 # ---------------------------------------------------------------------- the coefficients
 
 
-@pytest.mark.parametrize("lowpass", ["ST", None], ids=["ST", "none"])
 @pytest.mark.parametrize(
     ("shape", "J", "L", "with_lowpass", "without"),
     [
@@ -66,21 +66,25 @@ def test_the_counts_of_the_card(
     L: list[int],  # noqa: N803
     with_lowpass: int,
     without: int,
-    lowpass: str | None,
 ) -> None:
     """The coefficients of one channel, ``mean`` and ``var`` included, from the grids of the
     layout and without computing the statistics (maths.md §3.9): 811,678 for J = (4, 6) and
-    L = (4, 2), +38.2 % on ``lowpass=None``; 39,203,270 for J = (4, 6, 2) and L = (4, 2, 2),
-    +111.8 %. Periodic blocks of the smallest sizes the limit on J accepts. Each case counts
-    with one value of ``lowpass``, so that each builds one plan."""
+    L = (4, 2), 38.2 % more than the wavelet scales alone; 39,203,270 for J = (4, 6, 2) and
+    L = (4, 2, 2), 111.8 % more. Periodic blocks of the smallest sizes the limit on J accepts.
+    The count of the wavelet scales alone is that of the formula of maths.md §3.9 with
+    λ_a = 0, since no plan leaves the low-pass filters out (M-LP)."""
     geometries = [Data2D, *[Data1D] * (len(J) - 1)]
     data = DataTensorProd(np.zeros((1, 1, *shape)), geometries, pbc=[True] * len(J))
-    plan = build_statistics_plan_tensor_prod(data, J, L=L, lowpass=lowpass)
+    plan = build_statistics_plan_tensor_prod(data, J, L=L)
     count = sum(
         int(np.count_nonzero(grid.exists, axis=1)[grid.kinds].sum())
         for grid in _grid.grids_tensor_prod(plan)
     )
-    assert count == (with_lowpass if lowpass == "ST" else without)
+    assert count == with_lowpass
+    s1 = math.prod(j * n for j, n in zip(J, L, strict=True))
+    s3 = math.prod(n**2 * j * (j + 1) // 2 for j, n in zip(J, L, strict=True))
+    s4 = math.prod(n**3 * j * (j + 1) * (j + 2) // 6 for j, n in zip(J, L, strict=True))
+    assert 2 + 2 * s1 + s3 + s4 == without
     gain = {"2d-1d": 38.2, "2d-1d-1d": 111.8}[f"2d{'-1d' * (len(J) - 1)}"]
     assert round(100 * (with_lowpass / without - 1), 1) == gain
 

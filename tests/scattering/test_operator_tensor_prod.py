@@ -12,6 +12,7 @@ that say what to do.
 
 from __future__ import annotations
 
+import inspect
 import warnings
 from typing import Any
 
@@ -26,7 +27,7 @@ from estel.functional import _scattering
 from estel.scattering._plan import STPlanTensorProd
 from estel.statistics._layout import gather_tensor_prod, layout_tensor_prod
 from estel.wavelets._operator_tensor_prod import WaveletOperatorTensorProd
-from tests.parity._compare import SCALE_AXES, assert_parity, wavelet_terms
+from tests.parity._compare import assert_parity
 
 pytestmark = [
     pytest.mark.maths("M-DATA-TENSORPROD", "M-DEF-TENSORPROD", "M-LP", "M-IDX-TENSORPROD"),
@@ -70,26 +71,19 @@ def test_one_block_is_the_cartesian_geometry(
 ) -> None:
     """A tensor product of one block gives the statistics of its Cartesian geometry (maths.md
     OP-82, M-IDX-TENSORPROD, "One block"), open and periodic, with cross channels,
-    ``norm="self"`` and the standardisation: with ``lowpass="ST"``, on every coefficient, the
-    low-pass terms of M-LOWPASS included and the terms 0 whatever the data left out alike, since
-    LF6; with ``lowpass=None``, at the wavelet scales."""
+    ``norm="self"`` and the standardisation: on every coefficient, the low-pass terms of
+    M-LOWPASS included and the terms 0 whatever the data left out alike, since LF6."""
     field = _field(shape)
     plain = cls(field, pbc=pbc)
     product = DataTensorProd(field, [cls], pbc=[pbc])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
         expected = STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)
-        with_lowpass = STOperatorTensorProd(product, [2], [L])
-        without = STOperatorTensorProd(product, [2], [L], lowpass=None)
-    reference = expected.apply(plain)
-    stats, plain_stats = with_lowpass.apply(product), without.apply(product)
+        operator = STOperatorTensorProd(product, [2], [L])
+    reference, stats = expected.apply(plain), operator.apply(product)
     for family in ("mean", "var", "S1", "S2", "S3", "S4"):
         expected_grid = _numpy(reference.full_grid(family))
         assert_parity(_numpy(stats.full_grid(family)), expected_grid)
-        found_grid = _numpy(plain_stats.full_grid(family))
-        if family in SCALE_AXES:
-            expected_grid = wavelet_terms(expected_grid, found_grid, family)
-        assert_parity(found_grid, expected_grid)
 
 
 def test_functional_scattering_is_apply() -> None:
@@ -123,7 +117,7 @@ def test_from_statistics_rebuilds_the_operator(tmp_path: Any) -> None:
         STOperatorTensorProd.from_statistics(
             single_domain.apply(Data2D(_field((1, 1, 16, 16)), pbc=True))
         )
-    assert "STOperatorTensorProd(J=[2, 1], L=[4, 2], lowpass='ST'" in repr(rebuilt)
+    assert "STOperatorTensorProd(J=[2, 1], L=[4, 2], standardize=True" in repr(rebuilt)
 
 
 def test_a_wrong_reference_is_refused_before_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -183,8 +177,8 @@ def test_parts_of_another_geometry_are_refused(case: str) -> None:
 
 def test_arguments_are_checked_at_construction() -> None:
     """The errors of maths.md §3.1 and §3.10, at construction, saying what to do: single-domain
-    data, every pixel missing (OP-3), the spectrum (LF23), ``lowpass``, J and L per block
-    (OP-83), the sizes (OP-8), and data that differ from the plan when applied."""
+    data, every pixel missing (OP-3), the spectrum (LF23), J and L per block (OP-83), the
+    sizes (OP-8), and data that differ from the plan when applied."""
     data = _space_time()
     with pytest.raises(TypeError, match=r"for 1D and 2D data, use STOperator"):
         STOperatorTensorProd(Data2D(_field((1, 1, 16, 16)), pbc=True))
@@ -194,10 +188,6 @@ def test_arguments_are_checked_at_construction() -> None:
         STOperatorTensorProd(data, compute_PS=True)
     with pytest.raises(TypeError, match=r"compute_PS=1: pass None \(the default\) or False"):
         STOperatorTensorProd(data, compute_PS=1)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match=r'pass "ST"'):
-        STOperatorTensorProd(data, lowpass="PS")
-    with pytest.raises(ValueError, match=r'pass "ST"'):
-        STOperatorTensorProd(data, lowpass=True)  # type: ignore[arg-type]
     with pytest.raises(TypeError, match=r"one J per block"):
         STOperatorTensorProd(data, 2)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match=r"pass one per block"):
@@ -214,6 +204,20 @@ def test_arguments_are_checked_at_construction() -> None:
         operator.apply(DataTensorProd(_field((1, 1, 8, 8, 8)), [Data2D, Data1D], pbc=[True, True]))
     with pytest.raises(ValueError, match=r"Build a new\s+STOperatorTensorProd"):
         operator.apply(_space_time((1, 2, 8, 8, 8)))
+
+
+@pytest.mark.parametrize("value", ["ST", None, True, False, "PS"])
+def test_lowpass_is_refused_with_the_decision(value: object) -> None:
+    """``STOperatorTensorProd`` has no ``lowpass`` since 19 December 2026: every block always has
+    its low-pass filter (maths.md M-LP, M-LOWPASS). Any value, the former default ``"ST"``
+    included, raises a ``TypeError`` that names the decision and says what to do, rather than
+    Python's message on an unexpected argument; the signature has no ``lowpass``."""
+    data = _space_time()
+    with pytest.raises(TypeError, match=r"no lowpass since 19 December 2026.*Remove the argument"):
+        STOperatorTensorProd(data, lowpass=value)  # type: ignore[call-arg]
+    parameters = inspect.signature(STOperatorTensorProd).parameters
+    expected = ["data", "J", "L", "standardize", "cross_matrix", "compute_PS", "engine"]
+    assert list(parameters) == expected
 
 
 def test_every_block_has_its_lowpass_filter_and_empty_means_warn() -> None:

@@ -68,8 +68,6 @@ Scale = tuple[int, ...]
 
 ORIENTATIONS = {2: 4, 1: 2}
 """The default L of a block, per number of spatial axes (M-DATA-TENSORPROD, M-DEF-TENSORPROD)."""
-LOWPASS = ("ST", None)
-"""The values of ``lowpass`` for tensor products in ESTEL 1.0.0 (M-LP)."""
 THRESHOLDS = {2: 0.33, 1: 0.5}
 """τ_a, the threshold of a masked downsampling along a block, per number of its spatial axes: 0.33
 for a 2D block (M-DOWN-MASK), 0.5 for a 1D block (M-SMOOTH-1D) (M-MASK-TENSORPROD, "Notation")."""
@@ -140,7 +138,8 @@ def spec_defaults_tensor_prod(
     Implements M-DEF-TENSORPROD.
 
     J_a = ⌊log₂ min N⁽ᵃ⁾⌋ - 2 and L_a = 4 for a 2D block, 2 for a 1D block; K = 5 in every
-    block; ``lowpass="ST"``; the other parameters as in M-DEF.
+    block; the other parameters as in M-DEF. Every block has its low-pass filter, which no
+    parameter turns off (M-LP).
     """
     blocks = _check_blocks(blocks)
     sizes = _block_sizes(spatial_shape, blocks)
@@ -148,7 +147,6 @@ def spec_defaults_tensor_prod(
         "J": [math.floor(math.log2(min(block))) - 2 for block in sizes],
         "L": [ORIENTATIONS[n_axes] for n_axes in blocks],
         "K": cartesian.KERNEL_SIZE_CARTESIAN,
-        "lowpass": "ST",
         "norm": "self",
         "ref_batch_mean": False,
         "standardize": True,
@@ -326,22 +324,17 @@ def spec_lowpass_tensor_prod(
     blocks: Sequence[int],
     spatial_shape: Sequence[int],
     J: Sequence[int],  # noqa: N803
-    lowpass: str | None = "ST",
 ) -> list[bool]:
-    """Whether each block has a low-pass filter. Implements M-LP (existence; OP-34).
+    """Whether each block has a low-pass filter by 1.0.0's rule, which the masks of
+    ``spec_masks_tensor_prod`` follow. Implements M-LP (existence; OP-34).
 
-    With ``lowpass="ST"``, block a has one only if each of its sizes is divisible by 2^J_a; with
-    ``lowpass=None`` no block has one. Its scale is J_a, realised by the cascade of the
-    smoothing kernels: the field at level J_a along the block, with no further computation
-    (``spec_first_layer_tensor_prod``).
+    Block a has one only if each of its sizes is divisible by 2^J_a. Its scale is J_a, realised
+    by the cascade of the smoothing kernels: the field at level J_a along the block, with no
+    further computation (``spec_first_layer_tensor_prod``). Since LF6 every block has its
+    low-pass filter, whatever its sizes (``spec_lowpass_flags_tensor_prod``).
     """
-    if lowpass not in LOWPASS:
-        raise ValueError(f'lowpass={lowpass!r}: pass "ST" or None (M-LP).')
     sizes = _block_sizes(spatial_shape, _check_blocks(blocks))
-    return [
-        lowpass == "ST" and all(n % 2**j_a == 0 for n in block)
-        for j_a, block in zip(J, sizes, strict=True)
-    ]
+    return [all(n % 2**j_a == 0 for n in block) for j_a, block in zip(J, sizes, strict=True)]
 
 
 # ---------------------------------------------------------------------- index sets
@@ -720,11 +713,16 @@ def spec_masks_tensor_prod(
     blocks: Sequence[int],
     pbc: Sequence[bool],
     J: Sequence[int],  # noqa: N803
-    lowpass: str | None = "ST",
+    *,
+    flags: Sequence[bool] | None = None,
 ) -> dict[str, Any]:
     """Every mask and every window of M-MASK-TENSORPROD, for the mask m⁽⁰⁾ ``invalid`` (a boolean
     array of the spatial shape, True where a sample is missing, as ``spec_read_mask_tensor_prod``
-    returns it) and a configuration: ``blocks``, ``pbc`` and J per block, and ``lowpass`` (M-LP).
+    returns it) and a configuration: ``blocks``, ``pbc`` and J per block, with the low-pass
+    filters of 1.0.0's rule (``spec_lowpass_tensor_prod``, M-LP), or of ``flags``, one per block,
+    when given. ``flags`` is for tests only: all False gives the masks of the wavelet scales
+    alone, as those of 1D and 2D data in 1.0.0 (``tests/spec/test_mask_tensor_prod.py``, the
+    tests of one block); no public name of ESTEL turns the low-pass filter off.
     Implements M-MASK-TENSORPROD, with M-MASK, M-DOWN-MASK, M-BORDER-TENSORPROD and M-LP.
 
     Each mask is a boolean map of the product grid at its level, True (1) where invalid, keyed by
@@ -747,7 +745,9 @@ def spec_masks_tensor_prod(
     ``"lowpass"`` holds the flags of M-LP.
     """
     blocks = _check_blocks(blocks)
-    flags = spec_lowpass_tensor_prod(blocks, invalid.shape, J, lowpass)
+    if flags is None:
+        flags = spec_lowpass_tensor_prod(blocks, invalid.shape, J)
+    flags = [bool(f) for f in flags]
     sets = spec_index_sets_tensor_prod(J, flags)
 
     def down(m: NDArray[np.bool_], a: int, times: int) -> NDArray[np.bool_]:
@@ -1706,19 +1706,16 @@ def spec_proved_zero_lowpass_tensor_prod(
     return spec_proved_zero_tensor_prod(wavelet, pbc, masked)
 
 
-def spec_lowpass_flags_tensor_prod(blocks: Sequence[int], lowpass: str | None = "ST") -> list[bool]:
+def spec_lowpass_flags_tensor_prod(blocks: Sequence[int]) -> list[bool]:
     """Whether each block has its low-pass filter, with the low-pass filter of M-LOWPASS. Implements
-    M-LOWPASS ("Index": in a tensor product each block has the scale
-    j_a = J_a with ``lowpass="ST"``; "Tensor products": OP-34 removed).
+    M-LOWPASS ("Index": in a tensor product each block has the scale j_a = J_a; "Tensor
+    products": OP-34 removed), with M-LP (no option turns it off).
 
-    With ``lowpass="ST"`` every block has its low-pass filter, whatever its sizes: its level J_a - 1
-    needs them divisible by 2^(J_a - 1) only, as its wavelets do. With ``lowpass=None`` no block
-    has one. 1.0.0's rule, which drops it with a warning when a size is not divisible by 2^J_a, is
-    ``spec_lowpass_tensor_prod``.
+    Every block has its low-pass filter, whatever its sizes: its level J_a - 1 needs them
+    divisible by 2^(J_a - 1) only, as its wavelets do. 1.0.0's rule, which drops it with a
+    warning when a size is not divisible by 2^J_a, is ``spec_lowpass_tensor_prod``.
     """
-    if lowpass not in LOWPASS:
-        raise ValueError(f'lowpass={lowpass!r}: pass "ST" or None (M-LOWPASS, M-LP).')
-    return [lowpass == "ST"] * len(_check_blocks(blocks))
+    return [True] * len(_check_blocks(blocks))
 
 
 def spec_statistics_lowpass_tensor_prod(
@@ -1727,7 +1724,6 @@ def spec_statistics_lowpass_tensor_prod(
     J: Sequence[int],  # noqa: N803
     L: Sequence[int],  # noqa: N803
     pbc: Sequence[bool],
-    lowpass: str | None = "ST",
     invalid: Mask = None,
     cross_matrix: Any = None,
     standardize: bool = True,
@@ -1751,17 +1747,16 @@ def spec_statistics_lowpass_tensor_prod(
        (OP-3); a window of one sample gives NaN too, for S1 (``common.spec_first_moment_window``)
        as for S2, S3 and S4 (M-COV, "The window").
 
-    ``lowpass`` is ``"ST"`` or ``None``, read by ``spec_lowpass_flags_tensor_prod``: with
-    ``"ST"`` every block has its low-pass filter, whatever its sizes (OP-34 removed). The
-    shapes: S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3 ``(…, *J', *J', *L, *L)``, S4
-    ``(…, *J', *J', *J', *L, *L, *L)``, J'_a = J_a + 1 with the low-pass filter; NaN at the other
-    orientations of a low-pass block. No normalisation.
+    Every block has its low-pass filter, whatever its sizes (``spec_lowpass_flags_tensor_prod``;
+    OP-34 removed; M-LP). The shapes: S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3
+    ``(…, *J', *J', *L, *L)``, S4 ``(…, *J', *J', *J', *L, *L, *L)``, J'_a = J_a + 1; NaN at the
+    other orientations of a low-pass block. No normalisation.
     """
     blocks = _check_blocks(blocks)
     n_blocks, n_spatial = len(blocks), sum(blocks)
     nb, nc = x.shape[:2]
     pairs = common._channel_pairs(cross_matrix, nc)
-    flags = spec_lowpass_flags_tensor_prod(blocks, lowpass)
+    flags = spec_lowpass_flags_tensor_prod(blocks)
     sets = spec_index_sets_lowpass_tensor_prod(J, flags)
     extended = [j_a + int(lp) for j_a, lp in zip(J, flags, strict=True)]
     ones = (1,) * n_blocks
@@ -1851,7 +1846,6 @@ def spec_normalize_lowpass_tensor_prod(
     stats: Statistics,
     reference: Statistics,
     J: Sequence[int],  # noqa: N803
-    lowpass: str | None = "ST",
 ) -> Statistics:
     """The statistics with the low-pass filter in S3 and S4 divided by the reference. Implements
     M-LOWPASS ("Normalisation": in a tensor product the low-pass scales
@@ -1859,12 +1853,10 @@ def spec_normalize_lowpass_tensor_prod(
 
     The division of ``spec_normalize_tensor_prod`` over every scale of J_all, the low-pass
     scales of the reference included: S3 by sigma_{c1}(j₂, l₂) sigma_{c2}(j₃, l₃) and S4 by
-    sigma_{c1}(j₁, l₁) sigma_{c2}(j₂, l₂), with j ∈ J_all. ``lowpass`` as in
-    ``spec_statistics_lowpass_tensor_prod``.
+    sigma_{c1}(j₁, l₁) sigma_{c2}(j₂, l₂), with j ∈ J_all, J'_a = J_a + 1 in every block, as
+    in ``spec_statistics_lowpass_tensor_prod``.
     """
-    if lowpass not in LOWPASS:
-        raise ValueError(f'lowpass={lowpass!r}: pass "ST" or None (M-LOWPASS, M-LP).')
-    extended = [j_a + int(lowpass == "ST") for j_a in J]
+    extended = [j_a + 1 for j_a in J]
     return spec_normalize_tensor_prod(stats, reference, extended)
 
 
@@ -1879,7 +1871,6 @@ def spec_apply_tensor_prod(
     L: Any = None,  # noqa: N803
     *,
     mask: Any = None,
-    lowpass: str | None = "ST",
     norm: str = "self",
     ref: Statistics | None = None,
     ref_batch_mean: bool = False,
@@ -1893,8 +1884,8 @@ def spec_apply_tensor_prod(
 
     1. promotion to ``(Nb, Nc, …)``, J and L per block, and channel pairs (M-DATA-TENSORPROD,
     M-DEF-TENSORPROD,
-       M-CHAN); the low-pass filters, of every block with ``lowpass="ST"``
-       (``spec_lowpass_flags_tensor_prod``; M-LOWPASS, since LF6);
+       M-CHAN); the low-pass filters, of every block (``spec_lowpass_flags_tensor_prod``;
+       M-LOWPASS, since LF6; M-LP);
     2. to 4. ``spec_statistics_lowpass_tensor_prod`` (M-COV, M-WIN; M-LOWPASS, since LF6): the
        data mean removed first over the spatial axes of every block, the standardisation if
        asked (M-STD), ``mean`` and ``var`` over the same axes, without border (M-MOM, ``var``
@@ -1930,7 +1921,7 @@ def spec_apply_tensor_prod(
         array, blocks, pbc, J, L, mask=mask
     )
     invalid = spec_read_mask_tensor_prod(x, blocks, mask)
-    flags = spec_lowpass_flags_tensor_prod(blocks, lowpass)
+    flags = spec_lowpass_flags_tensor_prod(blocks)
     out: Statistics = {"J": n_scales, "L": n_orient, "lowpass": flags}
     if invalid is not None:
         # x ← (1 - m⁽⁰⁾) x before anything else (OP-27), with where: a NaN read as the mask is 0.
@@ -1945,7 +1936,6 @@ def spec_apply_tensor_prod(
             n_scales,
             n_orient,
             periodic,
-            lowpass,
             invalid,
             cross_matrix,
             standardize,
@@ -1956,7 +1946,7 @@ def spec_apply_tensor_prod(
         # ref is None exactly with norm="self", checked above (M-NORM).
         reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {
-            **spec_normalize_lowpass_tensor_prod(out, reference, n_scales, lowpass),
+            **spec_normalize_lowpass_tensor_prod(out, reference, n_scales),
             "reference": reference,
         }
     if flatten:  # 6

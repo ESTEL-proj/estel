@@ -81,7 +81,7 @@ def _oracle_zero(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         stats = spec.spec_statistics_lowpass_tensor_prod(
-            fields, list(blocks), list(J), list(L), list(pbc), "ST", mask, standardize=False
+            fields, list(blocks), list(J), list(L), list(pbc), mask, standardize=False
         )
     n_blocks, zero = len(blocks), set()
     for family, n_scales in (("S3", 2), ("S4", 3)):
