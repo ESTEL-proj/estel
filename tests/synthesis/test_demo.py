@@ -9,10 +9,10 @@ statistics, of the loss or of L-BFGS moves them from iteration 1. The test runs 
 script's own call, and compares the map at iteration 20 and the first 20 losses with
 ``assets/demo/iteration_20.npz``, which ``make demo`` writes with the GIF.
 
-Slow: twenty iterations of L-BFGS on the 64 x 64 map of the demonstration, which a smaller map
-would not check (0.44 s of wall time and 0.56 s of CPU on an Apple M1 Pro, close to the 1 s of a
-fast-tier test; not measured on CI's runners). It runs on PyTorch in float32, whatever the dtype
-of the run. On the JAX backend, which has no L-BFGS before step 2 (LF1), it does nothing:
+It runs in the fast tier, so that a pull request that changes the statistics or the synthesis
+fails before it merges, and runs ``make demo``. It runs on PyTorch in float32, whatever the dtype
+of the run, on the 64 x 64 map of the demonstration, which a smaller map would not check. On the
+JAX backend, which has no L-BFGS before step 2 (LF1), it does nothing:
 ``tests/synthesis/test_api.py`` checks the error a synthesis raises there.
 """
 
@@ -28,8 +28,6 @@ import pytest
 from estel import _config
 from estel.backend import _registry
 from estel.backend._protocol import Backend
-
-pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "assets" / "demo" / "make_demo.py"
