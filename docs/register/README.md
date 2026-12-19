@@ -110,7 +110,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
 | [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | — | Mathematical choice |
 | [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a.4 | — | Mathematical choice |
-| [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | N_max on blocks of different sizes and dimensions; J_PS on blocks of different sizes and dimensions; the joint bins of a tensor product; the border β_b on 1D and product blocks (its J₀ Hankel transform is 2D); the spectral coverage in every geometry: the band of frequencies, the number and the width of the bins | New feature |
+| [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | N_max on blocks of different sizes and dimensions; J_PS on blocks of different sizes and dimensions; the joint bins of a tensor product; the border β_b on 1D and product blocks (its J₀ Hankel transform is 2D); the spectral coverage in every geometry: the band of frequencies, the number and the width of the bins; how the spectra of 1D and tensor-product data ask for their low-pass bins, since no operator has a lowpass parameter (19 December 2026) | New feature |
 | [LF11](LF11.md) | Plotting, diagnostics and gaussianise | 2a.X | the generator of `gaussianise`, after the comparison: the default, one function with `method=` or several, the names | New feature |
 
 ### Can be treated
