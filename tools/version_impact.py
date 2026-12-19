@@ -2,13 +2,23 @@
 
 Rules (docs/policy/VERSIONING.md; reference, §7.2):
 
-* ``api/manifest.json``: an entry removed or changed -> major; an entry added -> minor;
+* ``api/manifest.json``: an entry removed or changed -> major, or minor with the label
+  ``minor-api-break``, which only a maintainer sets; an entry added -> minor;
 * the geometry registry changed -> major (paths in ``GEOMETRY_REGISTRY``; none yet);
 * a reference counter or its references changed -> minor, since a patch leaves reference values
   unchanged; whether it is a major is decided by the maintainers, not by this tool (reference,
   §7.1);
 * the ``bench`` label -> minor;
 * anything else -> patch.
+
+The label ``minor-api-break`` (step 2; decision of the maintainer, 19 December 2026): a public
+name of step 2 removed or changed may ship in a minor, when a maintainer sets the label on its
+pull request and says why in it (docs/policy/VERSIONING.md). It lowers to a minor only what an
+entry of ``api/manifest.json`` removed or changed requires, and each reason it lowers says so;
+every other rule holds as it is. With the label and no entry removed or changed, the tool notes
+that the label has no effect, and does not fail. Only a maintainer sets it, but the tool cannot
+check who did, nor whether the name is of step 2: it receives the names of the labels, not who
+set them, and lowers any entry removed or changed.
 
 A PR whose changed files are all under ``.github/`` does not change the package: it needs no
 news fragment and is reported as "no package change". ``.github/`` is protected, so such PRs,
@@ -93,6 +103,10 @@ VERSION_FORM = (
 
 # The reason the `bench` label gives; check_release recognises it, to advise removing the label.
 BENCH_REASON = "the `bench` label is set"
+# The label that lowers to a minor what an entry of api/manifest.json removed or changed requires
+# (step 2; docs/policy/VERSIONING.md), and what each reason it lowers says.
+MINOR_API_BREAK = "minor-api-break"
+LOWERED = f"major lowered to minor by the label {MINOR_API_BREAK}, set by a maintainer"
 
 
 @dataclass
@@ -447,6 +461,16 @@ def check_counters(
             )
 
 
+def note_unused_label(labels: set[str], impact: Impact) -> None:
+    """With the label ``minor-api-break`` and no entry of ``api/manifest.json`` removed or
+    changed, the label lowers nothing: say so, without failing."""
+    if MINOR_API_BREAK in labels:
+        impact.notes.append(
+            f"the label {MINOR_API_BREAK} has no effect: no entry of {MANIFEST} is removed or "
+            "changed. It can be removed."
+        )
+
+
 def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -> Impact:
     impact = Impact()
     merge_base = git(root, "merge-base", base, head).strip()
@@ -472,6 +496,7 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
                 "the `bench` label is ignored: a PR that changes only "
                 f"{NON_PACKAGE_PREFIX} cannot change performance. Remove the label."
             )
+        note_unused_label(labels, impact)
         return impact
 
     # The files read at the merge base and at the head: one git call (read_files).
@@ -480,17 +505,24 @@ def assess(root: Path, base: str, head: str, pr: int | None, labels: set[str]) -
         root, (merge_base, head), (COUNTERS_FILE, "pyproject.toml", CHANGELOG, manifest)
     )
 
-    # Public API.
+    # Public API. The label minor-api-break lowers to a minor what a removed or changed entry
+    # requires, and nothing else (step 2; docs/policy/VERSIONING.md).
+    breaking: list[str] = []
     if manifest in changed:
         old = load_manifest_text(files.show(merge_base, manifest), f"{manifest} at {base}")
         new = load_manifest_text(files.show(head, manifest), f"{manifest} at {head}")
         diff = compare(old, new)
-        for name in diff.removed:
-            impact.require("major", f"{name} removed from {manifest}")
-        for name in diff.changed:
-            impact.require("major", f"{name} changed in {manifest}")
+        breaking = [f"{name} removed from {manifest}" for name in diff.removed]
+        breaking += [f"{name} changed in {manifest}" for name in diff.changed]
+        for reason in breaking:
+            if MINOR_API_BREAK in labels:
+                impact.require("minor", f"{reason} ({LOWERED})")
+            else:
+                impact.require("major", reason)
         for name in diff.added:
             impact.require("minor", f"{name} added to {manifest}")
+    if not breaking:
+        note_unused_label(labels, impact)
 
     # Geometry registry.
     for path in sorted(changed & set(GEOMETRY_REGISTRY)):
