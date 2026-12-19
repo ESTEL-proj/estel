@@ -17,7 +17,8 @@ pull request and says why in it (docs/policy/VERSIONING.md). It lowers to a mino
 entry of ``api/manifest.json`` removed or changed requires, and each reason it lowers says so;
 every other rule holds as it is. With the label and no entry removed or changed, the tool notes
 that the label has no effect, and does not fail. Only a maintainer sets it, but the tool cannot
-check who did: it receives the names of the labels, not who set them.
+check who did, nor whether the name is of step 2: it receives the names of the labels, not who
+set them, and lowers any entry removed or changed.
 
 A PR whose changed files are all under ``.github/`` does not change the package: it needs no
 news fragment and is reported as "no package change". ``.github/`` is protected, so such PRs,
