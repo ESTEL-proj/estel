@@ -22,8 +22,10 @@ the coefficients on the issue.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Sequence
 from functools import cache
 from typing import Any
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -87,29 +89,49 @@ def _scattering_runs() -> list[Any]:
     return out
 
 
-def _oracle(name: str, lowpass: str | None) -> dict[str, Any]:
+INDEX_SETS = spec.spec_index_sets_lowpass_tensor_prod
+
+
+def _oracle(name: str, lowpass: str | None, second_layer: bool) -> dict[str, Any]:
     """The oracle on the field of the configuration ``name`` of ``scattering_tensor_prod``,
-    without normalisation, with its parameters."""
+    without normalisation, with its parameters, computing S3 and S4 only where the test compares
+    them: with ``second_layer``, at STL's scales, the wavelet scales of every block (those
+    ``wavelet_terms_tensor_prod`` keeps); without, at none, their grids staying NaN. For the run,
+    the index sets of S3 and S4 that ``spec_statistics_lowpass_tensor_prod`` and its windows read
+    (``spec_index_sets_lowpass_tensor_prod``) keep those scales only: every coefficient computed
+    takes the same steps as in the whole run, and the same value, bit for bit."""
+
+    def index_sets(J: Sequence[int], flags: Sequence[bool]) -> dict[str, list[Any]]:  # noqa: N803
+        sets = INDEX_SETS(J, flags)
+
+        def kept(scales: tuple[tuple[int, ...], ...]) -> bool:
+            return second_layer and all(
+                j_a < J_a for j in scales for j_a, J_a in zip(j, J, strict=True)
+            )
+
+        return {**sets, **{f: [s for s in sets[f] if kept(s)] for f in ("S3", "S4")}}
+
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
     case = parameters["cases"][config["case"]]
-    return spec.spec_apply_tensor_prod(
-        _arrays("scattering_tensor_prod")[f"{name}_field"],
-        [AXES[block] for block in case["blocks"]],
-        case["pbc"],
-        case["J"],
-        lowpass=lowpass,
-        norm="none",
-        standardize=config.get("standardize", False),
-        cross_matrix=config.get("cross_matrix"),
-    )
+    with mock.patch.object(spec, "spec_index_sets_lowpass_tensor_prod", index_sets):
+        return spec.spec_apply_tensor_prod(
+            _arrays("scattering_tensor_prod")[f"{name}_field"],
+            [AXES[block] for block in case["blocks"]],
+            case["pbc"],
+            case["J"],
+            lowpass=lowpass,
+            norm="none",
+            standardize=config.get("standardize", False),
+            cross_matrix=config.get("cross_matrix"),
+        )
 
 
 @cache
 def _oracle_without_lowpass(name: str) -> dict[str, Any]:
-    """``_oracle(name, None)``, computed once for both runs of a configuration whose S3 and S4
-    are not compared. The tests read it and never change it."""
-    return _oracle(name, None)
+    """``_oracle(name, None, False)``, without S3 and S4, computed once for both runs of a
+    configuration where they compare none. The tests read it and never change it."""
+    return _oracle(name, None, False)
 
 
 @pytest.mark.parametrize(("name", "lowpass"), _scattering_runs())
@@ -119,11 +141,13 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     normalisation; but what ESTEL changed on purpose (``tests/parity/_compare.REMOVED``): on open
     blocks, S3 and S4, and the S1 and S2 means that the crop of M-CROP leaves empty (LF57), which
     are NaN in the oracle; ``var``, and the S2 of the scales M-COV corrects (LF33); the S1 and S2
-    of the scales with a low-pass filter (LF6). Where S3 and S4 are not compared, the oracle runs
-    with ``lowpass=None``: the same function without the low-pass scales, whose S1 and S2 at the
-    wavelet scales are those of ``"ST"`` (M-LOWPASS), since LF6 computes S3 and S4 at every scale
-    of J' (G took 0.84 s of CPU with them, 0.47 s without); its run is then the same for both
-    runs of the configuration, and computed once (``_oracle_without_lowpass``).
+    of the scales with a low-pass filter (LF6). The oracle computes S3 and S4 only where they are
+    compared, at STL's scales (``_oracle``), since LF6 computes them at every scale of J' (A-st
+    took 0.71 s of CPU with them all, 0.42 s with these; G-st 0.70 s, 0.04 s without them).
+    Where they are not compared, it runs with ``lowpass=None``: the same function without the
+    low-pass scales, whose S1 and S2 at the wavelet scales are those of ``"ST"`` (M-LOWPASS); its
+    run is then the same for both runs of the configuration, and computed once
+    (``_oracle_without_lowpass``).
 
     Slow: case D, three blocks, about 0.8 s of CPU locally and over 1 s on CI.
     """
@@ -131,8 +155,10 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     config = parameters["configs"][name]
     arrays = _arrays("scattering_tensor_prod")
     prefix = f"{name}_{MODES[lowpass]}"
-    second_layer = any(compares("scattering_tensor_prod", name, f) for f in ("S3", "S4"))
-    out = _oracle(name, lowpass) if second_layer else _oracle_without_lowpass(name)
+    second_layer = lowpass == "ST" and any(
+        compares("scattering_tensor_prod", name, f) for f in ("S3", "S4")
+    )
+    out = _oracle(name, lowpass, True) if second_layer else _oracle_without_lowpass(name)
     scale = float(np.sqrt(np.max(arrays[f"{prefix}_var"])))
     assert_parity(out["mean"], arrays[f"{prefix}_mean"], scale=scale)
     if compares("scattering_tensor_prod", name, "var"):

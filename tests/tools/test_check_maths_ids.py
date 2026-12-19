@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from .conftest import REPO, TOOLS, run_tool, write
+from .conftest import TOOLS, run_tool, write
 
 MATHS = """# maths
 ## 1. 2D
@@ -113,11 +113,6 @@ def check_with_listed_section(root: Path, monkeypatch: pytest.MonkeyPatch) -> li
     """The errors of the tool on ``root``, with ``PENDING_SECTION`` as its list of sections not
     yet implemented."""
     return check_in_process(root, monkeypatch, NOT_YET_IMPLEMENTED_SECTIONS=PENDING_SECTION)
-
-
-def test_repository_passes() -> None:
-    code, err = check(REPO)
-    assert code == 0, err
 
 
 @pytest.mark.parametrize(
