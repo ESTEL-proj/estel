@@ -539,13 +539,13 @@ def _product_rows_tensor_prod(
     tables = [np.array(scales, dtype=np.int64).reshape(len(scales), k) for scales in per_block]
     combos = np.stack([table[i] for table, i in zip(tables, index, strict=True)], axis=2)
     # The chunks of ``absent``, found by the position of their tuple of k scales in each block
-    # (an index set: each tuple once).
+    # (an index set: each tuple once); -1 where the block has no such tuple.
     positions = [{tuple(scale): i for i, scale in enumerate(scales)} for scales in per_block]
     where = (
-        [positions[a].get(tuple(multi[a] for multi in key)) for a in range(n_blocks)]
+        [positions[a].get(tuple(multi[a] for multi in key), -1) for a in range(n_blocks)]
         for key in absent
     )
-    dropped = [np.ravel_multi_index(found, sizes) for found in where if None not in found]
+    dropped = [np.ravel_multi_index(found, sizes) for found in where if min(found) >= 0]
     keep = ~np.isin(np.arange(combos.shape[0]), np.asarray(dropped, dtype=np.int64))
     scales = combos.reshape(combos.shape[0], k * n_blocks)[keep]
     rows = [
