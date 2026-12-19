@@ -147,8 +147,8 @@ def spec_centre_data(
     twice: μ is rounded at the scale of the data, so the mean of ``x - μ`` over the valid pixels,
     zero in exact arithmetic, is removed in turn, and is not counted in μ. Both removals come
     before the standardisation and before ``mean`` and ``var`` are taken. Without
-    ``standardize``, μ is kept as ``mean``. With ``standardize``, the centred field is also
-    divided by sigma, ``sigma² = ⟨(x - μ)²⟩``, μ and sigma are kept as ``mean_pre_std`` and
+    ``standardize``, μ is kept as ``mean``. With ``standardize``, the centred field x_c is also
+    divided by sigma, ``sigma² = ⟨x_c²⟩``, μ and sigma are kept as ``mean_pre_std`` and
     ``std_pre_std``, and ``mean`` is that of the standardised field over its valid pixels, 0 up
     to rounding, as M-STD and M-ORDER say: ``mean`` keeps its values of 1.0.0. ``var`` is the
     variance of the field over its valid pixels, ``⟨x'²⟩`` with x' the field returned (OP-11).

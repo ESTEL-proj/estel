@@ -488,7 +488,8 @@ class TestShift:
             cartesian.spec_statistics_lowpass_cartesian(grid + c, 2, 2, 4, True, standardize=True)
             for c in (0.0, 1.0e9)
         )
-        _close(after["S3"], before["S3"])
+        _close_families(after, before, SCATTERING)
+        _zero(after["mean"], 1.0)  # the standardised field has unit variance
 
 
 class TestPeriodicAsBefore:
