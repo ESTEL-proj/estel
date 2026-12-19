@@ -10,9 +10,9 @@ script's own call, and compares the map at iteration 20 and the first 20 losses 
 ``assets/demo/iteration_20.npz``, which ``make demo`` writes with the GIF.
 
 It runs in the fast tier, so that a pull request that changes the statistics or the synthesis
-fails before it merges, and runs ``make demo``. It runs on PyTorch in float32, whatever the dtype
-of the run, on the 64 x 64 map of the demonstration, which a smaller map would not check. On the
-JAX backend, which has no L-BFGS before step 2 (LF1), it does nothing:
+fails before it merges, and its author runs ``make demo``. It runs on PyTorch in float32,
+whatever the dtype of the run, on the 64 x 64 map of the demonstration, which a smaller map would
+not check. On the JAX backend, which has no L-BFGS before step 2 (LF1), it does nothing:
 ``tests/synthesis/test_api.py`` checks the error a synthesis raises there.
 """
 

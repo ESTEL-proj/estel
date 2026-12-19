@@ -36,8 +36,7 @@ import estel
 
 # Turbulence map 0 of ESTEL's reference inputs, 64 x 64
 url = "https://raw.githubusercontent.com/ESTEL-proj/estel/main/tests/reference/statistics_default_2d.npz"
-with urllib.request.urlopen(url) as response:
-    target = np.load(io.BytesIO(response.read()))["turbulence.input.field"][0, 0]
+target = np.load(io.BytesIO(urllib.request.urlopen(url).read()))["turbulence.input.field"][0, 0]
 init = np.random.default_rng(0).standard_normal(target.shape).astype(np.float32)
 result = estel.synthesize_from_maps(target, init=init)
 field = result.field  # the final synthesis, 64 x 64
