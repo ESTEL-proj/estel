@@ -8,7 +8,7 @@
 
 | Bump | When | Who decides |
 | --- | --- | --- |
-| **MAJOR** | a breaking interface change: a removed or renamed function or argument, a changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0 (§1.3); a new geometry (whether it stays a major is open: card [LF81](../register/LF81.md)). Whether a change of statistics values also forces a major is decided case by case with the maintainers | humans (CODEOWNER approval) |
+| **MAJOR** | a breaking interface change: a removed or renamed function or argument, a changed default, except in step 2, whose changes of defaults ship in 1.x releases until 2.0.0 (§1.3); a public name of step 2 removed or changed may ship in a minor too, when a maintainer sets the label `minor-api-break` on its pull request and says why in it; a new geometry (whether it stays a major is open: card [LF81](../register/LF81.md)). Whether a change of statistics values also forces a major is decided case by case with the maintainers | humans (CODEOWNER approval) |
 | **MINOR** | new features, including step-2 features and new engine configurations; a change of the schema of saved files ("Saved files" below); a significant benchmark gain (§6.3), including making an engine the default for a configuration | automatic; humans set the `bench` label for benchmark-driven minors |
 | **PATCH** | bug fixes that leave reference values unchanged; refactors; docs | automatic |
 
