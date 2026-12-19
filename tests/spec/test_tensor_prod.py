@@ -94,22 +94,29 @@ INDEX_SETS = spec.spec_index_sets_lowpass_tensor_prod
 
 def _oracle(name: str, lowpass: str | None, second_layer: bool) -> dict[str, Any]:
     """The oracle on the field of the configuration ``name`` of ``scattering_tensor_prod``,
-    without normalisation, with its parameters, computing S3 and S4 only where the test compares
-    them: with ``second_layer``, at STL's scales, the wavelet scales of every block (those
-    ``wavelet_terms_tensor_prod`` keeps); without, at none, their grids staying NaN. For the run,
-    the index sets of S3 and S4 that ``spec_statistics_lowpass_tensor_prod`` and its windows read
+    without normalisation, with its parameters, computing only what the test compares: the
+    first-layer maps, S1 and S2 at STL's scales, the wavelet scales of every block (those
+    ``wavelet_terms_tensor_prod`` keeps; the S1 and S2 of the low-pass scales are removed,
+    ``_compare.REMOVED``), their grids staying NaN at the low-pass scales; S3 and S4 at STL's
+    scales with ``second_layer``, at none without. For the run, the index sets that
+    ``spec_statistics_lowpass_tensor_prod`` and its windows read
     (``spec_index_sets_lowpass_tensor_prod``) keep those scales only: every coefficient computed
-    takes the same steps as in the whole run, and the same value, bit for bit."""
+    takes the same steps as in the whole run, and the same value, bit for bit (no map of a
+    wavelet scale reads one of a low-pass scale)."""
 
     def index_sets(J: Sequence[int], flags: Sequence[bool]) -> dict[str, list[Any]]:  # noqa: N803
         sets = INDEX_SETS(J, flags)
 
-        def kept(scales: tuple[tuple[int, ...], ...]) -> bool:
-            return second_layer and all(
-                j_a < J_a for j in scales for j_a, J_a in zip(j, J, strict=True)
-            )
+        def wavelet(j: tuple[int, ...]) -> bool:
+            return all(j_a < J_a for j_a, J_a in zip(j, J, strict=True))
 
-        return {**sets, **{f: [s for s in sets[f] if kept(s)] for f in ("S3", "S4")}}
+        def kept(scales: tuple[tuple[int, ...], ...]) -> bool:
+            return second_layer and all(map(wavelet, scales))
+
+        return {
+            "all": [j for j in sets["all"] if wavelet(j)],
+            **{f: [s for s in sets[f] if kept(s)] for f in ("S3", "S4")},
+        }
 
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
@@ -141,9 +148,11 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
     normalisation; but what ESTEL changed on purpose (``tests/parity/_compare.REMOVED``): on open
     blocks, S3 and S4, and the S1 and S2 means that the crop of M-CROP leaves empty (LF57), which
     are NaN in the oracle; ``var``, and the S2 of the scales M-COV corrects (LF33); the S1 and S2
-    of the scales with a low-pass filter (LF6). The oracle computes S3 and S4 only where they are
-    compared, at STL's scales (``_oracle``), since LF6 computes them at every scale of J' (A-st
-    took 0.71 s of CPU with them all, 0.42 s with these; G-st 0.70 s, 0.04 s without them).
+    of the scales with a low-pass filter (LF6). The oracle computes only what is compared
+    (``_oracle``): S3 and S4 at STL's scales, since LF6 computes them at every scale of J' (A-st
+    took 0.71 s of CPU with them all, 0.42 s with these; G-st 0.70 s, 0.04 s without them), and
+    the first layer, S1 and S2 at the wavelet scales, those of the low-pass scales being removed
+    (A-st 0.35 s alone; what is left, the arms and S3 and S4 at STL's scales, is compared).
     Where they are not compared, it runs with ``lowpass=None``: the same function without the
     low-pass scales, whose S1 and S2 at the wavelet scales are those of ``"ST"`` (M-LOWPASS); its
     run is then the same for both runs of the configuration, and computed once
