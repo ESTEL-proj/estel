@@ -215,7 +215,8 @@ def test_lowpass_is_refused_with_the_decision(value: object) -> None:
     data = _space_time()
     with pytest.raises(TypeError, match=r"no lowpass since 19 December 2026.*Remove the argument"):
         STOperatorTensorProd(data, lowpass=value)  # type: ignore[call-arg]
-    assert "lowpass" not in inspect.signature(STOperatorTensorProd).parameters
+    parameters = inspect.signature(STOperatorTensorProd).parameters
+    assert list(parameters) == ["data", "J", "L", "standardize", "cross_matrix", "compute_PS", "engine"]
 
 
 def test_every_block_has_its_lowpass_filter_and_empty_means_warn() -> None:

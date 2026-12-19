@@ -27,6 +27,7 @@ capabilities of the engine in the engine registry, which in 1.0.0 holds only ``"
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Sequence
 from typing import Any, ClassVar, Self, TypeVar
 
@@ -342,8 +343,7 @@ class STOperatorTensorProd(STOperator):
         more than 2^J_a pixels (M-DATA-2D, "Size"). Every block has its low-pass filter Φ⁽ᵃ⁾,
         whatever its sizes, at the level J_a - 1 of its last wavelet scale; its scale J_a, with
         one orientation, enters S1 to S4, so each scale axis of a family has J_a + 1 entries
-        (maths.md M-LOWPASS, "Tensor products"; M-LP). There is no ``lowpass`` argument: it
-        raises a ``TypeError``.
+        (maths.md M-LOWPASS, "Tensor products"; M-LP).
     L : sequence or None
         One number of orientations per block, as a list; by default 4 for a 2D block and 2
         for a 1D block, which takes 1 or 2 (M-DATA-TENSORPROD).
@@ -355,6 +355,12 @@ class STOperatorTensorProd(STOperator):
     engine : str
         The engine that runs the computation: ``"python"``, the only engine of 1.0.0; the
         argument is reserved for the engines of later versions.
+
+    Raises
+    ------
+    TypeError
+        Given ``lowpass``, whatever its value: there is no such argument since 19 December
+        2026, every block having its low-pass filter (maths.md M-LP); remove it.
     """
 
     _plan_type = STPlanTensorProd
@@ -366,7 +372,8 @@ class STOperatorTensorProd(STOperator):
         """Refuse ``lowpass`` with a ``TypeError`` that names the decision which removed it
         (:data:`_NO_LOWPASS`), rather than Python's message on an unexpected argument; here, not
         in a wrapper of ``__init__``, so that the warnings of the construction keep pointing at
-        the caller's line, and its signature has no ``lowpass``."""
+        the caller's line. The signature of the class stays that of ``__init__``
+        (``__signature__``, for ``inspect`` and ``help``), which has no ``lowpass``."""
         if "lowpass" in kwargs:
             raise TypeError(_NO_LOWPASS)
         return super().__new__(cls)
@@ -407,6 +414,12 @@ class STOperatorTensorProd(STOperator):
         for block in plan.wavelets.blocks:
             block.bank()  # validates L for the geometry of the block (M-WAV-1D)
         self._setup(plan, data.backend, default_dtype(), default_device(), engine, None)
+
+    # The signature of ``__init__`` without ``self``, which ``inspect.signature`` would otherwise
+    # take from ``__new__``, ``(*args, **kwargs)``.
+    __signature__ = inspect.signature(__init__).replace(
+        parameters=list(inspect.signature(__init__).parameters.values())[1:]
+    )
 
     def __repr__(self) -> str:
         plan = _plan_of(self, STPlanTensorProd)

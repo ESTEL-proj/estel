@@ -770,7 +770,7 @@ def _wavelet_plan_cartesian(
     wavelet: str,
     size: int,
     *,
-    lowpass: bool = False,
+    lowpass: bool,
 ) -> WaveletPlanCartesian:
     """The :class:`WaveletPlanCartesian` of a Cartesian ``geometry`` with the static metadata
     given, and J, L and K already validated: of data (:func:`build_wavelet_plan_single_domain`),
@@ -778,8 +778,9 @@ def _wavelet_plan_cartesian(
 
     ``lowpass`` says whether it has its low-pass filter, at the level of the last wavelet scale
     (maths.md M-LOWPASS): True for 1D and 2D data and for every block of a tensor product
-    (M-LP). False, the default, is kept for the tests that need the index sets without the
-    low-pass scale."""
+    (M-LP), as every caller of ESTEL passes it. False is kept for the tests that need the index
+    sets without the low-pass scale; there is no default, so that no caller drops the filter
+    by omission."""
     ndim = cast(int, geometry.ndim)  # the class constant of a Cartesian geometry
     scale_levels, lowpass_level, levels = _levels_cartesian(n_scales, lowpass)
     # The blocks of a tensor product hold no mask: the masks of the product grid are those of

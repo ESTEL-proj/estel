@@ -580,6 +580,31 @@ def test_load_of_a_file_written_before_lf6_asks_to_recompute(tmp_path: Path) -> 
     assert raised.value.__cause__ is None
 
 
+@pytest.mark.parametrize("recorded", [None, "missing"], ids=["none", "missing"])
+def test_load_of_a_file_without_lowpass_filters_asks_to_recompute(
+    tmp_path: Path, recorded: str | None
+) -> None:
+    """A file of a tensor product whose plan records ``"lowpass": null``, as one saved with
+    ``lowpass=None`` before its removal, or no ``lowpass`` at all, holds statistics without the
+    low-pass filters of its blocks, which this version always computes (maths.md M-LP): ``load``
+    asks to recompute, with its own message, not chained to that of a damaged file. Files
+    record ``"ST"``, their format unchanged."""
+    _two_channels().save(tmp_path / "tensor_prod.npz")
+    arrays, content = _schema.read(tmp_path / "tensor_prod.npz", _schema.STATISTICS_FORMAT)
+    assert content["plan"]["lowpass"] == "ST"
+    if recorded is None:
+        content["plan"]["lowpass"] = None
+    else:
+        del content["plan"]["lowpass"]
+    _schema.write(tmp_path / "other.npz", _schema.STATISTICS_FORMAT, arrays, content)
+    message = "records lowpass=None" if recorded is None else "records no lowpass"
+    with pytest.raises(
+        ValueError, match=rf"^the file .* tensor product whose plan {message},"
+    ) as raised:
+        STStatistics.load(tmp_path / "other.npz")
+    assert raised.value.__cause__ is None
+
+
 def test_reference_of_other_tensor_prod_data_is_accepted() -> None:
     """A reference from another tensor product with the same blocks, J, L, low-pass flags and
     channels is accepted, whatever its sizes and periodicity (maths.md M-NORM-TENSORPROD); a

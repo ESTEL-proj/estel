@@ -1135,12 +1135,16 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
             "the statistics again and save them with STStatistics.save."
         )
     if isinstance(spec, dict) and "blocks" in spec and spec.get("lowpass") != "ST":
+        recorded = (
+            f'records lowpass={spec["lowpass"]!r}'
+            if "lowpass" in spec
+            else "records no lowpass"
+        )
         raise ValueError(
-            f"the file {os.fspath(path)} holds the statistics of a tensor product computed with "
-            f"lowpass={spec.get('lowpass')!r}, without the low-pass filters of its blocks, which "
-            "this version always computes (maths.md M-LP, M-LOWPASS): they have fewer "
-            "coefficients than those of this version. Compute the statistics again and save "
-            "them with STStatistics.save."
+            f"the file {os.fspath(path)} holds the statistics of a tensor product whose plan "
+            f"{recorded}, not the low-pass filters of its blocks that this version always "
+            "computes (maths.md M-LP, M-LOWPASS): they are not the statistics of this version. "
+            "Compute the statistics again and save them with STStatistics.save."
         )
     if not isinstance(spec, dict) or "blocks" in spec:
         return
