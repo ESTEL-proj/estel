@@ -12,7 +12,6 @@ syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
 
 from __future__ import annotations
 
-import warnings
 from numbers import Integral
 from typing import Any, ClassVar, cast
 
@@ -191,10 +190,13 @@ class DataCartesian(Data):
         rest = (i for i in range(1, len(y.shape)) if i not in (first, first + 1))
         return array_backend.real_pairs_to_complex(xp.permute_dims(y, (0, first + 1, *rest, first)))
 
-    def _downsample(self, x: Any, weights: DownsampleWeights, level: int) -> Any:
+    def _downsample(
+        self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
+    ) -> Any:
         """Cartesian ``_downsample``: one step of maths.md M-DOWN, normalised as in M-DOWN-MASK when
         the data have missing values; :meth:`_downsample_along`, on the spatial axes. ``level``
-        does not matter: the smoothing kernel is the same at every level.
+        does not matter: the smoothing kernel is the same at every level. With
+        ``decimate=False``, the low-pass filter Φ of M-LOWPASS: the same step without its stride.
         """
         self._check_array(x, "_downsample")
         return type(self)._downsample_along(
@@ -204,6 +206,7 @@ class DataCartesian(Data):
             pbc=cast(bool, self.pbc),  # Cartesian data: one boolean
             backend=self.backend,
             owner=f"{type(self).__name__}._downsample",
+            decimate=decimate,
         )
 
     @classmethod
@@ -216,10 +219,13 @@ class DataCartesian(Data):
         pbc: bool,
         backend: str,
         owner: str,
+        decimate: bool = True,
     ) -> Any:
         """One Cartesian downsampling step along ``axes`` of ``x``, contiguous and increasing, the
         axes of the geometry or of one block of a tensor product (maths.md M-DOWN, M-DOWN-MASK;
-        M-NOT-TENSORPROD): every other axis is carried through, none moved.
+        M-NOT-TENSORPROD): every other axis is carried through, none moved. With
+        ``decimate=False``, the same step at stride 1, whose output keeps the size of ``x``
+        (M-LOWPASS, "Realisation"); it takes axes of any size.
 
         Invalid input pixels are set to 0 (selected out, so that a NaN there is never read and
         gives no NaN gradient, OP-27); the array is padded by ``(K-1)//2`` before and ``K//2``
@@ -245,7 +251,7 @@ class DataCartesian(Data):
                 "missing values), or neither."
             )
         sizes = tuple(int(x.shape[a]) for a in axes)
-        if any(n % 2 for n in sizes):
+        if decimate and any(n % 2 for n in sizes):
             raise ValueError(
                 f"{owner}: cannot downsample spatial shape {sizes}: every axis must be even at "
                 "each level, so the sizes must be divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8)."
@@ -256,7 +262,7 @@ class DataCartesian(Data):
         padded = array_backend.pad(x, widths, axes, cls._padding_mode(pbc))
 
         def step(a: Any) -> Any:
-            return array_backend.conv_axes(a, kernel, axes, stride=2)
+            return array_backend.conv_axes(a, kernel, axes, stride=2 if decimate else 1)
 
         if _is_complex(xp, padded):
             pair = xp.stack([step(xp.real(padded)), step(xp.imag(padded))], axis=-1)
@@ -265,30 +271,41 @@ class DataCartesian(Data):
             out = step(padded)
         return out if reweight is None else out * reweight
 
-    def _crop_weights(self, level: int, border: int) -> NDArray[np.float64]:
-        """Cartesian ``_crop_weights``: :meth:`_crop_weights_along` on the spatial shape."""
+    def _crop_weights(self, level: int, border: int, end: int | None = None) -> NDArray[np.float64]:
+        """Cartesian ``_crop_weights``: :meth:`_crop_weights_along` on the spatial shape, the
+        rectangle of maths.md M-CROP, never reduced: a width that leaves no pixel gives
+        weights of 0 everywhere, an empty window (OP-3)."""
         return type(self)._crop_weights_along(
-            self.shape[2:], level, border, owner=f"{type(self).__name__}._crop_weights"
+            self.shape[2:], level, border, end, owner=f"{type(self).__name__}._crop_weights"
         )
 
     @classmethod
     def _crop_weights_along(
-        cls, shape: tuple[int, ...], level: int, border: int, *, owner: str
+        cls,
+        shape: tuple[int, ...],
+        level: int,
+        border: int,
+        end: int | None = None,
+        *,
+        owner: str,
     ) -> NDArray[np.float64]:
-        """0 on ``border`` pixels at both ends of every axis of the grid of full-resolution
-        ``shape`` taken at ``level``, 1 elsewhere (maths.md M-BORDER; M-BORDER-TENSORPROD for one
-        block of a tensor product; STL ``_crop``).
+        """0 on ``border`` pixels at the start of every axis of the grid of full-resolution
+        ``shape`` taken at ``level`` and on ``end`` pixels at its end, ``border`` too by default,
+        1 elsewhere: the rectangle of maths.md M-CROP, on 1D and 2D data and on one block of a
+        tensor product (STL ``_crop``), and that of the low-pass maps (M-LOWPASS, "Windows").
 
-        As in STL, a border that leaves no pixel on the shortest axis (2·border ≥ its length) is
-        reduced to ⌊(min N - 1)/2⌋, with a warning (OP-13). A border of 0 is never reduced.
+        A border is never reduced to fit the grid (the reduction of OP-13 is removed): one that
+        leaves no pixel on the shortest axis (border + end ≥ its length) gives weights of 0
+        everywhere, an empty window (OP-3).
         """
         if isinstance(level, bool) or not isinstance(level, Integral) or level < 0:
             raise ValueError(f"{owner}: level={level!r}; pass a level ≥ 0.")
-        if isinstance(border, bool) or not isinstance(border, Integral) or border < 0:
-            raise ValueError(
-                f"{owner}: border={border!r}; pass a width ≥ 0, in pixels at that level (maths.md "
-                "M-BORDER)."
-            )
+        for name, width in (("border", border), ("end", border if end is None else end)):
+            if isinstance(width, bool) or not isinstance(width, Integral) or width < 0:
+                raise ValueError(
+                    f"{owner}: {name}={width!r}; pass a width ≥ 0, in pixels at that level "
+                    "(maths.md M-CROP)."
+                )
         full = tuple(int(n) for n in shape)
         if any(n % 2 ** int(level) for n in full):
             raise ValueError(
@@ -297,19 +314,11 @@ class DataCartesian(Data):
                 "level."
             )
         grid = tuple(n // 2 ** int(level) for n in full)
-        width = int(border)
-        if width and min(grid) <= 2 * width:
-            reduced = (min(grid) - 1) // 2
-            warnings.warn(
-                f"{owner.split('.')[0]}: at level {level} the spatial shape {grid} is too small "
-                f"for a border crop of {width} pixel(s); using {reduced} instead (maths.md "
-                "M-BORDER, OP-13). Use a smaller J, larger data or pbc=True to avoid it.",
-                UserWarning,
-                stacklevel=3,
-            )
-            width = reduced
-        inner = np.ones(tuple(n - 2 * width for n in grid), dtype=np.float64)
-        return np.pad(inner, width)
+        before, after = int(border), int(border if end is None else end)
+        if min(grid) <= before + after:
+            return np.zeros(grid, dtype=np.float64)
+        inner = np.ones(tuple(n - before - after for n in grid), dtype=np.float64)
+        return np.pad(inner, (before, after))
 
     def __repr__(self) -> str:
         n_missing = 0 if self._mask is None else int(self._mask.sum())

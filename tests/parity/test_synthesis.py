@@ -29,6 +29,19 @@ spectrum (T4.5, measured): the relative gap of the loss is at most 3.5e-15, and 
 difference of the field 1.3e-13 for values up to 6.0. On HEALPix (T5.8, measured): the relative gap
 of the loss is at most 5.0e-13, at iteration 17, and the largest difference of the field 9.1e-13 for
 values up to 9.0.
+
+**LF33.** ``var`` is the variance (maths.md M-COV): the loss of the two 2D cases moves by the change
+of its var term at the start (6.5e-5, a relative 2.5e-8), and then along the iterations. On HEALPix,
+S2, S3 and S4 change too, and the loss by up to 5 % within the 20 iterations. The losses of the
+three cases (``"loss"``, the first evaluation included) and their final fields (``"field"``) are no
+longer compared with STL (``tests/parity/_compare.py``, ``REMOVED``); their iteration counts, their
+settings and, in 2D, their operators and references are.
+
+**LF6.** The loss of the two 2D cases and of HEALPix holds the terms of the low-pass scale, which
+STL does not compute (maths.md M-LOWPASS): with the spectrum, ESTEL makes 18 iterations and 26
+evaluations where STL makes 20 and 24; on HEALPix, 19 iterations where STL makes 20, with the same
+25 evaluations. In these two cases ``"counts"`` is no longer compared; without the spectrum, the
+2D counts are still STL's.
 """
 
 from __future__ import annotations
@@ -44,7 +57,15 @@ from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_filter
 from estel.scattering._plan import STPlanSingleDomain
 from estel.synthesis._api import _maps_setup
-from tests.parity._compare import PARITY_RTOL, assert_parity, load_fixture, read_manifest
+from tests.parity._compare import (
+    PARITY_RTOL,
+    SINGLE,
+    assert_parity,
+    compares,
+    load_fixture,
+    read_manifest,
+    wavelet_terms,
+)
 
 RTOL = PARITY_RTOL["float64"]
 """Relative tolerance on the loss at each iteration: the float64 parity rtol of transfer document,
@@ -118,18 +139,20 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
     result = estel.synthesize_from_maps(target, **settings)
     expected = fixture["losses"]
     n_iter, n_evals = (int(n) for n in fixture["counts"])
-    assert (result.n_iter, result.n_evals) == (n_iter, n_evals), (
-        f"ESTEL made {result.n_iter} iterations and {result.n_evals} evaluations of the loss, "
-        f"STL {n_iter} and {n_evals}: the settings of M-SYN-LBFGS differ."
-    )
-    gap = np.abs(result.losses - expected) / np.abs(expected)
-    worst = int(np.argmax(gap))
-    assert np.all(gap <= RTOL), (
-        f"ESTEL's loss departs from STL's beyond rtol {RTOL:g}: worst at iteration {worst + 1}, "
-        f"ESTEL {result.losses[worst]!r}, STL {expected[worst]!r}, relative gap "
-        f"{gap[worst]:.3g}; gaps per iteration {np.array2string(gap, precision=2)}. Do not "
-        f"regenerate the fixture or loosen the tolerance: report it on issue {issue}."
-    )
+    if compares(case, SINGLE, "counts"):
+        assert (result.n_iter, result.n_evals) == (n_iter, n_evals), (
+            f"ESTEL made {result.n_iter} iterations and {result.n_evals} evaluations of the loss, "
+            f"STL {n_iter} and {n_evals}: the settings of M-SYN-LBFGS differ."
+        )
+    if compares(case, SINGLE, "loss"):
+        gap = np.abs(result.losses - expected) / np.abs(expected)
+        worst = int(np.argmax(gap))
+        assert np.all(gap <= RTOL), (
+            f"ESTEL's loss departs from STL's beyond rtol {RTOL:g}: worst at iteration "
+            f"{worst + 1}, ESTEL {result.losses[worst]!r}, STL {expected[worst]!r}, relative gap "
+            f"{gap[worst]:.3g}; gaps per iteration {np.array2string(gap, precision=2)}. Do not "
+            f"regenerate the fixture or loosen the tolerance: report it on issue {issue}."
+        )
     assert result.manifest["L"] == p["L"]
     # synthesis_healpix records prefilter_Nyquist=False (OP-77); the 2D fixtures ran with STL's
     # default, True, which their manifest entries do not record.
@@ -139,7 +162,8 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
         # A DataHealpix target keeps its channel axis, (1, Npix); STL, given an array, returns
         # (Npix,) (M-SYN-OUT, OP-75; decision 8 on #169).
         field = field[0]
-    assert_parity(field, fixture["field"], "float64")
+    if compares(case, SINGLE, "field"):
+        assert_parity(field, fixture["field"], "float64")
 
 
 def test_operators_and_start_with_the_spectrum(
@@ -148,7 +172,8 @@ def test_operators_and_start_with_the_spectrum(
     """The case of ``synthesis_ps_2d`` before L-BFGS (T4.5; M-SYN-OPS, M-SYN-LOSS): both
     operators have J = 4, 9 bins and ``fft``; the target's reference is the fixture's
     ``var_ref``, ``s2_ref`` and ``ps_ref``; and the loss at the pre-filtered start, the first
-    evaluation of L-BFGS, is STL's. Without L-BFGS, on every backend."""
+    evaluation of L-BFGS, is STL's, unless removed (``"loss"``, LF33). Without L-BFGS, on every
+    backend."""
     monkeypatch.setattr(_config, "_dtype", "float64")
     fixture = load_fixture("synthesis_ps_2d")
     J, J_PS, n_bins, compute_ps = (int(n) for n in fixture["settings"])  # noqa: N806
@@ -167,8 +192,12 @@ def test_operators_and_start_with_the_spectrum(
         )
     reference = setup.objective.reference
     assert_parity(backend.to_numpy(reference.var), fixture["var_ref"], "float64")
-    assert_parity(backend.to_numpy(reference.s2_sqrt), fixture["s2_ref"], "float64")
+    s2_ref = fixture["s2_ref"]  # at the wavelet scales, those of STL (LF6)
+    sigma = wavelet_terms(backend.to_numpy(reference.s2_sqrt), s2_ref, "sigma")
+    assert_parity(sigma, s2_ref, "float64")
     assert_parity(backend.to_numpy(reference.ps_sqrt), fixture["ps_ref"], "float64")
+    if not compares("synthesis_ps_2d", SINGLE, "loss"):
+        return
     start = nyquist_filter(backend, backend.asarray(fixture["start"], "float64"))
     first = float(backend.to_numpy(setup.objective(start)))
     expected = float(fixture["evaluations"][0])

@@ -3,8 +3,8 @@ document, Part IV, §22, "Storage of the compact layout" and "The compact layout
 tasks T2.15, T3.7).
 
 The statistics are stored in one real buffer ``(Nb, n_floats)``: every coefficient STL computes,
-and only those, each real entry as one float (mean, var, the auto S1 and S2, the diagonal of S4,
-every entry of PS),
+those of the low-pass scale on 1D, 2D and HEALPix data (maths.md M-LOWPASS), and no other, each
+real entry as one float (mean, var, the auto S1 and S2, the diagonal of S4, every entry of PS),
 each complex entry as two consecutive floats, (re, im). STL's conjugate duplicates are kept
 (reference, §10.5.8, option a). Nothing is NaN: absent coefficients are not stored.
 
@@ -12,7 +12,9 @@ each complex entry as two consecutive floats, (re, im). STL's conjugate duplicat
 view (``_grid.FamilyGrid``: named axes, coordinates, and its chunks, one per channel pair and
 scale combination, each holding the dense array of its orientations, with the kind of each
 chunk saying which of its entries take one float), and its :class:`Segment` s, one per family
-and level (the output resolution of the loop), each a range of the family's chunks. The families
+and level (the output resolution of the loop), each a range of the family's chunks; on 1D and 2D
+data, whose level J-1 holds the band of the last wavelet scale and that of the low-pass scale
+J (maths.md M-LOWPASS), one per band and orientation shape too. The families
 follow one another in the order mean, var, S1 … S4; within a family the segments follow the
 levels, and within a segment the entries follow the order of the full grid: the chunks in the
 order of their axes, then their orientations. The power spectrum (task T4.4), when the plan has
@@ -47,9 +49,11 @@ never inside the computation (review rule X5; reference, §10.5.5).
 from __future__ import annotations
 
 import functools
+import itertools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
@@ -67,13 +71,17 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, eq=False)
 class Segment:
-    """The chunks of one family at one level, in one contiguous range of the buffer (reference,
-    §10.5.4)."""
+    """The chunks of one family at one level, of one band and one orientation shape, in one
+    contiguous range of the buffer (reference, §10.5.4). On single-domain data the level J-1 holds
+    two bands, that of the last wavelet scale and that of the low-pass scale J (maths.md
+    M-LOWPASS): they are apart, as segments with the same :attr:`level`, the wavelet band first;
+    and the S3 and S4 of the low-pass band are one segment per number of filters at J, since the
+    orientation axes of these filters have size 1."""
 
     family: str
     """``"mean"``, ``"var"``, ``"S1"`` … ``"S4"``, ``"PS"``."""
     level: Level
-    """The output level of its entries: ``(d,)`` for 1D and 2D data, a multi-index in tensor
+    """The output level of its entries: ``(d,)`` for single-domain data, a multi-index in tensor
     products (T3.6); ``()`` when they come from several levels (after ``scale_cosine``)."""
     index_names: tuple[str, ...]
     """The axes of the family's full grid: the columns of :attr:`chunks`, then the
@@ -114,7 +122,8 @@ class FamilyChunks(NamedTuple):
     grid: FamilyGrid
     """The family: axes, coordinates, chunks, their kinds."""
     levels: tuple[Level, ...]
-    """The distinct levels :attr:`level_ids` refers to."""
+    """The levels :attr:`level_ids` refers to, one per band: two bands at one level are two
+    equal entries, whose chunks :func:`build_layout` keeps in two segments."""
     level_ids: NDArray[np.int64]
     """``(n_chunks,)``: the level of each chunk, as a position in :attr:`levels`."""
 
@@ -355,7 +364,13 @@ class Layout:
         else:
             kinds = [int(k) for k in grid.kinds]
             shapes = [grid.kind_shape(k) for k in range(grid.real.shape[0])]
-            tails = [orientation_positions(shape) for shape in shapes]
+            tails = [
+                np.stack(
+                    [g.reshape(-1) for g in np.meshgrid(*grid.positions_in(s), indexing="ij")],
+                    axis=1,
+                ).astype(np.int64)
+                for s in shapes
+            ]
             sizes = np.array([tails[k].shape[0] for k in kinds], dtype=np.int64)
             positions = np.concatenate(
                 [
@@ -380,32 +395,35 @@ def _canonical_kinds(
     if kinds.shape[0] == 0:
         empty = None if shapes is None else np.zeros((0, shapes.shape[1]), dtype=np.int32)
         return kinds.astype(np.int32), np.zeros((0, real.shape[1]), dtype=bool), empty
-    n_o = real.shape[1]
-    table: NDArray[Any] = real
-    if shapes is not None:
-        table = np.concatenate([real.astype(np.int64), shapes.astype(np.int64)], axis=1)
-    rows, row_of_kind = _unique_rows(table)
+    tables = (real,) if shapes is None else (real, shapes)
+    first_of_row, row_of_kind = _unique_rows(tables)
     merged = row_of_kind[kinds]
     used, first = np.unique(merged, return_index=True)
     rank = np.argsort(np.argsort(first))
     renumbered = rank[np.searchsorted(used, merged)]
-    kept = rows[used[np.argsort(first)]]
+    kept = first_of_row[used[np.argsort(first)]]
     if shapes is None:
-        return renumbered.astype(np.int32), kept.astype(bool), None
-    return renumbered.astype(np.int32), kept[:, :n_o].astype(bool), kept[:, n_o:].astype(np.int32)
+        return renumbered.astype(np.int32), real[kept].astype(bool), None
+    return renumbered.astype(np.int32), real[kept].astype(bool), shapes[kept].astype(np.int32)
 
 
-def _unique_rows(table: NDArray[Any]) -> tuple[NDArray[Any], NDArray[np.int64]]:
-    """The distinct rows of ``table``, in the order of their first appearance, and the row of
-    each row of ``table`` among them: ``np.unique(table, axis=0)`` up to the order of the rows,
-    without its structured dtype of one field per column (a few hundred bytes per column, which
-    a row of the orientations of S4 of a tensor product makes megabytes)."""
-    found: dict[bytes, int] = {}
+def _unique_rows(tables: Sequence[NDArray[Any]]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """The distinct rows of ``tables``, read side by side (a row is equal to another when it is
+    in every table), each by the position of its first appearance, in that order, and the
+    distinct row of each row: ``np.unique`` along axis 0 up to the order of the rows, without
+    its structured dtype of one field per column (a few hundred bytes per column, which a row of
+    the orientations of S4 of a tensor product makes megabytes), and without widening the tables
+    to one dtype (a boolean row of S4 made 8 bytes an entry)."""
+    contiguous = [np.ascontiguousarray(t) for t in tables]
+    found: dict[tuple[bytes, ...], int] = {}
     ids = np.array(
-        [found.setdefault(row.tobytes(), len(found)) for row in np.ascontiguousarray(table)],
+        [
+            found.setdefault(tuple(t[i].tobytes() for t in contiguous), len(found))
+            for i in range(contiguous[0].shape[0])
+        ],
         dtype=np.int64,
     )
-    return table[_first_positions(ids, len(found))], ids
+    return _first_positions(ids, len(found)), ids
 
 
 def _first_positions(ids: NDArray[np.int64], n: int) -> NDArray[np.int64]:
@@ -421,7 +439,9 @@ def build_layout(
 ) -> tuple[Layout, tuple[NDArray[np.int64], ...]]:
     """The layout of ``families``, in this order, and for each family the order of its chunks
     in the buffer (``order[i]``: the position in ``grid.chunks`` of its i-th chunk). Within a
-    family the chunks are sorted by level, then in the order of the full grid."""
+    family the chunks are sorted by level, then by the entry of ``FamilyChunks.levels`` they name
+    (two bands may be at one level), then by orientation shape, the largest first, then in the
+    order of the full grid: one segment per level, band and shape."""
     segments: list[Segment] = []
     grids: list[FamilyGrid] = []
     orders: list[NDArray[np.int64]] = []
@@ -431,31 +451,34 @@ def build_layout(
         flat = flat_positions(grid.chunks.astype(np.int64), grid.chunk_shape)
         if np.unique(flat).shape[0] != flat.shape[0]:
             raise ValueError(f"{grid.name}: two chunks at one position of the full grid.")
-        used = sorted({family.levels[int(i)] for i in np.unique(family.level_ids)})
-        rank = np.array([used.index(lv) if lv in used else -1 for lv in family.levels])
-        chunk_rank = rank[family.level_ids] if flat.shape[0] else np.zeros(0, dtype=np.int64)
+        # The segment of each chunk: its level and band, then its orientation shape.
+        levels = family.levels
+        bands = sorted(range(len(levels)), key=lambda i: (levels[i], i))
+        shape_of_kind = [grid.kind_shape(k) for k in range(grid.real.shape[0])]
+        in_order = sorted(set(shape_of_kind), reverse=True)
+        band_rank = np.argsort(np.array(bands, dtype=np.int64))
+        shape_rank = np.array([in_order.index(s) for s in shape_of_kind], dtype=np.int64)
+        keys = band_rank[family.level_ids] * max(len(in_order), 1) + shape_rank[grid.kinds]
+        used, chunk_rank = np.unique(keys, return_inverse=True)
         order = np.lexsort((flat, chunk_rank)).astype(np.int64)
         kinds, real, shapes = _canonical_kinds(grid.kinds[order], grid.real, grid.shapes)
         built = grid.replace(chunks=grid.chunks[order], kinds=kinds, real=real, shapes=shapes)
+        kept = ((built.chunks, grid.chunks), (kinds, grid.kinds), (real, grid.real))
+        if all(np.array_equal(a, b) for a, b in kept):
+            built = grid  # a family that a map leaves as it is keeps its arrays, once in memory
         sizes = built.floats_per_kind[built.kinds]
         ranks = chunk_rank[order]
-        for r, level in enumerate(used):
+        for r, key in enumerate(used.tolist()):
+            band, shape = divmod(key, len(in_order))
             a, b = (int(i) for i in np.searchsorted(ranks, [r, r + 1]))
             n_floats = int(sizes[a:b].sum())
-            shapes_in = {built.kind_shape(int(k)) for k in np.unique(built.kinds[a:b])}
-            if len(shapes_in) > 1:
-                raise ValueError(
-                    f"{grid.name}: the chunks of the segment at level {level} have several "
-                    "orientation shapes; a segment keeps one (task T3.6)."
-                )
-            orientations = shapes_in.pop() if shapes_in else built.orientations
             segments.append(
                 Segment(
                     family=grid.name,
-                    level=tuple(int(d) for d in level),
+                    level=tuple(int(d) for d in levels[bands[band]]),
                     index_names=grid.axes,
                     chunks=built.chunks[a:b],
-                    orientations=orientations,
+                    orientations=in_order[shape],
                     offset=offset,
                     n_floats=n_floats,
                     first_chunk=a,
@@ -474,21 +497,20 @@ def build_layout(
 def layout_single_domain(plan: STPlanSingleDomain) -> Layout:
     """The layout of the statistics the scattering loop computes, from the plan alone
     (``_grid.grids_single_domain``): every chunk is at the level of the scale of its last
-    convolution (the level of j, or of j3). With the power spectrum (maths.md §1.9; task T4.4),
+    convolution (the level of j, or of j3), in the band of that scale. With the power spectrum
+    (maths.md §1.9; task T4.4),
     its family ``"PS"`` is one segment at level 0, after S4, the last floats of the buffer: the
     loop writes the floats before it (:func:`gather_single_domain`), the estimators of the
     spectrum those of PS."""
-    levels = tuple((int(d),) for d in plan.levels)
-    level_of = {int(d): i for i, d in enumerate(plan.levels)}
-    scale_level = np.array([level_of[int(plan.scale_levels[j])] for j in plan.scales])
+    # One band per scale, at its level: the scale J-1 and the low-pass scale J share theirs.
+    levels = tuple((int(d),) for d in plan.scale_levels)
     last_scale = {"S1": 2, "S2": 2, "S3": 3, "S4": 4}
     families: list[FamilyChunks] = []
     for grid in grids_single_domain(plan):
+        level_ids = np.zeros(grid.n_chunks, dtype=np.int64)  # level 0, that of the first scale
         if grid.name in last_scale:
-            level_ids = scale_level[grid.chunks[:, last_scale[grid.name]]]
-        else:
-            level_ids = np.full(grid.n_chunks, level_of[int(plan.levels[0])])
-        families.append(FamilyChunks(grid, levels, np.asarray(level_ids, dtype=np.int64)))
+            level_ids = grid.chunks[:, last_scale[grid.name]].astype(np.int64)
+        families.append(FamilyChunks(grid, levels, level_ids))
     layout, _ = build_layout(families)
     return layout
 
@@ -503,9 +525,11 @@ def spectrum_pairs(layout: Layout) -> tuple[tuple[int, int], ...]:
 def layout_tensor_prod(plan: STPlanTensorProd) -> Layout:
     """The layout of the statistics of a tensor product without normalisation, from the plan
     alone (``_grid.grids_tensor_prod``; task T3.6): one segment per family and multi-index
-    level, S1 and S2 at the level of their scale (the low-pass scale J_a of a block is its
-    level J_a), S3 and S4 at the level of j3 (M-LP, M-S-TENSORPROD), mean and var at level 0. Every
-    table grows with the number of chunks, never with the full grid."""
+    level, S1 and S2 at the level of their scale (the low-pass scale J_a of a block is at the
+    level J_a - 1 of its last wavelet scale), S3 and S4 at the level of j3, at every scale of J'
+    (M-LOWPASS, M-S-TENSORPROD): one segment per scale j3 and orientation shape, the largest
+    first, since up to 2^B scales share a level. mean and var at level 0. Every table grows with
+    the number of chunks, never with the full grid."""
     n_blocks = plan.n_blocks
     origin = (0,) * n_blocks
     families: list[FamilyChunks] = []
@@ -522,25 +546,36 @@ def layout_tensor_prod(plan: STPlanTensorProd) -> Layout:
     return layout
 
 
+class GramSegmentSingleDomain(NamedTuple):
+    """The chunks of one segment of S3 or S4, as the loop of single-domain data reads them from
+    the Gram products of their scale j3 (``scattering._loop.gram_chunk_sums``), in the order of
+    the buffer."""
+
+    rows: NDArray[np.int64]
+    """Their rows in the product: ``(arm · Nc + c1) · Nc + c2`` for S3, and
+    ``((arm1 · Nc + c1) · n_arms + arm2) · Nc + c2`` for S4, each arm by its position among the
+    arms of j3."""
+    denominators: NDArray[np.float64]
+    """Their denominators."""
+    orientations: tuple[int, ...]
+    """The orientation shape of every chunk, (l2, l3) or (l1, l2, l3)."""
+
+
 class GatherSingleDomain(NamedTuple):
     """How the loop of single-domain data writes the buffer of :func:`layout_single_domain`
     (reference, §10.5.3, §10.5.9), chunk by chunk, built by :func:`gather_single_domain`."""
 
     first_pairs: tuple[tuple[int, int], ...]
     """The channel pairs of the S1 and S2 chunks of one scale, in the order of the buffer."""
-    s3_rows: Mapping[int, NDArray[np.int64]]
-    """Per scale j3 of the second layer, the rows of its S3 Gram product
-    (``scattering._loop.gram_chunk_sums``) that are the chunks of its segment, in the order
-    of the buffer."""
-    s3_denominators: Mapping[int, NDArray[np.float64]]
-    """Per j3, their denominators."""
-    s4_rows: Mapping[int, NDArray[np.int64]]
-    """Per j3, the rows of its S4 Gram product likewise."""
-    s4_denominators: Mapping[int, NDArray[np.float64]]
-    """Per j3, their denominators."""
-    s4: Pack
-    """How the dense S4 chunks, ``(Nb, n, L³, 2)`` in the order of the buffer, are packed into
-    the floats of S4, without the imaginary part of the diagonal (:func:`pack`)."""
+    s3: Mapping[int, tuple[GramSegmentSingleDomain, ...]]
+    """Per scale j3 of the second layer, its S3 segments: one, or, at the low-pass scale J, one per
+    orientation shape."""
+    s4: Mapping[int, tuple[GramSegmentSingleDomain, ...]]
+    """Per j3, its S4 segments likewise."""
+    s4_packs: tuple[Pack, ...]
+    """How the dense S4 chunks, ``(Nb, n, n_orientations, 2)`` in the order of the buffer, are
+    packed into the floats of S4, without the imaginary part of the diagonal (:func:`pack_runs`):
+    one per orientation shape."""
 
 
 @functools.lru_cache(maxsize=64)
@@ -562,40 +597,55 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
     ordered = tuple(sorted(pairs.ordered))
     second = [j for j in order if j in plan.second_layer]
     position = {j3: {j2: i for i, j2 in enumerate(plan.second_layer[j3].arms)} for j3 in second}
-    # The chunks of each j3 in the order of the buffer: (c1, c2, j2), (c1, c2, j1, j2).
-    s3_chunks = {
-        j3: [
-            (c1, c2, j2) for c1, c2 in ordered for j2 in sorted(position[j3]) if (j2, j3) in plan.s3
+
+    def segments(
+        j3: int, chunks: list[tuple[int, ...]]
+    ) -> list[tuple[tuple[int, ...], list[tuple[int, ...]]]]:
+        """The chunks of j3, ``(c1, c2, *scales but j3)``, grouped by orientation shape, the
+        largest first, each group in the order of ``chunks``: the segments of
+        :func:`build_layout`."""
+        of_chunk = [tuple(plan.orientations_at(j) for j in (*c[2:], j3)) for c in chunks]
+        return [
+            (shape, [c for c, s in zip(chunks, of_chunk, strict=True) if s == shape])
+            for shape in sorted(set(of_chunk), reverse=True)
         ]
+
+    # The chunks of each j3, segment by segment, in the order of the buffer: (c1, c2, j2) and
+    # (c1, c2, j1, j2).
+    s3_chunks = {
+        j3: segments(
+            j3,
+            [
+                (c1, c2, j2)
+                for c1, c2 in ordered
+                for j2 in sorted(position[j3])
+                if (j2, j3) in plan.s3
+            ],
+        )
         for j3 in second
     }
     s4_chunks = {
-        j3: [
-            (c1, c2, j1, j2)
-            for c1, c2 in ordered
-            for j1 in sorted(position[j3])
-            for j2 in sorted(position[j3])
-            if j1 <= j2 and (j1, j2, j3) in plan.s4
-        ]
+        j3: segments(
+            j3,
+            [
+                (c1, c2, j1, j2)
+                for c1, c2 in ordered
+                for j1 in sorted(position[j3])
+                for j2 in sorted(position[j3])
+                if j1 <= j2 and (j1, j2, j3) in plan.s4
+            ],
+        )
         for j3 in second
     }
-    s3 = {
-        j3: [
-            ((position[j3][j2] * nc + c1) * nc + c2, plan.s3[(j2, j3)].denominator)
-            for c1, c2, j2 in chunks
-        ]
-        for j3, chunks in s3_chunks.items()
-    }
-    s4 = {
-        j3: [
-            (
-                ((position[j3][j1] * nc + c1) * len(position[j3]) + position[j3][j2]) * nc + c2,
-                plan.s4[(j1, j2, j3)].denominator,
-            )
-            for c1, c2, j1, j2 in chunks
-        ]
-        for j3, chunks in s4_chunks.items()
-    }
+
+    def s3_row(j3: int, c1: int, c2: int, j2: int) -> tuple[int, float]:
+        return (position[j3][j2] * nc + c1) * nc + c2, plan.s3[(j2, j3)].denominator
+
+    def s4_row(j3: int, c1: int, c2: int, j1: int, j2: int) -> tuple[int, float]:
+        arms = position[j3]
+        row = ((arms[j1] * nc + c1) * len(arms) + arms[j2]) * nc + c2
+        return row, plan.s4[(j1, j2, j3)].denominator
+
     s12: list[tuple[int, ...]] = [
         (c1, c2, j) for j in order if j in plan.first_layer for c1, c2 in first_pairs
     ]
@@ -604,8 +654,8 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
         "var": [(c,) for c in range(nc)],
         "S1": s12,
         "S2": s12,
-        "S3": [(*chunk, j3) for j3 in second for chunk in s3_chunks[j3]],
-        "S4": [(*chunk, j3) for j3 in second for chunk in s4_chunks[j3]],
+        "S3": [(*chunk, j3) for j3 in second for _, group in s3_chunks[j3] for chunk in group],
+        "S4": [(*chunk, j3) for j3 in second for _, group in s4_chunks[j3] for chunk in group],
     }
     for name, chunks in found.items():
         expected = [tuple(int(v) for v in r) for r in layout.grid(name).chunks.tolist()]
@@ -617,27 +667,42 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
                 "another order."
             )
 
-    def table(found: list[tuple[int, float]], at: int, dtype: Any) -> NDArray[Any]:
-        out = np.array([item[at] for item in found], dtype=dtype).reshape(-1)
+    def table(found: list[Any], dtype: Any) -> NDArray[Any]:
+        out = np.array(found, dtype=dtype).reshape(-1)
         out.flags.writeable = False
         return out
 
+    def tables(
+        row_of: Callable[..., tuple[int, float]],
+        chunks: dict[int, list[tuple[tuple[int, ...], list[tuple[int, ...]]]]],
+    ) -> dict[int, tuple[GramSegmentSingleDomain, ...]]:
+        return {
+            j3: tuple(
+                GramSegmentSingleDomain(
+                    rows=table([row_of(j3, *c)[0] for c in group], np.int64),
+                    denominators=table([row_of(j3, *c)[1] for c in group], np.float64),
+                    orientations=shape,
+                )
+                for shape, group in found
+            )
+            for j3, found in chunks.items()
+        }
+
     return GatherSingleDomain(
         first_pairs=first_pairs,
-        s3_rows={j3: table(rows, 0, np.int64) for j3, rows in s3.items()},
-        s3_denominators={j3: table(rows, 1, np.float64) for j3, rows in s3.items()},
-        s4_rows={j3: table(rows, 0, np.int64) for j3, rows in s4.items()},
-        s4_denominators={j3: table(rows, 1, np.float64) for j3, rows in s4.items()},
-        s4=pack_spec(layout, "S4"),
+        s3=tables(s3_row, s3_chunks),
+        s4=tables(s4_row, s4_chunks),
+        s4_packs=pack_runs(layout, "S4"),
     )
 
 
 @functools.lru_cache(maxsize=64)
-def gather_tensor_prod(plan: STPlanTensorProd) -> Pack:
+def gather_tensor_prod(plan: STPlanTensorProd) -> tuple[Pack, ...]:
     """The counterpart of :func:`gather_single_domain` for a tensor product (task T3.2):
-    how the dense S4 chunks of the loop, ``(Nb, n, L³, 2)`` in the order of the buffer, are
-    packed into the floats of S4 (:func:`pack`). S1, S2 and S3 need no table: their chunks are
-    concatenated in the order of the buffer.
+    how the dense S4 chunks of the loop, ``(Nb, n, n_orientations, 2)`` in the order of the
+    buffer, are packed into the floats of S4 (:func:`pack`), one pack per run of segments of one
+    orientation shape (:func:`pack_runs`; maths.md M-LOWPASS). S1, S2 and S3 need no table: their
+    chunks are concatenated in the order of the buffer.
 
     Checks that the chunks the plan's loop computes (``STPlanTensorProd.loop``: the channel pairs
     of S1 and S2, the rows of S3 and S4 per segment) are those of :func:`layout_tensor_prod`, in
@@ -674,7 +739,7 @@ def gather_tensor_prod(plan: STPlanTensorProd) -> Pack:
                 f"estel.STOperatorTensorProd computes {len(rows)} chunks, and its statistics hold "
                 f"{len(expected)}, or in another order ({n_blocks} block(s))."
             )
-    return pack_spec(layout, "S4")
+    return pack_runs(layout, "S4")
 
 
 # ---------------------------------------------------------------------- dense chunks
@@ -695,15 +760,6 @@ def _shape_of(grid: FamilyGrid, chunks: NDArray[np.int64]) -> tuple[int, ...]:
     return shapes.pop() if shapes else grid.orientations
 
 
-def _single(grid: FamilyGrid) -> NDArray[np.bool_] | None:
-    """The row of real entries of the chunks of ``grid`` when they are all of one kind, else
-    ``None``."""
-    if grid.real.shape[0] == 1 and grid.shapes is None:
-        row: NDArray[np.bool_] = grid.real[0]
-        return row
-    return None
-
-
 class Unpack(NamedTuple):
     """How some chunks of one family of a buffer are read as a dense array
     ``(Nb, n, n_orientations, parts)`` (:func:`unpack`)."""
@@ -711,9 +767,10 @@ class Unpack(NamedTuple):
     starts: NDArray[np.int64]
     """``(n,)``: the first float of each chunk read."""
     kinds: NDArray[np.int64]
-    """``(n,)``: its kind."""
+    """``(n,)``: its kind, a row of ``within``."""
     within: NDArray[np.int64]
-    """``(n_kinds, n_orientations, parts)``: :func:`within_chunk`, the parts kept."""
+    """``(n_kinds, n_orientations, parts)``: :func:`within_chunk` of the kinds of these chunks
+    (:func:`_own_kinds`), the parts kept."""
     view: tuple[int, int] | None
     """When the chunks are consecutive in the buffer and of one kind whose entries are all
     complex (``parts`` 2) or all real: the floats they span, read as a view."""
@@ -724,16 +781,30 @@ def unpack_spec(layout: Layout, name: str, chunks: NDArray[np.int64], parts: int
     in the order wanted) of ``layout``; ``parts`` is 2 for (re, im), 1 for the real part. The
     chunks share one orientation shape (``FamilyGrid.shape_groups``)."""
     grid = layout.grid(name)
-    shape = _shape_of(grid, chunks)
-    within = within_chunk(grid.real_in(shape))[:, :, :parts]
+    used, kinds = _own_kinds(grid, chunks)
+    real = grid.real_in(_shape_of(grid, chunks))[used]
+    within = within_chunk(real)[:, :, :parts]
     starts = layout.chunk_starts(name)[chunks]
-    kinds = grid.kinds[chunks].astype(np.int64)
     view = None
-    row = _single(grid)
-    whole = np.array_equal(chunks, np.arange(grid.n_chunks))
-    if row is not None and whole and (row.all() or (not row.any() and parts == 2)):
-        view = layout.span(name)
+    if starts.shape[0] and (np.diff(chunks) == 1).all() and used.shape[0] == 1:
+        row = real[0]
+        if row.all() or (not row.any() and parts == 2):
+            start = int(starts[0])
+            view = (start, start + starts.shape[0] * int(grid.floats_per_kind[used[0]]))
     return Unpack(starts, kinds, within, view)
+
+
+def _own_kinds(
+    grid: FamilyGrid, chunks: NDArray[np.int64]
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """The kinds of the chunks ``chunks`` of ``grid``, in increasing order, and the position of
+    that of each chunk among them, so that a map of some chunks holds the table of their kinds
+    only; every kind of ``grid`` when there is no chunk."""
+    kinds = grid.kinds[chunks].astype(np.int64)
+    if not kinds.shape[0]:
+        return np.arange(grid.real.shape[0], dtype=np.int64), kinds
+    used = np.unique(kinds)
+    return used, np.searchsorted(used, kinds).astype(np.int64)
 
 
 ChunkTables = tuple[Any, Any, Any]
@@ -812,7 +883,9 @@ class Pack(NamedTuple):
     n_floats: int
     """The floats of the family."""
     whole: bool = True
-    """Whether the chunks are every chunk of the family, in the order of the buffer; otherwise
+    """Whether the chunks are every chunk whose floats are written, in the order of the buffer:
+    those of the family, or of a run of it (:func:`pack_runs`), with :attr:`starts` and
+    :attr:`n_floats` those of the run; otherwise
     (one orientation shape of a family that has several), the floats of the others are 0."""
 
 
@@ -828,12 +901,47 @@ def pack_spec(layout: Layout, name: str, rows: NDArray[np.int64] | None = None) 
             starts=layout.chunk_starts(name) - start,
             n_floats=stop - start,
         )
+    used, kinds = _own_kinds(grid, rows)
     return Pack(
-        kinds=grid.kinds[rows].astype(np.int64),
-        within=within_chunk(grid.real_in(_shape_of(grid, rows))),
+        kinds=kinds,
+        within=within_chunk(grid.real_in(_shape_of(grid, rows))[used]),
         starts=layout.chunk_starts(name)[rows] - start,
         n_floats=stop - start,
         whole=False,
+    )
+
+
+def pack_runs(layout: Layout, name: str) -> tuple[Pack, ...]:
+    """The :class:`Pack` of each run of consecutive chunks of family ``name`` of ``layout`` that
+    share one orientation shape, in the order of the buffer: the floats of the runs, one after the
+    other, are those of the family. One run for a family of one shape, :func:`pack_spec`.
+
+    Runs whose tables of the floats within a chunk are equal share one array (:attr:`Pack.within`,
+    the same object), so that the tables grow with the kinds of chunks, not with the runs: a
+    tensor product has one run per scale j3 and orientation shape (M-LOWPASS), most of them
+    with the same kinds."""
+    grid = layout.grid(name)
+    if grid.shapes is None:
+        return (pack_spec(layout, name),)
+    change = np.any(np.diff(grid.shapes[grid.kinds], axis=0) != 0, axis=1)
+    bounds = [0, *(np.flatnonzero(change) + 1).tolist(), grid.n_chunks]
+    runs = [_pack_run(layout, name, a, b) for a, b in itertools.pairwise(bounds)]
+    shared: dict[tuple[tuple[int, ...], bytes], NDArray[np.int64]] = {}
+    return tuple(
+        run._replace(within=shared.setdefault((run.within.shape, run.within.tobytes()), run.within))
+        for run in runs
+    )
+
+
+def _pack_run(layout: Layout, name: str, first: int, stop: int) -> Pack:
+    """The :class:`Pack` of the chunks ``first`` … ``stop - 1`` of family ``name`` of ``layout``,
+    which share one orientation shape, into their own floats."""
+    grid = layout.grid(name)
+    found = pack_spec(layout, name, np.arange(first, stop, dtype=np.int64))
+    return found._replace(
+        starts=found.starts - found.starts[:1],
+        n_floats=int(grid.floats_per_kind[grid.kinds[first:stop]].sum()),
+        whole=True,
     )
 
 
@@ -925,7 +1033,8 @@ class _Slice(NamedTuple):
 
 
 class _Part(NamedTuple):
-    """A family of the output of a :class:`FloatMap` made from chunks of an input family:
+    """A family of the output of a :class:`FloatMap` made from chunks of an input family, or
+    those of its chunks read from the chunks of one orientation shape (:class:`_Grouped`):
     unpacked, combined across chunks (``mix``), transformed on their orientations
     (``steps``), and packed."""
 
@@ -938,28 +1047,23 @@ class _Part(NamedTuple):
     orientations: tuple[int, ...]
     """The orientation shape of the chunks read, before the steps."""
     pack: Pack
-
-
-class _Group(NamedTuple):
-    """The chunks of one orientation shape of a family with several (tensor products; task
-    T3.6): unpacked, then packed into the floats of the family, those of the other shapes
-    left 0."""
-
-    rows: NDArray[np.int64]
-    """The positions of these chunks among the chunks of the output family."""
-    orientations: tuple[int, ...]
-    """Their orientation shape."""
-    unpack: Unpack
-    pack: Pack
+    rows: NDArray[np.int64] | None = None
+    """The positions of these chunks among the chunks of the output family, or ``None`` for all
+    of them."""
 
 
 class _Grouped(NamedTuple):
-    """A family of the output of a :class:`FloatMap` whose chunks have several orientation
-    shapes, gathered from the chunks of the input family one shape at a time (task T3.6): the
-    sum of the packed groups, each float receiving one value."""
+    """A family of the output of a :class:`FloatMap` made from chunks of an input family that
+    have several orientation shapes: one shape at a time (tensor products, task T3.6; the
+    low-pass scale of single-domain data, maths.md M-LOWPASS)."""
 
     name: str
-    groups: tuple[_Group, ...]
+    groups: tuple[_Part, ...]
+    runs: bool
+    """Whether the groups are consecutive runs of the chunks of the output family, so that
+    their floats follow one another; otherwise each group is packed into the floats of the
+    family, those of the other groups left 0, and the groups are summed, each float receiving one
+    value."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -985,10 +1089,12 @@ class Chunked(NamedTuple):
 
     chunks: FamilyChunks
     sources: NDArray[np.int64]
-    """``(n, M)``."""
+    """``(n, M)``: the input chunks of one output chunk share one orientation shape."""
     weights: NDArray[np.float64] | None
     """``(n, M)``, or ``None`` with ``M`` = 1."""
-    steps: tuple[Step, ...] = ()
+    steps: Mapping[tuple[int, ...], tuple[Step, ...]] = MappingProxyType({})
+    """The steps, for each orientation shape of the input chunks; none for a shape without an
+    entry."""
 
 
 def make_map(layout: Layout, specs: Sequence[Copy | Chunked]) -> FloatMap:
@@ -1008,7 +1114,8 @@ def make_map(layout: Layout, specs: Sequence[Copy | Chunked]) -> FloatMap:
         name = spec.chunks.grid.name
         sources = spec.sources[order]
         if layout.grid(name).shapes is not None:
-            parts.append(_grouped(layout, out_layout, name, spec, sources))
+            weights = None if spec.weights is None else spec.weights[order]
+            parts.append(_grouped(layout, out_layout, name, spec, sources, weights))
             continue
         if spec.weights is None:
             read = unpack_spec(layout, name, sources[:, 0])
@@ -1017,32 +1124,47 @@ def make_map(layout: Layout, specs: Sequence[Copy | Chunked]) -> FloatMap:
             read = unpack_spec(layout, name, np.arange(layout.grid(name).n_chunks))
             mix = (sources, spec.weights[order])
         orientations = layout.grid(name).orientations
-        parts.append(_Part(name, read, mix, spec.steps, orientations, pack_spec(out_layout, name)))
+        steps = spec.steps.get(orientations, ())
+        parts.append(_Part(name, read, mix, steps, orientations, pack_spec(out_layout, name)))
     return FloatMap(layout=out_layout, parts=tuple(parts))
 
 
 def _grouped(
-    layout: Layout, out_layout: Layout, name: str, spec: Chunked, sources: NDArray[np.int64]
+    layout: Layout,
+    out_layout: Layout,
+    name: str,
+    spec: Chunked,
+    sources: NDArray[np.int64],
+    weights: NDArray[np.float64] | None,
 ) -> _Grouped:
-    """The :class:`_Grouped` part of a family with several orientation shapes: a plain gather
-    of chunks, one shape at a time (``select`` by family and channels, the normalisation)."""
-    if spec.weights is not None or spec.steps:
-        raise ValueError(
-            f"{name}: its chunks have several orientation shapes (a tensor product); only a "
-            "gather of whole chunks acts on it, not a combination of chunks or a map on their "
-            "orientations (maths.md OP-44, LF26, LF44)."
+    """The :class:`_Grouped` part of a family with several orientation shapes, its output chunks
+    grouped by the shape of the chunks they read: ``sources`` and ``weights`` are those of
+    ``spec`` in the order of the output."""
+    by_shape = layout.grid(name).shape_groups(sources[:, 0])
+    rows_in_order = np.concatenate([np.zeros(0, dtype=np.int64), *(rows for _, rows in by_shape)])
+    runs = np.array_equal(rows_in_order, np.arange(sources.shape[0]))
+    groups: list[_Part] = []
+    for shape, rows in by_shape:
+        if weights is None:
+            read, mix = unpack_spec(layout, name, sources[rows, 0]), None
+        else:
+            chunks, index = np.unique(sources[rows], return_inverse=True)
+            read = unpack_spec(layout, name, chunks)
+            mix = (index.reshape(rows.shape[0], -1).astype(np.int64), weights[rows])
+        groups.append(
+            _Part(
+                name=name,
+                unpack=read,
+                mix=mix,
+                steps=spec.steps.get(shape, ()),
+                orientations=shape,
+                pack=_pack_run(out_layout, name, int(rows[0]), int(rows[-1]) + 1)
+                if runs
+                else pack_spec(out_layout, name, rows),
+                rows=rows,
+            )
         )
-    grid = layout.grid(name)
-    groups = tuple(
-        _Group(
-            rows=rows,
-            orientations=shape,
-            unpack=unpack_spec(layout, name, sources[rows, 0]),
-            pack=pack_spec(out_layout, name, rows),
-        )
-        for shape, rows in grid.shape_groups(sources[:, 0])
-    )
-    return _Grouped(name, groups)
+    return _Grouped(name, tuple(groups), runs)
 
 
 def group_sizes(shape: tuple[int, ...], axis: int, n_axes: int) -> tuple[int, int, int]:
@@ -1132,30 +1254,43 @@ def apply(
         if isinstance(part, _Grouped):
             pieces.append(_apply_groups(backend, buffer, transform, part, scale, part_tables))
             continue
-        read_tables, write_tables = part_tables
-        dense = unpack(backend, buffer, part.unpack, read_tables)
-        grid = transform.layout.grid(part.name)
-        if part.mix is not None:
-            index, weights = part.mix
-            rows, width = index.shape
-            n_batch, n_o = int(dense.shape[0]), int(dense.shape[2])
-            dense = xp.reshape(
-                backend.gather_weighted(
-                    dense,
-                    1,
-                    constant(backend, index.reshape(rows, 1, width), buffer, "int32"),
-                    constant(backend, weights.reshape(rows, 1, width), buffer, dtype_name(buffer)),
-                ),
-                (n_batch, rows, n_o, 2),
-            )
-        if part.steps:
-            dense = _apply_steps(backend, dense, part.steps, part.orientations)
-        if part.name in scale:
-            dense = scale[part.name](dense, 0)
-        n_batch, n = int(dense.shape[0]), int(dense.shape[1])
-        reshaped = xp.reshape(dense, (n_batch, n, grid.n_orientations, 2))
-        pieces.append(pack(backend, reshaped, part.pack, write_tables))
+        pieces.append(_apply_part(backend, buffer, part, scale, part_tables, 0))
     return pieces[0] if len(pieces) == 1 else xp.concat(pieces, axis=1)
+
+
+def _apply_part(
+    backend: Backend,
+    buffer: Any,
+    part: _Part,
+    scale: Mapping[str, Callable[..., Any]],
+    tables: Any,
+    group: int,
+) -> Any:
+    """The floats of ``part``: its chunks unpacked, combined, transformed on their orientations,
+    scaled by the function of its family (called with ``group``, its position among the groups of
+    the family), and packed."""
+    xp = backend.xp
+    read_tables, write_tables = tables
+    dense = unpack(backend, buffer, part.unpack, read_tables)
+    if part.mix is not None:
+        index, weights = part.mix
+        rows, width = index.shape
+        n_batch, n_o = int(dense.shape[0]), int(dense.shape[2])
+        dense = xp.reshape(
+            backend.gather_weighted(
+                dense,
+                1,
+                constant(backend, index.reshape(rows, 1, width), buffer, "int32"),
+                constant(backend, weights.reshape(rows, 1, width), buffer, dtype_name(buffer)),
+            ),
+            (n_batch, rows, n_o, 2),
+        )
+    if part.steps:
+        dense = _apply_steps(backend, dense, part.steps, part.orientations)
+    if part.name in scale:
+        dense = scale[part.name](dense, group)
+    n_batch, n, n_o = int(dense.shape[0]), int(dense.shape[1]), int(part.pack.within.shape[1])
+    return pack(backend, xp.reshape(dense, (n_batch, n, n_o, 2)), part.pack, write_tables)
 
 
 def _apply_groups(
@@ -1166,20 +1301,22 @@ def _apply_groups(
     scale: Mapping[str, Callable[..., Any]],
     tables: Any,
 ) -> Any:
-    """The floats of a family with several orientation shapes: each group unpacked, scaled,
-    packed into the floats of the family (0 at those of the other groups), and summed."""
+    """The floats of a family with several orientation shapes, one group at a time
+    (:func:`_apply_part`): one after the other, or summed (``_Grouped.runs``)."""
     xp = backend.xp
-    start, stop = transform.layout.span(part.name)
-    total = None
-    for i, (group, (read_tables, write_tables)) in enumerate(zip(part.groups, tables, strict=True)):
-        dense = unpack(backend, buffer, group.unpack, read_tables)
-        if part.name in scale:
-            dense = scale[part.name](dense, i)
-        packed = pack(backend, dense, group.pack, write_tables)
-        total = packed if total is None else total + packed
-    if total is None:
+    if not part.groups:
+        start, stop = transform.layout.span(part.name)
         shape = (int(buffer.shape[0]), stop - start)
         return xp.zeros(shape, dtype=buffer.dtype, device=device_of(buffer))
+    found = [
+        _apply_part(backend, buffer, group, scale, of_group, i)
+        for i, (group, of_group) in enumerate(zip(part.groups, tables, strict=True))
+    ]
+    if part.runs:
+        return xp.concat(found, axis=1)
+    total = found[0]
+    for packed in found[1:]:
+        total = total + packed
     return total
 
 
@@ -1249,7 +1386,7 @@ def full_grid(backend: Backend, buffer: Any, layout: Layout, name: str) -> Any:
             found = xp.reshape(found, (n_batch, int(rows.shape[0]), *shape, parts))
             pieces.append(
                 xp.reshape(
-                    pad_nan(backend, found, grid.orientations),
+                    pad_nan(backend, found, grid.orientations, grid.positions_in(shape)),
                     (n_batch, int(rows.shape[0]), grid.n_orientations, parts),
                 )
             )
@@ -1270,9 +1407,16 @@ def full_grid(backend: Backend, buffer: Any, layout: Layout, name: str) -> Any:
     return backend.real_pairs_to_complex(placed) if grid.is_complex else placed[..., 0]
 
 
-def pad_nan(backend: Backend, x: Any, orientations: tuple[int, ...]) -> Any:
+def pad_nan(
+    backend: Backend,
+    x: Any,
+    orientations: tuple[int, ...],
+    held: tuple[tuple[int, ...], ...] | None = None,
+) -> Any:
     """``x`` ``(Nb, n, *shape, parts)``, ``shape`` a corner of ``orientations``, padded with NaN
-    to ``(Nb, n, *orientations, parts)``, on the device of ``x``."""
+    to ``(Nb, n, *orientations, parts)``, on the device of ``x``. ``held`` gives the positions of
+    the entries of ``x`` along each axis (``FamilyGrid.positions_in``), the first ones by
+    default."""
     xp = backend.xp
     device = device_of(x)
     for axis, size in enumerate(orientations):
@@ -1281,6 +1425,11 @@ def pad_nan(backend: Backend, x: Any, orientations: tuple[int, ...]) -> Any:
             pad_shape = (*x.shape[: 2 + axis], size - found, *x.shape[3 + axis :])
             nan = xp.full(pad_shape, float("nan"), dtype=x.dtype, device=device)
             x = xp.concat([x, nan], axis=2 + axis)
+            if held is not None and held[axis] != tuple(range(found)):
+                # Position p reads its entry of x, or, where x has none, the first NaN.
+                at = {p: i for i, p in enumerate(held[axis])}
+                index = np.array([at.get(p, found) for p in range(size)], dtype=np.int64)
+                x = xp.take(x, constant(backend, index, x, "int32"), axis=2 + axis)
     return x
 
 
@@ -1315,6 +1464,7 @@ def payload(layout: Layout) -> tuple[dict[str, NDArray[Any]], dict[str, Any]]:
                 "coords": [list(c) for c in g.coords],
                 "is_complex": g.is_complex,
                 "n_chunk_axes": g.n_chunk_axes,
+                **({} if g.partial is None else {"partial": [list(p) for p in g.partial]}),
             }
             for g in layout.grids
         ],
@@ -1349,6 +1499,9 @@ def from_payload(arrays: dict[str, NDArray[Any]], content: dict[str, Any]) -> La
             kinds=arrays[f"family__{i}__kinds"],
             real=arrays[f"family__{i}__real"].astype(bool),
             shapes=arrays.get(f"family__{i}__shapes"),
+            partial=tuple(tuple(int(p) for p in held) for held in family["partial"])
+            if "partial" in family
+            else None,
         )
         for i, family in enumerate(content["families"])
     )

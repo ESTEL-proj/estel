@@ -17,6 +17,7 @@ second order (reference, §3.2.3):
   OP-11, OP-36);
 * :func:`gram_sum`: the sums over the pixels of every product of two maps of a set, as one
   matrix product (maths_step2.md M-GRAM): the second-layer sums of a level;
+* :func:`remove_mean`: the mean of each map of the data removed, twice (M-COV);
 * :func:`standardize`: STL's ``standardize`` with ``mean_field=False`` (M-MOM).
 
 The weights are 0 wherever a pixel does not enter the mean, so the values there must be finite:
@@ -70,7 +71,7 @@ def divide(x: Any, y: Any, eps: float = 1e-8, pow: float = 1.0) -> Any:
 
 def crop(x: Any, window: Any) -> Any:
     """``x`` on the pixels of a window that is a rectangle: ``window`` is a tuple of slices,
-    one per trailing (spatial) axis of ``x``. A view, no weights (maths_step2.md M-WIN)."""
+    one per trailing (spatial) axis of ``x``. A view, no weights (maths.md M-WIN)."""
     return x[(Ellipsis, *window)]
 
 
@@ -79,7 +80,7 @@ def sum_valid(x: Any, weights: Any, axes: Sequence[int]) -> Any:
     numerator of a mean of M-NOT, ``sum(w · x) / sum(w)``, before the division by its
     denominator.
 
-    ``weights`` is the window, in one of its three kinds (maths_step2.md M-WIN; transfer document,
+    ``weights`` is the window, in one of its three kinds (maths.md M-WIN; transfer document,
     Part III, §19.12, point 1): ``None``, every pixel, a plain sum; a tuple of slices, one per
     spatial axis, a sum over that slice; or the 0/1 array of the plan, ``sum(weights · x)``, for
     data with missing values. The three give the same value up to the order of the sum.
@@ -115,10 +116,11 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     those of ``b``, as a matrix product: ``G[..., p, q] = Σ_n a[..., p, n] · conj(b[..., q, n])``,
     that is ``a b^H`` (maths_step2.md M-GRAM). Without ``b``, the Gram matrix ``a a^H``.
 
-    ``a`` is ``(..., P, n)`` and ``b`` ``(..., Q, n)``, complex, with their pixels flattened on
-    the last axis; the result is ``(..., P, Q)``, in the dtype of ``a``. The maps are already
-    zero outside their windows: no weight enters the product, and the sum of a pair runs over
-    the intersection of its two windows.
+    ``a`` is ``(..., P, n)`` and ``b`` ``(..., Q, n)``, both complex or both real (the maps'
+    real and imaginary parts with 0/1 windows: M-COV), with their pixels flattened on the last
+    axis; the result is ``(..., P, Q)``, in the dtype of ``a``. The maps are already zero outside
+    their windows: no weight enters the product, and the sum of a pair runs over the intersection
+    of its two windows.
 
     **Single precision.** One product over all the pixels would accumulate in the precision of
     the data. In single precision the pixels are cut in blocks of :data:`GRAM_BLOCK`, each block
@@ -130,11 +132,14 @@ def gram_sum(a: Any, b: Any = None) -> Any:
     backend = _registry.backend_object_of(a)
     xp = backend.xp
     other = a if b is None else b
+    is_complex = _is_complex(xp, a)
 
     def product(x: Any, y: Any) -> Any:
-        return backend.matmul(x, xp.conj(xp.matrix_transpose(y)))
+        transposed = xp.matrix_transpose(y)
+        return backend.matmul(x, xp.conj(transposed) if is_complex else transposed)
 
-    wide = xp.result_type(xp.complex128)  # complex64 on JAX in its 32-bit mode
+    # Double precision; single precision on JAX in its 32-bit mode.
+    wide = xp.result_type(xp.complex128 if is_complex else xp.float64)
     n = int(a.shape[-1])
     if a.dtype == wide or n <= GRAM_BLOCK:
         return product(a, other)
@@ -170,6 +175,34 @@ class Standardized(NamedTuple):
     """The standard deviation divided by, of the shape of ``mean``."""
 
 
+class Centred(NamedTuple):
+    """What :func:`remove_mean` returns."""
+
+    x: Any
+    """The data without their mean."""
+    mean: Any
+    """The mean μ, ``(Nb, Nc)``."""
+    summed: Any
+    """The sum of the data that gave μ, before ``total`` and the division, ``(Nb, Nc)``."""
+
+
+def remove_mean(
+    x: Any, weights: Any, denominator: float, axes: Sequence[int], total: Callable[[Any], Any]
+) -> Centred:
+    """Remove the mean μ = ⟨x⟩ of each map over the window ``weights``, twice (maths.md M-COV, "The
+    data mean, first"). In single precision μ is rounded at the scale of the data, so x - μ keeps
+    a mean r of that rounding, zero in exact arithmetic; r is removed in turn, its own rounding
+    being negligible since it is small. The mean returned is μ, without r. ``x`` is
+    ``(Nb, Nc, *spatial)``; ``total`` is applied to the two sums before their division
+    (:func:`standardize`, ``global_sum``)."""
+    expand = (Ellipsis, *([None] * len(axes)))
+    summed = sum_valid(x, weights, axes)
+    mean = total(summed) / denominator
+    centred = x - mean[expand]
+    residual = total(sum_valid(centred, weights, axes)) / denominator
+    return Centred(x=centred - residual[expand], mean=mean, summed=summed)
+
+
 def standardize(
     x: Any,
     weights: Any,
@@ -182,14 +215,14 @@ def standardize(
 
     ``x`` is ``(Nb, Nc, *spatial)``, real, with the full-resolution weights of the plan
     (``plan.moments``). μ = ⟨x⟩, then sigma² = ⟨(x - μ)²⟩, both over the valid pixels, with
-    population normalisation; the result is (x - μ) / sigma. μ and sigma are ``(Nb, Nc)``.
+    population normalisation; the result is (x - μ) / sigma. μ and sigma are ``(Nb, Nc)``. The mean
+    is removed twice, before sigma is taken (:func:`remove_mean`).
     ``global_sum``, applied to each weighted sum before its division, adds the partial sums of
     the partitions of the data (``estel.scattering._loop._global_sum``); none by default.
     """
     xp = _registry.backend_object_of(x).xp
     total = _identity if global_sum is None else global_sum
     expand = (Ellipsis, *([None] * len(axes)))
-    mean = total(sum_valid(x, weights, axes)) / denominator
-    centered = x - mean[expand]
+    centered, mean, _ = remove_mean(x, weights, denominator, axes, total)
     std = xp.sqrt(total(cov_sum_valid(centered, centered, weights, axes)) / denominator)
     return Standardized(x=centered / std[expand], mean=mean, std=std)

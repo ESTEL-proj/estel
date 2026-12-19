@@ -56,14 +56,15 @@ data.shape
 ## The statistics
 
 {py:class}`~estel.STOperatorTensorProd` takes one `J` and one `L` per block, here the defaults
-`L = 4` for the image and `L = 2` for time. Its scales are multi-indices: S1 has one scale axis
-per block, each with one more index than `J` for the low-pass scale, then one orientation axis
-per block. The low-pass scale has a single orientation, so the grid holds NaN at the others.
+`L = 4` for the image and `L = 2` for time. Its scales are multi-indices: S1 to S4 have one
+scale axis per block and per filter, each with one more index than `J` for the low-pass scale,
+then one orientation axis per block and per filter. The low-pass scale has a single
+orientation, so the grid holds NaN at the others.
 
 ```{code-cell} ipython3
 operator = estel.STOperatorTensorProd(data, J=[3, 3])
 stats = operator.apply(data, norm="none")
-{family: tuple(stats.full_grid(family).shape) for family in ["S1", "S2"]}
+{family: tuple(stats.full_grid(family).shape) for family in ["S1", "S2", "S3", "S4"]}
 ```
 
 S1 over the scales of the image and of time, averaged over the orientations that exist; the last

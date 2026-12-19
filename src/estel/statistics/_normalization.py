@@ -9,7 +9,7 @@ first averaged over the batch.
 
 The reference (:class:`_NormReference`, internal) holds STL's ``var_ref`` and the normalisation
 scales sigma_c(j, l) = √S2[c, c, j, l], where they exist: the channels with auto statistics, at
-the scales with valid pixels. It stores the scales compactly, and builds STL's
+the scales whose S2 is computed. It stores them compactly, and builds STL's
 ``S2_ref_sqrt_chan_diag`` on demand (:attr:`_NormReference.s2_sqrt`). The divisors of M-NORM are
 products of sigma; where a sigma does not exist the coefficient is NaN in STL (OP-30, OP-3), and
 is not stored. On the compact buffer, for a fixed reference, the normalisation is a static linear
@@ -123,6 +123,25 @@ def blocks_tensor_prod(plan: STPlanTensorProd) -> BlocksTensorProd:
     )
 
 
+class RowsSingleDomain(NamedTuple):
+    """The orientations of the rows of sigma on single-domain data: the counterpart of
+    :class:`BlocksTensorProd` (maths.md M-NORM, M-LOWPASS)."""
+
+    L: tuple[int, ...]
+    """``(L,)``."""
+    lowpass: int | None
+    """The low-pass scale J, or ``None`` when the statistics have none."""
+
+    def row_shape(self, scale: tuple[int, ...]) -> tuple[int, ...]:
+        """The orientations of sigma at the scale ``(j,)``: L, or 1 at the low-pass scale."""
+        return (1,) if scale[0] == self.lowpass else self.L
+
+
+RowShapes = BlocksTensorProd | RowsSingleDomain
+"""What gives the orientations of each row of sigma: ``row_shape(scale)``, and ``L``, those of a
+wavelet scale."""
+
+
 @dataclass(frozen=True, eq=False)
 class _NormReference:
     """The normalisation reference of M-NORM: STL's ``var_ref`` and the scales of
@@ -130,17 +149,20 @@ class _NormReference:
 
     Internal (issue #17): the operator stores it at each call of ``apply`` with ``norm="self"``,
     and ``norm="ref"`` reads it from the operator or from the statistics passed to ``apply``.
-    From step 2 it also holds the first moments of the centred covariances (reference, §10.7.11).
+    It holds no first moment: ``norm`` is unchanged by the centred covariances, which are
+    centred on their own means, never on those of a reference (reference, §10.7.11, rule 6;
+    maths.md M-COV).
     """
 
     var: Any
     """``var_ref``, ``(Nr, Nc)``, real; Nr = 1 with ``ref_batch_mean``, else the batch size."""
     sigma: Any
     """``(Nr, n)``, real: sigma_c(j, l) for every ``(c, j)`` of :attr:`present`, in order, and
-    every orientation l inside (in a tensor product, those of :meth:`BlocksTensorProd.row_shape`,
-    in C order)."""
+    every orientation l inside (one at the low-pass scale; in a tensor product, those of
+    :meth:`BlocksTensorProd.row_shape`, in C order)."""
     present: NDArray[np.bool_]
-    """``(Nc, J)``, static: where sigma exists (``_grid.auto_scales_single_domain``);
+    """``(Nc, J)``, or ``(Nc, J + 1)`` with the low-pass scale, static: where sigma exists
+    (``_grid.auto_scales_single_domain``);
     ``(Nc, J'_0, …)`` in a tensor product (``_grid.auto_scales_tensor_prod``)."""
     n_orientations: int
     """L; in a tensor product, the product of the L_a."""
@@ -154,14 +176,20 @@ class _NormReference:
     power spectrum."""
     spectrum: SpectrumReference | None = None
     """The channels and the parameters of :attr:`sigma_ps`, static; ``None`` with it."""
+    lowpass: bool = False
+    """Whether the last scale of single-domain statistics is the low-pass scale J, of one
+    orientation (maths.md M-LOWPASS, "Normalisation")."""
+
+    @property
+    def row_shapes(self) -> RowShapes:
+        """What gives the orientations of each row of :attr:`sigma`."""
+        return _row_shapes(self.present.shape, self.n_orientations, self.blocks, self.lowpass)
 
     def rows(self) -> tuple[NDArray[np.int64], tuple[tuple[int, ...], ...], NDArray[np.int64]]:
         """The ``(c, j)`` of each row of :attr:`sigma` ``(n_rows, 1 + n_scale_axes)``, the
         orientation shape of each row, and the first float of each row: one entry per row,
         never per coefficient."""
-        return _sigma_rows(
-            self.present.shape, self.present.tobytes(), self.blocks, self.n_orientations
-        )
+        return _sigma_rows(self.present.shape, self.present.tobytes(), self.row_shapes)
 
     @property
     def n_batch(self) -> int:
@@ -169,62 +197,14 @@ class _NormReference:
 
     @property
     def s2_sqrt(self) -> Any:
-        """STL's ``S2_ref_sqrt_chan_diag``: ``(Nr, Nc, J, L)``, complex, NaN where sigma does
-        not exist. A view, built on demand; the normalisation reads :attr:`sigma`."""
+        """STL's ``S2_ref_sqrt_chan_diag``: ``(Nr, Nc, J, L)``, with one more scale for the
+        low-pass filter, ``(Nr, Nc, *J', *L)`` on a tensor product, complex, NaN where sigma does
+        not exist. A view, built on demand; the normalisation reads :attr:`sigma`. The rows of
+        sigma, one orientation shape at a time, padded with NaN to the orientations of a wavelet
+        scale and placed in the grid of the channels and the scales."""
         backend = _registry.backend_object_of(self.sigma)
         xp = backend.xp
-        if self.blocks is not None:
-            return self._s2_sqrt_tensor_prod(backend)
-        nc, n_scales = (int(n) for n in self.present.shape)
-        shape = (nc, n_scales, self.n_orientations)
-        positions = np.argwhere(np.broadcast_to(self.present[:, :, None], shape))
-        if positions.shape[0] == 0:
-            nan_shape = (int(self.sigma.shape[0]), *shape)
-            nan = xp.full(
-                nan_shape, float("nan"), dtype=self.sigma.dtype, device=device_of(self.sigma)
-            )
-            return backend.real_pairs_to_complex(xp.stack([nan, nan], axis=-1))
-        index = [constant(backend, column, self.sigma, "int32") for column in positions.T]
-        parts = [
-            backend.scatter_to_grid(x, index, shape)
-            for x in (self.sigma, xp.zeros_like(self.sigma))
-        ]
-        return backend.real_pairs_to_complex(xp.stack(parts, axis=-1))
-
-    @property
-    def ps_sqrt(self) -> Any:
-        """STL's ``PS_ref_sqrt_chan_diag``: ``(Nr, Nc, n_b)``, complex, NaN where σᴾˢ does not
-        exist (a channel without auto spectrum, OP-30); ``None`` without the spectrum. A view,
-        built on demand; the normalisation reads :attr:`sigma_ps`."""
-        if self.spectrum is None:
-            return None
-        backend = _registry.backend_object_of(self.sigma_ps)
-        xp = backend.xp
-        n_ref = int(self.sigma_ps.shape[0])
-        n_bins = self.spectrum.parameters.n_bins
-        channels = np.flatnonzero(self.spectrum.present)
-        shape = (int(self.spectrum.present.shape[0]),)
-        values = xp.reshape(self.sigma_ps, (n_ref, int(channels.shape[0]), n_bins))
-        carried = xp.permute_dims(values, (0, 2, 1))  # (Nr, n_b, n)
-        index = [constant(backend, channels, self.sigma_ps, "int32")]
-        parts = [
-            backend.scatter_to_grid(x, index, shape) for x in (carried, xp.zeros_like(carried))
-        ]
-        placed = xp.permute_dims(xp.stack(parts, axis=-1), (0, 2, 1, 3))  # (Nr, Nc, n_b, 2)
-        return backend.real_pairs_to_complex(placed)
-
-    def _s2_sqrt_tensor_prod(self, backend: Backend) -> Any:
-        """:attr:`s2_sqrt` of a tensor product, ``(Nr, Nc, *J', *L)``: the rows of sigma, one
-        orientation shape at a time, padded with NaN to the orientations of the blocks and
-        placed in the grid of the channels and the scales."""
-        xp = backend.xp
-        if self.blocks is None:
-            raise ValueError(
-                "this reference comes from single-domain statistics, which have no blocks of a "
-                "tensor product: use the reference of statistics computed by "
-                "estel.STOperatorTensorProd on estel.DataTensorProd data."
-            )
-        full = self.blocks.L
+        full = self.row_shapes.L
         positions, shapes, starts = self.rows()
         n_ref = int(self.sigma.shape[0])
         grid_shape = tuple(int(n) for n in self.present.shape)
@@ -260,6 +240,28 @@ class _NormReference:
         )
         return backend.real_pairs_to_complex(moved)
 
+    @property
+    def ps_sqrt(self) -> Any:
+        """STL's ``PS_ref_sqrt_chan_diag``: ``(Nr, Nc, n_b)``, complex, NaN where σᴾˢ does not
+        exist (a channel without auto spectrum, OP-30); ``None`` without the spectrum. A view,
+        built on demand; the normalisation reads :attr:`sigma_ps`."""
+        if self.spectrum is None:
+            return None
+        backend = _registry.backend_object_of(self.sigma_ps)
+        xp = backend.xp
+        n_ref = int(self.sigma_ps.shape[0])
+        n_bins = self.spectrum.parameters.n_bins
+        channels = np.flatnonzero(self.spectrum.present)
+        shape = (int(self.spectrum.present.shape[0]),)
+        values = xp.reshape(self.sigma_ps, (n_ref, int(channels.shape[0]), n_bins))
+        carried = xp.permute_dims(values, (0, 2, 1))  # (Nr, n_b, n)
+        index = [constant(backend, channels, self.sigma_ps, "int32")]
+        parts = [
+            backend.scatter_to_grid(x, index, shape) for x in (carried, xp.zeros_like(carried))
+        ]
+        placed = xp.permute_dims(xp.stack(parts, axis=-1), (0, 2, 1, 3))  # (Nr, Nc, n_b, 2)
+        return backend.real_pairs_to_complex(placed)
+
     def static(self) -> tuple[Any, ...]:
         """The static part, hashable: for the pytree of ``STStatistics`` and for ``save``."""
         return (
@@ -271,13 +273,14 @@ class _NormReference:
             None
             if self.spectrum is None
             else (self.spectrum.present.tobytes(), self.spectrum.parameters),
+            self.lowpass,
         )
 
     @classmethod
     def from_static(
         cls, static: tuple[Any, ...], var: Any, sigma: Any, sigma_ps: Any = None
     ) -> _NormReference:
-        shape, data, ref_batch_mean, n_orientations, blocks, spectrum = static
+        shape, data, ref_batch_mean, n_orientations, blocks, spectrum, lowpass = static
         present = np.frombuffer(data, dtype=bool).reshape(shape).copy()
         present.flags.writeable = False
         found = None
@@ -294,7 +297,19 @@ class _NormReference:
             blocks=blocks,
             sigma_ps=sigma_ps,
             spectrum=found,
+            lowpass=lowpass,
         )
+
+
+def _row_shapes(
+    shape: tuple[int, ...], n_orientations: int, blocks: BlocksTensorProd | None, lowpass: bool
+) -> RowShapes:
+    """The :data:`RowShapes` of a reference whose ``present`` has the shape ``shape``: the blocks of
+    a tensor product, or, on single-domain data, the L orientations and the low-pass scale, the
+    last one, when ``lowpass``."""
+    if blocks is not None:
+        return blocks
+    return RowsSingleDomain((n_orientations,), int(shape[1]) - 1 if lowpass else None)
 
 
 def _ranks(present: NDArray[np.bool_]) -> NDArray[np.int64]:
@@ -307,19 +322,12 @@ def _ranks(present: NDArray[np.bool_]) -> NDArray[np.int64]:
 
 @functools.lru_cache(maxsize=64)
 def _sigma_rows(
-    shape: tuple[int, ...],
-    data: bytes,
-    blocks: BlocksTensorProd | None,
-    n_orientations: int,
+    shape: tuple[int, ...], data: bytes, row_shapes: RowShapes
 ) -> tuple[NDArray[np.int64], tuple[tuple[int, ...], ...], NDArray[np.int64]]:
     """:meth:`_NormReference.rows` of the ``present`` given by ``shape`` and ``data``."""
     present = np.frombuffer(data, dtype=bool).reshape(shape)
     positions = np.argwhere(present).astype(np.int64)
-    shapes: tuple[tuple[int, ...], ...]
-    if blocks is None:
-        shapes = tuple((n_orientations,) for _ in range(positions.shape[0]))
-    else:
-        shapes = tuple(blocks.row_shape(tuple(int(j) for j in row[1:])) for row in positions)
+    shapes = tuple(row_shapes.row_shape(tuple(int(j) for j in row[1:])) for row in positions)
     sizes = np.array([int(np.prod(s, dtype=np.int64)) for s in shapes], dtype=np.int64)
     starts = (np.cumsum(sizes) - sizes).astype(np.int64)
     for array in (positions, starts):
@@ -337,17 +345,13 @@ def _chunks_at(layout: Layout, name: str, rows: NDArray[np.int64]) -> NDArray[np
 
 @functools.lru_cache(maxsize=64)
 def _reference_tables(
-    layout: Layout,
-    shape: tuple[int, ...],
-    data: bytes,
-    n_orientations: int,
-    blocks: BlocksTensorProd | None = None,
+    layout: Layout, shape: tuple[int, ...], data: bytes, row_shapes: RowShapes
 ) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
     """The floats of var and of the auto S2 at every sigma of the ``present`` given by
     ``shape`` and ``data``, in a buffer of ``layout``, a layout of the loop
     (``_layout.layout_single_domain``, ``_layout.layout_tensor_prod``): one real chunk of S2 per
-    sigma row, of L floats (of the orientations of its row in a tensor product)."""
-    positions, shapes, _ = _sigma_rows(shape, data, blocks, n_orientations)
+    sigma row, of one float per orientation of its row."""
+    positions, shapes, _ = _sigma_rows(shape, data, row_shapes)
     channels = np.arange(int(shape[0]), dtype=np.int64)[:, None]
     var = _chunks_at(layout, "var", channels)
     c = positions[:, :1]
@@ -360,20 +364,17 @@ def _reference_tables(
             "J, L and cross_matrix. The reference reads a real auto S2 at every sigma it holds."
         )
     starts = layout.chunk_starts("S2")[s2]
-    if blocks is None:
-        s2_floats = (starts[:, None] + np.arange(n_orientations)).reshape(-1)
-    else:
-        sizes = [int(np.prod(s, dtype=np.int64)) for s in shapes]
-        if [int(grid.floats_per_kind[k]) for k in grid.kinds[s2]] != sizes:
-            raise ValueError(
-                "an internal inconsistency of ESTEL: report it as a bug, with the blocks and "
-                "shape of the data, J, L and cross_matrix. The reference reads a whole auto S2 "
-                "chunk at every sigma it holds."
-            )
-        s2_floats = np.concatenate(
-            [np.zeros(0, dtype=np.int64)]
-            + [start + np.arange(size) for start, size in zip(starts.tolist(), sizes, strict=True)]
+    sizes = [int(np.prod(s, dtype=np.int64)) for s in shapes]
+    if [int(grid.floats_per_kind[k]) for k in grid.kinds[s2]] != sizes:
+        raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the blocks and "
+            "shape of the data, J, L and cross_matrix. The reference reads a whole auto S2 "
+            "chunk at every sigma it holds."
         )
+    s2_floats = np.concatenate(
+        [np.zeros(0, dtype=np.int64)]
+        + [start + np.arange(size) for start, size in zip(starts.tolist(), sizes, strict=True)]
+    )
     return layout.chunk_starts("var")[var], s2_floats.astype(np.int64)
 
 
@@ -386,16 +387,17 @@ def self_reference(
     ref_batch_mean: bool,
     blocks: BlocksTensorProd | None = None,
     spectrum: SpectrumReference | None = None,
+    lowpass: bool = False,
 ) -> _NormReference:
     """The reference of ``norm="self"``, from the statistics being normalised (M-NORM,
     M-NORM-TENSORPROD; STL ``to_norm(norm_type="self")``, ``_get_sqrt_chan_diag``): ``buffer`` in
     ``layout``, the layout of the loop. ``present`` is where sigma exists; ``blocks`` those of
     a tensor product, or ``None``; ``spectrum`` the channels and parameters of the power
-    spectrum, whose σᴾˢ is read from the auto spectra of the buffer, or ``None`` without it."""
+    spectrum, whose σᴾˢ is read from the auto spectra of the buffer, or ``None`` without it;
+    ``lowpass`` whether the last scale of single-domain statistics is the low-pass scale."""
     xp = backend.xp
-    var_floats, s2_floats = _reference_tables(
-        layout, present.shape, present.tobytes(), n_orientations, blocks
-    )
+    row_shapes = _row_shapes(present.shape, n_orientations, blocks, lowpass)
+    var_floats, s2_floats = _reference_tables(layout, present.shape, present.tobytes(), row_shapes)
     var = xp.take(buffer, constant(backend, var_floats, buffer, "int32"), axis=1)
     diagonal = xp.take(buffer, constant(backend, s2_floats, buffer, "int32"), axis=1)
     if ref_batch_mean:
@@ -412,6 +414,7 @@ def self_reference(
         if spectrum is None
         else _sigma_ps(backend, buffer, layout, spectrum, ref_batch_mean),
         spectrum=spectrum,
+        lowpass=lowpass,
     )
 
 
@@ -465,6 +468,7 @@ def as_constant(backend: Backend, reference: _NormReference) -> _NormReference:
         blocks=reference.blocks,
         sigma_ps=None if reference.sigma_ps is None else backend.stop_gradient(reference.sigma_ps),
         spectrum=reference.spectrum,
+        lowpass=reference.lowpass,
     )
 
 
@@ -477,9 +481,9 @@ def _sigma_columns(name: str, k: int) -> tuple[tuple[int, int], tuple[int, int]]
     return (0, 2), (1, second)
 
 
-_SIGMA_ORIENTATIONS = {"S1": (0, 0), "S2": (0, 0), "S3": (0, 1), "S4": (0, 1)}
+_SIGMA_ORIENTATIONS = {"S1": (0, 0), "S2": (0, 0), "S3": (0, 1), "S4": (0, 1), "PS": (0, 0)}
 """The orientation group of each of the two sigma: l, l; l2, l3; l1, l2 (one axis per block
-in a tensor product)."""
+in a tensor product); the bins of PS, whose sigma is σᴾˢ."""
 
 
 class _NormTables(NamedTuple):
@@ -496,12 +500,7 @@ class _NormTables(NamedTuple):
 
 @functools.lru_cache(maxsize=64)
 def _norm_tables(
-    layout: Layout,
-    shape: tuple[int, ...],
-    data: bytes,
-    n_orientations: int,
-    blocks: BlocksTensorProd | None = None,
-    spectrum: bytes | None = None,
+    layout: Layout, shape: tuple[int, ...], data: bytes, spectrum: bytes | None = None
 ) -> _NormTables:
     """:class:`_NormTables` of ``layout``, a layout of the loop, whose chunk positions are the
     channels and scales themselves, and of the ``present`` given by ``shape`` and ``data``;
@@ -547,10 +546,12 @@ def _norm_tables(
         first, second = _sigma_columns(grid.name, k)
         a, b = row(first), row(second)
         kept = np.flatnonzero((a >= 0) & (b >= 0))
-        family = FamilyChunks(
-            grid.replace(chunks=chunks[kept], kinds=grid.kinds[kept]), levels, level_ids[kept]
+        normalised = grid  # its arrays are shared when every chunk is kept
+        if kept.shape[0] < grid.n_chunks:
+            normalised = grid.replace(chunks=chunks[kept], kinds=grid.kinds[kept])
+        specs.append(
+            Chunked(FamilyChunks(normalised, levels, level_ids[kept]), kept[:, None], None)
         )
-        specs.append(Chunked(family, kept[:, None], None))
         factors = {**factors, grid.name: (a[kept], b[kept])}
     transform = make_map(layout, specs)
     for name, (a, _) in factors.items():
@@ -583,86 +584,19 @@ def normalize(
     multi-indices, and S3 and S4 read the wavelet scales of the reference only (M-NORM-TENSORPROD).
     """
     present = reference.present
-    if reference.blocks is not None:
-        key_tensor_prod = (layout, present.shape, present.tobytes(), reference.n_orientations)
-        tables_tensor_prod = _norm_tables(*key_tensor_prod, reference.blocks)
-        divide_tensor_prod = _compiled_tensor_prod(backend.name, *key_tensor_prod, reference.blocks)
-        chunks = map_tables(backend, tables_tensor_prod.transform, buffer)
-        found = _factor_tables_tensor_prod(backend, tables_tensor_prod, reference, buffer)
-        return (
-            divide_tensor_prod(buffer, reference.var, reference.sigma, chunks, found),
-            tables_tensor_prod.transform.layout,
-        )
     spectrum = None
     if "PS" in layout.names and reference.spectrum is not None:
         spectrum = reference.spectrum.present.tobytes()
-    key = (layout, present.shape, present.tobytes(), reference.n_orientations, spectrum)
-    divide = _compiled_single_domain(backend.name, *key)
-    transform = _norm_tables(*key[:4], None, spectrum).transform
-    tables = map_tables(backend, transform, buffer)
+    key = (layout, present.shape, present.tobytes(), spectrum)
+    tables = _norm_tables(*key)
+    divide = _compiled_division(backend.name, *key, n_axes=len(reference.row_shapes.L))
+    chunks = map_tables(backend, tables.transform, buffer)
+    factors = _divisor_tables(backend, tables, reference, buffer)
     sigma_ps = reference.sigma_ps if spectrum is not None else None
-    return divide(buffer, reference.var, reference.sigma, tables, sigma_ps), transform.layout
-
-
-@functools.lru_cache(maxsize=64)
-def _compiled_single_domain(
-    backend_name: str,
-    layout: Layout,
-    shape: tuple[int, ...],
-    data: bytes,
-    n_orientations: int,
-    spectrum: bytes | None = None,
-) -> Any:
-    """The division of :func:`normalize` for one layout and one ``present`` (and that of σᴾˢ),
-    a function of the buffer, ``var_ref``, sigma, the tables of the chunks
-    (``_layout.map_tables``) and σᴾˢ, compiled once where the backend compiles
-    (``Backend.jit``; the identity on PyTorch)."""
-    backend = _registry.backend_named(backend_name)
-    tables = _norm_tables(layout, shape, data, n_orientations, None, spectrum)
-    return backend.jit(
-        functools.partial(_divide_single_domain, backend, tables, layout, n_orientations)
+    return (
+        divide(buffer, reference.var, reference.sigma, chunks, factors, sigma_ps),
+        tables.transform.layout,
     )
-
-
-def _divide_single_domain(
-    backend: Backend,
-    tables: _NormTables,
-    layout: Layout,
-    n_orientations: int,
-    buffer: Any,
-    var: Any,
-    sigma: Any,
-    chunks: MapTables,
-    sigma_ps: Any = None,
-) -> Any:
-    """The buffer of the kept chunks divided by their divisors (:func:`normalize`); ``sigma_ps`` is
-    σᴾˢ, ``(Nr, n)``, when the layout holds the power spectrum."""
-    xp = backend.xp
-    L = n_orientations  # noqa: N806
-    n_ref = int(var.shape[0])
-    sigma = xp.reshape(sigma, (n_ref, -1, L))
-
-    def divided(name: str) -> Any:
-        a, b = tables.rows[name]
-        n = int(a.shape[0])
-        if name == "var":
-            divisor = xp.take(var, constant(backend, a, var, "int32"), axis=1)
-            return lambda dense, *_: dense / xp.reshape(divisor, (n_ref, n, 1, 1))
-        if name == "PS":
-            n_bins = layout.grid("PS").n_orientations
-            rows = xp.reshape(sigma_ps, (n_ref, -1, n_bins))
-            first = xp.take(rows, constant(backend, a, var, "int32"), axis=1)  # (Nr, n, n_b)
-            second = xp.take(rows, constant(backend, b, var, "int32"), axis=1)
-            spectrum = xp.reshape(first * second, (n_ref, n, n_bins, 1))
-            return lambda dense, *_: dense / spectrum
-        first = xp.take(sigma, constant(backend, a, var, "int32"), axis=1)  # (Nr, n, L)
-        second = xp.take(sigma, constant(backend, b, var, "int32"), axis=1)
-        shape = layout.grid(name).orientations
-        divisor = _divisor(xp, name, first, second, shape)
-        return lambda dense, *_: dense / divisor
-
-    scale = {name: divided(name) for name in tables.rows}
-    return apply(backend, buffer, tables.transform, scale, chunks)
 
 
 def _divisor(xp: Any, name: str, first: Any, second: Any, shape: tuple[int, ...]) -> Any:
@@ -674,8 +608,8 @@ def _divisor(xp: Any, name: str, first: Any, second: Any, shape: tuple[int, ...]
     product (maths.md M-NORM, M-NORM-TENSORPROD)."""
     n_ref, n = int(first.shape[0]), int(first.shape[1])
     axes = _SIGMA_ORIENTATIONS[name]
-    # The orientation groups of the family: l; l2, l3; l1, l2, l3.
-    n_groups = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}[name]
+    # The orientation groups of the family: l; l2, l3; l1, l2, l3; the bins of PS.
+    n_groups = {"S1": 1, "S2": 1, "S3": 2, "S4": 3, "PS": 1}[name]
 
     def along(factor: Any, group: int) -> Any:
         ones = (1,) * (len(factor.shape) - 2)
@@ -685,13 +619,13 @@ def _divisor(xp: Any, name: str, first: Any, second: Any, shape: tuple[int, ...]
     product = along(first, axes[0]) * along(second, axes[1])
     if name == "S1":
         product = xp.sqrt(product)
-    return xp.reshape(xp.broadcast_to(product, (n_ref, n, *shape)), (n_ref, n, -1, 1))
+    # The size is explicit: a family can hold no chunk once normalised (its only sigma left out,
+    # M-COV, "The window"), and -1 is ambiguous on 0 elements.
+    size = int(np.prod(shape, dtype=np.int64))
+    return xp.reshape(xp.broadcast_to(product, (n_ref, n, *shape)), (n_ref, n, size, 1))
 
 
-# ---------------------------------------------------------------------- tensor products
-
-
-def _groups_tensor_prod(
+def _divisor_groups(
     tables: _NormTables, name: str
 ) -> tuple[tuple[NDArray[np.int64] | None, tuple[int, ...]], ...]:
     """The groups of chunks the map of the normalisation passes to the divisor of ``name``, in
@@ -703,18 +637,23 @@ def _groups_tensor_prod(
     return tuple((g.rows, g.orientations) for g in part.groups)
 
 
-def _factor_tables_tensor_prod(
+def _divisor_tables(
     backend: Backend, tables: _NormTables, reference: _NormReference, like: Any
 ) -> dict[str, Any]:
     """The first float in sigma of the two factors of the divisor of every chunk, group by
-    group, as integer arrays of the backend (for var, the channel of every chunk): tables of
+    group, as integer arrays of the backend (for var, the channel of every chunk; for PS, the
+    first float in σᴾˢ): tables of
     one entry per chunk, arguments of the compiled division, never constants."""
-    _, _, starts = reference.rows()
+    _, _, of_sigma = reference.rows()
     found: dict[str, Any] = {}
     for name, (a, b) in tables.rows.items():
         if name == "var":
             found = {**found, name: (constant(backend, a, like, "int32"),)}
             continue
+        starts = of_sigma
+        if name == "PS":
+            n_bins = tables.transform.layout.grid("PS").n_orientations
+            starts = np.arange(tables.transform.layout.grid("var").n_chunks) * n_bins
         found = {
             **found,
             name: tuple(
@@ -722,52 +661,56 @@ def _factor_tables_tensor_prod(
                     constant(backend, starts[a if rows is None else a[rows]], like, "int32"),
                     constant(backend, starts[b if rows is None else b[rows]], like, "int32"),
                 )
-                for rows, _ in _groups_tensor_prod(tables, name)
+                for rows, _ in _divisor_groups(tables, name)
             ),
         }
     return found
 
 
 @functools.lru_cache(maxsize=64)
-def _compiled_tensor_prod(
+def _compiled_division(
     backend_name: str,
     layout: Layout,
     shape: tuple[int, ...],
     data: bytes,
-    n_orientations: int,
-    blocks: BlocksTensorProd,
+    spectrum: bytes | None,
+    n_axes: int,
 ) -> Any:
-    """The division of :func:`normalize` on a tensor product, a function of the buffer,
-    ``var_ref``, sigma, the tables of the chunks and those of the factors, compiled once where
-    the backend compiles (``Backend.jit``; the identity on PyTorch)."""
+    """The division of :func:`normalize` for one layout and one ``present`` (and that of σᴾˢ),
+    a function of the buffer, ``var_ref``, sigma, the tables of the chunks
+    (``_layout.map_tables``), those of the factors (:func:`_divisor_tables`) and σᴾˢ, compiled
+    once where the backend compiles (``Backend.jit``; the identity on PyTorch). ``n_axes`` is the
+    number of orientation axes of one filter, the blocks of a tensor product, 1 on single-domain
+    data."""
     backend = _registry.backend_named(backend_name)
-    tables = _norm_tables(layout, shape, data, n_orientations, blocks)
-    return backend.jit(functools.partial(_divide_tensor_prod, backend, tables, blocks))
+    tables = _norm_tables(layout, shape, data, spectrum)
+    return backend.jit(functools.partial(_divide_by_sigma, backend, tables, n_axes))
 
 
-def _divide_tensor_prod(
+def _divide_by_sigma(
     backend: Backend,
     tables: _NormTables,
-    blocks: BlocksTensorProd,
+    n_axes: int,
     buffer: Any,
     var: Any,
     sigma: Any,
     chunks: MapTables,
     factors: dict[str, Any],
+    sigma_ps: Any = None,
 ) -> Any:
-    """The buffer of the kept chunks of a tensor product divided by their divisors
-    (:func:`normalize`, M-NORM-TENSORPROD), one orientation shape at a time: each factor is a row of
-    sigma, read from its first float, its orientations along those of its filter."""
+    """The buffer of the kept chunks divided by their divisors
+    (:func:`normalize`, M-NORM, M-NORM-TENSORPROD), one orientation shape at a time: each factor is
+    a row of sigma, read from its first float, its orientations along those of its filter; for
+    PS, a row of σᴾˢ, ``(Nr, n)``, given when the layout holds the power spectrum."""
     xp = backend.xp
     n_ref = int(var.shape[0])
-    n_blocks = len(blocks.L)
 
-    def rows_of(starts: Any, shape: tuple[int, ...]) -> Any:
+    def rows_of(source: Any, starts: Any, shape: tuple[int, ...]) -> Any:
         size = int(np.prod(shape, dtype=np.int64))
         offsets = constant(backend, np.arange(size), starts, "int32")
         index = xp.reshape(xp.reshape(starts, (-1, 1)) + xp.reshape(offsets, (1, -1)), (-1,))
         n = int(starts.shape[0])
-        return xp.reshape(xp.take(sigma, index, axis=1), (n_ref, n, *shape))
+        return xp.reshape(xp.take(source, index, axis=1), (n_ref, n, *shape))
 
     def divided(name: str) -> Any:
         if name == "var":
@@ -775,12 +718,13 @@ def _divide_tensor_prod(
             n = int(channels.shape[0])
             divisor = xp.reshape(xp.take(var, channels, axis=1), (n_ref, n, 1, 1))
             return lambda dense, *_: dense / divisor
-        groups = _groups_tensor_prod(tables, name)
+        source = sigma_ps if name == "PS" else sigma
+        groups = _divisor_groups(tables, name)
         axes = _SIGMA_ORIENTATIONS[name]
         divisors = []
         for (_, shape), (a, b) in zip(groups, factors[name], strict=True):
-            first = rows_of(a, shape[:n_blocks])
-            second = rows_of(b, shape[n_blocks * axes[1] : n_blocks * (axes[1] + 1)])
+            first = rows_of(source, a, shape[:n_axes])
+            second = rows_of(source, b, shape[n_axes * axes[1] : n_axes * (axes[1] + 1)])
             divisors.append(_divisor(xp, name, first, second, shape))
         return lambda dense, group: dense / divisors[group]
 
@@ -809,13 +753,15 @@ def check_reference_single_domain(
             "normalise with single-domain statistics of the same J, L and channels (maths.md "
             "M-NORM)."
         )
-    found_nc, found_j = (int(n) for n in reference.present.shape)
+    found_nc, n_scales = (int(n) for n in reference.present.shape)
+    found_j = n_scales - int(reference.lowpass)
     found_l = reference.n_orientations
     mismatches = [
         f"{name} = {found} (the operator has {expected})"
         for name, found, expected in (
             ("J", found_j, plan.J),
             ("L", found_l, plan.L),
+            ("the low-pass scale", reference.lowpass, plan.has_lowpass),
             ("the number of channels", found_nc, plan.n_channels),
         )
         if found != expected

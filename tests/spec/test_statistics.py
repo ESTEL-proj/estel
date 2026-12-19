@@ -68,6 +68,7 @@ pytestmark = pytest.mark.maths(
     "M-RED-ANG",
     "M-RED-SCALE",
     "M-FLAT",
+    "M-LOWPASS",
 )
 
 # Channel 1 has cross statistics but no auto statistics (OP-30).
@@ -214,11 +215,12 @@ def _reduced(normalized: dict[str, Any], chain: dict[str, Any]) -> dict[str, Any
     out = normalized
     iso = bool(chain.get("iso"))
     if iso:
-        out = common.spec_iso(out)
+        out = common.spec_iso_lowpass(out)
     if chain.get("angular_fourier"):
-        out = common.spec_angular_fourier(out, chain.get("angular_harmonics"), after_iso=iso)
+        harmonics = chain.get("angular_harmonics")
+        out = common.spec_angular_fourier_lowpass(out, harmonics, after_iso=iso)
     if chain.get("scale_cosine"):
-        out = common.spec_scale_cosine(out, chain.get("scale_harmonics"), chain.get("dj"))
+        out = common.spec_scale_cosine_lowpass(out, chain.get("scale_harmonics"), chain.get("dj"))
     return {**out, "vector": common.spec_flatten(out, flatten_complex=True)}
 
 
@@ -238,6 +240,21 @@ def test_small_case_equals_the_oracle(ndim: int, pbc: bool) -> None:
         "dj": 2,
     }
     _check_case(ndim, 2, L, pbc, masked=True, reductions=[chain], through_apply=False)
+
+
+@pytest.mark.parametrize(("ndim", "pbc"), [(2, False), (1, True)], ids=["2d-open", "1d-periodic"])
+def test_one_scale_equals_the_oracle(ndim: int, pbc: bool) -> None:
+    """J = 1, with a mask and two channels: the band of the low-pass filter, at level 0 as the
+    wavelets, has the arm of scale 0 and that of its own map only (M-LOWPASS); the statistics,
+    both normalisations, and the reductions each alone and in a row."""
+    L = 2  # noqa: N806
+    scale = {"scale_cosine": True, "scale_harmonics": 1, "dj": 1}
+    chains: list[dict[str, Any]] = [
+        {"iso": True},
+        {"angular_fourier": True, "angular_harmonics": 1},
+        {"iso": True, "angular_fourier": True, **scale},
+    ]
+    _check_case(ndim, 1, L, pbc, masked=True, reductions=chains, nb=1, through_apply=False)
 
 
 def test_odd_number_of_orientations_equals_the_oracle() -> None:

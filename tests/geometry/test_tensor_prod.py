@@ -292,10 +292,11 @@ def test_the_operator_of_a_tensor_prod_is_a_wavelet_operator() -> None:
     assert [operator.level_shape(d) for d in operator.levels] == [(8, 8, 4), (4, 4, 4)]
 
 
-@pytest.mark.maths("M-BORDER-TENSORPROD")
+@pytest.mark.maths("M-CROP")
 def test_the_crop_of_a_block_is_that_of_its_geometry() -> None:
     """Block by block, the border of each block along its axes, as Data2D and Data1D crop it;
-    a border too large for a block is reduced, with a warning that names the block (OP-13)."""
+    a border too large for a block leaves no sample, without a warning (M-CROP: the reduction of
+    OP-13 is removed)."""
     product = DataTensorProd(np.zeros((16, 16, 8)), [Data2D, Data1D], pbc=[False, False])
     operator = WaveletOperatorTensorProd(product, [2, 1])
     plain_2d = Data2D(np.zeros((16, 16)), pbc=False)._crop_weights(1, 1)
@@ -305,13 +306,10 @@ def test_the_crop_of_a_block_is_that_of_its_geometry() -> None:
     small = WaveletOperatorTensorProd(
         DataTensorProd(np.zeros((8, 8)), [Data1D, Data1D], pbc=[False, False]), [1, 1]
     )
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        reduced = small.block_crop(1, 0, 4)
-    assert len(caught) == 1
-    assert str(caught[0].message).startswith("DataTensorProd (block 1): ")
-    assert "OP-13" in str(caught[0].message)
-    np.testing.assert_array_equal(reduced, np.pad(np.ones(2), 3))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        np.testing.assert_array_equal(small.block_crop(1, 0, 4), np.zeros(8))
+        np.testing.assert_array_equal(small.block_crop(1, 0, 3), np.pad(np.ones(2), 3))
 
 
 # ---------------------------------------------------------------------- data (M-DATA-TENSORPROD)

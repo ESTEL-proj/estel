@@ -4,22 +4,20 @@ time step, and the masks that vary along any block where they matter.
 
 (a) a mask with no missing pixel is kept, with a warning, and gives the statistics of the
 unmasked data to rounding; (b) with a mask every statistic is finite, a shift of the field
-leaves every statistic but the raw moments unchanged (M-MOM: ``var`` is the second moment, not
-centred, OP-11), and the gradient is finite and zero at the missing pixels; (c) the blocks
-exchanged; then the forms of the mask, every mask of the definition taken in each of its forms,
-the errors, the means with no valid pixel, left out as on single-domain data (M-MEAN, OP-3),
-and the file round trip. The masks, the windows and the values against the oracle of
-M-MASK-TENSORPROD are in ``test_masks_oracle_tensor_prod.py``.
+leaves every statistic but ``mean`` unchanged (M-COV, "The data mean, first"), and the gradient is
+finite and zero at the missing pixels; (c) the blocks exchanged; then the forms of the mask, every
+mask of the definition taken in each of its forms, the errors, the means with no valid pixel, left
+out as on single-domain data (M-MEAN, OP-3), and the file round trip. The masks, the windows and
+the values against the oracle of M-MASK-TENSORPROD are in ``test_masks_oracle_tensor_prod.py``.
 
 The open 2D block of 32 x 32 with J = 2 is the smallest that leaves a valid pixel to every
-second-layer mean with a hole: two 5-tap supports and a border of 4 on a 16 x 16 level (OP-13)
-cover a 16 x 16 block whatever the hole, and the single-domain plan lists the same empty means
-on the same hole (``test_an_empty_mean_is_left_out_as_on_single_domain_data``).
+second-layer mean with a hole: two 5-tap supports and the crop of the second layer on a 16 x 16
+level cover a 16 x 16 block whatever the hole, and the single-domain plan lists the same empty
+means on the same hole (``test_an_empty_mean_is_left_out_as_on_single_domain_data``).
 """
 
 from __future__ import annotations
 
-import re
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -33,13 +31,12 @@ from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, _config
 from estel.backend import _registry
 from estel.backend._protocol import Backend
 from estel.scattering._plan import STPlanSingleDomain, STPlanTensorProd
-from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
 from tests._tolerances import ROUNDING
 
 pytestmark = [
     pytest.mark.maths("M-MASK", "M-DOWN-MASK", "M-MEAN", "M-DATA-TENSORPROD"),
-    # OP-13 on the open 8-point time block.
-    pytest.mark.filterwarnings("ignore:.*too small for a border crop:UserWarning"),
+    # OP-3: the means that the crop of M-CROP leaves empty on the open 8-point time block.
+    pytest.mark.filterwarnings("ignore:.*have no pixel left:UserWarning"),
 ]
 
 N, T = 32, 8
@@ -73,10 +70,10 @@ def _data(field: NDArray[np.float64], mask: Any) -> DataTensorProd:
     return DataTensorProd(field, [Data2D, Data1D], mask=mask, pbc=[False, False])
 
 
-def _operator(data: DataTensorProd, **options: Any) -> STOperatorTensorProd:
+def _operator(data: DataTensorProd, orientations: Any = L, **options: Any) -> STOperatorTensorProd:
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
-        return STOperatorTensorProd(data, J, L, standardize=False, **options)
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
+        return STOperatorTensorProd(data, J, orientations, standardize=False, **options)
 
 
 def _vector(operator: STOperatorTensorProd, data: DataTensorProd) -> NDArray[np.float64]:
@@ -165,13 +162,14 @@ def test_a_mask_with_no_missing_pixel_is_kept_with_a_warning() -> None:
 def test_masked_statistics_are_finite_and_shift_invariant() -> None:
     """With a mask, every statistic is finite; the missing values are never read (NaN, 0 or a
     huge value there give the same statistics, OP-27); and x -> x + c changes ``mean`` and
-    ``var`` (the raw second moment, M-MOM, OP-11) and nothing else, to rounding: the masked
-    downsampling reproduces a constant on the valid pixels (M-DOWN-MASK), and the wavelets of a
-    constant are 0 where the support reads valid pixels only (M-MASK)."""
+    nothing else, to rounding: the data mean is removed first (maths.md M-COV, "The data mean,
+    first"; LF33), so nothing after it sees the constant, not even through the 2D smoothing
+    kernel, which sums to 1.00000004 (OP-59). Two orientations in the 2D block keep the four
+    computations fast."""
     mask = _hole()
     field = _field((N, N, T))
     data = _data(np.where(mask[..., None], np.nan, field), None)
-    operator = _operator(data)
+    operator = _operator(data, [2, L[1]])
     stats = operator.apply(data, norm="none")
     vector = _numpy(stats.to_vector())
     assert np.isfinite(vector).all()
@@ -185,32 +183,13 @@ def test_masked_statistics_are_finite_and_shift_invariant() -> None:
     np.testing.assert_allclose(
         _numpy(moved.full_grid("mean")), _numpy(stats.full_grid("mean")) + shift, rtol=rtol
     )
-    # The centred scale, the low-pass filter in every block (M-LP, OP-42), is not shift
-    # invariant to rounding but to the defect of the 2D smoothing kernel, which sums to
-    # 1.00000004 (M-SMOOTH-2D, OP-59): the normalised downsampling reproduces a constant c as
-    # c (1 + defect) at the reweighted pixels near the hole, and X - <X> moves there by a
-    # quantity of the order of c x defect. No row of tests/tolerances.toml can bound it, since
-    # it is a value of the definition, not rounding: the test allows c x defect, as an absolute
-    # tolerance, an allowance of that order and not a proven maximum (S2, quadratic, moves by
-    # up to 2 |X - <X>| times the move of X; the coefficients of that scale are 0.03 to 0.2,
-    # and the moves measured, 7e-10 in S1 and 2e-10 in S2, are below 1/150 of the allowance).
-    defect = abs(float(smoothing_kernel_cartesian(2).sum()) - 1.0)
-    for family in FAMILIES:
+    for family in ("var", *FAMILIES):
         want, got = _numpy(stats.full_grid(family)), _numpy(moved.full_grid(family))
         finite = np.isfinite(want)
         assert np.array_equal(finite, np.isfinite(got))
         scale = float(np.abs(want[finite]).max())
-        strict = finite.copy()
-        if family in ("S1", "S2"):
-            strict[..., 2, 1, :, :] = False
-            loose = finite & ~strict
-            np.testing.assert_allclose(
-                got[loose], want[loose], rtol=0, atol=defect * shift, err_msg=family
-            )
-        # The wavelet scales see the defect only through the few reweighted pixels their
-        # uncropped support reads: to rounding for this corner hole.
         np.testing.assert_allclose(
-            got[strict], want[strict], rtol=rtol, atol=atol * scale, err_msg=family
+            got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
         )
 
 
@@ -263,7 +242,7 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
         np.moveaxis(field, -1, 0), [Data1D, Data2D], mask=[None, mask], pbc=[False, False]
     )
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         stats = STOperatorTensorProd(first, scales, L, standardize=False).apply(first, norm="none")
         other = STOperatorTensorProd(second, scales[::-1], L[::-1], standardize=False).apply(
             second, norm="none"
@@ -282,11 +261,16 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
         )
 
 
+_MASK_1D = np.arange(64) == 20
+
+
 @pytest.mark.parametrize(
-    ("cls", "shape", "L", "mask"),
+    ("cls", "shape", "L", "mask", "pbc"),
     [
-        pytest.param(Data2D, (N, N), 4, _hole(), id="2D"),
-        pytest.param(Data1D, (64,), 2, np.arange(64) == 20, id="1D"),
+        pytest.param(Data2D, (N, N), 4, _hole(), False, id="2D"),
+        pytest.param(Data1D, (64,), 2, _MASK_1D, False, id="1D"),
+        pytest.param(Data2D, (N, N), 4, _hole(), True, id="2D-periodic"),
+        pytest.param(Data1D, (64,), 2, _MASK_1D, True, id="1D-periodic"),
     ],
 )
 def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
@@ -294,17 +278,20 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     shape: tuple[int, ...],
     L: int,  # noqa: N803
     mask: NDArray[np.bool_],
+    pbc: bool,
 ) -> None:
-    """A tensor product of one block, ``lowpass=None``, with a mask gives the statistics of
-    ``Data2D`` or ``Data1D`` with the same mask, to rounding, family by family (maths.md OP-82;
-    M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"), on open data."""
+    """A tensor product of one block with a mask gives the statistics of ``Data2D`` or
+    ``Data1D`` with the same mask, to rounding, family by family, the low-pass scale of
+    M-LOWPASS included (maths.md OP-82; M-MASK-TENSORPROD, "For B = 1 these are the layers of
+    M-MASK"; M-LP), on open and periodic data; both leave out the same means (M-MEAN, OP-3;
+    M-COV, "The window")."""
     field = np.where(mask, np.nan, _field(shape))
-    plain = cls(field, mask=mask, pbc=False)
-    product = DataTensorProd(field, [cls], mask=mask, pbc=[False])
+    plain = cls(field, mask=mask, pbc=pbc)
+    product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         expected = estel.STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)
-        found = STOperatorTensorProd(product, [2], [L], lowpass=None)
+        found = STOperatorTensorProd(product, [2], [L])
     stats, reference = found.apply(product, norm="none"), expected.apply(plain, norm="none")
     for family in ("mean", "var", "S1", "S2", "S3", "S4"):
         want = _numpy(reference.full_grid(family))
@@ -388,9 +375,12 @@ def _one_pixel(size: int) -> NDArray[np.bool_]:
         ),
         pytest.param(
             lambda: DataTensorProd(
-                _field((N, N, 16)), [Data2D, Data1D], [None, _one_sample(16, 8)], pbc=[False, True]
+                _field((16, 16, 16)),
+                [Data2D, Data1D],
+                [None, _one_sample(16, 8)],
+                pbc=[False, True],
             ),
-            lambda: np.broadcast_to(_one_sample(16, 8), (N, N, 16)),
+            lambda: np.broadcast_to(_one_sample(16, 8), (16, 16, 16)),
             ([2, 1], [4, 2]),
             id="entry on the 1D block",
         ),
@@ -402,7 +392,7 @@ def _one_pixel(size: int) -> NDArray[np.bool_]:
                 pbc=[False, True],
             ),
             lambda: _hole()[..., None] | _one_sample(16, 8),
-            ([2, 1], [4, 2]),
+            ([2, 1], [2, 2]),
             id="entries on both blocks",
         ),
         pytest.param(
@@ -435,14 +425,16 @@ def test_every_mask_of_the_definition_is_computed(
     and the same whatever the form of the mask: an operator built from the same mask given as an
     array, on a field without NaN, gives the same vector, bit for bit, since the missing values
     are never read (OP-27). The sizes leave a valid pixel to every family: one missing time step,
-    dilated by two supports of 5 samples, covers a series of 8."""
+    dilated by two supports of 5 samples, covers a series of 8. With an entry on the 1D block,
+    the 2D block of 16 x 16 without one, and the hole of the 2D block on 32 x 32 with two
+    orientations, leave one to every mean and keep the test fast."""
     data = build()
     assert data.mask is not None
     np.testing.assert_array_equal(data.mask, expected())
     field = np.where(data.mask, 0.0, _numpy(data.array))
     as_array = DataTensorProd(field, list(data.blocks), data.mask.copy(), pbc=list(data.pbc))
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13
+        warnings.simplefilter("ignore", UserWarning)  # OP-3
         operator = STOperatorTensorProd(data, *scales, standardize=False)
         other = STOperatorTensorProd(as_array, *scales, standardize=False)
     vector = _vector(operator, data)
@@ -556,21 +548,41 @@ def test_an_empty_mean_is_left_out_as_on_single_domain_data() -> None:
         operator = STOperatorTensorProd(data, J, L, standardize=False)
     found = [str(w.message) for w in caught if "have no pixel left" in str(w.message)]
     assert len(found) == 1
-    scales = (re.escape(str(j)) for j in ((1, 0), (1, 0), (0, 0)))
-    assert re.search(listed.format(*scales), found[0])
+    # Since LF6, 8 more means are empty, with the 1D block at its low-pass scale, 1, in S3 and
+    # S4 (M-LOWPASS): its window keeps the hole of the 2D block.
+    assert found[0].startswith("11 mean(s) have no pixel left")
+    for label in (
+        "S3 (j2=(1, 0), j3=(1, 0))",
+        "S4 (j1=(0, 0), j2=(1, 0), j3=(1, 0))",
+        "S4 (j1=(1, 0), j2=(1, 0), j3=(1, 0))",
+    ):
+        assert label in found[0]
     product = operator.plan
     assert isinstance(product, STPlanTensorProd)
     assert product.empty_scales == ()
-    assert product.empty_s3_pairs == tuple(((j2, 0), (j3, 0)) for j2, j3 in plan.empty_s3_pairs)
-    assert product.empty_s4_triples == tuple(
-        tuple((j, 0) for j in t) for t in plan.empty_s4_triples
-    )
+    # Those of the single-domain plan, the 1D block at its scale 0, then the 8 of j3 = (1, 1),
+    # the 1D block at its low-pass scale.
+    assert set(product.empty_s3_pairs) == {
+        *(((j2, 0), (j3, 0)) for j2, j3 in plan.empty_s3_pairs),
+        ((1, 0), (1, 1)),
+        ((1, 1), (1, 1)),
+    }
+    assert set(product.empty_s4_triples) == {
+        *(tuple((j, 0) for j in t) for t in plan.empty_s4_triples),
+        ((0, 0), (1, 0), (1, 1)),
+        ((0, 0), (1, 1), (1, 1)),
+        ((0, 1), (1, 1), (1, 1)),
+        ((1, 0), (1, 0), (1, 1)),
+        ((1, 0), (1, 1), (1, 1)),
+        ((1, 1), (1, 1), (1, 1)),
+    }
     stats = operator.apply(data, norm="none")
     assert np.isfinite(_numpy(stats.to_vector())).all()
-    # Per pair of 2D scales (the 1D block at its scale 0), whether each S3 and S4 exists: j2 ≤ j3
-    # (j1 ≤ j2 ≤ j3) and not empty; the full grid is finite there and NaN elsewhere.
-    s3 = _numpy(stats.full_grid("S3"))[0, 0, 0][:, 0, :, 0]
-    s4 = _numpy(stats.full_grid("S4"))[0, 0, 0][:, 0, :, 0, :, 0]
+    # Per pair of 2D wavelet scales (the 1D block at its scale 0), whether each S3 and S4
+    # exists: j2 ≤ j3 (j1 ≤ j2 ≤ j3) and not empty; the full grid is finite there and NaN
+    # elsewhere.
+    s3 = _numpy(stats.full_grid("S3"))[0, 0, 0][:2, 0, :2, 0]
+    s4 = _numpy(stats.full_grid("S4"))[0, 0, 0][:2, 0, :2, 0, :2, 0]
     computed_3 = set(plan.s3_pairs) - set(plan.empty_s3_pairs)
     computed_4 = set(plan.s4_triples) - set(plan.empty_s4_triples)
     exists_3 = np.array([[(j2, j3) in computed_3 for j3 in range(2)] for j2 in range(2)])

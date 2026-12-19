@@ -69,7 +69,7 @@ import estel
 
 data = estel.Data2D(np.random.default_rng(0).standard_normal((32, 32)), pbc=True)
 stats = estel.STOperator(data, J=3, L=4).apply(data)
-stats.full_grid("S2").shape  # torch.Size([1, 1, 1, 3, 4])
+stats.full_grid("S2").shape  # torch.Size([1, 1, 1, 4, 4])
 ```
 
 **Performance.** The current performance on the CPU: the

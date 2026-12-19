@@ -68,8 +68,9 @@ class Oracle:
 
 def parameters(case: Case) -> dict[str, Any]:
     """What ``make_reference.raw_statistics`` is given for ``case``: the operator of
-    ``bench/_estel.py``, every pair of channels (``cross_matrix=None``). A tensor product keeps
-    ESTEL's default low-pass, ``"ST"``; the default path (``defaults``) standardises and
+    ``bench/_estel.py``, every pair of channels (``cross_matrix=None``). A tensor product has
+    the low-pass filter of every block, as ESTEL (maths.md M-LP); the default path
+    (``defaults``) standardises and
     computes the spectrum with its defaults, the estimator chosen by the oracle as ESTEL
     chooses it."""
     if case.healpix:
@@ -80,8 +81,7 @@ def parameters(case: Case) -> dict[str, Any]:
     if case.tensor_prod:
         return {
             "geometry": "tensor_prod", "blocks": list(case.blocks), "pbc": list(_seq(case.pbc)),
-            "J": list(_seq(case.J)), "L": list(_seq(case.L)), "lowpass": "ST",
-            "standardize": False,
+            "J": list(_seq(case.J)), "L": list(_seq(case.L)), "standardize": False,
         }  # fmt: skip
     return {
         "geometry": "2d", "pbc": bool(case.pbc), "J": case.J, "L": case.L,

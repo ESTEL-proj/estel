@@ -1,4 +1,4 @@
-"""The oracle of the border crop of step 2, M-CROP (``docs/maths_step2.md`` §6.13; register card
+"""The oracle of the border crop of step 2, M-CROP (``docs/maths.md`` §1.12; register card
 LF57, issue #158), for Cartesian data, 1D and 2D, and its independent check.
 
 The independent check is the one the card names in "Done when":

@@ -10,7 +10,11 @@ the spectrum references (``<config>_ps_ref``). They place them in the layout of 
 spectrum (``build_plan_single_domain(..., compute_PS=True)``, the private path until T4.1), and read
 them back through ``STStatistics``: the positions, the normalisation, its references and the flat
 vectors are compared with the fixture, in float64, with the tolerances of transfer document, Part
-II, §14.3.
+II, §14.3. In the open configurations, S3, S4 and the vectors, whose values LF57 changed on
+purpose (maths.md M-CROP), and the families LF33 changed (maths.md M-COV: var and its reference
+everywhere, S1, S2 and the s2 reference open or masked, S3 and S4 masked, the vectors where one of
+them moves), are no longer compared with STL (``tests/parity/_compare.py``, ``REMOVED``); the
+other families, PS and the other references are.
 """
 
 from __future__ import annotations
@@ -31,7 +35,14 @@ from estel.scattering._plan import STPlanSingleDomain, build_plan_single_domain
 from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics._arrays import constant
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, load_fixture, read_manifest
+from tests.parity._compare import (
+    SCALE_AXES,
+    assert_parity,
+    compares,
+    load_fixture,
+    read_manifest,
+    wavelet_terms,
+)
 from tests.statistics.test_layout import _static_elements
 from tests.statistics.test_tensor_prod import _buffer, _flat
 
@@ -161,30 +172,38 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
     """The normalised statistics of both runs, every family and the spectrum, their references
     (``var_ref``, ``S2_ref_sqrt_chan_diag``, ``PS_ref_sqrt_chan_diag``) and the four flat
     vectors equal STL's (maths.md M-NORM, M-FLAT, OP-30, OP-37): PS divided by
-    σᴾˢ_{c1}(b) σᴾˢ_{c2}(b), last in every vector, its real part only in the real one. The
-    tables run from a buffer made outside the loop (``statistics_of``); a configuration with a
-    channel without its diagonal entry, whose normalised pairs are NaN in STL, is refused by
-    ``apply`` (OP-30)."""
+    σᴾˢ_{c1}(b) σᴾˢ_{c2}(b), last in every vector, its real part only in the real one; but the
+    families and vectors whose values changed on purpose (``compares``). The tables run from a
+    buffer made outside the loop (``statistics_of``); a configuration with a channel without its
+    diagonal entry, whose normalised pairs are NaN in STL, is refused by ``apply`` (OP-30)."""
     arrays = _arrays()
     runs = _runs(name)
     for run, stats in runs.items():
         scale = float(np.sqrt(np.max(arrays[f"{name}_{run}_var"] * arrays[f"{name}_var_ref"])))
         assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{name}_{run}_mean"], scale=scale)
-        for family in FAMILIES[1:]:
-            assert_parity(_numpy(stats.full_grid(family)), arrays[f"{name}_{run}_{family}"])
+        for family in (f for f in FAMILIES[1:] if compares(CASE, name, f)):
+            found, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{run}_{family}"]
+            if family in SCALE_AXES:  # at the wavelet scales, those of STL (LF6)
+                found = wavelet_terms(found, expected, family)
+            assert_parity(found, expected)
     reference = runs["store"]._reference
     assert reference is not None
-    assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"])
-    assert_parity(_numpy(reference.s2_sqrt), arrays[f"{name}_s2_ref"])
+    # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
+    if compares(CASE, name, "var"):
+        assert_parity(_numpy(reference.var), arrays[f"{name}_var_ref"])
+    if compares(CASE, name, "S2"):
+        s2_ref = arrays[f"{name}_s2_ref"]
+        assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"])
     store = runs["store"]
-    assert_parity(_numpy(store._to_complex_vector()), arrays[f"{name}_vector"])
-    assert_parity(_numpy(store.to_vector()), arrays[f"{name}_vector_real"])
-    assert_parity(
-        _numpy(store._to_complex_vector(mean_along_batch=True)),
-        arrays[f"{name}_vector_batch_mean"],
-    )
-    assert_parity(_numpy(runs["load"]._to_complex_vector()), arrays[f"{name}_load_vector"])
+    if compares(CASE, name, "vector"):
+        assert_parity(_numpy(store._to_complex_vector()), arrays[f"{name}_vector"])
+        assert_parity(_numpy(store.to_vector()), arrays[f"{name}_vector_real"])
+        assert_parity(
+            _numpy(store._to_complex_vector(mean_along_batch=True)),
+            arrays[f"{name}_vector_batch_mean"],
+        )
+        assert_parity(_numpy(runs["load"]._to_complex_vector()), arrays[f"{name}_load_vector"])
     matrix = _matrix(_configs()[name])
     if matrix is not None and not np.diag(matrix).all():
         config = _configs()[name]
@@ -412,9 +431,7 @@ def test_spectrum_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -
     present = _grid.auto_scales_single_domain(plan)
     assert plan.spectrum is not None
     spectrum = _normalization.spectrum_reference_of(plan.spectrum, plan.pairs).present.tobytes()
-    tables = _normalization._norm_tables(
-        layout, present.shape, present.tobytes(), plan.L, None, spectrum
-    )
+    tables = _normalization._norm_tables(layout, present.shape, present.tobytes(), spectrum)
     floats = _normalization._spectrum_tables(layout, spectrum)
     assert _static_elements((grid, floats, tables.rows["PS"])) < n_coefficients
 

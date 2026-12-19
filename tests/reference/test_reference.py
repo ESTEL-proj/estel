@@ -225,7 +225,7 @@ def _operator(
     pairs = None if matrix is None else np.array(matrix, dtype=bool)
     if p["geometry"] == "tensor_prod":
         return STOperatorTensorProd(
-            data, p["J"], p["L"], lowpass=p["lowpass"], standardize=p["standardize"],
+            data, p["J"], p["L"], standardize=p["standardize"],
             cross_matrix=pairs,
         )  # fmt: skip
     options: dict[str, Any] = {}

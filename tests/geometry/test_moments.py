@@ -126,6 +126,18 @@ def test_gram_sum_is_the_matrix_product_by_blocks(
         got, expected = gram_sum(maps), a @ np.conj(np.swapaxes(a, -1, -2))
     assert str(backend.to_numpy(got).dtype) == COMPLEX[dtype]
     np.testing.assert_allclose(backend.to_numpy(got), expected, rtol=RTOL[dtype], atol=RTOL[dtype])
+    # Real rows, the parts of the maps with the 0/1 windows of the centring (M-COV): real sums.
+    real = gram_sum(
+        backend.asarray(a.real, dtype), backend.asarray(b.real, dtype) if with_other else None
+    )
+    other_real = b.real if with_other else a.real
+    assert str(backend.to_numpy(real).dtype) == dtype
+    np.testing.assert_allclose(
+        backend.to_numpy(real),
+        a.real @ np.swapaxes(other_real, -1, -2),
+        rtol=RTOL[dtype],
+        atol=RTOL[dtype],
+    )
 
 
 def test_standardize_as_stl(backend: Backend, dtype: DType) -> None:

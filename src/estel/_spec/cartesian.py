@@ -40,18 +40,16 @@ from .common import (
     _channel_pairs,
     _check_normalization,
     _union,
-    spec_angular_fourier,
+    spec_angular_fourier_lowpass,
     spec_centre_data,
     spec_covariance_window,
     spec_first_moment_window,
     spec_flatten,
-    spec_iso,
-    spec_moments,
+    spec_iso_lowpass,
     spec_normalize,
     spec_reference,
-    spec_scale_cosine,
+    spec_scale_cosine_lowpass,
     spec_standardize,
-    spec_valid_mean,
     spec_window_mean,
 )
 
@@ -65,7 +63,7 @@ NAN_THRESHOLD = {2: 0.33, 1: 0.5}
 """τ, per number of spatial axes (M-DOWN-MASK, M-SMOOTH-1D)."""
 CROP_EPSILON_CARTESIAN = 0.05
 """ε of the crop: a pixel stays in the window of a map only where the padded fraction is at most
-ε (M-CROP of ``docs/maths_step2.md``, "The crop": "ε = 0.05, a constant of ESTEL, not an
+ε (M-CROP of ``docs/maths.md`` §1.12, "The crop": "ε = 0.05, a constant of ESTEL, not an
 option")."""
 
 
@@ -400,7 +398,7 @@ def _pad_fraction(f: Array, before: int, after: int, pbc: bool) -> Array:
 
 def spec_fraction_conv_cartesian(f: Array, kernel: Array, pbc: bool) -> Array:
     """The padded fraction after a filtering by ``kernel``, a wavelet ψ_l at its level, from the
-    fraction ``f`` of its input. Implements M-CROP of ``docs/maths_step2.md`` ("The padded
+    fraction ``f`` of its input. Implements M-CROP of ``docs/maths.md`` §1.12 ("The padded
     fraction": an operation with a kernel), with the correlation of M-CONV.
 
     ``f_out[n] = Σ_m |k[m]| f̃[n + m - p] / Σ_m |k[m]|``, the correlation of M-CONV with the
@@ -420,7 +418,7 @@ def spec_fraction_conv_cartesian(f: Array, kernel: Array, pbc: bool) -> Array:
 
 def spec_fraction_down_cartesian(f: Array, pbc: bool) -> Array:
     """The padded fraction after one downsampling step, from the fraction ``f`` of its input,
-    one axis (1D) or two (2D). Implements M-CROP of ``docs/maths_step2.md`` ("The padded
+    one axis (1D) or two (2D). Implements M-CROP of ``docs/maths.md`` §1.12 ("The padded
     fraction": an operation with a kernel), with M-DOWN, M-SMOOTH-2D and M-SMOOTH-1D.
 
     ``f_out[n] = Σ_m |s[m]| f̃[2n + m] / Σ_m |s[m]|``, the step of M-DOWN with the moduli of the
@@ -451,7 +449,7 @@ def spec_padded_fraction_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> Array:
     """The padded fraction f of a map at ``level``, the largest over its orientation indices,
-    sample by sample. Implements M-CROP of ``docs/maths_step2.md`` ("The padded fraction").
+    sample by sample. Implements M-CROP of ``docs/maths.md`` §1.12 ("The padded fraction").
 
     ``spatial_shape`` is the shape of level 0, 1D or 2D. ``history`` holds the scales of the
     wavelet filterings of the map, as in M-BORDER: none (the field, at level 0 only: above it,
@@ -494,7 +492,7 @@ def spec_padded_fraction_cartesian(
 
 def spec_rectangle_width_cartesian(fraction: Array) -> int:
     """β, the width of the window of a map, from its padded fraction at its level, 1D or 2D.
-    Implements M-CROP of ``docs/maths_step2.md`` ("The crop").
+    Implements M-CROP of ``docs/maths.md`` §1.12 ("The crop").
 
     The window is a rectangle: the level without β samples at both ends of each axis, β the
     smallest width such that f ≤ ε on the whole rectangle, ε = ``CROP_EPSILON_CARTESIAN``. One
@@ -521,7 +519,7 @@ def spec_crop_width_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> int:
     """β, the width of the window of a map, 1D or 2D: 0 on a periodic axis, otherwise from the
-    padded fraction of the map. Implements M-CROP of ``docs/maths_step2.md`` ("Where", "The
+    padded fraction of the map. Implements M-CROP of ``docs/maths.md`` §1.12 ("Where", "The
     crop").
 
     The arguments are those of ``spec_padded_fraction_cartesian``; the width is that of
@@ -543,7 +541,7 @@ def spec_common_width_cartesian(
 ) -> int:
     """The width of the common window of ``level``, with centring (LF33): the largest width of the
     maps whose means are taken at that level, W_d x and ψ ⋆ D_{j2→d} U_{j2} x for j2 ≤ d.
-    Implements M-CROP of ``docs/maths_step2.md`` ("A mean", with centring).
+    Implements M-CROP of ``docs/maths.md`` §1.12 ("A mean", with centring).
     """
     histories: list[tuple[int, ...]] = [(level,)] + [(j2, level) for j2 in range(level + 1)]
     return max(
@@ -555,7 +553,7 @@ def spec_crop_window_cartesian(
     level_shape: tuple[int, ...], widths: tuple[int, ...], invalid: Mask = None
 ) -> NDArray[np.bool_]:
     """The window of a mean at a level, True on the samples it reads, 1D or 2D. Implements
-    M-CROP of ``docs/maths_step2.md`` ("A mean"), with M-MASK and M-MEAN.
+    M-CROP of ``docs/maths.md`` §1.12 ("A mean"), with M-MASK and M-MEAN.
 
     ``widths`` holds the widths of the maps of the mean: one for a map, two for a pair, those of
     every map of the level for the common window. The window is their intersection: the level
@@ -601,17 +599,35 @@ def spec_scattering(
 ) -> Statistics:
     """The scattering statistics S1 to S4 of ``x``, ``(Nb, Nc, *spatial)`` with NaN at its
     ``invalid`` pixels, in STL's full grids. Implements M-S1, M-S2, M-S3, M-S4 and M-CHAN, with
-    the masks of M-MASK, the borders of M-BORDER and the first layer of M-W1.
+    the masks of M-MASK, the crop of M-CROP and the first layer of M-W1.
 
-    Every mean is taken at the level of its arguments, over the pixels left by the larger of
-    their two borders and by the union of their two masks. S1 and S2 are filled for the pairs
-    c1 ≤ c2 of ``cross_matrix`` only; S3 and S4 for both orders of each pair. Everything is
-    stored complex, and NaN where it is not computed.
+    Every mean is taken at the level of its arguments, over the window of M-CROP: the
+    rectangle of the larger of their two widths (``spec_crop_width_cartesian``), without the
+    union of their two masks (``spec_crop_window_cartesian``, ``spec_window_mean``); a window
+    with no pixel gives NaN. S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``
+    only; S3 and S4 for both orders of each pair. Everything is stored complex, and NaN where
+    it is not computed.
     """
     _check_ndim(ndim)
     nb, nc = x.shape[:2]
     pairs = _channel_pairs(cross_matrix, nc)
     psi = _wavelets_cartesian(ndim, L, K)
+    spatial = tuple(int(n) for n in x.shape[2:])
+
+    def width(history: tuple[int, ...]) -> int:
+        """The width of M-CROP of the map ``history`` at the level of its last scale."""
+        return spec_crop_width_cartesian(spatial, history, history[-1], L, pbc, K)
+
+    histories: list[tuple[int, ...]] = [(j,) for j in range(J)]
+    histories += [(j2, j3) for j3 in range(J) for j2 in range(j3 + 1)]
+    widths = {history: width(history) for history in histories}
+
+    def window(
+        level_shape: tuple[int, ...], histories: tuple[tuple[int, ...], ...], invalid: Mask
+    ) -> NDArray[np.bool_]:
+        """The window of a mean of the maps ``histories`` at a level of shape ``level_shape``."""
+        found = tuple(widths[h] for h in histories)
+        return spec_crop_window_cartesian(level_shape, found, invalid)
 
     # Layer 0: the field and its mask at each level (M-DOWN, M-DOWN-MASK).
     field, field_invalid = [x], [invalid]
@@ -653,7 +669,7 @@ def spec_scattering(
             orders = [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]
 
             for j in range(J):
-                border = spec_border_cartesian((j,), j, pbc, K)
+                window1 = window(w[j].shape[-ndim:], ((j,),), mask1[j])
                 for ell in range(L):
                     z1, z2 = w[j][:, c1, ell], w[j][:, c2, ell]
                     if c1 == c2:
@@ -665,37 +681,30 @@ def spec_scattering(
                             r2 = z2 / np.sqrt(np.abs(z2) + S1_EPSILON)
                         first = r1 * np.conj(r2)
                         second = z1 * np.conj(z2)
-                    s1[:, c1, c2, j, ell] = spec_valid_mean(first, ndim, mask1[j], border)
-                    s2[:, c1, c2, j, ell] = spec_valid_mean(second, ndim, mask1[j], border)
+                    s1[:, c1, c2, j, ell] = spec_window_mean(first, window1)
+                    s2[:, c1, c2, j, ell] = spec_window_mean(second, window1)
 
             for a, b in orders:
                 for j3 in range(J):
+                    level_shape = w[j3].shape[-ndim:]
                     for j2 in range(j3 + 1):
-                        border = max(
-                            spec_border_cartesian((j2, j3), j3, pbc, K),
-                            spec_border_cartesian((j3,), j3, pbc, K),
-                        )
                         union = _union(mask2[j2, j3], mask1[j3])
+                        window3 = window(level_shape, ((j2, j3), (j3,)), union)
                         for l2 in range(L):
                             for l3 in range(L):
                                 product = v[j2, j3][:, a, l2, l3] * np.conj(w[j3][:, b, l3])
-                                s3[:, a, b, j2, j3, l2, l3] = spec_valid_mean(
-                                    product, ndim, union, border
-                                )
+                                s3[:, a, b, j2, j3, l2, l3] = spec_window_mean(product, window3)
                         for j1 in range(j2 + 1):
-                            border = max(
-                                spec_border_cartesian((j1, j3), j3, pbc, K),
-                                spec_border_cartesian((j2, j3), j3, pbc, K),
-                            )
                             union = _union(mask2[j1, j3], mask2[j2, j3])
+                            window4 = window(level_shape, ((j1, j3), (j2, j3)), union)
                             for l1 in range(L):
                                 for l2 in range(L):
                                     for l3 in range(L):
                                         product = v[j1, j3][:, a, l1, l3] * np.conj(
                                             v[j2, j3][:, b, l2, l3]
                                         )
-                                        s4[:, a, b, j1, j2, j3, l1, l2, l3] = spec_valid_mean(
-                                            product, ndim, union, border
+                                        s4[:, a, b, j1, j2, j3, l1, l2, l3] = spec_window_mean(
+                                            product, window4
                                         )
     return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
@@ -715,8 +724,8 @@ def spec_maps_cartesian(
     """The maps whose moments the statistics take, and their masks, 1D or 2D: ``"first"[j]``,
     W_j x at level j, ``(Nb, Nc, L, *spatial)``, with ``"mask1"[j]``; ``"second"[j2, j3]``,
     ψ_{l3} ⋆ D_{j2→j3} U_{j2} x at level j3, ``(Nb, Nc, L2, L3, *spatial)``, with
-    ``"mask2"[j2, j3]``. Implements the maps A₁ … A_P of M-COV of ``docs/maths_step2.md``, with
-    M-W1, M-DOWN, M-DOWN-MASK and M-MASK.
+    ``"mask2"[j2, j3]``. Implements the maps A₁ … A_P of M-COV, with M-W1, M-DOWN, M-DOWN-MASK
+    and M-MASK.
 
     The steps of ``spec_scattering``, the maps kept instead of averaged: the field downsampled
     level by level, the first layer at each scale, the moduli downsampled to each level j3 ≥ j2
@@ -758,8 +767,8 @@ def spec_windows_centred_cartesian(
 ) -> dict[str, Any]:
     """The window of every map and of every mean of the centred statistics, True on the samples
     it reads, and whether the covariances of each level are corrected, 1D or 2D. Implements M-COV
-    of ``docs/maths_step2.md`` ("What the plan centres", "The window") and M-WIN (one window per
-    pair), with the widths of M-CROP and the masks of ``maps`` (``spec_maps_cartesian``; M-MASK).
+    ("What the plan centres", "The window") and M-WIN (one window per pair), with the widths of
+    M-CROP and the masks of ``maps`` (``spec_maps_cartesian``; M-MASK).
 
     - ``"centred"[d]``: every map of level d ends with a wavelet, so the plan proves its mean
       zero exactly when its window is the whole level of a periodic domain without mask; the
@@ -815,8 +824,8 @@ def spec_statistics_centred_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, 1D or 2D, with its
-    ``invalid`` pixels, in STL's full grids, centred as M-COV of ``docs/maths_step2.md`` says.
-    Implements M-COV, with M-WIN, M-CROP, M-S1 to M-S4 and M-CHAN.
+    ``invalid`` pixels, in STL's full grids, centred as M-COV says. Implements M-COV, with
+    M-WIN, M-CROP, M-S1 to M-S4 and M-CHAN.
 
     1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``):
        without ``standardize``, ``mean`` is μ; with it, the field is divided by sigma, μ and
@@ -903,7 +912,7 @@ M-LOWPASS)."""
 
 def spec_smooth_cartesian(x: Array, ndim: int, pbc: bool) -> Array:
     """Φ y, the smoothing of ``y`` along its last ``ndim`` axes without the stride. Implements
-    M-LOWPASS of ``docs/maths_step2.md`` ("Realisation"), with M-DOWN, M-SMOOTH-2D and M-SMOOTH-1D.
+    M-LOWPASS ("Realisation"), with M-DOWN, M-SMOOTH-2D and M-SMOOTH-1D.
 
     ``Φ y[n] = Σ_m s[m] ỹ[n + m]``, with s the smoothing kernel and ỹ the array padded as M-DOWN
     pads it, 2 samples before and 3 after on each axis, circular if ``pbc``, replicate otherwise:
@@ -925,7 +934,7 @@ def spec_smooth_masked_cartesian(
     x: Array, invalid: Mask, ndim: int, pbc: bool
 ) -> tuple[Array, Mask]:
     """Φ y with the invalid samples ``invalid`` of y: the smoothed array and its invalid samples.
-    Implements M-LOWPASS of ``docs/maths_step2.md`` ("With a mask"): one step of M-DOWN-MASK without
+    Implements M-LOWPASS ("With a mask"): one step of M-DOWN-MASK without
     the stride.
 
     The invalid samples of y are set to 0, Φ of the result is divided by 1 - f, with f = Φ m the
@@ -968,8 +977,8 @@ def spec_lowpass_sides_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> tuple[tuple[int, int], ...]:
     """The widths at the start and at the end of each axis of the window of a map, 1D or 2D, from
-    its ``history`` (the steps of ``STEPS`` from the field at level 0). Implements M-LOWPASS of
-    ``docs/maths_step2.md`` ("Windows"), with M-CROP.
+    its ``history`` (the steps of ``STEPS`` from the field at level 0). Implements M-LOWPASS
+    ("Windows"), with M-CROP.
 
     A periodic axis has no border: both widths are 0. On a non-periodic axis, β at the start and
     max(β, q) at the end, with
@@ -999,9 +1008,9 @@ def spec_window_sides_cartesian(
 ) -> NDArray[np.bool_]:
     """The window of a map at its level, True on the samples it reads: the level without
     ``sides[i][0]`` samples at the start and ``sides[i][1]`` at the end of axis i, minus its
-    ``invalid`` samples. Implements M-WIN of ``docs/maths_step2.md`` (the window of a map), with
-    M-LOWPASS ("Windows"). The window of a pair is the intersection of the windows of its two
-    maps."""
+    ``invalid`` samples. Implements M-WIN (the window of a map), with M-LOWPASS
+    ("Windows"). The window of a pair is the intersection of the windows
+    of its two maps."""
     window = np.zeros(level_shape, dtype=bool)
     inside = zip(level_shape, sides, strict=True)
     window[tuple(slice(lo, max(n - hi, lo)) for n, (lo, hi) in inside)] = True
@@ -1014,7 +1023,7 @@ def spec_lowpass_histories_cartesian(J: int) -> dict[Any, tuple[str, ...]]:  # n
     """The history of each map of the low-pass band, keyed as in ``spec_maps_lowpass_cartesian``:
     ``"X"``, Φ x⁽ᴶ⁻¹⁾ (J - 1 downsamplings, then Φ); j₁ < J, the arm Φ D U_{j₁} (j₁
     downsamplings, ψ, J - 1 - j₁ downsamplings, Φ); J, the arm Φ U_J (Φ twice). Implements M-LOWPASS
-    of ``docs/maths_step2.md`` ("Maps")."""
+    ("Maps")."""
     out: dict[Any, tuple[str, ...]] = {"X": ("down",) * (J - 1) + ("phi",)}
     for j1 in range(J):
         out[j1] = ("down",) * j1 + ("psi",) + ("down",) * (J - 1 - j1) + ("phi",)
@@ -1032,8 +1041,8 @@ def spec_maps_lowpass_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> dict[str, Any]:
     """The maps of the low-pass band at level J-1, from the centred field ``x``,
-    ``(Nb, Nc, *spatial)``, and their masks, 1D or 2D. Implements M-LOWPASS of
-    ``docs/maths_step2.md`` ("Maps", "With a mask"), with M-DOWN, M-DOWN-MASK, M-W1 and M-MASK.
+    ``(Nb, Nc, *spatial)``, and their masks, 1D or 2D. Implements M-LOWPASS
+    ("Maps", "With a mask"), with M-DOWN, M-DOWN-MASK, M-W1 and M-MASK.
 
     - ``"X"``: X = Φ x⁽ᴶ⁻¹⁾, ``(Nb, Nc, *spatial)``, with ``"mask_X"``, from m⁽ᴶ⁻¹⁾;
     - ``"arms"[j1]`` for j₁ < J: Φ D_{j₁→J-1} U_{j₁} x, ``(Nb, Nc, L, *spatial)``, with
@@ -1078,7 +1087,7 @@ def spec_windows_lowpass_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> dict[str, Any]:
     """The windows of the low-pass band at level J-1, True on the samples a mean reads, and what
-    the plan proves, 1D or 2D. Implements M-LOWPASS of ``docs/maths_step2.md`` ("Windows"), M-WIN
+    the plan proves, 1D or 2D. Implements M-LOWPASS ("Windows"), M-WIN
     (one window per pair) and M-COV ("What the plan centres"), with the masks of ``maps``
     (``spec_maps_lowpass_cartesian``).
 
@@ -1113,6 +1122,81 @@ def spec_windows_lowpass_cartesian(
     }
 
 
+ZERO_TERMS_SEED = 1217
+"""The seed of the oracle's own random fields in ``spec_zero_lowpass_pairs_cartesian``."""
+
+ZERO_TERMS_THRESHOLD = 1e-10
+"""A covariance is 0 whatever the data when it is below this share of its operands, on every
+random field (M-LOWPASS, "Terms that are 0 whatever the data")."""
+
+ZERO_TERMS_DRAWS = 64
+"""The number of random fields of ``spec_zero_lowpass_pairs_cartesian``. A covariance can vanish
+for a share of the inputs without vanishing for all: on a window of 3 samples, an arm that is a
+ramp has no covariance with a Φ U_J that is symmetric there, which 3 fields in 4 gave in one
+periodic 1D case of 16 samples, J = 3. Two fields left that pair out; 64 make it unlikely."""
+
+
+def spec_zero_lowpass_pairs_cartesian(
+    spatial_shape: tuple[int, ...],
+    ndim: int,
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    pbc: bool,
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> set[tuple[Any, ...]]:
+    """The pairs that hold the arm Φ U_J, ``("S3", J, J)`` and ``("S4", j1, J, J)``, whose
+    covariance is 0 whatever the data, 1D or 2D. Implements M-LOWPASS ("Terms that are 0 whatever
+    the data").
+
+    :data:`ZERO_TERMS_DRAWS` random fields, from :data:`ZERO_TERMS_SEED`, give the maps and
+    windows of the low-pass band (``spec_maps_lowpass_cartesian``,
+    ``spec_windows_lowpass_cartesian``) and Φ U_J, as ``spec_statistics_lowpass_cartesian``
+    builds them. A pair is 0 whatever the data where its covariance over its window, divided by
+    the square root of the product of the mean squares of its operands there, is below
+    :data:`ZERO_TERMS_THRESHOLD` for every field and every orientation. A window of fewer than
+    two samples is left to M-COV ("The window").
+    """
+    rng = np.random.default_rng(ZERO_TERMS_SEED)
+    x = rng.standard_normal((ZERO_TERMS_DRAWS, 1, *spatial_shape))
+    field, _ = spec_centre_data(x, ndim, invalid, False)
+    maps = spec_maps_lowpass_cartesian(field, ndim, J, L, pbc, invalid, K)
+    windows = spec_windows_lowpass_cartesian(spatial_shape, J, L, pbc, maps, K)
+    lowpass = np.nan_to_num(maps["X"][:, 0])
+    if not windows["proved"]:
+        centre = spec_window_mean(lowpass, windows["S1"])
+        lowpass = lowpass - centre.reshape(*centre.shape, *(1,) * ndim)
+    arm = spec_smooth_masked_cartesian(np.abs(lowpass), maps["mask_X"], ndim, pbc)[0]
+    arm = np.nan_to_num(arm)
+
+    def relative(a: Array, b: Array, window: NDArray[np.bool_]) -> float:
+        """The largest |Cov(a, b)| / √(⟨a²⟩⟨b²⟩) over ``window``, ``a`` ``(Nb, n, *spatial)``
+        and ``b`` ``(Nb, *spatial)``."""
+        first, second = a[..., window], b[..., window][:, None]
+        covariance = (first * second).mean(-1) - first.mean(-1) * second.mean(-1)
+        scale = np.sqrt((first**2).mean(-1) * (second**2).mean(-1))
+        # An operand 0 over the window: the covariance is 0 as well.
+        safe = np.where(scale > 0, scale, 1.0)
+        return float(np.max(np.where(scale > 0, np.abs(covariance) / safe, 0.0)))
+
+    pairs: dict[tuple[Any, ...], tuple[Array, Array, NDArray[np.bool_]]] = {
+        ("S3", J, J): (arm[:, None], lowpass, windows["S3"][J]),
+        **{
+            ("S4", j1, J, J): (
+                arm[:, None] if j1 == J else np.nan_to_num(maps["arms"][j1][:, 0]),
+                arm,
+                windows["S4"][j1, J],
+            )
+            for j1 in range(J + 1)
+        },
+    }
+    return {
+        key
+        for key, (a, b, window) in pairs.items()
+        if window.sum() >= 2 and relative(a, b, window) < ZERO_TERMS_THRESHOLD
+    }
+
+
 def spec_statistics_lowpass_cartesian(
     x: Array,
     ndim: int,
@@ -1126,7 +1210,7 @@ def spec_statistics_lowpass_cartesian(
 ) -> Statistics:
     """``mean``, ``var`` and S1 to S4 of ``x``, ``(Nb, Nc, *spatial)``, 1D or 2D, with the
     low-pass filter as the scale J, in full grids with J + 1 scales, centred as M-COV says.
-    Implements M-LOWPASS of ``docs/maths_step2.md`` ("Index", "Statistics", "Which combinations",
+    Implements M-LOWPASS ("Index", "Statistics", "Which combinations",
     "Storage", "Windows"), with M-COV, M-WIN, M-S1 to M-S4 and M-CHAN.
 
     - The wavelet terms, every j < J and every S3 and S4 with j₃ < J, and ``mean`` and ``var``:
@@ -1144,6 +1228,9 @@ def spec_statistics_lowpass_cartesian(
         X zero (S2 and S3 on a periodic domain without mask), corrected otherwise. An empty
         window gives NaN (OP-3); a window of one pixel gives NaN too, for S1 as for S2, S3 and
         S4 (M-COV, "The window"; ``common.spec_first_moment_window``).
+      - The pairs whose covariance is 0 whatever the data give NaN too
+        (``spec_zero_lowpass_pairs_cartesian``; M-LOWPASS, "Terms that are 0 whatever the
+        data").
 
     The pairs of channels as in ``spec_statistics_centred_cartesian``; no normalisation, no
     reduction.
@@ -1206,6 +1293,13 @@ def spec_statistics_lowpass_cartesian(
                                     windows["S4"][j1, j2],
                                     True,
                                 )
+    # The pairs 0 whatever the data are left out, NaN (M-LOWPASS).
+    zero = spec_zero_lowpass_pairs_cartesian(x.shape[2:], ndim, J, L, pbc, invalid, K)
+    for key in zero:
+        if key[0] == "S3":
+            s3[:, :, :, J, J] = np.nan
+        else:
+            s4[:, :, :, key[1], J, J] = np.nan
     return {**wavelet, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 
@@ -1240,9 +1334,10 @@ def spec_apply(
     """The statistics of ``array``: the whole of ``apply``, in its order. Implements M-ORDER.
 
     1. promotion to ``(Nb, Nc, …)`` and channel pairs (M-DATA-2D, M-DATA-1D, M-CHAN);
-    2. standardisation, if asked (M-STD);
-    3. ``mean`` and ``var`` (M-MOM);
-    4. the scattering statistics S1 to S4 (M-S1 to M-S4);
+    2. to 4. ``spec_statistics_lowpass_cartesian`` (M-LOWPASS, M-COV, M-WIN; since LF6): the data
+       mean removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM,
+       ``var`` the variance), and the scattering statistics S1 to S4 (M-S1 to M-S4), centred where
+       the plan cannot prove a zero mean, with the low-pass filter as their last scale J;
     5. the power spectrum, if asked (``compute_PS``, 2D only; M-PS-2D): ``spectra.spec_spectra_2d``
        on the field at full resolution, after the standardisation, with the J of the operator,
        the pairs of ``cross_matrix``, ``Jmin``, ``n_bins`` and ``spectrum_method`` (the
@@ -1250,7 +1345,8 @@ def spec_apply(
     6. normalisation (M-NORM): ``norm="self"`` by the statistics themselves, ``norm="ref"`` by
        ``ref``, the ``"reference"`` of other statistics, ``norm="none"`` not at all;
     7. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``
-       (M-RED-ISO, M-RED-ANG, M-RED-SCALE);
+       (M-RED-ISO, M-RED-ANG, M-RED-SCALE), with the terms at J as M-LOWPASS says
+       (``common.spec_iso_lowpass`` and the two after it);
     8. the flattening, if asked (M-FLAT), in its real form, under ``"vector"``.
 
     Returns the families, the ``"reference"`` used (``None`` with ``norm="none"``) and, with
@@ -1289,14 +1385,16 @@ def spec_apply(
         )
 
     x, invalid = spec_data(array, ndim, n_scales, mask, pbc)  # 1
-    out: Statistics = {}
-    if standardize:  # 2
-        x, out["mean_pre_std"], out["std_pre_std"] = spec_standardize(x, ndim, invalid)
-    out["mean"], out["var"] = spec_moments(x, ndim, invalid)  # 3
-    out.update(spec_scattering(x, ndim, n_scales, n_orient, pbc, invalid, cross_matrix))  # 4
-    if compute_PS:  # 5
+    # 2 to 4: the data mean removed first, the standardisation, mean and var, and S1 to S4,
+    # centred where the plan cannot prove a zero mean (M-COV, M-WIN; LF33), with the low-pass
+    # filter as their last scale (M-LOWPASS; LF6).
+    out: Statistics = spec_statistics_lowpass_cartesian(
+        x, ndim, n_scales, n_orient, pbc, invalid, cross_matrix, standardize
+    )
+    if compute_PS:  # 5, on the field after the standardisation, as in 1.0.0 (M-COV)
+        field = spec_standardize(x, ndim, invalid)[0] if standardize else x
         out["PS"] = spectra.spec_spectra_2d(
-            x, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
+            field, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
         )["PS"]
     out["reference"] = None
     if norm != "none":  # 6
@@ -1304,11 +1402,11 @@ def spec_apply(
         reference = spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {**spec_normalize(out, reference), "reference": reference}
     if iso:  # 7
-        out = spec_iso(out)
+        out = spec_iso_lowpass(out)
     if angular_fourier:
-        out = spec_angular_fourier(out, angular_harmonics, after_iso=iso)
+        out = spec_angular_fourier_lowpass(out, angular_harmonics, after_iso=iso)
     if scale_cosine:
-        out = spec_scale_cosine(out, scale_harmonics, dj)
+        out = spec_scale_cosine_lowpass(out, scale_harmonics, dj)
     if flatten:  # 8
         out["vector"] = spec_flatten(out, flatten_complex=True)
     return out
