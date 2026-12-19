@@ -1,9 +1,11 @@
-"""The demonstration of the README: a 2D synthesis of the turbulence map, as a GIF.
+"""The demonstration of the README: a 2D synthesis of the turbulence map, as two GIFs.
 
-Run it with ``make demo``. It writes two files beside it:
+Run it with ``make demo``. It writes three files beside it:
 
-- ``synthesis.gif``: the initial noise, the final synthesis and the target, with the running map
-  sliding in front of them, from the noise onto the final synthesis;
+- ``synthesis-light.gif`` and ``synthesis-dark.gif``: the initial noise, the final synthesis and
+  the target, with the running map sliding in front of them, from the noise onto the final
+  synthesis; one GIF for a light page, one for a dark page (``THEMES``), each with a transparent
+  background;
 - ``check.npz``: the map at iteration 10 and the 10 losses of the same call in float64, and the
   defaults of ``synthesize_from_maps`` that the demonstration relies on, which the check
   ``tests/synthesis/test_demo.py`` compares with.
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import struct
 import sys
 import tempfile
 import warnings
@@ -41,7 +44,6 @@ import estel
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-GIF = HERE / "synthesis.gif"
 CHECK = HERE / "check.npz"
 
 # The target: turbulence map 0, 64 x 64, of the reference inputs (reference, Appendix B.5).
@@ -74,6 +76,8 @@ FRAME_MS = 35.87
 cumulative times are rounded: the frames last 30 or 40 ms."""
 HOLD_MS = 2000
 """The last frame is held 2 s before the loop starts again."""
+FIRST_MS = 40
+"""The first frame, the static panels without the running map, at the start of each loop."""
 
 # The layout, in pixels of the GIF.
 SCALE = 4  # a pixel of the map is drawn as SCALE x SCALE pixels: 256 for 64
@@ -83,7 +87,15 @@ CONTOUR = 4  # the contour around each map
 TITLE_SIZE = 22
 TITLE_GAP = 12  # from a title's baseline to the map above it, or from a map to the title under it
 TITLE_ROW = 38  # the row of the titles, above the maps and under them
-GRAY = (0x4A, 0x51, 0x68)  # the gray of the logo's tagline
+THEMES = {
+    "light": {"background": (0xFF, 0xFF, 0xFF), "gray": (0x4A, 0x51, 0x68)},
+    "dark": {"background": (0x0D, 0x11, 0x17), "gray": (0xA9, 0xAF, 0xC6)},
+}
+"""For each GIF, ``synthesis-<theme>.gif``: the background of the page it is made for, white or
+GitHub's dark background, and the gray of its titles and contours, that of the tagline of the
+logo of the same theme (``assets/logo/estel-logo-light.svg``, ``estel-logo-dark-transparent.svg``).
+The GIF is drawn on that background, which then becomes transparent: the anti-aliased edges of
+the titles and contours stay blended with it, so that the GIF shows no halo on its page."""
 COLOUR_MAP = "magma"
 HELVETICA = Path("/System/Library/Fonts/HelveticaNeue.ttc")
 
@@ -191,18 +203,20 @@ def make_gif(
     running: dict[int, np.ndarray],
     final: np.ndarray,
     target: np.ndarray,
-    path: Path,
-) -> int:
-    """Write the GIF and return its size in bytes.
+    theme: str,
+) -> Path:
+    """Write ``synthesis-<theme>.gif`` and return its path.
 
     Three panels, 64 pixels apart: ``INITIAL NOISE``, ``FINAL SYNTHESIS``, ``TARGET``, each map
     in a gray contour. The running map is drawn in front, in the same contour, ``ITERATION k``
     under it; it slides by frame from the place of the initial noise onto the place of the final
-    synthesis. One colour scale for every map: the target's 0.5 and 99.5 percentiles.
+    synthesis. One colour scale for every map: the target's 0.5 and 99.5 percentiles. The theme
+    gives the gray and the background, which is transparent in the GIF (``THEMES``).
     """
     from matplotlib import colormaps
     from PIL import Image, ImageDraw
 
+    background, gray = THEMES[theme]["background"], THEMES[theme]["gray"]
     colour_map = colormaps[COLOUR_MAP]
     lo, hi = np.percentile(target, [0.5, 99.5])
     side = target.shape[0] * SCALE
@@ -218,7 +232,7 @@ def make_gif(
                 (x0 - CONTOUR, y_map - CONTOUR),
                 (x0 + side + CONTOUR - 1, y_map + side + CONTOUR - 1),
             ],
-            outline=GRAY,
+            outline=gray,
             width=CONTOUR,
         )
 
@@ -229,7 +243,7 @@ def make_gif(
     width = x_target + side + MARGIN
     height = y_map + side + TITLE_ROW + MARGIN
 
-    base = Image.new("RGB", (width, height), (255, 255, 255))
+    base = Image.new("RGB", (width, height), background)
     draw = ImageDraw.Draw(base)
     for x0, title, x in (
         (x_initial, "INITIAL NOISE", initial),
@@ -238,9 +252,9 @@ def make_gif(
     ):
         base.paste(tile(x), (x0, y_map))
         contour(draw, x0)
-        draw.text((x0 + side // 2, y_map - TITLE_GAP), title, fill=GRAY, font=font, anchor="ms")
+        draw.text((x0 + side // 2, y_map - TITLE_GAP), title, fill=gray, font=font, anchor="ms")
 
-    frames = []
+    frames = [base]  # the static panels alone, under every frame (disposal below)
     for i, k in enumerate(FRAMES):
         frame = base.copy()
         draw = ImageDraw.Draw(frame)
@@ -250,26 +264,87 @@ def make_gif(
         draw.text(
             (x0 + side // 2, y_map + side + TITLE_GAP),
             f"ITERATION {k}",
-            fill=GRAY,
+            fill=gray,
             font=font,
             anchor="mt",
         )
         frames.append(frame)
 
+    # 255 colours from the last frame; the 256th, the background, is the transparent one.
     palette = frames[-1].quantize(colors=255, method=Image.Quantize.MEDIANCUT)
-    indexed = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
+    colours = (palette.getpalette() or [])[: 3 * 255]
+    colours += [0] * (3 * 255 - len(colours)) + list(background)
+    indexed = []
+    for frame in frames:
+        index = np.array(frame.quantize(palette=palette, dither=Image.Dither.NONE))
+        index[np.all(np.asarray(frame) == background, axis=-1)] = 255
+        image = Image.fromarray(index.astype(np.uint8), mode="P")
+        image.putpalette(colours)
+        indexed.append(image)
     ends = [round(FRAME_MS * (j + 1) / 10) * 10 for j in range(len(FRAMES) - 1)]
     durations = [b - a for a, b in zip([0, *ends[:-1]], ends, strict=True)] + [HOLD_MS]
-    indexed[0].save(
-        path,
-        format="GIF",
-        save_all=True,
-        append_images=indexed[1:],
-        duration=durations,
-        loop=0,
-        optimize=True,
-    )
-    return path.stat().st_size
+    path = HERE / f"synthesis-{theme}.gif"
+    write_gif(path, indexed, colours, [FIRST_MS, *durations])
+    return path
+
+
+def write_gif(path: Path, frames: list[Any], colours: list[int], durations: list[int]) -> None:
+    """Write the frames as a looping GIF, palette entry 255 transparent.
+
+    The first frame, the static panels, stays (disposal 1). Every other frame is drawn over it
+    and then taken away (disposal 3, restore to previous): the running map leaves no trail over
+    the transparent gaps, and each frame is stored as the rectangle where it differs from the
+    static panels. Pillow's own writer cannot be used: it makes the pixels of a frame that equal
+    the previous frame's transparent, which shows the static panels under disposal 3. Pillow
+    still compresses each rectangle (LZW); this function writes the blocks around them.
+    """
+    import io
+
+    from PIL import Image
+
+    base = np.asarray(frames[0])
+    height, width = base.shape
+    out = bytearray(b"GIF89a")
+    out += struct.pack("<HHBBB", width, height, 0xF7, 255, 0)  # a global table of 256 colours
+    out += bytes(colours)
+    out += b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"  # loop forever
+    for i, (frame, ms) in enumerate(zip(frames, durations, strict=True)):
+        index = np.asarray(frame)
+        if i == 0:
+            box, disposal = (0, 0, width, height), 1
+        else:
+            ys, xs = np.nonzero(index != base)
+            box, disposal = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1), 3
+        x0, y0, x1, y1 = (int(v) for v in box)
+        crop = Image.fromarray(np.ascontiguousarray(index[y0:y1, x0:x1]), mode="P")
+        crop.putpalette(colours)
+        encoded = io.BytesIO()
+        crop.save(encoded, format="GIF", optimize=False, interlace=False)
+        out += b"\x21\xf9\x04" + bytes([disposal << 2 | 1]) + struct.pack("<H", ms // 10)
+        out += b"\xff\x00"  # transparent entry 255, end of block
+        out += b"\x2c" + struct.pack("<HHHHB", x0, y0, x1 - x0, y1 - y0, 0)
+        out += _image_data(encoded.getvalue())
+    out += b"\x3b"
+    path.write_bytes(bytes(out))
+
+
+def _image_data(gif: bytes) -> bytes:
+    """The LZW data of the one image of a GIF written by Pillow: its minimum code size and its
+    sub-blocks, after the image descriptor and its local colour table, if any."""
+    at = 13 + (3 << ((gif[10] & 7) + 1) if gif[10] & 0x80 else 0)
+    while gif[at] == 0x21:  # extensions: label, then sub-blocks up to an empty one
+        at += 2
+        while gif[at]:
+            at += gif[at] + 1
+        at += 1
+    if gif[at] != 0x2C:
+        raise ValueError("Pillow wrote no image descriptor where one was expected.")
+    flags = gif[at + 9]
+    at += 10 + (3 << ((flags & 7) + 1) if flags & 0x80 else 0)
+    end = at + 1
+    while gif[end]:
+        end += gif[end] + 1
+    return gif[at : end + 1]
 
 
 def main() -> None:
@@ -301,9 +376,9 @@ def main() -> None:
         settings=np.array(json.dumps(defaults(), sort_keys=True)),
     )
     initial = nyquist(start(target.shape).astype(np.float64)) * sigma + mu
-    size = make_gif(initial, running, final, target, GIF)
-    for path, n_bytes in ((GIF, size), (CHECK, CHECK.stat().st_size)):
-        print(f"{path.relative_to(REPO)}: {n_bytes:,} bytes")
+    gifs = [make_gif(initial, running, final, target, theme) for theme in THEMES]
+    for path in (*gifs, CHECK):
+        print(f"{path.relative_to(REPO)}: {path.stat().st_size:,} bytes")
 
 
 if __name__ == "__main__":

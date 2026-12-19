@@ -168,6 +168,35 @@ _LATEX_FENCE = re.compile(r"^```latex[ \t]*$", re.MULTILINE)
 _FENCE = re.compile(r"^(`{3,}|~{3,})")
 # The first lines of a file of docs/reference/: its link back to the contents.
 _BACK_TO_CONTENTS = "[The reference](README.md)"
+# A <picture> of the README, written for GitHub: a <source> for the dark theme, then the <img>
+# of the light theme, which PyPI keeps.
+_PICTURE = re.compile(
+    r'<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="(?P<dark>[^"]+)">\s*'
+    r'<img alt="(?P<alt>[^"]*)" width="(?P<width>\d+)" src="(?P<light>[^"]+)">\s*</picture>'
+)
+# A file of the repository as the README links it.
+_RAW = "https://raw.githubusercontent.com/ESTEL-proj/estel/main/"
+
+
+def _pictures_for_the_theme(text: str, here: str) -> str:
+    """``text`` with each ``<picture>`` of ``_PICTURE`` turned into two images that carry the
+    classes ``only-light`` and ``only-dark`` of pydata_sphinx_theme, whose switch of themes a
+    ``<picture>`` would not follow (it reads the reader's system setting). An image linked on
+    ``main`` that the checkout holds is taken from the checkout, so that the site shows the files
+    of the commit it is built from."""
+
+    def image(url: str, alt: str, width: str, theme: str) -> str:
+        path = url.removeprefix(_RAW)
+        if url.startswith(_RAW) and (REPO / path).is_file():
+            url = posixpath.relpath(path, posixpath.join("docs/user", here))
+        return f"```{{image}} {url}\n:alt: {alt}\n:width: {width}px\n:class: only-{theme}\n```"
+
+    def both(match: re.Match[str]) -> str:
+        alt, width = match["alt"], match["width"]
+        light = image(match["light"], alt, width, "light")
+        return f"{light}\n\n{image(match['dark'], alt, width, 'dark')}"
+
+    return _PICTURE.sub(both, text)
 
 
 def _headings_raised(text: str) -> str | None:
@@ -204,7 +233,8 @@ def adapt_files_outside_the_site(
     the file on GitHub. Its ```` ```latex ```` blocks become ```` ```{math} ```` blocks, which
     MathJax renders. A file of the reference document loses its link back to the contents, which
     the navigation of the site gives; when it starts at a heading of level 2, its headings go one
-    level up, so that its page has a title."""
+    level up, so that its page has a title. A ``<picture>`` with a GIF for each theme, as in the
+    README, becomes two images that follow the theme's switch (``_pictures_for_the_theme``)."""
     source = (Path(app.srcdir) / relative_path).resolve()
     if source.is_relative_to(Path(app.srcdir).resolve()):
         return
@@ -227,6 +257,7 @@ def adapt_files_outside_the_site(
     if path.startswith("docs/reference/"):
         text = _without_back_link(text)
         text = _headings_raised(text) or text
+    text = _pictures_for_the_theme(text, here)
     content[0] = _LATEX_FENCE.sub("```{math}", _RELATIVE_LINK.sub(retarget, text))
 
 
