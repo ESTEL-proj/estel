@@ -143,7 +143,10 @@ def spec_centre_data(
     """The field with the mean of each map removed first, and its ``mean`` and ``var``.
     Implements M-COV ("The data mean, first"), with M-MEAN and M-STD.
 
-    ``μ = ⟨x⟩`` over the valid pixels is removed whatever ``standardize`` says. Without
+    ``μ = ⟨x⟩`` over the valid pixels is removed whatever ``standardize`` says, and removed
+    twice: μ is rounded at the scale of the data, so the mean of ``x - μ`` over the valid pixels,
+    zero in exact arithmetic, is removed in turn, and is not counted in μ. Both removals come
+    before the standardisation and before ``mean`` and ``var`` are taken. Without
     ``standardize``, μ is kept as ``mean``. With ``standardize``, the centred field is also
     divided by sigma, ``sigma² = ⟨(x - μ)²⟩``, μ and sigma are kept as ``mean_pre_std`` and
     ``std_pre_std``, and ``mean`` is that of the standardised field over its valid pixels, 0 up
@@ -154,6 +157,7 @@ def spec_centre_data(
     expand = (..., *(None,) * ndim)
     mu = spec_valid_mean(x, ndim, invalid)
     field = x - mu[expand]
+    field = field - spec_valid_mean(field, ndim, invalid)[expand]
     out: Statistics = {}
     if standardize:
         sigma = np.sqrt(spec_valid_mean(field * field, ndim, invalid))

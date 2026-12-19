@@ -477,6 +477,19 @@ class TestShift:
         _zero(after["mean"], 1.0)  # the standardised field has unit variance
         _zero(before["mean"], 1.0)
 
+    def test_a_large_mean_is_removed_twice(self) -> None:
+        """The data mean is removed twice (M-COV, "The data mean, first"): μ is rounded at the
+        scale of the data, and the low-pass S3, ⟨A·X⟩ with ⟨X⟩ proved 0 on periodic data, takes
+        no correction for what of it is left. The field lives on a grid of 2^-20 and the shifts
+        are integers, so x + c is exact and both fields are one field moved by a constant; with
+        μ removed once, the shift by 10⁹ moves S3 by 10⁴ times the tolerance."""
+        grid = np.round(X2D[:1, :1] * 2.0**20) / 2.0**20
+        before, after = (
+            cartesian.spec_statistics_lowpass_cartesian(grid + c, 2, 2, 4, True, standardize=True)
+            for c in (0.0, 1.0e9)
+        )
+        _close(after["S3"], before["S3"])
+
 
 class TestPeriodicAsBefore:
     """Periodic data without mask and without low-pass terms keep S1 to S4 of 1.0.0."""
