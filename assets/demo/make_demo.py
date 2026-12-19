@@ -76,6 +76,7 @@ def target_map() -> np.ndarray:
         return np.asarray(stored[TARGET_KEY][0, 0], dtype=np.float64)
 
 
+# The README shows the call of start() and synthesize() as a user writes it: change them together.
 def start(shape: tuple[int, int]) -> np.ndarray:
     """The explicit start: a Gaussian white noise of unit variance, in float32, the dtype of the
     run, so that the synthesis starts from exactly these numbers."""

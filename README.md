@@ -21,7 +21,8 @@ target maps. The statistics are differentiable with respect to the data. ESTEL r
 CPU and GPU, and on an experimental JAX backend.
 
 **A synthesis.** From a Gaussian noise to a field with the statistics of a 64 × 64 map of
-turbulence: 100 iterations of L-BFGS, in float32 on the CPU, a few seconds.
+turbulence: 100 iterations of L-BFGS, in float32, a few seconds. The GIF was made on a CPU, by the
+lines under it.
 
 <!-- Made by assets/demo/make_demo.py (make demo), which tests/synthesis/test_demo.py checks: when the statistics or the synthesis change, make demo writes the GIF again. -->
 ![A synthesis by ESTEL: the initial noise, the running field from iteration 1 to 100, the final synthesis and the target map of turbulence](https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/demo/synthesis.gif)
@@ -34,7 +35,7 @@ import estel
 target = np.load("statistics_default_2d.npz")["turbulence.input.field"][0, 0]
 init = np.random.default_rng(0).standard_normal(target.shape).astype(np.float32)
 result = estel.synthesize_from_maps(target, init=init)
-result.field  # the final synthesis
+field = result.field  # the final synthesis, 64 x 64
 ```
 
 **Status.** 1.0.0, the first release, ends step 1, the transfer of STL: ESTEL reproduces STL's
