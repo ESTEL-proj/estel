@@ -16,7 +16,7 @@ IDS = [
 ]
 
 
-@pytest.mark.parametrize("count", [2, 3, 5])
+@pytest.mark.parametrize("count", [2, 3, 4, 5, 7])
 def test_every_test_belongs_to_exactly_one_part(count: int) -> None:
     parts = range(1, count + 1)
     for nodeid in IDS:
