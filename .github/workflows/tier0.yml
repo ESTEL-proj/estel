@@ -52,12 +52,14 @@ env:
 # ruleset requires: they run the fast tier in every run, the full-tier ones included (task T2.17),
 # and never on a label. The ruleset also requires `PR approvals` and `Test changes`, which read
 # the labels in workflows of their own (issue #370).
-# The full tier runs in six more jobs, under names of their own, which the ruleset does not
-# require; full-tier.yml holds the same six for a pull request labelled full-ci:
-# "full tier (torch)", and the JAX run split by dtype, float64 in three parts and float32 in
-# two (ESTEL_TEST_SHARD, tests/conftest.py): "full tier (jax, float64, part 1 of 3)" and so on.
+# The full tier runs in nine more jobs, under names of their own, which the ruleset does not
+# require; full-tier.yml holds the same nine for a pull request labelled full-ci:
+# "full tier (torch)", and the JAX run split by dtype, float64 in five parts and float32 in
+# three (ESTEL_TEST_SHARD, tests/conftest.py): "full tier (jax, float64, part 1 of 5)" and so on.
 # In two parts, the float64 run was cut at 15 minutes three times between 15 and 17 December
-# 2026; in one, the float32 run took up to 890 of its 900 seconds (final review, P0-03).
+# 2026; in one, the float32 run took up to 890 of its 900 seconds (final review, P0-03). In
+# three and two, three of the five JAX jobs of PR #408, whose statistics are larger, were cut at
+# 15 minutes on 19 December 2026, with no test failing.
 # Outside the full tier they are skipped. A failing full-tier job shows on the pull request and
 # does not block its merge: read it before merging.
 #
@@ -280,11 +282,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "float64, part 1 of 3", dtype: float64, shard: "1/3" }
-          - { name: "float64, part 2 of 3", dtype: float64, shard: "2/3" }
-          - { name: "float64, part 3 of 3", dtype: float64, shard: "3/3" }
-          - { name: "float32, part 1 of 2", dtype: float32, shard: "1/2" }
-          - { name: "float32, part 2 of 2", dtype: float32, shard: "2/2" }
+          - { name: "float64, part 1 of 5", dtype: float64, shard: "1/5" }
+          - { name: "float64, part 2 of 5", dtype: float64, shard: "2/5" }
+          - { name: "float64, part 3 of 5", dtype: float64, shard: "3/5" }
+          - { name: "float64, part 4 of 5", dtype: float64, shard: "4/5" }
+          - { name: "float64, part 5 of 5", dtype: float64, shard: "5/5" }
+          - { name: "float32, part 1 of 3", dtype: float32, shard: "1/3" }
+          - { name: "float32, part 2 of 3", dtype: float32, shard: "2/3" }
+          - { name: "float32, part 3 of 3", dtype: float32, shard: "3/3" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
