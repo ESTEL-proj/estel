@@ -14,7 +14,7 @@ ESTEL computes scattering-transform statistics and simple syntheses. Most change
 4. Every mathematical change goes through `docs/maths.md` (with an `M-` ID), `estel._spec`, and a reference regeneration by a human.
 5. Declare the version impact in `changes/<PR>.<major|minor|patch>.md`. CI computes the real one.
 6. One topic per PR, branched from `origin/main` (golden rule 14). Name follow-ups explicitly.
-7. Public API changes start in `api/manifest.json`. Additions are minors, breaking changes majors.
+7. Public API changes start in `api/manifest.json`. Additions are minors, breaking changes majors, unless a maintainer sets the label `minor-api-break` (step 2, `docs/policy/VERSIONING.md`).
 8. Error messages say what to do next: agents read them.
 9. Before opening a PR, run `make check` (tier 0, locally), and paste its summary, with the commit it ran on, under the heading "## make check" of the description (`.github/PULL_REQUEST_TEMPLATE.md`). A PR into the integration branch of a card that changes values passes it but for the reference tests whose values the card changes (`docs/agents/value_changes.md`).
 10. When the specification is ambiguous, ask in an issue. Do not choose.
