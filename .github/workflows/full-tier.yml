@@ -20,6 +20,10 @@
 #
 # Scope (task T0.7; the comment of tier0.yml): a change whose files are all in the no-test scope of
 # tools/ci_scope.py runs no test; each job only reports the skip.
+#
+# Python: that of .python-version (3.12), as in the pull requests of tier0.yml, whose nightly run
+# alone tests 3.11, the minimum (decision of 20 December 2026). The keys of the caches name it, as
+# in tier0.yml, so that the two workflows share an environment and two Pythons never do.
 name: full-tier
 
 on:
@@ -61,10 +65,15 @@ jobs:
         id: scope
         run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
+      - name: Python of this run
+        id: python
+        run: echo "version=$(cat .python-version)" >> "$GITHUB_OUTPUT"
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.scope.outputs.tests != 'false'
         with:
           version: "0.13.8"
+          python-version: ${{ steps.python.outputs.version }}
           enable-cache: false  # the environment itself is cached below
 
       - name: Restore the environment
@@ -74,7 +83,7 @@ jobs:
           path: |
             .venv
             ${{ runner.temp }}/uv-python-dir
-          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+          key: venv-${{ runner.os }}-${{ runner.arch }}-python${{ steps.python.outputs.version }}-${{ hashFiles('uv.lock', '.python-version') }}
 
       - name: Install the locked environment
         if: steps.scope.outputs.tests != 'false'
@@ -118,10 +127,15 @@ jobs:
         id: scope
         run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
+      - name: Python of this run
+        id: python
+        run: echo "version=$(cat .python-version)" >> "$GITHUB_OUTPUT"
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.scope.outputs.tests != 'false'
         with:
           version: "0.13.8"
+          python-version: ${{ steps.python.outputs.version }}
           enable-cache: false  # the environment itself is cached below
 
       # The full tier switches to PyTorch in some tests, and needs it.
@@ -132,7 +146,7 @@ jobs:
           path: |
             .venv
             ${{ runner.temp }}/uv-python-dir
-          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+          key: venv-${{ runner.os }}-${{ runner.arch }}-python${{ steps.python.outputs.version }}-${{ hashFiles('uv.lock', '.python-version') }}
 
       - name: Install the locked environment
         if: steps.scope.outputs.tests != 'false'
