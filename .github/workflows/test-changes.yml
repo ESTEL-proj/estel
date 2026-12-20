@@ -52,10 +52,17 @@ jobs:
         id: scope
         run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
+      # The Python of a pull request, as in tier0.yml: that of .python-version (3.12; decision of
+      # 20 December 2026). The key of the cache below names it, as tier0.yml's do.
+      - name: Python of this run
+        id: python
+        run: echo "version=$(cat .python-version)" >> "$GITHUB_OUTPUT"
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.scope.outputs.tests != 'false'
         with:
           version: "0.13.8"
+          python-version: ${{ steps.python.outputs.version }}
           enable-cache: false  # the environment itself is cached below
 
       # The environment of the job "make check" of tier0.yml, with PyTorch and JAX: the tests are
@@ -67,7 +74,7 @@ jobs:
           path: |
             .venv
             ${{ runner.temp }}/uv-python-dir
-          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+          key: venv-${{ runner.os }}-${{ runner.arch }}-python${{ steps.python.outputs.version }}-${{ hashFiles('uv.lock', '.python-version') }}
 
       - name: Install the locked environment
         if: steps.scope.outputs.tests != 'false'

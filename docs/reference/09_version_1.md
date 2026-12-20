@@ -50,7 +50,7 @@ estel/                             # one repository for Python and Rust (transfe
 ├── CLAUDE.md                      # "@AGENTS.md" import + Claude-specific notes
 ├── README.md  LICENSE  NOTICE     # the licence and its notice (§1.5)
 ├── CHANGELOG.md                   # the release notes, one entry per version (§7.1)
-├── .gitignore  .python-version    # .python-version: 3.11, the minimum version (§1.6)
+├── .gitignore  .python-version    # .python-version: 3.12, the Python of CI and of make check; the nightly run tests 3.11, the minimum (§1.6)
 ├── pyproject.toml  uv.lock        # PROTECTED: minimum versions and the lock file (§1.6)
 ├── Makefile                       # PROTECTED: make check, check-full, check-tools, mirrors-fix, …
 ├── .readthedocs.yaml              # PROTECTED: the build of docs/user/
