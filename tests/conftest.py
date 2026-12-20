@@ -192,8 +192,13 @@ def pytest_configure(config: pytest.Config) -> None:
 
 @pytest.hookimpl(optionalhook=True)  # a hook of pytest-xdist, absent with -p no:xdist
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
-    """The workers of ``-n auto``: one per core (pytest-xdist's own count), and on Apple silicon
-    one per performance core, since workers on the efficiency cores slow the run down. On PyTorch,
+    """The workers of ``-n auto``: one per physical core, and on Apple silicon one per performance
+    core, since workers on the efficiency cores slow the run down. Not one per logical CPU: two
+    workers on the two hyperthreads of a core share it, and the CPU time of each test, which the
+    per-test budget measures, grows; on CI's runners, 4 vCPUs, 4 workers took the CPU time of the
+    fast tier from 139 s (one process) to 169 to 216 s, and tests near 1 s crossed it. On Linux
+    the physical cores come from ``/proc/cpuinfo`` (``_physical_cores``); where it cannot tell,
+    the count is pytest-xdist's own. On PyTorch,
     in both tiers, whether or not the tools changed: since the group LF57, LF33, LF6 and LF60 the
     fast tier's tests take about 140 s of CPU on CI, far more than the start-up of a worker
     (importing PyTorch and its first gradient, about 6 s; reference, §5.4, and the decision of 20
@@ -213,7 +218,31 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
         ).stdout.strip()
         if cores.isdigit():
             return int(cores)
+    if sys.platform.startswith("linux"):
+        try:
+            cpuinfo = Path("/proc/cpuinfo").read_text()
+        except OSError:
+            return None
+        physical = _physical_cores(cpuinfo)
+        if physical is not None and hasattr(os, "sched_getaffinity"):
+            physical = min(physical, len(os.sched_getaffinity(0)))  # the CPUs this process may use
+        return physical
     return None  # pytest-xdist's own count
+
+
+def _physical_cores(cpuinfo: str) -> int | None:
+    """The number of physical cores in the text of ``/proc/cpuinfo``: its distinct pairs of
+    ``physical id`` and ``core id``, which the hyperthreads of one core share. None when it does
+    not list them (some ARM kernels, some virtual machines)."""
+    cores: set[tuple[str, str]] = set()
+    for block in cpuinfo.split("\n\n"):
+        fields: dict[str, str] = {}
+        for line in block.splitlines():
+            key, _, value = line.partition(":")
+            fields[key.strip()] = value.strip()
+        if "core id" in fields:
+            cores.add((fields.get("physical id", "0"), fields["core id"]))
+    return len(cores) or None
 
 
 def _tools_changed() -> bool:
