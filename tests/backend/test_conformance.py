@@ -103,7 +103,8 @@ def np_gather_weighted(x: NDArray, axis: int, index: NDArray, weight: NDArray) -
     axis = axis % x.ndim
     taken = np.take(x, index, axis=axis)  # pre + (P, Q, M) + post
     post = x.ndim - axis - 1
-    return (taken * weight.reshape(weight.shape + (1,) * post)).sum(axis=axis + 2)  # type: ignore[no-any-return]
+    summed: NDArray = (taken * weight.reshape(weight.shape + (1,) * post)).sum(axis=axis + 2)
+    return summed
 
 
 def np_segment_sum(x: NDArray, axis: int, ids: NDArray, num: int) -> NDArray:
