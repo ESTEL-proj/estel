@@ -115,7 +115,7 @@ class TestWindow:
         actual = spec.spec_crop_window_tensor_prod((8, 8, 4), BLOCKS, [[2, 0], [1, 1]])
         np.testing.assert_array_equal(actual, expected)
 
-    def test_the_invalid_samples_leave_the_window(self) -> None:
+    def test_the_invalid_pixels_leave_the_window(self) -> None:
         invalid = np.zeros((8, 8, 4), dtype=bool)
         invalid[3, 3, 1] = invalid[0, 0, 0] = True
         expected = np.zeros((8, 8, 4), dtype=bool)

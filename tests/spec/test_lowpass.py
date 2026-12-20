@@ -798,7 +798,7 @@ class TestOnePixel:
         assert np.isnan(stats["S2"][:, :, :, 1, 3]).all()
         assert np.isfinite(stats["S1"][:, 0, :, 1, 0, 0]).all()
 
-    def test_a_mixed_scale_over_one_sample_is_left_out(self) -> None:
+    def test_a_mixed_scale_over_one_pixel_is_left_out(self) -> None:
         """Blocks 2 x 2 and 5, open, J = (1, 1): at the scale (1, 0), the low-pass filter then a
         wavelet, the map has one pixel in its window. It is a wavelet map, not centred, whose
         modulus is not 0: its S1 is left out all the same, with its S2, raw and normalised. At the
@@ -826,9 +826,9 @@ class TestOnePixel:
                 assert np.isfinite(values[family][:, upper, 1, 1, 0, 0]).all()
 
     @pytest.mark.parametrize(
-        ("size_1d", "periodic_1d"), [(5, False), (1, True)], ids=["open", "one-periodic-sample"]
+        ("size_1d", "periodic_1d"), [(5, False), (1, True)], ids=["open", "one-periodic-pixel"]
     )
-    def test_a_wavelet_scale_over_one_sample_is_left_out(
+    def test_a_wavelet_scale_over_one_pixel_is_left_out(
         self, size_1d: int, periodic_1d: bool
     ) -> None:
         """Blocks 5 x 5, open, and 5, open, or one periodic pixel, J = (1, 1): the scale with a

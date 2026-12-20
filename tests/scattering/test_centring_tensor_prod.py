@@ -76,9 +76,9 @@ def _plan(operator: STOperatorTensorProd) -> STPlanTensorProd:
     return plan
 
 
-def _missing(shape: tuple[int, ...], *samples: tuple[int, ...]) -> NDArray[np.bool_]:
+def _missing(shape: tuple[int, ...], *pixels: tuple[int, ...]) -> NDArray[np.bool_]:
     mask = np.zeros(shape, dtype=bool)
-    mask[tuple(np.array(samples).T)] = True
+    mask[tuple(np.array(pixels).T)] = True
     return mask
 
 

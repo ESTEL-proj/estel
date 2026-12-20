@@ -242,7 +242,7 @@ class TestRectangle:
     f ≤ ε on the whole rectangle; never reduced to fit the level."""
 
     @pytest.mark.parametrize(
-        ("shape", "samples", "expected"),
+        ("shape", "pixels", "expected"),
         [
             ((8, 8), {}, 0),
             # One pixel above ε, 1 from the top and 1 from the right side: the rectangle of
@@ -260,7 +260,7 @@ class TestRectangle:
         ],
         ids=[
             "zero",
-            "one-sample-crops-every-side",
+            "one-pixel-crops-every-side",
             "equal-to-epsilon",
             "empty",
             "not-square",
@@ -269,10 +269,10 @@ class TestRectangle:
         ],
     )
     def test_the_width_is_the_smallest_rectangle_under_epsilon(
-        self, shape: tuple[int, ...], samples: dict[tuple[int, ...], float], expected: int
+        self, shape: tuple[int, ...], pixels: dict[tuple[int, ...], float], expected: int
     ) -> None:
         fraction = np.zeros(shape)
-        for index, value in samples.items():
+        for index, value in pixels.items():
             fraction[index] = value
         assert cartesian.spec_rectangle_width_cartesian(fraction) == expected
 
@@ -342,7 +342,7 @@ class TestWindowAndMean:
         _close(actual, expected)
 
     @pytest.mark.parametrize(
-        ("invalid_samples", "expected_samples"),
+        ("invalid_pixels", "expected_pixels"),
         [
             (
                 [(2, 2), (5, 3)],
@@ -368,20 +368,20 @@ class TestWindowAndMean:
         ],
         ids=["inside", "outside"],
     )
-    def test_the_invalid_samples_leave_the_window(
-        self, invalid_samples: list[tuple[int, int]], expected_samples: list[tuple[int, int]]
+    def test_the_invalid_pixels_leave_the_window(
+        self, invalid_pixels: list[tuple[int, int]], expected_pixels: list[tuple[int, int]]
     ) -> None:
         invalid = np.zeros((8, 8), dtype=bool)
-        for index in invalid_samples:
+        for index in invalid_pixels:
             invalid[index] = True
         expected = np.zeros((8, 8), dtype=bool)
-        for index in expected_samples:
+        for index in expected_pixels:
             expected[index] = True
         window = cartesian.spec_crop_window_cartesian((8, 8), (2,), invalid)
         np.testing.assert_array_equal(window, expected)
         a = np.where(invalid, np.nan, np.arange(64, dtype=np.float64).reshape(8, 8))
         actual = common.spec_window_mean(a, window)
-        _close(actual, np.mean([a[index] for index in expected_samples]))
+        _close(actual, np.mean([a[index] for index in expected_pixels]))
 
     @pytest.mark.parametrize(
         ("shape", "widths", "invalid"),

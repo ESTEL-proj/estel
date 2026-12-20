@@ -1569,11 +1569,11 @@ def _check_periodic_cartesian(
         least += unit
     largest = max((m for m in range(1, n_scales) if fits(m)), default=None)
     remedies = [f"{label} ≤ {largest}"] if largest is not None else []
-    samples = f"{size} pixel{'s' if size != 1 else ''}"
+    pixels = f"{size} pixel{'s' if size != 1 else ''}"
     held = (
-        f"an axis holds {samples}"
+        f"an axis holds {pixels}"
         if level == 0
-        else f"after {level} downsampling{'s' if level > 1 else ''} an axis holds {samples}"
+        else f"after {level} downsampling{'s' if level > 1 else ''} an axis holds {pixels}"
     )
     the_step = {
         "convolution": "the convolution",

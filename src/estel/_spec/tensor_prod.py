@@ -321,7 +321,7 @@ def spec_read_mask_tensor_prod(x: Array, blocks: Sequence[int], mask: Any = None
     outside = int((nan & ~invalid).sum())
     if outside:
         raise ValueError(
-            f"the data hold NaN outside the mask ({outside} samples); add them to the mask, or "
+            f"the data hold NaN outside the mask ({outside} pixels); add them to the mask, or "
             "replace them by values (M-MASK-TENSORPROD)."
         )
     return invalid

@@ -258,8 +258,8 @@ def _b_mask() -> Bool:
     mask[[15, 0], 1:3, 12] = True
     mask[0:2, 3:5, 0] = True
     mask[2:4, 4:6, 1] = True
-    for sample in B_SCATTERED:
-        mask[sample] = True
+    for pixel in B_SCATTERED:
+        mask[pixel] = True
     return mask
 
 
@@ -1191,7 +1191,7 @@ def _field_and_nan(shape: tuple[int, ...], where: tuple[int, ...]) -> NDArray[np
         pytest.param(
             _field_and_nan(DATA_SHAPE, (1, 2, 3)),
             _sparse_mask(),
-            r"NaN outside the mask \(1 samples\); add them to the mask",
+            r"NaN outside the mask \(1 pixels\); add them to the mask",
             id="nan-outside",
         ),
     ],

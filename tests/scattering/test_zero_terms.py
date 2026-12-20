@@ -70,7 +70,7 @@ CASES = [
         3,
         1,
         (("S3", 3, 3), ("S4", 0, 3, 3)),
-        id="1d-open-two-samples",
+        id="1d-open-two-pixels",
     ),
     pytest.param(
         Data1D,
@@ -80,7 +80,7 @@ CASES = [
         2,
         1,
         (("S3", 2, 2), ("S4", 0, 2, 2), ("S4", 1, 2, 2), ("S4", 2, 2, 2)),
-        id="1d-periodic-four-samples",
+        id="1d-periodic-four-pixels",
     ),
     pytest.param(
         Data1D,
@@ -90,7 +90,7 @@ CASES = [
         2,
         1,
         (("S3", 2, 2), ("S4", 0, 2, 2), ("S4", 1, 2, 2), ("S4", 2, 2, 2)),
-        id="1d-periodic-four-samples-mask",
+        id="1d-periodic-four-pixels-mask",
     ),
     pytest.param(Data2D, (1, 1, 8, 8), True, None, 2, 2, (), id="2d-every-term"),
 ]

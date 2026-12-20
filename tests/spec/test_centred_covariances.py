@@ -695,7 +695,7 @@ class TestDataMean:
     variance of the field over its valid pixels."""
 
     @staticmethod
-    def _valid_samples(case: dict[str, Any]) -> Any:
+    def _valid_pixels(case: dict[str, Any]) -> Any:
         """The field of a case at its valid pixels, ``(Nb, Nc, n)``."""
         x, invalid = case["x"], case.get("invalid")
         valid = np.ones(x.shape[2:], dtype=bool) if invalid is None else ~invalid
@@ -703,20 +703,20 @@ class TestDataMean:
 
     @pytest.mark.parametrize("name", MOMENT_CASES)
     def test_without_standardisation_mean_is_mu_and_var_the_variance(self, name: str) -> None:
-        samples = self._valid_samples(CASES[name])
+        pixels = self._valid_pixels(CASES[name])
         actual = _statistics(CASES[name], standardize=False)
-        _close(actual["mean"], samples.mean(axis=-1))
-        _close(actual["var"], samples.var(axis=-1))
+        _close(actual["mean"], pixels.mean(axis=-1))
+        _close(actual["var"], pixels.var(axis=-1))
         assert "mean_pre_std" not in actual
 
     @pytest.mark.parametrize("name", MOMENT_CASES)
     def test_with_standardisation_mean_is_zero_and_mu_is_kept_apart(self, name: str) -> None:
-        samples = self._valid_samples(CASES[name])
+        pixels = self._valid_pixels(CASES[name])
         actual = _statistics(CASES[name], standardize=True)
         _zero(actual["mean"], 1.0)  # the standardised field has unit variance
-        _close(actual["var"], np.ones(samples.shape[:2]))
-        _close(actual["mean_pre_std"], samples.mean(axis=-1))
-        _close(actual["std_pre_std"], samples.std(axis=-1))
+        _close(actual["var"], np.ones(pixels.shape[:2]))
+        _close(actual["mean_pre_std"], pixels.mean(axis=-1))
+        _close(actual["std_pre_std"], pixels.std(axis=-1))
 
     def test_the_field_is_centred_and_its_invalid_pixels_hold_zero(self) -> None:
         field, _ = common.spec_centre_data(X2D, 2, MASK2D, False)
@@ -1020,7 +1020,7 @@ class TestOnePixel:
         assert np.isnan(stats["S1"][:, :, :, 1, 1]).all()
         assert np.isnan(stats["S2"][:, :, :, 1, 1]).all()
 
-    def test_a_mixed_scale_over_one_sample_is_left_out_tensor_prod(self) -> None:
+    def test_a_mixed_scale_over_one_pixel_is_left_out_tensor_prod(self) -> None:
         """Sizes 2 x 2 and 5, open, the low-pass filter in block 0 only: at the scale (1, 0), the
         low-pass filter then a wavelet, the map has one pixel in its window. It is a wavelet map,
         not centred, whose modulus is not 0: its S1 is left out all the same, with its S2."""
