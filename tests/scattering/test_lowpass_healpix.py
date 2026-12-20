@@ -90,15 +90,16 @@ def test_the_counts_read_from_the_layout(depth: int, J: int, count: int) -> None
     assert sum(counts.values()) == count
 
 
-def _assert_equal(stats: Any, expected: dict[str, Any], spread: float) -> None:
+def _assert_equal(stats: Any, expected: dict[str, Any], spread: float, floor: float = 0.0) -> None:
     """Equal to the rounding of ``[rounding.float64]``, NaN at the same positions; the scale of
-    the atol the largest value of each family (of ``mean``, ``spread``)."""
+    the atol the largest value of each family (of ``mean``, ``spread``), at least ``floor``."""
     rtol, atol = ROUNDING["float64"]
     for family in FAMILIES:
         got, want = _numpy(stats.full_grid(family)), np.asarray(expected[family])
         np.testing.assert_array_equal(np.isnan(got), np.isnan(want), family)
         finite = ~np.isnan(want)
-        scale = spread if family == "mean" else float(np.max(np.abs(want[finite])))
+        largest = float(np.max(np.abs(want[finite]), initial=0.0))
+        scale = spread if family == "mean" else max(largest, floor)
         np.testing.assert_allclose(
             got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
         )
@@ -168,51 +169,31 @@ configurations with the oracle, ``nside`` 1 to 4, where such terms occur on part
 @pytest.mark.parametrize("case", ZERO_CASES)
 def test_the_terms_left_out_are_those_of_the_oracle(case: str) -> None:
     """On these four skies, the pairs that share the arm Φ U_J and that the plan leaves out
-    (maths.md M-LOWPASS, "Terms that are 0 whatever the data") are exactly those whose covariance
-    the oracle finds 0 on 64 random fields: within 1e-12 of its largest value over the fields, or
-    rounding noise on every field, within 1e-10 of the largest modulus of S1 to S4. The plan's
-    static patterns agree with its random maps (an ``InternalInconsistencyWarning`` would fail
-    the test).
-
-    The equality is checked here, not in general. On other partial skies of 3 to 12 pixels, the
-    oracle finds some S4[j₁, J; J] 0 for every input where the plan keeps them: their other arm,
-    Φ D U_{j₁}, is constant over the pair's window, and the rule leaves out only the pairs over
-    which Φ U_J is (the maintainer's decision of 18 December 2026).
-    Measured: 80 of 4,556 random configurations; the plan's set was always within the
-    oracle's."""
+    (maths.md M-LOWPASS, "Terms that are 0 whatever the data") are exactly those over whose
+    window the oracle finds Φ U_J constant on 64 random fields of its own
+    (``spec_zero_lowpass_pairs_healpix``). The plan's static patterns agree with its random maps
+    (an ``InternalInconsistencyWarning`` would fail the test). ESTEL's statistics equal
+    ``spec_apply_healpix``, those terms NaN in both; the atol at least that of the largest modulus
+    of S1 to S4, since on such skies the terms left in of a family can all be 0 whatever the data,
+    rounding noise in both."""
     depth, cells, J, L, missing = ZERO_CASES[case]  # noqa: N806
     cell_ids = None if cells is None else np.asarray(cells)
     npix = 12 * 4**depth if cell_ids is None else cell_ids.size
     mask = np.isin(np.arange(npix), missing) if missing else None
+    field = np.random.default_rng(5).standard_normal((1, 1, npix)) + 0.4
+    data = DataHealpix(field, mask=mask, depth=depth, cell_ids=cell_ids)
     with warnings.catch_warnings():
         # The warning of these terms: tests/scattering/test_zero_terms.py.
         warnings.simplefilter("ignore", UserWarning)
-        plan = _plan(
-            STOperator(
-                DataHealpix(np.zeros(npix), mask=mask, depth=depth, cell_ids=cell_ids),
-                J,
-                L,
-                standardize=False,
-            )
+        operator = STOperator(data, J, L, standardize=False)
+        expected = healpix.spec_apply_healpix(
+            field, 1 << depth, cell_ids, mask, J, L, norm="none", standardize=False
         )
-        fields = np.random.default_rng(5).standard_normal((64, 1, npix))
-        stats = healpix.spec_statistics_lowpass_healpix(
-            fields, 1 << depth, cell_ids, J, L, mask, standardize=False
-        )
-    largest = max(np.nanmax(np.abs(stats[f])) for f in ("S1", "S2", "S3", "S4"))
-    oracle: set[tuple[Any, ...]] = set()
-    keys: list[tuple[str, tuple[int, ...]]] = [
-        ("S3", (J, J)),
-        *(("S4", (j1, J, J)) for j1 in range(J + 1)),
-    ]
-    for family, scales in keys:
-        key = (family, *scales)
-        values = np.abs(stats[family][:, 0, 0][(slice(None), *scales)].reshape(64, -1))
-        finite = np.isfinite(values[0])
-        if not finite.any() or key in plan.one_pixel:
-            continue
-        top = values[:, finite].max(axis=0)
-        zero = (values[:, finite] <= 1e-12 * top).all(axis=0) | (top <= 1e-10 * largest)
-        if zero.all():
-            oracle.add(key)
+    plan = _plan(operator)
+    oracle = healpix.spec_zero_lowpass_pairs_healpix(1 << depth, cell_ids, J, L, mask)
     assert set(plan.zero_terms) == oracle
+    for family, *scales in oracle:
+        assert np.isnan(np.asarray(expected[family])[(slice(None),) * 3 + tuple(scales)]).all()
+    spread = float(np.sqrt(np.max(expected["var"])))
+    largest = max(float(np.nanmax(np.abs(expected[f]))) for f in ("S1", "S2", "S3", "S4"))
+    _assert_equal(operator.apply(data, norm="none"), expected, spread, largest)
