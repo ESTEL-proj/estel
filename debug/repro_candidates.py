@@ -23,6 +23,25 @@ A = (2, 42, 4, 4, 1, 4, 1, 2)
 
 # name: (operation, shape, axis of the sum, dtype)
 CANDIDATES: dict[str, tuple[str, tuple[int, ...], int, str]] = {
+    # Round C (round B, run 50617592181: product_a, _b, _70, _21, _rank7 and _axis1 crashed on
+    # both EPYC 7763 runners; square, add, plain sum, float64, rank 6 and 5, no size-1
+    # dimension, batch 1, 8 and 2 on dimension 1, and the sum over the last axis did not).
+    "r7": ("mul", (2, 42, 4, 4, 4, 1, 2), 4, "float32"),
+    "r7_21": ("mul", (2, 21, 4, 4, 4, 1, 2), 4, "float32"),
+    "r7_10": ("mul", (2, 10, 4, 4, 4, 1, 2), 4, "float32"),
+    "r7_2x2": ("mul", (2, 42, 2, 2, 4, 1, 2), 4, "float32"),
+    "r7_last1": ("mul", (2, 42, 4, 4, 4, 1, 1), 4, "float32"),
+    "r7_one_inside": ("mul", (2, 42, 4, 4, 1, 4, 2), 5, "float32"),
+    "r7_one_first": ("mul", (1, 2, 42, 4, 4, 4, 2), 5, "float32"),
+    "r7_axis3": ("mul", (2, 42, 4, 4, 4, 1, 2), 3, "float32"),
+    "r7_axis1": ("mul", (2, 42, 4, 4, 4, 1, 2), 1, "float32"),
+    "r6_one": ("mul", (2, 42, 16, 4, 1, 2), 3, "float32"),
+    "r6_one_168": ("mul", (2, 168, 4, 4, 1, 2), 3, "float32"),
+    "r5_one": ("mul", (84, 16, 4, 1, 2), 2, "float32"),
+    "r4_one": ("mul", (1344, 4, 1, 2), 1, "float32"),
+    "r7_x_times_negx": ("mul_neg", (2, 42, 4, 4, 4, 1, 2), 4, "float32"),
+    "r7_sub": ("sub", (2, 42, 4, 4, 4, 1, 2), 4, "float32"),
+    # Round B's.
     "product_a": ("mul", A, 5, "float32"),
     "product_b": ("mul", (2, 42, 1, 4, 1, 4, 4, 2), 5, "float32"),
     "square_a": ("square", A, 5, "float32"),
@@ -47,6 +66,8 @@ OPS = {
     "square": lambda x, y: x * x,
     "first": lambda x, y: x,
     "add": lambda x, y: x + y,
+    "sub": lambda x, y: x - y,
+    "mul_neg": lambda x, y: x * -x,
 }
 
 
@@ -59,7 +80,7 @@ def run(name: str, calls: int) -> None:
     x, y = (rng.standard_normal(shape).astype(dtype) for _ in range(2))
     ynn = compiled.lower(x, y).compile().as_text().count("__ynn_fusion")
     print(f"{name}: jax {jax.__version__}, {op}{shape} {dtype}, sum over axis {axis}, "
-          f"{ynn} YNN fusions in the compiled program", flush=True)
+          f"YNN fusions: {ynn}", flush=True)
     for i in range(calls):
         print(f"{name}: call {i + 1}", flush=True)
         out = compiled(x, y).block_until_ready()

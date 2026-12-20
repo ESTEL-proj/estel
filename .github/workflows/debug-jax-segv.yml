@@ -90,10 +90,10 @@ jobs:
         run: |
           XLA_FLAGS="--xla_dump_to=$RUNNER_TEMP/hlo/repro --xla_dump_hlo_as_text" \
             debug/try.sh repro-1 .venv/bin/python -I debug/repro_ynn_segv.py
-          for i in 2 3 4 5; do
+          for i in 2 3; do
             debug/try.sh "repro-$i" .venv/bin/python -I debug/repro_ynn_segv.py
           done
-          for i in 1 2; do
+          for i in 1; do
             XLA_FLAGS="--xla_cpu_experimental_ynn_fusion_type=" \
               debug/try.sh "repro-ynn-off-$i" .venv/bin/python -I debug/repro_ynn_segv.py
           done
@@ -105,8 +105,9 @@ jobs:
             debug/try.sh "cand-$name" .venv/bin/python -I debug/repro_candidates.py "$name" 20
           done
 
+      # Answered by rounds A and B (three runners: no crash on jaxlib 0.12.0.1); off in round C.
       - name: jaxlib 0.12.0.1 (Python 3.12), ESTEL's test and the reproducer
-        if: steps.cpu.outputs.target == 'true'
+        if: false
         run: |
           uv sync --locked --python 3.12
           echo "versions on Python 3.12: $(.venv/bin/python -c "import jax, jaxlib; print('jax', jax.__version__, 'jaxlib', jaxlib.__version__)")" >> "$RUNNER_TEMP/results.txt"
