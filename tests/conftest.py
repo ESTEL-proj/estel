@@ -192,14 +192,16 @@ def pytest_configure(config: pytest.Config) -> None:
 
 @pytest.hookimpl(optionalhook=True)  # a hook of pytest-xdist, absent with -p no:xdist
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
-    """The workers of ``-n auto``. In the fast tier, none unless it runs the tools tests (on
-    PyTorch, when tools change): its tests take a few seconds, less than the start-up of a worker
-    (importing PyTorch and its first gradient, about 6 s), so one process is the fastest.
-    Otherwise one per CPU, and on Apple silicon one per performance core, since workers on the
-    efficiency cores slow the run down. A number of workers given explicitly bypasses this hook:
-    CI's job "make check (jax)" runs one worker per CPU (``PYTEST_WORKERS``,
-    ``.github/workflows/tier0.yml``), whose workers share the compilations of a cold cache."""
-    if _tier(config) == "fast" and (backend_name() == "jax" or not _tools_changed()):
+    """The workers of ``-n auto``: one per CPU, and on Apple silicon one per performance core,
+    since workers on the efficiency cores slow the run down. On PyTorch, in both tiers, whether or
+    not the tools changed: since the group LF57, LF33, LF6 and LF60 the fast tier's tests take
+    about 140 s of CPU on CI, far more than the start-up of a worker (importing PyTorch and its
+    first gradient, about 6 s; decided 20 December 2026, reference §5.4). The fast tier on JAX gets
+    none: its few smoke tests take less than the start-up of a worker, so one process is the
+    fastest. A number of workers given explicitly bypasses this hook: CI's job "make check (jax)"
+    runs one worker per CPU (``PYTEST_WORKERS``, ``.github/workflows/tier0.yml``), whose workers
+    share the compilations of a cold cache."""
+    if _tier(config) == "fast" and backend_name() == "jax":
         return 0
     if sys.platform == "darwin":
         cores = subprocess.run(
