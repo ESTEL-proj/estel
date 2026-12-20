@@ -1083,7 +1083,10 @@ ZERO_TERMS_SEED = 1218
 
 ZERO_TERMS_THRESHOLD = 1e-8
 """Φ U_J is constant over a window when it varies there by less than this share of its largest
-absolute value there, on every random field (M-LOWPASS, "Terms that are 0 whatever the data")."""
+absolute value there, on every random field (M-LOWPASS, "Terms that are 0 whatever the data").
+Tighter than the plan's 10⁻⁶ on purpose: where Φ U_J is constant it varies by rounding only,
+about 10⁻¹⁴, so the oracle leaves out exact constants alone, and a pair the plan leaves out and the
+oracle keeps is a disagreement to report."""
 
 ZERO_TERMS_DRAWS = 64
 """The number of random fields of ``spec_zero_lowpass_pairs_healpix``: Φ U_J = Φ|X - ⟨X⟩| could be

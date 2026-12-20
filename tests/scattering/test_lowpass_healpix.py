@@ -92,14 +92,17 @@ def test_the_counts_read_from_the_layout(depth: int, J: int, count: int) -> None
 
 def _assert_equal(stats: Any, expected: dict[str, Any], spread: float, floor: float = 0.0) -> None:
     """Equal to the rounding of ``[rounding.float64]``, NaN at the same positions; the scale of
-    the atol the largest value of each family (of ``mean``, ``spread``), at least ``floor``."""
+    the atol the largest value of each family (of ``mean``, ``spread``), at least ``floor`` for S3
+    and S4."""
     rtol, atol = ROUNDING["float64"]
     for family in FAMILIES:
         got, want = _numpy(stats.full_grid(family)), np.asarray(expected[family])
         np.testing.assert_array_equal(np.isnan(got), np.isnan(want), family)
         finite = ~np.isnan(want)
         largest = float(np.max(np.abs(want[finite]), initial=0.0))
-        scale = spread if family == "mean" else max(largest, floor)
+        scale = spread if family == "mean" else largest
+        if family in ("S3", "S4"):
+            scale = max(scale, floor)
         np.testing.assert_allclose(
             got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
         )

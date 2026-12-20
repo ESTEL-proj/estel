@@ -147,11 +147,10 @@ CASES = [
     ),
 ]  # fmt: skip
 """Products of one block, where the patterns of the Cartesian geometry hold, periodic or open, with
-or without a mask; of two blocks whose
-level J_a - 1 keeps 4 pixels along a periodic 1D block, which in 1D data makes terms 0 whatever
-the data, with and without a mask, where these products have none; and a product of two blocks
-whose mask leaves X 3 pixels, where three terms are 0 whatever the data (found by the review of
-LF6)."""
+or without a mask; of two blocks whose level J_a - 1 keeps 4 pixels along a periodic 1D block,
+which in 1D data makes terms 0 whatever the data, with and without a mask, where these products
+have none; and a product of two blocks whose mask leaves X 3 pixels, where three terms are 0
+whatever the data (found by the review of LF6)."""
 
 
 @pytest.mark.parametrize(("shape", "blocks", "pbc", "mask", "J", "L", "zero"), CASES)
