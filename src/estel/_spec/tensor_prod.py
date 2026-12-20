@@ -1729,6 +1729,124 @@ def spec_lowpass_flags_tensor_prod(blocks: Sequence[int]) -> list[bool]:
     return [True] * len(_check_blocks(blocks))
 
 
+ZERO_TERMS_SEED = 1217
+"""The seed of the oracle's own random fields in ``spec_zero_lowpass_pairs_tensor_prod``."""
+
+ZERO_TERMS_THRESHOLD = 1e-10
+"""A covariance is 0 whatever the data when it is below this share of its operands, on every
+random field (M-LOWPASS, "Terms that are 0 whatever the data")."""
+
+ZERO_TERMS_DRAWS = 64
+"""The number of random fields of ``spec_zero_lowpass_pairs_tensor_prod``: a covariance can vanish
+for a share of the inputs without vanishing for all, as in
+``cartesian.spec_zero_lowpass_pairs_cartesian``."""
+
+
+def _relative_covariance(a: Array, b: Array, window: NDArray[np.bool_]) -> Array:
+    """|Cov(a, b)| / √(⟨|a|²⟩⟨|b|²⟩) over ``window``, for each field and each orientation of
+    ``a``, ``(Nb, n, *spatial)``, with ``b``, ``(Nb, *spatial)``; 0 where an operand is 0 over
+    the window, since the covariance is 0 as well."""
+    first, second = a[..., window], b[..., window][:, None]
+    covariance = (first * np.conj(second)).mean(-1) - first.mean(-1) * np.conj(second.mean(-1))
+    scale = np.sqrt((np.abs(first) ** 2).mean(-1) * (np.abs(second) ** 2).mean(-1))
+    safe = np.where(scale > 0, scale, 1.0)
+    out: Array = np.where(scale > 0, np.abs(covariance) / safe, 0.0)
+    return out
+
+
+def spec_zero_lowpass_pairs_tensor_prod(
+    spatial_shape: Sequence[int],
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+    invalid: Mask = None,
+) -> set[tuple[Any, ...]]:
+    """The pairs that hold the arm Φ U_J, ``("S3", J, J)`` and ``("S4", j1, J, J)`` for every
+    j₁ of J_all, each scale a tuple of one index per block and J that of the low-pass filter in
+    every block, whose covariance is 0 whatever the data, on a tensor product with the mask m⁽⁰⁾
+    ``invalid``. Implements M-LOWPASS ("Terms that are 0 whatever the data", "Tensor products").
+
+    As ``cartesian.spec_zero_lowpass_pairs_cartesian``: :data:`ZERO_TERMS_DRAWS` random fields,
+    from :data:`ZERO_TERMS_SEED`, give X, centred over its own window unless the plan proves its
+    mean zero, the arms Φ D U_{j₁} and Φ U_J, and the windows of their pairs, as
+    ``spec_statistics_lowpass_tensor_prod`` builds them. A pair is 0 whatever the data where its
+    covariance over its window, divided by the square root of the product of the mean squares of
+    its operands there, is below :data:`ZERO_TERMS_THRESHOLD` for every field and every
+    orientation. The first field is tried alone, then the others on the pairs it leaves: the same
+    fields as drawn together. A window of fewer than two samples is left to M-COV ("The
+    window").
+    """
+    blocks = _check_blocks(blocks)
+    n_blocks, n_spatial = len(blocks), sum(blocks)
+    sets = spec_index_sets_lowpass_tensor_prod(J, spec_lowpass_flags_tensor_prod(blocks))
+    top = tuple(J)
+    # Only the pairs of the index sets, as the statistics read them.
+    candidates = {("S3", j2, j3) for j2, j3 in sets["S3"] if j2 == j3 == top} | {
+        ("S4", j1, j2, j3) for j1, j2, j3 in sets["S4"] if j2 == j3 == top
+    }
+    if not candidates:
+        return set()
+    masked = invalid is not None
+    centred = not spec_proved_zero_lowpass_tensor_prod([False] * n_blocks, pbc, masked, True)
+    rng = np.random.default_rng(ZERO_TERMS_SEED)
+    left = candidates
+    for n_fields in (1, ZERO_TERMS_DRAWS - 1):
+        x = rng.standard_normal((n_fields, 1, *spatial_shape))
+        if invalid is not None:
+            x = np.where(invalid, 0.0, x)
+        field, _ = common.spec_centre_data(x, n_spatial, invalid, False)
+        # The scales of the arms of the pairs left, and J.
+        scales = {top} | {key[1] for key in left if key[0] == "S4"}
+        w: dict[Scale, Array] = {}
+        mask1: dict[Scale, Mask] = {}
+        for j in scales:
+            w[j], mask1[j] = spec_first_layer_lowpass_tensor_prod(
+                field, invalid, blocks, j, J, L, pbc
+            )
+        own = spec_map_window_lowpass_tensor_prod(
+            spatial_shape, blocks, J, L, pbc, None, top, mask1[top]
+        )
+        if centred:
+            # X, centred over its own window, that of S1 (M-COV, "What the plan centres").
+            centre = common.spec_window_mean(w[top], own)
+            w[top] = w[top] - centre.reshape(*centre.shape, *(1,) * n_spatial)
+        arms: dict[Scale, Array] = {}
+        windows: dict[Scale, NDArray[np.bool_]] = {}
+        for j1 in scales:
+            arm, mask = spec_second_layer_lowpass_tensor_prod(
+                np.abs(w[j1]), mask1[j1], blocks, j1, top, J, L, pbc
+            )
+            # (fields, orientations of j₁, *spatial), the orientations of J being of size 1.
+            arms[j1] = np.nan_to_num(arm[:, 0]).reshape(n_fields, -1, *arm.shape[-n_spatial:])
+            windows[j1] = spec_map_window_lowpass_tensor_prod(
+                spatial_shape, blocks, J, L, pbc, j1, top, mask
+            )
+        lowpass = np.nan_to_num(w[top][:, 0]).reshape(n_fields, *w[top].shape[-n_spatial:])
+        pairs: dict[tuple[Any, ...], tuple[Array, Array, NDArray[np.bool_]]] = {
+            ("S3", top, top): (arms[top], lowpass, windows[top] & own),
+            **{
+                ("S4", key[1], top, top): (
+                    arms[key[1]],
+                    arms[top][:, 0],
+                    windows[key[1]] & windows[top],
+                )
+                for key in left
+                if key[0] == "S4"
+            },
+        }
+        left = {
+            key
+            for key in left
+            if (window := pairs[key][2]).sum() >= 2
+            and float(np.max(_relative_covariance(pairs[key][0], pairs[key][1], window)))
+            < ZERO_TERMS_THRESHOLD
+        }
+        if not left:
+            break
+    return left
+
+
 def spec_statistics_lowpass_tensor_prod(
     x: Array,
     blocks: Sequence[int],
@@ -1757,6 +1875,9 @@ def spec_statistics_lowpass_tensor_prod(
        (``spec_proved_zero_lowpass_tensor_prod``), corrected otherwise. An empty window gives NaN
        (OP-3); a window of one sample gives NaN too, for S1 (``common.spec_first_moment_window``)
        as for S2, S3 and S4 (M-COV, "The window").
+    4. The pairs whose covariance is 0 whatever the data give NaN too
+       (``spec_zero_lowpass_pairs_tensor_prod``; M-LOWPASS, "Terms that are 0 whatever the
+       data").
 
     Every block has its low-pass filter, whatever its sizes (``spec_lowpass_flags_tensor_prod``;
     OP-34 removed; M-LP). The shapes: S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3
@@ -1850,6 +1971,12 @@ def spec_statistics_lowpass_tensor_prod(
                     s4[index] = common.spec_covariance_window(
                         left, right, windows["S4"][j1, j2, j3], not proved(j3, False)
                     )
+    # The pairs 0 whatever the data are left out, NaN (M-LOWPASS).
+    for family, *scales in spec_zero_lowpass_pairs_tensor_prod(
+        x.shape[2:], blocks, J, L, pbc, invalid
+    ):
+        index = _at(slice(None), slice(None), *(i for j in scales for i in j))
+        (s3 if family == "S3" else s4)[index] = np.nan
     return {**out, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 

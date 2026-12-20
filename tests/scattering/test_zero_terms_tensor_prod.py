@@ -3,11 +3,11 @@ that are 0 whatever the data"; LF6), as ``test_zero_terms.py`` on 1D and 2D data
 
 The plan decides by its check with random maps, drawn at the level of block 0's low-pass filter and
 taken through the loop's own steps (``_zero_terms.zero_lowpass_pairs_tensor_prod``); on a product of
-one block, the static patterns of the Cartesian geometry check it. The oracle decides independently:
-it has no function of these terms for tensor products, so a term is 0 for every input when its
-covariance in ``spec_statistics_lowpass_tensor_prod`` is at most 1e-10 of the largest of its family
-on each of 64 random fields; on one block, ``cartesian.spec_zero_lowpass_pairs_cartesian`` too.
-In products of two blocks they are rare: when LF6 was written, none was found in 1,500 random
+one block, the static patterns of the Cartesian geometry check it. The oracle decides independently,
+from the covariances themselves on 64 random fields of its own
+(``spec_zero_lowpass_pairs_tensor_prod``), and leaves those terms out of
+``spec_apply_tensor_prod``; on one block, ``cartesian.spec_zero_lowpass_pairs_cartesian`` checks it
+too. In products of two blocks they are rare: when LF6 was written, none was found in 1,500 random
 configurations of 1D x 1D and 2D x 1D data, but the review of LF6 found one, on 1D x 1D data whose
 mask leaves X 3 pixels (``CASES``, "1d-1d-mask-three-pixels").
 """
@@ -31,8 +31,6 @@ from tests._tolerances import ROUNDING
 pytestmark = pytest.mark.maths("M-LOWPASS", "M-COV", "M-MASK-TENSORPROD")
 GEOMETRIES = {2: Data2D, 1: Data1D}
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
-N_FIELDS = 64
-THRESHOLD = 1e-10
 
 
 @pytest.fixture(autouse=True)
@@ -74,32 +72,26 @@ def _oracle_zero(
     J: tuple[int, ...],  # noqa: N803
     L: tuple[int, ...],  # noqa: N803
 ) -> set[tuple[Any, ...]]:
-    """The terms of S3 and S4, ``(family, *scales)``, that the oracle finds 0 for every input:
-    every orientation computed at most :data:`THRESHOLD` of the largest coefficient of its family,
-    on each of :data:`N_FIELDS` random fields."""
-    fields = np.random.default_rng(11).standard_normal((N_FIELDS, 1, *shape))
+    """The terms of S3 and S4, ``(family, *scales)``, that the oracle finds 0 for every input
+    (``spec_zero_lowpass_pairs_tensor_prod``)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        stats = spec.spec_statistics_lowpass_tensor_prod(
-            fields, list(blocks), list(J), list(L), list(pbc), mask, standardize=False
+        return spec.spec_zero_lowpass_pairs_tensor_prod(
+            shape, list(blocks), list(J), list(L), list(pbc), mask
         )
-    n_blocks, zero = len(blocks), set()
-    for family, n_scales in (("S3", 2), ("S4", 3)):
-        values = np.abs(stats[family][:, 0, 0])  # (fields, *scales, *orientations)
-        small = values <= THRESHOLD * np.nanmax(values)
-        scale_shape = values.shape[1 : 1 + n_scales * n_blocks]
-        for index in np.ndindex(*scale_shape):
-            at, kept = small[(slice(None), *index)], ~np.isnan(values[(slice(None), *index)])
-            if kept.any() and at[kept].all():
-                scales = (index[k * n_blocks : (k + 1) * n_blocks] for k in range(n_scales))
-                zero.add((family, *scales))
-    return zero
 
 
 def _missing_20() -> NDArray[np.bool_]:
     """20 pixels, 8 to 14 valid: at J = 3, level 2 keeps two valid pixels."""
     mask = np.ones(20, dtype=bool)
     mask[8:15] = False
+    return mask
+
+
+def _missing_16() -> NDArray[np.bool_]:
+    """16 pixels, pixels 1, 4 and 5 missing (found by the final review of #408)."""
+    mask = np.zeros(16, dtype=bool)
+    mask[[1, 4, 5]] = True
     return mask
 
 
@@ -129,6 +121,11 @@ CASES = [
         {("S3", (3,), (3,)), ("S4", (0,), (3,), (3,))},
         id="1d-open-two-pixels",
     ),
+    pytest.param(
+        (16,), (1,), (True,), _missing_16(), (3,), (1,),
+        {("S3", (3,), (3,)), *(("S4", (j,), (3,), (3,)) for j in range(4))},
+        id="1d-periodic-mask",
+    ),
     pytest.param((8, 8), (2,), (True,), None, (2,), (2,), set(), id="2d-every-term"),
     pytest.param(
         (8, 8), (1, 1), (True, True), None, (2, 2), (1, 1), set(), id="1d-1d-four-pixels-each"
@@ -149,11 +146,11 @@ CASES = [
         id="1d-1d-mask-three-pixels",
     ),
 ]  # fmt: skip
-"""Products of one block, where the patterns of the Cartesian geometry hold; of two blocks whose
-level J_a - 1 keeps 4 pixels along a periodic 1D block, which in 1D data makes terms 0 whatever
-the data, with and without a mask, where these products have none; and a product of two blocks
-whose mask leaves X 3 pixels, where three terms are 0 whatever the data (found by the review of
-LF6)."""
+"""Products of one block, where the patterns of the Cartesian geometry hold, periodic or open, with
+or without a mask; of two blocks whose level J_a - 1 keeps 4 pixels along a periodic 1D block,
+which in 1D data makes terms 0 whatever the data, with and without a mask, where these products
+have none; and a product of two blocks whose mask leaves X 3 pixels, where three terms are 0
+whatever the data (found by the review of LF6)."""
 
 
 @pytest.mark.parametrize(("shape", "blocks", "pbc", "mask", "J", "L", "zero"), CASES)
@@ -166,29 +163,28 @@ def test_the_terms_left_out_are_the_oracles(
     L: tuple[int, ...],  # noqa: N803
     zero: set[tuple[Any, ...]],
 ) -> None:
-    """The plan leaves out exactly ``zero``, the oracle finds the same terms 0 for every input,
-    and on one block so does the oracle of the Cartesian geometry; the terms are NaN in the full
-    grid, and every other coefficient equals the oracle's."""
+    """The plan leaves out exactly ``zero``, the oracle's function finds the same terms 0 for
+    every input, and on one block so does the oracle of the Cartesian geometry; the terms are NaN
+    in ESTEL's full grid and in the oracle's, and every other coefficient equals the oracle's."""
     field = np.random.default_rng(7).standard_normal((1, 1, *shape)) + 0.3
     operator, data = _operator(field, blocks, pbc, mask, J, L)
     plan = _plan(operator)
     assert plan.loop.zero == zero
-    one_pixel = set(plan.loop.one_pixel)
-    assert _oracle_zero(shape, blocks, pbc, mask, J, L) - one_pixel == zero
+    assert _oracle_zero(shape, blocks, pbc, mask, J, L) == zero
     if len(blocks) == 1:
         found = cartesian.spec_zero_lowpass_pairs_cartesian(
             shape, blocks[0], J[0], L[0], pbc[0], mask
         )
         as_blocks = {(key[0], *((j,) for j in key[1:])) for key in found}
-        assert as_blocks - one_pixel == zero
+        assert as_blocks - set(plan.loop.one_pixel) == zero
     stats = operator.apply(data, norm="none")
     expected = spec.spec_apply_tensor_prod(
         _numpy(data.array), blocks, list(pbc), J, L, mask=mask, norm="none", standardize=False
     )
     for family, *scales in zero:
-        grid = _numpy(stats.full_grid(family))
-        assert np.isnan(grid[(slice(None),) * 3 + tuple(j for s in scales for j in s)]).all()
-        expected[family][(slice(None),) * 3 + tuple(j for s in scales for j in s)] = np.nan
+        at = (slice(None),) * 3 + tuple(j for s in scales for j in s)
+        assert np.isnan(_numpy(stats.full_grid(family))[at]).all()
+        assert np.isnan(np.asarray(expected[family])[at]).all()
     rtol, atol = ROUNDING["float64"]
     for family in FAMILIES:
         got, want = _numpy(stats.full_grid(family)), np.asarray(expected[family])
@@ -230,6 +226,6 @@ def test_the_plan_and_the_oracle_agree_on_random_small_products() -> None:
             continue  # too small, or no coefficient of a whole family
         plan = _plan(operator)
         oracle = _oracle_zero(shape, blocks, pbc, mask, J, L)
-        assert plan.loop.zero == oracle - set(plan.loop.one_pixel), (shape, J, L, pbc)
+        assert plan.loop.zero == oracle, (shape, J, L, pbc)
         checked += 1
     assert checked > 30

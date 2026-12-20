@@ -1078,6 +1078,74 @@ def spec_windows_lowpass_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]
     }
 
 
+ZERO_TERMS_SEED = 1218
+"""The seed of the oracle's own random fields in ``spec_zero_lowpass_pairs_healpix``."""
+
+ZERO_TERMS_THRESHOLD = 1e-8
+"""Φ U_J is constant over a window when it varies there by less than this share of its largest
+absolute value there, on every random field (M-LOWPASS, "Terms that are 0 whatever the data").
+Tighter than the plan's 10⁻⁶ on purpose: where Φ U_J is constant it varies by rounding only,
+about 10⁻¹⁴, so the oracle leaves out exact constants alone, and a pair the plan leaves out and the
+oracle keeps is a disagreement to report."""
+
+ZERO_TERMS_DRAWS = 64
+"""The number of random fields of ``spec_zero_lowpass_pairs_healpix``: Φ U_J = Φ|X - ⟨X⟩| could be
+constant over a window for a share of the inputs only."""
+
+
+def spec_zero_lowpass_pairs_healpix(
+    nside: int,
+    cell_ids: Any,
+    J: int,  # noqa: N803
+    L: int = N_GAUGES,  # noqa: N803
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE,  # noqa: N803
+) -> set[tuple[Any, ...]]:
+    """The pairs that hold the arm Φ U_J, ``("S3", J, J)`` and ``("S4", j1, J, J)`` for j₁ = 0 …
+    J, whose covariance is 0 whatever the data, on HEALPix data with the mask ``invalid``.
+    Implements M-LOWPASS ("Terms that are 0 whatever the data", "HEALPix").
+
+    :data:`ZERO_TERMS_DRAWS` random fields, from :data:`ZERO_TERMS_SEED`, give X, centred over
+    the window of S1[J], and Φ U_J = Φ|X - ⟨X⟩|, as ``spec_statistics_lowpass_healpix`` builds
+    them (``spec_maps_lowpass_healpix``), and the windows of the pairs
+    (``spec_windows_lowpass_healpix``). A pair is 0 whatever the data where Φ U_J is constant over
+    its window on every field: it varies there by less than :data:`ZERO_TERMS_THRESHOLD` of its
+    largest absolute value there, or is 0 there. Not from the covariances: on HEALPix data a
+    covariance can also be 0 whatever the data through its other arm, Φ D U_{j₁}, which the rule
+    leaves in (the maintainer's decision of 18 December 2026; LF86). The first field is tried
+    alone, then the others on the pairs it leaves: the same fields as drawn together. A window of
+    fewer than two pixels is left to M-COV ("The window").
+    """
+    rng = np.random.default_rng(ZERO_TERMS_SEED)
+    npix = _as_cell_ids(nside, cell_ids).size
+    left: set[tuple[Any, ...]] | None = None
+    for n_fields in (1, ZERO_TERMS_DRAWS - 1):
+        x = rng.standard_normal((n_fields, 1, npix))
+        field, _ = common.spec_centre_data(x, 1, invalid, False)
+        maps = spec_maps_lowpass_healpix(field, nside, cell_ids, J, L, invalid, K)
+        windows = spec_windows_lowpass_healpix(J, maps)
+        centre = common.spec_window_mean(maps["X"], windows["S1"])
+        lowpass = maps["X"] - centre[..., None]
+        arm = spec_downsample_healpix(np.abs(lowpass), maps["smoothing"], maps["mask_X"])[0][:, 0]
+        pairs: dict[tuple[Any, ...], NDArray[np.bool_]] = {
+            ("S3", J, J): windows["S3"][J],
+            **{("S4", j1, J, J): windows["S4"][j1, J] for j1 in range(J + 1)},
+        }
+        found: set[tuple[Any, ...]] = set()
+        for key, window in pairs.items():
+            if (left is not None and key not in left) or window.sum() < 2:
+                continue
+            inside = arm[:, window]
+            spread = inside.max(axis=1) - inside.min(axis=1)
+            largest = np.abs(inside).max(axis=1)
+            if ((spread < ZERO_TERMS_THRESHOLD * largest) | (largest == 0)).all():
+                found.add(key)
+        left = found
+        if not left:
+            break
+    return set() if left is None else left
+
+
 def spec_statistics_lowpass_healpix(
     x: Array,
     nside: int,
@@ -1099,7 +1167,9 @@ def spec_statistics_lowpass_healpix(
     terms those of ``spec_statistics_centred_healpix`` (LF33); X always centred over its valid
     pixels, since the plan proves no mean zero on HEALPix data, and every S2, S3 and S4 at J
     corrected. There is no border. An empty window gives NaN (OP-3); a window of one pixel gives
-    NaN too, for S1 as for S2, S3 and S4 (M-COV, "The window").
+    NaN too, for S1 as for S2, S3 and S4 (M-COV, "The window"); so do the pairs whose covariance
+    is 0 whatever the data (``spec_zero_lowpass_pairs_healpix``; M-LOWPASS, "Terms that are 0
+    whatever the data").
     """
     nb, nc = x.shape[:2]
     pairs = common._channel_pairs(cross_matrix, nc)
@@ -1153,6 +1223,12 @@ def spec_statistics_lowpass_healpix(
                                     windows["S4"][j1, j2],
                                     True,
                                 )
+    # The pairs 0 whatever the data are left out, NaN (M-LOWPASS).
+    for key in spec_zero_lowpass_pairs_healpix(nside, cell_ids, J, L, invalid, K):
+        if key[0] == "S3":
+            s3[:, :, :, J, J] = np.nan
+        else:
+            s4[:, :, :, key[1], J, J] = np.nan
     return {**wavelet, "S1": s1, "S2": s2, "S3": s3, "S4": s4}
 
 
