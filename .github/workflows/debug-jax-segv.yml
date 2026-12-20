@@ -2,14 +2,12 @@
 # full-tier jobs of PR #408 (decided by the maintainer on 19 December 2026). It runs only on a push
 # to the throwaway branch debug-jax-segv, and is deleted with it.
 #
-# The four float32 parts of #408 (the commit pushed), four copies each, and the four float32 parts
-# of main as a control, as the job full-jax of full-tier.yml runs them, with:
-# - --max-worker-restart=0, so that a crashed worker ends the run instead of hanging xdist;
-# - core dumps switched on, and gdb's stacks of every thread of each core in the log and as an
-#   artifact of the job (the stacks only, not the cores);
-# - the CPU of the runner and the versions of jax and jaxlib in the log.
-# Round 2 (approved by the maintainer on 19 December 2026): the same, with YNNPACK fusion switched
-# off (XLA_FLAGS=--xla_cpu_experimental_ynn_fusion_type=), and evidence that the flag takes effect.
+# Rounds 1 and 2 (runs 50545894180 and 50548121181) found the crash in jaxlib 0.10.2's YNNPACK
+# fusion, on AMD EPYC 7763 runners only, and that --xla_cpu_experimental_ynn_fusion_type= removes
+# it. This round (20 December 2026, approved by the maintainer) looks for a minimal reproducer for
+# the upstream report, and checks jaxlib 0.12.0.1: each job reads its CPU first and stops at once
+# unless it is an AMD EPYC 7763; on one, it runs every attempt through debug/try.sh, which records
+# whether it crashed and the stack of the crashing thread, and reports all results in one notice.
 name: debug-jax-segv
 
 on:
@@ -20,123 +18,118 @@ permissions:
   contents: read
 
 jobs:
-  segv:
-    name: debug segv (${{ matrix.run }}, float32 part ${{ matrix.part }} of 4)
+  repro:
+    name: debug segv (repro, copy ${{ matrix.copy }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
-        run: [pr408-a, pr408-b, pr408-c, pr408-d, main]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      # ESTEL's tests run XLA on one thread per worker (tests/conftest.py); the crashes of round 1
+      # happened with these flags.
+      ESTEL_XLA_FLAGS: --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1
+      TEST_ID: tests/parity/test_statistics_default_2d.py::test_default_reductions_equal_stl[seeded-float32]
     steps:
+      - name: The CPU (only an AMD EPYC 7763 goes on)
+        id: cpu
+        run: |
+          model="$(lscpu | sed -n 's/^Model name: *//p')"
+          echo "CPU: $model, $(nproc) CPUs"
+          if [ "$model" = "AMD EPYC 7763 64-Core Processor" ]; then
+            echo "target=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=skipped::Not an AMD EPYC 7763: $model"
+            echo "target=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.cpu.outputs.target == 'true'
         with:
-          # The control jobs check out main; the others the commit pushed (#408 plus this file).
-          ref: ${{ matrix.run == 'main' && 'main' || '' }}
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.cpu.outputs.target == 'true'
         with:
           version: "0.13.8"
           enable-cache: false  # the environment itself is cached below
 
       - name: Restore the environment
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cpu.outputs.target == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .venv
             ${{ runner.temp }}/uv-python-dir
           key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
 
-      - name: Install the locked environment
-        run: uv sync --locked
-
-      - name: The runner, jax and jaxlib
+      - name: Install the locked environment, gdb, core dumps
+        if: steps.cpu.outputs.target == 'true'
         run: |
-          git log --oneline -1
-          lscpu
-          nproc
-          free -h
-          .venv/bin/python -c "import jax, jaxlib; print('jax', jax.__version__, 'jaxlib', jaxlib.__version__); jax.print_environment_info()"
-
-      # Round 2: the evidence that the flag switches YNNPACK fusion off on this runner. The test
-      # that crashed in round 1 runs once with XLA's default flags and once with the flag, without
-      # workers and without JAX's compilation cache (so that XLA compiles), each dumping its
-      # optimised HLO; the YNN fusions of each dump are counted. Before core dumps are switched
-      # on: a crash of the default run here is reported and does not stop the job.
-      - name: Evidence that the flag switches YNN fusion off
-        env:
-          TEST_ID: tests/parity/test_statistics_default_2d.py::test_default_reductions_equal_stl[seeded-float32]
-        run: |
-          for mode in default no-ynn; do
-            dump="$RUNNER_TEMP/hlo-$mode"
-            flags="--xla_dump_to=$dump --xla_dump_hlo_as_text"
-            if [ "$mode" = no-ynn ]; then flags="$flags --xla_cpu_experimental_ynn_fusion_type="; fi
-            echo "=== $mode: XLA_FLAGS=$flags"
-            ESTEL_TEST_BACKEND=jax ESTEL_TEST_DTYPE=float32 XLA_FLAGS="$flags" \
-              uv run --locked pytest -p no:xdist -p no:cacheprovider --tier full -q "$TEST_ID" \
-              || echo "=== $mode: pytest exited with status $?"
-            files=("$dump"/*after_optimizations.txt)
-            echo "=== $mode: ${#files[@]} optimised HLO modules; modules that mention ynn:"
-            grep -l -i ynn "${files[@]}" | wc -l
-            echo "=== $mode: words with ynn in the optimised HLO, counted:"
-            grep -o -h -i -E "[A-Za-z_]*ynn[A-Za-z_]*" "${files[@]}" | sort | uniq -c || echo "none"
-          done
-
-      - name: Install gdb, switch core dumps on
-        run: |
+          uv sync --locked
+          .venv/bin/python -c "import jax, jaxlib; print('jax', jax.__version__, 'jaxlib', jaxlib.__version__)"
           sudo apt-get update -q
           sudo apt-get install -y -q gdb
-          mkdir -p "$RUNNER_TEMP/cores"
+          mkdir -p "$RUNNER_TEMP/cores" "$RUNNER_TEMP/stacks" "$RUNNER_TEMP/hlo"
           chmod 1777 "$RUNNER_TEMP/cores"
           sudo sysctl -w "kernel.core_pattern=$RUNNER_TEMP/cores/core.%e.%p"
-          cat /proc/sys/kernel/core_pattern
 
-      - name: Tests on JAX, full tier, float32, one part
-        env:
-          SHARD: ${{ matrix.part }}/4
-          # Round 2: YNNPACK fusion switched off (an empty list overwrites XLA's default).
-          XLA_FLAGS: --xla_cpu_experimental_ynn_fusion_type=
+      - name: jaxlib 0.10.2, ESTEL's test (does this runner crash at all)
+        if: steps.cpu.outputs.target == 'true'
         run: |
-          echo "XLA_FLAGS=$XLA_FLAGS"
-          ulimit -c unlimited
-          ulimit -c
-          make test TEST_BACKENDS=jax TEST_DTYPE=float32 TEST_SHARD="$SHARD" PYTEST_WORKERS="auto --max-worker-restart=0"
+          ESTEL_TEST_BACKEND=jax ESTEL_TEST_DTYPE=float32 \
+            debug/try.sh test-0.10.2 uv run --locked pytest -p no:xdist -p no:cacheprovider --tier full -q "$TEST_ID"
 
-      - name: Stacks of the crashed processes
-        if: always()
+      - name: jaxlib 0.10.2, ESTEL's programs replayed with jax and NumPy only
+        if: steps.cpu.outputs.target == 'true'
         run: |
-          sudo dmesg | grep -i -E "segfault|general protection|trap" || echo "dmesg: no segfault line."
-          mkdir -p "$RUNNER_TEMP/stacks"
-          shopt -s nullglob
-          cores=("$RUNNER_TEMP"/cores/core.*)
-          if [ "${#cores[@]}" -eq 0 ]; then
-            echo "No core file: no process crashed in this job."
-            exit 0
-          fi
-          ls -l "${cores[@]}"
-          for core in "${cores[@]}"; do
-            out="$RUNNER_TEMP/stacks/$(basename "$core").txt"
-            echo "::group::stacks of $core"
-            gdb -batch -nx \
-              -ex "echo === the thread that received the signal ===\n" \
-              -ex "bt" \
-              -ex "echo === registers and instruction ===\n" \
-              -ex "info registers rip" \
-              -ex "echo === threads ===\n" \
-              -ex "info threads" \
-              -ex "echo === all threads ===\n" \
-              -ex "thread apply all bt" \
-              "$(readlink -f .venv/bin/python)" "$core" 2>&1 | tee "$out"
-            echo "::endgroup::"
+          for path in debug/exports/map_*.mlir; do
+            map="$(basename "$path" .mlir)"
+            XLA_FLAGS="$ESTEL_XLA_FLAGS --xla_dump_to=$RUNNER_TEMP/hlo/$map --xla_dump_hlo_as_text" \
+              debug/try.sh "replay-$map" .venv/bin/python -I debug/replay_mlir.py debug/exports "$map" --repeat 5
           done
 
-      - name: Upload the stacks
-        if: always()
+      - name: jaxlib 0.10.2, standalone candidates
+        if: steps.cpu.outputs.target == 'true'
+        run: |
+          for name in $(.venv/bin/python -I debug/repro_candidates.py --list); do
+            XLA_FLAGS="$ESTEL_XLA_FLAGS" debug/try.sh "cand-$name" .venv/bin/python -I debug/repro_candidates.py "$name" 50
+            debug/try.sh "cand-$name-threads" .venv/bin/python -I debug/repro_candidates.py "$name" 50
+          done
+
+      - name: jaxlib 0.12.0.1 (Python 3.12), ESTEL's test, the replays and the candidates
+        if: steps.cpu.outputs.target == 'true'
+        run: |
+          uv sync --locked --python 3.12
+          .venv/bin/python -c "import sys, jax, jaxlib; print(sys.version); print('jax', jax.__version__, 'jaxlib', jaxlib.__version__)"
+          echo "versions on Python 3.12: $(.venv/bin/python -c "import jax, jaxlib; print('jax', jax.__version__, 'jaxlib', jaxlib.__version__)")" >> "$RUNNER_TEMP/results.txt"
+          ESTEL_TEST_BACKEND=jax ESTEL_TEST_DTYPE=float32 \
+            debug/try.sh test-0.12 uv run --locked --python 3.12 pytest -p no:xdist -p no:cacheprovider --tier full -q "$TEST_ID"
+          for path in debug/exports/map_*.mlir; do
+            map="$(basename "$path" .mlir)"
+            XLA_FLAGS="$ESTEL_XLA_FLAGS" \
+              debug/try.sh "0.12-replay-$map" .venv/bin/python -I debug/replay_mlir.py debug/exports "$map" --repeat 5
+          done
+          for name in $(.venv/bin/python -I debug/repro_candidates.py --list); do
+            XLA_FLAGS="$ESTEL_XLA_FLAGS" debug/try.sh "0.12-cand-$name" .venv/bin/python -I debug/repro_candidates.py "$name" 50
+          done
+
+      - name: Results
+        if: always() && steps.cpu.outputs.target == 'true'
+        run: |
+          cat "$RUNNER_TEMP/results.txt"
+          message="$(sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' "$RUNNER_TEMP/results.txt")"
+          echo "::notice title=results::$message"
+
+      - name: Upload the stacks and the optimised HLO
+        if: always() && steps.cpu.outputs.target == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: stacks-${{ matrix.run }}-part-${{ matrix.part }}
-          path: ${{ runner.temp }}/stacks/
+          name: repro-copy-${{ matrix.copy }}
+          path: |
+            ${{ runner.temp }}/stacks/
+            ${{ runner.temp }}/hlo/**/*after_optimizations.txt
+            ${{ runner.temp }}/results.txt
           if-no-files-found: ignore
           retention-days: 14
