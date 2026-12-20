@@ -2,7 +2,7 @@
 the data"; decided 17 December 2026).
 
 - **Each pattern, with its values**: X - ⟨X⟩ spanning one direction (open 1D data whose level
-  J-1 keeps two valid samples), a periodic 1D axis of 4 samples at level J-1, with and without a
+  J-1 keeps two valid pixels), a periodic 1D axis of 4 pixels at level J-1, with and without a
   mask at full resolution, and 2D data that keep every term. The plan leaves out the pairs, NaN
   in the full grid, the other coefficients equal the oracle's, raw and normalised.
 - **Three independent decisions agree**: the plan's check by random maps, which decides, its
@@ -48,14 +48,14 @@ def _numpy(x: Any) -> NDArray[Any]:
 
 
 def _open_two() -> NDArray[np.bool_]:
-    """20 samples, 8 to 14 valid: at J = 3, level 2 keeps two valid samples."""
+    """20 pixels, 8 to 14 valid: at J = 3, level 2 keeps two valid pixels."""
     mask = np.ones(20, dtype=bool)
     mask[8:15] = False
     return mask
 
 
 def _first_missing() -> NDArray[np.bool_]:
-    """8 samples, the first missing: level 1 keeps its 4 samples, all valid."""
+    """8 pixels, the first missing: level 1 keeps its 4 pixels, all valid."""
     mask = np.zeros(8, dtype=bool)
     mask[0] = True
     return mask
@@ -70,7 +70,7 @@ CASES = [
         3,
         1,
         (("S3", 3, 3), ("S4", 0, 3, 3)),
-        id="1d-open-two-samples",
+        id="1d-open-two-pixels",
     ),
     pytest.param(
         Data1D,
@@ -80,7 +80,7 @@ CASES = [
         2,
         1,
         (("S3", 2, 2), ("S4", 0, 2, 2), ("S4", 1, 2, 2), ("S4", 2, 2, 2)),
-        id="1d-periodic-four-samples",
+        id="1d-periodic-four-pixels",
     ),
     pytest.param(
         Data1D,
@@ -90,7 +90,7 @@ CASES = [
         2,
         1,
         (("S3", 2, 2), ("S4", 0, 2, 2), ("S4", 1, 2, 2), ("S4", 2, 2, 2)),
-        id="1d-periodic-four-samples-mask",
+        id="1d-periodic-four-pixels-mask",
     ),
     pytest.param(Data2D, (1, 1, 8, 8), True, None, 2, 2, (), id="2d-every-term"),
 ]

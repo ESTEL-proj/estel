@@ -223,7 +223,7 @@ def test_a_crop_too_large_leaves_the_mean_empty_with_one_warning(ndim: int) -> N
         warnings.simplefilter("always")
         warnings.simplefilter("error", InternalInconsistencyWarning)  # still an error here
         build_plan_single_domain(_data(ndim, 32, pbc=True), 4, 1)  # periodic: no crop
-    # No crop, so no mean is empty; in 1D, level 3 is a periodic axis of 4 samples, where the
+    # No crop, so no mean is empty; in 1D, level 3 is a periodic axis of 4 pixels, where the
     # terms of Φ U_J are 0 whatever the data (M-LOWPASS), with their own warning.
     zero = ["6 covariance(s) at the low-pass scale are 0 whatever the data"]
     assert [str(w.message).split(":")[0] for w in caught] == ([] if ndim == 2 else zero)
@@ -362,7 +362,7 @@ def test_windows_have_a_kind(ndim: int) -> None:
 def test_s3_uses_the_union_where_the_layer_2_mask_misses_layer_1() -> None:
     """maths.md M-MASK: a covariance uses the union of its operands' masks. STL takes the
     layer-2 mask alone, assuming that it contains the layer-1 mask; on this 1D signal it does
-    not, at (j2, j3) = (0, 2), and the union removes more samples (reported on issue #15)."""
+    not, at (j2, j3) = (0, 2), and the union removes more pixels (reported on issue #15)."""
     rng = np.random.default_rng(112)
     mask = rng.random(64) < rng.uniform(0.01, 0.15)
     plan = _plan(_data(1, 64, pbc=True, mask=mask), 3, L=1)
@@ -376,7 +376,7 @@ def test_s3_uses_the_union_where_the_layer_2_mask_misses_layer_1() -> None:
 def _deep_mask(ndim: int) -> tuple[int, NDArray[np.bool_]]:
     """A mask for which some, not all, S3 and S4 means of an open plan with J = 4 have no valid
     pixel, and none of a periodic one: in 2D the mask of the parity case ``plan_2d``; in 1D a
-    gap of 48 samples in the middle (that of ``plan_1d`` leaves every S3 a valid sample with the
+    gap of 48 pixels in the middle (that of ``plan_1d`` leaves every S3 a valid pixel with the
     crop of M-CROP): at j3 = 3 the crop and the grown mask leave some windows nothing."""
     if ndim == 2:
         mask = np.zeros((64, 64), dtype=bool)

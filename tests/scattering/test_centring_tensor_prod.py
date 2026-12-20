@@ -52,7 +52,7 @@ def _data(
     mask: Any = None,
     shift: float = 0.7,
 ) -> DataTensorProd:
-    """A seeded field of nonzero mean, ``(Nb, Nc, *spatial)``, NaN at the missing samples."""
+    """A seeded field of nonzero mean, ``(Nb, Nc, *spatial)``, NaN at the missing pixels."""
     field = np.random.default_rng(4).standard_normal(shape) + shift
     if mask is not None:
         field = np.where(mask, np.nan, field)
@@ -76,9 +76,9 @@ def _plan(operator: STOperatorTensorProd) -> STPlanTensorProd:
     return plan
 
 
-def _missing(shape: tuple[int, ...], *samples: tuple[int, ...]) -> NDArray[np.bool_]:
+def _missing(shape: tuple[int, ...], *pixels: tuple[int, ...]) -> NDArray[np.bool_]:
     mask = np.zeros(shape, dtype=bool)
-    mask[tuple(np.array(samples).T)] = True
+    mask[tuple(np.array(pixels).T)] = True
     return mask
 
 
@@ -234,8 +234,8 @@ def test_the_statistics_equal_the_oracle(
 
 
 def test_the_mean_of_an_arm_in_s3_runs_over_the_window_of_the_pair() -> None:
-    """One periodic 1D block of 32 samples, J = 3, the samples 7, 8 and 10 missing: at j3 = 2 the
-    map of the arm j2 = 0 keeps 3 samples, 2 of them in the window of W_2 x, so that its mean
+    """One periodic 1D block of 32 pixels, J = 3, the pixels 7, 8 and 10 missing: at j3 = 2 the
+    map of the arm j2 = 0 keeps 3 pixels, 2 of them in the window of W_2 x, so that its mean
     over its own window, in place of that of the pair (M-WIN), would change S3 by a large part."""
     mask = _missing((32,), (7,), (8,), (10,))
     data = _data((1, 1, 32), (1,), (True,), mask)
@@ -243,7 +243,7 @@ def test_the_mean_of_an_arm_in_s3_runs_over_the_window_of_the_pair() -> None:
     means = _plan(operator).loop.second((2,)).means
     assert means is not None
     assert means.band_window is not None
-    own = means.counts[means.arm_windows[0]]  # the samples of that map in each window
+    own = means.counts[means.arm_windows[0]]  # the pixels of that map in each window
     kept = [own[means.arm_windows[0]], own[means.band_window]]
     assert kept == [3, 2], "precondition of the case"
     expected = spec.spec_apply_tensor_prod(
@@ -255,7 +255,7 @@ def test_the_mean_of_an_arm_in_s3_runs_over_the_window_of_the_pair() -> None:
 # ---------------------------------------------------------------------- windows of one pixel
 
 ONE_PIXEL = [
-    # The window of W_(0,0) x keeps one sample; 24 means keep none (5 before LF6 for tensor
+    # The window of W_(0,0) x keeps one pixel; 24 means keep none (5 before LF6 for tensor
     # products, whose S3 and S4 hold the low-pass filter of each block).
     pytest.param(
         (1, 2, 8, 8),
@@ -302,7 +302,7 @@ ONE_PIXEL = [
         0,
         id="pair",
     ),
-    # No mask: X keeps one sample of its level, 8 / 2², its window (0, 1) along each open block
+    # No mask: X keeps one pixel of its level, 8 / 2², its window (0, 1) along each open block
     # (M-LOWPASS, "Windows"); 510 means keep none (146 before LF6 for tensor products).
     pytest.param(
         (1, 2, 8, 8),

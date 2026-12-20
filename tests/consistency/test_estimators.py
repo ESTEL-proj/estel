@@ -46,7 +46,7 @@ draws each. The test compares 16 358 real numbers: 2 826 at N = 64, 5 538 at N =
 7 994 at N = 256, the last two with those of the low-pass scale (408 and 480).
 
 **The low-pass scale** (LF6; LF60, "Done when") is compared where J is at most the default J of
-the size, so where the level J - 1 has at least 8 samples per axis (the maintainer's decision of 17
+the size, so where the level J - 1 has at least 8 pixels per axis (the maintainer's decision of 17
 December 2026): at N = 128 and N = 256, not at N = 64, where J = 5 is one more than the default.
 The rule of the quarter and the threshold are those of the wavelet terms. At the two sizes every
 term is within it: largest |z| 5.00 non-periodic and 5.12 masked.
@@ -191,7 +191,7 @@ rule of the compared coefficients*): a mean must keep more than none of its pixe
 this fraction of them. The non-periodic covariances S2, S3 and S4 take the quarter since LF33,
 for their small-sample bias (maths.md M-COV, "Bias"); S1, never corrected, a pixel."""
 MIN_LOWPASS_SIDE = 8
-"""The low-pass terms are compared where the level J - 1 has at least this many samples per axis,
+"""The low-pass terms are compared where the level J - 1 has at least this many pixels per axis,
 that is where J is at most the default, ⌊log₂ N⌋ - 2 (M-DEF)."""
 Z_MAX = 6.1
 """The largest |z| allowed, from Student's law (module docstring, *The threshold*): never raise

@@ -162,7 +162,7 @@ S4 of the configurations of ``scattering_tensor_prod`` with an open block, and t
 means of G that the crop leaves empty, the multi-indices of their scales (decision of the
 maintainer on PR #384); the other S1 and S2 coefficients of G, mean and var stay compared, and
 every configuration whose blocks are all periodic (A, F, single_2d and the variants of A) or whose
-crop is unchanged (C: one open 1D block of 8 samples, J = 1) keeps every family.
+crop is unchanged (C: one open 1D block of 8 pixels, J = 1) keeps every family.
 
 LF33, the centred covariances of 1D and 2D data (maths.md M-COV): the data mean is removed first,
 so ``var`` is the variance, STL's minus the squared mean, in every configuration whose data have

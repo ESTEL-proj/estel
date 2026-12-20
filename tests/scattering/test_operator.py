@@ -386,7 +386,7 @@ def test_what_is_not_data_plan_or_statistics_is_refused(
         call()
 
 
-_SHORT = r"with pbc(\[\d\])?=True needs every axis of .* to hold at least {} samples"
+_SHORT = r"with pbc(\[\d\])?=True needs every axis of .* to hold at least {} pixels"
 
 
 @pytest.mark.maths("M-DATA-2D", "M-DOWN", "M-LP")
@@ -419,11 +419,11 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
     refused: str | None,
 ) -> None:
     """A periodic axis of 1D and 2D data, and of every block of a tensor product, needs more
-    than 2^J samples, so 3 · 2^(J-1), for the low-pass filter (LF6; maths.md M-DATA-2D, "Size";
+    than 2^J pixels, so 3 · 2^(J-1), for the low-pass filter (LF6; maths.md M-DATA-2D, "Size";
     M-LP; issue #373): a shorter one is refused when the operator is built, with the largest J
-    that fits; the configurations that fit, and an open axis shorter than 2^J (8 samples
-    at J = 4, its coarsest means empty, OP-3), are built and applied. An open axis of 4 samples
-    at J = 3 is refused for another reason: the crop of M-CROP, 2 samples at each end for S1 and
+    that fits; the configurations that fit, and an open axis shorter than 2^J (8 pixels
+    at J = 4, its coarsest means empty, OP-3), are built and applied. An open axis of 4 pixels
+    at J = 3 is refused for another reason: the crop of M-CROP, 2 pixels at each end for S1 and
     S2, is never reduced, so that no S1 is left (M-MEAN, OP-3)."""
     field = _field((1, 1, *sizes))
 

@@ -89,8 +89,8 @@ def spec_window_mean(a: Array, window: NDArray[np.bool_]) -> Array:
     """The mean of ``a`` over a window, over the last ``window.ndim`` axes: ``⟨a⟩_w = Σ_{n ∈ w}
     a[n] / |w|``. Implements M-CROP of ``docs/maths.md`` §1.12 ("A mean"), with M-MEAN.
 
-    ``window`` is True on the samples the mean reads: the rectangle of the crop, without the
-    invalid samples. A window with no sample leaves the mean empty: the result is NaN (OP-3).
+    ``window`` is True on the pixels the mean reads: the rectangle of the crop, without the
+    invalid pixels. A window with no pixel leaves the mean empty: the result is NaN (OP-3).
     """
     ndim = window.ndim
     lead = a.shape[: a.ndim - ndim]
@@ -113,7 +113,7 @@ def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correc
     gives NaN (OP-3), and so does a window of one pixel, whatever ``correct`` says: each mean is
     the pixel itself, so the covariance would be 0 whatever the data. Where the plan proves a zero
     mean, ``G`` alone would be 0 too, so there is no exception: one pixel is then the whole level,
-    or, on a tensor product, its periodic block has one sample while the level is larger, and the
+    or, on a tensor product, its periodic block has one pixel while the level is larger, and the
     map holds 0 there, the sum of its wavelet along that block.
     """
     second = spec_window_mean(a * np.conj(b), window)

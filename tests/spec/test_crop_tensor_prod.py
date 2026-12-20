@@ -3,7 +3,7 @@ LF57, issue #158), for the blocks of tensor products: one width per block, from 
 that block alone; ``spec_crop_width_tensor_prod`` gives a block at its low-pass scale the border
 of M-BORDER-TENSORPROD, 0 (OP-81), where the statistics take, since LF60, the widths of
 M-LOWPASS, "Windows" (``spec_windows_lowpass_tensor_prod``, ``tests/spec/test_lowpass.py``); the
-window of a mean, the larger width in each block, without the invalid samples.
+window of a mean, the larger width in each block, without the invalid pixels.
 
 The widths of the blocks are those of the Cartesian oracle (``test_crop_cartesian.py``, which holds
 the independent check): 2 px for a first-layer map; 3 px for a second-layer map with j3 = j2 in a
@@ -48,7 +48,7 @@ class TestWidths:
     def test_each_block_takes_the_width_of_its_own_history(
         self, histories: Any, levels: tuple[int, int], expected: list[int]
     ) -> None:
-        """Block 0 is a 2D block of 16 x 16, block 1 a 1D block of 16 samples; the width of
+        """Block 0 is a 2D block of 16 x 16, block 1 a 1D block of 16 pixels; the width of
         each depends on its own history and level only, and is that of the Cartesian oracle on
         the block alone."""
         actual = spec.spec_crop_width_tensor_prod(
@@ -115,7 +115,7 @@ class TestWindow:
         actual = spec.spec_crop_window_tensor_prod((8, 8, 4), BLOCKS, [[2, 0], [1, 1]])
         np.testing.assert_array_equal(actual, expected)
 
-    def test_the_invalid_samples_leave_the_window(self) -> None:
+    def test_the_invalid_pixels_leave_the_window(self) -> None:
         invalid = np.zeros((8, 8, 4), dtype=bool)
         invalid[3, 3, 1] = invalid[0, 0, 0] = True
         expected = np.zeros((8, 8, 4), dtype=bool)
@@ -132,7 +132,7 @@ class TestWindow:
             spec.spec_crop_window_tensor_prod((8, 8, 4), BLOCKS, widths)
 
     def test_an_empty_window_gives_nan(self) -> None:
-        """A width of 2 on a block of 4 samples is not reduced (OP-13 removed): the window is
+        """A width of 2 on a block of 4 pixels is not reduced (OP-13 removed): the window is
         empty, and the mean NaN."""
         window = spec.spec_crop_window_tensor_prod((8, 8, 4), BLOCKS, [[1, 2]])
         assert not window.any()

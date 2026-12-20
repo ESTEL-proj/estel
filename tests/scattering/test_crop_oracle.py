@@ -173,7 +173,7 @@ def test_the_window_of_every_mean_is_the_oracles(
     one_pixel = {key for key, (window, _) in expected.items() if window.sum() == 1}
     assert set(plan.one_pixel) == one_pixel
     # The low-pass pairs 0 whatever the data are left out too (M-LOWPASS): here, in 1D, the
-    # periodic axis of 4 samples at level J-1.
+    # periodic axis of 4 pixels at level J-1.
     zero = cartesian.spec_zero_lowpass_pairs_cartesian(shape, ndim, J, L, pbc, mask) - one_pixel
     assert set(plan.zero_terms) == zero
     assert set(found) == set(expected) - empty - one_pixel - zero
@@ -232,7 +232,7 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
     assert isinstance(plan, STPlanTensorProd)
     loop = plan.loop
     # The oracle's windows with the low-pass filter of each block (M-LOWPASS, "Windows"), here
-    # without a mask: no map has an invalid sample.
+    # without a mask: no map has an invalid pixel.
     no_mask: Any = collections.defaultdict(lambda: None)
     windows = tensor_prod.spec_windows_lowpass_tensor_prod(
         shape,

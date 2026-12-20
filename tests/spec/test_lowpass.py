@@ -79,9 +79,9 @@ XHP = RNG.standard_normal((1, 2, 12 * 16)) + 1.0
 XHP_LARGE = RNG.standard_normal((1, 2, 12 * 64)) + 1.0
 
 
-# Each mask holds a few scattered samples and a block of invalid samples large enough to survive the
+# Each mask holds a few scattered pixels and a block of invalid pixels large enough to survive the
 # thresholded downsamplings down to level J - 1, so that X, its centring and the mask of Φ U_J are
-# masked too: 4 x 4 in 2D, 8 samples in 1D, a 4 x 4 x 6 box on the tensor product of two scales,
+# masked too: 4 x 4 in 2D, 8 pixels in 1D, a 4 x 4 x 6 box on the tensor product of two scales,
 # and on HEALPix one base face, 64 NESTED pixels (an 8 x 8 patch: a 4 x 4 patch does not survive
 # the decimation and the Gaussian of level 1, whose radius is 3 of its pixels).
 def _with_block(mask: Bool, block: tuple[slice, ...]) -> Bool:
@@ -260,7 +260,7 @@ def _gaussian_apart(nside: int) -> Any:
 
 def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
     """⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩ over the window, each map centred first; NaN when it is empty or has
-    one sample (M-COV, "The window")."""
+    one pixel (M-COV, "The window")."""
     a, b = np.broadcast_arrays(a, b)
     inside_a, inside_b = a[..., window], b[..., window]
     if inside_a.shape[-1] < 2:
@@ -349,7 +349,7 @@ class TestComputedApart:
 
 class TestSmoothing:
     """Φ is M-DOWN without the stride, and with a mask one step of M-DOWN-MASK without the
-    stride: the invalid samples set to 0, divided by 1 - f, invalid where f > τ."""
+    stride: the invalid pixels set to 0, divided by 1 - f, invalid where f > τ."""
 
     @pytest.mark.parametrize("ndim", [1, 2])
     def test_phi_is_the_downsampling_without_its_stride(self, ndim: int) -> None:
@@ -384,7 +384,7 @@ class TestSmoothing:
 
     def test_along_a_block_with_a_mask_it_is_reweighted_and_thresholded(self) -> None:
         """Φ⁽¹⁾ along the 1D block of a 2D + 1D product, with a mask that varies along both
-        blocks: the invalid samples set to 0, divided by 1 - f, f = Φ_1 m, invalid where
+        blocks: the invalid pixels set to 0, divided by 1 - f, f = Φ_1 m, invalid where
         f > 0.5 and 0 there."""
         y = RNG.standard_normal((1, 1, 4, 4, 16))
         invalid = np.zeros((4, 4, 16), dtype=bool)
@@ -442,7 +442,7 @@ class TestMasks:
             for _ in range(j1, J - 1):
                 m = down(m)
             np.testing.assert_array_equal(maps["mask_arms"][j1], phi(m))
-        # The masks matter: the block of invalid samples reaches X, Φ U_J and an arm.
+        # The masks matter: the block of invalid pixels reaches X, Φ U_J and an arm.
         assert maps["mask_X"].any()
         assert maps["mask_lowpass_arm"].any()
         assert any(maps["mask_arms"][j1].any() for j1 in range(J))
@@ -504,7 +504,7 @@ def _windows_without_mask(shape: tuple[int, ...], J: int, L: int, pbc: bool) -> 
 class TestWindows:
     """The rule of M-LOWPASS, "Windows", against values written by hand: on a non-periodic axis, a
     map whose last filter is Φ loses β at the start and max(β, q) at the end, β its width of M-CROP
-    without its Φ and q the number of times Φ was applied. (first, last + 1) of the samples kept on
+    without its Φ and q the number of times Φ was applied. (first, last + 1) of the pixels kept on
     each axis of level J - 1."""
 
     @pytest.mark.parametrize(
@@ -521,7 +521,7 @@ class TestWindows:
         L: int,  # noqa: N803
         expected: dict[Any, tuple[int, int]],
     ) -> None:
-        """128 samples per axis, J = 5, level 4 of 8 samples: X loses 1 at the end and Φ U_J 2;
+        """128 pixels per axis, J = 5, level 4 of 8 pixels: X loses 1 at the end and Φ U_J 2;
         the arms, β = 1 or 2 by M-CROP, keep their width on both sides. In 2D they keep 49, 36,
         then 36 (j₁ = 0 to 2) and 16 pixels (3 and 4); in 1D 7, 6, then 6 (0 to 3) and 4 (4)."""
         maps = _windows_without_mask((128,) * ndim, 5, L, False)["maps"]
@@ -533,7 +533,7 @@ class TestWindows:
 
     def test_the_window_of_a_pair_is_the_intersection(self) -> None:
         """As above, in 1D: S1 and S2 read the window of X; S3[J; J] that of Φ U_J, inside it;
-        S4[0, J; J] the samples 1 to 5, the start of the arm and the end of Φ U_J."""
+        S4[0, J; J] the pixels 1 to 5, the start of the arm and the end of Φ U_J."""
         windows = _windows_without_mask((128,), 5, 2, False)
         kept = {
             "S1": windows["S1"],
@@ -568,7 +568,7 @@ class TestWindows:
     def test_each_block_has_its_own_widths_tensor_prod(
         self, pbc: tuple[bool, bool], j2: Any, j3: Any, expected: tuple[tuple[int, int], ...]
     ) -> None:
-        """Blocks 32 x 32 and 32, J = (2, 2): 16 samples per axis at a block's low-pass scale, 32
+        """Blocks 32 x 32 and 32, J = (2, 2): 16 pixels per axis at a block's low-pass scale, 32
         at its wavelet scale 0. Each block from its own history: Φ once, 1 at the end; Φ twice, 2;
         an arm's wavelet then Φ, β = 1 on both sides; a wavelet last, its width of M-CROP, 2 at
         scale 0; a periodic block, none."""
@@ -633,7 +633,7 @@ def _expected_single(name: str) -> dict[str, Any]:
                 r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
                 r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
             first = r1 * np.conj(r2)
-        # NaN over one sample or none, as S2 (M-COV, "The window").
+        # NaN over one pixel or none, as S2 (M-COV, "The window").
         out["S1"][:, c1, c2] = first[..., own].mean(axis=-1) if own.sum() > 1 else np.nan
         out["S2"][:, c1, c2] = _direct_covariance(z1, z2, own)
         for a, b in {(c1, c2), (c2, c1)}:
@@ -717,7 +717,7 @@ def _expected_tensor_prod(name: str) -> dict[str, Any]:
                 r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
                 r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
                 first = r1 * np.conj(r2)
-            if own[j].sum() > 1:  # S1 is left out over one sample, as S2
+            if own[j].sum() > 1:  # S1 is left out over one pixel, as S2
                 expected = first[..., own[j]].mean(axis=-1)  # never corrected
             else:
                 expected = np.full(first.shape[: first.ndim - 3], np.nan)
@@ -765,7 +765,7 @@ class TestOnePixel:
     window")."""
 
     def test_s1_at_j_on_cartesian_data(self) -> None:
-        """1D, open, 8 samples, J = 3: X has 2 samples at level 2 and loses the last; W_0 x keeps
+        """1D, open, 8 pixels, J = 3: X has 2 pixels at level 2 and loses the last; W_0 x keeps
         4 of its 8."""
         x = RNG.standard_normal((1, 2, 8))
         window = _windows_without_mask((8,), 3, 2, False)["S1"]
@@ -785,7 +785,7 @@ class TestOnePixel:
             assert np.isfinite(stats[family][:, 0, :, 0]).all()
 
     def test_s1_with_the_low_pass_filter_in_every_block(self) -> None:
-        """Blocks 1 x 1, periodic, and 8, open, J = (1, 3): X has 2 samples at level 2 of block 1
+        """Blocks 1 x 1, periodic, and 8, open, J = (1, 3): X has 2 pixels at level 2 of block 1
         and loses the last. The scale (1, 0), Φ then a wavelet, keeps 4 of its 8."""
         x = RNG.standard_normal((1, 2, 1, 1, 8))
         J, L, pbc = (1, 3), (4, 2), (True, False)  # noqa: N806
@@ -798,11 +798,11 @@ class TestOnePixel:
         assert np.isnan(stats["S2"][:, :, :, 1, 3]).all()
         assert np.isfinite(stats["S1"][:, 0, :, 1, 0, 0]).all()
 
-    def test_a_mixed_scale_over_one_sample_is_left_out(self) -> None:
+    def test_a_mixed_scale_over_one_pixel_is_left_out(self) -> None:
         """Blocks 2 x 2 and 5, open, J = (1, 1): at the scale (1, 0), the low-pass filter then a
-        wavelet, the map has one sample in its window. It is a wavelet map, not centred, whose
+        wavelet, the map has one pixel in its window. It is a wavelet map, not centred, whose
         modulus is not 0: its S1 is left out all the same, with its S2, raw and normalised. At the
-        scale (1, 1) the window has four samples, and both are finite."""
+        scale (1, 1) the window has four pixels, and both are finite."""
         x = RNG.standard_normal((1, 2, 2, 2, 5))
         J, L, pbc = (1, 1), (4, 2), (False, False)  # noqa: N806
         upper = np.triu(np.ones((2, 2), dtype=bool))  # S1 and S2 hold the pairs c1 ≤ c2
@@ -826,13 +826,13 @@ class TestOnePixel:
                 assert np.isfinite(values[family][:, upper, 1, 1, 0, 0]).all()
 
     @pytest.mark.parametrize(
-        ("size_1d", "periodic_1d"), [(5, False), (1, True)], ids=["open", "one-periodic-sample"]
+        ("size_1d", "periodic_1d"), [(5, False), (1, True)], ids=["open", "one-periodic-pixel"]
     )
-    def test_a_wavelet_scale_over_one_sample_is_left_out(
+    def test_a_wavelet_scale_over_one_pixel_is_left_out(
         self, size_1d: int, periodic_1d: bool
     ) -> None:
-        """Blocks 5 x 5, open, and 5, open, or one periodic sample, J = (1, 1): the scale with a
-        wavelet in every block has one sample in its window, and its S1 and S2 are left out."""
+        """Blocks 5 x 5, open, and 5, open, or one periodic pixel, J = (1, 1): the scale with a
+        wavelet in every block has one pixel in its window, and its S1 and S2 are left out."""
         x = RNG.standard_normal((1, 2, 5, 5, size_1d))
         J, L, pbc = (1, 1), (4, 2), (False, periodic_1d)  # noqa: N806
         window = tensor_prod.spec_map_window_lowpass_tensor_prod(
@@ -914,7 +914,7 @@ class TestCounts:
 
     def test_plain_2d_with_j_4_and_l_4(self) -> None:
         # 24 x 24, the smallest periodic size ESTEL accepts at J = 4: at 16 x 16 level 3 has 2
-        # samples per axis, where every covariance at J is 0 whatever the data (M-LOWPASS).
+        # pixels per axis, where every covariance at J is 0 whatever the data (M-LOWPASS).
         x = RNG.standard_normal((1, 1, 24, 24))
         stats = cartesian.spec_statistics_lowpass_cartesian(x, 2, 4, 4, True)
         assert _finite(stats) == {"S1": 17, "S2": 17, "S3": 177, "S4": 1457}
@@ -1033,7 +1033,7 @@ def _layers_apart(case: dict[str, Any]) -> tuple[dict[Any, Any], dict[Any, Any]]
 
 class TestMaskedTensorProd:
     """A masked tensor product whose low-pass maps go through masked downsamplings
-    (``tensor-prod-mask-two-scales``, J = (2, 2), a block of invalid samples): every map of the
+    (``tensor-prod-mask-two-scales``, J = (2, 2), a block of invalid pixels): every map of the
     oracle's layers, and its mask, against the same map built here in the order of
     M-MASK-TENSORPROD. Since the masked steps do not commute, a wrong order of the blocks or of
     the downsamplings and the filters changes these maps."""

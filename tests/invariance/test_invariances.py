@@ -13,7 +13,7 @@ off, through ``STOperator.apply`` and through ``estel.functional.scattering``:
   with a mask;
 - **time reversal** in 1D with L = 2: the statistics of the reversed field are those of the field
   with the two orientations swapped (ψ₁ = conj(ψ₀), M-WAV-1D), but for some terms of the low-pass
-  scale, whose smoothing kernel shifts a map by half a sample (M-LOWPASS);
+  scale, whose smoothing kernel shifts a map by half a pixel (M-LOWPASS);
 - **batch independence**: the statistics of a batch are those of each of its maps alone;
 - **channel permutation**: permuting the channels, with ``cross_matrix`` permuted consistently,
   permutes the statistics; a pair of S1 or S2 that moves below the diagonal is stored as its
@@ -257,14 +257,14 @@ def test_time_reversal_swaps_the_orientations(case: Case) -> None:
     along every orientation axis; the low-pass scale J has one orientation, that stays.
 
     At J it holds only in part. The downsampling and ψ commute with reversal, but Φ does not: Φ
-    of the reversed map is the reversed Φ shifted by one sample (M-LOWPASS, "The half-pixel
+    of the reversed map is the reversed Φ shifted by one pixel (M-LOWPASS, "The half-pixel
     shift"). X and the arms Φ D U_j are smoothed once, Φ U_J twice. The terms kept are exact:
     on periodic data, where the window is the whole axis, every pair whose two maps are smoothed
     as many times, so that the shift is common to both: S1, S2, S3[j; J], S4[j, j'; J] and
-    S4[J, J; J]; on open data only S1 and S2, whose crop (0, 1) takes in exactly the sample the
+    S4[J, J; J]; on open data only S1 and S2, whose crop (0, 1) takes in exactly the pixel the
     shift moves. The others are left out (``_symmetric``): S3[J; J] and S4[j, J; J] everywhere,
     whose two maps are smoothed a different number of times, and on open data every other pair,
-    whose window, or U_J inside Φ U_J, reads samples the shift moves across its edge."""
+    whose window, or U_J inside Φ U_J, reads pixels the shift moves across its edge."""
     fields, mask = _fields(case), _mask(case)
     base = _statistics(case, fields, mask)
     reversed_mask = None if mask is None else mask[::-1].copy()

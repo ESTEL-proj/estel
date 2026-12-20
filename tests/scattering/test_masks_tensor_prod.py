@@ -347,7 +347,7 @@ def _one_d_mask() -> NDArray[np.bool_]:
 _LIST_FORM = r"mask=\[<boolean array of shape \(32, 32\)>, None\]"
 
 
-def _one_sample(size: int, at: int) -> NDArray[np.bool_]:
+def _one_pixel_1d(size: int, at: int) -> NDArray[np.bool_]:
     found: NDArray[np.bool_] = np.arange(size) == at
     return found
 
@@ -377,10 +377,10 @@ def _one_pixel(size: int) -> NDArray[np.bool_]:
             lambda: DataTensorProd(
                 _field((16, 16, 16)),
                 [Data2D, Data1D],
-                [None, _one_sample(16, 8)],
+                [None, _one_pixel_1d(16, 8)],
                 pbc=[False, True],
             ),
-            lambda: np.broadcast_to(_one_sample(16, 8), (16, 16, 16)),
+            lambda: np.broadcast_to(_one_pixel_1d(16, 8), (16, 16, 16)),
             ([2, 1], [4, 2]),
             id="entry on the 1D block",
         ),
@@ -388,10 +388,10 @@ def _one_pixel(size: int) -> NDArray[np.bool_]:
             lambda: DataTensorProd(
                 _field((N, N, 16)),
                 [Data2D, Data1D],
-                [_hole(), _one_sample(16, 8)],
+                [_hole(), _one_pixel_1d(16, 8)],
                 pbc=[False, True],
             ),
-            lambda: _hole()[..., None] | _one_sample(16, 8),
+            lambda: _hole()[..., None] | _one_pixel_1d(16, 8),
             ([2, 1], [2, 2]),
             id="entries on both blocks",
         ),
@@ -405,9 +405,9 @@ def _one_pixel(size: int) -> NDArray[np.bool_]:
         ),
         pytest.param(
             lambda: DataTensorProd(
-                _field((N, 16)), [Data1D, Data1D], [_one_sample(N, 5), None], pbc=[True, True]
+                _field((N, 16)), [Data1D, Data1D], [_one_pixel_1d(N, 5), None], pbc=[True, True]
             ),
-            lambda: np.broadcast_to(_one_sample(N, 5)[:, None], (N, 16)),
+            lambda: np.broadcast_to(_one_pixel_1d(N, 5)[:, None], (N, 16)),
             ([2, 1], [2, 2]),
             id="no 2D block",
         ),
@@ -425,7 +425,7 @@ def test_every_mask_of_the_definition_is_computed(
     and the same whatever the form of the mask: an operator built from the same mask given as an
     array, on a field without NaN, gives the same vector, bit for bit, since the missing values
     are never read (OP-27). The sizes leave a valid pixel to every family: one missing time step,
-    dilated by two supports of 5 samples, covers a series of 8. With an entry on the 1D block,
+    dilated by two supports of 5 pixels, covers a series of 8. With an entry on the 1D block,
     the 2D block of 16 x 16 without one, and the hole of the 2D block on 32 x 32 with two
     orientations, leave one to every mean and keep the test fast."""
     data = build()

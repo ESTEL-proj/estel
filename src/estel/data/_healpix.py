@@ -374,7 +374,7 @@ class DataHealpix(Data):
 
     def __repr__(self) -> str:
         n_missing = 0 if self._mask is None else int(self._mask.sum())
-        sky = "full sky" if self._cell_ids is None else f"{self._cell_ids.cell_ids.size} cells"
+        sky = "full sky" if self._cell_ids is None else f"{self._cell_ids.cell_ids.size} pixels"
         return (
             f"DataHealpix(shape={self.shape}, depth={self._depth}, {sky}, "
             f"missing={n_missing}, backend={self._backend!r})"

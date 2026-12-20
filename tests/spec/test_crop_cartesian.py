@@ -87,7 +87,7 @@ class TestWidthsOfTheEntry2D:
         where: Any,
         expected: float,
     ) -> None:
-        """The study gives these values to three digits: the smallest fraction of the samples
+        """The study gives these values to three digits: the smallest fraction of the pixels
         named, rounded to three significant digits, is the study's."""
         fraction = cartesian.spec_padded_fraction_cartesian(size, history, level, L_2D, False)
         actual = float(np.min(fraction[where]))
@@ -143,7 +143,7 @@ HAND_CASES_1D = [
 
 
 class TestHandDerivation1D:
-    """A 1D case derived by hand from the taps, 32 samples at level 0, without periodicity.
+    """A 1D case derived by hand from the taps, 32 pixels at level 0, without periodicity.
 
     **The taps.** p_m = |ψ[m]|, m = 0 … 4, the moduli of the kernel of M-WAV-1D: 0.10572, 0.23694,
     0.30053, 0.23694, 0.10572, P = Σ p_m = 0.98585 (|ψ[-m]| = |ψ[m]|: the kernel is Hermitian).
@@ -151,9 +151,9 @@ class TestHandDerivation1D:
     0.49241, 0.05638, 0.04879, Q = Σ q_m = 1.19517.
 
     **The rules** (M-CROP, "The padded fraction"). A filtering reads, for the output n, the
-    samples n - 2 … n + 2 on the taps 0 … 4 (M-CONV): f'[n] = Σ_m p_m f[n + m - 2] / P. A
-    downsampling reads the samples 2n - 2 … 2n + 3 on the taps 0 … 5 (M-DOWN, OP-2): f'[n] = Σ_m
-    q_m f[2n - 2 + m] / Q. A sample of the padding (index < 0 or ≥ N) counts 1; the field at
+    pixels n - 2 … n + 2 on the taps 0 … 4 (M-CONV): f'[n] = Σ_m p_m f[n + m - 2] / P. A
+    downsampling reads the pixels 2n - 2 … 2n + 3 on the taps 0 … 5 (M-DOWN, OP-2): f'[n] = Σ_m
+    q_m f[2n - 2 + m] / Q. A pixel of the padding (index < 0 or ≥ N) counts 1; the field at
     level 0 counts 0.
 
     **W_0 x, level 0.** f[0] = (p0 + p1) / P = a = 0.3476 (taps 0 and 1 on the padding), f[1] = p0 /
@@ -164,9 +164,9 @@ class TestHandDerivation1D:
     f[1] = (p0 + p1 a + p2 b) / P, f[2] = (p0 a + p1 b) / P = 0.0630 > ε, f[3] = p0 b / P = 0.0115
     ≤ ε, then 0: **β = 3**.
 
-    **W_1 x, level 1** (16 samples). One downsampling of 0: g[0] = (q0 + q1) / Q = 0.0880 (taps 0
+    **W_1 x, level 1** (16 pixels). One downsampling of 0: g[0] = (q0 + q1) / Q = 0.0880 (taps 0
     and 1 on the padding), g[n] = 0 inside, the mirror at the end (|s| is symmetric, and the last
-    output reads two samples of the padding on taps 4 and 5). Then ψ: f[0] = (p0 + p1 + p2 g0) / P
+    output reads two pixels of the padding on taps 4 and 5). Then ψ: f[0] = (p0 + p1 + p2 g0) / P
     = 0.3744, f[1] = (p0 + p1 g0) / P = 0.1284 > ε, f[2] = p0 g0 / P = 0.0094 ≤ ε: **β = 2**.
 
     **ψ ⋆ D U_0 at level 1.** The fraction of W_0 x (a, b, 0, …) downsampled:
@@ -215,7 +215,7 @@ class TestHandDerivation1D:
 
 
 class TestWidths1D:
-    """The 1D widths at 128 samples with J = 5, which the entry gives (M-CROP, "Values"):
+    """The 1D widths at 128 pixels with J = 5, which the entry gives (M-CROP, "Values"):
     2 px for W_j x; for ψ ⋆ U_j2 at the level of j3, 3 px when j3 = j2 and 2 px otherwise (in
     2D, 3 px up to j3 - j2 = 1).
     The cases j3 - j2 ≤ 1 at the finest levels are derived by hand in ``TestHandDerivation1D``."""
@@ -242,16 +242,16 @@ class TestRectangle:
     f ≤ ε on the whole rectangle; never reduced to fit the level."""
 
     @pytest.mark.parametrize(
-        ("shape", "samples", "expected"),
+        ("shape", "pixels", "expected"),
         [
             ((8, 8), {}, 0),
-            # One sample above ε, 1 from the top and 1 from the right side: the rectangle of
-            # width 1 holds it, so the width is 2 on every side, though the other samples of its
+            # One pixel above ε, 1 from the top and 1 from the right side: the rectangle of
+            # width 1 holds it, so the width is 2 on every side, though the other pixels of its
             # row and column are 0.
             ((8, 8), {(1, 6): EPSILON + 0.01}, 2),
             # f = ε is kept: f ≤ ε.
             ((8, 8), {(0, 3): EPSILON}, 0),
-            # Above ε at the centre: no rectangle with a sample passes; the window is empty.
+            # Above ε at the centre: no rectangle with a pixel passes; the window is empty.
             ((8, 8), {(3, 4): EPSILON + 0.01}, 4),
             # Not square: the rectangle is empty once 2β reaches the smaller size.
             ((4, 8), {(2, 1): EPSILON + 0.01}, 2),
@@ -260,7 +260,7 @@ class TestRectangle:
         ],
         ids=[
             "zero",
-            "one-sample-crops-every-side",
+            "one-pixel-crops-every-side",
             "equal-to-epsilon",
             "empty",
             "not-square",
@@ -269,16 +269,16 @@ class TestRectangle:
         ],
     )
     def test_the_width_is_the_smallest_rectangle_under_epsilon(
-        self, shape: tuple[int, ...], samples: dict[tuple[int, ...], float], expected: int
+        self, shape: tuple[int, ...], pixels: dict[tuple[int, ...], float], expected: int
     ) -> None:
         fraction = np.zeros(shape)
-        for index, value in samples.items():
+        for index, value in pixels.items():
             fraction[index] = value
         assert cartesian.spec_rectangle_width_cartesian(fraction) == expected
 
 
 class TestOrientations:
-    """One fraction per map: the largest over all its orientation indices, sample by sample."""
+    """One fraction per map: the largest over all its orientation indices, pixel by pixel."""
 
     def test_a_first_layer_map_takes_the_largest_over_l(self) -> None:
         """W_1 x at level 1, 32 x 32: one downsampling, then ψ_l, for each l."""
@@ -315,7 +315,7 @@ class TestOrientations:
 
 class TestWindowAndMean:
     """A mean runs over the window of its map; a pair over the intersection, the larger width;
-    with a mask, without the invalid samples; an empty window gives NaN."""
+    with a mask, without the invalid pixels; an empty window gives NaN."""
 
     @pytest.mark.parametrize(
         ("widths", "beta"),
@@ -342,7 +342,7 @@ class TestWindowAndMean:
         _close(actual, expected)
 
     @pytest.mark.parametrize(
-        ("invalid_samples", "expected_samples"),
+        ("invalid_pixels", "expected_pixels"),
         [
             (
                 [(2, 2), (5, 3)],
@@ -363,25 +363,25 @@ class TestWindowAndMean:
                     (5, 5),
                 ],
             ),
-            # Invalid samples outside the rectangle change nothing.
+            # Invalid pixels outside the rectangle change nothing.
             ([(0, 0), (1, 7)], [(r, c) for r in range(2, 6) for c in range(2, 6)]),
         ],
         ids=["inside", "outside"],
     )
-    def test_the_invalid_samples_leave_the_window(
-        self, invalid_samples: list[tuple[int, int]], expected_samples: list[tuple[int, int]]
+    def test_the_invalid_pixels_leave_the_window(
+        self, invalid_pixels: list[tuple[int, int]], expected_pixels: list[tuple[int, int]]
     ) -> None:
         invalid = np.zeros((8, 8), dtype=bool)
-        for index in invalid_samples:
+        for index in invalid_pixels:
             invalid[index] = True
         expected = np.zeros((8, 8), dtype=bool)
-        for index in expected_samples:
+        for index in expected_pixels:
             expected[index] = True
         window = cartesian.spec_crop_window_cartesian((8, 8), (2,), invalid)
         np.testing.assert_array_equal(window, expected)
         a = np.where(invalid, np.nan, np.arange(64, dtype=np.float64).reshape(8, 8))
         actual = common.spec_window_mean(a, window)
-        _close(actual, np.mean([a[index] for index in expected_samples]))
+        _close(actual, np.mean([a[index] for index in expected_pixels]))
 
     @pytest.mark.parametrize(
         ("shape", "widths", "invalid"),
@@ -419,7 +419,7 @@ class TestWindowAndMean:
 
 
 class TestPeriodic:
-    """A periodic axis has no border: the padding reads samples of the level, and f stays 0."""
+    """A periodic axis has no border: the padding reads pixels of the level, and f stays 0."""
 
     @pytest.mark.parametrize(
         ("shape", "history", "level", "L"),

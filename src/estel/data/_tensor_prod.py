@@ -236,7 +236,7 @@ class DataTensorProd(Data):
     ) -> Any:
         """One downsampling step along block a = ``block``, from ``level`` to ``level + 1`` of
         that block (maths.md M-DOWN along the axes of block a, M-NOT-TENSORPROD): the other axes are
-        carried through. With ``decimate=False``, the smoothing alone, every sample kept
+        carried through. With ``decimate=False``, the smoothing alone, every pixel kept
         (M-LOWPASS). ``weights`` holds the smoothing kernel of block a; with missing values,
         the wavelet operator of the tensor product applies the maps of M-DOWN-MASK of the step
         around this hook, since they are maps of the product grid, per history of the map

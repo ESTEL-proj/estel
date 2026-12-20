@@ -80,7 +80,7 @@ def test_the_count_of_the_card() -> None:
 def test_s1_and_s2_are_those_of_the_smoothed_field(ndim: int) -> None:
     """On periodic data, S2[J] is the variance of X = Φ x⁽ᴶ⁻¹⁾ and S1[J] the mean of |X|, with the
     cascade and the smoothing written here with NumPy: Σ_m s[m] x[n - 2 + m] along each axis, one
-    sample in two kept by a downsampling and every one by Φ (M-DOWN; "Realisation")."""
+    pixel in two kept by a downsampling and every one by Φ (M-DOWN; "Realisation")."""
     n, J = 16, 2  # noqa: N806
     field = _field((1, 1, *(n,) * ndim))
     stats = _statistics((Data2D if ndim == 2 else Data1D)(field, pbc=True), J, 1)

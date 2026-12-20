@@ -577,7 +577,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         spatial shape of the new level. With missing values, ``maps`` holds the maps of the step
         of M-DOWN-MASK for the history of ``x`` (maths.md M-MASK-TENSORPROD;
         :meth:`WaveletPlanTensorProd.mask_maps`), backend arrays that broadcast over ``x`` and
-        over the result: its valid input samples, set to 0 elsewhere before the step, and the
+        over the result: its valid input pixels, set to 0 elsewhere before the step, and the
         reweighting of its output. Calls the hook ``_downsample`` of the block, with the
         smoothing kernel of the block. Pure.
         """

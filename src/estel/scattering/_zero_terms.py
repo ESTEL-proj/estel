@@ -14,7 +14,7 @@ leaves it out, NaN and not computed, as a window of one pixel (M-COV, "The windo
 - :func:`zero_lowpass_pairs_static_single_domain` checks it, from the two patterns measured on
   1,407 configurations of 1D and 2D data: X - ⟨X⟩ spanning a single direction over the pixels
   that Φ reads on the window of the pair, which does not depend on the geometry, and a periodic
-  1D axis of 4 samples at level J-1 without invalid sample, which HEALPix data never have.
+  1D axis of 4 pixels at level J-1 without invalid pixel, which HEALPix data never have.
   **Temporary**: at the release that ships the group LF57, LF33, LF6, LF60, it leaves the plan
   for the tests (the maintainer's decision of 17 December 2026). Where the two disagree, the
   plan keeps the first and warns with :class:`InternalInconsistencyWarning`, an error in the
@@ -154,7 +154,7 @@ def zero_lowpass_pairs_static_single_domain(
       (``WaveletPlanSingleDomain.lowpass_reads``):
       the centred linear map from the valid pixels of x⁽ᴶ⁻¹⁾ to them has rank at most 1. Then
       Φ U_J = |c| Φ|v| on that window, and the pair is left out where Φ|v| is constant there;
-    - a periodic 1D axis of 4 samples at level J-1 where x⁽ᴶ⁻¹⁾ has no invalid sample, so that
+    - a periodic 1D axis of 4 pixels at level J-1 where x⁽ᴶ⁻¹⁾ has no invalid pixel, so that
       Φ acts there without its mask: Φ removes the Nyquist mode, so X is a single frequency, |X|
       has period 2, and Φ|X| is constant: every pair is left out. HEALPix data never have it:
       a level of the sphere has 12 · 4^d pixels, or those of a partial sky, which is not periodic.

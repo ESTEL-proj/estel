@@ -25,9 +25,9 @@ standardisation, the reference and the flattening are those of ``common.py``.
   each a step of M-DOWN-MASK with τ_a, then its convolution, before the next block. Data and
   masks go together through each operation (``spec_first_layer_masked_tensor_prod``,
   ``spec_second_layer_masked_tensor_prod``). A mask is a boolean array of the spatial shape,
-  True where a sample is invalid, as in ``common``; a window is a 0/1 map of weights. The masked
-  path holds no NaN: the missing samples are set to 0 (OP-27), and only a mean with an empty
-  window (M-MEAN, OP-3), or a window of one sample (M-COV, "The window"), is NaN.
+  True where a pixel is invalid, as in ``common``; a window is a 0/1 map of weights. The masked
+  path holds no NaN: the missing pixels are set to 0 (OP-27), and only a mean with an empty
+  window (M-MEAN, OP-3), or a window of one pixel (M-COV, "The window"), is NaN.
   ``spec_masks_tensor_prod`` returns every mask and window.
 - The crop (M-CROP, since LF57; M-LOWPASS, "Windows", since LF60): the means of the statistics
   take, along a block whose last filter is a wavelet, the width of M-CROP of that block, and
@@ -249,7 +249,7 @@ def spec_data_tensor_prod(
 
 def spec_read_mask_tensor_prod(x: Array, blocks: Sequence[int], mask: Any = None) -> Mask:
     """The mask m⁽⁰⁾ of the data ``x``, ``(Nb, Nc, *spatial)``, as a boolean array of the spatial
-    shape, True where a sample is missing, or ``None`` without missing data. Implements
+    shape, True where a pixel is missing, or ``None`` without missing data. Implements
     M-MASK-TENSORPROD ("Data"), with OP-26.
 
     - ``mask`` a boolean array of the spatial shape ``(*N⁽⁰⁾, …, *N⁽ᴮ⁻¹⁾)``: that map, shared by
@@ -321,7 +321,7 @@ def spec_read_mask_tensor_prod(x: Array, blocks: Sequence[int], mask: Any = None
     outside = int((nan & ~invalid).sum())
     if outside:
         raise ValueError(
-            f"the data hold NaN outside the mask ({outside} samples); add them to the mask, or "
+            f"the data hold NaN outside the mask ({outside} pixels); add them to the mask, or "
             "replace them by values (M-MASK-TENSORPROD)."
         )
     return invalid
@@ -506,8 +506,8 @@ def spec_mask_down_tensor_prod(
 
     D_a is the step of M-DOWN along the axes of block a (kernel s_a, the padding of block a),
     applied to the 0/1 map m as to the data: f = D_a m is a map of the product grid, which depends
-    on the coordinates of every block. A sample is invalid if f > τ_a, τ_a = 0.33 for a 2D block
-    and 0.5 for a 1D block; a sample with f = τ_a exactly is valid (OP-12). Returns T_a m and f.
+    on the coordinates of every block. A pixel is invalid if f > τ_a, τ_a = 0.33 for a 2D block
+    and 0.5 for a 1D block; a pixel with f = τ_a exactly is valid (OP-12). Returns T_a m and f.
     """
     down = functools.partial(cartesian.spec_downsample_cartesian, ndim=blocks[a], pbc=pbc[a])
     fraction = spec_along_block_tensor_prod(invalid.astype(np.float64), blocks, a, down)
@@ -521,7 +521,7 @@ def spec_mask_conv_tensor_prod(
     """Δ_a m = 1[(E_a ⋆_a m) > 0]: the mask of a convolution along block a. Implements
     M-MASK-TENSORPROD ("Convolution along block a"), with M-MASK.
 
-    An output whose block-wavelet support touches an invalid sample is invalid. E_a is the box of
+    An output whose block-wavelet support touches an invalid pixel is invalid. E_a is the box of
     K = 5 ones on each axis of block a; the mask is padded along block a as the data, circular if
     ``pbc[a]``, replicate otherwise: the filtering of M-CONV of the 0/1 map by E_a.
     """
@@ -541,7 +541,7 @@ def spec_downsample_masked_tensor_prod(
     ``y' = (1 - m') D_a((1 - m) y) / (1 - f)``, with f = D_a m and m' = T_a m
     (``spec_mask_down_tensor_prod``). The reweighting map 1/(1 - f), 0 on m', is a map of the
     product grid. ``y`` is ``(…, *spatial)``, real or complex (downsampled part by part), m a mask
-    of the spatial shape; the samples of m' hold 0.
+    of the spatial shape; the pixels of m' hold 0.
     """
     invalid_out, fraction = spec_mask_down_tensor_prod(invalid, blocks, a, pbc)
     with np.errstate(divide="ignore"):  # 1 - f = 0 only on m', where the map is 0
@@ -634,13 +634,13 @@ def spec_crop_window_tensor_prod(
     widths: Sequence[Sequence[int]],
     invalid: Mask = None,
 ) -> NDArray[np.bool_]:
-    """The window of a mean on the product grid at its level, True on the samples it reads.
+    """The window of a mean on the product grid at its level, True on the pixels it reads.
     Implements M-CROP of ``docs/maths.md`` §1.12 ("A mean"), with M-MASK-TENSORPROD and
     M-MEAN.
 
     ``widths`` holds, for each map of the mean (one, or two for a pair), its width in each block
     (``spec_crop_width_tensor_prod``). The window is C_0 x ⋯ x C_{B-1} minus the ``invalid``
-    samples, where C_a is block a without β_a samples at both ends of each of its axes, β_a the
+    pixels, where C_a is block a without β_a pixels at both ends of each of its axes, β_a the
     largest width of the maps in block a. No width is reduced: the window may be empty.
     """
     blocks = _check_blocks(blocks)
@@ -728,7 +728,7 @@ def spec_masks_tensor_prod(
     flags: Sequence[bool] | None = None,
 ) -> dict[str, Any]:
     """Every mask and every window of M-MASK-TENSORPROD, for the mask m⁽⁰⁾ ``invalid`` (a boolean
-    array of the spatial shape, True where a sample is missing, as ``spec_read_mask_tensor_prod``
+    array of the spatial shape, True where a pixel is missing, as ``spec_read_mask_tensor_prod``
     returns it) and a configuration: ``blocks``, ``pbc`` and J per block, with the low-pass
     filters of 1.0.0's rule (``spec_lowpass_tensor_prod``, M-LP), or of ``flags``, one per block,
     when given. ``flags`` is for tests only: all False gives the masks of the wavelet scales
@@ -1052,7 +1052,7 @@ def spec_scattering_masked_tensor_prod(
     (``spec_crop_width_tensor_prod``, ``spec_crop_window_tensor_prod``): S1 and S2 at j over
     m₁(j) with the width of W_j x; S3 over m₂(j₂, j₃) union m₁(j₃) and S4 over m₂(j₁, j₃) union
     m₂(j₂, j₃), with the larger width per block. A mean whose window is empty is NaN (M-MEAN,
-    OP-3). The samples of ``x`` on m⁽⁰⁾ are never read by a valid output (the entry,
+    OP-3). The pixels of ``x`` on m⁽⁰⁾ are never read by a valid output (the entry,
     "Moments and standardisation").
     """
     blocks = _check_blocks(blocks)
@@ -1263,7 +1263,7 @@ def spec_windows_centred_tensor_prod(
     maps: dict[str, Any],
 ) -> dict[str, Any]:
     """The window of every map and of every mean of the centred statistics on a tensor product,
-    True on the samples it reads, and whether the covariances of each scale are corrected.
+    True on the pixels it reads, and whether the covariances of each scale are corrected.
     Implements M-COV ("What the plan centres", "The window") and M-WIN (one window per pair),
     with the widths of M-CROP per block (``spec_crop_width_tensor_prod``)
     and the masks of ``maps`` (``spec_maps_tensor_prod``; M-MASK-TENSORPROD).
@@ -1279,7 +1279,7 @@ def spec_windows_centred_tensor_prod(
       centred; S2 runs over the window of its map, that of S1.
     - ``"S3"[j2, j3]`` and ``"S4"[j1, j2, j3]``: the window of the pair, the intersection of the
       windows of its two maps, that is in each block the larger of their two widths, without the
-      invalid samples of either map. Its second moment and its two means run over it.
+      invalid pixels of either map. Its second moment and its two means run over it.
     """
     blocks = _check_blocks(blocks)
     sets = spec_index_sets_tensor_prod(J, lowpass)
@@ -1345,7 +1345,7 @@ def spec_statistics_centred_tensor_prod(
        ``G - m_{i|k} conj(m_{k|i})`` with the two means over that same window where the scale is
        corrected, and ``G`` alone where its means are proved zero
        (``common.spec_covariance_window``). An empty window gives NaN (OP-3); a window of one
-       sample gives NaN too, for S1 (``common.spec_first_moment_window``) as for S2, S3 and S4
+       pixel gives NaN too, for S1 (``common.spec_first_moment_window``) as for S2, S3 and S4
        (M-COV, "The window").
 
     S1 and S2 are filled for the pairs c1 ≤ c2 of ``cross_matrix``, S3 and S4 for both orders of
@@ -1506,7 +1506,7 @@ def spec_smooth_masked_tensor_prod(
     Without a mask, the smoothing of block a at its level with no stride
     (``cartesian.spec_smooth_cartesian`` along the axes of block a). With one, a step of
     M-DOWN-MASK without the stride, as ``spec_downsample_masked_tensor_prod`` does it with the
-    stride: f = Φ_a m, m' = 1[f > τ_a], ``y' = (1 - m') Φ_a((1 - m) y) / (1 - f)``, the samples of
+    stride: f = Φ_a m, m' = 1[f > τ_a], ``y' = (1 - m') Φ_a((1 - m) y) / (1 - f)``, the pixels of
     m' holding 0. ``y`` is real or complex (smoothed part by part).
     """
     smooth = functools.partial(cartesian.spec_smooth_cartesian, ndim=blocks[a], pbc=pbc[a])
@@ -1644,7 +1644,7 @@ def spec_map_window_lowpass_tensor_prod(
     In each block the widths at the start and the end of each axis of
     ``cartesian.spec_lowpass_sides_cartesian`` on the history of that block alone
     (``spec_histories_lowpass_tensor_prod``), with its L_a and periodicity: a block whose last
-    filter is a wavelet keeps its width of M-CROP. Then without the invalid samples of the map.
+    filter is a wavelet keeps its width of M-CROP. Then without the invalid pixels of the map.
     """
     blocks = _check_blocks(blocks)
     sizes = _block_sizes(spatial_shape, blocks)
@@ -1668,14 +1668,14 @@ def spec_windows_lowpass_tensor_prod(
     mask2: dict[tuple[Scale, Scale], Mask],
 ) -> dict[str, Any]:
     """The window of every map and of every mean on a tensor product with the low-pass filter in
-    S3 and S4, True on the samples it reads. Implements M-LOWPASS
+    S3 and S4, True on the pixels it reads. Implements M-LOWPASS
     ("Windows"), M-WIN (one window per pair) and M-CROP, with the masks ``mask1`` and ``mask2`` of
     the first-layer maps and of the arms.
 
     - ``"first"[j]`` and ``"second"[j2, j3]``: the window of each map, in each block the widths of
       ``cartesian.spec_lowpass_sides_cartesian`` on the history of that block alone
       (``spec_histories_lowpass_tensor_prod``): a block whose last filter is a wavelet keeps its
-      width of M-CROP, as in LF57; then without the map's invalid samples.
+      width of M-CROP, as in LF57; then without the map's invalid pixels.
     - ``"S1"[j]`` and ``"S2"[j]``: the window of W_j x; ``"S3"[j2, j3]``: the pair (arm, W_{j₃}
       x); ``"S4"[j1, j2, j3]``: the pair of the two arms; each the intersection of its two maps'
       windows.
@@ -1774,7 +1774,7 @@ def spec_zero_lowpass_pairs_tensor_prod(
     covariance over its window, divided by the square root of the product of the mean squares of
     its operands there, is below :data:`ZERO_TERMS_THRESHOLD` for every field and every
     orientation. The first field is tried alone, then the others on the pairs it leaves: the same
-    fields as drawn together. A window of fewer than two samples is left to M-COV ("The
+    fields as drawn together. A window of fewer than two pixels is left to M-COV ("The
     window").
     """
     blocks = _check_blocks(blocks)
@@ -1873,7 +1873,7 @@ def spec_statistics_lowpass_tensor_prod(
        covariances of M-S-TENSORPROD over the window of their pair, G and both means alike,
        with no correction where the plan proves the mean of one of the two maps zero
        (``spec_proved_zero_lowpass_tensor_prod``), corrected otherwise. An empty window gives NaN
-       (OP-3); a window of one sample gives NaN too, for S1 (``common.spec_first_moment_window``)
+       (OP-3); a window of one pixel gives NaN too, for S1 (``common.spec_first_moment_window``)
        as for S2, S3 and S4 (M-COV, "The window").
     4. The pairs whose covariance is 0 whatever the data give NaN too
        (``spec_zero_lowpass_pairs_tensor_prod``; M-LOWPASS, "Terms that are 0 whatever the
@@ -2041,10 +2041,10 @@ def spec_apply_tensor_prod(
     is True by default (M-DEF-TENSORPROD, OP-120).
 
     With missing data, ``mask`` or the NaN of a single map (``spec_read_mask_tensor_prod``), the
-    statistics are those of M-MASK-TENSORPROD (also implemented): the missing samples are set to 0
+    statistics are those of M-MASK-TENSORPROD (also implemented): the missing pixels are set to 0
     before anything else, x ← (1 - m⁽⁰⁾) x (OP-27); steps 2 and 3 are taken over Ω_0 minus m⁽⁰⁾,
     population normalisation; step 4 follows the order of M-MASK-TENSORPROD; steps 5 and 6 are
-    unchanged, a coefficient with an empty window, or a window of one sample, being NaN and left
+    unchanged, a coefficient with an empty window, or a window of one pixel, being NaN and left
     out of the vector (M-MEAN, OP-3; M-COV). A mask with no missing pixel goes through this path.
     """
     if norm not in ("self", "ref", "none"):
