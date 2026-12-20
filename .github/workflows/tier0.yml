@@ -44,14 +44,14 @@ concurrency:
   group: tier0-${{ github.event_name == 'push' && format('push-{0}', github.sha) || github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: true
 
-# The branch the fast tier compares with, to decide whether it runs the tests of tools/.
-# The Python of the nightly run (decision of 20 December 2026): 3.11, the minimum (reference,
-# §1.6), whose stack uv.lock resolves apart (older NumPy, SciPy and JAX). Every other run, pull
-# requests, pushes to main and runs by hand, tests the Python of .python-version (3.12), as a
-# local make check does. Each job's step "Python of this run" picks it, setup-uv sets it
-# (UV_PYTHON), and the keys of the caches name it, so that two Pythons never share a cache.
 env:
+  # The branch the fast tier compares with, to decide whether it runs the tests of tools/.
   ESTEL_TEST_BASE: origin/${{ github.base_ref || github.event.repository.default_branch }}
+  # The Python of the nightly run (decision of 20 December 2026): 3.11, the minimum (reference,
+  # §1.6), whose stack uv.lock resolves apart (older NumPy, SciPy and JAX). Every other run, pull
+  # requests, pushes to main and runs by hand, tests the Python of .python-version (3.12), as a
+  # local make check does. Each job's step "Python of this run" picks it, setup-uv sets it
+  # (UV_PYTHON), and the keys of the caches name it, so that two Pythons never share a cache.
   NIGHTLY_PYTHON: "3.11"
 
 # Jobs. "make check" (check tools and PyTorch) and "make check (jax)" are the checks the main
