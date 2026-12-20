@@ -192,20 +192,23 @@ def pytest_configure(config: pytest.Config) -> None:
 
 @pytest.hookimpl(optionalhook=True)  # a hook of pytest-xdist, absent with -p no:xdist
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
-    """The workers of ``-n auto``: one per physical core, and on Apple silicon one per performance
-    core, since workers on the efficiency cores slow the run down. Not one per logical CPU: two
-    workers on the two hyperthreads of a core share it, and the CPU time of each test, which the
-    per-test budget measures, grows; on CI's runners, 4 vCPUs, 4 workers took the CPU time of the
-    fast tier from 139 s (one process) to 169 to 216 s, and tests near 1 s crossed it. On Linux
-    the physical cores come from ``/proc/cpuinfo`` (``_physical_cores``); where it cannot tell,
-    the count is pytest-xdist's own. On PyTorch,
-    in both tiers, whether or not the tools changed: since the group LF57, LF33, LF6 and LF60 the
-    fast tier's tests take about 140 s of CPU on CI, far more than the start-up of a worker
-    (importing PyTorch and its first gradient, about 6 s; reference, §5.4, and the decision of 20
-    December 2026 in ``docs/reference/decisions.md``). The fast tier on JAX gets none: its few
-    smoke tests take less than the start-up of a worker, so one process is the fastest. A number
-    of workers given explicitly bypasses this hook: CI's job "make check (jax)" runs one worker
-    per CPU (``PYTEST_WORKERS``, ``.github/workflows/tier0.yml``), whose workers share the
+    """The workers of ``-n auto``. On Apple silicon, one per performance core in both tiers, since
+    workers on the efficiency cores slow the run down. Elsewhere, in the fast tier, one per
+    physical core, not one per logical CPU: two workers on the two hyperthreads of a core share
+    it, and the CPU time of each test, which the per-test budget measures, grows; on CI's
+    runners, 4 vCPUs, 4 workers took the CPU time of the fast tier from 139 s (one process) to
+    169 to 216 s, and tests near 1 s crossed it. On Linux the physical cores come from
+    ``/proc/cpuinfo`` (``_physical_cores``); where it cannot tell, the count is pytest-xdist's
+    own. The full tier keeps pytest-xdist's own count, one worker per logical CPU: it has no
+    per-test budget, and there the hyperthreads add throughput (4 workers each about 88 % busy on
+    CI's JAX parts, which come near their limit of 15 minutes; decided 20 December 2026). On
+    PyTorch, in both tiers, whether or not the tools changed: since the group LF57, LF33, LF6 and
+    LF60 the fast tier's tests take about 140 s of CPU on CI, far more than the start-up of a
+    worker (importing PyTorch and its first gradient, about 6 s; reference, §5.4, and the decision
+    of 20 December 2026 in ``docs/reference/decisions.md``). The fast tier on JAX gets none: its
+    few smoke tests take less than the start-up of a worker, so one process is the fastest. A
+    number of workers given explicitly bypasses this hook: CI's job "make check (jax)" runs one
+    worker per CPU (``PYTEST_WORKERS``, ``.github/workflows/tier0.yml``), whose workers share the
     compilations of a cold cache."""
     if _tier(config) == "fast" and backend_name() == "jax":
         return 0
@@ -218,7 +221,7 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
         ).stdout.strip()
         if cores.isdigit():
             return int(cores)
-    if sys.platform.startswith("linux"):
+    if _tier(config) == "fast" and sys.platform.startswith("linux"):
         try:
             cpuinfo = Path("/proc/cpuinfo").read_text()
         except OSError:
