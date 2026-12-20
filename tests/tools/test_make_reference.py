@@ -97,8 +97,8 @@ def _file(arrays: dict[str, NDArray[Any]], configs: dict[str, Any]) -> dict[str,
 
 
 def test_a_configuration_reads_what_it_shares() -> None:
-    """``<config>_none`` of the tensor products shares the field and the S3 and S4 of
-    ``<config>_st``: they are read from it."""
+    """A configuration that shares the inputs and some values of another, under ``"shares"``,
+    reads them from that other configuration, and its own values from its own arrays."""
     s3 = np.array([[1.0 + 2.0j, np.nan], [3.0, 4.0]])
     arrays = {
         **pack("a_st.raw.S3", s3),

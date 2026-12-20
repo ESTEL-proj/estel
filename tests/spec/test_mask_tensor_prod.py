@@ -42,7 +42,7 @@ from estel import Data1D, Data2D
 from estel._spec import cartesian
 from estel._spec import tensor_prod as spec
 from estel.scattering._plan import build_plan_single_domain
-from tests._crop_tensor_prod import crop_windows_tensor_prod
+from tests._crop_tensor_prod import lowpass_windows_tensor_prod
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-MASK-TENSORPROD")
@@ -1271,7 +1271,9 @@ def test_the_engine_masks_of_one_block_equal_the_oracle(
     for (j3, j2), m in maps.layer2.items():
         np.testing.assert_array_equal(m, oracle["layer2"][(j2,), (j3,)], str((j2, j3)))
 
-    windows = crop_windows_tensor_prod(oracle, blocks, [J], [L], periodic)
+    windows = lowpass_windows_tensor_prod(
+        oracle["field"][(0,)], blocks, [J], [L], periodic, oracle["lowpass"]
+    )
     np.testing.assert_array_equal(plan.moments.weights, windows["mean"])
     expected_weights: dict[tuple[Any, ...], NDArray[Any]] = {
         **{("S1", j): w for (j,), w in windows["S1"].items()},

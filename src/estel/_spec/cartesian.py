@@ -532,34 +532,17 @@ def spec_crop_width_cartesian(
     return spec_rectangle_width_cartesian(fraction)
 
 
-def spec_common_width_cartesian(
-    spatial_shape: tuple[int, ...],
-    level: int,
-    L: int,  # noqa: N803
-    pbc: bool,
-    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
-) -> int:
-    """The width of the common window of ``level``, with centring (LF33): the largest width of the
-    maps whose means are taken at that level, W_d x and ψ ⋆ D_{j2→d} U_{j2} x for j2 ≤ d.
-    Implements M-CROP of ``docs/maths.md`` §1.12 ("A mean", with centring).
-    """
-    histories: list[tuple[int, ...]] = [(level,)] + [(j2, level) for j2 in range(level + 1)]
-    return max(
-        spec_crop_width_cartesian(spatial_shape, history, level, L, pbc, K) for history in histories
-    )
-
-
 def spec_crop_window_cartesian(
     level_shape: tuple[int, ...], widths: tuple[int, ...], invalid: Mask = None
 ) -> NDArray[np.bool_]:
     """The window of a mean at a level, True on the samples it reads, 1D or 2D. Implements
     M-CROP of ``docs/maths.md`` §1.12 ("A mean"), with M-MASK and M-MEAN.
 
-    ``widths`` holds the widths of the maps of the mean: one for a map, two for a pair, those of
-    every map of the level for the common window. The window is their intersection: the level
-    without the largest width at both ends of each axis, minus the ``invalid`` samples of the
-    mean (the mask stays apart from the border). The width is not reduced: the window may be
-    empty.
+    ``widths`` holds the widths of the maps of the mean: one for a map, two for a pair, whose
+    covariance and two means run over the window of the pair (M-WIN, "One window per pair";
+    M-COV, "The window"). The window is their intersection: the level without the largest width
+    at both ends of each axis, minus the ``invalid`` samples of the mean (the mask stays apart
+    from the border). The width is not reduced: the window may be empty.
     """
     beta = max(widths)
     window = np.zeros(level_shape, dtype=bool)

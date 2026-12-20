@@ -47,7 +47,7 @@ from estel._spec import tensor_prod as spec
 from estel.backend import _registry
 from estel.scattering._plan import STPlanTensorProd
 from estel.scattering._tensor_prod import arm_order, lexicographic, lowpass_pattern
-from tests._crop_tensor_prod import crop_widths_tensor_prod, crop_windows_tensor_prod
+from tests._crop_tensor_prod import crop_widths_tensor_prod, lowpass_windows_tensor_prod
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK", "M-MEAN", "M-CROP")
@@ -167,11 +167,23 @@ def _side_hole_32() -> Bool:
 
 def _frame_16() -> Bool:
     """Every sample of a 16 x 16 periodic block missing but a 12 x 12 square: with J = 3 on that
-    block, the S1 and S2 of its scales 2 and 3 (its low-pass scale, so that the centred scale
-    with the low-pass filter in every block is among them), and the S3 and S4 of j3 = 1 and 2,
-    have no valid pixel, and those of j3 = 0 have some."""
+    block, the S1 and S2 of its scale 2, and the S3 and S4 of j3 = 1 and 2, have no valid pixel,
+    and those of j3 = 0 have some. Its low-pass scale 3, at level 2 since LF6, keeps 4 pixels,
+    and some of its S3 and S4 too; ``_square_16`` leaves it none."""
     hole = np.ones((16, 16), dtype=bool)
     hole[2:14, 2:14] = False
+    return hole
+
+
+def _square_16() -> Bool:
+    """Every sample of a 16 x 16 periodic block missing but a 9 x 9 square, off the centre: with
+    J = 3 on that block, the window of X, at its level 2 (4 x 4) since LF6, has no valid pixel,
+    so that the centred scale with the low-pass filter in every block is among the means with no
+    pixel, with the S1 and S2 of the scales 1 and 2 of that block; the S1 and S2 of its scale 0,
+    and the S3 and S4 of j3 = 0 (4 pixels), keep their windows. The 12 x 12 square of
+    ``_frame_16`` leaves X 4 pixels at level 2."""
+    hole = np.ones((16, 16), dtype=bool)
+    hole[2:11, 2:11] = False
     return hole
 
 
@@ -226,14 +238,18 @@ EMPTY_CASES = {
         (1, 2), (4, 16, 16), (True, True), (1, 3), (2, 2), 1, True, "self",
         hole=_frame_16(), listed=False,
     ),
+    "2d-1d, the window of X with no pixel, list": _hole_case(
+        (2, 1), (16, 16, 4), (True, True), (3, 1), (2, 2), 1, True, "self",
+        hole=_square_16(), listed=True,
+    ),
     "2d-1d periodic, a disc moving in time, means with no pixel": _case(
         (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), 1, False, "none",
         mask=_disc_in_time(3),
     ),
 }  # fmt: skip
 """Configurations whose plan leaves out the means with no valid pixel (M-MEAN, OP-3): in both
-orders of the blocks, with the standardisation and ``norm="self"``, and under a mask that varies
-along every block."""
+orders of the blocks, with the standardisation and ``norm="self"``, the window of X among them,
+and under a mask that varies along every block."""
 
 CASES = {
     "2d-1d periodic, hole on the edge, list": _hole_case(
@@ -309,6 +325,10 @@ WITH_STEPS: dict[str, Case] = {**CASES, **GENERAL}
 
 ALL: dict[str, Case] = {**CASES, **GENERAL, **EMPTY_CASES}
 
+WINDOWS_GROUP = pytest.mark.xdist_group("masks_oracle_tensor_prod_windows")
+"""The tests that read the oracle's windows (``_lowpass_windows``), kept in one worker so that
+each case's windows are computed once."""
+
 
 def _field(case: Case, seed: int = 0) -> NDArray[np.float64]:
     shape = (case.batch, case.channels, *case.shape)
@@ -345,47 +365,19 @@ def _oracle_masks(case: Case) -> dict[str, Any]:
     return spec.spec_masks_tensor_prod(case.grid.copy(), case.blocks, case.pbc, case.J)
 
 
-def _lowpass_windows(case: Case) -> dict[str, Any]:
-    """The oracle's window of every mean of ``case`` (``spec_windows_lowpass_tensor_prod``), with
-    the masks of its maps from its first and second layers (M-LOWPASS, M-MASK-TENSORPROD), as
-    0/1 maps: ``"mean"``, ``"S1"``, ``"S3"``, ``"S4"``, the arms by (j2, j3), and ``"centre"``,
-    that of X, its S1 (Part X4 of the texts of LF6).
-
-    The layers run on zeros with one orientation per block: the oracle computes each mask from
-    the mask before it alone (``spec_mask_down_tensor_prod``, ``spec_mask_conv_tensor_prod``,
-    ``spec_smooth_masked_tensor_prod``), never from the values or the orientations, so that these
-    are the masks of every orientation of L; the windows themselves take L."""
-    J, L, blocks, pbc = list(case.J), list(case.L), case.blocks, case.pbc  # noqa: N806
-    one = [1] * len(blocks)
-    flags = spec.spec_lowpass_flags_tensor_prod(blocks)
-    sets = spec.spec_index_sets_lowpass_tensor_prod(J, flags)
-    x = np.zeros((1, 1, *case.grid.shape))
-    w, mask1, mask2 = {}, {}, {}
-    for j in sets["all"]:
-        w[j], mask1[j] = spec.spec_first_layer_lowpass_tensor_prod(
-            x, case.grid, blocks, j, J, one, pbc
-        )
-    for j2, j3 in sets["S3"]:
-        _, mask2[j2, j3] = spec.spec_second_layer_lowpass_tensor_prod(
-            np.abs(w[j2]), mask1[j2], blocks, j2, j3, J, one, pbc
-        )
-    found = spec.spec_windows_lowpass_tensor_prod(
-        case.grid.shape, blocks, J, L, pbc, flags, mask1, mask2
+@functools.cache
+def _lowpass_windows(name: str) -> dict[str, Any]:
+    """The oracle's window of every mean of the case ``name``
+    (``spec_windows_lowpass_tensor_prod``), with the masks of its maps from its first and second
+    layers (M-LOWPASS, M-MASK-TENSORPROD), as 0/1 maps: ``"mean"``, ``"S1"``, ``"S3"``,
+    ``"S4"``, the arms by (j2, j3), and ``"centre"``, that of X, its S1 (Part X4 of the texts of
+    LF6); ``tests/_crop_tensor_prod.py``. Computed once per case: the tests that read it share
+    the group ``WINDOWS_GROUP``, and the guard of the cases, the last of them, reads them all."""
+    case = ALL[name]
+    flags = spec.spec_lowpass_flags_tensor_prod(case.blocks)
+    return lowpass_windows_tensor_prod(
+        case.grid, case.blocks, list(case.J), list(case.L), case.pbc, flags
     )
-    as_real = {
-        family: {key: window.astype(np.float64) for key, window in found[family].items()}
-        for family in ("S1", "S3", "S4", "second")
-    }
-    windows: dict[str, Any] = {
-        "mean": (~case.grid).astype(np.float64),
-        "S1": as_real["S1"],
-        "S3": as_real["S3"],
-        "S4": as_real["S4"],
-        "arms": as_real["second"],
-    }
-    if all(flags):
-        windows["centre"] = as_real["S1"][tuple(J)]
-    return windows
 
 
 def _plan(operator: STOperatorTensorProd) -> STPlanTensorProd:
@@ -552,6 +544,7 @@ def test_the_masks_and_maps_equal_the_oracle(name: str) -> None:
 # ---------------------------------------------------------------------- windows
 
 
+@WINDOWS_GROUP
 @pytest.mark.parametrize("name", list(ALL))
 def test_the_windows_equal_the_oracle(name: str) -> None:
     """The window of every mean, from the engine's 0/1 maps of the product grid, equals the
@@ -569,7 +562,7 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
     operator, _ = _operator(case)
     plan = _plan(operator)
     loop = plan.loop
-    windows = _lowpass_windows(case)
+    windows = _lowpass_windows(name)
 
     assert loop.moments_weights is not None
     np.testing.assert_array_equal(loop.moments_weights, windows["mean"])
@@ -671,6 +664,7 @@ def test_the_statistics_equal_the_oracle(name: str) -> None:
             _close(_numpy(removed), expected[key], key)
 
 
+@WINDOWS_GROUP
 @pytest.mark.parametrize("name", list(EMPTY_CASES))
 def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     """The means the plan leaves out are exactly those whose oracle window has no pixel (M-MEAN,
@@ -682,7 +676,7 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     case = EMPTY_CASES[name]
     operator, data, caught = _built(case)
     plan = _plan(operator)
-    windows = _lowpass_windows(case)
+    windows = _lowpass_windows(name)
     empty = {
         family: {key for key, w in windows[family].items() if not w.any()}
         for family in ("S1", "S3", "S4")
@@ -749,6 +743,7 @@ def _varies(case: Case, a: int) -> bool:
     return bool((case.grid.any(axis=axes) != case.grid.all(axis=axes)).any())
 
 
+@WINDOWS_GROUP
 def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
     """A guard of the configurations, which reads the oracle only and nothing of ESTEL. It checks
     that the cases above reach, each in at least one case: a mask with the low-pass filter in
@@ -760,8 +755,9 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
     fraction f, 0.33 < f ≤ 0.5, at some pixel; a mask that varies along a 1D block and along the
     2D block, periodic and open; a mask that varies along a 1D block only; a mask that varies
     along the second block, not along the first; means with no pixel, the centred scale among
-    them, with every family keeping some; and a layer-2 mask that the order of the steps of the
-    entry decides (M-MASK-TENSORPROD, "Order": Δ_a and T_b do not commute)."""
+    them (the window of X at the levels J_a - 1, M-LOWPASS, "Windows"), with every family keeping
+    some, among the windows the statistics have; and a layer-2 mask that the order of the steps
+    of the entry decides (M-MASK-TENSORPROD, "Order": Δ_a and T_b do not commute)."""
     reached: dict[str, list[str]] = {
         key: []
         for key in (
@@ -775,14 +771,18 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
         others = tuple(i for i in range(case.grid.ndim) if not first <= i < first + 2)
         hole = np.asarray(case.grid.any(axis=others))  # the 2D samples missing somewhere
         oracle = _oracle_masks(case)
-        windows = crop_windows_tensor_prod(oracle, case.blocks, case.J, case.L, case.pbc)
+        # The windows the statistics have, at the low-pass scales too (M-LOWPASS, "Windows").
+        windows = _lowpass_windows(name)
         # Since LF6 the low-pass filter of a block smooths at its level J_a - 1 (M-LOWPASS).
         if oracle["field"][tuple(j - 1 for j in case.J)].any():
             reached["survives"].append(name)
+        # The widths of M-CROP, of the pairs of the wavelet scales alone.
         _, widths = crop_widths_tensor_prod(
             case.grid.shape, case.blocks, case.J, case.L, case.pbc, oracle["lowpass"]
         )
         for j1, j2, j3 in windows["S4"]:
+            if (j1, j3) not in widths or (j2, j3) not in widths:
+                continue
             one, two = widths[j1, j3], widths[j2, j3]
             if not case.pbc[m] and one[m] != two[m] and windows["S4"][j1, j2, j3].any():
                 reached["borders"].append(name)

@@ -29,17 +29,27 @@ standardisation, the reference and the flattening are those of ``common.py``.
   path holds no NaN: the missing samples are set to 0 (OP-27), and only a mean with an empty
   window (M-MEAN, OP-3), or a window of one sample (M-COV, "The window"), is NaN.
   ``spec_masks_tensor_prod`` returns every mask and window.
-- The crop (M-CROP, since LF57): the means of the statistics take the windows of M-CROP, one
-  width per block (``spec_crop_width_tensor_prod``, ``spec_crop_window_tensor_prod``), but
-  along a block at its low-pass scale (M-BORDER-TENSORPROD, OP-81). ``spec_border_tensor_prod``
-  and the functions that crop with it (``spec_crop_tensor_prod``, ``spec_mean_tensor_prod``,
-  ``spec_window_tensor_prod``, the ``"windows"`` of ``spec_masks_tensor_prod``) keep
-  M-BORDER-TENSORPROD and its reduction (OP-13); the statistics no longer use them.
-- The statistics are STL's full grids (M-S-TENSORPROD, "Shapes"): ``mean`` and ``var`` ``(Nb, Nc)``,
-  real; S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3 ``(Nb, Nc, Nc, *J, *J, *L, *L)`` indexed
-  ``[c1, c2, *j2, *j3, *l2, *l3]`` and S4 ``(Nb, Nc, Nc, *J, *J, *J, *L, *L, *L)`` indexed
+- The crop (M-CROP, since LF57; M-LOWPASS, "Windows", since LF60): the means of the statistics
+  take, along a block whose last filter is a wavelet, the width of M-CROP of that block, and
+  along a block at its low-pass scale the widths of M-LOWPASS, "Windows", at the start and the
+  end of each axis, each from the history of that block alone
+  (``spec_windows_lowpass_tensor_prod``, ``spec_map_window_lowpass_tensor_prod``).
+  ``spec_crop_width_tensor_prod`` and ``spec_crop_window_tensor_prod``, and the functions of the
+  wavelet scales alone in S3 and S4 that crop with them (``spec_scattering_tensor_prod``,
+  ``spec_scattering_masked_tensor_prod``, ``spec_windows_centred_tensor_prod``,
+  ``spec_statistics_centred_tensor_prod``), keep along a block at its low-pass scale the border
+  of M-BORDER-TENSORPROD, 0 (OP-81); the statistics no longer use them.
+  ``spec_border_tensor_prod`` and the functions that crop with it (``spec_crop_tensor_prod``,
+  ``spec_mean_tensor_prod``, ``spec_window_tensor_prod``, the ``"windows"`` of
+  ``spec_masks_tensor_prod``) keep M-BORDER-TENSORPROD and its reduction (OP-13); the
+  statistics no longer use them either.
+- The statistics are STL's full grids (M-S-TENSORPROD, "Shapes"), with J'_a = J_a + 1 on every
+  scale axis of block a since LF6 (M-LOWPASS, "Storage"): ``mean`` and ``var`` ``(Nb, Nc)``,
+  real; S1 and S2 ``(Nb, Nc, Nc, *J', *L)``, S3 ``(Nb, Nc, Nc, *J', *J', *L, *L)`` indexed
+  ``[c1, c2, *j2, *j3, *l2, *l3]`` and S4 ``(Nb, Nc, Nc, *J', *J', *J', *L, *L, *L)`` indexed
   ``[c1, c2, *j1, *j2, *j3, *l1, *l2, *l3]``, one axis per block in each group, complex, NaN
-  where no coefficient exists.
+  where no coefficient exists. The functions of the wavelet scales alone in S3 and S4 keep
+  ``*J`` on the scale axes of S3 and S4.
 
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
 the mapping in both directions; the functions of the masked path cite M-MASK-TENSORPROD, an
@@ -595,7 +605,8 @@ def spec_crop_width_tensor_prod(
     the sizes of block a, with L_a and the periodicity of block a): the operations of the other
     blocks act on other axes. A block with no wavelet filtering in its history, the data or a
     block at its low-pass scale, keeps its border of M-BORDER-TENSORPROD, 0: the low-pass filter
-    is not counted (OP-81, until LF60).
+    is not counted (OP-81). Since LF60 the statistics take there the widths of M-LOWPASS,
+    "Windows", instead (``spec_windows_lowpass_tensor_prod``), and no longer use this function.
     """
     blocks = _check_blocks(blocks)
     sizes = _block_sizes(spatial_shape, blocks)
