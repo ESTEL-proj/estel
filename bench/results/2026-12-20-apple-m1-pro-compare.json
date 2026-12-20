@@ -1,0 +1,3116 @@
+{
+  "schema": 5,
+  "date": "2026-12-20",
+  "machine": "apple-m1-pro",
+  "comparison": {
+    "a": {
+      "ref": "5f1a188",
+      "commit": "5f1a188f23ebc357ac5593532b540ff9e7f016ee"
+    },
+    "b": {
+      "ref": "origin/main",
+      "commit": "6d550f1a7e4955a4076263e84831662344195bd4"
+    },
+    "rounds": 3,
+    "ratios": {
+      "planar-periodic": {
+        "build": {
+          "ratios": [
+            0.8258812214219765,
+            1.2907733393611733,
+            1.3226387186792683
+          ],
+          "median": 1.2907733393611733,
+          "min": 0.8258812214219765,
+          "max": 1.3226387186792683
+        },
+        "forward": {
+          "ratios": [
+            0.9702800336975632,
+            1.027952331110525,
+            1.014431394583443
+          ],
+          "median": 1.014431394583443,
+          "min": 0.9702800336975632,
+          "max": 1.027952331110525
+        },
+        "gradient": {
+          "ratios": [
+            1.0427475252086487,
+            1.0453855112490555,
+            0.9888319909252037
+          ],
+          "median": 1.0427475252086487,
+          "min": 0.9888319909252037,
+          "max": 1.0453855112490555
+        },
+        "memory": {
+          "ratios": [
+            0.9151812188230369,
+            0.9941183210480082,
+            0.9709118920108576
+          ],
+          "median": 0.9709118920108576,
+          "min": 0.9151812188230369,
+          "max": 0.9941183210480082
+        },
+        "build_peak": {
+          "ratios": [
+            0.9484883091903589,
+            0.9948183130001311,
+            1.011603589017068
+          ],
+          "median": 0.9948183130001311,
+          "min": 0.9484883091903589,
+          "max": 1.011603589017068
+        },
+        "peak": {
+          "ratios": [
+            0.9124628255371189,
+            0.9964770394877922,
+            0.9761008712143662
+          ],
+          "median": 0.9761008712143662,
+          "min": 0.9124628255371189,
+          "max": 0.9964770394877922
+        }
+      },
+      "planar-masked": {
+        "build": {
+          "ratios": [
+            3.0933665699645885,
+            3.1982452518860085,
+            3.304588581377577
+          ],
+          "median": 3.1982452518860085,
+          "min": 3.0933665699645885,
+          "max": 3.304588581377577
+        },
+        "forward": {
+          "ratios": [
+            1.192140344673192,
+            1.1016299095730475,
+            1.1134652751678578
+          ],
+          "median": 1.1134652751678578,
+          "min": 1.1016299095730475,
+          "max": 1.192140344673192
+        },
+        "gradient": {
+          "ratios": [
+            1.2189787399574614,
+            1.259523227868657,
+            1.0528259172227727
+          ],
+          "median": 1.2189787399574614,
+          "min": 1.0528259172227727,
+          "max": 1.259523227868657
+        },
+        "memory": {
+          "ratios": [
+            1.1084430524138198,
+            1.0121698939560542,
+            1.0103668997067017
+          ],
+          "median": 1.0121698939560542,
+          "min": 1.0103668997067017,
+          "max": 1.1084430524138198
+        },
+        "build_peak": {
+          "ratios": [
+            1.1984100216815226,
+            1.2005646967189174,
+            1.2556242274412854
+          ],
+          "median": 1.2005646967189174,
+          "min": 1.1984100216815226,
+          "max": 1.2556242274412854
+        },
+        "peak": {
+          "ratios": [
+            1.0881319735681456,
+            1.0112337613576632,
+            1.0083457304373697
+          ],
+          "median": 1.0112337613576632,
+          "min": 1.0083457304373697,
+          "max": 1.0881319735681456
+        }
+      },
+      "planar-cross": {
+        "build": {
+          "ratios": [
+            1.3721561231471608,
+            1.317725545188953,
+            1.2925088349514784
+          ],
+          "median": 1.317725545188953,
+          "min": 1.2925088349514784,
+          "max": 1.3721561231471608
+        },
+        "forward": {
+          "ratios": [
+            1.0478044623071439,
+            1.0716718767359288,
+            1.0170103431262199
+          ],
+          "median": 1.0478044623071439,
+          "min": 1.0170103431262199,
+          "max": 1.0716718767359288
+        },
+        "gradient": {
+          "ratios": [
+            0.9975351140425294,
+            1.0138087580145394,
+            1.0738887531862722
+          ],
+          "median": 1.0138087580145394,
+          "min": 0.9975351140425294,
+          "max": 1.0738887531862722
+        },
+        "memory": {
+          "ratios": [
+            1.0278669878228288,
+            1.0028142271047367,
+            1.0137147072630943
+          ],
+          "median": 1.0137147072630943,
+          "min": 1.0028142271047367,
+          "max": 1.0278669878228288
+        },
+        "build_peak": {
+          "ratios": [
+            1.0293657807083134,
+            1.0050929294265494,
+            0.995877385464459
+          ],
+          "median": 1.0050929294265494,
+          "min": 0.995877385464459,
+          "max": 1.0293657807083134
+        },
+        "peak": {
+          "ratios": [
+            1.0186062799112876,
+            1.0007541833608296,
+            1.0108333724147633
+          ],
+          "median": 1.0108333724147633,
+          "min": 1.0007541833608296,
+          "max": 1.0186062799112876
+        }
+      },
+      "planar-open": {
+        "build": {
+          "ratios": [
+            5.632367575976979,
+            7.338185592465894,
+            5.768696277107747
+          ],
+          "median": 5.768696277107747,
+          "min": 5.632367575976979,
+          "max": 7.338185592465894
+        },
+        "forward": {
+          "ratios": [
+            1.1513036146661069,
+            1.0059972647883968,
+            1.1110872755277263
+          ],
+          "median": 1.1110872755277263,
+          "min": 1.0059972647883968,
+          "max": 1.1513036146661069
+        },
+        "gradient": {
+          "ratios": [
+            1.1259755989797928,
+            1.0300694566650417,
+            1.1872702390257825
+          ],
+          "median": 1.1259755989797928,
+          "min": 1.0300694566650417,
+          "max": 1.1872702390257825
+        },
+        "memory": {
+          "ratios": [
+            1.0354227071570272,
+            1.038503704823832,
+            1.0667878061510507
+          ],
+          "median": 1.038503704823832,
+          "min": 1.0354227071570272,
+          "max": 1.0667878061510507
+        },
+        "build_peak": {
+          "ratios": [
+            1.411727456940223,
+            1.4615183074605358,
+            1.4650507697346873
+          ],
+          "median": 1.4615183074605358,
+          "min": 1.411727456940223,
+          "max": 1.4650507697346873
+        },
+        "peak": {
+          "ratios": [
+            1.0276801271665699,
+            1.0319567429638967,
+            1.052587684751888
+          ],
+          "median": 1.0319567429638967,
+          "min": 1.0276801271665699,
+          "max": 1.052587684751888
+        }
+      },
+      "tensor-prod-2d1d-64": {
+        "build": {
+          "ratios": [
+            1.5564023838573193,
+            1.543439034801526,
+            1.4954585339775683
+          ],
+          "median": 1.543439034801526,
+          "min": 1.4954585339775683,
+          "max": 1.5564023838573193
+        },
+        "forward": {
+          "ratios": [
+            1.1368775102644404,
+            1.1592359829811594,
+            1.1898238648148352
+          ],
+          "median": 1.1592359829811594,
+          "min": 1.1368775102644404,
+          "max": 1.1898238648148352
+        },
+        "gradient": {
+          "ratios": [
+            1.1703267895083815,
+            1.1931720433690012,
+            1.126897689408409
+          ],
+          "median": 1.1703267895083815,
+          "min": 1.126897689408409,
+          "max": 1.1931720433690012
+        },
+        "memory": {
+          "ratios": [
+            1.0743297958487832,
+            1.0583436722914148,
+            1.1386204360734729
+          ],
+          "median": 1.0743297958487832,
+          "min": 1.0583436722914148,
+          "max": 1.1386204360734729
+        },
+        "build_peak": {
+          "ratios": [
+            1.0141806374660394,
+            1.022252466825451,
+            0.9857190082644628
+          ],
+          "median": 1.0141806374660394,
+          "min": 0.9857190082644628,
+          "max": 1.022252466825451
+        },
+        "peak": {
+          "ratios": [
+            1.0695368694949978,
+            1.0541808852467183,
+            1.1297992873804825
+          ],
+          "median": 1.0695368694949978,
+          "min": 1.0541808852467183,
+          "max": 1.1297992873804825
+        }
+      },
+      "healpix-masked-64": {
+        "build": {
+          "ratios": [
+            0.9945127397366941,
+            1.041382142964831,
+            0.9926262708636507
+          ],
+          "median": 0.9945127397366941,
+          "min": 0.9926262708636507,
+          "max": 1.041382142964831
+        },
+        "forward": {
+          "ratios": [
+            1.0627062768453006,
+            1.043150693883284,
+            0.8085812124690532
+          ],
+          "median": 1.043150693883284,
+          "min": 0.8085812124690532,
+          "max": 1.0627062768453006
+        },
+        "gradient": {
+          "ratios": [
+            0.9995792401085244,
+            0.9809500537525887,
+            0.6683852350081881
+          ],
+          "median": 0.9809500537525887,
+          "min": 0.6683852350081881,
+          "max": 0.9995792401085244
+        },
+        "memory": {
+          "ratios": [
+            1.1558030223899456,
+            1.0151915892485206,
+            1.0140717144060658
+          ],
+          "median": 1.0151915892485206,
+          "min": 1.0140717144060658,
+          "max": 1.1558030223899456
+        },
+        "build_peak": {
+          "ratios": [
+            1.0242570414726104,
+            1.0339023167743373,
+            1.0085614111379881
+          ],
+          "median": 1.0242570414726104,
+          "min": 1.0085614111379881,
+          "max": 1.0339023167743373
+        },
+        "peak": {
+          "ratios": [
+            1.1296296296296295,
+            1.0133873741095554,
+            1.0126029125229477
+          ],
+          "median": 1.0133873741095554,
+          "min": 1.0126029125229477,
+          "max": 1.1296296296296295
+        }
+      },
+      "2d-default-256": {
+        "build": {
+          "ratios": [
+            2.447642101000559,
+            4.13261545208248,
+            2.8341489469249965
+          ],
+          "median": 2.8341489469249965,
+          "min": 2.447642101000559,
+          "max": 4.13261545208248
+        },
+        "forward": {
+          "ratios": [
+            1.4053861950502662,
+            1.1186609971786021,
+            1.1031302119040474
+          ],
+          "median": 1.1186609971786021,
+          "min": 1.1031302119040474,
+          "max": 1.4053861950502662
+        },
+        "gradient": {
+          "ratios": [
+            1.330305779611288,
+            1.3026631103730986,
+            1.2844235755017883
+          ],
+          "median": 1.3026631103730986,
+          "min": 1.2844235755017883,
+          "max": 1.330305779611288
+        },
+        "memory": {
+          "ratios": [
+            1.0359785897137537,
+            1.0013014781072789,
+            1.0180513989834212
+          ],
+          "median": 1.0180513989834212,
+          "min": 1.0013014781072789,
+          "max": 1.0359785897137537
+        },
+        "build_peak": {
+          "ratios": [
+            1.0367063492063493,
+            1.0376421793502169,
+            1.0255013617231987
+          ],
+          "median": 1.0367063492063493,
+          "min": 1.0255013617231987,
+          "max": 1.0376421793502169
+        },
+        "peak": {
+          "ratios": [
+            1.025871110593171,
+            1.0023844140738587,
+            1.011592578390018
+          ],
+          "median": 1.011592578390018,
+          "min": 1.0023844140738587,
+          "max": 1.025871110593171
+        }
+      }
+    },
+    "first_calls": {
+      "planar-periodic": {
+        "a_first_apply_seconds": 0.10208854218944907,
+        "a_forward_first_seconds": 0.08057020790874958,
+        "a_forward_seconds": 0.07920462498441339,
+        "a_gradient_first_seconds": 0.8862206251360476,
+        "a_gradient_seconds": 0.22713379189372063,
+        "b_first_apply_seconds": 0.10299687506631017,
+        "b_forward_first_seconds": 0.08009004173800349,
+        "b_forward_seconds": 0.08002587500959635,
+        "b_gradient_first_seconds": 0.7968159168958664,
+        "b_gradient_seconds": 0.2356776250526309
+      },
+      "planar-masked": {
+        "a_first_apply_seconds": 0.09981454210355878,
+        "a_forward_first_seconds": 0.08527199970558286,
+        "a_forward_seconds": 0.08397870790213346,
+        "a_gradient_first_seconds": 0.8080142079852521,
+        "a_gradient_seconds": 0.23801995906978846,
+        "b_first_apply_seconds": 0.11099512502551079,
+        "b_forward_first_seconds": 0.09867120813578367,
+        "b_forward_seconds": 0.09664608305320144,
+        "b_gradient_first_seconds": 0.8059584167785943,
+        "b_gradient_seconds": 0.2791050421074033
+      },
+      "planar-cross": {
+        "a_first_apply_seconds": 0.06752658262848854,
+        "a_forward_first_seconds": 0.053921792190521955,
+        "a_forward_seconds": 0.056306375190615654,
+        "a_gradient_first_seconds": 0.7029208750464022,
+        "a_gradient_seconds": 0.15835766680538654,
+        "b_first_apply_seconds": 0.06507308268919587,
+        "b_forward_first_seconds": 0.0569214578717947,
+        "b_forward_seconds": 0.057264165952801704,
+        "b_gradient_first_seconds": 0.7041357913985848,
+        "b_gradient_seconds": 0.15815745806321502
+      },
+      "planar-open": {
+        "a_first_apply_seconds": 0.10738874971866608,
+        "a_forward_first_seconds": 0.085700707975775,
+        "a_forward_seconds": 0.08627487532794476,
+        "a_gradient_first_seconds": 0.886503541842103,
+        "a_gradient_seconds": 0.2461743331514299,
+        "b_first_apply_seconds": 0.11406974960118532,
+        "b_forward_first_seconds": 0.09699820773676038,
+        "b_forward_seconds": 0.09585891617462039,
+        "b_gradient_first_seconds": 0.8692860826849937,
+        "b_gradient_seconds": 0.2806351659819484
+      },
+      "tensor-prod-2d1d-64": {
+        "a_first_apply_seconds": 0.7829862087965012,
+        "a_forward_first_seconds": 0.7270176252350211,
+        "a_forward_seconds": 0.7295295833609998,
+        "a_gradient_first_seconds": 2.767518416978419,
+        "a_gradient_seconds": 1.9697974161244929,
+        "b_first_apply_seconds": 0.8937953752465546,
+        "b_forward_first_seconds": 0.8229055418632925,
+        "b_forward_seconds": 0.8427650416269898,
+        "b_gradient_first_seconds": 3.362710624933243,
+        "b_gradient_seconds": 2.35030720802024
+      },
+      "healpix-masked-64": {
+        "a_first_apply_seconds": 0.20581170823425055,
+        "a_forward_first_seconds": 0.17885150015354156,
+        "a_forward_seconds": 0.17807554174214602,
+        "a_gradient_first_seconds": 1.7753431247547269,
+        "a_gradient_seconds": 1.0798827921971679,
+        "b_first_apply_seconds": 0.19175279093906283,
+        "b_forward_first_seconds": 0.1919713751412928,
+        "b_forward_seconds": 0.1857596249319613,
+        "b_gradient_first_seconds": 1.7491936669684947,
+        "b_gradient_seconds": 1.0514550828374922
+      },
+      "2d-default-256": {
+        "a_first_apply_seconds": 0.044562624767422676,
+        "a_forward_first_seconds": 0.034012250136584044,
+        "a_forward_seconds": 0.032507041934877634,
+        "a_gradient_first_seconds": 0.7517191669903696,
+        "a_gradient_seconds": 0.09219629177823663,
+        "b_first_apply_seconds": 0.05047883279621601,
+        "b_forward_first_seconds": 0.04493704158812761,
+        "b_forward_seconds": 0.037079417146742344,
+        "b_gradient_first_seconds": 0.7387112500146031,
+        "b_gradient_seconds": 0.12010070821270347
+      }
+    },
+    "verdict": {
+      "below_1_in_every_round": [
+        "planar-periodic: memory",
+        "healpix-masked-64: gradient"
+      ],
+      "above_1.05_in_a_round": [
+        "planar-masked: forward",
+        "planar-masked: gradient",
+        "planar-cross: forward",
+        "planar-cross: gradient",
+        "planar-open: forward",
+        "planar-open: gradient",
+        "tensor-prod-2d1d-64: forward",
+        "tensor-prod-2d1d-64: gradient",
+        "healpix-masked-64: forward",
+        "2d-default-256: forward",
+        "2d-default-256: gradient"
+      ]
+    }
+  },
+  "backend": "torch",
+  "check_mode": "oracle",
+  "settings": {
+    "dtype": "float32",
+    "device": "cpu",
+    "threads": 4,
+    "warmup": 1,
+    "repeats": 5
+  },
+  "cases": {
+    "planar-periodic": {
+      "name": "planar-periodic",
+      "shape": [
+        512,
+        512
+      ],
+      "channels": 1,
+      "J": 7,
+      "L": 4,
+      "pbc": true,
+      "seed": 1,
+      "target_seed": 2,
+      "mask_seed": null,
+      "mask_holes": [],
+      "blocks": [],
+      "geometry": "2D",
+      "mask_discs": [],
+      "defaults": false,
+      "spectrum_method": ""
+    },
+    "planar-masked": {
+      "name": "planar-masked",
+      "shape": [
+        512,
+        512
+      ],
+      "channels": 1,
+      "J": 7,
+      "L": 4,
+      "pbc": false,
+      "seed": 3,
+      "target_seed": 4,
+      "mask_seed": 5,
+      "mask_holes": [
+        112,
+        88,
+        64,
+        40,
+        24
+      ],
+      "blocks": [],
+      "geometry": "2D",
+      "mask_discs": [],
+      "defaults": false,
+      "spectrum_method": ""
+    },
+    "planar-cross": {
+      "name": "planar-cross",
+      "shape": [
+        256,
+        256
+      ],
+      "channels": 2,
+      "J": 6,
+      "L": 4,
+      "pbc": true,
+      "seed": 6,
+      "target_seed": 7,
+      "mask_seed": null,
+      "mask_holes": [],
+      "blocks": [],
+      "geometry": "2D",
+      "mask_discs": [],
+      "defaults": false,
+      "spectrum_method": ""
+    },
+    "planar-open": {
+      "name": "planar-open",
+      "shape": [
+        512,
+        512
+      ],
+      "channels": 1,
+      "J": 7,
+      "L": 4,
+      "pbc": false,
+      "seed": 3,
+      "target_seed": 4,
+      "mask_seed": null,
+      "mask_holes": [],
+      "blocks": [],
+      "geometry": "2D",
+      "mask_discs": [],
+      "defaults": false,
+      "spectrum_method": ""
+    },
+    "tensor-prod-2d1d-64": {
+      "name": "tensor-prod-2d1d-64",
+      "shape": [
+        64,
+        64,
+        32
+      ],
+      "channels": 1,
+      "J": [
+        4,
+        3
+      ],
+      "L": [
+        4,
+        2
+      ],
+      "pbc": [
+        true,
+        true
+      ],
+      "seed": 8,
+      "target_seed": 9,
+      "mask_seed": null,
+      "mask_holes": [],
+      "blocks": [
+        "2D",
+        "1D"
+      ],
+      "geometry": "2D",
+      "mask_discs": [],
+      "defaults": false,
+      "spectrum_method": ""
+    },
+    "healpix-masked-64": {
+      "name": "healpix-masked-64",
+      "shape": [
+        49152
+      ],
+      "channels": 1,
+      "J": 5,
+      "L": 4,
+      "pbc": true,
+      "seed": 10,
+      "target_seed": 11,
+      "mask_seed": 12,
+      "mask_holes": [],
+      "blocks": [],
+      "geometry": "healpix",
+      "mask_discs": [
+        21,
+        19,
+        16,
+        13,
+        10
+      ],
+      "defaults": false,
+      "spectrum_method": ""
+    },
+    "2d-default-256": {
+      "name": "2d-default-256",
+      "shape": [
+        256,
+        256
+      ],
+      "channels": 1,
+      "J": 6,
+      "L": 4,
+      "pbc": false,
+      "seed": 13,
+      "target_seed": 14,
+      "mask_seed": null,
+      "mask_holes": [],
+      "blocks": [],
+      "geometry": "2D",
+      "mask_discs": [],
+      "defaults": true,
+      "spectrum_method": "pbc_mask"
+    }
+  },
+  "environments": {
+    "native": {
+      "cpu": "Apple M1 Pro",
+      "architecture": "arm64",
+      "cores": 10,
+      "memory_bytes": 34359738368,
+      "os": "macOS-26.6.2-arm64-arm-64bit",
+      "python": "3.11.18",
+      "power": {
+        "source": "AC Power",
+        "low_power_mode": false
+      },
+      "versions": {
+        "numpy": "2.4.6",
+        "torch": "2.15.0"
+      }
+    }
+  },
+  "runs": [
+    {
+      "case": "planar-periodic",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ac20ece495f1f09f53d7fd97f877cf9dedcbcf74a2b5212f8ba9c78f188e46d4",
+      "build_seconds": 0.05605512484908104,
+      "build_peak_rss_bytes": 272580608,
+      "forward_seconds": 0.07920462498441339,
+      "forward_runs": [
+        0.08040070813149214,
+        0.07782087521627545,
+        0.07869708305224776,
+        0.079326749779284,
+        0.07920462498441339
+      ],
+      "forward_first_seconds": 0.07999970810487866,
+      "first_apply_seconds": 0.10208854218944907,
+      "gradient_seconds": 0.22601600037887692,
+      "gradient_runs": [
+        0.24457970820367336,
+        0.22528737504035234,
+        0.22601600037887692,
+        0.2320691253989935,
+        0.22187358420342207
+      ],
+      "gradient_first_seconds": 2.7821123749017715,
+      "peak_rss_bytes": 1178959872,
+      "baseline_rss_bytes": 239599616,
+      "coefficients": 11706,
+      "loss": 0.00414691399782896,
+      "side": "a",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-periodic",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ac20ece495f1f09f53d7fd97f877cf9dedcbcf74a2b5212f8ba9c78f188e46d4",
+      "build_seconds": 0.04629487497732043,
+      "build_peak_rss_bytes": 258539520,
+      "forward_seconds": 0.07685066619887948,
+      "forward_runs": [
+        0.07961804186925292,
+        0.0773158329539001,
+        0.07685066619887948,
+        0.07636591698974371,
+        0.07659591594710946
+      ],
+      "forward_first_seconds": 0.08546937489882112,
+      "first_apply_seconds": 0.10299687506631017,
+      "gradient_seconds": 0.2356776250526309,
+      "gradient_runs": [
+        0.2391967922449112,
+        0.23897554073482752,
+        0.2346172919496894,
+        0.2356776250526309,
+        0.23468579165637493
+      ],
+      "gradient_first_seconds": 0.7968159168958664,
+      "peak_rss_bytes": 1075757056,
+      "baseline_rss_bytes": 216072192,
+      "coefficients": 12720,
+      "loss": 0.00652505736798048,
+      "side": "b",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7774664940749589,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.28629937777395364,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0006081667312874847,
+          "var": 0.0005700521660872487,
+          "S1": 0.0014120303278589545,
+          "S2": 0.0017512199512297283,
+          "S3": 0.018300757636177056,
+          "S4": 0.032597443312140525
+        },
+        "oracle_seconds": 7.369183667004108
+      }
+    },
+    {
+      "case": "planar-periodic",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ac20ece495f1f09f53d7fd97f877cf9dedcbcf74a2b5212f8ba9c78f188e46d4",
+      "build_seconds": 0.03544929111376405,
+      "build_peak_rss_bytes": 249790464,
+      "forward_seconds": 0.07784979185089469,
+      "forward_runs": [
+        0.07802208373323083,
+        0.07784979185089469,
+        0.07725699990987778,
+        0.07973708305507898,
+        0.07728879107162356
+      ],
+      "forward_first_seconds": 0.08381120814010501,
+      "first_apply_seconds": 0.10513233300298452,
+      "gradient_seconds": 0.22713379189372063,
+      "gradient_runs": [
+        0.2302909167483449,
+        0.21903566736727953,
+        0.22884516697376966,
+        0.22713379189372063,
+        0.22535074967890978
+      ],
+      "gradient_first_seconds": 0.7828853339888155,
+      "peak_rss_bytes": 1069645824,
+      "baseline_rss_bytes": 211681280,
+      "coefficients": 11706,
+      "loss": 0.00414691399782896,
+      "side": "a",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-periodic",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ac20ece495f1f09f53d7fd97f877cf9dedcbcf74a2b5212f8ba9c78f188e46d4",
+      "build_seconds": 0.045756999868899584,
+      "build_peak_rss_bytes": 248496128,
+      "forward_seconds": 0.08002587500959635,
+      "forward_runs": [
+        0.08034416614100337,
+        0.08167749969288707,
+        0.08002587500959635,
+        0.07909329188987613,
+        0.07656529080122709
+      ],
+      "forward_first_seconds": 0.07964566675946116,
+      "first_apply_seconds": 0.10391300031915307,
+      "gradient_seconds": 0.23744237516075373,
+      "gradient_runs": [
+        0.23744237516075373,
+        0.23266000021249056,
+        0.24032875010743737,
+        0.2400387078523636,
+        0.2320546656847
+      ],
+      "gradient_first_seconds": 0.7921409998089075,
+      "peak_rss_bytes": 1065877504,
+      "baseline_rss_bytes": 212959232,
+      "coefficients": 12720,
+      "loss": 0.00652505736798048,
+      "side": "b",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7774664940749589,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.28629937777395364,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0006081667312874847,
+          "var": 0.0005700521660872487,
+          "S1": 0.0014120303278589545,
+          "S2": 0.0017512199512297283,
+          "S3": 0.018300757636177056,
+          "S4": 0.032597443312140525
+        },
+        "oracle_seconds": 7.369183667004108
+      }
+    },
+    {
+      "case": "planar-periodic",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ac20ece495f1f09f53d7fd97f877cf9dedcbcf74a2b5212f8ba9c78f188e46d4",
+      "build_seconds": 0.03378004161641002,
+      "build_peak_rss_bytes": 242860032,
+      "forward_seconds": 0.07998187514021993,
+      "forward_runs": [
+        0.08186133299022913,
+        0.07998187514021993,
+        0.07822099979966879,
+        0.07911725016310811,
+        0.08352049998939037
+      ],
+      "forward_first_seconds": 0.08057020790874958,
+      "first_apply_seconds": 0.1015518750064075,
+      "gradient_seconds": 0.2301102909259498,
+      "gradient_runs": [
+        0.22537445928901434,
+        0.2301102909259498,
+        0.227615958545357,
+        0.23247845890000463,
+        0.23073991620913148
+      ],
+      "gradient_first_seconds": 0.8862206251360476,
+      "peak_rss_bytes": 1105788928,
+      "baseline_rss_bytes": 212467712,
+      "coefficients": 11706,
+      "loss": 0.00414691399782896,
+      "side": "a",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-periodic",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ac20ece495f1f09f53d7fd97f877cf9dedcbcf74a2b5212f8ba9c78f188e46d4",
+      "build_seconds": 0.0446787909604609,
+      "build_peak_rss_bytes": 245678080,
+      "forward_seconds": 0.0811361251398921,
+      "forward_runs": [
+        0.07808974990621209,
+        0.08571875002235174,
+        0.08228045888245106,
+        0.0811361251398921,
+        0.07893062476068735
+      ],
+      "forward_first_seconds": 0.08009004173800349,
+      "first_apply_seconds": 0.10253545781597495,
+      "gradient_seconds": 0.22754041710868478,
+      "gradient_runs": [
+        0.2435566671192646,
+        0.22602587472647429,
+        0.22250162484124303,
+        0.22754041710868478,
+        0.22996054217219353
+      ],
+      "gradient_first_seconds": 0.8143511670641601,
+      "peak_rss_bytes": 1079361536,
+      "baseline_rss_bytes": 212025344,
+      "coefficients": 12720,
+      "loss": 0.00652505736798048,
+      "side": "b",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7774664940749589,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.28629937777395364,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0006081667312874847,
+          "var": 0.0005700521660872487,
+          "S1": 0.0014120303278589545,
+          "S2": 0.0017512199512297283,
+          "S3": 0.018300757636177056,
+          "S4": 0.032597443312140525
+        },
+        "oracle_seconds": 7.369183667004108
+      }
+    },
+    {
+      "case": "planar-masked",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3b505a3047e9b8dc5f779a3d1cb7e465840a255ef7c306209f049afde1b60647",
+      "build_seconds": 0.08833554061129689,
+      "build_peak_rss_bytes": 340049920,
+      "forward_seconds": 0.08223220892250538,
+      "forward_runs": [
+        0.08889637468382716,
+        0.08138624997809529,
+        0.08223220892250538,
+        0.08076183265075088,
+        0.08507737517356873
+      ],
+      "forward_first_seconds": 0.08527199970558286,
+      "first_apply_seconds": 0.10595220793038607,
+      "gradient_seconds": 0.22896629199385643,
+      "gradient_runs": [
+        0.23835033411160111,
+        0.2269994169473648,
+        0.23394200019538403,
+        0.22755541559308767,
+        0.22896629199385643
+      ],
+      "gradient_first_seconds": 0.9402939579449594,
+      "peak_rss_bytes": 1058717696,
+      "baseline_rss_bytes": 211288064,
+      "coefficients": 7090,
+      "loss": 0.006406764965504408,
+      "side": "a",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-masked",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3b505a3047e9b8dc5f779a3d1cb7e465840a255ef7c306209f049afde1b60647",
+      "build_seconds": 0.2732542082667351,
+      "build_peak_rss_bytes": 407519232,
+      "forward_seconds": 0.0980323338881135,
+      "forward_runs": [
+        0.09653104096651077,
+        0.0980323338881135,
+        0.10049895802512765,
+        0.09724516607820988,
+        0.09995204117149115
+      ],
+      "forward_first_seconds": 0.09867120813578367,
+      "first_apply_seconds": 0.11064379196614027,
+      "gradient_seconds": 0.2791050421074033,
+      "gradient_runs": [
+        0.2810039999894798,
+        0.2791050421074033,
+        0.28890458308160305,
+        0.27284425031393766,
+        0.2683308329433203
+      ],
+      "gradient_first_seconds": 0.8359318329021335,
+      "peak_rss_bytes": 1152024576,
+      "baseline_rss_bytes": 212697088,
+      "coefficients": 7656,
+      "loss": 0.0061150044202804565,
+      "side": "b",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7817628819699898,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.7645585502318933,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.00031535881321296844,
+          "var": 0.00045091136105485373,
+          "S1": 0.0016854310558733403,
+          "S2": 0.002497964987772951,
+          "S3": 0.032864335707675024,
+          "S4": 0.06034934201152188
+        },
+        "oracle_seconds": 8.76718004187569
+      }
+    },
+    {
+      "case": "planar-masked",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3b505a3047e9b8dc5f779a3d1cb7e465840a255ef7c306209f049afde1b60647",
+      "build_seconds": 0.08399612503126264,
+      "build_peak_rss_bytes": 336560128,
+      "forward_seconds": 0.08773008268326521,
+      "forward_runs": [
+        0.08229704108089209,
+        0.08433366706594825,
+        0.08773008268326521,
+        0.08886250015348196,
+        0.09471229184418917
+      ],
+      "forward_first_seconds": 0.08253745874390006,
+      "first_apply_seconds": 0.09981454210355878,
+      "gradient_seconds": 0.23801995906978846,
+      "gradient_runs": [
+        0.3044782914221287,
+        0.25323020899668336,
+        0.22931295773014426,
+        0.2183149172924459,
+        0.23801995906978846
+      ],
+      "gradient_first_seconds": 0.8080142079852521,
+      "peak_rss_bytes": 1090928640,
+      "baseline_rss_bytes": 211812352,
+      "coefficients": 7090,
+      "loss": 0.006406764965504408,
+      "side": "a",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-masked",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3b505a3047e9b8dc5f779a3d1cb7e465840a255ef7c306209f049afde1b60647",
+      "build_seconds": 0.2686402080580592,
+      "build_peak_rss_bytes": 404062208,
+      "forward_seconds": 0.09664608305320144,
+      "forward_runs": [
+        0.10042937472462654,
+        0.09934137482196093,
+        0.09664608305320144,
+        0.09466937510296702,
+        0.09427074994891882
+      ],
+      "forward_first_seconds": 0.09908483317121863,
+      "first_apply_seconds": 0.11099512502551079,
+      "gradient_seconds": 0.2997916671447456,
+      "gradient_runs": [
+        0.2876562913879752,
+        0.3024543751962483,
+        0.2997916671447456,
+        0.3148175831884146,
+        0.2988115409389138
+      ],
+      "gradient_first_seconds": 0.8059584167785943,
+      "peak_rss_bytes": 1103183872,
+      "baseline_rss_bytes": 213368832,
+      "coefficients": 7656,
+      "loss": 0.0061150044202804565,
+      "side": "b",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7817628819699898,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.7645585502318933,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.00031535881321296844,
+          "var": 0.00045091136105485373,
+          "S1": 0.0016854310558733403,
+          "S2": 0.002497964987772951,
+          "S3": 0.032864335707675024,
+          "S4": 0.06034934201152188
+        },
+        "oracle_seconds": 8.76718004187569
+      }
+    },
+    {
+      "case": "planar-masked",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3b505a3047e9b8dc5f779a3d1cb7e465840a255ef7c306209f049afde1b60647",
+      "build_seconds": 0.08217533305287361,
+      "build_peak_rss_bytes": 331366400,
+      "forward_seconds": 0.08397870790213346,
+      "forward_runs": [
+        0.09221429191529751,
+        0.08536775037646294,
+        0.08397870790213346,
+        0.07997529162093997,
+        0.08167516626417637
+      ],
+      "forward_first_seconds": 0.085958416108042,
+      "first_apply_seconds": 0.09487812500447035,
+      "gradient_seconds": 0.2618616670370102,
+      "gradient_runs": [
+        0.3393931249156594,
+        0.2496895412914455,
+        0.24278549989685416,
+        0.2618616670370102,
+        0.270860958378762
+      ],
+      "gradient_first_seconds": 0.8030227911658585,
+      "peak_rss_bytes": 1101332480,
+      "baseline_rss_bytes": 213139456,
+      "coefficients": 7090,
+      "loss": 0.006406764965504408,
+      "side": "a",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-masked",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3b505a3047e9b8dc5f779a3d1cb7e465840a255ef7c306209f049afde1b60647",
+      "build_seconds": 0.2715556672774255,
+      "build_peak_rss_bytes": 416071680,
+      "forward_seconds": 0.09350737510249019,
+      "forward_runs": [
+        0.09278308413922787,
+        0.09396325005218387,
+        0.09280912531539798,
+        0.09386424999684095,
+        0.09350737510249019
+      ],
+      "forward_first_seconds": 0.09696291666477919,
+      "first_apply_seconds": 0.11163999978452921,
+      "gradient_seconds": 0.27569474978372455,
+      "gradient_runs": [
+        0.27824883395805955,
+        0.264212082605809,
+        0.2842440828680992,
+        0.27569474978372455,
+        0.2726249173283577
+      ],
+      "gradient_first_seconds": 0.7942600417882204,
+      "peak_rss_bytes": 1110523904,
+      "baseline_rss_bytes": 213123072,
+      "coefficients": 7656,
+      "loss": 0.0061150044202804565,
+      "side": "b",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7817628819699898,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.7645585502318933,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.00031535881321296844,
+          "var": 0.00045091136105485373,
+          "S1": 0.0016854310558733403,
+          "S2": 0.002497964987772951,
+          "S3": 0.032864335707675024,
+          "S4": 0.06034934201152188
+        },
+        "oracle_seconds": 8.76718004187569
+      }
+    },
+    {
+      "case": "planar-cross",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ea2d5516b628e2188f75f93deb251f51f39f8bb2d7752b8429c6de8b35925f3f",
+      "build_seconds": 0.03322362480685115,
+      "build_peak_rss_bytes": 241025024,
+      "forward_seconds": 0.05727237509563565,
+      "forward_runs": [
+        0.05727237509563565,
+        0.05947241606190801,
+        0.05773704219609499,
+        0.052837541326880455,
+        0.05568254180252552
+      ],
+      "forward_first_seconds": 0.05261899996548891,
+      "first_apply_seconds": 0.06752658262848854,
+      "gradient_seconds": 0.15835766680538654,
+      "gradient_runs": [
+        0.1642025001347065,
+        0.15257745888084173,
+        0.15835766680538654,
+        0.15554879186674953,
+        0.15887916600331664
+      ],
+      "gradient_first_seconds": 0.7062934171408415,
+      "peak_rss_bytes": 701808640,
+      "baseline_rss_bytes": 212058112,
+      "coefficients": 31508,
+      "loss": 0.00979235302656889,
+      "side": "a",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-cross",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ea2d5516b628e2188f75f93deb251f51f39f8bb2d7752b8429c6de8b35925f3f",
+      "build_seconds": 0.04558800021186471,
+      "build_peak_rss_bytes": 248102912,
+      "forward_seconds": 0.06001025019213557,
+      "forward_runs": [
+        0.05964129185304046,
+        0.06096887495368719,
+        0.06001025019213557,
+        0.058966957964003086,
+        0.07497783284634352
+      ],
+      "forward_first_seconds": 0.057610874995589256,
+      "first_apply_seconds": 0.06792825041338801,
+      "gradient_seconds": 0.15796733321622014,
+      "gradient_runs": [
+        0.16589870769530535,
+        0.16027587465941906,
+        0.15645245928317308,
+        0.1562399580143392,
+        0.15796733321622014
+      ],
+      "gradient_first_seconds": 0.7041357913985848,
+      "peak_rss_bytes": 714866688,
+      "baseline_rss_bytes": 211468288,
+      "coefficients": 34602,
+      "loss": 0.014052842743694782,
+      "side": "b",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7829826288511219,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.49870958809366145,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0008457571035234406,
+          "var": 0.0001663894896451704,
+          "S1": 0.002721359915511557,
+          "S2": 0.002618574571694883,
+          "S3": 0.03174699912632102,
+          "S4": 0.06560494646690854
+        },
+        "oracle_seconds": 1.8505606669932604
+      }
+    },
+    {
+      "case": "planar-cross",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ea2d5516b628e2188f75f93deb251f51f39f8bb2d7752b8429c6de8b35925f3f",
+      "build_seconds": 0.03392445808276534,
+      "build_peak_rss_bytes": 247709696,
+      "forward_seconds": 0.052861833944916725,
+      "forward_runs": [
+        0.05580454180017114,
+        0.052861833944916725,
+        0.05170299997553229,
+        0.051829082891345024,
+        0.05334304226562381
+      ],
+      "forward_first_seconds": 0.053921792190521955,
+      "first_apply_seconds": 0.06200120784342289,
+      "gradient_seconds": 0.1595031670294702,
+      "gradient_runs": [
+        0.14984604204073548,
+        0.14812137512490153,
+        0.1595031670294702,
+        0.19012141600251198,
+        0.17354424996301532
+      ],
+      "gradient_first_seconds": 0.6756187081336975,
+      "peak_rss_bytes": 695173120,
+      "baseline_rss_bytes": 211959808,
+      "coefficients": 31508,
+      "loss": 0.00979235302656889,
+      "side": "a",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-cross",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ea2d5516b628e2188f75f93deb251f51f39f8bb2d7752b8429c6de8b35925f3f",
+      "build_seconds": 0.04470312502235174,
+      "build_peak_rss_bytes": 248971264,
+      "forward_seconds": 0.05665054079145193,
+      "forward_runs": [
+        0.055311666801571846,
+        0.057504209224134684,
+        0.05556274997070432,
+        0.05952058266848326,
+        0.05665054079145193
+      ],
+      "forward_first_seconds": 0.0569214578717947,
+      "first_apply_seconds": 0.06507308268919587,
+      "gradient_seconds": 0.16170570766553283,
+      "gradient_runs": [
+        0.16170570766553283,
+        0.1600314578972757,
+        0.1541106249205768,
+        0.16482804156839848,
+        0.18175033293664455
+      ],
+      "gradient_first_seconds": 0.6788600422441959,
+      "peak_rss_bytes": 695697408,
+      "baseline_rss_bytes": 211124224,
+      "coefficients": 34602,
+      "loss": 0.014052842743694782,
+      "side": "b",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7829826288511219,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.49870958809366145,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0008457571035234406,
+          "var": 0.0001663894896451704,
+          "S1": 0.002721359915511557,
+          "S2": 0.002618574571694883,
+          "S3": 0.03174699912632102,
+          "S4": 0.06560494646690854
+        },
+        "oracle_seconds": 1.8505606669932604
+      }
+    },
+    {
+      "case": "planar-cross",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ea2d5516b628e2188f75f93deb251f51f39f8bb2d7752b8429c6de8b35925f3f",
+      "build_seconds": 0.03494837461039424,
+      "build_peak_rss_bytes": 246398976,
+      "forward_seconds": 0.056306375190615654,
+      "forward_runs": [
+        0.056306375190615654,
+        0.055927416775375605,
+        0.0581302079372108,
+        0.05459387507289648,
+        0.059488417115062475
+      ],
+      "forward_first_seconds": 0.06217887485399842,
+      "first_apply_seconds": 0.07156287506222725,
+      "gradient_seconds": 0.1472754580900073,
+      "gradient_runs": [
+        0.16097158333286643,
+        0.1521488749422133,
+        0.1400782079435885,
+        0.14267575042322278,
+        0.1472754580900073
+      ],
+      "gradient_first_seconds": 0.7029208750464022,
+      "peak_rss_bytes": 698712064,
+      "baseline_rss_bytes": 210108416,
+      "coefficients": 31508,
+      "loss": 0.00979235302656889,
+      "side": "a",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-cross",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "ea2d5516b628e2188f75f93deb251f51f39f8bb2d7752b8429c6de8b35925f3f",
+      "build_seconds": 0.04517108295112848,
+      "build_peak_rss_bytes": 245383168,
+      "forward_seconds": 0.057264165952801704,
+      "forward_runs": [
+        0.057264165952801704,
+        0.06158612482249737,
+        0.06480170786380768,
+        0.05674004228785634,
+        0.05419375002384186
+      ],
+      "forward_first_seconds": 0.05592462467029691,
+      "first_apply_seconds": 0.06436466705054045,
+      "gradient_seconds": 0.15815745806321502,
+      "gradient_runs": [
+        0.15905250003561378,
+        0.15815745806321502,
+        0.1561929159797728,
+        0.1566127920523286,
+        0.17265491606667638
+      ],
+      "gradient_first_seconds": 0.7348228329792619,
+      "peak_rss_bytes": 706281472,
+      "baseline_rss_bytes": 210976768,
+      "coefficients": 34602,
+      "loss": 0.014052842743694782,
+      "side": "b",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7829826288511219,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.49870958809366145,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0008457571035234406,
+          "var": 0.0001663894896451704,
+          "S1": 0.002721359915511557,
+          "S2": 0.002618574571694883,
+          "S3": 0.03174699912632102,
+          "S4": 0.06560494646690854
+        },
+        "oracle_seconds": 1.8505606669932604
+      }
+    },
+    {
+      "case": "planar-open",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "f8882ba8709891853cc7831b3f4518daff543cc7027a69295454fc8ebb3d6025",
+      "build_seconds": 0.04052166594192386,
+      "build_peak_rss_bytes": 258736128,
+      "forward_seconds": 0.08176000043749809,
+      "forward_runs": [
+        0.08783758291974664,
+        0.08777354191988707,
+        0.08176000043749809,
+        0.07668279204517603,
+        0.07326870923861861
+      ],
+      "forward_first_seconds": 0.09387408290058374,
+      "first_apply_seconds": 0.18818858405575156,
+      "gradient_seconds": 0.2461743331514299,
+      "gradient_runs": [
+        0.25947095872834325,
+        0.23437845800071955,
+        0.245901916641742,
+        0.2461743331514299,
+        0.25894579105079174
+      ],
+      "gradient_first_seconds": 0.9795034998096526,
+      "peak_rss_bytes": 1071939584,
+      "baseline_rss_bytes": 213024768,
+      "coefficients": 11706,
+      "loss": 0.0032745511271059513,
+      "side": "a",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-open",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "f8882ba8709891853cc7831b3f4518daff543cc7027a69295454fc8ebb3d6025",
+      "build_seconds": 0.2282329173758626,
+      "build_peak_rss_bytes": 365264896,
+      "forward_seconds": 0.09413058403879404,
+      "forward_runs": [
+        0.08779379213228822,
+        0.09413058403879404,
+        0.1006929581053555,
+        0.09488308290019631,
+        0.09235400008037686
+      ],
+      "forward_first_seconds": 0.09069920796900988,
+      "first_apply_seconds": 0.11212912481278181,
+      "gradient_seconds": 0.27718629222363234,
+      "gradient_runs": [
+        0.27718629222363234,
+        0.2723121247254312,
+        0.3111038748174906,
+        0.3135482082143426,
+        0.26202066661790013
+      ],
+      "gradient_first_seconds": 0.8375853332690895,
+      "peak_rss_bytes": 1101611008,
+      "baseline_rss_bytes": 212271104,
+      "coefficients": 12720,
+      "loss": 0.0057514565996825695,
+      "side": "b",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7796282527881041,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.4916680827642626,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.00041035761176390557,
+          "var": 0.0006028489357877159,
+          "S1": 0.006603276512671951,
+          "S2": 0.002120440381037312,
+          "S3": 0.23255257666381796,
+          "S4": 0.10711087330246354
+        },
+        "oracle_seconds": 8.213652167003602
+      }
+    },
+    {
+      "case": "planar-open",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "f8882ba8709891853cc7831b3f4518daff543cc7027a69295454fc8ebb3d6025",
+      "build_seconds": 0.03821558319032192,
+      "build_peak_rss_bytes": 250134528,
+      "forward_seconds": 0.09730120887979865,
+      "forward_runs": [
+        0.10029149986803532,
+        0.09820816665887833,
+        0.09730120887979865,
+        0.08264658320695162,
+        0.08505066717043519
+      ],
+      "forward_first_seconds": 0.085700707975775,
+      "first_apply_seconds": 0.10738874971866608,
+      "gradient_seconds": 0.29015879100188613,
+      "gradient_runs": [
+        0.26115995831787586,
+        0.3670427920296788,
+        0.33136108284816146,
+        0.2816609591245651,
+        0.29015879100188613
+      ],
+      "gradient_first_seconds": 0.886503541842103,
+      "peak_rss_bytes": 1078706176,
+      "baseline_rss_bytes": 211927040,
+      "coefficients": 11706,
+      "loss": 0.0032745511271059513,
+      "side": "a",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-open",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "f8882ba8709891853cc7831b3f4518daff543cc7027a69295454fc8ebb3d6025",
+      "build_seconds": 0.28043304197490215,
+      "build_peak_rss_bytes": 365576192,
+      "forward_seconds": 0.09788474999368191,
+      "forward_runs": [
+        0.09746645810082555,
+        0.09788474999368191,
+        0.09749187529087067,
+        0.11121024983003736,
+        0.10531166708096862
+      ],
+      "forward_first_seconds": 0.09739204216748476,
+      "first_apply_seconds": 0.12932316679507494,
+      "gradient_seconds": 0.2988837081938982,
+      "gradient_runs": [
+        0.38196275010704994,
+        0.30822345800697803,
+        0.2906607906334102,
+        0.2988837081938982,
+        0.27461283281445503
+      ],
+      "gradient_first_seconds": 0.8692860826849937,
+      "peak_rss_bytes": 1113178112,
+      "baseline_rss_bytes": 213024768,
+      "coefficients": 12720,
+      "loss": 0.0057514565996825695,
+      "side": "b",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7796282527881041,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.4916680827642626,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.00041035761176390557,
+          "var": 0.0006028489357877159,
+          "S1": 0.006603276512671951,
+          "S2": 0.002120440381037312,
+          "S3": 0.23255257666381796,
+          "S4": 0.10711087330246354
+        },
+        "oracle_seconds": 8.213652167003602
+      }
+    },
+    {
+      "case": "planar-open",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "f8882ba8709891853cc7831b3f4518daff543cc7027a69295454fc8ebb3d6025",
+      "build_seconds": 0.04044862510636449,
+      "build_peak_rss_bytes": 250101760,
+      "forward_seconds": 0.08627487532794476,
+      "forward_runs": [
+        0.08651004219427705,
+        0.0831228750757873,
+        0.08627487532794476,
+        0.083747792057693,
+        0.08792883297428489
+      ],
+      "forward_first_seconds": 0.08514462504535913,
+      "first_apply_seconds": 0.10622825007885695,
+      "gradient_seconds": 0.23637008387595415,
+      "gradient_runs": [
+        0.26153912488371134,
+        0.2516397503204644,
+        0.23637008387595415,
+        0.23508158326148987,
+        0.23584233364090323
+      ],
+      "gradient_first_seconds": 0.8454747078940272,
+      "peak_rss_bytes": 1060847616,
+      "baseline_rss_bytes": 213286912,
+      "coefficients": 11706,
+      "loss": 0.0032745511271059513,
+      "side": "a",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "planar-open",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "f8882ba8709891853cc7831b3f4518daff543cc7027a69295454fc8ebb3d6025",
+      "build_seconds": 0.23333583306521177,
+      "build_peak_rss_bytes": 366411776,
+      "forward_seconds": 0.09585891617462039,
+      "forward_runs": [
+        0.09655720833688974,
+        0.09585891617462039,
+        0.09744462510570884,
+        0.09459770796820521,
+        0.09391679195687175
+      ],
+      "forward_first_seconds": 0.09699820773676038,
+      "first_apply_seconds": 0.11406974960118532,
+      "gradient_seconds": 0.2806351659819484,
+      "gradient_runs": [
+        0.29135862505063415,
+        0.2806351659819484,
+        0.2776316669769585,
+        0.2786863329820335,
+        0.2861852920614183
+      ],
+      "gradient_first_seconds": 0.9085192503407598,
+      "peak_rss_bytes": 1116635136,
+      "baseline_rss_bytes": 212467712,
+      "coefficients": 12720,
+      "loss": 0.0057514565996825695,
+      "side": "b",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7796282527881041,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.4916680827642626,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.00041035761176390557,
+          "var": 0.0006028489357877159,
+          "S1": 0.006603276512671951,
+          "S2": 0.002120440381037312,
+          "S3": 0.23255257666381796,
+          "S4": 0.10711087330246354
+        },
+        "oracle_seconds": 8.213652167003602
+      }
+    },
+    {
+      "case": "tensor-prod-2d1d-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "faa7d8b63ff809dc9251936a556298ca11f1d0bd3a1d62e64ce9c72d43e0e98b",
+      "build_seconds": 0.04112379066646099,
+      "build_peak_rss_bytes": 247250944,
+      "forward_seconds": 0.7335676671937108,
+      "forward_runs": [
+        0.7258620001375675,
+        0.7223838330246508,
+        0.7344477912411094,
+        0.7335676671937108,
+        0.759976957924664
+      ],
+      "forward_first_seconds": 0.7144433343783021,
+      "first_apply_seconds": 0.7691885838285089,
+      "gradient_seconds": 2.0446450831368566,
+      "gradient_runs": [
+        2.213939375244081,
+        2.1314446246251464,
+        1.986227000132203,
+        1.9518817919306457,
+        2.0446450831368566
+      ],
+      "gradient_first_seconds": 2.767518416978419,
+      "peak_rss_bytes": 3286843392,
+      "baseline_rss_bytes": 211501056,
+      "coefficients": 212720,
+      "loss": 0.0004944521351717412,
+      "side": "a",
+      "round": 1,
+      "check": "ESTEL only: STL is not measured on tensor products here (transfer document, Part II, \u00a715.2, T3.2)"
+    },
+    {
+      "case": "tensor-prod-2d1d-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "faa7d8b63ff809dc9251936a556298ca11f1d0bd3a1d62e64ce9c72d43e0e98b",
+      "build_seconds": 0.06400516582652926,
+      "build_peak_rss_bytes": 250757120,
+      "forward_seconds": 0.8339765830896795,
+      "forward_runs": [
+        0.772936999797821,
+        0.834128791000694,
+        0.7911520418711007,
+        0.8339765830896795,
+        0.8371858750469983
+      ],
+      "forward_first_seconds": 0.8369355839677155,
+      "first_apply_seconds": 0.8937953752465546,
+      "gradient_seconds": 2.3929029158316553,
+      "gradient_runs": [
+        2.48040929203853,
+        2.4372457079589367,
+        2.3929029158316553,
+        2.351321625057608,
+        2.331384333781898
+      ],
+      "gradient_first_seconds": 3.193327374756336,
+      "peak_rss_bytes": 3515400192,
+      "baseline_rss_bytes": 211468288,
+      "coefficients": 334668,
+      "loss": 0.0004911936121061444,
+      "side": "b",
+      "round": 1,
+      "check": "ESTEL only: STL is not measured on tensor products here (transfer document, Part II, \u00a715.2, T3.2)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7796053162559325,
+          "S1": 0.020061172325671513,
+          "S2": 0.05526287435708322,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.26147109929246654,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 8.285539027101371e-05,
+          "var": 0.0005362858803901436,
+          "S1": 0.0017498778234566123,
+          "S2": 0.00269087968519094,
+          "S3": 0.05277966731669789,
+          "S4": 0.07174900186539884
+        },
+        "oracle_seconds": 7.092736625112593
+      }
+    },
+    {
+      "case": "tensor-prod-2d1d-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "faa7d8b63ff809dc9251936a556298ca11f1d0bd3a1d62e64ce9c72d43e0e98b",
+      "build_seconds": 0.04046666668727994,
+      "build_peak_rss_bytes": 240762880,
+      "forward_seconds": 0.7270004157908261,
+      "forward_runs": [
+        0.7337009171023965,
+        0.723928582854569,
+        0.7256788751110435,
+        0.7270004157908261,
+        0.7438010410405695
+      ],
+      "forward_first_seconds": 0.7427362077869475,
+      "first_apply_seconds": 0.7829862087965012,
+      "gradient_seconds": 1.9697974161244929,
+      "gradient_runs": [
+        1.992940291762352,
+        1.9975839583203197,
+        1.9697974161244929,
+        1.9316154168918729,
+        1.9491110001690686
+      ],
+      "gradient_first_seconds": 2.67299179174006,
+      "peak_rss_bytes": 3288842240,
+      "baseline_rss_bytes": 211910656,
+      "coefficients": 212720,
+      "loss": 0.0004944521351717412,
+      "side": "a",
+      "round": 2,
+      "check": "ESTEL only: STL is not measured on tensor products here (transfer document, Part II, \u00a715.2, T3.2)"
+    },
+    {
+      "case": "tensor-prod-2d1d-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "faa7d8b63ff809dc9251936a556298ca11f1d0bd3a1d62e64ce9c72d43e0e98b",
+      "build_seconds": 0.06245783297345042,
+      "build_peak_rss_bytes": 246120448,
+      "forward_seconds": 0.8427650416269898,
+      "forward_runs": [
+        0.8327634581364691,
+        0.8366534169763327,
+        0.8427650416269898,
+        0.8766545411199331,
+        0.8640509163960814
+      ],
+      "forward_first_seconds": 0.8095493749715388,
+      "first_apply_seconds": 0.9117920831777155,
+      "gradient_seconds": 2.35030720802024,
+      "gradient_runs": [
+        2.4979432919062674,
+        2.312093290966004,
+        2.35030720802024,
+        2.411682292353362,
+        2.3203687090426683
+      ],
+      "gradient_first_seconds": 3.4381744591519237,
+      "peak_rss_bytes": 3467034624,
+      "baseline_rss_bytes": 210583552,
+      "coefficients": 334668,
+      "loss": 0.0004911936121061444,
+      "side": "b",
+      "round": 2,
+      "check": "ESTEL only: STL is not measured on tensor products here (transfer document, Part II, \u00a715.2, T3.2)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7796053162559325,
+          "S1": 0.020061172325671513,
+          "S2": 0.05526287435708322,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.26147109929246654,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 8.285539027101371e-05,
+          "var": 0.0005362858803901436,
+          "S1": 0.0017498778234566123,
+          "S2": 0.00269087968519094,
+          "S3": 0.05277966731669789,
+          "S4": 0.07174900186539884
+        },
+        "oracle_seconds": 7.092736625112593
+      }
+    },
+    {
+      "case": "tensor-prod-2d1d-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "faa7d8b63ff809dc9251936a556298ca11f1d0bd3a1d62e64ce9c72d43e0e98b",
+      "build_seconds": 0.040680583100765944,
+      "build_peak_rss_bytes": 247808000,
+      "forward_seconds": 0.7295295833609998,
+      "forward_runs": [
+        0.7289309580810368,
+        0.7295295833609998,
+        0.7274133749306202,
+        0.7837060829624534,
+        0.7340698330663145
+      ],
+      "forward_first_seconds": 0.7270176252350211,
+      "first_apply_seconds": 0.7840699995867908,
+      "gradient_seconds": 1.9604290421120822,
+      "gradient_runs": [
+        1.9604290421120822,
+        2.0062166661955416,
+        1.9567142920568585,
+        1.9236759999766946,
+        1.9772789161652327
+      ],
+      "gradient_first_seconds": 2.8135062498040497,
+      "peak_rss_bytes": 3195781120,
+      "baseline_rss_bytes": 210337792,
+      "coefficients": 212720,
+      "loss": 0.0004944521351717412,
+      "side": "a",
+      "round": 3,
+      "check": "ESTEL only: STL is not measured on tensor products here (transfer document, Part II, \u00a715.2, T3.2)"
+    },
+    {
+      "case": "tensor-prod-2d1d-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "faa7d8b63ff809dc9251936a556298ca11f1d0bd3a1d62e64ce9c72d43e0e98b",
+      "build_seconds": 0.060836125165224075,
+      "build_peak_rss_bytes": 244269056,
+      "forward_seconds": 0.8680117083713412,
+      "forward_runs": [
+        0.8474687500856817,
+        0.9993367083370686,
+        1.034542292356491,
+        0.8680117083713412,
+        0.7580515420995653
+      ],
+      "forward_first_seconds": 0.8229055418632925,
+      "first_apply_seconds": 0.8858324578031898,
+      "gradient_seconds": 2.209202957805246,
+      "gradient_runs": [
+        2.0541319996118546,
+        2.176109000109136,
+        2.2501894161105156,
+        2.2446108339354396,
+        2.209202957805246
+      ],
+      "gradient_first_seconds": 3.362710624933243,
+      "peak_rss_bytes": 3610591232,
+      "baseline_rss_bytes": 211304448,
+      "coefficients": 334668,
+      "loss": 0.0004911936121061444,
+      "side": "b",
+      "round": 3,
+      "check": "ESTEL only: STL is not measured on tensor products here (transfer document, Part II, \u00a715.2, T3.2)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7796053162559325,
+          "S1": 0.020061172325671513,
+          "S2": 0.05526287435708322,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.26147109929246654,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 8.285539027101371e-05,
+          "var": 0.0005362858803901436,
+          "S1": 0.0017498778234566123,
+          "S2": 0.00269087968519094,
+          "S3": 0.05277966731669789,
+          "S4": 0.07174900186539884
+        },
+        "oracle_seconds": 7.092736625112593
+      }
+    },
+    {
+      "case": "healpix-masked-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "c591f6c263a1d0eb50e45c2dda7031467c114806e41cbfdf164a7cd3cfc9b0a0",
+      "build_seconds": 5.084944874979556,
+      "build_peak_rss_bytes": 1182007296,
+      "forward_seconds": 0.17646491713821888,
+      "forward_runs": [
+        0.1760080000385642,
+        0.17646491713821888,
+        0.1752763749100268,
+        0.18433608394116163,
+        0.17863233294337988
+      ],
+      "forward_first_seconds": 0.17737024975940585,
+      "first_apply_seconds": 0.20581170823425055,
+      "gradient_seconds": 1.039884916972369,
+      "gradient_runs": [
+        1.0523786251433194,
+        1.0365565000101924,
+        1.0379033330827951,
+        1.1798722501844168,
+        1.039884916972369
+      ],
+      "gradient_first_seconds": 1.7753431247547269,
+      "peak_rss_bytes": 1182007296,
+      "baseline_rss_bytes": 209502208,
+      "coefficients": 2922,
+      "loss": 0.0013323139864951372,
+      "side": "a",
+      "round": 1,
+      "check": "ESTEL only: STL is not measured on HEALPix here; BENCH_CHECK=oracle checks its values against the oracle, and STL's HEALPix times come with the benchmark of step 2 (LF62)"
+    },
+    {
+      "case": "healpix-masked-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "c591f6c263a1d0eb50e45c2dda7031467c114806e41cbfdf164a7cd3cfc9b0a0",
+      "build_seconds": 5.057042459025979,
+      "build_peak_rss_bytes": 1210679296,
+      "forward_seconds": 0.18753037508577108,
+      "forward_runs": [
+        0.2714084582403302,
+        0.18431879207491875,
+        0.1863080831244588,
+        0.26693737506866455,
+        0.18753037508577108
+      ],
+      "forward_first_seconds": 0.1919713751412928,
+      "first_apply_seconds": 0.19175279093906283,
+      "gradient_seconds": 1.0394473751075566,
+      "gradient_runs": [
+        1.0890552499331534,
+        1.0520228752866387,
+        1.0357814161106944,
+        1.0387317081913352,
+        1.0394473751075566
+      ],
+      "gradient_first_seconds": 1.7491936669684947,
+      "peak_rss_bytes": 1335230464,
+      "baseline_rss_bytes": 211206144,
+      "coefficients": 3312,
+      "loss": 0.0009048549691215158,
+      "side": "b",
+      "round": 1,
+      "check": "ESTEL only: STL is not measured on HEALPix here; BENCH_CHECK=oracle checks its values against the oracle, and STL's HEALPix times come with the benchmark of step 2 (LF62)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7808530282570518,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.34130136881896833,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0003563622109237227,
+          "var": 0.00010762764936703881,
+          "S1": 0.0011102600110443818,
+          "S2": 0.0038746811062170513,
+          "S3": 0.021952713910246363,
+          "S4": 0.02340995653386047
+        },
+        "oracle_seconds": 31.28712850017473
+      }
+    },
+    {
+      "case": "healpix-masked-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "c591f6c263a1d0eb50e45c2dda7031467c114806e41cbfdf164a7cd3cfc9b0a0",
+      "build_seconds": 4.902745749801397,
+      "build_peak_rss_bytes": 1176764416,
+      "forward_seconds": 0.17807554174214602,
+      "forward_runs": [
+        0.17807554174214602,
+        0.17761629167944193,
+        0.17827670788392425,
+        0.17881208285689354,
+        0.17753458302468061
+      ],
+      "forward_first_seconds": 0.17885150015354156,
+      "first_apply_seconds": 0.18246712489053607,
+      "gradient_seconds": 1.0798827921971679,
+      "gradient_runs": [
+        1.0805044583976269,
+        1.078955459408462,
+        1.0752492919564247,
+        1.0821561673656106,
+        1.0798827921971679
+      ],
+      "gradient_first_seconds": 1.726310959085822,
+      "peak_rss_bytes": 1200586752,
+      "baseline_rss_bytes": 209453056,
+      "coefficients": 2922,
+      "loss": 0.0013323139864951372,
+      "side": "a",
+      "round": 2,
+      "check": "ESTEL only: STL is not measured on HEALPix here; BENCH_CHECK=oracle checks its values against the oracle, and STL's HEALPix times come with the benchmark of step 2 (LF62)"
+    },
+    {
+      "case": "healpix-masked-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "c591f6c263a1d0eb50e45c2dda7031467c114806e41cbfdf164a7cd3cfc9b0a0",
+      "build_seconds": 5.1056318753398955,
+      "build_peak_rss_bytes": 1216659456,
+      "forward_seconds": 0.1857596249319613,
+      "forward_runs": [
+        0.18874658271670341,
+        0.1857596249319613,
+        0.1900575002655387,
+        0.18517191614955664,
+        0.18276554206386209
+      ],
+      "forward_first_seconds": 0.19565175008028746,
+      "first_apply_seconds": 0.20163150038570166,
+      "gradient_seconds": 1.0593110830523074,
+      "gradient_runs": [
+        1.1331302500329912,
+        1.0593110830523074,
+        1.0631423750892282,
+        1.0454327911138535,
+        1.031307749915868
+      ],
+      "gradient_first_seconds": 1.691096667200327,
+      "peak_rss_bytes": 1216659456,
+      "baseline_rss_bytes": 210468864,
+      "coefficients": 3312,
+      "loss": 0.0009048549691215158,
+      "side": "b",
+      "round": 2,
+      "check": "ESTEL only: STL is not measured on HEALPix here; BENCH_CHECK=oracle checks its values against the oracle, and STL's HEALPix times come with the benchmark of step 2 (LF62)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7808530282570518,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.34130136881896833,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0003563622109237227,
+          "var": 0.00010762764936703881,
+          "S1": 0.0011102600110443818,
+          "S2": 0.0038746811062170513,
+          "S3": 0.021952713910246363,
+          "S4": 0.02340995653386047
+        },
+        "oracle_seconds": 31.28712850017473
+      }
+    },
+    {
+      "case": "healpix-masked-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "c591f6c263a1d0eb50e45c2dda7031467c114806e41cbfdf164a7cd3cfc9b0a0",
+      "build_seconds": 4.945982334204018,
+      "build_peak_rss_bytes": 1205633024,
+      "forward_seconds": 0.22803404228761792,
+      "forward_runs": [
+        0.22543575009331107,
+        0.24087029229849577,
+        0.22859412478283048,
+        0.22803404228761792,
+        0.2258252091705799
+      ],
+      "forward_first_seconds": 0.22797841671854258,
+      "first_apply_seconds": 0.23512687534093857,
+      "gradient_seconds": 1.5731273340061307,
+      "gradient_runs": [
+        1.6321373325772583,
+        1.6793185831047595,
+        1.5598617088980973,
+        1.5731273340061307,
+        1.5370636661536992
+      ],
+      "gradient_first_seconds": 2.230310082901269,
+      "peak_rss_bytes": 1454718976,
+      "baseline_rss_bytes": 210059264,
+      "coefficients": 2922,
+      "loss": 0.0013323139864951372,
+      "side": "a",
+      "round": 3,
+      "check": "ESTEL only: STL is not measured on HEALPix here; BENCH_CHECK=oracle checks its values against the oracle, and STL's HEALPix times come with the benchmark of step 2 (LF62)"
+    },
+    {
+      "case": "healpix-masked-64",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "c591f6c263a1d0eb50e45c2dda7031467c114806e41cbfdf164a7cd3cfc9b0a0",
+      "build_seconds": 4.909512000158429,
+      "build_peak_rss_bytes": 1215954944,
+      "forward_seconds": 0.18438404239714146,
+      "forward_runs": [
+        0.18355295900255442,
+        0.1859362917020917,
+        0.18432987481355667,
+        0.18525770865380764,
+        0.18438404239714146
+      ],
+      "forward_first_seconds": 0.1862040408886969,
+      "first_apply_seconds": 0.19091041665524244,
+      "gradient_seconds": 1.0514550828374922,
+      "gradient_runs": [
+        1.0566711658611894,
+        1.0514550828374922,
+        1.0382369998842478,
+        1.0386121668852866,
+        1.1133040422573686
+      ],
+      "gradient_first_seconds": 1.805827165953815,
+      "peak_rss_bytes": 1473052672,
+      "baseline_rss_bytes": 210878464,
+      "coefficients": 3312,
+      "loss": 0.0009048549691215158,
+      "side": "b",
+      "round": 3,
+      "check": "ESTEL only: STL is not measured on HEALPix here; BENCH_CHECK=oracle checks its values against the oracle, and STL's HEALPix times come with the benchmark of step 2 (LF62)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "var",
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 0.0,
+          "var": 0.7808530282570518,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null
+        },
+        "gradient_relative_difference": 0.34130136881896833,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0003563622109237227,
+          "var": 0.00010762764936703881,
+          "S1": 0.0011102600110443818,
+          "S2": 0.0038746811062170513,
+          "S3": 0.021952713910246363,
+          "S4": 0.02340995653386047
+        },
+        "oracle_seconds": 31.28712850017473
+      }
+    },
+    {
+      "case": "2d-default-256",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3f13c4092774a9a7793bc5f47b1cb8b0c6a0b05be21de0e1579d902cfdb1b952",
+      "build_seconds": 0.046482541132718325,
+      "build_peak_rss_bytes": 264241152,
+      "forward_seconds": 0.02939933305606246,
+      "forward_runs": [
+        0.02978837490081787,
+        0.029303916729986668,
+        0.02939933305606246,
+        0.030457790940999985,
+        0.029198875185102224
+      ],
+      "forward_first_seconds": 0.032182250171899796,
+      "first_apply_seconds": 0.049325458239763975,
+      "gradient_seconds": 0.0905668344348669,
+      "gradient_runs": [
+        0.0905668344348669,
+        0.08652545791119337,
+        0.08763008285313845,
+        0.09167387522757053,
+        0.0924795838072896
+      ],
+      "gradient_first_seconds": 0.8170108329504728,
+      "peak_rss_bytes": 562364416,
+      "baseline_rss_bytes": 210354176,
+      "coefficients": 7905,
+      "loss": 0.55457603931427,
+      "side": "a",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "2d-default-256",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3f13c4092774a9a7793bc5f47b1cb8b0c6a0b05be21de0e1579d902cfdb1b952",
+      "build_seconds": 0.11377262463793159,
+      "build_peak_rss_bytes": 273940480,
+      "forward_seconds": 0.041317416820675135,
+      "forward_runs": [
+        0.041317416820675135,
+        0.0463257092051208,
+        0.046719541773200035,
+        0.04057316668331623,
+        0.04006620775908232
+      ],
+      "forward_first_seconds": 0.05360425030812621,
+      "first_apply_seconds": 0.046635250095278025,
+      "gradient_seconds": 0.12048158328980207,
+      "gradient_runs": [
+        0.1322419997304678,
+        0.12048158328980207,
+        0.11668708315119147,
+        0.11837441707029939,
+        0.12285383278504014
+      ],
+      "gradient_first_seconds": 0.8789937919937074,
+      "peak_rss_bytes": 576913408,
+      "baseline_rss_bytes": 212238336,
+      "coefficients": 8679,
+      "loss": 1.5188020467758179,
+      "side": "b",
+      "round": 1,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 1.0952380952380953,
+          "var": 0.0,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null,
+          "PS": 1.1920927533992823e-07,
+          "PS_raw": 1.6317269063526636e-07
+        },
+        "gradient_relative_difference": 0.8440936554022651,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0006593203979557482,
+          "var": 0.0,
+          "S1": 0.0024296267853984635,
+          "S2": 0.0011802899966515204,
+          "S3": 0.05829627779924232,
+          "S4": 0.04283158901482377,
+          "PS": 0.0011802899977507513,
+          "PS_raw": 0.0042418149564906185,
+          "vector": 0.02730328745364525
+        },
+        "oracle_seconds": 2.0878068334423006
+      }
+    },
+    {
+      "case": "2d-default-256",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3f13c4092774a9a7793bc5f47b1cb8b0c6a0b05be21de0e1579d902cfdb1b952",
+      "build_seconds": 0.050947749987244606,
+      "build_peak_rss_bytes": 260718592,
+      "forward_seconds": 0.03314625006169081,
+      "forward_runs": [
+        0.03303250018507242,
+        0.03274087468162179,
+        0.03754429193213582,
+        0.03417279198765755,
+        0.03314625006169081
+      ],
+      "forward_first_seconds": 0.034012250136584044,
+      "first_apply_seconds": 0.044562624767422676,
+      "gradient_seconds": 0.09219629177823663,
+      "gradient_runs": [
+        0.10460783261805773,
+        0.09219629177823663,
+        0.09121187496930361,
+        0.09321679081767797,
+        0.09190379176288843
+      ],
+      "gradient_first_seconds": 0.7122107092291117,
+      "peak_rss_bytes": 563445760,
+      "baseline_rss_bytes": 210960384,
+      "coefficients": 7905,
+      "loss": 0.55457603931427,
+      "side": "a",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "2d-default-256",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3f13c4092774a9a7793bc5f47b1cb8b0c6a0b05be21de0e1579d902cfdb1b952",
+      "build_seconds": 0.21054745884612203,
+      "build_peak_rss_bytes": 270532608,
+      "forward_seconds": 0.037079417146742344,
+      "forward_runs": [
+        0.03884987533092499,
+        0.03679754072800279,
+        0.03703983360901475,
+        0.037388666998595,
+        0.037079417146742344
+      ],
+      "forward_first_seconds": 0.04493704158812761,
+      "first_apply_seconds": 0.0730337081477046,
+      "gradient_seconds": 0.12010070821270347,
+      "gradient_runs": [
+        0.12350525008514524,
+        0.12010070821270347,
+        0.11784041579812765,
+        0.11912858299911022,
+        0.12292183376848698
+      ],
+      "gradient_first_seconds": 0.7387112500146031,
+      "peak_rss_bytes": 564789248,
+      "baseline_rss_bytes": 211845120,
+      "coefficients": 8679,
+      "loss": 1.5188020467758179,
+      "side": "b",
+      "round": 2,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 1.0952380952380953,
+          "var": 0.0,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null,
+          "PS": 1.1920927533992823e-07,
+          "PS_raw": 1.6317269063526636e-07
+        },
+        "gradient_relative_difference": 0.8440936554022651,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0006593203979557482,
+          "var": 0.0,
+          "S1": 0.0024296267853984635,
+          "S2": 0.0011802899966515204,
+          "S3": 0.05829627779924232,
+          "S4": 0.04283158901482377,
+          "PS": 0.0011802899977507513,
+          "PS_raw": 0.0042418149564906185,
+          "vector": 0.02730328745364525
+        },
+        "oracle_seconds": 2.0878068334423006
+      }
+    },
+    {
+      "case": "2d-default-256",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3f13c4092774a9a7793bc5f47b1cb8b0c6a0b05be21de0e1579d902cfdb1b952",
+      "build_seconds": 0.0444450001232326,
+      "build_peak_rss_bytes": 264699904,
+      "forward_seconds": 0.032507041934877634,
+      "forward_runs": [
+        0.031862542033195496,
+        0.03231274988502264,
+        0.032507041934877634,
+        0.03319695917889476,
+        0.032695791218429804
+      ],
+      "forward_first_seconds": 0.034430249594151974,
+      "first_apply_seconds": 0.041326374746859074,
+      "gradient_seconds": 0.09337350027635694,
+      "gradient_runs": [
+        0.09563116589561105,
+        0.09542020782828331,
+        0.09175120899453759,
+        0.09337350027635694,
+        0.08921187510713935
+      ],
+      "gradient_first_seconds": 0.7517191669903696,
+      "peak_rss_bytes": 555433984,
+      "baseline_rss_bytes": 210534400,
+      "coefficients": 7905,
+      "loss": 0.55457603931427,
+      "side": "a",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
+    },
+    {
+      "case": "2d-default-256",
+      "environment": "native",
+      "library": "estel",
+      "backend": "torch",
+      "dtype": "float32",
+      "device": "cpu",
+      "threads": 4,
+      "inputs_sha256": "3f13c4092774a9a7793bc5f47b1cb8b0c6a0b05be21de0e1579d902cfdb1b952",
+      "build_seconds": 0.12596375029534101,
+      "build_peak_rss_bytes": 271450112,
+      "forward_seconds": 0.03585950005799532,
+      "forward_runs": [
+        0.03585950005799532,
+        0.03740029223263264,
+        0.034912667237222195,
+        0.03636158304288983,
+        0.03528483398258686
+      ],
+      "forward_first_seconds": 0.03910987498238683,
+      "first_apply_seconds": 0.05047883279621601,
+      "gradient_seconds": 0.1199311250820756,
+      "gradient_runs": [
+        0.12631495809182525,
+        0.1199311250820756,
+        0.11908829072490335,
+        0.11966870818287134,
+        0.12230979232117534
+      ],
+      "gradient_first_seconds": 0.7048986246809363,
+      "peak_rss_bytes": 561872896,
+      "baseline_rss_bytes": 210747392,
+      "coefficients": 8679,
+      "loss": 1.5188020467758179,
+      "side": "b",
+      "round": 3,
+      "check": "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make bench BENCH_ENV=container stores them; it needs Docker and make parity-image)",
+      "check_a": {
+        "statistics": "compared with main's, recorded, not enforced: BENCH_CHECK=oracle checks the values",
+        "enforced": false,
+        "beyond_tolerance": [
+          "S1",
+          "S2",
+          "S3",
+          "S4",
+          "vector",
+          "gradient"
+        ],
+        "statistics_relative_difference": {
+          "mean": 1.0952380952380953,
+          "var": 0.0,
+          "S1": null,
+          "S2": null,
+          "S3": null,
+          "S4": null,
+          "PS": 1.1920927533992823e-07,
+          "PS_raw": 1.6317269063526636e-07
+        },
+        "gradient_relative_difference": 0.8440936554022651,
+        "gradient_rtol": 0.0001
+      },
+      "check_oracle": {
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "tolerance_used": {
+          "mean": 0.0006593203979557482,
+          "var": 0.0,
+          "S1": 0.0024296267853984635,
+          "S2": 0.0011802899966515204,
+          "S3": 0.05829627779924232,
+          "S4": 0.04283158901482377,
+          "PS": 0.0011802899977507513,
+          "PS_raw": 0.0042418149564906185,
+          "vector": 0.02730328745364525
+        },
+        "oracle_seconds": 2.0878068334423006
+      }
+    }
+  ]
+}
