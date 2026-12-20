@@ -45,8 +45,14 @@ concurrency:
   cancel-in-progress: true
 
 # The branch the fast tier compares with, to decide whether it runs the tests of tools/.
+# The Python of the nightly run (decision of 20 December 2026): 3.11, the minimum (reference,
+# §1.6), whose stack uv.lock resolves apart (older NumPy, SciPy and JAX). Every other run, pull
+# requests, pushes to main and runs by hand, tests the Python of .python-version (3.12), as a
+# local make check does. Each job's step "Python of this run" picks it, setup-uv sets it
+# (UV_PYTHON), and the keys of the caches name it, so that two Pythons never share a cache.
 env:
   ESTEL_TEST_BASE: origin/${{ github.base_ref || github.event.repository.default_branch }}
+  NIGHTLY_PYTHON: "3.11"
 
 # Jobs. "make check" (check tools and PyTorch) and "make check (jax)" are the checks the main
 # ruleset requires: they run the fast tier in every run, the full-tier ones included (task T2.17),
@@ -74,10 +80,11 @@ env:
 # or the tier to a job of their own that the others `need`: if it failed, they would be skipped,
 # and a skipped required check counts as passed. The default branch always runs everything.
 #
-# Set-up: the whole virtual environment (and its Python) is cached, keyed on uv.lock, so torch
-# and JAX are not installed again in every job; uv sync only checks it. The JAX fast tier's
-# environment leaves torch out, half the size. mypy's cache is saved by runs of the default branch
-# and restored by every run; a pull request never saves it, so it cannot change what others load.
+# Set-up: the whole virtual environment (and its Python) is cached, keyed on its Python and
+# uv.lock, so torch and JAX are not installed again in every job; uv sync only checks it. The JAX
+# fast tier's environment leaves torch out, half the size. mypy's cache, keyed on the Python too,
+# is saved by runs of the default branch and restored by every run; a pull request never saves it,
+# so it cannot change what others load.
 # JAX's persistent compilation cache (tests/conftest.py) starts empty in each job and is never
 # saved: XLA compiles for the host's instruction set, JAX keys each entry on the CPU's topology,
 # and GitHub's runners mix many CPU types (eight in ten runs measured), so a restored cache almost
@@ -100,9 +107,16 @@ jobs:
         id: scope
         run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
+      - name: Python of this run
+        id: python
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then version="$NIGHTLY_PYTHON"; else version="$(cat .python-version)"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.8"
+          python-version: ${{ steps.python.outputs.version }}
           enable-cache: false  # the environment itself is cached below
 
       - name: Restore the environment
@@ -111,7 +125,7 @@ jobs:
           path: |
             .venv
             ${{ runner.temp }}/uv-python-dir
-          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+          key: venv-${{ runner.os }}-${{ runner.arch }}-python${{ steps.python.outputs.version }}-${{ hashFiles('uv.lock', '.python-version') }}
 
       - name: Install the locked environment
         run: uv sync --locked
@@ -120,10 +134,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mypy_cache
-          key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          key: mypy-${{ runner.os }}-python${{ steps.python.outputs.version }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
           restore-keys: |
-            mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-
-            mypy-${{ runner.os }}-
+            mypy-${{ runner.os }}-python${{ steps.python.outputs.version }}-${{ hashFiles('uv.lock') }}-
+            mypy-${{ runner.os }}-python${{ steps.python.outputs.version }}-
 
       - name: make check-tools (no-test scope)
         if: steps.scope.outputs.tests == 'false'
@@ -138,7 +152,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mypy_cache
-          key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          key: mypy-${{ runner.os }}-python${{ steps.python.outputs.version }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
 
       # The version impact (tools/version_impact.py, the label bench), the guards of tests and
       # tolerances (tools/check_test_changes.py, the label test-change) and the protected paths
@@ -183,10 +197,17 @@ jobs:
         id: scope
         run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
+      - name: Python of this run
+        id: python
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then version="$NIGHTLY_PYTHON"; else version="$(cat .python-version)"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.scope.outputs.tests != 'false'
         with:
           version: "0.13.8"
+          python-version: ${{ steps.python.outputs.version }}
           enable-cache: false  # the environment itself is cached below
 
       # The fast tier on JAX never imports PyTorch: its environment leaves torch out, half the size
@@ -198,7 +219,7 @@ jobs:
           path: |
             .venv
             ${{ runner.temp }}/uv-python-dir
-          key: venv-${{ runner.os }}-${{ runner.arch }}-no-torch-${{ hashFiles('uv.lock', '.python-version') }}
+          key: venv-${{ runner.os }}-${{ runner.arch }}-python${{ steps.python.outputs.version }}-no-torch-${{ hashFiles('uv.lock', '.python-version') }}
 
       - name: Install the locked environment
         if: steps.scope.outputs.tests != 'false'
@@ -248,10 +269,17 @@ jobs:
         id: scope
         run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
+      - name: Python of this run
+        id: python
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then version="$NIGHTLY_PYTHON"; else version="$(cat .python-version)"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.scope.outputs.tests != 'false'
         with:
           version: "0.13.8"
+          python-version: ${{ steps.python.outputs.version }}
           enable-cache: false  # the environment itself is cached below
 
       - name: Restore the environment
@@ -261,7 +289,7 @@ jobs:
           path: |
             .venv
             ${{ runner.temp }}/uv-python-dir
-          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+          key: venv-${{ runner.os }}-${{ runner.arch }}-python${{ steps.python.outputs.version }}-${{ hashFiles('uv.lock', '.python-version') }}
 
       - name: Install the locked environment
         if: steps.scope.outputs.tests != 'false'
@@ -305,10 +333,17 @@ jobs:
         id: scope
         run: python3 tools/ci_scope.py --github >> "$GITHUB_OUTPUT"
 
+      - name: Python of this run
+        id: python
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then version="$NIGHTLY_PYTHON"; else version="$(cat .python-version)"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.scope.outputs.tests != 'false'
         with:
           version: "0.13.8"
+          python-version: ${{ steps.python.outputs.version }}
           enable-cache: false  # the environment itself is cached below
 
       # The full tier switches to PyTorch in some tests, and needs it.
@@ -319,7 +354,7 @@ jobs:
           path: |
             .venv
             ${{ runner.temp }}/uv-python-dir
-          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', '.python-version') }}
+          key: venv-${{ runner.os }}-${{ runner.arch }}-python${{ steps.python.outputs.version }}-${{ hashFiles('uv.lock', '.python-version') }}
 
       - name: Install the locked environment
         if: steps.scope.outputs.tests != 'false'

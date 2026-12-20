@@ -38,9 +38,11 @@ has no serial pass: a pytest process of its own costs more than its tests.
 from __future__ import annotations
 
 import gc
+import importlib.metadata
 import importlib.util
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -316,8 +318,8 @@ def _one_thread_per_worker(name: str) -> None:
     process of the run, workers or not: XLA's flags are part of the key of JAX's compilation
     cache, so every run, of either tier, with or without workers, uses the same flags, and the
     runs that share a cache (``_persistent_jax_cache``) load what the others compiled. On JAX
-    also, XLA fuses no operation through YNNPACK, unless ``XLA_FLAGS`` already sets
-    ``--xla_cpu_experimental_ynn_fusion_type``."""
+    also, with a jaxlib older than 0.12, XLA fuses no operation through YNNPACK, unless
+    ``XLA_FLAGS`` already sets ``--xla_cpu_experimental_ynn_fusion_type`` (issue #416)."""
     if name == "torch":
         if "PYTEST_XDIST_WORKER" not in os.environ:
             return
@@ -328,13 +330,30 @@ def _one_thread_per_worker(name: str) -> None:
     else:
         # Read by XLA when JAX starts its CPU client, at the first array (_warm_up).
         flags = os.environ.get("XLA_FLAGS", "")
-        if "--xla_cpu_experimental_ynn_fusion_type" not in flags:
-            # With jaxlib 0.10.2, float32 programs crashed inside YNNPACK's transpose on CI's
-            # runners without AVX-512 (AMD EPYC 7763); the empty list fuses nothing through it.
+        if "--xla_cpu_experimental_ynn_fusion_type" not in flags and _jaxlib_before(0, 12):
+            # With jaxlib 0.10.2, the newest for Python 3.11, float32 programs crash inside
+            # YNNPACK's transpose on CI's AMD EPYC 7763 runners; jaxlib 0.12.0.1 does not (issue
+            # #416). The empty list fuses nothing through YNNPACK.
             flags += " --xla_cpu_experimental_ynn_fusion_type="
         # Last: XLA ignores every flag after the first word without "--".
         flags += " --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
         os.environ["XLA_FLAGS"] = flags.strip()
+
+
+def _jaxlib_before(major: int, minor: int) -> bool:
+    """Whether the installed jaxlib is older than ``major.minor``, read from its metadata without
+    importing JAX, whose flags are not set yet. False when jaxlib is not installed."""
+    try:
+        version = importlib.metadata.version("jaxlib")
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    found = re.match(r"(\d+)\.(\d+)", version)
+    if found is None:
+        raise RuntimeError(
+            f"jaxlib's version {version!r} does not start with MAJOR.MINOR; reinstall jaxlib "
+            "(uv sync --locked)."
+        )
+    return (int(found[1]), int(found[2])) < (major, minor)
 
 
 def _warm_up(backend: Backend) -> None:
