@@ -59,8 +59,9 @@ The median of the 3 rounds and its range; below 1, B gains.
 | 2d-default-256 | 7,905 → 8,679 (+9.8 %) | 2.83 (2.45–4.13) | 1.12 (1.10–1.41) | 1.30 (1.28–1.33) | 1.02 (1.00–1.04) | 1.04 |
 
 In absolute terms (medians of the rounds), B takes longer than A by: 1 to 13 ms on the forward
-pass of the planar cases (56 to 86 ms at A), 5 ms on `2d-default-256` (33 ms), 113 ms on the
-tensor product (0.73 s); 0 to 41 ms on the gradient of the planar cases (0.16 to 0.25 s), 28 ms on
+pass of the four 512 × 512 and 256 × 256 Cartesian cases (56 to 86 ms at A), 5 ms on
+`2d-default-256` (33 ms), 113 ms on the tensor product (0.73 s); 0 to 41 ms on the gradient of
+those four cases (0.16 to 0.25 s), 28 ms on
 `2d-default-256` (92 ms), 0.38 s on the tensor product (1.97 s). The build's large ratios are
 small times: 0.01 s more on periodic data, 0.08 s at 256 × 256 and 0.19 s at 512 × 512 without
 periodicity, 0.02 s on the tensor product. The memory of the computation moves by at most 7 % (the tensor product, with
