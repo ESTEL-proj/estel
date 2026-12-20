@@ -1,7 +1,7 @@
 +++
 id = "pr408-cost"
 title = "What the value changes of #408 cost"
-pr = 0
+pr = 417
 date = 2026-12-20
 machine = "apple-m1-pro"
 verdict = "baseline"
