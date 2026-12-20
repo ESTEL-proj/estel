@@ -17,6 +17,22 @@ The experimental JAX backend needs JAX, which the extra `jax` installs:
 pip install "estel[jax]"
 ```
 
+With jaxlib 0.10.2, on some x86-64 CPUs without AVX-512 (seen on the AMD EPYC 7763), a float32
+computation on the JAX backend can crash the Python process with a segmentation fault ("Fatal
+Python error: Segmentation fault"). The crash is inside XLA, not in ESTEL. There are two ways out:
+
+- Use Python 3.12 or later, where jaxlib 0.12.0.1 installs and does not crash. On Python
+  3.11 the newest jaxlib is 0.10.2.
+- On Python 3.11, switch off XLA's YNN fusion with a flag, set before JAX starts. Put it first in
+  `XLA_FLAGS`: XLA stops reading the variable at the first word without `--`.
+
+  ```bash
+  export XLA_FLAGS="--xla_cpu_experimental_ynn_fusion_type= $XLA_FLAGS"
+  ```
+
+ESTEL does not set this flag itself. The details are in
+[issue #416](https://github.com/ESTEL-proj/estel/issues/416).
+
 The version of `main`, between releases, installs from the repository:
 
 ```bash
