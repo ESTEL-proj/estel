@@ -10,8 +10,11 @@
 name=$1
 shift
 ulimit -c unlimited
-"$@"
-status=$?
+mkdir -p "$RUNNER_TEMP/out"
+"$@" 2>&1 | tee "$RUNNER_TEMP/out/$name.log"
+status=${PIPESTATUS[0]}
+ynn="$(grep -m 1 -o -E "YNN fusions[^0-9]*[0-9]+" "$RUNNER_TEMP/out/$name.log" | grep -o -E "[0-9]+$")"
+name_shown="$name${ynn:+ [$ynn YNN]}"
 shopt -s nullglob
 cores=("$RUNNER_TEMP"/cores/core.*)
 if [ "${#cores[@]}" -gt 0 ]; then
@@ -25,11 +28,12 @@ if [ "${#cores[@]}" -gt 0 ]; then
     top="$top $(grep -m 1 "libjax_common" "$out" | sed -E 's/^#[0-9]+ +0x[0-9a-f]+ in //; s/ \(.*//' | cut -c 1-90)"
     rm -f "$core"
   done
-  line="$name: CRASHED (status $status, ${#cores[@]} core):$top"
+  calls="$(grep -c ": call " "$RUNNER_TEMP/out/$name.log")"
+  line="$name_shown: CRASHED (status $status, ${#cores[@]} core, at call $calls):$top"
 elif [ "$status" -ne 0 ]; then
-  line="$name: failed (status $status)"
+  line="$name_shown: failed (status $status)"
 else
-  line="$name: ok"
+  line="$name_shown: ok"
 fi
 echo "RESULT $line"
 echo "$line" >> "$RUNNER_TEMP/results.txt"

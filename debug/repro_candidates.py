@@ -1,84 +1,78 @@
 """TEMPORARY, never merged (branch debug-jax-segv): candidate minimal reproducers, with only jax and
-NumPy, of the jaxlib crash on AMD EPYC 7763 (YnnFusionThunk -> ynn make_transpose_impl ->
-slinky::internal::can_fuse). Each candidate rebuilds one YNN fusion that XLA's CPU backend forms
-in ESTEL's jitted reductions: a float32 multiply of rank 8 (often by a 4 x 4 matrix broadcast on
-dimensions 3 and 5) followed by a sum over dimension 5.
+NumPy, of the jaxlib 0.10.2 crash on AMD EPYC 7763 (YnnFusionThunk -> ynn make_transpose_impl ->
+slinky::internal::can_fuse).
 
-    python debug/repro_candidates.py NAME [ITERATIONS]
+Round A (run 50616345717): ``(x * y).sum(axis=5)`` of two float32 arrays of shape
+(2, 42, 4, 4, 1, 4, 1, 2) or (2, 42, 1, 4, 1, 4, 4, 2) crashed; the same multiply with a broadcast
+4 x 4 matrix, a plain sum and rank-6 controls did not. Round B shrinks it: each candidate is
+``op(x, y).sum(axis)`` on arrays of one shape and dtype.
+
+    python debug/repro_candidates.py NAME [CALLS]
     python debug/repro_candidates.py --list
+    python debug/repro_candidates.py --all [CALLS]
 """
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
 
 import jax
-import jax.numpy as jnp
 import numpy as np
 
-Candidate = tuple[Callable[..., jax.Array], list[tuple[int, ...]]]
+A = (2, 42, 4, 4, 1, 4, 1, 2)
 
-
-def weighted_sum(x: jax.Array, w: jax.Array) -> jax.Array:
-    """x of rank 8 times w (4 x 4) on its dimensions 3 and 5, summed over dimension 5."""
-    return (x * w[None, None, None, :, None, :, None, None]).sum(axis=5)
-
-
-def product_sum(x: jax.Array, y: jax.Array) -> jax.Array:
-    """Two arrays of rank 8 multiplied, summed over dimension 5."""
-    return (x * y).sum(axis=5)
-
-
-def plain_sum(x: jax.Array) -> jax.Array:
-    """A sum over dimension 5 of rank 8, flattened as in the program."""
-    return x.sum(axis=5).reshape(x.shape[0], -1)
-
-
-def scaled_transposed_sum(x: jax.Array) -> jax.Array:
-    """map_000's chain: rank 7 times a scalar, brought to rank 8 by a transpose, summed."""
-    y = (x * 0.5).reshape(16, 4, 2, 70, 1, 1, 1, 2)
-    return y.transpose(2, 3, 4, 0, 5, 1, 6, 7).sum(axis=5).reshape(2, 2240)
-
-
-def rank6_weighted_sum(x: jax.Array, w: jax.Array) -> jax.Array:
-    """The same at rank 6 (control): x times w (70 x 3) on dimensions 1 and 3, summed over 3."""
-    return (x * w[None, :, None, :, None, None]).sum(axis=3).reshape(2, 2240)
-
-
-CANDIDATES: dict[str, Candidate] = {
-    "weighted_sum_a": (weighted_sum, [(2, 70, 4, 4, 1, 4, 4, 2), (4, 4)]),
-    "weighted_sum_b": (weighted_sum, [(2, 70, 1, 4, 1, 4, 16, 2), (4, 4)]),
-    "weighted_sum_c": (weighted_sum, [(2, 70, 16, 4, 1, 4, 1, 2), (4, 4)]),
-    "weighted_sum_d": (weighted_sum, [(2, 70, 1, 4, 1, 4, 4, 2), (4, 4)]),
-    "product_sum_a": (product_sum, [(2, 42, 4, 4, 1, 4, 1, 2)] * 2),
-    "product_sum_b": (product_sum, [(2, 42, 1, 4, 1, 4, 4, 2)] * 2),
-    "plain_sum": (plain_sum, [(2, 70, 1, 16, 1, 4, 1, 2)]),
-    "scaled_transposed_sum": (scaled_transposed_sum, [(64, 2, 70, 1, 1, 1, 2)]),
-    "rank6_weighted_sum": (rank6_weighted_sum, [(2, 70, 1, 3, 16, 2), (70, 3)]),
+# name: (operation, shape, axis of the sum, dtype)
+CANDIDATES: dict[str, tuple[str, tuple[int, ...], int, str]] = {
+    "product_a": ("mul", A, 5, "float32"),
+    "product_b": ("mul", (2, 42, 1, 4, 1, 4, 4, 2), 5, "float32"),
+    "square_a": ("square", A, 5, "float32"),
+    "sum_a": ("first", A, 5, "float32"),
+    "add_a": ("add", A, 5, "float32"),
+    "product_a_float64": ("mul", A, 5, "float64"),
+    "product_70": ("mul", (2, 70, 4, 4, 1, 4, 1, 2), 5, "float32"),
+    "product_rank7": ("mul", (2, 42, 4, 4, 4, 1, 2), 4, "float32"),
+    "product_rank6": ("mul", (2, 42, 4, 4, 4, 2), 4, "float32"),
+    "product_rank5": ("mul", (2, 42, 16, 4, 2), 3, "float32"),
+    "product_rank8_no_ones": ("mul", (2, 3, 7, 4, 2, 4, 2, 2), 5, "float32"),
+    "product_batch1": ("mul", (1, 42, 4, 4, 1, 4, 1, 2), 5, "float32"),
+    "product_21": ("mul", (2, 21, 4, 4, 1, 4, 1, 2), 5, "float32"),
+    "product_8": ("mul", (2, 8, 4, 4, 1, 4, 1, 2), 5, "float32"),
+    "product_2": ("mul", (2, 2, 4, 4, 1, 4, 1, 2), 5, "float32"),
+    "product_axis7": ("mul", (2, 42, 4, 4, 1, 2, 1, 4), 7, "float32"),
+    "product_axis1": ("mul", (2, 4, 42, 4, 1, 4, 1, 2), 1, "float32"),
 }
+
+OPS = {
+    "mul": lambda x, y: x * y,
+    "square": lambda x, y: x * x,
+    "first": lambda x, y: x,
+    "add": lambda x, y: x + y,
+}
+
+
+def run(name: str, calls: int) -> None:
+    op, shape, axis, dtype = CANDIDATES[name]
+    if dtype == "float64":
+        jax.config.update("jax_enable_x64", True)
+    compiled = jax.jit(lambda x, y: OPS[op](x, y).sum(axis=axis))
+    rng = np.random.default_rng(0)
+    x, y = (rng.standard_normal(shape).astype(dtype) for _ in range(2))
+    ynn = compiled.lower(x, y).compile().as_text().count("__ynn_fusion")
+    print(f"{name}: jax {jax.__version__}, {op}{shape} {dtype}, sum over axis {axis}, "
+          f"{ynn} YNN fusions in the compiled program", flush=True)
+    for i in range(calls):
+        print(f"{name}: call {i + 1}", flush=True)
+        out = compiled(x, y).block_until_ready()
+    print(f"{name}: ok after {calls} calls, output {out.shape}", flush=True)
 
 
 def main() -> None:
     if sys.argv[1] == "--list":
         print(" ".join(CANDIDATES))
         return
-    iterations = int(sys.argv[2]) if len(sys.argv) > 2 else 50
+    calls = int(sys.argv[2]) if len(sys.argv) > 2 else 20
     for name in CANDIDATES if sys.argv[1] == "--all" else [sys.argv[1]]:
-        run(name, iterations)
-
-
-def run(name: str, iterations: int) -> None:
-    fn, shapes = CANDIDATES[name]
-    compiled = jax.jit(fn)
-    rng = np.random.default_rng(0)
-    print(f"{name}: jax {jax.__version__}, shapes {shapes}, {iterations} calls", flush=True)
-    for _ in range(iterations):
-        args = [jnp.asarray(rng.standard_normal(s, dtype=np.float32)) for s in shapes]
-        out = compiled(*args)
-    out.block_until_ready()
-    ynn = compiled.lower(*args).compile().as_text().count("__ynn_fusion")
-    print(f"{name}: ok, output {out.shape}, {ynn} YNN fusions in the compiled program", flush=True)
+        run(name, calls)
 
 
 if __name__ == "__main__":
