@@ -682,7 +682,7 @@ Grouped in three categories: (A) points that affect values or correctness, (B) c
 
 ### 1.12 Border crop — M-CROP
 
-**Status:** defined by ESTEL (LF57), so this entry has no STL source. Decided: the policy on 23 November 2026, the rule on 24 November 2026, the shape of the windows on 11 December 2026 (`docs/register/decisions.md`). For the means of non-periodic data, it replaces the widths of M-BORDER and M-BORDER-TENSORPROD and their reduction (OP-13, OP-61). ESTEL computes it on 2D and 1D data and on the blocks of tensor products since LF57; along a block at its low-pass scale, the widths of M-LOWPASS, "Windows", since LF6.
+**Status:** defined by ESTEL (LF57), so this entry has no STL source. Decided: the policy on 23 November 2026, the rule on 24 November 2026, the shape of the windows on 11 December 2026 (`docs/register/decisions.md`). For the means of non-periodic data, it replaces the widths of M-BORDER and M-BORDER-TENSORPROD and their reduction (OP-13, OP-61). ESTEL computes it on 2D and 1D data and on the blocks of tensor products since LF57; along a block at its low-pass scale, the widths of M-LOWPASS, "Windows", since LF60.
 
 **Where.** Every non-periodic axis: 2D and 1D data with `pbc=False`, and each non-periodic block of a tensor product, block by block. A periodic axis has no border, as in 1.0.0; HEALPix data have none (M-MASK-HEALPIX).
 
@@ -1052,7 +1052,7 @@ Here W\_{j₃,ℓ₃} applied to a field already at level d = j₃ means the blo
 - A covariance uses, block by block, the larger border of its two arguments.
 - The crop removes the border of block a along the axes of block a.
 - A border too large for a block (2β\_a ≥ the smallest size of the block at that level) is reduced as in M-BORDER, block by block, with one printed warning for the operator (OP-13).
-- Since LF57, the non-periodic means of the blocks use M-CROP (§1.12) instead, without reduction; along a block at its low-pass scale, since LF6, the widths of M-LOWPASS, "Windows" (OP-81).
+- Since LF57, the non-periodic means of the blocks use M-CROP (§1.12) instead, without reduction; along a block at its low-pass scale, since LF60, the widths of M-LOWPASS, "Windows" (OP-81).
 - **Checked:** the reference of the cases B, C, D, E and G computes its borders from the rules above, the reduction included (it occurs in each of them: a border of 4 on 8 pixels becomes 3), and agrees with STL to 1.2e-15.
 - **Source:** `_get_crop_border_size_from_children`, `_crop`, `cov`; `mean`, `square_mean` (inherited from the 2D operator).
 

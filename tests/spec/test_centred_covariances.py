@@ -663,8 +663,10 @@ class TestMaskedMaps:
 
 
 class TestOpenProductAsBefore:
-    """On a tensor product with no periodic block, the low-pass filter keeps its border of 0
-    (OP-81, until LF60): S1 and S2 of the scale with the low-pass filter in every block, and S1
+    """On a tensor product with no periodic block, ``spec_statistics_centred_tensor_prod``, which
+    this class checks, keeps the border of 0 of OP-81 at the low-pass scales, which the
+    statistics no longer use since LF60 (they take M-LOWPASS, "Windows"): S1 and S2 of the scale
+    with the low-pass filter in every block, and S1
     of the mixed scales, never corrected, are those of 1.0.0 on the same centred field, which
     the windows of M-CROP keep. The S2 of a mixed scale is corrected and is not compared."""
 
