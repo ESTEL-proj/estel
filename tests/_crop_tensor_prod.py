@@ -1,15 +1,18 @@
-"""The windows of the means of a tensor product with a mask, by the table of M-MASK-TENSORPROD
-("Windows") with the widths of M-CROP (``docs/maths.md`` §1.12; LF57), from the oracle alone.
+"""The windows of the means of a tensor product with a mask, as the statistics take them, from the
+oracle alone: M-CROP (``docs/maths.md`` §1.12; LF57) along a block whose last filter is a wavelet,
+and M-LOWPASS, "Windows" (§1.15; LF60) along a block at its low-pass scale.
 
-``spec_masks_tensor_prod`` returns the masks of every map and, under ``"windows"``, the windows
-of M-BORDER-TENSORPROD, which the statistics no longer use since LF57 (``estel._spec.tensor_prod``,
-"The crop"). The tests that compare the engine's windows with the oracle build the windows of
-M-CROP here, from the oracle's masks and its M-CROP functions (``spec_crop_width_tensor_prod``,
-``spec_crop_window_tensor_prod``): one width per block, from the history of that block alone, 0
-along a block at its low-pass scale (OP-81); for a pair, the larger width in each block and the
-union of the two masks. The histories and levels below restate, on purpose, those of the
-oracle's default path (``_crop_widths`` in ``estel._spec.tensor_prod``) and of
-``spec_windows_centred_tensor_prod``: a test reads the public functions of the oracle only.
+``spec_masks_tensor_prod`` returns the masks of 1.0.0 and, under ``"windows"``, the windows of
+M-BORDER-TENSORPROD, which the statistics no longer use since LF57 (``estel._spec.tensor_prod``,
+"The crop"). The tests that compare the engine's windows with the oracle build here the windows of
+``spec_windows_lowpass_tensor_prod``, with the masks of the first and second layers of
+``spec_first_layer_lowpass_tensor_prod`` and ``spec_second_layer_lowpass_tensor_prod``: in each
+block the widths at the start and the end of each axis from the history of that block alone; for a
+pair, the intersection of the two windows. ``crop_widths_tensor_prod`` gives the widths of M-CROP
+of the maps of the wavelet scales alone, from ``spec_crop_width_tensor_prod``, which gives 0 along a
+block at its low-pass scale (OP-81): the statistics take there the windows above instead. The
+histories and levels restate, on purpose, those of the oracle (``_crop_widths`` in
+``estel._spec.tensor_prod``): a test reads the public functions of the oracle only.
 """
 
 from __future__ import annotations
@@ -34,7 +37,8 @@ def crop_widths_tensor_prod(
     lowpass: Sequence[bool],
 ) -> tuple[dict[Scale, list[int]], dict[tuple[Scale, Scale], list[int]]]:
     """The widths of M-CROP per block of W_j x, for every j of J_all, and of the arm (j₂, j₃)
-    of every pair of S3, at the level of j₃."""
+    of every pair of S3 of the wavelet scales alone, at the level of j₃; 0 along a block at its
+    low-pass scale (OP-81)."""
     sets = spec.spec_index_sets_tensor_prod(J, lowpass)
     first = {
         j: spec.spec_crop_width_tensor_prod(
@@ -56,6 +60,56 @@ def crop_widths_tensor_prod(
     return first, second
 
 
+def lowpass_windows_tensor_prod(
+    invalid: NDArray[np.bool_],
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    pbc: Sequence[bool],
+    lowpass: Sequence[bool],
+) -> dict[str, Any]:
+    """The window of every mean of the statistics for the mask m⁽⁰⁾ ``invalid`` and the low-pass
+    flags ``lowpass`` of the blocks (``spec_windows_lowpass_tensor_prod``), as 0/1 maps of the
+    product grid: ``"mean"`` (m⁽⁰⁾, no border), ``"S1"`` and ``"S2"``, ``"S3"``, ``"S4"``, the
+    arms of S3 alone by (j2, j3) under ``"arms"``, and, with the low-pass filter in every block,
+    ``"centre"``, the window of X, its S1, over which X is centred.
+
+    The layers run on zeros with one orientation per block: the oracle computes each mask from
+    the mask before it alone (``spec_mask_down_tensor_prod``, ``spec_mask_conv_tensor_prod``,
+    ``spec_smooth_masked_tensor_prod``), never from the values or the orientations, so that these
+    are the masks of every orientation of L; the windows themselves take L."""
+    one = [1] * len(blocks)
+    sets = spec.spec_index_sets_lowpass_tensor_prod(J, lowpass)
+    x = np.zeros((1, 1, *invalid.shape))
+    w, mask1, mask2 = {}, {}, {}
+    for j in sets["all"]:
+        w[j], mask1[j] = spec.spec_first_layer_lowpass_tensor_prod(
+            x, invalid, blocks, j, J, one, pbc
+        )
+    for j2, j3 in sets["S3"]:
+        _, mask2[j2, j3] = spec.spec_second_layer_lowpass_tensor_prod(
+            np.abs(w[j2]), mask1[j2], blocks, j2, j3, J, one, pbc
+        )
+    found = spec.spec_windows_lowpass_tensor_prod(
+        invalid.shape, blocks, J, L, pbc, lowpass, mask1, mask2
+    )
+    as_real = {
+        family: {key: window.astype(np.float64) for key, window in found[family].items()}
+        for family in ("S1", "S3", "S4", "second")
+    }
+    windows: dict[str, Any] = {
+        "mean": (~invalid).astype(np.float64),
+        "S1": as_real["S1"],
+        "S2": as_real["S1"],
+        "S3": as_real["S3"],
+        "S4": as_real["S4"],
+        "arms": as_real["second"],
+    }
+    if all(lowpass):
+        windows["centre"] = as_real["S1"][tuple(J)]
+    return windows
+
+
 def crop_windows_tensor_prod(
     masks: dict[str, Any],
     blocks: Sequence[int],
@@ -63,34 +117,9 @@ def crop_windows_tensor_prod(
     L: Sequence[int],  # noqa: N803
     pbc: Sequence[bool],
 ) -> dict[str, Any]:
-    """The windows of ``masks["windows"]`` (``spec_masks_tensor_prod``), 0/1 maps of the product
-    grid, with those of S1 and S2 (``"S1"``, ``"S2"``), S3 and S4 taken with the widths of
-    M-CROP; ``"mean"`` and ``"centre"`` have no border and are kept. Also ``"arms"[j2, j3]``,
-    the window of each arm of S3 alone: its width and its layer-2 mask."""
-    spatial_shape = masks["field"][(0,) * len(blocks)].shape
-    lowpass = masks["lowpass"]
-    layer1, layer2 = masks["layer1"], masks["layer2"]
-    first, second = crop_widths_tensor_prod(spatial_shape, blocks, J, L, pbc, lowpass)
-    sets = spec.spec_index_sets_tensor_prod(J, lowpass)
-
-    def window(j3: Scale, widths: list[list[int]], invalid: NDArray[np.bool_]) -> Any:
-        found = spec.spec_crop_window_tensor_prod(layer1[j3].shape, blocks, widths, invalid)
-        return found.astype(np.float64)
-
-    s1 = {j: window(j, [first[j]], layer1[j]) for j in sets["all"]}
-    return {
-        **masks["windows"],
-        "S1": s1,
-        "S2": s1,
-        "arms": {(j2, j3): window(j3, [second[j2, j3]], layer2[j2, j3]) for j2, j3 in sets["S3"]},
-        "S3": {
-            (j2, j3): window(j3, [second[j2, j3], first[j3]], layer2[j2, j3] | layer1[j3])
-            for j2, j3 in sets["S3"]
-        },
-        "S4": {
-            (j1, j2, j3): window(
-                j3, [second[j1, j3], second[j2, j3]], layer2[j1, j3] | layer2[j2, j3]
-            )
-            for j1, j2, j3 in sets["S4"]
-        },
-    }
+    """The windows of ``lowpass_windows_tensor_prod`` for the mask m⁽⁰⁾ and the low-pass flags of
+    ``masks`` (``spec_masks_tensor_prod``): those of the statistics when every block has its
+    low-pass filter, and those of the wavelet scales alone, with the widths of M-CROP, when no
+    block has it (``flags`` all False)."""
+    invalid = masks["field"][(0,) * len(blocks)]
+    return lowpass_windows_tensor_prod(invalid, blocks, J, L, pbc, masks["lowpass"])
