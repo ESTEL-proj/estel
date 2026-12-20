@@ -4,8 +4,8 @@ LF57, issue #158), for Cartesian data, 1D and 2D, and its independent check.
 The independent check is the one the card names in "Done when":
 
 - **The widths of the entry** ("Values"), 2D at 128² with J = 5 and L = 4: 2 px for W_j x at its
-  level; for ψ ⋆ U_j2 at the level of j3, 3 px when j3 - j2 ≤ 1 and 2 px otherwise; 3 px for the
-  common window of a level. With them, the fractions the study reports in its findings 1 and 3.
+  level; for ψ ⋆ U_j2 at the level of j3, 3 px when j3 - j2 ≤ 1 and 2 px otherwise. With them,
+  the fractions the study reports in its findings 1 and 3.
 - **A 1D case derived by hand** from the taps of M-SMOOTH-1D and M-WAV-1D
   (``TestHandDerivation1D``, the derivation in its docstring).
 
@@ -66,11 +66,6 @@ class TestWidthsOfTheEntry2D:
         expected = 3 if j3 - j2 <= 1 else 2
         actual = cartesian.spec_crop_width_cartesian(SIZE_2D, (j2, j3), j3, L_2D, False)
         assert actual == expected
-
-    @pytest.mark.parametrize("level", range(J_2D), ids=lambda d: f"level={d}")
-    def test_the_common_window_of_a_level_is_cropped_by_3_pixels(self, level: int) -> None:
-        actual = cartesian.spec_common_width_cartesian(SIZE_2D, level, L_2D, False)
-        assert actual == 3
 
     @pytest.mark.parametrize(
         ("size", "history", "level", "where", "expected"),
@@ -222,7 +217,7 @@ class TestHandDerivation1D:
 class TestWidths1D:
     """The 1D widths at 128 samples with J = 5, which the entry gives (M-CROP, "Values"):
     2 px for W_j x; for ψ ⋆ U_j2 at the level of j3, 3 px when j3 = j2 and 2 px otherwise (in
-    2D, 3 px up to j3 - j2 = 1); 3 px for the common window.
+    2D, 3 px up to j3 - j2 = 1).
     The cases j3 - j2 ≤ 1 at the finest levels are derived by hand in ``TestHandDerivation1D``."""
 
     @pytest.mark.parametrize("j", range(5), ids=lambda j: f"j={j}")
@@ -237,10 +232,6 @@ class TestWidths1D:
     ) -> None:
         expected = 3 if j3 == j2 else 2
         assert cartesian.spec_crop_width_cartesian((128,), (j2, j3), j3, 1, False) == expected
-
-    @pytest.mark.parametrize("level", range(5), ids=lambda d: f"level={d}")
-    def test_the_common_window_of_a_level_is_cropped_by_3_pixels(self, level: int) -> None:
-        assert cartesian.spec_common_width_cartesian((128,), level, 1, False) == 3
 
 
 # ---------------------------------------------------------------------- the parts of the entry

@@ -13,7 +13,9 @@ and periodic data, which have no crop. The statistics themselves are compared wi
 ``tests/spec/test_statistics.py``.
 
 On tensor products without a mask, the plan's rectangles and per-block crops are compared with
-``spec_crop_window_tensor_prod`` on three small cases: both blocks open, where some means are
+the windows of ``spec_windows_lowpass_tensor_prod``, M-CROP along a block whose last filter is a
+wavelet and M-LOWPASS, "Windows", along a block at its low-pass scale, on three small cases:
+both blocks open, where some means are
 empty, and a periodic block with an open one, in both orders of the blocks. With a mask, the
 windows are compared in ``tests/scattering/test_masks_oracle_tensor_prod.py``.
 """
@@ -215,8 +217,9 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
 ) -> None:
     """Without a mask, the window of every mean of a tensor product, from the plan's rectangle of
     S1 and S2 and its per-block crops of the arms and band maps of S3 and S4, equals the
-    oracle's (``spec_crop_window_tensor_prod``, with the widths per block of
-    ``spec_crop_width_tensor_prod``), and each denominator its number of pixels. The means whose
+    oracle's (``spec_windows_lowpass_tensor_prod``: in each block the width of M-CROP after a
+    wavelet, those of M-LOWPASS, "Windows", at its low-pass scale), and each denominator its
+    number of pixels. The means whose
     window is empty are exactly the plan's empty means, named in one warning, and NaN in the
     statistics as in the oracle's (OP-3); those whose window has one pixel are its ``one_pixel``
     (M-COV, "The window"). With a mask: ``test_masks_oracle_tensor_prod.py``."""

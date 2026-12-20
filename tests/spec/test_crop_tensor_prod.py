@@ -1,7 +1,9 @@
 """The oracle of the border crop of step 2, M-CROP (``docs/maths.md`` §1.12; register card
 LF57, issue #158), for the blocks of tensor products: one width per block, from the history of
-that block alone; the low-pass scale of a block keeps its border of 1.0.0 (OP-81); the window of a
-mean, the larger width in each block, without the invalid samples.
+that block alone; ``spec_crop_width_tensor_prod`` gives a block at its low-pass scale the border
+of M-BORDER-TENSORPROD, 0 (OP-81), where the statistics take, since LF60, the widths of
+M-LOWPASS, "Windows" (``spec_windows_lowpass_tensor_prod``, ``tests/spec/test_lowpass.py``); the
+window of a mean, the larger width in each block, without the invalid samples.
 
 The widths of the blocks are those of the Cartesian oracle (``test_crop_cartesian.py``, which holds
 the independent check): 2 px for a first-layer map; 3 px for a second-layer map with j3 = j2 in a
@@ -61,8 +63,10 @@ class TestWidths:
 
     def test_a_block_at_its_low_pass_scale_keeps_its_border_of_1_0_0(self) -> None:
         """J = (2, 2), the scale j = (2, 0): block 0 at its low-pass scale, an empty history at
-        level 2. Its border is that of M-BORDER-TENSORPROD, 0 (OP-81), though the cascade of two
-        downsamplings, were it counted, would crop it."""
+        level 2. ``spec_crop_width_tensor_prod`` gives it the border of M-BORDER-TENSORPROD, 0
+        (OP-81), though the cascade of two downsamplings, were it counted, would crop it. The
+        statistics no longer use this width there: since LF60 they take the widths of M-LOWPASS,
+        "Windows" (``spec_windows_lowpass_tensor_prod``)."""
         actual = spec.spec_crop_width_tensor_prod(
             SHAPE, BLOCKS, ((), (0,)), (2, 0), L, (False, False)
         )
