@@ -348,7 +348,7 @@ Whether the current estimator for non-periodic data returns negative bins is an 
 
 #### 10.7.3 NaN masks in tensor products
 
-First for separable masks, then for general ones. The choice to make: the product of per-block valid weights, or the observed-sample mask with per-block border crops. They differ when the mask varies along another block (LF8).
+First for separable masks, then for general ones. The choice to make: the product of per-block valid weights, or the observed-pixel mask with per-block border crops. They differ when the mask varies along another block (LF8).
 
 #### 10.7.4 HEALPix blocks in tensor products
 

@@ -387,8 +387,8 @@ def spec_border_cartesian(
 
 
 def _pad_fraction(f: Array, before: int, after: int, pbc: bool) -> Array:
-    """``f`` padded on every axis: circularly if ``pbc``, where the padding reads samples of the
-    level; otherwise each sample of the padding counts 1, whatever the padding mode of the data
+    """``f`` padded on every axis: circularly if ``pbc``, where the padding reads pixels of the
+    level; otherwise each pixel of the padding counts 1, whatever the padding mode of the data
     (M-CROP)."""
     widths = [(before, after)] * f.ndim
     if pbc:
@@ -402,7 +402,7 @@ def spec_fraction_conv_cartesian(f: Array, kernel: Array, pbc: bool) -> Array:
     fraction": an operation with a kernel), with the correlation of M-CONV.
 
     ``f_out[n] = Σ_m |k[m]| f̃[n + m - p] / Σ_m |k[m]|``, the correlation of M-CONV with the
-    moduli of the taps: p = ⌊K/2⌋ and f̃ the fraction padded by p samples on each side, by 1
+    moduli of the taps: p = ⌊K/2⌋ and f̃ the fraction padded by p pixels on each side, by 1
     without periodicity, circularly with it. ``f`` and ``kernel`` have the same number of axes.
     """
     moduli = np.abs(kernel)
@@ -422,8 +422,8 @@ def spec_fraction_down_cartesian(f: Array, pbc: bool) -> Array:
     fraction": an operation with a kernel), with M-DOWN, M-SMOOTH-2D and M-SMOOTH-1D.
 
     ``f_out[n] = Σ_m |s[m]| f̃[2n + m] / Σ_m |s[m]|``, the step of M-DOWN with the moduli of the
-    taps of the smoothing kernel s: f̃ is the fraction padded by 2 samples before and 3 after on
-    each axis (OP-2), by 1 without periodicity, circularly with it; one sample in two is kept on
+    taps of the smoothing kernel s: f̃ is the fraction padded by 2 pixels before and 3 after on
+    each axis (OP-2), by 1 without periodicity, circularly with it; one pixel in two is kept on
     each axis.
     """
     ndim = f.ndim
@@ -449,7 +449,7 @@ def spec_padded_fraction_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> Array:
     """The padded fraction f of a map at ``level``, the largest over its orientation indices,
-    sample by sample. Implements M-CROP of ``docs/maths.md`` §1.12 ("The padded fraction").
+    pixel by pixel. Implements M-CROP of ``docs/maths.md`` §1.12 ("The padded fraction").
 
     ``spatial_shape`` is the shape of level 0, 1D or 2D. ``history`` holds the scales of the
     wavelet filterings of the map, as in M-BORDER: none (the field, at level 0 only: above it,
@@ -494,10 +494,10 @@ def spec_rectangle_width_cartesian(fraction: Array) -> int:
     """β, the width of the window of a map, from its padded fraction at its level, 1D or 2D.
     Implements M-CROP of ``docs/maths.md`` §1.12 ("The crop").
 
-    The window is a rectangle: the level without β samples at both ends of each axis, β the
+    The window is a rectangle: the level without β pixels at both ends of each axis, β the
     smallest width such that f ≤ ε on the whole rectangle, ε = ``CROP_EPSILON_CARTESIAN``. One
     width for every side and axis. A width with 2β ≥ the smallest size of the level leaves no
-    sample, and f ≤ ε holds on it: when no rectangle with a sample passes, β is the smallest such
+    pixel, and f ≤ ε holds on it: when no rectangle with a pixel passes, β is the smallest such
     width and the window is empty, so a mean over it is NaN. The width is never reduced to fit
     the level (the reduction of OP-13 is removed).
     """
@@ -524,7 +524,7 @@ def spec_crop_width_cartesian(
 
     The arguments are those of ``spec_padded_fraction_cartesian``; the width is that of
     ``spec_rectangle_width_cartesian`` on its fraction. With ``pbc`` the axis has no border, as in
-    1.0.0 (the fraction is 0 there, since the padding reads samples of the level).
+    1.0.0 (the fraction is 0 there, since the padding reads pixels of the level).
     """
     if pbc:
         return 0
@@ -535,13 +535,13 @@ def spec_crop_width_cartesian(
 def spec_crop_window_cartesian(
     level_shape: tuple[int, ...], widths: tuple[int, ...], invalid: Mask = None
 ) -> NDArray[np.bool_]:
-    """The window of a mean at a level, True on the samples it reads, 1D or 2D. Implements
+    """The window of a mean at a level, True on the pixels it reads, 1D or 2D. Implements
     M-CROP of ``docs/maths.md`` §1.12 ("A mean"), with M-MASK and M-MEAN.
 
     ``widths`` holds the widths of the maps of the mean: one for a map, two for a pair, whose
     covariance and two means run over the window of the pair (M-WIN, "One window per pair";
     M-COV, "The window"). The window is their intersection: the level without the largest width
-    at both ends of each axis, minus the ``invalid`` samples of the mean (the mask stays apart
+    at both ends of each axis, minus the ``invalid`` pixels of the mean (the mask stays apart
     from the border). The width is not reduced: the window may be empty.
     """
     beta = max(widths)
@@ -748,7 +748,7 @@ def spec_windows_centred_cartesian(
     maps: dict[str, Any],
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> dict[str, Any]:
-    """The window of every map and of every mean of the centred statistics, True on the samples
+    """The window of every map and of every mean of the centred statistics, True on the pixels
     it reads, and whether the covariances of each level are corrected, 1D or 2D. Implements M-COV
     ("What the plan centres", "The window") and M-WIN (one window per pair), with the widths of
     M-CROP and the masks of ``maps`` (``spec_maps_cartesian``; M-MASK).
@@ -898,7 +898,7 @@ def spec_smooth_cartesian(x: Array, ndim: int, pbc: bool) -> Array:
     M-LOWPASS ("Realisation"), with M-DOWN, M-SMOOTH-2D and M-SMOOTH-1D.
 
     ``Φ y[n] = Σ_m s[m] ỹ[n + m]``, with s the smoothing kernel and ỹ the array padded as M-DOWN
-    pads it, 2 samples before and 3 after on each axis, circular if ``pbc``, replicate otherwise:
+    pads it, 2 pixels before and 3 after on each axis, circular if ``pbc``, replicate otherwise:
     M-DOWN without its stride, so Φ y has the size of y. A complex array is smoothed part by part,
     which this real kernel does.
     """
@@ -916,12 +916,12 @@ def spec_smooth_cartesian(x: Array, ndim: int, pbc: bool) -> Array:
 def spec_smooth_masked_cartesian(
     x: Array, invalid: Mask, ndim: int, pbc: bool
 ) -> tuple[Array, Mask]:
-    """Φ y with the invalid samples ``invalid`` of y: the smoothed array and its invalid samples.
+    """Φ y with the invalid pixels ``invalid`` of y: the smoothed array and its invalid pixels.
     Implements M-LOWPASS ("With a mask"): one step of M-DOWN-MASK without
     the stride.
 
-    The invalid samples of y are set to 0, Φ of the result is divided by 1 - f, with f = Φ m the
-    share of invalid input at each output sample, m the invalid 0/1 mask of y; an output sample is
+    The invalid pixels of y are set to 0, Φ of the result is divided by 1 - f, with f = Φ m the
+    share of invalid input at each output pixel, m the invalid 0/1 mask of y; an output pixel is
     invalid where f > τ (0.33 in 2D, 0.5 in 1D; OP-12), and holds NaN. Without a mask, Φ y and
     ``None``.
     """
@@ -930,7 +930,7 @@ def spec_smooth_masked_cartesian(
     fraction = spec_smooth_cartesian(invalid.astype(np.float64), ndim, pbc)
     invalid_out: NDArray[np.bool_] = fraction > NAN_THRESHOLD[ndim]
     smoothed = spec_smooth_cartesian(np.where(invalid, 0.0, x), ndim, pbc)
-    with np.errstate(divide="ignore", invalid="ignore"):  # 1 - f = 0 only on invalid samples
+    with np.errstate(divide="ignore", invalid="ignore"):  # 1 - f = 0 only on invalid pixels
         reweighted = smoothed / (1.0 - fraction)
     return np.where(invalid_out, np.nan, reweighted), invalid_out
 
@@ -968,7 +968,7 @@ def spec_lowpass_sides_cartesian(
 
     - q, the number of times the low-pass filter Φ was applied: each application spoils mostly the
       last pixel of its output, where the second of the two central taps of the smoothing kernel
-      falls on a padded sample;
+      falls on a padded pixel;
     - β, the width of M-CROP of the map without its Φ (``spec_crop_width_cartesian``), 0 for a map
       that no wavelet has filtered.
 
@@ -989,9 +989,9 @@ def spec_window_sides_cartesian(
     sides: tuple[tuple[int, int], ...],
     invalid: Mask = None,
 ) -> NDArray[np.bool_]:
-    """The window of a map at its level, True on the samples it reads: the level without
-    ``sides[i][0]`` samples at the start and ``sides[i][1]`` at the end of axis i, minus its
-    ``invalid`` samples. Implements M-WIN (the window of a map), with M-LOWPASS
+    """The window of a map at its level, True on the pixels it reads: the level without
+    ``sides[i][0]`` pixels at the start and ``sides[i][1]`` at the end of axis i, minus its
+    ``invalid`` pixels. Implements M-WIN (the window of a map), with M-LOWPASS
     ("Windows"). The window of a pair is the intersection of the windows
     of its two maps."""
     window = np.zeros(level_shape, dtype=bool)
@@ -1069,7 +1069,7 @@ def spec_windows_lowpass_cartesian(
     maps: dict[str, Any],
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> dict[str, Any]:
-    """The windows of the low-pass band at level J-1, True on the samples a mean reads, and what
+    """The windows of the low-pass band at level J-1, True on the pixels a mean reads, and what
     the plan proves, 1D or 2D. Implements M-LOWPASS ("Windows"), M-WIN
     (one window per pair) and M-COV ("What the plan centres"), with the masks of ``maps``
     (``spec_maps_lowpass_cartesian``).
@@ -1077,7 +1077,7 @@ def spec_windows_lowpass_cartesian(
     - ``"maps"``: the window of each map, keyed ``"X"``, j₁ < J (the arm Φ D U_{j₁}) and J (the
       arm Φ U_J, whose input U_J has the mask of X): the rectangle of its widths
       (``spec_lowpass_sides_cartesian`` on its history, ``spec_lowpass_histories_cartesian``)
-      without its invalid samples. U_J has the window of X.
+      without its invalid pixels. U_J has the window of X.
     - ``"S1"`` and ``"S2"``: the window of X, that of S1[J] and of the centring of U_J.
     - ``"S3"[j1]``, j₁ ≤ J: the pair (arm j₁, X), the intersection of their windows; ``"S4"[j1,
       j2]``, j₁ ≤ j₂ ≤ J: the pair of the two arms.
@@ -1114,9 +1114,9 @@ random field (M-LOWPASS, "Terms that are 0 whatever the data")."""
 
 ZERO_TERMS_DRAWS = 64
 """The number of random fields of ``spec_zero_lowpass_pairs_cartesian``. A covariance can vanish
-for a share of the inputs without vanishing for all: on a window of 3 samples, an arm that is a
+for a share of the inputs without vanishing for all: on a window of 3 pixels, an arm that is a
 ramp has no covariance with a Φ U_J that is symmetric there, which 3 fields in 4 gave in one
-periodic 1D case of 16 samples, J = 3. Two fields left that pair out; 64 make it unlikely."""
+periodic 1D case of 16 pixels, J = 3. Two fields left that pair out; 64 make it unlikely."""
 
 
 def spec_zero_lowpass_pairs_cartesian(
@@ -1138,7 +1138,7 @@ def spec_zero_lowpass_pairs_cartesian(
     builds them. A pair is 0 whatever the data where its covariance over its window, divided by
     the square root of the product of the mean squares of its operands there, is below
     :data:`ZERO_TERMS_THRESHOLD` for every field and every orientation. A window of fewer than
-    two samples is left to M-COV ("The window").
+    two pixels is left to M-COV ("The window").
     """
     rng = np.random.default_rng(ZERO_TERMS_SEED)
     x = rng.standard_normal((ZERO_TERMS_DRAWS, 1, *spatial_shape))
@@ -1254,7 +1254,7 @@ def spec_statistics_lowpass_cartesian(
             if c1 == c2:
                 first = np.abs(z1)
             else:
-                with np.errstate(invalid="ignore"):  # NaN at the invalid samples
+                with np.errstate(invalid="ignore"):  # NaN at the invalid pixels
                     r1 = z1 / np.sqrt(np.abs(z1) + S1_EPSILON)
                     r2 = z2 / np.sqrt(np.abs(z2) + S1_EPSILON)
                 first = r1 * np.conj(r2)

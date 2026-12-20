@@ -3,12 +3,12 @@ card LF8, task 2, issue #357), and its independent check.
 
 The check has three parts, decided by the maintainer on 10 December 2026:
 
-- **A. Cases derived by hand**, on a product of two 1D blocks of 8 samples, J = (1, 1), periodic
+- **A. Cases derived by hand**, on a product of two 1D blocks of 8 pixels, J = (1, 1), periodic
   and not: the masks of the layers and one window as literal 0/1 arrays, the derivation from the
   entry in a comment; among them a mask that the order of the entry and the level-first order
   treat differently, and a tie f = τ_a, which is valid.
 - **B. A direct transcription** of the entry in this file: the steps T_a and Δ_a, the reweighting
-  and the convolutions written per output pixel, each output reading its samples through a
+  and the convolutions written per output pixel, each output reading its pixels through a
   table of the padding rule, sharing nothing with the oracle but the values of the kernels, on a
   2D x 1D case whose mask varies in time: every mask and every window of
   ``spec_masks_tensor_prod``, and the means of one scale of each layer.
@@ -66,18 +66,18 @@ def _bool(rows: list[list[int]]) -> Bool:
 
 # ---------------------------------------------------------------------- A. cases derived by hand
 #
-# Two 1D blocks, axis 0 (block 0) and axis 1 (block 1), 8 samples each; J = (1, 1) and the low-pass
+# Two 1D blocks, axis 0 (block 0) and axis 1 (block 1), 8 pixels each; J = (1, 1) and the low-pass
 # filter in both blocks, so J_all = {0, 1}², J_w = {(0, 0)}, one pair of S3. The 1D smoothing
 # kernel (M-SMOOTH-1D) is s = [-0.0488, 0.0564, 0.4924, 0.4924, 0.0564, -0.0488] (rounded), and a
-# downsampling step reads the samples 2n - 2 … 2n + 3 (taps 0 … 5, OP-2):
-# f[n] = Σ_m s[m] m[2n - 2 + m]. A single missing sample gives f ≤ 0.4924 ≤ τ = 0.5 at every
-# output: T_a removes it. Two adjacent missing samples on taps (2, 3) give 0.985, on (1, 2) or
+# downsampling step reads the pixels 2n - 2 … 2n + 3 (taps 0 … 5, OP-2):
+# f[n] = Σ_m s[m] m[2n - 2 + m]. A single missing pixel gives f ≤ 0.4924 ≤ τ = 0.5 at every
+# output: T_a removes it. Two adjacent missing pixels on taps (2, 3) give 0.985, on (1, 2) or
 # (3, 4) 0.549: invalid. Three on taps (0, 1, 2) or (3, 4, 5) give 0.5 exactly: valid (OP-12).
-# Δ_a marks invalid every output within 2 samples of an invalid one along the block (E_a, K = 5).
+# Δ_a marks invalid every output within 2 pixels of an invalid one along the block (E_a, K = 5).
 #
-# m⁽⁰⁾: two missing samples, A = (2, 3) and B = (4, 4).
+# m⁽⁰⁾: two missing pixels, A = (2, 3) and B = (4, 4).
 #
-# - Layer 0: T_0 m⁽⁰⁾ and T_1 m⁽⁰⁾ see one missing sample per line: m⁽¹'⁰⁾, m⁽⁰'¹⁾, m⁽¹'¹⁾ are
+# - Layer 0: T_0 m⁽⁰⁾ and T_1 m⁽⁰⁾ see one missing pixel per line: m⁽¹'⁰⁾, m⁽⁰'¹⁾, m⁽¹'¹⁾ are
 #   empty.
 # - m₁(0, 0) = Δ_1 Δ_0 m⁽⁰⁾: the 5 x 5 boxes around A (rows 0-4, columns 1-5) and B (rows 2-6,
 #   columns 2-6), inside the grid, so the padding plays no part.
@@ -86,11 +86,11 @@ def _bool(rows: list[list[int]]) -> Bool:
 #   invalid on rows 0-4 and column 4 on rows 2-6. On rows 2, 3, 4 the columns 3 and 4 are both
 #   invalid: output 1 reads them on taps (3, 4), 0.549; output 2 on taps (1, 2), 0.549: invalid.
 #   Output 0 reads column 3 on tap 5 and output 3 column 4 on tap 0: valid. Rows 0, 1, 5, 6 hold
-#   one missing sample: valid. Columns 1 and 2 of rows 2-4 are invalid, whatever the padding
+#   one missing pixel: valid. Columns 1 and 2 of rows 2-4 are invalid, whatever the padding
 #   (output 0 reads columns -2 … 3, output 3 columns 4 … 9, valid in both paddings).
-#   The level-first order, Δ_0 T_1 m⁽⁰⁾, gives an empty mask: T_1 sees one sample per row.
+#   The level-first order, Δ_0 T_1 m⁽⁰⁾, gives an empty mask: T_1 sees one pixel per row.
 # - m₂((0, 0), (0, 0)) = Δ_1 Δ_0 m₁(0, 0): the 9 x 9 boxes around A and B; that of B (rows 0-8,
-#   columns 0-8) covers the grid, wrapped or clipped by the replicate padding: every sample.
+#   columns 0-8) covers the grid, wrapped or clipped by the replicate padding: every pixel.
 # - The window of S1 at (0, 1): m₁(0, 1), with β_0 = ⌈2⁰ · 2⌉ = 2 along block 0 (one convolution at
 #   scale 0, level 0) without periodicity, 0 with it, and β_1 = 0 (low-pass block, OP-81).
 
@@ -215,7 +215,7 @@ def test_hand_case_a_tie_is_valid(pbc: bool) -> None:
 # The entry written again, per output pixel, on a 2D x 1D grid of 16 x 16 x 16: block 0 the axes
 # (0, 1), periodic, four orientations, block 1 the axis 2, not periodic, two orientations. Nothing
 # but the values of the kernels comes from the oracle. Each step reads, for every output n at
-# once, the samples the definition names (``_gather``, through the table ``_sources`` of the
+# once, the pixels the definition names (``_gather``, through the table ``_sources`` of the
 # padding rule), and sums them with the kernel: the formula of each output. Every size is even, so
 # a downsampling has N/2 outputs along each axis of its block.
 
@@ -232,7 +232,7 @@ SMOOTHING = {2: cartesian.spec_smoothing_kernel_2d(), 1: cartesian.spec_smoothin
 WAVELETS = {2: cartesian.spec_wavelets_2d(B_L[0]), 1: cartesian.spec_wavelets_1d(B_L[1])}
 THRESHOLD = {2: 0.33, 1: 0.5}  # τ_a, the entry's "Notation"
 HALF = 2  # ⌊K/2⌋ with K = 5 (M-BORDER)
-# Nine samples scattered next to the large hole: a mask that is not a product of per-block masks.
+# Nine pixels scattered next to the large hole: a mask that is not a product of per-block masks.
 B_SCATTERED = (
     (9, 2, 4), (9, 2, 5), (9, 3, 4), (9, 3, 5), (10, 2, 4), (10, 3, 3), (11, 2, 3), (11, 3, 4),
     (11, 4, 3),
@@ -249,7 +249,7 @@ def _b_mask() -> Bool:
       depend on the order of the thresholds of the two blocks (E4);
     - a 2 x 2 hole on the wrapped edge of the periodic 2D block, rows 15 and 0: the circular
       padding of the mask's downsampling (E5);
-    - a 2 x 2 hole that moves between frames 0 and 1, and nine scattered samples beside the
+    - a 2 x 2 hole that moves between frames 0 and 1, and nine scattered pixels beside the
       large hole: with 16 frames, the order of the second layer changes S3 and S4 at
       ((0, 0), (0, 1)) through its reweighting (E3).
     """
@@ -264,7 +264,7 @@ def _b_mask() -> Bool:
 
 
 def _source(i: int, n: int, periodic: bool) -> int:
-    """The sample read at index i of an axis of n samples: circular, or replicate (M-CONV)."""
+    """The pixel read at index i of an axis of n pixels: circular, or replicate (M-CONV)."""
     return i % n if periodic else min(max(i, 0), n - 1)
 
 
@@ -277,9 +277,9 @@ def _sources(n: int, periodic: bool, first: int, stop: int) -> NDArray[np.int64]
 
 
 def _gather(g: NDArray[Any], step: int, a: int, offsets: range) -> NDArray[Any]:
-    """For every output n, the samples of g at step · n + offset along each axis of block a, at n
+    """For every output n, the pixels of g at step · n + offset along each axis of block a, at n
     along the other axes: ``(*leading, *output shape, *offsets per axis of a)``, each output's
-    samples read through the padding table of its axis."""
+    pixels read through the padding table of its axis."""
     spatial = g.shape[-3:]
     axes = B_AXES[a]
     n_dims = 3 + len(axes)
@@ -288,7 +288,7 @@ def _gather(g: NDArray[Any], step: int, a: int, offsets: range) -> NDArray[Any]:
         shape = [1] * n_dims
         shape[axis] = -1
         if axis in axes:
-            # Row step · n of the table: the samples output n reads along this axis.
+            # Row step · n of the table: the pixels output n reads along this axis.
             rows = slice(0, size // step * step, step)
             table = _sources(size, B_PBC[a], offsets.start, offsets.stop)[rows]
             shape[3 + axes.index(axis)] = len(offsets)
@@ -314,8 +314,8 @@ def _threshold_b(m: Bool, a: int) -> tuple[Bool, NDArray[np.float64]]:
 
 
 def _box_b(m: Bool, a: int) -> Bool:
-    """Δ_a m: invalid where the box E_a of K = 5 samples along each axis of block a, centred on
-    the output, holds an invalid sample."""
+    """Δ_a m: invalid where the box E_a of K = 5 pixels along each axis of block a, centred on
+    the output, holds an invalid pixel."""
     taps = tuple(range(-len(B_AXES[a]), 0))
     out: Bool = np.asarray(_gather(m, 1, a, range(-2, 3)).any(axis=taps))
     return out
@@ -356,7 +356,7 @@ def _border_b(history: tuple[int, ...], level: int, periodic: bool) -> int:
 def _crop_b(history: tuple[int, ...], level: int, periodic: bool) -> int:
     """β of M-CROP (``docs/maths.md`` §1.12, "Values") along a block of check B, at the level of
     the last scale of ``history``: 0 without convolution or with periodicity; along the open 1D
-    block, 2 samples after one convolution, and after two, at j₂ then j₃, 3 when j₃ = j₂ and 2
+    block, 2 pixels after one convolution, and after two, at j₂ then j₃, 3 when j₃ = j₂ and 2
     otherwise. Never reduced (the reduction of OP-13 is removed)."""
     if periodic or not history:
         return 0
@@ -366,9 +366,9 @@ def _crop_b(history: tuple[int, ...], level: int, periodic: bool) -> int:
 
 
 def _window_b(m: Bool, borders: list[int], reduce: bool = True) -> NDArray[np.float64]:
-    """C minus m, C each block without β_a samples at both ends of its axes; with ``reduce``
+    """C minus m, C each block without β_a pixels at both ends of its axes; with ``reduce``
     (M-BORDER), a border with 2β_a ≥ the smallest size of the block is reduced to
-    ⌊(min - 1)/2⌋ (OP-13), and without it (M-CROP) such a border leaves no sample."""
+    ⌊(min - 1)/2⌋ (OP-13), and without it (M-CROP) such a border leaves no pixel."""
     reduced = []
     for a, beta in enumerate(borders):
         smallest = min(m.shape[axis] for axis in B_AXES[a])
@@ -561,7 +561,7 @@ def _s4_covariance_b(left: NDArray[Any], right: NDArray[Any], window: NDArray[np
 
 @functools.cache
 def _b_case() -> tuple[Bool, NDArray[Any], dict[str, Any], dict[str, Any]]:
-    """Check B's mask, its data without their mean over the valid samples (M-COV, "The data mean,
+    """Check B's mask, its data without their mean over the valid pixels (M-COV, "The data mean,
     first"), 0 at the missing ones (OP-27), the transcribed windows of the statistics, with the
     widths of M-CROP, and the oracle's statistics without standardisation or normalisation;
     computed once per process. The transcription is that of 1.0.0's low-pass filter (M-LP), so
@@ -706,7 +706,7 @@ def _one_block_mask(shape: tuple[int, ...]) -> Bool:
     (0, 1, 2) of the output (5, 2) of a downsampling: 0.9848 x 0.5 = 0.4924 for the hole, and
     f = 0.4897 with the pixel (12, 2) on a negative tap of the same output; invalid with
     τ = 0.33 and valid with 0.5, so the 2D threshold is seen (E6 of the adversarial review). In
-    1D, a run of three samples, alone so that the larger of the two borders of S4
+    1D, a run of three pixels, alone so that the larger of the two borders of S4
     changes its values without a mask (E2)."""
     mask = np.zeros(shape, dtype=bool)
     if len(shape) == 2:
@@ -760,7 +760,7 @@ SEPARABLE_J = (2, 2)
 
 
 def _separable_masks(n_times: int = 8) -> list[Bool]:
-    """p_0 on the 2D block, 16 x 16, a 2 x 2 hole and one sample; p_1 on the 1D block, one
+    """p_0 on the 2D block, 16 x 16, a 2 x 2 hole and one pixel; p_1 on the 1D block, one
     frame."""
     mu_0 = np.zeros((16, 16), dtype=bool)
     mu_0[5:7, 9:11] = True
@@ -864,7 +864,7 @@ def _exchange(stats: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("n_times", "in_time", "pbc"),
     [
-        # 8 samples in the open 1D block: with 4, the crop of M-CROP (3 samples for S3 and S4 at
+        # 8 pixels in the open 1D block: with 4, the crop of M-CROP (3 pixels for S3 and S4 at
         # level 0) leaves no pixel to S3 and S4.
         pytest.param(8, False, (True, False), id="space"),
         pytest.param(16, True, (False, True), id="space-time"),
@@ -957,7 +957,7 @@ PATHS = [
 def _chain_mask(
     shape: tuple[int, ...], blocks: list[int], chain: tuple[int, int, int, int, int]
 ) -> Bool:
-    """``count`` cubes of ``side`` samples per axis, the k-th starting at ``base + k * step0`` along
+    """``count`` cubes of ``side`` pixels per axis, the k-th starting at ``base + k * step0`` along
     the axes of block 0 and ``base + k * step1`` along the others: a hole that moves along every
     block, so that a convolution along one block merges what a downsampling along another
     thresholds (the pattern of check A)."""
@@ -1101,7 +1101,7 @@ def test_the_two_forms_of_mask_give_the_same_statistics() -> None:
 def test_the_nan_of_a_single_map_are_its_mask() -> None:
     """The NaN of a single map are its mask, and the values on a given mask, whatever they are,
     are set to 0 before anything else (OP-27): the NaN of the map and the mask with other values
-    there give the same statistics, bit for bit. (That no valid output reads the samples on the
+    there give the same statistics, bit for bit. (That no valid output reads the pixels on the
     mask after the standardisation is shown by checks A to C, through the masks and the means.)"""
     mask = _sparse_mask()
     field = np.random.default_rng(18).standard_normal(DATA_SHAPE)

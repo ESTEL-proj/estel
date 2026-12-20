@@ -361,11 +361,11 @@ class MaskMapsTensorProd:
 
     - :meth:`invalid`: the mask of a map with a given history, a boolean map of the product grid
       at its level, True where invalid: m⁽⁰⁾ for the field, then, step by step, T_a m, true
-      where D_a m > τ_a, for a downsampling along block a (a sample with D_a m = τ_a is valid,
+      where D_a m > τ_a, for a downsampling along block a (a pixel with D_a m = τ_a is valid,
       OP-12), and Δ_a m, true where E_a ⋆_a m > 0, for a convolution along block a, the mask
       padded along block a as the data.
     - :meth:`step`: the maps of one downsampling along block a of a map with a given history:
-      its valid input samples and the reweighting 1/(1 - f), f = D_a m, of its output, 0 at the
+      its valid input pixels and the reweighting 1/(1 - f), f = D_a m, of its output, 0 at the
       invalid outputs (M-DOWN-MASK).
 
     A step along a block depends on the coordinates of every block, so every map has the spatial
@@ -384,7 +384,7 @@ class MaskMapsTensorProd:
         )
 
     def step(self, history: HistoryTensorProd, block: int) -> tuple[BoolMap, RealMap]:
-        """The valid input samples of one downsampling along ``block`` of a map with the history
+        """The valid input pixels of one downsampling along ``block`` of a map with the history
         ``history``, of the spatial shape of its level, and the reweighting of its output, of
         the spatial shape of the next level along that block (M-DOWN-MASK)."""
         return ~self.invalid(history), self._down(history, block)[1]

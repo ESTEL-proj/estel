@@ -57,7 +57,7 @@ def test_downsample_step_rejects_odd_sizes_and_wrong_kernels() -> None:
 
 
 def test_propagate_mask_conv_replicate_and_circular_borders() -> None:
-    """A missing first sample, K = 5: outputs within 2 samples are invalid; with circular
+    """A missing first pixel, K = 5: outputs within 2 pixels are invalid; with circular
     padding the footprint also wraps to the end of the axis."""
     mask = np.arange(8) == 0
     replicate = propagate_mask_conv_cartesian(mask, (5,), pbc=False)

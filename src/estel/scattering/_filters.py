@@ -266,7 +266,7 @@ class _FilterFieldsTensorProd:
     """The tables of the packing of S4 into its floats (``statistics._layout.pack``), one per run
     of segments of one orientation shape (``statistics._layout.pack_runs``)."""
     valid: Any = None
-    """With missing values, the valid samples of the field at full resolution (bool), of the
+    """With missing values, the valid pixels of the field at full resolution (bool), of the
     spatial shape, which broadcasts over the field ``(Nb, Nc, *spatial)``; ``None`` otherwise."""
     moments: Any = None
     """With missing values, the 0/1 weights of mean and var (``LoopTensorProd.moments_weights``),
@@ -283,7 +283,7 @@ class _FilterFieldsTensorProd:
     M-COV), the tables of the means of its maps (:func:`centring_tables`)."""
     first_steps: dict[tuple[ScaleTensorProd, int], tuple[Any, Any]] = field(default_factory=dict)
     """With missing values, the maps of the steps of the first layer
-    (``LoopTensorProd.first_steps``), the valid samples (bool) and the reweighting, of the spatial
+    (``LoopTensorProd.first_steps``), the valid pixels (bool) and the reweighting, of the spatial
     shape; empty without missing values."""
     first_phi: dict[ScaleTensorProd, tuple[Any, Any]] = field(default_factory=dict)
     """With missing values, the maps of the low-pass filter of the first layer

@@ -102,7 +102,7 @@ def _smooth(x: NDArray[np.float64], axes: tuple[int, ...]) -> NDArray[np.float64
 def test_s1_and_s2_are_those_of_the_smoothed_field() -> None:
     """On periodic 2D x 1D data, S2 at the scale with the low-pass filter in every block is the
     variance of X, and S1 the mean of |X|, with X written here with NumPy: along each block, its
-    J_a - 1 downsamplings, one sample in two kept after the smoothing, then the smoothing Φ⁽ᵃ⁾
+    J_a - 1 downsamplings, one pixel in two kept after the smoothing, then the smoothing Φ⁽ᵃ⁾
     without the stride (M-LOWPASS, "Tensor products")."""
     J = (2, 2)  # noqa: N806
     field = np.random.default_rng(0).standard_normal((1, 1, 16, 16, 8)) + 0.3

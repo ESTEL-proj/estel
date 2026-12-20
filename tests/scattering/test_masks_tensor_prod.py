@@ -425,7 +425,7 @@ def test_every_mask_of_the_definition_is_computed(
     and the same whatever the form of the mask: an operator built from the same mask given as an
     array, on a field without NaN, gives the same vector, bit for bit, since the missing values
     are never read (OP-27). The sizes leave a valid pixel to every family: one missing time step,
-    dilated by two supports of 5 samples, covers a series of 8. With an entry on the 1D block,
+    dilated by two supports of 5 pixels, covers a series of 8. With an entry on the 1D block,
     the 2D block of 16 x 16 without one, and the hole of the 2D block on 32 x 32 with two
     orientations, leave one to every mean and keep the test fast."""
     data = build()

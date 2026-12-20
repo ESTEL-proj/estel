@@ -120,7 +120,7 @@ def test_three_blocks_standardized_cross_matrix() -> None:
 def test_norm_ref_with_batch_mean() -> None:
     """[2D, 1D], 8 x 8 x 8, open in both blocks, J = (2, 1), the reference of another field
     averaged over its two maps (``ref_batch_mean``), then ``norm="ref"`` on a field of two
-    maps. The 1D block has 8 samples, as in the test above."""
+    maps. The 1D block has 8 pixels, as in the test above."""
     blocks, pbc, J = (2, 1), [False, False], [2, 1]  # noqa: N806
     target, other = _field((2, 1, 8, 8, 8), 2), _field((2, 1, 8, 8, 8), 3)
     operator, data = _run(target, blocks, pbc, J)

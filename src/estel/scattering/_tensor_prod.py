@@ -31,7 +31,7 @@ what the loop of ``_loop_tensor_prod.py`` reads besides the plan of each block:
   Otherwise the windows are rectangles without missing values, at most one per combination of the
   widths of the blocks, and the 0/1 windows of the level with them;
 * **missing values** (maths.md M-MASK-TENSORPROD): the windows of the means as 0/1 maps of the
-  product grid, the border crops of the blocks times the valid samples of the mean, their sums
+  product grid, the border crops of the blocks times the valid pixels of the mean, their sums
   the denominators, and the maps of every downsampling step the loop takes, per history of the
   map stepped (:attr:`LoopTensorProd.first_steps`, :attr:`LoopTensorProd.second_steps`);
 * **the means with no pixel** (M-MEAN, OP-3): a mean whose window is empty is listed, by its key,
@@ -52,7 +52,7 @@ decision of 25 November 2026).
 
 **Why the windows multiply.** The window of a map of a tensor product is its border crop, the
 outer product of the crops of its blocks (maths.md M-CROP: one width per block, from the
-history of that block alone), without its invalid samples; that of a pair of maps has, block by
+history of that block alone), without its invalid pixels; that of a pair of maps has, block by
 block, the larger width of the two and the union of their masks. With every map set to zero
 outside its own window, the Gram product A A^H sums each pair over the product of the two
 windows, the window of their covariance; its number of pixels is the product of the per-block
@@ -81,7 +81,7 @@ ScaleTensorProd = tuple[int, ...]
 """A multi-index scale j = (j₀, …, j_{B-1}) (maths.md M-NOT-TENSORPROD)."""
 
 StepMaps = tuple[NDArray[np.bool_], NDArray[np.float64]]
-"""The maps of one downsampling step with missing values (M-DOWN-MASK): the valid input samples
+"""The maps of one downsampling step with missing values (M-DOWN-MASK): the valid input pixels
 and the reweighting of the output, 0 at the invalid outputs."""
 
 SecondChainKey = tuple[ScaleTensorProd, ScaleTensorProd, tuple[bool, ...]]
@@ -216,7 +216,7 @@ class LoopTensorProd:
     valid ones with a mask."""
     moments_weights: NDArray[np.float64] | None = None
     """With missing values, the 0/1 weights of mean and var, of the spatial shape, read-only:
-    the valid samples, outside m⁽⁰⁾ (M-MEAN); ``None`` otherwise."""
+    the valid pixels, outside m⁽⁰⁾ (M-MEAN); ``None`` otherwise."""
     means: tuple[Any, ...] = ()
     """The key of every mean of the loop, in the order of the loop: ``"moments"`` (mean and
     var), ``("S1", j)`` (S1 and S2), ``("S3", j2, j3)``, ``("S4", j1, j2, j3)``, the scales
@@ -359,7 +359,7 @@ def build_loop_tensor_prod(
 
     def window(crops: list[NDArray[np.float64]], invalid: NDArray[np.bool_]) -> NDArray[np.float64]:
         """The window of a mean on the product grid: the outer product of the crops of its
-        blocks, without its invalid samples (M-MASK-TENSORPROD, "Windows")."""
+        blocks, without its invalid pixels (M-MASK-TENSORPROD, "Windows")."""
         inside = functools.reduce(np.multiply.outer, crops)
         return read_only(np.where(invalid, 0.0, inside), np.float64)
 

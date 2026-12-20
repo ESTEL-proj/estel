@@ -5,12 +5,12 @@ Two kinds of checks, under the decisions of the maintainer on #165:
 
 - **The oracle's own geometry against healpy.** The NESTED pixel centres, the ring ordering and
   the bilinear interpolation of ``estel._spec.healpix`` are compared with healpy's documented
-  functions (``pix2ang``, ``ring2nest``, ``get_interp_weights``) on dense samples. healpy (GPL-2)
-  is test-only (reference, §1.5): this module imports it, never the package. It is imported at
-  collection, outside the time budget of every test: its import, which pulls in astropy, costs
-  over 1 s of CPU on CI, which the first test of each worker would otherwise carry. The
-  interpolation weights are compared as linear functionals (the weight of each pixel, summed
-  over the 4 slots), since a zero weight may sit on another pixel (OP-92).
+  functions (``pix2ang``, ``ring2nest``, ``get_interp_weights``) on dense test points. healpy
+  (GPL-2) is test-only (reference, §1.5): this module imports it, never the package. It is
+  imported at collection, outside the time budget of every test: its import, which pulls in
+  astropy, costs over 1 s of CPU on CI, which the first test of each worker would otherwise
+  carry. The interpolation weights are compared as linear functionals (the weight of each pixel,
+  summed over the 4 slots), since a zero weight may sit on another pixel (OP-92).
 - **The oracle against the fixtures of T5.3** (``operators_healpix``, ``statistics_healpix``, STL
   ``HealpixUpdate`` at ``90eb1a9``), with ``assert_parity``: same shapes, NaN at the same
   positions, the float64 tolerances of transfer document, Part II, §14.3.
@@ -105,7 +105,7 @@ def _functional_difference(actual: dict[int, float], expected: dict[int, float])
 
 
 def _samples(nside: int) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Samples of the sphere covering every case of the interpolation: uniform points, points
+    """Test points of the sphere covering every case of the interpolation: uniform points, points
     near and at the poles (north of the first ring and south of the last), the pixel centres,
     points on every ring colatitude, the boundaries of the base faces (the meridians φ = kπ/4 and
     the colatitudes cos θ = ±2/3), and longitudes outside [0, 2π)."""
@@ -170,7 +170,7 @@ def test_rings_are_the_ring_ordering(nside: int) -> None:
 @pytest.mark.parametrize("nside", [1, 2, 4, 8, 16, 32])
 def test_interpolation_equals_healpy(nside: int) -> None:
     """M-CONV-HEALPIX, step 3: the bilinear interpolation, against
-    ``healpy.get_interp_weights(nest=True)``, as linear functionals, on dense samples with the
+    ``healpy.get_interp_weights(nest=True)``, as linear functionals, on dense test points with the
     poles, the pixel centres and the ring colatitudes; the weights sum to 1."""
     theta, phi = _samples(nside)
     index, weight = spec.spec_interp_weights(nside, theta, phi)

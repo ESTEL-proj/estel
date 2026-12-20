@@ -240,7 +240,7 @@ def test_every_block_has_its_lowpass_filter_and_empty_means_warn() -> None:
     assert not [w for w in caught if "too small for a border crop" in str(w.message)]
     empty = [w for w in caught if "have no pixel left" in str(w.message)]
     assert len(empty) == 1
-    # At j3 = (1, 1) the 1D block has 4 samples, fewer than twice the width of any arm.
+    # At j3 = (1, 1) the 1D block has 4 pixels, fewer than twice the width of any arm.
     open_plan = open_operator.plan
     assert isinstance(open_plan, STPlanTensorProd)
     assert ((0, 0), (1, 1)) in open_plan.empty_s3_pairs

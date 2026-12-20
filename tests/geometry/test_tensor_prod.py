@@ -295,7 +295,7 @@ def test_the_operator_of_a_tensor_prod_is_a_wavelet_operator() -> None:
 @pytest.mark.maths("M-CROP")
 def test_the_crop_of_a_block_is_that_of_its_geometry() -> None:
     """Block by block, the border of each block along its axes, as Data2D and Data1D crop it;
-    a border too large for a block leaves no sample, without a warning (M-CROP: the reduction of
+    a border too large for a block leaves no pixel, without a warning (M-CROP: the reduction of
     OP-13 is removed)."""
     product = DataTensorProd(np.zeros((16, 16, 8)), [Data2D, Data1D], pbc=[False, False])
     operator = WaveletOperatorTensorProd(product, [2, 1])

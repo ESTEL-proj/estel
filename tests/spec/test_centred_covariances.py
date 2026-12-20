@@ -91,12 +91,12 @@ X_LARGE_2D = RNG.standard_normal((2, 2, 32, 32)) + 2.0
 X1D = RNG.standard_normal((2, 2, 32)) - 1.5
 X_LARGE_1D = RNG.standard_normal((2, 2, 64)) - 1.5
 XTP = RNG.standard_normal((1, 2, 8, 8, 8)) + 0.5
-# 16 x 16 in block 0, so that the second layer keeps valid samples around the missing one.
+# 16 x 16 in block 0, so that the second layer keeps valid pixels around the missing one.
 XTP_MASKED = RNG.standard_normal((1, 2, 16, 16, 8)) + 0.5
 XHP = RNG.standard_normal((1, 2, 12 * 16)) + 1.0
 X_ONE_TENSOR_PROD = np.random.default_rng(16).standard_normal(
     (1, 2, 5, 5, 5)
-)  # one sample in the window
+)  # one pixel in the window
 XHP_LARGE = RNG.standard_normal((1, 2, 12 * 64)) + 1.0
 XHP_PARTIAL = RNG.standard_normal((1, 2, 128)) + 1.0
 PARTIAL_CELLS = np.arange(128)  # two of the twelve faces at nside 8, NESTED indices
@@ -104,8 +104,8 @@ MASK2D = _mask((16, 16), [(5, 6), (6, 6), (11, 2)])
 MASK_LARGE_2D = _mask((32, 32), [(5, 6), (6, 6), (21, 12)])
 MASK1D = _mask((64,), [(9,), (40,)])
 # The smoothing kernel has negative taps, so the masks of two arms need not be nested: with this
-# mask, at level 1, the masks of ψ ⋆ D U_0 and ψ ⋆ U_1 each hold samples the other lacks, and the
-# window of their pair, without both, keeps 9 of 32 samples (13 and 15 without either alone).
+# mask, at level 1, the masks of ψ ⋆ D U_0 and ψ ⋆ U_1 each hold pixels the other lacks, and the
+# window of their pair, without both, keeps 9 of 32 pixels (13 and 15 without either alone).
 MASK_SCATTER_1D = _mask((64,), [(7,), (9,), (23,), (24,), (51,)])
 MASKTP = _mask((16, 16, 8), [(3, 4, 2)])
 MASKTP_TWO = _mask((16, 16, 8), [(3, 4, 2), (12, 9, 5)])
@@ -318,9 +318,9 @@ def _maps_and_windows(case: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
 
 
 def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
-    """⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩ over the window, each map centred first: the samples of the
+    """⟨(A - ⟨A⟩)(B - ⟨B⟩)*⟩ over the window, each map centred first: the pixels of the
     window taken out, their mean removed, then the mean of the products; NaN when it is
-    empty or has one sample (M-COV, "The window"). ``a`` and ``b`` broadcast against each
+    empty or has one pixel (M-COV, "The window"). ``a`` and ``b`` broadcast against each
     other."""
     a, b = np.broadcast_arrays(a, b)
     inside_a, inside_b = a[..., window], b[..., window]
@@ -333,7 +333,7 @@ def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
 
 def _direct_first(z1: Any, z2: Any, window: Bool, auto: bool) -> Any:
     """S1 over the window of its map: the mean of |z| (auto), or of r1 r2* (cross, M-S1), with
-    no correction; NaN when the window is empty or has one sample, as its S2 (M-COV, "The
+    no correction; NaN when the window is empty or has one pixel, as its S2 (M-COV, "The
     window")."""
     if auto:
         first = np.abs(z1)
@@ -645,7 +645,7 @@ class TestMaskedMaps:
     """The maps under a mask, which the direct check takes from the oracle, checked against the
     oracle of 1.0.0 on the same centred field. On periodic data with a mask, M-CROP crops
     nothing: S1, never corrected, is that of 1.0.0 (on a tensor product the low-pass map centred
-    over its valid samples, as 1.0.0 does); and the second moments G of the second-layer maps,
+    over its valid pixels, as 1.0.0 does); and the second moments G of the second-layer maps,
     taken over the windows of the pairs of 1.0.0, are S3 and S4 of 1.0.0, which are not
     corrected."""
 
@@ -696,7 +696,7 @@ class TestDataMean:
 
     @staticmethod
     def _valid_samples(case: dict[str, Any]) -> Any:
-        """The samples of the field of a case over its valid pixels, ``(Nb, Nc, n)``."""
+        """The field of a case at its valid pixels, ``(Nb, Nc, n)``."""
         x, invalid = case["x"], case.get("invalid")
         valid = np.ones(x.shape[2:], dtype=bool) if invalid is None else ~invalid
         return x[..., valid]
@@ -836,7 +836,7 @@ class TestWindows:
 
     @staticmethod
     def _rectangle(shape: tuple[int, ...], widths: tuple[int, ...]) -> Bool:
-        """The rectangle of ``shape`` without ``widths[i]`` samples at both ends of axis i."""
+        """The rectangle of ``shape`` without ``widths[i]`` pixels at both ends of axis i."""
         out = np.zeros(shape, dtype=bool)
         out[tuple(slice(w, n - w) for n, w in zip(shape, widths, strict=True))] = True
         return out
@@ -861,8 +861,8 @@ class TestWindows:
         np.testing.assert_array_equal(windows["S4"][0, 1, 2], three_2)
 
     def test_the_windows_of_open_masked_1d_data(self) -> None:
-        """``1d-open-mask``, level 1, 32 samples: the widths of M-CROP in 1D (2 for W_j x and
-        for ψ ⋆ D U_{j2} x with j3 > j2, 3 with j3 = j2), each window without the invalid samples
+        """``1d-open-mask``, level 1, 32 pixels: the widths of M-CROP in 1D (2 for W_j x and
+        for ψ ⋆ D U_{j2} x with j3 > j2, 3 with j3 = j2), each window without the invalid pixels
         of its own map, and the pairs their intersection."""
         maps, windows = _maps_and_windows(CASES["1d-open-mask"])
         two, three = self._rectangle((32,), (2,)), self._rectangle((32,), (3,))
@@ -895,13 +895,13 @@ class TestWindows:
 
     def test_a_pair_drops_the_invalid_pixels_of_both_maps(self) -> None:
         """``1d-periodic-scatter``, S4 of the arms j1 = 0 and j2 = 1 at level 1: neither arm's
-        mask contains the other's, so the window of the pair, without the invalid samples of
-        both (M-MASK, OP-35), keeps fewer samples than either mask alone would leave."""
+        mask contains the other's, so the window of the pair, without the invalid pixels of
+        both (M-MASK, OP-35), keeps fewer pixels than either mask alone would leave."""
         maps, windows = _maps_and_windows(CASES["1d-periodic-scatter"])
         first, second = maps["mask2"][0, 1], maps["mask2"][1, 1]
         nested = (
             "precondition of the case: the masks of the two arms are nested; choose missing "
-            "samples for which each holds samples the other lacks."
+            "pixels for which each holds pixels the other lacks."
         )
         assert (first & ~second).any(), nested
         assert (second & ~first).any(), nested
@@ -910,7 +910,7 @@ class TestWindows:
         np.testing.assert_array_equal(windows["S4"][0, 1, 1], expected)
 
     def test_each_pair_takes_the_larger_width_per_block_tensor_prod(self) -> None:
-        """``tensor-prod-open``, level (0, 0), 8 samples per axis: in each block, W_j x crops 2
+        """``tensor-prod-open``, level (0, 0), 8 pixels per axis: in each block, W_j x crops 2
         and ψ ⋆ U_j at its own level 3 (M-CROP): S1 and S2 crop 2, S3 and S4 3."""
         _, windows = _maps_and_windows(CASES["tensor-prod-open"])
         three = self._rectangle((8, 8, 8), (3, 3, 3))
@@ -921,7 +921,7 @@ class TestWindows:
         np.testing.assert_array_equal(windows["S4"][(0, 0), (0, 0), (0, 0)], three)
 
     def test_a_proved_level_has_the_same_windows(self) -> None:
-        """``tensor-prod-mixed-periodicity``, level (0, 0), 8 samples per axis: proved, since
+        """``tensor-prod-mixed-periodicity``, level (0, 0), 8 pixels per axis: proved, since
         block 1 is periodic, and its windows follow the same rule as a corrected level. Block 0
         is open: W_j x crops 2 there and ψ ⋆ U_j 3 (M-CROP); block 1 crops nothing. S2 keeps the
         window of W_j x; S3 and S4 that of their two maps, the larger width along block 0."""
@@ -951,7 +951,7 @@ class TestOnePixel:
     data, and S1 the value of a single pixel. S1 and S2 share the window of their map, so they are
     left out together, whatever its last filter."""
 
-    # The values at the samples 0, 1 and 2, worked out by hand over the samples 0 and 1: the second
+    # The values at the pixels 0, 1 and 2, worked out by hand over the pixels 0 and 1: the second
     # moment G = ((1+2i)·2 + 3·(-4i)) / 2 = 1 - 4i, and the means 2 + i and 1 + 2i.
     A, B = np.array([[1.0 + 2.0j, 3.0, 5.0]]), np.array([[2.0, 4.0j, 7.0]])
 
@@ -983,7 +983,7 @@ class TestOnePixel:
         _close(common.spec_first_moment_window(first, np.array(window)), [expected])
 
     def test_a_wavelet_scale_over_one_pixel_is_left_out(self) -> None:
-        """1D, open, 32 samples, J = 3, samples 7 and 8 missing: the window of W_2 x keeps one
+        """1D, open, 32 pixels, J = 3, pixels 7 and 8 missing: the window of W_2 x keeps one
         pixel. Its S1 and its S2 are NaN, not 0 for S2, so that what M-NORM divides by that S2 is
         NaN: S1 and S2 at j = 2, S3 with j2 or j3 = 2, S4 with j1 or j2 = 2. Nothing is infinite."""
         invalid = _mask((32,), [(7,), (8,)])
@@ -1010,7 +1010,7 @@ class TestOnePixel:
 
     def test_the_s1_of_the_low_pass_map_needs_two_pixels_tensor_prod(self) -> None:
         """Sizes 2 x 2 and 2 with J = (1, 1), open: the map with the low-pass filter in every block
-        has one sample at its level, so it is X - ⟨X⟩ = 0 and its S1 is left out."""
+        has one pixel at its level, so it is X - ⟨X⟩ = 0 and its S1 is left out."""
         x = RNG.standard_normal((1, 2, 2, 2, 2))
         case = {"geometry": "tensor_prod", "x": x, "J": (1, 1), "L": (4, 2),
                 "pbc": (False, False), "lowpass": (True, True)}  # fmt: skip
@@ -1022,7 +1022,7 @@ class TestOnePixel:
 
     def test_a_mixed_scale_over_one_sample_is_left_out_tensor_prod(self) -> None:
         """Sizes 2 x 2 and 5, open, the low-pass filter in block 0 only: at the scale (1, 0), the
-        low-pass filter then a wavelet, the map has one sample in its window. It is a wavelet map,
+        low-pass filter then a wavelet, the map has one pixel in its window. It is a wavelet map,
         not centred, whose modulus is not 0: its S1 is left out all the same, with its S2."""
         x = RNG.standard_normal((1, 2, 2, 2, 5))
         case = {"geometry": "tensor_prod", "x": x, "J": (1, 1), "L": (4, 2),
@@ -1057,7 +1057,7 @@ class TestOnePixel:
         """S1 and S2 of each scale are finite over two pixels or more, both NaN over one. 2D, open,
         J = 1: 5 x 5 leaves one pixel and 5 x 6 two, 2 cut on each side. HEALPix, the 4 children of
         one pixel of nside 1, J = 2: level 1 has one pixel. Tensor products, J = (1, 1): 5 x 5 and
-        5, both open, and 5 x 5, open, with a periodic block of one sample, where the plan proves a
+        5, both open, and 5 x 5, open, with a periodic block of one pixel, where the plan proves a
         zero mean."""
         _, windows = _maps_and_windows(case)
         first = windows["first"]

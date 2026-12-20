@@ -387,7 +387,7 @@ def test_a_family_with_at_most_one_pixel_everywhere_is_an_error() -> None:
         _check_empty_means(means, empty, 1, (("S3", 0, 0),))
     with pytest.raises(ValueError, match=r"no S3 .* leave no pixel for any of them"):
         _check_empty_means(means, {*empty, ("S3", 0, 0)}, 1, (("S1", 1),))
-    # Three samples: the mean of S3[J; J], which loses (0, 2), keeps one, the others none.
+    # Three pixels: the mean of S3[J; J], which loses (0, 2), keeps one, the others none.
     with pytest.raises(ValueError, match=r"no S3 .* leave at most one pixel for any of them"):
         STOperator(Data1D(np.zeros((1, 1, 3)), pbc=False), 1, 1)
 

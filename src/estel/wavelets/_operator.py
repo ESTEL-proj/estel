@@ -158,8 +158,8 @@ def _fraction_step_cartesian(
 ) -> NDArray[np.float64]:
     """One operation of maths.md M-CROP on the padded fractions ``f``, ``(lead, *spatial)``,
     of a non-periodic map: the correlation of that operation with the moduli of its taps,
-    ``moduli``, over their sum, on ``f`` padded by ``before`` and ``after`` samples of 1 on each
-    spatial axis, keeping one sample in ``stride``. A wavelet (M-CONV): ⌊K/2⌋ on each side,
+    ``moduli``, over their sum, on ``f`` padded by ``before`` and ``after`` pixels of 1 on each
+    spatial axis, keeping one pixel in ``stride``. A wavelet (M-CONV): ⌊K/2⌋ on each side,
     stride 1; a downsampling (M-DOWN): 2 before, 3 after, stride 2. A loop over the taps of one
     kernel, in NumPy, when a plan is built."""
     ndim = moduli.ndim
@@ -179,9 +179,9 @@ def _fraction_step_cartesian(
 
 def _rectangle_width_cartesian(fraction: NDArray[np.float64]) -> int:
     """β of maths.md M-CROP ("The crop"): the smallest width such that the fraction is at most
-    ε on the level without β samples at both ends of each axis. A sample n with f > ε needs
+    ε on the level without β pixels at both ends of each axis. A pixel n with f > ε needs
     β > its distance to the nearest end of any axis, min over i of min(n_i, N_i - 1 - n_i), so β
-    is the largest of these distances plus 1, 0 when no sample exceeds ε. When every sample
+    is the largest of these distances plus 1, 0 when no pixel exceeds ε. When every pixel
     needs it, β reaches ⌈min N / 2⌉ and the window is empty: the width is not reduced (OP-13
     is removed)."""
     distance = np.full(fraction.shape, min(fraction.shape), dtype=np.int64)
@@ -211,7 +211,7 @@ def crop_widths_cartesian(
     the next, and a wavelet ψ_l at the level of its scale apply :func:`_fraction_step_cartesian`
     with the moduli of the smoothing kernel (M-SMOOTH-2D, M-SMOOTH-1D) or of ψ_l (M-WAV-2D,
     M-WAV-1D); the modulus leaves f unchanged. f is computed for every orientation index, l for
-    one filtering and (l2, l3) for two, and the largest is kept, sample by sample: one fraction
+    one filtering and (l2, l3) for two, and the largest is kept, pixel by pixel: one fraction
     per map, and one width per map from :func:`_rectangle_width_cartesian`. The low-pass filter
     (:meth:`WaveletPlanCartesian.crop_sides`) and the mask are not counted (M-CROP). NumPy
     float64, once per configuration: the
@@ -232,7 +232,7 @@ def crop_widths_cartesian(
 
     def record(history: History, f: NDArray[np.float64], level: int) -> None:
         """The width of ``history`` at ``level``, f its fractions there, one per orientation
-        index: the largest of them, sample by sample, gives the window."""
+        index: the largest of them, pixel by pixel, gives the window."""
         peak = f.reshape(-1, *f.shape[f.ndim - ndim :]).max(axis=0)
         widths.append(((history, level), _rectangle_width_cartesian(peak)))
 
@@ -611,7 +611,7 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
 
     def lowpass_reads(self, window: BoolMap, tables: Any = None) -> BoolMap:
         """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_reads`: each output reads the
-        samples under the nonzero taps of the smoothing kernel, after a padding of ``(K-1)//2``
+        pixels under the nonzero taps of the smoothing kernel, after a padding of ``(K-1)//2``
         before the first, circular if periodic, the nearest edge otherwise (M-DOWN). Every tap
         of the kernel is nonzero, so the taps fill a box and the pixels read are found one axis
         after the other, in a time linear in the size of the level."""
@@ -1550,7 +1550,7 @@ def _check_periodic_cartesian(
     """Raise when a step of the loop would pad a periodic axis of the grid of full-resolution
     shape ``spatial`` by more than it holds (:func:`_periodic_overrun_cartesian`): on 1D and 2D
     data, and along every block of a tensor product, a periodic axis must hold more than 2^J
-    samples, the low-pass filter included (maths.md M-DATA-2D, "Size"; M-LOWPASS). The message
+    pixels, the low-pass filter included (maths.md M-DATA-2D, "Size"; M-LOWPASS). The message
     gives the smallest size that fits and the largest J that fits these sizes. The arguments are
     those of :func:`_check_scales_cartesian`, ``source`` the J it checks, as the message names
     it."""
@@ -1569,7 +1569,7 @@ def _check_periodic_cartesian(
         least += unit
     largest = max((m for m in range(1, n_scales) if fits(m)), default=None)
     remedies = [f"{label} ≤ {largest}"] if largest is not None else []
-    samples = f"{size} sample{'s' if size != 1 else ''}"
+    samples = f"{size} pixel{'s' if size != 1 else ''}"
     held = (
         f"an axis holds {samples}"
         if level == 0
@@ -1587,7 +1587,7 @@ def _check_periodic_cartesian(
     use = ", ".join([*remedies, "or larger data"]) if remedies else "larger data"
     raise ValueError(
         f"{source} with {pbc_label}=True needs every axis of {what} to hold at least "
-        f"{least} samples, but its shape is "
+        f"{least} pixels, but its shape is "
         f"{tuple(spatial)}: {held}, and {the_step} pads it by {width}, more than a periodic "
         f"axis gives in one wrap (maths.md {rules}). Use {use}."
     )

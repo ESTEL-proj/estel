@@ -1118,7 +1118,7 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
     coefficients, and must not be read as if they were complete. Checked before the file is read
     further, so that these statistics are recomputed rather than reported as damaged. It reads
     the parameters of the file, not the plan rebuilt from them, as :func:`_check_plan_unchanged`
-    does: the limit on J of LF6 refuses some of those parameters (4 periodic samples at J = 2), so
+    does: the limit on J of LF6 refuses some of those parameters (4 periodic pixels at J = 2), so
     the plan of an older file may not be rebuilt at all.
 
     A tensor product saved before LF6's pull request for them is refused likewise: it records

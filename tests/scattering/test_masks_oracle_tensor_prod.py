@@ -8,7 +8,7 @@
   exactly; and the maps of every downsampling step the loop takes (``LoopTensorProd.first_steps``,
   ``second_steps``: the field and the first-layer data brought down along each block, each
   low-pass filter, a step without its stride since LF6, every arm of the second layer), the
-  valid samples exactly and the reweighting to rounding, equal those of the oracle's steps,
+  valid pixels exactly and the reweighting to rounding, equal those of the oracle's steps,
   composed in the order of the entry (``spec_mask_down_tensor_prod``,
   ``spec_mask_conv_tensor_prod``).
 - **Windows.** The window of every mean (mean and var, S1 and S2, the centring of the scale with
@@ -135,7 +135,7 @@ def _hole_case(*settings: Any, hole: Bool, listed: bool, batch: int = 1) -> Case
 
 
 def _edge_hole_16() -> Bool:
-    """Two missing samples on the edge of a 16 x 16 periodic block, at opposite corners, which
+    """Two missing pixels on the edge of a 16 x 16 periodic block, at opposite corners, which
     are neighbours across the wrap: the supports of the convolutions (5 x 5 boxes) and of the
     downsamplings wrap around them. Each gives f ≤ 0.25 < 0.33 on the first step, so that no
     invalid pixel reaches the level 1 of the field: one would cover the whole 8 x 8 level once
@@ -166,7 +166,7 @@ def _side_hole_32() -> Bool:
 
 
 def _frame_16() -> Bool:
-    """Every sample of a 16 x 16 periodic block missing but a 12 x 12 square: with J = 3 on that
+    """Every pixel of a 16 x 16 periodic block missing but a 12 x 12 square: with J = 3 on that
     block, the S1 and S2 of its scale 2, and the S3 and S4 of j3 = 1 and 2, have no valid pixel,
     and those of j3 = 0 have some. Its low-pass scale 3, at level 2 since LF6, keeps 4 pixels,
     and some of its S3 and S4 too; ``_square_16`` leaves it none."""
@@ -176,7 +176,7 @@ def _frame_16() -> Bool:
 
 
 def _square_16() -> Bool:
-    """Every sample of a 16 x 16 periodic block missing but a 9 x 9 square, off the centre: with
+    """Every pixel of a 16 x 16 periodic block missing but a 9 x 9 square, off the centre: with
     J = 3 on that block, the window of X, at its level 2 (4 x 4) since LF6, has no valid pixel,
     so that the centred scale with the low-pass filter in every block is among the means with no
     pixel, with the S1 and S2 of the scales 1 and 2 of that block; the S1 and S2 of its scale 0,
@@ -188,7 +188,7 @@ def _square_16() -> Bool:
 
 
 def _disc_in_time(radius: int) -> Bool:
-    """A disc of 16 x 16 moving one sample per time step, over 16 time steps: a mask that
+    """A disc of 16 x 16 moving one pixel per time step, over 16 time steps: a mask that
     varies along the 1D block and along the 2D block, a storm in space and time."""
     rows, columns = np.mgrid[:16, :16]
     found: Bool = np.stack(
@@ -214,7 +214,7 @@ def _land_16() -> Bool:
 
 
 def _two_pixels() -> Bool:
-    """Two missing samples of 16 x 16 x 16, at (8, 2, 2) and (8, 7, 5): a mask with which the
+    """Two missing pixels of 16 x 16 x 16, at (8, 2, 2) and (8, 7, 5): a mask with which the
     order of layer 2 matters (M-MASK-TENSORPROD, "Order"). The convolution along the 2D block
     and the downsampling along the 1D block do not commute: brought down along both blocks
     before their convolutions, the arms would have other masks (found by the second independent
@@ -281,8 +281,8 @@ CASES = {
         hole=_edge_hole_16(), listed=False,
     ),
 }  # fmt: skip
-"""A hole of the one 2D block, constant along the 1D blocks. An open 1D block has 8 samples:
-with 4, the crop of M-CROP (2 samples for S1 and S2, 3 for S3 and S4 at its level 0) would
+"""A hole of the one 2D block, constant along the 1D blocks. An open 1D block has 8 pixels:
+with 4, the crop of M-CROP (2 pixels for S1 and S2, 3 for S3 and S4 at its level 0) would
 leave no pixel to a whole family, and the plan refuses such a configuration (M-MEAN, OP-3). The
 1D blocks of "2d-1d-1d" have one orientation each, L = (2, 1, 1), to keep the test fast: the
 cost of S3 and S4 grows with the square and the cube of the product of the L_a, and the other
@@ -333,7 +333,7 @@ each case's windows are computed once."""
 def _field(case: Case, seed: int = 0) -> NDArray[np.float64]:
     shape = (case.batch, case.channels, *case.shape)
     values = np.random.default_rng(seed).standard_normal(shape) + 0.3
-    # The missing samples hold NaN: neither the engine nor the oracle may read them.
+    # The missing pixels hold NaN: neither the engine nor the oracle may read them.
     return np.where(case.grid, np.nan, values)
 
 
@@ -463,7 +463,7 @@ def test_the_masks_and_maps_equal_the_oracle(name: str) -> None:
     """Every mask of the plan equals the oracle's, exactly: the field at every level of a scale
     (the level of the low-pass filter included), the first layer at every scale, the second
     layer at every pair. The maps of every downsampling step of the loop equal those of the
-    oracle's step from the same mask, composed in the order of the entry: the valid samples
+    oracle's step from the same mask, composed in the order of the entry: the valid pixels
     exactly, the reweighting 1/(1 - f), 0 on the invalid outputs, to rounding; for the second
     layer, the map of each arm of the stack, in the order of the stack."""
     case = WITH_STEPS[name]
@@ -633,7 +633,7 @@ def test_the_statistics_equal_the_oracle(name: str) -> None:
     """Every family, ``mean``, ``var`` and S1 to S4 in STL's full grids, equals
     ``spec_apply_tensor_prod(..., mask=...)`` in float64, with the same ``standardize``, cross
     terms and ``norm``; with ``standardize``, the moments it removes
-    too. The missing samples hold NaN in both inputs. Where a mean has no valid pixel, both are
+    too. The missing pixels hold NaN in both inputs. Where a mean has no valid pixel, both are
     NaN (M-MEAN, OP-3), and its normalisation too."""
     case = ALL[name]
     operator, data = _operator(case)
@@ -751,7 +751,7 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
     an open 2D block where the widths of M-CROP of the two pairs (j₁, j₃) and (j₂, j₃) of some
     S4 differ along that block, the window of that S4 holding a pixel (it needs J ≥ 3 on that
     block: 3 pixels when j₃ - j₂ ≤ 1, 2 otherwise); a periodic 2D block whose hole has a
-    sample on its first and on its last row; a first downsampling of the 2D block with a
+    pixel on its first and on its last row; a first downsampling of the 2D block with a
     fraction f, 0.33 < f ≤ 0.5, at some pixel; a mask that varies along a 1D block and along the
     2D block, periodic and open; a mask that varies along a 1D block only; a mask that varies
     along the second block, not along the first; means with no pixel, the centred scale among
@@ -769,7 +769,7 @@ def test_the_cases_reach_what_a_kind_mask_would_not() -> None:
         m = case.blocks.index(2)
         first = sum(case.blocks[:m])
         others = tuple(i for i in range(case.grid.ndim) if not first <= i < first + 2)
-        hole = np.asarray(case.grid.any(axis=others))  # the 2D samples missing somewhere
+        hole = np.asarray(case.grid.any(axis=others))  # the 2D pixels missing somewhere
         oracle = _oracle_masks(case)
         # The windows the statistics have, at the low-pass scales too (M-LOWPASS, "Windows").
         windows = _lowpass_windows(name)
