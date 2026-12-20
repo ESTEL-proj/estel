@@ -394,13 +394,13 @@ def _from_entries(
             )
         entries.append(found)
     spatial = tuple(int(n) for n in nan.shape[2:])
-    union = np.logical_or.reduce(
+    union = np.any(
         [
             _on_product_grid(entry, spec, spatial)
             for entry, spec in zip(entries, specs, strict=True)
             if entry is not None
         ],
-        initial=False,
+        axis=0,
     )
     grid = np.asarray(np.broadcast_to(union, spatial), dtype=bool)
     _check_stray_nan(nan, grid, cls)

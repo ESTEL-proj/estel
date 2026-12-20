@@ -190,7 +190,7 @@ def _rectangle_width_cartesian(fraction: NDArray[np.float64]) -> int:
         shape = [n if a == axis else 1 for a in range(fraction.ndim)]
         distance = np.minimum(distance, np.minimum(index, n - 1 - index).reshape(shape))
     exceeding = distance[fraction > CROP_EPSILON_CARTESIAN]
-    return int(exceeding.max()) + 1 if exceeding.size else 0
+    return int(np.max(exceeding)) + 1 if exceeding.size else 0
 
 
 @functools.lru_cache(maxsize=32)
@@ -1225,9 +1225,7 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         invalid = {
             key: None
             if masks is None
-            else np.logical_or.reduce(
-                [_invalid(masks, plan.scale_levels, h, level) for h in histories]
-            )
+            else np.any([_invalid(masks, plan.scale_levels, h, level) for h in histories], axis=0)
             for key, (histories, level) in means.items()
         }
         # Level, borders and invalid pixels: the means that share them share their weights.
@@ -1399,8 +1397,8 @@ def _reads_along(found: BoolMap, axis: int, lo: int, hi: int, pbc: bool) -> Bool
     n = found.shape[axis]
     if pbc:
         return np.asarray(
-            np.logical_or.reduce([np.roll(found, d, axis=axis) for d in range(lo, hi + 1)]),
-            dtype=bool,
+            np.any([np.roll(found, d, axis=axis) for d in range(lo, hi + 1)], axis=0),
+            dtype=np.bool_,
         )
     r = np.arange(n)
     start = np.where(r == 0, 0, np.maximum(0, r - hi))

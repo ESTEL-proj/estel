@@ -119,7 +119,7 @@ def _case(*settings: Any, mask: Any, batch: int = 1) -> Case:
     blocks, shape = settings[0], settings[1]
     if isinstance(mask, list):
         maps = [_on_grid(m, blocks, a, shape) for a, m in enumerate(mask) if m is not None]
-        grid = np.logical_or.reduce(maps).copy()
+        grid = np.any(maps, axis=0).copy()
         return Case._make((*settings, grid, tuple(mask), batch))
     return Case._make((*settings, np.asarray(mask, dtype=bool), None, batch))
 
