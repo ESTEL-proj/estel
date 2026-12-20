@@ -72,7 +72,8 @@ def lowpass_windows_tensor_prod(
     flags ``lowpass`` of the blocks (``spec_windows_lowpass_tensor_prod``), as 0/1 maps of the
     product grid: ``"mean"`` (m⁽⁰⁾, no border), ``"S1"`` and ``"S2"``, ``"S3"``, ``"S4"``, the
     arms of S3 alone by (j2, j3) under ``"arms"``, and, with the low-pass filter in every block,
-    ``"centre"``, the window of X, its S1, over which X is centred.
+    ``"centre"``, the window of X, its S1, over which X is centred. With every flag False, the
+    windows of the wavelet scales alone, with the widths of M-CROP.
 
     The layers run on zeros with one orientation per block: the oracle computes each mask from
     the mask before it alone (``spec_mask_down_tensor_prod``, ``spec_mask_conv_tensor_prod``,
@@ -108,18 +109,3 @@ def lowpass_windows_tensor_prod(
     if all(lowpass):
         windows["centre"] = as_real["S1"][tuple(J)]
     return windows
-
-
-def crop_windows_tensor_prod(
-    masks: dict[str, Any],
-    blocks: Sequence[int],
-    J: Sequence[int],  # noqa: N803
-    L: Sequence[int],  # noqa: N803
-    pbc: Sequence[bool],
-) -> dict[str, Any]:
-    """The windows of ``lowpass_windows_tensor_prod`` for the mask m⁽⁰⁾ and the low-pass flags of
-    ``masks`` (``spec_masks_tensor_prod``): those of the statistics when every block has its
-    low-pass filter, and those of the wavelet scales alone, with the widths of M-CROP, when no
-    block has it (``flags`` all False)."""
-    invalid = masks["field"][(0,) * len(blocks)]
-    return lowpass_windows_tensor_prod(invalid, blocks, J, L, pbc, masks["lowpass"])

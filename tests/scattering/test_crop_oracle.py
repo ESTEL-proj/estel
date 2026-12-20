@@ -15,9 +15,9 @@ and periodic data, which have no crop. The statistics themselves are compared wi
 On tensor products without a mask, the plan's rectangles and per-block crops are compared with
 the windows of ``spec_windows_lowpass_tensor_prod``, M-CROP along a block whose last filter is a
 wavelet and M-LOWPASS, "Windows", along a block at its low-pass scale, on three small cases:
-both blocks open, where some means are
-empty, and a periodic block with an open one, in both orders of the blocks. With a mask, the
-windows are compared in ``tests/scattering/test_masks_oracle_tensor_prod.py``.
+both blocks open, where some means are empty, and a periodic block with an open one, in both
+orders of the blocks. With a mask, the windows are compared in
+``tests/scattering/test_masks_oracle_tensor_prod.py``.
 """
 
 from __future__ import annotations

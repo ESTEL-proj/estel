@@ -540,10 +540,9 @@ def spec_crop_window_cartesian(
 
     ``widths`` holds the widths of the maps of the mean: one for a map, two for a pair, whose
     covariance and two means run over the window of the pair (M-WIN, "One window per pair";
-    M-COV, "The window"). The window is their intersection: the level
-    without the largest width at both ends of each axis, minus the ``invalid`` samples of the
-    mean (the mask stays apart from the border). The width is not reduced: the window may be
-    empty.
+    M-COV, "The window"). The window is their intersection: the level without the largest width
+    at both ends of each axis, minus the ``invalid`` samples of the mean (the mask stays apart
+    from the border). The width is not reduced: the window may be empty.
     """
     beta = max(widths)
     window = np.zeros(level_shape, dtype=bool)
