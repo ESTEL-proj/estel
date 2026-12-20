@@ -31,9 +31,9 @@ TEST_BACKENDS ?= torch jax
 CHECK_BUDGET ?= 60
 CHECK_BUDGET_ADVICE := The summary line of each pytest run names its slowest test; pytest --tier fast --durations=20 lists more. Make them faster or mark them slow; a PR that slows the fast tier by more than 10 % says why in its description, with the before and after times.
 
-# The parts of `make check` run side by side, each in one process (the fast tier runs its tests
-# without xdist workers unless it runs the tests of tools/, tests/conftest.py), and each part's
-# output follows when it ends.
+# The parts of `make check` run side by side, and each part's output follows when it ends. On
+# PyTorch the fast tier runs in workers, one per core (on Apple silicon, one per performance core);
+# on JAX it runs in one process (tests/conftest.py).
 CHECK_PARTS = check-tools $(addprefix test-fast-,$(TEST_BACKENDS))
 CHECK_LOGS := .pytest_cache/make-check
 
@@ -179,8 +179,9 @@ test: $(addprefix test-,$(TEST_BACKENDS))
 test-fast: $(addprefix test-fast-,$(TEST_BACKENDS))
 
 # pytest-xdist workers of the parallel pass (task T0.7): a number, or auto, which
-# tests/conftest.py resolves (pytest_xdist_auto_num_workers): none in the fast tier when it leaves
-# the tools tests out, otherwise one per CPU (one per performance core on Apple silicon).
+# tests/conftest.py resolves (pytest_xdist_auto_num_workers): one per core (one per performance
+# core on Apple silicon), but none in the fast tier on JAX, which runs in one process; CI's job
+# "make check (jax)" passes one worker per CPU.
 PYTEST_WORKERS ?= auto
 # One dtype only, in the full tier (CI splits the JAX run by dtype): make test-jax TEST_DTYPE=float32
 TEST_DTYPE ?=

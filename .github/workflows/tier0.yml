@@ -5,8 +5,8 @@ name: tier0
 # - fast, in every run: the check tools, the tests not marked slow or serial in float64 on PyTorch
 #   and those marked dtype in float32 too, and the tests marked jax_smoke on JAX; the tests of
 #   tools/ only when the change touches tools/, tests/tools/ or pyproject.toml. PyTorch runs in
-#   one process beside the check tools (workers when the tests of tools/ run); the JAX job runs
-#   one worker per CPU, which share JAX's compilations. Budget: 120 s of wall time per job (last
+#   workers, one per core, beside the check tools; the JAX job runs one worker per CPU, whose
+#   workers share the compilations of JAX's cache. Budget: 120 s of wall time per job (last
 #   step).
 # - full, added on the default branch, nightly and by hand: every test, on both backends, in both
 #   dtypes, slow tests included, in jobs of their own. The full tier of a pull request labelled

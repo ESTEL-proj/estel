@@ -64,7 +64,9 @@ GRIDS = ("S1", "S2", "S3", "S4")
 # M-DATA-TENSORPROD: the number of spatial axes of a block.
 AXES = {"2D": 2, "1D": 1}
 MODES = {"ST": "st", None: "none"}
-SLOW = ("D",)
+SLOW = (("D", None), ("D", "ST"), ("A", "ST"))
+"""The slow runs, as pairs of a configuration and STL's ``lowpass``: both runs of D, and A-st
+(``test_scattering_equals_the_fixture`` says why)."""
 
 
 @cache
@@ -83,7 +85,7 @@ def _scattering_runs() -> list[Any]:
         for lowpass in config["lowpass"]:
             # The runs of one configuration in one worker: they share _oracle_first_layer.
             marks: tuple[Any, ...] = (pytest.mark.xdist_group(f"spec_tensor_prod_{name}"),)
-            marks += (pytest.mark.slow,) if name in SLOW else ()
+            marks += (pytest.mark.slow,) if (name, lowpass) in SLOW else ()
             out.append(pytest.param(name, lowpass, id=f"{name}-{MODES[lowpass]}", marks=marks))
     return out
 
@@ -158,7 +160,11 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
 
     Slow: case D, three blocks, which took about 0.8 s of CPU locally and over 1 s on CI while
     the oracle computed its S3 and S4, which it does not compare; without them it takes under
-    0.4 s, and whether it returns to the fast tier is the maintainer's call.
+    0.4 s, and whether it returns to the fast tier is the maintainer's call. And A-st, whose
+    oracle computes S3 and S4 at STL's scales, which it compares, uncached (``_oracle``, not
+    ``_oracle_first_layer``): 0.42 s of CPU locally, but 1.0 to 1.2 s on CI, in one process as
+    in pytest-xdist workers (decided by the maintainer on 20 December 2026). A-none stays in the
+    fast tier.
     """
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
