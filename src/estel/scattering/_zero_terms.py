@@ -297,7 +297,7 @@ def _single_direction(
                 continue
             found = np.concatenate([found, chunk], axis=1)
             u, sigma, _ = np.linalg.svd(found, full_matrices=False)
-            rank = int((sigma > _RANK_TOLERANCE * sigma.max()).sum()) if sigma.max() > 0 else 0
+            rank = int((sigma > _RANK_TOLERANCE * np.max(sigma)).sum()) if np.max(sigma) > 0 else 0
             if rank >= 2:
                 return None
             if far_pixels:

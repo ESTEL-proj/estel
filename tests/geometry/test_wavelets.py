@@ -40,7 +40,7 @@ def test_bump_steerable_2d_shape_dtype_and_zero_mean(n_orientations: int, size: 
 def test_bump_steerable_2d_orientation_0_oscillates_along_axis_2() -> None:
     """θ_0 = π/2 from axis 1: orientation 0 responds to oscillations along axis 2 (OP-22)."""
     response = np.abs(np.fft.fft2(bump_steerable_2d(4)[0], s=(64, 64)))
-    k1, k2 = np.unravel_index(np.argmax(response), response.shape)
+    k1, k2 = (int(k) for k in np.unravel_index(np.argmax(response), response.shape))
     k1, k2 = (k - 64 if k >= 32 else k for k in (k1, k2))
     assert abs(k2) > abs(k1)
 

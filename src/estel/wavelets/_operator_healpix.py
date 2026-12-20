@@ -357,11 +357,12 @@ def _masks_healpix(
 
         def touched(rows: slice) -> BoolMap:
             # One gauge and one batch of pixels at a time bound the temporaries (task T5.7).
-            found: BoolMap = np.logical_or.reduce(
+            found: BoolMap = np.any(
                 [
                     (bad[index[g, rows]] * weight[g, rows]).sum(axis=-1) > SUPPORT_THRESHOLD_HEALPIX
                     for g in range(n_gauges)
-                ]
+                ],
+                axis=0,
             )
             return found
 
@@ -489,7 +490,7 @@ def _fold_kernel(
         counts: NDArray[np.intp] = (by_pixel[:, 1:] != by_pixel[:, :-1]).sum(axis=1) + 1
         return counts
 
-    width = max(int(distinct(part).max()) for part in batches)
+    width = max(int(np.max(distinct(part))) for part in batches)
     folded = np.repeat(kernel, m)  # W[p] for each entry (p, m)
 
     def fold(part: slice) -> tuple[NDArray[np.int32], NDArray[np.floating[Any]]]:

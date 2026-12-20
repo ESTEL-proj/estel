@@ -232,8 +232,8 @@ def test_decimation_of_the_full_sky() -> None:
     np.testing.assert_array_equal(tables.cell_ids_out, np.arange(768))
     assert np.all(np.diff(tables.segment_ids) >= 0)
     counts = np.bincount(tables.segment_ids, minlength=tables.num_segments)
-    assert counts.min() == 26
-    assert counts.max() == 32
+    assert np.min(counts) == 26
+    assert np.max(counts) == 32
     sums = np.bincount(tables.segment_ids, weights=tables.weight[:, 0, 0])
     np.testing.assert_allclose(sums, 1.0, rtol=0, atol=1e-15)
     is_child = tables.index[:, 0, 0] // 4 == tables.segment_ids
@@ -254,8 +254,8 @@ def test_stencil_layout_and_dtypes() -> None:
     assert tables.index.dtype == np.int32
     assert tables.weight.dtype == np.float64
     assert (tables.n_gauges, tables.kernel_size) == (n_gauges, size)
-    assert tables.index.min() >= 0
-    assert tables.index.max() < n_pix
+    assert np.min(tables.index) >= 0
+    assert np.max(tables.index) < n_pix
     np.testing.assert_allclose(tables.weight.sum(axis=-1), 1.0, rtol=0, atol=1e-14)
     # Row g · Npix + k, column the stencil centre: the pixel k itself, for every gauge.
     centre = tables.weight[:, 12] * (
@@ -320,7 +320,7 @@ def test_kernel_folded_into_the_stencils(sky: str, monkeypatch: pytest.MonkeyPat
     assert weight.shape == (rows, 2, width)
     assert index.dtype == np.int32
     assert width <= 45 < tables.index.shape[1] * tables.index.shape[2]
-    x = np.random.default_rng(0).standard_normal(int(tables.index.max()) + 1)
+    x = np.random.default_rng(0).standard_normal(int(np.max(tables.index)) + 1)
     expected = (x[tables.index] * tables.weight).sum(axis=-1) @ kernel
     folded = (x[index] * weight).sum(axis=-1)
     np.testing.assert_allclose(folded[:, 0] + 1j * folded[:, 1], expected, rtol=0, atol=1e-14)

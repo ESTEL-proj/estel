@@ -90,7 +90,7 @@ def test_implicit_differentiation_end_to_end(backend: Backend) -> None:
     phi = backend.asarray(phi0, "float64")
     solution = argmin(phi, d)
     curvature = hessian(solution, phi)
-    assert np.linalg.eigvalsh(curvature).min() > 0  # a strict minimum
+    assert np.min(np.linalg.eigvalsh(curvature)) > 0  # a strict minimum
     # The statistics matter: the solution is far from the prior's centre.
     assert float(np.abs(backend.to_numpy(solution - d)).max()) > 1e-2
     mixed = []

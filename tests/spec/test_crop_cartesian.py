@@ -329,8 +329,8 @@ class TestWindowAndMean:
         expected[beta : 8 - beta, beta : 8 - beta] = True
         actual = cartesian.spec_crop_window_cartesian((8, 8), widths)
         np.testing.assert_array_equal(actual, expected)
-        intersection = np.logical_and.reduce(
-            [cartesian.spec_crop_window_cartesian((8, 8), (w,)) for w in widths]
+        intersection = np.all(
+            [cartesian.spec_crop_window_cartesian((8, 8), (w,)) for w in widths], axis=0
         )
         np.testing.assert_array_equal(actual, intersection)
 
