@@ -49,43 +49,68 @@ The experimental JAX backend was not measured on a GPU.
 
 ## Performance
 
-`make bench` does not time GPUs yet ([Performance](performance.md); card
+`make bench` does not time GPUs ([Performance](performance.md); card
 [LF62](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF62.md)). The figures below
-are indicative: measured on 2 December 2026 on one NVIDIA A100-SXM4-80GB of the Datarmor cluster
-(Ifremer), PyTorch 2.15 and CUDA 13.2, ESTEL at commit `c5dced9`, by a script outside the
-repository that waits for the GPU after every call: three cases of
-[`bench/cases.toml`](https://github.com/ESTEL-proj/estel/blob/main/bench/cases.toml),
-`planar-periodic`, `healpix-masked-64` and `tensor-prod-2d1d-64`, and three larger 2D ones. Each
-time is the forward pass and the gradient of a loss, the median of 5 runs; the CPU columns are an
-Apple M1 Pro with 4 threads, timed by the same script, so that the columns compare. They differ
-from the figures of `make bench` on the [Performance](performance.md) page, which times the same
-cases its own way: for `healpix-masked-64` in float32, 1.05 s there, and 1.3 to 1.5 s with this
-script, from one day to another.
+are indicative: one round, measured on 21 December 2026 on one NVIDIA
+A100-SXM4-80GB of the Datarmor cluster (Ifremer), PyTorch 2.15 and CUDA 13.2, ESTEL at commit
+`1a14986`, by [`bench/gpu_timings.py`](https://github.com/ESTEL-proj/estel/blob/main/bench/gpu_timings.py)
+(`python -m bench.gpu_timings`), which waits for the GPU after every call. The rows are the seven
+cases of [`bench/cases.toml`](https://github.com/ESTEL-proj/estel/blob/main/bench/cases.toml),
+named as the file names them, and three larger 2D ones. Each time is the forward pass and the
+gradient of a loss, as `make bench` times them, the median of 5 runs after one warm-up. The
+results and the report, which gives the other measures (the forward pass alone, the build of the
+operator, the peak memory reserved), are
+[`bench/results/2026-12-21-nvidia-a100-sxm4-80gb-gpu.json`](https://github.com/ESTEL-proj/estel/blob/main/bench/results/2026-12-21-nvidia-a100-sxm4-80gb-gpu.json)
+and [`bench/reports/gpu-a100-2026-12-21.md`](https://github.com/ESTEL-proj/estel/blob/main/bench/reports/gpu-a100-2026-12-21.md).
+Each measure was checked against the oracle, as `BENCH_CHECK=oracle` checks the CPU runs; all
+passed but the two of the 2048² row, whose oracle was too slow to wait for.
 
-| Case | float32, GPU | float32, CPU | float64, GPU | float64, CPU | GPU memory, float32 / float64 |
-| --- | --- | --- | --- | --- | --- |
-| 2D, 512², periodic | 0.084 s | 0.224 s | 0.078 s | 0.323 s | 0.34 / 0.72 GiB |
-| 2D, 1024², periodic | 0.227 s | 0.831 s | 0.174 s | 1.44 s | 1.4 / 2.8 GiB |
-| 2D, 2048², periodic | 0.837 s | 3.43 s | 0.613 s | 10.8 s | 5.4 / 10.9 GiB |
-| 2D, a batch of 16 fields of 512² | 0.121 s | 4.85 s | 0.412 s | 12.4 s | 6.4 / 12.7 GiB |
-| HEALPix, depth 6 (49,152 pixels), masked | 0.054 s | 1.52 s | 0.053 s | 1.55 s | 0.59 / 0.95 GiB |
-| Tensor product, 64² × 32 | 0.208 s | 1.67 s | 0.196 s | 2.67 s | 2.0 / 4.3 GiB |
+The CPU figures are those of `make bench`, on the [Performance](performance.md) page, from an
+Apple M1 Pro: the CPU of the node was not timed. For the cases it runs there, in float32, the A100
+is 1.7 to 2.2 times faster on the 2D cases at 512² and below, and 7 and 11 times faster on the
+tensor product and on HEALPix; it is not faster on `2d-default-256` (0.143 s against 0.119 s). The
+two machines differ, so these ratios are indicative too.
+
+| Case | float32 | float64 | GPU memory, float32 / float64 |
+| --- | --- | --- | --- |
+| `planar-periodic`: 2D, 512², periodic | 0.111 s | 0.101 s | 0.34 / 0.68 GiB |
+| 2D, 1024², periodic | 0.249 s | 0.196 s | 1.4 / 2.7 GiB |
+| 2D, 2048², periodic | 0.861 s | 0.637 s | 5.5 / 10.9 GiB |
+| 2D, a batch of 16 fields of 512² | 0.143 s | 0.431 s | 6.4 / 12.7 GiB |
+| `healpix-masked-64`: HEALPix, depth 6 (49,152 pixels), masked | 0.104 s | 0.102 s | 0.48 / 0.90 GiB |
+| `tensor-prod-2d1d-64`: tensor product, 64² × 32 | 0.332 s | 0.316 s | 2.3 / 4.6 GiB |
+| `planar-masked`: 2D, 512², 10 % masked | 0.165 s | 0.144 s | 0.39 / 0.78 GiB |
+| `planar-cross`: 2D, 256², two channels with their cross terms | 0.101 s | 0.099 s | 0.20 / 0.39 GiB |
+| `planar-open`: 2D, 512², not periodic | 0.163 s | 0.152 s | 0.39 / 0.77 GiB |
+| `2d-default-256`: 2D, 256², the default path | 0.143 s | 0.139 s | 0.12 / 0.24 GiB |
+
+The memory is the peak that PyTorch has allocated on the device during the forward pass with the
+gradient (`torch.cuda.max_memory_allocated`); the memory PyTorch's allocator reserved is 1.0 to 1.3
+times larger.
 
 What they say:
 
-- **Batches cost little on a GPU.** One field of 512² takes 0.084 s, and 16 of them take
-  0.121 s: a single small field leaves most of the GPU idle. Compute the statistics of many
-  fields at once, along the batch axis.
+- **Batches cost little on a GPU, in float32.** One field of 512² takes 0.111 s, and 16 of them
+  take 0.143 s: the time of these rows hardly depends on the size of the field or on the batch. In float64, 16 fields take
+  0.431 s, 4.3 times one. Compute the statistics of many fields at once, along the batch axis.
 - **On an A100, float64 is as fast as float32 for one field, and slower in batches.** For one
-  field, float64 is as fast as float32 or faster, up to 27 % less time at 2048². In float64,
-  ESTEL's sums over pixels are one matrix product; in float32, they are cut into blocks of 16,384
-  pixels whose products are added in double precision (`gram_sum`, in `estel/data/_moments.py`).
-  Switching TF32 back on did not change the speed (card
+  field, float64 takes 2 to 26 % less time than float32 on every row (26 % at 2048², 21 % at
+  1024²), and half the time on the forward pass alone at 1024² and 2048² (the report). In
+  float64, ESTEL's sums over pixels are one matrix product; in float32, they are cut into blocks of
+  16,384 pixels whose products are added in double precision (`gram_sum`, in
+  `estel/data/_moments.py`). Switching TF32 back on did not change the speed in a measure of
+  2 December 2026, before the changes of #408, not made again (card
   [LF84](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF84.md)). For a batch of 16
-  fields, float32 is 3.4 times faster.
-  float32 always halves the memory. On GPUs whose float64 is much slower than their float32, as
-  on most gaming and workstation cards, float32 is expected to be faster in every case; this was
-  not measured.
-- **Building a HEALPix operator runs on the CPU.** Its tables are computed in NumPy: 7.7 s at
+  fields, float32 is 3.0 times faster. float32 halves the memory. On GPUs whose float64 is much
+  slower than their float32, as on most gaming and workstation cards, float32 is expected to be
+  faster in every case; this was not measured.
+- **Building a HEALPix operator runs on the CPU.** Its tables are computed in NumPy: 8.1 s at
   depth 6 on that node, before the first call. Build an operator once, and apply it many
   times.
+- **Since 2 December 2026, the same rows take longer on a GPU, most on HEALPix and the tensor
+  product, then on fields of 512².**
+  Against the figures of 2 December 2026, before #408 (commit `c5dced9`, a script that was not
+  kept, so the comparison is indicative), the three cases common to both take 1.3 times as long
+  (512²), 1.6 times (tensor product) and 1.9 times (HEALPix), and the larger 2D rows 1.03 to 1.2
+  times. #408 changed the statistics and added coefficients; the report does not separate it from
+  the other commits in between, and has the ratios.
