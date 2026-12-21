@@ -49,7 +49,9 @@ The experimental JAX backend was not measured on a GPU.
 
 ## Performance
 
-The figures below are indicative: one round, measured on 21 December 2026 on one NVIDIA
+`make bench` does not time GPUs ([Performance](performance.md); card
+[LF62](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF62.md)). The figures below
+are indicative: one round, measured on 21 December 2026 on one NVIDIA
 A100-SXM4-80GB of the Datarmor cluster (Ifremer), PyTorch 2.15 and CUDA 13.2, ESTEL at commit
 `1a14986`, by [`bench/gpu_timings.py`](https://github.com/ESTEL-proj/estel/blob/main/bench/gpu_timings.py)
 (`python -m bench.gpu_timings`), which waits for the GPU after every call. The rows are the seven
@@ -89,7 +91,7 @@ times larger.
 What they say:
 
 - **Batches cost little on a GPU, in float32.** One field of 512² takes 0.111 s, and 16 of them
-  take 0.143 s: a single small field leaves most of the GPU idle. In float64, 16 fields take
+  take 0.143 s: the time of these rows hardly depends on the size of the field or on the batch. In float64, 16 fields take
   0.431 s, 4.3 times one. Compute the statistics of many fields at once, along the batch axis.
 - **On an A100, float64 is as fast as float32 for one field, and slower in batches.** For one
   field, float64 takes 2 to 26 % less time than float32 on every row (26 % at 2048², 21 % at
@@ -105,7 +107,8 @@ What they say:
 - **Building a HEALPix operator runs on the CPU.** Its tables are computed in NumPy: 8.1 s at
   depth 6 on that node, before the first call. Build an operator once, and apply it many
   times.
-- **After #408, the same rows take longer on a GPU, most on small fields and on HEALPix.**
+- **Since 2 December 2026, the same rows take longer on a GPU, most on HEALPix and the tensor
+  product, then on fields of 512².**
   Against the figures of 2 December 2026, before #408 (commit `c5dced9`, a script that was not
   kept, so the comparison is indicative), the three cases common to both take 1.3 times as long
   (512²), 1.6 times (tensor product) and 1.9 times (HEALPix), and the larger 2D rows 1.03 to 1.2

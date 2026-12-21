@@ -11,8 +11,9 @@ CUDA build of PyTorch, times the same cases on the GPU, so that the two compare 
 Run it from the root of a checkout whose environment has ESTEL, PyTorch with CUDA, and the test
 dependencies of ``make check`` (the oracle imports ``tests`` and ``tools``). It prints the
 environment, one line per measure, the tables, and the summary of the checks, and writes
-``bench/results/<date>-<gpu>-gpu.json``. Exit status: 0 when every measure ran and every check
-passed, 1 when CUDA is not available, 2 when a measure or a check failed.
+``bench/results/<date>-<gpu>-gpu.json``. Exit status: 0 when every measure ran and no check
+failed (a row may be "not checked"), 1 when CUDA is not available, 2 when a measure or a check
+failed.
 
 **The rows**: the seven cases of ``cases.toml`` exactly as the file defines them, built as
 ``bench/_cases.py`` and ``bench/_estel.py`` build them (``2d-default-256`` runs the default path),
