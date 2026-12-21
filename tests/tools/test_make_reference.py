@@ -83,8 +83,12 @@ def test_a_written_file_reads_back(tmp_path: Path) -> None:
         assert np.array_equal(stored_inputs(arrays, "open")["field"], fixture["open_field"])
     found = stored_values(arrays, "open")
     assert sorted(found) == [f"raw.{f}" for f in ("S1", "S2", "S3", "S4", "mean", "var")]
-    # Normalised (M-NORM): the auto S2 divided by its own reference is 1.
-    np.testing.assert_allclose(found["raw.S2"], 1.0, rtol=1e-12)
+    # Normalised (M-NORM): the auto S2 divided by its own reference is 1; at the low-pass scale,
+    # the last one, it has the orientation 0 alone (M-LOWPASS).
+    s2 = found["raw.S2"][0, 0, 0]
+    np.testing.assert_allclose(s2[:-1], 1.0, rtol=1e-12)
+    np.testing.assert_allclose(s2[-1, 0], 1.0, rtol=1e-12)
+    assert np.isnan(s2[-1, 1:]).all()
 
 
 def _file(arrays: dict[str, NDArray[Any]], configs: dict[str, Any]) -> dict[str, NDArray[Any]]:
@@ -93,8 +97,8 @@ def _file(arrays: dict[str, NDArray[Any]], configs: dict[str, Any]) -> dict[str,
 
 
 def test_a_configuration_reads_what_it_shares() -> None:
-    """``<config>_none`` of the tensor products shares the field and the S3 and S4 of
-    ``<config>_st``: they are read from it."""
+    """A configuration that shares the inputs and some values of another, under ``"shares"``,
+    reads them from that other configuration, and its own values from its own arrays."""
     s3 = np.array([[1.0 + 2.0j, np.nan], [3.0, 4.0]])
     arrays = {
         **pack("a_st.raw.S3", s3),

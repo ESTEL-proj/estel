@@ -109,13 +109,17 @@ def test_layout_predicts_every_nan() -> None:
             stats.reduce(iso=True, angular_fourier=True, scale_cosine=True),
             stats.select(j3=[1, 3]),
             stats.select("S4", channel=(0, 2), l1=1),
+            # Lists of orientations that move, repeat or leave out the 0 of the low-pass scale.
+            stats.select("S3", l2=[2, 0, 0], l3=slice(None, None, -1)),
+            stats.select("S1", j=4, l=[3, 0]),
         ):
             _check_layout(reduced)
         # The cross S1 of channel 1 exist in both: raw, and normalised by its own scale.
         s1 = stats._grids[2]
         assert s1.name == "S1"
-        assert present(s1)[1, 2].all()
-        assert present(s1)[0, 2].all()
+        assert present(s1)[1, 2, :4].all()
+        assert present(s1)[0, 2, :4].all()
+        np.testing.assert_array_equal(present(s1)[1, 2, 4], [True, False, False, False])
 
 
 # ---------------------------------------------------------------------- full_grid and select
@@ -127,10 +131,10 @@ def test_full_grid_shapes_and_unknown_family() -> None:
     shapes = {
         "mean": (2, 2),
         "var": (2, 2),
-        "S1": (2, 2, 2, 3, 2),
-        "S2": (2, 2, 2, 3, 2),
-        "S3": (2, 2, 2, 3, 3, 2, 2),
-        "S4": (2, 2, 2, 3, 3, 3, 2, 2, 2),
+        "S1": (2, 2, 2, 4, 2),  # the three wavelet scales and the low-pass scale (M-LOWPASS)
+        "S2": (2, 2, 2, 4, 2),
+        "S3": (2, 2, 2, 4, 4, 2, 2),
+        "S4": (2, 2, 2, 4, 4, 4, 2, 2, 2),
     }
     for family, shape in shapes.items():
         assert tuple(stats.full_grid(family).shape) == shape
@@ -187,8 +191,8 @@ def test_select_errors() -> None:
         stats.select(channel=(0, 1), c1=0)
     with pytest.raises(ValueError, match="pair of channels"):
         stats.select(channel=0)
-    with pytest.raises(IndexError, match="2 position"):
-        stats.select(j=2)
+    with pytest.raises(IndexError, match="3 position"):
+        stats.select(j=3)  # j = 2 = J is the low-pass scale
     with pytest.raises(TypeError, match="sequence of integers"):
         stats.select(j=[[0]])
     with pytest.raises(ValueError, match="apply the reductions before selecting"):
@@ -227,7 +231,7 @@ def test_to_vector_is_stls_flattening(backend: Backend) -> None:
         np.testing.assert_array_equal(vector, _vector_from_grids(reduced))
         assert np.isfinite(vector).all()
     # OP-37: the imaginary parts of the cross S1 and S2 are not zero, and are dropped.
-    assert np.abs(_numpy(stats.full_grid("S2"))[:, 0, 1].imag).max() > 0
+    assert np.abs(_numpy(stats.full_grid("S2"))[:, 0, 1, :4].imag).max() > 0
 
 
 def test_to_vector_mask_st(backend: Backend) -> None:
@@ -303,18 +307,22 @@ def test_reduce_after_select_along_its_axes(
 
 def test_iso_is_the_sum_of_m_red_iso(dtype: str) -> None:
     """iso S1 is the mean over l; iso S3 at d is (1/L) Σ_{l2} S3[.., l2, l2 + d mod L]
-    (M-RED-ISO), written here with NumPy."""
+    (M-RED-ISO), written here with NumPy; at the low-pass scale J = 3, iso S1 is S1 at the
+    orientation 0, and iso S3 the mean over the orientations of the arm, at d = 0 (M-LOWPASS)."""
     data = Data2D(_field((1, 1, 32, 32)), pbc=True)
     stats = _operator(data, 3).apply(data)
     iso = stats.reduce(iso=True)
     s1 = _numpy(stats.full_grid("S1"))
+    mean = np.concatenate([s1[..., :3, :].mean(axis=-1), s1[..., 3:, 0]], axis=-1)
     np.testing.assert_allclose(
-        _numpy(iso.full_grid("S1")), s1.mean(axis=-1), rtol=_tol(dtype), atol=_tol(dtype)
+        _numpy(iso.full_grid("S1")), mean, rtol=_tol(dtype), atol=_tol(dtype)
     )
     s3 = _numpy(stats.full_grid("S3"))
     expected = np.stack(
         [np.mean([s3[..., m, (m + d) % 4] for m in range(4)], axis=0) for d in range(4)], -1
     )
+    expected[..., :3, 3, 0] = s3[..., :3, 3, :, 0].mean(axis=-1)
+    expected[..., 3, 3, 0] = s3[..., 3, 3, 0, 0]
     np.testing.assert_allclose(
         _numpy(iso.full_grid("S3")), expected, rtol=_tol(dtype), atol=_tol(dtype)
     )
@@ -330,7 +338,9 @@ def test_norm_self_keeps_and_replaces_the_reference(dtype: str) -> None:
     assert operator._reference is first._reference
     np.testing.assert_allclose(_numpy(first.full_grid("var")), 1.0, rtol=10 * _tol(dtype))
     s2 = _numpy(first.full_grid("S2"))
-    np.testing.assert_allclose(s2[:, [0, 1], [0, 1]].real, 1.0, rtol=10 * _tol(dtype))
+    auto = s2[:, [0, 1], [0, 1]].real  # at the low-pass scale, the orientation 0 alone
+    np.testing.assert_allclose(auto[:, :, :3], 1.0, rtol=10 * _tol(dtype))
+    np.testing.assert_allclose(auto[:, :, 3, 0], 1.0, rtol=10 * _tol(dtype))
     with pytest.warns(UserWarning, match="replaces the reference"):
         second = operator.apply(data.with_array(2 * data.array))
     assert operator._reference is second._reference

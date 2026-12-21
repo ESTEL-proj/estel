@@ -19,7 +19,7 @@ RUN ?= uv run --locked
         bench-reports bench-reports-check changelog reference-manifest \
         test test-fast test-torch test-jax test-fast-torch test-fast-jax \
         test-spec version-impact clean-worktrees parity-image parity parity-fixtures container-runtime bench \
-        docs prove
+        docs prove demo
 
 # Backends the tests run on (reference, §3.1). CI runs one per job:
 # make test-fast TEST_BACKENDS=torch
@@ -31,9 +31,9 @@ TEST_BACKENDS ?= torch jax
 CHECK_BUDGET ?= 60
 CHECK_BUDGET_ADVICE := The summary line of each pytest run names its slowest test; pytest --tier fast --durations=20 lists more. Make them faster or mark them slow; a PR that slows the fast tier by more than 10 % says why in its description, with the before and after times.
 
-# The parts of `make check` run side by side, each in one process (the fast tier runs its tests
-# without xdist workers unless it runs the tests of tools/, tests/conftest.py), and each part's
-# output follows when it ends.
+# The parts of `make check` run side by side, and each part's output follows when it ends. On
+# PyTorch the fast tier runs in workers, one per core (on Apple silicon, one per performance core);
+# on JAX it runs in one process (tests/conftest.py).
 CHECK_PARTS = check-tools $(addprefix test-fast-,$(TEST_BACKENDS))
 CHECK_LOGS := .pytest_cache/make-check
 
@@ -179,26 +179,29 @@ test: $(addprefix test-,$(TEST_BACKENDS))
 test-fast: $(addprefix test-fast-,$(TEST_BACKENDS))
 
 # pytest-xdist workers of the parallel pass (task T0.7): a number, or auto, which
-# tests/conftest.py resolves (pytest_xdist_auto_num_workers): none in the fast tier when it leaves
-# the tools tests out, otherwise one per CPU (one per performance core on Apple silicon).
+# tests/conftest.py resolves (pytest_xdist_auto_num_workers): one per core (one per performance
+# core on Apple silicon), but none in the fast tier on JAX, which runs in one process; CI's job
+# "make check (jax)" passes one worker per CPU.
 PYTEST_WORKERS ?= auto
 # One dtype only, in the full tier (CI splits the JAX run by dtype): make test-jax TEST_DTYPE=float32
 TEST_DTYPE ?=
 DTYPE_ENV := $(if $(TEST_DTYPE),ESTEL_TEST_DTYPE=$(TEST_DTYPE))
-# One part of the full tier (CI splits each JAX dtype's run in two jobs; tests/conftest.py,
-# _shard): make test-jax TEST_DTYPE=float64 TEST_SHARD=1/2. The parts are disjoint and together
-# hold every test; the tests marked serial run in every part.
+# One part of the full tier (CI splits the JAX run, float64 in seven jobs and float32 in four;
+# tests/conftest.py, _shard): make test-jax TEST_DTYPE=float64 TEST_SHARD=1/7. The parts are
+# disjoint and together hold every test; the tests marked serial run in every part.
 TEST_SHARD ?=
 DTYPE_ENV += $(if $(TEST_SHARD),ESTEL_TEST_SHARD=$(TEST_SHARD))
 
 # One run per backend, float32 and float64 in the same process (tests/conftest.py); the JAX run
 # switches JAX's 64-bit mode on at start. The tests run in parallel, in xdist workers; in the full
 # tier, the tests marked serial (fresh processes, process-wide settings) then run alone, in one
-# process. The fast tier leaves them out: a process of their own costs more than they do.
+# process. The fast tier leaves them out: a process of their own costs more than they do. A worker
+# that crashes is not replaced (--max-worker-restart=0): the run fails at once instead of hanging
+# until CI's time limit.
 test-torch test-jax test-fast-torch test-fast-jax: TIER = $(if $(findstring fast,$@),fast,full)
 test-torch test-jax test-fast-torch test-fast-jax: BACKEND = $(lastword $(subst -, ,$@))
 test-torch test-jax test-fast-torch test-fast-jax:
-	ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -n $(PYTEST_WORKERS) --dist loadgroup --tier $(TIER) -m "not serial"
+	ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -n $(PYTEST_WORKERS) --max-worker-restart=0 --dist loadgroup --tier $(TIER) -m "not serial"
 	$(if $(filter full,$(TIER)),ESTEL_TEST_BACKEND=$(BACKEND) $(DTYPE_ENV) $(RUN) pytest -p no:xdist --tier full -m serial)
 
 # Spec parity (reference, §5.1; task T2.6): ESTEL against the oracle estel._spec, in float64, on
@@ -264,6 +267,14 @@ DOCS_BUILD := docs/user/_build
 
 docs:
 	$(RUN) --group docs sphinx-build -W --keep-going -b html docs/user $(DOCS_BUILD)/html
+
+# The demonstration of the README (assets/demo/make_demo.py): a synthesis of the turbulence map,
+# its GIFs for a light and a dark page (synthesis-light.gif, synthesis-dark.gif) and the file that
+# tests/synthesis/test_demo.py compares with; prints the files written and their sizes. When that
+# check fails, the statistics or the synthesis changed: run make demo in the pull request that
+# changed them, and commit the three files.
+demo:
+	$(RUN) --group docs python assets/demo/make_demo.py
 
 # The proof of phase P7 (task T7.2; tools/prove_unchanged.py): the outputs of a fixed set of cases
 # on origin/main and on the working tree, bitwise equal, on CPU with one thread, both backends,

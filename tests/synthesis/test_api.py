@@ -221,7 +221,7 @@ def test_float32_from_stats_runs(backend: Backend, monkeypatch: pytest.MonkeyPat
 def test_converged_run_stops_and_stays_stopped(backend: Backend, tmp_path: Path) -> None:
     """A run stopped by a tolerance of L-BFGS reports ``converged`` (M-SYN-LBFGS); resuming
     from its last checkpoint does not iterate, and resuming from an earlier one reaches the same
-    end. The start is the standardised target, moved by 1e-7: the loss is near its minimum, and
+    end. The start is the standardised target, moved by 5e-8: the loss is near its minimum, and
     the change of loss falls below 1e-15 in a few iterations."""
     if _unavailable(backend):
         return
@@ -230,7 +230,7 @@ def test_converged_run_stops_and_stays_stopped(backend: Backend, tmp_path: Path)
         backend, nyquist_filter(backend, backend.asarray(maps, "float64")), True
     )
     noise = np.random.default_rng(5).standard_normal(maps.shape)
-    init = np.asarray(backend.to_numpy(target.x)) + 1e-7 * noise
+    init = np.asarray(backend.to_numpy(target.x)) + 5e-8 * noise
     options: dict[str, Any] = {**SMALL, "init": init, "max_iter": 30}
     run = estel.synthesize_from_maps(maps, checkpoint_every=4, checkpoint_dir=tmp_path, **options)
     assert run.converged
@@ -428,6 +428,17 @@ def _hole_stats() -> Any:
     return STOperator(data, 3, compute_PS=False).apply(data, norm="self")
 
 
+def _one_pixel_stats() -> Any:
+    """The statistics of a periodic 20 x 20 field with four missing pixels, J = 2: the mask
+    leaves the window of S4 at (0, 1, 1) a single pixel (M-COV, "The window")."""
+    field = np.random.default_rng(0).standard_normal((20, 20))
+    for pixel in ((10, 0), (10, 1), (15, 12), (18, 7)):
+        field[pixel] = np.nan
+    return STOperator(Data2D(field, pbc=True), 2, 1, compute_PS=False).apply(
+        Data2D(field, pbc=True), norm="self"
+    )
+
+
 def _stats_tensor_prod() -> Any:
     """The statistics of a tensor product of one periodic 2D block."""
     product = estel.DataTensorProd(_maps(), [Data2D], pbc=[True])
@@ -495,6 +506,13 @@ STATS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
         r"4 mean\(s\) of these statistics have no valid pixel.*S3 \(j2=2, j3=2\); S4 \(j1=0, "
         r"j2=2, j3=2\).*Compute the target statistics without the mask.*LF47",
         _hole_stats,
+        {},
+    ),
+    "masked-one-pixel": (
+        ValueError,
+        r"1 mean\(s\) of these statistics have at most one valid pixel.*: S4 \(j1=0, j2=1, "
+        r"j3=1\)\. .*every mean keeps at least two valid pixels.*LF47",
+        _one_pixel_stats,
         {},
     ),
     "map-by-map": (

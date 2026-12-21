@@ -20,7 +20,10 @@ geometry calls these functions: ``cartesian`` (1D and 2D grids), ``healpix`` and
 - The statistics are STL's full grids (M-CHAN, §2.4): ``mean`` and ``var`` are ``(Nb, Nc)``,
   real; S1 and S2 ``(Nb, Nc, Nc, J, L)``, S3 ``(Nb, Nc, Nc, J, J, L, L)`` indexed
   ``[c1, c2, j2, j3, l2, l3]`` and S4 ``(Nb, Nc, Nc, J, J, J, L, L, L)`` indexed
-  ``[c1, c2, j1, j2, j3, l1, l2, l3]``, complex, NaN where no coefficient exists.
+  ``[c1, c2, j1, j2, j3, l1, l2, l3]``, complex, NaN where no coefficient exists; on 1D, 2D
+  and HEALPix data with J + 1 scales, the last one that of the low-pass filter (M-LOWPASS),
+  and on a tensor product with J'_a = J_a + 1 scales along each block a, one scale axis per
+  block in each group (M-LOWPASS, "Storage").
 
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
 the mapping in both directions.
@@ -84,10 +87,10 @@ def spec_valid_mean(a: Array, ndim: int, invalid: Mask = None, border: int = 0) 
 
 def spec_window_mean(a: Array, window: NDArray[np.bool_]) -> Array:
     """The mean of ``a`` over a window, over the last ``window.ndim`` axes: ``⟨a⟩_w = Σ_{n ∈ w}
-    a[n] / |w|``. Implements M-BORDER2 of ``docs/maths_step2.md`` ("A mean"), with M-MEAN.
+    a[n] / |w|``. Implements M-CROP of ``docs/maths.md`` §1.12 ("A mean"), with M-MEAN.
 
-    ``window`` is True on the samples the mean reads: the rectangle of the crop, without the
-    invalid samples. A window with no sample leaves the mean empty: the result is NaN (OP-3).
+    ``window`` is True on the pixels the mean reads: the rectangle of the crop, without the
+    invalid pixels. A window with no pixel leaves the mean empty: the result is NaN (OP-3).
     """
     ndim = window.ndim
     lead = a.shape[: a.ndim - ndim]
@@ -97,6 +100,76 @@ def spec_window_mean(a: Array, window: NDArray[np.bool_]) -> Array:
     axes = tuple(range(a.ndim - ndim, a.ndim))
     total: Array = np.where(window, a, 0.0).sum(axis=axes)
     return total / count
+
+
+def spec_covariance_window(a: Array, b: Array, window: NDArray[np.bool_], correct: bool) -> Array:
+    """The covariance of ``a`` and ``b`` over a window: ``C = G - m_a conj(m_b)``, with
+    ``G = ⟨a conj(b)⟩_w``, ``m_a = ⟨a⟩_w`` and ``m_b = ⟨b⟩_w``, or ``G`` alone where the plan
+    proves a zero mean (``correct=False``). Implements M-COV (the formulas, "What the plan
+    centres"), with M-MEAN.
+
+    ``a`` and ``b`` broadcast against each other; the means run over the last ``window.ndim``
+    axes, the second moment and both means over the same window ("The window"). An empty window
+    gives NaN (OP-3), and so does a window of one pixel, whatever ``correct`` says: each mean is
+    the pixel itself, so the covariance would be 0 whatever the data. Where the plan proves a zero
+    mean, ``G`` alone would be 0 too, so there is no exception: one pixel is then the whole level,
+    or, on a tensor product, its periodic block has one pixel while the level is larger, and the
+    map holds 0 there, the sum of its wavelet along that block.
+    """
+    second = spec_window_mean(a * np.conj(b), window)
+    if int(window.sum()) == 1:
+        return np.full_like(second, np.nan)
+    if not correct:
+        return second
+    out: Array = second - spec_window_mean(a, window) * np.conj(spec_window_mean(b, window))
+    return out
+
+
+def spec_first_moment_window(first: Array, window: NDArray[np.bool_]) -> Array:
+    """The S1 of a map over its window: the mean of ``first``, the modulus of the map (auto) or
+    its cross form (M-S1), over ``window``. Implements M-COV ("The window"), with M-MEAN.
+
+    NaN over an empty window (OP-3) and over a window of one pixel, where S1 would be the value of
+    a single pixel: S1 and S2, which share the window of their map, are left out together, whatever
+    the last filter of the map.
+    """
+    mean = spec_window_mean(first, window)
+    if int(window.sum()) == 1:
+        return np.full_like(mean, np.nan)
+    return mean
+
+
+def spec_centre_data(
+    x: Array, ndim: int, invalid: Mask = None, standardize: bool = True
+) -> tuple[Array, Statistics]:
+    """The field with the mean of each map removed first, and its ``mean`` and ``var``.
+    Implements M-COV ("The data mean, first"), with M-MEAN and M-STD.
+
+    ``μ = ⟨x⟩`` over the valid pixels is removed whatever ``standardize`` says, and removed
+    twice: μ is rounded at the scale of the data, so the mean of ``x - μ`` over the valid pixels,
+    zero in exact arithmetic, is removed in turn, and is not counted in μ. Both removals come
+    before the standardisation and before ``mean`` and ``var`` are taken. Without
+    ``standardize``, μ is kept as ``mean``. With ``standardize``, the centred field x_c is also
+    divided by sigma, ``sigma² = ⟨x_c²⟩``, μ and sigma are kept as ``mean_pre_std`` and
+    ``std_pre_std``, and ``mean`` is that of the standardised field over its valid pixels, 0 up
+    to rounding, as M-STD and M-ORDER say: ``mean`` keeps its values of 1.0.0. ``var`` is the
+    variance of the field over its valid pixels, ``⟨x'²⟩`` with x' the field returned (OP-11).
+    The invalid pixels of the field returned hold 0: no mean reads them.
+    """
+    expand = (..., *(None,) * ndim)
+    mu = spec_valid_mean(x, ndim, invalid)
+    field = x - mu[expand]
+    field = field - spec_valid_mean(field, ndim, invalid)[expand]
+    out: Statistics = {}
+    if standardize:
+        sigma = np.sqrt(spec_valid_mean(field * field, ndim, invalid))
+        field = field / sigma[expand]
+        out["mean_pre_std"], out["std_pre_std"] = mu, sigma
+    if invalid is not None:
+        field = np.where(invalid, 0.0, field)
+    out["mean"] = spec_valid_mean(field, ndim, invalid) if standardize else mu
+    out["var"] = spec_valid_mean(field * field, ndim, invalid)
+    return field, out
 
 
 def spec_moments(x: Array, ndim: int, invalid: Mask = None) -> tuple[Array, Array]:
@@ -338,6 +411,151 @@ def spec_scale_cosine(
                 weight = alpha * math.cos(k * math.pi * (j + 0.5) / n_scales)
                 transformed[:, :, :, k] += weight * filled[:, :, :, j]
         out[family] = np.where(missing, np.nan, transformed)[:, :, :, :kept]
+    return out
+
+
+# ---------------------------------------------------------------------- reductions with J (LF6)
+
+
+def spec_iso_lowpass(stats: Statistics) -> Statistics:
+    """The isotropic statistics of full grids with the low-pass filter as their last scale J.
+    Implements M-LOWPASS ("Reductions": ``iso``), with M-RED-ISO.
+
+    The wavelet terms as ``spec_iso``. A filter at J has no orientation to reduce: a term is
+    averaged over the orientations of its wavelets only, at fixed differences between them, the
+    reduced value stored at the difference 0 along every axis of a filter at J:
+
+    - S1[J] and S2[J]: their value at orientation 0, unchanged;
+    - S3[j₂; J], j₂ < J: (1/L) Σ_{l2} S3[j₂, J, l2, 0] at δ = 0; S3[J; J] unchanged at δ = 0;
+    - S4[j₁, j₂; J], j₂ < J: (1/L) Σ_{l1} S4[j₁, j₂, J, l1, l1 + δ₂, 0] at (δ₂, 0);
+      S4[j₁, J; J], j₁ < J: (1/L) Σ_{l1} S4[j₁, J, J, l1, 0, 0] at (0, 0); S4[J, J; J] unchanged
+      at (0, 0).
+
+    The orientations are taken modulo L (OP-5); the other entries are NaN.
+    """
+    s1, s2, s3, s4 = (stats[k] for k in SCATTERING)
+    n_scales, n_orient = s1.shape[3], s1.shape[-1]
+    top = n_scales - 1  # J
+    iso1 = np.concatenate([s1[..., :top, :].mean(axis=-1), s1[..., top:, 0]], axis=-1)
+    iso2 = np.concatenate([s2[..., :top, :].mean(axis=-1), s2[..., top:, 0]], axis=-1)
+    iso3 = np.full(s3.shape[:-1], np.nan, dtype=s3.dtype)
+    iso4 = np.full(s4.shape[:-1], np.nan, dtype=s4.dtype)
+    for j2, j3 in np.ndindex(n_scales, n_scales):
+        term = s3[:, :, :, j2, j3]  # (Nb, Nc, Nc, l2, l3)
+        if j3 < top:
+            for delta in range(n_orient):
+                total = sum(term[..., l2, (l2 + delta) % n_orient] for l2 in range(n_orient))
+                iso3[:, :, :, j2, j3, delta] = total / n_orient
+        elif j2 < top:
+            iso3[:, :, :, j2, j3, 0] = term[..., :, 0].mean(axis=-1)
+        else:
+            iso3[:, :, :, j2, j3, 0] = term[..., 0, 0]
+    for j1, j2, j3 in np.ndindex(n_scales, n_scales, n_scales):
+        term = s4[:, :, :, j1, j2, j3]  # (Nb, Nc, Nc, l1, l2, l3)
+        if j3 < top:
+            for d2, d3 in np.ndindex(n_orient, n_orient):
+                total = sum(
+                    term[..., l1, (l1 + d2) % n_orient, (l1 + d3) % n_orient]
+                    for l1 in range(n_orient)
+                )
+                iso4[:, :, :, j1, j2, j3, d2, d3] = total / n_orient
+        elif j2 < top:
+            for d2 in range(n_orient):
+                total = sum(term[..., l1, (l1 + d2) % n_orient, 0] for l1 in range(n_orient))
+                iso4[:, :, :, j1, j2, j3, d2, 0] = total / n_orient
+        elif j1 < top:
+            iso4[:, :, :, j1, j2, j3, 0, 0] = term[..., :, 0, 0].mean(axis=-1)
+        else:
+            iso4[:, :, :, j1, j2, j3, 0, 0] = term[..., 0, 0, 0]
+    return {**stats, "S1": iso1, "S2": iso2, "S3": iso3, "S4": iso4}
+
+
+def spec_angular_fourier_lowpass(
+    stats: Statistics, harmonics: int | None = None, after_iso: bool = False
+) -> Statistics:
+    """The angular Fourier transform of S3 and S4 of full grids with the low-pass filter as their
+    last scale J. Implements M-LOWPASS ("Reductions":
+    ``angular_fourier``), with M-RED-ANG.
+
+    Along each orientation axis of a wavelet, the transform of ``spec_angular_fourier``: an
+    orthonormal DFT, ``L^(-1/2) Σ_l x[l] exp(-2πi h l / L)``, the harmonics h < ``harmonics`` kept
+    (all L by default, OP-17). Along the orientation axis of a filter at J, its harmonic 0, which
+    equals the term at orientation 0 (or at the difference 0 after ``iso``), the other harmonics
+    NaN. The axes are l₂, l₃ for S3 and l₁, l₂, l₃ for S4, their filters at the scales j₂, j₃ and
+    j₁, j₂, j₃; after ``iso``, δ for S3 and δ₂, δ₃ for S4, at the scales j₃ and j₂, j₃.
+    """
+    out = dict(stats)
+    for family in ("S3", "S4"):
+        x = stats[family]
+        n_orient = x.shape[-1]
+        kept = n_orient if harmonics is None else harmonics
+        h, ell = np.arange(kept), np.arange(n_orient)
+        basis = np.exp(-2j * np.pi * np.outer(h, ell) / n_orient) / math.sqrt(n_orient)  # [h, l]
+        n_scale_axes = N_SCALE_AXES[family]
+        n_axes = N_ORIENTATION_AXES[family] - (1 if after_iso else 0)
+        scale_shape = x.shape[3 : 3 + n_scale_axes]
+        top = scale_shape[0] - 1  # J
+        transformed = np.full((*x.shape[:3], *scale_shape, *(kept,) * n_axes), np.nan, complex)
+        for scales in np.ndindex(*scale_shape):
+            term = x[(slice(None),) * 3 + scales]  # (Nb, Nc, Nc, *orientations)
+            # The scale of the filter of each orientation axis: the last n_axes of the scales.
+            for axis, scale in zip(range(-n_axes, 0), scales[-n_axes:], strict=True):
+                if scale == top:
+                    harmonic0 = np.take(term, [0], axis=axis)
+                    rest = np.full_like(np.take(term, [0] * (kept - 1), axis=axis), np.nan)
+                    term = np.concatenate([harmonic0, rest], axis=axis)
+                else:
+                    term = np.moveaxis(np.tensordot(term, basis, axes=([axis], [1])), -1, axis)
+            transformed[(slice(None),) * 3 + scales] = term
+        out[family] = transformed
+    return out
+
+
+def spec_scale_cosine_lowpass(
+    stats: Statistics, harmonics: int | None = None, dj: int | None = None
+) -> Statistics:
+    """The scale cosine transform of S3 and S4 of full grids with the low-pass filter as their
+    last scale J, after ``iso`` (``spec_iso_lowpass``). Implements M-LOWPASS
+    ("Reductions": ``scale_cosine``), with M-RED-SCALE; the layout is the
+    maintainer's decision of 15 December 2026 (option (i)).
+
+    - The wavelet terms, j₃ < J: the transform of ``spec_scale_cosine`` over the wavelet scales,
+      computed without the terms at J, its harmonics k < ``harmonics`` (J by default) at the
+      indices 0 … harmonics - 1 of the harmonic axis, and its reparametrisation a, b < ``dj`` (J
+      by default).
+    - The terms whose last filter is at J, untransformed, at one more entry of the harmonic axis,
+      the index ``harmonics``, in the same reparametrisation: S3[…, harmonics, a] = S3[J - a, J]
+      and S4[…, harmonics, a, b] = S4[J - b, J - b + a, J], for 0 ≤ a ≤ b ≤ dj.
+
+    The reparametrisation axes run to dj (dj + 1 entries), the last of which no wavelet term
+    reaches; every other entry is NaN. NaN in no harmonic: the terms at J do not enter the
+    transform.
+    """
+    out = dict(stats)
+    top = stats["S3"].shape[3] - 1  # J
+    width = top if dj is None else dj
+    kept = top if harmonics is None else harmonics
+    wavelet = {
+        family: stats[family][(slice(None),) * 3 + (slice(top),) * N_SCALE_AXES[family]]
+        for family in ("S3", "S4")
+    }
+    transformed = spec_scale_cosine(wavelet, harmonics, dj)
+    for family in ("S3", "S4"):
+        x = stats[family]
+        n_axes = N_SCALE_AXES[family]
+        rest = x.shape[3 + n_axes :]
+        result = np.full(
+            (*x.shape[:3], kept + 1, *(width + 1,) * (n_axes - 1), *rest), np.nan, x.dtype
+        )
+        wavelet_entries = (slice(None),) * 3 + (slice(kept),) + (slice(width),) * (n_axes - 1)
+        result[wavelet_entries] = transformed[family]
+        for b in range(min(width, top) + 1):
+            if family == "S3":
+                result[:, :, :, kept, b] = x[:, :, :, top - b, top]
+            else:
+                for a in range(b + 1):
+                    result[:, :, :, kept, a, b] = x[:, :, :, top - b, top - b + a, top]
+        out[family] = result
     return out
 
 

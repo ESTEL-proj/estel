@@ -40,7 +40,9 @@ and a change of the schema is a minor (reference, §7.1, "Saved files"). Reset t
 release: the files written before it are not supported, and those numbered as a version this one
 reads (1 and 2 were formats of step 1) are not refused by their number (transfer document,
 Part IV, §22, P2B-08). Version 2: the plan of a tensor product holds its mask of missing values,
-``plan__mask``, of the spatial shape (LF8); files of version 1, those of 1.0.0, are refused."""
+``plan__mask``, of the spatial shape (LF8); the statistics of 1D, 2D and HEALPix data hold the
+low-pass scale J, which their plan declares, ``"lowpass"`` (LF6: a file without it is refused,
+``STStatistics.load``); files of version 1, those of 1.0.0, are refused."""
 
 META = "__meta__"
 """The name of the member holding the JSON document."""

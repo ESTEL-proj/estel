@@ -13,7 +13,7 @@ import pytest
 
 from check_retired_names import check, run
 
-from .conftest import REPO, git, run_tool, write
+from .conftest import REPO, git, git_init, run_tool, write
 
 # ------------------------------------------------------------------ retired public names (R-A12)
 
@@ -155,7 +155,7 @@ BASE = {
 def repository(root: Path, files: Mapping[str, str | None]) -> None:
     """Write ``files`` (None: left out) under ``root`` and track them in a new git repository."""
     write(root, {rel: text for rel, text in files.items() if text is not None})
-    git(root, "init", "-q")
+    git_init(root)
     git(root, "add", "-A")
 
 
@@ -438,6 +438,21 @@ def test_the_form_of_an_id_of_step2_is_checked_when_it_enters_maths(
     status, output = names(tmp_path, files)
     assert status == int(fails), output
     assert ("rule 9" in output) == fails
+
+
+@pytest.mark.parametrize(("section", "fails"), [("4.2", True), ("4.3", False), ("5.1", True)])
+def test_the_archived_outline_keeps_an_old_id(tmp_path: Path, section: str, fails: bool) -> None:
+    """The outline of ``docs/maths.md`` in the archived Part I, §4.3, is history, as its §2.4.1:
+    the old name of a row done stays there, and still fails in the sections around it."""
+    cites = {s: "See M-LP2.\n" if s == section else "" for s in ("4.2", "4.3", "5.1")}
+    text = (
+        f"### 4.2 The oracle\n{cites['4.2']}### 4.3 Outline of `maths.md`\n{cites['4.3']}"
+        f"## 5. Tests\n### 5.1 Test families\n{cites['5.1']}"
+    )
+    rows = table(row("M-LP2", "M-LOWPASS", "LF6", done=True))
+    status, output = names(tmp_path, {"docs/transfer/part1.md": text, **rows})
+    assert status == int(fails), output
+    assert ("M-LP2 -> M-LOWPASS" in output) == fails
 
 
 @pytest.mark.parametrize(("task", "fails"), [("LF9", False), ("T8.1", False), ("later", True)])

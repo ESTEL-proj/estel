@@ -38,9 +38,11 @@ has no serial pass: a pytest process of its own costs more than its tests.
 from __future__ import annotations
 
 import gc
+import importlib.metadata
 import importlib.util
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -62,6 +64,7 @@ import pytest
 
 from estel.backend._protocol import Backend
 from estel.backend._registry import set_backend
+from tests import _xdist_groups
 from tests._backends import backend_name, make_backend
 
 DTYPES = ("float32", "float64")
@@ -120,10 +123,10 @@ def _run_dtypes() -> tuple[str, ...]:
 
 def _shard() -> tuple[int, int] | None:
     """``ESTEL_TEST_SHARD=i/n``: this run is part ``i`` of ``n`` of the full tier (task T2.17).
-    CI splits each JAX run of the full tier, float32 and float64, into two jobs this way, each
-    well under its time limit. The parts are disjoint and together hold every test: a test
-    belongs to one part by a checksum of its ID (``in_shard``), the same in every process and on
-    every machine. The tests marked ``serial`` are few and run in every part."""
+    CI splits the JAX run of the full tier this way, float64 into seven jobs and float32 into
+    four, each under its time limit. The parts are disjoint and together hold every test: a
+    test belongs to one part by a checksum of its ID (``in_shard``), the same in every process and
+    on every machine. The tests marked ``serial`` are few and run in every part."""
     value = os.environ.get("ESTEL_TEST_SHARD")
     if not value:
         return None
@@ -165,6 +168,13 @@ def pytest_configure(config: pytest.Config) -> None:
         )
     if _tier(config) == "fast":
         _tools_changed()  # once, here: xdist workers inherit the answer
+    # Two independent computations of ESTEL that disagree fail the test that meets them: the
+    # low-pass terms that are 0 whatever the data (maths.md M-LOWPASS; decided 17 December 2026).
+    config.addinivalue_line(
+        "filterwarnings", "error::estel.scattering._zero_terms.InternalInconsistencyWarning"
+    )
+    # pytest-xdist 3.8.0 and pytest 9.2.0: without it, --dist loadgroup splits every group.
+    config.pluginmanager.register(_xdist_groups, "estel-xdist-groups")
     _one_thread_per_worker(name)
     if name == "jax":
         # JAX keeps float64 only in its process-wide 64-bit mode, which the backend never
@@ -184,14 +194,25 @@ def pytest_configure(config: pytest.Config) -> None:
 
 @pytest.hookimpl(optionalhook=True)  # a hook of pytest-xdist, absent with -p no:xdist
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
-    """The workers of ``-n auto``. In the fast tier, none unless it runs the tools tests (on
-    PyTorch, when tools change): its tests take a few seconds, less than the start-up of a worker
-    (importing PyTorch and its first gradient, about 6 s), so one process is the fastest.
-    Otherwise one per CPU, and on Apple silicon one per performance core, since workers on the
-    efficiency cores slow the run down. A number of workers given explicitly bypasses this hook:
-    CI's job "make check (jax)" runs one worker per CPU (``PYTEST_WORKERS``,
-    ``.github/workflows/tier0.yml``), whose workers share the compilations of a cold cache."""
-    if _tier(config) == "fast" and (backend_name() == "jax" or not _tools_changed()):
+    """The workers of ``-n auto``. On Apple silicon, one per performance core in both tiers, since
+    workers on the efficiency cores slow the run down. Elsewhere, in the fast tier, one per
+    physical core, not one per logical CPU: two workers on the two hyperthreads of a core share
+    it, and the CPU time of each test, which the per-test budget measures, grows; on CI's
+    runners, 4 vCPUs, 4 workers took the CPU time of the fast tier from 139 s (one process) to
+    169 to 216 s, and tests near 1 s crossed it. On Linux the physical cores come from
+    ``/proc/cpuinfo`` (``_physical_cores``); where it cannot tell, the count is pytest-xdist's
+    own. The full tier keeps pytest-xdist's own count, one worker per logical CPU: it has no
+    per-test budget, and there the hyperthreads add throughput (4 workers each about 88 % busy on
+    CI's JAX parts, which come near their limit of 15 minutes; decided 20 December 2026). On
+    PyTorch, in both tiers, whether or not the tools changed: since the group LF57, LF33, LF6 and
+    LF60 the fast tier's tests take about 140 s of CPU on CI, far more than the start-up of a
+    worker (importing PyTorch and its first gradient, about 6 s; reference, §5.4, and the decision
+    of 20 December 2026 in ``docs/reference/decisions.md``). The fast tier on JAX gets none: its
+    few smoke tests take less than the start-up of a worker, so one process is the fastest. A
+    number of workers given explicitly bypasses this hook: CI's job "make check (jax)" runs one
+    worker per CPU (``PYTEST_WORKERS``, ``.github/workflows/tier0.yml``), whose workers share the
+    compilations of a cold cache."""
+    if _tier(config) == "fast" and backend_name() == "jax":
         return 0
     if sys.platform == "darwin":
         cores = subprocess.run(
@@ -202,7 +223,31 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
         ).stdout.strip()
         if cores.isdigit():
             return int(cores)
+    if _tier(config) == "fast" and sys.platform.startswith("linux"):
+        try:
+            cpuinfo = Path("/proc/cpuinfo").read_text()
+        except OSError:
+            return None
+        physical = _physical_cores(cpuinfo)
+        if physical is not None and hasattr(os, "sched_getaffinity"):
+            physical = min(physical, len(os.sched_getaffinity(0)))  # the CPUs this process may use
+        return physical
     return None  # pytest-xdist's own count
+
+
+def _physical_cores(cpuinfo: str) -> int | None:
+    """The number of physical cores in the text of ``/proc/cpuinfo``: its distinct pairs of
+    ``physical id`` and ``core id``, which the hyperthreads of one core share. None when it does
+    not list them (some ARM kernels, some virtual machines)."""
+    cores: set[tuple[str, str]] = set()
+    for block in cpuinfo.split("\n\n"):
+        fields: dict[str, str] = {}
+        for line in block.splitlines():
+            key, _, value = line.partition(":")
+            fields[key.strip()] = value.strip()
+        if "core id" in fields:
+            cores.add((fields.get("physical id", "0"), fields["core id"]))
+    return len(cores) or None
 
 
 def _tools_changed() -> bool:
@@ -272,7 +317,9 @@ def _one_thread_per_worker(name: str) -> None:
     start one compute thread per CPU, and the workers would slow each other down. On JAX, in every
     process of the run, workers or not: XLA's flags are part of the key of JAX's compilation
     cache, so every run, of either tier, with or without workers, uses the same flags, and the
-    runs that share a cache (``_persistent_jax_cache``) load what the others compiled."""
+    runs that share a cache (``_persistent_jax_cache``) load what the others compiled. On JAX
+    also, with a jaxlib older than 0.12, XLA fuses no operation through YNNPACK, unless
+    ``XLA_FLAGS`` already sets ``--xla_cpu_experimental_ynn_fusion_type`` (issue #416)."""
     if name == "torch":
         if "PYTEST_XDIST_WORKER" not in os.environ:
             return
@@ -283,9 +330,30 @@ def _one_thread_per_worker(name: str) -> None:
     else:
         # Read by XLA when JAX starts its CPU client, at the first array (_warm_up).
         flags = os.environ.get("XLA_FLAGS", "")
-        os.environ["XLA_FLAGS"] = (
-            f"{flags} --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
-        ).strip()
+        if "--xla_cpu_experimental_ynn_fusion_type" not in flags and _jaxlib_before(0, 12):
+            # With jaxlib 0.10.2, the newest for Python 3.11, float32 programs crash inside
+            # YNNPACK's transpose on CI's AMD EPYC 7763 runners; jaxlib 0.12.0.1 does not (issue
+            # #416). The empty list fuses nothing through YNNPACK.
+            flags += " --xla_cpu_experimental_ynn_fusion_type="
+        # Last: XLA ignores every flag after the first word without "--".
+        flags += " --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+        os.environ["XLA_FLAGS"] = flags.strip()
+
+
+def _jaxlib_before(major: int, minor: int) -> bool:
+    """Whether the installed jaxlib is older than ``major.minor``, read from its metadata without
+    importing JAX, whose flags are not set yet. False when jaxlib is not installed."""
+    try:
+        version = importlib.metadata.version("jaxlib")
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    found = re.match(r"(\d+)\.(\d+)", version)
+    if found is None:
+        raise RuntimeError(
+            f"jaxlib's version {version!r} does not start with MAJOR.MINOR; reinstall jaxlib "
+            "(uv sync --locked)."
+        )
+    return (int(found[1]), int(found[2])) < (major, minor)
 
 
 def _warm_up(backend: Backend) -> None:

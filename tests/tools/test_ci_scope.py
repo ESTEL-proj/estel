@@ -14,7 +14,7 @@ import pytest
 import ci_scope
 from ci_scope import github_base, inputs_read_by_tests
 
-from .conftest import REPO, git, run_tool, write
+from .conftest import REPO, Templates, feature_branch, git, run_main, run_tool, write
 
 # A test of the fake repository that reads a document, as tests/backend/test_protocol.py does.
 READS_MATHS = 'REPO = Path(__file__).parents[1]\ntext = (REPO / "docs/maths.md").read_text()\n'
@@ -33,21 +33,19 @@ WRITES_FAKE_AGENT_FILES = (
 )
 
 
+def build(root: Path) -> None:
+    feature_branch(root, {"src/estel/a.py": "x = 1\n", "docs/a.md": "a", "README.md": "r"})
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """A repository with a ``main`` branch and a checked-out feature branch."""
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.email", "ci@example.invalid")
-    git(tmp_path, "config", "user.name", "CI")
-    write(tmp_path, {"src/estel/a.py": "x = 1\n", "docs/a.md": "a", "README.md": "r"})
-    git(tmp_path, "add", "-A")
-    git(tmp_path, "commit", "-q", "-m", "base")
-    git(tmp_path, "checkout", "-q", "-b", "feature")
-    return tmp_path
+def repo(tmp_path: Path, templates: Templates) -> Path:
+    """A repository with a ``main`` branch and a checked-out feature branch, a copy of
+    one built once."""
+    return templates.copy("ci_scope", build, tmp_path)
 
 
 def scope(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return run_tool("ci_scope.py", "--root", str(root), *args)
+    return run_main(ci_scope.main, "--root", str(root), *args)
 
 
 @pytest.mark.parametrize(
@@ -116,15 +114,21 @@ def test_no_base_runs_the_tests(repo: Path) -> None:
 
 
 def test_an_unknown_base_fails_and_says_what_to_do(repo: Path) -> None:
-    result = scope(repo, "--base", "origin/nowhere")
+    """The tool run as CI runs it, as a script, on a failing case: its exit status reaches
+    the process. The other tests call its ``main``."""
+    result = run_tool("ci_scope.py", "--root", str(repo), "--base", "origin/nowhere")
     assert result.returncode == 1
     assert result.stdout == ""
     assert "fetch-depth: 0" in result.stderr
 
 
-def test_the_tests_of_this_repository_read_maths_md() -> None:
-    """tests/backend/test_protocol.py reads docs/maths.md: changing it runs the whole suite."""
-    assert "docs/maths.md" in inputs_read_by_tests(REPO)
+def test_the_tests_of_this_repository_read_maths_md(tmp_path: Path) -> None:
+    """tests/backend/test_protocol.py reads docs/maths.md: changing it runs the whole suite. The
+    file is read as it is in the repository, alone, not with the whole of tests/, which took
+    1.1 s of CPU on a slow runner."""
+    protocol = "tests/backend/test_protocol.py"
+    write(tmp_path, {protocol: (REPO / protocol).read_text()})
+    assert "docs/maths.md" in inputs_read_by_tests(tmp_path)
 
 
 def test_a_test_naming_no_no_test_path_is_not_parsed(tmp_path: Path) -> None:

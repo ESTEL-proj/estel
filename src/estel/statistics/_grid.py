@@ -4,10 +4,11 @@ tasks T2.5, T2.15).
 
 The statistics are stored in the compact layout (``_layout.py``); their full-grid views are
 STL's full-grid tensors, NaN where no coefficient exists: the structural NaN (j1 ≤ j2 ≤ j3,
-the channel pairs not computed, M-CHAN), the means with no valid pixel (OP-3), the cross
-statistics of a channel without auto statistics after normalisation (OP-30: ``apply`` refuses
-to normalise them, so only statistics normalised by an earlier version and read from a file
-hold them), and the harmonics of ``scale_cosine`` built from missing scales (M-RED-SCALE).
+the channel pairs not computed, M-CHAN), the means with no valid pixel (OP-3) or a single one
+(M-COV, "The window"), the cross statistics of a channel without auto statistics after
+normalisation (OP-30: ``apply`` refuses to normalise them, so only statistics normalised by an
+earlier version and read from a file hold them), and the harmonics of ``scale_cosine`` built from
+missing scales (M-RED-SCALE).
 Every one of them is known when the operator is built, from the plan alone, and depends on
 the channels and the scales only: :class:`FamilyGrid` records them by chunks, one row per
 channel pair and scale combination where coefficients exist, each holding the dense array of
@@ -24,6 +25,10 @@ The axes have names, used by ``STStatistics.select`` (transfer document, Part II
   chunk per channel pair, holding the dense array of its bins (the axis ``bin`` plays the role
   of the orientations of the other families), every entry real (task T4.4).
 
+On 1D, 2D and HEALPix data every scale axis holds the J wavelet scales, then the low-pass scale J,
+whose filter has orientation 0 only (maths.md M-LOWPASS): the full grid is NaN at its other
+orientations.
+
 ``iso`` replaces the orientations of S1 and S2 by nothing, those of S3 by ``dl`` (l3 - l2 mod
 L) and those of S4 by ``dl2``, ``dl3`` (l2 - l1, l3 - l1 mod L); ``angular_fourier`` prefixes
 each orientation axis it transforms with ``h`` (``hl2``, ``hdl``, …); ``scale_cosine`` replaces
@@ -38,6 +43,7 @@ only, naming the blocks being LF44.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import itertools
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -60,6 +66,14 @@ REAL_PART_ONLY = ("S1", "S2", "PS")
 OP-37)."""
 
 
+def orientations_at_single_domain(j: int, J: int, L: int) -> int:  # noqa: N803 (maths.md notation)
+    """The number of orientations of the filter of scale ``j`` on single-domain data with ``J``
+    wavelet scales and ``L`` orientations: L, or 1 for the low-pass scale J, which has orientation
+    0 only (maths.md M-LOWPASS, "Index"). The chunks of S1 and S2, the orientation axes of S3 and
+    S4 and the rows of the normalisation scales sigma have these sizes."""
+    return 1 if j == J else L
+
+
 def orientations_at_tensor_prod(
     scale: tuple[int, ...],
     J: tuple[int, ...],  # noqa: N803 (maths.md notation)
@@ -67,8 +81,9 @@ def orientations_at_tensor_prod(
 ) -> tuple[int, ...]:
     """The orientation shape of a tensor product at the multi-index ``scale``, for the blocks
     of ``J`` wavelet scales and ``L`` orientations: L_a, or 1 along a block taken at its
-    low-pass scale J_a, which has orientation 0 only (maths.md M-LP). The chunks of S1 and S2
-    and the rows of the normalisation scales sigma have this shape."""
+    low-pass scale J_a, which has orientation 0 only (maths.md M-LOWPASS). The chunks of S1 and
+    S2, each filter of the chunks of S3 and S4, and the rows of the normalisation scales sigma
+    have this shape."""
     return tuple(1 if j == n else size for j, n, size in zip(scale, J, L, strict=True))
 
 
@@ -83,11 +98,14 @@ class FamilyGrid:
     axes. A coefficient exists for one position of the chunk axes at every orientation or at
     none (OP-3 and M-CHAN depend on the channels and the scales only), so the family is stored
     by chunks, one per position of the chunk axes where its coefficients exist, each holding
-    the dense array of its orientations: one row per chunk, never a table per coefficient. In
+    the dense array of its orientations: one row per chunk, never a table per coefficient. A
+    filter at the low-pass scale has orientation 0 only (maths.md M-LOWPASS): along its
+    orientation axis, its chunks hold a smaller dense array, the corner of the orientations at
+    index 0, and their kind says so (:attr:`shapes`). In
     tensor products (T3.6) each scale becomes one chunk axis per block, and the orientations
-    one axis per block and orientation index; a chunk of S1 or S2 whose scale takes a block at
-    its low-pass scale holds orientation 0 only along that block (maths.md M-LP), a smaller
-    dense array, the corner of the orientations at index 0: its kind says so (:attr:`shapes`).
+    one axis per block and orientation index; a chunk whose filter takes a block at its
+    low-pass scale holds orientation 0 only along that block for that filter, in S1 to S4
+    (M-LOWPASS), likewise.
     """
 
     name: str
@@ -113,9 +131,15 @@ class FamilyGrid:
     orientations, False outside the orientations of the kind."""
     shapes: NDArray[np.int32] | None = None
     """``(n_kinds, n_orientation_axes)``: the dense shape of the orientations of the chunks of
-    each kind, a corner of :attr:`orientations` (the positions from 0 along each axis), or
-    ``None`` when every kind holds every orientation (single-domain statistics, and the families of
-    tensor products without a low-pass scale). Read-only."""
+    each kind, a corner of :attr:`orientations` (the positions from 0 along each axis; those of
+    :attr:`partial` after ``select``), or
+    ``None`` when every kind holds every orientation (the families without a low-pass scale).
+    Read-only."""
+    partial: tuple[tuple[int, ...], ...] | None = None
+    """For each orientation axis, the positions held by the kinds whose shape is smaller than the
+    family's along it: those of the low-pass filter, one set per axis. ``None`` when they are the
+    first ones, ``(0,)`` for the low-pass filter, as the loops and the reductions make them;
+    ``select`` with a list of orientations may move them."""
 
     def __post_init__(self) -> None:
         if len(self.axes) != len(self.coords):
@@ -137,16 +161,22 @@ class FamilyGrid:
             shapes = read_only(self.shapes, np.int32).reshape(real.shape[0], full.shape[0])
             if ((shapes < 1) | (shapes > full)).any():
                 raise ValueError(f"{self.name}: a kind has orientations outside the family's.")
+            if self.partial is not None:
+                held = np.array([len(p) for p in self.partial], dtype=np.int32)
+                if ((shapes != full) & (shapes != held)).any():
+                    raise ValueError(f"{self.name}: a kind holds another number of orientations.")
             if (shapes == full).all():
                 shapes = None
             else:
-                outside = real & ~_corners(shapes, self.orientations)
+                outside = real & ~_corners(shapes, self.orientations, self.partial)
                 if outside.any():
                     real = read_only(real & ~outside, bool)
         object.__setattr__(self, "chunks", chunks)
         object.__setattr__(self, "kinds", kinds)
         object.__setattr__(self, "real", real)
         object.__setattr__(self, "shapes", shapes)
+        if shapes is None:
+            object.__setattr__(self, "partial", None)
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -189,7 +219,12 @@ class FamilyGrid:
         each kind hold (the corner of their :attr:`shapes`)."""
         if self.shapes is None:
             return np.ones(self.real.shape, dtype=bool)
-        return _corners(self.shapes, self.orientations)
+        return _corners(self.shapes, self.orientations, self.partial)
+
+    def positions_in(self, shape: tuple[int, ...]) -> tuple[tuple[int, ...], ...]:
+        """Along each orientation axis, the positions that a chunk of orientation shape ``shape``
+        holds: all of them, or those of :attr:`partial`."""
+        return _held(shape, self.orientations, self.partial)
 
     def kind_shape(self, kind: int) -> tuple[int, ...]:
         """The dense shape of the orientations of the chunks of ``kind``."""
@@ -202,7 +237,7 @@ class FamilyGrid:
         in its C order: the real entries of a chunk of that shape."""
         if shape == self.orientations:
             return self.real
-        found: NDArray[np.bool_] = self.real[:, corner(shape, self.orientations)]
+        found: NDArray[np.bool_] = self.real[:, corner(shape, self.orientations, self.partial)]
         return found
 
     def shape_groups(
@@ -239,6 +274,7 @@ class FamilyGrid:
             digest(self.kinds),
             digest(self.real),
             None if self.shapes is None else digest(self.shapes),
+            self.partial,
         )
 
     def __hash__(self) -> int:
@@ -266,24 +302,57 @@ class FamilyGrid:
         )
 
 
-def corner(shape: tuple[int, ...], orientations: tuple[int, ...]) -> NDArray[np.int64]:
+def _held(
+    shape: tuple[int, ...],
+    orientations: tuple[int, ...],
+    partial: tuple[tuple[int, ...], ...] | None,
+) -> tuple[tuple[int, ...], ...]:
+    """Along each axis of ``orientations``, the positions a chunk of shape ``shape`` holds: all of
+    them when its size is that of the axis, otherwise those of ``partial``, the first ones
+    without it."""
+    return tuple(
+        tuple(range(n)) if partial is None or n == full else partial[i]
+        for i, (n, full) in enumerate(zip(shape, orientations, strict=True))
+    )
+
+
+def corner(
+    shape: tuple[int, ...],
+    orientations: tuple[int, ...],
+    partial: tuple[tuple[int, ...], ...] | None = None,
+) -> NDArray[np.int64]:
     """The positions, flattened in the C order of ``orientations``, of the corner ``shape``
-    (the positions from 0 along each axis), in its own C order: increasing."""
+    (the positions from 0 along each axis, or those of ``partial``: ``FamilyGrid.partial``), in
+    its own C order."""
     if not orientations:
         return np.zeros(1, dtype=np.int64)
-    grid = np.indices(shape).reshape(len(shape), -1)
-    found: NDArray[np.int64] = np.asarray(
-        np.ravel_multi_index(tuple(grid), orientations), dtype=np.int64
-    )
+    grid = np.meshgrid(*_held(shape, orientations, partial), indexing="ij")
+    flat = tuple(np.asarray(g, dtype=np.int64).reshape(-1) for g in grid)
+    found: NDArray[np.int64] = np.asarray(np.ravel_multi_index(flat, orientations), dtype=np.int64)
     return found
 
 
-def _corners(shapes: NDArray[np.int32], orientations: tuple[int, ...]) -> NDArray[np.bool_]:
+@functools.cache
+def _corner_row(
+    shape: tuple[int, ...],
+    orientations: tuple[int, ...],
+    partial: tuple[tuple[int, ...], ...] | None,
+) -> NDArray[np.bool_]:
+    """``(prod(orientations),)``, read-only: True on the corner ``shape``. Cached: since LF6 a
+    family holds many kinds of a few orientation shapes, and :attr:`FamilyGrid.exists` is read
+    for each of its maps."""
+    size = int(np.prod(orientations, dtype=np.int64))
+    return read_only(np.isin(np.arange(size), corner(shape, orientations, partial)), bool)
+
+
+def _corners(
+    shapes: NDArray[np.int32],
+    orientations: tuple[int, ...],
+    partial: tuple[tuple[int, ...], ...] | None = None,
+) -> NDArray[np.bool_]:
     """``(n_kinds, prod(orientations))``: the corner of each row of ``shapes``."""
     size = int(np.prod(orientations, dtype=np.int64))
-    rows = [
-        np.isin(np.arange(size), corner(tuple(int(n) for n in row), orientations)) for row in shapes
-    ]
+    rows = [_corner_row(tuple(int(n) for n in row), orientations, partial) for row in shapes]
     found: NDArray[np.bool_] = (
         np.stack(rows).reshape(-1, size) if rows else np.zeros((0, size), dtype=bool)
     )
@@ -298,9 +367,10 @@ def _family(
     is_complex: bool,
     kind_of: Any,
     real: NDArray[np.bool_],
+    shapes: NDArray[np.int32] | None = None,
 ) -> FamilyGrid:
     """The family ``name`` with a chunk at every True of ``chunk_present``, whose kind
-    ``kind_of(chunks)`` gives (a row of ``real``)."""
+    ``kind_of(chunks)`` gives (a row of ``real``, and of ``shapes``)."""
     chunks = np.argwhere(chunk_present).astype(np.int32)
     shape = (*chunk_present.shape, *orientations)
     return FamilyGrid(
@@ -312,15 +382,19 @@ def _family(
         chunks=chunks,
         kinds=np.asarray(kind_of(chunks), dtype=np.int32).reshape(-1),
         real=real,
+        shapes=shapes,
     )
 
 
 def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     """The layout of the statistics without normalisation (maths.md M-MOM, M-S1 to M-S4,
-    M-CHAN, OP-3): what the scattering loop computes, from the plan alone, by chunks. Real
-    entries are mean, var, the auto S1 and S2, and the diagonal of S4 (c1 = c2, j1 = j2,
-    l1 = l2): two kinds of chunks in S1, S2 and S4, auto (or diagonal) and cross."""
-    nc, J, L = plan.n_channels, plan.J, plan.L  # noqa: N806
+    M-CHAN, OP-3, M-LOWPASS): what the scattering loop computes, from the plan alone, by chunks.
+    Real entries are mean, var, the auto S1 and S2, and the diagonal of S4 (c1 = c2, j1 = j2,
+    l1 = l2): two kinds of chunks in S1, S2 and S4, auto (or diagonal) and cross; as many again
+    for each number of filters at the low-pass scale J, whose orientation axes have size 1: the
+    last one, the last two, or all three, since j1 ≤ j2 ≤ j3 ≤ J."""
+    nc, L = plan.n_channels, plan.L  # noqa: N806
+    n_scales, lowpass = len(plan.scales), plan.J  # the scale J, beyond the axes without it
     pairs = plan.pairs
     computed_12 = {(c, c) for c in pairs.auto} | set(pairs.cross)
     first = np.array(
@@ -329,28 +403,44 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     ordered = np.array(
         [[(c1, c2) in pairs.ordered for c2 in range(nc)] for c1 in range(nc)], dtype=bool
     ).reshape(nc, nc)
-    scales = np.array([j in plan.first_layer for j in range(J)], dtype=bool)
-    s3 = np.array([[(j2, j3) in plan.s3 for j3 in range(J)] for j2 in range(J)], dtype=bool)
+    js = range(n_scales)
+    scales = np.array([j in plan.first_layer for j in js], dtype=bool)
+    s3 = np.array([[(j2, j3) in plan.s3 for j3 in js] for j2 in js], dtype=bool)
     s4 = np.array(
-        [[[(j1, j2, j3) in plan.s4 for j3 in range(J)] for j2 in range(J)] for j1 in range(J)],
-        dtype=bool,
-    ).reshape(J, J, J)
+        [[[(j1, j2, j3) in plan.s4 for j3 in js] for j2 in js] for j1 in js], dtype=bool
+    ).reshape(n_scales, n_scales, n_scales)
     l1, l2 = np.meshgrid(np.arange(L), np.arange(L), indexing="ij")
     diagonal = np.broadcast_to((l1 == l2)[:, :, None], (L, L, L)).reshape(-1)
-    s12_kinds = np.stack([np.ones(L, dtype=bool), np.zeros(L, dtype=bool)])
 
-    def cross(chunks: NDArray[np.int32]) -> NDArray[np.bool_]:
-        found: NDArray[np.bool_] = chunks[:, 0] != chunks[:, 1]
-        return found
+    def kinds_of(
+        n_filters: int, *real: NDArray[np.bool_]
+    ) -> tuple[NDArray[np.bool_], NDArray[np.int32] | None]:
+        """The kinds of a family of ``n_filters`` orientation axes whose chunks have the real
+        entries ``real``, one row each: as many for each number n of filters at J, in the order
+        of n, with their orientation shapes (``None`` without the low-pass scale)."""
+        if not plan.has_lowpass:
+            return np.stack(real), None
+        shapes = [(L,) * (n_filters - n) + (1,) * n for n in range(n_filters + 1) for _ in real]
+        return np.stack(real * (n_filters + 1)), np.array(shapes, dtype=np.int32)
 
-    def off_diagonal(chunks: NDArray[np.int32]) -> NDArray[np.bool_]:
-        found: NDArray[np.bool_] = ~(
-            (chunks[:, 0] == chunks[:, 1]) & (chunks[:, 2] == chunks[:, 3])
-        )
-        return found
+    def at_lowpass(chunks: NDArray[np.int32]) -> NDArray[np.int64]:
+        """The number of filters at J of each chunk, from its scales, its columns after the two
+        channels."""
+        return np.asarray(np.count_nonzero(chunks[:, 2:] == lowpass, axis=1), dtype=np.int64)
+
+    def cross(chunks: NDArray[np.int32]) -> NDArray[np.int64]:
+        return np.asarray(2 * at_lowpass(chunks) + (chunks[:, 0] != chunks[:, 1]), dtype=np.int64)
+
+    def off_diagonal(chunks: NDArray[np.int32]) -> NDArray[np.int64]:
+        diagonal = (chunks[:, 0] == chunks[:, 1]) & (chunks[:, 2] == chunks[:, 3])
+        return np.asarray(2 * at_lowpass(chunks) + ~diagonal, dtype=np.int64)
 
     def single(chunks: NDArray[np.int32]) -> NDArray[np.int64]:
         return np.zeros(chunks.shape[0], dtype=np.int64)
+
+    real_12, shapes_12 = kinds_of(1, np.ones(L, dtype=bool), np.zeros(L, dtype=bool))
+    real_3, shapes_3 = kinds_of(2, np.zeros(L * L, dtype=bool))
+    real_4, shapes_4 = kinds_of(3, diagonal, np.zeros(L**3, dtype=bool))
 
     channels = np.ones(nc, dtype=bool)
     s12 = first[:, :, None] & scales
@@ -359,16 +449,17 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     return (
         _family("mean", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
         _family("var", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
-        _family("S1", ("c1", "c2", "j", "l"), s12, (L,), True, cross, s12_kinds),
-        _family("S2", ("c1", "c2", "j", "l"), s12, (L,), True, cross, s12_kinds),
+        _family("S1", ("c1", "c2", "j", "l"), s12, (L,), True, cross, real_12, shapes_12),
+        _family("S2", ("c1", "c2", "j", "l"), s12, (L,), True, cross, real_12, shapes_12),
         _family(
             "S3",
             ("c1", "c2", "j2", "j3", "l2", "l3"),
             ordered[:, :, None, None] & s3,
             (L, L),
             True,
-            single,
-            np.zeros((1, L * L), dtype=bool),
+            at_lowpass,
+            real_3,
+            shapes_3,
         ),
         _family(
             "S4",
@@ -377,7 +468,8 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
             (L, L, L),
             True,
             off_diagonal,
-            np.stack([diagonal, np.zeros(L**3, dtype=bool)]),
+            real_4,
+            shapes_4,
         ),
         *spectrum,
     )
@@ -405,15 +497,16 @@ def spectrum_grid(n_bins: int, pairs: NDArray[np.bool_]) -> FamilyGrid:
 
 
 def auto_scales_single_domain(plan: STPlanSingleDomain) -> NDArray[np.bool_]:
-    """``(Nc, J)``: where the auto S2 exists, so where the normalisation scale sigma_c(j, l) of
-    M-NORM is defined: the channels with auto statistics, at the scales with valid pixels."""
+    """``(Nc, J)``, or ``(Nc, J + 1)`` with the low-pass scale: where the auto S2 exists, so where
+    the normalisation scale sigma_c(j, l) of
+    M-NORM is defined: the channels with auto statistics, at the scales whose S2 is computed."""
     present = np.array(
         [
-            [c in plan.pairs.auto and j in plan.first_layer for j in range(plan.J)]
+            [c in plan.pairs.auto and j in plan.first_layer for j in plan.scales]
             for c in range(plan.n_channels)
         ],
         dtype=bool,
-    ).reshape(plan.n_channels, plan.J)
+    ).reshape(plan.n_channels, len(plan.scales))
     present.flags.writeable = False
     return present
 
@@ -435,18 +528,32 @@ def _product_rows_tensor_prod(
 ) -> NDArray[np.int32]:
     """``(n, 2 + k · B)``: the channel pairs crossed with the Cartesian product of the index
     sets of the blocks (M-IDX-TENSORPROD), each a tuple of k scales, but the scales of
-    ``absent``, the means with no valid pixel (M-MEAN, OP-3), each a tuple of k multi-indices;
+    ``absent``, the means that are not computed, each a tuple of k multi-indices;
     the scales of a chunk are written filter by filter, each with one axis per block. One row
     per chunk: never a table the size of the full grid."""
     n_blocks = len(per_block)
     k = len(per_block[0][0]) if per_block and per_block[0] else 0
-    combos = (
-        tuple(tuple(combo[a][i] for a in range(n_blocks)) for i in range(k))
-        for combo in itertools.product(*per_block)
+    sizes = tuple(len(scales) for scales in per_block)
+    # The chunks in the order of itertools.product(*per_block), the last block fastest: (n, k, B).
+    index = np.indices(sizes).reshape(n_blocks, -1)
+    tables = [np.array(scales, dtype=np.int64).reshape(len(scales), k) for scales in per_block]
+    combos = np.stack([table[i] for table, i in zip(tables, index, strict=True)], axis=2)
+    # The chunks of ``absent``, found by the position of their tuple of k scales in each block
+    # (an index set: each tuple once); -1 where the block has no such tuple.
+    positions = [{tuple(scale): i for i, scale in enumerate(scales)} for scales in per_block]
+    where = (
+        [positions[a].get(tuple(multi[a] for multi in key), -1) for a in range(n_blocks)]
+        for key in absent
     )
-    scales = [[j for multi in key for j in multi] for key in combos if key not in absent]
-    rows = [[c1, c2, *row] for c1, c2 in pairs for row in scales]
-    return np.array(rows, dtype=np.int32).reshape(len(rows), 2 + k * n_blocks)
+    dropped = [np.ravel_multi_index(found, sizes) for found in where if min(found) >= 0]
+    keep = ~np.isin(np.arange(combos.shape[0]), np.asarray(dropped, dtype=np.int64))
+    scales = combos.reshape(combos.shape[0], k * n_blocks)[keep]
+    rows = [
+        np.concatenate([np.tile(np.array([c1, c2], dtype=np.int64), (len(scales), 1)), scales], 1)
+        for c1, c2 in pairs
+    ]
+    found_rows = np.concatenate(rows) if rows else np.zeros((0, 2 + k * n_blocks), np.int64)
+    return found_rows.astype(np.int32).reshape(-1, 2 + k * n_blocks)
 
 
 def _from_rows_tensor_prod(
@@ -485,8 +592,9 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     of S1 or S2 at a scale with the low-pass filter of a block holds orientation 0 only along
     that block (M-LP). Real entries are mean, var, the auto S1 and S2, and the diagonal of S4
     (c1 = c2, j1 = j2, l1 = l2 in every block). The means with no valid pixel have no chunk
-    (``STPlanTensorProd.empty_scales``, ``empty_s3_pairs``, ``empty_s4_triples``; M-MEAN, OP-3):
-    NaN in the full grid, as on single-domain data."""
+    (``STPlanTensorProd.empty_scales``, ``empty_s3_pairs``, ``empty_s4_triples``; M-MEAN, OP-3), nor
+    have those with a single one (``one_pixel``; M-COV, "The window"): NaN in the full grid, as on
+    single-domain data."""
     nc, n_blocks = plan.n_channels, plan.n_blocks
     J, L = plan.J, plan.L  # noqa: N806
     n_o = int(np.prod(L, dtype=np.int64))
@@ -511,7 +619,7 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     rows_12 = _product_rows_tensor_prod(
         pairs_12,
         [[(j,) for j in js] for js in plan.first_layer],
-        frozenset((scale,) for scale in plan.empty_scales),
+        plan._left_out("S1"),
     )
     scale_12 = rows_12[:, 2:]
     chunk_shapes = np.array(
@@ -530,8 +638,25 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     )
     shape_12 = (nc, nc, *plan.n_scales)
 
-    # S3: one kind, every entry complex.
-    rows_3 = _product_rows_tensor_prod(pairs.ordered, plan.s3, frozenset(plan.empty_s3_pairs))
+    def kinds_by_shape(
+        rows: NDArray[np.int32], n_filters: int, flags: NDArray[np.int32]
+    ) -> tuple[NDArray[np.int64], NDArray[np.int32], NDArray[np.int32]]:
+        """The kind of each chunk, from ``flags`` (0 or 1 per chunk) and the orientation shape of
+        its ``n_filters`` filters (L_a, or 1 along a block at its low-pass scale, M-LOWPASS);
+        the distinct keys, ``(flag, *shape)``, sorted. One kind of the full shape when there is
+        no chunk."""
+        scales = rows[:, 2:].reshape(-1, n_filters, n_blocks)
+        shapes = np.where(scales == np.asarray(J, dtype=np.int32), 1, np.asarray(L, dtype=np.int32))
+        keys = np.concatenate([flags.reshape(-1, 1), shapes.reshape(-1, n_filters * n_blocks)], 1)
+        if keys.shape[0] == 0:
+            keys = np.array([[0, *(tuple(L) * n_filters)]], dtype=np.int32)
+            return np.zeros(0, dtype=np.int64), keys[:, :1], keys[:, 1:]
+        distinct, inverse = np.unique(keys, axis=0, return_inverse=True)
+        return inverse.reshape(-1).astype(np.int64), distinct[:, :1], distinct[:, 1:]
+
+    # S3: every entry complex; one kind per orientation shape (M-LOWPASS).
+    rows_3 = _product_rows_tensor_prod(pairs.ordered, plan.s3, plan._left_out("S3"))
+    kinds_3, _, shapes_3 = kinds_by_shape(rows_3, 2, np.zeros(rows_3.shape[0], dtype=np.int32))
     axes_3 = (
         "c1",
         "c2",
@@ -539,12 +664,15 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
         *(name for p in ("l2", "l3") for name in block_axes_tensor_prod(p, n_blocks)),
     )
 
-    # S4: the diagonal kind (c1 = c2, j1 = j2), real where l1 = l2 in every block, and the rest.
-    rows_4 = _product_rows_tensor_prod(pairs.ordered, plan.s4, frozenset(plan.empty_s4_triples))
+    # S4: the diagonal kind (c1 = c2, j1 = j2), real where l1 = l2 in every block, and the rest,
+    # each per orientation shape.
+    rows_4 = _product_rows_tensor_prod(pairs.ordered, plan.s4, plan._left_out("S4"))
     j1, j2 = rows_4[:, 2 : 2 + n_blocks], rows_4[:, 2 + n_blocks : 2 + 2 * n_blocks]
     off_diagonal = ~((rows_4[:, 0] == rows_4[:, 1]) & (j1 == j2).all(axis=1))
+    kinds_4, flags_4, shapes_4 = kinds_by_shape(rows_4, 3, off_diagonal.astype(np.int32))
     l1, l2 = np.meshgrid(np.arange(n_o), np.arange(n_o), indexing="ij")
     diagonal = np.broadcast_to((l1 == l2)[:, :, None], (n_o, n_o, n_o)).reshape(-1)
+    real_4 = _corners(shapes_4, (*L, *L, *L)) & diagonal[None, :] & (flags_4 == 0)
     axes_4 = (
         "c1",
         "c2",
@@ -570,33 +698,35 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
         _from_rows_tensor_prod(
             "S3",
             axes_3,
-            (nc, nc, *J, *J),
+            (nc, nc, *plan.n_scales, *plan.n_scales),
             (*L, *L),
             rows_3,
-            np.zeros(rows_3.shape[0], dtype=np.int64),
-            np.zeros((1, n_o * n_o), dtype=bool),
+            kinds_3,
+            np.zeros((shapes_3.shape[0], n_o * n_o), dtype=bool),
+            shapes_3,
         ),
         _from_rows_tensor_prod(
             "S4",
             axes_4,
-            (nc, nc, *J, *J, *J),
+            (nc, nc, *plan.n_scales, *plan.n_scales, *plan.n_scales),
             (*L, *L, *L),
             rows_4,
-            off_diagonal.astype(np.int64),
-            np.stack([diagonal, np.zeros(n_o**3, dtype=bool)]),
+            kinds_4,
+            real_4,
+            shapes_4,
         ),
     )
 
 
 def auto_scales_tensor_prod(plan: STPlanTensorProd) -> NDArray[np.bool_]:
     """``(Nc, J'_0, …, J'_{B-1})``: where the normalisation scale sigma_c(j, l) of M-NORM-TENSORPROD
-    is defined: the channels with auto statistics, at every scale of S1 and S2 with valid pixels,
+    is defined: the channels with auto statistics, at every scale whose S1 and S2 are computed,
     the low-pass scales included, as :func:`auto_scales_single_domain`. Its size is that of the
     channels and the scales, not of the full grid."""
     auto = np.isin(np.arange(plan.n_channels), plan.pairs.auto)
-    empty = frozenset(plan.empty_scales)
+    absent = plan._left_out("S1")
     scales = np.array(
-        [s not in empty for s in itertools.product(*(range(n) for n in plan.n_scales))],
+        [(s,) not in absent for s in itertools.product(*(range(n) for n in plan.n_scales))],
         dtype=bool,
     ).reshape(plan.n_scales)
     present = np.array(auto.reshape(-1, *(1,) * plan.n_blocks) & scales)

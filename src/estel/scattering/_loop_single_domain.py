@@ -42,20 +42,26 @@ are concatenated at the end, S4 packed with its real diagonal (``_loop.compact_b
 §10.5.3, §10.5.9): no full-grid tensor is written in the computation (review rule X5). The
 loops run over scales, levels and channel pairs, as STL's, never over pixels or orientations.
 
+**The low-pass scale** (maths.md M-LOWPASS; LF6). On 1D, 2D and HEALPix data the last level holds
+one more scale, j = J, after the wavelet scale J-1: its filter is the low-pass filter Φ, with one
+orientation. The band map is X = Φ x (:func:`_lowpass_map`), the arms are the low-pass maps Φ
+U_{j2} of every modulus and of that of X itself (:func:`_lowpass_arms`), and their means go the
+way of those of the other scales, S3 and S4 being one Gram product of J L + 1 rows per channel.
+
 **Sums, then division.** Every mean is a weighted sum over the pixels divided by a denominator
 of the plan (M-MEAN). The loop takes the sums of a level, stacks them, passes them once to the
 hook ``_loop._global_sum``, read from its module at each call, then divides (``_loop``).
 
 Missing values are weights (reference, §3.1.1; maths.md OP-27): the field is set to 0 at its
 missing pixels before anything else, so that every intermediate array is finite, and every mean
-reads only the pixels its weights keep (M-MEAN, M-MASK, M-BORDER). The means the plan lists as
-empty (OP-3) are not computed: they are absent from the buffer, and NaN in the full-grid view,
-like the structural NaN (M-CHAN).
+reads only the pixels its weights keep (M-MEAN, M-MASK, M-CROP). The means the plan lists as
+empty (OP-3), or as having one pixel (M-COV, "The window"), are not computed: they are absent
+from the buffer, and NaN in the full-grid view, like the structural NaN (M-CHAN).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from ..backend import _registry
 from ..backend._protocol import Backend
@@ -67,16 +73,20 @@ from ..wavelets._operator import WaveletOperatorSingleDomain
 from . import _loop
 from ._filters import STFiltersSingleDomain, window_single_domain
 from ._loop import (
+    Fix,
     GramRows,
+    S3Chunks,
+    S4Chunks,
     ScatteringValues,
     _divide_level,
     _Sum,
+    centred_first,
     compact_buffer,
     field_moments,
+    first_layer_centring,
     first_layer_floats,
     first_layer_sums,
-    gram_chunk_sums,
-    gram_sums,
+    second_layer_sums,
 )
 
 if TYPE_CHECKING:
@@ -110,6 +120,7 @@ def values_single_domain(
     if filters.valid is not None:
         x = xp.where(filters.valid, x, xp.zeros_like(x))
     moments = plan.moments
+    raw = x
     x, pending, mean_pre_std, std_pre_std = field_moments(
         x,
         window_single_domain(moments, filters.moments),
@@ -117,28 +128,42 @@ def values_single_domain(
         axes,
         plan.standardize,
     )
-    field = x  # at full resolution, after the standardisation: the field of the spectrum
+    # The field of the spectrum, at full resolution, as in 1.0.0: after the standardisation, not
+    # centred without it (maths.md M-COV, "The data mean, first").
+    field = x if plan.standardize else raw
     gather = gather_single_domain(plan)
     families: dict[str, list[Any]] = {"moments": [], "S1": [], "S2": [], "S3": [], "S4": []}
-    pieces: list[tuple[str, int]] = [("moments", len(pending))]  # what pending holds, in order
+    # What pending holds, in order, and how to correct each piece once divided (M-COV).
+    pieces = [_Piece("moments", len(pending), None)]
 
     moduli: dict[int, Any] = {}  # U_{j2} x of every scale computed so far, at the current level
     for level in plan.levels:
-        # The scales computed at this level, from the plan: in 1.0.0, the scale j3 = level.
+        # The scales computed at this level, from the plan: in 1.0.0, the scale j3 = level; at
+        # the last level, the low-pass scale J too, after the wavelet scale J-1 (M-LOWPASS).
         for j3 in (j for j in plan.scales if plan.scale_levels[j] == level):
-            w = wavelets.apply(x, j3)  # W_{j3} x: (Nb, L, Nc, *spatial)
-            u = modulus(w)  # U_{j3} x
+            if plan.has_lowpass and j3 == plan.J:
+                w, u = _lowpass_map(backend, wavelets, plan, filters, x)  # X, (Nb, 1, Nc, …)
+            else:
+                w = wavelets.apply(x, j3)  # W_{j3} x: (Nb, L, Nc, *spatial)
+                u = modulus(w)  # U_{j3} x
             moduli = {**moduli, j3: u}
 
             if j3 in plan.first_layer:
                 weights = window_single_domain(plan.first_layer[j3], filters.first_layer[j3])
                 denominator = plan.first_layer[j3].denominator
                 found = first_layer_sums(w, u, weights, denominator, pairs, axes)
-                pending, pieces = [*pending, *found], [*pieces, ("first", len(found))]
+                fix = None
+                if plan.centring.corrects:
+                    found, fix = first_layer_centring(
+                        backend, w, weights, denominator, pairs, axes, found
+                    )
+                piece = _Piece("first", len(found), fix, plan.orientations_at(j3))
+                pending, pieces = [*pending, *found], [*pieces, piece]
 
             if j3 in plan.second_layer:
-                found = _second_layer(backend, wavelets, plan, filters, j3, moduli, w)
-                pending, pieces = [*pending, *found], [*pieces, ("second", len(found))]
+                found, fix = _second_layer(backend, wavelets, plan, filters, j3, moduli, w)
+                pending = [*pending, *found]
+                pieces = [*pieces, _Piece("second", len(found), fix)]
 
         families = _collect(backend, plan, gather, families, pieces, pending, total)
         pending, pieces = [], []
@@ -150,7 +175,7 @@ def values_single_domain(
     # The families concatenated in the order of the buffer (reference, §10.5.3, §10.5.9), the S4
     # chunks packed with their real diagonal: no full-grid tensor inside the computation (review
     # rule X5).
-    buffer = compact_buffer(backend, families, plan.L, gather.s4, filters.s4_pack)
+    buffer = compact_buffer(backend, families, gather.s4_packs, filters.s4_pack)
     if plan.spectrum is not None and filters.spectrum is not None:
         # The power spectrum, the last floats of the buffer (maths.md §1.9, M-FLAT; task T4.1),
         # with the estimators of spectra._estimators, on the field after the standardisation.
@@ -163,27 +188,46 @@ def values_single_domain(
     )
 
 
+class _Piece(NamedTuple):
+    """Consecutive sums of a level that belong together: the mean and var, the S1 and S2 of a
+    scale, or the S3 and S4 of a scale j3."""
+
+    kind: str
+    """``"moments"``, ``"first"`` or ``"second"``."""
+    n: int
+    """Their number, with the sums of the means of the maps, the last, when they are corrected."""
+    fix: Fix | None
+    """What corrects them once they are divided (M-COV)."""
+    orientations: int = 0
+    """For S1 and S2, the orientations of the scale (``STPlanSingleDomain.orientations_at``)."""
+
+
 def _collect(
     backend: Backend,
     plan: STPlanSingleDomain,
     gather: GatherSingleDomain,
     families: dict[str, list[Any]],
-    pieces: list[tuple[str, int]],
+    pieces: list[_Piece],
     pending: list[_Sum],
     total: Any,
 ) -> dict[str, list[Any]]:
     """``families`` with the means of one level added: its sums ``pending`` divided once
     (``_loop._divide_level``, one global sum), then read piece by piece (``pieces``: mean and
-    var, the S1 and S2 of a scale, the S3 and S4 of a scale j3), each into its family."""
+    var, the S1 and S2 of a scale, the S3 and S4 of a scale j3), each into its family. A piece
+    with a fix holds the sums of the means of its maps last: the fix takes them, corrects the
+    others (M-COV) and returns them, in their order."""
     divided = _divide_level(backend, pending, total)
     offset = 0
-    for kind, n in pieces:
+    for kind, n, fix, n_orient in pieces:
         part, items = divided[offset : offset + n], pending[offset : offset + n]
         offset += n
+        if fix is not None:
+            part = fix(part)
+            items = items[: len(part)]
         if kind == "moments":
             families = {**families, "moments": [*families["moments"], *part]}
         elif kind == "first":
-            floats = first_layer_floats(backend, part, plan.pairs, gather.first_pairs, (plan.L,))
+            floats = first_layer_floats(backend, part, plan.pairs, gather.first_pairs, (n_orient,))
             families = {
                 name: [*v, floats[name]] if name in floats else v for name, v in families.items()
             }
@@ -201,46 +245,131 @@ def _second_layer(
     j3: int,
     moduli: dict[int, Any],
     w: Any,
-) -> list[_Sum]:
+) -> tuple[list[_Sum], Fix | None]:
     """The sums of the S3 and S4 means of scale ``j3``, at the level of ``j3``, from two Gram
     products (M-GRAM), the chunks of the segments of j3 in the order of the buffer
-    (``_loop.gram_chunk_sums``).
+    (``_loop.gram_chunk_sums``); and, where the plan corrects them (maths.md M-COV), the sums
+    of the means of the maps over the windows of the level, with the fix that subtracts the
+    correction once they are divided (``_loop.second_layer_sums``).
 
     ``moduli`` holds U_{j2} at the level of j3, ``(Nb, L, Nc, *spatial)``, for every j2 ≤ j3, and
     ``w`` is the band map W_{j3} x, ``(Nb, L, Nc, *spatial)``: every map has the orientation
-    of its last convolution right after the batch axis.
+    of its last convolution right after the batch axis. At the low-pass scale J, the last filter
+    is Φ, of one orientation (maths.md M-LOWPASS): the arms are those of :func:`_lowpass_arms`,
+    and ``w`` is the low-pass map X, ``(Nb, 1, Nc, *spatial)``.
     """
     xp = backend.xp
     maps = plan.second_layer[j3]
-    n_channels, L = plan.n_channels, plan.L  # noqa: N806
-    # The moduli of the scales j2 ≤ j3, stacked (real, 1/(2L) of the second layer), then one
-    # convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading.
-    arms = xp.stack([moduli[j2] for j2 in maps.arms], axis=1)
-    v = wavelets.apply(arms, j3)
-    band = w  # (Nb, L3, Nc, *spatial)
     windows = filters.second_layer[j3]
+    n_band = plan.orientations_at(j3)
+    if plan.has_lowpass and j3 == plan.J:
+        v = _lowpass_arms(backend, wavelets, plan, moduli, windows)
+    else:
+        # The moduli of the scales j2 ≤ j3, stacked (real, 1/(2L) of the second layer), then one
+        # convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading.
+        arms = xp.stack([moduli[j2] for j2 in maps.arms], axis=1)
+        v = wavelets.apply(arms, j3)
+        if windows is not None:
+            # Each map is zero outside its own window: a pair is then summed over the
+            # intersection of its two windows, STL's window for that pair.
+            of_arms = xp.stack([windows[i] for i in maps.arm_windows], axis=0)
+            v = v * of_arms[(slice(None), None, None, *([slice(None)] * plan.ndim))]
+        spatial = tuple(int(n) for n in v.shape[5:])
+        v = xp.reshape(v, (int(v.shape[0]), n_band, -1, *spatial))
+    band = w  # (Nb, L3, Nc, *spatial)
     with_s3 = any((j2, j3) in plan.s3 for j2 in maps.arms)
     with_s4 = any(key[2] == j3 for key in plan.s4)
-    n_batch, n_arms = int(v.shape[0]), len(maps.arms)
-    if windows is not None:
-        # Each map is zero outside its own window: a pair is then summed over the
-        # intersection of its two windows, STL's window for that pair.
-        of_arms = xp.stack([windows[i] for i in maps.arm_windows], axis=0)
-        v = v * of_arms[(slice(None), None, None, *([slice(None)] * plan.ndim))]
-        if with_s3 and maps.band_window is not None:
-            band = band * windows[maps.band_window]
-    cross, gram = gram_sums(
-        xp.reshape(v, (n_batch, L, n_arms, L * n_channels, *tuple(v.shape[5:]))),
+    if windows is not None and with_s3 and maps.band_window is not None:
+        band = band * windows[maps.band_window]
+    gather = gather_single_domain(plan)
+    rows = GramRows(
+        arms=plan.arms_at(j3),
+        band=(n_band,),
+        n_channels=plan.n_channels,
+        s3=tuple(
+            S3Chunks(segment.rows, None, denominators)
+            for segment, denominators in zip(
+                gather.s3[j3], filters.s3_denominators[j3], strict=True
+            )
+        ),
+        s4=tuple(
+            S4Chunks(*tables)
+            for tables in zip(
+                filters.s4_corners[j3],
+                filters.s4_offsets[j3],
+                filters.s4_denominators[j3],
+                strict=True,
+            )
+        ),
+    )
+    centring = plan.centring
+    # Read by their keys: missing windows or tables fail, never leave S3 and S4 uncentred.
+    means = centring.second_layer[j3] if centring.corrects_second(j3) else None
+    return second_layer_sums(
+        backend,
+        v,
         band,
+        rows,
         with_s3,
         with_s4,
+        means,
+        None if means is None else filters.centring[j3],
+        windows,
     )
-    rows = GramRows(
-        s3_rows=gather_single_domain(plan).s3_rows[j3],
-        s3_taken=None,
-        s3_denominators=filters.s3_denominators[j3],
-        s4_corners=filters.s4_corners[j3],
-        s4_offsets=filters.s4_offsets[j3],
-        s4_denominators=filters.s4_denominators[j3],
-    )
-    return gram_chunk_sums(backend, cross, gram, rows, (L,), n_arms, n_channels)
+
+
+# ---------------------------------------------------------------------- the low-pass scale
+
+
+def _lowpass_map(
+    backend: Backend,
+    wavelets: WaveletOperatorSingleDomain,
+    plan: STPlanSingleDomain,
+    filters: STFiltersSingleDomain,
+    x: Any,
+) -> tuple[Any, Any]:
+    """The low-pass map X = Φ x of the field ``x`` at the level of the last scale, and its modulus
+    U_J = |X - ⟨X⟩| (maths.md M-LOWPASS, "Maps"), ``(Nb, 1, Nc, *spatial)``: one orientation,
+    right after the batch axis as that of a wavelet map, and X complex like the other maps. X is
+    centred first over its window, that of S1 and S2 at J, unless the plan proves its mean
+    zero, ``_loop.centred_first``; a window of at most one pixel has no such mean, and no
+    statistic reads X then."""
+    xp = backend.xp
+    lowpass = wavelets.lowpass(x, plan.wavelets.lowpass_level)
+    if plan.centring.corrects and plan.J in plan.first_layer:
+        weights = plan.first_layer[plan.J]
+        window = window_single_domain(weights, filters.first_layer[plan.J])
+        axes = tuple(range(-plan.ndim, 0))
+        lowpass = centred_first(backend, lowpass, window, weights.denominator, axes)
+    lowpass = lowpass[:, None, ...]
+    return xp.astype(lowpass, xp.result_type(lowpass, xp.complex64)), modulus(lowpass)
+
+
+def _lowpass_arms(
+    backend: Backend,
+    wavelets: WaveletOperatorSingleDomain,
+    plan: STPlanSingleDomain,
+    moduli: dict[int, Any],
+    windows: Any,
+) -> Any:
+    """The arms of the low-pass scale J, Φ U_{j2} for every j2 ≤ J (maths.md M-LOWPASS, "Maps"):
+    ``(Nb, 1, P, *spatial)``, the rows of every arm one after the other, its orientations (one for
+    j2 = J) and channels, complex like the other second-layer maps. Their mean is never proved
+    zero, and dominates their fluctuations: each is centred first over its own window
+    (``_loop.centred_first``), then set to zero outside it. ``windows`` are the distinct
+    windows of the level, ``None`` when every window is the whole level."""
+    xp = backend.xp
+    maps = plan.second_layer[plan.J]
+    axes = tuple(range(-plan.ndim, 0))
+    rows = []
+    for i, j2 in enumerate(maps.arms):
+        arm = wavelets.lowpass(moduli[j2], plan.wavelets.lowpass_level, (j2,))
+        own = None if windows is None else windows[maps.arm_windows[i]]
+        weights = plan.s4[(j2, j2, plan.J)]
+        window = window_single_domain(weights, own)
+        arm = centred_first(backend, arm, window, weights.denominator, axes)
+        if own is not None:
+            arm = arm * own
+        rows.append(xp.reshape(arm, (int(arm.shape[0]), 1, -1, *tuple(arm.shape[3:]))))
+    v = xp.concat(rows, axis=2)
+    return xp.astype(v, xp.result_type(v, xp.complex64))

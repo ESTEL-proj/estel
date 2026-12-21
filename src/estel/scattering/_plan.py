@@ -19,14 +19,18 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   ``levels``; in 1.0.0 scale ``j`` is computed at level d = j (STL's ``j_to_dg``), so the
   levels are 0 … J-1. Every mean is taken at the level of the scale of the last convolution
   of its operands, read from ``scale_levels``.
+* **The low-pass scale** (maths.md M-LOWPASS; LF6): on single-domain data the index sets hold one
+  more scale, j = J, whose filter is the low-pass filter Φ, with one orientation, at the level of
+  the scale J-1. That level therefore holds two bands, that of the last wavelet scale and that
+  of Φ.
 * **The static part of the wavelet operator** (``wavelets``, a ``WaveletPlanSingleDomain``;
   reference, §2.3): the shape of each level, how the low-pass filter is realised and at which level,
   the masks and reweighting maps of the data and of each downsampling step (M-DOWN-MASK, M-MASK),
   and the rules of borders and masks. Everything that depends on the wavelets and on the geometry
   comes from it: this module holds no geometry formula.
-* **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-BORDER): 1 on
+* **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-CROP): 1 on
   the pixels that enter the mean, 0 elsewhere, and their sum; and the means that have no
-  valid pixel, whose coefficients are NaN (OP-3).
+  valid pixel, or a single one, whose coefficients are NaN (OP-3; M-COV, "The window").
 
 * **The windows of the second layer** (``second_layer``, one :class:`SecondLayerWindowsSingleDomain`
   per scale j3 of the second convolution; maths_step2.md M-GRAM): the scales j2 whose second-layer
@@ -37,15 +41,23 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   STL's windows are reproduced exactly. Weights are stored once per distinct level, border and mask:
   the means that have the same three share one array.
 
-* **Windows have a kind** (``MeanWeights.kind``; maths_step2.md M-WIN; transfer document, Part III,
-  §19.12, point 1; task T2.13): ``full``, every pixel of the level (periodic data without missing
-  values); ``slice``, a rectangle (non-periodic data without missing values); ``weights``, a
-  0/1 map (data with missing values). For the means of the field and of the first layer, the
-  loop multiplies by the weights only for the third: a full window is a plain sum, a slice a
-  sum over a slice. In the second layer a full window sets nothing to zero, and the other two
-  multiply each map by its 0/1 window: summing the nested rectangles of a level on slices,
-  one product per shell between two of them, was measured slower with the gradient than this
-  product (issue #91), and the common window of M-WIN would change values.
+* **Windows have a kind** (``MeanWeights.kind``; maths.md M-WIN; transfer document, Part III,
+  §19.12, point 1; task T2.13): ``full``, every pixel of the level (periodic and HEALPix data
+  without missing values); ``slice``, a rectangle (data with a border, without missing values);
+  ``weights``, a 0/1 map (data with missing values). For the means of the field and of the
+  first layer, the loop multiplies by the weights only for the third: a full window is a plain
+  sum, a slice a sum over a slice. In the second layer a full window sets nothing to zero, and
+  the other two multiply each map by its 0/1 window: summing the nested rectangles of a level
+  on slices, one product per shell between two of them, was measured slower with the gradient
+  than this product (issue #91). The windows of the pairs are those of M-WIN (one per pair).
+
+* **The centring** (``centring``, a :class:`CentringSingleDomain`; M-COV, M-WIN; LF33): whether
+  the wavelet plan proves the means of the maps zero (``proves_zero_mean``), and otherwise the
+  windows over which the loop takes them, the windows of the pairs: no mean on a periodic 1D or
+  2D domain without mask; without mask, rectangles on non-periodic 1D and 2D data, and the whole
+  level on HEALPix data, which have no border; the 0/1 windows of the level with a mask. The
+  low-pass maps of the moduli never have a proved zero mean, so S4 at j3 = J is corrected on
+  periodic data too.
 
 Each mean of the loop is a (co)variance of operands described by their convolution history,
 the scales of the convolutions applied, which in ESTEL is plan data rather than data state
@@ -58,9 +70,11 @@ the scales of the convolutions applied, which in ESTEL is plan data rather than 
 * S4 at ``(j1, j2, j3)``: ``(j1, j3)`` and ``(j2, j3)``, at the level of scale ``j3``.
 
 The plan lists these means, and the wavelet operator gives their weights
-(``WaveletOperatorSingleDomain.mean_weights``). The border of a mean is the larger of its operands'
-borders (M-BORDER, "fully flexible"); the geometry turns it into weights, reducing a border too
-large for the grid as STL does, with one warning per plan (OP-13). The invalid pixels of a mean are
+(``WaveletOperatorSingleDomain.mean_weights``). The window of a mean is the rectangle of its
+map, or for a pair the intersection of the two, the larger of their widths (M-CROP, since
+LF57: the widths come from the padded fraction of each map, computed from the kernels); the
+geometry turns it into weights, never reduced to fit the grid, so that a mean whose crop leaves
+no pixel is empty (OP-3; the reduction of OP-13 is removed). The invalid pixels of a mean are
 the union of its operands' masks (M-MASK, "Covariances"). STL takes the mask of the operand
 with more convolutions instead, assuming that it contains the other one; where it does not
 (masked 1D data), STL's S3 is NaN, and the union gives a value (OP-35). Without missing values
@@ -82,14 +96,15 @@ whose fields are those of the private base class ``_PlanFieldsSingleDomain``, an
 A mean with no pixel left is where STL divides by zero, and its coefficient is NaN (M-MEAN,
 OP-3). The plan knows these means statically: it leaves them out of ``first_layer``, ``s3``
 and ``s4``, lists them in ``empty_scales``, ``empty_s3_pairs`` and ``empty_s4_triples``, and
-warns once, naming them. The
-computation does not compute them, the full grid holds NaN there, like the structural NaN, with
-no division 0/0 and so no NaN in gradients, and ``to_vector`` leaves them out (tasks T2.4, T2.5).
+warns once, naming them. It leaves out the means over a single pixel likewise, listed in
+``one_pixel``, with a warning of their own (M-COV, "The window"). The computation does not
+compute them, the full grid holds NaN there, like the structural NaN, with no division 0/0 and so
+no NaN in gradients, and ``to_vector`` leaves them out (tasks T2.4, T2.5).
 Building the plan raises an error only when a whole family (mean and var, S1 and S2, S3, S4) has
 no computable coefficient. The plan of a tensor product does the same with multi-indices: its
-loop lists these means (``LoopTensorProd.empty``) and leaves them out of its tables, and the one
-function of every geometry, ``_check_empty_means``, warns or raises (maths.md
-M-MASK-TENSORPROD, "Empty windows").
+loop lists these means (``LoopTensorProd.empty``, ``LoopTensorProd.one_pixel``) and leaves them out
+of its tables, and the one function of every geometry, ``_check_empty_means``, warns or raises
+(maths.md M-MASK-TENSORPROD, "Empty windows").
 """
 
 from __future__ import annotations
@@ -98,7 +113,7 @@ import warnings
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -114,6 +129,7 @@ from ..spectra._estimators import (
 from ..statistics._grid import (
     auto_scales_single_domain,
     auto_scales_tensor_prod,
+    orientations_at_single_domain,
     orientations_at_tensor_prod,
 )
 from ..statistics._layout import Layout, layout_single_domain, layout_tensor_prod
@@ -126,6 +142,7 @@ from ..statistics._normalization import (
     spectrum_reference_of,
 )
 from ..wavelets._operator import (
+    Box,
     History,
     MeanWeights,
     WaveletOperatorSingleDomain,
@@ -144,10 +161,17 @@ from ._filters import (
     build_filters_single_domain,
     build_filters_tensor_prod,
 )
-from ._loop import ScatteringValues
+from ._loop import ScatteringValues, SecondLayerMeans, means_over_boxes, means_over_maps
 from ._loop_single_domain import values_single_domain
 from ._loop_tensor_prod import values_tensor_prod
-from ._tensor_prod import LoopTensorProd, build_loop_tensor_prod
+from ._tensor_prod import FindZeroTensorProd, LoopTensorProd, build_loop_tensor_prod
+from ._zero_terms import (
+    InternalInconsistencyWarning,
+    zero_lowpass_pairs_single_domain,
+    zero_lowpass_pairs_static_single_domain,
+    zero_lowpass_pairs_static_windows_single_domain,
+    zero_lowpass_pairs_tensor_prod,
+)
 
 ChannelPair = tuple[int, int]
 
@@ -193,25 +217,74 @@ class SecondLayerWindowsSingleDomain:
     """The second-layer maps of one scale j3 of the second convolution and their windows, for the
     Gram form (maths_step2.md M-GRAM; reference, §10.5.3); they are computed at the level of j3.
 
-    The window of a map is the weights of a mean of that map alone: the crop of its own border
-    (M-BORDER) times its own valid pixels (M-MASK). The window of a pair of maps is the
-    intersection of their windows, the larger of their borders and the union of their masks,
+    The window of a map is the weights of a mean of that map alone: the crop of its own width
+    (M-CROP) times its own valid pixels (M-MASK). The window of a pair of maps is the
+    intersection of their windows, the larger of their widths and the union of their masks,
     which is the weights of their mean in the plan (``s3``, ``s4``).
     """
 
     arms: tuple[int, ...]
-    """The scales j2 ≤ j3 whose maps ψ_{j3} ⋆ U_{j2} enter a mean with a valid pixel, in
+    """The scales j2 ≤ j3 whose maps ψ_{j3} ⋆ U_{j2} enter a mean that is computed, in
     increasing order: the rows of the Gram matrix, with the channels and the orientations."""
     windows: tuple[NDArray[np.float64], ...]
     """The distinct windows of these maps, each 1 on the pixels of the window and 0 elsewhere,
     read-only, of the spatial shape of the level of j3; empty when every window is the whole grid
-    (periodic data without missing values), and nothing is set to zero."""
+    (periodic and HEALPix data without missing values), and nothing is set to zero."""
     arm_windows: tuple[int, ...]
     """For each scale of :attr:`arms`, the position of its window in :attr:`windows`; empty
     when :attr:`windows` is."""
     band_window: int | None
     """The position in :attr:`windows` of the window of the band map W_{j3} x, the other
     operand of S3; ``None`` when :attr:`windows` is empty or j3 has no S3."""
+
+
+CentringRegime = Literal["proved", "slices", "weights"]
+"""How the plan takes the means of the centring (maths.md M-COV, "Cost"; M-WIN)."""
+
+
+@dataclass(frozen=True, eq=False)
+class CentringSingleDomain:
+    """How the plan centres the statistics of single-domain data, 1D, 2D and HEALPix (maths.md
+    M-COV, M-WIN; reference, §10.7.11, rules 1, 2, 4, 5 and 7; LF33).
+
+    The data mean is removed first, always (rule 7). S1 takes no correction. S2, S3 and S4 are
+    the covariances ``G - m conj(m')`` of their maps, each mean over the window of its pair,
+    unless the plan proves the means zero (rule 2). The wavelet plan says whether the mean of a
+    map that ends with a wavelet, and that of the low-pass map of the field, are proved zero
+    (``WaveletPlanSingleDomain.proves_zero_mean``, one condition for both). The low-pass map of a
+    modulus, an arm of the low-pass scale J, never has a proved zero mean: every S4 at j3 = J is
+    corrected, and its S3 when the mean of the low-pass map of the field is not proved zero.
+
+    At the scale J the maps are also centred first, each over its own window, before their means
+    are taken for the correction (maths.md M-COV, "Numerical stability"): the low-pass map of the
+    field where :attr:`corrects`, the arms always.
+    """
+
+    regime: CentringRegime
+    """How the means of the wavelet maps, and of the low-pass map of the field, are taken.
+    ``"proved"``: they are proved zero (periodic 1D and 2D data without mask): none is
+    taken and nothing is corrected, the values and the cost of 1.0.0. ``"slices"``: no mask; the
+    windows are rectangles, one per width on non-periodic 1D and 2D data, and the whole level on
+    HEALPix data, which have no border: one plain sum per map. ``"weights"``: data with missing
+    values; the windows are 0/1 maps, and the means of a level are one product of its zeroed maps
+    with its windows."""
+    second_layer: Mapping[int, SecondLayerMeans]
+    """Per scale j3 of the plan's ``second_layer`` whose S3 or S4 is corrected
+    (:meth:`corrects_second`), its windows for the means: every scale, but with ``"proved"`` the
+    low-pass scale alone, whose windows are then the whole level, and whose S3 is not corrected
+    (``band_window`` ``None``)."""
+    lowpass: int | None = None
+    """The low-pass scale J, or ``None`` when the plan has none."""
+
+    @property
+    def corrects(self) -> bool:
+        """Whether S2 takes the correction, at every scale, and S3 and S4 at the wavelet scales:
+        not where the means of the band maps are proved zero."""
+        return self.regime != "proved"
+
+    def corrects_second(self, j3: int) -> bool:
+        """Whether S4 at the scale j3 takes the correction: at the low-pass scale always."""
+        return self.corrects or j3 == self.lowpass
 
 
 class _SharedFields:
@@ -386,7 +459,8 @@ class _PlanFieldsSingleDomain:
     low-pass filter and how it is realised, the masks and reweighting maps, and the rules of
     borders and masks."""
     scales: tuple[int, ...]
-    """The index set of S1 and S2: the scales 0 … J-1."""
+    """The index set of S1 and S2: the wavelet scales 0 … J-1, then the low-pass scale J
+    (M-LOWPASS)."""
     s3_pairs: tuple[tuple[int, int], ...]
     """The index set of S3: ``(j2, j3)``, j2 ≤ j3, in STL's loop order (M-S3)."""
     s4_triples: tuple[tuple[int, int, int], ...]
@@ -394,14 +468,14 @@ class _PlanFieldsSingleDomain:
     moments: MeanWeights
     """The weights of ``mean`` and ``var``, at level 0 (M-MOM)."""
     first_layer: Mapping[int, MeanWeights]
-    """For each scale ``j`` of :attr:`scales` not in :attr:`empty_scales`: the weights of S1
-    and S2 at ``j`` (M-S1, M-S2), at the level of scale ``j``."""
+    """For each scale ``j`` of :attr:`scales` not in :attr:`empty_scales` nor :attr:`one_pixel`:
+    the weights of S1 and S2 at ``j`` (M-S1, M-S2), at the level of scale ``j``."""
     s3: Mapping[tuple[int, int], MeanWeights]
-    """For each pair of :attr:`s3_pairs` not in :attr:`empty_s3_pairs`: the weights of S3, at
-    the level of scale ``j3`` (M-S3)."""
+    """For each pair of :attr:`s3_pairs` not in :attr:`empty_s3_pairs` nor :attr:`one_pixel`:
+    the weights of S3, at the level of scale ``j3`` (M-S3)."""
     s4: Mapping[tuple[int, int, int], MeanWeights]
-    """For each triple of :attr:`s4_triples` not in :attr:`empty_s4_triples`: the weights of
-    S4, at the level of scale ``j3`` (M-S4)."""
+    """For each triple of :attr:`s4_triples` not in :attr:`empty_s4_triples` nor
+    :attr:`one_pixel`: the weights of S4, at the level of scale ``j3`` (M-S4)."""
     second_layer: Mapping[int, SecondLayerWindowsSingleDomain]
     """For each scale j3 with an S3 or an S4 mean: its second-layer maps and their windows
     (M-GRAM)."""
@@ -419,12 +493,25 @@ class _PlanFieldsSingleDomain:
     files store it (``Data._meta_content``). The equality and the hash of plans rest on the
     wavelet plan (``wavelets._key``, in ``_key``), which holds the same metadata; ``meta`` is
     what ``_check_data`` and the files read."""
+    centring: CentringSingleDomain
+    """How the plan centres (M-COV, M-WIN; LF33)."""
     _key: tuple[Any, ...] = field(repr=False)
     spectrum: SpectrumEstimatorPlan2D | None = None
     """The power spectrum of the statistics (maths.md §1.9), or ``None`` when they do not hold
     it (``compute_PS=False``, or data that are not 2D). The loop computes it with the estimators
     of ``spectra._estimators`` on the field after the standardisation, and
-    writes it after the values of the loop, the last floats of the buffer (task T4.1)."""
+    writes it after the values of the loop, the last floats of the buffer (task T4.1). It reads
+    the field as in 1.0.0: not centred when ``standardize=False`` (maths.md M-COV)."""
+    one_pixel: tuple[tuple[Any, ...], ...] = ()
+    """The means whose window has one pixel: ``("S1", j)``, S1 and S2, ``("S3", j2, j3)`` and
+    ``("S4", j1, j2, j3)``. They are left out as the empty ones are: NaN coefficients, not
+    computed (maths.md M-COV, "The window"). Empty on periodic data without mask, whose levels
+    have at least 2 pixels per axis, and 12 on a full HEALPix sky."""
+    zero_terms: tuple[tuple[Any, ...], ...] = ()
+    """The means of the low-pass pairs whose covariance is 0 whatever the data, ``("S3", J,
+    J)`` and ``("S4", j1, J, J)``, apart from those of :attr:`one_pixel`: left out as those are
+    (maths.md M-LOWPASS, "Terms that are 0 whatever the data"; ``_zero_terms``). In 1D only, in
+    the configurations measured."""
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -456,6 +543,22 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         return self.wavelets.L
 
     @property
+    def has_lowpass(self) -> bool:
+        """Whether the statistics have the low-pass scale J (M-LOWPASS): always, on 1D, 2D and
+        HEALPix data."""
+        return self.wavelets.has_lowpass
+
+    def orientations_at(self, j: int) -> int:
+        """The number of orientations of the filter of scale ``j``: L for a wavelet, 1 for the
+        low-pass filter (M-LOWPASS, "Index")."""
+        return orientations_at_single_domain(j, self.J, self.L)
+
+    def arms_at(self, j3: int) -> tuple[tuple[int], ...]:
+        """The orientations of each arm of the scale ``j3`` of :attr:`second_layer`, as the rows
+        of its Gram products hold them (``_loop.GramRows.arms``)."""
+        return tuple((self.orientations_at(j2),) for j2 in self.second_layer[j3].arms)
+
+    @property
     def ndim(self) -> int:
         """The number of spatial axes of the geometry."""
         return self.wavelets.ndim
@@ -483,9 +586,9 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
     @property
     def scale_levels(self) -> tuple[int, ...]:
         """For each scale ``j`` of :attr:`scales`, the resolution level at which it is computed
-        (``wavelets.scale_levels``): level d = j in 1.0.0. The loop and the wavelet operator
-        read it here; nothing derives a level from a scale otherwise."""
-        return self.wavelets.scale_levels
+        (``wavelets.level_of``): level d = j in 1.0.0, and J-1 for the low-pass scale J. The loop
+        and the wavelet operator read it here; nothing derives a level from a scale otherwise."""
+        return tuple(self.wavelets.level_of(j) for j in self.scales)
 
     @property
     def levels(self) -> tuple[int, ...]:
@@ -554,6 +657,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
             spectrum=None
             if self.spectrum is None
             else spectrum_reference_of(self.spectrum, self.pairs),
+            lowpass=self.has_lowpass,
         )
 
     def _content(self) -> tuple[dict[str, Any], dict[str, NDArray[Any]]]:
@@ -561,6 +665,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
             "geometry": self.geometry._geometry,
             "J": self.J,
             "L": self.L,
+            "lowpass": self.has_lowpass,
             "kernel_size": self.wavelets.kernel_size,
             "spatial_shape": list(self.spatial_shape),
             "pbc": self.pbc,
@@ -634,11 +739,12 @@ def build_plan_with_tables_single_domain(
     ``None`` for every pair c1 ≤ c2, the upper triangle (M-CHAN, M-DEF); ``standardize`` is the
     operator's option (M-STD). The
     values of ``data.array`` are not read. Raises a ``ValueError`` when the sizes are not
-    divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8), and when a whole family of statistics has
-    no mean with a valid pixel (M-MEAN, OP-3). Warns once when some means have no valid pixel,
-    listing them (their coefficients are NaN, OP-3), and once when a border is too large for the
-    grid and is reduced (M-BORDER, OP-13). ``stacklevel`` places these warnings, as for
-    ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller.
+    divisible by 2^(J-1) (maths.md M-DATA-2D, OP-8), and when no mean of a whole family of
+    statistics can be computed (M-MEAN, OP-3). Warns once when some means have no valid pixel,
+    listing them (their coefficients are NaN, OP-3): the missing values, or a crop of M-CROP
+    that leaves no pixel, never reduced to fit the grid; and once when some have a single
+    pixel (M-COV, "The window"). ``stacklevel`` places the warnings, as for ``warnings.warn``,
+    from the caller of this function: 1 for that caller, 2 for its caller.
 
     With ``compute_PS``, the statistics also hold the 2D power spectrum (``None``: on 2D data
     only, the default of ``STOperator``), with ``n_bins`` bins,
@@ -664,8 +770,9 @@ def build_plan_with_tables_single_domain(
     _check_standardize(standardize)
     pairs = channel_pairs(matrix)
     spectrum = _spectrum_single_domain(wavelets, J, compute_PS, n_bins, Jmin, spectrum_method)
-    scale_levels = wavelets.scale_levels
-    scales = tuple(range(wavelets.J))
+    # The wavelet scales, then the low-pass scale J (M-LOWPASS).
+    scales = tuple(range(wavelets.J + int(wavelets.has_lowpass)))
+    scale_levels = tuple(wavelets.level_of(j) for j in scales)
     s3_pairs = tuple((j2, j3) for j3 in scales for j2 in range(j3 + 1))
     s4_triples = tuple(
         (j1, j2, j3) for j3 in scales for j2 in range(j3 + 1) for j1 in range(j2 + 1)
@@ -682,15 +789,27 @@ def build_plan_with_tables_single_domain(
             for j1, j2, j3 in s4_triples
         },
     }
-    candidates = WaveletOperatorSingleDomain.from_parts(data, wavelets).mean_weights(
-        means, stacklevel=stacklevel + 1
+    candidates = WaveletOperatorSingleDomain.from_parts(data, wavelets).mean_weights(means)
+    empty = frozenset(key for key, w in candidates.items() if w is None)
+    one_pixel = tuple(
+        key
+        for key, w in candidates.items()
+        if key != "moments" and w is not None and w.denominator == 1
     )
-    weights = {key: w for key, w in candidates.items() if w is not None}
-    _check_empty_means(
-        tuple(means), frozenset(key for key in means if key not in weights), stacklevel + 1
-    )
+    zero = _zero_terms_single_domain(wavelets, candidates, one_pixel, stacklevel + 1, tables)
+    _check_empty_means(tuple(means), empty, stacklevel + 1, one_pixel, zero)
+    # The means that are computed.
+    left_out = {*one_pixel, *zero}
+    weights = {k: w for k, w in candidates.items() if w is not None and k not in left_out}
+    if wavelets.has_lowpass:
+        _check_lowpass_arm_single_domain(weights, wavelets.J)
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
+    second_layer = {
+        j3: maps
+        for j3 in scales
+        if (maps := _second_layer_windows_single_domain(j3, weights, s3, s4)) is not None
+    }
 
     plan = STPlanSingleDomain(
         n_channels=data.n_channels,
@@ -707,17 +826,12 @@ def build_plan_with_tables_single_domain(
         ),
         s3=MappingProxyType(s3),
         s4=MappingProxyType(s4),
-        second_layer=MappingProxyType(
-            {
-                j3: maps
-                for j3 in scales
-                if (maps := _second_layer_windows_single_domain(j3, weights, s3, s4)) is not None
-            }
-        ),
-        empty_scales=tuple(j for j in scales if ("S1", j) not in weights),
-        empty_s3_pairs=tuple(p for p in s3_pairs if ("S3", *p) not in weights),
-        empty_s4_triples=tuple(t for t in s4_triples if ("S4", *t) not in weights),
+        second_layer=MappingProxyType(second_layer),
+        empty_scales=tuple(j for j in scales if ("S1", j) in empty),
+        empty_s3_pairs=tuple(p for p in s3_pairs if ("S3", *p) in empty),
+        empty_s4_triples=tuple(t for t in s4_triples if ("S4", *t) in empty),
         meta=data._meta(),
+        centring=_centring_single_domain(wavelets, weights, s3, second_layer),
         _key=(
             wavelets,
             data.n_channels,
@@ -726,8 +840,91 @@ def build_plan_with_tables_single_domain(
             spectrum,
         ),
         spectrum=spectrum,
+        one_pixel=one_pixel,
+        zero_terms=zero,
     )
     return plan, tables
+
+
+def _zero_terms_single_domain(
+    wavelets: WaveletPlanSingleDomain,
+    candidates: Mapping[Any, MeanWeights | None],
+    one_pixel: Collection[Any],
+    stacklevel: int,
+    tables: Any = None,
+) -> tuple[Any, ...]:
+    """The means of the low-pass pairs whose covariance is 0 whatever the data, left out of the
+    plan (maths.md M-LOWPASS, "Terms that are 0 whatever the data"), but those already left out
+    over one pixel: as :func:`zero_lowpass_pairs_single_domain` finds them, on 1D, 2D and
+    HEALPix data alike, with the ``tables`` the wavelet plan was built with. Its check by the
+    static patterns, :func:`zero_lowpass_pairs_static_single_domain`, temporary, warns with an
+    :class:`InternalInconsistencyWarning` where it disagrees, placed by ``stacklevel`` as for
+    ``warnings.warn``."""
+    seeded = [
+        k
+        for k in zero_lowpass_pairs_single_domain(wavelets, candidates, tables)
+        if k not in one_pixel
+    ]
+    static = [
+        k
+        for k in zero_lowpass_pairs_static_single_domain(wavelets, candidates, tables)
+        if k not in one_pixel
+    ]
+    if set(seeded) != set(static):
+        warnings.warn(
+            "an internal inconsistency of ESTEL: report it as a bug, with the shape of the data, "
+            "their mask, pbc, J and L. The low-pass terms that are 0 whatever the data differ "
+            f"between the plan's two checks (maths.md M-LOWPASS): from random maps {seeded}, "
+            f"from the patterns {static}, on {wavelets.geometry.__name__} data of shape "
+            f"{wavelets.spatial_shape}, pbc={wavelets.pbc}, J={wavelets.J}, L={wavelets.L}, "
+            f"{'no mask' if wavelets.mask is None else f'{int(wavelets.mask.sum())} missing'}. "
+            "The plan keeps those from random maps.",
+            InternalInconsistencyWarning,
+            stacklevel=stacklevel + 1,
+        )
+    return tuple(seeded)
+
+
+def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) -> FindZeroTensorProd:
+    """How the loop of a tensor product decides its S3 and S4 that are 0 whatever the data
+    (maths.md M-LOWPASS, "Terms that are 0 whatever the data";
+    ``_tensor_prod.FindZeroTensorProd``): as :func:`zero_lowpass_pairs_tensor_prod` finds them.
+    A product of one block is 1D or 2D data, where the static patterns of
+    :func:`zero_lowpass_pairs_static_single_domain` are defined: there they check it, with the
+    warning of :func:`_zero_terms_single_domain` where they disagree, placed by ``stacklevel`` as
+    for ``warnings.warn``. On two blocks or more no pattern is defined, and the random maps
+    decide alone: such terms are rare there (none in 1,500 random products measured when LF6
+    was written), but they exist, for example on 1D x 1D data whose mask leaves X 3 pixels."""
+
+    def find(
+        masks: Any, x_window: NDArray[np.bool_], pairs: Mapping[Any, NDArray[np.bool_]]
+    ) -> tuple[Any, ...]:
+        seeded = zero_lowpass_pairs_tensor_prod(wavelets, masks, x_window, pairs)
+        if len(wavelets.blocks) != 1:
+            return seeded
+        # The keys of 1D and 2D data, ints, for the patterns: ("S3", (J,), (J,)) is ("S3", J, J).
+        cartesian = {(key[0], *(j for (j,) in key[1:])): key for key in pairs}
+        block = wavelets.block_plan_cartesian()
+        found = zero_lowpass_pairs_static_windows_single_domain(
+            block, x_window, {key: pairs[mine] for key, mine in cartesian.items()}
+        )
+        static = [cartesian[key] for key in found]
+        if set(seeded) != set(static):
+            warnings.warn(
+                "an internal inconsistency of ESTEL: report it as a bug, with the shape of the "
+                "data, their mask, pbc, J and L. The low-pass terms that are 0 whatever the data "
+                f"differ between the plan's two checks (maths.md M-LOWPASS): from random maps "
+                f"{list(seeded)}, from the patterns {static}, on a tensor product of one "
+                f"{block.geometry.__name__} block of shape {block.spatial_shape}, "
+                f"pbc={block.pbc}, J={block.J}, L={block.L}, "
+                f"{'no mask' if block.mask is None else f'{int(block.mask.sum())} missing'}. "
+                "The plan keeps those from random maps.",
+                InternalInconsistencyWarning,
+                stacklevel=stacklevel + 2,
+            )
+        return seeded
+
+    return find
 
 
 def resolve_compute_ps(compute_ps: object, geometry: type[Data]) -> bool:
@@ -799,11 +996,6 @@ def _spectrum_single_domain(
 
 # ---------------------------------------------------------------------- tensor products
 
-LOWPASS_TENSOR_PROD = ("ST", None)
-"""The values of ``lowpass`` of a tensor product in ESTEL 1.0.0 (maths.md M-LP): ``"ST"``, the
-low-pass filter of each block where it exists, or ``None``. ESTEL 1.0.0 has no tensor-product
-spectrum, so STL's ``"PS"`` and ``("ST", "PS")`` are not taken."""
-
 
 @dataclass(frozen=True, eq=False)
 class STPlanTensorProd(STPlan):
@@ -844,11 +1036,6 @@ class STPlanTensorProd(STPlan):
     """K, the size of the wavelet kernels, the same in every block (M-W1-TENSORPROD)."""
     spatial_shape: tuple[int, ...]
     """The spatial shape of the data at full resolution, the axes of every block in order."""
-    lowpass: str | None
-    """``"ST"`` or ``None`` (:data:`LOWPASS_TENSOR_PROD`)."""
-    lowpass_blocks: tuple[bool, ...]
-    """Whether each block has a low-pass filter (M-LP): ``lowpass="ST"`` and every size of the
-    block divisible by 2^J_a."""
     n_channels: int
     """Nc, fixed when the plan is built."""
     cross_matrix: NDArray[np.bool_]
@@ -859,21 +1046,31 @@ class STPlanTensorProd(STPlan):
     """Whether each map is standardised before the transform (M-MOM, M-STD)."""
     loop: LoopTensorProd
     """The static description of the loop (``_tensor_prod``; task T3.2): per scale, the
-    windows and denominators of S1 and S2; per wavelet scale j3, the arms, the crops of the
+    windows and denominators of S1 and S2; per scale j3 of J', the arms, the crops of the
     blocks, and the rows and denominators of the chunks of S3 and S4. Determined by the other
     fields, so not part of the identity of the plan."""
     first_layer: tuple[tuple[int, ...], ...]
     """For each block, its scales of S1 and S2: 0 … J'_a - 1, with J'_a = J_a + 1 when the
     block has a low-pass filter, whose scale is J_a (M-IDX-TENSORPROD, M-LP)."""
     s3: tuple[tuple[tuple[int, int], ...], ...]
-    """For each block, its pairs ``(j2, j3)`` of S3, j2 ≤ j3 < J_a (M-IDX-TENSORPROD)."""
+    """For each block, its pairs ``(j2, j3)`` of S3, j2 ≤ j3 < J'_a, its low-pass scale
+    included (M-IDX-TENSORPROD, M-LOWPASS)."""
     s4: tuple[tuple[tuple[int, int, int], ...], ...]
-    """For each block, its triples ``(j1, j2, j3)`` of S4, j1 ≤ j2 ≤ j3 < J_a (M-IDX-TENSORPROD)."""
+    """For each block, its triples ``(j1, j2, j3)`` of S4, j1 ≤ j2 ≤ j3 < J'_a, its low-pass
+    scale included (M-IDX-TENSORPROD, M-LOWPASS)."""
     _key: tuple[Any, ...] = field(repr=False)
 
     @property
     def n_blocks(self) -> int:
         return len(self.J)
+
+    @property
+    def lowpass_blocks(self) -> tuple[bool, ...]:
+        """Whether each block has a low-pass filter: every block, whatever its sizes (maths.md
+        M-LOWPASS, "Tensor products"; OP-34 removed), read from the plans of the blocks. The
+        flags are kept for the normalisation and the saved files, which record them per block
+        (``blocks_tensor_prod``)."""
+        return tuple(block.has_lowpass for block in self.wavelets.blocks)
 
     @property
     def n_scales(self) -> tuple[int, ...]:
@@ -883,8 +1080,8 @@ class STPlanTensorProd(STPlan):
     @property
     def empty_scales(self) -> tuple[tuple[int, ...], ...]:
         """The scales whose S1 and S2 have no valid pixel: NaN coefficients, not computed and
-        not stored (M-MEAN, OP-3), in lexicographic order; empty without missing values, as for
-        the next two (``LoopTensorProd.empty``)."""
+        not stored (M-MEAN, OP-3), in lexicographic order (``LoopTensorProd.empty``, as for the
+        next two)."""
         return tuple(j for (j,) in self._empty("S1"))
 
     @property
@@ -897,6 +1094,21 @@ class STPlanTensorProd(STPlan):
         """The triples (j1, j2, j3) whose S4 has no valid pixel (OP-3), in the order of the
         loop."""
         return tuple(self._empty("S4"))
+
+    @property
+    def one_pixel(self) -> tuple[tuple[Any, ...], ...]:
+        """The keys of the means whose window has a single pixel, ``("S1", j)`` (S1 and S2),
+        ``("S3", j2, j3)`` and ``("S4", j1, j2, j3)``, in the order of the loop: NaN coefficients,
+        not computed and not stored (M-COV, "The window"), as on single-domain data. They are not
+        in the three above, which have none."""
+        return tuple(key for key in self.loop.means if key in self.loop.one_pixel)
+
+    def _left_out(self, family: str) -> frozenset[tuple[tuple[int, ...], ...]]:
+        """The scales of the means of ``family`` that are not computed: those with no valid pixel
+        and those with a single one."""
+        loop = self.loop
+        left_out = loop.empty | loop.one_pixel | loop.zero
+        return frozenset(key[1:] for key in left_out if key[0] == family)
 
     def _empty(self, family: str) -> list[tuple[tuple[int, ...], ...]]:
         """The scales of the means of ``family`` in ``loop.empty``, in the order of the loop."""
@@ -976,8 +1188,9 @@ class STPlanTensorProd(STPlan):
             "blocks": [g._geometry for g in self.block_geometries],
             "J": list(self.J),
             "L": list(self.L),
-            "lowpass": self.lowpass,
-            "lowpass_blocks": list(self.lowpass_blocks),
+            # The format of the files is kept: "ST", the only low-pass filter of the blocks since
+            # 19 December 2026 (maths.md M-LP); a file with another value is refused on loading.
+            "lowpass": "ST",
             "kernel_size": self.kernel_size,
             "spatial_shape": list(self.spatial_shape),
             "pbc": list(self.pbc),
@@ -993,7 +1206,6 @@ def build_statistics_plan_tensor_prod(
     J: Any = None,  # noqa: N803 (maths.md notation)
     L: Any = None,  # noqa: N803
     *,
-    lowpass: str | None = "ST",
     kernel_size: int | None = None,
     cross_matrix: Any = None,
     standardize: bool = False,
@@ -1001,17 +1213,19 @@ def build_statistics_plan_tensor_prod(
 ) -> STPlanTensorProd:
     """The :class:`STPlanTensorProd` of a ``DataTensorProd``, with one J and one L per block
     (M-DATA-TENSORPROD, M-DEF-TENSORPROD: a list, an entry ``None`` giving the default of the
-    block). The values of ``data`` are not read. ``lowpass`` is ``"ST"`` (STL's default) or ``None``
-    (M-LP); ``cross_matrix`` and ``standardize`` are those of
-    :func:`build_plan_single_domain`. The static description of the loop, its index tables, crop
-    widths and mean denominators, is built here too (:attr:`STPlanTensorProd.loop`).
+    block). The values of ``data`` are not read. ``cross_matrix`` and ``standardize`` are those
+    of :func:`build_plan_single_domain`. The static description of the loop, its index tables,
+    crop widths and mean denominators, is built here too (:attr:`STPlanTensorProd.loop`).
 
-    Warns once, as STL does, for each block whose sizes are not divisible by 2^J_a: it has no
-    low-pass filter (M-LP, OP-34); once for the plan when a border is too large for a block
-    and is reduced (M-BORDER-TENSORPROD, OP-13); and once when some means have no valid pixel,
-    listing them: their coefficients are NaN, not computed and not stored, as on single-domain
-    data (M-MEAN, OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"). Raises a ``ValueError`` when a
-    whole family has no mean with a valid pixel. ``stacklevel`` places the warnings, as for
+    Every block has its low-pass filter, whatever its sizes (maths.md M-LOWPASS, "Tensor
+    products": OP-34 removed; M-LP). Warns once when some means have no valid pixel, after the
+    missing values and the crop of maths.md M-CROP, never reduced to fit a block, listing them:
+    their coefficients are NaN, not computed and not stored, as on single-domain data (M-MEAN,
+    OP-3; maths.md M-MASK-TENSORPROD, "Empty windows"); once when
+    some have a single pixel, left out likewise (M-COV, "The window"); and once when some S3 or
+    S4 are 0 whatever the data, left out likewise (M-LOWPASS, "Terms that are 0 whatever the
+    data"). Raises a ``ValueError`` when no mean of a whole
+    family can be computed. ``stacklevel`` places the warnings, as for
     ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller."""
     if not isinstance(data, Data) or data._geometry != "tensor_prod":
         raise TypeError(
@@ -1019,36 +1233,26 @@ def build_statistics_plan_tensor_prod(
             f"the statistics of a tensor product take a DataTensorProd, got "
             f"{type(data).__name__}; for 1D, 2D and HEALPix data, use build_plan_single_domain."
         )
-    if isinstance(lowpass, bool) or lowpass not in LOWPASS_TENSOR_PROD:
-        raise ValueError(
-            f'lowpass={lowpass!r}: pass "ST" (the low-pass filter of each block, the default) '
-            'or None (maths.md M-LP); ESTEL 1.0.0 has no tensor-product spectrum, so "PS" is '
-            "not available."
-        )
     _check_standardize(standardize)
-    # The low-pass flags (M-LP, OP-34), with STL's warning, come with the plans of the blocks.
-    wavelets = build_wavelet_plan_tensor_prod(
-        cast(Any, data), J, L, kernel_size=kernel_size, lowpass=lowpass, stacklevel=stacklevel + 1
-    )
+    # The low-pass filter of every block (M-LOWPASS) comes with their plans.
+    wavelets = build_wavelet_plan_tensor_prod(cast(Any, data), J, L, kernel_size=kernel_size)
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     pairs = channel_pairs(matrix)
-    # The crops of the blocks warn for each border too large for a block (OP-13): the plan
-    # gives the first of these warnings, once, as the single-domain plan does (mean_weights).
-    # The crops come from the data's hook, through the wavelet operator bound to them.
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        loop = build_loop_tensor_prod(
-            WaveletOperatorTensorProd.from_parts(data, wavelets),
-            tuple({(c, c) for c in pairs.auto} | set(pairs.cross)),
-            pairs.ordered,
-            data.n_channels,
-        )
-    if caught:
-        warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
-    # The means with no pixel left: the check of single-domain data (M-MEAN, OP-3).
-    _check_empty_means(loop.means, loop.empty, stacklevel + 1)
-    flags = list(wavelets.lowpass_blocks)
-    scales = tuple(range(block.J) for block in wavelets.blocks)
+    # The crops come from the data's hook, through the wavelet operator bound to them; since
+    # LF57 they are never reduced (M-CROP), so they give no warning (OP-13 removed).
+    loop = build_loop_tensor_prod(
+        WaveletOperatorTensorProd.from_parts(data, wavelets),
+        tuple({(c, c) for c in pairs.auto} | set(pairs.cross)),
+        pairs.ordered,
+        data.n_channels,
+        _zero_terms_tensor_prod(wavelets, stacklevel + 1),
+    )
+    # The means with no pixel left, or a single one, and the terms 0 whatever the data: the check
+    # of single-domain data (M-MEAN, OP-3; M-COV, "The window"; M-LOWPASS).
+    _check_empty_means(loop.means, loop.empty, stacklevel + 1, loop.one_pixel, loop.zero)
+    _check_lowpass_arm_tensor_prod(loop, wavelets.J)
+    # S1 to S4 at every scale of J', the low-pass scale of each block included (M-LOWPASS).
+    scales = tuple(range(block.J + 1) for block in wavelets.blocks)
     return STPlanTensorProd(
         geometry=type(data),
         wavelets=wavelets,
@@ -1058,17 +1262,12 @@ def build_statistics_plan_tensor_prod(
         L=wavelets.L,
         kernel_size=wavelets.blocks[0].kernel_size,
         spatial_shape=wavelets.spatial_shape,
-        lowpass=lowpass,
-        lowpass_blocks=tuple(flags),
         n_channels=data.n_channels,
         cross_matrix=matrix,
         pairs=pairs,
         standardize=bool(standardize),
         loop=loop,
-        first_layer=tuple(
-            tuple(range(block.J + int(flag)))
-            for block, flag in zip(wavelets.blocks, flags, strict=True)
-        ),
+        first_layer=tuple(tuple(js) for js in scales),
         s3=tuple(tuple((j2, j3) for j3 in js for j2 in range(j3 + 1)) for js in scales),
         s4=tuple(
             tuple((j1, j2, j3) for j3 in js for j2 in range(j3 + 1) for j1 in range(j2 + 1))
@@ -1076,7 +1275,6 @@ def build_statistics_plan_tensor_prod(
         ),
         _key=(
             wavelets,
-            lowpass,
             data.n_channels,
             matrix.tobytes(),
             bool(standardize),
@@ -1098,7 +1296,7 @@ def _second_layer_windows_single_domain(
 
     The window of the map ψ_{j3} ⋆ U_{j2} is the weights of S4 at (j2, j2, j3), a mean of that
     map alone, and the window of the band map W_{j3} x those of S1 at j3: a map that enters a
-    mean with a valid pixel has a valid pixel itself, so both exist.
+    mean that is computed keeps at least the pixels of that mean, so both exist.
     """
     arms = tuple(
         j2
@@ -1122,6 +1320,100 @@ def _second_layer_windows_single_domain(
         windows=tuple(distinct),
         arm_windows=tuple(position[id(w.weights)] for w in of_arms),
         band_window=None if of_band is None else position[id(of_band.weights)],
+    )
+
+
+def _check_lowpass_arm_tensor_prod(loop: LoopTensorProd, n_scales: tuple[int, ...]) -> None:
+    """Raise when X, the map with the low-pass filter in every block, keeps at most one pixel
+    while an arm made from it, Φ U_J, keeps two or more: ESTEL relies on there being none
+    (measured on 5,759 random masks, on 1D x 1D and 2D x 1D products), since the loop does not
+    centre X then (maths.md M-COV, "The window")."""
+    low = tuple(n_scales)
+    left_out = loop.empty | loop.one_pixel
+    if ("S1", low) not in left_out:
+        return
+    # The covariances whose arm is Φ U_J: S3[J; J] and S4[j1, J; J], j1 ≤ J.
+    of_x = [key for key in loop.means if key[0] in ("S3", "S4") and key[-2:] == (low, low)]
+    if any(key not in left_out for key in of_x):
+        raise RuntimeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the shape of the "
+            "data, J, L and its mask. The map with the low-pass filter in every block keeps "
+            "at most one pixel, but a covariance of its scale keeps two or more (maths.md "
+            'M-COV, "The window"; M-LOWPASS).'
+        )
+
+
+def _check_lowpass_arm_single_domain(weights: Mapping[Any, MeanWeights], n_scales: int) -> None:
+    """Raise if the plan computes a mean of Φ U_J, the low-pass map of the modulus of the
+    low-pass map X, while the window of X, over which X is centred before its modulus is taken
+    (maths.md M-LOWPASS, "Maps"), has at most one pixel. No data give such a plan: Φ U_J is valid
+    where enough of X is, and it loses one more pixel at the end of a non-periodic axis."""
+    if ("S1", n_scales) in weights:
+        return
+    of_arm = [k for k in weights if k != "moments" and k[0] == "S4" and k[2] == n_scales]
+    if of_arm:
+        raise RuntimeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the shape of the data, "
+            f"their mask and J. {_label_of_mean(of_arm[0])} has more than one pixel, but "
+            f"{_label_of_mean(('S1', n_scales))} has not (maths.md M-LOWPASS)."
+        )
+
+
+def _centring_single_domain(
+    wavelets: WaveletPlanSingleDomain,
+    weights: Mapping[Any, MeanWeights],
+    s3: Mapping[tuple[int, int], MeanWeights],
+    second_layer: Mapping[int, SecondLayerWindowsSingleDomain],
+) -> CentringSingleDomain:
+    """The :class:`CentringSingleDomain` of a plan (maths.md M-COV, "Cost", "What the plan
+    centres"; M-WIN), from its wavelet plan and the weights of its means.
+
+    Where the wavelet plan proves the mean of every wavelet map zero, the low-pass scale alone
+    keeps windows, for its arms. Otherwise, per scale j3,
+    the windows of the maps of its level, the window of each arm (that of S4 at (j2, j2, j3), a
+    mean of that map alone) and of the band map (that of S1 at j3), with the number of pixels of
+    each intersection: rectangles without mask, at most one per width, and the 0/1 maps of
+    ``second_layer`` with a mask."""
+    proved = wavelets.proves_zero_mean
+    regime: CentringRegime = (
+        "proved" if proved else "slices" if wavelets.mask is None else "weights"
+    )
+    lowpass = wavelets.J if wavelets.has_lowpass else None
+    means = {
+        # With "proved", the band map of the low-pass scale, Φ x, has a zero mean: no window.
+        j3: _second_layer_means_single_domain(j3, maps, regime, weights, {} if proved else s3)
+        for j3, maps in second_layer.items()
+        if not proved or j3 == lowpass
+    }
+    return CentringSingleDomain(
+        regime=regime, second_layer=MappingProxyType(means), lowpass=lowpass
+    )
+
+
+def _second_layer_means_single_domain(
+    j3: int,
+    maps: SecondLayerWindowsSingleDomain,
+    regime: CentringRegime,
+    weights: Mapping[Any, MeanWeights],
+    s3: Mapping[tuple[int, int], MeanWeights],
+) -> SecondLayerMeans:
+    """The :class:`SecondLayerMeans` of the scale ``j3``: the windows of the arms
+    (those of S4 at (j2, j2, j3)) and of the band map (that of S1 at j3, when ``s3`` has a mean of
+    j3 to correct), as rectangles when there
+    are no 0/1 maps (without mask, or a mask with no missing pixel, whose windows are the whole
+    level), and the number of pixels of each intersection."""
+    own = [weights[("S4", j2, j2, j3)] for j2 in maps.arms]
+    band = weights[("S1", j3)] if any((j2, j3) in s3 for j2 in maps.arms) else None
+    if regime == "weights" and maps.windows:
+        return means_over_maps(maps.windows, maps.arm_windows, maps.band_window)
+    used = [*own, *([] if band is None else [band])]
+    if any(w.box is None for w in used):
+        raise RuntimeError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            "A window of data without missing values is not a rectangle."
+        )
+    return means_over_boxes(
+        [cast(Box, w.box) for w in own], None if band is None else cast(Box, band.box)
     )
 
 
@@ -1186,39 +1478,81 @@ def _label_of_mean(key: Any) -> str:
     return f"{_MEAN_FAMILIES[family]} ({scales})"
 
 
-def _check_empty_means(means: Sequence[Any], empty: Collection[Any], stacklevel: int) -> None:
-    """Raise if a whole family has no mean with a valid pixel; otherwise warn once, listing the
-    means of ``empty``, which have none and whose coefficients are NaN (M-MEAN, OP-3), family by
-    family, each in the order of ``means``; ``stacklevel`` places the warning from the caller of
+def _check_empty_means(
+    means: Sequence[Any],
+    empty: Collection[Any],
+    stacklevel: int,
+    one_pixel: Collection[Any] = (),
+    zero: Collection[Any] = (),
+) -> None:
+    """Raise if no mean of a whole family can be computed; otherwise warn once, listing the
+    means of ``empty``, which have no valid pixel and whose coefficients are NaN (M-MEAN, OP-3),
+    once more, listing those of ``one_pixel``, which have a single one and are left out too
+    (M-COV, "The window"), and once more, listing those of ``zero``, the low-pass pairs whose
+    covariance is 0 whatever the data, left out as well (M-LOWPASS, "Terms that are 0 whatever
+    the data"); each list family by family, each in the order of ``means``.
+    ``stacklevel`` places the warnings from the caller of
     this function. ``means`` holds the key of every mean of the plan: ``"moments"``, or a tuple
     whose first item is its family, ``"S1"`` (S1 and S2), ``"S3"`` or ``"S4"``, then its scales,
     ints on single-domain data, multi-indices in a tensor product (maths.md M-MASK-TENSORPROD,
     "Empty windows"). One function and one advice for every geometry (the amendment to decision
     2 on #167)."""
-    if not empty:
+    if not empty and not one_pixel and not zero:
         return
     advice = (
         "Use a smaller J or data with fewer missing values: the mask grows at each layer, and, on "
-        "1D and 2D data that are not periodic, the border crop grows with depth (pbc=True if "
-        "they are periodic)."
+        "1D and 2D data and on the blocks of a tensor product that are not periodic, the border "
+        "crop grows with depth (pbc=True if they are periodic)."
     )
     for family, name in _MEAN_FAMILIES.items():
         members = [key for key in means if _family_of_mean(key) == family]
-        if members and all(key in empty for key in members):
+        if members and all(key in empty or key in one_pixel or key in zero for key in members):
+            left, rule = "no pixel", "M-MEAN, OP-3"
+            if any(key in one_pixel for key in members):
+                left, rule = "at most one pixel", 'M-MEAN, OP-3; M-COV, "The window"'
+            if any(key in zero for key in members):
+                left = f"{left}, or covariances that are 0 whatever the data,"
+                rule = f'{rule}; §1.15, "Terms that are 0 whatever the data"'
             raise ValueError(
                 f"no {name} coefficient can be computed: the missing values and the border crops "
-                f"leave no pixel for any of them (maths.md M-MEAN, OP-3). {advice}"
+                f"leave {left} for any of them (maths.md {rule}). {advice}"
             )
-    listed = "; ".join(
-        _label_of_mean(key)
-        for family in _MEAN_FAMILIES
-        for key in means
-        if key in empty and _family_of_mean(key) == family
-    )
-    warnings.warn(
-        f"{len(empty)} mean(s) have no pixel left after the missing values and the border crop, "
-        f"so their coefficients are NaN and are not computed (maths.md M-MEAN, OP-3): "
-        f"{listed}. {advice}",
-        UserWarning,
-        stacklevel=stacklevel + 1,
-    )
+
+    def listed(keys: Collection[Any]) -> str:
+        return "; ".join(
+            _label_of_mean(key)
+            for family in _MEAN_FAMILIES
+            for key in means
+            if key in keys and _family_of_mean(key) == family
+        )
+
+    if empty:
+        warnings.warn(
+            f"{len(empty)} mean(s) have no pixel left after the missing values and the border "
+            "crop, so their coefficients are NaN and are not computed (maths.md M-MEAN, OP-3): "
+            f"{listed(empty)}. {advice}",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )
+    if one_pixel:
+        warnings.warn(
+            f"{len(one_pixel)} mean(s) have a single pixel left after the missing values and the "
+            f"border crop: {listed(one_pixel)}. They are not computed, and their coefficients are "
+            'NaN (maths.md M-COV, "The window"): over one pixel a covariance is 0 whatever the '
+            "data, and S1 is the value of that pixel, too noisy to be worth its cost. "
+            f"{advice}",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )
+    if zero:
+        warnings.warn(
+            f"{len(zero)} covariance(s) at the low-pass scale are 0 whatever the data: "
+            f"{listed(zero)}. They are not computed, and their coefficients are NaN (maths.md "
+            '§1.15, "Terms that are 0 whatever the data"): the arm Φ U_J of their pair is '
+            "constant over its window for every input. Use a smaller J or larger data: these "
+            "terms come from the last level, J-1, when a periodic axis has only 4 pixels there, "
+            "or when the missing values, the border crop or the edge of a partial sky leave it "
+            "very few valid pixels.",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )

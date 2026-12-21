@@ -20,7 +20,9 @@ tolerance to make it pass.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +31,314 @@ from numpy.typing import NDArray
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 MANIFEST = "MANIFEST.json"
+LF57 = frozenset({"S3", "S4", "vector"})
+"""The families whose values LF57 changes on non-periodic 1D and 2D data (maths.md M-CROP): S3
+and S4, their reductions, and the vectors, which hold them; mean, var, S1, S2, PS and the
+references (var, sigma) are unchanged."""
+Removed = frozenset[str | tuple[Any, ...]]
+"""What a configuration no longer compares: families by their names, and single means by the
+keys of the plan (``("S1", j)`` for the S1 and S2 mean of scale j), or ``("S2", j)`` for the S2 of
+scale j alone, its S1 staying compared."""
+
+
+def _s2(*scales: tuple[int, ...]) -> Removed:
+    """The keys of the S2 of ``scales``, multi-indices of a tensor product, without their S1."""
+    return frozenset(("S2", j) for j in scales)
+
+
+def _lowpass(*J: int) -> Removed:  # noqa: N803 (maths.md notation)
+    """LF6 on tensor products: the keys of the S1 and S2 means of every scale with the low-pass
+    filter of some block, j_a = J_a, whose level changed from J_a to J_a - 1 (maths.md
+    M-LOWPASS), for the blocks of J scales ``J``."""
+    scales = itertools.product(*(range(n + 1) for n in J))
+    return frozenset(("S1", j) for j in scales if any(a == n for a, n in zip(j, J, strict=True)))
+
+
+VAR = frozenset({"var"})
+"""LF33 on data whose mean is not zero: ``var`` is the variance, its reference ``var_ref`` too."""
+COV = frozenset({"S2", "var"})
+"""LF33 on open or masked data, raw statistics: var, and S2, a covariance there."""
+COV_NORM = frozenset({"S1", "S2", "var"})
+"""LF33 on open or masked data, normalised statistics: S1 and S2 are divided by the s2 reference,
+the square root of S2 (sigma, ``s2_ref``), which changed."""
+COV_HEALPIX = frozenset({"S2", "S3", "S4", "var", "vector", "S1_norm"})
+"""LF33 on HEALPix data, where every S2, S3 and S4 is corrected, full skies included. The fixture
+holds raw and normalised statistics: ``"S1_norm"`` removes the normalised S1 alone (``store``,
+``load`` and their reductions), the raw S1 staying compared."""
+SINGLE = "default"
+"""The configuration name of a fixture that holds one case (the syntheses)."""
+REMOVED: dict[str, dict[str, Removed]] = {
+    "scattering_2d": {
+        **dict.fromkeys(("periodic", "cross_matrix"), VAR),
+        "open": LF57 | COV,
+        "masked_open": LF57 | COV | {("S1", 1)},
+        "masked_periodic": COV | {"S3", "S4", ("S1", 1), ("S1", 2)},
+        "standardized": LF57 | {"S2"},
+        "deep_open": LF57 | COV | {("S1", 2), ("S1", 3)},
+    },
+    "scattering_1d": {
+        **dict.fromkeys(("periodic", "cross_matrix"), VAR),
+        **dict.fromkeys(("open", "masked_open", "conjugate", "deep_open"), LF57 | COV),
+        "masked_periodic": COV | {"S3", "S4"},
+        "standardized": LF57 | {"S2"},
+    },
+    "scattering_l2_2d": {"periodic": VAR, "open": LF57 | COV},
+    "scattering_rect_2d": {"periodic": VAR, "masked_open": LF57 | COV},
+    "statistics_2d": {
+        **dict.fromkeys(("periodic", "cross_matrix"), VAR),
+        **dict.fromkeys(("masked_batch_mean", "deep_open"), LF57 | COV_NORM),
+    },
+    "statistics_1d": {
+        **dict.fromkeys(("periodic", "cross_matrix"), VAR),
+        **dict.fromkeys(("conjugate_batch_mean", "masked_open", "deep_open"), LF57 | COV_NORM),
+    },
+    "statistics_ps_2d": {
+        **dict.fromkeys(
+            ("periodic", "periodic_J2", "spectrum_options", "cross_matrix"), VAR | {"vector"}
+        ),
+        **dict.fromkeys(("open", "open_masked"), LF57 | COV_NORM),
+        "periodic_masked": COV_NORM | {"S3", "S4", "vector"},
+    },
+    "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"}},
+    "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
+    "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
+    "statistics_healpix": dict.fromkeys(("full_8", "full_16_cross", "nan_16"), COV_HEALPIX),
+    "synthesis_healpix": {SINGLE: frozenset({"loss", "field", "counts"})},
+    # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
+    # S2 mean, M-CROP leaves it no pixel, so that mean alone is empty since LF57 (OP-3).
+    "plan_2d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
+    "plan_1d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
+    "empty_means_1d": {"deep_open": LF57},
+    # Tensor products: S3 and S4 of every configuration with an open block; with J = 3 (G), the
+    # S1 and S2 means of the 8 x 4 level of the 2D block too (scale 2 of block 0, every scale of
+    # block 1, its low-pass scale 3 included), reduced by OP-13 and left empty by M-CROP (OP-3).
+    # LF33 removes var everywhere but in A_standardized, and the S2 of the scales it corrects.
+    "scattering_tensor_prod": {
+        **dict.fromkeys(("A", "A_cross_matrix"), VAR | _lowpass(2, 2)),
+        "A_standardized": _lowpass(2, 2),
+        "F": VAR | _lowpass(2, 3),
+        "single_2d": VAR | _lowpass(2),
+        "B": VAR
+        | {"S3", "S4"}
+        | _s2(*((i, j) for i in range(3) for j in range(3) if i + j < 4))
+        | _lowpass(2, 2),
+        "C": VAR | _s2((2, 0)) | _lowpass(2, 1),
+        "D": VAR
+        | {"S3", "S4"}
+        | _s2(*((i, 1, j) for i in range(3) for j in range(3) if i + j < 4))
+        | _lowpass(2, 1, 2),
+        "E": VAR | {"S3", "S4"} | _s2((0, 2), (1, 2)) | _lowpass(2, 2),
+        "G": VAR
+        | {"S3", "S4"}
+        | {("S1", (2, j)) for j in range(4)}
+        | _s2(*((i, j) for i in (0, 1, 3) for j in range(4) if i + j < 6))
+        | _lowpass(3, 3),
+        "one_d_one_d": VAR | {"S3", "S4"} | _s2((2, 0), (2, 1)) | _lowpass(2, 2),
+        "single_1d": VAR | {"S3", "S4"} | _s2((0,), (1,)) | _lowpass(2),
+    },
+    # As C: the one scale LF33 corrects, with the S1 its S2 normalises; and LF6's.
+    "statistics_tensor_prod": {SINGLE: VAR | {"vector"} | {("S1", (2, 0))} | _lowpass(2, 1)},
+}
+"""The comparisons with STL removed, by fixture, configuration and family: ESTEL changed these
+values on purpose, so that STL no longer gives them. A pull request that changes values removes
+the STL parity tests it breaks (``docs/register/decisions.md``, row "Versions" of 20 November
+2026; ``docs/agents/value_changes.md``, §4), and names them.
+
+**The rule** (decision of the maintainer, 14 December 2026): only the comparisons of the families
+a change alters go; every family it leaves unchanged stays compared with STL, configuration by
+configuration, so that no regression of those families waits for the regeneration of the
+references. A test that compares family by family skips the families of its configuration here
+(:func:`compares`); a test that compares only quantities mixing the families, a vector or the
+denominators of a family that changed, skips what holds them. A family is named as the
+statistics name it (``"S3"``, ``"S4"``, ``"vector"`` for the flat vectors); the reductions and the
+denominators of a family carry its name. Where one mean of a family changes and its others do
+not, the key of that mean in the plan (``("S1", 3)``) removes that mean alone, in the tests that
+compare mean by mean.
+
+LF57, the border crop of non-periodic 1D and 2D data: S3, S4 and the vectors (:data:`LF57`) of
+the non-periodic configurations above, and the S1 and S2 mean of scale 3 of the open
+configurations of the plan fixtures, which the crop leaves empty. LF57 on tensor products: S3 and
+S4 of the configurations of ``scattering_tensor_prod`` with an open block, and the S1 and S2
+means of G that the crop leaves empty, the multi-indices of their scales (decision of the
+maintainer on PR #384); the other S1 and S2 coefficients of G, mean and var stay compared, and
+every configuration whose blocks are all periodic (A, F, single_2d and the variants of A) or whose
+crop is unchanged (C: one open 1D block of 8 pixels, J = 1) keeps every family.
+
+LF33, the centred covariances of 1D and 2D data (maths.md M-COV): the data mean is removed first,
+so ``var`` is the variance, STL's minus the squared mean, in every configuration whose data have
+a nonzero mean (:data:`VAR`; the standardised ones keep it), with its reference ``var_ref``, and
+the normalised ``var`` of the second field; mean and PS are unchanged. Where the plan cannot
+prove a zero mean, open or masked data, S2, S3 and S4 are covariances (:data:`COV`, S3 and S4
+beside LF57's), and the s2 reference (sigma, ``s2_ref``), which carries the name S2, changes with
+S2, so the normalised S1 changes too (:data:`COV_NORM`). Masked 2D data change their raw S1 by
+about 1e-9 relatively at some scales, beyond the float64 tolerance only: the 2D smoothing kernel
+sums to 1.00000004 (OP-59), so removing the mean of masked 2D data is not exactly invisible to
+S1. The keys ``("S1", j)`` of those scales remove these means alone, the other S1 means staying
+compared. The flat vectors hold var: ``"vector"`` goes wherever one of the compared vectors
+changes (the spectrum fixture), and stays elsewhere (the normalised vectors of the periodic
+fixtures, whose var is 1). The losses of the 2D syntheses (``synthesis_2d``, ``synthesis_ps_2d``,
+configuration :data:`SINGLE`) differ from STL's by their var term from the start, so their losses
+(``"loss"``) and final fields (``"field"``) are removed, their iteration counts, operators and
+references staying compared.
+
+LF6 on 2D and 1D data adds the low-pass scale and changes no wavelet term: the families above stay
+compared, at the scales of STL (:func:`wavelet_terms`, :func:`lowpass_in_vector`). The losses of
+the 2D syntheses gain its terms: with the spectrum, L-BFGS no longer makes as many iterations and
+evaluations as in STL (``"counts"`` of ``synthesis_ps_2d``); without it, it still does.
+
+LF33 on tensor products: ``var`` of every configuration of ``scattering_tensor_prod`` but the
+standardised one, and the S2 of the scales the plan corrects, alone (the keys ``("S2", j)``):
+without a mask, those where no block with a wavelet is periodic, the scale with the low-pass
+filter in every block apart, whose S2 was centred already (OP-42). mean and every S1 stay
+compared, and so do S3 and S4 where a block is periodic at J = 1 (C) or every block is (A, F,
+single_2d). In ``statistics_tensor_prod``, the blocks of C, the normalised S1 and S2 of the one
+scale corrected, its reference, var and the two flat vectors, which hold them. The synthesis loss
+of ``gradient_tensor_prod`` holds var and that scale, so that its value and its gradient differ
+from STL's as a whole: its test is removed.
+
+LF6 on tensor products (maths.md M-LOWPASS, "Tensor products"): the low-pass filter of a block
+is at the level J_a - 1, not J_a, so the S1 and S2 of every scale with the low-pass filter of
+some block change: their means go, configuration by configuration (the keys of :func:`_lowpass`),
+the reference ``s2_ref`` there with them. The wavelet entries of S1 to S4 stay compared, at the
+scales of STL (:func:`wavelet_terms_tensor_prod`): S3 and S4 where LF57 and LF33 left them
+compared (A and its variants, C, F, single_2d), and the S1 and S2 of the wavelet scales; the
+low-pass entries that S3 and S4 gain, and the scale that F's block of 12 pixels gains (OP-34
+removed), have no counterpart in STL.
+
+LF33 on HEALPix data, whose plan proves no mean zero: ``var``, S2, S3 and S4 of every configuration
+of ``statistics_healpix`` compared with STL, full skies without a mask included, with the references
+(``var_ref``, ``s2_ref``), and what they normalise or hold: the normalised S1, the reductions and
+the vectors (:data:`COV_HEALPIX`). ``mean`` and the raw S1 stay compared, and so do the operators,
+the masks and the tables of ``operators_healpix``, and the raw S1 to S4 of the oracle of 1.0.0
+(``tests/spec/test_healpix.py``). The loss and the final field of
+``synthesis_healpix`` are removed as those of the 2D syntheses, its iteration counts and settings
+staying compared.
+
+LF6 on HEALPix data adds the low-pass scale, which STL does not compute there, and changes no
+wavelet term: ``mean`` and the raw S1 stay compared, at the scales of STL (:func:`wavelet_terms`).
+The loss of ``synthesis_healpix`` gains the low-pass terms, and L-BFGS no longer makes as many
+iterations as in STL (19 against 20, with the same 25 evaluations): its ``"counts"`` go, its
+settings staying compared."""
+
+
+def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
+    """Whether the parity tests still compare ``what``, a family or the key of a mean, of
+    ``config`` of the fixture ``case`` with STL: not removed in :data:`REMOVED`."""
+    return what not in REMOVED.get(case, {}).get(config, frozenset())
+
+
+def without_removed_means(grid: NDArray[Any], case: str, config: str) -> NDArray[Any]:
+    """STL's full grid of S1 or S2 of ``config`` of the fixture ``case``, ``(Nb, Nc, Nc, *scales,
+    *orientations)``, or that of its reference ``s2_ref``, with NaN at the means removed in
+    :data:`REMOVED` (the keys ``("S1", j)``, j a scale, or a multi-index on a tensor product), so
+    that a full-grid comparison checks the other means and that ESTEL's are NaN there. Applied to
+    ESTEL's grid too, it leaves out of the comparison the means that changed without becoming
+    empty (LF33). A key of a scale outside the grid (the low-pass scale in a grid of STL's
+    ``lowpass=None``) is skipped."""
+    return _without(grid, case, config, "S1")
+
+
+def without_changed_s2(grid: NDArray[Any], case: str, config: str) -> NDArray[Any]:
+    """The full grid of S2 of ``config`` of the fixture ``case``, ESTEL's or STL's, with NaN at
+    the scales whose S2 alone changed (the keys ``("S2", j)`` of :data:`REMOVED`; LF33 on tensor
+    products), as :func:`without_removed_means`. Applied to both grids, it leaves these S2 out of
+    the comparison, the others, and the S1 of every scale, staying compared."""
+    return _without(grid, case, config, "S2")
+
+
+def _without(grid: NDArray[Any], case: str, config: str, name: str) -> NDArray[Any]:
+    """``grid`` with NaN at the scales of the keys ``(name, j)`` of ``config`` in
+    :data:`REMOVED`."""
+    out = np.array(grid, copy=True)
+    for key in REMOVED.get(case, {}).get(config, frozenset()):
+        if not (isinstance(key, tuple) and key[0] == name):
+            continue
+        scale = key[1] if isinstance(key[1], tuple) else (key[1],)
+        # The last axes: one scale per block, then one orientation per block.
+        first = out.ndim - 2 * len(scale)
+        if all(j < n for j, n in zip(scale, out.shape[first:], strict=False)):
+            out[(slice(None),) * first + scale] = np.nan
+    return out
+
+
+SCALE_AXES = {"S1": (3,), "S2": (3,), "S3": (3, 4), "S4": (3, 4, 5)}
+"""The scale axes of each full grid, ``(Nb, Nc, Nc, *scales, *orientations)``; after
+``scale_cosine``, the axes ``k``, ``a`` and ``b``."""
+
+
+SIGMA_AXES = (2,)
+"""The scale axis of the reference ``s2_ref``, ``(Nr, Nc, J, L)``: ``family="sigma"`` of
+:func:`wavelet_terms`."""
+
+
+def wavelet_terms(
+    grid: Any, expected: NDArray[Any], family: str, axes: tuple[int, ...] | None = None
+) -> NDArray[Any]:
+    """ESTEL's full grid ``grid`` of the family ``family`` of 1D or 2D statistics, raw,
+    normalised or reduced, or that of its reference ``s2_ref`` (``family="sigma"``), without the
+    low-pass scale J that STL does not compute (maths.md M-LOWPASS; LF6), to be compared with
+    STL's grid ``expected``. The terms with a filter at J are the last entry of every scale axis
+    of the family (:data:`SCALE_AXES`, :data:`SIGMA_AXES`, or ``axes`` for a grid of another
+    layout, the oracle's), after the reductions too: each scale axis is that of STL, or holds one
+    entry more, which is left out; every other axis is that of STL, so that a grown orientation
+    axis fails here. Nothing of STL's grid is left out."""
+    found = np.asarray(grid)
+    if axes is None:
+        axes = SIGMA_AXES if family == "sigma" else SCALE_AXES[family]
+    more = np.subtract(found.shape, expected.shape)
+    grown = np.flatnonzero(more)
+    if grown.size == 0 or set(more[grown]) != {1} or not set(grown.tolist()) <= set(axes):
+        raise AssertionError(
+            f"{family}: shape {found.shape} is not STL's {expected.shape} with one more entry, "
+            f"the low-pass scale, on some of its scale axes {axes} only (maths.md M-LOWPASS)."
+        )
+    return found[tuple(slice(n) for n in expected.shape)]
+
+
+def wavelet_terms_tensor_prod(grid: Any, expected: NDArray[Any], first: int = 3) -> NDArray[Any]:
+    """ESTEL's full grid ``grid`` of a family of a tensor product, or its reference ``s2_ref``
+    (``first=2``), at the scales of STL's grid ``expected`` (maths.md M-LOWPASS; LF6): the axes
+    from ``first`` on are the scale axes, then as many orientation axes; each scale axis is
+    STL's or one entry longer, the low-pass scale of a block that STL's family does not hold, at
+    its end, which is left out; every other axis is STL's. Nothing of STL's grid is left out."""
+    found = np.asarray(grid)
+    n_scales = (found.ndim - first) // 2
+    more = np.subtract(found.shape, np.shape(expected))
+    grown = set(np.flatnonzero(more).tolist())
+    if not grown <= set(range(first, first + n_scales)) or not set(more.tolist()) <= {0, 1}:
+        raise AssertionError(
+            f"shape {found.shape} is not STL's {np.shape(expected)} with at most one more "
+            f"entry, the low-pass scale of a block, on its scale axes (maths.md M-LOWPASS)."
+        )
+    return found[tuple(slice(n) for n in np.shape(expected))]
+
+
+def lowpass_in_vector(
+    grids: Mapping[str, Any], families: Sequence[str], flatten_complex: bool = True
+) -> NDArray[np.bool_]:
+    """Which coefficients of the flat vector of 1D or 2D statistics have a filter at the low-pass
+    scale J: those STL's vector does not hold (maths.md M-LOWPASS, M-FLAT; LF6). ``grids`` holds
+    the full grid of each of ``families``, in the order of the vector; with ``flatten_complex``,
+    the real form, S3 and S4 have two entries per coefficient. The vector without them,
+    ``to_vector(mask_st=~found)``, is compared with STL's whole."""
+    found = []
+    for family in families:
+        grid = np.asarray(grids[family])
+        at_lowpass = np.zeros(grid.shape, dtype=bool)
+        for axis in SCALE_AXES.get(family, ()):
+            last = np.arange(grid.shape[axis]) == grid.shape[axis] - 1
+            at_lowpass |= last.reshape(-1, *(1,) * (grid.ndim - 1 - axis))
+        kept = at_lowpass[~np.isnan(grid)]
+        found.append(np.repeat(kept, 2) if flatten_complex and family in ("S3", "S4") else kept)
+    return np.concatenate(found)
+
+
+def kept(case: str, config: str) -> bool:
+    """Whether every family of ``config`` of the fixture ``case`` is still compared with STL: no
+    family of it in :data:`REMOVED`."""
+    return not REMOVED.get(case, {}).get(config)
+
+
 # Transfer document, Part II, §14.3: both libraries run in float64 for parity; float32 is a
 # secondary check.
 PARITY_RTOL = {"float64": 1e-10, "float32": 1e-5}

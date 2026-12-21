@@ -23,11 +23,12 @@ entry takes one float when every entry it reads does, with a real weight.
 from __future__ import annotations
 
 import functools
+from collections.abc import Callable
 
 import numpy as np
 from numpy.typing import NDArray
 
-from ._grid import FamilyGrid
+from ._grid import FamilyGrid, corner
 from ._layout import (
     Chunked,
     Copy,
@@ -87,18 +88,29 @@ def _padded(
 
 
 def _real_after(
-    grid: FamilyGrid, axis: int, n_axes: int, matrix: NDArray[np.complex128]
+    real: NDArray[np.bool_],
+    shape: tuple[int, ...],
+    axis: int,
+    n_axes: int,
+    matrix: NDArray[np.complex128],
 ) -> NDArray[np.bool_]:
-    """The real entries of each kind of chunk of ``grid`` after ``matrix`` acts on its
-    orientation axes ``axis`` … ``axis + n_axes``: an output entry is complex when one of the
-    entries it reads is, or its weight is."""
-    before, group, after = group_sizes(grid.orientations, axis, n_axes)
-    complex_in = (~grid.real).reshape(-1, before, group, after).astype(np.int64)
+    """The real entries of a chunk of orientation shape ``shape`` and real entries ``real`` after
+    ``matrix`` acts on its orientation axes ``axis`` … ``axis + n_axes``: an output entry is
+    complex when one of the entries it reads is, or its weight is."""
+    before, group, after = group_sizes(shape, axis, n_axes)
+    complex_in = (~real).reshape(before, group, after).astype(np.int64)
     nonzero = matrix != 0
-    reads = np.einsum("kbga,pg->kbpa", complex_in, nonzero.astype(np.int64)) > 0
-    weighted = (nonzero & (matrix.imag != 0)).any(axis=1)[None, None, :, None]
-    real: NDArray[np.bool_] = ~(reads | weighted).reshape(grid.real.shape[0], -1)
-    return real
+    reads = np.einsum("bga,pg->bpa", complex_in, nonzero.astype(np.int64)) > 0
+    weighted = (nonzero & (matrix.imag != 0)).any(axis=1)[None, :, None]
+    found: NDArray[np.bool_] = ~(reads | weighted).reshape(-1)
+    return found
+
+
+Action = Callable[[tuple[int, ...]], tuple[tuple[int, ...], NDArray[np.complex128]]]
+"""What a reduction does to the orientation axes it acts on, for each shape they have: the shape
+``(p, …)`` of the axes that replace them, and the matrix ``(P, Q)`` from their ``Q`` positions to
+the ``P`` new ones, both in C order. An axis of a filter at the low-pass scale has size 1 (maths.md
+M-LOWPASS, "Reductions")."""
 
 
 def _on_orientations(
@@ -108,39 +120,56 @@ def _on_orientations(
     coords: tuple[tuple[int, ...], ...],
     axis: int,
     n_axes: int,
-    shape: tuple[int, ...],
-    matrix: NDArray[np.complex128],
+    action: Action,
 ) -> Chunked:
-    """The family ``grid`` of ``layout`` with ``matrix`` ``(P, Q)`` acting on its orientation
-    axes ``axis`` … ``axis + n_axes`` (``Q`` positions in C order), replaced by axes of shape
-    ``shape`` (``P`` positions): ``y[.., p, ..] = Σ_q matrix[p, q] x[.., q, ..]`` in every
-    chunk. ``axes`` and ``coords`` are those of the result."""
+    """The family ``grid`` of ``layout`` with ``action`` on its orientation
+    axes ``axis`` … ``axis + n_axes``: ``y[.., p, ..] = Σ_q matrix[p, q] x[.., q, ..]`` in every
+    chunk, the matrix and the new axes being those of the orientation shape of the chunk.
+    ``axes`` and ``coords`` are those of the result."""
     levels, level_ids = layout.levels(grid.name)
-    built = grid.replace(axes=axes, coords=coords, real=_real_after(grid, axis, n_axes, matrix))
-    columns, real, imaginary = _padded(matrix)
-    step = OnOrientations(axis, n_axes, shape, columns, real, imaginary)
+    full = tuple(len(c) for c in coords[grid.n_chunk_axes :])
+    size = int(np.prod(full, dtype=np.int64))
+    n_kinds = grid.real.shape[0]
+    steps: dict[tuple[int, ...], tuple[OnOrientations]] = {}
+    real: list[NDArray[np.bool_]] = []
+    shapes: list[tuple[int, ...]] = []
+    for k in range(n_kinds):
+        shape = grid.kind_shape(k)
+        new, matrix = action(shape[axis : axis + n_axes])
+        steps = {**steps, shape: (OnOrientations(axis, n_axes, new, *_padded(matrix)),)}
+        out = (*shape[:axis], *new, *shape[axis + n_axes :])
+        found = _real_after(grid.real_in(shape)[k], shape, axis, n_axes, matrix)
+        # The real entries at the orientations the chunk holds, False elsewhere.
+        real.append(np.bincount(corner(out, full), weights=found, minlength=size) > 0)
+        shapes.append(out)
+    built = grid.replace(
+        axes=axes,
+        coords=coords,
+        real=np.array(real, dtype=bool).reshape(n_kinds, size),
+        shapes=np.array(shapes, dtype=np.int32).reshape(n_kinds, len(full)),
+    )
     sources = np.arange(grid.n_chunks, dtype=np.int64)[:, None]
-    return Chunked(FamilyChunks(built, levels, level_ids), sources, None, (step,))
+    return Chunked(FamilyChunks(built, levels, level_ids), sources, None, steps)
 
 
 # ---------------------------------------------------------------------- iso
 
 
-def _iso_table(n_orientations: int, n_axes: int) -> NDArray[np.int64]:
-    """For S3 (``n_axes = 2``): ``index[l1, d]`` = the flat position of ``(l1, l1 + d mod L)``;
-    for S4 (``n_axes = 3``): ``index[l1, d2, d3]`` of ``(l1, l1 + d2, l1 + d3 mod L)``."""
-    L = n_orientations  # noqa: N806
-    l1 = np.arange(L)
-    d = np.arange(L)
-    if n_axes == 2:
-        table: NDArray[np.int64] = l1[:, None] * L + (l1[:, None] + d[None, :]) % L
-        return table
-    table = (
-        l1[:, None, None] * L * L
-        + ((l1[:, None, None] + d[None, :, None]) % L) * L
-        + (l1[:, None, None] + d[None, None, :]) % L
-    )
-    return table
+def _iso_matrix(shape: tuple[int, ...]) -> tuple[tuple[int, ...], NDArray[np.complex128]]:
+    """The mean of ``iso`` over the first orientation l1, for orientation axes of sizes ``shape``:
+    ``(d2, …)`` reads ``(l1, l1 + d2, …)``, each modulo the size of its axis (the :data:`Action` of
+    :func:`iso`; ``(d,)`` reads ``(l1, l1 + d)`` for S3, and ``()`` every l1 for S1 and S2). With
+    an axis of size 1, that of a filter at the low-pass scale, the mean is over the
+    orientations of the wavelets only, and the difference is 0 (maths.md M-LOWPASS)."""
+    n, rest = shape[0], shape[1:]
+    grid = np.indices((n, *rest))
+    read = [grid[0], *((grid[0] + d) % size for d, size in zip(grid[1:], rest, strict=True))]
+    columns = np.ravel_multi_index(tuple(r.reshape(n, -1) for r in read), shape)
+    n_out = int(np.prod(rest, dtype=np.int64))
+    size = n * n_out
+    flat = np.arange(n_out) * size + columns
+    counts = np.bincount(flat.ravel(), minlength=n_out * size).reshape(n_out, size)
+    return rest, counts.astype(np.complex128) / n
 
 
 @functools.lru_cache(maxsize=64)
@@ -148,7 +177,9 @@ def iso(layout: Layout, n_orientations: int) -> FloatMap:
     """Isotropy (M-RED-ISO; STL ``to_iso``): S1 and S2 averaged over l; S3 and S4 averaged over
     the first orientation at fixed differences modulo L, ``(1/L) Σ_{l1} S3[.., l1, l1 + d]`` and
     ``(1/L) Σ_{l1} S4[.., l1, l1 + d2, l1 + d3]``. The orientations are treated as cyclic over
-    [0, π), as in STL (OP-5)."""
+    [0, π), as in STL (OP-5). A filter at the low-pass scale has no orientation to average: a
+    term is averaged over those of its wavelets, at the difference 0 along its own (M-LOWPASS,
+    "Reductions")."""
     L = n_orientations  # noqa: N806
     specs: list[Copy | Chunked] = []
     for grid in layout.grids:
@@ -159,23 +190,10 @@ def iso(layout: Layout, n_orientations: int) -> FloatMap:
         axis = _orientation_positions(grid, names)
         k = len(names)
         first = grid.n_chunk_axes + axis
-        if grid.name in ("S1", "S2"):
-            matrix = np.full((1, L), 1.0 / L, dtype=np.complex128)
-            new_axes: tuple[str, ...] = ()
-        else:
-            table = _iso_table(L, k)  # (l1, *d) -> input position
-            rows = np.broadcast_to(np.arange(L ** (k - 1)).reshape(table.shape[1:]), table.shape)
-            matrix = (
-                np.bincount((rows * L**k + table).ravel(), minlength=L ** (k - 1) * L**k)
-                .reshape(L ** (k - 1), L**k)
-                .astype(np.complex128)
-                / L
-            )
-            new_axes = ISO_AXES[grid.name]
-        shape = (L,) * len(new_axes)
+        new_axes = ISO_AXES.get(grid.name, ())
         axes = grid.axes[:first] + new_axes
-        coords = grid.coords[:first] + tuple(tuple(range(n)) for n in shape)
-        specs.append(_on_orientations(layout, grid, axes, coords, axis, k, shape, matrix))
+        coords = grid.coords[:first] + (tuple(range(L)),) * len(new_axes)
+        specs.append(_on_orientations(layout, grid, axes, coords, axis, k, _iso_matrix))
     return make_map(layout, specs)
 
 
@@ -200,7 +218,8 @@ def angular_fourier(layout: Layout, harmonics: int, after_iso: bool) -> tuple[Fl
     """The angular Fourier transform (M-RED-ANG; STL ``to_angular_ft``): an orthonormal DFT over
     the orientation axes of S3 and S4 (``norm="ortho"``), keeping the first ``harmonics``
     harmonics along each. After ``iso`` it acts on the orientation differences. Each axis name
-    gets the prefix ``h``.
+    gets the prefix ``h``. Along the axis of a filter at the low-pass scale, its harmonic 0, which
+    equals the term (M-LOWPASS, "Reductions").
 
     The DFT is separable, so it is applied one orientation axis at a time (reference, §10.5.6):
     one map per axis, to apply in order, each reading L entries per output entry. A single map
@@ -224,11 +243,16 @@ def angular_fourier(layout: Layout, harmonics: int, after_iso: bool) -> tuple[Fl
             at = grid.axis(name)
             renamed = (*grid.axes[:at], f"h{name}", *grid.axes[at + 1 :])
             coords = (*grid.coords[:at], tuple(range(harmonics)), *grid.coords[at + 1 :])
-            dft = _dft(grid.shape[at], harmonics)
+            n = grid.shape[at]
+
+            def harmonics_of(
+                shape: tuple[int, ...], n: int = n
+            ) -> tuple[tuple[int, ...], NDArray[np.complex128]]:
+                kept = harmonics if shape == (n,) else 1
+                return (kept,), _dft(shape[0], kept)
+
             axis = at - grid.n_chunk_axes
-            specs.append(
-                _on_orientations(layout, grid, renamed, coords, axis, 1, (harmonics,), dft)
-            )
+            specs.append(_on_orientations(layout, grid, renamed, coords, axis, 1, harmonics_of))
         transform = make_map(layout, specs)
         maps.append(transform)
         layout = transform.layout
@@ -299,14 +323,21 @@ def _key(
 
 
 @functools.lru_cache(maxsize=64)
-def scale_cosine(layout: Layout, n_scales: int, harmonics: int, dj: int) -> FloatMap:
+def scale_cosine(
+    layout: Layout, n_scales: int, harmonics: int, dj: int, lowpass: bool = False
+) -> FloatMap:
     """The scale cosine transform (M-RED-SCALE; STL ``to_scale_ft``), after ``iso``: the scales
     of S3 and S4 reparametrised as ``(j1, a)`` and ``(j1, a, b)``, an orthonormal DCT-II along
     j1 at fixed differences, the first ``harmonics`` harmonics kept; the axis j1 becomes ``k``.
     Missing inputs count as 0; an output exists where its input at j1 = k does, as STL puts
     NaN back at the same positions. Each output chunk combines at most J input chunks, at the
-    same orientations."""
-    J = n_scales  # noqa: N806
+    same orientations.
+
+    ``n_scales`` is J, the number of wavelet scales, which the transform runs over. With
+    ``lowpass`` the scale axes hold the low-pass scale J too, whose terms are kept as they are, at
+    one more entry of the axis ``k``, the last, in the same reparametrisation, and the axes ``a``
+    and ``b`` have one more entry, the difference ``dj`` (maths.md M-LOWPASS, "Reductions")."""
+    J, extra = n_scales, int(lowpass)  # noqa: N806
     basis = cosine_basis(J)
     specs: list[Copy | Chunked] = []
     for grid in layout.grids:
@@ -330,7 +361,9 @@ def scale_cosine(layout: Layout, n_scales: int, harmonics: int, dj: int) -> Floa
         n_differences = dj ** (n - 1)
         table = table.reshape(J, n_differences)
         valid = valid.reshape(J, n_differences)
-        chunks = grid.chunks.astype(np.int64)
+        # The terms whose last filter is a wavelet, which the transform reads.
+        of_wavelets = np.flatnonzero(grid.chunks[:, first + n - 1] < J)
+        chunks = grid.chunks[of_wavelets].astype(np.int64)
         lead_shape, rest_shape = grid.chunk_shape[:first], grid.chunk_shape[first + n :]
         key_shape = (*lead_shape, J**n, *rest_shape)
         scales = np.ravel_multi_index(tuple(chunks[:, first : first + n].T), (J,) * n)
@@ -360,7 +393,7 @@ def scale_cosine(layout: Layout, n_scales: int, harmonics: int, dj: int) -> Floa
         used = np.take_along_axis(used, order, axis=1)
         sources = np.take_along_axis(sources, order, axis=1)
         own = np.where(used[:, :1], sources[:, :1], 0)  # the padding reads the row's first
-        sources = np.where(used, sources, own).astype(np.int64)
+        sources = of_wavelets[np.where(used, sources, own)].astype(np.int64)
         weights = np.where(used, np.take_along_axis(weights, order, axis=1), 0.0)
 
         kinds, real = _combined_real(grid, grid.kinds[sources].astype(np.int64), used)
@@ -375,16 +408,47 @@ def scale_cosine(layout: Layout, n_scales: int, harmonics: int, dj: int) -> Floa
         out_chunks = np.concatenate(
             [groups[g][:, :first], k[:, None], differences, groups[g][:, first:]], axis=1
         )
-        sizes = (harmonics, *(dj,) * (n - 1))
+        # The terms whose last filter is at J, untransformed: (J - b, …, J) at (harmonics, …, b).
+        of_lowpass = np.flatnonzero(
+            (grid.chunks[:, first + n - 1] == J) & (J - grid.chunks[:, first] <= dj)
+        )
+        read = grid.chunks[of_lowpass].astype(np.int64)
+        smallest = read[:, first : first + 1]
+        out_lowpass = np.concatenate(
+            [
+                read[:, :first],
+                np.full_like(smallest, harmonics),
+                read[:, first + 1 : first + n] - smallest,
+                read[:, first + n :],
+            ],
+            axis=1,
+        )
+        itself = np.broadcast_to(of_lowpass[:, None], (of_lowpass.shape[0], width))
+        once = np.broadcast_to(np.arange(width) == 0, itself.shape)
+
+        sizes = (harmonics + extra, *(dj + extra,) * (n - 1))
+        full = np.array(grid.orientations, dtype=np.int32)
+        every = np.broadcast_to(full, (grid.real.shape[0], full.shape[0]))
         out_grid = grid.replace(
             axes=grid.axes[:first] + after + grid.axes[first + n :],
             coords=grid.coords[:first]
             + tuple(tuple(range(s)) for s in sizes)
             + grid.coords[first + n :],
-            chunks=out_chunks,
-            kinds=kinds,
-            real=real,
+            chunks=np.concatenate([out_chunks, out_lowpass]),
+            # The kinds of the transformed chunks, then those of the grid.
+            kinds=np.concatenate([kinds, grid.kinds[of_lowpass] + real.shape[0]]),
+            real=np.concatenate([real, grid.real]),
+            shapes=np.concatenate(
+                [
+                    np.broadcast_to(full, (real.shape[0], full.shape[0])),
+                    every if grid.shapes is None else grid.shapes,
+                ]
+            ),
         )
-        family = FamilyChunks(out_grid, (*levels, ()), out_levels)
-        specs.append(Chunked(family, sources, weights.astype(np.float64)))
+        family = FamilyChunks(
+            out_grid, (*levels, ()), np.concatenate([out_levels, level_ids[of_lowpass]])
+        )
+        sources = np.concatenate([sources, itself]).astype(np.int64)
+        weights = np.concatenate([weights, once]).astype(np.float64)
+        specs.append(Chunked(family, sources, weights))
     return make_map(layout, specs)

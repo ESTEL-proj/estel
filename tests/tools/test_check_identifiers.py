@@ -14,7 +14,7 @@ import pytest
 
 from check_identifiers import check
 
-from .conftest import REPO, git, run_tool, write
+from .conftest import REPO, git, git_init, run_tool, write
 
 MATHS = """# maths
 | # | Point | Proposal | Status |
@@ -92,7 +92,7 @@ GOOD = {
 def repository(root: Path, files: Mapping[str, str | None]) -> None:
     """Write ``files`` (None: left out) under ``root`` and track them in a new git repository."""
     write(root, {rel: text for rel, text in files.items() if text is not None})
-    git(root, "init", "-q")
+    git_init(root)
     git(root, "add", "-A")
 
 

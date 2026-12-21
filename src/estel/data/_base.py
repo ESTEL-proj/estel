@@ -386,14 +386,18 @@ class Data:
             "overrides it (transfer document, Part II, §12.4)."
         )
 
-    def _downsample(self, x: Any, weights: DownsampleWeights, level: int) -> Any:
+    def _downsample(
+        self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
+    ) -> Any:
         """Downsample ``x`` by one step, from resolution ``level`` to ``level + 1`` (maths.md
-        M-DOWN, M-DOWN-MASK).
+        M-DOWN, M-DOWN-MASK), or, with ``decimate=False``, smooth it alone, every pixel of
+        ``level`` kept: the low-pass filter Φ (M-LOWPASS).
 
         ``x`` is an array of this object's backend, ``(Nb, Nc, *spatial)`` at ``level``, real
         or complex; ``weights`` the static weights of the step (:class:`DownsampleWeights`),
         given by the ``WaveletOperator``.
-        The result has the shape of the coarser level and the dtype of ``x``. Each geometry
+        The result has the shape of the coarser level, or that of ``level`` with
+        ``decimate=False``, and the dtype of ``x``. Each geometry
         implements it (Cartesian: a normalised strided correlation with the smoothing kernel).
         """
         raise NotImplementedError(
@@ -402,15 +406,16 @@ class Data:
             "geometry overrides it (transfer document, Part II, §12.4)."
         )
 
-    def _crop_weights(self, level: int, border: int) -> NDArray[np.float64]:
-        """The border crop of maths.md M-BORDER at resolution ``level``, as weights.
+    def _crop_weights(self, level: int, border: int, end: int | None = None) -> NDArray[np.float64]:
+        """The border crop of maths.md M-CROP at resolution ``level``, as weights.
 
         A NumPy float64 array of the spatial shape at ``level``: 1 where a pixel enters the
-        means, 0 where the crop removes it, ``border`` pixels on each side of every spatial
-        axis. The wavelet operator computes ``border`` from the convolutions applied (M-BORDER)
-        and multiplies these weights by the valid pixels of the mask, once, when an operator
-        is built (reference, §3.1.1). Each geometry implements it (Cartesian: STL's ``_crop``, with
-        its reduction of a border too large for the array, OP-13; HEALPix: no crop).
+        means, 0 where the crop removes it, ``border`` pixels at the start of every spatial
+        axis and ``end`` at its end, ``border`` too by default (they differ after a low-pass
+        filter: M-LOWPASS, "Windows"). The wavelet operator computes them from the kernels and
+        multiplies these weights by the valid pixels of the mask, once, when an operator is
+        built (reference, §3.1.1). Each geometry implements it (Cartesian: the rectangle, never
+        reduced, so that it may be empty; HEALPix: no crop).
         """
         raise NotImplementedError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "

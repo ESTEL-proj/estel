@@ -226,11 +226,18 @@ class DataTensorProd(Data):
         )
 
     def _downsample(
-        self, x: Any, weights: DownsampleWeights, level: int, *, block: int | None = None
+        self,
+        x: Any,
+        weights: DownsampleWeights,
+        level: int,
+        *,
+        decimate: bool = True,
+        block: int | None = None,
     ) -> Any:
         """One downsampling step along block a = ``block``, from ``level`` to ``level + 1`` of
         that block (maths.md M-DOWN along the axes of block a, M-NOT-TENSORPROD): the other axes are
-        carried through. ``weights`` holds the smoothing kernel of block a; with missing values,
+        carried through. With ``decimate=False``, the smoothing alone, every pixel kept
+        (M-LOWPASS). ``weights`` holds the smoothing kernel of block a; with missing values,
         the wavelet operator of the tensor product applies the maps of M-DOWN-MASK of the step
         around this hook, since they are maps of the product grid, per history of the map
         (maths.md M-MASK-TENSORPROD), and passes the kernel only."""
@@ -243,22 +250,24 @@ class DataTensorProd(Data):
             pbc=spec.pbc,
             backend=self.backend,
             owner=f"DataTensorProd._downsample (block {block})",
+            decimate=decimate,
         )
 
     def _crop_weights(
-        self, level: int, border: int, *, block: int | None = None
+        self, level: int, border: int, end: int | None = None, *, block: int | None = None
     ) -> NDArray[np.float64]:
-        """The border crop of block a = ``block`` at its level ``level`` (maths.md
-        M-BORDER-TENSORPROD): a NumPy float64 array of the shape of block a at that level, 0 on
-        ``border`` pixels at both ends of each of its axes, reduced as in M-BORDER when too
-        large for the block (OP-13). The crop of the field is the outer product of those of its
-        blocks."""
+        """The border crop of block a = ``block`` at its level ``level`` (maths.md M-CROP): a
+        NumPy float64 array of the shape of block a at that level, 0 on ``border`` pixels at the
+        start of each of its axes and ``end`` at its end, ``border`` too by default, never
+        reduced to fit the block (OP-13 removed): a border that
+        leaves no pixel gives 0 everywhere. The crop of the field is the outer product of those
+        of its blocks."""
         spec = self._spec(block, "_crop_weights")
-        # The OP-13 warning opens with the owner's part before its first dot: name the block.
         return spec.geometry._crop_weights_along(
             tuple(self.shape[a] for a in spec.axes),
             level,
             border,
+            end,
             owner=f"DataTensorProd (block {block})",
         )
 
@@ -385,13 +394,13 @@ def _from_entries(
             )
         entries.append(found)
     spatial = tuple(int(n) for n in nan.shape[2:])
-    union = np.logical_or.reduce(
+    union = np.any(
         [
             _on_product_grid(entry, spec, spatial)
             for entry, spec in zip(entries, specs, strict=True)
             if entry is not None
         ],
-        initial=False,
+        axis=0,
     )
     grid = np.asarray(np.broadcast_to(union, spatial), dtype=bool)
     _check_stray_nan(nan, grid, cls)

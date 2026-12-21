@@ -1,7 +1,9 @@
-"""The oracle of the border crop of step 2, M-BORDER2 (``docs/maths_step2.md`` §6.13; register card
+"""The oracle of the border crop of step 2, M-CROP (``docs/maths.md`` §1.12; register card
 LF57, issue #158), for the blocks of tensor products: one width per block, from the history of
-that block alone; the low-pass scale of a block keeps its border of 1.0.0 (OP-81); the window of a
-mean, the larger width in each block, without the invalid samples.
+that block alone; ``spec_crop_width_tensor_prod`` gives a block at its low-pass scale the border
+of M-BORDER-TENSORPROD, 0 (OP-81), where the statistics take, since LF60, the widths of
+M-LOWPASS, "Windows" (``spec_windows_lowpass_tensor_prod``, ``tests/spec/test_lowpass.py``); the
+window of a mean, the larger width in each block, without the invalid pixels.
 
 The widths of the blocks are those of the Cartesian oracle (``test_crop_cartesian.py``, which holds
 the independent check): 2 px for a first-layer map; 3 px for a second-layer map with j3 = j2 in a
@@ -18,7 +20,7 @@ import pytest
 from estel._spec import cartesian, common
 from estel._spec import tensor_prod as spec
 
-pytestmark = pytest.mark.maths("M-BORDER2")
+pytestmark = pytest.mark.maths("M-CROP")
 
 BLOCKS = (2, 1)
 SHAPE = (16, 16, 16)
@@ -46,7 +48,7 @@ class TestWidths:
     def test_each_block_takes_the_width_of_its_own_history(
         self, histories: Any, levels: tuple[int, int], expected: list[int]
     ) -> None:
-        """Block 0 is a 2D block of 16 x 16, block 1 a 1D block of 16 samples; the width of
+        """Block 0 is a 2D block of 16 x 16, block 1 a 1D block of 16 pixels; the width of
         each depends on its own history and level only, and is that of the Cartesian oracle on
         the block alone."""
         actual = spec.spec_crop_width_tensor_prod(
@@ -61,8 +63,10 @@ class TestWidths:
 
     def test_a_block_at_its_low_pass_scale_keeps_its_border_of_1_0_0(self) -> None:
         """J = (2, 2), the scale j = (2, 0): block 0 at its low-pass scale, an empty history at
-        level 2. Its border is that of M-BORDER-TENSORPROD, 0 (OP-81), though the cascade of two
-        downsamplings, were it counted, would crop it."""
+        level 2. ``spec_crop_width_tensor_prod`` gives it the border of M-BORDER-TENSORPROD, 0
+        (OP-81), though the cascade of two downsamplings, were it counted, would crop it. The
+        statistics no longer use this width there: since LF60 they take the widths of M-LOWPASS,
+        "Windows" (``spec_windows_lowpass_tensor_prod``)."""
         actual = spec.spec_crop_width_tensor_prod(
             SHAPE, BLOCKS, ((), (0,)), (2, 0), L, (False, False)
         )
@@ -111,7 +115,7 @@ class TestWindow:
         actual = spec.spec_crop_window_tensor_prod((8, 8, 4), BLOCKS, [[2, 0], [1, 1]])
         np.testing.assert_array_equal(actual, expected)
 
-    def test_the_invalid_samples_leave_the_window(self) -> None:
+    def test_the_invalid_pixels_leave_the_window(self) -> None:
         invalid = np.zeros((8, 8, 4), dtype=bool)
         invalid[3, 3, 1] = invalid[0, 0, 0] = True
         expected = np.zeros((8, 8, 4), dtype=bool)
@@ -128,7 +132,7 @@ class TestWindow:
             spec.spec_crop_window_tensor_prod((8, 8, 4), BLOCKS, widths)
 
     def test_an_empty_window_gives_nan(self) -> None:
-        """A width of 2 on a block of 4 samples is not reduced (OP-13 removed): the window is
+        """A width of 2 on a block of 4 pixels is not reduced (OP-13 removed): the window is
         empty, and the mean NaN."""
         window = spec.spec_crop_window_tensor_prod((8, 8, 4), BLOCKS, [[1, 2]])
         assert not window.any()

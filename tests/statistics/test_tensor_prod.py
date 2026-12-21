@@ -26,6 +26,7 @@ from numpy.typing import NDArray
 
 import estel
 from estel import Data1D, Data2D, DataTensorProd, STStatistics
+from estel._spec import common as spec_common
 from estel._spec import tensor_prod as spec
 from estel.backend import _registry
 from estel.io import _schema
@@ -37,7 +38,16 @@ from estel.scattering._plan import (
 from estel.statistics import _grid, _layout, _normalization, _statistics
 from estel.statistics._arrays import constant
 from tests._statistics import statistics_of
-from tests.parity._compare import assert_parity, full_grid, load_fixture, read_manifest
+from tests.parity._compare import (
+    SINGLE,
+    assert_parity,
+    compares,
+    full_grid,
+    load_fixture,
+    read_manifest,
+    wavelet_terms_tensor_prod,
+    without_removed_means,
+)
 from tests.statistics.test_layout import _static_elements
 
 pytestmark = pytest.mark.maths(
@@ -46,7 +56,7 @@ pytestmark = pytest.mark.maths(
 GEOMETRIES = {"2D": Data2D, "1D": Data1D}
 AXES = {"2D": 2, "1D": 1}
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
-MODES = {"ST": "st", None: "none"}
+GRID_FAMILIES = FAMILIES[2:]
 
 
 @cache
@@ -68,14 +78,15 @@ def _plan(
 ) -> STPlanTensorProd:
     data = DataTensorProd(field, [GEOMETRIES[b] for b in blocks], pbc=pbc)
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-34
+        # OP-3: the means that the crop leaves without pixels (G, D).
+        warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
         return build_statistics_plan_tensor_prod(data, J, **options)
 
 
-def _buffer(layout: _layout.Layout, grids: dict[str, NDArray[Any]]) -> Any:
+def _buffer(layout: _layout.Layout, grids: dict[str, NDArray[Any]], partial: bool = False) -> Any:
     """The buffer of ``layout`` filled from STL's full grids, with NumPy: each entry at its
     position, its real part, then its imaginary part if it has one; on the current backend, in
-    float64."""
+    float64. With ``partial``, the positions the grids do not hold, NaN there, stay NaN."""
     n_batch = int(grids["mean"].shape[0])
     floats = np.full((n_batch, layout.n_floats), np.nan)
     for grid in layout.grids:
@@ -86,7 +97,7 @@ def _buffer(layout: _layout.Layout, grids: dict[str, NDArray[Any]]) -> Any:
         floats[:, entries.first] = values.real
         floats[:, entries.first[entries.is_complex] + 1] = values.imag[:, entries.is_complex]
     # Every position of the layout holds a coefficient of STL: none falls on a NaN.
-    assert np.isfinite(floats).all()
+    assert partial or np.isfinite(floats).all()
     return _registry.current_backend().asarray(floats, "float64", None)
 
 
@@ -95,20 +106,22 @@ def _numpy(x: Any) -> NDArray[Any]:
 
 
 def _scattering_runs() -> list[Any]:
+    """The configurations whose fixture holds STL's run with ``lowpass="ST"``: ESTEL has no
+    ``lowpass`` (maths.md M-LP), and its positions at the wavelet scales are those of STL's runs
+    with ``None`` too, whose S1 and S2 there are bit for bit those of ``"ST"`` in STL."""
     return [
-        pytest.param(name, lowpass, id=f"{name}-{MODES[lowpass]}")
+        pytest.param(name, id=f"{name}-st")
         for name, config in _parameters("scattering_tensor_prod")["configs"].items()
-        for lowpass in config["lowpass"]
+        if "ST" in config["lowpass"]
     ]
 
 
-@pytest.mark.parametrize(("name", "lowpass"), _scattering_runs())
-def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
+@pytest.mark.parametrize("name", _scattering_runs())
+def test_positions_equal_the_fixture(name: str) -> None:
     """For every configuration of ``scattering_tensor_prod``, the layout built from the per-block
-    index sets holds a coefficient exactly where STL's full grid is finite, family by family: the
-    values placed in the buffer come back through ``full_grid`` with STL's shapes and NaN at
-    the same positions (transfer document, Part II, §14.3). S3 and S4 of ``lowpass=None`` are those
-    of ``"ST"`` (maths.md M-LP)."""
+    index sets holds a coefficient exactly where the oracle computes one, and STL's full grid at
+    its scales, family by family (``_positions_since_lf6``; transfer document, Part II, §14.3;
+    maths.md M-LOWPASS)."""
     parameters = _parameters("scattering_tensor_prod")
     config = parameters["configs"][name]
     case = parameters["cases"][config["case"]]
@@ -119,124 +132,287 @@ def test_positions_equal_the_fixture(name: str, lowpass: str | None) -> None:
         case["blocks"],
         case["pbc"],
         case["J"],
-        lowpass=lowpass,
         cross_matrix=None if matrix is None else np.array(matrix),
     )
-    prefix = f"{name}_{MODES[lowpass]}"
+    prefix = f"{name}_st"
     grids = {
         "mean": arrays[f"{prefix}_mean"],
         "var": arrays[f"{prefix}_var"],
-        **{f: full_grid(arrays, f"{prefix}_{f}") for f in ("S1", "S2")},
-        **{f: full_grid(arrays, f"{name}_st_{f}") for f in ("S3", "S4")},
+        **{f: full_grid(arrays, f"{prefix}_{f}") for f in GRID_FAMILIES},
     }
-    stats = statistics_of(_buffer(_layout.layout_tensor_prod(plan), grids), plan)
+    _positions_since_lf6(plan, grids, name, case, arrays[f"{name}_field"].shape[2:])
+
+
+def _oracle_positions(
+    case: dict[str, Any], spatial_shape: tuple[int, ...], stl: dict[str, NDArray[Any]]
+) -> dict[str, NDArray[np.bool_]]:
+    """Where the oracle computes a coefficient, True in a full grid without
+    the batch axis, from its index sets and its windows (``spec_windows_lowpass_tensor_prod``),
+    without its statistics: where its window keeps 2 pixels or more (M-COV, "The window"), at the
+    orientations of its scales, one along a block at its low-pass scale. The channel pairs are
+    those of STL's grid, and so are ``mean`` and ``var``: LF6 changes neither. The oracle's
+    statistics on three blocks take 9 s of CPU; their windows 0.1 s."""
+    blocks = [AXES[b] for b in case["blocks"]]
+    defaults = spec.spec_defaults_tensor_prod(blocks, spatial_shape)
+    J, L = case["J"] or defaults["J"], defaults["L"]  # noqa: N806
+    sets = spec.spec_index_sets_lowpass_tensor_prod(J, [True] * len(blocks))
+    windows = spec.spec_windows_lowpass_tensor_prod(
+        spatial_shape,
+        blocks,
+        J,
+        L,
+        case["pbc"],
+        [True] * len(blocks),
+        dict.fromkeys(sets["all"]),
+        dict.fromkeys(sets["S3"]),
+    )
+    extended = [j_a + 1 for j_a in J]
+    grids = {f: np.isfinite(stl[f]).any(axis=0) for f in ("mean", "var")}
+    for family, n_scales in (("S1", 1), ("S2", 1), ("S3", 2), ("S4", 3)):
+        channels = np.isfinite(stl[family]).reshape(*stl[family].shape[:3], -1).any(axis=(0, -1))
+        grid = np.zeros((*extended * n_scales, *L * n_scales), dtype=bool)
+        for scales, window in windows[family].items():
+            scales = (scales,) if n_scales == 1 else scales
+            if int(window.sum()) < 2:
+                continue
+            kept = tuple(
+                slice(0, L[a] if j[a] < J[a] else 1) for j in scales for a in range(len(J))
+            )
+            grid[tuple(i for j in scales for i in j) + kept] = True
+        grids[family] = channels.reshape(*channels.shape, *(1,) * grid.ndim) & grid
+    return grids
+
+
+def _positions_since_lf6(
+    plan: STPlanTensorProd,
+    stl: dict[str, NDArray[Any]],
+    name: str,
+    case: dict[str, Any],
+    spatial_shape: tuple[int, ...],
+) -> None:
+    """Since LF6 (maths.md M-LOWPASS): the layout holds a coefficient
+    exactly where the oracle computes one (``_oracle_positions``), but the terms 0 whatever the
+    data, which the plan leaves out and the oracle computes; and, at STL's scales, exactly where
+    STL's grid is finite, but the S1 and S2 of the scales with a low-pass filter
+    (``_compare.REMOVED``), and S3 and S4 where they are not compared. The positions of the
+    layout are compared as flat indices, without a full grid of values: that of S4 on D's three
+    blocks has 24 million entries."""
+    grids = _oracle_positions(case, spatial_shape, stl)
+    for family, *scales in plan.loop.zero:
+        grids[family][(slice(None),) * 2 + tuple(j for s in scales for j in s)] = False
+    layout = _layout.layout_tensor_prod(plan)
     for family in FAMILIES:
-        assert_parity(_numpy(stats.full_grid(family)), grids[family])
+        grid = layout.grid(family)
+        assert grid.shape == grids[family].shape, family
+        flat = _layout.flat_positions(layout.entries(family).positions, grid.shape)
+        np.testing.assert_array_equal(np.sort(flat), np.flatnonzero(grids[family]), family)
+        if family in ("mean", "var"):
+            continue
+        expected = stl[family]
+        trimmed = grids[family][tuple(slice(n) for n in expected.shape[1:])]
+        at_stl = np.broadcast_to(np.where(trimmed, 1.0, np.nan), expected.shape).copy()
+        if family in ("S1", "S2"):
+            at_stl, expected = (
+                without_removed_means(g, "scattering_tensor_prod", name) for g in (at_stl, expected)
+            )
+        elif not compares("scattering_tensor_prod", name, family):
+            continue
+        np.testing.assert_array_equal(np.isnan(at_stl), np.isnan(expected), family)
+
+
+def _padded(values: NDArray[Any], shape: tuple[int, ...]) -> NDArray[Any]:
+    """``values``, a full grid with its batch axis, at the start of each axis of a full grid of
+    ``shape`` without it, NaN elsewhere: the entries of the low-pass scales that ``values`` has
+    not (M-LOWPASS), at the end of each scale axis of the layout."""
+    empty = complex(np.nan, np.nan) if np.iscomplexobj(values) else np.nan
+    padded = np.full((*values.shape[:1], *shape), empty, dtype=values.dtype)
+    padded[tuple(slice(n) for n in values.shape)] = values
+    return padded
 
 
 @cache
-def _statistics_tensor_prod() -> dict[str, Any]:
-    """The three runs of ``statistics_tensor_prod`` (``norm="self"``, ``norm="ref"`` by its
-    reference, ``norm="self"`` with ``ref_batch_mean``), from the raw statistics of the oracle on
-    the fixture's fields."""
+def _plan_of(key: str) -> STPlanTensorProd:
+    """The plan of the field ``key`` of ``statistics_tensor_prod``."""
     parameters = _parameters("statistics_tensor_prod")
-    arrays = _arrays("statistics_tensor_prod")
     blocks, pbc, J = parameters["blocks"], parameters["pbc"], parameters["J"]  # noqa: N806
-
-    def run(key: str, norm: str, ref: Any = None, batch_mean: bool = False) -> STStatistics:
-        raw = spec.spec_apply_tensor_prod(
-            arrays[key],
-            [AXES[b] for b in blocks],
-            pbc,
-            J,
-            lowpass="ST",
-            norm="none",
-            standardize=False,  # STL's default (OP-120)
-        )
-        plan = _plan(arrays[key], blocks, pbc, J)
-        buffer = _buffer(_layout.layout_tensor_prod(plan), raw)
-        return statistics_of(buffer, plan, ref, norm=norm, ref_batch_mean=batch_mean)
-
-    store = run("field", "self")
-    return {
-        "store": store,
-        "load": run("other_field", "ref", store._reference),
-        "store_batch_mean": run("field", "self", batch_mean=True),
-    }
+    return _plan(_arrays("statistics_tensor_prod")[key], blocks, pbc, J)
 
 
-def test_normalisation_equals_the_fixture() -> None:
-    """``statistics_tensor_prod``: the normalised statistics of the three runs, their references
-    (``var_ref``, ``S2_ref_sqrt_chan_diag``) and the real and complex flat vectors equal STL's
-    (maths.md M-NORM-TENSORPROD, M-FLAT). S1 and S2 are normalised at every scale, the low-pass
-    scales included, S3 and S4 by the wavelet scales of the reference only."""
+@cache
+def _raw_buffer(key: str) -> Any:
+    """The raw statistics of the oracle (``norm="none"``) on the field ``key`` of
+    ``statistics_tensor_prod``, in the buffer of its layout, the low-pass scales of M-LOWPASS
+    included, which the test of the normalisation does not compare (0.15 s of CPU on one field).
+    Read only, never changed."""
+    parameters = _parameters("statistics_tensor_prod")
+    blocks, pbc, J = parameters["blocks"], parameters["pbc"], parameters["J"]  # noqa: N806
+    raw = spec.spec_apply_tensor_prod(
+        _arrays("statistics_tensor_prod")[key],
+        [AXES[b] for b in blocks],
+        pbc,
+        J,
+        norm="none",
+        standardize=False,  # STL's default (OP-120)
+    )
+    layout = _layout.layout_tensor_prod(_plan_of(key))
+    return _buffer(layout, {g.name: _padded(raw[g.name], g.shape) for g in layout.grids}, True)
+
+
+@cache
+def _normalised(run: str) -> STStatistics:
+    """The run ``run`` of ``statistics_tensor_prod``: ``store`` (``norm="self"``), ``load``
+    (``norm="ref"`` by the reference of ``store``, on the other field) or ``store_batch_mean``
+    (``norm="self"`` with ``ref_batch_mean``), from the raw statistics of the oracle. Each run
+    computes only what it needs: the tests of the runs may run in different workers."""
+    if run == "load":
+        reference = _normalised("store")._reference
+        plan = _plan_of("other_field")
+        return statistics_of(_raw_buffer("other_field"), plan, reference, norm="ref")
+    batch_mean = run == "store_batch_mean"
+    plan = _plan_of("field")
+    return statistics_of(_raw_buffer("field"), plan, norm="self", ref_batch_mean=batch_mean)
+
+
+# One test per run, each computing only what its run needs (0.3 s of CPU for the three
+# together); in one worker, they share the oracle's raw statistics of each field.
+@pytest.mark.xdist_group("statistics_tensor_prod_normalisation")
+@pytest.mark.parametrize("run", ["store", "load", "store_batch_mean"])
+def test_normalisation_equals_the_fixture(run: str) -> None:
+    """``statistics_tensor_prod``: the normalised statistics of each of the three runs and their
+    references (``S2_ref_sqrt_chan_diag``) equal STL's (maths.md M-NORM-TENSORPROD), but what LF33
+    changed (``tests/parity/_compare.REMOVED``): ``var``, which ``norm="self"`` still sets to 1, its
+    reference, and S1 and S2 at the one scale M-COV corrects, and since LF6 the S1 and S2 of the
+    scales with a low-pass filter, whose level changed; the other entries are compared at STL's
+    scales."""
     arrays = _arrays("statistics_tensor_prod")
-    for run, stats in _statistics_tensor_prod().items():
-        var_ref = arrays[
-            "store_batch_mean_var_ref" if run == "store_batch_mean" else "store_var_ref"
-        ]
-        scale = float(np.sqrt(np.max(arrays[f"{run}_var"] * var_ref)))
-        assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{run}_mean"], scale=scale)
-        assert_parity(_numpy(stats.full_grid("var")), arrays[f"{run}_var"])
-        for family in ("S1", "S2", "S3", "S4"):
-            assert_parity(_numpy(stats.full_grid(family)), full_grid(arrays, f"{run}_{family}"))
-        if run != "load":
-            assert stats._reference is not None
-            assert_parity(_numpy(stats._reference.var), arrays[f"{run}_var_ref"])
-            assert_parity(_numpy(stats._reference.s2_sqrt), full_grid(arrays, f"{run}_s2_ref"))
-    store = _statistics_tensor_prod()["store"]
-    assert_parity(_numpy(store.to_vector()), arrays["vector_real"])
-    assert_parity(_numpy(store._to_complex_vector()), arrays["vector_complex"])
+    stats = _normalised(run)
+    var_ref = arrays["store_batch_mean_var_ref" if run == "store_batch_mean" else "store_var_ref"]
+    scale = float(np.sqrt(np.max(arrays[f"{run}_var"] * var_ref)))
+    assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{run}_mean"], scale=scale)
+    if run == "store":
+        assert_parity(_numpy(stats.full_grid("var")), arrays["store_var"])
+    grids = {f: (_numpy(stats.full_grid(f)), full_grid(arrays, f"{run}_{f}")) for f in FAMILIES[2:]}
+    if run != "load":
+        assert stats._reference is not None
+        s2_ref = full_grid(arrays, f"{run}_s2_ref")
+        grids["s2_ref"] = (_numpy(stats._reference.s2_sqrt), s2_ref)
+    for family, (found, expected) in grids.items():
+        # LF6: at STL's scales, the low-pass entries of S3 and S4 left out.
+        found = wavelet_terms_tensor_prod(found, expected, 2 if family == "s2_ref" else 3)
+        if family in ("S1", "S2", "s2_ref"):
+            found, expected = (
+                without_removed_means(g, "statistics_tensor_prod", SINGLE)
+                for g in (found, expected)
+            )
+        assert_parity(found, expected)
+
+
+def test_complex_vector_equals_the_fixture() -> None:
+    """``statistics_tensor_prod``: the complex flat vector of STL's own statistics, placed in the
+    layout, equals STL's complex vector (M-FLAT), once the entries that STL has not, the low-pass
+    entries of S3 and S4 (M-LOWPASS), are left out. Since LF6 the real vector is not compared
+    here: the real entries of S4 that STL has not hold NaN and 0 in it, so its floats no longer
+    split by entry. Cut from ``test_normalisation_equals_the_fixture``: it needs no oracle."""
+    arrays = _arrays("statistics_tensor_prod")
+    plan = _plan_of("field")
+    layout = _layout.layout_tensor_prod(plan)
+    stl = {
+        **{f: arrays[f"store_{f}"] for f in FAMILIES[:2]},
+        **{f: full_grid(arrays, f"store_{f}") for f in FAMILIES[2:]},
+    }
+    for grid in layout.grids:
+        # Since LF6 the layout holds the low-pass entries of S3 and S4, at the end of each scale
+        # axis, which STL has not: NaN there, left out of the vectors below.
+        stl[grid.name] = _padded(stl[grid.name], grid.shape)
+    of_stl = statistics_of(_buffer(layout, stl, partial=True), plan)
+    # The entries STL has, in the complex form: one number per entry, NaN elsewhere.
+    entries = _numpy(of_stl._to_complex_vector()).reshape(-1)
+    expected = spec_common.spec_flatten(stl, flatten_complex=False)
+    assert_parity(entries[~np.isnan(entries)], expected)
+    assert_parity(expected, arrays["vector_complex"])
 
 
 # ---------------------------------------------------------------------- memory
 
 
-def _three_blocks() -> STPlanTensorProd:
-    """2D + 1D + 1D, 16 x 16 x 16 x 16, J = (2, 2, 2), L = (4, 2, 2), with the low-pass filter
-    of every block: its full-grid S4 has 2,097,152 entries for 262,144 coefficients."""
+@cache
+def _three_blocks(*J: int) -> STPlanTensorProd:  # noqa: N803 (maths.md notation)
+    """2D + 1D + 1D, 16 x 16 x 16 x 16, L = (4, 2, 2), with the low-pass filter of every block.
+    Cached: the plan is frozen, and no test changes it."""
     field = np.zeros((1, 1, 16, 16, 16, 16))
-    return _plan(field, ["2D", "1D", "1D"], [True, False, True], [2, 2, 2])
+    return _plan(field, ["2D", "1D", "1D"], [True, False, True], list(J))
 
 
-def test_three_block_layout_allocates_no_full_grid(monkeypatch: pytest.MonkeyPatch) -> None:
+def _layout_and_tables(plan: STPlanTensorProd) -> tuple[_layout.Layout, Any]:
+    """The layout of ``plan`` and the tables of its normalisation."""
+    present = _grid.auto_scales_tensor_prod(plan)
+    layout = _layout.layout_tensor_prod(plan)
+    tables = _normalization._norm_tables(layout, present.shape, present.tobytes())
+    return layout, tables
+
+
+# The two tests of the layout at J = (2, 2, 2) share its plan in one worker.
+@pytest.mark.xdist_group("three_block_layout")
+def test_three_block_layout_holds_fewer_static_elements_than_coefficients() -> None:
+    """The static arrays of the layout of a small three-block tensor product and of the tables
+    of its normalisation hold fewer elements than the coefficients the layout stores: one row
+    per chunk, and one row of orientations per kind (decision of 22 November 2026 on #23; task
+    T3.6). Cut from ``test_three_block_layout_allocates_no_full_grid``.
+
+    The layout at J = (2, 2, 2): 751,513 coefficients. Since LF6 a family has up to 2^(3B)
+    orientation shapes, each a kind: at J = (2, 1, 1), 82 kinds of S4 hold 82 x 4,096
+    orientations, more than its coefficients."""
+    layout, tables = _layout_and_tables(_three_blocks(2, 2, 2))
+    n_coefficients = sum(layout.entries(g.name).n_entries for g in layout.grids)
+    # maths.md §3.9, since LF6: S1 and S2 9 x 5 x 5, S3 57 x 17 x 17, S4 313 x 49 x 49
+    # coefficients, the low-pass filter of every block in S3 and S4.
+    assert n_coefficients == 2 + 2 * 9 * 5 * 5 + 57 * 17**2 + 313 * 49**2
+    assert _static_elements((layout, tables)) < n_coefficients
+
+
+@pytest.mark.xdist_group("three_block_layout")
+def test_three_block_layout_allocates_no_full_grid() -> None:
     """Building the layout of a small three-block tensor product and the tables of its
     normalisation allocates nothing the size of its full grid, not even a boolean mask (decision
-    of 22 November 2026 on #23; task T3.6), and their static arrays hold fewer elements than the
-    coefficients the layout stores: one row per chunk. Applying the maps (the normalisation of
-    ``norm="self"``, ``to_vector``, ``select``) makes no constant that large either."""
+    of 22 November 2026 on #23; task T3.6). Their static arrays hold fewer elements than the
+    coefficients the layout stores
+    (``test_three_block_layout_holds_fewer_static_elements_than_coefficients``), and applying
+    the maps makes no constant as large as the coefficients
+    (``test_three_block_maps_make_no_constant_as_large_as_the_coefficients``): cut from this
+    test, which took 0.5 s of CPU with them.
 
-    def build(plan: STPlanTensorProd) -> tuple[_layout.Layout, Any]:
-        present = _grid.auto_scales_tensor_prod(plan)
-        layout = _layout.layout_tensor_prod(plan)
-        tables = _normalization._norm_tables(
-            layout,
-            present.shape,
-            present.tobytes(),
-            int(np.prod(plan.L)),
-            _normalization.blocks_tensor_prod(plan),
-        )
-        return layout, tables
-
+    The layout at J = (2, 2, 2): 80,621,568 entries in the full grid."""
     # A tiny tensor product first, so that the one-time costs of NumPy are not counted.
-    build(_plan(np.zeros((1, 1, 8, 8, 8)), ["2D", "1D"], [True, True], [1, 1]))
-    plan = _three_blocks()
+    _layout_and_tables(_plan(np.zeros((1, 1, 8, 8, 8)), ["2D", "1D"], [True, True], [1, 1]))
+    plan = _three_blocks(2, 2, 2)
     _layout.layout_tensor_prod.cache_clear()
     _normalization._norm_tables.cache_clear()
+    # The rows of the corners too: the test before it, in its group, builds this very layout.
+    _grid._corner_row.cache_clear()
     tracemalloc.start()
     try:
-        layout, tables = build(plan)
+        layout, _ = _layout_and_tables(plan)
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
     full_grid_entries = sum(int(np.prod(g.shape, dtype=np.int64)) for g in layout.grids)
-    n_coefficients = sum(layout.entries(g.name).n_entries for g in layout.grids)
-    # maths.md §3.9: S1 and S2 9 x 5 x 5, S3 16² x 3³, S4 16³ x 4³ coefficients.
-    assert n_coefficients == 2 + 2 * 9 * 5 * 5 + 16**2 * 3**3 + 16**3 * 4**3
-    assert full_grid_entries == 2 + 2 * 3**3 * 16 + 8**2 * 16**2 + 8**3 * 16**3
-    # Less than a boolean mask of the full grid, one byte per entry (2.1 MB here).
+    assert full_grid_entries == 2 + 2 * 3**3 * 16 + 3**6 * 16**2 + 3**9 * 16**3
+    # Less than a boolean mask of the full grid, one byte per entry (81 MB here).
     assert peak < full_grid_entries
-    assert _static_elements((layout, tables)) < n_coefficients
+
+
+def test_three_block_maps_make_no_constant_as_large_as_the_coefficients(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Applying the maps of a small three-block tensor product (the normalisation of
+    ``norm="self"``, ``to_vector``, ``select``) makes no constant as large as the coefficients
+    the layout stores (decision of 22 November 2026 on #23; task T3.6). On J = (2, 1, 1),
+    73,382 coefficients: on 1.5 million floats, at J = (2, 2, 2), they took 1.1 s of CPU. Cut
+    from ``test_three_block_layout_allocates_no_full_grid``."""
+    plan = _three_blocks(2, 1, 1)
+    layout = _layout.layout_tensor_prod(plan)
+    n_coefficients = sum(layout.entries(g.name).n_entries for g in layout.grids)
+    assert n_coefficients == 2 + 2 * 9 * 3 * 3 + 57 * 7**2 + 313 * 15**2
 
     sizes: list[int] = []
 
@@ -262,9 +438,13 @@ def test_three_block_layout_allocates_no_full_grid(monkeypatch: pytest.MonkeyPat
 @cache
 def _two_channels() -> STStatistics:
     """Case C of maths.md §3 with two channels, normalised by itself: low-pass scales in both
-    blocks (S1 and S2 with four orientation shapes), from the oracle."""
-    store: STStatistics = _statistics_tensor_prod()["store"]
-    return store
+    blocks (S1 and S2 with four orientation shapes), the plan of ``statistics_tensor_prod``.
+    The tests of the accessors compare no value with the oracle or with STL: positive values
+    drawn at random fill the layout, without the 0.3 s of CPU of the oracle."""
+    plan = _plan_of("field")
+    floats = np.random.default_rng(5).random((2, _layout.layout_tensor_prod(plan).n_floats))
+    buffer = _registry.current_backend().asarray(floats + 0.5, "float64", None)
+    return statistics_of(buffer, plan, norm="self")
 
 
 def test_full_grid_is_refused_above_the_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -273,11 +453,12 @@ def test_full_grid_is_refused_above_the_threshold(monkeypatch: pytest.MonkeyPatc
     threshold is lowered here rather than allocating gigabytes."""
     stats = _two_channels()
     s4 = _layout.full_grid_bytes(stats._layout, "S4", 2, 8)
-    assert s4 == 2 * 2 * 2 * (2 * 1) ** 3 * (4 * 2) ** 3 * 16
+    # J = (2, 1) and the low-pass filter of each block in S3 and S4: J' = (3, 2) (M-LOWPASS).
+    assert s4 == 2 * 2 * 2 * (3 * 2) ** 3 * (4 * 2) ** 3 * 16
     monkeypatch.setattr(STPlanTensorProd, "_full_grid_limit", s4 - 1)
     with pytest.raises(ValueError, match=r"GiB.*to_vector\(\).*select"):
         stats.full_grid("S4")
-    assert _numpy(stats.full_grid("S3")).shape == (2, 2, 2, 2, 1, 2, 1, 4, 2, 4, 2)
+    assert _numpy(stats.full_grid("S3")).shape == (2, 2, 2, 3, 2, 3, 2, 4, 2, 4, 2)
 
 
 def test_select_takes_family_and_channels() -> None:
@@ -380,19 +561,46 @@ def test_save_and_load_round_trip(tmp_path: Path) -> None:
     )
 
 
-def test_load_of_other_lowpass_flags_asks_to_recompute(tmp_path: Path) -> None:
-    """A file whose low-pass flags differ from those its blocks now give is of another version,
-    not damaged: ``load`` asks to recompute, with its own message, not chained to the message of
-    a damaged file (maths.md M-LP)."""
+def test_load_of_a_file_written_before_lf6_asks_to_recompute(tmp_path: Path) -> None:
+    """A file of a tensor product written before LF6 for them records the low-pass flag of each
+    block, which no file records since: it is of another version, not damaged, and ``load``
+    asks to recompute, with its own message, not chained to the message of a damaged file
+    (maths.md M-LOWPASS, "Tensor products")."""
     _two_channels().save(tmp_path / "tensor_prod.npz")
     arrays, content = _schema.read(tmp_path / "tensor_prod.npz", _schema.STATISTICS_FORMAT)
-    content["plan"]["lowpass_blocks"] = [not flag for flag in content["plan"]["lowpass_blocks"]]
+    assert "lowpass_blocks" not in content["plan"]
+    content["plan"]["lowpass_blocks"] = [True, True]  # as a file of 1.0.0 records them
     _schema.write(tmp_path / "other.npz", _schema.STATISTICS_FORMAT, arrays, content)
     with pytest.raises(
-        ValueError, match=r"^the file has the low-pass flags \[False, False\], but its blocks now"
+        ValueError, match=r"^the file .* holds the statistics of a tensor product written by"
     ) as raised:
         STStatistics.load(tmp_path / "other.npz")
-    assert str(raised.value).endswith("recompute the statistics.")
+    assert str(raised.value).endswith("save them with STStatistics.save.")
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.parametrize("recorded", [None, "missing"], ids=["none", "missing"])
+def test_load_of_a_file_without_lowpass_filters_asks_to_recompute(
+    tmp_path: Path, recorded: str | None
+) -> None:
+    """A file of a tensor product whose plan records ``"lowpass": null``, as one saved with
+    ``lowpass=None`` before its removal, or no ``lowpass`` at all, holds statistics without the
+    low-pass filters of its blocks, which this version always computes (maths.md M-LP): ``load``
+    asks to recompute, with its own message, not chained to that of a damaged file. Files
+    record ``"ST"``, their format unchanged."""
+    _two_channels().save(tmp_path / "tensor_prod.npz")
+    arrays, content = _schema.read(tmp_path / "tensor_prod.npz", _schema.STATISTICS_FORMAT)
+    assert content["plan"]["lowpass"] == "ST"
+    if recorded is None:
+        content["plan"]["lowpass"] = None
+    else:
+        del content["plan"]["lowpass"]
+    _schema.write(tmp_path / "other.npz", _schema.STATISTICS_FORMAT, arrays, content)
+    message = "records lowpass=None" if recorded is None else "records no lowpass"
+    with pytest.raises(
+        ValueError, match=rf"^the file .* tensor product whose plan {message},"
+    ) as raised:
+        STStatistics.load(tmp_path / "other.npz")
     assert raised.value.__cause__ is None
 
 
@@ -428,8 +636,6 @@ def test_reference_of_other_tensor_prod_data_is_accepted() -> None:
     [
         pytest.param("J", ["2D", "1D"], (32, 32, 16), [3, 1], id="J"),
         pytest.param("blocks", ["1D", "2D"], (8, 16, 16), [1, 2], id="blocks"),
-        # 9 is odd: block 1 has no low-pass filter (M-LP).
-        pytest.param("low-pass flags", ["2D", "1D"], (16, 16, 9), [2, 1], id="low-pass"),
     ],
 )
 def test_reference_of_other_tensor_prod_data_is_refused(
@@ -438,9 +644,9 @@ def test_reference_of_other_tensor_prod_data_is_refused(
     shape: tuple[int, ...],
     J: list[int],  # noqa: N803 (maths.md notation)
 ) -> None:
-    """A reference from a tensor product whose blocks, J or low-pass flags differ is refused
-    with an error naming what differs (maths.md M-NORM-TENSORPROD; transfer document, Part IV,
-    R-Y03)."""
+    """A reference from a tensor product whose blocks or J differ is refused with an error
+    naming what differs (maths.md M-NORM-TENSORPROD; transfer document, Part IV, R-Y03). The
+    low-pass flags never differ: every block has its low-pass filter (M-LP)."""
     reference = _two_channels()._reference
     assert reference is not None
     plan = _plan(np.zeros((2, 2, *shape)), blocks, [True, True], J)

@@ -48,7 +48,10 @@ After 1.0.0, a point of the mathematics is fixed in four steps, never silently:
 | M-RED | iso, angular\_fourier, scale\_cosine | 1 |
 | M-PS | Spectra per geometry: in 1.0.0, the four 2D estimators only (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)); 1D, tensor-product and HEALPix spectra in step 2 ([LF10](../register/LF10.md), formerly LF23; [LF24](../register/LF24.md)) | 1 |
 | M-SYN | Loss, weights, Gaussian start, frozen pixels, Nyquist pre-filter | 1 |
-| `M-LP2` (`docs/maths_step2.md` §6.4) | Low-pass filters in every geometry and in S3/S4 | 2 |
+| M-CROP (`docs/maths.md` §1.12; LF57) | The border crop of the means of non-periodic data, from the share of the padding in each pixel | 2 |
+| M-WIN (`docs/maths.md` §1.13; LF33) | The windows of the means: one window per pair | 2 |
+| M-COV (`docs/maths.md` §1.14; LF33) | Centred covariances | 2 |
+| M-LOWPASS (`docs/maths.md` §1.15; LF6, LF60) | The low-pass filter in every geometry and in S3/S4, and the crop of its terms | 2 |
+| M-MASK-TENSORPROD (`docs/maths.md` §3.11; LF8) | NaN masks in tensor products | 2 |
 | none yet (LF7) | Positive spectrum estimator for non-periodic data | 2 |
-| none yet (LF8) | NaN masks in tensor products | 2 |
 | M-CANON | The canonical coefficient set, for the compact layout | 2 |

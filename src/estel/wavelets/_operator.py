@@ -5,9 +5,9 @@ Internal: ESTEL computes scattering statistics, and STL's ``data.get_wavelet_op(
 public counterpart (transfer document, Part IV, §22, "Wavelet operator, internal"). ``STOperator``,
 its plan and its loop go through this module for everything that depends on the wavelets and on the
 geometry: level by level, the convolution by the wavelets, the downsampling, the level of each
-scale and the shape of each level, the border rule (maths.md M-BORDER), the mask rules (M-MASK,
-M-DOWN-MASK), and the defaults of J and L (M-DEF, M-DEF-1D). They see scales, levels, maps and
-weights only.
+scale and the shape of each level, the border rule (maths.md M-CROP, on 1D and 2D data and on
+each block of a tensor product), the mask rules (M-MASK, M-DOWN-MASK), and the defaults of J and
+L (M-DEF, M-DEF-1D). They see scales, levels, maps and weights only.
 
 Like ``STOperator``, the wavelet operator is a static part plus arrays, applied by pure
 functions:
@@ -24,7 +24,8 @@ functions:
   only: :meth:`WaveletOperator.apply` and :meth:`WaveletOperator.downsample` are the pure
   functions the loop calls, on maps, scales and levels; on single-domain data,
   :meth:`WaveletOperatorSingleDomain.mean_weights` gives the plan the weights of its means, and
-  on a tensor product ``WaveletOperatorTensorProd.block_crop`` the crop of each block.
+  on a tensor product ``WaveletOperatorTensorProd.block_crop`` the crop of each block, of the
+  width :meth:`WaveletPlanSingleDomain.crop_width` of that block (M-CROP).
 
 The plans and the filters follow the tree of geometries (reference, §2.3.1). :class:`WaveletPlan`,
 abstract, is the root of the plans: :class:`WaveletPlanSingleDomain`, abstract, with its leaves
@@ -41,11 +42,13 @@ filters only through their hooks; an abstract class cannot be built.
 The code proper to each geometry stays in the hooks of its ``Data`` subclass and in the NumPy
 functions that build its tables. Only this module calls the hooks of filtering and
 downsampling, ``_conv(x, tables, level)``, ``_downsample(x, weights, level)`` and
-``_crop_weights(level, border)``, and only this module reads the banks of ``estel.wavelets``
+``_crop_weights(level, border, end)``, and only this module reads the banks of ``estel.wavelets``
 and the mask builders of ``estel.data``: CI checks it (reference, §2.4). A tensor product composes
 the plans and arrays of its blocks in ``_operator_tensor_prod.py``, whose operator calls the hooks
-of ``DataTensorProd`` block by block. The low-pass filter is described here and applied with its
-first user, the tensor products (task T3.2).
+of ``DataTensorProd`` block by block. The low-pass filter is described here, the smoothing of a
+downsampling step without its stride at the level of the last scale (maths.md M-LOWPASS):
+:meth:`WaveletOperatorSingleDomain.lowpass` on 1D, 2D and HEALPix data,
+``WaveletOperatorTensorProd.lowpass`` on tensor products.
 
 **Scales and levels** (maths.md M-NOT; transfer document, Part III, §19.12, point 5): a scale ``j``
 indexes a wavelet, a level ``d`` a resolution, the data downsampled ``d`` times. The plan holds the
@@ -56,11 +59,12 @@ else reads it there: in 1.0.0 scale ``j`` is computed at level d = j (STL's ``j_
 
 from __future__ import annotations
 
+import functools
 import math
-import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
+from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Self, TypeVar, cast
 
 import numpy as np
@@ -71,7 +75,13 @@ from ..backend import _registry
 from ..backend._protocol import DType
 from ..data._base import Data, DownsampleWeights, _StaticMask
 from ..data._healpix import DataHealpix
-from ..data._masks import BoolMap, MaskMaps, RealMap, build_mask_maps_cartesian
+from ..data._masks import (
+    BoolMap,
+    MaskMaps,
+    RealMap,
+    build_mask_maps_cartesian,
+    downsample_step_cartesian,
+)
 from ..data._static import read_only
 from ..data._tensor_prod import DataTensorProd
 from ._banks_cartesian import (
@@ -87,20 +97,20 @@ from ._checks import _check_n_orientations, _is_int
 History = tuple[int, ...]
 """The scales (not levels) of the convolutions applied to an operand, in order: ``()`` for the
 field, ``(j,)`` for first-layer data, ``(j2, j3)`` for second-layer data (STL's
-``conv_history``)."""
+``conv_history``). On data with the low-pass scale, the scale J is that of the low-pass filter Φ
+(maths.md M-LOWPASS): ``(J,)`` the low-pass map of the field, ``(j1, J)`` that of the modulus of
+scale j1, ``(J, J)`` that of the modulus of the low-pass map."""
 
 Level = tuple[int, ...]
 """A level of any geometry, as a tuple: ``(d,)`` for single-domain data, the multi-index
 d = (d₀, …, d_{B-1}) of a tensor product, the field downsampled d_a times along block a
 (maths.md M-NOT, M-NOT-TENSORPROD; the segments of ``statistics._layout``)."""
 
-LowpassRealization = Literal["smoothing_cascade"]
-
 Box = tuple[tuple[int, int], ...]
 """A rectangle of pixels of a level: its bounds ``(start, stop)`` on each spatial axis."""
 
 WindowKind = Literal["full", "slice", "weights"]
-"""The kinds of the window of a mean (maths_step2.md M-WIN)."""
+"""The kinds of the window of a mean (maths.md M-WIN)."""
 
 COMPLEX: dict[FloatDType, DType] = {"float32": "complex64", "float64": "complex128"}
 
@@ -112,7 +122,9 @@ _K = TypeVar("_K", bound=Hashable)
 
 def border_width_cartesian(history: History, level: int, kernel_size: int, pbc: bool) -> int:
     """The border β of maths.md M-BORDER ("fully flexible"), in pixels at ``level``, of data
-    convolved at the scales ``history`` (STL ``_get_crop_border_size_fully_flexible``). As in
+    convolved at the scales ``history`` (STL ``_get_crop_border_size_fully_flexible``). Since
+    LF57 no mean of ESTEL takes it (M-CROP, :meth:`WaveletPlanSingleDomain.crop_width`): it stays
+    as STL's rule, which the parity fixtures of the plan record. As in
     M-BORDER, ``j``, ``j2`` and ``j3`` below are scales and ``d`` is ``level``: the exponents
     are differences of levels written with scales, exact while scale j is computed at level
     d = j (maths.md OP-62).
@@ -134,6 +146,111 @@ def border_width_cartesian(history: History, level: int, kernel_size: int, pbc: 
         f"history={history}: the scattering transform convolves at most twice, so a history "
         "has 0, 1 or 2 scales (maths.md M-BORDER)."
     )
+
+
+CROP_EPSILON_CARTESIAN = 0.05
+"""ε of maths.md M-CROP: a pixel leaves the window of a map where the padding carries more
+than this share of its value. A constant of ESTEL, not an option."""
+
+
+def _fraction_step_cartesian(
+    f: NDArray[np.float64], moduli: NDArray[np.float64], before: int, after: int, stride: int
+) -> NDArray[np.float64]:
+    """One operation of maths.md M-CROP on the padded fractions ``f``, ``(lead, *spatial)``,
+    of a non-periodic map: the correlation of that operation with the moduli of its taps,
+    ``moduli``, over their sum, on ``f`` padded by ``before`` and ``after`` pixels of 1 on each
+    spatial axis, keeping one pixel in ``stride``. A wavelet (M-CONV): ⌊K/2⌋ on each side,
+    stride 1; a downsampling (M-DOWN): 2 before, 3 after, stride 2. A loop over the taps of one
+    kernel, in NumPy, when a plan is built."""
+    ndim = moduli.ndim
+    lead = f.ndim - ndim
+    spatial = f.shape[lead:]
+    padded = np.pad(f, [(0, 0)] * lead + [(before, after)] * ndim, constant_values=1.0)
+    total = np.zeros((*f.shape[:lead], *(-(-n // stride) for n in spatial)))
+    for tap in np.ndindex(moduli.shape):
+        window: tuple[Any, ...] = (
+            ...,
+            *(slice(t, t + n, stride) for t, n in zip(tap, spatial, strict=True)),
+        )
+        total = total + float(moduli[tap]) * padded[window]
+    out: NDArray[np.float64] = total / moduli.sum()
+    return out
+
+
+def _rectangle_width_cartesian(fraction: NDArray[np.float64]) -> int:
+    """β of maths.md M-CROP ("The crop"): the smallest width such that the fraction is at most
+    ε on the level without β pixels at both ends of each axis. A pixel n with f > ε needs
+    β > its distance to the nearest end of any axis, min over i of min(n_i, N_i - 1 - n_i), so β
+    is the largest of these distances plus 1, 0 when no pixel exceeds ε. When every pixel
+    needs it, β reaches ⌈min N / 2⌉ and the window is empty: the width is not reduced (OP-13
+    is removed)."""
+    distance = np.full(fraction.shape, min(fraction.shape), dtype=np.int64)
+    for axis, n in enumerate(fraction.shape):
+        index = np.arange(n)
+        shape = [n if a == axis else 1 for a in range(fraction.ndim)]
+        distance = np.minimum(distance, np.minimum(index, n - 1 - index).reshape(shape))
+    exceeding = distance[fraction > CROP_EPSILON_CARTESIAN]
+    return int(np.max(exceeding)) + 1 if exceeding.size else 0
+
+
+@functools.lru_cache(maxsize=32)
+def crop_widths_cartesian(
+    spatial: tuple[int, ...],
+    n_orientations: int,
+    kernel_size: int,
+    scale_levels: tuple[int, ...],
+) -> Mapping[tuple[History, int], int]:
+    """The widths β of maths.md M-CROP of the maps of non-periodic 1D or 2D data of
+    full-resolution shape ``spatial``: for each history ``(j,)`` and ``(j2, j3)``, j2 ≤ j3, the
+    width of the window of the map at the level of its last scale, where its means are taken
+    (M-S1 to M-S4), keyed ``(history, level)``; and for each ``(j,)`` at the level of the last
+    scale too, the width β of the modulus of scale j that the low-pass filter smooths there
+    (M-LOWPASS, "Windows").
+
+    The padded fraction f starts at 0 on the field at level 0; a downsampling, from one level to
+    the next, and a wavelet ψ_l at the level of its scale apply :func:`_fraction_step_cartesian`
+    with the moduli of the smoothing kernel (M-SMOOTH-2D, M-SMOOTH-1D) or of ψ_l (M-WAV-2D,
+    M-WAV-1D); the modulus leaves f unchanged. f is computed for every orientation index, l for
+    one filtering and (l2, l3) for two, and the largest is kept, pixel by pixel: one fraction
+    per map, and one width per map from :func:`_rectangle_width_cartesian`. The low-pass filter
+    (:meth:`WaveletPlanCartesian.crop_sides`) and the mask are not counted (M-CROP). NumPy
+    float64, once per configuration: the
+    fractions of a first filtering are shared by every second filtering of it.
+    """
+    ndim = len(spatial)
+    smoothing = np.abs(smoothing_kernel_cartesian(ndim))
+    wavelets = np.abs(wavelet_bank_cartesian(ndim, n_orientations, kernel_size))
+    half = kernel_size // 2
+
+    def down(f: NDArray[np.float64]) -> NDArray[np.float64]:
+        return _fraction_step_cartesian(f, smoothing, 2, 3, 2)
+
+    def filtered(f: NDArray[np.float64]) -> NDArray[np.float64]:
+        """The fractions after each ψ_l, on a new axis before the spatial ones."""
+        steps = [_fraction_step_cartesian(f, k, half, half, 1) for k in wavelets]
+        return np.stack(steps, axis=-1 - ndim)
+
+    def record(history: History, f: NDArray[np.float64], level: int) -> None:
+        """The width of ``history`` at ``level``, f its fractions there, one per orientation
+        index: the largest of them, pixel by pixel, gives the window."""
+        peak = f.reshape(-1, *f.shape[f.ndim - ndim :]).max(axis=0)
+        widths.append(((history, level), _rectangle_width_cartesian(peak)))
+
+    widths: list[tuple[tuple[History, int], int]] = []
+    fields = [np.zeros(spatial)]  # the field at each level, f = 0 at level 0
+    for _ in range(max(scale_levels)):
+        fields.append(down(fields[-1]))
+    for j2, level2 in enumerate(scale_levels):
+        first = filtered(fields[level2])
+        record((j2,), first, level2)
+        current = level2  # the level of ``first``, downsampled towards that of j3
+        for j3 in range(j2, len(scale_levels)):
+            for _ in range(current, scale_levels[j3]):
+                first = down(first)
+            current = scale_levels[j3]
+            record((j2, j3), filtered(first), current)
+        record((j2,), first, current)
+    return MappingProxyType(dict(widths))
 
 
 def default_scales_cartesian(data: Data) -> int:
@@ -171,7 +288,7 @@ def default_orientations_cartesian(data: Data) -> int:
 
 @dataclass(frozen=True, eq=False)
 class MeanWeights:
-    """The static weights of one mean (maths.md M-MEAN, M-BORDER, M-MASK).
+    """The static weights of one mean (maths.md M-MEAN, M-CROP, M-MASK).
 
     The mean of an array ``a`` at ``level`` is ``sum(weights · a) / denominator`` over the
     spatial axes (reference, §3.1.1), which is STL's ``maskmean`` of the cropped array.
@@ -180,26 +297,29 @@ class MeanWeights:
     level: int
     """The resolution level of the mean."""
     border: int
-    """The border width β of M-BORDER, in pixels at ``level``, before the reduction of a
-    border too large for the grid (OP-13); the reduction, if any, is in ``weights``."""
+    """The width of the crop at the start of each axis, in pixels at ``level`` (M-CROP; 0 on
+    HEALPix): the larger of the widths of the operands, never reduced to fit the grid."""
+    border_end: int
+    """The same at the end of each axis: :attr:`border`, but for the means of low-pass maps
+    (M-LOWPASS, "Windows")."""
     weights: RealMap
     """1 on the pixels that enter the mean, 0 on the border crop and on invalid pixels; a
     read-only float64 array of the spatial shape at ``level``. The means of one call to
-    ``WaveletOperatorSingleDomain.mean_weights`` with the same level, border and invalid pixels
-    share one array: the weights are stored once per distinct level, border and mask."""
+    ``WaveletOperatorSingleDomain.mean_weights`` with the same level, borders and invalid pixels
+    share one array: the weights are stored once per distinct level, borders and mask."""
     denominator: float
     """The number of pixels that enter the mean, ``weights.sum()``, at least 1: a mean with
     no valid pixel has no ``MeanWeights`` (OP-3)."""
     box: Box | None = None
     """When the window is a rectangle, its bounds ``(start, stop)`` on each spatial axis:
     ``weights`` is 1 inside and 0 outside, and the mean is a sum over a slice, or over the
-    whole grid, with no weights (maths_step2.md M-WIN). ``None`` when it is not: data with
+    whole grid, with no weights (maths.md M-WIN). ``None`` when it is not: data with
     missing values."""
 
     @property
     def kind(self) -> WindowKind:
-        """The kind of the window (maths_step2.md M-WIN; transfer document, Part III, §19.12, point
-        1): ``"full"``, every pixel of the level; ``"slice"``, a rectangle; ``"weights"``, a 0/1
+        """The kind of the window (maths.md M-WIN; transfer document, Part III, §19.12, point 1):
+        ``"full"``, every pixel of the level; ``"slice"``, a rectangle; ``"weights"``, a 0/1
         map."""
         if self.box is None:
             return "weights"
@@ -289,21 +409,19 @@ class WaveletPlanSingleDomain(WaveletPlan):
     scale_levels: tuple[int, ...]
     """For each scale ``j`` of 0 … J-1, the resolution level at which it is computed: the
     level of the data its wavelet convolves, and of the maps that convolution gives. In 1.0.0,
-    level d = j (STL's ``j_to_dg``); the low-pass filter without final downsampling (LF6) or
-    voices (LF41) change this field only."""
+    level d = j (STL's ``j_to_dg``); voices (LF41) change this field only. The low-pass scale J
+    has its own, :attr:`lowpass_level`; :meth:`level_of` gives that of any scale."""
     levels: tuple[int, ...]
     """The resolution levels the loop goes through, in order: 0 … the largest of
     :attr:`scale_levels` (0 … J-1 in 1.0.0)."""
     level_shapes: tuple[tuple[int, ...], ...]
     """The spatial shape at each level of :attr:`levels`."""
-    lowpass_realization: LowpassRealization
-    """How the low-pass filter φ_J is realised: in 1.0.0, ``"smoothing_cascade"``, the cascade
-    of the smoothing kernels of J downsamplings, as in STL (maths.md M-NOT, M-LP)."""
     lowpass_level: int
-    """The level at which the low-pass filter is read, one below the level of the last wavelet
-    scale: J in 1.0.0, the data downsampled J times. The single-domain statistics of 1.0.0 compute
-    no low-pass coefficient, and their :attr:`levels` stop before it; a block of a tensor product
-    with a low-pass filter goes down to it (:attr:`has_lowpass`; task T3.2)."""
+    """The level at which the low-pass filter is read: that of the last wavelet scale, J-1, where
+    the smoothing of the next downsampling step is applied without its stride (maths.md
+    M-LOWPASS), on 1D, 2D and HEALPix data and along every block of a tensor product. A plan
+    built without it (``_wavelet_plan_cartesian(..., lowpass=False)``, which only tests do) has
+    a ``lowpass_level`` of J, one past its :attr:`levels`."""
     masks: MaskMaps | None
     """The static masks and reweighting maps of the data (M-DOWN-MASK, M-MASK), or ``None``
     when no value is missing."""
@@ -312,9 +430,14 @@ class WaveletPlanSingleDomain(WaveletPlan):
     @property
     def has_lowpass(self) -> bool:
         """Whether the plan goes down to :attr:`lowpass_level`, so that the low-pass filter is
-        computed (maths.md M-LP): a block of a tensor product whose sizes are divisible by 2^J,
-        with ``lowpass="ST"``."""
+        computed: always on 1D, 2D and HEALPix data and on every block of a tensor product
+        (maths.md M-LOWPASS, M-LP)."""
         return self.lowpass_level in self.levels
+
+    def level_of(self, j: int) -> int:
+        """The level of scale ``j``: that of a wavelet scale, j < J, or of the low-pass filter,
+        j = J (:attr:`scale_levels`, :attr:`lowpass_level`)."""
+        return self.lowpass_level if j == self.J else self.scale_levels[j]
 
     @property
     def wavelet_levels(self) -> tuple[int, ...]:
@@ -339,9 +462,26 @@ class WaveletPlanSingleDomain(WaveletPlan):
         ``None``."""
 
     @abstractmethod
-    def border(self, history: History, level: int) -> int:
-        """The border β, in pixels at ``level``, of data convolved at the scales ``history``
-        (M-BORDER)."""
+    def crop_width(self, history: History, level: int) -> int:
+        """The width β of the window of a map of single-domain data, or of a block of a tensor
+        product along that block, in pixels at ``level``, convolved at the scales ``history``
+        (M-CROP on 1D and 2D data and blocks, 0 on HEALPix)."""
+
+    def crop_sides(self, history: History, level: int) -> tuple[int, int]:
+        """The widths of the window of a map of single-domain data at the start and at the end of
+        each axis, in pixels at ``level``: :meth:`crop_width` twice, but for a low-pass map on
+        non-periodic 1D and 2D data (:meth:`WaveletPlanCartesian.crop_sides`)."""
+        width = self.crop_width(history, level)
+        return width, width
+
+    @property
+    @abstractmethod
+    def proves_zero_mean(self) -> bool:
+        """Whether every wavelet map of this plan is proved to have a zero mean over its window,
+        so that no covariance of such maps is corrected (maths.md M-COV, "What the plan
+        centres"): periodic Cartesian data without a mask; never on HEALPix. The low-pass map of
+        the field, Φ x, is proved to have one under the same condition; the low-pass map of a
+        modulus never."""
 
     def invalid(self, history: History, level: int) -> BoolMap | None:
         """The invalid pixels at ``level`` of data convolved at the scales ``history``
@@ -413,6 +553,32 @@ class WaveletPlanSingleDomain(WaveletPlan):
             reweight = masks.wav_reweight[(level + 1, j)]
         return ~invalid, reweight
 
+    def lowpass_maps(self) -> dict[History, tuple[BoolMap, RealMap]]:
+        """The static maps of the low-pass filter Φ at :attr:`lowpass_level`, as those of
+        :meth:`downsample_maps`, for each map it is applied to, by its history: ``()`` the field,
+        ``(j,)`` the modulus of scale j < J, ``(J,)`` that of the low-pass map (maths.md M-LOWPASS,
+        "With a mask"). Empty when no value is missing, or without the low-pass scale."""
+        if self.masks is None:
+            return {}
+        masks, level = self.masks, self.lowpass_level
+        return {
+            history: (~_invalid(masks, self.scale_levels, history, level), reweight)
+            for history, reweight in masks.lowpass_reweight.items()
+        }
+
+    @abstractmethod
+    def lowpass_static(self, maps: RealMap, history: History, tables: Any = None) -> RealMap:
+        """Φ in NumPy float64, on ``maps`` ``(n, *level_shape)`` at :attr:`lowpass_level`, as the
+        loop applies it to a map of ``history`` (maths.md M-LOWPASS, "Realisation", "With a
+        mask"), for the checks of the plan when the operator is built. ``tables``: those
+        :func:`build_wavelet_plan_with_tables_single_domain` returned with this plan, or
+        ``None``."""
+
+    @abstractmethod
+    def lowpass_reads(self, window: BoolMap, tables: Any = None) -> BoolMap:
+        """The pixels at :attr:`lowpass_level` that Φ reads to give its outputs on ``window``;
+        ``tables`` as for :meth:`lowpass_static`."""
+
 
 @dataclass(frozen=True, eq=False)
 class WaveletPlanCartesian(WaveletPlanSingleDomain):
@@ -432,10 +598,72 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         """:func:`build_wavelet_filters_cartesian`; 1D and 2D plans have no ``tables``."""
         return build_wavelet_filters_cartesian(self, backend_name, dtype, device)
 
-    def border(self, history: History, level: int) -> int:
-        """The border β, in pixels at ``level``, of data convolved at the scales ``history``
-        (M-BORDER; :func:`border_width_cartesian`)."""
-        return border_width_cartesian(history, level, self.kernel_size, self.pbc)
+    def lowpass_static(self, maps: RealMap, history: History, tables: Any = None) -> RealMap:
+        """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_static`: the invalid inputs of a
+        map of ``history`` set to 0, the smoothing step without its stride
+        (``downsample_step_cartesian``), the reweighting. 1D and 2D plans have no ``tables``."""
+        valid, reweight = self.lowpass_maps().get(history, (None, None))
+        axes = tuple(range(maps.ndim - self.ndim, maps.ndim))
+        inputs = maps if valid is None else np.where(valid, maps, 0.0)
+        s = smoothing_kernel_cartesian(self.ndim)
+        out = downsample_step_cartesian(inputs, s, self.pbc, axes, decimate=False)
+        return np.asarray(out if reweight is None else out * reweight, dtype=np.float64)
+
+    def lowpass_reads(self, window: BoolMap, tables: Any = None) -> BoolMap:
+        """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_reads`: each output reads the
+        pixels under the nonzero taps of the smoothing kernel, after a padding of ``(K-1)//2``
+        before the first, circular if periodic, the nearest edge otherwise (M-DOWN). Every tap
+        of the kernel is nonzero, so the taps fill a box and the pixels read are found one axis
+        after the other, in a time linear in the size of the level."""
+        s = smoothing_kernel_cartesian(self.ndim)
+        if not bool(np.all(s != 0)):
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                "lowpass_reads: the smoothing kernel has a zero tap, so its taps do not fill a box "
+                "(maths.md M-SMOOTH-2D, M-SMOOTH-1D)."
+            )
+        found = np.asarray(window, dtype=bool)
+        for axis, size in enumerate(s.shape):
+            lo = -((size - 1) // 2)
+            found = _reads_along(found, axis, lo, lo + size - 1, self.pbc)
+        return found
+
+    def crop_width(self, history: History, level: int) -> int:
+        """The width β of maths.md M-CROP, in pixels at ``level``, of the map convolved at the
+        scales ``history``: 0 for the field and with ``pbc``, otherwise from the padded
+        fraction of the map (:func:`crop_widths_cartesian`)."""
+        if self.pbc or not history:
+            return 0
+        widths = crop_widths_cartesian(
+            self.spatial_shape, self.L, self.kernel_size, self.scale_levels
+        )
+        if (history, level) not in widths:
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                f"crop_width(history={history!r}, level={level!r}): a history is (j,) or "
+                f"(j2, j3) with 0 ≤ j2 ≤ j3 < J = {self.J}, taken at the level of its last "
+                "scale, where its means are (maths.md M-CROP, M-S1 to M-S4)."
+            )
+        return widths[(history, level)]
+
+    def crop_sides(self, history: History, level: int) -> tuple[int, int]:
+        """The widths of maths.md M-CROP on both sides, :meth:`crop_width`; for a map whose last
+        filter is the low-pass filter Φ, the scale J, those of M-LOWPASS ("Windows"): β at the
+        start and max(β, q) at the end, with β the width of M-CROP of the map without its Φ, 0
+        when no wavelet has filtered it, and q the number of times Φ was applied. Both 0 with
+        ``pbc``."""
+        if self.pbc or not history or history[-1] != self.J:
+            return super().crop_sides(history, level)
+        beta = self.crop_width(tuple(j for j in history if j < self.J), level)
+        return beta, max(beta, history.count(self.J))
+
+    @property
+    def proves_zero_mean(self) -> bool:
+        """On a periodic domain without a mask: the window of a map is its whole level, where a
+        convolution by a wavelet, whose taps sum to zero, has a zero sum (maths.md M-COV). The
+        plan of a block of a tensor product holds no mask: that of the product is read apart
+        (``scattering._tensor_prod``)."""
+        return self.pbc and self.mask is None
 
 
 def build_wavelet_plan_single_domain(
@@ -466,7 +694,7 @@ def build_wavelet_plan_with_tables_single_domain(
 
     By default J = ⌊log₂ min N⌋ - 2, and L = 4 in 2D, 1 in 1D (M-DEF, M-DEF-1D). Raises when J
     is not an integer ≥ 1, the sizes are not divisible by 2^(J-1) (M-DATA-2D, OP-8) or, with
-    ``pbc``, are below 2^J (M-DATA-2D, "Size"), and when
+    ``pbc``, do not exceed 2^J (M-DATA-2D, "Size"), and when
     L is not an integer ≥ 1, as STL accepts (transfer document, Part II, §12.5);
     :meth:`WaveletPlanSingleDomain.bank` checks L against the bank of the geometry. ``kernel_size``
     is K; ``None`` (the default) means K of the geometry, ``KERNEL_SIZE_CARTESIAN`` for 1D and 2D
@@ -483,7 +711,8 @@ def build_wavelet_plan_with_tables_single_domain(
 
     Beside the plan, the NumPy tables built with it, a value that only its own
     :meth:`WaveletPlanSingleDomain._build_filters` reads (``tables=``), so that the operator
-    builds them once (task T5.7): the tables of a masked HEALPix plan, ``None`` otherwise.
+    builds them once (task T5.7): the tables of a HEALPix plan (its low-pass filter, and with
+    missing values those of its masks), ``None`` for 1D and 2D data.
     """
     if not isinstance(data, Data):
         raise TypeError(
@@ -517,6 +746,7 @@ def build_wavelet_plan_with_tables_single_domain(
         n_orientations,
         wavelet or WAVELETS_CARTESIAN[0],
         size,
+        lowpass=True,
     )
     return plan, None
 
@@ -540,15 +770,17 @@ def _wavelet_plan_cartesian(
     wavelet: str,
     size: int,
     *,
-    lowpass: bool = False,
+    lowpass: bool,
 ) -> WaveletPlanCartesian:
     """The :class:`WaveletPlanCartesian` of a Cartesian ``geometry`` with the static metadata
     given, and J, L and K already validated: of data (:func:`build_wavelet_plan_single_domain`),
     or of one block of a tensor product (``estel.wavelets._operator_tensor_prod``).
 
-    With ``lowpass``, the plan goes down to the level of the low-pass filter too, one level
-    below that of its last wavelet scale (maths.md M-LP): the blocks of a tensor product that
-    have a low-pass filter (task T3.2). The single-domain statistics of 1.0.0 have none."""
+    ``lowpass`` says whether it has its low-pass filter, at the level of the last wavelet scale
+    (maths.md M-LOWPASS): True for 1D and 2D data and for every block of a tensor product
+    (M-LP), as every caller of ESTEL passes it. False is kept for the tests that need the index
+    sets without the low-pass scale; there is no default, so that no caller drops the filter
+    by omission."""
     ndim = cast(int, geometry.ndim)  # the class constant of a Cartesian geometry
     scale_levels, lowpass_level, levels = _levels_cartesian(n_scales, lowpass)
     # The blocks of a tensor product hold no mask: the masks of the product grid are those of
@@ -563,6 +795,7 @@ def _wavelet_plan_cartesian(
             kernel_size=size,
             threshold=geometry._nan_threshold,
             pbc=pbc,
+            lowpass=lowpass,
         )
     )
     static_mask = None if mask is None else _StaticMask(mask)
@@ -579,7 +812,6 @@ def _wavelet_plan_cartesian(
         scale_levels=scale_levels,
         levels=levels,
         level_shapes=tuple(tuple(n // 2**d for n in spatial) for d in levels),
-        lowpass_realization="smoothing_cascade",
         lowpass_level=lowpass_level,
         masks=masks,
         _key=(
@@ -594,23 +826,22 @@ def _wavelet_plan_cartesian(
             wavelet,
             scale_levels,
             levels,
+            lowpass_level,
         ),
     )
 
 
 def _levels_cartesian(n_scales: int, lowpass: bool) -> tuple[tuple[int, ...], int, tuple[int, ...]]:
     """The levels of a Cartesian plan with ``n_scales`` scales: the level of each scale, that of
-    the low-pass filter, and those the loop goes through, down to the low-pass level with
-    ``lowpass`` (:attr:`WaveletPlanSingleDomain.scale_levels`, ``lowpass_level``, ``levels``).
-    One function for the plan and for the check of its periodic axes
-    (:func:`_periodic_overrun_cartesian`)."""
+    the low-pass filter, and those the loop goes through
+    (:attr:`WaveletPlanSingleDomain.scale_levels`, ``lowpass_level``, ``levels``). One function
+    for the plan and for the check of its periodic axes (:func:`_periodic_overrun_cartesian`)."""
     # The level of each scale: in 1.0.0, scale j at level d = j (maths.md M-NOT).
     scale_levels = tuple(range(n_scales))
-    # The low-pass filter φ_J is read one level below the last wavelet scale: in 1.0.0, the
-    # cascade of the smoothing kernels of J downsamplings (M-LP). LF6 changes this line only.
-    lowpass_level = max(scale_levels) + 1
-    levels = tuple(range((lowpass_level if lowpass else max(scale_levels)) + 1))
-    return scale_levels, lowpass_level, levels
+    # The low-pass filter φ_J is read at the level of the last wavelet scale (M-LOWPASS); a plan
+    # without it has its lowpass_level one past its levels.
+    last = max(scale_levels)
+    return scale_levels, last if lowpass else last + 1, tuple(range(last + 1))
 
 
 # ---------------------------------------------------------------------- the arrays
@@ -635,6 +866,9 @@ class WaveletFilters(ABC):
     """Per ``(d, j)``, d a level but the last and j a scale computed at d or before, the maps
     of first-layer data convolved at j from d to d+1, or no entry without missing values
     (``WaveletPlanSingleDomain.downsample_maps(d, (j,))``)."""
+    lowpass_down: Mapping[History, tuple[Any, Any]]
+    """Per history of a map the low-pass filter is applied to, its ``(valid, reweight)`` maps, or
+    no entry without missing values (``WaveletPlanSingleDomain.lowpass_maps``)."""
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         _refuse_abstract(cls, "wavelet filters")
@@ -647,6 +881,12 @@ class WaveletFilters(ABC):
     @abstractmethod
     def _down_tables(self, level: int) -> Any:
         """The tables of the downsampling step from ``level`` to ``level + 1``."""
+
+    @abstractmethod
+    def _lowpass_tables(self, level: int) -> Any:
+        """The tables of the low-pass filter Φ at ``level``, the level of the low-pass filter: the
+        smoothing of the downsampling step from ``level`` without its stride (maths.md
+        M-LOWPASS), passed to ``Data._downsample`` with ``decimate=False``."""
 
     @property
     @abstractmethod
@@ -673,6 +913,9 @@ class WaveletFiltersCartesian(WaveletFilters):
     """Per ``(d, j)``, d a level but the last and j a scale computed at d or before, the maps
     of first-layer data convolved at j from d to d+1, or no entry without missing values
     (``WaveletPlanSingleDomain.downsample_maps(d, (j,))``)."""
+    lowpass_down: Mapping[History, tuple[Any, Any]] = field(default_factory=dict)
+    """Per history of a map the low-pass filter is applied to, its ``(valid, reweight)`` maps, or
+    no entry without missing values (``WaveletPlanSingleDomain.lowpass_maps``)."""
 
     # The hooks of WaveletFilters: the same tables at every level.
 
@@ -682,6 +925,10 @@ class WaveletFiltersCartesian(WaveletFilters):
 
     def _down_tables(self, level: int) -> Any:
         """The kernel of the downsampling step from ``level``: the smoothing kernel."""
+        return self.smoothing
+
+    def _lowpass_tables(self, level: int) -> Any:
+        """The kernel of the low-pass filter: the smoothing kernel, without the stride."""
         return self.smoothing
 
     @property
@@ -720,7 +967,25 @@ def build_wavelet_filters_cartesian(
         smoothing=backend.asarray(smoothing_kernel_cartesian(plan.ndim), dtype, device),
         field_down=field_down,
         modulus_down=modulus_down,
+        lowpass_down=lowpass_maps_of(plan, backend_name, dtype, device),
     )
+
+
+def lowpass_maps_of(
+    plan: WaveletPlanSingleDomain, backend_name: str, dtype: FloatDType, device: Any
+) -> dict[History, tuple[Any, Any]]:
+    """The ``(valid, reweight)`` maps of the low-pass filter of ``plan``, per history of the map
+    it smooths, on the backend in ``dtype`` (``WaveletPlanSingleDomain.lowpass_maps``; maths.md
+    M-LOWPASS, "With a mask"). Empty without missing values. Shared by the filters of every
+    geometry."""
+    backend = _registry.backend_named(backend_name)
+    return {
+        history: (
+            backend.asarray(np.asarray(valid, dtype=bool), "bool", device),
+            backend.asarray(np.asarray(reweight, dtype=np.float64), dtype, device),
+        )
+        for history, (valid, reweight) in plan.lowpass_maps().items()
+    }
 
 
 def downsample_maps_of(
@@ -837,8 +1102,8 @@ class WaveletOperator(ABC):
 
     @abstractmethod
     def lowpass(self, x: Any, level: Any, *args: Any, **kwargs: Any) -> Any:
-        """The last step of the low-pass filter φ, from ``level`` (maths.md M-LP). Pure. An
-        operator whose geometry does not compute it raises."""
+        """The last step of the low-pass filter φ, from ``level`` (maths.md M-LP, M-LOWPASS). Pure.
+        An operator whose geometry does not compute it raises."""
 
 
 class WaveletOperatorSingleDomain(WaveletOperator):
@@ -927,73 +1192,62 @@ class WaveletOperatorSingleDomain(WaveletOperator):
             )
         return self._plan.level_shapes[self._plan.levels.index(level)]
 
-    def lowpass(self, x: Any, level: int) -> Any:
-        """Raises: single-domain data have no low-pass coefficient in 1.0.0, as in STL
-        (maths.md M-LP); LF6 brings the low-pass filter to every geometry."""
-        raise NotImplementedError(
-            "the low-pass filter is computed only along the blocks of a tensor product in ESTEL "
-            '1.0.0: use estel.STOperatorTensorProd(data, lowpass="ST"). The statistics of '
-            "estel.STOperator have no low-pass coefficient, as in STL (maths.md M-LP); the "
-            "low-pass filter of every geometry comes with LF6."
-        )
-
     # ------------------------------------------------------------------ static rules
 
     def mean_weights(
-        self, means: Mapping[_K, tuple[Sequence[History], int]], stacklevel: int = 1
+        self, means: Mapping[_K, tuple[Sequence[History], int]]
     ) -> dict[_K, MeanWeights | None]:
         """The weights of the means ``means``: for each key, the histories of the operands of
         a (co)variance (the scales of their convolutions) and the level it is taken at
-        (M-MEAN, M-BORDER, M-MASK).
+        (M-MEAN, M-CROP, M-MASK).
 
-        The border of a mean is the larger of its operands' borders (M-BORDER, "fully
-        flexible"); the geometry turns it into crop weights (``Data._crop_weights``), reducing
-        a border too large for the grid as STL does, with one warning for all the means
-        (OP-13). Its invalid pixels are the union of its operands' masks (M-MASK,
-        "Covariances"). A mean with no pixel left has ``None`` (OP-3). Means with the same
-        level, border and invalid pixels share one weights array, so that the weights are
-        stored once per distinct level, border and mask. NumPy only: called once, when a plan
-        is built. ``stacklevel`` places the warning, as for ``warnings.warn``, from the caller
-        of this method: 1 for that caller, 2 for its caller.
+        The window of a mean is that of its map, or, for a pair, the intersection of the two
+        windows, the larger of their widths at each end of the axes (M-CROP, "A mean";
+        :meth:`WaveletPlanSingleDomain.crop_sides`); the geometry turns the widths into crop
+        weights (``Data._crop_weights``), never reduced
+        to fit the grid (the reduction of OP-13 is removed). Its invalid pixels are the union of
+        its operands' masks (M-MASK, "Covariances"), apart from the crop. A mean with no pixel
+        left has ``None``: the plan leaves it out, NaN with one warning (M-MEAN, OP-3). Means
+        with the same level, widths and invalid pixels share one weights array, so that the
+        weights are stored once per distinct level, widths and mask. NumPy only: called once,
+        when a plan is built.
         """
         plan = self._plan
-        borders = {
-            key: max(plan.border(h, level) for h in histories)
-            for key, (histories, level) in means.items()
-        }
-        needed = sorted({(level, borders[key]) for key, (_, level) in means.items()})
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            crops = {pair: self._data._crop_weights(*pair) for pair in needed}
-        if caught:
-            warnings.warn(caught[0].message, stacklevel=stacklevel + 1)
+
+        def widest(histories: Sequence[History], level: int) -> tuple[int, int]:
+            sides = [plan.crop_sides(h, level) for h in histories]
+            return max(start for start, _ in sides), max(end for _, end in sides)
+
+        borders = {key: widest(histories, level) for key, (histories, level) in means.items()}
+        needed = sorted({(level, *borders[key]) for key, (_, level) in means.items()})
+        crops = {found: self._data._crop_weights(*found) for found in needed}
         masks = plan.masks
         invalid = {
             key: None
             if masks is None
-            else np.logical_or.reduce(
-                [_invalid(masks, plan.scale_levels, h, level) for h in histories]
-            )
+            else np.any([_invalid(masks, plan.scale_levels, h, level) for h in histories], axis=0)
             for key, (histories, level) in means.items()
         }
-        # Level, border and invalid pixels: the means that share them share their weights.
+        # Level, borders and invalid pixels: the means that share them share their weights.
         signature = {
             key: (means[key][1], borders[key], b"" if found is None else found.tobytes())
             for key, found in invalid.items()
         }
         first = {signature[key]: key for key in reversed(list(means))}
         distinct = {
-            found: self._mean_weights(found[0], found[1], crops[found[:2]], invalid[key])
-            for found, key in first.items()
+            (level, sides, mask): self._mean_weights(
+                level, sides, crops[(level, *sides)], invalid[key]
+            )
+            for (level, sides, mask), key in first.items()
         }
         return {key: distinct[signature[key]] for key in means}
 
     @staticmethod
     def _mean_weights(
-        level: int, border: int, crop: RealMap, invalid: BoolMap | None
+        level: int, sides: tuple[int, int], crop: RealMap, invalid: BoolMap | None
     ) -> MeanWeights | None:
-        """The crop of ``border`` times the valid pixels, those outside ``invalid``, the union
-        of the operands' masks; ``None`` when no pixel is left (OP-3)."""
+        """The crop of the widths ``sides`` times the valid pixels, those outside ``invalid``, the
+        union of the operands' masks; ``None`` when no pixel is left (OP-3)."""
         if invalid is None:
             weights = np.array(crop, dtype=np.float64)
         else:
@@ -1004,7 +1258,8 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         weights.flags.writeable = False
         return MeanWeights(
             level=level,
-            border=border,
+            border=sides[0],
+            border_end=sides[1],
             weights=weights,
             denominator=denominator,
             box=window_box(weights),
@@ -1063,6 +1318,39 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         out = self._data._downsample(flat, weights, level)
         return xp.reshape(out, (*lead, *tuple(out.shape[2:])))
 
+    def lowpass(self, x: Any, level: int, history: History = ()) -> Any:
+        """Φ x, the low-pass filter (maths.md M-LOWPASS): the smoothing of one downsampling step
+        without its stride, normalised with the masks and reweighting maps of the plan when values
+        are missing. A plan without the low-pass scale (built with
+        ``_wavelet_plan_cartesian(..., lowpass=False)``, by tests only) has none, and this
+        raises.
+
+        ``x`` is ``(Nb, Nc, *O, *spatial)`` at ``level``, the level of the low-pass filter
+        (``lowpass_level``), and the result has its shape. ``history`` says what was applied to
+        ``x`` before, as for :meth:`downsample`: ``()`` for the field, ``(j,)`` for the modulus of
+        scale j < J, ``(J,)`` for that of the low-pass map. Pure."""
+        plan, filters = self._plan, self._arrays("lowpass")
+        if not plan.has_lowpass:
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                "lowpass: this plan has no low-pass filter, which every plan of 1D, 2D and "
+                "HEALPix data and of a block of a tensor product has (maths.md M-LOWPASS, M-LP)."
+            )
+        if level != plan.lowpass_level or len(history) > 1:
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                f"lowpass(level={level!r}, history={history!r}): the low-pass filter is applied at "
+                f"level {plan.lowpass_level} to the field, (), or to the modulus of one scale, "
+                "(j,) (maths.md M-LOWPASS)."
+            )
+        lead, spatial = self._split(x, level, "lowpass")
+        valid, reweight = (None, None) if plan.masks is None else filters.lowpass_down[history]
+        xp = _registry.backend_named(self._data.backend).xp
+        flat = xp.reshape(x, (lead[0], -1, *spatial))
+        weights = DownsampleWeights(filters._lowpass_tables(level), valid, reweight)
+        out = self._data._downsample(flat, weights, level, decimate=False)
+        return xp.reshape(out, (*lead, *spatial))
+
     def _arrays(self, function: str) -> WaveletFilters:
         if self._filters is None:
             raise ValueError(
@@ -1101,6 +1389,27 @@ class WaveletOperatorSingleDomain(WaveletOperator):
 # ---------------------------------------------------------------------- helpers
 
 
+def _reads_along(found: BoolMap, axis: int, lo: int, hi: int, pbc: bool) -> BoolMap:
+    """The pixels along ``axis`` that outputs on ``found`` read through the offsets ``lo`` …
+    ``hi``: output o reads o + d, wrapped if ``pbc``, clipped to the nearest edge otherwise.
+    Without wrap, pixel r is read by the outputs o of [r - hi, r - lo], and by every output whose
+    offsets clip onto it at an edge: o ≤ -lo for the first pixel, o ≥ n - 1 - hi for the last."""
+    n = found.shape[axis]
+    if pbc:
+        return np.asarray(
+            np.any([np.roll(found, d, axis=axis) for d in range(lo, hi + 1)], axis=0),
+            dtype=np.bool_,
+        )
+    r = np.arange(n)
+    start = np.where(r == 0, 0, np.maximum(0, r - hi))
+    stop = np.where(r == n - 1, n - 1, np.minimum(n - 1, r - lo))
+    zero = np.zeros_like(np.take(found, [0], axis=axis), dtype=np.int64)
+    counts = np.concatenate([zero, np.cumsum(found, axis=axis, dtype=np.int64)], axis=axis)
+    inside = np.take(counts, stop + 1, axis=axis) - np.take(counts, start, axis=axis)
+    shape = tuple(n if a == axis else 1 for a in range(found.ndim))
+    return np.asarray((inside > 0) & (start <= stop).reshape(shape), dtype=bool)
+
+
 def window_box(weights: RealMap) -> Box | None:
     """The rectangle a 0/1 window is, as its bounds on each axis, or ``None`` when the window
     is not a rectangle (or is empty): the smallest rectangle that holds its pixels, when it
@@ -1121,9 +1430,12 @@ def _invalid(
     masks: MaskMaps, scale_levels: tuple[int, ...], history: History, level: int
 ) -> BoolMap:
     """The invalid pixels at ``level`` of data convolved at the scales ``history``, each scale
-    ``j`` at its level ``scale_levels[j]`` (M-MASK; STL ``_find_mask``)."""
+    ``j`` at its level ``scale_levels[j]`` (M-MASK; STL ``_find_mask``); when the last is J, the
+    low-pass filter, those of its output (M-LOWPASS, "With a mask")."""
     if not history:
         return masks.full_res if level == 0 else masks.smooth_invalid[level]
+    if history[-1] == len(scale_levels):
+        return masks.lowpass_invalid[history[:-1]]
     if len(history) == 1:
         (j,) = history
         return masks.layer1[j] if level == scale_levels[j] else masks.wav_invalid[(level, j)]
@@ -1149,7 +1461,6 @@ def _check_scales_cartesian(
     tensor_prod: bool = False,
     pbc: bool = False,
     kernel_size: int = KERNEL_SIZE_CARTESIAN,
-    lowpass: str | None = None,
     pbc_label: str = "pbc",
 ) -> int:
     """J as an int, :func:`default_scales_of_cartesian` if ``value`` is None: at least 1, every
@@ -1160,9 +1471,9 @@ def _check_scales_cartesian(
     ``name`` is J, or J_a for block a; ``label`` the argument as the caller wrote it, J or J[a];
     ``what`` the grid; ``tensor_prod`` makes the messages cite the rules of tensor products
     (M-DEF-TENSORPROD, M-DATA-TENSORPROD) instead of those of Cartesian data. ``kernel_size`` is
-    K, already validated; ``lowpass`` the argument of a tensor product (``"ST"`` or ``None``),
-    ``None`` for single-domain data; ``pbc_label`` the argument that makes the grid periodic, as
-    the caller wrote it, pbc or pbc[a]."""
+    K, already validated; ``pbc_label`` the argument that makes the grid periodic, as the caller
+    wrote it, pbc or pbc[a]. The grid has its low-pass filter: 1D and 2D data and every block of
+    a tensor product always have it (maths.md M-LOWPASS, M-LP)."""
     default_rule, size_rule = _rules_cartesian(tensor_prod)
     if value is None:
         n = default_scales_of_cartesian(spatial, name, what, tensor_prod=tensor_prod)
@@ -1187,20 +1498,16 @@ def _check_scales_cartesian(
         )
     if pbc:
         _check_periodic_cartesian(
-            n, spatial, kernel_size, lowpass, source, label, what, size_rule, pbc_label
+            n, spatial, kernel_size, source, label, what, size_rule, pbc_label
         )
     return n
 
 
-def _has_lowpass_cartesian(spatial: tuple[int, ...], n_scales: int, lowpass: str | None) -> bool:
-    """Whether a Cartesian grid of full-resolution shape ``spatial`` with ``n_scales`` scales has
-    a low-pass filter: with ``lowpass="ST"``, a block of a tensor product whose sizes are all
-    divisible by 2^J_a (maths.md M-LP, OP-34); single-domain data (``lowpass=None``) never."""
-    return lowpass == "ST" and all(n % 2**n_scales == 0 for n in spatial)
-
-
 def _periodic_overrun_cartesian(
-    spatial: tuple[int, ...], n_scales: int, kernel_size: int, lowpass: bool
+    spatial: tuple[int, ...],
+    n_scales: int,
+    kernel_size: int,
+    lowpass: bool,
 ) -> tuple[int, int, int, str] | None:
     """The first step of the loop of a Cartesian plan that pads a periodic axis by more than the
     axis holds, which circular padding cannot give in one wrap: ``(level, size, width, step)``,
@@ -1210,7 +1517,8 @@ def _periodic_overrun_cartesian(
     Read from the levels of the plan (:func:`_levels_cartesian`): each level of a wavelet scale
     convolves, padding each axis by ⌊K/2⌋ (maths.md M-CONV), and each level but the last
     downsamples, padding it by 2 before and 3 after, the smoothing kernel (M-DOWN); with
-    ``lowpass``, the step from the level of the last scale is the low-pass filter (M-LP)."""
+    ``lowpass``, the smoothing from the level of the last scale is the low-pass filter
+    (M-LOWPASS), with the same padding."""
     scale_levels, _, levels = _levels_cartesian(n_scales, lowpass)
     smoothing = smoothing_kernel_cartesian(len(spatial)).shape
     down = max(max((k - 1) // 2, k // 2) for k in smoothing)
@@ -1219,8 +1527,10 @@ def _periodic_overrun_cartesian(
         steps: list[tuple[str, int]] = []
         if d <= max(scale_levels):
             steps.append(("convolution", kernel_size // 2))
-        if d < levels[-1]:
-            steps.append(("lowpass" if d == max(scale_levels) else "downsampling", down))
+        if d < max(scale_levels):
+            steps.append(("downsampling", down))
+        elif d == max(scale_levels) and lowpass:
+            steps.append(("lowpass", down))
         for step, width in steps:
             if width > size:
                 return d, size, width, step
@@ -1231,7 +1541,6 @@ def _check_periodic_cartesian(
     n_scales: int,
     spatial: tuple[int, ...],
     kernel_size: int,
-    lowpass: str | None,
     source: str,
     label: str,
     what: str,
@@ -1239,60 +1548,46 @@ def _check_periodic_cartesian(
     pbc_label: str,
 ) -> None:
     """Raise when a step of the loop would pad a periodic axis of the grid of full-resolution
-    shape ``spatial`` by more than it holds (:func:`_periodic_overrun_cartesian`): a periodic axis
-    must hold at least 2^J samples, 2^(J+1) along a block with a low-pass filter (maths.md
-    M-DATA-2D, "Size"). The message gives the smallest size that fits, the largest J that fits
-    these sizes, and, for a tensor product with ``lowpass="ST"``, ``lowpass=None`` (with the
-    largest J that then fits) when it lets a larger J fit. The arguments are those of
-    :func:`_check_scales_cartesian`, ``source`` the J it checks, as the message names it."""
-    has_lowpass = _has_lowpass_cartesian(spatial, n_scales, lowpass)
-    overrun = _periodic_overrun_cartesian(spatial, n_scales, kernel_size, has_lowpass)
+    shape ``spatial`` by more than it holds (:func:`_periodic_overrun_cartesian`): on 1D and 2D
+    data, and along every block of a tensor product, a periodic axis must hold more than 2^J
+    pixels, the low-pass filter included (maths.md M-DATA-2D, "Size"; M-LOWPASS). The message
+    gives the smallest size that fits and the largest J that fits these sizes. The arguments are
+    those of :func:`_check_scales_cartesian`, ``source`` the J it checks, as the message names
+    it."""
+    overrun = _periodic_overrun_cartesian(spatial, n_scales, kernel_size, True)
     if overrun is None:
         return
     level, size, width, step = overrun
 
-    def fits(m: int, option: str | None) -> bool:
+    def fits(m: int) -> bool:
         divisible = all(s % 2 ** (m - 1) == 0 for s in spatial)
-        with_lowpass = _has_lowpass_cartesian(spatial, m, option)
-        return (
-            divisible and _periodic_overrun_cartesian(spatial, m, kernel_size, with_lowpass) is None
-        )
+        return divisible and _periodic_overrun_cartesian(spatial, m, kernel_size, True) is None
 
-    unit = 2 ** (n_scales if has_lowpass else n_scales - 1)
+    unit = 2 ** (n_scales - 1)
     least = unit
-    while _periodic_overrun_cartesian((least,), n_scales, kernel_size, has_lowpass) is not None:
+    while _periodic_overrun_cartesian((least,), n_scales, kernel_size, True) is not None:
         least += unit
-    # The largest J that fits with the caller's lowpass, and, for a tensor product with
-    # lowpass="ST", the largest J that fits without a low-pass filter, if it is larger.
-    largest = max((m for m in range(1, n_scales) if fits(m, lowpass)), default=None)
+    largest = max((m for m in range(1, n_scales) if fits(m)), default=None)
     remedies = [f"{label} ≤ {largest}"] if largest is not None else []
-    if lowpass == "ST":
-        open_largest = max((m for m in range(1, n_scales + 1) if fits(m, None)), default=None)
-        if open_largest is not None and (largest is None or open_largest > largest):
-            remedies.append(
-                "lowpass=None"
-                if open_largest == n_scales
-                else f"lowpass=None with {label} ≤ {open_largest}"
-            )
-    samples = f"{size} sample{'s' if size != 1 else ''}"
+    pixels = f"{size} pixel{'s' if size != 1 else ''}"
     held = (
-        f"an axis holds {samples}"
+        f"an axis holds {pixels}"
         if level == 0
-        else f"after {level} downsampling{'s' if level > 1 else ''} an axis holds {samples}"
+        else f"after {level} downsampling{'s' if level > 1 else ''} an axis holds {pixels}"
     )
     the_step = {
         "convolution": "the convolution",
         "downsampling": "the next downsampling",
-        "lowpass": 'the last downsampling of the low-pass filter (lowpass="ST")',
+        "lowpass": "the smoothing of the low-pass filter",
     }[step]
     rules = ", ".join(
         [size_rule, "M-CONV" if step == "convolution" else "M-DOWN"]
-        + (["M-LP"] if has_lowpass else [])
+        + (["M-LOWPASS"] if step == "lowpass" else [])
     )
     use = ", ".join([*remedies, "or larger data"]) if remedies else "larger data"
     raise ValueError(
         f"{source} with {pbc_label}=True needs every axis of {what} to hold at least "
-        f"{least} samples{' with its low-pass filter' if has_lowpass else ''}, but its shape is "
+        f"{least} pixels, but its shape is "
         f"{tuple(spatial)}: {held}, and {the_step} pads it by {width}, more than a periodic "
         f"axis gives in one wrap (maths.md {rules}). Use {use}."
     )

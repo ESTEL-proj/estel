@@ -27,8 +27,9 @@ capabilities of the engine in the engine registry, which in 1.0.0 holds only ``"
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Sequence
-from typing import Any, ClassVar, TypeVar
+from typing import Any, ClassVar, Self, TypeVar
 
 import numpy as np
 
@@ -64,10 +65,12 @@ class STOperator:
         geometry, spatial shape, ``pbc``, mask and number of channels fix the operator, and on
         HEALPix its ``depth`` and ``cell_ids``; its values are not read.
     J : int or None
-        The number of scales; by default ⌊log₂ min N⌋ - 2 (M-DEF, M-DEF-1D). The spatial sizes
-        must be divisible by 2^(J-1) (OP-8), and at least 2^J with ``pbc=True`` (M-DATA-2D,
-        "Size"). On HEALPix, max(1, depth - 1), with
-        1 ≤ J ≤ depth + 1 (M-DEF-HEALPIX).
+        The number of scales of the wavelets, 0 to J - 1; by default ⌊log₂ min N⌋ - 2 (M-DEF,
+        M-DEF-1D). On 1D, 2D and HEALPix data, S1 to S4 have one more, the scale J of the
+        low-pass filter, with one orientation (M-LOWPASS). The spatial sizes must be divisible by
+        2^(J-1) (OP-8), and exceed 2^J with ``pbc=True``: at least 3 · 2^(J-1) (M-DATA-2D,
+        "Size"). On HEALPix,
+        max(1, depth - 1), with 1 ≤ J ≤ depth + 1 (M-DEF-HEALPIX).
     L : int or None
         The number of orientations; by default 4 in 2D and 1 in 1D. In 1D, L is 1 or 2 (the
         second filter is the conjugate of the first, M-WAV-1D). On HEALPix, the number of gauges,
@@ -75,8 +78,8 @@ class STOperator:
     standardize : bool
         Remove the mean and divide by the standard deviation of each map before the transform
         (M-STD), True by default (OP-120); both values are kept with the statistics. A map of
-        zero variance then has NaN statistics. ``standardize=False`` transforms the map as it
-        is.
+        zero variance then has NaN statistics. ``standardize=False`` does not divide; the mean,
+        kept as the statistic ``mean``, is still removed first (M-COV).
     cross_matrix : array_like or None
         A boolean ``(Nc, Nc)`` array: the diagonal entry of a channel asks for its auto
         statistics, the entry ``[c1, c2]``, c1 < c2, for the cross statistics of the pair; the
@@ -147,7 +150,7 @@ class STOperator:
             n_bins=n_bins,
             Jmin=Jmin,
             spectrum_method=spectrum_method,
-            stacklevel=2,  # OP-3 and OP-13 at the line that builds the operator
+            stacklevel=2,  # OP-3 at the line that builds the operator
         )
         plan.wavelets.bank()  # validates L for the geometry (M-WAV-1D)
         self._setup(plan, data.backend, default_dtype(), default_device(), engine, None, tables)
@@ -301,40 +304,50 @@ class STOperator:
         )
 
 
+_NO_LOWPASS = (
+    "STOperatorTensorProd takes no lowpass since 19 December 2026: every block of a tensor "
+    "product always has its low-pass filter, as 1D, 2D and HEALPix data with STOperator, and "
+    'its statistics are those of the former default, lowpass="ST"; those of lowpass=None are '
+    "its wavelet scales, j_a < J_a in every block (maths.md M-LP, M-LOWPASS; "
+    "docs/register/decisions.md). Remove the argument lowpass."
+)
+"""The message of a ``lowpass`` passed to :class:`STOperatorTensorProd`, which names the
+decision that removed it."""
+
+
 class STOperatorTensorProd(STOperator):
     """The scattering operator of a tensor product of Cartesian geometries: the scattering
     statistics mean, var and S1 to S4 with multi-index scales (maths.md §3, M-S-TENSORPROD).
 
-    A subclass of :class:`STOperator`: it redefines its construction (J and L per block,
-    ``lowpass``), ``lowpass``, ``__repr__`` and the plan that :meth:`from_statistics` takes,
-    and inherits the rest, ``apply`` (and with it the normalisation chosen at each call),
-    ``from_statistics``, ``plan``, ``filters``, ``J``, ``L`` and ``standardize``. Its plan and
-    filters, subclasses of ``STPlan`` and ``STFilters``, carry what its loop needs: the index
-    sets, the levels and the two layers. Its statistics are stored in the compact layout of
-    tensor products; their full grid is a view built on demand, for small cases only.
+    A subclass of :class:`STOperator`: it redefines its construction (J and L per block),
+    ``__repr__`` and the plan that :meth:`from_statistics` takes, and inherits the rest,
+    ``apply`` (and with it the normalisation chosen at each call), ``from_statistics``, ``plan``,
+    ``filters``, ``J``, ``L`` and ``standardize``. Its plan and filters, subclasses of
+    ``STPlan`` and ``STFilters``, carry what its loop needs: the index sets, the levels and the
+    two layers. Its statistics are stored in the compact layout of tensor products; their full
+    grid is a view built on demand, for small cases only.
 
     Parameters
     ----------
     data : Data
         An example of the data, an ``estel.DataTensorProd``: its blocks, their sizes and
         ``pbc``, its mask and its number of channels fix the operator; its values are not
-        read. A mean with no valid pixel after the mask and the border crops is NaN in the full
-        grid and left out of ``to_vector``, with one warning listing such means; a whole family
-        with none raises (M-MEAN, OP-3).
+        read. A mean with no valid pixel after the mask and the border crops, or with a single
+        one, is NaN in the full grid and left out of ``to_vector``, with one warning for each of
+        the two kinds, listing such means; so is an S3 or S4 that is 0 whatever the data, with a
+        warning of its own; a family where no mean is left raises (M-MEAN, OP-3; M-COV, "The
+        window"; M-LOWPASS, "Terms that are 0 whatever the data").
     J : sequence or None
         One number of scales per block, as a list, for example ``[4, 3]``; an entry ``None``,
         or ``J=None``, gives the default of the block, ⌊log₂ min N⁽ᵃ⁾⌋ - 2 (M-DEF-TENSORPROD). The
         sizes of block a must be divisible by 2^(J_a - 1) (OP-8), and, if the block is periodic,
-        at least 2^J_a, or 2^(J_a+1) when it has a low-pass filter (M-DATA-2D, "Size").
+        more than 2^J_a pixels (M-DATA-2D, "Size"). Every block has its low-pass filter Φ⁽ᵃ⁾,
+        whatever its sizes, at the level J_a - 1 of its last wavelet scale; its scale J_a, with
+        one orientation, enters S1 to S4, so each scale axis of a family has J_a + 1 entries
+        (maths.md M-LOWPASS, "Tensor products"; M-LP).
     L : sequence or None
         One number of orientations per block, as a list; by default 4 for a 2D block and 2
         for a 1D block, which takes 1 or 2 (M-DATA-TENSORPROD).
-    lowpass : str or None
-        ``"ST"`` (the default): each block whose sizes are divisible by 2^J_a has a low-pass
-        filter, its scale J_a in S1 and S2, and the scale with the low-pass filter in every
-        block is centred (M-LP); a block whose sizes are not warns and has none (OP-34).
-        ``None``: no low-pass filter. ESTEL 1.0.0 has no tensor-product spectrum, so the
-        low-pass bin of the spectrum, ``"PS"``, is not taken (M-LP).
     standardize, cross_matrix
         As for :class:`STOperator` (M-STD, M-CHAN): ``standardize`` True by default (OP-120).
     compute_PS : bool or None
@@ -343,6 +356,12 @@ class STOperatorTensorProd(STOperator):
     engine : str
         The engine that runs the computation: ``"python"``, the only engine of 1.0.0; the
         argument is reserved for the engines of later versions.
+
+    Raises
+    ------
+    TypeError
+        Given ``lowpass``, whatever its value: there is no such argument since 19 December
+        2026, every block having its low-pass filter (maths.md M-LP); remove it.
     """
 
     _plan_type = STPlanTensorProd
@@ -350,13 +369,22 @@ class STOperatorTensorProd(STOperator):
         "these are the statistics of single-domain data: use STOperator.from_statistics(stats)."
     )
 
+    def __new__(cls, *args: Any, **kwargs: Any) -> Self:
+        """Refuse ``lowpass`` with a ``TypeError`` that names the decision which removed it
+        (:data:`_NO_LOWPASS`), rather than Python's message on an unexpected argument; here, not
+        in a wrapper of ``__init__``, so that the warnings of the construction keep pointing at
+        the caller's line. The signature of the class stays that of ``__init__``
+        (``__signature__``, for ``inspect`` and ``help``), which has no ``lowpass``."""
+        if "lowpass" in kwargs:
+            raise TypeError(_NO_LOWPASS)
+        return super().__new__(cls)
+
     def __init__(
         self,
         data: Data,
         J: Sequence[int | None] | None = None,  # noqa: N803 (maths.md notation)
         L: Sequence[int | None] | None = None,  # noqa: N803
         *,
-        lowpass: str | None = "ST",
         standardize: bool = True,
         cross_matrix: Any = None,
         compute_PS: bool | None = None,  # noqa: N803 (STL's name)
@@ -380,26 +408,26 @@ class STOperatorTensorProd(STOperator):
             data,
             J,
             L,
-            lowpass=lowpass,
             cross_matrix=_as_numpy(cross_matrix),
             standardize=standardize,
-            stacklevel=2,  # OP-3, OP-34 and OP-13 at the line that builds the operator
+            stacklevel=2,  # OP-3 at the line that builds the operator
         )
         for block in plan.wavelets.blocks:
             block.bank()  # validates L for the geometry of the block (M-WAV-1D)
         self._setup(plan, data.backend, default_dtype(), default_device(), engine, None)
 
-    @property
-    def lowpass(self) -> str | None:
-        """``"ST"`` or ``None`` (maths.md M-LP)."""
-        return _plan_of(self, STPlanTensorProd).lowpass
+    # The signature of ``__init__`` without ``self``, which ``inspect.signature`` would otherwise
+    # take from ``__new__``, ``(*args, **kwargs)``.
+    __signature__ = inspect.signature(__init__).replace(
+        parameters=list(inspect.signature(__init__).parameters.values())[1:]
+    )
 
     def __repr__(self) -> str:
         plan = _plan_of(self, STPlanTensorProd)
         names = ", ".join(g.__name__ for g in plan.block_geometries)
         return (
             f"STOperatorTensorProd(J={list(plan.J)}, L={list(plan.L)}, "
-            f"lowpass={plan.lowpass!r}, standardize={plan.standardize}, "
+            f"standardize={plan.standardize}, "
             f"blocks=[{names}], spatial_shape={plan.spatial_shape}, "
             f"n_channels={plan.n_channels}, pbc={list(plan.pbc)}, backend={self._backend!r}, "
             f"dtype={self._dtype!r})"

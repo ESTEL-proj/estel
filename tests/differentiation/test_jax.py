@@ -31,7 +31,11 @@ from tests.differentiation._cases import (
 @pytest.mark.slow
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
 def test_check_grads_to_second_order(case: Case, backend: Backend) -> None:
-    """Slow: second-order derivatives through the whole loop, in both modes, on a backend that
+    """The step of the finite differences, 1e-5, is a tenth of JAX's default: the cross S1 of the
+    low-pass scale, z / √|z| of a real map (M-S1, M-LOWPASS), bends so much near zero that the
+    default step truncates the second-order difference beyond the tolerance, which stays JAX's.
+
+    Slow: second-order derivatives through the whole loop, in both modes, on a backend that
     compiles each operation on first use (reference, §5.4)."""
     data, function = scattering_function(backend, case)
 
@@ -40,7 +44,7 @@ def test_check_grads_to_second_order(case: Case, backend: Backend) -> None:
     def of_any_array(array: Any) -> Any:
         return compiled(jnp.asarray(array))  # check_grads evaluates its differences on NumPy
 
-    check_grads(of_any_array, (data.array,), order=2, modes=("fwd", "rev"))  # type: ignore[no-untyped-call]
+    check_grads(of_any_array, (data.array,), order=2, modes=("fwd", "rev"), eps=1e-5)  # type: ignore[no-untyped-call]
 
 
 @pytest.mark.slow

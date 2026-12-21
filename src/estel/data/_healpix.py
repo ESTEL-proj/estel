@@ -147,7 +147,9 @@ class DataHealpix(Data):
         The NESTED indices of the pixels of a partial sky, integers, strictly increasing (OP-90),
         one per pixel; ``None`` (the default) for the full sky. ``cell_ids`` that cover the whole
         sphere, 12 · 4^depth of them, raise: omit them for a full sky (rule A6). With
-        ``cell_ids``, ``pbc`` is False.
+        ``cell_ids``, ``pbc`` is False. Nothing marks the edge of a partial sky: the pixels near
+        it enter every mean, and the low-pass terms of the scale J feel it more than the wavelet
+        terms (maths.md M-LOWPASS, "HEALPix"; OP-50).
     partition : None
         Reserved for step 2 (LF34): ``None`` only.
     """
@@ -307,12 +309,16 @@ class DataHealpix(Data):
         # (Nb, Nc, L, Npix, 2) -> (Nb, L, Nc, Npix, 2): the orientation after the batch axis.
         return backend.real_pairs_to_complex(xp.permute_dims(pairs, (0, 2, 1, 3, 4)))
 
-    def _downsample(self, x: Any, weights: DownsampleWeights, level: int) -> Any:
+    def _downsample(
+        self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
+    ) -> Any:
         """One step of maths.md M-DOWN-HEALPIX, from ``level`` to ``level + 1``, with the
         :class:`DownTablesHealpix` of the step in ``weights.kernel``; normalised as M-DOWN-MASK
         with missing values: invalid input pixels set to 0 (never read, OP-27), then the
         reweighting 1 / (1 - f) of the output (M-MASK-HEALPIX). A complex map is decimated part by
-        part."""
+        part. With ``decimate=False``, the low-pass filter Φ at ``level`` (M-LOWPASS, "HEALPix"):
+        the same step with the tables of the smoothing without its decimation, whose output has
+        the pixels of ``level``."""
         owner = "DataHealpix._downsample"
         self._check_array(x, level, "_downsample")
         tables, valid, reweight = weights
@@ -331,7 +337,7 @@ class DataHealpix(Data):
         xp = backend.xp
         if valid is not None:
             x = xp.where(valid, x, xp.zeros_like(x))
-        n_out = self._n_pixels(level + 1)
+        n_out = self._n_pixels(level + 1 if decimate else level)
 
         def step(a: Any) -> Any:
             return _decimation_rows(backend, a, tables, n_out)
@@ -344,9 +350,9 @@ class DataHealpix(Data):
             out = step(x)
         return out if reweight is None else out * reweight
 
-    def _crop_weights(self, level: int, border: int) -> NDArray[np.float64]:
+    def _crop_weights(self, level: int, border: int, end: int | None = None) -> NDArray[np.float64]:
         """No border on HEALPix (maths.md M-MASK-HEALPIX, OP-50): 1 on every pixel of ``level``,
-        whatever ``border``."""
+        whatever ``border`` and ``end``."""
         return np.ones(self._n_pixels(level), dtype=np.float64)
 
     def _nyquist_filter(self, x: Any) -> Any:
@@ -368,7 +374,7 @@ class DataHealpix(Data):
 
     def __repr__(self) -> str:
         n_missing = 0 if self._mask is None else int(self._mask.sum())
-        sky = "full sky" if self._cell_ids is None else f"{self._cell_ids.cell_ids.size} cells"
+        sky = "full sky" if self._cell_ids is None else f"{self._cell_ids.cell_ids.size} pixels"
         return (
             f"DataHealpix(shape={self.shape}, depth={self._depth}, {sky}, "
             f"missing={n_missing}, backend={self._backend!r})"

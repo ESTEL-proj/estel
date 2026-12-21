@@ -9,12 +9,13 @@ positions the static layout marks present), and the moments removed by ``standar
 
 The cases are the smallest data that run the whole loop, J = 2. Together they cover 1D, 2D and
 HEALPix (task T5.6: the full sky at ``nside`` 4, and a partial sky of 80 pixels at ``nside`` 8
-with 2 missing pixels, the smallest where every mean keeps a valid pixel), ``pbc`` on
-and off, missing values, two channels with their cross terms, ``standardize``, a batch, and the
-three normalisations (M-NORM), passed at the call of ``estel.functional.scattering`` (task
-T2.19). With ``norm="self"`` the reference is part of the function, so its derivative is part of
-what is checked; with ``norm="ref"`` the reference comes from other data and is fixed. The
-operators are built with ``standardize=False`` unless the case standardises.
+with 2 missing pixels, the fewest whole pixels of ``nside`` 2, counted from pixel 0, where every
+mean keeps two valid pixels), ``pbc`` on and off, missing values, two channels with their cross
+terms, ``standardize``, a batch, and the three normalisations (M-NORM), passed at the call of
+``estel.functional.scattering`` (task T2.19). With ``norm="self"`` the reference is part of the
+function, so its derivative is part of what is checked; with ``norm="ref"`` the reference comes
+from other data and is fixed. The operators are built with ``standardize=False`` unless the case
+standardises.
 """
 
 from __future__ import annotations
@@ -65,15 +66,22 @@ class Case:
     cell_ids: tuple[int, ...] | None = None
 
 
-SMALLEST = Case("1d-pbc", Data1D, (1, 1, 8), pbc=True, options={"norm": "none"})
-"""The case of the fast tier: one channel, 8 pixels, 24 coefficients."""
+SMALLEST = Case("1d-pbc", Data1D, (1, 1, 10), pbc=True, options={"norm": "none"})
+"""The case of the fast tier: one channel, 10 pixels, 46 real numbers, 22 of them at the low-pass
+scale (M-LOWPASS). The smallest size that keeps every low-pass term, none of them 0 whatever the
+data but the imaginary parts that are 0 at every size: at 8 pixels level J-1 has 4 pixels, Φ
+leaves X a single frequency, Φ U_J is constant, and the plan leaves out the 4 pairs that share it
+("Terms that are 0 whatever the data")."""
 
 CASES = (
     SMALLEST,
+    # 24 pixels, the smallest even size that keeps every mean, the pairs j2 < j3 included: with
+    # healpix-partial-mask-self, the cases where a gradient flows through the means of a level with
+    # several arms over the windows of their pairs, with a mask (maths.md M-COV, "Gradients").
     Case(
         "1d-open-mask-cross-self",
         Data1D,
-        (1, 2, 16),
+        (1, 2, 24),
         pbc=False,
         masked=True,
         options={"norm": "self", "L": 2},
