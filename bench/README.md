@@ -238,6 +238,29 @@ first call of each measure (`forward_first_seconds`, `gradient_first_seconds`), 
 which holds the compilation of the gradient, apart from the timed calls. JAX has no setting for the number of
 threads of its CPU computations: its times are not at the `threads` of the cases file.
 
+## On a GPU
+
+`make bench` times the CPU. [`gpu_timings.py`](gpu_timings.py) times the same cases on an NVIDIA
+GPU, by hand, on a machine with the CUDA build of PyTorch (no `make` target, no container):
+
+```bash
+python -m bench.gpu_timings          # the GPU columns, each measure checked against the oracle
+python -m bench.gpu_timings --cpu    # and the CPU columns of that machine
+python -m bench.gpu_timings --quick  # small versions of the rows, to try the script
+```
+
+The rows are the seven cases of `cases.toml` as the file defines them, and three larger 2D rows
+of the table of [`docs/user/gpu.md`](../docs/user/gpu.md) (1024² and 2048² periodic, a batch of
+16 fields of 512²), in float32 and float64. Each measure runs in a fresh process and is timed
+as above (build, forward, forward + gradient: one warm-up, the median of 5), with
+`torch.cuda.synchronize()` after every call; the peak GPU memory is read twice, as
+`torch.cuda.max_memory_allocated` and `max_memory_reserved`. After the timed runs the statistics
+and the gradient of the last runs are checked as `BENCH_CHECK=oracle` checks them (section
+"Correctness"); on the three larger rows, which no harness check covers, the oracle gets 60 s,
+else the row is recorded as not checked. The results go to
+`results/<date>-<gpu>-gpu.json`; the report [`gpu-a100-2026-12-21`](reports/gpu-a100-2026-12-21.md)
+is the first.
+
 ## Comparing two commits
 
 An optimisation is judged against the commit before it (task T2.13, issue #91):

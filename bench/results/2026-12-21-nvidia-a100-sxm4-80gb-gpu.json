@@ -1,0 +1,1976 @@
+{
+  "environment": {
+    "date": "2026-12-21 19:07:44",
+    "python": "3.13.16",
+    "numpy": "2.5.5",
+    "torch": "2.15.0+cu132",
+    "cuda": "13.2",
+    "cudnn": 92600,
+    "cuda_available": true,
+    "gpu": "NVIDIA A100-SXM4-80GB",
+    "gpu_memory_gib": 79.3,
+    "driver": null,
+    "cpu": "AMD EPYC 7742 64-Core Processor",
+    "architecture": "x86_64",
+    "cores_os": 128,
+    "cpu_threads_used": 4,
+    "node": "compute-114-9",
+    "commit": "1a1498618411461523d1147d61b99724ab0274e9",
+    "worktree_changed": true,
+    "statistics_reference": 1
+  },
+  "quick": false,
+  "oracle_limit_seconds_for_rows_without_harness_check": 60,
+  "records": [
+    {
+      "row": "planar-periodic",
+      "label": "planar-periodic (512\u00d7512, J=7, L=4, 1 ch)",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "planar-periodic",
+        "shape": [
+          512,
+          512
+        ],
+        "channels": 1,
+        "J": 7,
+        "L": 4,
+        "pbc": true,
+        "seed": 1,
+        "target_seed": 2,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        512,
+        512
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.08322271797806025,
+      "construct_seconds": 0.3948778330232017,
+      "first_apply_seconds": 0.2787111150100827,
+      "forward_seconds": 0.039720417000353336,
+      "forward_runs": [
+        0.04777545400429517,
+        0.04282437701476738,
+        0.03964091697707772,
+        0.039638621965423226,
+        0.039720417000353336
+      ],
+      "forward_first_seconds": 0.04789646400604397,
+      "gradient_seconds": 0.1105691660195589,
+      "gradient_runs": [
+        0.21278005000203848,
+        0.1105691660195589,
+        0.11771040299208835,
+        0.10979273496195674,
+        0.10815965197980404
+      ],
+      "gradient_first_seconds": 1.5726727889850736,
+      "memory_build": {
+        "max_allocated_gib": 0.001220703125,
+        "max_reserved_gib": 0.001953125
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.08418703079223633,
+        "max_reserved_gib": 0.109375
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.3432283401489258,
+        "max_reserved_gib": 0.412109375
+      },
+      "live_gib_after_build": 0.0010690689086914062,
+      "peak_rss_bytes": 1542238208,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.06366942418681776,
+        "tolerance_used": {
+          "mean": 0.00037637529553500855,
+          "var": 0.0005700521660872487,
+          "S1": 0.0017728759282924968,
+          "S2": 0.002112960565590423,
+          "S3": 0.016467481291294744,
+          "S4": 0.06366942418681776
+        },
+        "oracle_seconds": 13.360399989003781,
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 13.411757418012712
+      }
+    },
+    {
+      "row": "planar-periodic",
+      "label": "planar-periodic (512\u00d7512, J=7, L=4, 1 ch)",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "planar-periodic",
+        "shape": [
+          512,
+          512
+        ],
+        "channels": 1,
+        "J": 7,
+        "L": 4,
+        "pbc": true,
+        "seed": 1,
+        "target_seed": 2,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        512,
+        512
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.08116114203585312,
+      "construct_seconds": 0.3621524350019172,
+      "first_apply_seconds": 0.24903368001105264,
+      "forward_seconds": 0.02507880300981924,
+      "forward_runs": [
+        0.02507880300981924,
+        0.02509253000607714,
+        0.025227795995306224,
+        0.02507497603073716,
+        0.02505477797240019
+      ],
+      "forward_first_seconds": 0.025147142994683236,
+      "gradient_seconds": 0.10131321399239823,
+      "gradient_runs": [
+        0.1958706600125879,
+        0.10125969198998064,
+        0.10084740200545639,
+        0.10131321399239823,
+        0.10579982202034444
+      ],
+      "gradient_first_seconds": 1.330757612013258,
+      "memory_build": {
+        "max_allocated_gib": 0.002197265625,
+        "max_reserved_gib": 0.021484375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.16832733154296875,
+        "max_reserved_gib": 0.201171875
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.6835589408874512,
+        "max_reserved_gib": 0.82421875
+      },
+      "live_gib_after_build": 0.002093791961669922,
+      "peak_rss_bytes": 1497018368,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.0003536247666596205,
+        "tolerance_used": {
+          "mean": 0.0,
+          "var": 2.1984614349013e-06,
+          "S1": 2.74938358163123e-06,
+          "S2": 5.496234664407836e-06,
+          "S3": 6.355961658464266e-05,
+          "S4": 0.0003536247666596205
+        },
+        "oracle_seconds": 13.392417034017853,
+        "statistics": "equal to the oracle's within [rounding.float64] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 13.444571042025927
+      }
+    },
+    {
+      "row": "planar-masked",
+      "label": "planar-masked (512\u00d7512, J=7, L=4, 1 ch, masked)",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "planar-masked",
+        "shape": [
+          512,
+          512
+        ],
+        "channels": 1,
+        "J": 7,
+        "L": 4,
+        "pbc": false,
+        "seed": 3,
+        "target_seed": 4,
+        "mask_seed": 5,
+        "mask_holes": [
+          112,
+          88,
+          64,
+          40,
+          24
+        ],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        512,
+        512
+      ],
+      "missing_pixels": 26560,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.5674586890381761,
+      "construct_seconds": 0.9321347249788232,
+      "first_apply_seconds": 0.3341914030024782,
+      "forward_seconds": 0.046792844019364566,
+      "forward_runs": [
+        0.04680787096731365,
+        0.046825975994579494,
+        0.046788846026174724,
+        0.046792844019364566,
+        0.04262926703086123
+      ],
+      "forward_first_seconds": 0.05050875199958682,
+      "gradient_seconds": 0.1650890659657307,
+      "gradient_runs": [
+        0.1662346050143242,
+        0.16520380304427817,
+        0.16391977097373456,
+        0.1650890659657307,
+        0.16332437400706112
+      ],
+      "gradient_first_seconds": 1.545197355968412,
+      "memory_build": {
+        "max_allocated_gib": 0.008098602294921875,
+        "max_reserved_gib": 0.02734375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.10498714447021484,
+        "max_reserved_gib": 0.115234375
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.39302635192871094,
+        "max_reserved_gib": 0.474609375
+      },
+      "live_gib_after_build": 0.008145809173583984,
+      "peak_rss_bytes": 1648967680,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.06305556137980345,
+        "tolerance_used": {
+          "mean": 0.000657560949387401,
+          "var": 0.0003594583805528176,
+          "S1": 0.0013231712262816275,
+          "S2": 0.0016985056826359516,
+          "S3": 0.024789203507788484,
+          "S4": 0.06305556137980345
+        },
+        "oracle_seconds": 14.98459606099641,
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 15.033788889995776
+      }
+    },
+    {
+      "row": "planar-masked",
+      "label": "planar-masked (512\u00d7512, J=7, L=4, 1 ch, masked)",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "planar-masked",
+        "shape": [
+          512,
+          512
+        ],
+        "channels": 1,
+        "J": 7,
+        "L": 4,
+        "pbc": false,
+        "seed": 3,
+        "target_seed": 4,
+        "mask_seed": 5,
+        "mask_holes": [
+          112,
+          88,
+          64,
+          40,
+          24
+        ],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        512,
+        512
+      ],
+      "missing_pixels": 26560,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.5722665969515219,
+      "construct_seconds": 0.883957810990978,
+      "first_apply_seconds": 0.2800264760153368,
+      "forward_seconds": 0.031065422983374447,
+      "forward_runs": [
+        0.0312689789570868,
+        0.031037460023071617,
+        0.031065422983374447,
+        0.031186221982352436,
+        0.030904307961463928
+      ],
+      "forward_first_seconds": 0.03169023699592799,
+      "gradient_seconds": 0.1440742400009185,
+      "gradient_runs": [
+        0.14624408003874123,
+        0.14414939197013155,
+        0.1440742400009185,
+        0.14323801698628813,
+        0.143685904040467
+      ],
+      "gradient_first_seconds": 1.5848853309871629,
+      "memory_build": {
+        "max_allocated_gib": 0.015148639678955078,
+        "max_reserved_gib": 0.025390625
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.20095396041870117,
+        "max_reserved_gib": 0.224609375
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.7809324264526367,
+        "max_reserved_gib": 0.94921875
+      },
+      "live_gib_after_build": 0.015224456787109375,
+      "peak_rss_bytes": 1569783808,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.001397702653264439,
+        "tolerance_used": {
+          "mean": 3.6244085522043307e-06,
+          "var": 4.3969228698026e-06,
+          "S1": 3.945665669626609e-06,
+          "S2": 6.5953843063039705e-06,
+          "S3": 7.594343822287636e-05,
+          "S4": 0.001397702653264439
+        },
+        "oracle_seconds": 15.027362397988327,
+        "statistics": "equal to the oracle's within [rounding.float64] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 15.082554169988725
+      }
+    },
+    {
+      "row": "planar-cross",
+      "label": "planar-cross (256\u00d7256, J=6, L=4, 2 ch)",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "planar-cross",
+        "shape": [
+          256,
+          256
+        ],
+        "channels": 2,
+        "J": 6,
+        "L": 4,
+        "pbc": true,
+        "seed": 6,
+        "target_seed": 7,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        2,
+        256,
+        256
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.08134659397182986,
+      "construct_seconds": 0.3903538740123622,
+      "first_apply_seconds": 0.27506744203856215,
+      "forward_seconds": 0.02532448899000883,
+      "forward_runs": [
+        0.025327534007374197,
+        0.025389401998836547,
+        0.02532448899000883,
+        0.02531008201185614,
+        0.02440872398437932
+      ],
+      "forward_first_seconds": 0.025554544001352042,
+      "gradient_seconds": 0.10082399798557162,
+      "gradient_runs": [
+        0.1948352389736101,
+        0.10082399798557162,
+        0.09949046198744327,
+        0.10027723095845431,
+        0.10504975100047886
+      ],
+      "gradient_first_seconds": 1.4370859759510495,
+      "memory_build": {
+        "max_allocated_gib": 0.0006103515625,
+        "max_reserved_gib": 0.001953125
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.042363643646240234,
+        "max_reserved_gib": 0.056640625
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.19721126556396484,
+        "max_reserved_gib": 0.236328125
+      },
+      "live_gib_after_build": 0.000667572021484375,
+      "peak_rss_bytes": 1517641728,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.06890314126209512,
+        "tolerance_used": {
+          "mean": 0.0008457571035234406,
+          "var": 0.0006583800996134156,
+          "S1": 0.0031996500242170247,
+          "S2": 0.0022764180465115295,
+          "S3": 0.057388090816917654,
+          "S4": 0.06890314126209512
+        },
+        "oracle_seconds": 3.931256101001054,
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 4.014927948999684
+      }
+    },
+    {
+      "row": "planar-cross",
+      "label": "planar-cross (256\u00d7256, J=6, L=4, 2 ch)",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "planar-cross",
+        "shape": [
+          256,
+          256
+        ],
+        "channels": 2,
+        "J": 6,
+        "L": 4,
+        "pbc": true,
+        "seed": 6,
+        "target_seed": 7,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        2,
+        256,
+        256
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.0809889059746638,
+      "construct_seconds": 0.3442054420011118,
+      "first_apply_seconds": 0.22897891397587955,
+      "forward_seconds": 0.02010367898037657,
+      "forward_runs": [
+        0.020139616972301155,
+        0.02010367898037657,
+        0.020055086992215365,
+        0.02002638397971168,
+        0.020207256020512432
+      ],
+      "forward_first_seconds": 0.020991081022657454,
+      "gradient_seconds": 0.09876900498056784,
+      "gradient_runs": [
+        0.19636964600067586,
+        0.09770167199894786,
+        0.0969356219866313,
+        0.09917574503924698,
+        0.09876900498056784
+      ],
+      "gradient_first_seconds": 1.3503790179966018,
+      "memory_build": {
+        "max_allocated_gib": 0.0010986328125,
+        "max_reserved_gib": 0.001953125
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.08858346939086914,
+        "max_reserved_gib": 0.109375
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.3906865119934082,
+        "max_reserved_gib": 0.458984375
+      },
+      "live_gib_after_build": 0.0012865066528320312,
+      "peak_rss_bytes": 1478467584,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.001065994232444595,
+        "tolerance_used": {
+          "mean": 0.0,
+          "var": 1.09923071745065e-06,
+          "S1": 4.857679085208002e-06,
+          "S2": 6.5954554122448e-06,
+          "S3": 0.00017965405087754603,
+          "S4": 0.001065994232444595
+        },
+        "oracle_seconds": 4.028589245979674,
+        "statistics": "equal to the oracle's within [rounding.float64] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 4.113515770994127
+      }
+    },
+    {
+      "row": "planar-open",
+      "label": "planar-open (512\u00d7512, J=7, L=4, 1 ch)",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "planar-open",
+        "shape": [
+          512,
+          512
+        ],
+        "channels": 1,
+        "J": 7,
+        "L": 4,
+        "pbc": false,
+        "seed": 3,
+        "target_seed": 4,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        512,
+        512
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.46297024097293615,
+      "construct_seconds": 0.7887587280129083,
+      "first_apply_seconds": 0.29467000294243917,
+      "forward_seconds": 0.041815214965026826,
+      "forward_runs": [
+        0.044362540007568896,
+        0.04148733400506899,
+        0.04175556101836264,
+        0.04181954299565405,
+        0.041815214965026826
+      ],
+      "forward_first_seconds": 0.05005802900996059,
+      "gradient_seconds": 0.16259006201289594,
+      "gradient_runs": [
+        0.16443169000558555,
+        0.16259006201289594,
+        0.16190925298724324,
+        0.16151233098935336,
+        0.16270389797864482
+      ],
+      "gradient_first_seconds": 1.5198029450257309,
+      "memory_build": {
+        "max_allocated_gib": 0.0036191940307617188,
+        "max_reserved_gib": 0.021484375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.08680295944213867,
+        "max_reserved_gib": 0.111328125
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.3878617286682129,
+        "max_reserved_gib": 0.47265625
+      },
+      "live_gib_after_build": 0.003684520721435547,
+      "peak_rss_bytes": 1550835712,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.23751905394204784,
+        "tolerance_used": {
+          "mean": 0.00041035761176390557,
+          "var": 0.0006028489357877159,
+          "S1": 0.0011838726982764127,
+          "S2": 0.0022823192466849586,
+          "S3": 0.23751905394204784,
+          "S4": 0.10711087330305817
+        },
+        "oracle_seconds": 14.814842509978916,
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 14.865272523020394
+      }
+    },
+    {
+      "row": "planar-open",
+      "label": "planar-open (512\u00d7512, J=7, L=4, 1 ch)",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "planar-open",
+        "shape": [
+          512,
+          512
+        ],
+        "channels": 1,
+        "J": 7,
+        "L": 4,
+        "pbc": false,
+        "seed": 3,
+        "target_seed": 4,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        512,
+        512
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.4624853329733014,
+      "construct_seconds": 0.745241027965676,
+      "first_apply_seconds": 0.2511255720164627,
+      "forward_seconds": 0.030984659970272332,
+      "forward_runs": [
+        0.030984659970272332,
+        0.031387823983095586,
+        0.03111198201077059,
+        0.030800039996393025,
+        0.030843042011838406
+      ],
+      "forward_first_seconds": 0.03125376999378204,
+      "gradient_seconds": 0.1519434959627688,
+      "gradient_runs": [
+        0.1579063800163567,
+        0.1516686260001734,
+        0.1519434959627688,
+        0.15131524502066895,
+        0.1519554589758627
+      ],
+      "gradient_first_seconds": 1.7829671310028061,
+      "memory_build": {
+        "max_allocated_gib": 0.0072021484375,
+        "max_reserved_gib": 0.021484375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.19112586975097656,
+        "max_reserved_gib": 0.203125
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.7712244987487793,
+        "max_reserved_gib": 0.94140625
+      },
+      "live_gib_after_build": 0.0073146820068359375,
+      "peak_rss_bytes": 1504342016,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.0016647160442075201,
+        "tolerance_used": {
+          "mean": 1.8260861479960995e-06,
+          "var": 0.0,
+          "S1": 4.08741120178538e-06,
+          "S2": 6.595496575868424e-06,
+          "S3": 0.0010439113521042433,
+          "S4": 0.0016647160442075201
+        },
+        "oracle_seconds": 14.778411684033927,
+        "statistics": "equal to the oracle's within [rounding.float64] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 14.82811587199103
+      }
+    },
+    {
+      "row": "tensor-prod-2d1d-64",
+      "label": "tensor-prod-2d1d-64 (64\u00d764\u00d732, blocks 2D\u00d71D, J=(4, 3), L=(4, 2), 1 ch)",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "tensor-prod-2d1d-64",
+        "shape": [
+          64,
+          64,
+          32
+        ],
+        "channels": 1,
+        "J": [
+          4,
+          3
+        ],
+        "L": [
+          4,
+          2
+        ],
+        "pbc": [
+          true,
+          true
+        ],
+        "seed": 8,
+        "target_seed": 9,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [
+          "2D",
+          "1D"
+        ],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        64,
+        64,
+        32
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.10710938199190423,
+      "construct_seconds": 0.5115918189985678,
+      "first_apply_seconds": 0.3495274719898589,
+      "forward_seconds": 0.08177372300997376,
+      "forward_runs": [
+        0.08168074704008177,
+        0.08229803602444008,
+        0.082581052032765,
+        0.08177372300997376,
+        0.08158828201703727
+      ],
+      "forward_first_seconds": 0.09064768097596243,
+      "gradient_seconds": 0.3320772979641333,
+      "gradient_runs": [
+        0.3336144599597901,
+        0.3308591910172254,
+        0.33126906800316647,
+        0.3356318710139021,
+        0.3320772979641333
+      ],
+      "gradient_first_seconds": 1.8287657810142264,
+      "memory_build": {
+        "max_allocated_gib": 0.0006427764892578125,
+        "max_reserved_gib": 0.001953125
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.4263157844543457,
+        "max_reserved_gib": 0.591796875
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 2.306030750274658,
+        "max_reserved_gib": 2.607421875
+      },
+      "live_gib_after_build": 0.022817134857177734,
+      "peak_rss_bytes": 1509953536,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.06311796246895388,
+        "tolerance_used": {
+          "mean": 8.285539027101371e-05,
+          "var": 0.0005362858803901436,
+          "S1": 0.0009175994981567844,
+          "S2": 0.002251855971218417,
+          "S3": 0.053008384352069754,
+          "S4": 0.06311796246895388
+        },
+        "oracle_seconds": 12.555135096015874,
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 12.77154441998573
+      }
+    },
+    {
+      "row": "tensor-prod-2d1d-64",
+      "label": "tensor-prod-2d1d-64 (64\u00d764\u00d732, blocks 2D\u00d71D, J=(4, 3), L=(4, 2), 1 ch)",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "tensor-prod-2d1d-64",
+        "shape": [
+          64,
+          64,
+          32
+        ],
+        "channels": 1,
+        "J": [
+          4,
+          3
+        ],
+        "L": [
+          4,
+          2
+        ],
+        "pbc": [
+          true,
+          true
+        ],
+        "seed": 8,
+        "target_seed": 9,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [
+          "2D",
+          "1D"
+        ],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        64,
+        64,
+        32
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.10525146301370114,
+      "construct_seconds": 0.47166872798698023,
+      "first_apply_seconds": 0.3123088640277274,
+      "forward_seconds": 0.07854118896648288,
+      "forward_runs": [
+        0.08079971803817898,
+        0.07936066202819347,
+        0.078355799021665,
+        0.07777215301757678,
+        0.07854118896648288
+      ],
+      "forward_first_seconds": 0.07926004199543968,
+      "gradient_seconds": 0.3157535479986109,
+      "gradient_runs": [
+        0.3177538479794748,
+        0.3157535479986109,
+        0.3155319090001285,
+        0.3154164099832997,
+        0.31769648898625746
+      ],
+      "gradient_first_seconds": 1.712340181984473,
+      "memory_build": {
+        "max_allocated_gib": 0.0011324882507324219,
+        "max_reserved_gib": 0.001953125
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.8492226600646973,
+        "max_reserved_gib": 1.189453125
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 4.596155643463135,
+        "max_reserved_gib": 5.330078125
+      },
+      "live_gib_after_build": 0.04437971115112305,
+      "peak_rss_bytes": 1519472640,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.0017783236285451507,
+        "tolerance_used": {
+          "mean": 0.0,
+          "var": 1.09923071745065e-06,
+          "S1": 5.069401885436967e-06,
+          "S2": 5.4961536266967e-06,
+          "S3": 0.00021456885971055198,
+          "S4": 0.0017783236285451507
+        },
+        "oracle_seconds": 12.596626095997635,
+        "statistics": "equal to the oracle's within [rounding.float64] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 12.840091339021455
+      }
+    },
+    {
+      "row": "healpix-masked-64",
+      "label": "healpix-masked-64 (49152, HEALPix, J=5, L=4, 1 ch, masked)",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "healpix-masked-64",
+        "shape": [
+          49152
+        ],
+        "channels": 1,
+        "J": 5,
+        "L": 4,
+        "pbc": true,
+        "seed": 10,
+        "target_seed": 11,
+        "mask_seed": 12,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "healpix",
+        "mask_discs": [
+          21,
+          19,
+          16,
+          13,
+          10
+        ],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        49152
+      ],
+      "missing_pixels": 4932,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 8.082373074023053,
+      "construct_seconds": 8.31732886802638,
+      "first_apply_seconds": 0.20637921598972753,
+      "forward_seconds": 0.022912138956598938,
+      "forward_runs": [
+        0.02293153601931408,
+        0.022859710967168212,
+        0.023326814000029117,
+        0.022912138956598938,
+        0.02289500698680058
+      ],
+      "forward_first_seconds": 0.023432023997884244,
+      "gradient_seconds": 0.10396054800366983,
+      "gradient_runs": [
+        0.1041860860423185,
+        0.10218014603015035,
+        0.1061814550193958,
+        0.10395163198700175,
+        0.10396054800366983
+      ],
+      "gradient_first_seconds": 1.6169838319765404,
+      "memory_build": {
+        "max_allocated_gib": 0.14328289031982422,
+        "max_reserved_gib": 0.14453125
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.21800470352172852,
+        "max_reserved_gib": 0.291015625
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.48240089416503906,
+        "max_reserved_gib": 0.501953125
+      },
+      "live_gib_after_build": 0.14331340789794922,
+      "peak_rss_bytes": 1395613696,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.049197818531175455,
+        "tolerance_used": {
+          "mean": 0.0003563622109237227,
+          "var": 0.00010762764936703881,
+          "S1": 0.001096762436032122,
+          "S2": 0.0038597601649468373,
+          "S3": 0.031379774209468324,
+          "S4": 0.049197818531175455
+        },
+        "oracle_seconds": 43.95576440403238,
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 43.99925295903813
+      }
+    },
+    {
+      "row": "healpix-masked-64",
+      "label": "healpix-masked-64 (49152, HEALPix, J=5, L=4, 1 ch, masked)",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "healpix-masked-64",
+        "shape": [
+          49152
+        ],
+        "channels": 1,
+        "J": 5,
+        "L": 4,
+        "pbc": true,
+        "seed": 10,
+        "target_seed": 11,
+        "mask_seed": 12,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "healpix",
+        "mask_discs": [
+          21,
+          19,
+          16,
+          13,
+          10
+        ],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        49152
+      ],
+      "missing_pixels": 4932,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 8.111589715990704,
+      "construct_seconds": 8.333363942045253,
+      "first_apply_seconds": 0.1932030480238609,
+      "forward_seconds": 0.022179011022672057,
+      "forward_runs": [
+        0.022179011022672057,
+        0.02210332703543827,
+        0.02209730603499338,
+        0.022495921002700925,
+        0.022220860002562404
+      ],
+      "forward_first_seconds": 0.022506642038933933,
+      "gradient_seconds": 0.10222878801869228,
+      "gradient_runs": [
+        0.10470680199796334,
+        0.10222878801869228,
+        0.10219090600730851,
+        0.10432376596145332,
+        0.10200532496673986
+      ],
+      "gradient_first_seconds": 1.5617010370478965,
+      "memory_build": {
+        "max_allocated_gib": 0.23404979705810547,
+        "max_reserved_gib": 0.25
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.3834400177001953,
+        "max_reserved_gib": 0.533203125
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.9040122032165527,
+        "max_reserved_gib": 0.931640625
+      },
+      "live_gib_after_build": 0.23409271240234375,
+      "peak_rss_bytes": 1540259840,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.0012444884145472632,
+        "tolerance_used": {
+          "mean": 0.0,
+          "var": 1.09923071745065e-06,
+          "S1": 2.9429363579961547e-05,
+          "S2": 5.166411279333489e-05,
+          "S3": 0.000463034172798684,
+          "S4": 0.0012444884145472632
+        },
+        "oracle_seconds": 43.888905041036196,
+        "statistics": "equal to the oracle's within [rounding.float64] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 43.93080714100506
+      }
+    },
+    {
+      "row": "2d-default-256",
+      "label": "2d-default-256 (256\u00d7256, J=6, L=4, 1 ch, default path)",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "2d-default-256",
+        "shape": [
+          256,
+          256
+        ],
+        "channels": 1,
+        "J": 6,
+        "L": 4,
+        "pbc": false,
+        "seed": 13,
+        "target_seed": 14,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": true,
+        "spectrum_method": "pbc_mask"
+      },
+      "input_shape": [
+        1,
+        1,
+        256,
+        256
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.19896231702296063,
+      "construct_seconds": 0.6018848280073144,
+      "first_apply_seconds": 0.37106685095932335,
+      "forward_seconds": 0.0330440309480764,
+      "forward_runs": [
+        0.03328222199343145,
+        0.03325740498257801,
+        0.032963357982225716,
+        0.032926419051364064,
+        0.0330440309480764
+      ],
+      "forward_first_seconds": 0.03384709102101624,
+      "gradient_seconds": 0.14268185303080827,
+      "gradient_runs": [
+        0.14431008702376857,
+        0.14212557900464162,
+        0.14268185303080827,
+        0.14155714202206582,
+        0.14457519899588078
+      ],
+      "gradient_first_seconds": 1.6815189520129934,
+      "memory_build": {
+        "max_allocated_gib": 0.008283615112304688,
+        "max_reserved_gib": 0.021484375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.03243255615234375,
+        "max_reserved_gib": 0.044921875
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.11932182312011719,
+        "max_reserved_gib": 0.16015625
+      },
+      "live_gib_after_build": 0.008345603942871094,
+      "peak_rss_bytes": 1620004864,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.0798540314469812,
+        "tolerance_used": {
+          "mean": 0.0008550561409165679,
+          "var": 0.0,
+          "S1": 0.001168395249923733,
+          "S2": 0.0011802899977507507,
+          "S3": 0.06120403211293429,
+          "S4": 0.0798540314469812,
+          "PS": 0.0011802899977507513,
+          "PS_raw": 0.005220357830284055,
+          "vector": 0.05721382558378106
+        },
+        "oracle_seconds": 4.253613467968535,
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 4.320195075008087
+      }
+    },
+    {
+      "row": "2d-default-256",
+      "label": "2d-default-256 (256\u00d7256, J=6, L=4, 1 ch, default path)",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": true,
+      "case": {
+        "name": "2d-default-256",
+        "shape": [
+          256,
+          256
+        ],
+        "channels": 1,
+        "J": 6,
+        "L": 4,
+        "pbc": false,
+        "seed": 13,
+        "target_seed": 14,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": true,
+        "spectrum_method": "pbc_mask"
+      },
+      "input_shape": [
+        1,
+        1,
+        256,
+        256
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.19946357602020726,
+      "construct_seconds": 0.565710817987565,
+      "first_apply_seconds": 0.33491408196277916,
+      "forward_seconds": 0.032343242957722396,
+      "forward_runs": [
+        0.03252350498223677,
+        0.032343242957722396,
+        0.034830914984922856,
+        0.032175005006138235,
+        0.032206304022111
+      ],
+      "forward_first_seconds": 0.03451533801853657,
+      "gradient_seconds": 0.13939242297783494,
+      "gradient_runs": [
+        0.14708937099203467,
+        0.13904636702500284,
+        0.13882779201958328,
+        0.13939242297783494,
+        0.1418896220275201
+      ],
+      "gradient_first_seconds": 1.6371259440202266,
+      "memory_build": {
+        "max_allocated_gib": 0.016533851623535156,
+        "max_reserved_gib": 0.021484375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.06949520111083984,
+        "max_reserved_gib": 0.099609375
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 0.23934459686279297,
+        "max_reserved_gib": 0.287109375
+      },
+      "live_gib_after_build": 0.016628265380859375,
+      "peak_rss_bytes": 1538080768,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.00025342928584552726,
+        "tolerance_used": {
+          "mean": 4.98907502633728e-07,
+          "var": 0.0,
+          "S1": 4.014392092526093e-06,
+          "S2": 4.396922869802601e-06,
+          "S3": 4.608244012538408e-05,
+          "S4": 0.00025342928584552726,
+          "PS": 3.2976921523519504e-06,
+          "PS_raw": 9.89307645705585e-06,
+          "vector": 0.0001297469637000666
+        },
+        "oracle_seconds": 4.299288073030766,
+        "statistics": "equal to the oracle's within [rounding.float64] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 4.366003072995227
+      }
+    },
+    {
+      "row": "2d-1024",
+      "label": "2D, 1024\u00b2, periodic",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": false,
+      "case": {
+        "name": "2d-1024",
+        "shape": [
+          1024,
+          1024
+        ],
+        "channels": 1,
+        "J": 8,
+        "L": 4,
+        "pbc": true,
+        "seed": 1,
+        "target_seed": 2,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        1024,
+        1024
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.08300853200489655,
+      "construct_seconds": 0.5150510710082017,
+      "first_apply_seconds": 0.4021163340075873,
+      "forward_seconds": 0.14934352098498493,
+      "forward_runs": [
+        0.14968893601326272,
+        0.14923469501081854,
+        0.14929650200065225,
+        0.14939403702737764,
+        0.14934352098498493
+      ],
+      "forward_first_seconds": 0.15509964397642761,
+      "gradient_seconds": 0.24901990400394425,
+      "gradient_runs": [
+        0.24895562301389873,
+        0.2506854790262878,
+        0.25089086801745,
+        0.2489948269794695,
+        0.24901990400394425
+      ],
+      "gradient_first_seconds": 1.6452610529959202,
+      "memory_build": {
+        "max_allocated_gib": 0.0048828125,
+        "max_reserved_gib": 0.021484375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.3362407684326172,
+        "max_reserved_gib": 0.392578125
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 1.3685736656188965,
+        "max_reserved_gib": 1.658203125
+      },
+      "live_gib_after_build": 0.004019737243652344,
+      "peak_rss_bytes": 1567920128,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.12433004636085561,
+        "tolerance_used": {
+          "mean": 0.0005508473448536069,
+          "var": 0.00042337980865944126,
+          "S1": 0.002269863628728992,
+          "S2": 0.0022951591474447406,
+          "S3": 0.04785959863111671,
+          "S4": 0.12433004636085561
+        },
+        "oracle_seconds": 53.50799573905533,
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 53.56580413796473
+      }
+    },
+    {
+      "row": "2d-1024",
+      "label": "2D, 1024\u00b2, periodic",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": false,
+      "case": {
+        "name": "2d-1024",
+        "shape": [
+          1024,
+          1024
+        ],
+        "channels": 1,
+        "J": 8,
+        "L": 4,
+        "pbc": true,
+        "seed": 1,
+        "target_seed": 2,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        1024,
+        1024
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.08760233299108222,
+      "construct_seconds": 0.4304689089767635,
+      "first_apply_seconds": 0.30839500098954886,
+      "forward_seconds": 0.07489616598468274,
+      "forward_runs": [
+        0.08668475499143824,
+        0.07488481397740543,
+        0.0748850840027444,
+        0.07489616598468274,
+        0.07506381295388564
+      ],
+      "forward_first_seconds": 0.08902319398475811,
+      "gradient_seconds": 0.19567109300987795,
+      "gradient_runs": [
+        0.19608912500552833,
+        0.19529209600295871,
+        0.19756028201663867,
+        0.19567109300987795,
+        0.19554967299336568
+      ],
+      "gradient_first_seconds": 1.7763833000208251,
+      "memory_build": {
+        "max_allocated_gib": 0.0087890625,
+        "max_reserved_gib": 0.021484375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 0.6724333763122559,
+        "max_reserved_gib": 1.03515625
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 2.721562385559082,
+        "max_reserved_gib": 3.19140625
+      },
+      "live_gib_after_build": 0.007993698120117188,
+      "peak_rss_bytes": 1527590912,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.0006555788433051418,
+        "tolerance_used": {
+          "mean": 1.819656495665429e-06,
+          "var": 2.1984614349013e-06,
+          "S1": 4.046003278513875e-06,
+          "S2": 4.39693117639912e-06,
+          "S3": 0.00037422054817144924,
+          "S4": 0.0006555788433051418
+        },
+        "oracle_seconds": 53.19259443698684,
+        "statistics": "equal to the oracle's within [rounding.float64] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 53.2544446720276
+      }
+    },
+    {
+      "row": "2d-2048",
+      "label": "2D, 2048\u00b2, periodic",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": false,
+      "case": {
+        "name": "2d-2048",
+        "shape": [
+          2048,
+          2048
+        ],
+        "channels": 1,
+        "J": 9,
+        "L": 4,
+        "pbc": true,
+        "seed": 1,
+        "target_seed": 2,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        2048,
+        2048
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.11272804503096268,
+      "construct_seconds": 0.9920591919799335,
+      "first_apply_seconds": 0.8273482929798774,
+      "forward_seconds": 0.5854500670102425,
+      "forward_runs": [
+        0.5856071860180236,
+        0.585454126005061,
+        0.5852629529545084,
+        0.5852261940017343,
+        0.5854500670102425
+      ],
+      "forward_first_seconds": 0.5866130109643564,
+      "gradient_seconds": 0.8612569909892045,
+      "gradient_runs": [
+        0.8708635779912584,
+        0.8612569909892045,
+        0.8618872450315394,
+        0.8600444250041619,
+        0.8604056389885955
+      ],
+      "gradient_first_seconds": 2.56398562801769,
+      "memory_build": {
+        "max_allocated_gib": 0.01953125,
+        "max_reserved_gib": 0.037109375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 1.3442273139953613,
+        "max_reserved_gib": 2.076171875
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 5.454092979431152,
+        "max_reserved_gib": 6.525390625
+      },
+      "live_gib_after_build": 0.01576709747314453,
+      "peak_rss_bytes": 1630531584,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "not checked",
+        "reason": "the oracle took more than 60 s on this CPU; no harness check covers this row, and the limit is the maintainer's"
+      }
+    },
+    {
+      "row": "2d-2048",
+      "label": "2D, 2048\u00b2, periodic",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 1,
+      "is_case_of_file": false,
+      "case": {
+        "name": "2d-2048",
+        "shape": [
+          2048,
+          2048
+        ],
+        "channels": 1,
+        "J": 9,
+        "L": 4,
+        "pbc": true,
+        "seed": 1,
+        "target_seed": 2,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        1,
+        1,
+        2048,
+        2048
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.10973187000490725,
+      "construct_seconds": 0.7212251780438237,
+      "first_apply_seconds": 0.5423726220033132,
+      "forward_seconds": 0.290965445979964,
+      "forward_runs": [
+        0.2910194879514165,
+        0.29121287498855963,
+        0.290965445979964,
+        0.2909119949908927,
+        0.2909326840308495
+      ],
+      "forward_first_seconds": 0.2910183159983717,
+      "gradient_seconds": 0.6372562670148909,
+      "gradient_runs": [
+        0.6370614480110817,
+        0.6377548109740019,
+        0.6363096350105479,
+        0.6381125400075689,
+        0.6372562670148909
+      ],
+      "gradient_first_seconds": 2.2703771049855277,
+      "memory_build": {
+        "max_allocated_gib": 0.03515625,
+        "max_reserved_gib": 0.052734375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 2.6884007453918457,
+        "max_reserved_gib": 4.095703125
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 10.873315811157227,
+        "max_reserved_gib": 12.650390625
+      },
+      "live_gib_after_build": 0.03148317337036133,
+      "peak_rss_bytes": 1603420160,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "not checked",
+        "reason": "the oracle took more than 60 s on this CPU; no harness check covers this row, and the limit is the maintainer's"
+      }
+    },
+    {
+      "row": "2d-batch-16x512",
+      "label": "2D, a batch of 16 fields of 512\u00b2",
+      "dtype": "float32",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 16,
+      "is_case_of_file": false,
+      "case": {
+        "name": "2d-batch-16x512",
+        "shape": [
+          512,
+          512
+        ],
+        "channels": 1,
+        "J": 7,
+        "L": 4,
+        "pbc": true,
+        "seed": 1,
+        "target_seed": 2,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        16,
+        1,
+        512,
+        512
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.08034812199184671,
+      "construct_seconds": 0.42268724797759205,
+      "first_apply_seconds": 0.2881238639820367,
+      "forward_seconds": 0.05861039803130552,
+      "forward_runs": [
+        0.06757881498197094,
+        0.05852889403467998,
+        0.05875251698307693,
+        0.05861039803130552,
+        0.05846743599977344
+      ],
+      "forward_first_seconds": 0.06772791699040681,
+      "gradient_seconds": 0.14255329000297934,
+      "gradient_runs": [
+        0.24587739200796932,
+        0.14252450497588143,
+        0.14218216604785994,
+        0.14313270698767155,
+        0.14255329000297934
+      ],
+      "gradient_first_seconds": 1.634903675003443,
+      "memory_build": {
+        "max_allocated_gib": 0.01953125,
+        "max_reserved_gib": 0.037109375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 1.346266269683838,
+        "max_reserved_gib": 2.052734375
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 6.351893424987793,
+        "max_reserved_gib": 7.408203125
+      },
+      "live_gib_after_build": 0.016427993774414062,
+      "peak_rss_bytes": 1516834816,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": false,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.10501770849476051,
+        "tolerance_used": {
+          "mean": 0.0011215132386330243,
+          "var": 0.0011234594376908758,
+          "S1": 0.0018443137032720521,
+          "S2": 0.0032585141548720753,
+          "S3": 0.10501770849476051,
+          "S4": 0.1048410723270835
+        },
+        "oracle_seconds": 33.42803114798153,
+        "statistics": "equal to the oracle's within [rounding.float32] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 33.52686890296172
+      }
+    },
+    {
+      "row": "2d-batch-16x512",
+      "label": "2D, a batch of 16 fields of 512\u00b2",
+      "dtype": "float64",
+      "device": "cuda",
+      "threads": 4,
+      "batch": 16,
+      "is_case_of_file": false,
+      "case": {
+        "name": "2d-batch-16x512",
+        "shape": [
+          512,
+          512
+        ],
+        "channels": 1,
+        "J": 7,
+        "L": 4,
+        "pbc": true,
+        "seed": 1,
+        "target_seed": 2,
+        "mask_seed": null,
+        "mask_holes": [],
+        "blocks": [],
+        "geometry": "2D",
+        "mask_discs": [],
+        "defaults": false,
+        "spectrum_method": ""
+      },
+      "input_shape": [
+        16,
+        1,
+        512,
+        512
+      ],
+      "missing_pixels": null,
+      "warmup": 1,
+      "repeats": 5,
+      "build_seconds": 0.08144570200238377,
+      "construct_seconds": 0.39701294695260003,
+      "first_apply_seconds": 0.2549836009857245,
+      "forward_seconds": 0.05459289799910039,
+      "forward_runs": [
+        0.05466803000308573,
+        0.05462544003967196,
+        0.05459289799910039,
+        0.047979340015444905,
+        0.04790836595930159
+      ],
+      "forward_first_seconds": 0.05470347695518285,
+      "gradient_seconds": 0.4312027780106291,
+      "gradient_runs": [
+        0.5354353419970721,
+        0.4315294569823891,
+        0.4312027780106291,
+        0.4309455920010805,
+        0.430435033980757
+      ],
+      "gradient_first_seconds": 1.9172432909836061,
+      "memory_build": {
+        "max_allocated_gib": 0.03515625,
+        "max_reserved_gib": 0.052734375
+      },
+      "memory_forward": {
+        "max_allocated_gib": 4.573477268218994,
+        "max_reserved_gib": 5.09765625
+      },
+      "memory_gradient": {
+        "max_allocated_gib": 12.676504135131836,
+        "max_reserved_gib": 14.37109375
+      },
+      "live_gib_after_build": 0.03281211853027344,
+      "peak_rss_bytes": 1559089152,
+      "versions": {
+        "torch": "2.15.0+cu132"
+      },
+      "tf32": {
+        "cudnn": true,
+        "matmul": false
+      },
+      "check": {
+        "status": "passed",
+        "largest_share": 0.0007267375578389712,
+        "tolerance_used": {
+          "mean": 1.7642397512333047e-06,
+          "var": 2.1984614349013e-06,
+          "S1": 5.238142594256123e-06,
+          "S2": 6.595524722847485e-06,
+          "S3": 9.517608354172036e-05,
+          "S4": 0.0007267375578389712
+        },
+        "oracle_seconds": 33.9957434280077,
+        "statistics": "equal to the oracle's within [rounding.float64] of tests/tolerances.toml",
+        "gradient": "finite at every pixel",
+        "seconds": 34.10659764299635
+      }
+    }
+  ]
+}
