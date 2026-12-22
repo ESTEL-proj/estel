@@ -127,7 +127,7 @@ All on this laptop (Apple M1 Pro, macOS, CPU), on the final head unless said.
      open, masked; 1D; HEALPix; four tensor products, two with a mask and `pbc=[True, False]`),
      in float32 and float64, on PyTorch and on JAX, from this branch and from an extract of
      `origin/main`: 54 arrays per backend, 0 differ, largest difference 0.0.
-2. **The test module**, `tests/scattering/test_second_layer_options.py`, 49 tests in the full
+2. **The test module**, `tests/scattering/test_second_layer_options.py`, 51 tests in the full
    tier, on PyTorch and on JAX. What it holds:
    - the option: defaults, environment, refusals, the key of a default plan (that of `main`),
      HEALPix, saving;
@@ -135,10 +135,11 @@ All on this laptop (Apple M1 Pro, macOS, CPU), on the final head unless said.
    - **the reference of the strided statistics**: the loop of the full grid itself, run with the
      windows of the strided band scales restricted to Γ (the maps computed on the whole level,
      set to zero outside Γ ∩ w, sums, means and denominators over Γ ∩ w). Nothing of the stride
-     enters it. Nine cases to rounding, among them time × space with a coast and
+     enters it. Ten cases to rounding, among them time × space with a coast and
      `pbc=[True, False]` with the default floor (mixed strides under every prefix) and with the
-     lowest floor (the low-pass scales strided), a 16 × 16 case with 42 means left out, and
-     cases without mask against a mask that hides nothing (periodic and open);
+     lowest floor (the low-pass scales strided), a 16 × 16 case with 42 means left out, cases
+     without mask against a mask that hides nothing (periodic and open), and a level of odd
+     size;
    - the layout: S1, S2, mean and var bit for bit those of the default, the NaN of S3 and S4
      the same, the lists of means left out the same;
    - the windows and denominators of Γ in both plans; the centring of a strided scale on
@@ -233,3 +234,44 @@ two `DataTensorProd` (zeros, the mask above and its erosion), builds
 `plan.loop.unstrided`.
 
 ## State
+
+**Paused on 22 December 2026, at the maintainer's request, before the push.** The branch is
+local only (`stoc-stride-main`, in the worktree `.claude/worktrees/stoc-stride-main-956b09`):
+nothing is pushed, and the STOC launcher cannot install it yet.
+
+Done, on the commit before this pause (the later changes are in the tests and in this file only):
+
+- `make bench BENCH_CASE=planar-periodic` against `origin/main` `c78975e`, both variables
+  unset: mean, var, S1, S2, S3, S4 and the gradient differ by 0.0e+00. Its result file was
+  deleted.
+- `make check` on `5c8da39`: the fast tiers passed (2,814 tests on PyTorch, 303 on JAX) and
+  every check tool but one; `retired-names` refused four names of the test module (`TP`, two
+  helpers, one test). They are renamed, and `make check-tools` passes since. **`make check` has
+  not been run whole on the final head.**
+- The test module: 51 tests pass on PyTorch in the full tier, after the renames and with the
+  case of odd size. On JAX the full tier passed with 50 tests, before the renames, the case of
+  odd size and a change of `jax_smoke` marks (the reference case of a tensor product takes 13 s
+  to compile there, so one 2D case alone keeps the mark): **to run again.**
+- `python tools/check_protected_paths.py --base origin/main` printed none before the first
+  commit: **to run again on the final head.**
+
+Not done:
+
+- **The independent review** (golden rule 17). A reviewer was launched on `5c8da39` and stopped
+  at the pause, before it reported: there is no finding to list yet. Launch a fresh one on the
+  final head, with the diff of `src`, `tests` and `bench/stride_error_table.py` against
+  `origin/main` (not this file, which holds the author's reasoning), the brief's sections "What
+  the port is" and "Checks", the STOC brief's points 1 to 5, M-STRIDE, M-WIN, M-COV, M-LOWPASS,
+  M-MASK-TENSORPROD, `docs/agents/review_rules.md` and the working rules, asking for the default
+  path, the counts of the floor with a mask in a tensor product, and the centring on Γ ∩ w.
+  Then fix or answer each finding and list them under "The independent review" above.
+- `make check` whole, the test module on JAX in the full tier, the protected paths, on the head
+  after the review.
+- `git push origin stoc-stride-main`, then the report of the brief (at most 20 lines).
+
+The scripts of the session that are not on the branch (the counts at the STOC size, the dumps
+that compare the default path with `origin/main`, the two readings of the centring, the levels
+of odd size) are copied beside the brief, outside the repository's history:
+`/Users/richard/Developer/estel/review-v1.0.0/stoc-stride-main-scratch/` (`stoc_counts.py
+<cube.npy> 4`, `dump_default.py <root> <out.npz> <torch|jax>` then `compare_default.py`,
+`two_readings.py`, `odd.py` with `PYTHONPATH=<worktree>`, `smoke.py`).

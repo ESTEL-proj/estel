@@ -143,7 +143,7 @@ def _data_16_tensor_prod() -> DataTensorProd:
     return DataTensorProd(_field((1, 1, 16, 16, 8), 2), [Data2D, Data1D], pbc=[True, True])
 
 
-TP: dict[str, Any] = {"J": [2, 2], "L": [2, 2]}
+SCALES_TENSOR_PROD: dict[str, Any] = {"J": [2, 2], "L": [2, 2]}
 
 
 def _operator(data: Any, options: SecondLayerOptions, **kwargs: Any) -> Any:
@@ -152,7 +152,10 @@ def _operator(data: Any, options: SecondLayerOptions, **kwargs: Any) -> Any:
         with _options.use(options.stride, options.min_points):
             if data._geometry == "tensor_prod":
                 return STOperatorTensorProd(data, standardize=False, **kwargs)
-            return STOperator(data, 2, compute_PS=False, standardize=False, **kwargs)
+            others = {name: value for name, value in kwargs.items() if name != "J"}
+            return STOperator(
+                data, kwargs.get("J", 2), compute_PS=False, standardize=False, **others
+            )
 
 
 def _vector(operator: Any, data: Any) -> Any:
@@ -183,14 +186,14 @@ def _over_gamma(operator: Any, scales: Any, data: Any) -> Any:
     plan = operator.plan
     assert plan.options.default
     if isinstance(plan, STPlanTensorProd):
-        restricted: Any = _tensor_prod_over_gamma(plan, scales)
+        restricted: Any = _over_gamma_tensor_prod(plan, scales)
     else:
-        restricted = _single_domain_over_gamma(plan, scales)
+        restricted = _over_gamma_single_domain(plan, scales)
     filters = restricted._build_filters(operator._backend, operator._dtype, operator._device)
     return estel.functional.scattering(data, restricted, filters, norm="none").to_vector()
 
 
-def _single_domain_over_gamma(plan: STPlanSingleDomain, scales: Any) -> STPlanSingleDomain:
+def _over_gamma_single_domain(plan: STPlanSingleDomain, scales: Any) -> STPlanSingleDomain:
     def on(found: Any) -> Any:
         weights = _read_only(found.weights * _gamma(found.weights.shape))
         return dataclasses.replace(
@@ -221,7 +224,7 @@ def _single_domain_over_gamma(plan: STPlanSingleDomain, scales: Any) -> STPlanSi
     )
 
 
-def _tensor_prod_over_gamma(plan: STPlanTensorProd, scales: Any) -> STPlanTensorProd:
+def _over_gamma_tensor_prod(plan: STPlanTensorProd, scales: Any) -> STPlanTensorProd:
     nc = plan.n_channels
 
     def on(found: Any) -> Any:
@@ -408,7 +411,8 @@ class TestStridedConvolution:
 JAX_SMOKE = pytest.mark.jax_smoke
 # The cases of the statistics with the strided second layer: the data (``hidden=False`` gives
 # the same data with a mask that hides nothing, where the case has no mask), the operator's
-# arguments, the option. On JAX, which compiles its loops per case, two of them in the fast tier.
+# arguments, the option. On JAX, which compiles two loops per case (13 s for a tensor product),
+# one of them in the fast tier; the full tier runs them all.
 CASES = [
     pytest.param(_data_2d, {"masked": True, "n": 32}, {"L": 2}, LOWEST, id="2d-open-coast"),
     pytest.param(
@@ -420,20 +424,26 @@ CASES = [
     # Time x space as STOC runs it, with the default floor: (0, 0), (1, 0) and (2, 0) strided,
     # the others not, so every prefix is filtered at both strides along the time block, and the
     # maps of the steps along space are read on Γ along time.
-    pytest.param(_data_time_space, {}, TP, FLOOR, id="time-space-coast-floor"),
-    pytest.param(_data_time_space, {}, TP, LOWEST, id="time-space-coast"),
+    pytest.param(_data_time_space, {}, SCALES_TENSOR_PROD, FLOOR, id="time-space-coast-floor"),
+    pytest.param(_data_time_space, {}, SCALES_TENSOR_PROD, LOWEST, id="time-space-coast"),
     # 16 x 16: 42 means have no pixel left on the full grid, and are left out with the stride.
+    pytest.param(_data_time_space, {"n": 16}, SCALES_TENSOR_PROD, LOWEST, id="time-space-coast-16"),
     pytest.param(
-        _data_time_space, {"n": 16}, TP, LOWEST, id="time-space-coast-16", marks=JAX_SMOKE
+        _data_time_space,
+        {"n": 16, "masked": False},
+        SCALES_TENSOR_PROD,
+        LOWEST,
+        id="time-space-open",
     ),
-    pytest.param(_data_time_space, {"n": 16, "masked": False}, TP, LOWEST, id="time-space-open"),
     pytest.param(
         _data_time_space,
         {"n": 16, "masked": False, "pbc": (True, True)},
-        TP,
+        SCALES_TENSOR_PROD,
         LOWEST,
         id="time-space-pbc",
     ),
+    # A level of odd size: 12, 6, then 3 pixels per axis, whose Γ has 2 (the positions 0 and 2).
+    pytest.param(_data_2d, {"pbc": True, "n": 12}, {"L": 2, "J": 3}, LOWEST, id="2d-pbc-odd"),
 ]
 
 
@@ -550,7 +560,7 @@ class TestStridedStatistics:
         assert means.band_window == 0
         assert means.counts.tolist() == [[256.0]]
 
-    def test_the_tensor_product_counts_the_valid_pixels_of_gamma(self) -> None:
+    def test_the_floor_counts_the_valid_pixels_of_gamma_tensor_prod(self) -> None:
         """Time x space with the coast: the floor reads, for each scale, the smallest number of
         valid pixels of Γ among its windows, a sum over the product grid (the valid pixels of Γ
         in the 2D block times the points of Γ in the 1D block); Γ starts at the first pixel of
@@ -560,12 +570,12 @@ class TestStridedStatistics:
             _options.use(stride=2),
             pytest.warns(UserWarning, match=r"j3=\(0, 1\) \(80 points\)") as caught,
         ):
-            operator = STOperatorTensorProd(data, standardize=False, **TP)
+            operator = STOperatorTensorProd(data, standardize=False, **SCALES_TENSOR_PROD)
         text = next(str(w.message) for w in caught if "strided second layer" in str(w.message))
         assert "leaves 6 band scale(s)" in text
         assert isinstance(operator.plan, STPlanTensorProd)
         plan: Any = operator.plan
-        reference = _operator(data, OFF, **TP).plan
+        reference = _operator(data, OFF, **SCALES_TENSOR_PROD).plan
         assert plan.strided_scales == ((0, 0), (1, 0), (2, 0))
         for found, full in zip(plan.loop.second_layer, reference.loop.second_layer, strict=True):
             assert found.s3_rows.tolist() == full.s3_rows.tolist()
@@ -645,7 +655,7 @@ class TestFloor:
             _options.use(stride=2),
             pytest.warns(UserWarning, match=r"j3=\(0, 1\) \(128 points\)") as found,
         ):
-            operator = STOperatorTensorProd(data, standardize=False, **TP)
+            operator = STOperatorTensorProd(data, standardize=False, **SCALES_TENSOR_PROD)
         assert len(found) == 1
         plan = operator.plan
         assert isinstance(plan, STPlanTensorProd)
@@ -664,9 +674,11 @@ class TestFloor:
         """Bit for bit: the chains of a prefix read at both strides do not touch the values of
         the scales left on the full grid, with a mask and an open block too."""
         data = make()
-        operator = _operator(data, SecondLayerOptions(stride=2, min_points=floor), **TP)
+        operator = _operator(
+            data, SecondLayerOptions(stride=2, min_points=floor), **SCALES_TENSOR_PROD
+        )
         strided = operator.apply(data, norm="none")
-        reference = _operator(data, OFF, **TP).apply(data, norm="none")
+        reference = _operator(data, OFF, **SCALES_TENSOR_PROD).apply(data, norm="none")
         scales = operator.plan.strided_scales
         assert scales
         # The axes of the full grids: Nb, c1, c2, then j2, j3 for S3 and j1, j2, j3 for S4, two
@@ -697,7 +709,7 @@ class TestDifferentiation:
         data: Any, options: SecondLayerOptions = LOWEST, **kwargs: Any
     ) -> tuple[Any, Any]:
         if not kwargs:
-            kwargs = TP if data._geometry == "tensor_prod" else {"L": 2}
+            kwargs = SCALES_TENSOR_PROD if data._geometry == "tensor_prod" else {"L": 2}
         operator = _operator(data, options, **kwargs)
         assert operator.plan.strided_scales
 
