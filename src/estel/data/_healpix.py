@@ -283,13 +283,20 @@ class DataHealpix(Data):
 
     # ------------------------------------------------------------------ geometry hooks
 
-    def _conv(self, x: Any, tables: Any, level: int) -> Any:
+    def _conv(self, x: Any, tables: Any, level: int, *, stride: int = 1) -> Any:
         """The convolution of maths.md M-CONV-HEALPIX at ``level``, with the
         :class:`ConvTablesHealpix` of that level: ``(Nb, Nc, Npix)`` real or complex to
         ``(Nb, L, Nc, Npix)`` complex. A complex map is convolved part by part, two real
-        applications; a real one, one (reference, §3.1, rule 6)."""
+        applications; a real one, one (reference, §3.1, rule 6). ``stride`` is 1: HEALPix has
+        no strided second layer (``scattering._options``)."""
         owner = "DataHealpix._conv"
         self._check_array(x, level, "_conv")
+        if stride != 1:
+            raise NotImplementedError(
+                f"{owner}: the strided second layer (maths_step2.md M-STRIDE) is a prototype of "
+                "Cartesian data, 1D and 2D; DataHealpix has no stride. Build the operator with "
+                "the stride 1: unset ESTEL_SECOND_LAYER_STRIDE."
+            )
         if not isinstance(tables, ConvTablesHealpix):
             raise TypeError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "

@@ -148,6 +148,7 @@ from ..wavelets._operator import (
     WaveletOperatorSingleDomain,
     WaveletPlanSingleDomain,
     build_wavelet_plan_with_tables_single_domain,
+    window_box,
 )
 from ..wavelets._operator_tensor_prod import (
     WaveletOperatorTensorProd,
@@ -164,7 +165,14 @@ from ._filters import (
 from ._loop import ScatteringValues, SecondLayerMeans, means_over_boxes, means_over_maps
 from ._loop_single_domain import values_single_domain
 from ._loop_tensor_prod import values_tensor_prod
-from ._tensor_prod import FindZeroTensorProd, LoopTensorProd, build_loop_tensor_prod
+from ._options import DEFAULT as DEFAULT_OPTIONS
+from ._options import SecondLayerOptions, subsample_slices
+from ._tensor_prod import (
+    FindZeroTensorProd,
+    LoopTensorProd,
+    ScaleTensorProd,
+    build_loop_tensor_prod,
+)
 from ._zero_terms import (
     InternalInconsistencyWarning,
     zero_lowpass_pairs_single_domain,
@@ -275,6 +283,11 @@ class CentringSingleDomain:
     (``band_window`` ``None``)."""
     lowpass: int | None = None
     """The low-pass scale J, or ``None`` when the plan has none."""
+    strided: frozenset[int] = frozenset()
+    """The band scales whose second layer is on Γ (``_options``, maths_step2.md M-STRIDE): their
+    S3 and S4 are always corrected, since the plan proves no mean zero on Γ, and their windows in
+    :attr:`second_layer` are those of Γ, that of the band map included. Empty without the
+    stride."""
 
     @property
     def corrects(self) -> bool:
@@ -283,8 +296,9 @@ class CentringSingleDomain:
         return self.regime != "proved"
 
     def corrects_second(self, j3: int) -> bool:
-        """Whether S4 at the scale j3 takes the correction: at the low-pass scale always."""
-        return self.corrects or j3 == self.lowpass
+        """Whether S4 at the scale j3 takes the correction: at the low-pass scale always, and at
+        a strided band scale."""
+        return self.corrects or j3 == self.lowpass or j3 in self.strided
 
 
 class _SharedFields:
@@ -512,6 +526,18 @@ class _PlanFieldsSingleDomain:
     J)`` and ``("S4", j1, J, J)``, apart from those of :attr:`one_pixel`: left out as those are
     (maths.md M-LOWPASS, "Terms that are 0 whatever the data"; ``_zero_terms``). In 1D only, in
     the configurations measured."""
+    options: SecondLayerOptions = DEFAULT_OPTIONS
+    """The prototype option of the second layer (``_options``), off by default: with the stride,
+    the weights and denominators of :attr:`s3` and :attr:`s4`, the windows of
+    :attr:`second_layer` and those of :attr:`centring` are those of Γ at the scales of
+    :attr:`strided_scales` (maths_step2.md M-STRIDE)."""
+    strided_scales: tuple[int, ...] = ()
+    """The band scales j3 whose second layer is on Γ: those whose smallest S3 or S4 window keeps
+    at least ``options.min_points`` points there; empty without the stride."""
+
+    def stride_of(self, j3: int) -> int:
+        """The stride of the second layer at the band scale ``j3``: 2 on Γ, else 1."""
+        return self.options.stride if j3 in self.strided_scales else 1
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -661,6 +687,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         )
 
     def _content(self) -> tuple[dict[str, Any], dict[str, NDArray[Any]]]:
+        _check_saveable(self.options)
         content = {
             "geometry": self.geometry._geometry,
             "J": self.J,
@@ -698,6 +725,7 @@ def build_plan_single_domain(
     Jmin: int = 0,  # noqa: N803 (STL's name)
     spectrum_method: str = "auto",
     stacklevel: int = 1,
+    options: SecondLayerOptions | None = None,
 ) -> STPlanSingleDomain:
     """The plan of :func:`build_plan_with_tables_single_domain`, without the tables of its
     wavelets."""
@@ -713,6 +741,7 @@ def build_plan_single_domain(
         Jmin=Jmin,
         spectrum_method=spectrum_method,
         stacklevel=stacklevel + 1,
+        options=options,
     )[0]
 
 
@@ -729,6 +758,7 @@ def build_plan_with_tables_single_domain(
     Jmin: int = 0,  # noqa: N803 (STL's name)
     spectrum_method: str = "auto",
     stacklevel: int = 1,
+    options: SecondLayerOptions | None = None,
 ) -> tuple[STPlanSingleDomain, Any]:
     """The :class:`STPlanSingleDomain` of a scattering transform with ``J`` scales and ``L``
     orientations on data with the geometry, spatial shape, ``pbc``, mask and number of channels
@@ -756,6 +786,14 @@ def build_plan_with_tables_single_domain(
     (:func:`build_wavelet_plan_with_tables_single_domain`), for
     :meth:`STPlanSingleDomain._build_filters` of the same operator (``tables=``; task T5.7): a
     value, not part of the plan.
+
+    ``options``, the prototype option of the second layer (``_options``; ``None``: the default,
+    the computation of ``main``): with a stride of 2, the S3 and S4 means of the band scales
+    above the floor run over Γ ∩ w, one pixel in two along every axis of the level of j3
+    (maths_step2.md M-STRIDE), so their weights, their denominators, the windows of the second
+    layer and those of the centring are those of Γ; 1D and 2D data only. The means left out, and
+    so the layout, are those of the full grid. Warns once, naming the band scales the floor
+    leaves on the full grid.
     """
     if not isinstance(data, Data):
         raise TypeError(
@@ -768,6 +806,13 @@ def build_plan_with_tables_single_domain(
     )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     _check_standardize(standardize)
+    found_options = DEFAULT_OPTIONS if options is None else options
+    if found_options.stride != 1 and wavelets.geometry._geometry not in ("1d", "2d"):
+        raise NotImplementedError(
+            "the strided second layer (maths_step2.md M-STRIDE) is a prototype of Cartesian "
+            f"data, 1D and 2D; {wavelets.geometry.__name__} has no stride. Build the operator "
+            "with the stride 1: unset ESTEL_SECOND_LAYER_STRIDE."
+        )
     pairs = channel_pairs(matrix)
     spectrum = _spectrum_single_domain(wavelets, J, compute_PS, n_bins, Jmin, spectrum_method)
     # The wavelet scales, then the low-pass scale J (M-LOWPASS).
@@ -803,12 +848,25 @@ def build_plan_with_tables_single_domain(
     weights = {k: w for k, w in candidates.items() if w is not None and k not in left_out}
     if wavelets.has_lowpass:
         _check_lowpass_arm_single_domain(weights, wavelets.J)
+    # The strided second layer (``_options``, M-STRIDE): the means of the band scales above the
+    # floor run over Γ, and the window of their band map is read there too. The keys of
+    # ``weights``, and so the means that are computed, do not change.
+    bands: dict[int, MeanWeights] = {}
+    strided_scales: tuple[int, ...] = ()
+    if found_options.stride != 1:
+        weights, strided_scales, bands, below = _apply_stride_single_domain(
+            weights, scales, found_options, wavelets.ndim
+        )
+        _warn_unstrided(
+            [(f"j3={j3}", n) for j3, n in below], found_options.min_points, stacklevel + 1
+        )
     s3 = {(j2, j3): weights[("S3", j2, j3)] for j2, j3 in s3_pairs if ("S3", j2, j3) in weights}
     s4 = {t: weights[("S4", *t)] for t in s4_triples if ("S4", *t) in weights}
     second_layer = {
         j3: maps
         for j3 in scales
-        if (maps := _second_layer_windows_single_domain(j3, weights, s3, s4)) is not None
+        if (maps := _second_layer_windows_single_domain(j3, weights, s3, s4, bands.get(j3)))
+        is not None
     }
 
     plan = STPlanSingleDomain(
@@ -831,17 +889,23 @@ def build_plan_with_tables_single_domain(
         empty_s3_pairs=tuple(p for p in s3_pairs if ("S3", *p) in empty),
         empty_s4_triples=tuple(t for t in s4_triples if ("S4", *t) in empty),
         meta=data._meta(),
-        centring=_centring_single_domain(wavelets, weights, s3, second_layer),
+        centring=_centring_single_domain(
+            wavelets, weights, s3, second_layer, frozenset(strided_scales), bands
+        ),
         _key=(
             wavelets,
             data.n_channels,
             matrix.tobytes(),
             bool(standardize),
             spectrum,
+            # With the stride, a different plan; without it, the key of ``main``.
+            *(() if found_options.default else (found_options._key(),)),
         ),
         spectrum=spectrum,
         one_pixel=one_pixel,
         zero_terms=zero,
+        options=found_options,
+        strided_scales=strided_scales,
     )
     return plan, tables
 
@@ -1059,6 +1123,16 @@ class STPlanTensorProd(STPlan):
     """For each block, its triples ``(j1, j2, j3)`` of S4, j1 ≤ j2 ≤ j3 < J'_a, its low-pass
     scale included (M-IDX-TENSORPROD, M-LOWPASS)."""
     _key: tuple[Any, ...] = field(repr=False)
+    options: SecondLayerOptions = DEFAULT_OPTIONS
+    """The prototype option of the second layer (``_options``), off by default; the loop
+    (:attr:`loop`) is built with it."""
+
+    @property
+    def strided_scales(self) -> tuple[ScaleTensorProd, ...]:
+        """The scales j3 whose second layer is on Γ (``SecondLayerScale.stride``): those whose
+        smallest S3 or S4 window keeps at least ``options.min_points`` points there; empty
+        without the stride."""
+        return tuple(s.j3 for s in self.loop.second_layer if s.stride != 1)
 
     @property
     def n_blocks(self) -> int:
@@ -1183,6 +1257,7 @@ class STPlanTensorProd(STPlan):
 
     def _content(self) -> tuple[dict[str, Any], dict[str, NDArray[Any]]]:
         """The content of a saved file, in the schema of ``estel.io``."""
+        _check_saveable(self.options)
         content = {
             "geometry": self.geometry._geometry,
             "blocks": [g._geometry for g in self.block_geometries],
@@ -1210,6 +1285,7 @@ def build_statistics_plan_tensor_prod(
     cross_matrix: Any = None,
     standardize: bool = False,
     stacklevel: int = 1,
+    options: SecondLayerOptions | None = None,
 ) -> STPlanTensorProd:
     """The :class:`STPlanTensorProd` of a ``DataTensorProd``, with one J and one L per block
     (M-DATA-TENSORPROD, M-DEF-TENSORPROD: a list, an entry ``None`` giving the default of the
@@ -1226,7 +1302,10 @@ def build_statistics_plan_tensor_prod(
     S4 are 0 whatever the data, left out likewise (M-LOWPASS, "Terms that are 0 whatever the
     data"). Raises a ``ValueError`` when no mean of a whole
     family can be computed. ``stacklevel`` places the warnings, as for
-    ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller."""
+    ``warnings.warn``, from the caller of this function: 1 for that caller, 2 for its caller.
+    ``options`` is the prototype option of the second layer (``_options``; ``None``: the
+    default), applied along every block by the loop (``_tensor_prod.build_loop_tensor_prod``);
+    with the stride, one more warning names the scales the floor leaves on the full grid."""
     if not isinstance(data, Data) or data._geometry != "tensor_prod":
         raise TypeError(
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
@@ -1238,6 +1317,7 @@ def build_statistics_plan_tensor_prod(
     wavelets = build_wavelet_plan_tensor_prod(cast(Any, data), J, L, kernel_size=kernel_size)
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     pairs = channel_pairs(matrix)
+    found_options = DEFAULT_OPTIONS if options is None else options
     # The crops come from the data's hook, through the wavelet operator bound to them; since
     # LF57 they are never reduced (M-CROP), so they give no warning (OP-13 removed).
     loop = build_loop_tensor_prod(
@@ -1246,10 +1326,14 @@ def build_statistics_plan_tensor_prod(
         pairs.ordered,
         data.n_channels,
         _zero_terms_tensor_prod(wavelets, stacklevel + 1),
+        found_options,
     )
     # The means with no pixel left, or a single one, and the terms 0 whatever the data: the check
     # of single-domain data (M-MEAN, OP-3; M-COV, "The window"; M-LOWPASS).
     _check_empty_means(loop.means, loop.empty, stacklevel + 1, loop.one_pixel, loop.zero)
+    _warn_unstrided(
+        [(f"j3={j3}", n) for j3, n in loop.unstrided], found_options.min_points, stacklevel + 1
+    )
     _check_lowpass_arm_tensor_prod(loop, wavelets.J)
     # S1 to S4 at every scale of J', the low-pass scale of each block included (M-LOWPASS).
     scales = tuple(range(block.J + 1) for block in wavelets.blocks)
@@ -1278,7 +1362,10 @@ def build_statistics_plan_tensor_prod(
             data.n_channels,
             matrix.tobytes(),
             bool(standardize),
+            # With the stride, a different plan; without it, the key of ``main``.
+            *(() if found_options.default else (found_options._key(),)),
         ),
+        options=found_options,
     )
 
 
@@ -1290,13 +1377,17 @@ def _second_layer_windows_single_domain(
     weights: Mapping[Any, MeanWeights],
     s3: Mapping[tuple[int, int], MeanWeights],
     s4: Mapping[tuple[int, int, int], MeanWeights],
+    band: MeanWeights | None = None,
 ) -> SecondLayerWindowsSingleDomain | None:
     """The second-layer maps of scale ``j3`` and their windows, or ``None`` when ``j3`` has no
     S3 and no S4 mean.
 
     The window of the map ψ_{j3} ⋆ U_{j2} is the weights of S4 at (j2, j2, j3), a mean of that
     map alone, and the window of the band map W_{j3} x those of S1 at j3: a map that enters a
-    mean that is computed keeps at least the pixels of that mean, so both exist.
+    mean that is computed keeps at least the pixels of that mean, so both exist. At a strided
+    band scale (``_options``, M-STRIDE) the weights of S4 are those of Γ already, and ``band``
+    holds the window of the band map on Γ (:func:`_apply_stride_single_domain`), which shares its
+    array with the arms that have its window, as on the full grid.
     """
     arms = tuple(
         j2
@@ -1306,7 +1397,9 @@ def _second_layer_windows_single_domain(
     if not arms:
         return None
     of_arms = [weights[("S4", j2, j2, j3)] for j2 in arms]
-    of_band = weights[("S1", j3)] if any(key[1] == j3 for key in s3) else None
+    of_band = None
+    if any(key[1] == j3 for key in s3):
+        of_band = weights[("S1", j3)] if band is None else band
     used = [*of_arms, *([] if of_band is None else [of_band])]
     if all(w.denominator == w.weights.size for w in used):
         return SecondLayerWindowsSingleDomain(
@@ -1364,6 +1457,8 @@ def _centring_single_domain(
     weights: Mapping[Any, MeanWeights],
     s3: Mapping[tuple[int, int], MeanWeights],
     second_layer: Mapping[int, SecondLayerWindowsSingleDomain],
+    strided: frozenset[int] = frozenset(),
+    bands: Mapping[int, MeanWeights] = MappingProxyType({}),
 ) -> CentringSingleDomain:
     """The :class:`CentringSingleDomain` of a plan (maths.md M-COV, "Cost", "What the plan
     centres"; M-WIN), from its wavelet plan and the weights of its means.
@@ -1373,7 +1468,11 @@ def _centring_single_domain(
     the windows of the maps of its level, the window of each arm (that of S4 at (j2, j2, j3), a
     mean of that map alone) and of the band map (that of S1 at j3), with the number of pixels of
     each intersection: rectangles without mask, at most one per width, and the 0/1 maps of
-    ``second_layer`` with a mask."""
+    ``second_layer`` with a mask.
+
+    A band scale of ``strided`` (``_options``, maths_step2.md M-STRIDE) always keeps its windows,
+    those of Γ, that of its band map (``bands``) included: on Γ no mean is proved zero, so its S3
+    and S4 are corrected whatever the regime."""
     proved = wavelets.proves_zero_mean
     regime: CentringRegime = (
         "proved" if proved else "slices" if wavelets.mask is None else "weights"
@@ -1381,12 +1480,14 @@ def _centring_single_domain(
     lowpass = wavelets.J if wavelets.has_lowpass else None
     means = {
         # With "proved", the band map of the low-pass scale, Φ x, has a zero mean: no window.
-        j3: _second_layer_means_single_domain(j3, maps, regime, weights, {} if proved else s3)
+        j3: _second_layer_means_single_domain(
+            j3, maps, regime, weights, {} if proved and j3 not in strided else s3, bands.get(j3)
+        )
         for j3, maps in second_layer.items()
-        if not proved or j3 == lowpass
+        if not proved or j3 == lowpass or j3 in strided
     }
     return CentringSingleDomain(
-        regime=regime, second_layer=MappingProxyType(means), lowpass=lowpass
+        regime=regime, second_layer=MappingProxyType(means), lowpass=lowpass, strided=strided
     )
 
 
@@ -1396,14 +1497,18 @@ def _second_layer_means_single_domain(
     regime: CentringRegime,
     weights: Mapping[Any, MeanWeights],
     s3: Mapping[tuple[int, int], MeanWeights],
+    band_on_gamma: MeanWeights | None = None,
 ) -> SecondLayerMeans:
     """The :class:`SecondLayerMeans` of the scale ``j3``: the windows of the arms
     (those of S4 at (j2, j2, j3)) and of the band map (that of S1 at j3, when ``s3`` has a mean of
     j3 to correct), as rectangles when there
     are no 0/1 maps (without mask, or a mask with no missing pixel, whose windows are the whole
-    level), and the number of pixels of each intersection."""
+    level), and the number of pixels of each intersection. At a strided band scale the weights of
+    S4 are those of Γ, and ``band_on_gamma`` the window of the band map there."""
     own = [weights[("S4", j2, j2, j3)] for j2 in maps.arms]
-    band = weights[("S1", j3)] if any((j2, j3) in s3 for j2 in maps.arms) else None
+    band = None
+    if any((j2, j3) in s3 for j2 in maps.arms):
+        band = weights[("S1", j3)] if band_on_gamma is None else band_on_gamma
     if regime == "weights" and maps.windows:
         return means_over_maps(maps.windows, maps.arm_windows, maps.band_window)
     used = [*own, *([] if band is None else [band])]
@@ -1415,6 +1520,104 @@ def _second_layer_means_single_domain(
     return means_over_boxes(
         [cast(Box, w.box) for w in own], None if band is None else cast(Box, band.box)
     )
+
+
+def _apply_stride_single_domain(
+    weights: Mapping[Any, MeanWeights],
+    scales: tuple[int, ...],
+    options: SecondLayerOptions,
+    ndim: int,
+) -> tuple[dict[Any, MeanWeights], tuple[int, ...], dict[int, MeanWeights], list[tuple[int, int]]]:
+    """The stride of the second layer in the plan of single-domain data (``_options``;
+    maths_step2.md M-STRIDE): ``weights``, the means that are computed, with the S3 and S4 means
+    of the band scales above the floor taken over Γ ∩ w; these band scales; for each that has an
+    S1 mean, the window of its band map on Γ; and the band scales left on the full grid, each
+    with the smallest count its S3 or S4 means would keep on Γ.
+
+    Γ is one pixel in ``options.stride`` along each of the ``ndim`` spatial axes of the level, the
+    even positions. A mean on Γ keeps the pixels of its window that are on Γ: its weights are
+    those of the full grid, subsampled; its denominator their number; its rectangle, when it is
+    one, that of the subsampled weights (M-WIN). The means that share their weights on the full
+    grid share them on Γ. A band scale j3 is strided when every S3 and S4 mean of j3 that is
+    computed keeps at least ``options.min_points`` points on Γ (the floor, at least 2): the keys
+    of ``weights`` never change, so the layout is that of the full grid. The means of the field
+    and of the first layer are unchanged. NumPy only, when a plan is built."""
+    slices = subsample_slices(ndim, options.stride)
+
+    def subsampled(found: MeanWeights) -> MeanWeights | None:
+        array = np.ascontiguousarray(found.weights[slices])
+        array.flags.writeable = False
+        denominator = float(array.sum())
+        if denominator == 0.0:
+            return None
+        return MeanWeights(
+            level=found.level,
+            border=found.border,
+            border_end=found.border_end,
+            weights=array,
+            denominator=denominator,
+            box=window_box(array),
+        )
+
+    # One mean on Γ per distinct weights of the full grid: the means that share theirs still do.
+    distinct = {id(w.weights): w for key, w in weights.items() if key != "moments"}
+    on_gamma = {found: subsampled(w) for found, w in distinct.items()}
+
+    def of_second_layer(key: Any) -> bool:
+        return key != "moments" and key[0] in ("S3", "S4")
+
+    def points(key: Any) -> float:
+        found = on_gamma[id(weights[key].weights)]
+        return 0.0 if found is None else found.denominator
+
+    counts = {
+        j3: min(points(key) for key in keys)
+        for j3 in scales
+        if (keys := [key for key in weights if of_second_layer(key) and key[-1] == j3])
+    }
+    strided = tuple(j3 for j3, n in counts.items() if n >= options.min_points)
+    below = [(j3, int(n)) for j3, n in counts.items() if n < options.min_points]
+    # A mean of a strided band scale keeps at least the floor of points on Γ: never ``None``.
+    chosen = {
+        key: (on_gamma[id(found.weights)] or found)
+        if of_second_layer(key) and key[-1] in strided
+        else found
+        for key, found in weights.items()
+    }
+    bands = {
+        j3: band
+        for j3 in strided
+        if ("S1", j3) in weights and (band := on_gamma[id(weights[("S1", j3)].weights)]) is not None
+    }
+    return chosen, strided, bands, below
+
+
+def _warn_unstrided(below: list[tuple[str, int]], floor: int, stacklevel: int) -> None:
+    """One ``UserWarning`` naming the band scales the floor of the stride leaves on the full
+    grid, with the smallest count of points their means would keep on Γ; nothing when ``below``
+    is empty. ``stacklevel`` places it from the caller of this function."""
+    if not below:
+        return
+    listed = ", ".join(f"{label} ({n} points)" for label, n in below)
+    warnings.warn(
+        f"the strided second layer (ESTEL_SECOND_LAYER_STRIDE=2) leaves {len(below)} band "
+        f"scale(s) on the full grid, whose smallest S3 or S4 window would keep fewer than {floor} "
+        f"points on the strided grid (the floor, ESTEL_STRIDE_MIN_POINTS): {listed}. The other "
+        "band scales are strided; lower the floor to stride these too.",
+        UserWarning,
+        stacklevel=stacklevel + 1,
+    )
+
+
+def _check_saveable(options: SecondLayerOptions) -> None:
+    """Raise unless the plan has the default option: the statistics of the strided second
+    layer are not saved (``_options``)."""
+    if not options.default:
+        raise NotImplementedError(
+            "these statistics were computed with the prototype option of the second layer "
+            f"(stride {options.stride}; register card LF38), which files do not record: compute "
+            "them with the default option (unset ESTEL_SECOND_LAYER_STRIDE) to save them."
+        )
 
 
 def _cross_matrix(matrix: Any, n_channels: int) -> NDArray[np.bool_]:

@@ -76,9 +76,37 @@ from ..data._static import read_only
 from ..wavelets._operator import Box, window_box
 from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
 from ._loop import SecondLayerMeans, means_over_boxes, means_over_maps
+from ._options import DEFAULT as DEFAULT_OPTIONS
+from ._options import SecondLayerOptions, subsample_slices
 
 ScaleTensorProd = tuple[int, ...]
 """A multi-index scale j = (j₀, …, j_{B-1}) (maths.md M-NOT-TENSORPROD)."""
+
+
+class _ScaleWindows(NamedTuple):
+    """The windows of the second layer of one scale j3, on the full grid of its level or on Γ
+    (``_options``, maths_step2.md M-STRIDE): what :func:`build_loop_tensor_prod` computes once
+    per grid, the fields of :class:`SecondLayerScale` of the same names, and the counts of the
+    pixels of each pair."""
+
+    arm_crops: list[NDArray[np.float64] | None]
+    band_crops: list[NDArray[np.float64] | None]
+    windows: NDArray[np.float64] | None
+    arm_windows: tuple[int, ...]
+    band_window: int | None
+    means: SecondLayerMeans | None
+    centred: tuple[tuple[Box | None, float], ...]
+    s3_counts: Any
+    """With missing values, the number of pixels of the window of each arm with the band map,
+    ``(n_arms,)``; ``None`` without them (:attr:`s3_table`)."""
+    s4_counts: Any
+    """With missing values, the same for each pair of arms, ``(n_arms, n_arms)``."""
+    s3_table: list[list[float]]
+    """Without missing values, per block a and scale j ≤ j3_a of an arm along a, the count of
+    block a for that arm with the band map: the count of a pair is the product over the blocks."""
+    s4_table: list[list[list[float]]]
+    """Without missing values, per block and pair of scales of two arms along it, its count."""
+
 
 StepMaps = tuple[NDArray[np.bool_], NDArray[np.float64]]
 """The maps of one downsampling step with missing values (M-DOWN-MASK): the valid input pixels
@@ -195,6 +223,14 @@ class SecondLayerScale:
     """The windows of the means that correct S3 and S4 (maths.md M-COV, M-WIN), or ``None`` when
     the plan proves the means of the maps of j3 zero: no mean is taken and nothing is corrected.
     Rectangles without missing values, :attr:`windows` with them."""
+    stride: int = 1
+    """The stride of the second layer of j3 along every block (``_options``, maths_step2.md
+    M-STRIDE): 2 when the option is on and every S3 and S4 mean of j3 that is computed keeps at
+    least the floor of points on Γ, else 1, the full grid. With 2, every pixel array above
+    (:attr:`arm_crops`, :attr:`band_crops`, :attr:`windows`), the rectangles of :attr:`centred`
+    and of :attr:`means`, their counts and the denominators are those of Γ, the even positions
+    of each spatial axis of the level; :attr:`means` is never ``None`` then, since on Γ the plan
+    proves no mean zero."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -259,6 +295,10 @@ class LoopTensorProd:
     along those blocks at the scales ``prefix`` of j3 (maths.md M-MASK-TENSORPROD, "Layer 2"); each
     map ``(n_arms, *spatial)``, the arms in the order of the stack. Empty without missing
     values."""
+    unstrided: tuple[tuple[ScaleTensorProd, int], ...] = ()
+    """With the stride on (``_options``), the scales j3 the floor leaves on the full grid, each
+    with the smallest count of points its S3 or S4 means would keep on Γ; the plan warns once
+    with it. Empty without the stride."""
 
     def second(self, j3: ScaleTensorProd) -> SecondLayerScale:
         """The :class:`SecondLayerScale` of the scale ``j3``."""
@@ -310,6 +350,7 @@ def build_loop_tensor_prod(
     pairs_34: tuple[tuple[int, int], ...],
     n_channels: int,
     find_zero: FindZeroTensorProd | None = None,
+    options: SecondLayerOptions = DEFAULT_OPTIONS,
 ) -> LoopTensorProd:
     """The :class:`LoopTensorProd` of the wavelet operator ``wavelets``, bound to the data
     (the blocks and their low-pass flags in its plan), with the channel pairs of S1 and S2 and
@@ -333,7 +374,17 @@ def build_loop_tensor_prod(
     listed in :attr:`LoopTensorProd.zero` (maths.md M-LOWPASS, "Terms that are 0 whatever the
     data"): at the scale with the low-pass filter in every block, ``find_zero`` decides them
     from the window of X and those of the pairs that remain (``_plan._zero_terms_tensor_prod``;
-    ``None``, none)."""
+    ``None``, none).
+
+    ``options``, the prototype option of the second layer (``_options``; maths_step2.md
+    M-STRIDE). With a stride, the means that are computed are decided on the full grid, as
+    without it, so the layout never changes; then a scale j3 whose every S3 and S4 mean that is
+    computed keeps at least ``options.min_points`` points on Γ, the even positions of each
+    spatial axis of its level, has its second layer there (``SecondLayerScale.stride`` 2): its
+    crops, windows, rectangles, counts and denominators are those of Γ, the crops of the blocks
+    and the windows of the product grid subsampled, and its S3 and S4 are always corrected for
+    the means of their maps over Γ, where the plan proves none zero. The other scales keep the
+    full grid, and are listed in :attr:`LoopTensorProd.unstrided` with their smallest count."""
     plan = wavelets.plan
     blocks = plan.blocks
     n_blocks, nc = len(blocks), n_channels
@@ -346,16 +397,19 @@ def build_loop_tensor_prod(
     zero: frozenset[Any] = frozenset()
 
     @functools.cache
-    def crop(a: int, level: int, sides: tuple[int, int]) -> NDArray[np.float64]:
+    def crop(a: int, level: int, sides: tuple[int, int], stride: int = 1) -> NDArray[np.float64]:
         found = np.asarray(wavelets.block_crop(a, level, *sides), dtype=np.float64)
+        if stride != 1:  # the crop of the block on Γ (M-STRIDE)
+            found = np.ascontiguousarray(found[subsample_slices(found.ndim, stride)])
         found.flags.writeable = False
         return found
 
     @functools.cache
-    def count(a: int, level: int, sides: tuple[int, int]) -> float:
+    def count(a: int, level: int, sides: tuple[int, int], stride: int = 1) -> float:
         """The number of pixels of the crop of block a at ``level`` without ``sides`` (M-CROP):
-        summed once per block, level and widths, for every pair that reads it."""
-        return float(crop(a, level, sides).sum())
+        summed once per block, level and widths, for every pair that reads it; with a
+        ``stride``, of its pixels on Γ."""
+        return float(crop(a, level, sides, stride).sum())
 
     def window(crops: list[NDArray[np.float64]], invalid: NDArray[np.bool_]) -> NDArray[np.float64]:
         """The window of a mean on the product grid: the outer product of the crops of its
@@ -392,12 +446,13 @@ def build_loop_tensor_prod(
             return any(w and b.pbc for w, b in zip(wavelet, blocks, strict=True))
         return not arm and all(b.pbc for b in blocks)
 
-    def rectangle(level: ScaleTensorProd, widths: list[tuple[int, int]]) -> Box:
+    def rectangle(level: ScaleTensorProd, widths: list[tuple[int, int]], stride: int = 1) -> Box:
         """The level without ``widths[a]`` pixels at the start and at the end of each axis of
-        block a, as its bounds; a block left without a pixel has empty bounds."""
+        block a, as its bounds; a block left without a pixel has empty bounds. With a
+        ``stride``, the bounds on Γ of the pixels of that rectangle that are on Γ."""
         found: list[tuple[int, int]] = []
         for a, sides in enumerate(widths):
-            cropped = crop(a, level[a], sides)
+            cropped = crop(a, level[a], sides, stride)
             found.extend(window_box(cropped) or ((0, 0),) * cropped.ndim)
         return tuple(found)
 
@@ -486,8 +541,137 @@ def build_loop_tensor_prod(
             )
         )
 
+    def scale_windows(
+        j3: ScaleTensorProd,
+        level: ScaleTensorProd,
+        arms: tuple[ScaleTensorProd, ...],
+        of_maps: list[NDArray[np.float64]],
+        stride: int,
+    ) -> _ScaleWindows:
+        """The windows of the second layer of the scale ``j3``, at ``level``, with the arms
+        ``arms``: on the full grid (``stride`` 1), or on Γ, one pixel in ``stride`` along every
+        spatial axis, the even positions (maths_step2.md M-STRIDE). ``of_maps`` holds, with
+        missing values, the windows of the arms, then of the band map, on the product grid at
+        ``level``; on Γ they are subsampled, as the crops of the blocks are without them, so that
+        every window is Γ ∩ w, and every count the number of pixels of Γ in the window of its
+        pair (M-WIN)."""
+        n_arms = len(arms)
+
+        def arm_border(a: int, j2: int) -> tuple[int, int]:
+            return border(a, (j2, j3[a]), level[a])
+
+        def band_border(a: int) -> tuple[int, int]:
+            return border(a, (j3[a],), level[a])
+
+        arm_crops: list[NDArray[np.float64] | None] = [None] * n_blocks
+        band_crops: list[NDArray[np.float64] | None] = [None] * n_blocks
+        windows = band_window = scale_means = None
+        arm_windows: tuple[int, ...] = ()
+        # S4 at the scale with the low-pass filter in every block is always corrected: its arms
+        # smooth a modulus; its S3 only where the mean of X is not proved zero (M-COV). On Γ
+        # the plan proves no mean zero: the sum of a wavelet map over the even positions of a
+        # periodic block does not vanish, so every S3 and S4 is corrected there.
+        band_proved = stride == 1 and proved_zero(j3)
+        arms_proved = stride == 1 and proved_zero(j3, arm=True)
+        on_grid = of_maps
+        if masks is None:
+            arm_crops = [
+                read_only(
+                    np.stack([crop(a, level[a], arm_border(a, j2[a]), stride) for j2 in arms]),
+                    np.float64,
+                )
+                if any(arm_border(a, j2[a]) != (0, 0) for j2 in arms)
+                else None
+                for a in range(n_blocks)
+            ]
+            band_crops = [
+                crop(a, level[a], band_border(a), stride) if band_border(a) != (0, 0) else None
+                for a in range(n_blocks)
+            ]
+            if not arms_proved:
+                scale_means = means_over_boxes(
+                    [
+                        rectangle(level, [arm_border(a, j2[a]) for a in range(n_blocks)], stride)
+                        for j2 in arms
+                    ],
+                    None
+                    if band_proved
+                    else rectangle(level, [band_border(a) for a in range(n_blocks)], stride),
+                )
+        else:
+            if stride != 1:
+                on_grid = [
+                    read_only(np.ascontiguousarray(w[subsample_slices(w.ndim, stride)]), np.float64)
+                    for w in of_maps
+                ]
+            # Equal windows are one: a window depends on the history of its map only (M-WIN).
+            keys = [w.tobytes() for w in on_grid]
+            distinct = {key: i for i, key in enumerate(dict.fromkeys(keys))}
+            windows = read_only(
+                np.stack(list(dict(zip(keys, on_grid, strict=True)).values())), np.float64
+            )
+            *of_arms, band_window = (distinct[key] for key in keys)
+            arm_windows = tuple(of_arms)
+            scale_means = means_over_maps(list(windows), arm_windows, band_window)
+        # The number of pixels of the window of each pair, with missing values the sums of the
+        # products of the two windows (maths_step2.md M-GRAM, "Windows").
+        s3_counts = s4_counts = None
+        if scale_means is not None and windows is not None:
+            own = np.asarray(arm_windows, dtype=np.int64)
+            s3_counts = scale_means.counts[own, band_window]
+            s4_counts = scale_means.counts[own][:, own]
+        # Without missing values, the count of block a depends only on the scales of the arms
+        # along a, j ≤ j3_a: one table per block, for the band and for every pair of arms.
+        s3_table: list[list[float]] = []
+        s4_table: list[list[list[float]]] = []
+        if s3_counts is None:
+            arm_sides = [[arm_border(a, j) for j in range(j3[a] + 1)] for a in range(n_blocks)]
+            s3_table = [
+                [count(a, level[a], larger(x, band_border(a)), stride) for x in sides]
+                for a, sides in enumerate(arm_sides)
+            ]
+            s4_table = [
+                [[count(a, level[a], larger(x, y), stride) for y in sides] for x in sides]
+                for a, sides in enumerate(arm_sides)
+            ]
+        # Each arm at the scale with the low-pass filter in every block is centred first over its
+        # own window, its mean in double precision (maths.md M-COV, "Numerical stability"). A window
+        # with no pixel, or one, takes no pair the loop reads: its mean is then 0, never 0/0.
+        centred: tuple[tuple[Box | None, float], ...] = ()
+        if all(lowpass_pattern(j3, J)):
+            if masks is None:
+                centred = tuple(
+                    (
+                        rectangle(level, [arm_border(a, j2[a]) for a in range(n_blocks)], stride),
+                        max(
+                            1.0,
+                            math.prod(
+                                float(crop(a, level[a], arm_border(a, j2[a]), stride).sum())
+                                for a in range(n_blocks)
+                            ),
+                        ),
+                    )
+                    for j2 in arms
+                )
+            else:
+                centred = tuple((None, max(1.0, float(w.sum()))) for w in on_grid[:n_arms])
+        return _ScaleWindows(
+            arm_crops=arm_crops,
+            band_crops=band_crops,
+            windows=windows,
+            arm_windows=arm_windows,
+            band_window=band_window,
+            means=scale_means,
+            centred=centred,
+            s3_counts=s3_counts,
+            s4_counts=s4_counts,
+            s3_table=s3_table,
+            s4_table=s4_table,
+        )
+
     # ---- second layer: every scale j3 of J', the low-pass filter of a block as a wavelet
     second = []
+    unstrided: list[tuple[ScaleTensorProd, int]] = []
     for j3 in lexicographic(n_scales):
         level = tuple(level_of(a, j) for a, j in enumerate(j3))
         grouped = arm_groups(j3, J)
@@ -516,37 +700,10 @@ def build_loop_tensor_prod(
         ) -> tuple[int, int]:
             return border(a, (j3[a],), level[a])
 
-        arm_crops: list[NDArray[np.float64] | None] = [None] * n_blocks
-        band_crops: list[NDArray[np.float64] | None] = [None] * n_blocks
-        windows = band_window = scale_means = None
-        arm_windows: tuple[int, ...] = ()
-        # S4 at the scale with the low-pass filter in every block is always corrected: its arms
-        # smooth a modulus; its S3 only where the mean of X is not proved zero (M-COV).
-        band_proved = proved_zero(j3)
-        if masks is None:
-            arm_crops = [
-                read_only(
-                    np.stack([crop(a, level[a], arm_border(a, j2[a])) for j2 in arms]), np.float64
-                )
-                if any(arm_border(a, j2[a]) != (0, 0) for j2 in arms)
-                else None
-                for a in range(n_blocks)
-            ]
-            band_crops = [
-                crop(a, level[a], band_border(a)) if band_border(a) != (0, 0) else None
-                for a in range(n_blocks)
-            ]
-            if not proved_zero(j3, arm=True):
-                scale_means = means_over_boxes(
-                    [
-                        rectangle(level, [arm_border(a, j2[a]) for a in range(n_blocks)])
-                        for j2 in arms
-                    ],
-                    None
-                    if band_proved
-                    else rectangle(level, [band_border(a) for a in range(n_blocks)]),
-                )
-        else:
+        # With missing values, the windows of the maps of the level on the product grid: each
+        # arm, then the band map, whose window is that of S1 and S2 at j3.
+        of_maps: list[NDArray[np.float64]] = []
+        if masks is not None:
             of_maps = [
                 *(
                     window(
@@ -557,57 +714,28 @@ def build_loop_tensor_prod(
                 ),
                 first_weights[j3],
             ]
-            # Equal windows are one: a window depends on the history of its map only (M-WIN).
-            keys = [w.tobytes() for w in of_maps]
-            distinct = {key: i for i, key in enumerate(dict.fromkeys(keys))}
-            windows = read_only(
-                np.stack(list(dict(zip(keys, of_maps, strict=True)).values())), np.float64
-            )
-            *of_arms, band_window = (distinct[key] for key in keys)
-            arm_windows = tuple(of_arms)
-            scale_means = means_over_maps(list(windows), arm_windows, band_window)
-        # The number of pixels of the window of each pair, with missing values the sums of the
-        # products of the two windows (maths_step2.md M-GRAM, "Windows").
-        s3_counts = s4_counts = None
-        if scale_means is not None and windows is not None:
-            own = np.asarray(arm_windows, dtype=np.int64)
-            s3_counts = scale_means.counts[own, band_window]
-            s4_counts = scale_means.counts[own][:, own]
-        # Without missing values, the count of block a depends only on the scales of the arms
-        # along a, j ≤ j3_a: one table per block, for the band and for every pair of arms.
-        s3_table: list[list[float]] = []
-        s4_table: list[list[list[float]]] = []
-        if s3_counts is None:
-            arm_sides = [[arm_border(a, j) for j in range(j3[a] + 1)] for a in range(n_blocks)]
-            s3_table = [
-                [count(a, level[a], larger(x, band_border(a))) for x in sides]
-                for a, sides in enumerate(arm_sides)
-            ]
-            s4_table = [
-                [[count(a, level[a], larger(x, y)) for y in sides] for x in sides]
-                for a, sides in enumerate(arm_sides)
-            ]
+        # The windows of the full grid: they decide the means that are computed, with the
+        # stride too, and are those of the loop without it.
+        on_level = scale_windows(j3, level, arms, of_maps, 1)
 
         def s3_count(
             j2: ScaleTensorProd,
-            counts: Any = s3_counts,
+            found: _ScaleWindows = on_level,
             position: dict[ScaleTensorProd, int] = position,
-            table: list[list[float]] = s3_table,
         ) -> list[float]:
-            if counts is not None:
-                return [float(counts[position[j2]])]
-            return [table[a][j2[a]] for a in range(n_blocks)]
+            if found.s3_counts is not None:
+                return [float(found.s3_counts[position[j2]])]
+            return [found.s3_table[a][j2[a]] for a in range(n_blocks)]
 
         def s4_count(
             j1: ScaleTensorProd,
             j2: ScaleTensorProd,
-            counts: Any = s4_counts,
+            found: _ScaleWindows = on_level,
             position: dict[ScaleTensorProd, int] = position,
-            table: list[list[list[float]]] = s4_table,
         ) -> list[float]:
-            if counts is not None:
-                return [float(counts[position[j1], position[j2]])]
-            return [table[a][j1[a]][j2[a]] for a in range(n_blocks)]
+            if found.s4_counts is not None:
+                return [float(found.s4_counts[position[j1], position[j2]])]
+            return [found.s4_table[a][j1[a]][j2[a]] for a in range(n_blocks)]
 
         # The pairs whose arm is Φ U_J and that are 0 whatever the data (M-LOWPASS), from the
         # windows of X and of those pairs, both maps of the level: the windows of the loop.
@@ -650,6 +778,7 @@ def build_loop_tensor_prod(
         # The chunks of j3, each with the orientation shape of its filters: the layout keeps one
         # segment per shape, the largest first (``statistics._layout.build_layout``).
         s3_found: list[tuple[tuple[int, ...], int, float]] = []
+        s3_scales: list[ScaleTensorProd] = []  # the arm j2 of each chunk kept, for the stride
         for c1, c2 in ordered_34:
             for j2 in heads:
                 key = ("S3", j2, j3)
@@ -657,8 +786,10 @@ def build_loop_tensor_prod(
                 if found > 1.0 and key not in zero:
                     row = (position[j2] * nc + c1) * nc + c2
                     s3_found.append(((*shapes[j2], *shapes[j3]), row, found))
+                    s3_scales.append(j2)
 
         s4_found: list[tuple[tuple[int, ...], int, float]] = []
+        s4_scales: list[tuple[ScaleTensorProd, ScaleTensorProd]] = []  # (j1, j2) likewise
         # The scales j2 with j1 ≤ j2 ≤ j3 of each j1, in the order of ``heads``.
         later = {
             j1: [
@@ -677,6 +808,30 @@ def build_loop_tensor_prod(
                     if found > 1.0 and s4_key not in zero:
                         row = ((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2
                         s4_found.append(((*shapes[j1], *shapes[j2], *shapes[j3]), row, found))
+                        s4_scales.append((j1, j2))
+
+        # The strided second layer (``_options``, M-STRIDE). The chunks kept above are those of
+        # the full grid, whatever follows: the layout does not change. j3 is strided when each of
+        # them keeps at least the floor of points on Γ; its windows and its denominators are then
+        # those of Γ. Otherwise it stays on the full grid, and is listed with its smallest count.
+        chosen, stride = on_level, 1
+        if options.stride != 1 and (s3_found or s4_found):
+            on_gamma = scale_windows(j3, level, arms, of_maps, options.stride)
+            s3_points = [math.prod(s3_count(j2, on_gamma)) for j2 in s3_scales]
+            s4_points = [math.prod(s4_count(j1, j2, on_gamma)) for j1, j2 in s4_scales]
+            smallest = min([*s3_points, *s4_points])
+            if smallest >= options.min_points:
+                chosen, stride = on_gamma, options.stride
+                s3_found = [
+                    (shape, row, points)
+                    for (shape, row, _), points in zip(s3_found, s3_points, strict=True)
+                ]
+                s4_found = [
+                    (shape, row, points)
+                    for (shape, row, _), points in zip(s4_found, s4_points, strict=True)
+                ]
+            else:
+                unstrided.append((j3, int(smallest)))
 
         def by_segment(
             found: list[tuple[tuple[int, ...], int, float]],
@@ -691,27 +846,6 @@ def build_loop_tensor_prod(
 
         s3_rows, s3_den, s3_segments = by_segment(s3_found)
         s4_rows, s4_den, s4_segments = by_segment(s4_found)
-        # Each arm at the scale with the low-pass filter in every block is centred first over its
-        # own window, its mean in double precision (maths.md M-COV, "Numerical stability"). A window
-        # with no pixel, or one, takes no pair the loop reads: its mean is then 0, never 0/0.
-        centred: tuple[tuple[Box | None, float], ...] = ()
-        if every_lowpass:
-            if masks is None:
-                centred = tuple(
-                    (
-                        rectangle(level, [arm_border(a, j2[a]) for a in range(n_blocks)]),
-                        max(
-                            1.0,
-                            math.prod(
-                                float(crop(a, level[a], arm_border(a, j2[a])).sum())
-                                for a in range(n_blocks)
-                            ),
-                        ),
-                    )
-                    for j2 in arms
-                )
-            else:
-                centred = tuple((None, max(1.0, float(w.sum()))) for w in of_maps[:n_arms])
         second.append(
             SecondLayerScale(
                 j3=j3,
@@ -719,19 +853,20 @@ def build_loop_tensor_prod(
                 arms=arms,
                 groups=groups,
                 arm_shapes=tuple(shapes[j2] for j2 in arms),
-                arm_crops=tuple(arm_crops),
-                band_crops=tuple(band_crops),
+                arm_crops=tuple(chosen.arm_crops),
+                band_crops=tuple(chosen.band_crops),
                 s3_rows=s3_rows,
                 s3_denominators=s3_den,
                 s4_rows=s4_rows,
                 s4_denominators=s4_den,
                 s3_segments=s3_segments,
                 s4_segments=s4_segments,
-                centred=centred,
-                windows=windows,
-                arm_windows=arm_windows,
-                band_window=band_window,
-                means=scale_means,
+                centred=chosen.centred,
+                windows=chosen.windows,
+                arm_windows=chosen.arm_windows,
+                band_window=chosen.band_window,
+                means=chosen.means,
+                stride=stride,
             )
         )
 
@@ -825,4 +960,5 @@ def build_loop_tensor_prod(
         first_phi=first_phi,
         second_steps=second_steps,
         second_phi=second_phi,
+        unstrided=tuple(unstrided),
     )

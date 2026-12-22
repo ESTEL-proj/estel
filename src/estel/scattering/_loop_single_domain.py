@@ -57,6 +57,12 @@ missing pixels before anything else, so that every intermediate array is finite,
 reads only the pixels its weights keep (M-MEAN, M-MASK, M-CROP). The means the plan lists as
 empty (OP-3), or as having one pixel (M-COV, "The window"), are not computed: they are absent
 from the buffer, and NaN in the full-grid view, like the structural NaN (M-CHAN).
+
+**The strided second layer** (``_options``; maths_step2.md M-STRIDE; register card LF38), a
+prototype option, off by default: at a band scale the plan strides (``plan.stride_of``), the
+arms and the band map are taken on Γ, the even positions of every axis of the level, and the
+windows, denominators and means of the plan are those of Γ. Without the option, nothing here
+changes.
 """
 
 from __future__ import annotations
@@ -262,13 +268,23 @@ def _second_layer(
     maps = plan.second_layer[j3]
     windows = filters.second_layer[j3]
     n_band = plan.orientations_at(j3)
+    # With the strided second layer (``_options``, maths_step2.md M-STRIDE), a band scale above
+    # the floor has its arms and its band map on Γ, the even positions of every axis; its
+    # windows, denominators and means in the plan are those of Γ.
+    stride = plan.stride_of(j3)
+    on_gamma = tuple(range(-plan.ndim, 0))
     if plan.has_lowpass and j3 == plan.J:
-        v = _lowpass_arms(backend, wavelets, plan, moduli, windows)
+        v = _lowpass_arms(backend, wavelets, plan, moduli, windows, stride)
     else:
         # The moduli of the scales j2 ≤ j3, stacked (real, 1/(2L) of the second layer), then one
         # convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading.
         arms = xp.stack([moduli[j2] for j2 in maps.arms], axis=1)
-        v = wavelets.apply(arms, j3)
+        if stride == 1:
+            v = wavelets.apply(arms, j3)
+        elif _loop._SUBSAMPLE_BY_SLICING:
+            v = _loop.subsample(wavelets.apply(arms, j3), on_gamma, stride)
+        else:
+            v = wavelets.apply(arms, j3, stride=stride)
         if windows is not None:
             # Each map is zero outside its own window: a pair is then summed over the
             # intersection of its two windows, STL's window for that pair.
@@ -276,7 +292,7 @@ def _second_layer(
             v = v * of_arms[(slice(None), None, None, *([slice(None)] * plan.ndim))]
         spatial = tuple(int(n) for n in v.shape[5:])
         v = xp.reshape(v, (int(v.shape[0]), n_band, -1, *spatial))
-    band = w  # (Nb, L3, Nc, *spatial)
+    band = _loop.subsample(w, on_gamma, stride)  # (Nb, L3, Nc, *spatial): ``w`` unless strided
     with_s3 = any((j2, j3) in plan.s3 for j2 in maps.arms)
     with_s4 = any(key[2] == j3 for key in plan.s4)
     if windows is not None and with_s3 and maps.band_window is not None:
@@ -351,19 +367,23 @@ def _lowpass_arms(
     plan: STPlanSingleDomain,
     moduli: dict[int, Any],
     windows: Any,
+    stride: int = 1,
 ) -> Any:
     """The arms of the low-pass scale J, Φ U_{j2} for every j2 ≤ J (maths.md M-LOWPASS, "Maps"):
     ``(Nb, 1, P, *spatial)``, the rows of every arm one after the other, its orientations (one for
     j2 = J) and channels, complex like the other second-layer maps. Their mean is never proved
     zero, and dominates their fluctuations: each is centred first over its own window
     (``_loop.centred_first``), then set to zero outside it. ``windows`` are the distinct
-    windows of the level, ``None`` when every window is the whole level."""
+    windows of the level, ``None`` when every window is the whole level. With ``stride`` 2
+    (``_options``, maths_step2.md M-STRIDE), each arm is smoothed on the level, then read on Γ,
+    and centred over its own window there, which the plan and ``windows`` hold."""
     xp = backend.xp
     maps = plan.second_layer[plan.J]
     axes = tuple(range(-plan.ndim, 0))
     rows = []
     for i, j2 in enumerate(maps.arms):
         arm = wavelets.lowpass(moduli[j2], plan.wavelets.lowpass_level, (j2,))
+        arm = _loop.subsample(arm, axes, stride)
         own = None if windows is None else windows[maps.arm_windows[i]]
         weights = plan.s4[(j2, j2, plan.J)]
         window = window_single_domain(weights, own)

@@ -61,6 +61,14 @@ A mean with no valid pixel (M-MEAN, OP-3; ``LoopTensorProd.empty``) or with a si
 skipped, but for the maps the second layer reads, and the rows of the second layer hold only the
 chunks that are computed, so that no division by 0 is built.
 Nothing is written in place, and nothing depends on array values.
+
+**The strided second layer** (``_options``; maths_step2.md M-STRIDE; register card LF38), a
+prototype option, off by default: a scale j3 the plan strides (``SecondLayerScale.stride``) has
+its arms filtered at stride 2 along every block, and its band map read on Γ, the even positions
+of every axis of its level. A prefix serves every j3 that starts with it, so where these do not
+share one stride its chain is kept and filtered once per stride (:func:`_second_layer`); with
+missing values, the maps of a step along a block are read on Γ along the blocks before it.
+Without the option every scale has the stride 1, and the loop is that of ``main``.
 """
 
 from __future__ import annotations
@@ -296,12 +304,53 @@ def _second_layer(
     with j2_a = j3_a are appended, and the group is filtered along block a at once. With missing
     values, each step of a group takes the maps of each of its arms, stacked, since every arm has
     the mask of its own history (``STFiltersTensorProd.second_steps``; maths.md
-    M-MASK-TENSORPROD, "Layer 2")."""
+    M-MASK-TENSORPROD, "Layer 2").
+
+    **The stride** (``_options``, maths_step2.md M-STRIDE): a scale j3 above the floor has its
+    second layer on Γ along every block (``SecondLayerScale.stride`` 2), the others on the full
+    grid. The chain of a prefix serves every j3 that starts with it, so where these j3 do not
+    share one stride the chain is kept and filtered once per stride needed below, ``groups`` and
+    ``chains`` keyed by the stride; a prefix whose scales share their stride costs what it costs
+    without the option. A strided chain at block a is on Γ along the blocks before a: the maps
+    of its steps along block a, maps of the product grid, are read on Γ along those blocks, and
+    the low-pass filter of block a is computed on the level of the block, then read on Γ."""
     xp = backend.xp
     blocks = plan.wavelets.blocks
     n_blocks = len(blocks)
     steps, phis = filters.second_steps, filters.second_phi
     masked = plan.mask is not None
+    n_spatial = len(plan.spatial_shape)
+    # The stride of each scale j3 (``SecondLayerScale.stride``): 1 everywhere without the option.
+    strides = {s.j3: s.stride for s in plan.loop.second_layer}
+    # The spatial axes of each block, counted from the end of an array.
+    block_axes = tuple(tuple(i - 2 - n_spatial for i in axes) for axes in plan.wavelets.axes)
+
+    def strides_under(prefix: ScaleTensorProd) -> tuple[int, ...]:
+        # The strides of the scales j3 that start with ``prefix``, in increasing order.
+        return tuple(sorted({s for j3, s in strides.items() if j3[: len(prefix)] == prefix}))
+
+    def before(a: int) -> tuple[int, ...]:
+        # The spatial axes of the blocks 0 … a - 1, which a strided chain holds on Γ at block a.
+        return tuple(axis for axes in block_axes[:a] for axis in axes)
+
+    def on_gamma(maps: tuple[Any, Any] | None, a: int, stride: int) -> tuple[Any, Any] | None:
+        # The maps of a step along block a (M-DOWN-MASK), maps of the product grid, read on Γ
+        # along the blocks before a: the step acts along block a alone, so it commutes with the
+        # choice of the positions kept along the others.
+        if maps is None or stride == 1:
+            return maps
+        return (
+            _loop.subsample(maps[0], before(a), stride),
+            _loop.subsample(maps[1], before(a), stride),
+        )
+
+    def convolve(x: Any, j: int, a: int, level: ScaleTensorProd, stride: int) -> Any:
+        if stride == 1:
+            return wavelets.convolve(x, j, block=a, level=level)
+        if _loop._SUBSAMPLE_BY_SLICING:
+            full = wavelets.convolve(x, j, block=a, level=level, strided=True)
+            return _loop.subsample(full, block_axes[a], stride)
+        return wavelets.convolve(x, j, block=a, level=level, stride=stride)
 
     def as_arm(u: Any) -> Any:
         # (Nb, L'_{B-1}, …, L'_0, Nc, *spatial) -> (Nb, 1, L'·Nc, *spatial): one arm, whose rows
@@ -315,72 +364,117 @@ def _second_layer(
         return (*head, blocks[a].level_of(j), *rest)
 
     def stage(
-        a: int, prefix: ScaleTensorProd, groups: _Groups
+        a: int, prefix: ScaleTensorProd, groups: dict[int, _Groups]
     ) -> list[tuple[list[_Sum], Fix | None]]:
-        # ``groups``: for each tail (j2_a, …, j2_{B-1}) and low-pass pattern of the heads
+        # ``groups``: per stride needed under ``prefix`` (1 alone without the option), for each
+        # tail (j2_a, …, j2_{B-1}) and low-pass pattern of the heads
         # (j2_0 … j2_{a-1}) ≤ prefix (``_tensor_prod.lowpass_pattern``), those arms, filtered
-        # along the blocks 0 … a - 1, stacked on the axis after the a band orientations:
-        # (Nb, L3_{a-1}, …, L3_0, n_arms, rows, *spatial), the rows uniform within the stack.
+        # along the blocks 0 … a - 1 at that stride, stacked on the axis after the a band
+        # orientations: (Nb, L3_{a-1}, …, L3_0, n_arms, rows, *spatial), the rows uniform within
+        # the stack; the spatial axes of the blocks 0 … a - 1 are those of Γ with the stride 2.
         if a == n_blocks:
-            stacks = [groups[key] for key in sorted(groups, key=lambda key: key[1])]
+            found = groups[strides[prefix]]
+            stacks = [found[key] for key in sorted(found, key=lambda key: key[1])]
             return [_leaf(backend, plan, filters, prefix, stacks, band[prefix])]
         block = blocks[a]
-        keys = sorted({(tail[1:], pattern) for tail, pattern in groups})
+        keys = sorted({(tail[1:], pattern) for found in groups.values() for tail, pattern in found})
         out: list[tuple[list[_Sum], Fix | None]] = []
-        chains: _Groups = {}
+        # The strides whose groups are one object (at block 0, the moduli, which no stride has
+        # touched) share their chains, built once, under the first of them.
+        source = {s: next(t for t in sorted(groups) if groups[t] is groups[s]) for s in groups}
+        chains: dict[int, _Groups] = {s: {} for s in set(source.values())}
         # The arms of a chain, along the axis 1 + a: for each j2_a = 0, 1, … in turn, the arms
         # whose scales in the earlier blocks are ≤ prefix (M-S-TENSORPROD).
         for j in range(block.J):
-            filtered: _Groups = {}
+            # The strides of the scales under (prefix, j), which read the chains filtered at j, and
+            # the chains to keep up: those a scale reads now or later, at a larger scale of block
+            # a or at its low-pass scale. Without the option, the stride 1 alone, both times.
+            needed = strides_under((*prefix, j))
+            later = {s for k in range(j, block.J + 1) for s in strides_under((*prefix, k))}
+            kept_up = sorted({source[s] for s in later})
+            filtered: dict[int, _Groups] = {s: {} for s in needed}
             for tail, pattern in keys:
                 chain = (tail, (*pattern, False))
                 level = level_of(prefix, a, j, tail)
-                previous = chains.get(chain)
-                if previous is not None:
-                    before = level_of(prefix, a, j - 1, tail)
+                for own in kept_up:
+                    previous = chains[own].get(chain)
+                    if previous is not None:
+                        from_level = level_of(prefix, a, j - 1, tail)
 
-                    def maps(
-                        d: int,
-                        prefix: ScaleTensorProd = prefix,
-                        tail: ScaleTensorProd = tail,
-                        pattern: tuple[bool, ...] = pattern,
-                    ) -> tuple[Any, Any] | None:
-                        # Read by their key: with a mask, a missing map fails.
-                        return steps[(prefix, tail, pattern, d)] if masked else None
+                        def maps(
+                            d: int,
+                            prefix: ScaleTensorProd = prefix,
+                            tail: ScaleTensorProd = tail,
+                            pattern: tuple[bool, ...] = pattern,
+                            a: int = a,
+                            own: int = own,
+                        ) -> tuple[Any, Any] | None:
+                            # Read by their key: with a mask, a missing map fails.
+                            found = steps[(prefix, tail, pattern, d)] if masked else None
+                            return on_gamma(found, a, own)
 
-                    previous, _ = _bring(wavelets, previous, before, a, block.scale_levels[j], maps)
-                new = groups.get(((j, *tail), pattern))
-                parts = [p for p in (previous, new) if p is not None]
-                if not parts:
-                    continue
-                stacked = parts[0] if len(parts) == 1 else xp.concat(parts, axis=1 + a)
-                chains = {**chains, chain: stacked}
-                filtered = {**filtered, chain: wavelets.convolve(stacked, j, block=a, level=level)}
+                        previous, _ = _bring(
+                            wavelets, previous, from_level, a, block.scale_levels[j], maps, own != 1
+                        )
+                    new = groups[own].get(((j, *tail), pattern))
+                    parts = [p for p in (previous, new) if p is not None]
+                    if not parts:
+                        continue
+                    stacked = parts[0] if len(parts) == 1 else xp.concat(parts, axis=1 + a)
+                    chains = {**chains, own: {**chains[own], chain: stacked}}
+                for stride in needed:
+                    stacked = chains[source[stride]].get(chain)
+                    if stacked is None:
+                        continue
+                    filtered = {
+                        **filtered,
+                        stride: {**filtered[stride], chain: convolve(stacked, j, a, level, stride)},
+                    }
             out.extend(stage(a + 1, (*prefix, j), filtered))
         if block.has_lowpass:
             # j3_a = J_a: Φ⁽ᵃ⁾ at the level of the last wavelet scale, without the stride, on the
             # chain of the wavelet arms as it stands, and apart on the arms whose filter j2_a is
             # the low-pass filter too, which have one orientation along the block (M-LOWPASS).
-            filtered = {}
-            for tail, pattern in keys:
-                level = level_of(prefix, a, block.J, tail)
-                for low in (False, True):
-                    chain = (tail, (*pattern, low))
-                    stacked = groups.get(((block.J, *tail), pattern)) if low else chains.get(chain)
-                    if stacked is None:
-                        continue
-                    phi = phis[(prefix, tail, (*pattern, low))] if masked else None
-                    smoothed = wavelets.lowpass(stacked, level, block=a, maps=phi)
-                    filtered = {
-                        **filtered,
-                        chain: xp.reshape(
-                            smoothed, (int(smoothed.shape[0]), 1, *tuple(smoothed.shape[1:]))
-                        ),
-                    }
+            # With the strided second layer, Φ⁽ᵃ⁾ is computed on the level of block a, then read
+            # on Γ along it.
+            needed = strides_under((*prefix, block.J))
+            filtered = {s: {} for s in needed}
+            for stride in needed:
+                for tail, pattern in keys:
+                    level = level_of(prefix, a, block.J, tail)
+                    for low in (False, True):
+                        chain = (tail, (*pattern, low))
+                        stacked = (
+                            groups[stride].get(((block.J, *tail), pattern))
+                            if low
+                            else chains[source[stride]].get(chain)
+                        )
+                        if stacked is None:
+                            continue
+                        phi = phis[(prefix, tail, (*pattern, low))] if masked else None
+                        smoothed = wavelets.lowpass(
+                            stacked,
+                            level,
+                            block=a,
+                            maps=on_gamma(phi, a, stride),
+                            strided=stride != 1,
+                        )
+                        smoothed = _loop.subsample(smoothed, block_axes[a], stride)
+                        filtered = {
+                            **filtered,
+                            stride: {
+                                **filtered[stride],
+                                chain: xp.reshape(
+                                    smoothed,
+                                    (int(smoothed.shape[0]), 1, *tuple(smoothed.shape[1:])),
+                                ),
+                            },
+                        }
             out.extend(stage(a + 1, (*prefix, block.J), filtered))
         return out
 
-    return stage(0, (), {(j2, ()): as_arm(u) for j2, u in moduli.items()})
+    arms_at_start: _Groups = {(j2, ()): as_arm(u) for j2, u in moduli.items()}
+    return stage(0, (), {stride: arms_at_start for stride in strides_under(())})
 
 
 def _leaf(
@@ -408,6 +502,10 @@ def _leaf(
         return [], None
     n_spatial = len(plan.spatial_shape)
     axes = tuple(range(-n_spatial, 0))
+    # With the strided second layer (``_options``, maths_step2.md M-STRIDE), the arms of a
+    # strided scale come on Γ, the band map is read there, and the windows, the crops and the
+    # rectangles of the plan are those of Γ: ``band`` itself with the stride 1.
+    band = _loop.subsample(band, axes, info.stride)
     spatial = tuple(int(n) for n in band.shape[len(band.shape) - n_spatial :])
     n_batch = int(band.shape[0])
     windows = filters.windows.get(j3)
@@ -522,12 +620,17 @@ def _bring(
     a: int,
     target: int,
     maps: Callable[[int], tuple[Any, Any] | None],
+    strided: bool = False,
 ) -> tuple[Any, ScaleTensorProd]:
     """``x`` at ``level``, downsampled along block a until d_a = ``target``; ``maps(d)`` gives
     the maps of the step from the level d of block a, or ``None`` without missing values
-    (``WaveletOperatorTensorProd.downsample``)."""
+    (``WaveletOperatorTensorProd.downsample``). ``strided``: ``x`` is a chain of a strided
+    second layer, on Γ along the blocks before a (``_options``)."""
     while level[a] < target:
-        x = wavelets.downsample(x, level, block=a, maps=maps(level[a]))
+        if strided:
+            x = wavelets.downsample(x, level, block=a, maps=maps(level[a]), strided=True)
+        else:
+            x = wavelets.downsample(x, level, block=a, maps=maps(level[a]))
         level = _with(level, a, level[a] + 1)
     return x, level
 

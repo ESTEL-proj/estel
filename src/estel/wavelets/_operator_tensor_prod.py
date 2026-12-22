@@ -504,14 +504,20 @@ class WaveletOperatorTensorProd(WaveletOperator):
         out = xp.permute_dims(out, (0, 2, 1, *range(3, 3 + n_spatial)))
         return xp.reshape(out, (*lead, self._plan.blocks[block].L, *spatial))
 
-    def convolve(self, x: Any, j: int, *, block: int, level: Level) -> Any:
+    def convolve(
+        self, x: Any, j: int, *, block: int, level: Level, stride: int = 1, strided: bool = False
+    ) -> Any:
         """ψ⁽ᵃ⁾_{j} ⋆_a x as :meth:`apply`, with the orientation of this convolution right after
         the batch axis, as ``WaveletOperatorSingleDomain.apply`` places it: ``x`` is
         ``(Nb, *O, *spatial)`` at the multi-index ``level``, with any axes ``O``, and the result is
         ``(Nb, L_a, *O, *spatial)``, without a transposition. The scattering loop of tensor
         products (task T3.2) chains these block after block, so that the orientations of the
         blocks come in reverse block order, ``(Nb, L_{B-1}, …, L₀, *O, *spatial)``; the loop
-        orders the means it takes. Pure."""
+        orders the means it takes. With ``stride`` 2 the convolution is evaluated at the even
+        positions of the axes of block a only (maths_step2.md M-STRIDE, the second layer of
+        ``scattering._options``). With a stride, or ``strided`` (``x`` is a chain of a strided
+        second layer), the shape of ``x`` is checked along block a alone, since the blocks before
+        it are strided already. Pure."""
         plan, filters = self._plan, self._arrays("apply")
         a = self._block(block, "apply")
         block_plan = plan.blocks[a]
@@ -520,7 +526,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
                 f"apply(j={j!r}, block={a}): block {a} has the scales 0 … {block_plan.J - 1} "
                 f"(J_{a} = {block_plan.J})."
             )
-        lead, spatial = self._split(x, level, "apply", minimum=1)
+        along = a if stride != 1 or strided else None
+        lead, spatial = self._split(x, level, "apply", minimum=1, block=along)
         expected = block_plan.scale_levels[j]
         if level[a] != expected:
             raise ValueError(
@@ -532,11 +539,23 @@ class WaveletOperatorTensorProd(WaveletOperator):
             )
         xp = _registry.backend_named(self._data.backend).xp
         flat = xp.reshape(x, (lead[0], -1, *spatial))
-        out = self._data._conv(flat, filters[a]._conv_tables(level[a]), level[a], block=a)
-        return xp.reshape(out, (lead[0], block_plan.L, *lead[1:], *spatial))
+        if stride == 1:
+            out = self._data._conv(flat, filters[a]._conv_tables(level[a]), level[a], block=a)
+            return xp.reshape(out, (lead[0], block_plan.L, *lead[1:], *spatial))
+        out = self._data._conv(
+            flat, filters[a]._conv_tables(level[a]), level[a], block=a, stride=stride
+        )
+        found = tuple(int(n) for n in out.shape[len(out.shape) - len(spatial) :])
+        return xp.reshape(out, (lead[0], block_plan.L, *lead[1:], *found))
 
     def lowpass(
-        self, x: Any, level: Level, *, block: int, maps: tuple[Any, Any] | None = None
+        self,
+        x: Any,
+        level: Level,
+        *,
+        block: int,
+        maps: tuple[Any, Any] | None = None,
+        strided: bool = False,
     ) -> Any:
         """Φ⁽ᵃ⁾ x, the low-pass filter of block a = ``block`` (maths.md M-LOWPASS, "Tensor
         products"): the smoothing of block a at its level ``lowpass_level``, J_a - 1, that of its
@@ -546,7 +565,9 @@ class WaveletOperatorTensorProd(WaveletOperator):
         ``lowpass_level``, real or complex (smoothed part by part); the result has its shape. With
         missing values, ``maps`` are those of the step, as for :meth:`downsample`: a step of
         M-DOWN-MASK without its stride (maths.md M-LOWPASS, "With a mask";
-        M-MASK-TENSORPROD). Pure."""
+        M-MASK-TENSORPROD). ``strided``: ``x`` is a chain of a strided second layer
+        (maths_step2.md M-STRIDE), whose shape is checked along block a alone, as for
+        :meth:`convolve`. Pure."""
         plan, filters = self._plan, self._arrays("lowpass")
         a = self._block(block, "lowpass")
         block_plan = plan.blocks[a]
@@ -563,11 +584,17 @@ class WaveletOperatorTensorProd(WaveletOperator):
                 f"at its level {block_plan.lowpass_level}, the level of its last wavelet scale "
                 f"(maths.md M-LOWPASS); bring the map there with downsample(..., block={a}) first."
             )
-        lead, spatial = self._split(x, level, "lowpass", minimum=1)
+        lead, spatial = self._split(x, level, "lowpass", minimum=1, block=a if strided else None)
         return self._step(x, lead, spatial, level, a, filters[a], maps, decimate=False)
 
     def downsample(
-        self, x: Any, level: Level, *, block: int, maps: tuple[Any, Any] | None = None
+        self,
+        x: Any,
+        level: Level,
+        *,
+        block: int,
+        maps: tuple[Any, Any] | None = None,
+        strided: bool = False,
     ) -> Any:
         """One downsampling step of ``x`` along block a = ``block``, from the multi-index
         ``level`` to the level with d_a + 1 (maths.md M-DOWN along the axes of block a,
@@ -579,11 +606,13 @@ class WaveletOperatorTensorProd(WaveletOperator):
         :meth:`WaveletPlanTensorProd.mask_maps`), backend arrays that broadcast over ``x`` and
         over the result: its valid input pixels, set to 0 elsewhere before the step, and the
         reweighting of its output. Calls the hook ``_downsample`` of the block, with the
-        smoothing kernel of the block. Pure.
+        smoothing kernel of the block. ``strided``: ``x`` is a chain of a strided second layer
+        (maths_step2.md M-STRIDE), whose shape is checked along block a alone, as for
+        :meth:`convolve`. Pure.
         """
         plan, filters = self._plan, self._arrays("downsample")
         a = self._block(block, "downsample")
-        lead, spatial = self._split(x, level, "downsample", minimum=1)
+        lead, spatial = self._split(x, level, "downsample", minimum=1, block=a if strided else None)
         block_plan = plan.blocks[a]
         steps = block_plan.wavelet_levels[:-1]
         if level[a] not in steps:
@@ -656,15 +685,22 @@ class WaveletOperatorTensorProd(WaveletOperator):
         return int(block)
 
     def _split(
-        self, x: Any, level: Level, function: str, minimum: int = 2
+        self, x: Any, level: Level, function: str, minimum: int = 2, block: int | None = None
     ) -> tuple[tuple[int, ...], tuple[int, ...]]:
         """The leading and the spatial shape of ``x``, a map ``(Nb, Nc, *O, *spatial)`` at the
         multi-index ``level`` (``(Nb, *O, *spatial)`` with ``minimum=1``); shapes are static, so
-        the check works in traced code."""
+        the check works in traced code. With ``block``, the shape is checked along the axes of
+        that block only: the other blocks may hold a strided second layer (M-STRIDE)."""
         expected = self._plan.level_shape(level)
         ndim = len(expected)
         shape = tuple(int(n) for n in x.shape)
-        if len(shape) < minimum + ndim or shape[-ndim:] != expected:
+        if block is None:
+            same = shape[-ndim:] == expected
+        else:
+            # ``plan.axes`` counts from the batch axis of (Nb, Nc, *spatial); here from the spatial.
+            checked = tuple(i - 2 for i in self._plan.axes[block])
+            same = len(shape) >= ndim and all(shape[-ndim + i] == expected[i] for i in checked)
+        if len(shape) < minimum + ndim or not same:
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback, "
                 "the blocks and shape of the data, J and L. "

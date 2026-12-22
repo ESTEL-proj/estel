@@ -24,11 +24,12 @@ Measured on 2026-12-20 on `apple-m1-pro` (Apple M1 Pro, 10 cores, macOS-26.6.2-a
 
 ## Reports
 
-4 reports, newest first.
+5 reports, newest first.
 
 | Date | ID | Title | PR | Verdict |
 | --- | --- | --- | --- | --- |
 | 2026-12-21 | [gpu-a100-2026-12-21](reports/gpu-a100-2026-12-21.md) | ESTEL on an A100, first GPU timings | #423 | history |
 | 2026-12-20 | [pr408-cost](reports/pr408-cost.md) | What the value changes of #408 cost | #417 | baseline |
+| 2026-12-10 | [LF38](reports/LF38.md) | Strided second layer, measured on an A100 | — | deferred |
 | 2026-12-03 | [v1.0.0](reports/v1.0.0.md) | The baseline of ESTEL 1.0.0 | #311 | baseline |
 | 2026-11-29 | [step1](reports/step1.md) | The optimisations of step 1 | — | history |
