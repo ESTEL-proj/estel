@@ -27,7 +27,8 @@ sufficient decrease (a direction that is not a descent, a loss that the dtype no
 resolves, a loss that is not finite along the direction), it steps to the last point it tried;
 and its approximate decrease criterion accepts a point whose loss is above the current one by
 up to 10⁻⁶ of it. The state of a converged run says so (``"converged"``), and a call that
-resumes from it returns at once. A loss that is not finite at the starting point raises.
+resumes from it returns at once. A loss or a gradient that is not finite
+at the starting point raises.
 
 Each point is evaluated once: the loss and the gradient at the point a line search accepts are
 kept in optax's state, where the next iteration reads them, and a resumed run reads them from
@@ -159,29 +160,32 @@ def lbfgs(
     else:
         optax_state = _state_from_numpy(state, new_run, x)
     loss = float(optax_state[-1].value)
-    if not math.isfinite(loss):
+    grad_max = float(jnp.max(jnp.abs(optax_state[-1].grad)))
+    if not (math.isfinite(loss) and math.isfinite(grad_max)):
         raise ValueError(
-            f"the loss is {loss} at the starting point of L-BFGS, which is not a finite number: "
-            "the run cannot start there. Look for values so large that the loss overflows, in "
+            f"at the starting point of L-BFGS the loss is {loss} and its largest derivative "
+            f"{grad_max}, and one of them is not a finite number: the run cannot start there. "
+            "Look for values so large that the loss overflows, in "
             "the start (init, in a synthesis) or in the target; or compute in float64 "
             '(estel.set_default_dtype("float64")).'
         )
 
     losses: list[jax.Array] = []
-    converged = float(jnp.max(jnp.abs(optax_state[-1].grad))) <= tolerance_grad
+    converged = grad_max <= tolerance_grad
     for _ in range(0 if converged else max_iter):
-        new_x, new_state, (new_value, grad_max, step_max, evals) = step(x, optax_state)
+        new_x, new_state, (new_value, new_grad_max, step_max, evals) = step(x, optax_state)
         used += int(evals)
         new_loss = float(new_value)
-        if not new_loss <= loss or float(step_max) == 0.0:
-            # A loss above the current one, or not finite, or no step: the step is not taken.
+        if not new_loss <= loss or not float(step_max) > 0.0:
+            # A loss above the current one, or not finite, or a step of 0 or NaN (0 times a
+            # direction that is not finite): the step is not taken.
             converged = True
             break
         change = abs(new_loss - loss)
         x, optax_state, loss = new_x, new_state, new_loss
         losses.append(new_value)
         if (
-            float(grad_max) <= tolerance_grad
+            float(new_grad_max) <= tolerance_grad
             or float(step_max) <= tolerance_change
             or change < tolerance_change
         ):

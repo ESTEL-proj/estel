@@ -626,8 +626,8 @@ class Backend(Protocol):
         Edge cases:
             ``x0`` is not modified. ``max_iter < 1``, ``history_size < 1`` or ``max_eval < 1``
             raise ``ValueError``; a ``state`` from another backend raises ``TypeError``. A loss
-            that is not finite at ``x0`` is outside the contract: JAX raises ``ValueError``,
-            PyTorch returns a run whose losses are not finite.
+            that is not finite at ``x0``, or whose gradient is not, is outside the contract:
+            JAX raises ``ValueError``, PyTorch returns a run whose losses are not finite.
         """
         ...
 

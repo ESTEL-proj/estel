@@ -8,7 +8,7 @@ statistics runs at ``Precision.HIGHEST`` (finding P5-06); 64-bit dtypes need JAX
 64-bit mode, which the backend never switches itself; keys work for every seed, whatever the
 64-bit mode; ``register_pytree`` registers with ``jax.tree_util``, so that ``jax.vmap`` maps
 over the children (task T2.9); ``lbfgs`` is ``optax.lbfgs`` with its zoom line search, its state
-is saved and resumed bit for bit, it compiles its iteration once per loss, and it takes no step
+is saved and resumed bit for bit, it compiles its iteration once per run, and it takes no step
 that increases the loss (LF1; reference, §10.3.3).
 
 Collected only when ``ESTEL_TEST_BACKEND=jax``, which switches the 64-bit mode on at start.
@@ -379,12 +379,18 @@ def test_lbfgs_compiles_once_per_run_and_forgets_with_the_loss() -> None:
     assert key not in _optim._COMPILED
 
 
-def test_lbfgs_refuses_a_start_where_the_loss_is_not_finite(dtype: DType) -> None:
-    """A loss that is NaN or infinite at the start raises: the run has nowhere to go, and must not
-    pass for a converged one."""
-    x0 = jnp.ones(2, dtype=dtype)
+@pytest.mark.parametrize(
+    "fun",
+    [
+        pytest.param(lambda x: jnp.sum(jnp.log(x - 2.0)), id="loss"),
+        pytest.param(lambda x: jnp.sum(jnp.sqrt(x)) + jnp.sum((x - 1.0) ** 2), id="gradient"),
+    ],
+)
+def test_lbfgs_refuses_a_start_that_is_not_finite(fun: Any) -> None:
+    """A loss or a gradient that is NaN or infinite at the start raises: the run has nowhere to
+    go, and must not pass for a converged one."""
     with pytest.raises(ValueError, match="not a finite number"):
-        JaxBackend().lbfgs(lambda x: jnp.sum(jnp.log(x - 2.0)), x0, **NO_TOLERANCE)
+        JaxBackend().lbfgs(fun, jnp.zeros(2, dtype="float64"), **NO_TOLERANCE)
 
 
 def test_lbfgs_counts_no_iteration_for_a_step_not_taken() -> None:
