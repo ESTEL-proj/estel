@@ -1,5 +1,6 @@
 """tools/make_reference.py rebuilds the inputs of the STL parity cases bit for bit, and writes
-reference files that read back (reference, §5.1 to §5.3; task T8.1)."""
+reference files that read back (reference, §5.1 to §5.3; task T8.1); the synthesis references,
+to their own directory (card W2)."""
 
 from __future__ import annotations
 
@@ -14,7 +15,10 @@ import pytest
 from numpy.typing import NDArray
 
 import make_reference
-from check_reference_manifest import MANIFEST, check_files
+import synthesis_reference
+from check_reference_manifest import DIRECTORY, MANIFEST, check_files
+from estel import _config
+from estel.backend._protocol import Backend
 from make_reference import (
     CASES,
     FIXTURES,
@@ -26,6 +30,7 @@ from make_reference import (
     stored_values,
     unpack,
 )
+from version_impact import COUNTERS
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
@@ -89,6 +94,63 @@ def test_a_written_file_reads_back(tmp_path: Path) -> None:
     np.testing.assert_allclose(s2[:-1], 1.0, rtol=1e-12)
     np.testing.assert_allclose(s2[-1, 0], 1.0, rtol=1e-12)
     assert np.isnan(s2[-1, 1:]).all()
+
+
+def test_a_synthesis_reference_is_written_to_its_own_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: Backend
+) -> None:
+    """A synthesis case (card W2), written when named, goes to ``synthesis/`` with a manifest of
+    its own, and reads back: the target, the run of the PyTorch backend and what generated it.
+    On a small case, 16 x 16 pixels and two iterations; the caller's defaults are restored."""
+    if backend.name != synthesis_reference.BACKEND:
+        return  # the synthesis references are generated on the PyTorch backend
+    config = "stats_per_map_nc1_nb1"
+    small = synthesis_reference.Case("2d", {"N": 16}, levels=2, target_seed=3, configs=(config,))
+    monkeypatch.setitem(synthesis_reference.CASES, "synthesis_2d", small)
+    monkeypatch.setattr(synthesis_reference, "MAX_ITER", 2)
+    monkeypatch.setattr(_config, "_dtype", "float32")
+    assert make_reference.main(["--out", str(tmp_path), "synthesis_2d"]) == 0
+    assert _config._dtype == "float32"
+    directory = tmp_path / "synthesis"
+    assert check_files(directory, "tests/reference/synthesis/")[1] == []
+    assert not (tmp_path / MANIFEST).exists()
+
+    arrays = make_reference.read(directory / "synthesis_2d.npz")
+    document = make_reference.parameters_of(arrays)
+    generator = document["backends"]["torch"]
+    assert (generator["dtype"], generator["device"]) == ("float64", "cpu")
+    assert sorted(generator["versions"]) == ["array-api-compat", "numpy", "torch"]
+    stored = document["configs"][config]
+    assert (stored["entry"], stored["mean_field"], stored["max_iter"]) == ("stats", False, 2)
+    assert stored["settings"]["weights"] == {"S3": 3.5, "S4": 12.25}
+    assert synthesis_reference.stored_target(arrays, config).shape == (1, 1, 16, 16)
+    values = synthesis_reference.stored_values(arrays, config, "torch")
+    n_iter, n_evals = (int(n) for n in values["counts"])
+    assert 1 <= n_iter <= 2 <= n_evals
+    assert values["losses"].shape == (n_iter,)
+    assert values["losses"].dtype == values["field"].dtype == np.float64
+    assert values["field"].shape == (16, 16)  # one field of one channel, from statistics (OP-75)
+    assert synthesis_reference.stored_values(arrays, config, "jax") == {}
+
+
+def test_the_synthesis_targets_follow_their_parameters() -> None:
+    """The targets of the synthesis references: three maps with ``mean_field``, as many as the
+    synthesised fields without; the same seed gives the same maps, of different amplitudes."""
+    p = synthesis_reference.parameters("synthesis_healpix", "maps_mean_field_nc2_nb2")
+    maps = synthesis_reference.target(p)
+    assert maps.shape == (3, 2, 768)
+    np.testing.assert_array_equal(maps, synthesis_reference.target(p))
+    spread = maps[:, 0].std(axis=-1)
+    assert spread[0] < spread[1] < spread[2]
+    per_map = synthesis_reference.parameters("synthesis_2d", "maps_per_map_nc1_nb2")
+    assert synthesis_reference.target(per_map).shape == (2, 1, 32, 32)
+
+
+def test_the_synthesis_directory_is_that_of_its_counter() -> None:
+    """The directory ``make_reference`` writes the synthesis references to, and their tests read,
+    is the one ``version_impact.COUNTERS`` gives ``SYNTHESIS_REFERENCE``."""
+    written = f"{DIRECTORY}{synthesis_reference.SUBDIRECTORY}/"
+    assert written == COUNTERS["SYNTHESIS_REFERENCE"] == make_reference.SYNTHESIS_DIRECTORY
 
 
 def _file(arrays: dict[str, NDArray[Any]], configs: dict[str, Any]) -> dict[str, NDArray[Any]]:

@@ -21,8 +21,10 @@ from tests._tolerances import (
     BACKENDS,
     FAMILIES,
     ROUNDING,
+    SYNTHESIS_FAMILIES,
     differentiation_tolerance,
     reference_tolerance,
+    synthesis_tolerance,
 )
 
 TABLE = tomllib.loads(Path(__file__).with_name("tolerances.toml").read_text())
@@ -47,6 +49,17 @@ def _cases() -> list[Any]:
                         expected,
                     )
                 )
+    for device, row in TABLE["synthesis"]["float64"].items():
+        for family in SYNTHESIS_FAMILIES:
+            own = row.get(family)
+            expected = _pair(own if isinstance(own, dict) else row)
+            cases.append(
+                (
+                    f"synthesis.float64.{device}.{family}",
+                    partial(synthesis_tolerance, device, family),
+                    expected,
+                )
+            )
     for name, loaded in (("rounding", ROUNDING), ("backends", BACKENDS)):
         for dtype, row in TABLE[name].items():
             cases.append((f"{name}.{dtype}", partial(loaded.__getitem__, dtype), _pair(row)))
