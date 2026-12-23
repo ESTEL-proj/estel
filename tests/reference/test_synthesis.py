@@ -30,7 +30,10 @@ The largest errors of each comparison are recorded as those of the reference val
 (``test_reference._record_errors``, with the table ``synthesis``): a run of the full tier ends
 with their lines ``REFERENCE_ERRORS``, from which the tolerances are calibrated on CI.
 
-Slow: each test runs a synthesis of up to 13 evaluations of the loss and its gradient, on
+One test runs in the fast tier and runs no synthesis: the files of the directory are those of
+the cases, with their configurations and parameters.
+
+Slow: each other test runs a synthesis of up to 13 evaluations of the loss and its gradient, on
 32 x 32 pixels with J = 3 or on 768 HEALPix pixels with J = 2, 0.2 to 1 s; these are the cases of
 card W2, which a smaller size would not be, and the reference outputs run in the full tier
 (reference, §5.1, the row "Synthesis").
@@ -57,18 +60,15 @@ from tests._tolerances import synthesis_tolerance
 from tests.reference._compare import Tolerance, assert_within
 from tests.reference.test_reference import _device, _directory, _load, _record_errors
 
-pytestmark = [
-    pytest.mark.slow,
-    pytest.mark.maths(
-        "M-SYN-TARGET",
-        "M-SYN-INIT",
-        "M-SYN-NYQ",
-        "M-SYN-LOSS",
-        "M-SYN-LBFGS",
-        "M-SYN-OUT",
-        "M-SYN-OPS",
-    ),
-]
+pytestmark = pytest.mark.maths(
+    "M-SYN-TARGET",
+    "M-SYN-INIT",
+    "M-SYN-NYQ",
+    "M-SYN-LOSS",
+    "M-SYN-LBFGS",
+    "M-SYN-OUT",
+    "M-SYN-OPS",
+)
 DTYPE = synthesis_reference.DTYPE
 REPORT = (
     "Stop: report the configuration and these values in an issue; never regenerate a synthesis "
@@ -86,6 +86,28 @@ def _params() -> list[Any]:
     ]
 
 
+def test_the_files_are_those_of_the_cases() -> None:
+    """The directory holds one file per case of ``synthesis_reference.CASES`` and no other, and
+    each file the configurations of its case, with their parameters: a case or a configuration
+    taken out of the tables does not leave a file that nothing compares. In the fast tier: it
+    runs no synthesis."""
+    directory = _directory() / synthesis_reference.SUBDIRECTORY
+    files = sorted(path.stem for path in directory.glob("*.npz"))
+    assert files == sorted(synthesis_reference.CASES), (
+        f"{directory} holds {files}, the cases are {sorted(synthesis_reference.CASES)}. {REPORT}"
+    )
+    for case, entry in synthesis_reference.CASES.items():
+        stored = parameters_of(_load(directory, case))["configs"]
+        assert tuple(stored) == entry.configs, f"{case}: the configurations differ. {REPORT}"
+        for config in entry.configs:
+            given = {key: value for key, value in stored[config].items() if key != "settings"}
+            assert given == synthesis_reference.parameters(case, config), (
+                f"{case} {config}: the stored parameters are not those of "
+                f"tools/synthesis_reference.py. {REPORT}"
+            )
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize(("case", "config"), _params())
 def test_synthesis_equals_the_reference(
     case: str,
@@ -106,7 +128,8 @@ def test_synthesis_equals_the_reference(
     expected = synthesis_reference.stored_values(arrays, config, backend.name)
     assert sorted(expected) == ["counts", "field", "losses"], (
         f"{case} {config}: the reference file holds no run of the {backend.name} backend. A "
-        "maintainer generates it with tools/make_reference.py (card W2); an agent never does."
+        f"maintainer generates it with python tools/make_reference.py {case} (card W2); an agent "
+        "never does."
     )
     maps = synthesis_reference.stored_target(arrays, config)
     result = synthesis_reference.synthesize(stored, maps)

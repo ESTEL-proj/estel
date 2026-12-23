@@ -24,16 +24,18 @@ that of the synthesised fields; with ``mean_field=False`` they are as many as th
 (M-SYN-TARGET, M-SYN-LOSS). From statistics, the targets' statistics are computed with
 ``standardize=True``, ``norm="self"`` and ``ref_batch_mean`` equal to ``mean_field``, with the
 default operator, so that the result is de-standardised (M-SYN-OUT). Every other setting is the
-default of the synthesis functions, but ``max_iter``, 10: the evaluations of the loss are then
-capped at 12 (M-SYN-LBFGS), and a run makes 5 to 8 iterations.
+default of the synthesis functions, but ``max_iter``, 10: L-BFGS then stops once it has made 12
+evaluations of the loss, a cap it reads between iterations (M-SYN-LBFGS), and a run makes 5 to 8
+iterations and 12 or 13 evaluations.
 
 **Targets** (``target``). Seeded fields built with NumPy's generator alone, of unit order:
 ``a_b exp(0.8 g) + 0.3 c`` for the map b and the channel c, with ``a_b = 1 + b / 2``, so that the
 maps have different amplitudes and the channels different means, and g a standardised sum of
 white Gaussian noises drawn on coarser and coarser grids, each repeated to the full grid with
 twice the weight of the finer one, the channel c > 0 mixed with the previous one (0.6 and 0.8).
-A white target, exp(0.8 g) of a white g, was measured first and left out: rounding moves its
-synthesis 40 to 500 times further (``docs/policy/TOLERANCES.md``, "The synthesis references").
+A white target, exp(0.8 g) of a white g, was measured first and left out: rounding-level noise
+moved its synthesised fields about 40 times further in 2D and about 500 times further on
+HEALPix (``docs/policy/TOLERANCES.md``, "The synthesis references").
 
 **Format.** As the reference values (``make_reference.write_npz``, ``read``, ``parameters_of``):
 ``parameters``, the JSON of the case, of the backend that generated it (its dtype, device,
@@ -237,7 +239,8 @@ def _generator() -> dict[str, Any]:
 
 def arrays_of(name: str) -> dict[str, Array]:
     """The arrays of the reference file of case ``name``: each configuration run on the PyTorch
-    backend, on CPU, in float64, whatever the defaults of the caller, which are restored."""
+    backend, on CPU, in float64, whatever the backend, the dtype and the device of the caller,
+    which are set back afterwards; a backend's own float64 mode, once switched on, stays on."""
     import estel
     from estel import _config
     from estel.backend import _registry

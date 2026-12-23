@@ -49,7 +49,9 @@ MANIFEST = "MANIFEST.sha256"
 LINE_RE = re.compile(r"^(?P<sha>[0-9a-f]{64})  (?P<name>[^/\s][^/]*)$")
 GENERATE = (
     "a maintainer generates the reference values with python tools/make_reference.py, which "
-    "writes the manifest too (tests/reference/AGENTS.md); an agent never writes them"
+    "writes the manifest too, and the synthesis references with their cases named, python "
+    "tools/make_reference.py synthesis_2d synthesis_healpix (tests/reference/AGENTS.md); an "
+    "agent never writes them"
 )
 
 

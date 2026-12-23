@@ -16,7 +16,7 @@ from numpy.typing import NDArray
 
 import make_reference
 import synthesis_reference
-from check_reference_manifest import MANIFEST, check_files
+from check_reference_manifest import DIRECTORY, MANIFEST, check_files
 from estel import _config
 from estel.backend._protocol import Backend
 from make_reference import (
@@ -30,6 +30,7 @@ from make_reference import (
     stored_values,
     unpack,
 )
+from version_impact import COUNTERS
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
@@ -143,7 +144,13 @@ def test_the_synthesis_targets_follow_their_parameters() -> None:
     assert spread[0] < spread[1] < spread[2]
     per_map = synthesis_reference.parameters("synthesis_2d", "maps_per_map_nc1_nb2")
     assert synthesis_reference.target(per_map).shape == (2, 1, 32, 32)
-    assert len(synthesis_reference.CONFIGS) == 8
+
+
+def test_the_synthesis_directory_is_that_of_its_counter() -> None:
+    """The directory ``make_reference`` writes the synthesis references to, and their tests read,
+    is the one ``version_impact.COUNTERS`` gives ``SYNTHESIS_REFERENCE``."""
+    written = f"{DIRECTORY}{synthesis_reference.SUBDIRECTORY}/"
+    assert written == COUNTERS["SYNTHESIS_REFERENCE"] == make_reference.SYNTHESIS_DIRECTORY
 
 
 def _file(arrays: dict[str, NDArray[Any]], configs: dict[str, Any]) -> dict[str, NDArray[Any]]:

@@ -190,26 +190,32 @@ The rows `[synthesis.float64.<device>]` (card W2; reference, §5.1, the row "Syn
 | --- | --- | --- | --- | --- |
 | A second run, 8 threads | 16 | equal | 0 | 0 |
 | A second run, 1 thread | 16 | equal | 0 | 0 |
-| Rounding-level noise at every evaluation | 160 | equal | 0.0203 (`synthesis_2d` `stats_per_map_nc1_nb1`; relative error 2.0e-12) | 0.704 (`synthesis_2d` `maps_per_map_nc1_nb2`) |
-| The same, `synthesis_healpix` alone | 80 | equal | 0.0083 (`maps_mean_field_nc2_nb2`) | 0.611 (`maps_mean_field_nc2_nb2`) |
+| Noise of 1e-15 at every evaluation, 50 draws per configuration | 800 | equal | 0.0274 (`synthesis_2d` `stats_per_map_nc1_nb1`; relative error 2.7e-12) | 1.81 (`synthesis_2d` `stats_mean_field_nc2_nb1`) |
+| The same, `synthesis_healpix` alone | 400 | equal | 0.0190 (`maps_mean_field_nc2_nb2`) | 1.38 (`maps_mean_field_nc2_nb2`) |
+| The same, 30 other draws per configuration (the independent reviewer) | 480 | equal | 0.0279 | 1.91 (`synthesis_2d` `stats_mean_field_nc2_nb1`) |
 
-**The noise** stands in for the rounding of another machine: at every evaluation of the loss and of its gradient, the running field u is replaced by u (1 + 1e-15 ξ), with ξ a unit Gaussian noise drawn per pixel, about 5 units in the last place; 10 draws per configuration. It is a stand-in, not a measurement of another machine: the comparison of T6.1 with STL, computed in the parity container (x86-64), found losses within 1.0e-15 of ESTEL's over 20 iterations in 2D, and within 5.0e-13 on HEALPix (`tests/parity/test_synthesis.py`).
+**The noise** stands in for the rounding of another machine. At every evaluation of the loss and of its gradient (each call of `estel.synthesis._loss.Objective`), the running field u is replaced by u (1 + ε ξ), with ε = 1e-15, about 5 units in the last place, and ξ a unit Gaussian noise per pixel, `torch.randn` of the shape and dtype of u, drawn from a `torch.Generator` seeded once per run: the seeds 1000 to 1049 for the 50 draws of the table, 5000 to 5029 for the reviewer's. The run is then compared with the stored one. It is a stand-in, not a measurement of another machine, and its result depends on what was chosen:
 
-**The values set**, ten times these largest shares, rounded up to one significant digit:
+- **the number of draws**: the largest share of the fields is 0.70 over the first 10 draws, 1.81 over the 50, and 1.91 over the 1,280 runs of the two sets; over the 50 draws, three configurations have a largest share above 1 (`synthesis_2d` `stats_mean_field_nc2_nb1` and `stats_per_map_nc2_nb2`, `synthesis_healpix` `maps_mean_field_nc2_nb2`);
+- **the amplitude**: on three configurations with 8 draws, the reviewer found shares of the fields up to 4.0 with ε = 1e-14 and up to 28 with ε = 1e-13.
+
+What two machines really differ by is known for one comparison only: that of T6.1 with STL, computed in the parity container (x86-64), found losses within 1.0e-15 of ESTEL's over 20 iterations in 2D, and within 5.0e-13 on HEALPix (`tests/parity/test_synthesis.py`).
+
+**The values set**, ten times the largest shares of the 1,280 runs, rounded up to one significant digit:
 
 | Row | Family | Largest share | rtol, atol |
 | --- | --- | --- | --- |
-| `[synthesis.float64.cpu]` | row (`field`) | 0.704 | 8e-10, 8e-12 |
-| `[synthesis.float64.cpu.losses]` | `losses`, 35 times below the row | 0.0203 | 3e-11, 3e-13 |
-| `[synthesis.float64.gpu]` | the CPU values: no GPU measured | — | 8e-10, 8e-12; `losses` 3e-11, 3e-13 |
+| `[synthesis.float64.cpu]` | row (`losses`) | 0.0279 | 3e-11, 3e-13 |
+| `[synthesis.float64.cpu.field]` | `field`, above the starting value | 1.91 | 2e-9, 2e-11 |
+| `[synthesis.float64.gpu]` | the CPU values: no GPU measured | — | 3e-11, 3e-13; `field` 2e-9, 2e-11 |
 
-The row is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12), which the noise alone uses to 0.70: by rule 4 this needs a maintainer's decision, proposed here under the mandate of 23 December 2026, to be confirmed (`docs/register/decisions.md`, row of 23 December 2026, W2).
+The value of the fields is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12), which the noise alone exceeds (1.91). By rule 4 such a family has its own sub-table, as here, and keeps the starting value until a maintainer decides. Here it holds the looser value at once, since the starting value would fail under the noise: this departs from rule 4, and is proposed under the maintainer's mandate of 23 December 2026, to be confirmed (`docs/register/decisions.md`, row of 23 December 2026, W2).
 
-**What the tolerances still see.** Two small changes of the synthesis, each run on the 16 configurations against the references: the weight of S3 multiplied by 1.001 moves the losses by at least 1.0e7 times their tolerance and the fields by 2.4e7 times theirs, in every configuration; a step size of 0.99 in place of 1 changes the counts in 3 configurations and moves the losses of the others by at least 4.9e7 times their tolerance.
+**What the tolerances still see.** Two small changes of the computation, each run on the 16 configurations against the references: the weight of S3 multiplied by 1.001 moves the losses by at least 1.0e7 times their tolerance and the fields by 9.8e6 times theirs, in every configuration; a step size of 0.99 in place of 1 changes the counts in 3 configurations and moves the losses of the others by at least 4.9e7 times their tolerance. Made as changes of the defaults, both are seen by the comparison of the settings first.
 
 **In float64 only.** A float32 run from the same start (the float64 draw of the seed, cast) keeps the counts of the float64 run in the 16 configurations, but not its trajectory: in the 8 from maps and in 4 of the 8 from statistics the losses stay within 3.4e-4 of the references, relative; in the 4 others (`synthesis_2d` `stats_mean_field_nc1_nb2`, `stats_mean_field_nc2_nb1` and `stats_per_map_nc2_nb2`, `synthesis_healpix` `stats_mean_field_nc1_nb2`) a line search ends on another point at the second or third iteration and the loss differs by 10 to 18 % for one to four iterations. No tolerance separates this from a real change, 1e-3 for the two above: the synthesis references are compared in float64 only, whatever the dtype of the run, as the demonstration of the README is (`tests/synthesis/test_demo.py`). The default start is not the same in float32 either: the seed draws other numbers in another dtype.
 
-**The targets.** The targets are sums of noises drawn on coarser and coarser grids (`tools/synthesis_reference.py`, "Targets"). White lognormal targets were measured first, with the same noise, on the 16 combinations of the four settings: the field moved by up to 31 times the starting value in 2D and 399 times on HEALPix at `max_iter` = 10, against 0.84 and 0.75 for the targets kept; they were left out.
+**The targets.** The targets are sums of noises drawn on coarser and coarser grids (`tools/synthesis_reference.py`, "Targets"). White lognormal targets, exp(0.8 g) of a white Gaussian g, were measured first, with the same noise, on the 16 combinations of the four settings with 5 draws each, at `max_iter` = 10: the largest share of the fields was 31 in 2D and 399 on HEALPix. The same measurement, 16 combinations and 5 draws, gave 0.84 and 0.75 for the targets kept, about 40 and about 500 times less; the white targets were left out.
 
 ## PyTorch against JAX
 

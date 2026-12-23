@@ -89,6 +89,7 @@ from numpy.typing import NDArray
 import synthesis_reference
 from check_reference_manifest import DIRECTORY, MANIFEST, manifest_text
 from estel._spec import cartesian, common, healpix, spectra, tensor_prod
+from version_impact import COUNTERS
 
 REPO = Path(__file__).resolve().parents[1]
 CASES_DIR = REPO / "tools" / "stl_parity" / "cases"
@@ -97,6 +98,9 @@ OUT = REPO / "tests" / "reference"
 SYNTHESIS_CASES = synthesis_reference.CASES
 """The cases of the synthesis references (card W2), written to ``synthesis/`` when named."""
 SYNTHESIS = synthesis_reference.SUBDIRECTORY
+SYNTHESIS_DIRECTORY = COUNTERS["SYNTHESIS_REFERENCE"]
+"""The repository path of the synthesis references, the directory of their counter:
+``DIRECTORY`` and ``SYNTHESIS`` (``tests/tools/test_make_reference.py`` checks it)."""
 FORMAT = 1
 FFT_ROUNDING = 1e-14
 """How far the inputs of a case built with an FFT may differ from its parity fixture, relative
@@ -888,7 +892,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in names:
         start = time.perf_counter()
         if name in SYNTHESIS_CASES:
-            directory, repository = args.out / SYNTHESIS, f"{DIRECTORY}{SYNTHESIS}/"
+            directory, repository = args.out / SYNTHESIS, SYNTHESIS_DIRECTORY
             arrays = synthesis_reference.arrays_of(name)
         else:
             directory, repository = args.out, DIRECTORY

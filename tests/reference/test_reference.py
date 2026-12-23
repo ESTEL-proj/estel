@@ -125,8 +125,10 @@ FLOAT64_ONLY = {("statistics_default_2d", "turbulence")}
 (``tests/parity/test_statistics_default_2d.py``; decision of the maintainer, 1 December 2026)."""
 DTYPES = ("float32", "float64")
 GENERATE = (
-    "a maintainer generates the reference values with python tools/make_reference.py "
-    "(tests/reference/AGENTS.md); an agent never writes them. If your change adds a case to "
+    "a maintainer generates the reference values with python tools/make_reference.py, and the "
+    "synthesis references with their cases named, python tools/make_reference.py synthesis_2d "
+    "synthesis_healpix (tests/reference/AGENTS.md); an agent never writes them. If your change "
+    "adds a case to "
     "tools/make_reference.py, ask a maintainer for its file in your pull request."
 )
 REPORT = (
