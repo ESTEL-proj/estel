@@ -14,7 +14,8 @@ oracle is checked on what is known apart from it:
 - the 2D oracle, which STL's fixtures check (``test_spectra.py``): a product of one block is
   M-PS-2D or M-PS-1D, and the spectrum of a product of fields is the product of their spectra.
 
-Every test runs in the fast tier, on 16 to 33 pixels per axis.
+Every test runs in the fast tier, on 16 to 33 pixels per axis (64 for one border, 8 in the
+cases that raise).
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from estel._spec import spectra as spec
 
 Array = NDArray[Any]
 RTOL = 1e-12
-"""Float64 rounding of sums over at most 4096 modes or pixels, with a margin."""
+"""Float64 rounding of sums over at most 65,536 modes or pixels (16⁴), with a margin."""
 
 
 def _assert_close(found: Any, expected: Any) -> None:
@@ -43,7 +44,7 @@ def _assert_close(found: Any, expected: Any) -> None:
 
 
 def _field(shape: tuple[int, ...], seed: int) -> Array:
-    """A seeded field of non-zero mean, with correlated channels when it has a channel axis."""
+    """A seeded white field of mean 0.5; its channels, when it has some, are independent draws."""
     out: Array = np.random.default_rng(seed).standard_normal(shape) + 0.5
     return out
 
@@ -63,8 +64,16 @@ def _field(shape: tuple[int, ...], seed: int) -> Array:
 def test_bins_of_1d_data(n: int, n_max: int, j: int, n_bins: int, last: float) -> None:
     """N_max = ⌊N/2⌋, the default J = ⌊log₂ N⌋ - 2 and n_b, the band of M-PS-2D read with this
     N_max, N_k = 1 for k = 0 and for the Nyquist mode of an even N and 2 otherwise, the centres
-    evenly spaced in ln k, and Z_b = Σ_k N_k W_b(k)."""
+    evenly spaced in ln k, and Z_b = Σ_k N_k W_b(k). The centres and the windows are those of
+    M-PS-2D on the square image of the same side, which has the same N_max and J and which STL's
+    fixtures check (``test_spectra.py``): with the default bins, and with J_min = 1 and 5 bins."""
     bins = spec.spec_spectrum_bins_1d((n,))
+    for options in ({}, {"J": j + 1, "Jmin": 1, "n_bins": 5}):
+        axis = spec.spec_spectrum_bins_1d((n,), **options)
+        square = spec.spec_spectrum_bins_2d((n, n), **options)
+        assert np.array_equal(axis["centers"], square["centers"])
+        assert np.array_equal(axis["windows"], square["windows"])
+        assert (axis["k_min"], axis["k_max"]) == (square["k_min"], square["k_max"])
     assert (bins["N_max"], bins["J"], bins["n_bins"]) == (n_max, j, n_bins)
     assert bins["k_min"] == pytest.approx(n_max / (math.sqrt(2) * 2 ** (j - 1)), rel=1e-15)
     assert bins["k_max"] == pytest.approx(n_max / math.sqrt(2), rel=1e-15)
@@ -78,31 +87,49 @@ def test_bins_of_1d_data(n: int, n_max: int, j: int, n_bins: int, last: float) -
     np.testing.assert_allclose(bins["norm"], bins["windows"] @ bins["n_modes"], rtol=1e-14)
 
 
+def _border_from_the_kernel(window: Array) -> int:
+    """The border of a 1D window W(k), k = 0 … N_max, from its kernel computed apart, as the
+    inverse FFT of the window on a periodic axis of 2 N_max pixels: the smallest radius rho within
+    which lies 60 % of the whole energy Σ_n g[n]², the two pixels at the distance rho counted
+    for half (the trapezoidal rule); the whole energy is Q(N_max)."""
+    n_max = window.size - 1
+    k = np.abs(np.rint(np.fft.fftfreq(2 * n_max) * 2 * n_max)).astype(int)
+    energy = np.fft.ifft(window[k]).real ** 2  # g[n]², n = 0 … N_max - 1, -N_max … -1
+    total = energy.sum()
+    # The energy within the radius rho: g[0]², the pixels 0 < |n| < rho, and half of the two
+    # pixels at |n| = rho; nothing at rho = 0, the whole energy at rho = N_max, where the two
+    # pixels ±N_max are one.
+    within = [0.0] + [
+        energy[0] + 2 * energy[1:rho].sum() + energy[rho] for rho in range(1, n_max + 1)
+    ]
+    assert within[n_max] == pytest.approx(total, rel=1e-12)
+    return next(rho for rho in range(n_max + 1) if within[rho] >= 0.60 * total)
+
+
 @pytest.mark.maths("M-PS-1D")
 @pytest.mark.parametrize(("n", "j"), [(32, None), (16, None), (64, 3), (33, None)])
 def test_borders_of_1d_data_from_the_kernel_of_each_bin(n: int, j: int | None) -> None:
-    """β_b from the kernel of each bin computed apart, as the inverse FFT of its window on a
-    periodic axis of 2 N_max pixels: the smallest radius rho within which lies 60 % of the whole
-    energy Σ_n g[n]², the two pixels at the distance rho counted for half (the trapezoidal rule);
-    the whole energy is Q_b(N_max). At N = 32 the borders are [5, 4, 3, 3, 2, 2]."""
+    """β_b from the kernel of each bin computed apart (``_border_from_the_kernel``). At N = 32
+    the borders are [5, 4, 3, 3, 2, 2]."""
     bins = spec.spec_spectrum_bins_1d((n,), J=j)
-    n_max = bins["N_max"]
-    k = np.abs(np.rint(np.fft.fftfreq(2 * n_max) * 2 * n_max)).astype(int)
     for b, window in enumerate(bins["windows"]):
-        kernel = np.fft.ifft(window[k]).real  # g[n], n = 0 … N_max - 1, -N_max … -1
-        energy = kernel**2
-        total = energy.sum()
-        # The energy within the radius rho: g[0]², the pixels 0 < |n| < rho, and half of the two
-        # pixels at |n| = rho; nothing at rho = 0, the whole energy at rho = N_max, where the two
-        # pixels ±N_max are one.
-        within = [0.0] + [
-            energy[0] + 2 * energy[1:rho].sum() + energy[rho] for rho in range(1, n_max + 1)
-        ]
-        assert within[n_max] == pytest.approx(total, rel=1e-12)
-        expected = next(rho for rho in range(n_max + 1) if within[rho] >= 0.60 * total)
-        assert bins["borders"][b] == expected
+        assert bins["borders"][b] == _border_from_the_kernel(window)
     if n == 32 and j is None:
         assert bins["borders"].tolist() == [5, 4, 3, 3, 2, 2]
+
+
+@pytest.mark.maths("M-PS-TENSORPROD", "M-PS-1D")
+@pytest.mark.parametrize(("n", "border_1d", "border_2d"), [(16, 1, 2), (32, 2, 3), (64, 3, 5)])
+def test_border_of_the_low_pass_bin(n: int, border_1d: int, border_2d: int) -> None:
+    """The border of the low-pass bin of a 1D block, whose window holds the zero frequency, from
+    its kernel computed apart: 1, 2, 3 pixels at 16, 32, 64, where a sum that counted the
+    frequencies 0 and N_max twice would give 2, 3, 4. That of a 2D block of the same side, by the
+    Hankel sum of M-PS-2D: 2, 3, 5."""
+    bins = spec.spec_spectrum_bins_tensor_prod((n, n, n), (2, 1))
+    block_2d, block_1d = bins["blocks"]
+    assert block_1d["joint_borders"][0] == _border_from_the_kernel(block_1d["joint_windows"][0])
+    assert block_1d["joint_borders"][0] == border_1d
+    assert block_2d["joint_borders"][0] == border_2d
 
 
 @pytest.mark.maths("M-PS-1D")
@@ -372,24 +399,29 @@ def test_spectrum_of_a_product_of_fields_is_the_product_of_their_spectra() -> No
 
 @pytest.mark.maths("M-PS-TENSORPROD")
 @pytest.mark.parametrize(
-    ("pbc", "masked", "expected_method"),
+    ("pbc", "masked", "method", "expected_method"),
     [
-        pytest.param((True, True), False, "fft", id="periodic"),
-        pytest.param((True, False), False, "pbc_mask", id="open-1d-block"),
-        pytest.param((False, True), False, "pbc_mask", id="open-2d-block"),
-        pytest.param((False, False), False, "pbc_mask", id="open"),
-        pytest.param((True, True), True, "nan_mask", id="periodic-masked"),
-        pytest.param((False, True), True, "pbc_nan_mask", id="open-2d-block-masked"),
+        pytest.param((True, True), False, "auto", "fft", id="periodic"),
+        pytest.param((True, False), False, "auto", "pbc_mask", id="open-1d-block"),
+        pytest.param((False, True), False, "auto", "pbc_mask", id="open-2d-block"),
+        pytest.param((False, False), False, "auto", "pbc_mask", id="open"),
+        pytest.param((True, True), True, "auto", "nan_mask", id="periodic-masked"),
+        pytest.param((False, True), True, "auto", "pbc_nan_mask", id="open-2d-block-masked"),
+        pytest.param((True, True), False, "pbc_mask", "pbc_mask", id="periodic-by-name"),
+        pytest.param(
+            (True, True), True, "pbc_nan_mask", "pbc_nan_mask", id="periodic-masked-by-name"
+        ),
     ],
 )
 def test_estimators_of_a_product_rebuilt_apart(
-    pbc: tuple[bool, bool], masked: bool, expected_method: str
+    pbc: tuple[bool, bool], masked: bool, method: str, expected_method: str
 ) -> None:
     """The automatic choice (``pbc_mask`` or ``pbc_nan_mask`` as soon as one block is not
     periodic) and each estimator on a 16 x 16 x 16 product of two channels, against the
     formulas rebuilt apart: the joint windows by an outer product, the band maps by one inverse
     FFT per bin, the hard mask of each block that is not periodic only, along its own axes, and
-    the observed pixels of the product grid."""
+    the observed pixels of the product grid. When every block is periodic and ``pbc_mask`` or
+    ``pbc_nan_mask`` is asked for by name, every block is cropped."""
     shape = (16, 16, 16)
     field = _field((1, 2, *shape), seed=1009)
     missing = np.zeros(shape, dtype=bool)
@@ -397,8 +429,9 @@ def test_estimators_of_a_product_rebuilt_apart(
         missing[2:5, 3:6, 8:10] = True
         missing[10, 12, 1] = True
     data = np.where(missing, np.nan, field)
-    found = spec.spec_spectra_tensor_prod(data, (2, 1), pbc)
+    found = spec.spec_spectra_tensor_prod(data, (2, 1), pbc, method=method)
     assert found["method"] == expected_method
+    cropped = [not periodic or all(pbc) for periodic in pbc]
     bins = found["bins"]
     windows = _joint_windows(bins, shape)
     filled = np.where(missing, field[:, :, ~missing].mean(axis=-1)[..., None, None, None], field)
@@ -412,11 +445,11 @@ def test_estimators_of_a_product_rebuilt_apart(
                 weight = None
             else:
                 weight = (~missing).astype(float)
-                if not pbc[0]:
+                if cropped[0] and expected_method != "nan_mask":
                     border = int(bins["blocks"][0]["joint_borders"][b0])
                     inside = (pixels >= border) & (pixels < 16 - border)
                     weight = weight * inside[:, None, None] * inside[None, :, None]
-                if not pbc[1]:
+                if cropped[1] and expected_method != "nan_mask":
                     border = int(bins["blocks"][1]["joint_borders"][b1])
                     weight = weight * ((pixels >= border) & (pixels < 16 - border))[None, None, :]
             bands = np.fft.ifftn(x_hat * np.sqrt(window), axes=(2, 3, 4), norm="ortho").real
@@ -453,6 +486,58 @@ def test_periodic_blocks_are_not_cropped() -> None:
     assert np.nanmax(np.abs(other - reference)) > 1e-3 * np.nanmax(np.abs(reference))
 
 
+@pytest.mark.maths("M-PS-TENSORPROD")
+@pytest.mark.parametrize(
+    ("blocks", "shape", "pbc", "order", "masked"),
+    [
+        pytest.param((2, 1), (16, 32, 16), (False, True), (1, 0), False, id="2d-1d-open-2d"),
+        pytest.param((2, 1), (16, 32, 16), (True, False), (1, 0), True, id="2d-1d-masked"),
+        pytest.param((1, 1, 1), (16, 32, 16), (True, False, True), (1, 2, 0), False, id="1d-1d-1d"),
+    ],
+)
+def test_the_order_of_the_blocks_permutes_the_bin_axes(
+    blocks: tuple[int, ...],
+    shape: tuple[int, ...],
+    pbc: tuple[bool, ...],
+    order: tuple[int, ...],
+    masked: bool,
+) -> None:
+    """The same field with its blocks in another order (its axes, its blocks and their
+    periodicity permuted together) has the same spectrum with its bin axes permuted, to
+    rounding: for the band estimators with a block that is not periodic, with missing pixels,
+    with a 2D block after a 1D block, and with three blocks."""
+    field = _field(shape, seed=1012)
+    if masked:
+        field[2:4, 5:9, 6:8] = np.nan
+    found = spec.spec_spectra_tensor_prod(field, blocks, pbc)
+    assert found["method"] == ("pbc_nan_mask" if masked else "pbc_mask")
+    # The spatial axes of each block, then the blocks in their new order.
+    starts = np.cumsum((0, *blocks))
+    axes = [list(range(starts[a], starts[a + 1])) for a in range(len(blocks))]
+    moved = np.transpose(field, [axis for a in order for axis in axes[a]])
+    permuted = spec.spec_spectra_tensor_prod(
+        moved, [blocks[a] for a in order], [pbc[a] for a in order]
+    )
+    expected = np.transpose(found["PS"][0, 0, 0].real, order)
+    _assert_close(permuted["PS"][0, 0, 0].real, expected)
+
+
+@pytest.mark.maths("M-PS-TENSORPROD")
+def test_channel_pairs_of_a_product() -> None:
+    """``(Nb, Nc, Nc, n'_0, n'_1)``: NaN below the diagonal and at the pairs that ``cross_matrix``
+    leaves out, the other pairs as without it; the auto spectra are those of each map alone."""
+    field = _field((2, 3, 16, 16), seed=1013)
+    cross = np.array([[1, 0, 1], [0, 1, 0], [0, 0, 1]], dtype=bool)
+    every = spec.spec_spectra_tensor_prod(field, (1, 1), (True, False))["PS"]
+    found = spec.spec_spectra_tensor_prod(field, (1, 1), (True, False), cross_matrix=cross)["PS"]
+    assert found.shape == (2, 3, 3, 5, 5)
+    kept = np.broadcast_to(cross[None, :, :, None, None], found.shape)
+    assert np.array_equal(~np.isnan(found.real), kept)
+    assert np.array_equal(found[kept], every[kept])
+    alone = spec.spec_spectra_tensor_prod(field[1, 2], (1, 1), (True, False))["PS"]
+    _assert_close(found[1, 2, 2].real, alone[0, 0, 0].real)
+
+
 # ====================================================================== errors
 
 
@@ -470,6 +555,38 @@ def _missing_everywhere_in_one_channel() -> Array:
             lambda: spec.spec_spectrum_bins_1d((8,)), "J_min <= J - 2", id="1d-eight-pixels"
         ),
         pytest.param(lambda: spec.spec_spectrum_bins_1d((16, 16)), "not 1D", id="1d-shape"),
+        pytest.param(lambda: spec.spec_spectrum_bins_1d((1,)), "at least 2 pixels", id="1d-one"),
+        pytest.param(
+            lambda: spec.spec_spectrum_bins_1d((32,), n_bins=0), "positive", id="1d-no-bin"
+        ),
+        pytest.param(
+            lambda: spec.spec_spectra_1d(np.ones(32, dtype=complex), True), "real", id="1d-complex"
+        ),
+        pytest.param(
+            lambda: spec.spec_spectra_1d(np.ones((1, 1, 1, 32)), True), "axes", id="1d-four-axes"
+        ),
+        pytest.param(
+            lambda: spec.spec_spectra_1d(np.full((2, 32), np.nan), True),
+            "no pixel is valid in every batch element and channel",
+            id="1d-no-observed-pixel",
+        ),
+        pytest.param(
+            lambda: spec.spec_spectrum_bins_tensor_prod((16, 16, 16), (2, 3)),
+            "2 for a 2D block and 1 for a 1D",
+            id="product-blocks",
+        ),
+        pytest.param(
+            lambda: spec.spec_spectra_tensor_prod(np.ones((16, 16)), (2, 1), (True, True)),
+            "spatial axes",
+            id="product-too-few-axes",
+        ),
+        pytest.param(
+            lambda: spec.spec_spectra_tensor_prod(
+                np.ones((16, 16, 16), dtype=complex), (2, 1), (True, True)
+            ),
+            "real",
+            id="product-complex",
+        ),
         pytest.param(
             lambda: spec.spec_spectra_1d(np.r_[np.nan, np.ones(31)], True, method="fft"),
             "missing pixels",
@@ -487,7 +604,7 @@ def _missing_everywhere_in_one_channel() -> Array:
         ),
         pytest.param(
             lambda: spec.spec_spectrum_bins_tensor_prod((16, 16, 8), (2, 1)),
-            "J_min <= J - 2",
+            r"block 1, of sizes \(8,\): J=1, J_min=0",
             id="product-eight-pixel-block",
         ),
         pytest.param(

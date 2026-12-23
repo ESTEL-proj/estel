@@ -411,7 +411,8 @@ def spec_spectrum_bins_1d(
     n_bins: int | None = None,
 ) -> dict[str, Any]:
     """The bins of the spectrum of 1D data of ``spatial_shape`` = (N,), even or odd. Implements
-    M-PS-1D ("Frequencies and bins", and the border β_b of ``pbc_mask``).
+    M-PS-1D ("Fourier modes and radial frequencies", "Range", "Number of bins, windows", "Bin
+    normalisation", and the border β_b of ``pbc_mask``).
 
     A mode is the integer k₁, its radial frequency k = |k₁|, from 0 to N_max = ⌊N/2⌋. ``J`` is the
     J of the operator, by default ⌊log₂ N_max⌋ - 1 = ⌊log₂ N⌋ - 2; ``Jmin`` is J_min, with
@@ -555,6 +556,8 @@ def spec_spectra_1d(
     """
     x = _promote_1d(array)
     nb, nc, n = x.shape
+    if not isinstance(pbc, bool | np.bool_):
+        raise ValueError(f"pbc={pbc!r}: pass True or False (M-DATA-1D, OP-4).")
     bins = spec_spectrum_bins_1d((n,), J, Jmin, n_bins)
     missing = np.isnan(x)
     chosen = spec_spectrum_method_2d(bool(missing.any()), pbc, method)
@@ -636,12 +639,12 @@ def spec_spectra_1d(
 # ====================================================================== tensor products
 # (M-PS-TENSORPROD), ahead of its engine as the 1D functions above.
 
-LOWPASS_HALF_MAX = math.sqrt(2.0 * math.log(2.0))
+LOWPASS_HALF_MAX_TENSOR_PROD = math.sqrt(2.0 * math.log(2.0))
 """h, with exp(-h² / 2) = 1/2: the low-pass bin of a block is 1/2 where its first bin is 1/2 on
 its low-frequency side (M-PS-TENSORPROD, "The low-pass bin of a block")."""
 
 
-def _blocks_and_sizes(
+def _blocks_and_sizes_tensor_prod(
     blocks: Sequence[int], spatial_shape: Sequence[int]
 ) -> tuple[tuple[int, ...], list[tuple[int, ...]]]:
     """The number of axes of each block, 2 or 1, and its sizes, from the spatial shape."""
@@ -663,7 +666,7 @@ def _blocks_and_sizes(
     return found, sizes
 
 
-def _per_block(value: Any, n_blocks: int, name: str) -> list[Any]:
+def _per_block_tensor_prod(value: Any, n_blocks: int, name: str) -> list[Any]:
     """``value`` for each block: one entry per block, or one value for every block."""
     if value is None or isinstance(value, int | np.integer):
         return [value] * n_blocks
@@ -688,7 +691,11 @@ def spec_lowpass_window_tensor_prod(bins: dict[str, Any]) -> Array:
     """
     n_max, n_b = int(bins["N_max"]), int(bins["n_bins"])
     delta = (math.log(bins["k_max"]) - math.log(bins["k_min"])) / n_b
-    sigma = float(bins["centers"][0]) * math.exp(-LOWPASS_HALF_MAX * delta) / LOWPASS_HALF_MAX
+    sigma = (
+        float(bins["centers"][0])
+        * math.exp(-LOWPASS_HALF_MAX_TENSOR_PROD * delta)
+        / LOWPASS_HALF_MAX_TENSOR_PROD
+    )
     window = np.zeros(n_max + 1)
     for k in range(n_max + 1):
         window[k] = math.exp(-(k**2) / (2.0 * sigma**2))
@@ -721,19 +728,20 @@ def spec_spectrum_bins_tensor_prod(
     first where there is one: ``joint_windows`` (``(n'_a, N_max + 1)``), ``joint_centers``,
     ``joint_norm`` and ``joint_borders``.
     """
-    found, sizes = _blocks_and_sizes(blocks, spatial_shape)
+    found, sizes = _blocks_and_sizes_tensor_prod(blocks, spatial_shape)
     n_blocks = len(found)
-    per_j = _per_block(J, n_blocks, "J")
-    per_jmin = _per_block(Jmin, n_blocks, "Jmin")
-    per_bins = _per_block(n_bins, n_blocks, "n_bins")
+    per_j = _per_block_tensor_prod(J, n_blocks, "J")
+    per_jmin = _per_block_tensor_prod(Jmin, n_blocks, "Jmin")
+    per_bins = _per_block_tensor_prod(n_bins, n_blocks, "n_bins")
     lowpass = n_blocks >= 2
     out = []
     for a, n_axes in enumerate(found):
         block: dict[str, Any]
-        if n_axes == 2:
-            block = dict(spec_spectrum_bins_2d(sizes[a], per_j[a], per_jmin[a], per_bins[a]))
-        else:
-            block = dict(spec_spectrum_bins_1d(sizes[a], per_j[a], per_jmin[a], per_bins[a]))
+        build = spec_spectrum_bins_2d if n_axes == 2 else spec_spectrum_bins_1d
+        try:
+            block = dict(build(sizes[a], per_j[a], per_jmin[a], per_bins[a]))
+        except ValueError as error:  # the error of the block's geometry, with its block
+            raise ValueError(f"block {a}, of sizes {sizes[a]}: {error}") from error
         windows, centers = block["windows"], block["centers"]
         norm, borders = block["norm"], block["borders"]
         if lowpass:
@@ -776,7 +784,7 @@ def spec_spectrum_method_tensor_prod(
     return spec_spectrum_method_2d(has_nan, all(bool(p) for p in flags), method)
 
 
-def _along_block(values: Array, found: Sequence[int], a: int) -> Array:
+def _along_block_tensor_prod(values: Array, found: Sequence[int], a: int) -> Array:
     """``values``, given on the axes of block ``a``, with one axis of size 1 for each axis of
     the other blocks: it broadcasts over the spatial axes of the product."""
     start = sum(found[:a])
@@ -841,7 +849,7 @@ def spec_spectra_tensor_prod(
     x = np.array(x, dtype=np.float64).reshape((1,) * (n_spatial + 2 - x.ndim) + x.shape)
     nb, nc = x.shape[:2]
     spatial = x.shape[2:]
-    found, sizes = _blocks_and_sizes(blocks, spatial)
+    found, sizes = _blocks_and_sizes_tensor_prod(blocks, spatial)
     bins = spec_spectrum_bins_tensor_prod(spatial, found, J, Jmin, n_bins)
     missing = np.isnan(x)
     chosen = spec_spectrum_method_tensor_prod(bool(missing.any()), pbc, method)
@@ -913,7 +921,7 @@ def spec_spectra_tensor_prod(
     for joint in itertools.product(*[range(n) for n in bins["shape"]]):
         window = np.ones(spatial)
         for a in range(len(found)):
-            window = window * _along_block(mode_windows[a][joint[a]], found, a)
+            window = window * _along_block_tensor_prod(mode_windows[a][joint[a]], found, a)
         if bins["lowpass"] and not any(joint):
             window[zero_mode] = 0.0  # the mean is left out of the bin that is low-pass everywhere
         norm = window.sum()
@@ -933,7 +941,7 @@ def spec_spectra_tensor_prod(
         weight = np.ones(spatial)
         for a in cropped:
             border = int(bins["blocks"][a]["joint_borders"][joint[a]])
-            weight = weight * _along_block(hard_mask(a, border), found, a)
+            weight = weight * _along_block_tensor_prod(hard_mask(a, border), found, a)
         if chosen in ("nan_mask", "pbc_nan_mask"):
             weight = weight * observed
         if not weight.any():
