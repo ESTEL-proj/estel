@@ -397,19 +397,27 @@ def build_loop_tensor_prod(
     zero: frozenset[Any] = frozenset()
 
     @functools.cache
-    def crop(a: int, level: int, sides: tuple[int, int], stride: int = 1) -> NDArray[np.float64]:
+    def crop_at(a: int, level: int, sides: tuple[int, int], stride: int) -> NDArray[np.float64]:
         found = np.asarray(wavelets.block_crop(a, level, *sides), dtype=np.float64)
         if stride != 1:  # the crop of the block on Γ (M-STRIDE)
             found = np.ascontiguousarray(found[subsample_slices(found.ndim, stride)])
         found.flags.writeable = False
         return found
 
+    def crop(a: int, level: int, sides: tuple[int, int], stride: int = 1) -> NDArray[np.float64]:
+        """The crop of block a at ``level`` without ``sides`` (M-CROP), built once per block,
+        level, widths and stride, however the stride is passed; with a ``stride``, on Γ."""
+        return crop_at(a, level, sides, stride)
+
     @functools.cache
+    def count_at(a: int, level: int, sides: tuple[int, int], stride: int) -> float:
+        return float(crop_at(a, level, sides, stride).sum())
+
     def count(a: int, level: int, sides: tuple[int, int], stride: int = 1) -> float:
         """The number of pixels of the crop of block a at ``level`` without ``sides`` (M-CROP):
         summed once per block, level and widths, for every pair that reads it; with a
         ``stride``, of its pixels on Γ."""
-        return float(crop(a, level, sides, stride).sum())
+        return count_at(a, level, sides, stride)
 
     def window(crops: list[NDArray[np.float64]], invalid: NDArray[np.bool_]) -> NDArray[np.float64]:
         """The window of a mean on the product grid: the outer product of the crops of its

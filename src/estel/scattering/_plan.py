@@ -788,7 +788,7 @@ def build_plan_with_tables_single_domain(
     value, not part of the plan.
 
     ``options``, the prototype option of the second layer (``_options``; ``None``: the default,
-    the computation of ``main``): with a stride of 2, the S3 and S4 means of the band scales
+    the computation without it): with a stride of 2, the S3 and S4 means of the band scales
     above the floor run over Γ ∩ w, one pixel in two along every axis of the level of j3
     (maths_step2.md M-STRIDE), so their weights, their denominators, the windows of the second
     layer and those of the centring are those of Γ; 1D and 2D data only. The means left out, and
@@ -898,7 +898,7 @@ def build_plan_with_tables_single_domain(
             matrix.tobytes(),
             bool(standardize),
             spectrum,
-            # With the stride, a different plan; without it, the key of ``main``.
+            # With the stride, a different plan; without it, the key holds nothing of the option.
             *(() if found_options.default else (found_options._key(),)),
         ),
         spectrum=spectrum,
@@ -1362,7 +1362,7 @@ def build_statistics_plan_tensor_prod(
             data.n_channels,
             matrix.tobytes(),
             bool(standardize),
-            # With the stride, a different plan; without it, the key of ``main``.
+            # With the stride, a different plan; without it, the key holds nothing of the option.
             *(() if found_options.default else (found_options._key(),)),
         ),
         options=found_options,
@@ -1531,7 +1531,7 @@ def _apply_stride_single_domain(
     """The stride of the second layer in the plan of single-domain data (``_options``;
     maths_step2.md M-STRIDE): ``weights``, the means that are computed, with the S3 and S4 means
     of the band scales above the floor taken over Γ ∩ w; these band scales; for each that has an
-    S1 mean, the window of its band map on Γ; and the band scales left on the full grid, each
+    S3 mean, the window of its band map on Γ; and the band scales left on the full grid, each
     with the smallest count its S3 or S4 means would keep on Γ.
 
     Γ is one pixel in ``options.stride`` along each of the ``ndim`` spatial axes of the level, the
@@ -1577,17 +1577,29 @@ def _apply_stride_single_domain(
     }
     strided = tuple(j3 for j3, n in counts.items() if n >= options.min_points)
     below = [(j3, int(n)) for j3, n in counts.items() if n < options.min_points]
-    # A mean of a strided band scale keeps at least the floor of points on Γ: never ``None``.
+
+    def kept(key: Any) -> MeanWeights:
+        # A mean of a strided band scale keeps at least the floor of points on Γ, and its band
+        # map at least those of its S3: a breach fails here, not as a shape error in the loop.
+        found = on_gamma[id(weights[key].weights)] if key in weights else None
+        if found is None:
+            raise RuntimeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the shape of the "
+                f"data, their mask, pbc, J and ESTEL_STRIDE_MIN_POINTS. {_label_of_mean(key)} "
+                "belongs to a strided band scale but keeps no pixel on the strided grid "
+                "(maths_step2.md M-STRIDE)."
+            )
+        return found
+
     chosen = {
-        key: (on_gamma[id(found.weights)] or found)
-        if of_second_layer(key) and key[-1] in strided
-        else found
+        key: kept(key) if of_second_layer(key) and key[-1] in strided else found
         for key, found in weights.items()
     }
+    # The window of the band map on Γ, for the band scales that have an S3 mean.
     bands = {
-        j3: band
+        j3: kept(("S1", j3))
         for j3 in strided
-        if ("S1", j3) in weights and (band := on_gamma[id(weights[("S1", j3)].weights)]) is not None
+        if any(key != "moments" and key[0] == "S3" and key[-1] == j3 for key in weights)
     }
     return chosen, strided, bands, below
 

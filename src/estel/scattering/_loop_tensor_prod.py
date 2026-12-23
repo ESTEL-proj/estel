@@ -68,7 +68,7 @@ its arms filtered at stride 2 along every block, and its band map read on Γ, th
 of every axis of its level. A prefix serves every j3 that starts with it, so where these do not
 share one stride its chain is kept and filtered once per stride (:func:`_second_layer`); with
 missing values, the maps of a step along a block are read on Γ along the blocks before it.
-Without the option every scale has the stride 1, and the loop is that of ``main``.
+Without the option every scale has the stride 1, and the loop computes as it does without it.
 """
 
 from __future__ import annotations

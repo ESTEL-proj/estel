@@ -59,7 +59,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 STRIDES = (1, 2)
-"""The strides of the second layer: 1, the computation of ``main``, or 2 (M-STRIDE)."""
+"""The strides of the second layer: 1, the computation without the option, or 2 (M-STRIDE)."""
 
 MIN_POINTS_LOWEST = 2
 """The lowest floor: a mean over one point is no covariance (maths.md M-COV, "The window"), so
@@ -100,7 +100,7 @@ class SecondLayerOptions:
 
     @property
     def default(self) -> bool:
-        """Whether the option is off: the computation of ``main`` (the floor acts only with the
+        """Whether the option is off: the default computation (the floor acts only with the
         stride)."""
         return self.stride == 1
 

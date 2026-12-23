@@ -118,21 +118,42 @@ def _data_2d(
         return Data2D(_field((1, channels, n, n)), mask=mask, pbc=pbc)
 
 
-def _data_time_space(
-    n: int = 32, masked: bool = True, hidden: bool = True, pbc: tuple[bool, bool] = (True, False)
-) -> DataTensorProd:
-    """The shape of the STOC syntheses, small: a 1D block (time, periodic), then a 2D block
-    (space, open), the coast mask on the 2D block; 8 x n x n."""
+def _data_1d(masked: bool = False, pbc: bool = False, hidden: bool = True) -> Data1D:
+    """1D data of 64 pixels; ``masked`` with a gap, or, with ``hidden=False``, with a mask that
+    hides nothing."""
     mask = None
     if masked:
+        mask = np.zeros(64, dtype=bool)
+        mask[20:23] = hidden
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # a mask with no missing pixel
+        return Data1D(_field((1, 1, 64), 3), mask=mask, pbc=pbc)
+
+
+def _data_time_space(
+    n: int = 32,
+    masked: bool = True,
+    hidden: bool = True,
+    pbc: tuple[bool, bool] = (True, False),
+    gap: bool = False,
+) -> DataTensorProd:
+    """The shape of the STOC syntheses, small: a 1D block (time, periodic), then a 2D block
+    (space, open), the coast mask on the 2D block; 8 x n x n. With ``gap``, a few pixels are
+    missing during two hours as well, so that the mask varies along both blocks."""
+    mask: Any = None
+    if masked:
         mask = [None, _coast(n) if hidden else np.zeros((n, n), dtype=bool)]
+    if gap:
+        mask = np.broadcast_to(_coast(n), (8, n, n)).copy()
+        mask[2:4, n // 2 - 3 : n // 2, n - 8 : n - 5] = True
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # a mask with no missing pixel
         return DataTensorProd(_field((1, 1, 8, n, n), 2), [Data1D, Data2D], mask, pbc=list(pbc))
 
 
 def _data_space_time(masked: bool = False) -> DataTensorProd:
-    """A 2D block, then a 1D block: 16 x 16 x 8, the 2D block open, the 1D block periodic."""
+    """A 2D block, then a 1D block, two channels: 16 x 16 x 8, the 2D block open, the 1D block
+    periodic; ``masked`` with the coast on the 2D block."""
     mask = [_coast(16), None] if masked else None
     return DataTensorProd(_field((1, 2, 16, 16, 8), 1), [Data2D, Data1D], mask, pbc=[False, True])
 
@@ -412,7 +433,7 @@ JAX_SMOKE = pytest.mark.jax_smoke
 # The cases of the statistics with the strided second layer: the data (``hidden=False`` gives
 # the same data with a mask that hides nothing, where the case has no mask), the operator's
 # arguments, the option. On JAX, which compiles two loops per case (13 s for a tensor product),
-# one of them in the fast tier; the full tier runs them all.
+# one of them in the fast tier, in the first test alone; the full tier runs them all.
 CASES = [
     pytest.param(_data_2d, {"masked": True, "n": 32}, {"L": 2}, LOWEST, id="2d-open-coast"),
     pytest.param(
@@ -444,7 +465,20 @@ CASES = [
     ),
     # A level of odd size: 12, 6, then 3 pixels per axis, whose Γ has 2 (the positions 0 and 2).
     pytest.param(_data_2d, {"pbc": True, "n": 12}, {"L": 2, "J": 3}, LOWEST, id="2d-pbc-odd"),
+    # The 2D block first, with the coast and two channels: the steps along time take maps that
+    # vary along space, read on Γ there.
+    pytest.param(
+        _data_space_time, {"masked": True}, SCALES_TENSOR_PROD, LOWEST, id="space-time-coast"
+    ),
+    # A mask that varies along both blocks: the maps of the steps along space, read on Γ along
+    # time, differ from one hour to the next.
+    pytest.param(_data_time_space, {"gap": True}, SCALES_TENSOR_PROD, LOWEST, id="time-space-gap"),
+    pytest.param(_data_1d, {"masked": True}, {"L": 2}, LOWEST, id="1d-open-gap"),
+    pytest.param(_data_1d, {"pbc": True}, {"L": 2}, LOWEST, id="1d-pbc"),
 ]
+# Those of the second test: the 2D cases without the cross channels, and time x space with the
+# default floor.
+SLICED = [CASES[i] for i in (0, 2, 3, 4)]
 
 
 def _with_windows(make: Callable[..., Any], arguments: dict[str, Any]) -> Any:
@@ -480,7 +514,7 @@ class TestStridedStatistics:
         reference = _over_gamma(_operator(windowed, OFF, **kwargs), scales, windowed)
         _assert_same(backend, _vector(operator, data), reference)
 
-    @pytest.mark.parametrize(("make", "arguments", "kwargs", "options"), CASES[:5])
+    @pytest.mark.parametrize(("make", "arguments", "kwargs", "options"), SLICED)
     @pytest.mark.usefixtures("_sliced_second_layer")
     def test_the_strided_convolution_equals_subsampling_and_the_layout_is_unchanged(
         self,
@@ -562,9 +596,11 @@ class TestStridedStatistics:
 
     def test_the_floor_counts_the_valid_pixels_of_gamma_tensor_prod(self) -> None:
         """Time x space with the coast: the floor reads, for each scale, the smallest number of
-        valid pixels of Γ among its windows, a sum over the product grid (the valid pixels of Γ
-        in the 2D block times the points of Γ in the 1D block); Γ starts at the first pixel of
-        every axis whatever the mask."""
+        valid pixels of Γ among the windows of its pairs, a sum over the product grid (the valid
+        pixels of Γ in the 2D block times the points of Γ in the 1D block); the denominators of
+        a strided scale are these numbers, pair by pair, and the count of the warning the
+        smallest of a scale left on the full grid; Γ starts at the first pixel of every axis
+        whatever the mask."""
         data = _data_time_space()
         with (
             _options.use(stride=2),
@@ -577,19 +613,32 @@ class TestStridedStatistics:
         plan: Any = operator.plan
         reference = _operator(data, OFF, **SCALES_TENSOR_PROD).plan
         assert plan.strided_scales == ((0, 0), (1, 0), (2, 0))
+        nc, left = plan.n_channels, dict(plan.loop.unstrided)
         for found, full in zip(plan.loop.second_layer, reference.loop.second_layer, strict=True):
             assert found.s3_rows.tolist() == full.s3_rows.tolist()
             assert found.s4_rows.tolist() == full.s4_rows.tolist()
+            # Γ ∩ w, from the default plan: the windows of the full grid at the even positions
+            # of every axis, and the pixels each pair of the rows shares there.
+            on_gamma = full.windows[:, ::2, ::2, ::2]
+            arms, n_arms = on_gamma[np.asarray(full.arm_windows)], len(full.arms)
+            first, second = full.s4_rows // (nc * n_arms * nc), (full.s4_rows // nc) % n_arms
+            s3 = (arms[full.s3_rows // (nc * nc)] * on_gamma[full.band_window]).sum(axis=(1, 2, 3))
+            s4 = (arms[first] * arms[second]).sum(axis=(1, 2, 3))
+            # The mask is constant along time: the points of Γ in the 1D block times the valid
+            # pixels of Γ in the 2D block.
+            in_space = (arms[first][:, 0] * arms[second][:, 0]).sum(axis=(1, 2))
+            assert np.array_equal(s4, on_gamma.shape[1] * in_space)
+            counts = [*s3.tolist(), *s4.tolist()]
             if found.stride == 1:
                 assert np.array_equal(found.windows, full.windows)
+                assert np.array_equal(found.s3_denominators, full.s3_denominators)
                 assert np.array_equal(found.s4_denominators, full.s4_denominators)
+                assert not counts or left[found.j3] == int(min(counts)) < 256
                 continue
-            # Γ ∩ w: the windows of the full grid, at the even positions of every axis.
-            on_gamma = {w[::2, ::2, ::2].tobytes() for w in full.windows}
-            assert {w.tobytes() for w in found.windows} == on_gamma
-            own = full.windows[full.arm_windows[0]][::2, ::2, ::2]
-            assert float(found.s4_denominators.max()) <= float(own.sum())
-            assert float(found.s4_denominators.min()) >= 256.0
+            assert min(counts) >= 256.0
+            assert np.array_equal(found.s3_denominators, s3)
+            assert np.array_equal(found.s4_denominators, s4)
+            assert {w.tobytes() for w in found.windows} == {w.tobytes() for w in on_gamma}
             assert found.means is not None
             assert found.means.band_window is not None
         assert plan.loop.empty == reference.loop.empty
@@ -664,19 +713,16 @@ class TestFloor:
         assert [j3 for j3, _ in plan.loop.unstrided] == [s.j3 for s in plan.loop.second_layer[1:]]
 
     @pytest.mark.parametrize(
-        ("make", "floor"),
-        [(_data_16_tensor_prod, 256), (_data_time_space, 256)],
-        ids=["pbc", "time-space-coast"],
+        "make", [_data_16_tensor_prod, _data_time_space], ids=["pbc", "time-space-coast"]
     )
     def test_the_scales_below_the_floor_keep_the_values_of_the_full_grid(
-        self, make: Callable[[], Any], floor: int
+        self, make: Callable[[], Any]
     ) -> None:
-        """Bit for bit: the chains of a prefix read at both strides do not touch the values of
-        the scales left on the full grid, with a mask and an open block too."""
+        """Bit for bit, with the default floor: the chains of a prefix read at both strides do
+        not touch the values of the scales left on the full grid, with a mask and an open block
+        too."""
         data = make()
-        operator = _operator(
-            data, SecondLayerOptions(stride=2, min_points=floor), **SCALES_TENSOR_PROD
-        )
+        operator = _operator(data, FLOOR, **SCALES_TENSOR_PROD)
         strided = operator.apply(data, norm="none")
         reference = _operator(data, OFF, **SCALES_TENSOR_PROD).apply(data, norm="none")
         scales = operator.plan.strided_scales
@@ -698,11 +744,11 @@ class TestFloor:
 # ---------------------------------------------------------------------- differentiation
 
 
-@pytest.mark.jax_smoke
 class TestDifferentiation:
     """With the strided second layer, the statistics stay a differentiable function of the
-    field: the JVP against central differences (first order, fast tier) and the HVP (second
-    order, full tier), on both backends."""
+    field: the JVP against central differences (first order, fast tier; on JAX the 2D case
+    alone, the tensor product in the full tier) and the HVP (second order, full tier), on both
+    backends."""
 
     @staticmethod
     def _function(
@@ -723,11 +769,16 @@ class TestDifferentiation:
     @pytest.mark.parametrize(
         ("make", "options"),
         [
-            (lambda: _data_2d(masked=True, n=32), LOWEST),
-            # Time x space with the coast, the default floor: every prefix at both strides.
-            (lambda: _data_time_space(n=16), SecondLayerOptions(stride=2, min_points=32)),
+            pytest.param(
+                lambda: _data_2d(masked=True, n=32), LOWEST, id="2d-open-coast", marks=JAX_SMOKE
+            ),
+            # Time x space with the coast and a floor of 64 points: (0, 0), (0, 1), (0, 2),
+            # (1, 0) and (2, 0) strided, the four others not, so the time block is filtered at
+            # both strides, and a strided chain is downsampled along space, with its maps on Γ.
+            pytest.param(
+                _data_time_space, SecondLayerOptions(stride=2, min_points=64), id="time-space-coast"
+            ),
         ],
-        ids=["2d-open-coast", "time-space-coast"],
     )
     def test_jvp_matches_finite_differences(
         self, backend: Backend, make: Any, options: SecondLayerOptions

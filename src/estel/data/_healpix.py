@@ -293,9 +293,10 @@ class DataHealpix(Data):
         self._check_array(x, level, "_conv")
         if stride != 1:
             raise NotImplementedError(
-                f"{owner}: the strided second layer (maths_step2.md M-STRIDE) is a prototype of "
-                "Cartesian data, 1D and 2D; DataHealpix has no stride. Build the operator with "
-                "the stride 1: unset ESTEL_SECOND_LAYER_STRIDE."
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                f"{owner}: stride={stride!r}, but the strided second layer (maths_step2.md "
+                "M-STRIDE) is a prototype of Cartesian data, 1D and 2D, which the plan of "
+                "HEALPix data refuses when it is built."
             )
         if not isinstance(tables, ConvTablesHealpix):
             raise TypeError(

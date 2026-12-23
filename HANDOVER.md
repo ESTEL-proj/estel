@@ -20,6 +20,11 @@ that the STOC launcher can install it by name.
   has no stride.
 - At construction, one `UserWarning` names the band scales the floor leaves on the full grid,
   with their smallest counts; `operator.plan.strided_scales` lists the strided ones.
+- **Build the target's operator and the running field's with the same variables.** The layout
+  does not change with the stride, so the statistics of a strided and of a full operator
+  subtract without an error, and so do those of two operators whose floors decide differently:
+  nothing checks it. Compare `plan.strided_scales` of the two when their masks differ.
+- With the variable exported, no HEALPix operator can be built in that process.
 
 ## What was ported, and how
 
@@ -127,7 +132,7 @@ All on this laptop (Apple M1 Pro, macOS, CPU), on the final head unless said.
      open, masked; 1D; HEALPix; four tensor products, two with a mask and `pbc=[True, False]`),
      in float32 and float64, on PyTorch and on JAX, from this branch and from an extract of
      `origin/main`: 54 arrays per backend, 0 differ, largest difference 0.0.
-2. **The test module**, `tests/scattering/test_second_layer_options.py`, 51 tests in the full
+2. **The test module**, `tests/scattering/test_second_layer_options.py`, 54 tests in the full
    tier, on PyTorch and on JAX. What it holds:
    - the option: defaults, environment, refusals, the key of a default plan (that of `main`),
      HEALPix, saving;
@@ -135,11 +140,11 @@ All on this laptop (Apple M1 Pro, macOS, CPU), on the final head unless said.
    - **the reference of the strided statistics**: the loop of the full grid itself, run with the
      windows of the strided band scales restricted to Γ (the maps computed on the whole level,
      set to zero outside Γ ∩ w, sums, means and denominators over Γ ∩ w). Nothing of the stride
-     enters it. Ten cases to rounding, among them time × space with a coast and
+     enters it. Fourteen cases to rounding, among them time × space with a coast and
      `pbc=[True, False]` with the default floor (mixed strides under every prefix) and with the
      lowest floor (the low-pass scales strided), a 16 × 16 case with 42 means left out, cases
-     without mask against a mask that hides nothing (periodic and open), and a level of odd
-     size;
+     without mask against a mask that hides nothing (periodic and open), a level of odd size,
+     the 2D block first with two channels, a mask that varies along both blocks, and 1D data;
    - the layout: S1, S2, mean and var bit for bit those of the default, the NaN of S3 and S4
      the same, the lists of means left out the same;
    - the windows and denominators of Γ in both plans; the centring of a strided scale on
@@ -197,7 +202,66 @@ has one operator.
 
 ## The independent review
 
-See "State" below.
+A fresh subagent, on `9957e82`, 23 December 2026, with the diff of `src`, `tests` and
+`bench/stride_error_table.py` against `origin/main`, the brief's sections "What the port is" and
+"Checks", the STOC brief's points 1 to 5, M-STRIDE, M-WIN, M-COV, M-LOWPASS, M-MASK-TENSORPROD,
+`docs/agents/review_rules.md` and the working rules; it did not read this file. **No must-fix:**
+it found no wrong value, no default path that moves and no crash.
+
+What it confirmed, by reading and by its own runs:
+
+- **The default path**: `scale_windows` equals the code of `origin/main` it replaces, line by
+  line, at stride 1; 30 configurations on PyTorch and 16 on JAX, float32 and float64, values,
+  every array of the plans and the keys: 0 different.
+- **The counts of the floor**: recomputed from the full-grid windows of the default plan for
+  every S3 and S4 pair kept, on 7 cases and 2 or 3 floors (coast, scattered mask, no mask, the 2D
+  block first, 2D, 1D): the strided scales, the denominators, the counts of the warning and the
+  means left out all match.
+- **The centring on Γ ∩ w**: no mean taken over other pixels than its covariance, no covariance
+  of a strided scale left uncorrected, low-pass arms and periodic data without mask included.
+- **The loop of a tensor product**: 21 cases against the reference over Γ, with masks varying
+  along every block in both orders, three blocks, odd levels; no stale chain, the scales left on
+  the full grid bit for bit.
+- **The layout**: decided on the full grid before the stride; the same NaN and vector shapes in
+  every run.
+
+Its findings, and what was done:
+
+1. *Should-fix: the JAX fast tier gained 13 tests and 15 s* (the class mark on the
+   differentiation tests). Fixed: the mark is on the 2D JVP alone, and the second statistics
+   test no longer runs the marked 2D case; the JAX fast tier keeps the convolution tests, one
+   2D reference case and one 2D JVP.
+2. *Should-fix: behaviours without a test that could fail* (the maps of the steps read on Γ
+   where they vary along the strided block, the 2D block first with a mask, 1D statistics, a
+   mask varying along both blocks). Fixed: four cases added to the reference test
+   (`space-time-coast`, with two channels; `time-space-gap`; `1d-open-gap`; `1d-pbc`); the
+   reviewer had run them and they agreed.
+3. *Should-fix: the floor test asserted less than its docstring.* Fixed: it now recomputes,
+   from the full-grid windows of the default plan, the pixels of Γ of every S3 and S4 pair, and
+   compares them with the denominators of each strided scale, with the count of the warning for
+   each scale left on the full grid, and with the product "points of Γ in time × valid pixels
+   of Γ in space".
+4. *Polish: `_SUBSAMPLE_BY_SLICING` is a test-only switch in the loops.* Kept: it is the
+   prototype's check of the strided convolution inside the whole loop, which the brief asks to
+   port; it is read only at a strided band scale.
+5. *Polish: `crop` and `count` got a second cache entry in the default path.* Fixed: one cache
+   whatever the way the stride is passed.
+6. *Polish: the message of `DataHealpix._conv`.* Fixed: it is an internal inconsistency, since
+   the plan refuses HEALPix first, and says so.
+7. *Polish: silent fallbacks to full-grid windows in the single-domain plan.* Fixed: a mean of
+   a strided band scale, or its band map, without a pixel on Γ raises when the plan is built.
+8. *Polish: texts that said more than the code* (the bench script on the scales left on the
+   full grid, its division by zero with one realisation, a test comment on the floor of the
+   JVP case, a parameter with one value, docstrings citing `main` and this file). Fixed; the
+   JVP of the tensor product now goes through a strided downsampling step (32 pixels, floor 64).
+9. *Polish: the `repr` of a default plan shows the new fields.* Left: no value, key or test
+   depends on it, and the option belongs in the `repr` of a strided plan.
+10. *For the requester*: see "For the STOC launcher" (two operators must be built with the same
+    variables; saving raises; no HEALPix operator with the variable exported).
+11. *A note on the reading of the floor*: the count is on Γ along every block, time included
+    (8 × 32 × 32 with the coast, j3 = (0, 1): 80 = 4 points of Γ in time × 20 valid pixels of Γ
+    in space), as on the prototype, where the count of a tensor product is the product of the
+    per-block counts on Γ. The brief's "times the points of the 1D block" is read so.
 
 ## Not done, not verified
 

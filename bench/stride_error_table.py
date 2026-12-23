@@ -1,5 +1,5 @@
 """The error of the strided second layer against the scatter between realisations, on a masked
-time x space case (register card LF38; maths_step2.md M-STRIDE; ``HANDOVER.md``).
+time x space case (register card LF38; maths_step2.md M-STRIDE; ``bench/reports/LF38.md``).
 
 The strided second layer (``estel.scattering._options``, ``ESTEL_SECOND_LAYER_STRIDE=2``) takes
 the S3 and S4 of a band scale above the floor over Γ, one pixel in two along every axis. This
@@ -18,7 +18,8 @@ error of the strided statistic, ``|S_strided - S_full|`` averaged over the reali
 of the scatter of the full statistic between realisations, and the ratio of the two medians. The
 statistics are normalised by ``norm="self"`` (maths.md M-NORM), S3 and S4 by the √S2 of their
 scales, which the stride does not change. A band scale the floor leaves on the full grid has an
-error of 0, and is listed as such. Then the error of a gradient: that of the loss of a
+error of 0: it is not in the table, and is listed before it with the smallest count its windows
+would keep on Γ. Then the error of a gradient: that of the loss of a
 synthesis, the squared distance between the normalised statistics of one realisation and those of
 another, with the strided operator against the full one, as the relative distance between the two
 gradients and their cosine.
@@ -104,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mask", default=None, help="a (time, rows, columns) .npy cube")
     parser.add_argument("--origin", default="0,0", help="row,column of the crop of --mask")
     args = parser.parse_args(argv)
+    if args.realisations < 2:
+        parser.error("--realisations: pass at least 2, the scatter is taken between them.")
     estel.set_default_dtype("float64")
     scales = [int(v) for v in args.j.split(",")]
     shape = (args.nt, args.size, args.size)
