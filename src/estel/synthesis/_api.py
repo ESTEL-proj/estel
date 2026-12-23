@@ -42,15 +42,18 @@ from ..wavelets._checks import _is_int
 from ..wavelets._operator import default_scales_cartesian
 from . import _checkpoints
 from ._init import (
+    STANDARD_INDEX,
     PowerLaw,
     coloured,
     fit_power_law,
     gaussian_start,
+    inverse_amplitude,
     kept_modes,
     power_law_amplitude,
     scaled_to_variance,
     standardize_target,
     unstandardize,
+    variable_amplitude,
 )
 from ._loss import WEIGHTS, Objective, flatten
 
@@ -557,8 +560,8 @@ class _Run(NamedTuple):
     de-standardisation (M-SYN-INIT, M-SYN-OUT); the loss
     after each iteration; the evaluations counted by L-BFGS; whether the run converged; the
     checkpoint files written; the seed of the start (``seed``, or that of the checkpoint
-    resumed); and what the start was (:func:`_first_field`, or what the checkpoint resumed
-    says)."""
+    resumed); what the start was (:func:`_first_field`, or what the checkpoint resumed
+    says); and the variable L-BFGS optimised (:func:`_preconditioning`)."""
 
     u: Any
     losses: NDArray[Any]
@@ -567,6 +570,7 @@ class _Run(NamedTuple):
     written: tuple[str, ...]
     seed: int
     start: dict[str, Any]
+    preconditioning: dict[str, Any]
 
 
 def _optimize(
@@ -597,14 +601,26 @@ def _optimize(
         converged = bool(checkpoint.meta["converged"])
         seed = int(checkpoint.meta["seed"])
         start = dict(checkpoint.meta.get("start", {"kind": "unknown"}))
+        # A checkpoint of a version before the preconditioning holds u itself: it says nothing,
+        # and its run goes on as it was.
+        variable = dict(checkpoint.meta.get("preconditioning", {"kind": "none"}))
+        amplitude = _variable_amplitude(backend, objective, variable, settings["dtype"])
     else:
-        x, start = _first_field(backend, init, seed, objective, settings["dtype"])
+        u, start = _first_field(backend, init, seed, objective, settings["dtype"])
+        variable = _preconditioning(_power_law(backend, objective))
+        amplitude = _variable_amplitude(backend, objective, variable, settings["dtype"])
+        x = u if amplitude is None else coloured(backend, u, amplitude.inverse)
         state, done, evals, converged = None, 0, 0, False
+
+    def loss_of_variable(v: Any) -> Any:
+        """The loss as a function of the variable optimised (M-SYN-PRECOND)."""
+        return objective(v if amplitude is None else coloured(backend, v, amplitude.forward))
+
     written: list[str] = []
     while not converged and done < max_iter and evals < budget:
         chunk = max_iter - done if every is None else min(every - done % every, max_iter - done)
         result = backend.lbfgs(
-            objective,
+            loss_of_variable,
             x,
             lr=settings["lr"],
             max_iter=chunk,
@@ -629,12 +645,57 @@ def _optimize(
                     field=np.asarray(backend.to_numpy(x)),
                     losses=np.concatenate(losses),
                     state=state,
-                    meta={**meta, "seed": seed, "start": start},
+                    meta={**meta, "seed": seed, "start": start, "preconditioning": variable},
                 ),
             )
             written.append(str(path))
     all_losses = np.concatenate(losses) if losses else np.zeros((0,))
-    return _Run(x, all_losses, evals, converged, tuple(written), seed, start)
+    u = x if amplitude is None else coloured(backend, x, amplitude.forward)
+    return _Run(u, all_losses, evals, converged, tuple(written), seed, start, variable)
+
+
+class _Amplitude(NamedTuple):
+    """The filter A of the preconditioning and its inverse on the modes that the pre-filter
+    keeps (M-SYN-PRECOND), arrays of the backend that broadcast to the running fields."""
+
+    forward: Any
+    inverse: Any
+
+
+def _preconditioning(law: PowerLaw | None) -> dict[str, Any]:
+    """What a run says of the variable L-BFGS optimises (``manifest["preconditioning"]``, and
+    the checkpoints, which rebuild the filter from it): with the power law of the target, the
+    variable of M-SYN-PRECOND, of standard index β₀; without it, the running field itself."""
+    if law is None:
+        return {"kind": "none"}
+    return {
+        "kind": "power_law",
+        "index": law.beta.tolist(),
+        "log_amplitude": law.log_amplitude.tolist(),
+        "standard_index": STANDARD_INDEX,
+    }
+
+
+def _variable_amplitude(
+    backend: Backend, objective: Objective, variable: dict[str, Any], dtype: Any
+) -> _Amplitude | None:
+    """The filter of the preconditioning that ``variable`` describes
+    (:func:`_preconditioning`), on the grid of the running fields; ``None`` without it."""
+    if variable["kind"] == "none":
+        return None
+    running = objective.template
+    law = PowerLaw(
+        np.asarray(variable["index"], dtype=np.float64),
+        np.asarray(variable["log_amplitude"], dtype=np.float64),
+    )
+    forward = variable_amplitude(
+        law, kept_modes(backend, running), float(variable["standard_index"])
+    )
+    device = device_of(running.array)
+    return _Amplitude(
+        backend.asarray(forward, dtype, device),
+        backend.asarray(inverse_amplitude(forward), dtype, device),
+    )
 
 
 def _first_field(
@@ -982,6 +1043,7 @@ def _result(
         **{k: v for k, v in settings.items() if k != "target_sha256"},
         "seed": run.seed,
         "start": run.start,
+        "preconditioning": run.preconditioning,
         "device": str(device_of(field)),
         "resumed_from": None if resume_from is None else str(Path(resume_from)),
         "estel": importlib.metadata.version("estel"),
