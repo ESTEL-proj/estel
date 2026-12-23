@@ -161,7 +161,7 @@ def _reduce(
     if iso:
         out = common.spec_iso_conjugation(out, rotation)
     if angular_fourier:
-        out = common.spec_angular_fourier_conjugation(out, angular_harmonics, iso, rotation)
+        out = common.spec_angular_fourier_conjugation(out, rotation, angular_harmonics, iso)
     if scale_cosine:
         out = common.spec_scale_cosine_lowpass(out, scale_harmonics, dj)
     return out
@@ -221,7 +221,7 @@ class TestIso:
         [0, 2π), the first filters at fixed differences of orientations, summed here entry by
         entry on the grids extended by conjugation."""
         stats, _, L, _, _ = _case(name)  # noqa: N806
-        iso = common.spec_iso_conjugation(stats)
+        iso = common.spec_iso_conjugation(stats, True)
         for family in ("S1", "S2"):
             assert not np.iscomplexobj(iso[family])
             mean = _full_turn(_wavelet(stats[family], family)).mean(axis=-1)
@@ -247,21 +247,36 @@ class TestIso:
     def test_a_term_at_the_low_pass_scale_is_averaged_over_its_first_filters(
         self, name: str
     ) -> None:
-        """A last filter at J has no orientation: the term, real already, is the average of
-        M-LOWPASS over the orientations of its first filters."""
-        stats, *_ = _case(name)
-        iso = common.spec_iso_conjugation(stats)
-        before = common.spec_iso_lowpass(stats)
-        for family in SCATTERING:
-            last: Any = (slice(None),) * (2 + common.N_SCALE_AXES[family]) + (-1,)
-            _close(iso[family][last], before[family][last])
-            assert not np.isnan(iso[family][last]).all()
+        """A last filter at J has no orientation: the term, real already, is averaged over the
+        orientations of its first filters at fixed differences, summed here entry by entry, at
+        the difference 0 along the axis of a filter at J (M-LOWPASS, "Reductions")."""
+        stats, J, L, _, _ = _case(name)  # noqa: N806
+        iso = common.spec_iso_conjugation(stats, True)
+        for family in ("S1", "S2"):
+            _close(iso[family][:, :, :, J], stats[family][:, :, :, J, 0].real)
+        s3, s4 = stats["S3"], stats["S4"]
+        iso3 = np.full_like(iso["S3"][:, :, :, :, J], np.nan)
+        iso4 = np.full_like(iso["S4"][:, :, :, :, :, J], np.nan)
+        iso3[:, :, :, J, 0] = s3[:, :, :, J, J, 0, 0].real
+        iso4[:, :, :, J, J, 0, 0] = s4[:, :, :, J, J, J, 0, 0, 0].real
+        for j in range(J):
+            iso3[:, :, :, j, 0] = sum(s3[:, :, :, j, J, ell, 0].real for ell in range(L)) / L
+            iso4[:, :, :, j, J, 0, 0] = (
+                sum(s4[:, :, :, j, J, J, ell, 0, 0].real for ell in range(L)) / L
+            )
+            for j2, d2 in np.ndindex(J, L):
+                iso4[:, :, :, j, j2, d2, 0] = (
+                    sum(s4[:, :, :, j, j2, J, ell, (ell + d2) % L, 0].real for ell in range(L)) / L
+                )
+        _close(iso["S3"][:, :, :, :, J], iso3)
+        _close(iso["S4"][:, :, :, :, :, J], iso4)
+        assert not np.isnan(iso3).all()
 
     @pytest.mark.parametrize("name", ROTATIONS)
     def test_is_invariant_under_a_rotation_by_pi_over_l(self, name: str) -> None:
         stats, *_ = _case(name)
         turned = _turned(stats)
-        iso, iso_turned = common.spec_iso_conjugation(stats), common.spec_iso_conjugation(turned)
+        iso, iso_turned = (common.spec_iso_conjugation(s, True) for s in (stats, turned))
         before = common.spec_iso_lowpass(stats)
         before_turned = common.spec_iso_lowpass(turned)
         for family in SCATTERING:
@@ -278,7 +293,7 @@ class TestIso:
         conjugate: the real part of each coefficient."""
         x = _field(3, 8, 8)
         stats = cartesian.spec_apply(x, 2, True, None, 2, 1, norm="none")
-        iso = common.spec_iso_conjugation(stats)
+        iso = common.spec_iso_conjugation(stats, True)
         for family, n_axes in common.N_ORIENTATION_AXES.items():
             first: Any = (..., *(0,) * n_axes)
             _close(iso[family].reshape(stats[family][first].shape), stats[family][first].real)
@@ -301,8 +316,8 @@ class TestOneDimension:
             for family in SCATTERING:
                 assert reduced_two[family].shape == reduced_one[family].shape
                 _close(reduced_two[family], reduced_one[family])
-        iso = common.spec_iso_conjugation(two, rotation=False)
-        angular = common.spec_angular_fourier_conjugation(two, rotation=False)
+        iso = common.spec_iso_conjugation(two, False)
+        angular = common.spec_angular_fourier_conjugation(two, False)
         for family in SCATTERING:
             # No average and no transform: the entries of l = 0 of L = 1, complex as they are.
             _close(iso[family].reshape(-1), one[family].reshape(-1))
@@ -327,7 +342,7 @@ class TestAngularFourier:
         """The wavelet terms: NumPy's orthonormal FFT of the grid extended by conjugation, over
         the L orientations of each first filter and the 2L of the last one."""
         stats, *_ = _case(name)
-        angular = common.spec_angular_fourier_conjugation(stats)
+        angular = common.spec_angular_fourier_conjugation(stats, True)
         for family, n_axes in (("S3", 2), ("S4", 3)):
             extended = _full_turn(_wavelet(stats[family], family))
             expected = np.fft.fftn(extended, axes=tuple(range(-n_axes, 0)), norm="ortho")
@@ -335,17 +350,40 @@ class TestAngularFourier:
         for family in ("S1", "S2"):  # not transformed (M-RED-ANG)
             np.testing.assert_array_equal(angular[family], stats[family])
 
+    @pytest.mark.parametrize("after_iso", [False, True])
+    @pytest.mark.parametrize("name", ROTATIONS)
+    def test_a_term_with_a_filter_at_the_low_pass_scale(self, name: str, after_iso: bool) -> None:
+        """NumPy's orthonormal FFT over the axes of the wavelets alone; along the axis of a
+        filter at J, the harmonic 0 holds the term and the others are NaN (M-LOWPASS)."""
+        stats, J, L, _, _ = _case(name)  # noqa: N806
+        if after_iso:
+            stats = common.spec_iso_conjugation(stats, True)
+        angular = common.spec_angular_fourier_conjugation(stats, True, after_iso=after_iso)
+        for family, n_axes in (("S3", 2 - after_iso), ("S4", 3 - after_iso)):
+            x, found = stats[family], angular[family]
+            for scales in np.ndindex(*(J + 1,) * common.N_SCALE_AXES[family]):
+                if scales[-1] < J:
+                    continue
+                at: Any = (slice(None),) * 3 + scales
+                wavelets = [j < J for j in scales[-n_axes:]]
+                axes = tuple(axis - n_axes for axis in range(n_axes) if wavelets[axis])
+                index = (..., *(slice(None) if w else slice(1) for w in wavelets))
+                expected = np.full_like(found[at], np.nan)
+                term = x[at][index]
+                expected[index] = np.fft.fftn(term, axes=axes, norm="ortho") if axes else term
+                _close(found[at], expected)
+
     @pytest.mark.parametrize("name", ROTATIONS)
     def test_even_harmonics_carry_the_real_parts_and_odd_harmonics_the_imaginary_parts(
         self, name: str
     ) -> None:
         stats, *_ = _case(name)
-        angular = common.spec_angular_fourier_conjugation(stats)
+        angular = common.spec_angular_fourier_conjugation(stats, True)
         # x - i Im x and x - Re x: the two parts, with the NaN of x.
         real = {**stats, **{k: stats[k] - 1.0j * stats[k].imag for k in ("S3", "S4")}}
         imaginary = {**stats, **{k: stats[k] - stats[k].real for k in ("S3", "S4")}}
-        of_real = common.spec_angular_fourier_conjugation(real)
-        of_imaginary = common.spec_angular_fourier_conjugation(imaginary)
+        of_real = common.spec_angular_fourier_conjugation(real, True)
+        of_imaginary = common.spec_angular_fourier_conjugation(imaginary, True)
         for family in ("S3", "S4"):
             whole = _wavelet(angular[family], family)
             scale = ROUNDING["float64"][1] * np.nanmax(np.abs(whole))
@@ -361,8 +399,8 @@ class TestAngularFourier:
         """exp(-2πi h / L) for each first filter and exp(-2πi h / 2L) for the last one; a filter
         at J has no orientation and gives no phase."""
         stats, _, L, _, _ = _case(name)  # noqa: N806
-        angular = common.spec_angular_fourier_conjugation(stats)
-        turned = common.spec_angular_fourier_conjugation(_turned(stats))
+        angular = common.spec_angular_fourier_conjugation(stats, True)
+        turned = common.spec_angular_fourier_conjugation(_turned(stats), True)
         for family, n_axes in (("S3", 2), ("S4", 3)):
             x = angular[family]
             scale_shape = x.shape[3 : 3 + n_axes]
@@ -384,8 +422,8 @@ class TestAngularFourier:
         """Over the differences of orientations, n = L: the harmonics h and L - h of S3 are
         conjugates, so its canonical set keeps h ≤ L / 2 (LF32, task 1)."""
         stats, J, L, _, cross_matrix = _case(name)  # noqa: N806
-        iso = common.spec_iso_conjugation(stats)
-        angular = common.spec_angular_fourier_conjugation(iso, after_iso=True)
+        iso = common.spec_iso_conjugation(stats, True)
+        angular = common.spec_angular_fourier_conjugation(iso, True, after_iso=True)
         for family, n_axes in (("S3", 1), ("S4", 2)):
             expected = np.fft.fftn(
                 _wavelet(iso[family], family), axes=tuple(range(-n_axes, 0)), norm="ortho"
@@ -409,15 +447,15 @@ class TestAngularFourier:
     ) -> None:
         stats, *_ = _case("2d_periodic")
         if after_iso:
-            stats = common.spec_iso_conjugation(stats)
-        every = common.spec_angular_fourier_conjugation(stats, after_iso=after_iso)
-        first = common.spec_angular_fourier_conjugation(stats, 3, after_iso)
+            stats = common.spec_iso_conjugation(stats, True)
+        every = common.spec_angular_fourier_conjugation(stats, True, after_iso=after_iso)
+        first = common.spec_angular_fourier_conjugation(stats, True, 3, after_iso)
         for family, shape in (("S3", shape_s3), ("S4", shape_s4)):
             assert first[family].shape[-len(shape) :] == shape
             cut: Any = (..., *(slice(3),) * len(shape))
             _close(first[family], every[family][cut])
         # More harmonics than an axis has: every harmonic of that axis, L or 2L.
-        many = common.spec_angular_fourier_conjugation(stats, 5, after_iso)
+        many = common.spec_angular_fourier_conjugation(stats, True, 5, after_iso)
         assert many["S3"].shape[5:] == ((4,) if after_iso else (4, 5))
 
 
@@ -455,6 +493,8 @@ class TestSets:
             # the entries of its group: the comparison below wants the NaN at the same places.
             assert entry["exists"].shape == x.shape[1:]
             assert not (~np.isnan(x) & ~entry["exists"][None]).any()
+            if name not in MISSING_ENTRIES:
+                assert (~np.isnan(x) == entry["exists"][None]).all()
             actual, expected = _rebuilt(x, entry)
             _close(actual, expected)
             flat = {key: value.reshape(-1) for key, value in entry.items()}
@@ -463,6 +503,8 @@ class TestSets:
             # source unless it does not exist or is null by construction.
             assert flat["kept"][flat["source"][flat["source"] >= 0]].all()
             assert (flat["source"][flat["kept"]] == np.flatnonzero(flat["kept"])).all()
+            # The kept entry of a group is its first in the row-major order of the grid.
+            assert (flat["source"] <= np.arange(flat["source"].size)).all()
             assert ((flat["source"] >= 0) == (flat["exists"] & ~null)).all()
             assert not ((flat["real"] | flat["imaginary"]) & ~flat["exists"]).any()
             # The parts null by construction are null, to rounding.
@@ -511,6 +553,26 @@ class TestSets:
             real, imaginary = flat["real"][present], flat["imaginary"][present]
             assert np.abs(kept.real[~imaginary]).min() > tolerance, family
             assert np.abs(kept.imag[~real]).min(initial=np.inf) > tolerance, family
+
+    @pytest.mark.parametrize("L", [1, 2, 3, 4])
+    def test_iso_keeps_the_entries_of_the_rule(self, L: int) -> None:  # noqa: N803
+        """M-ISO2: at j₁ = j₂, an auto term keeps δ₂ < L / 2 with every δ₃, and at δ₂ = L / 2
+        δ₃ < L / 2, or δ₃ = 0 when the last filter is at J; a cross pair keeps c₁ < c₂ with
+        every (δ₂, δ₃). Everything else is kept."""
+        J = 2  # noqa: N806
+        sets = common.spec_canonical_sets_reduced(J, L, True, 2, iso=True)
+        for family in ("S1", "S2", "S3"):
+            assert (sets[family]["kept"] == sets[family]["exists"]).all()
+        exists, kept = sets["S4"]["exists"], sets["S4"]["kept"]
+        for index in zip(*np.nonzero(exists), strict=True):
+            c1, c2, j1, j2, j3, d2, d3 = (int(i) for i in index)
+            if j1 != j2:
+                expected = True
+            elif c1 != c2:
+                expected = c1 < c2
+            else:
+                expected = 2 * d2 < L or (2 * d2 == L and (j3 == J or 2 * d3 < L))
+            assert kept[index] == expected, index
 
     @pytest.mark.parametrize("reduction", list(REDUCTIONS))
     @pytest.mark.parametrize("name", ["2d_open_mask_normalised", "2d_three_orientations", "1d_L1"])
@@ -587,22 +649,28 @@ class TestSets:
         assert all(sets[family]["real"][sets[family]["exists"]].all() for family in SCATTERING)
 
     @pytest.mark.parametrize(
-        ("reduction", "n_kept", "n_reals", "n_null"),
+        ("reduction", "n_kept", "n_reals", "n_null", "cross"),
         [
-            ("iso", 356, 356, 0),
-            ("iso+angular", 250, 356, 0),
-            ("iso+scale", 356, 356, 0),
-            ("iso+angular+scale", 250, 356, 0),
-            ("angular", 1368, 2444, 160),
+            ("iso", 356, 356, 0, (653, 653)),
+            ("iso+angular", 250, 356, 0, (437, 653)),
+            ("iso+scale", 356, 356, 0, (653, 653)),
+            ("iso+angular+scale", 250, 356, 0, (437, 653)),
+            ("angular", 1368, 2444, 160, (2645, 4869)),
         ],
     )
     def test_counts_of_the_table(
-        self, reduction: str, n_kept: int, n_reals: int, n_null: int
+        self, reduction: str, n_kept: int, n_reals: int, n_null: int, cross: tuple[int, int]
     ) -> None:
         """The table of M-ISO2, "Counts", for 2D and HEALPix data with J = 4 and L = 4: for one
         channel, the kept entries of S1 to S4 together, the reals they give to the vector, and
-        the entries null by construction; ``mean`` and ``var`` add one real each."""
+        the entries null by construction, ``mean`` and ``var`` adding one real each; for one
+        cross pair, its kept entries and their reals."""
         sets = common.spec_canonical_sets_reduced(4, 4, True, 1, **REDUCTIONS[reduction])
+        pair = common.spec_canonical_sets_reduced(
+            4, 4, True, 2, [[False, True], [False, False]], **REDUCTIONS[reduction]
+        )
+        assert sum(int(pair[family]["kept"].sum()) for family in SCATTERING) == cross[0]
+        assert sum(_n_reals(pair[family]) for family in SCATTERING) == cross[1]
         assert sum(int(sets[family]["kept"].sum()) for family in SCATTERING) == n_kept
         assert sum(_n_reals(sets[family]) for family in SCATTERING) == n_reals
         null = sum(
@@ -615,8 +683,20 @@ class TestSets:
         [
             ({}, "pass iso=True or angular_fourier=True"),
             ({"angular_fourier": True, "scale_cosine": True}, "pass iso=True"),
+            ({"iso": True, "angular_harmonics": 2}, "angular_fourier=True"),
+            ({"iso": True, "scale_harmonics": 2}, "scale_cosine=True"),
+            ({"iso": True, "dj": 1}, "scale_cosine=True"),
         ],
     )
     def test_sets_say_what_to_pass(self, options: dict[str, Any], match: str) -> None:
         with pytest.raises(ValueError, match=match):
             common.spec_canonical_sets_reduced(2, 4, True, **options)
+
+    def test_reductions_without_rotation_want_the_orientations_of_1d_data(self) -> None:
+        stats, *_ = _case("2d_periodic")
+        for function in (
+            common.spec_iso_conjugation,
+            common.spec_angular_fourier_conjugation,
+        ):
+            with pytest.raises(ValueError, match="rotation=True for 2D and HEALPix"):
+                function(stats, False)

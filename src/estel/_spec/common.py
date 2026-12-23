@@ -1049,7 +1049,17 @@ def spec_flatten_canonical(
 # reductions of tensor products are LF26.
 
 
-def spec_iso_conjugation(stats: Statistics, rotation: bool = True) -> Statistics:
+def _check_not_rotation(stats: Statistics) -> None:
+    """Raise unless the orientations of ``stats`` can be those of 1D data: L = 1 or 2."""
+    n_orient = stats["S1"].shape[-1]
+    if n_orient not in (1, 2):
+        raise ValueError(
+            f"rotation=False with L = {n_orient}: 1D data have L = 1 or 2 (M-WAV-1D). Pass "
+            "rotation=True for 2D and HEALPix data (M-ISO2)."
+        )
+
+
+def spec_iso_conjugation(stats: Statistics, rotation: bool) -> Statistics:
     """The isotropic statistics, consistent with the conjugation of the orientations across π.
     Implements M-ISO2 ("iso"), with M-RED-ISO and M-LOWPASS ("Reductions": ``iso``).
 
@@ -1069,6 +1079,7 @@ def spec_iso_conjugation(stats: Statistics, rotation: bool = True) -> Statistics
       complex as they are.
     """
     if not rotation:
+        _check_not_rotation(stats)
         first = {
             family: stats[family][(..., *(slice(0, 1),) * N_ORIENTATION_AXES[family])]
             for family in SCATTERING
@@ -1080,9 +1091,9 @@ def spec_iso_conjugation(stats: Statistics, rotation: bool = True) -> Statistics
 
 def spec_angular_fourier_conjugation(
     stats: Statistics,
+    rotation: bool,
     harmonics: int | None = None,
     after_iso: bool = False,
-    rotation: bool = True,
 ) -> Statistics:
     """The angular Fourier transform of S3 and S4, consistent with the conjugation of the
     orientations across π. Implements M-ISO2 ("angular_fourier"), with M-RED-ANG and M-LOWPASS
@@ -1107,6 +1118,7 @@ def spec_angular_fourier_conjugation(
     """
     out = dict(stats)
     if not after_iso and not rotation:
+        _check_not_rotation(stats)
         for family in SCATTERING:
             out[family] = stats[family][(..., *(slice(0, 1),) * N_ORIENTATION_AXES[family])]
         return out
@@ -1280,6 +1292,16 @@ def spec_canonical_sets_reduced(
         )
     if scale_cosine and not iso:
         raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE); pass iso=True.")
+    if angular_harmonics is not None and not angular_fourier:
+        raise ValueError(
+            "angular_harmonics acts only with angular_fourier=True (M-ISO2); pass it or leave "
+            "angular_harmonics out."
+        )
+    if (scale_harmonics is not None or dj is not None) and not scale_cosine:
+        raise ValueError(
+            "scale_harmonics and dj act only with scale_cosine=True (M-RED-SCALE); pass it or "
+            "leave them out."
+        )
     full = spec_canonical_sets([J], [L], [not rotation and L == 2], n_channels, cross_matrix)
 
     def reduced_exists(harmonics: int | None) -> dict[str, Array]:
@@ -1292,7 +1314,7 @@ def spec_canonical_sets_reduced(
         if iso:
             stats = spec_iso_conjugation(stats, rotation)
         if angular_fourier:
-            stats = spec_angular_fourier_conjugation(stats, harmonics, iso, rotation)
+            stats = spec_angular_fourier_conjugation(stats, rotation, harmonics, iso)
         if scale_cosine:
             stats = spec_scale_cosine_lowpass(stats, scale_harmonics, dj)
         return {family: ~np.isnan(stats[family][0]) for family in SCATTERING}
