@@ -36,7 +36,7 @@ from estel.synthesis._init import (
     PowerLaw,
     coloured_2d,
     gaussian_start,
-    inverse_amplitude_2d,
+    inverse_amplitude,
     variable_amplitude_2d,
 )
 
@@ -90,7 +90,7 @@ def test_filter_is_its_definition(shape: tuple[int, int]) -> None:
     assert not actual[0, 0][~kept].any()
     nonzero = kept & (_frequencies(shape) > 0)
     assert np.ptp(actual[0, 1][nonzero]) <= 1e-12 * actual[0, 1][nonzero].max()
-    inverse = inverse_amplitude_2d(actual)
+    inverse = inverse_amplitude(actual)
     np.testing.assert_allclose((actual * inverse)[..., kept], 1.0, rtol=1e-12)
     assert not inverse[..., ~kept].any()
 
@@ -156,13 +156,31 @@ def test_without_the_spectrum_the_variable_is_the_field(backend: Backend) -> Non
     assert result.manifest["preconditioning"] == {"kind": "none"}
 
 
-def test_checkpoints_hold_the_variable_and_resume_the_run(
+def test_one_filter_per_map_and_channel_with_a_reference_per_map(backend: Backend) -> None:
+    """With ``mean_field=False`` the reference is per map: two maps of two channels have four
+    power laws and four filters, and the fields of a short run have no power beyond the disc."""
+    if _no_lbfgs(backend):
+        return
+    x = np.random.default_rng(3).standard_normal((2, 2, N, N)).cumsum(axis=-1).cumsum(axis=-2)
+    result = estel.synthesize_from_maps(
+        Data2D(x, pbc=True), n_batch=2, mean_field=False, max_iter=4, **OPTIONS
+    )
+    said = result.manifest["preconditioning"]
+    assert np.shape(said["index"]) == np.shape(said["log_amplitude"]) == (2, 2)
+    assert said["index"] == result.manifest["start"]["index"]
+    transform = np.fft.fft2(np.asarray(backend.to_numpy(result.field)))
+    assert tuple(transform.shape) == (2, 2, N, N)
+    assert np.abs(transform[..., ~nyquist_mask((N, N))]).max() <= 1e-12 * np.abs(transform).max()
+    assert result.losses[-1] < result.losses[0]
+
+
+def test_checkpoints_hold_the_field_and_the_variable(
     backend: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A checkpoint holds v and what rebuilds A: the resumed run says the same of its variable
-    and follows the same trajectory. A checkpoint that says nothing of a variable, as those
-    written before LF70, holds u: its run resumes with u as its variable, on the trajectory of
-    a run without the variable."""
+    """A checkpoint holds u under ``field``, for whoever reads the running field, and v under
+    ``variable``, with what rebuilds A: u is F⁻¹(A F(v)), and the resumed run follows the same
+    trajectory. A checkpoint of format 1, as those written before LF70, holds no variable: its
+    run resumes with u as its variable, on the trajectory of a run without the variable."""
     if _no_lbfgs(backend):
         return
     target = _target(2)
@@ -170,14 +188,23 @@ def test_checkpoints_hold_the_variable_and_resume_the_run(
     first = estel.synthesize_from_maps(
         target, max_iter=4, checkpoint_every=2, checkpoint_dir=tmp_path / "new", **OPTIONS
     )
-    stored = _checkpoints.load(first.checkpoints[0])
-    assert stored.meta["preconditioning"] == whole.manifest["preconditioning"]
+    stored = _checkpoints.load(first.checkpoints[-1])
+    said = stored.meta["preconditioning"]
+    assert said == whole.manifest["preconditioning"]
+    assert stored.variable is not None
+    a = _definition((N, N), said["index"][0][0], said["log_amplitude"][0][0])
+    expected = np.fft.ifft2(np.fft.fft2(stored.variable) * a).real
+    np.testing.assert_allclose(stored.field, expected, atol=1e-12 * np.abs(expected).max())
+    assert np.abs(stored.field - stored.variable).max() > 1e-3 * np.abs(stored.field).max()
+    setup = _maps_setup(backend, target, (1, 1, N, N), True, True, {"J": 2})
+    mean = backend.to_numpy(setup.standardized.mean).reshape(-1)[0]
+    std = backend.to_numpy(setup.standardized.std).reshape(-1)[0]
+    final = np.asarray(backend.to_numpy(whole.field)).reshape(1, 1, N, N)
+    np.testing.assert_allclose(stored.field * std + mean, final, atol=1e-12 * np.abs(final).max())
     resumed = estel.synthesize_from_maps(
         target, max_iter=4, resume_from=first.checkpoints[0], **OPTIONS
     )
-    assert resumed.manifest["preconditioning"] == whole.manifest["preconditioning"]
     np.testing.assert_array_equal(resumed.losses, whole.losses)
-    np.testing.assert_array_equal(backend.to_numpy(resumed.field), backend.to_numpy(whole.field))
 
     with monkeypatch.context() as patch:  # the run of an earlier version: no variable
         patch.setattr(_api, "_preconditioning", lambda law: {"kind": "none"})

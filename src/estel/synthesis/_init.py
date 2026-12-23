@@ -162,10 +162,11 @@ def power_law_amplitude_2d(law: PowerLaw, shape: tuple[int, int]) -> NDArray[np.
     return found
 
 
-STANDARD_INDEX = 2.0
-"""β₀, the spectral index of the variable that L-BFGS optimises on 2D fields (M-SYN-PRECOND):
-the index of equal power per octave in two dimensions, for which the loss is as well
-conditioned at every scale (card LF70)."""
+STANDARD_INDEX_2D = 2.0
+"""β₀, the spectral index that the variable L-BFGS optimises on 2D fields has when the running
+field follows the power law of the target (M-SYN-PRECOND): the index of equal power per
+octave in two dimensions, for which an argument on orders of magnitude and the measurements of
+card LF70 find the loss about as well conditioned at every scale."""
 
 
 def variable_amplitude_2d(
@@ -190,7 +191,7 @@ def variable_amplitude_2d(
     return found
 
 
-def inverse_amplitude_2d(amplitude: NDArray[np.float64]) -> NDArray[np.float64]:
+def inverse_amplitude(amplitude: NDArray[np.float64]) -> NDArray[np.float64]:
     """1 / A where A is not 0, and 0 elsewhere: v = F⁻¹(F(u) / A) on the modes that the
     pre-filter keeps (M-SYN-PRECOND)."""
     nonzero = amplitude != 0

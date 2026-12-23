@@ -133,7 +133,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2b
 
-17 entries: 9 need a human, 8 can be treated.
+18 entries: 10 need a human, 8 can be treated.
 
 ### Needs a human
 
@@ -148,6 +148,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF47](LF47.md) | Non-periodic and masked syntheses | — | — | New feature |
 | [LF50](LF50.md) | Robust width factor of the 2D wavelets | — | — | Mathematical choice |
 | [LF56](LF56.md) | Weights of the synthesis loss | — | — | Mathematical choice |
+| [LF70](LF70.md) | Preconditioned syntheses | — | the maintainer's confirmation of the decisions proposed on 24 December 2026; its step: 2a, phase 2a.4, proposed in place of 2b | Optimisation |
 
 ### Can be treated
 
@@ -195,7 +196,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-7 entries.
+6 entries.
 
 | ID | Title | Step | Phase | Issue |
 | --- | --- | --- | --- | --- |
@@ -203,6 +204,5 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF33](LF33.md) | Centred covariances | 2a | 2a.1 | — |
 | [LF57](LF57.md) | A less conservative border crop | 2a | 2a.1 | #158 |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a | 2a.3 | — |
-| [LF70](LF70.md) | Preconditioned syntheses | 2a | 2a.4 | — |
 | [LF85](LF85.md) | Covariances centred on batch means with mean_field | 2a | 2a.4 | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a | 2a.X | — |
