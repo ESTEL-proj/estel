@@ -227,11 +227,12 @@ class TestStatistics:
             _close(at_wavelets["S4"][:, c1, c2], s4)
 
     @pytest.mark.parametrize(
-        ("spatial", "J", "L"),
+        ("spatial", "J", "L", "maps"),
         [
-            ((4, 4, 8, 8), [1, 2], [2, 2]),
-            # At J_a = 3 the widths of M-CROP for 2 L_a are not those for L_a, which hold.
-            ((4, 4, 16, 16), [1, 3], [1, 1]),
+            ((4, 4, 8, 8), [1, 2], [2, 2], slice(None)),
+            # The windows are those of L_a: for 2 L_a, the width of one arm (j₂ = 1, j₃ = 3) is 2
+            # pixels and not 1. It is the smallest case where they differ; one map, one channel.
+            ((4, 4, 16, 16), [1, 3], [1, 4], slice(1)),
         ],
         ids=str,
     )
@@ -240,12 +241,14 @@ class TestStatistics:
         spatial: tuple[int, ...],
         J: list[int],  # noqa: N803
         L: list[int],  # noqa: N803
+        maps: slice,
     ) -> None:
         """Along a block over [0, 2π), the first L_a orientations are those of 1.0.0, in every
         family, normalised by their own statistics, over the same windows."""
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            arguments: tuple[Any, ...] = (_field(8, *spatial), (2, 2), [True, False], J, L)
+            x = _field(8, *spatial)[maps, maps]
+            arguments: tuple[Any, ...] = (x, (2, 2), [True, False], J, L)
             old = tensor_prod.spec_apply_tensor_prod(*arguments)
             new = tensor_prod.spec_apply_tensor_prod(*arguments, covering=True)
         for family, n_groups in common.N_ORIENTATION_AXES.items():
