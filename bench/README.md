@@ -1,16 +1,17 @@
-# Benchmark of step 1
+# Benchmark of ESTEL
 
 A few clear cases at a realistic size, run **outside CI**, that judge each optimisation of step 1
 (T2.12 to T2.15) before and after (reference, §3.1, rule 8 and
 [§6.3](../docs/reference/06_ci.md#63-benchmarks); transfer document, Part II, §15.2, task T2.11).
 A reorganisation belongs to step 1 only if every value stays within the parity tolerance with STL
-and this benchmark shows its gain.
+and this benchmark shows its gain. The cases of step 2 (card
+[LF62](../docs/register/LF62.md)) judge the changes of step 2 in the same way.
 
 ## Cases
 
-[`cases.toml`](cases.toml) holds them. All are on CPU, in float32, one batch element; all but
-`2d-default-256` run without power spectrum, without standardisation (`standardize=False`, as
-STL), with `norm="none"`. The first four and `2d-default-256` are 2D:
+[`cases.toml`](cases.toml) holds them. All are on CPU, in float32, one batch element. Those of
+step 1, all but `2d-default-256`, run without power spectrum, without standardisation
+(`standardize=False`, as STL), with `norm="none"`. The first four and `2d-default-256` are 2D:
 
 | Case | Field | J, L | Borders | Missing pixels |
 | --- | --- | --- | --- | --- |
@@ -22,9 +23,42 @@ STL), with `norm="none"`. The first four and `2d-default-256` are 2D:
 | `healpix-masked-64` | HEALPix full sky, `nside` 64, 49,152 pixels, one channel (ESTEL only) | 5, 4 | none (full sky, `pbc = true`) | 10.0 %, five discs of radii 21° to 10° |
 | `2d-default-256` | 256 × 256, one channel, the default path of `STOperator` | 6, 4 | non-periodic | none |
 
+**The cases of step 2** (LF62, task 2): each geometry at a small and a medium size, on the
+default path of its operator, with one channel and the default J and L of the geometry.
+`2d-default-256` is the small 2D case.
+
+| Case | Field | J, L | Borders | What it stands for |
+| --- | --- | --- | --- | --- |
+| `1d-default-4096`, `1d-default-65536` | 1D | 10, 1 and 14, 1 | non-periodic | 1D series |
+| `2d-default-512` | 512 × 512 | 7, 4 | non-periodic | 2D maps, with their spectrum |
+| `healpix-default-32`, `healpix-default-64` | full sky, `nside` 32 and 64 | 4, 4 and 5, 4 | none | HEALPix maps |
+| `tensor-prod-2d1d-default-32` | 32 × 32 × 16 | (3, 2), (4, 1) | non-periodic | space and time, small |
+| `tensor-prod-2d1d-default-64` | 64 × 64 × 32 | (4, 3), (4, 1) | non-periodic | the 2D+1D data that the STOC deliverable times, with half its time steps |
+| `tensor-prod-2d1d1d-default-16` | 16 × 16 × 16 × 16 | (2, 2, 2), (4, 1, 1) | non-periodic | its 2D+1D+1D data, at its reduced size |
+| `tensor-prod-2d1d-advected-64` | 64 × 64 × 32, turbulence | (4, 3), (4, 1) | periodic in space only | its synthesis target, an advected turbulence map |
+| `2d-synthesis-64` | 64 × 64, turbulence | 4, 4 | periodic | a synthesis, 100 iterations |
+| `2d-synthesis-256` | 256 × 256 | 6, 4 | periodic | a synthesis, 100 iterations |
+
+**The public fields** (LF62, question 1). The cost of ESTEL does not depend on the values of the
+field, so the fields are seeded, but for two cases with `source = "turbulence"`: a synthesis,
+whose iterations depend on its target, and the advected turbulence of the STOC deliverable. They
+read the two 64 × 64 turbulence maps already stored with the reference values
+(`tests/reference/statistics_default_2d.npz`; reference, Appendix B.5), whose checksum `make check`
+verifies: nothing is downloaded. The 2D+1D field is X(x, y, t) = I(x, y − t).
+
+**The syntheses**. A case with `synthesis_iterations` also runs `synthesize_from_maps` from its
+field, with that `max_iter`, the start drawn with its `seed` and every other setting at its
+default, after the other measures. It records the time per iteration and per evaluation of the
+loss, the losses, and the peak memory of the process after it (`synthesis_*`). The losses must be
+finite and the last below the first; the loss after the first iteration must equal that of `main`
+within 1e-3 of it (recorded only with `BENCH_CHECK=oracle`: the oracle has no synthesis); the
+final losses are recorded, since two trajectories of L-BFGS drift apart. On JAX, which has no
+L-BFGS yet (LF1), the run says that the synthesis was not measured.
+
 **The default path** (finding P2B-04 of the final review of step 1). A case with
-`defaults = true` runs `STOperator` with its defaults on 2D data, the power spectrum and the
-standardisation on, applied with `norm="self"`; STL runs the same, with `compute_PS=True`,
+`defaults = true` runs its operator with its defaults: the standardisation on, applied with
+`norm="self"` and, on 2D data only, the power spectrum on; the rest of this paragraph is about
+2D data. STL runs the same, with `compute_PS=True`,
 `standardize=True` and `norm="store_ref"`. The case names the estimator of its spectrum
 (`spectrum_method`, here `pbc_mask`), and each run stops if its library chooses another, so
 that a change of the automatic choice cannot change silently what is timed. The checks against
@@ -84,6 +118,10 @@ Each case runs in a process of its own ([`worker.py`](worker.py)), which measure
   the field, with t the statistics of a second seeded field;
 - **peak memory**: the peak resident memory of the process (`ru_maxrss`) after both, the backward
   pass included. It counts the interpreter and the imported libraries;
+- **compile time**: the first call of the forward pass and of the gradient, minus the median of
+  their later calls (`forward_compile_seconds`, `gradient_compile_seconds`): on JAX, the
+  compilation, which the report prints; on PyTorch, the cost of a first call;
+- **synthesis**: on the cases that ask for one, its time per iteration (section "Cases");
 - **baseline memory**: the resident memory of the process once the library and the inputs are
   loaded, just before the operator is built. The table shows the peak minus the baseline, the
   memory of the computation itself, which compares between STL and ESTEL.
@@ -249,7 +287,8 @@ python -m bench.gpu_timings --cpu    # and the CPU columns of that machine
 python -m bench.gpu_timings --quick  # small versions of the rows, to try the script
 ```
 
-The rows are the seven cases of `cases.toml` as the file defines them, and three larger 2D rows
+The rows are the seven cases of step 1 in `cases.toml` as the file defines them (those of step 2
+come with the harness on GPU, LF62, task 3), and three larger 2D rows
 of the table of [`docs/user/gpu.md`](../docs/user/gpu.md) (1024² and 2048² periodic, a batch of
 16 fields of 512²), in float32 and float64. Each measure runs in a fresh process and is timed
 as above (build, forward, forward + gradient: one warm-up, the median of 5), with

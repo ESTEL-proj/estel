@@ -128,9 +128,10 @@ spectrum_method = "pbc_mask"
 # 2D+1D+1D data of the STOC deliverable at reduced sizes; two syntheses. `2d-default-256`, above,
 # is the small 2D case, and `healpix-masked-64` the masked sky. The fields are seeded, but for the
 # two cases with `source`: the turbulence maps stored with the reference values, no download. The
-# medium sizes take 0.2 to 2.5 s per forward pass with the gradient on a laptop CPU (Apple M1
-# Pro, 4 threads). The larger case of LF62 waits for the harness on GPU (LF62, task 3). ESTEL
-# only, but for 2D data.
+# sizes were chosen on a laptop shared with other work (Apple M1 Pro, 4 threads, float32, one run
+# each): a forward pass with the gradient took 0.02 to 2.4 s, and 5 to 11 s on the 2D+1D+1D case.
+# The larger case of LF62 waits for the harness on GPU (LF62, task 3). ESTEL only, but for 2D
+# data.
 
 [cases.1d-default-4096]
 geometry = "1D"
