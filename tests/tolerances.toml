@@ -117,6 +117,37 @@ atol = 6e-8
 rtol = 8e-7
 atol = 8e-9
 
+# ---------------------------------------------------------------- synthesis references (§5.1)
+#
+# [synthesis.float64.<device>]: ESTEL's syntheses against tests/reference/synthesis/*.npz (card
+# W2): the loss after each of the first iterations and the fields after them, on the backend that
+# generated them (PyTorch), in float64 only, since a float32 run leaves the float64 trajectory
+# (TOLERANCES.md, "The synthesis references"). A row holds the values of both families, losses and
+# field; a family whose largest share is more than ten times smaller gets a sub-table. Not
+# calibrated: the references come from ESTEL itself on one machine, where a second run gives
+# the same bits, so no error is observed there. The CPU values are ten times the largest share
+# that rounding-level noise at every evaluation of the loss moved the runs by, on Apple silicon
+# (TOLERANCES.md); the first full tier on CI measures the real difference between two machines,
+# and the rule of §5.2 is then applied to it. The GPU row keeps the CPU values, not measured.
+
+[synthesis.float64.cpu]  # largest share: field (TOLERANCES.md)
+rtol = 8e-10
+atol = 8e-12
+calibrated = false
+
+[synthesis.float64.cpu.losses]  # more than 10 x below the row (TOLERANCES.md)
+rtol = 3e-11
+atol = 3e-13
+
+[synthesis.float64.gpu]  # the CPU values: no GPU measured
+rtol = 8e-10
+atol = 8e-12
+calibrated = false
+
+[synthesis.float64.gpu.losses]
+rtol = 3e-11
+atol = 3e-13
+
 # ---------------------------------------------------------------- rounding (§5.2)
 #
 # [rounding.<dtype>]: the tests that compare a computation with a float64 one other than the

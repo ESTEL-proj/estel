@@ -173,6 +173,44 @@ The maintainer decided on 2 December 2026 to calibrate the GPU rows before 1.0.0
 - CI has no GPU: these rows are read only by a run of the reference tests on a GPU.
 - **JAX on a GPU may need the rule again.** The JAX backend was not measured on a GPU. Its errors on the CPU (above) would use about 1.0 of `[reference.float32.gpu.var]` and 0.9 of `[reference.float32.gpu.standardization]`, against the 0.1 the rule aims at. In float64, the standardised mean of the turbulence maps, which both backends give on the CPU with an error of about 1.5e-14, would use about 4.9 of the GPU row; PyTorch on the GPU gives 1.2e-17, so it depends on the order in which XLA adds on a GPU. The first run of JAX on a GPU applies the rule again to the GPU rows ("Later").
 
+## The synthesis references
+
+The rows `[synthesis.float64.<device>]` (card W2; reference, §5.1, the row "Synthesis") are read by `tests/reference/test_synthesis.py`, which runs each configuration of `tools/synthesis_reference.py` again and compares the loss after each iteration (family `losses`) and the fields after them (family `field`) with the run stored in `tests/reference/synthesis/`, by the rule above, with an absolute `atol`; the settings and the counts of iterations and of evaluations must be equal. **They are not calibrated** (`calibrated = false`): their values are proposed under the maintainer's mandate of 23 December 2026, to be confirmed, and the measurement on a second machine is still to do.
+
+**Why the rule cannot be applied on one machine.** The references come from ESTEL itself (syntheses have no oracle), from PyTorch on CPU in float64, on the machine below. There a second run gives the same bits, with 8 threads as with 1: the largest error observed is 0. What the tolerance must cover is the difference between two machines, which only CI can measure: these tests run in the full tier, and a run of it ends with their `REFERENCE_ERRORS` lines (`synthesis.float64.cpu`, `losses` and `field`). The rule is applied to those maxima when a full tier has run on CI; until then the values below stand in.
+
+### Apple silicon (CPU), 23 December 2026
+
+- Apple M1 Pro (8 performance and 2 efficiency cores, 32 GB), macOS 26.6.2 (25G83), arm64.
+- Python 3.12.16, NumPy 2.5.4, PyTorch 2.15.0, array-api-compat 1.16.0, from `uv.lock`; the reference files record them.
+- 16 configurations, 8 per case (`synthesis_2d`, 32 × 32 pixels, J = 3, with the spectrum; `synthesis_healpix`, depth 3, J = 2), `max_iter` = 10: 5 to 8 iterations and 12 or 13 evaluations of the loss each; about 0.4 s per configuration.
+- Shares are of the pair rtol 1e-10, atol 1e-12, the starting value of the float64 CPU row of §5.2.
+
+| Measure | Runs | Counts | `losses`: largest share | `field`: largest share |
+| --- | --- | --- | --- | --- |
+| A second run, 8 threads | 16 | equal | 0 | 0 |
+| A second run, 1 thread | 16 | equal | 0 | 0 |
+| Rounding-level noise at every evaluation | 160 | equal | 0.0203 (`synthesis_2d` `stats_per_map_nc1_nb1`; relative error 2.0e-12) | 0.704 (`synthesis_2d` `maps_per_map_nc1_nb2`) |
+| The same, `synthesis_healpix` alone | 80 | equal | 0.0083 (`maps_mean_field_nc2_nb2`) | 0.611 (`maps_mean_field_nc2_nb2`) |
+
+**The noise** stands in for the rounding of another machine: at every evaluation of the loss and of its gradient, the running field u is replaced by u (1 + 1e-15 ξ), with ξ a unit Gaussian noise drawn per pixel, about 5 units in the last place; 10 draws per configuration. It is a stand-in, not a measurement of another machine: the comparison of T6.1 with STL, computed in the parity container (x86-64), found losses within 1.0e-15 of ESTEL's over 20 iterations in 2D, and within 5.0e-13 on HEALPix (`tests/parity/test_synthesis.py`).
+
+**The values set**, ten times these largest shares, rounded up to one significant digit:
+
+| Row | Family | Largest share | rtol, atol |
+| --- | --- | --- | --- |
+| `[synthesis.float64.cpu]` | row (`field`) | 0.704 | 8e-10, 8e-12 |
+| `[synthesis.float64.cpu.losses]` | `losses`, 35 times below the row | 0.0203 | 3e-11, 3e-13 |
+| `[synthesis.float64.gpu]` | the CPU values: no GPU measured | — | 8e-10, 8e-12; `losses` 3e-11, 3e-13 |
+
+The row is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12), which the noise alone uses to 0.70: by rule 4 this needs a maintainer's decision, proposed here under the mandate of 23 December 2026, to be confirmed (`docs/register/decisions.md`, row of 23 December 2026, W2).
+
+**What the tolerances still see.** Two small changes of the synthesis, each run on the 16 configurations against the references: the weight of S3 multiplied by 1.001 moves the losses by at least 1.0e7 times their tolerance and the fields by 2.4e7 times theirs, in every configuration; a step size of 0.99 in place of 1 changes the counts in 3 configurations and moves the losses of the others by at least 4.9e7 times their tolerance.
+
+**In float64 only.** A float32 run from the same start (the float64 draw of the seed, cast) keeps the counts of the float64 run in the 16 configurations, but not its trajectory: in the 8 from maps and in 4 of the 8 from statistics the losses stay within 3.4e-4 of the references, relative; in the 4 others (`synthesis_2d` `stats_mean_field_nc1_nb2`, `stats_mean_field_nc2_nb1` and `stats_per_map_nc2_nb2`, `synthesis_healpix` `stats_mean_field_nc1_nb2`) a line search ends on another point at the second or third iteration and the loss differs by 10 to 18 % for one to four iterations. No tolerance separates this from a real change, 1e-3 for the two above: the synthesis references are compared in float64 only, whatever the dtype of the run, as the demonstration of the README is (`tests/synthesis/test_demo.py`). The default start is not the same in float32 either: the seed draws other numbers in another dtype.
+
+**The targets.** The targets are sums of noises drawn on coarser and coarser grids (`tools/synthesis_reference.py`, "Targets"). White lognormal targets were measured first, with the same noise, on the 16 combinations of the four settings: the field moved by up to 31 times the starting value in 2D and 399 times on HEALPix at `max_iter` = 10, against 0.84 and 0.75 for the targets kept; they were left out.
+
 ## PyTorch against JAX
 
 The rows `[backends.<dtype>]` (§5.2, "PyTorch vs JAX, same dtype and device") are not calibrated: no test reads them yet (`tests/_tolerances.py`, `BACKENDS`). Each backend is compared with the references instead.

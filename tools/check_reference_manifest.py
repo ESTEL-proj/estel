@@ -1,23 +1,27 @@
-"""Check the checksums of the reference values, ``tests/reference/MANIFEST.sha256`` (reference,
-§5.3; task T8.1).
+"""Check the checksums of the reference values, ``tests/reference/MANIFEST.sha256``, and of the
+synthesis references, ``tests/reference/synthesis/MANIFEST.sha256`` (reference, §5.3; task T8.1;
+card W2).
 
 The reference values (``tests/reference/*.npz``) are written by a maintainer with
 ``tools/make_reference.py``, which writes the manifest too: one line per reference file,
 ``<sha256>  <name>``, sorted by name, the format of ``sha256sum``. A reference file is every file
 of ``tests/reference/`` but its code and context files (``*.py``, ``*.md``;
-``version_impact.is_reference``).
+``version_impact.is_reference``). The synthesis references (``tests/reference/synthesis/*.npz``)
+have a manifest of their own, in their directory, and their own counter: each directory of
+``version_impact.COUNTERS`` is checked alike, on the files it holds directly.
 
-Always (``make check-tools``): every file the manifest lists exists with its checksum, and no
-reference file is missing from it. Before the first references are written there is no
-manifest, and the check passes, saying so; reference files without a manifest fail.
+Always (``make check-tools``): every file a manifest lists exists with its checksum, and no
+reference file is missing from it. Before the first references of a directory are written
+there is no manifest, and the check passes, saying so; reference files without a manifest fail.
 
 With ``--base`` (CI, on a pull request): the reference files the branch changes are listed, and
-the change fails unless the branch increases ``STATISTICS_REFERENCE`` by exactly one, in
+the change fails unless the branch increases the counter of their directory by exactly one
+(``STATISTICS_REFERENCE``, or ``SYNTHESIS_REFERENCE`` for the synthesis references), in
 ``src/estel/_reference.py``, with CODEOWNER approval (reference, §5.3 and §7.2), whatever
 ``project.version`` the branch declares (decision of the maintainer, 5 December 2026); before
-1.0.0 it was only reported. The counter is 0 at 1.0.0 (decision of the maintainer, 3 December
-2026), so it cannot tell the freeze. The counters are read as ``tools/version_impact.py`` reads
-them.
+1.0.0 it was only reported. ``STATISTICS_REFERENCE`` is 0 at 1.0.0 (decision of the maintainer,
+3 December 2026), so it cannot tell the freeze. The counters are read as
+``tools/version_impact.py`` reads them.
 
 Usage::
 
@@ -34,12 +38,14 @@ import re
 import sys
 from pathlib import Path
 
-from version_impact import COUNTERS_FILE, git, is_reference, read_counters, show
+from version_impact import COUNTERS, COUNTERS_FILE, git, is_reference, read_counters, show
 
 REPO = Path(__file__).resolve().parents[1]
-DIRECTORY = "tests/reference/"
-MANIFEST = "MANIFEST.sha256"
 COUNTER = "STATISTICS_REFERENCE"
+DIRECTORY = COUNTERS[COUNTER]
+"""The directory of the reference values, ``tests/reference/``: the default of the functions
+below, which take the repository path of the directory they check (``name``)."""
+MANIFEST = "MANIFEST.sha256"
 LINE_RE = re.compile(r"^(?P<sha>[0-9a-f]{64})  (?P<name>[^/\s][^/]*)$")
 GENERATE = (
     "a maintainer generates the reference values with python tools/make_reference.py, which "
@@ -51,9 +57,10 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def reference_files(directory: Path) -> list[str]:
-    """The names of the reference files of ``directory``, sorted: its manifest and hidden files
-    (``.DS_Store``, which git ignores) left out."""
+def reference_files(directory: Path, name: str = DIRECTORY) -> list[str]:
+    """The names of the reference files that ``directory`` holds directly, sorted: its manifest
+    and hidden files (``.DS_Store``, which git ignores) left out. ``name`` is the repository
+    path of the directory, which says what a reference file of it is (``is_reference``)."""
     if not directory.is_dir():
         return []
     return sorted(
@@ -62,14 +69,16 @@ def reference_files(directory: Path) -> list[str]:
         if path.is_file()
         and path.name != MANIFEST
         and not path.name.startswith(".")
-        and is_reference(f"{DIRECTORY}{path.name}", DIRECTORY)
+        and is_reference(f"{name}{path.name}", name)
     )
 
 
-def manifest_text(directory: Path) -> str:
+def manifest_text(directory: Path, name: str = DIRECTORY) -> str:
     """The manifest of the reference files of ``directory``, as ``make_reference.py`` writes
     it: one line ``<sha256>  <name>`` per file, sorted by name."""
-    return "".join(f"{sha256(directory / name)}  {name}\n" for name in reference_files(directory))
+    return "".join(
+        f"{sha256(directory / file)}  {file}\n" for file in reference_files(directory, name)
+    )
 
 
 def read_manifest(text: str) -> tuple[dict[str, str], list[str]]:
@@ -90,68 +99,72 @@ def read_manifest(text: str) -> tuple[dict[str, str], list[str]]:
     return entries, problems
 
 
-def check_files(directory: Path) -> tuple[list[str], list[str]]:
-    """Notes and errors of the manifest against the files of ``directory``."""
-    present = reference_files(directory)
+def check_files(directory: Path, name: str = DIRECTORY) -> tuple[list[str], list[str]]:
+    """Notes and errors of the manifest against the files of ``directory``, whose repository
+    path is ``name``."""
+    present = reference_files(directory, name)
     manifest = directory / MANIFEST
     if not manifest.is_file():
         if present:
             return [], [
-                f"{DIRECTORY} holds reference files ({', '.join(present)}) but no {MANIFEST}: "
+                f"{name} holds reference files ({', '.join(present)}) but no {MANIFEST}: "
                 f"{GENERATE}. If you added them, remove them."
             ]
         return [
-            f"no {DIRECTORY}{MANIFEST} yet: no reference value is frozen, nothing to check "
-            f"({GENERATE})."
+            f"no {name}{MANIFEST} yet: no reference value is frozen, nothing to check ({GENERATE})."
         ], []
     entries, errors = read_manifest(manifest.read_text())
-    for name, expected in sorted(entries.items()):
-        path = directory / name
+    for file, expected in sorted(entries.items()):
+        path = directory / file
         if not path.is_file():
             errors.append(
-                f"{MANIFEST} lists {name}, which does not exist: restore it from main; {GENERATE}."
+                f"{name}{MANIFEST} lists {file}, which does not exist: restore it from main; "
+                f"{GENERATE}."
             )
         elif sha256(path) != expected:
             errors.append(
-                f"{DIRECTORY}{name} does not match its checksum in {MANIFEST}: it was changed "
+                f"{name}{file} does not match its checksum in {MANIFEST}: it was changed "
                 f"outside tools/make_reference.py. Restore it from main; {GENERATE}."
             )
-    for name in present:
-        if name not in entries:
+    for file in present:
+        if file not in entries:
             errors.append(
-                f"{DIRECTORY}{name} is not listed in {MANIFEST}: {GENERATE}. If you added it, "
-                "remove it."
+                f"{name}{file} is not listed in {MANIFEST}: {GENERATE}. If you added it, remove it."
             )
-    notes = [] if errors else [f"{len(entries)} reference files match {MANIFEST}."]
+    notes = [] if errors else [f"{len(entries)} reference files match {name}{MANIFEST}."]
     return notes, errors
 
 
-def check_change(root: Path, base: str, head: str) -> tuple[list[str], list[str]]:
-    """Notes and errors of the reference files the branch changes, against the counter."""
+def check_change(
+    root: Path, base: str, head: str, counter: str = COUNTER
+) -> tuple[list[str], list[str]]:
+    """Notes and errors of the reference files of ``counter`` the branch changes, against that
+    counter."""
+    directory = COUNTERS[counter]
     merge_base = git(root, "merge-base", base, head).strip()
     changed = sorted(
         path
         for path in git(root, "diff", "--name-only", "--no-renames", merge_base, head).splitlines()
-        if is_reference(path, DIRECTORY)
+        if is_reference(path, directory)
     )
     if not changed:
-        return [f"no reference file of {DIRECTORY} changed."], []
+        return [f"no reference file of {directory} changed."], []
     base_text = show(root, merge_base, COUNTERS_FILE)
     old, _ = (
         read_counters(base_text, f"{COUNTERS_FILE} on the base branch") if base_text else ({}, [])
     )
     new, problems = read_counters(show(root, head, COUNTERS_FILE), COUNTERS_FILE)
-    if COUNTER not in new:
+    if counter not in new:
         return [], problems
-    before, after = old.get(COUNTER, 0), new[COUNTER]
+    before, after = old.get(counter, 0), new[counter]
     shown = ", ".join(changed[:5]) + (" ..." if len(changed) > 5 else "")
     if after == before + 1:
         return [
-            f"reference files changed ({shown}) with {COUNTER} bumped from {before} to {after}: "
+            f"reference files changed ({shown}) with {counter} bumped from {before} to {after}: "
             "this needs CODEOWNER approval."
         ], []
     return [], [  # whatever project.version the branch declares
-        f"reference files changed ({shown}) but {COUNTER} went from {before} to {after}: a "
+        f"reference files changed ({shown}) but {counter} went from {before} to {after}: a "
         f"change of reference values bumps it by exactly one, to {before + 1}, in "
         f"{COUNTERS_FILE}, with CODEOWNER approval (reference, §5.3). If you did not mean to "
         "change reference values, restore these files from main and open an issue (AGENTS.md, "
@@ -166,11 +179,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=REPO, help="repository root")
     args = parser.parse_args(argv)
 
-    notes, errors = check_files(args.root / DIRECTORY)
-    if args.base is not None:
-        more_notes, more_errors = check_change(args.root, args.base, args.head)
+    notes: list[str] = []
+    errors: list[str] = []
+    for counter, directory in COUNTERS.items():
+        more_notes, more_errors = check_files(args.root / directory, directory)
         notes += more_notes
         errors += more_errors
+        if args.base is not None:
+            more_notes, more_errors = check_change(args.root, args.base, args.head, counter)
+            notes += more_notes
+            errors += more_errors
     for note in notes:
         print(f"check_reference_manifest: {note}")
     for error in errors:

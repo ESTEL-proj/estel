@@ -222,8 +222,21 @@ def test_empty_diff_still_needs_a_fragment(repo: Path) -> None:
         pytest.param(
             {COUNTERS_FILE: counters(synthesis=2), "changes/7.patch.md": "Bump."},
             ("--pr", "7"),
-            "SYNTHESIS_REFERENCE changed from 1 to 2, but SYNTHESIS_REFERENCE has no references",
+            "SYNTHESIS_REFERENCE changed from 1 to 2, but tests/reference/synthesis/ did not "
+            "change",
             id="synthesis-bump-without-references",
+        ),
+        # A synthesis reference is a reference of SYNTHESIS_REFERENCE alone (card W2).
+        pytest.param(
+            {
+                "tests/reference/synthesis/s.npz": "v2",
+                COUNTERS_FILE: counters(statistics=4),
+                "changes/7.minor.md": "The wrong counter.",
+            },
+            ("--pr", "7"),
+            "tests/reference/synthesis/ changed (tests/reference/synthesis/s.npz) but "
+            "SYNTHESIS_REFERENCE went from 1 to 1; it must increase by exactly one, to 2",
+            id="synthesis-reference-changed-with-the-other-counter",
         ),
         pytest.param(
             {COUNTERS_FILE: counters(statistics="3 + 1"), "changes/7.patch.md": "Expr."},
@@ -326,6 +339,25 @@ def test_reference_change_with_bump_by_one_passes(repo: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "required bump: minor" in result.stdout
     assert "STATISTICS_REFERENCE bumped from 3 to 4" in result.stdout
+
+
+def test_synthesis_reference_change_bumps_its_own_counter(repo: Path) -> None:
+    """The synthesis references, in ``tests/reference/synthesis/``, their manifest included, move
+    with ``SYNTHESIS_REFERENCE`` and leave ``STATISTICS_REFERENCE`` as it is (card W2)."""
+    commit(
+        repo,
+        {
+            "tests/reference/synthesis/synthesis_2d.npz": "v1",
+            "tests/reference/synthesis/MANIFEST.sha256": "a line\n",
+            COUNTERS_FILE: counters(synthesis=2),
+            "changes/7.minor.md": "New synthesis references.",
+        },
+    )
+    result = impact(repo, "--pr", "7")
+    assert result.returncode == 0, result.stderr
+    assert "required bump: minor" in result.stdout
+    assert "SYNTHESIS_REFERENCE bumped from 1 to 2 with tests/reference/synthesis/" in result.stdout
+    assert "STATISTICS_REFERENCE" not in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(

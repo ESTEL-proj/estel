@@ -354,14 +354,18 @@ def _record_errors(
     tolerance: Tolerance,
     largest: dict[str, Any],
     records: list[dict[str, Any]] | None,
+    table: str = "reference",
 ) -> None:
     """Record the largest errors of one comparison (``largest``, from
     ``tests/reference/_compare.py``: the share of the tolerance used, the measure of the
     calibration, ``docs/policy/TOLERANCES.md``, and the absolute and relative errors, each with
     its index) with the comparison, its row and the run: appended to ``records``, if given, and to
-    ``ESTEL_REFERENCE_ERRORS`` as one JSON line, if it is set."""
+    ``ESTEL_REFERENCE_ERRORS`` as one JSON line, if it is set. ``table`` is the table of
+    ``tests/tolerances.toml`` the row is of: ``reference``, or ``synthesis`` for the synthesis
+    references (``tests/reference/test_synthesis.py``)."""
     record: dict[str, Any] = {
         "comparison": label,
+        "table": table,
         "family": family,
         "dtype": dtype,
         "backend": _registry.current_backend().name,
