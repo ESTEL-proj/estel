@@ -55,7 +55,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Queue
 
-27 entries: 27 need a human, 0 can be treated.
+28 entries: 28 need a human, 0 can be treated.
 
 ### Needs a human
 
@@ -81,6 +81,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF87](LF87.md) | Spectra on odd sizes through STOperator | — | whether `STOperator` computes the spectrum of data of odd sizes, or keeps refusing them with the advice to crop or pad to even sizes; if it does, how: a spectrum with a J of its own, independent of the J of the scattering statistics, so that J = 1 on an odd size has a spectrum; a crop of the data to sizes the scattering loop accepts; or a scattering loop that accepts sizes not divisible by 2^(J−1); whether the spectra of 1D data and of tensor products (LF10) follow the same rule | New feature |
 | [LF88](LF88.md) | Border leak of non-periodic spectra on steep spectra | — | whether the leak of `pbc_mask` and `pbc_nan_mask` on steep spectra calls for a change, given the spectra of the fields ESTEL is used on; the fraction of the kernel's energy that sets the border β_b, 0.60 today (OP-21, OP-96): 0.90, or another value from a scan; whether the pixels within β_b of a missing pixel leave the mean of bin b, the holes cropped like the border; what a bin with no pixel left becomes: an error when the operator is built, as today, or a bin left out | Mathematical choice |
 | [LF89](LF89.md) | A smaller default J on non-periodic data | — | whether the default J of non-periodic data is one less than that of periodic data, in 2D, 1D and each non-periodic block of a tensor product; or whether each low-pass covariance is divided by its bias on white noise, calibrated by the plan, the default J kept; what follows J: the band of the spectrum (M-PS-2D, "Range"), the defaults of tensor products, and data with a mask | Mathematical choice |
+| [LF90](LF90.md) | When a synthesis stops | — | the criterion: a target loss, a fraction of the loss between two independent realisations; or the relative decrease of the loss over a window of iterations; or both; where the loss between two realisations comes from when the target is one map; whether the criterion is on by default, and the default max_iter | New feature |
 | [W5](W5.md) | Notation of the maths tab harmonised | — | for each remark R-N01 to R-N18 of issue #71 except R-N10: its recommendation, or another choice; the single table of symbols (R-N18) | Work that is not a feature |
 | [W6](W6.md) | Vocabulary of the code harmonised | — | for each remark R-V01 to R-V10 of issue #72: its recommendation, or another choice | Work that is not a feature |
 | [W7](W7.md) | Structure of maths.md and of the specification | — | for each remark R-S03, R-S04, R-S06 and R-S09 of issue #73: its recommendation, or another choice; whether the remarks apply to the transfer document, archived after 1.0.0, or to `docs/maths.md` and the reference document only | Work that is not a feature |
