@@ -123,7 +123,11 @@ def measure(
     is timed apart (``forward_first_seconds``, ``gradient_first_seconds``), and so is the very
     first call of the operator, made on the second field when the run is built
     (``first_apply_seconds``): on JAX these hold the compilation of the gradient and of the
-    forward pass. The construction of the operator is timed apart (``build_seconds``), and
+    forward pass, whose compile times are recorded as the first call minus the median of the
+    later ones (``forward_compile_seconds``, ``gradient_compile_seconds``;
+    :func:`first_call_overhead`). A case with ``synthesis_iterations`` then runs its synthesis,
+    with its time per iteration (``synthesis_*``; ESTEL only). The construction of the operator
+    is timed apart (``build_seconds``), and
     the peak resident memory is read once it is built (``build_peak_rss_bytes``; task T5.7). The
     baseline is the
     resident memory once the library and the inputs are loaded, just before the operator is
@@ -137,6 +141,15 @@ def measure(
     gradient, loss_and_gradient, gradient_first = timed(run.gradient, warmup, repeats)
     peak = peak_rss_bytes()
     arrays: dict[str, NDArray[Any]] = run.arrays(statistics_, loss_and_gradient)
+    first_apply = getattr(run, "first_apply_seconds", None)
+    synthesis: dict[str, Any] = {}
+    if inputs.case.synthesis_iterations and hasattr(run, "synthesis"):
+        # After the peak of the two measures is read, which stays that of the scattering alone:
+        # the synthesis has a peak of its own (LF62, task 2). STL's worker has no synthesis.
+        synthesis, losses = run.synthesis()
+        if losses is not None:
+            arrays["synthesis_losses"] = losses
+            synthesis["synthesis_peak_rss_bytes"] = peak_rss_bytes()
     measurements = {
         # The construction of the operator, timed apart, and the peak once it is built (#168).
         "build_seconds": run.build_seconds,
@@ -145,16 +158,30 @@ def measure(
         "forward_runs": forward,
         "forward_first_seconds": forward_first,
         # The very first call of the operator, on the second field, when the run is built.
-        "first_apply_seconds": getattr(run, "first_apply_seconds", None),
+        "first_apply_seconds": first_apply,
         "gradient_seconds": statistics.median(gradient),
         "gradient_runs": gradient,
         "gradient_first_seconds": gradient_first,
+        # What the first calls cost beyond a later call (LF62, task 3): on JAX, the compilation
+        # of the forward pass and of the gradient; on PyTorch, the first-call overhead.
+        "forward_compile_seconds": first_call_overhead(first_apply, forward),
+        "gradient_compile_seconds": first_call_overhead(gradient_first, gradient),
         "peak_rss_bytes": peak,
         "baseline_rss_bytes": baseline,
         "coefficients": int(arrays["vector"].size),
         "loss": float(arrays["loss"]),
+        **synthesis,
     }
     return measurements, arrays
+
+
+def first_call_overhead(first: float | None, later: list[float]) -> float | None:
+    """The time of a first call minus the median of the later calls of the same measure, at
+    least 0: on a backend that compiles at the first call, the compile time. None when the first
+    call was not timed (no warm-up, or a library whose first call is not timed apart)."""
+    if first is None or not later:
+        return None
+    return max(first - statistics.median(later), 0.0)
 
 
 def _cpu_model() -> str:
