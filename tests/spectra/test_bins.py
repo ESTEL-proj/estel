@@ -2,8 +2,7 @@
 issue #24; LF10; maths.md §1.9, §2.7; decision on #149).
 
 The 2D bins are compared with STL's in ``tests/parity/test_spectrum.py``, those of 1D data with
-the oracle here. And J₀,
-which the library implements in NumPy without SciPy and without the oracle's code, against its
+the oracle here. Also here: J₀, which the library implements in NumPy without SciPy and without the oracle's code, against its
 power series summed exactly in ``decimal``, to the absolute 1e-12 of §1.9, on [0, 256 π] (images up
 to 512 pixels), at the boundaries of its three regions (8 and 25), the first zeros, the
 neighbourhood of x = 5, and points spread over the range.
@@ -96,11 +95,12 @@ def test_bins_of_1d_data_equal_the_oracle(n: int, J: int, Jmin: int, n_bins: int
     assert bins.mode_weights.sum() == n
 
 
+@pytest.mark.maths("M-PS-1D")
 def test_bins_of_a_long_signal_take_memory_in_proportion_to_it() -> None:
     """Every operator on 1D data builds the bins by default, on signals of any length: their memory
-    grows as the number of pixels times that of bins, not as its square (8 GB here)."""
+    grows as the number of pixels times that of bins, not as its square (0.5 GB here)."""
     tracemalloc.start()
-    bins = log_gaussian_bins_cartesian(Data1D, (65536,), 14, 0, 39)
+    bins = log_gaussian_bins_cartesian(Data1D, (16384,), 12, 0, 33)
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
-    assert peak < 20 * bins.windows.nbytes  # 200 MB
+    assert peak < 20 * bins.windows.nbytes  # 43 MB

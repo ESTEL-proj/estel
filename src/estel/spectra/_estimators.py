@@ -270,7 +270,7 @@ def check_bins_cartesian(
     if covered.size:
         raise ValueError(
             f"spectrum estimator {estimator!r}: the border of bin(s) {covered.tolist()} covers the "
-            "whole field, so they have no pixel to average (maths.md §1.9): use a larger field, "
+            "whole field, so they have no pixel to average (maths.md §1.9, §2.7): use a larger field, "
             f"fewer bins (n_bins), {other}or pass compute_PS=False."
         )
     if estimator != "pbc_nan_mask" or valid is None:
@@ -286,7 +286,7 @@ def check_bins_cartesian(
     if empty.size:
         raise ValueError(
             f"spectrum estimator {estimator!r}: bin(s) {empty.tolist()} have no observed pixel "
-            "inside their border, so there is nothing to average (maths.md §1.9): use larger "
+            "inside their border, so there is nothing to average (maths.md §1.9, §2.7): use larger "
             f"data, fewer missing pixels, {other}or pass compute_PS=False."
         )
 
