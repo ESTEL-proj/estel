@@ -379,8 +379,6 @@ def test_an_operator_rebuilt_from_statistics_computes_the_spectrum(
         pytest.param(
             (32, 32), {"Jmin": 2}, ValueError, r"0 ≤ Jmin ≤ J - 2.*compute_PS=False", id="Jmin"
         ),
-        # J = 1, so that the scattering statistics take the odd size (M-DATA-2D).
-        pytest.param((32, 31), {"J": 1}, ValueError, r"even sizes.*OP-20", id="odd"),
         pytest.param(
             (32, 32),
             {"n_bins": 0},
@@ -403,9 +401,10 @@ def test_an_operator_rebuilt_from_statistics_computes_the_spectrum(
 def test_plan_refuses_a_spectrum_it_cannot_compute(
     shape: tuple[int, int], options: dict[str, Any], error: type[Exception], match: str
 ) -> None:
-    """The plan refuses the spectrum with J_min outside 0 … J - 2 (OP-93), on an odd size
-    (OP-20) and with a number of bins that is not positive, with what to do (maths.md §1.9): a
-    ``TypeError`` when ``n_bins`` or ``Jmin`` is not an integer, a ``ValueError`` otherwise."""
+    """The plan refuses the spectrum with J_min outside 0 … J - 2 (OP-93) and with a number of
+    bins that is not positive, with what to do (maths.md §1.9): a ``TypeError`` when ``n_bins`` or
+    ``Jmin`` is not an integer, a ``ValueError`` otherwise. What an odd size meets, since the
+    spectrum itself takes it (LF61), is in ``tests/spectra/test_stoperator.py``."""
     data = Data2D(np.zeros((1, 1, *shape)), pbc=True)
     with pytest.raises(error, match=match):
         build_plan_single_domain(data, L=4, compute_PS=True, **options)
