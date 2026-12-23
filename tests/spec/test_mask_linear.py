@@ -82,7 +82,7 @@ def _masked(y: Any, invalid: Any, ndim: int, pbc: bool) -> tuple[Any, Any]:
 
 
 def _block_2d() -> Any:
-    """Scattered missing pixels and a block of 5 × 5, so that a chain of two downsamplings has
+    """Scattered missing pixels and a block of 5 by 5, so that a chain of two downsamplings has
     invalid pixels, and valid ones."""
     out = _mask((16, 16), [(2, 3), (2, 4), (3, 3), (9, 12), (10, 12), (15, 0), (6, 6)])
     out[8:13, 2:7] = True
@@ -655,8 +655,8 @@ class TestHealpix:
     def test_with_a_mask_the_low_pass_band_follows_the_chains(self) -> None:
         """X the chain of the field through a decimation and Φ, an arm that of its modulus from
         its layer-1 mask, the mask of Φ U_J a new chain of one step from the invalid pixels of X.
-        At `nside` 8 with J = 2 and three quarters of a base pixel missing, X, the two arms and
-        Φ U_J all have invalid pixels and valid ones; at `nside` 4 no mask tried does both."""
+        At ``nside`` 8 with J = 2 and three quarters of a base pixel missing, X, the two arms and
+        Φ U_J all have invalid pixels and valid ones; at ``nside`` 4 no mask tried does both."""
         nside = 8
         x = np.random.default_rng(6).standard_normal((1, 2, 12 * nside**2)) + 1.0
         invalid = _mask((12 * nside**2,), [(n,) for n in range(48)])
