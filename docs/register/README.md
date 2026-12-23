@@ -95,7 +95,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-24 entries: 10 need a human, 14 can be treated.
+24 entries: 9 need a human, 15 can be treated.
 
 ### Needs a human
 
