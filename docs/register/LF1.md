@@ -4,7 +4,7 @@ title = "JAX backend"
 category = "Structure"
 step = "2a"
 phase = "2a.X"
-status = "ready"
+status = "in-progress"
 decide = []
 depends = ["LF62"]
 changes_values = "no; minor (JAX made stable; experimental since 1.0.0)"
@@ -20,6 +20,7 @@ issue = 0
 - 25 November 2026, Pablo Richard: the devices of the guarantee (question 1, answer (a), with GPU defined). The stable guarantee covers CPU, tested on every pull request, and GPU, by the full tier run by hand on the GPU node of the benchmark of step 2 (LF62) before each release. TPU is outside the guarantee: ESTEL cannot select a TPU, its devices being `cpu` and `cuda:N` (`_DEVICE` in `src/estel/backend/_registry.py`; transfer document, Part II, §12.2); supporting it would be a new card. Task 5 also updates reference, §10.3.1 ("on CPU, GPU and TPU"), protected text, with a human's go when that task is done (`docs/register/decisions.md`).
 - 25 November 2026, Pablo Richard: JAX on each pull request (question 2, answer (a)). The tests marked `jax_smoke`, as in step 1, and one L-BFGS synthesis case marked `jax_smoke`: the configuration of the scattering parity smoke case (`scattering_2d`, `periodic`: 32 × 32, J = 3), so that its forward executables are already compiled in the job, 2 to 3 iterations, in float64; checkpoints and resume stay in the full tier. The conformance tests of `TestLbfgs`, the quadratic `test_solves_least_squares` among them, run on JAX once their `_lbfgs_not_provided` gate is removed. The pull request that adds the case reports the time of the JAX fast job before and after (golden rule 13): JAX times are reported, not enforced per test, and the job has its own budget of 120 s (reference, §5.4). The reasons of the former recommendation, corrected: the JAX full tier runs on every push to `main`, in jobs a merge does not require (the job `full-jax` of `.github/workflows/tier0.yml`), not only nightly; and the AST checks (`tools/check_layers.py`) do not cover `.item()` or `float(x)` (`docs/register/decisions.md`).
 - 25 November 2026, Pablo Richard: LF2 (HEALPix on JAX) is merged into this entry, and its card removed; the row of the decision log keeps every citation of LF2 valid. This entry takes from LF2: the HEALPix tests on JAX in both dtypes, to second order (task 3); the peak memory of `gather_weighted` on HEALPix (task 4); its inputs (M-CONV-HEALPIX, M-DOWN-HEALPIX, M-MASK-HEALPIX, reference, §9.1, reference, §3.1 rule 4) and its Source (C9); the exclusion of HEALPix spectra (LF24), in the Goal (`docs/register/decisions.md`).
+- 23 December 2026, proposed under the maintainer's mandate of 23 December 2026, to be confirmed: what the L-BFGS driver of JAX decides where optax and PyTorch differ, with tasks 1 and 2 done but for the references per backend and the cross-backend criteria (W2, W3). The line search is the default one of `optax.lbfgs`, 20 evaluations at most; the three tolerances, `max_eval` and `max_iter` are checked by the loop between iterations; a step that would increase the loss is not taken, and the run stops there, converged; the state is optax's, as NumPy arrays, and a resumed run evaluates nothing again; the `not_provided` guards go with task 1, the warning and the texts of the reference stay for task 5 (`docs/register/decisions.md`).
 
 ## Inputs
 

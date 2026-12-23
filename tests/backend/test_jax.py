@@ -7,23 +7,29 @@ the final review); every contraction of the
 statistics runs at ``Precision.HIGHEST`` (finding P5-06); 64-bit dtypes need JAX's
 64-bit mode, which the backend never switches itself; keys work for every seed, whatever the
 64-bit mode; ``register_pytree`` registers with ``jax.tree_util``, so that ``jax.vmap`` maps
-over the children (task T2.9).
+over the children (task T2.9); ``lbfgs`` is ``optax.lbfgs`` with its zoom line search, its state
+is saved and resumed bit for bit, it compiles its iteration once per loss, and it takes no step
+that increases the loss (LF1; reference, §10.3.3).
 
 Collected only when ``ESTEL_TEST_BACKEND=jax``, which switches the 64-bit mode on at start.
 """
 
 from __future__ import annotations
 
+import gc
 import sys
 import warnings
 from typing import Any
 
 import jax
+import jax.numpy as jnp
 import numpy as np
+import optax  # type: ignore[import-untyped]
 import pytest
 
 import estel
 from estel.backend._protocol import Backend, DType
+from estel.backend.jax import _optim
 from estel.backend.jax._primitives import JaxBackend, _backends_started
 from tests._tolerances import COMPLEX
 from tests.backend.test_conformance import (
@@ -222,18 +228,143 @@ def test_keys_use_all_64_bits_of_the_seed() -> None:
     assert not np.array_equal(low, high)
 
 
-def test_lbfgs_names_its_step() -> None:
+def _smooth(dtype: DType) -> Any:
+    """A smooth loss of 6 variables with several minima, in ``dtype``."""
+    rng = np.random.default_rng(4)
+    a = jnp.asarray(rng.standard_normal((12, 6)), dtype=dtype)
+    b = jnp.asarray(rng.standard_normal(12), dtype=dtype)
+    return lambda x: jnp.sum(jnp.sin(a @ x - b) ** 2) + 0.1 * jnp.sum(x**4)
+
+
+NO_TOLERANCE: dict[str, Any] = {"tolerance_grad": 0.0, "tolerance_change": 0.0}
+"""Tolerances that stop no run: the runs below end on ``max_iter`` or ``max_eval``."""
+
+
+def test_lbfgs_is_optax_lbfgs(dtype: DType) -> None:
+    """The iterates, the losses and the evaluations are those of ``optax.lbfgs`` with its
+    default zoom line search, run as optax documents it, one compiled ``update`` per iteration
+    (reference, §10.3.3; LF1): ``lr`` 1.0 is optax's default scaling, ``history_size`` its
+    ``memory_size``, and the driver changes no iterate. In float32 the comparison is within
+    rounding: with JAX's 64-bit mode on, optax alone computes the trial points of its line
+    search in float64, the driver in the dtype of ``x0``."""
     backend = JaxBackend()
-    assert backend.not_provided == frozenset({"lbfgs"})
-    with pytest.raises(NotImplementedError, match="torch backend"):
-        backend.lbfgs(
-            lambda x: x,
-            backend.asarray(np.zeros(2), "float32"),
-            max_iter=1,
-            history_size=1,
-            tolerance_grad=0.0,
-            tolerance_change=0.0,
-        )
+    fun = _smooth(dtype)
+    x0 = jnp.zeros(6, dtype=dtype)
+    solver = optax.lbfgs(memory_size=4)
+    value_and_grad = optax.value_and_grad_from_state(fun)
+
+    @jax.jit
+    def step(x: Any, state: Any) -> tuple[Any, Any]:
+        value, grad = value_and_grad(x, state=state)
+        updates, state = solver.update(grad, state, x, value=value, grad=grad, value_fn=fun)
+        return optax.apply_updates(x, updates), state
+
+    x, state = x0, solver.init(x0)
+    evals, losses = 1, []  # the evaluation at x0, then those of the line searches
+    for _ in range(6):
+        x, state = step(x, state)
+        evals += int(state[-1].info.num_linesearch_steps)
+        losses.append(float(state[-1].value))
+
+    result = backend.lbfgs(fun, x0, max_iter=6, max_eval=1000, history_size=4, **NO_TOLERANCE)
+    assert not result.converged
+    assert result.n_evals == evals
+    assert_close(backend, result.x, np.asarray(x, dtype=np.float64), dtype)
+    assert_close(backend, result.losses, np.asarray(losses), dtype)
+    if dtype == "float64":
+        np.testing.assert_array_equal(np.asarray(result.x), np.asarray(x))
+
+
+def test_lbfgs_state_is_numpy_and_resumes_bit_for_bit(tmp_path: Any) -> None:
+    """The state is NumPy arrays and Python scalars (``LbfgsState``): saved with ``numpy.savez``
+    and loaded back, it resumes the run with the same iterates, bit for bit, without evaluating
+    its starting point again (synthesis checkpoints, transfer document, Part II, §12.9; maths.md
+    M-SYN-LBFGS)."""
+    backend = JaxBackend()
+    smooth = _smooth("float64")
+    points = []
+
+    def fun(x: Any) -> Any:
+        points.append(1)  # at each trace, not at each evaluation: the iteration is compiled
+        return smooth(x)
+
+    x0 = jnp.zeros(6, dtype="float64")
+    settings: dict[str, Any] = {"history_size": 3, **NO_TOLERANCE}
+    whole = backend.lbfgs(fun, x0, max_iter=9, max_eval=11, **settings)
+    first = backend.lbfgs(fun, x0, max_iter=5, max_eval=11, **settings)
+    arrays = {k: v for k, v in first.state.items() if isinstance(v, np.ndarray)}
+    scalars = {k: v for k, v in first.state.items() if not isinstance(v, np.ndarray)}
+    assert all(isinstance(v, int | float | str | bool) for v in scalars.values())
+    assert scalars == {"backend": "jax", "converged": False}
+    np.savez(tmp_path / "state.npz", **arrays)  # type: ignore[arg-type]  # numpy stubs
+    with np.load(tmp_path / "state.npz") as stored:
+        state = {**scalars, **{k: stored[k] for k in stored.files}}
+    traced = len(points)
+    second = backend.lbfgs(
+        fun, first.x, max_iter=4, max_eval=11 - first.n_evals, state=state, **settings
+    )
+    assert len(points) == traced, "a resumed call must reuse the compiled iteration of its loss"
+    assert first.n_evals + second.n_evals == whole.n_evals
+    np.testing.assert_array_equal(np.asarray(second.x), np.asarray(whole.x))
+    np.testing.assert_array_equal(
+        np.concatenate([np.asarray(first.losses), np.asarray(second.losses)]),
+        np.asarray(whole.losses),
+    )
+    with pytest.raises(ValueError, match="history_size"):
+        backend.lbfgs(fun, first.x, max_iter=4, state=state, **{**settings, "history_size": 5})
+
+
+def test_lbfgs_keeps_its_compiled_iteration_while_the_loss_lives() -> None:
+    """The compiled iteration of a loss is kept by the loss itself, weakly: a new run on the same
+    loss traces nothing, and the entry goes when the loss does, with what it compiled."""
+    backend = JaxBackend()
+    smooth = _smooth("float32")
+    traces = []
+
+    def fun(x: Any) -> Any:
+        traces.append(1)
+        return smooth(x)
+
+    x0 = jnp.zeros(6, dtype="float32")
+    settings: dict[str, Any] = {"max_iter": 2, "history_size": 3, **NO_TOLERANCE}
+    backend.lbfgs(fun, x0, **settings)
+    traced = len(traces)
+    backend.lbfgs(fun, x0 + 0.5, **settings)
+    assert len(traces) == traced
+    key = id(fun)
+    assert key in _optim._COMPILED
+    del fun
+    gc.collect()
+    assert key not in _optim._COMPILED
+
+
+def test_lbfgs_takes_no_step_that_increases_the_loss(dtype: DType) -> None:
+    """A loss that is larger everywhere than at the start, where its gradient is not zero: the
+    line search of optax finds no decrease and would step to the last point it tried; the driver
+    does not take that step, and stops there, converged, with no iteration."""
+    backend = JaxBackend()
+
+    def fun(x: Any) -> Any:
+        return jnp.sum((x - 2.0) ** 2) + 10.0 * (jnp.sum(jnp.abs(x - 1.0)) > 0)
+
+    x0 = jnp.ones(3, dtype=dtype)
+    result = backend.lbfgs(fun, x0, max_iter=5, history_size=3, **NO_TOLERANCE)
+    assert result.converged
+    assert result.losses.shape == (0,)
+    assert result.n_evals == 1 + _optim.LINE_SEARCH_STEPS  # x0, then a whole line search
+    np.testing.assert_array_equal(np.asarray(result.x), np.asarray(x0))
+
+
+@pytest.mark.serial
+def test_lbfgs_without_optax_says_what_to_install(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without optax, which the statistics do not need, ``lbfgs`` says what to install.
+
+    Serial: it switches a process-wide setting, hiding optax and the driver from ``sys.modules``
+    for the time of the test."""
+    monkeypatch.setitem(sys.modules, "optax", None)
+    monkeypatch.delitem(sys.modules, "estel.backend.jax._optim")
+    with pytest.raises(ImportError, match=r"pip install 'estel\[jax\]'"):
+        JaxBackend().lbfgs(lambda x: jnp.sum(x * x), jnp.ones(2, dtype="float32"), **NO_TOLERANCE)
 
 
 @pytest.mark.serial

@@ -81,9 +81,10 @@ class LbfgsResult(NamedTuple):
     line searches, and, in a new run, the evaluation at ``x0`` (maths.md M-SYN-LBFGS,
     OP-74). It can exceed ``max_eval`` by the evaluations of the last iteration."""
     converged: bool
-    """Whether the run stopped on a tolerance (``tolerance_grad``, ``tolerance_change``, or
-    a direction that is not a descent), rather than on ``max_iter`` or ``max_eval``; a call
-    that resumes a converged run returns at once."""
+    """Whether the run stopped on a tolerance (``tolerance_grad``, ``tolerance_change``, a
+    direction that is not a descent, or a line search that finds no point where the loss does
+    not increase), rather than on ``max_iter`` or ``max_eval``; a call that resumes a converged
+    run returns at once."""
 
 
 class Backend(Protocol):
@@ -586,9 +587,9 @@ class Backend(Protocol):
     ) -> LbfgsResult:
         """Minimise ``fun`` with the backend's built-in L-BFGS (maths.md M-SYN-LBFGS).
 
-        ``torch.optim.LBFGS(line_search_fn="strong_wolfe")`` in PyTorch; ``optax.lbfgs`` in
-        step 2 (LF1), until which the experimental JAX backend raises ``NotImplementedError``;
-        the Rust L-BFGS when the Rust engine is selected (reference, §10.4.2).
+        ``torch.optim.LBFGS(line_search_fn="strong_wolfe")`` in PyTorch; ``optax.lbfgs`` with
+        ``optax.scale_by_zoom_linesearch`` in JAX (reference, §10.3.3; LF1); the Rust L-BFGS
+        when the Rust engine is selected (reference, §10.4.2).
 
         Shapes:
             ``fun(x)`` is 0-d, ``x`` with the shape of ``x0``. See :class:`LbfgsResult`.
@@ -600,7 +601,11 @@ class Backend(Protocol):
             most ``max_iter`` iterations (100), a strong Wolfe line search, ``history_size``
             correction pairs (50), and an early stop when the largest gradient component falls
             to ``tolerance_grad`` (1e-12) or the change of loss or step below
-            ``tolerance_change`` (1e-15). ``max_eval`` caps the evaluations of the loss of the
+            ``tolerance_change`` (1e-15). The line search is the backend's own, with its own
+            cap on the evaluations of one search (25 in PyTorch, 20 in optax), and the loss
+            after an iteration is never above the loss before it: a backend whose line search
+            finds no such point stops at the current iterate, converged.
+            ``max_eval`` caps the evaluations of the loss of the
             call; ``None`` is PyTorch's default, ⌊5 x ``max_iter`` / 4⌋, which STL keeps
             (OP-74). As in PyTorch, the cap is checked between iterations only, so a run can
             exceed it by the evaluations of its last iteration (STL does the same). ``state``
