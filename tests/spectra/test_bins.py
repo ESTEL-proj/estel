@@ -2,10 +2,10 @@
 issue #24; LF10; maths.md §1.9, §2.7; decision on #149).
 
 The 2D bins are compared with STL's in ``tests/parity/test_spectrum.py``, those of 1D data with
-the oracle here. Also here: J₀, which the library implements in NumPy without SciPy and without the oracle's code, against its
-power series summed exactly in ``decimal``, to the absolute 1e-12 of §1.9, on [0, 256 π] (images up
-to 512 pixels), at the boundaries of its three regions (8 and 25), the first zeros, the
-neighbourhood of x = 5, and points spread over the range.
+the oracle here. Also here: J₀, which the library implements in NumPy without SciPy and without
+the oracle's code, against its power series summed exactly in ``decimal``, to the absolute 1e-12 of
+§1.9, on [0, 256 π] (images up to 512 pixels), at the boundaries of its three regions (8 and 25),
+the first zeros, the neighbourhood of x = 5, and points spread over the range.
 """
 
 from __future__ import annotations
