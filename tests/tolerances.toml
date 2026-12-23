@@ -7,9 +7,9 @@
 # coefficients, divided by the reference S2 scale (M-NORM), so that atol means the same for every
 # family; the reference scale itself (var_ref, sigma, sigma_PS) is compared with its own entry.
 #
-# Every value but those of [differentiation] (below) is a starting value of §5.2 until its
-# calibration (docs/policy/TOLERANCES.md: every backend, device and dtype on every reference input,
-# the largest error observed times 10, with
+# Every value but those of [differentiation] and [synthesis] (below) is a starting value of §5.2
+# until its calibration (docs/policy/TOLERANCES.md: every backend, device and dtype on every
+# reference input, the largest error observed times 10, with
 # the hardware and the date), which sets `calibrated = true` on the rows it measured. A pair keeps
 # the ratio atol / rtol of its starting value and is scaled to ten times the largest share of it
 # that an element uses, |actual - expected| / (atol + rtol |expected|), rounded up to one
@@ -116,6 +116,39 @@ atol = 6e-8
 [reference.float32.gpu.standardization]
 rtol = 8e-7
 atol = 8e-9
+
+# ---------------------------------------------------------------- synthesis references (§5.1)
+#
+# [synthesis.float64.<device>]: ESTEL's syntheses against tests/reference/synthesis/*.npz (card
+# W2): the loss after each of the first iterations and the fields after them, on the backend that
+# generated them (PyTorch), in float64 only, since a float32 run leaves the float64 trajectory
+# (TOLERANCES.md, "The synthesis references"). The families are losses and field. The references
+# come from ESTEL itself, on Apple silicon, where a second run gives the same bits: the CPU rows
+# are calibrated on the errors of CI's full tier (x86-64 Linux, 23 December 2026), ten times the
+# largest share, by the rule above. The row is the pair of the losses. The field has a sub-table:
+# its value is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12), of
+# which CI's errors use 0.53. It is set by the rule at once, where the rule above keeps the
+# starting value until a maintainer decides: proposed under the maintainer's mandate of
+# 23 December 2026, to be confirmed. The GPU rows keep the CPU values, not measured.
+
+[synthesis.float64.cpu]  # the losses (TOLERANCES.md)
+rtol = 5e-12
+atol = 5e-14
+calibrated = true
+
+[synthesis.float64.cpu.field]  # looser than §5.2: proposed, to be confirmed (TOLERANCES.md)
+rtol = 6e-10
+atol = 6e-12
+calibrated = true
+
+[synthesis.float64.gpu]  # the CPU values: no GPU measured
+rtol = 5e-12
+atol = 5e-14
+calibrated = false
+
+[synthesis.float64.gpu.field]
+rtol = 6e-10
+atol = 6e-12
 
 # ---------------------------------------------------------------- rounding (§5.2)
 #
