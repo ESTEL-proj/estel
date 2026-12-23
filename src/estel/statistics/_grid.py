@@ -554,7 +554,8 @@ def _read_row(
     turned: tuple[bool, ...],
     exchanged: int,
 ) -> tuple[NDArray[np.int32], NDArray[np.bool_]]:
-    """One row of each table of ``FamilyGrid._reads``, read-only, for a kind of chunks with the orientation shape ``shape`` and the rule ``turned``, ``exchanged`` (the
+    """One row of each table of ``FamilyGrid._reads``, read-only, for a kind of chunks with the
+    orientation shape ``shape`` and the rule ``turned``, ``exchanged`` (the
     fields of the same names): each entry left out replaced by the entry it is read from, in the
     order of M-CANON ("Rebuilding an entry left out"). An orientation of a pair of conjugate filters
     that is not kept is replaced by the other one, with a conjugation for the last filter; then the
