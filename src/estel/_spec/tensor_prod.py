@@ -2117,9 +2117,10 @@ def spec_canonical_sets_tensor_prod(
     ``common.spec_canonical_sets`` with the blocks of ``spec_conjugate_blocks_tensor_prod``. A
     filter whose wavelets are all in 1D blocks with L_a = 2, the other blocks at their low-pass
     scale, has its conjugate among the filters: of the two, the one whose first wavelet block
-    has l_a = 0 is kept. So it is at every scale of a product of 1D blocks, and, in a product
-    with a 2D block, at the scales that take every 2D block at its low-pass scale. Nothing calls
-    this function yet: ``spec_apply_tensor_prod`` returns the full grids of M-CHAN.
+    has l_a = 0 is kept. So it is, in a product of 1D blocks with L_a = 2, at every scale but
+    the one with the low-pass filter in every block, and, in a product with a 2D block, at the
+    scales that take every 2D block at its low-pass scale. Nothing calls this function yet:
+    ``spec_apply_tensor_prod`` returns the full grids of M-CHAN.
     """
     conjugate = spec_conjugate_blocks_tensor_prod(blocks, L)
-    return common.spec_canonical_sets(n_channels, J, L, conjugate, cross_matrix)
+    return common.spec_canonical_sets(J, L, conjugate, n_channels, cross_matrix)

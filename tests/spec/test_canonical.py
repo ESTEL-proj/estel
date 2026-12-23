@@ -8,9 +8,10 @@ seeded data in every geometry:
 - **each entry left out** equals the conjugate, or the copy, of the kept entry that the sets
   name, to rounding, and each entry real by construction has a null imaginary part
   (``test_entry_left_out_is_the_conjugate_or_the_copy_of_a_kept_entry``);
-- **the groups of equal values**, found here from the values alone, are the groups of the sets:
-  nothing kept repeats another entry, and nothing more could be left out
-  (``test_groups_of_equal_values_are_those_of_the_sets``);
+- **the kept entries have distinct values**, up to a conjugation, beyond the rounding
+  tolerance: with the check above, two entries are equal if and only if the sets put them in
+  one group, so nothing kept repeats another entry, and nothing more could be left out
+  (``test_kept_entries_have_distinct_values``);
 - **the counts** of the closed forms equal those of the sets built entry by entry, and the
   numbers of the table of M-CANON (``TestCounts``);
 - **the vector**: its squared distance between two fields equals the complex loss of M-SYN-LOSS
@@ -88,7 +89,13 @@ def _cartesian(
     cross_matrix: Any = None,
 ) -> Case:
     x = _field(11 + ndim + L, *(size,) * ndim)
-    stats = cartesian.spec_apply(x, ndim, pbc, mask, J, L, norm=norm, cross_matrix=cross_matrix)
+    ref = None
+    if norm == "ref":  # the reference of another field, as the loss of a synthesis uses it
+        other = _field(5, *(size,) * ndim)  # another seed than that of x, above
+        ref = cartesian.spec_apply(other, ndim, pbc, mask, J, L, norm="self")["reference"]
+    stats = cartesian.spec_apply(
+        x, ndim, pbc, mask, J, L, norm=norm, ref=ref, cross_matrix=cross_matrix
+    )
     sets = cartesian.spec_canonical_sets_cartesian(ndim, J, L, 2, cross_matrix)
     return stats, sets, [J], [L], [ndim == 1 and L == 2]
 
@@ -117,7 +124,7 @@ def _healpix() -> Case:
 CASES: dict[str, Callable[[], Case]] = {
     "2d_periodic": lambda: _cartesian(2, 16, 2, 4, True),
     "2d_open_mask_normalised": lambda: _cartesian(
-        2, 16, 2, 4, False, _mask((16, 16), (3, 4), (3, 5), (9, 12)), norm="self"
+        2, 16, 2, 4, False, _mask((16, 16), (3, 4), (3, 5), (9, 12)), norm="ref"
     ),
     "2d_cross_pair_alone": lambda: _cartesian(
         2, 16, 2, 4, True, cross_matrix=[[False, True], [False, True]]
@@ -132,12 +139,12 @@ CASES: dict[str, Callable[[], Case]] = {
     ),
     "1d+1d": lambda: _tensor_prod([1, 1], (8, 16), [1, 2], [2, 2], [True, True]),
     "1d+1d_L2_L1": lambda: _tensor_prod([1, 1], (8, 8), [1, 1], [2, 1], [True, False]),
+    # The convention of LF63 for products of 1D blocks: L = 1 in the first of them.
+    "1d+1d_L1_L2": lambda: _tensor_prod([1, 1], (8, 8), [1, 1], [1, 2], [False, True]),
     "1d+1d+1d": lambda: _tensor_prod(
         [1, 1, 1], (8, 8, 8), [1, 1, 1], [2, 2, 2], [True, False, True]
     ),
 }
-NORMALISED = {"2d_open_mask_normalised"}
-"""With ``norm="self"`` every auto S2 is 1: the values no longer tell the entries apart."""
 
 
 @functools.cache
@@ -191,22 +198,25 @@ def test_entry_left_out_is_the_conjugate_or_the_copy_of_a_kept_entry(name: str) 
     assert conjugates > 0
 
 
-@pytest.mark.parametrize("name", [name for name in CASES if name not in NORMALISED])
-def test_groups_of_equal_values_are_those_of_the_sets(name: str) -> None:
-    """The entries of a family, grouped here by their values alone (equal up to a conjugation, to
-    nine digits of the largest), form the groups of the sets: two entries have the same value if
-    and only if they have the same source."""
+@pytest.mark.parametrize("name", list(CASES))
+def test_kept_entries_have_distinct_values(name: str) -> None:
+    """No two kept entries of a family are equal, up to a conjugation: the closest two differ by
+    more than the relative tolerance within which the test above finds an entry left out equal
+    to its kept entry (``[rounding.float64]``, of the largest coefficient of the family). So two
+    entries are equal if and only if the sets give them the same source: no group could be
+    larger."""
     stats, sets, *_ = _case(name)
     for family in SCATTERING:
         x = np.asarray(stats[family])[0].reshape(-1)
-        finite = np.flatnonzero(~np.isnan(x))
-        scale = np.abs(x[finite]).max()
-        values = np.stack([x[finite].real, np.abs(x[finite].imag)], axis=-1)
-        _, by_value = np.unique(np.round(values / scale, 9), axis=0, return_inverse=True)
-        by_source = sets[family]["source"].reshape(-1)[finite]
-        pairs = np.unique(np.stack([by_value.reshape(-1), by_source], axis=-1), axis=0)
-        n_values = np.unique(by_value).size
-        assert pairs.shape[0] == n_values == np.unique(by_source).size
+        kept = x[sets[family]["kept"].reshape(-1) & ~np.isnan(x)]
+        values = kept.real + 1j * np.abs(kept.imag)  # a value and its conjugate are one
+        closest = np.inf
+        for start in range(0, values.size, 256):  # by blocks of rows, to stay small in memory
+            distances = np.abs(values[start : start + 256, None] - values[None, :])
+            rows = np.arange(distances.shape[0])
+            distances[rows, start + rows] = np.inf  # not an entry with itself
+            closest = min(closest, float(distances.min()))
+        assert closest > ROUNDING["float64"][0] * np.abs(values).max(), family
 
 
 def test_one_dimension_with_two_orientations_keeps_the_set_of_one() -> None:
@@ -248,6 +258,9 @@ def test_one_dimension_with_two_orientations_keeps_the_set_of_one() -> None:
         # A 1D block with L = 1 beside one with L = 2: paired where the first is low-pass.
         ((0, 0), (1, 0), (2, 2), (True, False), ((1, 0), False)),
         ((0, 2), (1, 0), (2, 2), (True, False), ((0, 0), True)),
+        # The convention of LF63, L = (1, 2), has the flags of 2D+1D above: paired only where
+        # the first block is at its low-pass scale.
+        ((0, 1), (0, 1), (2, 2), (False, True), ((0, 1), False)),
     ],
 )
 def test_kept_orientation(
@@ -261,10 +274,13 @@ def test_kept_orientation(
 
 
 def test_sets_say_what_to_pass() -> None:
-    with pytest.raises(ValueError, match="one entry per block"):
-        common.spec_canonical_sets(1, [2, 2], [4], [False, False])
-    with pytest.raises(ValueError, match="Pass conjugate False"):
-        common.spec_canonical_sets(1, [2], [4], [True])
+    for function in (common.spec_canonical_sets, common.spec_canonical_counts):
+        with pytest.raises(ValueError, match="Pass one entry per block"):
+            function([2, 2], [4], [False, False])
+        with pytest.raises(ValueError, match="Pass conjugate False"):
+            function([2], [4], [True])
+    with pytest.raises(ValueError, match="Pass one entry per block"):
+        common.spec_canonical_orientation((0, 1), (0,), (2, 2), (True, True))
 
 
 # ---------------------------------------------------------------------- the counts
@@ -300,7 +316,8 @@ class TestCounts:
         ("J", "L", "conjugate", "auto", "cross"),
         [
             # (computed since LF6, canonical, reals of to_vector), for one channel with mean and
-            # var, and for one cross pair: the table of M-CANON, "Counts".
+            # var, and for one cross pair: the table of M-CANON, "Counts", but its row with
+            # L = 8, computed outside the tests (golden rule 13: L ≤ 4 here).
             ([4], [4], [False], (1670, 1406, 2446), (3302, 2597, 4869)),
             ([6], [4], [False], (4358, 3818, 6898), (8662, 7221, 13765)),
             ([8], [4], [False], (8966, 8054, 14870), (17862, 15429, 29701)),

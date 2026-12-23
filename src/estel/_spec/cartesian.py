@@ -1415,4 +1415,4 @@ def spec_canonical_sets_cartesian(
     yet: ``spec_apply`` returns the full grids of M-CHAN.
     """
     _check_ndim(ndim)
-    return spec_canonical_sets(n_channels, [J], [L], [ndim == 1 and L == 2], cross_matrix)
+    return spec_canonical_sets([J], [L], [ndim == 1 and L == 2], n_channels, cross_matrix)

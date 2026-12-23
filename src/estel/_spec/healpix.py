@@ -1326,4 +1326,4 @@ def spec_canonical_sets_healpix(
     set is that of 2D data with the same J and L. Nothing calls this function yet:
     ``spec_apply_healpix`` returns the full grids of M-CHAN.
     """
-    return common.spec_canonical_sets(n_channels, [J], [L], [False], cross_matrix)
+    return common.spec_canonical_sets([J], [L], [False], n_channels, cross_matrix)
