@@ -283,11 +283,6 @@ class CentringSingleDomain:
     (``band_window`` ``None``)."""
     lowpass: int | None = None
     """The low-pass scale J, or ``None`` when the plan has none."""
-    strided: frozenset[int] = frozenset()
-    """The band scales whose second layer is on Γ (``_options``, maths_step2.md M-STRIDE): their
-    S3 and S4 are always corrected, since the plan proves no mean zero on Γ, and their windows in
-    :attr:`second_layer` are those of Γ, that of the band map included. Empty without the
-    stride."""
 
     @property
     def corrects(self) -> bool:
@@ -296,9 +291,11 @@ class CentringSingleDomain:
         return self.regime != "proved"
 
     def corrects_second(self, j3: int) -> bool:
-        """Whether S4 at the scale j3 takes the correction: at the low-pass scale always, and at
-        a strided band scale."""
-        return self.corrects or j3 == self.lowpass or j3 in self.strided
+        """Whether S4 at the scale j3 takes the correction: at the low-pass scale always. A
+        strided band scale (``_options``, maths_step2.md M-STRIDE) follows the same rule, the
+        proof of the full grid carried to Γ: its windows in :attr:`second_layer`, where it has
+        some, are those of Γ."""
+        return self.corrects or j3 == self.lowpass
 
 
 class _SharedFields:
@@ -889,9 +886,7 @@ def build_plan_with_tables_single_domain(
         empty_s3_pairs=tuple(p for p in s3_pairs if ("S3", *p) in empty),
         empty_s4_triples=tuple(t for t in s4_triples if ("S4", *t) in empty),
         meta=data._meta(),
-        centring=_centring_single_domain(
-            wavelets, weights, s3, second_layer, frozenset(strided_scales), bands
-        ),
+        centring=_centring_single_domain(wavelets, weights, s3, second_layer, bands),
         _key=(
             wavelets,
             data.n_channels,
@@ -1457,7 +1452,6 @@ def _centring_single_domain(
     weights: Mapping[Any, MeanWeights],
     s3: Mapping[tuple[int, int], MeanWeights],
     second_layer: Mapping[int, SecondLayerWindowsSingleDomain],
-    strided: frozenset[int] = frozenset(),
     bands: Mapping[int, MeanWeights] = MappingProxyType({}),
 ) -> CentringSingleDomain:
     """The :class:`CentringSingleDomain` of a plan (maths.md M-COV, "Cost", "What the plan
@@ -1470,9 +1464,10 @@ def _centring_single_domain(
     each intersection: rectangles without mask, at most one per width, and the 0/1 maps of
     ``second_layer`` with a mask.
 
-    A band scale of ``strided`` (``_options``, maths_step2.md M-STRIDE) always keeps its windows,
-    those of Γ, that of its band map (``bands``) included: on Γ no mean is proved zero, so its S3
-    and S4 are corrected whatever the regime."""
+    A strided band scale (``_options``, maths_step2.md M-STRIDE) follows the same rule, the
+    proof of the full grid carried to Γ (decision of the maintainer, 23 December 2026): where
+    the full grid takes no correction, it takes none on Γ; where it does, its windows are those
+    of Γ, that of its band map (``bands``) included."""
     proved = wavelets.proves_zero_mean
     regime: CentringRegime = (
         "proved" if proved else "slices" if wavelets.mask is None else "weights"
@@ -1481,13 +1476,13 @@ def _centring_single_domain(
     means = {
         # With "proved", the band map of the low-pass scale, Φ x, has a zero mean: no window.
         j3: _second_layer_means_single_domain(
-            j3, maps, regime, weights, {} if proved and j3 not in strided else s3, bands.get(j3)
+            j3, maps, regime, weights, {} if proved else s3, bands.get(j3)
         )
         for j3, maps in second_layer.items()
-        if not proved or j3 == lowpass or j3 in strided
+        if not proved or j3 == lowpass
     }
     return CentringSingleDomain(
-        regime=regime, second_layer=MappingProxyType(means), lowpass=lowpass, strided=strided
+        regime=regime, second_layer=MappingProxyType(means), lowpass=lowpass
     )
 
 

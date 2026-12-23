@@ -80,26 +80,32 @@ File by file:
    own window on Γ, so a pair is summed over Γ ∩ w, w the window of its pair, and its denominator
    is the number of pixels of Γ ∩ w. Γ is the even positions of each axis of the level, whatever
    the mask and the borders: it has the same origin for two operators with different masks.
-2. **Centred covariances (M-COV).** The two means that centre a covariance run over the same
-   Γ ∩ w, so the centring is exact on its window. **On Γ the plan proves no mean zero**: the sum
-   of a wavelet map over the even positions of a periodic axis does not vanish. So every S3 and
-   S4 of a strided band scale is corrected, on periodic data without mask too, where the full
-   grid takes no correction (M-COV, "What the plan centres": a covariance is corrected unless
-   the plan proves a mean zero). This is the one place where the port's values differ from the
-   prototype's on its own cases. Measured on periodic 2D data (128², J = 5, L = 4, 8
-   realisations, float64, statistics normalised by `norm="self"`): the correction moves S3 by
-   1.3·10⁻⁶ to 3.2·10⁻⁵ and S4 by 1.6·10⁻⁷ to 3.7·10⁻⁶, against an error of the stride of
-   3.8·10⁻⁴ to 3.7·10⁻³ and 2.9·10⁻⁵ to 3.6·10⁻⁴: 0.1 to 4 % of that error. The other reading,
-   to carry the full grid's proof to Γ and leave those scales uncorrected, would make a mask
-   that hides nothing change the strided values beyond rounding; with the reading taken it does
-   not (tested). **For the maintainer to confirm.**
+2. **Centred covariances (M-COV).** Where the full grid corrects a covariance (a mask, an open
+   border, a low-pass arm: the STOC case everywhere), the strided band scale does too, and the
+   two means that centre it run over the same Γ ∩ w, so the centring is exact on its window.
+   **Where the plan of the full grid proves a mean zero and takes no correction** (a wavelet as
+   last filter on periodic data without mask; in a tensor product without mask, a periodic
+   block with a wavelet), **the strided band scale takes none either: the proof of the full
+   grid is carried to Γ**, as on the prototype. Decision of the maintainer, 23 December 2026
+   ("Drop it"), on the question the first version of this port left open: it corrected those
+   scales on Γ, where the mean is not exactly zero (the sum of a wavelet map over the even
+   positions of a periodic axis does not vanish). Measured on periodic 2D data (128², J = 5,
+   L = 4, 8 realisations, float64, `norm="self"`): that correction moved S3 by 1.3·10⁻⁶ to
+   3.2·10⁻⁵ and S4 by 1.6·10⁻⁷ to 3.7·10⁻⁶, 0.3 to 3.9 % of the error of the stride, both
+   readings equally far from the full grid, for 5 to 9 % of the time (the orchestrator's
+   measure). **One consequence:** at a strided band scale, a mask that hides nothing, which
+   corrects every covariance, no longer equals no mask to rounding; the two differ by the
+   products of the means of the maps over Γ (tested: under 2 % of the largest S4 on 32 × 32
+   white noise, and equal to rounding at the scales left on the full grid).
 3. **The low-pass filter in S3 and S4 (M-LOWPASS).** A band scale whose last filter is Φ, in a
    block or in every block, follows the same rule as the others: the floor decides, on the
    windows of its pairs. Φ is computed on the level, then read on Γ (the smoothing of a level is
    cheap beside its wavelets, and its maps with a mask are those of `main`); the arms of the
    scale with the low-pass filter everywhere are centred first over their own window on Γ, their
-   mean in double precision, then corrected as the others. On Γ the S3 of that scale is
-   corrected too (on the full grid of periodic data its band map has a proved zero mean).
+   mean in double precision, then corrected as the others. The S3 of that scale follows the
+   full grid: not corrected where its band map has a proved zero mean (periodic data without
+   mask), which holds on Γ too, since the even and the odd taps of the smoothing have the same
+   sum.
 4. **Terms that are 0 whatever the data (`_zero_terms.py`)** are decided on the full grid, as on
    `main`, and left out with the stride: a term left out without the stride is left out with it.
 5. **Means without a valid pixel, or with one (#376, M-COV "The window").** They are decided on
@@ -115,8 +121,9 @@ File by file:
    along the blocks a chain has already been strided along: a step along block a acts along
    block a alone, so this is exact.
 7. **One periodic and one open block (`pbc=[True, False]`).** Nothing special: the crops of the
-   open block are subsampled with the windows, and the periodic block proves no mean zero on Γ
-   (point 2).
+   open block are subsampled with the windows. Without a mask, the periodic block proves the
+   means of its wavelet scales zero on the full grid, and so on Γ (point 2); with the STOC mask
+   nothing is proved and every covariance is corrected.
 8. **Two operators with different masks.** The floor stays per operator, as on the prototype;
    nothing decides the strided scales once for both. See "The STOC case" for what each strides.
 
@@ -144,11 +151,16 @@ All on this laptop (Apple M1 Pro, macOS, CPU), on the final head unless said.
      `pbc=[True, False]` with the default floor (mixed strides under every prefix) and with the
      lowest floor (the low-pass scales strided), a 16 × 16 case with 42 means left out, cases
      without mask against a mask that hides nothing (periodic and open), a level of odd size,
-     the 2D block first with two channels, a mask that varies along both blocks, and 1D data;
+     the 2D block first with two channels, a mask that varies along both blocks, and 1D data.
+     Since the decision of 23 December 2026 (point 2 above), a case without mask no longer
+     equals its mask that hides nothing where the full grid proves the means zero: the reference
+     therefore takes its centring rule, scale by scale, from the default plan of the case itself
+     (no correction where that plan takes none), and the comparison stays to rounding;
    - the layout: S1, S2, mean and var bit for bit those of the default, the NaN of S3 and S4
      the same, the lists of means left out the same;
-   - the windows and denominators of Γ in both plans; the centring of a strided scale on
-     periodic data; the counts of the floor with a mask in a tensor product;
+   - the windows and denominators of Γ in both plans; on periodic data without mask, no
+     correction at a strided scale in either geometry, and the size of what a mask that hides
+     nothing then changes; the counts of the floor with a mask in a tensor product;
    - the floor: the warning and its counts, and the band scales below it equal to the default
      bit for bit, on a periodic product and on the masked time × space case;
    - first order (JVP against central differences) on masked 2D and on masked time × space with
@@ -277,8 +289,9 @@ Its findings, and what was done:
   the A100 runs measured.
 - **Float32 on a GPU.** The tests of the stride run in float64 (rounding against the reference
   over Γ); float32 runs the same code, and the default path was compared in both.
-- **The two readings of the centring on periodic data without mask** (point 2 above) await the
-  maintainer's confirmation; the STOC case has a mask and does not depend on it.
+- **No new independent review** for the change of 23 December 2026 (the proof of the full grid
+  carried to Γ): it removes the special case of the strided scales from the centring rule, in
+  two places, and brings both plans back to the rule of `main` on that point.
 
 ## To resume
 
@@ -302,26 +315,27 @@ two `DataTensorProd` (zeros, the mask above and its erosion), builds
 23 December 2026. The session was paused on 22 December 2026 at the maintainer's request, before
 the review, and resumed the next day; `origin/main` had not moved (`c78975e`).
 
-On `7f17f7b`, the last commit that changes code or tests (the commit after it changes this file
-alone):
+First pushed at `cdb8e01` (`make check` green there: 2,818 tests on PyTorch, 300 on JAX, every
+check tool), after the independent review of `9957e82` and its answers in `7f17f7b`.
 
-- **`make check`**: the fast tiers pass, 2,818 tests on PyTorch and 300 on JAX, and every check
-  tool but `retired-names`, which refused one word of the former text of this section (the old
-  name of a constant of the test module, quoted here). The word is gone with this commit;
-  `make check` was then run whole on the commit that holds this text, and the session's report
-  gives its summary.
-- **`make bench BENCH_CASE=planar-periodic`** against `origin/main` `c78975e`, both variables
-  unset, on `5c8da39`: mean, var, S1, S2, S3, S4 and the gradient differ by 0.0e+00; its result
-  file was deleted. Since then the default path changed by one thing, the cache of the crops of
-  a tensor product (review, finding 5), and the comparison of the nine configurations with
-  `origin/main` was run again on `7f17f7b`, on PyTorch and on JAX: 54 arrays each, 0 differ.
-- **The test module**, full tier: 54 tests pass on PyTorch (4 s) and on JAX (2 minutes).
+Then the maintainer's decision of 23 December 2026 on the centring (point 2 of "How the stride
+meets what `main` gained"): the proof of the full grid is carried to Γ. The commit that holds
+this text makes that change, in `_plan.py` (`_centring_single_domain`), `_tensor_prod.py`
+(`scale_windows`), the docstring of `_options.py` and the test module. On it:
+
+- **`make check`**: run whole on this commit; the session's report gives its summary.
+- **The default path**: the nine configurations compared again with `origin/main` `c78975e` on
+  PyTorch, float32 and float64, values and gradients: 54 arrays, 0 differ. The bench check
+  (`make bench BENCH_CASE=planar-periodic`: 0.0e+00 on every family and the gradient) ran on
+  `5c8da39` and was not run again.
+- **The test module**, full tier: 54 tests pass on PyTorch and on JAX.
 - **`python tools/check_protected_paths.py --base origin/main`**: none.
-- **The independent review**: done, no must-fix, every finding fixed or answered above.
+- **The STOC case does not change**: it has a mask, where nothing is proved and every
+  covariance of a strided scale stays centred on Γ ∩ w. The counts at 32 × 256² are those above.
+- **The error table of check 3 does not change** either (a mask); the figures on periodic 2D
+  data of `bench/reports/LF38.md` are the prototype's, which took this reading.
 
-Pushed with `git push origin stoc-stride-main`. Open: the GPU runs on Datarmor, and the
-maintainer's word on the centring of a strided scale on periodic data without mask ("How the
-stride meets what `main` gained", point 2).
+Pushed with `git push origin stoc-stride-main`. Open: the GPU runs on Datarmor.
 
 The scripts of the session that are not on the branch (the counts at the STOC size, the dumps
 that compare the default path with `origin/main`, the two readings of the centring, the levels

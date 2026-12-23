@@ -199,22 +199,28 @@ def _read_only(array: Any) -> Any:
     return found
 
 
-def _over_gamma(operator: Any, scales: Any, data: Any) -> Any:
+def _over_gamma(operator: Any, scales: Any, data: Any, rule: Any) -> Any:
     """The statistics of ``data`` by the loop of the full grid, with the windows of the band
     scales ``scales`` restricted to Γ: the reference of the strided second layer (the docstring
     of this module). ``operator`` is the default operator of data with missing values, whose
-    windows are 0/1 maps (a mask that hides nothing gives them too)."""
+    windows are 0/1 maps (a mask that hides nothing gives them too). ``rule`` is the default
+    plan of the data of the case themselves, which says what the full grid centres: a band
+    scale it leaves without correction takes none over Γ either (the proof of the full grid
+    carried to Γ), whatever the mask that hides nothing would correct."""
     plan = operator.plan
     assert plan.options.default
+    assert rule.options.default
     if isinstance(plan, STPlanTensorProd):
-        restricted: Any = _over_gamma_tensor_prod(plan, scales)
+        restricted: Any = _over_gamma_tensor_prod(plan, scales, rule)
     else:
-        restricted = _over_gamma_single_domain(plan, scales)
+        restricted = _over_gamma_single_domain(plan, scales, rule)
     filters = restricted._build_filters(operator._backend, operator._dtype, operator._device)
     return estel.functional.scattering(data, restricted, filters, norm="none").to_vector()
 
 
-def _over_gamma_single_domain(plan: STPlanSingleDomain, scales: Any) -> STPlanSingleDomain:
+def _over_gamma_single_domain(
+    plan: STPlanSingleDomain, scales: Any, rule: STPlanSingleDomain
+) -> STPlanSingleDomain:
     def on(found: Any) -> Any:
         weights = _read_only(found.weights * _gamma(found.weights.shape))
         return dataclasses.replace(
@@ -235,26 +241,43 @@ def _over_gamma_single_domain(plan: STPlanSingleDomain, scales: Any) -> STPlanSi
             maps, windows=windows, arm_windows=arm_windows, band_window=band_window
         )
         means[j3] = means_over_maps(windows, arm_windows, band_window)
+    centring = dataclasses.replace(plan.centring, second_layer=MappingProxyType(means))
+    if rule.centring.regime == "proved":
+        # The full grid of these data, periodic and without mask, corrects nothing but the
+        # low-pass scale: the reference neither, where the mask that hides nothing would.
+        kept = {j3: found for j3, found in means.items() if j3 == plan.centring.lowpass}
+        centring = dataclasses.replace(
+            centring, regime="proved", second_layer=MappingProxyType(kept)
+        )
     return dataclasses.replace(
         plan,
         s3=MappingProxyType({k: on(w) if k[1] in scales else w for k, w in plan.s3.items()}),
         s4=MappingProxyType({k: on(w) if k[2] in scales else w for k, w in plan.s4.items()}),
         second_layer=MappingProxyType(second),
-        centring=dataclasses.replace(plan.centring, second_layer=MappingProxyType(means)),
+        centring=centring,
         _key=(*plan._key, "over Γ", tuple(scales)),
     )
 
 
-def _over_gamma_tensor_prod(plan: STPlanTensorProd, scales: Any) -> STPlanTensorProd:
+def _over_gamma_tensor_prod(
+    plan: STPlanTensorProd, scales: Any, rule: STPlanTensorProd
+) -> STPlanTensorProd:
     nc = plan.n_channels
 
     def on(found: Any) -> Any:
         if found.j3 not in scales:
             return found
         windows = _read_only(found.windows * _gamma(found.windows.shape[1:]))
-        means = means_over_maps(list(windows), found.arm_windows, found.band_window)
+        counted = means_over_maps(list(windows), found.arm_windows, found.band_window)
+        # What the full grid of the data of the case centres at this scale: nothing (``None``),
+        # the arms alone (no window for the band map), or everything.
+        full = rule.loop.second(found.j3).means
+        means = None
+        if full is not None:
+            band = None if full.band_window is None else found.band_window
+            means = means_over_maps(list(windows), found.arm_windows, band)
         own, n_arms = np.asarray(found.arm_windows), len(found.arms)
-        s3 = means.counts[own[found.s3_rows // (nc * nc)], found.band_window]
+        s3 = counted.counts[own[found.s3_rows // (nc * nc)], found.band_window]
         first = found.s4_rows // (nc * n_arms * nc)
         second = (found.s4_rows // nc) % n_arms
         centred = found.centred and tuple(
@@ -265,7 +288,7 @@ def _over_gamma_tensor_prod(plan: STPlanTensorProd, scales: Any) -> STPlanTensor
             windows=windows,
             means=means,
             s3_denominators=_read_only(s3),
-            s4_denominators=_read_only(means.counts[own[first], own[second]]),
+            s4_denominators=_read_only(counted.counts[own[first], own[second]]),
             centred=centred,
         )
 
@@ -366,7 +389,7 @@ class TestOptions:
         assert plan == explicit
         assert hash(plan) == hash(explicit)
         assert len(plan._key) == 5
-        assert plan.strided_scales == () == tuple(plan.centring.strided)
+        assert plan.strided_scales == ()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)  # the floor of the stride
             strided = build_plan_single_domain(data, 2, 4, options=LOWEST)
@@ -501,17 +524,25 @@ class TestStridedStatistics:
         kwargs: dict[str, Any],
         options: SecondLayerOptions,
     ) -> None:
-        """S3 and S4 of a strided band scale are the centred covariances of the full grid, their
-        sums and their means over Γ ∩ w (M-WIN, M-COV), low-pass arms included (M-LOWPASS), with
-        a mask in a tensor product (M-MASK-TENSORPROD) and without one, where the full grid takes
-        no correction on a periodic block and Γ does; everything else is that of the full
-        grid."""
+        """S3 and S4 of a strided band scale are the covariances of the full grid, their sums
+        and, where the full grid of the same data centres them, their means over Γ ∩ w (M-WIN,
+        M-COV), low-pass arms included (M-LOWPASS), with a mask in a tensor product
+        (M-MASK-TENSORPROD) and without one; everything else is that of the full grid.
+
+        A case without mask is compared with the same data under a mask that hides nothing,
+        whose windows are 0/1 maps. Such a mask corrects every covariance, which the full grid
+        of the case does not where it proves the means zero (a wavelet as last filter on a
+        periodic block): there the strided scale takes no correction either (the proof of the
+        full grid carried to Γ, decision of 23 December 2026), so the reference takes the
+        centring rule of the default plan of the case, scale by scale, and the comparison stays
+        to rounding."""
         data = make(**arguments)
         operator = _operator(data, options, **kwargs)
         scales = operator.plan.strided_scales
         assert scales
         windowed = _with_windows(make, arguments)
-        reference = _over_gamma(_operator(windowed, OFF, **kwargs), scales, windowed)
+        rule = _operator(data, OFF, **kwargs).plan
+        reference = _over_gamma(_operator(windowed, OFF, **kwargs), scales, windowed, rule)
         _assert_same(backend, _vector(operator, data), reference)
 
     @pytest.mark.parametrize(("make", "arguments", "kwargs", "options"), SLICED)
@@ -577,22 +608,52 @@ class TestStridedStatistics:
         assert plan.s3.keys() == reference.s3.keys()
         assert plan.s4.keys() == reference.s4.keys()
 
-    def test_a_strided_scale_is_centred_where_the_full_grid_proves_its_means_zero(self) -> None:
+    def test_a_strided_scale_takes_no_correction_where_the_full_grid_proves_its_means_zero(
+        self,
+    ) -> None:
         """Periodic data without mask: the full grid corrects nothing at the wavelet scales
-        (M-COV, "What the plan centres"); on Γ the sum of a wavelet map does not vanish, so a
-        strided scale takes the means of its maps over Γ, that of the band map included."""
+        (M-COV, "What the plan centres"), and a strided scale follows it, the proof of the full
+        grid carried to Γ (decision of 23 December 2026), in both geometries. So, at a strided
+        scale, a mask that hides nothing, which corrects every covariance, no longer equals no
+        mask to rounding: the two differ by the products of the means of the maps over Γ, small
+        beside the coefficients (under 2 % of the largest S4 here), and equal elsewhere to
+        rounding."""
         data = _data_2d(pbc=True, n=32)
-        plan = _operator(data, FLOOR, L=2).plan
-        reference = _operator(data, OFF, L=2).plan
+        operator = _operator(data, FLOOR, L=2)
+        plan, reference = operator.plan, _operator(data, OFF, L=2).plan
         assert reference.centring.regime == "proved" == plan.centring.regime
-        assert not reference.centring.corrects_second(0)
-        assert plan.strided_scales == (0,) == tuple(plan.centring.strided)
-        assert plan.centring.corrects_second(0)
-        assert not plan.centring.corrects_second(1)
-        means = plan.centring.second_layer[0]
-        assert means.boxes == (((0, 16), (0, 16)),)  # Γ of level 0, whole
-        assert means.band_window == 0
-        assert means.counts.tolist() == [[256.0]]
+        assert plan.strided_scales == (0,)
+        assert not plan.centring.corrects_second(0)
+        assert 0 not in plan.centring.second_layer
+        assert plan.centring.second_layer.keys() == reference.centring.second_layer.keys()
+        product = _operator(
+            _data_time_space(masked=False, pbc=(True, True)), FLOOR, **SCALES_TENSOR_PROD
+        )
+        assert product.plan.strided_scales
+        assert all(
+            (found.means is None) == (full.means is None)
+            for found, full in zip(
+                product.plan.loop.second_layer,
+                _operator(
+                    _data_time_space(masked=False, pbc=(True, True)), OFF, **SCALES_TENSOR_PROD
+                ).plan.loop.second_layer,
+                strict=True,
+            )
+        )
+        # The values: no mask against a mask that hides nothing, S4 by band scale j3 (axis 5).
+        hidden = _data_2d(masked=True, hidden=False, pbc=True, n=32)
+        plain = np.asarray(operator.apply(data, norm="none").full_grid("S4"))
+        masked = np.asarray(
+            _operator(hidden, FLOOR, L=2).apply(hidden, norm="none").full_grid("S4")
+        )
+        rtol, atol = ROUNDING["float64"]
+        scale = float(np.nanmax(np.abs(plain)))
+        gap = np.nanmax(np.abs(np.take(plain, 0, 5) - np.take(masked, 0, 5)))
+        assert 100 * atol * scale < gap < 0.02 * scale
+        for j3 in (1, 2):
+            np.testing.assert_allclose(
+                np.take(masked, j3, 5), np.take(plain, j3, 5), rtol=rtol, atol=atol * scale
+            )
 
     def test_the_floor_counts_the_valid_pixels_of_gamma_tensor_prod(self) -> None:
         """Time x space with the coast: the floor reads, for each scale, the smallest number of

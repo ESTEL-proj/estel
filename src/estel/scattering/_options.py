@@ -21,11 +21,16 @@ the statistics:
 * **Windows** (maths.md M-WIN). Every S3 and S4 of a strided band scale runs over Γ ∩ w, w the
   window of its pair: the window of each map is subsampled, and a pair is summed over the
   intersection of the two subsampled windows; the denominators of the plan count the pixels kept.
-* **Centring** (maths.md M-COV). The first moments that centre a covariance run over the same
-  Γ ∩ w. On Γ the plan proves no mean zero: the sum of a wavelet map over the even positions of a
-  periodic axis does not vanish. So every S3 and S4 of a strided band scale is corrected for the
-  means of its maps over Γ ∩ w, on periodic data without mask too, where the full grid takes no
-  correction.
+* **Centring** (maths.md M-COV). Where the full grid corrects a covariance for the means of its
+  maps (a mask, an open border, a low-pass arm), the strided band scale does too, and its first
+  moments run over the same Γ ∩ w as its second moment. Where the plan of the full grid proves
+  a mean zero and takes no correction (a wavelet as last filter on periodic data without mask),
+  the strided band scale takes none either: the proof of the full grid is carried to Γ
+  (decision of the maintainer, 23 December 2026). On Γ that mean is not exactly zero, since the
+  sum of a wavelet map over the even positions of a periodic axis does not vanish, but the
+  correction it would bring was measured at 0.3 to 3.9 % of the error of the stride itself, for
+  5 to 9 % of the time. One consequence: at a strided band scale, a mask that hides nothing,
+  whose statistics are corrected, no longer equals no mask to rounding.
 * **The low-pass filter** (maths.md M-LOWPASS). An arm or a band map that ends with a low-pass
   filter follows the same rule: Φ is computed on the level, then read on Γ (the smoothing of a
   level is cheap beside its wavelets); the arms of the scale with the low-pass filter everywhere

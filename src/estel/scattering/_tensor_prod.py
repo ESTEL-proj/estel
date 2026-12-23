@@ -229,8 +229,8 @@ class SecondLayerScale:
     least the floor of points on Γ, else 1, the full grid. With 2, every pixel array above
     (:attr:`arm_crops`, :attr:`band_crops`, :attr:`windows`), the rectangles of :attr:`centred`
     and of :attr:`means`, their counts and the denominators are those of Γ, the even positions
-    of each spatial axis of the level; :attr:`means` is never ``None`` then, since on Γ the plan
-    proves no mean zero."""
+    of each spatial axis of the level; :attr:`means` is ``None`` where it is on the full grid,
+    the proof of the full grid carried to Γ."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -382,8 +382,8 @@ def build_loop_tensor_prod(
     computed keeps at least ``options.min_points`` points on Γ, the even positions of each
     spatial axis of its level, has its second layer there (``SecondLayerScale.stride`` 2): its
     crops, windows, rectangles, counts and denominators are those of Γ, the crops of the blocks
-    and the windows of the product grid subsampled, and its S3 and S4 are always corrected for
-    the means of their maps over Γ, where the plan proves none zero. The other scales keep the
+    and the windows of the product grid subsampled, and its S3 and S4 are corrected for the
+    means of their maps over Γ wherever they are on the full grid. The other scales keep the
     full grid, and are listed in :attr:`LoopTensorProd.unstrided` with their smallest count."""
     plan = wavelets.plan
     blocks = plan.blocks
@@ -577,10 +577,10 @@ def build_loop_tensor_prod(
         arm_windows: tuple[int, ...] = ()
         # S4 at the scale with the low-pass filter in every block is always corrected: its arms
         # smooth a modulus; its S3 only where the mean of X is not proved zero (M-COV). On Γ
-        # the plan proves no mean zero: the sum of a wavelet map over the even positions of a
-        # periodic block does not vanish, so every S3 and S4 is corrected there.
-        band_proved = stride == 1 and proved_zero(j3)
-        arms_proved = stride == 1 and proved_zero(j3, arm=True)
+        # the rule is that of the full grid, its proof carried to Γ (decision of the maintainer,
+        # 23 December 2026): a scale that takes no correction on the full grid takes none there.
+        band_proved = proved_zero(j3)
+        arms_proved = proved_zero(j3, arm=True)
         on_grid = of_maps
         if masks is None:
             arm_crops = [
