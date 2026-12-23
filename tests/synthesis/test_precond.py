@@ -13,6 +13,7 @@ return at once; the filter and the variable at the start are computed there too.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from pathlib import Path
 from typing import Any
@@ -223,3 +224,26 @@ def test_checkpoints_hold_the_field_and_the_variable(
     assert again.manifest["preconditioning"] == {"kind": "none"}
     np.testing.assert_array_equal(again.losses, before.losses)
     assert not np.array_equal(before.losses, whole.losses)
+
+
+def test_checkpoint_that_disagrees_on_the_variable_is_refused(
+    backend: Backend, tmp_path: Path
+) -> None:
+    """A checkpoint whose manifest says a variable while its arrays hold none, or the other way
+    round, was changed after it was written: resuming it says so, and what to do."""
+    if _no_lbfgs(backend):
+        return
+    target = _target(2)
+    options: dict[str, Any] = {"max_iter": 4, **OPTIONS}
+    first = estel.synthesize_from_maps(
+        target, checkpoint_every=2, checkpoint_dir=tmp_path, **options
+    )
+    stored = _checkpoints.load(first.checkpoints[0])
+    without_array = tmp_path / "without_array.npz"
+    _checkpoints.save(without_array, dataclasses.replace(stored, variable=None))
+    meta = {key: value for key, value in stored.meta.items() if key != "preconditioning"}
+    without_manifest = tmp_path / "without_manifest.npz"
+    _checkpoints.save(without_manifest, dataclasses.replace(stored, meta=meta))
+    for path in (without_array, without_manifest):
+        with pytest.raises(ValueError, match=r"disagree on the variable.*Resume from a checkpoint"):
+            estel.synthesize_from_maps(target, resume_from=path, **options)
