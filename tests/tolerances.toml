@@ -122,35 +122,33 @@ atol = 8e-9
 # [synthesis.float64.<device>]: ESTEL's syntheses against tests/reference/synthesis/*.npz (card
 # W2): the loss after each of the first iterations and the fields after them, on the backend that
 # generated them (PyTorch), in float64 only, since a float32 run leaves the float64 trajectory
-# (TOLERANCES.md, "The synthesis references"). The families are losses and field. Not calibrated,
-# and not starting values of §5.2 either: the references come from ESTEL itself on one machine,
-# where a second run gives the same bits, so no error is observed there. The CPU values are ten
-# times the largest share of (1e-10, 1e-12) that noise of 1e-15 at every evaluation of the loss
-# moved the runs by, on Apple silicon, a stand-in for another machine (TOLERANCES.md). The row is
-# the pair of the losses; the field has a sub-table, whose value is looser than the starting
-# value of §5.2 for float64 on a CPU (1e-10, 1e-12): proposed under the maintainer's mandate of
-# 23 December 2026, to be confirmed, where the rule above would keep the starting value until a
-# maintainer decides, since the noise alone exceeds it (1.9). The first full tier on CI measures
-# the real difference between two machines, and the rule of §5.2 is then applied to it. The GPU
-# rows keep the CPU values, not measured.
+# (TOLERANCES.md, "The synthesis references"). The families are losses and field. The references
+# come from ESTEL itself, on Apple silicon, where a second run gives the same bits: the CPU rows
+# are calibrated on the errors of CI's full tier (x86-64 Linux, 23 December 2026), ten times the
+# largest share, by the rule above. The row is the pair of the losses. The field has a sub-table:
+# its value is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12), of
+# which CI's errors use 0.53. It is set by the rule at once, where the rule above keeps the
+# starting value until a maintainer decides: proposed under the maintainer's mandate of
+# 23 December 2026, to be confirmed. The GPU rows keep the CPU values, not measured.
 
 [synthesis.float64.cpu]  # the losses (TOLERANCES.md)
-rtol = 3e-11
-atol = 3e-13
-calibrated = false
+rtol = 5e-12
+atol = 5e-14
+calibrated = true
 
 [synthesis.float64.cpu.field]  # looser than §5.2: proposed, to be confirmed (TOLERANCES.md)
-rtol = 2e-9
-atol = 2e-11
+rtol = 6e-10
+atol = 6e-12
+calibrated = true
 
 [synthesis.float64.gpu]  # the CPU values: no GPU measured
-rtol = 3e-11
-atol = 3e-13
+rtol = 5e-12
+atol = 5e-14
 calibrated = false
 
 [synthesis.float64.gpu.field]
-rtol = 2e-9
-atol = 2e-11
+rtol = 6e-10
+atol = 6e-12
 
 # ---------------------------------------------------------------- rounding (§5.2)
 #

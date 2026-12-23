@@ -175,9 +175,9 @@ The maintainer decided on 2 December 2026 to calibrate the GPU rows before 1.0.0
 
 ## The synthesis references
 
-The rows `[synthesis.float64.<device>]` (card W2; reference, §5.1, the row "Synthesis") are read by `tests/reference/test_synthesis.py`, which runs each configuration of `tools/synthesis_reference.py` again and compares the loss after each iteration (family `losses`) and the fields after them (family `field`) with the run stored in `tests/reference/synthesis/`, by the rule above, with an absolute `atol`; the settings and the counts of iterations and of evaluations must be equal. **They are not calibrated** (`calibrated = false`): their values are proposed under the maintainer's mandate of 23 December 2026, to be confirmed, and the measurement on a second machine is still to do.
+The rows `[synthesis.float64.<device>]` (card W2; reference, §5.1, the row "Synthesis") are read by `tests/reference/test_synthesis.py`, which runs each configuration of `tools/synthesis_reference.py` again and compares the loss after each iteration (family `losses`) and the fields after them (family `field`) with the run stored in `tests/reference/synthesis/`, by the rule above, with an absolute `atol`; the settings and the counts of iterations and of evaluations must be equal. **The CPU rows are calibrated** on Apple silicon, where the error is 0, and on CI, by the rule above; the value of the fields, looser than the starting value of §5.2, is proposed under the maintainer's mandate of 23 December 2026, to be confirmed. The GPU rows hold the CPU values, not measured.
 
-**Why the rule cannot be applied on one machine.** The references come from ESTEL itself (syntheses have no oracle), from PyTorch on CPU in float64, on the machine below. There a second run gives the same bits, with 8 threads as with 1: the largest error observed is 0. What the tolerance must cover is the difference between two machines, which only CI can measure: these tests run in the full tier, and a run of it ends with their `REFERENCE_ERRORS` lines (`synthesis.float64.cpu`, `losses` and `field`). The rule is applied to those maxima when a full tier has run on CI; until then the values below stand in.
+**Why the rule needs a second machine.** The references come from ESTEL itself (syntheses have no oracle), from PyTorch on CPU in float64, on the Apple silicon machine below. There a second run gives the same bits, with 8 threads as with 1: the largest error observed is 0. What the tolerance must cover is the difference between two machines, which CI measures: these tests run in the full tier, and a run of it ends with their `REFERENCE_ERRORS` lines (`synthesis.float64.cpu`, `losses` and `field`). Before a full tier had run on CI, the values were set from a stand-in, noise at every evaluation of the loss; that measurement is kept below, with what CI then found.
 
 ### Apple silicon (CPU), 23 December 2026
 
@@ -199,19 +199,36 @@ The rows `[synthesis.float64.<device>]` (card W2; reference, §5.1, the row "Syn
 - **the number of draws**: the largest share of the fields is 0.70 over the first 10 draws, 1.81 over the 50, and 1.91 over the 1,280 runs of the two sets; over the 50 draws, three configurations have a largest share above 1 (`synthesis_2d` `stats_mean_field_nc2_nb1` and `stats_per_map_nc2_nb2`, `synthesis_healpix` `maps_mean_field_nc2_nb2`);
 - **the amplitude**: on three configurations with 8 draws, the reviewer found shares of the fields up to 4.0 with ε = 1e-14 and up to 28 with ε = 1e-13.
 
-What two machines really differ by is known for one comparison only: that of T6.1 with STL, computed in the parity container (x86-64), found losses within 1.0e-15 of ESTEL's over 20 iterations in 2D, and within 5.0e-13 on HEALPix (`tests/parity/test_synthesis.py`).
+Before CI ran, what two machines differ by was known for one comparison only: that of T6.1 with STL, computed in the parity container (x86-64), found losses within 1.0e-15 of ESTEL's over 20 iterations in 2D, and within 5.0e-13 on HEALPix (`tests/parity/test_synthesis.py`).
 
-**The values set**, ten times the largest shares of the 1,280 runs, rounded up to one significant digit:
+**The values the stand-in gave**, ten times the largest shares of the 1,280 runs, rounded up to one significant digit, in force until CI ran: rtol 3e-11, atol 3e-13 for the losses (0.0279); 2e-9, 2e-11 for the fields (1.91).
 
-| Row | Family | Largest share | rtol, atol |
+### CI (x86-64 Linux), 23 December 2026
+
+- GitHub-hosted runner, x86-64, image `ubuntu-26.04` version 20261214.36.1 (Azure, region `centralus`).
+- Run 51437185728 of the full tier on pull request #427 at commit 41dfd37, the job "full tier (torch)", whose log ends with the `REFERENCE_ERRORS` lines. Python 3.12.16; NumPy, PyTorch and array-api-compat from the same `uv.lock` as above.
+- The 16 tests passed, with the counts and the settings of the references, measured with the values of the stand-in in force.
+
+| Family | In force | Largest share | Where | Largest \|error\| | 10 × share → rtol, atol |
+| --- | --- | --- | --- | --- | --- |
+| `losses` | 3e-11, 3e-13 | 0.015 | `synthesis_2d` `maps_per_map_nc2_nb1` `torch.losses` (6,); \|error\| 7.39e-11, \|reference\| 165; relative at most 4.49e-13 | 1.65e-10 (`synthesis_2d` `stats_per_map_nc1_nb1` `torch.losses` (2,)) | 5e-12, 5e-14 |
+| `field` | 2e-9, 2e-11 | 0.0266 | `synthesis_2d` `stats_per_map_nc2_nb2` `torch.field` (1, 0, 18, 31); \|error\| 7.57e-13, \|reference\| 0.00425 | 1.66e-12 (`synthesis_2d` `stats_per_map_nc2_nb2` `torch.field` (1, 0, 17, 29)) | 6e-10, 6e-12 |
+
+In shares of the pair (1e-10, 1e-12), CI's errors are 0.0045 for the losses and 0.53 for the fields, where the stand-in gave 0.028 and 1.91: the noise of 1e-15 overstated the difference between these two machines, 6 times for the losses and 3.6 times for the fields. All the largest errors are in `synthesis_2d`.
+
+### The values set
+
+The rule applied to the larger of the two machines' largest shares, CI's, since the error on Apple silicon is 0:
+
+| Row | Family | Largest share of the pair in force | rtol, atol |
 | --- | --- | --- | --- |
-| `[synthesis.float64.cpu]` | row (`losses`) | 0.0279 | 3e-11, 3e-13 |
-| `[synthesis.float64.cpu.field]` | `field`, above the starting value | 1.91 | 2e-9, 2e-11 |
-| `[synthesis.float64.gpu]` | the CPU values: no GPU measured | — | 3e-11, 3e-13; `field` 2e-9, 2e-11 |
+| `[synthesis.float64.cpu]` | row (`losses`) | 0.015 of 3e-11 | 5e-12, 5e-14, `calibrated = true` |
+| `[synthesis.float64.cpu.field]` | `field`, above the starting value | 0.0266 of 2e-9 | 6e-10, 6e-12, `calibrated = true` |
+| `[synthesis.float64.gpu]` | the CPU values: no GPU measured | — | 5e-12, 5e-14; `field` 6e-10, 6e-12; `calibrated = false` |
 
-The value of the fields is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12), which the noise alone exceeds (1.91). By rule 4 such a family has its own sub-table, as here, and keeps the starting value until a maintainer decides. Here it holds the looser value at once, since the starting value would fail under the noise: this departs from rule 4, and is proposed under the maintainer's mandate of 23 December 2026, to be confirmed (`docs/register/decisions.md`, row of 23 December 2026, W2).
+The value of the fields is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12), of which CI's errors use 0.53. By rule 4 such a family has its own sub-table, as here, and keeps the starting value until a maintainer decides. Here it holds the value of the rule at once, since the starting value would leave a margin of 1.9 where the rule asks for 10: this departs from rule 4, and is proposed under the maintainer's mandate of 23 December 2026, to be confirmed (`docs/register/decisions.md`, row of 23 December 2026, W2). One run of CI was measured, on one runner: another processor may give other errors, and a later full tier whose `REFERENCE_ERRORS` lines show a share above 0.1 calls for the rule again.
 
-**What the tolerances still see.** Two small changes of the computation, each run on the 16 configurations against the references: the weight of S3 multiplied by 1.001 moves the losses by at least 1.0e7 times their tolerance and the fields by 9.8e6 times theirs, in every configuration; a step size of 0.99 in place of 1 changes the counts in 3 configurations and moves the losses of the others by at least 4.9e7 times their tolerance. Made as changes of the defaults, both are seen by the comparison of the settings first.
+**What the tolerances still see.** Two small changes of the computation, each run on the 16 configurations against the references: the weight of S3 multiplied by 1.001 moves the losses by at least 6.2e7 times their tolerance and the fields by 3.2e7 times theirs, in every configuration; a step size of 0.99 in place of 1 changes the counts in 3 configurations and moves the losses of the others by at least 2.9e8 times their tolerance. Made as changes of the defaults, both are seen by the comparison of the settings first.
 
 **In float64 only.** A float32 run from the same start (the float64 draw of the seed, cast) keeps the counts of the float64 run in the 16 configurations, but not its trajectory: in the 8 from maps and in 4 of the 8 from statistics the losses stay within 3.4e-4 of the references, relative; in the 4 others (`synthesis_2d` `stats_mean_field_nc1_nb2`, `stats_mean_field_nc2_nb1` and `stats_per_map_nc2_nb2`, `synthesis_healpix` `stats_mean_field_nc1_nb2`) a line search ends on another point at the second or third iteration and the loss differs by 10 to 18 % for one to four iterations. No tolerance separates this from a real change, 1e-3 for the two above: the synthesis references are compared in float64 only, whatever the dtype of the run, as the demonstration of the README is (`tests/synthesis/test_demo.py`). The default start is not the same in float32 either: the seed draws other numbers in another dtype.
 
