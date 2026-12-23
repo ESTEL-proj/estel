@@ -159,9 +159,11 @@ def _reduce(
     """The reductions in the order of M-ORDER, with the functions of M-ISO2."""
     out = stats
     if iso:
-        out = common.spec_iso_conjugation(out, rotation)
+        out = common.spec_iso_conjugation(out, rotation=rotation)
     if angular_fourier:
-        out = common.spec_angular_fourier_conjugation(out, rotation, angular_harmonics, iso)
+        out = common.spec_angular_fourier_conjugation(
+            out, angular_harmonics, iso, rotation=rotation
+        )
     if scale_cosine:
         out = common.spec_scale_cosine_lowpass(out, scale_harmonics, dj)
     return out
@@ -221,7 +223,7 @@ class TestIso:
         [0, 2π), the first filters at fixed differences of orientations, summed here entry by
         entry on the grids extended by conjugation."""
         stats, _, L, _, _ = _case(name)  # noqa: N806
-        iso = common.spec_iso_conjugation(stats, True)
+        iso = common.spec_iso_conjugation(stats, rotation=True)
         for family in ("S1", "S2"):
             assert not np.iscomplexobj(iso[family])
             mean = _full_turn(_wavelet(stats[family], family)).mean(axis=-1)
@@ -251,7 +253,7 @@ class TestIso:
         orientations of its first filters at fixed differences, summed here entry by entry, at
         the difference 0 along the axis of a filter at J (M-LOWPASS, "Reductions")."""
         stats, J, L, _, _ = _case(name)  # noqa: N806
-        iso = common.spec_iso_conjugation(stats, True)
+        iso = common.spec_iso_conjugation(stats, rotation=True)
         for family in ("S1", "S2"):
             _close(iso[family][:, :, :, J], stats[family][:, :, :, J, 0].real)
         s3, s4 = stats["S3"], stats["S4"]
@@ -276,7 +278,7 @@ class TestIso:
     def test_is_invariant_under_a_rotation_by_pi_over_l(self, name: str) -> None:
         stats, *_ = _case(name)
         turned = _turned(stats)
-        iso, iso_turned = (common.spec_iso_conjugation(s, True) for s in (stats, turned))
+        iso, iso_turned = (common.spec_iso_conjugation(s, rotation=True) for s in (stats, turned))
         before = common.spec_iso_lowpass(stats)
         before_turned = common.spec_iso_lowpass(turned)
         for family in SCATTERING:
@@ -293,7 +295,7 @@ class TestIso:
         conjugate: the real part of each coefficient."""
         x = _field(3, 8, 8)
         stats = cartesian.spec_apply(x, 2, True, None, 2, 1, norm="none")
-        iso = common.spec_iso_conjugation(stats, True)
+        iso = common.spec_iso_conjugation(stats, rotation=True)
         for family, n_axes in common.N_ORIENTATION_AXES.items():
             first: Any = (..., *(0,) * n_axes)
             _close(iso[family].reshape(stats[family][first].shape), stats[family][first].real)
@@ -316,8 +318,8 @@ class TestOneDimension:
             for family in SCATTERING:
                 assert reduced_two[family].shape == reduced_one[family].shape
                 _close(reduced_two[family], reduced_one[family])
-        iso = common.spec_iso_conjugation(two, False)
-        angular = common.spec_angular_fourier_conjugation(two, False)
+        iso = common.spec_iso_conjugation(two, rotation=False)
+        angular = common.spec_angular_fourier_conjugation(two, rotation=False)
         for family in SCATTERING:
             # No average and no transform: the entries of l = 0 of L = 1, complex as they are.
             _close(iso[family].reshape(-1), one[family].reshape(-1))
@@ -342,7 +344,7 @@ class TestAngularFourier:
         """The wavelet terms: NumPy's orthonormal FFT of the grid extended by conjugation, over
         the L orientations of each first filter and the 2L of the last one."""
         stats, *_ = _case(name)
-        angular = common.spec_angular_fourier_conjugation(stats, True)
+        angular = common.spec_angular_fourier_conjugation(stats, rotation=True)
         for family, n_axes in (("S3", 2), ("S4", 3)):
             extended = _full_turn(_wavelet(stats[family], family))
             expected = np.fft.fftn(extended, axes=tuple(range(-n_axes, 0)), norm="ortho")
@@ -357,8 +359,8 @@ class TestAngularFourier:
         filter at J, the harmonic 0 holds the term and the others are NaN (M-LOWPASS)."""
         stats, J, *_ = _case(name)  # noqa: N806
         if after_iso:
-            stats = common.spec_iso_conjugation(stats, True)
-        angular = common.spec_angular_fourier_conjugation(stats, True, after_iso=after_iso)
+            stats = common.spec_iso_conjugation(stats, rotation=True)
+        angular = common.spec_angular_fourier_conjugation(stats, after_iso=after_iso, rotation=True)
         for family, n_axes in (("S3", 2 - after_iso), ("S4", 3 - after_iso)):
             x, found = stats[family], angular[family]
             for scales in np.ndindex(*(J + 1,) * common.N_SCALE_AXES[family]):
@@ -378,12 +380,12 @@ class TestAngularFourier:
         self, name: str
     ) -> None:
         stats, *_ = _case(name)
-        angular = common.spec_angular_fourier_conjugation(stats, True)
+        angular = common.spec_angular_fourier_conjugation(stats, rotation=True)
         # x - i Im x and x - Re x: the two parts, with the NaN of x.
         real = {**stats, **{k: stats[k] - 1.0j * stats[k].imag for k in ("S3", "S4")}}
         imaginary = {**stats, **{k: stats[k] - stats[k].real for k in ("S3", "S4")}}
-        of_real = common.spec_angular_fourier_conjugation(real, True)
-        of_imaginary = common.spec_angular_fourier_conjugation(imaginary, True)
+        of_real = common.spec_angular_fourier_conjugation(real, rotation=True)
+        of_imaginary = common.spec_angular_fourier_conjugation(imaginary, rotation=True)
         for family in ("S3", "S4"):
             whole = _wavelet(angular[family], family)
             scale = ROUNDING["float64"][1] * np.nanmax(np.abs(whole))
@@ -399,8 +401,8 @@ class TestAngularFourier:
         """exp(-2πi h / L) for each first filter and exp(-2πi h / 2L) for the last one; a filter
         at J has no orientation and gives no phase."""
         stats, _, L, _, _ = _case(name)  # noqa: N806
-        angular = common.spec_angular_fourier_conjugation(stats, True)
-        turned = common.spec_angular_fourier_conjugation(_turned(stats), True)
+        angular = common.spec_angular_fourier_conjugation(stats, rotation=True)
+        turned = common.spec_angular_fourier_conjugation(_turned(stats), rotation=True)
         for family, n_axes in (("S3", 2), ("S4", 3)):
             x = angular[family]
             scale_shape = x.shape[3 : 3 + n_axes]
@@ -422,8 +424,8 @@ class TestAngularFourier:
         """Over the differences of orientations, n = L: the harmonics h and L - h of S3 are
         conjugates, so its canonical set keeps h ≤ L / 2 (LF32, task 1)."""
         stats, J, L, _, cross_matrix = _case(name)  # noqa: N806
-        iso = common.spec_iso_conjugation(stats, True)
-        angular = common.spec_angular_fourier_conjugation(iso, True, after_iso=True)
+        iso = common.spec_iso_conjugation(stats, rotation=True)
+        angular = common.spec_angular_fourier_conjugation(iso, after_iso=True, rotation=True)
         for family, n_axes in (("S3", 1), ("S4", 2)):
             expected = np.fft.fftn(
                 _wavelet(iso[family], family), axes=tuple(range(-n_axes, 0)), norm="ortho"
@@ -447,15 +449,15 @@ class TestAngularFourier:
     ) -> None:
         stats, *_ = _case("2d_periodic")
         if after_iso:
-            stats = common.spec_iso_conjugation(stats, True)
-        every = common.spec_angular_fourier_conjugation(stats, True, after_iso=after_iso)
-        first = common.spec_angular_fourier_conjugation(stats, True, 3, after_iso)
+            stats = common.spec_iso_conjugation(stats, rotation=True)
+        every = common.spec_angular_fourier_conjugation(stats, after_iso=after_iso, rotation=True)
+        first = common.spec_angular_fourier_conjugation(stats, 3, after_iso, rotation=True)
         for family, shape in (("S3", shape_s3), ("S4", shape_s4)):
             assert first[family].shape[-len(shape) :] == shape
             cut: Any = (..., *(slice(3),) * len(shape))
             _close(first[family], every[family][cut])
         # More harmonics than an axis has: every harmonic of that axis, L or 2L.
-        many = common.spec_angular_fourier_conjugation(stats, True, 5, after_iso)
+        many = common.spec_angular_fourier_conjugation(stats, 5, after_iso, rotation=True)
         assert many["S3"].shape[5:] == ((4,) if after_iso else (4, 5))
 
 
@@ -699,4 +701,4 @@ class TestSets:
             common.spec_angular_fourier_conjugation,
         ):
             with pytest.raises(ValueError, match="rotation=True for 2D and HEALPix"):
-                function(stats, False)
+                function(stats, rotation=False)

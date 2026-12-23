@@ -1059,7 +1059,7 @@ def _check_not_rotation(stats: Statistics) -> None:
         )
 
 
-def spec_iso_conjugation(stats: Statistics, rotation: bool) -> Statistics:
+def spec_iso_conjugation(stats: Statistics, *, rotation: bool) -> Statistics:
     """The isotropic statistics, consistent with the conjugation of the orientations across π.
     Implements M-ISO2 ("iso"), with M-RED-ISO and M-LOWPASS ("Reductions": ``iso``).
 
@@ -1091,9 +1091,10 @@ def spec_iso_conjugation(stats: Statistics, rotation: bool) -> Statistics:
 
 def spec_angular_fourier_conjugation(
     stats: Statistics,
-    rotation: bool,
     harmonics: int | None = None,
     after_iso: bool = False,
+    *,
+    rotation: bool,
 ) -> Statistics:
     """The angular Fourier transform of S3 and S4, consistent with the conjugation of the
     orientations across π. Implements M-ISO2 ("angular_fourier"), with M-RED-ANG and M-LOWPASS
@@ -1312,9 +1313,9 @@ def spec_canonical_sets_reduced(
             for family in SCATTERING
         }
         if iso:
-            stats = spec_iso_conjugation(stats, rotation)
+            stats = spec_iso_conjugation(stats, rotation=rotation)
         if angular_fourier:
-            stats = spec_angular_fourier_conjugation(stats, rotation, harmonics, iso)
+            stats = spec_angular_fourier_conjugation(stats, harmonics, iso, rotation=rotation)
         if scale_cosine:
             stats = spec_scale_cosine_lowpass(stats, scale_harmonics, dj)
         return {family: ~np.isnan(stats[family][0]) for family in SCATTERING}
