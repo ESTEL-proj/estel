@@ -112,13 +112,22 @@ def test_two_modes_of_the_same_frequency_weigh_the_same() -> None:
 
 @pytest.mark.parametrize(
     ("shape", "n_kept"),
-    [((32, 32), 795), ((32, 64), 1595), ((33, 33), 861), ((16, 16), 195), ((17, 16), 212)],
+    [
+        ((32, 32), 795),
+        ((32, 64), 1595),
+        ((33, 33), 861),
+        ((16, 16), 195),
+        ((17, 16), 212),
+        # Eight modes on the circle off the axes, (±6, ±8) and (±8, ±6): (6/20)² + (8/20)² = 1/4.
+        ((20, 20), 315),
+    ],
 )
 def test_modes_kept_are_those_within_half_a_cycle_per_pixel(
     shape: tuple[int, int], n_kept: int
 ) -> None:
     """f = √((k₁/N₁)² + (k₂/N₂)²) exactly, and the modes kept are the disk f ≤ 1/2: its count,
-    the Nyquist modes of the even axes on the circle, no window outside it, none at **k** = 0."""
+    the Nyquist modes of the even axes on the circle, no window outside it, none at **k** = 0.
+    The count is that of the integer rule, the modes on the circle included."""
     frequency, kept = spec.spec_mode_frequencies_2d(shape)
     np.testing.assert_allclose(frequency, _frequencies(shape), rtol=1e-15)
     assert np.array_equal(kept, _frequencies(shape) <= 0.5)
@@ -319,6 +328,33 @@ def test_an_image_and_its_transpose_have_the_same_spectrum(
     second = spec.spec_spectra_frequency_2d(np.swapaxes(data, -2, -1), pbc)
     assert first["method"] == second["method"] == method
     _assert_close(second["PS"].real, first["PS"].real)
+
+
+def test_the_pairs_and_the_pixels_observed_in_every_map() -> None:
+    """``cross_matrix`` selects the pairs, the others NaN; and with one map missing one more pixel
+    than the others, ``nan_mask`` averages over the pixels valid in every map, each map filled
+    with the mean of its own valid pixels."""
+    field = _field((2, 3, 32, 16), seed=4908)
+    data = _masked(field)
+    data[1, 2, 25, 8] = np.nan
+    cross = np.array([[1, 0, 1], [0, 1, 0], [0, 0, 1]], dtype=bool)
+    found = spec.spec_spectra_frequency_2d(data, True, cross_matrix=cross)
+    assert found["method"] == "nan_mask"
+    windows = _windows((32, 16), 2)
+    missing = np.isnan(data)
+    observed = ~missing.any(axis=(0, 1))
+    assert int(observed.sum()) == 32 * 16 - 14
+    filled = np.array(data)
+    for b, c in np.ndindex(2, 3):
+        filled[b, c][missing[b, c]] = data[b, c][~missing[b, c]].mean()
+    x_hat = np.fft.fft2(filled, norm="ortho")
+    expected = np.full((2, 3, 3, windows.shape[0]), np.nan)
+    for b, window in enumerate(windows):
+        bands = np.fft.ifft2(x_hat * np.sqrt(window), norm="ortho").real
+        for c1, c2 in zip(*np.nonzero(cross), strict=True):
+            product = (bands[:, c1] * bands[:, c2])[:, observed]
+            expected[:, c1, c2, b] = 32 * 16 * product.mean(axis=1) / window.sum()
+    _assert_close(found["PS"].real, expected)
 
 
 def test_nan_mask_without_missing_pixels_is_fft() -> None:
