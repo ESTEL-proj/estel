@@ -1307,3 +1307,23 @@ def spec_apply_healpix(
     if flatten:  # 7
         out["vector"] = common.spec_flatten(out, flatten_complex=True)
     return out
+
+
+# ---------------------------------------------------------------------- canonical set
+
+
+def spec_canonical_sets_healpix(
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    n_channels: int = 1,
+    cross_matrix: Any = None,
+) -> dict[str, dict[str, Array]]:
+    """The canonical set of S1 to S4 of HEALPix data, on their full grids with J + 1 scales.
+    Implements M-CANON ("2D and HEALPix"), written ahead of its engine (LF20).
+
+    ``common.spec_canonical_sets`` for one block in which no orientation is the conjugate of
+    another: the L gauge orientations cover [0, π), as the orientations of 2D data, and the
+    set is that of 2D data with the same J and L. Nothing calls this function yet:
+    ``spec_apply_healpix`` returns the full grids of M-CHAN.
+    """
+    return common.spec_canonical_sets([J], [L], [False], n_channels, cross_matrix)

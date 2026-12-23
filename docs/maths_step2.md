@@ -68,22 +68,72 @@ hold every S4 and every S3 of that band and orientation: S4\[j₁, ℓ₁, j₂,
 
 ## 6.5 Canonical coefficient set — M-CANON
 
-*In the register as LF20; the canonical set and the rule of `to_vector` decided on 24 November 2026 (LF20). This entry lists the redundancies and counts them; the sets of every family in every geometry are still to write (LF20, task 1).*
+*In the register as LF20; the canonical set and the rule of `to_vector` decided on 24 November 2026 (LF20). Completed on 23 December 2026 (LF20, task 1), under the maintainer's mandate of that day: the set of every family in every geometry, with the low-pass terms of LF6. Its choices are proposed rows of `docs/register/decisions.md`, to be confirmed. Its oracle is written ahead of its engine: `spec_canonical_sets`, `spec_canonical_counts` and `spec_flatten_canonical` of `estel._spec.common`, with one function per geometry.*
 
-- **Hermitian symmetry of S4.** S4\[c₁, c₂; j₁, ℓ₁, j₂, ℓ₂; j, ℓ\] is the conjugate of S4\[c₂, c₁; j₂, ℓ₂, j₁, ℓ₁; j, ℓ\]. For an auto term (c₁ = c₂), the full-grid tensor of STL stores both (ℓ₁, ℓ₂) and (ℓ₂, ℓ₁) at j₁ = j₂: (j + 1) L (L − 1) / 2 duplicates per band and orientation. The diagonal entries, j₁ = j₂ and ℓ₁ = ℓ₂, are real.
-- **S1 and S2,** auto terms: real. Cross terms: (c₁, c₂) and (c₂, c₁) are conjugates, already stored once.
-- **S3 and S4, cross terms:** both channel orders are computed in STL (OP-14). With the Hermitian symmetry, one order of S4 suffices only at j₁ = j₂: at j₁ < j₂, the entry of (c₂, c₁) is the conjugate of an entry with j₁ > j₂, which is not computed, so both orders stay. The duplicates of a cross pair are 3/(2(J + 2)) of its S4, 15 to 25 % for J = 4 to 8. S3 has no such symmetry: its two arguments play different roles.
-- **Counts,** auto terms, one channel:
+Among the coefficients that ESTEL computes since LF6 (M-S1 to M-S4, M-CHAN, M-LOWPASS, M-IDX-TENSORPROD), some equal another one, or its conjugate, whatever the real data. The canonical set keeps one entry of each such group. It is what is computed, stored, returned by `to_vector` and summed in the synthesis loss; `full_grid` rebuilds the other entries from it. The groups are those of the statistics before M-NORM, and the normalisation keeps them: an entry and its conjugate or copy are divided by the same real numbers. The constants that `norm="self"` makes, an auto S2 equal to 1, are not such groups.
 
-| J, L | STL (non-NaN) | canonical | of which S4: STL, canonical |
-| --- | --- | --- | --- |
-| 4, 4 | 1,474 | 1,234 | 1,280, 1,040 |
-| 6, 4 | 3,970 | 3,466 | 3,584, 3,080 |
-| 8, 4 | 8,322 | 7,458 | 7,680, 6,816 |
-| 6, 8 | 30,114 | 25,410 | 28,672, 23,968 |
-
-  The first line is the count of the STOC deliverable (Table 1), which is STL's count, duplicates included. The canonical set removes 11 to 19 % of S4.
 - **Decided on 24 November 2026 (LF20):** the non-redundant set is canonical: at j₁ = j₂, S4 keeps ℓ₁ ≤ ℓ₂ for an auto term and one channel order for a cross pair; 1D with L = 2 and products of 1D blocks only keep one of two conjugate orientations; the losses change. `to_vector` returns the canonical set: one real for an entry real by construction (auto S1, S2 and PS; the diagonal of S4, c₁ = c₂, j₁ = j₂, ℓ₁ = ℓ₂; every term whose last filter is low-pass in every block, Φ being real), two for any other, as the `is_complex` of a segment. Its squared norm is the complex loss of M-SYN-LOSS on the canonical set.
+- **Notation.** That of tensor products (M-NOT-TENSORPROD), in every geometry: a scale j and an orientation ℓ have one entry per block, and 2D, 1D and HEALPix data are one block. In the scale j, block a is at a wavelet scale if j\_a < J\_a, and at its low-pass scale if j\_a = J\_a, with ℓ\_a = 0 (M-LOWPASS, "Index"). A filter, and its scale, are real when every block is at its low-pass scale: Φ is real. The indices of S3 are (j₂, ℓ₂; j₃, ℓ₃) and those of S4 (j₁, ℓ₁, j₂, ℓ₂; j₃, ℓ₃), the last filter last (M-S3, M-S4).
+- **Three symmetries.** They are identities, with any mask and any border, and hold to rounding in floating point: the masks, the windows, the weights and the smoothing kernels are real and do not depend on the orientations, and the window of a pair of maps does not depend on their order (M-WIN).
+  1. *The Hermitian symmetry of S4.* S4\[c₁, c₂; j₁, ℓ₁, j₂, ℓ₂; j₃, ℓ₃\] is the conjugate of S4\[c₂, c₁; j₂, ℓ₂, j₁, ℓ₁; j₃, ℓ₃\], centred or not (M-COV). Since j₁ ≤ j₂, both exist only at j₁ = j₂: at j₁ ≠ j₂ the entry of (c₂, c₁) is the conjugate of an entry that is not computed, so both channel orders stay. S3 has no such symmetry: its two arguments play different roles.
+  2. *Conjugate orientations.* A 1D block with L\_a = 2 holds a filter and its conjugate, ψ₁ = conj(ψ₀) (M-WAV-1D). A scale j is *paired* when it has at least one block at a wavelet scale and each of them is such a block. For a paired scale, let σℓ be ℓ with ℓ\_a replaced by 1 − ℓ\_a in every block at a wavelet scale: the filter of (j, σℓ) is the conjugate of that of (j, ℓ), the other blocks holding the real Φ. On real data W\_{j,σℓ} x = conj(W\_{j,ℓ} x) and U\_{j,σℓ} x = U\_{j,ℓ} x, and the filter of (j, σℓ) applied to a real map gives the conjugate of what that of (j, ℓ) gives. So, in every family, σ on the orientation of the last filter (ℓ of S1 and S2, ℓ₃ of S3 and S4) gives the conjugate entry, and σ on the orientation of a first filter (ℓ₂ of S3, ℓ₁ and ℓ₂ of S4) gives the same entry. No other filter has its conjugate among the filters: the orientations of a 2D block and the gauges of HEALPix data cover \[0, π) (M-RED-ISO, "Conjugation"), and a 1D block with L\_a = 1 has one filter.
+  3. *Real filters.* When the last filter is real, both arguments of the statistic are real, and so is the entry: S1 and S2 at the scale with the low-pass filter in every block, cross-channel terms included, and every S3 and S4 whose j₃ is that scale. For such an S4, symmetry 1 is an equality.
+- **The set.** An entry that ESTEL computes is canonical when it meets the rule of the orientations and that of its family:
+  - *orientations, every family:* at a paired scale, the orientation of each filter has ℓ\_a = 0 in the first block at a wavelet scale; at any other scale, every orientation is kept;
+  - *`mean`, `var`, PS:* every entry; PS at c₁ ≤ c₂, as in M-CHAN;
+  - *S1, S2:* c₁ ≤ c₂, as in M-CHAN;
+  - *S3:* both channel orders;
+  - *S4, j₁ ≠ j₂:* both channel orders, every (ℓ₁, ℓ₂);
+  - *S4, j₁ = j₂, auto term:* ℓ₁ ≤ ℓ₂, in the order of the grid: lexicographic, the first block first;
+  - *S4, j₁ = j₂, cross pair:* c₁ < c₂ only, with every (ℓ₁, ℓ₂).
+
+  The conventions keep the first index in the order the layout already uses: ℓ\_a = 0 of a pair of orientations, ℓ₁ ≤ ℓ₂, and c₁ < c₂ as S1, S2 and PS.
+- **Rebuilding an entry left out.** In this order: each orientation that is not kept is replaced by σ of it, with a conjugation for the last filter and none for a first filter; then, at j₁ = j₂ in S4, if c₁ > c₂, or c₁ = c₂ and ℓ₁ comes after ℓ₂, (c₁, ℓ₁) and (c₂, ℓ₂) are exchanged, with a conjugation. The entry is the kept entry so reached, conjugated when the number of conjugations is odd; for a real entry a conjugate is a copy. `full_grid` does this.
+- **Real entries.** Real by construction: `mean` and `var`; the auto S1 and S2; PS; the diagonal of S4 (c₁ = c₂, j₁ = j₂, ℓ₁ = ℓ₂); every entry whose last filter is real (symmetry 3). Every other kept entry is complex.
+- **The vector.** `to_vector` returns the canonical set: the families in the order of M-FLAT (`mean`, `var`, S1, S2, S3, S4, PS), each in the row-major order of its full grid, without the entries that are not computed (M-FLAT, "Missing entries"); one real for an entry real by construction, two for any other, its real part then its imaginary part. So the cross-channel S1 and S2 give both parts, but at the real scale, where they are real (LF53; OP-37), and the diagonal of S4 one real, where 1.0.0 gives a null imaginary part too. The squared Euclidean norm of the vector is the sum of the squared moduli of the canonical entries: the loss of M-SYN-LOSS, with its weights, is the squared distance between two such vectors, so `to_vector` and the loss are one vector (OP-39). Each group of equal entries counts once in it, where the loss of 1.0.0 counts each of its entries.
+- **2D and HEALPix.** No scale is paired. The set is that of M-LOWPASS without the entries of S4 at j₁ = j₂ that have ℓ₁ > ℓ₂ (auto term) or c₁ > c₂ (cross pair). Per channel, with T = J (J + 1) / 2:
+
+```latex
+n_{S_4}^{\text{canon}} = L^3 \tfrac{J(J+1)(J+2)}{6} + L^2\, T + JL + 1 - \tfrac{L(L-1)}{2}\,(L\, T + J)
+```
+
+  and a cross pair leaves out L³ T + J L² + 1 of the S4 entries of its two orders. S1, S2 and S3 keep the counts of M-LOWPASS.
+- **1D.** With L = 1, as above with L = 1: only the order (c₂, c₁) of a cross S4 at j₁ = j₂ is left out. With L = 2 every wavelet scale is paired: only ℓ = 0 is kept, in every family, and the canonical set is that of L = 1, with its values (LF32, question 2; OP-40).
+- **Tensor products.** The rules above, with multi-indices. A scale is paired when its blocks at a wavelet scale are all 1D blocks with L\_a = 2:
+  - in a product of such 1D blocks, every scale but the real one;
+  - in a product with a 2D block, the scales that take every 2D block at its low-pass scale: their 1D blocks then hold a filter and its conjugate alone.
+
+  At a scale with a 2D block at a wavelet scale nothing is paired: there the two orientations of a 1D block give the two sign combinations that differ for a real field (M-W1-TENSORPROD, "Why L = 2 in 1D blocks"). The convention of LF63 for products of 1D blocks, L = 1 in the first of them, removes the pairs of the scales that take that block at a wavelet scale, and leaves those that take it at its low-pass scale. A 2D block with its orientations over \[0, 2π) is written with LF63.
+- **Counts.** Scale by scale, with n(j) the number of orientations of the scale j, the product of L\_a over its blocks at a wavelet scale, and r(j) the number kept, n(j) / 2 at a paired scale and n(j) at any other:
+  - S1 and S2 at j: r(j) of n(j);
+  - S3 at j₂ ≤ j₃: r(j₂) r(j₃) of n(j₂) n(j₃), in each channel order;
+  - S4 at j₁ ≤ j₂ ≤ j₃, j₁ ≠ j₂: r(j₁) r(j₂) r(j₃) of n(j₁) n(j₂) n(j₃), in each channel order;
+  - S4 at j₁ = j₂ ≤ j₃: r(j₁) (r(j₁) + 1) / 2 · r(j₃) for an auto term, r(j₁)² r(j₃) for a cross pair, in one channel order.
+
+  A kept entry gives one real when j₃ is real, for the auto S1 and S2, and for the r(j₁) r(j₃) diagonal entries of an auto S4 at j₁ = j₂; two otherwise. For one channel, `mean` and `var` included, and for one cross pair, its two orders together:
+
+| Geometry | J | L | computed since LF6 | canonical | reals of `to_vector` | a cross pair: computed, canonical, reals |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2D, HEALPix | 4 | 4 | 1,670 | 1,406 | 2,446 | 3,302, 2,597, 4,869 |
+| 2D, HEALPix | 6 | 4 | 4,358 | 3,818 | 6,898 | 8,662, 7,221, 13,765 |
+| 2D, HEALPix | 8 | 4 | 8,966 | 8,054 | 14,870 | 17,862, 15,429, 29,701 |
+| 2D, HEALPix | 6 | 8 | 31,558 | 26,686 | 50,654 | 63,014, 51,877, 101,253 |
+| 1D | 4 | 1 | 62 | 62 | 82 | 110, 95, 153 |
+| 1D | 4 | 2 | 278 | 62 | 82 | 534, 95, 153 |
+| 1D | 6 | 2 | 670 | 128 | 184 | 1,310, 210, 355 |
+| 2D+1D | (2, 2) | (4, 2) | 16,398 | 12,236 | 22,688 | 32,702, 23,472, 45,327 |
+| 2D+1D | (4, 6) | (4, 2) | 811,678 | 711,528 | 1,390,464 | 1,622,910, 1,406,194, 2,780,707 |
+| 2D+1D+1D | (4, 6, 2) | (4, 2, 2) | 39,203,270 | 34,843,340 | 69,135,262 | 78,404,326, 69,406,549, 138,269,445 |
+| 1D+1D | (4, 6) | (2, 2) | 118,894 | 15,612 | 28,692 | 237,550, 29,884, 57,319 |
+
+  In plain 2D with J = 4 and L = 4, S4 goes from 1,457 to 1,193 entries, and the vector from the 3,304 reals of 1.0.0's form (two for every entry of S3 and S4, one for the others) to 2,446. The set leaves out 11 to 18 % of an auto S4 and 15 to 24 % of the S4 of a cross pair (J = 4 to 8, L = 4). On the wavelet terms alone, those of 1.0.0, the counts are 1,474 and 1,234 for J = 4 and L = 4, of which S4 1,280 and 1,040, and the shares 11 to 19 % and 15 to 25 %: the numbers of LF20's card, and the canonical set that M-STRICT counts from. In 2D+1D with J = (4, 6), the Hermitian symmetry alone leaves 752,230 entries, and the paired scales, those with the 2D block at its low-pass scale, remove 40,702 more.
+- **Reduced statistics.** The reductions (M-RED-ISO, M-RED-ANG, M-RED-SCALE; M-LOWPASS, "Reductions") are linear maps of the coefficients: they read an entry left out through its kept entry, as `full_grid` does, and give the values they gave. A reduced family keeps the entries it has, and is not a canonical set yet: which of its entries are kept, and which are real, is written with M-ISO2 for 2D, 1D and HEALPix data (LF32: the real parts of `iso`, the harmonics h ≤ L / 2), and with LF26 for tensor products, each with its oracle. Until then the vector of reduced statistics is that of M-FLAT, as in 1.0.0: this entry and its oracle define the vector of the statistics that are not reduced.
+- **Changes values?** No coefficient changes: a kept entry has the value it had. `full_grid` returns the same tensors to rounding: a kept entry bit for bit, and an entry left out, rebuilt from its kept entry, within rounding of the value that was computed apart (5e-17 of the largest coefficient of its family in the oracle's tests). What changes: which entries are computed and stored, `to_vector`, its length and its entries, hence the loss of a synthesis, and the saved files.
+- **Checked by** the tests of the oracle, on seeded data in every geometry (2D, 1D with L = 1 and L = 2, HEALPix, and the products 2D+1D, 1D+2D, 1D+1D with L = (2, 2), (2, 1) and (1, 2), and 1D+1D+1D; periodic and not, with a mask, two channels, without normalisation and with `norm="ref"`):
+  - each entry left out equals the entry rebuilt as above, to rounding (`[rounding.float64]` of `tests/tolerances.toml`; found: at most 5e-17 of the largest coefficient of its family), with its NaN at the same places, and the imaginary part of each entry real by construction is null to 1e-12 of that coefficient;
+  - the values of the kept entries of a family are distinct, up to a conjugation, beyond the same tolerance: with the check above, two entries are equal if and only if they are in one group, so nothing kept repeats another entry, and nothing more could be left out;
+  - the closed forms of the counts equal the numbers of entries of the sets built one by one, on these cases, and give the table above (its row with L = 8 is computed outside the tests, which keep L ≤ 4);
+  - the squared distance between the vectors of two fields equals the sum over the canonical entries of the squared moduli of their differences, with the weights of M-SYN-LOSS, and equals the same sum over the full set with each entry divided by the size of its group.
 
 ## 6.6 Strict scale order — M-STRICT
 
