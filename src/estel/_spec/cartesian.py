@@ -41,6 +41,7 @@ from .common import (
     _check_normalization,
     _union,
     spec_angular_fourier_lowpass,
+    spec_canonical_sets,
     spec_centre_data,
     spec_covariance_window,
     spec_first_moment_window,
@@ -1393,3 +1394,25 @@ def spec_apply(
     if flatten:  # 8
         out["vector"] = spec_flatten(out, flatten_complex=True)
     return out
+
+
+# ---------------------------------------------------------------------- canonical set
+
+
+def spec_canonical_sets_cartesian(
+    ndim: int,
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    n_channels: int = 1,
+    cross_matrix: Any = None,
+) -> dict[str, dict[str, Array]]:
+    """The canonical set of S1 to S4 of 1D or 2D data, on their full grids with J + 1 scales.
+    Implements M-CANON ("2D and HEALPix", "1D"), written ahead of its engine (LF20).
+
+    ``common.spec_canonical_sets`` for one block. In 2D no orientation is the conjugate of
+    another: the L orientations cover [0, π). In 1D with L = 2, l = 1 is the conjugate filter
+    (M-WAV-1D): only l = 0 is kept, and the set is that of L = 1. Nothing calls this function
+    yet: ``spec_apply`` returns the full grids of M-CHAN.
+    """
+    _check_ndim(ndim)
+    return spec_canonical_sets(n_channels, [J], [L], [ndim == 1 and L == 2], cross_matrix)

@@ -612,3 +612,341 @@ def spec_flatten(
         vector = vector[:, keep]
     out: Array = vector if keep_batch_dim else vector.reshape(-1)
     return out
+
+
+# ---------------------------------------------------------------------- canonical set
+#
+# Written ahead of its engine (docs/agents/value_changes.md): M-CANON is an entry of
+# docs/maths_step2.md (LF20). Nothing above calls these functions, and no reference value comes
+# from them yet. A geometry is described here by its blocks, as a tensor product is: 1D, 2D and
+# HEALPix data are one block, whose full grids have the same axes (M-IDX-TENSORPROD, "One
+# block").
+
+
+def _wavelet_blocks(j: Any, J: Any) -> list[int]:  # noqa: N803
+    """The blocks that the scale j takes at a wavelet scale, j_a < J_a; the others are at their
+    low-pass scale j_a = J_a, whose filter is real and has one orientation (M-LOWPASS)."""
+    return [a for a, (j_a, n_a) in enumerate(zip(j, J, strict=True)) if j_a < n_a]
+
+
+def spec_canonical_orientation(
+    j: Any,
+    ell: Any,
+    J: Any,  # noqa: N803
+    conjugate: Any,
+) -> tuple[tuple[int, ...], bool]:
+    """The orientation kept for the filter of scale ``j`` and orientation ``ell``, and whether
+    ``ell`` is the other orientation of its pair. Implements M-CANON ("Conjugate orientations").
+
+    ``j`` and ``ell`` have one entry per block, ``J`` the number of wavelet scales of each block,
+    and ``conjugate`` says, block by block, whether its two orientations are a filter and its
+    conjugate: a 1D block with L_a = 2 (M-WAV-1D), and no other. When every block that ``j`` takes
+    at a wavelet scale is such a block, and there is at least one, turning the orientation of
+    each of them gives the conjugate filter, on real data the conjugate map and the same modulus:
+    the pair keeps the orientation whose first such block has l_a = 0. Any other filter keeps its
+    orientation: a wavelet of a 2D block, of a HEALPix block or of a 1D block with L_a = 1 has no
+    conjugate among the filters, and a filter with no wavelet is real.
+    """
+    wavelet = _wavelet_blocks(j, J)
+    kept = tuple(int(i) for i in ell)
+    if not wavelet or not all(conjugate[a] for a in wavelet) or kept[wavelet[0]] == 0:
+        return kept, False
+    turned = list(kept)
+    for a in wavelet:
+        turned[a] = 1 - kept[a]
+    return tuple(turned), True
+
+
+def spec_canonical_sets(
+    n_channels: int,
+    J: Any,  # noqa: N803
+    L: Any,  # noqa: N803
+    conjugate: Any,
+    cross_matrix: Any = None,
+) -> dict[str, dict[str, Array]]:
+    """The canonical set of S1 to S4, entry by entry, on their full grids without the batch
+    axis. Implements M-CANON ("The set", "Conjugate orientations", "Real entries").
+
+    ``J``, ``L`` and ``conjugate`` have one entry per block (``spec_canonical_orientation``); the
+    grids are those of M-LOWPASS, "Storage": S1 and S2 ``(Nc, Nc, *J', *L)``, S3
+    ``(Nc, Nc, *J', *J', *L, *L)`` and S4 ``(Nc, Nc, *J', *J', *J', *L, *L, *L)``, with
+    J'_a = J_a + 1. For each family, five arrays of the shape of its grid:
+
+    - ``"exists"``: the entries that ESTEL computes since LF6 (M-CHAN, M-LOWPASS, "Which
+      combinations", M-IDX-TENSORPROD), for the pairs of ``cross_matrix``;
+    - ``"kept"``: those of the canonical set;
+    - ``"source"``: for an entry that exists, the position in the flattened grid (row-major) of
+      the kept entry it equals, its own if it is kept; -1 elsewhere;
+    - ``"conjugated"``: whether it is the conjugate of its source, and not its copy;
+    - ``"real"``: whether it is real by construction.
+
+    The rules, each applied to an entry in this order:
+
+    1. an orientation of a pair of conjugate filters is replaced by the kept one
+       (``spec_canonical_orientation``): for a first filter (ℓ₁, ℓ₂ of S4, ℓ₂ of S3) the entry is
+       a copy, the modulus being the same; for the last filter (l of S1 and S2, ℓ₃ of S3 and S4)
+       it is the conjugate;
+    2. S4 at j₁ = j₂ is Hermitian in (c₁, ℓ₁) and (c₂, ℓ₂): the entry with c₁ > c₂, or with
+       c₁ = c₂ and ℓ₁ after ℓ₂ in the order of the grid, is the conjugate of the one with the two
+       exchanged.
+
+    Real by construction: the auto S1 and S2; the diagonal of S4 (c₁ = c₂, j₁ = j₂, ℓ₁ = ℓ₂);
+    every entry whose last filter is the low-pass filter in every block. For a real entry
+    ``"conjugated"`` is False: a conjugate of a real number is a copy. ``mean``, ``var`` and PS
+    are not listed: each of their entries is kept and real.
+    """
+    n_scales = [int(n) for n in J]
+    n_orient = [int(n) for n in L]
+    flags = [bool(c) for c in conjugate]
+    n_blocks = len(n_scales)
+    if len(n_orient) != n_blocks or len(flags) != n_blocks:
+        raise ValueError(
+            f"J, L and conjugate must have one entry per block; got {len(n_scales)}, "
+            f"{len(n_orient)} and {len(flags)} entries (M-CANON)."
+        )
+    wrong = [a for a in range(n_blocks) if flags[a] and n_orient[a] != 2]
+    if wrong:
+        raise ValueError(
+            f"block(s) {wrong} are marked conjugate with L_a != 2; only a 1D block with L_a = 2 "
+            "holds a filter and its conjugate (M-WAV-1D, M-CANON). Pass conjugate False for them."
+        )
+    pairs = _channel_pairs(cross_matrix, n_channels)
+    extended = tuple(n + 1 for n in n_scales)
+    scales = list(np.ndindex(*extended))
+
+    def orientations(j: tuple[int, ...]) -> list[tuple[int, ...]]:
+        # Every orientation of a block at a wavelet scale, orientation 0 alone at its low-pass
+        # scale (M-LOWPASS, "Index").
+        sizes = [n_orient[a] if j[a] < n_scales[a] else 1 for a in range(n_blocks)]
+        return list(np.ndindex(*sizes))
+
+    def below(j: tuple[int, ...], k: tuple[int, ...]) -> bool:
+        return all(j_a <= k_a for j_a, k_a in zip(j, k, strict=True))  # M-IDX-TENSORPROD
+
+    def kept(j: tuple[int, ...], ell: tuple[int, ...]) -> tuple[tuple[int, ...], bool]:
+        return spec_canonical_orientation(j, ell, n_scales, flags)
+
+    def real_filter(j: tuple[int, ...]) -> bool:
+        return not _wavelet_blocks(j, n_scales)
+
+    first_layer = (n_channels, n_channels, *extended, *n_orient)
+    shapes = {
+        "S1": first_layer,
+        "S2": first_layer,
+        "S3": (n_channels, n_channels, *extended, *extended, *n_orient, *n_orient),
+        "S4": (n_channels, n_channels, *extended, *extended, *extended, *n_orient * 3),
+    }
+    sets: dict[str, dict[str, Array]] = {
+        family: {
+            "exists": np.zeros(shape, dtype=bool),
+            "kept": np.zeros(shape, dtype=bool),
+            "source": np.full(shape, -1, dtype=np.int64),
+            "conjugated": np.zeros(shape, dtype=bool),
+            "real": np.zeros(shape, dtype=bool),
+        }
+        for family, shape in shapes.items()
+    }
+
+    def record(
+        family: str, index: tuple[int, ...], source: tuple[int, ...], conjugated: bool, real: bool
+    ) -> None:
+        entry = sets[family]
+        entry["exists"][index] = True
+        entry["kept"][index] = index == source
+        entry["source"][index] = np.ravel_multi_index(source, shapes[family])
+        entry["conjugated"][index] = conjugated and not real
+        entry["real"][index] = real
+
+    for c1 in range(n_channels):
+        for c2 in range(c1, n_channels):
+            if not pairs[c1, c2]:
+                continue
+            for j in scales:
+                for ell in orientations(j):
+                    ell_kept, other = kept(j, ell)
+                    real = c1 == c2 or real_filter(j)
+                    for family in ("S1", "S2"):
+                        record(family, (c1, c2, *j, *ell), (c1, c2, *j, *ell_kept), other, real)
+            # Both channel orders of S3 and S4 exist (M-CHAN).
+            for a, b in [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]:
+                for j3 in scales:
+                    for j2 in (j for j in scales if below(j, j3)):
+                        for l2 in orientations(j2):
+                            l2_kept, _ = kept(j2, l2)
+                            for l3 in orientations(j3):
+                                l3_kept, other = kept(j3, l3)
+                                record(
+                                    "S3",
+                                    (a, b, *j2, *j3, *l2, *l3),
+                                    (a, b, *j2, *j3, *l2_kept, *l3_kept),
+                                    other,
+                                    real_filter(j3),
+                                )
+                        for j1 in (j for j in scales if below(j, j2)):
+                            for l1 in orientations(j1):
+                                for l2 in orientations(j2):
+                                    for l3 in orientations(j3):
+                                        l3_kept, conjugated = kept(j3, l3)
+                                        left = (a, kept(j1, l1)[0])
+                                        right = (b, kept(j2, l2)[0])
+                                        # The Hermitian symmetry at j₁ = j₂: the channel first,
+                                        # then the orientation in the order of the grid.
+                                        if j1 == j2 and left > right:
+                                            left, right = right, left
+                                            conjugated = not conjugated
+                                        orientations_kept = (*left[1], *right[1], *l3_kept)
+                                        record(
+                                            "S4",
+                                            (a, b, *j1, *j2, *j3, *l1, *l2, *l3),
+                                            (left[0], right[0], *j1, *j2, *j3, *orientations_kept),
+                                            conjugated,
+                                            real_filter(j3) or (j1 == j2 and left == right),
+                                        )
+    return sets
+
+
+def spec_canonical_counts(
+    J: Any,  # noqa: N803
+    L: Any,  # noqa: N803
+    conjugate: Any,
+) -> dict[str, dict[str, dict[str, int]]]:
+    """The numbers of entries of S1 to S4, from the closed forms of M-CANON, without building a
+    grid. Implements M-CANON ("Counts").
+
+    Returns ``counts[pair][family]`` with ``pair`` ``"auto"`` (one channel, c₁ = c₂) or
+    ``"cross"`` (one pair c₁ < c₂, both channel orders of S3 and S4 together), and in each the
+    numbers ``"full"`` (the entries that exist), ``"kept"`` (those of the canonical set) and
+    ``"floats"`` (the reals they give to the vector: one for an entry real by construction, two
+    for any other). Scale by scale, with n(j) the number of orientations of the scale j, the
+    product of L_a over the blocks that j takes at a wavelet scale, and r(j) the number kept:
+    n(j) / 2 when its orientations go by pairs of conjugate filters
+    (``spec_canonical_orientation``), n(j) otherwise:
+
+    - S1 and S2 at j: n(j) entries, r(j) kept;
+    - S3 at j₂ ≤ j₃: n(j₂) n(j₃) entries, r(j₂) r(j₃) kept, in each channel order;
+    - S4 at j₁ ≤ j₂ ≤ j₃: n(j₁) n(j₂) n(j₃) entries in each channel order; kept, at j₁ ≠ j₂,
+      r(j₁) r(j₂) r(j₃) in each channel order; at j₁ = j₂, r(j₁) (r(j₁) + 1) / 2 · r(j₃) for an
+      auto term, r(j₁)² r(j₃) for a cross pair, in one channel order only.
+
+    A kept entry is one real when its last filter has no wavelet, for the auto S1 and S2, and
+    for the r(j₁) r(j₃) diagonal entries of an auto S4 at j₁ = j₂; two reals otherwise. ``mean``
+    and ``var`` add one real each per channel.
+    """
+    n_scales = [int(n) for n in J]
+    n_orient = [int(n) for n in L]
+    flags = [bool(c) for c in conjugate]
+    scales = list(np.ndindex(*(n + 1 for n in n_scales)))
+
+    def below(j: tuple[int, ...], k: tuple[int, ...]) -> bool:
+        return all(j_a <= k_a for j_a, k_a in zip(j, k, strict=True))
+
+    n: dict[tuple[int, ...], int] = {}
+    r: dict[tuple[int, ...], int] = {}
+    real: dict[tuple[int, ...], bool] = {}
+    for j in scales:
+        wavelet = _wavelet_blocks(j, n_scales)
+        n[j] = math.prod(n_orient[a] for a in wavelet)
+        paired = bool(wavelet) and all(flags[a] for a in wavelet)
+        r[j] = n[j] // 2 if paired else n[j]
+        real[j] = not wavelet
+
+    families = ("S1", "S2", "S3", "S4")
+    counts = {
+        pair: {family: {"full": 0, "kept": 0, "floats": 0} for family in families}
+        for pair in ("auto", "cross")
+    }
+
+    def add(pair: str, family: str, full: int, n_kept: int, floats: int) -> None:
+        counts[pair][family]["full"] += full
+        counts[pair][family]["kept"] += n_kept
+        counts[pair][family]["floats"] += floats
+
+    for j3 in scales:
+        parts = 1 if real[j3] else 2
+        for family in ("S1", "S2"):
+            add("auto", family, n[j3], r[j3], r[j3])
+            add("cross", family, n[j3], r[j3], parts * r[j3])
+        for j2 in (j for j in scales if below(j, j3)):
+            add("auto", "S3", n[j2] * n[j3], r[j2] * r[j3], parts * r[j2] * r[j3])
+            add("cross", "S3", 2 * n[j2] * n[j3], 2 * r[j2] * r[j3], 2 * parts * r[j2] * r[j3])
+            for j1 in (j for j in scales if below(j, j2)):
+                full = n[j1] * n[j2] * n[j3]
+                if j1 != j2:
+                    n_kept = r[j1] * r[j2] * r[j3]
+                    add("auto", "S4", full, n_kept, parts * n_kept)
+                    add("cross", "S4", 2 * full, 2 * n_kept, 2 * parts * n_kept)
+                else:
+                    n_kept = r[j1] * (r[j1] + 1) // 2 * r[j3]
+                    diagonal = r[j1] * r[j3]
+                    add("auto", "S4", full, n_kept, parts * n_kept - (parts - 1) * diagonal)
+                    n_kept = r[j1] ** 2 * r[j3]
+                    add("cross", "S4", 2 * full, n_kept, parts * n_kept)
+    return counts
+
+
+def spec_flatten_canonical(
+    stats: Statistics,
+    sets: dict[str, dict[str, Array]],
+    keep_batch_dim: bool = False,
+    mean_along_batch: bool = False,
+    mask_st: Any = None,
+) -> Array:
+    """The canonical set as one real vector. Implements M-CANON ("The vector").
+
+    The families in the order of M-FLAT, ``mean``, ``var``, S1, S2, S3, S4, then PS when the
+    statistics hold it, each in the row-major order of its full grid; of S1 to S4, the kept
+    entries of ``sets`` (``spec_canonical_sets``) only; without the NaN entries. An entry real by
+    construction gives one real, its real part; any other gives two, its real part then its
+    imaginary part. Every entry of ``mean``, ``var`` and PS is kept and gives one real. The batch
+    axis, ``keep_batch_dim``, ``mean_along_batch`` and ``mask_st`` are those of ``spec_flatten``
+    (M-FLAT).
+
+    The squared Euclidean norm of the vector is the sum of the squared moduli of the kept
+    entries, so the squared distance of two such vectors is the loss of the syntheses on the
+    canonical set (M-CANON, "The vector").
+    """
+    pieces: list[list[Array]] = []  # for each family, the reals of each batch element
+    for family in FAMILIES + (("PS",) if "PS" in stats else ()):
+        x = np.asarray(stats[family])
+        if mean_along_batch:
+            x = x.mean(axis=0, keepdims=True)
+        if family in sets:
+            kept, real = sets[family]["kept"], sets[family]["real"]
+            if kept.shape != x.shape[1:]:
+                raise ValueError(
+                    f"{family} has shape {x.shape[1:]} after its batch axis, but its canonical "
+                    f"set has shape {kept.shape} (M-CANON); build the sets with the channels, J "
+                    "and L of the statistics."
+                )
+            kept, real = kept.reshape(-1), real.reshape(-1)
+        else:
+            kept = np.ones(x[0].size, dtype=bool)
+            real = np.ones(x[0].size, dtype=bool)
+        x = x.reshape(x.shape[0], -1)
+        present = ~np.isnan(x) & kept
+        if keep_batch_dim and not (present == present[0]).all():
+            raise ValueError("keep_batch_dim: the NaN differ between batch elements (M-FLAT).")
+        reals = []
+        for b in range(x.shape[0]):
+            values = x[b, present[b]]
+            parts = np.stack([values.real, values.imag], axis=-1)
+            # One real for an entry real by construction, two for any other (M-CANON).
+            two = np.stack([np.ones(values.size, dtype=bool), ~real[present[b]]], axis=-1)
+            reals.append(parts[two].astype(np.float64))
+        pieces.append(reals)
+    if keep_batch_dim:
+        n_batch = len(pieces[0])
+        flat = np.stack([np.concatenate([reals[b] for reals in pieces]) for b in range(n_batch)])
+    else:
+        # The batch axis flattened with the rest: family by family, as M-FLAT.
+        flat = np.concatenate([part for reals in pieces for part in reals])[None, :]
+    if mask_st is not None:
+        keep = np.asarray(mask_st, dtype=bool)
+        if keep.shape != (flat.shape[1],):
+            raise ValueError(
+                f"mask_st has shape {keep.shape}; its length must be the vector's, "
+                f"{flat.shape[1]} (M-FLAT)."
+            )
+        flat = flat[:, keep]
+    canonical: Array = flat if keep_batch_dim else flat.reshape(-1)
+    return canonical

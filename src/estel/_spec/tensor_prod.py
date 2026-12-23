@@ -2090,3 +2090,36 @@ def spec_apply_tensor_prod(
     if flatten:  # 6
         out["vector"] = common.spec_flatten(out, flatten_complex=True)
     return out
+
+
+# ---------------------------------------------------------------------- canonical set
+
+
+def spec_conjugate_blocks_tensor_prod(blocks: Sequence[int], L: Sequence[int]) -> list[bool]:  # noqa: N803
+    """For each block, whether its two orientations are a filter and its conjugate: a 1D block
+    with L_a = 2 (M-WAV-1D, M-W1-TENSORPROD, "Why L = 2 in 1D blocks"), and no other. Implements
+    M-CANON ("Conjugate orientations"), written ahead of its engine (LF20)."""
+    blocks = _check_blocks(blocks)
+    return [ndim == 1 and int(n) == 2 for ndim, n in zip(blocks, L, strict=True)]
+
+
+def spec_canonical_sets_tensor_prod(
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    n_channels: int = 1,
+    cross_matrix: Any = None,
+) -> dict[str, dict[str, Array]]:
+    """The canonical set of S1 to S4 of a tensor product, on their full grids with J_a + 1
+    scales along each block. Implements M-CANON ("Tensor products"), written ahead of its engine
+    (LF20).
+
+    ``common.spec_canonical_sets`` with the blocks of ``spec_conjugate_blocks_tensor_prod``. A
+    filter whose wavelets are all in 1D blocks with L_a = 2, the other blocks at their low-pass
+    scale, has its conjugate among the filters: of the two, the one whose first wavelet block
+    has l_a = 0 is kept. So it is at every scale of a product of 1D blocks, and, in a product
+    with a 2D block, at the scales that take every 2D block at its low-pass scale. Nothing calls
+    this function yet: ``spec_apply_tensor_prod`` returns the full grids of M-CHAN.
+    """
+    conjugate = spec_conjugate_blocks_tensor_prod(blocks, L)
+    return common.spec_canonical_sets(n_channels, J, L, conjugate, cross_matrix)
