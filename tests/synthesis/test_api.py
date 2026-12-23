@@ -588,8 +588,8 @@ def _other_format(path: Path) -> None:
         ),
         pytest.param(
             _other_format,
-            r"checkpoint format 99; this version of ESTEL reads format 1\. Resume it with the "
-            "version of ESTEL that wrote it",
+            r"checkpoint format 99; this version of ESTEL reads the formats \[1, 2\]\. Resume "
+            "it with the version of ESTEL that wrote it",
             id="other-format",
         ),
     ],

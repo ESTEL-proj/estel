@@ -57,6 +57,7 @@
   - [5.7 Operators — M-SYN-OPS](#57-operators--m-syn-ops)
   - [5.8 What ESTEL adds](#58-what-estel-adds)
   - [5.9 Open points found in the synthesis code](#59-open-points-found-in-the-synthesis-code)
+  - [5.10 Preconditioning — M-SYN-PRECOND](#510-preconditioning--m-syn-precond)
 
 ## 1. 2D
 
@@ -1502,7 +1503,7 @@ With Φ(u) the flattened statistics of the running field, computed with `norm="r
 
 ### 5.5 Optimiser — M-SYN-LBFGS
 
-L-BFGS of PyTorch (`torch.optim.LBFGS`), in one call of `step`, on one parameter: the whole running batch `(nbatch, Nc, N1, N2)`.
+L-BFGS of PyTorch (`torch.optim.LBFGS`), in one call of `step`, on one parameter: the whole running batch `(nbatch, Nc, N1, N2)`. In ESTEL since LF70, on 2D data with the spectrum in the loss, that parameter is the variable v of M-SYN-PRECOND, of the same shape, of which the running batch is a filtered copy; the settings below are unchanged.
 
 | Setting | Value |
 | --- | --- |
@@ -1560,7 +1561,7 @@ The user-level functions build two operators, one for the target and one for the
 
 ### 5.8 What ESTEL adds
 
-Checkpoints (transfer document, Part II, §9.2 and §12.9): the state of the optimiser, the running field and the seed are saved every `checkpoint_every` iterations, and a run resumed from a checkpoint continues the same trajectory on the same device. Since LF59 a checkpoint also says what the start was (M-SYN-INIT), which the manifest of a resumed run repeats. No STL counterpart.
+Checkpoints (transfer document, Part II, §9.2 and §12.9): the state of the optimiser, the running field and the seed are saved every `checkpoint_every` iterations, and a run resumed from a checkpoint continues the same trajectory on the same device. Since LF59 a checkpoint also says what the start was (M-SYN-INIT), which the manifest of a resumed run repeats. Since LF70 the field it holds is the variable that L-BFGS optimises, v of M-SYN-PRECOND where the preconditioning applies, with what rebuilds its filter. No STL counterpart.
 
 ### 5.9 Open points found in the synthesis code
 
@@ -1586,3 +1587,50 @@ The rule of §1.11 applies. OP-39 also concerns syntheses; for the loss it is cl
 | OP-100 | `synthesize_from_stats` with `mean_field=True`, the default, fails on statistics computed with `standardize=False`: it averages `mean_pre_std`, which is `None` (`AttributeError`), in `master` (2D) and `HealpixUpdate` (HEALPix) alike. With `mean_field=False` the field is returned without de-standardisation (M-SYN-OUT; read from the code) | ESTEL keeps its behaviour since T6.1 (M-SYN-OUT): it de-standardises only statistics computed with `standardize=True`, and otherwise returns the field in the units of the statistics, whatever `mean_field`, on 2D and HEALPix data alike. STL's failure is not reproduced: a recorded exception to transfer document, Part II, §9.2 (decision on #163) | differs |
 | OP-101 | On HEALPix, `running_shape` (a running field of another resolution) fails: the running field is wrapped in the target's geometry (`new_like`). Measured: a target at `nside` 8 with `running_shape=(3072,)` raises `ValueError: Expected 768 pixels, got 3072.`, from maps and from statistics alike. STL has no working HEALPix synthesis at another depth | ESTEL keeps `running_shape` for 2D fields, and refuses it on HEALPix data with a clear error in 1.0.0: STL never computes a HEALPix synthesis at another depth (transfer document, Part II, §9.2; golden rule 11; decision on #163) | differs |
 | OP-122 | STL's synthesis functions have the switches `prefilter_Nyquist` (the Nyquist pre-filter, `True` by default) and `adhoc_weights` (the weights 3.5 for S3 and 3.5² for S4, the default) | ESTEL has neither switch: it always applies the pre-filter to 2D fields (M-SYN-NYQ; not to HEALPix fields, OP-77) and always applies the weights (OP-51). A switch would be a new capability (`AGENTS.md`, golden rule 11) | differs |
+
+### 5.10 Preconditioning — M-SYN-PRECOND
+
+**Status:** ESTEL only, since LF70 (card LF70; proposed decision of 24 December 2026, `docs/register/decisions.md`). STL has no counterpart: its L-BFGS optimises the running field itself (M-SYN-LBFGS).
+
+On 2D data, when the loss holds the spectrum, L-BFGS does not optimise the running field u but a variable v of the same shape, of which u is a filtered copy:
+
+```latex
+u = \mathcal F^{-1}\big(A\; \mathcal F(v)\big), \qquad
+A(\mathbf{k}) = \begin{cases}
+\sqrt{A_{\text{law}}}\;\, s\;\, |\mathbf{f}(\mathbf{k})|^{-(\beta - \beta_0)/2} & \mathbf{k} \neq 0 \text{ kept by M-SYN-NYQ} \\
+1 & \mathbf{k} = 0 \\
+0 & \mathbf{k} \text{ not kept}
+\end{cases}, \qquad
+s^2 = \frac{1}{N_1 N_2} \sum_{\mathbf{k} \neq 0\ \text{kept}} |\mathbf{f}(\mathbf{k})|^{-\beta_0}, \qquad \beta_0 = 2
+```
+
+- **β and A\_law** are the index, at most 4, and the amplitude of the power law of the target (M-SYN-INIT, "Power law"), one pair per channel, and per running field with a reference per map; |𝐟| is the frequency in cycles per pixel, on the grid of the running fields.
+- **The loss is unchanged.** It is 𝓛(u) of M-SYN-LOSS, computed on u = F⁻¹(A F(v)): the statistics are those of u, and the target, its reference and the weights are the same. Only the variable of L-BFGS changes: the gradient with respect to v is the gradient with respect to u filtered by A, which is real and even. The settings of M-SYN-LBFGS are unchanged.
+- **The start** is v₀ = F⁻¹(F(u₀) / A) on the modes kept, and 0 on the others, with u₀ the pre-filtered start of M-SYN-INIT, Gaussian or given: F⁻¹(A F(v₀)) is u₀. For the Gaussian start, v₀ is the white noise of the seed with the spectrum |𝐟|^(−β₀) / s², a Gaussian field of index β₀ and unit expected variance: this is what s is for. The factor √A\_law s is one number per channel: it sets the scale of v, which matters for the first step of L-BFGS only.
+- **The result** is u = F⁻¹(A F(v)) of the last iterate, de-standardised as in M-SYN-OUT.
+- **Beyond the disc.** A is 0 on the modes that the pre-filter removes: u has no power there at any evaluation, to rounding, whatever L-BFGS does to v. Where the preconditioning applies, this is the projection of the running field that LF59 decided on 25 November 2026 ("the loss is computed on P(v)").
+- **Why β₀ = 2.** Each statistic of the loss is divided by its value on the target (M-NORM), so the loss counts relative errors, band by band. A band of scale j averages N\_j modes of power P\_j each; the curvature of the loss along one of those modes goes as 1 / (N\_j P\_j). In two dimensions N\_j goes as k\_j², so the curvature in u goes as k^(β−2) for a target of spectrum k^(−β): the same at every scale for β = 2, equal power per octave, larger on the small scales for a steeper target, and on the large scales for a white one. With A proportional to k^(−(β−2)/2) the curvature in v is the same at every scale, whatever β. It is an argument on orders of magnitude, not a proof; "Measured" is the evidence. The same argument gives β₀ = d in d dimensions; only d = 2 was measured.
+- **When it applies.** Whenever the power law of M-SYN-INIT exists: 2D data, the spectrum in the loss, every bin of the target's spectrum positive; with the Gaussian start as with a given one. Otherwise (`compute_PS=False`, HEALPix data, statistics without a spectrum) L-BFGS optimises u, as in STL. There is no switch. The manifest of a run says which (`manifest["preconditioning"]`: the kind `"none"`, or `"power_law"` with β, ln A\_law and β₀).
+- **Checkpoints** (§5.8) hold v, and β, ln A\_law and β₀, from which a resumed run rebuilds A without fitting again. Their format is 2, so that a version of ESTEL before LF70, which reads format 1 and takes the field for u, refuses them. A checkpoint of format 1, which says nothing of a variable, holds u, and its run resumes with u as its variable.
+- **Cost:** one pair of FFTs per evaluation of the loss. Measured per evaluation, on one thread: 2.3·10⁻² s against 2.2·10⁻² s at 64 × 64, and 0.110 s against 0.108 s at 128 × 128.
+- **Measured** (the study and the 40 targets of M-SYN-INIT, "Measured", run before the index was bounded at 4, which three of them exceed by 0.05 to 0.24; every run from the Gaussian start of LF59, 300 iterations). The evaluations of the loss before it first comes to a tenth of the loss between the target and an independent realisation of its process, at 64 × 64 / 128 × 128, without the variable and with it for four values of β₀:
+
+| target | no variable | β₀ = 0 | β₀ = 1 | β₀ = 2 | β₀ = 3 |
+| --- | --- | --- | --- | --- | --- |
+| Gaussian, index 0 | 22 / 23 | 22 / 21 | 18 / 18 | 17 / 16 | 19 / 19 |
+| Gaussian, index 2 | 14 / 14 | 23 / 21 | 17 / 16 | 14 / 14 | 16 / 22 |
+| Gaussian, index 3 | 17 / 23 | 22 / 20 | 17 / 16 | 14 / 16 | 17 / 25 |
+| Gaussian, index 4 | 29 / 52 | 23 / 24 | 18 / 19 | 15 / 16 | 17 / 20 |
+| exponential, index 0 | 29 / 47 | 28 / 48 | 18 / 25 | 13 / 17 | 14 / 20 |
+| exponential, index 2 | 13 / 13 | 27 / 28 | 16 / 16 | 14 / 14 | 14 / 21 |
+| exponential, index 3 | 14 / 16 | 20 / 27 | 13 / 13 | 11 / 10 | 14 / 18 |
+| exponential, index 4 | 17 / 38 | 20 / 29 | 11 / 16 | 10 / 11 | 9 / 15 |
+
+  - With β₀ = 2 every target needs 10 to 17 evaluations, whatever its index and its size, where it needs 13 to 52 without the variable; β₀ = 2 is the best of the four values, or within one evaluation of the best, in each of the 16 groups of targets.
+  - The loss after 100 iterations, at 128 × 128, without the variable and with β₀ = 2: 35.4 and 1.46 for the exponential targets of index 4 (91 from the white start of 1.0.0), 1.28 and 0.55 for the Gaussian targets of index 4, 0.52 and 0.30 for the white Gaussian targets, 0.36 and 0.35 at index 2, where A is a constant.
+  - After 300 iterations, the distance to the target in units of the scatter between realisations, on S1, S2, S3 and S4 (the RMS over each family, averaged over the targets): 0.52, 0.27, 0.45 and 0.64 without the variable, 0.22, 0.10, 0.34 and 0.50 with it, at 128 × 128; 0.13, 0.05, 0.19, 0.30 and 0.12, 0.05, 0.18, 0.27 at 64 × 64.
+- **Not taken**, and measured in the same study:
+  - **A = √PS\_target**, that is β₀ = 0, the card as registered on 25 November 2026, with which a white v gives the start of LF59: it needs more evaluations than no variable on every target of index 2 (21 to 28 against 13 to 14) and in three groups of four at index 3, and gains only at index 4: a white variable is itself badly conditioned in two dimensions.
+  - **The target filtered, the result filtered back** (the maintainer's words of 23 December 2026): the target filtered by k^((β−β₀)/2), synthesised in that space on the statistics of the filtered maps, and the result filtered by the inverse. It is another model: its statistics are those of the filtered field. To β₀ = 2 it converges in its own space as the variable above does on the loss of the target as given (Gaussian targets of index 4 at 128 × 128, loss over the reference level of its space after 10, 30 and 100 iterations: 0.086, 0.025 and 0.010; the variable: 0.11, 0.032 and 0.015). Brought back, its fields are 1.8 to 4 times further from the target on S1 to S4 than those of the variable (0.42, 0.28, 0.69 and 0.90 at 128 × 128), still within the scatter between realisations, and closer on the spectrum above the last bin centre. To β₀ = 0, white, it is slower (0.15, 0.055, 0.017) and 2.2 to 6.7 times further (1.03, 0.58, 1.06, 1.26). The orders of magnitude of the statistics that the loss compares do not depend on the space, since they are divided by the target's: the medians of log₁₀ of the normalised S1, S3 and S4 are the same within 0.1 in the three spaces; the raw S2 span 0.05 to 0.2 decades over the scales in the space of index 2, against up to 2.3 for the targets as given and 1.7 to 2.4 in the white space.
+- **Checked** (`tests/synthesis/test_precond.py`, float64; `tests/synthesis/test_definitions.py` for the loss): A equals the definition above, written in NumPy, to 1e-12 (16 × 16 and 16 × 24, two channels), is 1 at the zero mode, 0 on the modes that the pre-filter removes, and a constant on the others for β = 2. At the Gaussian start, v₀ is the white noise of the seed with the spectrum |𝐟|^(−2) / s², to 1e-11 of its largest mode, and F⁻¹(A F(v₀)) is u₀ to 1e-12. After a run of `max_iter` 8 from a white start that is given, the field has no power beyond the disc, to 1e-12 of its largest mode, and the last loss of the run is 𝓛 of M-SYN-LOSS at that field, to 1e-9. The loss handed to L-BFGS, at the variable it is handed, is the formula of M-SYN-LOSS at F⁻¹(A F(v)). A run resumed from a checkpoint follows the same trajectory, bit for bit; a checkpoint that says nothing of a variable resumes on the trajectory of a run without it.
+- **Source:** none in STL.

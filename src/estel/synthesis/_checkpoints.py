@@ -1,11 +1,16 @@
 """Synthesis checkpoints (transfer document, Part II, §9.2 and §12.9; maths.md §5.8; task T6.1).
 
-A checkpoint is one ``.npz`` file, written without pickle: the running field u (in the
-standardised units of the target, M-SYN-INIT), the loss after each iteration so far, the
+A checkpoint is one ``.npz`` file, written without pickle: the variable that L-BFGS optimises,
+the loss after each iteration so far, the
 optimizer state of ``Backend.lbfgs`` (its NumPy arrays under ``state.<name>``, its Python
 scalars in the manifest), and a JSON manifest: the format, the settings of the run, which a
 resumed run must share, the iterations and evaluations done, the seed of the start and, since
 LF59, what the start was (``start``, as the manifest of a run reports it).
+
+The variable is the running field u (in the standardised units of the target, M-SYN-INIT),
+or, since LF70, where the preconditioning applies, the variable v of which u is a filtered
+copy (M-SYN-PRECOND); the manifest then holds what rebuilds the filter (``preconditioning``).
+A checkpoint whose manifest says nothing of it, written before LF70, holds u.
 """
 
 from __future__ import annotations
@@ -22,8 +27,12 @@ from numpy.typing import NDArray
 from ..backend._protocol import LbfgsState
 from ..io._files import write_npz
 
-FORMAT = 1
-"""The version of the checkpoint format."""
+FORMAT = 2
+"""The version of the checkpoint format written: 2 since LF70, whose field can be the variable
+v of M-SYN-PRECOND, so that a version of ESTEL that knows only format 1, where the field is
+always u, refuses the file instead of reading v as u."""
+READ_FORMATS = (1, 2)
+"""The formats this version reads: a file of format 1 holds u and no ``preconditioning``."""
 _STATE = "state."
 _MANIFEST = "manifest"
 
@@ -33,14 +42,16 @@ class Checkpoint:
     """What a checkpoint file holds."""
 
     field: NDArray[Any]
-    """u, ``(n_batch, Nc, N1, N2)`` on 2D data and ``(n_batch, Nc, Npix)`` on HEALPix data, in the
-    standardised units of the target."""
+    """The variable of L-BFGS, ``(n_batch, Nc, N1, N2)`` on 2D data and ``(n_batch, Nc, Npix)``
+    on HEALPix data: u, in the standardised units of the target, or v of M-SYN-PRECOND when
+    ``meta`` holds a ``preconditioning`` of the kind ``power_law``."""
     losses: NDArray[Any]
     """The loss after each iteration so far."""
     state: LbfgsState
     """The optimizer state, to resume the run."""
     meta: dict[str, Any]
-    """The settings of the run, ``n_iter``, ``n_evals``, ``seed`` and ``start``."""
+    """The settings of the run, ``n_iter``, ``n_evals``, ``seed``, ``start`` and
+    ``preconditioning``."""
 
 
 def path_for(directory: str | os.PathLike[str], n_iter: int) -> Path:
@@ -81,10 +92,11 @@ def load(path: str | os.PathLike[str]) -> Checkpoint:
             f"resume_from={str(path)!r} is not a synthesis checkpoint ({error}). Pass a file "
             "written by a synthesis with checkpoint_dir."
         ) from error
-    if manifest.get("format") != FORMAT:
+    if manifest.get("format") not in READ_FORMATS:
         raise ValueError(
             f"{path} has checkpoint format {manifest.get('format')!r}; this version of ESTEL "
-            f"reads format {FORMAT}. Resume it with the version of ESTEL that wrote it."
+            f"reads the formats {list(READ_FORMATS)}. Resume it with the version of ESTEL that "
+            "wrote it."
         )
     state: LbfgsState = {
         **manifest["state"],

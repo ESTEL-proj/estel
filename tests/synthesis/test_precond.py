@@ -188,7 +188,10 @@ def test_checkpoints_hold_the_variable_and_resume_the_run(
     old = _checkpoints.load(early.checkpoints[0])
     meta = {key: value for key, value in old.meta.items() if key != "preconditioning"}
     path = tmp_path / "old" / "checkpoint_000002.npz"
-    _checkpoints.save(path, _checkpoints.Checkpoint(old.field, old.losses, old.state, meta))
+    with monkeypatch.context() as patch:  # written as format 1, the format before LF70
+        patch.setattr(_checkpoints, "FORMAT", 1)
+        _checkpoints.save(path, _checkpoints.Checkpoint(old.field, old.losses, old.state, meta))
+    assert _checkpoints.FORMAT == 2
     again = estel.synthesize_from_maps(target, max_iter=4, resume_from=path, **OPTIONS)
     assert again.manifest["preconditioning"] == {"kind": "none"}
     np.testing.assert_array_equal(again.losses, before.losses)

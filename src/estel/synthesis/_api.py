@@ -6,7 +6,10 @@ the pre-filter of the geometry, the standardisation of the target, the
 weighted loss on the complex form of the flattened statistics, the 2D power spectrum included,
 and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). The Gaussian start is ESTEL's since LF59: a
 power law fitted on the target, or a white noise with its variance (M-SYN-INIT); a start that
-is given is used as in STL. What ESTEL adds is checkpoints (maths.md §5.8).
+is given is used as in STL. Since LF70, on 2D data with the spectrum in the loss, L-BFGS
+optimises a variable of spectral index 2, of which the running field is a filtered copy; the
+loss and its statistics are those of the running field, unchanged (M-SYN-PRECOND). What ESTEL
+adds besides is checkpoints (maths.md §5.8).
 In 1.0.0 the fields are periodic 2D fields or full HEALPix skies, without missing values (LF47);
 HEALPix fields are synthesised without the pre-filter and without the spectrum (OP-77, LF24).
 Syntheses run on the PyTorch backend only (LF1).
@@ -166,7 +169,10 @@ class SynthesisResult:
         start (``start``: its ``kind``, ``"power_law"`` with the ``index`` β and the
         ``log_amplitude`` ln A, nested lists of shape ``(Nr, Nc)``, one entry per row of the
         target's reference and per channel, ``"white"``, ``"given"``, or ``"unknown"``
-        for a run resumed from a checkpoint of an earlier version; M-SYN-INIT), the
+        for a run resumed from a checkpoint of an earlier version; M-SYN-INIT), the variable
+        that L-BFGS optimised (``preconditioning``: the kind ``"power_law"`` with the
+        ``index``, the ``log_amplitude`` and the ``standard_index`` of its filter, or
+        ``"none"`` when it optimised the running field itself; M-SYN-PRECOND), the
         shapes, the operator's J and L, the power spectrum in the loss (``spectrum``: its
         number of bins, J, J_min and estimator, or ``None`` without it), the settings of
         L-BFGS, the weights, the versions of ESTEL and of its references, and the checkpoint the
@@ -207,6 +213,11 @@ def synthesize_from_maps(
 ) -> SynthesisResult:
     """Synthesise ``n_batch`` fields whose statistics match those of the target maps (maths.md
     section 5).
+
+    On 2D data with the spectrum in the loss, L-BFGS optimises a variable of spectral index 2,
+    of which the fields are a filtered copy, with no power beyond the disc of the pre-filter;
+    the loss and its statistics are those of the fields (M-SYN-PRECOND). The manifest of the
+    result says so (``manifest["preconditioning"]``).
 
     Parameters
     ----------
@@ -416,6 +427,9 @@ def synthesize_from_stats(
     If ``stats`` were computed with ``standardize=True``, the fields are de-standardised with the
     removed means and standard deviations, averaged over the batch with ``mean_field``
     (M-SYN-OUT, OP-72); otherwise they are left in the units of the statistics.
+
+    With the spectrum in the loss, L-BFGS optimises a variable of spectral index 2, of which
+    the fields are a filtered copy, as for :func:`synthesize_from_maps` (M-SYN-PRECOND).
 
     Parameters
     ----------
