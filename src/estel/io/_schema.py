@@ -34,15 +34,19 @@ from numpy.typing import NDArray
 from .._reference import STATISTICS_REFERENCE, SYNTHESIS_REFERENCE
 from ._files import write_npz
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 """The version of the schema this version of ESTEL writes; files of another version are refused,
 and a change of the schema is a minor (reference, §7.1, "Saved files"). Reset to 1 at the 1.0.0
 release: the files written before it are not supported, and those numbered as a version this one
-reads (1 and 2 were formats of step 1) are not refused by their number (transfer document,
+reads (1 to 3 were formats of step 1) are not refused by their number (transfer document,
 Part IV, §22, P2B-08). Version 2: the plan of a tensor product holds its mask of missing values,
 ``plan__mask``, of the spatial shape (LF8); the statistics of 1D, 2D and HEALPix data hold the
 low-pass scale J, which their plan declares, ``"lowpass"`` (LF6: a file without it is refused,
-``STStatistics.load``); files of version 1, those of 1.0.0, are refused."""
+``STStatistics.load``). Version 3: the statistics hold the canonical set (maths.md M-CANON;
+LF20), and a family that leaves entries out says, per kind of chunk, which entry each one is read
+from, whether as its conjugate, and which chunks are read from the other channel order
+(``family__<i>__source``, ``__conjugate``, ``__mirrored``). Files of versions 1 and 2 are
+refused."""
 
 META = "__meta__"
 """The name of the member holding the JSON document."""

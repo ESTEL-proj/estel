@@ -205,28 +205,17 @@ def test_default_reductions_equal_stl(name: str, dtype: DType) -> None:
 
 
 @pytest.mark.parametrize(("name", "dtype"), _configs(whole=True))
-def test_default_vectors_equal_stl(name: str, dtype: DType) -> None:
-    """The five flat vectors of the case, PS last (M-FLAT; its real part only in the real form,
-    OP-37), without the terms of the low-pass scale, which STL does not compute (LF6)."""
+def test_default_reduced_vector_equals_stl(name: str, dtype: DType) -> None:
+    """The flat vector of the reduced statistics of the case, PS last (M-FLAT; its real part
+    only, OP-37), without the terms of the low-pass scale, which STL does not compute (LF6). The
+    four vectors of the statistics that are not reduced are the canonical set (maths.md M-CANON;
+    LF20), no longer STL's: the oracle checks them (``tests/spec/test_flatten.py``)."""
     run = _run(name, dtype)
     reduced = run.reduced["iso_angular_scale"]
-    grids = {f: _numpy(run.store.full_grid(f)) for f in FAMILIES}
-    averaged = {f: grid.mean(axis=0, keepdims=True) for f, grid in grids.items()}
     of_reduced = {f: _numpy(reduced.full_grid(f)) for f in FAMILIES}
-    vectors = {
-        "vector": (run.store._to_complex_vector(), grids, False),
-        "vector_real": (run.store.to_vector(), grids, True),
-        "vector_batch_mean": (
-            run.store._to_complex_vector(mean_along_batch=True),
-            averaged,
-            False,
-        ),
-        "load_vector": (run.load._to_complex_vector(), grids, False),
-        "vector_reduced": (reduced.to_vector(), of_reduced, True),
-    }
-    for key, (vector, of_vector, flat) in vectors.items():
-        lowpass = lowpass_in_vector(of_vector, FAMILIES, flatten_complex=flat)
-        assert_parity(_numpy(vector)[~lowpass], run.arrays[f"{name}_{key}"], dtype)
+    lowpass = lowpass_in_vector(of_reduced, FAMILIES, flatten_complex=True)
+    expected = run.arrays[f"{name}_vector_reduced"]
+    assert_parity(_numpy(reduced.to_vector())[~lowpass], expected, dtype)
 
 
 def test_fixture_covers_the_default_path() -> None:

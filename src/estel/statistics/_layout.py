@@ -5,8 +5,13 @@ tasks T2.15, T3.7).
 The statistics are stored in one real buffer ``(Nb, n_floats)``: every coefficient STL computes,
 those of the low-pass scale on 1D, 2D and HEALPix data (maths.md M-LOWPASS), and no other, each
 real entry as one float (mean, var, the auto S1 and S2, the diagonal of S4, every entry of PS),
-each complex entry as two consecutive floats, (re, im). STL's conjugate duplicates are kept
-(reference, §10.5.8, option a). Nothing is NaN: absent coefficients are not stored.
+each complex entry as two consecutive floats, (re, im). On 1D and 2D data the buffer holds the
+canonical set (maths.md M-CANON; LF20): one entry of each group of coefficients that equal one
+another or their conjugates, the others being read from it (``FamilyGrid.source``,
+``conjugate``, ``mirrored``; :func:`unpack`), and the entries whose last filter is the low-pass
+filter as one float. On HEALPix data and tensor products STL's conjugate duplicates are kept
+(reference, §10.5.8, option a) until their engine follows. Nothing is NaN: absent coefficients
+are not stored.
 
 :class:`Layout` describes the buffer, statically, by chunks (T3.7): for each family its full-grid
 view (``_grid.FamilyGrid``: named axes, coordinates, and its chunks, one per channel pair and
@@ -203,14 +208,37 @@ def orientation_positions(orientations: tuple[int, ...]) -> NDArray[np.int64]:
     return found
 
 
-def within_chunk(real: NDArray[np.bool_]) -> NDArray[np.int64]:
+def within_chunk(
+    real: NDArray[np.bool_], stored: NDArray[np.bool_] | None = None
+) -> NDArray[np.int64]:
     """``(n_kinds, n_orientations, 2)``: for each kind of chunk, the float of the real and of
     the imaginary part of each entry within the chunk, -1 for the imaginary part of a real
-    entry."""
-    counts = 1 + (~real).astype(np.int64)
+    entry, and for both parts of an entry that the chunk does not store (``stored``,
+    ``FamilyGrid.stored``: every entry by default)."""
+    held = np.ones(real.shape, dtype=bool) if stored is None else stored
+    counts = held * (1 + (~real).astype(np.int64))
     first = np.cumsum(counts, axis=1) - counts
-    found: NDArray[np.int64] = np.stack([first, np.where(real, -1, first + 1)], axis=-1)
+    found: NDArray[np.int64] = np.stack(
+        [np.where(held, first, -1), np.where(held & ~real, first + 1, -1)], axis=-1
+    )
     return found.astype(np.int64)
+
+
+def conjugate_code(floats: NDArray[np.int64]) -> NDArray[np.int64]:
+    """The floats ``floats`` (≥ 0) marked as read with their sign changed, in a table of
+    :func:`within_chunk`: the imaginary part of an entry that is the conjugate of the entry it is
+    read from (maths.md M-CANON). Its own inverse; -1, a part that is not stored, is left."""
+    found: NDArray[np.int64] = np.where(floats == -1, -1, -floats - 2)
+    return found
+
+
+def mirror_chunks(grid: FamilyGrid, chunks: NDArray[np.int64]) -> NDArray[np.int64]:
+    """For the chunks ``chunks`` of ``grid`` (positions among its chunks), the chunk with the two
+    channels exchanged, that the entries of a chunk of a mirrored kind are read from
+    (``FamilyGrid.mirrored``; M-CANON); -1 where the family has no such chunk."""
+    positions = grid.chunks[chunks].astype(np.int64)
+    exchanged = np.concatenate([positions[:, 1:2], positions[:, 0:1], positions[:, 2:]], axis=1)
+    return chunk_index(grid).find(flat_positions(exchanged, grid.chunk_shape))
 
 
 @dataclass(frozen=True, eq=False)
@@ -350,7 +378,7 @@ class Layout:
         """The entries of family ``name``, in the order of the buffer, computed on demand from
         its chunks: for the tests and the plots, not for the maps."""
         grid = self.grid(name)
-        if grid.shapes is None:
+        if grid.shapes is None and grid.source is None:
             n_o = grid.n_orientations
             tail = orientation_positions(grid.orientations)
             positions = np.concatenate(
@@ -362,14 +390,18 @@ class Layout:
             )
             is_complex = ~grid.real[grid.kinds].reshape(-1)
         else:
+            # The entries that each kind of chunk stores (M-LOWPASS, M-CANON).
             kinds = [int(k) for k in grid.kinds]
             shapes = [grid.kind_shape(k) for k in range(grid.real.shape[0])]
+            held = [grid.stored_in(shape)[k] for k, shape in enumerate(shapes)]
             tails = [
                 np.stack(
                     [g.reshape(-1) for g in np.meshgrid(*grid.positions_in(s), indexing="ij")],
                     axis=1,
-                ).astype(np.int64)
-                for s in shapes
+                )
+                .astype(np.int64)
+                .reshape(-1, len(grid.orientations))[held[k]]
+                for k, s in enumerate(shapes)
             ]
             sizes = np.array([tails[k].shape[0] for k in kinds], dtype=np.int64)
             positions = np.concatenate(
@@ -379,7 +411,7 @@ class Layout:
                 ],
                 axis=1,
             )
-            reals = [grid.real_in(shape)[k] for k, shape in enumerate(shapes)]
+            reals = [grid.real_in(shape)[k][held[k]] for k, shape in enumerate(shapes)]
             is_complex = ~np.concatenate([reals[k] for k in kinds]).astype(bool)
         sizes = 1 + is_complex.astype(np.int64)
         start, stop = self.span(name)
@@ -387,24 +419,28 @@ class Layout:
         return FamilyEntries(grid, positions, is_complex, first.astype(np.int64), start, stop)
 
 
-def _canonical_kinds(
-    kinds: NDArray[np.int32], real: NDArray[np.bool_], shapes: NDArray[np.int32] | None = None
-) -> tuple[NDArray[np.int32], NDArray[np.bool_], NDArray[np.int32] | None]:
-    """The kinds renumbered in the order of their first chunk, equal rows of ``real`` (and of
-    ``shapes``) merged and unused rows dropped, so that equal families have equal tables."""
+KIND_TABLES = ("real", "shapes", "source", "conjugate", "mirrored")
+"""The fields of a ``FamilyGrid`` with one row per kind of chunk."""
+
+
+def _renumbered_kinds(
+    kinds: NDArray[np.int32], tables: Mapping[str, NDArray[Any] | None]
+) -> tuple[NDArray[np.int32], dict[str, NDArray[Any] | None]]:
+    """The kinds renumbered in the order of their first chunk, equal rows of ``tables`` (the
+    fields :data:`KIND_TABLES` of a grid, ``None`` for those it does not have) merged and unused
+    rows dropped, so that equal families have equal tables."""
+    given = {name: table for name, table in tables.items() if table is not None}
     if kinds.shape[0] == 0:
-        empty = None if shapes is None else np.zeros((0, shapes.shape[1]), dtype=np.int32)
-        return kinds.astype(np.int32), np.zeros((0, real.shape[1]), dtype=bool), empty
-    tables = (real,) if shapes is None else (real, shapes)
-    first_of_row, row_of_kind = _unique_rows(tables)
+        empty = {name: table[:0] for name, table in given.items()}
+        return kinds.astype(np.int32), {**dict.fromkeys(tables), **empty}
+    first_of_row, row_of_kind = _unique_rows(tuple(given.values()))
     merged = row_of_kind[kinds]
     used, first = np.unique(merged, return_index=True)
     rank = np.argsort(np.argsort(first))
     renumbered = rank[np.searchsorted(used, merged)]
     kept = first_of_row[used[np.argsort(first)]]
-    if shapes is None:
-        return renumbered.astype(np.int32), real[kept].astype(bool), None
-    return renumbered.astype(np.int32), real[kept].astype(bool), shapes[kept].astype(np.int32)
+    found = {name: table[kept].astype(table.dtype) for name, table in given.items()}
+    return renumbered.astype(np.int32), {**dict.fromkeys(tables), **found}
 
 
 def _unique_rows(tables: Sequence[NDArray[Any]]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
@@ -461,10 +497,20 @@ def build_layout(
         keys = band_rank[family.level_ids] * max(len(in_order), 1) + shape_rank[grid.kinds]
         used, chunk_rank = np.unique(keys, return_inverse=True)
         order = np.lexsort((flat, chunk_rank)).astype(np.int64)
-        kinds, real, shapes = _canonical_kinds(grid.kinds[order], grid.real, grid.shapes)
-        built = grid.replace(chunks=grid.chunks[order], kinds=kinds, real=real, shapes=shapes)
-        kept = ((built.chunks, grid.chunks), (kinds, grid.kinds), (real, grid.real))
-        if all(np.array_equal(a, b) for a, b in kept):
+        kinds, tables = _renumbered_kinds(
+            grid.kinds[order], {name: getattr(grid, name) for name in KIND_TABLES}
+        )
+        built = grid.replace(chunks=grid.chunks[order], kinds=kinds, **tables)
+        kept = ((built.chunks, grid.chunks), (kinds, grid.kinds), (built.real, grid.real))
+        same_sources = all(
+            (a is None and b is None) or (a is not None and b is not None and np.array_equal(a, b))
+            for a, b in (
+                (built.source, grid.source),
+                (built.conjugate, grid.conjugate),
+                (built.mirrored, grid.mirrored),
+            )
+        )
+        if same_sources and all(np.array_equal(a, b) for a, b in kept):
             built = grid  # a family that a map leaves as it is keeps its arrays, once in memory
         sizes = built.floats_per_kind[built.kinds]
         ranks = chunk_rank[order]
@@ -576,6 +622,10 @@ class GatherSingleDomain(NamedTuple):
     """How the dense S4 chunks, ``(Nb, n, n_orientations, 2)`` in the order of the buffer, are
     packed into the floats of S4, without the imaginary part of the diagonal (:func:`pack_runs`):
     one per orientation shape."""
+    s3_packs: tuple[Pack, ...] | None = None
+    """The same for the dense S3 chunks, in the canonical set (maths.md M-CANON): their entries
+    with j3 at the low-pass scale are real, and 1D data with L = 2 keep one orientation of two.
+    ``None`` where the floats of S3 are those of its dense chunks."""
 
 
 @functools.lru_cache(maxsize=64)
@@ -632,7 +682,10 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
                 for c1, c2 in ordered
                 for j1 in sorted(position[j3])
                 for j2 in sorted(position[j3])
-                if j1 <= j2 and (j1, j2, j3) in plan.s4
+                if j1 <= j2
+                and (j1, j2, j3) in plan.s4
+                # The order c1 > c2 of a cross S4 at j1 = j2 is not computed (M-CANON).
+                and not (plan._canonical and j1 == j2 and c1 > c2)
             ],
         )
         for j3 in second
@@ -658,7 +711,11 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
         "S4": [(*chunk, j3) for j3 in second for _, group in s4_chunks[j3] for chunk in group],
     }
     for name, chunks in found.items():
-        expected = [tuple(int(v) for v in r) for r in layout.grid(name).chunks.tolist()]
+        grid = layout.grid(name)
+        stores = np.ones(grid.n_chunks, dtype=bool)
+        if grid.mirrored is not None:
+            stores = ~grid.mirrored[grid.kinds]
+        expected = [tuple(int(v) for v in r) for r in grid.chunks[stores].tolist()]
         if chunks != expected:
             raise RuntimeError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the shape of the "
@@ -693,6 +750,7 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
         s3=tables(s3_row, s3_chunks),
         s4=tables(s4_row, s4_chunks),
         s4_packs=pack_runs(layout, "S4"),
+        s3_packs=pack_runs(layout, "S3") if plan._canonical else None,
     )
 
 
@@ -781,6 +839,8 @@ def unpack_spec(layout: Layout, name: str, chunks: NDArray[np.int64], parts: int
     in the order wanted) of ``layout``; ``parts`` is 2 for (re, im), 1 for the real part. The
     chunks share one orientation shape (``FamilyGrid.shape_groups``)."""
     grid = layout.grid(name)
+    if grid.source is not None:
+        return _unpack_rebuilt(layout, name, np.asarray(chunks, dtype=np.int64), parts)
     used, kinds = _own_kinds(grid, chunks)
     real = grid.real_in(_shape_of(grid, chunks))[used]
     within = within_chunk(real)[:, :, :parts]
@@ -792,6 +852,60 @@ def unpack_spec(layout: Layout, name: str, chunks: NDArray[np.int64], parts: int
             start = int(starts[0])
             view = (start, start + starts.shape[0] * int(grid.floats_per_kind[used[0]]))
     return Unpack(starts, kinds, within, view)
+
+
+def _unpack_rebuilt(layout: Layout, name: str, chunks: NDArray[np.int64], parts: int) -> Unpack:
+    """:func:`unpack_spec` for a family that leaves entries out (``FamilyGrid.source``; maths.md
+    M-CANON, "Rebuilding an entry left out"): each entry is read from the floats of its source,
+    in its own chunk or, for a chunk of the other channel order (``FamilyGrid.mirrored``), in the
+    chunk with the channels exchanged, its imaginary part with the sign changed when it is the
+    conjugate (:func:`conjugate_code`). The kinds of the table are the pairs of a kind of chunk
+    and the kind of the chunk it is read from."""
+    grid = layout.grid(name)
+    shape = _shape_of(grid, chunks)
+    own = within_chunk(grid.real_in(shape), grid.stored_in(shape))
+    found = grid.reads_in(shape)
+    if found is None or grid.mirrored is None:
+        raise ValueError(f"{name}: the family leaves no entry out.")
+    source, conjugate = found
+    n_kinds = own.shape[0]
+    kinds = grid.kinds[chunks].astype(np.int64)
+    read = chunks
+    if grid.mirrored[kinds].any():
+        read = np.where(grid.mirrored[kinds], mirror_chunks(grid, chunks), chunks)
+    if (read < 0).any():
+        raise ValueError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the method called, J, L "
+            f"and cross_matrix. {name}: a chunk read from the other channel order has no such "
+            "chunk."
+        )
+    pairs = kinds * n_kinds + grid.kinds[read].astype(np.int64)
+    if not pairs.shape[0]:
+        return Unpack(layout.chunk_starts(name)[read], pairs, own[:, :, :parts], None)
+    used, index = np.unique(pairs, return_inverse=True)
+    rows = []
+    for pair in used.tolist():
+        kind, held = divmod(pair, n_kinds)
+        row = own[held][source[kind]]
+        if (row[:, 0] < 0).any():
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the method called, "
+                f"J, L and cross_matrix. {name}: an entry left out of the canonical set is read "
+                "from an entry that is not stored."
+            )
+        imaginary = np.where(conjugate[kind], conjugate_code(row[:, 1]), row[:, 1])
+        rows.append(np.stack([row[:, 0], imaginary], axis=-1))
+    within = np.stack(rows)[:, :, :parts]
+    starts = layout.chunk_starts(name)[read]
+    view = None
+    if starts.shape[0] and (np.diff(chunks) == 1).all() and used.shape[0] == 1:
+        kind = int(kinds[0])
+        row = grid.real_in(shape)[kind]
+        whole = bool(grid.stored_in(shape)[kind].all())
+        if whole and (row.all() or (not row.any() and parts == 2)):
+            start = int(starts[0])
+            view = (start, start + starts.shape[0] * int(grid.floats_per_kind[kind]))
+    return Unpack(starts, index.reshape(-1).astype(np.int64), within, view)
 
 
 def _own_kinds(
@@ -828,23 +942,32 @@ def chunk_tables(
     )
 
 
-def _floats(backend: Backend, tables: ChunkTables, missing: int) -> Any:
+def _floats(backend: Backend, tables: ChunkTables, missing: int, rebuilt: bool = False) -> Any:
     """The float of each entry and part of the chunks of ``tables``, ``missing`` for the
     imaginary part of a real entry: built inside the computation from the tables of the
     chunks, so that no array the size of the coefficients is a static table or a constant of a
-    compiled program."""
+    compiled program. With ``rebuilt``, the table holds parts read with their sign changed
+    (:func:`conjugate_code`): their floats."""
     xp = backend.xp
     within, kinds, starts = tables
     table = xp.take(within, kinds, axis=0)
-    found = xp.where(
-        table >= 0, table + xp.reshape(starts, (-1, 1, 1)), xp.full_like(table, missing)
-    )
+    first = xp.reshape(starts, (-1, 1, 1))
+    absent = xp.full_like(table, missing)
+    if rebuilt:
+        absent = xp.where(table <= -2, first - table - 2, absent)
+    found = xp.where(table >= 0, table + first, absent)
     return xp.reshape(found, (-1,))
 
 
 def _needs_index(within: NDArray[np.int64], kinds: NDArray[np.int64]) -> bool:
     """Whether chunks of these kinds have a real entry, whose imaginary part is read as 0."""
-    return bool((within[np.unique(kinds)] < 0).any())
+    return bool((within[np.unique(kinds)] == -1).any())
+
+
+def _conjugates(within: NDArray[np.int64]) -> bool:
+    """Whether a table of :func:`within_chunk` holds parts read with their sign changed
+    (:func:`conjugate_code`)."""
+    return bool((within <= -2).any())
 
 
 def unpack(backend: Backend, buffer: Any, spec: Unpack, tables: ChunkTables | None = None) -> Any:
@@ -866,8 +989,15 @@ def unpack(backend: Backend, buffer: Any, spec: Unpack, tables: ChunkTables | No
     if tables is None:
         tables = chunk_tables(backend, spec.within, spec.kinds, spec.starts, buffer)
     source = with_zero(backend, buffer) if _needs_index(spec.within, spec.kinds) else buffer
-    values = xp.take(source, _floats(backend, tables, int(buffer.shape[1])), axis=1)
-    return xp.reshape(values, (n_batch, n, n_o, parts))
+    rebuilt = _conjugates(spec.within)
+    values = xp.take(source, _floats(backend, tables, int(buffer.shape[1]), rebuilt), axis=1)
+    dense = xp.reshape(values, (n_batch, n, n_o, parts))
+    if not rebuilt:
+        return dense
+    # The imaginary part of an entry that is the conjugate of the entry read (M-CANON).
+    turned = xp.take(tables[0], tables[1], axis=0)[..., 1] <= -2
+    imaginary = xp.where(turned[None, ...], -dense[..., 1], dense[..., 1])
+    return xp.stack([dense[..., 0], imaginary], axis=-1)
 
 
 class Pack(NamedTuple):
@@ -897,14 +1027,15 @@ def pack_spec(layout: Layout, name: str, rows: NDArray[np.int64] | None = None) 
     if rows is None:
         return Pack(
             kinds=grid.kinds.astype(np.int64),
-            within=within_chunk(grid.real),
+            within=within_chunk(grid.real, grid.stored),
             starts=layout.chunk_starts(name) - start,
             n_floats=stop - start,
         )
     used, kinds = _own_kinds(grid, rows)
+    shape = _shape_of(grid, rows)
     return Pack(
         kinds=kinds,
-        within=within_chunk(grid.real_in(_shape_of(grid, rows))[used]),
+        within=within_chunk(grid.real_in(shape)[used], grid.stored_in(shape)[used]),
         starts=layout.chunk_starts(name)[rows] - start,
         n_floats=stop - start,
         whole=False,
@@ -921,11 +1052,19 @@ def pack_runs(layout: Layout, name: str) -> tuple[Pack, ...]:
     tensor product has one run per scale j3 and orientation shape (M-LOWPASS), most of them
     with the same kinds."""
     grid = layout.grid(name)
-    if grid.shapes is None:
+    if grid.shapes is None and grid.mirrored is None:
         return (pack_spec(layout, name),)
-    change = np.any(np.diff(grid.shapes[grid.kinds], axis=0) != 0, axis=1)
-    bounds = [0, *(np.flatnonzero(change) + 1).tolist(), grid.n_chunks]
-    runs = [_pack_run(layout, name, a, b) for a, b in itertools.pairwise(bounds)]
+    # The chunks that store floats: not those read from the other channel order (M-CANON).
+    held = np.arange(grid.n_chunks, dtype=np.int64)
+    if grid.mirrored is not None:
+        held = np.flatnonzero(~grid.mirrored[grid.kinds]).astype(np.int64)
+    if not held.shape[0]:
+        return ()
+    bounds = [0, int(held.shape[0])]
+    if grid.shapes is not None:
+        change = np.any(np.diff(grid.shapes[grid.kinds[held]], axis=0) != 0, axis=1)
+        bounds = [0, *(np.flatnonzero(change) + 1).tolist(), int(held.shape[0])]
+    runs = [_pack_run(layout, name, held[a:b]) for a, b in itertools.pairwise(bounds)]
     shared: dict[tuple[tuple[int, ...], bytes], NDArray[np.int64]] = {}
     return tuple(
         run._replace(within=shared.setdefault((run.within.shape, run.within.tobytes()), run.within))
@@ -933,14 +1072,15 @@ def pack_runs(layout: Layout, name: str) -> tuple[Pack, ...]:
     )
 
 
-def _pack_run(layout: Layout, name: str, first: int, stop: int) -> Pack:
-    """The :class:`Pack` of the chunks ``first`` … ``stop - 1`` of family ``name`` of ``layout``,
-    which share one orientation shape, into their own floats."""
+def _pack_run(layout: Layout, name: str, rows: NDArray[np.int64]) -> Pack:
+    """The :class:`Pack` of the chunks ``rows`` of family ``name`` of ``layout``, in the order of
+    the buffer, which share one orientation shape, into their own floats: the chunks between
+    them, if any, store nothing (``FamilyGrid.mirrored``)."""
     grid = layout.grid(name)
-    found = pack_spec(layout, name, np.arange(first, stop, dtype=np.int64))
+    found = pack_spec(layout, name, rows)
     return found._replace(
         starts=found.starts - found.starts[:1],
-        n_floats=int(grid.floats_per_kind[grid.kinds[first:stop]].sum()),
+        n_floats=int(grid.floats_per_kind[grid.kinds[rows]].sum()),
         whole=True,
     )
 
@@ -967,9 +1107,9 @@ def pack(backend: Backend, dense: Any, spec: Pack, tables: ChunkTables | None = 
     kind = _single_kind(spec)
     if kind is not None:
         within = spec.within[kind]
-        if (within[:, 1] >= 0).all():
+        if (within >= 0).all():
             return xp.reshape(dense, (n_batch, n * n_o * 2))
-        if (within[:, 1] < 0).all():
+        if (within[:, 0] >= 0).all() and (within[:, 1] < 0).all():
             return xp.reshape(dense[..., 0], (n_batch, n * n_o))
         keep = np.flatnonzero(within.reshape(-1) >= 0)
         flat = xp.reshape(dense, (n_batch, n, n_o * 2))
@@ -1158,7 +1298,9 @@ def _grouped(
                 mix=mix,
                 steps=spec.steps.get(shape, ()),
                 orientations=shape,
-                pack=_pack_run(out_layout, name, int(rows[0]), int(rows[-1]) + 1)
+                pack=_pack_run(
+                    out_layout, name, np.arange(int(rows[0]), int(rows[-1]) + 1, dtype=np.int64)
+                )
                 if runs
                 else pack_spec(out_layout, name, rows),
                 rows=rows,
@@ -1454,7 +1596,11 @@ def payload(layout: Layout) -> tuple[dict[str, NDArray[Any]], dict[str, Any]]:
             f"family__{i}__chunks": np.asarray(grid.chunks),
             f"family__{i}__kinds": np.asarray(grid.kinds),
             f"family__{i}__real": np.asarray(grid.real),
-            **({} if grid.shapes is None else {f"family__{i}__shapes": np.asarray(grid.shapes)}),
+            **{
+                f"family__{i}__{name}": np.asarray(getattr(grid, name))
+                for name in ("shapes", "source", "conjugate", "mirrored")
+                if getattr(grid, name) is not None
+            },
         }
     content = {
         "families": [
@@ -1502,6 +1648,9 @@ def from_payload(arrays: dict[str, NDArray[Any]], content: dict[str, Any]) -> La
             partial=tuple(tuple(int(p) for p in held) for held in family["partial"])
             if "partial" in family
             else None,
+            source=arrays.get(f"family__{i}__source"),
+            conjugate=arrays.get(f"family__{i}__conjugate"),
+            mirrored=arrays.get(f"family__{i}__mirrored"),
         )
         for i, family in enumerate(content["families"])
     )

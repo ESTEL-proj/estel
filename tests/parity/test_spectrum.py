@@ -47,7 +47,6 @@ from tests.parity._compare import (
     assert_parity,
     compares,
     load_fixture,
-    lowpass_in_vector,
     read_manifest,
     wavelet_terms,
 )
@@ -239,24 +238,8 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
         s2_ref = arrays[f"{name}_s2_ref"]
         assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref, dtype)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
-    if not compares(STATISTICS, name, "vector"):
-        return
-    # The vectors without the terms of the low-pass scale, which STL does not compute (LF6).
-    grids = {f: _numpy(run.store.full_grid(f)) for f in FAMILIES}
-    averaged = {f: grid.mean(axis=0, keepdims=True) for f, grid in grids.items()}
-    vectors = {
-        "vector": (run.store._to_complex_vector(), grids, False),
-        "vector_real": (run.store.to_vector(), grids, True),
-        "vector_batch_mean": (
-            run.store._to_complex_vector(mean_along_batch=True),
-            averaged,
-            False,
-        ),
-        "load_vector": (run.load._to_complex_vector(), grids, False),
-    }
-    for key, (vector, of_vector, flat) in vectors.items():
-        lowpass = lowpass_in_vector(of_vector, FAMILIES, flatten_complex=flat)
-        assert_parity(_numpy(vector)[~lowpass], arrays[f"{name}_{key}"], dtype)
+    # The vectors of these statistics are the canonical set (maths.md M-CANON; LF20), no longer
+    # STL's: the oracle checks them (tests/spec/test_flatten.py, tests/spec/test_statistics.py).
 
 
 @pytest.mark.parametrize("name", [n for n in _statistics_configs() if _without_a_diagonal(n)])

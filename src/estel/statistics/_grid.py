@@ -62,8 +62,9 @@ FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4", "PS")
 the plan has the power spectrum (maths.md §1.9; task T4.4)."""
 
 REAL_PART_ONLY = ("S1", "S2", "PS")
-"""The families whose imaginary part ``to_vector`` drops, as STL's ``to_flatten`` (M-FLAT,
-OP-37)."""
+"""The families whose imaginary part ``to_vector`` drops in the form of M-FLAT, as STL's
+``to_flatten`` (OP-37): that of reduced statistics, and of the statistics that are not the
+canonical set (M-CANON, "The vector")."""
 
 
 def orientations_at_single_domain(j: int, J: int, L: int) -> int:  # noqa: N803 (maths.md notation)
@@ -140,6 +141,19 @@ class FamilyGrid:
     family's along it: those of the low-pass filter, one set per axis. ``None`` when they are the
     first ones, ``(0,)`` for the low-pass filter, as the loops and the reductions make them;
     ``select`` with a list of orientations may move them."""
+    source: NDArray[np.int32] | None = None
+    """``(n_kinds, n_orientations)``: for each kind of chunk and each of its entries, the entry
+    (among the orientations flattened in C order) whose floats hold its value: itself for an entry
+    that the chunk stores, another one for an entry that the canonical set leaves out (maths.md
+    M-CANON, "Rebuilding an entry left out"). ``None`` when every chunk stores every entry it
+    holds. Read-only."""
+    conjugate: NDArray[np.bool_] | None = None
+    """``(n_kinds, n_orientations)``: whether the entry is the conjugate of its :attr:`source`, and
+    not its copy; ``None`` with :attr:`source`. Read-only."""
+    mirrored: NDArray[np.bool_] | None = None
+    """``(n_kinds,)``: whether the chunks of the kind store nothing, their :attr:`source` being
+    entries of the chunk with the two channels exchanged (the order c1 > c2 of a cross S4 at
+    j1 = j2, M-CANON); ``None`` with :attr:`source`. Read-only."""
 
     def __post_init__(self) -> None:
         if len(self.axes) != len(self.coords):
@@ -177,6 +191,61 @@ class FamilyGrid:
         object.__setattr__(self, "shapes", shapes)
         if shapes is None:
             object.__setattr__(self, "partial", None)
+        self._set_sources(real.shape[0])
+
+    def _set_sources(self, n_kinds: int) -> None:
+        """:attr:`source`, :attr:`conjugate` and :attr:`mirrored`, checked and read-only: all three
+        or none, ``None`` when every chunk stores every entry it holds."""
+        given = (self.source, self.conjugate, self.mirrored)
+        if all(table is None for table in given):
+            return
+        n_o = self.n_orientations
+        own = np.arange(n_o, dtype=np.int32)
+        exists = self.exists
+        source = np.broadcast_to(own, (n_kinds, n_o))
+        if self.source is not None:
+            source = np.asarray(self.source, dtype=np.int32).reshape(n_kinds, n_o)
+        conjugate = np.zeros((n_kinds, n_o), dtype=bool)
+        if self.conjugate is not None:
+            conjugate = np.asarray(self.conjugate, dtype=bool).reshape(n_kinds, n_o)
+        mirrored = np.zeros(n_kinds, dtype=bool)
+        if self.mirrored is not None:
+            mirrored = np.asarray(self.mirrored, dtype=bool).reshape(n_kinds)
+        # Outside the orientations of a kind, nothing is read.
+        source = np.where(exists, source, own)
+        conjugate = conjugate & exists
+        inside = bool(((source >= 0) & (source < n_o)).all())
+        own_kinds = ~mirrored
+        stored = source == own
+        again = np.take_along_axis(source, np.clip(source, 0, n_o - 1), axis=1)
+        if (
+            not inside
+            or not np.take_along_axis(exists, source, axis=1)[exists].all()
+            or (again != source)[own_kinds].any()
+            or (conjugate & stored)[own_kinds].any()
+            or self.partial is not None
+        ):
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the method called, "
+                f"J, L and cross_matrix. {self.name}: an entry left out of the canonical set is "
+                "read from an entry that its chunk does not store."
+            )
+        channels = self.axes[:2] == ("c1", "c2") and self.n_chunk_axes >= 2
+        if mirrored.any() and not (channels and self.coords[0] == self.coords[1]):
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the method called, "
+                f"J, L and cross_matrix. {self.name}: chunks read from the other channel order "
+                "need both channel axes, whole."
+            )
+        if not mirrored.any() and stored.all() and not conjugate.any():
+            source_, conjugate_, mirrored_ = None, None, None
+        else:
+            source_ = read_only(source, np.int32)
+            conjugate_ = read_only(conjugate, bool)
+            mirrored_ = read_only(mirrored, bool)
+        object.__setattr__(self, "source", source_)
+        object.__setattr__(self, "conjugate", conjugate_)
+        object.__setattr__(self, "mirrored", mirrored_)
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -203,15 +272,50 @@ class FamilyGrid:
     @property
     def floats_per_kind(self) -> NDArray[np.int64]:
         """``(n_kinds,)``: the floats of a chunk of each kind."""
-        if self.shapes is None:
+        if self.shapes is None and self.source is None:
             counts: NDArray[np.int64] = self.n_orientations + np.count_nonzero(~self.real, axis=1)
             return counts.astype(np.int64)
-        exists = self.exists
+        stored = self.stored
         found: NDArray[np.int64] = np.asarray(
-            np.count_nonzero(exists, axis=1) + np.count_nonzero(exists & ~self.real, axis=1),
+            np.count_nonzero(stored, axis=1) + np.count_nonzero(stored & ~self.real, axis=1),
             dtype=np.int64,
         )
         return found
+
+    @property
+    def stored(self) -> NDArray[np.bool_]:
+        """``(n_kinds, n_orientations)``: the entries whose floats the chunks of each kind hold:
+        those of :attr:`exists`, but the entries read from another one (:attr:`source`; maths.md
+        M-CANON)."""
+        exists = self.exists
+        if self.source is None or self.mirrored is None:
+            return exists
+        own = np.arange(self.n_orientations, dtype=np.int32)
+        found: NDArray[np.bool_] = exists & (self.source == own) & ~self.mirrored[:, None]
+        return found
+
+    def stored_in(self, shape: tuple[int, ...]) -> NDArray[np.bool_]:
+        """``(n_kinds, prod(shape))``: :attr:`stored` at the orientations of the corner ``shape``,
+        in its C order."""
+        stored = self.stored
+        if shape == self.orientations:
+            return stored
+        found: NDArray[np.bool_] = stored[:, corner(shape, self.orientations, self.partial)]
+        return found
+
+    def reads_in(
+        self, shape: tuple[int, ...]
+    ) -> tuple[NDArray[np.int64], NDArray[np.bool_]] | None:
+        """:attr:`source` and :attr:`conjugate` at the orientations of the corner ``shape``, each
+        ``(n_kinds, prod(shape))``, the sources as positions in the C order of the corner; ``None``
+        when every chunk stores every entry it holds."""
+        if self.source is None or self.conjugate is None:
+            return None
+        at = corner(shape, self.orientations, self.partial)
+        # The position in the corner of each source, which is in it.
+        order = np.argsort(at, kind="stable")
+        position = order[np.searchsorted(at[order], self.source[:, at])].astype(np.int64)
+        return position, self.conjugate[:, at]
 
     @property
     def exists(self) -> NDArray[np.bool_]:
@@ -275,6 +379,9 @@ class FamilyGrid:
             digest(self.real),
             None if self.shapes is None else digest(self.shapes),
             self.partial,
+            None if self.source is None else digest(self.source),
+            None if self.conjugate is None else digest(self.conjugate),
+            None if self.mirrored is None else digest(self.mirrored),
         )
 
     def __hash__(self) -> int:
@@ -386,13 +493,158 @@ def _family(
     )
 
 
+# ---------------------------------------------------------------------- the canonical set
+
+
+def canonical_rows(
+    wavelet: NDArray[np.bool_],
+    L: tuple[int, ...],  # noqa: N803 (maths.md notation)
+    paired: tuple[bool, ...],
+    hermitian: int,
+    auto: bool,
+) -> tuple[tuple[int, ...], NDArray[np.bool_], NDArray[np.int64], NDArray[np.bool_]]:
+    """The entries of one kind of chunk in the canonical set (maths.md M-CANON, "The set",
+    "Rebuilding an entry left out", "Real entries"): its orientation shape, and, for each
+    position of the orientations of its family, flattened in C order, whether the entry is real by
+    construction, the entry whose floats hold its value, and whether it is its conjugate
+    (``FamilyGrid.real``, ``source``, ``conjugate``).
+
+    ``wavelet`` ``(n_filters, B)`` says which blocks each filter of the chunk takes at a wavelet
+    scale; ``L`` holds the orientations of each block, and ``paired`` whether its two orientations
+    are a filter and its conjugate (a 1D block with L = 2). ``hermitian`` is 1 for an auto S4 at
+    j1 = j2, which keeps l1 ≤ l2 in the order of the grid, 2 for the order c1 > c2 of a cross S4
+    at j1 = j2, read whole from the chunk of the other order, 0 for any other chunk; ``auto`` says
+    an auto S1 or S2, real. The rules, in the order of M-CANON: an orientation of a pair of
+    conjugate filters is replaced by the one with l_a = 0 in the first block at a wavelet scale,
+    with a conjugation for the last filter; then the Hermitian symmetry of S4."""
+    n_filters, n_blocks = (int(n) for n in wavelet.shape)
+    full = tuple(L) * n_filters
+    size = int(np.prod(full, dtype=np.int64))
+    ell = np.indices(full).reshape(n_filters, n_blocks, size)
+    sizes = np.where(wavelet, np.asarray(L, dtype=np.int64), 1)
+    exists = (ell < sizes[:, :, None]).all(axis=(0, 1))
+    kept: list[NDArray[np.int64]] = []
+    other = np.zeros(size, dtype=bool)
+    for f in range(n_filters):
+        blocks = [a for a in range(n_blocks) if wavelet[f, a]]
+        other = np.zeros(size, dtype=bool)
+        if blocks and all(paired[a] for a in blocks):
+            other = ell[f, blocks[0]] == 1
+        turned = other[None, :] & wavelet[f][:, None]
+        kept.append(np.where(turned, 1 - ell[f], ell[f]))
+    conjugate = other  # that of the last filter
+    real = np.full(size, auto or not wavelet[-1].any())
+    if hermitian:
+        first = np.ravel_multi_index(tuple(kept[0]), tuple(L))
+        second = np.ravel_multi_index(tuple(kept[1]), tuple(L))
+        swap = first > second if hermitian == 1 else np.ones(size, dtype=bool)
+        kept = [np.where(swap, kept[1], kept[0]), np.where(swap, kept[0], kept[1]), *kept[2:]]
+        conjugate = conjugate ^ swap
+        if hermitian == 1:
+            real = real | (first == second)
+    source = np.ravel_multi_index(tuple(np.concatenate(kept)), full)
+    own = np.arange(size, dtype=np.int64)
+    return (
+        tuple(int(n) for n in sizes.reshape(-1)),
+        real & exists,
+        np.where(exists, source, own).astype(np.int64),
+        conjugate & ~real & exists,
+    )
+
+
+def canonical_kinds(
+    rows: NDArray[np.int32],
+    n_filters: int,
+    J: tuple[int, ...],  # noqa: N803 (maths.md notation)
+    L: tuple[int, ...],  # noqa: N803
+    paired: tuple[bool, ...],
+) -> dict[str, NDArray[Any]]:
+    """The kinds of the chunks ``rows`` of S1 or S2 (``n_filters`` 1), S3 (2) or S4 (3) in the
+    canonical set (maths.md M-CANON), as the fields of a :class:`FamilyGrid`: ``kinds``, and one
+    row per kind of ``real``, ``shapes``, ``source``, ``conjugate`` and ``mirrored``
+    (:func:`canonical_rows`). ``rows`` holds the two channels, then the scales filter by filter,
+    one per block; ``J``, ``L`` and ``paired`` have one entry per block. A kind is a set of blocks
+    at a wavelet scale for each filter, with, for S1 and S2, whether the pair is an auto pair,
+    and, for S4 at j1 = j2, whether c1 = c2, c1 < c2 or c1 > c2."""
+    n_blocks = len(J)
+    scales = rows[:, 2:].reshape(-1, n_filters, n_blocks)
+    wavelet = scales < np.asarray(J, dtype=np.int32)
+    auto = rows[:, 0] == rows[:, 1]
+    flag = np.zeros(rows.shape[0], dtype=np.int64)
+    if n_filters == 1:
+        flag = auto.astype(np.int64)
+    elif n_filters == 3:
+        same = (scales[:, 0] == scales[:, 1]).all(axis=1)
+        flag = np.where(same, np.where(auto, 1, np.where(rows[:, 0] > rows[:, 1], 2, 0)), 0)
+    keys = np.concatenate(
+        [flag.reshape(-1, 1), wavelet.reshape(-1, n_filters * n_blocks).astype(np.int64)], axis=1
+    )
+    if keys.shape[0] == 0:
+        keys = np.array([[0, *(1,) * (n_filters * n_blocks)]], dtype=np.int64)
+        kinds = np.zeros(0, dtype=np.int64)
+        distinct = keys
+    else:
+        distinct, kinds = np.unique(keys, axis=0, return_inverse=True)
+    found = [
+        canonical_rows(
+            key[1:].reshape(n_filters, n_blocks).astype(bool),
+            L,
+            paired,
+            int(key[0]) if n_filters == 3 else 0,
+            n_filters == 1 and bool(key[0]),
+        )
+        for key in distinct
+    ]
+    return {
+        "kinds": kinds.reshape(-1).astype(np.int32),
+        "real": np.stack([f[1] for f in found]),
+        "shapes": np.array([f[0] for f in found], dtype=np.int32),
+        "source": np.stack([f[2] for f in found]).astype(np.int32),
+        "conjugate": np.stack([f[3] for f in found]),
+        "mirrored": (distinct[:, 0] == 2) & (n_filters == 3),
+    }
+
+
+def _canonical_family_single_domain(
+    name: str,
+    axes: tuple[str, ...],
+    chunk_present: NDArray[np.bool_],
+    n_filters: int,
+    plan: STPlanSingleDomain,
+) -> FamilyGrid:
+    """The family ``name``, S1 to S4, of single-domain data in the canonical set (M-CANON), with
+    a chunk at every True of ``chunk_present``: the order c1 > c2 of a cross S4 at j1 = j2 keeps
+    its chunks, which store nothing."""
+    chunks = np.argwhere(chunk_present).astype(np.int32)
+    shape = (*chunk_present.shape, *(plan.L,) * n_filters)
+    tables = canonical_kinds(chunks, n_filters, (plan.J,), (plan.L,), (plan.paired,))
+    return FamilyGrid(
+        name=name,
+        axes=axes,
+        coords=tuple(tuple(range(n)) for n in shape),
+        is_complex=True,
+        n_chunk_axes=chunk_present.ndim,
+        chunks=chunks,
+        kinds=tables["kinds"],
+        real=tables["real"],
+        shapes=tables["shapes"],
+        source=tables["source"],
+        conjugate=tables["conjugate"],
+        mirrored=tables["mirrored"],
+    )
+
+
 def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     """The layout of the statistics without normalisation (maths.md M-MOM, M-S1 to M-S4,
     M-CHAN, OP-3, M-LOWPASS): what the scattering loop computes, from the plan alone, by chunks.
     Real entries are mean, var, the auto S1 and S2, and the diagonal of S4 (c1 = c2, j1 = j2,
     l1 = l2): two kinds of chunks in S1, S2 and S4, auto (or diagonal) and cross; as many again
     for each number of filters at the low-pass scale J, whose orientation axes have size 1: the
-    last one, the last two, or all three, since j1 ≤ j2 ≤ j3 ≤ J."""
+    last one, the last two, or all three, since j1 ≤ j2 ≤ j3 ≤ J.
+
+    On 1D and 2D data (``plan._canonical``) the statistics are the canonical set (M-CANON;
+    :func:`canonical_kinds`): the same chunks, whose kinds say which entries are stored, which
+    are read from another one, and which are real, those whose last filter is at J included."""
     nc, L = plan.n_channels, plan.L  # noqa: N806
     n_scales, lowpass = len(plan.scales), plan.J  # the scale J, beyond the axes without it
     pairs = plan.pairs
@@ -446,6 +698,27 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     s12 = first[:, :, None] & scales
     # The spectrum has the channel pairs of S1 and S2: one matrix for both (decision on #148).
     spectrum = () if plan.spectrum is None else (spectrum_grid(plan.spectrum.n_bins, first),)
+    if plan._canonical:
+        # The canonical set (M-CANON): the entries left out are read from those kept.
+        present = {
+            "S1": (("c1", "c2", "j", "l"), s12, 1),
+            "S2": (("c1", "c2", "j", "l"), s12, 1),
+            "S3": (("c1", "c2", "j2", "j3", "l2", "l3"), ordered[:, :, None, None] & s3, 2),
+            "S4": (
+                ("c1", "c2", "j1", "j2", "j3", "l1", "l2", "l3"),
+                ordered[:, :, None, None, None] & s4,
+                3,
+            ),
+        }
+        return (
+            _family("mean", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
+            _family("var", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
+            *(
+                _canonical_family_single_domain(name, axes, chunks, n_filters, plan)
+                for name, (axes, chunks, n_filters) in present.items()
+            ),
+            *spectrum,
+        )
     return (
         _family("mean", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
         _family("var", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),

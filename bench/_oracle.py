@@ -34,7 +34,6 @@ from tests._tolerances import ROUNDING
 from tests.reference._compare import Tolerance, assert_within
 
 from bench._cases import FAMILIES, Case, Inputs
-from estel._spec import common
 
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 WRONG = (
@@ -104,12 +103,13 @@ def oracle_statistics(case: Case, inputs: Inputs) -> Oracle:
     """The oracle's values on the inputs of ``case``, keyed as an ESTEL run stores them: the
     families, divided by the oracle's reference; on the default path also ``PS``, ``PS_raw``
     (the same normalised spectrum: ``PS_raw`` is divided by that reference before it is
-    compared) and the flat vector of the normalised statistics (M-FLAT). Without normalisation
+    compared) and the flat vector of the normalised statistics, the canonical set (M-CANON, "The
+    vector"; ``make_reference.vector_of``). Without normalisation
     (every case but the default path) the vector holds coefficients that are not normalised,
     which the comparison on normalised coefficients is not for (reference, §5.2): it is not
     compared with the oracle."""
     _tools_on_path()
-    from make_reference import normalize, raw_statistics, reference_of
+    from make_reference import normalize, raw_statistics, reference_of, vector_of
 
     p = parameters(case)
     field = _float64(inputs.field)
@@ -123,7 +123,7 @@ def oracle_statistics(case: Case, inputs: Inputs) -> Oracle:
     expected = {name: np.asarray(normalised[name]) for name in FAMILIES}
     if case.defaults:
         expected.update(PS=np.asarray(normalised["PS"]), PS_raw=np.asarray(normalised["PS"]))
-        expected["vector"] = common.spec_flatten(normalised, flatten_complex=True)
+        expected["vector"] = vector_of(normalised, p)
     averaged = field
     if "mean_pre_std" in raw:  # standardised (M-STD): mean averages the standardised field
         spatial = (None,) * (field.ndim - 2)

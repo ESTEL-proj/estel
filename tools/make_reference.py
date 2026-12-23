@@ -676,6 +676,23 @@ def reduce(stats: Statistics, reductions: Mapping[str, Any]) -> dict[str, Statis
     }
 
 
+def vector_of(stats: Mapping[str, Any], parameters: Mapping[str, Any]) -> Array:
+    """The flat vector of statistics that are not reduced, as ``STStatistics.to_vector`` gives
+    it: on 1D and 2D data the canonical set (M-CANON, "The vector"), for the channel pairs of the
+    configuration; on HEALPix data and tensor products, whose engine follows (LF20), the real form
+    of M-FLAT. The benchmark flattens the oracle's statistics through it too
+    (``bench/_oracle.py``)."""
+    p = parameters
+    if p["geometry"] not in NDIM:
+        return common.spec_flatten(dict(stats), flatten_complex=True)
+    # S1 is (Nb, Nc, Nc, J + 1, L): J and L as the statistics hold them, defaults included.
+    _, n_channels, _, n_scales, n_orientations = np.asarray(stats["S1"]).shape
+    sets = cartesian.spec_canonical_sets_cartesian(
+        NDIM[p["geometry"]], n_scales - 1, n_orientations, n_channels, p.get("cross_matrix")
+    )
+    return common.spec_flatten_canonical(dict(stats), sets)
+
+
 def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Array]]:
     """The oracle's values of ``configuration``, normalised, keyed ``<run>.<family>``, and its
     reference: the families of each run, those each chain of reductions of ``self`` changes
@@ -722,7 +739,7 @@ def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Ar
     for chain, stats in chains.items():
         out.update({f"{chain}.{f}": np.asarray(stats[f]) for f in REDUCED[chain]})
     if "vector" in names:
-        out["self.vector"] = common.spec_flatten(runs["self"], flatten_complex=True)
+        out["self.vector"] = vector_of(runs["self"], p)
         if chains:
             last = chains["iso_angular_scale"]
             out["iso_angular_scale.vector"] = common.spec_flatten(last, flatten_complex=True)
