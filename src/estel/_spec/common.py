@@ -691,13 +691,22 @@ def _canonical_blocks(
     J: Any,  # noqa: N803
     L: Any,  # noqa: N803
     conjugate: Any,
+    full_turn: Any = None,
 ) -> tuple[list[int], list[int], list[bool]]:
-    """J, L and ``conjugate`` as lists with one entry per block, checked: a block marked
-    conjugate holds a filter and its conjugate, so it has L_a = 2 (M-WAV-1D, M-CANON)."""
+    """J, the number of orientations and whether the orientations hold each filter and its
+    conjugate, as lists with one entry per block, checked. A block marked ``conjugate`` holds a
+    filter and its conjugate, so it has L_a = 2 (M-WAV-1D, M-CANON); a block marked ``full_turn``
+    has 2 L_a orientations over [0, 2π), each with its conjugate (M-ORIENT-TENSORPROD)."""
     n_scales = [int(n) for n in J]
     n_orient = [int(n) for n in L]
     flags = [bool(c) for c in conjugate]
     n_blocks = len(n_scales)
+    turns = [False] * n_blocks if full_turn is None else [bool(t) for t in full_turn]
+    if len(turns) != n_blocks:
+        raise ValueError(
+            f"full_turn must have one entry per block; got {len(turns)} entries for {n_blocks} "
+            "blocks (M-ORIENT-TENSORPROD). Pass one entry per block."
+        )
     if len(n_orient) != n_blocks or len(flags) != n_blocks:
         raise ValueError(
             f"J, L and conjugate must have one entry per block; got {len(n_scales)}, "
@@ -710,6 +719,8 @@ def _canonical_blocks(
             f"block(s) {wrong} are marked conjugate with L_a != 2; only a 1D block with L_a = 2 "
             "holds a filter and its conjugate (M-WAV-1D, M-CANON). Pass conjugate False for them."
         )
+    n_orient = [2 * n if turn else n for n, turn in zip(n_orient, turns, strict=True)]
+    flags = [flag or turn for flag, turn in zip(flags, turns, strict=True)]
     return n_scales, n_orient, flags
 
 
@@ -718,18 +729,22 @@ def spec_canonical_orientation(
     ell: Any,
     J: Any,  # noqa: N803
     conjugate: Any,
+    n_orient: Any = None,
 ) -> tuple[tuple[int, ...], bool]:
     """The orientation kept for the filter of scale ``j`` and orientation ``ell``, and whether
     ``ell`` is the other orientation of its pair. Implements M-CANON ("Conjugate orientations").
 
     ``j`` and ``ell`` have one entry per block, ``J`` the number of wavelet scales of each block,
-    and ``conjugate`` says, block by block, whether its two orientations are a filter and its
-    conjugate: a 1D block with L_a = 2 (M-WAV-1D), and no other. When every block that ``j`` takes
+    and ``conjugate`` says, block by block, whether its orientations hold each filter and its
+    conjugate: a 1D block with L_a = 2 (M-WAV-1D), a 2D block with its orientations over [0, 2π)
+    (M-ORIENT-TENSORPROD), and no other. ``n_orient`` is the number n_a of orientations of each
+    block, the length of its axis, 2 in every block by default. When every block that ``j`` takes
     at a wavelet scale is such a block, and there is at least one, turning the orientation of
-    each of them gives the conjugate filter, on real data the conjugate map and the same modulus:
-    the pair keeps the orientation whose first such block has l_a = 0. Any other filter keeps its
-    orientation: a wavelet of a 2D block, of a HEALPix block or of a 1D block with L_a = 1 has no
-    conjugate among the filters, and a filter with no wavelet is real.
+    each of them, l_a to l_a + n_a / 2 modulo n_a, gives the conjugate filter, on real data the
+    conjugate map and the same modulus: the pair keeps the orientation whose first such block has
+    l_a < n_a / 2, l_a = 0 in a 1D block. Any other filter keeps its orientation: a wavelet of a
+    2D block over [0, π), of a HEALPix block or of a 1D block with L_a = 1 has no conjugate among
+    the filters, and a filter with no wavelet is real.
     """
     if not len(j) == len(ell) == len(J) == len(conjugate):
         raise ValueError(
@@ -738,11 +753,14 @@ def spec_canonical_orientation(
         )
     wavelet = _wavelet_blocks(j, J)
     kept = tuple(int(i) for i in ell)
-    if not wavelet or not all(conjugate[a] for a in wavelet) or kept[wavelet[0]] == 0:
+    sizes = [2] * len(kept) if n_orient is None else [int(n) for n in n_orient]
+    if not wavelet or not all(conjugate[a] for a in wavelet):
+        return kept, False
+    if kept[wavelet[0]] < sizes[wavelet[0]] // 2:
         return kept, False
     turned = list(kept)
     for a in wavelet:
-        turned[a] = 1 - kept[a]
+        turned[a] = (kept[a] + sizes[a] // 2) % sizes[a]
     return tuple(turned), True
 
 
@@ -752,6 +770,7 @@ def spec_canonical_sets(
     conjugate: Any,
     n_channels: int = 1,
     cross_matrix: Any = None,
+    full_turn: Any = None,
 ) -> dict[str, dict[str, Array]]:
     """The canonical set of S1 to S4, entry by entry, on their full grids without the batch
     axis. Implements M-CANON ("The set", "Conjugate orientations", "Real entries").
@@ -783,8 +802,12 @@ def spec_canonical_sets(
     every entry whose last filter is the low-pass filter in every block. For a real entry
     ``"conjugated"`` is False: a conjugate of a real number is a copy. ``mean``, ``var`` and PS
     are not listed: each of their entries is kept and real.
+
+    ``full_turn``, one entry per block, none by default, marks the 2D blocks with their
+    orientations over [0, 2π) (M-ORIENT-TENSORPROD): their orientation axes have 2 L_a entries,
+    each filter with its conjugate.
     """
-    n_scales, n_orient, flags = _canonical_blocks(J, L, conjugate)
+    n_scales, n_orient, flags = _canonical_blocks(J, L, conjugate, full_turn)
     n_blocks = len(n_scales)
     pairs = _channel_pairs(cross_matrix, n_channels)
     extended = tuple(n + 1 for n in n_scales)
@@ -800,7 +823,7 @@ def spec_canonical_sets(
         return all(j_a <= k_a for j_a, k_a in zip(j, k, strict=True))  # M-IDX-TENSORPROD
 
     def kept(j: tuple[int, ...], ell: tuple[int, ...]) -> tuple[tuple[int, ...], bool]:
-        return spec_canonical_orientation(j, ell, n_scales, flags)
+        return spec_canonical_orientation(j, ell, n_scales, flags, n_orient)
 
     def real_filter(j: tuple[int, ...]) -> bool:
         return not _wavelet_blocks(j, n_scales)
@@ -885,6 +908,7 @@ def spec_canonical_counts(
     J: Any,  # noqa: N803
     L: Any,  # noqa: N803
     conjugate: Any,
+    full_turn: Any = None,
 ) -> dict[str, dict[str, dict[str, int]]]:
     """The numbers of entries of S1 to S4, from the closed forms of M-CANON, without building a
     grid. Implements M-CANON ("Counts").
@@ -906,9 +930,9 @@ def spec_canonical_counts(
 
     A kept entry is one real when its last filter has no wavelet, for the auto S1 and S2, and
     for the r(j₁) r(j₃) diagonal entries of an auto S4 at j₁ = j₂; two reals otherwise. ``mean``
-    and ``var`` add one real each per channel.
+    and ``var`` add one real each per channel. ``full_turn`` is that of ``spec_canonical_sets``.
     """
-    n_scales, n_orient, flags = _canonical_blocks(J, L, conjugate)
+    n_scales, n_orient, flags = _canonical_blocks(J, L, conjugate, full_turn)
     scales = list(np.ndindex(*(n + 1 for n in n_scales)))
 
     def below(j: tuple[int, ...], k: tuple[int, ...]) -> bool:
