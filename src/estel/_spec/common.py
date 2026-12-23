@@ -43,6 +43,9 @@ Statistics = dict[str, Any]
 
 S1_EPSILON = 1e-8
 """ε of the cross-channel S1 (M-S1)."""
+S1_ETA = 1e-8
+"""η of the relative ε of the cross-channel S1, ε_c = η ⟨|z_c|⟩ (M-S1-EPS of
+``docs/maths_step2.md``, ahead of its engine)."""
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 """The families, in the order of the flattening (M-FLAT)."""
 SCATTERING = ("S1", "S2", "S3", "S4")
@@ -137,6 +140,61 @@ def spec_first_moment_window(first: Array, window: NDArray[np.bool_]) -> Array:
     if int(window.sum()) == 1:
         return np.full_like(mean, np.nan)
     return mean
+
+
+def spec_cross_s1_summand(
+    z1: Array, z2: Array, window: NDArray[np.bool_], eta: float = S1_ETA
+) -> Array:
+    """The summand of the cross S1 of two maps, with an ε relative to each map:
+    ``r_1 conj(r_2)``, where ``r_c = z_c / sqrt(|z_c| + ε_c)`` and ``ε_c = η ⟨|z_c|⟩_w``.
+    Implements M-S1-EPS of ``docs/maths_step2.md`` (register card LF28), ahead of its engine
+    (``docs/agents/value_changes.md``): no statistic of the oracle calls it yet, and the cross S1
+    of M-S1, with ε = 10⁻⁸, stays as it is.
+
+    ``z1`` and ``z2`` are the maps of the two channels whose modulus the auto S1 averages at one
+    scale: ``W_{j,l} x_c`` at a wavelet scale, the map as M-COV and M-LOWPASS centre it where its
+    last filter is a low-pass filter. They have the same shape; ``window`` is the window of that
+    S1, True on the pixels its mean reads (the crop without the invalid pixels, M-WIN), over
+    their last ``window.ndim`` axes. The cross S1 is the mean of the result over that same
+    window, as M-S1 takes it (``spec_first_moment_window``).
+
+    - ``ε_c`` is η times the mean of ``|z_c|`` over the window (``spec_window_mean``), that is η
+      times the auto S1 of the map before any normalisation. It is taken for each index of the
+      leading axes, the maps of the batch and, where ``z`` holds them, the orientations: never
+      over the batch. ``eta`` is η, 10⁻⁸ in M-S1-EPS (``S1_ETA``); another value serves the
+      tests, and ``eta=0`` is the limit η → 0, the safe division alone.
+    - The safe division, as M-S1-EPS writes it: with ``p = (|z_c| + ε_c > 0)``,
+      ``r_c = where(p, z_c / sqrt(where(p, |z_c| + ε_c, 1)), 0 · z_c)``. For a map that is finite
+      over its window and with η > 0, ``p`` fails at a pixel of the window only where the map is
+      null over the whole window; there ``r_c = 0``, and the cross S1 is 0. With ``eta=0`` it
+      fails at every pixel where ``z_c = 0``. ``0 · z_c`` keeps a NaN of ``z_c``.
+    - A NaN of the map inside the window makes ``ε_c`` NaN: ``p`` then fails at every pixel, the
+      result is 0 at the finite pixels and NaN at that one, and its mean NaN, as for the auto S1.
+    - A pixel outside the window may hold NaN (an invalid pixel): it enters neither ``ε_c`` nor
+      the mean, and the result is NaN there. Over an empty window ``ε_c`` is NaN, the result
+      ``0 · z_1 conj(0 · z_2)``, and its mean NaN (OP-3).
+
+    The result is complex where a map is, real for two real maps.
+    """
+    if z1.shape != z2.shape:
+        raise ValueError(
+            f"z1 and z2 must have the same shape, got {z1.shape} and {z2.shape}: they are the "
+            "maps of two channels at one scale (M-S1-EPS)."
+        )
+    expand = (..., *(None,) * window.ndim)
+
+    def ratio(z: Array) -> Array:
+        modulus = np.abs(z)
+        epsilon = eta * spec_window_mean(modulus, window)
+        total = modulus + epsilon[expand]
+        positive = total > 0
+        with np.errstate(invalid="ignore"):  # NaN at the invalid pixels
+            out: Array = np.where(positive, z / np.sqrt(np.where(positive, total, 1.0)), 0.0 * z)
+        return out
+
+    with np.errstate(invalid="ignore"):  # NaN at the invalid pixels
+        summand: Array = ratio(z1) * np.conj(ratio(z2))
+    return summand
 
 
 def spec_centre_data(
