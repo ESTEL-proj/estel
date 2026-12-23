@@ -24,7 +24,7 @@ here. Comparisons of two float64 computations use ``[rounding.float64]`` of
 ``tests/tolerances.toml``, atol relative to the largest expected value.
 
 A disagreement is a finding about the entry or the oracle: do not change the oracle or a test to
-make them agree; report the case on the card's issue.
+make them agree; report the case to a maintainer (the card has no issue yet).
 """
 
 from __future__ import annotations
