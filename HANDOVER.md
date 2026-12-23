@@ -299,39 +299,29 @@ two `DataTensorProd` (zeros, the mask above and its erosion), builds
 
 ## State
 
-**Paused on 22 December 2026, at the maintainer's request, before the push.** The branch is
-local only (`stoc-stride-main`, in the worktree `.claude/worktrees/stoc-stride-main-956b09`):
-nothing is pushed, and the STOC launcher cannot install it yet.
+23 December 2026. The session was paused on 22 December 2026 at the maintainer's request, before
+the review, and resumed the next day; `origin/main` had not moved (`c78975e`).
 
-Done, on the commit before this pause (the later changes are in the tests and in this file only):
+On `7f17f7b`, the last commit that changes code or tests (the commit after it changes this file
+alone):
 
-- `make bench BENCH_CASE=planar-periodic` against `origin/main` `c78975e`, both variables
-  unset: mean, var, S1, S2, S3, S4 and the gradient differ by 0.0e+00. Its result file was
-  deleted.
-- `make check` on `5c8da39`: the fast tiers passed (2,814 tests on PyTorch, 303 on JAX) and
-  every check tool but one; `retired-names` refused four names of the test module (`TP`, two
-  helpers, one test). They are renamed, and `make check-tools` passes since. **`make check` has
-  not been run whole on the final head.**
-- The test module: 51 tests pass on PyTorch in the full tier, after the renames and with the
-  case of odd size. On JAX the full tier passed with 50 tests, before the renames, the case of
-  odd size and a change of `jax_smoke` marks (the reference case of a tensor product takes 13 s
-  to compile there, so one 2D case alone keeps the mark): **to run again.**
-- `python tools/check_protected_paths.py --base origin/main` printed none before the first
-  commit: **to run again on the final head.**
+- **`make check`**: the fast tiers pass, 2,818 tests on PyTorch and 300 on JAX, and every check
+  tool but `retired-names`, which refused one word of the former text of this section (the old
+  name of a constant of the test module, quoted here). The word is gone with this commit;
+  `make check` was then run whole on the commit that holds this text, and the session's report
+  gives its summary.
+- **`make bench BENCH_CASE=planar-periodic`** against `origin/main` `c78975e`, both variables
+  unset, on `5c8da39`: mean, var, S1, S2, S3, S4 and the gradient differ by 0.0e+00; its result
+  file was deleted. Since then the default path changed by one thing, the cache of the crops of
+  a tensor product (review, finding 5), and the comparison of the nine configurations with
+  `origin/main` was run again on `7f17f7b`, on PyTorch and on JAX: 54 arrays each, 0 differ.
+- **The test module**, full tier: 54 tests pass on PyTorch (4 s) and on JAX (2 minutes).
+- **`python tools/check_protected_paths.py --base origin/main`**: none.
+- **The independent review**: done, no must-fix, every finding fixed or answered above.
 
-Not done:
-
-- **The independent review** (golden rule 17). A reviewer was launched on `5c8da39` and stopped
-  at the pause, before it reported: there is no finding to list yet. Launch a fresh one on the
-  final head, with the diff of `src`, `tests` and `bench/stride_error_table.py` against
-  `origin/main` (not this file, which holds the author's reasoning), the brief's sections "What
-  the port is" and "Checks", the STOC brief's points 1 to 5, M-STRIDE, M-WIN, M-COV, M-LOWPASS,
-  M-MASK-TENSORPROD, `docs/agents/review_rules.md` and the working rules, asking for the default
-  path, the counts of the floor with a mask in a tensor product, and the centring on Γ ∩ w.
-  Then fix or answer each finding and list them under "The independent review" above.
-- `make check` whole, the test module on JAX in the full tier, the protected paths, on the head
-  after the review.
-- `git push origin stoc-stride-main`, then the report of the brief (at most 20 lines).
+Pushed with `git push origin stoc-stride-main`. Open: the GPU runs on Datarmor, and the
+maintainer's word on the centring of a strided scale on periodic data without mask ("How the
+stride meets what `main` gained", point 2).
 
 The scripts of the session that are not on the branch (the counts at the STOC size, the dumps
 that compare the default path with `origin/main`, the two readings of the centring, the levels
