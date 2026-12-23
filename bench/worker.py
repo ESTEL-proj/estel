@@ -144,8 +144,9 @@ def measure(
     first_apply = getattr(run, "first_apply_seconds", None)
     synthesis: dict[str, Any] = {}
     if inputs.case.synthesis_iterations and hasattr(run, "synthesis"):
-        # After the peak of the two measures is read, which stays that of the scattering alone:
-        # the synthesis has a peak of its own (LF62, task 2). STL's worker has no synthesis.
+        # After the peak of the two measures is read, which stays that of the scattering alone.
+        # The peak read after the synthesis is that of the whole process so far: the synthesis
+        # shows in it only above that of the measures. STL's worker has no synthesis.
         synthesis, losses = run.synthesis()
         if losses is not None:
             arrays["synthesis_losses"] = losses

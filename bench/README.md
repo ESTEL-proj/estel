@@ -25,23 +25,25 @@ step 1, all but `2d-default-256`, run without power spectrum, without standardis
 
 **The cases of step 2** (LF62, task 2): each geometry at a small and a medium size, on the
 default path of its operator, with one channel and the default J and L of the geometry.
-`2d-default-256` is the small 2D case.
+`2d-default-256` is the small 2D case. The sizes and the advected field of the STOC deliverable
+are those of its scripts `bench_timings.py` and `fig_synthesis_2d1d.py`, outside the repository.
 
 | Case | Field | J, L | Borders | What it stands for |
 | --- | --- | --- | --- | --- |
 | `1d-default-4096`, `1d-default-65536` | 1D | 10, 1 and 14, 1 | non-periodic | 1D series |
 | `2d-default-512` | 512 × 512 | 7, 4 | non-periodic | 2D maps, with their spectrum |
 | `healpix-default-32`, `healpix-default-64` | full sky, `nside` 32 and 64 | 4, 4 and 5, 4 | none | HEALPix maps |
-| `tensor-prod-2d1d-default-32` | 32 × 32 × 16 | (3, 2), (4, 1) | non-periodic | space and time, small |
-| `tensor-prod-2d1d-default-64` | 64 × 64 × 32 | (4, 3), (4, 1) | non-periodic | the 2D+1D data that the STOC deliverable times, with half its time steps |
-| `tensor-prod-2d1d1d-default-16` | 16 × 16 × 16 × 16 | (2, 2, 2), (4, 1, 1) | non-periodic | its 2D+1D+1D data, at its reduced size |
-| `tensor-prod-2d1d-advected-64` | 64 × 64 × 32, turbulence | (4, 3), (4, 1) | periodic in space only | its synthesis target, an advected turbulence map |
+| `tensor-prod-2d1d-default-32` | 32 × 32 × 16 | (3, 2), (4, 2) | non-periodic | space and time, small |
+| `tensor-prod-2d1d-default-64` | 64 × 64 × 32 | (4, 3), (4, 2) | non-periodic | the 2D+1D data that the STOC deliverable times, with half its time steps |
+| `tensor-prod-2d1d1d-default-16` | 16 × 16 × 16 × 16 | (2, 2, 2), (4, 2, 2) | non-periodic | its 2D+1D+1D data, at its reduced size |
+| `tensor-prod-2d1d-advected-64` | 64 × 64 × 32, turbulence | (4, 3), (4, 2) | periodic in space only | its synthesis target, an advected turbulence map |
 | `2d-synthesis-64` | 64 × 64, turbulence | 4, 4 | periodic | a synthesis, 100 iterations |
 | `2d-synthesis-256` | 256 × 256 | 6, 4 | periodic | a synthesis, 100 iterations |
 
 **The public fields** (LF62, question 1). The cost of ESTEL does not depend on the values of the
-field, so the fields are seeded, but for two cases with `source = "turbulence"`: a synthesis,
-whose iterations depend on its target, and the advected turbulence of the STOC deliverable. They
+field, so the fields are seeded, but for two cases with `source = "turbulence"`: the small
+synthesis, since the iterations of a synthesis depend on its target (the medium one, of a seeded
+field, is there for its time per iteration), and the advected turbulence of the STOC deliverable. They
 read the two 64 × 64 turbulence maps already stored with the reference values
 (`tests/reference/statistics_default_2d.npz`; reference, Appendix B.5), whose checksum `make check`
 verifies: nothing is downloaded. The 2D+1D field is X(x, y, t) = I(x, y − t).
@@ -49,7 +51,10 @@ verifies: nothing is downloaded. The 2D+1D field is X(x, y, t) = I(x, y − t).
 **The syntheses**. A case with `synthesis_iterations` also runs `synthesize_from_maps` from its
 field, with that `max_iter`, the start drawn with its `seed` and every other setting at its
 default, after the other measures. It records the time per iteration and per evaluation of the
-loss, the losses, and the peak memory of the process after it (`synthesis_*`). The losses must be
+loss (the time of the whole call, the operator and the target's statistics included, over their
+number), the losses, and the peak memory of the process after it, which tells something of the
+synthesis only when it exceeds that of the other measures (`synthesis_*`). `--compare` judges the
+time per evaluation. The losses must be
 finite and the last below the first; the loss after the first iteration must equal that of `main`
 within 1e-3 of it (recorded only with `BENCH_CHECK=oracle`: the oracle has no synthesis); the
 final losses are recorded, since two trajectories of L-BFGS drift apart. On JAX, which has no
@@ -57,8 +62,10 @@ L-BFGS yet (LF1), the run says that the synthesis was not measured.
 
 **The default path** (finding P2B-04 of the final review of step 1). A case with
 `defaults = true` runs its operator with its defaults: the standardisation on, applied with
-`norm="self"` and, on 2D data only, the power spectrum on; the rest of this paragraph is about
-2D data. STL runs the same, with `compute_PS=True`,
+`norm="self"` and, on 2D data only, the power spectrum on. Without a spectrum, the checks also
+compare `var_raw` and `S2_raw`, the variance and S2 before the normalisation: with one channel they
+are 1 once normalised, whatever the field, so that a wrong standardisation would not show. The rest
+of this paragraph is about 2D data. STL runs the same, with `compute_PS=True`,
 `standardize=True` and `norm="store_ref"`. The case names the estimator of its spectrum
 (`spectrum_method`, here `pbc_mask`), and each run stops if its library chooses another, so
 that a change of the automatic choice cannot change silently what is timed. The checks against
@@ -211,7 +218,7 @@ within the float32 tolerances of transfer document, Part II, §14.3, as against 
 stay in `bench/results/.work/` (ignored by git), and a later native run on inputs with the same
 digest is compared with them too. Without them it is not, and its results say so (`check`): their
 absence is no error. With `BENCH_CHECK=oracle` the comparison is recorded, not enforced (`enforced`,
-`beyond_tolerance`), as against `main`. Tensor products and HEALPix are measured on ESTEL only
+`beyond_tolerance`), as against `main`. Tensor products, HEALPix and 1D data are measured on ESTEL only
 (see the cases).
 
 The gradient of the loss is compared with STL's too. Transfer document, Part II, §14.3 sets no
@@ -384,6 +391,6 @@ reference document of ESTEL will hold it from 1.0.0. Edit around the block, neve
 ## Tests
 
 `tests/bench/` runs the harness on tiny cases (32 × 32, J = 2; a tensor product; a HEALPix
-sky at `nside` 4) in the fast tier, so that it cannot rot. The real cases never run in CI, and there is no GitHub workflow for the benchmark.
+sky at `nside` 4; a 1D field; a synthesis) in the fast tier, so that it cannot rot. The real cases never run in CI, and there is no GitHub workflow for the benchmark.
 `bench/thresholds.toml` (protected) does not exist yet: the thresholds are set with the benchmark
 of step 2a (LF62; reference, §6.3).

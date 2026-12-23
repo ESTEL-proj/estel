@@ -193,19 +193,20 @@ blocks = ["2D", "1D"]
 shape = [32, 32, 16]
 channels = 1
 J = [3, 2]
-L = [4, 1]
+L = [4, 2]
 pbc = [false, false]
 seed = 25
 target_seed = 26
 defaults = true
 
 [cases.tensor-prod-2d1d-default-64]
-# The 2D+1D data that the STOC deliverable times, 64 x 64 x 64, with half the time steps.
+# The 2D+1D data that the STOC deliverable times (its bench_timings.py, outside the repository),
+# 64 x 64 x 64, with half the time steps.
 blocks = ["2D", "1D"]
 shape = [64, 64, 32]
 channels = 1
 J = [4, 3]
-L = [4, 1]
+L = [4, 2]
 pbc = [false, false]
 seed = 27
 target_seed = 28
@@ -218,7 +219,7 @@ blocks = ["2D", "1D", "1D"]
 shape = [16, 16, 16, 16]
 channels = 1
 J = [2, 2, 2]
-L = [4, 1, 1]
+L = [4, 2, 2]
 pbc = [false, false, false]
 seed = 29
 target_seed = 30
@@ -231,7 +232,7 @@ blocks = ["2D", "1D"]
 shape = [64, 64, 32]
 channels = 1
 J = [4, 3]
-L = [4, 1]
+L = [4, 2]
 pbc = [true, false]
 source = "turbulence"
 seed = 31           # not read: the fields are those of `source`

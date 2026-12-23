@@ -125,6 +125,9 @@ def oracle_statistics(case: Case, inputs: Inputs) -> Oracle:
         expected.update(PS=np.asarray(normalised["PS"]), PS_raw=np.asarray(normalised["PS"]))
     if case.defaults:
         expected["vector"] = common.spec_flatten(normalised, flatten_complex=True)
+        if not case.spectrum:
+            # Compared as they are: with one channel they are their own reference.
+            expected.update({f"{name}_raw": np.asarray(raw[name]) for name in case.raw_families})
     averaged = field
     if "mean_pre_std" in raw:  # standardised (M-STD): mean averages the standardised field
         spatial = (None,) * (field.ndim - 2)

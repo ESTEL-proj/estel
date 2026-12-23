@@ -108,8 +108,8 @@ def test_cases_file_holds_the_cases_of_step_1() -> None:
 
 def test_cases_file_holds_the_cases_of_step_2() -> None:
     """LF62, task 2: each geometry at a small and a medium size, on the default path, the data of
-    the STOC deliverable at reduced sizes, and two syntheses; the J of every case is the default
-    of its geometry."""
+    the STOC deliverable at reduced sizes, and two syntheses; the J and L of every case are the
+    defaults of its geometry (maths.md M-DEF, M-DEF-1D, M-DEF-HEALPIX, M-DEF-TENSORPROD)."""
     cases = load_cases()[1]
     sizes = {
         "1d-default-4096": (4096,),
@@ -130,11 +130,13 @@ def test_cases_file_holds_the_cases_of_step_2() -> None:
         assert (case.shape, case.defaults, case.channels) == (shape, True, 1)
         assert case.spectrum == name.startswith("2d-")
         if case.healpix:
-            assert case.depth - 1 == case.J  # M-DEF-HEALPIX
+            assert (case.depth - 1, 4) == (case.J, case.L)
             continue
         spatial = [shape[:2], *((n,) for n in shape[2:])] if case.blocks else [shape]
         scales = case.J if isinstance(case.J, tuple) else (case.J,)
-        assert scales == tuple(int(np.log2(min(block))) - 2 for block in spatial)  # M-DEF
+        assert scales == tuple(int(np.log2(min(block))) - 2 for block in spatial)
+        # The 1D blocks of a tensor product have two orientations, 1D data one.
+        assert ((4, 2, 2)[: len(spatial)] if case.blocks else 1 if case.one_d else 4) == case.L
     assert {name for name, case in cases.items() if case.source} == {
         "tensor-prod-2d1d-advected-64",
         "2d-synthesis-64",
@@ -304,13 +306,24 @@ def test_harness_measures_the_geometries_of_step_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: Case
 ) -> None:
     """LF62, task 2: 1D data, and the default path of every geometry without a spectrum: the
-    statistics standardised and normalised by ESTEL, and their vector, against the oracle."""
+    statistics standardised and normalised by ESTEL, and their vector, against the oracle, with
+    var and S2 without normalisation, which alone see a wrong standardisation (one channel)."""
     monkeypatch.setattr(_config, "_dtype", "float32")
     arrays = _measured(case, tmp_path)
     assert case.estel_only
     assert "PS" not in arrays
-    used = check_against_oracle(case, arrays, _oracle(case, tmp_path), "float32")["tolerance_used"]
-    assert sorted(used) == sorted((*FAMILIES, "vector") if case.defaults else FAMILIES)
+    oracle = _oracle(case, tmp_path)
+    used = check_against_oracle(case, arrays, oracle, "float32")["tolerance_used"]
+    if not case.defaults:
+        assert sorted(used) == sorted(FAMILIES)
+        return
+    assert sorted(used) == sorted((*FAMILIES, "vector", "S2_raw", "var_raw"))
+    np.testing.assert_allclose(arrays["var"], 1.0, atol=1e-5)  # whatever the field
+    wrong = {**arrays, "S2_raw": arrays["S2_raw"] / 4}  # a field divided by twice its deviation
+    with pytest.raises(BenchError, match="ESTEL's S2_raw differs from the oracle's"):
+        check_against_oracle(case, wrong, oracle, "float32")
+    with pytest.raises(BenchError, match="S2_raw differs from that of main"):
+        check_against_main(case.name, wrong, arrays, "float32")
 
 
 def test_the_public_fields_are_the_turbulence_maps_of_the_references(tmp_path: Path) -> None:
@@ -675,6 +688,15 @@ def test_comparison_of_two_commits_gives_the_ratios_of_each_round() -> None:
         "below_1_in_every_round": ["tiny: forward"],
         "above_1.05_in_a_round": ["tiny: gradient"],
     }
+    # A case with a synthesis has its ratio too, and the others none.
+    timed = {"synthesis": "measured", "synthesis_seconds_per_evaluation": 1.0}
+    slower = {**timed, "synthesis_seconds_per_evaluation": 2.0}
+    synthesis = comparison_ratios([({**a, **timed}, {**b, **slower}) for a, b in rounds])
+    assert synthesis["synthesis"]["median"] == 2.0
+    assert "synthesis" not in ratios
+    both = {"tiny": ratios, "syn": synthesis}
+    assert "syn: synthesis" in comparison_verdict(both)["above_1.05_in_a_round"]
+    assert "| 2.000 (2.000 to 2.000) " in format_comparison(both)
     assert ratios["build"]["median"] == ratios["build_peak"]["median"] == 1
     assert "| 0.800 (0.500 to 0.900) | 1.000 (0.950 to 1.100) |" in format_comparison(
         {"tiny": ratios}

@@ -138,10 +138,11 @@ class Run:
     def synthesis(self) -> tuple[dict[str, Any], NDArray[Any] | None]:
         """The synthesis of a case with ``synthesis_iterations`` (LF62, task 2):
         ``estel.synthesize_from_maps`` from the field of the case, that ``max_iter``, the
-        start drawn with the case's ``seed``, every other setting at its default. Returns its
-        measurements, among them the time per iteration and per evaluation of the loss, and the
-        loss after each iteration. On a backend without L-BFGS (JAX until LF1) nothing is run,
-        and the measurements say why (``synthesis``)."""
+        start drawn with the case's ``seed``, its J, every other setting at its default. Returns its
+        measurements, among them the time per iteration and per evaluation of the loss (the time
+        of the whole call, the operator and the target's statistics included, over their number),
+        and the loss after each iteration. On a backend without L-BFGS (JAX until LF1) nothing is
+        run, and the measurements say why (``synthesis``)."""
         case = self._case
         if "lbfgs" in getattr(self._backend, "not_provided", frozenset()):
             why = (
@@ -151,7 +152,10 @@ class Run:
             return {"synthesis": why}, None
         start = time.perf_counter()
         result = estel.synthesize_from_maps(
-            self.data, max_iter=case.synthesis_iterations, seed=case.seed
+            self.data,
+            max_iter=case.synthesis_iterations,
+            seed=case.seed,
+            st_kwargs={"J": case.J},
         )
         self._done(result.field)
         seconds = time.perf_counter() - start
@@ -180,16 +184,18 @@ class Run:
 
     def arrays(self, statistics: Any, loss_and_gradient: Any) -> dict[str, NDArray[Any]]:
         """The results of the two calls as NumPy arrays: each family in STL's full-grid shape,
-        the flat vector, the loss and its gradient. On the default path, also ``PS_raw``, the
-        power spectrum of the field without normalisation, computed here, outside the timed
-        calls: normalised by its own reference, the spectrum of one channel is 1 at every bin
-        (maths.md M-NORM), which would compare nothing."""
+        the flat vector, the loss and its gradient. On the default path, also what the
+        normalisation by its own reference hides (maths.md M-NORM), without normalisation, computed
+        here, outside the timed calls: ``PS_raw``, the power spectrum, 1 at every bin with one
+        channel once normalised; and, on data without a spectrum, ``var_raw`` and ``S2_raw``,
+        which are 1 likewise, so that a wrong standardisation shows."""
         to_numpy = self._backend.to_numpy
         out = {family: to_numpy(statistics.full_grid(family)) for family in self._families}
-        if "PS" in self._families:
+        if self._norm == "self":
             # norm="none" leaves the reference the operator holds as it is.
             raw = self.operator.apply(self.data, norm="none")
-            out["PS_raw"] = to_numpy(raw.full_grid("PS"))
+            for family in self._case.raw_families:
+                out[f"{family}_raw"] = to_numpy(raw.full_grid(family))
         out["vector"] = to_numpy(statistics.to_vector())
         loss, gradient = loss_and_gradient
         out["loss"] = np.asarray(to_numpy(loss))

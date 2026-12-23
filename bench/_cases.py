@@ -102,6 +102,15 @@ class Case:
         return self.defaults and not (self.tensor_prod or self.healpix or self.one_d)
 
     @property
+    def raw_families(self) -> tuple[str, ...]:
+        """The families compared without normalisation too on the default path, since with one
+        channel their normalised values are 1 whatever the field (maths.md M-NORM): the
+        spectrum on 2D data, ``var`` and S2 on the others."""
+        if not self.defaults:
+            return ()
+        return ("PS",) if self.spectrum else ("var", "S2")
+
+    @property
     def estel_only(self) -> bool:
         """Whether STL is not run on the case: tensor products, HEALPix and 1D data (reference,
         §6.3)."""
@@ -249,12 +258,14 @@ def _check_synthesis(path: Path, case: Case) -> None:
         or case.one_d
         or case.pbc is not True
         or case.mask_seed is not None
+        or case.L != 4
     ):
         raise ValueError(
             f"{path}: case {case.name!r}: synthesis_iterations is the max_iter, an integer of "
             "at least 1, of a synthesis from the field of the case, which ESTEL runs on "
-            "periodic 2D data or a full HEALPix sky, without missing pixels (LF47): remove it "
-            "from a 1D case, a tensor product, a non-periodic or a masked case."
+            "periodic 2D data or a full HEALPix sky, without missing pixels (LF47) and with L = 4, "
+            "its default (M-SYN-OPS): remove it from a 1D case, a tensor product, a non-periodic "
+            "or a masked case, or a case with another L."
         )
 
 
@@ -352,7 +363,7 @@ def public_fields(case: Case) -> tuple[NDArray[np.float64], NDArray[np.float64]]
     B.5), ``(1, 1, 64, 64)``. For a tensor product ``["2D", "1D"]`` of shape ``[64, 64, T]``,
     each map advected along its second axis by one pixel per time step, ``X(x, y, t) =
     I(x, y - t)``: the "frozen turbulence" movie of the 2D+1D synthesis of the STOC deliverable
-    (reference, Appendix B.1), ``(1, 1, 64, 64, T)``."""
+    (its script ``fig_synthesis_2d1d.py``, outside the repository), ``(1, 1, 64, 64, T)``."""
     with np.load(TURBULENCE_FILE, allow_pickle=False) as stored:
         maps = [np.asarray(stored[key], dtype=np.float64) for key in TURBULENCE_KEYS]
     if any(found.shape != (1, 1, *TURBULENCE_SHAPE) for found in maps):

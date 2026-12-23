@@ -125,12 +125,14 @@ def compared_families(
     """The families the checks compare: those of the scattering and, when the case computes
     the power spectrum (its default path, P2B-04), ``"PS"`` as normalised and ``"PS_raw"``,
     the spectrum without normalisation: with one channel ``"PS"`` is 1 at every bin (maths.md
-    M-NORM), so ``"PS_raw"`` is what checks its values. Raises ``BenchError`` when only one
-    side holds them."""
-    spectrum = ("PS", "PS_raw")
+    M-NORM), so ``"PS_raw"`` is what checks its values; ``"var_raw"`` and ``"S2_raw"`` do the
+    same on the default path of data without a spectrum (``Case.raw_families``). Raises
+    ``BenchError`` when only one side holds them."""
+    spectrum = ("PS", "PS_raw", "var_raw", "S2_raw")
     if any((name in actual) != (name in expected) for name in spectrum):
         raise BenchError(
-            f"case {case!r}: one run holds the power spectrum and the other does not, so they "
+            f"case {case!r}: one run holds the power spectrum, or the statistics without "
+            "normalisation, and the other does not, so they "
             "did not compute the same case: run both with the same bench/ (cases.toml and "
             "the harness)."
         )
@@ -831,6 +833,9 @@ def _can_run(source: Path, case: Case) -> bool:
         # its statistics files; the HEALPix wavelets alone (T5.5, #177) cannot run the case.
         data = source / "estel" / "data" / "_healpix.py"
         return data.is_file() and "def _meta_content" in data.read_text()
+    if case.synthesis_iterations:  # the syntheses came with T6.1
+        init = source / "estel" / "__init__.py"
+        return init.is_file() and "synthesize_from_maps" in init.read_text()
     return True
 
 
@@ -843,18 +848,24 @@ def _measure_of(run: dict[str, Any], measure: str) -> float:
         return float(run["peak_rss_bytes"] - run["baseline_rss_bytes"])
     if measure in ("peak", "build_peak"):
         return float(run[f"{measure}_rss_bytes"])
+    if measure == "synthesis":  # per evaluation: two runs may stop after different numbers
+        return float(run["synthesis_seconds_per_evaluation"])
     return float(run[f"{measure}_seconds"])
 
 
 def comparison_ratios(rounds: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[str, Any]:
     """The ratios B / A of a case over the rounds of a comparison: for each measure of
-    ``COMPARE_MEASURES``, the ratio of each round, their median and their range.
+    ``COMPARE_MEASURES``, and for the time per evaluation of the loss of a synthesis on a case
+    that measures one (``"synthesis"``), the ratio of each round, their median and their range.
 
     ``rounds`` holds, per round, the run of A and the run of B (the measurements of
     ``bench/worker.py``). A ratio below 1 is a gain of B.
     """
     out: dict[str, Any] = {}
-    for measure in COMPARE_MEASURES:
+    measures: tuple[str, ...] = COMPARE_MEASURES
+    if all(run.get("synthesis") == "measured" for of_round in rounds for run in of_round):
+        measures += ("synthesis",)
+    for measure in measures:
         ratios = [_measure_of(b, measure) / _measure_of(a, measure) for a, b in rounds]
         out[measure] = {
             "ratios": ratios,
@@ -869,11 +880,14 @@ def comparison_verdict(ratios: dict[str, dict[str, Any]]) -> dict[str, list[str]
     """What the criterion of issue #91 (decision 1) reads in the ratios of every case: the
     measures, ``case: measure``, whose ratio is below 1 in every round (a gain), and those whose
     ratio is above ``COMPARE_LOSS`` in at least one round (a loss); for the times of the forward
-    pass and of the gradient, and for the memory of the computation (:data:`VERDICT_MEASURES`).
+    pass and of the gradient, for the memory of the computation (:data:`VERDICT_MEASURES`), and
+    for the synthesis of a case that measures one.
     """
     gains, losses = [], []
     for case, of_case in ratios.items():
-        for measure in VERDICT_MEASURES:
+        for measure in (*VERDICT_MEASURES, "synthesis"):
+            if measure not in of_case:  # a case without a synthesis
+                continue
             found = of_case[measure]
             if found["max"] < 1:
                 gains.append(f"{case}: {measure}")
@@ -885,14 +899,22 @@ def comparison_verdict(ratios: dict[str, dict[str, Any]]) -> dict[str, list[str]
 def format_comparison(ratios: dict[str, dict[str, Any]]) -> str:
     """The table of a comparison: per case and measure, the median ratio B / A and its range
     over the rounds."""
-    header = ("case", "build", "forward", "forward + gradient", "memory (peak - baseline)",
-              "peak once built", "peak memory")  # fmt: skip
+    header: tuple[str, ...] = (
+        "case", "build", "forward", "forward + gradient", "memory (peak - baseline)",
+        "peak once built", "peak memory",
+    )  # fmt: skip
+    measures: tuple[str, ...] = COMPARE_MEASURES
+    if any("synthesis" in of_case for of_case in ratios.values()):
+        header += ("synthesis, per evaluation",)
+        measures += ("synthesis",)
 
-    def cell(found: dict[str, Any]) -> str:
+    def cell(found: dict[str, Any] | None) -> str:
+        if found is None:
+            return "-"
         return f"{found['median']:.3f} ({found['min']:.3f} to {found['max']:.3f})"
 
     rows = [
-        (case, *(cell(of_case[measure]) for measure in COMPARE_MEASURES))
+        (case, *(cell(of_case.get(measure)) for measure in measures))
         for case, of_case in ratios.items()
     ]
     widths = [max(len(row[i]) for row in (header, *rows)) for i in range(len(header))]
@@ -967,6 +989,8 @@ def run_comparison(args: argparse.Namespace) -> Path:
                 "STOperatorTensorProd (task T3.2)"
                 if case.tensor_prod
                 else "STOperator on HEALPix data (task T5.6)"
+                if case.healpix
+                else "synthesize_from_maps (task T6.1)"
             )
             raise BenchError(
                 f"case {case.name!r} needs {needed}, "
