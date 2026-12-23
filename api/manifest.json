@@ -39,7 +39,7 @@
     },
     "estel.Data1D": {
       "kind": "class",
-      "signature": "(self, array: Any, mask: Any=None, *, pbc: bool) -> None"
+      "signature": "(self, array: Any, mask: Any=None, *, pbc: bool, leading_axis: str | None=None) -> None"
     },
     "estel.Data1D.ndim": {
       "kind": "constant"

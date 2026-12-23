@@ -30,6 +30,8 @@
 - [6.11 Strided second layer — M-STRIDE](#611-strided-second-layer--m-stride)
 - 6.12: M-MASK-TENSORPROD, moved to `docs/maths.md`, §3.11, on 11 December 2026
 - 6.13: M-CROP, moved to `docs/maths.md`, §1.12, on 14 December 2026
+- [6.14 The ε of the cross S1 — M-S1-EPS](#614-the-ε-of-the-cross-s1--m-s1-eps)
+- [6.15 Masks through linear downsamplings — M-DOWN-MASK2](#615-masks-through-linear-downsamplings--m-down-mask2)
 
 ---
 
@@ -68,22 +70,72 @@ hold every S4 and every S3 of that band and orientation: S4\[j₁, ℓ₁, j₂,
 
 ## 6.5 Canonical coefficient set — M-CANON
 
-*In the register as LF20; the canonical set and the rule of `to_vector` decided on 24 November 2026 (LF20). This entry lists the redundancies and counts them; the sets of every family in every geometry are still to write (LF20, task 1).*
+*In the register as LF20; the canonical set and the rule of `to_vector` decided on 24 November 2026 (LF20). Completed on 23 December 2026 (LF20, task 1), under the maintainer's mandate of that day: the set of every family in every geometry, with the low-pass terms of LF6. Its choices are proposed rows of `docs/register/decisions.md`, to be confirmed. Its oracle is written ahead of its engine: `spec_canonical_sets`, `spec_canonical_counts` and `spec_flatten_canonical` of `estel._spec.common`, with one function per geometry.*
 
-- **Hermitian symmetry of S4.** S4\[c₁, c₂; j₁, ℓ₁, j₂, ℓ₂; j, ℓ\] is the conjugate of S4\[c₂, c₁; j₂, ℓ₂, j₁, ℓ₁; j, ℓ\]. For an auto term (c₁ = c₂), the full-grid tensor of STL stores both (ℓ₁, ℓ₂) and (ℓ₂, ℓ₁) at j₁ = j₂: (j + 1) L (L − 1) / 2 duplicates per band and orientation. The diagonal entries, j₁ = j₂ and ℓ₁ = ℓ₂, are real.
-- **S1 and S2,** auto terms: real. Cross terms: (c₁, c₂) and (c₂, c₁) are conjugates, already stored once.
-- **S3 and S4, cross terms:** both channel orders are computed in STL (OP-14). With the Hermitian symmetry, one order of S4 suffices only at j₁ = j₂: at j₁ < j₂, the entry of (c₂, c₁) is the conjugate of an entry with j₁ > j₂, which is not computed, so both orders stay. The duplicates of a cross pair are 3/(2(J + 2)) of its S4, 15 to 25 % for J = 4 to 8. S3 has no such symmetry: its two arguments play different roles.
-- **Counts,** auto terms, one channel:
+Among the coefficients that ESTEL computes since LF6 (M-S1 to M-S4, M-CHAN, M-LOWPASS, M-IDX-TENSORPROD), some equal another one, or its conjugate, whatever the real data. The canonical set keeps one entry of each such group. It is what is computed, stored, returned by `to_vector` and summed in the synthesis loss; `full_grid` rebuilds the other entries from it. The groups are those of the statistics before M-NORM, and the normalisation keeps them: an entry and its conjugate or copy are divided by the same real numbers. The constants that `norm="self"` makes, an auto S2 equal to 1, are not such groups.
 
-| J, L | STL (non-NaN) | canonical | of which S4: STL, canonical |
-| --- | --- | --- | --- |
-| 4, 4 | 1,474 | 1,234 | 1,280, 1,040 |
-| 6, 4 | 3,970 | 3,466 | 3,584, 3,080 |
-| 8, 4 | 8,322 | 7,458 | 7,680, 6,816 |
-| 6, 8 | 30,114 | 25,410 | 28,672, 23,968 |
-
-  The first line is the count of the STOC deliverable (Table 1), which is STL's count, duplicates included. The canonical set removes 11 to 19 % of S4.
 - **Decided on 24 November 2026 (LF20):** the non-redundant set is canonical: at j₁ = j₂, S4 keeps ℓ₁ ≤ ℓ₂ for an auto term and one channel order for a cross pair; 1D with L = 2 and products of 1D blocks only keep one of two conjugate orientations; the losses change. `to_vector` returns the canonical set: one real for an entry real by construction (auto S1, S2 and PS; the diagonal of S4, c₁ = c₂, j₁ = j₂, ℓ₁ = ℓ₂; every term whose last filter is low-pass in every block, Φ being real), two for any other, as the `is_complex` of a segment. Its squared norm is the complex loss of M-SYN-LOSS on the canonical set.
+- **Notation.** That of tensor products (M-NOT-TENSORPROD), in every geometry: a scale j and an orientation ℓ have one entry per block, and 2D, 1D and HEALPix data are one block. In the scale j, block a is at a wavelet scale if j\_a < J\_a, and at its low-pass scale if j\_a = J\_a, with ℓ\_a = 0 (M-LOWPASS, "Index"). A filter, and its scale, are real when every block is at its low-pass scale: Φ is real. The indices of S3 are (j₂, ℓ₂; j₃, ℓ₃) and those of S4 (j₁, ℓ₁, j₂, ℓ₂; j₃, ℓ₃), the last filter last (M-S3, M-S4).
+- **Three symmetries.** They are identities, with any mask and any border, and hold to rounding in floating point: the masks, the windows, the weights and the smoothing kernels are real and do not depend on the orientations, and the window of a pair of maps does not depend on their order (M-WIN).
+  1. *The Hermitian symmetry of S4.* S4\[c₁, c₂; j₁, ℓ₁, j₂, ℓ₂; j₃, ℓ₃\] is the conjugate of S4\[c₂, c₁; j₂, ℓ₂, j₁, ℓ₁; j₃, ℓ₃\], centred or not (M-COV). Since j₁ ≤ j₂, both exist only at j₁ = j₂: at j₁ ≠ j₂ the entry of (c₂, c₁) is the conjugate of an entry that is not computed, so both channel orders stay. S3 has no such symmetry: its two arguments play different roles.
+  2. *Conjugate orientations.* A 1D block with L\_a = 2 holds a filter and its conjugate, ψ₁ = conj(ψ₀) (M-WAV-1D). A scale j is *paired* when it has at least one block at a wavelet scale and each of them is such a block. For a paired scale, let σℓ be ℓ with ℓ\_a replaced by 1 − ℓ\_a in every block at a wavelet scale: the filter of (j, σℓ) is the conjugate of that of (j, ℓ), the other blocks holding the real Φ. On real data W\_{j,σℓ} x = conj(W\_{j,ℓ} x) and U\_{j,σℓ} x = U\_{j,ℓ} x, and the filter of (j, σℓ) applied to a real map gives the conjugate of what that of (j, ℓ) gives. So, in every family, σ on the orientation of the last filter (ℓ of S1 and S2, ℓ₃ of S3 and S4) gives the conjugate entry, and σ on the orientation of a first filter (ℓ₂ of S3, ℓ₁ and ℓ₂ of S4) gives the same entry. No other filter has its conjugate among the filters: the orientations of a 2D block and the gauges of HEALPix data cover \[0, π) (M-RED-ISO, "Conjugation"), and a 1D block with L\_a = 1 has one filter.
+  3. *Real filters.* When the last filter is real, both arguments of the statistic are real, and so is the entry: S1 and S2 at the scale with the low-pass filter in every block, cross-channel terms included, and every S3 and S4 whose j₃ is that scale. For such an S4, symmetry 1 is an equality.
+- **The set.** An entry that ESTEL computes is canonical when it meets the rule of the orientations and that of its family:
+  - *orientations, every family:* at a paired scale, the orientation of each filter has ℓ\_a = 0 in the first block at a wavelet scale; at any other scale, every orientation is kept;
+  - *`mean`, `var`, PS:* every entry; PS at c₁ ≤ c₂, as in M-CHAN;
+  - *S1, S2:* c₁ ≤ c₂, as in M-CHAN;
+  - *S3:* both channel orders;
+  - *S4, j₁ ≠ j₂:* both channel orders, every (ℓ₁, ℓ₂);
+  - *S4, j₁ = j₂, auto term:* ℓ₁ ≤ ℓ₂, in the order of the grid: lexicographic, the first block first;
+  - *S4, j₁ = j₂, cross pair:* c₁ < c₂ only, with every (ℓ₁, ℓ₂).
+
+  The conventions keep the first index in the order the layout already uses: ℓ\_a = 0 of a pair of orientations, ℓ₁ ≤ ℓ₂, and c₁ < c₂ as S1, S2 and PS.
+- **Rebuilding an entry left out.** In this order: each orientation that is not kept is replaced by σ of it, with a conjugation for the last filter and none for a first filter; then, at j₁ = j₂ in S4, if c₁ > c₂, or c₁ = c₂ and ℓ₁ comes after ℓ₂, (c₁, ℓ₁) and (c₂, ℓ₂) are exchanged, with a conjugation. The entry is the kept entry so reached, conjugated when the number of conjugations is odd; for a real entry a conjugate is a copy. `full_grid` does this.
+- **Real entries.** Real by construction: `mean` and `var`; the auto S1 and S2; PS; the diagonal of S4 (c₁ = c₂, j₁ = j₂, ℓ₁ = ℓ₂); every entry whose last filter is real (symmetry 3). Every other kept entry is complex.
+- **The vector.** `to_vector` returns the canonical set: the families in the order of M-FLAT (`mean`, `var`, S1, S2, S3, S4, PS), each in the row-major order of its full grid, without the entries that are not computed (M-FLAT, "Missing entries"); one real for an entry real by construction, two for any other, its real part then its imaginary part. So the cross-channel S1 and S2 give both parts, but at the real scale, where they are real (LF53; OP-37), and the diagonal of S4 one real, where 1.0.0 gives a null imaginary part too. The squared Euclidean norm of the vector is the sum of the squared moduli of the canonical entries: the loss of M-SYN-LOSS, with its weights, is the squared distance between two such vectors, so `to_vector` and the loss are one vector (OP-39). Each group of equal entries counts once in it, where the loss of 1.0.0 counts each of its entries.
+- **2D and HEALPix.** No scale is paired. The set is that of M-LOWPASS without the entries of S4 at j₁ = j₂ that have ℓ₁ > ℓ₂ (auto term) or c₁ > c₂ (cross pair). Per channel, with T = J (J + 1) / 2:
+
+```latex
+n_{S_4}^{\text{canon}} = L^3 \tfrac{J(J+1)(J+2)}{6} + L^2\, T + JL + 1 - \tfrac{L(L-1)}{2}\,(L\, T + J)
+```
+
+  and a cross pair leaves out L³ T + J L² + 1 of the S4 entries of its two orders. S1, S2 and S3 keep the counts of M-LOWPASS.
+- **1D.** With L = 1, as above with L = 1: only the order (c₂, c₁) of a cross S4 at j₁ = j₂ is left out. With L = 2 every wavelet scale is paired: only ℓ = 0 is kept, in every family, and the canonical set is that of L = 1, with its values (LF32, question 2; OP-40).
+- **Tensor products.** The rules above, with multi-indices. A scale is paired when its blocks at a wavelet scale are all 1D blocks with L\_a = 2:
+  - in a product of such 1D blocks, every scale but the real one;
+  - in a product with a 2D block, the scales that take every 2D block at its low-pass scale: their 1D blocks then hold a filter and its conjugate alone.
+
+  At a scale with a 2D block at a wavelet scale nothing is paired: there the two orientations of a 1D block give the two sign combinations that differ for a real field (M-W1-TENSORPROD, "Why L = 2 in 1D blocks"). The convention of LF63 for products of 1D blocks, L = 1 in the first of them, removes the pairs of the scales that take that block at a wavelet scale, and leaves those that take it at its low-pass scale. A 2D block with its orientations over \[0, 2π) is written with LF63.
+- **Counts.** Scale by scale, with n(j) the number of orientations of the scale j, the product of L\_a over its blocks at a wavelet scale, and r(j) the number kept, n(j) / 2 at a paired scale and n(j) at any other:
+  - S1 and S2 at j: r(j) of n(j);
+  - S3 at j₂ ≤ j₃: r(j₂) r(j₃) of n(j₂) n(j₃), in each channel order;
+  - S4 at j₁ ≤ j₂ ≤ j₃, j₁ ≠ j₂: r(j₁) r(j₂) r(j₃) of n(j₁) n(j₂) n(j₃), in each channel order;
+  - S4 at j₁ = j₂ ≤ j₃: r(j₁) (r(j₁) + 1) / 2 · r(j₃) for an auto term, r(j₁)² r(j₃) for a cross pair, in one channel order.
+
+  A kept entry gives one real when j₃ is real, for the auto S1 and S2, and for the r(j₁) r(j₃) diagonal entries of an auto S4 at j₁ = j₂; two otherwise. For one channel, `mean` and `var` included, and for one cross pair, its two orders together:
+
+| Geometry | J | L | computed since LF6 | canonical | reals of `to_vector` | a cross pair: computed, canonical, reals |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2D, HEALPix | 4 | 4 | 1,670 | 1,406 | 2,446 | 3,302, 2,597, 4,869 |
+| 2D, HEALPix | 6 | 4 | 4,358 | 3,818 | 6,898 | 8,662, 7,221, 13,765 |
+| 2D, HEALPix | 8 | 4 | 8,966 | 8,054 | 14,870 | 17,862, 15,429, 29,701 |
+| 2D, HEALPix | 6 | 8 | 31,558 | 26,686 | 50,654 | 63,014, 51,877, 101,253 |
+| 1D | 4 | 1 | 62 | 62 | 82 | 110, 95, 153 |
+| 1D | 4 | 2 | 278 | 62 | 82 | 534, 95, 153 |
+| 1D | 6 | 2 | 670 | 128 | 184 | 1,310, 210, 355 |
+| 2D+1D | (2, 2) | (4, 2) | 16,398 | 12,236 | 22,688 | 32,702, 23,472, 45,327 |
+| 2D+1D | (4, 6) | (4, 2) | 811,678 | 711,528 | 1,390,464 | 1,622,910, 1,406,194, 2,780,707 |
+| 2D+1D+1D | (4, 6, 2) | (4, 2, 2) | 39,203,270 | 34,843,340 | 69,135,262 | 78,404,326, 69,406,549, 138,269,445 |
+| 1D+1D | (4, 6) | (2, 2) | 118,894 | 15,612 | 28,692 | 237,550, 29,884, 57,319 |
+
+  In plain 2D with J = 4 and L = 4, S4 goes from 1,457 to 1,193 entries, and the vector from the 3,304 reals of 1.0.0's form (two for every entry of S3 and S4, one for the others) to 2,446. The set leaves out 11 to 18 % of an auto S4 and 15 to 24 % of the S4 of a cross pair (J = 4 to 8, L = 4). On the wavelet terms alone, those of 1.0.0, the counts are 1,474 and 1,234 for J = 4 and L = 4, of which S4 1,280 and 1,040, and the shares 11 to 19 % and 15 to 25 %: the numbers of LF20's card, and the canonical set that M-STRICT counts from. In 2D+1D with J = (4, 6), the Hermitian symmetry alone leaves 752,230 entries, and the paired scales, those with the 2D block at its low-pass scale, remove 40,702 more.
+- **Reduced statistics.** The reductions (M-RED-ISO, M-RED-ANG, M-RED-SCALE; M-LOWPASS, "Reductions") are linear maps of the coefficients: they read an entry left out through its kept entry, as `full_grid` does, and give the values they gave. A reduced family keeps the entries it has, and is not a canonical set yet: which of its entries are kept, and which are real, is written with M-ISO2 for 2D, 1D and HEALPix data (LF32: the real parts of `iso`, the harmonics h ≤ L / 2), and with LF26 for tensor products, each with its oracle. Until then the vector of reduced statistics is that of M-FLAT, as in 1.0.0: this entry and its oracle define the vector of the statistics that are not reduced.
+- **Changes values?** No coefficient changes: a kept entry has the value it had. `full_grid` returns the same tensors to rounding: a kept entry bit for bit, and an entry left out, rebuilt from its kept entry, within rounding of the value that was computed apart (5e-17 of the largest coefficient of its family in the oracle's tests). What changes: which entries are computed and stored, `to_vector`, its length and its entries, hence the loss of a synthesis, and the saved files.
+- **Checked by** the tests of the oracle, on seeded data in every geometry (2D, 1D with L = 1 and L = 2, HEALPix, and the products 2D+1D, 1D+2D, 1D+1D with L = (2, 2), (2, 1) and (1, 2), and 1D+1D+1D; periodic and not, with a mask, two channels, without normalisation and with `norm="ref"`):
+  - each entry left out equals the entry rebuilt as above, to rounding (`[rounding.float64]` of `tests/tolerances.toml`; found: at most 5e-17 of the largest coefficient of its family), with its NaN at the same places, and the imaginary part of each entry real by construction is null to 1e-12 of that coefficient;
+  - the values of the kept entries of a family are distinct, up to a conjugation, beyond the same tolerance: with the check above, two entries are equal if and only if they are in one group, so nothing kept repeats another entry, and nothing more could be left out;
+  - the closed forms of the counts equal the numbers of entries of the sets built one by one, on these cases, and give the table above (its row with L = 8 is computed outside the tests, which keep L ≤ 4);
+  - the squared distance between the vectors of two fields equals the sum over the canonical entries of the squared moduli of their differences, with the weights of M-SYN-LOSS, and equals the same sum over the full set with each entry divided by the size of its group.
 
 ## 6.6 Strict scale order — M-STRICT
 
@@ -225,3 +277,63 @@ and the same for S3. The convolution ψ\_ℓ ⋆ is computed at the positions of
 - **Scaling.** The ratio of the error to the scatter is 0.11 at 128² and 0.14 at 512²: the error shrinks with the size of the field as the scatter does.
 - **Limits.** The values change. A target and a running field must use the same setting. The test fields are stationary with power-law spectra: **[to verify]** on fields with strong small-scale structure, and on syntheses.
 - **Open.** Whether it is an option or the default of step 2; whether the stride applies to S3 as to S4; its interplay with the windows (Γ ∩ w with a mask).
+
+## 6.14 The ε of the cross S1 — M-S1-EPS
+
+*In the register as LF28. Decided on 24 November 2026 (question 1, answer (b)): an ε relative to each channel, scale and orientation replaces ε = 10⁻⁸ in M-S1 (OP-16): η times the mean modulus of the same map, with its mask and its border, computed where the auto S1 is not stored, with η = 10⁻⁸ and the safe division. Proposed in a row of `docs/register/decisions.md` of 23 December 2026, under the maintainer's mandate of that day, to be confirmed: the mean taken for each map of the batch, one η for float32 and float64, ε\_c differentiated, the branch of the safe division, and the one more global sum of a partitioned run. Not implemented: its oracle is LF28's task 2.*
+
+**Definition.** For a pair of channels c₁ < c₂, at a scale j and an orientation ℓ, let z\_c be the map of channel c whose modulus the auto S1 averages there ("The map and its mean", below), and ⟨·⟩ the mean of that S1:
+
+```latex
+\varepsilon_c(j,\ell) = \eta\, \big\langle \lvert z_c \rvert \big\rangle, \qquad \eta = 10^{-8}
+```
+
+```latex
+r_c = \begin{cases} z_c\, (\lvert z_c\rvert + \varepsilon_c)^{-1/2} & \text{where } \lvert z_c\rvert + \varepsilon_c > 0 \\ 0 \cdot z_c & \text{elsewhere} \end{cases}
+\qquad
+S_1[c_1,c_2,j,\ell] = \big\langle r_{c_1}\, \overline{r_{c_2}} \big\rangle
+```
+
+It replaces the formula of M-S1 for c₁ < c₂. The auto S1, and every other family, are unchanged.
+
+- **The map and its mean.** z\_c is W\_{j,ℓ} x\_c at a wavelet scale. At a scale whose last filter is a low-pass filter it is the map as M-COV and M-LOWPASS centre it, X − ⟨X⟩ where it is centred. On a tensor product it is the map of each scale, the mixed scales included (M-S-TENSORPROD); on HEALPix data, that of each orientation. The mean is that of the auto S1 of the same scale: over its window, with its mask and its border (M-WIN), so that ε\_c(j, ℓ) is η times the auto S1 of channel c at (j, ℓ) before any normalisation (M-ORDER, step 4). It is taken for each map of the batch, never over the batch, whatever `ref_batch_mean`: the statistics of a map do not depend on the other maps of its batch.
+- **One η** for float32 and float64.
+- **Channels without auto statistics** (M-CHAN, OP-30). ⟨|z\_c|⟩ is computed for every channel of a cross pair, and stored only where the auto S1 is.
+- **The safe division.** |z\_c| + ε\_c vanishes at a pixel of the window only if ε\_c = 0, that is if the map z\_c is null over the whole window: a null channel, or a channel whose map vanishes at that scale and orientation. There r\_c = 0 · z\_c, by a double `where` as for the safe modulus (reference, §3.2.3, rule 3): with p = (|z\_c| + ε\_c > 0), r\_c = where(p, z\_c / sqrt(where(p, |z\_c| + ε\_c, 1)), 0 · z\_c). The branch 0 · z\_c is 0 where z\_c is finite and NaN where it is NaN, so a NaN map gives NaN. The cross S1 of a null map is then 0, with derivatives 0: a convention of the double `where`, the function having no derivative there ("Derivatives"), so that a synthesis that starts from a null channel gets no gradient from its cross S1.
+- **Covariance.** For a > 0, x\_c → a x\_c multiplies z\_c and ε\_c by a, hence r\_c by √a: the cross S1 of a pair is multiplied by √a when one of its channels is scaled and by a when both are, and the cross S1 normalised with `norm="self"` (M-NORM) is unchanged. For a < 0, r\_c is multiplied by −√|a|: the cross S1 is multiplied by −√|a| when one channel is scaled and by |a| when both are, and with `norm="self"` it changes sign in the first case. In floating point these hold to rounding, as long as |z\_c|² neither underflows nor overflows in the safe modulus, as for the auto S1. For c₁ = c₂ the formula gives the auto S1 up to a factor 1 − O(η).
+- **Derivatives.** ε\_c is differentiated as the rest of the computation, with no stop-gradient, so that the gradient computed is that of the cross S1 as defined. The cross S1 is homogeneous of degree 1/2 in each of its two channels, so its gradient with respect to x\_c grows as a^(−1/2) when the channel is scaled by a → 0: the bound ε\_c^(−1/2) on the first derivative of r\_c holds for a given field, not uniformly near a null channel. The second derivative of z (|z| + ε)^(−1/2) is not continuous at z = 0: along a line through 0 it jumps from +ε^(−3/2) to −ε^(−3/2), as with ε = 10⁻⁸ in 1.0.0, and the safe modulus gives a finite value there.
+- **Partitioned sums** (M-PART). The summand of the cross S1 depends on a global sum, so the cross S1 is no longer a ratio of two sums over the pixels: ε\_c needs the global mean of |z\_c| before the sums of the cross S1 are formed. That is one more `_global_sum` per scale that has cross pairs, on the sums of the moduli, and, in a run that streams over the parts, a second pass over them at that scale, or its maps z\_c kept until the sum is known.
+- **Changes values?** The cross S1 only. Against 1.0.0 the change depends on the amplitude of the maps, since the ε of 1.0.0 is absolute: of the order of 10⁻⁸ over the amplitude of z\_c, so 2·10⁻⁸ to 2·10⁻⁷ of the largest coefficient on fields of unit scale (measured), and 1 to 8 % on fields of amplitude 10⁻⁶. On fields of unit scale this is far above the float64 tolerances of the reference values (rtol 5·10⁻¹⁴ for S1) and below the float32 ones (rtol 8·10⁻⁵): under the prototype, the reference tests that went red in the fast tier were all float64.
+- **Measured** on 23 December 2026, with a prototype in the loop of the library, not in the oracle (2D, 1D, a product 2D+1D and HEALPix at `nside` 4, with and without a mask). The scaling law for a = 10⁻⁶ and 10⁶ holds to 1.1·10⁻¹⁵ in float64 and 2.9·10⁻⁷ in float32, the level of the auto S1 in the same runs, where ε = 10⁻⁸ is off by 1 to 8 % at a = 10⁻⁶. The bias against η → 0 is 0.9 to 1.0 η. The gradient and a Hessian-vector product are finite in float32 and float64, on generic fields, with pixels where z = 0 and with a null channel. Euler's identity for one channel c of the pair, Σ\_n x\_c\[n\] ∂S/∂x\_c\[n\] = S/2, the sum over the pixels n, holds to 2·10⁻¹⁶, and to 3·10⁻⁹ with ε\_c held constant (one case, periodic 2D). The second-order tests of the repository that have a cross pair pass on JAX. **[to verify]** by the oracle.
+- **Open.** A variant measured in the same study and not taken: r\_c = z\_c (|z\_c|² + ε\_c²)^(−1/4), with the same ε\_c. It has the same covariance, a bias of η² in place of η, and a second derivative that is continuous at z = 0; it departs from STL's form and from the decision of 24 November 2026, and is left to the maintainer.
+
+## 6.15 Masks through linear downsamplings — M-DOWN-MASK2
+
+*In the register as LF52. Option (d) of its question 1, proposed on 10 December 2026; chosen in a proposed row of `docs/register/decisions.md` of 23 December 2026, under the maintainer's mandate of that day, to be confirmed. It replaces the threshold at every step of M-DOWN-MASK, and its two values of τ. Not implemented: its oracle is LF52's task 3.*
+
+**Definition.** Let y be a map at level d₀, m its invalid pixels, 1 where y is missing and 0 elsewhere, as in M-MASK, and D the step of M-DOWN, without mask. For d > d₀:
+
+```latex
+f^{(d)} = D^{\,d-d_0}(m), \qquad y^{(d)} = \frac{D^{\,d-d_0}\big((1-m)\, y\big)}{1 - f^{(d)}}
+```
+
+and a pixel of level d is invalid where
+
+```latex
+f^{(d)} > \tau, \qquad \tau = 0.33
+```
+
+f is the missing fraction, the invalid map downsampled as a 0/1 map, and the numerator of y⁽ᵈ⁾ is the map downsampled with its missing pixels set to 0. No threshold is applied between the steps: the fraction and the numerator go down the levels as they are, one step of D at a time. At an invalid pixel y⁽ᵈ⁾ is 0, and no mean reads it.
+
+- **Which maps.** The field at level 0, with the mask of the data; and each first-layer modulus U\_j at level j, with its layer-1 mask (M-MASK), which is 0 or 1: a new chain starts from it, to every level above j.
+- **One τ** for every geometry, 0.33, where 1.0.0 has 0.33 in 2D and on HEALPix and 0.5 in 1D (OP-12). A fraction equal to τ is valid, as in 1.0.0. The plan computes f, the invalid pixels and the map 1/(1 − f) on the valid ones in float64, whatever the dtype of the data.
+- **The first step is that of M-DOWN-MASK,** exactly: at d = d₀ + 1, f is its fraction and y⁽ᵈ⁾ its value. A map with no missing pixel has f = 0 at every level, and y⁽ᵈ⁾ is then M-DOWN. This is why the fraction is that of the invalid map, not one minus the downsampled valid map: the 2D smoothing kernel sums to 1.00000004 (OP-59), so the two differ by 4·10⁻⁸ per step. The two rules differ from the second step on: M-DOWN-MASK downsamples again the thresholded mask and the reweighted values, this entry m and (1 − m) y themselves.
+- **f is not a share.** With the negative taps of the Cartesian smoothing kernels f leaves \[0, 1\]: −0.16 to 1.19 on the masks of the study of 10 December 2026. At a valid pixel 1 − f ≥ 1 − τ, and the division is safe; at an invalid one 1 − f can vanish or be negative. So what goes down the levels is the numerator, not y: an invalid pixel still feeds the next level, through the numerator and the fraction.
+- **Layer masks** (M-MASK): unchanged. A convolved pixel is invalid when the wavelet support E touches an invalid pixel, the invalid pixels of a level being those of the rule above. The weights of the means stay 0 or 1: M-MEAN, M-WIN and M-COV are unchanged (question 2 of LF52: the rule of 1.0.0).
+- **The low-pass filter** on 2D and 1D data, proposed and **[to verify]**: not measured. Φ (M-LOWPASS, "With a mask") is one more linear step, without the stride. For X = Φ x⁽ᴶ⁻¹⁾ and for an arm Φ D U\_{j₁}, the chain of the field, or of U\_{j₁}, goes on through Φ, with one threshold after Φ and none before it. U\_J = |X − ⟨X⟩| lives at level J − 1 with the invalid pixels of X, which are 0 or 1: a new chain starts from it for Φ U\_J, as from a layer-1 mask.
+- **HEALPix,** proposed and **[to verify]**: not measured. The same rule with the Gaussian weights of M-DOWN-HEALPIX, which are positive and renormalised over the available pixels, so that f stays in \[0, 1\] there; τ keeps its value. Its Φ (M-LOWPASS, "HEALPix") is one more linear step, with one threshold after it, as on 2D and 1D data.
+- **Tensor products,** proposed and **[to verify]**: only the masks were measured, on 10 December 2026, not the statistics. The fraction and the numerator go through the downsamplings of every block, which act on different axes and commute, and one τ applies to the fraction of the product: the masks do not depend on the order of the blocks (the same fraction in either order to 2·10⁻¹⁵). It replaces, in M-MASK-TENSORPROD, the thresholds τ\_a of the blocks, the mask steps T\_a and F\_a, and their interleaved order ("Order"), which LF8 keeps until this entry is implemented (decision of 10 December 2026). "Separable masks" no longer holds as written: for a mask that is a union of per-block masks, the fraction of the product is close to 1 − ∏\_a (1 − f\_a), which is not thresholded block by block (0.2 missing along each of two blocks is valid in each and gives 0.36, invalid, on the product), so the masks of the levels are no longer unions of per-block masks, nor the number of valid pixels a product of per-block counts. With a mask, the loop then downsamples along every block before it convolves: 1.26 to 1.36 times the work, counted that day; without a mask nothing changes.
+- **Changes values?** Yes, with a mask, in every geometry: from the second downsampling on in 2D and on HEALPix; from the first in 1D, through τ; on tensor products, as in its block for a mask that lies on one block only and is constant along the others, and from the first step that mixes two blocks for any other mask, separable or not.
+- **Measured** on 23 December 2026, with the oracle's maps and its two mask functions replaced; periodic 2D at 128² (64 draws) and 256² (32 draws) and 1D at 128 and 256 (64 draws), J = 5; the process and the paired z of `tests/consistency`; four masks: five holes, strips 1 to 3 pixels wide, 20 % and 2 % of scattered pixels; the wavelet scales only. The prototype divided by the downsampled valid map, which differs from 1 − f by the sum of the 2D kernel (OP-59), 4·10⁻⁸ per step: far below what the study resolves. No |z| is beyond the threshold of the test: the largest is 4.27 for 6.1 with 64 draws, and 6.89 for 7.07 with 32 draws. In 2D at 128², on the coefficients both rules compare, the RMS of masked − periodic is equal to or below that of 1.0.0 for the holes and the strips (up to 30 % smaller at scale 2 under the strips), and within a few percent under 2 % of scattered pixels, except S1 and S2 at scale 4 there, 20 % larger where both are below 1 % of the value. Under the strips it keeps 88 and 100 % of the pixels at scales 3 and 4, where 1.0.0 keeps 21 % and none; under 20 % of scattered pixels it computes scales 3 and 4, where 1.0.0 computes no scale. In 1D nothing is beyond the threshold under either rule; 1.0.0, with τ = 0.5, has S2 up to 16 % too high (z = 5.5) under 20 % of scattered pixels. Continuous weights (option (b) of LF52) have the smallest RMS in most rows, but S1 and S2 too high by 0.3 to 10 % in 2D under rule (b) of its question 2 (|z| up to 33 at 128²), and S2 by 5 to 27 % under rule (a).
+- **Limits.** The first step, which this rule shares with 1.0.0, has a small bias of its own: at 256² under 2 % of scattered pixels, S1 and S2 at scale 1 are 0.3 and 0.65 % too high (z = 6.9 and 5.6), from the coarse pixels kept with up to a third of their input missing. In 1D, τ = 0.33 leaves fewer pixels than τ = 0.5: nothing is compared at scales 1 and 2 under 20 % of scattered pixels, the RMS of S2 at scale 4 under five holes is 0.82 where 1.0.0 has 0.17 (N = 256), and the study of 10 December 2026 found no valid pixel at the second time scale under whole missing hours. One process and one seed of masks.
+- **Open.** Its cost in the loop (LF52, task 7); the low-pass scale, HEALPix and the statistics of tensor products under the rule; on a tensor product, how Φ⁽ᵃ⁾ at a mixed scale enters the chain: on the fraction and the numerator before the wavelets of the other blocks, or in block order on the convolved map as a new chain; the item of LF52's "Done when" on float32 and float64.
