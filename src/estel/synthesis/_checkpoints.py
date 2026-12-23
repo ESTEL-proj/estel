@@ -4,7 +4,8 @@ A checkpoint is one ``.npz`` file, written without pickle: the running field u (
 standardised units of the target, M-SYN-INIT), the loss after each iteration so far, the
 optimizer state of ``Backend.lbfgs`` (its NumPy arrays under ``state.<name>``, its Python
 scalars in the manifest), and a JSON manifest: the format, the settings of the run, which a
-resumed run must share, the iterations and evaluations done, and the seed of the start.
+resumed run must share, the iterations and evaluations done, the seed of the start and, since
+LF59, what the start was (``start``, as the manifest of a run reports it).
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ class Checkpoint:
     state: LbfgsState
     """The optimizer state, to resume the run."""
     meta: dict[str, Any]
-    """The settings of the run, ``n_iter``, ``n_evals`` and ``seed``."""
+    """The settings of the run, ``n_iter``, ``n_evals``, ``seed`` and ``start``."""
 
 
 def path_for(directory: str | os.PathLike[str], n_iter: int) -> Path:
