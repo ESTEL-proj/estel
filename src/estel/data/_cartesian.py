@@ -425,10 +425,21 @@ class Data1D(DataCartesian):
         self._build(array, mask, pbc, leading_axis)
 
     @classmethod
+    def _accepted_shapes(cls) -> str:
+        """The shapes the constructor accepts, for error messages: a 2D array with the keyword
+        that names its first axis."""
+        return (
+            "(N), (Nb, Nc, N), and a 2D array with the keyword that names its first axis: "
+            "(Nb, N) with leading_axis='batch', (Nc, N) with leading_axis='channel'"
+        )
+
+    @classmethod
     def _promote_array(cls, values: Any, leading_axis: str | None) -> Any:
         """``values`` promoted to ``(Nb, Nc, N)``, the first axis of a 2D array read as
         ``leading_axis`` says: the batch, ``(Nb, 1, N)``, or the channels, ``(1, Nc, N)``; without
-        it, the channels, with a warning (maths.md M-DATA-1D, OP-29)."""
+        it, the channels, with a warning (maths.md M-DATA-1D, OP-29). The shape is checked
+        first, so that an array ``Data1D`` cannot read raises the error of its shape."""
+        promoted = _promote(values, cls)
         if leading_axis is not None and leading_axis not in _LEADING_AXES:
             raise ValueError(
                 f"{cls.__name__}(leading_axis={leading_axis!r}): pass leading_axis='batch', for "
@@ -444,7 +455,7 @@ class Data1D(DataCartesian):
                     "array is one map of one channel and a 3D array is (Nb, Nc, N): pass it "
                     "without leading_axis."
                 )
-            return _promote(values, cls)
+            return promoted
         if leading_axis is None:
             n, size = shape
             warnings.warn(
@@ -455,7 +466,6 @@ class Data1D(DataCartesian):
                 UserWarning,
                 stacklevel=4,  # the caller of Data1D(...): _promote_array, _build, __init__
             )
-        promoted = _promote(values, cls)
         if leading_axis != "batch":
             return promoted
         xp = _registry.current_backend().xp

@@ -100,9 +100,10 @@ class Data:
         self._build(array, mask, pbc)
 
     def _build(self, array: Any, mask: Any, pbc: bool, leading_axis: str | None = None) -> None:
-        """What the constructor of a geometry built from an array, a mask and ``pbc`` does: the
-        validation, once (review rule B1). ``leading_axis`` is the keyword of the geometries
-        that have it (``Data1D``, maths.md M-DATA-1D), given to :meth:`_promote_array`."""
+        """What the constructor of a geometry built from an array, a mask and ``pbc`` does, the
+        Cartesian ones (``DataHealpix`` and ``DataTensorProd`` have constructors of their own):
+        the validation, once (review rule B1). ``leading_axis`` is the keyword of ``Data1D``
+        (maths.md M-DATA-1D), given to :meth:`_promote_array`; ``Data2D`` has none."""
         cls = type(self)
         if not hasattr(cls, "_geometry"):
             raise TypeError(
@@ -126,9 +127,9 @@ class Data:
     @classmethod
     def _promote_array(cls, values: Any, leading_axis: str | None) -> Any:
         """``values``, an array of the backend, promoted to ``(Nb, Nc, *spatial)``: one leading
-        axis is the channels (maths.md M-DATA-2D). A geometry whose constructor has the keyword
-        ``leading_axis`` overrides it (``Data1D``); the others have no such keyword, and
-        :meth:`_build` gives them ``None``."""
+        axis is the channels (maths.md M-DATA-2D). Called by :meth:`_build` only. ``Data1D``,
+        whose constructor has the keyword ``leading_axis``, overrides it; ``Data2D`` has no
+        such keyword, and :meth:`_build` gives ``None``."""
         return _promote(values, cls)
 
     @classmethod

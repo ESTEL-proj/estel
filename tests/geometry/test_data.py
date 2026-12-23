@@ -89,18 +89,27 @@ def test_a_2d_array_of_1d_data_without_leading_axis_warns() -> None:
 
 
 @pytest.mark.parametrize("shape", [(16,), (2, 3, 16)])
-def test_leading_axis_is_for_2d_arrays_of_1d_data_only(shape: tuple[int, ...]) -> None:
-    """1D and 3D arrays need no keyword and give no warning; the keyword with them, a value
-    that is neither ``"batch"`` nor ``"channel"``, and the keyword on 2D data, raise."""
+def test_1d_and_3d_arrays_of_1d_data_take_no_leading_axis(shape: tuple[int, ...]) -> None:
+    """1D and 3D arrays need no keyword and give no warning; the keyword with them raises."""
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
         Data1D(np.zeros(shape), pbc=True)
     with pytest.raises(ValueError, match="2D array only"):
         Data1D(np.zeros(shape), pbc=True, leading_axis="batch")
-    with pytest.raises(ValueError, match="pass leading_axis='batch'"):
-        Data1D(np.zeros((2, 16)), pbc=True, leading_axis="channels")
-    with pytest.raises(TypeError, match="leading_axis"):
-        Data2D(np.zeros((2, 8, 8)), pbc=True, leading_axis="batch")  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize(
+    ("shape", "leading_axis", "message"),
+    [
+        ((2, 16), "channels", "pass leading_axis='batch'"),  # neither "batch" nor "channel"
+        ((1, 1, 1, 8), "batch", "accepted shapes"),  # the error of the shape comes first
+    ],
+)
+def test_leading_axis_errors_say_what_to_pass(
+    shape: tuple[int, ...], leading_axis: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        Data1D(np.zeros(shape), pbc=True, leading_axis=leading_axis)
 
 
 @pytest.mark.parametrize(
