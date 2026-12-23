@@ -39,7 +39,7 @@ from estel.wavelets._operator import (
     build_wavelet_plan_single_domain,
 )
 
-GEOMETRIES = {2: Data2D, 1: Data1D}
+GEOMETRIES: dict[int, type[Data]] = {2: Data2D, 1: Data1D}
 N = 16
 
 

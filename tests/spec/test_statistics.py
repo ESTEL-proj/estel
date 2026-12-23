@@ -341,9 +341,11 @@ def test_the_oracle_applies_its_own_defaults() -> None:
 
 @pytest.mark.parametrize("lead", [(), (3,), (2, 3)], ids=["map", "Nb", "Nb-Nc"])
 @pytest.mark.parametrize("ndim", [2, 1], ids=["2d", "1d"])
+@pytest.mark.filterwarnings("ignore:Data1D. the array has shape:UserWarning")  # OP-29, LF55
 def test_data_are_promoted_as_in_the_oracle(ndim: int, lead: tuple[int, ...]) -> None:
     """M-DATA-2D, M-DATA-1D: the promotion to ``(Nb, Nc, *spatial)`` (OP-29) of a single map,
-    of a batch of maps and of a batch of multi-channel maps."""
+    of an array with one leading axis, read as the channels of one map (the case ``Nb``), and
+    of a batch of multi-channel maps."""
     cls, n = GEOMETRIES[ndim], SIZES[ndim]
     array = np.random.default_rng(0).normal(size=(*lead, *(n,) * ndim))
     promoted, mask = spec.spec_data(array, ndim, 2, pbc=True)

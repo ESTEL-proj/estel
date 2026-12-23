@@ -826,7 +826,7 @@ n_{S_1} = n_{S_2} = JL + 1, \quad n_{S_3} = L^2 \tfrac{J(J+1)}{2} + JL + 1, \qua
 
 ### 2.0 Data — M-DATA-1D
 
-- **Shape.** Arrays are `(Nb, Nc, N)`. A 1D array is promoted to `(1, 1, N)`; a 2D array is promoted to `(1, Nc, N)`: its first axis is read as channels, not as a batch. **⚠ OP-29**
+- **Shape.** Arrays are `(Nb, Nc, N)`. A 1D array is promoted to `(1, 1, N)`. A 2D array is read as the keyword `leading_axis` of `Data1D` says (LF55): with `"batch"` it is `(Nb, N)`, Nb maps of one channel, promoted to `(Nb, 1, N)`; with `"channel"` it is `(Nc, N)`, the Nc channels of one map, promoted to `(1, Nc, N)`. Without the keyword, a 2D array is promoted to `(1, Nc, N)`, its first axis read as channels, not as a batch, as in STL and in ESTEL 1.0.0, and ESTEL warns, naming the keyword and its two values. The keyword names the first axis of a 2D array only: with a 1D or a 3D array, whose axes need no name, it raises. The other geometries have no such keyword: there a single leading axis is the channels (M-DATA-2D, M-DATA-TENSORPROD, M-DATA-HEALPIX), without a warning, and a batch is given with both leading axes. **⚠ OP-29**
 - **Size.** N must be divisible by 2^(J−1), and exceed 2^J with `pbc=True`, as in M-DATA-2D, for the same reasons (**⚠ OP-8**).
 - **Default J.** J = ⌊log₂ N⌋ − 2, computed by the data class (`get_wavelet_op`), as in 2D. Only the 1D wavelet operator, called directly, requires J.
 - **Periodicity and missing data.** As in M-DATA-2D. The missing-data mask is one 1D array of shape `(N,)`, shared by every batch element and channel (**⚠ OP-26**).
@@ -905,7 +905,7 @@ The rule of §1.11 applies. OP-2, OP-8, OP-10, OP-12, OP-24, OP-25 and OP-26 als
 | # | Point | Proposal | Status |
 | --- | --- | --- | --- |
 | OP-28 | The 1D wavelet is centred on the Nyquist frequency, so only the lower half of its bump exists on the grid; it has no width factor and no normalisation, unlike the 2D wavelet | reproduce; examine with the wavelet optimisation (LF22). The 1D wavelet is the upper half of a two-channel bank whose lower half is the smoothing kernel: their per-level energy partition is within 0.1 of 1 up to 3π/4 (OP-32) | reproduced |
-| OP-29 | A 2D array given as 1D data is read as `(Nc, N)`, not `(Nb, N)` | reproduce, document; LF55 | reproduced |
+| OP-29 | A 2D array given as 1D data is read as `(Nc, N)`, not `(Nb, N)` | reproduce, document. Since LF55, the keyword `leading_axis` of `Data1D` names the axis, `"batch"` or `"channel"`; without it the array is still read as `(Nc, N)`, with a warning (M-DATA-1D, "Shape") | reproduced |
 | OP-40 | With L = 2 in 1D, `iso` averages a coefficient with its counterpart on the conjugate filter; the meaning is not established | reproduce; treat with LF32 | reproduced |
 
 ## 3. Tensor products
