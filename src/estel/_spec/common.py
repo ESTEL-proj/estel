@@ -142,7 +142,7 @@ def spec_first_moment_window(first: Array, window: NDArray[np.bool_]) -> Array:
     return mean
 
 
-def spec_cross_first_moment(
+def spec_cross_s1_summand(
     z1: Array, z2: Array, window: NDArray[np.bool_], eta: float = S1_ETA
 ) -> Array:
     """The summand of the cross S1 of two maps, with an ε relative to each map:
@@ -161,11 +161,15 @@ def spec_cross_first_moment(
     - ``ε_c`` is η times the mean of ``|z_c|`` over the window (``spec_window_mean``), that is η
       times the auto S1 of the map before any normalisation. It is taken for each index of the
       leading axes, the maps of the batch and, where ``z`` holds them, the orientations: never
-      over the batch.
+      over the batch. ``eta`` is η, 10⁻⁸ in M-S1-EPS (``S1_ETA``); another value serves the
+      tests, and ``eta=0`` is the limit η → 0, the safe division alone.
     - The safe division, as M-S1-EPS writes it: with ``p = (|z_c| + ε_c > 0)``,
-      ``r_c = where(p, z_c / sqrt(where(p, |z_c| + ε_c, 1)), 0 · z_c)``. ``p`` fails at a pixel of
-      the window only where the map is null over the whole window; there ``r_c = 0``, and the
-      cross S1 is 0. ``0 · z_c`` keeps a NaN of ``z_c``.
+      ``r_c = where(p, z_c / sqrt(where(p, |z_c| + ε_c, 1)), 0 · z_c)``. For a map that is finite
+      over its window and with η > 0, ``p`` fails at a pixel of the window only where the map is
+      null over the whole window; there ``r_c = 0``, and the cross S1 is 0. With ``eta=0`` it
+      fails at every pixel where ``z_c = 0``. ``0 · z_c`` keeps a NaN of ``z_c``.
+    - A NaN of the map inside the window makes ``ε_c`` NaN: ``p`` then fails at every pixel, the
+      result is 0 at the finite pixels and NaN at that one, and its mean NaN, as for the auto S1.
     - A pixel outside the window may hold NaN (an invalid pixel): it enters neither ``ε_c`` nor
       the mean, and the result is NaN there. Over an empty window ``ε_c`` is NaN, the result
       ``0 · z_1 conj(0 · z_2)``, and its mean NaN (OP-3).

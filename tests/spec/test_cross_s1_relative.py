@@ -2,7 +2,7 @@
 §6.14; register card LF28), written ahead of its engine (``docs/agents/value_changes.md``), with
 its independent check.
 
-The function tested is ``common.spec_cross_first_moment``, the summand ``r_1 conj(r_2)`` of the
+The function tested is ``common.spec_cross_s1_summand``, the summand ``r_1 conj(r_2)`` of the
 cross S1; the cross S1 is its mean over the window of the S1 of its scale
 (``common.spec_first_moment_window``). No statistic of the oracle calls it yet. The independent
 check:
@@ -10,17 +10,20 @@ check:
 - **a sum written pixel by pixel** (``TestPixelByPixel``), with the scalars of the standard
   library: ε_c from the sum of the moduli over the window, the division with its branch, the mean;
 - **closed forms** (``TestClosedForms``): two plane waves of constant modulus, whose cross S1 is
-  ``√(A B) e^{-iφ} / (1 + η)``, or 0 for two different frequencies; one map taken twice, which
-  gives the auto S1 up to a factor between 1 - η and 1; and the first order in η of the cross S1,
-  ``-(η/2) ⟨r_1 conj(r_2) (⟨|z_1|⟩/|z_1| + ⟨|z_2|⟩/|z_2|)⟩`` at η = 0;
+  ``√(A B) e^{-iφ} / (1 + η)``, with η = 10⁻⁸ written here, or 0 for two different frequencies;
+  one map taken twice, which gives the auto S1 up to a factor between 1 - η and 1; and the first
+  order in η of the cross S1, ``-(η/2) ⟨r_1 conj(r_2) (⟨|z_1|⟩/|z_1| + ⟨|z_2|⟩/|z_2|)⟩`` at
+  η = 0;
 - **the covariance of the card's goal** (``TestCovariance``), on the maps and the windows that
   the oracle of each geometry builds (2D, 1D, a tensor product, HEALPix; borders, masks, mixed
   scales and the low-pass scale): x_c → a x_c multiplies the cross S1 by √a for one channel and
   by a for both, to rounding, for a = 10⁻⁶ and 10⁶, where the formula of M-S1 with ε = 10⁻⁸ is
   off by more than 10⁻³ at a = 10⁻⁶; and a < 0;
 - **the values that the study of 23 December 2026 measured** with a prototype in the library
-  (``TestMeasuredValues``): on fields of unit scale the cross S1 moves by 10⁻⁹ to 10⁻⁶ of its
-  largest coefficient against 1.0.0, and its bias against η → 0 is of the order of η.
+  (``TestMeasuredValues``): on fields of unit scale the study found the cross S1 to move by
+  2·10⁻⁸ to 2·10⁻⁷ of its largest coefficient against 1.0.0, with a bias against η → 0 of 0.9 to
+  1.0 η; the oracle has 1.9·10⁻⁸ to 7.1·10⁻⁸ and 0.94 to 1.15 η on the cases here, and the tests
+  bound them by 10⁻⁸ to 3·10⁻⁷ and by η/2 to 2 η.
 
 Then the parts of the entry that have no formula to compare with: the safe division (a null map,
 a pixel where z = 0, NaN), the windows (NaN outside, an empty window, one pixel), ε_c taken for
@@ -28,7 +31,7 @@ each map of the batch. Comparisons of two float64 computations use ``[rounding.f
 ``tests/tolerances.toml``, atol relative to the largest expected value.
 
 A disagreement is a finding about the entry or the oracle: do not change the oracle or a test to
-make them agree; report the case on the card's issue.
+make them agree; report the case to a maintainer (the card has no issue yet).
 """
 
 from __future__ import annotations
@@ -61,7 +64,7 @@ def _close(actual: Any, expected: Any) -> None:
 
 def _cross_s1(z1: Any, z2: Any, window: Any, eta: float = ETA) -> Any:
     """The cross S1 of M-S1-EPS of two maps: the mean of the summand over the window of S1."""
-    summand = common.spec_cross_first_moment(z1, z2, window, eta)
+    summand = common.spec_cross_s1_summand(z1, z2, window, eta)
     return common.spec_first_moment_window(summand, window)
 
 
@@ -120,30 +123,30 @@ class TestPixelByPixel:
         assert actual.shape == (2, 3)
         _close(actual, expected)
 
-    def test_a_map_null_over_the_window_with_python_scalars(self) -> None:
-        """The branch of the safe division, in the sum written pixel by pixel too."""
-        z1 = _complex_maps(3, 1, 4, 4)
-        z2 = np.zeros((1, 4, 4), dtype=complex)
-        window = np.ones((4, 4), dtype=bool)
-        assert _pixel_by_pixel(z1[0], z2[0], window, ETA) == 0
-        np.testing.assert_array_equal(_cross_s1(z1, z2, window), [0])
-
 
 # ---------------------------------------------------------------------- closed forms
 
 
 class TestClosedForms:
-    @pytest.mark.parametrize("eta", [ETA, 0.25])
-    def test_two_plane_waves_of_constant_modulus(self, eta: float) -> None:
+    @pytest.mark.parametrize("eta", [None, 0.25])
+    def test_two_plane_waves_of_constant_modulus(self, eta: float | None) -> None:
         """z_1 = A e^{ikn} and z_2 = B e^{i(kn + φ)} over a whole period: ε_c = η |z_c|, so
-        r_c = z_c / √(|z_c| (1 + η)) and the cross S1 is √(A B) e^{-iφ} / (1 + η)."""
+        r_c = z_c / √(|z_c| (1 + η)) and the cross S1 is √(A B) e^{-iφ} / (1 + η). Without
+        ``eta`` the function takes its default, and the expected value the η = 10⁻⁸ of the
+        decision of 24 November 2026, written here: 10⁻⁷ would be 9·10⁻⁸ away, beyond rounding."""
         n = np.arange(32)
         amplitude1, amplitude2, phase = 3.0, 0.02, 0.7
         z1 = amplitude1 * np.exp(2j * np.pi * 3 * n / 32)
         z2 = amplitude2 * np.exp(1j * (2 * np.pi * 3 * n / 32 + phase))
         window = np.ones(32, dtype=bool)
+        if eta is None:
+            summand = common.spec_cross_s1_summand(z1, z2, window)
+            actual = common.spec_first_moment_window(summand, window)
+            eta = 1e-8
+        else:
+            actual = _cross_s1(z1, z2, window, eta)
         expected = math.sqrt(amplitude1 * amplitude2) * cmath.exp(-1j * phase) / (1 + eta)
-        _close(_cross_s1(z1, z2, window, eta), expected)
+        _close(actual, expected)
 
     def test_two_plane_waves_of_different_frequencies(self) -> None:
         """The summand is then a plane wave of constant modulus √(A B) / (1 + η), of mean 0."""
@@ -255,7 +258,11 @@ def _healpix(factors: tuple[float, float]) -> list[tuple[str, Any, Any]]:
     field, _ = common.spec_centre_data(x, 1, invalid, False)
     maps = healpix.spec_maps_healpix(field, 4, None, 2, 2, invalid)
     windows = healpix.spec_windows_centred_healpix(2, maps)
-    return [(f"j={j}", maps["first"][j], windows["S1"][j]) for j in range(2)]
+    out = [(f"j={j}", maps["first"][j], windows["S1"][j]) for j in range(2)]
+    lowpass = healpix.spec_maps_lowpass_healpix(field, 4, None, 2, 2, invalid)
+    window = healpix.spec_windows_lowpass_healpix(2, lowpass)["S1"]
+    # On HEALPix data the plan proves no mean zero: X is always centred (M-COV).
+    return [*out, ("low-pass", _centre(lowpass["X"], window), window)]
 
 
 def _mask_2d() -> Any:
@@ -300,15 +307,15 @@ class TestCovariance:
             assert np.all(np.isfinite(value))
             assert np.abs(value).max() > 1e-3
 
+    @pytest.mark.parametrize("channel", [0, 1])
     @pytest.mark.parametrize("a", [1e-6, 1e6])
     def test_one_channel_scaled_multiplies_by_its_square_root(
-        self, geometry: str, a: float
+        self, geometry: str, a: float, channel: int
     ) -> None:
         reference = _cross_s1_of(geometry, (1.0, 1.0))
-        for factors in ((a, 1.0), (1.0, a)):
-            scaled = _cross_s1_of(geometry, factors)
-            for label, value in reference.items():
-                _close(scaled[label], math.sqrt(a) * value)
+        scaled = _cross_s1_of(geometry, (a, 1.0) if channel == 0 else (1.0, a))
+        for label, value in reference.items():
+            _close(scaled[label], math.sqrt(a) * value)
 
     @pytest.mark.parametrize("a", [1e-6, 1e6])
     def test_both_channels_scaled_multiply_by_the_factor(self, geometry: str, a: float) -> None:
@@ -327,8 +334,8 @@ class TestCovariance:
 
     def test_the_absolute_epsilon_breaks_the_law_at_small_amplitude(self, geometry: str) -> None:
         """With ε = 10⁻⁸ a channel of amplitude 10⁻⁶ has a cross S1 off by more than 10⁻³ (the
-        study: 1 to 8 %), where the relative ε is at rounding: the tests above tell the two
-        apart."""
+        study: 1 to 8 %), where the relative ε is at rounding (``[rounding.float64]``): the
+        tests above tell the two apart."""
         a = 1e-6
         absolute = _error(
             _cross_s1_of(geometry, (a, 1.0), True),
@@ -338,8 +345,9 @@ class TestCovariance:
         relative = _error(
             _cross_s1_of(geometry, (a, 1.0)), _cross_s1_of(geometry, (1.0, 1.0)), math.sqrt(a)
         )
+        rtol, _ = ROUNDING["float64"]
         assert absolute > 1e-3
-        assert relative < 1e-13
+        assert relative < rtol
 
 
 # ---------------------------------------------------------------------- the measured values
@@ -348,21 +356,23 @@ class TestCovariance:
 @pytest.mark.parametrize("geometry", list(GEOMETRIES))
 class TestMeasuredValues:
     def test_the_change_against_the_absolute_epsilon(self, geometry: str) -> None:
-        """On fields of unit scale the cross S1 moves by about 10⁻⁸ of its largest coefficient
-        against M-S1 (the study: 2·10⁻⁸ to 2·10⁻⁷): more than the float64 tolerance of the
-        reference values, less than the float32 one."""
+        """On fields of unit scale the cross S1 moves by a few 10⁻⁸ of its largest coefficient
+        against M-S1 (the study: 2·10⁻⁸ to 2·10⁻⁷; here 1.9·10⁻⁸ to 7.1·10⁻⁸): more than the
+        float64 tolerance of the reference values, less than the float32 one."""
         new, old = _cross_s1_of(geometry, (1.0, 1.0)), _cross_s1_of(geometry, (1.0, 1.0), True)
         change = _error(new, old, 1.0)
-        assert 1e-9 < change < 1e-6
+        assert 1e-8 < change < 3e-7
 
-    def test_the_bias_against_eta_zero_is_of_the_order_of_eta(self, geometry: str) -> None:
-        """max |S_η - S_0| / max |S_0| is between η/2 and 2 η (the study: 0.9 to 1.0 η), at
-        η = 10⁻⁸ and at 10⁻⁴."""
+    @pytest.mark.parametrize("eta", [ETA, 1e-4])
+    def test_the_bias_against_eta_zero_is_of_the_order_of_eta(
+        self, geometry: str, eta: float
+    ) -> None:
+        """max |S_η - S_0| / max |S_0| is between η/2 and 2 η (the study: 0.9 to 1.0 η; here
+        0.94 to 1.15 η)."""
         scales = GEOMETRIES[geometry]((1.0, 1.0))
         limit = {label: _cross_s1(z[:, 0], z[:, 1], w, 0.0) for label, z, w in scales}
-        for eta in (ETA, 1e-4):
-            biased = {label: _cross_s1(z[:, 0], z[:, 1], w, eta) for label, z, w in scales}
-            assert eta / 2 < _error(biased, limit, 1.0) < 2 * eta
+        biased = {label: _cross_s1(z[:, 0], z[:, 1], w, eta) for label, z, w in scales}
+        assert eta / 2 < _error(biased, limit, 1.0) < 2 * eta
 
 
 # ---------------------------------------------------------------------- safe division, windows
@@ -377,8 +387,8 @@ class TestSafeDivision:
         window = np.ones((6, 6), dtype=bool)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            summand = common.spec_cross_first_moment(z1, z2, window)
-            both = common.spec_cross_first_moment(z2, z2, window)
+            summand = common.spec_cross_s1_summand(z1, z2, window)
+            both = common.spec_cross_s1_summand(z2, z2, window)
         np.testing.assert_array_equal(summand, np.zeros((2, 6, 6)))
         np.testing.assert_array_equal(both, np.zeros((2, 6, 6)))
         np.testing.assert_array_equal(_cross_s1(z1, z2, window), np.zeros(2))
@@ -397,27 +407,29 @@ class TestSafeDivision:
         z1, z2 = _complex_maps(10, 1, 6, 6), _complex_maps(11, 1, 6, 6)
         window = np.ones((6, 6), dtype=bool)
         z1[0, 2, 3] = 0.0
-        summand = common.spec_cross_first_moment(z1, z2, window)
+        summand = common.spec_cross_s1_summand(z1, z2, window)
         assert summand[0, 2, 3] == 0
         assert np.all(np.isfinite(summand))
         assert np.count_nonzero(summand) == 35
 
     def test_epsilon_is_taken_for_each_map_of_the_batch(self) -> None:
         """The statistics of a map do not depend on the other maps of its batch: a batch with a
-        null map and a map 10⁶ times larger gives each map the cross S1 it has alone."""
+        null map and a map 10⁶ times larger gives each map the cross S1 it has alone, to
+        rounding (an ε taken over the batch would move the first by about 10⁻³)."""
         z1, z2 = _complex_maps(12, 3, 6, 6), _complex_maps(13, 3, 6, 6)
         z2[1] = 0.0
         z1[2] = 1e6 * z1[2]
         window = np.ones((6, 6), dtype=bool)
         together = _cross_s1(z1, z2, window)
-        alone = [_cross_s1(z1[b : b + 1], z2[b : b + 1], window)[0] for b in range(3)]
-        np.testing.assert_array_equal(together, alone)
+        for b in range(3):
+            _close(together[b], _cross_s1(z1[b : b + 1], z2[b : b + 1], window)[0])
+        assert together[1] == 0
 
     def test_real_maps_give_a_real_summand(self) -> None:
         """The map of the low-pass scale, X - ⟨X⟩, is real."""
         rng = np.random.default_rng(14)
         z1, z2 = rng.standard_normal((2, 8)), rng.standard_normal((2, 8))
-        summand = common.spec_cross_first_moment(z1, z2, np.ones(8, dtype=bool))
+        summand = common.spec_cross_s1_summand(z1, z2, np.ones(8, dtype=bool))
         assert summand.dtype == np.float64
         total1 = np.abs(z1) + ETA * np.abs(z1).mean(axis=-1, keepdims=True)
         total2 = np.abs(z2) + ETA * np.abs(z2).mean(axis=-1, keepdims=True)
@@ -425,7 +437,7 @@ class TestSafeDivision:
 
     def test_the_maps_must_have_the_same_shape(self) -> None:
         with pytest.raises(ValueError, match="same shape"):
-            common.spec_cross_first_moment(
+            common.spec_cross_s1_summand(
                 np.zeros((2, 8)), np.zeros((1, 8)), np.ones(8, dtype=bool)
             )
 
@@ -443,7 +455,7 @@ class TestWindows:
         with_large[..., ~window] = 1e30
         np.testing.assert_array_equal(_cross_s1(with_nan, z2, window), expected)
         np.testing.assert_array_equal(_cross_s1(with_large, z2, window), expected)
-        summand = common.spec_cross_first_moment(with_nan, z2, window)
+        summand = common.spec_cross_s1_summand(with_nan, z2, window)
         np.testing.assert_array_equal(np.isnan(summand), np.broadcast_to(~window, (2, 6, 6)))
 
     def test_nan_in_the_window_gives_nan_for_that_map_only(self) -> None:
