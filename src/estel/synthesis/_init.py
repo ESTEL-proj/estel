@@ -5,7 +5,7 @@ Pure functions on backend arrays of shape ``(Nb, Nc, *spatial)``, ``(Nb, Nc, N1,
 and ``(Nb, Nc, Npix)`` on HEALPix data, without missing values (LF47). The pre-filter of
 M-SYN-NYQ is the geometry hook ``Data._nyquist_filter`` (transfer document, Part II, §12.4).
 
-The power law of the Gaussian start (``fit_power_law``, ``power_law_amplitude``) is computed
+The power law of the Gaussian start (``fit_power_law_2d``, ``power_law_amplitude_2d``) is computed
 once per run, in NumPy float64, from the binned spectrum of the target and the static bins of
 its plan: it is a constant of the run, like the plan, not traced code.
 """
@@ -59,9 +59,16 @@ def gaussian_start(backend: Backend, seed: int, shape: tuple[int, ...], dtype: D
     """A Gaussian white noise of unit variance, of ``shape`` (M-SYN-INIT), drawn with the key of
     ``seed`` (reference, §3.1, rule 5; OP-55): the same seed gives the same start on the same
     backend and device. The Gaussian start of a synthesis is this noise, coloured by the power
-    law of the target (:func:`fit_power_law`, :func:`coloured`) or, without a spectrum, scaled to
-    the variance of the target (:func:`scaled_to_variance`)."""
+    law of the target on 2D data (:func:`fit_power_law_2d`, :func:`coloured_2d`) or, without a
+    spectrum, scaled to the variance of the target (:func:`scaled_to_variance`)."""
     return backend.random_normal(backend.make_key(seed), shape, dtype)
+
+
+STEEPEST_INDEX = 4.0
+"""The largest index β of the power law of the Gaussian start (M-SYN-INIT, "The index"): a
+steeper slope of the target's spectrum, that of a smooth target which is no power law, is
+replaced by it, since the law is extended below the first bin, where a steep index puts a
+power that the target does not have."""
 
 
 class PowerLaw(NamedTuple):
@@ -76,18 +83,18 @@ class PowerLaw(NamedTuple):
     """ln A, ``(Nr, Nc)``."""
 
 
-def _frequencies(shape: tuple[int, int], half: bool) -> NDArray[np.float64]:
-    """|f| of each Fourier mode of a field of ``shape``, in cycles per pixel: the full plane of
-    ``fft2``, or the half plane of ``rfft2``."""
+def _frequencies_2d(shape: tuple[int, int], half: bool) -> NDArray[np.float64]:
+    """|f| of each Fourier mode of a 2D field of ``shape``, in cycles per pixel: the full plane
+    of ``fft2``, or the half plane of ``rfft2``."""
     n1, n2 = shape
     f2 = np.fft.rfftfreq(n2) if half else np.fft.fftfreq(n2)
     found: NDArray[np.float64] = np.hypot(np.fft.fftfreq(n1)[:, None], f2[None, :])
     return found
 
 
-def kept_modes(backend: Backend, data: Data) -> NDArray[np.bool_]:
-    """The Fourier modes that the pre-filter of ``data`` keeps, ``(N1, N2)`` on the full plane
-    of ``fft2`` (M-SYN-NYQ): read from the response of the geometry hook
+def kept_modes_2d(backend: Backend, data: Data) -> NDArray[np.bool_]:
+    """The Fourier modes that the pre-filter of the 2D ``data`` keeps, ``(N1, N2)`` on the full
+    plane of ``fft2`` (M-SYN-NYQ): read from the response of the geometry hook
     ``Data._nyquist_filter`` to a unit impulse, whose transform is 1 on the modes kept and 0 on
     the others, so that L2 needs no other hook."""
     n1, n2 = (int(n) for n in data.shape[-2:])
@@ -98,22 +105,32 @@ def kept_modes(backend: Backend, data: Data) -> NDArray[np.bool_]:
     return found
 
 
-def binned_unit_law(
+def binned_unit_law_2d(
     bins: SpectrumBins2D, beta: NDArray[np.float64], kept: NDArray[np.bool_]
 ) -> NDArray[np.float64]:
     """M_b(β), ``(..., n_b)`` for β of shape ``(...)``: the binned spectrum (M-PS-2D, the ``fft``
     estimator) expected of a Gaussian field of spectrum f^(-β) on the modes ``kept`` by the
-    pre-filter (:func:`kept_modes`), the zero mode left out, on the grid of ``bins``."""
+    pre-filter (:func:`kept_modes_2d`), the zero mode left out, on the grid of ``bins``.
+
+    The power of the modes is first summed per radial frequency, on which alone the windows
+    depend, so that no array of one window per mode is built."""
     n1, n2 = bins.spatial_shape
-    f = _frequencies((n1, n2), half=True)
-    inside = kept[:, : n2 // 2 + 1] & (f > 0)
-    power = np.where(inside, np.where(inside, f, 1.0) ** (-beta[..., None, None]), 0.0)
-    weights = bins.mode_weights * bins.mode_windows()  # (n_b, N1, N2 // 2 + 1)
-    found: NDArray[np.float64] = np.einsum("bij,...ij->...b", weights, power) / bins.norm
+    f = _frequencies_2d((n1, n2), half=True)
+    inside = kept[:, : n2 // 2 + 1] & (f > 0) & (bins.radial >= 0)
+    radial, weights, log_f = bins.radial[inside], bins.mode_weights[inside], np.log(f[inside])
+    per_radial = np.stack(
+        [
+            np.bincount(radial, weights=weights * np.exp(-b * log_f), minlength=bins.n_max + 1)
+            for b in np.reshape(beta, (-1,))  # one sum per channel and row of the reference
+        ]
+    )
+    found: NDArray[np.float64] = np.reshape(
+        np.matmul(per_radial, bins.windows.T) / bins.norm, (*np.shape(beta), bins.n_bins)
+    )
     return found
 
 
-def fit_power_law(
+def fit_power_law_2d(
     ps: NDArray[np.float64], bins: SpectrumBins2D, kept: NDArray[np.bool_]
 ) -> PowerLaw:
     """The power law of the Gaussian start (M-SYN-INIT, "Power law") from ``ps``, the binned
@@ -122,21 +139,21 @@ def fit_power_law(
     ``kept`` the modes their pre-filter keeps.
 
     β is the least-squares slope of ln PS_b on ln f_b over the bins, f_b being their centres in
-    cycles per pixel; A is the smallest amplitude for which the binned spectrum expected of the
-    start, A M_b(β) (:func:`binned_unit_law`), is at least PS_b in every bin: it equals PS_b in
-    one bin and exceeds it in the others."""
+    cycles per pixel, and at most :data:`STEEPEST_INDEX`; A is the smallest amplitude for which
+    the binned spectrum expected of the start, A M_b(β) (:func:`binned_unit_law_2d`), is at
+    least PS_b in every bin: it equals PS_b in one bin and exceeds it in the others."""
     x = np.log(bins.centers_cycles)
     y = np.log(np.asarray(ps, dtype=np.float64))
     dx = x - x.mean()
-    beta = -(y * dx).sum(axis=-1) / (dx * dx).sum()
-    log_amplitude = (y - np.log(binned_unit_law(bins, beta, kept))).max(axis=-1)
+    beta = np.minimum(-(y * dx).sum(axis=-1) / (dx * dx).sum(), STEEPEST_INDEX)
+    log_amplitude = (y - np.log(binned_unit_law_2d(bins, beta, kept))).max(axis=-1)
     return PowerLaw(beta, log_amplitude)
 
 
-def power_law_amplitude(law: PowerLaw, shape: tuple[int, int]) -> NDArray[np.float64]:
-    """√P at each Fourier mode of a field of ``shape``, ``(Nr, Nc, N1, N2)`` (M-SYN-INIT):
+def power_law_amplitude_2d(law: PowerLaw, shape: tuple[int, int]) -> NDArray[np.float64]:
+    """√P at each Fourier mode of a 2D field of ``shape``, ``(Nr, Nc, N1, N2)`` (M-SYN-INIT):
     √A |f|^(-β/2), and 1 at the zero mode, which stays that of the white noise."""
-    f = _frequencies(shape, half=False)
+    f = _frequencies_2d(shape, half=False)
     safe = np.where(f > 0, f, 1.0)
     amplitude = np.exp(law.log_amplitude[..., None, None] / 2) * safe ** (
         -law.beta[..., None, None] / 2
@@ -145,7 +162,7 @@ def power_law_amplitude(law: PowerLaw, shape: tuple[int, int]) -> NDArray[np.flo
     return found
 
 
-def coloured(backend: Backend, noise: Any, amplitude: Any) -> Any:
+def coloured_2d(backend: Backend, noise: Any, amplitude: Any) -> Any:
     """``noise``, ``(Nb, Nc, N1, N2)``, with each Fourier mode multiplied by ``amplitude``, real
     and even in the frequency, which broadcasts to its shape: for a white noise of unit variance,
     a Gaussian field of spectrum ``amplitude``² (M-SYN-INIT)."""
@@ -158,7 +175,8 @@ def scaled_to_variance(backend: Backend, x: Any, var: Any) -> Any:
     """``x``, ``(Nb, Nc, *spatial)``, multiplied by one factor per channel, so that its variance
     over the batch and the pixels, about its mean over them, is the batch mean of ``var``,
     ``(Nr, Nc)``: the batch is scaled together, not each field (M-SYN-INIT, "Without a
-    spectrum"; LF59, decision of 25 November 2026)."""
+    spectrum"; LF59, decision of 25 November 2026). The variance is the pooled one of
+    M-SYN-TARGET, about the mean of the batch, not that of each field about its own mean."""
     xp = backend.xp
     axes = (0, *range(2, len(x.shape)))
     mean = xp.mean(x, axis=axes, keepdims=True)
