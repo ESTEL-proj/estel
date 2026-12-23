@@ -250,11 +250,10 @@ def test_every_block_has_its_lowpass_filter_and_empty_means_warn() -> None:
 
 def test_tables_of_the_loop_grow_with_the_chunks() -> None:
     """The index and denominator tables of the loop, in the plan (``STPlanTensorProd.loop``), and
-    of its gather (``gather_tensor_prod``)
-    hold one entry per chunk of a segment, and the pack of S4 one row per kind of chunk, never
-    one per coefficient (issue #23, decisions, point 4): here 2D + 1D + 1D, 16⁴, J = (2, 2, 2),
-    1,519,951 floats. The crops are the only pixel arrays, of the shape of one block. The
-    operator is built, not applied."""
+    of its gather (``gather_tensor_prod``) hold one entry per chunk of a segment, and the packs
+    of S3 and S4 one row per kind of chunk, never one per coefficient (issue #23, decisions,
+    point 4): here 2D + 1D + 1D, 16⁴, J = (2, 2, 2), 1,158,958 floats. The crops are the only
+    pixel arrays, of the shape of one block. The operator is built, not applied."""
     data = DataTensorProd(
         np.zeros((1, 1, 16, 16, 16, 16)), [Data2D, Data1D, Data1D], pbc=[True, False, True]
     )
@@ -268,12 +267,14 @@ def test_tables_of_the_loop_grow_with_the_chunks() -> None:
         s.s3_rows.size + s.s4_rows.size + s.s3_denominators.size + s.s4_denominators.size
         for s in loop.second_layer
     )
-    packs = gather_tensor_prod(plan)  # one per run of S4 segments of one orientation shape
+    # One per run of segments of S3 or S4 of one orientation shape.
+    gather = gather_tensor_prod(plan)
+    packs = (*gather.s3_packs, *gather.s4_packs)
     # The runs with equal tables of the floats within a chunk share one array: counted once.
     within = {id(p.within): p.within.size for p in packs}
     tables = n_chunks + sum(within.values()) + sum(p.kinds.size + p.starts.size for p in packs)
-    n_floats = layout_tensor_prod(plan).n_floats  # 1,519,951
-    # 45,774 here: the chunks of S3 and S4 (rows and denominators), and the packs of S4, whose
+    n_floats = layout_tensor_prod(plan).n_floats  # 1,158,958
+    # 54,100 here: the chunks of S3 and S4 (rows and denominators), and their packs, whose
     # table of the floats within a chunk is one row of the orientations of each kind, at most
     # L³ = 4,096, shared by the runs of the scales j3 (M-LOWPASS: one per orientation shape).
     assert tables < n_floats / 20

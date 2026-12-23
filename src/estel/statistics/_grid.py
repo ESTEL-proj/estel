@@ -66,6 +66,10 @@ REAL_PART_ONLY = ("S1", "S2", "PS")
 ``to_flatten`` (OP-37): that of reduced statistics, and of the statistics that are not the
 canonical set (M-CANON, "The vector")."""
 
+N_FILTERS = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
+"""The number of filters of a coefficient of each family of scattering statistics, each with its
+scale and its orientation, the last filter last (maths.md M-S1 to M-S4)."""
+
 
 def orientations_at_single_domain(j: int, J: int, L: int) -> int:  # noqa: N803 (maths.md notation)
     """The number of orientations of the filter of scale ``j`` on single-domain data with ``J``
@@ -141,19 +145,20 @@ class FamilyGrid:
     family's along it: those of the low-pass filter, one set per axis. ``None`` when they are the
     first ones, ``(0,)`` for the low-pass filter, as the loops and the reductions make them;
     ``select`` with a list of orientations may move them."""
-    source: NDArray[np.int32] | None = None
-    """``(n_kinds, n_orientations)``: for each kind of chunk and each of its entries, the entry
-    (among the orientations flattened in C order) whose floats hold its value: itself for an entry
-    that the chunk stores, another one for an entry that the canonical set leaves out (maths.md
-    M-CANON, "Rebuilding an entry left out"). ``None`` when every chunk stores every entry it
-    holds. Read-only."""
-    conjugate: NDArray[np.bool_] | None = None
-    """``(n_kinds, n_orientations)``: whether the entry is the conjugate of its :attr:`source`, and
-    not its copy; ``None`` with :attr:`source`. Read-only."""
-    mirrored: NDArray[np.bool_] | None = None
-    """``(n_kinds,)``: whether the chunks of the kind store nothing, their :attr:`source` being
-    entries of the chunk with the two channels exchanged (the order c1 > c2 of a cross S4 at
-    j1 = j2, M-CANON); ``None`` with :attr:`source`. Read-only."""
+    turned: NDArray[np.bool_] | None = None
+    """``(n_kinds, n_orientation_axes)``: the axes of the filters whose scale is paired, along the
+    blocks at a wavelet scale (maths.md M-CANON, "Conjugate orientations"): such a filter keeps, of
+    two conjugate orientations, the one at 0 along the first of these axes, and its other
+    orientations are read at 1 - l along each of them. ``None``, with :attr:`exchanged`, when every
+    chunk stores every entry it holds. Read-only."""
+    exchanged: NDArray[np.int32] | None = None
+    """``(n_kinds,)``: for S4 at j1 = j2, what the Hermitian symmetry leaves out (M-CANON): 1 for an
+    auto term, whose entries with l1 after l2 are read with l1 and l2 exchanged; 2 for the order
+    c1 > c2 of a cross pair, whose chunks store nothing, every entry read from the chunk with the
+    two channels exchanged; 0 for any other chunk. ``None`` with :attr:`turned`. Read-only.
+
+    These two tables hold a few numbers per kind; which entry each one is read from, a table the
+    size of the orientations, is derived from them on demand (:attr:`source`)."""
 
     def __post_init__(self) -> None:
         if len(self.axes) != len(self.coords):
@@ -194,58 +199,107 @@ class FamilyGrid:
         self._set_sources(real.shape[0])
 
     def _set_sources(self, n_kinds: int) -> None:
-        """:attr:`source`, :attr:`conjugate` and :attr:`mirrored`, checked and read-only: all three
-        or none, ``None`` when every chunk stores every entry it holds."""
-        given = (self.source, self.conjugate, self.mirrored)
-        if all(table is None for table in given):
+        """:attr:`turned` and :attr:`exchanged`, checked and read-only: both or none, ``None``
+        when every chunk stores every entry it holds."""
+        n_axes = len(self.orientations)
+        turned = np.zeros((n_kinds, n_axes), dtype=bool)
+        if self.turned is not None:
+            turned = np.asarray(self.turned, dtype=bool).reshape(n_kinds, n_axes)
+        exchanged = np.zeros(n_kinds, dtype=np.int32)
+        if self.exchanged is not None:
+            exchanged = np.asarray(self.exchanged, dtype=np.int32).reshape(n_kinds)
+        if not turned.any() and not exchanged.any():
+            object.__setattr__(self, "turned", None)
+            object.__setattr__(self, "exchanged", None)
             return
-        n_o = self.n_orientations
-        own = np.arange(n_o, dtype=np.int32)
-        exists = self.exists
-        source = np.broadcast_to(own, (n_kinds, n_o))
-        if self.source is not None:
-            source = np.asarray(self.source, dtype=np.int32).reshape(n_kinds, n_o)
-        conjugate = np.zeros((n_kinds, n_o), dtype=bool)
-        if self.conjugate is not None:
-            conjugate = np.asarray(self.conjugate, dtype=bool).reshape(n_kinds, n_o)
-        mirrored = np.zeros(n_kinds, dtype=bool)
-        if self.mirrored is not None:
-            mirrored = np.asarray(self.mirrored, dtype=bool).reshape(n_kinds)
-        # Outside the orientations of a kind, nothing is read.
-        source = np.where(exists, source, own)
-        conjugate = conjugate & exists
-        inside = bool(((source >= 0) & (source < n_o)).all())
-        own_kinds = ~mirrored
-        stored = source == own
-        again = np.take_along_axis(source, np.clip(source, 0, n_o - 1), axis=1)
+        n_filters = N_FILTERS.get(self.name, 0)
+        shapes = np.broadcast_to(np.array(self.orientations, dtype=np.int32), turned.shape)
+        if self.shapes is not None:
+            shapes = self.shapes
+        size = n_axes // n_filters if n_filters else 0
+        first, second = shapes[:, :size], shapes[:, size : 2 * size]
+        swapped = exchanged != 0
         if (
-            not inside
-            or not np.take_along_axis(exists, source, axis=1)[exists].all()
-            or (again != source)[own_kinds].any()
-            or (conjugate & stored)[own_kinds].any()
+            not n_filters
+            or n_axes % n_filters
             or self.partial is not None
+            or (turned & (shapes != 2)).any()
+            or not np.isin(exchanged, (0, 1, 2)).all()
+            or (swapped.any() and (n_filters != 3 or (first[swapped] != second[swapped]).any()))
         ):
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the method called, "
                 f"J, L and cross_matrix. {self.name}: an entry left out of the canonical set is "
-                "read from an entry that its chunk does not store."
+                "read from an entry that its chunk does not hold."
             )
         channels = self.axes[:2] == ("c1", "c2") and self.n_chunk_axes >= 2
-        if mirrored.any() and not (channels and self.coords[0] == self.coords[1]):
+        if (exchanged == 2).any() and not (channels and self.coords[0] == self.coords[1]):
             raise ValueError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the method called, "
                 f"J, L and cross_matrix. {self.name}: chunks read from the other channel order "
                 "need both channel axes, whole."
             )
-        if not mirrored.any() and stored.all() and not conjugate.any():
-            source_, conjugate_, mirrored_ = None, None, None
-        else:
-            source_ = read_only(source, np.int32)
-            conjugate_ = read_only(conjugate, bool)
-            mirrored_ = read_only(mirrored, bool)
-        object.__setattr__(self, "source", source_)
-        object.__setattr__(self, "conjugate", conjugate_)
-        object.__setattr__(self, "mirrored", mirrored_)
+        object.__setattr__(self, "turned", read_only(turned, bool))
+        object.__setattr__(self, "exchanged", read_only(exchanged, np.int32))
+
+    @property
+    def leaves_out(self) -> bool:
+        """Whether a chunk leaves out an entry it holds, read from another one (M-CANON)."""
+        return self.exchanged is not None
+
+    def _reads(
+        self, kinds: NDArray[np.int64] | None = None
+    ) -> tuple[NDArray[np.int32], NDArray[np.bool_]] | None:
+        """:attr:`source` and :attr:`conjugate`, or ``None``: one row per kind of ``kinds`` (every
+        kind by default), derived from :attr:`turned`, :attr:`exchanged` and :attr:`shapes`
+        (:func:`_read_row`, cached)."""
+        if self.turned is None or self.exchanged is None:
+            return None
+        found = np.arange(self.exchanged.shape[0]) if kinds is None else kinds
+        n_kinds = int(found.shape[0])
+        orientations = self.orientations
+        rows = [
+            _read_row(
+                orientations,
+                N_FILTERS[self.name],
+                self.kind_shape(kind),
+                tuple(bool(v) for v in self.turned[kind]),
+                int(self.exchanged[kind]),
+            )
+            for kind in found.tolist()
+        ]
+        size = self.n_orientations
+        source = np.array([row[0] for row in rows], dtype=np.int32).reshape(n_kinds, size)
+        conjugate = np.array([row[1] for row in rows], dtype=bool).reshape(n_kinds, size)
+        return source, conjugate & ~self.real[found]
+
+    @property
+    def source(self) -> NDArray[np.int32] | None:
+        """``(n_kinds, n_orientations)``: for each kind of chunk and each of its entries, the entry
+        (among the orientations flattened in C order) whose floats hold its value: itself for an
+        entry that the chunk stores, another one for an entry that the canonical set leaves out
+        (maths.md M-CANON, "Rebuilding an entry left out"), of its own chunk or, for a
+        :attr:`mirrored` kind, of the chunk of the other channel order. ``None`` when every chunk
+        stores every entry it holds. Derived on demand, never held by the layout."""
+        found = self._reads()
+        return None if found is None else found[0]
+
+    @property
+    def conjugate(self) -> NDArray[np.bool_] | None:
+        """``(n_kinds, n_orientations)``: whether the entry is the conjugate of its
+        :attr:`source`, and not its copy; ``None`` with :attr:`source`."""
+        found = self._reads()
+        return None if found is None else found[1]
+
+    @property
+    def mirrored(self) -> NDArray[np.bool_] | None:
+        """``(n_kinds,)``: whether the chunks of the kind store nothing, their :attr:`source` being
+        entries of the chunk with the two channels exchanged (:attr:`exchanged` 2); ``None`` with
+        :attr:`source`."""
+        if self.exchanged is None:
+            return None
+        found: NDArray[np.bool_] = np.asarray(self.exchanged == 2, dtype=bool)
+        return found
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -272,7 +326,7 @@ class FamilyGrid:
     @property
     def floats_per_kind(self) -> NDArray[np.int64]:
         """``(n_kinds,)``: the floats of a chunk of each kind."""
-        if self.shapes is None and self.source is None:
+        if self.shapes is None and not self.leaves_out:
             counts: NDArray[np.int64] = self.n_orientations + np.count_nonzero(~self.real, axis=1)
             return counts.astype(np.int64)
         stored = self.stored
@@ -287,35 +341,46 @@ class FamilyGrid:
         """``(n_kinds, n_orientations)``: the entries whose floats the chunks of each kind hold:
         those of :attr:`exists`, but the entries read from another one (:attr:`source`; maths.md
         M-CANON)."""
-        exists = self.exists
-        if self.source is None or self.mirrored is None:
+        return self._stored(np.arange(self.real.shape[0], dtype=np.int64))
+
+    def _stored(self, kinds: NDArray[np.int64]) -> NDArray[np.bool_]:
+        """:attr:`stored` for the kinds ``kinds``."""
+        if self.shapes is None:
+            exists = np.ones((kinds.shape[0], self.n_orientations), dtype=bool)
+        else:
+            exists = _corners(self.shapes[kinds], self.orientations, self.partial)
+        reads, mirrored = self._reads(kinds), self.mirrored
+        if reads is None or mirrored is None:
             return exists
         own = np.arange(self.n_orientations, dtype=np.int32)
-        found: NDArray[np.bool_] = exists & (self.source == own) & ~self.mirrored[:, None]
+        found: NDArray[np.bool_] = exists & (reads[0] == own) & ~mirrored[kinds][:, None]
         return found
 
-    def stored_in(self, shape: tuple[int, ...]) -> NDArray[np.bool_]:
-        """``(n_kinds, prod(shape))``: :attr:`stored` at the orientations of the corner ``shape``,
-        in its C order."""
-        stored = self.stored
+    def stored_in(self, shape: tuple[int, ...], kinds: NDArray[np.int64]) -> NDArray[np.bool_]:
+        """``(len(kinds), prod(shape))``: :attr:`stored` for the kinds ``kinds``, at the
+        orientations of the corner ``shape``, in its C order."""
+        stored = self._stored(kinds)
         if shape == self.orientations:
             return stored
         found: NDArray[np.bool_] = stored[:, corner(shape, self.orientations, self.partial)]
         return found
 
     def reads_in(
-        self, shape: tuple[int, ...]
+        self, shape: tuple[int, ...], kinds: NDArray[np.int64]
     ) -> tuple[NDArray[np.int64], NDArray[np.bool_]] | None:
-        """:attr:`source` and :attr:`conjugate` at the orientations of the corner ``shape``, each
-        ``(n_kinds, prod(shape))``, the sources as positions in the C order of the corner; ``None``
-        when every chunk stores every entry it holds."""
-        if self.source is None or self.conjugate is None:
+        """:attr:`source` and :attr:`conjugate` for the kinds ``kinds`` at the orientations of the
+        corner ``shape``, which these kinds hold, each ``(len(kinds), prod(shape))``, the sources
+        as positions in the C order of the corner; ``None`` when every chunk stores every entry it
+        holds."""
+        found = self._reads(kinds)
+        if found is None:
             return None
+        source, conjugate = found
         at = corner(shape, self.orientations, self.partial)
         # The position in the corner of each source, which is in it.
         order = np.argsort(at, kind="stable")
-        position = order[np.searchsorted(at[order], self.source[:, at])].astype(np.int64)
-        return position, self.conjugate[:, at]
+        position = order[np.searchsorted(at[order], source[:, at])].astype(np.int64)
+        return position, conjugate[:, at]
 
     @property
     def exists(self) -> NDArray[np.bool_]:
@@ -379,9 +444,8 @@ class FamilyGrid:
             digest(self.real),
             None if self.shapes is None else digest(self.shapes),
             self.partial,
-            None if self.source is None else digest(self.source),
-            None if self.conjugate is None else digest(self.conjugate),
-            None if self.mirrored is None else digest(self.mirrored),
+            None if self.turned is None else digest(self.turned),
+            None if self.exchanged is None else digest(self.exchanged),
         )
 
     def __hash__(self) -> int:
@@ -496,60 +560,94 @@ def _family(
 # ---------------------------------------------------------------------- the canonical set
 
 
-def canonical_rows(
+@functools.lru_cache(maxsize=4096)
+def _read_row(
+    orientations: tuple[int, ...],
+    n_filters: int,
+    shape: tuple[int, ...],
+    turned: tuple[bool, ...],
+    exchanged: int,
+) -> tuple[NDArray[np.int32], NDArray[np.bool_]]:
+    """One row of ``FamilyGrid.source`` and one of ``FamilyGrid.conjugate``, read-only, for a
+    kind of chunks with the orientation shape ``shape`` and the rule ``turned``, ``exchanged`` (the
+    fields of the same names): each entry left out replaced by the entry it is read from, in the
+    order of M-CANON ("Rebuilding an entry left out"). An orientation of a pair of conjugate filters
+    that is not kept is replaced by the other one, with a conjugation for the last filter; then the
+    Hermitian symmetry of S4 exchanges (l1, l2), with a conjugation."""
+    n_blocks = len(orientations) // n_filters
+    size = int(np.prod(orientations, dtype=np.int64))
+    ell = np.indices(orientations).reshape(n_filters, n_blocks, size)
+    exists = (ell < np.array(shape).reshape(n_filters, n_blocks, 1)).all(axis=(0, 1))
+    pairs = np.array(turned, dtype=bool).reshape(n_filters, n_blocks)
+    kept: list[NDArray[np.int64]] = []
+    conjugate = np.zeros(size, dtype=bool)
+    for of_filter, axes in zip(ell, pairs, strict=True):
+        # The orientation left out: 1 along the first paired axis.
+        conjugate = of_filter[int(np.argmax(axes))] == 1 if axes.any() else np.zeros(size, bool)
+        kept.append(np.where(conjugate[None, :] & axes[:, None], 1 - of_filter, of_filter))
+    if exchanged:
+        block = orientations[:n_blocks]
+        first, second = (np.ravel_multi_index(tuple(k), block) for k in kept[:2])
+        other = first > second if exchanged == 1 else np.ones(size, dtype=bool)
+        kept = [np.where(other, kept[1], kept[0]), np.where(other, kept[0], kept[1]), *kept[2:]]
+        conjugate = conjugate ^ other
+    source = np.ravel_multi_index(tuple(np.concatenate(kept)), orientations)
+    own = np.arange(size, dtype=np.int64)
+    return (
+        read_only(np.where(exists, source, own), np.int32),
+        read_only(conjugate & exists, bool),
+    )
+
+
+def turned_blocks(wavelet: Sequence[bool], paired: Sequence[bool]) -> tuple[bool, ...]:
+    """The blocks whose orientation the conjugate filter of a scale exchanges (maths.md M-CANON,
+    "Conjugate orientations"): for a paired scale, one that takes a wavelet scale in some blocks
+    (``wavelet``) and whose blocks there all hold a filter and its conjugate (``paired``: a 1D
+    block with L = 2), these blocks; none for any other scale."""
+    found = tuple(bool(w) for w in wavelet)
+    if any(found) and all(p for p, w in zip(paired, found, strict=True) if w):
+        return found
+    return (False,) * len(found)
+
+
+def kept_orientations(shape: tuple[int, ...], turned: tuple[bool, ...]) -> tuple[int, ...] | None:
+    """The orientations of a filter of the orientation shape ``shape`` that the canonical set
+    keeps, flattened in C order, given its :func:`turned_blocks`: those at 0 along the first of
+    them; ``None`` for all."""
+    if not any(turned):
+        return None
+    ell = np.indices(shape).reshape(len(shape), -1)
+    return tuple(int(i) for i in np.flatnonzero(ell[turned.index(True)] == 0))
+
+
+def canonical_row(
     wavelet: NDArray[np.bool_],
     L: tuple[int, ...],  # noqa: N803 (maths.md notation)
     paired: tuple[bool, ...],
-    hermitian: int,
+    exchanged: int,
     auto: bool,
-) -> tuple[tuple[int, ...], NDArray[np.bool_], NDArray[np.int64], NDArray[np.bool_]]:
-    """The entries of one kind of chunk in the canonical set (maths.md M-CANON, "The set",
-    "Rebuilding an entry left out", "Real entries"): its orientation shape, and, for each
-    position of the orientations of its family, flattened in C order, whether the entry is real by
-    construction, the entry whose floats hold its value, and whether it is its conjugate
-    (``FamilyGrid.real``, ``source``, ``conjugate``).
+) -> tuple[tuple[int, ...], NDArray[np.bool_], tuple[bool, ...]]:
+    """One kind of chunk of the canonical set (maths.md M-CANON, "The set", "Real entries"): its
+    orientation shape; for each position of the orientations of its family, flattened in C order,
+    whether the entry is real by construction; and its row of ``FamilyGrid.turned``.
 
     ``wavelet`` ``(n_filters, B)`` says which blocks each filter of the chunk takes at a wavelet
     scale; ``L`` holds the orientations of each block, and ``paired`` whether its two orientations
-    are a filter and its conjugate (a 1D block with L = 2). ``hermitian`` is 1 for an auto S4 at
-    j1 = j2, which keeps l1 ≤ l2 in the order of the grid, 2 for the order c1 > c2 of a cross S4
-    at j1 = j2, read whole from the chunk of the other order, 0 for any other chunk; ``auto`` says
-    an auto S1 or S2, real. The rules, in the order of M-CANON: an orientation of a pair of
-    conjugate filters is replaced by the one with l_a = 0 in the first block at a wavelet scale,
-    with a conjugation for the last filter; then the Hermitian symmetry of S4."""
-    n_filters, n_blocks = (int(n) for n in wavelet.shape)
+    are a filter and its conjugate (a 1D block with L = 2). ``exchanged`` is that of
+    ``FamilyGrid``; ``auto`` says an auto S1 or S2, real."""
+    n_filters = int(wavelet.shape[0])
     full = tuple(L) * n_filters
     size = int(np.prod(full, dtype=np.int64))
-    ell = np.indices(full).reshape(n_filters, n_blocks, size)
-    sizes = np.where(wavelet, np.asarray(L, dtype=np.int64), 1)
-    exists = (ell < sizes[:, :, None]).all(axis=(0, 1))
-    kept: list[NDArray[np.int64]] = []
-    other = np.zeros(size, dtype=bool)
-    for f in range(n_filters):
-        blocks = [a for a in range(n_blocks) if wavelet[f, a]]
-        other = np.zeros(size, dtype=bool)
-        if blocks and all(paired[a] for a in blocks):
-            other = ell[f, blocks[0]] == 1
-        turned = other[None, :] & wavelet[f][:, None]
-        kept.append(np.where(turned, 1 - ell[f], ell[f]))
-    conjugate = other  # that of the last filter
+    n_o = int(np.prod(L, dtype=np.int64))
+    shape = tuple(int(n) for n in np.where(wavelet, np.asarray(L, dtype=np.int64), 1).reshape(-1))
+    turned = tuple(t for of_filter in wavelet for t in turned_blocks(of_filter, paired))
     real = np.full(size, auto or not wavelet[-1].any())
-    if hermitian:
-        first = np.ravel_multi_index(tuple(kept[0]), tuple(L))
-        second = np.ravel_multi_index(tuple(kept[1]), tuple(L))
-        swap = first > second if hermitian == 1 else np.ones(size, dtype=bool)
-        kept = [np.where(swap, kept[1], kept[0]), np.where(swap, kept[0], kept[1]), *kept[2:]]
-        conjugate = conjugate ^ swap
-        if hermitian == 1:
-            real = real | (first == second)
-    source = np.ravel_multi_index(tuple(np.concatenate(kept)), full)
-    own = np.arange(size, dtype=np.int64)
-    return (
-        tuple(int(n) for n in sizes.reshape(-1)),
-        real & exists,
-        np.where(exists, source, own).astype(np.int64),
-        conjugate & ~real & exists,
-    )
+    if exchanged == 1:
+        # The diagonal: l1 = l2, once each is read at the orientation kept.
+        source, _ = _read_row(full, n_filters, shape, turned, 0)
+        first, second, _ = np.unravel_index(source, (n_o, n_o, size // n_o**2))
+        real = real | (first == second)
+    return shape, real & _corner_row(shape, full, None), turned
 
 
 def canonical_kinds(
@@ -561,8 +659,8 @@ def canonical_kinds(
 ) -> dict[str, NDArray[Any]]:
     """The kinds of the chunks ``rows`` of S1 or S2 (``n_filters`` 1), S3 (2) or S4 (3) in the
     canonical set (maths.md M-CANON), as the fields of a :class:`FamilyGrid`: ``kinds``, and one
-    row per kind of ``real``, ``shapes``, ``source``, ``conjugate`` and ``mirrored``
-    (:func:`canonical_rows`). ``rows`` holds the two channels, then the scales filter by filter,
+    row per kind of ``real``, ``shapes``, ``turned`` and ``exchanged``
+    (:func:`canonical_row`). ``rows`` holds the two channels, then the scales filter by filter,
     one per block; ``J``, ``L`` and ``paired`` have one entry per block. A kind is a set of blocks
     at a wavelet scale for each filter, with, for S1 and S2, whether the pair is an auto pair,
     and, for S4 at j1 = j2, whether c1 = c2, c1 < c2 or c1 > c2."""
@@ -586,7 +684,7 @@ def canonical_kinds(
     else:
         distinct, kinds = np.unique(keys, axis=0, return_inverse=True)
     found = [
-        canonical_rows(
+        canonical_row(
             key[1:].reshape(n_filters, n_blocks).astype(bool),
             L,
             paired,
@@ -599,38 +697,38 @@ def canonical_kinds(
         "kinds": kinds.reshape(-1).astype(np.int32),
         "real": np.stack([f[1] for f in found]),
         "shapes": np.array([f[0] for f in found], dtype=np.int32),
-        "source": np.stack([f[2] for f in found]).astype(np.int32),
-        "conjugate": np.stack([f[3] for f in found]),
-        "mirrored": (distinct[:, 0] == 2) & (n_filters == 3),
+        "turned": np.array([f[2] for f in found], dtype=bool),
+        "exchanged": (distinct[:, 0] * (n_filters == 3)).astype(np.int32),
     }
 
 
-def _canonical_family_single_domain(
+def _canonical_family(
     name: str,
     axes: tuple[str, ...],
-    chunk_present: NDArray[np.bool_],
-    n_filters: int,
-    plan: STPlanSingleDomain,
+    chunk_shape: tuple[int, ...],
+    chunks: NDArray[np.int32],
+    J: tuple[int, ...],  # noqa: N803 (maths.md notation)
+    L: tuple[int, ...],  # noqa: N803
+    paired: tuple[bool, ...],
 ) -> FamilyGrid:
-    """The family ``name``, S1 to S4, of single-domain data in the canonical set (M-CANON), with
-    a chunk at every True of ``chunk_present``: the order c1 > c2 of a cross S4 at j1 = j2 keeps
-    its chunks, which store nothing."""
-    chunks = np.argwhere(chunk_present).astype(np.int32)
-    shape = (*chunk_present.shape, *(plan.L,) * n_filters)
-    tables = canonical_kinds(chunks, n_filters, (plan.J,), (plan.L,), (plan.paired,))
+    """The family ``name``, S1 to S4, in the canonical set (M-CANON), with the chunks ``chunks``
+    along the chunk axes of shape ``chunk_shape``: the order c1 > c2 of a cross S4 at j1 = j2
+    keeps its chunks, which store nothing. ``J``, ``L`` and ``paired`` have one entry per block,
+    one for single-domain data (:func:`canonical_kinds`)."""
+    n_filters = N_FILTERS[name]
+    tables = canonical_kinds(chunks, n_filters, J, L, paired)
     return FamilyGrid(
         name=name,
         axes=axes,
-        coords=tuple(tuple(range(n)) for n in shape),
+        coords=tuple(tuple(range(n)) for n in (*chunk_shape, *tuple(L) * n_filters)),
         is_complex=True,
-        n_chunk_axes=chunk_present.ndim,
+        n_chunk_axes=len(chunk_shape),
         chunks=chunks,
         kinds=tables["kinds"],
         real=tables["real"],
         shapes=tables["shapes"],
-        source=tables["source"],
-        conjugate=tables["conjugate"],
-        mirrored=tables["mirrored"],
+        turned=tables["turned"],
+        exchanged=tables["exchanged"],
     )
 
 
@@ -701,21 +799,28 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     if plan._canonical:
         # The canonical set (M-CANON): the entries left out are read from those kept.
         present = {
-            "S1": (("c1", "c2", "j", "l"), s12, 1),
-            "S2": (("c1", "c2", "j", "l"), s12, 1),
-            "S3": (("c1", "c2", "j2", "j3", "l2", "l3"), ordered[:, :, None, None] & s3, 2),
+            "S1": (("c1", "c2", "j", "l"), s12),
+            "S2": (("c1", "c2", "j", "l"), s12),
+            "S3": (("c1", "c2", "j2", "j3", "l2", "l3"), ordered[:, :, None, None] & s3),
             "S4": (
                 ("c1", "c2", "j1", "j2", "j3", "l1", "l2", "l3"),
                 ordered[:, :, None, None, None] & s4,
-                3,
             ),
         }
         return (
             _family("mean", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
             _family("var", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
             *(
-                _canonical_family_single_domain(name, axes, chunks, n_filters, plan)
-                for name, (axes, chunks, n_filters) in present.items()
+                _canonical_family(
+                    name,
+                    axes,
+                    where.shape,
+                    np.argwhere(where).astype(np.int32),
+                    (plan.J,),
+                    (plan.L,),
+                    (plan.paired,),
+                )
+                for name, (axes, where) in present.items()
             ),
             *spectrum,
         )
@@ -829,30 +934,6 @@ def _product_rows_tensor_prod(
     return found_rows.astype(np.int32).reshape(-1, 2 + k * n_blocks)
 
 
-def _from_rows_tensor_prod(
-    name: str,
-    axes: tuple[str, ...],
-    chunk_shape: tuple[int, ...],
-    orientations: tuple[int, ...],
-    chunks: NDArray[np.int32],
-    kinds: NDArray[np.int64],
-    real: NDArray[np.bool_],
-    shapes: NDArray[np.int32] | None = None,
-) -> FamilyGrid:
-    shape = (*chunk_shape, *orientations)
-    return FamilyGrid(
-        name=name,
-        axes=axes,
-        coords=tuple(tuple(range(n)) for n in shape),
-        is_complex=True,
-        n_chunk_axes=len(chunk_shape),
-        chunks=chunks,
-        kinds=kinds.astype(np.int32),
-        real=real,
-        shapes=shapes,
-    )
-
-
 def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     """The layout of the statistics of a tensor product without normalisation (maths.md
     M-S-TENSORPROD, M-IDX-TENSORPROD, M-LP, M-CHAN), from the plan alone, by chunks (reference,
@@ -861,133 +942,55 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
 
     The axes are those of STL's full grid (M-S-TENSORPROD), with one scale and one orientation axis
     per block: ``(c1, c2, j[0] … , l[0] …)`` for S1 and S2, ``(c1, c2, j2[0] …, j3[0] …, l2[0] …,
-    l3[0] …)`` for S3, and likewise ``j1``, ``j2``, ``j3``, ``l1``, ``l2``, ``l3`` for S4. A chunk
-    of S1 or S2 at a scale with the low-pass filter of a block holds orientation 0 only along
-    that block (M-LP). Real entries are mean, var, the auto S1 and S2, and the diagonal of S4
-    (c1 = c2, j1 = j2, l1 = l2 in every block). The means with no valid pixel have no chunk
+    l3[0] …)`` for S3, and likewise ``j1``, ``j2``, ``j3``, ``l1``, ``l2``, ``l3`` for S4. A filter
+    at the low-pass scale of a block holds orientation 0 only along that block (M-LOWPASS). The
+    means with no valid pixel have no chunk
     (``STPlanTensorProd.empty_scales``, ``empty_s3_pairs``, ``empty_s4_triples``; M-MEAN, OP-3), nor
     have those with a single one (``one_pixel``; M-COV, "The window"): NaN in the full grid, as on
-    single-domain data."""
+    single-domain data.
+
+    The statistics are the canonical set (M-CANON, "Tensor products"; :func:`canonical_kinds`), as
+    on 1D and 2D data: S4 at j1 = j2 keeps l1 ≤ l2, in the order of the grid, of an auto term and
+    the order c1 < c2 of a cross pair; a scale whose blocks at a wavelet scale are all 1D blocks
+    with L_a = 2 keeps one of two conjugate orientations; real entries are mean, var, the auto S1
+    and S2, the diagonal of S4 and every entry whose last filter is the low-pass filter in every
+    block."""
     nc, n_blocks = plan.n_channels, plan.n_blocks
-    J, L = plan.J, plan.L  # noqa: N806
-    n_o = int(np.prod(L, dtype=np.int64))
     pairs = plan.pairs
     pairs_12 = sorted({(c, c) for c in pairs.auto} | set(pairs.cross))
-    channels = np.arange(nc, dtype=np.int32).reshape(nc, 1)
-    single = np.zeros(nc, dtype=np.int64)
+    channels = np.ones(nc, dtype=bool)
 
     def moments(name: str) -> FamilyGrid:
-        return FamilyGrid(
-            name=name,
-            axes=("c",),
-            coords=(tuple(range(nc)),),
-            is_complex=False,
-            n_chunk_axes=1,
-            chunks=channels,
-            kinds=single.astype(np.int32),
-            real=np.ones((1, 1), dtype=bool),
+        return _family(
+            name,
+            ("c",),
+            channels,
+            (),
+            False,
+            lambda chunks: np.zeros(chunks.shape[0], dtype=np.int64),
+            np.ones((1, 1), dtype=bool),
         )
 
-    # S1 and S2: two kinds (auto, cross) per orientation shape.
+    def family(name: str, scales: tuple[str, ...], rows: NDArray[np.int32]) -> FamilyGrid:
+        orientations = tuple(p.replace("j", "l") for p in scales)
+        names = [n for p in (*scales, *orientations) for n in block_axes_tensor_prod(p, n_blocks)]
+        shape = (nc, nc, *tuple(plan.n_scales) * len(scales))
+        return _canonical_family(
+            name, ("c1", "c2", *names), shape, rows, plan.J, plan.L, plan.paired
+        )
+
     rows_12 = _product_rows_tensor_prod(
-        pairs_12,
-        [[(j,) for j in js] for js in plan.first_layer],
-        plan._left_out("S1"),
+        pairs_12, [[(j,) for j in js] for js in plan.first_layer], plan._left_out("S1")
     )
-    scale_12 = rows_12[:, 2:]
-    chunk_shapes = np.array(
-        [plan.orientations_at(tuple(int(j) for j in row)) for row in scale_12], dtype=np.int32
-    ).reshape(-1, n_blocks)
-    cross = (rows_12[:, 0] != rows_12[:, 1]).astype(np.int32)
-    keys = np.concatenate([cross[:, None], chunk_shapes], axis=1)
-    distinct, kinds_12 = np.unique(keys, axis=0, return_inverse=True)
-    shapes_12 = distinct[:, 1:].astype(np.int32)
-    real_12 = _corners(shapes_12, L) & (distinct[:, :1] == 0)
-    axes_12 = (
-        "c1",
-        "c2",
-        *block_axes_tensor_prod("j", n_blocks),
-        *block_axes_tensor_prod("l", n_blocks),
-    )
-    shape_12 = (nc, nc, *plan.n_scales)
-
-    def kinds_by_shape(
-        rows: NDArray[np.int32], n_filters: int, flags: NDArray[np.int32]
-    ) -> tuple[NDArray[np.int64], NDArray[np.int32], NDArray[np.int32]]:
-        """The kind of each chunk, from ``flags`` (0 or 1 per chunk) and the orientation shape of
-        its ``n_filters`` filters (L_a, or 1 along a block at its low-pass scale, M-LOWPASS);
-        the distinct keys, ``(flag, *shape)``, sorted. One kind of the full shape when there is
-        no chunk."""
-        scales = rows[:, 2:].reshape(-1, n_filters, n_blocks)
-        shapes = np.where(scales == np.asarray(J, dtype=np.int32), 1, np.asarray(L, dtype=np.int32))
-        keys = np.concatenate([flags.reshape(-1, 1), shapes.reshape(-1, n_filters * n_blocks)], 1)
-        if keys.shape[0] == 0:
-            keys = np.array([[0, *(tuple(L) * n_filters)]], dtype=np.int32)
-            return np.zeros(0, dtype=np.int64), keys[:, :1], keys[:, 1:]
-        distinct, inverse = np.unique(keys, axis=0, return_inverse=True)
-        return inverse.reshape(-1).astype(np.int64), distinct[:, :1], distinct[:, 1:]
-
-    # S3: every entry complex; one kind per orientation shape (M-LOWPASS).
     rows_3 = _product_rows_tensor_prod(pairs.ordered, plan.s3, plan._left_out("S3"))
-    kinds_3, _, shapes_3 = kinds_by_shape(rows_3, 2, np.zeros(rows_3.shape[0], dtype=np.int32))
-    axes_3 = (
-        "c1",
-        "c2",
-        *(name for p in ("j2", "j3") for name in block_axes_tensor_prod(p, n_blocks)),
-        *(name for p in ("l2", "l3") for name in block_axes_tensor_prod(p, n_blocks)),
-    )
-
-    # S4: the diagonal kind (c1 = c2, j1 = j2), real where l1 = l2 in every block, and the rest,
-    # each per orientation shape.
     rows_4 = _product_rows_tensor_prod(pairs.ordered, plan.s4, plan._left_out("S4"))
-    j1, j2 = rows_4[:, 2 : 2 + n_blocks], rows_4[:, 2 + n_blocks : 2 + 2 * n_blocks]
-    off_diagonal = ~((rows_4[:, 0] == rows_4[:, 1]) & (j1 == j2).all(axis=1))
-    kinds_4, flags_4, shapes_4 = kinds_by_shape(rows_4, 3, off_diagonal.astype(np.int32))
-    l1, l2 = np.meshgrid(np.arange(n_o), np.arange(n_o), indexing="ij")
-    diagonal = np.broadcast_to((l1 == l2)[:, :, None], (n_o, n_o, n_o)).reshape(-1)
-    real_4 = _corners(shapes_4, (*L, *L, *L)) & diagonal[None, :] & (flags_4 == 0)
-    axes_4 = (
-        "c1",
-        "c2",
-        *(name for p in ("j1", "j2", "j3") for name in block_axes_tensor_prod(p, n_blocks)),
-        *(name for p in ("l1", "l2", "l3") for name in block_axes_tensor_prod(p, n_blocks)),
-    )
     return (
         moments("mean"),
         moments("var"),
-        *(
-            _from_rows_tensor_prod(
-                name,
-                axes_12,
-                shape_12,
-                L,
-                rows_12,
-                kinds_12.reshape(-1),
-                real_12,
-                shapes_12,
-            )
-            for name in ("S1", "S2")
-        ),
-        _from_rows_tensor_prod(
-            "S3",
-            axes_3,
-            (nc, nc, *plan.n_scales, *plan.n_scales),
-            (*L, *L),
-            rows_3,
-            kinds_3,
-            np.zeros((shapes_3.shape[0], n_o * n_o), dtype=bool),
-            shapes_3,
-        ),
-        _from_rows_tensor_prod(
-            "S4",
-            axes_4,
-            (nc, nc, *plan.n_scales, *plan.n_scales, *plan.n_scales),
-            (*L, *L, *L),
-            rows_4,
-            kinds_4,
-            real_4,
-            shapes_4,
-        ),
+        family("S1", ("j",), rows_12),
+        family("S2", ("j",), rows_12),
+        family("S3", ("j2", "j3"), rows_3),
+        family("S4", ("j1", "j2", "j3"), rows_4),
     )
 
 

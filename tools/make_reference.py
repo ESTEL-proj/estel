@@ -678,11 +678,20 @@ def reduce(stats: Statistics, reductions: Mapping[str, Any]) -> dict[str, Statis
 
 def vector_of(stats: Mapping[str, Any], parameters: Mapping[str, Any]) -> Array:
     """The flat vector of statistics that are not reduced, as ``STStatistics.to_vector`` gives
-    it: on 1D and 2D data the canonical set (M-CANON, "The vector"), for the channel pairs of the
-    configuration; on HEALPix data and tensor products, whose engine follows (LF20), the real form
+    it: on 1D and 2D data and tensor products the canonical set (M-CANON, "The vector"), for the
+    channel pairs of the configuration; on HEALPix data, whose engine follows (LF20), the real form
     of M-FLAT. The benchmark flattens the oracle's statistics through it too
     (``bench/_oracle.py``)."""
     p = parameters
+    if p["geometry"] == "tensor_prod":
+        # S1 is (Nb, Nc, Nc, *J', *L), J'_a = J_a + 1, each group with one axis per block.
+        blocks = [BLOCK_AXES[b] for b in p["blocks"]]
+        _, n_channels, _, *sizes = np.asarray(stats["S1"]).shape
+        extended, n_orientations = sizes[: len(blocks)], sizes[len(blocks) :]
+        sets = tensor_prod.spec_canonical_sets_tensor_prod(
+            blocks, [n - 1 for n in extended], n_orientations, n_channels, p.get("cross_matrix")
+        )
+        return common.spec_flatten_canonical(dict(stats), sets)
     if p["geometry"] not in NDIM:
         return common.spec_flatten(dict(stats), flatten_complex=True)
     # S1 is (Nb, Nc, Nc, J + 1, L): J and L as the statistics hold them, defaults included.

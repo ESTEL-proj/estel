@@ -68,26 +68,11 @@ hold every S4 and every S3 of that band and orientation: S4\[j₁, ℓ₁, j₂,
 
 ## 6.5 Canonical coefficient set — M-CANON
 
-*In the register as LF20. The entry, with the set of 2D and 1D data, its vector and its counts, moved to `docs/maths.md`, §1.16 and §2.4, on 23 December 2026, with the engine of 2D and 1D data (LF20, task 3). What stays here is proper to HEALPix data and to tensor products, whose engines follow, each moving its part: until then their statistics are those of M-CHAN and M-LOWPASS and their vector that of M-FLAT. Their oracle is written ahead of their engine: `spec_canonical_sets_healpix` and `spec_canonical_sets_tensor_prod`, with `spec_canonical_sets`, `spec_canonical_counts` and `spec_flatten_canonical` of `estel._spec.common`. Its choices are proposed rows of `docs/register/decisions.md`, to be confirmed.*
+*In the register as LF20. The entry moved to `docs/maths.md` on 23 December 2026, with the engine of each geometry (LF20, task 3): §1.16 and §2.4 for 2D and 1D data, §3.7 and §3.9 for tensor products. What stays here is proper to HEALPix data, whose engine follows: until then their statistics are those of M-CHAN and M-LOWPASS and their vector that of M-FLAT. Their oracle is written ahead of their engine: `spec_canonical_sets_healpix`, with `spec_canonical_sets`, `spec_canonical_counts` and `spec_flatten_canonical` of `estel._spec.common`. Its choices are proposed rows of `docs/register/decisions.md`, to be confirmed.*
 
 The definitions are those of `docs/maths.md`, §1.16: the three symmetries, the set, how an entry left out is rebuilt, the real entries, the vector, the counts scale by scale, the reduced statistics, and what its tests check, in every geometry.
 
 - **HEALPix.** As 2D data (`docs/maths.md`, §1.16, "2D"): no scale is paired, the gauges covering \[0, π), and the set is that of M-LOWPASS without the entries of S4 at j₁ = j₂ that have ℓ₁ > ℓ₂ (auto term) or c₁ > c₂ (cross pair), with the counts of 2D data.
-- **Tensor products.** The rules of §1.16, with multi-indices. A scale is paired when its blocks at a wavelet scale are all 1D blocks with L\_a = 2:
-  - in a product of such 1D blocks, every scale but the real one;
-  - in a product with a 2D block, the scales that take every 2D block at its low-pass scale: their 1D blocks then hold a filter and its conjugate alone.
-
-  At a scale with a 2D block at a wavelet scale nothing is paired: there the two orientations of a 1D block give the two sign combinations that differ for a real field (M-W1-TENSORPROD, "Why L = 2 in 1D blocks"). The convention of LF63 for products of 1D blocks, L = 1 in the first of them, removes the pairs of the scales that take that block at a wavelet scale, and leaves those that take it at its low-pass scale. A 2D block with its orientations over \[0, 2π) is written with LF63.
-- **Counts of tensor products.** With the rule of §1.16, "Counts", for one channel, `mean` and `var` included, and for one cross pair, its two orders together:
-
-| Geometry | J | L | computed since LF6 | canonical | reals of `to_vector` | a cross pair: computed, canonical, reals |
-| --- | --- | --- | --- | --- | --- | --- |
-| 2D+1D | (2, 2) | (4, 2) | 16,398 | 12,236 | 22,688 | 32,702, 23,472, 45,327 |
-| 2D+1D | (4, 6) | (4, 2) | 811,678 | 711,528 | 1,390,464 | 1,622,910, 1,406,194, 2,780,707 |
-| 2D+1D+1D | (4, 6, 2) | (4, 2, 2) | 39,203,270 | 34,843,340 | 69,135,262 | 78,404,326, 69,406,549, 138,269,445 |
-| 1D+1D | (4, 6) | (2, 2) | 118,894 | 15,612 | 28,692 | 237,550, 29,884, 57,319 |
-
-  In 2D+1D with J = (4, 6), the Hermitian symmetry alone leaves 752,230 entries, and the paired scales, those with the 2D block at its low-pass scale, remove 40,702 more.
 
 ## 6.6 Strict scale order — M-STRICT
 

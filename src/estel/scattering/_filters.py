@@ -36,6 +36,7 @@ from ..backend import _registry
 from ..spectra._estimators import SpectrumEstimatorFilters2D, build_spectrum_filters_2d
 from ..statistics._layout import (
     ChunkTables,
+    Pack,
     gather_single_domain,
     gather_tensor_prod,
     spectrum_pairs,
@@ -301,6 +302,9 @@ class _FilterFieldsTensorProd:
     second_phi: dict[Any, tuple[Any, Any]] = field(default_factory=dict)
     """With missing values, the maps of the low-pass filter of the second layer
     (``LoopTensorProd.second_phi``), as :attr:`second_steps`."""
+    s3_pack: tuple[ChunkTables, ...] = ()
+    """The tables of the packing of S3 into its floats, as :attr:`s4_pack`
+    (``statistics._layout.GatherTensorProd``)."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -359,10 +363,14 @@ def build_filters_tensor_prod(
     s4_corners = {
         s.j3: tuple(gram_corners(rows, s.arm_shapes, nc) for rows, _ in s4[s.j3]) for s in second
     }
-    pack = gather_tensor_prod(plan)
-    # The runs of S4 with equal tables share one array (``_layout.pack_runs``), and so one array
-    # of the backend.
-    within = {id(p.within): index(p.within) for p in pack}
+    gather = gather_tensor_prod(plan)
+    # The runs of a family with equal tables share one array (``_layout.pack_runs``), and so one
+    # array of the backend.
+    within = {id(p.within): index(p.within) for p in (*gather.s3_packs, *gather.s4_packs)}
+
+    def packing(packs: tuple[Pack, ...]) -> tuple[ChunkTables, ...]:
+        return tuple((within[id(p.within)], index(p.kinds), index(p.starts)) for p in packs)
+
     return STFiltersTensorProd(
         wavelets=build_wavelet_filters_tensor_prod(plan.wavelets, backend_name, dtype, device),
         arm_crops={s.j3: tuple(real(c) for c in s.arm_crops) for s in second},
@@ -383,7 +391,8 @@ def build_filters_tensor_prod(
         s4_corners={j3: tuple(index(c) for c, _ in found) for j3, found in s4_corners.items()},
         s4_offsets={j3: tuple(index(o) for _, o in found) for j3, found in s4_corners.items()},
         s4_denominators={j3: tuple(real(d) for _, d in found) for j3, found in s4.items()},
-        s4_pack=tuple((within[id(p.within)], index(p.kinds), index(p.starts)) for p in pack),
+        s4_pack=packing(gather.s4_packs),
+        s3_pack=packing(gather.s3_packs),
         valid=None if mask is None else boolean(~mask),
         moments=real(loop.moments_weights),
         first_layer={f.scale: real(f.weights) for f in loop.first_layer if f.weights is not None},

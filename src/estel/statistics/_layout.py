@@ -5,11 +5,11 @@ tasks T2.15, T3.7).
 The statistics are stored in one real buffer ``(Nb, n_floats)``: every coefficient STL computes,
 those of the low-pass scale on 1D, 2D and HEALPix data (maths.md M-LOWPASS), and no other, each
 real entry as one float (mean, var, the auto S1 and S2, the diagonal of S4, every entry of PS),
-each complex entry as two consecutive floats, (re, im). On 1D and 2D data the buffer holds the
-canonical set (maths.md M-CANON; LF20): one entry of each group of coefficients that equal one
-another or their conjugates, the others being read from it (``FamilyGrid.source``,
-``conjugate``, ``mirrored``; :func:`unpack`), and the entries whose last filter is the low-pass
-filter as one float. On HEALPix data and tensor products STL's conjugate duplicates are kept
+each complex entry as two consecutive floats, (re, im). On 1D and 2D data and tensor products
+the buffer holds the canonical set (maths.md M-CANON; LF20): one entry of each group of
+coefficients that equal one another or their conjugates, the others being read from it
+(``FamilyGrid.source``, ``conjugate``, ``mirrored``; :func:`unpack`), and the entries whose last
+filter is the low-pass filter as one float. On HEALPix data STL's conjugate duplicates are kept
 (reference, §10.5.8, option a) until their engine follows. Nothing is NaN: absent coefficients
 are not stored.
 
@@ -378,7 +378,7 @@ class Layout:
         """The entries of family ``name``, in the order of the buffer, computed on demand from
         its chunks: for the tests and the plots, not for the maps."""
         grid = self.grid(name)
-        if grid.shapes is None and grid.source is None:
+        if grid.shapes is None and not grid.leaves_out:
             n_o = grid.n_orientations
             tail = orientation_positions(grid.orientations)
             positions = np.concatenate(
@@ -393,7 +393,7 @@ class Layout:
             # The entries that each kind of chunk stores (M-LOWPASS, M-CANON).
             kinds = [int(k) for k in grid.kinds]
             shapes = [grid.kind_shape(k) for k in range(grid.real.shape[0])]
-            held = [grid.stored_in(shape)[k] for k, shape in enumerate(shapes)]
+            held = [grid.stored_in(s, np.array([k]))[0] for k, s in enumerate(shapes)]
             tails = [
                 np.stack(
                     [g.reshape(-1) for g in np.meshgrid(*grid.positions_in(s), indexing="ij")],
@@ -419,7 +419,7 @@ class Layout:
         return FamilyEntries(grid, positions, is_complex, first.astype(np.int64), start, stop)
 
 
-KIND_TABLES = ("real", "shapes", "source", "conjugate", "mirrored")
+KIND_TABLES = ("real", "shapes", "turned", "exchanged")
 """The fields of a ``FamilyGrid`` with one row per kind of chunk."""
 
 
@@ -504,11 +504,7 @@ def build_layout(
         kept = ((built.chunks, grid.chunks), (kinds, grid.kinds), (built.real, grid.real))
         same_sources = all(
             (a is None and b is None) or (a is not None and b is not None and np.array_equal(a, b))
-            for a, b in (
-                (built.source, grid.source),
-                (built.conjugate, grid.conjugate),
-                (built.mirrored, grid.mirrored),
-            )
+            for a, b in ((built.turned, grid.turned), (built.exchanged, grid.exchanged))
         )
         if same_sources and all(np.array_equal(a, b) for a, b in kept):
             built = grid  # a family that a map leaves as it is keeps its arrays, once in memory
@@ -713,8 +709,9 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
     for name, chunks in found.items():
         grid = layout.grid(name)
         stores = np.ones(grid.n_chunks, dtype=bool)
-        if grid.mirrored is not None:
-            stores = ~grid.mirrored[grid.kinds]
+        mirrored = grid.mirrored
+        if mirrored is not None:
+            stores = ~mirrored[grid.kinds]
         expected = [tuple(int(v) for v in r) for r in grid.chunks[stores].tolist()]
         if chunks != expected:
             raise RuntimeError(
@@ -754,13 +751,24 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
     )
 
 
+class GatherTensorProd(NamedTuple):
+    """How the loop of a tensor product writes the buffer of :func:`layout_tensor_prod`, built by
+    :func:`gather_tensor_prod`."""
+
+    s3_packs: tuple[Pack, ...]
+    """How the dense S3 chunks, ``(Nb, n, n_orientations, 2)`` in the order of the buffer, are
+    packed into the floats of S3 (:func:`pack`): one per run of segments of one orientation shape
+    (:func:`pack_runs`; maths.md M-LOWPASS). In the canonical set (M-CANON) the entries with j3 at
+    the low-pass scale of every block are real, and a paired scale keeps one orientation of two."""
+    s4_packs: tuple[Pack, ...]
+    """The same for S4, whose diagonal is real too."""
+
+
 @functools.lru_cache(maxsize=64)
-def gather_tensor_prod(plan: STPlanTensorProd) -> tuple[Pack, ...]:
-    """The counterpart of :func:`gather_single_domain` for a tensor product (task T3.2):
-    how the dense S4 chunks of the loop, ``(Nb, n, n_orientations, 2)`` in the order of the
-    buffer, are packed into the floats of S4 (:func:`pack`), one pack per run of segments of one
-    orientation shape (:func:`pack_runs`; maths.md M-LOWPASS). S1, S2 and S3 need no table: their
-    chunks are concatenated in the order of the buffer.
+def gather_tensor_prod(plan: STPlanTensorProd) -> GatherTensorProd:
+    """The :class:`GatherTensorProd` of ``plan``: the counterpart of :func:`gather_single_domain`
+    for a tensor product (task T3.2). S1 and S2 need no table: their chunks are concatenated in
+    the order of the buffer.
 
     Checks that the chunks the plan's loop computes (``STPlanTensorProd.loop``: the channel pairs
     of S1 and S2, the rows of S3 and S4 per segment) are those of :func:`layout_tensor_prod`, in
@@ -789,7 +797,11 @@ def gather_tensor_prod(plan: STPlanTensorProd) -> tuple[Pack, ...]:
         ],
     }
     for name, rows in found.items():
-        expected = [tuple(int(v) for v in r) for r in layout.grid(name).chunks.tolist()]
+        grid = layout.grid(name)
+        mirrored = grid.mirrored
+        # The order c1 > c2 of a cross S4 at j1 = j2 is not computed (M-CANON).
+        stored = grid.chunks if mirrored is None else grid.chunks[~mirrored[grid.kinds]]
+        expected = [tuple(int(v) for v in r) for r in stored.tolist()]
         if rows != expected:
             raise RuntimeError(
                 "an internal inconsistency of ESTEL: report it as a bug, with the blocks, the "
@@ -797,7 +809,7 @@ def gather_tensor_prod(plan: STPlanTensorProd) -> tuple[Pack, ...]:
                 f"estel.STOperatorTensorProd computes {len(rows)} chunks, and its statistics hold "
                 f"{len(expected)}, or in another order ({n_blocks} block(s))."
             )
-    return pack_runs(layout, "S4")
+    return GatherTensorProd(s3_packs=pack_runs(layout, "S3"), s4_packs=pack_runs(layout, "S4"))
 
 
 # ---------------------------------------------------------------------- dense chunks
@@ -839,7 +851,7 @@ def unpack_spec(layout: Layout, name: str, chunks: NDArray[np.int64], parts: int
     in the order wanted) of ``layout``; ``parts`` is 2 for (re, im), 1 for the real part. The
     chunks share one orientation shape (``FamilyGrid.shape_groups``)."""
     grid = layout.grid(name)
-    if grid.source is not None:
+    if grid.leaves_out:
         return _unpack_rebuilt(layout, name, np.asarray(chunks, dtype=np.int64), parts)
     used, kinds = _own_kinds(grid, chunks)
     real = grid.real_in(_shape_of(grid, chunks))[used]
@@ -863,23 +875,31 @@ def _unpack_rebuilt(layout: Layout, name: str, chunks: NDArray[np.int64], parts:
     and the kind of the chunk it is read from."""
     grid = layout.grid(name)
     shape = _shape_of(grid, chunks)
-    own = within_chunk(grid.real_in(shape), grid.stored_in(shape))
-    found = grid.reads_in(shape)
-    if found is None or grid.mirrored is None:
+    mirrored = grid.mirrored
+    if mirrored is None:
         raise ValueError(f"{name}: the family leaves no entry out.")
-    source, conjugate = found
-    n_kinds = own.shape[0]
-    kinds = grid.kinds[chunks].astype(np.int64)
     read = chunks
-    if grid.mirrored[kinds].any():
-        read = np.where(grid.mirrored[kinds], mirror_chunks(grid, chunks), chunks)
+    exchanged = mirrored[grid.kinds[chunks]]
+    if exchanged.any():
+        read = np.where(exchanged, mirror_chunks(grid, chunks), chunks)
     if (read < 0).any():
         raise ValueError(
             "an internal inconsistency of ESTEL: report it as a bug, with the method called, J, L "
             f"and cross_matrix. {name}: a chunk read from the other channel order has no such "
             "chunk."
         )
-    pairs = kinds * n_kinds + grid.kinds[read].astype(np.int64)
+    # The tables of the kinds of these chunks and of those they are read from, no other.
+    of_chunks, n = grid.kinds[np.concatenate([chunks, read])].astype(np.int64), chunks.shape[0]
+    held_kinds = np.unique(of_chunks) if n else np.arange(grid.real.shape[0], dtype=np.int64)
+    position = np.searchsorted(held_kinds, of_chunks)
+    real, stored = grid.real_in(shape)[held_kinds], grid.stored_in(shape, held_kinds)
+    own = within_chunk(real, stored)
+    found = grid.reads_in(shape, held_kinds)
+    if found is None:
+        raise ValueError(f"{name}: the family leaves no entry out.")
+    source, conjugate = found
+    n_kinds = own.shape[0]
+    pairs = position[:n] * n_kinds + position[n:]
     if not pairs.shape[0]:
         return Unpack(layout.chunk_starts(name)[read], pairs, own[:, :, :parts], None)
     used, index = np.unique(pairs, return_inverse=True)
@@ -899,12 +919,11 @@ def _unpack_rebuilt(layout: Layout, name: str, chunks: NDArray[np.int64], parts:
     starts = layout.chunk_starts(name)[read]
     view = None
     if starts.shape[0] and (np.diff(chunks) == 1).all() and used.shape[0] == 1:
-        kind = int(kinds[0])
-        row = grid.real_in(shape)[kind]
-        whole = bool(grid.stored_in(shape)[kind].all())
+        row, whole = real[position[0]], bool(stored[position[0]].all())
         if whole and (row.all() or (not row.any() and parts == 2)):
             start = int(starts[0])
-            view = (start, start + starts.shape[0] * int(grid.floats_per_kind[kind]))
+            n_floats = row.shape[0] + int(np.count_nonzero(~row))
+            view = (start, start + starts.shape[0] * n_floats)
     return Unpack(starts, index.reshape(-1).astype(np.int64), within, view)
 
 
@@ -1035,7 +1054,7 @@ def pack_spec(layout: Layout, name: str, rows: NDArray[np.int64] | None = None) 
     shape = _shape_of(grid, rows)
     return Pack(
         kinds=kinds,
-        within=within_chunk(grid.real_in(shape)[used], grid.stored_in(shape)[used]),
+        within=within_chunk(grid.real_in(shape)[used], grid.stored_in(shape, used)),
         starts=layout.chunk_starts(name)[rows] - start,
         n_floats=stop - start,
         whole=False,
@@ -1052,12 +1071,13 @@ def pack_runs(layout: Layout, name: str) -> tuple[Pack, ...]:
     tensor product has one run per scale j3 and orientation shape (M-LOWPASS), most of them
     with the same kinds."""
     grid = layout.grid(name)
-    if grid.shapes is None and grid.mirrored is None:
+    mirrored = grid.mirrored
+    if grid.shapes is None and mirrored is None:
         return (pack_spec(layout, name),)
     # The chunks that store floats: not those read from the other channel order (M-CANON).
     held = np.arange(grid.n_chunks, dtype=np.int64)
-    if grid.mirrored is not None:
-        held = np.flatnonzero(~grid.mirrored[grid.kinds]).astype(np.int64)
+    if mirrored is not None:
+        held = np.flatnonzero(~mirrored[grid.kinds]).astype(np.int64)
     if not held.shape[0]:
         return ()
     bounds = [0, int(held.shape[0])]
@@ -1598,7 +1618,7 @@ def payload(layout: Layout) -> tuple[dict[str, NDArray[Any]], dict[str, Any]]:
             f"family__{i}__real": np.asarray(grid.real),
             **{
                 f"family__{i}__{name}": np.asarray(getattr(grid, name))
-                for name in ("shapes", "source", "conjugate", "mirrored")
+                for name in ("shapes", "turned", "exchanged")
                 if getattr(grid, name) is not None
             },
         }
@@ -1648,9 +1668,8 @@ def from_payload(arrays: dict[str, NDArray[Any]], content: dict[str, Any]) -> La
             partial=tuple(tuple(int(p) for p in held) for held in family["partial"])
             if "partial" in family
             else None,
-            source=arrays.get(f"family__{i}__source"),
-            conjugate=arrays.get(f"family__{i}__conjugate"),
-            mirrored=arrays.get(f"family__{i}__mirrored"),
+            turned=arrays.get(f"family__{i}__turned"),
+            exchanged=arrays.get(f"family__{i}__exchanged"),
         )
         for i, family in enumerate(content["families"])
     )

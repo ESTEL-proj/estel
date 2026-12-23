@@ -6,9 +6,11 @@ These tests, written before the operator of tensor products (T3.2), take the raw
 parity fixtures of T3.4 (``scattering_tensor_prod``), or from the oracle
 ``spec_apply_tensor_prod(..., norm="none")`` on the fields of ``statistics_tensor_prod``, which
 stores only normalised values, place them in the layout of the plan (``layout_tensor_prod``), and
-read them back through ``STStatistics``: the positions of every family, the normalisation, its
-references and the two flat vectors are compared with the fixtures, in float64, with the tolerances
-of transfer document, Part II, §14.3.
+read them back through ``STStatistics``: the positions of every family, the normalisation and its
+references are compared with the fixtures, in float64, with the tolerances of transfer document,
+Part II, §14.3; the entries stored, those rebuilt and the vector with the canonical sets of the
+oracle (maths.md M-CANON; LF20). The vector is no longer STL's flattening: the comparison of the
+two is that of the oracle's M-FLAT (``tests/spec/test_tensor_prod.py``).
 """
 
 from __future__ import annotations
@@ -191,7 +193,8 @@ def _positions_since_lf6(
     spatial_shape: tuple[int, ...],
 ) -> None:
     """Since LF6 (maths.md M-LOWPASS): the layout holds a coefficient
-    exactly where the oracle computes one (``_oracle_positions``), but the terms 0 whatever the
+    exactly where the oracle computes one (``_oracle_positions``), stored or read from another one
+    (maths.md M-CANON; ``test_the_entries_are_the_canonical_set``), but the terms 0 whatever the
     data, which the plan leaves out and the oracle computes; and, at STL's scales, exactly where
     STL's grid is finite, but the S1 and S2 of the scales with a low-pass filter
     (``_compare.REMOVED``), and S3 and S4 where they are not compared. The positions of the
@@ -204,7 +207,10 @@ def _positions_since_lf6(
     for family in FAMILIES:
         grid = layout.grid(family)
         assert grid.shape == grids[family].shape, family
-        flat = _layout.flat_positions(layout.entries(family).positions, grid.shape)
+        whole, _ = _layout.build_layout(
+            [layout.chunked(family)._replace(grid=grid.replace(turned=None, exchanged=None))]
+        )
+        flat = _layout.flat_positions(whole.entries(family).positions, grid.shape)
         np.testing.assert_array_equal(np.sort(flat), np.flatnonzero(grids[family]), family)
         if family in ("mean", "var"):
             continue
@@ -236,6 +242,57 @@ def _plan_of(key: str) -> STPlanTensorProd:
     parameters = _parameters("statistics_tensor_prod")
     blocks, pbc, J = parameters["blocks"], parameters["pbc"], parameters["J"]  # noqa: N806
     return _plan(_arrays("statistics_tensor_prod")[key], blocks, pbc, J)
+
+
+@pytest.mark.maths("M-CANON")
+@pytest.mark.parametrize(
+    ("blocks", "J", "L"),
+    [
+        pytest.param(["2D", "1D"], [1, 2], [4, 2], id="2D-1D"),
+        pytest.param(["1D", "2D"], [2, 1], [2, 4], id="1D-2D"),
+        pytest.param(["1D", "1D"], [2, 2], [2, 2], id="1D-1D"),
+        pytest.param(["1D", "1D"], [2, 2], [1, 2], id="1D-1D-L-1-2"),
+        pytest.param(["1D", "1D", "1D"], [1, 1, 1], [2, 2, 2], id="1D-1D-1D"),
+    ],
+)
+def test_the_entries_are_the_canonical_set(
+    blocks: list[str],
+    J: list[int],  # noqa: N803 (maths.md notation)
+    L: list[int],  # noqa: N803
+) -> None:
+    """The entries that the layout stores, those real by construction, and the entry that each
+    entry left out is read from, with its conjugation, are the oracle's
+    (``spec_canonical_sets_tensor_prod``; maths.md M-CANON), entry by entry, on two channels: on a
+    buffer of distinct values, the full grid of S1 to S4 holds at each position the value of its
+    source, exactly. ``to_vector`` and the vector of the loss are ``spec_flatten_canonical`` of
+    these full grids."""
+    shape = tuple(n for b, j in zip(blocks, J, strict=True) for n in (4 * 2**j,) * AXES[b])
+    plan = _plan(np.zeros((1, 2, *shape)), blocks, [True] * len(blocks), J, L=L)
+    layout = _layout.layout_tensor_prod(plan)
+    sets = spec.spec_canonical_sets_tensor_prod([AXES[b] for b in blocks], J, L, 2)
+    floats = np.random.default_rng(2).permutation(layout.n_floats) + 1.0
+    buffer = _registry.current_backend().asarray(floats[None], "float64", None)
+    stats = statistics_of(buffer, plan)
+    grids = {family: _numpy(stats.full_grid(family)) for family in FAMILIES}
+    for family, expected in sets.items():
+        entries = layout.entries(family)
+        found = np.zeros(expected["exists"].shape, dtype=bool)
+        found[tuple(entries.positions[entries.is_complex].T)] = True
+        np.testing.assert_array_equal(found, expected["kept"] & ~expected["real"], family)
+        found[tuple(entries.positions.T)] = True
+        np.testing.assert_array_equal(found, expected["kept"], family)
+        exists = expected["exists"].reshape(-1)
+        values = grids[family][0].reshape(-1)
+        np.testing.assert_array_equal(np.isfinite(values), exists, family)
+        source = values[expected["source"].reshape(-1)[exists]]
+        turned = expected["conjugated"].reshape(-1)[exists]
+        np.testing.assert_array_equal(
+            values[exists], np.where(turned, source.conj(), source), family
+        )
+    vector = spec_common.spec_flatten_canonical(grids, sets)
+    assert vector.shape == (layout.n_floats,)
+    np.testing.assert_array_equal(_numpy(stats.to_vector()), vector)
+    np.testing.assert_array_equal(_numpy(stats._to_loss_vector()), vector)
 
 
 @cache
@@ -307,29 +364,24 @@ def test_normalisation_equals_the_fixture(run: str) -> None:
         assert_parity(found, expected)
 
 
-def test_complex_vector_equals_the_fixture() -> None:
-    """``statistics_tensor_prod``: the complex flat vector of STL's own statistics, placed in the
-    layout, equals STL's complex vector (M-FLAT), once the entries that STL has not, the low-pass
-    entries of S3 and S4 (M-LOWPASS), are left out. Since LF6 the real vector is not compared
-    here: the real entries of S4 that STL has not hold NaN and 0 in it, so its floats no longer
-    split by entry. Cut from ``test_normalisation_equals_the_fixture``: it needs no oracle."""
-    arrays = _arrays("statistics_tensor_prod")
-    plan = _plan_of("field")
-    layout = _layout.layout_tensor_prod(plan)
-    stl = {
-        **{f: arrays[f"store_{f}"] for f in FAMILIES[:2]},
-        **{f: full_grid(arrays, f"store_{f}") for f in FAMILIES[2:]},
-    }
-    for grid in layout.grids:
-        # Since LF6 the layout holds the low-pass entries of S3 and S4, at the end of each scale
-        # axis, which STL has not: NaN there, left out of the vectors below.
-        stl[grid.name] = _padded(stl[grid.name], grid.shape)
-    of_stl = statistics_of(_buffer(layout, stl, partial=True), plan)
-    # The entries STL has, in the complex form: one number per entry, NaN elsewhere.
-    entries = _numpy(of_stl._to_loss_vector()).reshape(-1)
-    expected = spec_common.spec_flatten(stl, flatten_complex=False)
-    assert_parity(entries[~np.isnan(entries)], expected)
-    assert_parity(expected, arrays["vector_complex"])
+@pytest.mark.maths("M-CANON")
+def test_loss_vector_equals_the_oracle() -> None:
+    """The vector of the loss on two maps, with its options, weights and the mean over the batch,
+    is ``spec_flatten_canonical`` of the weighted full grids (maths.md M-CANON, "The vector";
+    M-SYN-LOSS). STL's complex vector, which it was in 1.0.0, is that of the oracle's
+    ``spec_flatten`` (``tests/spec/test_tensor_prod.py``)."""
+    stats = _two_channels()
+    plan = stats._plan
+    assert isinstance(plan, STPlanTensorProd)
+    sets = spec.spec_canonical_sets_tensor_prod([2, 1], plan.J, plan.L, 2)
+    weights = {"S3": 3.5, "S4": 12.25}
+    grids = {f: weights.get(f, 1.0) * _numpy(stats.full_grid(f)) for f in FAMILIES}
+    for mean, keep in ((False, False), (True, False), (False, True)):
+        found = stats._to_loss_vector(mean_along_batch=mean, keep_batch_dim=keep, weights=weights)
+        expected = spec_common.spec_flatten_canonical(
+            grids, sets, mean_along_batch=mean, keep_batch_dim=keep
+        )
+        np.testing.assert_allclose(_numpy(found), expected, rtol=1e-14, atol=0)
 
 
 # ---------------------------------------------------------------------- memory
@@ -359,15 +411,29 @@ def test_three_block_layout_holds_fewer_static_elements_than_coefficients() -> N
     per chunk, and one row of orientations per kind (decision of 22 November 2026 on #23; task
     T3.6). Cut from ``test_three_block_layout_allocates_no_full_grid``.
 
-    The layout at J = (2, 2, 2): 751,513 coefficients. Since LF6 a family has up to 2^(3B)
+    The layout at J = (2, 2, 2): 594,300 coefficients of the canonical set (maths.md M-CANON), of
+    the 751,513 of M-LOWPASS. Which entry each one is read from is derived on demand, never held
+    (``FamilyGrid.source``). Since LF6 a family has up to 2^(3B)
     orientation shapes, each a kind: at J = (2, 1, 1), 82 kinds of S4 hold 82 x 4,096
     orientations, more than its coefficients."""
     layout, tables = _layout_and_tables(_three_blocks(2, 2, 2))
     n_coefficients = sum(layout.entries(g.name).n_entries for g in layout.grids)
-    # maths.md §3.9, since LF6: S1 and S2 9 x 5 x 5, S3 57 x 17 x 17, S4 313 x 49 x 49
-    # coefficients, the low-pass filter of every block in S3 and S4.
-    assert n_coefficients == 2 + 2 * 9 * 5 * 5 + 57 * 17**2 + 313 * 49**2
+    assert (n_coefficients, layout.n_floats) == _canonical_counts(2, 2, 2)
     assert _static_elements((layout, tables)) < n_coefficients
+
+
+def _canonical_counts(*J: int) -> tuple[int, int]:  # noqa: N803 (maths.md notation)
+    """The coefficients and the floats of ``_three_blocks(*J)``, of one channel, from the closed
+    forms of the oracle (maths.md M-CANON, "Counts"), checked at their full numbers against those
+    of M-LOWPASS, §3.9: no mean of these cases is left out."""
+    counts = spec_common.spec_canonical_counts(J, [4, 2, 2], [False, True, True])["auto"]
+    full = 2 + sum(family["full"] for family in counts.values())
+    if J == (2, 2, 2):
+        assert full == 2 + 2 * 9 * 5 * 5 + 57 * 17**2 + 313 * 49**2
+    if J == (2, 1, 1):
+        assert full == 2 + 2 * 9 * 3 * 3 + 57 * 7**2 + 313 * 15**2
+    kept, floats = (2 + sum(f[key] for f in counts.values()) for key in ("kept", "floats"))
+    return kept, floats
 
 
 @pytest.mark.xdist_group("three_block_layout")
@@ -407,12 +473,12 @@ def test_three_block_maps_make_no_constant_as_large_as_the_coefficients(
     """Applying the maps of a small three-block tensor product (the normalisation of
     ``norm="self"``, ``to_vector``, ``select``) makes no constant as large as the coefficients
     the layout stores (decision of 22 November 2026 on #23; task T3.6). On J = (2, 1, 1),
-    73,382 coefficients: on 1.5 million floats, at J = (2, 2, 2), they took 1.1 s of CPU. Cut
+    51,063 coefficients: on 1.2 million floats, at J = (2, 2, 2), they took 1.1 s of CPU. Cut
     from ``test_three_block_layout_allocates_no_full_grid``."""
     plan = _three_blocks(2, 1, 1)
     layout = _layout.layout_tensor_prod(plan)
     n_coefficients = sum(layout.entries(g.name).n_entries for g in layout.grids)
-    assert n_coefficients == 2 + 2 * 9 * 3 * 3 + 57 * 7**2 + 313 * 15**2
+    assert (n_coefficients, layout.n_floats) == _canonical_counts(2, 1, 1)
 
     sizes: list[int] = []
 
@@ -464,7 +530,9 @@ def test_full_grid_is_refused_above_the_threshold(monkeypatch: pytest.MonkeyPatc
 def test_select_takes_family_and_channels() -> None:
     """``select`` on a tensor product: ``family`` and the channels (``c1``, ``c2``,
     ``channel``), on families with several orientation shapes too; any scale or orientation
-    axis raises an error that points to LF44 (transfer document, Part II, §12.7)."""
+    axis raises an error that points to LF44 (transfer document, Part II, §12.7). The selection
+    stores the canonical set, with the order c1 > c2 of S4 at j1 = j2 that it takes (maths.md
+    M-CANON, "Selections")."""
     stats = _two_channels()
     s1 = _numpy(stats.full_grid("S1"))
     chosen = stats.select(("S1", "S4"), c1=[1, 0])
@@ -476,8 +544,17 @@ def test_select_takes_family_and_channels() -> None:
     np.testing.assert_array_equal(
         _numpy(stats.select("var", c=1).full_grid("var")), _numpy(stats.full_grid("var"))[:, 1]
     )
+    plan = stats._plan
+    assert isinstance(plan, STPlanTensorProd)
+    sets = spec.spec_canonical_sets_tensor_prod([2, 1], plan.J, plan.L, 2)
+    kept = sets["S4"]["kept"].copy()
+    for j in np.ndindex(*(n + 1 for n in plan.J)):  # as the other order stores its own
+        kept[(1, 0, *j, *j)] = kept[(0, 1, *j, *j)]
     expected = np.concatenate(
-        [_flat(s1[:, [1, 0]], real_part=True), _flat(s4[:, [1, 0]], real_part=False)]
+        [
+            _flat(grid[:, [1, 0]], held[[1, 0]], sets[family]["real"][[1, 0]])
+            for family, grid, held in (("S1", s1, sets["S1"]["kept"]), ("S4", s4, kept))
+        ]
     )
     np.testing.assert_array_equal(_numpy(chosen.to_vector()), expected)
 
@@ -520,13 +597,14 @@ def test_select_errors_name_the_channels_only(
     assert "[1]" not in message
 
 
-def _flat(grid: NDArray[Any], real_part: bool) -> NDArray[Any]:
-    """M-FLAT of one family of a full grid: each batch element in turn, its finite entries in
-    row-major order, the real part alone or (re, im)."""
-    rows = grid.reshape(grid.shape[0], -1)
-    kept = rows[:, np.isfinite(rows[0])]
-    pairs = kept.real if real_part else np.stack([kept.real, kept.imag], axis=-1)
-    return pairs.reshape(-1)
+def _flat(grid: NDArray[Any], kept: NDArray[Any], real: NDArray[Any]) -> NDArray[Any]:
+    """The vector of one family of a full grid (maths.md M-CANON, "The vector"): each batch
+    element in turn, its entries ``kept`` in row-major order, one real for an entry ``real`` by
+    construction, (re, im) for any other."""
+    held = kept.reshape(-1)
+    rows = grid.reshape(grid.shape[0], -1)[:, held]
+    two = np.stack([np.ones(rows.shape[1], dtype=bool), ~real.reshape(-1)[held]], axis=-1)
+    return np.stack([rows.real, rows.imag], axis=-1)[:, two].reshape(-1)
 
 
 @pytest.mark.parametrize("reduction", ["iso", "angular_fourier", "scale_cosine"])

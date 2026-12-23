@@ -344,14 +344,14 @@ def test_layout_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -> 
     the computation, from the tables of the chunks.
 
     Two channels since LF20 (maths.md M-CANON), one before. The canonical set stores fewer
-    coefficients, and the layout holds two more tables per kind of chunk (which entry each one is
-    read from, and whether as its conjugate), the size of its orientations. With one channel the
-    tables hold 3,343 elements for 2,416 coefficients stored, where they held 2,569 for 2,806:
-    the tables that were there before, alone, exceed the coefficients now stored, so the bound
-    cannot hold on that case whatever LF20 adds. With two channels they hold 8,024 for 9,357
-    (6,427 for 11,178 before): the tables grow with the chunks and the kinds, the coefficients
-    with the chunks times their orientations. The counts of the canonical set are checked against
-    the oracle's closed forms, where this test compared them with those of the full grids."""
+    coefficients; the layout holds a few more numbers per kind of chunk (which entries it leaves
+    out). With one channel the tables hold 2,593 elements for 2,416 coefficients stored, where
+    they held 2,569 for 2,806: the tables that were there before, alone, exceed the coefficients
+    now stored, so the bound cannot hold on that case whatever LF20 adds. With two channels they
+    hold 6,974 for 9,357 (6,427 for 11,178 before): the tables grow with the chunks and the kinds,
+    the coefficients with the chunks times their orientations. The counts of the canonical set are
+    checked against the oracle's closed forms, where this test compared them with those of the full
+    grids."""
     data = Data2D(_field((1, 2, 48, 48)), pbc=True)  # 3 · 2^(J-1), the smallest for J = 5
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)

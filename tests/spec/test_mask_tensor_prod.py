@@ -1114,7 +1114,7 @@ def test_the_nan_of_a_single_map_are_its_mask() -> None:
     assert np.isfinite(read["S2"]).any()
 
 
-@pytest.mark.maths("M-MASK-TENSORPROD", "M-MEAN", "M-FLAT")
+@pytest.mark.maths("M-MASK-TENSORPROD", "M-MEAN", "M-CANON")
 def test_an_empty_window_gives_nan_left_out_of_the_vector() -> None:
     """A mean whose window is empty is NaN in the full grid (M-MEAN, OP-3), and the vector leaves
     it out: in the hand case of check A, m₂((0, 0), (0, 0)) covers the grid, so S3 and S4 at the
@@ -1132,12 +1132,13 @@ def test_an_empty_window_gives_nan_left_out_of_the_vector() -> None:
     assert np.isnan(out["S3"][:, :, :, :1, :1, :1, :1]).all()
     assert np.isnan(out["S4"][:, :, :, :1, :1, :1, :1, :1, :1]).all()
     assert np.isfinite(out["S1"][0, 0, 0, 0, 1, :, 0]).all()
-    finite = {family: int(np.isfinite(out[family]).sum()) for family in FAMILIES}
-    # One float per entry of mean, var, S1 and S2, two per entry of S3 and S4 (M-FLAT, OP-37).
-    expected = (
-        finite["mean"] + finite["var"] + finite["S1"] + finite["S2"]
-        + 2 * (finite["S3"] + finite["S4"])
-    )  # fmt: skip
+    # The entries of the canonical set that have a value: one float for an entry real by
+    # construction, two for any other (M-CANON, "The vector").
+    expected = 2  # mean and var
+    for family, held in spec.spec_canonical_sets_tensor_prod([1, 1], [1, 1], [2, 2]).items():
+        kept = held["kept"] & np.isfinite(out[family][0])
+        assert 0 < kept.sum() < np.isfinite(out[family]).sum()
+        expected += int(np.where(held["real"], 1, 2)[kept].sum())
     assert out["vector"].shape == (expected,)
     assert np.isfinite(out["vector"]).all()
 

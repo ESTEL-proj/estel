@@ -1041,9 +1041,17 @@ class STPlanTensorProd(STPlan):
 
     @property
     def _canonical(self) -> bool:
-        """Whether the statistics are the canonical set (maths.md M-CANON): not yet in a tensor
-        product, whose engine follows that of 1D and 2D data (LF20, task 3)."""
-        return False
+        """Whether the statistics are the canonical set (maths.md M-CANON): always."""
+        return True
+
+    @property
+    def paired(self) -> tuple[bool, ...]:
+        """For each block, whether its two orientations are a filter and its conjugate: a 1D block
+        with L_a = 2 (maths.md M-WAV-1D; M-CANON, "Conjugate orientations")."""
+        return tuple(
+            g._geometry == "1d" and size == 2
+            for g, size in zip(self.block_geometries, self.L, strict=True)
+        )
 
     geometry: type[Data]
     """``DataTensorProd``."""
