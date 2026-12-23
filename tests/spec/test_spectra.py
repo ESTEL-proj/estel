@@ -296,6 +296,7 @@ def test_bessel_j0_equals_its_series() -> None:
 # ---------------------------------------------------------------------- odd sizes (LF61)
 
 
+@pytest.mark.parametrize("method", ["fft", "nan_mask"])
 @pytest.mark.parametrize(
     ("shape", "mode"),
     [
@@ -305,7 +306,9 @@ def test_bessel_j0_equals_its_series() -> None:
         pytest.param((16, 17), (0, 8), id="16x17-last-column"),
     ],
 )
-def test_spectrum_of_a_cosine_on_an_odd_size(shape: tuple[int, int], mode: tuple[int, int]) -> None:
+def test_spectrum_of_a_cosine_on_an_odd_size(
+    shape: tuple[int, int], mode: tuple[int, int], method: str
+) -> None:
     """On an odd size (LF61; OP-20, closed), the spectrum of a cos(2π (k₁ n₁/N₁ + k₂ n₂/N₂)), which
     holds the two modes ±(k₁, k₂) with the power N_pix / 4 each, is PS_b = N_pix W_b(k) / (2 Z_b)
     with k = round(|(k₁, k₂)|): for ``fft``, and for ``nan_mask`` without a missing pixel, whose
@@ -318,9 +321,8 @@ def test_spectrum_of_a_cosine_on_an_odd_size(shape: tuple[int, int], mode: tuple
     k = round(math.hypot(k1, k2))
     assert k <= bins["N_max"]
     expected = n1 * n2 * bins["windows"][:, k] / (2 * bins["norm"])
-    for method in ("fft", "nan_mask"):
-        found = spec.spec_spectra_2d(field, True, J=2, method=method)["PS"]
-        np.testing.assert_allclose(found[0, 0, 0].real, expected, rtol=1e-12)
+    found = spec.spec_spectra_2d(field, True, J=2, method=method)["PS"]
+    assert_parity(found[0, 0, 0].real, expected)
 
 
 def test_modes_of_an_odd_size_are_those_of_the_full_plane() -> None:

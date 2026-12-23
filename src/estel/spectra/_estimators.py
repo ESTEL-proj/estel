@@ -141,7 +141,8 @@ def build_spectrum_plan_2d(
     ⌊min(N₁, N₂)/2⌋ when it is ``None``; the estimator is ``method``, or with ``"auto"`` the choice
     of §1.9 from ``pbc`` and the missing pixels of ``mask``. The sizes are even or odd, for every
     estimator (LF61; OP-20, closed). Raises a clear error on data that are not 2D (LF23, LF24),
-    when J_min is not between 0 and J - 2 (OP-93), on a
+    when J_min is not between 0 and J - 2 (OP-93; on an odd size the message says to crop or pad
+    to even sizes, since a larger J is then refused by the scattering statistics, OP-8), on a
     number of bins that is not a positive integer (a ``TypeError`` when ``Jmin`` or ``n_bins`` is
     not an integer, a ``ValueError`` when it is out of range), on an unknown ``method``, on ``fft``
     or ``pbc_mask`` with missing pixels, on a bin whose border covers the image (``pbc_mask``,
@@ -158,6 +159,16 @@ def build_spectrum_plan_2d(
             "§1.9)."
         )
     if not 0 <= int(Jmin) <= j_ps - 2:
+        if any(n % 2 for n in spatial_shape):
+            # Through STOperator an odd size comes here at J = 1 only (OP-8), and a larger J is
+            # no way out: the advice is not that of an even size.
+            raise ValueError(
+                f"Jmin={Jmin} with J = {j_ps}: the power spectrum needs 0 ≤ Jmin ≤ J - 2 "
+                f"(maths.md §1.9, OP-93), and the data have an odd size, {tuple(spatial_shape)}, "
+                "on which the scattering statistics take J = 1 only (M-DATA-2D, OP-8): with the "
+                "spectrum, STOperator needs even sizes (OP-97). Pass compute_PS=False, or crop or "
+                "pad the data to even sizes."
+            )
         raise ValueError(
             f"Jmin={Jmin} with J = {j_ps}: the power spectrum needs 0 ≤ Jmin ≤ J - 2 (maths.md "
             "§1.9, OP-93). Pass compute_PS=False, a smaller Jmin, or use a larger image (a larger "
