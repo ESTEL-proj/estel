@@ -218,7 +218,20 @@ LF6 on HEALPix data adds the low-pass scale, which STL does not compute there, a
 wavelet term: ``mean`` and the raw S1 stay compared, at the scales of STL (:func:`wavelet_terms`).
 The loss of ``synthesis_healpix`` gains the low-pass terms, and L-BFGS no longer makes as many
 iterations as in STL (19 against 20, with the same 25 evaluations): its ``"counts"`` go, its
-settings staying compared."""
+settings staying compared.
+
+LF20, the canonical set of 1D and 2D data (maths.md M-CANON): no coefficient changes, so every
+family stays compared with STL through its full grid, which rebuilds the entries left out. The
+flat vectors of the statistics that are not reduced are no longer STL's flattening: they hold the
+canonical set, and both parts of the cross-channel S1 and S2. Their comparisons are removed in
+every configuration of ``statistics_1d``, ``statistics_2d``, ``statistics_default_2d`` and
+``statistics_ps_2d``, in the tests themselves and not above, where ``"vector"`` also names the
+vectors of reduced statistics, which stay those of M-FLAT and stay compared (``vector_reduced``):
+``vector`` of ``statistics_1d`` and ``statistics_2d``; ``vector``, ``vector_real``,
+``vector_batch_mean`` and ``load_vector`` of ``statistics_default_2d`` and ``statistics_ps_2d``.
+The oracle checks these vectors (``tests/spec/test_statistics.py``, ``tests/spec/test_flatten.py``).
+The losses of the 2D syntheses, already removed, change again: each group of equal coefficients
+counts once."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:

@@ -242,12 +242,18 @@ def first_layer_floats(
     channels: ChannelPairs,
     pairs: tuple[tuple[int, int], ...],
     orientations: tuple[int, ...],
+    real: bool = False,
+    kept: tuple[int, ...] | None = None,
 ) -> dict[str, Any]:
     """The floats of the S1 and S2 segments of one scale from its divided means, in the order
     of :func:`first_layer_sums`: the chunks of the channel pairs ``pairs`` (in the order of the
     buffer), the orientations of each chunk in C order, an auto chunk real, a cross chunk
     complex as (re, im). The orientations of the loop are in reverse block order (one axis for
-    single-domain data), ``orientations`` in C order. Shared by the two loops."""
+    single-domain data), ``orientations`` in C order. Shared by the two loops.
+
+    In the canonical set (maths.md M-CANON): with ``real``, the filter of the scale is real, and
+    a cross chunk gives its real part alone; ``kept`` holds the orientations that are stored, in C
+    order, when the scale keeps one of two conjugate orientations (all of them by default)."""
     xp = backend.xp
     n_blocks = len(orientations)
     reverse = orientations[::-1]
@@ -267,7 +273,15 @@ def first_layer_floats(
         grid = xp.reshape(value, (n_batch, *reverse, *parts))
         tail = tuple(1 + n_blocks + i for i in range(len(parts)))
         moved = xp.permute_dims(grid, (0, *(1 + a for a in to_c), *tail))
-        return xp.reshape(moved, (n_batch, -1))
+        if kept is None and not (real and is_complex):
+            return xp.reshape(moved, (n_batch, -1))
+        entries = xp.reshape(moved, (n_batch, -1, *parts))
+        if kept is not None:
+            where = constant(backend, np.asarray(kept, dtype=np.int64), value, "int32")
+            entries = xp.take(entries, where, axis=1)
+        if real and is_complex:
+            entries = entries[..., 0]
+        return xp.reshape(entries, (n_batch, -1))
 
     return {
         name: xp.concat(
@@ -725,24 +739,36 @@ def compact_buffer(
     families: Mapping[str, Sequence[Any]],
     s4_packs: Sequence[Pack],
     s4_tables: Sequence[Any],
+    s3_packs: Sequence[Pack] | None = None,
+    s3_tables: Sequence[Any] = (),
 ) -> Any:
     """The compact buffer ``(Nb, n_floats)`` of a loop from its divided means, by family in
     the order of the buffer: ``families`` holds, for mean and var, S1, S2 and S3, real
     ``(Nb, m)`` arrays whose concatenation is the floats of the family, and for S4 the divided
     sums of :func:`gram_chunk_sums`, segment by segment, their chunks packed with their real
     diagonal (``statistics._layout.pack``), by ``s4_packs`` and their tables ``s4_tables``, one
-    per run of segments of one orientation shape (``statistics._layout.pack_runs``). Shared by the
-    two loops."""
+    per run of segments of one orientation shape (``statistics._layout.pack_runs``). With
+    ``s3_packs`` and ``s3_tables``, the divided sums of S3 are packed likewise: in the canonical
+    set, the floats of S3 are not those of its dense chunks (maths.md M-CANON). Shared by the two
+    loops."""
     xp = backend.xp
-    parts = [*families["moments"], *families["S1"], *families["S2"], *families["S3"]]
+
+    def packed(values: list[Any], packs: Sequence[Pack], tables: Sequence[Any]) -> list[Any]:
+        found: list[Any] = []
+        for spec, of_spec in zip(packs, tables, strict=True):
+            n_o = int(spec.within.shape[1])
+            run: list[Any] = []
+            while sum(int(v.shape[1]) for v in run) < int(spec.kinds.shape[0]):
+                value, values = values[0], values[1:]
+                run = [*run, xp.reshape(value, (int(value.shape[0]), -1, n_o, 2))]
+            found.append(pack(backend, xp.concat(run, axis=1), spec, of_spec))
+        return found
+
+    s3 = list(families["S3"])
+    if s3_packs is not None and s3:
+        s3 = packed(s3, s3_packs, s3_tables)
+    parts = [*families["moments"], *families["S1"], *families["S2"], *s3]
     values = list(families["S4"])
     if not values:
         return xp.concat(parts, axis=1)
-    for spec, tables in zip(s4_packs, s4_tables, strict=True):
-        n_o = int(spec.within.shape[1])
-        run: list[Any] = []
-        while sum(int(v.shape[1]) for v in run) < int(spec.kinds.shape[0]):
-            value, values = values[0], values[1:]
-            run = [*run, xp.reshape(value, (int(value.shape[0]), -1, n_o, 2))]
-        parts.append(pack(backend, xp.concat(run, axis=1), spec, tables))
-    return xp.concat(parts, axis=1)
+    return xp.concat([*parts, *packed(values, s4_packs, s4_tables)], axis=1)

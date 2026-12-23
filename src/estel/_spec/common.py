@@ -616,11 +616,12 @@ def spec_flatten(
 
 # ---------------------------------------------------------------------- canonical set
 #
-# Written ahead of its engine (docs/agents/value_changes.md): M-CANON is an entry of
-# docs/maths_step2.md (LF20). Nothing above calls these functions, and no reference value comes
-# from them yet. A geometry is described here by its blocks, as a tensor product is: 1D, 2D and
-# HEALPix data are one block, whose full grids have the same axes (M-IDX-TENSORPROD, "One
-# block").
+# M-CANON (docs/maths.md, §1.16; LF20), written ahead of its engine (docs/agents/value_changes.md).
+# The engine of 1D and 2D data holds the canonical set: ``cartesian.spec_apply`` flattens it, and
+# the vectors of the references of 1D and 2D data come from these functions. For HEALPix data and
+# tensor products, whose part of the entry is still in docs/maths_step2.md, nothing calls them
+# yet. A geometry is described here by its blocks, as a tensor product is: 1D, 2D and HEALPix
+# data are one block, whose full grids have the same axes (M-IDX-TENSORPROD, "One block").
 
 
 def _wavelet_blocks(j: Any, J: Any) -> list[int]:  # noqa: N803

@@ -157,7 +157,11 @@ def values_single_domain(
                     found, fix = first_layer_centring(
                         backend, w, weights, denominator, pairs, axes, found
                     )
-                piece = _Piece("first", len(found), fix, plan.orientations_at(j3))
+                # In the canonical set (M-CANON): the filter of the low-pass scale is real, and
+                # 1D data with L = 2 keep the first of their two conjugate orientations.
+                lowpass = plan._canonical and plan.has_lowpass and j3 == plan.J
+                kept = (0,) if plan.paired and not lowpass else None
+                piece = _Piece("first", len(found), fix, plan.orientations_at(j3), lowpass, kept)
                 pending, pieces = [*pending, *found], [*pieces, piece]
 
             if j3 in plan.second_layer:
@@ -175,7 +179,9 @@ def values_single_domain(
     # The families concatenated in the order of the buffer (reference, §10.5.3, §10.5.9), the S4
     # chunks packed with their real diagonal: no full-grid tensor inside the computation (review
     # rule X5).
-    buffer = compact_buffer(backend, families, gather.s4_packs, filters.s4_pack)
+    buffer = compact_buffer(
+        backend, families, gather.s4_packs, filters.s4_pack, gather.s3_packs, filters.s3_pack
+    )
     if plan.spectrum is not None and filters.spectrum is not None:
         # The power spectrum, the last floats of the buffer (maths.md §1.9, M-FLAT; task T4.1),
         # with the estimators of spectra._estimators, on the field after the standardisation.
@@ -200,6 +206,12 @@ class _Piece(NamedTuple):
     """What corrects them once they are divided (M-COV)."""
     orientations: int = 0
     """For S1 and S2, the orientations of the scale (``STPlanSingleDomain.orientations_at``)."""
+    real: bool = False
+    """For S1 and S2, whether the filter of the scale is real, a cross chunk then giving its real
+    part alone (maths.md M-CANON, "Real filters")."""
+    kept: tuple[int, ...] | None = None
+    """For S1 and S2, the orientations stored, when the scale keeps one of two conjugate
+    orientations (M-CANON); ``None`` for all."""
 
 
 def _collect(
@@ -218,7 +230,7 @@ def _collect(
     others (M-COV) and returns them, in their order."""
     divided = _divide_level(backend, pending, total)
     offset = 0
-    for kind, n, fix, n_orient in pieces:
+    for kind, n, fix, n_orient, real, kept in pieces:
         part, items = divided[offset : offset + n], pending[offset : offset + n]
         offset += n
         if fix is not None:
@@ -227,7 +239,9 @@ def _collect(
         if kind == "moments":
             families = {**families, "moments": [*families["moments"], *part]}
         elif kind == "first":
-            floats = first_layer_floats(backend, part, plan.pairs, gather.first_pairs, (n_orient,))
+            floats = first_layer_floats(
+                backend, part, plan.pairs, gather.first_pairs, (n_orient,), real, kept
+            )
             families = {
                 name: [*v, floats[name]] if name in floats else v for name, v in families.items()
             }

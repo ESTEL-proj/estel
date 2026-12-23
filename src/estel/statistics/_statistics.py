@@ -196,7 +196,10 @@ class STStatistics:
         var are real, S1 to S4 and PS complex, with an imaginary part 0 for the auto S1 and S2
         and the diagonal of S4. J' is J + 1 on 1D, 2D and HEALPix data: the J wavelet scales, then
         the low-pass scale J, whose filter has orientation 0 only, NaN at the others (M-LOWPASS).
-        The view is built on demand from the compact storage.
+        The view is built on demand from the compact storage. On 1D and 2D data the storage is
+        the canonical set (M-CANON): the view rebuilds the coefficients it leaves out, each from
+        the coefficient it equals or is the conjugate of, and the terms whose last filter is the
+        low-pass filter have an imaginary part 0.
 
         On the statistics of a tensor product, each scale and orientation axis is one axis per
         block (maths.md M-S-TENSORPROD), and a view over 2 GiB, batch included, is refused: read the
@@ -263,6 +266,13 @@ class STStatistics:
         PS, and ``select(bin=0)`` the power spectrum alone. An axis that no selected family has
         raises an error listing the valid names.
 
+        On 1D and 2D data the statistics store the canonical set (maths.md M-CANON), and a
+        selection keeps it where it can: along the scales, and for one channel pair
+        ``channel=(a, b)`` with a ≤ b. A selection along the orientations stores every
+        coefficient selected, and one that selects the order c1 > c2 of a cross S4 at j1 = j2
+        stores it, each rebuilt from the coefficient it equals or is the conjugate of: ``to_vector``
+        of such a selection then holds coefficients that the canonical set leaves out.
+
         Parameters
         ----------
         family : str, sequence of str or None
@@ -322,14 +332,26 @@ class STStatistics:
         return self._replace(*_mapped(self._backend_object(), self._buffer, transform))
 
     def to_vector(self, mask_st: Any = None) -> Any:
-        """The statistics as one flat real vector, for losses (maths.md M-FLAT).
+        """The statistics as one flat real vector, for losses (maths.md M-FLAT, M-CANON).
 
         Families in the order mean, var, S1, S2, S3, S4, then PS when they hold it; within each,
         every batch element in turn, then the coefficients in the order of the full grid,
-        without the positions where no coefficient exists. Complex coefficients give their real
-        and imaginary parts, one after the other, except S1, S2 and PS, of which only the real
-        part is kept (OP-37: the imaginary part of the cross-channel terms is dropped). Mean and
-        var give one real value each.
+        without the positions where no coefficient exists.
+
+        On 1D and 2D data, the vector holds the canonical set (maths.md M-CANON): the
+        coefficients that are stored, without those that equal another one or its conjugate (in
+        S4 at j1 = j2, l1 > l2 of an auto term and the order c1 > c2 of a cross pair; on 1D data
+        with L = 2, the orientation 1). A coefficient real by construction gives one value: mean,
+        var, the auto S1 and S2, PS, the diagonal of S4, and every term whose last filter is the
+        low-pass filter. Any other gives two, its real part then its imaginary part, the
+        cross-channel S1 and S2 included. The squared norm of the vector is the sum of the
+        squared moduli of these coefficients. After ``select``, the vector holds the coefficients
+        that the selection stores: the canonical ones, with those it had to rebuild (see
+        ``select``).
+
+        After a reduction, and on HEALPix data and tensor products, the vector is that of M-FLAT:
+        every coefficient, complex ones as their real and imaginary parts, except S1, S2 and PS,
+        of which only the real part is kept (OP-37), and mean and var, one real value each.
 
         Parameters
         ----------
@@ -340,33 +362,41 @@ class STStatistics:
         """
         backend = self._backend_object()
         xp = backend.xp
-        tables = _vector_tables(backend, _vector_specs(self._layout), self._buffer)
-        vector = _vector_function(backend.name, self._layout)(self._buffer, tables)
+        canonical = self._canonical()
+        tables = _vector_tables(backend, _vector_specs(self._layout, canonical), self._buffer)
+        vector = _vector_function(backend.name, self._layout, canonical)(self._buffer, tables)
         if mask_st is None:
             return vector
         keep = _mask_positions(mask_st, int(vector.shape[0]))
         return xp.take(vector, constant(backend, keep, vector, "int32"), axis=0)
 
-    def _to_complex_vector(
+    def _canonical(self) -> bool:
+        """Whether :meth:`to_vector` and the loss read the canonical set (maths.md M-CANON, "The
+        vector"): statistics of a plan that computes it, not reduced. Reduced statistics keep the
+        vector of M-FLAT (M-CANON, "Reduced statistics")."""
+        return self._plan._canonical and self._reductions == _NO_REDUCTION
+
+    def _to_loss_vector(
         self,
         *,
         keep_batch_dim: bool = False,
         mean_along_batch: bool = False,
         weights: dict[str, float] | None = None,
     ) -> Any:
-        """The complex form of M-FLAT (STL's ``to_flatten(flatten_complex=False)``), the vector
-        of the synthesis loss (M-SYN-LOSS; transfer document, Part IV, §22, "The vector of the
-        synthesis loss").
+        """The vector of the synthesis loss (M-SYN-LOSS; M-CANON, "The vector"; transfer document,
+        Part IV, §22, "The vector of the synthesis loss").
 
-        Internal: :meth:`to_vector` stays the real form. Families in the order mean, var, S1 to
-        S4; within each, the coefficients in the order of the full grid, without the positions
-        where no coefficient exists; mean and var cast to complex, every complex coefficient
-        kept whole. ``mean_along_batch`` first averages every family over the batch (one
-        row); ``keep_batch_dim`` returns ``(Nb, n)`` (``(1, n)`` with ``mean_along_batch``)
-        instead of one flat vector, in which each family holds every batch element in turn.
-        ``weights`` multiplies
-        the families it names (STL's ``reweight``: ``{"S3": 3.5, "S4": 12.25}``) before the
-        flattening.
+        Internal. On the canonical set (:meth:`_canonical`) it is the real vector of
+        :meth:`to_vector`, so that the loss, the squared distance of two such vectors, is the sum
+        of the squared moduli of the differences of the canonical coefficients (OP-39).
+        Otherwise it is the complex form of M-FLAT (STL's ``to_flatten(flatten_complex=False)``):
+        mean and var cast to complex, every complex coefficient kept whole. Families in the order
+        mean, var, S1 to S4, then PS; within each, the coefficients in the order of the full grid,
+        without the positions where no coefficient exists. ``mean_along_batch`` first averages
+        every family over the batch (one row); ``keep_batch_dim`` returns ``(Nb, n)`` (``(1, n)``
+        with ``mean_along_batch``) instead of one flat vector, in which each family holds every
+        batch element in turn. ``weights`` multiplies the families it names (STL's ``reweight``:
+        ``{"S3": 3.5, "S4": 12.25}``) before the flattening.
         """
         backend = self._backend_object()
         xp = backend.xp
@@ -379,11 +409,14 @@ class STStatistics:
             )
         n_batch = int(self._buffer.shape[0])
         parts: list[Any] = []
-        specs = _complex_specs(self._layout)
+        canonical = self._canonical()
+        specs = _vector_specs(self._layout, True) if canonical else _complex_specs(self._layout)
         tables = _vector_tables(backend, specs, self._buffer)
         for grid, spec, found in zip(self._grids, specs, tables, strict=True):
             floats = _family_floats(backend, self._buffer, spec, found)
-            x = backend.real_pairs_to_complex(xp.reshape(floats, (n_batch, -1, 2)))
+            x = xp.reshape(floats, (n_batch, -1))
+            if not canonical:
+                x = backend.real_pairs_to_complex(xp.reshape(floats, (n_batch, -1, 2)))
             if grid.name in weights:
                 x = x * weights[grid.name]
             if mean_along_batch:
@@ -785,12 +818,42 @@ def _vector_spec(layout: Layout, grid: FamilyGrid, parts: int) -> VectorSpec:
     return tuple(groups)
 
 
+def _canonical_spec(layout: Layout, grid: FamilyGrid) -> VectorSpec:
+    """The :data:`VectorSpec` of the complex family ``grid`` on the canonical set (maths.md
+    M-CANON, "The vector"): the entries that its chunks store, in the order of its full grid, one
+    float for an entry real by construction, two for any other: the floats of the chunks, moved
+    from the order of the buffer to that of the grid, one orientation shape at a time."""
+    order = compact.grid_order(grid)
+    sizes = grid.floats_per_kind[grid.kinds[order]]
+    order, sizes = order[sizes > 0], sizes[sizes > 0]
+    starts = (np.cumsum(sizes) - sizes).astype(np.int64)
+    n_floats = int(sizes.sum())
+    groups = []
+    for shape, rows in grid.shape_groups(order):
+        used, kinds = compact._own_kinds(grid, order[rows])
+        write = Pack(
+            kinds=kinds,
+            within=compact.within_chunk(grid.real_in(shape)[used], grid.stored_in(shape)[used]),
+            starts=starts[rows],
+            n_floats=n_floats,
+            whole=False,
+        )
+        groups.append((compact.unpack_spec(layout, grid.name, order[rows], 2), write))
+    return tuple(groups)
+
+
 @functools.lru_cache(maxsize=64)
-def _vector_specs(layout: Layout) -> tuple[VectorSpec, ...]:
+def _vector_specs(layout: Layout, canonical: bool = False) -> tuple[VectorSpec, ...]:
     """For each family, how :meth:`STStatistics.to_vector` reads it: its chunks in the order of
-    its full grid, (re, im) for a complex family (0 for the imaginary part of a real entry), re
-    alone for mean, var and the families of ``REAL_PART_ONLY`` (M-FLAT, OP-37). Tables of one
-    row per chunk."""
+    its full grid. In the form of M-FLAT: (re, im) for a complex family (0 for the imaginary part
+    of a real entry), re alone for mean, var and the families of ``REAL_PART_ONLY`` (OP-37). With
+    ``canonical``, the canonical set (M-CANON, "The vector"; :func:`_canonical_spec`): the
+    entries stored, one float for a real entry, two for any other. Tables of one row per chunk."""
+    if canonical:
+        return tuple(
+            _canonical_spec(layout, grid) if grid.is_complex else _vector_spec(layout, grid, 1)
+            for grid in layout.grids
+        )
     return tuple(
         _vector_spec(layout, grid, 2 if grid.is_complex and grid.name not in REAL_PART_ONLY else 1)
         for grid in layout.grids
@@ -831,12 +894,13 @@ def _family_floats(backend: Backend, buffer: Any, spec: VectorSpec, tables: Any)
 
 
 @functools.lru_cache(maxsize=64)
-def _vector_function(backend_name: str, layout: Layout) -> Any:
+def _vector_function(backend_name: str, layout: Layout, canonical: bool = False) -> Any:
     """The flattening of :meth:`STStatistics.to_vector` for ``layout``, a function of the
     buffer and of the tables of the chunks (``_layout.ChunkTables``, one per family), compiled
-    once per layout where the backend compiles (``Backend.jit``; the identity on PyTorch)."""
+    once per layout where the backend compiles (``Backend.jit``; the identity on PyTorch);
+    ``canonical`` is that of :func:`_vector_specs`."""
     backend = _registry.backend_named(backend_name)
-    specs = _vector_specs(layout)
+    specs = _vector_specs(layout, canonical)
 
     def vector(buffer: Any, tables: tuple[Any, ...]) -> Any:
         xp = backend.xp
@@ -987,11 +1051,40 @@ def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | C
         if all(h.shape == full for h in held)
         else np.array([h.shape for h in held], dtype=np.int32),
         partial=None if all(p == tuple(range(len(p))) for p in partial) else partial,
+        **_selected_sources(grid, bool(turned), bool({"c1", "c2"} & set(chosen))),
     )
     levels, level_ids = layout.levels(name)
     family = FamilyChunks(new_grid, levels, level_ids[sources])
     steps = {grid.kind_shape(i): f.steps for i, f in enumerate(found) if f is not None}
     return Chunked(family, sources[:, None], None, steps)
+
+
+def _selected_sources(grid: FamilyGrid, orientations: bool, channels: bool) -> dict[str, Any]:
+    """The fields ``source``, ``conjugate`` and ``mirrored`` of a selection of ``grid``, to
+    replace its own: what the selection keeps of the canonical set (maths.md M-CANON,
+    "Selections"). An entry left out of a chunk is read from an entry of the same chunk, so a
+    selection that takes whole chunks keeps them as they are. Two cases store more:
+
+    * along the ``orientations``, an entry may be selected without the entry it is read from: the
+      selection stores every entry selected;
+    * along the ``channels``, a chunk of the order c1 > c2 of a cross S4 at j1 = j2 may be
+      selected without the chunk of the other order, which it is read from: the selection stores
+      the entries of these chunks, as the chunk of the other order stores its own.
+
+    Nothing to replace for a family that leaves no entry out."""
+    if grid.source is None or grid.conjugate is None or grid.mirrored is None:
+        return {}
+    if orientations:
+        return {"source": None, "conjugate": None, "mirrored": None}
+    if not channels:
+        return {}
+    own = np.arange(grid.n_orientations, dtype=np.int32)
+    exchanged = grid.mirrored[:, None]
+    return {
+        "source": np.where(exchanged, own, grid.source),
+        "conjugate": grid.conjugate & ~exchanged,
+        "mirrored": np.zeros(grid.mirrored.shape, dtype=bool),
+    }
 
 
 class _Held(NamedTuple):

@@ -326,7 +326,7 @@ def test_complex_vector_equals_the_fixture() -> None:
         stl[grid.name] = _padded(stl[grid.name], grid.shape)
     of_stl = statistics_of(_buffer(layout, stl, partial=True), plan)
     # The entries STL has, in the complex form: one number per entry, NaN elsewhere.
-    entries = _numpy(of_stl._to_complex_vector()).reshape(-1)
+    entries = _numpy(of_stl._to_loss_vector()).reshape(-1)
     expected = spec_common.spec_flatten(stl, flatten_complex=False)
     assert_parity(entries[~np.isnan(entries)], expected)
     assert_parity(expected, arrays["vector_complex"])

@@ -48,6 +48,7 @@ from ._layout import (
     make_map,
     map_tables,
     pad_nan,
+    within_chunk,
 )
 
 if TYPE_CHECKING:
@@ -364,16 +365,31 @@ def _reference_tables(
             "J, L and cross_matrix. The reference reads a real auto S2 at every sigma it holds."
         )
     starts = layout.chunk_starts("S2")[s2]
-    sizes = [int(np.prod(s, dtype=np.int64)) for s in shapes]
-    if [int(grid.floats_per_kind[k]) for k in grid.kinds[s2]] != sizes:
+    # The float of each orientation of a row within its chunk: its own, or, for an orientation
+    # that the canonical set leaves out, that of the orientation it copies (M-CANON).
+    within: dict[tuple[int, tuple[int, ...]], NDArray[np.int64]] = {}
+    for kind, shape in {(int(k), s) for k, s in zip(grid.kinds[s2].tolist(), shapes, strict=True)}:
+        if shape != grid.kind_shape(kind):
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the blocks and "
+                "shape of the data, J, L and cross_matrix. The reference reads a whole auto S2 "
+                "chunk at every sigma it holds."
+            )
+        own = within_chunk(grid.real_in(shape), grid.stored_in(shape))[kind][:, 0]
+        reads = grid.reads_in(shape)
+        within = {**within, (kind, shape): own if reads is None else own[reads[0][kind]]}
+    if any((found < 0).any() for found in within.values()):
         raise ValueError(
-            "an internal inconsistency of ESTEL: report it as a bug, with the blocks and "
-            "shape of the data, J, L and cross_matrix. The reference reads a whole auto S2 "
-            "chunk at every sigma it holds."
+            "an internal inconsistency of ESTEL: report it as a bug, with the blocks and shape of "
+            "the data, J, L and cross_matrix. The reference reads a stored auto S2 at every sigma "
+            "it holds."
         )
     s2_floats = np.concatenate(
         [np.zeros(0, dtype=np.int64)]
-        + [start + np.arange(size) for start, size in zip(starts.tolist(), sizes, strict=True)]
+        + [
+            start + within[(int(kind), shape)]
+            for start, kind, shape in zip(starts.tolist(), grid.kinds[s2], shapes, strict=True)
+        ]
     )
     return layout.chunk_starts("var")[var], s2_floats.astype(np.int64)
 
