@@ -306,7 +306,7 @@ With gradients, automatic differentiation keeps every intermediate map: about 75
 Two more facts, which the count does not show:
 
 4. **Covariances taken one by one make temporaries larger than the maps.** An S4 covariance built as a product of shape (L, L, L, pixels) in complex, then multiplied by the weights, takes 256 reals per pixel at level 0, against 32 for the maps it combines (measured: 3 to 8 times the memory of those maps), and sets the peak of the loop. The Gram form of 1.0.0 ([§10.5.3](#1053-level-wise-gram-products)) builds no such temporary.
-5. **In a synthesis, the optimiser holds more than the gradient computation.** L-BFGS keeps `history_size` pairs of vectors of the size of the field: 100 reals per pixel with the default of 50.
+5. **In a synthesis, the gradient computation holds more than the optimiser.** L-BFGS keeps `history_size` pairs of vectors of the size of the field: 100 reals per pixel with the default of 50. One loss with its gradient holds about 250 at its peak in 2D (L = 4), and 3,000 to 3,700 in 2D+1D (L = (4, 2)), counted on ESTEL with PyTorch in float32 on 24 December 2026 (card [LF62](../register/LF62.md), question 4): the history is about 30 % of the sum in 2D and 3 % in 2D+1D.
 
 #### 10.6.2 Optimisations, by leverage
 
@@ -314,7 +314,7 @@ The proposals are entries of the register ([§10.1](#101-the-register-of-later-f
 
 - **Change what is computed.** The largest effect, and each is first a scientific question, since it changes values: the strided second layer (LF38), the strict scale order (LF35), pruned plans (LF37), the canonical set (LF20), a scale cut-off (LF40).
 - **Compute the same numbers differently.** The Gram form and the other reorganisations of 1.0.0, and those tried without gain, are summed up in [`bench/reports/step1.md`](../../bench/reports/step1.md) (transfer document, Part III, §19.14). What remains is in its sections "Deferred" and "Tried without gain": per-scale convolutions, and the trials on tensor products, measured again on x86 Linux and GPU by the benchmark of step 2 (LF62); a first-order gradient (LF46), which the syntheses were found to take already (23 December 2026, to be confirmed); the gain of the contraction form of the HEALPix convolution beyond CPU (LF82).
-- **Memory.** Level-wise gradients (LF36). The L-BFGS history: 1.0.0 keeps 50 pairs (`history_size=50`; transfer document, Part II, §15.2, T6.1), and the benchmark of step 2 settles its default length (LF62).
+- **Memory.** Level-wise gradients (LF36). The L-BFGS history: 1.0.0 keeps 50 pairs (`history_size=50`; transfer document, Part II, §15.2, T6.1), and keeps them: a shorter history ends higher for little memory (LF62, question 4; 24 December 2026, to be confirmed).
 - **The HEALPix tables.** 1.0.0 builds them in NumPy with the plan (transfer document, Part II, §15.2, T5.1 and T5.7). What remains: the tables cached on disk, so that a new process does not build them again (LF72), and a cheaper gradient of the HEALPix convolution (LF73).
 - **Scale out.** Partitioned execution (LF34), coarse-to-fine synthesis (LF12), the scope of the Rust engine ([§10.4.6](#1046-the-scope-of-the-rust-engine-re-examined); LF3).
 
