@@ -437,9 +437,7 @@ class TestSafeDivision:
 
     def test_the_maps_must_have_the_same_shape(self) -> None:
         with pytest.raises(ValueError, match="same shape"):
-            common.spec_cross_s1_summand(
-                np.zeros((2, 8)), np.zeros((1, 8)), np.ones(8, dtype=bool)
-            )
+            common.spec_cross_s1_summand(np.zeros((2, 8)), np.zeros((1, 8)), np.ones(8, dtype=bool))
 
 
 class TestWindows:
