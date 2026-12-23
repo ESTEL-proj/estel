@@ -1246,10 +1246,9 @@ def spec_statistics_lowpass_cartesian(
             if not pairs[c1, c2]:
                 continue
             z1, z2 = lowpass[:, c1], lowpass[:, c2]
-            if c1 == c2:
-                first = np.abs(z1)
-            else:
-                first = spec_cross_s1_summand(z1, z2, windows["S1"])  # M-S1-EPS
+            # The auto S1, or the cross S1 of M-S1-EPS.
+            cross = c1 != c2
+            first = spec_cross_s1_summand(z1, z2, windows["S1"]) if cross else np.abs(z1)
             s1[:, c1, c2, J, 0] = spec_first_moment_window(first, windows["S1"])
             s2[:, c1, c2, J, 0] = spec_covariance_window(z1, z2, windows["S2"], not proved)
             for a, b in [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]:

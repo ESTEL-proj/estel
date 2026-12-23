@@ -235,7 +235,7 @@ def _s1(data: Data, norm: str) -> NDArray[Any]:
         if isinstance(data, DataTensorProd):
             operator = STOperatorTensorProd(data, J=(1, 1), L=(2, 2), standardize=False)
         else:
-            more = {"compute_PS": False} if isinstance(data, Data2D) else {}
+            more: dict[str, Any] = {"compute_PS": False} if isinstance(data, Data2D) else {}
             operator = STOperator(data, 2, 2, standardize=False, **more)
         return np.asarray(operator.apply(data, norm=norm).full_grid("S1"))
 

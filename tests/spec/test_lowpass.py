@@ -641,10 +641,7 @@ def _expected_single(name: str) -> dict[str, Any]:
     }
     for c1, c2 in itertools.combinations_with_replacement(range(nc), 2):
         z1, z2 = lowpass[:, c1], lowpass[:, c2]
-        if c1 == c2:
-            first = np.abs(z1)
-        else:
-            first = _cross_summand(z1, z2, own)
+        first = np.abs(z1) if c1 == c2 else _cross_summand(z1, z2, own)
         # NaN over one pixel or none, as S2 (M-COV, "The window").
         out["S1"][:, c1, c2] = first[..., own].mean(axis=-1) if own.sum() > 1 else np.nan
         out["S2"][:, c1, c2] = _direct_covariance(z1, z2, own)
@@ -723,10 +720,7 @@ def _expected_tensor_prod(name: str) -> dict[str, Any]:
     for c1, c2 in itertools.combinations_with_replacement(range(nc), 2):
         for j in sets["all"]:
             z1, z2 = w[j][:, c1], w[j][:, c2]
-            if c1 == c2:
-                first = np.abs(z1)
-            else:
-                first = _cross_summand(z1, z2, own[j])
+            first = np.abs(z1) if c1 == c2 else _cross_summand(z1, z2, own[j])
             if own[j].sum() > 1:  # S1 is left out over one pixel, as S2
                 expected = first[..., own[j]].mean(axis=-1)  # never corrected
             else:

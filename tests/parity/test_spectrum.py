@@ -48,9 +48,9 @@ from tests.parity._compare import (
     compares,
     load_fixture,
     lowpass_in_vector,
-    without_cross_s1,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
 )
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-NORM", "M-FLAT")
