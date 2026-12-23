@@ -23,6 +23,7 @@ issue.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
@@ -73,39 +74,39 @@ def test_one_channel_keeps_the_real_form() -> None:
     np.testing.assert_array_equal(canonical, real_form)
 
 
-def test_shifted_copy_gives_imaginary_parts_and_the_vector_holds_them() -> None:
+@pytest.mark.parametrize("family", ["S1", "S2"])
+def test_shifted_copy_gives_imaginary_parts_and_the_vector_holds_them(family: str) -> None:
     stats = _statistics(_pair(5))
     sets = cartesian.spec_canonical_sets_cartesian(2, J, L, 2)
     # Two auto terms of N_FIRST reals; the cross pair: two reals at its JL wavelet entries, one
     # at the low-pass scale, where both maps are real.
     n_reals = 2 * N_FIRST + 2 * J * L + 1
-    canonical = _first_layer(common.spec_flatten_canonical(stats, sets), 2, n_reals)
+    both = _first_layer(common.spec_flatten_canonical(stats, sets), 2, n_reals)
+    canonical = both[:n_reals] if family == "S1" else both[n_reals:]
+    grid = stats[family][0]  # (c1, c2, j, l)
+    cross = grid[0, 1]
+    # The phase between the channels: not null at the wavelet scales, null at the real one.
+    assert np.abs(cross[:J].imag).max() > 0.1 * np.abs(cross[:J]).max()
+    assert cross[J, 0].imag == 0.0
     expected: list[float] = []
-    for family in ("S1", "S2"):
-        grid = stats[family][0]  # (c1, c2, j, l)
-        cross = grid[0, 1]
-        # The phase between the channels: not null at the wavelet scales, null at the real one.
-        assert np.abs(cross[:J].imag).max() > 0.1 * np.abs(cross[:J]).max()
-        assert cross[J, 0].imag == 0.0
-        for c1, c2 in ((0, 0), (0, 1), (1, 1)):
-            for j in range(J):
-                for ell in range(L):
-                    expected.append(grid[c1, c2, j, ell].real)
-                    if c1 != c2:
-                        expected.append(grid[c1, c2, j, ell].imag)
-            expected.append(grid[c1, c2, J, 0].real)
+    for c1, c2 in ((0, 0), (0, 1), (1, 1)):
+        for j in range(J):
+            for ell in range(L):
+                expected.append(grid[c1, c2, j, ell].real)
+                if c1 != c2:
+                    expected.append(grid[c1, c2, j, ell].imag)
+        expected.append(grid[c1, c2, J, 0].real)
     np.testing.assert_array_equal(canonical, np.array(expected))
     # The form of 1.0.0 holds JL reals fewer per family: the imaginary parts (OP-37).
     real_form = common.spec_flatten(stats, flatten_complex=True)
-    assert _first_layer(real_form, 2, 3 * N_FIRST).size == canonical.size - 2 * (J * L)
+    assert _first_layer(real_form, 2, 3 * N_FIRST).size == 2 * (canonical.size - J * L)
 
 
-def test_equal_channels_have_real_cross_terms() -> None:
-    stats = _statistics(_pair(7, shift=(0, 0)))
-    for family in ("S1", "S2"):
-        cross = stats[family][0, 0, 1]
-        finite = cross[~np.isnan(cross)]
-        assert np.abs(finite.imag).max() <= ROUNDING["float64"][1] * np.abs(finite).max()
+@pytest.mark.parametrize("family", ["S1", "S2"])
+def test_equal_channels_have_real_cross_terms(family: str) -> None:
+    cross = _statistics(_pair(7, shift=(0, 0)))[family][0, 0, 1]
+    finite = cross[~np.isnan(cross)]
+    assert np.abs(finite.imag).max() <= ROUNDING["float64"][1] * np.abs(finite).max()
 
 
 def test_vector_and_loss_see_the_same_cross_terms() -> None:
@@ -119,7 +120,8 @@ def test_vector_and_loss_see_the_same_cross_terms() -> None:
     for family in ("S1", "S2"):
         difference = first[family][0] - second[family][0]
         complex_loss += float((np.abs(difference[~np.isnan(difference)]) ** 2).sum())
-        imaginary += float((difference[0, 1].imag ** 2).sum())
+        cross = difference[0, 1]
+        imaginary += float((cross[~np.isnan(cross)].imag ** 2).sum())
     canonical = [
         _first_layer(common.spec_flatten_canonical(s, sets), 2, n_reals) for s in (first, second)
     ]
@@ -132,7 +134,20 @@ def test_vector_and_loss_see_the_same_cross_terms() -> None:
     assert imaginary > 1e-3 * complex_loss
 
 
-@pytest.mark.parametrize("shape", [(16, 16), (32, 16)], ids=["square", "rectangle"])
+def _radial_frequencies(shape: tuple[int, int]) -> Any:
+    """round(|**k**|) of each mode of the full plane, in integers (M-PS-2D, "Frequencies and
+    bins"): pixel n of an axis of N pixels holds the mode n if n < N / 2, n - N otherwise, and
+    round(√s) is ⌊(⌊√(4s)⌋ + 1) / 2⌋ for an integer s."""
+    radial = np.zeros(shape, dtype=int)
+    for n1 in range(shape[0]):
+        for n2 in range(shape[1]):
+            k1 = n1 if 2 * n1 < shape[0] else n1 - shape[0]
+            k2 = n2 if 2 * n2 < shape[1] else n2 - shape[1]
+            radial[n1, n2] = (math.isqrt(4 * (k1 * k1 + k2 * k2)) + 1) // 2
+    return radial
+
+
+@pytest.mark.parametrize("shape", [(16, 16), (32, 16), (16, 32)], ids=["square", "tall", "wide"])
 def test_cross_spectrum_over_the_full_plane_is_real(shape: tuple[int, int]) -> None:
     """OP-19: the sum of x̂₁ conj(x̂₂) over a radial frequency of the full plane is real, since
     **k** and -**k** are both in it and give conjugate terms; mode by mode it is not. Binned, its
@@ -143,10 +158,7 @@ def test_cross_spectrum_over_the_full_plane_is_real(shape: tuple[int, int]) -> N
     x = np.stack([base, np.roll(base, (1, 2), axis=(0, 1)) + 0.5 * rng.standard_normal(shape)])
     bins = spectra.spec_spectrum_bins_2d(shape, 2)
     n_max, windows = bins["N_max"], bins["windows"]
-    # The radial frequency of each mode of the full plane, written apart from the oracle.
-    k1 = np.rint(np.fft.fftfreq(shape[0]) * shape[0])
-    k2 = np.rint(np.fft.fftfreq(shape[1]) * shape[1])
-    radial = np.rint(np.hypot(k1[:, None], k2[None, :])).astype(int)
+    radial = _radial_frequencies(shape)  # written apart from the oracle, in integers
     x_hat = np.fft.fft2(x, norm="ortho")
     product = x_hat[0] * np.conj(x_hat[1])
     # Mode by mode the cross-spectrum is complex: the two channels are shifted.
@@ -157,7 +169,7 @@ def test_cross_spectrum_over_the_full_plane_is_real(shape: tuple[int, int]) -> N
     oracle = spectra.spec_spectra_2d(x[None], True, 2)["PS"][0, 0, 1]
     assert np.abs(oracle.imag).max() == 0.0
     _close(binned.real, oracle.real)
-    for window in windows:
-        root = np.where(radial <= n_max, np.sqrt(window[np.minimum(radial, n_max)]), 0.0)
-        band = np.fft.ifft2(x_hat * root, norm="ortho")
-        assert np.abs(band.imag).max() <= ROUNDING["float64"][1] * np.abs(band).max()
+    # The band maps of every bin at once: (n_b, 2, N1, N2).
+    roots = np.where(radial <= n_max, np.sqrt(windows[:, np.minimum(radial, n_max)]), 0.0)
+    bands = np.fft.ifft2(x_hat[None] * roots[:, None], norm="ortho")
+    assert np.abs(bands.imag).max() <= ROUNDING["float64"][1] * np.abs(bands).max()
