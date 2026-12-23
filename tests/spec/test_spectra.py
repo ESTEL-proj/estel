@@ -15,6 +15,9 @@ Python's ``decimal``, not against ``torch.special.bessel_j0``, which is off by u
 float64 (decision of the maintainer on #149); the borders that depend on it are compared with
 STL's in ``spectrum_2d``.
 
+On odd sizes (LF61; OP-20, closed), where the fixtures hold nothing, the oracle is checked on a
+field whose spectrum is known, a cosine, and on its count of modes.
+
 Every test runs in the fast tier. In the open configurations of ``statistics_ps_2d``, S3, S4 and
 the vectors, whose values LF57 changed on purpose (M-CROP), and the families LF33 changed
 (M-COV: var and its reference everywhere, S1, S2 and the s2 reference open or masked, S3 and S4
@@ -290,6 +293,49 @@ def test_bessel_j0_equals_its_series() -> None:
     np.testing.assert_allclose(spec.spec_bessel_j0(x), expected, rtol=0, atol=BESSEL_TOLERANCE)
 
 
+# ---------------------------------------------------------------------- odd sizes (LF61)
+
+
+@pytest.mark.parametrize(
+    ("shape", "mode"),
+    [
+        pytest.param((15, 17), (3, -4), id="15x17"),
+        # k₂ = 8 is the last column of the half plane of 17 columns, and not a Nyquist column:
+        # the full plane holds its mirror, k₂ = -8.
+        pytest.param((16, 17), (0, 8), id="16x17-last-column"),
+    ],
+)
+def test_spectrum_of_a_cosine_on_an_odd_size(shape: tuple[int, int], mode: tuple[int, int]) -> None:
+    """On an odd size (LF61; OP-20, closed), the spectrum of a cos(2π (k₁ n₁/N₁ + k₂ n₂/N₂)), which
+    holds the two modes ±(k₁, k₂) with the power N_pix / 4 each, is PS_b = N_pix W_b(k) / (2 Z_b)
+    with k = round(|(k₁, k₂)|): for ``fft``, and for ``nan_mask`` without a missing pixel, whose
+    band maps are the cosine times √W_b(k), of the shape of the data. N_k counts both modes."""
+    n1, n2 = shape
+    k1, k2 = mode
+    rows, cols = np.meshgrid(np.arange(n1), np.arange(n2), indexing="ij")
+    field = np.cos(2 * np.pi * (k1 * rows / n1 + k2 * cols / n2))
+    bins = spec.spec_spectrum_bins_2d(shape, J=2)
+    k = round(math.hypot(k1, k2))
+    assert k <= bins["N_max"]
+    expected = n1 * n2 * bins["windows"][:, k] / (2 * bins["norm"])
+    for method in ("fft", "nan_mask"):
+        found = spec.spec_spectra_2d(field, True, J=2, method=method)["PS"]
+        np.testing.assert_allclose(found[0, 0, 0].real, expected, rtol=1e-12)
+
+
+def test_modes_of_an_odd_size_are_those_of_the_full_plane() -> None:
+    """N_k on an odd size: 17 x 17 holds every mode with round(|**k**|) ≤ N_max = 8, as 33 x 33
+    does, where 16 x 16, with the same N_max, lacks those of k₁ = 8 and of k₂ = 8 (it holds the
+    Nyquist modes -8 only), all of the radial frequency 8."""
+    odd = spec.spec_spectrum_bins_2d((17, 17), J=2)["n_modes"]
+    larger = spec.spec_spectrum_bins_2d((33, 33), J=2)["n_modes"]
+    even = spec.spec_spectrum_bins_2d((16, 16), J=2)["n_modes"]
+    assert np.array_equal(odd, larger[:9])
+    assert np.array_equal(odd[:8], even[:8])
+    assert even[8] < odd[8]
+    assert odd[1] == 8  # (±1, 0), (0, ±1), (±1, ±1)
+
+
 # ---------------------------------------------------------------------- errors
 
 
@@ -313,9 +359,6 @@ def _observed_on_the_edge() -> NDArray[np.float64]:
 @pytest.mark.parametrize(
     ("call", "message"),
     [
-        pytest.param(
-            lambda: spec.spec_spectra_2d(np.zeros((2, 32, 31)), True), "not even", id="odd-size"
-        ),
         pytest.param(
             lambda: spec.spec_spectrum_bins_2d((32, 32), J=3, Jmin=2), "J_min", id="Jmin-too-large"
         ),

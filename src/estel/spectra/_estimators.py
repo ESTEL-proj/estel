@@ -17,7 +17,8 @@ With x̂ = ``rfft2(x, norm="ortho")`` and the pairs (c₁, c₂), c₁ ≤ c₂,
 * :func:`estimate_fft_2d`: PS_b = Σ_m w(m) W_b(round(|m|)) Re(x̂_{c₁}(m) conj(x̂_{c₂}(m))) / Z_b,
   over the modes m = (k₁, k₂) of the half plane, which is Σ_k N_k W_b(k) P(k) / Z_b with the
   radial average P(k) of §1.9, the sum over the modes of each radial frequency taken once;
-* :func:`estimate_bands_2d`: the band maps f_b = ``irfft2(x̂ √W_b)`` and the weighted sums of
+* :func:`estimate_bands_2d`: the band maps f_b = ``irfft2(x̂ √W_b)``, given the sizes of the data,
+  even or odd (LF61), and the weighted sums of
   their products, the weights told apart by the estimator: the hard border mask M_b
   (``pbc_mask``), the observed pixels O, after the missing pixels of each map are filled with
   the mean of its valid pixels (``nan_mask``), and M_b O, after the same filling
@@ -97,7 +98,7 @@ class SpectrumEstimatorPlan2D:
     """The estimator, one of :data:`ESTIMATORS`, chosen at construction from ``pbc`` and the
     missing pixels of the example, or given (maths.md §1.9)."""
     spatial_shape: tuple[int, ...]
-    """(N₁, N₂), even."""
+    """(N₁, N₂), even or odd (LF61)."""
     n_valid: int
     """The number of valid pixels of the data, N₁ N₂ without missing pixels: the denominator of
     the mean that fills the missing pixels of each map (``nan_mask``, ``pbc_nan_mask``)."""
@@ -138,8 +139,9 @@ def build_spectrum_plan_2d(
     ``geometry`` the Data subclass of the data, whose declared tag (``Data._geometry``) must be 2D:
     the J of the spectrum is ``J``, the J given to the operator, or ⌊log₂ N_max⌋ - 1 with N_max =
     ⌊min(N₁, N₂)/2⌋ when it is ``None``; the estimator is ``method``, or with ``"auto"`` the choice
-    of §1.9 from ``pbc`` and the missing pixels of ``mask``. Raises a clear error on data that are
-    not 2D (LF23, LF24), on an odd size (OP-20), when J_min is not between 0 and J - 2 (OP-93), on a
+    of §1.9 from ``pbc`` and the missing pixels of ``mask``. The sizes are even or odd, for every
+    estimator (LF61; OP-20, closed). Raises a clear error on data that are not 2D (LF23, LF24),
+    when J_min is not between 0 and J - 2 (OP-93), on a
     number of bins that is not a positive integer (a ``TypeError`` when ``Jmin`` or ``n_bins`` is
     not an integer, a ``ValueError`` when it is out of range), on an unknown ``method``, on ``fft``
     or ``pbc_mask`` with missing pixels, on a bin whose border covers the image (``pbc_mask``,
@@ -148,11 +150,6 @@ def build_spectrum_plan_2d(
     spectrum out (``compute_PS=False``, golden rule 8)."""
     if geometry._geometry != "2d":
         raise ValueError(spectrum_only_2d(geometry.__name__, "pass compute_PS=False."))
-    if any(n % 2 for n in spatial_shape):
-        raise ValueError(
-            f"the power spectrum requires even sizes, and the data are {tuple(spatial_shape)} "
-            "(maths.md §1.9, OP-20): crop the data to even sizes, or pass compute_PS=False."
-        )
     n_max = min(spatial_shape) // 2
     j_ps = int(np.floor(np.log2(n_max))) - 1 if J is None else int(J)
     if not _is_int(Jmin):
@@ -202,8 +199,8 @@ class SpectrumEstimatorFilters2D(NamedTuple):
     the arrays."""
 
     modes: Any
-    """``fft``: ``(n_b, N₁ · (N₂/2 + 1))``, w(m) W_b(round(|m|)) / Z_b at each mode m = (k₁, k₂).
-    Otherwise: ``(n_b, N₁, N₂/2 + 1)``, √W_b(round(|m|)), 0 beyond N_max, complex (zero imaginary
+    """``fft``: ``(n_b, N₁ · (⌊N₂/2⌋ + 1))``, w(m) W_b(round(|m|)) / Z_b at each mode m = (k₁, k₂).
+    Otherwise: ``(n_b, N₁, ⌊N₂/2⌋ + 1)``, √W_b(round(|m|)), 0 beyond N_max, complex (zero imaginary
     part), so that its product with the Fourier modes of the field casts nothing at each call."""
     pixels: Any
     """The band estimators: ``(n_b, N₁, N₂)``, the weight of each pixel with its prefactor,
@@ -359,7 +356,9 @@ def _bands_2d(
     backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, shape: tuple[int, int]
 ) -> Any:
     """The band maps f_b of every map: ``(Nb, n_b, Nc, N₁, N₂)``, the bin before the channel, so
-    that the Gram product of :func:`estimate_bands_2d` needs no copy."""
+    that the Gram product of :func:`estimate_bands_2d` needs no copy. The inverse FFT is given
+    ``shape``, the sizes (N₁, N₂) of the data: the half plane alone does not tell an odd N₂ from
+    N₂ - 1 (maths.md §1.9, "Band maps"; LF61)."""
     xp = backend.xp
     spectrum = xp.fft.rfft2(x, norm="ortho")
     return xp.fft.irfft2(spectrum[:, None] * filters.modes[:, None], s=shape, norm="ortho")

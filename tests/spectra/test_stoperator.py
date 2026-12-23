@@ -117,13 +117,21 @@ def _frame() -> NDArray[np.bool_]:
 @pytest.mark.parametrize(
     ("data", "options", "error", "match"),
     [
-        # J = 1, so that the scattering statistics take the odd size (M-DATA-2D).
+        # An odd size: the spectrum takes it (LF61), but the scattering statistics take it at
+        # J = 1 only (M-DATA-2D, OP-8), where the spectrum has no band (OP-93, OP-97).
         pytest.param(
             lambda: Data2D(_field((1, 1, 32, 31)), pbc=True),
             {"J": 1},
             ValueError,
-            r"even sizes.*OP-20.*compute_PS=False",
-            id="odd",
+            r"Jmin=0 with J = 1.*OP-93.*compute_PS=False",
+            id="odd-J1",
+        ),
+        pytest.param(
+            lambda: Data2D(_field((1, 1, 32, 31)), pbc=True),
+            {"J": 2},
+            ValueError,
+            r"divisible by 2\^\(J-1\).*OP-8",
+            id="odd-J2",
         ),
         # The default J of 34 x 34, 3, is refused (OP-8): J = 2, the spectrum at J = 2.
         pytest.param(

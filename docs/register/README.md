@@ -128,7 +128,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | ready | — | — |
 | [LF55](LF55.md) | 1D data given as a 2D array | 2a.X | ready | — | — |
 | [LF60](LF60.md) | Crop of the low-pass terms, non-periodic data | 2a.X | study | LF6, LF33 | — |
-| [LF61](LF61.md) | Spectra on odd sizes | 2a.X | ready | — | — |
+| [LF61](LF61.md) | Spectra on odd sizes | 2a.X | in-progress | — | — |
 | [W3](W3.md) | Cross-backend checks | 2a.X | study | LF1 | — |
 
 ## Step 2b
