@@ -107,9 +107,7 @@ def _data(geometry: type[Data], shape: tuple[int, ...], pbc: bool, mask: Any) ->
 def _operator(data: Data, J: int, L: int) -> STOperator:  # noqa: N803
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, M-COV and these terms
-        return STOperator(
-            data, J, L, standardize=False, compute_PS=False if data.ndim == 2 else None
-        )
+        return STOperator(data, J, L, standardize=False, compute_PS=False)
 
 
 def _plan_of(data: Data, J: int, L: int) -> STPlanSingleDomain:  # noqa: N803

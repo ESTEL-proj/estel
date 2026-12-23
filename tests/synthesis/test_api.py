@@ -416,7 +416,7 @@ def _spectrum_stats() -> Any:
 
 
 def _statistics_of(data: Any) -> Any:
-    return STOperator(data, 1).apply(data, norm="self")
+    return STOperator(data, 1, compute_PS=False).apply(data, norm="self")
 
 
 def _hole_stats() -> Any:

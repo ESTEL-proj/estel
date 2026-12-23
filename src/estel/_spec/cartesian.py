@@ -17,9 +17,9 @@ flattening) is in ``common``.
 - Masks and statistics follow the conventions of ``common``.
 
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
-the mapping in both directions. The power spectrum (M-PS-2D) is in ``spectra``; ``spec_apply``
-adds it to the statistics when asked (``compute_PS=True``), as the family ``PS``, ``(Nb, Nc, Nc,
-n_b)``, with its reference in the normalisation and its place, last, in the vectors.
+the mapping in both directions. The power spectrum (M-PS-2D, M-PS-1D) is in ``spectra``;
+``spec_apply`` adds it to the statistics when asked (``compute_PS=True``), as the family ``PS``,
+``(Nb, Nc, Nc, n_b)``, with its reference in the normalisation and its place, last, in the vectors.
 """
 
 from __future__ import annotations
@@ -1322,7 +1322,7 @@ def spec_apply(
        mean removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM,
        ``var`` the variance), and the scattering statistics S1 to S4 (M-S1 to M-S4), centred where
        the plan cannot prove a zero mean, with the low-pass filter as their last scale J;
-    5. the power spectrum, if asked (``compute_PS``, 2D only; M-PS-2D): ``spectra.spec_spectra_2d``
+    5. the power spectrum, if asked (``compute_PS``; M-PS-2D, M-PS-1D): ``spectra.spec_spectra_2d``
        on the field at full resolution, after the standardisation, with the J of the operator,
        the pairs of ``cross_matrix``, ``Jmin``, ``n_bins`` and ``spectrum_method`` (the
        automatic choice by default, from ``pbc`` and the NaN of the field), under ``"PS"``;
@@ -1355,8 +1355,6 @@ def spec_apply(
     _check_normalization(cross_matrix, norm, bool(compute_PS))
     if scale_cosine and not iso:
         raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE).")
-    if compute_PS and ndim != 2:
-        raise ValueError("the power spectrum is defined on 2D data only (M-PS-2D); pass ndim=2.")
     if not compute_PS and (n_bins is not None or Jmin != 0 or spectrum_method != "auto"):
         raise ValueError(
             "n_bins, Jmin and spectrum_method act only with compute_PS=True (M-PS-2D); pass "
@@ -1365,7 +1363,7 @@ def spec_apply(
     if compute_PS and n_scales < 2 + Jmin:
         raise ValueError(
             f"J={n_scales} < 2 + Jmin = {2 + Jmin}: the spectrum needs J >= 2 + Jmin (M-PS-2D, "
-            "OP-93); pass compute_PS=False or use a larger image."
+            "M-PS-1D, OP-93); pass compute_PS=False or use larger data."
         )
 
     x, invalid = spec_data(array, ndim, n_scales, mask, pbc)  # 1
@@ -1377,9 +1375,10 @@ def spec_apply(
     )
     if compute_PS:  # 5, on the field after the standardisation, as in 1.0.0 (M-COV)
         field = spec_standardize(x, ndim, invalid)[0] if standardize else x
-        out["PS"] = spectra.spec_spectra_2d(
-            field, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
-        )["PS"]
+        spec_spectra = spectra.spec_spectra_2d if ndim == 2 else spectra.spec_spectra_1d
+        out["PS"] = spec_spectra(field, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix)[
+            "PS"
+        ]
     out["reference"] = None
     if norm != "none":  # 6
         # ref is None exactly with norm="self", checked above (M-NORM).

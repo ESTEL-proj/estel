@@ -231,9 +231,11 @@ def _operator(
             cross_matrix=pairs,
         )  # fmt: skip
     options: dict[str, Any] = {}
-    if p["geometry"] == "2d":
-        options["compute_PS"] = p["compute_PS"]
-        if p["compute_PS"]:
+    if p["geometry"] in GEOMETRIES:
+        # The cases of 1D data record no spectrum, which ESTEL did not compute when they were made
+        # (LF10 added it, on by default).
+        options["compute_PS"] = p.get("compute_PS", False)
+        if options["compute_PS"]:
             spectrum = p["spectrum"]
             options.update(
                 Jmin=spectrum["Jmin"],

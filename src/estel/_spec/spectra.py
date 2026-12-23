@@ -1,5 +1,6 @@
 # AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
-"""The oracle of the 2D power spectrum: section 1.9 of ``docs/maths.md`` (M-PS-2D).
+"""The oracle of the power spectrum: sections 1.9 (2D, M-PS-2D) and 2.7 (1D, M-PS-1D) of
+``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather
 than to be fast (reference, §4.2): float64, NumPy and the standard library only, nothing from the
@@ -29,11 +30,11 @@ the flattened vectors) is in ``cartesian`` (``spec_apply``, which calls ``spec_s
 ``common`` (``spec_reference``, ``spec_normalize``, ``spec_flatten``).
 
 **1D data and tensor products** (LF10), after the 2D functions: the spectrum of 1D data, M-PS-1D
-(``spec_spectrum_bins_1d``, ``spec_borders_1d``, ``spec_spectra_1d``), and of tensor products,
-M-PS-TENSORPROD (``spec_spectrum_bins_tensor_prod``, ``spec_lowpass_window_tensor_prod``,
-``spec_spectrum_method_tensor_prod``, ``spec_spectra_tensor_prod``), two entries of
-``docs/maths_step2.md``. They are written ahead of their engine (``docs/agents/value_changes.md``):
-nothing in the reference path calls them, and the 2D functions are as they were.
+(``spec_spectrum_bins_1d``, ``spec_borders_1d``, ``spec_spectra_1d``), which ``spec_apply`` calls
+too; and that of tensor products, M-PS-TENSORPROD (``spec_spectrum_bins_tensor_prod``,
+``spec_lowpass_window_tensor_prod``, ``spec_spectrum_method_tensor_prod``,
+``spec_spectra_tensor_prod``), an entry of ``docs/maths_step2.md`` written ahead of its engine
+(``docs/agents/value_changes.md``): nothing in the reference path calls it.
 """
 
 from __future__ import annotations
@@ -380,9 +381,6 @@ def spec_spectra_2d(
 
 
 # ====================================================================== 1D data (M-PS-1D)
-#
-# Written ahead of its engine (LF10; ``docs/agents/value_changes.md``): nothing in the reference
-# path calls the functions below.
 
 
 def _check_shape_1d(spatial_shape: tuple[int, ...]) -> int:
@@ -637,7 +635,8 @@ def spec_spectra_1d(
 
 
 # ====================================================================== tensor products
-# (M-PS-TENSORPROD), ahead of its engine as the 1D functions above.
+# (M-PS-TENSORPROD), written ahead of its engine (LF10; ``docs/agents/value_changes.md``): nothing
+# in the reference path calls the functions below.
 
 LOWPASS_HALF_MAX_TENSOR_PROD = math.sqrt(2.0 * math.log(2.0))
 """h, with exp(-h² / 2) = 1/2: the low-pass bin of a block is 1/2 where its first bin is 1/2 on

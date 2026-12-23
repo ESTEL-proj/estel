@@ -38,7 +38,7 @@ from ..backend import _registry
 from ..data._base import Data
 from ..engines import _registry as _engines
 from ..functional._scattering import apply_operator
-from ..spectra._estimators import spectrum_only_2d
+from ..spectra._estimators import spectrum_only_cartesian
 from ..statistics._arrays import dtype_name
 from ..statistics._normalization import _NormReference
 from ..statistics._statistics import STStatistics
@@ -87,12 +87,14 @@ class STOperator:
         triangle (M-CHAN, M-DEF). Every channel must appear in at least one pair, and
         ``norm="self"`` and ``norm="ref"`` need the diagonal entry of every channel (OP-30).
     compute_PS : bool or None
-        Whether the statistics hold the 2D power spectrum, the family ``"PS"`` (maths.md §1.9):
-        True by default for 2D data, unavailable for 1D data (LF23) and HEALPix data (LF24) in
-        1.0.0, where ``None`` (the default) leaves it out and True raises. It is computed
+        Whether the statistics hold the power spectrum, the family ``"PS"`` (maths.md §1.9,
+        §2.7): by default (``None``) True for 1D and 2D data; HEALPix data have none yet (LF24),
+        where ``None`` leaves it out and True raises. It is computed
         on the field after the standardisation, with the channel pairs of ``cross_matrix``,
         over the band of the operator's J, given or by default: the centres of its scales 0 to
-        J - 1 (maths.md §1.9, "Range"); it needs J ≥ 2 + Jmin (OP-93). The spectrum itself takes
+        J - 1 (maths.md §1.9, "Range"); it needs J ≥ 2 + Jmin (OP-93), so at least 16 pixels
+        along each axis at the default J: pass ``compute_PS=False`` on smaller data. The
+        spectrum itself takes
         even and odd sizes (LF61), but the scattering statistics computed with it need sizes
         divisible by 2^(J-1) (OP-8), so even sizes here, since J ≥ 2 (OP-97).
     n_bins : int or None
@@ -104,7 +106,7 @@ class STOperator:
         missing pixels of ``data``; or ``"fft"``, ``"pbc_mask"``, ``"nan_mask"`` or
         ``"pbc_nan_mask"`` (maths.md §1.9). ``n_bins``,
         ``Jmin`` and ``spectrum_method`` act only with the spectrum: another value than their
-        default without it raises, naming LF23 or LF24 on data without a spectrum.
+        default without it raises, naming LF24 on HEALPix data, which have no spectrum.
     engine : str
         The engine that runs the computation: ``"python"``, the only engine of 1.0.0; the
         argument is reserved for the engines of later versions.
@@ -353,8 +355,8 @@ class STOperatorTensorProd(STOperator):
     standardize, cross_matrix
         As for :class:`STOperator` (M-STD, M-CHAN): ``standardize`` True by default (OP-120).
     compute_PS : bool or None
-        ``None`` (the default) or ``False``: tensor products have no power spectrum in ESTEL
-        1.0.0 (LF23).
+        ``None`` (the default) or ``False``: tensor products have no power spectrum yet
+        (LF10).
     engine : str
         The engine that runs the computation: ``"python"``, the only engine of 1.0.0; the
         argument is reserved for the engines of later versions.
@@ -402,7 +404,7 @@ class STOperatorTensorProd(STOperator):
         if compute_PS:
             raise ValueError(
                 "compute_PS=True: "
-                + spectrum_only_2d(
+                + spectrum_only_cartesian(
                     type(data).__name__, "Pass compute_PS=False, or leave it to None."
                 )
             )

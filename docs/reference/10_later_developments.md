@@ -356,7 +356,7 @@ The HEALPix geometry supplies the same hooks as a Cartesian block (`_conv`, `_do
 
 #### 10.7.5 Spectrum estimators in N dimensions
 
-The four estimators of 1.0.0 (`fft`, `pbc_mask`, `nan_mask`, `pbc_nan_mask`; their origin in [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)) and their automatic selection, generalised from the last two axes of 2D data to the axes of any block (LF10). 1.0.0 computes the power spectrum of 2D data only. Data of every other geometry get the same error (`spectrum_only_2d`, `src/estel/spectra/_estimators.py`). Its message names LF23, since merged into LF10, for 1D data and tensor products, and LF24 for HEALPix data. This generalisation removes the error for 1D data and tensor products.
+The four estimators of 1.0.0 (`fft`, `pbc_mask`, `nan_mask`, `pbc_nan_mask`; their origin in [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)) and their automatic selection, generalised from the last two axes of 2D data to the axes of any block (LF10). 1.0.0 computes the power spectrum of 2D data only. Data of every other geometry got the same error. Since the engine of LF10 for 1D data, 1D data have the four estimators, by default (`docs/maths.md`, M-PS-1D); the error stays for tensor products, whose definition and oracle are written (`docs/maths_step2.md`, M-PS-TENSORPROD), and for HEALPix data (LF24) (`spectrum_only_cartesian`, `src/estel/spectra/_estimators.py`).
 
 #### 10.7.6 Wavelet optimisation
 

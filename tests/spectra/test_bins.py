@@ -16,7 +16,9 @@ from decimal import Decimal, localcontext
 import numpy as np
 import pytest
 
-from estel.spectra._bins import bessel_j0, log_gaussian_bins_2d
+from estel import Data1D, Data2D
+from estel._spec import spectra
+from estel.spectra._bins import bessel_j0, log_gaussian_bins_cartesian
 
 pytestmark = pytest.mark.maths("M-PS-2D")
 TOLERANCE = 1e-12
@@ -62,11 +64,31 @@ def test_bessel_j0_equals_its_series() -> None:
 
 def test_bins_are_static_and_read_only() -> None:
     """The bins are built once per spatial shape and range, in float64, read-only: plan data."""
-    bins = log_gaussian_bins_2d((32, 32), 3, 0, 6)
-    assert bins is log_gaussian_bins_2d((32, 32), 3, 0, 6)
+    bins = log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, 6)
+    assert bins is log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, 6)
     for array in (bins.windows, bins.norm, bins.borders, bins.radial, bins.mode_weights):
         assert not array.flags.writeable
     assert bins.windows.dtype == np.float64
     # N_k counts the modes of the full plane: Σ_k N_k is the number of modes within N_max.
     k1, k2 = np.meshgrid(np.fft.fftfreq(32) * 32, np.fft.fftfreq(32) * 32, indexing="ij")
     assert bins.n_modes.sum() == np.count_nonzero(np.rint(np.hypot(k1, k2)) <= bins.n_max)
+
+
+@pytest.mark.maths("M-PS-1D")
+@pytest.mark.parametrize(
+    ("n", "J", "Jmin", "n_bins"),
+    [(16, 2, 0, 4), (32, 3, 0, 6), (33, 3, 0, 6), (64, 4, 1, 6), (64, 6, 0, 15), (48, 3, 0, 12)],
+)
+def test_bins_of_1d_data_equal_the_oracle(n: int, J: int, Jmin: int, n_bins: int) -> None:  # noqa: N803
+    """The tables of 1D data against the oracle: N_k, the centres, the windows, Z_b, and the
+    borders β_b, integers that must be equal, on even and odd sizes (maths.md §2.7)."""
+    bins = log_gaussian_bins_cartesian(Data1D, (n,), J, Jmin, n_bins)
+    oracle = spectra.spec_spectrum_bins_1d((n,), J, Jmin, n_bins)
+    assert bins.n_max == oracle["N_max"]
+    np.testing.assert_array_equal(bins.n_modes, oracle["n_modes"])
+    np.testing.assert_array_equal(bins.borders, oracle["borders"])
+    np.testing.assert_allclose(bins.centers, oracle["centers"], rtol=1e-14)
+    np.testing.assert_allclose(bins.windows, oracle["windows"], rtol=1e-11, atol=1e-300)
+    np.testing.assert_allclose(bins.norm, oracle["norm"], rtol=1e-13)
+    np.testing.assert_array_equal(bins.radial, np.arange(n // 2 + 1))
+    assert bins.mode_weights.sum() == n

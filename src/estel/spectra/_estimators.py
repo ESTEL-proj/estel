@@ -1,24 +1,29 @@
-"""The bricks of the 2D power spectrum: its plan, its filters, the four estimators of STL v1.6.0
-and the automatic choice (maths.md §1.9, "Estimators", "Choice of estimator"; transfer document,
-Part II, §12.8; tasks T4.1, T7.9).
+"""The bricks of the power spectrum of a Cartesian grid, 1D or 2D: its plan, its filters, the
+four estimators of STL v1.6.0 and the automatic choice (maths.md §1.9, "Estimators", "Choice of
+estimator"; §2.7, M-PS-1D; transfer document, Part II, §12.8; tasks T4.1, T7.9 and LF10).
 
-The plan (:class:`SpectrumEstimatorPlan2D`, :func:`build_spectrum_plan_2d`) is the static
-description of the spectrum that the plan of ``STOperator`` holds; it moved here from
-``scattering/_plan.py`` with T7.9, so that the bricks of the spectrum live together.
+The plan (:class:`SpectrumEstimatorPlanCartesian`, :func:`build_spectrum_plan_cartesian`) is the
+static description of the spectrum that the plan of ``STOperator`` holds; it moved here from
+``scattering/_plan.py`` with T7.9, so that the bricks of the spectrum live together. The bricks are
+written once for every number of axes; what depends on the geometry, the frequencies of the modes
+and the data that have a spectrum, comes from the data class (``Data._spectrum_grids``,
+``Data._has_spectrum``).
 
 Written on the L0 primitives (the ``fft`` extension of ``xp``, on the half plane of the real FFT
 as in STL), functional and out of place, in float32 and float64, on every backend, and
 differentiable to the second order: nothing depends on the values of the arrays, every table
 is static, built in NumPy with the plan (``_bins.py``) and passed in the filters
-(:class:`SpectrumEstimatorFilters2D`).
+(:class:`SpectrumEstimatorFiltersCartesian`).
 
-With x̂ = ``rfft2(x, norm="ortho")`` and the pairs (c₁, c₂), c₁ ≤ c₂, of the chunks of ``"PS"``:
+With x̂ = ``rfftn(x, norm="ortho")`` over the spatial axes and the pairs (c₁, c₂), c₁ ≤ c₂, of the
+chunks of ``"PS"``:
 
-* :func:`estimate_fft_2d`: PS_b = Σ_m w(m) W_b(round(|m|)) Re(x̂_{c₁}(m) conj(x̂_{c₂}(m))) / Z_b,
-  over the modes m = (k₁, k₂) of the half plane, which is Σ_k N_k W_b(k) P(k) / Z_b with the
-  radial average P(k) of §1.9, the sum over the modes of each radial frequency taken once;
-* :func:`estimate_bands_2d`: the band maps f_b = ``irfft2(x̂ √W_b)``, given the sizes of the data,
-  even or odd (LF61), and the weighted sums of
+* :func:`estimate_fft_cartesian`: PS_b = Σ_m w(m) W_b(k(m)) Re(x̂_{c₁}(m) conj(x̂_{c₂}(m))) / Z_b,
+  over the modes m of the half plane, k(m) the radial frequency of m, which is
+  Σ_k N_k W_b(k) P(k) / Z_b with the radial average P(k) of §1.9, the sum over the modes of each
+  radial frequency taken once;
+* :func:`estimate_bands_cartesian`: the band maps f_b = ``irfftn(x̂ √W_b)``, given the sizes of the
+  data, even or odd (LF61), and the weighted sums of
   their products, the weights told apart by the estimator: the hard border mask M_b
   (``pbc_mask``), the observed pixels O, after the missing pixels of each map are filled with
   the mean of its valid pixels (``nan_mask``), and M_b O, after the same filling
@@ -41,7 +46,7 @@ from .._config import FloatDType
 from ..backend._protocol import Backend, DType
 from ..data._base import Data
 from ..wavelets._checks import _is_int
-from ._bins import SpectrumBins2D, log_gaussian_bins_2d
+from ._bins import SpectrumBinsCartesian, log_gaussian_bins_cartesian
 
 ESTIMATORS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
 """The estimators of maths.md §1.9."""
@@ -77,15 +82,16 @@ def choose_estimator(method: object, pbc: bool, has_missing: bool) -> str:
 
 
 @dataclass(frozen=True)
-class SpectrumEstimatorPlan2D:
-    """The static description of the 2D power spectrum (maths.md §1.9, "Range", "Number of
-    bins", "Choice of estimator"; tasks T4.4, T4.1): how many bins, J, J_min, the estimator
-    chosen at construction, and the spatial shape whose bins, windows and borders it reads
-    (:meth:`bins`, ``spectra._bins.log_gaussian_bins_2d``, built once in NumPy). Hashable. In the
-    plan of ``STOperator`` its channel pairs are those of the plan
-    (``STPlanSingleDomain.pairs``): the pairs c1 ≤ c2 of S1 and S2, one matrix for the
-    scattering statistics and the spectrum (M-CHAN; decision on #148); σᴾˢ exists for the
-    channels of ``pairs.auto`` (M-NORM, OP-30)."""
+class SpectrumEstimatorPlanCartesian:
+    """The static description of the power spectrum of 1D or 2D data (maths.md §1.9, "Range",
+    "Number of bins", "Choice of estimator"; §2.7; tasks T4.4, T4.1, LF10): how many bins, J,
+    J_min, the estimator chosen at construction, and the geometry and spatial shape whose
+    bins, windows and borders it reads
+    (:meth:`bins`, ``spectra._bins.log_gaussian_bins_cartesian``, built once in NumPy). Hashable. In
+    the plan of ``STOperator`` its channel pairs are those of the plan
+    (``STPlanSingleDomain.pairs``): the pairs c1 ≤ c2 of S1 and S2, one matrix for the scattering
+    statistics and the spectrum (M-CHAN; decision on #148); σᴾˢ exists for the channels of
+    ``pairs.auto`` (M-NORM, OP-30)."""
 
     n_bins: int
     """n_b, the number of bins: given, or max(4, round(3 (J - 1 - J_min)))."""
@@ -98,34 +104,43 @@ class SpectrumEstimatorPlan2D:
     """The estimator, one of :data:`ESTIMATORS`, chosen at construction from ``pbc`` and the
     missing pixels of the example, or given (maths.md §1.9)."""
     spatial_shape: tuple[int, ...]
-    """(N₁, N₂), even or odd (LF61)."""
+    """(N₁, N₂) or (N,), even or odd (LF61)."""
     n_valid: int
-    """The number of valid pixels of the data, N₁ N₂ without missing pixels: the denominator of
+    """The number of valid pixels of the data, N_pix without missing pixels: the denominator of
     the mean that fills the missing pixels of each map (``nan_mask``, ``pbc_nan_mask``)."""
+    geometry: type[Data]
+    """The class of the data, which gives the frequencies of the modes
+    (``Data._spectrum_grids``)."""
 
     def content(self) -> dict[str, Any]:
         """The parameters of the spectrum for ``estel.io``."""
         return {"n_bins": self.n_bins, "J": self.J, "Jmin": self.Jmin, "method": self.method}
 
-    def bins(self) -> SpectrumBins2D:
-        """The bins, windows, normalisations and borders of the spectrum (maths.md §1.9)."""
-        n1, n2 = self.spatial_shape
-        return log_gaussian_bins_2d((int(n1), int(n2)), self.J, self.Jmin, self.n_bins)
+    def bins(self) -> SpectrumBinsCartesian:
+        """The bins, windows, normalisations and borders of the spectrum (maths.md §1.9, §2.7)."""
+        # A class is hashable; mypy reads the __hash__ of its instances.
+        return log_gaussian_bins_cartesian(
+            self.geometry,  # type: ignore[arg-type]
+            self.spatial_shape,
+            self.J,
+            self.Jmin,
+            self.n_bins,
+        )
 
 
-def spectrum_only_2d(received: str, advice: str) -> str:
-    """The one message that refuses the power spectrum of data that are not 2D, the same for
-    every geometry (transfer document, Part II, §12.6; the amendment to decision 2 on #167):
-    ``received`` is the name of the class of the data, for display only, and ``advice`` what to do
-    next (golden rule 8)."""
+def spectrum_only_cartesian(received: str, advice: str) -> str:
+    """The one message that refuses the power spectrum of data that are neither 1D nor 2D, the same
+    for every geometry without one (``Data._has_spectrum``; transfer document, Part II, §12.6; the
+    amendment to decision 2 on #167): ``received`` is the name of the class of the data, for
+    display only, and ``advice`` what to do next (golden rule 8)."""
     return (
-        f"the data are a {received}, which has no power spectrum in ESTEL 1.0.0: it computes "
-        "power spectra of 2D data only; those of 1D data and of tensor products come later "
-        f"(LF23), and those of HEALPix data too (LF24). {advice}"
+        f"the data are a {received}, which has no power spectrum in this version of ESTEL: it "
+        "computes those of 1D and 2D data only; those of tensor products come later (LF10), and "
+        f"those of HEALPix data too (LF24). {advice}"
     )
 
 
-def build_spectrum_plan_2d(
+def build_spectrum_plan_cartesian(
     spatial_shape: tuple[int, ...],
     geometry: type[Data],
     J: int | None,  # noqa: N803 (maths.md notation)
@@ -134,23 +149,24 @@ def build_spectrum_plan_2d(
     method: object = "auto",
     pbc: bool = True,
     mask: NDArray[np.bool_] | None = None,
-) -> SpectrumEstimatorPlan2D:
-    """The :class:`SpectrumEstimatorPlan2D` of 2D data of ``spatial_shape`` (maths.md §1.9),
-    ``geometry`` the Data subclass of the data, whose declared tag (``Data._geometry``) must be 2D:
-    the J of the spectrum is ``J``, the J given to the operator, or ⌊log₂ N_max⌋ - 1 with N_max =
-    ⌊min(N₁, N₂)/2⌋ when it is ``None``; the estimator is ``method``, or with ``"auto"`` the choice
-    of §1.9 from ``pbc`` and the missing pixels of ``mask``. The sizes are even or odd, for every
-    estimator (LF61; OP-20, closed). Raises a clear error on data that are not 2D (LF23, LF24),
+) -> SpectrumEstimatorPlanCartesian:
+    """The :class:`SpectrumEstimatorPlanCartesian` of 1D or 2D data of ``spatial_shape`` (maths.md
+    §1.9, §2.7), ``geometry`` the Data subclass of the data, which must declare a spectrum
+    (``Data._has_spectrum``): the J of the spectrum is ``J``, the J given to the operator, or
+    ⌊log₂ N_max⌋ - 1 with N_max half the smallest size, rounded down, when it is ``None``; the
+    estimator is ``method``, or with ``"auto"`` the choice of §1.9 from ``pbc`` and the missing
+    pixels of ``mask``. The sizes are even or odd, for every estimator (LF61; OP-20, closed).
+    Raises a clear error on data without a spectrum (tensor products, LF10; HEALPix, LF24),
     when J_min is not between 0 and J - 2 (OP-93; on an odd size the message says to crop or pad
     to even sizes, since a larger J is then refused by the scattering statistics, OP-8), on a
     number of bins that is not a positive integer (a ``TypeError`` when ``Jmin`` or ``n_bins`` is
     not an integer, a ``ValueError`` when it is out of range), on an unknown ``method``, on ``fft``
-    or ``pbc_mask`` with missing pixels, on a bin whose border covers the image (``pbc_mask``,
+    or ``pbc_mask`` with missing pixels, on a bin whose border covers the data (``pbc_mask``,
     ``pbc_nan_mask``), and on a bin without an observed pixel inside its border (``pbc_nan_mask``;
-    :func:`check_bins_2d`). The errors that the data or the options cause say how to leave the
-    spectrum out (``compute_PS=False``, golden rule 8)."""
-    if geometry._geometry != "2d":
-        raise ValueError(spectrum_only_2d(geometry.__name__, "pass compute_PS=False."))
+    :func:`check_bins_cartesian`). The errors that the data or the options cause say how to leave
+    the spectrum out (``compute_PS=False``, golden rule 8)."""
+    if not geometry._has_spectrum:
+        raise ValueError(spectrum_only_cartesian(geometry.__name__, "pass compute_PS=False."))
     n_max = min(spatial_shape) // 2
     j_ps = int(np.floor(np.log2(n_max))) - 1 if J is None else int(J)
     if not _is_int(Jmin):
@@ -165,14 +181,13 @@ def build_spectrum_plan_2d(
             raise ValueError(
                 f"Jmin={Jmin} with J = {j_ps}: the power spectrum needs 0 ≤ Jmin ≤ J - 2 "
                 f"(maths.md §1.9, OP-93), and the data have an odd size, {tuple(spatial_shape)}, "
-                "on which the scattering statistics take J = 1 only (M-DATA-2D, OP-8): with the "
-                "spectrum, STOperator needs even sizes (OP-97). Pass compute_PS=False, or crop or "
-                "pad the data to even sizes."
+                "on which the scattering statistics take J = 1 only (M-DATA-2D, M-DATA-1D, OP-8): "
+                "with the spectrum, STOperator needs even sizes (OP-97). Pass compute_PS=False, or "
+                "crop or pad the data to even sizes."
             )
         raise ValueError(
             f"Jmin={Jmin} with J = {j_ps}: the power spectrum needs 0 ≤ Jmin ≤ J - 2 (maths.md "
-            "§1.9, OP-93). Pass compute_PS=False, a smaller Jmin, or use a larger image (a larger "
-            "J)."
+            "§1.9, OP-93). Pass compute_PS=False, a smaller Jmin, or use larger data (a larger J)."
         )
     bins_advice = (
         "pass a positive integer, None for max(4, round(3 (J - 1 - Jmin))) bins, about three per "
@@ -187,39 +202,41 @@ def build_spectrum_plan_2d(
     else:
         found = int(n_bins)
     estimator = choose_estimator(method, bool(pbc), mask is not None and bool(mask.any()))
-    plan = SpectrumEstimatorPlan2D(
+    plan = SpectrumEstimatorPlanCartesian(
         n_bins=found,
         J=j_ps,
         Jmin=int(Jmin),
         method=estimator,
         spatial_shape=tuple(int(n) for n in spatial_shape),
         n_valid=int(np.prod(spatial_shape)) if mask is None else int((~mask).sum()),
+        geometry=geometry,
     )
     if estimator != "fft":
-        check_bins_2d(estimator, plan.bins(), None if mask is None else ~mask)
+        check_bins_cartesian(estimator, plan.bins(), None if mask is None else ~mask)
     return plan
 
 
 # ---------------------------------------------------------------------- the filters
 
 
-class SpectrumEstimatorFilters2D(NamedTuple):
+class SpectrumEstimatorFiltersCartesian(NamedTuple):
     """The static arrays of the spectrum on the backend, in the operator's dtype, or its complex
     dtype for the table that multiplies the Fourier modes of the band estimators (maths.md §1.9):
-    built once by :func:`build_spectrum_filters_2d`. A named tuple, so a pytree whose leaves are
-    the arrays."""
+    built once by :func:`build_spectrum_filters_cartesian`. A named tuple, so a pytree whose leaves
+    are the arrays."""
 
     modes: Any
-    """``fft``: ``(n_b, N₁ · (⌊N₂/2⌋ + 1))``, w(m) W_b(round(|m|)) / Z_b at each mode m = (k₁, k₂).
-    Otherwise: ``(n_b, N₁, ⌊N₂/2⌋ + 1)``, √W_b(round(|m|)), 0 beyond N_max, complex (zero imaginary
+    """With ``*half`` the shape of the half plane of the real FFT (``SpectrumBinsCartesian``),
+    ``fft``: ``(n_b, n_modes)``, w(m) W_b(k(m)) / Z_b at each mode m of the half plane, flattened.
+    Otherwise: ``(n_b, *half)``, √W_b(k(m)), 0 beyond N_max, complex (zero imaginary
     part), so that its product with the Fourier modes of the field casts nothing at each call."""
     pixels: Any
-    """The band estimators: ``(n_b, N₁, N₂)``, the weight of each pixel with its prefactor,
+    """The band estimators: ``(n_b, *spatial)``, the weight of each pixel with its prefactor,
     M_b N_pix / (Σ_n M_b · Z_b), or with O in place of (or times) M_b; ``None`` for ``fft``."""
     valid: Any
-    """``nan_mask`` and ``pbc_nan_mask`` on data with missing pixels: ``(N₁, N₂)``, the valid
+    """``nan_mask`` and ``pbc_nan_mask`` on data with missing pixels: ``(*spatial,)``, the valid
     pixels (bool); ``None`` otherwise. The denominator of the filling mean, their number, is in
-    the plan (``SpectrumEstimatorPlan2D.n_valid``)."""
+    the plan (``SpectrumEstimatorPlanCartesian.n_valid``)."""
     first: Any
     """``fft``: ``(n_pairs,)`` int32, the channel c₁ of each pair (c₁, c₂) of the spectrum, in
     the order of the chunks of ``"PS"``; ``None`` otherwise."""
@@ -228,20 +245,22 @@ class SpectrumEstimatorFilters2D(NamedTuple):
     otherwise."""
     entries: Any
     """The band estimators: ``(n_pairs,)`` int32, the entry c₁ Nc + c₂ of each pair in the
-    flattened Gram matrix ``(Nc, Nc)`` of :func:`estimate_bands_2d`, in the same order; ``None``
-    for ``fft``."""
+    flattened Gram matrix ``(Nc, Nc)`` of :func:`estimate_bands_cartesian`, in the same order;
+    ``None`` for ``fft``."""
 
 
-def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_] | None) -> None:
+def check_bins_cartesian(
+    estimator: str, bins: SpectrumBinsCartesian, valid: NDArray[np.bool_] | None
+) -> None:
     """Raise, at construction, when a bin of the band estimator ``estimator`` has no pixel to
-    average (maths.md §1.9): its border β_b covers the whole image, 2 β_b ≥ min(N₁, N₂), so that
+    average (maths.md §1.9): its border β_b covers the data, 2 β_b ≥ min(N₁, N₂) or N, so that
     its hard mask M_b is null (``pbc_mask``, ``pbc_nan_mask``; where STL divides 0 by 0), or no
     pixel inside it is observed (``pbc_nan_mask``; where STL raises at ``apply``). ``valid`` is
     the valid pixels, ``None`` without missing pixels. ``nan_mask`` has no border, and its data
     have an observed pixel (``Data`` refuses a mask without one). Each message says how to leave
     the spectrum out; with missing pixels, it names ``nan_mask``, which uses no border. No hard
-    mask is built: the borders, and with missing pixels the rows and columns of each mask,
-    suffice."""
+    mask is built: the borders, and with missing pixels the sides of each mask along each
+    axis, suffice."""
     if estimator not in ("pbc_mask", "pbc_nan_mask"):
         return
     missing = valid is not None and not valid.all()
@@ -250,15 +269,18 @@ def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_]
     if covered.size:
         raise ValueError(
             f"spectrum estimator {estimator!r}: the border of bin(s) {covered.tolist()} covers the "
-            "whole image, so they have no pixel to average (maths.md §1.9): use a larger image, "
+            "whole field, so they have no pixel to average (maths.md §1.9): use a larger field, "
             f"fewer bins (n_bins), {other}or pass compute_PS=False."
         )
     if estimator != "pbc_nan_mask" or valid is None:
         return
-    # The observed pixels inside each M_b, from its rows and columns: no (n_b, N₁, N₂) table,
-    # which the filters build once.
-    rows, cols = bins.hard_mask_sides()
-    observed = (np.matmul(rows.astype(np.float64), valid.astype(np.float64)) * cols).sum(axis=1)
+    # The observed pixels inside each M_b, from its sides: no (n_b, *spatial) table, which the
+    # filters build once. In 2D, the rows summed first, then the columns; in 1D, one sum.
+    first, *others = bins.hard_mask_sides()
+    observed = np.matmul(first.astype(np.float64), valid.reshape(first.shape[1], -1).astype(float))
+    for side in others:
+        observed = observed * side
+    observed = observed.sum(axis=1)
     empty = np.flatnonzero(observed == 0.0)
     if empty.size:
         raise ValueError(
@@ -268,27 +290,29 @@ def check_bins_2d(estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_]
         )
 
 
-def static_tables_2d(
-    estimator: str, bins: SpectrumBins2D, valid: NDArray[np.bool_] | None
+def static_tables_cartesian(
+    estimator: str, bins: SpectrumBinsCartesian, valid: NDArray[np.bool_] | None
 ) -> tuple[NDArray[np.float64], NDArray[np.float64] | None]:
-    """The two float tables of :class:`SpectrumEstimatorFilters2D` for ``estimator`` on the bins
+    """The two float tables of :class:`SpectrumEstimatorFiltersCartesian` for ``estimator`` on the
+    bins
     ``bins``, in NumPy float64; ``valid`` is the valid pixels (``None`` without missing pixels).
     The hard masks M_b are built here only, for ``pbc_mask`` and ``pbc_nan_mask``. Every bin has
-    a pixel to average: the plan checked it (:func:`check_bins_2d`)."""
+    a pixel to average: the plan checked it (:func:`check_bins_cartesian`)."""
     modes = bins.mode_windows()  # W_b at each mode of the half plane
     n_bins = int(modes.shape[0])
     if estimator == "fft":
-        found = bins.mode_weights[None] * modes / bins.norm[:, None, None]
-        return found.reshape(n_bins, -1), None
+        found = (bins.mode_weights[None] * modes).reshape(n_bins, -1) / bins.norm[:, None]
+        return found, None
     if estimator in ("pbc_mask", "pbc_nan_mask"):
         weights = bins.hard_masks()
     else:
         weights = np.ones((n_bins, *bins.spatial_shape))
     if estimator in ("nan_mask", "pbc_nan_mask") and valid is not None:
         weights = weights * valid.astype(np.float64)[None]
-    totals = weights.sum(axis=(1, 2))
-    n_pix = float(weights.shape[1] * weights.shape[2])
-    pixels = weights * (n_pix / (totals * bins.norm))[:, None, None]
+    totals = weights.reshape(n_bins, -1).sum(axis=1)
+    n_pix = float(np.prod(bins.spatial_shape))
+    prefactors = n_pix / (totals * bins.norm)
+    pixels = weights * prefactors.reshape(-1, *([1] * len(bins.spatial_shape)))
     return np.sqrt(modes), pixels
 
 
@@ -296,23 +320,24 @@ _COMPLEX: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}
 """The complex dtype of each real dtype of the operator."""
 
 
-def build_spectrum_filters_2d(
-    spectrum: SpectrumEstimatorPlan2D,
+def build_spectrum_filters_cartesian(
+    spectrum: SpectrumEstimatorPlanCartesian,
     mask: NDArray[np.bool_] | None,
     pairs: tuple[tuple[int, int], ...],
     n_channels: int,
     backend: Backend,
     dtype: FloatDType,
     device: Any,
-) -> SpectrumEstimatorFilters2D:
-    """The :class:`SpectrumEstimatorFilters2D` of the plan of the spectrum ``spectrum`` for data
+) -> SpectrumEstimatorFiltersCartesian:
+    """The :class:`SpectrumEstimatorFiltersCartesian` of the plan of the spectrum ``spectrum`` for
+    data
     with the missing pixels ``mask`` (True = missing, or ``None``) and ``n_channels`` channels,
     whose spectrum is that of the channel pairs ``pairs`` (in the order of the chunks of
     ``"PS"``), on ``backend`` in ``dtype`` on ``device``: cast once (reference, §3.1, rules 4
     and 7)."""
     estimator = spectrum.method
     valid = None if mask is None else ~np.asarray(mask, dtype=bool)
-    modes, pixels = static_tables_2d(estimator, spectrum.bins(), valid)
+    modes, pixels = static_tables_cartesian(estimator, spectrum.bins(), valid)
     first = np.array([c1 for c1, _ in pairs], dtype=np.int32)
     second = np.array([c2 for _, c2 in pairs], dtype=np.int32)
 
@@ -329,7 +354,7 @@ def build_spectrum_filters_2d(
 
     filling = estimator in ("nan_mask", "pbc_nan_mask") and valid is not None
     if estimator == "fft":
-        return SpectrumEstimatorFilters2D(
+        return SpectrumEstimatorFiltersCartesian(
             modes=real(modes),
             pixels=None,
             valid=None,
@@ -337,7 +362,7 @@ def build_spectrum_filters_2d(
             second=index(second),
             entries=None,
         )
-    return SpectrumEstimatorFilters2D(
+    return SpectrumEstimatorFiltersCartesian(
         modes=complex_(modes),
         pixels=real(pixels),
         valid=backend.asarray(valid, "bool", device) if filling else None,
@@ -350,11 +375,18 @@ def build_spectrum_filters_2d(
 # ---------------------------------------------------------------------- the estimators
 
 
-def estimate_fft_2d(backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D) -> Any:
+def _axes_cartesian(x: Any) -> tuple[int, ...]:
+    """The spatial axes of a field ``(Nb, Nc, *spatial)``, counted from the end."""
+    return tuple(range(2 - len(x.shape), 0))
+
+
+def estimate_fft_cartesian(
+    backend: Backend, x: Any, filters: SpectrumEstimatorFiltersCartesian
+) -> Any:
     """``fft`` (periodic, no missing pixel): ``(Nb, n_pairs, n_b)``, the spectrum of each pair
-    (``filters.first``, ``filters.second``) of the field ``x`` ``(Nb, Nc, N₁, N₂)``."""
+    (``filters.first``, ``filters.second``) of the field ``x`` ``(Nb, Nc, *spatial)``."""
     xp = backend.xp
-    spectrum = xp.fft.rfft2(x, norm="ortho")  # (Nb, Nc, N1, K2)
+    spectrum = xp.fft.rfftn(x, axes=_axes_cartesian(x), norm="ortho")  # (Nb, Nc, *half)
     a = xp.take(spectrum, filters.first, axis=1)
     b = xp.take(spectrum, filters.second, axis=1)
     product = xp.real(a) * xp.real(b) + xp.imag(a) * xp.imag(b)  # Re(a conj(b))
@@ -363,19 +395,22 @@ def estimate_fft_2d(backend: Backend, x: Any, filters: SpectrumEstimatorFilters2
     return backend.matmul(rows, xp.permute_dims(filters.modes, (1, 0)))
 
 
-def _bands_2d(
-    backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, shape: tuple[int, int]
-) -> Any:
-    """The band maps f_b of every map: ``(Nb, n_b, Nc, N₁, N₂)``, the bin before the channel, so
-    that the Gram product of :func:`estimate_bands_2d` needs no copy. The inverse FFT is given
-    ``shape``, the sizes (N₁, N₂) of the data: the half plane alone does not tell an odd N₂ from
-    N₂ - 1 (maths.md §1.9, "Band maps"; LF61)."""
+def _bands_cartesian(backend: Backend, x: Any, filters: SpectrumEstimatorFiltersCartesian) -> Any:
+    """The band maps f_b of every map: ``(Nb, n_b, Nc, *spatial)``, the bin before the channel, so
+    that the Gram product of :func:`estimate_bands_cartesian` needs no copy. The inverse FFT is
+    given the spatial sizes of the data: the half plane alone does not tell an odd last size N
+    from N - 1 (maths.md §1.9, "Band maps"; LF61)."""
     xp = backend.xp
-    spectrum = xp.fft.rfft2(x, norm="ortho")
-    return xp.fft.irfft2(spectrum[:, None] * filters.modes[:, None], s=shape, norm="ortho")
+    axes = _axes_cartesian(x)
+    spectrum = xp.fft.rfftn(x, axes=axes, norm="ortho")
+    sizes = tuple(int(n) for n in x.shape[2:])
+    bands = spectrum[:, None] * filters.modes[:, None]
+    return xp.fft.irfftn(bands, s=sizes, axes=axes, norm="ortho")
 
 
-def _filled_2d(backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, n_valid: int) -> Any:
+def _filled_cartesian(
+    backend: Backend, x: Any, filters: SpectrumEstimatorFiltersCartesian, n_valid: int
+) -> Any:
     """Each map with its missing pixels set to the mean of its ``n_valid`` valid pixels (maths.md
     §1.9, ``nan_mask``), with ``where``: the values at the missing pixels are never read."""
     xp = backend.xp
@@ -383,12 +418,12 @@ def _filled_2d(backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, n_
     if valid is None:  # no missing pixel: nothing to fill
         return x
     kept = xp.where(valid, x, xp.zeros_like(x))
-    mean = xp.sum(kept, axis=(-2, -1), keepdims=True) / n_valid
+    mean = xp.sum(kept, axis=_axes_cartesian(x), keepdims=True) / n_valid
     return xp.where(valid, kept, xp.broadcast_to(mean, x.shape))
 
 
-def estimate_bands_2d(
-    backend: Backend, x: Any, filters: SpectrumEstimatorFilters2D, n_valid: int
+def estimate_bands_cartesian(
+    backend: Backend, x: Any, filters: SpectrumEstimatorFiltersCartesian, n_valid: int
 ) -> Any:
     """``pbc_mask``, ``nan_mask`` and ``pbc_nan_mask``, told apart by their filters (the
     weights of the pixels, the valid pixels) and the plan's ``n_valid``: ``(Nb, n_pairs, n_b)``,
@@ -399,11 +434,10 @@ def estimate_bands_2d(
     of every channel with the band maps, ``(Nc, Nc)``, then the entries of the pairs; no copy of
     the band maps per pair."""
     xp = backend.xp
-    x = _filled_2d(backend, x, filters, n_valid)
-    n1, n2 = int(x.shape[-2]), int(x.shape[-1])
+    x = _filled_cartesian(backend, x, filters, n_valid)
     n_batch, n_channels = int(x.shape[0]), int(x.shape[1])
     n_bins = int(filters.pixels.shape[0])
-    bands = _bands_2d(backend, x, filters, (n1, n2))  # (Nb, n_b, Nc, N1, N2)
+    bands = _bands_cartesian(backend, x, filters)  # (Nb, n_b, Nc, *spatial)
     weighted = xp.reshape(bands * filters.pixels[:, None], (n_batch, n_bins, n_channels, -1))
     rows = xp.reshape(bands, (n_batch, n_bins, n_channels, -1))
     gram = backend.matmul(weighted, xp.permute_dims(rows, (0, 1, 3, 2)))  # (Nb, n_b, Nc, Nc)
@@ -411,16 +445,19 @@ def estimate_bands_2d(
     return xp.permute_dims(found, (0, 2, 1))  # (Nb, n_pairs, n_b)
 
 
-def spectrum_floats_2d(
-    backend: Backend, x: Any, spectrum: SpectrumEstimatorPlan2D, filters: SpectrumEstimatorFilters2D
+def spectrum_floats_cartesian(
+    backend: Backend,
+    x: Any,
+    spectrum: SpectrumEstimatorPlanCartesian,
+    filters: SpectrumEstimatorFiltersCartesian,
 ) -> Any:
     """The floats of the family ``"PS"`` in a buffer, ``(Nb, n_pairs · n_b)``: the spectrum of
     each channel pair of the filters, in this order (that of the chunks of ``"PS"`` in the
     layout), each followed by its n_b bins, one float each. ``x`` is the field
-    ``(Nb, Nc, N₁, N₂)``, its missing pixels never read; ``spectrum`` is the plan of the
+    ``(Nb, Nc, *spatial)``, its missing pixels never read; ``spectrum`` is the plan of the
     spectrum: its estimator and the denominator of the filling mean."""
     if spectrum.method == "fft":
-        found = estimate_fft_2d(backend, x, filters)
+        found = estimate_fft_cartesian(backend, x, filters)
     else:
-        found = estimate_bands_2d(backend, x, filters, spectrum.n_valid)
+        found = estimate_bands_cartesian(backend, x, filters, spectrum.n_valid)
     return backend.xp.reshape(found, (int(found.shape[0]), -1))

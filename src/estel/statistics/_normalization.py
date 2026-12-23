@@ -52,7 +52,7 @@ from ._layout import (
 
 if TYPE_CHECKING:
     from ..scattering._plan import ChannelPairs, STPlanSingleDomain, STPlanTensorProd
-    from ..spectra._estimators import SpectrumEstimatorPlan2D
+    from ..spectra._estimators import SpectrumEstimatorPlanCartesian
 
 
 NORMS = ("self", "ref", "none")
@@ -83,7 +83,7 @@ class SpectrumReference(NamedTuple):
 
 
 def spectrum_reference_of(
-    spectrum: SpectrumEstimatorPlan2D, pairs: ChannelPairs
+    spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
 ) -> SpectrumReference:
     """The :class:`SpectrumReference` of the spectrum ``spectrum`` of a plan whose channel pairs
     are ``pairs``: σᴾˢ exists for the channels with an auto spectrum, the True diagonal entries
@@ -779,7 +779,7 @@ def check_reference_single_domain(
 
 
 def _check_spectrum(
-    reference: _NormReference, spectrum: SpectrumEstimatorPlan2D, pairs: ChannelPairs
+    reference: _NormReference, spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
 ) -> None:
     """Raise unless ``reference`` holds σᴾˢ for the power spectrum ``spectrum`` of a plan of
     ``STOperator`` whose channel pairs are ``pairs`` (maths.md M-NORM, §1.9): the same n_b, J

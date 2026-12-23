@@ -47,7 +47,7 @@ stats = operator.apply(data)
 ```
 
 The statistics come in families: `mean` and `var`, the scattering statistics `S1` to `S4`, and
-`PS`, the power spectrum, which the operator computes on 2D data by default.
+`PS`, the power spectrum, which the operator computes on 1D and 2D data by default.
 {py:meth}`~estel.STStatistics.full_grid` returns one family as an array of the backend, with the
 batch axis first; after it come the channel axes, `(c,)` for mean and var and `(c1, c2)` for the others, then the scales and orientations:
 `(j, l)` for S1 and S2, `(j2, j3, l2, l3)` for S3, `(j1, j2, j3, l1, l2, l3)` for S4. A scale
