@@ -246,30 +246,33 @@ def _plan_of(key: str) -> STPlanTensorProd:
 
 @pytest.mark.maths("M-CANON")
 @pytest.mark.parametrize(
-    ("blocks", "J", "L"),
+    ("blocks", "J", "L", "cross_matrix"),
     [
-        pytest.param(["2D", "1D"], [1, 2], [4, 2], id="2D-1D"),
-        pytest.param(["1D", "2D"], [2, 1], [2, 4], id="1D-2D"),
-        pytest.param(["1D", "1D"], [2, 2], [2, 2], id="1D-1D"),
-        pytest.param(["1D", "1D"], [2, 2], [1, 2], id="1D-1D-L-1-2"),
-        pytest.param(["1D", "1D", "1D"], [1, 1, 1], [2, 2, 2], id="1D-1D-1D"),
+        pytest.param(["2D", "1D"], [1, 2], [4, 2], None, id="2D-1D"),
+        pytest.param(["1D", "2D"], [2, 1], [2, 4], None, id="1D-2D"),
+        pytest.param(["1D", "1D"], [2, 2], [2, 2], [[1, 1], [0, 0]], id="1D-1D-cross-matrix"),
+        pytest.param(["1D", "1D"], [2, 2], [1, 2], None, id="1D-1D-L-1-2"),
+        pytest.param(["1D", "1D", "1D"], [1, 1, 1], [2, 2, 2], None, id="1D-1D-1D"),
     ],
 )
 def test_the_entries_are_the_canonical_set(
     blocks: list[str],
     J: list[int],  # noqa: N803 (maths.md notation)
     L: list[int],  # noqa: N803
+    cross_matrix: list[list[int]] | None,
 ) -> None:
     """The entries that the layout stores, those real by construction, and the entry that each
     entry left out is read from, with its conjugation, are the oracle's
-    (``spec_canonical_sets_tensor_prod``; maths.md M-CANON), entry by entry, on two channels: on a
-    buffer of distinct values, the full grid of S1 to S4 holds at each position the value of its
-    source, exactly. ``to_vector`` and the vector of the loss are ``spec_flatten_canonical`` of
-    these full grids."""
+    (``spec_canonical_sets_tensor_prod``; maths.md M-CANON), entry by entry, on two channels, every
+    pair or those of a ``cross_matrix``: on a buffer of distinct values, the full grid of S1 to S4
+    holds at each position the value of its source, exactly. ``to_vector``, with and without
+    ``mask_st``, and the vector of the loss are ``spec_flatten_canonical`` of these full grids."""
     shape = tuple(n for b, j in zip(blocks, J, strict=True) for n in (4 * 2**j,) * AXES[b])
-    plan = _plan(np.zeros((1, 2, *shape)), blocks, [True] * len(blocks), J, L=L)
+    matrix = None if cross_matrix is None else np.array(cross_matrix, dtype=bool)
+    field = np.zeros((1, 2, *shape))
+    plan = _plan(field, blocks, [True] * len(blocks), J, L=L, cross_matrix=matrix)
     layout = _layout.layout_tensor_prod(plan)
-    sets = spec.spec_canonical_sets_tensor_prod([AXES[b] for b in blocks], J, L, 2)
+    sets = spec.spec_canonical_sets_tensor_prod([AXES[b] for b in blocks], J, L, 2, matrix)
     floats = np.random.default_rng(2).permutation(layout.n_floats) + 1.0
     buffer = _registry.current_backend().asarray(floats[None], "float64", None)
     stats = statistics_of(buffer, plan)
@@ -293,6 +296,11 @@ def test_the_entries_are_the_canonical_set(
     assert vector.shape == (layout.n_floats,)
     np.testing.assert_array_equal(_numpy(stats.to_vector()), vector)
     np.testing.assert_array_equal(_numpy(stats._to_loss_vector()), vector)
+    mask_st = np.random.default_rng(3).random(vector.shape[0]) < 0.5
+    np.testing.assert_array_equal(
+        _numpy(stats.to_vector(mask_st)),
+        spec_common.spec_flatten_canonical(grids, sets, mask_st=mask_st),
+    )
 
 
 @cache
@@ -413,7 +421,7 @@ def test_three_block_layout_holds_fewer_static_elements_than_coefficients() -> N
 
     The layout at J = (2, 2, 2): 594,300 coefficients of the canonical set (maths.md M-CANON), of
     the 751,513 of M-LOWPASS. Which entry each one is read from is derived on demand, never held
-    (``FamilyGrid.source``). Since LF6 a family has up to 2^(3B)
+    (``FamilyGrid.reads_in``). Since LF6 a family has up to 2^(3B)
     orientation shapes, each a kind: at J = (2, 1, 1), 82 kinds of S4 hold 82 x 4,096
     orientations, more than its coefficients."""
     layout, tables = _layout_and_tables(_three_blocks(2, 2, 2))

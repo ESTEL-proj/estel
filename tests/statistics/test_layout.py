@@ -219,8 +219,8 @@ def test_entries_left_out_are_read_from_those_kept(tmp_path: Path) -> None:
 def test_a_selection_keeps_the_canonical_set_where_it_can(dtype: str) -> None:
     """M-CANON, "Selections": one channel pair c1 ≤ c2 is the canonical set of that pair, here
     the vector of the channel computed alone; a selection along the scales stores the entries
-    that were stored at these scales; the order c1 > c2 of S4 stores every entry it holds, those
-    of j1 = j2 rebuilt."""
+    that were stored at these scales; the order c1 > c2 of S4 stores the entries that the order
+    c1 < c2 stores, those of j1 = j2 rebuilt."""
     stats = _two_channels()
     field = _field((1, 2, 16, 16))[:, :1]
     alone = _apply(Data2D(field, pbc=True), J_TWO_CHANNELS, norm="none")
@@ -240,6 +240,17 @@ def test_a_selection_keeps_the_canonical_set_where_it_can(dtype: str) -> None:
     np.testing.assert_array_equal(np.asarray(other.full_grid("S4")), full[:, 1, 0])
     assert other._layout.entries("S4").n_entries == np.count_nonzero(~np.isnan(full[0, 1, 0]))
     assert not (stored[:, 0] > stored[:, 1])[stored[:, 2] == stored[:, 3]].any()
+
+    # On 1D data with L = 2, that order stores l = 0 alone, as the order c1 < c2 does.
+    line = _line("none")
+    pair = line.select("S4", channel=(1, 0))
+    np.testing.assert_array_equal(
+        np.asarray(pair.full_grid("S4")), np.asarray(line.full_grid("S4"))[:, 1, 0]
+    )
+    of_order = [
+        line.select("S4", channel=p)._layout.entries("S4").positions for p in ((0, 1), (1, 0))
+    ]
+    np.testing.assert_array_equal(*of_order)
 
 
 def test_buffer_counts_one_float_per_real_entry() -> None:

@@ -616,7 +616,7 @@ def spec_flatten(
 
 # ---------------------------------------------------------------------- canonical set
 #
-# M-CANON (docs/maths.md, §1.16; LF20), written ahead of its engine (docs/agents/value_changes.md).
+# M-CANON (docs/maths.md, §1.16; LF20).
 # The engines of 1D and 2D data and of tensor products hold the canonical set:
 # ``cartesian.spec_apply`` and ``tensor_prod.spec_apply_tensor_prod`` flatten it, and the vectors
 # of their references come from these functions. For HEALPix data, whose part of the entry is

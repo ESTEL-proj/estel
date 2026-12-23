@@ -270,8 +270,9 @@ class STStatistics:
         M-CANON), and a selection keeps it where it can: along the scales, and for one channel pair
         ``channel=(a, b)`` with a ≤ b. A selection along the orientations stores every
         coefficient selected, and one that selects the order c1 > c2 of a cross S4 at j1 = j2
-        stores it, each rebuilt from the coefficient it equals or is the conjugate of: ``to_vector``
-        of such a selection then holds coefficients that the canonical set leaves out.
+        stores it, at the orientations that the other order stores, each rebuilt from the
+        coefficient it equals or is the conjugate of: ``to_vector`` of such a selection then holds
+        coefficients that the canonical set leaves out.
 
         Parameters
         ----------

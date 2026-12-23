@@ -158,7 +158,7 @@ class FamilyGrid:
     two channels exchanged; 0 for any other chunk. ``None`` with :attr:`turned`. Read-only.
 
     These two tables hold a few numbers per kind; which entry each one is read from, a table the
-    size of the orientations, is derived from them on demand (:attr:`source`)."""
+    size of the orientations, is derived from them on demand (:meth:`reads_in`)."""
 
     def __post_init__(self) -> None:
         if len(self.axes) != len(self.coords):
@@ -248,15 +248,19 @@ class FamilyGrid:
         return self.exchanged is not None
 
     def _reads(
-        self, kinds: NDArray[np.int64] | None = None
+        self, kinds: NDArray[np.int64]
     ) -> tuple[NDArray[np.int32], NDArray[np.bool_]] | None:
-        """:attr:`source` and :attr:`conjugate`, or ``None``: one row per kind of ``kinds`` (every
-        kind by default), derived from :attr:`turned`, :attr:`exchanged` and :attr:`shapes`
-        (:func:`_read_row`, cached)."""
+        """For the kinds ``kinds`` and each of their entries, each ``(len(kinds),
+        n_orientations)``: the source, the entry (among the orientations flattened in C order)
+        whose floats hold its value, itself for an entry that the chunk stores, another one for an
+        entry that the canonical set leaves out (maths.md M-CANON, "Rebuilding an entry left out"),
+        of its own chunk or, for a :attr:`mirrored` kind, of the chunk of the other channel order;
+        and whether the entry is the conjugate of its source, and not its copy. ``None`` when
+        every chunk stores every entry it holds. Derived from :attr:`turned`, :attr:`exchanged`
+        and :attr:`shapes` (:func:`_read_row`, cached), never held by the layout."""
         if self.turned is None or self.exchanged is None:
             return None
-        found = np.arange(self.exchanged.shape[0]) if kinds is None else kinds
-        n_kinds = int(found.shape[0])
+        n_kinds = int(kinds.shape[0])
         orientations = self.orientations
         rows = [
             _read_row(
@@ -266,36 +270,18 @@ class FamilyGrid:
                 tuple(bool(v) for v in self.turned[kind]),
                 int(self.exchanged[kind]),
             )
-            for kind in found.tolist()
+            for kind in kinds.tolist()
         ]
         size = self.n_orientations
         source = np.array([row[0] for row in rows], dtype=np.int32).reshape(n_kinds, size)
         conjugate = np.array([row[1] for row in rows], dtype=bool).reshape(n_kinds, size)
-        return source, conjugate & ~self.real[found]
-
-    @property
-    def source(self) -> NDArray[np.int32] | None:
-        """``(n_kinds, n_orientations)``: for each kind of chunk and each of its entries, the entry
-        (among the orientations flattened in C order) whose floats hold its value: itself for an
-        entry that the chunk stores, another one for an entry that the canonical set leaves out
-        (maths.md M-CANON, "Rebuilding an entry left out"), of its own chunk or, for a
-        :attr:`mirrored` kind, of the chunk of the other channel order. ``None`` when every chunk
-        stores every entry it holds. Derived on demand, never held by the layout."""
-        found = self._reads()
-        return None if found is None else found[0]
-
-    @property
-    def conjugate(self) -> NDArray[np.bool_] | None:
-        """``(n_kinds, n_orientations)``: whether the entry is the conjugate of its
-        :attr:`source`, and not its copy; ``None`` with :attr:`source`."""
-        found = self._reads()
-        return None if found is None else found[1]
+        return source, conjugate & ~self.real[kinds]
 
     @property
     def mirrored(self) -> NDArray[np.bool_] | None:
-        """``(n_kinds,)``: whether the chunks of the kind store nothing, their :attr:`source` being
-        entries of the chunk with the two channels exchanged (:attr:`exchanged` 2); ``None`` with
-        :attr:`source`."""
+        """``(n_kinds,)``: whether the chunks of the kind store nothing, their entries read from
+        the chunk with the two channels exchanged (:attr:`exchanged` 2); ``None`` with
+        :attr:`exchanged`."""
         if self.exchanged is None:
             return None
         found: NDArray[np.bool_] = np.asarray(self.exchanged == 2, dtype=bool)
@@ -339,8 +325,8 @@ class FamilyGrid:
     @property
     def stored(self) -> NDArray[np.bool_]:
         """``(n_kinds, n_orientations)``: the entries whose floats the chunks of each kind hold:
-        those of :attr:`exists`, but the entries read from another one (:attr:`source`; maths.md
-        M-CANON)."""
+        those of :attr:`exists`, but the entries read from another one (:meth:`reads_in`;
+        maths.md M-CANON)."""
         return self._stored(np.arange(self.real.shape[0], dtype=np.int64))
 
     def _stored(self, kinds: NDArray[np.int64]) -> NDArray[np.bool_]:
@@ -368,10 +354,10 @@ class FamilyGrid:
     def reads_in(
         self, shape: tuple[int, ...], kinds: NDArray[np.int64]
     ) -> tuple[NDArray[np.int64], NDArray[np.bool_]] | None:
-        """:attr:`source` and :attr:`conjugate` for the kinds ``kinds`` at the orientations of the
-        corner ``shape``, which these kinds hold, each ``(len(kinds), prod(shape))``, the sources
-        as positions in the C order of the corner; ``None`` when every chunk stores every entry it
-        holds."""
+        """The sources and the conjugations of :meth:`_reads` for the kinds ``kinds``, at the
+        orientations of the corner ``shape``, which these kinds hold, each ``(len(kinds),
+        prod(shape))``, the sources as positions in the C order of the corner; ``None`` when every
+        chunk stores every entry it holds."""
         found = self._reads(kinds)
         if found is None:
             return None
@@ -560,7 +546,7 @@ def _family(
 # ---------------------------------------------------------------------- the canonical set
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.lru_cache(maxsize=512)
 def _read_row(
     orientations: tuple[int, ...],
     n_filters: int,
@@ -568,8 +554,7 @@ def _read_row(
     turned: tuple[bool, ...],
     exchanged: int,
 ) -> tuple[NDArray[np.int32], NDArray[np.bool_]]:
-    """One row of ``FamilyGrid.source`` and one of ``FamilyGrid.conjugate``, read-only, for a
-    kind of chunks with the orientation shape ``shape`` and the rule ``turned``, ``exchanged`` (the
+    """One row of each table of ``FamilyGrid._reads``, read-only, for a kind of chunks with the orientation shape ``shape`` and the rule ``turned``, ``exchanged`` (the
     fields of the same names): each entry left out replaced by the entry it is read from, in the
     order of M-CANON ("Rebuilding an entry left out"). An orientation of a pair of conjugate filters
     that is not kept is replaced by the other one, with a conjugation for the last filter; then the

@@ -1,6 +1,6 @@
-"""The oracle of the canonical coefficient set, M-CANON (``docs/maths_step2.md`` §6.5; register
-card LF20), written ahead of its engine (``docs/agents/value_changes.md``), with its independent
-check.
+"""The oracle of the canonical coefficient set, M-CANON (``docs/maths.md`` §1.16, and
+``docs/maths_step2.md`` §6.5 for HEALPix data, whose engine follows; register card LF20), with its
+independent check.
 
 The independent check is the one the card names in "Done when", and M-CANON in "Checked by", on
 seeded data in every geometry:
@@ -17,10 +17,11 @@ seeded data in every geometry:
 - **the vector**: its squared distance between two fields equals the complex loss of M-SYN-LOSS
   on the canonical set, computed here from the full grids (``TestVector``).
 
-The statistics are those of the oracle of each geometry, unchanged: ``spec_apply``,
-``spec_apply_healpix`` and ``spec_apply_tensor_prod`` return the full grids, and nothing in them
-calls the functions tested here. Comparisons of two float64 computations use
-``[rounding.float64]`` of ``tests/tolerances.toml``, atol relative to the largest expected value.
+The statistics are those of the oracle of each geometry: ``spec_apply``, ``spec_apply_healpix``
+and ``spec_apply_tensor_prod`` return the full grids, which do not come from the functions tested
+here; only their option ``flatten``, not used here, calls them. Comparisons of two float64
+computations use ``[rounding.float64]`` of ``tests/tolerances.toml``, atol relative to the largest
+expected value.
 
 A disagreement is a finding about the entry or the oracle: do not change the oracle or a test to
 make them agree; report the case on the card's issue.

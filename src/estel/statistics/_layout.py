@@ -8,7 +8,7 @@ real entry as one float (mean, var, the auto S1 and S2, the diagonal of S4, ever
 each complex entry as two consecutive floats, (re, im). On 1D and 2D data and tensor products
 the buffer holds the canonical set (maths.md M-CANON; LF20): one entry of each group of
 coefficients that equal one another or their conjugates, the others being read from it
-(``FamilyGrid.source``, ``conjugate``, ``mirrored``; :func:`unpack`), and the entries whose last
+(``FamilyGrid.turned``, ``exchanged``; :func:`unpack`), and the entries whose last
 filter is the low-pass filter as one float. On HEALPix data STL's conjugate duplicates are kept
 (reference, §10.5.8, option a) until their engine follows. Nothing is NaN: absent coefficients
 are not stored.
@@ -867,7 +867,7 @@ def unpack_spec(layout: Layout, name: str, chunks: NDArray[np.int64], parts: int
 
 
 def _unpack_rebuilt(layout: Layout, name: str, chunks: NDArray[np.int64], parts: int) -> Unpack:
-    """:func:`unpack_spec` for a family that leaves entries out (``FamilyGrid.source``; maths.md
+    """:func:`unpack_spec` for a family that leaves entries out (``FamilyGrid.reads_in``; maths.md
     M-CANON, "Rebuilding an entry left out"): each entry is read from the floats of its source,
     in its own chunk or, for a chunk of the other channel order (``FamilyGrid.mirrored``), in the
     chunk with the channels exchanged, its imaginary part with the sign changed when it is the
