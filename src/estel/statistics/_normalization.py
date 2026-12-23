@@ -789,7 +789,9 @@ def _check_spectrum(
         raise ValueError(
             "the reference holds no power spectrum, and these statistics hold one: normalise "
             "with statistics computed with the power spectrum (compute_PS=True), with the same "
-            f"n_bins, J and Jmin, {expected._asdict()} (maths.md M-NORM, §1.9)."
+            f"n_bins, J and Jmin, {expected._asdict()}, or build this operator with "
+            "compute_PS=False, as for the statistics of 1D data written before ESTEL computed "
+            "their spectrum (maths.md M-NORM, §1.9)."
         )
     found = reference.spectrum.parameters
     mismatches = [

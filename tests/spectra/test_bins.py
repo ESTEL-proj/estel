@@ -1,7 +1,8 @@
-"""The bins of the 2D power spectrum and the Bessel function J₀ of the library (task T4.1,
-issue #24; maths.md §1.9; decision on #149).
+"""The bins of the power spectrum and the Bessel function J₀ of the library (task T4.1,
+issue #24; LF10; maths.md §1.9, §2.7; decision on #149).
 
-The bins themselves are compared with STL's in ``tests/parity/test_spectrum.py``. Here: J₀,
+The 2D bins are compared with STL's in ``tests/parity/test_spectrum.py``, those of 1D data with
+the oracle here. And J₀,
 which the library implements in NumPy without SciPy and without the oracle's code, against its
 power series summed exactly in ``decimal``, to the absolute 1e-12 of §1.9, on [0, 256 π] (images up
 to 512 pixels), at the boundaries of its three regions (8 and 25), the first zeros, the
@@ -11,6 +12,7 @@ neighbourhood of x = 5, and points spread over the range.
 from __future__ import annotations
 
 import math
+import tracemalloc
 from decimal import Decimal, localcontext
 
 import numpy as np
@@ -92,3 +94,13 @@ def test_bins_of_1d_data_equal_the_oracle(n: int, J: int, Jmin: int, n_bins: int
     np.testing.assert_allclose(bins.norm, oracle["norm"], rtol=1e-13)
     np.testing.assert_array_equal(bins.radial, np.arange(n // 2 + 1))
     assert bins.mode_weights.sum() == n
+
+
+def test_bins_of_a_long_signal_take_memory_in_proportion_to_it() -> None:
+    """Every operator on 1D data builds the bins by default, on signals of any length: their memory
+    grows as the number of pixels times that of bins, not as its square (8 GB here)."""
+    tracemalloc.start()
+    bins = log_gaussian_bins_cartesian(Data1D, (65536,), 14, 0, 39)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 20 * bins.windows.nbytes  # 200 MB

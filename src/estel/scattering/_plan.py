@@ -955,8 +955,7 @@ def _spectrum_single_domain(
     method: object = "auto",
 ) -> SpectrumEstimatorPlanCartesian | None:
     """The :class:`SpectrumEstimatorPlanCartesian` of :func:`build_plan_single_domain`, or ``None``
-    without
-    ``compute_PS``, whose options must then keep their defaults (decision on #148).
+    without ``compute_PS``, whose options must then keep their defaults (decision on #148).
     ``compute_PS=None`` means the default: the spectrum on 1D and 2D data, none on data without
     one, where ``compute_PS=True`` or a spectrum option raises :func:`spectrum_only_cartesian`."""
     if not resolve_compute_ps(compute_ps, wavelets.geometry):

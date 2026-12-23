@@ -232,9 +232,11 @@ def _operator(
         )  # fmt: skip
     options: dict[str, Any] = {}
     if p["geometry"] in GEOMETRIES:
-        # The cases of 1D data record no spectrum, which ESTEL did not compute when they were made
-        # (LF10 added it, on by default).
-        options["compute_PS"] = p.get("compute_PS", False)
+        # The cases of 1D data were made before their spectrum (LF10), on by default since: those
+        # that do not record compute_PS have none. A 2D case must record it.
+        options["compute_PS"] = (
+            p.get("compute_PS", False) if p["geometry"] == "1d" else p["compute_PS"]
+        )
         if options["compute_PS"]:
             spectrum = p["spectrum"]
             options.update(

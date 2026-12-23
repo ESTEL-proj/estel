@@ -73,7 +73,9 @@ def test_norm_ref_takes_a_reference_with_the_same_spectrum() -> None:
     with pytest.raises(ValueError, match=r"n_bins = 6 \(the operator has 5\)"):
         _operator(other, n_bins=5).apply(other, ref=stored, norm="ref")
     without = _operator(target, compute_PS=False).apply(target)
-    with pytest.raises(ValueError, match=r"holds no power spectrum"):
+    with pytest.raises(
+        ValueError, match=r"holds no power spectrum.*or build this operator with compute_PS=False"
+    ):
         loading.apply(other, ref=without, norm="ref")
     with pytest.raises(ValueError, match=r'norm="ref" needs a reference'):
         loading.apply(other, norm="ref")
@@ -349,6 +351,11 @@ def test_the_spectrum_of_1d_data_is_saved_and_computed_again(tmp_path: Path) -> 
     again = STOperator.from_statistics(STStatistics.load(tmp_path / "without.npz"))
     assert again.plan == without._plan
     assert again.plan._spectrum_plan is None
+    # Such statistics as a reference: refused by the default operator, taken by one without PS.
+    with pytest.raises(ValueError, match=r"or build this operator with compute_PS=False"):
+        _operator(data, 4).apply(data, ref=without, norm="ref")
+    same = _operator(data, 4, compute_PS=False).apply(data, ref=without, norm="ref")
+    np.testing.assert_array_equal(_numpy(same.to_vector()), _numpy(without.to_vector()))
 
 
 def test_from_statistics_computes_the_spectrum_again() -> None:

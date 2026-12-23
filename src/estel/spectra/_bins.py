@@ -260,13 +260,11 @@ def _borders_2d(windows: NDArray[np.float64], n_max: int) -> NDArray[np.int64]:
 
 def _borders_1d(windows: NDArray[np.float64], n_max: int) -> NDArray[np.int64]:
     """β_b in 1D (maths.md §2.7): g_b(rho) = 1 / (2 N_max) Σ_k nu_k W_b(k) cos(π rho k / N_max) at
-    the integer radii rho = 0 … N_max, nu_k = 1 for k = 0 and k = N_max and 2 otherwise, the
-    inverse discrete Fourier transform of the window on 2 N_max pixels, and the energy
-    2 g_b(rho)² per unit of radius. From W_b, not √W_b (OP-96)."""
-    grid = np.arange(n_max + 1, dtype=np.float64)
-    counts = np.where((grid == 0) | (grid == n_max), 1.0, 2.0)
-    kernel = np.cos(math.pi * np.outer(grid, grid) / n_max)  # [rho, k]
-    g = np.matmul(windows * counts[None, :], kernel.T) / (2.0 * n_max)  # (n_b, rho)
+    the integer radii rho = 0 … N_max, nu_k = 1 for k = 0 and k = N_max and 2 otherwise, and the
+    energy 2 g_b(rho)² per unit of radius. From W_b, not √W_b (OP-96). The sum is the inverse real
+    FFT of the window on 2 N_max pixels, and is computed so: the table of the cosines would hold
+    N_max² entries, 8 GB for a signal of 65,536 pixels."""
+    g = np.fft.irfft(windows, n=2 * n_max, axis=1)[:, : n_max + 1]  # (n_b, rho)
     return _borders_of_energy_cartesian(2.0 * g**2)
 
 

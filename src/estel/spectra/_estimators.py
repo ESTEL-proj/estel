@@ -86,12 +86,11 @@ class SpectrumEstimatorPlanCartesian:
     """The static description of the power spectrum of 1D or 2D data (maths.md §1.9, "Range",
     "Number of bins", "Choice of estimator"; §2.7; tasks T4.4, T4.1, LF10): how many bins, J,
     J_min, the estimator chosen at construction, and the geometry and spatial shape whose
-    bins, windows and borders it reads
-    (:meth:`bins`, ``spectra._bins.log_gaussian_bins_cartesian``, built once in NumPy). Hashable. In
-    the plan of ``STOperator`` its channel pairs are those of the plan
-    (``STPlanSingleDomain.pairs``): the pairs c1 ≤ c2 of S1 and S2, one matrix for the scattering
-    statistics and the spectrum (M-CHAN; decision on #148); σᴾˢ exists for the channels of
-    ``pairs.auto`` (M-NORM, OP-30)."""
+    bins, windows and borders it reads (:meth:`bins`,
+    ``spectra._bins.log_gaussian_bins_cartesian``, built once in NumPy). Hashable. In the plan of
+    ``STOperator`` its channel pairs are those of the plan (``STPlanSingleDomain.pairs``): the pairs
+    c1 ≤ c2 of S1 and S2, one matrix for the scattering statistics and the spectrum (M-CHAN;
+    decision on #148); σᴾˢ exists for the channels of ``pairs.auto`` (M-NORM, OP-30)."""
 
     n_bins: int
     """n_b, the number of bins: given, or max(4, round(3 (J - 1 - J_min)))."""
@@ -180,14 +179,16 @@ def build_spectrum_plan_cartesian(
             # no way out: the advice is not that of an even size.
             raise ValueError(
                 f"Jmin={Jmin} with J = {j_ps}: the power spectrum needs 0 ≤ Jmin ≤ J - 2 "
-                f"(maths.md §1.9, OP-93), and the data have an odd size, {tuple(spatial_shape)}, "
+                f"(maths.md §1.9, §2.7, OP-93), and the data have an odd size, "
+                f"{tuple(spatial_shape)}, "
                 "on which the scattering statistics take J = 1 only (M-DATA-2D, M-DATA-1D, OP-8): "
                 "with the spectrum, STOperator needs even sizes (OP-97). Pass compute_PS=False, or "
                 "crop or pad the data to even sizes."
             )
         raise ValueError(
             f"Jmin={Jmin} with J = {j_ps}: the power spectrum needs 0 ≤ Jmin ≤ J - 2 (maths.md "
-            "§1.9, OP-93). Pass compute_PS=False, a smaller Jmin, or use larger data (a larger J)."
+            "§1.9, §2.7, OP-93). Pass compute_PS=False, a smaller Jmin, or use larger data (a "
+            "larger J)."
         )
     bins_advice = (
         "pass a positive integer, None for max(4, round(3 (J - 1 - Jmin))) bins, about three per "
@@ -294,10 +295,9 @@ def static_tables_cartesian(
     estimator: str, bins: SpectrumBinsCartesian, valid: NDArray[np.bool_] | None
 ) -> tuple[NDArray[np.float64], NDArray[np.float64] | None]:
     """The two float tables of :class:`SpectrumEstimatorFiltersCartesian` for ``estimator`` on the
-    bins
-    ``bins``, in NumPy float64; ``valid`` is the valid pixels (``None`` without missing pixels).
-    The hard masks M_b are built here only, for ``pbc_mask`` and ``pbc_nan_mask``. Every bin has
-    a pixel to average: the plan checked it (:func:`check_bins_cartesian`)."""
+    bins ``bins``, in NumPy float64; ``valid`` is the valid pixels (``None`` without missing
+    pixels). The hard masks M_b are built here only, for ``pbc_mask`` and ``pbc_nan_mask``. Every
+    bin has a pixel to average: the plan checked it (:func:`check_bins_cartesian`)."""
     modes = bins.mode_windows()  # W_b at each mode of the half plane
     n_bins = int(modes.shape[0])
     if estimator == "fft":
@@ -330,8 +330,7 @@ def build_spectrum_filters_cartesian(
     device: Any,
 ) -> SpectrumEstimatorFiltersCartesian:
     """The :class:`SpectrumEstimatorFiltersCartesian` of the plan of the spectrum ``spectrum`` for
-    data
-    with the missing pixels ``mask`` (True = missing, or ``None``) and ``n_channels`` channels,
+    data with the missing pixels ``mask`` (True = missing, or ``None``) and ``n_channels`` channels,
     whose spectrum is that of the channel pairs ``pairs`` (in the order of the chunks of
     ``"PS"``), on ``backend`` in ``dtype`` on ``device``: cast once (reference, §3.1, rules 4
     and 7)."""

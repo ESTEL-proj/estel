@@ -224,7 +224,9 @@ def structure(link: Callable[[type], str | None]) -> tuple[str, list[str], list[
     top = float(HEADER)
     for i, (label, row) in enumerate(zip(labels, cells, strict=True)):
         band = "band-even" if i % 2 == 0 else "band-odd"
-        out.append(f'<rect class="{band}" x="0" y="{top}" width="{width}" height="{heights[i]}"/>')
+        out.append(
+            f'<rect class="{band}" x="0" y="{top}" width="{width}" height="{heights[i]}"/>'
+        )
         out.append(f'<text class="family" x="10" y="{top + 24}">{html.escape(label)}</text>')
         if uses[i]:
             out.append(f'<text class="builds-on" x="10" y="{top + 42}">uses:</text>')

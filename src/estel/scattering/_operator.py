@@ -88,14 +88,13 @@ class STOperator:
         ``norm="self"`` and ``norm="ref"`` need the diagonal entry of every channel (OP-30).
     compute_PS : bool or None
         Whether the statistics hold the power spectrum, the family ``"PS"`` (maths.md §1.9,
-        §2.7): by default (``None``) True for 1D and 2D data; HEALPix data have none yet (LF24),
-        where ``None`` leaves it out and True raises. It is computed
-        on the field after the standardisation, with the channel pairs of ``cross_matrix``,
-        over the band of the operator's J, given or by default: the centres of its scales 0 to
-        J - 1 (maths.md §1.9, "Range"); it needs J ≥ 2 + Jmin (OP-93), so at least 16 pixels
-        along each axis at the default J: pass ``compute_PS=False`` on smaller data. The
-        spectrum itself takes
-        even and odd sizes (LF61), but the scattering statistics computed with it need sizes
+        §2.7): by default (``None``) True for 1D and 2D data; HEALPix data have none yet (LF24):
+        ``None`` leaves it out and True raises. It is computed on the field after the
+        standardisation, with the channel pairs of ``cross_matrix``, over the band of the
+        operator's J, given or by default: the centres of its scales 0 to J - 1 (maths.md §1.9,
+        "Range"). It needs J ≥ 2 + Jmin (OP-93), so at least 16 pixels along each axis at the
+        default J: pass ``compute_PS=False`` on smaller data or with ``J=1``. The spectrum itself
+        takes even and odd sizes (LF61), but the scattering statistics computed with it need sizes
         divisible by 2^(J-1) (OP-8), so even sizes here, since J ≥ 2 (OP-97).
     n_bins : int or None
         The number of bins of the spectrum: by default max(4, round(3 (J - 1 - Jmin))).
