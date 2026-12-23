@@ -476,7 +476,7 @@ W_b(k) = \exp\Big(-\frac{(\ln k - \ln c_b)^2}{2\Delta^2}\Big), \qquad W_b(0) = 0
 
 #### Estimators
 
-All use the orthonormal 2D FFT, x̂ = FFT2(x) / √(N₁N₂), on the half plane of the last axis (`rfft2`). **Only the real part** of cross-spectra is computed. **⚠ OP-19**
+All use the orthonormal 2D FFT, x̂ = FFT2(x) / √(N₁N₂), on the half plane of the last axis (`rfft2`). **Only the real part** of cross-spectra is computed, and nothing is lost: the average of a cross-spectrum of real fields over a radial frequency is real. For a real field x̂(−𝐤) = conj(x̂(𝐤)), and 𝐤 and −𝐤 belong to the same radial frequency, so their two terms of a sum over it are conjugates, and add to twice their real part. The `fft` estimator counts each mode of the half plane with its weight w\_𝐤, so its real part is the sum over the full plane; the band maps of the other three estimators are real. The phase between two channels along a direction, which no average over a radial frequency holds, would be another statistic (decision of 20 November 2026; LF53). **Checked** on the full plane: the sums of x̂\_{c₁} conj(x̂\_{c₂}) over each radial frequency have an imaginary part below 1e-12 of the largest of them, on two channels shifted against each other, whose modes one by one are complex, and the band maps computed with the complex inverse FFT are real to the same tolerance. OP-19 is closed.
 
 **`fft`** (periodic, no missing data): the radial spectrum is, with w\_𝐤 the half-plane weight of the mode (2, or 1 for the zero and Nyquist columns),
 
@@ -650,7 +650,7 @@ Grouped in three categories: (A) points that affect values or correctness, (B) c
 | OP-16 | Definition of cross-channel S1, with ε = 10⁻⁸ | reproduce; LF28 | reproduced |
 | OP-17 | `angular_fourier` (STL's `to_angular_ft`) keeps all L harmonics by default, contrary to a code comment | reproduce, document | reproduced |
 | OP-18 | Gradients through the normalisation reference: decided, they follow from the mode (LF21, closed): with `norm="self"` the reference is part of the computation and gradients flow through it; with `norm="ref"` it is a constant | decided: nothing else to design | closed |
-| OP-19 | Only the real part of cross-spectra is kept | reproduce, document; LF53 | reproduced |
+| OP-19 | Only the real part of cross-spectra is kept | nothing to keep: averaged over a radial frequency, a cross-spectrum of real fields is real, so the part left out is null (M-PS-2D, "Estimators"; decision of 20 November 2026, LF53) | closed |
 | OP-20 | The spectrum code requires even sizes (inverse FFT width): the three band-map estimators fail when the last size is odd; STL computes `fft` on any size (§1.9) | decided on #148: in 1.0.0 the spectrum required even sizes for every estimator, `fft` included, with a clear error at construction. ESTEL's band maps were already computed with the sizes of the data given to the inverse FFT, and its N\_k already counted the last column of an odd width twice: LF61 specifies both (§1.9, "Band maps", "Bin normalisation") and removes the refusal, so that every estimator accepts even and odd sizes; STL gives no value for the three band-map estimators on an odd last size, so parity is not concerned. What is left, the sizes of the scattering loop, is OP-97 | closed |
 | OP-21 | Spectrum border mask at 60 % of the point-spread energy, hard by default | reproduce; LF7 | reproduced |
 | OP-22 | Orientation convention: θ\_ℓ = πℓ/L + π/2 from axis 1 | reproduce, document; a change of convention is card LF80 | reproduced |

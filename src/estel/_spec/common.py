@@ -913,10 +913,13 @@ def spec_flatten_canonical(
     statistics hold it, each in the row-major order of its full grid; of S1 to S4, the kept
     entries of ``sets`` (``spec_canonical_sets``) only; without the NaN entries. An entry real by
     construction gives one real, its real part; any other gives two, its real part then its
-    imaginary part. Every entry of ``mean``, ``var`` and PS is kept and gives one real. The batch
-    axis, ``keep_batch_dim``, ``mean_along_batch`` and ``mask_st`` are those of ``spec_flatten``
-    (M-FLAT). The statistics are normalised or not, and not reduced: reduced statistics keep
-    the vector of ``spec_flatten`` for now (M-CANON, "Reduced statistics").
+    imaginary part: so do the cross-channel S1 and S2, whose imaginary part M-FLAT's real form
+    leaves out (M-CANON, "Cross-channel S1 and S2 (LF53)"), but at the scale with the low-pass
+    filter in every block, where they are real. Every entry of ``mean``, ``var`` and PS is kept
+    and gives one real, a cross PS included: averaged over a radial frequency it is real. The
+    batch axis, ``keep_batch_dim``, ``mean_along_batch`` and ``mask_st`` are those of
+    ``spec_flatten`` (M-FLAT). The statistics are normalised or not, and not reduced: reduced
+    statistics keep the vector of ``spec_flatten`` for now (M-CANON, "Reduced statistics").
 
     The squared Euclidean norm of the vector is the sum of the squared moduli of the kept
     entries, so the squared distance of two such vectors is the loss of the syntheses on the
