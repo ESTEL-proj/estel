@@ -356,8 +356,8 @@ def spec_missing_fraction_cartesian(
 ) -> Array:
     """The missing fraction of M-DOWN-MASK2, ``f = D^steps(m)``: the invalid pixels ``invalid``
     of a map, as a 0/1 map, through ``steps`` steps of M-DOWN without mask, and through Φ after
-    them if ``smooth`` (M-LOWPASS without the stride). Implements M-DOWN-MASK2 of
-    ``docs/maths_step2.md`` (register card LF52), ahead of its engine
+    them if ``smooth`` (the Φ of M-LOWPASS: M-DOWN without the stride). Implements M-DOWN-MASK2
+    of ``docs/maths_step2.md`` (register card LF52), ahead of its engine
     (``docs/agents/value_changes.md``).
 
     No threshold is applied between the steps. With the negative taps of the smoothing kernels

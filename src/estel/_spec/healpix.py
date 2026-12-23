@@ -535,8 +535,8 @@ def spec_missing_fraction_healpix(invalid: NDArray[np.bool_], matrices: Sequence
     ahead of its engine (``docs/agents/value_changes.md``).
 
     Each matrix is a decimation of ``spec_decimation_healpix`` or, last, the smoothing Φ of
-    ``spec_smoothing_healpix``. Their weights are positive and each row sums to 1, on a partial
-    sky too, so f stays in [0, 1]. No threshold is applied between the steps.
+    ``spec_smoothing_healpix``. Their weights are not negative and each row sums to 1, on a
+    partial sky too, so f stays in [0, 1]. No threshold is applied between the steps.
     """
     fraction: Array = invalid.astype(np.float64)
     for matrix in matrices:
@@ -545,7 +545,7 @@ def spec_missing_fraction_healpix(invalid: NDArray[np.bool_], matrices: Sequence
 
 
 def spec_downsample_linear_healpix(
-    y: Array, invalid: Mask, matrices: Sequence[Array]
+    y: Array, matrices: Sequence[Array], invalid: Mask = None
 ) -> tuple[Array, Mask]:
     """A map ``(..., N)`` through the linear steps ``matrices``, and its invalid pixels there,
     from its invalid pixels ``invalid``, with a mask through linear downsamplings. Implements
@@ -939,7 +939,7 @@ def spec_maps_linear_healpix(
     start = x if invalid is None else np.where(invalid, 0.0, x)
     first, mask0, mask1 = [], [], []
     for j in range(J):
-        field, field_invalid = spec_downsample_linear_healpix(start, invalid, down[:j])
+        field, field_invalid = spec_downsample_linear_healpix(start, down[:j], invalid)
         first.append(spec_conv_healpix(field, levels[j]["conv"], kernel))
         mask0.append(field_invalid)
         mask1.append(spec_support_healpix(field_invalid, levels[j]["conv"]))
@@ -948,7 +948,7 @@ def spec_maps_linear_healpix(
     for j2 in range(J):
         for j3 in range(j2, J):
             modulus, modulus_invalid = spec_downsample_linear_healpix(
-                np.abs(first[j2]), mask1[j2], down[j2:j3]
+                np.abs(first[j2]), down[j2:j3], mask1[j2]
             )
             second[j2, j3] = spec_conv_healpix(modulus, levels[j3]["conv"], kernel)
             mask2[j2, j3] = spec_support_healpix(modulus_invalid, levels[j3]["conv"])
@@ -1187,8 +1187,9 @@ def spec_maps_lowpass_linear_healpix(
     - ``"arms"[j1]`` for j₁ < J: the chain of U_{j₁}, from its layer-1 mask, through its
       J - 1 - j₁ decimations and Φ, with ``"mask_arms"[j1]``;
     - ``"mask_lowpass_arm"``: the mask of the arm Φ U_J, a new chain of one step from the invalid
-      pixels of X, which are 0 or 1; the statistics build the arm itself, as they do today, since
-      one step from a 0/1 mask is M-DOWN-MASK with τ = 0.33.
+      pixels of X, which are 0 or 1; the statistics build the arm itself, as they do today
+      (``spec_downsample_healpix`` with Φ): one step from a 0/1 mask is M-DOWN-MASK with
+      τ = 0.33, and the pixels its means read are those of this mask.
 
     Without a mask every mask is ``None`` and the maps are those of ``spec_maps_lowpass_healpix``,
     bit for bit.
@@ -1198,14 +1199,14 @@ def spec_maps_lowpass_linear_healpix(
     down = [levels[d]["down"] for d in range(J - 1)]
     smoothing = spec_smoothing_healpix(levels[J - 1]["nside"], levels[J - 1]["cell_ids"])
     start = x if invalid is None else np.where(invalid, 0.0, x)
-    lowpass, mask_lowpass = spec_downsample_linear_healpix(start, invalid, [*down, smoothing])
+    lowpass, mask_lowpass = spec_downsample_linear_healpix(start, [*down, smoothing], invalid)
     arms, mask_arms = {}, {}
     for j1 in range(J):
-        field, field_invalid = spec_downsample_linear_healpix(start, invalid, down[:j1])
+        field, field_invalid = spec_downsample_linear_healpix(start, down[:j1], invalid)
         modulus = np.abs(spec_conv_healpix(field, levels[j1]["conv"], kernel))
         modulus_invalid = spec_support_healpix(field_invalid, levels[j1]["conv"])
         arms[j1], mask_arms[j1] = spec_downsample_linear_healpix(
-            modulus, modulus_invalid, [*down[j1:], smoothing]
+            modulus, [*down[j1:], smoothing], modulus_invalid
         )
     mask_lowpass_arm = None
     if mask_lowpass is not None:
