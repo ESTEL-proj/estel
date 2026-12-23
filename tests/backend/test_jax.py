@@ -314,6 +314,23 @@ def test_lbfgs_state_is_numpy_and_resumes_bit_for_bit(tmp_path: Any) -> None:
         backend.lbfgs(fun, first.x, max_iter=4, state=state, **{**settings, "history_size": 5})
 
 
+def test_lbfgs_reads_the_state_of_the_locked_optax() -> None:
+    """The names of the saved state are those of the leaves of optax's state in the version of
+    ``uv.lock``, which the error for another state advises; a state with other leaves is
+    refused."""
+    assert optax.__version__ == _optim.TESTED_OPTAX, (
+        "uv.lock installs another optax: check _LEAVES of estel/backend/jax/_optim.py against "
+        "the state of its optax.lbfgs, then update TESTED_OPTAX."
+    )
+    state = optax.lbfgs(memory_size=2).init(jnp.zeros(3, dtype="float32"))
+    saved = _optim._state_to_numpy(state)
+    assert tuple(saved) == ("backend", *_optim._LEAVES)
+    assert saved["diff_params_memory"].shape == (2, 3)
+    assert state[0]._fields + state[2]._fields[:-1] + state[2].info._fields == _optim._LEAVES
+    with pytest.raises(RuntimeError, match="does not support this version of optax"):
+        _optim._state_to_numpy(state[:1])
+
+
 def test_lbfgs_keeps_its_compiled_iteration_while_the_loss_lives() -> None:
     """The compiled iteration of a loss is kept by the loss itself, weakly: a new run on the same
     loss traces nothing, and the entry goes when the loss does, with what it compiled."""

@@ -58,6 +58,10 @@ LINE_SEARCH_STEPS = 20
 """The evaluations one line search may make: the default of ``optax.lbfgs`` (PyTorch's strong
 Wolfe search stops after 25)."""
 
+TESTED_OPTAX = "0.2.9"
+"""The version of optax in ``uv.lock``, whose state :data:`_LEAVES` names: the version an error
+advises when another optax keeps another state."""
+
 # The leaves of the state of optax.lbfgs, in the order jax.tree_util flattens them: those of
 # scale_by_lbfgs (the iteration count, the iterate and the gradient before the last step, the
 # correction pairs and their weights), then those of scale_by_zoom_linesearch (the step it
@@ -219,7 +223,10 @@ def _compile(
     def loss(x: jax.Array) -> jax.Array:
         fun = alive()
         if fun is None:  # traced only inside lbfgs, which holds fun
-            raise RuntimeError("The loss of this L-BFGS run no longer exists.")
+            raise RuntimeError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+                "The loss of an L-BFGS run on JAX was traced after it was deleted (_optim.py)."
+            )
         return checked(fun)(x)
 
     def step(x: jax.Array, state: Any) -> tuple[jax.Array, Any, tuple[jax.Array, ...]]:
@@ -255,9 +262,10 @@ def _state_to_numpy(optax_state: Any) -> LbfgsState:
     leaves = jax.tree_util.tree_leaves(optax_state)
     if len(leaves) != len(_LEAVES):
         raise RuntimeError(
-            f"The state of optax.lbfgs has {len(leaves)} arrays in optax {optax.__version__}, "
-            f"where this version of ESTEL knows {len(_LEAVES)}. Install a version of optax "
-            "that ESTEL was tested with (pip install 'estel[jax]'), and report this."
+            f"optax {optax.__version__} keeps {len(leaves)} arrays in the state of "
+            f"optax.lbfgs, where ESTEL reads {len(_LEAVES)}: ESTEL does not support this "
+            f"version of optax yet. Install optax {TESTED_OPTAX}, which it is tested with (pip "
+            f"install 'optax=={TESTED_OPTAX}'), and report it on the issue tracker of ESTEL."
         )
     out: LbfgsState = {"backend": BACKEND}
     for name, leaf in zip(_LEAVES, leaves, strict=True):
