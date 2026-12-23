@@ -19,11 +19,15 @@ have are the driver's, checked between iterations, in this order:
 * the evaluations of the loss reach ``max_eval``;
 * ``max_iter`` iterations are done.
 
-A run stopped by one of the first three is converged. So is a run whose line search finds no
-point where the loss does not increase (a direction that is not a descent, or a loss that the
-dtype no longer resolves): that step is not taken, the run stops at the current iterate, and
-the losses never increase. optax's line search alone would take such a step. The state of a
-converged run says so (``"converged"``), and a call that resumes from it returns at once.
+A run stopped by one of the first three is converged. So is a run whose line search returns a
+point where the loss is above the loss of the current iterate, or no step at all: that step is
+not taken, the run stops at the current iterate, and the losses never increase. optax's line
+search alone would take such a step, in two cases: when its 20 evaluations find no point of
+sufficient decrease (a direction that is not a descent, a loss that the dtype no longer
+resolves, a loss that is not finite along the direction), it steps to the last point it tried;
+and its approximate decrease criterion accepts a point whose loss is above the current one by
+up to 10⁻⁶ of it. The state of a converged run says so (``"converged"``), and a call that
+resumes from it returns at once. A loss that is not finite at the starting point raises.
 
 Each point is evaluated once: the loss and the gradient at the point a line search accepts are
 kept in optax's state, where the next iteration reads them, and a resumed run reads them from
@@ -31,16 +35,22 @@ the state it is given, so its starting point is not evaluated again.
 
 The state handed back is optax's state as NumPy arrays (``estel.backend._protocol.LbfgsState``),
 each leaf under its own name (:data:`_LEAVES`), so that a caller can save it; a resumed run
-rebuilds it on the device of its starting point, value for value.
+rebuilds it on the device of its starting point, value for value. With JAX's 64-bit mode on,
+optax keeps some scalars of a float32 run in float64 and counts in int64, and its trajectory
+differs in the last digits from that of the mode off: a float32 run resumes in the mode it was
+written in.
 
-The compiled iteration of a loss ``fun`` is kept for as long as ``fun`` lives, so that the
-calls of one run, one per checkpoint, compile once; it holds ``fun`` weakly.
+JAX traces ``fun`` when it compiles the iteration, and then no longer calls it. A new run
+compiles; the compiled iteration is then kept for as long as ``fun`` lives, held weakly, for the
+calls that resume that run, one per checkpoint, which compile nothing. So ``fun`` is read once
+per run: what it reads besides ``x`` is fixed for the run and its resumed calls.
 
 This is the optimizer's driver, not traced computation: it may read values to stop.
 """
 
 from __future__ import annotations
 
+import math
 import weakref
 from collections.abc import Callable
 from typing import Any, NamedTuple
@@ -94,7 +104,8 @@ class _Compiled(NamedTuple):
     the line search made."""
 
 
-# The compiled functions of each loss alive, by id(fun), then by (lr, history_size).
+# The compiled functions of the last run of each loss alive, by id(fun), then by
+# (lr, history_size).
 _COMPILED: dict[int, dict[tuple[float, int], _Compiled]] = {}
 
 
@@ -131,7 +142,7 @@ def lbfgs(
         # The run stopped on one of its tolerances: a single call would have stopped there.
         return LbfgsResult(x=x0, state=dict(state), losses=empty, n_evals=0, converged=True)
 
-    solver, evaluate, step = _compiled(fun, checked, float(lr), history_size)
+    solver, evaluate, step = _compiled(fun, checked, float(lr), history_size, state is None)
     # JAX compiles a function again when an argument changes its type or its placement. optax
     # starts what its line search reports as weakly typed scalars, placed on no device in
     # particular, and returns them strongly typed, on the device of x: the first iterate and
@@ -139,6 +150,7 @@ def lbfgs(
     # the iteration compiles once.
     x = jax.device_put(x0, x0.device)
     new_run = jax.tree_util.tree_map(lambda leaf: _on_device_of(x, leaf), solver.init(x))
+    _check_leaves(new_run)
     used = 0
     if state is None:
         value, grad = evaluate(x)
@@ -147,6 +159,13 @@ def lbfgs(
     else:
         optax_state = _state_from_numpy(state, new_run, x)
     loss = float(optax_state[-1].value)
+    if not math.isfinite(loss):
+        raise ValueError(
+            f"the loss is {loss} at the starting point of L-BFGS, which is not a finite number: "
+            "the run cannot start there. Look for values so large that the loss overflows, in "
+            "the start (init, in a synthesis) or in the target; or compute in float64 "
+            '(estel.set_default_dtype("float64")).'
+        )
 
     losses: list[jax.Array] = []
     converged = float(jnp.max(jnp.abs(optax_state[-1].grad))) <= tolerance_grad
@@ -155,7 +174,7 @@ def lbfgs(
         used += int(evals)
         new_loss = float(new_value)
         if not new_loss <= loss or float(step_max) == 0.0:
-            # No point where the loss does not increase: the step is not taken.
+            # A loss above the current one, or not finite, or no step: the step is not taken.
             converged = True
             break
         change = abs(new_loss - loss)
@@ -188,10 +207,11 @@ def _compiled(
     checked: Callable[[Callable[..., Any]], Callable[..., jax.Array]],
     lr: float,
     history_size: int,
+    new_run: bool,
 ) -> _Compiled:
-    """The compiled functions of ``fun`` with these settings: built at the first call, then
-    read for as long as ``fun`` lives. A ``fun`` that takes no weak reference is compiled at
-    each call."""
+    """The compiled functions of ``fun`` with these settings: built by a new run, which reads
+    ``fun`` again, then read by the calls that resume it, for as long as ``fun`` lives. A
+    ``fun`` that takes no weak reference is compiled at each call."""
     settings = (lr, history_size)
     try:
         alive = weakref.ref(fun)
@@ -201,7 +221,7 @@ def _compiled(
     if key not in _COMPILED:
         _COMPILED[key] = {}
         weakref.finalize(fun, _COMPILED.pop, key, None)
-    if settings not in _COMPILED[key]:
+    if new_run or settings not in _COMPILED[key]:
         _COMPILED[key][settings] = _compile(alive, checked, lr, history_size)
     return _COMPILED[key][settings]
 
@@ -259,18 +279,23 @@ def _compile(
 def _state_to_numpy(optax_state: Any) -> LbfgsState:
     """optax's state as a flat dict of NumPy arrays, one per leaf, under the names of
     :data:`_LEAVES`."""
-    leaves = jax.tree_util.tree_leaves(optax_state)
-    if len(leaves) != len(_LEAVES):
-        raise RuntimeError(
-            f"optax {optax.__version__} keeps {len(leaves)} arrays in the state of "
-            f"optax.lbfgs, where ESTEL reads {len(_LEAVES)}: ESTEL does not support this "
-            f"version of optax yet. Install optax {TESTED_OPTAX}, which it is tested with (pip "
-            f"install 'optax=={TESTED_OPTAX}'), and report it on the issue tracker of ESTEL."
-        )
     out: LbfgsState = {"backend": BACKEND}
-    for name, leaf in zip(_LEAVES, leaves, strict=True):
+    for name, leaf in zip(_LEAVES, jax.tree_util.tree_leaves(optax_state), strict=True):
         out[name] = np.array(leaf)
     return out
+
+
+def _check_leaves(optax_state: Any) -> None:
+    """Raise unless optax's state has the leaves :data:`_LEAVES` names: checked on the state of
+    a new run, before anything is computed."""
+    count = len(jax.tree_util.tree_leaves(optax_state))
+    if count != len(_LEAVES):
+        raise RuntimeError(
+            f"optax {optax.__version__} keeps {count} arrays in the state of optax.lbfgs, "
+            f"where ESTEL reads {len(_LEAVES)}: ESTEL does not support this version of optax "
+            f"yet. Install optax {TESTED_OPTAX}, which it is tested with (pip install "
+            f"'optax=={TESTED_OPTAX}'), and report it on the issue tracker of ESTEL."
+        )
 
 
 def _state_from_numpy(state: LbfgsState, like: Any, x0: jax.Array) -> Any:
@@ -293,8 +318,10 @@ def _state_from_numpy(state: LbfgsState, like: Any, x0: jax.Array) -> Any:
             raise ValueError(
                 f"state holds {what} for {name!r}, where a run from this x0 with "
                 f"history_size={int(expected[3].shape[0])} keeps shape {new.shape} and dtype "
-                f"{new.dtype}. Resume with the x of the result the state comes from, and the "
-                "history_size and dtype of its run; or pass None to start a new run."
+                f"{new.dtype}. Resume with the x of the result the state comes from, with the "
+                "history_size and the dtype of its run, and with JAX's 64-bit mode as it was in "
+                "that run (optax keeps other dtypes for a float32 run when it is on); or pass "
+                "None to start a new run."
             )
         leaves.append(_on_device_of(x0, stored))
     return jax.tree_util.tree_unflatten(structure, leaves)

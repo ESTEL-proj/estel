@@ -1048,6 +1048,12 @@ def _smooth(backend: Backend, dtype: DType) -> Callable[[Array], Array]:
     return lambda x: xp.sum(xp.sin(xp.matmul(a, x) - b) ** 2) + 0.1 * xp.sum(x**4)
 
 
+def lowest_at_ones(backend: Backend) -> Callable[[Array], Array]:
+    """A loss that is larger everywhere than at ``x = 1``, where its gradient is not zero."""
+    xp = backend.xp
+    return lambda x: xp.sum((x - 2.0) ** 2) + 10.0 * (xp.sum(xp.abs(x - 1.0)) > 0)
+
+
 class TestLbfgs:
     def test_solves_least_squares(self, backend: Backend, dtype: DType) -> None:
         x0_np = np.zeros(5)
@@ -1126,6 +1132,23 @@ class TestLbfgs:
         np.testing.assert_array_equal(backend.to_numpy(again.x), backend.to_numpy(done.x))
         cut = backend.lbfgs(fun, x0, max_iter=2, tolerance_change=1e-7, **settings)
         assert not cut.converged
+
+    def test_takes_no_step_that_increases_the_loss(self, backend: Backend, dtype: DType) -> None:
+        """When the line search finds no point where the loss is not above the current one, the
+        run stops at the current iterate, converged."""
+        x0_np = np.ones(3)
+        result = backend.lbfgs(
+            lowest_at_ones(backend),
+            backend.asarray(x0_np, dtype),
+            max_iter=5,
+            max_eval=100,
+            history_size=3,
+            tolerance_grad=1e-30,
+            tolerance_change=1e-30,
+        )
+        assert result.converged
+        np.testing.assert_array_equal(backend.to_numpy(result.x), x0_np)
+        assert np.all(backend.to_numpy(result.losses) <= 3.0)  # the loss at x0
 
     def test_stops_at_a_stationary_point(self, backend: Backend, dtype: DType) -> None:
         xp = backend.xp

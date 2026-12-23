@@ -41,8 +41,9 @@ Issues = "https://github.com/ESTEL-proj/estel/issues"
 [project.optional-dependencies]
 # The experimental JAX backend (reference, §1.6 and §2.2.5): opt-in, not covered by the 1.0.0
 # guarantees. optax is its L-BFGS, which syntheses run (LF1; reference, §10.3.3): 0.2.5 at least,
-# since the line search of 0.2.4 fails on float32 data when JAX's 64-bit mode is on.
-jax = ["jax>=0.5", "optax>=0.2.5"]
+# since the line search of 0.2.4 fails on float32 data when JAX's 64-bit mode is on; not 0.2.7,
+# which does not import with JAX 0.12.
+jax = ["jax>=0.5", "optax>=0.2.5,!=0.2.7"]
 
 [dependency-groups]
 dev = [
@@ -56,7 +57,7 @@ dev = [
     # Tier 0 runs the whole suite on the experimental JAX backend too (reference, §3.1).
     "jax>=0.5",
     # The L-BFGS of the JAX backend (LF1; reference, §1.6 and §10.3.3).
-    "optax>=0.2.5",
+    "optax>=0.2.5,!=0.2.7",
     # Test-only (reference, §1.5): the HEALPix tables of T5.1 and the oracle of T5.4 are
     # compared with healpy in the tests, never imported by ESTEL. Pinned: the latest release
     # with wheels for Linux x86-64 and macOS arm64 (T5.3, issue #164).

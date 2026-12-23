@@ -37,6 +37,7 @@ from tests.backend.test_conformance import (
     Linear,
     assert_close,
     draw,
+    lowest_at_ones,
     register_pair,
 )
 
@@ -314,6 +315,23 @@ def test_lbfgs_state_is_numpy_and_resumes_bit_for_bit(tmp_path: Any) -> None:
         backend.lbfgs(fun, first.x, max_iter=4, state=state, **{**settings, "history_size": 5})
 
 
+def test_lbfgs_runs_and_resumes_without_the_64_bit_mode() -> None:
+    """The default of a user of JAX: float32, the 64-bit mode off. The run resumes bit for bit;
+    its state, whose scalars are in 32 bits there, is refused once the mode is on, by an error
+    that names the mode."""
+    backend = JaxBackend()
+    settings: dict[str, Any] = {"max_eval": 100, "history_size": 3, **NO_TOLERANCE}
+    with jax.enable_x64(False):
+        fun, x0 = _smooth("float32"), jnp.zeros(6, dtype="float32")
+        whole = backend.lbfgs(fun, x0, max_iter=6, **settings)
+        first = backend.lbfgs(fun, x0, max_iter=3, **settings)
+        second = backend.lbfgs(fun, first.x, max_iter=3, state=first.state, **settings)
+        np.testing.assert_array_equal(np.asarray(second.x), np.asarray(whole.x))
+    assert {v.dtype.itemsize for v in first.state.values() if isinstance(v, np.ndarray)} == {4}
+    with pytest.raises(ValueError, match="64-bit mode"):
+        backend.lbfgs(_smooth("float32"), first.x, max_iter=3, state=first.state, **settings)
+
+
 def test_lbfgs_reads_the_state_of_the_locked_optax() -> None:
     """The names of the saved state are those of the leaves of optax's state in the version of
     ``uv.lock``, which the error for another state advises; a state with other leaves is
@@ -327,27 +345,33 @@ def test_lbfgs_reads_the_state_of_the_locked_optax() -> None:
     assert tuple(saved) == ("backend", *_optim._LEAVES)
     assert saved["diff_params_memory"].shape == (2, 3)
     assert state[0]._fields + state[2]._fields[:-1] + state[2].info._fields == _optim._LEAVES
+    _optim._check_leaves(state)
     with pytest.raises(RuntimeError, match="does not support this version of optax"):
-        _optim._state_to_numpy(state[:1])
+        _optim._check_leaves(state[:1])
 
 
-def test_lbfgs_keeps_its_compiled_iteration_while_the_loss_lives() -> None:
-    """The compiled iteration of a loss is kept by the loss itself, weakly: a new run on the same
-    loss traces nothing, and the entry goes when the loss does, with what it compiled."""
+def test_lbfgs_compiles_once_per_run_and_forgets_with_the_loss() -> None:
+    """A run compiles its iteration once, whatever its length; a new run on the same loss reads it
+    again, so that it follows what the loss reads; the compiled functions go when the loss
+    does."""
     backend = JaxBackend()
-    smooth = _smooth("float32")
+    centre = {"value": 1.0}
     traces = []
 
     def fun(x: Any) -> Any:
         traces.append(1)
-        return smooth(x)
+        return jnp.sum((x - centre["value"]) ** 4 + (x - centre["value"]) ** 2)
 
-    x0 = jnp.zeros(6, dtype="float32")
-    settings: dict[str, Any] = {"max_iter": 2, "history_size": 3, **NO_TOLERANCE}
-    backend.lbfgs(fun, x0, **settings)
-    traced = len(traces)
-    backend.lbfgs(fun, x0 + 0.5, **settings)
-    assert len(traces) == traced
+    x0 = jnp.asarray([0.0, 2.5], dtype="float32")
+    settings: dict[str, Any] = {"history_size": 3, "max_eval": 100, **NO_TOLERANCE}
+    backend.lbfgs(fun, x0, max_iter=1, **settings)
+    one_iteration = len(traces)
+    longer = backend.lbfgs(fun, x0, max_iter=3, **settings)
+    assert longer.losses.shape == (3,)
+    assert len(traces) == 2 * one_iteration, "the iteration compiled again after the first one"
+    centre["value"] = 5.0
+    moved = backend.lbfgs(fun, x0, max_iter=20, **settings)
+    np.testing.assert_allclose(np.asarray(moved.x), 5.0, atol=1e-2)
     key = id(fun)
     assert key in _optim._COMPILED
     del fun
@@ -355,21 +379,24 @@ def test_lbfgs_keeps_its_compiled_iteration_while_the_loss_lives() -> None:
     assert key not in _optim._COMPILED
 
 
-def test_lbfgs_takes_no_step_that_increases_the_loss(dtype: DType) -> None:
-    """A loss that is larger everywhere than at the start, where its gradient is not zero: the
-    line search of optax finds no decrease and would step to the last point it tried; the driver
-    does not take that step, and stops there, converged, with no iteration."""
+def test_lbfgs_refuses_a_start_where_the_loss_is_not_finite(dtype: DType) -> None:
+    """A loss that is NaN or infinite at the start raises: the run has nowhere to go, and must not
+    pass for a converged one."""
+    x0 = jnp.ones(2, dtype=dtype)
+    with pytest.raises(ValueError, match="not a finite number"):
+        JaxBackend().lbfgs(lambda x: jnp.sum(jnp.log(x - 2.0)), x0, **NO_TOLERANCE)
+
+
+def test_lbfgs_counts_no_iteration_for_a_step_not_taken() -> None:
+    """Where optax's line search finds no decrease after all its evaluations and would step to the
+    last point it tried, the driver stops with no iteration and no loss; the conformance suite
+    checks the rest of the contract (``test_takes_no_step_that_increases_the_loss``)."""
     backend = JaxBackend()
-
-    def fun(x: Any) -> Any:
-        return jnp.sum((x - 2.0) ** 2) + 10.0 * (jnp.sum(jnp.abs(x - 1.0)) > 0)
-
-    x0 = jnp.ones(3, dtype=dtype)
-    result = backend.lbfgs(fun, x0, max_iter=5, history_size=3, **NO_TOLERANCE)
+    x0 = jnp.ones(3, dtype="float64")
+    result = backend.lbfgs(lowest_at_ones(backend), x0, max_iter=5, history_size=3, **NO_TOLERANCE)
     assert result.converged
     assert result.losses.shape == (0,)
     assert result.n_evals == 1 + _optim.LINE_SEARCH_STEPS  # x0, then a whole line search
-    np.testing.assert_array_equal(np.asarray(result.x), np.asarray(x0))
 
 
 @pytest.mark.serial

@@ -604,7 +604,11 @@ class Backend(Protocol):
             ``tolerance_change`` (1e-15). The line search is the backend's own, with its own
             cap on the evaluations of one search (25 in PyTorch, 20 in optax), and the loss
             after an iteration is never above the loss before it: a backend whose line search
-            finds no such point stops at the current iterate, converged.
+            finds no such point stops at the current iterate, converged; whether that last
+            step, not taken, counts as an iteration is the backend's (PyTorch records it, with
+            the loss unchanged; JAX does not). ``fun`` is a function of ``x`` alone, the same
+            for a run and the calls that resume it: a backend that compiles reads it once per
+            run (JAX), so what it reads besides ``x`` must not change in between.
             ``max_eval`` caps the evaluations of the loss of the
             call; ``None`` is PyTorch's default, ⌊5 x ``max_iter`` / 4⌋, which STL keeps
             (OP-74). As in PyTorch, the cap is checked between iterations only, so a run can
@@ -621,7 +625,9 @@ class Backend(Protocol):
             differentiable.
         Edge cases:
             ``x0`` is not modified. ``max_iter < 1``, ``history_size < 1`` or ``max_eval < 1``
-            raise ``ValueError``; a ``state`` from another backend raises ``TypeError``.
+            raise ``ValueError``; a ``state`` from another backend raises ``TypeError``. A loss
+            that is not finite at ``x0`` is outside the contract: JAX raises ``ValueError``,
+            PyTorch returns a run whose losses are not finite.
         """
         ...
 
