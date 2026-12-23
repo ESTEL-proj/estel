@@ -754,6 +754,11 @@ def spec_canonical_orientation(
     wavelet = _wavelet_blocks(j, J)
     kept = tuple(int(i) for i in ell)
     sizes = [2] * len(kept) if n_orient is None else [int(n) for n in n_orient]
+    if len(sizes) != len(kept):
+        raise ValueError(
+            f"n_orient must have one entry per block; got {len(sizes)} entries for {len(kept)} "
+            "blocks (M-CANON). Pass one entry per block."
+        )
     if not wavelet or not all(conjugate[a] for a in wavelet):
         return kept, False
     if kept[wavelet[0]] < sizes[wavelet[0]] // 2:

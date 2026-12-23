@@ -809,6 +809,11 @@ def _block_wavelets(
     (M-ORIENT-TENSORPROD of ``docs/maths_step2.md``, ahead of its engine)."""
     psi = cartesian._wavelets_cartesian(blocks[a], L[a], cartesian.KERNEL_SIZE_CARTESIAN)
     if full_turn is not None and full_turn[a]:
+        if blocks[a] != 2:
+            raise ValueError(
+                f"block {a} is a 1D block marked full_turn; it has both signs with L = 2 "
+                "(M-ORIENT-TENSORPROD). Pass full_turn False for it."
+            )
         psi = np.concatenate([psi, np.conj(psi)])
     filtered = [
         spec_along_block_tensor_prod(
@@ -2115,7 +2120,7 @@ def spec_apply_tensor_prod(
 
     ``covering=True`` takes the orientations of M-ORIENT-TENSORPROD (LF63, ahead of its engine):
     every 2D block after the first has its 2 L_a orientations over [0, 2π)
-    (``spec_full_turn_blocks_tensor_prod``), and L defaults to
+    (``spec_full_turn_blocks_tensor_prod``), and L, or an entry ``None`` of it, defaults to
     ``spec_default_orientations_tensor_prod``. The result then holds ``"full_turn"``, the flags
     of the blocks.
     """
@@ -2130,8 +2135,13 @@ def spec_apply_tensor_prod(
     full_turn = None
     if covering:
         full_turn = spec_full_turn_blocks_tensor_prod(blocks)
+        default = spec_default_orientations_tensor_prod(blocks)
         if L is None:
-            L = spec_default_orientations_tensor_prod(blocks)  # noqa: N806
+            L = default  # noqa: N806
+        elif not isinstance(L, str) and np.ndim(L) == 1 and len(L) == len(default):
+            # An entry None is the default of its block, as no list at all (M-DATA-TENSORPROD);
+            # any other L is left to spec_data_tensor_prod, which refuses it.
+            L = [d if n is None else n for n, d in zip(L, default, strict=True)]  # noqa: N806
     x, n_scales, n_orient, periodic = spec_data_tensor_prod(  # 1
         array, blocks, pbc, J, L, mask=mask
     )

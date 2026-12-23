@@ -130,6 +130,9 @@ class TestCovering:
             ((2, 2), (2, 3)),
             ((2, 2, 1), (1, 2, 2)),
             ((1, 2, 2), (2, 2, 1)),
+            ((2, 1, 2), (1, 2, 1)),
+            ((2, 2, 2), (1, 1, 1)),
+            ((1, 1), (2, 1)),
             ((1, 1), None),
             ((1, 1, 1), None),
         ],
@@ -151,6 +154,20 @@ class TestCovering:
         assert sorted(set(two.tolist())) == [0, 1]
         assert (two == 0).sum() == two.size // 2
         assert (_times_covered((1, 1), (2, 2), None) == 2).all()
+
+    @pytest.mark.parametrize(
+        ("blocks", "L"), [((1, 2), (1, 2)), ((2, 1), (2, 1)), ((1, 1), (1, 1))], ids=str
+    )
+    def test_one_orientation_too_few_misses_half_of_the_products(
+        self,
+        blocks: tuple[int, ...],
+        L: tuple[int, ...],  # noqa: N803
+    ) -> None:
+        """L_a = 1 in a 1D block beside a 2D block, or in two 1D blocks: two blocks carry one
+        sign each (M-ORIENT-TENSORPROD, "A given L")."""
+        times = _times_covered(blocks, L, tensor_prod.spec_full_turn_blocks_tensor_prod(blocks))
+        assert sorted(set(times.tolist())) == [0, 1]
+        assert (times == 0).sum() == times.size // 2
 
 
 # ---------------------------------------------------------------------- the statistics
@@ -209,18 +226,35 @@ class TestStatistics:
             s4 = (v[:, c1][:, :, None] * np.conj(v[:, c2])[:, None]).mean(axis=axes)
             _close(at_wavelets["S4"][:, c1, c2], s4)
 
-    def test_the_orientations_of_1_0_0_keep_their_values(self) -> None:
+    @pytest.mark.parametrize(
+        ("spatial", "J", "L"),
+        [
+            ((4, 4, 8, 8), [1, 2], [2, 2]),
+            # At J_a = 3 the widths of M-CROP for 2 L_a are not those for L_a, which hold.
+            ((4, 4, 16, 16), [1, 3], [1, 1]),
+        ],
+        ids=str,
+    )
+    def test_the_orientations_of_1_0_0_keep_their_values(
+        self,
+        spatial: tuple[int, ...],
+        J: list[int],  # noqa: N803
+        L: list[int],  # noqa: N803
+    ) -> None:
         """Along a block over [0, 2π), the first L_a orientations are those of 1.0.0, in every
-        family; without a second 2D block nothing changes."""
-        x = _field(8, 4, 4, 8, 8)
-        arguments: tuple[Any, ...] = (x, (2, 2), [True, False], [1, 2], [2, 2])
-        old = tensor_prod.spec_apply_tensor_prod(*arguments, norm="none")
-        new = tensor_prod.spec_apply_tensor_prod(*arguments, norm="none", covering=True)
+        family, normalised by their own statistics, over the same windows."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            arguments: tuple[Any, ...] = (_field(8, *spatial), (2, 2), [True, False], J, L)
+            old = tensor_prod.spec_apply_tensor_prod(*arguments)
+            new = tensor_prod.spec_apply_tensor_prod(*arguments, covering=True)
         for family, n_groups in common.N_ORIENTATION_AXES.items():
-            assert new[family].shape[-2 * n_groups :] == (2, 4) * n_groups
-            _close(new[family][(..., *(slice(2), slice(2)) * n_groups)], old[family])
+            assert new[family].shape[-2 * n_groups :] == (L[0], 2 * L[1]) * n_groups
+            _close(new[family][(..., *(slice(L[0]), slice(L[1])) * n_groups)], old[family])
+
+    def test_one_2d_block_changes_nothing(self) -> None:
         x = _field(9, 8, 8, 8)
-        arguments = (x, (2, 1), [True, False], [1, 1], None)
+        arguments: tuple[Any, ...] = (x, (2, 1), [True, False], [1, 1], None)
         old = tensor_prod.spec_apply_tensor_prod(*arguments)
         new = tensor_prod.spec_apply_tensor_prod(*arguments, covering=True)
         for family in SCATTERING:
@@ -236,6 +270,20 @@ class TestStatistics:
         assert new["L"] == [1, 2]
         for family, n_groups in common.N_ORIENTATION_AXES.items():
             _close(new[family], old[family][(..., *(slice(1), slice(None)) * n_groups)])
+
+    @pytest.mark.parametrize(
+        ("L", "expected"), [(None, [1, 2]), ([None, None], [1, 2]), ([2, None], [2, 2])], ids=str
+    )
+    def test_an_entry_none_of_l_is_the_default_of_its_block(
+        self,
+        L: Any,  # noqa: N803
+        expected: list[int],
+    ) -> None:
+        stats = tensor_prod.spec_apply_tensor_prod(
+            _field(12, 8, 8), (1, 1), [True, True], [1, 1], L, norm="none", covering=True
+        )
+        assert stats["L"] == expected
+        assert stats["S1"].shape[-2:] == tuple(expected)
 
 
 # ---------------------------------------------------------------------- the canonical set
@@ -363,6 +411,12 @@ class TestCanonicalSet:
     def test_full_turn_wants_one_entry_per_block(self) -> None:
         with pytest.raises(ValueError, match="Pass one entry per block"):
             common.spec_canonical_counts([1, 1], [2, 2], [False, False], [True])
+        with pytest.raises(ValueError, match="Pass one entry per block"):
+            common.spec_canonical_orientation((1, 0), (0, 1), (1, 1), (False, True), (4,))
+
+    def test_a_1d_block_has_no_full_turn(self) -> None:
+        with pytest.raises(ValueError, match="Pass full_turn False"):
+            _times_covered((2, 1), (1, 2), [False, True])
 
     @pytest.mark.parametrize(
         ("j", "ell", "J", "conjugate", "n_orient", "expected"),
