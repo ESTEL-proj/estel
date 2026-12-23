@@ -1,17 +1,27 @@
 """The start of a synthesis: the standardisation of the target and the Gaussian start (maths.md
-M-SYN-TARGET, M-SYN-INIT; transfer document, Part II, §12.9; task T6.1).
+M-SYN-TARGET, M-SYN-INIT; transfer document, Part II, §12.9; task T6.1; card LF59).
 
 Pure functions on backend arrays of shape ``(Nb, Nc, *spatial)``, ``(Nb, Nc, N1, N2)`` on 2D data
 and ``(Nb, Nc, Npix)`` on HEALPix data, without missing values (LF47). The pre-filter of
 M-SYN-NYQ is the geometry hook ``Data._nyquist_filter`` (transfer document, Part II, §12.4).
+
+The power law of the Gaussian start (``fit_power_law``, ``power_law_amplitude``) is computed
+once per run, in NumPy float64, from the binned spectrum of the target and the static bins of
+its plan: it is a constant of the run, like the plan, not traced code.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
+
+import numpy as np
+from numpy.typing import NDArray
 
 from ..backend._protocol import Backend, DType
+from ..data._base import Data
 from ..data._moments import Standardized
+from ..spectra._bins import SpectrumBins2D
+from ..statistics._arrays import device_of, dtype_name
 
 
 def standardize_target(backend: Backend, x: Any, mean_field: bool) -> Standardized:
@@ -48,5 +58,111 @@ def unstandardize(u: Any, mean: Any, std: Any) -> Any:
 def gaussian_start(backend: Backend, seed: int, shape: tuple[int, ...], dtype: DType) -> Any:
     """A Gaussian white noise of unit variance, of ``shape`` (M-SYN-INIT), drawn with the key of
     ``seed`` (reference, §3.1, rule 5; OP-55): the same seed gives the same start on the same
-    backend and device."""
+    backend and device. The Gaussian start of a synthesis is this noise, coloured by the power
+    law of the target (:func:`fit_power_law`, :func:`coloured`) or, without a spectrum, scaled to
+    the variance of the target (:func:`scaled_to_variance`)."""
     return backend.random_normal(backend.make_key(seed), shape, dtype)
+
+
+class PowerLaw(NamedTuple):
+    """The power law of the Gaussian start (M-SYN-INIT, "Power law"): the spectrum
+    P(f) = exp(``log_amplitude``) f^(-``beta``), with f the frequency in cycles per pixel and P
+    in the units of M-PS-2D (1 for a white noise of unit variance), for each row of the
+    target's reference and each channel."""
+
+    beta: NDArray[np.float64]
+    """β, ``(Nr, Nc)``."""
+    log_amplitude: NDArray[np.float64]
+    """ln A, ``(Nr, Nc)``."""
+
+
+def _frequencies(shape: tuple[int, int], half: bool) -> NDArray[np.float64]:
+    """|f| of each Fourier mode of a field of ``shape``, in cycles per pixel: the full plane of
+    ``fft2``, or the half plane of ``rfft2``."""
+    n1, n2 = shape
+    f2 = np.fft.rfftfreq(n2) if half else np.fft.fftfreq(n2)
+    found: NDArray[np.float64] = np.hypot(np.fft.fftfreq(n1)[:, None], f2[None, :])
+    return found
+
+
+def kept_modes(backend: Backend, data: Data) -> NDArray[np.bool_]:
+    """The Fourier modes that the pre-filter of ``data`` keeps, ``(N1, N2)`` on the full plane
+    of ``fft2`` (M-SYN-NYQ): read from the response of the geometry hook
+    ``Data._nyquist_filter`` to a unit impulse, whose transform is 1 on the modes kept and 0 on
+    the others, so that L2 needs no other hook."""
+    n1, n2 = (int(n) for n in data.shape[-2:])
+    impulse = (np.arange(n1 * n2) == 0).astype(np.float64).reshape(1, 1, n1, n2)
+    array = data.array
+    response = data._nyquist_filter(backend.asarray(impulse, dtype_name(array), device_of(array)))
+    found: NDArray[np.bool_] = np.abs(np.fft.fft2(backend.to_numpy(response)[0, 0])) > 0.5
+    return found
+
+
+def binned_unit_law(
+    bins: SpectrumBins2D, beta: NDArray[np.float64], kept: NDArray[np.bool_]
+) -> NDArray[np.float64]:
+    """M_b(β), ``(..., n_b)`` for β of shape ``(...)``: the binned spectrum (M-PS-2D, the ``fft``
+    estimator) expected of a Gaussian field of spectrum f^(-β) on the modes ``kept`` by the
+    pre-filter (:func:`kept_modes`), the zero mode left out, on the grid of ``bins``."""
+    n1, n2 = bins.spatial_shape
+    f = _frequencies((n1, n2), half=True)
+    inside = kept[:, : n2 // 2 + 1] & (f > 0)
+    power = np.where(inside, np.where(inside, f, 1.0) ** (-beta[..., None, None]), 0.0)
+    weights = bins.mode_weights * bins.mode_windows()  # (n_b, N1, N2 // 2 + 1)
+    found: NDArray[np.float64] = np.einsum("bij,...ij->...b", weights, power) / bins.norm
+    return found
+
+
+def fit_power_law(
+    ps: NDArray[np.float64], bins: SpectrumBins2D, kept: NDArray[np.bool_]
+) -> PowerLaw:
+    """The power law of the Gaussian start (M-SYN-INIT, "Power law") from ``ps``, the binned
+    auto spectra of the target ``(Nr, Nc, n_b)``, positive; ``bins`` are those of the spectrum
+    of the running fields, whose centres in cycles per pixel are those of the target's, and
+    ``kept`` the modes their pre-filter keeps.
+
+    β is the least-squares slope of ln PS_b on ln f_b over the bins, f_b being their centres in
+    cycles per pixel; A is the smallest amplitude for which the binned spectrum expected of the
+    start, A M_b(β) (:func:`binned_unit_law`), is at least PS_b in every bin: it equals PS_b in
+    one bin and exceeds it in the others."""
+    x = np.log(bins.centers_cycles)
+    y = np.log(np.asarray(ps, dtype=np.float64))
+    dx = x - x.mean()
+    beta = -(y * dx).sum(axis=-1) / (dx * dx).sum()
+    log_amplitude = (y - np.log(binned_unit_law(bins, beta, kept))).max(axis=-1)
+    return PowerLaw(beta, log_amplitude)
+
+
+def power_law_amplitude(law: PowerLaw, shape: tuple[int, int]) -> NDArray[np.float64]:
+    """√P at each Fourier mode of a field of ``shape``, ``(Nr, Nc, N1, N2)`` (M-SYN-INIT):
+    √A |f|^(-β/2), and 1 at the zero mode, which stays that of the white noise."""
+    f = _frequencies(shape, half=False)
+    safe = np.where(f > 0, f, 1.0)
+    amplitude = np.exp(law.log_amplitude[..., None, None] / 2) * safe ** (
+        -law.beta[..., None, None] / 2
+    )
+    found: NDArray[np.float64] = np.where(f > 0, amplitude, 1.0)
+    return found
+
+
+def coloured(backend: Backend, noise: Any, amplitude: Any) -> Any:
+    """``noise``, ``(Nb, Nc, N1, N2)``, with each Fourier mode multiplied by ``amplitude``, real
+    and even in the frequency, which broadcasts to its shape: for a white noise of unit variance,
+    a Gaussian field of spectrum ``amplitude``² (M-SYN-INIT)."""
+    xp = backend.xp
+    axes = (-2, -1)
+    return xp.real(xp.fft.ifftn(xp.fft.fftn(noise, axes=axes) * amplitude, axes=axes))
+
+
+def scaled_to_variance(backend: Backend, x: Any, var: Any) -> Any:
+    """``x``, ``(Nb, Nc, *spatial)``, multiplied by one factor per channel, so that its variance
+    over the batch and the pixels, about its mean over them, is the batch mean of ``var``,
+    ``(Nr, Nc)``: the batch is scaled together, not each field (M-SYN-INIT, "Without a
+    spectrum"; LF59, decision of 25 November 2026)."""
+    xp = backend.xp
+    axes = (0, *range(2, len(x.shape)))
+    mean = xp.mean(x, axis=axes, keepdims=True)
+    centred = x - mean
+    pooled = xp.mean(centred * centred, axis=axes, keepdims=True)
+    expand = (None, slice(None), *([None] * (len(x.shape) - 2)))
+    return x * xp.sqrt(xp.mean(var, axis=0)[expand] / pooled)

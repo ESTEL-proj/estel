@@ -15,6 +15,7 @@ filtered: these tests run there too, except the public shapes, which need a synt
 
 from __future__ import annotations
 
+import itertools
 import math
 from typing import Any
 
@@ -25,8 +26,14 @@ import estel
 from estel import Data2D, _config
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_filter, nyquist_mask
-from estel.synthesis._api import _running_data, _start
-from estel.synthesis._init import gaussian_start
+from estel.spectra._bins import log_gaussian_bins_2d
+from estel.synthesis._api import _first_field, _maps_setup, _running_data, _start
+from estel.synthesis._init import (
+    fit_power_law,
+    gaussian_start,
+    kept_modes,
+    scaled_to_variance,
+)
 
 pytestmark = pytest.mark.maths("M-SYN-INIT", "M-SYN-NYQ")
 SIGMAS = 5.0
@@ -118,6 +125,145 @@ def test_prefilter_zeroes_the_modes_outside_the_disc(backend: Backend) -> None:
     np.testing.assert_allclose(after[..., kept], before[..., kept], rtol=0, atol=1e-12 * scale)
     m, n = int(kept.sum()) * shape[0], start.size
     assert abs(np.mean(start**2) - m / n) <= SIGMAS * math.sqrt(2.0 * m) / n
+
+
+def _binned_definition(shape: tuple[int, int], J: int, power: np.ndarray) -> np.ndarray:  # noqa: N803
+    """M-PS-2D written in NumPy on the full plane: the binned spectrum of a field whose modes
+    have the power ``power`` (N1, N2), with J_min = 0 and the default number of bins."""
+    n1, n2 = shape
+    k1, k2 = np.fft.fftfreq(n1) * n1, np.fft.fftfreq(n2) * n2
+    radial = np.rint(np.hypot(k1[:, None], k2[None, :])).astype(int)
+    n_max = min(n1, n2) // 2
+    k_max = n_max / math.sqrt(2.0)
+    n_bins = max(4, round(3 * (J - 1)))
+    edges = np.linspace(math.log(k_max / 2 ** (J - 1)), math.log(k_max), n_bins + 1)
+    counted = (radial >= 1) & (radial <= n_max)
+    log_k = np.log(radial[counted])
+    found = []
+    for low, high in itertools.pairwise(edges):
+        window = np.exp(-((log_k - (low + high) / 2) ** 2) / (2 * (high - low) ** 2))
+        found.append((window * power[counted]).sum() / window.sum())
+    return np.array(found)
+
+
+def _law_power(shape: tuple[int, int], log_amplitude: float, index: float) -> np.ndarray:
+    """A f^(-β) on the modes the pre-filter keeps, f in cycles per pixel; 0 at the zero mode and
+    beyond the disc (M-SYN-INIT, M-SYN-NYQ)."""
+    f = np.hypot(np.fft.fftfreq(shape[0])[:, None], np.fft.fftfreq(shape[1])[None, :])
+    kept = nyquist_mask(shape) & (f > 0)
+    return np.where(kept, math.exp(log_amplitude) * np.where(kept, f, 1.0) ** (-index), 0.0)
+
+
+@pytest.mark.parametrize(("shape", "J"), [((32, 32), 3), ((16, 24), 2)])
+def test_power_law_is_fitted_and_lifted_above_every_bin(shape: tuple[int, int], J: int) -> None:  # noqa: N803
+    """M-SYN-INIT, "Power law": on bins that follow A f_b^(-β) exactly, the index is β; on any
+    bins, the index is the least-squares slope, and the binned spectrum expected of the start,
+    written here on the full plane, is at least PS_b in every bin and equals it in one."""
+    bins = log_gaussian_bins_2d(shape, J, 0, max(4, round(3 * (J - 1))))
+    f_b = bins.centers_cycles
+    kept = nyquist_mask(shape)
+    exact = fit_power_law((3.0 * f_b**-2.5)[None, None], bins, kept)
+    np.testing.assert_allclose(exact.beta, 2.5, rtol=1e-12)
+    ps = 3.0 * f_b**-2.5 * np.exp(0.3 * np.random.default_rng(4).standard_normal(f_b.shape))
+    law = fit_power_law(np.stack([ps, 2.0 * ps])[None], bins, kept)  # two channels
+    slope = np.polyfit(np.log(f_b), np.log(ps), 1)[0]
+    np.testing.assert_allclose(law.beta[0], -slope, rtol=1e-12)
+    np.testing.assert_allclose(law.log_amplitude[0, 1] - law.log_amplitude[0, 0], math.log(2.0))
+    power = _law_power(shape, float(law.log_amplitude[0, 0]), float(law.beta[0, 0]))
+    ratio: np.ndarray = _binned_definition(shape, J, power) / ps
+    assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-12)
+    assert float(np.max(ratio)) > 1.05
+
+
+def test_gaussian_start_is_the_white_noise_coloured_by_the_power_law(backend: Backend) -> None:
+    """The Gaussian start of a synthesis whose target's statistics hold a spectrum
+    (M-SYN-INIT): the white noise of the seed, each mode multiplied by √A |f|^(-β/2), the zero
+    mode left as it is, then the pre-filter; and A M_b(β) is at least the binned spectrum of the
+    standardised target in every bin, computed here by the operator, and equals it in one."""
+    white = np.random.default_rng(2).standard_normal((32, 32))
+    red = np.fft.ifft2(np.fft.fft2(white) * np.sqrt(_law_power((32, 32), 0.0, 3.0))).real
+    target = Data2D(np.exp(red / red.std())[None, None], pbc=True)  # a red target, index near 3
+    setup = _maps_setup(backend, target, (2, 1, 32, 32), True, True, {})
+    spectrum = setup.target_op.plan._spectrum_plan
+    assert spectrum is not None
+    bins = spectrum.bins()
+    start, said = _first_field(backend, "gaussian", 5, setup.objective, "float64")
+    assert said["kind"] == "power_law"
+    index, log_amplitude = said["index"][0][0], said["log_amplitude"][0][0]
+    noise = backend.to_numpy(gaussian_start(backend, 5, (2, 1, 32, 32), "float64"))
+    power = _law_power((32, 32), log_amplitude, index)
+    amplitude = np.sqrt(power)
+    amplitude[0, 0] = 1.0
+    expected = np.fft.fft2(noise) * amplitude
+    found = np.fft.fft2(backend.to_numpy(start))
+    np.testing.assert_allclose(found, expected, rtol=0, atol=1e-11 * np.abs(expected).max())
+    standardized = target.with_array(setup.standardized.x)
+    ps = backend.to_numpy(setup.target_op.apply(standardized, norm="none").full_grid("PS"))
+    ratio: np.ndarray = _binned_definition((32, 32), bins.J, power) / ps.real.reshape(-1)
+    assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-10)
+    assert 2.0 < index < 4.0
+
+
+@pytest.mark.parametrize(("n", "n_batch"), [(16, 1), (16, 2), (32, 1), (32, 2)])
+def test_start_without_a_spectrum_has_the_variance_of_the_target(
+    backend: Backend, n: int, n_batch: int
+) -> None:
+    """Without a spectrum in the target's statistics (M-SYN-INIT, "Without a spectrum"): the
+    white noise of the seed, pre-filtered, the batch scaled together so that its variance, about
+    its mean, is the target's to 1e-12: 1 for a standardised target, not the fraction of modes
+    the pre-filter keeps (OP-73)."""
+    target = Data2D(np.random.default_rng(3).standard_normal((1, 1, n, n)) * 3.0, pbc=True)
+    setup = _maps_setup(backend, target, (n_batch, 1, n, n), True, False, {"J": 2})
+    assert setup.target_op.plan._spectrum_plan is None
+    reference = setup.objective.reference
+    start, said = _first_field(backend, "gaussian", 7, setup.objective, "float64")
+    assert said == {"kind": "white"}
+    found = backend.to_numpy(start)
+    assert found.var() == pytest.approx(float(backend.to_numpy(reference.var)[0, 0]), rel=1e-12)
+    assert found.var() == pytest.approx(1.0, rel=1e-12)
+    noise = backend.to_numpy(gaussian_start(backend, 7, (n_batch, 1, n, n), "float64"))
+    filtered = _definition(noise)
+    np.testing.assert_allclose(found, filtered * math.sqrt(1.0 / filtered.var()), atol=1e-12)
+
+
+@pytest.mark.parametrize("shape", [(16, 16), (16, 24), (15, 20)])
+def test_kept_modes_are_those_of_the_prefilter(backend: Backend, shape: tuple[int, int]) -> None:
+    """The modes the Gaussian start counts as kept, read from the response of the geometry
+    hook to an impulse, are those of M-SYN-NYQ."""
+    np.testing.assert_array_equal(
+        kept_modes(backend, _running((1, 1, *shape))), nyquist_mask(shape)
+    )
+
+
+def test_scaling_to_a_variance_is_per_channel_over_the_batch(backend: Backend) -> None:
+    """One factor per channel for the whole batch: the pooled variance of each channel is the
+    batch mean of the reference variances, and the fields keep their ratios (M-SYN-INIT)."""
+    x = np.random.default_rng(6).standard_normal((3, 2, 48)) * np.array([1.0, 5.0])[:, None]
+    var = np.array([[2.0, 0.5], [4.0, 1.5]])
+    found = backend.to_numpy(
+        scaled_to_variance(backend, backend.asarray(x, "float64"), backend.asarray(var, "float64"))
+    )
+    np.testing.assert_allclose(found.var(axis=(0, 2)), [3.0, 1.0], rtol=1e-12)
+    np.testing.assert_allclose(found / x, np.broadcast_to((found / x)[:1, :, :1], x.shape))
+
+
+def test_manifest_says_what_the_start_was(backend: Backend) -> None:
+    """``manifest["start"]``: the power law with the spectrum, from maps and from statistics;
+    the white noise without it; and a given ``init``, which stays as it is (M-SYN-INIT)."""
+    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
+        return  # no synthesis on this backend: tests/synthesis/test_api.py checks the error
+    target = Data2D(np.random.default_rng(8).standard_normal((1, 1, 16, 16)), pbc=True)
+    options: dict[str, Any] = {"max_iter": 1, "st_kwargs": {"J": 2}}
+    with_ps = estel.synthesize_from_maps(target, **options)
+    assert with_ps.manifest["start"]["kind"] == "power_law"
+    assert np.shape(with_ps.manifest["start"]["index"]) == (1, 1)
+    without = estel.synthesize_from_maps(target, compute_PS=False, **options)
+    assert without.manifest["start"] == {"kind": "white"}
+    given = estel.synthesize_from_maps(target, init=np.ones((16, 16)), **options)
+    assert given.manifest["start"] == {"kind": "given"}
+    stats = estel.STOperator(target, 2, standardize=True).apply(target, norm="self")
+    from_stats = estel.synthesize_from_stats(stats, n_batch=2, max_iter=1)
+    assert from_stats.manifest["start"]["kind"] == "power_law"
 
 
 @pytest.mark.parametrize("shape", [(16, 16), (32, 32), (16, 24), (24, 16), (15, 15), (15, 20)])
