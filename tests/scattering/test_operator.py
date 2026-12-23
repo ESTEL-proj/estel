@@ -521,7 +521,7 @@ def test_defaults_follow_m_def() -> None:
         lambda: Data2D(_field((2, 16, 16)), pbc=False),
         lambda: Data2D(_field((2, 32, 32)), pbc=True),
         lambda: Data2D(_field((2, 16, 16)), mask=_hole(16, 2), pbc=True),
-        lambda: Data1D(_field((2, 16)), pbc=True),
+        lambda: Data1D(_field((2, 16)), pbc=True, leading_axis="channel"),
     ],
     ids=["pbc", "size", "mask", "geometry"],
 )
@@ -531,6 +531,29 @@ def test_apply_refuses_data_of_another_plan(other: Callable[[], Data]) -> None:
     operator = _operator(Data2D(_field((2, 16, 16)), pbc=True), 2)
     with pytest.raises(ValueError, match="build a new STOperator"):
         operator.apply(other(), norm="none")
+
+
+@pytest.mark.maths("M-DATA-1D")
+@pytest.mark.parametrize(
+    ("leading_axis", "full"), [("batch", (4, 1, 32)), ("channel", (1, 4, 32)), (None, (1, 4, 32))]
+)
+def test_a_2d_array_of_1d_data_has_the_statistics_of_the_axis_it_names(
+    leading_axis: str | None, full: tuple[int, ...]
+) -> None:
+    """M-DATA-1D, OP-29 (LF55): a ``(4, 32)`` array read as batch has the statistics of the
+    ``(4, 1, 32)`` array, read as channels those of ``(1, 4, 32)``; without the keyword, those of
+    the channels, as in 1.0.0, with a warning."""
+    field = _field((4, 32))
+    if leading_axis is None:
+        with pytest.warns(UserWarning, match="leading_axis"):
+            data = Data1D(field, pbc=True)
+    else:
+        data = Data1D(field, pbc=True, leading_axis=leading_axis)
+    named = Data1D(field.reshape(full), pbc=True)
+    got = _numpy(_operator(data, 2).apply(data, norm="none"))
+    expected = _numpy(_operator(named, 2).apply(named, norm="none"))
+    for name, values in expected.items():
+        np.testing.assert_array_equal(got[name], values, name)
 
 
 @pytest.mark.parametrize("entry", ["apply", "functional"])

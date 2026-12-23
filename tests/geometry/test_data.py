@@ -6,6 +6,7 @@ Run on the backend and dtype of the test run (``backend`` and ``dtype`` fixtures
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -42,6 +43,7 @@ def _field(shape: tuple[int, ...], seed: int = 0) -> np.ndarray:
         (Data1D, (2, 3, 16), (2, 3, 16)),
     ],
 )
+@pytest.mark.filterwarnings("ignore:Data1D. the array has shape:UserWarning")  # tested below
 def test_arrays_are_promoted_to_batch_channel_spatial(
     cls: type[Data2D] | type[Data1D],
     shape: tuple[int, ...],
@@ -56,6 +58,49 @@ def test_arrays_are_promoted_to_batch_channel_spatial(
         _np(backend, data.array), field.reshape(promoted), rtol=1e-6, atol=1e-6
     )
     assert data._spatial_axes() == tuple(range(2, 2 + cls.ndim))
+
+
+@pytest.mark.parametrize(
+    ("leading_axis", "promoted"), [("batch", (4, 1, 16)), ("channel", (1, 4, 16))]
+)
+def test_leading_axis_names_the_first_axis_of_a_2d_array_of_1d_data(
+    leading_axis: str, promoted: tuple[int, ...], backend: Backend
+) -> None:
+    """M-DATA-1D, OP-29 (LF55): ``(4, 16)`` read as batch is ``(4, 1, 16)``, as channels
+    ``(1, 4, 16)``, both without a warning."""
+    field = _field((4, 16))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        data = Data1D(field, pbc=True, leading_axis=leading_axis)
+    assert data.shape == promoted
+    np.testing.assert_allclose(
+        _np(backend, data.array), field.reshape(promoted), rtol=1e-6, atol=1e-6
+    )
+
+
+def test_a_2d_array_of_1d_data_without_leading_axis_warns() -> None:
+    """Without the keyword, a 2D array is read as channels, as in 1.0.0, and the warning names
+    the keyword and both readings, at the line that builds the data."""
+    with pytest.warns(UserWarning, match=r"leading_axis='batch' for 4 map\(s\)") as caught:
+        data = Data1D(_field((4, 16)), pbc=True)
+    assert data.shape == (1, 4, 16)
+    assert "leading_axis='channel'" in str(caught[0].message)
+    assert caught[0].filename == __file__
+
+
+@pytest.mark.parametrize("shape", [(16,), (2, 3, 16)])
+def test_leading_axis_is_for_2d_arrays_of_1d_data_only(shape: tuple[int, ...]) -> None:
+    """1D and 3D arrays need no keyword and give no warning; the keyword with them, a value
+    that is neither ``"batch"`` nor ``"channel"``, and the keyword on 2D data, raise."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        Data1D(np.zeros(shape), pbc=True)
+    with pytest.raises(ValueError, match="2D array only"):
+        Data1D(np.zeros(shape), pbc=True, leading_axis="batch")
+    with pytest.raises(ValueError, match="pass leading_axis='batch'"):
+        Data1D(np.zeros((2, 16)), pbc=True, leading_axis="channels")
+    with pytest.raises(TypeError, match="leading_axis"):
+        Data2D(np.zeros((2, 8, 8)), pbc=True, leading_axis="batch")  # type: ignore[call-arg]
 
 
 @pytest.mark.parametrize(
@@ -186,10 +231,12 @@ def test_nan_in_batched_data_need_an_explicit_mask() -> None:
 
 def test_explicit_mask_without_nan(backend: Backend) -> None:
     mask = np.arange(8) < 2
-    data = Data1D(_field((3, 8)), mask=mask, pbc=False)
+    data = Data1D(_field((3, 8)), mask=mask, pbc=False, leading_axis="channel")
     assert data.mask is not None
     np.testing.assert_array_equal(data.mask, mask)
-    from_backend = Data1D(_field((3, 8)), mask=backend.asarray(mask, "bool"), pbc=False)
+    from_backend = Data1D(
+        _field((3, 8)), mask=backend.asarray(mask, "bool"), pbc=False, leading_axis="channel"
+    )
     assert from_backend.mask is not None
     np.testing.assert_array_equal(from_backend.mask, mask)
 
@@ -239,7 +286,7 @@ def test_data_are_immutable() -> None:
 
 def test_with_array_replaces_the_array_only(backend: Backend, dtype: DType) -> None:
     mask = np.arange(8) == 0
-    data = Data1D(_field((2, 8)), mask=mask, pbc=False)
+    data = Data1D(_field((2, 8)), mask=mask, pbc=False, leading_axis="channel")
     new = backend.asarray(np.ones(data.shape), dtype)
     replaced = data.with_array(new)
     assert type(replaced) is Data1D
