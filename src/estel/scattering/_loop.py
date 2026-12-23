@@ -80,8 +80,7 @@ def _global_sum(partial_sums: Any) -> Any:
     that scale alone, real ``(Nb, L, Nc)``, the orientations of a tensor product flattened into
     L: the ε of the cross S1 is relative to the global mean modulus of each map, which its
     summand needs before the sums of the scale are formed (:func:`first_layer_sums`; maths.md
-    M-S1-EPS, "Partitioned sums"). Before all
-    this, both loops call it twice for the data mean,
+    M-S1-EPS, "Partitioned sums"). Before all this, both loops call it twice for the data mean,
     which they remove twice (maths.md M-COV, "The data mean, first"), and once for the standard
     deviation with ``standardize``, each time on a real ``(Nb, Nc)`` array. It must therefore add
     element by element, whatever the shape, as an Allreduce does.

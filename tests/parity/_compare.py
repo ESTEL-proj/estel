@@ -223,11 +223,11 @@ settings staying compared.
 LF28, the ε of the cross S1 relative to each map (maths.md M-S1-EPS), changes the cross-channel
 S1, c1 ≠ c2, of every configuration that has a cross pair, in every geometry, by 10⁻⁸ to 10⁻⁷ of
 its value on these fields: beyond the float64 tolerance, below the float32 one. It has no key
-here, since it does not depend on the configuration: every test that compares an S1 grid with
-STL's, raw, normalised or reduced, leaves its cross-channel entries out on both sides
-(:func:`without_cross_s1`), and every test that compares a flat vector drops them from both
-vectors (:func:`cross_s1_in_vector`). The auto S1 of every channel, and every other family, stay
-compared as before."""
+here, since it does not depend on the configuration: every float64 test that compares an S1 grid
+with STL's, raw, normalised or reduced, leaves the values of its cross-channel entries out on both
+sides (:func:`without_cross_s1`), and every float64 test that compares a flat vector drops them
+from both vectors (:func:`cross_s1_in_vector`). The float32 comparisons keep them. The auto S1 of
+every channel, and every other family, stay compared as before."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
@@ -349,14 +349,18 @@ def _cross_channels(grid: NDArray[Any]) -> NDArray[np.bool_]:
     return found
 
 
-def without_cross_s1(grid: Any) -> NDArray[Any]:
+def without_cross_s1(grid: Any, dtype: str = "float64") -> NDArray[Any]:
     """A full grid of S1, ``(Nb, Nc, Nc, …)``, raw, normalised or reduced, ESTEL's or STL's, with
-    NaN at its cross-channel entries, c1 ≠ c2: the cross S1, whose ε is relative to each map since
-    LF28 (maths.md M-S1-EPS), no longer STL's constant 10⁻⁸, in every configuration and geometry.
-    Applied to both grids, it leaves the cross S1 out of the comparison with STL, the auto S1 of
-    every channel staying compared."""
+    0 at every cross-channel entry, c1 ≠ c2, that exists: the cross S1, whose ε is relative to
+    each map since LF28 (maths.md M-S1-EPS), no longer STL's constant 10⁻⁸, in every configuration
+    and geometry. Applied to both grids, it leaves the values of the cross S1 out of the
+    comparison with STL; its NaN stay, so that ESTEL's cross terms are still those of STL, and
+    the auto S1 of every channel stays compared. In float32 the grid is returned as it is: the
+    change, 2·10⁻⁷ of the largest coefficient at most, is below that tolerance, and the cross S1
+    stays compared with STL there."""
     out = np.array(grid, copy=True)
-    out[_cross_channels(out)] = np.nan
+    if dtype == "float64":
+        out[_cross_channels(out) & ~np.isnan(out)] = 0.0
     return out
 
 

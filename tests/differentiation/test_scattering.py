@@ -270,6 +270,39 @@ def _vanishing_fields() -> dict[str, NDArray[np.float64]]:
     }
 
 
+def _cross_s1(backend: Backend, data: Any, operator: Any) -> Callable[[Any], Any]:
+    """The function ``array -> Σ (Re + Im) S1[0, 1]``, over the wavelet scales and the low-pass
+    scale, which has one orientation (M-LOWPASS), without normalisation."""
+    xp = backend.xp
+
+    def cross(array: Any) -> Any:
+        stats = estel.functional.scattering(
+            data.with_array(array), operator.plan, operator.filters, norm="none"
+        )
+        s1 = stats.full_grid("S1")[:, 0, 1]  # (Nb, J + 1, L), complex
+        found = xp.concat([xp.reshape(s1[:, :J], (-1,)), s1[:, J, 0]])
+        return xp.sum(backend.complex_to_real_pairs(found))
+
+    return cross
+
+
+@pytest.mark.maths("M-S1-EPS")
+def test_the_gradient_of_the_cross_s1_follows_eulers_identity(backend: Backend) -> None:
+    """The cross S1 is homogeneous of degree 1/2 in each of its two channels, so Σ_n x_c[n]
+    ∂S/∂x_c[n] = S/2 (maths.md M-S1-EPS, "Derivatives"). It holds to rounding, about 1e-16,
+    because ε_c = η ⟨|z_c|⟩ is differentiated with the rest: held constant, it leaves a relative
+    error of about 1e-8, which no finite difference of the other tests sees. The field is
+    periodic; its mean, removed first, is linear in the channel."""
+    data = Data2D(np.random.default_rng(5).standard_normal((1, 2, 16, 16)) + 0.2, pbc=True)
+    operator = estel.STOperator(data, J, L=2, standardize=False, compute_PS=False)
+    x = data.array
+    value, gradient = backend.value_and_grad(_cross_s1(backend, data, operator))(x)
+    value = float(backend.to_numpy(value))
+    per_channel = backend.to_numpy(backend.xp.sum(x * gradient, axis=(0, 2, 3)))
+    np.testing.assert_allclose(per_channel, value / 2, rtol=1e-11, atol=0)
+
+
+@pytest.mark.slow
 @pytest.mark.maths("M-S1-EPS")
 @pytest.mark.parametrize("name", ["null-channel", "zero-pixels"])
 def test_the_cross_s1_has_finite_derivatives_where_a_map_vanishes(
@@ -281,7 +314,11 @@ def test_the_cross_s1_has_finite_derivatives_where_a_map_vanishes(
     S1 is 0, and so are its first and second derivatives, by the double ``where``. Where the map
     vanishes at some pixels only, ε_c > 0: the derivatives are finite there, of the order of
     ε_c^(-1/2) and ε_c^(-3/2), and not all zero. No finite difference is compared: the function
-    has no derivative at a null channel, and its second derivative jumps at a pixel where z = 0."""
+    has no derivative at a null channel, and its second derivative jumps at a pixel where z = 0.
+
+    Slow: a Hessian-vector product through the whole loop (second order; reference, §5.4), 6 to 7 s
+    per case on JAX. The fast tier has the same derivatives of the division alone
+    (``tests/geometry/test_moments.py``)."""
     field = _vanishing_fields()[name]
     data = Data1D(field, pbc=True)
     with warnings.catch_warnings():
@@ -292,15 +329,7 @@ def test_the_cross_s1_has_finite_derivatives_where_a_map_vanishes(
     null = modulus == 0
     assert null.all() if name == "null-channel" else (null.any() and not null.all())
 
-    def cross(array: Any) -> Any:
-        stats = estel.functional.scattering(
-            data.with_array(array), operator.plan, operator.filters, norm="none"
-        )
-        s1 = stats.full_grid("S1")[:, 0, 1]  # (Nb, J + 1, L), complex
-        # The wavelet scales, and the low-pass scale, which has one orientation (M-LOWPASS).
-        found = backend.xp.concat([backend.xp.reshape(s1[:, :J], (-1,)), s1[:, J, 0]])
-        return backend.xp.sum(backend.complex_to_real_pairs(found))
-
+    cross = _cross_s1(backend, data, operator)
     x = data.array
     value, gradient = backend.value_and_grad(cross)(x)
     product = backend.hvp(cross, x, direction_like(backend, x, seed=4))

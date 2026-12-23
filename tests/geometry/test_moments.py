@@ -96,6 +96,34 @@ def test_divide_is_stls_regularized_division(backend: Backend, dtype: DType) -> 
         divide(backend.asarray(z, COMPLEX[dtype]), backend.asarray(z, COMPLEX[dtype]), 1e-8)
 
 
+@pytest.mark.maths("M-S1-EPS")
+def test_divide_has_finite_derivatives_on_a_null_map(backend: Backend, dtype: DType) -> None:
+    """The double ``where`` of the division, with the ε of the cross S1, relative to each map: on
+    a null map, where |z| + ε = 0 at every pixel, the gradient and a Hessian-vector product are
+    0; on a map with one null pixel, where ε > 0, they are finite, and the gradient at that pixel
+    is ε^(-1/2) (M-S1-EPS, "The safe division", "Derivatives")."""
+    eta = 1e-2
+    x = np.array([[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.5, -2.0]])  # two maps of two complex pixels
+
+    def f(a: Any) -> Any:
+        xp = backend.xp
+        z = backend.real_pairs_to_complex(xp.reshape(a, (2, 2, 2)))
+        u = modulus(z)
+        epsilon = eta * xp.mean(u, axis=1, keepdims=True)
+        return xp.sum(backend.complex_to_real_pairs(divide(z, u, epsilon, 0.5)))
+
+    at = backend.asarray(x, dtype)
+    _, gradient = backend.value_and_grad(f)(at)
+    gradient = backend.to_numpy(gradient)
+    product = backend.to_numpy(backend.hvp(f, at, backend.asarray(np.ones_like(x), dtype)))
+    np.testing.assert_array_equal(gradient[0], 0.0)
+    np.testing.assert_array_equal(product[0], 0.0)
+    assert np.isfinite(gradient[1]).all()
+    assert np.isfinite(product[1]).all()
+    epsilon = eta * 2.5 / 2
+    np.testing.assert_allclose(gradient[1, :2], epsilon**-0.5, rtol=RTOL[dtype])
+
+
 def test_mean_and_cov_over_valid_pixels(backend: Backend, dtype: DType) -> None:
     """The weighted sums of the loop, divided by the number of valid pixels, as the loop divides
     them: the mean and the raw second moment ``⟨x · conj(y)⟩`` over the valid pixels (M-NOT,

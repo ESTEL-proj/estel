@@ -227,21 +227,20 @@ def _cross_s1_data(geometry: str, factors: NDArray[np.float64]) -> Data:
     return GEOMETRIES[len(spatial)](fields, mask=mask, pbc=geometry == "2d")
 
 
-def _s1(data: Data, norm: str) -> NDArray[Any]:
-    """The full grid of S1 of ``data``, at J = 2, with L = 2 orientations (per block)."""
+def _s1_operator(data: Data) -> Any:
+    """An operator without standardisation for ``data``, with L = 2 orientations: at J = 2, or
+    J = (1, 1) and L = (2, 2) on a tensor product."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3: tested elsewhere
-        operator: Any
         if isinstance(data, DataTensorProd):
-            operator = STOperatorTensorProd(data, J=(1, 1), L=(2, 2), standardize=False)
-        else:
-            more: dict[str, Any] = {"compute_PS": False} if isinstance(data, Data2D) else {}
-            operator = STOperator(data, 2, 2, standardize=False, **more)
-        return np.asarray(operator.apply(data, norm=norm).full_grid("S1"))
+            return STOperatorTensorProd(data, J=(1, 1), L=(2, 2), standardize=False)
+        more: dict[str, Any] = {"compute_PS": False} if isinstance(data, Data2D) else {}
+        return STOperator(data, 2, 2, standardize=False, **more)
 
 
 @pytest.mark.dtype
 @pytest.mark.maths("M-S1-EPS")
+@pytest.mark.filterwarnings("ignore:.*replaces the reference this operator held:UserWarning")
 @pytest.mark.parametrize("a", [1e-6, 1e6])
 @pytest.mark.parametrize("geometry", ["1d", "2d", "tensor-prod", "healpix"])
 def test_scaling_of_the_cross_s1(
@@ -254,19 +253,25 @@ def test_scaling_of_the_cross_s1(
     unchanged, auto and cross. To rounding: with the constant ε = 10⁻⁸ of 1.0.0 the cross S1 was
     off by 1 to 8 % at a = 10⁻⁶ (OP-16).
 
-    The tolerances are those of the parity helper in the run's dtype, rtol 10⁻¹⁰ in float64 and
-    10⁻⁵ in float32, with atol = 0.1 x rtol x max|expected|."""
+    Each pair of channels is compared on its own, with the tolerances of the parity helper in the
+    run's dtype: rtol 10⁻¹⁰ in float64 and 10⁻⁵ in float32, with atol = 0.1 x rtol x the largest
+    coefficient of that pair, so that the scaled channel does not hide the cross S1."""
     monkeypatch.setattr(_config, "_dtype", dtype)
-    one = np.ones(2)
+    fields = _cross_s1_data(geometry, np.ones(2))
+    operator = _s1_operator(fields)  # one operator: the plan does not read the values
+    scaled_fields = [
+        (factors, _cross_s1_data(geometry, factors))
+        for factors in (np.array([1.0, a]), np.array([a, a]))
+    ]
     for norm in ("none", "self"):
-        base = _s1(_cross_s1_data(geometry, one), norm)
+        base = np.asarray(operator.apply(fields, norm=norm).full_grid("S1"))
         assert np.isfinite(base[:, 0, 1]).any()
-        for factors in (np.array([1.0, a]), np.array([a, a])):
-            scaled = _s1(_cross_s1_data(geometry, factors), norm)
-            # S1[c1, c2] ∝ sqrt(f_c1 f_c2): a for the auto S1 of a scaled channel.
-            power = np.sqrt(np.outer(factors, factors)) if norm == "none" else np.ones((2, 2))
-            expected = base * power.reshape(1, 2, 2, *(1,) * (base.ndim - 3))
-            assert_parity(scaled, expected, dtype)
+        for factors, data in scaled_fields:
+            scaled = np.asarray(operator.apply(data, norm=norm).full_grid("S1"))
+            for c1, c2 in ((0, 0), (0, 1), (1, 1)):
+                # S1[c1, c2] ∝ sqrt(f_c1 f_c2): a for the auto S1 of a scaled channel.
+                power = np.sqrt(factors[c1] * factors[c2]) if norm == "none" else 1.0
+                assert_parity(scaled[:, c1, c2], power * base[:, c1, c2], dtype)
 
 
 @pytest.mark.parametrize("case", _cases(Case(2, True, False, "functional", J=2)))

@@ -307,7 +307,7 @@ All means below are masked means at the level of the data (§1.6), with the bord
 S_1[c_1,c_2,j,\ell] = \Big\langle \frac{z_{c_1}}{(\lvert z_{c_1}\rvert + \varepsilon_{c_1})^{1/2}}\ \overline{\frac{z_{c_2}}{(\lvert z_{c_2}\rvert + \varepsilon_{c_2})^{1/2}}} \Big\rangle
 ```
 
-For c₁ = c₂ this formula reduces to the auto term, up to a factor 1 − O(η); this defines what a cross-channel S1 means. In 1.0.0, as in STL, ε was the constant 10⁻⁸ for every map, which broke the scaling of the cross S1 (**OP-16**, closed by LF28).
+For c₁ = c₂ this formula reduces to the auto term, up to a factor 1 − O(η); this defines what a cross-channel S1 means. In 1.0.0, as in STL, ε was the constant 10⁻⁸ for every map, which broke the scaling of the cross S1 (**OP-16**; ESTEL differs from STL here since LF28).
 
 - **Source:** `ST_Operator.apply` (the scattering loop); `STL_2D_Kernel_Torch.divide(epsilon=1e-8, pow=0.5)`, for the form of the ratio; the relative ε is ESTEL's (M-S1-EPS).
 

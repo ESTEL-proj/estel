@@ -3,19 +3,21 @@
 In 1.0.0 it is the identity. It sits between the weighted pixel sums of the means and their
 division, and the loop of single-domain data calls it once per level that has means, on the
 stacked sums of that level, plus twice for the data mean, which is removed twice (maths.md M-COV),
-once for the standard deviation of ``standardize``, on 1D, 2D and HEALPix data, once per
-low-pass map centred first (M-LOWPASS), and once per scale that has a cross pair of channels, for
-the ε of its cross S1 (M-S1-EPS; LF28); the loop of tensor products calls it as
-often before its layers, then once for the moments of the field, once per scale of the first layer
-and once per wavelet scale of the second, and once for the centring of the low-pass scale. Both
-loops read it from ``estel.scattering._loop`` at each call. These tests exercise the trivial
+once for the standard deviation of ``standardize``, and, on 1D, 2D and HEALPix data, once per
+low-pass map centred first (M-LOWPASS). Both loops call it once more per scale that has a cross
+pair of channels, for the ε of its cross S1 (M-S1-EPS; LF28). The loop of tensor products calls
+it as often before its layers, then once for the moments of the field, once per scale of the first
+layer and once per wavelet scale of the second, and once for the centring of the low-pass scale.
+Both loops read it from ``estel.scattering._loop`` at each call. These tests exercise the trivial
 implementation through a counting wrapper, on both loops, so that the interface cannot rot
 before step 2 makes it an MPI Allreduce.
 """
 
 from __future__ import annotations
 
+import math
 import warnings
+from collections import Counter
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -88,10 +90,10 @@ def test_global_sum_is_called_once_per_level(
     # And one more per scale that has a cross pair of channels, the low-pass scale included, on
     # the sums of its moduli alone, before its sums are formed: the ε of the cross S1 is relative
     # to the global mean modulus of each map (maths.md M-S1-EPS, "Partitioned sums"; LF28).
+    # The moduli and the arms have the same shapes, at the J + 1 scales each.
     unstacked = [shape for shape in calls if len(shape) == 3]  # (Nb, L, Nc), or one orientation
-    moduli = [(2, 4, 2)] * n_scales + [(2, 1, 2)]  # the scales 0 … J - 1, then J
     arms = [(2, 4, 2)] * n_scales + [(2, 1, 2)]
-    assert unstacked == moduli + arms
+    assert sorted(unstacked) == sorted(arms + arms)
     stacked = [shape for shape in calls if len(shape) == 2]  # (Nb, n)
     assert len(stacked) == len(calls) - len(unstacked) == n_scales + extra + 1 + 1
     assert all(shape[0] == 2 for shape in stacked)
@@ -103,18 +105,22 @@ def test_global_sum_is_called_once_per_level(
 
 
 @pytest.mark.dtype
-@pytest.mark.parametrize(("standardize", "extra"), [(False, 0), (True, 2)])
+@pytest.mark.parametrize(
+    ("standardize", "extra", "n_channels"), [(False, 0, 1), (True, 2, 1), (False, 0, 2)]
+)
 def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
-    replace_global_sum: Callable[[Any], None], standardize: bool, extra: int
+    replace_global_sum: Callable[[Any], None], standardize: bool, extra: int, n_channels: int
 ) -> None:
     """The loop of tensor products reaches a replaced hook too: once for the moments of the
     field, once per scale of the first layer, once for the centring of the scale with the
     low-pass filter in every block, where the plan does not prove its mean zero (here a block is
     open), once per arm of that scale, centred first, and once per scale of the second layer;
+    with two channels, once more per scale of the first layer, for the ε of its cross S1
+    (maths.md M-S1-EPS, "Partitioned sums"; LF28);
     before them, ``extra`` calls for the
     two moments of the standardisation, or one for the data mean removed first without it, and
     one more, since the mean is removed twice (maths.md M-COV, "The data mean, first"; LF33)."""
-    field = np.random.default_rng(2).standard_normal((2, 1, 8, 8, 8))
+    field = np.random.default_rng(2).standard_normal((2, n_channels, 8, 8, 8))
     data = DataTensorProd(field, [Data2D, Data1D], pbc=[True, False])
     extra = extra + 1 if standardize else extra + 2
     operator = STOperatorTensorProd(data, J=(1, 1), L=(4, 2), standardize=standardize)
@@ -140,8 +146,9 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
     # too, one sum each (M-LOWPASS; M-COV, "Numerical stability"): 4 arms, j2 ≤ (1, 1).
     arms = sum(len(second.centred) for second in loop.second_layer)
     assert arms == 4
+    moduli = len(loop.first_layer) if n_channels == 2 else 0  # the scales of a cross pair
     assert len(calls) == (
-        1 + len(loop.first_layer) + centred + arms + len(loop.second_layer) + extra
+        1 + len(loop.first_layer) + moduli + centred + arms + len(loop.second_layer) + extra
     )
     # Every other call takes the sums of a scale (or a moment) stacked as a real (Nb, n) array,
     # as the single-domain loop does for a level. The exceptions are the sums of the maps
@@ -151,14 +158,26 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
     stacked = [shape for shape, is_complex in calls if len(shape) == 2]
     assert not any(is_complex for _, is_complex in calls)
     assert all(shape[0] == 2 for shape in stacked)
+    # The sums of the moduli are (Nb, L, Nc), the orientations of the blocks flattened into L.
     unstacked_calls = [call for call in calls if len(call[0]) != 2]
-    assert unstacked_calls[0] == ((2, 1, 1, 1), False)
-    assert all(len(shape) == 3 and shape[:2] == (2, 1) for shape, _ in unstacked_calls[1:])
-    assert len(stacked) == len(calls) - 1 - arms
-    # Those sums are in double precision in float32 too, where the backend has it (maths.md
-    # M-COV, "Numerical stability"): no later correction reaches S1.
-    xp = _registry.current_backend().xp
-    assert unstacked == [xp.result_type(xp.float64)] * (1 + arms)
+    assert len(stacked) == len(calls) - 1 - arms - moduli
+    assert [shape for shape, _ in unstacked_calls if len(shape) == 4] == [(2, 1, 1, n_channels)]
+    three = [shape for shape, _ in unstacked_calls if len(shape) == 3]
+    assert len(three) == arms + moduli
+    assert all(shape[0] == 2 for shape in three)
+    if n_channels == 1:
+        assert unstacked_calls[0] == ((2, 1, 1, 1), False)
+        assert all(shape[1] == 1 for shape in three)
+        # Those sums are in double precision in float32 too, where the backend has it (maths.md
+        # M-COV, "Numerical stability"): no later correction reaches S1.
+        xp = _registry.current_backend().xp
+        assert unstacked == [xp.result_type(xp.float64)] * (1 + arms)
+    else:
+        # The moduli of every scale of the first layer; what is left, one per arm, is (Nb, 1, rows).
+        left = Counter(three)
+        left.subtract((2, math.prod(scale.orientations), 2) for scale in loop.first_layer)
+        assert min(left.values()) >= 0
+        assert all(shape[1] == 1 for shape in left.elements())
 
 
 def test_global_sum_sits_between_the_sum_and_the_division(
