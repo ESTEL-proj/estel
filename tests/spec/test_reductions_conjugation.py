@@ -355,7 +355,7 @@ class TestAngularFourier:
     def test_a_term_with_a_filter_at_the_low_pass_scale(self, name: str, after_iso: bool) -> None:
         """NumPy's orthonormal FFT over the axes of the wavelets alone; along the axis of a
         filter at J, the harmonic 0 holds the term and the others are NaN (M-LOWPASS)."""
-        stats, J, L, _, _ = _case(name)  # noqa: N806
+        stats, J, *_ = _case(name)  # noqa: N806
         if after_iso:
             stats = common.spec_iso_conjugation(stats, True)
         angular = common.spec_angular_fourier_conjugation(stats, True, after_iso=after_iso)
