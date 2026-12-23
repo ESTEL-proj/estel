@@ -247,10 +247,10 @@ def test_a_selection_keeps_the_canonical_set_where_it_can(dtype: str) -> None:
     np.testing.assert_array_equal(
         np.asarray(pair.full_grid("S4")), np.asarray(line.full_grid("S4"))[:, 1, 0]
     )
-    of_order = [
-        line.select("S4", channel=p)._layout.entries("S4").positions for p in ((0, 1), (1, 0))
-    ]
-    np.testing.assert_array_equal(*of_order)
+    np.testing.assert_array_equal(
+        pair._layout.entries("S4").positions,
+        line.select("S4", channel=(0, 1))._layout.entries("S4").positions,
+    )
 
 
 def test_buffer_counts_one_float_per_real_entry() -> None:
