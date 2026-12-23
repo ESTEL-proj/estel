@@ -30,6 +30,8 @@
 - [6.11 Strided second layer — M-STRIDE](#611-strided-second-layer--m-stride)
 - 6.12: M-MASK-TENSORPROD, moved to `docs/maths.md`, §3.11, on 11 December 2026
 - 6.13: M-CROP, moved to `docs/maths.md`, §1.12, on 14 December 2026
+- [6.14 The ε of the cross S1 — M-S1-EPS](#614-the-ε-of-the-cross-s1--m-s1-eps)
+- [6.15 Masks through linear downsamplings — M-DOWN-MASK2](#615-masks-through-linear-downsamplings--m-down-mask2)
 
 ---
 
@@ -275,3 +277,60 @@ and the same for S3. The convolution ψ\_ℓ ⋆ is computed at the positions of
 - **Scaling.** The ratio of the error to the scatter is 0.11 at 128² and 0.14 at 512²: the error shrinks with the size of the field as the scatter does.
 - **Limits.** The values change. A target and a running field must use the same setting. The test fields are stationary with power-law spectra: **[to verify]** on fields with strong small-scale structure, and on syntheses.
 - **Open.** Whether it is an option or the default of step 2; whether the stride applies to S3 as to S4; its interplay with the windows (Γ ∩ w with a mask).
+
+## 6.14 The ε of the cross S1 — M-S1-EPS
+
+*In the register as LF28. Decided on 24 November 2026 (question 1, answer (b)): an ε relative to each channel, scale and orientation replaces ε = 10⁻⁸ in M-S1 (OP-16). The precisions below are a proposed row of `docs/register/decisions.md` of 23 December 2026, under the maintainer's mandate of that day, to be confirmed. Not implemented: its oracle is LF28's task 2.*
+
+**Definition.** For a pair of channels c₁ < c₂, at a scale j and an orientation ℓ, let z\_c be the map of channel c whose modulus the auto S1 averages there ("The map and its mean", below), and ⟨·⟩ the mean of that S1:
+
+```latex
+\varepsilon_c(j,\ell) = \eta\, \big\langle \lvert z_c \rvert \big\rangle, \qquad \eta = 10^{-8}
+```
+
+```latex
+r_c = \begin{cases} z_c\, (\lvert z_c\rvert + \varepsilon_c)^{-1/2} & \text{where } \lvert z_c\rvert + \varepsilon_c > 0 \\ 0 & \text{elsewhere} \end{cases}
+\qquad
+S_1[c_1,c_2,j,\ell] = \big\langle r_{c_1}\, \overline{r_{c_2}} \big\rangle
+```
+
+It replaces the formula of M-S1 for c₁ < c₂. The auto S1, and every other family, are unchanged.
+
+- **The map and its mean.** z\_c is W\_{j,ℓ} x\_c at a wavelet scale. At a scale whose last filter is a low-pass filter it is the map as M-COV and M-LOWPASS centre it, X − ⟨X⟩ where it is centred. On a tensor product it is the map of each scale, the mixed scales included (M-S-TENSORPROD); on HEALPix data, that of each orientation. The mean is that of the auto S1 of the same scale: over its window, with its mask and its border (M-WIN), so that ε\_c(j, ℓ) = η S1\[c, c, j, ℓ\]. It is taken for each map of the batch, never over the batch, whatever `ref_batch_mean`: the statistics of a map do not depend on the other maps of its batch.
+- **One η** for float32 and float64.
+- **Channels without auto statistics** (M-CHAN, OP-30). ⟨|z\_c|⟩ is computed for every channel of a cross pair, and stored only where the auto S1 is.
+- **The safe division.** |z\_c| + ε\_c vanishes at a pixel of the window only if ε\_c = 0, that is if z\_c is null over the whole window: a null channel. There r\_c = 0, by a double `where` as for the safe modulus (reference, §3.2.3, rule 3): the cross S1 of a null channel is 0, with derivatives 0, and a NaN map gives NaN.
+- **Covariance.** For a > 0, x\_c → a x\_c multiplies z\_c and ε\_c by a, hence r\_c by √a exactly: the cross S1 of a pair is multiplied by √a when one of its channels is scaled and by a when both are, and the normalised cross S1 (M-NORM) is unchanged. For a < 0, r\_c is multiplied by −√|a|. For c₁ = c₂ the formula gives the auto S1 up to a factor 1 − O(η).
+- **Derivatives.** ε\_c is differentiated as the rest of the computation, with no stop-gradient: the cross S1 is then homogeneous of degree 1/2 in each of its two channels. So its gradient with respect to x\_c grows as a^(−1/2) when the channel is scaled by a → 0: the bound ε\_c^(−1/2) on the first derivative of r\_c holds for a given field, not uniformly near a null channel. The second derivative of z (|z| + ε)^(−1/2) is not continuous at z = 0: along a line through 0 it jumps from +ε^(−3/2) to −ε^(−3/2), as with ε = 10⁻⁸ in 1.0.0, and the safe modulus gives a finite value there.
+- **Partitioned sums** (M-PART). ε\_c needs the global mean of |z\_c| before the sums of the cross S1 are formed: one more `_global_sum` per scale that has cross pairs, on the sums of the moduli.
+- **Changes values?** The cross S1 only, by about η. Measured on fields of unit scale: 2·10⁻⁸ to 2·10⁻⁷ of the largest coefficient, beyond the float64 tolerances of the reference values and below the float32 ones.
+- **Measured** on 23 December 2026, with a prototype in the loop of the library, not in the oracle (2D, 1D, a product 2D+1D and HEALPix at `nside` 4, with and without a mask). The scaling law for a = 10⁻⁶ and 10⁶ holds to 1.1·10⁻¹⁵ in float64 and 2.9·10⁻⁷ in float32, the level of the auto S1 in the same runs, where ε = 10⁻⁸ is off by 1 to 8 % at a = 10⁻⁶. The bias against η → 0 is 0.9 to 1.0 η. The gradient and a Hessian-vector product are finite in float32 and float64, on generic fields, with pixels where z = 0 and with a null channel. Euler's identity Σ x\_c ∂S/∂x\_c = S/2 holds to 2·10⁻¹⁶, and to 3·10⁻⁹ with ε\_c held constant. The second-order tests of the repository that have a cross pair pass on JAX. **[to verify]** by the oracle.
+
+## 6.15 Masks through linear downsamplings — M-DOWN-MASK2
+
+*In the register as LF52. Option (d) of its question 1, proposed on 10 December 2026; chosen in a proposed row of `docs/register/decisions.md` of 23 December 2026, under the maintainer's mandate of that day, to be confirmed. It replaces the threshold at every step of M-DOWN-MASK, and its two values of τ. Not implemented: its oracle is LF52's task 3.*
+
+**Definition.** Let y be a map at level d₀, v its valid pixels, 1 where y is valid and 0 elsewhere, and D the step of M-DOWN, without mask. For d > d₀:
+
+```latex
+n^{(d)} = D^{\,d-d_0}(v\, y), \qquad w^{(d)} = D^{\,d-d_0}(v), \qquad y^{(d)} = \frac{n^{(d)}}{w^{(d)}}
+```
+
+and a pixel of level d is invalid where
+
+```latex
+1 - w^{(d)} > \tau, \qquad \tau = 0.33
+```
+
+No threshold is applied between the steps: n and w go down the levels as they are.
+
+- **Which maps.** The field at level 0, with the mask of the data; and each first-layer modulus U\_j at level j, with its layer-1 mask (M-MASK), which is 0 or 1: a new chain starts from it, to every level above j.
+- **One τ** for every geometry, 0.33, where 1.0.0 has 0.33 in 2D and on HEALPix and 0.5 in 1D (OP-12). A fraction 1 − w equal to τ is valid, as in 1.0.0. The plan computes w and the invalid pixels in float64, whatever the dtype of the data.
+- **The first step is that of M-DOWN-MASK.** At d = d₀ + 1, 1 − w is the fraction f of M-DOWN-MASK and y⁽ᵈ⁾ = D(v y) / (1 − f) its value. The two rules differ from the second step on: M-DOWN-MASK downsamples again the thresholded mask and the reweighted values, this entry v and v y themselves.
+- **w is not a share.** With the negative taps of the Cartesian smoothing kernels the fraction 1 − w leaves \[0, 1\]: −0.16 to 1.19 on the masks of the study of 10 December 2026. The value y⁽ᵈ⁾ is therefore defined on the valid pixels only, where w ≥ 1 − τ, and what goes down the levels is n, not y: an invalid pixel still feeds the next level, through n and w.
+- **Layer masks** (M-MASK): unchanged. A convolved pixel is invalid when the wavelet support E touches an invalid pixel, the invalid pixels of a level being those of the rule above. The weights of the means stay 0 or 1: M-MEAN, M-WIN and M-COV are unchanged (question 2 of LF52: the rule of 1.0.0).
+- **Tensor products.** n and w go through the downsamplings of every block, which act on different axes and commute, and one τ applies to the fraction of the product: the masks do not depend on the order of the blocks (measured on 10 December 2026: the same fraction in either order to 2·10⁻¹⁵). It replaces the interleaved order of M-MASK-TENSORPROD, which LF8 keeps until this entry is implemented (decision of 10 December 2026); the loop then downsamples along every block before it convolves, 1.26 to 1.36 times the work counted that day.
+- **The low-pass filter and HEALPix,** proposed and **[to verify]**, neither having been measured. Φ (M-LOWPASS, "With a mask") is one more linear step of n and w, without the stride, with the same threshold after it. On HEALPix data (M-DOWN-HEALPIX, "With a mask") the rule is the same with its Gaussian weights, which are positive, so that w stays in \[0, 1\] there.
+- **Changes values?** Yes, with a mask: from the second downsampling on in 2D, and from the first in 1D, through τ.
+- **Measured** on 23 December 2026, with the oracle's maps and its two mask functions replaced; periodic 2D at 128² (64 draws) and 256² (32 draws) and 1D at 128 and 256 (64 draws), J = 5; the process and the paired z of `tests/consistency`; four masks: five holes, strips 1 to 3 pixels wide, 20 % and 2 % of scattered pixels; the wavelet scales only. No |z| is beyond the threshold of the test: the largest is 4.27 for 6.1 with 64 draws, and 6.89 for 7.07 with 32 draws, on coefficients of the first step, where the rule is that of 1.0.0. On the coefficients both rules compare, the RMS of masked − periodic is equal to or below that of 1.0.0, except S1 and S2 at scale 4 under 2 % of scattered pixels, 20 % larger where both are below 1 % of the value. Under the strips it keeps 88 and 100 % of the pixels at scales 3 and 4, where 1.0.0 keeps 21 % and none; under 20 % of scattered pixels it computes scales 3 and 4, where 1.0.0 computes no scale. In 1D nothing is beyond the threshold under either rule, the noise being larger (an RMS of S2 of 5 to 30 %); 1.0.0 has S2 up to 16 % too high (z = 5.5) at scales 1 and 2 under 20 % of scattered pixels, where τ = 0.33 leaves too few pixels to compare. Continuous weights (option (b) of LF52) have the smallest RMS, but S1 and S2 too high by 0.3 to 10 % in 2D, with |z| up to 33 at 128².
+- **Open.** Its cost in the loop (LF52, task 7); the low-pass scale and HEALPix under the rule.
