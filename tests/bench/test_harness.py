@@ -40,7 +40,15 @@ from bench.__main__ import (
     stored_stl,
     unchecked_cases,
 )
-from bench._cases import FAMILIES, Case, input_mask, load_cases, read_inputs, write_inputs
+from bench._cases import (
+    FAMILIES,
+    TURBULENCE_FILE,
+    Case,
+    input_mask,
+    load_cases,
+    read_inputs,
+    write_inputs,
+)
 from bench._oracle import Oracle, oracle_statistics
 from bench.gpu_timings import QUICK, rows
 from bench.worker import first_call_overhead, measure
@@ -120,8 +128,7 @@ def test_cases_file_holds_the_cases_of_step_2() -> None:
         "healpix-default-64": (49152,),
         "tensor-prod-2d1d-default-32": (32, 32, 16),
         "tensor-prod-2d1d-default-64": (64, 64, 32),
-        "tensor-prod-2d1d1d-default-16": (16, 16, 16, 16),
-        "tensor-prod-2d1d-advected-64": (64, 64, 32),
+        "tensor-prod-2d1d1d-default-16": (16, 16, 8, 8),
         "2d-synthesis-64": (64, 64),
         "2d-synthesis-256": (256, 256),
     }
@@ -137,10 +144,7 @@ def test_cases_file_holds_the_cases_of_step_2() -> None:
         assert scales == tuple(int(np.log2(min(block))) - 2 for block in spatial)
         # The 1D blocks of a tensor product have two orientations, 1D data one.
         assert ((4, 2, 2)[: len(spatial)] if case.blocks else 1 if case.one_d else 4) == case.L
-    assert {name for name, case in cases.items() if case.source} == {
-        "tensor-prod-2d1d-advected-64",
-        "2d-synthesis-64",
-    }
+    assert [name for name, case in cases.items() if case.source] == ["2d-synthesis-64"]
     synthesis = {name: case.synthesis_iterations for name, case in cases.items()}
     assert {name for name, n in synthesis.items() if n} == {"2d-synthesis-64", "2d-synthesis-256"}
 
@@ -327,8 +331,7 @@ def test_harness_measures_the_geometries_of_step_2(
 
 
 def test_the_public_fields_are_the_turbulence_maps_of_the_references(tmp_path: Path) -> None:
-    """``source = "turbulence"``: the stored maps, and the same maps advected by one pixel per
-    time step along their second axis, X(x, y, t) = I(x, y - t)."""
+    """``source = "turbulence"``: the stored maps, as they are."""
     plane = Case(
         name="maps", shape=(64, 64), channels=1, J=4, L=4, pbc=True, seed=1, target_seed=2,
         source="turbulence",
@@ -337,15 +340,8 @@ def test_the_public_fields_are_the_turbulence_maps_of_the_references(tmp_path: P
     maps = read_inputs(tmp_path / "maps.npz")
     assert maps.field.shape == (1, 1, 64, 64)
     assert not np.array_equal(maps.field, maps.target_field)
-    movie = Case(
-        name="movie", shape=(64, 64, 4), channels=1, J=(4, 1), L=(4, 1), pbc=(True, False),
-        seed=1, target_seed=2, blocks=("2D", "1D"), source="turbulence",
-    )  # fmt: skip
-    write_inputs(movie, "float64", tmp_path / "movie.npz")
-    field = read_inputs(tmp_path / "movie.npz").field
-    assert field.shape == (1, 1, 64, 64, 4)
-    np.testing.assert_array_equal(field[..., 0], maps.field)
-    np.testing.assert_array_equal(field[..., 5, 3], maps.field[..., 2])
+    with np.load(TURBULENCE_FILE) as stored:
+        np.testing.assert_array_equal(maps.field, stored["turbulence.input.field"])
 
 
 def test_harness_measures_a_synthesis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

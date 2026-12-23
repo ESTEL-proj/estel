@@ -25,8 +25,8 @@ step 1, all but `2d-default-256`, run without power spectrum, without standardis
 
 **The cases of step 2** (LF62, task 2): each geometry at a small and a medium size, on the
 default path of its operator, with one channel and the default J and L of the geometry.
-`2d-default-256` is the small 2D case. The sizes and the advected field of the STOC deliverable
-are those of its scripts `bench_timings.py` and `fig_synthesis_2d1d.py`, outside the repository.
+`2d-default-256` is the small 2D case. The sizes of the STOC deliverable are those of its script
+`bench_timings.py`, outside the repository.
 
 | Case | Field | J, L | Borders | What it stands for |
 | --- | --- | --- | --- | --- |
@@ -35,18 +35,17 @@ are those of its scripts `bench_timings.py` and `fig_synthesis_2d1d.py`, outside
 | `healpix-default-32`, `healpix-default-64` | full sky, `nside` 32 and 64 | 4, 4 and 5, 4 | none | HEALPix maps |
 | `tensor-prod-2d1d-default-32` | 32 × 32 × 16 | (3, 2), (4, 2) | non-periodic | space and time, small |
 | `tensor-prod-2d1d-default-64` | 64 × 64 × 32 | (4, 3), (4, 2) | non-periodic | the 2D+1D data that the STOC deliverable times, with half its time steps |
-| `tensor-prod-2d1d1d-default-16` | 16 × 16 × 16 × 16 | (2, 2, 2), (4, 2, 2) | non-periodic | its 2D+1D+1D data, at its reduced size |
-| `tensor-prod-2d1d-advected-64` | 64 × 64 × 32, turbulence | (4, 3), (4, 2) | periodic in space only | its synthesis target, an advected turbulence map |
+| `tensor-prod-2d1d1d-default-16` | 16 × 16 × 8 × 8 | (2, 1, 1), (4, 2, 2) | non-periodic | its 2D+1D+1D data, with half the points on each axis |
 | `2d-synthesis-64` | 64 × 64, turbulence | 4, 4 | periodic | a synthesis, 100 iterations |
 | `2d-synthesis-256` | 256 × 256 | 6, 4 | periodic | a synthesis, 100 iterations |
 
 **The public fields** (LF62, question 1). The cost of ESTEL does not depend on the values of the
-field, so the fields are seeded, but for two cases with `source = "turbulence"`: the small
+field, so the fields are seeded, but for one case with `source = "turbulence"`: the small
 synthesis, since the iterations of a synthesis depend on its target (the medium one, of a seeded
-field, is there for its time per iteration), and the advected turbulence of the STOC deliverable. They
-read the two 64 × 64 turbulence maps already stored with the reference values
+field, is there for its time per iteration). It
+reads the two 64 × 64 turbulence maps already stored with the reference values
 (`tests/reference/statistics_default_2d.npz`; reference, Appendix B.5), whose checksum `make check`
-verifies: nothing is downloaded. The 2D+1D field is X(x, y, t) = I(x, y − t).
+verifies: nothing is downloaded.
 
 **The syntheses**. A case with `synthesis_iterations` also runs `synthesize_from_maps` from its
 field, with that `max_iter`, the start drawn with its `seed` and every other setting at its

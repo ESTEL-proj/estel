@@ -55,11 +55,10 @@ class Case:
     by themselves; the other cases run without them, with ``norm="none"``.
 
     With ``source = "turbulence"`` (LF62, question 1) the fields are not seeded: they are the two
-    turbulence maps of the reference inputs, 64 x 64 and periodic (:func:`public_fields`), or,
-    for a tensor product ``["2D", "1D"]``, those maps advected by one pixel per time step, the
-    2D+1D case of the STOC deliverable. With ``synthesis_iterations``, the case also runs a
-    synthesis from its field, ``synthesize_from_maps`` with that ``max_iter`` and the start
-    drawn with ``seed``, and records its time per iteration."""
+    turbulence maps of the reference inputs, 64 x 64 and periodic (:func:`public_fields`). With
+    ``synthesis_iterations``, the case also runs a synthesis from its field,
+    ``synthesize_from_maps`` with that ``max_iter`` and the start drawn with ``seed``, and
+    records its time per iteration."""
 
     name: str
     shape: tuple[int, ...]
@@ -215,9 +214,8 @@ def load_cases(path: Path = CASES_FILE) -> tuple[Settings, dict[str, Case]]:
 
 
 def _check_source(path: Path, case: Case) -> None:
-    """A case with ``source`` takes the stored turbulence maps: one channel, 64 x 64 and
-    periodic in 2D, without missing pixels; alone, or as the 2D block of a ``["2D", "1D"]``
-    tensor product, along whose 1D block they are advected."""
+    """A case with ``source`` takes the stored turbulence maps: 2D, one channel, 64 x 64 and
+    periodic, without missing pixels."""
     if not case.source:
         return
     if case.source not in SOURCES:
@@ -225,23 +223,17 @@ def _check_source(path: Path, case: Case) -> None:
             f"{path}: case {case.name!r} has source={case.source!r}; leave it out for seeded "
             f"fields, or set it to one of {SOURCES}."
         )
-    spatial_2d = case.shape[:2] if case.blocks == ("2D", "1D") else case.shape
-    pbc_2d = case.pbc[0] if isinstance(case.pbc, tuple) else case.pbc
     if (
-        (case.blocks and case.blocks != ("2D", "1D"))
-        or case.healpix
-        or case.one_d
-        or spatial_2d != TURBULENCE_SHAPE
+        case.estel_only
+        or case.shape != TURBULENCE_SHAPE
         or case.channels != 1
-        or pbc_2d is not True
+        or case.pbc is not True
         or case.mask_seed is not None
     ):
         raise ValueError(
             f'{path}: case {case.name!r}: source = "turbulence" gives the two turbulence maps '
-            f"of the reference inputs, {TURBULENCE_SHAPE[0]} x {TURBULENCE_SHAPE[1]}, periodic, "
-            f"one channel, without missing pixels: a 2D case of shape {list(TURBULENCE_SHAPE)} "
-            'with pbc = true, or a tensor product with blocks = ["2D", "1D"], shape = '
-            f"[{TURBULENCE_SHAPE[0]}, {TURBULENCE_SHAPE[1]}, T] and its 2D block periodic."
+            f"of the reference inputs: a 2D case of shape {list(TURBULENCE_SHAPE)}, one channel, "
+            "with pbc = true and without missing pixels."
         )
 
 
@@ -357,13 +349,10 @@ def input_field(case: Case, seed: int) -> NDArray[np.float64]:
     return field
 
 
-def public_fields(case: Case) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+def public_fields() -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """The field and the second field of a case with ``source = "turbulence"``, float64: the
     two turbulence maps of the reference inputs (:data:`TURBULENCE_FILE`; reference, Appendix
-    B.5), ``(1, 1, 64, 64)``. For a tensor product ``["2D", "1D"]`` of shape ``[64, 64, T]``,
-    each map advected along its second axis by one pixel per time step, ``X(x, y, t) =
-    I(x, y - t)``: the "frozen turbulence" movie of the 2D+1D synthesis of the STOC deliverable
-    (its script ``fig_synthesis_2d1d.py``, outside the repository), ``(1, 1, 64, 64, T)``."""
+    B.5), ``(1, 1, 64, 64)``."""
     with np.load(TURBULENCE_FILE, allow_pickle=False) as stored:
         maps = [np.asarray(stored[key], dtype=np.float64) for key in TURBULENCE_KEYS]
     if any(found.shape != (1, 1, *TURBULENCE_SHAPE) for found in maps):
@@ -372,13 +361,7 @@ def public_fields(case: Case) -> tuple[NDArray[np.float64], NDArray[np.float64]]
             f"(1, 1, {TURBULENCE_SHAPE[0]}, {TURBULENCE_SHAPE[1]}): the reference inputs "
             'changed, so the cases with source = "turbulence" need a new source; open an issue.'
         )
-    if not case.tensor_prod:
-        return maps[0], maps[1]
-    steps = case.shape[2]
-    movies = [
-        np.stack([np.roll(found, shift=t, axis=3) for t in range(steps)], axis=-1) for found in maps
-    ]
-    return movies[0], movies[1]
+    return maps[0], maps[1]
 
 
 def _field_tensor_prod(case: Case, seed: int) -> NDArray[np.float64]:
@@ -488,7 +471,7 @@ def write_inputs(case: Case, dtype: str, path: Path) -> str:
     """Write the inputs of ``case`` in ``dtype`` to ``path`` (``.npz``), with the case itself,
     and return their digest."""
     if case.source:
-        field, target_field = public_fields(case)
+        field, target_field = public_fields()
     else:
         field, target_field = input_field(case, case.seed), input_field(case, case.target_seed)
     arrays: dict[str, NDArray[Any]] = {

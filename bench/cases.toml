@@ -127,9 +127,9 @@ spectrum_method = "pbc_mask"
 # default J and L of the geometry, non-periodic where the geometry has borders; the 2D+1D and
 # 2D+1D+1D data of the STOC deliverable at reduced sizes; two syntheses. `2d-default-256`, above,
 # is the small 2D case, and `healpix-masked-64` the masked sky. The fields are seeded, but for the
-# two cases with `source`: the turbulence maps stored with the reference values, no download. The
+# case with `source`: the turbulence maps stored with the reference values, no download. The
 # sizes were chosen on a laptop shared with other work (Apple M1 Pro, 4 threads, float32, one run
-# each): a forward pass with the gradient took 0.02 to 2.4 s, and 5 to 11 s on the 2D+1D+1D case.
+# each): a forward pass with the gradient took 0.02 to 3 s.
 # The larger case of LF62 waits for the harness on GPU (LF62, task 3). ESTEL only, but for 2D
 # data.
 
@@ -213,30 +213,17 @@ target_seed = 28
 defaults = true
 
 [cases.tensor-prod-2d1d1d-default-16]
-# The 2D+1D+1D data that the STOC deliverable times, 32 x 32 x 16 x 16, at its reduced size.
-# At the full size one forward pass with the gradient takes about 20 s and 6.6 GiB (Apple M1 Pro).
+# The 2D+1D+1D data that the STOC deliverable times, 32 x 32 x 16 x 16, with half the points on
+# each axis. At 16 x 16 x 16 x 16, its reduced size, one forward pass with the gradient took 16 s
+# and 6.5 GiB, for 1.5 million coefficients (Apple M1 Pro): too much for a case run every time.
 blocks = ["2D", "1D", "1D"]
-shape = [16, 16, 16, 16]
+shape = [16, 16, 8, 8]
 channels = 1
-J = [2, 2, 2]
+J = [2, 1, 1]
 L = [4, 2, 2]
 pbc = [false, false, false]
 seed = 29
 target_seed = 30
-defaults = true
-
-[cases.tensor-prod-2d1d-advected-64]
-# The 2D+1D synthesis target of the STOC deliverable: a periodic turbulence map advected by one
-# pixel per time step, periodic in space and not in time, with half its 64 time steps.
-blocks = ["2D", "1D"]
-shape = [64, 64, 32]
-channels = 1
-J = [4, 3]
-L = [4, 2]
-pbc = [true, false]
-source = "turbulence"
-seed = 31           # not read: the fields are those of `source`
-target_seed = 32    # not read
 defaults = true
 
 [cases.2d-synthesis-64]
