@@ -6,7 +6,9 @@ real dtype (reference, §5.2; ``docs/agents/testing.md``, "Tolerances").
 row ``[rounding]`` of each dtype, which the tests against a float64 computation other than the
 reference values use with ``atol`` relative to the largest value of the expected array;
 ``BACKENDS`` the row of PyTorch against JAX per dtype; ``differentiation_tolerance`` the row
-``[differentiation.float64]`` of the tests of differentiation, or one of its sub-tables.
+``[differentiation.float64]`` of the tests of differentiation, or one of its sub-tables;
+``synthesis_tolerance`` the ``(rtol, atol)`` of the synthesis references per device class and
+family, in float64 (``[synthesis.float64.<device>]``; card W2).
 ``PARITY_RTOL`` (``tests/parity/_compare.py``) is another table, the parity tolerances of
 transfer document, Part II, §14.3, retired with STL parity after 1.0.0.
 """
@@ -42,6 +44,9 @@ DIFFERENTIATION_CASES = ("default_path", "values")
 """The sub-tables of ``[differentiation.float64]``, the tests of differentiation whose comparison
 differs from the row's: the gradient of ``STOperator``'s default path, and the values of two
 normalisations at the same point (``tests/differentiation/test_scattering.py``)."""
+SYNTHESIS_FAMILIES = ("losses", "field")
+"""The families a row of ``[synthesis.float64]`` may give its own values: the loss after each
+iteration of a reference synthesis, and the fields after them."""
 _ROW_KEYS = {"rtol", "atol", "calibrated"}
 
 
@@ -78,29 +83,41 @@ def _differentiation(table: dict[str, Any]) -> dict[str | None, tuple[float, flo
     return found
 
 
+def _families(
+    table: dict[str, Any], section: str, dtype: str, device: str, families: tuple[str, ...]
+) -> dict[str | None, tuple[float, float]]:
+    """The row ``[<section>.<dtype>.<device>]`` (key None) and its sub-tables, each a family of
+    ``families``, checked."""
+    where = f"{section}.{dtype}.{device}"
+    row = table.get(section, {}).get(dtype, {}).get(device)
+    found: dict[str | None, tuple[float, float]] = {None: _pair(row, where)}
+    for key, value in row.items():
+        if key in _ROW_KEYS:
+            continue
+        if key not in families:
+            raise ValueError(
+                f"{TABLE.name}: [{where}.{key}] is not a family; use one of {families}."
+            )
+        found[key] = _pair(value, f"{where}.{key}")
+    return found
+
+
 def _load() -> tuple[
     dict[tuple[str, str, str | None], tuple[float, float]],
     dict[str, dict[str, tuple[float, float]]],
     dict[str | None, tuple[float, float]],
+    dict[tuple[str, str | None], tuple[float, float]],
 ]:
     """The rows of ``[reference]``, keyed by (dtype, device, family or None for the row), those
-    of ``[backends]`` and ``[rounding]``, keyed by section and dtype, and that of
-    ``[differentiation.float64]`` with its sub-tables; every row checked."""
+    of ``[backends]`` and ``[rounding]``, keyed by section and dtype, that of
+    ``[differentiation.float64]`` with its sub-tables, and those of ``[synthesis.float64]``,
+    keyed by (device, family or None for the row); every row checked."""
     table = tomllib.loads(TABLE.read_text())
     reference: dict[tuple[str, str, str | None], tuple[float, float]] = {}
     for dtype in DTYPES:
         for device in DEVICES:
-            where = f"reference.{dtype}.{device}"
-            row = table.get("reference", {}).get(dtype, {}).get(device)
-            reference[dtype, device, None] = _pair(row, where)
-            for key, value in row.items():
-                if key in _ROW_KEYS:
-                    continue
-                if key not in FAMILIES:
-                    raise ValueError(
-                        f"{TABLE.name}: [{where}.{key}] is not a family; use one of {FAMILIES}."
-                    )
-                reference[dtype, device, key] = _pair(value, f"{where}.{key}")
+            for family, pair in _families(table, "reference", dtype, device, FAMILIES).items():
+                reference[dtype, device, family] = pair
     per_dtype = {
         section: {
             dtype: _pair(table.get(section, {}).get(dtype), f"{section}.{dtype}")
@@ -108,10 +125,15 @@ def _load() -> tuple[
         }
         for section in ("backends", "rounding")
     }
-    return reference, per_dtype, _differentiation(table)
+    synthesis: dict[tuple[str, str | None], tuple[float, float]] = {}
+    for device in DEVICES:
+        rows = _families(table, "synthesis", "float64", device, SYNTHESIS_FAMILIES)
+        for family, pair in rows.items():
+            synthesis[device, family] = pair
+    return reference, per_dtype, _differentiation(table), synthesis
 
 
-_REFERENCE, _PER_DTYPE, _DIFFERENTIATION = _load()
+_REFERENCE, _PER_DTYPE, _DIFFERENTIATION, _SYNTHESIS = _load()
 
 BACKENDS: dict[str, tuple[float, float]] = _PER_DTYPE["backends"]
 """``(rtol, atol)`` of ``[backends.<dtype>]``: PyTorch against JAX, same dtype and device."""
@@ -131,6 +153,19 @@ def reference_tolerance(dtype: str, device: str, family: str) -> tuple[float, fl
             f"dtype of {DTYPES}, a device class of {DEVICES} and a family of {FAMILIES}."
         )
     return _REFERENCE.get((dtype, device, family), _REFERENCE[dtype, device, None])
+
+
+def synthesis_tolerance(device: str, family: str) -> tuple[float, float]:
+    """``(rtol, atol)`` of the synthesis references (card W2; reference, §5.1), in float64, for
+    the device class ``device`` (``cpu`` or ``gpu``) and ``family`` (``losses`` or ``field``):
+    the family's own entry, or else its row's. They are compared in float64 only: a float32 run
+    leaves the float64 trajectory (``docs/policy/TOLERANCES.md``, "The synthesis references")."""
+    if device not in DEVICES or family not in SYNTHESIS_FAMILIES:
+        raise ValueError(
+            f"no tolerance of the synthesis references for device={device!r}, family={family!r}: "
+            f"pass a device class of {DEVICES} and a family of {SYNTHESIS_FAMILIES}."
+        )
+    return _SYNTHESIS.get((device, family), _SYNTHESIS[device, None])
 
 
 def differentiation_tolerance(case: str | None = None) -> tuple[float, float]:
