@@ -4,16 +4,30 @@ title = "Positive spectrum estimator for non-periodic data"
 category = "New feature"
 step = "2a"
 phase = "2a.3"
-status = "study"
-decide = ["the estimator for non-periodic data: taper, better crop or multitaper", "whether negative bins exist (OP-21), and the parameter, from the study", "method auto: the default for non-periodic data, the old names kept"]
+status = "done"
+decide = []
 depends = []
-changes_values = "yes, if it becomes the default; reference bump if default"
+changes_values = "no: closed by its study with `pbc_mask` kept (proposed on 23 December 2026, to be confirmed)"
 issue = 0
 +++
 
 ## Goal
 
 Spectra of non-periodic 2D data, with or without missing values, from an estimator whose auto bins are positive by construction and whose border leakage is measured, chosen by `method="auto"`; for every geometry whose non-periodic spectra exist when it lands (2D in 1.0.0; 1D and tensor products once LF23 or LF10 has landed).
+
+## Decisions
+
+- 23 December 2026, proposed under the maintainer's mandate of that day, to be confirmed: the card closes by the rule of its question 2 (`docs/register/decisions.md`). No auto bin is negative, for any estimator; `pbc_mask` and `pbc_nan_mask` have no bin beyond the threshold of the consistency test on its fields. They stay the estimators of non-periodic data: no estimator and no name is added (question 1, (b), with the crop of 1.0.0; question 3 has no object), `method="auto"` and every value are unchanged, and tasks 2 to 6 are not done. The "Why" below, "today's estimator gives negative bins", was not observed, and cannot be for `pbc_mask`. The leak of the border on steep spectra, found beside the question, is the new card LF88.
+
+## Study of 23 December 2026 (task 1)
+
+Its report and script are outside the repository (`review-v1.0.0/auto-run/studies/LF7.md`). The bins, windows and borders are the oracle's, with the default J of the size (12 bins at N = 128, 15 at N = 256); auto spectra of one channel; 64 draws; without holes and with five square holes (9 % of the pixels).
+
+- **Estimators.** `pbc_mask` and `pbc_nan_mask` as 1.0.0 (hard mask, the border of 60 % of the energy), equal to the oracle's to 10⁻¹⁵; the same with 90 % of the energy; STL's smooth mask; with holes, the two hard masks with the holes cropped like the border; (a) the periodogram of the map times a separable Tukey window (α = 0.1, 0.25, 0.5, 1) and the observed pixels, its weighted mean removed, normalised by the sum of the squared weights; (c) three sine tapers.
+- **Negative bins:** none, in any estimator, experiment or size. For `pbc_mask` an auto bin is a sum of M\_b f\_b² ≥ 0 (M-PS-2D).
+- **The card's experiment:** the periodic lognormal field of `tests/consistency` read as non-periodic data, paired with `fft` on the same field. `pbc_mask`: largest |z| 2.7 and 1.0 without holes at N = 128 and 256, 4.3 and 4.4 with holes (its lowest bins 6 to 12 % low), for an RMS of the difference of 0.087 and 0.058, and 0.107 and 0.074 with holes. The smooth mask has the smallest RMS (0.045 and 0.032); the Tukey window with α = 0.1 is beyond the threshold at N = 128 (z = 7.9). These fields have no jump at their edges: the experiment does not measure the leakage.
+- **Maps that are not periodic:** Gaussian fields of known spectral density, drawn on a periodic domain of 2N and cut to N × N, against the density binned as `fft` bins it. With the density of the consistency test, (k₀² + f²)⁻¹, `pbc_mask` has a bias of at most 5.1 % and no bin beyond the threshold (largest |z| 2.9), with and without holes; the tapers, multiplied by the 0/1 holes, are 1 to 4 % too high at the top of the spectrum, beyond the threshold for most.
+- **A steep spectrum,** the density (k₀² + f²)⁻²: `pbc_mask` leaks up to +17.5 % at N = 128 and +7.6 % at N = 256 (z = 17 and 25), and +47 % and +23 % with holes. Card LF88 holds these numbers and what reduces them.
 
 ## Brief
 
