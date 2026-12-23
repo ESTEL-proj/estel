@@ -41,11 +41,8 @@ Array = NDArray[Any]
 Mask = NDArray[np.bool_] | None
 Statistics = dict[str, Any]
 
-S1_EPSILON = 1e-8
-"""ε of the cross-channel S1 (M-S1)."""
 S1_ETA = 1e-8
-"""η of the relative ε of the cross-channel S1, ε_c = η ⟨|z_c|⟩ (M-S1-EPS of
-``docs/maths_step2.md``, ahead of its engine)."""
+"""η of the relative ε of the cross-channel S1, ε_c = η ⟨|z_c|⟩ (M-S1-EPS)."""
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 """The families, in the order of the flattening (M-FLAT)."""
 SCATTERING = ("S1", "S2", "S3", "S4")
@@ -147,9 +144,9 @@ def spec_cross_s1_summand(
 ) -> Array:
     """The summand of the cross S1 of two maps, with an ε relative to each map:
     ``r_1 conj(r_2)``, where ``r_c = z_c / sqrt(|z_c| + ε_c)`` and ``ε_c = η ⟨|z_c|⟩_w``.
-    Implements M-S1-EPS of ``docs/maths_step2.md`` (register card LF28), ahead of its engine
-    (``docs/agents/value_changes.md``): no statistic of the oracle calls it yet, and the cross S1
-    of M-S1, with ε = 10⁻⁸, stays as it is.
+    Implements M-S1-EPS (register card LF28), with M-S1: the cross S1 of every statistics
+    function of the oracle, in every geometry, is the mean of this summand, in place of the
+    ε = 10⁻⁸ of 1.0.0.
 
     ``z1`` and ``z2`` are the maps of the two channels whose modulus the auto S1 averages at one
     scale: ``W_{j,l} x_c`` at a wavelet scale, the map as M-COV and M-LOWPASS centre it where its

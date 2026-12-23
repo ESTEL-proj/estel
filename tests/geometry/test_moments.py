@@ -69,14 +69,31 @@ def test_modulus_has_finite_derivatives_at_zero(backend: Backend, dtype: DType) 
     )  # 0 + 2.5 + 0.5
 
 
+@pytest.mark.maths("M-S1-EPS")
 def test_divide_is_stls_regularized_division(backend: Backend, dtype: DType) -> None:
+    """``x / (y + eps)^pow`` with ``eps`` a number or an array that broadcasts, and the safe
+    branch: 0 where ``y + eps`` vanishes, the first row here, a null map with its ε of 0
+    (M-S1-EPS, "The safe division")."""
     rng = np.random.default_rng(1)
     z = _complex(rng, (4, 5))
     y = np.abs(z)
     got = divide(backend.asarray(z, COMPLEX[dtype]), backend.asarray(y, dtype), 1e-8, 0.5)
     np.testing.assert_allclose(backend.to_numpy(got), z / (y + 1e-8) ** 0.5, rtol=RTOL[dtype])
+    z[0] = 0.0
+    y = np.abs(z)
+    eps = 1e-3 * y.mean(axis=1, keepdims=True)  # relative to each row; 0 for the null row
+    got = backend.to_numpy(
+        divide(
+            backend.asarray(z, COMPLEX[dtype]),
+            backend.asarray(y, dtype),
+            backend.asarray(eps, dtype),
+            0.5,
+        )
+    )
+    np.testing.assert_array_equal(got[0], 0.0)
+    np.testing.assert_allclose(got[1:], z[1:] / (y[1:] + eps[1:]) ** 0.5, rtol=RTOL[dtype])
     with pytest.raises(TypeError, match="modulus"):
-        divide(backend.asarray(z, COMPLEX[dtype]), backend.asarray(z, COMPLEX[dtype]))
+        divide(backend.asarray(z, COMPLEX[dtype]), backend.asarray(z, COMPLEX[dtype]), 1e-8)
 
 
 def test_mean_and_cov_over_valid_pixels(backend: Backend, dtype: DType) -> None:

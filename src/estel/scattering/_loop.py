@@ -55,8 +55,10 @@ if TYPE_CHECKING:
     from ..wavelets._operator import Box
     from ._plan import ChannelPairs
 
-S1_EPSILON = 1e-8
-"""ε of the cross S1 terms, ``z / (|z| + ε)^(1/2)`` (maths.md M-S1, OP-16)."""
+S1_ETA = 1e-8
+"""η of the cross S1 terms, ``z / (|z| + ε)^(1/2)`` with ``ε = η ⟨|z|⟩``, the mean modulus of
+the same map over the window of its S1 (maths.md M-S1-EPS; LF28). One value for float32 and
+float64."""
 
 
 def _global_sum(partial_sums: Any) -> Any:
@@ -73,7 +75,12 @@ def _global_sum(partial_sums: Any) -> Any:
     real, in double precision where the backend has it, unstacked: the field at the scale with
     the low-pass filter in every block of a tensor product, ``(Nb, 1, …, 1, Nc)``, one axis per
     block (M-LP, OP-42); on single-domain data, the low-pass map of the field, ``(Nb, 1, Nc)``, and
-    each arm of the low-pass scale, ``(Nb, L, Nc)`` or ``(Nb, 1, Nc)`` (M-LOWPASS). Before all
+    each arm of the low-pass scale, ``(Nb, L, Nc)`` or ``(Nb, 1, Nc)`` (M-LOWPASS). Both loops
+    call it once more per scale that has cross pairs of channels, on the sums of the moduli of
+    that scale alone, real ``(Nb, L, Nc)``, the orientations of a tensor product flattened into
+    L: the ε of the cross S1 is relative to the global mean modulus of each map, which its
+    summand needs before the sums of the scale are formed (:func:`first_layer_sums`; maths.md
+    M-S1-EPS, "Partitioned sums"). Before all
     this, both loops call it twice for the data mean,
     which they remove twice (maths.md M-COV, "The data mean, first"), and once for the standard
     deviation with ``standardize``, each time on a real ``(Nb, Nc)`` array. It must therefore add
@@ -159,18 +166,28 @@ def field_moments(
 def first_layer_sums(
     w: Any, u: Any, weights: Any, denominator: float, pairs: ChannelPairs, axes: tuple[int, ...]
 ) -> list[_Sum]:
-    """The sums of the S1 and S2 means of one scale (M-S1, M-S2, M-CHAN, OP-16), in the order
+    """The sums of the S1 and S2 means of one scale (M-S1, M-S1-EPS, M-S2, M-CHAN), in the order
     :func:`first_layer_floats` reads them: S1 of the auto channels, channel by channel, then of
     the cross pairs, pair by pair; then S2 alike. ``w`` is the first-layer map W_j x and ``u`` its
     modulus,
     ``(Nb, L, Nc, *spatial)``, ``weights`` the window of the means (``window_single_domain``).
     Shared by the loops of single-domain data and of tensor products, whose orientations are
-    flattened into L."""
+    flattened into L.
+
+    The cross S1 divides each map by the root of its modulus plus ε_c = η ⟨|z_c|⟩, the mean of
+    that modulus over ``weights``, for each map of the batch, orientation and channel
+    (M-S1-EPS): the sum of the moduli, which is that of the auto S1, computed for a channel
+    without auto statistics too (OP-30), goes through :func:`_global_sum` on its own before the
+    cross sums are formed, since their summand depends on it. ε_c is differentiated with the
+    rest."""
     auto_s1 = sum_valid(u, weights, axes)  # (Nb, L, Nc)
     auto_s2 = cov_sum_valid(u, u, weights, axes)
     sums = [_Sum("S1", auto_s1[:, :, c], denominator) for c in pairs.auto]
     if pairs.cross:
-        rooted = divide(w, u, S1_EPSILON, 0.5)  # z / (|z| + eps)^(1/2), OP-16
+        xp = backend_object_of(w).xp
+        epsilon = S1_ETA * (_global_sum(auto_s1) / denominator)  # (Nb, L, Nc), M-S1-EPS
+        epsilon = xp.reshape(epsilon, (*tuple(epsilon.shape), *(1,) * len(axes)))
+        rooted = divide(w, u, epsilon, 0.5)  # z / (|z| + ε_c)^(1/2), 0 for a null map
         sums.extend(
             _Sum(
                 "S1", cov_sum_valid(rooted[:, :, c1], rooted[:, :, c2], weights, axes), denominator

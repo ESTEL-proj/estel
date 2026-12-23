@@ -218,7 +218,16 @@ LF6 on HEALPix data adds the low-pass scale, which STL does not compute there, a
 wavelet term: ``mean`` and the raw S1 stay compared, at the scales of STL (:func:`wavelet_terms`).
 The loss of ``synthesis_healpix`` gains the low-pass terms, and L-BFGS no longer makes as many
 iterations as in STL (19 against 20, with the same 25 evaluations): its ``"counts"`` go, its
-settings staying compared."""
+settings staying compared.
+
+LF28, the ε of the cross S1 relative to each map (maths.md M-S1-EPS), changes the cross-channel
+S1, c1 ≠ c2, of every configuration that has a cross pair, in every geometry, by 10⁻⁸ to 10⁻⁷ of
+its value on these fields: beyond the float64 tolerance, below the float32 one. It has no key
+here, since it does not depend on the configuration: every test that compares an S1 grid with
+STL's, raw, normalised or reduced, leaves its cross-channel entries out on both sides
+(:func:`without_cross_s1`), and every test that compares a flat vector drops them from both
+vectors (:func:`cross_s1_in_vector`). The auto S1 of every channel, and every other family, stay
+compared as before."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
@@ -329,6 +338,41 @@ def lowpass_in_vector(
             last = np.arange(grid.shape[axis]) == grid.shape[axis] - 1
             at_lowpass |= last.reshape(-1, *(1,) * (grid.ndim - 1 - axis))
         kept = at_lowpass[~np.isnan(grid)]
+        found.append(np.repeat(kept, 2) if flatten_complex and family in ("S3", "S4") else kept)
+    return np.concatenate(found)
+
+
+def _cross_channels(grid: NDArray[Any]) -> NDArray[np.bool_]:
+    """The cross-channel entries, c1 ≠ c2, of a full grid ``(Nb, Nc, Nc, …)``."""
+    found = np.zeros(grid.shape, dtype=bool)
+    found[:, ~np.eye(grid.shape[1], dtype=bool)] = True
+    return found
+
+
+def without_cross_s1(grid: Any) -> NDArray[Any]:
+    """A full grid of S1, ``(Nb, Nc, Nc, …)``, raw, normalised or reduced, ESTEL's or STL's, with
+    NaN at its cross-channel entries, c1 ≠ c2: the cross S1, whose ε is relative to each map since
+    LF28 (maths.md M-S1-EPS), no longer STL's constant 10⁻⁸, in every configuration and geometry.
+    Applied to both grids, it leaves the cross S1 out of the comparison with STL, the auto S1 of
+    every channel staying compared."""
+    out = np.array(grid, copy=True)
+    out[_cross_channels(out)] = np.nan
+    return out
+
+
+def cross_s1_in_vector(
+    grids: Mapping[str, Any], families: Sequence[str], flatten_complex: bool = True
+) -> NDArray[np.bool_]:
+    """Which coefficients of a flat vector are cross-channel S1, which LF28 changed (maths.md
+    M-S1-EPS): as :func:`lowpass_in_vector`, from the full grid of each of ``families``, in the
+    order of the vector. A vector is compared with STL's without them, on both sides:
+    ESTEL's as ``to_vector(mask_st=~(lowpass | cross))``, STL's, which has no low-pass term, as
+    ``expected[..., ~cross[~lowpass]]``."""
+    found = []
+    for family in families:
+        grid = np.asarray(grids[family])
+        cross = _cross_channels(grid) if family == "S1" else np.zeros(grid.shape, dtype=bool)
+        kept = cross[~np.isnan(grid)]
         found.append(np.repeat(kept, 2) if flatten_complex and family in ("S3", "S4") else kept)
     return np.concatenate(found)
 

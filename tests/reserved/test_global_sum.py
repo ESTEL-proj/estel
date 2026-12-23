@@ -3,8 +3,9 @@
 In 1.0.0 it is the identity. It sits between the weighted pixel sums of the means and their
 division, and the loop of single-domain data calls it once per level that has means, on the
 stacked sums of that level, plus twice for the data mean, which is removed twice (maths.md M-COV),
-once for the standard deviation of ``standardize``, and, on 1D, 2D and HEALPix data, once per
-low-pass map centred first (M-LOWPASS); the loop of tensor products calls it as
+once for the standard deviation of ``standardize``, on 1D, 2D and HEALPix data, once per
+low-pass map centred first (M-LOWPASS), and once per scale that has a cross pair of channels, for
+the ε of its cross S1 (M-S1-EPS; LF28); the loop of tensor products calls it as
 often before its layers, then once for the moments of the field, once per scale of the first layer
 and once per wavelet scale of the second, and once for the centring of the low-pass scale. Both
 loops read it from ``estel.scattering._loop`` at each call. These tests exercise the trivial
@@ -64,7 +65,8 @@ def test_global_sum_is_called_once_per_level(
     replace_global_sum: Callable[[Any], None], standardize: bool, extra: int
 ) -> None:
     """Once per level, its two bands at the last one (the scale J - 1 and the low-pass scale J)
-    together, and before the levels once per moment the field needs first: on 1D and
+    together, once per scale for the ε of its cross S1, where the channels have a cross pair
+    (maths.md M-S1-EPS), and before the levels once per moment the field needs first: on 1D and
     2D data the data mean is removed first (maths.md M-COV, "The data mean, first"; LF33), one
     call, and the standardisation removes the mean and divides by the standard deviation, two.
     One call more: the mean left by the rounding of the first removal is removed in turn."""
@@ -83,11 +85,21 @@ def test_global_sum_is_called_once_per_level(
     assert isinstance(n_scales, int)  # Cartesian data
     # One call more per low-pass map centred first (M-COV, "Numerical stability"; LF6): that of the
     # field, on these open data, and the J + 1 arms of the low-pass scale, over their own windows.
-    arms = [shape for shape in calls if len(shape) == 3]  # (Nb, L, Nc), or one orientation
-    assert arms == [(2, 4, 2)] * n_scales + [(2, 1, 2)]
+    # And one more per scale that has a cross pair of channels, the low-pass scale included, on
+    # the sums of its moduli alone, before its sums are formed: the ε of the cross S1 is relative
+    # to the global mean modulus of each map (maths.md M-S1-EPS, "Partitioned sums"; LF28).
+    unstacked = [shape for shape in calls if len(shape) == 3]  # (Nb, L, Nc), or one orientation
+    moduli = [(2, 4, 2)] * n_scales + [(2, 1, 2)]  # the scales 0 … J - 1, then J
+    arms = [(2, 4, 2)] * n_scales + [(2, 1, 2)]
+    assert unstacked == moduli + arms
     stacked = [shape for shape in calls if len(shape) == 2]  # (Nb, n)
-    assert len(stacked) == len(calls) - len(arms) == n_scales + extra + 1 + 1
+    assert len(stacked) == len(calls) - len(unstacked) == n_scales + extra + 1 + 1
     assert all(shape[0] == 2 for shape in stacked)
+    # Without a cross pair no summand depends on a global sum: the arms alone are left.
+    alone = _operator(data, 3, standardize=standardize, cross_matrix=np.eye(2, dtype=bool))
+    calls.clear()
+    _vector(data, alone)
+    assert [shape for shape in calls if len(shape) == 3] == arms
 
 
 @pytest.mark.dtype

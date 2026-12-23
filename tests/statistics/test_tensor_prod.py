@@ -46,6 +46,7 @@ from tests.parity._compare import (
     load_fixture,
     read_manifest,
     wavelet_terms_tensor_prod,
+    without_cross_s1,
     without_removed_means,
 )
 from tests.statistics.test_layout import _static_elements
@@ -304,6 +305,8 @@ def test_normalisation_equals_the_fixture(run: str) -> None:
                 without_removed_means(g, "statistics_tensor_prod", SINGLE)
                 for g in (found, expected)
             )
+        if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+            found, expected = without_cross_s1(found), without_cross_s1(expected)
         assert_parity(found, expected)
 
 

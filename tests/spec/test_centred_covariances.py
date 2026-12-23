@@ -334,18 +334,19 @@ def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
 def _direct_first(z1: Any, z2: Any, window: Bool, auto: bool) -> Any:
     """S1 over the window of its map: the mean of |z| (auto), or of r1 r2* (cross, M-S1), with
     no correction; NaN when the window is empty or has one pixel, as its S2 (M-COV, "The
-    window")."""
+    window"). The cross term is written here from the pixels of the window alone: each map
+    divided by the root of its modulus plus 10⁻⁸ times the mean of that modulus over the window
+    (M-S1-EPS); no map of these cases is null."""
+    inside1, inside2 = z1[..., window], z2[..., window]
+    if inside1.shape[-1] < 2:
+        return np.full(inside1.shape[:-1], np.nan)
     if auto:
-        first = np.abs(z1)
-    else:
-        with np.errstate(invalid="ignore"):  # NaN at the invalid pixels, outside the window
-            first = (z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)) * np.conj(
-                z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-            )
-    inside = first[..., window]
-    if inside.shape[-1] < 2:
-        return np.full(inside.shape[:-1], np.nan)
-    return inside.mean(axis=-1)
+        return np.abs(inside1).mean(axis=-1)
+    ratios = []
+    for inside in (inside1, inside2):
+        modulus = np.abs(inside)
+        ratios.append(inside / np.sqrt(modulus + 1e-8 * modulus.mean(axis=-1, keepdims=True)))
+    return (ratios[0] * np.conj(ratios[1])).mean(axis=-1)
 
 
 def _pair_windows(windows: dict[str, Any]) -> dict[str, Any]:

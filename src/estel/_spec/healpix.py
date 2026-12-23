@@ -778,9 +778,10 @@ def spec_scattering_healpix(
                     if c1 == c2:
                         first, second = np.abs(z1), np.abs(z1) ** 2
                     else:
-                        r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                        r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-                        first, second = r1 * np.conj(r2), z1 * np.conj(z2)
+                        # The window of the S1 of the scale: its valid pixels (M-S1-EPS).
+                        valid = np.ones(z1.shape[-1], dtype=bool) if mask1[j] is None else ~mask1[j]
+                        first = common.spec_cross_s1_summand(z1, z2, valid)
+                        second = z1 * np.conj(z2)
                     s1[:, c1, c2, j, ell] = mean(first, mask1[j])
                     s2[:, c1, c2, j, ell] = mean(second, mask1[j])
             for a, b in orders:
@@ -940,9 +941,7 @@ def spec_statistics_centred_healpix(
                     if c1 == c2:
                         first = np.abs(z1)
                     else:
-                        r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                        r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-                        first = r1 * np.conj(r2)
+                        first = common.spec_cross_s1_summand(z1, z2, windows["S1"][j])  # M-S1-EPS
                     s1[:, c1, c2, j, ell] = common.spec_first_moment_window(first, windows["S1"][j])
                     s2[:, c1, c2, j, ell] = common.spec_covariance_window(
                         z1, z2, windows["S2"][j], True
@@ -1202,9 +1201,7 @@ def spec_statistics_lowpass_healpix(
             if c1 == c2:
                 first = np.abs(z1)
             else:
-                r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-                first = r1 * np.conj(r2)
+                first = common.spec_cross_s1_summand(z1, z2, windows["S1"])  # M-S1-EPS
             s1[:, c1, c2, J, 0] = common.spec_first_moment_window(first, windows["S1"])
             s2[:, c1, c2, J, 0] = common.spec_covariance_window(z1, z2, windows["S2"], True)
             for a, b in [(c1, c2)] if c1 == c2 else [(c1, c2), (c2, c1)]:

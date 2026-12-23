@@ -30,7 +30,7 @@
 - [6.11 Strided second layer — M-STRIDE](#611-strided-second-layer--m-stride)
 - 6.12: M-MASK-TENSORPROD, moved to `docs/maths.md`, §3.11, on 11 December 2026
 - 6.13: M-CROP, moved to `docs/maths.md`, §1.12, on 14 December 2026
-- [6.14 The ε of the cross S1 — M-S1-EPS](#614-the-ε-of-the-cross-s1--m-s1-eps)
+- 6.14: M-S1-EPS, moved to `docs/maths.md`, §1.16, on 23 December 2026
 - [6.15 Masks through linear downsamplings — M-DOWN-MASK2](#615-masks-through-linear-downsamplings--m-down-mask2)
 
 ---
@@ -278,35 +278,6 @@ and the same for S3. The convolution ψ\_ℓ ⋆ is computed at the positions of
 - **Scaling.** The ratio of the error to the scatter is 0.11 at 128² and 0.14 at 512²: the error shrinks with the size of the field as the scatter does.
 - **Limits.** The values change. A target and a running field must use the same setting. The test fields are stationary with power-law spectra: **[to verify]** on fields with strong small-scale structure, and on syntheses.
 - **Open.** Whether it is an option or the default of step 2; whether the stride applies to S3 as to S4; its interplay with the windows (Γ ∩ w with a mask).
-
-## 6.14 The ε of the cross S1 — M-S1-EPS
-
-*In the register as LF28. Decided on 24 November 2026 (question 1, answer (b)): an ε relative to each channel, scale and orientation replaces ε = 10⁻⁸ in M-S1 (OP-16): η times the mean modulus of the same map, with its mask and its border, computed where the auto S1 is not stored, with η = 10⁻⁸ and the safe division. Proposed in a row of `docs/register/decisions.md` of 23 December 2026, under the maintainer's mandate of that day, to be confirmed: the mean taken for each map of the batch, one η for float32 and float64, ε\_c differentiated, the branch of the safe division, and the one more global sum of a partitioned run. Its oracle is written ahead of its engine, `spec_cross_s1_summand` of `estel._spec.common` (LF28's task 2); no statistic of the oracle or of the library uses it yet (LF28's task 3).*
-
-**Definition.** For a pair of channels c₁ < c₂, at a scale j and an orientation ℓ, let z\_c be the map of channel c whose modulus the auto S1 averages there ("The map and its mean", below), and ⟨·⟩ the mean of that S1:
-
-```latex
-\varepsilon_c(j,\ell) = \eta\, \big\langle \lvert z_c \rvert \big\rangle, \qquad \eta = 10^{-8}
-```
-
-```latex
-r_c = \begin{cases} z_c\, (\lvert z_c\rvert + \varepsilon_c)^{-1/2} & \text{where } \lvert z_c\rvert + \varepsilon_c > 0 \\ 0 \cdot z_c & \text{elsewhere} \end{cases}
-\qquad
-S_1[c_1,c_2,j,\ell] = \big\langle r_{c_1}\, \overline{r_{c_2}} \big\rangle
-```
-
-It replaces the formula of M-S1 for c₁ < c₂. The auto S1, and every other family, are unchanged.
-
-- **The map and its mean.** z\_c is W\_{j,ℓ} x\_c at a wavelet scale. At a scale whose last filter is a low-pass filter it is the map as M-COV and M-LOWPASS centre it, X − ⟨X⟩ where it is centred. On a tensor product it is the map of each scale, the mixed scales included (M-S-TENSORPROD); on HEALPix data, that of each orientation. The mean is that of the auto S1 of the same scale: over its window, with its mask and its border (M-WIN), so that ε\_c(j, ℓ) is η times the auto S1 of channel c at (j, ℓ) before any normalisation (M-ORDER, step 4). It is taken for each map of the batch, never over the batch, whatever `ref_batch_mean`: the statistics of a map do not depend on the other maps of its batch.
-- **One η** for float32 and float64.
-- **Channels without auto statistics** (M-CHAN, OP-30). ⟨|z\_c|⟩ is computed for every channel of a cross pair, and stored only where the auto S1 is.
-- **The safe division.** |z\_c| + ε\_c vanishes at a pixel of the window only if ε\_c = 0, that is if the map z\_c is null over the whole window: a null channel, or a channel whose map vanishes at that scale and orientation. There r\_c = 0 · z\_c, by a double `where` as for the safe modulus (reference, §3.2.3, rule 3): with p = (|z\_c| + ε\_c > 0), r\_c = where(p, z\_c / sqrt(where(p, |z\_c| + ε\_c, 1)), 0 · z\_c). The branch 0 · z\_c is 0 where z\_c is finite and NaN where it is NaN, so a NaN map gives NaN. The cross S1 of a null map is then 0, with derivatives 0: a convention of the double `where`, the function having no derivative there ("Derivatives"), so that a synthesis that starts from a null channel gets no gradient from its cross S1.
-- **Covariance.** For a > 0, x\_c → a x\_c multiplies z\_c and ε\_c by a, hence r\_c by √a: the cross S1 of a pair is multiplied by √a when one of its channels is scaled and by a when both are, and the cross S1 normalised with `norm="self"` (M-NORM) is unchanged. For a < 0, r\_c is multiplied by −√|a|: the cross S1 is multiplied by −√|a| when one channel is scaled and by |a| when both are, and with `norm="self"` it changes sign in the first case. In floating point these hold to rounding, as long as |z\_c|² neither underflows nor overflows in the safe modulus, as for the auto S1. For c₁ = c₂ the formula gives the auto S1 up to a factor 1 − O(η).
-- **Derivatives.** ε\_c is differentiated as the rest of the computation, with no stop-gradient, so that the gradient computed is that of the cross S1 as defined. The cross S1 is homogeneous of degree 1/2 in each of its two channels, so its gradient with respect to x\_c grows as a^(−1/2) when the channel is scaled by a → 0: the bound ε\_c^(−1/2) on the first derivative of r\_c holds for a given field, not uniformly near a null channel. The second derivative of z (|z| + ε)^(−1/2) is not continuous at z = 0: along a line through 0 it jumps from +ε^(−3/2) to −ε^(−3/2), as with ε = 10⁻⁸ in 1.0.0, and the safe modulus gives a finite value there.
-- **Partitioned sums** (M-PART). The summand of the cross S1 depends on a global sum, so the cross S1 is no longer a ratio of two sums over the pixels: ε\_c needs the global mean of |z\_c| before the sums of the cross S1 are formed. That is one more `_global_sum` per scale that has cross pairs, on the sums of the moduli, and, in a run that streams over the parts, a second pass over them at that scale, or its maps z\_c kept until the sum is known.
-- **Changes values?** The cross S1 only. Against 1.0.0 the change depends on the amplitude of the maps, since the ε of 1.0.0 is absolute: of the order of 10⁻⁸ over the amplitude of z\_c, so 2·10⁻⁸ to 2·10⁻⁷ of the largest coefficient on fields of unit scale (measured), and 1 to 8 % on fields of amplitude 10⁻⁶. On fields of unit scale this is far above the float64 tolerances of the reference values (rtol 5·10⁻¹⁴ for S1) and below the float32 ones (rtol 8·10⁻⁵): under the prototype, the reference tests that went red in the fast tier were all float64.
-- **Measured** on 23 December 2026, with a prototype in the loop of the library, not in the oracle (2D, 1D, a product 2D+1D and HEALPix at `nside` 4, with and without a mask). The scaling law for a = 10⁻⁶ and 10⁶ holds to 1.1·10⁻¹⁵ in float64 and 2.9·10⁻⁷ in float32, the level of the auto S1 in the same runs, where ε = 10⁻⁸ is off by 1 to 8 % at a = 10⁻⁶. The bias against η → 0 is 0.9 to 1.0 η. The gradient and a Hessian-vector product are finite in float32 and float64, on generic fields, with pixels where z = 0 and with a null channel. Euler's identity for one channel c of the pair, Σ\_n x\_c\[n\] ∂S/∂x\_c\[n\] = S/2, the sum over the pixels n, holds to 2·10⁻¹⁶, and to 3·10⁻⁹ with ε\_c held constant (one case, periodic 2D). The second-order tests of the repository that have a cross pair pass on JAX. The oracle, written after the prototype and apart from it, agrees in float64 on its own maps and windows (open 2D with a mask, periodic 1D, a product 2D+1D, HEALPix at `nside` 4 with a mask; the mixed scales and the low-pass scale included): the scaling law for a = 10⁻⁶ and 10⁶ to 3·10⁻¹⁶, where ε = 10⁻⁸ is off by 1.3 to 6.4 % at a = 10⁻⁶; a change of 2·10⁻⁸ to 7·10⁻⁸ of the largest coefficient against M-S1; a bias against η → 0 of 0.94 to 1.15 η. It equals a sum written pixel by pixel, and two closed forms: for two plane waves of one frequency, of moduli A and B, the second ahead of the first by the phase φ, √(A B) e^(−iφ) / (1 + η); to first order in η, S(η) − S(0) = −(η/2) ⟨r\_{c₁} conj(r\_{c₂}) (⟨|z\_{c₁}|⟩/|z\_{c₁}| + ⟨|z\_{c₂}|⟩/|z\_{c₂}|)⟩ with r at η = 0, which is why the bias is of the order of η and not η exactly. Float32 and the derivatives are not the oracle's: **[to verify]** by the tests of the engine (LF28, "Done when").
-- **Open.** A variant measured in the same study and not taken: r\_c = z\_c (|z\_c|² + ε\_c²)^(−1/4), with the same ε\_c. It has the same covariance, a bias of η² in place of η, and a second derivative that is continuous at z = 0; it departs from STL's form and from the decision of 24 November 2026, and is left to the maintainer.
 
 ## 6.15 Masks through linear downsamplings — M-DOWN-MASK2
 

@@ -42,6 +42,7 @@ from tests.parity._compare import (
     load_fixture,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
 )
 from tests.statistics.test_layout import _static_elements
 from tests.statistics.test_tensor_prod import _buffer, _flat
@@ -185,6 +186,8 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
             found, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{run}_{family}"]
             if family in SCALE_AXES:  # at the wavelet scales, those of STL (LF6)
                 found = wavelet_terms(found, expected, family)
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                found, expected = without_cross_s1(found), without_cross_s1(expected)
             assert_parity(found, expected)
     reference = runs["store"]._reference
     assert reference is not None
