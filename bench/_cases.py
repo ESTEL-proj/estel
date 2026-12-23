@@ -365,8 +365,7 @@ def public_fields(case: Case) -> tuple[NDArray[np.float64], NDArray[np.float64]]
         return maps[0], maps[1]
     steps = case.shape[2]
     movies = [
-        np.stack([np.roll(found, shift=t, axis=3) for t in range(steps)], axis=-1)
-        for found in maps
+        np.stack([np.roll(found, shift=t, axis=3) for t in range(steps)], axis=-1) for found in maps
     ]
     return movies[0], movies[1]
 

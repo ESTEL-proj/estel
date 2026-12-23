@@ -121,7 +121,9 @@ class Run:
             return self.operator.apply(data, norm="none")
         with warnings.catch_warnings():
             warnings.filterwarnings(
-                "ignore", message="STOperator.apply: norm=", category=UserWarning
+                "ignore",
+                message=r"STOperator(TensorProd)?\.apply: norm=",
+                category=UserWarning,
             )
             return self.operator.apply(data, norm=self._norm)
 
