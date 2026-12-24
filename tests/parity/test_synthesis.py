@@ -48,8 +48,8 @@ the path of L-BFGS changes in the three cases: without the spectrum, ESTEL makes
 26 evaluations where STL makes 20 and 25, and ``"counts"`` is no longer compared there either. With
 the preconditioning of LF70 too, it makes 17 and 25 with the spectrum; on HEALPix, 19 and 25.
 
-**Convergence.** STL's L-BFGS is PyTorch's, and so are its counts: the comparisons above are those of
-the PyTorch backend. On JAX the L-BFGS is optax's, with another line search (reference, §10.3.3;
+**Convergence.** STL's L-BFGS is PyTorch's, and so are its counts: the comparisons above are those
+of the PyTorch backend. On JAX the L-BFGS is optax's, with another line search (reference, §10.3.3;
 LF1). On every backend the three syntheses are checked to run and to converge, which is all that is
 left of their trajectories since LF20: at most ``max_iter`` iterations, losses that never increase,
 and a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured on LF20
