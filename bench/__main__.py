@@ -73,15 +73,23 @@ TIMEOUT_SECONDS = 45 * 60
 # (transfer document, Part II, §15.2, T2.12 to T2.15; issue #90, decision 2). Until the 2D syntheses
 # exist (T6.1), this comparison is what validates the gradients of an optimisation.
 MAIN_GRADIENT_RTOL = 1e-4
+# The loss after the first iteration of a synthesis against that of ``main`` (LF62, task 2):
+# |l - l_main| <= this x l_main. One iteration is a few evaluations of the loss, whose rounding
+# differences stay small; the later iterations of two builds drift apart, as any two L-BFGS
+# trajectories do, so the final loss is recorded, not enforced.
+SYNTHESIS_FIRST_LOSS_RTOL = 1e-3
 MAIN_REF = "origin/main"
-SCHEMA = 5  # 2: the runs of ``main`` (``tree``) and the check against them (``check_main``);
+SCHEMA = 6  # 2: the runs of ``main`` (``tree``) and the check against them (``check_main``);
 # 3: the time of the first call of each measure; the comparisons of two commits (``comparison``);
 # 4: the check against STL says how its gradient was compared (``gradient``) and counts the
 # non-finite values of both gradients (P2B-11); the spectrum of the default path (P2B-04);
 # 5: native by default; the check against STL only where its statistics exist (``check`` says
 # why not otherwise); the check asked (``check_mode``) and that against the oracle
 # (``check_oracle``); the checks against STL and main say whether they were ``enforced`` (not
-# with ``check_mode`` oracle) and which arrays lay beyond their tolerances (``beyond_tolerance``)
+# with ``check_mode`` oracle) and which arrays lay beyond their tolerances (``beyond_tolerance``);
+# 6 (LF62): the compile times (``forward_compile_seconds``, ``gradient_compile_seconds``); the
+# synthesis of a case with ``synthesis_iterations`` (``synthesis_*``) and its check
+# (``check_synthesis``); the cases may hold ``source`` and ``synthesis_iterations``
 NO_STL = (
     "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make "
     "bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
@@ -98,6 +106,7 @@ COMPARE_MEASURES = ("build", "forward", "gradient", "memory", "build_peak", "pea
 # The measures the criterion reads (issue #91, decision 1): the times of the forward pass and of
 # the gradient, and the memory of the computation. The build is measured and printed, not read
 # here: on 2D cases it takes milliseconds, and its ratios are noise (issue #168, decision 3).
+# The time per evaluation of a synthesis is read too, on the cases that measure one (LF62).
 VERDICT_MEASURES = ("forward", "gradient", "memory")
 # A change is kept when a time ratio is below 1 in every round on at least one case and above
 # this in no round on any case (issue #91, decision 1).
@@ -117,12 +126,14 @@ def compared_families(
     """The families the checks compare: those of the scattering and, when the case computes
     the power spectrum (its default path, P2B-04), ``"PS"`` as normalised and ``"PS_raw"``,
     the spectrum without normalisation: with one channel ``"PS"`` is 1 at every bin (maths.md
-    M-NORM), so ``"PS_raw"`` is what checks its values. Raises ``BenchError`` when only one
-    side holds them."""
-    spectrum = ("PS", "PS_raw")
+    M-NORM), so ``"PS_raw"`` is what checks its values; ``"var_raw"`` and ``"S2_raw"`` do the
+    same for ``var`` and S2 on the default path of ESTEL-only cases (``Case.raw_families``). Raises
+    ``BenchError`` when only one side holds them."""
+    spectrum = ("PS", "PS_raw", "var_raw", "S2_raw")
     if any((name in actual) != (name in expected) for name in spectrum):
         raise BenchError(
-            f"case {case!r}: one run holds the power spectrum and the other does not, so they "
+            f"case {case!r}: one run holds the power spectrum, or the statistics without "
+            "normalisation, and the other does not, so they "
             "did not compute the same case: run both with the same bench/ (cases.toml and "
             "the harness)."
         )
@@ -345,6 +356,64 @@ def check_against_oracle(
     }
 
 
+def check_synthesis(
+    case: str,
+    actual: dict[str, NDArray[Any]],
+    expected: dict[str, NDArray[Any]] | None,
+    enforce: bool = True,
+) -> dict[str, Any]:
+    """Check the synthesis of a run (LF62, task 2), from the loss after each of its iterations
+    (``synthesis_losses``): every loss finite, and the last below the first, so that its time
+    per iteration is that of a synthesis that descends. Raises ``BenchError`` otherwise.
+
+    With ``expected``, the run of ``main`` (or of A) on the same inputs and the same start, the
+    loss after the first iteration must equal that of ``main`` within
+    :data:`SYNTHESIS_FIRST_LOSS_RTOL`; the final losses are compared too, recorded and not
+    enforced, since two trajectories of L-BFGS drift apart. Without ``enforce`` (``--check
+    oracle``: a change that alters values moves the loss by design, and the oracle has no
+    synthesis) the first loss is recorded only.
+    """
+    losses = actual["synthesis_losses"]
+    if losses.size == 0 or not np.isfinite(losses).all() or not losses[-1] < losses[0]:
+        raise BenchError(
+            f"case {case!r}: the synthesis does not descend: its losses are {losses.tolist()}, "
+            "with a non-finite value or a last loss not below the first, so its time per "
+            "iteration measures a wrong computation: fix the change, or give the case more "
+            "iterations (synthesis_iterations; the first iteration alone cannot descend)."
+        )
+    found: dict[str, Any] = {
+        "losses": "finite, the last below the first",
+        "first_loss": float(losses[0]),
+        "final_loss": float(losses[-1]),
+    }
+    reference = None if expected is None else expected.get("synthesis_losses")
+    if reference is None or reference.size == 0:
+        return {**found, "main": "not compared: no synthesis of main on these inputs"}
+    first = abs(float(losses[0]) - float(reference[0])) / abs(float(reference[0]))
+    final = abs(float(losses[-1]) - float(reference[-1])) / abs(float(reference[-1]))
+    if enforce and not first <= SYNTHESIS_FIRST_LOSS_RTOL:
+        raise BenchError(
+            f"case {case!r}: the loss after the first iteration of the synthesis, "
+            f"{float(losses[0])!r}, differs from that of main, {float(reference[0])!r}, by "
+            f"{first:.1e} of it, above {SYNTHESIS_FIRST_LOSS_RTOL:g}: the change alters the "
+            "synthesis. Stop and comment on the task's issue with the case and these numbers; a "
+            "change that alters values on purpose is checked with BENCH_CHECK=oracle."
+        )
+    return {
+        **found,
+        "main": (
+            f"first loss within {SYNTHESIS_FIRST_LOSS_RTOL:g} of main's; final loss recorded"
+            if enforce
+            else "compared with main's, recorded, not enforced (BENCH_CHECK=oracle)"
+        ),
+        "enforced": enforce,
+        "first_loss_relative_difference": first,
+        "final_loss_relative_difference": final,
+        "iterations": int(losses.size),
+        "main_iterations": int(reference.size),
+    }
+
+
 # ---------------------------------------------------------------------- measured processes
 
 
@@ -546,6 +615,45 @@ def format_table(runs: list[dict[str, Any]]) -> str:
     return "\n".join([line(header), rule, *(line(row) for row in rows)])
 
 
+def _library(run: dict[str, Any]) -> str:
+    return f"{run['library']} (main)" if run.get("tree") == "main" else str(run["library"])
+
+
+def format_synthesis(runs: list[dict[str, Any]]) -> str:
+    """One line per run that measured a synthesis (LF62, task 2): its iterations and
+    evaluations of the loss, its time per iteration and per evaluation, its final loss and the
+    peak memory of the process after it; and one line per run that could not, saying why. Empty
+    without such runs."""
+    lines = []
+    for run in runs:
+        if run.get("synthesis") == "measured":
+            lines.append(
+                f"{run['case']}, {_library(run)}: {run['synthesis_iterations']} iterations, "
+                f"{run['synthesis_evaluations']} evaluations, "
+                f"{run['synthesis_seconds_per_iteration']:.3f} s per iteration, "
+                f"{run['synthesis_seconds_per_evaluation']:.3f} s per evaluation, final loss "
+                f"{run['synthesis_final_loss']:.4g}, peak memory "
+                f"{run['synthesis_peak_rss_bytes'] / 2**30:.2f} GiB"
+            )
+        elif "synthesis" in run:
+            lines.append(f"{run['case']}, {_library(run)}: synthesis {run['synthesis']}")
+    return "\n".join(lines)
+
+
+def format_compile(runs: list[dict[str, Any]]) -> str:
+    """One line per run with the compile times of JAX (LF62, task 3): the first call of the
+    forward pass and of the gradient minus the median of their later calls
+    (``forward_compile_seconds``, ``gradient_compile_seconds``). Empty when no run recorded
+    them."""
+    return "\n".join(
+        f"{run['case']}, {_library(run)}: forward {run['forward_compile_seconds']:.3f} s, "
+        f"gradient {run['gradient_compile_seconds']:.3f} s"
+        for run in runs
+        if run.get("forward_compile_seconds") is not None
+        and run.get("gradient_compile_seconds") is not None
+    )
+
+
 def format_main_differences(runs: list[dict[str, Any]]) -> str:
     """The differences with ``main`` of the runs checked against it: for each family and for
     the gradient, the largest difference relative to the largest value of ``main``."""
@@ -655,6 +763,11 @@ def estel_only(case: Case) -> str:
             "values against the oracle, and STL's HEALPix times come with the benchmark of "
             "step 2 (LF62)"
         )
+    if case.one_d:
+        return (
+            "ESTEL only: STL is not measured on 1D data here; BENCH_CHECK=oracle checks its "
+            "values against the oracle (LF62)"
+        )
     return (
         "ESTEL only: STL is not measured on tensor products here (transfer document, Part II, "
         "§15.2, T3.2)"
@@ -712,7 +825,14 @@ def unchecked_cases(
 def _can_run(source: Path, case: Case) -> bool:
     """Whether the ESTEL exported at ``source`` can run ``case``: a tensor product needs
     ``STOperatorTensorProd`` (task T3.2), a HEALPix case ``STOperator`` on HEALPix data (task
-    T5.6); the earlier commits cannot run them."""
+    T5.6), a synthesis ``synthesize_from_maps`` (task T6.1, after both), the default
+    path on 1D data its power spectrum (LF10, #442); the earlier commits cannot run them."""
+    if case.one_d and case.defaults:
+        data = source / "estel" / "data" / "_cartesian.py"
+        return data.is_file() and "_has_spectrum" in data.read_text()
+    if case.synthesis_iterations:
+        init = source / "estel" / "__init__.py"
+        return init.is_file() and "synthesize_from_maps" in init.read_text()
     if case.tensor_prod:
         init = source / "estel" / "__init__.py"
         return init.is_file() and "STOperatorTensorProd" in init.read_text()
@@ -733,18 +853,24 @@ def _measure_of(run: dict[str, Any], measure: str) -> float:
         return float(run["peak_rss_bytes"] - run["baseline_rss_bytes"])
     if measure in ("peak", "build_peak"):
         return float(run[f"{measure}_rss_bytes"])
+    if measure == "synthesis":  # per evaluation: two runs may stop after different numbers
+        return float(run["synthesis_seconds_per_evaluation"])
     return float(run[f"{measure}_seconds"])
 
 
 def comparison_ratios(rounds: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[str, Any]:
     """The ratios B / A of a case over the rounds of a comparison: for each measure of
-    ``COMPARE_MEASURES``, the ratio of each round, their median and their range.
+    ``COMPARE_MEASURES``, and for the time per evaluation of the loss of a synthesis on a case
+    that measures one (``"synthesis"``), the ratio of each round, their median and their range.
 
     ``rounds`` holds, per round, the run of A and the run of B (the measurements of
     ``bench/worker.py``). A ratio below 1 is a gain of B.
     """
     out: dict[str, Any] = {}
-    for measure in COMPARE_MEASURES:
+    measures: tuple[str, ...] = COMPARE_MEASURES
+    if all(run.get("synthesis") == "measured" for of_round in rounds for run in of_round):
+        measures += ("synthesis",)
+    for measure in measures:
         ratios = [_measure_of(b, measure) / _measure_of(a, measure) for a, b in rounds]
         out[measure] = {
             "ratios": ratios,
@@ -759,11 +885,14 @@ def comparison_verdict(ratios: dict[str, dict[str, Any]]) -> dict[str, list[str]
     """What the criterion of issue #91 (decision 1) reads in the ratios of every case: the
     measures, ``case: measure``, whose ratio is below 1 in every round (a gain), and those whose
     ratio is above ``COMPARE_LOSS`` in at least one round (a loss); for the times of the forward
-    pass and of the gradient, and for the memory of the computation (:data:`VERDICT_MEASURES`).
+    pass and of the gradient, for the memory of the computation (:data:`VERDICT_MEASURES`), and
+    for the synthesis of a case that measures one.
     """
     gains, losses = [], []
     for case, of_case in ratios.items():
-        for measure in VERDICT_MEASURES:
+        for measure in (*VERDICT_MEASURES, "synthesis"):
+            if measure not in of_case:  # a case without a synthesis
+                continue
             found = of_case[measure]
             if found["max"] < 1:
                 gains.append(f"{case}: {measure}")
@@ -775,14 +904,22 @@ def comparison_verdict(ratios: dict[str, dict[str, Any]]) -> dict[str, list[str]
 def format_comparison(ratios: dict[str, dict[str, Any]]) -> str:
     """The table of a comparison: per case and measure, the median ratio B / A and its range
     over the rounds."""
-    header = ("case", "build", "forward", "forward + gradient", "memory (peak - baseline)",
-              "peak once built", "peak memory")  # fmt: skip
+    header: tuple[str, ...] = (
+        "case", "build", "forward", "forward + gradient", "memory (peak - baseline)",
+        "peak once built", "peak memory",
+    )  # fmt: skip
+    measures: tuple[str, ...] = COMPARE_MEASURES
+    if any("synthesis" in of_case for of_case in ratios.values()):
+        header += ("synthesis, per evaluation",)
+        measures += ("synthesis",)
 
-    def cell(found: dict[str, Any]) -> str:
+    def cell(found: dict[str, Any] | None) -> str:
+        if found is None:
+            return "-"
         return f"{found['median']:.3f} ({found['min']:.3f} to {found['max']:.3f})"
 
     rows = [
-        (case, *(cell(of_case[measure]) for measure in COMPARE_MEASURES))
+        (case, *(cell(of_case.get(measure)) for measure in measures))
         for case, of_case in ratios.items()
     ]
     widths = [max(len(row[i]) for row in (header, *rows)) for i in range(len(header))]
@@ -857,6 +994,10 @@ def run_comparison(args: argparse.Namespace) -> Path:
                 "STOperatorTensorProd (task T3.2)"
                 if case.tensor_prod
                 else "STOperator on HEALPix data (task T5.6)"
+                if case.healpix
+                else "the power spectrum of 1D data (LF10, #442)"
+                if case.one_d
+                else "synthesize_from_maps (task T6.1)"
             )
             raise BenchError(
                 f"case {case.name!r} needs {needed}, "
@@ -886,6 +1027,10 @@ def run_comparison(args: argparse.Namespace) -> Path:
             if oracle is not None:
                 found["b"]["check_oracle"] = check_against_oracle(
                     case, arrays["b"], oracle, settings.dtype
+                )
+            if "synthesis_losses" in arrays["b"]:
+                found["b"]["check_synthesis"] = check_synthesis(
+                    case.name, arrays["b"], arrays["a"], enforce=args.check == "main"
                 )
             rounds.append((found["a"], found["b"]))
             runs.extend(found[side] for side in ("a", "b"))
@@ -984,6 +1129,18 @@ def _print_other_checks(selected: list[Case], runs: list[dict[str, Any]], dtype:
             print(f"{case.name}: {NO_STL}.")
 
 
+def _print_synthesis_and_compile(runs: list[dict[str, Any]], backend: str) -> None:
+    """The syntheses of the runs and, on JAX, whose first calls compile, the compile times."""
+    synthesis = format_synthesis(runs)
+    if synthesis:
+        print("\nSyntheses (synthesize_from_maps from the field of the case):")
+        print(synthesis)
+    compiled = format_compile(runs) if backend == "jax" else ""
+    if compiled:
+        print("\nCompile times on JAX (the first call minus the median of the later calls):")
+        print(compiled)
+
+
 def _warn_power(power: dict[str, Any] | None) -> None:
     if power and (power["low_power_mode"] or power["source"] != "AC Power"):
         print(
@@ -1070,6 +1227,10 @@ def run_benchmark(args: argparse.Namespace) -> Path:
                 )
             if oracle is not None:
                 run["check_oracle"] = check_against_oracle(case, actual, oracle, settings.dtype)
+            if "synthesis_losses" in actual:
+                run["check_synthesis"] = check_synthesis(
+                    case.name, actual, of_main, enforce=args.check == "main"
+                )
             runs.append(run)
     if "container" in described and "container" in environments:
         described["container"].update(
@@ -1102,6 +1263,7 @@ def run_benchmark(args: argparse.Namespace) -> Path:
     path.write_text(json.dumps(document, indent=2) + "\n")
     print()
     print(format_table(runs))
+    _print_synthesis_and_compile(runs, args.backend)
     compared = [run for run in runs if "check_main" in run]
     if compared and main_commit is not None:
         where = f"Against {args.main} ({main_commit[:12]}), native"

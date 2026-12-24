@@ -38,14 +38,16 @@ BLOCKS = {"2D": estel.Data2D, "1D": estel.Data1D}
 
 
 def _data(inputs: Inputs, field: NDArray[Any]) -> estel.Data:
-    """The data of a case: ``Data2D``, the ``DataTensorProd`` of its blocks (task T3.2), or a
-    ``DataHealpix`` full sky (task T5.7)."""
+    """The data of a case: ``Data2D``, the ``DataTensorProd`` of its blocks (task T3.2), a
+    ``DataHealpix`` full sky (task T5.7), or ``Data1D`` (LF62)."""
     case = inputs.case
     if case.tensor_prod:
         blocks = [BLOCKS[name] for name in case.blocks]
         return estel.DataTensorProd(field, blocks, pbc=list(cast(Any, case.pbc)))
     if case.healpix:
         return estel.DataHealpix(field, mask=inputs.mask)
+    if case.one_d:
+        return estel.Data1D(field, mask=inputs.mask, pbc=bool(case.pbc))
     return estel.Data2D(field, mask=inputs.mask, pbc=bool(case.pbc))
 
 
@@ -66,12 +68,16 @@ class Run:
             self.operator: Any
             J, L = cast(Any, case.J), cast(Any, case.L)  # noqa: N806 (maths.md notation)
             start = time.perf_counter()
-            if case.tensor_prod:
+            if case.tensor_prod and case.defaults:
+                # The default path of a tensor product (LF62): the standardisation on.
+                self.operator = estel.STOperatorTensorProd(self.data, list(J), list(L))
+            elif case.tensor_prod:
                 self.operator = estel.STOperatorTensorProd(
                     self.data, list(J), list(L), standardize=False
                 )
             elif case.defaults:
-                # The default path (P2B-04): the power spectrum and the standardisation on.
+                # The default path (P2B-04): the standardisation on and, on 1D and 2D data, the
+                # power spectrum (compute_PS=None: the default of the geometry).
                 self.operator = estel.STOperator(self.data, J, L)
             else:
                 self.operator = estel.STOperator(
@@ -80,9 +86,10 @@ class Run:
             self.build_seconds = time.perf_counter() - start
         if built is not None:
             built()
+        self._case = case
         self._norm = "self" if case.defaults else "none"
-        self._families = FAMILIES + (("PS",) if case.defaults else ())
-        if case.defaults:
+        self._families = FAMILIES + (("PS",) if case.spectrum else ())
+        if case.spectrum:
             method = self.operator.plan.spectrum.method
             if method != case.spectrum_method:
                 raise ValueError(
@@ -114,7 +121,9 @@ class Run:
             return self.operator.apply(data, norm="none")
         with warnings.catch_warnings():
             warnings.filterwarnings(
-                "ignore", message="STOperator.apply: norm=", category=UserWarning
+                "ignore",
+                message=r"STOperator(TensorProd)?\.apply: norm=",
+                category=UserWarning,
             )
             return self.operator.apply(data, norm=self._norm)
 
@@ -126,6 +135,45 @@ class Run:
         """The loss ``||to_vector(S(x)) - t||²`` and its gradient with respect to the field."""
         return self._done(self._value_and_grad(self.data.array))
 
+    def synthesis(self) -> tuple[dict[str, Any], NDArray[Any] | None]:
+        """The synthesis of a case with ``synthesis_iterations`` (LF62, task 2):
+        ``estel.synthesize_from_maps`` from the field of the case, that ``max_iter``, the
+        start drawn with the case's ``seed``, its J, every other setting at its default. Returns its
+        measurements, among them the time per iteration and per evaluation of the loss (the time
+        of the whole call, the operator and the target's statistics included, over their number),
+        and the loss after each iteration. On a backend without L-BFGS (JAX until LF1) nothing is
+        run, and the measurements say why (``synthesis``)."""
+        case = self._case
+        if "lbfgs" in getattr(self._backend, "not_provided", frozenset()):
+            why = (
+                f"not measured: the {self._backend.name} backend has no L-BFGS yet (LF1); "
+                "syntheses run on the torch backend"
+            )
+            return {"synthesis": why}, None
+        start = time.perf_counter()
+        result = estel.synthesize_from_maps(
+            self.data,
+            max_iter=case.synthesis_iterations,
+            seed=case.seed,
+            st_kwargs={"J": case.J},
+        )
+        self._done(result.field)
+        seconds = time.perf_counter() - start
+        losses = result.losses
+        measurements = {
+            "synthesis": "measured",
+            "synthesis_seconds": seconds,
+            "synthesis_iterations": result.n_iter,
+            "synthesis_evaluations": result.n_evals,
+            "synthesis_seconds_per_iteration": seconds / max(result.n_iter, 1),
+            "synthesis_seconds_per_evaluation": seconds / max(result.n_evals, 1),
+            "synthesis_first_loss": float(losses[0]) if losses.size else None,
+            "synthesis_final_loss": float(losses[-1]) if losses.size else None,
+            "synthesis_converged": result.converged,
+            "synthesis_history_size": result.manifest.get("history_size"),
+        }
+        return measurements, np.asarray(losses, dtype=np.float64)
+
     def _done(self, result: Any) -> Any:
         if self._backend.name == "jax":
             import jax
@@ -136,16 +184,18 @@ class Run:
 
     def arrays(self, statistics: Any, loss_and_gradient: Any) -> dict[str, NDArray[Any]]:
         """The results of the two calls as NumPy arrays: each family in STL's full-grid shape,
-        the flat vector, the loss and its gradient. On the default path, also ``PS_raw``, the
-        power spectrum of the field without normalisation, computed here, outside the timed
-        calls: normalised by its own reference, the spectrum of one channel is 1 at every bin
-        (maths.md M-NORM), which would compare nothing."""
+        the flat vector, the loss and its gradient. On the default path, also what the
+        normalisation by its own reference hides (maths.md M-NORM), without normalisation, computed
+        here, outside the timed calls: ``PS_raw``, the power spectrum, 1 at every bin with one
+        channel once normalised; and, on data without a spectrum, ``var_raw`` and ``S2_raw``,
+        which are 1 likewise, so that a wrong standardisation shows."""
         to_numpy = self._backend.to_numpy
         out = {family: to_numpy(statistics.full_grid(family)) for family in self._families}
         if self._norm == "self":
             # norm="none" leaves the reference the operator holds as it is.
             raw = self.operator.apply(self.data, norm="none")
-            out["PS_raw"] = to_numpy(raw.full_grid("PS"))
+            for family in self._case.raw_families:
+                out[f"{family}_raw"] = to_numpy(raw.full_grid(family))
         out["vector"] = to_numpy(statistics.to_vector())
         loss, gradient = loss_and_gradient
         out["loss"] = np.asarray(to_numpy(loss))

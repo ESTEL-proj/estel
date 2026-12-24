@@ -102,7 +102,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 | ID | Title | Phase | To decide | Category |
 | --- | --- | --- | --- | --- |
-| [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | public datasets of the cases; thresholds; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
+| [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | thresholds; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
