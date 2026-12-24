@@ -33,7 +33,10 @@ from numpy.typing import NDArray
 
 from .._config import FloatDType
 from ..backend import _registry
-from ..spectra._estimators import SpectrumEstimatorFilters2D, build_spectrum_filters_2d
+from ..spectra._estimators import (
+    SpectrumEstimatorFiltersCartesian,
+    build_spectrum_filters_cartesian,
+)
 from ..statistics._layout import (
     ChunkTables,
     gather_single_domain,
@@ -87,8 +90,8 @@ class _FilterFieldsSingleDomain:
     s4_pack: tuple[ChunkTables, ...]
     """The tables of the packing of S4 into its floats, one set per run of chunks of one
     orientation shape (``statistics._layout.pack_runs``)."""
-    spectrum: SpectrumEstimatorFilters2D | None = None
-    """The static arrays of the 2D power spectrum (maths.md §1.9; task T4.1), or ``None``
+    spectrum: SpectrumEstimatorFiltersCartesian | None = None
+    """The static arrays of the power spectrum (maths.md §1.9, §2.7; task T4.1), or ``None``
     without it."""
     centring: Mapping[int, tuple[Any, Any, Any]] = field(default_factory=dict)
     """Per scale j3 of ``plan.centring.second_layer`` (maths.md M-COV; LF33), the tables of the
@@ -213,7 +216,7 @@ def build_filters_single_domain(
         s4_pack=tuple((index(p.within), index(p.kinds), index(p.starts)) for p in gather.s4_packs),
         spectrum=None
         if plan.spectrum is None
-        else build_spectrum_filters_2d(
+        else build_spectrum_filters_cartesian(
             plan.spectrum,
             plan.mask,
             spectrum_pairs(plan._layout()),

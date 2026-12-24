@@ -63,9 +63,7 @@ def _hole(spatial: tuple[int, ...]) -> NDArray[np.bool_]:
 def _operator(data: Data, J: int, L: int, standardize: bool = False) -> STOperator:  # noqa: N803
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, a mask with no missing pixel
-        return STOperator(
-            data, J, L, standardize=standardize, compute_PS=False if data.ndim == 2 else None
-        )
+        return STOperator(data, J, L, standardize=standardize, compute_PS=False)
 
 
 def _plan(operator: STOperator) -> STPlanSingleDomain:
@@ -389,7 +387,7 @@ def test_a_family_with_at_most_one_pixel_everywhere_is_an_error() -> None:
         _check_empty_means(means, {*empty, ("S3", 0, 0)}, 1, (("S1", 1),))
     # Three pixels: the mean of S3[J; J], which loses (0, 2), keeps one, the others none.
     with pytest.raises(ValueError, match=r"no S3 .* leave at most one pixel for any of them"):
-        STOperator(Data1D(np.zeros((1, 1, 3)), pbc=False), 1, 1)
+        STOperator(Data1D(np.zeros((1, 1, 3)), pbc=False), 1, 1, compute_PS=False)
 
 
 # ---------------------------------------------------------------------- single precision

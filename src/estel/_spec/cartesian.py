@@ -17,9 +17,9 @@ flattening) is in ``common``.
 - Masks and statistics follow the conventions of ``common``.
 
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
-the mapping in both directions. The power spectrum (M-PS-2D) is in ``spectra``; ``spec_apply``
-adds it to the statistics when asked (``compute_PS=True``), as the family ``PS``, ``(Nb, Nc, Nc,
-n_b)``, with its reference in the normalisation and its place, last, in the vectors.
+the mapping in both directions. The power spectrum (M-PS-2D, M-PS-1D) is in ``spectra``;
+``spec_apply`` adds it to the statistics when asked (``compute_PS=True``), as the family ``PS``,
+``(Nb, Nc, Nc, n_b)``, with its reference in the normalisation and its place, last, in the vectors.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from numpy.typing import NDArray
 
 from . import spectra
 from .common import (
+    MASK_THRESHOLD,
     S1_EPSILON,
     Array,
     Mask,
@@ -340,6 +341,71 @@ def _down(x: Array, invalid: Mask, ndim: int, pbc: bool) -> tuple[Array, Mask]:
     if invalid is None:
         return spec_downsample_cartesian(x, ndim, pbc), None
     return spec_downsample_masked(x, invalid, ndim, pbc)
+
+
+def _linear_steps(y: Array, ndim: int, pbc: bool, steps: int, smooth: bool) -> Array:
+    """``steps`` steps of M-DOWN without mask, then Φ if ``smooth``: the linear map D^steps, or
+    Φ D^steps, of M-DOWN-MASK2."""
+    for _ in range(steps):
+        y = spec_downsample_cartesian(y, ndim, pbc)
+    return spec_smooth_cartesian(y, ndim, pbc) if smooth else y
+
+
+def spec_missing_fraction_cartesian(
+    invalid: NDArray[np.bool_], ndim: int, pbc: bool, steps: int, smooth: bool = False
+) -> Array:
+    """The missing fraction of M-DOWN-MASK2, ``f = D^steps(m)``: the invalid pixels ``invalid``
+    of a map, as a 0/1 map, through ``steps`` steps of M-DOWN without mask, and through Φ after
+    them if ``smooth`` (the Φ of M-LOWPASS: M-DOWN without the stride). Implements M-DOWN-MASK2
+    of ``docs/maths_step2.md`` (register card LF52), ahead of its engine
+    (``docs/agents/value_changes.md``).
+
+    No threshold is applied between the steps. With the negative taps of the smoothing kernels
+    f is not a share: it leaves [0, 1]. Float64, whatever the data.
+    """
+    return _linear_steps(invalid.astype(np.float64), ndim, pbc, steps, smooth)
+
+
+def spec_downsample_linear_cartesian(
+    y: Array, invalid: Mask, ndim: int, pbc: bool, steps: int, smooth: bool = False
+) -> tuple[Array, Mask]:
+    """A map ``steps`` levels above its own, and its invalid pixels there, from the map ``y`` and
+    its invalid pixels ``invalid``, with a mask through linear downsamplings. Implements
+    M-DOWN-MASK2 of ``docs/maths_step2.md`` (register card LF52), ahead of its engine
+    (``docs/agents/value_changes.md``): no statistic of the oracle calls it yet, and
+    ``spec_downsample_masked`` (M-DOWN-MASK) stays as it is.
+
+    ``y`` is the map a chain starts from, at its own level d₀: the field at level 0 with the
+    mask of the data, or a first-layer modulus with its layer-1 mask (M-MASK). With D the step
+    of M-DOWN without mask and m the 0/1 map of ``invalid``:
+
+    - ``f = D^steps(m)`` (``spec_missing_fraction_cartesian``), and the numerator
+      ``D^steps((1 - m) y)``, the map downsampled with its missing pixels set to 0. Both go down
+      the levels as they are, one step at a time, with no threshold between the steps.
+    - A pixel of the result is invalid where ``f > τ``, τ = 0.33 (``common.MASK_THRESHOLD``),
+      in 2D as in 1D; a fraction equal to τ is valid.
+    - The result is ``D^steps((1 - m) y) / (1 - f)`` at a valid pixel, where 1 - f ≥ 1 - τ, and
+      0 at an invalid one: no mean reads it.
+    - ``smooth``: Φ, M-DOWN without its stride (``spec_smooth_cartesian``; M-LOWPASS), is one
+      more linear step after the downsamplings, on the fraction and on the numerator alike, with
+      the one threshold after it.
+
+    With ``steps = 0`` and no Φ the map and its mask are returned as they are. Without a mask
+    (``invalid`` is ``None``) the result is M-DOWN repeated, and Φ if asked, and ``None``.
+    """
+    if steps < 0:
+        raise ValueError(f"steps={steps}: pass the number of downsamplings, 0 or more.")
+    if invalid is None:
+        return _linear_steps(y, ndim, pbc, steps, smooth), None
+    if steps == 0 and not smooth:
+        return y, invalid
+    fraction = spec_missing_fraction_cartesian(invalid, ndim, pbc, steps, smooth)
+    numerator = _linear_steps(np.where(invalid, 0.0, y), ndim, pbc, steps, smooth)
+    invalid_out: NDArray[np.bool_] = fraction > MASK_THRESHOLD
+    value: Array = np.where(
+        invalid_out, 0.0, numerator / np.where(invalid_out, 1.0, 1.0 - fraction)
+    )
+    return value, invalid_out
 
 
 # ---------------------------------------------------------------------- masks and borders
@@ -741,6 +807,58 @@ def spec_maps_cartesian(
     return {"first": first, "mask1": mask1, "second": second, "mask2": mask2}
 
 
+def spec_maps_linear_cartesian(
+    x: Array,
+    ndim: int,
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    pbc: bool,
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> dict[str, Any]:
+    """The maps of ``spec_maps_cartesian`` and their masks, 1D or 2D, with the masks through
+    linear downsamplings: the same keys, and ``"mask0"[d]``, the invalid pixels of the field at
+    level d. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("Which maps", "Layer masks";
+    register card LF52), ahead of its engine (``docs/agents/value_changes.md``), with M-W1 and
+    M-MASK: no statistic of the oracle calls it yet.
+
+    Two kinds of chains (``spec_downsample_linear_cartesian``), each from its own start, with no
+    threshold between its steps:
+
+    - the field at level 0, with the mask of the data, to every level d < J: x⁽ᵈ⁾ and
+      ``"mask0"[d]``. W_j x is the first layer of x⁽ʲ⁾ (M-W1), and ``"mask1"[j]`` the pixels
+      whose wavelet support touches an invalid pixel of level j (M-MASK, unchanged);
+    - each first-layer modulus U_{j2} at level j2, with its layer-1 mask, which is 0 or 1, to
+      every level j3 ≥ j2: ``"second"[j2, j3]`` is ψ_{l3} ⋆ of that map, and ``"mask2"[j2, j3]``
+      the support of its invalid pixels. At j3 = j2 the modulus and its mask are taken as they
+      are.
+
+    Without a mask every mask is ``None`` and the maps are those of ``spec_maps_cartesian``, bit
+    for bit.
+    """
+    psi = _wavelets_cartesian(ndim, L, K)
+    first, moduli, mask0, mask1 = [], [], [], []
+    for j in range(J):
+        field, field_invalid = spec_downsample_linear_cartesian(x, invalid, ndim, pbc, j)
+        w_j, u_j = spec_first_layer(field, ndim, L, pbc, K)
+        first.append(w_j)
+        moduli.append(u_j)
+        mask0.append(field_invalid)
+        mask1.append(spec_mask_conv(field_invalid, ndim, pbc, K))
+    second: dict[tuple[int, int], Array] = {}
+    mask2: dict[tuple[int, int], Mask] = {}
+    for j2 in range(J):
+        for j3 in range(j2, J):
+            modulus, modulus_invalid = spec_downsample_linear_cartesian(
+                moduli[j2], mask1[j2], ndim, pbc, j3 - j2
+            )
+            second[j2, j3] = np.stack(
+                [spec_correlate_cartesian(modulus, psi[l3], pbc) for l3 in range(L)], axis=3
+            )
+            mask2[j2, j3] = spec_mask_conv(modulus_invalid, ndim, pbc, K)
+    return {"first": first, "mask0": mask0, "mask1": mask1, "second": second, "mask2": mask2}
+
+
 def spec_windows_centred_cartesian(
     spatial_shape: tuple[int, ...],
     J: int,  # noqa: N803
@@ -1062,6 +1180,59 @@ def spec_maps_lowpass_cartesian(
     }
 
 
+def spec_maps_lowpass_linear_cartesian(
+    x: Array,
+    ndim: int,
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    pbc: bool,
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
+) -> dict[str, Any]:
+    """The maps of ``spec_maps_lowpass_cartesian`` and their masks, 1D or 2D, with the masks
+    through linear downsamplings: the same keys. Implements M-DOWN-MASK2 of
+    ``docs/maths_step2.md`` ("The low-pass filter"; register card LF52), ahead of its engine
+    (``docs/agents/value_changes.md``), with M-LOWPASS ("Maps"), M-W1 and M-MASK: no statistic of
+    the oracle calls it yet.
+
+    Φ is one more linear step of a chain, without the stride, with one threshold after it and
+    none before (``spec_downsample_linear_cartesian`` with ``smooth``):
+
+    - ``"X"``: the chain of the field through its J - 1 downsamplings and Φ, with ``"mask_X"``;
+    - ``"arms"[j1]`` for j₁ < J: the chain of U_{j₁}, from its layer-1 mask, through its
+      J - 1 - j₁ downsamplings and Φ, with ``"mask_arms"[j1]``;
+    - ``"mask_lowpass_arm"``: the mask of the arm Φ U_J. U_J = |X - ⟨X⟩| lives at level J - 1
+      with the invalid pixels of X, which are 0 or 1, and a new chain starts from it: the arm is
+      ``spec_downsample_linear_cartesian(U_J, mask_X, ndim, pbc, 0, smooth=True)``, which the
+      statistics build, since U_J depends on the centring over the window of S1[J].
+
+    Without a mask every mask is ``None`` and the maps are those of
+    ``spec_maps_lowpass_cartesian``, bit for bit.
+    """
+    lowpass, mask_lowpass = spec_downsample_linear_cartesian(
+        x, invalid, ndim, pbc, J - 1, smooth=True
+    )
+    arms, mask_arms = {}, {}
+    for j1 in range(J):
+        field, field_invalid = spec_downsample_linear_cartesian(x, invalid, ndim, pbc, j1)
+        _, modulus = spec_first_layer(field, ndim, L, pbc, K)
+        modulus_invalid = spec_mask_conv(field_invalid, ndim, pbc, K)
+        arms[j1], mask_arms[j1] = spec_downsample_linear_cartesian(
+            modulus, modulus_invalid, ndim, pbc, J - 1 - j1, smooth=True
+        )
+    mask_lowpass_arm = None
+    if mask_lowpass is not None:
+        fraction = spec_missing_fraction_cartesian(mask_lowpass, ndim, pbc, 0, smooth=True)
+        mask_lowpass_arm = fraction > MASK_THRESHOLD
+    return {
+        "X": lowpass,
+        "mask_X": mask_lowpass,
+        "arms": arms,
+        "mask_arms": mask_arms,
+        "mask_lowpass_arm": mask_lowpass_arm,
+    }
+
+
 def spec_windows_lowpass_cartesian(
     spatial_shape: tuple[int, ...],
     J: int,  # noqa: N803
@@ -1322,7 +1493,7 @@ def spec_apply(
        mean removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM,
        ``var`` the variance), and the scattering statistics S1 to S4 (M-S1 to M-S4), centred where
        the plan cannot prove a zero mean, with the low-pass filter as their last scale J;
-    5. the power spectrum, if asked (``compute_PS``, 2D only; M-PS-2D): ``spectra.spec_spectra_2d``
+    5. the power spectrum, if asked (``compute_PS``; M-PS-2D, M-PS-1D): ``spectra.spec_spectra_2d``
        on the field at full resolution, after the standardisation, with the J of the operator,
        the pairs of ``cross_matrix``, ``Jmin``, ``n_bins`` and ``spectrum_method`` (the
        automatic choice by default, from ``pbc`` and the NaN of the field), under ``"PS"``;
@@ -1355,8 +1526,6 @@ def spec_apply(
     _check_normalization(cross_matrix, norm, bool(compute_PS))
     if scale_cosine and not iso:
         raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE).")
-    if compute_PS and ndim != 2:
-        raise ValueError("the power spectrum is defined on 2D data only (M-PS-2D); pass ndim=2.")
     if not compute_PS and (n_bins is not None or Jmin != 0 or spectrum_method != "auto"):
         raise ValueError(
             "n_bins, Jmin and spectrum_method act only with compute_PS=True (M-PS-2D); pass "
@@ -1365,7 +1534,7 @@ def spec_apply(
     if compute_PS and n_scales < 2 + Jmin:
         raise ValueError(
             f"J={n_scales} < 2 + Jmin = {2 + Jmin}: the spectrum needs J >= 2 + Jmin (M-PS-2D, "
-            "OP-93); pass compute_PS=False or use a larger image."
+            "M-PS-1D, OP-93); pass compute_PS=False or use larger data."
         )
 
     x, invalid = spec_data(array, ndim, n_scales, mask, pbc)  # 1
@@ -1377,9 +1546,10 @@ def spec_apply(
     )
     if compute_PS:  # 5, on the field after the standardisation, as in 1.0.0 (M-COV)
         field = spec_standardize(x, ndim, invalid)[0] if standardize else x
-        out["PS"] = spectra.spec_spectra_2d(
-            field, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
-        )["PS"]
+        spec_spectra = spectra.spec_spectra_2d if ndim == 2 else spectra.spec_spectra_1d
+        out["PS"] = spec_spectra(field, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix)[
+            "PS"
+        ]
     out["reference"] = None
     if norm != "none":  # 6
         # ref is None exactly with norm="self", checked above (M-NORM).

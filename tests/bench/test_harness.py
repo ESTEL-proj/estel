@@ -121,8 +121,8 @@ def test_cases_file_holds_the_cases_of_step_2() -> None:
     defaults of its geometry (maths.md M-DEF, M-DEF-1D, M-DEF-HEALPIX, M-DEF-TENSORPROD)."""
     cases = load_cases()[1]
     sizes = {
+        "1d-default-1024": (1024,),
         "1d-default-4096": (4096,),
-        "1d-default-65536": (65536,),
         "2d-default-256": (256, 256),
         "2d-default-512": (512, 512),
         "healpix-default-32": (12288,),
@@ -136,7 +136,7 @@ def test_cases_file_holds_the_cases_of_step_2() -> None:
     for name, shape in sizes.items():
         case = cases[name]
         assert (case.shape, case.defaults, case.channels) == (shape, True, 1)
-        assert case.spectrum == name.startswith("2d-")
+        assert case.spectrum == name.startswith(("1d-", "2d-"))
         if case.healpix:
             assert (case.depth - 1, 4) == (case.J, case.L)
             continue
@@ -292,7 +292,7 @@ def test_harness_measures_a_tiny_healpix_sky(
         ),
         pytest.param(
             Case(name="tiny-1d", shape=(64,), channels=1, J=3, L=1, pbc=False, seed=1,
-                 target_seed=2, geometry="1D", defaults=True),
+                 target_seed=2, geometry="1D", defaults=True, spectrum_method="pbc_mask"),
             id="1d",
         ),
         pytest.param(
@@ -310,19 +310,20 @@ def test_harness_measures_a_tiny_healpix_sky(
 def test_harness_measures_the_geometries_of_step_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: Case
 ) -> None:
-    """LF62, task 2: 1D data, and the default path of every geometry without a spectrum: the
-    statistics standardised and normalised by ESTEL, and their vector, against the oracle, with
-    var and S2 without normalisation, which alone see a wrong standardisation (one channel)."""
+    """LF62, task 2: 1D data, and the default path of every geometry but 2D: the statistics
+    standardised and normalised by ESTEL, and their vector, against the oracle, with ``var`` and
+    S2 without normalisation: with one channel, normalised, they are 1 whatever the field."""
     monkeypatch.setattr(_config, "_dtype", "float32")
     arrays = _measured(case, tmp_path)
     assert case.estel_only
-    assert "PS" not in arrays
+    assert ("PS" in arrays) == case.spectrum
     oracle = _oracle(case, tmp_path)
     used = check_against_oracle(case, arrays, oracle, "float32")["tolerance_used"]
     if not case.defaults:
         assert sorted(used) == sorted(FAMILIES)
         return
-    assert sorted(used) == sorted((*FAMILIES, "vector", "S2_raw", "var_raw"))
+    spectrum = ("PS", "PS_raw") if case.spectrum else ()  # 1D data (LF10)
+    assert sorted(used) == sorted((*FAMILIES, "vector", "S2_raw", "var_raw", *spectrum))
     np.testing.assert_allclose(arrays["var"], 1.0, atol=1e-5)  # whatever the field
     wrong = {**arrays, "S2_raw": arrays["S2_raw"] / 4}  # a field divided by twice its deviation
     with pytest.raises(BenchError, match="ESTEL's S2_raw differs from the oracle's"):
