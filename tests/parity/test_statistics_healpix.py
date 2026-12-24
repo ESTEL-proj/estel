@@ -59,6 +59,7 @@ from tests.parity._compare import (
     load_fixture,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
 )
 
 CASE = "statistics_healpix"
@@ -152,6 +153,8 @@ def test_statistics_equal_stl(name: str, dtype: DType) -> None:
             found = stats.full_grid(family)
             if family in SCALE_AXES:  # at STL's scales, without the low-pass scale J (LF6)
                 found = wavelet_terms(found, expected, family)
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                found, expected = (without_cross_s1(g, dtype) for g in (found, expected))
             assert_parity(np.asarray(found), expected, dtype, scale=scale)
 
 

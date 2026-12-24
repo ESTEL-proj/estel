@@ -996,9 +996,7 @@ def spec_scattering_tensor_prod(
                         first = np.abs(z1)
                         second = np.abs(z1) ** 2
                     else:
-                        r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                        r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-                        first = r1 * np.conj(r2)
+                        first = common.spec_cross_s1_summand(z1, z2, window1)  # M-S1-EPS
                         second = z1 * np.conj(z2)
                     s1[_at(c1, c2, *j, *ell)] = common.spec_window_mean(first, window1)
                     s2[_at(c1, c2, *j, *ell)] = common.spec_window_mean(second, window1)
@@ -1115,16 +1113,14 @@ def spec_scattering_masked_tensor_prod(
             # S1 and S2: every orientation of a scale at once, (Nb, *L', *spatial).
             for j in sets["all"]:
                 z1, z2 = w[j][:, c1], w[j][:, c2]
+                window = windows["S1"][j]
                 if c1 == c2:
                     first = np.abs(z1)
                     second = np.abs(z1) ** 2
                 else:
-                    r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                    r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-                    first = r1 * np.conj(r2)
+                    first = common.spec_cross_s1_summand(z1, z2, window)  # M-S1-EPS
                     second = z1 * np.conj(z2)
                 orientations = tuple(slice(0, n) for n in w[j].shape[2 : 2 + n_blocks])
-                window = windows["S1"][j]
                 s1[_at(c1, c2, *j, *orientations)] = common.spec_window_mean(first, window)
                 s2[_at(c1, c2, *j, *orientations)] = common.spec_window_mean(second, window)
 
@@ -1383,9 +1379,7 @@ def spec_statistics_centred_tensor_prod(
                 if c1 == c2:
                     first = np.abs(z1)
                 else:
-                    r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                    r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-                    first = r1 * np.conj(r2)
+                    first = common.spec_cross_s1_summand(z1, z2, windows["S1"][j])  # M-S1-EPS
                 orientations = tuple(slice(0, n) for n in w[j].shape[2 : 2 + n_blocks])
                 index = _at(c1, c2, *j, *orientations)
                 s1[index] = common.spec_first_moment_window(first, windows["S1"][j])
@@ -1937,9 +1931,7 @@ def spec_statistics_lowpass_tensor_prod(
                 if c1 == c2:
                     first = np.abs(z1)
                 else:
-                    r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                    r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-                    first = r1 * np.conj(r2)
+                    first = common.spec_cross_s1_summand(z1, z2, windows["S1"][j])  # M-S1-EPS
                 orientations = tuple(slice(0, n) for n in w[j].shape[2 : 2 + n_blocks])
                 index = _at(c1, c2, *j, *orientations)
                 s1[index] = common.spec_first_moment_window(first, windows["S1"][j])

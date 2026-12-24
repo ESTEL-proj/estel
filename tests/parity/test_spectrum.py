@@ -50,6 +50,7 @@ from tests.parity._compare import (
     lowpass_in_vector,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
 )
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-NORM", "M-FLAT")
@@ -229,6 +230,8 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
             actual, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{which}_{family}"]
             if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
                 actual = wavelet_terms(actual, expected, family)
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                actual, expected = (without_cross_s1(g, dtype) for g in (actual, expected))
             assert_parity(actual, expected, dtype)
     reference = run.store._reference
     assert reference is not None

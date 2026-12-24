@@ -4,10 +4,13 @@ M-S1 to M-S4, M-NORM, M-CHAN, M-WAV-1D).
 What the statistics of 1D and 2D data must satisfy whatever the field, with ``pbc`` on and
 off, through ``STOperator.apply`` and through ``estel.functional.scattering``:
 
-- **scaling**, x → a·x with a > 0 and a < 0: mean ∝ a; var, S2 and S4 ∝ a²; the auto S1 ∝ |a|;
-  S3 ∝ a·|a|, since its first argument goes through a modulus and its second does not (M-S3).
-  With ``norm="self"`` the divisors of M-NORM follow, so var, the auto S1, S2 and S4 are
-  unchanged and S3 is multiplied by the sign of a; mean, which is not normalised, stays ∝ a;
+- **scaling**, x → a·x with a > 0 and a < 0: mean ∝ a; var, S2 and S4 ∝ a²; S1 ∝ |a|, auto and
+  cross; S3 ∝ a·|a|, since its first argument goes through a modulus and its second does not
+  (M-S3). With ``norm="self"`` the divisors of M-NORM follow, so var, S1, S2 and S4 are
+  unchanged and S3 is multiplied by the sign of a; mean, which is not normalised, stays ∝ a.
+  The cross S1 alone, with one channel of a pair scaled and with both, for a = 10⁻⁶ and 10⁶, in
+  float32 and float64, on 1D, 2D and HEALPix data and on a tensor product: ∝ √a and ∝ a
+  (M-S1-EPS; LF28);
 - **constant shift**, x → x + constant: every family but ``mean`` unchanged, and every family with
   ``standardize``; without it, on HEALPix data too, the full sky and a partial one, without and
   with a mask;
@@ -20,11 +23,12 @@ off, through ``STOperator.apply`` and through ``estel.functional.scattering``:
   conjugate (M-CHAN);
 - **all-valid mask**: a mask without missing values gives the statistics of no mask.
 
-Left out, where STL's definitions make the property approximate (reference, §5.1): the scaling of
-the cross S1, whose ε breaks it by about 1e-8 (OP-16), and the constant shift of 2D data with a
-mask, where the 2D smoothing kernel, which sums to 1.00000004, leaves about 1e-9 per unit of the
-constant (OP-59). Rotations come with the joint design of the filters (reference, §10.7.10; OP-58),
-translation is not tested in 1.0.0 (LF25), and the tensor-product invariances come with P3.
+Left out, where STL's definitions make the property approximate (reference, §5.1): the constant
+shift of 2D data with a mask, where the 2D smoothing kernel, which sums to 1.00000004, leaves
+about 1e-9 per unit of the constant (OP-59). The scaling of the cross S1, which the constant ε of
+1.0.0 broke by about 1e-8 on fields of unit scale (OP-16), is tested since LF28. Rotations come
+with the joint design of the filters (reference, §10.7.10; OP-58), translation is not tested in
+1.0.0 (LF25), and the tensor-product invariances come with P3.
 
 Everything else holds to rounding (relative errors from 1e-17 to 1e-14, measured), so the two
 sides are compared in float64 with ``assert_parity`` and the float64 tolerances of transfer
@@ -52,7 +56,16 @@ import pytest
 from numpy.typing import NDArray
 
 import estel
-from estel import Data, Data1D, Data2D, DataHealpix, STOperator
+from estel import (
+    Data,
+    Data1D,
+    Data2D,
+    DataHealpix,
+    DataTensorProd,
+    STOperator,
+    STOperatorTensorProd,
+    _config,
+)
 from tests.parity._compare import assert_parity
 
 Statistics = dict[str, NDArray[Any]]
@@ -174,19 +187,15 @@ def _assert_equal(
         assert_parity(actual[family], expected[family], scale=scale if family == "mean" else None)
 
 
-def _auto(s1: NDArray[Any]) -> NDArray[Any]:
-    """The auto terms of S1, ``(Nb, Nc, J + 1, L)``."""
-    return np.stack([s1[:, c, c] for c in range(s1.shape[1])], axis=1)
-
-
 @pytest.mark.parametrize("norm", ["none", "self"])
 @pytest.mark.parametrize("a", [2.5, -1.7], ids=["positive", "negative"])
 @pytest.mark.parametrize("case", _cases(Case(1, False, True, "operator", J=2)))
 def test_scaling(case: Case, a: float, norm: str) -> None:
-    """x → a·x. Without normalisation: mean ∝ a; var, S2 and S4 ∝ a²; the auto S1 ∝ |a|;
-    S3 ∝ a·|a|. With ``norm="self"``: var, the auto S1, S2 and S4 unchanged, S3 multiplied by
-    the sign of a, and mean, which M-NORM does not normalise, ∝ a. The cross S1 is left out
-    (OP-16)."""
+    """x → a·x. Without normalisation: mean ∝ a; var, S2 and S4 ∝ a²; S1 ∝ |a|, auto and cross;
+    S3 ∝ a·|a|. With ``norm="self"``: var, S1, S2 and S4 unchanged, S3 multiplied by
+    the sign of a, and mean, which M-NORM does not normalise, ∝ a. The cross S1 follows the auto
+    S1 since its ε is relative to each map (M-S1-EPS; LF28): each of its two ratios is multiplied
+    by √a, or by -√|a| for a < 0."""
     fields, mask = _fields(case), _mask(case)
     scale = abs(a) * float(np.std(fields))
     powers = {"mean": a, "var": a * a, "S1": abs(a), "S2": a * a, "S3": a * abs(a), "S4": a * a}
@@ -195,8 +204,74 @@ def test_scaling(case: Case, a: float, norm: str) -> None:
     base = _statistics(case, fields, mask, norm=norm)
     scaled = _statistics(case, a * fields, mask, norm=norm)
     expected = {family: factors[family] * base[family] for family in FAMILIES}
-    scaled["S1"], expected["S1"] = _auto(scaled["S1"]), _auto(expected["S1"])
+    assert np.isfinite(base["S1"][:, 0, 1]).any()  # the cross S1 is compared
     _assert_equal(scaled, expected, scale)
+
+
+def _cross_s1_data(geometry: str, factors: NDArray[np.float64]) -> Data:
+    """Two correlated channels of each geometry, small, with a mask where the geometry has one
+    in 1.0.0, channel c multiplied by ``factors[c]``: 1D open and 2D periodic data with missing
+    values, a tensor product 2D (open) x 1D (periodic), and a HEALPix full sky at ``nside`` 4 with
+    missing pixels."""
+    rng = np.random.default_rng(2028)
+    shapes = {"1d": (64,), "2d": (16, 16), "tensor-prod": (8, 8, 8), "healpix": (192,)}
+    spatial = shapes[geometry]
+    fields = rng.normal(size=(1, 2, *spatial)) + 0.5 * rng.normal(size=(1, 1, *spatial)) + 0.3
+    fields = fields * factors.reshape(1, 2, *(1,) * len(spatial))
+    if geometry == "tensor-prod":
+        return DataTensorProd(fields, [Data2D, Data1D], pbc=[False, True])
+    mask = np.zeros(spatial, dtype=bool)
+    mask[(slice(3, 5),) * len(spatial)] = True
+    if geometry == "healpix":
+        return DataHealpix(fields, mask=mask, depth=2)
+    return GEOMETRIES[len(spatial)](fields, mask=mask, pbc=geometry == "2d")
+
+
+def _s1_operator(data: Data) -> Any:
+    """An operator without standardisation for ``data``, with L = 2 orientations: at J = 2, or
+    J = (1, 1) and L = (2, 2) on a tensor product."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # OP-3: tested elsewhere
+        if isinstance(data, DataTensorProd):
+            return STOperatorTensorProd(data, J=(1, 1), L=(2, 2), standardize=False)
+        more: dict[str, Any] = {"compute_PS": False} if isinstance(data, Data2D) else {}
+        return STOperator(data, 2, 2, standardize=False, **more)
+
+
+@pytest.mark.dtype
+@pytest.mark.maths("M-S1-EPS")
+@pytest.mark.filterwarnings("ignore:.*replaces the reference this operator held:UserWarning")
+@pytest.mark.parametrize("a", [1e-6, 1e6])
+@pytest.mark.parametrize("geometry", ["1d", "2d", "tensor-prod", "healpix"])
+def test_scaling_of_the_cross_s1(
+    geometry: str, a: float, dtype: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """x_c → a·x_c for one channel of a pair, then for both, with a = 10⁻⁶ and 10⁶, in float32
+    and float64, in every geometry (maths.md M-S1-EPS, "Covariance"; LF28, "Done when"). Without
+    normalisation the cross S1 is multiplied by √a when one of its channels is scaled and by a
+    when both are, as the auto S1 of a scaled channel is by a; with ``norm="self"`` S1 is
+    unchanged, auto and cross. To rounding: with the constant ε = 10⁻⁸ of 1.0.0 the cross S1 was
+    off by 1 to 8 % at a = 10⁻⁶ (OP-16).
+
+    Each pair of channels is compared on its own, with the tolerances of the parity helper in the
+    run's dtype: rtol 10⁻¹⁰ in float64 and 10⁻⁵ in float32, with atol = 0.1 x rtol x the largest
+    coefficient of that pair, so that the scaled channel does not hide the cross S1."""
+    monkeypatch.setattr(_config, "_dtype", dtype)
+    fields = _cross_s1_data(geometry, np.ones(2))
+    operator = _s1_operator(fields)  # one operator: the plan does not read the values
+    scaled_fields = [
+        (factors, _cross_s1_data(geometry, factors))
+        for factors in (np.array([1.0, a]), np.array([a, a]))
+    ]
+    for norm in ("none", "self"):
+        base = np.asarray(operator.apply(fields, norm=norm).full_grid("S1"))
+        assert np.isfinite(base[:, 0, 1]).any()
+        for factors, data in scaled_fields:
+            scaled = np.asarray(operator.apply(data, norm=norm).full_grid("S1"))
+            for c1, c2 in ((0, 0), (0, 1), (1, 1)):
+                # S1[c1, c2] ∝ sqrt(f_c1 f_c2): a for the auto S1 of a scaled channel.
+                power = np.sqrt(factors[c1] * factors[c2]) if norm == "none" else 1.0
+                assert_parity(scaled[:, c1, c2], power * base[:, c1, c2], dtype)
 
 
 @pytest.mark.parametrize("case", _cases(Case(2, True, False, "functional", J=2)))

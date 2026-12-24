@@ -1,11 +1,11 @@
-"""The oracle of the cross S1 with an ε relative to each map, M-S1-EPS (``docs/maths_step2.md``
-§6.14; register card LF28), written ahead of its engine (``docs/agents/value_changes.md``), with
+"""The oracle of the cross S1 with an ε relative to each map, M-S1-EPS (``docs/maths.md``
+§1.16; register card LF28), written ahead of its engine (``docs/agents/value_changes.md``), with
 its independent check.
 
 The function tested is ``common.spec_cross_s1_summand``, the summand ``r_1 conj(r_2)`` of the
 cross S1; the cross S1 is its mean over the window of the S1 of its scale
-(``common.spec_first_moment_window``). No statistic of the oracle calls it yet. The independent
-check:
+(``common.spec_first_moment_window``). Since LF28's engine, every statistics function of the
+oracle calls it. The independent check:
 
 - **a sum written pixel by pixel** (``TestPixelByPixel``), with the scalars of the standard
   library: ε_c from the sum of the moduli over the window, the division with its branch, the mean;
@@ -17,7 +17,7 @@ check:
 - **the covariance of the card's goal** (``TestCovariance``), on the maps and the windows that
   the oracle of each geometry builds (2D, 1D, a tensor product, HEALPix; borders, masks, mixed
   scales and the low-pass scale): x_c → a x_c multiplies the cross S1 by √a for one channel and
-  by a for both, to rounding, for a = 10⁻⁶ and 10⁶, where the formula of M-S1 with ε = 10⁻⁸ is
+  by a for both, to rounding, for a = 10⁻⁶ and 10⁶, where the formula of 1.0.0 with ε = 10⁻⁸ is
   off by more than 10⁻³ at a = 10⁻⁶; and a < 0;
 - **the values that the study of 23 December 2026 measured** with a prototype in the library
   (``TestMeasuredValues``): on fields of unit scale the study found the cross S1 to move by
@@ -50,6 +50,8 @@ from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-S1-EPS")
 ETA = common.S1_ETA
+EPSILON_1_0_0 = 1e-8
+"""The constant ε of the cross S1 of 1.0.0, STL's, which M-S1-EPS replaced (OP-16)."""
 
 
 def _close(actual: Any, expected: Any) -> None:
@@ -69,10 +71,10 @@ def _cross_s1(z1: Any, z2: Any, window: Any, eta: float = ETA) -> Any:
 
 
 def _cross_s1_absolute(z1: Any, z2: Any, window: Any) -> Any:
-    """The cross S1 of M-S1, with ε = 10⁻⁸, as the oracle of 1.0.0 writes it."""
+    """The cross S1 of 1.0.0, with the constant ε = 10⁻⁸ of STL, as its oracle wrote it."""
     with np.errstate(invalid="ignore"):  # NaN at the invalid pixels
-        r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-        r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
+        r1 = z1 / np.sqrt(np.abs(z1) + EPSILON_1_0_0)
+        r2 = z2 / np.sqrt(np.abs(z2) + EPSILON_1_0_0)
         summand = r1 * np.conj(r2)
     return common.spec_first_moment_window(summand, window)
 
@@ -285,7 +287,7 @@ def _cross_s1_of(
     geometry: str, factors: tuple[float, float], absolute: bool = False
 ) -> dict[str, Any]:
     """The cross S1 of channels 0 and 1 at every scale of a geometry, the channels of the field
-    multiplied by ``factors``: M-S1-EPS, or M-S1 with ε = 10⁻⁸ (``absolute``)."""
+    multiplied by ``factors``: M-S1-EPS, or 1.0.0 with ε = 10⁻⁸ (``absolute``)."""
     rule = _cross_s1_absolute if absolute else _cross_s1
     return {
         label: rule(z[:, 0], z[:, 1], window) for label, z, window in GEOMETRIES[geometry](factors)
@@ -357,7 +359,7 @@ class TestCovariance:
 class TestMeasuredValues:
     def test_the_change_against_the_absolute_epsilon(self, geometry: str) -> None:
         """On fields of unit scale the cross S1 moves by a few 10⁻⁸ of its largest coefficient
-        against M-S1 (the study: 2·10⁻⁸ to 2·10⁻⁷; here 1.9·10⁻⁸ to 7.1·10⁻⁸): more than the
+        against 1.0.0 (the study: 2·10⁻⁸ to 2·10⁻⁷; here 1.9·10⁻⁸ to 7.1·10⁻⁸): more than the
         float64 tolerance of the reference values, less than the float32 one."""
         new, old = _cross_s1_of(geometry, (1.0, 1.0)), _cross_s1_of(geometry, (1.0, 1.0), True)
         change = _error(new, old, 1.0)

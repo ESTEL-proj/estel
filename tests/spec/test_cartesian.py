@@ -60,10 +60,12 @@ from estel._spec import cartesian, common, spectra
 from tests.parity._compare import (
     assert_parity,
     compares,
+    cross_s1_in_vector,
     load_fixture,
     lowpass_in_vector,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
     without_removed_means,
 )
 
@@ -148,19 +150,30 @@ def _reductions(
 
 def _assert_grid_parity(family: str, grid: NDArray[Any], expected: NDArray[Any]) -> None:
     """The oracle's full grid of ``family``, or its reference sigma (``"sigma"``), against STL's,
-    which has no low-pass scale: the wavelet terms, every entry of STL's (LF6)."""
+    which has no low-pass scale: the wavelet terms, every entry of STL's (LF6). The cross-channel
+    S1, whose ε is no longer STL's (LF28; M-S1-EPS), is left out on both sides, raw, normalised or
+    reduced."""
     with_scales = family in GRIDS or family == "sigma"
-    assert_parity(wavelet_terms(grid, expected, family) if with_scales else grid, expected)
+    actual = wavelet_terms(grid, expected, family) if with_scales else grid
+    if family == "S1":
+        actual, expected = without_cross_s1(actual), without_cross_s1(expected)
+    assert_parity(actual, expected)
 
 
-def _wavelet_vector(stats: dict[str, Any], families: tuple[str, ...], **form: Any) -> NDArray[Any]:
-    """The flat vector of ``stats`` in the ``form`` of ``spec_flatten``, without the terms of the
-    low-pass scale, which STL's vector does not hold (LF6)."""
+def _assert_vector_parity(
+    stats: dict[str, Any], families: tuple[str, ...], expected: NDArray[Any], **form: Any
+) -> None:
+    """The flat vector of ``stats`` in the ``form`` of ``spec_flatten`` against STL's
+    ``expected``: without the terms of the low-pass scale, which STL's vector does not hold (LF6),
+    and, on both sides, without the cross-channel S1, whose ε is no longer STL's (LF28)."""
     grids = {f: np.asarray(stats[f]) for f in families}
     if form.get("mean_along_batch"):
         grids = {f: grid.mean(axis=0, keepdims=True) for f, grid in grids.items()}
-    lowpass = lowpass_in_vector(grids, families, form.get("flatten_complex", False))
-    return common.spec_flatten(stats, mask_st=~lowpass, **form)
+    real = form.get("flatten_complex", False)
+    lowpass = lowpass_in_vector(grids, families, real)
+    cross = cross_s1_in_vector(grids, families, real)
+    vector = common.spec_flatten(stats, mask_st=~(lowpass | cross), **form)
+    assert_parity(vector, expected[..., ~cross[~lowpass]])
 
 
 @pytest.mark.parametrize(("case", "name"), _configs(SCATTERING))
@@ -192,6 +205,8 @@ def test_scattering_equals_the_fixture(case: str, name: str) -> None:
             # The S1 means removed one by one (the keys ("S1", j) of REMOVED), on both sides.
             actual = without_removed_means(actual, case, name)
             expected = without_removed_means(expected, case, name)
+            # The cross S1, whose ε is no longer STL's (LF28; M-S1-EPS), on both sides.
+            actual, expected = without_cross_s1(actual), without_cross_s1(expected)
         assert_parity(actual, expected)
     assert ("mean_pre_std" in out) == standardize
     if standardize:
@@ -279,8 +294,7 @@ def test_statistics_equal_the_fixture(case: str, name: str) -> None:
     if not compares(case, name, "vector"):
         return
     for key, stats in (("vector", store), ("vector_reduced", reduced["iso_angular_scale"])):
-        vector = _wavelet_vector(stats, FAMILIES, flatten_complex=True)
-        assert_parity(vector, arrays[f"{name}_{key}"])
+        _assert_vector_parity(stats, FAMILIES, arrays[f"{name}_{key}"], flatten_complex=True)
 
 
 @pytest.mark.parametrize(("case", "name"), _grouped(STATISTICS))
@@ -370,16 +384,14 @@ def test_default_statistics_equal_the_fixture(name: str) -> None:
     if not compares(DEFAULT, name, "vector"):
         return
     every = (*FAMILIES, "PS")
-    vectors = {
-        "vector": _wavelet_vector(store, every),
-        "vector_real": _wavelet_vector(store, every, flatten_complex=True),
-        "vector_batch_mean": _wavelet_vector(store, every, mean_along_batch=True),
-        "vector_reduced": _wavelet_vector(
-            reduced["iso_angular_scale"], every, flatten_complex=True
-        ),
+    vectors: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+        "vector": (store, {}),
+        "vector_real": (store, {"flatten_complex": True}),
+        "vector_batch_mean": (store, {"mean_along_batch": True}),
+        "vector_reduced": (reduced["iso_angular_scale"], {"flatten_complex": True}),
     }
-    for key, vector in vectors.items():
-        assert_parity(vector, arrays[f"{name}_{key}"])
+    for key, (stats, form) in vectors.items():
+        _assert_vector_parity(stats, every, arrays[f"{name}_{key}"], **form)
 
 
 @pytest.mark.parametrize("name", DEFAULT_GROUPED)
@@ -395,5 +407,4 @@ def test_default_statistics_with_the_reference_equal_the_fixture(name: str) -> N
     )  # fmt: skip
     _assert_default_parity(name, "load", load)
     if compares(DEFAULT, name, "vector"):
-        vector = _wavelet_vector(load, (*FAMILIES, "PS"))
-        assert_parity(vector, _arrays(DEFAULT)[f"{name}_load_vector"])
+        _assert_vector_parity(load, (*FAMILIES, "PS"), _arrays(DEFAULT)[f"{name}_load_vector"])

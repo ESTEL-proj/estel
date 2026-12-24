@@ -26,11 +26,13 @@ from numpy.typing import NDArray
 
 import estel
 from estel import Data1D, Data2D
+from estel._spec import cartesian
 from estel.backend._protocol import Backend
 from tests._tolerances import differentiation_tolerance
 from tests.differentiation._cases import (
     CASES,
     Case,
+    J,
     coefficients,
     data_of,
     direction_like,
@@ -252,3 +254,92 @@ def test_the_default_path_matches_finite_differences(backend: Backend) -> None:
         np.testing.assert_allclose(
             derivative, difference, rtol=DEFAULT_PATH_RTOL, atol=DEFAULT_PATH_ATOL
         )
+
+
+def _vanishing_fields() -> dict[str, NDArray[np.float64]]:
+    """Two channels of 32 periodic pixels whose second channel vanishes: everywhere
+    (``null-channel``), or on half of the domain, the other half holding ±1 of exact zero sum, so
+    that the data mean removed first is exactly 0 and W_j x is exactly 0 at pixels of the null
+    half (``zero-pixels``)."""
+    first = np.random.default_rng(3).standard_normal(32) + 0.2
+    half = np.zeros(32)
+    half[:16] = np.tile([1.0, -1.0], 8)
+    return {
+        "null-channel": np.stack([first, np.zeros(32)])[None],
+        "zero-pixels": np.stack([first, half])[None],
+    }
+
+
+def _cross_s1(backend: Backend, data: Any, operator: Any) -> Callable[[Any], Any]:
+    """The function ``array -> Σ (Re + Im) S1[0, 1]``, over the wavelet scales and the low-pass
+    scale, which has one orientation (M-LOWPASS), without normalisation."""
+    xp = backend.xp
+
+    def cross(array: Any) -> Any:
+        stats = estel.functional.scattering(
+            data.with_array(array), operator.plan, operator.filters, norm="none"
+        )
+        s1 = stats.full_grid("S1")[:, 0, 1]  # (Nb, J + 1, L), complex
+        found = xp.concat([xp.reshape(s1[:, :J], (-1,)), s1[:, J, 0]])
+        return xp.sum(backend.complex_to_real_pairs(found))
+
+    return cross
+
+
+@pytest.mark.maths("M-S1-EPS")
+def test_the_gradient_of_the_cross_s1_follows_eulers_identity(backend: Backend) -> None:
+    """The cross S1 is homogeneous of degree 1/2 in each of its two channels, so Σ_n x_c[n]
+    ∂S/∂x_c[n] = S/2 (maths.md M-S1-EPS, "Derivatives"). It holds to rounding, about 1e-16,
+    because ε_c = η ⟨|z_c|⟩ is differentiated with the rest: held constant, it leaves a relative
+    error of about 1e-8, which no finite difference of the other tests sees. The field is
+    periodic; its mean, removed first, is linear in the channel."""
+    data = Data2D(np.random.default_rng(5).standard_normal((1, 2, 16, 16)) + 0.2, pbc=True)
+    operator = estel.STOperator(data, J, L=2, standardize=False, compute_PS=False)
+    x = data.array
+    value, gradient = backend.value_and_grad(_cross_s1(backend, data, operator))(x)
+    value = float(backend.to_numpy(value))
+    per_channel = backend.to_numpy(backend.xp.sum(x * gradient, axis=(0, 2, 3)))
+    np.testing.assert_allclose(per_channel, value / 2, rtol=1e-11, atol=0)
+
+
+@pytest.mark.slow
+@pytest.mark.maths("M-S1-EPS")
+@pytest.mark.parametrize("name", ["null-channel", "zero-pixels"])
+def test_the_cross_s1_has_finite_derivatives_where_a_map_vanishes(
+    name: str, backend: Backend
+) -> None:
+    """The gradient and a Hessian-vector product of the cross S1, with its ε relative to each map
+    (maths.md M-S1-EPS, "The safe division", "Derivatives"; LF28), are finite where the map of a
+    channel vanishes. For a null channel ε_c = 0 and |z_c| + ε_c = 0 at every pixel: the cross
+    S1 is 0, and so are its first and second derivatives, by the double ``where``. Where the map
+    vanishes at some pixels only, ε_c > 0: the derivatives are finite there, of the order of
+    ε_c^(-1/2) and ε_c^(-3/2), and not all zero. No finite difference is compared: the function
+    has no derivative at a null channel, and its second derivative jumps at a pixel where z = 0.
+
+    Slow: a Hessian-vector product through the whole loop (second order; reference, §5.4), 6 to 7 s
+    per case on JAX. The fast tier has the same derivatives of the division alone
+    (``tests/geometry/test_moments.py``)."""
+    field = _vanishing_fields()[name]
+    data = Data1D(field, pbc=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        operator = estel.STOperator(data, J, L=2, standardize=False)
+    # The premise, on the first-layer map of the scale 0 as the oracle builds it.
+    modulus = cartesian.spec_first_layer(field, 1, 2, True)[1][:, 1]
+    null = modulus == 0
+    assert null.all() if name == "null-channel" else (null.any() and not null.all())
+
+    cross = _cross_s1(backend, data, operator)
+    x = data.array
+    value, gradient = backend.value_and_grad(cross)(x)
+    product = backend.hvp(cross, x, direction_like(backend, x, seed=4))
+    value, gradient, product = (backend.to_numpy(a) for a in (value, gradient, product))
+    assert np.isfinite(value)
+    assert np.isfinite(gradient).all()
+    assert np.isfinite(product).all()
+    if name == "null-channel":
+        assert value == 0.0
+        assert not gradient.any()
+        assert not product.any()
+    else:
+        assert np.abs(gradient[:, 1]).max() > 0.0

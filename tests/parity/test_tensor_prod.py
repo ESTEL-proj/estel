@@ -44,6 +44,7 @@ from tests.parity._compare import (
     read_manifest,
     wavelet_terms_tensor_prod,
     without_changed_s2,
+    without_cross_s1,
     without_removed_means,
 )
 
@@ -147,6 +148,8 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
             found, grid = (
                 without_changed_s2(g, "scattering_tensor_prod", name) for g in (found, grid)
             )
+        else:  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+            found, grid = without_cross_s1(found), without_cross_s1(grid)
         assert_parity(found, grid)
     for family in ("S3", "S4"):
         if compares("scattering_tensor_prod", name, family):
@@ -203,4 +206,6 @@ def test_normalised_statistics_equal_stl(operator_runs: str) -> None:
                     without_removed_means(g, "statistics_tensor_prod", SINGLE)
                     for g in (found, expected)
                 )
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                found, expected = without_cross_s1(found), without_cross_s1(expected)
             assert_parity(found, expected)
