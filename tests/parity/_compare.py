@@ -120,7 +120,10 @@ REMOVED: dict[str, dict[str, Removed]] = {
     "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"}},
     "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
     "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
-    "statistics_healpix": dict.fromkeys(("full_8", "full_16_cross", "nan_16"), COV_HEALPIX),
+    "statistics_healpix": {
+        **dict.fromkeys(("full_8", "full_16_cross"), COV_HEALPIX),
+        "nan_16": COV_HEALPIX | _s1(2),
+    },
     "synthesis_healpix": {SINGLE: frozenset({"loss", "field", "counts"})},
     # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
     # S2 mean, M-CROP leaves it no pixel, so that mean alone is empty since LF57 (OP-3).
@@ -260,9 +263,10 @@ sides (:func:`without_cross_s1`), and every float64 test that compares a flat ve
 from both vectors (:func:`cross_s1_in_vector`). The float32 comparisons keep them. The auto S1 of
 every channel, and every other family, stay compared as before.
 
-LF52, the masks through linear downsamplings (maths.md M-DOWN-MASK-LINEAR), on 1D and 2D data with
-missing values: the S1 means of the scales whose level is reached by two downsamplings or more in
-2D, by one or more in 1D, where τ goes from 0.5 to 0.33 too (:func:`_s1`), and the windows of the
+LF52, the masks through linear downsamplings (maths.md M-DOWN-MASK-LINEAR), on 1D, 2D and HEALPix
+data with missing values: the S1 means of the scales whose level is reached by two downsamplings or
+more in 2D and on HEALPix data, by one or more in 1D, where τ goes from 0.5 to 0.33 too
+(:func:`_s1`), and the windows of the
 plan fixtures that change with them (:func:`_masked_1d`); S2 to S4 of these configurations were
 removed by LF57 and LF33. Each key was found by comparing scale by scale, so that a mean that
 stays STL's stays compared. The masks themselves are compared with STL's where the two rules are
