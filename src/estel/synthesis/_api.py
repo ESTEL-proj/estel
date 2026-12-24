@@ -9,7 +9,7 @@ Gaussian start is ESTEL's since LF59: a power law fitted on the target on 2D dat
 with its variance on HEALPix data (M-SYN-INIT); a start that is given is used as in STL. On 2D
 data since LF59, the Nyquist disc is the scale space of the model: the running field has no
 power beyond it at any evaluation, ``var``, the only statistic that sees it there, is out of the
-loss, and the target is not pre-filtered (M-SYN-LOSS, M-SYN-TARGET). Since LF70 L-BFGS then
+loss, and a square target is not pre-filtered (M-SYN-LOSS, M-SYN-TARGET). Since LF70 L-BFGS then
 optimises a variable of which the running field is a filtered copy, of spectral index 2 when the
 field follows the power law of the target; the loss and its statistics are those of the running
 field (M-SYN-PRECOND). What ESTEL adds besides is checkpoints (maths.md §5.8).

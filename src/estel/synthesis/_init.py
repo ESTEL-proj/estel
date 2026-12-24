@@ -230,7 +230,9 @@ def fit_power_law_s2_2d(s2: NDArray[np.float64], gains: ScaleGains) -> PowerLaw:
 
     beta = np.zeros(y.shape[:-1])
     if n_scales > 1:
-        # ln M_j(β) tilts towards the large scales as β grows: the slope of the excess falls.
+        # ln M_j(β) tilts towards the large scales as β grows, so the slope of the excess falls;
+        # near the bounds this can fail on long grids, where another index is then found, and
+        # the lift below holds all the same (M-SYN-INIT).
         low, high = np.full(beta.shape, BLUEST_INDEX_S2), np.full(beta.shape, STEEPEST_INDEX)
         for _ in range(50):  # an interval of 8, halved to less than 1e-14
             middle = (low + high) / 2
