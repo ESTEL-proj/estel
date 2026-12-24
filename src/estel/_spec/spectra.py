@@ -1,6 +1,6 @@
 # AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
-"""The oracle of the power spectrum: sections 1.9 (2D, M-PS-2D) and 2.7 (1D, M-PS-1D) of
-``docs/maths.md``.
+"""The oracle of the power spectrum: sections 1.9 (2D, M-PS-2D), 1.16 (2D, M-PS-FREQ) and 2.7
+(1D, M-PS-1D) of ``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather
 than to be fast (reference, §4.2): float64, NumPy and the standard library only, nothing from the
@@ -26,8 +26,9 @@ over pixels and Fourier modes are NumPy operations.
   data. ``pbc`` is a boolean (OP-4).
 
 The spectrum within the scattering statistics (its reference, its normalisation and its place in
-the flattened vectors) is in ``cartesian`` (``spec_apply``, which calls ``spec_spectra_2d``) and
-``common`` (``spec_reference``, ``spec_normalize``, ``spec_flatten``).
+the flattened vectors) is in ``cartesian`` (``spec_apply``, which calls
+``spec_spectra_frequency_2d`` on 2D data) and ``common`` (``spec_reference``, ``spec_normalize``,
+``spec_flatten``).
 
 **1D data and tensor products** (LF10), after the 2D functions: the spectrum of 1D data, M-PS-1D
 (``spec_spectrum_bins_1d``, ``spec_borders_1d``, ``spec_spectra_1d``), which ``spec_apply`` calls
@@ -36,10 +37,10 @@ too; and that of tensor products, M-PS-TENSORPROD (``spec_spectrum_bins_tensor_p
 ``spec_spectra_tensor_prod``), an entry of ``docs/maths_step2.md`` written ahead of its engine
 (``docs/agents/value_changes.md``): nothing in the reference path calls it.
 
-**The physical frequency of each mode** (LF49), last: M-PS-FREQ, also an entry of
-``docs/maths_step2.md``, ahead of its engine, beside the 2D functions it will replace
-(``spec_mode_frequencies_2d``, ``spec_spectrum_bins_frequency_2d``, ``spec_spectra_frequency_2d``).
-Its frequencies are in cycles per pixel.
+**The physical frequency of each mode** (LF49), last: M-PS-FREQ (§1.16), the spectrum of 2D data
+that the library computes (``spec_mode_frequencies_2d``, ``spec_spectrum_bins_frequency_2d``,
+``spec_spectra_frequency_2d``). Its frequencies are in cycles per pixel. The 2D functions of
+M-PS-2D, the rule of 1.0.0 and of STL, stay beside them, compared with STL's fixtures.
 """
 
 from __future__ import annotations
@@ -965,8 +966,9 @@ def spec_spectra_tensor_prod(
 
 
 # ====================================================================== the physical frequency
-# of each mode (M-PS-FREQ, LF49), ahead of its engine: the 2D functions above stay the oracle of
-# the library until the engine of LF49 lands (``docs/agents/value_changes.md``).
+# of each mode (M-PS-FREQ, LF49): the oracle of the 2D spectrum of the library, which ``spec_apply``
+# calls. The 2D functions above stay that of 1.0.0, compared with STL's fixtures, and give their
+# bins to the 2D blocks of tensor products (M-PS-TENSORPROD) until LF49's tasks 5 and 6.
 
 CENTRE_FREQUENCY_2D = 1.0 / (2.0 * math.sqrt(2.0))
 """ξ₀ = 1/(2√2) cycles per pixel, the centre of the 2D wavelets of scale 0 (M-WAV-2D), which

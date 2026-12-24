@@ -1,17 +1,19 @@
 """The bins of the power spectrum of a Cartesian grid, 1D or 2D, built once in NumPy with the plan
-(maths.md §1.9, "Frequencies and bins" and the border of ``pbc_mask``; §2.7, M-PS-1D; transfer
-document, Part II, §12.8; tasks T4.1 and LF10).
+(maths.md §1.9, "Frequencies and bins" and the border of ``pbc_mask``; §1.16, M-PS-FREQ; §2.7,
+M-PS-1D; transfer document, Part II, §12.8; tasks T4.1, LF10 and LF49).
 
 :func:`log_gaussian_bins_cartesian` gives, for data of a geometry and a spatial shape, (N₁, N₂) or
 (N,), even or odd (LF61), and the range J, J_min of the spectrum (J the J of the operator),
-everything static the estimators need: in mode units, the radial frequency of every Fourier mode
-of the half plane of the real FFT and its weight, from the hook of the geometry
-(``Data._spectrum_grids``), the number N_k of modes of each radial frequency k = 0 … N_max, the
-log-Gaussian windows W_b(k), their normalisations Z_b = Σ_k N_k W_b(k), the centres c_b, and the
+everything static the estimators need, in cycles per pixel: the frequency f of every Fourier mode of
+the half plane of the real FFT, exact, and its weight, from the hook of the geometry
+(``Data._spectrum_grids``), the log-Gaussian window W_b of each bin at the frequency of each mode,
+their normalisations Z_b = Σ W_b over the modes of the full transform, the centres c_b, and the
 border β_b of each bin in pixels: 60 % of the energy of the kernel of the bin, the Hankel transform
-of W_b in 2D, within rho ≤ N_max (OP-21, OP-96), its cosine sum in 1D. Every array is float64 and
-read-only, whatever the dtype of the data: the operator casts what it needs once, when it builds
-its filters.
+of W_b in 2D, within rho ≤ N_max (OP-21, OP-96), its cosine sum in 1D, both on W_b read at the
+frequencies k / (2 N_max), k = 0 … N_max. Every array is float64 and read-only, whatever the dtype
+of the data: the operator casts what it needs once, when it builds its filters. One window per mode
+(``mode_window``) is computed when asked and not kept: the bins are cached, and a table of every
+window at every mode would hold n_b times the data.
 
 **The Bessel function J₀** (:func:`bessel_j0`). NumPy has none and SciPy is not a dependency
 of ESTEL (decision on #148): ESTEL computes it here, in float64, to an absolute error of at most
@@ -34,6 +36,10 @@ from numpy.typing import NDArray
 
 from ..data._base import Data
 from ..data._static import read_only
+
+CENTRE_FREQUENCY_CARTESIAN = 1.0 / (2.0 * math.sqrt(2.0))
+"""ξ₀ = 1/(2√2) cycles per pixel, the centre of the 2D wavelets of scale 0, which sets the band of
+the spectrum (maths.md §1.9, "Range"; §1.16; §2.7)."""
 
 ENERGY_FRACTION_CARTESIAN = 0.60
 """The fraction of the energy of the kernel of a bin within its border (maths.md §1.9, §2.7; OP-21:
@@ -126,9 +132,9 @@ def _asymptotic(x: NDArray[np.float64]) -> NDArray[np.float64]:
 
 @dataclass(frozen=True, eq=False)
 class SpectrumBinsCartesian:
-    """The static tables of the spectrum of one Cartesian grid and range (maths.md §1.9, §2.7), in
-    mode units, float64, read-only. Built by :func:`log_gaussian_bins_cartesian`, cached.
-    ``*half`` is the shape of the half plane of the real FFT: ``(N₁, ⌊N₂/2⌋ + 1)`` in 2D,
+    """The static tables of the spectrum of one Cartesian grid and range (maths.md §1.9, §1.16,
+    §2.7), in cycles per pixel, float64, read-only. Built by :func:`log_gaussian_bins_cartesian`,
+    cached. ``*half`` is the shape of the half plane of the real FFT: ``(N₁, ⌊N₂/2⌋ + 1)`` in 2D,
     ``(⌊N/2⌋ + 1,)`` in 1D."""
 
     spatial_shape: tuple[int, ...]
@@ -141,37 +147,37 @@ class SpectrumBinsCartesian:
     """n_b."""
     n_max: int
     """N_max = ⌊min(N₁, N₂)/2⌋, or ⌊N/2⌋."""
-    k_min: float
-    k_max: float
-    radial: NDArray[np.int64]
-    """``(*half,)``: the radial frequency of each mode, round(|(k₁, k₂)|) or |k₁|, -1 beyond
-    N_max."""
+    log_frequency: NDArray[np.float64]
+    """``(*half,)``: ln f of each mode, f in cycles per pixel, with no rounding; -inf at the zero
+    mode, where every window is 0."""
     mode_weights: NDArray[np.float64]
     """``(*half,)``: the weight w of each mode, 2, or 1 on the zero column and, for an even last
-    size, on the Nyquist column, 0 beyond N_max."""
-    n_modes: NDArray[np.float64]
-    """``(N_max + 1,)``: N_k, the number of modes of the full transform of radial frequency k."""
-    centers: NDArray[np.float64]
-    """``(n_b,)``: c_b, in mode units."""
-    windows: NDArray[np.float64]
-    """``(n_b, N_max + 1)``: W_b(k), W_b(0) = 0."""
+    size, on the Nyquist column, 0 beyond 1/2 cycle per pixel."""
+    log_centers: NDArray[np.float64]
+    """``(n_b,)``: ln c_b, c_b in cycles per pixel."""
+    widths: NDArray[np.float64]
+    """``(n_b,)``: Δ, the width of each bin in ln f."""
     norm: NDArray[np.float64]
-    """``(n_b,)``: Z_b = Σ_k N_k W_b(k)."""
+    """``(n_b,)``: Z_b, the sum of W_b over the modes of the full transform."""
     borders: NDArray[np.int64]
     """``(n_b,)``: β_b, the border of each bin in pixels (``flexible_crop``)."""
 
     @property
-    def centers_cycles(self) -> NDArray[np.float64]:
-        """c_b / (2 N_max): the centres in cycles per pixel, as STL's ``bin_centers``."""
-        found: NDArray[np.float64] = self.centers / (2.0 * self.n_max)
+    def centers(self) -> NDArray[np.float64]:
+        """``(n_b,)``: c_b, the centres in cycles per pixel, as STL's ``bin_centers``."""
+        found: NDArray[np.float64] = np.exp(self.log_centers)
+        return found
+
+    def mode_window(self, b: int) -> NDArray[np.float64]:
+        """``(*half,)``: W_b at the frequency of each mode, 0 at the zero mode and beyond 1/2 cycle
+        per pixel."""
+        window = _window(self.log_frequency, float(self.log_centers[b]), float(self.widths[b]))
+        found: NDArray[np.float64] = np.where(self.mode_weights > 0.0, window, 0.0)
         return found
 
     def mode_windows(self) -> NDArray[np.float64]:
-        """``(n_b, *half)``: W_b at the radial frequency of each mode, 0 beyond N_max."""
-        inside = self.radial >= 0
-        index = np.where(inside, self.radial, 0)
-        found: NDArray[np.float64] = np.where(inside[None], self.windows[:, index], 0.0)
-        return found
+        """``(n_b, *half)``: :meth:`mode_window` of every bin."""
+        return np.stack([self.mode_window(b) for b in range(self.n_bins)])
 
     def hard_mask_sides(self) -> tuple[NDArray[np.bool_], ...]:
         """The factors of the hard border masks, one per spatial axis: ``(n_b, N_i)``, the pixels
@@ -194,6 +200,20 @@ class SpectrumBinsCartesian:
         return found
 
 
+def _log(frequency: NDArray[np.float64]) -> NDArray[np.float64]:
+    """ln f, -inf at f = 0."""
+    with np.errstate(divide="ignore"):
+        found: NDArray[np.float64] = np.log(frequency)
+    return found
+
+
+def _window(log_f: NDArray[np.float64], log_center: float, width: float) -> NDArray[np.float64]:
+    """W(f) = exp(-(ln f - ln c)² / (2 Δ²)) at each ln f, 0 at f = 0, where ln f = -inf (maths.md
+    §1.9)."""
+    found: NDArray[np.float64] = np.exp(-((log_f - log_center) ** 2) / (2.0 * width**2))
+    return found
+
+
 @functools.lru_cache(maxsize=32)
 def log_gaussian_bins_cartesian(
     geometry: type[Data],
@@ -204,30 +224,27 @@ def log_gaussian_bins_cartesian(
 ) -> SpectrumBinsCartesian:
     """The :class:`SpectrumBinsCartesian` of data of the class ``geometry`` and of
     ``spatial_shape``, even or odd, with the range ``J`` (the J of the operator) and ``Jmin``
-    (J_min) and ``n_bins`` bins (maths.md §1.9, §2.7; STL ``_build_log_gaussian_bin_masks``,
+    (J_min) and ``n_bins`` bins (maths.md §1.9, §1.16, §2.7; STL
+    ``_build_log_gaussian_bin_masks``, but for the frequency of each mode, which STL rounds, and
     ``estimate_pbc_border_crop``). The arguments were checked by the plan
     (``spectra._estimators.build_spectrum_plan_cartesian``)."""
     shape = tuple(int(n) for n in spatial_shape)
     n_max = min(shape) // 2
-    k_min = n_max / (math.sqrt(2.0) * 2.0 ** (J - 1))
-    k_max = n_max / (math.sqrt(2.0) * 2.0**Jmin)
-
-    grids = geometry._spectrum_grids(shape)
-    inside = grids.radial <= n_max
-    radial = np.where(inside, grids.radial, -1)
-    weights = np.where(inside, grids.weights, 0.0)
-    n_modes = np.bincount(radial[inside], weights=weights[inside], minlength=n_max + 1).astype(
-        np.float64
-    )
-
-    edges = np.linspace(math.log(k_min), math.log(k_max), n_bins + 1)
+    f_min = CENTRE_FREQUENCY_CARTESIAN / 2.0 ** (J - 1)
+    f_max = CENTRE_FREQUENCY_CARTESIAN / 2.0**Jmin
+    edges = np.linspace(math.log(f_min), math.log(f_max), n_bins + 1)
     log_centers = 0.5 * (edges[:-1] + edges[1:])
     widths = edges[1:] - edges[:-1]
-    ks = np.arange(n_max + 1, dtype=np.float64)
-    log_k = np.log(np.where(ks > 0, ks, 1.0))
-    windows = np.exp(-((log_k[None, :] - log_centers[:, None]) ** 2) / (2.0 * widths[:, None] ** 2))
-    windows = np.where(ks[None, :] > 0, windows, 0.0)
-    norm = np.matmul(windows, n_modes)
+
+    grids = geometry._spectrum_grids(shape)
+    log_f = _log(grids.frequency)
+    weights = np.where(grids.kept, grids.weights, 0.0)
+    of_bins = [(float(c), float(d)) for c, d in zip(log_centers, widths, strict=True)]
+    # One window at a time: the table of every bin at every mode would hold n_b times the data.
+    norm = np.array([(weights * _window(log_f, c, d)).sum() for c, d in of_bins])
+    # The borders read the windows at the frequencies k / (2 N_max), k = 0 … N_max.
+    radial = _log(np.arange(n_max + 1) / (2.0 * n_max))
+    windows = np.stack([_window(radial, c, d) for c, d in of_bins])
     borders = _borders_1d if len(shape) == 1 else _borders_2d
 
     return SpectrumBinsCartesian(
@@ -236,22 +253,20 @@ def log_gaussian_bins_cartesian(
         Jmin=int(Jmin),
         n_bins=int(n_bins),
         n_max=n_max,
-        k_min=k_min,
-        k_max=k_max,
-        radial=read_only(radial),
+        log_frequency=read_only(log_f),
         mode_weights=read_only(weights),
-        n_modes=read_only(n_modes),
-        centers=read_only(np.exp(log_centers)),
-        windows=read_only(windows),
+        log_centers=read_only(log_centers),
+        widths=read_only(widths),
         norm=read_only(norm),
         borders=read_only(borders(windows, n_max)),
     )
 
 
 def _borders_2d(windows: NDArray[np.float64], n_max: int) -> NDArray[np.int64]:
-    """β_b in 2D (maths.md §1.9): g_b(rho) = π / (2 N_max²) Σ_k W_b(k) k J₀(π rho k / N_max) at the
-    integer radii rho = 0 … N_max, and the energy 2π rho g_b(rho)² per unit of radius. From W_b,
-    not √W_b (OP-96)."""
+    """β_b in 2D (maths.md §1.9), from W_b(k), the window at the frequency k / (2 N_max), ``(n_b,
+    N_max + 1)``: g_b(rho) = π / (2 N_max²) Σ_k W_b(k) k J₀(π rho k / N_max) at the integer radii
+    rho = 0 … N_max, and the energy 2π rho g_b(rho)² per unit of radius. From W_b, not √W_b
+    (OP-96)."""
     grid = np.arange(n_max + 1, dtype=np.float64)
     kernel = bessel_j0(math.pi * np.outer(grid, grid) / n_max)  # [rho, k]
     g = np.matmul((math.pi / (2.0 * n_max**2)) * (windows * grid[None, :]), kernel.T)  # (n_b, rho)
@@ -259,11 +274,11 @@ def _borders_2d(windows: NDArray[np.float64], n_max: int) -> NDArray[np.int64]:
 
 
 def _borders_1d(windows: NDArray[np.float64], n_max: int) -> NDArray[np.int64]:
-    """β_b in 1D (maths.md §2.7): g_b(rho) = 1 / (2 N_max) Σ_k nu_k W_b(k) cos(π rho k / N_max) at
-    the integer radii rho = 0 … N_max, nu_k = 1 for k = 0 and k = N_max and 2 otherwise, and the
-    energy 2 g_b(rho)² per unit of radius. From W_b, not √W_b (OP-96). The sum is the inverse real
-    FFT of the window on 2 N_max pixels, and is computed so: the table of the cosines would hold
-    N_max² entries, 8 GB for a signal of 65,536 pixels."""
+    """β_b in 1D (maths.md §2.7), from W_b(k) as :func:`_borders_2d`: g_b(rho) = 1 / (2 N_max) Σ_k
+    nu_k W_b(k) cos(π rho k / N_max) at the integer radii rho = 0 … N_max, nu_k = 1 for k = 0 and k
+    = N_max and 2 otherwise, and the energy 2 g_b(rho)² per unit of radius. From W_b, not √W_b
+    (OP-96). The sum is the inverse real FFT of the window on 2 N_max pixels, and is computed so:
+    the table of the cosines would hold N_max² entries, 8 GB for a signal of 65,536 pixels."""
     g = np.fft.irfft(windows, n=2 * n_max, axis=1)[:, : n_max + 1]  # (n_b, rho)
     return _borders_of_energy_cartesian(2.0 * g**2)
 

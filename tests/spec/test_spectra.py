@@ -22,7 +22,12 @@ Every test runs in the fast tier. In the open configurations of ``statistics_ps_
 the vectors, whose values LF57 changed on purpose (M-CROP), and the families LF33 changed
 (M-COV: var and its reference everywhere, S1, S2 and the s2 reference open or masked, S3 and S4
 masked, the vectors where one of them moves), are no longer compared with STL
-(``tests/parity/_compare.py``, ``REMOVED``); the other families, PS included, are.
+(``tests/parity/_compare.py``, ``REMOVED``); the other families are.
+
+``spec_spectra_2d`` is the oracle of 1.0.0, which bins each mode at a rounded radial frequency, as
+STL: it stays compared with STL here, whole. Since LF49 the statistics (``spec_apply``) hold the
+spectrum of ``spec_spectra_frequency_2d`` instead (M-PS-FREQ; ``test_spectra_frequency.py``), so
+their spectrum, its reference and the vectors are no longer STL's.
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
 oracle, a fixture or a tolerance to make a test pass; report the configuration and the
@@ -140,10 +145,10 @@ def test_spectra_equal_the_fixture(name: str) -> None:
 @pytest.mark.parametrize("name", list(_configs("statistics_ps_2d")))
 def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     """For each configuration of ``statistics_ps_2d``: the estimator, the spectrum without
-    normalisation, every family of ``norm="self"`` (STL's ``store_ref``) and of ``norm="ref"``
-    on the second field (``load_ref``), PS included, the reference (σᴾˢ included), and the four
-    flat vectors, PS last (M-FLAT; its real part only in the real form, OP-37); but the families
-    and vectors whose values changed on purpose (``compares``)."""
+    normalisation of the oracle of 1.0.0 (``spec_spectra_2d``), every family of ``norm="self"``
+    (STL's ``store_ref``) and of ``norm="ref"`` on the second field (``load_ref``), the reference,
+    and the four flat vectors (M-FLAT); but the families and vectors whose values changed on
+    purpose (``compares``), the normalised spectrum among them (LF49)."""
     config, arrays = _configs("statistics_ps_2d")[name], _arrays("statistics_ps_2d")
     J, J_PS, Jmin, n_bins = (int(v) for v in arrays[f"{name}_ps_bins"])  # noqa: N806
     assert J == J_PS
@@ -204,7 +209,8 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     if compares("statistics_ps_2d", name, "S2"):
         s2_ref = arrays[f"{name}_s2_ref"]
         assert_parity(wavelet_terms(reference["sigma"], s2_ref, "sigma"), s2_ref)
-    assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
+    if compares("statistics_ps_2d", name, "PS"):
+        assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     if not compares("statistics_ps_2d", name, "vector"):
         return
@@ -255,7 +261,7 @@ def test_spectrum_is_computed_after_the_standardisation(masked: bool) -> None:
     )
     x, invalid = cartesian.spec_data(field, 2, 3, mask, pbc)
     standardized, _, _ = common.spec_standardize(x, 2, invalid)
-    assert_parity(out["PS"], spec.spec_spectra_2d(standardized, pbc)["PS"])
+    assert_parity(out["PS"], spec.spec_spectra_frequency_2d(standardized, pbc)["PS"])
 
 
 # ---------------------------------------------------------------------- the Bessel function J₀

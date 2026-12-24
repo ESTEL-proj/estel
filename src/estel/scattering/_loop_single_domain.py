@@ -97,8 +97,8 @@ def values_single_domain(
     data: Data, plan: STPlanSingleDomain, filters: STFiltersSingleDomain
 ) -> ScatteringValues:
     """The statistics of ``data`` without normalisation (maths.md M-MOM, M-W1, M-S1 to M-S4, and
-    M-PS-2D when the plan holds the power spectrum), STL's ``ST_Operator`` with
-    ``norm="vanilla"``.
+    M-PS-2D and M-PS-FREQ, or M-PS-1D, when the plan holds the power spectrum), STL's
+    ``ST_Operator`` with ``norm="vanilla"``.
 
     ``data`` has the static metadata ``plan`` was built from (geometry, spatial shape, ``pbc``,
     mask, number of channels); ``filters`` are those of the plan, on the data's backend and

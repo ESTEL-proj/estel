@@ -191,9 +191,9 @@ def test_operators_and_start_with_the_spectrum(
 ) -> None:
     """The case of ``synthesis_ps_2d`` before L-BFGS (T4.5; M-SYN-OPS, M-SYN-LOSS): both
     operators have J = 4, 9 bins and ``fft``; the target's reference is the fixture's
-    ``var_ref``, ``s2_ref`` and ``ps_ref``; and the loss at the pre-filtered start, the first
-    evaluation of L-BFGS, is STL's, unless removed (``"loss"``, LF33). Without L-BFGS, on every
-    backend."""
+    ``var_ref`` and ``s2_ref``, and ``ps_ref`` unless removed (LF49); and the loss at the
+    pre-filtered start, the first evaluation of L-BFGS, is STL's, unless removed (``"loss"``,
+    LF33). Without L-BFGS, on every backend."""
     monkeypatch.setattr(_config, "_dtype", "float64")
     fixture = load_fixture("synthesis_ps_2d")
     J, J_PS, n_bins, compute_ps = (int(n) for n in fixture["settings"])  # noqa: N806
@@ -215,7 +215,8 @@ def test_operators_and_start_with_the_spectrum(
     s2_ref = fixture["s2_ref"]  # at the wavelet scales, those of STL (LF6)
     sigma = wavelet_terms(backend.to_numpy(reference.s2_sqrt), s2_ref, "sigma")
     assert_parity(sigma, s2_ref, "float64")
-    assert_parity(backend.to_numpy(reference.ps_sqrt), fixture["ps_ref"], "float64")
+    if compares("synthesis_ps_2d", SINGLE, "PS"):  # removed since LF49 (M-PS-FREQ)
+        assert_parity(backend.to_numpy(reference.ps_sqrt), fixture["ps_ref"], "float64")
     if not compares("synthesis_ps_2d", SINGLE, "loss"):
         return
     start = nyquist_filter(backend, backend.asarray(fixture["start"], "float64"))

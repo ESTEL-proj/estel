@@ -1,6 +1,7 @@
 """The bricks of the power spectrum of a Cartesian grid, 1D or 2D: its plan, its filters, the
 four estimators of STL v1.6.0 and the automatic choice (maths.md §1.9, "Estimators", "Choice of
-estimator"; §2.7, M-PS-1D; transfer document, Part II, §12.8; tasks T4.1, T7.9 and LF10).
+estimator"; §1.16, M-PS-FREQ; §2.7, M-PS-1D; transfer document, Part II, §12.8; tasks T4.1, T7.9,
+LF10 and LF49).
 
 The plan (:class:`SpectrumEstimatorPlanCartesian`, :func:`build_spectrum_plan_cartesian`) is the
 static description of the spectrum that the plan of ``STOperator`` holds; it moved here from
@@ -18,10 +19,9 @@ is static, built in NumPy with the plan (``_bins.py``) and passed in the filters
 With x̂ = ``rfftn(x, norm="ortho")`` over the spatial axes and the pairs (c₁, c₂), c₁ ≤ c₂, of the
 chunks of ``"PS"``:
 
-* :func:`estimate_fft_cartesian`: PS_b = Σ_m w(m) W_b(k(m)) Re(x̂_{c₁}(m) conj(x̂_{c₂}(m))) / Z_b,
-  over the modes m of the half plane, k(m) the radial frequency of m, which is
-  Σ_k N_k W_b(k) P(k) / Z_b with the radial average P(k) of §1.9, the sum over the modes of each
-  radial frequency taken once;
+* :func:`estimate_fft_cartesian`: PS_b = Σ_m w(m) W_b(m) Re(x̂_{c₁}(m) conj(x̂_{c₂}(m))) / Z_b,
+  over the modes m of the half plane, W_b(m) the window at the frequency of m in cycles per
+  pixel (maths.md §1.16), w(m) the number of modes of the full plane it stands for;
 * :func:`estimate_bands_cartesian`: the band maps f_b = ``irfftn(x̂ √W_b)``, given the sizes of the
   data, even or odd (LF61), and the weighted sums of
   their products, the weights told apart by the estimator: the hard border mask M_b
@@ -228,8 +228,8 @@ class SpectrumEstimatorFiltersCartesian(NamedTuple):
 
     modes: Any
     """With ``*half`` the shape of the half plane of the real FFT (``SpectrumBinsCartesian``),
-    ``fft``: ``(n_b, n_modes)``, w(m) W_b(k(m)) / Z_b at each mode m of the half plane, flattened.
-    Otherwise: ``(n_b, *half)``, √W_b(k(m)), 0 beyond N_max, complex (zero imaginary
+    ``fft``: ``(n_b, n_modes)``, w(m) W_b(m) / Z_b at each mode m of the half plane, flattened.
+    Otherwise: ``(n_b, *half)``, √W_b(m), 0 beyond 1/2 cycle per pixel, complex (zero imaginary
     part), so that its product with the Fourier modes of the field casts nothing at each call."""
     pixels: Any
     """The band estimators: ``(n_b, *spatial)``, the weight of each pixel with its prefactor,
