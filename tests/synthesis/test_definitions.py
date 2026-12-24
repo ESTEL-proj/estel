@@ -146,27 +146,47 @@ def test_loss_from_statistics_and_its_division_by_the_target_nb(
 
 
 @pytest.mark.maths("M-SYN-LOSS")
-def test_var_is_in_the_loss_on_healpix_data_only(backend: Backend) -> None:
+@pytest.mark.parametrize("geometry", ["healpix", "2d"])
+def test_var_is_in_the_loss_on_healpix_data_only(backend: Backend, geometry: str) -> None:
     """M-SYN-LOSS, "Families": on HEALPix data, whose running field has no band limit, the loss
     is the formula with ``var`` at the weight 1; on 2D data it is the formula without it. A field
     of three times the target's amplitude, with its mean, so that ``var`` differs."""
     rng = np.random.default_rng(59)
-    sky = DataHealpix(rng.standard_normal((1, 1, 192)), depth=2)
-    plane = Data2D(rng.standard_normal((1, 1, N, N)), pbc=True)
-    for data, weight in ((sky, 1.0), (plane, 0.0)):
-        setup = _maps_setup(backend, data, tuple(data.shape), True, False, {"J": 2})
-        target = data.with_array(setup.standardized.x)
-        field = data.with_array(3.0 * setup.standardized.x)
-        operator = STOperator(target, 2, standardize=False, compute_PS=False)
-        phi = operator.apply(target, norm="self", ref_batch_mean=True)
-        phi_u = operator.apply(field, phi, norm="ref")
-        families = {name: w for name, w in WEIGHTS.items() if name != "PS"} | {"var": weight}
-        total = 0.0
-        for family, w in families.items():
-            a, b = (np.asarray(backend.to_numpy(s.full_grid(family))) for s in (phi, phi_u))
-            finite = np.isfinite(a)
-            total += float(np.sum(np.abs(w * (b[finite] - a[finite])) ** 2))
-        _assert_close(float(setup.objective(field.array)), np.asarray(total))
+    data: Data2D | DataHealpix
+    if geometry == "healpix":
+        data, weight = DataHealpix(rng.standard_normal((1, 1, 192)), depth=2), 1.0
+    else:
+        data, weight = Data2D(rng.standard_normal((1, 1, N, N)), pbc=True), 0.0
+    setup = _maps_setup(backend, data, tuple(data.shape), True, False, {"J": 2})
+    target = data.with_array(setup.standardized.x)
+    field = data.with_array(3.0 * setup.standardized.x)
+    operator = STOperator(target, 2, standardize=False, compute_PS=False)
+    phi = operator.apply(target, norm="self", ref_batch_mean=True)
+    phi_u = operator.apply(field, phi, norm="ref")
+    families = {name: w for name, w in WEIGHTS.items() if name != "PS"} | {"var": weight}
+    total = 0.0
+    for family, w in families.items():
+        a, b = (np.asarray(backend.to_numpy(s.full_grid(family))) for s in (phi, phi_u))
+        finite = np.isfinite(a)
+        total += float(np.sum(np.abs(w * (b[finite] - a[finite])) ** 2))
+    _assert_close(float(setup.objective(field.array)), np.asarray(total))
+
+
+@pytest.mark.maths("M-SYN-TARGET", "M-SYN-NYQ")
+def test_a_target_is_pre_filtered_only_when_it_is_not_square(backend: Backend) -> None:
+    """M-SYN-TARGET, "The target is not pre-filtered": a square target is standardised as given;
+    one of 16 x 32 pixels is filtered first, since the cut of M-SYN-NYQ removes on its longer axis
+    frequencies that the statistics see (OP-54): a wave of 12 cycles over the 32 pixels goes."""
+    square = _targets(1)[:1]
+    setup = _maps_setup(backend, Data2D(square, pbc=True), (1, 1, N, N), True, False, {"J": 2})
+    expected = (square - square.mean()) / square.std()
+    _assert_close(backend.to_numpy(setup.standardized.x), expected)
+    x = np.arange(32) * 2.0 * np.pi / 32
+    kept = np.broadcast_to(np.sqrt(2.0) * np.cos(3.0 * x), (1, 1, 16, 32))
+    removed = np.broadcast_to(np.cos(12.0 * x), (1, 1, 16, 32))
+    target = Data2D(kept + removed, pbc=True)
+    setup = _maps_setup(backend, target, (1, 1, 16, 32), True, False, {"J": 2})
+    _assert_close(backend.to_numpy(setup.standardized.x), np.asarray(kept))
 
 
 @pytest.mark.maths("M-SYN-TARGET")

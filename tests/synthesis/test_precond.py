@@ -1,5 +1,5 @@
-"""The preconditioning of a synthesis (card LF70; maths.md M-SYN-PRECOND): with the spectrum in
-the loss, L-BFGS optimises a variable v, of which the running field is a filtered copy,
+"""The preconditioning of a synthesis (card LF70; maths.md M-SYN-PRECOND): on 2D data,
+L-BFGS optimises a variable v, of which the running field is a filtered copy,
 u = F⁻¹(A F(v)).
 
 Section 5 of ``docs/maths.md`` has no oracle (transfer document, Part IV, §22, "No oracle for the

@@ -92,6 +92,7 @@ _SAME_RUN = (
     "lr",
     "history_size",
     "spectrum",
+    "weights",
     "target_sha256",
 )
 
@@ -222,11 +223,11 @@ def synthesize_from_maps(
     section 5).
 
     On 2D data the fields have no power beyond the Nyquist disc, the scales the loss
-    constrains: ``var`` is out of the loss, and stays in the statistics (M-SYN-LOSS). The
-    target is taken as given, not pre-filtered: compare statistics the loss does not hold, the
-    distribution of the pixels for instance, with those of the target filtered to the disc
-    (M-SYN-TARGET). L-BFGS optimises a variable of which the fields
-    are a filtered copy; the filter is such
+    constrains: ``var`` is out of the loss, and stays in the statistics (M-SYN-LOSS). A square
+    target is taken as given, not pre-filtered; another is pre-filtered, until LF64. Compare
+    statistics the loss does not hold, the distribution of the pixels for instance, with those
+    of the target filtered to the disc (M-SYN-TARGET). L-BFGS optimises a variable of which the
+    fields are a filtered copy; the filter is such
     that the variable has the spectral index 2 when the fields follow the power law fitted on
     the target. The loss and its statistics are those of the fields (M-SYN-PRECOND). The
     manifest of the result says so (``manifest["preconditioning"]``).
@@ -352,7 +353,8 @@ def _maps_setup(
     options: Mapping[str, Any],
 ) -> _MapsSetup:
     """The target and the operators of a synthesis from maps (M-SYN-TARGET, M-SYN-OPS): the
-    target as given, not pre-filtered (LF59), standardised, then its
+    target as given, pre-filtered only when it is not square (:func:`_target_array`; LF59),
+    standardised, then its
     statistics with ``norm="self"``, reweighted and flattened; the running statistics with
     ``norm="ref"`` and the target's reference. When the running data pass the check of the
     target's plan (``STPlan._check_data``: the same shape, ``pbc`` and mask), one operator
@@ -367,7 +369,7 @@ def _maps_setup(
     built, and both receive them; with the target's shape and no J given, the one operator
     takes the defaults of the geometry itself (M-DEF, M-DEF-HEALPIX), which are then the
     smaller of the two."""
-    standardized = standardize_target(backend, data.array, mean_field)
+    standardized = standardize_target(backend, _target_array(data), mean_field)
     target_data = data.with_array(standardized.x)
     running = _running_data(
         type(data), data._meta(), running_shape, data.array.dtype, data.array.device, backend
@@ -407,6 +409,16 @@ def _maps_setup(
     return _MapsSetup(objective, target_op, running_op, standardized)
 
 
+def _target_array(data: Data) -> Any:
+    """The target maps whose statistics the synthesis takes (M-SYN-TARGET, "The target is not
+    pre-filtered"): as given; but on a 2D grid that is not square, pre-filtered. There the
+    pre-filter cuts at the mode number of the shorter side on both axes (OP-54): on the longer
+    axis it removes frequencies that every statistic sees, which the running field cannot have.
+    LF64, which makes the cut the physical disc, removes this case."""
+    square = len(set(data.shape[2:])) == 1
+    return data.array if square else data._nyquist_filter(data.array)
+
+
 def synthesize_from_stats(
     stats: STStatistics,
     *,
@@ -442,7 +454,9 @@ def synthesize_from_stats(
 
     On 2D data the fields have no power beyond the Nyquist disc, ``var`` is out of the loss
     (M-SYN-LOSS), and L-BFGS optimises a variable of which the fields are a filtered copy, as
-    for :func:`synthesize_from_maps` (M-SYN-PRECOND).
+    for :func:`synthesize_from_maps` (M-SYN-PRECOND). For maps that are not square, give the
+    statistics of maps filtered to that disc, as :func:`synthesize_from_maps` does: the fields
+    cannot have the power the filter removes on the longer axis (OP-54, LF64).
 
     Parameters
     ----------
@@ -1077,6 +1091,8 @@ def _settings(
         "tolerance_grad": TOLERANCE_GRAD,
         "tolerance_change": TOLERANCE_CHANGE,
         "weights": weights_of(type(running)),
+        # Whether the running field is limited to the Nyquist disc, at its start and at every
+        # evaluation; since LF59 this says nothing of the target (:func:`_target_array`).
         # The pre-filter of M-SYN-NYQ, on 2D data only, tested on the tag as the spectrum: no
         # band-limit on HEALPix in 1.0.0 (OP-77); LF24 updates this line when it brings one.
         "prefilter_nyquist": running._geometry == "2d",

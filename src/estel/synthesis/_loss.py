@@ -30,9 +30,9 @@ WEIGHTS: dict[str, float] = {"S3": 3.5, "S4": 3.5**2}
 def weights_of(geometry: type[Data]) -> dict[str, float]:
     """The weights of the loss for fields of ``geometry``, 1 for the families it does not name
     (M-SYN-LOSS, "Weights", "Families"). On 2D data ``var`` is out of the loss, with the weight 0
-    (LF59): the running field has no power beyond the Nyquist disc, the only scales that ``var``
-    alone sees. On HEALPix data nothing limits the band of the running field before LF24, and
-    ``var`` stays in the loss."""
+    (LF59): the running field has no power beyond the Nyquist disc, the only scales, on a square
+    grid, that ``var`` alone sees. On HEALPix data nothing limits the band of the running field
+    before LF24, and ``var`` stays in the loss."""
     return {**WEIGHTS, "var": 0.0} if geometry._geometry == "2d" else dict(WEIGHTS)
 
 

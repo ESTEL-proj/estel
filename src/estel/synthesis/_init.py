@@ -73,6 +73,12 @@ replaced by it, since the law is extended below the first bin, where a steep ind
 power that the target does not have."""
 
 
+BLUEST_INDEX_S2 = -4.0
+"""The smallest index β of a power law read from S2 (M-SYN-INIT, "Without a spectrum"): below
+it the highest frequencies dominate the S2 expected at every scale, which then no longer tell
+one index from another."""
+
+
 class PowerLaw(NamedTuple):
     """The power law of the Gaussian start (M-SYN-INIT, "Power law"): the spectrum
     P(f) = exp(``log_amplitude``) f^(-``beta``), with f the frequency in cycles per pixel and P
@@ -206,8 +212,9 @@ def fit_power_law_s2_2d(s2: NDArray[np.float64], gains: ScaleGains) -> PowerLaw:
     ``(Nr, Nc, J + 1)``, positive, the low-pass scale last.
 
     With M_j(β) = Σ_f G_j(f) f^(-β) the S2 expected of the spectrum f^(-β), β is the index for
-    which ln S2_j - ln M_j(β) has no slope in j over the J wavelet scales, at most
-    :data:`STEEPEST_INDEX`, 0 with a single scale; A is the smallest amplitude for which A M_j(β)
+    which ln S2_j - ln M_j(β) has no slope in j over the J wavelet scales, found by bisection
+    between :data:`BLUEST_INDEX_S2` and :data:`STEEPEST_INDEX`, the nearer of the two when the
+    slope vanishes outside, 0 with a single scale; A is the smallest amplitude for which A M_j(β)
     is at least S2_j at every scale, the low-pass scale included."""
     log_f = np.log(gains.frequencies)
     y = np.log(np.asarray(s2, dtype=np.float64))
@@ -223,14 +230,13 @@ def fit_power_law_s2_2d(s2: NDArray[np.float64], gains: ScaleGains) -> PowerLaw:
 
     beta = np.zeros(y.shape[:-1])
     if n_scales > 1:
-        # One octave per scale: adding δ to β tilts ln M_j by about δ ln 2 per scale.
-        for _ in range(50):
-            slope = (excess(beta)[..., :-1] * j).sum(axis=-1) / (j * j).sum()
-            moved = np.minimum(beta + slope / np.log(2.0), STEEPEST_INDEX)
-            done = bool(np.abs(moved - beta).max() < 1e-12)
-            beta = moved
-            if done:
-                break
+        # ln M_j(β) tilts towards the large scales as β grows: the slope of the excess falls.
+        low, high = np.full(beta.shape, BLUEST_INDEX_S2), np.full(beta.shape, STEEPEST_INDEX)
+        for _ in range(50):  # an interval of 8, halved to less than 1e-14
+            middle = (low + high) / 2
+            redder = (excess(middle)[..., :-1] * j).sum(axis=-1) > 0
+            low, high = np.where(redder, middle, low), np.where(redder, high, middle)
+        beta = np.round((low + high) / 2, 13)  # a bound reached is given exactly
     return PowerLaw(beta, excess(beta).max(axis=-1))
 
 
@@ -295,8 +301,8 @@ def coloured_2d(backend: Backend, noise: Any, amplitude: Any) -> Any:
 def scaled_to_variance(backend: Backend, x: Any, var: Any) -> Any:
     """``x``, ``(Nb, Nc, *spatial)``, multiplied by one factor per channel, so that its variance
     over the batch and the pixels, about its mean over them, is the batch mean of ``var``,
-    ``(Nr, Nc)``: the batch is scaled together, not each field (M-SYN-INIT, "Without a
-    spectrum"; LF59, decision of 25 November 2026). The variance is the pooled one of
+    ``(Nr, Nc)``: the batch is scaled together, not each field (M-SYN-INIT, "On HEALPix
+    data"; LF59, decision of 25 November 2026). The variance is the pooled one of
     M-SYN-TARGET, about the mean of the batch, not that of each field about its own mean."""
     xp = backend.xp
     axes = (0, *range(2, len(x.shape)))
