@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import functools
 import math
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -527,6 +528,63 @@ def spec_downsample_healpix(x: Array, matrix: Array, invalid: Mask = None) -> tu
     return down * spec_reweighting_healpix(fraction, invalid_out), invalid_out
 
 
+def spec_missing_fraction_healpix(invalid: NDArray[np.bool_], matrices: Sequence[Array]) -> Array:
+    """The missing fraction of M-DOWN-MASK2 on HEALPix data, ``f = M_k … M_1 m``: the invalid
+    pixels ``invalid`` of a map, as a 0/1 map, through the linear steps ``matrices``, in their
+    order. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("HEALPix"; register card LF52),
+    ahead of its engine (``docs/agents/value_changes.md``).
+
+    Each matrix is a decimation of ``spec_decimation_healpix`` or, last, the smoothing Φ of
+    ``spec_smoothing_healpix``. Their weights are not negative and each row sums to 1, on a
+    partial sky too, so f stays in [0, 1]. No threshold is applied between the steps.
+    """
+    fraction: Array = invalid.astype(np.float64)
+    for matrix in matrices:
+        fraction = matrix @ fraction
+    return fraction
+
+
+def spec_downsample_linear_healpix(
+    y: Array, matrices: Sequence[Array], invalid: Mask = None
+) -> tuple[Array, Mask]:
+    """A map ``(..., N)`` through the linear steps ``matrices``, and its invalid pixels there,
+    from its invalid pixels ``invalid``, with a mask through linear downsamplings. Implements
+    M-DOWN-MASK2 of ``docs/maths_step2.md`` ("HEALPix"; register card LF52), ahead of its engine
+    (``docs/agents/value_changes.md``): no statistic of the oracle calls it yet, and
+    ``spec_downsample_healpix`` (M-DOWN-MASK with the step of M-DOWN-HEALPIX) stays as it is.
+
+    ``y`` is the map a chain starts from: the field at level 0 with the mask of the data, or a
+    first-layer modulus with its layer-1 mask (M-MASK-HEALPIX). ``matrices`` are the steps of
+    the chain in their order: decimations (``spec_decimation_healpix``) and, last, the low-pass
+    filter Φ where the chain ends with it (``spec_smoothing_healpix``). With M their product and
+    m the 0/1 map of ``invalid``:
+
+    - ``f = M m`` (``spec_missing_fraction_healpix``) and the numerator ``M ((1 - m) y)`` go
+      through the steps as they are, with no threshold between them;
+    - a pixel of the result is invalid where ``f > τ``, τ = 0.33 (``common.MASK_THRESHOLD``); a
+      fraction equal to τ is valid;
+    - the result is the numerator times the reweighting map 1 / (1 - f) at a valid pixel, where
+      1 - f ≥ 1 - τ, and 0 at an invalid one (``spec_reweighting_healpix``, whose floor is not
+      reached).
+
+    With no step the map and its mask are returned as they are. Without a mask (``invalid`` is
+    ``None``) the result is the steps applied to ``y``, and ``None``.
+    """
+    if invalid is None:
+        out: Array = np.asarray(y)
+        for matrix in matrices:
+            out = out @ matrix.T
+        return out, None
+    if not matrices:
+        return y, invalid
+    fraction = spec_missing_fraction_healpix(invalid, matrices)
+    numerator: Array = np.where(invalid, 0.0, y)
+    for matrix in matrices:
+        numerator = numerator @ matrix.T
+    invalid_out: NDArray[np.bool_] = fraction > common.MASK_THRESHOLD
+    return numerator * spec_reweighting_healpix(fraction, invalid_out), invalid_out
+
+
 # ---------------------------------------------------------------------- data and defaults
 
 
@@ -853,6 +911,57 @@ def spec_maps_healpix(
     }
 
 
+def spec_maps_linear_healpix(
+    x: Array,
+    nside: int,
+    cell_ids: Any,
+    J: int,  # noqa: N803
+    L: int = N_GAUGES,  # noqa: N803
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE,  # noqa: N803
+) -> dict[str, Any]:
+    """The maps of ``spec_maps_healpix`` and their masks, with the masks through linear
+    downsamplings: the same keys, and ``"mask0"[d]``, the invalid pixels of the field at level
+    d. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("Which maps", "Layer masks",
+    "HEALPix"; register card LF52), ahead of its engine (``docs/agents/value_changes.md``), with
+    M-CONV-HEALPIX and M-MASK-HEALPIX: no statistic of the oracle calls it yet.
+
+    Two kinds of chains (``spec_downsample_linear_healpix``), each from its own start, with no
+    threshold between its decimations: the field at level 0, its invalid pixels set to 0, with
+    the mask of the data, to every level d < J; and each first-layer modulus U_{j2} at level j2,
+    with its layer-1 mask, to every level j3 ≥ j2. The layer masks are the supports of
+    M-MASK-HEALPIX (``spec_support_healpix``), unchanged. Without a mask every mask is ``None``
+    and the maps are those of ``spec_maps_healpix``, bit for bit.
+    """
+    levels = spec_levels_healpix(nside, cell_ids, J, L, K)
+    kernel = spec_wavelet_healpix(K)
+    down = [levels[d]["down"] for d in range(J - 1)]
+    start = x if invalid is None else np.where(invalid, 0.0, x)
+    first, mask0, mask1 = [], [], []
+    for j in range(J):
+        field, field_invalid = spec_downsample_linear_healpix(start, down[:j], invalid)
+        first.append(spec_conv_healpix(field, levels[j]["conv"], kernel))
+        mask0.append(field_invalid)
+        mask1.append(spec_support_healpix(field_invalid, levels[j]["conv"]))
+    second: dict[tuple[int, int], Array] = {}
+    mask2: dict[tuple[int, int], Mask] = {}
+    for j2 in range(J):
+        for j3 in range(j2, J):
+            modulus, modulus_invalid = spec_downsample_linear_healpix(
+                np.abs(first[j2]), down[j2:j3], mask1[j2]
+            )
+            second[j2, j3] = spec_conv_healpix(modulus, levels[j3]["conv"], kernel)
+            mask2[j2, j3] = spec_support_healpix(modulus_invalid, levels[j3]["conv"])
+    return {
+        "first": first,
+        "mask0": mask0,
+        "mask1": mask1,
+        "second": second,
+        "mask2": mask2,
+        "n_pixels": [level["cell_ids"].size for level in levels],
+    }
+
+
 def spec_windows_centred_healpix(J: int, maps: dict[str, Any]) -> dict[str, Any]:  # noqa: N803
     """The window of every map and of every mean of the centred statistics on HEALPix data, True
     on the pixels it reads, and whether the covariances of each level are corrected. Implements
@@ -1045,6 +1154,64 @@ def spec_maps_lowpass_healpix(
     mask_lowpass_arm = None
     if mask_lowpass is not None:
         mask_lowpass_arm = smoothing @ mask_lowpass.astype(np.float64) > NAN_THRESHOLD
+    return {
+        "X": lowpass,
+        "mask_X": mask_lowpass,
+        "arms": arms,
+        "mask_arms": mask_arms,
+        "mask_lowpass_arm": mask_lowpass_arm,
+        "smoothing": smoothing,
+        "n_pixels": smoothing.shape[0],
+    }
+
+
+def spec_maps_lowpass_linear_healpix(
+    x: Array,
+    nside: int,
+    cell_ids: Any,
+    J: int,  # noqa: N803
+    L: int = N_GAUGES,  # noqa: N803
+    invalid: Mask = None,
+    K: int = KERNEL_SIZE,  # noqa: N803
+) -> dict[str, Any]:
+    """The maps of ``spec_maps_lowpass_healpix`` and their masks, with the masks through linear
+    downsamplings: the same keys. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("HEALPix";
+    register card LF52), ahead of its engine (``docs/agents/value_changes.md``), with M-LOWPASS
+    ("HEALPix", "Maps"), M-CONV-HEALPIX and M-MASK-HEALPIX: no statistic of the oracle calls it
+    yet.
+
+    Φ, the matrix of ``spec_smoothing_healpix`` at level J-1, is one more linear step of a chain,
+    with one threshold after it and none before (``spec_downsample_linear_healpix``):
+
+    - ``"X"``: the chain of the field through its J - 1 decimations and Φ, with ``"mask_X"``;
+    - ``"arms"[j1]`` for j₁ < J: the chain of U_{j₁}, from its layer-1 mask, through its
+      J - 1 - j₁ decimations and Φ, with ``"mask_arms"[j1]``;
+    - ``"mask_lowpass_arm"``: the mask of the arm Φ U_J, a new chain of one step from the invalid
+      pixels of X, which are 0 or 1; the statistics build the arm itself, as they do today
+      (``spec_downsample_healpix`` with Φ): one step from a 0/1 mask is M-DOWN-MASK with
+      τ = 0.33, and the pixels its means read are those of this mask.
+
+    Without a mask every mask is ``None`` and the maps are those of ``spec_maps_lowpass_healpix``,
+    bit for bit.
+    """
+    levels = spec_levels_healpix(nside, cell_ids, J, L, K)
+    kernel = spec_wavelet_healpix(K)
+    down = [levels[d]["down"] for d in range(J - 1)]
+    smoothing = spec_smoothing_healpix(levels[J - 1]["nside"], levels[J - 1]["cell_ids"])
+    start = x if invalid is None else np.where(invalid, 0.0, x)
+    lowpass, mask_lowpass = spec_downsample_linear_healpix(start, [*down, smoothing], invalid)
+    arms, mask_arms = {}, {}
+    for j1 in range(J):
+        field, field_invalid = spec_downsample_linear_healpix(start, down[:j1], invalid)
+        modulus = np.abs(spec_conv_healpix(field, levels[j1]["conv"], kernel))
+        modulus_invalid = spec_support_healpix(field_invalid, levels[j1]["conv"])
+        arms[j1], mask_arms[j1] = spec_downsample_linear_healpix(
+            modulus, [*down[j1:], smoothing], modulus_invalid
+        )
+    mask_lowpass_arm = None
+    if mask_lowpass is not None:
+        fraction = spec_missing_fraction_healpix(mask_lowpass, [smoothing])
+        mask_lowpass_arm = fraction > common.MASK_THRESHOLD
     return {
         "X": lowpass,
         "mask_X": mask_lowpass,

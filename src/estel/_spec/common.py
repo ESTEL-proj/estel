@@ -51,6 +51,9 @@ FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 SCATTERING = ("S1", "S2", "S3", "S4")
 N_ORIENTATION_AXES = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
 N_SCALE_AXES = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
+MASK_THRESHOLD = 0.33
+"""τ of M-DOWN-MASK2 (``docs/maths_step2.md``, ahead of its engine): a pixel of a downsampled
+level is invalid where its missing fraction is above it, in every geometry."""
 
 
 # ---------------------------------------------------------------------- masks and means
