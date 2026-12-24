@@ -219,8 +219,8 @@ def test_entries_left_out_are_read_from_those_kept(tmp_path: Path) -> None:
 def test_a_selection_keeps_the_canonical_set_where_it_can(dtype: str) -> None:
     """M-CANON, "Selections": one channel pair c1 ≤ c2 is the canonical set of that pair, here
     the vector of the channel computed alone; a selection along the scales stores the entries
-    that were stored at these scales; the order c1 > c2 of S4 stores every entry it holds, those
-    of j1 = j2 rebuilt."""
+    that were stored at these scales; the order c1 > c2 of S4 stores the entries that the order
+    c1 < c2 stores, those of j1 = j2 rebuilt."""
     stats = _two_channels()
     field = _field((1, 2, 16, 16))[:, :1]
     alone = _apply(Data2D(field, pbc=True), J_TWO_CHANNELS, norm="none")
@@ -240,6 +240,17 @@ def test_a_selection_keeps_the_canonical_set_where_it_can(dtype: str) -> None:
     np.testing.assert_array_equal(np.asarray(other.full_grid("S4")), full[:, 1, 0])
     assert other._layout.entries("S4").n_entries == np.count_nonzero(~np.isnan(full[0, 1, 0]))
     assert not (stored[:, 0] > stored[:, 1])[stored[:, 2] == stored[:, 3]].any()
+
+    # On 1D data with L = 2, that order stores l = 0 alone, as the order c1 < c2 does.
+    line = _line("none")
+    pair = line.select("S4", channel=(1, 0))
+    np.testing.assert_array_equal(
+        np.asarray(pair.full_grid("S4")), np.asarray(line.full_grid("S4"))[:, 1, 0]
+    )
+    np.testing.assert_array_equal(
+        pair._layout.entries("S4").positions,
+        line.select("S4", channel=(0, 1))._layout.entries("S4").positions,
+    )
 
 
 def test_buffer_counts_one_float_per_real_entry() -> None:
@@ -344,14 +355,14 @@ def test_layout_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -> 
     the computation, from the tables of the chunks.
 
     Two channels since LF20 (maths.md M-CANON), one before. The canonical set stores fewer
-    coefficients, and the layout holds two more tables per kind of chunk (which entry each one is
-    read from, and whether as its conjugate), the size of its orientations. With one channel the
-    tables hold 3,343 elements for 2,416 coefficients stored, where they held 2,569 for 2,806:
-    the tables that were there before, alone, exceed the coefficients now stored, so the bound
-    cannot hold on that case whatever LF20 adds. With two channels they hold 8,024 for 9,357
-    (6,427 for 11,178 before): the tables grow with the chunks and the kinds, the coefficients
-    with the chunks times their orientations. The counts of the canonical set are checked against
-    the oracle's closed forms, where this test compared them with those of the full grids."""
+    coefficients; the layout holds a few more numbers per kind of chunk (which entries it leaves
+    out). With one channel the tables hold 2,593 elements for 2,416 coefficients stored, where
+    they held 2,569 for 2,806: the tables that were there before, alone, exceed the coefficients
+    now stored, so the bound cannot hold on that case whatever LF20 adds. With two channels they
+    hold 6,974 for 9,357 (6,427 for 11,178 before): the tables grow with the chunks and the kinds,
+    the coefficients with the chunks times their orientations. The counts of the canonical set are
+    checked against the oracle's closed forms, where this test compared them with those of the full
+    grids."""
     data = Data2D(_field((1, 2, 48, 48)), pbc=True)  # 3 · 2^(J-1), the smallest for J = 5
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)

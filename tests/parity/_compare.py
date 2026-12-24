@@ -231,7 +231,14 @@ vectors of reduced statistics, which stay those of M-FLAT and stay compared (``v
 ``vector_batch_mean`` and ``load_vector`` of ``statistics_default_2d`` and ``statistics_ps_2d``.
 The oracle checks these vectors (``tests/spec/test_statistics.py``, ``tests/spec/test_flatten.py``).
 The losses of the 2D syntheses, already removed, change again: each group of equal coefficients
-counts once."""
+counts once.
+
+LF20 on tensor products: likewise, no coefficient changes, and the flat vector holds the canonical
+set, which keeps one of two conjugate orientations at the scales whose wavelets are all in 1D
+blocks with L = 2. The comparison of the vector of the loss with ``vector_complex`` of
+``statistics_tensor_prod`` is removed (``tests/statistics/test_tensor_prod.py``); the oracle's
+``spec_flatten`` is still compared with it and with ``vector_real``
+(``tests/spec/test_tensor_prod.py``)."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:

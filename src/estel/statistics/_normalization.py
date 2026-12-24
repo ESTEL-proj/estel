@@ -375,9 +375,11 @@ def _reference_tables(
                 "shape of the data, J, L and cross_matrix. The reference reads a whole auto S2 "
                 "chunk at every sigma it holds."
             )
-        own = within_chunk(grid.real_in(shape), grid.stored_in(shape))[kind][:, 0]
-        reads = grid.reads_in(shape)
-        within = {**within, (kind, shape): own if reads is None else own[reads[0][kind]]}
+        of_kind = np.array([kind], dtype=np.int64)
+        real, stored = grid.real_in(shape)[of_kind], grid.stored_in(shape, of_kind)
+        own = within_chunk(real, stored)[0][:, 0]
+        reads = grid.reads_in(shape, of_kind)
+        within = {**within, (kind, shape): own if reads is None else own[reads[0][0]]}
     if any((found < 0).any() for found in within.values()):
         raise ValueError(
             "an internal inconsistency of ESTEL: report it as a bug, with the blocks and shape of "

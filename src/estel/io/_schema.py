@@ -43,10 +43,9 @@ Part IV, §22, P2B-08). Version 2: the plan of a tensor product holds its mask o
 ``plan__mask``, of the spatial shape (LF8); the statistics of 1D, 2D and HEALPix data hold the
 low-pass scale J, which their plan declares, ``"lowpass"`` (LF6: a file without it is refused,
 ``STStatistics.load``). Version 3: the statistics hold the canonical set (maths.md M-CANON;
-LF20), and a family that leaves entries out says, per kind of chunk, which entry each one is read
-from, whether as its conjugate, and which chunks are read from the other channel order
-(``family__<i>__source``, ``__conjugate``, ``__mirrored``). Files of versions 1 and 2 are
-refused."""
+LF20), and a family that leaves entries out says, per kind of chunk, which ones, and so which
+entry each is read from (``family__<i>__turned``, ``__exchanged``; ``statistics._grid.FamilyGrid``).
+Files of versions 1 and 2 are refused."""
 
 META = "__meta__"
 """The name of the member holding the JSON document."""

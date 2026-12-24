@@ -260,7 +260,7 @@ def test_reduce_keeps_the_spectrum() -> None:
     ps = _numpy(stats.full_grid("PS"))
     np.testing.assert_array_equal(_numpy(reduced.full_grid("PS")), ps)
     vector = _numpy(reduced.to_vector())
-    tail = _flat(ps, real_part=True)
+    tail = _flat(ps, np.isfinite(ps[0]), np.ones(ps.shape[1:], dtype=bool))
     np.testing.assert_array_equal(vector[-tail.shape[0] :], tail)
 
 

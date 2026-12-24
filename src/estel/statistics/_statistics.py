@@ -196,10 +196,10 @@ class STStatistics:
         var are real, S1 to S4 and PS complex, with an imaginary part 0 for the auto S1 and S2
         and the diagonal of S4. J' is J + 1 on 1D, 2D and HEALPix data: the J wavelet scales, then
         the low-pass scale J, whose filter has orientation 0 only, NaN at the others (M-LOWPASS).
-        The view is built on demand from the compact storage. On 1D and 2D data the storage is
-        the canonical set (M-CANON): the view rebuilds the coefficients it leaves out, each from
-        the coefficient it equals or is the conjugate of, and the terms whose last filter is the
-        low-pass filter have an imaginary part 0.
+        The view is built on demand from the compact storage. On 1D and 2D data and tensor
+        products the storage is the canonical set (M-CANON): the view rebuilds the coefficients it
+        leaves out, each from the coefficient it equals or is the conjugate of, and the terms whose
+        last filter is the low-pass filter have an imaginary part 0.
 
         On the statistics of a tensor product, each scale and orientation axis is one axis per
         block (maths.md M-S-TENSORPROD), and a view over 2 GiB, batch included, is refused: read the
@@ -266,12 +266,13 @@ class STStatistics:
         PS, and ``select(bin=0)`` the power spectrum alone. An axis that no selected family has
         raises an error listing the valid names.
 
-        On 1D and 2D data the statistics store the canonical set (maths.md M-CANON), and a
-        selection keeps it where it can: along the scales, and for one channel pair
+        On 1D and 2D data and tensor products the statistics store the canonical set (maths.md
+        M-CANON), and a selection keeps it where it can: along the scales, and for one channel pair
         ``channel=(a, b)`` with a ≤ b. A selection along the orientations stores every
         coefficient selected, and one that selects the order c1 > c2 of a cross S4 at j1 = j2
-        stores it, each rebuilt from the coefficient it equals or is the conjugate of: ``to_vector``
-        of such a selection then holds coefficients that the canonical set leaves out.
+        stores it, at the orientations that the other order stores, each rebuilt from the
+        coefficient it equals or is the conjugate of: ``to_vector`` of such a selection then holds
+        coefficients that the canonical set leaves out.
 
         Parameters
         ----------
@@ -338,18 +339,20 @@ class STStatistics:
         every batch element in turn, then the coefficients in the order of the full grid,
         without the positions where no coefficient exists.
 
-        On 1D and 2D data, the vector holds the canonical set (maths.md M-CANON): the
-        coefficients that are stored, without those that equal another one or its conjugate (in
-        S4 at j1 = j2, l1 > l2 of an auto term and the order c1 > c2 of a cross pair; on 1D data
-        with L = 2, the orientation 1). A coefficient real by construction gives one value: mean,
-        var, the auto S1 and S2, PS, the diagonal of S4, and every term whose last filter is the
-        low-pass filter. Any other gives two, its real part then its imaginary part, the
+        On 1D and 2D data and tensor products, the vector holds the canonical set (maths.md
+        M-CANON): the coefficients that are stored, without those that equal another one or its
+        conjugate (in S4 at j1 = j2, l1 > l2 of an auto term and the order c1 > c2 of a cross pair;
+        on 1D data with L = 2, the orientation 1; in a tensor product, one of two conjugate
+        orientations at the scales whose blocks at a wavelet scale are all 1D blocks with L = 2).
+        A coefficient real by construction gives one value: mean, var, the auto S1 and S2, PS, the
+        diagonal of S4, and every term whose last filter is the low-pass filter (in every block of
+        a tensor product). Any other gives two, its real part then its imaginary part, the
         cross-channel S1 and S2 included. The squared norm of the vector is the sum of the
         squared moduli of these coefficients. After ``select``, the vector holds the coefficients
         that the selection stores: the canonical ones, with those it had to rebuild (see
         ``select``).
 
-        After a reduction, and on HEALPix data and tensor products, the vector is that of M-FLAT:
+        After a reduction, and on HEALPix data, the vector is that of M-FLAT:
         every coefficient, complex ones as their real and imaginary parts, except S1, S2 and PS,
         of which only the real part is kept (OP-37), and mean and var, one real value each.
 
@@ -833,7 +836,7 @@ def _canonical_spec(layout: Layout, grid: FamilyGrid) -> VectorSpec:
         used, kinds = compact._own_kinds(grid, order[rows])
         write = Pack(
             kinds=kinds,
-            within=compact.within_chunk(grid.real_in(shape)[used], grid.stored_in(shape)[used]),
+            within=compact.within_chunk(grid.real_in(shape)[used], grid.stored_in(shape, used)),
             starts=starts[rows],
             n_floats=n_floats,
             whole=False,
@@ -1060,10 +1063,10 @@ def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | C
 
 
 def _selected_sources(grid: FamilyGrid, orientations: bool, channels: bool) -> dict[str, Any]:
-    """The fields ``source``, ``conjugate`` and ``mirrored`` of a selection of ``grid``, to
-    replace its own: what the selection keeps of the canonical set (maths.md M-CANON,
-    "Selections"). An entry left out of a chunk is read from an entry of the same chunk, so a
-    selection that takes whole chunks keeps them as they are. Two cases store more:
+    """The fields ``turned`` and ``exchanged`` of a selection of ``grid``, to replace its own:
+    what the selection keeps of the canonical set (maths.md M-CANON, "Selections"). An entry left
+    out of a chunk is read from an entry of the same chunk, so a selection that takes whole chunks
+    keeps them as they are. Two cases store more:
 
     * along the ``orientations``, an entry may be selected without the entry it is read from: the
       selection stores every entry selected;
@@ -1072,19 +1075,13 @@ def _selected_sources(grid: FamilyGrid, orientations: bool, channels: bool) -> d
       the entries of these chunks, as the chunk of the other order stores its own.
 
     Nothing to replace for a family that leaves no entry out."""
-    if grid.source is None or grid.conjugate is None or grid.mirrored is None:
+    if grid.exchanged is None:
         return {}
     if orientations:
-        return {"source": None, "conjugate": None, "mirrored": None}
+        return {"turned": None, "exchanged": None}
     if not channels:
         return {}
-    own = np.arange(grid.n_orientations, dtype=np.int32)
-    exchanged = grid.mirrored[:, None]
-    return {
-        "source": np.where(exchanged, own, grid.source),
-        "conjugate": grid.conjugate & ~exchanged,
-        "mirrored": np.zeros(grid.mirrored.shape, dtype=bool),
-    }
+    return {"exchanged": np.where(grid.exchanged == 2, 0, grid.exchanged)}
 
 
 class _Held(NamedTuple):
