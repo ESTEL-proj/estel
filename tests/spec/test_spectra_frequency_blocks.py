@@ -15,7 +15,7 @@ what is known apart from it:
   the low-pass bins included, a field with the same power in every mode, a product of fields, and
   the band estimators.
 
-Every test runs in the fast tier, on 16 to 33 pixels per axis.
+Every test runs in the fast tier, on 16 to 48 pixels per axis (8 in cases that raise).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from estel._spec import spectra as spec
 pytestmark = pytest.mark.maths("M-PS-FREQ")
 Array = NDArray[Any]
 RTOL = 1e-12
-"""Float64 rounding of sums over at most 16,384 modes or pixels, with a margin."""
+"""Float64 rounding of sums over at most 17,408 modes or pixels, with a margin."""
 XI0 = 1 / (2 * math.sqrt(2))
 """ξ₀, in cycles per pixel (M-WAV-2D)."""
 ESTIMATORS = [
@@ -117,12 +117,18 @@ def test_a_cosine_has_its_closed_form_at_its_physical_frequency(
 @pytest.mark.parametrize(("method", "pbc", "masked"), ESTIMATORS)
 def test_an_even_axis_keeps_the_spectrum_of_m_ps_1d(method: str, pbc: bool, masked: bool) -> None:
     """On an even N, |k₁| / N is the frequency M-PS-1D reads: the four estimators are unchanged,
-    for two maps of two channels, with J_min = 1 and a number of bins given too."""
+    for two maps of two channels, with J_min = 1, its default number of bins and one given, and for
+    the pairs of a ``cross_matrix``."""
     field = _field((2, 2, 32), seed=5001)
     if masked:
         field[:, :, 9:11] = np.nan
         field[1, 0, 20] = np.nan  # missing in one map alone: not observed
-    choices: tuple[dict[str, Any], ...] = ({}, {"J": 4, "Jmin": 1, "n_bins": 5})
+    choices: tuple[dict[str, Any], ...] = (
+        {},
+        {"J": 5, "Jmin": 1},
+        {"J": 4, "Jmin": 1, "n_bins": 5},
+        {"cross_matrix": np.eye(2, dtype=bool)},
+    )
     for options in choices:
         found = spec.spec_spectra_frequency_1d(field, pbc, **options)
         old = spec.spec_spectra_1d(field, pbc, **options)
@@ -194,7 +200,7 @@ def test_one_2d_block_is_the_2d_part_of_the_entry(method: str, pbc: bool, masked
         pytest.param((16, 16, 16), (True, False, True), False, "pbc_mask", id="three-blocks"),
     ],
 )
-def test_products_of_even_1d_blocks_keep_the_spectrum_of_m_ps_tensorprod(
+def test_a_product_of_even_axes_keeps_the_spectrum_of_the_rounded_bins(
     shape: tuple[int, ...], pbc: tuple[bool, ...], masked: bool, method: str
 ) -> None:
     """In a product of 1D blocks of even sizes nothing is rounded, and the rule changes nothing:
@@ -212,14 +218,46 @@ def test_products_of_even_1d_blocks_keep_the_spectrum_of_m_ps_tensorprod(
         assert np.array_equal(new_block["joint_borders"], old_block["joint_borders"])
 
 
+@pytest.mark.parametrize(
+    ("pbc", "masked", "method"),
+    [
+        pytest.param((True, True), False, "pbc_mask", id="every-block-cropped-by-name"),
+        pytest.param((False, True), False, "auto", id="open-first-block"),
+        pytest.param((True, True), True, "auto", id="masked"),
+    ],
+)
+def test_options_per_block_and_pairs_of_a_product(
+    pbc: tuple[bool, bool], masked: bool, method: str
+) -> None:
+    """Against M-PS-TENSORPROD on two 1D blocks of even sizes, what a call may choose: another J and
+    J_min for each block, with the default number of bins, the pairs of ``cross_matrix``, and
+    ``pbc_mask`` asked for by name on periodic data, which crops every block."""
+    field = _field((2, 3, 32, 16), seed=5008)
+    if masked:
+        field[:, :, 5:7, 12:15] = np.nan
+    options: dict[str, Any] = {
+        "J": (4, 2),
+        "Jmin": (1, 0),
+        "method": method,
+        "cross_matrix": np.array([[1, 0, 1], [0, 1, 0], [0, 0, 1]], dtype=bool),
+    }
+    found = spec.spec_spectra_frequency_tensor_prod(field, (1, 1), pbc, **options)
+    old = spec.spec_spectra_tensor_prod(field, (1, 1), pbc, **options)
+    assert found["method"] == old["method"]
+    assert found["PS"].shape == (2, 3, 3, 7, 5)
+    _assert_close(found["PS"].real, old["PS"].real)
+
+
 def test_the_bins_of_the_blocks_with_their_low_pass_bin() -> None:
     """The windows of each block written out in this file, its low-pass bin first, cut at 1/2
     cycle per pixel in the 2D block; Z the sum over the modes of the block; the borders those of
-    M-PS-TENSORPROD; the centre of the low-pass bin 0. On a rectangular 2D block and an odd axis."""
-    bins = spec.spec_spectrum_bins_frequency_tensor_prod((16, 32, 33), (2, 1))
-    old = spec.spec_spectrum_bins_tensor_prod((16, 32, 33), (2, 1))
-    assert bins["shape"] == old["shape"] == (5, 7)
-    for block, former, shape in zip(bins["blocks"], old["blocks"], ((16, 32), (33,)), strict=True):
+    M-PS-TENSORPROD; the centre of the low-pass bin 0. On a rectangular 2D block and an odd axis: at
+    32 x 48 the low-pass border is 3 pixels, where the frequencies k / 48 would give 2."""
+    bins = spec.spec_spectrum_bins_frequency_tensor_prod((32, 48, 33), (2, 1))
+    old = spec.spec_spectrum_bins_tensor_prod((32, 48, 33), (2, 1))
+    assert bins["shape"] == old["shape"] == (7, 7)
+    assert bins["blocks"][0]["joint_borders"][0] == 3
+    for block, former, shape in zip(bins["blocks"], old["blocks"], ((32, 48), (33,)), strict=True):
         expected = _windows(shape, block["J"], lowpass=True)
         np.testing.assert_allclose(block["joint_windows"], expected, rtol=1e-12, atol=0)
         flat = expected.reshape(expected.shape[0], -1)

@@ -1466,8 +1466,9 @@ def spec_spectra_frequency_1d(
     """The power spectrum of 1D data, ``(Nb, Nc, Nc, n_b)``, each mode binned at its physical
     frequency |k₁| / N. Implements M-PS-FREQ ("1D axes and tensor products").
 
-    ``array`` is ``(N,)``, ``(Nc, N)`` or ``(Nb, Nc, N)``; the arguments and the errors are those of
-    ``spec_spectra_1d`` (M-PS-1D). The estimators are those of
+    ``array`` is ``(N,)``, ``(Nc, N)`` or ``(Nb, Nc, N)``; the arguments are those of
+    ``spec_spectra_1d`` (M-PS-1D), and it raises in the same cases, those of the estimators with
+    the messages of a product. The estimators are those of
     ``spec_spectra_frequency_tensor_prod`` for the one block (N,), which has no low-pass bin
     (M-PS-TENSORPROD, "One block"). Returns ``PS``, ``method`` and ``bins`` (the result of
     ``spec_spectrum_bins_frequency_1d``).
