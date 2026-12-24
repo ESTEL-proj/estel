@@ -315,7 +315,7 @@ def test_harness_measures_a_tiny_healpix_sky(
         ),
         pytest.param(
             Case(name="tiny-tensor-prod", shape=(16, 16, 8), channels=1, J=(2, 1), L=(4, 1),
-                 pbc=(True, True), seed=1, target_seed=2, blocks=("2D", "1D"), defaults=True,
+                 pbc=(False, False), seed=1, target_seed=2, blocks=("2D", "1D"), defaults=True,
                  mask_seed=3, mask_holes=(3,)),
             id="tensor-prod-masked",
         ),
@@ -331,6 +331,8 @@ def test_harness_measures_the_geometries_of_step_2(
     arrays = _measured(case, tmp_path)
     assert case.estel_only
     assert ("PS" in arrays) == case.spectrum
+    mask = input_mask(case)
+    assert mask is None or not arrays["gradient"][..., mask].any()  # not read
     oracle = _oracle(case, tmp_path)
     used = check_against_oracle(case, arrays, oracle, "float32")["tolerance_used"]
     if not case.defaults:
@@ -553,6 +555,13 @@ _PLANE = "[cases.c]\nshape = [32, 32]\nchannels = 1\nJ = 2\nL = 4\npbc = false\n
         ),
         pytest.param(
             _PLANE + 'target_seed = 2\nsource = "sst"\n', "leave it out for seeded", id="source"
+        ),
+        pytest.param(
+            '[cases.c]\nblocks = ["1D", "2D"]\nshape = [8, 16, 16]\nchannels = 1\nJ = [1, 2]\n'
+            "L = [2, 4]\npbc = [true, true]\nseed = 1\ntarget_seed = 2\nmask_seed = 3\n"
+            "mask_holes = [3]\n",
+            'put the "2D" block first',
+            id="holes-of-a-1d-block",
         ),
         pytest.param(
             _PLANE + "target_seed = 2\nsynthesis_iterations = 5\n",

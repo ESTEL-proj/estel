@@ -45,7 +45,8 @@ class Case:
     """One benchmark case: a field of one batch element, and the operator's parameters. A 2D
     field by default; with ``blocks``, a tensor product of those blocks (``"2D"``, ``"1D"``, in
     axis order; task T3.2), with one J, one L and one ``pbc`` per block, measured on ESTEL
-    only; with ``geometry = "healpix"``, a full sky of ``shape = [12 · 4^depth]`` pixels in the
+    only, its ``mask_holes`` in its first block, 2D, and constant along the others (LF8); with
+    ``geometry = "healpix"``, a full sky of ``shape = [12 · 4^depth]`` pixels in the
     NESTED ordering (task T5.7), measured on ESTEL only, with missing pixels in discs of the
     angular radii ``mask_discs``, in degrees; with ``geometry = "1D"``, a 1D field of
     ``shape = [N]`` (LF62), measured on ESTEL only, whose ``mask_holes`` are the lengths of its
@@ -162,8 +163,8 @@ SPECTRUM_METHODS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
 @dataclass(frozen=True)
 class Inputs:
     """The inputs of a case, as the measured processes read them: the field and the second
-    field, ``(1, Nc, N, M)`` in the dtype of the run, and the missing pixels (True = missing),
-    ``(N, M)``, or None."""
+    field, ``(1, Nc, *shape)`` in the dtype of the run, and the missing pixels (True = missing),
+    of the shape of the case, or None."""
 
     case: Case
     dtype: str

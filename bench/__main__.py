@@ -824,9 +824,10 @@ def unchecked_cases(
 
 def _can_run(source: Path, case: Case) -> bool:
     """Whether the ESTEL exported at ``source`` can run ``case``: a tensor product needs
-    ``STOperatorTensorProd`` (task T3.2), a HEALPix case ``STOperator`` on HEALPix data (task
-    T5.6), a synthesis ``synthesize_from_maps`` (task T6.1, after both), the default
-    path on 1D data its power spectrum (LF10, #442); the earlier commits cannot run them."""
+    ``STOperatorTensorProd`` (task T3.2) and, masked, the masks of LF8, a HEALPix case
+    ``STOperator`` on HEALPix data (task T5.6), a synthesis ``synthesize_from_maps`` (task T6.1,
+    after both), the default path on 1D data its power spectrum (LF10, #442); the earlier
+    commits cannot run them."""
     if case.one_d and case.defaults:
         data = source / "estel" / "data" / "_cartesian.py"
         return data.is_file() and "_has_spectrum" in data.read_text()

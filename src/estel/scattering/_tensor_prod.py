@@ -47,8 +47,8 @@ of T3.7; issue #23, "Decisions of the maintainer for T3.2", point 4). The pixel 
 another matter. Without missing values, the crops of the
 blocks are the only pixel arrays, one per block, arm and level, of the shape of that block; with
 them, the windows and the maps of the steps are maps of the product grid, since the mask may
-vary along every block (no per-block storage of a separable mask: an optimisation for LF62,
-decision of 25 November 2026).
+vary along every block (no per-block storage of a separable mask, which would save 2 % of the
+memory of a gradient: LF8, decision of 24 December 2026).
 
 **Why the windows multiply.** The window of a map of a tensor product is its border crop, the
 outer product of the crops of its blocks (maths.md M-CROP: one width per block, from the
