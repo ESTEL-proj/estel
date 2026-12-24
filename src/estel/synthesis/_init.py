@@ -5,9 +5,10 @@ Pure functions on backend arrays of shape ``(Nb, Nc, *spatial)``, ``(Nb, Nc, N1,
 and ``(Nb, Nc, Npix)`` on HEALPix data, without missing values (LF47). The pre-filter of
 M-SYN-NYQ is the geometry hook ``Data._nyquist_filter`` (transfer document, Part II, §12.4).
 
-The power law of the Gaussian start (``fit_power_law_2d``, ``power_law_amplitude_2d``) is computed
-once per run, in NumPy float64, from the binned spectrum of the target and the static bins of
-its plan: it is a constant of the run, like the plan, not traced code.
+The power law of the Gaussian start (``fit_power_law_2d``, ``fit_power_law_s2_2d``,
+``power_law_amplitude_2d``) is computed once per run, in NumPy float64, from the binned spectrum
+of the target and the static bins of its plan, or from its S2 and the kernels of the operator
+when the loss holds no spectrum: it is a constant of the run, like the plan, not traced code.
 """
 
 from __future__ import annotations
@@ -59,8 +60,9 @@ def gaussian_start(backend: Backend, seed: int, shape: tuple[int, ...], dtype: D
     """A Gaussian white noise of unit variance, of ``shape`` (M-SYN-INIT), drawn with the key of
     ``seed`` (reference, §3.1, rule 5; OP-55): the same seed gives the same start on the same
     backend and device. The Gaussian start of a synthesis is this noise, coloured by the power
-    law of the target on 2D data (:func:`fit_power_law_2d`, :func:`coloured_2d`) or, without a
-    spectrum, scaled to the variance of the target (:func:`scaled_to_variance`)."""
+    law of the target on 2D data (:func:`fit_power_law_2d`, :func:`fit_power_law_s2_2d`,
+    :func:`coloured_2d`) or, on HEALPix data, scaled to the variance of the target
+    (:func:`scaled_to_variance`)."""
     return backend.random_normal(backend.make_key(seed), shape, dtype)
 
 
@@ -148,6 +150,88 @@ def fit_power_law_2d(
     beta = np.minimum(-(y * dx).sum(axis=-1) / (dx * dx).sum(), STEEPEST_INDEX)
     log_amplitude = (y - np.log(binned_unit_law_2d(bins, beta, kept))).max(axis=-1)
     return PowerLaw(beta, log_amplitude)
+
+
+class ScaleGains(NamedTuple):
+    """What each scale of S2 reads of a spectrum that depends on |f| alone (M-SYN-INIT, "Without
+    a spectrum"): S2[j], averaged over the orientations, of a Gaussian field of spectrum P is
+    Σ_f ``gains``[j, f] P(f) in expectation."""
+
+    frequencies: NDArray[np.float64]
+    """``(n,)``: the distinct |f| of the modes the pre-filter keeps, but 0, in cycles per
+    pixel."""
+    gains: NDArray[np.float64]
+    """``(J + 1, n)``: G_j(f), the mean over the grid of |H_j|² summed over the modes of each
+    |f|, the low-pass scale J last."""
+
+
+def scale_gains_2d(
+    kernels: NDArray[Any], smoothing: NDArray[Any], n_scales: int, kept: NDArray[np.bool_]
+) -> ScaleGains:
+    """The :class:`ScaleGains` of the J = ``n_scales`` wavelet scales and of the low-pass scale of
+    2D data, from the wavelet bank ``(L, K, K)`` and the smoothing kernel (M-WAV-2D,
+    M-SMOOTH-2D), on the grid of ``kept``, the modes the pre-filter keeps.
+
+    Scale j smooths and downsamples j times, then convolves: |H_{j,l}(f)|² = Π_{i<j} |ŝ(2^i f)|²
+    |ψ̂_l(2^j f)|², and the low-pass scale smooths once more at the level J - 1 (M-LOWPASS).
+    The aliases of the downsampling add in power, their modes being independent."""
+    shape = (int(kept.shape[0]), int(kept.shape[1]))
+    f1, f2 = np.fft.fftfreq(shape[0]), np.fft.fftfreq(shape[1])
+
+    def power(kernel: NDArray[Any], step: int) -> NDArray[np.float64]:
+        """|k̂|² at ``step`` times the frequency of each mode, over the leading axes too."""
+        taps1, taps2 = np.arange(kernel.shape[-2]), np.arange(kernel.shape[-1])
+        e1 = np.exp(2j * np.pi * step * np.outer(taps1, f1))
+        e2 = np.exp(2j * np.pi * step * np.outer(taps2, f2))
+        response = np.matmul(np.swapaxes(np.matmul(kernel, e2), -1, -2), e1)
+        found: NDArray[np.float64] = np.abs(np.swapaxes(response, -1, -2)) ** 2
+        return found
+
+    smooth = [power(smoothing, 2**i) for i in range(n_scales)]
+    before = [np.prod(smooth[:j], axis=0) if j else np.ones(shape) for j in range(n_scales + 1)]
+    wavelets = [before[j] * power(kernels, 2**j).mean(axis=0) for j in range(n_scales)]
+    f = _frequencies_2d(shape, half=False)
+    inside = kept & (f > 0)
+    frequencies, index = np.unique(f[inside], return_inverse=True)
+    gains = [
+        np.bincount(index, weights=gain[inside], minlength=frequencies.size)
+        for gain in (*wavelets, before[n_scales])
+    ]
+    return ScaleGains(frequencies, np.stack(gains) / (shape[0] * shape[1]))
+
+
+def fit_power_law_s2_2d(s2: NDArray[np.float64], gains: ScaleGains) -> PowerLaw:
+    """The power law of the Gaussian start when the loss holds no spectrum (M-SYN-INIT, "Without
+    a spectrum") from ``s2``, the auto S2 of the target averaged over the orientations,
+    ``(Nr, Nc, J + 1)``, positive, the low-pass scale last.
+
+    With M_j(β) = Σ_f G_j(f) f^(-β) the S2 expected of the spectrum f^(-β), β is the index for
+    which ln S2_j - ln M_j(β) has no slope in j over the J wavelet scales, at most
+    :data:`STEEPEST_INDEX`, 0 with a single scale; A is the smallest amplitude for which A M_j(β)
+    is at least S2_j at every scale, the low-pass scale included."""
+    log_f = np.log(gains.frequencies)
+    y = np.log(np.asarray(s2, dtype=np.float64))
+    n_scales = y.shape[-1] - 1
+    j = np.arange(n_scales) - (n_scales - 1) / 2
+
+    def excess(beta: NDArray[np.float64]) -> NDArray[np.float64]:
+        """ln S2_j - ln M_j(β)."""
+        found: NDArray[np.float64] = y - np.log(
+            np.matmul(np.exp(-beta[..., None] * log_f), gains.gains.T)
+        )
+        return found
+
+    beta = np.zeros(y.shape[:-1])
+    if n_scales > 1:
+        # One octave per scale: adding δ to β tilts ln M_j by about δ ln 2 per scale.
+        for _ in range(50):
+            slope = (excess(beta)[..., :-1] * j).sum(axis=-1) / (j * j).sum()
+            moved = np.minimum(beta + slope / np.log(2.0), STEEPEST_INDEX)
+            done = bool(np.abs(moved - beta).max() < 1e-12)
+            beta = moved
+            if done:
+                break
+    return PowerLaw(beta, excess(beta).max(axis=-1))
 
 
 def power_law_amplitude_2d(law: PowerLaw, shape: tuple[int, int]) -> NDArray[np.float64]:

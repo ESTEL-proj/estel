@@ -5,12 +5,14 @@ A synthesis looks for fields u whose statistics match those of a target, with ST
 the pre-filter of the geometry, the standardisation of the target, the
 weighted loss on the complex form of the flattened statistics, the 2D power spectrum included,
 and the L-BFGS of the backend, PyTorch's with STL's settings (M-SYN-TARGET to M-SYN-OPS). The
-Gaussian start is ESTEL's since LF59: a power law fitted on the target, or a white noise with
-its variance (M-SYN-INIT); a start that is given is used as in STL. Since LF70, on 2D data with
-the spectrum in the loss, L-BFGS optimises a variable of which the running field is a filtered
-copy, of spectral index 2 when the field follows the power law of the target; the loss and its
-statistics are those of the running field, unchanged (M-SYN-PRECOND). What ESTEL adds besides
-is checkpoints (maths.md §5.8).
+Gaussian start is ESTEL's since LF59: a power law fitted on the target on 2D data, a white noise
+with its variance on HEALPix data (M-SYN-INIT); a start that is given is used as in STL. On 2D
+data since LF59, the Nyquist disc is the scale space of the model: the running field has no
+power beyond it at any evaluation, ``var``, the only statistic that sees it there, is out of the
+loss, and the target is not pre-filtered (M-SYN-LOSS, M-SYN-TARGET). Since LF70 L-BFGS then
+optimises a variable of which the running field is a filtered copy, of spectral index 2 when the
+field follows the power law of the target; the loss and its statistics are those of the running
+field (M-SYN-PRECOND). What ESTEL adds besides is checkpoints (maths.md §5.8).
 In 1.0.0 the fields are periodic 2D fields or full HEALPix skies, without missing values (LF47);
 HEALPix fields are synthesised without the pre-filter and without the spectrum (OP-77, LF24).
 On the JAX backend the L-BFGS is optax's, with the same settings and another line search: its
@@ -27,7 +29,7 @@ import importlib.metadata
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -39,6 +41,7 @@ from ..backend._protocol import Backend, LbfgsState
 from ..data._base import Data, geometry_class
 from ..data._moments import Standardized
 from ..functional._scattering import held_reference
+from ..scattering._filters import STFiltersSingleDomain
 from ..scattering._operator import STOperator
 from ..scattering._plan import STPlanSingleDomain, _label_of_mean, resolve_compute_ps
 from ..spectra._estimators import build_spectrum_plan_cartesian
@@ -53,16 +56,18 @@ from ._init import (
     PowerLaw,
     coloured_2d,
     fit_power_law_2d,
+    fit_power_law_s2_2d,
     gaussian_start,
     inverse_amplitude,
     kept_modes_2d,
     power_law_amplitude_2d,
+    scale_gains_2d,
     scaled_to_variance,
     standardize_target,
     unstandardize,
     variable_amplitude_2d,
 )
-from ._loss import WEIGHTS, Objective, flatten
+from ._loss import Objective, flatten, weights_of
 
 # The settings of STL's optimize_lbfgs that the synthesis functions do not take (M-SYN-LBFGS).
 TOLERANCE_GRAD = 1e-12
@@ -216,8 +221,12 @@ def synthesize_from_maps(
     """Synthesise ``n_batch`` fields whose statistics match those of the target maps (maths.md
     section 5).
 
-    On 2D data with the spectrum in the loss, L-BFGS optimises a variable of which the fields
-    are a filtered copy, with no power beyond the disc of the pre-filter; the filter is such
+    On 2D data the fields have no power beyond the Nyquist disc, the scales the loss
+    constrains: ``var`` is out of the loss, and stays in the statistics (M-SYN-LOSS). The
+    target is taken as given, not pre-filtered: compare statistics the loss does not hold, the
+    distribution of the pixels for instance, with those of the target filtered to the disc
+    (M-SYN-TARGET). L-BFGS optimises a variable of which the fields
+    are a filtered copy; the filter is such
     that the variable has the spectral index 2 when the fields follow the power law fitted on
     the target. The loss and its statistics are those of the fields (M-SYN-PRECOND). The
     manifest of the result says so (``manifest["preconditioning"]``).
@@ -236,11 +245,12 @@ def synthesize_from_maps(
         target's. HEALPix fields are synthesised at the target's depth: ``running_shape``
         raises there (OP-101).
     init : str or array_like
-        ``"gaussian"`` (the default): a Gaussian field drawn with ``seed``. On 2D data with the
-        spectrum in the loss, its spectrum is a power law fitted on the binned spectrum of the
-        target, of index at most 4, lifted above it in every bin, and it is then pre-filtered;
-        otherwise it is a white noise, pre-filtered on 2D data, then scaled to the variance of
-        the target (M-SYN-INIT, M-SYN-NYQ). Or an array that broadcasts to
+        ``"gaussian"`` (the default): a Gaussian field drawn with ``seed``. On 2D data its
+        spectrum is a power law of index at most 4, fitted on the binned spectrum of the target
+        and lifted above it in every bin, or, without the spectrum in the loss, fitted on its S2
+        and lifted above it at every scale; it is then pre-filtered. On HEALPix data it is a
+        white noise scaled to the variance of the target (M-SYN-INIT, M-SYN-NYQ). Or an array
+        that broadcasts to
         ``(n_batch, Nc, *spatial)``, in the standardised units of the target, used as it is,
         then pre-filtered on 2D data. HEALPix fields have no pre-filter in 1.0.0 (OP-77). The
         manifest of the result says which start was used, and the index and amplitude of the
@@ -342,7 +352,7 @@ def _maps_setup(
     options: Mapping[str, Any],
 ) -> _MapsSetup:
     """The target and the operators of a synthesis from maps (M-SYN-TARGET, M-SYN-OPS): the
-    target pre-filtered by its geometry (``Data._nyquist_filter``), standardised, then its
+    target as given, not pre-filtered (LF59), standardised, then its
     statistics with ``norm="self"``, reweighted and flattened; the running statistics with
     ``norm="ref"`` and the target's reference. When the running data pass the check of the
     target's plan (``STPlan._check_data``: the same shape, ``pbc`` and mask), one operator
@@ -357,8 +367,7 @@ def _maps_setup(
     built, and both receive them; with the target's shape and no J given, the one operator
     takes the defaults of the geometry itself (M-DEF, M-DEF-HEALPIX), which are then the
     smaller of the two."""
-    filtered = data._nyquist_filter(data.array)
-    standardized = standardize_target(backend, filtered, mean_field)
+    standardized = standardize_target(backend, data.array, mean_field)
     target_data = data.with_array(standardized.x)
     running = _running_data(
         type(data), data._meta(), running_shape, data.array.dtype, data.array.device, backend
@@ -431,8 +440,9 @@ def synthesize_from_stats(
     removed means and standard deviations, averaged over the batch with ``mean_field``
     (M-SYN-OUT, OP-72); otherwise they are left in the units of the statistics.
 
-    With the spectrum in the loss, L-BFGS optimises a variable of which the fields are a
-    filtered copy, as for :func:`synthesize_from_maps` (M-SYN-PRECOND).
+    On 2D data the fields have no power beyond the Nyquist disc, ``var`` is out of the loss
+    (M-SYN-LOSS), and L-BFGS optimises a variable of which the fields are a filtered copy, as
+    for :func:`synthesize_from_maps` (M-SYN-PRECOND).
 
     Parameters
     ----------
@@ -448,8 +458,8 @@ def synthesize_from_stats(
     init : str, array_like or None
         ``None`` or ``"gaussian"`` for the Gaussian start drawn with ``seed``, as for
         :func:`synthesize_from_maps`: a power law fitted on the spectrum that ``stats`` hold,
-        or a white noise with the variance of their reference when they hold none
-        (M-SYN-INIT); or an array that broadcasts to ``(n_batch, Nc, *spatial)``.
+        or on their S2 when they hold none, and on HEALPix data a white noise with the variance
+        of their reference (M-SYN-INIT); or an array that broadcasts to ``(n_batch, Nc, *spatial)``.
     mean_field : bool
         With ``mean_field=True`` (the default) the loss compares the batch means and is divided
         by the Nb of ``stats`` (OP-71); with ``mean_field=False``, ``n_batch`` must be that Nb.
@@ -641,8 +651,17 @@ def _optimize(
         state, done, evals, converged = None, 0, 0, False
 
     def field_of(v: Any) -> Any:
-        """The running field of the variable ``v`` (M-SYN-PRECOND): ``v`` itself without it."""
-        return v if amplitude is None else coloured_2d(backend, v, amplitude.forward)
+        """The running field of the variable ``v`` (M-SYN-PRECOND); without it, ``v`` projected
+        by the pre-filter of the geometry (M-SYN-LOSS, "The projection"), which leaves HEALPix
+        fields as they are: no power beyond the Nyquist disc at any evaluation."""
+        if amplitude is None:
+            return running._nyquist_filter(v)
+        return coloured_2d(backend, v, amplitude.forward)
+
+    def kept(v: Any) -> Any:
+        """The running field to store and return: without the variable, the iterate itself, which
+        the projection leaves unchanged to rounding, so that a run resumes on the same bits."""
+        return v if amplitude is None else field_of(v)
 
     def loss_of_variable(v: Any) -> Any:
         """The loss as a function of the variable optimised (M-SYN-PRECOND)."""
@@ -674,7 +693,7 @@ def _optimize(
             _checkpoints.save(
                 path,
                 _checkpoints.Checkpoint(
-                    field=np.asarray(backend.to_numpy(field_of(x))),
+                    field=np.asarray(backend.to_numpy(kept(x))),
                     losses=np.concatenate(losses),
                     state=state,
                     meta={**meta, "seed": seed, "start": start, "preconditioning": variable},
@@ -683,7 +702,7 @@ def _optimize(
             )
             written.append(str(path))
     all_losses = np.concatenate(losses) if losses else np.zeros((0,))
-    return _Run(field_of(x), all_losses, evals, converged, tuple(written), seed, start, variable)
+    return _Run(kept(x), all_losses, evals, converged, tuple(written), seed, start, variable)
 
 
 class _Amplitude(NamedTuple):
@@ -752,9 +771,10 @@ def _first_field(
 
     ``init`` given: as it is, then the pre-filter. The Gaussian start: the white noise of
     ``seed``, coloured by the power law fitted on the binned spectrum of the target and lifted
-    above it in every bin, on 2D data when the loss of ``objective`` holds the spectrum;
-    otherwise, or when a bin of the target's spectrum is not positive, the white noise,
-    pre-filtered, then scaled so that the variance of the batch is the target's."""
+    above it in every bin, on 2D data when the loss of ``objective`` holds the spectrum, or on
+    its S2, at every scale, when it does not; on HEALPix data, or when what the law is fitted on
+    is not positive, the white noise, pre-filtered, then scaled so that the variance of the
+    batch is the target's."""
     running = objective.template
     noise = _start(backend, init, seed, running, dtype)
     if not isinstance(init, str):
@@ -775,22 +795,41 @@ def _first_field(
 
 
 def _power_law_2d(backend: Backend, objective: Objective) -> PowerLaw | None:
-    """The power law of the Gaussian start (M-SYN-INIT), fitted on the binned auto spectra of
-    the target that its reference holds, the squares of σᴾˢ (M-NORM), with the bins of the
-    spectrum of the running fields and the modes their pre-filter keeps; ``None`` when the
-    data are not 2D, when the loss holds no spectrum, or when a bin is not positive, where no
-    logarithm exists."""
+    """The power law of the Gaussian start (M-SYN-INIT), fitted on what the reference of the
+    target holds: its binned auto spectra, the squares of σᴾˢ (M-NORM), with the bins of the
+    spectrum of the running fields and the modes their pre-filter keeps; or, when the loss holds
+    no spectrum, its auto S2, the squares of sigma, averaged over the orientations, with the
+    kernels of the running operator. ``None`` when the data are not 2D, or when a value is not
+    positive, where no logarithm exists."""
     spectrum = objective.plan._spectrum_plan
     reference = objective.reference
     # Tested on the tag, as the spectrum and the pre-filter are (``_settings``): the law is
     # drawn with a 2D FFT; LF24 updates this line when it gives HEALPix data a spectrum.
-    if objective.template._geometry != "2d" or spectrum is None or reference.spectrum is None:
+    if objective.template._geometry != "2d":
         return None
-    sigma = np.asarray(backend.to_numpy(reference.ps_sqrt)).real.astype(np.float64)
-    ps = sigma * sigma  # (Nr, Nc, n_b): squared in float64, whatever the dtype of the run
-    if not (np.isfinite(ps).all() and (ps > 0).all()):
+    kept = kept_modes_2d(backend, objective.template)
+    # Squared in float64, whatever the dtype of the run.
+    if spectrum is not None and reference.spectrum is not None:
+        sigma = np.asarray(backend.to_numpy(reference.ps_sqrt)).real.astype(np.float64)
+        ps = sigma * sigma  # (Nr, Nc, n_b)
+        return fit_power_law_2d(ps, spectrum.bins(), kept) if _positive(ps) else None
+    sigma = np.asarray(backend.to_numpy(reference.s2_sqrt)).real.astype(np.float64)
+    s2 = np.concatenate(  # (Nr, Nc, J + 1): the low-pass scale has one orientation, index 0
+        [(sigma[:, :, :-1] ** 2).mean(axis=-1), sigma[:, :, -1:, 0] ** 2], axis=-1
+    )
+    if not _positive(s2):
         return None
-    return fit_power_law_2d(ps, spectrum.bins(), kept_modes_2d(backend, objective.template))
+    tables = cast(STFiltersSingleDomain, objective.filters).wavelets  # 2D data: a single domain
+    kernels, smoothing = (
+        np.asarray(backend.to_numpy(table))
+        for table in (tables._conv_tables(0), tables._down_tables(0))
+    )
+    return fit_power_law_s2_2d(s2, scale_gains_2d(kernels, smoothing, s2.shape[-1] - 1, kept))
+
+
+def _positive(values: NDArray[np.float64]) -> bool:
+    """Whether every value is finite and positive, so that a power law can be fitted on them."""
+    return bool(np.isfinite(values).all() and (values > 0).all())
 
 
 def _start(backend: Backend, init: Any, seed: int, running: Data, dtype: Any) -> Any:
@@ -1037,7 +1076,7 @@ def _settings(
         "history_size": _positive_int("history_size", history_size),
         "tolerance_grad": TOLERANCE_GRAD,
         "tolerance_change": TOLERANCE_CHANGE,
-        "weights": dict(WEIGHTS),
+        "weights": weights_of(type(running)),
         # The pre-filter of M-SYN-NYQ, on 2D data only, tested on the tag as the spectrum: no
         # band-limit on HEALPix in 1.0.0 (OP-77); LF24 updates this line when it brings one.
         "prefilter_nyquist": running._geometry == "2d",

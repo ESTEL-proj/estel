@@ -4,7 +4,8 @@ T6.1).
 :class:`Objective` holds what is fixed during a run: the running data's metadata, the plan
 and filters of the running operator, the target's reference and its flattened statistics.
 Called on the running field u, it computes the statistics of u with ``norm="ref"`` and the
-target's reference, the power spectrum last when the plan holds it, weights S3 and S4,
+target's reference, the power spectrum last when the plan holds it, weights S3 and S4 and,
+on 2D data, leaves ``var`` out (weight 0, LF59),
 flattens them in the complex form of M-FLAT (``STStatistics._to_complex_vector``) and returns
 the pure loss of ``estel.functional``.
 """
@@ -26,11 +27,23 @@ WEIGHTS: dict[str, float] = {"S3": 3.5, "S4": 3.5**2}
 """STL's ``adhoc_weights``, the default weights of the loss (M-SYN-LOSS, OP-51)."""
 
 
+def weights_of(geometry: type[Data]) -> dict[str, float]:
+    """The weights of the loss for fields of ``geometry``, 1 for the families it does not name
+    (M-SYN-LOSS, "Weights", "Families"). On 2D data ``var`` is out of the loss, with the weight 0
+    (LF59): the running field has no power beyond the Nyquist disc, the only scales that ``var``
+    alone sees. On HEALPix data nothing limits the band of the running field before LF24, and
+    ``var`` stays in the loss."""
+    return {**WEIGHTS, "var": 0.0} if geometry._geometry == "2d" else dict(WEIGHTS)
+
+
 def flatten(stats: STStatistics, mean_field: bool, keep_batch_dim: bool) -> Any:
-    """The weighted statistics in the complex form of M-FLAT, as the loss compares them:
-    averaged over the batch with ``mean_field`` (M-SYN-LOSS, "Batch")."""
+    """The weighted statistics in the complex form of M-FLAT, as the loss compares them, with
+    the weights of their geometry (:func:`weights_of`): averaged over the batch with
+    ``mean_field`` (M-SYN-LOSS, "Batch")."""
     return stats._to_complex_vector(
-        keep_batch_dim=keep_batch_dim, mean_along_batch=mean_field, weights=WEIGHTS
+        keep_batch_dim=keep_batch_dim,
+        mean_along_batch=mean_field,
+        weights=weights_of(stats._plan.geometry),
     )
 
 

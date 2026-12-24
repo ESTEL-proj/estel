@@ -122,7 +122,7 @@ def test_a_synthesis_reference_is_written_to_its_own_directory(
     assert sorted(generator["versions"]) == ["array-api-compat", "numpy", "torch"]
     stored = document["configs"][config]
     assert (stored["entry"], stored["mean_field"], stored["max_iter"]) == ("stats", False, 2)
-    assert stored["settings"]["weights"] == {"S3": 3.5, "S4": 12.25}
+    assert stored["settings"]["weights"] == {"S3": 3.5, "S4": 12.25, "var": 0.0}
     assert synthesis_reference.stored_target(arrays, config).shape == (1, 1, 16, 16)
     values = synthesis_reference.stored_values(arrays, config, "torch")
     n_iter, n_evals = (int(n) for n in values["counts"])

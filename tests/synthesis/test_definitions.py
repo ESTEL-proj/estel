@@ -1,4 +1,4 @@
-"""Three definitions of the syntheses, each checked against the text of ``docs/maths.md``, section
+"""Definitions of the syntheses, each checked against the text of ``docs/maths.md``, section
 5 (issue #363): the loss from statistics (M-SYN-LOSS, OP-71), the standardisation of several
 targets (M-SYN-TARGET) and the settings of L-BFGS (M-SYN-LBFGS).
 
@@ -18,15 +18,16 @@ import numpy as np
 import pytest
 
 import estel
-from estel import Data2D, STOperator, _config
+from estel import Data2D, DataHealpix, STOperator, _config
 from estel.backend import _registry
 from estel.backend._protocol import Backend
 from estel.synthesis._api import _maps_setup
 from tests._tolerances import ROUNDING
 
 N = 16
-WEIGHTS = {"mean": 1.0, "var": 1.0, "S1": 1.0, "S2": 1.0, "S3": 3.5, "S4": 3.5**2, "PS": 1.0}
-"""The weights of M-SYN-LOSS: 1, except 3.5 for S3 and 3.5² for S4."""
+WEIGHTS = {"mean": 1.0, "var": 0.0, "S1": 1.0, "S2": 1.0, "S3": 3.5, "S4": 3.5**2, "PS": 1.0}
+"""The weights of M-SYN-LOSS on 2D data: 1, except 3.5 for S3, 3.5² for S4 and 0 for ``var``,
+which is out of the loss (LF59)."""
 
 
 @pytest.fixture(autouse=True)
@@ -61,15 +62,6 @@ def _targets(n_channels: int) -> np.ndarray:
     offset = np.array([-1.0, 0.5, 3.0])[:, None, None, None]
     noise = rng.standard_normal((3, n_channels, N, N))
     return np.asarray(noise * amplitude + offset)
-
-
-def _nyquist(x: np.ndarray) -> np.ndarray:
-    """M-SYN-NYQ written in NumPy: the modes with k₁² + k₂² > (min(N₁, N₂)/2)² set to 0."""
-    n1, n2 = x.shape[-2:]
-    k1 = np.fft.fftfreq(n1) * n1
-    k2 = np.fft.fftfreq(n2) * n2
-    kept = k1[:, None] ** 2 + k2[None, :] ** 2 <= (min(n1, n2) / 2) ** 2
-    return np.asarray(np.fft.ifft2(np.where(kept, np.fft.fft2(x), 0.0)).real)
 
 
 def _field_of(v: np.ndarray, said: dict[str, Any]) -> np.ndarray:
@@ -153,32 +145,55 @@ def test_loss_from_statistics_and_its_division_by_the_target_nb(
     _assert_close(float(fun(x0)), expected)
 
 
+@pytest.mark.maths("M-SYN-LOSS")
+def test_var_is_in_the_loss_on_healpix_data_only(backend: Backend) -> None:
+    """M-SYN-LOSS, "Families": on HEALPix data, whose running field has no band limit, the loss
+    is the formula with ``var`` at the weight 1; on 2D data it is the formula without it. A field
+    of three times the target's amplitude, with its mean, so that ``var`` differs."""
+    rng = np.random.default_rng(59)
+    sky = DataHealpix(rng.standard_normal((1, 1, 192)), depth=2)
+    plane = Data2D(rng.standard_normal((1, 1, N, N)), pbc=True)
+    for data, weight in ((sky, 1.0), (plane, 0.0)):
+        setup = _maps_setup(backend, data, tuple(data.shape), True, False, {"J": 2})
+        target = data.with_array(setup.standardized.x)
+        field = data.with_array(3.0 * setup.standardized.x)
+        operator = STOperator(target, 2, standardize=False, compute_PS=False)
+        phi = operator.apply(target, norm="self", ref_batch_mean=True)
+        phi_u = operator.apply(field, phi, norm="ref")
+        families = {name: w for name, w in WEIGHTS.items() if name != "PS"} | {"var": weight}
+        total = 0.0
+        for family, w in families.items():
+            a, b = (np.asarray(backend.to_numpy(s.full_grid(family))) for s in (phi, phi_u))
+            finite = np.isfinite(a)
+            total += float(np.sum(np.abs(w * (b[finite] - a[finite])) ** 2))
+        _assert_close(float(setup.objective(field.array)), np.asarray(total))
+
+
 @pytest.mark.maths("M-SYN-TARGET")
 @pytest.mark.parametrize("mean_field", [True, False])
 def test_standardisation_of_several_targets(backend: Backend, mean_field: bool) -> None:
     """The μ and sigma that standardise three targets of different amplitudes, two channels,
-    from maps: the target pre-filtered (M-SYN-NYQ), then, with ``mean_field=True``, one pair per
-    channel, μ the batch mean of the means and sigma² the batch mean of the second moments of the
+    from maps: of the target as given, not pre-filtered (LF59); with ``mean_field=True``, one pair
+    per channel, μ the batch mean of the means and sigma² that of the second moments of the
     fields centred by that μ, not the mean of the standard deviations; with
     ``mean_field=False``, those of each map (M-STD). The standardised target is (x - μ) / sigma."""
     maps = _targets(2)
-    filtered = _nyquist(maps)
-    means = filtered.mean(axis=(-2, -1))  # (Nb, Nc)
+    means = maps.mean(axis=(-2, -1))  # (Nb, Nc)
     if mean_field:
         mu = means.mean(axis=0, keepdims=True)
-        sigma = np.sqrt(((filtered - mu[..., None, None]) ** 2).mean(axis=(-2, -1)).mean(axis=0))
+        sigma = np.sqrt(((maps - mu[..., None, None]) ** 2).mean(axis=(-2, -1)).mean(axis=0))
         sigma = sigma[None]
         # The three targets differ enough for the mean of the standard deviations to be wrong.
-        mean_of_stds = filtered.std(axis=(-2, -1)).mean(axis=0)
+        mean_of_stds = maps.std(axis=(-2, -1)).mean(axis=0)
         assert np.all(np.abs(mean_of_stds - sigma[0]) > 1e-2 * sigma[0])
     else:
         mu = means
-        sigma = np.sqrt(((filtered - mu[..., None, None]) ** 2).mean(axis=(-2, -1)))
+        sigma = np.sqrt(((maps - mu[..., None, None]) ** 2).mean(axis=(-2, -1)))
     setup = _maps_setup(backend, Data2D(maps, pbc=True), (3, 2, N, N), mean_field, False, {"J": 2})
     actual = setup.standardized
     _assert_close(backend.to_numpy(actual.mean), mu)
     _assert_close(backend.to_numpy(actual.std), sigma)
-    expected_x = (filtered - mu[..., None, None]) / sigma[..., None, None]
+    expected_x = (maps - mu[..., None, None]) / sigma[..., None, None]
     _assert_close(backend.to_numpy(actual.x), expected_x)
 
 
