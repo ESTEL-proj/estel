@@ -2,9 +2,11 @@
 (transfer document, Part II, §12.9; maths.md section 5; task T6.1, issue #28).
 
 A synthesis looks for fields u whose statistics match those of a target, with STL's settings:
-the pre-filter of the geometry, the standardisation of the target, the Gaussian start, the
+the pre-filter of the geometry, the standardisation of the target, the
 weighted loss on the complex form of the flattened statistics, the 2D power spectrum included,
-and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). What ESTEL adds is checkpoints (maths.md §5.8).
+and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). The Gaussian start is ESTEL's since LF59: a
+power law fitted on the target, or a white noise with its variance (M-SYN-INIT); a start that
+is given is used as in STL. What ESTEL adds is checkpoints (maths.md §5.8).
 In 1.0.0 the fields are periodic 2D fields or full HEALPix skies, without missing values (LF47);
 HEALPix fields are synthesised without the pre-filter and without the spectrum (OP-77, LF24).
 Syntheses run on the PyTorch backend only (LF1).
@@ -41,7 +43,17 @@ from ..statistics._statistics import _NO_REDUCTION, STStatistics
 from ..wavelets._checks import _is_int
 from ..wavelets._operator import default_scales_cartesian
 from . import _checkpoints
-from ._init import gaussian_start, standardize_target, unstandardize
+from ._init import (
+    PowerLaw,
+    coloured_2d,
+    fit_power_law_2d,
+    gaussian_start,
+    kept_modes_2d,
+    power_law_amplitude_2d,
+    scaled_to_variance,
+    standardize_target,
+    unstandardize,
+)
 from ._loss import WEIGHTS, Objective, flatten
 
 # The settings of STL's optimize_lbfgs that the synthesis functions do not take (M-SYN-LBFGS).
@@ -148,6 +160,10 @@ class SynthesisResult:
     @property
     def manifest(self) -> dict[str, Any]:
         """The settings of the run: the entry, the backend, dtype and device, the seed, the
+        start (``start``: its ``kind``, ``"power_law"`` with the ``index`` β and the
+        ``log_amplitude`` ln A, nested lists of shape ``(Nr, Nc)``, one entry per row of the
+        target's reference and per channel, ``"white"``, ``"given"``, or ``"unknown"``
+        for a run resumed from a checkpoint of an earlier version; M-SYN-INIT), the
         shapes, the operator's J and L, the power spectrum in the loss (``spectrum``: its
         number of bins, J, J_min and estimator, or ``None`` without it), the settings of
         L-BFGS, the weights, the versions of ESTEL and of its references, and the checkpoint the
@@ -203,10 +219,15 @@ def synthesize_from_maps(
         target's. HEALPix fields are synthesised at the target's depth: ``running_shape``
         raises there (OP-101).
     init : str or array_like
-        ``"gaussian"`` (the default): a Gaussian white noise drawn with ``seed``; or an array
-        that broadcasts to ``(n_batch, Nc, *spatial)``, in the standardised units of the target.
-        Either is then pre-filtered on 2D data (M-SYN-INIT, M-SYN-NYQ); HEALPix fields have no
-        pre-filter in 1.0.0 (OP-77).
+        ``"gaussian"`` (the default): a Gaussian field drawn with ``seed``. On 2D data with the
+        spectrum in the loss, its spectrum is a power law fitted on the binned spectrum of the
+        target, of index at most 4, lifted above it in every bin, and it is then pre-filtered;
+        otherwise it is a white noise, pre-filtered on 2D data, then scaled to the variance of
+        the target (M-SYN-INIT, M-SYN-NYQ). Or an array that broadcasts to
+        ``(n_batch, Nc, *spatial)``, in the standardised units of the target, used as it is,
+        then pre-filtered on 2D data. HEALPix fields have no pre-filter in 1.0.0 (OP-77). The
+        manifest of the result says which start was used, and the index and amplitude of the
+        power law (``manifest["start"]``).
     mean_field : bool
         Compare the statistics averaged over the batch (True, the default), so that
         ``n_batch`` may differ from the target's Nb; or map by map (M-SYN-TARGET, M-SYN-LOSS).
@@ -405,8 +426,10 @@ def synthesize_from_stats(
     running_shape : tuple of int or None
         As for :func:`synthesize_from_maps`; taken on 2D data only (OP-101).
     init : str, array_like or None
-        ``None`` or ``"gaussian"`` for a Gaussian start drawn with ``seed``, or an array that
-        broadcasts to ``(n_batch, Nc, *spatial)``.
+        ``None`` or ``"gaussian"`` for the Gaussian start drawn with ``seed``, as for
+        :func:`synthesize_from_maps`: a power law fitted on the spectrum that ``stats`` hold,
+        or a white noise with the variance of their reference when they hold none
+        (M-SYN-INIT); or an array that broadcasts to ``(n_batch, Nc, *spatial)``.
     mean_field : bool
         With ``mean_field=True`` (the default) the loss compares the batch means and is divided
         by the Nb of ``stats`` (OP-71); with ``mean_field=False``, ``n_batch`` must be that Nb.
@@ -537,8 +560,9 @@ class _Run(NamedTuple):
     """What :func:`_optimize` returns: u, the running field as L-BFGS leaves it, before any
     de-standardisation (M-SYN-INIT, M-SYN-OUT); the loss
     after each iteration; the evaluations counted by L-BFGS; whether the run converged; the
-    checkpoint files written; and the seed of the start (``seed``, or that of the checkpoint
-    resumed)."""
+    checkpoint files written; the seed of the start (``seed``, or that of the checkpoint
+    resumed); and what the start was (:func:`_first_field`, or what the checkpoint resumed
+    says)."""
 
     u: Any
     losses: NDArray[Any]
@@ -546,6 +570,7 @@ class _Run(NamedTuple):
     converged: bool
     written: tuple[str, ...]
     seed: int
+    start: dict[str, Any]
 
 
 def _optimize(
@@ -575,8 +600,9 @@ def _optimize(
         done, evals = int(checkpoint.meta["n_iter"]), int(checkpoint.meta["n_evals"])
         converged = bool(checkpoint.meta["converged"])
         seed = int(checkpoint.meta["seed"])
+        start = dict(checkpoint.meta.get("start", {"kind": "unknown"}))
     else:
-        x = running._nyquist_filter(_start(backend, init, seed, running, settings["dtype"]))
+        x, start = _first_field(backend, init, seed, objective, settings["dtype"])
         state, done, evals, converged = None, 0, 0, False
     written: list[str] = []
     while not converged and done < max_iter and evals < budget:
@@ -607,18 +633,67 @@ def _optimize(
                     field=np.asarray(backend.to_numpy(x)),
                     losses=np.concatenate(losses),
                     state=state,
-                    meta={**meta, "seed": seed},
+                    meta={**meta, "seed": seed, "start": start},
                 ),
             )
             written.append(str(path))
     all_losses = np.concatenate(losses) if losses else np.zeros((0,))
-    return _Run(x, all_losses, evals, converged, tuple(written), seed)
+    return _Run(x, all_losses, evals, converged, tuple(written), seed, start)
+
+
+def _first_field(
+    backend: Backend, init: Any, seed: int, objective: Objective, dtype: Any
+) -> tuple[Any, dict[str, Any]]:
+    """The field a run starts from, pre-filtered by its geometry (M-SYN-INIT, M-SYN-NYQ), and
+    what the manifest of the run says of it (``start``).
+
+    ``init`` given: as it is, then the pre-filter. The Gaussian start: the white noise of
+    ``seed``, coloured by the power law fitted on the binned spectrum of the target and lifted
+    above it in every bin, on 2D data when the loss of ``objective`` holds the spectrum;
+    otherwise, or when a bin of the target's spectrum is not positive, the white noise,
+    pre-filtered, then scaled so that the variance of the batch is the target's."""
+    running = objective.template
+    noise = _start(backend, init, seed, running, dtype)
+    if not isinstance(init, str):
+        return running._nyquist_filter(noise), {"kind": "given"}
+    law = _power_law_2d(backend, objective)
+    if law is None:
+        variance = objective.reference.var
+        white = scaled_to_variance(backend, running._nyquist_filter(noise), variance)
+        return white, {"kind": "white"}
+    spatial = (int(running.shape[-2]), int(running.shape[-1]))
+    amplitude = backend.asarray(power_law_amplitude_2d(law, spatial), dtype, device_of(noise))
+    start = {
+        "kind": "power_law",
+        "index": law.beta.tolist(),
+        "log_amplitude": law.log_amplitude.tolist(),
+    }
+    return running._nyquist_filter(coloured_2d(backend, noise, amplitude)), start
+
+
+def _power_law_2d(backend: Backend, objective: Objective) -> PowerLaw | None:
+    """The power law of the Gaussian start (M-SYN-INIT), fitted on the binned auto spectra of
+    the target that its reference holds, the squares of σᴾˢ (M-NORM), with the bins of the
+    spectrum of the running fields and the modes their pre-filter keeps; ``None`` when the
+    data are not 2D, when the loss holds no spectrum, or when a bin is not positive, where no
+    logarithm exists."""
+    spectrum = objective.plan._spectrum_plan
+    reference = objective.reference
+    # Tested on the tag, as the spectrum and the pre-filter are (``_settings``): the law is
+    # drawn with a 2D FFT; LF24 updates this line when it gives HEALPix data a spectrum.
+    if objective.template._geometry != "2d" or spectrum is None or reference.spectrum is None:
+        return None
+    sigma = np.asarray(backend.to_numpy(reference.ps_sqrt)).real.astype(np.float64)
+    ps = sigma * sigma  # (Nr, Nc, n_b): squared in float64, whatever the dtype of the run
+    if not (np.isfinite(ps).all() and (ps > 0).all()):
+        return None
+    return fit_power_law_2d(ps, spectrum.bins(), kept_modes_2d(backend, objective.template))
 
 
 def _start(backend: Backend, init: Any, seed: int, running: Data, dtype: Any) -> Any:
-    """The start before the pre-filter of the geometry (M-SYN-INIT): a Gaussian noise drawn
-    with ``seed``, or ``init`` broadcast to the running shape, on the device of the running
-    data, where the operators compute."""
+    """The start before its colouring and the pre-filter of the geometry (M-SYN-INIT): a
+    Gaussian white noise drawn with ``seed``, or ``init`` broadcast to the running shape, on the
+    device of the running data, where the operators compute."""
     shape = running.shape
     device = device_of(running.array)
     if isinstance(init, str):
@@ -914,6 +989,7 @@ def _result(
     manifest = {
         **{k: v for k, v in settings.items() if k != "target_sha256"},
         "seed": run.seed,
+        "start": run.start,
         "device": str(device_of(field)),
         "resumed_from": None if resume_from is None else str(Path(resume_from)),
         "estel": importlib.metadata.version("estel"),

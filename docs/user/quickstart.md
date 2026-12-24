@@ -87,7 +87,8 @@ tuple(stats.to_vector().shape)
 
 ## Synthesis
 
-{py:func}`~estel.synthesize_from_maps` starts from a Gaussian white noise and runs L-BFGS on a
+{py:func}`~estel.synthesize_from_maps` starts from a Gaussian field, whose spectrum is a power
+law fitted on that of the target maps, and runs L-BFGS on a
 loss that compares the statistics of the field with those of the target maps. It returns a
 {py:class}`~estel.SynthesisResult`, which holds the iterations done,
 {py:attr}`~estel.SynthesisResult.n_iter`, and the loss after each,
