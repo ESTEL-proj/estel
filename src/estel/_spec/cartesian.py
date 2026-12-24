@@ -1027,8 +1027,8 @@ def spec_smooth_masked_cartesian(
 ) -> tuple[Array, Mask]:
     """Φ y with the invalid pixels ``invalid`` of y: the smoothed array and its invalid pixels.
     Implements M-LOWPASS ("With a mask"), under the rule of 1.0.0: one step of M-DOWN-MASK without
-    the stride. Tensor products keep it; the statistics of 1D and 2D data take
-    ``spec_downsample_linear_cartesian`` since LF52.
+    the stride. Tensor products keep that rule (``tensor_prod.spec_smooth_masked_tensor_prod``);
+    the statistics of 1D and 2D data take ``spec_downsample_linear_cartesian`` since LF52.
 
     The invalid pixels of y are set to 0, Φ of the result is divided by 1 - f, with f = Φ m the
     share of invalid input at each output pixel, m the invalid 0/1 mask of y; an output pixel is
