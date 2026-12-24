@@ -21,7 +21,7 @@
 - 6.2: M-COV, moved to `docs/maths.md`, §1.14, on 15 December 2026
 - [6.3 Gram form — M-GRAM](#63-gram-form--m-gram)
 - 6.4: M-LOWPASS, moved to `docs/maths.md`, §1.15, on 17 December 2026
-- [6.5 Canonical coefficient set — M-CANON](#65-canonical-coefficient-set--m-canon)
+- 6.5: M-CANON, moved to `docs/maths.md`, §1.16, §2.4, §3.7 and §3.9, on 24 December 2026
 - [6.6 Strict scale order — M-STRICT](#66-strict-scale-order--m-strict)
 - [6.7 Isotropic reduction and conjugation — M-ISO2](#67-isotropic-reduction-and-conjugation--m-iso2)
 - [6.8 Partitioned sums — M-PART](#68-partitioned-sums--m-part)
@@ -65,14 +65,6 @@ hold every S4 and every S3 of that band and orientation: S4\[j₁, ℓ₁, j₂,
   - **Single precision:** one product over all the pixels accumulates in the precision of the data. Relative error of a mean in float32: 2e-8 at 16,000 pixels, 2e-6 at 4 million, against 1e-8 for the pairwise sum used today. Products by blocks of pixels, added in float64, stay at 3e-9 at every size. The Gram form is computed by blocks.
 - **Tensor products:** the present form has one operation per triple of scales, 22,400 for 2D+1D+1D with J = (6, 4, 4), each with a temporary of 4,096 numbers per pixel. The Gram form is a prerequisite there, used from the start (transfer document, Part II, §15.2, T3.2).
 - Measured on CPU in step 1 (transfer document, Part III, §19.14); **[to verify]** on GPU (LF62).
-
-## 6.5 Canonical coefficient set — M-CANON
-
-*In the register as LF20. The entry moved to `docs/maths.md` on 23 December 2026, with the engine of each geometry (LF20, task 3): §1.16 and §2.4 for 2D and 1D data, §3.7 and §3.9 for tensor products. What stays here is proper to HEALPix data, whose engine follows: until then their statistics are those of M-CHAN and M-LOWPASS and their vector that of M-FLAT. Their oracle is written ahead of their engine: `spec_canonical_sets_healpix`, with `spec_canonical_sets`, `spec_canonical_counts` and `spec_flatten_canonical` of `estel._spec.common`. Its choices are proposed rows of `docs/register/decisions.md`, to be confirmed.*
-
-The definitions are those of `docs/maths.md`, §1.16: the three symmetries, the set, how an entry left out is rebuilt, the real entries, the vector, the counts scale by scale, the reduced statistics, and what its tests check, in every geometry.
-
-- **HEALPix.** As 2D data (`docs/maths.md`, §1.16, "2D"): no scale is paired, the gauges covering \[0, π), and the set is that of M-LOWPASS without the entries of S4 at j₁ = j₂ that have ℓ₁ > ℓ₂ (auto term) or c₁ > c₂ (cross pair), with the counts of 2D data.
 
 ## 6.6 Strict scale order — M-STRICT
 

@@ -1,6 +1,5 @@
-"""The oracle of the canonical coefficient set, M-CANON (``docs/maths.md`` §1.16, and
-``docs/maths_step2.md`` §6.5 for HEALPix data, whose engine follows; register card LF20), with its
-independent check.
+"""The oracle of the canonical coefficient set, M-CANON (``docs/maths.md`` §1.16; register card
+LF20), with its independent check.
 
 The independent check is the one the card names in "Done when", and M-CANON in "Checked by", on
 seeded data in every geometry:

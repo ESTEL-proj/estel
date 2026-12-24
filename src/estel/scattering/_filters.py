@@ -88,9 +88,8 @@ class _FilterFieldsSingleDomain:
     s4_pack: tuple[ChunkTables, ...]
     """The tables of the packing of S4 into its floats, one set per run of chunks of one
     orientation shape (``statistics._layout.pack_runs``)."""
-    s3_pack: tuple[ChunkTables, ...] = ()
-    """The same for S3, in the canonical set (maths.md M-CANON; ``GatherSingleDomain.s3_packs``);
-    empty where the floats of S3 are those of its dense chunks."""
+    s3_pack: tuple[ChunkTables, ...]
+    """The same for S3 (maths.md M-CANON; ``GatherSingleDomain.s3_packs``)."""
     spectrum: SpectrumEstimatorFilters2D | None = None
     """The static arrays of the 2D power spectrum (maths.md §1.9; task T4.1), or ``None``
     without it."""
@@ -215,9 +214,7 @@ def build_filters_single_domain(
         s4_offsets={j3: tuple(index(o) for _, o in found) for j3, found in corners.items()},
         s4_denominators={j3: tuple(real(s.denominators) for s in g) for j3, g in gather.s4.items()},
         s4_pack=tuple((index(p.within), index(p.kinds), index(p.starts)) for p in gather.s4_packs),
-        s3_pack=tuple(
-            (index(p.within), index(p.kinds), index(p.starts)) for p in gather.s3_packs or ()
-        ),
+        s3_pack=tuple((index(p.within), index(p.kinds), index(p.starts)) for p in gather.s3_packs),
         spectrum=None
         if plan.spectrum is None
         else build_spectrum_filters_2d(

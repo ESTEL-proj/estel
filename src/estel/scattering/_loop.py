@@ -739,18 +739,16 @@ def compact_buffer(
     families: Mapping[str, Sequence[Any]],
     s4_packs: Sequence[Pack],
     s4_tables: Sequence[Any],
-    s3_packs: Sequence[Pack] | None = None,
-    s3_tables: Sequence[Any] = (),
+    s3_packs: Sequence[Pack],
+    s3_tables: Sequence[Any],
 ) -> Any:
     """The compact buffer ``(Nb, n_floats)`` of a loop from its divided means, by family in
-    the order of the buffer: ``families`` holds, for mean and var, S1, S2 and S3, real
-    ``(Nb, m)`` arrays whose concatenation is the floats of the family, and for S4 the divided
-    sums of :func:`gram_chunk_sums`, segment by segment, their chunks packed with their real
-    diagonal (``statistics._layout.pack``), by ``s4_packs`` and their tables ``s4_tables``, one
-    per run of segments of one orientation shape (``statistics._layout.pack_runs``). With
-    ``s3_packs`` and ``s3_tables``, the divided sums of S3 are packed likewise: in the canonical
-    set, the floats of S3 are not those of its dense chunks (maths.md M-CANON). Shared by the two
-    loops."""
+    the order of the buffer: ``families`` holds, for mean and var, S1 and S2, real ``(Nb, m)``
+    arrays whose concatenation is the floats of the family, and for S3 and S4 the divided sums of
+    :func:`gram_chunk_sums`, segment by segment, their chunks packed into the floats of the
+    canonical set (maths.md M-CANON; ``statistics._layout.pack``), by ``s3_packs`` and
+    ``s4_packs`` and their tables ``s3_tables`` and ``s4_tables``, one per run of segments of one
+    orientation shape (``statistics._layout.pack_runs``). Shared by the two loops."""
     xp = backend.xp
 
     def packed(values: list[Any], packs: Sequence[Pack], tables: Sequence[Any]) -> list[Any]:
@@ -765,7 +763,7 @@ def compact_buffer(
         return found
 
     s3 = list(families["S3"])
-    if s3_packs is not None and s3:
+    if s3:
         s3 = packed(s3, s3_packs, s3_tables)
     parts = [*families["moments"], *families["S1"], *families["S2"], *s3]
     values = list(families["S4"])

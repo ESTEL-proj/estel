@@ -238,7 +238,10 @@ set, which keeps one of two conjugate orientations at the scales whose wavelets 
 blocks with L = 2. The comparison of the vector of the loss with ``vector_complex`` of
 ``statistics_tensor_prod`` is removed (``tests/statistics/test_tensor_prod.py``); the oracle's
 ``spec_flatten`` is still compared with it and with ``vector_real``
-(``tests/spec/test_tensor_prod.py``)."""
+(``tests/spec/test_tensor_prod.py``).
+
+LF20 on HEALPix data removes no comparison: LF33 had removed those of the vectors and of the
+losses."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:

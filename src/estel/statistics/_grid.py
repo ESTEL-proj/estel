@@ -63,8 +63,7 @@ the plan has the power spectrum (maths.md §1.9; task T4.4)."""
 
 REAL_PART_ONLY = ("S1", "S2", "PS")
 """The families whose imaginary part ``to_vector`` drops in the form of M-FLAT, as STL's
-``to_flatten`` (OP-37): that of reduced statistics, and of the statistics that are not the
-canonical set (M-CANON, "The vector")."""
+``to_flatten`` (OP-37): that of reduced statistics (M-CANON, "Reduced statistics")."""
 
 N_FILTERS = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
 """The number of filters of a coefficient of each family of scattering statistics, each with its
@@ -721,16 +720,12 @@ def _canonical_family(
 def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     """The layout of the statistics without normalisation (maths.md M-MOM, M-S1 to M-S4,
     M-CHAN, OP-3, M-LOWPASS): what the scattering loop computes, from the plan alone, by chunks.
-    Real entries are mean, var, the auto S1 and S2, and the diagonal of S4 (c1 = c2, j1 = j2,
-    l1 = l2): two kinds of chunks in S1, S2 and S4, auto (or diagonal) and cross; as many again
-    for each number of filters at the low-pass scale J, whose orientation axes have size 1: the
-    last one, the last two, or all three, since j1 ≤ j2 ≤ j3 ≤ J.
-
-    On 1D and 2D data (``plan._canonical``) the statistics are the canonical set (M-CANON;
-    :func:`canonical_kinds`): the same chunks, whose kinds say which entries are stored, which
-    are read from another one, and which are real, those whose last filter is at J included."""
-    nc, L = plan.n_channels, plan.L  # noqa: N806
-    n_scales, lowpass = len(plan.scales), plan.J  # the scale J, beyond the axes without it
+    The statistics are the canonical set (M-CANON; :func:`canonical_kinds`): the kinds of the
+    chunks say which entries are stored, which are read from another one, and which are real: mean,
+    var, the auto S1 and S2, the diagonal of S4 (c1 = c2, j1 = j2, l1 = l2) and every entry whose
+    last filter is at the low-pass scale J, whose orientation axes have size 1."""
+    nc = plan.n_channels
+    n_scales = len(plan.scales)
     pairs = plan.pairs
     computed_12 = {(c, c) for c in pairs.auto} | set(pairs.cross)
     first = np.array(
@@ -745,95 +740,36 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     s4 = np.array(
         [[[(j1, j2, j3) in plan.s4 for j3 in js] for j2 in js] for j1 in js], dtype=bool
     ).reshape(n_scales, n_scales, n_scales)
-    l1, l2 = np.meshgrid(np.arange(L), np.arange(L), indexing="ij")
-    diagonal = np.broadcast_to((l1 == l2)[:, :, None], (L, L, L)).reshape(-1)
 
-    def kinds_of(
-        n_filters: int, *real: NDArray[np.bool_]
-    ) -> tuple[NDArray[np.bool_], NDArray[np.int32] | None]:
-        """The kinds of a family of ``n_filters`` orientation axes whose chunks have the real
-        entries ``real``, one row each: as many for each number n of filters at J, in the order
-        of n, with their orientation shapes (``None`` without the low-pass scale)."""
-        if not plan.has_lowpass:
-            return np.stack(real), None
-        shapes = [(L,) * (n_filters - n) + (1,) * n for n in range(n_filters + 1) for _ in real]
-        return np.stack(real * (n_filters + 1)), np.array(shapes, dtype=np.int32)
+    def moments(name: str) -> FamilyGrid:
+        return _family(
+            name,
+            ("c",),
+            np.ones(nc, dtype=bool),
+            (),
+            False,
+            lambda chunks: np.zeros(chunks.shape[0], dtype=np.int64),
+            np.ones((1, 1), dtype=bool),
+        )
 
-    def at_lowpass(chunks: NDArray[np.int32]) -> NDArray[np.int64]:
-        """The number of filters at J of each chunk, from its scales, its columns after the two
-        channels."""
-        return np.asarray(np.count_nonzero(chunks[:, 2:] == lowpass, axis=1), dtype=np.int64)
+    def family(name: str, axes: tuple[str, ...], present: NDArray[np.bool_]) -> FamilyGrid:
+        chunks = np.argwhere(present).astype(np.int32)
+        blocks = (plan.J,), (plan.L,), (plan.paired,)
+        return _canonical_family(name, axes, present.shape, chunks, *blocks)
 
-    def cross(chunks: NDArray[np.int32]) -> NDArray[np.int64]:
-        return np.asarray(2 * at_lowpass(chunks) + (chunks[:, 0] != chunks[:, 1]), dtype=np.int64)
-
-    def off_diagonal(chunks: NDArray[np.int32]) -> NDArray[np.int64]:
-        diagonal = (chunks[:, 0] == chunks[:, 1]) & (chunks[:, 2] == chunks[:, 3])
-        return np.asarray(2 * at_lowpass(chunks) + ~diagonal, dtype=np.int64)
-
-    def single(chunks: NDArray[np.int32]) -> NDArray[np.int64]:
-        return np.zeros(chunks.shape[0], dtype=np.int64)
-
-    real_12, shapes_12 = kinds_of(1, np.ones(L, dtype=bool), np.zeros(L, dtype=bool))
-    real_3, shapes_3 = kinds_of(2, np.zeros(L * L, dtype=bool))
-    real_4, shapes_4 = kinds_of(3, diagonal, np.zeros(L**3, dtype=bool))
-
-    channels = np.ones(nc, dtype=bool)
     s12 = first[:, :, None] & scales
     # The spectrum has the channel pairs of S1 and S2: one matrix for both (decision on #148).
     spectrum = () if plan.spectrum is None else (spectrum_grid(plan.spectrum.n_bins, first),)
-    if plan._canonical:
-        # The canonical set (M-CANON): the entries left out are read from those kept.
-        present = {
-            "S1": (("c1", "c2", "j", "l"), s12),
-            "S2": (("c1", "c2", "j", "l"), s12),
-            "S3": (("c1", "c2", "j2", "j3", "l2", "l3"), ordered[:, :, None, None] & s3),
-            "S4": (
-                ("c1", "c2", "j1", "j2", "j3", "l1", "l2", "l3"),
-                ordered[:, :, None, None, None] & s4,
-            ),
-        }
-        return (
-            _family("mean", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
-            _family("var", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
-            *(
-                _canonical_family(
-                    name,
-                    axes,
-                    where.shape,
-                    np.argwhere(where).astype(np.int32),
-                    (plan.J,),
-                    (plan.L,),
-                    (plan.paired,),
-                )
-                for name, (axes, where) in present.items()
-            ),
-            *spectrum,
-        )
     return (
-        _family("mean", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
-        _family("var", ("c",), channels, (), False, single, np.ones((1, 1), dtype=bool)),
-        _family("S1", ("c1", "c2", "j", "l"), s12, (L,), True, cross, real_12, shapes_12),
-        _family("S2", ("c1", "c2", "j", "l"), s12, (L,), True, cross, real_12, shapes_12),
-        _family(
-            "S3",
-            ("c1", "c2", "j2", "j3", "l2", "l3"),
-            ordered[:, :, None, None] & s3,
-            (L, L),
-            True,
-            at_lowpass,
-            real_3,
-            shapes_3,
-        ),
-        _family(
+        moments("mean"),
+        moments("var"),
+        family("S1", ("c1", "c2", "j", "l"), s12),
+        family("S2", ("c1", "c2", "j", "l"), s12),
+        family("S3", ("c1", "c2", "j2", "j3", "l2", "l3"), ordered[:, :, None, None] & s3),
+        family(
             "S4",
             ("c1", "c2", "j1", "j2", "j3", "l1", "l2", "l3"),
             ordered[:, :, None, None, None] & s4,
-            (L, L, L),
-            True,
-            off_diagonal,
-            real_4,
-            shapes_4,
         ),
         *spectrum,
     )
