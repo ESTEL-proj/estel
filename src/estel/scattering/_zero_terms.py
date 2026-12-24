@@ -228,17 +228,16 @@ def zero_lowpass_pairs_tensor_prod(
     pairs: Mapping[Key, NDArray[np.bool_]],
 ) -> tuple[Key, ...]:
     """:func:`zero_lowpass_pairs_single_domain` on a tensor product whose blocks all have their
-    low-pass filter (maths.md M-LOWPASS, "Terms that are 0 whatever the data", "Tensor
-    products"): the pairs of ``pairs``, keyed as the loop names them, over whose windows
-    Φ U_J = Φ|X - ⟨X⟩| is constant for every one of :data:`ZERO_TERMS_MAPS` random maps, drawn
-    from :data:`ZERO_TERMS_SEED`; Φ is the low-pass filter of every block, X that of the field
-    centred over its window ``x_window``. The maps are drawn where the first low-pass filter
-    acts, at the level J₀ - 1 of block 0 and at full resolution along the others, and the
-    steps of the loop follow, with their masks (``masks``, those of
-    ``WaveletPlanTensorProd.mask_maps``, ``None`` without missing values): the downsamplings
-    of each next block interleave with the filters, so the masks of a level J - 1 of every
-    block would not be those of the loop. With one block, these are the maps and the steps of
-    :func:`zero_lowpass_pairs_single_domain`."""
+    low-pass filter (maths.md M-LOWPASS, "Terms that are 0 whatever the data", "Tensor products"):
+    the pairs of ``pairs``, keyed as the loop names them, over whose windows Φ U_J = Φ|X - ⟨X⟩| is
+    constant for every one of :data:`ZERO_TERMS_MAPS` random maps, drawn from
+    :data:`ZERO_TERMS_SEED`; Φ is the low-pass filter of every block, X that of the field centred
+    over its window ``x_window``. The maps are drawn where the first low-pass filter acts, at the
+    level J₀ - 1 of block 0 and at full resolution along the others, and the steps of the loop
+    follow, with their masks (``masks``, those of ``WaveletPlanTensorProd.mask_maps``, ``None``
+    without missing values): the downsamplings of each next block interleave with the filters, so
+    the masks of a level J - 1 of every block would not be those of the loop. With one block and no
+    missing value, these are the maps and the steps of :func:`zero_lowpass_pairs_single_domain`."""
     if not pairs:
         return ()
     n_blocks = len(wavelets.blocks)

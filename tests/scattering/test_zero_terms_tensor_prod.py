@@ -3,7 +3,8 @@ that are 0 whatever the data"; LF6), as ``test_zero_terms.py`` on 1D and 2D data
 
 The plan decides by its check with random maps, drawn at the level of block 0's low-pass filter and
 taken through the loop's own steps (``_zero_terms.zero_lowpass_pairs_tensor_prod``); on a product of
-one block, the static patterns of the Cartesian geometry check it. The oracle decides independently,
+one block without missing values, the static patterns of the Cartesian geometry check it (with them
+the two have different masks since LF52). The oracle decides independently,
 from the covariances themselves on 64 random fields of its own
 (``spec_zero_lowpass_pairs_tensor_prod``), and leaves those terms out of
 ``spec_apply_tensor_prod``; on one block, ``cartesian.spec_zero_lowpass_pairs_cartesian`` checks it

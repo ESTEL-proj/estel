@@ -963,7 +963,7 @@ M-S1 to M-S4, M-CHAN, M-NORM, M-RED-ISO, M-RED-ANG, M-RED-SCALE, M-FLAT and M-LO
 | L | 1 (2 for the 1D blocks of tensor products) |
 | K (kernel size) | 5 |
 | Wavelet type | bump-steerable |
-| τ (NaN threshold) | 0.5 |
+| τ (NaN threshold) | 0.5 in STL and in ESTEL 1.0.0; 0.33 since LF52, as in 2D (M-DOWN-MASK-LINEAR); a 1D block of a tensor product keeps 0.5 (M-MASK-TENSORPROD) |
 | Border method | fully flexible |
 | `compute_PS` | True (M-PS-1D), as in STL; unavailable for 1D data in ESTEL 1.0.0 |
 | `norm`, `ref_batch_mean`, `standardize` | as in M-DEF: `standardize` False in STL, True in ESTEL (OP-120) |
@@ -1260,7 +1260,7 @@ y' = \psi^{(a)}_{\ell_a} \star_a y, \qquad m' = \Delta_a m = \mathbb 1\big[(E_a 
 \nu_0 = m_1(j_2), \qquad \nu_{a+1} = \Delta_a\, T_a^{\,j_{3,a} - j_{2,a}}\, \nu_a \quad (a = 0 \dots B-1), \qquad m_2(j_2, j_3) = \nu_B
 ```
 
-  Along a block where j₃,ₐ = J\_a, Δ\_a T\_a^(j₃,ₐ − j₂,ₐ) becomes F\_a T\_a^(J\_a − 1 − d₂,ₐ), with d₂,ₐ = min(j₂,ₐ, J\_a − 1) the level of j₂ along that block: none of its downsamplings is left when j₂,ₐ is J\_a − 1 or J\_a. For B = 1 these are the layers of M-MASK, with those of M-LOWPASS.
+  Along a block where j₃,ₐ = J\_a, Δ\_a T\_a^(j₃,ₐ − j₂,ₐ) becomes F\_a T\_a^(J\_a − 1 − d₂,ₐ), with d₂,ₐ = min(j₂,ₐ, J\_a − 1) the level of j₂ along that block: none of its downsamplings is left when j₂,ₐ is J\_a − 1 or J\_a. For B = 1 these are the layers of M-MASK, with those of M-LOWPASS, under the rule of 1.0.0 (M-DOWN-MASK), which 1D and 2D data no longer follow since LF52.
 
 **Windows.** A mean at the level d, of one map or of a pair, has a border β\_a along each block (M-CROP since LF57: from the history of that block alone, the larger of the two for a pair, never reduced; along a block whose last filter is the low-pass filter, the widths of M-LOWPASS, "Windows", which differ at the start and at the end of an axis, each the larger of the two for a pair) and an invalid set m (the union of the two for a pair). With C\_a block a at the level d\_a without its border at both ends of each of its axes, and C = C\_0 × ⋯ × C\_{B−1}, the window is w = C ∖ m, a 0/1 map of weights:
 

@@ -23,12 +23,12 @@ off, through ``STOperator.apply`` and through ``estel.functional.scattering``:
   conjugate (M-CHAN);
 - **all-valid mask**: a mask without missing values gives the statistics of no mask.
 
-Left out, where STL's definitions make the property approximate (reference, §5.1): the constant
-shift of 2D data with a mask, where the 2D smoothing kernel, which sums to 1.00000004, leaves
-about 1e-9 per unit of the constant (OP-59). The scaling of the cross S1, which the constant ε of
-1.0.0 broke by about 1e-8 on fields of unit scale (OP-16), is tested since LF28. Rotations come
-with the joint design of the filters (reference, §10.7.10; OP-58), translation is not tested in
-1.0.0 (LF25), and the tensor-product invariances come with P3.
+Two of them were approximate in 1.0.0 (reference, §5.1), and are tested since: the constant shift
+of 2D data with a mask, where the 2D smoothing kernel, which sums to 1.00000004, left about 1e-9
+per unit of the constant (OP-59), until the data mean was removed first (LF33); and the scaling of
+the cross S1, which the constant ε of 1.0.0 broke by about 1e-8 on fields of unit scale (OP-16;
+LF28). Left out: rotations come with the joint design of the filters (reference, §10.7.10; OP-58),
+translation is not tested in 1.0.0 (LF25), and the tensor-product invariances come with P3.
 
 Everything else holds to rounding (relative errors from 1e-17 to 1e-14, measured), so the two
 sides are compared in float64 with ``assert_parity`` and the float64 tolerances of transfer
@@ -436,8 +436,8 @@ def test_channel_permutation(case: Case, options: dict[str, Any], custom: bool) 
     "case", _cases(Case(2, False, False, "functional", J=2), lambda c: not c.masked)
 )
 def test_all_valid_mask_equals_no_mask(case: Case, options: dict[str, Any]) -> None:
-    """A mask without missing values takes the masked path (M-DOWN-MASK, M-MEAN) and gives the
-    statistics of no mask."""
+    """A mask without missing values takes the masked path (M-DOWN-MASK-LINEAR, M-MEAN) and gives
+    the statistics of no mask."""
     fields = _fields(case)
     all_valid = np.zeros(fields.shape[2:], dtype=bool)
     _assert_equal(

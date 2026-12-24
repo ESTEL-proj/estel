@@ -1118,7 +1118,8 @@ def spec_maps_lowpass_healpix(
 ) -> dict[str, Any]:
     """The maps of the low-pass band on the pixels of level J-1, from the centred field ``x``,
     ``(Nb, Nc, Npix)``, and their masks. Implements M-LOWPASS ("HEALPix",
-    "Maps", "With a mask"), with M-DOWN-HEALPIX, M-CONV-HEALPIX and M-MASK-HEALPIX.
+    "Maps", "With a mask"), under the rule of 1.0.0, with M-DOWN-HEALPIX, M-CONV-HEALPIX and
+    M-MASK-HEALPIX; the statistics take ``spec_maps_lowpass_linear_healpix`` since LF52.
 
     - ``"X"``: X = Φ x⁽ᴶ⁻¹⁾, with ``"mask_X"``, from m⁽ᴶ⁻¹⁾;
     - ``"arms"[j1]`` for j₁ < J: Φ D_{j₁→J-1} U_{j₁} x, ``(Nb, Nc, L, Npix)``, with

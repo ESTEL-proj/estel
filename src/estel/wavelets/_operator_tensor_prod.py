@@ -223,7 +223,8 @@ class WaveletPlanTensorProd(WaveletPlan):
     def block_plan_cartesian(self) -> WaveletPlanCartesian:
         """The plan of 1D or 2D data that a tensor product of one block is: that of its block,
         with the mask of the product (maths.md M-NOT-TENSORPROD, "One block"). For the static
-        check of the terms that are 0 whatever the data, which reads no wavelet bank, so the
+        check of the terms that are 0 whatever the data, made without missing values only, since
+        with them the two have different masks (LF52); it reads no wavelet bank, so the
         only Cartesian wavelet of 1.0.0 is given (M-LOWPASS, "Terms that are 0 whatever the
         data"). A product of two blocks or more raises."""
         if len(self.blocks) != 1:

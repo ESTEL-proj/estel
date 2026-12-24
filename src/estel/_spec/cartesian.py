@@ -1026,8 +1026,9 @@ def spec_smooth_masked_cartesian(
     x: Array, invalid: Mask, ndim: int, pbc: bool
 ) -> tuple[Array, Mask]:
     """Φ y with the invalid pixels ``invalid`` of y: the smoothed array and its invalid pixels.
-    Implements M-LOWPASS ("With a mask"): one step of M-DOWN-MASK without
-    the stride.
+    Implements M-LOWPASS ("With a mask"), under the rule of 1.0.0: one step of M-DOWN-MASK without
+    the stride. Tensor products keep it; the statistics of 1D and 2D data take
+    ``spec_downsample_linear_cartesian`` since LF52.
 
     The invalid pixels of y are set to 0, Φ of the result is divided by 1 - f, with f = Φ m the
     share of invalid input at each output pixel, m the invalid 0/1 mask of y; an output pixel is
@@ -1134,7 +1135,8 @@ def spec_maps_lowpass_cartesian(
 ) -> dict[str, Any]:
     """The maps of the low-pass band at level J-1, from the centred field ``x``,
     ``(Nb, Nc, *spatial)``, and their masks, 1D or 2D. Implements M-LOWPASS
-    ("Maps", "With a mask"), with M-DOWN, M-DOWN-MASK, M-W1 and M-MASK.
+    ("Maps", "With a mask"), under the rule of 1.0.0, with M-DOWN, M-DOWN-MASK, M-W1 and M-MASK;
+    the statistics take ``spec_maps_lowpass_linear_cartesian`` since LF52.
 
     - ``"X"``: X = Φ x⁽ᴶ⁻¹⁾, ``(Nb, Nc, *spatial)``, with ``"mask_X"``, from m⁽ᴶ⁻¹⁾;
     - ``"arms"[j1]`` for j₁ < J: Φ D_{j₁→J-1} U_{j₁} x, ``(Nb, Nc, L, *spatial)``, with
