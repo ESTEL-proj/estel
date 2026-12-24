@@ -48,8 +48,9 @@ those of the PyTorch backend. On JAX the L-BFGS is optax's, with another line se
 §10.3.3; LF1), and the same three syntheses are checked to run and to converge: at most
 ``max_iter`` iterations, losses that never increase, and a last loss at most
 :data:`OTHER_BACKEND_FALL` of the loss after the first iteration. Measured on LF1 (Apple M1 Pro,
-float64), that ratio is 0.030, 0.023 and 0.035 for the three cases on JAX, in 20, 20 and 16
-iterations, and 0.033, 0.026 and 0.025 on PyTorch, in 20, 18 and 19. Comparing the syntheses of
+float64, with the preconditioning of LF70), that ratio is 0.030, 0.005 and 0.035 for the three
+cases on JAX, in 20, 20 and 16 iterations, and 0.033, 0.007 and 0.025 on PyTorch, in 20, 18 and
+19. Comparing the syntheses of
 the two backends with each other is the task of cards W2 and W3.
 """
 
