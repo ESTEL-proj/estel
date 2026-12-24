@@ -95,7 +95,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-24 entries: 10 need a human, 14 can be treated.
+24 entries: 9 need a human, 15 can be treated.
 
 ### Needs a human
 
@@ -104,7 +104,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | public datasets of the cases; thresholds; default length of the L-BFGS history; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
-| [LF32](LF32.md) | Orientation reductions made complete and correct | 2a.2 | — | Mathematical choice |
 | [LF63](LF63.md) | Tensor-product orientations beyond one 2D block | 2a.2 | — | Mathematical choice |
 | [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | — | Mathematical choice |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
@@ -117,6 +116,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | ID | Title | Phase | Status | Depends | Issue |
 | --- | --- | --- | --- | --- | --- |
 | [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a.2 | ready | — | — |
+| [LF32](LF32.md) | Orientation reductions made complete and correct | 2a.2 | ready | LF20 | — |
 | [LF53](LF53.md) | Complex cross-channel terms kept | 2a.2 | ready | LF20 | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | ready | — | — |
