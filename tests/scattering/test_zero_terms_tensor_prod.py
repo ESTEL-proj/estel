@@ -26,6 +26,7 @@ from estel._spec import cartesian
 from estel._spec import tensor_prod as spec
 from estel.backend import _registry
 from estel.scattering._plan import STPlanTensorProd
+from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-LOWPASS", "M-COV", "M-MASK-TENSORPROD")
@@ -162,9 +163,11 @@ def test_the_terms_left_out_are_the_oracles(
     J: tuple[int, ...],  # noqa: N803
     L: tuple[int, ...],  # noqa: N803
     zero: set[tuple[Any, ...]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The plan leaves out exactly ``zero``, the oracle's function finds the same terms 0 for
-    every input, and on one block so does the oracle of the Cartesian geometry; the terms are NaN
+    every input, and on one block so does the oracle of the Cartesian geometry, under the rule of
+    1.0.0 for its mask, which tensor products keep (``tests/_mask_rule.py``); the terms are NaN
     in ESTEL's full grid and in the oracle's, and every other coefficient equals the oracle's."""
     field = np.random.default_rng(7).standard_normal((1, 1, *shape)) + 0.3
     operator, data = _operator(field, blocks, pbc, mask, J, L)
@@ -172,6 +175,7 @@ def test_the_terms_left_out_are_the_oracles(
     assert plan.loop.zero == zero
     assert _oracle_zero(shape, blocks, pbc, mask, J, L) == zero
     if len(blocks) == 1:
+        use_the_rule_of_1_0_0(monkeypatch)
         found = cartesian.spec_zero_lowpass_pairs_cartesian(
             shape, blocks[0], J[0], L[0], pbc[0], mask
         )

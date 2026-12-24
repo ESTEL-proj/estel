@@ -110,9 +110,11 @@ def test_decimation_equals_stl(name: str, dtype: DType) -> None:
 @pytest.mark.parametrize("dtype", ["float64"])  # the masks are float64 in every dtype
 @pytest.mark.parametrize("name", ["nan_16", "disc_nan_16"])
 def test_masks_equal_stl(name: str, dtype: DType) -> None:
-    """Every static mask and reweighting map of the two masked configurations, on the pixels of
+    """The static masks and reweighting maps of the two masked configurations, on the pixels of
     their level: the masks exactly, the maps to the float64 parity tolerance (they are built in
-    float64 with the plan, whatever the dtype)."""
+    float64 with the plan, whatever the dtype). Those that follow from one decimation of a 0/1
+    mask that is STL's: since LF52 a chain has no threshold between its steps (maths.md
+    M-DOWN-MASK-LINEAR), and differs from STL's from its second decimation on."""
     fixture = _statistics()
     ids = fixture[f"{name}_cell_ids"].astype(np.int64)
     full = ids.size == 12 * 16 * 16
@@ -136,14 +138,14 @@ def test_masks_equal_stl(name: str, dtype: DType) -> None:
         if not full:
             expected_ids = fixture[f"{name}_cell_ids_{d}"]
             np.testing.assert_array_equal(plan.level_cell_ids(d), expected_ids)
-        same(masks.smooth_invalid[d], f"smooth_{d}")
-        assert_parity(masks.smooth_reweight[d], fixture[f"{name}_reweight_smooth_{d}"])
-    for j, layer in masks.layer1.items():
-        same(layer, f"layer1_{j}")
+    same(masks.smooth_invalid[1], "smooth_1")
+    assert_parity(masks.smooth_reweight[1], fixture[f"{name}_reweight_smooth_1"])
+    for j in (0, 1):  # that of scale 2 follows from two decimations of the field
+        same(masks.layer1[j], f"layer1_{j}")
     assert len(masks.wav_invalid) == 3
-    for (d, j), layer in masks.wav_invalid.items():
-        same(layer, f"wav_{d}_{j}")
+    for d, j in ((1, 0), (2, 1)):
+        same(masks.wav_invalid[d, j], f"wav_{d}_{j}")
         assert_parity(masks.wav_reweight[d, j], fixture[f"{name}_reweight_wav_{d}_{j}"])
     assert len(masks.layer2) == 6
-    for (j3, j2), layer in masks.layer2.items():
-        same(layer, f"layer2_{j3}_{j2}")
+    for j3, j2 in ((0, 0), (1, 0), (1, 1), (2, 1)):
+        same(masks.layer2[j3, j2], f"layer2_{j3}_{j2}")

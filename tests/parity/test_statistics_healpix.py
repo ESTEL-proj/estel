@@ -25,6 +25,10 @@ oracle's reductions and flattening with STL's, on STL's own statistics
 changes no wavelet term, which STL does not compute on HEALPix data: what LF33 left compared stays
 compared, at STL's scales (``_compare.wavelet_terms``).
 
+**LF52.** With missing values the masks go down the levels with one threshold (maths.md
+M-DOWN-MASK-LINEAR): the S1 of scale 2 of ``nan_16``, whose level is reached by two decimations,
+is no longer STL's; those of scales 0 and 1 stay compared.
+
 The configurations compared with STL are the full skies, ``full_8``, ``full_16_cross`` and
 ``nan_16``. ``nan_16`` runs on the fields with their NaN and its mask given, as STL builds its
 operator (OP-102), with ``ref_batch_mean=True``. The partial skies ``disc_16`` and
@@ -60,6 +64,7 @@ from tests.parity._compare import (
     read_manifest,
     wavelet_terms,
     without_cross_s1,
+    without_removed_means,
 )
 
 CASE = "statistics_healpix"
@@ -153,8 +158,13 @@ def test_statistics_equal_stl(name: str, dtype: DType) -> None:
             found = stats.full_grid(family)
             if family in SCALE_AXES:  # at STL's scales, without the low-pass scale J (LF6)
                 found = wavelet_terms(found, expected, family)
-            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
-                found, expected = (without_cross_s1(g, dtype) for g in (found, expected))
+            if family == "S1":
+                # The S1 means removed one by one (the keys ("S1", j) of REMOVED; LF52), and the
+                # cross S1, no longer STL's (LF28; M-S1-EPS), on both sides.
+                found, expected = (
+                    without_cross_s1(without_removed_means(np.asarray(g), CASE, name), dtype)
+                    for g in (found, expected)
+                )
             assert_parity(np.asarray(found), expected, dtype, scale=scale)
 
 

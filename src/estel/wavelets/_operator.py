@@ -1,13 +1,13 @@
 """``WaveletOperator``: the only way to the wavelets and to the levels of the pyramid
 (reference, §2.3; transfer document, Part II, §12.5; task T2.10).
 
-Internal: ESTEL computes scattering statistics, and STL's ``data.get_wavelet_op()`` has no
-public counterpart (transfer document, Part IV, §22, "Wavelet operator, internal"). ``STOperator``,
-its plan and its loop go through this module for everything that depends on the wavelets and on the
-geometry: level by level, the convolution by the wavelets, the downsampling, the level of each
-scale and the shape of each level, the border rule (maths.md M-CROP, on 1D and 2D data and on
-each block of a tensor product), the mask rules (M-MASK, M-DOWN-MASK), and the defaults of J and
-L (M-DEF, M-DEF-1D). They see scales, levels, maps and weights only.
+Internal: ESTEL computes scattering statistics, and STL's ``data.get_wavelet_op()`` has no public
+counterpart (transfer document, Part IV, §22, "Wavelet operator, internal"). ``STOperator``, its
+plan and its loop go through this module for everything that depends on the wavelets and on the
+geometry: level by level, the convolution by the wavelets, the downsampling, the level of each scale
+and the shape of each level, the border rule (maths.md M-CROP, on 1D and 2D data and on each block
+of a tensor product), the mask rules (M-MASK, M-DOWN-MASK-LINEAR; M-DOWN-MASK on a tensor product),
+and the defaults of J and L (M-DEF, M-DEF-1D). They see scales, levels, maps and weights only.
 
 Like ``STOperator``, the wavelet operator is a static part plus arrays, applied by pure
 functions:
@@ -18,8 +18,8 @@ functions:
   the masks and reweighting maps of the data (``estel.data._masks``), and the rules of borders and
   masks.
 * :class:`WaveletFilters`, the arrays, held by the ``STFilters``: the wavelet bank, or the tables
-  of the level, the smoothing kernel, or the tables of the decimation, and the maps of each
-  downsampling step, on the operator's backend and dtype.
+  of the level, the smoothing kernel, or the tables of the decimation, and the maps of the
+  missing values at each level, on the operator's backend and dtype.
 * :class:`WaveletOperator`, which binds the two to data, read for their geometry and backend
   only: :meth:`WaveletOperator.apply` and :meth:`WaveletOperator.downsample` are the pure
   functions the loop calls, on maps, scales and levels; on single-domain data,
@@ -65,7 +65,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from types import MappingProxyType
-from typing import Any, ClassVar, Literal, Self, TypeVar, cast
+from typing import Any, ClassVar, Literal, NamedTuple, Self, TypeVar, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -405,7 +405,9 @@ class WaveletPlanSingleDomain(WaveletPlan):
     mask: NDArray[np.bool_] | None
     """The missing values of the data (True = missing), read-only, or ``None``."""
     nan_threshold: float
-    """τ of the geometry (M-DOWN-MASK, OP-12)."""
+    """τ, 0.33 in every geometry (M-DOWN-MASK-LINEAR, OP-12). The plan of a block of a tensor
+    product holds it too, but no mask: the masks of the product have thresholds of their own
+    (``_masks.NAN_THRESHOLDS_TENSOR_PROD``)."""
     scale_levels: tuple[int, ...]
     """For each scale ``j`` of 0 … J-1, the resolution level at which it is computed: the
     level of the data its wavelet convolves, and of the maps that convolution gives. In 1.0.0,
@@ -423,7 +425,7 @@ class WaveletPlanSingleDomain(WaveletPlan):
     built without it (``_wavelet_plan_cartesian(..., lowpass=False)``, which only tests do) has
     a ``lowpass_level`` of J, one past its :attr:`levels`."""
     masks: MaskMaps | None
-    """The static masks and reweighting maps of the data (M-DOWN-MASK, M-MASK), or ``None``
+    """The static masks and reweighting maps of the data (M-DOWN-MASK-LINEAR, M-MASK), or ``None``
     when no value is missing."""
     _key: tuple[Any, ...] = field(repr=False)
 
@@ -508,7 +510,7 @@ class WaveletPlanSingleDomain(WaveletPlan):
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"downsample(level={level}, history={history!r}): a history is the tuple of the "
                 "scales of the convolutions applied to the map: () for the field, (j,) for "
-                "first-layer data convolved at scale j (maths.md M-DOWN-MASK)."
+                "first-layer data convolved at scale j (maths.md M-DOWN-MASK-LINEAR)."
             )
         if len(history) >= 2:
             raise ValueError(
@@ -528,51 +530,87 @@ class WaveletPlanSingleDomain(WaveletPlan):
                 f"{before}."
             )
 
-    def downsample_maps(self, level: int, history: History = ()) -> tuple[BoolMap, RealMap] | None:
-        """The static maps of one downsampling step, from ``level`` to ``level + 1``
-        (maths.md M-DOWN-MASK; STL ``downsample``), or ``None`` when no value is missing.
+    # A chain of M-DOWN-MASK-LINEAR: a map and its invalid pixels, 0 or 1, brought down the levels
+    # with no threshold between the steps. The field starts one at level 0, the modulus of a scale
+    # one at the level of that scale, from its layer-1 mask or, for the low-pass scale, from the
+    # invalid pixels of the low-pass map. What goes down is the numerator, the map with its
+    # invalid pixels set to 0; the value at a level is the numerator times 1 / (1 - f) there.
 
-        ``history`` holds the scales of the convolutions applied to the map being downsampled:
-        ``()`` for the field, ``(j,)`` for first-layer data convolved at scale ``j``, computed
-        at ``level`` or before (the two families of maps of M-DOWN-MASK). Returns the valid
-        input pixels, of the spatial shape at ``level``, and the reweighting 1 / (1 - f) of the
-        output, of the shape at ``level + 1``, 0 at invalid outputs: the ``valid`` and
-        ``reweight`` of ``DownsampleWeights``, before they are cast.
-        """
-        self.check_downsample(level, history)
-        if self.masks is None:
-            return None
-        masks = self.masks
-        if not history:
-            invalid = masks.full_res if level == 0 else masks.smooth_invalid[level]
-            reweight = masks.smooth_reweight[level + 1]
-        else:
-            (j,) = history
-            convolved_here = level == self.scale_levels[j]
-            invalid = masks.layer1[j] if convolved_here else masks.wav_invalid[(level, j)]
-            reweight = masks.wav_reweight[(level + 1, j)]
-        return ~invalid, reweight
+    def chain_level(self, history: History) -> int:
+        """The level where the chain of the maps of ``history`` starts: 0 for the field, ``()``,
+        the level of scale ``j`` for its modulus, ``(j,)``."""
+        return self.level_of(history[0]) if history else 0
 
-    def lowpass_maps(self) -> dict[History, tuple[BoolMap, RealMap]]:
-        """The static maps of the low-pass filter Φ at :attr:`lowpass_level`, as those of
-        :meth:`downsample_maps`, for each map it is applied to, by its history: ``()`` the field,
-        ``(j,)`` the modulus of scale j < J, ``(J,)`` that of the low-pass map (maths.md M-LOWPASS,
-        "With a mask"). Empty when no value is missing, or without the low-pass scale."""
+    def chain_valid(self) -> dict[History, BoolMap]:
+        """The valid pixels of the map that each chain starts from, by its history: ``()``, the
+        field; ``(j,)``, the modulus of scale j < J; ``(J,)``, that of the low-pass map (maths.md
+        M-DOWN-MASK-LINEAR, "Which maps"). Empty when no value is missing."""
         if self.masks is None:
             return {}
-        masks, level = self.masks, self.lowpass_level
+        histories = [(), *((j,) for j in range(self.J + int(self.has_lowpass)))]
+        masks = self.masks
+        return {h: ~_invalid(masks, self.scale_levels, h, self.chain_level(h)) for h in histories}
+
+    def chain_reweight(self) -> dict[tuple[int, History], RealMap]:
+        """Per ``(d, history)``, d a level above the start of the chain of ``history``: 1 / (1 - f)
+        there, 0 at the invalid pixels (maths.md M-DOWN-MASK-LINEAR). Empty when no value is
+        missing."""
+        if self.masks is None:
+            return {}
         return {
-            history: (~_invalid(masks, self.scale_levels, history, level), reweight)
-            for history, reweight in masks.lowpass_reweight.items()
+            **{(d, ()): reweight for d, reweight in self.masks.smooth_reweight.items()},
+            **{(d, (j,)): reweight for (d, j), reweight in self.masks.wav_reweight.items()},
         }
 
-    @abstractmethod
     def lowpass_static(self, maps: RealMap, history: History, tables: Any = None) -> RealMap:
         """Φ in NumPy float64, on ``maps`` ``(n, *level_shape)`` at :attr:`lowpass_level`, as the
-        loop applies it to a map of ``history`` (maths.md M-LOWPASS, "Realisation", "With a
-        mask"), for the checks of the plan when the operator is built. ``tables``: those
-        :func:`build_wavelet_plan_with_tables_single_domain` returned with this plan, or
+        loop applies it to a map of ``history`` (maths.md M-LOWPASS, "Realisation", "With a mask";
+        M-DOWN-MASK-LINEAR), for the checks of the plan when the operator is built: the invalid
+        pixels of the map set to 0 where its chain starts there, Φ, the reweighting. ``tables``:
+        those :func:`build_wavelet_plan_with_tables_single_domain` returned with this plan, or
         ``None``."""
+        out = self._phi_static(self._started(maps, history, self.lowpass_level), tables)
+        reweight = None if self.masks is None else self.masks.lowpass_reweight[history]
+        return out if reweight is None else np.asarray(out * reweight, dtype=np.float64)
+
+    def field_static(self, maps: RealMap, tables: Any = None) -> RealMap:
+        """The field ``maps`` ``(n, *spatial_shape)`` brought from level 0 to
+        :attr:`lowpass_level` in NumPy float64, as the loop does: its numerator there, with its
+        missing pixels set to 0 (maths.md M-DOWN-MASK-LINEAR). ``tables`` as for
+        :meth:`lowpass_static`."""
+        out = self._started(maps, (), 0)
+        for level in range(self.lowpass_level):
+            out = self._down_static(out, level, tables)
+        return out
+
+    def field_reads(self, window: BoolMap, tables: Any = None) -> BoolMap:
+        """The pixels of the field at level 0 that its map at :attr:`lowpass_level` reads on
+        ``window``; ``tables`` as for :meth:`lowpass_static`."""
+        found = window
+        for level in reversed(range(self.lowpass_level)):
+            found = self._down_reads(found, level, tables)
+        return found
+
+    def _started(self, maps: RealMap, history: History, level: int) -> RealMap:
+        """``maps`` with their invalid pixels set to 0 where the chain of ``history`` starts at
+        ``level``; as they are, a numerator, elsewhere and without a mask."""
+        if self.masks is None or self.chain_level(history) != level:
+            return maps
+        invalid = _invalid(self.masks, self.scale_levels, history, level)
+        return np.asarray(np.where(invalid, 0.0, maps), dtype=np.float64)
+
+    @abstractmethod
+    def _down_static(self, maps: RealMap, level: int, tables: Any) -> RealMap:
+        """The plain downsampling step of ``maps`` ``(n, *level_shape)`` from ``level`` to
+        ``level + 1``, in NumPy float64 (maths.md M-DOWN, M-DOWN-HEALPIX)."""
+
+    @abstractmethod
+    def _down_reads(self, window: BoolMap, level: int, tables: Any) -> BoolMap:
+        """The pixels at ``level`` that this step reads to give its outputs on ``window``."""
+
+    @abstractmethod
+    def _phi_static(self, maps: RealMap, tables: Any) -> RealMap:
+        """Φ of ``maps`` at :attr:`lowpass_level`, without a mask, in NumPy float64."""
 
     @abstractmethod
     def lowpass_reads(self, window: BoolMap, tables: Any = None) -> BoolMap:
@@ -598,16 +636,24 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         """:func:`build_wavelet_filters_cartesian`; 1D and 2D plans have no ``tables``."""
         return build_wavelet_filters_cartesian(self, backend_name, dtype, device)
 
-    def lowpass_static(self, maps: RealMap, history: History, tables: Any = None) -> RealMap:
-        """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_static`: the invalid inputs of a
-        map of ``history`` set to 0, the smoothing step without its stride
-        (``downsample_step_cartesian``), the reweighting. 1D and 2D plans have no ``tables``."""
-        valid, reweight = self.lowpass_maps().get(history, (None, None))
+    # 1D and 2D plans have no tables: the smoothing step, with and without its stride.
+
+    def _down_static(self, maps: RealMap, level: int, tables: Any) -> RealMap:
         axes = tuple(range(maps.ndim - self.ndim, maps.ndim))
-        inputs = maps if valid is None else np.where(valid, maps, 0.0)
+        return downsample_step_cartesian(
+            maps, smoothing_kernel_cartesian(self.ndim), self.pbc, axes
+        )
+
+    def _phi_static(self, maps: RealMap, tables: Any) -> RealMap:
+        axes = tuple(range(maps.ndim - self.ndim, maps.ndim))
         s = smoothing_kernel_cartesian(self.ndim)
-        out = downsample_step_cartesian(inputs, s, self.pbc, axes, decimate=False)
-        return np.asarray(out if reweight is None else out * reweight, dtype=np.float64)
+        return downsample_step_cartesian(maps, s, self.pbc, axes, decimate=False)
+
+    def _down_reads(self, window: BoolMap, level: int, tables: Any) -> BoolMap:
+        """The output n of the step is that of the smoothing without its stride at 2n
+        (M-DOWN)."""
+        first = np.indices((2,) * self.ndim).sum(axis=0) == 0  # of the 2 pixels per axis
+        return self.lowpass_reads(np.kron(window, first))
 
     def lowpass_reads(self, window: BoolMap, tables: Any = None) -> BoolMap:
         """Cartesian :meth:`WaveletPlanSingleDomain.lowpass_reads`: each output reads the
@@ -859,16 +905,15 @@ class WaveletFilters(ABC):
 
     _abstract: ClassVar[bool] = True
 
-    field_down: Mapping[int, tuple[Any, Any]]
-    """Per level d but the last, the ``(valid, reweight)`` maps of the field from d to d+1, or
-    no entry without missing values (``WaveletPlanSingleDomain.downsample_maps(d)``)."""
-    modulus_down: Mapping[tuple[int, int], tuple[Any, Any]]
-    """Per ``(d, j)``, d a level but the last and j a scale computed at d or before, the maps
-    of first-layer data convolved at j from d to d+1, or no entry without missing values
-    (``WaveletPlanSingleDomain.downsample_maps(d, (j,))``)."""
-    lowpass_down: Mapping[History, tuple[Any, Any]]
-    """Per history of a map the low-pass filter is applied to, its ``(valid, reweight)`` maps, or
-    no entry without missing values (``WaveletPlanSingleDomain.lowpass_maps``)."""
+    chain_valid: Mapping[History, Any]
+    """Per history, the valid pixels of the map that its chain starts from, or no entry without
+    missing values (``WaveletPlanSingleDomain.chain_valid``; maths.md M-DOWN-MASK-LINEAR)."""
+    chain_reweight: Mapping[tuple[int, History], Any]
+    """Per level and history, the reweighting 1 / (1 - f) of the numerator there, or no entry
+    without missing values (``WaveletPlanSingleDomain.chain_reweight``)."""
+    lowpass_reweight: Mapping[History, Any]
+    """Per history of a map the low-pass filter is applied to, the reweighting of its output, or
+    no entry without missing values (``MaskMaps.lowpass_reweight``)."""
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         _refuse_abstract(cls, "wavelet filters")
@@ -906,16 +951,12 @@ class WaveletFiltersCartesian(WaveletFilters):
     same at every level (M-WAV-2D, M-WAV-1D)."""
     smoothing: Any
     """The real smoothing kernel of the downsampling (M-SMOOTH-2D, M-SMOOTH-1D)."""
-    field_down: Mapping[int, tuple[Any, Any]]
-    """Per level d but the last, the ``(valid, reweight)`` maps of the field from d to d+1, or
-    no entry without missing values (``WaveletPlanSingleDomain.downsample_maps(d)``)."""
-    modulus_down: Mapping[tuple[int, int], tuple[Any, Any]]
-    """Per ``(d, j)``, d a level but the last and j a scale computed at d or before, the maps
-    of first-layer data convolved at j from d to d+1, or no entry without missing values
-    (``WaveletPlanSingleDomain.downsample_maps(d, (j,))``)."""
-    lowpass_down: Mapping[History, tuple[Any, Any]] = field(default_factory=dict)
-    """Per history of a map the low-pass filter is applied to, its ``(valid, reweight)`` maps, or
-    no entry without missing values (``WaveletPlanSingleDomain.lowpass_maps``)."""
+    chain_valid: Mapping[History, Any]
+    """As ``WaveletFilters.chain_valid``."""
+    chain_reweight: Mapping[tuple[int, History], Any]
+    """As ``WaveletFilters.chain_reweight``."""
+    lowpass_reweight: Mapping[History, Any] = field(default_factory=dict)
+    """As ``WaveletFilters.lowpass_reweight``."""
 
     # The hooks of WaveletFilters: the same tables at every level.
 
@@ -961,61 +1002,45 @@ def build_wavelet_filters_cartesian(
     """The arrays of ``plan`` on the backend ``backend_name``, cast once to ``dtype`` on
     ``device`` (reference, §3.1, rules 4 and 7)."""
     backend = _registry.backend_named(backend_name)
-    field_down, modulus_down = downsample_maps_of(plan, backend_name, dtype, device)
+    chains = chain_maps_of(plan, backend_name, dtype, device)
     return WaveletFiltersCartesian(
         kernels=backend.asarray(plan.bank(), COMPLEX[dtype], device),
         smoothing=backend.asarray(smoothing_kernel_cartesian(plan.ndim), dtype, device),
-        field_down=field_down,
-        modulus_down=modulus_down,
-        lowpass_down=lowpass_maps_of(plan, backend_name, dtype, device),
+        chain_valid=chains.valid,
+        chain_reweight=chains.reweight,
+        lowpass_reweight=chains.lowpass_reweight,
     )
 
 
-def lowpass_maps_of(
+class ChainMaps(NamedTuple):
+    """What :func:`chain_maps_of` returns: the fields of :class:`WaveletFilters` for missing
+    values."""
+
+    valid: dict[History, Any]
+    reweight: dict[tuple[int, History], Any]
+    lowpass_reweight: dict[History, Any]
+
+
+def chain_maps_of(
     plan: WaveletPlanSingleDomain, backend_name: str, dtype: FloatDType, device: Any
-) -> dict[History, tuple[Any, Any]]:
-    """The ``(valid, reweight)`` maps of the low-pass filter of ``plan``, per history of the map
-    it smooths, on the backend in ``dtype`` (``WaveletPlanSingleDomain.lowpass_maps``; maths.md
-    M-LOWPASS, "With a mask"). Empty without missing values. Shared by the filters of every
-    geometry."""
+) -> ChainMaps:
+    """The maps of the chains of ``plan`` (maths.md M-DOWN-MASK-LINEAR) on the backend: the valid
+    pixels each starts from, the reweighting of its numerator at every level above, and that
+    after the low-pass filter, computed in float64 by the plan and cast once to ``dtype``. Empty
+    without missing values. Shared by the filters of every geometry."""
     backend = _registry.backend_named(backend_name)
-    return {
-        history: (
-            backend.asarray(np.asarray(valid, dtype=bool), "bool", device),
-            backend.asarray(np.asarray(reweight, dtype=np.float64), dtype, device),
-        )
-        for history, (valid, reweight) in plan.lowpass_maps().items()
-    }
+    after_lowpass = {} if plan.masks is None else plan.masks.lowpass_reweight
 
+    def cast(reweight: RealMap) -> Any:
+        return backend.asarray(np.asarray(reweight, dtype=np.float64), dtype, device)
 
-def downsample_maps_of(
-    plan: WaveletPlanSingleDomain, backend_name: str, dtype: FloatDType, device: Any
-) -> tuple[dict[int, tuple[Any, Any]], dict[tuple[int, int], tuple[Any, Any]]]:
-    """The ``(valid, reweight)`` maps of every downsampling step of ``plan``, on the backend in
-    ``dtype``: per level ``d`` for the field, and per ``(d, j)`` for first-layer data convolved
-    at scale ``j`` (``WaveletPlanSingleDomain.downsample_maps``; M-DOWN-MASK). Empty without missing
-    values. Shared by the filters of every geometry."""
-    backend = _registry.backend_named(backend_name)
-
-    def maps(level: int, history: History = ()) -> tuple[Any, Any] | None:
-        found = plan.downsample_maps(level, history)
-        if found is None:
-            return None
-        valid = backend.asarray(np.asarray(found[0], dtype=bool), "bool", device)
-        reweight = backend.asarray(np.asarray(found[1], dtype=np.float64), dtype, device)
-        return valid, reweight
-
-    down_levels = plan.wavelet_levels[:-1]
-    field_down = {d: maps(d) for d in down_levels}
-    modulus_down = {
-        (d, j): maps(d, (j,))
-        for d in down_levels
-        for j, level in enumerate(plan.scale_levels)
-        if level <= d
-    }
-    return (
-        {d: m for d, m in field_down.items() if m is not None},
-        {k: m for k, m in modulus_down.items() if m is not None},
+    return ChainMaps(
+        valid={
+            history: backend.asarray(np.asarray(valid, dtype=bool), "bool", device)
+            for history, valid in plan.chain_valid().items()
+        },
+        reweight={key: cast(reweight) for key, reweight in plan.chain_reweight().items()},
+        lowpass_reweight={h: cast(reweight) for h, reweight in after_lowpass.items()},
     )
 
 
@@ -1097,8 +1122,8 @@ class WaveletOperator(ABC):
 
     @abstractmethod
     def downsample(self, x: Any, level: Any, *args: Any, **kwargs: Any) -> Any:
-        """One downsampling step of ``x``, from ``level`` to the next level (maths.md M-DOWN,
-        M-DOWN-MASK). Pure."""
+        """One downsampling step of ``x``, from ``level`` to the next level (maths.md M-DOWN;
+        with missing values M-DOWN-MASK-LINEAR, M-DOWN-MASK on a tensor product). Pure."""
 
     @abstractmethod
     def lowpass(self, x: Any, level: Any, *args: Any, **kwargs: Any) -> Any:
@@ -1293,42 +1318,56 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         return xp.reshape(out, (lead[0], plan.L, *lead[1:], *spatial))
 
     def downsample(self, x: Any, level: int, history: History = ()) -> Any:
-        """One normalised downsampling step of ``x``, from ``level`` to ``level + 1``, with the
-        masks and reweighting maps of the plan (maths.md M-DOWN, M-DOWN-MASK).
+        """One downsampling step of ``x``, from ``level`` to ``level + 1`` (maths.md M-DOWN), with
+        missing values the step of a chain (M-DOWN-MASK-LINEAR): the result is the numerator at
+        ``level + 1``, which goes down as it is, and :meth:`reweight` gives its values.
 
         ``x`` is ``(Nb, Nc, *O, *spatial)`` at ``level``; the result has the spatial shape of
-        ``level + 1``. ``history`` holds the scales of the convolutions applied to ``x``, and
-        says which maps apply when values are missing: ``()`` for the field, ``(j,)`` for
-        first-layer data convolved at scale ``j``, computed at ``level`` or before
-        (M-DOWN-MASK, M-MASK). Second-layer
-        data are never downsampled. Calls the hook ``_downsample`` with the weights of the
-        step. Pure.
+        ``level + 1``. ``history`` holds the scales of the convolutions applied to ``x``: ``()``
+        for the field, ``(j,)`` for first-layer data convolved at scale ``j``, computed at
+        ``level`` or before. Where the chain of ``history`` starts at ``level``, the invalid
+        pixels of ``x`` are set to 0; above, ``x`` is the numerator that the step before
+        returned. Second-layer data are never downsampled. Calls the hook ``_downsample`` with
+        the weights of the step. Pure.
         """
         plan, filters = self._plan, self._arrays("downsample")
         plan.check_downsample(level, history)
         lead, spatial = self._split(x, level, "downsample")
-        if not history:
-            maps = filters.field_down.get(level)
-        else:
-            maps = filters.modulus_down.get((level, history[0]))
-        valid, reweight = (None, None) if maps is None else maps
         xp = _registry.backend_named(self._data.backend).xp
         flat = xp.reshape(x, (lead[0], -1, *spatial))
-        weights = DownsampleWeights(filters._down_tables(level), valid, reweight)
+        valid = self._start_of(history, level)
+        weights = DownsampleWeights(filters._down_tables(level), valid)
         out = self._data._downsample(flat, weights, level)
         return xp.reshape(out, (*lead, *tuple(out.shape[2:])))
 
+    def reweight(self, x: Any, level: int, history: History = ()) -> Any:
+        """The values at ``level`` of the map of ``history`` whose numerator there is ``x``, as
+        :meth:`downsample` returns it: ``x`` times 1 / (1 - f), 0 at the invalid pixels (maths.md
+        M-DOWN-MASK-LINEAR). ``x`` itself without missing values, and at the level where its chain
+        starts. ``x`` is ``(..., *spatial)``. Pure."""
+        found = self._arrays("reweight").chain_reweight.get((level, history))
+        return x if found is None else x * found
+
+    def _start_of(self, history: History, level: int) -> Any:
+        """The valid pixels of the map of ``history`` at ``level`` if its chain starts there,
+        ``None`` otherwise and without missing values."""
+        if self._plan.chain_level(history) != level:
+            return None
+        return self._arrays("downsample").chain_valid.get(history)
+
     def lowpass(self, x: Any, level: int, history: History = ()) -> Any:
         """Φ x, the low-pass filter (maths.md M-LOWPASS): the smoothing of one downsampling step
-        without its stride, normalised with the masks and reweighting maps of the plan when values
-        are missing. A plan without the low-pass scale (built with
+        without its stride. With missing values it is the last step of the chain of the map, the
+        reweighting included (M-DOWN-MASK-LINEAR): the values, where :meth:`downsample` returns a
+        numerator. A plan without the low-pass scale (built with
         ``_wavelet_plan_cartesian(..., lowpass=False)``, by tests only) has none, and this
         raises.
 
         ``x`` is ``(Nb, Nc, *O, *spatial)`` at ``level``, the level of the low-pass filter
         (``lowpass_level``), and the result has its shape. ``history`` says what was applied to
         ``x`` before, as for :meth:`downsample`: ``()`` for the field, ``(j,)`` for the modulus of
-        scale j < J, ``(J,)`` for that of the low-pass map. Pure."""
+        scale j < J, ``(J,)`` for that of the low-pass map; ``x`` is the numerator that
+        :meth:`downsample` returned, or the map itself where its chain starts. Pure."""
         plan, filters = self._plan, self._arrays("lowpass")
         if not plan.has_lowpass:
             raise ValueError(
@@ -1344,7 +1383,8 @@ class WaveletOperatorSingleDomain(WaveletOperator):
                 "(j,) (maths.md M-LOWPASS)."
             )
         lead, spatial = self._split(x, level, "lowpass")
-        valid, reweight = (None, None) if plan.masks is None else filters.lowpass_down[history]
+        valid = self._start_of(history, level)
+        reweight = None if plan.masks is None else filters.lowpass_reweight[history]
         xp = _registry.backend_named(self._data.backend).xp
         flat = xp.reshape(x, (lead[0], -1, *spatial))
         weights = DownsampleWeights(filters._lowpass_tables(level), valid, reweight)

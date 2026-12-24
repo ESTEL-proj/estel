@@ -11,7 +11,7 @@ call sites; ``build_wavelet_plan_single_domain`` chooses the plan once, when it 
 **What is static, and where** (issue #166, decisions 2 and 7). The plan holds only what is small
 and static: the depth and the ``cell_ids`` of the data, the levels and their numbers of pixels,
 and the masks and reweighting maps of M-MASK-HEALPIX (one family for the field and one per scale of
-the first layer, as M-DOWN-MASK). The tables of T5.1 (``stencils_healpix``,
+the first layer, as M-DOWN-MASK-LINEAR). The tables of T5.1 (``stencils_healpix``,
 ``decimation_healpix``) are built in NumPy float64 when the filters are built, one set per level,
 cast at once to the operator's dtype (indices int32), and the float64 arrays are dropped: at
 ``nside`` 128 the stencils of one level take 900 MiB in float64 (#168). The kernel of M-WAV-HEALPIX
@@ -63,8 +63,7 @@ from ._operator import (
     WaveletFilters,
     WaveletPlanSingleDomain,
     _register_filters,
-    downsample_maps_of,
-    lowpass_maps_of,
+    chain_maps_of,
 )
 from ._tables_healpix import (
     DecimationHealpix,
@@ -120,25 +119,27 @@ class WaveletPlanHealpix(WaveletPlanSingleDomain):
         level = self.lowpass_level
         return decimation_healpix(self.level_cell_ids(level), self.depth - level, decimate=False)
 
-    def lowpass_static(
-        self, maps: RealMap, history: History, tables: PlanTablesHealpix | None = None
-    ) -> RealMap:
-        """HEALPix :meth:`WaveletPlanSingleDomain.lowpass_static`: the invalid inputs of a map of
-        ``history`` set to 0, the table of Φ (:meth:`smoothing_table`), the reweighting."""
-        valid, reweight = self.lowpass_maps().get(history, (None, None))
-        inputs = maps if valid is None else np.where(valid, maps, 0.0)
-        out = _apply_table_healpix(
-            self.smoothing_table(tables), np.asarray(inputs, dtype=np.float64)
-        )
-        return out if reweight is None else out * reweight
+    def _decimation_table(self, level: int, tables: PlanTablesHealpix | None) -> DecimationHealpix:
+        """The table of the step from ``level`` to ``level + 1``: that of ``tables``, built with
+        the plan, or built here without them."""
+        found = None if tables is None else tables.decimation.get(level)
+        return found or decimation_healpix(self.level_cell_ids(level), self.depth - level)
+
+    def _down_static(self, maps: RealMap, level: int, tables: PlanTablesHealpix | None) -> RealMap:
+        return _apply_table_healpix(self._decimation_table(level, tables), maps)
+
+    def _phi_static(self, maps: RealMap, tables: PlanTablesHealpix | None) -> RealMap:
+        return _apply_table_healpix(self.smoothing_table(tables), maps)
+
+    def _down_reads(self, window: BoolMap, level: int, tables: PlanTablesHealpix | None) -> BoolMap:
+        table = self._decimation_table(level, tables)
+        return _table_reads_healpix(table, window, self.level_shapes[level][0])
 
     def lowpass_reads(self, window: BoolMap, tables: PlanTablesHealpix | None = None) -> BoolMap:
         """HEALPix :meth:`WaveletPlanSingleDomain.lowpass_reads`: the pixels of the rows of the
         table of Φ whose output pixel is in ``window``."""
         table = self.smoothing_table(tables)
-        read = table.index[:, 0, 0][np.asarray(window, dtype=bool)[table.segment_ids]]
-        found: BoolMap = np.bincount(read, minlength=table.num_segments) > 0
-        return found
+        return _table_reads_healpix(table, window, table.num_segments)
 
     def _build_filters(
         self, backend_name: str, dtype: FloatDType, device: Any, tables: Any = None
@@ -177,18 +178,15 @@ class WaveletFiltersHealpix(WaveletFilters):
     """For each level of the plan, the tables of ``DataHealpix._conv``."""
     down: tuple[DownTablesHealpix, ...]
     """For each level but the last, the tables of the decimation to the next level."""
-    field_down: dict[int, tuple[Any, Any]]
-    """As ``WaveletFilters.field_down``: per level d but the last, the ``(valid, reweight)``
-    maps of the field from d to d + 1, or no entry without missing values."""
-    modulus_down: dict[tuple[int, int], tuple[Any, Any]]
-    """As ``WaveletFilters.modulus_down``: per ``(d, j)``, the maps of first-layer data
-    convolved at scale j from d to d + 1, or no entry without missing values."""
+    chain_valid: dict[History, Any]
+    """As ``WaveletFilters.chain_valid``."""
+    chain_reweight: dict[tuple[int, History], Any]
+    """As ``WaveletFilters.chain_reweight``."""
     lowpass: DownTablesHealpix
     """The tables of the low-pass filter Φ at the level of the last scale (maths.md M-LOWPASS,
     "HEALPix"): those of the decimation's smoothing without the decimation."""
-    lowpass_down: dict[History, tuple[Any, Any]]
-    """As ``WaveletFilters.lowpass_down``: per history of a map Φ smooths, its maps, or no
-    entry without missing values."""
+    lowpass_reweight: dict[History, Any]
+    """As ``WaveletFilters.lowpass_reweight``."""
 
     def _conv_tables(self, level: int) -> ConvTablesHealpix:
         """The tables of ``_conv`` at ``level``."""
@@ -331,8 +329,8 @@ def _masks_healpix(
     """The masks and reweighting maps of M-MASK-HEALPIX, from the tables of each level, each built
     once, and those tables, for the filters of the operator (module docstring); with the maps of
     the low-pass filter, from its table ``smoothing``, at the level of the last scale (maths.md
-    M-LOWPASS, "With a mask": one step of M-DOWN-MASK without the decimation, τ = 0.33, on the
-    field, the modulus of each scale and that of X)."""
+    M-DOWN-MASK-LINEAR, "HEALPix": the last step of the chain of the field and of that of the
+    modulus of each scale, and the one step of that of the modulus of X; τ = 0.33)."""
 
     def ids(level: int) -> NDArray[np.int64] | None:
         return None if static_ids is None else static_ids.at_level(level)
@@ -390,6 +388,13 @@ def _masks_healpix(
         smoothing=smoothing,
     )
     return masks, tables
+
+
+def _table_reads_healpix(table: DecimationHealpix, window: BoolMap, n_inputs: int) -> BoolMap:
+    """The input pixels, of ``n_inputs``, that ``table`` reads for its outputs on ``window``."""
+    read = table.index[:, 0, 0][np.asarray(window, dtype=bool)[table.segment_ids]]
+    found: BoolMap = np.bincount(read, minlength=n_inputs) > 0
+    return found
 
 
 def _apply_table_healpix(table: DecimationHealpix, values: RealMap) -> RealMap:
@@ -451,14 +456,14 @@ def build_wavelet_filters_healpix(
             or decimation_healpix(plan.level_cell_ids(level), plan.depth - level)
         )
 
-    field_down, modulus_down = downsample_maps_of(plan, backend_name, dtype, device)
+    chains = chain_maps_of(plan, backend_name, dtype, device)
     return WaveletFiltersHealpix(
         conv=tuple(conv(d) for d in plan.levels),
         down=tuple(down(d) for d in plan.wavelet_levels[:-1]),
-        field_down=field_down,
-        modulus_down=modulus_down,
+        chain_valid=chains.valid,
+        chain_reweight=chains.reweight,
         lowpass=cast(smoothing),
-        lowpass_down=lowpass_maps_of(plan, backend_name, dtype, device),
+        lowpass_reweight=chains.lowpass_reweight,
     )
 
 

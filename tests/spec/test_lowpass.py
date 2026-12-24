@@ -427,8 +427,10 @@ class TestSmoothing:
 class TestMasks:
     """The masks of the low-pass maps, built here from the steps of 1.0.0 (M-DOWN-MASK, M-MASK
     and their HEALPix forms) and Φ's threshold: m⁽ᴶ⁻¹⁾ for X; for an arm Φ D U_{j₁}, the layer-1
-    mask of j₁ brought to level J - 1 and thresholded; for Φ U_J, the mask of X. The direct check
-    takes the windows of the maps from the oracle, so their masks are checked here."""
+    mask of j₁ brought to level J - 1 and thresholded; for Φ U_J, the mask of X. These are the maps
+    of ``spec_maps_lowpass_*``, the rule of 1.0.0, which tensor products keep; the masks of the
+    statistics since LF52, whose windows the direct check takes from the oracle, are checked in
+    ``tests/spec/test_mask_linear.py`` (M-DOWN-MASK-LINEAR)."""
 
     @pytest.mark.parametrize("name", ["2d-periodic-mask", "2d-open-mask", "1d-open-mask"])
     def test_the_masks_of_cartesian_maps(self, name: str) -> None:
@@ -607,17 +609,19 @@ def _expected_single(name: str) -> dict[str, Any]:
     if case["geometry"] == "cartesian":
         ndim = case["ndim"]
         field, _ = common.spec_centre_data(case["x"], ndim, invalid, False)
-        maps = cartesian.spec_maps_lowpass_cartesian(field, ndim, J, L, case["pbc"], invalid)
+        maps = cartesian.spec_maps_lowpass_linear_cartesian(field, ndim, J, L, case["pbc"], invalid)
         windows = cartesian.spec_windows_lowpass_cartesian(
             case["x"].shape[2:], J, L, case["pbc"], maps
         )["maps"]
         proved = case["pbc"] and invalid is None
 
         def smooth(y: Any, m: Any) -> Any:
-            return cartesian.spec_smooth_masked_cartesian(y, m, ndim, case["pbc"])[0]
+            return cartesian.spec_downsample_linear_cartesian(
+                y, m, ndim, case["pbc"], 0, smooth=True
+            )[0]
     else:
         field, _ = common.spec_centre_data(case["x"], 1, invalid, False)
-        maps = healpix.spec_maps_lowpass_healpix(
+        maps = healpix.spec_maps_lowpass_linear_healpix(
             field, case["nside"], case.get("cell_ids"), J, L, invalid
         )
         windows = healpix.spec_windows_lowpass_healpix(J, maps)["maps"]

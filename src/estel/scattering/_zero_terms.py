@@ -6,19 +6,22 @@ window of a pair whatever the data, the covariance of that pair is 0 whatever th
 leaves it out, NaN and not computed, as a window of one pixel (M-COV, "The window").
 
 - :func:`zero_lowpass_pairs_single_domain` decides, when the operator is built, without the data:
-  Φ U_J = Φ|X - ⟨X⟩| from :data:`ZERO_TERMS_MAPS` random maps of level J-1, drawn from a seed
-  of the plan (:data:`ZERO_TERMS_SEED`), in NumPy float64; a pair is left out where Φ U_J varies
-  over its window by less than :data:`ZERO_TERMS_TOLERANCE` of its largest absolute value
-  there, for every map. On 1D, 2D and HEALPix data, through the hooks of their wavelet plans
-  (``lowpass_static``, ``lowpass_reads``).
-- :func:`zero_lowpass_pairs_static_single_domain` checks it, from the two patterns measured on
-  1,407 configurations of 1D and 2D data: X - ⟨X⟩ spanning a single direction over the pixels
-  that Φ reads on the window of the pair, which does not depend on the geometry, and a periodic
-  1D axis of 4 pixels at level J-1 without invalid pixel, which HEALPix data never have.
-  **Temporary**: at the release that ships the group LF57, LF33, LF6, LF60, it leaves the plan
-  for the tests (the maintainer's decision of 17 December 2026). Where the two disagree, the
-  plan keeps the first and warns with :class:`InternalInconsistencyWarning`, an error in the
-  tests.
+  Φ U_J = Φ|X - ⟨X⟩| from :data:`ZERO_TERMS_MAPS` random maps of level J-1, or fields of level 0
+  with missing values, drawn from a seed of the plan (:data:`ZERO_TERMS_SEED`), in NumPy
+  float64; a pair is left out where Φ U_J varies over its window by less than
+  :data:`ZERO_TERMS_TOLERANCE` of its largest absolute value there, for every map. On 1D, 2D and
+  HEALPix data, through the hooks of their wavelet plans (``lowpass_static``,
+  ``field_static``, ``lowpass_reads``, ``field_reads``).
+- :func:`zero_lowpass_pairs_static_single_domain` checks it, from two patterns, measured on 1,407
+  configurations of 1D and 2D data before LF52, and on 23,593 since: X - ⟨X⟩ spanning a single
+  direction over the pixels that Φ reads on the window of the pair, which does not depend on the
+  geometry, and a periodic 1D axis of 4 pixels at level J-1 where the reweighting after Φ is the
+  same at every pixel (without missing value, or with missing pixels half a period apart), which
+  HEALPix data never have. Since LF52 the first was met on partial HEALPix skies alone, beyond the
+  windows of one pixel. **Temporary**: at the release that ships the group LF57, LF33, LF6, LF60, it
+  leaves the plan for the tests (the maintainer's decision of 17 December 2026). Where the two
+  disagree, the plan keeps the first and warns with :class:`InternalInconsistencyWarning`, an error
+  in the tests.
 """
 
 from __future__ import annotations
@@ -53,7 +56,12 @@ _RANK_TOLERANCE = 1e-10
 
 _COLUMNS = 3
 """The columns of the map to X computed at a time by :func:`_single_direction`: few, since it
-stops at rank 2, and each costs Φ on a whole map of level J-1."""
+stops at rank 2, and each costs Φ on a whole map of level J-1, and with missing values the
+downsamplings of a whole field."""
+
+_FIELDS = 9
+"""The fields :func:`zero_lowpass_pairs_single_domain` brings down from level 0 at a time after
+the first, on data with missing values: it bounds the memory they take."""
 
 
 class InternalInconsistencyWarning(Warning):
@@ -117,10 +125,13 @@ def zero_lowpass_pairs_single_domain(
 ) -> tuple[Key, ...]:
     """The pairs of :func:`lowpass_pair_keys` whose covariance is 0 whatever the data (maths.md
     M-LOWPASS, "Terms that are 0 whatever the data"): those over whose window Φ U_J is constant
-    for every one of :data:`ZERO_TERMS_MAPS` random maps of level J-1, drawn from
-    :data:`ZERO_TERMS_SEED` on the valid pixels of x⁽ᴶ⁻¹⁾. A map of that level may take any
-    values there, so a pair left out is 0 for every input; at worst a pair kept is 0 for every
-    input. ``candidates`` holds the weights of every mean of the plan, keyed as
+    for every one of :data:`ZERO_TERMS_MAPS` random maps drawn from :data:`ZERO_TERMS_SEED`.
+    Without missing values, maps of level J-1, which may take any values there. With missing
+    values, what goes down to level J-1 is a numerator (M-DOWN-MASK-LINEAR), which few valid pixels
+    may leave with fewer directions than it has pixels: the maps are fields, drawn at level 0
+    and brought down as the loop does (``WaveletPlanSingleDomain.field_static``),
+    :data:`_FIELDS` at a time. A pair left out is 0 for every input; at worst a pair kept is 0
+    for every input. ``candidates`` holds the weights of every mean of the plan, keyed as
     ``_label_of_mean`` names them; ``tables`` those the plan was built with
     (``build_wavelet_plan_with_tables_single_domain``), or ``None``."""
     if not wavelets.has_lowpass:
@@ -128,12 +139,17 @@ def zero_lowpass_pairs_single_domain(
     x_window, pairs = _windows(wavelets, candidates)
     if x_window is None or not pairs:
         return ()
-    shape = wavelets.level_shapes[wavelets.lowpass_level]
+    masked = wavelets.masks is not None
+    shape = wavelets.level_shapes[0 if masked else wavelets.lowpass_level]
     rng = np.random.default_rng(ZERO_TERMS_SEED)
     # The first map, then the others for the pairs it leaves: the same maps as drawn together.
+    others = ZERO_TERMS_MAPS - 1
+    sizes = [_FIELDS] * (others // _FIELDS) + [others % _FIELDS] if masked else [others]
     left = dict(pairs)
-    for n_maps in (1, ZERO_TERMS_MAPS - 1):
-        x = _centred(_phi(wavelets, (), tables)(rng.standard_normal((n_maps, *shape))), x_window)
+    for n_maps in (1, *sizes):
+        drawn = rng.standard_normal((n_maps, *shape))
+        before = wavelets.field_static(drawn, tables) if masked else drawn
+        x = _centred(_phi(wavelets, (), tables)(before), x_window)
         arm = _phi(wavelets, (wavelets.J,), tables)(np.abs(x))
         left = {key: window for key, window in left.items() if _constant(arm, window)}
         if not left:
@@ -149,15 +165,17 @@ def zero_lowpass_pairs_static_single_domain(
     """The pairs of :func:`zero_lowpass_pairs_single_domain` found from the two patterns where
     they occur (maths.md M-LOWPASS, "Terms that are 0 whatever the data"), without random maps:
 
-    - X - ⟨X⟩ spans a single direction v, whatever x⁽ᴶ⁻¹⁾, over the pixels that Φ reads on the
+    - X - ⟨X⟩ spans a single direction v, whatever the data, over the pixels that Φ reads on the
       window of the pair, the valid pixels of X under the taps of Φ there
-      (``WaveletPlanSingleDomain.lowpass_reads``):
-      the centred linear map from the valid pixels of x⁽ᴶ⁻¹⁾ to them has rank at most 1. Then
-      Φ U_J = |c| Φ|v| on that window, and the pair is left out where Φ|v| is constant there;
-    - a periodic 1D axis of 4 pixels at level J-1 where x⁽ᴶ⁻¹⁾ has no invalid pixel, so that
-      Φ acts there without its mask: Φ removes the Nyquist mode, so X is a single frequency, |X|
-      has period 2, and Φ|X| is constant: every pair is left out. HEALPix data never have it:
-      a level of the sphere has 12 · 4^d pixels, or those of a partial sky, which is not periodic.
+      (``WaveletPlanSingleDomain.lowpass_reads``): the centred linear map to them, from the
+      pixels of x⁽ᴶ⁻¹⁾ or, with missing values, from the valid pixels of the field, has rank at
+      most 1. Then Φ U_J = |c| Φ|v| on that window, and the pair is left out where Φ|v| is
+      constant there;
+    - a periodic 1D axis of 4 pixels at level J-1 where the reweighting after Φ is the same at
+      every pixel (:func:`_flat_reweighting`): Φ removes the Nyquist mode, so X is a constant
+      plus a single frequency, |X - ⟨X⟩| has period 2, and Φ|X - ⟨X⟩| is constant: every pair is
+      left out. HEALPix data never have it: a level of the sphere has 12 · 4^d pixels, or those
+      of a partial sky, which is not periodic.
 
     ``tables`` as for :func:`zero_lowpass_pairs_single_domain`. Temporary: a check of
     :func:`zero_lowpass_pairs_single_domain` in the plan until the release that ships the group
@@ -180,15 +198,17 @@ def zero_lowpass_pairs_static_windows_single_domain(
     ``x_window``, and those of the pairs, ``pairs``, by their keys. For a tensor product of one
     block, whose keys and windows its loop holds (``_plan._zero_terms_tensor_prod``)."""
     shape = wavelets.level_shapes[wavelets.lowpass_level]
-    maps = wavelets.lowpass_maps()
-    unmasked = () not in maps or bool(maps[()][0].all())  # x⁽ᴶ⁻¹⁾ without invalid pixel
-    if wavelets.ndim == 1 and wavelets.pbc and unmasked and shape == (4,):
+    mask = wavelets.mask
+    four_pixels = wavelets.ndim == 1 and wavelets.pbc and shape == (4,)
+    if four_pixels and _flat_reweighting(wavelets):
         return tuple(pairs)
-    rows_valid = maps[(wavelets.J,)][0] if (wavelets.J,) in maps else np.ones(shape, dtype=bool)
-    # Shared by the pairs: the valid pixels of x⁽ᴶ⁻¹⁾, those Φ reads on the window of X, and
-    # the columns already computed, by their pixels.
-    inputs = maps[()][0] if () in maps else np.ones(shape, dtype=bool)
-    shared = _Shared(inputs, wavelets.lowpass_reads(x_window, tables), {}, tables)
+    rows_valid = wavelets.chain_valid().get((wavelets.J,), np.ones(shape, dtype=bool))
+    # Shared by the pairs: the pixels X is a linear map of, those of them that Φ reads on the
+    # window of X, and the columns already computed, by their pixels. Without a mask, the pixels
+    # of x⁽ᴶ⁻¹⁾, which take any values; with one, the valid pixels of the field at level 0, since
+    # the numerator at level J-1 may not (M-DOWN-MASK-LINEAR).
+    inputs = np.ones(shape, dtype=bool) if mask is None else ~mask
+    shared = _Shared(inputs, _reads(wavelets, x_window, tables), {}, tables)
     found = []
     for key, window in pairs.items():
         rows = wavelets.lowpass_reads(window, tables) & rows_valid
@@ -243,10 +263,30 @@ def zero_lowpass_pairs_tensor_prod(
     return tuple(left)
 
 
+def _flat_reweighting(wavelets: WaveletPlanSingleDomain) -> bool:
+    """Whether X is Φ of its numerator up to one factor: no mask, or a reweighting after Φ that is
+    the same at every pixel of the level, none invalid (M-DOWN-MASK-LINEAR)."""
+    if wavelets.masks is None:
+        return True
+    reweight = wavelets.masks.lowpass_reweight[()]
+    smallest, largest = float(np.min(reweight)), float(np.max(reweight))
+    return smallest > 0 and largest - smallest <= _RANK_TOLERANCE * largest
+
+
+def _reads(
+    wavelets: WaveletPlanSingleDomain, window: NDArray[np.bool_], tables: Any
+) -> NDArray[np.bool_]:
+    """The pixels that X reads on ``window``: of x⁽ᴶ⁻¹⁾ without a mask, of the field at level 0
+    with one."""
+    found = wavelets.lowpass_reads(window, tables)
+    return found if wavelets.mask is None else wavelets.field_reads(found, tables)
+
+
 @dataclass(frozen=True)
 class _Shared:
-    """What the pairs of :func:`zero_lowpass_pairs_static_single_domain` share: the valid pixels
-    of x⁽ᴶ⁻¹⁾, the pixels Φ reads on the window of X, the centred columns already computed,
+    """What the pairs of :func:`zero_lowpass_pairs_static_single_domain` share: the pixels X is a
+    linear map of (those of x⁽ᴶ⁻¹⁾, or with a mask the valid pixels of the field at level 0),
+    those of them that X reads on its window, the centred columns already computed,
     keyed by their pixels (a cache filled as the pairs need it), and the tables the plan was
     built with."""
 
@@ -264,10 +304,12 @@ def _single_direction(
     shared: _Shared,
 ) -> NDArray[np.float64] | None:
     """The direction v that X - ⟨X⟩ spans on the pixels ``rows`` (0 elsewhere, and 0 when it is
-    0 for every input), or ``None`` when the centred map from the valid pixels of x⁽ᴶ⁻¹⁾ to
-    those pixels has rank 2 or more. Its columns, one per valid pixel, are computed
+    0 for every input), or ``None`` when the centred map to those pixels, from the pixels of
+    ``shared.inputs``, has rank 2 or more. Its columns, one per input pixel, are computed
     :data:`_COLUMNS` at a time, and the rank of those found so far bounds that of the map from
-    below: the search stops at the first chunk that reaches 2.
+    below: the search stops at the first chunk that reaches 2. The rank is at most the number of
+    ``rows``, less one where they hold the window of X, over which every column has a zero mean:
+    where that bound is 1, the first column that is not 0 gives the direction.
 
     Only the pixels that Φ reads on ``rows`` need their own column: on ``rows``, that of any
     other pixel k is -⟨Φ e_k⟩ over the window of X, a constant. Those far pixels add the
@@ -275,16 +317,20 @@ def _single_direction(
     the pairs share, the columns computed included."""
     if not rows.any():
         return np.zeros(shape)
-    near = shared.inputs & wavelets.lowpass_reads(rows, shared.tables)
+    near = shared.inputs & _reads(wavelets, rows, shared.tables)
     far = shared.inputs & ~near & shared.read_by_x
     phi = _phi(wavelets, (), shared.tables)
-    size = int(np.prod(shape))
+    size = shared.inputs.size
+    at_most_one = int(rows.sum()) - int(not (x_window & ~rows).any()) <= 1
 
     def columns(chunk: NDArray[np.int64]) -> NDArray[np.float64]:
         key = tuple(int(k) for k in chunk)
         if key not in shared.columns:
             basis = (chunk[:, None] == np.arange(size)[None, :]).astype(np.float64)
-            centred = _centred(phi(basis.reshape(chunk.size, *shape)), x_window)
+            maps = basis.reshape(chunk.size, *shared.inputs.shape)
+            if wavelets.mask is not None:
+                maps = wavelets.field_static(maps, shared.tables)
+            centred = _centred(phi(maps), x_window)
             shared.columns.update({key: centred})
         return shared.columns[key][:, rows].T
 
@@ -298,10 +344,12 @@ def _single_direction(
             found = np.concatenate([found, chunk], axis=1)
             u, sigma, _ = np.linalg.svd(found, full_matrices=False)
             rank = int((sigma > _RANK_TOLERANCE * np.max(sigma)).sum()) if np.max(sigma) > 0 else 0
-            if rank >= 2:
+            if rank >= 2 and not at_most_one:
                 return None
-            if far_pixels:
+            if far_pixels or (at_most_one and np.max(sigma) > 0):
                 break  # the constant vector is in; the other far pixels add nothing
+        if at_most_one and found.size and np.abs(found).max() > 0:
+            break
     if not found.size or np.abs(found).max() == 0:
         return np.zeros(shape)  # rank 0: X - ⟨X⟩ is 0 there for every input
     # Rank 1: the direction of every column, placed on ``rows``.

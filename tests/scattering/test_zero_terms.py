@@ -47,15 +47,17 @@ def _numpy(x: Any) -> NDArray[Any]:
     return np.asarray(_registry.current_backend().to_numpy(x))
 
 
-def _open_two() -> NDArray[np.bool_]:
-    """20 pixels, 8 to 14 valid: at J = 3, level 2 keeps two valid pixels."""
-    mask = np.ones(20, dtype=bool)
-    mask[8:15] = False
+def _half_a_period_apart() -> NDArray[np.bool_]:
+    """16 pixels, 2 and 10 missing: at J = 3, level 2 has 4 pixels and the same missing fraction
+    at every pixel after Φ, so that X is a single frequency as without a mask
+    (M-DOWN-MASK-LINEAR)."""
+    mask = np.zeros(16, dtype=bool)
+    mask[[2, 10]] = True
     return mask
 
 
 def _first_missing() -> NDArray[np.bool_]:
-    """8 pixels, the first missing: level 1 keeps its 4 pixels, all valid."""
+    """8 pixels, the first missing: at J = 2 the missing fraction differs from pixel to pixel."""
     mask = np.zeros(8, dtype=bool)
     mask[0] = True
     return mask
@@ -64,13 +66,13 @@ def _first_missing() -> NDArray[np.bool_]:
 CASES = [
     pytest.param(
         Data1D,
-        (1, 1, 20),
-        False,
-        _open_two,
+        (1, 1, 16),
+        True,
+        _half_a_period_apart,
         3,
         1,
-        (("S3", 3, 3), ("S4", 0, 3, 3)),
-        id="1d-open-two-pixels",
+        (("S3", 3, 3), ("S4", 2, 3, 3), ("S4", 3, 3, 3)),
+        id="1d-periodic-four-pixels-mask",
     ),
     pytest.param(
         Data1D,
@@ -89,8 +91,8 @@ CASES = [
         _first_missing,
         2,
         1,
-        (("S3", 2, 2), ("S4", 0, 2, 2), ("S4", 1, 2, 2), ("S4", 2, 2, 2)),
-        id="1d-periodic-four-pixels-mask",
+        (),
+        id="1d-periodic-four-pixels-mask-none",
     ),
     pytest.param(Data2D, (1, 1, 8, 8), True, None, 2, 2, (), id="2d-every-term"),
 ]

@@ -529,10 +529,9 @@ def spec_downsample_healpix(x: Array, matrix: Array, invalid: Mask = None) -> tu
 
 
 def spec_missing_fraction_healpix(invalid: NDArray[np.bool_], matrices: Sequence[Array]) -> Array:
-    """The missing fraction of M-DOWN-MASK2 on HEALPix data, ``f = M_k … M_1 m``: the invalid
+    """The missing fraction of M-DOWN-MASK-LINEAR on HEALPix data, ``f = M_k … M_1 m``: the invalid
     pixels ``invalid`` of a map, as a 0/1 map, through the linear steps ``matrices``, in their
-    order. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("HEALPix"; register card LF52),
-    ahead of its engine (``docs/agents/value_changes.md``).
+    order. Implements M-DOWN-MASK-LINEAR ("HEALPix").
 
     Each matrix is a decimation of ``spec_decimation_healpix`` or, last, the smoothing Φ of
     ``spec_smoothing_healpix``. Their weights are not negative and each row sums to 1, on a
@@ -549,9 +548,8 @@ def spec_downsample_linear_healpix(
 ) -> tuple[Array, Mask]:
     """A map ``(..., N)`` through the linear steps ``matrices``, and its invalid pixels there,
     from its invalid pixels ``invalid``, with a mask through linear downsamplings. Implements
-    M-DOWN-MASK2 of ``docs/maths_step2.md`` ("HEALPix"; register card LF52), ahead of its engine
-    (``docs/agents/value_changes.md``): no statistic of the oracle calls it yet, and
-    ``spec_downsample_healpix`` (M-DOWN-MASK with the step of M-DOWN-HEALPIX) stays as it is.
+    M-DOWN-MASK-LINEAR ("HEALPix"), the rule of the statistics since LF52;
+    ``spec_downsample_healpix`` is that of 1.0.0 (M-DOWN-MASK with the step of M-DOWN-HEALPIX).
 
     ``y`` is the map a chain starts from: the field at level 0 with the mask of the data, or a
     first-layer modulus with its layer-1 mask (M-MASK-HEALPIX). ``matrices`` are the steps of
@@ -602,7 +600,7 @@ def spec_defaults_healpix(nside: int) -> dict[str, Any]:
         "wavelet": "HealpixWavelet",
         "gauge": "cosmo",
         "ellipsoid": "sphere",
-        "nan_threshold": NAN_THRESHOLD,
+        "nan_threshold": common.MASK_THRESHOLD,
         "border": 0,
         "decimation_radius": DECIMATION_RADIUS,
         "decimation_width": DECIMATION_WIDTH,
@@ -922,10 +920,9 @@ def spec_maps_linear_healpix(
     K: int = KERNEL_SIZE,  # noqa: N803
 ) -> dict[str, Any]:
     """The maps of ``spec_maps_healpix`` and their masks, with the masks through linear
-    downsamplings: the same keys, and ``"mask0"[d]``, the invalid pixels of the field at level
-    d. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("Which maps", "Layer masks",
-    "HEALPix"; register card LF52), ahead of its engine (``docs/agents/value_changes.md``), with
-    M-CONV-HEALPIX and M-MASK-HEALPIX: no statistic of the oracle calls it yet.
+    downsamplings: the same keys, and ``"mask0"[d]``, the invalid pixels of the field at level d.
+    Implements M-DOWN-MASK-LINEAR ("Which maps", "Layer masks", "HEALPix"), with M-CONV-HEALPIX and
+    M-MASK-HEALPIX.
 
     Two kinds of chains (``spec_downsample_linear_healpix``), each from its own start, with no
     threshold between its decimations: the field at level 0, its invalid pixels set to 0, with
@@ -1018,7 +1015,7 @@ def spec_statistics_centred_healpix(
     M-WIN, M-MASK-HEALPIX, M-S1 to M-S4 and M-CHAN.
 
     1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``).
-    2. The maps of that field (``spec_maps_healpix``) and their windows
+    2. The maps of that field (``spec_maps_linear_healpix``) and their windows
        (``spec_windows_centred_healpix``).
     3. S1, auto and cross, over the valid pixels of its own map, never corrected; S2, S3 and S4
        the covariances ``G - m_{i|k} conj(m_{k|i})`` over the window of their pair (S2 over that
@@ -1031,7 +1028,7 @@ def spec_statistics_centred_healpix(
     nb, nc = x.shape[:2]
     pairs = common._channel_pairs(cross_matrix, nc)
     field, out = common.spec_centre_data(x, 1, invalid, standardize)
-    maps = spec_maps_healpix(field, nside, cell_ids, J, L, invalid, K)
+    maps = spec_maps_linear_healpix(field, nside, cell_ids, J, L, invalid, K)
     windows = spec_windows_centred_healpix(J, maps)
     w, v = maps["first"], maps["second"]
 
@@ -1174,10 +1171,8 @@ def spec_maps_lowpass_linear_healpix(
     K: int = KERNEL_SIZE,  # noqa: N803
 ) -> dict[str, Any]:
     """The maps of ``spec_maps_lowpass_healpix`` and their masks, with the masks through linear
-    downsamplings: the same keys. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("HEALPix";
-    register card LF52), ahead of its engine (``docs/agents/value_changes.md``), with M-LOWPASS
-    ("HEALPix", "Maps"), M-CONV-HEALPIX and M-MASK-HEALPIX: no statistic of the oracle calls it
-    yet.
+    downsamplings: the same keys. Implements M-DOWN-MASK-LINEAR ("HEALPix"), with M-LOWPASS
+    ("HEALPix", "Maps"), M-CONV-HEALPIX and M-MASK-HEALPIX.
 
     Φ, the matrix of ``spec_smoothing_healpix`` at level J-1, is one more linear step of a chain,
     with one threshold after it and none before (``spec_downsample_linear_healpix``):
@@ -1273,7 +1268,7 @@ def spec_zero_lowpass_pairs_healpix(
 
     :data:`ZERO_TERMS_DRAWS` random fields, from :data:`ZERO_TERMS_SEED`, give X, centred over
     the window of S1[J], and Φ U_J = Φ|X - ⟨X⟩|, as ``spec_statistics_lowpass_healpix`` builds
-    them (``spec_maps_lowpass_healpix``), and the windows of the pairs
+    them (``spec_maps_lowpass_linear_healpix``), and the windows of the pairs
     (``spec_windows_lowpass_healpix``). A pair is 0 whatever the data where Φ U_J is constant over
     its window on every field: it varies there by less than :data:`ZERO_TERMS_THRESHOLD` of its
     largest absolute value there, or is 0 there. Not from the covariances: on HEALPix data a
@@ -1288,7 +1283,7 @@ def spec_zero_lowpass_pairs_healpix(
     for n_fields in (1, ZERO_TERMS_DRAWS - 1):
         x = rng.standard_normal((n_fields, 1, npix))
         field, _ = common.spec_centre_data(x, 1, invalid, False)
-        maps = spec_maps_lowpass_healpix(field, nside, cell_ids, J, L, invalid, K)
+        maps = spec_maps_lowpass_linear_healpix(field, nside, cell_ids, J, L, invalid, K)
         windows = spec_windows_lowpass_healpix(J, maps)
         centre = common.spec_window_mean(maps["X"], windows["S1"])
         lowpass = maps["X"] - centre[..., None]
@@ -1329,13 +1324,13 @@ def spec_statistics_lowpass_healpix(
     "Storage"), with M-COV, M-WIN, M-S1 to M-S4 and M-CHAN.
 
     As ``cartesian.spec_statistics_lowpass_cartesian``, with the maps of
-    ``spec_maps_lowpass_healpix`` and the windows of ``spec_windows_lowpass_healpix``: the wavelet
-    terms those of ``spec_statistics_centred_healpix`` (LF33); X always centred over its valid
-    pixels, since the plan proves no mean zero on HEALPix data, and every S2, S3 and S4 at J
-    corrected. There is no border. An empty window gives NaN (OP-3); a window of one pixel gives
-    NaN too, for S1 as for S2, S3 and S4 (M-COV, "The window"); so do the pairs whose covariance
-    is 0 whatever the data (``spec_zero_lowpass_pairs_healpix``; M-LOWPASS, "Terms that are 0
-    whatever the data").
+    ``spec_maps_lowpass_linear_healpix`` and the windows of ``spec_windows_lowpass_healpix``: the
+    wavelet terms those of ``spec_statistics_centred_healpix`` (LF33); X always centred over its
+    valid pixels, since the plan proves no mean zero on HEALPix data, and every S2, S3 and S4 at J
+    corrected. There is no border. An empty window gives NaN (OP-3); a window of one pixel gives NaN
+    too, for S1 as for S2, S3 and S4 (M-COV, "The window"); so do the pairs whose covariance is 0
+    whatever the data (``spec_zero_lowpass_pairs_healpix``; M-LOWPASS, "Terms that are 0 whatever
+    the data").
     """
     nb, nc = x.shape[:2]
     pairs = common._channel_pairs(cross_matrix, nc)
@@ -1343,7 +1338,7 @@ def spec_statistics_lowpass_healpix(
         x, nside, cell_ids, J, L, invalid, cross_matrix, standardize, K
     )
     field, _ = common.spec_centre_data(x, 1, invalid, standardize)
-    maps = spec_maps_lowpass_healpix(field, nside, cell_ids, J, L, invalid, K)
+    maps = spec_maps_lowpass_linear_healpix(field, nside, cell_ids, J, L, invalid, K)
     windows = spec_windows_lowpass_healpix(J, maps)
     centre = common.spec_window_mean(maps["X"], windows["S1"])
     lowpass = maps["X"] - centre[..., None]
