@@ -50,6 +50,7 @@ from bench._cases import (
     write_inputs,
 )
 from bench._oracle import Oracle, oracle_statistics
+from bench._thresholds import Significant, load_thresholds
 from bench.gpu_timings import QUICK, rows
 from bench.worker import first_call_overhead, measure
 
@@ -680,11 +681,19 @@ def test_comparison_of_two_commits_gives_the_ratios_of_each_round() -> None:
     assert (ratios["gradient"]["min"], ratios["gradient"]["max"]) == pytest.approx((0.95, 1.1))
     assert ratios["memory"]["ratios"] == pytest.approx([0.5, 0.75, 1.0])  # peak - baseline
     assert ratios["peak"]["median"] == pytest.approx(250 / 300)
-    verdict = comparison_verdict({"tiny": ratios})
+    twice = Significant(time=2.0, memory=2.0)
+    verdict = comparison_verdict({"tiny": ratios}, twice)
     assert verdict == {
         "below_1_in_every_round": ["tiny: forward"],
         "above_1.05_in_a_round": ["tiny: gradient"],
+        "significant_gain": [],
     }
+    # On the median (0.5 of 0.4, 0.5 and 0.9), at the factor included; each measure its factor.
+    halved = [(run(1.0, 2.0, 300), run(b, 1.1, 200)) for b in (0.4, 0.9, 0.5)]
+    found = comparison_verdict({"tiny": comparison_ratios(halved)}, twice)
+    assert found["significant_gain"] == ["tiny: forward", "tiny: memory"]
+    found = comparison_verdict({"tiny": comparison_ratios(halved)}, Significant(3.0, 2.0))
+    assert found["significant_gain"] == ["tiny: memory"]
     # A case with a synthesis has its ratio too, and the others none.
     timed = {"synthesis": "measured", "synthesis_seconds_per_evaluation": 1.0}
     slower = {**timed, "synthesis_seconds_per_evaluation": 2.0}
@@ -692,9 +701,36 @@ def test_comparison_of_two_commits_gives_the_ratios_of_each_round() -> None:
     assert synthesis["synthesis"]["median"] == 2.0
     assert "synthesis" not in ratios
     both = {"tiny": ratios, "syn": synthesis}
-    assert "syn: synthesis" in comparison_verdict(both)["above_1.05_in_a_round"]
+    assert "syn: synthesis" in comparison_verdict(both, twice)["above_1.05_in_a_round"]
     assert "| 2.000 (2.000 to 2.000) " in format_comparison(both)
+    faster = comparison_ratios([({**a, **slower}, {**a, **timed}) for a, _ in rounds])
+    found = comparison_verdict({"syn": faster}, Significant(time=2.0, memory=3.0))
+    assert found["significant_gain"] == ["syn: synthesis"]
     assert ratios["build"]["median"] == ratios["build_peak"]["median"] == 1
     assert "| 0.800 (0.500 to 0.900) | 1.000 (0.950 to 1.100) |" in format_comparison(
         {"tiny": ratios}
     )
+
+
+def test_the_thresholds_file_is_well_formed() -> None:
+    """``bench/thresholds.toml`` (LF62, question 2) loads; its values are the maintainers'."""
+    load_thresholds()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param("[significant\n", id="not-toml"),
+        pytest.param("[significant]\ntime = 2.0\n", id="one-factor"),
+        pytest.param("[significant]\ntime = 2.0\nmemory = 0.5\n", id="below-1"),
+        pytest.param("[significant]\ntime = inf\nmemory = 2.0\n", id="infinite"),
+        pytest.param("[significant]\ntime = 2.0\nmemory = 2.0\nbuild = 2.0\n", id="one-more"),
+    ],
+)
+def test_a_wrong_thresholds_file_is_refused(tmp_path: Path, content: str | None) -> None:
+    path = tmp_path / "thresholds.toml"
+    if content is not None:
+        path.write_text(content)
+    with pytest.raises(ValueError, match=r"one table, \[significant\], with \['memory', 'time'\]"):
+        load_thresholds(path)

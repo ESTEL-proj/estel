@@ -335,6 +335,13 @@ STL's statistics where a container run stored them for the same inputs. The resu
 Run it once with A = B to see the noise floor of the comparison on the machine: a ratio inside
 that range shows nothing.
 
+It also names the significant gains (`significant_gain`): the measures whose median ratio is at
+most 1 / the factor of [`thresholds.toml`](thresholds.toml), 2 for the times and 2 for the memory
+of the computation. Such a gain earns a minor version (`docs/policy/VERSIONING.md`), on the
+decision of a maintainer (the label `bench`); a smaller one is still a gain. The file is
+protected: humans choose the factors (reference, §6.3; LF62, question 2). Both commits are
+measured in the same session, so the thresholds hold no absolute time.
+
 `make bench` prints a table and writes `results/<date>-<machine>.json`: the description of each
 environment (CPU model and cores, memory, OS, Python and library versions, image), the ESTEL
 commit, the settings, the cases, and every run. `<machine>` comes from the CPU model
@@ -395,5 +402,5 @@ reference document of ESTEL will hold it from 1.0.0. Edit around the block, neve
 
 `tests/bench/` runs the harness on tiny cases (32 × 32, J = 2; a tensor product; a HEALPix
 sky at `nside` 4; a 1D field; a synthesis) in the fast tier, so that it cannot rot. The real cases never run in CI, and there is no GitHub workflow for the benchmark.
-`bench/thresholds.toml` (protected) does not exist yet: the thresholds are set with the benchmark
-of step 2a (LF62; reference, §6.3).
+The fast tier checks that `bench/thresholds.toml` is well formed, and applies no threshold: nothing
+gates a merge on a time (reference, §6.2).
