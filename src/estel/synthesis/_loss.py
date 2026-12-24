@@ -6,8 +6,7 @@ and filters of the running operator, the target's reference and its flattened st
 Called on the running field u, it computes the statistics of u with ``norm="ref"`` and the
 target's reference, the power spectrum last when the plan holds it, weights S3 and S4,
 flattens them as the vector of the loss (``STStatistics._to_loss_vector``: the real vector of
-the canonical set, maths.md M-CANON; the complex form of M-FLAT on HEALPix data) and
-returns the pure loss of ``estel.functional``.
+the canonical set, maths.md M-CANON) and returns the pure loss of ``estel.functional``.
 """
 
 from __future__ import annotations

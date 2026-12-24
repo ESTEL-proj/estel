@@ -196,10 +196,10 @@ class STStatistics:
         var are real, S1 to S4 and PS complex, with an imaginary part 0 for the auto S1 and S2
         and the diagonal of S4. J' is J + 1 on 1D, 2D and HEALPix data: the J wavelet scales, then
         the low-pass scale J, whose filter has orientation 0 only, NaN at the others (M-LOWPASS).
-        The view is built on demand from the compact storage. On 1D and 2D data and tensor
-        products the storage is the canonical set (M-CANON): the view rebuilds the coefficients it
-        leaves out, each from the coefficient it equals or is the conjugate of, and the terms whose
-        last filter is the low-pass filter have an imaginary part 0.
+        The view is built on demand from the compact storage, which is the canonical set
+        (M-CANON): the view rebuilds the coefficients it leaves out, each from the coefficient it
+        equals or is the conjugate of, and the terms whose last filter is the low-pass filter have
+        an imaginary part 0.
 
         On the statistics of a tensor product, each scale and orientation axis is one axis per
         block (maths.md M-S-TENSORPROD), and a view over 2 GiB, batch included, is refused: read the
@@ -266,8 +266,8 @@ class STStatistics:
         PS, and ``select(bin=0)`` the power spectrum alone. An axis that no selected family has
         raises an error listing the valid names.
 
-        On 1D and 2D data and tensor products the statistics store the canonical set (maths.md
-        M-CANON), and a selection keeps it where it can: along the scales, and for one channel pair
+        The statistics store the canonical set (maths.md M-CANON), and a selection keeps it
+        where it can: along the scales, and for one channel pair
         ``channel=(a, b)`` with a ≤ b. A selection along the orientations stores every
         coefficient selected, and one that selects the order c1 > c2 of a cross S4 at j1 = j2
         stores it, at the orientations that the other order stores, each rebuilt from the
@@ -339,22 +339,21 @@ class STStatistics:
         every batch element in turn, then the coefficients in the order of the full grid,
         without the positions where no coefficient exists.
 
-        On 1D and 2D data and tensor products, the vector holds the canonical set (maths.md
-        M-CANON): the coefficients that are stored, without those that equal another one or its
-        conjugate (in S4 at j1 = j2, l1 > l2 of an auto term and the order c1 > c2 of a cross pair;
-        on 1D data with L = 2, the orientation 1; in a tensor product, one of two conjugate
-        orientations at the scales whose blocks at a wavelet scale are all 1D blocks with L = 2).
-        A coefficient real by construction gives one value: mean, var, the auto S1 and S2, PS, the
-        diagonal of S4, and every term whose last filter is the low-pass filter (in every block of
-        a tensor product). Any other gives two, its real part then its imaginary part, the
-        cross-channel S1 and S2 included. The squared norm of the vector is the sum of the
-        squared moduli of these coefficients. After ``select``, the vector holds the coefficients
-        that the selection stores: the canonical ones, with those it had to rebuild (see
-        ``select``).
+        The vector holds the canonical set (maths.md M-CANON): the coefficients that are stored,
+        without those that equal another one or its conjugate (in S4 at j1 = j2, l1 > l2 of an
+        auto term and the order c1 > c2 of a cross pair; on 1D data with L = 2, the orientation 1;
+        in a tensor product, one of two conjugate orientations at the scales whose blocks at a
+        wavelet scale are all 1D blocks with L = 2). A coefficient real by construction gives one
+        value: mean, var, the auto S1 and S2, PS, the diagonal of S4, and every term whose last
+        filter is the low-pass filter (in every block of a tensor product). Any other gives two,
+        its real part then its imaginary part, the cross-channel S1 and S2 included. The squared
+        norm of the vector is the sum of the squared moduli of these coefficients. After
+        ``select``, the vector holds the coefficients that the selection stores: the canonical
+        ones, with those it had to rebuild (see ``select``).
 
-        After a reduction, and on HEALPix data, the vector is that of M-FLAT:
-        every coefficient, complex ones as their real and imaginary parts, except S1, S2 and PS,
-        of which only the real part is kept (OP-37), and mean and var, one real value each.
+        After a reduction, the vector is that of M-FLAT: every coefficient, complex ones as their
+        real and imaginary parts, except S1, S2 and PS, of which only the real part is kept
+        (OP-37), and mean and var, one real value each.
 
         Parameters
         ----------
@@ -375,9 +374,9 @@ class STStatistics:
 
     def _canonical(self) -> bool:
         """Whether :meth:`to_vector` and the loss read the canonical set (maths.md M-CANON, "The
-        vector"): statistics of a plan that computes it, not reduced. Reduced statistics keep the
-        vector of M-FLAT (M-CANON, "Reduced statistics")."""
-        return self._plan._canonical and self._reductions == _NO_REDUCTION
+        vector"): statistics that are not reduced. Reduced statistics keep the vector of M-FLAT
+        (M-CANON, "Reduced statistics")."""
+        return self._reductions == _NO_REDUCTION
 
     def _to_loss_vector(
         self,
@@ -389,16 +388,13 @@ class STStatistics:
         """The vector of the synthesis loss (M-SYN-LOSS; M-CANON, "The vector"; transfer document,
         Part IV, §22, "The vector of the synthesis loss").
 
-        Internal. On the canonical set (:meth:`_canonical`) it is the real vector of
-        :meth:`to_vector`, so that the loss, the squared distance of two such vectors, is the sum
-        of the squared moduli of the differences of the canonical coefficients (OP-39).
-        Otherwise it is the complex form of M-FLAT (STL's ``to_flatten(flatten_complex=False)``):
-        mean and var cast to complex, every complex coefficient kept whole. Families in the order
-        mean, var, S1 to S4, then PS; within each, the coefficients in the order of the full grid,
-        without the positions where no coefficient exists. ``mean_along_batch`` first averages
-        every family over the batch (one row); ``keep_batch_dim`` returns ``(Nb, n)`` (``(1, n)``
-        with ``mean_along_batch``) instead of one flat vector, in which each family holds every
-        batch element in turn. ``weights`` multiplies the families it names (STL's ``reweight``:
+        Internal. It is the real vector of :meth:`to_vector`, with options, so that the loss, the
+        squared distance of two such vectors, is the sum of the squared moduli of the differences
+        of the canonical coefficients (OP-39); the syntheses take no reduced statistics, whose
+        vector drops parts (OP-37). ``mean_along_batch`` first averages every family over the
+        batch (one row); ``keep_batch_dim`` returns ``(Nb, n)`` (``(1, n)`` with
+        ``mean_along_batch``) instead of one flat vector, in which each family holds every batch
+        element in turn. ``weights`` multiplies the families it names (STL's ``reweight``:
         ``{"S3": 3.5, "S4": 12.25}``) before the flattening.
         """
         backend = self._backend_object()
@@ -412,14 +408,11 @@ class STStatistics:
             )
         n_batch = int(self._buffer.shape[0])
         parts: list[Any] = []
-        canonical = self._canonical()
-        specs = _vector_specs(self._layout, True) if canonical else _complex_specs(self._layout)
+        specs = _vector_specs(self._layout, self._canonical())
         tables = _vector_tables(backend, specs, self._buffer)
         for grid, spec, found in zip(self._grids, specs, tables, strict=True):
             floats = _family_floats(backend, self._buffer, spec, found)
             x = xp.reshape(floats, (n_batch, -1))
-            if not canonical:
-                x = backend.real_pairs_to_complex(xp.reshape(floats, (n_batch, -1, 2)))
             if grid.name in weights:
                 x = x * weights[grid.name]
             if mean_along_batch:
@@ -916,12 +909,6 @@ def _vector_function(backend_name: str, layout: Layout, canonical: bool = False)
         )
 
     return backend.jit(vector)
-
-
-@functools.lru_cache(maxsize=64)
-def _complex_specs(layout: Layout) -> tuple[VectorSpec, ...]:
-    """For each family, its chunks in the order of its full grid, read as (re, im)."""
-    return tuple(_vector_spec(layout, grid, 2) for grid in layout.grids)
 
 
 # ---------------------------------------------------------------------- helpers

@@ -5,13 +5,11 @@ tasks T2.15, T3.7).
 The statistics are stored in one real buffer ``(Nb, n_floats)``: every coefficient STL computes,
 those of the low-pass scale on 1D, 2D and HEALPix data (maths.md M-LOWPASS), and no other, each
 real entry as one float (mean, var, the auto S1 and S2, the diagonal of S4, every entry of PS),
-each complex entry as two consecutive floats, (re, im). On 1D and 2D data and tensor products
-the buffer holds the canonical set (maths.md M-CANON; LF20): one entry of each group of
-coefficients that equal one another or their conjugates, the others being read from it
-(``FamilyGrid.turned``, ``exchanged``; :func:`unpack`), and the entries whose last
-filter is the low-pass filter as one float. On HEALPix data STL's conjugate duplicates are kept
-(reference, §10.5.8, option a) until their engine follows. Nothing is NaN: absent coefficients
-are not stored.
+each complex entry as two consecutive floats, (re, im). The buffer holds the canonical set
+(maths.md M-CANON; LF20): one entry of each group of coefficients that equal one another or their
+conjugates, the others being read from it (``FamilyGrid.turned``, ``exchanged``;
+:func:`unpack`), and the entries whose last filter is the low-pass filter as one float. Nothing is
+NaN: absent coefficients are not stored.
 
 :class:`Layout` describes the buffer, statically, by chunks (T3.7): for each family its full-grid
 view (``_grid.FamilyGrid``: named axes, coordinates, and its chunks, one per channel pair and
@@ -618,10 +616,9 @@ class GatherSingleDomain(NamedTuple):
     """How the dense S4 chunks, ``(Nb, n, n_orientations, 2)`` in the order of the buffer, are
     packed into the floats of S4, without the imaginary part of the diagonal (:func:`pack_runs`):
     one per orientation shape."""
-    s3_packs: tuple[Pack, ...] | None = None
-    """The same for the dense S3 chunks, in the canonical set (maths.md M-CANON): their entries
-    with j3 at the low-pass scale are real, and 1D data with L = 2 keep one orientation of two.
-    ``None`` where the floats of S3 are those of its dense chunks."""
+    s3_packs: tuple[Pack, ...]
+    """The same for the dense S3 chunks (maths.md M-CANON): their entries with j3 at the low-pass
+    scale are real, and 1D data with L = 2 keep one orientation of two."""
 
 
 @functools.lru_cache(maxsize=64)
@@ -681,7 +678,7 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
                 if j1 <= j2
                 and (j1, j2, j3) in plan.s4
                 # The order c1 > c2 of a cross S4 at j1 = j2 is not computed (M-CANON).
-                and not (plan._canonical and j1 == j2 and c1 > c2)
+                and not (j1 == j2 and c1 > c2)
             ],
         )
         for j3 in second
@@ -747,7 +744,7 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
         s3=tables(s3_row, s3_chunks),
         s4=tables(s4_row, s4_chunks),
         s4_packs=pack_runs(layout, "S4"),
-        s3_packs=pack_runs(layout, "S3") if plan._canonical else None,
+        s3_packs=pack_runs(layout, "S3"),
     )
 
 

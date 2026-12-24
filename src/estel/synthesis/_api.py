@@ -3,10 +3,9 @@
 
 A synthesis looks for fields u whose statistics match those of a target, with STL's settings:
 the pre-filter of the geometry, the standardisation of the target, the Gaussian start, the
-weighted loss on the flattened statistics, the 2D power spectrum included (on 2D data the vector
-of the canonical set, maths.md M-CANON; on HEALPix data the complex form of M-FLAT, until its
-engine follows), and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). What ESTEL adds is
-checkpoints (maths.md §5.8).
+weighted loss on the vector of the canonical set (maths.md M-CANON), the 2D power spectrum
+included, and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). What ESTEL adds is checkpoints
+(maths.md §5.8).
 In 1.0.0 the fields are periodic 2D fields or full HEALPix skies, without missing values (LF47);
 HEALPix fields are synthesised without the pre-filter and without the spectrum (OP-77, LF24).
 Syntheses run on the PyTorch backend only (LF1).

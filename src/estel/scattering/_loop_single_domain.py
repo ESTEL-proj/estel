@@ -159,7 +159,7 @@ def values_single_domain(
                     )
                 # In the canonical set (M-CANON): the filter of the low-pass scale is real, and
                 # 1D data with L = 2 keep the first of their two conjugate orientations.
-                lowpass = plan._canonical and plan.has_lowpass and j3 == plan.J
+                lowpass = plan.has_lowpass and j3 == plan.J
                 kept = (0,) if plan.paired and not lowpass else None
                 piece = _Piece("first", len(found), fix, plan.orientations_at(j3), lowpass, kept)
                 pending, pieces = [*pending, *found], [*pieces, piece]

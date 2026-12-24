@@ -341,8 +341,8 @@ class STPlan(_SharedFields):
     # call where they would branch on the class of the plan: _operator_name, a constant of the
     # class; _check_data, _build_filters and _values, for the computation; _layout,
     # _check_reference and _self_reference, for the normalisation; _content, for the files;
-    # _spectrum_plan, _canonical and the constants _full_grid_limit, _select_axes and _reducible,
-    # for the accessors of STStatistics. Each implementation calls the function of its geometry.
+    # _spectrum_plan and the constants _full_grid_limit, _select_axes and _reducible, for the
+    # accessors of STStatistics. Each implementation calls the function of its geometry.
 
     __slots__ = ()
     _key: tuple[Any, ...]
@@ -367,12 +367,6 @@ class STPlan(_SharedFields):
     def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
         """The plan of the 2D power spectrum of the statistics, or ``None`` without it (maths.md
         M-PS-2D)."""
-        raise NotImplementedError
-
-    @property
-    def _canonical(self) -> bool:
-        """Whether the statistics are the canonical set (maths.md M-CANON; LF20), which
-        ``STStatistics.to_vector`` and the loss of the syntheses then read."""
         raise NotImplementedError
 
     def __hash__(self) -> int:
@@ -560,17 +554,11 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         return orientations_at_single_domain(j, self.J, self.L)
 
     @property
-    def _canonical(self) -> bool:
-        """Whether the statistics are the canonical set (maths.md M-CANON): on 1D and 2D data,
-        until the engine of HEALPix data follows (LF20, task 3)."""
-        return self.geometry._geometry != "healpix"
-
-    @property
     def paired(self) -> bool:
         """Whether the two orientations are a filter and its conjugate, of which the canonical set
         keeps the first: 1D data with L = 2 (maths.md M-WAV-1D; M-CANON, "Conjugate
         orientations")."""
-        return self._canonical and self.geometry._geometry == "1d" and self.L == 2
+        return self.geometry._geometry == "1d" and self.L == 2
 
     def arms_at(self, j3: int) -> tuple[tuple[int], ...]:
         """The orientations of each arm of the scale ``j3`` of :attr:`second_layer`, as the rows
@@ -1038,11 +1026,6 @@ class STPlanTensorProd(STPlan):
     @property
     def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
         return None  # ESTEL 1.0.0 has no spectrum of a tensor product
-
-    @property
-    def _canonical(self) -> bool:
-        """Whether the statistics are the canonical set (maths.md M-CANON): always."""
-        return True
 
     @property
     def paired(self) -> tuple[bool, ...]:
