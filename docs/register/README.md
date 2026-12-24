@@ -106,7 +106,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
-| [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | — | Mathematical choice |
+| [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | whether a 2D target is pre-filtered after all, where the filter is defined, given what its corners do to a synthesis of index 0 or 1 | Mathematical choice |
 | [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a.4 | — | Mathematical choice |
 | [LF11](LF11.md) | Plotting, diagnostics and gaussianise | 2a.X | the generator of `gaussianise`, after the comparison: the default, one function with `method=` or several, the names | New feature |
 

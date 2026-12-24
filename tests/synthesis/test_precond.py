@@ -1,5 +1,5 @@
-"""The preconditioning of a synthesis (card LF70; maths.md M-SYN-PRECOND): with the spectrum in
-the loss, L-BFGS optimises a variable v, of which the running field is a filtered copy,
+"""The preconditioning of a synthesis (card LF70; maths.md M-SYN-PRECOND): on 2D data,
+L-BFGS optimises a variable v, of which the running field is a filtered copy,
 u = F⁻¹(A F(v)).
 
 Section 5 of ``docs/maths.md`` has no oracle (transfer document, Part IV, §22, "No oracle for the
@@ -19,7 +19,8 @@ import numpy as np
 import pytest
 
 import estel
-from estel import Data2D, _config
+from estel import Data2D, DataHealpix, _config
+from estel.backend import _registry
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_mask
 from estel.synthesis import _api, _checkpoints
@@ -39,6 +40,12 @@ from estel.synthesis._init import (
 )
 
 pytestmark = pytest.mark.maths("M-SYN-PRECOND")
+
+
+class _StopError(Exception):
+    """Raised by the spy of ``Backend.lbfgs`` once it has recorded its call."""
+
+
 N = 16
 OPTIONS: dict[str, Any] = {"st_kwargs": {"J": 2}, "seed": 3}
 
@@ -140,10 +147,46 @@ def test_field_has_no_power_beyond_the_disc_and_its_loss_is_the_loss(backend: Ba
     assert result.losses[-1] < result.losses[0]
 
 
-def test_without_the_spectrum_the_variable_is_the_field(backend: Backend) -> None:
-    """Without the spectrum in the loss, no power law and no variable: L-BFGS optimises u."""
-    result = estel.synthesize_from_maps(_target(), compute_PS=False, max_iter=1, **OPTIONS)
+def test_without_the_spectrum_the_law_is_that_of_s2(backend: Backend) -> None:
+    """Without the spectrum in the loss, the filter is that of the power law read from S2, the
+    one of the start (M-SYN-INIT, "Without a spectrum"), and the field has no power beyond the
+    disc; on HEALPix data there is no law and no variable."""
+    result = estel.synthesize_from_maps(_target(), compute_PS=False, max_iter=4, **OPTIONS)
+    said = result.manifest["preconditioning"]
+    assert said["kind"] == "power_law"
+    assert said["index"] == result.manifest["start"]["index"]
+    transform = np.fft.fft2(np.asarray(backend.to_numpy(result.field)))
+    assert np.abs(transform[..., ~nyquist_mask((N, N))]).max() <= 1e-12 * np.abs(transform).max()
+    sky = DataHealpix(np.random.default_rng(4).standard_normal((1, 1, 192)), depth=2)
+    on_sphere = estel.synthesize_from_maps(sky, max_iter=1)
+    assert on_sphere.manifest["preconditioning"] == {"kind": "none"}
+
+
+def test_without_a_law_the_loss_is_that_of_the_projected_field(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M-SYN-LOSS, "The projection": where no power law exists on 2D data, L-BFGS optimises u,
+    and the loss is computed on P(u): power added beyond the disc changes nothing to it, and the
+    field of a run has none."""
+    monkeypatch.setattr(_api, "_power_law_2d", lambda *_: None)
+    target = _target(1)
+    init = np.random.default_rng(2).standard_normal((N, N))
+    result = estel.synthesize_from_maps(target, init=init, max_iter=4, **OPTIONS)
     assert result.manifest["preconditioning"] == {"kind": "none"}
+    transform = np.fft.fft2(np.asarray(backend.to_numpy(result.field)))
+    assert np.abs(transform[..., ~nyquist_mask((N, N))]).max() <= 1e-12 * np.abs(transform).max()
+    calls: list[Any] = []
+
+    def spy(fun: Any, x0: Any, **settings: Any) -> Any:
+        calls.append((fun, x0))
+        raise _StopError
+
+    monkeypatch.setattr(_registry.backend_named(backend.name), "lbfgs", spy)
+    with pytest.raises(_StopError):
+        estel.synthesize_from_maps(target, init=init, max_iter=4, **OPTIONS)
+    ((fun, x0),) = calls
+    corner = backend.asarray((-1.0) ** np.add.outer(np.arange(N), np.arange(N)), "float64")
+    assert float(fun(x0 + 5.0 * corner)) == pytest.approx(float(fun(x0)), rel=1e-12)
 
 
 def test_one_filter_per_map_and_channel_with_a_reference_per_map(backend: Backend) -> None:

@@ -5,11 +5,11 @@ Section 5 of ``docs/maths.md`` has no oracle (transfer document, Part IV, §22, 
 syntheses"): these tests check the start against the definitions of M-SYN-INIT and M-SYN-NYQ
 directly, written here in NumPy. The start is ``(n_batch, Nc, N1, N2)``, or ``running_shape``.
 The initial field given is used as it is. The Gaussian start is a white noise of unit variance
-drawn from an explicit key, coloured by the power law fitted on the binned spectrum of the
-target and lifted above it in every bin when the loss holds the spectrum, and scaled to the
-variance of the target otherwise (LF59). Then comes the pre-filter, which sets to 0 every mode
-outside the disc k₁² + k₂² ≤ (min(N₁, N₂)/2)² and keeps the others; without a spectrum, the
-scaling follows it. The statistical thresholds are five standard deviations of the estimator,
+drawn from an explicit key, coloured on 2D data by the power law fitted on the binned spectrum
+of the target and lifted above it in every bin when the loss holds the spectrum, on its S2 and
+at every scale otherwise, and scaled to the variance of the target on HEALPix data (LF59). Then
+comes the pre-filter, which sets to 0 every mode outside the disc k₁² + k₂² ≤ (min(N₁, N₂)/2)²
+and keeps the others. The statistical thresholds are five standard deviations of the estimator,
 computed from the number of pixels or of modes kept.
 """
 
@@ -33,7 +33,9 @@ from estel.synthesis import _checkpoints
 from estel.synthesis._api import _first_field, _maps_setup, _running_data, _start
 from estel.synthesis._init import (
     STEEPEST_INDEX,
+    ScaleGains,
     fit_power_law_2d,
+    fit_power_law_s2_2d,
     gaussian_start,
     kept_modes_2d,
     scaled_to_variance,
@@ -237,36 +239,105 @@ def test_gaussian_start_is_the_white_noise_coloured_by_the_power_law(backend: Ba
     assert 2.0 < index < 4.0
 
 
-@pytest.mark.parametrize(("n", "n_batch"), [(16, 1), (16, 2), (32, 1), (32, 2)])
-def test_start_without_a_spectrum_has_the_variance_of_the_target(
-    backend: Backend, n: int, n_batch: int
+def _gains_by_mode(
+    backend: Backend,
+    shape: tuple[int, int],
+    J: int,  # noqa: N803
+) -> tuple[np.ndarray, np.ndarray]:
+    """|f| and G_j of each mode the pre-filter keeps but 0, ``(J + 1, modes)``, measured through
+    the operator, with no use of its kernels: S2 of √2 cos(2π f·x + φ), a field of unit
+    variance, averaged over φ = 0 and π/2, where the aliases of ±k cancel, and over the
+    orientations; the low-pass scale last."""
+    f1, f2 = (
+        f.reshape(-1) for f in np.meshgrid(*(np.fft.fftfreq(n) for n in shape), indexing="ij")
+    )
+    inside = nyquist_mask(shape).reshape(-1) & (np.hypot(f1, f2) > 0)
+    f1, f2 = f1[inside], f2[inside]
+    grid1, grid2 = np.meshgrid(*(np.arange(n) for n in shape), indexing="ij")
+    phase = 2 * np.pi * (f1[:, None, None] * grid1 + f2[:, None, None] * grid2)
+    waves = math.sqrt(2.0) * np.stack([np.cos(phase), np.sin(phase)])  # (2, modes, *shape)
+    data = Data2D(waves.reshape(-1, 1, *shape), pbc=True)
+    stats = estel.STOperator(data, J, standardize=False, compute_PS=False).apply(data, norm="none")
+    s2 = np.asarray(backend.to_numpy(stats.full_grid("S2"))).real[:, 0, 0]
+    per_scale = np.concatenate([s2[:, :-1].mean(axis=-1), s2[:, -1:, 0]], axis=-1)
+    return np.hypot(f1, f2), per_scale.reshape(2, -1, J + 1).mean(axis=0).T
+
+
+@pytest.mark.parametrize("shape", [(16, 16), (16, 24)])
+def test_without_a_spectrum_the_law_is_read_from_s2(
+    backend: Backend, shape: tuple[int, int]
 ) -> None:
-    """Without a spectrum in the target's statistics (M-SYN-INIT, "Without a spectrum"): the
-    white noise of the seed, pre-filtered, the batch scaled together so that its variance, about
-    its mean, is the target's to 1e-12: 1 for a single standardised target, not the fraction
-    of modes the pre-filter keeps (OP-73)."""
-    target = Data2D(np.random.default_rng(3).standard_normal((1, 1, n, n)) * 3.0, pbc=True)
-    setup = _maps_setup(backend, target, (n_batch, 1, n, n), True, False, {"J": 2})
-    assert setup.target_op.plan._spectrum_plan is None
-    reference = setup.objective.reference
+    """M-SYN-INIT, "Without a spectrum": the start is the white noise coloured by the law whose
+    expected S2 has the slope of the target's over the wavelet scales, and is at least the
+    target's S2 at every scale, the low-pass scale included, and equal at one. The S2 expected
+    of a spectrum is computed from the gain of each mode, measured through the operator."""
+    J = 2  # noqa: N806
+    x = np.random.default_rng(3).standard_normal((2, 2, *shape)).cumsum(axis=-1)
+    setup = _maps_setup(backend, Data2D(x, pbc=True), (2, 2, *shape), False, False, {"J": J})
+    start, said = _first_field(backend, "gaussian", 7, setup.objective, "float64")
+    assert said["kind"] == "power_law"
+    assert np.shape(said["index"]) == (2, 2)  # one law per map and channel
+    f, gains = _gains_by_mode(backend, shape, J)
+    sigma = np.asarray(backend.to_numpy(setup.objective.reference.s2_sqrt)).real
+    noise = np.fft.fft2(backend.to_numpy(gaussian_start(backend, 7, (2, 2, *shape), "float64")))
+    actual = np.fft.fft2(backend.to_numpy(start))
+    for b, c in itertools.product(range(2), range(2)):
+        beta, log_a = said["index"][b][c], said["log_amplitude"][b][c]
+        target = np.append((sigma[b, c, :J] ** 2).mean(axis=-1), sigma[b, c, J, 0] ** 2)
+        ratio = math.exp(log_a) * (gains * f**-beta).sum(axis=-1) / math.prod(shape) / target
+        assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-9)
+        assert beta == 4.0 or np.polyfit(np.arange(J), np.log(ratio[:J]), 1)[0] == pytest.approx(
+            0.0, abs=1e-9
+        )
+        amplitude = np.sqrt(_law_power(shape, log_a, beta))
+        amplitude[0, 0] = 1.0
+        expected = noise[b, c] * amplitude
+        np.testing.assert_allclose(actual[b, c], expected, atol=1e-11 * np.abs(expected).max())
+
+
+def test_law_of_s2_with_one_scale_is_white_and_the_index_is_bounded() -> None:
+    """With J = 1 no slope exists and the index is 0; an index from -4 to 4 is found exactly,
+    blue ones included, and one outside gives the nearer bound. The amplitude is still the
+    smallest that puts the law at or above every scale."""
+    frequencies = np.array([0.05, 0.1, 0.2, 0.4])
+    one = ScaleGains(frequencies, np.array([[0.0, 0.1, 0.5, 1.0], [1.0, 0.5, 0.1, 0.0]]))
+    law = fit_power_law_s2_2d(np.array([[[2.0, 3.0]]]), one)
+    assert float(law.beta[0, 0]) == 0.0
+    assert math.exp(float(law.log_amplitude[0, 0])) == pytest.approx(3.0 / 1.6)
+    two = ScaleGains(frequencies, np.array([[0, 0, 0.5, 1.0], [0, 1.0, 0.5, 0], [1.0, 0.5, 0, 0]]))
+    for beta, expected in ((7.0, 4.0), (2.5, 2.5), (-3.0, -3.0), (-90.0, -4.0)):
+        s2 = np.matmul(two.gains, frequencies**-beta)
+        law = fit_power_law_s2_2d(s2[None, None], two)
+        assert float(law.beta[0, 0]) == pytest.approx(expected, abs=1e-9)
+        ratio = np.exp(law.log_amplitude) * np.matmul(two.gains, frequencies**-expected) / s2
+        assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-8)
+
+
+@pytest.mark.parametrize("n_batch", [1, 2])
+def test_start_on_healpix_data_has_the_variance_of_the_target(
+    backend: Backend, n_batch: int
+) -> None:
+    """On HEALPix data, which have no power law (M-SYN-INIT, "On HEALPix data"): the white noise
+    of the seed, the batch scaled together so that its variance, about its mean, is the target's
+    to 1e-12: 1 for a single standardised target."""
+    target = DataHealpix(np.random.default_rng(3).standard_normal((1, 1, 192)) * 3.0, depth=2)
+    setup = _maps_setup(backend, target, (n_batch, 1, 192), True, False, {"J": 2})
     start, said = _first_field(backend, "gaussian", 7, setup.objective, "float64")
     assert said == {"kind": "white"}
     actual = backend.to_numpy(start)
-    assert actual.var() == pytest.approx(float(backend.to_numpy(reference.var)[0, 0]), rel=1e-12)
     assert actual.var() == pytest.approx(1.0, rel=1e-12)
-    noise = backend.to_numpy(gaussian_start(backend, 7, (n_batch, 1, n, n), "float64"))
-    filtered = _definition(noise)
-    np.testing.assert_allclose(actual, filtered * math.sqrt(1.0 / filtered.var()), atol=1e-12)
+    noise = backend.to_numpy(gaussian_start(backend, 7, (n_batch, 1, 192), "float64"))
+    np.testing.assert_allclose(actual, noise * math.sqrt(1.0 / noise.var()), atol=1e-12)
 
 
-def test_start_without_a_spectrum_takes_the_batch_mean_of_the_reference_variance(
+def test_start_on_healpix_data_takes_the_batch_mean_of_the_reference_variance(
     backend: Backend,
 ) -> None:
     """With ``mean_field=True`` and targets of different means, the batch mean of ``var_ref``
     is below 1 (M-SYN-TARGET, item 4), and the start has that variance, not 1."""
-    x = np.random.default_rng(4).standard_normal((3, 1, 16, 16))
-    target = Data2D(x + np.array([0.0, 2.0, 5.0])[:, None, None, None], pbc=True)
-    setup = _maps_setup(backend, target, (2, 1, 16, 16), True, False, {"J": 2})
+    x = np.random.default_rng(4).standard_normal((3, 1, 192))
+    target = DataHealpix(x + np.array([0.0, 2.0, 5.0])[:, None, None], depth=2)
+    setup = _maps_setup(backend, target, (2, 1, 192), True, False, {"J": 2})
     expected = float(np.mean(backend.to_numpy(setup.objective.reference.var)[:, 0]))
     assert expected < 0.5
     start, _ = _first_field(backend, "gaussian", 7, setup.objective, "float64")
@@ -295,16 +366,17 @@ def test_scaling_to_a_variance_is_per_channel_over_the_batch(backend: Backend) -
 
 
 def test_manifest_says_what_the_start_was(backend: Backend) -> None:
-    """``manifest["start"]``: the power law with the spectrum, from maps and from statistics;
-    the white noise without it, on 2D and on HEALPix data; and a given ``init``, which stays as
-    it is (M-SYN-INIT)."""
+    """``manifest["start"]``: the power law on 2D data, with the spectrum, from maps and from
+    statistics, and without it; the white noise on HEALPix data; and a given ``init``, which
+    stays as it is (M-SYN-INIT)."""
     target = Data2D(np.random.default_rng(8).standard_normal((1, 1, 16, 16)), pbc=True)
     options: dict[str, Any] = {"max_iter": 1, "st_kwargs": {"J": 2}}
     with_ps = estel.synthesize_from_maps(target, **options)
     assert with_ps.manifest["start"]["kind"] == "power_law"
     assert np.shape(with_ps.manifest["start"]["index"]) == (1, 1)
     without = estel.synthesize_from_maps(target, compute_PS=False, **options)
-    assert without.manifest["start"] == {"kind": "white"}
+    assert without.manifest["start"]["kind"] == "power_law"
+    assert without.manifest["start"]["index"] != with_ps.manifest["start"]["index"]
     given = estel.synthesize_from_maps(target, init=np.ones((16, 16)), **options)
     assert given.manifest["start"] == {"kind": "given"}
     stats = estel.STOperator(target, 2, standardize=True).apply(target, norm="self")

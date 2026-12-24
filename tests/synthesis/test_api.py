@@ -87,7 +87,7 @@ def test_from_maps_runs_and_reports(backend: Backend) -> None:
         50,
         1.0,
     )
-    assert manifest["weights"] == {"S3": 3.5, "S4": 12.25}
+    assert manifest["weights"] == {"S3": 3.5, "S4": 12.25, "var": 0.0}  # var is out (LF59)
     # A Data object keeps its channel axis; two fields keep their batch axis (OP-75).
     batch = estel.synthesize_from_maps(Data2D(target, pbc=True), n_batch=2, max_iter=1, **SMALL)
     assert tuple(batch.field.shape) == (2, 1, N, N)
@@ -232,11 +232,11 @@ def test_converged_run_stops_and_stays_stopped(backend: Backend, tmp_path: Path)
     """A run stopped by a tolerance of L-BFGS reports ``converged`` (M-SYN-LBFGS); resuming
     from its last checkpoint does not iterate, and resuming from an earlier one reaches the same
     end. The start is the standardised target, moved by 5e-8: the loss is near its minimum, and
-    the change of loss falls below 1e-15 in a few iterations."""
-    maps = _maps()
-    target = standardize_target(
-        backend, nyquist_filter(backend, backend.asarray(maps, "float64")), True
-    )
+    the change of loss falls below 1e-15 in a few iterations. The target has no power beyond the
+    Nyquist disc, where the running field, which has none, could not follow it (LF59)."""
+    filtered = nyquist_filter(backend, backend.asarray(_maps(), "float64"))
+    maps = np.asarray(backend.to_numpy(filtered))
+    target = standardize_target(backend, filtered, True)
     noise = np.random.default_rng(5).standard_normal(maps.shape)
     init = np.asarray(backend.to_numpy(target.x)) + 5e-8 * noise
     options: dict[str, Any] = {**SMALL, "init": init, "max_iter": 30}

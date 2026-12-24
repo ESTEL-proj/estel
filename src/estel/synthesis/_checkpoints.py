@@ -11,7 +11,8 @@ Since LF70, where the preconditioning applies, L-BFGS optimises a variable v, of
 a filtered copy (M-SYN-PRECOND): the file then also holds v, under ``variable``, which a
 resumed run takes up with the optimizer state, and its manifest what rebuilds the filter
 (``preconditioning``). ``field`` stays u, for whoever reads the running field of a
-checkpoint. A file that holds no ``variable``, as those written before LF70, resumes on u.
+checkpoint. A file that holds no ``variable``, as those written before LF70, resumes on u;
+on 2D data those written before LF59 are refused, since the loss has other weights.
 """
 
 from __future__ import annotations
