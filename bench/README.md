@@ -30,7 +30,7 @@ default path of its operator, with one channel and the default J and L of the ge
 
 | Case | Field | J, L | Borders | What it stands for |
 | --- | --- | --- | --- | --- |
-| `1d-default-4096`, `1d-default-65536` | 1D | 10, 1 and 14, 1 | non-periodic | 1D series |
+| `1d-default-1024`, `1d-default-4096` | 1D | 8, 1 and 10, 1 | non-periodic | 1D series, with their spectrum |
 | `2d-default-512` | 512 × 512 | 7, 4 | non-periodic | 2D maps, with their spectrum |
 | `healpix-default-32`, `healpix-default-64` | full sky, `nside` 32 and 64 | 4, 4 and 5, 4 | none | HEALPix maps |
 | `tensor-prod-2d1d-default-32` | 32 × 32 × 16 | (3, 2), (4, 2) | non-periodic | space and time, small |
@@ -61,7 +61,7 @@ L-BFGS yet (LF1), the run says that the synthesis was not measured.
 
 **The default path** (finding P2B-04 of the final review of step 1). A case with
 `defaults = true` runs its operator with its defaults: the standardisation on, applied with
-`norm="self"` and, on 2D data only, the power spectrum on. Without a spectrum, the checks also
+`norm="self"` and, on 1D and 2D data, the power spectrum on. Without a spectrum, the checks also
 compare `var_raw` and `S2_raw`, the variance and S2 before the normalisation: with one channel they
 are 1 once normalised, whatever the field, so that a wrong standardisation would not show. The rest
 of this paragraph is about 2D data. STL runs the same, with `compute_PS=True`,

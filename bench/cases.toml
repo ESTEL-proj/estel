@@ -8,7 +8,7 @@
 # Every case has one batch element, and measures the forward pass, the forward pass with the
 # gradient of a loss, and the peak resident memory. Every case runs without power spectrum,
 # with standardize=False and norm="none", except a case with `defaults = true`, which runs the
-# default path of its operator: the standardisation on, norm="self" and, on 2D data, the power
+# default path of its operator: the standardisation on, norm="self" and, on 1D and 2D data, the power
 # spectrum. The 2D cases are measured against STL; a case with `blocks` is a tensor product,
 # with one J, L and pbc per block, measured on ESTEL only (task T3.2), as are the 1D
 # (`geometry = "1D"`) and HEALPix cases. The cases of step 2 (LF62) are at the end of the file.
@@ -123,7 +123,7 @@ spectrum_method = "pbc_mask"
 # ---------------------------------------------------------------------- the benchmark of step 2
 #
 # Added with LF62, task 2: each geometry at a small and a medium size, on the default path of its
-# operator (defaults = true: standardised, norm="self", the spectrum on 2D data only), with the
+# operator (defaults = true: standardised, norm="self", the spectrum on 1D and 2D data), with the
 # default J and L of the geometry, non-periodic where the geometry has borders; the 2D+1D and
 # 2D+1D+1D data of the STOC deliverable at reduced sizes; two syntheses. `2d-default-256`, above,
 # is the small 2D case, and `healpix-masked-64` the masked sky. The fields are seeded, but for the
@@ -133,27 +133,30 @@ spectrum_method = "pbc_mask"
 # The larger case of LF62 waits for the harness on GPU (LF62, task 3). ESTEL only, but for 2D
 # data.
 
+[cases.1d-default-1024]
+geometry = "1D"
+shape = [1024]
+channels = 1
+J = 8
+L = 1
+pbc = false
+seed = 15
+target_seed = 16
+defaults = true
+spectrum_method = "pbc_mask"
+
 [cases.1d-default-4096]
+# No longer: the oracle's 1D spectrum is a direct sum, about a minute at 4096 pixels.
 geometry = "1D"
 shape = [4096]
 channels = 1
 J = 10
 L = 1
 pbc = false
-seed = 15
-target_seed = 16
-defaults = true
-
-[cases.1d-default-65536]
-geometry = "1D"
-shape = [65536]
-channels = 1
-J = 14
-L = 1
-pbc = false
 seed = 17
 target_seed = 18
 defaults = true
+spectrum_method = "pbc_mask"
 
 [cases.2d-default-512]
 shape = [512, 512]

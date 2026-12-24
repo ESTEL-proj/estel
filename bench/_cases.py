@@ -50,7 +50,7 @@ class Case:
     angular radii ``mask_discs``, in degrees; with ``geometry = "1D"``, a 1D field of
     ``shape = [N]`` (LF62), measured on ESTEL only, whose ``mask_holes`` are the lengths of its
     missing segments. With ``defaults``, a case runs the default path of its operator: the
-    standardisation on, applied with ``norm="self"`` and, on 2D data, the power spectrum
+    standardisation on, applied with ``norm="self"`` and, on 1D and 2D data, the power spectrum
     (P2B-04), computed by the estimator ``spectrum_method``, which both libraries must choose
     by themselves; the other cases run without them, with ``norm="none"``.
 
@@ -95,16 +95,16 @@ class Case:
 
     @property
     def spectrum(self) -> bool:
-        """Whether the case computes the power spectrum: the default path on 2D data, the only
-        data with a spectrum (``compute_PS=None``; LF10 for 1D data and tensor products, LF24
-        for HEALPix)."""
-        return self.defaults and not (self.tensor_prod or self.healpix or self.one_d)
+        """Whether the case computes the power spectrum: the default path on 1D and 2D data, the
+        data with a spectrum (``compute_PS=None``; tensor products come with LF10, HEALPix with
+        LF24)."""
+        return self.defaults and not (self.tensor_prod or self.healpix)
 
     @property
     def raw_families(self) -> tuple[str, ...]:
         """The families compared without normalisation too on the default path, since with one
         channel their normalised values are 1 whatever the field (maths.md M-NORM): the
-        spectrum on 2D data, ``var`` and S2 on the others."""
+        spectrum on the data that have one, ``var`` and S2 on the others."""
         if not self.defaults:
             return ()
         return ("PS",) if self.spectrum else ("var", "S2")
@@ -197,9 +197,9 @@ def load_cases(path: Path = CASES_FILE) -> tuple[Settings, dict[str, Case]]:
         named = case.spectrum_method in SPECTRUM_METHODS
         if (not named) if case.spectrum else bool(case.spectrum_method):
             raise ValueError(
-                f"{path}: case {case.name!r}: a 2D case with defaults = true names the "
+                f"{path}: case {case.name!r}: a 1D or 2D case with defaults = true names the "
                 f"estimator of its power spectrum, spectrum_method, one of {SPECTRUM_METHODS}, "
-                "and every other case names none: only the default path on 2D data computes a "
+                "and every other case names none: only the default path on 1D and 2D data computes a "
                 "spectrum."
             )
         _check_source(path, case)
