@@ -50,6 +50,7 @@ from bench._cases import (
     write_inputs,
 )
 from bench._oracle import Oracle, oracle_statistics
+from bench._thresholds import Significant, load_thresholds
 from bench.gpu_timings import QUICK, rows
 from bench.worker import first_call_overhead, measure
 
@@ -679,11 +680,21 @@ def test_comparison_of_two_commits_gives_the_ratios_of_each_round() -> None:
     assert (ratios["gradient"]["min"], ratios["gradient"]["max"]) == pytest.approx((0.95, 1.1))
     assert ratios["memory"]["ratios"] == pytest.approx([0.5, 0.75, 1.0])  # peak - baseline
     assert ratios["peak"]["median"] == pytest.approx(250 / 300)
-    verdict = comparison_verdict({"tiny": ratios})
+    twice = Significant(time=2.0, memory=2.0)
+    verdict = comparison_verdict({"tiny": ratios}, twice)
     assert verdict == {
         "below_1_in_every_round": ["tiny: forward"],
         "above_1.05_in_a_round": ["tiny: gradient"],
+        "significant_gain": [],
     }
+    # On the median, the time and the memory each with its factor; at the factor included.
+    halved = {"tiny": comparison_ratios([(run(1.0, 2.0, 300), run(0.5, 1.1, 200))])}
+    assert comparison_verdict(halved, twice)["significant_gain"] == [
+        "tiny: forward",
+        "tiny: memory",
+    ]
+    stricter = Significant(time=3.0, memory=2.0)
+    assert comparison_verdict(halved, stricter)["significant_gain"] == ["tiny: memory"]
     # A case with a synthesis has its ratio too, and the others none.
     timed = {"synthesis": "measured", "synthesis_seconds_per_evaluation": 1.0}
     slower = {**timed, "synthesis_seconds_per_evaluation": 2.0}
@@ -691,9 +702,28 @@ def test_comparison_of_two_commits_gives_the_ratios_of_each_round() -> None:
     assert synthesis["synthesis"]["median"] == 2.0
     assert "synthesis" not in ratios
     both = {"tiny": ratios, "syn": synthesis}
-    assert "syn: synthesis" in comparison_verdict(both)["above_1.05_in_a_round"]
+    assert "syn: synthesis" in comparison_verdict(both, twice)["above_1.05_in_a_round"]
     assert "| 2.000 (2.000 to 2.000) " in format_comparison(both)
     assert ratios["build"]["median"] == ratios["build_peak"]["median"] == 1
     assert "| 0.800 (0.500 to 0.900) | 1.000 (0.950 to 1.100) |" in format_comparison(
         {"tiny": ratios}
     )
+
+
+def test_the_thresholds_file_is_read(tmp_path: Path) -> None:
+    """``bench/thresholds.toml`` (LF62, question 2): a factor 2 to begin with (reference, §6.3); a
+    file that does not hold the two factors, each above 1, is refused with what it must hold."""
+    assert load_thresholds() == Significant(time=2.0, memory=2.0)
+    path = tmp_path / "thresholds.toml"
+    for wrong in (
+        "",
+        "[significant]\ntime = 2.0\n",
+        "[significant]\ntime = 2.0\nmemory = 0.5\n",
+        "[significant]\ntime = 2.0\nmemory = true\n",
+        "[significant]\ntime = 2.0\nmemory = 2.0\nbuild = 2.0\n",
+    ):
+        path.write_text(wrong)
+        with pytest.raises(
+            ValueError, match=r"one table, \[significant\], with \['memory', 'time'\]"
+        ):
+            load_thresholds(path)

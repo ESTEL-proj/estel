@@ -54,6 +54,7 @@ from bench._cases import (
     write_inputs,
 )
 from bench._oracle import Oracle, as_compared, compare, oracle_statistics
+from bench._thresholds import Significant, load_thresholds
 from bench.worker import _cpu_model, _power
 
 REPO = Path(__file__).resolve().parent.parent
@@ -878,14 +879,18 @@ def comparison_ratios(rounds: list[tuple[dict[str, Any], dict[str, Any]]]) -> di
     return out
 
 
-def comparison_verdict(ratios: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
+def comparison_verdict(
+    ratios: dict[str, dict[str, Any]], significant: Significant
+) -> dict[str, list[str]]:
     """What the criterion of issue #91 (decision 1) reads in the ratios of every case: the
     measures, ``case: measure``, whose ratio is below 1 in every round (a gain), and those whose
     ratio is above ``COMPARE_LOSS`` in at least one round (a loss); for the times of the forward
     pass and of the gradient, for the memory of the computation (:data:`VERDICT_MEASURES`), and
-    for the synthesis of a case that measures one.
+    for the synthesis of a case that measures one. Then the measures whose median ratio is a
+    significant gain, at most 1 / the factor of ``bench/thresholds.toml`` (LF62, question 2),
+    which earns a minor version (``docs/policy/VERSIONING.md``).
     """
-    gains, losses = [], []
+    gains, losses, large = [], [], []
     for case, of_case in ratios.items():
         for measure in (*VERDICT_MEASURES, "synthesis"):
             if measure not in of_case:  # a case without a synthesis
@@ -895,7 +900,14 @@ def comparison_verdict(ratios: dict[str, dict[str, Any]]) -> dict[str, list[str]
                 gains.append(f"{case}: {measure}")
             if measure != "memory" and found["max"] > COMPARE_LOSS:
                 losses.append(f"{case}: {measure}")
-    return {"below_1_in_every_round": gains, f"above_{COMPARE_LOSS}_in_a_round": losses}
+            factor = significant.memory if measure == "memory" else significant.time
+            if found["median"] <= 1 / factor:
+                large.append(f"{case}: {measure}")
+    return {
+        "below_1_in_every_round": gains,
+        f"above_{COMPARE_LOSS}_in_a_round": losses,
+        "significant_gain": large,
+    }
 
 
 def format_comparison(ratios: dict[str, dict[str, Any]]) -> str:
@@ -970,6 +982,7 @@ def run_comparison(args: argparse.Namespace) -> Path:
     if args.rounds < 1:
         raise BenchError(f"--rounds {args.rounds}: a comparison has at least one round.")
     selected = [cases[name] for name in (args.case or cases)]
+    significant = load_thresholds()  # a wrong file stops the run before any measure
     work = args.results / ".work"
     work.mkdir(parents=True, exist_ok=True)
     sides = {}
@@ -1034,7 +1047,7 @@ def run_comparison(args: argparse.Namespace) -> Path:
         differences.append({"case": case.name, "check_main": rounds[-1][1]["check_a"]})
 
     date = datetime.date.today().isoformat()
-    verdict = comparison_verdict(ratios)
+    verdict = comparison_verdict(ratios, significant)
     document = {
         "schema": SCHEMA,
         "date": date,
@@ -1046,6 +1059,7 @@ def run_comparison(args: argparse.Namespace) -> Path:
             "ratios": ratios,
             "first_calls": first_calls,
             "verdict": verdict,
+            "significant": asdict(significant),
         },
         "backend": args.backend,
         "check_mode": args.check,

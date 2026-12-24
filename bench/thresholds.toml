@@ -1,0 +1,13 @@
+# The thresholds of the benchmark (reference, §6.3; LF62, question 2). Protected: humans choose
+# them (AGENTS.md, "Protected paths"). Read by bench/_thresholds.py for the comparison mode,
+# `make bench BENCH_ARGS="--compare A B"`.
+
+[significant]
+# The factor by which a measure must fall, on the median ratio A / B over the rounds, for B to be a
+# significant gain, which earns a minor version (docs/policy/VERSIONING.md). A gain of 2 is a
+# measure divided by 2.
+time = 2.0      # the forward pass, the forward pass with the gradient, a synthesis per evaluation
+memory = 2.0    # the memory of the computation: the peak minus the baseline (bench/README.md)
+
+# Not here yet: the noise floor of each case, from which a regression counts, measured on the
+# pinned node of tier 2 (LF62, task 4), and the compile-time budgets of JAX (LF1, task 4).
