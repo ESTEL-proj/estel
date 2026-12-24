@@ -8,6 +8,7 @@ file. The real cases, the measured processes and the container never run here.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict
 from pathlib import Path
@@ -22,12 +23,15 @@ from bench.__main__ import (
     check_against_main,
     check_against_oracle,
     check_against_stl,
+    check_synthesis,
     comparison_ratios,
     comparison_verdict,
     export_main,
     format_comparison,
+    format_compile,
     format_main_differences,
     format_oracle_differences,
+    format_synthesis,
     format_table,
     main,
     main_summary,
@@ -36,11 +40,22 @@ from bench.__main__ import (
     stored_stl,
     unchecked_cases,
 )
-from bench._cases import FAMILIES, Case, input_mask, load_cases, read_inputs, write_inputs
+from bench._cases import (
+    FAMILIES,
+    TURBULENCE_FILE,
+    Case,
+    input_mask,
+    load_cases,
+    read_inputs,
+    write_inputs,
+)
 from bench._oracle import Oracle, oracle_statistics
-from bench.worker import measure
+from bench._thresholds import Significant, load_thresholds
+from bench.gpu_timings import QUICK, rows
+from bench.worker import first_call_overhead, measure
 
 from estel import _config
+from estel.backend._registry import current_backend
 
 # 32 x 32 pixels, J = 2: the smallest data that runs the whole loop, with a mask and borders.
 TINY = Case(
@@ -49,11 +64,11 @@ TINY = Case(
 )  # fmt: skip
 
 
-def test_cases_file_holds_the_seven_cases() -> None:
+def test_cases_file_holds_the_cases_of_step_1() -> None:
     settings, cases = load_cases()
     assert (settings.dtype, settings.device) == ("float32", "cpu")
     assert (settings.warmup, settings.repeats) == (1, 5)
-    assert sorted(cases) == [
+    step_1 = [
         "2d-default-256",
         "healpix-masked-64",
         "planar-cross",
@@ -62,6 +77,10 @@ def test_cases_file_holds_the_seven_cases() -> None:
         "planar-periodic",
         "tensor-prod-2d1d-64",
     ]
+    assert set(step_1) <= set(cases)
+    # The rows of bench/gpu_timings.py stay those seven cases, then its three larger ones.
+    assert sorted(row.key for row in rows(cases, quick=False) if row.covered) == step_1
+    assert sorted(QUICK) == step_1
     space_time = cases["tensor-prod-2d1d-64"]  # T3.5: ESTEL only, one J, L and pbc per block
     assert space_time.tensor_prod
     assert space_time.blocks == ("2D", "1D")
@@ -87,14 +106,57 @@ def test_cases_file_holds_the_seven_cases() -> None:
     assert sky.estel_only
     assert not sky.tensor_prod
     assert (sky.shape, sky.depth, sky.J, sky.L, sky.channels) == ((49152,), 6, 5, 4, 1)
-    # P2B-04: the default path of STOperator, non-periodic, checked against STL; the only case
-    # with defaults.
+    # P2B-04: the default path of STOperator, non-periodic, checked against STL.
     default = cases["2d-default-256"]
     assert (default.shape, default.J, default.L, default.pbc) == ((256, 256), 6, 4, False)
     assert input_mask(default) is None
-    assert [name for name, case in cases.items() if case.defaults] == ["2d-default-256"]
+    assert [name for name in step_1 if cases[name].defaults] == ["2d-default-256"]
     two_d = ("planar-cross", "planar-masked", "planar-open", "planar-periodic", "2d-default-256")
     assert not any(cases[name].estel_only for name in two_d)
+
+
+def test_cases_file_holds_the_cases_of_step_2() -> None:
+    """LF62, task 2: each geometry at a small and a medium size, on the default path, the data of
+    the STOC deliverable at reduced sizes, and two syntheses; the J and L of every case are the
+    defaults of its geometry (maths.md M-DEF, M-DEF-1D, M-DEF-HEALPIX, M-DEF-TENSORPROD)."""
+    cases = load_cases()[1]
+    sizes = {
+        "1d-default-1024": (1024,),
+        "1d-default-4096": (4096,),
+        "2d-default-256": (256, 256),
+        "2d-default-512": (512, 512),
+        "healpix-default-32": (12288,),
+        "healpix-default-64": (49152,),
+        "tensor-prod-2d1d-default-32": (32, 32, 16),
+        "tensor-prod-2d1d-default-64": (64, 64, 32),
+        "tensor-prod-2d1d-masked-64": (64, 64, 32),
+        "tensor-prod-2d1d1d-default-16": (16, 16, 8, 8),
+        "2d-synthesis-64": (64, 64),
+        "2d-synthesis-256": (256, 256),
+    }
+    for name, shape in sizes.items():
+        case = cases[name]
+        assert (case.shape, case.defaults, case.channels) == (shape, True, 1)
+        assert case.spectrum == name.startswith(("1d-", "2d-"))
+        if case.healpix:
+            assert (case.depth - 1, 4) == (case.J, case.L)
+            continue
+        spatial = [shape[:2], *((n,) for n in shape[2:])] if case.blocks else [shape]
+        scales = case.J if isinstance(case.J, tuple) else (case.J,)
+        assert scales == tuple(int(np.log2(min(block))) - 2 for block in spatial)
+        # The 1D blocks of a tensor product have two orientations, 1D data one.
+        assert ((4, 2, 2)[: len(spatial)] if case.blocks else 1 if case.one_d else 4) == case.L
+    assert [name for name, case in cases.items() if case.source] == ["2d-synthesis-64"]
+    # LF8, task 4: the same case with and without a mask, whose holes are constant in time.
+    masked, whole = cases["tensor-prod-2d1d-masked-64"], cases["tensor-prod-2d1d-default-64"]
+    changed = {"name": whole.name, "mask_seed": None, "mask_holes": ()}
+    assert Case(**{**asdict(masked), **changed}) == whole
+    mask = input_mask(masked)
+    assert mask is not None
+    assert (mask == mask[:, :, :1]).all()
+    assert mask[:, :, 0].sum() == sum(side**2 for side in masked.mask_holes)
+    synthesis = {name: case.synthesis_iterations for name, case in cases.items()}
+    assert {name for name, n in synthesis.items() if n} == {"2d-synthesis-64", "2d-synthesis-256"}
 
 
 def test_harness_measures_and_checks_a_tiny_case(
@@ -229,6 +291,126 @@ def test_harness_measures_a_tiny_healpix_sky(
     check_against_oracle(case, arrays, oracle_statistics(case, inputs), "float32")
 
 
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            Case(name="tiny-1d", shape=(64,), channels=1, J=3, L=2, pbc=False, seed=1,
+                 target_seed=2, mask_seed=3, mask_holes=(5, 3), geometry="1D"),
+            id="1d-masked",
+        ),
+        pytest.param(
+            Case(name="tiny-1d", shape=(64,), channels=1, J=3, L=1, pbc=False, seed=1,
+                 target_seed=2, geometry="1D", defaults=True, spectrum_method="pbc_mask"),
+            id="1d",
+        ),
+        pytest.param(
+            Case(name="tiny-sky", shape=(192,), channels=1, J=2, L=4, pbc=True, seed=1,
+                 target_seed=2, geometry="healpix", defaults=True),
+            id="healpix",
+        ),
+        pytest.param(
+            Case(name="tiny-tensor-prod", shape=(8, 8, 8), channels=1, J=(1, 1), L=(4, 1),
+                 pbc=(False, False), seed=1, target_seed=2, blocks=("2D", "1D"), defaults=True),
+            id="tensor-prod",
+        ),
+        pytest.param(
+            Case(name="tiny-tensor-prod", shape=(16, 16, 8), channels=1, J=(2, 1), L=(4, 1),
+                 pbc=(False, False), seed=1, target_seed=2, blocks=("2D", "1D"), defaults=True,
+                 mask_seed=3, mask_holes=(3,)),
+            id="tensor-prod-masked",
+        ),
+    ],
+)  # fmt: skip
+def test_harness_measures_the_geometries_of_step_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: Case
+) -> None:
+    """LF62, task 2: 1D data, and the default path of every geometry but 2D: the statistics
+    standardised and normalised by ESTEL, and their vector, against the oracle, with ``var`` and
+    S2 without normalisation: with one channel, normalised, they are 1 whatever the field."""
+    monkeypatch.setattr(_config, "_dtype", "float32")
+    arrays = _measured(case, tmp_path)
+    assert case.estel_only
+    assert ("PS" in arrays) == case.spectrum
+    mask = input_mask(case)
+    assert mask is None or not arrays["gradient"][..., mask].any()  # not read
+    oracle = _oracle(case, tmp_path)
+    used = check_against_oracle(case, arrays, oracle, "float32")["tolerance_used"]
+    if not case.defaults:
+        assert sorted(used) == sorted(FAMILIES)
+        return
+    spectrum = ("PS", "PS_raw") if case.spectrum else ()  # 1D data (LF10)
+    assert sorted(used) == sorted((*FAMILIES, "vector", "S2_raw", "var_raw", *spectrum))
+    np.testing.assert_allclose(arrays["var"], 1.0, atol=1e-5)  # whatever the field
+    wrong = {**arrays, "S2_raw": arrays["S2_raw"] / 4}  # a field divided by twice its deviation
+    with pytest.raises(BenchError, match="ESTEL's S2_raw differs from the oracle's"):
+        check_against_oracle(case, wrong, oracle, "float32")
+    with pytest.raises(BenchError, match="S2_raw differs from that of main"):
+        check_against_main(case.name, wrong, arrays, "float32")
+
+
+def test_the_public_fields_are_the_turbulence_maps_of_the_references(tmp_path: Path) -> None:
+    """``source = "turbulence"``: the stored maps, as they are."""
+    plane = Case(
+        name="maps", shape=(64, 64), channels=1, J=4, L=4, pbc=True, seed=1, target_seed=2,
+        source="turbulence",
+    )  # fmt: skip
+    write_inputs(plane, "float64", tmp_path / "maps.npz")
+    maps = read_inputs(tmp_path / "maps.npz")
+    assert maps.field.shape == (1, 1, 64, 64)
+    assert not np.array_equal(maps.field, maps.target_field)
+    with np.load(TURBULENCE_FILE) as stored:
+        np.testing.assert_array_equal(maps.field, stored["turbulence.input.field"])
+
+
+def test_harness_measures_a_synthesis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A case with ``synthesis_iterations`` (LF62, task 2): its time per iteration and its losses,
+    checked to descend and against main's first loss; skipped, with the reason, on a backend
+    without L-BFGS."""
+    monkeypatch.setattr(_config, "_dtype", "float32")
+    case = Case(
+        name="tiny-synthesis", shape=(32, 32), channels=1, J=3, L=4, pbc=True, seed=1,
+        target_seed=2, defaults=True, spectrum_method="fft", synthesis_iterations=8,
+    )  # fmt: skip
+    path = tmp_path / "synthesis.npz"
+    write_inputs(case, "float32", path)
+    measurements, arrays = measure("estel", read_inputs(path), warmup=1, repeats=1)
+    if "lbfgs" in getattr(current_backend(), "not_provided", frozenset()):  # JAX, until LF1
+        assert "synthesis_losses" not in arrays
+        assert "has no L-BFGS yet (LF1)" in format_synthesis(
+            [{"case": "tiny", "library": "estel", **measurements}]
+        )
+        return
+    iterations = measurements["synthesis_iterations"]
+    assert 1 < iterations <= 8
+    assert arrays["synthesis_losses"].shape == (iterations,)
+    per_iteration = measurements["synthesis_seconds"] / iterations
+    assert measurements["synthesis_seconds_per_iteration"] == pytest.approx(per_iteration)
+    assert measurements["synthesis_peak_rss_bytes"] >= measurements["peak_rss_bytes"]
+    run = {"case": "tiny", "library": "estel", **measurements}
+    assert f"tiny, estel: {iterations} iterations" in format_synthesis([run])
+    assert "tiny, estel: forward" in format_compile([run])
+
+    check = check_synthesis("tiny", arrays, arrays)
+    assert check["first_loss_relative_difference"] == check["final_loss_relative_difference"] == 0
+    assert "main" in check_synthesis("tiny", arrays, None)  # nothing to compare with: said so
+    losses = arrays["synthesis_losses"]
+    with pytest.raises(BenchError, match="does not descend"):
+        check_synthesis("tiny", {"synthesis_losses": losses[::-1]}, None)
+    with pytest.raises(BenchError, match="does not descend"):
+        check_synthesis("tiny", {"synthesis_losses": losses * np.nan}, None)
+    other = {"synthesis_losses": losses * 1.01}
+    with pytest.raises(BenchError, match="differs from that of main"):
+        check_synthesis("tiny", other, arrays)
+    assert check_synthesis("tiny", other, arrays, enforce=False)["enforced"] is False
+
+
+def test_the_compile_time_is_the_first_call_minus_the_later_ones() -> None:
+    assert first_call_overhead(5.0, [1.0, 2.0, 1.5]) == 3.5
+    assert first_call_overhead(1.0, [2.0]) == 0.0
+    assert first_call_overhead(None, [2.0]) is None
+
+
 # The default path (P2B-04): non-periodic and without mask, so its spectrum is pbc_mask's.
 TINY_DEFAULT = Case(
     name="tiny-default", shape=(32, 32), channels=1, J=2, L=4, pbc=False, seed=1, target_seed=2,
@@ -349,8 +531,8 @@ _PLANE = "[cases.c]\nshape = [32, 32]\nchannels = 1\nJ = 2\nL = 4\npbc = false\n
         pytest.param(
             '[cases.c]\ngeometry = "healpix"\nshape = [192]\nchannels = 1\nJ = 2\nL = 4\n'
             'pbc = true\nseed = 1\ntarget_seed = 2\ndefaults = true\nspectrum_method = "fft"\n',
-            "remove it from a tensor product or a HEALPix case",
-            id="healpix",
+            "every other case names none",
+            id="healpix-with-an-estimator",
         ),
         pytest.param(
             _PLANE + "target_seed = 2\ndefaults = true\n",
@@ -366,6 +548,29 @@ _PLANE = "[cases.c]\nshape = [32, 32]\nchannels = 1\nJ = 2\nL = 4\npbc = false\n
             _PLANE + 'target_seed = 2\nspectrum_method = "pbc_mask"\n',
             "names the estimator of its power spectrum",
             id="estimator-without-defaults",
+        ),
+        pytest.param(
+            _PLANE + 'target_seed = 2\nsource = "turbulence"\n',
+            "gives the two turbulence maps",
+            id="source-of-another-shape",
+        ),
+        pytest.param(
+            _PLANE + 'target_seed = 2\nsource = "sst"\n', "leave it out for seeded", id="source"
+        ),
+        pytest.param(
+            '[cases.c]\nblocks = ["1D", "2D"]\nshape = [8, 16, 16]\nchannels = 1\nJ = [1, 2]\n'
+            "L = [2, 4]\npbc = [true, true]\nseed = 1\ntarget_seed = 2\nmask_seed = 3\n"
+            "mask_holes = [3]\n",
+            'put the "2D" block first',
+            id="holes-of-a-1d-block",
+        ),
+        pytest.param(
+            _PLANE + "target_seed = 2\nsynthesis_iterations = 5\n",
+            "synthesis_iterations is the max_iter",
+            id="synthesis-not-periodic",
+        ),
+        pytest.param(
+            _PLANE + 'target_seed = 2\ngeometry = "1D"\n', "is a 1D field", id="1d-of-two-axes"
         ),
     ],
 )
@@ -395,12 +600,18 @@ def test_an_estimator_other_than_the_cases_is_refused(
 
 
 def test_earlier_cases_keep_their_digest(tmp_path: Path) -> None:
-    """The fields added to the cases with T3.2, T5.7 and P2B-04 stay out of the description of
-    the cases that do not use them, so the inputs of the earlier results keep their digest."""
+    """The fields added to the cases with T3.2, T5.7, P2B-04 and LF62 stay out of the description
+    of the cases that do not use them, so the inputs of the earlier results keep their digest; and
+    the holes of ``planar-masked`` are those drawn before the 1D cases (integers, the same on
+    every platform)."""
+    holes = input_mask(load_cases()[1]["planar-masked"])
+    assert holes is not None
+    assert hashlib.sha256(holes.tobytes()).hexdigest().startswith("468ca1ed7f90a7ae")
     digest = write_inputs(TINY, "float32", tmp_path / "tiny.npz")
     description = str(np.load(tmp_path / "tiny.npz")["description"])
     found = set(json.loads(description)["case"])
-    assert not {"blocks", "geometry", "mask_discs", "defaults"} & found
+    later = {"blocks", "geometry", "mask_discs", "defaults", "source", "synthesis_iterations"}
+    assert not later & found
     assert read_inputs(tmp_path / "tiny.npz").digest == digest
 
 
@@ -494,12 +705,56 @@ def test_comparison_of_two_commits_gives_the_ratios_of_each_round() -> None:
     assert (ratios["gradient"]["min"], ratios["gradient"]["max"]) == pytest.approx((0.95, 1.1))
     assert ratios["memory"]["ratios"] == pytest.approx([0.5, 0.75, 1.0])  # peak - baseline
     assert ratios["peak"]["median"] == pytest.approx(250 / 300)
-    verdict = comparison_verdict({"tiny": ratios})
+    twice = Significant(time=2.0, memory=2.0)
+    verdict = comparison_verdict({"tiny": ratios}, twice)
     assert verdict == {
         "below_1_in_every_round": ["tiny: forward"],
         "above_1.05_in_a_round": ["tiny: gradient"],
+        "significant_gain": [],
     }
+    # On the median (0.5 of 0.4, 0.5 and 0.9), at the factor included; each measure its factor.
+    halved = [(run(1.0, 2.0, 300), run(b, 1.1, 200)) for b in (0.4, 0.9, 0.5)]
+    found = comparison_verdict({"tiny": comparison_ratios(halved)}, twice)
+    assert found["significant_gain"] == ["tiny: forward", "tiny: memory"]
+    found = comparison_verdict({"tiny": comparison_ratios(halved)}, Significant(3.0, 2.0))
+    assert found["significant_gain"] == ["tiny: memory"]
+    # A case with a synthesis has its ratio too, and the others none.
+    timed = {"synthesis": "measured", "synthesis_seconds_per_evaluation": 1.0}
+    slower = {**timed, "synthesis_seconds_per_evaluation": 2.0}
+    synthesis = comparison_ratios([({**a, **timed}, {**b, **slower}) for a, b in rounds])
+    assert synthesis["synthesis"]["median"] == 2.0
+    assert "synthesis" not in ratios
+    both = {"tiny": ratios, "syn": synthesis}
+    assert "syn: synthesis" in comparison_verdict(both, twice)["above_1.05_in_a_round"]
+    assert "| 2.000 (2.000 to 2.000) " in format_comparison(both)
+    faster = comparison_ratios([({**a, **slower}, {**a, **timed}) for a, _ in rounds])
+    found = comparison_verdict({"syn": faster}, Significant(time=2.0, memory=3.0))
+    assert found["significant_gain"] == ["syn: synthesis"]
     assert ratios["build"]["median"] == ratios["build_peak"]["median"] == 1
     assert "| 0.800 (0.500 to 0.900) | 1.000 (0.950 to 1.100) |" in format_comparison(
         {"tiny": ratios}
     )
+
+
+def test_the_thresholds_file_is_well_formed() -> None:
+    """``bench/thresholds.toml`` (LF62, question 2) loads; its values are the maintainers'."""
+    load_thresholds()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param("[significant\n", id="not-toml"),
+        pytest.param("[significant]\ntime = 2.0\n", id="one-factor"),
+        pytest.param("[significant]\ntime = 2.0\nmemory = 0.5\n", id="below-1"),
+        pytest.param("[significant]\ntime = inf\nmemory = 2.0\n", id="infinite"),
+        pytest.param("[significant]\ntime = 2.0\nmemory = 2.0\nbuild = 2.0\n", id="one-more"),
+    ],
+)
+def test_a_wrong_thresholds_file_is_refused(tmp_path: Path, content: str | None) -> None:
+    path = tmp_path / "thresholds.toml"
+    if content is not None:
+        path.write_text(content)
+    with pytest.raises(ValueError, match=r"one table, \[significant\], with \['memory', 'time'\]"):
+        load_thresholds(path)

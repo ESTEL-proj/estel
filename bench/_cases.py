@@ -45,13 +45,21 @@ class Case:
     """One benchmark case: a field of one batch element, and the operator's parameters. A 2D
     field by default; with ``blocks``, a tensor product of those blocks (``"2D"``, ``"1D"``, in
     axis order; task T3.2), with one J, one L and one ``pbc`` per block, measured on ESTEL
-    only; with ``geometry = "healpix"``, a full sky of ``shape = [12 · 4^depth]`` pixels in the
+    only, its ``mask_holes`` in its first block, 2D, and constant along the others (LF8); with
+    ``geometry = "healpix"``, a full sky of ``shape = [12 · 4^depth]`` pixels in the
     NESTED ordering (task T5.7), measured on ESTEL only, with missing pixels in discs of the
-    angular radii ``mask_discs``, in degrees. With ``defaults``, a 2D case runs the default path
-    of ``STOperator``: the power spectrum and the standardisation on, applied with
-    ``norm="self"`` (P2B-04), the spectrum computed by the estimator ``spectrum_method``, which
-    both libraries must choose by themselves; the other cases run without them, with
-    ``norm="none"``."""
+    angular radii ``mask_discs``, in degrees; with ``geometry = "1D"``, a 1D field of
+    ``shape = [N]`` (LF62), measured on ESTEL only, whose ``mask_holes`` are the lengths of its
+    missing segments. With ``defaults``, a case runs the default path of its operator: the
+    standardisation on, applied with ``norm="self"`` and, on 1D and 2D data, the power spectrum
+    (P2B-04), computed by the estimator ``spectrum_method``, which both libraries must choose
+    by themselves; the other cases run without them, with ``norm="none"``.
+
+    With ``source = "turbulence"`` (LF62, question 1) the fields are not seeded: they are the two
+    turbulence maps of the reference inputs, 64 x 64 and periodic (:func:`public_fields`). With
+    ``synthesis_iterations``, the case also runs a synthesis from its field,
+    ``synthesize_from_maps`` with that ``max_iter`` and the start drawn with ``seed``, and
+    records its time per iteration."""
 
     name: str
     shape: tuple[int, ...]
@@ -68,6 +76,8 @@ class Case:
     mask_discs: tuple[float, ...] = ()
     defaults: bool = False
     spectrum_method: str = ""
+    source: str = ""
+    synthesis_iterations: int = 0
 
     @property
     def tensor_prod(self) -> bool:
@@ -80,9 +90,34 @@ class Case:
         return self.geometry == "healpix"
 
     @property
+    def one_d(self) -> bool:
+        """Whether the case is a 1D field, which STL does not run here (ESTEL only)."""
+        return self.geometry == "1D"
+
+    @property
+    def spectrum(self) -> bool:
+        """Whether the case computes the power spectrum: the default path on 1D and 2D data, the
+        data with a spectrum (``compute_PS=None``; tensor products come with LF10, HEALPix with
+        LF24)."""
+        return self.defaults and not (self.tensor_prod or self.healpix)
+
+    @property
+    def raw_families(self) -> tuple[str, ...]:
+        """The families compared without normalisation too on the default path, since with one
+        channel their normalised values are 1 whatever the field (maths.md M-NORM): the
+        spectrum, on the data that have one, which sees a wrong standardisation; and ``var`` and
+        S2, which see a wrong wavelet too, on the cases of ESTEL only (STL's worker stores no
+        such S2, and the 2D cases of step 1 without ``defaults`` compare theirs)."""
+        if not self.defaults:
+            return ()
+        spectrum = ("PS",) if self.spectrum else ()
+        return spectrum + (("var", "S2") if self.estel_only else ())
+
+    @property
     def estel_only(self) -> bool:
-        """Whether STL is not run on the case: tensor products and HEALPix (reference, §6.3)."""
-        return self.tensor_prod or self.healpix
+        """Whether STL is not run on the case: tensor products, HEALPix and 1D data (reference,
+        §6.3)."""
+        return self.tensor_prod or self.healpix or self.one_d
 
     @property
     def depth(self) -> int:
@@ -106,7 +141,20 @@ _LATER_FIELDS = {
     "mask_discs": (),
     "defaults": False,
     "spectrum_method": "",
+    "source": "",
+    "synthesis_iterations": 0,
 }
+
+# The public fields of a case with ``source = "turbulence"`` (LF62, question 1): the two
+# turbulence maps of the reference inputs, maps 0 and 1 of STL's test data averaged to 64 x 64,
+# periodic (reference, Appendix B.5), stored with the reference values, whose checksum
+# ``make check`` verifies (tests/reference/MANIFEST.sha256). Nothing is downloaded.
+SOURCES = ("turbulence",)
+TURBULENCE_FILE = (
+    Path(__file__).resolve().parent.parent / "tests" / "reference" / "statistics_default_2d.npz"
+)
+TURBULENCE_KEYS = ("turbulence.input.field", "turbulence.input.ref_field")
+TURBULENCE_SHAPE = (64, 64)
 
 SPECTRUM_METHODS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
 """The estimators of the power spectrum (maths.md §1.9), the values of ``spectrum_method``."""
@@ -115,8 +163,8 @@ SPECTRUM_METHODS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
 @dataclass(frozen=True)
 class Inputs:
     """The inputs of a case, as the measured processes read them: the field and the second
-    field, ``(1, Nc, N, M)`` in the dtype of the run, and the missing pixels (True = missing),
-    ``(N, M)``, or None."""
+    field, ``(1, Nc, *shape)`` in the dtype of the run, and the missing pixels (True = missing),
+    of the shape of the case, or None."""
 
     case: Case
     dtype: str
@@ -144,24 +192,22 @@ def load_cases(path: Path = CASES_FILE) -> tuple[Settings, dict[str, Case]]:
         raise ValueError(f"{path}: dtype={settings.dtype!r}; set it to one of {DTYPES}.")
     for case in cases.values():
         _check_geometry(path, case)
-        if case.tensor_prod and case.mask_holes:
+        if case.tensor_prod and case.mask_holes and case.blocks[0] != "2D":
             raise ValueError(
-                f"{path}: case {case.name!r} is a tensor product, whose cases build no mask yet "
-                "(the cost of masks in tensor products is measured with the benchmark of step "
-                "2, LF62; task 4 of LF8): remove mask_seed and mask_holes."
+                f"{path}: case {case.name!r}: mask_holes of a tensor product are square holes of "
+                'its first block, constant along the others: put the "2D" block first, or remove '
+                "mask_seed and mask_holes."
             )
-        if case.defaults and case.estel_only:
+        named = case.spectrum_method in SPECTRUM_METHODS
+        if (not named) if case.spectrum else bool(case.spectrum_method):
             raise ValueError(
-                f"{path}: case {case.name!r} has defaults = true, the default path of "
-                "STOperator on 2D data (the power spectrum on), checked against STL: remove it "
-                "from a tensor product or a HEALPix case."
+                f"{path}: case {case.name!r}: a 1D or 2D case with defaults = true names the "
+                f"estimator of its power spectrum, spectrum_method, one of {SPECTRUM_METHODS}, "
+                "and every other case names none: only the default path on 1D and 2D data computes "
+                "a spectrum."
             )
-        if case.defaults != (case.spectrum_method in SPECTRUM_METHODS):
-            raise ValueError(
-                f"{path}: case {case.name!r}: a case with defaults = true names the estimator "
-                f"of its power spectrum, spectrum_method, one of {SPECTRUM_METHODS}, and a case "
-                "without it names none."
-            )
+        _check_source(path, case)
+        _check_synthesis(path, case)
         holes = case.mask_discs if case.healpix else case.mask_holes
         if bool(holes) != (case.mask_seed is not None):
             name = "mask_discs" if case.healpix else "mask_holes"
@@ -171,13 +217,66 @@ def load_cases(path: Path = CASES_FILE) -> tuple[Settings, dict[str, Case]]:
     return settings, cases
 
 
+def _check_source(path: Path, case: Case) -> None:
+    """A case with ``source`` takes the stored turbulence maps: 2D, one channel, 64 x 64 and
+    periodic, without missing pixels."""
+    if not case.source:
+        return
+    if case.source not in SOURCES:
+        raise ValueError(
+            f"{path}: case {case.name!r} has source={case.source!r}; leave it out for seeded "
+            f"fields, or set it to one of {SOURCES}."
+        )
+    if (
+        case.estel_only
+        or case.shape != TURBULENCE_SHAPE
+        or case.channels != 1
+        or case.pbc is not True
+        or case.mask_seed is not None
+    ):
+        raise ValueError(
+            f'{path}: case {case.name!r}: source = "turbulence" gives the two turbulence maps '
+            f"of the reference inputs: a 2D case of shape {list(TURBULENCE_SHAPE)}, one channel, "
+            "with pbc = true and without missing pixels."
+        )
+
+
+def _check_synthesis(path: Path, case: Case) -> None:
+    """A case with ``synthesis_iterations`` runs a synthesis from its field: the syntheses of
+    ESTEL take periodic 2D data or a full HEALPix sky, without missing values (LF47)."""
+    if not case.synthesis_iterations:
+        return
+    if (
+        isinstance(case.synthesis_iterations, bool)
+        or not isinstance(case.synthesis_iterations, int)
+        or case.synthesis_iterations < 1
+        or case.tensor_prod
+        or case.one_d
+        or case.pbc is not True
+        or case.mask_seed is not None
+        or case.L != 4
+    ):
+        raise ValueError(
+            f"{path}: case {case.name!r}: synthesis_iterations is the max_iter, an integer of "
+            "at least 1, of a synthesis from the field of the case, which ESTEL runs on "
+            "periodic 2D data or a full HEALPix sky, without missing pixels (LF47) and with L = 4, "
+            "its default (M-SYN-OPS): remove it from a 1D case, a tensor product, a non-periodic "
+            "or a masked case, or a case with another L."
+        )
+
+
 def _check_geometry(path: Path, case: Case) -> None:
     """A HEALPix case is a full sky, one channel axis and one pixel axis, with discs and not
-    square holes; the other cases have no discs."""
-    if case.geometry not in ("2D", "healpix"):
+    square holes; a 1D case has one pixel axis; the other cases have no discs."""
+    if case.geometry not in ("2D", "1D", "healpix"):
         raise ValueError(
             f"{path}: case {case.name!r} has geometry={case.geometry!r}; leave it out for 2D "
-            'data, or set it to "healpix".'
+            'data, or set it to "1D" or "healpix".'
+        )
+    if case.one_d and (len(case.shape) != 1 or case.blocks or not isinstance(case.pbc, bool)):
+        raise ValueError(
+            f"{path}: case {case.name!r} is a 1D field: shape = [N], one pbc, no blocks; got "
+            f"shape {list(case.shape)}."
         )
     if not case.healpix:
         if case.mask_discs:
@@ -200,32 +299,39 @@ def _check_geometry(path: Path, case: Case) -> None:
 
 def input_mask(case: Case) -> NDArray[np.bool_] | None:
     """The missing pixels of a case (True = missing), or None: square holes of the sides
-    ``mask_holes``, each placed by a seeded uniform draw, drawn again while it touches a hole
-    already placed. The holes do not overlap, so the missing fraction is exact."""
+    ``mask_holes`` (segments of these lengths on a 1D field), each placed by a seeded uniform
+    draw, drawn again while it touches a hole already placed. The holes do not overlap, so the
+    missing fraction is exact. In a tensor product the holes are those of its first block, 2D,
+    constant along the others (LF8, task 4): a coast, or a fixed gap, in space-time data."""
     if case.mask_seed is None:
         return None
     if case.healpix:
         return _mask_healpix(case, case.mask_seed)
     rng = np.random.default_rng(case.mask_seed)
-    missing = np.zeros(case.shape, dtype=bool)
+    shape = case.shape[:2] if case.tensor_prod else case.shape
+    missing = np.zeros(shape, dtype=bool)
     for side in case.mask_holes:
-        if side > min(case.shape):
+        if side > min(shape):
             raise ValueError(
-                f"case {case.name!r}: a hole of side {side} does not fit in {case.shape}; "
+                f"case {case.name!r}: a hole of side {side} does not fit in {shape}; "
                 "use smaller mask_holes."
             )
         for _ in range(10_000):
-            row = int(rng.integers(0, case.shape[0] - side + 1))
-            col = int(rng.integers(0, case.shape[1] - side + 1))
-            hole = (slice(row, row + side), slice(col, col + side))
+            # One draw per axis, in axis order: a 2D case draws its row, then its column, as
+            # before 1D cases existed, so that the masks of the earlier cases are unchanged.
+            corner = [int(rng.integers(0, n - side + 1)) for n in shape]
+            hole = tuple(slice(start, start + side) for start in corner)
             if not missing[hole].any():
                 missing[hole] = True
                 break
         else:
             raise ValueError(
-                f"case {case.name!r}: no room left for a hole of side {side} in {case.shape}; "
+                f"case {case.name!r}: no room left for a hole of side {side} in {shape}; "
                 "use fewer or smaller mask_holes."
             )
+    if case.tensor_prod:
+        along = missing.reshape(shape + (1,) * (len(case.shape) - 2))
+        return np.ascontiguousarray(np.broadcast_to(along, case.shape))
     return missing
 
 
@@ -234,7 +340,7 @@ def input_field(case: Case, seed: int) -> NDArray[np.float64]:
     power-law spectrum, so that it has structure at every scale and S3 and S4 are not noise.
     Each channel is correlated with the previous one, so that the cross statistics are not
     small. A tensor product has the same spectrum over all its axes."""
-    if case.tensor_prod:
+    if case.tensor_prod or case.one_d:
         return _field_tensor_prod(case, seed)
     if case.healpix:
         return _field_healpix(case, seed)
@@ -252,8 +358,24 @@ def input_field(case: Case, seed: int) -> NDArray[np.float64]:
     return field
 
 
+def public_fields() -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """The field and the second field of a case with ``source = "turbulence"``, float64: the
+    two turbulence maps of the reference inputs (:data:`TURBULENCE_FILE`; reference, Appendix
+    B.5), ``(1, 1, 64, 64)``."""
+    with np.load(TURBULENCE_FILE, allow_pickle=False) as stored:
+        maps = [np.asarray(stored[key], dtype=np.float64) for key in TURBULENCE_KEYS]
+    if any(found.shape != (1, 1, *TURBULENCE_SHAPE) for found in maps):
+        raise ValueError(
+            f"{TURBULENCE_FILE}: the turbulence maps {TURBULENCE_KEYS} are not of shape "
+            f"(1, 1, {TURBULENCE_SHAPE[0]}, {TURBULENCE_SHAPE[1]}): the reference inputs "
+            'changed, so the cases with source = "turbulence" need a new source; open an issue.'
+        )
+    return maps[0], maps[1]
+
+
 def _field_tensor_prod(case: Case, seed: int) -> NDArray[np.float64]:
-    """:func:`input_field` on every axis of a tensor product: ``(1, Nc, *shape)``."""
+    """:func:`input_field` on every axis of a tensor product, or on the axis of a 1D field:
+    ``(1, Nc, *shape)``."""
     rng = np.random.default_rng(seed)
     noise = rng.standard_normal((case.channels, *case.shape))
     axes = tuple(range(1, 1 + len(case.shape)))
@@ -357,9 +479,13 @@ def inputs_digest(description: str, arrays: dict[str, NDArray[Any]]) -> str:
 def write_inputs(case: Case, dtype: str, path: Path) -> str:
     """Write the inputs of ``case`` in ``dtype`` to ``path`` (``.npz``), with the case itself,
     and return their digest."""
+    if case.source:
+        field, target_field = public_fields()
+    else:
+        field, target_field = input_field(case, case.seed), input_field(case, case.target_seed)
     arrays: dict[str, NDArray[Any]] = {
-        "field": input_field(case, case.seed).astype(dtype),
-        "target_field": input_field(case, case.target_seed).astype(dtype),
+        "field": field.astype(dtype),
+        "target_field": target_field.astype(dtype),
     }
     mask = input_mask(case)
     if mask is not None:

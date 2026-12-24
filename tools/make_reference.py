@@ -639,7 +639,7 @@ def raw_statistics(
         )  # fmt: skip
     blocks = [BLOCK_AXES[b] for b in p["blocks"]]
     return tensor_prod.spec_apply_tensor_prod(
-        array, blocks, p["pbc"], p["J"], p["L"], norm="none",
+        array, blocks, p["pbc"], p["J"], p["L"], mask=mask, norm="none",
         standardize=p["standardize"], cross_matrix=matrix,
     )  # fmt: skip
 

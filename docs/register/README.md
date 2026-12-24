@@ -102,7 +102,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 | ID | Title | Phase | To decide | Category |
 | --- | --- | --- | --- | --- |
-| [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | public datasets of the cases; thresholds; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
+| [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | the noise floor from which a regression counts, on the pinned node; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
@@ -123,7 +123,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | ready | — | — |
 | [W2](W2.md) | Synthesis tests | 2a.4 | ready | — | — |
 | [LF36](LF36.md) | Level-wise gradients in the Python engine | 2a.5 | study | LF62 | — |
-| [LF1](LF1.md) | JAX backend | 2a.X | ready | LF62 | — |
+| [LF1](LF1.md) | JAX backend | 2a.X | in-progress | LF62 | — |
 | [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | in-progress | LF8, LF61 | — |
 | [LF13](LF13.md) | xarray export | 2a.X | ready | — | — |
 | [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | ready | — | — |

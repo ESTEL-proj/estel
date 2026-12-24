@@ -5,16 +5,16 @@ module adds only what the contract leaves to the backend: how each primitive is 
 JAX. JAX arrays are immutable, so every primitive is out of place by construction; every one
 is differentiable to second order, in reverse and forward mode, and traceable by ``jax.jit``.
 
-Two things differ from PyTorch, both decided by the maintainers (issue #10):
+Two things differ from PyTorch:
 
 * **64-bit mode.** JAX stores float64, complex128 and int64 in 32 bits unless its process-wide
   ``jax_enable_x64`` flag is on. The primitives never switch it: asking for a 64-bit dtype
   while it is off raises ``TypeError`` with the way to switch it on. Only the global
   configuration does, through :func:`enable_float64`, when ``estel.set_default_dtype("float64")``
-  is called (issue #39).
-* **No L-BFGS before step 2.** :meth:`JaxBackend.lbfgs` raises ``NotImplementedError``; the
-  backend declares it in ``JaxBackend.not_provided``, and the conformance suite checks that
-  exact error. ``optax.lbfgs`` arrives in step 2 (LF1).
+  is called (decision of the maintainers on issue #10; issue #39).
+* **L-BFGS is optax's.** :meth:`JaxBackend.lbfgs` runs ``optax.lbfgs`` with its zoom line
+  search (``_optim.py``; reference, §10.3.3; LF1). Its trajectories differ from PyTorch's.
+  optax is imported at the first run only: the statistics do not need it.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import math
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, ClassVar
+from typing import Any
 
 import array_api_compat
 import jax
@@ -49,10 +49,20 @@ _REAL_FLOATING = (np.dtype("float32"), np.dtype("float64"))
 _COMPLEX = (np.dtype("complex64"), np.dtype("complex128"))
 _INDEX = (np.dtype("int32"), np.dtype("int64"))
 
-LBFGS_NOT_PROVIDED = (
-    "L-BFGS on the JAX backend arrives in step 2 (LF1), with optax.lbfgs. Run syntheses with "
-    "the torch backend for now."
-)
+
+def _optim() -> ModuleType:
+    """The L-BFGS driver, imported at the first run: it needs optax, which the statistics do
+    not."""
+    try:
+        return importlib.import_module("estel.backend.jax._optim")
+    except ImportError as error:
+        if (error.name or "").split(".")[0] != "optax":
+            raise
+        raise ImportError(
+            "L-BFGS on the JAX backend, which syntheses run, needs optax, which is not "
+            "installed. Install it with pip install 'estel[jax]', or run syntheses on the "
+            'torch backend: estel.set_backend("torch").'
+        ) from error
 
 
 @dataclass(frozen=True)
@@ -207,10 +217,6 @@ def ensure_full_precision(device: str, dtype: str) -> None:
 
 class JaxBackend:
     """The L0 primitives on JAX. See ``estel.backend._protocol.Backend`` for every contract."""
-
-    not_provided: ClassVar[frozenset[str]] = frozenset({"lbfgs"})
-    """Primitives of the protocol this backend does not provide yet; they raise
-    ``NotImplementedError``. Only ``lbfgs``, until step 2 (LF1)."""
 
     @property
     def name(self) -> str:
@@ -433,7 +439,20 @@ class JaxBackend:
         tolerance_change: float = 1e-15,
         state: LbfgsState | None = None,
     ) -> LbfgsResult:
-        raise NotImplementedError(LBFGS_NOT_PROVIDED)
+        x0 = _real(x0, "x0")
+        result: LbfgsResult = _optim().lbfgs(
+            fun,
+            x0,
+            lr=lr,
+            max_iter=max_iter,
+            max_eval=max_eval,
+            history_size=history_size,
+            tolerance_grad=tolerance_grad,
+            tolerance_change=tolerance_change,
+            state=state,
+            checked=_real_scalar,
+        )
+        return result
 
     # ------------------------------------------------------------ pytrees
 

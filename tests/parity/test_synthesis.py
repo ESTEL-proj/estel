@@ -42,6 +42,16 @@ STL does not compute (maths.md M-LOWPASS): with the spectrum, ESTEL makes 18 ite
 evaluations where STL makes 20 and 24; on HEALPix, 19 iterations where STL makes 20, with the same
 25 evaluations. In these two cases ``"counts"`` is no longer compared; without the spectrum, the
 2D counts are still STL's.
+
+**Other backends.** STL's L-BFGS is PyTorch's, and so are its counts: the comparisons above are
+those of the PyTorch backend. On JAX the L-BFGS is optax's, with another line search (reference,
+§10.3.3; LF1), and the same three syntheses are checked to run and to converge: at most
+``max_iter`` iterations, losses that never increase, and a last loss at most
+:data:`OTHER_BACKEND_FALL` of the loss after the first iteration. Measured on LF1 (Apple M1 Pro,
+float64, with the preconditioning of LF70), that ratio is 0.030, 0.005 and 0.035 for the three
+cases on JAX, in 20, 20 and 16 iterations, and 0.033, 0.007 and 0.025 on PyTorch, in 20, 18 and
+19. Comparing the syntheses of
+the two backends with each other is the task of cards W2 and W3.
 """
 
 from __future__ import annotations
@@ -70,6 +80,9 @@ from tests.parity._compare import (
 RTOL = PARITY_RTOL["float64"]
 """Relative tolerance on the loss at each iteration: the float64 parity rtol of transfer document,
 Part II, §14.3."""
+OTHER_BACKEND_FALL = 0.1
+"""On another backend than PyTorch, the largest ratio of the last loss to the loss after the
+first iteration: three times the largest measured, 0.035 (module docstring, "Other backends")."""
 
 pytestmark = pytest.mark.maths(
     "M-SYN-TARGET",
@@ -132,14 +145,21 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
         "lr": p["lr"],
         "st_kwargs": {"J": p["J"]},  # L is the default, 4, as in STL (M-SYN-OPS)
     }
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        with pytest.raises(NotImplementedError, match="torch backend"):
-            estel.synthesize_from_maps(target, **settings)
-        return
     result = estel.synthesize_from_maps(target, **settings)
     expected = fixture["losses"]
     n_iter, n_evals = (int(n) for n in fixture["counts"])
-    if compares(case, SINGLE, "counts"):
+    if backend.name != "torch":
+        # STL's L-BFGS is PyTorch's: another backend's takes another path (module docstring,
+        # "Other backends"), and its counts are its own.
+        assert 1 <= result.n_iter <= p["max_iter"]
+        assert np.all(np.diff(result.losses) <= 0)
+        fall = result.losses[-1] / result.losses[0]
+        assert fall <= OTHER_BACKEND_FALL, (
+            f"On {backend.name} the loss of {case} ends at {fall:.3g} of its value after the "
+            f"first iteration, above {OTHER_BACKEND_FALL}: its L-BFGS no longer converges as it "
+            "did (module docstring, 'Other backends')."
+        )
+    elif compares(case, SINGLE, "counts"):
         assert (result.n_iter, result.n_evals) == (n_iter, n_evals), (
             f"ESTEL made {result.n_iter} iterations and {result.n_evals} evaluations of the loss, "
             f"STL {n_iter} and {n_evals}: the settings of M-SYN-LBFGS differ."
