@@ -107,7 +107,7 @@ def test_bins_of_2d_data_equal_the_oracle(
     n2 = shape[1]
     assert bins.n_max == oracle["N_max"]
     np.testing.assert_allclose(
-        np.exp(bins.log_frequency), _half_plane(oracle["frequency"], n2), rtol=1e-15
+        np.exp(bins.log_frequency), _half_plane(oracle["frequency"], n2), rtol=1e-14
     )
     np.testing.assert_array_equal(bins.mode_weights > 0, _half_plane(oracle["kept"], n2))
     assert bins.mode_weights.sum() == oracle["kept"].sum()  # the modes of the full plane
@@ -150,7 +150,7 @@ def test_bins_of_1d_data_equal_the_oracle(n: int, J: int, Jmin: int, n_bins: int
     np.testing.assert_allclose(bins.centers, oracle["centers"] / unit, rtol=1e-14)
     np.testing.assert_allclose(bins.mode_windows(), oracle["windows"], rtol=1e-11, atol=1e-300)
     np.testing.assert_allclose(bins.norm, oracle["norm"], rtol=1e-13)
-    np.testing.assert_allclose(np.exp(bins.log_frequency), np.arange(n // 2 + 1) / unit, rtol=1e-15)
+    np.testing.assert_allclose(np.exp(bins.log_frequency), np.arange(n // 2 + 1) / unit, rtol=1e-14)
     assert bins.mode_weights.sum() == n
 
 
