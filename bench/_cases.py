@@ -104,10 +104,13 @@ class Case:
     def raw_families(self) -> tuple[str, ...]:
         """The families compared without normalisation too on the default path, since with one
         channel their normalised values are 1 whatever the field (maths.md M-NORM): the
-        spectrum on the data that have one, ``var`` and S2 on the others."""
+        spectrum, on the data that have one, which sees a wrong standardisation; and ``var`` and
+        S2, which see a wrong wavelet too, on the cases of ESTEL only (STL's worker stores no
+        such S2, and the ``planar-*`` cases compare that of 2D data)."""
         if not self.defaults:
             return ()
-        return ("PS",) if self.spectrum else ("var", "S2")
+        spectrum = ("PS",) if self.spectrum else ()
+        return spectrum + (("var", "S2") if self.estel_only else ())
 
     @property
     def estel_only(self) -> bool:

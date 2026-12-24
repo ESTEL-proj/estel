@@ -125,9 +125,9 @@ def oracle_statistics(case: Case, inputs: Inputs) -> Oracle:
         expected.update(PS=np.asarray(normalised["PS"]), PS_raw=np.asarray(normalised["PS"]))
     if case.defaults:
         expected["vector"] = common.spec_flatten(normalised, flatten_complex=True)
-        if not case.spectrum:
-            # Compared as they are: with one channel they are their own reference.
-            expected.update({f"{name}_raw": np.asarray(raw[name]) for name in case.raw_families})
+        for name in case.raw_families:
+            if name != "PS":  # as they are: with one channel they are their own reference
+                expected[f"{name}_raw"] = np.asarray(raw[name])
     averaged = field
     if "mean_pre_std" in raw:  # standardised (M-STD): mean averages the standardised field
         spatial = (None,) * (field.ndim - 2)
@@ -145,8 +145,8 @@ def as_compared(case: Case, actual: dict[str, NDArray[Any]], oracle: Oracle) -> 
     """The arrays of an ESTEL run as they are compared with ``oracle.expected``, in float64:
     the statistics without normalisation divided by the oracle's reference, as the reference
     tests divide ESTEL's runs ``raw``; those of the default path, normalised by ESTEL itself
-    (``norm="self"``), as they are, and ``PS_raw`` divided by the oracle's reference; without a
-    spectrum, ``var_raw`` and ``S2_raw`` as they are, against the oracle's
+    (``norm="self"``), as they are, and ``PS_raw`` divided by the oracle's reference; ``var_raw``
+    and ``S2_raw`` as they are, against the oracle's
     (``Case.raw_families``)."""
     _tools_on_path()
     from make_reference import normalize

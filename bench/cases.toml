@@ -100,7 +100,7 @@ mask_discs = [21, 19, 16, 13, 10]
 
 [cases.2d-default-256]
 # Added with the final review of step 1 (finding P2B-04): the default path of STOperator on 2D
-# data, which no other case runs: the power spectrum on (its estimator chosen from pbc and the
+# data, which no other case of step 1 runs: the power spectrum on (its estimator chosen from pbc and the
 # mask: here pbc_mask, which the harness checks on both sides), standardize=True, apply with
 # norm="self"; STL computes the same, with compute_PS=True, standardize=True and
 # norm="store_ref". With one channel the normalised spectrum is 1 at every bin (M-NORM), so the
@@ -146,7 +146,7 @@ defaults = true
 spectrum_method = "pbc_mask"
 
 [cases.1d-default-4096]
-# No longer: the oracle's 1D spectrum is a direct sum, about a minute at 4096 pixels.
+# Not longer than 4096 pixels: the oracle's 1D spectrum is a direct sum, about a minute there.
 geometry = "1D"
 shape = [4096]
 channels = 1

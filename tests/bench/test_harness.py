@@ -309,9 +309,9 @@ def test_harness_measures_a_tiny_healpix_sky(
 def test_harness_measures_the_geometries_of_step_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: Case
 ) -> None:
-    """LF62, task 2: 1D data, and the default path of every geometry but 2D: the
-    statistics standardised and normalised by ESTEL, and their vector, against the oracle, with
-    var and S2 without normalisation, which alone see a wrong standardisation (one channel)."""
+    """LF62, task 2: 1D data, and the default path of every geometry but 2D: the statistics
+    standardised and normalised by ESTEL, and their vector, against the oracle, with ``var`` and
+    S2 without normalisation: with one channel, normalised, they are 1 whatever the field."""
     monkeypatch.setattr(_config, "_dtype", "float32")
     arrays = _measured(case, tmp_path)
     assert case.estel_only
@@ -321,10 +321,8 @@ def test_harness_measures_the_geometries_of_step_2(
     if not case.defaults:
         assert sorted(used) == sorted(FAMILIES)
         return
-    if case.spectrum:  # 1D data (LF10): checked by PS_raw, as 2D data
-        assert sorted(used) == sorted((*FAMILIES, "vector", "PS", "PS_raw"))
-        return
-    assert sorted(used) == sorted((*FAMILIES, "vector", "S2_raw", "var_raw"))
+    spectrum = ("PS", "PS_raw") if case.spectrum else ()  # 1D data (LF10)
+    assert sorted(used) == sorted((*FAMILIES, "vector", "S2_raw", "var_raw", *spectrum))
     np.testing.assert_allclose(arrays["var"], 1.0, atol=1e-5)  # whatever the field
     wrong = {**arrays, "S2_raw": arrays["S2_raw"] / 4}  # a field divided by twice its deviation
     with pytest.raises(BenchError, match="ESTEL's S2_raw differs from the oracle's"):

@@ -48,7 +48,7 @@ reads the two 64 × 64 turbulence maps already stored with the reference values
 verifies: nothing is downloaded.
 
 **The syntheses**. A case with `synthesis_iterations` also runs `synthesize_from_maps` from its
-field, with that `max_iter`, the start drawn with its `seed` the J of the case and every other setting at its
+field, with that `max_iter`, the start drawn with its `seed`, the J of the case and every other setting at its
 default, after the other measures. It records the time per iteration and per evaluation of the
 loss (the time of the whole call, the operator and the target's statistics included, over their
 number), the losses, and the peak memory of the process after it, which tells something of the
@@ -61,9 +61,10 @@ L-BFGS yet (LF1), the run says that the synthesis was not measured.
 
 **The default path** (finding P2B-04 of the final review of step 1). A case with
 `defaults = true` runs its operator with its defaults: the standardisation on, applied with
-`norm="self"` and, on 1D and 2D data, the power spectrum on. Without a spectrum, the checks also
+`norm="self"` and, on 1D and 2D data, the power spectrum on. On the cases of ESTEL only, the checks also
 compare `var_raw` and `S2_raw`, the variance and S2 before the normalisation: with one channel they
-are 1 once normalised, whatever the field, so that a wrong standardisation would not show. The rest
+are 1 once normalised, whatever the field, so that a wrong standardisation or a wrong amplitude of
+the wavelets would not show. The rest
 of this paragraph is about 2D data. STL runs the same, with `compute_PS=True`,
 `standardize=True` and `norm="store_ref"`. The case names the estimator of its spectrum
 (`spectrum_method`, here `pbc_mask`), and each run stops if its library chooses another, so
@@ -197,7 +198,7 @@ against a float64 computation on inputs other than the reference ones
 oracle in `tests/scattering/test_operator.py`): the rows `[reference.*]` are calibrated on the
 reference inputs alone. On the default path the statistics, normalised by ESTEL itself, and
 their flat vector are compared as they are, `PS_raw` is divided by the oracle's reference, and
-`var_raw` and `S2_raw`, without a spectrum, are compared with the oracle's as they are;
+`var_raw` and `S2_raw` are compared with the oracle's as they are;
 the other cases compute no normalisation, and their flat vector, whose coefficients are not
 normalised, is not compared with the oracle. The oracle has no gradient: the gradient of the
 loss must be finite at every pixel, which does not depend on `main`, and fails the run
@@ -209,7 +210,8 @@ holds for STL's statistics, where they exist. The largest share of each toleranc
 tolerance) is printed, and recorded with the run (`check_oracle`) with the time of the oracle,
 which runs once per case, in the process of `make bench`, before the measured ones. On an Apple
 M1 Pro, on battery and in Low Power Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on
-`tensor-prod-2d1d-64` and 26.5 s on `healpix-masked-64`.
+`tensor-prod-2d1d-64` and 26.5 s on `healpix-masked-64`. The slowest of step 2 is `1d-default-4096`,
+33 to 57 s, whose spectrum the oracle computes as a direct sum.
 
 **Against STL, where its statistics exist** (reference, §6.3; step 1 only: STL parity retires at
 1.0.0). A container run measures STL beside ESTEL and compares every ESTEL run with it: each

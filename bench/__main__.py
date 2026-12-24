@@ -127,7 +127,7 @@ def compared_families(
     the power spectrum (its default path, P2B-04), ``"PS"`` as normalised and ``"PS_raw"``,
     the spectrum without normalisation: with one channel ``"PS"`` is 1 at every bin (maths.md
     M-NORM), so ``"PS_raw"`` is what checks its values; ``"var_raw"`` and ``"S2_raw"`` do the
-    same on the default path of data without a spectrum (``Case.raw_families``). Raises
+    same for ``var`` and S2 on the default path of ESTEL-only cases (``Case.raw_families``). Raises
     ``BenchError`` when only one side holds them."""
     spectrum = ("PS", "PS_raw", "var_raw", "S2_raw")
     if any((name in actual) != (name in expected) for name in spectrum):
@@ -828,8 +828,8 @@ def _can_run(source: Path, case: Case) -> bool:
     T5.6), a synthesis ``synthesize_from_maps`` (task T6.1, after both), the default
     path on 1D data its power spectrum (LF10, #442); the earlier commits cannot run them."""
     if case.one_d and case.defaults:
-        plan = source / "estel" / "scattering" / "_plan.py"
-        return plan.is_file() and "spectrum_only_cartesian" in plan.read_text()
+        data = source / "estel" / "data" / "_cartesian.py"
+        return data.is_file() and "_has_spectrum" in data.read_text()
     if case.synthesis_iterations:
         init = source / "estel" / "__init__.py"
         return init.is_file() and "synthesize_from_maps" in init.read_text()
