@@ -1,6 +1,7 @@
 """Spec parity of the power spectrum of 1D and 2D data: ``STOperator`` with the spectrum against
 the oracle ``estel._spec.spectra`` (tasks T4.1, T4.6, issues #24, #191; LF10 for 1D data;
-maths.md §1.9, §2.7, M-NORM, M-FLAT; reference, §4.2, §5.1).
+LF49 for the frequency of each mode of 2D data; maths.md §1.9, §1.16, §2.7, M-NORM, M-FLAT;
+reference, §4.2, §5.1).
 
 Small seeded cases, 16 x 16, 16 x 24 or 32 x 32 pixels, or 16 to 64 pixels in 1D, two channels,
 every pair c₁ ≤ c₂: each estimator forced, and the automatic choice, with and without missing
@@ -13,8 +14,8 @@ bricks of the spectrum on odd sizes, 15 x 17, 16 x 17, 17 and 33, every estimato
 with ``assert_parity`` in the run's dtype: float64, and float32 to the float32 tolerance of transfer
 document, Part II, §14.3.
 
-A disagreement is a finding about ``docs/maths.md`` or about the oracle, since on 2D data ESTEL
-matches STL's fixtures: report the coefficients on an issue, change nothing to make a test pass.
+A disagreement is a finding about ``docs/maths.md``, about the oracle or about ESTEL: report the
+coefficients on an issue, change nothing to make a test pass.
 """
 
 from __future__ import annotations
@@ -40,9 +41,12 @@ from estel.spectra._estimators import (
 )
 from tests.parity._compare import assert_parity
 
-pytestmark = [pytest.mark.maths("M-PS-2D", "M-PS-1D", "M-NORM", "M-FLAT"), pytest.mark.dtype]
+pytestmark = [
+    pytest.mark.maths("M-PS-2D", "M-PS-FREQ", "M-PS-1D", "M-NORM", "M-FLAT"),
+    pytest.mark.dtype,
+]
 GEOMETRIES = {1: Data1D, 2: Data2D}
-SPEC_SPECTRA = {1: spectra.spec_spectra_1d, 2: spectra.spec_spectra_2d}
+SPEC_SPECTRA = {1: spectra.spec_spectra_1d, 2: spectra.spec_spectra_frequency_2d}
 """The oracle of the spectrum, per number of spatial axes."""
 
 
@@ -72,7 +76,7 @@ def _hole(shape: tuple[int, ...]) -> NDArray[np.bool_]:
 
 
 CASES: dict[str, tuple[tuple[int, ...], bool, bool, dict[str, Any]]] = {
-    # name: (spatial shape, pbc, masked, options of the oracle's spec_spectra_2d or _1d)
+    # name: (spatial shape, pbc, masked, options of the oracle's functions of SPEC_SPECTRA)
     "periodic-auto": ((16, 16), True, False, {}),
     "open-auto-rect": ((16, 24), False, False, {}),
     "periodic-mask-auto": ((16, 16), True, True, {}),
@@ -91,15 +95,14 @@ CASES: dict[str, tuple[tuple[int, ...], bool, bool, dict[str, Any]]] = {
 
 
 NAMES = {"method": "spectrum_method", "Jmin": "Jmin", "n_bins": "n_bins"}
-"""The options of ``STOperator`` named by those of ``spec_spectra_2d``."""
+"""The options of ``STOperator`` named by those of the oracle."""
 
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_spectrum_equals_the_oracle(name: str, dtype: DType) -> None:
     """``STOperator`` at its default J, with L = 1, without standardisation and with
-    ``norm="none"``, equals ``spec_spectra_2d`` or ``spec_spectra_1d``
-    at its default J: the estimator chosen and the spectrum of every pair c₁ ≤ c₂, NaN below the
-    diagonal."""
+    ``norm="none"``, equals the oracle (``SPEC_SPECTRA``) at its default J: the estimator chosen and
+    the spectrum of every pair c₁ ≤ c₂, NaN below the diagonal."""
     shape, pbc, masked, options = CASES[name]
     field = _field((2, 2, *shape))
     mask = _hole(shape) if masked else None

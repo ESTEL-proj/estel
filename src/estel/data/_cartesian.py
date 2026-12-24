@@ -12,6 +12,8 @@ pre-filter of syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
 
 from __future__ import annotations
 
+import functools
+import math
 import warnings
 from numbers import Integral
 from typing import Any, ClassVar, cast
@@ -327,19 +329,29 @@ class DataCartesian(Data):
     def _spectrum_grids(cls, spatial_shape: tuple[int, ...]) -> SpectrumGrids:
         """Cartesian ``_spectrum_grids``: the modes of the half plane of the real FFT over the
         spatial axes, k_i in the order of the FFT along every axis but the last, 0 … ⌊N/2⌋ along the
-        last one; their radial frequency round(|k|), which in 1D is |k₁| (maths.md §1.9, §2.7);
-        and their weight, 2, or 1 where the last frequency is 0 or, for an even last size, N/2:
-        a column that is its own mirror. Sizes even or odd (LF61)."""
+        last one; their frequency in cycles per pixel, exact (maths.md §1.16, LF49); whether they
+        are kept, 4 (k₁² N₂² + k₂² N₁²) ≤ N₁² N₂², in integers, so that a mode at 1/2 cycle per
+        pixel is; and their weight, 2, or 1 where the last frequency is 0 or, for an even last
+        size, N/2: a column that is its own mirror. Sizes even or odd (LF61). On 1D data the
+        frequency is |k₁| / (2 ⌊N/2⌋), the unit of maths.md §2.7, which is |k₁| / N on an even N
+        only: LF49 gives an odd N its exact frequency later (its tasks 5 and 6)."""
         *leading, last = (int(n) for n in spatial_shape)
+        half = np.arange(last // 2 + 1)
         ks = [
-            np.concatenate([np.arange(0, (n + 1) // 2), np.arange(-(n // 2), 0)]).astype(float)
-            for n in leading
+            np.concatenate([np.arange(0, (n + 1) // 2), np.arange(-(n // 2), 0)]) for n in leading
         ]
-        half = np.arange(last // 2 + 1, dtype=float)
-        squares = np.meshgrid(*(k**2 for k in (*ks, half)), indexing="ij")
-        radial = np.rint(np.sqrt(sum(squares[1:], squares[0]))).astype(np.int64)
+        sizes = (*leading, last) if leading else (2 * (last // 2),)  # the unit of 1D data (§2.7)
+        along = np.meshgrid(
+            *(k / n for k, n in zip((*ks, half), sizes, strict=True)), indexing="ij"
+        )
+        frequency = functools.reduce(np.hypot, along)
+        # Σ_i (k_i / N_i)² ≤ 1/4, multiplied by 4 Π_i N_i².
+        product = math.prod(n**2 for n in sizes)
+        terms = (k**2 * (product // n**2) for k, n in zip((*ks, half), sizes, strict=True))
+        squares = np.meshgrid(*terms, indexing="ij")
+        kept = np.less_equal(4 * sum(squares[1:], squares[0]), product)
         columns = np.where((half == 0) | ((last % 2 == 0) & (half == last // 2)), 1.0, 2.0)
-        return SpectrumGrids(radial, np.broadcast_to(columns, radial.shape))
+        return SpectrumGrids(frequency, kept, np.broadcast_to(columns, frequency.shape))
 
     def __repr__(self) -> str:
         n_missing = 0 if self._mask is None else int(self._mask.sum())

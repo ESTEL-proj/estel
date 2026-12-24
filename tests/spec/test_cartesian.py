@@ -65,6 +65,7 @@ from tests.parity._compare import (
     read_manifest,
     wavelet_terms,
     without_removed_means,
+    without_spectrum,
 )
 
 pytestmark = pytest.mark.maths(
@@ -361,7 +362,8 @@ def test_default_statistics_equal_the_fixture(name: str) -> None:
         assert_parity(reference["var"], arrays[f"{name}_var_ref"])
     if compares(DEFAULT, name, "S2"):
         _assert_grid_parity("sigma", reference["sigma"], arrays[f"{name}_s2_ref"])
-    assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
+    if compares(DEFAULT, name, "PS"):
+        assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     reduced = _reductions(store, None, None, None)
     for key, families in REDUCED.items():
@@ -378,8 +380,10 @@ def test_default_statistics_equal_the_fixture(name: str) -> None:
             reduced["iso_angular_scale"], every, flatten_complex=True
         ),
     }
-    for key, vector in vectors.items():
-        assert_parity(vector, arrays[f"{name}_{key}"])
+    for key, vector in vectors.items():  # but their end, the spectrum (LF49)
+        expected = arrays[f"{name}_{key}"]
+        assert vector.shape == expected.shape
+        assert_parity(without_spectrum(vector, store), without_spectrum(expected, store))
 
 
 @pytest.mark.parametrize("name", DEFAULT_GROUPED)
@@ -396,4 +400,6 @@ def test_default_statistics_with_the_reference_equal_the_fixture(name: str) -> N
     _assert_default_parity(name, "load", load)
     if compares(DEFAULT, name, "vector"):
         vector = _wavelet_vector(load, (*FAMILIES, "PS"))
-        assert_parity(vector, _arrays(DEFAULT)[f"{name}_load_vector"])
+        expected = _arrays(DEFAULT)[f"{name}_load_vector"]
+        assert vector.shape == expected.shape
+        assert_parity(without_spectrum(vector, load), without_spectrum(expected, load))

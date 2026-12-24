@@ -21,6 +21,7 @@ import pytest
 from numpy.typing import NDArray
 
 from estel import Data1D, Data2D, STOperator, STStatistics, _config
+from estel._spec import spectra
 from estel.backend import _registry
 from estel.io import _schema
 from estel.scattering._plan import STPlanSingleDomain
@@ -276,6 +277,43 @@ def test_bin_centers_do_not_depend_on_the_size() -> None:
         _operator(large, 3).apply(large).bin_centers,
         rtol=1e-14,
     )
+
+
+@pytest.mark.maths("M-PS-FREQ")
+def test_a_rectangle_and_a_square_have_the_same_spectrum() -> None:
+    """Card LF49, "Done when": 64 draws of 32 x 64 fields and 64 of 32 x 32 fields of one spectral
+    density have the same binned spectrum within its statistical error, where the rule of 1.0.0
+    (``spec_spectra_2d``) puts every bin of the rectangle a factor of about 2 above.
+
+    The density is that of the Gaussian field g of the consistency test (task T2.16), 1 / (k0² + f²)
+    with k0 = 1/64 cycle per pixel. The fields are g itself, not its exponential, whose spectrum
+    depends on the variance of g, which is not the same on the two grids. The draws of the two
+    sizes are independent: z is the difference of the two means over its standard error. With 64
+    draws of each, Student's law with about 126 degrees of freedom puts one of the 6 bins beyond
+    4.0 with probability 6 x 1.1e-4 = 6e-4."""
+    n_draws, threshold = 64, 4.0
+    rng = np.random.default_rng(49)
+
+    def fields(shape: tuple[int, int]) -> NDArray[np.float64]:
+        f = np.hypot(np.fft.fftfreq(shape[0])[:, None], np.fft.fftfreq(shape[1])[None, :])
+        amplitude = np.sqrt(1.0 / ((1.0 / 64) ** 2 + f**2))
+        white = np.fft.fft2(rng.standard_normal((n_draws, 1, *shape)))
+        drawn: NDArray[np.float64] = np.fft.ifft2(white * amplitude).real
+        return drawn
+
+    def z(first: NDArray[Any], second: NDArray[Any]) -> NDArray[Any]:
+        error = np.sqrt((first.var(axis=0, ddof=1) + second.var(axis=0, ddof=1)) / n_draws)
+        found: NDArray[Any] = (first.mean(axis=0) - second.mean(axis=0)) / error
+        return found
+
+    draws = [fields((32, 64)), fields((32, 32))]
+    data = [Data2D(x, pbc=True) for x in draws]
+    options: dict[str, Any] = {"standardize": False}
+    new = [_ps(_operator(d, 3, **options).apply(d, norm="none"))[:, 0, 0].real for d in data]
+    assert np.abs(z(*new)).max() <= threshold
+    old = [spectra.spec_spectra_2d(x, True, J=3)["PS"][:, 0, 0].real for x in draws]
+    assert np.abs(z(*old)).min() > 2 * threshold
+    assert np.all(old[0].mean(axis=0) > 1.5 * old[1].mean(axis=0))
 
 
 def test_save_and_load_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

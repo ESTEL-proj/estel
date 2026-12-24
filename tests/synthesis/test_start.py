@@ -130,20 +130,18 @@ def test_prefilter_zeroes_the_modes_outside_the_disc(backend: Backend) -> None:
 
 
 def _binned_definition(shape: tuple[int, int], J: int, power: np.ndarray) -> np.ndarray:  # noqa: N803
-    """M-PS-2D written in NumPy on the full plane: the binned spectrum of a field whose modes
-    have the power ``power`` (N1, N2), with J_min = 0 and the default number of bins."""
-    n1, n2 = shape
-    k1, k2 = np.fft.fftfreq(n1) * n1, np.fft.fftfreq(n2) * n2
-    radial = np.rint(np.hypot(k1[:, None], k2[None, :])).astype(int)
-    n_max = min(n1, n2) // 2
-    k_max = n_max / math.sqrt(2.0)
+    """M-PS-FREQ written in NumPy on the full plane: the binned spectrum of a field whose modes
+    have the power ``power`` (N1, N2), with J_min = 0 and the default number of bins. On the
+    sizes of these tests the only modes at 1/2 cycle per pixel are on the axes, where f is exact."""
+    f = np.hypot(np.fft.fftfreq(shape[0])[:, None], np.fft.fftfreq(shape[1])[None, :])
+    f_max = 1.0 / (2.0 * math.sqrt(2.0))
     n_bins = max(4, round(3 * (J - 1)))
-    edges = np.linspace(math.log(k_max / 2 ** (J - 1)), math.log(k_max), n_bins + 1)
-    counted = (radial >= 1) & (radial <= n_max)
-    log_k = np.log(radial[counted])
+    edges = np.linspace(math.log(f_max / 2 ** (J - 1)), math.log(f_max), n_bins + 1)
+    counted = (f > 0) & (f <= 0.5)
+    log_f = np.log(f[counted])
     found = []
     for low, high in itertools.pairwise(edges):
-        window = np.exp(-((log_k - (low + high) / 2) ** 2) / (2 * (high - low) ** 2))
+        window = np.exp(-((log_f - (low + high) / 2) ** 2) / (2 * (high - low) ** 2))
         found.append((window * power[counted]).sum() / window.sum())
     return np.array(found)
 
@@ -162,7 +160,7 @@ def test_power_law_is_fitted_and_lifted_above_every_bin(shape: tuple[int, int], 
     bins, the index is the least-squares slope, and the binned spectrum expected of the start,
     written here on the full plane, is at least PS_b in every bin and equals it in one."""
     bins = log_gaussian_bins_cartesian(Data2D, shape, J, 0, max(4, round(3 * (J - 1))))
-    f_b = bins.centers_cycles
+    f_b = bins.centers
     kept = nyquist_mask(shape)
     exact = fit_power_law_2d((3.0 * f_b**-2.5)[None, None], bins, kept)
     np.testing.assert_allclose(exact.beta, 2.5, rtol=1e-12)
@@ -182,7 +180,7 @@ def test_index_of_the_power_law_is_at_most_the_steepest() -> None:
     4, and the amplitude is still the smallest that puts the law at or above every bin."""
     assert STEEPEST_INDEX == 4.0
     bins = log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, 6)
-    ps = (2.0 * bins.centers_cycles**-7.0)[None, None]
+    ps = (2.0 * bins.centers**-7.0)[None, None]
     law = fit_power_law_2d(ps, bins, nyquist_mask((32, 32)))
     assert float(law.beta[0, 0]) == 4.0
     power = _law_power((32, 32), float(law.log_amplitude[0, 0]), 4.0)

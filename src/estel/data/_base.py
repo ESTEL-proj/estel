@@ -493,8 +493,12 @@ class SpectrumGrids(NamedTuple):
     in NumPy, on the modes its Fourier transform keeps: for Cartesian data the half plane of the
     real FFT, ``(N₁, ⌊N₂/2⌋ + 1)`` or ``(⌊N/2⌋ + 1,)``."""
 
-    radial: NDArray[np.int64]
-    """The radial frequency of each mode, in mode units: round(|(k₁, k₂)|) in 2D, |k₁| in 1D."""
+    frequency: NDArray[np.float64]
+    """The frequency of each mode, in cycles per pixel, with no rounding: √((k₁/N₁)² + (k₂/N₂)²) in
+    2D (maths.md §1.16), |k₁| / (2 ⌊N/2⌋) in 1D (§2.7)."""
+    kept: NDArray[np.bool_]
+    """The modes the bins read: those within 1/2 cycle per pixel, tested in integers, the others
+    having no weight in any bin."""
     weights: NDArray[np.float64]
     """The number of modes of the full transform that each one stands for: 2 for a mode and its
     mirror, 1 for a mode that is its own column's mirror (the zero column and, for an even last

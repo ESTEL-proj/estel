@@ -1493,8 +1493,10 @@ def spec_apply(
        mean removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM,
        ``var`` the variance), and the scattering statistics S1 to S4 (M-S1 to M-S4), centred where
        the plan cannot prove a zero mean, with the low-pass filter as their last scale J;
-    5. the power spectrum, if asked (``compute_PS``; M-PS-2D, M-PS-1D): ``spectra.spec_spectra_2d``
-       on the field at full resolution, after the standardisation, with the J of the operator,
+    5. the power spectrum, if asked (``compute_PS``): ``spectra.spec_spectra_frequency_2d`` on 2D
+       data (M-PS-2D, each mode at its physical frequency, M-PS-FREQ; since LF49) and
+       ``spectra.spec_spectra_1d`` on 1D data (M-PS-1D), on the field at full
+       resolution, after the standardisation, with the J of the operator,
        the pairs of ``cross_matrix``, ``Jmin``, ``n_bins`` and ``spectrum_method`` (the
        automatic choice by default, from ``pbc`` and the NaN of the field), under ``"PS"``;
     6. normalisation (M-NORM): ``norm="self"`` by the statistics themselves, ``norm="ref"`` by
@@ -1546,7 +1548,7 @@ def spec_apply(
     )
     if compute_PS:  # 5, on the field after the standardisation, as in 1.0.0 (M-COV)
         field = spec_standardize(x, ndim, invalid)[0] if standardize else x
-        spec_spectra = spectra.spec_spectra_2d if ndim == 2 else spectra.spec_spectra_1d
+        spec_spectra = spectra.spec_spectra_frequency_2d if ndim == 2 else spectra.spec_spectra_1d
         out["PS"] = spec_spectra(field, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix)[
             "PS"
         ]

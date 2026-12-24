@@ -251,7 +251,7 @@ class STStatistics:
                 "select(bin=[b]), to keep the axis and its centre."
             )
         positions = np.asarray(grid.coords[grid.axis("bin")], dtype=np.int64)
-        centers: NDArray[np.float64] = spectrum.bins().centers_cycles[positions]
+        centers: NDArray[np.float64] = spectrum.bins().centers[positions]
         centers.flags.writeable = False
         return centers
 
