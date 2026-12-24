@@ -106,7 +106,7 @@ class Case:
         channel their normalised values are 1 whatever the field (maths.md M-NORM): the
         spectrum, on the data that have one, which sees a wrong standardisation; and ``var`` and
         S2, which see a wrong wavelet too, on the cases of ESTEL only (STL's worker stores no
-        such S2, and the ``planar-*`` cases compare that of 2D data)."""
+        such S2, and the 2D cases of step 1 without ``defaults`` compare theirs)."""
         if not self.defaults:
             return ()
         spectrum = ("PS",) if self.spectrum else ()
