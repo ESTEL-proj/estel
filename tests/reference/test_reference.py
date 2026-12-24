@@ -125,8 +125,10 @@ FLOAT64_ONLY = {("statistics_default_2d", "turbulence")}
 (``tests/parity/test_statistics_default_2d.py``; decision of the maintainer, 1 December 2026)."""
 DTYPES = ("float32", "float64")
 GENERATE = (
-    "a maintainer generates the reference values with python tools/make_reference.py "
-    "(tests/reference/AGENTS.md); an agent never writes them. If your change adds a case to "
+    "a maintainer generates the reference values with python tools/make_reference.py, and the "
+    "synthesis references with their cases named, python tools/make_reference.py synthesis_2d "
+    "synthesis_healpix (tests/reference/AGENTS.md); an agent never writes them. If your change "
+    "adds a case to "
     "tools/make_reference.py, ask a maintainer for its file in your pull request."
 )
 REPORT = (
@@ -229,9 +231,13 @@ def _operator(
             cross_matrix=pairs,
         )  # fmt: skip
     options: dict[str, Any] = {}
-    if p["geometry"] == "2d":
-        options["compute_PS"] = p["compute_PS"]
-        if p["compute_PS"]:
+    if p["geometry"] in GEOMETRIES:
+        # The cases of 1D data were made before their spectrum (LF10), on by default since: those
+        # that do not record compute_PS have none. A 2D case must record it.
+        options["compute_PS"] = (
+            p.get("compute_PS", False) if p["geometry"] == "1d" else p["compute_PS"]
+        )
+        if options["compute_PS"]:
             spectrum = p["spectrum"]
             options.update(
                 Jmin=spectrum["Jmin"],
@@ -354,14 +360,18 @@ def _record_errors(
     tolerance: Tolerance,
     largest: dict[str, Any],
     records: list[dict[str, Any]] | None,
+    table: str = "reference",
 ) -> None:
     """Record the largest errors of one comparison (``largest``, from
     ``tests/reference/_compare.py``: the share of the tolerance used, the measure of the
     calibration, ``docs/policy/TOLERANCES.md``, and the absolute and relative errors, each with
     its index) with the comparison, its row and the run: appended to ``records``, if given, and to
-    ``ESTEL_REFERENCE_ERRORS`` as one JSON line, if it is set."""
+    ``ESTEL_REFERENCE_ERRORS`` as one JSON line, if it is set. ``table`` is the table of
+    ``tests/tolerances.toml`` the row is of: ``reference``, or ``synthesis`` for the synthesis
+    references (``tests/reference/test_synthesis.py``)."""
     record: dict[str, Any] = {
         "comparison": label,
+        "table": table,
         "family": family,
         "dtype": dtype,
         "backend": _registry.current_backend().name,

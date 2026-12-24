@@ -48,6 +48,9 @@ FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 SCATTERING = ("S1", "S2", "S3", "S4")
 N_ORIENTATION_AXES = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
 N_SCALE_AXES = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
+MASK_THRESHOLD = 0.33
+"""τ of M-DOWN-MASK2 (``docs/maths_step2.md``, ahead of its engine): a pixel of a downsampled
+level is invalid where its missing fraction is above it, in every geometry."""
 
 
 # ---------------------------------------------------------------------- masks and means
@@ -688,13 +691,22 @@ def _canonical_blocks(
     J: Any,  # noqa: N803
     L: Any,  # noqa: N803
     conjugate: Any,
+    full_turn: Any = None,
 ) -> tuple[list[int], list[int], list[bool]]:
-    """J, L and ``conjugate`` as lists with one entry per block, checked: a block marked
-    conjugate holds a filter and its conjugate, so it has L_a = 2 (M-WAV-1D, M-CANON)."""
+    """J, the number of orientations and whether the orientations hold each filter and its
+    conjugate, as lists with one entry per block, checked. A block marked ``conjugate`` holds a
+    filter and its conjugate, so it has L_a = 2 (M-WAV-1D, M-CANON); a block marked ``full_turn``
+    has 2 L_a orientations over [0, 2π), each with its conjugate (M-ORIENT-TENSORPROD)."""
     n_scales = [int(n) for n in J]
     n_orient = [int(n) for n in L]
     flags = [bool(c) for c in conjugate]
     n_blocks = len(n_scales)
+    turns = [False] * n_blocks if full_turn is None else [bool(t) for t in full_turn]
+    if len(turns) != n_blocks:
+        raise ValueError(
+            f"full_turn must have one entry per block; got {len(turns)} entries for {n_blocks} "
+            "blocks (M-ORIENT-TENSORPROD). Pass one entry per block."
+        )
     if len(n_orient) != n_blocks or len(flags) != n_blocks:
         raise ValueError(
             f"J, L and conjugate must have one entry per block; got {len(n_scales)}, "
@@ -707,6 +719,8 @@ def _canonical_blocks(
             f"block(s) {wrong} are marked conjugate with L_a != 2; only a 1D block with L_a = 2 "
             "holds a filter and its conjugate (M-WAV-1D, M-CANON). Pass conjugate False for them."
         )
+    n_orient = [2 * n if turn else n for n, turn in zip(n_orient, turns, strict=True)]
+    flags = [flag or turn for flag, turn in zip(flags, turns, strict=True)]
     return n_scales, n_orient, flags
 
 
@@ -715,18 +729,22 @@ def spec_canonical_orientation(
     ell: Any,
     J: Any,  # noqa: N803
     conjugate: Any,
+    n_orient: Any = None,
 ) -> tuple[tuple[int, ...], bool]:
     """The orientation kept for the filter of scale ``j`` and orientation ``ell``, and whether
     ``ell`` is the other orientation of its pair. Implements M-CANON ("Conjugate orientations").
 
     ``j`` and ``ell`` have one entry per block, ``J`` the number of wavelet scales of each block,
-    and ``conjugate`` says, block by block, whether its two orientations are a filter and its
-    conjugate: a 1D block with L_a = 2 (M-WAV-1D), and no other. When every block that ``j`` takes
+    and ``conjugate`` says, block by block, whether its orientations hold each filter and its
+    conjugate: a 1D block with L_a = 2 (M-WAV-1D), a 2D block with its orientations over [0, 2π)
+    (M-ORIENT-TENSORPROD), and no other. ``n_orient`` is the number n_a of orientations of each
+    block, the length of its axis, 2 in every block by default. When every block that ``j`` takes
     at a wavelet scale is such a block, and there is at least one, turning the orientation of
-    each of them gives the conjugate filter, on real data the conjugate map and the same modulus:
-    the pair keeps the orientation whose first such block has l_a = 0. Any other filter keeps its
-    orientation: a wavelet of a 2D block, of a HEALPix block or of a 1D block with L_a = 1 has no
-    conjugate among the filters, and a filter with no wavelet is real.
+    each of them, l_a to l_a + n_a / 2 modulo n_a, gives the conjugate filter, on real data the
+    conjugate map and the same modulus: the pair keeps the orientation whose first such block has
+    l_a < n_a / 2, l_a = 0 in a 1D block. Any other filter keeps its orientation: a wavelet of a
+    2D block over [0, π), of a HEALPix block or of a 1D block with L_a = 1 has no conjugate among
+    the filters, and a filter with no wavelet is real.
     """
     if not len(j) == len(ell) == len(J) == len(conjugate):
         raise ValueError(
@@ -735,11 +753,19 @@ def spec_canonical_orientation(
         )
     wavelet = _wavelet_blocks(j, J)
     kept = tuple(int(i) for i in ell)
-    if not wavelet or not all(conjugate[a] for a in wavelet) or kept[wavelet[0]] == 0:
+    sizes = [2] * len(kept) if n_orient is None else [int(n) for n in n_orient]
+    if len(sizes) != len(kept):
+        raise ValueError(
+            f"n_orient must have one entry per block; got {len(sizes)} entries for {len(kept)} "
+            "blocks (M-CANON). Pass one entry per block."
+        )
+    if not wavelet or not all(conjugate[a] for a in wavelet):
+        return kept, False
+    if kept[wavelet[0]] < sizes[wavelet[0]] // 2:
         return kept, False
     turned = list(kept)
     for a in wavelet:
-        turned[a] = 1 - kept[a]
+        turned[a] = (kept[a] + sizes[a] // 2) % sizes[a]
     return tuple(turned), True
 
 
@@ -749,6 +775,7 @@ def spec_canonical_sets(
     conjugate: Any,
     n_channels: int = 1,
     cross_matrix: Any = None,
+    full_turn: Any = None,
 ) -> dict[str, dict[str, Array]]:
     """The canonical set of S1 to S4, entry by entry, on their full grids without the batch
     axis. Implements M-CANON ("The set", "Conjugate orientations", "Real entries").
@@ -780,8 +807,12 @@ def spec_canonical_sets(
     every entry whose last filter is the low-pass filter in every block. For a real entry
     ``"conjugated"`` is False: a conjugate of a real number is a copy. ``mean``, ``var`` and PS
     are not listed: each of their entries is kept and real.
+
+    ``full_turn``, one entry per block, none by default, marks the 2D blocks with their
+    orientations over [0, 2π) (M-ORIENT-TENSORPROD): their orientation axes have 2 L_a entries,
+    each filter with its conjugate.
     """
-    n_scales, n_orient, flags = _canonical_blocks(J, L, conjugate)
+    n_scales, n_orient, flags = _canonical_blocks(J, L, conjugate, full_turn)
     n_blocks = len(n_scales)
     pairs = _channel_pairs(cross_matrix, n_channels)
     extended = tuple(n + 1 for n in n_scales)
@@ -797,7 +828,7 @@ def spec_canonical_sets(
         return all(j_a <= k_a for j_a, k_a in zip(j, k, strict=True))  # M-IDX-TENSORPROD
 
     def kept(j: tuple[int, ...], ell: tuple[int, ...]) -> tuple[tuple[int, ...], bool]:
-        return spec_canonical_orientation(j, ell, n_scales, flags)
+        return spec_canonical_orientation(j, ell, n_scales, flags, n_orient)
 
     def real_filter(j: tuple[int, ...]) -> bool:
         return not _wavelet_blocks(j, n_scales)
@@ -882,6 +913,7 @@ def spec_canonical_counts(
     J: Any,  # noqa: N803
     L: Any,  # noqa: N803
     conjugate: Any,
+    full_turn: Any = None,
 ) -> dict[str, dict[str, dict[str, int]]]:
     """The numbers of entries of S1 to S4, from the closed forms of M-CANON, without building a
     grid. Implements M-CANON ("Counts").
@@ -903,9 +935,9 @@ def spec_canonical_counts(
 
     A kept entry is one real when its last filter has no wavelet, for the auto S1 and S2, and
     for the r(j₁) r(j₃) diagonal entries of an auto S4 at j₁ = j₂; two reals otherwise. ``mean``
-    and ``var`` add one real each per channel.
+    and ``var`` add one real each per channel. ``full_turn`` is that of ``spec_canonical_sets``.
     """
-    n_scales, n_orient, flags = _canonical_blocks(J, L, conjugate)
+    n_scales, n_orient, flags = _canonical_blocks(J, L, conjugate, full_turn)
     scales = list(np.ndindex(*(n + 1 for n in n_scales)))
 
     def below(j: tuple[int, ...], k: tuple[int, ...]) -> bool:
@@ -973,8 +1005,11 @@ def spec_flatten_canonical(
     filter in every block, where they are real. Every entry of ``mean``, ``var`` and PS is kept
     and gives one real, a cross PS included: averaged over a radial frequency it is real. The
     batch axis, ``keep_batch_dim``, ``mean_along_batch`` and ``mask_st`` are those of
-    ``spec_flatten`` (M-FLAT). The statistics are normalised or not, and not reduced: reduced
-    statistics keep the vector of ``spec_flatten`` for now (M-CANON, "Reduced statistics").
+    ``spec_flatten`` (M-FLAT). The statistics are normalised or not.
+
+    Reduced statistics (M-ISO2 of ``docs/maths_step2.md``, "The vector"), with the sets of
+    ``spec_canonical_sets_reduced``: the same vector, where a kept entry whose real part is null
+    by construction, marked ``"imaginary"`` in its set, gives one real, its imaginary part.
 
     The squared Euclidean norm of the vector is the sum of the squared moduli of the kept
     entries, so the squared distance of two such vectors is the loss of the syntheses on the
@@ -994,9 +1029,12 @@ def spec_flatten_canonical(
                     "and L of the statistics."
                 )
             kept, real = kept.reshape(-1), real.reshape(-1)
+            # Only a reduced family has entries with a null real part (M-ISO2).
+            imaginary = sets[family].get("imaginary", np.zeros_like(kept)).reshape(-1)
         else:
             kept = np.ones(x[0].size, dtype=bool)
             real = np.ones(x[0].size, dtype=bool)
+            imaginary = np.zeros(x[0].size, dtype=bool)
         x = x.reshape(x.shape[0], -1)
         present = ~np.isnan(x) & kept
         if keep_batch_dim and not (present == present[0]).all():
@@ -1008,8 +1046,9 @@ def spec_flatten_canonical(
         for b in range(x.shape[0]):
             values = x[b, present[b]]
             parts = np.stack([values.real, values.imag], axis=-1)
-            # One real for an entry real by construction, two for any other (M-CANON).
-            two = np.stack([np.ones(values.size, dtype=bool), ~real[present[b]]], axis=-1)
+            # One real for an entry real by construction, two for any other (M-CANON); the
+            # imaginary part alone where the real part is null by construction (M-ISO2).
+            two = np.stack([~imaginary[present[b]], ~real[present[b]]], axis=-1)
             reals.append(parts[two].astype(np.float64))
         pieces.append(reals)
     if keep_batch_dim:
@@ -1028,3 +1067,348 @@ def spec_flatten_canonical(
         flat = flat[:, keep]
     canonical: Array = flat if keep_batch_dim else flat.reshape(-1)
     return canonical
+
+
+# ---------------------------------------------------------------------- reductions and conjugation
+#
+# Written ahead of its engine (docs/agents/value_changes.md): M-ISO2 is an entry of
+# docs/maths_step2.md (LF32). Nothing above calls these functions, and no reference value comes
+# from them yet: ``spec_apply`` and ``spec_apply_healpix`` keep ``spec_iso_lowpass`` and
+# ``spec_angular_fourier_lowpass``. They are for 2D, 1D and HEALPix data, one block; the
+# reductions of tensor products are LF26.
+
+
+def _check_not_rotation(stats: Statistics) -> None:
+    """Raise unless the orientations of ``stats`` can be those of 1D data: L = 1 or 2."""
+    n_orient = stats["S1"].shape[-1]
+    if n_orient not in (1, 2):
+        raise ValueError(
+            f"rotation=False with L = {n_orient}: 1D data have L = 1 or 2 (M-WAV-1D). Pass "
+            "rotation=True for 2D and HEALPix data (M-ISO2)."
+        )
+
+
+def spec_iso_conjugation(stats: Statistics, *, rotation: bool) -> Statistics:
+    """The isotropic statistics, consistent with the conjugation of the orientations across π.
+    Implements M-ISO2 ("iso"), with M-RED-ISO and M-LOWPASS ("Reductions": ``iso``).
+
+    ``stats`` holds the full grids with the low-pass filter as their last scale J. ``rotation``
+    says what the L orientations are:
+
+    - True, 2D and HEALPix data: rotations of one filter, covering [0, π). The filter turned by π
+      gives the conjugate response, so the average over the 2L orientations of the last filter
+      over [0, 2π), at fixed differences of orientations, is the real part of the average over
+      [0, π) that ``spec_iso_lowpass`` computes. S1 to S4 are real arrays, in the layout of
+      ``spec_iso_lowpass``: the cross-channel S1 and S2 give their real parts too, and a term
+      whose last filter is at J, real already, is averaged over the orientations of its first
+      filters.
+    - False, 1D data: no rotation. With L = 2, l = 1 is the conjugate filter, and its entries
+      are conjugates or copies of those of l = 0 (M-CANON, "1D"): the result is the statistics
+      of l = 0, those of L = 1, in the layout of ``spec_iso_lowpass`` with one orientation,
+      complex as they are.
+    """
+    if not rotation:
+        _check_not_rotation(stats)
+        first = {
+            family: stats[family][(..., *(slice(0, 1),) * N_ORIENTATION_AXES[family])]
+            for family in SCATTERING
+        }
+        return spec_iso_lowpass({**stats, **first})
+    reduced = spec_iso_lowpass(stats)
+    return {**reduced, **{family: np.real(reduced[family]) for family in SCATTERING}}
+
+
+def spec_angular_fourier_conjugation(
+    stats: Statistics,
+    harmonics: int | None = None,
+    after_iso: bool = False,
+    *,
+    rotation: bool,
+) -> Statistics:
+    """The angular Fourier transform of S3 and S4, consistent with the conjugation of the
+    orientations across π. Implements M-ISO2 ("angular_fourier"), with M-RED-ANG and M-LOWPASS
+    ("Reductions": ``angular_fourier``).
+
+    Along each orientation axis, an orthonormal discrete Fourier transform over its n
+    orientations, ``n^(-1/2) Σ_l x[l] exp(-2πi h l / n)``, the harmonics h < ``harmonics`` kept
+    (all n by default, OP-17):
+
+    - after ``iso`` (``spec_iso_conjugation``): over the L differences of orientations, δ for S3
+      and δ₂, δ₃ for S4, n = L;
+    - without ``iso``, with ``rotation`` (2D and HEALPix data): over the L orientations of a
+      first filter (l₂ of S3; l₁, l₂ of S4), n = L, a modulus being unchanged by a turn of π;
+      over the 2L orientations of [0, 2π) of the last filter (l₃), n = 2L, the entries of
+      l₃ + L being the conjugates of those of l₃. Its even harmonics carry the real parts of the
+      coefficients and its odd harmonics their imaginary parts;
+    - without ``iso`` nor ``rotation`` (1D data): nothing is transformed. The result is the
+      statistics of l = 0, those of L = 1, S1 and S2 included (M-CANON, "1D").
+
+    Along the orientation axis of a filter at J, which has no orientation, the harmonic 0 holds
+    the term, and the other harmonics are NaN (M-LOWPASS).
+    """
+    out = dict(stats)
+    if not after_iso and not rotation:
+        _check_not_rotation(stats)
+        for family in SCATTERING:
+            out[family] = stats[family][(..., *(slice(0, 1),) * N_ORIENTATION_AXES[family])]
+        return out
+    for family in ("S3", "S4"):
+        x = stats[family]
+        n_scale_axes = N_SCALE_AXES[family]
+        n_axes = N_ORIENTATION_AXES[family] - (1 if after_iso else 0)
+        scale_shape = x.shape[3 : 3 + n_scale_axes]
+        top = scale_shape[0] - 1  # J
+        # The number of orientations of each axis: 2L for the last filter without iso.
+        sizes = [x.shape[-1]] * n_axes
+        if not after_iso:
+            sizes[-1] = 2 * x.shape[-1]
+        kept = [size if harmonics is None else min(size, harmonics) for size in sizes]
+        transformed = np.full((*x.shape[:3], *scale_shape, *kept), np.nan, complex)
+        for scales in np.ndindex(*scale_shape):
+            term = x[(slice(None),) * 3 + scales]  # (Nb, Nc, Nc, *orientations)
+            if not after_iso and scales[-1] != top:
+                # The orientations of [π, 2π) of the last filter, before any transform: the
+                # conjugates of the coefficients.
+                term = np.concatenate([term, np.conj(term)], axis=-1)
+            # The scale of the filter of each orientation axis: the last n_axes of the scales.
+            for position, scale in enumerate(scales[-n_axes:]):
+                axis = position - n_axes
+                if scale == top:
+                    harmonic0 = np.take(term, [0], axis=axis)
+                    rest = np.take(term, [0] * (kept[position] - 1), axis=axis)
+                    term = np.concatenate([harmonic0, np.full_like(rest, np.nan)], axis=axis)
+                    continue
+                n = sizes[position]
+                h, ell = np.arange(kept[position]), np.arange(n)
+                basis = np.exp(-2j * np.pi * np.outer(h, ell) / n) / math.sqrt(n)  # [h, l]
+                term = np.moveaxis(np.tensordot(term, basis, axes=([axis], [1])), -1, axis)
+            transformed[(slice(None),) * 3 + scales] = term
+        out[family] = transformed
+    return out
+
+
+def _reduced_partners(
+    family: str,
+    index: tuple[int, ...],
+    n_scales: int,
+    n_orient: int,
+    rotation: bool,
+    iso: bool,
+    angular_fourier: bool,
+    n_scale_harmonics: int | None,
+) -> list[tuple[tuple[int, ...], bool, bool]]:
+    """The symmetries of M-ISO2 ("The canonical set of reduced statistics") at one entry of a
+    reduced grid: each ``(other, conjugated, negated)`` says that the entry is the entry
+    ``other``, conjugated and with the opposite sign as the flags say, whatever the real data.
+
+    ``index`` is ``(c1, c2, *scales, *angles)`` without the batch axis; ``n_scale_harmonics`` is
+    the number of harmonics kept by ``scale_cosine``, ``None`` without it.
+    """
+    c1, c2 = index[:2]
+    n_axes = N_SCALE_AXES[family]
+    scales, angles = index[2 : 2 + n_axes], index[2 + n_axes :]
+    # Whether each filter is at J, the last filter last, and whether the two first filters of S4
+    # have the same scale, j₁ = j₂.
+    if family in ("S1", "S2") or n_scale_harmonics is None:
+        top = [j == n_scales for j in scales]
+        same = family == "S4" and scales[0] == scales[1]
+    elif scales[0] < n_scale_harmonics:  # a harmonic of the wavelet scales (M-RED-SCALE)
+        top = [False] * n_axes
+        same = family == "S4" and scales[1] == 0  # a = 0
+    elif family == "S3":  # S3[J - a; J] (M-LOWPASS, "Reductions")
+        top = [scales[1] == 0, True]
+        same = False
+    else:  # S4[J - b, J - b + a; J]
+        top = [scales[2] == 0, scales[1] == scales[2], True]
+        same = scales[1] == 0
+    if family in ("S1", "S2"):
+        # Real: an auto term, the scale of the low-pass filter, the real part that iso keeps.
+        real = c1 == c2 or top[0] or (rotation and iso)
+        return [(index, True, False)] if real else []
+    partners: list[tuple[tuple[int, ...], bool, bool]] = []
+    if not rotation:
+        # 1D: the symmetries of M-CANON for one orientation.
+        if top[-1]:
+            partners.append((index, True, False))
+        if same:
+            partners.append(((c2, c1, *scales, *angles), True, False))
+        return partners
+    # The number of entries of each angular axis: one for a filter at J.
+    if iso:
+        moduli = [1 if at_top else n_orient for at_top in top[1:]]
+    else:
+        moduli = [1 if at_top else n_orient for at_top in top[:-1]]
+        moduli.append(1 if top[-1] else 2 * n_orient)
+    opposite = tuple((-h) % m for h, m in zip(angles, moduli, strict=True))
+    if iso and not angular_fourier:
+        partners.append((index, True, False))  # the real part
+        if same:  # the Hermitian symmetry of S4 at j₁ = j₂, averaged: (δ₂, δ₃) and (-δ₂, δ₃ - δ₂)
+            d2, d3 = angles
+            turned = (opposite[0], (d3 - d2) % moduli[1])
+            partners.append(((c2, c1, *scales, *turned), False, False))
+    elif iso:
+        partners.append(((c1, c2, *scales, *opposite), True, False))  # a real sequence
+        if same:  # the same symmetry between the harmonics: (h₂, h₃) and (-h₂ - h₃, h₃)
+            h2, h3 = angles
+            partners.append(((c2, c1, *scales, (-h2 - h3) % moduli[0], h3), False, False))
+    else:
+        odd = angles[-1] % 2 == 1  # an odd harmonic of the last filter: an imaginary part
+        partners.append(((c1, c2, *scales, *opposite), True, odd))
+        if same:  # the Hermitian symmetry of S4 at j₁ = j₂: (h₁, h₂) and (h₂, h₁)
+            h1, h2, h3 = angles
+            partners.append(((c2, c1, *scales, h2, h1, h3), False, odd))
+    return partners
+
+
+def spec_canonical_sets_reduced(
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    rotation: bool,
+    n_channels: int = 1,
+    cross_matrix: Any = None,
+    iso: bool = False,
+    angular_fourier: bool = False,
+    angular_harmonics: int | None = None,
+    scale_cosine: bool = False,
+    scale_harmonics: int | None = None,
+    dj: int | None = None,
+) -> dict[str, dict[str, Array]]:
+    """The canonical set of the reduced S1 to S4 of 2D, 1D or HEALPix data, entry by entry, on
+    their reduced grids without the batch axis. Implements M-ISO2 ("The canonical set of reduced
+    statistics"), with M-CANON.
+
+    The grids are those of ``spec_iso_conjugation``, ``spec_angular_fourier_conjugation`` and
+    ``spec_scale_cosine_lowpass``, applied in this order as asked, with ``rotation`` True for 2D
+    and HEALPix data and False for 1D data. For each family, seven arrays of the shape of its
+    grid:
+
+    - ``"exists"``: the entries that the reductions give, from those ESTEL computes since LF6;
+    - ``"kept"``: those of the canonical set;
+    - ``"source"``: for an entry that exists and is not null by construction, the position in
+      the flattened grid (row-major) of the kept entry that gives it, its own if it is kept; -1
+      elsewhere;
+    - ``"conjugated"`` and ``"negated"``: whether it is its source conjugated, and with the
+      opposite sign;
+    - ``"real"`` and ``"imaginary"``: whether its imaginary part, and its real part, is null by
+      construction. Both for an entry null by construction, which is not kept.
+
+    Two entries are in one group when a chain of these symmetries links them, each an identity on
+    real data:
+
+    1. ``iso`` with ``rotation`` gives real parts: every entry is real;
+    2. the transform of a real sequence: after ``iso``, the harmonics h and -h, taken along
+       every axis at once, are conjugates;
+    3. without ``iso``, the last filter being conjugated across π: the harmonics h and -h are
+       conjugates, with the opposite sign for an odd harmonic of the last filter;
+    4. S4 at j₁ = j₂ is Hermitian (M-CANON), which exchanges the two channels and, after
+       ``iso``, (δ₂, δ₃) and (-δ₂, δ₃ - δ₂), copies since they are real; after ``iso`` and
+       ``angular_fourier``, (h₂, h₃) and (-h₂ - h₃, h₃), copies; with ``angular_fourier`` alone,
+       (h₁, h₂) and (h₂, h₁), copies with the opposite sign for an odd harmonic of the last
+       filter; in 1D, a conjugation;
+    5. S1 and S2 as in M-CANON: real for an auto term and at the scale J; in 1D, every entry
+       whose last filter is at J is real.
+
+    ``scale_cosine`` acts along the first scale and keeps them: j₁ = j₂ is a = 0 of its layout.
+    The group of an entry keeps its first entry in the row-major order of the grid, among those
+    that the harmonics kept leave. An entry that a chain links to itself with a conjugation is
+    real; with a conjugation and the opposite sign, its real part is null; with the opposite
+    sign alone, it is null. ``mean``, ``var`` and PS are not listed: each of their entries is
+    kept and real.
+    """
+    if not (iso or angular_fourier):
+        raise ValueError(
+            "no reduction is asked: pass iso=True or angular_fourier=True, or call "
+            "spec_canonical_sets for statistics that are not reduced (M-ISO2, M-CANON)."
+        )
+    if scale_cosine and not iso:
+        raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE); pass iso=True.")
+    if angular_harmonics is not None and not angular_fourier:
+        raise ValueError(
+            "angular_harmonics acts only with angular_fourier=True (M-ISO2); pass it or leave "
+            "angular_harmonics out."
+        )
+    if (scale_harmonics is not None or dj is not None) and not scale_cosine:
+        raise ValueError(
+            "scale_harmonics and dj act only with scale_cosine=True (M-RED-SCALE); pass it or "
+            "leave them out."
+        )
+    full = spec_canonical_sets([J], [L], [not rotation and L == 2], n_channels, cross_matrix)
+
+    def reduced_exists(harmonics: int | None) -> dict[str, Array]:
+        # The reductions of grids that hold 1 where an entry is computed and NaN elsewhere: an
+        # entry of a reduced grid exists where the result is not NaN.
+        stats: Statistics = {
+            family: np.where(full[family]["exists"], 1.0 + 0.0j, np.nan)[None]
+            for family in SCATTERING
+        }
+        if iso:
+            stats = spec_iso_conjugation(stats, rotation=rotation)
+        if angular_fourier:
+            stats = spec_angular_fourier_conjugation(stats, harmonics, iso, rotation=rotation)
+        if scale_cosine:
+            stats = spec_scale_cosine_lowpass(stats, scale_harmonics, dj)
+        return {family: ~np.isnan(stats[family][0]) for family in SCATTERING}
+
+    # The symmetries act on the grids with every angular harmonic; the harmonics kept come after.
+    every = reduced_exists(None)
+    exists = reduced_exists(angular_harmonics)
+    n_scale_harmonics = (
+        (J if scale_harmonics is None else scale_harmonics) if scale_cosine else None
+    )
+    sets: dict[str, dict[str, Array]] = {}
+    for family in SCATTERING:
+        shape = exists[family].shape
+        entry = {
+            "exists": exists[family],
+            "kept": np.zeros(shape, dtype=bool),
+            "source": np.full(shape, -1, dtype=np.int64),
+            "conjugated": np.zeros(shape, dtype=bool),
+            "negated": np.zeros(shape, dtype=bool),
+            "real": np.zeros(shape, dtype=bool),
+            "imaginary": np.zeros(shape, dtype=bool),
+        }
+        seen = np.zeros(every[family].shape, dtype=bool)
+        for start in np.ndindex(*every[family].shape):
+            if seen[start] or not every[family][start]:
+                continue
+            # The group of ``start``: for each of its entries, the ways (conjugated, negated)
+            # in which the entry ``start`` is that entry.
+            ways: dict[tuple[int, ...], set[tuple[bool, bool]]] = {start: {(False, False)}}
+            queue = [(start, False, False)]
+            while queue:
+                index, conjugated, negated = queue.pop()
+                for other, conj, neg in _reduced_partners(
+                    family, index, J, L, rotation, iso, angular_fourier, n_scale_harmonics
+                ):
+                    if not every[family][other]:
+                        raise AssertionError(
+                            f"{family}{other} is given as equal to {family}{index} and does not "
+                            "exist (M-ISO2): a symmetry of the reduced grids is wrong; report it."
+                        )
+                    way = (conjugated ^ conj, negated ^ neg)
+                    if way not in ways.setdefault(other, set()):
+                        ways[other].add(way)
+                        queue.append((other, *way))
+            for index in ways:
+                seen[index] = True
+            # The entries that the harmonics kept leave, in the row-major order of the grid.
+            present = sorted(i for i in ways if all(a < n for a, n in zip(i, shape, strict=True)))
+            for index in present:
+                # The ways in which the entry is itself: with a conjugation it is real, with
+                # a conjugation and the opposite sign its real part is null.
+                own = {(a ^ c, b ^ d) for a, b in ways[index] for c, d in ways[index]}
+                null = (False, True) in own
+                entry["real"][index] = null or (True, False) in own
+                entry["imaginary"][index] = null or (True, True) in own
+                if null:
+                    continue
+                first = present[0]
+                relative = {(a ^ c, b ^ d) for a, b in ways[index] for c, d in ways[first]}
+                # A copy rather than a conjugate, and the same sign rather than the opposite.
+                conjugated, negated = min(relative)
+                entry["kept"][index] = index == first
+                entry["source"][index] = np.ravel_multi_index(first, shape)
+                entry["conjugated"][index] = conjugated
+                entry["negated"][index] = negated
+        sets[family] = entry
+    return sets

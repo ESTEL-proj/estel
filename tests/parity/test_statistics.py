@@ -127,7 +127,7 @@ class _Run:
         matrix = config.get("cross_matrix")
         options: dict[str, Any] = {
             "cross_matrix": None if matrix is None else np.array(matrix, dtype=bool),
-            "compute_PS": False if cls.ndim == 2 else None,
+            "compute_PS": False,
             "standardize": False,  # as STL computed these cases (OP-120)
         }
         J, L = config["J"], config.get("L", parameters["L"])  # noqa: N806
@@ -261,7 +261,7 @@ def test_normalisation_without_a_diagonal_raises(case: str, name: str) -> None:
     target = cls(fixture[f"{name}_field"], pbc=config["pbc"])
     matrix = np.array(config["cross_matrix"], dtype=bool)
     J, L = config["J"], config.get("L", parameters["L"])  # noqa: N806
-    options: dict[str, Any] = {"compute_PS": False if cls.ndim == 2 else None}
+    options: dict[str, Any] = {"compute_PS": False}
     operator = STOperator(target, J, L, cross_matrix=matrix, **options)
     reference = STOperator(target, J, L, cross_matrix=matrix | np.eye(3, dtype=bool), **options)
     stats = reference.apply(target)
