@@ -199,8 +199,8 @@ def load_cases(path: Path = CASES_FILE) -> tuple[Settings, dict[str, Case]]:
             raise ValueError(
                 f"{path}: case {case.name!r}: a 1D or 2D case with defaults = true names the "
                 f"estimator of its power spectrum, spectrum_method, one of {SPECTRUM_METHODS}, "
-                "and every other case names none: only the default path on 1D and 2D data computes a "
-                "spectrum."
+                "and every other case names none: only the default path on 1D and 2D data computes "
+                "a spectrum."
             )
         _check_source(path, case)
         _check_synthesis(path, case)

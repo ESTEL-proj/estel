@@ -76,8 +76,8 @@ class Run:
                     self.data, list(J), list(L), standardize=False
                 )
             elif case.defaults:
-                # The default path (P2B-04): the standardisation on and, on 1D and 2D data, the power
-                # spectrum (compute_PS=None: the default of the geometry).
+                # The default path (P2B-04): the standardisation on and, on 1D and 2D data, the
+                # power spectrum (compute_PS=None: the default of the geometry).
                 self.operator = estel.STOperator(self.data, J, L)
             else:
                 self.operator = estel.STOperator(
