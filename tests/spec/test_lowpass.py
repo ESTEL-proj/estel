@@ -607,9 +607,7 @@ def _expected_single(name: str) -> dict[str, Any]:
     if case["geometry"] == "cartesian":
         ndim = case["ndim"]
         field, _ = common.spec_centre_data(case["x"], ndim, invalid, False)
-        maps = cartesian.spec_maps_lowpass_linear_cartesian(
-            field, ndim, J, L, case["pbc"], invalid
-        )
+        maps = cartesian.spec_maps_lowpass_linear_cartesian(field, ndim, J, L, case["pbc"], invalid)
         windows = cartesian.spec_windows_lowpass_cartesian(
             case["x"].shape[2:], J, L, case["pbc"], maps
         )["maps"]

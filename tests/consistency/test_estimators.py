@@ -1,5 +1,5 @@
 """Consistency of the estimators (reference, §5.1; task T2.16, issue #98, second start; LF57, issue
-#158; maths.md M-CROP, M-MASK, M-DOWN-MASK, M-MEAN, OP-13, OP-61).
+#158; LF52; maths.md M-CROP, M-MASK, M-DOWN-MASK-LINEAR, M-MEAN, OP-13, OP-61).
 
 The statistics of one stationary process, estimated in three ways on the same periodic fields,
 must agree within their statistical error:
@@ -8,7 +8,9 @@ must agree within their statistical error:
 - **non-periodic**: the same field read with ``pbc=False``, no mask: the same pixels, the
   borders cropped (M-CROP since LF57);
 - **masked**: the same field with holes, ``pbc=True``: a fixed, seeded mask of five square holes
-  of different sizes, 10.1 % of the pixels (M-MASK, M-DOWN-MASK).
+  of different sizes, 10.1 % of the pixels (M-MASK, M-DOWN-MASK-LINEAR); and, at N = 128, with
+  the other masks of LF52's study, whose coarse pixels are often partly missing: strips 1 to 3
+  pixels wide, and 20 % and 2 % of scattered pixels.
 
 **The process** is drawn by FFT, so it is periodic by construction: y = exp(g / 2), with g a
 Gaussian field of unit variance and of spectrum 1 / (k0² + k²), k0 = 1/64 cycle per pixel; the
@@ -50,6 +52,12 @@ the size, so where the level J - 1 has at least 8 pixels per axis (the maintaine
 December 2026): at N = 128 and N = 256, not at N = 64, where J = 5 is one more than the default.
 The rule of the quarter and the threshold are those of the wavelet terms. At the two sizes every
 term is within it: largest |z| 5.00 non-periodic and 5.12 masked.
+
+**The masks since LF52** (M-DOWN-MASK-LINEAR; seed 0, 24 December 2026): the largest masked |z|, at
+the wavelet scales and at the low-pass scale, is 3.30 and 5.78 at N = 128 and 3.75 and 4.55 at
+N = 256 with the five holes; at N = 128, 2.99 and 4.28 with the strips, 3.74 and 2.72 with 20 % of
+scattered pixels, 5.04 and 2.57 with 2 %. The masked values quoted elsewhere in this docstring were
+measured before LF52.
 
 At N = 64 the 4 x 4 level leaves 2 x 2 pixels, the quarter exactly, to most of its covariances.
 Measured there, 150 of its 180 terms were beyond the threshold: non-periodic, S1 was 7 % below the
@@ -210,7 +218,7 @@ its means are empty (OP-3)."""
 
 pytestmark = [
     pytest.mark.slow,
-    pytest.mark.maths("M-CROP", "M-MASK", "M-DOWN-MASK", "M-MEAN", "M-LOWPASS"),
+    pytest.mark.maths("M-CROP", "M-MASK", "M-DOWN-MASK-LINEAR", "M-MEAN", "M-LOWPASS"),
 ]
 
 
@@ -252,6 +260,32 @@ def _holes(n: int) -> NDArray[np.bool_]:
                 missing[hole] = True
                 break
     return missing
+
+
+def _strips(n: int) -> NDArray[np.bool_]:
+    """Strips 1, 2 and 3 pixels wide in turn, along either axis, at seeded distances (LF52)."""
+    rng = np.random.default_rng((SEED, n, 1))
+    missing = np.zeros((n, n), dtype=bool)
+    position, width = 3, 1
+    while position < n - 3:
+        strip = slice(position, position + width)
+        missing[(strip, slice(None)) if (position // 7) % 2 else (slice(None), strip)] = True
+        position += 20 * width + int(rng.integers(0, 8))
+        width = width % 3 + 1
+    return missing
+
+
+def _scattered(n: int, share: float) -> NDArray[np.bool_]:
+    """Each pixel missing with the probability ``share``, seeded (LF52)."""
+    return np.random.default_rng((SEED, n, 2)).random((n, n)) < share
+
+
+STUDY_MASKS = {
+    "strips": _strips,
+    "scattered-20": lambda n: _scattered(n, 0.2),
+    "scattered-2": lambda n: _scattered(n, 0.02),
+}
+"""The masks of LF52's study beside the five holes, by the side of the field."""
 
 
 def _estimate(fields: NDArray[np.float64], mask: NDArray[np.bool_] | None, pbc: bool) -> Estimate:
@@ -405,6 +439,22 @@ def test_the_estimates_agree_within_their_statistical_error(n: int, draws: int) 
     """Every compared coefficient of the non-periodic and masked estimates is within ``Z_MAX``
     standard errors of the periodic estimate: no gap at these sizes."""
     _assert_no_outlier(n, draws, _comparisons(n, draws))
+
+
+@pytest.mark.parametrize("name", list(STUDY_MASKS))
+def test_the_masks_of_the_study_give_consistent_estimates(name: str) -> None:
+    """LF52, "Done when": with masks that leave many coarse pixels partly missing, every compared
+    coefficient of the masked estimate, the low-pass scale included, is within ``Z_MAX`` standard
+    errors of the periodic one (M-DOWN-MASK-LINEAR), at N = 128, where the low-pass scale keeps
+    pixels to compare under each mask.
+
+    Slow: 64 draws at 128 x 128, two estimates of each."""
+    n, draws = SIZES[0]
+    fields = np.stack([_draw(n, draw) for draw in range(draws)])
+    periodic = _estimate(fields, None, pbc=True)
+    masked = _estimate(fields, STUDY_MASKS[name](n), pbc=True)
+    scores = _z_scores(masked, periodic, MIN_KEPT_OF["masked"])
+    _assert_no_outlier(n, draws, {"masked": scores})
 
 
 def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:

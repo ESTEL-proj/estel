@@ -15,7 +15,7 @@ The geometry hooks apply the static tables of each level that the wavelet operat
   them by the wavelet operator (task T5.7), so that ``gather_weighted`` gives the convolution as
   real pairs at once (M-CONV-HEALPIX; reference, §3.1, rule 6);
 * ``_downsample``: the decimation with ``gather_weighted`` then ``segment_sum`` (M-DOWN-HEALPIX),
-  normalised as M-DOWN-MASK with a mask;
+  one step of a chain of M-DOWN-MASK-LINEAR with a mask;
 * ``_crop_weights``: no border (M-MASK-HEALPIX), every pixel of the level.
 
 The stencils are gathered by batches of :data:`_STENCIL_BATCH_ROWS` rows inside the L0
@@ -313,12 +313,11 @@ class DataHealpix(Data):
     ) -> Any:
         """One step of maths.md M-DOWN-HEALPIX, from ``level`` to ``level + 1``, with the
         :class:`DownTablesHealpix` of the step in ``weights.kernel``. With missing values
-        (M-DOWN-MASK2): the invalid input pixels set to 0 (never read, OP-27) where ``valid`` is
-        given, and the output multiplied by the reweighting 1 / (1 - f) where ``reweight`` is; a
-        numerator otherwise. A complex map is decimated part by
-        part. With ``decimate=False``, the low-pass filter Φ at ``level`` (M-LOWPASS, "HEALPix"):
-        the same step with the tables of the smoothing without its decimation, whose output has
-        the pixels of ``level``."""
+        (M-DOWN-MASK-LINEAR): the invalid input pixels set to 0 (never read, OP-27) where ``valid``
+        is given, and the output multiplied by the reweighting 1 / (1 - f) where ``reweight`` is; a
+        numerator otherwise. A complex map is decimated part by part. With ``decimate=False``, the
+        low-pass filter Φ at ``level`` (M-LOWPASS, "HEALPix"): the same step with the tables of the
+        smoothing without its decimation, whose output has the pixels of ``level``."""
         owner = "DataHealpix._downsample"
         self._check_array(x, level, "_downsample")
         tables, valid, reweight = weights

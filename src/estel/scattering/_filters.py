@@ -2,15 +2,15 @@
 task T2.5).
 
 The arrays of the wavelet operator (``wavelets``, a ``WaveletFilters``; reference, §2.3): the
-wavelet bank, the smoothing kernel and the maps of each downsampling (maths.md M-WAV-2D,
-M-WAV-1D, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN-MASK); and everything derived from the plan to apply
-them: the valid pixels, the weights of the means of the field and of the first layer and the
-windows of the second-layer maps, with their border crops, where the data have missing values
-(M-MEAN, M-CROP, M-MASK, M-WIN; maths_step2.md M-GRAM), the tables of the means of the
+wavelet bank, the smoothing kernel and the maps of the missing values at each level (maths.md
+M-WAV-2D, M-WAV-1D, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN-MASK-LINEAR); and everything derived from the
+plan to apply them: the valid pixels, the weights of the means of the field and of the first layer
+and the windows of the second-layer maps, with their border crops, where the data have missing
+values (M-MEAN, M-CROP, M-MASK, M-WIN; maths_step2.md M-GRAM), the tables of the means of the
 centring (M-COV), and the gather from the sums of the loop to the compact buffer (reference,
-§10.5.9). They are backend arrays in the operator's dtype,
-built once from the plan (:func:`build_filters_single_domain`) and passed to the computation as an
-argument rather than baked in (reference, §3.1, rules 4 and 7).
+§10.5.9). They are backend arrays in the operator's dtype, built once from the plan
+(:func:`build_filters_single_domain`) and passed to the computation as an argument rather than baked
+in (reference, §3.1, rules 4 and 7).
 
 ``STFilters`` is public as a name only (transfer document, Part II, §12.6): users get it from an
 operator's ``filters`` and pass it to ``estel.functional.scattering``. It is the base class of the

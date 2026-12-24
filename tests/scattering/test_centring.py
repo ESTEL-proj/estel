@@ -241,7 +241,7 @@ ONE_PIXEL = [
         (),
         id="2d-pair",
     ),
-    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[J; J] alone, and S4 too.
+    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[J; J] alone, and no wavelet term.
     pytest.param(
         Data1D,
         (1, 1, 8),
@@ -279,8 +279,8 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
 ) -> None:
     """Over a window of one pixel (M-COV, "The window"), S1 and S2 together, S3 and S4 are not
     computed: named by the plan, absent from the vector, NaN in the full grid exactly where the
-    oracle has NaN, raw and normalised, even where a whole family is left with no coefficient;
-    the other coefficients equal the oracle's, and the gradient of the statistics is finite."""
+    oracle has NaN, raw and normalised, even where no wavelet term of a family is left; the
+    other coefficients equal the oracle's, and the gradient of the statistics is finite."""
     data = _with_missing(geometry, shape, missing)
     operator = _operator(data, J, 2)
     assert _plan(operator).one_pixel == one_pixel
@@ -302,8 +302,9 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
         np.testing.assert_allclose(
             got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
         )
-    if empty_scales:  # S3 holds no coefficient once normalised: M-COV, "The window"
-        assert np.isnan(_numpy(stats.full_grid("S3"))).all() == (norm == "self")
+    if empty_scales:  # of S3, the term of the low-pass filter alone, raw and normalised
+        kept = np.argwhere(~np.isnan(_numpy(stats.full_grid("S3"))))
+        np.testing.assert_array_equal(np.unique(kept[:, 3:5], axis=0), [[J, J]])
     for name, *scales in one_pixel:
         for family in ("S1", "S2") if name == "S1" else (name,):
             grid = _numpy(stats.full_grid(family))

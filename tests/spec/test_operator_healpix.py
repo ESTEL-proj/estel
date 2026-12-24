@@ -103,7 +103,7 @@ def test_decimation_equals_the_oracle(name: str, dtype: DType) -> None:
 
 def _check_masks(plan: Any, levels: Any, invalid: NDArray[np.bool_]) -> None:
     """The masks and reweighting maps of the plan equal the oracle's (M-MASK-HEALPIX,
-    M-DOWN-MASK2): every family, on the pixels of its level, from the missing fractions of its
+    M-DOWN-MASK-LINEAR): every family, on the pixels of its level, from the missing fractions of its
     chains (``spec_missing_fraction_healpix``); the masks exactly, the maps to the float64
     parity tolerance (they are static, in float64, whatever the run's dtype)."""
     masks = plan.masks
@@ -139,7 +139,7 @@ def _check_masks(plan: Any, levels: Any, invalid: NDArray[np.bool_]) -> None:
             np.testing.assert_array_equal(masks.layer2[d, j], support(brought, d))
 
 
-@pytest.mark.maths("M-MASK-HEALPIX", "M-MASK", "M-DOWN-MASK2")
+@pytest.mark.maths("M-MASK-HEALPIX", "M-MASK", "M-DOWN-MASK-LINEAR")
 @pytest.mark.parametrize("dtype", ["float64"])  # the masks are float64 in every dtype
 @pytest.mark.parametrize("sky", ["full", "disc"])
 def test_masks_equal_the_oracle_at_nside_8(sky: str, dtype: DType) -> None:

@@ -319,7 +319,7 @@ class Backend(Protocol):
             below 1 raises ``ValueError``. Index values are
             not checked (they are plan data, validated when the plan is built). A padding
             entry still reads ``x`` at its index, so a NaN there gives ``0 · NaN = NaN``:
-            missing data must be weights, not NaN (M-DOWN-MASK, OP-27).
+            missing data must be weights, not NaN (M-DOWN-MASK-LINEAR, OP-27).
         """
         ...
 

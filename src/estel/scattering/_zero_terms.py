@@ -127,7 +127,7 @@ def zero_lowpass_pairs_single_domain(
     M-LOWPASS, "Terms that are 0 whatever the data"): those over whose window Φ U_J is constant
     for every one of :data:`ZERO_TERMS_MAPS` random maps drawn from :data:`ZERO_TERMS_SEED`.
     Without missing values, maps of level J-1, which may take any values there. With missing
-    values, what goes down to level J-1 is a numerator (M-DOWN-MASK2), which few valid pixels
+    values, what goes down to level J-1 is a numerator (M-DOWN-MASK-LINEAR), which few valid pixels
     may leave with fewer directions than it has pixels: the maps are fields, drawn at level 0
     and brought down as the loop does (``WaveletPlanSingleDomain.field_static``),
     :data:`_FIELDS` at a time. A pair left out is 0 for every input; at worst a pair kept is 0
@@ -173,8 +173,9 @@ def zero_lowpass_pairs_static_single_domain(
       constant there;
     - a periodic 1D axis of 4 pixels at level J-1 where the reweighting after Φ is the same at
       every pixel (:func:`_flat_reweighting`): Φ removes the Nyquist mode, so X is a constant
-      plus a single frequency, |X - ⟨X⟩| has period 2, and Φ|X| is constant: every pair is left out. HEALPix data never have it:
-      a level of the sphere has 12 · 4^d pixels, or those of a partial sky, which is not periodic.
+      plus a single frequency, |X - ⟨X⟩| has period 2, and Φ|X - ⟨X⟩| is constant: every pair is
+      left out. HEALPix data never have it: a level of the sphere has 12 · 4^d pixels, or those
+      of a partial sky, which is not periodic.
 
     ``tables`` as for :func:`zero_lowpass_pairs_single_domain`. Temporary: a check of
     :func:`zero_lowpass_pairs_single_domain` in the plan until the release that ships the group
@@ -205,7 +206,7 @@ def zero_lowpass_pairs_static_windows_single_domain(
     # Shared by the pairs: the pixels X is a linear map of, those of them that Φ reads on the
     # window of X, and the columns already computed, by their pixels. Without a mask, the pixels
     # of x⁽ᴶ⁻¹⁾, which take any values; with one, the valid pixels of the field at level 0, since
-    # the numerator at level J-1 may not (M-DOWN-MASK2).
+    # the numerator at level J-1 may not (M-DOWN-MASK-LINEAR).
     inputs = np.ones(shape, dtype=bool) if mask is None else ~mask
     shared = _Shared(inputs, _reads(wavelets, x_window, tables), {}, tables)
     found = []
@@ -264,7 +265,7 @@ def zero_lowpass_pairs_tensor_prod(
 
 def _flat_reweighting(wavelets: WaveletPlanSingleDomain) -> bool:
     """Whether X is Φ of its numerator up to one factor: no mask, or a reweighting after Φ that is
-    the same at every pixel of the level, none invalid (M-DOWN-MASK2)."""
+    the same at every pixel of the level, none invalid (M-DOWN-MASK-LINEAR)."""
     if wavelets.masks is None:
         return True
     reweight = wavelets.masks.lowpass_reweight[()]

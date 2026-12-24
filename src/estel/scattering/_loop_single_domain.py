@@ -57,7 +57,7 @@ missing pixels before anything else, so that every intermediate array is finite,
 reads only the pixels its weights keep (M-MEAN, M-MASK, M-CROP). The field and the moduli go down
 the levels as numerators, the map with its missing pixels set to 0, with no threshold between
 the steps, and each filter reads them divided by one minus the missing fraction at its level
-(M-DOWN-MASK2; ``WaveletOperatorSingleDomain.reweight``). The means the plan lists as
+(M-DOWN-MASK-LINEAR; ``WaveletOperatorSingleDomain.reweight``). The means the plan lists as
 empty (OP-3), or as having one pixel (M-COV, "The window"), are not computed: they are absent
 from the buffer, and NaN in the full-grid view, like the structural NaN (M-CHAN).
 """
@@ -141,7 +141,7 @@ def values_single_domain(
 
     # x and the moduli U_{j2} x of every scale computed so far, at the current level. With missing
     # values they are numerators once downsampled, and wavelets.reweight gives their values
-    # (maths.md M-DOWN-MASK2): an invalid pixel, 0 in the values, still feeds the next level.
+    # (maths.md M-DOWN-MASK-LINEAR): an invalid pixel, 0 in the values, still feeds the next level.
     moduli: dict[int, Any] = {}
     for level in plan.levels:
         # The scales computed at this level, from the plan: in 1.0.0, the scale j3 = level; at

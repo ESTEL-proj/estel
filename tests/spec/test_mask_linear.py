@@ -1,4 +1,4 @@
-"""The oracle of the masks through linear downsamplings, M-DOWN-MASK2 (``docs/maths.md``
+"""The oracle of the masks through linear downsamplings, M-DOWN-MASK-LINEAR (``docs/maths.md``
 §1.17; register card LF52), written ahead of its engine (``docs/agents/value_changes.md``), on
 2D, 1D and HEALPix data, with its independent check; and the masks of the plan against it. Tensor
 products are left to the card's task 5.
@@ -48,9 +48,9 @@ from estel.wavelets._operator import build_wavelet_plan_single_domain
 from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-DOWN-MASK2")
+pytestmark = pytest.mark.maths("M-DOWN-MASK-LINEAR")
 TAU = 0.33
-"""τ of M-DOWN-MASK2, written here: the tests pin the value of ``common.MASK_THRESHOLD``."""
+"""τ of M-DOWN-MASK-LINEAR, written here: the tests pin the value of ``common.MASK_THRESHOLD``."""
 
 
 def _close(actual: Any, expected: Any) -> None:
@@ -125,7 +125,7 @@ def _step(x: Any, kernel: Any, pbc: bool, stride: int) -> Any:
 
 
 def _chain(y: Any, invalid: Any, pbc: bool, steps: int, smooth: bool) -> tuple[Any, Any]:
-    """M-DOWN-MASK2 of one real map, as the entry writes it: f = D^steps(m), the numerator
+    """M-DOWN-MASK-LINEAR of one real map, as the entry writes it: f = D^steps(m), the numerator
     D^steps((1 - m) y), Φ on both if ``smooth``, invalid where f > τ, the ratio elsewhere."""
     kernel = (
         cartesian.spec_smoothing_kernel_2d()

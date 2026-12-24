@@ -4,12 +4,11 @@ Compares with the fixtures ``masks_2d`` (STL `master`) and ``masks_1d`` (STL `2D
 padding modes, the two builders of ``estel.data._masks`` (maths.md M-DOWN-MASK, M-MASK):
 ``MaskMapsTensorProd`` on one block, which keeps STL's rule, a threshold at every step with the
 thresholds of 1.0.0, at every level; and ``build_mask_maps_cartesian``, whose missing fraction goes
-down the levels with no threshold between the steps since LF52 (M-DOWN-MASK2), where the two rules
-are the same: up to one downsampling, with STL's threshold given (0.5 in 1D, where ESTEL's is
-0.33). The
-masks must be equal; the reweighting maps equal within the float64 parity tolerances of transfer
-document, Part II, §14.3, with NaN where STL marks a pixel invalid. ESTEL stores a boolean mask and
-a reweighting of 0 there instead (OP-27), turned back into NaN here for the comparison.
+down the levels with no threshold between the steps since LF52 (M-DOWN-MASK-LINEAR), where the two
+rules are the same: up to one downsampling, with STL's threshold given (0.5 in 1D, where ESTEL's is
+0.33). The masks must be equal; the reweighting maps equal within the float64 parity tolerances of
+transfer document, Part II, §14.3, with NaN where STL marks a pixel invalid. ESTEL stores a boolean
+mask and a reweighting of 0 there instead (OP-27), turned back into NaN here for the comparison.
 
 The maps are built with ESTEL's own smoothing kernel, ``smoothing_kernel_cartesian(ndim)`` (maths.md
 M-SMOOTH-2D, M-SMOOTH-1D; task T2.2, issue #14), not with the kernel STL used, stored in the
@@ -131,7 +130,7 @@ def test_reweighting_maps_equal_stl(case: str, mode: str) -> None:
         for j in range(d):
             before = _down(j) + CONV + _down(d - 1 - j)
             assert_parity(of_block(before), fixture[f"{mode}_wav_{d}_{j}"])
-    # The first step of a chain of M-DOWN-MASK2 is that of M-DOWN-MASK.
+    # The first step of a chain of M-DOWN-MASK-LINEAR is that of M-DOWN-MASK.
     assert sorted(maps.smooth_reweight) == [1]
     assert sorted(maps.wav_reweight) == [(1, 0)]
     assert_parity(

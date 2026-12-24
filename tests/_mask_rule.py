@@ -1,7 +1,7 @@
 """The rule of 1.0.0 for a downsampled mask, on the oracle of 1D and 2D data, for the tests of
 tensor products of one block.
 
-Since LF52 1D, 2D and HEALPix data follow maths.md M-DOWN-MASK2, one threshold after linear
+Since LF52 1D, 2D and HEALPix data follow maths.md M-DOWN-MASK-LINEAR, one threshold after linear
 downsamplings; tensor products keep M-DOWN-MASK, a threshold at every step with τ = 0.33 in a 2D
 block and 0.5 in a 1D block (M-MASK-TENSORPROD). A product of one block with missing values is then
 its geometry (OP-82) under that rule only: these tests compare it with the oracle of its

@@ -67,7 +67,7 @@ def _oracle_masks(
     pbc: bool,
 ) -> tuple[list[Mask], dict[tuple[int, int], Mask]]:
     """The invalid pixels of W_j x at level j and of ψ ⋆ D_{j2→j3} U_{j2} x at level j3, by the
-    oracle (M-DOWN-MASK2, M-MASK)."""
+    oracle (M-DOWN-MASK-LINEAR, M-MASK)."""
     if mask is None:
         return [None] * J, {(j2, j3): None for j3 in range(J) for j2 in range(j3 + 1)}
     zeros = np.zeros((1, 1, *mask.shape))

@@ -49,7 +49,8 @@ def _numpy(x: Any) -> NDArray[Any]:
 
 def _half_a_period_apart() -> NDArray[np.bool_]:
     """16 pixels, 2 and 10 missing: at J = 3, level 2 has 4 pixels and the same missing fraction
-    at every pixel after Φ, so that X is a single frequency as without a mask (M-DOWN-MASK2)."""
+    at every pixel after Φ, so that X is a single frequency as without a mask
+    (M-DOWN-MASK-LINEAR)."""
     mask = np.zeros(16, dtype=bool)
     mask[[2, 10]] = True
     return mask

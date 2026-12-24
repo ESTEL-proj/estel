@@ -98,7 +98,7 @@ def test_downsample_is_the_hook_step_with_the_maps_of_its_level(
 ) -> None:
     """``downsample(x, level)`` is ``_downsample`` with the smoothing kernel and, with missing
     values, the valid pixels where the chain of the map starts, then nothing: numerators
-    (M-DOWN-MASK2). ``reweight`` multiplies the numerator of a level by 1 / (1 - f) there, and
+    (M-DOWN-MASK-LINEAR). ``reweight`` multiplies the numerator of a level by 1 / (1 - f) there, and
     returns the map itself where its chain starts. For the field, and for first-layer data, with
     the ``history`` of the map."""
     data = _data(ndim, pbc=False, masked=masked)
@@ -118,9 +118,7 @@ def test_downsample_is_the_hook_step_with_the_maps_of_its_level(
         )
 
     def start(invalid: NDArray[np.bool_] | None) -> DownsampleWeights:
-        return DownsampleWeights(
-            s, None if invalid is None else backend.asarray(~invalid, "bool")
-        )
+        return DownsampleWeights(s, None if invalid is None else backend.asarray(~invalid, "bool"))
 
     def values(numerator: Any, reweight: NDArray[np.float64] | None) -> Any:
         return numerator if reweight is None else numerator * backend.asarray(reweight, dtype)

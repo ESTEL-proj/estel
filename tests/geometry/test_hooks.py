@@ -150,7 +150,7 @@ def test_masked_downsample_zeroes_invalid_inputs_and_reweights(
     out = data._downsample(backend.asarray(x, dtype), weights, 0)
     numerator = _correlate(np.where(mask, 0.0, field), s, 2, 3, pbc, 2)
     _assert_close(backend, out, numerator * maps.smooth_reweight[1], dtype)
-    # Without the reweighting, the first step of a chain of M-DOWN-MASK2: the numerator.
+    # Without the reweighting, the first step of a chain of M-DOWN-MASK-LINEAR: the numerator.
     start = data._downsample(backend.asarray(x, dtype), weights._replace(reweight=None), 0)
     _assert_close(backend, start, numerator, dtype)
 

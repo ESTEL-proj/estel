@@ -30,7 +30,6 @@ from __future__ import annotations
 import functools
 import itertools
 import math
-import warnings
 from collections.abc import Callable
 from typing import Any
 
@@ -40,7 +39,6 @@ from numpy.typing import NDArray
 
 from estel._spec import cartesian
 from estel._spec import tensor_prod as spec
-from tests._crop_tensor_prod import lowpass_windows_tensor_prod
 from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 

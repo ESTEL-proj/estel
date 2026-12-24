@@ -328,12 +328,12 @@ def test_second_layer_has_no_window_on_periodic_data_without_missing_values() ->
 @pytest.mark.maths("M-MEAN", "M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_windows_have_a_kind(ndim: int) -> None:
-    """maths.md M-WIN: a window is full on periodic data without missing values, a
-    slice, the rectangle inside the border, on non-periodic data without missing values, and
-    weights where pixels are missing; the rectangle is the one its weights fill. A map keeps
-    no missing pixel at a coarse level where the downsampling validated them all (M-DOWN-MASK2):
-    its window is a slice again. In 2D: in 1D a missing pixel is half of the input of its coarse
-    pixel, more than τ, and never validated at the next level."""
+    """maths.md M-WIN: a window is full on periodic data without missing values, a slice, the
+    rectangle inside the border, on non-periodic data without missing values, and weights where
+    pixels are missing; the rectangle is the one its weights fill. A map keeps no missing pixel at a
+    coarse level where the downsampling validated them all (M-DOWN-MASK-LINEAR): its window is a
+    slice again. In 2D: in 1D a missing pixel is half of the input of its coarse pixel, more than τ,
+    and never validated at the next level."""
     n = 64 if ndim == 2 else 128
     assert {w.kind for w in _all_means(_plan(_data(ndim, n, pbc=True), 3, L=1))} == {"full"}
     plan = _plan(_data(ndim, n, pbc=False), 3, L=1)
@@ -445,7 +445,7 @@ def test_a_whole_empty_family_raises(ndim: int) -> None:
         _plan(_data(ndim, 32, pbc=True, mask=mask), 1, L=1)
 
 
-@pytest.mark.maths("M-DOWN-MASK2")
+@pytest.mark.maths("M-DOWN-MASK-LINEAR")
 def test_the_chains_of_the_plan_are_those_of_the_masks() -> None:
     """The start of each chain, its level and its valid pixels, and the reweighting of its
     numerator at every level above: the field, the modulus of each scale, that of X."""
@@ -471,7 +471,7 @@ def test_the_chains_of_the_plan_are_those_of_the_masks() -> None:
     assert without.chain_valid() == without.chain_reweight() == {}
 
 
-@pytest.mark.maths("M-DOWN-MASK2", "M-MASK")
+@pytest.mark.maths("M-DOWN-MASK-LINEAR", "M-MASK")
 @pytest.mark.parametrize(
     ("method", "args", "message"),
     [

@@ -25,9 +25,9 @@ What it holds, for STL's loop structure (maths.md §1.6 to 1.7; STL ``ST_Operato
   of Φ.
 * **The static part of the wavelet operator** (``wavelets``, a ``WaveletPlanSingleDomain``;
   reference, §2.3): the shape of each level, how the low-pass filter is realised and at which level,
-  the masks and reweighting maps of the data and of each downsampling step (M-DOWN-MASK, M-MASK),
-  and the rules of borders and masks. Everything that depends on the wavelets and on the geometry
-  comes from it: this module holds no geometry formula.
+  the masks and reweighting maps of the data and of the maps at each level (M-DOWN-MASK-LINEAR,
+  M-MASK), and the rules of borders and masks. Everything that depends on the wavelets and on the
+  geometry comes from it: this module holds no geometry formula.
 * **The weights and denominator of every mean** (``MeanWeights``; M-MEAN, M-CROP): 1 on
   the pixels that enter the mean, 0 elsewhere, and their sum; and the means that have no
   valid pixel, or a single one, whose coefficients are NaN (OP-3; M-COV, "The window").
@@ -580,7 +580,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
 
     @property
     def nan_threshold(self) -> float:
-        """τ of the geometry (M-DOWN-MASK, OP-12)."""
+        """τ (M-DOWN-MASK-LINEAR, OP-12)."""
         return self.wavelets.nan_threshold
 
     @property
@@ -891,7 +891,7 @@ def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) ->
     ``_tensor_prod.FindZeroTensorProd``): as :func:`zero_lowpass_pairs_tensor_prod` finds them.
     A product of one block without missing values is 1D or 2D data, where the static patterns of
     :func:`zero_lowpass_pairs_static_single_domain` are defined (with missing values the two have
-    different masks, M-DOWN-MASK against M-DOWN-MASK2): there they check it, with the
+    different masks, M-DOWN-MASK against M-DOWN-MASK-LINEAR): there they check it, with the
     warning of :func:`_zero_terms_single_domain` where they disagree, placed by ``stacklevel`` as
     for ``warnings.warn``. On two blocks or more no pattern is defined, and the random maps
     decide alone: such terms are rare there (none in 1,500 random products measured when LF6

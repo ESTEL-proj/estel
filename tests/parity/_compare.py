@@ -260,7 +260,7 @@ sides (:func:`without_cross_s1`), and every float64 test that compares a flat ve
 from both vectors (:func:`cross_s1_in_vector`). The float32 comparisons keep them. The auto S1 of
 every channel, and every other family, stay compared as before.
 
-LF52, the masks through linear downsamplings (maths.md M-DOWN-MASK2), on 1D and 2D data with
+LF52, the masks through linear downsamplings (maths.md M-DOWN-MASK-LINEAR), on 1D and 2D data with
 missing values: the S1 means of the scales whose level is reached by two downsamplings or more in
 2D, by one or more in 1D, where τ goes from 0.5 to 0.33 too (:func:`_s1`), and the windows of the
 plan fixtures that change with them (:func:`_masked_1d`); S2 to S4 of these configurations were

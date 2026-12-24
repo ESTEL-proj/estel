@@ -39,6 +39,7 @@ import pytest
 from numpy.typing import NDArray
 
 from estel._spec import cartesian, common, healpix, tensor_prod
+from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-COV")
@@ -104,9 +105,9 @@ MASK2D = _mask((16, 16), [(5, 6), (6, 6), (11, 2)])
 MASK_LARGE_2D = _mask((32, 32), [(5, 6), (6, 6), (21, 12)])
 MASK1D = _mask((64,), [(9,), (40,)])
 # The smoothing kernel has negative taps, so the masks of two arms need not be nested: with this
-# mask, at level 1, the masks of ψ ⋆ D U_0 and ψ ⋆ U_1 each hold pixels the other lacks, and the
-# window of their pair, without both, keeps 9 of 32 pixels (13 and 15 without either alone).
-MASK_SCATTER_1D = _mask((64,), [(7,), (9,), (23,), (24,), (51,)])
+# mask, at level 2, the masks of ψ ⋆ D² U_0 and ψ ⋆ U_2 each hold pixels the other lacks, and the
+# window of their pair, without both, keeps 6 of 16 pixels (8 and 7 without either alone).
+MASK_SCATTER_1D = _mask((64,), [(21,), (32,), (33,)])
 MASKTP = _mask((16, 16, 8), [(3, 4, 2)])
 MASKTP_TWO = _mask((16, 16, 8), [(3, 4, 2), (12, 9, 5)])
 MASKHP = _mask((12 * 64,), [(5,), (6,), (400,)])
@@ -648,17 +649,33 @@ class TestMaskedMaps:
     nothing: S1, never corrected, is that of 1.0.0 (on a tensor product the low-pass map centred
     over its valid pixels, as 1.0.0 does); and the second moments G of the second-layer maps,
     taken over the windows of the pairs of 1.0.0, are S3 and S4 of 1.0.0, which are not
-    corrected."""
+    corrected.
+
+    With the masks of 1.0.0 on 1D data (``tests/_mask_rule.py``): since LF52 those of the
+    statistics have one threshold, 0.33, after linear downsamplings, where 1.0.0 has 0.5 at every
+    step in 1D; on the 2D and HEALPix cases, of J = 2, one step with 0.33, the two are the same."""
 
     @pytest.mark.parametrize("name", MASKED_PERIODIC_CASES)
-    def test_s1_is_that_of_1_0_0(self, name: str) -> None:
-        _close(_statistics_of(name)["S1"], _statistics_1_0_0(name)["S1"])
+    def test_s1_is_that_of_1_0_0(self, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        case = CASES[name]
+        if case.get("ndim") == 1:
+            use_the_rule_of_1_0_0(monkeypatch)
+            actual = _statistics(case)["S1"]
+        else:
+            actual = _statistics_of(name)["S1"]
+        _close(actual, _statistics_1_0_0(name)["S1"])
 
     @pytest.mark.parametrize("name", MASKED_PERIODIC_CASES)
     @pytest.mark.parametrize("family", ["S3", "S4"])
-    def test_the_second_layer_is_that_of_1_0_0(self, name: str, family: str) -> None:
+    def test_the_second_layer_is_that_of_1_0_0(
+        self, name: str, family: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         expected = _statistics_1_0_0(name)[family]
-        actual = _raw_second_layer(name)[family]
+        if CASES[name].get("ndim") == 1:
+            use_the_rule_of_1_0_0(monkeypatch)
+            actual = _raw_second_layer.__wrapped__(name)[family]  # not kept: the maps of 1.0.0
+        else:
+            actual = _raw_second_layer(name)[family]
         assert np.isfinite(expected).any()
         _close(actual, expected)
 
@@ -895,11 +912,11 @@ class TestWindows:
             np.testing.assert_array_equal(windows["S4"][key], window)
 
     def test_a_pair_drops_the_invalid_pixels_of_both_maps(self) -> None:
-        """``1d-periodic-scatter``, S4 of the arms j1 = 0 and j2 = 1 at level 1: neither arm's
+        """``1d-periodic-scatter``, S4 of the arms j1 = 0 and j2 = 2 at level 2: neither arm's
         mask contains the other's, so the window of the pair, without the invalid pixels of
         both (M-MASK, OP-35), keeps fewer pixels than either mask alone would leave."""
         maps, windows = _maps_and_windows(CASES["1d-periodic-scatter"])
-        first, second = maps["mask2"][0, 1], maps["mask2"][1, 1]
+        first, second = maps["mask2"][0, 2], maps["mask2"][2, 2]
         nested = (
             "precondition of the case: the masks of the two arms are nested; choose missing "
             "pixels for which each holds pixels the other lacks."
@@ -908,7 +925,7 @@ class TestWindows:
         assert (second & ~first).any(), nested
         expected = ~(first | second)
         assert expected.any()
-        np.testing.assert_array_equal(windows["S4"][0, 1, 1], expected)
+        np.testing.assert_array_equal(windows["S4"][0, 2, 2], expected)
 
     def test_each_pair_takes_the_larger_width_per_block_tensor_prod(self) -> None:
         """``tensor-prod-open``, level (0, 0), 8 pixels per axis: in each block, W_j x crops 2

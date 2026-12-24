@@ -114,7 +114,7 @@ def test_masks_equal_stl(name: str, dtype: DType) -> None:
     their level: the masks exactly, the maps to the float64 parity tolerance (they are built in
     float64 with the plan, whatever the dtype). Those that follow from one decimation of a 0/1
     mask that is STL's: since LF52 a chain has no threshold between its steps (maths.md
-    M-DOWN-MASK2), and differs from STL's from its second decimation on."""
+    M-DOWN-MASK-LINEAR), and differs from STL's from its second decimation on."""
     fixture = _statistics()
     ids = fixture[f"{name}_cell_ids"].astype(np.int64)
     full = ids.size == 12 * 16 * 16

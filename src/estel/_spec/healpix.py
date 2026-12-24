@@ -529,10 +529,9 @@ def spec_downsample_healpix(x: Array, matrix: Array, invalid: Mask = None) -> tu
 
 
 def spec_missing_fraction_healpix(invalid: NDArray[np.bool_], matrices: Sequence[Array]) -> Array:
-    """The missing fraction of M-DOWN-MASK2 on HEALPix data, ``f = M_k … M_1 m``: the invalid
+    """The missing fraction of M-DOWN-MASK-LINEAR on HEALPix data, ``f = M_k … M_1 m``: the invalid
     pixels ``invalid`` of a map, as a 0/1 map, through the linear steps ``matrices``, in their
-    order. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("HEALPix"; register card LF52),
-    ahead of its engine (``docs/agents/value_changes.md``).
+    order. Implements M-DOWN-MASK-LINEAR ("HEALPix").
 
     Each matrix is a decimation of ``spec_decimation_healpix`` or, last, the smoothing Φ of
     ``spec_smoothing_healpix``. Their weights are not negative and each row sums to 1, on a
@@ -549,9 +548,8 @@ def spec_downsample_linear_healpix(
 ) -> tuple[Array, Mask]:
     """A map ``(..., N)`` through the linear steps ``matrices``, and its invalid pixels there,
     from its invalid pixels ``invalid``, with a mask through linear downsamplings. Implements
-    M-DOWN-MASK2 of ``docs/maths_step2.md`` ("HEALPix"; register card LF52), ahead of its engine
-    (``docs/agents/value_changes.md``): no statistic of the oracle calls it yet, and
-    ``spec_downsample_healpix`` (M-DOWN-MASK with the step of M-DOWN-HEALPIX) stays as it is.
+    M-DOWN-MASK-LINEAR ("HEALPix"), the rule of the statistics since LF52;
+    ``spec_downsample_healpix`` is that of 1.0.0 (M-DOWN-MASK with the step of M-DOWN-HEALPIX).
 
     ``y`` is the map a chain starts from: the field at level 0 with the mask of the data, or a
     first-layer modulus with its layer-1 mask (M-MASK-HEALPIX). ``matrices`` are the steps of
@@ -922,10 +920,9 @@ def spec_maps_linear_healpix(
     K: int = KERNEL_SIZE,  # noqa: N803
 ) -> dict[str, Any]:
     """The maps of ``spec_maps_healpix`` and their masks, with the masks through linear
-    downsamplings: the same keys, and ``"mask0"[d]``, the invalid pixels of the field at level
-    d. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("Which maps", "Layer masks",
-    "HEALPix"; register card LF52), ahead of its engine (``docs/agents/value_changes.md``), with
-    M-CONV-HEALPIX and M-MASK-HEALPIX: no statistic of the oracle calls it yet.
+    downsamplings: the same keys, and ``"mask0"[d]``, the invalid pixels of the field at level d.
+    Implements M-DOWN-MASK-LINEAR ("Which maps", "Layer masks", "HEALPix"), with M-CONV-HEALPIX and
+    M-MASK-HEALPIX.
 
     Two kinds of chains (``spec_downsample_linear_healpix``), each from its own start, with no
     threshold between its decimations: the field at level 0, its invalid pixels set to 0, with
@@ -1174,10 +1171,8 @@ def spec_maps_lowpass_linear_healpix(
     K: int = KERNEL_SIZE,  # noqa: N803
 ) -> dict[str, Any]:
     """The maps of ``spec_maps_lowpass_healpix`` and their masks, with the masks through linear
-    downsamplings: the same keys. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("HEALPix";
-    register card LF52), ahead of its engine (``docs/agents/value_changes.md``), with M-LOWPASS
-    ("HEALPix", "Maps"), M-CONV-HEALPIX and M-MASK-HEALPIX: no statistic of the oracle calls it
-    yet.
+    downsamplings: the same keys. Implements M-DOWN-MASK-LINEAR ("HEALPix"), with M-LOWPASS
+    ("HEALPix", "Maps"), M-CONV-HEALPIX and M-MASK-HEALPIX.
 
     Φ, the matrix of ``spec_smoothing_healpix`` at level J-1, is one more linear step of a chain,
     with one threshold after it and none before (``spec_downsample_linear_healpix``):

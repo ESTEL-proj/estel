@@ -288,7 +288,7 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     OP-82; M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"; M-LP), on open and
     periodic data; both leave out the same means (M-MEAN, OP-3; M-COV, "The window"). Those of
     the oracle under the rule of 1.0.0, which tensor products keep (``tests/_mask_rule.py``):
-    ``Data2D`` and ``Data1D`` follow M-DOWN-MASK2 since LF52, and differ beyond level 0."""
+    ``Data2D`` and ``Data1D`` follow M-DOWN-MASK-LINEAR since LF52, and differ beyond level 0."""
     values = _field(shape)
     field = np.where(mask, np.nan, values)
     product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
@@ -304,8 +304,14 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
         want = np.asarray(reference[family])
         got = _numpy(stats.full_grid(family))
         assert np.array_equal(np.isnan(got), np.isnan(want)), family
-        # [rounding.float64] of tests/tolerances.toml.
-        _close(got[~np.isnan(want)], want[~np.isnan(want)], family)
+        # [rounding.float64] of tests/tolerances.toml; the mean of the standardised field is 0 up
+        # to rounding, compared on the scale of that field, 1.
+        finite = ~np.isnan(want)
+        if family == "mean":
+            _, atol = ROUNDING["float64"]
+            np.testing.assert_allclose(got, want, rtol=0, atol=atol, err_msg=family)
+        else:
+            _close(got[finite], want[finite], family)
 
 
 # ---------------------------------------------------------------------- errors and files

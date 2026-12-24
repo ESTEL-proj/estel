@@ -345,7 +345,7 @@ def _down(x: Array, invalid: Mask, ndim: int, pbc: bool) -> tuple[Array, Mask]:
 
 def _linear_steps(y: Array, ndim: int, pbc: bool, steps: int, smooth: bool) -> Array:
     """``steps`` steps of M-DOWN without mask, then Φ if ``smooth``: the linear map D^steps, or
-    Φ D^steps, of M-DOWN-MASK2."""
+    Φ D^steps, of M-DOWN-MASK-LINEAR."""
     for _ in range(steps):
         y = spec_downsample_cartesian(y, ndim, pbc)
     return spec_smooth_cartesian(y, ndim, pbc) if smooth else y
@@ -354,11 +354,10 @@ def _linear_steps(y: Array, ndim: int, pbc: bool, steps: int, smooth: bool) -> A
 def spec_missing_fraction_cartesian(
     invalid: NDArray[np.bool_], ndim: int, pbc: bool, steps: int, smooth: bool = False
 ) -> Array:
-    """The missing fraction of M-DOWN-MASK2, ``f = D^steps(m)``: the invalid pixels ``invalid``
-    of a map, as a 0/1 map, through ``steps`` steps of M-DOWN without mask, and through Φ after
-    them if ``smooth`` (the Φ of M-LOWPASS: M-DOWN without the stride). Implements M-DOWN-MASK2
-    of ``docs/maths_step2.md`` (register card LF52), ahead of its engine
-    (``docs/agents/value_changes.md``).
+    """The missing fraction of M-DOWN-MASK-LINEAR, ``f = D^steps(m)``: the invalid pixels
+    ``invalid`` of a map, as a 0/1 map, through ``steps`` steps of M-DOWN without mask, and through
+    Φ after them if ``smooth`` (the Φ of M-LOWPASS: M-DOWN without the stride). Implements
+    M-DOWN-MASK-LINEAR.
 
     No threshold is applied between the steps. With the negative taps of the smoothing kernels
     f is not a share: it leaves [0, 1]. Float64, whatever the data.
@@ -371,9 +370,8 @@ def spec_downsample_linear_cartesian(
 ) -> tuple[Array, Mask]:
     """A map ``steps`` levels above its own, and its invalid pixels there, from the map ``y`` and
     its invalid pixels ``invalid``, with a mask through linear downsamplings. Implements
-    M-DOWN-MASK2 of ``docs/maths_step2.md`` (register card LF52), ahead of its engine
-    (``docs/agents/value_changes.md``): no statistic of the oracle calls it yet, and
-    ``spec_downsample_masked`` (M-DOWN-MASK) stays as it is.
+    M-DOWN-MASK-LINEAR, the rule of the statistics since LF52; ``spec_downsample_masked`` is that of
+    1.0.0 (M-DOWN-MASK).
 
     ``y`` is the map a chain starts from, at its own level d₀: the field at level 0 with the
     mask of the data, or a first-layer modulus with its layer-1 mask (M-MASK). With D the step
@@ -815,9 +813,7 @@ def spec_maps_linear_cartesian(
 ) -> dict[str, Any]:
     """The maps of ``spec_maps_cartesian`` and their masks, 1D or 2D, with the masks through
     linear downsamplings: the same keys, and ``"mask0"[d]``, the invalid pixels of the field at
-    level d. Implements M-DOWN-MASK2 of ``docs/maths_step2.md`` ("Which maps", "Layer masks";
-    register card LF52), ahead of its engine (``docs/agents/value_changes.md``), with M-W1 and
-    M-MASK: no statistic of the oracle calls it yet.
+    level d. Implements M-DOWN-MASK-LINEAR ("Which maps", "Layer masks"), with M-W1 and M-MASK.
 
     Two kinds of chains (``spec_downsample_linear_cartesian``), each from its own start, with no
     threshold between its steps:
@@ -1184,10 +1180,8 @@ def spec_maps_lowpass_linear_cartesian(
     K: int = KERNEL_SIZE_CARTESIAN,  # noqa: N803
 ) -> dict[str, Any]:
     """The maps of ``spec_maps_lowpass_cartesian`` and their masks, 1D or 2D, with the masks
-    through linear downsamplings: the same keys. Implements M-DOWN-MASK2 of
-    ``docs/maths_step2.md`` ("The low-pass filter"; register card LF52), ahead of its engine
-    (``docs/agents/value_changes.md``), with M-LOWPASS ("Maps"), M-W1 and M-MASK: no statistic of
-    the oracle calls it yet.
+    through linear downsamplings: the same keys. Implements M-DOWN-MASK-LINEAR
+    ("The low-pass filter"), with M-LOWPASS ("Maps"), M-W1 and M-MASK.
 
     Φ is one more linear step of a chain, without the stride, with one threshold after it and
     none before (``spec_downsample_linear_cartesian`` with ``smooth``):

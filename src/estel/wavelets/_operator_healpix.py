@@ -11,7 +11,7 @@ call sites; ``build_wavelet_plan_single_domain`` chooses the plan once, when it 
 **What is static, and where** (issue #166, decisions 2 and 7). The plan holds only what is small
 and static: the depth and the ``cell_ids`` of the data, the levels and their numbers of pixels,
 and the masks and reweighting maps of M-MASK-HEALPIX (one family for the field and one per scale of
-the first layer, as M-DOWN-MASK). The tables of T5.1 (``stencils_healpix``,
+the first layer, as M-DOWN-MASK-LINEAR). The tables of T5.1 (``stencils_healpix``,
 ``decimation_healpix``) are built in NumPy float64 when the filters are built, one set per level,
 cast at once to the operator's dtype (indices int32), and the float64 arrays are dropped: at
 ``nside`` 128 the stencils of one level take 900 MiB in float64 (#168). The kernel of M-WAV-HEALPIX
@@ -329,8 +329,8 @@ def _masks_healpix(
     """The masks and reweighting maps of M-MASK-HEALPIX, from the tables of each level, each built
     once, and those tables, for the filters of the operator (module docstring); with the maps of
     the low-pass filter, from its table ``smoothing``, at the level of the last scale (maths.md
-    M-DOWN-MASK2, "HEALPix": the last step of the chain of the field and of that of the modulus of
-    each scale, and the one step of that of the modulus of X; τ = 0.33)."""
+    M-DOWN-MASK-LINEAR, "HEALPix": the last step of the chain of the field and of that of the
+    modulus of each scale, and the one step of that of the modulus of X; τ = 0.33)."""
 
     def ids(level: int) -> NDArray[np.int64] | None:
         return None if static_ids is None else static_ids.at_level(level)
