@@ -52,7 +52,7 @@ from ._layout import (
 
 if TYPE_CHECKING:
     from ..scattering._plan import ChannelPairs, STPlanSingleDomain, STPlanTensorProd
-    from ..spectra._estimators import SpectrumEstimatorPlan2D
+    from ..spectra._estimators import SpectrumEstimatorPlanCartesian
 
 
 NORMS = ("self", "ref", "none")
@@ -83,7 +83,7 @@ class SpectrumReference(NamedTuple):
 
 
 def spectrum_reference_of(
-    spectrum: SpectrumEstimatorPlan2D, pairs: ChannelPairs
+    spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
 ) -> SpectrumReference:
     """The :class:`SpectrumReference` of the spectrum ``spectrum`` of a plan whose channel pairs
     are ``pairs``: σᴾˢ exists for the channels with an auto spectrum, the True diagonal entries
@@ -779,7 +779,7 @@ def check_reference_single_domain(
 
 
 def _check_spectrum(
-    reference: _NormReference, spectrum: SpectrumEstimatorPlan2D, pairs: ChannelPairs
+    reference: _NormReference, spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
 ) -> None:
     """Raise unless ``reference`` holds σᴾˢ for the power spectrum ``spectrum`` of a plan of
     ``STOperator`` whose channel pairs are ``pairs`` (maths.md M-NORM, §1.9): the same n_b, J
@@ -789,7 +789,9 @@ def _check_spectrum(
         raise ValueError(
             "the reference holds no power spectrum, and these statistics hold one: normalise "
             "with statistics computed with the power spectrum (compute_PS=True), with the same "
-            f"n_bins, J and Jmin, {expected._asdict()} (maths.md M-NORM, §1.9)."
+            f"n_bins, J and Jmin, {expected._asdict()}, or build this operator with "
+            "compute_PS=False, as for the statistics of 1D data written before ESTEL computed "
+            "their spectrum (maths.md M-NORM, §1.9)."
         )
     found = reference.spectrum.parameters
     mismatches = [

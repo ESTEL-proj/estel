@@ -4,10 +4,10 @@ document, Part II, §12.4; maths.md M-DATA-1D, M-DATA-2D).
 The two classes share everything but the number of spatial axes and the threshold τ of the
 masked downsampling (maths.md M-DOWN-MASK, OP-12): STL's 1D class inherits from its 2D class
 and differs only there (STL `2D+1D`, `STL_1D_Kernel_Torch`). What they share is the internal
-class ``DataCartesian``: their geometry hooks ``_conv``, ``_downsample`` and ``_crop_weights``,
-written for any number of Cartesian axes, the same three along the axes of one block of a
-tensor product, and the capability of being such a block. ``Data2D`` alone has the pre-filter of
-syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
+class ``DataCartesian``: their geometry hooks ``_conv``, ``_downsample``, ``_crop_weights`` and
+``_spectrum_grids``, written for any number of Cartesian axes, the same three along the axes of one
+block of a tensor product, and the capability of being such a block. ``Data2D`` alone has the
+pre-filter of syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend, PadMode
-from ._base import Data, DownsampleWeights, _promote
+from ._base import Data, DownsampleWeights, SpectrumGrids, _promote
 from ._moments import _is_complex
 
 
@@ -40,6 +40,8 @@ class DataCartesian(Data):
     capability each class declares in its own body: ``DataTensorProd`` reads it there, never
     inherited, so that ``Data1D`` and ``Data2D`` are the blocks of ESTEL 1.0.0, and neither
     ``DataCartesian`` nor a subclass of them. HEALPix blocks come later (LF9)."""
+
+    _has_spectrum: ClassVar[bool] = True
 
     # ------------------------------------------------------------------ construction
 
@@ -320,6 +322,24 @@ class DataCartesian(Data):
             return np.zeros(grid, dtype=np.float64)
         inner = np.ones(tuple(n - before - after for n in grid), dtype=np.float64)
         return np.pad(inner, (before, after))
+
+    @classmethod
+    def _spectrum_grids(cls, spatial_shape: tuple[int, ...]) -> SpectrumGrids:
+        """Cartesian ``_spectrum_grids``: the modes of the half plane of the real FFT over the
+        spatial axes, k_i in the order of the FFT along every axis but the last, 0 … ⌊N/2⌋ along the
+        last one; their radial frequency round(|k|), which in 1D is |k₁| (maths.md §1.9, §2.7);
+        and their weight, 2, or 1 where the last frequency is 0 or, for an even last size, N/2:
+        a column that is its own mirror. Sizes even or odd (LF61)."""
+        *leading, last = (int(n) for n in spatial_shape)
+        ks = [
+            np.concatenate([np.arange(0, (n + 1) // 2), np.arange(-(n // 2), 0)]).astype(float)
+            for n in leading
+        ]
+        half = np.arange(last // 2 + 1, dtype=float)
+        squares = np.meshgrid(*(k**2 for k in (*ks, half)), indexing="ij")
+        radial = np.rint(np.sqrt(sum(squares[1:], squares[0]))).astype(np.int64)
+        columns = np.where((half == 0) | ((last % 2 == 0) & (half == last // 2)), 1.0, 2.0)
+        return SpectrumGrids(radial, np.broadcast_to(columns, radial.shape))
 
     def __repr__(self) -> str:
         n_missing = 0 if self._mask is None else int(self._mask.sum())
