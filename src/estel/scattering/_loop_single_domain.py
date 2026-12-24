@@ -54,7 +54,10 @@ hook ``_loop._global_sum``, read from its module at each call, then divides (``_
 
 Missing values are weights (reference, §3.1.1; maths.md OP-27): the field is set to 0 at its
 missing pixels before anything else, so that every intermediate array is finite, and every mean
-reads only the pixels its weights keep (M-MEAN, M-MASK, M-CROP). The means the plan lists as
+reads only the pixels its weights keep (M-MEAN, M-MASK, M-CROP). The field and the moduli go down
+the levels as numerators, the map with its missing pixels set to 0, with no threshold between
+the steps, and each filter reads them divided by one minus the missing fraction at its level
+(M-DOWN-MASK2; ``WaveletOperatorSingleDomain.reweight``). The means the plan lists as
 empty (OP-3), or as having one pixel (M-COV, "The window"), are not computed: they are absent
 from the buffer, and NaN in the full-grid view, like the structural NaN (M-CHAN).
 """
@@ -136,7 +139,10 @@ def values_single_domain(
     # What pending holds, in order, and how to correct each piece once divided (M-COV).
     pieces = [_Piece("moments", len(pending), None)]
 
-    moduli: dict[int, Any] = {}  # U_{j2} x of every scale computed so far, at the current level
+    # x and the moduli U_{j2} x of every scale computed so far, at the current level. With missing
+    # values they are numerators once downsampled, and wavelets.reweight gives their values
+    # (maths.md M-DOWN-MASK2): an invalid pixel, 0 in the values, still feeds the next level.
+    moduli: dict[int, Any] = {}
     for level in plan.levels:
         # The scales computed at this level, from the plan: in 1.0.0, the scale j3 = level; at
         # the last level, the low-pass scale J too, after the wavelet scale J-1 (M-LOWPASS).
@@ -144,7 +150,7 @@ def values_single_domain(
             if plan.has_lowpass and j3 == plan.J:
                 w, u = _lowpass_map(backend, wavelets, plan, filters, x)  # X, (Nb, 1, Nc, …)
             else:
-                w = wavelets.apply(x, j3)  # W_{j3} x: (Nb, L, Nc, *spatial)
+                w = wavelets.apply(wavelets.reweight(x, level), j3)  # W_{j3} x: (Nb, L, Nc, …)
                 u = modulus(w)  # U_{j3} x
             moduli = {**moduli, j3: u}
 
@@ -252,9 +258,10 @@ def _second_layer(
     of the means of the maps over the windows of the level, with the fix that subtracts the
     correction once they are divided (``_loop.second_layer_sums``).
 
-    ``moduli`` holds U_{j2} at the level of j3, ``(Nb, L, Nc, *spatial)``, for every j2 ≤ j3, and
-    ``w`` is the band map W_{j3} x, ``(Nb, L, Nc, *spatial)``: every map has the orientation
-    of its last convolution right after the batch axis. At the low-pass scale J, the last filter
+    ``moduli`` holds U_{j2} at the level of j3, ``(Nb, L, Nc, *spatial)``, for every j2 ≤ j3 (its
+    numerator, with missing values, where j2 is of a level below), and ``w`` is the band map
+    W_{j3} x, ``(Nb, L, Nc, *spatial)``: every map has the orientation of its last convolution
+    right after the batch axis. At the low-pass scale J, the last filter
     is Φ, of one orientation (maths.md M-LOWPASS): the arms are those of :func:`_lowpass_arms`,
     and ``w`` is the low-pass map X, ``(Nb, 1, Nc, *spatial)``.
     """
@@ -267,7 +274,8 @@ def _second_layer(
     else:
         # The moduli of the scales j2 ≤ j3, stacked (real, 1/(2L) of the second layer), then one
         # convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading.
-        arms = xp.stack([moduli[j2] for j2 in maps.arms], axis=1)
+        level = plan.scale_levels[j3]
+        arms = xp.stack([wavelets.reweight(moduli[j2], level, (j2,)) for j2 in maps.arms], axis=1)
         v = wavelets.apply(arms, j3)
         if windows is not None:
             # Each map is zero outside its own window: a pair is then summed over the

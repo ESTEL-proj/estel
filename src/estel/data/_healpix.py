@@ -157,7 +157,6 @@ class DataHealpix(Data):
     ndim: ClassVar[int] = 1
     """The number of spatial axes of the array, 1: the pixels lie on one axis, though the sphere
     is a 2D surface."""
-    _nan_threshold: ClassVar[float] = 0.33
     _geometry: ClassVar[str] = "healpix"
 
     __slots__ = ("_cell_ids", "_depth")

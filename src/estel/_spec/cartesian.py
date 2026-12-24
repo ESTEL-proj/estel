@@ -89,7 +89,7 @@ def spec_defaults(spatial_shape: tuple[int, ...]) -> dict[str, Any]:
         "J": math.floor(math.log2(min(spatial_shape))) - 2,
         "L": 4 if ndim == 2 else 1,
         "K": KERNEL_SIZE_CARTESIAN,
-        "nan_threshold": NAN_THRESHOLD[ndim],
+        "nan_threshold": MASK_THRESHOLD,
         "norm": "self",
         "ref_batch_mean": False,
         "standardize": True,
@@ -947,7 +947,7 @@ def spec_statistics_centred_cartesian(
     nb, nc = x.shape[:2]
     pairs = _channel_pairs(cross_matrix, nc)
     field, out = spec_centre_data(x, ndim, invalid, standardize)
-    maps = spec_maps_cartesian(field, ndim, J, L, pbc, invalid, K)
+    maps = spec_maps_linear_cartesian(field, ndim, J, L, pbc, invalid, K)
     windows = spec_windows_centred_cartesian(x.shape[2:], J, L, pbc, maps, K)
     w, v = maps["first"], maps["second"]
     centred = windows["centred"]
@@ -1309,14 +1309,15 @@ def spec_zero_lowpass_pairs_cartesian(
     rng = np.random.default_rng(ZERO_TERMS_SEED)
     x = rng.standard_normal((ZERO_TERMS_DRAWS, 1, *spatial_shape))
     field, _ = spec_centre_data(x, ndim, invalid, False)
-    maps = spec_maps_lowpass_cartesian(field, ndim, J, L, pbc, invalid, K)
+    maps = spec_maps_lowpass_linear_cartesian(field, ndim, J, L, pbc, invalid, K)
     windows = spec_windows_lowpass_cartesian(spatial_shape, J, L, pbc, maps, K)
     lowpass = np.nan_to_num(maps["X"][:, 0])
     if not windows["proved"]:
         centre = spec_window_mean(lowpass, windows["S1"])
         lowpass = lowpass - centre.reshape(*centre.shape, *(1,) * ndim)
-    arm = spec_smooth_masked_cartesian(np.abs(lowpass), maps["mask_X"], ndim, pbc)[0]
-    arm = np.nan_to_num(arm)
+    arm = spec_downsample_linear_cartesian(
+        np.abs(lowpass), maps["mask_X"], ndim, pbc, 0, smooth=True
+    )[0]
 
     def relative(a: Array, b: Array, window: NDArray[np.bool_]) -> float:
         """The largest |Cov(a, b)| / √(⟨a²⟩⟨b²⟩) over ``window``, ``a`` ``(Nb, n, *spatial)``
@@ -1391,7 +1392,7 @@ def spec_statistics_lowpass_cartesian(
         x, ndim, J, L, pbc, invalid, cross_matrix, standardize, K
     )
     field, _ = spec_centre_data(x, ndim, invalid, standardize)
-    maps = spec_maps_lowpass_cartesian(field, ndim, J, L, pbc, invalid, K)
+    maps = spec_maps_lowpass_linear_cartesian(field, ndim, J, L, pbc, invalid, K)
     windows = spec_windows_lowpass_cartesian(x.shape[2:], J, L, pbc, maps, K)
     proved = windows["proved"]
     lowpass = maps["X"]
@@ -1401,7 +1402,9 @@ def spec_statistics_lowpass_cartesian(
     modulus = np.abs(lowpass)
     arms = dict(maps["arms"])
     # The arm Φ U_J, one orientation, (Nb, Nc, 1, *spatial) like the other arms.
-    arms[J] = spec_smooth_masked_cartesian(modulus, maps["mask_X"], ndim, pbc)[0][:, :, None]
+    arms[J] = spec_downsample_linear_cartesian(modulus, maps["mask_X"], ndim, pbc, 0, smooth=True)[
+        0
+    ][:, :, None]
     n_orient = {j1: (L if j1 < J else 1) for j1 in range(J + 1)}
 
     s1 = np.full((nb, nc, nc, J + 1, L), np.nan, dtype=np.complex128)

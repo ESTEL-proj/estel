@@ -602,7 +602,7 @@ def spec_defaults_healpix(nside: int) -> dict[str, Any]:
         "wavelet": "HealpixWavelet",
         "gauge": "cosmo",
         "ellipsoid": "sphere",
-        "nan_threshold": NAN_THRESHOLD,
+        "nan_threshold": common.MASK_THRESHOLD,
         "border": 0,
         "decimation_radius": DECIMATION_RADIUS,
         "decimation_width": DECIMATION_WIDTH,
@@ -1031,7 +1031,7 @@ def spec_statistics_centred_healpix(
     nb, nc = x.shape[:2]
     pairs = common._channel_pairs(cross_matrix, nc)
     field, out = common.spec_centre_data(x, 1, invalid, standardize)
-    maps = spec_maps_healpix(field, nside, cell_ids, J, L, invalid, K)
+    maps = spec_maps_linear_healpix(field, nside, cell_ids, J, L, invalid, K)
     windows = spec_windows_centred_healpix(J, maps)
     w, v = maps["first"], maps["second"]
 
@@ -1288,7 +1288,7 @@ def spec_zero_lowpass_pairs_healpix(
     for n_fields in (1, ZERO_TERMS_DRAWS - 1):
         x = rng.standard_normal((n_fields, 1, npix))
         field, _ = common.spec_centre_data(x, 1, invalid, False)
-        maps = spec_maps_lowpass_healpix(field, nside, cell_ids, J, L, invalid, K)
+        maps = spec_maps_lowpass_linear_healpix(field, nside, cell_ids, J, L, invalid, K)
         windows = spec_windows_lowpass_healpix(J, maps)
         centre = common.spec_window_mean(maps["X"], windows["S1"])
         lowpass = maps["X"] - centre[..., None]
@@ -1343,7 +1343,7 @@ def spec_statistics_lowpass_healpix(
         x, nside, cell_ids, J, L, invalid, cross_matrix, standardize, K
     )
     field, _ = common.spec_centre_data(x, 1, invalid, standardize)
-    maps = spec_maps_lowpass_healpix(field, nside, cell_ids, J, L, invalid, K)
+    maps = spec_maps_lowpass_linear_healpix(field, nside, cell_ids, J, L, invalid, K)
     windows = spec_windows_lowpass_healpix(J, maps)
     centre = common.spec_window_mean(maps["X"], windows["S1"])
     lowpass = maps["X"] - centre[..., None]

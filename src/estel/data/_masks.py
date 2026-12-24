@@ -1,21 +1,28 @@
-"""Static masks and reweighting maps (maths.md M-DOWN-MASK, M-MASK; M-MASK-HEALPIX for HEALPix).
+"""Static masks and reweighting maps (maths.md M-DOWN-MASK2, M-MASK; M-MASK-HEALPIX for HEALPix;
+M-DOWN-MASK on tensor products).
 
 Built once, in NumPy float64, when an operator is built, from the full-resolution mask of the
 data; never traced, never differentiated (tag N of reference, §9.4). The static part of the
 wavelet operator (``estel.wavelets._operator``), which the ``STPlan`` holds, keeps the result
 and casts it to the operator's dtype; nothing else reads this module (reference, §2.3, §2.4).
 
-This reproduces STL's ``_build_reweighting_maps_and_scattering_layer_masks`` (`master`
-``8eaf769`` for 2D, `2D+1D` ``8f51143`` for 1D), for one padding mode: STL builds the maps of
-both modes, ESTEL only those of the data's ``pbc``. One difference of representation: where STL
-stores NaN in a reweighting map to mark an invalid pixel, ESTEL stores a boolean mask and a
-reweighting of 0 there (maths.md OP-27). ``tests/parity/test_masks.py`` checks the equality.
+1D, 2D and HEALPix data (:class:`MaskMaps`; LF52): the missing fraction of a map goes down the
+levels with no threshold between the steps, and one threshold, 0.33 in every geometry, decides
+the invalid pixels of a level (M-DOWN-MASK2). STL's
+``_build_reweighting_maps_and_scattering_layer_masks`` (`master` ``8eaf769`` for 2D, `2D+1D`
+``8f51143`` for 1D), which 1.0.0 reproduced, thresholds the mask at every step: the two agree at
+level 0 and, in 2D, after one step (``tests/parity/test_masks.py``). ESTEL builds the maps of the
+data's ``pbc`` only, where STL builds those of both padding modes; and where STL stores NaN in a
+reweighting map to mark an invalid pixel, ESTEL stores a boolean mask and a reweighting of 0
+there (maths.md OP-27).
 
 Each downsampling step correlates with the smoothing kernel ``s``, the anti-aliasing filter of the
 downsampling (maths.md M-SMOOTH-2D, M-SMOOTH-1D), passed in; the wavelet footprint E is a box
 of the kernel size K on every spatial axis.
 
-A tensor product (:class:`MaskMapsTensorProd`; maths.md M-MASK-TENSORPROD) has the same steps
+A tensor product (:class:`MaskMapsTensorProd`; maths.md M-MASK-TENSORPROD) keeps the rule of
+1.0.0, a threshold at every step (M-DOWN-MASK) with τ = 0.33 for a 2D block and 0.5 for a 1D block
+(:data:`NAN_THRESHOLDS_TENSOR_PROD`), until LF52 settles its own (its task 5). Its steps act
 along the axes of one block at a time, on the product grid: the mask of a map depends on the
 whole sequence of downsamplings and convolutions it went through, block after block, so its maps
 are built per history, on demand, by the plan of the loop.
@@ -53,14 +60,15 @@ class MaskMaps:
     """For ``d`` in 1 … max(scale_levels): the invalid pixels of the field downsampled to level
     ``d`` (layer 0 of M-MASK)."""
     smooth_reweight: Mapping[int, RealMap]
-    """For the same ``d``: the reweighting 1 / (1 - f) of the last step down to level ``d`` of
-    the field (M-DOWN-MASK), 0 at invalid pixels."""
+    """For the same ``d``: 1 / (1 - f), f the missing fraction of the field at level ``d``, by
+    which its numerator there is multiplied (M-DOWN-MASK2), 0 at invalid pixels."""
     wav_invalid: Mapping[tuple[int, int], BoolMap]
     """For ``(d, j)``, ``d`` above the level of scale ``j``: the invalid pixels of first-layer
     data convolved at scale ``j``, then downsampled to level ``d``."""
     wav_reweight: Mapping[tuple[int, int], RealMap]
-    """For ``(d, j)``, ``d`` above the level of scale ``j``: the reweighting of the last step
-    down to level ``d`` of first-layer data convolved at scale ``j``, 0 at invalid pixels."""
+    """For ``(d, j)``, ``d`` above the level of scale ``j``: 1 / (1 - f) at level ``d`` of
+    first-layer data convolved at scale ``j``, f the fraction of the chain that starts from its
+    layer-1 mask, 0 at invalid pixels."""
     layer1: Mapping[int, BoolMap]
     """For each scale ``j``: the invalid pixels of data convolved once at scale ``j``, at the
     level of that scale (layer 1 of M-MASK)."""
@@ -74,7 +82,8 @@ class MaskMaps:
     low-pass map, whose invalid pixels are those of ``()``. Empty for data without the low-pass
     scale."""
     lowpass_reweight: Mapping[tuple[int, ...], RealMap] = field(default_factory=dict)
-    """For the same keys: the reweighting 1 / (1 - f) of Φ, 0 at invalid pixels."""
+    """For the same keys: 1 / (1 - f) after Φ, the last step of the chain of that map, 0 at
+    invalid pixels."""
 
 
 def _pad(a: RealMap, widths: Sequence[tuple[int, int]], pbc: bool) -> RealMap:
@@ -194,7 +203,7 @@ def build_mask_maps_cartesian(
     pbc: bool,
     lowpass: bool = False,
 ) -> MaskMaps:
-    """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK, M-MASK), on
+    """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK2, M-MASK), on
     Cartesian data: :func:`build_mask_maps_with` with the box footprint of the wavelets and the
     smoothing step; with ``lowpass``, those of the low-pass filter too (M-LOWPASS).
 
@@ -202,8 +211,8 @@ def build_mask_maps_cartesian(
     ``scale_levels`` gives, for each scale ``j``, the level at which it is computed, the
     ``scale_levels`` of the wavelet plan (``(0, 1, …, J-1)`` in 1.0.0), and the maps cover the
     levels 0 … ``max(scale_levels)``; ``s`` the smoothing kernel of the geometry, summing to 1;
-    ``kernel_size`` the wavelet support K; ``threshold`` the τ of the geometry
-    (``Data2D._nan_threshold``, ``Data1D._nan_threshold``); ``pbc`` the padding mode.
+    ``kernel_size`` the wavelet support K; ``threshold`` τ, 0.33 in every geometry
+    (``Data._nan_threshold``; M-DOWN-MASK2); ``pbc`` the padding mode.
     """
     s = np.asarray(s, dtype=np.float64)
     if not np.isclose(s.sum(), 1.0):
@@ -235,16 +244,18 @@ def build_mask_maps_with(
     pbc: bool,
     phi: Callable[[RealMap], RealMap] | None = None,
 ) -> MaskMaps:
-    """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK, M-MASK,
+    """The static maps of ``mask`` for the scales of ``scale_levels`` (M-DOWN-MASK2, M-MASK,
     M-MASK-HEALPIX), each map on the pixels of its level, for any geometry.
 
     ``support(d, invalid)``: the invalid outputs of a convolution at level ``d`` of data whose
     invalid pixels are ``invalid`` (Cartesian: the box footprint touches one, M-MASK; HEALPix: the
     support test of M-MASK-HEALPIX); ``decimate(d, a)``: one downsampling step of the map ``a``
-    from level ``d`` to ``d + 1`` (M-DOWN, M-DOWN-HEALPIX), applied to the 0/1 invalid map, after
-    its own thresholding, as STL does. ``phi(a)``, for the data with the low-pass scale: Φ of
-    the map ``a`` at the level of the last scale (M-LOWPASS), applied to the invalid pixels of
-    each map it smooths. ``pbc`` goes to :attr:`MaskMaps.pbc`. The maps are
+    from level ``d`` to ``d + 1`` (M-DOWN, M-DOWN-HEALPIX), applied to a missing fraction: that of
+    a chain starts as a 0/1 map, the mask of the data or a layer-1 mask, and goes down the levels
+    as it is, with no threshold between the steps (M-DOWN-MASK2). A pixel of a level is invalid
+    where the fraction there exceeds ``threshold``. ``phi(a)``, for the data with the low-pass
+    scale: Φ of the map ``a`` at the level of the last scale (M-LOWPASS), one more step of each
+    chain. ``pbc`` goes to :attr:`MaskMaps.pbc`. The maps are
     computed level by level, every convolution of a level together, so that a geometry whose
     tables are large needs those of one level at a time.
     """
@@ -259,28 +270,23 @@ def build_mask_maps_with(
         )
     n_scale_levels = max(scale_levels) + 1
 
-    # Layer 0: the field downsampled from level 0, the invalid pixels of level d - 1 feeding
-    # level d (STL downsamples the thresholded mask, not the fraction).
-    smooth = [(m0, np.ones(m0.shape))]
+    # Layer 0: the missing fraction of the field at each level, the 0/1 mask of the data brought
+    # down with no threshold between the steps (M-DOWN-MASK2), and the invalid pixels there.
+    fractions = [_as_real(m0)]
     for d in range(1, n_scale_levels):
-        smooth.append(_threshold(decimate(d - 1, _as_real(smooth[-1][0])), threshold))
+        fractions.append(decimate(d - 1, fractions[-1]))
+    smooth = [(m0, np.ones(m0.shape)), *(_threshold(f, threshold) for f in fractions[1:])]
 
     layer1: dict[int, BoolMap] = {}
+    # The missing fractions of first-layer data at the current level, per scale: a chain that
+    # starts from the layer-1 mask of the scale, 0 or 1.
+    chains: dict[int, RealMap] = {}
     wav: dict[tuple[int, int], tuple[BoolMap, RealMap]] = {}
     layer2: dict[tuple[int, int], BoolMap] = {}
     for d in range(n_scale_levels):
         # First-layer data of the scales of earlier levels, brought one step down to level d.
-        wav = {
-            **wav,
-            **{
-                (d, j): _threshold(
-                    decimate(d - 1, _as_real(layer1[j] if level == d - 1 else wav[(d - 1, j)][0])),
-                    threshold,
-                )
-                for j, level in enumerate(scale_levels)
-                if level < d
-            },
-        }
+        chains = {j: decimate(d - 1, fraction) for j, fraction in chains.items()}
+        wav = {**wav, **{(d, j): _threshold(f, threshold) for j, f in chains.items()}}
         # Every convolution at level d: layer 1 of its scales, then layer 2 of the scales j3
         # there, of data convolved at j2 ≤ j3 and brought to level d.
         layer1 = {
@@ -296,20 +302,21 @@ def build_mask_maps_with(
                 for j2 in range(j3 + 1)
             },
         }
+        chains = {
+            **chains,
+            **{j: _as_real(layer1[j]) for j, level in enumerate(scale_levels) if level == d},
+        }
 
-    # The low-pass filter at the level of the last scale: on the field, on the modulus of every
-    # scale brought to that level, then on that of the low-pass map itself.
+    # The low-pass filter at the level of the last scale, one more step of each chain with one
+    # threshold after it: on the field and on the modulus of every scale; then on the modulus of
+    # the low-pass map itself, a new chain from its invalid pixels.
     lowpass: dict[tuple[int, ...], tuple[BoolMap, RealMap]] = {}
     if phi is not None:
-        last = n_scale_levels - 1
-        before: dict[tuple[int, ...], BoolMap] = {
-            (): smooth[last][0],
-            **{
-                (j,): layer1[j] if level == last else wav[(last, j)][0]
-                for j, level in enumerate(scale_levels)
-            },
+        before: dict[tuple[int, ...], RealMap] = {
+            (): fractions[-1],
+            **{(j,): fraction for j, fraction in chains.items()},
         }
-        lowpass = {h: _threshold(phi(_as_real(m)), threshold) for h, m in before.items()}
+        lowpass = {h: _threshold(phi(f), threshold) for h, f in before.items()}
         of_lowpass = _as_real(lowpass[()][0])
         lowpass = {**lowpass, (len(scale_levels),): _threshold(phi(of_lowpass), threshold)}
 
@@ -328,6 +335,11 @@ def build_mask_maps_with(
 
 
 # ---------------------------------------------------------------------- tensor products
+
+NAN_THRESHOLDS_TENSOR_PROD = {2: 0.33, 1: 0.5}
+"""τ_a of a block of a tensor product, by its number of axes (maths.md M-DOWN-MASK, M-SMOOTH-1D,
+M-MASK-TENSORPROD): the thresholds of 1.0.0, which 1D, 2D and HEALPix data no longer use
+(M-DOWN-MASK2)."""
 
 HistoryTensorProd = tuple[tuple[str, int], ...]
 """The history of a map of a tensor product: the steps it went through, in order, each
