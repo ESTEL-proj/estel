@@ -68,7 +68,7 @@ def test_bins_are_static_and_read_only() -> None:
     """The bins are built once per spatial shape and range, in float64, read-only: plan data."""
     bins = log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, 6)
     assert bins is log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, 6)
-    tables = (bins.log_centers, bins.widths, bins.norm, bins.frequency, bins.mode_weights)
+    tables = (bins.log_centers, bins.widths, bins.norm, bins.log_frequency, bins.mode_weights)
     for array in (*tables, bins.borders):
         assert not array.flags.writeable
     assert {array.dtype for array in (*tables, bins.mode_window(0))} == {np.dtype(np.float64)}
@@ -106,7 +106,9 @@ def test_bins_of_2d_data_equal_the_oracle(
     oracle = spectra.spec_spectrum_bins_frequency_2d(shape, J, Jmin, n_bins)
     n2 = shape[1]
     assert bins.n_max == oracle["N_max"]
-    np.testing.assert_allclose(bins.frequency, _half_plane(oracle["frequency"], n2), rtol=1e-15)
+    np.testing.assert_allclose(
+        np.exp(bins.log_frequency), _half_plane(oracle["frequency"], n2), rtol=1e-15
+    )
     np.testing.assert_array_equal(bins.mode_weights > 0, _half_plane(oracle["kept"], n2))
     assert bins.mode_weights.sum() == oracle["kept"].sum()  # the modes of the full plane
     np.testing.assert_allclose(bins.centers, oracle["centers"], rtol=1e-14)
@@ -148,7 +150,7 @@ def test_bins_of_1d_data_equal_the_oracle(n: int, J: int, Jmin: int, n_bins: int
     np.testing.assert_allclose(bins.centers, oracle["centers"] / unit, rtol=1e-14)
     np.testing.assert_allclose(bins.mode_windows(), oracle["windows"], rtol=1e-11, atol=1e-300)
     np.testing.assert_allclose(bins.norm, oracle["norm"], rtol=1e-13)
-    np.testing.assert_allclose(bins.frequency, np.arange(n // 2 + 1) / unit, rtol=1e-15)
+    np.testing.assert_allclose(np.exp(bins.log_frequency), np.arange(n // 2 + 1) / unit, rtol=1e-15)
     assert bins.mode_weights.sum() == n
 
 
@@ -160,4 +162,4 @@ def test_bins_of_a_long_signal_take_memory_in_proportion_to_it() -> None:
     bins = log_gaussian_bins_cartesian(Data1D, (16384,), 12, 0, 33)
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
-    assert peak < 20 * bins.n_bins * bins.frequency.nbytes  # 43 MB
+    assert peak < 20 * bins.n_bins * bins.log_frequency.nbytes  # 43 MB

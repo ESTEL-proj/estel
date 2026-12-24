@@ -1,5 +1,5 @@
-"""The oracle of the 2D power spectrum binned at the physical frequency of each mode, written
-ahead of its engine (LF49; ``docs/maths_step2.md``, M-PS-FREQ; ``docs/agents/value_changes.md``).
+"""The oracle of the 2D power spectrum binned at the physical frequency of each mode (LF49;
+``docs/maths.md`` §1.16, M-PS-FREQ).
 
 STL bins the rounded radial frequency (M-PS-2D), so no fixture holds these spectra. The oracle is
 checked on what is known apart from it:
@@ -16,7 +16,8 @@ checked on what is known apart from it:
   the centres in cycles per pixel are unchanged.
 
 The other item of the card's "Done when", the binned spectra of 32 x 64 and 32 x 32 draws of a
-process within their statistical error, is a test of the engine, in the full tier.
+process within their statistical error, is a test of the engine
+(``tests/spectra/test_stoperator.py``).
 
 Every test runs in the fast tier, on 16 to 64 pixels per axis.
 """

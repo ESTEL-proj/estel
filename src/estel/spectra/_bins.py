@@ -147,8 +147,9 @@ class SpectrumBinsCartesian:
     """n_b."""
     n_max: int
     """N_max = ⌊min(N₁, N₂)/2⌋, or ⌊N/2⌋."""
-    frequency: NDArray[np.float64]
-    """``(*half,)``: the frequency f of each mode, in cycles per pixel, with no rounding."""
+    log_frequency: NDArray[np.float64]
+    """``(*half,)``: ln f of each mode, f in cycles per pixel, with no rounding; -inf at the zero
+    mode, where every window is 0."""
     mode_weights: NDArray[np.float64]
     """``(*half,)``: the weight w of each mode, 2, or 1 on the zero column and, for an even last
     size, on the Nyquist column, 0 beyond 1/2 cycle per pixel."""
@@ -170,7 +171,7 @@ class SpectrumBinsCartesian:
     def mode_window(self, b: int) -> NDArray[np.float64]:
         """``(*half,)``: W_b at the frequency of each mode, 0 at the zero mode and beyond 1/2 cycle
         per pixel."""
-        window = _window(self.frequency, float(self.log_centers[b]), float(self.widths[b]))
+        window = _window(self.log_frequency, float(self.log_centers[b]), float(self.widths[b]))
         found: NDArray[np.float64] = np.where(self.mode_weights > 0.0, window, 0.0)
         return found
 
@@ -199,13 +200,17 @@ class SpectrumBinsCartesian:
         return found
 
 
-def _window(frequency: NDArray[np.float64], log_center: float, width: float) -> NDArray[np.float64]:
-    """W(f) = exp(-(ln f - ln c)² / (2 Δ²)) at each ``frequency``, 0 at f = 0 (maths.md §1.9)."""
-    positive = frequency > 0.0
-    log_f = np.log(np.where(positive, frequency, 1.0))
-    found: NDArray[np.float64] = np.where(
-        positive, np.exp(-((log_f - log_center) ** 2) / (2.0 * width**2)), 0.0
-    )
+def _log(frequency: NDArray[np.float64]) -> NDArray[np.float64]:
+    """ln f, -inf at f = 0."""
+    with np.errstate(divide="ignore"):
+        found: NDArray[np.float64] = np.log(frequency)
+    return found
+
+
+def _window(log_f: NDArray[np.float64], log_center: float, width: float) -> NDArray[np.float64]:
+    """W(f) = exp(-(ln f - ln c)² / (2 Δ²)) at each ln f, 0 at f = 0, where ln f = -inf (maths.md
+    §1.9)."""
+    found: NDArray[np.float64] = np.exp(-((log_f - log_center) ** 2) / (2.0 * width**2))
     return found
 
 
@@ -232,12 +237,13 @@ def log_gaussian_bins_cartesian(
     widths = edges[1:] - edges[:-1]
 
     grids = geometry._spectrum_grids(shape)
+    log_f = _log(grids.frequency)
     weights = np.where(grids.kept, grids.weights, 0.0)
     of_bins = [(float(c), float(d)) for c, d in zip(log_centers, widths, strict=True)]
     # One window at a time: the table of every bin at every mode would hold n_b times the data.
-    norm = np.array([(weights * _window(grids.frequency, c, d)).sum() for c, d in of_bins])
+    norm = np.array([(weights * _window(log_f, c, d)).sum() for c, d in of_bins])
     # The borders read the windows at the frequencies k / (2 N_max), k = 0 … N_max.
-    radial = np.arange(n_max + 1) / (2.0 * n_max)
+    radial = _log(np.arange(n_max + 1) / (2.0 * n_max))
     windows = np.stack([_window(radial, c, d) for c, d in of_bins])
     borders = _borders_1d if len(shape) == 1 else _borders_2d
 
@@ -247,7 +253,7 @@ def log_gaussian_bins_cartesian(
         Jmin=int(Jmin),
         n_bins=int(n_bins),
         n_max=n_max,
-        frequency=read_only(grids.frequency),
+        log_frequency=read_only(log_f),
         mode_weights=read_only(weights),
         log_centers=read_only(log_centers),
         widths=read_only(widths),

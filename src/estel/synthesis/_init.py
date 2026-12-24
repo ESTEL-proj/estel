@@ -113,9 +113,9 @@ def binned_unit_law_2d(
 
     One window at a time, so that no array of every window at every mode is built."""
     n2 = bins.spatial_shape[1]
-    f = bins.frequency
-    inside = kept[:, : n2 // 2 + 1] & (f > 0) & (bins.mode_weights > 0)
-    log_f = np.log(f[inside])
+    read = np.isfinite(bins.log_frequency) & (bins.mode_weights > 0)  # but the zero mode
+    inside = kept[:, : n2 // 2 + 1] & read
+    log_f = bins.log_frequency[inside]
     # One row per channel and row of the reference: (n, n_modes).
     power = bins.mode_weights[inside] * np.exp(-np.reshape(beta, (-1, 1)) * log_f)
     sums = [np.matmul(power, bins.mode_window(b)[inside]) for b in range(bins.n_bins)]
