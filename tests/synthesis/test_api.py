@@ -68,7 +68,10 @@ def test_from_maps_runs_and_reports(backend: Backend) -> None:
     losses = result.losses
     assert result.n_iter == losses.shape[0] >= 1
     assert result.n_iter <= 4
-    assert result.n_evals <= 4 * 5 // 4
+    # The cap, 5, is read between iterations: a run may exceed it by the evaluations of its last
+    # line search (Backend.lbfgs), at most 20 on JAX. On PyTorch this run stays within it.
+    last_search = 0 if backend.name == "torch" else 20 - 1
+    assert result.n_evals <= 4 * 5 // 4 + last_search
     assert np.all(np.isfinite(losses))
     assert np.all(np.diff(losses) <= 0)
     assert result.checkpoints == ()
@@ -415,7 +418,7 @@ def _spectrum_stats() -> Any:
 
 
 def _statistics_of(data: Any) -> Any:
-    return STOperator(data, 1).apply(data, norm="self")
+    return STOperator(data, 1, compute_PS=False).apply(data, norm="self")
 
 
 def _hole_stats() -> Any:
@@ -581,8 +584,8 @@ def _other_format(path: Path) -> None:
         ),
         pytest.param(
             _other_format,
-            r"checkpoint format 99; this version of ESTEL reads format 1\. Resume it with the "
-            "version of ESTEL that wrote it",
+            r"checkpoint format 99; this version of ESTEL reads the formats \[1, 2\]\. Resume "
+            "it with the version of ESTEL that wrote it",
             id="other-format",
         ),
     ],

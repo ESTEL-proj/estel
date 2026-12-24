@@ -151,8 +151,7 @@ def _statistics(
     data = GEOMETRIES[case.ndim](array, mask=mask, pbc=case.pbc)
     settings: dict[str, Any] = {"standardize": False, **options}
     norm = settings.pop("norm", "none")
-    if case.ndim == 2:
-        settings["compute_PS"] = False
+    settings["compute_PS"] = False
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested elsewhere
         operator = STOperator(data, case.J, ORIENTATIONS[case.ndim], **settings)

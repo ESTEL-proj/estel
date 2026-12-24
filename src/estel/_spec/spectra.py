@@ -1,5 +1,6 @@
 # AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
-"""The oracle of the 2D power spectrum: section 1.9 of ``docs/maths.md`` (M-PS-2D).
+"""The oracle of the power spectrum: sections 1.9 (2D, M-PS-2D) and 2.7 (1D, M-PS-1D) of
+``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather
 than to be fast (reference, §4.2): float64, NumPy and the standard library only, nothing from the
@@ -29,11 +30,16 @@ the flattened vectors) is in ``cartesian`` (``spec_apply``, which calls ``spec_s
 ``common`` (``spec_reference``, ``spec_normalize``, ``spec_flatten``).
 
 **1D data and tensor products** (LF10), after the 2D functions: the spectrum of 1D data, M-PS-1D
-(``spec_spectrum_bins_1d``, ``spec_borders_1d``, ``spec_spectra_1d``), and of tensor products,
-M-PS-TENSORPROD (``spec_spectrum_bins_tensor_prod``, ``spec_lowpass_window_tensor_prod``,
-``spec_spectrum_method_tensor_prod``, ``spec_spectra_tensor_prod``), two entries of
-``docs/maths_step2.md``. They are written ahead of their engine (``docs/agents/value_changes.md``):
-nothing in the reference path calls them, and the 2D functions are as they were.
+(``spec_spectrum_bins_1d``, ``spec_borders_1d``, ``spec_spectra_1d``), which ``spec_apply`` calls
+too; and that of tensor products, M-PS-TENSORPROD (``spec_spectrum_bins_tensor_prod``,
+``spec_lowpass_window_tensor_prod``, ``spec_spectrum_method_tensor_prod``,
+``spec_spectra_tensor_prod``), an entry of ``docs/maths_step2.md`` written ahead of its engine
+(``docs/agents/value_changes.md``): nothing in the reference path calls it.
+
+**The physical frequency of each mode** (LF49), last: M-PS-FREQ, also an entry of
+``docs/maths_step2.md``, ahead of its engine, beside the 2D functions it will replace
+(``spec_mode_frequencies_2d``, ``spec_spectrum_bins_frequency_2d``, ``spec_spectra_frequency_2d``).
+Its frequencies are in cycles per pixel.
 """
 
 from __future__ import annotations
@@ -380,9 +386,6 @@ def spec_spectra_2d(
 
 
 # ====================================================================== 1D data (M-PS-1D)
-#
-# Written ahead of its engine (LF10; ``docs/agents/value_changes.md``): nothing in the reference
-# path calls the functions below.
 
 
 def _check_shape_1d(spatial_shape: tuple[int, ...]) -> int:
@@ -637,7 +640,8 @@ def spec_spectra_1d(
 
 
 # ====================================================================== tensor products
-# (M-PS-TENSORPROD), ahead of its engine as the 1D functions above.
+# (M-PS-TENSORPROD), written ahead of its engine (LF10; ``docs/agents/value_changes.md``): nothing
+# in the reference path calls the functions below.
 
 LOWPASS_HALF_MAX_TENSOR_PROD = math.sqrt(2.0 * math.log(2.0))
 """h, with exp(-h² / 2) = 1/2: the low-pass bin of a block is 1/2 where its first bin is 1/2 on
@@ -957,4 +961,204 @@ def spec_spectra_tensor_prod(
                 total = (weight * band[:, c1] * band[:, c2]).reshape(nb, -1).sum(axis=-1)
                 at: tuple[Any, ...] = (slice(None), c1, c2, *joint)
                 ps[at] = n_pix / weight.sum() * total / norm
+    return {"PS": ps, "method": chosen, "bins": bins}
+
+
+# ====================================================================== the physical frequency
+# of each mode (M-PS-FREQ, LF49), ahead of its engine: the 2D functions above stay the oracle of
+# the library until the engine of LF49 lands (``docs/agents/value_changes.md``).
+
+CENTRE_FREQUENCY_2D = 1.0 / (2.0 * math.sqrt(2.0))
+"""ξ₀ = 1/(2√2) cycles per pixel, the centre of the 2D wavelets of scale 0 (M-WAV-2D), which
+sets the band of the spectrum (M-PS-2D, "Range"; M-PS-FREQ)."""
+
+
+def spec_mode_frequencies_2d(spatial_shape: tuple[int, ...]) -> tuple[Array, NDArray[np.bool_]]:
+    """``(N1, N2)`` twice: the frequency of each mode of the full plane, in cycles per pixel, and
+    whether the mode is kept. Implements M-PS-FREQ ("Frequency of a mode", "Modes kept").
+
+    f(**k**) = √((k₁/N₁)² + (k₂/N₂)²), in the layout of ``np.fft.fft2`` (k_i = 0, 1, …,
+    ⌈N_i/2⌉ - 1, -⌊N_i/2⌋, …, -1), with no rounding. A mode is kept when f ≤ 1/2, tested in
+    integers: 4 (k₁² N₂² + k₂² N₁²) ≤ N₁² N₂², so that a mode on the circle is kept.
+    """
+    n1, n2 = _check_shape_2d(spatial_shape)
+    k1 = np.rint(np.fft.fftfreq(n1) * n1).astype(np.int64)
+    k2 = np.rint(np.fft.fftfreq(n2) * n2).astype(np.int64)
+    frequency: Array = np.hypot(k1[:, None] / n1, k2[None, :] / n2)
+    kept: NDArray[np.bool_] = (
+        4 * (k1[:, None] ** 2 * n2**2 + k2[None, :] ** 2 * n1**2) <= n1**2 * n2**2
+    )
+    return frequency, kept
+
+
+def spec_spectrum_bins_frequency_2d(
+    spatial_shape: tuple[int, ...],
+    J: int | None = None,  # noqa: N803 (maths.md notation)
+    Jmin: int = 0,  # noqa: N803
+    n_bins: int | None = None,
+) -> dict[str, Any]:
+    """The bins of the spectrum of data of ``spatial_shape`` = (N1, N2), each mode at its
+    physical frequency. Implements M-PS-FREQ ("Range, bins, windows", "The border").
+
+    ``J``, ``Jmin`` and ``n_bins`` as in ``spec_spectrum_bins_2d``. In cycles per pixel, with
+    ξ₀ = 1/(2√2): f_min = ξ₀ / 2^(J - 1), f_max = ξ₀ / 2^J_min; the edges e_0 … e_{n_b} evenly
+    spaced in ln f; ln c_b = (e_b + e_{b+1}) / 2 and Δ = e_{b+1} - e_b. For a kept mode
+    (``spec_mode_frequencies_2d``) with f > 0, W_b(**k**) = exp(-(ln f(**k**) - ln c_b)² / (2Δ²));
+    W_b = 0 at **k** = 0 and at the modes that are not kept; Z_b = Σ_**k** W_b(**k**) over the
+    full plane. No radial frequency, no N_k.
+
+    The borders are those of M-PS-2D, unchanged: ``spec_borders_2d`` on the window read at the
+    frequencies k / (2 N_max), k = 0 … N_max, with N_max = ⌊min(N1, N2)/2⌋ (``radial_windows``).
+
+    Returns ``J``, ``Jmin``, ``n_bins``, ``N_max``, ``f_min``, ``f_max``, ``frequency`` and
+    ``kept`` (``(N1, N2)``), ``centers`` (c_b, in cycles per pixel), ``windows`` (W_b(**k**),
+    ``(n_b, N1, N2)``), ``norm`` (Z_b), ``radial_windows`` (``(n_b, N_max + 1)``) and ``borders``
+    (β_b in pixels).
+    """
+    n1, n2 = _check_shape_2d(spatial_shape)
+    n_max = min(n1, n2) // 2
+    j_ps = math.floor(math.log2(n_max)) - 1 if J is None else int(J)
+    if not 0 <= Jmin <= j_ps - 2:
+        raise ValueError(
+            f"J={j_ps}, J_min={Jmin}: the spectrum requires 0 <= J_min <= J - 2 "
+            "(M-PS-2D, OP-93); pass a smaller Jmin, a larger J, or use a larger image."
+        )
+    f_min = CENTRE_FREQUENCY_2D / 2.0 ** (j_ps - 1)
+    f_max = CENTRE_FREQUENCY_2D / 2.0**Jmin
+    n_b = max(4, round(3 * (j_ps - 1 - Jmin))) if n_bins is None else int(n_bins)
+    if n_b < 1:
+        raise ValueError(f"n_bins={n_bins!r}: pass a positive number of bins (M-PS-2D).")
+
+    edges = np.linspace(math.log(f_min), math.log(f_max), n_b + 1)
+    frequency, kept = spec_mode_frequencies_2d((n1, n2))
+
+    centers = np.zeros(n_b)
+    windows = np.zeros((n_b, n1, n2))
+    radial_windows = np.zeros((n_b, n_max + 1))
+    norm = np.zeros(n_b)
+    for b in range(n_b):
+        log_center = (edges[b] + edges[b + 1]) / 2.0
+        delta = edges[b + 1] - edges[b]
+        centers[b] = math.exp(log_center)
+        for i in range(n1):
+            for j in range(n2):
+                if kept[i, j] and frequency[i, j] > 0.0:
+                    distance = math.log(frequency[i, j]) - log_center
+                    windows[b, i, j] = math.exp(-(distance**2) / (2.0 * delta**2))
+        norm[b] = windows[b].sum()
+        for k in range(1, n_max + 1):
+            distance = math.log(k / (2.0 * n_max)) - log_center
+            radial_windows[b, k] = math.exp(-(distance**2) / (2.0 * delta**2))
+
+    return {
+        "J": j_ps,
+        "Jmin": Jmin,
+        "n_bins": n_b,
+        "N_max": n_max,
+        "f_min": f_min,
+        "f_max": f_max,
+        "frequency": frequency,
+        "kept": kept,
+        "centers": centers,
+        "windows": windows,
+        "norm": norm,
+        "radial_windows": radial_windows,
+        "borders": spec_borders_2d(radial_windows),
+    }
+
+
+def spec_spectra_frequency_2d(
+    array: Any,
+    pbc: bool,
+    J: int | None = None,  # noqa: N803 (maths.md notation)
+    Jmin: int = 0,  # noqa: N803
+    n_bins: int | None = None,
+    method: str = "auto",
+    cross_matrix: Any = None,
+) -> dict[str, Any]:
+    """The power spectrum of ``array``, ``(Nb, Nc, Nc, n_b)``, each mode binned at its physical
+    frequency. Implements M-PS-FREQ.
+
+    The arguments, the choice of estimator, the channel pairs, the filling of the missing pixels,
+    the hard masks, the prefactors and the errors are those of ``spec_spectra_2d`` (M-PS-2D); the
+    bins are those of ``spec_spectrum_bins_frequency_2d``. With x̂ = FFT2(x) / √(N1 N2) on the
+    full plane:
+
+    - ``fft``: PS_b = (1/Z_b) Σ_**k** W_b(**k**) Re(x̂_{c1}(**k**) conj(x̂_{c2}(**k**))), with no
+      radial average;
+    - the band maps f_b = IFFT2(x̂ √W_b(**k**)), of the shape of the data; their real part;
+    - ``pbc_mask``, ``nan_mask`` and ``pbc_nan_mask``: the weighted means of f_{b,c1} f_{b,c2} of
+      M-PS-2D, with the border β_b of M-PS-2D, over Z_b.
+
+    Returns ``PS``, ``method`` and ``bins``.
+    """
+    x = _promote_2d(array)
+    nb, nc, n1, n2 = x.shape
+    bins = spec_spectrum_bins_frequency_2d((n1, n2), J, Jmin, n_bins)
+    missing = np.isnan(x)
+    chosen = spec_spectrum_method_2d(bool(missing.any()), pbc, method)
+    if chosen in ("fft", "pbc_mask") and missing.any():
+        raise ValueError(
+            f"the data have missing pixels, which the estimator {chosen!r} does not accept "
+            '(M-PS-2D); use "nan_mask" or "pbc_nan_mask", or "auto".'
+        )
+    pairs = _channel_pairs(cross_matrix, nc)
+    n_b, windows, norm = bins["n_bins"], bins["windows"], bins["norm"]
+    n_pix = n1 * n2
+
+    observed: Array = np.asarray(~missing.any(axis=(0, 1)), dtype=np.float64)
+    if chosen in ("nan_mask", "pbc_nan_mask") and not observed.any():
+        raise ValueError(
+            "no pixel is valid in every batch element and channel: the estimator "
+            f"{chosen!r} has nothing to average (M-PS-2D); give data with common valid pixels."
+        )
+    filled = np.array(x)
+    for batch in range(nb):
+        for c in range(nc):
+            valid = ~missing[batch, c]
+            if (~valid).any():
+                filled[batch, c] = np.where(valid, x[batch, c], x[batch, c][valid].mean())
+
+    x_hat = np.fft.fft2(filled, norm="ortho")  # (Nb, Nc, N1, N2), complex
+    ps = np.full((nb, nc, nc, n_b), np.nan, dtype=np.complex128)
+
+    if chosen == "fft":
+        for b in range(n_b):
+            for c1 in range(nc):
+                for c2 in range(c1, nc):
+                    if not pairs[c1, c2]:
+                        continue
+                    product = (x_hat[:, c1] * np.conj(x_hat[:, c2])).real  # (Nb, N1, N2)
+                    ps[:, c1, c2, b] = (windows[b] * product).sum(axis=(-2, -1)) / norm[b]
+        return {"PS": ps, "method": chosen, "bins": bins}
+
+    if chosen in ("pbc_mask", "pbc_nan_mask"):
+        for b in range(n_b):
+            if not _hard_mask_2d(n1, n2, int(bins["borders"][b])).any():
+                raise ValueError(
+                    f"bin {b}: its border of {bins['borders'][b]} pixels covers the whole image, "
+                    f"so the estimator {chosen!r} has nothing to average (M-PS-2D); use a larger "
+                    "image or fewer bins."
+                )
+    for b in range(n_b):
+        band = np.fft.ifft2(x_hat * np.sqrt(windows[b]), norm="ortho").real  # f_b
+        weight: Array
+        if chosen == "pbc_mask":
+            weight = _hard_mask_2d(n1, n2, int(bins["borders"][b]))
+        elif chosen == "nan_mask":
+            weight = observed
+        else:  # pbc_nan_mask
+            weight = _hard_mask_2d(n1, n2, int(bins["borders"][b])) * observed
+        if chosen == "pbc_nan_mask" and not weight.any():
+            raise ValueError(
+                f"bin {b}: no observed pixel lies inside its border of {bins['borders'][b]} "
+                f"pixels, so the estimator {chosen!r} has nothing to average (M-PS-2D); use "
+                "larger data or fewer missing pixels."
+            )
+        for c1 in range(nc):
+            for c2 in range(c1, nc):
+                if not pairs[c1, c2]:
+                    continue
+                total = (weight * band[:, c1] * band[:, c2]).sum(axis=(-2, -1))
+                ps[:, c1, c2, b] = n_pix / weight.sum() * total / norm[b]
     return {"PS": ps, "method": chosen, "bins": bins}
