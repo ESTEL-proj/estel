@@ -200,7 +200,7 @@ def test_one_2d_block_is_the_2d_part_of_the_entry(method: str, pbc: bool, masked
         pytest.param((16, 16, 16), (True, False, True), False, "pbc_mask", id="three-blocks"),
     ],
 )
-def test_a_product_of_even_axes_keeps_the_spectrum_of_the_rounded_bins(
+def test_a_product_of_even_axes_keeps_its_spectrum(
     shape: tuple[int, ...], pbc: tuple[bool, ...], masked: bool, method: str
 ) -> None:
     """In a product of 1D blocks of even sizes nothing is rounded, and the rule changes nothing:
