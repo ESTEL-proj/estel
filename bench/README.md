@@ -400,4 +400,5 @@ reference document of ESTEL will hold it from 1.0.0. Edit around the block, neve
 
 `tests/bench/` runs the harness on tiny cases (32 × 32, J = 2; a tensor product; a HEALPix
 sky at `nside` 4; a 1D field; a synthesis) in the fast tier, so that it cannot rot. The real cases never run in CI, and there is no GitHub workflow for the benchmark.
-Neither does it read `bench/thresholds.toml`: nothing gates a merge on a time (reference, §6.2).
+The fast tier checks that `bench/thresholds.toml` is well formed, and applies no threshold: nothing
+gates a merge on a time (reference, §6.2).

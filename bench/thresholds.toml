@@ -3,9 +3,9 @@
 # `make bench BENCH_ARGS="--compare A B"`.
 
 [significant]
-# The factor by which a measure must fall, on the median ratio A / B over the rounds, for B to be a
-# significant gain, which earns a minor version (docs/policy/VERSIONING.md). A gain of 2 is a
-# measure divided by 2.
+# A measure divided by this factor, or by more, is a significant gain of B over A, which earns a
+# minor version (docs/policy/VERSIONING.md): the median over the rounds of its ratio B / A is at
+# most 1 / factor.
 time = 2.0      # the forward pass, the forward pass with the gradient, a synthesis per evaluation
 memory = 2.0    # the memory of the computation: the peak minus the baseline (bench/README.md)
 

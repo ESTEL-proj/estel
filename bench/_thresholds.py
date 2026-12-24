@@ -6,6 +6,7 @@ comparison mode reads it (``bench/__main__.py``, ``comparison_verdict``)."""
 
 from __future__ import annotations
 
+import math
 import tomllib
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -23,21 +24,25 @@ class Significant:
 
 
 def load_thresholds(path: Path = THRESHOLDS_FILE) -> Significant:
-    """The factors of ``[significant]``; raises ``ValueError`` for a file that does not hold
-    exactly those of :class:`Significant`, each a number above 1."""
-    with path.open("rb") as stream:
-        content = tomllib.load(stream)
-    names = {field.name for field in fields(Significant)}
+    """The factors of ``[significant]``; raises ``ValueError`` for a file that is missing, is not
+    TOML, or does not hold exactly those of :class:`Significant`, each a finite number above 1."""
+    names = sorted(field.name for field in fields(Significant))
+    needed = (
+        f"{path}: the thresholds are one table, [significant], with {names}, each a finite "
+        "factor above 1 (2.0: a measure divided by 2 is a significant gain). The file is "
+        "protected: ask a maintainer to correct it."
+    )
+    try:
+        with path.open("rb") as stream:
+            content = tomllib.load(stream)
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise ValueError(f"{needed} Reading it failed: {error}") from error
     table = content.get("significant")
     if (
         set(content) != {"significant"}
         or not isinstance(table, dict)
-        or set(table) != names
-        or not all(type(value) in (int, float) and value > 1 for value in table.values())
+        or sorted(table) != names
+        or not all(type(v) in (int, float) and 1 < v < math.inf for v in table.values())
     ):
-        raise ValueError(
-            f"{path}: the thresholds are one table, [significant], with {sorted(names)}, each a "
-            "factor above 1 (2.0: a measure divided by 2 is a significant gain). The file is "
-            "protected: ask a maintainer to correct it."
-        )
+        raise ValueError(needed)
     return Significant(**{name: float(value) for name, value in table.items()})

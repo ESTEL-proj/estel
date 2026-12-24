@@ -22,7 +22,8 @@ table and writes ``bench/results/<date>-<machine>.json``. Outside CI: see ``benc
 compares two commits natively (task T2.13, issue #91, decision 1): in each round, A then B, or
 B then A in the odd rounds, each in a fresh process; per round, the ratios B / A of the times
 and of the memory; the median ratio and its range over the rounds. With A = B it gives the
-noise floor of the comparison on this machine.
+noise floor of the comparison on this machine. The measures whose median ratio reaches a
+factor of ``bench/thresholds.toml`` are named as significant gains.
 """
 
 from __future__ import annotations
@@ -90,7 +91,9 @@ SCHEMA = 6  # 2: the runs of ``main`` (``tree``) and the check against them (``c
 # with ``check_mode`` oracle) and which arrays lay beyond their tolerances (``beyond_tolerance``);
 # 6 (LF62): the compile times (``forward_compile_seconds``, ``gradient_compile_seconds``); the
 # synthesis of a case with ``synthesis_iterations`` (``synthesis_*``) and its check
-# (``check_synthesis``); the cases may hold ``source`` and ``synthesis_iterations``
+# (``check_synthesis``); the cases may hold ``source`` and ``synthesis_iterations``;
+# a comparison names its significant gains (``verdict.significant_gain``) and the factors of
+# ``bench/thresholds.toml`` it read (``significant``)
 NO_STL = (
     "not compared with STL: no STL statistics for these inputs in bench/results/.work/ (make "
     "bench BENCH_ENV=container stores them; it needs Docker and make parity-image)"
