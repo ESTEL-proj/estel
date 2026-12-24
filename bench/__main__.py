@@ -833,6 +833,9 @@ def _can_run(source: Path, case: Case) -> bool:
     if case.synthesis_iterations:
         init = source / "estel" / "__init__.py"
         return init.is_file() and "synthesize_from_maps" in init.read_text()
+    if case.tensor_prod and case.mask_holes:  # the masks of tensor products came with LF8
+        masks = source / "estel" / "data" / "_masks.py"
+        return masks.is_file() and "class MaskMapsTensorProd" in masks.read_text()
     if case.tensor_prod:
         init = source / "estel" / "__init__.py"
         return init.is_file() and "STOperatorTensorProd" in init.read_text()
@@ -991,7 +994,9 @@ def run_comparison(args: argparse.Namespace) -> Path:
         expected = _expected(work, case, digest)
         if not all(_can_run(sides[k]["source"], case) for k in "ab"):
             needed = (
-                "STOperatorTensorProd (task T3.2)"
+                "the masks of tensor products (LF8)"
+                if case.tensor_prod and case.mask_holes
+                else "STOperatorTensorProd (task T3.2)"
                 if case.tensor_prod
                 else "STOperator on HEALPix data (task T5.6)"
                 if case.healpix

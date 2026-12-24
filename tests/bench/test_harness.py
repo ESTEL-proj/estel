@@ -128,6 +128,7 @@ def test_cases_file_holds_the_cases_of_step_2() -> None:
         "healpix-default-64": (49152,),
         "tensor-prod-2d1d-default-32": (32, 32, 16),
         "tensor-prod-2d1d-default-64": (64, 64, 32),
+        "tensor-prod-2d1d-masked-64": (64, 64, 32),
         "tensor-prod-2d1d1d-default-16": (16, 16, 8, 8),
         "2d-synthesis-64": (64, 64),
         "2d-synthesis-256": (256, 256),
@@ -145,6 +146,14 @@ def test_cases_file_holds_the_cases_of_step_2() -> None:
         # The 1D blocks of a tensor product have two orientations, 1D data one.
         assert ((4, 2, 2)[: len(spatial)] if case.blocks else 1 if case.one_d else 4) == case.L
     assert [name for name, case in cases.items() if case.source] == ["2d-synthesis-64"]
+    # LF8, task 4: the same case with and without a mask, whose holes are constant in time.
+    masked, whole = cases["tensor-prod-2d1d-masked-64"], cases["tensor-prod-2d1d-default-64"]
+    changed = {"name": whole.name, "mask_seed": None, "mask_holes": ()}
+    assert Case(**{**asdict(masked), **changed}) == whole
+    mask = input_mask(masked)
+    assert mask is not None
+    assert (mask == mask[:, :, :1]).all()
+    assert mask[:, :, 0].sum() == sum(side**2 for side in masked.mask_holes)
     synthesis = {name: case.synthesis_iterations for name, case in cases.items()}
     assert {name for name, n in synthesis.items() if n} == {"2d-synthesis-64", "2d-synthesis-256"}
 
@@ -303,6 +312,12 @@ def test_harness_measures_a_tiny_healpix_sky(
             Case(name="tiny-tensor-prod", shape=(8, 8, 8), channels=1, J=(1, 1), L=(4, 1),
                  pbc=(False, False), seed=1, target_seed=2, blocks=("2D", "1D"), defaults=True),
             id="tensor-prod",
+        ),
+        pytest.param(
+            Case(name="tiny-tensor-prod", shape=(16, 16, 8), channels=1, J=(2, 1), L=(4, 1),
+                 pbc=(True, True), seed=1, target_seed=2, blocks=("2D", "1D"), defaults=True,
+                 mask_seed=3, mask_holes=(3,)),
+            id="tensor-prod-masked",
         ),
     ],
 )  # fmt: skip

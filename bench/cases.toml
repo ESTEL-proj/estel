@@ -215,6 +215,21 @@ seed = 27
 target_seed = 28
 defaults = true
 
+[cases.tensor-prod-2d1d-masked-64]
+# Added with LF8, task 4: `tensor-prod-2d1d-default-64` with four square holes in space, constant in
+# time, 5.3 % of the pixels: the cost of a mask is the difference of the two.
+blocks = ["2D", "1D"]
+shape = [64, 64, 32]
+channels = 1
+J = [4, 3]
+L = [4, 2]
+pbc = [false, false]
+seed = 27
+target_seed = 28
+mask_seed = 37
+mask_holes = [10, 8, 6, 4]
+defaults = true
+
 [cases.tensor-prod-2d1d1d-default-16]
 # The 2D+1D+1D data that the STOC deliverable times, 32 x 32 x 16 x 16, with half the points on
 # each axis. At 16 x 16 x 16 x 16, its reduced size, one forward pass with the gradient took 16 s
