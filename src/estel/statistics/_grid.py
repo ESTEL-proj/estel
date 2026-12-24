@@ -521,12 +521,9 @@ def _family(
     chunk_present: NDArray[np.bool_],
     orientations: tuple[int, ...],
     is_complex: bool,
-    kind_of: Any,
-    real: NDArray[np.bool_],
-    shapes: NDArray[np.int32] | None = None,
 ) -> FamilyGrid:
-    """The family ``name`` with a chunk at every True of ``chunk_present``, whose kind
-    ``kind_of(chunks)`` gives (a row of ``real``, and of ``shapes``)."""
+    """The family ``name``, mean, var or PS, with a chunk at every True of ``chunk_present``: one
+    kind of chunk, every entry real."""
     chunks = np.argwhere(chunk_present).astype(np.int32)
     shape = (*chunk_present.shape, *orientations)
     return FamilyGrid(
@@ -536,9 +533,8 @@ def _family(
         is_complex=is_complex,
         n_chunk_axes=chunk_present.ndim,
         chunks=chunks,
-        kinds=np.asarray(kind_of(chunks), dtype=np.int32).reshape(-1),
-        real=real,
-        shapes=shapes,
+        kinds=np.zeros(chunks.shape[0], dtype=np.int32),
+        real=np.ones((1, int(np.prod(orientations, dtype=np.int64))), dtype=bool),
     )
 
 
@@ -742,15 +738,7 @@ def grids_single_domain(plan: STPlanSingleDomain) -> tuple[FamilyGrid, ...]:
     ).reshape(n_scales, n_scales, n_scales)
 
     def moments(name: str) -> FamilyGrid:
-        return _family(
-            name,
-            ("c",),
-            np.ones(nc, dtype=bool),
-            (),
-            False,
-            lambda chunks: np.zeros(chunks.shape[0], dtype=np.int64),
-            np.ones((1, 1), dtype=bool),
-        )
+        return _family(name, ("c",), np.ones(nc, dtype=bool), (), False)
 
     def family(name: str, axes: tuple[str, ...], present: NDArray[np.bool_]) -> FamilyGrid:
         chunks = np.argwhere(present).astype(np.int32)
@@ -785,15 +773,7 @@ def spectrum_grid(n_bins: int, pairs: NDArray[np.bool_]) -> FamilyGrid:
     pairs and layout"; M-CHAN): one chunk per True of ``pairs`` ``(Nc, Nc)``, the pairs c1 ≤ c2
     of ``cross_matrix``, holding the dense array of its bins; one kind, every entry real (one
     float), as the auto S1 and S2, the full grid complex with an imaginary part 0."""
-    return _family(
-        "PS",
-        PS_AXES,
-        pairs,
-        (n_bins,),
-        True,
-        lambda chunks: np.zeros(chunks.shape[0], dtype=np.int64),
-        np.ones((1, n_bins), dtype=bool),
-    )
+    return _family("PS", PS_AXES, pairs, (n_bins,), True)
 
 
 def auto_scales_single_domain(plan: STPlanSingleDomain) -> NDArray[np.bool_]:
@@ -883,15 +863,7 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     channels = np.ones(nc, dtype=bool)
 
     def moments(name: str) -> FamilyGrid:
-        return _family(
-            name,
-            ("c",),
-            channels,
-            (),
-            False,
-            lambda chunks: np.zeros(chunks.shape[0], dtype=np.int64),
-            np.ones((1, 1), dtype=bool),
-        )
+        return _family(name, ("c",), channels, (), False)
 
     def family(name: str, scales: tuple[str, ...], rows: NDArray[np.int32]) -> FamilyGrid:
         orientations = tuple(p.replace("j", "l") for p in scales)

@@ -1414,7 +1414,7 @@ def spec_canonical_sets_cartesian(
     cross_matrix: Any = None,
 ) -> dict[str, dict[str, Array]]:
     """The canonical set of S1 to S4 of 1D or 2D data, on their full grids with J + 1 scales.
-    Implements M-CANON ("2D", "1D").
+    Implements M-CANON ("2D and HEALPix", "1D").
 
     ``common.spec_canonical_sets`` for one block. In 2D no orientation is the conjugate of
     another: the L orientations cover [0, π). In 1D with L = 2, l = 1 is the conjugate filter

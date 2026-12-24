@@ -21,7 +21,7 @@
 - 6.2: M-COV, moved to `docs/maths.md`, §1.14, on 15 December 2026
 - [6.3 Gram form — M-GRAM](#63-gram-form--m-gram)
 - 6.4: M-LOWPASS, moved to `docs/maths.md`, §1.15, on 17 December 2026
-- 6.5: M-CANON, moved to `docs/maths.md`, §1.16, §2.4, §3.7 and §3.9, on 24 December 2026
+- 6.5: M-CANON, moved to `docs/maths.md`, §1.16, §2.4, §3.7 and §3.9, on 23 and 24 December 2026
 - [6.6 Strict scale order — M-STRICT](#66-strict-scale-order--m-strict)
 - [6.7 Isotropic reduction and conjugation — M-ISO2](#67-isotropic-reduction-and-conjugation--m-iso2)
 - [6.8 Partitioned sums — M-PART](#68-partitioned-sums--m-part)

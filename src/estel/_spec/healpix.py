@@ -1325,7 +1325,7 @@ def spec_canonical_sets_healpix(
     cross_matrix: Any = None,
 ) -> dict[str, dict[str, Array]]:
     """The canonical set of S1 to S4 of HEALPix data, on their full grids with J + 1 scales.
-    Implements M-CANON ("2D", "HEALPix").
+    Implements M-CANON ("2D and HEALPix").
 
     ``common.spec_canonical_sets`` for one block in which no orientation is the conjugate of
     another: the L gauge orientations cover [0, π), as the orientations of 2D data, and the

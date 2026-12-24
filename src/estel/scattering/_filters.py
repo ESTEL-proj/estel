@@ -269,6 +269,8 @@ class _FilterFieldsTensorProd:
     s4_pack: tuple[ChunkTables, ...]
     """The tables of the packing of S4 into its floats (``statistics._layout.pack``), one per run
     of segments of one orientation shape (``statistics._layout.pack_runs``)."""
+    s3_pack: tuple[ChunkTables, ...]
+    """The same for S3 (``statistics._layout.GatherTensorProd``)."""
     valid: Any = None
     """With missing values, the valid pixels of the field at full resolution (bool), of the
     spatial shape, which broadcasts over the field ``(Nb, Nc, *spatial)``; ``None`` otherwise."""
@@ -299,9 +301,6 @@ class _FilterFieldsTensorProd:
     second_phi: dict[Any, tuple[Any, Any]] = field(default_factory=dict)
     """With missing values, the maps of the low-pass filter of the second layer
     (``LoopTensorProd.second_phi``), as :attr:`second_steps`."""
-    s3_pack: tuple[ChunkTables, ...] = ()
-    """The tables of the packing of S3 into its floats, as :attr:`s4_pack`
-    (``statistics._layout.GatherTensorProd``)."""
 
 
 @dataclass(frozen=True, eq=False)
