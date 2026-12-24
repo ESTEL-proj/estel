@@ -45,8 +45,9 @@ _MODULES = {
 
 JAX_WARNING = (
     "The JAX backend of ESTEL is experimental: every L0 primitive is implemented and tested, "
-    "but it is not covered by the guarantees of ESTEL 1.0.0, and syntheses (L-BFGS) need the "
-    'torch backend until step 2. Call estel.set_backend("torch") for the stable backend.'
+    "but it is not covered by the guarantees of ESTEL 1.0.0, and its syntheses run the L-BFGS "
+    "of optax, whose trajectories differ from those of PyTorch. Call "
+    'estel.set_backend("torch") for the stable backend.'
 )
 
 _DEVICE = re.compile(r"cpu|cuda(:\d+)?")

@@ -6,9 +6,6 @@ Section 5 of ``docs/maths.md`` has no oracle (transfer document, Part IV, §22, 
 syntheses"): these tests check the filter A, the variable at the start, the field of a run and
 its checkpoints against the definitions of M-SYN-PRECOND written here in NumPy. The loss handed
 to L-BFGS is checked in ``tests/synthesis/test_definitions.py``.
-
-On the JAX backend, which has no L-BFGS before step 2 (LF1), the tests that need a synthesis
-return at once; the filter and the variable at the start are computed there too.
 """
 
 from __future__ import annotations
@@ -49,10 +46,6 @@ OPTIONS: dict[str, Any] = {"st_kwargs": {"J": 2}, "seed": 3}
 @pytest.fixture(autouse=True)
 def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_config, "_dtype", "float64")
-
-
-def _no_lbfgs(backend: Backend) -> bool:
-    return "lbfgs" in getattr(backend, "not_provided", frozenset())
 
 
 def _target(seed: int = 0) -> Data2D:
@@ -130,8 +123,6 @@ def test_field_has_no_power_beyond_the_disc_and_its_loss_is_the_loss(backend: Ba
     evaluations at 10): the field has no power on the modes the pre-filter removes, and the
     last loss of the run is the loss of M-SYN-LOSS at that field, computed here by the loss of
     a synthesis without the variable."""
-    if _no_lbfgs(backend):
-        return
     target = _target(1)
     init = np.random.default_rng(2).standard_normal((N, N))
     result = estel.synthesize_from_maps(target, init=init, max_iter=8, **OPTIONS)
@@ -151,8 +142,6 @@ def test_field_has_no_power_beyond_the_disc_and_its_loss_is_the_loss(backend: Ba
 
 def test_without_the_spectrum_the_variable_is_the_field(backend: Backend) -> None:
     """Without the spectrum in the loss, no power law and no variable: L-BFGS optimises u."""
-    if _no_lbfgs(backend):
-        return
     result = estel.synthesize_from_maps(_target(), compute_PS=False, max_iter=1, **OPTIONS)
     assert result.manifest["preconditioning"] == {"kind": "none"}
 
@@ -160,8 +149,6 @@ def test_without_the_spectrum_the_variable_is_the_field(backend: Backend) -> Non
 def test_one_filter_per_map_and_channel_with_a_reference_per_map(backend: Backend) -> None:
     """With ``mean_field=False`` the reference is per map: two maps of two channels have four
     power laws and four filters, and the fields of a short run have no power beyond the disc."""
-    if _no_lbfgs(backend):
-        return
     x = np.random.default_rng(3).standard_normal((2, 2, N, N)).cumsum(axis=-1).cumsum(axis=-2)
     result = estel.synthesize_from_maps(
         Data2D(x, pbc=True), n_batch=2, mean_field=False, max_iter=4, **OPTIONS
@@ -182,8 +169,6 @@ def test_checkpoints_hold_the_field_and_the_variable(
     ``variable``, with what rebuilds A: u is F⁻¹(A F(v)), and the resumed run follows the same
     trajectory. A checkpoint of format 1, as those written before LF70, holds no variable: its
     run resumes with u as its variable, on the trajectory of a run without the variable."""
-    if _no_lbfgs(backend):
-        return
     target = _target(2)
     whole = estel.synthesize_from_maps(target, max_iter=4, **OPTIONS)
     first = estel.synthesize_from_maps(
@@ -231,8 +216,6 @@ def test_checkpoint_that_disagrees_on_the_variable_is_refused(
 ) -> None:
     """A checkpoint whose manifest says a variable while its arrays hold none, or the other way
     round, was changed after it was written: resuming it says so, and what to do."""
-    if _no_lbfgs(backend):
-        return
     target = _target(2)
     options: dict[str, Any] = {"max_iter": 4, **OPTIONS}
     first = estel.synthesize_from_maps(

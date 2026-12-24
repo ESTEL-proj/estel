@@ -11,9 +11,6 @@ variance of the target otherwise (LF59). Then comes the pre-filter, which sets t
 outside the disc k₁² + k₂² ≤ (min(N₁, N₂)/2)² and keeps the others; without a spectrum, the
 scaling follows it. The statistical thresholds are five standard deviations of the estimator,
 computed from the number of pixels or of modes kept.
-
-On the JAX backend, which has no L-BFGS before step 2 (LF1), the start is still drawn and
-filtered: these tests run there too, except the public shapes, which need a synthesis.
 """
 
 from __future__ import annotations
@@ -70,8 +67,6 @@ def _definition(x: np.ndarray) -> np.ndarray:
 def test_shape_follows_the_target_or_running_shape(backend: Backend) -> None:
     """(n_batch, Nc, N1, N2) of the target, or ``running_shape`` (M-SYN-INIT), seen in the
     fields a synthesis returns: one iteration, the batch and channel axes kept (OP-75)."""
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        return  # no synthesis on this backend: tests/synthesis/test_api.py checks the error
     target = Data2D(np.random.default_rng(0).standard_normal((2, 16, 16)), pbc=True)
     options: dict[str, Any] = {"compute_PS": False, "max_iter": 1, "st_kwargs": {"J": 2}}
     same = estel.synthesize_from_maps(target, n_batch=3, **options)
@@ -303,8 +298,6 @@ def test_manifest_says_what_the_start_was(backend: Backend) -> None:
     """``manifest["start"]``: the power law with the spectrum, from maps and from statistics;
     the white noise without it, on 2D and on HEALPix data; and a given ``init``, which stays as
     it is (M-SYN-INIT)."""
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        return  # no synthesis on this backend: tests/synthesis/test_api.py checks the error
     target = Data2D(np.random.default_rng(8).standard_normal((1, 1, 16, 16)), pbc=True)
     options: dict[str, Any] = {"max_iter": 1, "st_kwargs": {"J": 2}}
     with_ps = estel.synthesize_from_maps(target, **options)
@@ -325,8 +318,6 @@ def test_manifest_says_what_the_start_was(backend: Backend) -> None:
 def test_checkpoints_keep_what_the_start_was(backend: Backend, tmp_path: Path) -> None:
     """A checkpoint holds what the start was, and a resumed run repeats it; a checkpoint that
     holds none, written before LF59, resumes the same run and says ``unknown``."""
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        return
     target = Data2D(np.random.default_rng(8).standard_normal((1, 1, 16, 16)), pbc=True)
     options: dict[str, Any] = {"max_iter": 3, "st_kwargs": {"J": 2}}
     first = estel.synthesize_from_maps(
