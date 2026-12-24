@@ -20,7 +20,7 @@ from numpy.typing import NDArray
 from ..backend._protocol import Backend, DType
 from ..data._base import Data
 from ..data._moments import Standardized
-from ..spectra._bins import SpectrumBins2D
+from ..spectra._bins import SpectrumBinsCartesian
 from ..statistics._arrays import device_of, dtype_name
 
 
@@ -106,7 +106,7 @@ def kept_modes_2d(backend: Backend, data: Data) -> NDArray[np.bool_]:
 
 
 def binned_unit_law_2d(
-    bins: SpectrumBins2D, beta: NDArray[np.float64], kept: NDArray[np.bool_]
+    bins: SpectrumBinsCartesian, beta: NDArray[np.float64], kept: NDArray[np.bool_]
 ) -> NDArray[np.float64]:
     """M_b(β), ``(..., n_b)`` for β of shape ``(...)``: the binned spectrum (M-PS-2D, the ``fft``
     estimator) expected of a Gaussian field of spectrum f^(-β) on the modes ``kept`` by the
@@ -131,7 +131,7 @@ def binned_unit_law_2d(
 
 
 def fit_power_law_2d(
-    ps: NDArray[np.float64], bins: SpectrumBins2D, kept: NDArray[np.bool_]
+    ps: NDArray[np.float64], bins: SpectrumBinsCartesian, kept: NDArray[np.bool_]
 ) -> PowerLaw:
     """The power law of the Gaussian start (M-SYN-INIT, "Power law") from ``ps``, the binned
     auto spectra of the target ``(Nr, Nc, n_b)``, positive; ``bins`` are those of the spectrum

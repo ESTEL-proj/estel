@@ -31,7 +31,7 @@ import estel
 from estel import Data2D, DataHealpix, _config
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_filter, nyquist_mask
-from estel.spectra._bins import log_gaussian_bins_2d
+from estel.spectra._bins import log_gaussian_bins_cartesian
 from estel.synthesis import _checkpoints
 from estel.synthesis._api import _first_field, _maps_setup, _running_data, _start
 from estel.synthesis._init import (
@@ -166,7 +166,7 @@ def test_power_law_is_fitted_and_lifted_above_every_bin(shape: tuple[int, int], 
     """M-SYN-INIT, "Power law": on bins that follow A f_b^(-β) exactly, the index is β; on any
     bins, the index is the least-squares slope, and the binned spectrum expected of the start,
     written here on the full plane, is at least PS_b in every bin and equals it in one."""
-    bins = log_gaussian_bins_2d(shape, J, 0, max(4, round(3 * (J - 1))))
+    bins = log_gaussian_bins_cartesian(Data2D, shape, J, 0, max(4, round(3 * (J - 1))))
     f_b = bins.centers_cycles
     kept = nyquist_mask(shape)
     exact = fit_power_law_2d((3.0 * f_b**-2.5)[None, None], bins, kept)
@@ -186,7 +186,7 @@ def test_index_of_the_power_law_is_at_most_the_steepest() -> None:
     """M-SYN-INIT, "The index": a slope steeper than 4, that of a smooth target, is replaced by
     4, and the amplitude is still the smallest that puts the law at or above every bin."""
     assert STEEPEST_INDEX == 4.0
-    bins = log_gaussian_bins_2d((32, 32), 3, 0, 6)
+    bins = log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, 6)
     ps = (2.0 * bins.centers_cycles**-7.0)[None, None]
     law = fit_power_law_2d(ps, bins, nyquist_mask((32, 32)))
     assert float(law.beta[0, 0]) == 4.0
