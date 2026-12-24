@@ -148,8 +148,11 @@ def test_masked_downsample_zeroes_invalid_inputs_and_reweights(
         backend.asarray(maps.smooth_reweight[1], dtype),
     )
     out = data._downsample(backend.asarray(x, dtype), weights, 0)
-    expected = _correlate(np.where(mask, 0.0, field), s, 2, 3, pbc, 2) * maps.smooth_reweight[1]
-    _assert_close(backend, out, expected, dtype)
+    numerator = _correlate(np.where(mask, 0.0, field), s, 2, 3, pbc, 2)
+    _assert_close(backend, out, numerator * maps.smooth_reweight[1], dtype)
+    # Without the reweighting, the first step of a chain of M-DOWN-MASK2: the numerator.
+    start = data._downsample(backend.asarray(x, dtype), weights._replace(reweight=None), 0)
+    _assert_close(backend, start, numerator, dtype)
 
     xp = backend.xp
     _, grad = backend.value_and_grad(lambda a: xp.sum(data._downsample(a, weights, 0)))(
@@ -167,10 +170,6 @@ def test_downsample_rejects_bad_inputs(backend: Backend, dtype: DType) -> None:
     with pytest.raises(ValueError, match="smoothing_kernel_cartesian"):
         data._downsample(
             x, DownsampleWeights(backend.asarray(smoothing_kernel_cartesian(1), dtype)), 0
-        )
-    with pytest.raises(ValueError, match="or neither"):
-        data._downsample(
-            x, DownsampleWeights(s, valid=backend.asarray(np.ones((8, 8), bool), "bool")), 0
         )
     odd = _geometry(2, 6, True)
     with pytest.raises(ValueError, match="divisible by 2"):

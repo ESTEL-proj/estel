@@ -196,9 +196,9 @@ class DataCartesian(Data):
     def _downsample(
         self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
     ) -> Any:
-        """Cartesian ``_downsample``: one step of maths.md M-DOWN, normalised as in M-DOWN-MASK when
-        the data have missing values; :meth:`_downsample_along`, on the spatial axes. ``level``
-        does not matter: the smoothing kernel is the same at every level. With
+        """Cartesian ``_downsample``: one step of maths.md M-DOWN, with the maps of ``weights`` when
+        the data have missing values (M-DOWN-MASK2); :meth:`_downsample_along`, on the spatial
+        axes. ``level`` does not matter: the smoothing kernel is the same at every level. With
         ``decimate=False``, the low-pass filter Φ of M-LOWPASS: the same step without its stride.
         """
         self._check_array(x, "_downsample")
@@ -235,7 +235,9 @@ class DataCartesian(Data):
         after each of ``axes`` (2 and 3 for the smoothing kernel, OP-2), circular if ``pbc``,
         replicate otherwise; correlated with the smoothing kernel at stride 2; then multiplied by
         the reweighting map. ``valid`` and ``reweight`` are maps of the spatial shape at the
-        input and output levels, broadcast over the leading axes; a tensor product passes none,
+        input and output levels, broadcast over the leading axes, each ``None`` where its part of
+        the step is not done: without ``reweight`` the result is the numerator of M-DOWN-MASK2,
+        and without ``valid`` ``x`` is read as it is, a numerator; a tensor product passes none,
         its wavelet operator applies the maps of the product grid around this step. Complex arrays
         are downsampled part by part.
         """
@@ -247,11 +249,6 @@ class DataCartesian(Data):
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{owner}: the kernel has shape {tuple(kernel.shape)}; pass the smoothing kernel "
                 f"of the geometry, smoothing_kernel_cartesian({len(axes)})."
-            )
-        if (valid is None) != (reweight is None):
-            raise ValueError(
-                f"{owner}: pass both the valid input pixels and the reweighting map (data with "
-                "missing values), or neither."
             )
         sizes = tuple(int(x.shape[a]) for a in axes)
         if decimate and any(n % 2 for n in sizes):

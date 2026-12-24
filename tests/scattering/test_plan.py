@@ -440,38 +440,39 @@ def test_a_whole_empty_family_raises(ndim: int) -> None:
         _plan(_data(ndim, 32, pbc=True, mask=mask), 1, L=1)
 
 
-@pytest.mark.maths("M-DOWN-MASK")
-def test_downsample_maps_are_the_steps_of_stls_downsample() -> None:
+@pytest.mark.maths("M-DOWN-MASK2")
+def test_the_chains_of_the_plan_are_those_of_the_masks() -> None:
+    """The start of each chain, its level and its valid pixels, and the reweighting of its
+    numerator at every level above: the field, the modulus of each scale, that of X."""
     mask = _sparse_mask(2, 64)
-    plan = _plan(_data(2, 64, pbc=False, mask=mask), 3)
-    maps = plan.wavelets.masks
+    wavelets = _plan(_data(2, 64, pbc=False, mask=mask), 3).wavelets
+    maps = wavelets.masks
     assert maps is not None
-    step = plan.wavelets.downsample_maps(0)
-    assert step is not None
-    np.testing.assert_array_equal(step[0], ~maps.full_res)
-    np.testing.assert_array_equal(step[1], maps.smooth_reweight[1])
-    step = plan.wavelets.downsample_maps(1)
-    assert step is not None
-    np.testing.assert_array_equal(step[0], ~maps.smooth_invalid[1])
-    np.testing.assert_array_equal(step[1], maps.smooth_reweight[2])
-    step = plan.wavelets.downsample_maps(0, history=(0,))
-    assert step is not None
-    np.testing.assert_array_equal(step[0], ~maps.layer1[0])
-    np.testing.assert_array_equal(step[1], maps.wav_reweight[(1, 0)])
-    step = plan.wavelets.downsample_maps(1, history=(0,))
-    assert step is not None
-    np.testing.assert_array_equal(step[0], ~maps.wav_invalid[(1, 0)])
-    np.testing.assert_array_equal(step[1], maps.wav_reweight[(2, 0)])
-    assert _plan(_data(2, 64, pbc=False), 3).wavelets.downsample_maps(1, history=(1,)) is None
+    assert [wavelets.chain_level(h) for h in ((), (0,), (1,), (2,), (3,))] == [0, 0, 1, 2, 2]
+    valid = wavelets.chain_valid()
+    invalid = {
+        (): maps.full_res,
+        **{(j,): maps.layer1[j] for j in range(3)},
+        (3,): maps.lowpass_invalid[()],
+    }
+    assert valid.keys() == invalid.keys()
+    for history, expected in invalid.items():
+        np.testing.assert_array_equal(valid[history], ~expected)
+    reweight = wavelets.chain_reweight()
+    assert set(reweight) == {(1, ()), (2, ()), (1, (0,)), (2, (0,)), (2, (1,))}
+    np.testing.assert_array_equal(reweight[2, ()], maps.smooth_reweight[2])
+    np.testing.assert_array_equal(reweight[2, (0,)], maps.wav_reweight[(2, 0)])
+    without = _plan(_data(2, 64, pbc=False), 3).wavelets
+    assert without.chain_valid() == without.chain_reweight() == {}
 
 
-@pytest.mark.maths("M-DOWN-MASK", "M-MASK")
+@pytest.mark.maths("M-DOWN-MASK2", "M-MASK")
 @pytest.mark.parametrize(
     ("method", "args", "message"),
     [
-        ("downsample_maps", (2,), "levels 0"),
-        ("downsample_maps", (0, (1,)), "first-layer data convolved at scale j are downsampled"),
-        ("downsample_maps", (1, (0, 1)), r"second-layer data, convolved twice, are never"),
+        ("check_downsample", (2,), "levels 0"),
+        ("check_downsample", (0, (1,)), "first-layer data convolved at scale j are downsampled"),
+        ("check_downsample", (1, (0, 1)), r"second-layer data, convolved twice, are never"),
         ("invalid", ((0, 1), 0), r"read at the level of scale 1, 1, not at level 0"),
     ],
     ids=["level past the last", "first layer before its scale", "second layer", "invalid"],
