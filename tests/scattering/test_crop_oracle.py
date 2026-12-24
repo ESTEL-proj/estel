@@ -67,26 +67,12 @@ def _oracle_masks(
     pbc: bool,
 ) -> tuple[list[Mask], dict[tuple[int, int], Mask]]:
     """The invalid pixels of W_j x at level j and of ψ ⋆ D_{j2→j3} U_{j2} x at level j3, by the
-    oracle (M-DOWN-MASK, M-MASK), as ``spec_scattering`` builds them."""
+    oracle (M-DOWN-MASK2, M-MASK)."""
     if mask is None:
         return [None] * J, {(j2, j3): None for j3 in range(J) for j2 in range(j3 + 1)}
-
-    def down(invalid: NDArray[np.bool_]) -> NDArray[np.bool_]:
-        return cartesian.spec_downsample_masked(np.zeros(invalid.shape), invalid, ndim, pbc)[1]
-
-    field = [mask]
-    for _ in range(1, J):
-        field.append(down(field[-1]))
-    layer1 = [cartesian.spec_mask_conv(field[j], ndim, pbc) for j in range(J)]
-    layer2: dict[tuple[int, int], Mask] = {}
-    for j2 in range(J):
-        modulus = layer1[j2]
-        for j3 in range(j2, J):
-            if j3 > j2:
-                assert modulus is not None
-                modulus = down(modulus)
-            layer2[j2, j3] = cartesian.spec_mask_conv(modulus, ndim, pbc)
-    return layer1, layer2
+    zeros = np.zeros((1, 1, *mask.shape))
+    maps = cartesian.spec_maps_linear_cartesian(zeros, ndim, J, 1, pbc, mask)
+    return maps["mask1"], maps["mask2"]
 
 
 def _plan(data: Data, J: int, L: int) -> STPlanSingleDomain:  # noqa: N803
@@ -149,7 +135,8 @@ def test_the_window_of_every_mean_is_the_oracles(
                 invalid = _union(layer2[j1, j3], layer2[j2, j3])
                 window = cartesian.spec_crop_window_cartesian(level_shape(j3), widths, invalid)
                 expected["S4", j1, j2, j3] = (window, (max(widths),) * 2)
-    maps = cartesian.spec_maps_lowpass_cartesian(np.zeros((1, 1, *shape)), ndim, J, L, pbc, mask)
+    zeros = np.zeros((1, 1, *shape))
+    maps = cartesian.spec_maps_lowpass_linear_cartesian(zeros, ndim, J, L, pbc, mask)
     lowpass = cartesian.spec_windows_lowpass_cartesian(shape, J, L, pbc, maps)
     sides = {
         key: cartesian.spec_lowpass_sides_cartesian(shape, history, L, pbc)[0]

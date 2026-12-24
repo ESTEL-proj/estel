@@ -15,7 +15,9 @@ leaves it out, NaN and not computed, as a window of one pixel (M-COV, "The windo
 - :func:`zero_lowpass_pairs_static_single_domain` checks it, from the two patterns measured on
   1,407 configurations of 1D and 2D data: X - ⟨X⟩ spanning a single direction over the pixels
   that Φ reads on the window of the pair, which does not depend on the geometry, and a periodic
-  1D axis of 4 pixels at level J-1 without missing value, which HEALPix data never have.
+  1D axis of 4 pixels at level J-1 where the reweighting after Φ is the same at every pixel
+  (without missing value, or with missing pixels half a period apart), which HEALPix data never
+  have.
   **Temporary**: at the release that ships the group LF57, LF33, LF6, LF60, it leaves the plan
   for the tests (the maintainer's decision of 17 December 2026). Where the two disagree, the
   plan keeps the first and warns with :class:`InternalInconsistencyWarning`, an error in the
@@ -169,8 +171,9 @@ def zero_lowpass_pairs_static_single_domain(
       pixels of x⁽ᴶ⁻¹⁾ or, with missing values, from the valid pixels of the field, has rank at
       most 1. Then Φ U_J = |c| Φ|v| on that window, and the pair is left out where Φ|v| is
       constant there;
-    - a periodic 1D axis of 4 pixels at level J-1 without missing value: Φ removes the Nyquist mode, so X is a single frequency, |X|
-      has period 2, and Φ|X| is constant: every pair is left out. HEALPix data never have it:
+    - a periodic 1D axis of 4 pixels at level J-1 where the reweighting after Φ is the same at
+      every pixel (:func:`_flat_reweighting`): Φ removes the Nyquist mode, so X is a constant
+      plus a single frequency, |X - ⟨X⟩| has period 2, and Φ|X| is constant: every pair is left out. HEALPix data never have it:
       a level of the sphere has 12 · 4^d pixels, or those of a partial sky, which is not periodic.
 
     ``tables`` as for :func:`zero_lowpass_pairs_single_domain`. Temporary: a check of
@@ -195,8 +198,8 @@ def zero_lowpass_pairs_static_windows_single_domain(
     block, whose keys and windows its loop holds (``_plan._zero_terms_tensor_prod``)."""
     shape = wavelets.level_shapes[wavelets.lowpass_level]
     mask = wavelets.mask
-    unmasked = mask is None or not mask.any()  # no missing value
-    if wavelets.ndim == 1 and wavelets.pbc and unmasked and shape == (4,):
+    four_pixels = wavelets.ndim == 1 and wavelets.pbc and shape == (4,)
+    if four_pixels and _flat_reweighting(wavelets):
         return tuple(pairs)
     rows_valid = wavelets.chain_valid().get((wavelets.J,), np.ones(shape, dtype=bool))
     # Shared by the pairs: the pixels X is a linear map of, those of them that Φ reads on the
@@ -257,6 +260,15 @@ def zero_lowpass_pairs_tensor_prod(
         if not left:
             break
     return tuple(left)
+
+
+def _flat_reweighting(wavelets: WaveletPlanSingleDomain) -> bool:
+    """Whether X is Φ of its numerator up to one factor: no mask, or a reweighting after Φ that is
+    the same at every pixel of the level, none invalid (M-DOWN-MASK2)."""
+    if wavelets.masks is None:
+        return True
+    reweight = wavelets.masks.lowpass_reweight[()]
+    return bool(reweight.min() > 0 and np.ptp(reweight) <= _RANK_TOLERANCE * reweight.max())
 
 
 def _reads(

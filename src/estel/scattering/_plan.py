@@ -889,8 +889,9 @@ def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) ->
     """How the loop of a tensor product decides its S3 and S4 that are 0 whatever the data
     (maths.md M-LOWPASS, "Terms that are 0 whatever the data";
     ``_tensor_prod.FindZeroTensorProd``): as :func:`zero_lowpass_pairs_tensor_prod` finds them.
-    A product of one block is 1D or 2D data, where the static patterns of
-    :func:`zero_lowpass_pairs_static_single_domain` are defined: there they check it, with the
+    A product of one block without missing values is 1D or 2D data, where the static patterns of
+    :func:`zero_lowpass_pairs_static_single_domain` are defined (with missing values the two have
+    different masks, M-DOWN-MASK against M-DOWN-MASK2): there they check it, with the
     warning of :func:`_zero_terms_single_domain` where they disagree, placed by ``stacklevel`` as
     for ``warnings.warn``. On two blocks or more no pattern is defined, and the random maps
     decide alone: such terms are rare there (none in 1,500 random products measured when LF6
@@ -900,7 +901,7 @@ def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) ->
         masks: Any, x_window: NDArray[np.bool_], pairs: Mapping[Any, NDArray[np.bool_]]
     ) -> tuple[Any, ...]:
         seeded = zero_lowpass_pairs_tensor_prod(wavelets, masks, x_window, pairs)
-        if len(wavelets.blocks) != 1:
+        if len(wavelets.blocks) != 1 or masks is not None:
             return seeded
         # The keys of 1D and 2D data, ints, for the patterns: ("S3", (J,), (J,)) is ("S3", J, J).
         cartesian = {(key[0], *(j for (j,) in key[1:])): key for key in pairs}

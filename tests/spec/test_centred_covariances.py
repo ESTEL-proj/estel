@@ -291,7 +291,7 @@ def _maps_and_windows(case: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
     invalid, x = case.get("invalid"), case["x"]
     if case["geometry"] == "cartesian":
         field, _ = common.spec_centre_data(x, case["ndim"], invalid, False)
-        maps = cartesian.spec_maps_cartesian(
+        maps = cartesian.spec_maps_linear_cartesian(
             field, case["ndim"], case["J"], case["L"], case["pbc"], invalid
         )
         windows = cartesian.spec_windows_centred_cartesian(
@@ -308,7 +308,7 @@ def _maps_and_windows(case: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
         )
         return maps, windows
     field, _ = common.spec_centre_data(x, 1, invalid, False)
-    maps = healpix.spec_maps_healpix(
+    maps = healpix.spec_maps_linear_healpix(
         field, case["nside"], case.get("cell_ids"), case["J"], case["L"], invalid
     )
     return maps, healpix.spec_windows_centred_healpix(case["J"], maps)
@@ -984,10 +984,10 @@ class TestOnePixel:
         _close(common.spec_first_moment_window(first, np.array(window)), [expected])
 
     def test_a_wavelet_scale_over_one_pixel_is_left_out(self) -> None:
-        """1D, open, 32 pixels, J = 3, pixels 7 and 8 missing: the window of W_2 x keeps one
+        """1D, open, 32 pixels, J = 3, pixels 22 and 23 missing: the window of W_2 x keeps one
         pixel. Its S1 and its S2 are NaN, not 0 for S2, so that what M-NORM divides by that S2 is
         NaN: S1 and S2 at j = 2, S3 with j2 or j3 = 2, S4 with j1 or j2 = 2. Nothing is infinite."""
-        invalid = _mask((32,), [(7,), (8,)])
+        invalid = _mask((32,), [(22,), (23,)])
         case = {"geometry": "cartesian", "x": X_LARGE_1D[..., :32], "ndim": 1, "J": 3, "L": 2,
                 "pbc": False, "invalid": invalid}  # fmt: skip
         _, windows = _maps_and_windows(case)

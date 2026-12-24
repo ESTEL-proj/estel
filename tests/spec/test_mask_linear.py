@@ -1,12 +1,13 @@
-"""The oracle of the masks through linear downsamplings, M-DOWN-MASK2 (``docs/maths_step2.md``
-§6.15; register card LF52), written ahead of its engine (``docs/agents/value_changes.md``), on
-2D, 1D and HEALPix data, with its independent check. Tensor products are left to the card's
-task 5.
+"""The oracle of the masks through linear downsamplings, M-DOWN-MASK2 (``docs/maths.md``
+§1.17; register card LF52), written ahead of its engine (``docs/agents/value_changes.md``), on
+2D, 1D and HEALPix data, with its independent check; and the masks of the plan against it. Tensor
+products are left to the card's task 5.
 
 The functions tested: the chain of a map, ``spec_downsample_linear_cartesian`` and
 ``spec_downsample_linear_healpix``, with its missing fraction; and the maps the statistics take
 under the rule, ``spec_maps_linear_cartesian``, ``spec_maps_lowpass_linear_cartesian`` and their
-HEALPix counterparts. No statistic of the oracle calls them yet. The independent check:
+HEALPix counterparts, which the statistics of the oracle call since LF52's engine. The
+independent check:
 
 - **a chain written pixel by pixel** (``TestPixelByPixel``), in 1D and in 2D, periodic and not,
   from the smoothing kernel alone: the padding, the stride, the fraction, the threshold and the
@@ -23,8 +24,8 @@ HEALPix counterparts. No statistic of the oracle calls them yet. The independent
 
 Then the parts of the entry: one τ and its tie, the fraction that is not a share and stays in
 [0, 1] on HEALPix, the invalid pixels that do not count, the maps and their layer masks built
-here from the chains, the low-pass filter as one more step, and the statistics of the oracle with
-its maps switched to the rule, as the integration will switch them. Comparisons of two float64
+here from the chains, the low-pass filter as one more step, and the statistics of the oracle
+against those with the masks of 1.0.0. Comparisons of two float64
 computations use ``[rounding.float64]`` of ``tests/tolerances.toml``, atol relative to the
 largest expected value.
 
@@ -39,7 +40,12 @@ from typing import Any
 import numpy as np
 import pytest
 
+from estel import Data1D, Data2D, _config
 from estel._spec import cartesian, common, healpix
+from estel.data._masks import downsample_step_cartesian
+from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
+from estel.wavelets._operator import build_wavelet_plan_single_domain
+from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-DOWN-MASK2")
@@ -678,27 +684,101 @@ class TestHealpix:
         assert not np.array_equal(low["mask_lowpass_arm"], low["mask_X"])
 
 
+# ---------------------------------------------------------------------- the masks of the plan
+
+
+def _reweighting(fraction: Any) -> Any:
+    """1 / (1 - f) on the valid pixels, 0 on the others."""
+    invalid = fraction > TAU
+    return np.where(invalid, 0.0, 1.0 / np.where(invalid, 1.0, 1.0 - fraction))
+
+
+@pytest.mark.parametrize("pbc", [True, False])
+@pytest.mark.parametrize("ndim", [1, 2])
+def test_the_masks_of_the_plan_are_the_oracles(ndim: int, pbc: bool) -> None:
+    """Every static map that the plan of 1D and 2D data holds (``MaskMaps``): the invalid pixels
+    of the field, of the two layers and of the low-pass filter exactly, the reweighting maps to
+    rounding, from the fractions of the oracle."""
+    J = 3  # noqa: N806
+    mask = MASK_X1D if ndim == 1 else MASK_X2D
+    data = (Data1D if ndim == 1 else Data2D)(np.zeros(mask.shape), mask=mask, pbc=pbc)
+    found = build_wavelet_plan_single_domain(data, J).masks
+    assert found is not None
+    zeros = np.zeros((1, 1, *mask.shape))
+    maps = cartesian.spec_maps_linear_cartesian(zeros, ndim, J, 1, pbc, mask)
+    low = cartesian.spec_maps_lowpass_linear_cartesian(zeros, ndim, J, 1, pbc, mask)
+
+    def fraction(start: Any, steps: int, smooth: bool = False) -> Any:
+        return cartesian.spec_missing_fraction_cartesian(start, ndim, pbc, steps, smooth)
+
+    assert sorted(found.smooth_invalid) == [1, 2]
+    for d in (1, 2):
+        np.testing.assert_array_equal(found.smooth_invalid[d], maps["mask0"][d])
+        _close(found.smooth_reweight[d], _reweighting(fraction(mask, d)))
+    for j in range(J):
+        np.testing.assert_array_equal(found.layer1[j], maps["mask1"][j])
+    assert sorted(found.wav_invalid) == [(1, 0), (2, 0), (2, 1)]
+    for (d, j), invalid in found.wav_invalid.items():
+        f = fraction(maps["mask1"][j], d - j)
+        np.testing.assert_array_equal(invalid, f > TAU)
+        _close(found.wav_reweight[d, j], _reweighting(f))
+    assert {(j2, j3) for j3, j2 in found.layer2} == set(maps["mask2"])
+    for (j3, j2), invalid in found.layer2.items():
+        np.testing.assert_array_equal(invalid, maps["mask2"][j2, j3])
+    starts = {
+        (): (mask, J - 1, low["mask_X"]),
+        **{(j,): (maps["mask1"][j], J - 1 - j, low["mask_arms"][j]) for j in range(J)},
+        (J,): (low["mask_X"], 0, low["mask_lowpass_arm"]),
+    }
+    assert set(found.lowpass_invalid) == set(starts)
+    for history, (start, steps, invalid) in starts.items():
+        np.testing.assert_array_equal(found.lowpass_invalid[history], invalid)
+        _close(found.lowpass_reweight[history], _reweighting(fraction(start, steps, smooth=True)))
+    assert any(m.any() for m in found.lowpass_invalid.values())
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+@pytest.mark.parametrize("tau", ["tie", "below"])
+def test_a_tie_gives_the_same_pixels_in_both_dtypes(
+    tau: str, dtype: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan decides in float64 whatever the dtype of the data (OP-12): with τ set to the
+    fraction of a pixel, that pixel is valid, and with the float64 number just below, invalid, in
+    float32 as in float64, where the two thresholds are one number in float32."""
+    s = smoothing_kernel_cartesian(2)
+    fraction = MASK_X2D.astype(np.float64)
+    for _ in range(2):  # the plan's own steps: the tie is of their last bit
+        fraction = downsample_step_cartesian(fraction, s, True)
+    value = float(np.max(fraction))
+    limit = value if tau == "tie" else float(np.nextafter(value, 0.0))
+    assert np.float32(value) == np.float32(np.nextafter(value, 0.0))
+    monkeypatch.setattr(_config, "_dtype", dtype)
+    monkeypatch.setattr(Data2D, "_nan_threshold", limit)
+    data = Data2D(np.zeros(MASK_X2D.shape), mask=MASK_X2D, pbc=True)
+    found = build_wavelet_plan_single_domain(data, 3).masks
+    assert found is not None
+    at = np.unravel_index(int(np.argmax(fraction)), fraction.shape)
+    assert bool(found.smooth_invalid[2][at]) is (tau == "below")
+
+
 # ---------------------------------------------------------------------- the statistics, switched
 
 
-def _switch(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The oracle's statistics with their maps under M-DOWN-MASK2, as the integration will
-    switch them: the maps of the wavelet terms and of the low-pass band, and the arm Φ U_J, a
-    new chain of one step from the invalid pixels of X (on HEALPix data that arm is already one
-    step with τ = 0.33)."""
-    monkeypatch.setattr(cartesian, "spec_maps_cartesian", cartesian.spec_maps_linear_cartesian)
-    monkeypatch.setattr(
-        cartesian, "spec_maps_lowpass_cartesian", cartesian.spec_maps_lowpass_linear_cartesian
-    )
-    monkeypatch.setattr(
-        cartesian,
-        "spec_smooth_masked_cartesian",
-        lambda x, invalid, ndim, pbc: _linear(x, invalid, ndim, pbc, 0, smooth=True),
-    )
-    monkeypatch.setattr(healpix, "spec_maps_healpix", healpix.spec_maps_linear_healpix)
-    monkeypatch.setattr(
-        healpix, "spec_maps_lowpass_healpix", healpix.spec_maps_lowpass_linear_healpix
-    )
+def _statistics_1_0_0(monkeypatch: pytest.MonkeyPatch, x: Any, *args: Any) -> Any:
+    """The oracle's statistics of 1D and 2D data with the masks of 1.0.0."""
+    with monkeypatch.context() as patch:
+        use_the_rule_of_1_0_0(patch)
+        return cartesian.spec_statistics_lowpass_cartesian(x, *args)
+
+
+def _statistics_1_0_0_healpix(monkeypatch: pytest.MonkeyPatch, *args: Any) -> Any:
+    """The same on HEALPix data, whose arm Φ U_J is one step under either rule."""
+    with monkeypatch.context() as patch:
+        patch.setattr(healpix, "spec_maps_linear_healpix", healpix.spec_maps_healpix)
+        patch.setattr(
+            healpix, "spec_maps_lowpass_linear_healpix", healpix.spec_maps_lowpass_healpix
+        )
+        return healpix.spec_statistics_lowpass_healpix(*args)
 
 
 SCATTERING = ("S1", "S2", "S3", "S4")
@@ -719,8 +799,7 @@ class TestStatisticsSwitched:
         self, ndim: int, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         x = X2D[..., :16, :16] if ndim == 2 else X1D
-        old = cartesian.spec_statistics_lowpass_cartesian(x, ndim, 2, N_ORIENT[ndim], False)
-        _switch(monkeypatch)
+        old = _statistics_1_0_0(monkeypatch, x, ndim, 2, N_ORIENT[ndim], False)
         new = cartesian.spec_statistics_lowpass_cartesian(x, ndim, 2, N_ORIENT[ndim], False)
         for family in SCATTERING:
             np.testing.assert_array_equal(new[family], old[family])
@@ -729,8 +808,7 @@ class TestStatisticsSwitched:
         """Periodic 2D, J = 3: the terms that read levels 0 and 1 only, one step from a 0/1 mask,
         keep the values of 1.0.0 (S1 and S2 at j ≤ 1, S3 and S4 at j3 ≤ 1); terms of level 2 and
         of the low-pass band change, and stay finite where 1.0.0 computes them."""
-        old = cartesian.spec_statistics_lowpass_cartesian(X2D, 2, 3, 4, True, MASK_X2D)
-        _switch(monkeypatch)
+        old = _statistics_1_0_0(monkeypatch, X2D, 2, 3, 4, True, MASK_X2D)
         new = cartesian.spec_statistics_lowpass_cartesian(X2D, 2, 3, 4, True, MASK_X2D)
         _close(new["S1"][..., :2, :], old["S1"][..., :2, :])
         _close(new["S2"][..., :2, :], old["S2"][..., :2, :])
@@ -748,8 +826,7 @@ class TestStatisticsSwitched:
         differ from those of 1.0.0."""
         x, invalid = (X2D, HOLE_2D) if ndim == 2 else (X1D, HOLE_1D)
         n_orient = N_ORIENT[ndim]
-        old = cartesian.spec_statistics_lowpass_cartesian(x, ndim, 3, n_orient, False, invalid)
-        _switch(monkeypatch)
+        old = _statistics_1_0_0(monkeypatch, x, ndim, 3, n_orient, False, invalid)
         new = cartesian.spec_statistics_lowpass_cartesian(x, ndim, 3, n_orient, False, invalid)
         for c in (0, 1):
             assert np.isfinite(new["S1"][0, c, c, 3, 0])
@@ -761,8 +838,7 @@ class TestStatisticsSwitched:
         """Levels 0 and 1 as 1.0.0, to rounding. At level 2 the threshold at every step of 1.0.0
         leaves no pixel to the first layer, and no S1; the rule computes it. The low-pass scale
         of J = 3, two decimations and Φ under one threshold, changes."""
-        old = healpix.spec_statistics_lowpass_healpix(XHP, NSIDE, None, 3, 2, MASKHP)
-        _switch(monkeypatch)
+        old = _statistics_1_0_0_healpix(monkeypatch, XHP, NSIDE, None, 3, 2, MASKHP)
         new = healpix.spec_statistics_lowpass_healpix(XHP, NSIDE, None, 3, 2, MASKHP)
         _close(new["S1"][..., :2, :], old["S1"][..., :2, :])
         _close(new["S2"][..., :2, :], old["S2"][..., :2, :])

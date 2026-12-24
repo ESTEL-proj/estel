@@ -221,17 +221,13 @@ def test_periodic_data_without_mask_keep_the_statistics_of_1_0_0(
 # ---------------------------------------------------------------------- windows of one pixel
 
 ONE_PIXEL = [
-    # The window of W_2 x keeps one pixel, as in TestOnePixel (tests/spec); four means keep none.
+    # The window of W_2 x keeps one pixel, as in TestOnePixel (tests/spec); 12 means keep none.
     pytest.param(
         Data1D,
         (1, 2, 32),
-        ((7,), (8,)),
+        ((22,), (23,)),
         3,
-        (
-            ("S1", 2),
-            *(("S3", j2, 2) for j2 in (0, 1)),
-            *(("S4", j1, j2, 2) for j1, j2 in ((0, 0), (0, 1), (1, 1))),
-        ),
+        (("S1", 2), ("S3", 0, 2), ("S4", 0, 0, 2)),
         (),
         id="1d-scale",
     ),
@@ -245,16 +241,15 @@ ONE_PIXEL = [
         (),
         id="2d-pair",
     ),
-    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[0; J] alone, whose sigma(0) is left
-    # out, so S3 is empty once normalised.
+    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[J; J] alone, and S4 too.
     pytest.param(
         Data1D,
         (1, 1, 8),
-        ((1,), (2,)),
+        ((2,),),
         2,
-        (("S1", 0), ("S3", 2, 2), ("S4", 0, 2, 2)),
+        (("S1", 0), ("S3", 0, 2), ("S4", 0, 0, 2)),
         (1,),
-        id="1d-empty-family",
+        id="1d-no-wavelet-term",
     ),
 ]
 
@@ -336,10 +331,9 @@ _ADVICE = (
     [
         pytest.param(
             0,
-            4,
-            "6 mean(s) have a single pixel left after the missing values and the border crop: S1 "
-            "and S2 (j=2); S3 (j2=0, j3=2); S3 (j2=1, j3=2); S4 (j1=0, j2=0, j3=2); S4 (j1=0, "
-            "j2=1, j3=2); S4 (j1=1, j2=1, j3=2).",
+            12,
+            "3 mean(s) have a single pixel left after the missing values and the border crop: S1 "
+            "and S2 (j=2); S3 (j2=0, j3=2); S4 (j1=0, j2=0, j3=2).",
             id="1d-scale-and-empty",
         ),
         pytest.param(

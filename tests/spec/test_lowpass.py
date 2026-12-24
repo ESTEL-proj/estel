@@ -607,17 +607,21 @@ def _expected_single(name: str) -> dict[str, Any]:
     if case["geometry"] == "cartesian":
         ndim = case["ndim"]
         field, _ = common.spec_centre_data(case["x"], ndim, invalid, False)
-        maps = cartesian.spec_maps_lowpass_cartesian(field, ndim, J, L, case["pbc"], invalid)
+        maps = cartesian.spec_maps_lowpass_linear_cartesian(
+            field, ndim, J, L, case["pbc"], invalid
+        )
         windows = cartesian.spec_windows_lowpass_cartesian(
             case["x"].shape[2:], J, L, case["pbc"], maps
         )["maps"]
         proved = case["pbc"] and invalid is None
 
         def smooth(y: Any, m: Any) -> Any:
-            return cartesian.spec_smooth_masked_cartesian(y, m, ndim, case["pbc"])[0]
+            return cartesian.spec_downsample_linear_cartesian(
+                y, m, ndim, case["pbc"], 0, smooth=True
+            )[0]
     else:
         field, _ = common.spec_centre_data(case["x"], 1, invalid, False)
-        maps = healpix.spec_maps_lowpass_healpix(
+        maps = healpix.spec_maps_lowpass_linear_healpix(
             field, case["nside"], case.get("cell_ids"), J, L, invalid
         )
         windows = healpix.spec_windows_lowpass_healpix(J, maps)["maps"]
