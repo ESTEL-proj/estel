@@ -48,7 +48,7 @@ reads the two 64 × 64 turbulence maps already stored with the reference values
 verifies: nothing is downloaded.
 
 **The syntheses**. A case with `synthesis_iterations` also runs `synthesize_from_maps` from its
-field, with that `max_iter`, the start drawn with its `seed` and every other setting at its
+field, with that `max_iter`, the start drawn with its `seed` the J of the case and every other setting at its
 default, after the other measures. It records the time per iteration and per evaluation of the
 loss (the time of the whole call, the operator and the target's statistics included, over their
 number), the losses, and the peak memory of the process after it, which tells something of the
@@ -196,7 +196,8 @@ against a float64 computation on inputs other than the reference ones
 ([`docs/agents/testing.md`](../docs/agents/testing.md), "Tolerances"; the operators against the
 oracle in `tests/scattering/test_operator.py`): the rows `[reference.*]` are calibrated on the
 reference inputs alone. On the default path the statistics, normalised by ESTEL itself, and
-their flat vector are compared as they are, and `PS_raw` is divided by the oracle's reference;
+their flat vector are compared as they are, `PS_raw` is divided by the oracle's reference, and
+`var_raw` and `S2_raw`, without a spectrum, are compared with the oracle's as they are;
 the other cases compute no normalisation, and their flat vector, whose coefficients are not
 normalised, is not compared with the oracle. The oracle has no gradient: the gradient of the
 loss must be finite at every pixel, which does not depend on `main`, and fails the run
@@ -318,10 +319,11 @@ measures the two commits A and B natively, each exported like `main` above, in `
 (5): a round measures A then B, the next one B then A, every measure in a fresh process (warm-up,
 then the timed runs, their median). Per round and case it takes the ratios B / A of the time of
 the build, of the forward time, of the time with the gradient, of the memory of the computation
-(peak minus baseline), of the peak memory once the operator is built and of the peak memory, and
+(peak minus baseline), of the peak memory once the operator is built and of the peak memory, and,
+on a case with a synthesis, of its time per evaluation of the loss, and
 it prints their median and their range over the rounds, with the measures whose ratio is below 1
 in every round and those above 1.05 in some round (the times of the forward pass and of the
-gradient, and the memory of the computation: the build is printed, not read by this criterion,
+gradient, the memory of the computation and the time of a synthesis: the build is printed, not read by this criterion,
 since on 2D cases it takes milliseconds and its ratios are noise). B is checked against the
 statistics and the gradient of A, as against `main` above, or, with `BENCH_CHECK=oracle`,
 against the oracle, its differences with A recorded without failing; every run is compared with

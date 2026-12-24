@@ -106,6 +106,7 @@ COMPARE_MEASURES = ("build", "forward", "gradient", "memory", "build_peak", "pea
 # The measures the criterion reads (issue #91, decision 1): the times of the forward pass and of
 # the gradient, and the memory of the computation. The build is measured and printed, not read
 # here: on 2D cases it takes milliseconds, and its ratios are noise (issue #168, decision 3).
+# The time per evaluation of a synthesis is read too, on the cases that measure one (LF62).
 VERDICT_MEASURES = ("forward", "gradient", "memory")
 # A change is kept when a time ratio is below 1 in every round on at least one case and above
 # this in no round on any case (issue #91, decision 1).
@@ -824,7 +825,11 @@ def unchecked_cases(
 def _can_run(source: Path, case: Case) -> bool:
     """Whether the ESTEL exported at ``source`` can run ``case``: a tensor product needs
     ``STOperatorTensorProd`` (task T3.2), a HEALPix case ``STOperator`` on HEALPix data (task
-    T5.6); the earlier commits cannot run them."""
+    T5.6), a synthesis ``synthesize_from_maps`` (task T6.1, after both); the earlier commits
+    cannot run them."""
+    if case.synthesis_iterations:
+        init = source / "estel" / "__init__.py"
+        return init.is_file() and "synthesize_from_maps" in init.read_text()
     if case.tensor_prod:
         init = source / "estel" / "__init__.py"
         return init.is_file() and "STOperatorTensorProd" in init.read_text()
@@ -833,9 +838,6 @@ def _can_run(source: Path, case: Case) -> bool:
         # its statistics files; the HEALPix wavelets alone (T5.5, #177) cannot run the case.
         data = source / "estel" / "data" / "_healpix.py"
         return data.is_file() and "def _meta_content" in data.read_text()
-    if case.synthesis_iterations:  # the syntheses came with T6.1
-        init = source / "estel" / "__init__.py"
-        return init.is_file() and "synthesize_from_maps" in init.read_text()
     return True
 
 

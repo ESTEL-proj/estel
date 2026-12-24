@@ -145,7 +145,8 @@ def as_compared(case: Case, actual: dict[str, NDArray[Any]], oracle: Oracle) -> 
     """The arrays of an ESTEL run as they are compared with ``oracle.expected``, in float64:
     the statistics without normalisation divided by the oracle's reference, as the reference
     tests divide ESTEL's runs ``raw``; those of the default path, normalised by ESTEL itself
-    (``norm="self"``), as they are, and ``PS_raw`` divided by the oracle's reference."""
+    (``norm="self"``), as they are, and ``PS_raw`` divided by the oracle's reference; without a spectrum, ``var_raw`` and
+    ``S2_raw`` as they are, against the oracle's (``Case.raw_families``)."""
     _tools_on_path()
     from make_reference import normalize
 
