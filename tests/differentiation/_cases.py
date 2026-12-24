@@ -147,7 +147,7 @@ def data_of(case: Case, seed: int = 0) -> Data:
 
 def operator_of(case: Case, data: Data) -> STOperator:
     """The operator of the case, without its normalisation (:func:`normalisation_of`)."""
-    defaults: dict[str, Any] = {"compute_PS": False if data._geometry == "2d" else None}
+    defaults: dict[str, Any] = {"compute_PS": False}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested with the plan
         return STOperator(data, J, **{**defaults, **split(case.options)[0]})
@@ -208,7 +208,8 @@ def direction_like(backend: Backend, array: Any, seed: int) -> Any:
 
 @dataclass(frozen=True)
 class SpectrumCase:
-    """One configuration of the 2D power spectrum (maths.md §1.9; tasks T4.1, T4.6), through
+    """One configuration of the power spectrum of 1D or 2D data (maths.md §1.9, §2.7; tasks
+    T4.1, T4.6; LF10), through
     ``STOperator`` with the spectrum and ``estel.functional.scattering``: where the case is about
     the spectrum, the smallest J the spectrum allows, 2 + J_min, and L = 1 (decision 5 on #191,
     second version), so that it dominates the cost."""
@@ -247,16 +248,21 @@ SPECTRUM_CASES = (
         L=2,
         options={"norm": "self", "standardize": True},
     ),
+    SpectrumCase("ps-1d-fft-self", (1, 2, 16), pbc=True),
+    SpectrumCase(
+        "ps-1d-pbc-nan-mask-self", (1, 1, 32), pbc=False, masked=True, options={"norm": "self"}
+    ),
 )
 
 
-def spectrum_data_of(case: SpectrumCase, seed: int = 0) -> Data2D:
+def spectrum_data_of(case: SpectrumCase, seed: int = 0) -> Data1D | Data2D:
+    ndim = len(case.shape) - 2
     mask = None
     if case.masked:
         mask = np.zeros(case.shape[2:], dtype=bool)
-        mask[6:8, 5:7] = True
+        mask[(slice(6, 8), slice(5, 7))[:ndim]] = True
     values = np.random.default_rng(seed).standard_normal(case.shape) + 0.2
-    return Data2D(values, mask=mask, pbc=case.pbc)
+    return (Data1D if ndim == 1 else Data2D)(values, mask=mask, pbc=case.pbc)
 
 
 def spectrum_function(backend: Backend, case: SpectrumCase) -> tuple[Data, Function]:
