@@ -21,10 +21,8 @@ within a few iterations (measured from the same start: the loss by up to 18 %), 
 separates rounding from a real change (``docs/policy/TOLERANCES.md``, "The synthesis
 references"), as for the demonstration of the README (``tests/synthesis/test_demo.py``).
 
-**Per backend.** The run is compared with the stored run of its own backend. On a backend without
-L-BFGS (JAX, before LF1) the test does nothing: ``tests/synthesis/test_api.py`` checks the error
-a synthesis raises there. Once a backend has its L-BFGS, a file that holds no run of it fails,
-and says that a maintainer generates it (card W2, task 4).
+**Per backend.** The run is compared with the stored run of its own backend. A file that holds no
+run of a backend fails there, and says that a maintainer generates it (card W2, task 4).
 
 The largest errors of each comparison are recorded as those of the reference values
 (``test_reference._record_errors``, with the table ``synthesis``): a run of the full tier ends
@@ -118,8 +116,6 @@ def test_synthesis_equals_the_reference(
 ) -> None:
     """The settings, the counts, the losses and the fields of one configuration equal the
     stored run of this backend, in float64."""
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        return  # no synthesis on this backend: tests/synthesis/test_api.py checks the error
     monkeypatch.setattr(_config, "_dtype", DTYPE)
     records: list[dict[str, Any]] = []
     record_property("reference_errors", records)

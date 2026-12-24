@@ -69,22 +69,22 @@ def parameters(case: Case) -> dict[str, Any]:
     """What ``make_reference.raw_statistics`` is given for ``case``: the operator of
     ``bench/_estel.py``, every pair of channels (``cross_matrix=None``). A tensor product has
     the low-pass filter of every block, as ESTEL (maths.md M-LP); the default path
-    (``defaults``) standardises and
+    (``defaults``) standardises and, on 1D and 2D data,
     computes the spectrum with its defaults, the estimator chosen by the oracle as ESTEL
     chooses it."""
     if case.healpix:
         return {
             "geometry": "healpix", "nside": 2**case.depth, "J": case.J, "L": case.L,
-            "standardize": False,
+            "standardize": case.defaults,
         }  # fmt: skip
     if case.tensor_prod:
         return {
             "geometry": "tensor_prod", "blocks": list(case.blocks), "pbc": list(_seq(case.pbc)),
-            "J": list(_seq(case.J)), "L": list(_seq(case.L)), "standardize": False,
+            "J": list(_seq(case.J)), "L": list(_seq(case.L)), "standardize": case.defaults,
         }  # fmt: skip
     return {
-        "geometry": "2d", "pbc": bool(case.pbc), "J": case.J, "L": case.L,
-        "standardize": case.defaults, "compute_PS": case.defaults,
+        "geometry": "1d" if case.one_d else "2d", "pbc": bool(case.pbc), "J": case.J,
+        "L": case.L, "standardize": case.defaults, "compute_PS": case.spectrum,
         "spectrum": {"Jmin": 0, "n_bins": None, "method": "auto"},
     }  # fmt: skip
 
@@ -121,9 +121,13 @@ def oracle_statistics(case: Case, inputs: Inputs) -> Oracle:
     reference = {key: np.asarray(value) for key, value in reference_of(raw).items()}
     normalised = normalize(raw, reference, p)
     expected = {name: np.asarray(normalised[name]) for name in FAMILIES}
-    if case.defaults:
+    if case.spectrum:
         expected.update(PS=np.asarray(normalised["PS"]), PS_raw=np.asarray(normalised["PS"]))
+    if case.defaults:
         expected["vector"] = vector_of(normalised, p)
+        for name in case.raw_families:
+            if name != "PS":  # as they are: with one channel they are their own reference
+                expected[f"{name}_raw"] = np.asarray(raw[name])
     averaged = field
     if "mean_pre_std" in raw:  # standardised (M-STD): mean averages the standardised field
         spatial = (None,) * (field.ndim - 2)
@@ -141,14 +145,17 @@ def as_compared(case: Case, actual: dict[str, NDArray[Any]], oracle: Oracle) -> 
     """The arrays of an ESTEL run as they are compared with ``oracle.expected``, in float64:
     the statistics without normalisation divided by the oracle's reference, as the reference
     tests divide ESTEL's runs ``raw``; those of the default path, normalised by ESTEL itself
-    (``norm="self"``), as they are, and ``PS_raw`` divided by the oracle's reference."""
+    (``norm="self"``), as they are, and ``PS_raw`` divided by the oracle's reference; ``var_raw``
+    and ``S2_raw`` as they are, against the oracle's
+    (``Case.raw_families``)."""
     _tools_on_path()
     from make_reference import normalize
 
     if case.defaults:
         compared = {name: _float64(actual[name]) for name in oracle.expected if name != "PS_raw"}
-        spectrum = {"PS": _float64(actual["PS_raw"])}
-        compared["PS_raw"] = normalize(spectrum, oracle.reference, oracle.parameters)["PS"]
+        if case.spectrum:
+            spectrum = {"PS": _float64(actual["PS_raw"])}
+            compared["PS_raw"] = normalize(spectrum, oracle.reference, oracle.parameters)["PS"]
         return compared
     raw = {name: _float64(actual[name]) for name in FAMILIES}
     normalised = normalize(raw, oracle.reference, oracle.parameters)

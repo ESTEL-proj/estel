@@ -21,8 +21,10 @@ with those stored by ``make demo``.
 It runs in the fast tier, so that a pull request that changes the statistics or the synthesis
 fails before it merges, and its author runs ``make demo``. It runs on PyTorch in float64,
 whatever the dtype of the run, on the 64 x 64 map of the demonstration, which a smaller map would
-not check. On the JAX backend, which has no L-BFGS before step 2 (LF1), it does nothing:
-``tests/synthesis/test_api.py`` checks the error a synthesis raises there.
+not check. On the JAX backend it compares the defaults only: the demonstration and its stored run
+are PyTorch's, and the L-BFGS of JAX, optax's, takes another path from the first line search
+(reference, §10.3.3; measured on LF1: 12 iterations where PyTorch makes 10). The syntheses of each
+backend get their own references with card W2.
 """
 
 from __future__ import annotations
@@ -72,9 +74,7 @@ def _script() -> ModuleType:
 
 def test_demonstration_is_up_to_date(backend: Backend, monkeypatch: pytest.MonkeyPatch) -> None:
     """The defaults, the map at iteration 11 and the 11 losses of the demonstration's call in
-    float64 are those stored with its GIFs."""
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        return  # no synthesis on this backend: tests/synthesis/test_api.py checks the error
+    float64 are those stored with its GIFs; on another backend than PyTorch, the defaults only."""
     demo = _script()
     with np.load(demo.CHECK) as stored:
         expected = np.asarray(stored["field"], dtype=np.float64)
@@ -85,6 +85,8 @@ def test_demonstration_is_up_to_date(backend: Backend, monkeypatch: pytest.Monke
     one_side = settings.keys() ^ expected_settings.keys()  # a keyword added or removed
     changed = sorted(one_side | {k for k in both if settings[k] != expected_settings[k]})
     assert not changed, f"{REMAKE} Defaults of synthesize_from_maps changed: {', '.join(changed)}."
+    if backend.name != "torch":
+        return  # the stored run is PyTorch's: another L-BFGS takes another path (module docstring)
 
     monkeypatch.setattr(_config, "_dtype", demo.CHECK_DTYPE)
     monkeypatch.setattr(_registry, "_device", "cpu")

@@ -726,15 +726,10 @@ CASES: dict[str, Callable[[Context], None]] = {
     "files": case_files,
     "oracle": case_oracle,
 }
-# The cases expected to raise, on both trees, with why: any other case that raises on both trees
-# proved nothing, and the verdict says so (status 3).
-EXPECTED_FAILURES: dict[tuple[str, str], str] = {
-    ("synthesis-2d", "jax"): "syntheses need L-BFGS, which only PyTorch provides in step 1 (LF1)",
-    (
-        "synthesis-healpix",
-        "jax",
-    ): "syntheses need L-BFGS, which only PyTorch provides in step 1 (LF1)",
-}
+# The cases expected to raise, on both trees, with why, by case and backend: any other case that
+# raises on both trees proved nothing, and the verdict says so (status 3). None since the
+# syntheses run on JAX too (LF1).
+EXPECTED_FAILURES: dict[tuple[str, str], str] = {}
 # The oracle is NumPy only, in float64: one run per tree.
 NUMPY_ONLY = frozenset({"oracle"})
 

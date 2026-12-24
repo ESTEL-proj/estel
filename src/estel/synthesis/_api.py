@@ -4,16 +4,17 @@
 A synthesis looks for fields u whose statistics match those of a target, with STL's settings:
 the pre-filter of the geometry, the standardisation of the target, the
 weighted loss on the vector of the canonical set (maths.md M-CANON), the 2D power spectrum included,
-and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). The Gaussian start is ESTEL's since LF59: a
-power law fitted on the target, or a white noise with its variance (M-SYN-INIT); a start that
-is given is used as in STL. Since LF70, on 2D data with the spectrum in the loss, L-BFGS
-optimises a variable of which the running field is a filtered copy, of spectral index 2 when
-the field follows the power law of the target; the loss and its statistics are those of the
-running field, unchanged (M-SYN-PRECOND). What ESTEL adds besides is checkpoints (maths.md
-§5.8).
+and the L-BFGS of the backend, PyTorch's with STL's settings (M-SYN-TARGET to M-SYN-OPS). The
+Gaussian start is ESTEL's since LF59: a power law fitted on the target, or a white noise with
+its variance (M-SYN-INIT); a start that is given is used as in STL. Since LF70, on 2D data with
+the spectrum in the loss, L-BFGS optimises a variable of which the running field is a filtered
+copy, of spectral index 2 when the field follows the power law of the target; the loss and its
+statistics are those of the running field, unchanged (M-SYN-PRECOND). What ESTEL adds besides
+is checkpoints (maths.md §5.8).
 In 1.0.0 the fields are periodic 2D fields or full HEALPix skies, without missing values (LF47);
 HEALPix fields are synthesised without the pre-filter and without the spectrum (OP-77, LF24).
-Syntheses run on the PyTorch backend only (LF1).
+On the JAX backend the L-BFGS is optax's, with the same settings and another line search: its
+trajectories differ from PyTorch's (reference, §10.3.3; LF1).
 
 The driver is not traced code: it reads the losses and the counts of the optimizer to write
 checkpoints and to stop. The loss itself is pure (``estel.synthesis._loss``).
@@ -288,7 +289,7 @@ def synthesize_from_maps(
     """
     _refuse_tensor_prod(target, "synthesize_from_maps", "target")
     data, ndim = _target_data(target)
-    backend = _check_backend(data.backend)
+    backend = _registry.backend_named(data.backend)
     _check_periodic(data, "the target")
     with_ps = resolve_compute_ps(compute_PS, type(data))
     options = _st_options(st_kwargs)
@@ -466,7 +467,7 @@ def synthesize_from_stats(
         raise _error_tensor_prod(
             "synthesize_from_stats", "these are the statistics of a tensor product"
         )
-    backend = _check_backend(stats._backend)
+    backend = _registry.backend_named(stats._backend)
     if plan.geometry._geometry not in _SYNTHESIS_TAGS:
         raise ValueError(
             f"synthesize_from_stats: these statistics are of {plan.geometry.__name__} data; "
@@ -875,16 +876,6 @@ def _target_data(target: Any) -> tuple[Data, int]:
         )
     data = geometry_class("2d")(target, pbc=True)
     return data, len(np.shape(target)) if _registry.backend_of(target) is None else target.ndim
-
-
-def _check_backend(name: str) -> Backend:
-    backend = _registry.backend_named(name)
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        raise NotImplementedError(
-            f"Syntheses need the L-BFGS of the backend, which the {name} backend provides from "
-            "step 2 (LF1). Run syntheses on the torch backend: estel.set_backend('torch')."
-        )
-    return backend
 
 
 def _check_periodic(data: Data, subject: str) -> None:
