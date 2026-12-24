@@ -3,7 +3,7 @@
 
 A synthesis looks for fields u whose statistics match those of a target, with STL's settings:
 the pre-filter of the geometry, the standardisation of the target, the
-weighted loss on the complex form of the flattened statistics, the 2D power spectrum included,
+weighted loss on the vector of the canonical set (maths.md M-CANON), the 2D power spectrum included,
 and the L-BFGS of the backend, PyTorch's with STL's settings (M-SYN-TARGET to M-SYN-OPS). The
 Gaussian start is ESTEL's since LF59: a power law fitted on the target, or a white noise with
 its variance (M-SYN-INIT); a start that is given is used as in STL. Since LF70, on 2D data with
@@ -1061,7 +1061,10 @@ def _check_same_run(
         raise ValueError(
             f"resume_from={str(path)!r} was written by another run: {'; '.join(differ)}. "
             "Resume with the target and the settings of that run; only max_iter, "
-            "checkpoint_every and checkpoint_dir may change."
+            "checkpoint_every and checkpoint_dir may change. If target_sha256 alone differs and "
+            "the target is the same, the checkpoint was probably written by another version of "
+            "ESTEL, with another loss, or on another device or machine: resume there, or start a "
+            "new run."
         )
 
 

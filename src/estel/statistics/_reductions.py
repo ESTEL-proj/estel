@@ -147,6 +147,10 @@ def _on_orientations(
         coords=coords,
         real=np.array(real, dtype=bool).reshape(n_kinds, size),
         shapes=np.array(shapes, dtype=np.int32).reshape(n_kinds, len(full)),
+        # A reduced family stores every entry it has: the reduction reads an entry that the
+        # canonical set leaves out through the entry kept (M-CANON, "Reduced statistics").
+        turned=None,
+        exchanged=None,
     )
     sources = np.arange(grid.n_chunks, dtype=np.int64)[:, None]
     return Chunked(FamilyChunks(built, levels, level_ids), sources, None, steps)
@@ -444,6 +448,8 @@ def scale_cosine(
                     every if grid.shapes is None else grid.shapes,
                 ]
             ),
+            turned=None,
+            exchanged=None,
         )
         family = FamilyChunks(
             out_grid, (*levels, ()), np.concatenate([out_levels, level_ids[of_lowpass]])

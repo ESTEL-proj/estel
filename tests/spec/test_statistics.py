@@ -160,12 +160,14 @@ def _check_case(
     expected = oracle(target, norm="none", flatten=True)
     scale = float(np.sqrt(np.max(expected["var"])))
     _compare(raw, expected, scale)
+    # The vector of statistics that are not reduced: the canonical set (M-CANON, "The vector").
     assert_parity(np.asarray(raw.to_vector()), expected["vector"])
     # mask_st (M-FLAT): a fixed boolean array over the vector, every third coefficient kept.
     mask_st = np.arange(expected["vector"].size) % 3 == 0
+    sets = spec.spec_canonical_sets_cartesian(ndim, J, L, nc, cross_matrix)
     assert_parity(
         np.asarray(raw.to_vector(mask_st)),
-        common.spec_flatten(expected, flatten_complex=True, mask_st=mask_st),
+        common.spec_flatten_canonical(expected, sets, mask_st=mask_st),
     )
     if standardize:
         assert raw._standardization is not None

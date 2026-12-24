@@ -1,7 +1,6 @@
 """The cross-channel S1 and S2 in the vector, and the cross-spectrum (register card LF53;
-``docs/maths_step2.md`` M-CANON, "Cross-channel S1 and S2 (LF53)"; ``docs/maths.md`` M-PS-2D,
-"Estimators", OP-19), on the oracle written ahead of its engine
-(``docs/agents/value_changes.md``): LF53's vector is ``spec_flatten_canonical``.
+``docs/maths.md`` M-CANON, "Cross-channel S1 and S2 (LF53)", and M-PS-2D, "Estimators", OP-19),
+on the oracle: LF53's vector is ``spec_flatten_canonical``, which the engine holds since LF20.
 
 The independent check is the one the card names in "Done when", at the level of the oracle:
 

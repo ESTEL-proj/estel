@@ -5,16 +5,16 @@ The demonstration is a synthesis of the turbulence map, 100 iterations on CPU in
 explicit start (``assets/demo/make_demo.py``). The check does not replay that float32 run: in
 float32, L-BFGS takes another path from its first step on another machine (the map at iteration
 20 of CI's x86 runner was 0.069 from that of an Apple M1 Pro, as far as a float64 run), so no
-tolerance separates rounding from a real change. It runs the same call in float64 for 10
+tolerance separates rounding from a real change. It runs the same call in float64 for 11
 iterations, where rounding moves the map by about 1e-15 and a small change of the statistics or
 of the step of L-BFGS by 1e-3 or more (measured on PR #403), and compares the number of
-iterations, the map at iteration 10 and the 10 losses with ``assets/demo/check.npz``, which
+iterations, the map at iteration 11 and the 11 losses with ``assets/demo/check.npz``, which
 ``make demo`` writes with the GIFs. The run takes ``max_iter=12``: L-BFGS also stops at
-⌊5 x ``max_iter`` / 4⌋ evaluations of the loss (M-SYN-LBFGS), and in float64 ``max_iter=10``
-stops after 8 iterations, ``max_iter=12`` (15 evaluations) after exactly 10, those of a run of
-100.
+⌊5 x ``max_iter`` / 4⌋ evaluations of the loss (M-SYN-LBFGS), and in float64 ``max_iter=11``
+stops after 9 iterations, ``max_iter=12`` (15 evaluations) after 11, those of a longer run (10
+until LF20 changed the loss).
 
-Ten iterations see no change of a default that acts later, such as ``history_size`` (50): the
+Eleven iterations see no change of a default that acts later, such as ``history_size`` (50): the
 check also compares the defaults of ``synthesize_from_maps`` that the demonstration relies on
 with those stored by ``make demo``.
 
@@ -51,10 +51,10 @@ SCRIPT = REPO / "assets" / "demo" / "make_demo.py"
 # and relative noise of 1e-10 at every evaluation by 1.6e-10; |W x|^1.001 moved it by 1.7e-3,
 # a step size of 0.99 by 9.4e-3.
 MAP_RTOL = 1e-9
-"""The map at iteration 10: ‖a - b‖ / ‖b - mean(b)‖, b the stored map; relative to the stored
+"""The map at iteration 11: ‖a - b‖ / ‖b - mean(b)‖, b the stored map; relative to the stored
 map with its mean removed, since its mean, 20.3, is 80 times its standard deviation."""
 LOSSES_RTOL = 1e-9
-"""The 10 losses, each relative to the stored one."""
+"""The 11 losses, each relative to the stored one."""
 
 REMAKE = (
     "The demonstration of the README is out of date: the statistics or the synthesis changed. "
@@ -73,7 +73,7 @@ def _script() -> ModuleType:
 
 
 def test_demonstration_is_up_to_date(backend: Backend, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The defaults, the map at iteration 10 and the 10 losses of the demonstration's call in
+    """The defaults, the map at iteration 11 and the 11 losses of the demonstration's call in
     float64 are those stored with its GIFs; on another backend than PyTorch, the defaults only."""
     demo = _script()
     with np.load(demo.CHECK) as stored:
@@ -94,7 +94,7 @@ def test_demonstration_is_up_to_date(backend: Backend, monkeypatch: pytest.Monke
     actual = np.asarray(backend.to_numpy(result.field), dtype=np.float64)
     assert result.n_iter == expected_losses.shape[0] == demo.CHECK_ITER, REMAKE
     distance = np.linalg.norm(actual - expected) / np.linalg.norm(expected - expected.mean())
-    assert distance <= MAP_RTOL, f"{REMAKE} The map at iteration 10 moved by {distance:.3g}."
+    assert distance <= MAP_RTOL, f"{REMAKE} The map at iteration 11 moved by {distance:.3g}."
     losses = np.asarray(result.losses, dtype=np.float64)
     worst = float(np.max(np.abs(losses - expected_losses) / np.abs(expected_losses)))
-    assert worst <= LOSSES_RTOL, f"{REMAKE} The 10 losses moved by up to {worst:.3g}."
+    assert worst <= LOSSES_RTOL, f"{REMAKE} The 11 losses moved by up to {worst:.3g}."

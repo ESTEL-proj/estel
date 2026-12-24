@@ -513,9 +513,12 @@ def test_statistics_equal_the_fixture(name: str) -> None:
     np.testing.assert_array_equal(applied["reference"]["sigma"], reference["sigma"])
     for family in common.FAMILIES:
         np.testing.assert_array_equal(applied[family], stored[family])
-    np.testing.assert_array_equal(
-        applied["vector"], common.spec_flatten(stored, flatten_complex=True)
+    # The vector of statistics that are not reduced is the canonical set (M-CANON; LF20).
+    n_channels, _, n_scales, n_gauges = stored["S1"].shape[1:]
+    sets = spec.spec_canonical_sets_healpix(
+        n_scales - 1, n_gauges, n_channels, self_options.get("cross_matrix")
     )
+    np.testing.assert_array_equal(applied["vector"], common.spec_flatten_canonical(stored, sets))
     applied = spec.spec_apply_healpix(
         expected("field"),
         iso=True,

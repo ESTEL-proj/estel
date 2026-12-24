@@ -553,6 +553,13 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         low-pass filter (M-LOWPASS, "Index")."""
         return orientations_at_single_domain(j, self.J, self.L)
 
+    @property
+    def paired(self) -> bool:
+        """Whether the two orientations are a filter and its conjugate, of which the canonical set
+        keeps the first: 1D data with L = 2 (maths.md M-WAV-1D; M-CANON, "Conjugate
+        orientations")."""
+        return self.geometry._geometry == "1d" and self.L == 2
+
     def arms_at(self, j3: int) -> tuple[tuple[int], ...]:
         """The orientations of each arm of the scale ``j3`` of :attr:`second_layer`, as the rows
         of its Gram products hold them (``_loop.GramRows.arms``)."""
@@ -1020,6 +1027,15 @@ class STPlanTensorProd(STPlan):
     @property
     def _spectrum_plan(self) -> SpectrumEstimatorPlanCartesian | None:
         return None  # tensor products have no spectrum yet (LF10)
+
+    @property
+    def paired(self) -> tuple[bool, ...]:
+        """For each block, whether its two orientations are a filter and its conjugate: a 1D block
+        with L_a = 2 (maths.md M-WAV-1D; M-CANON, "Conjugate orientations")."""
+        return tuple(
+            g._geometry == "1d" and size == 2
+            for g, size in zip(self.block_geometries, self.L, strict=True)
+        )
 
     geometry: type[Data]
     """``DataTensorProd``."""

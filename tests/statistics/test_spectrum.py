@@ -195,15 +195,8 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
         s2_ref = arrays[f"{name}_s2_ref"]
         assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"])
-    store = runs["store"]
-    if compares(CASE, name, "vector"):
-        assert_parity(_numpy(store._to_complex_vector()), arrays[f"{name}_vector"])
-        assert_parity(_numpy(store.to_vector()), arrays[f"{name}_vector_real"])
-        assert_parity(
-            _numpy(store._to_complex_vector(mean_along_batch=True)),
-            arrays[f"{name}_vector_batch_mean"],
-        )
-        assert_parity(_numpy(runs["load"]._to_complex_vector()), arrays[f"{name}_load_vector"])
+    # The vectors of these statistics are the canonical set (maths.md M-CANON; LF20), no longer
+    # STL's: the oracle checks them (tests/spec/test_flatten.py, tests/spec/test_statistics.py).
     matrix = _matrix(_configs()[name])
     if matrix is not None and not np.diag(matrix).all():
         config = _configs()[name]
@@ -231,10 +224,20 @@ def test_select_by_channel_pair_returns_the_spectrum_too() -> None:
     assert [g.name for g in pair._grids] == ["S1", "S2", "S3", "S4", "PS"]
     for family in ("S1", "S2", "S3", "S4", "PS"):
         np.testing.assert_array_equal(_numpy(pair.full_grid(family)), grids[family][:, 0, 1])
-    expected = np.concatenate(
-        [_flat(grids[f][:, 0, 1], real_part=f in ("S1", "S2", "PS")) for f in pair._layout.names]
-    )
-    np.testing.assert_array_equal(_numpy(pair.to_vector()), expected)
+    # The vector of the pair (M-CANON, "The vector"): one float for an entry real by construction,
+    # PS and the terms whose last filter is the low-pass filter, the last position of the last
+    # scale axis; two for any other, the cross S1 and S2 included.
+    last_scale = {"S1": 0, "S2": 0, "S3": 1, "S4": 2}
+    parts = []
+    for family in pair._layout.names:
+        grid = grids[family][:, 0, 1]
+        real = np.ones(grid.shape[1:], dtype=bool)
+        if family in last_scale:
+            axis = last_scale[family]
+            real = np.indices(grid.shape[1:])[axis] == grid.shape[1 + axis] - 1
+        values = np.stack([grid.real, grid.imag], axis=-1)
+        parts.append(values[np.stack([np.ones_like(real), ~real], axis=-1) & ~np.isnan(values)])
+    np.testing.assert_array_equal(_numpy(pair.to_vector()), np.concatenate(parts))
 
     bins = stats.select(bin=[3, 1])
     assert [g.name for g in bins._grids] == ["PS"]
@@ -257,7 +260,7 @@ def test_reduce_keeps_the_spectrum() -> None:
     ps = _numpy(stats.full_grid("PS"))
     np.testing.assert_array_equal(_numpy(reduced.full_grid("PS")), ps)
     vector = _numpy(reduced.to_vector())
-    tail = _flat(ps, real_part=True)
+    tail = _flat(ps, np.isfinite(ps[0]), np.ones(ps.shape[1:], dtype=bool))
     np.testing.assert_array_equal(vector[-tail.shape[0] :], tail)
 
 
@@ -450,6 +453,6 @@ def test_spectrum_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -
     stats.select("PS").to_vector()
     stats.select("PS", bin=[5, 2], c1=[2, 0]).to_vector()
     stats.select(channel=(0, 1)).to_vector()
-    stats.reduce(iso=True).select("PS")._to_complex_vector()
+    stats.reduce(iso=True).select("PS")._to_loss_vector()
     assert sizes
     assert max(sizes) < n_coefficients

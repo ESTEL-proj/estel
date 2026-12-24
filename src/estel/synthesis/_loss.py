@@ -5,8 +5,8 @@ T6.1).
 and filters of the running operator, the target's reference and its flattened statistics.
 Called on the running field u, it computes the statistics of u with ``norm="ref"`` and the
 target's reference, the power spectrum last when the plan holds it, weights S3 and S4,
-flattens them in the complex form of M-FLAT (``STStatistics._to_complex_vector``) and returns
-the pure loss of ``estel.functional``.
+flattens them as the vector of the loss (``STStatistics._to_loss_vector``: the real vector of
+the canonical set, maths.md M-CANON) and returns the pure loss of ``estel.functional``.
 """
 
 from __future__ import annotations
@@ -27,9 +27,10 @@ WEIGHTS: dict[str, float] = {"S3": 3.5, "S4": 3.5**2}
 
 
 def flatten(stats: STStatistics, mean_field: bool, keep_batch_dim: bool) -> Any:
-    """The weighted statistics in the complex form of M-FLAT, as the loss compares them:
-    averaged over the batch with ``mean_field`` (M-SYN-LOSS, "Batch")."""
-    return stats._to_complex_vector(
+    """The weighted statistics as the vector that the loss compares
+    (``STStatistics._to_loss_vector``; M-CANON, "The vector"), averaged over the batch with
+    ``mean_field`` (M-SYN-LOSS, "Batch")."""
+    return stats._to_loss_vector(
         keep_batch_dim=keep_batch_dim, mean_along_batch=mean_field, weights=WEIGHTS
     )
 

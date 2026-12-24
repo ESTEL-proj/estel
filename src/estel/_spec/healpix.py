@@ -1436,7 +1436,10 @@ def spec_apply_healpix(
        statistics, or ``"none"``;
     6. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``,
        with the terms at J as M-LOWPASS says (``common.spec_iso_lowpass`` and the two after it);
-    7. the flattening, if asked (M-FLAT), in its real form, under ``"vector"``.
+    7. the flattening, if asked, under ``"vector"``: the canonical set as one real vector
+       (M-CANON, "The vector"; ``common.spec_flatten_canonical`` on the sets of
+       ``spec_canonical_sets_healpix``), or, for reduced statistics, the real form of M-FLAT
+       (M-CANON, "Reduced statistics").
 
     J and L default to M-DEF-HEALPIX; ``standardize`` is True by default (M-DEF-HEALPIX, OP-120).
     There is no spectrum (LF24).
@@ -1471,8 +1474,11 @@ def spec_apply_healpix(
         out = common.spec_angular_fourier_lowpass(out, angular_harmonics, after_iso=iso)
     if scale_cosine:
         out = common.spec_scale_cosine_lowpass(out, scale_harmonics, dj)
-    if flatten:  # 7
+    if flatten and (iso or angular_fourier or scale_cosine):  # 7, reduced statistics
         out["vector"] = common.spec_flatten(out, flatten_complex=True)
+    elif flatten:  # 7, the canonical set
+        sets = spec_canonical_sets_healpix(n_scales, n_gauges, x.shape[1], cross_matrix)
+        out["vector"] = common.spec_flatten_canonical(out, sets)
     return out
 
 
@@ -1486,11 +1492,11 @@ def spec_canonical_sets_healpix(
     cross_matrix: Any = None,
 ) -> dict[str, dict[str, Array]]:
     """The canonical set of S1 to S4 of HEALPix data, on their full grids with J + 1 scales.
-    Implements M-CANON ("2D and HEALPix"), written ahead of its engine (LF20).
+    Implements M-CANON ("2D and HEALPix").
 
     ``common.spec_canonical_sets`` for one block in which no orientation is the conjugate of
     another: the L gauge orientations cover [0, π), as the orientations of 2D data, and the
-    set is that of 2D data with the same J and L. Nothing calls this function yet:
-    ``spec_apply_healpix`` returns the full grids of M-CHAN.
+    set is that of 2D data with the same J and L. ``spec_apply_healpix`` returns the full grids
+    of M-CHAN, and flattens this set (M-CANON, "The vector").
     """
     return common.spec_canonical_sets([J], [L], [False], n_channels, cross_matrix)

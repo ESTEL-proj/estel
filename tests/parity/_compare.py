@@ -100,7 +100,7 @@ REMOVED: dict[str, dict[str, Removed]] = {
         "periodic_masked": COV_NORM | {"S3", "S4", "vector"},
     },
     "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"}},
-    "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
+    "synthesis_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
     "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
     "statistics_healpix": dict.fromkeys(("full_8", "full_16_cross", "nan_16"), COV_HEALPIX),
     "synthesis_healpix": {SINGLE: frozenset({"loss", "field", "counts"})},
@@ -184,7 +184,7 @@ references staying compared.
 LF6 on 2D and 1D data adds the low-pass scale and changes no wavelet term: the families above stay
 compared, at the scales of STL (:func:`wavelet_terms`, :func:`lowpass_in_vector`). The losses of
 the 2D syntheses gain its terms: with the spectrum, L-BFGS no longer makes as many iterations and
-evaluations as in STL (``"counts"`` of ``synthesis_ps_2d``); without it, it still does.
+evaluations as in STL (``"counts"`` of ``synthesis_ps_2d``); without it, it still did, until LF20.
 
 LF33 on tensor products: ``var`` of every configuration of ``scattering_tensor_prod`` but the
 standardised one, and the S2 of the scales the plan corrects, alone (the keys ``("S2", j)``):
@@ -218,7 +218,32 @@ LF6 on HEALPix data adds the low-pass scale, which STL does not compute there, a
 wavelet term: ``mean`` and the raw S1 stay compared, at the scales of STL (:func:`wavelet_terms`).
 The loss of ``synthesis_healpix`` gains the low-pass terms, and L-BFGS no longer makes as many
 iterations as in STL (19 against 20, with the same 25 evaluations): its ``"counts"`` go, its
-settings staying compared."""
+settings staying compared.
+
+LF20, the canonical set of 1D and 2D data (maths.md M-CANON): no coefficient changes, so every
+family stays compared with STL through its full grid, which rebuilds the entries left out. The
+flat vectors of the statistics that are not reduced are no longer STL's flattening: they hold the
+canonical set, and both parts of the cross-channel S1 and S2. Their comparisons are removed in
+every configuration of ``statistics_1d``, ``statistics_2d``, ``statistics_default_2d`` and
+``statistics_ps_2d``, in the tests themselves and not above, where ``"vector"`` also names the
+vectors of reduced statistics, which stay those of M-FLAT and stay compared (``vector_reduced``):
+``vector`` of ``statistics_1d`` and ``statistics_2d``; ``vector``, ``vector_real``,
+``vector_batch_mean`` and ``load_vector`` of ``statistics_default_2d`` and ``statistics_ps_2d``.
+The oracle checks these vectors (``tests/spec/test_statistics.py``, ``tests/spec/test_flatten.py``).
+The losses of the 2D syntheses, already removed, change again: each group of equal coefficients
+counts once. Without the spectrum, L-BFGS then makes 26 evaluations of the loss in its 20
+iterations, where STL makes 25: the ``"counts"`` of ``synthesis_2d`` go, its settings staying
+compared.
+
+LF20 on tensor products: likewise, no coefficient changes, and the flat vector holds the canonical
+set, which keeps one of two conjugate orientations at the scales whose wavelets are all in 1D
+blocks with L = 2. The comparison of the vector of the loss with ``vector_complex`` of
+``statistics_tensor_prod`` is removed (``tests/statistics/test_tensor_prod.py``); the oracle's
+``spec_flatten`` is still compared with it and with ``vector_real``
+(``tests/spec/test_tensor_prod.py``).
+
+LF20 on HEALPix data removes no comparison: LF33 had removed those of the vectors and of the
+losses."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
