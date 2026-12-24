@@ -6,7 +6,11 @@ the pre-filter of the geometry, the standardisation of the target, the
 weighted loss on the complex form of the flattened statistics, the 2D power spectrum included,
 and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). The Gaussian start is ESTEL's since LF59: a
 power law fitted on the target, or a white noise with its variance (M-SYN-INIT); a start that
-is given is used as in STL. What ESTEL adds is checkpoints (maths.md §5.8).
+is given is used as in STL. Since LF70, on 2D data with the spectrum in the loss, L-BFGS
+optimises a variable of which the running field is a filtered copy, of spectral index 2 when
+the field follows the power law of the target; the loss and its statistics are those of the
+running field, unchanged (M-SYN-PRECOND). What ESTEL adds besides is checkpoints (maths.md
+§5.8).
 In 1.0.0 the fields are periodic 2D fields or full HEALPix skies, without missing values (LF47);
 HEALPix fields are synthesised without the pre-filter and without the spectrum (OP-77, LF24).
 Syntheses run on the PyTorch backend only (LF1).
@@ -44,15 +48,18 @@ from ..wavelets._checks import _is_int
 from ..wavelets._operator import default_scales_cartesian
 from . import _checkpoints
 from ._init import (
+    STANDARD_INDEX_2D,
     PowerLaw,
     coloured_2d,
     fit_power_law_2d,
     gaussian_start,
+    inverse_amplitude,
     kept_modes_2d,
     power_law_amplitude_2d,
     scaled_to_variance,
     standardize_target,
     unstandardize,
+    variable_amplitude_2d,
 )
 from ._loss import WEIGHTS, Objective, flatten
 
@@ -163,7 +170,10 @@ class SynthesisResult:
         start (``start``: its ``kind``, ``"power_law"`` with the ``index`` β and the
         ``log_amplitude`` ln A, nested lists of shape ``(Nr, Nc)``, one entry per row of the
         target's reference and per channel, ``"white"``, ``"given"``, or ``"unknown"``
-        for a run resumed from a checkpoint of an earlier version; M-SYN-INIT), the
+        for a run resumed from a checkpoint of an earlier version; M-SYN-INIT), the variable
+        that L-BFGS optimised (``preconditioning``: the kind ``"power_law"`` with the
+        ``index``, the ``log_amplitude`` and the ``standard_index`` of its filter, or
+        ``"none"`` when it optimised the running field itself; M-SYN-PRECOND), the
         shapes, the operator's J and L, the power spectrum in the loss (``spectrum``: its
         number of bins, J, J_min and estimator, or ``None`` without it), the settings of
         L-BFGS, the weights, the versions of ESTEL and of its references, and the checkpoint the
@@ -204,6 +214,12 @@ def synthesize_from_maps(
 ) -> SynthesisResult:
     """Synthesise ``n_batch`` fields whose statistics match those of the target maps (maths.md
     section 5).
+
+    On 2D data with the spectrum in the loss, L-BFGS optimises a variable of which the fields
+    are a filtered copy, with no power beyond the disc of the pre-filter; the filter is such
+    that the variable has the spectral index 2 when the fields follow the power law fitted on
+    the target. The loss and its statistics are those of the fields (M-SYN-PRECOND). The
+    manifest of the result says so (``manifest["preconditioning"]``).
 
     Parameters
     ----------
@@ -414,6 +430,9 @@ def synthesize_from_stats(
     removed means and standard deviations, averaged over the batch with ``mean_field``
     (M-SYN-OUT, OP-72); otherwise they are left in the units of the statistics.
 
+    With the spectrum in the loss, L-BFGS optimises a variable of which the fields are a
+    filtered copy, as for :func:`synthesize_from_maps` (M-SYN-PRECOND).
+
     Parameters
     ----------
     stats : STStatistics
@@ -561,8 +580,8 @@ class _Run(NamedTuple):
     de-standardisation (M-SYN-INIT, M-SYN-OUT); the loss
     after each iteration; the evaluations counted by L-BFGS; whether the run converged; the
     checkpoint files written; the seed of the start (``seed``, or that of the checkpoint
-    resumed); and what the start was (:func:`_first_field`, or what the checkpoint resumed
-    says)."""
+    resumed); what the start was (:func:`_first_field`, or what the checkpoint resumed
+    says); and the variable L-BFGS optimised (:func:`_preconditioning`)."""
 
     u: Any
     losses: NDArray[Any]
@@ -571,6 +590,7 @@ class _Run(NamedTuple):
     written: tuple[str, ...]
     seed: int
     start: dict[str, Any]
+    preconditioning: dict[str, Any]
 
 
 def _optimize(
@@ -594,21 +614,44 @@ def _optimize(
     if resume_from is not None:
         checkpoint = _checkpoints.load(resume_from)
         _check_same_run(checkpoint.meta, settings, resume_from)
-        x = backend.asarray(checkpoint.field, settings["dtype"], device_of(running.array))
         state: LbfgsState | None = checkpoint.state
         losses.append(np.asarray(checkpoint.losses))
         done, evals = int(checkpoint.meta["n_iter"]), int(checkpoint.meta["n_evals"])
         converged = bool(checkpoint.meta["converged"])
         seed = int(checkpoint.meta["seed"])
         start = dict(checkpoint.meta.get("start", {"kind": "unknown"}))
+        # A checkpoint of a version before the preconditioning says nothing of a variable and
+        # holds none: its optimizer state is that of u, and its run goes on as it was.
+        variable = dict(checkpoint.meta.get("preconditioning", {"kind": "none"}))
+        amplitude = _variable_amplitude_2d(backend, objective, variable, settings["dtype"])
+        if (amplitude is None) != (checkpoint.variable is None):
+            raise ValueError(
+                f"resume_from={str(resume_from)!r}: its manifest and its arrays disagree on the "
+                "variable of L-BFGS (maths.md M-SYN-PRECOND): the file was changed after it was "
+                "written. Resume from a checkpoint as a synthesis wrote it."
+            )
+        stored = checkpoint.field if checkpoint.variable is None else checkpoint.variable
+        x = backend.asarray(stored, settings["dtype"], device_of(running.array))
     else:
-        x, start = _first_field(backend, init, seed, objective, settings["dtype"])
+        u, start = _first_field(backend, init, seed, objective, settings["dtype"])
+        variable = _preconditioning(_law_of_start_2d(backend, objective, start))
+        amplitude = _variable_amplitude_2d(backend, objective, variable, settings["dtype"])
+        x = u if amplitude is None else coloured_2d(backend, u, amplitude.inverse)
         state, done, evals, converged = None, 0, 0, False
+
+    def field_of(v: Any) -> Any:
+        """The running field of the variable ``v`` (M-SYN-PRECOND): ``v`` itself without it."""
+        return v if amplitude is None else coloured_2d(backend, v, amplitude.forward)
+
+    def loss_of_variable(v: Any) -> Any:
+        """The loss as a function of the variable optimised (M-SYN-PRECOND)."""
+        return objective(field_of(v))
+
     written: list[str] = []
     while not converged and done < max_iter and evals < budget:
         chunk = max_iter - done if every is None else min(every - done % every, max_iter - done)
         result = backend.lbfgs(
-            objective,
+            loss_of_variable,
             x,
             lr=settings["lr"],
             max_iter=chunk,
@@ -630,15 +673,74 @@ def _optimize(
             _checkpoints.save(
                 path,
                 _checkpoints.Checkpoint(
-                    field=np.asarray(backend.to_numpy(x)),
+                    field=np.asarray(backend.to_numpy(field_of(x))),
                     losses=np.concatenate(losses),
                     state=state,
-                    meta={**meta, "seed": seed, "start": start},
+                    meta={**meta, "seed": seed, "start": start, "preconditioning": variable},
+                    variable=None if amplitude is None else np.asarray(backend.to_numpy(x)),
                 ),
             )
             written.append(str(path))
     all_losses = np.concatenate(losses) if losses else np.zeros((0,))
-    return _Run(x, all_losses, evals, converged, tuple(written), seed, start)
+    return _Run(field_of(x), all_losses, evals, converged, tuple(written), seed, start, variable)
+
+
+class _Amplitude(NamedTuple):
+    """The filter A of the preconditioning and its inverse on the modes that the pre-filter
+    keeps (M-SYN-PRECOND), arrays of the backend that broadcast to the running fields."""
+
+    forward: Any
+    inverse: Any
+
+
+def _law_of_start_2d(
+    backend: Backend, objective: Objective, start: dict[str, Any]
+) -> PowerLaw | None:
+    """The power law of the target, for the filter of the preconditioning (M-SYN-PRECOND),
+    fitted once per run: the Gaussian start fitted it or found none (``start``, what
+    :func:`_first_field` says); with a start that is given, it is fitted here."""
+    if start["kind"] == "power_law":
+        return PowerLaw(
+            np.asarray(start["index"], dtype=np.float64),
+            np.asarray(start["log_amplitude"], dtype=np.float64),
+        )
+    return _power_law_2d(backend, objective) if start["kind"] == "given" else None
+
+
+def _preconditioning(law: PowerLaw | None) -> dict[str, Any]:
+    """What a run says of the variable L-BFGS optimises (``manifest["preconditioning"]``, and
+    the checkpoints, which rebuild the filter from it): with the power law of the target, the
+    variable of M-SYN-PRECOND, of standard index β₀; without it, the running field itself."""
+    if law is None:
+        return {"kind": "none"}
+    return {
+        "kind": "power_law",
+        "index": law.beta.tolist(),
+        "log_amplitude": law.log_amplitude.tolist(),
+        "standard_index": STANDARD_INDEX_2D,
+    }
+
+
+def _variable_amplitude_2d(
+    backend: Backend, objective: Objective, variable: dict[str, Any], dtype: Any
+) -> _Amplitude | None:
+    """The filter of the preconditioning that ``variable`` describes
+    (:func:`_preconditioning`), on the grid of the running fields; ``None`` without it."""
+    if variable["kind"] == "none":
+        return None
+    running = objective.template
+    law = PowerLaw(
+        np.asarray(variable["index"], dtype=np.float64),
+        np.asarray(variable["log_amplitude"], dtype=np.float64),
+    )
+    forward = variable_amplitude_2d(
+        law, kept_modes_2d(backend, running), float(variable["standard_index"])
+    )
+    device = device_of(running.array)
+    return _Amplitude(
+        backend.asarray(forward, dtype, device),
+        backend.asarray(inverse_amplitude(forward), dtype, device),
+    )
 
 
 def _first_field(
@@ -990,6 +1092,7 @@ def _result(
         **{k: v for k, v in settings.items() if k != "target_sha256"},
         "seed": run.seed,
         "start": run.start,
+        "preconditioning": run.preconditioning,
         "device": str(device_of(field)),
         "resumed_from": None if resume_from is None else str(Path(resume_from)),
         "estel": importlib.metadata.version("estel"),

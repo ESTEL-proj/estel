@@ -18,6 +18,7 @@ filtered: these tests run there too, except the public shapes, which need a synt
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 from pathlib import Path
@@ -336,7 +337,7 @@ def test_checkpoints_keep_what_the_start_was(backend: Backend, tmp_path: Path) -
     stored = _checkpoints.load(first.checkpoints[0])
     meta = {key: value for key, value in stored.meta.items() if key != "start"}
     old = tmp_path / "old.npz"
-    _checkpoints.save(old, _checkpoints.Checkpoint(stored.field, stored.losses, stored.state, meta))
+    _checkpoints.save(old, dataclasses.replace(stored, meta=meta))  # the same file, less `start`
     again = estel.synthesize_from_maps(target, resume_from=old, **options)
     assert again.manifest["start"] == {"kind": "unknown"}
     np.testing.assert_array_equal(again.losses, first.losses)

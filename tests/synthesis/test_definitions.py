@@ -79,6 +79,27 @@ def _nyquist(x: np.ndarray) -> np.ndarray:
     return np.asarray(np.fft.ifft2(np.where(kept, np.fft.fft2(x), 0.0)).real)
 
 
+def _field_of(v: np.ndarray, said: dict[str, Any]) -> np.ndarray:
+    """M-SYN-PRECOND written in NumPy: u = F⁻¹(A F(v)) for the variable v that L-BFGS optimises,
+    ``said`` being what the manifest of the run says of it. On the modes the pre-filter keeps,
+    A = √A_law s |f|^(-(β - β₀)/2), with f in cycles per pixel and s² the mean over the grid of
+    |f|^(-β₀) on those modes; 1 at the zero mode; 0 on the other modes."""
+    if said["kind"] == "none":
+        return v
+    n1, n2 = v.shape[-2:]
+    k1, k2 = np.fft.fftfreq(n1) * n1, np.fft.fftfreq(n2) * n2
+    kept = k1[:, None] ** 2 + k2[None, :] ** 2 <= (min(n1, n2) / 2) ** 2
+    f = np.hypot(k1[:, None] / n1, k2[None, :] / n2)
+    inside = kept & (f > 0)
+    safe = np.where(inside, f, 1.0)
+    beta0 = said["standard_index"]
+    scale = np.sqrt(np.where(inside, safe**-beta0, 0.0).sum() / (n1 * n2))
+    beta = np.asarray(said["index"])[..., None, None]
+    amplitude = np.exp(np.asarray(said["log_amplitude"])[..., None, None] / 2) * scale
+    a = np.where(inside, amplitude * safe ** (-(beta - beta0) / 2), np.where(f > 0, 0.0, 1.0))
+    return np.asarray(np.fft.ifft2(np.fft.fft2(v) * a).real)
+
+
 def _assert_close(actual: Any, expected: np.ndarray) -> None:
     """Within ``[rounding.float64]`` of ``tests/tolerances.toml``, ``atol`` relative to the
     largest expected value (``tests/_tolerances.py``)."""
@@ -120,12 +141,17 @@ def test_loss_from_statistics_and_its_division_by_the_target_nb(
         return
     data = Data2D(_targets(1), pbc=True)
     stats = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
+    options: dict[str, Any] = {"n_batch": n_batch, "mean_field": mean_field, "seed": 4}
+    # The variable L-BFGS optimises is v, with u = F⁻¹(A F(v)) (M-SYN-PRECOND): what a run of
+    # one iteration says of A gives the field u at which the formula is computed.
+    said = estel.synthesize_from_stats(stats, max_iter=1, **options).manifest["preconditioning"]
+    assert said["kind"] == "power_law"
     calls = _spy_lbfgs(monkeypatch, backend)
     with pytest.raises(_StopError):
-        estel.synthesize_from_stats(stats, n_batch=n_batch, mean_field=mean_field, seed=4)
+        estel.synthesize_from_stats(stats, **options)
     fun, x0 = calls[0]["fun"], calls[0]["x0"]
     assert tuple(x0.shape) == (n_batch, 1, N, N)
-    running = Data2D(x0, pbc=True)
+    running = Data2D(_field_of(np.asarray(backend.to_numpy(x0)), said), pbc=True)
     phi_u = STOperator(running, 2, standardize=False).apply(running, stats, norm="ref")
     target, start = _weighted(stats, mean_field), _weighted(phi_u, mean_field)
     # J = 2, L = 4: the wavelet terms, then those of the low-pass scale (M-LOWPASS, "Index").

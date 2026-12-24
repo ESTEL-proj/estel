@@ -149,7 +149,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF47](LF47.md) | Non-periodic and masked syntheses | — | — | New feature |
 | [LF50](LF50.md) | Robust width factor of the 2D wavelets | — | — | Mathematical choice |
 | [LF56](LF56.md) | Weights of the synthesis loss | — | — | Mathematical choice |
-| [LF70](LF70.md) | Preconditioned syntheses | — | the default or an option, from the benchmark; A from the binned spectrum or from S2 when the statistics hold no spectrum | Optimisation |
+| [LF70](LF70.md) | Preconditioned syntheses | — | the maintainer's confirmation of the decisions proposed on 24 December 2026; its step: 2a, phase 2a.4, proposed in place of 2b | Optimisation |
 
 ### Can be treated
 

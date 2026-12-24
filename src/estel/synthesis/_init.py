@@ -162,6 +162,43 @@ def power_law_amplitude_2d(law: PowerLaw, shape: tuple[int, int]) -> NDArray[np.
     return found
 
 
+STANDARD_INDEX_2D = 2.0
+"""β₀, the spectral index that the variable L-BFGS optimises on 2D fields has when the running
+field follows the power law of the target (M-SYN-PRECOND): the index of equal power per
+octave in two dimensions, for which an argument on orders of magnitude and the measurements of
+card LF70 find the loss about as well conditioned at every scale."""
+
+
+def variable_amplitude_2d(
+    law: PowerLaw, kept: NDArray[np.bool_], standard_index: float
+) -> NDArray[np.float64]:
+    """A, ``(Nr, Nc, N1, N2)``: the filter of the preconditioning of 2D fields,
+    u = F⁻¹(A F(v)) (M-SYN-PRECOND). On the modes ``kept`` by the pre-filter,
+    √A_law s |f|^(-(β - β₀)/2), with s² the mean over the grid of |f|^(-β₀) on those modes, so
+    that v has a unit expected variance when u is the Gaussian start; 1 at the zero mode; 0 on
+    the modes not kept, where u therefore has no power."""
+    n1, n2 = kept.shape
+    f = _frequencies_2d((n1, n2), half=False)
+    inside = kept & (f > 0)
+    safe = np.where(inside, f, 1.0)
+    scale = np.sqrt(np.where(inside, safe**-standard_index, 0.0).sum() / (n1 * n2))
+    amplitude = (
+        np.exp(law.log_amplitude[..., None, None] / 2)
+        * scale
+        * safe ** (-(law.beta[..., None, None] - standard_index) / 2)
+    )
+    found: NDArray[np.float64] = np.where(inside, amplitude, np.where(f > 0, 0.0, 1.0))
+    return found
+
+
+def inverse_amplitude(amplitude: NDArray[np.float64]) -> NDArray[np.float64]:
+    """1 / A where A is not 0, and 0 elsewhere: v = F⁻¹(F(u) / A) on the modes that the
+    pre-filter keeps (M-SYN-PRECOND)."""
+    nonzero = amplitude != 0
+    found: NDArray[np.float64] = np.where(nonzero, 1.0 / np.where(nonzero, amplitude, 1.0), 0.0)
+    return found
+
+
 def coloured_2d(backend: Backend, noise: Any, amplitude: Any) -> Any:
     """``noise``, ``(Nb, Nc, N1, N2)``, with each Fourier mode multiplied by ``amplitude``, real
     and even in the frequency, which broadcasts to its shape: for a white noise of unit variance,
