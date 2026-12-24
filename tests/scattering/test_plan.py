@@ -455,7 +455,7 @@ def test_the_chains_of_the_plan_are_those_of_the_masks() -> None:
     assert maps is not None
     assert [wavelets.chain_level(h) for h in ((), (0,), (1,), (2,), (3,))] == [0, 0, 1, 2, 2]
     valid = wavelets.chain_valid()
-    invalid = {
+    invalid: dict[tuple[int, ...], NDArray[np.bool_]] = {
         (): maps.full_res,
         **{(j,): maps.layer1[j] for j in range(3)},
         (3,): maps.lowpass_invalid[()],
@@ -468,7 +468,8 @@ def test_the_chains_of_the_plan_are_those_of_the_masks() -> None:
     np.testing.assert_array_equal(reweight[2, ()], maps.smooth_reweight[2])
     np.testing.assert_array_equal(reweight[2, (0,)], maps.wav_reweight[(2, 0)])
     without = _plan(_data(2, 64, pbc=False), 3).wavelets
-    assert without.chain_valid() == without.chain_reweight() == {}
+    assert not without.chain_valid()
+    assert not without.chain_reweight()
 
 
 @pytest.mark.maths("M-DOWN-MASK-LINEAR", "M-MASK")

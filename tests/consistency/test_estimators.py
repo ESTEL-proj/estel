@@ -158,6 +158,7 @@ float64, one thread (``conftest.py``).
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -280,7 +281,7 @@ def _scattered(n: int, share: float) -> NDArray[np.bool_]:
     return np.random.default_rng((SEED, n, 2)).random((n, n)) < share
 
 
-STUDY_MASKS = {
+STUDY_MASKS: dict[str, Callable[[int], NDArray[np.bool_]]] = {
     "strips": _strips,
     "scattered-20": lambda n: _scattered(n, 0.2),
     "scattered-2": lambda n: _scattered(n, 0.02),

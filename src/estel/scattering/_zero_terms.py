@@ -269,7 +269,8 @@ def _flat_reweighting(wavelets: WaveletPlanSingleDomain) -> bool:
     if wavelets.masks is None:
         return True
     reweight = wavelets.masks.lowpass_reweight[()]
-    return bool(reweight.min() > 0 and np.ptp(reweight) <= _RANK_TOLERANCE * reweight.max())
+    smallest, largest = float(np.min(reweight)), float(np.max(reweight))
+    return smallest > 0 and largest - smallest <= _RANK_TOLERANCE * largest
 
 
 def _reads(

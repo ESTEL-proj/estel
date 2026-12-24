@@ -725,7 +725,7 @@ def test_the_masks_of_the_plan_are_the_oracles(ndim: int, pbc: bool) -> None:
     assert {(j2, j3) for j3, j2 in found.layer2} == set(maps["mask2"])
     for (j3, j2), invalid in found.layer2.items():
         np.testing.assert_array_equal(invalid, maps["mask2"][j2, j3])
-    starts = {
+    starts: dict[tuple[int, ...], tuple[Any, int, Any]] = {
         (): (mask, J - 1, low["mask_X"]),
         **{(j,): (maps["mask1"][j], J - 1 - j, low["mask_arms"][j]) for j in range(J)},
         (J,): (low["mask_X"], 0, low["mask_lowpass_arm"]),
