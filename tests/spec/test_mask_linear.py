@@ -41,10 +41,16 @@ import numpy as np
 import pytest
 
 from estel import Data1D, Data2D, _config
+from estel._config import FloatDType
 from estel._spec import cartesian, common, healpix
+from estel.backend import _registry
 from estel.data._masks import downsample_step_cartesian
 from estel.wavelets._banks_cartesian import smoothing_kernel_cartesian
-from estel.wavelets._operator import build_wavelet_plan_single_domain
+from estel.wavelets._operator import (
+    WaveletPlanCartesian,
+    build_wavelet_filters_cartesian,
+    build_wavelet_plan_single_domain,
+)
 from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 
@@ -740,11 +746,12 @@ def test_the_masks_of_the_plan_are_the_oracles(ndim: int, pbc: bool) -> None:
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
 @pytest.mark.parametrize("tau", ["tie", "below"])
 def test_a_tie_gives_the_same_pixels_in_both_dtypes(
-    tau: str, dtype: str, monkeypatch: pytest.MonkeyPatch
+    tau: str, dtype: FloatDType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The plan decides in float64 whatever the dtype of the data (OP-12): with τ set to the
     fraction of a pixel, that pixel is valid, and with the float64 number just below, invalid, in
-    float32 as in float64, where the two thresholds are one number in float32."""
+    float32 as in float64, where the two thresholds are one number in float32. In the plan, and in
+    the reweighting maps the operator applies, cast to the dtype: 0 at the invalid pixels only."""
     s = smoothing_kernel_cartesian(2)
     fraction = MASK_X2D.astype(np.float64)
     for _ in range(2):  # the plan's own steps: the tie is of their last bit
@@ -755,10 +762,16 @@ def test_a_tie_gives_the_same_pixels_in_both_dtypes(
     monkeypatch.setattr(_config, "_dtype", dtype)
     monkeypatch.setattr(Data2D, "_nan_threshold", limit)
     data = Data2D(np.zeros(MASK_X2D.shape), mask=MASK_X2D, pbc=True)
-    found = build_wavelet_plan_single_domain(data, 3).masks
+    plan = build_wavelet_plan_single_domain(data, 3)
+    found = plan.masks
     assert found is not None
     at = np.unravel_index(int(np.argmax(fraction)), fraction.shape)
     assert bool(found.smooth_invalid[2][at]) is (tau == "below")
+    assert isinstance(plan, WaveletPlanCartesian)
+    filters = build_wavelet_filters_cartesian(plan, data.backend, dtype, None)
+    reweight = _registry.current_backend().to_numpy(filters.chain_reweight[2, ()])
+    assert reweight.dtype == np.dtype(dtype)
+    np.testing.assert_array_equal(reweight == 0, found.smooth_invalid[2])
 
 
 # ---------------------------------------------------------------------- the statistics, switched

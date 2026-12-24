@@ -863,7 +863,7 @@ def spec_windows_centred_cartesian(
     """The window of every map and of every mean of the centred statistics, True on the pixels
     it reads, and whether the covariances of each level are corrected, 1D or 2D. Implements M-COV
     ("What the plan centres", "The window") and M-WIN (one window per pair), with the widths of
-    M-CROP and the masks of ``maps`` (``spec_maps_cartesian``; M-MASK).
+    M-CROP and the masks of ``maps`` (``spec_maps_linear_cartesian``; M-MASK).
 
     - ``"centred"[d]``: every map of level d ends with a wavelet, so the plan proves its mean
       zero exactly when its window is the whole level of a periodic domain without mask; the
@@ -926,7 +926,7 @@ def spec_statistics_centred_cartesian(
        without ``standardize``, ``mean`` is μ; with it, the field is divided by sigma, μ and
        sigma are kept as ``mean_pre_std`` and ``std_pre_std``, and ``mean`` is that of the
        standardised field, 0 up to rounding, as in 1.0.0. ``var`` is the variance of the field.
-    2. The maps of that field (``spec_maps_cartesian``) and their windows
+    2. The maps of that field (``spec_maps_linear_cartesian``) and their windows
        (``spec_windows_centred_cartesian``).
     3. S1, auto and cross, the means of M-S1 over the window of its own map, never corrected
        (``common.spec_first_moment_window``). S2, S3 and S4 the covariances of M-S2, M-S3 and M-S4
@@ -1232,7 +1232,7 @@ def spec_windows_lowpass_cartesian(
     """The windows of the low-pass band at level J-1, True on the pixels a mean reads, and what
     the plan proves, 1D or 2D. Implements M-LOWPASS ("Windows"), M-WIN
     (one window per pair) and M-COV ("What the plan centres"), with the masks of ``maps``
-    (``spec_maps_lowpass_cartesian``).
+    (``spec_maps_lowpass_linear_cartesian``).
 
     - ``"maps"``: the window of each map, keyed ``"X"``, j₁ < J (the arm Φ D U_{j₁}) and J (the
       arm Φ U_J, whose input U_J has the mask of X): the rectangle of its widths
@@ -1293,7 +1293,7 @@ def spec_zero_lowpass_pairs_cartesian(
     the data").
 
     :data:`ZERO_TERMS_DRAWS` random fields, from :data:`ZERO_TERMS_SEED`, give the maps and
-    windows of the low-pass band (``spec_maps_lowpass_cartesian``,
+    windows of the low-pass band (``spec_maps_lowpass_linear_cartesian``,
     ``spec_windows_lowpass_cartesian``) and Φ U_J, as ``spec_statistics_lowpass_cartesian``
     builds them. A pair is 0 whatever the data where its covariance over its window, divided by
     the square root of the product of the mean squares of its operands there, is below
@@ -1360,9 +1360,9 @@ def spec_statistics_lowpass_cartesian(
     - The wavelet terms, every j < J and every S3 and S4 with j₃ < J, and ``mean`` and ``var``:
       those of ``spec_statistics_centred_cartesian`` (LF33), unchanged.
     - The scale J, orientation 0 (the other orientations NaN), from the maps of
-      ``spec_maps_lowpass_cartesian`` over the windows of ``spec_windows_lowpass_cartesian``:
+      ``spec_maps_lowpass_linear_cartesian`` over the windows of ``spec_windows_lowpass_cartesian``:
       - X centred first over the window of S1[J], X - ⟨X⟩, unless the plan proves ⟨X⟩ = 0;
-        U_J = |X - ⟨X⟩| and its arm Φ U_J (``spec_smooth_masked_cartesian``, the mask of X);
+        U_J = |X - ⟨X⟩| and its arm Φ U_J (``spec_downsample_linear_cartesian``, the mask of X);
       - S1[J] = ⟨U_J⟩, and the cross S1 of M-S1 on X - ⟨X⟩, never corrected;
       - S2[J] = Cov(X, X); S3[j₁, l₁; J] = Cov(Φ D U_{j₁, l₁}, X) for j₁ < J and
         S3[J; J] = Cov(Φ U_J, X); S4[j₁, l₁, j₂, l₂; J] = Cov(Φ D U_{j₁, l₁}, Φ D U_{j₂, l₂}) for

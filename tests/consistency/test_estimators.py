@@ -44,8 +44,9 @@ and the masked estimate keeps its rule.
 
 **Sizes and draws** (J = 5, L = 4, raw statistics, ``norm="none"``; sized on the issue before the
 test was written): N = 64 with 512 draws, where OP-61's gap was; N = 128 and N = 256 with 64
-draws each. The test compares 16 358 real numbers: 2 826 at N = 64, 5 538 at N = 128 and
-7 994 at N = 256, the last two with those of the low-pass scale (408 and 480).
+draws each. The test compares 21 392 real numbers since LF52: 2 826 at N = 64, 10 420 at N = 128,
+4 538 of them under the three other masks, and 8 146 at N = 256, the last two with those of the
+low-pass scale (1 028 and 480). Before LF52, with the five holes alone, it compared 16 358.
 
 **The low-pass scale** (LF6; LF60, "Done when") is compared where J is at most the default J of
 the size, so where the level J - 1 has at least 8 pixels per axis (the maintainer's decision of 17
@@ -69,15 +70,17 @@ The two other sizes do not show that this bias is gone there. LF60 measured the 
 coarsest arm, j1 = j2 = J - 1, about 30 % low at N = 128 with J = 5, with 2 048 draws: 64 draws do
 not see it at this threshold.
 
-**The threshold** comes from Student's law. With K draws, z follows Student's law with K - 1
-degrees of freedom, not the Gaussian one. The test holds the 16 358 real numbers to the
-threshold, and the smallest number of draws is 64, so 63 degrees of freedom. For a family-wise
-risk of 1e-3 (Bonferroni), each comparison may be beyond the threshold with probability
-1e-3 / 16 358 = 6.1e-8, both tails together, which Student's law with 63 degrees of freedom
-gives at |z| = 6.14; the threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12
-then), and stays: at 6.1 the probability is 7.17e-8 for one comparison with 64 draws and
-2.10e-9 with the 512 draws of N = 64 (1.1e-9 for a Gaussian value), so the risk of the whole
-test is 13 532 x 7.17e-8 + 2 826 x 2.10e-9 = 9.76e-4, within 1e-3.
+**The threshold** comes from Student's law. With K draws, z follows Student's law with K - 1 degrees
+of freedom, not the Gaussian one. The test held 16 358 real numbers to the threshold until LF52, and
+the smallest number of draws is 64, so 63 degrees of freedom. For a family-wise risk of 1e-3
+(Bonferroni), each comparison may be beyond the threshold with probability 1e-3 / 16 358 = 6.1e-8,
+both tails together, which Student's law with 63 degrees of freedom gives at |z| = 6.14; the
+threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12 then), and stays: at 6.1 the
+probability is 7.17e-8 for one comparison with 64 draws and 2.10e-9 with the 512 draws of N = 64
+(1.1e-9 for a Gaussian value), so the risk of the whole test was 13 532 x 7.17e-8 + 2 826 x 2.10e-9
+= 9.76e-4, within 1e-3. Since LF52 it is 18 566 x 7.17e-8 + 2 826 x 2.10e-9 = 1.34e-3, 1.01e-3
+without the three other masks: the seed is fixed, so the test is not run at that risk again, and the
+threshold is not raised.
 
 **The number of draws** at N = 128 and N = 256 is 64, the smallest of 16, 32 and 64 that keeps
 that risk: at 6.1 one comparison is beyond the threshold with probability 2.0e-5 with 16 draws

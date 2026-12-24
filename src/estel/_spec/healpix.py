@@ -1015,7 +1015,7 @@ def spec_statistics_centred_healpix(
     M-WIN, M-MASK-HEALPIX, M-S1 to M-S4 and M-CHAN.
 
     1. The data mean removed first, whatever ``standardize`` says (``common.spec_centre_data``).
-    2. The maps of that field (``spec_maps_healpix``) and their windows
+    2. The maps of that field (``spec_maps_linear_healpix``) and their windows
        (``spec_windows_centred_healpix``).
     3. S1, auto and cross, over the valid pixels of its own map, never corrected; S2, S3 and S4
        the covariances ``G - m_{i|k} conj(m_{k|i})`` over the window of their pair (S2 over that
@@ -1268,7 +1268,7 @@ def spec_zero_lowpass_pairs_healpix(
 
     :data:`ZERO_TERMS_DRAWS` random fields, from :data:`ZERO_TERMS_SEED`, give X, centred over
     the window of S1[J], and Φ U_J = Φ|X - ⟨X⟩|, as ``spec_statistics_lowpass_healpix`` builds
-    them (``spec_maps_lowpass_healpix``), and the windows of the pairs
+    them (``spec_maps_lowpass_linear_healpix``), and the windows of the pairs
     (``spec_windows_lowpass_healpix``). A pair is 0 whatever the data where Φ U_J is constant over
     its window on every field: it varies there by less than :data:`ZERO_TERMS_THRESHOLD` of its
     largest absolute value there, or is 0 there. Not from the covariances: on HEALPix data a
@@ -1324,13 +1324,13 @@ def spec_statistics_lowpass_healpix(
     "Storage"), with M-COV, M-WIN, M-S1 to M-S4 and M-CHAN.
 
     As ``cartesian.spec_statistics_lowpass_cartesian``, with the maps of
-    ``spec_maps_lowpass_healpix`` and the windows of ``spec_windows_lowpass_healpix``: the wavelet
-    terms those of ``spec_statistics_centred_healpix`` (LF33); X always centred over its valid
-    pixels, since the plan proves no mean zero on HEALPix data, and every S2, S3 and S4 at J
-    corrected. There is no border. An empty window gives NaN (OP-3); a window of one pixel gives
-    NaN too, for S1 as for S2, S3 and S4 (M-COV, "The window"); so do the pairs whose covariance
-    is 0 whatever the data (``spec_zero_lowpass_pairs_healpix``; M-LOWPASS, "Terms that are 0
-    whatever the data").
+    ``spec_maps_lowpass_linear_healpix`` and the windows of ``spec_windows_lowpass_healpix``: the
+    wavelet terms those of ``spec_statistics_centred_healpix`` (LF33); X always centred over its
+    valid pixels, since the plan proves no mean zero on HEALPix data, and every S2, S3 and S4 at J
+    corrected. There is no border. An empty window gives NaN (OP-3); a window of one pixel gives NaN
+    too, for S1 as for S2, S3 and S4 (M-COV, "The window"); so do the pairs whose covariance is 0
+    whatever the data (``spec_zero_lowpass_pairs_healpix``; M-LOWPASS, "Terms that are 0 whatever
+    the data").
     """
     nb, nc = x.shape[:2]
     pairs = common._channel_pairs(cross_matrix, nc)

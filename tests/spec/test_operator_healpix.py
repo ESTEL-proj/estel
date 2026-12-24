@@ -137,6 +137,20 @@ def _check_masks(plan: Any, levels: Any, invalid: NDArray[np.bool_]) -> None:
             found = masks.wav_invalid[d, j], masks.wav_reweight[d, j]
             brought = check(*found, layer1, down[j:d])
             np.testing.assert_array_equal(masks.layer2[d, j], support(brought, d))
+    # The low-pass filter, the last step of each chain: the field, the modulus of each scale,
+    # then that of X, from its invalid pixels.
+    J, last = len(levels), levels[-1]  # noqa: N806
+    phi = spec.spec_smoothing_healpix(last["nside"], last["cell_ids"])
+    assert set(masks.lowpass_invalid) == {(), *((j,) for j in range(J + 1))}
+
+    def lowpass(history: tuple[int, ...], start: Any, steps: list[Any]) -> NDArray[np.bool_]:
+        found = masks.lowpass_invalid[history], masks.lowpass_reweight[history]
+        return check(*found, start, [*steps, phi])
+
+    of_x = lowpass((), invalid, down)
+    for j in range(J):
+        lowpass((j,), support(field[j], j), down[j:])
+    lowpass((J,), of_x, [])
 
 
 @pytest.mark.maths("M-MASK-HEALPIX", "M-MASK", "M-DOWN-MASK-LINEAR")
@@ -153,7 +167,7 @@ def test_masks_equal_the_oracle_at_nside_8(sky: str, dtype: DType) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.maths("M-MASK-HEALPIX", "M-MASK", "M-DOWN-MASK")
+@pytest.mark.maths("M-MASK-HEALPIX", "M-MASK", "M-DOWN-MASK-LINEAR")
 @pytest.mark.parametrize("dtype", ["float64"])  # the masks are float64 in every dtype
 @pytest.mark.parametrize("name", ["nan_16", "disc_nan_16"])
 def test_masks_equal_the_oracle_on_the_masked_configurations(name: str, dtype: DType) -> None:
