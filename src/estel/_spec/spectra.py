@@ -38,8 +38,11 @@ too; and that of tensor products, M-PS-TENSORPROD (``spec_spectrum_bins_tensor_p
 
 **The physical frequency of each mode** (LF49), last: M-PS-FREQ, also an entry of
 ``docs/maths_step2.md``, ahead of its engine, beside the 2D functions it will replace
-(``spec_mode_frequencies_2d``, ``spec_spectrum_bins_frequency_2d``, ``spec_spectra_frequency_2d``).
-Its frequencies are in cycles per pixel.
+(``spec_mode_frequencies_2d``, ``spec_spectrum_bins_frequency_2d``, ``spec_spectra_frequency_2d``);
+then its 1D axes and its tensor products (``spec_spectrum_bins_frequency_1d``,
+``spec_spectra_frequency_1d``, ``spec_lowpass_window_frequency_tensor_prod``,
+``spec_spectrum_bins_frequency_tensor_prod``, ``spec_spectra_frequency_tensor_prod``), beside the
+functions of LF10. Its frequencies are in cycles per pixel.
 """
 
 from __future__ import annotations
@@ -1162,3 +1165,318 @@ def spec_spectra_frequency_2d(
                 total = (weight * band[:, c1] * band[:, c2]).sum(axis=(-2, -1))
                 ps[:, c1, c2, b] = n_pix / weight.sum() * total / norm[b]
     return {"PS": ps, "method": chosen, "bins": bins}
+
+
+# ---------------------------------------------------------------------- the physical frequency:
+# 1D axes and tensor products (M-PS-FREQ, "1D axes and tensor products"; LF49, task 5), ahead of
+# their engine too.
+
+
+def spec_spectrum_bins_frequency_1d(
+    spatial_shape: tuple[int, ...],
+    J: int | None = None,  # noqa: N803 (maths.md notation)
+    Jmin: int = 0,  # noqa: N803
+    n_bins: int | None = None,
+) -> dict[str, Any]:
+    """The bins of the spectrum of 1D data of ``spatial_shape`` = (N,), each mode at its physical
+    frequency. Implements M-PS-FREQ ("1D axes and tensor products").
+
+    A mode is the integer k₁, in the layout of ``np.fft.fft``, and its frequency f = |k₁| / N
+    cycles per pixel, at most 1/2: every mode is kept. J, J_min, the number of bins, the edges, the
+    centres, the width and the windows are those of ``spec_spectrum_bins_frequency_2d``:
+    W_b(k₁) = exp(-(ln f - ln c_b)² / (2Δ²)) for k₁ ≠ 0, W_b(0) = 0, and Z_b = Σ_{k₁} W_b(k₁) over
+    the N modes. On an even N these are the windows of M-PS-1D; on an odd N, M-PS-1D reads the mode
+    k₁ at |k₁| / (N - 1).
+
+    The borders are those of M-PS-1D, unchanged: ``spec_borders_1d`` on the window read at the
+    frequencies k / (2 N_max), k = 0 … N_max, with N_max = ⌊N/2⌋ (``radial_windows``).
+
+    Returns the keys of ``spec_spectrum_bins_frequency_2d``, ``frequency`` and ``kept`` of shape
+    ``(N,)`` and ``windows`` of shape ``(n_b, N)``.
+    """
+    n = _check_shape_1d(spatial_shape)
+    n_max = n // 2
+    j_ps = math.floor(math.log2(n_max)) - 1 if J is None else int(J)
+    if not 0 <= Jmin <= j_ps - 2:
+        raise ValueError(
+            f"J={j_ps}, J_min={Jmin}: the spectrum requires 0 <= J_min <= J - 2 "
+            "(M-PS-1D, OP-93); pass a smaller Jmin, a larger J, or use longer data."
+        )
+    f_min = CENTRE_FREQUENCY_2D / 2.0 ** (j_ps - 1)
+    f_max = CENTRE_FREQUENCY_2D / 2.0**Jmin
+    n_b = max(4, round(3 * (j_ps - 1 - Jmin))) if n_bins is None else int(n_bins)
+    if n_b < 1:
+        raise ValueError(f"n_bins={n_bins!r}: pass a positive number of bins (M-PS-1D).")
+
+    edges = np.linspace(math.log(f_min), math.log(f_max), n_b + 1)
+    frequency: Array = _radial_index_1d(n) / n
+
+    centers = np.zeros(n_b)
+    windows = np.zeros((n_b, n))
+    radial_windows = np.zeros((n_b, n_max + 1))
+    norm = np.zeros(n_b)
+    for b in range(n_b):
+        log_center = (edges[b] + edges[b + 1]) / 2.0
+        delta = edges[b + 1] - edges[b]
+        centers[b] = math.exp(log_center)
+        for i in range(n):
+            if frequency[i] > 0.0:
+                distance = math.log(frequency[i]) - log_center
+                windows[b, i] = math.exp(-(distance**2) / (2.0 * delta**2))
+        norm[b] = windows[b].sum()
+        for k in range(1, n_max + 1):
+            distance = math.log(k / (2.0 * n_max)) - log_center
+            radial_windows[b, k] = math.exp(-(distance**2) / (2.0 * delta**2))
+
+    return {
+        "J": j_ps,
+        "Jmin": Jmin,
+        "n_bins": n_b,
+        "N_max": n_max,
+        "f_min": f_min,
+        "f_max": f_max,
+        "frequency": frequency,
+        "kept": np.ones(n, dtype=bool),
+        "centers": centers,
+        "windows": windows,
+        "norm": norm,
+        "radial_windows": radial_windows,
+        "borders": spec_borders_1d(radial_windows),
+    }
+
+
+def spec_lowpass_window_frequency_tensor_prod(bins: dict[str, Any], frequency: Array) -> Array:
+    """W_φ(f) at each ``frequency``, in cycles per pixel, for a block whose bins are ``bins`` (the
+    result of ``spec_spectrum_bins_frequency_2d`` or ``spec_spectrum_bins_frequency_1d``).
+    Implements M-PS-FREQ ("1D axes and tensor products": the low-pass bin of M-PS-TENSORPROD).
+
+    W_φ(f) = exp(-f² / (2 sigma²)), with sigma = c_0 exp(-hΔ) / h cycles per pixel, h = √(2 ln 2),
+    c_0 the centre of the first of the n_b bins of the block and Δ the width of its bins in ln f.
+    The cut at 1/2 cycle per pixel is the caller's.
+    """
+    delta = (math.log(bins["f_max"]) - math.log(bins["f_min"])) / int(bins["n_bins"])
+    half = LOWPASS_HALF_MAX_TENSOR_PROD
+    sigma = float(bins["centers"][0]) * math.exp(-half * delta) / half
+    out: Array = np.exp(-(np.asarray(frequency, dtype=np.float64) ** 2) / (2.0 * sigma**2))
+    return out
+
+
+def spec_spectrum_bins_frequency_tensor_prod(
+    spatial_shape: Sequence[int],
+    blocks: Sequence[int],
+    J: Any = None,  # noqa: N803 (maths.md notation)
+    Jmin: Any = 0,  # noqa: N803
+    n_bins: Any = None,
+) -> dict[str, Any]:
+    """The bins of the spectrum of a tensor product, each mode at the physical frequency of its
+    part in each block. Implements M-PS-FREQ ("1D axes and tensor products").
+
+    The arguments are those of ``spec_spectrum_bins_tensor_prod``. Block a has the bins of
+    ``spec_spectrum_bins_frequency_2d`` or ``spec_spectrum_bins_frequency_1d`` on its own sizes.
+    With two blocks or more, each block has its low-pass bin at index 0: W_φ at the frequency of
+    each mode kept (``spec_lowpass_window_frequency_tensor_prod``), 0 at the modes of a 2D block
+    beyond 1/2 cycle per pixel; its centre is 0, Z_φ the sum of W_φ over the modes of the block,
+    and its border that of M-PS-TENSORPROD, the rule of the block (``spec_borders_2d`` or
+    ``spec_borders_1d``) on W_φ read at the frequencies k / (2 N_max), k = 0 … N_max.
+
+    Returns ``lowpass``, ``shape`` and ``blocks`` as ``spec_spectrum_bins_tensor_prod``, with
+    ``joint_windows`` given at the modes of the block: ``(n'_a, N1, N2)`` or ``(n'_a, N)``.
+    """
+    found, sizes = _blocks_and_sizes_tensor_prod(blocks, spatial_shape)
+    n_blocks = len(found)
+    per_j = _per_block_tensor_prod(J, n_blocks, "J")
+    per_jmin = _per_block_tensor_prod(Jmin, n_blocks, "Jmin")
+    per_bins = _per_block_tensor_prod(n_bins, n_blocks, "n_bins")
+    lowpass = n_blocks >= 2
+    out = []
+    for a, n_axes in enumerate(found):
+        build = spec_spectrum_bins_frequency_2d if n_axes == 2 else spec_spectrum_bins_frequency_1d
+        try:
+            block = dict(build(sizes[a], per_j[a], per_jmin[a], per_bins[a]))
+        except ValueError as error:  # the error of the block's geometry, with its block
+            raise ValueError(f"block {a}, of sizes {sizes[a]}: {error}") from error
+        windows, centers = block["windows"], block["centers"]
+        norm, borders = block["norm"], block["borders"]
+        if lowpass:
+            at_modes = spec_lowpass_window_frequency_tensor_prod(block, block["frequency"])
+            window = np.where(block["kept"], at_modes, 0.0)
+            n_max = int(block["N_max"])
+            radial = spec_lowpass_window_frequency_tensor_prod(
+                block, np.arange(n_max + 1) / (2.0 * n_max)
+            )
+            border = (spec_borders_2d if n_axes == 2 else spec_borders_1d)(radial[None])
+            windows = np.concatenate([window[None], windows])
+            centers = np.concatenate([[0.0], centers])
+            norm = np.concatenate([[window.sum()], norm])
+            borders = np.concatenate([border, borders])
+        block["joint_windows"] = windows
+        block["joint_centers"] = centers
+        block["joint_norm"] = norm
+        block["joint_borders"] = borders
+        out.append(block)
+    return {
+        "lowpass": lowpass,
+        "shape": tuple(int(block["joint_windows"].shape[0]) for block in out),
+        "blocks": out,
+    }
+
+
+def spec_spectra_frequency_tensor_prod(
+    array: Any,
+    blocks: Sequence[int],
+    pbc: Sequence[bool],
+    J: Any = None,  # noqa: N803 (maths.md notation)
+    Jmin: Any = 0,  # noqa: N803
+    n_bins: Any = None,
+    method: str = "auto",
+    cross_matrix: Any = None,
+) -> dict[str, Any]:
+    """The power spectrum of a tensor product, ``(Nb, Nc, Nc, n'_0, …, n'_{B-1})``, each mode
+    binned at its physical frequency in each block. Implements M-PS-FREQ ("1D axes and tensor
+    products").
+
+    The arguments, the choice of estimator, the pairs, the filling, the hard masks, the cropped
+    blocks, the prefactors and the errors are those of ``spec_spectra_tensor_prod``
+    (M-PS-TENSORPROD); the bins are those of ``spec_spectrum_bins_frequency_tensor_prod``. For the
+    joint bin b = (b_0, …, b_{B-1}), with f_a the frequency in block a of the mode
+    **k** = (**k**⁽⁰⁾, …, **k**⁽ᴮ⁻¹⁾):
+
+    - W_b(**k**) = ∏_a W⁽ᵃ⁾_{b_a}(f_a), null where a 2D block has f_a > 1/2, and at **k** = 0 for
+      the bin with the low-pass bin in every block; Z_b = Σ_**k** W_b(**k**);
+    - ``fft``: PS_b = (1/Z_b) Σ_**k** W_b(**k**) Re(x̂_{c1}(**k**) conj(x̂_{c2}(**k**)));
+    - the band maps f_b = IFFT(x̂ √W_b), their real part, and for ``pbc_mask``, ``nan_mask`` and
+      ``pbc_nan_mask`` PS_b = N_pix / Σ_n w[n] · (1/Z_b) Σ_n w[n] f_{b,c1}[n] f_{b,c2}[n], with
+      w = M_b, O or M_b O.
+
+    With one block of 2D data the result is that of ``spec_spectra_frequency_2d``. Returns ``PS``,
+    ``method`` and ``bins``.
+    """
+    x = np.asarray(array)
+    if np.iscomplexobj(x):
+        raise ValueError("the data must be real (M-DATA-TENSORPROD); pass a real array.")
+    n_spatial = sum(int(n) for n in blocks)
+    if not n_spatial <= x.ndim <= n_spatial + 2:
+        raise ValueError(
+            f"the array has {x.ndim} axes, and the blocks {tuple(blocks)} have {n_spatial} "
+            "spatial axes; pass them after none, one (channels) or two (batch, channels) leading "
+            "axes (M-DATA-TENSORPROD)."
+        )
+    x = np.array(x, dtype=np.float64).reshape((1,) * (n_spatial + 2 - x.ndim) + x.shape)
+    nb, nc = x.shape[:2]
+    spatial = x.shape[2:]
+    found, sizes = _blocks_and_sizes_tensor_prod(blocks, spatial)
+    bins = spec_spectrum_bins_frequency_tensor_prod(spatial, found, J, Jmin, n_bins)
+    missing = np.isnan(x)
+    chosen = spec_spectrum_method_tensor_prod(bool(missing.any()), pbc, method)
+    if len(list(pbc)) != len(found):
+        raise ValueError(
+            f"pbc={pbc!r}: pass one boolean per block ({len(found)}) (M-DATA-TENSORPROD, OP-4)."
+        )
+    if chosen in ("fft", "pbc_mask") and missing.any():
+        raise ValueError(
+            f"the data have missing pixels, which the estimator {chosen!r} does not accept "
+            '(M-PS-TENSORPROD); use "nan_mask" or "pbc_nan_mask", or "auto".'
+        )
+    pairs = _channel_pairs(cross_matrix, nc)
+    axes = tuple(range(2, 2 + n_spatial))
+    n_pix = int(np.prod(spatial))
+
+    observed: Array = np.asarray(~missing.any(axis=(0, 1)), dtype=np.float64)
+    if chosen in ("nan_mask", "pbc_nan_mask") and not observed.any():
+        raise ValueError(
+            "no pixel is valid in every batch element and channel: the estimator "
+            f"{chosen!r} has nothing to average (M-PS-TENSORPROD); give data with common valid "
+            "pixels."
+        )
+    filled = np.array(x)
+    for batch in range(nb):
+        for c in range(nc):
+            valid = ~missing[batch, c]
+            if (~valid).any():
+                filled[batch, c] = np.where(valid, x[batch, c], x[batch, c][valid].mean())
+
+    # The cropped blocks: those that are not periodic, or every block when all are (the estimator
+    # was then asked for by name).
+    cropped: list[int] = []
+    if chosen in ("pbc_mask", "pbc_nan_mask"):
+        cropped = [a for a in range(len(found)) if not pbc[a]] or list(range(len(found)))
+        for a in cropped:
+            for b, border in enumerate(bins["blocks"][a]["joint_borders"]):
+                if 2 * int(border) >= min(sizes[a]):
+                    raise ValueError(
+                        f"block {a}, bin {b}: its border of {border} pixels covers the whole "
+                        f"block, so the estimator {chosen!r} has nothing to average "
+                        "(M-PS-TENSORPROD); use larger data or fewer bins."
+                    )
+
+    x_hat = np.fft.fftn(filled, axes=axes, norm="ortho")  # (Nb, Nc, *spatial), complex
+    ps = np.full((nb, nc, nc, *bins["shape"]), np.nan, dtype=np.complex128)
+    zero_mode = (0,) * n_spatial
+
+    for joint in itertools.product(*[range(n) for n in bins["shape"]]):
+        window = np.ones(spatial)
+        for a in range(len(found)):
+            at_modes = bins["blocks"][a]["joint_windows"][joint[a]]
+            window = window * _along_block_tensor_prod(at_modes, found, a)
+        if bins["lowpass"] and not any(joint):
+            window[zero_mode] = 0.0  # the mean is left out of the bin that is low-pass everywhere
+        norm = window.sum()
+
+        weight = np.ones(spatial)
+        for a in cropped:
+            border = int(bins["blocks"][a]["joint_borders"][joint[a]])
+            hard = (
+                _hard_mask_2d(sizes[a][0], sizes[a][1], border)
+                if found[a] == 2
+                else _hard_mask_1d(sizes[a][0], border)
+            )
+            weight = weight * _along_block_tensor_prod(hard, found, a)
+        if chosen in ("nan_mask", "pbc_nan_mask"):
+            weight = weight * observed
+        if not weight.any():
+            raise ValueError(
+                f"joint bin {joint}: no observed pixel lies inside its borders, so the estimator "
+                f"{chosen!r} has nothing to average (M-PS-TENSORPROD); use larger data or fewer "
+                "missing pixels."
+            )
+        band = np.fft.ifftn(x_hat * np.sqrt(window), axes=axes, norm="ortho").real  # f_b
+        for c1 in range(nc):
+            for c2 in range(c1, nc):
+                if not pairs[c1, c2]:
+                    continue
+                entry: tuple[Any, ...] = (slice(None), c1, c2, *joint)
+                if chosen == "fft":
+                    product = (x_hat[:, c1] * np.conj(x_hat[:, c2])).real  # (Nb, *spatial)
+                    ps[entry] = (window * product).reshape(nb, -1).sum(axis=-1) / norm
+                else:
+                    total = (weight * band[:, c1] * band[:, c2]).reshape(nb, -1).sum(axis=-1)
+                    ps[entry] = n_pix / weight.sum() * total / norm
+    return {"PS": ps, "method": chosen, "bins": bins}
+
+
+def spec_spectra_frequency_1d(
+    array: Any,
+    pbc: bool,
+    J: int | None = None,  # noqa: N803 (maths.md notation)
+    Jmin: int = 0,  # noqa: N803
+    n_bins: int | None = None,
+    method: str = "auto",
+    cross_matrix: Any = None,
+) -> dict[str, Any]:
+    """The power spectrum of 1D data, ``(Nb, Nc, Nc, n_b)``, each mode binned at its physical
+    frequency |k₁| / N. Implements M-PS-FREQ ("1D axes and tensor products").
+
+    ``array`` is ``(N,)``, ``(Nc, N)`` or ``(Nb, Nc, N)``; the arguments and the errors are those of
+    ``spec_spectra_1d`` (M-PS-1D). The estimators are those of
+    ``spec_spectra_frequency_tensor_prod`` for the one block (N,), which has no low-pass bin
+    (M-PS-TENSORPROD, "One block"). Returns ``PS``, ``method`` and ``bins`` (the result of
+    ``spec_spectrum_bins_frequency_1d``).
+    """
+    x = _promote_1d(array)
+    if not isinstance(pbc, bool | np.bool_):
+        raise ValueError(f"pbc={pbc!r}: pass True or False (M-DATA-1D, OP-4).")
+    bins = spec_spectrum_bins_frequency_1d(x.shape[2:], J, Jmin, n_bins)
+    out = spec_spectra_frequency_tensor_prod(
+        x, (1,), (bool(pbc),), J, Jmin, n_bins, method, cross_matrix
+    )
+    return {"PS": out["PS"], "method": out["method"], "bins": bins}
