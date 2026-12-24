@@ -304,7 +304,7 @@ def _covered(
     x = _field(23 + len(spatial), *spatial)
     ones = [1] * len(blocks)
     stats = tensor_prod.spec_apply_tensor_prod(
-        x, blocks, pbc, ones, L, mask=mask, norm="none", covering=True
+        x, blocks, pbc, ones, L, mask=mask, norm="none", covering=True, flatten=True
     )
     full_turn = stats["full_turn"]
     sets = tensor_prod.spec_canonical_sets_tensor_prod(blocks, ones, L, 2, None, full_turn)
@@ -380,6 +380,14 @@ class TestCanonicalSet:
                 ("floats", (entry["kept"] * (2 - entry["real"])).sum()),
             ):
                 assert found == 2 * counts["auto"][family][key] + counts["cross"][family][key]
+
+    @pytest.mark.parametrize("name", list(CASES))
+    def test_vector_is_that_of_the_set(self, name: str) -> None:
+        """``flatten=True`` with ``covering=True`` flattens the set of the grids over [0, 2π)."""
+        stats, sets, *_ = _case(name)
+        np.testing.assert_array_equal(
+            stats["vector"], common.spec_flatten_canonical(stats, sets), strict=True
+        )
 
     @pytest.mark.parametrize(
         ("blocks", "J", "present", "new"),

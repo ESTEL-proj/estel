@@ -2180,7 +2180,9 @@ def spec_apply_tensor_prod(
             "reference": reference,
         }
     if flatten:  # 6
-        sets = spec_canonical_sets_tensor_prod(blocks, n_scales, n_orient, x.shape[1], cross_matrix)
+        sets = spec_canonical_sets_tensor_prod(
+            blocks, n_scales, n_orient, x.shape[1], cross_matrix, full_turn
+        )
         out["vector"] = common.spec_flatten_canonical(out, sets)
     return out
 

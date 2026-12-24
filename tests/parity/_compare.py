@@ -100,7 +100,7 @@ REMOVED: dict[str, dict[str, Removed]] = {
         "periodic_masked": COV_NORM | {"S3", "S4", "vector"},
     },
     "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"}},
-    "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
+    "synthesis_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
     "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
     "statistics_healpix": dict.fromkeys(("full_8", "full_16_cross", "nan_16"), COV_HEALPIX),
     "synthesis_healpix": {SINGLE: frozenset({"loss", "field", "counts"})},
@@ -184,7 +184,7 @@ references staying compared.
 LF6 on 2D and 1D data adds the low-pass scale and changes no wavelet term: the families above stay
 compared, at the scales of STL (:func:`wavelet_terms`, :func:`lowpass_in_vector`). The losses of
 the 2D syntheses gain its terms: with the spectrum, L-BFGS no longer makes as many iterations and
-evaluations as in STL (``"counts"`` of ``synthesis_ps_2d``); without it, it still does.
+evaluations as in STL (``"counts"`` of ``synthesis_ps_2d``); without it, it still did, until LF20.
 
 LF33 on tensor products: ``var`` of every configuration of ``scattering_tensor_prod`` but the
 standardised one, and the S2 of the scales the plan corrects, alone (the keys ``("S2", j)``):
@@ -231,7 +231,9 @@ vectors of reduced statistics, which stay those of M-FLAT and stay compared (``v
 ``vector_batch_mean`` and ``load_vector`` of ``statistics_default_2d`` and ``statistics_ps_2d``.
 The oracle checks these vectors (``tests/spec/test_statistics.py``, ``tests/spec/test_flatten.py``).
 The losses of the 2D syntheses, already removed, change again: each group of equal coefficients
-counts once.
+counts once. Without the spectrum, L-BFGS then makes 26 evaluations of the loss in its 20
+iterations, where STL makes 25: the ``"counts"`` of ``synthesis_2d`` go, its settings staying
+compared.
 
 LF20 on tensor products: likewise, no coefficient changes, and the flat vector holds the canonical
 set, which keeps one of two conjugate orientations at the scales whose wavelets are all in 1D

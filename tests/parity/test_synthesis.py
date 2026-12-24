@@ -41,17 +41,21 @@ settings and, in 2D, their operators and references are.
 STL does not compute (maths.md M-LOWPASS): with the spectrum, ESTEL makes 18 iterations and 26
 evaluations where STL makes 20 and 24; on HEALPix, 19 iterations where STL makes 20, with the same
 25 evaluations. In these two cases ``"counts"`` is no longer compared; without the spectrum, the
-2D counts are still STL's.
+2D counts were still STL's.
+
+**LF20.** The loss counts each group of equal coefficients once (maths.md M-CANON, "The vector"), so
+the path of L-BFGS changes in the three cases: without the spectrum, ESTEL makes 20 iterations and
+26 evaluations where STL makes 20 and 25, and ``"counts"`` is no longer compared there either. With
+the preconditioning of LF70 too, it makes 17 and 25 with the spectrum; on HEALPix, 19 and 25.
 
 **Other backends.** STL's L-BFGS is PyTorch's, and so are its counts: the comparisons above are
 those of the PyTorch backend. On JAX the L-BFGS is optax's, with another line search (reference,
 §10.3.3; LF1), and the same three syntheses are checked to run and to converge: at most
 ``max_iter`` iterations, losses that never increase, and a last loss at most
-:data:`OTHER_BACKEND_FALL` of the loss after the first iteration. Measured on LF1 (Apple M1 Pro,
-float64, with the preconditioning of LF70), that ratio is 0.030, 0.005 and 0.035 for the three
-cases on JAX, in 20, 20 and 16 iterations, and 0.033, 0.007 and 0.025 on PyTorch, in 20, 18 and
-19. Comparing the syntheses of
-the two backends with each other is the task of cards W2 and W3.
+:data:`OTHER_BACKEND_FALL` of the loss after the first iteration. Measured on LF20 (Apple M1 Pro,
+float64, with the preconditioning of LF70), that ratio is 0.023, 0.004 and 0.040 for the three
+cases on JAX, in 20, 20 and 15 iterations, and 0.028, 0.006 and 0.022 on PyTorch, in 20, 17 and
+19. Comparing the syntheses of the two backends with each other is the task of cards W2 and W3.
 """
 
 from __future__ import annotations
@@ -82,7 +86,7 @@ RTOL = PARITY_RTOL["float64"]
 Part II, §14.3."""
 OTHER_BACKEND_FALL = 0.1
 """On another backend than PyTorch, the largest ratio of the last loss to the loss after the
-first iteration: three times the largest measured, 0.035 (module docstring, "Other backends")."""
+first iteration: 2.5 times the largest measured, 0.040 (module docstring, "Other backends")."""
 
 pytestmark = pytest.mark.maths(
     "M-SYN-TARGET",
