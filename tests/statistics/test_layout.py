@@ -45,7 +45,7 @@ def _field(shape: tuple[int, ...], seed: int = 0) -> NDArray[np.float64]:
 
 
 def _apply(data: Data, J: int, norm: str = "self", **kwargs: Any) -> STStatistics:  # noqa: N803
-    options: dict[str, Any] = {"compute_PS": False if data.ndim == 2 else None}
+    options: dict[str, Any] = {"compute_PS": False}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13
         return STOperator(data, J, **{**options, **kwargs}).apply(data, norm=norm)

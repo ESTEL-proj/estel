@@ -21,7 +21,7 @@ The axes have names, used by ``STStatistics.select`` (transfer document, Part II
 * ``S1``, ``S2``: ``(c1, c2, j, l)``;
 * ``S3``: ``(c1, c2, j2, j3, l2, l3)`` (maths.md M-S3, OP-15);
 * ``S4``: ``(c1, c2, j1, j2, j3, l1, l2, l3)``;
-* ``PS``: ``(c1, c2, bin)``, the 2D power spectrum (maths.md §1.9), when the plan has it: one
+* ``PS``: ``(c1, c2, bin)``, the power spectrum (maths.md §1.9, §2.7), when the plan has it: one
   chunk per channel pair, holding the dense array of its bins (the axis ``bin`` plays the role
   of the orientations of the other families), every entry real (task T4.4).
 
@@ -769,7 +769,7 @@ the bins is named ``bin``, to be thought again with the notation, W5, #71)."""
 
 
 def spectrum_grid(n_bins: int, pairs: NDArray[np.bool_]) -> FamilyGrid:
-    """The family ``"PS"`` of the 2D power spectrum with ``n_bins`` bins (maths.md §1.9, "Channel
+    """The family ``"PS"`` of the power spectrum with ``n_bins`` bins (maths.md §1.9, "Channel
     pairs and layout"; M-CHAN): one chunk per True of ``pairs`` ``(Nc, Nc)``, the pairs c1 ≤ c2
     of ``cross_matrix``, holding the dense array of its bins; one kind, every entry real (one
     float), as the auto S1 and S2, the full grid complex with an imaginary part 0."""

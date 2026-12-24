@@ -10,6 +10,20 @@ Without ``--out`` it writes ``tests/reference/``; without cases, every case of `
 prints each file it writes, its size and the total, and rewrites the manifest from the
 reference files of the directory (``check_reference_manifest.manifest_text``).
 
+**The synthesis references** (card W2; reference, §5.1) are the exception to the oracle:
+syntheses have none, so their references come from ESTEL itself, on the PyTorch backend, on CPU,
+in float64. Their cases are those of ``tools/synthesis_reference.py`` (``SYNTHESIS_CASES``
+here), which says what each stores; a case is written only when it is named, to the subdirectory
+``synthesis/`` of the directory, with a manifest of its own, since their counter is
+``SYNTHESIS_REFERENCE``::
+
+    uv run python tools/make_reference.py synthesis_2d synthesis_healpix
+
+They are not written by default: their last bits depend on the machine and on the versions of
+the dependencies, so a file written again elsewhere differs, within the tolerances of its tests,
+and a changed file needs a bump of its counter. The rest of this docstring is about the
+reference values of the oracle.
+
 **Inputs.** The cases are the STL parity cases that produce statistics (``tools/stl_parity/
 cases/``), listed in ``CASES``. The inputs of each are rebuilt from its definition, with its own
 functions, parameters and seeds, in the order of its ``run()``; where its parity fixture exists
@@ -72,13 +86,21 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from check_reference_manifest import MANIFEST, manifest_text
+import synthesis_reference
+from check_reference_manifest import DIRECTORY, MANIFEST, manifest_text
 from estel._spec import cartesian, common, healpix, spectra, tensor_prod
+from version_impact import COUNTERS
 
 REPO = Path(__file__).resolve().parents[1]
 CASES_DIR = REPO / "tools" / "stl_parity" / "cases"
 FIXTURES = REPO / "tests" / "parity" / "fixtures"
 OUT = REPO / "tests" / "reference"
+SYNTHESIS_CASES = synthesis_reference.CASES
+"""The cases of the synthesis references (card W2), written to ``synthesis/`` when named."""
+SYNTHESIS = synthesis_reference.SUBDIRECTORY
+SYNTHESIS_DIRECTORY = COUNTERS["SYNTHESIS_REFERENCE"]
+"""The repository path of the synthesis references, the directory of their counter:
+``DIRECTORY`` and ``SYNTHESIS`` (``tests/tools/test_make_reference.py`` checks it)."""
 FORMAT = 1
 FFT_ROUNDING = 1e-14
 """How far the inputs of a case built with an FFT may differ from its parity fixture, relative
@@ -879,27 +901,44 @@ def stored_values(arrays: Mapping[str, Array], config: str) -> dict[str, Array]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=OUT, help="directory (tests/reference/)")
-    parser.add_argument("cases", nargs="*", help=f"cases (default: all): {', '.join(CASES)}")
+    parser.add_argument(
+        "cases",
+        nargs="*",
+        help=f"cases (default: all of the oracle's): {', '.join(CASES)}; the synthesis "
+        f"references, only when named: {', '.join(SYNTHESIS_CASES)}",
+    )
     args = parser.parse_args(argv)
-    unknown = sorted(set(args.cases) - set(CASES))
+    unknown = sorted(set(args.cases) - set(CASES) - set(SYNTHESIS_CASES))
     if unknown:
-        parser.error(f"unknown cases {unknown}; choose among {sorted(CASES)}.")
-    args.out.mkdir(parents=True, exist_ok=True)
+        parser.error(
+            f"unknown cases {unknown}; choose among {sorted(CASES)} and, for the synthesis "
+            f"references, {sorted(SYNTHESIS_CASES)}."
+        )
+    names = args.cases or list(CASES)
     total = 0
-    for name in args.cases or list(CASES):
+    written: dict[Path, str] = {}  # each directory written, and its path in the repository
+    for name in names:
         start = time.perf_counter()
-        built = build(name)
-        problems = check_inputs(name, built)
-        if problems:
-            print("\n".join(problems), file=sys.stderr)
-            print(
-                f"{name}: the rebuilt inputs differ from its parity fixture; nothing written.",
-                file=sys.stderr,
-            )
-            return 1
-        use_fixture_inputs(name, built)
-        path = args.out / f"{name}.npz"
-        write_npz(path, arrays_of(name, built))
+        if name in SYNTHESIS_CASES:
+            directory, repository = args.out / SYNTHESIS, SYNTHESIS_DIRECTORY
+            arrays = synthesis_reference.arrays_of(name)
+        else:
+            directory, repository = args.out, DIRECTORY
+            built = build(name)
+            problems = check_inputs(name, built)
+            if problems:
+                print("\n".join(problems), file=sys.stderr)
+                print(
+                    f"{name}: the rebuilt inputs differ from its parity fixture; nothing written.",
+                    file=sys.stderr,
+                )
+                return 1
+            use_fixture_inputs(name, built)
+            arrays = arrays_of(name, built)
+        directory.mkdir(parents=True, exist_ok=True)
+        written[directory] = repository
+        path = directory / f"{name}.npz"
+        write_npz(path, arrays)
         size = path.stat().st_size
         total += size
         digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
@@ -909,8 +948,10 @@ def main(argv: list[str] | None = None) -> int:
     if any(module.startswith("STL_main") for module in sys.modules):
         print("STL was imported: the reference values must not depend on it.", file=sys.stderr)
         return 1
-    (args.out / MANIFEST).write_text(manifest_text(args.out))
-    print(f"{args.out / MANIFEST} written; {total / 1e6:.3f} MB of reference files written.")
+    for directory, repository in written.items():
+        (directory / MANIFEST).write_text(manifest_text(directory, repository))
+        print(f"{directory / MANIFEST} written.")
+    print(f"{total / 1e6:.3f} MB of reference files written.")
     return 0
 
 
