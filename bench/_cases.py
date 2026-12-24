@@ -45,7 +45,8 @@ class Case:
     """One benchmark case: a field of one batch element, and the operator's parameters. A 2D
     field by default; with ``blocks``, a tensor product of those blocks (``"2D"``, ``"1D"``, in
     axis order; task T3.2), with one J, one L and one ``pbc`` per block, measured on ESTEL
-    only; with ``geometry = "healpix"``, a full sky of ``shape = [12 · 4^depth]`` pixels in the
+    only, its ``mask_holes`` in its first block, 2D, and constant along the others (LF8); with
+    ``geometry = "healpix"``, a full sky of ``shape = [12 · 4^depth]`` pixels in the
     NESTED ordering (task T5.7), measured on ESTEL only, with missing pixels in discs of the
     angular radii ``mask_discs``, in degrees; with ``geometry = "1D"``, a 1D field of
     ``shape = [N]`` (LF62), measured on ESTEL only, whose ``mask_holes`` are the lengths of its
@@ -162,8 +163,8 @@ SPECTRUM_METHODS = ("fft", "pbc_mask", "nan_mask", "pbc_nan_mask")
 @dataclass(frozen=True)
 class Inputs:
     """The inputs of a case, as the measured processes read them: the field and the second
-    field, ``(1, Nc, N, M)`` in the dtype of the run, and the missing pixels (True = missing),
-    ``(N, M)``, or None."""
+    field, ``(1, Nc, *shape)`` in the dtype of the run, and the missing pixels (True = missing),
+    of the shape of the case, or None."""
 
     case: Case
     dtype: str
@@ -191,11 +192,11 @@ def load_cases(path: Path = CASES_FILE) -> tuple[Settings, dict[str, Case]]:
         raise ValueError(f"{path}: dtype={settings.dtype!r}; set it to one of {DTYPES}.")
     for case in cases.values():
         _check_geometry(path, case)
-        if case.tensor_prod and case.mask_holes:
+        if case.tensor_prod and case.mask_holes and case.blocks[0] != "2D":
             raise ValueError(
-                f"{path}: case {case.name!r} is a tensor product, whose cases build no mask yet "
-                "(the cost of masks in tensor products is measured with the benchmark of step "
-                "2, LF62; task 4 of LF8): remove mask_seed and mask_holes."
+                f"{path}: case {case.name!r}: mask_holes of a tensor product are square holes of "
+                'its first block, constant along the others: put the "2D" block first, or remove '
+                "mask_seed and mask_holes."
             )
         named = case.spectrum_method in SPECTRUM_METHODS
         if (not named) if case.spectrum else bool(case.spectrum_method):
@@ -300,32 +301,37 @@ def input_mask(case: Case) -> NDArray[np.bool_] | None:
     """The missing pixels of a case (True = missing), or None: square holes of the sides
     ``mask_holes`` (segments of these lengths on a 1D field), each placed by a seeded uniform
     draw, drawn again while it touches a hole already placed. The holes do not overlap, so the
-    missing fraction is exact."""
+    missing fraction is exact. In a tensor product the holes are those of its first block, 2D,
+    constant along the others (LF8, task 4): a coast, or a fixed gap, in space-time data."""
     if case.mask_seed is None:
         return None
     if case.healpix:
         return _mask_healpix(case, case.mask_seed)
     rng = np.random.default_rng(case.mask_seed)
-    missing = np.zeros(case.shape, dtype=bool)
+    shape = case.shape[:2] if case.tensor_prod else case.shape
+    missing = np.zeros(shape, dtype=bool)
     for side in case.mask_holes:
-        if side > min(case.shape):
+        if side > min(shape):
             raise ValueError(
-                f"case {case.name!r}: a hole of side {side} does not fit in {case.shape}; "
+                f"case {case.name!r}: a hole of side {side} does not fit in {shape}; "
                 "use smaller mask_holes."
             )
         for _ in range(10_000):
             # One draw per axis, in axis order: a 2D case draws its row, then its column, as
             # before 1D cases existed, so that the masks of the earlier cases are unchanged.
-            corner = [int(rng.integers(0, n - side + 1)) for n in case.shape]
+            corner = [int(rng.integers(0, n - side + 1)) for n in shape]
             hole = tuple(slice(start, start + side) for start in corner)
             if not missing[hole].any():
                 missing[hole] = True
                 break
         else:
             raise ValueError(
-                f"case {case.name!r}: no room left for a hole of side {side} in {case.shape}; "
+                f"case {case.name!r}: no room left for a hole of side {side} in {shape}; "
                 "use fewer or smaller mask_holes."
             )
+    if case.tensor_prod:
+        along = missing.reshape(shape + (1,) * (len(case.shape) - 2))
+        return np.ascontiguousarray(np.broadcast_to(along, case.shape))
     return missing
 
 

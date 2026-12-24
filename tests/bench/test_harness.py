@@ -129,6 +129,7 @@ def test_cases_file_holds_the_cases_of_step_2() -> None:
         "healpix-default-64": (49152,),
         "tensor-prod-2d1d-default-32": (32, 32, 16),
         "tensor-prod-2d1d-default-64": (64, 64, 32),
+        "tensor-prod-2d1d-masked-64": (64, 64, 32),
         "tensor-prod-2d1d1d-default-16": (16, 16, 8, 8),
         "2d-synthesis-64": (64, 64),
         "2d-synthesis-256": (256, 256),
@@ -146,6 +147,14 @@ def test_cases_file_holds_the_cases_of_step_2() -> None:
         # The 1D blocks of a tensor product have two orientations, 1D data one.
         assert ((4, 2, 2)[: len(spatial)] if case.blocks else 1 if case.one_d else 4) == case.L
     assert [name for name, case in cases.items() if case.source] == ["2d-synthesis-64"]
+    # LF8, task 4: the same case with and without a mask, whose holes are constant in time.
+    masked, whole = cases["tensor-prod-2d1d-masked-64"], cases["tensor-prod-2d1d-default-64"]
+    changed = {"name": whole.name, "mask_seed": None, "mask_holes": ()}
+    assert Case(**{**asdict(masked), **changed}) == whole
+    mask = input_mask(masked)
+    assert mask is not None
+    assert (mask == mask[:, :, :1]).all()
+    assert mask[:, :, 0].sum() == sum(side**2 for side in masked.mask_holes)
     synthesis = {name: case.synthesis_iterations for name, case in cases.items()}
     assert {name for name, n in synthesis.items() if n} == {"2d-synthesis-64", "2d-synthesis-256"}
 
@@ -305,6 +314,12 @@ def test_harness_measures_a_tiny_healpix_sky(
                  pbc=(False, False), seed=1, target_seed=2, blocks=("2D", "1D"), defaults=True),
             id="tensor-prod",
         ),
+        pytest.param(
+            Case(name="tiny-tensor-prod", shape=(16, 16, 8), channels=1, J=(2, 1), L=(4, 1),
+                 pbc=(False, False), seed=1, target_seed=2, blocks=("2D", "1D"), defaults=True,
+                 mask_seed=3, mask_holes=(3,)),
+            id="tensor-prod-masked",
+        ),
     ],
 )  # fmt: skip
 def test_harness_measures_the_geometries_of_step_2(
@@ -317,6 +332,8 @@ def test_harness_measures_the_geometries_of_step_2(
     arrays = _measured(case, tmp_path)
     assert case.estel_only
     assert ("PS" in arrays) == case.spectrum
+    mask = input_mask(case)
+    assert mask is None or not arrays["gradient"][..., mask].any()  # not read
     oracle = _oracle(case, tmp_path)
     used = check_against_oracle(case, arrays, oracle, "float32")["tolerance_used"]
     if not case.defaults:
@@ -539,6 +556,13 @@ _PLANE = "[cases.c]\nshape = [32, 32]\nchannels = 1\nJ = 2\nL = 4\npbc = false\n
         ),
         pytest.param(
             _PLANE + 'target_seed = 2\nsource = "sst"\n', "leave it out for seeded", id="source"
+        ),
+        pytest.param(
+            '[cases.c]\nblocks = ["1D", "2D"]\nshape = [8, 16, 16]\nchannels = 1\nJ = [1, 2]\n'
+            "L = [2, 4]\npbc = [true, true]\nseed = 1\ntarget_seed = 2\nmask_seed = 3\n"
+            "mask_holes = [3]\n",
+            'put the "2D" block first',
+            id="holes-of-a-1d-block",
         ),
         pytest.param(
             _PLANE + "target_seed = 2\nsynthesis_iterations = 5\n",

@@ -43,7 +43,7 @@ def _data(inputs: Inputs, field: NDArray[Any]) -> estel.Data:
     case = inputs.case
     if case.tensor_prod:
         blocks = [BLOCKS[name] for name in case.blocks]
-        return estel.DataTensorProd(field, blocks, pbc=list(cast(Any, case.pbc)))
+        return estel.DataTensorProd(field, blocks, inputs.mask, pbc=list(cast(Any, case.pbc)))
     if case.healpix:
         return estel.DataHealpix(field, mask=inputs.mask)
     if case.one_d:

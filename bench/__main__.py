@@ -828,15 +828,19 @@ def unchecked_cases(
 
 def _can_run(source: Path, case: Case) -> bool:
     """Whether the ESTEL exported at ``source`` can run ``case``: a tensor product needs
-    ``STOperatorTensorProd`` (task T3.2), a HEALPix case ``STOperator`` on HEALPix data (task
-    T5.6), a synthesis ``synthesize_from_maps`` (task T6.1, after both), the default
-    path on 1D data its power spectrum (LF10, #442); the earlier commits cannot run them."""
+    ``STOperatorTensorProd`` (task T3.2) and, masked, the masks of LF8, a HEALPix case
+    ``STOperator`` on HEALPix data (task T5.6), a synthesis ``synthesize_from_maps`` (task T6.1,
+    after both), the default path on 1D data its power spectrum (LF10, #442); the earlier
+    commits cannot run them."""
     if case.one_d and case.defaults:
         data = source / "estel" / "data" / "_cartesian.py"
         return data.is_file() and "_has_spectrum" in data.read_text()
     if case.synthesis_iterations:
         init = source / "estel" / "__init__.py"
         return init.is_file() and "synthesize_from_maps" in init.read_text()
+    if case.tensor_prod and case.mask_holes:  # the masks of tensor products came with LF8
+        masks = source / "estel" / "data" / "_masks.py"
+        return masks.is_file() and "class MaskMapsTensorProd" in masks.read_text()
     if case.tensor_prod:
         init = source / "estel" / "__init__.py"
         return init.is_file() and "STOperatorTensorProd" in init.read_text()
@@ -1007,7 +1011,9 @@ def run_comparison(args: argparse.Namespace) -> Path:
         expected = _expected(work, case, digest)
         if not all(_can_run(sides[k]["source"], case) for k in "ab"):
             needed = (
-                "STOperatorTensorProd (task T3.2)"
+                "the masks of tensor products (LF8)"
+                if case.tensor_prod and case.mask_holes
+                else "STOperatorTensorProd (task T3.2)"
                 if case.tensor_prod
                 else "STOperator on HEALPix data (task T5.6)"
                 if case.healpix

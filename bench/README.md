@@ -35,6 +35,7 @@ default path of its operator, with one channel and the default J and L of the ge
 | `healpix-default-32`, `healpix-default-64` | full sky, `nside` 32 and 64 | 4, 4 and 5, 4 | none | HEALPix maps |
 | `tensor-prod-2d1d-default-32` | 32 × 32 × 16 | (3, 2), (4, 2) | non-periodic | space and time, small |
 | `tensor-prod-2d1d-default-64` | 64 × 64 × 32 | (4, 3), (4, 2) | non-periodic | the 2D+1D data that the STOC deliverable times, with half its time steps |
+| `tensor-prod-2d1d-masked-64` | the same, four square holes in space, constant in time, 5.3 % of the pixels | (4, 3), (4, 2) | non-periodic | the cost of a mask in space-time data (LF8) |
 | `tensor-prod-2d1d1d-default-16` | 16 × 16 × 8 × 8 | (2, 1, 1), (4, 2, 2) | non-periodic | its 2D+1D+1D data, with half the points on each axis |
 | `2d-synthesis-64` | 64 × 64, turbulence | 4, 4 | periodic | a synthesis, 100 iterations |
 | `2d-synthesis-256` | 256 × 256 | 6, 4 | periodic | a synthesis, 100 iterations |
