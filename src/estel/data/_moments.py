@@ -7,8 +7,9 @@ second order (reference, §3.2.3):
 
 * :func:`modulus`: |z| with the double ``where`` of ``docs/agents/differentiation.md``, so that
   exact zeros (zero-filled missing pixels, constant regions) give no NaN in the gradients;
-* :func:`divide`: STL's ``divide(x, y, epsilon, pow)``, ``x / (y + ε)^pow``, used by the cross
-  S1 terms with ``y = |x|``, ``ε = 1e-8`` and ``pow = 1/2`` (M-S1, OP-16);
+* :func:`divide`: STL's ``divide(x, y, epsilon, pow)``, ``x / (y + ε)^pow``, made safe where
+  ``y + ε`` vanishes, used by the cross S1 terms with ``y = |x|``, ``pow = 1/2`` and an ε
+  relative to each map (M-S1, M-S1-EPS);
 * :func:`sum_valid` and :func:`cov_sum_valid`: the weighted sums of the means of M-NOT, before
   the division by their denominator, which the loop adds across the partitions of the data
   (``_global_sum``) and then divides. The weights are the windows of the plan
@@ -57,16 +58,25 @@ def modulus(x: Any) -> Any:
     return xp.where(positive, root, 0 * square)
 
 
-def divide(x: Any, y: Any, eps: float = 1e-8, pow: float = 1.0) -> Any:
-    """``x / (y + eps)^pow``, STL's regularised division (``divide(epsilon, pow)``; M-S1, OP-16).
+def divide(x: Any, y: Any, eps: Any, pow: float = 1.0) -> Any:
+    """``x / (y + eps)^pow`` where ``y + eps > 0``, and ``0 · x`` elsewhere: the safe form of
+    STL's regularised division (``divide(epsilon, pow)``), which the cross S1 takes with
+    ``y = |x|``, ``pow = 1/2`` and an ``eps`` relative to each map (maths.md M-S1-EPS).
 
-    ``y`` is real and non-negative (a modulus), so ``y + eps > 0`` and the power is smooth: the
-    result is differentiable to any order. ``x`` may be complex.
+    ``y`` is real and non-negative (a modulus), and ``eps`` real and non-negative, a number or
+    an array that broadcasts against ``y``; ``x`` may be complex. ``y + eps`` vanishes only where
+    both do: with the ``eps`` of M-S1-EPS, on a map that is null over its whole window. The
+    double ``where`` of :func:`modulus` gives 0 there, with zero first and second derivatives
+    (reference, §3.2.3, rule 3): ``p = y + eps > 0``, and the result is
+    ``where(p, x / where(p, y + eps, 1)^pow, 0 · x)``. The branch ``0 · x`` keeps a NaN of ``x``.
+    Derivatives flow through ``eps`` as through ``x`` and ``y``.
     """
     xp = _registry.backend_object_of(x).xp
     if _is_complex(xp, y):
         raise TypeError("divide: the denominator is a modulus, real and non-negative.")
-    return x / (y + eps) ** pow
+    total = y + eps
+    positive = total > 0
+    return xp.where(positive, x / xp.where(positive, total, xp.ones_like(total)) ** pow, 0 * x)
 
 
 def crop(x: Any, window: Any) -> Any:

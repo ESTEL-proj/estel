@@ -56,6 +56,8 @@ from tests.parity._compare import (
     load_fixture,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
+    without_removed_means,
 )
 
 CASE = "statistics_healpix"
@@ -460,7 +462,10 @@ def test_statistics_equal_the_fixture(name: str) -> None:
         expected("field"), nside, cell_ids, config["J"], 4, options["mask"]
     )
     for family in common.SCATTERING:
-        assert_parity(moments[family], expected(f"vanilla_{family}"))
+        found, stl = moments[family], expected(f"vanilla_{family}")
+        if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+            found, stl = without_cross_s1(found), without_cross_s1(stl)
+        assert_parity(found, stl)
     vanilla = spec.spec_apply_healpix(expected("field"), norm="none", **options)
     reference = common.spec_reference(vanilla, config["norm_batch_mean"])
     stored = common.spec_normalize(vanilla, reference)
@@ -478,10 +483,16 @@ def test_statistics_equal_the_fixture(name: str) -> None:
             if not compares(CASE, name, key):
                 continue
             scale = float(np.sqrt(np.max(raw_var))) if family == "mean" else None
-            found = stats[family]
+            found, stl = stats[family], expected(f"{kind}_{family}")
             if family in SCALE_AXES:  # at STL's scales, without the low-pass scale J (LF6)
-                found = wavelet_terms(found, expected(f"{kind}_{family}"), family)
-            assert_parity(found, expected(f"{kind}_{family}"), scale=scale)
+                found = wavelet_terms(found, stl, family)
+            if family == "S1":
+                # The S1 means removed one by one (the keys ("S1", j) of REMOVED; LF52), and the
+                # cross S1, no longer STL's (LF28; M-S1-EPS), on both sides.
+                found, stl = (
+                    without_cross_s1(without_removed_means(g, CASE, name)) for g in (found, stl)
+                )
+            assert_parity(found, stl, scale=scale)
 
     def reduce(stats: dict[str, Any], iso: bool, angular: bool, scale: bool) -> dict[str, Any]:
         out = common.spec_iso(stats) if iso else stats

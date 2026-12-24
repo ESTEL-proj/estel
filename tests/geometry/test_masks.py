@@ -1,4 +1,5 @@
-"""Unit tests of the static masks and reweighting maps (maths.md M-DOWN-MASK, M-MASK; T2.1).
+"""Unit tests of the static masks and reweighting maps (maths.md M-DOWN-MASK-LINEAR, M-MASK;
+T2.1).
 
 Small cases computed by hand. Parity with STL is in ``tests/parity/test_masks.py``. The maps are
 built in NumPy float64 whatever the run's dtype and backend (tag N of reference, §9.4).
@@ -113,17 +114,26 @@ def test_threshold_reweighting_and_invalid_pixels() -> None:
 def test_layer_masks_chain_the_levels() -> None:
     """With K = 1 the footprint is one pixel: layer 1 of scale j, at its level d = j, is the
     layer-0 mask of level d, and layer 2 of the scales (j3, j2 < j3) is layer 1 of j2 brought
-    down to the level of j3."""
+    down to the level of j3. The missing fraction goes down with no threshold between the steps
+    (M-DOWN-MASK-LINEAR): 1, 0, 0, 1/2 at level 1, then 1/2 and 1/4."""
     mask = np.array([True, True, False, False, False, False, True, False])
     maps = build_mask_maps_cartesian(mask, (0, 1, 2), H_AVG_1D, 1, 0.5, pbc=True)
     np.testing.assert_array_equal(maps.layer1[0], mask)
     np.testing.assert_array_equal(maps.layer1[1], maps.smooth_invalid[1])
     np.testing.assert_array_equal(maps.layer2[(1, 1)], maps.layer1[1])
     np.testing.assert_array_equal(maps.layer2[(2, 0)], maps.wav_invalid[(2, 0)])
-    # STL downsamples the thresholded mask of the previous level, not its fraction.
+    # The fraction of the previous level goes down, not its thresholded mask, as in 1.0.0, where
+    # the second pixel of level 2 had f = 0. The chain of a scale starts from its layer-1 mask,
+    # 0 or 1: that of scale 1, thresholded at level 1, has f = 0 there.
     np.testing.assert_array_equal(maps.smooth_invalid[1], [True, False, False, False])
     np.testing.assert_array_equal(maps.smooth_invalid[2], [False, False])
-    np.testing.assert_allclose(maps.smooth_reweight[2], [2.0, 1.0])
+    np.testing.assert_allclose(maps.smooth_reweight[2], [2.0, 4 / 3])
+    np.testing.assert_allclose(maps.wav_reweight[(2, 0)], [2.0, 4 / 3])
+    np.testing.assert_allclose(maps.wav_reweight[(2, 1)], [2.0, 1.0])
+    # At τ = 0.33 the first pixel of level 2, half missing, is invalid.
+    strict = build_mask_maps_cartesian(mask, (0, 1, 2), H_AVG_1D, 1, 0.33, pbc=True)
+    np.testing.assert_array_equal(strict.smooth_invalid[2], [True, False])
+    np.testing.assert_allclose(strict.smooth_reweight[2], [0.0, 4 / 3])
 
 
 def test_build_mask_maps_rejects_a_kernel_not_summing_to_one() -> None:

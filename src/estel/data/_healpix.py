@@ -15,7 +15,7 @@ The geometry hooks apply the static tables of each level that the wavelet operat
   them by the wavelet operator (task T5.7), so that ``gather_weighted`` gives the convolution as
   real pairs at once (M-CONV-HEALPIX; reference, §3.1, rule 6);
 * ``_downsample``: the decimation with ``gather_weighted`` then ``segment_sum`` (M-DOWN-HEALPIX),
-  normalised as M-DOWN-MASK with a mask;
+  one step of a chain of M-DOWN-MASK-LINEAR with a mask;
 * ``_crop_weights``: no border (M-MASK-HEALPIX), every pixel of the level.
 
 The stencils are gathered by batches of :data:`_STENCIL_BATCH_ROWS` rows inside the L0
@@ -157,7 +157,6 @@ class DataHealpix(Data):
     ndim: ClassVar[int] = 1
     """The number of spatial axes of the array, 1: the pixels lie on one axis, though the sphere
     is a 2D surface."""
-    _nan_threshold: ClassVar[float] = 0.33
     _geometry: ClassVar[str] = "healpix"
 
     __slots__ = ("_cell_ids", "_depth")
@@ -313,12 +312,12 @@ class DataHealpix(Data):
         self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
     ) -> Any:
         """One step of maths.md M-DOWN-HEALPIX, from ``level`` to ``level + 1``, with the
-        :class:`DownTablesHealpix` of the step in ``weights.kernel``; normalised as M-DOWN-MASK
-        with missing values: invalid input pixels set to 0 (never read, OP-27), then the
-        reweighting 1 / (1 - f) of the output (M-MASK-HEALPIX). A complex map is decimated part by
-        part. With ``decimate=False``, the low-pass filter Φ at ``level`` (M-LOWPASS, "HEALPix"):
-        the same step with the tables of the smoothing without its decimation, whose output has
-        the pixels of ``level``."""
+        :class:`DownTablesHealpix` of the step in ``weights.kernel``. With missing values
+        (M-DOWN-MASK-LINEAR): the invalid input pixels set to 0 (never read, OP-27) where ``valid``
+        is given, and the output multiplied by the reweighting 1 / (1 - f) where ``reweight`` is; a
+        numerator otherwise. A complex map is decimated part by part. With ``decimate=False``, the
+        low-pass filter Φ at ``level`` (M-LOWPASS, "HEALPix"): the same step with the tables of the
+        smoothing without its decimation, whose output has the pixels of ``level``."""
         owner = "DataHealpix._downsample"
         self._check_array(x, level, "_downsample")
         tables, valid, reweight = weights
@@ -327,11 +326,6 @@ class DataHealpix(Data):
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{owner}: pass the DownTablesHealpix of the step in DownsampleWeights.kernel, "
                 f"built by the wavelet operator; got {type(tables).__name__}."
-            )
-        if (valid is None) != (reweight is None):
-            raise ValueError(
-                f"{owner}: pass both the valid input pixels and the reweighting map (data with "
-                "missing values), or neither."
             )
         backend = _registry.backend_named(self._backend)
         xp = backend.xp

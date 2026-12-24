@@ -54,6 +54,22 @@ def _lowpass(*J: int) -> Removed:  # noqa: N803 (maths.md notation)
     return frozenset(("S1", j) for j in scales if any(a == n for a, n in zip(j, J, strict=True)))
 
 
+def _s1(*scales: int) -> Removed:
+    """The keys of the S1 and S2 means of ``scales``."""
+    return frozenset(("S1", j) for j in scales)
+
+
+def _masked_1d(J: int, *equal: tuple[Any, ...]) -> Removed:  # noqa: N803 (maths.md notation)
+    """LF52 on masked 1D data, where τ goes from 0.5 to 0.33: the keys of every mean at the
+    levels 1 … J - 1 of a plan fixture, but those of ``equal``, whose windows are STL's still."""
+    keys: set[tuple[Any, ...]] = set()
+    for j3 in range(1, J):
+        keys.add(("S1", j3))
+        for j2 in range(j3 + 1):
+            keys |= {("S3", j2, j3), *(("S4", j1, j2, j3) for j1 in range(j2 + 1))}
+    return frozenset(keys - set(equal))
+
+
 VAR = frozenset({"var"})
 """LF33 on data whose mean is not zero: ``var`` is the variance, its reference ``var_ref`` too."""
 COV = frozenset({"S2", "var"})
@@ -71,19 +87,21 @@ REMOVED: dict[str, dict[str, Removed]] = {
     "scattering_2d": {
         **dict.fromkeys(("periodic", "cross_matrix"), VAR),
         "open": LF57 | COV,
-        "masked_open": LF57 | COV | {("S1", 1)},
-        "masked_periodic": COV | {"S3", "S4", ("S1", 1), ("S1", 2)},
-        "standardized": LF57 | {"S2"},
-        "deep_open": LF57 | COV | {("S1", 2), ("S1", 3)},
+        "masked_open": LF57 | COV | _s1(1, 2),
+        "masked_periodic": COV | {"S3", "S4"} | _s1(1, 2),
+        "standardized": LF57 | {"S2"} | _s1(2),
+        "deep_open": LF57 | COV | _s1(2, 3),
     },
     "scattering_1d": {
         **dict.fromkeys(("periodic", "cross_matrix"), VAR),
-        **dict.fromkeys(("open", "masked_open", "conjugate", "deep_open"), LF57 | COV),
-        "masked_periodic": COV | {"S3", "S4"},
-        "standardized": LF57 | {"S2"},
+        **dict.fromkeys(("open", "conjugate"), LF57 | COV),
+        "masked_open": LF57 | COV | _s1(1, 2),
+        "deep_open": LF57 | COV | _s1(1, 2, 3),
+        "masked_periodic": COV | {"S3", "S4"} | _s1(1, 2, 3),
+        "standardized": LF57 | {"S2"} | _s1(1, 2, 3),
     },
     "scattering_l2_2d": {"periodic": VAR, "open": LF57 | COV},
-    "scattering_rect_2d": {"periodic": VAR, "masked_open": LF57 | COV},
+    "scattering_rect_2d": {"periodic": VAR, "masked_open": LF57 | COV | _s1(2)},
     "statistics_2d": {
         **dict.fromkeys(("periodic", "cross_matrix"), VAR),
         **dict.fromkeys(("masked_batch_mean", "deep_open"), LF57 | COV_NORM),
@@ -102,12 +120,28 @@ REMOVED: dict[str, dict[str, Removed]] = {
     "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"}},
     "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
     "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
-    "statistics_healpix": dict.fromkeys(("full_8", "full_16_cross", "nan_16"), COV_HEALPIX),
+    "statistics_healpix": {
+        **dict.fromkeys(("full_8", "full_16_cross"), COV_HEALPIX),
+        "nan_16": COV_HEALPIX | _s1(2),
+    },
     "synthesis_healpix": {SINGLE: frozenset({"loss", "field", "counts"})},
     # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
     # S2 mean, M-CROP leaves it no pixel, so that mean alone is empty since LF57 (OP-3).
-    "plan_2d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
-    "plan_1d": {"open": LF57 | {("S1", 3)}, "masked_open": LF57, "deep_open": LF57},
+    "plan_2d": {
+        "open": LF57 | {("S1", 3)},
+        "masked_open": LF57,
+        "deep_open": LF57,
+        "masked_periodic": frozenset(
+            {("S3", 0, 2), ("S4", 0, 0, 2), ("S4", 0, 1, 2), ("S4", 0, 2, 2)}
+        ),
+    },
+    "plan_1d": {
+        "open": LF57 | {("S1", 3)},
+        "masked_open": LF57 | _s1(1, 2),
+        "deep_open": LF57 | _s1(1, 2, 3),
+        "masked_periodic": _masked_1d(3, ("S4", 0, 2, 2)),
+        "deep_periodic": _masked_1d(4, ("S3", 0, 3), ("S4", 0, 0, 3), ("S4", 0, 2, 3)),
+    },
     "empty_means_1d": {"deep_open": LF57},
     # Tensor products: S3 and S4 of every configuration with an open block; with J = 3 (G), the
     # S1 and S2 means of the 8 x 4 level of the 2D block too (scale 2 of block 0, every scale of
@@ -218,7 +252,27 @@ LF6 on HEALPix data adds the low-pass scale, which STL does not compute there, a
 wavelet term: ``mean`` and the raw S1 stay compared, at the scales of STL (:func:`wavelet_terms`).
 The loss of ``synthesis_healpix`` gains the low-pass terms, and L-BFGS no longer makes as many
 iterations as in STL (19 against 20, with the same 25 evaluations): its ``"counts"`` go, its
-settings staying compared."""
+settings staying compared.
+
+LF28, the ε of the cross S1 relative to each map (maths.md M-S1-EPS), changes the cross-channel
+S1, c1 ≠ c2, of every configuration that has a cross pair, in every geometry, by 10⁻⁸ to 10⁻⁷ of
+its value on these fields: beyond the float64 tolerance, below the float32 one. It has no key
+here, since it does not depend on the configuration: every float64 test that compares an S1 grid
+with STL's, raw, normalised or reduced, leaves the values of its cross-channel entries out on both
+sides (:func:`without_cross_s1`), and every float64 test that compares a flat vector drops them
+from both vectors (:func:`cross_s1_in_vector`). The float32 comparisons keep them. The auto S1 of
+every channel, and every other family, stay compared as before.
+
+LF52, the masks through linear downsamplings (maths.md M-DOWN-MASK-LINEAR), on 1D, 2D and HEALPix
+data with missing values: the S1 means of the scales whose level is reached by two downsamplings or
+more in 2D and on HEALPix data, by one or more in 1D, where τ goes from 0.5 to 0.33 too
+(:func:`_s1`), and the windows of the
+plan fixtures that change with them (:func:`_masked_1d`); S2 to S4 of these configurations were
+removed by LF57 and LF33. Each key was found by comparing scale by scale, so that a mean that
+stays STL's stays compared. The masks themselves are compared with STL's where the two rules are
+the same, and at every level through the blocks of tensor products, which keep STL's rule
+(``tests/parity/test_masks.py``); on HEALPix data, those of one decimation
+(``tests/parity/test_operator_healpix.py``)."""
 
 
 def compares(case: str, config: str, what: str | tuple[Any, ...]) -> bool:
@@ -329,6 +383,45 @@ def lowpass_in_vector(
             last = np.arange(grid.shape[axis]) == grid.shape[axis] - 1
             at_lowpass |= last.reshape(-1, *(1,) * (grid.ndim - 1 - axis))
         kept = at_lowpass[~np.isnan(grid)]
+        found.append(np.repeat(kept, 2) if flatten_complex and family in ("S3", "S4") else kept)
+    return np.concatenate(found)
+
+
+def _cross_channels(grid: NDArray[Any]) -> NDArray[np.bool_]:
+    """The cross-channel entries, c1 ≠ c2, of a full grid ``(Nb, Nc, Nc, …)``."""
+    found = np.zeros(grid.shape, dtype=bool)
+    found[:, ~np.eye(grid.shape[1], dtype=bool)] = True
+    return found
+
+
+def without_cross_s1(grid: Any, dtype: str = "float64") -> NDArray[Any]:
+    """A full grid of S1, ``(Nb, Nc, Nc, …)``, raw, normalised or reduced, ESTEL's or STL's, with
+    0 at every cross-channel entry, c1 ≠ c2, that exists: the cross S1, whose ε is relative to
+    each map since LF28 (maths.md M-S1-EPS), no longer STL's constant 10⁻⁸, in every configuration
+    and geometry. Applied to both grids, it leaves the values of the cross S1 out of the
+    comparison with STL; its NaN stay, so that ESTEL's cross terms are still those of STL, and
+    the auto S1 of every channel stays compared. In float32 the grid is returned as it is: the
+    change, 2·10⁻⁷ of the largest coefficient at most, is below that tolerance, and the cross S1
+    stays compared with STL there."""
+    out = np.array(grid, copy=True)
+    if dtype == "float64":
+        out[_cross_channels(out) & ~np.isnan(out)] = 0.0
+    return out
+
+
+def cross_s1_in_vector(
+    grids: Mapping[str, Any], families: Sequence[str], flatten_complex: bool = True
+) -> NDArray[np.bool_]:
+    """Which coefficients of a flat vector are cross-channel S1, which LF28 changed (maths.md
+    M-S1-EPS): as :func:`lowpass_in_vector`, from the full grid of each of ``families``, in the
+    order of the vector. A vector is compared with STL's without them, on both sides:
+    ESTEL's as ``to_vector(mask_st=~(lowpass | cross))``, STL's, which has no low-pass term, as
+    ``expected[..., ~cross[~lowpass]]``."""
+    found = []
+    for family in families:
+        grid = np.asarray(grids[family])
+        cross = _cross_channels(grid) if family == "S1" else np.zeros(grid.shape, dtype=bool)
+        kept = cross[~np.isnan(grid)]
         found.append(np.repeat(kept, 2) if flatten_complex and family in ("S3", "S4") else kept)
     return np.concatenate(found)
 

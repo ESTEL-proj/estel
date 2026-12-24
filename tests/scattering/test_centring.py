@@ -221,17 +221,13 @@ def test_periodic_data_without_mask_keep_the_statistics_of_1_0_0(
 # ---------------------------------------------------------------------- windows of one pixel
 
 ONE_PIXEL = [
-    # The window of W_2 x keeps one pixel, as in TestOnePixel (tests/spec); four means keep none.
+    # The window of W_2 x keeps one pixel, as in TestOnePixel (tests/spec); 12 means keep none.
     pytest.param(
         Data1D,
         (1, 2, 32),
-        ((7,), (8,)),
+        ((22,), (23,)),
         3,
-        (
-            ("S1", 2),
-            *(("S3", j2, 2) for j2 in (0, 1)),
-            *(("S4", j1, j2, 2) for j1, j2 in ((0, 0), (0, 1), (1, 1))),
-        ),
+        (("S1", 2), ("S3", 0, 2), ("S4", 0, 0, 2)),
         (),
         id="1d-scale",
     ),
@@ -245,16 +241,15 @@ ONE_PIXEL = [
         (),
         id="2d-pair",
     ),
-    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[0; J] alone, whose sigma(0) is left
-    # out, so S3 is empty once normalised.
+    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[J; J] alone, and no wavelet term.
     pytest.param(
         Data1D,
         (1, 1, 8),
-        ((1,), (2,)),
+        ((2,),),
         2,
-        (("S1", 0), ("S3", 2, 2), ("S4", 0, 2, 2)),
+        (("S1", 0), ("S3", 0, 2), ("S4", 0, 0, 2)),
         (1,),
-        id="1d-empty-family",
+        id="1d-no-wavelet-term",
     ),
 ]
 
@@ -284,8 +279,8 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
 ) -> None:
     """Over a window of one pixel (M-COV, "The window"), S1 and S2 together, S3 and S4 are not
     computed: named by the plan, absent from the vector, NaN in the full grid exactly where the
-    oracle has NaN, raw and normalised, even where a whole family is left with no coefficient;
-    the other coefficients equal the oracle's, and the gradient of the statistics is finite."""
+    oracle has NaN, raw and normalised, even where no wavelet term of a family is left; the
+    other coefficients equal the oracle's, and the gradient of the statistics is finite."""
     data = _with_missing(geometry, shape, missing)
     operator = _operator(data, J, 2)
     assert _plan(operator).one_pixel == one_pixel
@@ -307,8 +302,9 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
         np.testing.assert_allclose(
             got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
         )
-    if empty_scales:  # S3 holds no coefficient once normalised: M-COV, "The window"
-        assert np.isnan(_numpy(stats.full_grid("S3"))).all() == (norm == "self")
+    if empty_scales:  # of S3, the term of the low-pass filter alone, raw and normalised
+        kept = np.argwhere(~np.isnan(_numpy(stats.full_grid("S3"))))
+        np.testing.assert_array_equal(np.unique(kept[:, 3:5], axis=0), [[J, J]])
     for name, *scales in one_pixel:
         for family in ("S1", "S2") if name == "S1" else (name,):
             grid = _numpy(stats.full_grid(family))
@@ -336,10 +332,9 @@ _ADVICE = (
     [
         pytest.param(
             0,
-            4,
-            "6 mean(s) have a single pixel left after the missing values and the border crop: S1 "
-            "and S2 (j=2); S3 (j2=0, j3=2); S3 (j2=1, j3=2); S4 (j1=0, j2=0, j3=2); S4 (j1=0, "
-            "j2=1, j3=2); S4 (j1=1, j2=1, j3=2).",
+            12,
+            "3 mean(s) have a single pixel left after the missing values and the border crop: S1 "
+            "and S2 (j=2); S3 (j2=0, j3=2); S4 (j1=0, j2=0, j3=2).",
             id="1d-scale-and-empty",
         ),
         pytest.param(

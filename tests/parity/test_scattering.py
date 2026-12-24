@@ -30,7 +30,10 @@ configurations, and LF33 (maths.md M-COV), var where the data mean is not zero, 
 or masked data and the S1 means of masked 2D data that moved, are no longer compared
 (``tests/parity/_compare.py``, ``REMOVED``); every other family and S1 mean of every
 configuration, and every check of the fixtures, stay. STL has no low-pass scale: ESTEL's grids are
-compared with STL's on the wavelet terms, every entry of STL's (LF6; ``wavelet_terms``).
+compared with STL's on the wavelet terms, every entry of STL's (LF6; ``wavelet_terms``). The
+cross-channel S1, whose ε is relative to each map since LF28 (maths.md M-S1-EPS), is left out in
+every configuration in float64 (``without_cross_s1``); it stays in float32, and the auto S1 in
+both.
 
 Slow: the configuration ``scattering_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
 tier only (``MARKS``).
@@ -54,6 +57,7 @@ from tests.parity._compare import (
     load_fixture,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
     without_removed_means,
 )
 
@@ -150,6 +154,8 @@ def test_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
             # The S1 means removed one by one (the keys ("S1", j) of REMOVED), on both sides.
             actual = without_removed_means(actual, case, name)
             expected = without_removed_means(expected, case, name)
+            # The cross S1, whose ε is no longer STL's (LF28; M-S1-EPS), on both sides.
+            actual, expected = (without_cross_s1(g, dtype) for g in (actual, expected))
         if compares(case, name, family):
             assert_parity(actual, expected, dtype)
     if config.get("standardize", False):

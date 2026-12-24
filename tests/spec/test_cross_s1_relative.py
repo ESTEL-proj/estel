@@ -1,11 +1,11 @@
-"""The oracle of the cross S1 with an ε relative to each map, M-S1-EPS (``docs/maths_step2.md``
-§6.14; register card LF28), written ahead of its engine (``docs/agents/value_changes.md``), with
+"""The oracle of the cross S1 with an ε relative to each map, M-S1-EPS (``docs/maths.md``
+§1.16; register card LF28), written ahead of its engine (``docs/agents/value_changes.md``), with
 its independent check.
 
 The function tested is ``common.spec_cross_s1_summand``, the summand ``r_1 conj(r_2)`` of the
 cross S1; the cross S1 is its mean over the window of the S1 of its scale
-(``common.spec_first_moment_window``). No statistic of the oracle calls it yet. The independent
-check:
+(``common.spec_first_moment_window``). Since LF28's engine, every statistics function of the
+oracle calls it. The independent check:
 
 - **a sum written pixel by pixel** (``TestPixelByPixel``), with the scalars of the standard
   library: ε_c from the sum of the moduli over the window, the division with its branch, the mean;
@@ -17,12 +17,12 @@ check:
 - **the covariance of the card's goal** (``TestCovariance``), on the maps and the windows that
   the oracle of each geometry builds (2D, 1D, a tensor product, HEALPix; borders, masks, mixed
   scales and the low-pass scale): x_c → a x_c multiplies the cross S1 by √a for one channel and
-  by a for both, to rounding, for a = 10⁻⁶ and 10⁶, where the formula of M-S1 with ε = 10⁻⁸ is
+  by a for both, to rounding, for a = 10⁻⁶ and 10⁶, where the formula of 1.0.0 with ε = 10⁻⁸ is
   off by more than 10⁻³ at a = 10⁻⁶; and a < 0;
 - **the values that the study of 23 December 2026 measured** with a prototype in the library
   (``TestMeasuredValues``): on fields of unit scale the study found the cross S1 to move by
   2·10⁻⁸ to 2·10⁻⁷ of its largest coefficient against 1.0.0, with a bias against η → 0 of 0.9 to
-  1.0 η; the oracle has 1.9·10⁻⁸ to 7.1·10⁻⁸ and 0.94 to 1.15 η on the cases here, and the tests
+  1.0 η; the oracle has 1.9·10⁻⁸ to 7.1·10⁻⁸ and 0.80 to 1.15 η on the cases here, and the tests
   bound them by 10⁻⁸ to 3·10⁻⁷ and by η/2 to 2 η.
 
 Then the parts of the entry that have no formula to compare with: the safe division (a null map,
@@ -50,6 +50,8 @@ from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-S1-EPS")
 ETA = common.S1_ETA
+EPSILON_1_0_0 = 1e-8
+"""The constant ε of the cross S1 of 1.0.0, STL's, which M-S1-EPS replaced (OP-16)."""
 
 
 def _close(actual: Any, expected: Any) -> None:
@@ -69,10 +71,10 @@ def _cross_s1(z1: Any, z2: Any, window: Any, eta: float = ETA) -> Any:
 
 
 def _cross_s1_absolute(z1: Any, z2: Any, window: Any) -> Any:
-    """The cross S1 of M-S1, with ε = 10⁻⁸, as the oracle of 1.0.0 writes it."""
+    """The cross S1 of 1.0.0, with the constant ε = 10⁻⁸ of STL, as its oracle wrote it."""
     with np.errstate(invalid="ignore"):  # NaN at the invalid pixels
-        r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-        r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
+        r1 = z1 / np.sqrt(np.abs(z1) + EPSILON_1_0_0)
+        r2 = z2 / np.sqrt(np.abs(z2) + EPSILON_1_0_0)
         summand = r1 * np.conj(r2)
     return common.spec_first_moment_window(summand, window)
 
@@ -223,10 +225,10 @@ def _cartesian(ndim: int, shape: tuple[int, ...], J: int, L: int, pbc: bool, inv
     def scales(factors: tuple[float, float]) -> list[tuple[str, Any, Any]]:
         x = _scaled(_field(28, 2, 2, *shape), factors)
         field, _ = common.spec_centre_data(x, ndim, invalid, False)
-        maps = cartesian.spec_maps_cartesian(field, ndim, J, L, pbc, invalid)
+        maps = cartesian.spec_maps_linear_cartesian(field, ndim, J, L, pbc, invalid)
         windows = cartesian.spec_windows_centred_cartesian(shape, J, L, pbc, maps)
         out = [(f"j={j}", maps["first"][j], windows["S1"][j]) for j in range(J)]
-        lowpass = cartesian.spec_maps_lowpass_cartesian(field, ndim, J, L, pbc, invalid)
+        lowpass = cartesian.spec_maps_lowpass_linear_cartesian(field, ndim, J, L, pbc, invalid)
         windows = cartesian.spec_windows_lowpass_cartesian(shape, J, L, pbc, lowpass)
         low = lowpass["X"] if windows["proved"] else _centre(lowpass["X"], windows["S1"])
         return [*out, ("low-pass", low, windows["S1"])]
@@ -234,32 +236,42 @@ def _cartesian(ndim: int, shape: tuple[int, ...], J: int, L: int, pbc: bool, inv
     return scales
 
 
+PRODUCT = ((2, 1), (1, 1), (4, 2), (False, True))
+"""The blocks, J, L and the periodicity of the tensor product."""
+
+
 def _tensor_prod(factors: tuple[float, float]) -> list[tuple[str, Any, Any]]:
-    blocks, J, L, pbc, lowpass = (2, 1), (1, 1), (4, 2), (False, True), (True, True)  # noqa: N806
+    blocks, J, L, pbc = PRODUCT  # noqa: N806
     x = _scaled(_field(29, 1, 2, 8, 8, 8), factors)
     field, _ = common.spec_centre_data(x, 3, None, False)
-    maps = tensor_prod.spec_maps_tensor_prod(field, blocks, J, L, pbc, lowpass, None)
-    windows = tensor_prod.spec_windows_centred_tensor_prod(
-        x.shape[2:], blocks, J, L, pbc, lowpass, maps
-    )
     out = []
-    for j, z in maps["first"].items():
-        window = windows["S1"][j]
-        # The map with the low-pass filter in every block is centred over its window.
-        centred = j == J and windows["centred"][j]
-        out.append((f"j={j}", _centre(z, window) if centred else z, window))
+    for j in np.ndindex(*(n + 1 for n in J)):  # J_a, the low-pass scale of block a (M-LOWPASS)
+        z, invalid = tensor_prod.spec_first_layer_lowpass_tensor_prod(
+            field, None, blocks, j, J, L, pbc
+        )
+        window = tensor_prod.spec_map_window_lowpass_tensor_prod(
+            x.shape[2:], blocks, J, L, pbc, None, j, invalid
+        )
+        # The map with the low-pass filter in every block is centred over its window, one block
+        # being open.
+        out.append((f"j={j}", _centre(z, window) if j == J else z, window))
     return out
 
 
-def _healpix(factors: tuple[float, float]) -> list[tuple[str, Any, Any]]:
+def _mask_healpix() -> Any:
     invalid = np.zeros(12 * 16, dtype=bool)
     invalid[[5, 6, 100]] = True
+    return invalid
+
+
+def _healpix(factors: tuple[float, float]) -> list[tuple[str, Any, Any]]:
+    invalid = _mask_healpix()
     x = _scaled(_field(30, 1, 2, 12 * 16), factors)
     field, _ = common.spec_centre_data(x, 1, invalid, False)
-    maps = healpix.spec_maps_healpix(field, 4, None, 2, 2, invalid)
+    maps = healpix.spec_maps_linear_healpix(field, 4, None, 2, 2, invalid)
     windows = healpix.spec_windows_centred_healpix(2, maps)
     out = [(f"j={j}", maps["first"][j], windows["S1"][j]) for j in range(2)]
-    lowpass = healpix.spec_maps_lowpass_healpix(field, 4, None, 2, 2, invalid)
+    lowpass = healpix.spec_maps_lowpass_linear_healpix(field, 4, None, 2, 2, invalid)
     window = healpix.spec_windows_lowpass_healpix(2, lowpass)["S1"]
     # On HEALPix data the plan proves no mean zero: X is always centred (M-COV).
     return [*out, ("low-pass", _centre(lowpass["X"], window), window)]
@@ -280,12 +292,43 @@ GEOMETRIES = {
 }
 
 
+def _statistics_of(geometry: str) -> Any:
+    """S1 of the oracle's statistics of the field of ``geometry``, raw and not standardised."""
+    raw: dict[str, Any] = {"norm": "none", "standardize": False}
+    if geometry == "2d-open-mask":
+        x = _field(28, 2, 2, 32, 32)
+        return cartesian.spec_apply(x, 2, False, _mask_2d(), 2, 4, **raw)["S1"]
+    if geometry == "1d-periodic":
+        return cartesian.spec_apply(_field(28, 2, 2, 64), 1, True, None, 3, 2, **raw)["S1"]
+    if geometry == "healpix-mask":
+        x = _field(30, 1, 2, 12 * 16)
+        return healpix.spec_apply_healpix(x, mask=_mask_healpix(), J=2, L=2, **raw)["S1"]
+    blocks, J, L, pbc = PRODUCT  # noqa: N806
+    x = _field(29, 1, 2, 8, 8, 8)
+    return tensor_prod.spec_apply_tensor_prod(x, blocks, pbc, J, L, **raw)["S1"]
+
+
+@pytest.mark.parametrize("geometry", list(GEOMETRIES))
+def test_the_mean_modulus_is_the_auto_s1_of_the_statistics(geometry: str) -> None:
+    """The maps and the windows of these cases are those of the statistics, at every scale: ε_c is
+    η times the auto S1 of channel c before any normalisation (M-S1-EPS, "The map and its
+    mean")."""
+    s1 = np.asarray(_statistics_of(geometry))  # (Nb, Nc, Nc, *scales, *orientations)
+    n_blocks = (s1.ndim - 3) // 2
+    scales = np.ndindex(*s1.shape[3 : 3 + n_blocks])
+    for scale, (_, z, window) in zip(scales, GEOMETRIES[geometry]((1.0, 1.0)), strict=True):
+        mean = common.spec_window_mean(np.abs(z), window)
+        for c in (0, 1):
+            auto = s1[(slice(None), c, c, *scale)]  # NaN at the orientations Φ has not
+            _close(mean[:, c].reshape(-1), auto[~np.isnan(auto)].real)
+
+
 @functools.cache
 def _cross_s1_of(
     geometry: str, factors: tuple[float, float], absolute: bool = False
 ) -> dict[str, Any]:
     """The cross S1 of channels 0 and 1 at every scale of a geometry, the channels of the field
-    multiplied by ``factors``: M-S1-EPS, or M-S1 with ε = 10⁻⁸ (``absolute``)."""
+    multiplied by ``factors``: M-S1-EPS, or 1.0.0 with ε = 10⁻⁸ (``absolute``)."""
     rule = _cross_s1_absolute if absolute else _cross_s1
     return {
         label: rule(z[:, 0], z[:, 1], window) for label, z, window in GEOMETRIES[geometry](factors)
@@ -357,7 +400,7 @@ class TestCovariance:
 class TestMeasuredValues:
     def test_the_change_against_the_absolute_epsilon(self, geometry: str) -> None:
         """On fields of unit scale the cross S1 moves by a few 10⁻⁸ of its largest coefficient
-        against M-S1 (the study: 2·10⁻⁸ to 2·10⁻⁷; here 1.9·10⁻⁸ to 7.1·10⁻⁸): more than the
+        against 1.0.0 (the study: 2·10⁻⁸ to 2·10⁻⁷; here 1.9·10⁻⁸ to 7.1·10⁻⁸): more than the
         float64 tolerance of the reference values, less than the float32 one."""
         new, old = _cross_s1_of(geometry, (1.0, 1.0)), _cross_s1_of(geometry, (1.0, 1.0), True)
         change = _error(new, old, 1.0)
@@ -368,7 +411,7 @@ class TestMeasuredValues:
         self, geometry: str, eta: float
     ) -> None:
         """max |S_η - S_0| / max |S_0| is between η/2 and 2 η (the study: 0.9 to 1.0 η; here
-        0.94 to 1.15 η)."""
+        0.80 to 1.15 η)."""
         scales = GEOMETRIES[geometry]((1.0, 1.0))
         limit = {label: _cross_s1(z[:, 0], z[:, 1], w, 0.0) for label, z, w in scales}
         biased = {label: _cross_s1(z[:, 0], z[:, 1], w, eta) for label, z, w in scales}

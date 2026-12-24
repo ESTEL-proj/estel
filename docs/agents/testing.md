@@ -9,7 +9,7 @@ Summary of the reference, [§5 — Tests, reference values, tolerances](../refer
 | Backend conformance | each L0 primitive vs NumPy float64, values and gradients |
 | Spec parity | ESTEL vs the `_spec` oracle, float64, small inputs, every combination (`make test-spec`) |
 | Reference values | seeded inputs and stored outputs in `tests/reference/*.npz`, including normalisation references; every backend and dtype |
-| Invariances | time reversal, scaling, constant shift, batch/channel/block permutations, all-valid mask = no mask, single-block tensor product = the Cartesian geometry of its block; rotations come with the joint design of the filters (reference, §10.7.10) |
+| Invariances | time reversal, scaling, constant shift, batch/channel/block permutations, all-valid mask = no mask, single-block tensor product = the Cartesian geometry of its block, without missing values (LF52); rotations come with the joint design of the filters (reference, §10.7.10) |
 | Differentiation | the table of [differentiation.md](differentiation.md), float64 |
 | Synthesis | the API (runs, checkpoints, resumes), one comparison with STL over the first iterations (T6.1, full tier), and the synthesis references of card W2: the loss over the first iterations and the fields after them, stored in `tests/reference/synthesis/*.npz` per backend (PyTorch, float64), versioned by `SYNTHESIS_REFERENCE` (`tests/reference/test_synthesis.py`, full tier, float64 only) |
 | maths ↔ spec ↔ tests | every `M-` ID has a `_spec` function and a test, and vice versa (`tools/check_maths_ids.py`); an oracle function written ahead of its engine cites its ID in `docs/maths_step2.md`, and needs a test too ([value_changes.md](value_changes.md)) |

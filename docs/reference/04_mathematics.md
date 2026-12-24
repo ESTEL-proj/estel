@@ -52,6 +52,8 @@ After 1.0.0, a point of the mathematics is fixed in four steps, never silently:
 | M-WIN (`docs/maths.md` §1.13; LF33) | The windows of the means: one window per pair | 2 |
 | M-COV (`docs/maths.md` §1.14; LF33) | Centred covariances | 2 |
 | M-LOWPASS (`docs/maths.md` §1.15; LF6, LF60) | The low-pass filter in every geometry and in S3/S4, and the crop of its terms | 2 |
+| M-S1-EPS (`docs/maths.md` §1.16; LF28) | The ε of the cross S1, relative to each map | 2 |
+| M-DOWN-MASK-LINEAR (`docs/maths.md` §1.17; LF52) | Masks through linear downsamplings, with one threshold, on 1D, 2D and HEALPix data | 2 |
 | M-MASK-TENSORPROD (`docs/maths.md` §3.11; LF8) | NaN masks in tensor products | 2 |
 | none yet (LF7) | Positive spectrum estimator for non-periodic data | 2 |
 | M-CANON | The canonical coefficient set, for the compact layout | 2 |

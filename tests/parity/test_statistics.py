@@ -23,7 +23,10 @@ the s2 reference on open or masked data, are no longer compared (``tests/parity/
 ``REMOVED``); every other family and reference of every configuration, their reductions, the
 vectors where they still match, and the checks of the fixtures stay. STL has no low-pass scale:
 ESTEL's grids and vectors are compared with STL's on the wavelet terms, every entry of STL's (LF6;
-``wavelet_terms``, ``lowpass_in_vector``).
+``wavelet_terms``, ``lowpass_in_vector``). The cross-channel S1, whose ε is relative to each map
+since LF28 (maths.md M-S1-EPS), is left out of the float64 comparisons of the grids and of the
+vectors, on both sides (``without_cross_s1``, ``cross_s1_in_vector``); it stays in float32, and the
+auto S1 in both.
 
 Slow: the configuration ``statistics_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
 tier only (``MARKS``).
@@ -46,10 +49,12 @@ from tests.parity._compare import (
     SCALE_AXES,
     assert_parity,
     compares,
+    cross_s1_in_vector,
     load_fixture,
     lowpass_in_vector,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
 )
 
 CASES: dict[str, type[Data2D] | type[Data1D]] = {"statistics_2d": Data2D, "statistics_1d": Data1D}
@@ -203,6 +208,8 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
             actual = np.asarray(stats.full_grid(family))
             if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
                 actual = wavelet_terms(actual, expected, family)
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                actual, expected = (without_cross_s1(g, dtype) for g in (actual, expected))
             assert_parity(actual, expected, dtype, scale=scale)
 
 
@@ -215,6 +222,8 @@ def test_reduced_statistics_equal_stl(case: str, name: str, dtype: DType) -> Non
         for family in (f for f in families if compares(case, name, f)):
             expected = run.expected(name, f"{key}_{family}")
             actual = wavelet_terms(run.reduced[key].full_grid(family), expected, family)
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                actual, expected = (without_cross_s1(g, dtype) for g in (actual, expected))
             assert_parity(actual, expected, dtype)
 
 
@@ -223,13 +232,20 @@ def test_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
     """``to_vector`` is STL's ``to_flatten(flatten_complex=True)``, OP-37 included; the
     coefficients it leaves out (structural, OP-3, OP-30, missing scales of ``scale_cosine``) are
     decided statically, and are exactly the NaN STL removes. The terms of the low-pass scale, which
-    STL does not compute (LF6), are dropped with ``mask_st``."""
+    STL does not compute (LF6), are dropped with ``mask_st``; so is the cross S1, whose ε is no
+    longer STL's (LF28; M-S1-EPS), from both vectors, in float64."""
     run = _run(case, name, dtype)
     reduced = run.reduced["iso_angular_scale"]
     for stats, key in ((run.stored, "vector"), (reduced, "vector_reduced")):
         grids = {family: stats.full_grid(family) for family in FAMILIES}
-        vector = stats.to_vector(mask_st=~lowpass_in_vector(grids, FAMILIES))
-        assert_parity(np.asarray(vector), run.expected(name, key), dtype)
+        lowpass = lowpass_in_vector(grids, FAMILIES)
+        cross = cross_s1_in_vector(grids, FAMILIES)
+        assert cross.any()  # every configuration has a cross pair
+        if dtype == "float32":  # the change of the cross S1 is below the float32 tolerance
+            cross = np.zeros_like(cross)
+        vector = stats.to_vector(mask_st=~(lowpass | cross))
+        expected = run.expected(name, key)[..., ~cross[~lowpass]]
+        assert_parity(np.asarray(vector), expected, dtype)
 
 
 @pytest.mark.parametrize(("case", "name"), _configs(without_a_diagonal=True))
