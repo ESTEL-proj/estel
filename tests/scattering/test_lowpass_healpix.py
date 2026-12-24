@@ -77,7 +77,11 @@ def test_the_table_of_the_lowpass_filter_is_the_oracles(
 # ---------------------------------------------------------------------- the coefficients
 
 
-@pytest.mark.parametrize(("depth", "J", "count", "kept"), [(3, 2, 390, 306), (6, 5, 2806, 2416)])
+@pytest.mark.parametrize(
+    ("depth", "J", "count", "kept"),
+    [(3, 2, 390, 306), (6, 5, 2806, 2416)],
+    ids=["3-2-390", "6-5-2806"],
+)
 def test_the_counts_read_from_the_layout(
     depth: int,
     J: int,  # noqa: N803 (maths.md notation)
