@@ -331,14 +331,13 @@ class DataCartesian(Data):
         are kept, 4 (k₁² N₂² + k₂² N₁²) ≤ N₁² N₂², in integers, so that a mode at 1/2 cycle per
         pixel is; and their weight, 2, or 1 where the last frequency is 0 or, for an even last
         size, N/2: a column that is its own mirror. Sizes even or odd (LF61). On 1D data the
-        frequency is |k₁| / (2 ⌊N/2⌋), the unit of maths.md §2.7, which is |k₁| / N on an even N
-        only: LF49 gives an odd N its exact frequency later (its tasks 5 and 6)."""
-        *leading, last = (int(n) for n in spatial_shape)
+        frequency is |k₁| / N, at most 1/2, so every mode is kept."""
+        sizes = tuple(int(n) for n in spatial_shape)
+        *leading, last = sizes
         half = np.arange(last // 2 + 1)
         ks = [
             np.concatenate([np.arange(0, (n + 1) // 2), np.arange(-(n // 2), 0)]) for n in leading
         ]
-        sizes = (*leading, last) if leading else (2 * (last // 2),)  # the unit of 1D data (§2.7)
         along = np.meshgrid(
             *(k / n for k, n in zip((*ks, half), sizes, strict=True)), indexing="ij"
         )

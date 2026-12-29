@@ -491,13 +491,13 @@ def geometry_class(name: str) -> type[Data]:
 
 
 class SpectrumGrids(NamedTuple):
-    """What the hook ``_spectrum_grids`` gives the bins of the power spectrum (maths.md §1.9, §2.7),
-    in NumPy, on the modes its Fourier transform keeps: for Cartesian data the half plane of the
-    real FFT, ``(N₁, ⌊N₂/2⌋ + 1)`` or ``(⌊N/2⌋ + 1,)``."""
+    """What the hook ``_spectrum_grids`` gives the bins of the power spectrum (maths.md §1.19), in
+    NumPy, on the modes its Fourier transform keeps: for Cartesian data the half plane of the real
+    FFT, ``(N₁, ⌊N₂/2⌋ + 1)`` or ``(⌊N/2⌋ + 1,)``."""
 
     frequency: NDArray[np.float64]
     """The frequency of each mode, in cycles per pixel, with no rounding: √((k₁/N₁)² + (k₂/N₂)²) in
-    2D (maths.md §1.19), |k₁| / (2 ⌊N/2⌋) in 1D (§2.7)."""
+    2D, |k₁| / N in 1D (maths.md §1.19)."""
     kept: NDArray[np.bool_]
     """The modes the bins read: those within 1/2 cycle per pixel, tested in integers, the others
     having no weight in any bin."""
