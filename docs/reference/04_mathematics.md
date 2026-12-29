@@ -55,6 +55,6 @@ After 1.0.0, a point of the mathematics is fixed in four steps, never silently:
 | M-CANON (`docs/maths.md` §1.16; LF20) | The canonical coefficient set, for the compact layout | 2 |
 | M-S1-EPS (`docs/maths.md` §1.17; LF28) | The ε of the cross S1, relative to each map | 2 |
 | M-DOWN-MASK-LINEAR (`docs/maths.md` §1.18; LF52) | Masks through linear downsamplings, with one threshold, on 1D, 2D and HEALPix data | 2 |
-| M-PS-FREQ (`docs/maths.md` §1.19; LF49) | The bins of the 2D spectrum at the physical frequency of each mode | 2 |
+| M-PS-FREQ (`docs/maths.md` §1.19; LF49) | The bins of the 2D and 1D spectra at the physical frequency of each mode | 2 |
 | M-MASK-TENSORPROD (`docs/maths.md` §3.11; LF8) | NaN masks in tensor products | 2 |
 | none yet (LF7) | Positive spectrum estimator for non-periodic data | 2 |
