@@ -279,6 +279,10 @@ def test_errors_name_the_block_and_what_to_do() -> None:
         STOperatorTensorProd(_data(field, mask=_hole((16, 16))), spectrum_method="fft")
     with pytest.raises(ValueError, match=r"Jmin=1: these options act only on the power spectrum"):
         STOperatorTensorProd(_data(field), compute_PS=False, Jmin=1)
+    with pytest.raises(ValueError, match=r"n_bins=\[None, 3\]: these options act only"):
+        STOperatorTensorProd(_data(field), compute_PS=False, n_bins=[None, 3])
+    zeros: Any = np.array([0, 0])  # the default of every block, as an array
+    _operator(_data(field), compute_PS=False, Jmin=zeros, n_bins=[None, None])
 
     with pytest.raises(ValueError, match=r"bin\(s\) \[.*\] of block 0.*compute_PS=False"):
         _plan((8, 8, 16), (2, 1), (False, True), J=[2, 2], n_bins=[30, None])

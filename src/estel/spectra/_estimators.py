@@ -182,7 +182,7 @@ def build_spectrum_plan_cartesian(
                 f"(maths.md §1.9, §2.7, OP-93), and the data have an odd size, "
                 f"{tuple(spatial_shape)}, "
                 "on which the scattering statistics take J = 1 only (M-DATA-2D, M-DATA-1D, OP-8): "
-                "with the spectrum, STOperator needs even sizes (OP-97). Pass compute_PS=False, or "
+                "with the spectrum, they need even sizes (OP-97). Pass compute_PS=False, or "
                 "crop or pad the data to even sizes."
             )
         raise ValueError(

@@ -108,4 +108,6 @@ fig.colorbar(shown, label="log10 PS")
 plt.show()
 ```
 
-The image drifts, so a pattern of high frequency in space also has a high frequency in time.
+The image drifts, so the finer a pattern is in space, the faster it varies in time: the low
+frequencies in space (the bottom rows) have their power at low frequencies in time, and the
+highest ones do not.

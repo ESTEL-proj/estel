@@ -224,9 +224,9 @@ def test_construction_errors_say_what_to_do(
     data: Any, options: dict[str, Any], error: type[Exception] | None, match: str | None
 ) -> None:
     """Every refusal of the spectrum is at construction, with what to do next (golden rule 8).
-    The errors of data without a spectrum (tensor products, HEALPix: LF10, LF24), of
-    ``cross_matrix``, ``norm`` and ``n_bins`` are in ``tests/scattering/`` and
-    ``tests/statistics/``."""
+    The errors of data without a spectrum (HEALPix: LF24), of ``cross_matrix``, ``norm`` and
+    ``n_bins`` are in ``tests/scattering/`` and ``tests/statistics/``, those of tensor products
+    in ``tests/spec/test_spectra_operator_tensor_prod.py``."""
     example = data()
     with warnings.catch_warnings():
         # The scattering warnings of the 8 x 8 cases, OP-3 and OP-13: tested with the plan.

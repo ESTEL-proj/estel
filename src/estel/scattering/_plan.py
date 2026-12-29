@@ -964,7 +964,14 @@ def _check_no_spectrum_option(
     geometry: type[Data], n_bins: object, jmin: object, method: object
 ) -> None:
     """Raise unless the options of the power spectrum keep their defaults, for statistics without
-    it (decision on #148), on data of the class ``geometry``."""
+    it (decision on #148), on data of the class ``geometry``. An option given per block, as a list
+    or an array, keeps its default when every entry is the default."""
+
+    def is_default(value: object, default: object) -> bool:
+        entries = value.tolist() if isinstance(value, np.ndarray) else value
+        entries = entries if isinstance(entries, list | tuple) else [entries]
+        return all(entry is default or entry == default for entry in entries)
+
     changed = [
         f"{name}={value!r}"
         for name, value, default in (
@@ -972,7 +979,7 @@ def _check_no_spectrum_option(
             ("Jmin", jmin, 0),
             ("spectrum_method", method, "auto"),
         )
-        if value is not default and value != default
+        if not is_default(value, default)
     ]
     if changed and not geometry._has_spectrum:
         raise ValueError(
