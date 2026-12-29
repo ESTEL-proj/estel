@@ -2244,6 +2244,11 @@ def spec_iso_blocks_tensor_prod(blocks: Sequence[int], iso: bool | Sequence[int]
     blocks = _check_blocks(blocks)
     if isinstance(iso, (bool, np.bool_)):
         return [a for a, n_axes in enumerate(blocks) if n_axes == 2] if iso else []
+    if any(isinstance(a, (bool, np.bool_)) for a in iso):
+        raise ValueError(
+            f"iso={iso!r} holds a boolean: a sequence names the positions of the blocks to average, "
+            "for example (0, 1), not one flag per block (M-ISO2)."
+        )
     named = [operator.index(a) for a in iso]
     if len(set(named)) != len(named) or not all(0 <= a < len(blocks) for a in named):
         raise ValueError(
@@ -2276,11 +2281,15 @@ def _turns(
     turn = [2 * int(n) if n_axes == 2 else 2 for n_axes, n in zip(blocks, L, strict=True)]
     one_sign = [a for a in range(len(turn)) if n_orient[a] < turn[a]]
     if len(one_sign) > 1 and set(one_sign) & set(averaged):
+        advice = (
+            "Pass L = 2 in every 1D block, and compute the statistics with covering=True."
+            if 2 in blocks
+            else "Pass L = 2 in every 1D block but one."
+        )
         raise ValueError(
             f"iso over the blocks {list(averaged)} needs filters that are not computed: the blocks "
-            f"{one_sign} each carry one sign of frequency only (M-ISO2, M-ORIENT-TENSORPROD). Pass "
-            "L = 2 in the 1D blocks beside a 2D block, and compute the statistics with "
-            "covering=True."
+            f"{one_sign} each carry one sign of frequency only (M-ISO2, M-ORIENT-TENSORPROD). "
+            + advice
         )
     return n_orient, turn
 
@@ -2462,7 +2471,8 @@ def spec_canonical_sets_iso_tensor_prod(
     After each, the averaged blocks are turned back so that the first filter is at 0, which
     changes no reduced value. A group keeps its first entry in the row-major order; an entry that
     is its own conjugate is real. A product of one block has the set of its geometry
-    (``common.spec_canonical_sets_reduced``).
+    (``common.spec_canonical_sets_reduced``), with its two more arrays, ``"negated"`` and
+    ``"imaginary"``, False everywhere after ``iso``.
     """
     blocks = _check_blocks(blocks)
     averaged = spec_iso_blocks_tensor_prod(blocks, iso)
@@ -2521,7 +2531,8 @@ def _iso_sets(
         if family == "S4" and group[0] == group[1]:
             back, conjugated = turned_back(group, [filters[1], filters[0], filters[2]], True)
             found.append(((c2, c1, back), conjugated))
-        if group[-1] == tuple(J) or (last == 0 and c1 == c2):
+        # A last filter with no wavelet is its own conjugate: the loop above gives it.
+        if last == 0 and c1 == c2:
             found.append((entry, True))
         return found
 

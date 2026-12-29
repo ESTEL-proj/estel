@@ -366,7 +366,10 @@ class TestOneBlock:
             first: Any = (..., *(slice(1),) * (n_axes - 1))
             _close(reversed_[family][first], expected[family].real)
         sets = tensor_prod.spec_canonical_sets_iso_tensor_prod((1,), [2], [L], True, 2)
-        assert sets["S4"]["exists"].shape == iso["S4"].shape[1:]
+        wanted = common.spec_canonical_sets_reduced(2, 1, False, 2, iso=True)
+        for family in SCATTERING:
+            for key, value in wanted[family].items():
+                np.testing.assert_array_equal(sets[family][key], value)
 
 
 # ---------------------------------------------------------------------- the canonical sets
@@ -515,19 +518,28 @@ class TestBlocks:
         with pytest.raises(ValueError, match="between 0 and 1"):
             tensor_prod.spec_iso_blocks_tensor_prod((2, 1), iso)
 
+    @pytest.mark.parametrize("iso", [(True, False), [np.True_]], ids=str)
+    def test_a_flag_per_block_is_refused(self, iso: Any) -> None:
+        with pytest.raises(ValueError, match="not one flag per block"):
+            tensor_prod.spec_iso_blocks_tensor_prod((2, 1), iso)
+
     @pytest.mark.parametrize(
-        ("blocks", "L", "full_turn", "iso"),
-        [((2, 1), [4, 1], None, True), ((2, 2), [2, 2], None, True), ((1, 1), [1, 1], None, (0,))],
+        ("blocks", "L", "iso", "advice"),
+        [
+            ((2, 1), [4, 1], True, "with covering=True"),
+            ((2, 2), [2, 2], True, "with covering=True"),
+            ((1, 1), [1, 1], (0,), "in every 1D block but one"),
+        ],
         ids=str,
     )
     def test_filters_that_are_not_computed(
         self,
         blocks: tuple[int, ...],
         L: list[int],  # noqa: N803
-        full_turn: Any,
         iso: Any,
+        advice: str,
     ) -> None:
         """Two blocks with one sign of frequency each: a turn of one of them by π needs the other
         sign of the other."""
-        with pytest.raises(ValueError, match="Pass L = 2 in the 1D blocks"):
-            tensor_prod.spec_canonical_counts_iso_tensor_prod(blocks, [1, 1], L, iso, full_turn)
+        with pytest.raises(ValueError, match=advice):
+            tensor_prod.spec_canonical_counts_iso_tensor_prod(blocks, [1, 1], L, iso)
