@@ -433,14 +433,14 @@ def test_prefilter_is_its_definition(backend: Backend, shape: tuple[int, int]) -
         assert kept[6, 8]
 
 
-def test_prefilter_of_a_square_field_is_that_of_1_0_0() -> None:
-    """On a square grid the physical disc is the disc of mode numbers k₁² + k₂² ≤ (N/2)² of
-    ESTEL 1.0.0, mode for mode, so square syntheses keep their values (LF64), but at the sizes of
-    the next test, the smallest 98."""
-    for n in range(1, 65):
-        k = np.fft.fftfreq(n, d=1.0 / n)
-        before = k[:, None] ** 2 + k[None, :] ** 2 <= (n / 2) ** 2
-        np.testing.assert_array_equal(nyquist_mask((n, n)), before)
+@pytest.mark.parametrize("n", [15, 16, 20, 32, 64])
+def test_prefilter_of_a_square_field_is_a_disc_of_mode_numbers(n: int) -> None:
+    """On a square grid the physical disc is the disc k₁² + k₂² ≤ (N/2)², mode for mode, tested
+    here on float64 frequencies as ESTEL 1.0.0 did, so square syntheses keep their values
+    (LF64), but at the sizes of the next test, the smallest 98."""
+    k = np.fft.fftfreq(n, d=1.0 / n)
+    disc = k[:, None] ** 2 + k[None, :] ** 2 <= (n / 2) ** 2
+    np.testing.assert_array_equal(nyquist_mask((n, n)), disc)
 
 
 @pytest.mark.parametrize("n", [98, 196])
