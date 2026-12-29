@@ -58,7 +58,7 @@ from ._normalization import (
     normalize,
 )
 from ._reduced_set import Reduction
-from ._reductions import ORIENTATION_AXES, SCALE_AXES
+from ._reductions import ORIENTATION_AXES, SCALE_AXES, SCALES
 from ._reductions import angular_fourier as reduce_angular_fourier
 from ._reductions import iso as reduce_iso
 from ._reductions import scale_cosine as reduce_scale_cosine
@@ -331,7 +331,8 @@ class STStatistics:
                 + "; ".join(f"{g.name} has {', '.join(named(g))}" for g in chosen)
                 + "."
             )
-        specs = [_select_family(self._layout, g.name, index) for g in kept]
+        reduced = self._reductions != _NO_REDUCTION
+        specs = [_select_family(self._layout, g.name, index, reduced) for g in kept]
         transform = compact.make_map(self._layout, specs)
         return self._replace(*_mapped(self._backend_object(), self._buffer, transform))
 
@@ -960,10 +961,31 @@ def _positions(axis: str, value: Any, size: int) -> int | NDArray[np.int64]:
     return found.astype(np.int64)
 
 
-def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | Chunked:
+def _fixed(
+    grid: FamilyGrid, chosen: dict[str, int | NDArray[np.int64]]
+) -> tuple[tuple[str, int], ...]:
+    """``FamilyGrid.fixed`` of a selection of ``grid``: the channels and the scales that it, or an
+    earlier one, dropped with an integer. Once both channels are dropped, a reduction reads
+    whether they are equal, nothing more: they are written (0, 0) or (0, 1), so that the
+    selections of two auto pairs keep equal layouts, and trees that ``tree_map`` takes together."""
+    dropped = {
+        axis: grid.coords[grid.axis(axis)][where]
+        for axis, where in chosen.items()
+        if isinstance(where, int) and axis in ("c1", "c2", *SCALES)
+    }
+    found = {**dict(grid.fixed), **dropped}
+    if "c1" in found and "c2" in found:
+        found = {**found, "c1": 0, "c2": int(found["c1"] != found["c2"])}
+    return tuple(sorted(found.items()))
+
+
+def _select_family(
+    layout: Layout, name: str, index: dict[str, Any], reduced: bool
+) -> Copy | Chunked:
     """The selection of one family as a static map (reference, §10.5.6): which chunk of the family
     each chunk of the result is, then the positions kept along its orientation axes, with the
-    new axes and coordinates. Computed on the chunks, with tables their size, never the size of
+    new axes and coordinates. ``reduced`` says statistics already reduced, which no reduction
+    reads again: their selection does not record what it dropped (:func:`_fixed`). Computed on the chunks, with tables their size, never the size of
     the coefficients or of the full grid."""
     if not index:
         return Copy(name)
@@ -1036,12 +1058,7 @@ def _select_family(layout: Layout, name: str, index: dict[str, Any]) -> Copy | C
         kinds=grid.kinds[sources],
         real=selected(grid.real),
         imaginary=None if grid.imaginary is None else selected(grid.imaginary),
-        fixed=grid.fixed
-        + tuple(
-            (a, grid.coords[grid.axis(a)][w])
-            for a, w in chosen.items()
-            if isinstance(w, int) and grid.axis(a) < k
-        ),
+        fixed=() if reduced else _fixed(grid, chosen),
         shapes=None
         if all(h.shape == full for h in held)
         else np.array([h.shape for h in held], dtype=np.int32),

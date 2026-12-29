@@ -899,9 +899,12 @@ def _unpack_rebuilt(layout: Layout, name: str, chunks: NDArray[np.int64], parts:
     of its source, in its own chunk or, for an entry of the other channel order, in the chunk with
     the channels exchanged, each part with its sign changed as the source says
     (:func:`conjugate_code`): the imaginary part of a conjugate, both parts of an opposite. The
-    kinds of the table are the pairs of a kind of chunk and the kind of the chunk it is read from,
-    with, for a chunk that reads both, how many floats it starts after the other: a reduced cross S4
-    at j1 = j2 whose ``angular_harmonics`` leave some of its sources out, the only such chunks."""
+    kinds of the table are the pairs of a kind of chunk and the kind of the chunk it is read from.
+    A chunk that reads both itself and the other has a row of its own, since the row holds how many
+    floats it starts after the other: the chunks of the order c1 > c2 of a cross S4 at j1 = j2,
+    after ``iso`` and ``angular_fourier`` with ``angular_harmonics`` below L, which leave some of
+    their sources out. There alone the table grows with these chunks, J (J + 1) / 2 per pair of
+    channels, of fewer than L² orientations each."""
     grid = layout.grid(name)
     shape = _shape_of(grid, chunks)
     from_both = np.zeros(grid.real.shape[0], dtype=bool)

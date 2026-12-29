@@ -1,6 +1,6 @@
 """The oracle of the orientation reductions made consistent with the conjugation across π,
-M-RED-CONJUGATION (``docs/maths.md`` §1.20; register card LF32), written ahead of its engine
-(``docs/agents/value_changes.md``), with its independent check.
+M-RED-CONJUGATION (``docs/maths.md`` §1.20; register card LF32), with its independent check. The
+engine is compared with it by ``tests/statistics/test_reductions.py``.
 
 The independent check is the one the card names in "Done when", and M-RED-CONJUGATION in "Checked
 by", on seeded data in 2D, in 1D and on HEALPix:
@@ -18,9 +18,8 @@ by", on seeded data in 2D, in 1D and on HEALPix:
   and no part that is null; the vector rebuilds the reduced statistics; its length is that of
   the statistics before an invertible reduction, and the closed form of ``iso`` (``TestSets``).
 
-The statistics are those of the oracle of each geometry, unchanged: ``spec_apply`` and
-``spec_apply_healpix`` return the full grids, and nothing in them calls the functions tested
-here. Comparisons of two float64 computations use ``[rounding.float64]`` of
+The statistics are those of the oracle of each geometry, not reduced: ``spec_apply`` and
+``spec_apply_healpix`` return the full grids. Comparisons of two float64 computations use ``[rounding.float64]`` of
 ``tests/tolerances.toml``, atol relative to the largest expected value.
 
 A disagreement is a finding about the entry or the oracle: do not change the oracle or a test to

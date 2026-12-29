@@ -187,8 +187,9 @@ class FamilyGrid:
     :attr:`real` is 0 whatever the data, and takes none. ``None`` when there is no such entry.
     Read-only."""
     fixed: tuple[tuple[str, int], ...] = ()
-    """The chunk axes that ``select`` dropped with an integer, each with the original index taken:
-    what :meth:`original` needs to know the channels and the scales of the chunks."""
+    """The channels and the scales that ``select`` dropped with an integer, each with the original
+    index taken, once both channels are dropped (0, 0) for an auto pair and (0, 1) for a cross
+    pair: what a reduction needs to know of them (:meth:`original`)."""
 
     def __post_init__(self) -> None:
         if len(self.axes) != len(self.coords):
@@ -449,8 +450,8 @@ class FamilyGrid:
         return found[:, corner(shape, self.orientations, self.partial)]
 
     def original(self, name: str) -> NDArray[np.int64]:
-        """``(n_chunks,)``: the original index of each chunk along the chunk axis ``name``, also
-        when ``select`` restricted that axis or dropped it (:attr:`fixed`)."""
+        """``(n_chunks,)``: the original index of each chunk along the channel or scale axis
+        ``name``, also when ``select`` restricted that axis or dropped it (:attr:`fixed`)."""
         if name in self.axes:
             at = self.axis(name)
             coords = np.asarray(self.coords[at], dtype=np.int64)

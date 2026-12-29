@@ -202,6 +202,20 @@ def test_a_reduction_and_a_selection_of_channels_commute(name: str, chain: str) 
             )
 
 
+def test_selections_of_two_pairs_of_one_kind_have_one_layout() -> None:
+    """Two auto pairs, or two cross pairs, selected from the statistics, reduced or not, have equal
+    layouts, so that the pytrees of the two selections can be mapped together, and one function is
+    compiled for both. An auto pair and a cross pair do not: a reduction tells them apart."""
+    data = Data2D(np.random.default_rng(1).standard_normal((1, 3, 16, 16)), pbc=True)
+    stats = _apply(data, 2, 4)
+    for found in (stats, stats.reduce(iso=True), stats.reduce(angular_fourier=True)):
+        auto = [found.select(channel=(c, c))._layout for c in range(3)]
+        cross = [found.select(channel=pair)._layout for pair in ((0, 1), (0, 2), (1, 2))]
+        assert auto[0] == auto[1] == auto[2]
+        assert cross[0] == cross[1] == cross[2]
+        assert auto[0] != cross[0]
+
+
 def test_a_selection_of_harmonics_stores_each_of_them(tmp_path: Path) -> None:
     """A selection along the angles of a reduced family stores every entry selected, an entry whose
     real part is null still as its imaginary part alone; it goes through a file and back."""

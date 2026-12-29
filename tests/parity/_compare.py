@@ -254,8 +254,8 @@ staying compared.
 
 LF49 on 2D data (maths.md M-PS-FREQ): the spectrum of every configuration that has one,
 ``statistics_ps_2d`` and ``statistics_default_2d``, with its reference ``ps_ref`` (:data:`PS`),
-and that reference in ``synthesis_ps_2d``. The flat vectors of ``turbulence`` that LF20 leaves
-compared (below) are compared without their spectrum, which comes last
+and that reference in ``synthesis_ps_2d``. The flat vectors of ``turbulence`` are compared, by the
+oracle's tests alone since LF32 (below), without their spectrum, which comes last
 (:func:`without_spectrum`). Of ``spectrum_2d``, which holds the spectrum operator alone,
 the spectra, the windows, their normalisations and the radial index of each mode go; the estimator
 chosen, J, J_min, the number of bins, the band, the centres and the borders stay compared
@@ -274,7 +274,7 @@ flat vectors of the statistics that are not reduced are no longer STL's flatteni
 canonical set, and both parts of the cross-channel S1 and S2. Their comparisons are removed in
 every configuration of ``statistics_1d``, ``statistics_2d``, ``statistics_default_2d`` and
 ``statistics_ps_2d``, in the tests themselves and not above, where ``"vector"`` also names the
-vectors of reduced statistics, which stay those of M-FLAT and stay compared (``vector_reduced``):
+vectors of reduced statistics (``vector_reduced``), compared until LF32 (below):
 ``vector`` of ``statistics_1d`` and ``statistics_2d``; ``vector``, ``vector_real``,
 ``vector_batch_mean`` and ``load_vector`` of ``statistics_default_2d`` and ``statistics_ps_2d``.
 The oracle checks these vectors (``tests/spec/test_statistics.py``, ``tests/spec/test_flatten.py``).

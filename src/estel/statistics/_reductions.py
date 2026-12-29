@@ -67,6 +67,9 @@ SCALE_AXES = {"S3": (("j2", "j3"), ("k", "a")), "S4": (("j1", "j2", "j3"), ("k",
 FILTER_SCALES = {"S1": ("j",), "S2": ("j",), "S3": ("j2", "j3"), "S4": ("j1", "j2", "j3")}
 """The scale of each filter of a family, the last filter last."""
 
+SCALES = tuple(dict.fromkeys(axis for axes in FILTER_SCALES.values() for axis in axes))
+"""The names of the scale axes of the families, before ``scale_cosine``."""
+
 
 def _check_orientation_axes(grid: FamilyGrid, names: tuple[str, ...]) -> None:
     """Raise unless the orientation axes of ``grid`` are ``names``."""
@@ -138,7 +141,7 @@ def _shapes_of(grid: FamilyGrid) -> list[tuple[int, ...]]:
     return sorted({grid.kind_shape(kind) for kind in range(grid.real.shape[0])})
 
 
-def _first_orientation(shape: tuple[int, ...], n_axes: int) -> tuple[Step, ...]:
+def _first_orientation_1d(shape: tuple[int, ...], n_axes: int) -> tuple[Step, ...]:
     """The step from the orientations ``shape`` of a chunk of 1D data to ``n_axes`` axes of size 1:
     the orientation 0 of every filter, those of L = 1 (M-RED-CONJUGATION, "1D data")."""
     size = int(np.prod(shape, dtype=np.int64))
@@ -192,7 +195,7 @@ def iso(layout: Layout, n_orientations: int, n_scales: int, rotating: bool) -> F
                 new, matrix = _iso_matrix(shape)
                 found: tuple[Step, ...] = (OnOrientations(0, len(shape), new, *_padded(matrix)),)
             else:
-                found = _first_orientation(shape, len(names))
+                found = _first_orientation_1d(shape, len(names))
             steps = {**steps, shape: found}
         specs.append(_on_orientations(layout, grid, names, how, n_scales, steps))
     return make_map(layout, specs)
@@ -274,7 +277,7 @@ def angular_fourier(
         sizes = how.sizes(grid.name)
         for shape in _shapes_of(grid):
             if not rotating:
-                found = _first_orientation(shape, len(names))
+                found = _first_orientation_1d(shape, len(names))
             else:
                 # The last filter is at the low-pass scale where its axis has size 1: with L = 1
                 # the shape does not say it, and ``plain`` does.
