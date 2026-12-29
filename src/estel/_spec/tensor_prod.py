@@ -2246,8 +2246,8 @@ def spec_iso_blocks_tensor_prod(blocks: Sequence[int], iso: bool | Sequence[int]
         return [a for a, n_axes in enumerate(blocks) if n_axes == 2] if iso else []
     if any(isinstance(a, (bool, np.bool_)) for a in iso):
         raise ValueError(
-            f"iso={iso!r} holds a boolean: a sequence names the positions of the blocks to average, "
-            "for example (0, 1), not one flag per block (M-ISO2)."
+            f"iso={iso!r} holds a boolean: a sequence names the positions of the blocks to "
+            "average, for example (0, 1), not one flag per block (M-ISO2)."
         )
     named = [operator.index(a) for a in iso]
     if len(set(named)) != len(named) or not all(0 <= a < len(blocks) for a in named):
