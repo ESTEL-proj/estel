@@ -40,15 +40,15 @@ from .common import (
     _channel_pairs,
     _check_normalization,
     _union,
-    spec_angular_fourier_lowpass,
+    spec_angular_fourier_conjugation,
     spec_canonical_sets,
+    spec_canonical_sets_reduced,
     spec_centre_data,
     spec_covariance_window,
     spec_cross_s1_summand,
     spec_first_moment_window,
-    spec_flatten,
     spec_flatten_canonical,
-    spec_iso_lowpass,
+    spec_iso_conjugation,
     spec_normalize,
     spec_reference,
     spec_scale_cosine_lowpass,
@@ -1492,12 +1492,14 @@ def spec_apply(
     6. normalisation (M-NORM): ``norm="self"`` by the statistics themselves, ``norm="ref"`` by
        ``ref``, the ``"reference"`` of other statistics, ``norm="none"`` not at all;
     7. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``
-       (M-RED-ISO, M-RED-ANG, M-RED-SCALE), with the terms at J as M-LOWPASS says
-       (``common.spec_iso_lowpass`` and the two after it);
+       (M-RED-ISO, M-RED-ANG, M-RED-SCALE), consistent with the conjugation of the orientations
+       across π (M-RED-CONJUGATION; ``common.spec_iso_conjugation`` and
+       ``common.spec_angular_fourier_conjugation``; since LF32), with the terms at J as M-LOWPASS
+       says;
     8. the flattening, if asked, under ``"vector"``: the canonical set as one real vector
        (M-CANON, "The vector"; ``common.spec_flatten_canonical`` on the sets of
-       ``spec_canonical_sets_cartesian``), or, for reduced statistics, the real form of M-FLAT
-       (M-CANON, "Reduced statistics").
+       ``spec_canonical_sets_cartesian``, or, for reduced statistics, on those of
+       ``common.spec_canonical_sets_reduced``, M-RED-CONJUGATION).
 
     Returns the families, the ``"reference"`` used (``None`` with ``norm="none"``) and, with
     ``standardize``, ``"mean_pre_std"`` and ``"std_pre_std"``. J and L default to M-DEF and
@@ -1550,14 +1552,20 @@ def spec_apply(
         # ref is None exactly with norm="self", checked above (M-NORM).
         reference = spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {**spec_normalize(out, reference), "reference": reference}
-    if iso:  # 7
-        out = spec_iso_lowpass(out)
+    # 7. The orientations of 2D data are rotations; those of 1D data are not (M-RED-CONJUGATION).
+    rotation = ndim == 2
+    if iso:
+        out = spec_iso_conjugation(out, rotation=rotation)
     if angular_fourier:
-        out = spec_angular_fourier_lowpass(out, angular_harmonics, after_iso=iso)
+        out = spec_angular_fourier_conjugation(out, angular_harmonics, iso, rotation=rotation)
     if scale_cosine:
         out = spec_scale_cosine_lowpass(out, scale_harmonics, dj)
-    if flatten and (iso or angular_fourier or scale_cosine):  # 8, reduced statistics
-        out["vector"] = spec_flatten(out, flatten_complex=True)
+    if flatten and (iso or angular_fourier):  # 8, the canonical set of reduced statistics
+        sets = spec_canonical_sets_reduced(
+            n_scales, n_orient, rotation, x.shape[1], cross_matrix, iso, angular_fourier,
+            angular_harmonics, scale_cosine, scale_harmonics, dj,
+        )  # fmt: skip
+        out["vector"] = spec_flatten_canonical(out, sets)
     elif flatten:  # 8, the canonical set
         sets = spec_canonical_sets_cartesian(ndim, n_scales, n_orient, x.shape[1], cross_matrix)
         out["vector"] = spec_flatten_canonical(out, sets)

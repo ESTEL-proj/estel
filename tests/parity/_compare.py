@@ -302,6 +302,18 @@ sides (:func:`without_cross_s1`), and every float64 test that compares a flat ve
 from both vectors (:func:`cross_s1_in_vector`). The float32 comparisons keep them. The auto S1 of
 every channel, and every other family, stay compared as before.
 
+LF32, the reductions consistent with the conjugation of the orientations across π (maths.md
+M-RED-CONJUGATION), changes the reduced statistics alone, in every configuration and whatever the
+family, so it has no key here: :func:`still_reduced_as_stl` says what stays compared, in the tests
+of the reductions (``test_statistics.py``, ``test_statistics_default_2d.py``). Removed: on 2D data,
+the imaginary parts of ``iso`` and of ``iso`` then ``scale_ft``, and the chains with
+``angular_ft`` whole; on 1D data with L = 2 (``statistics_1d``, ``conjugate_batch_mean`` and
+``cross_matrix``), every chain; the vectors of the reduced statistics (``vector_reduced``), which
+are their canonical set, everywhere. Kept: the real parts of the first two on 2D data, and every
+chain on 1D data with L = 1. The oracle of 1.0.0 (``spec_iso``, ``spec_angular_fourier``,
+``spec_flatten``) stays compared with STL's reductions and vectors
+(``tests/spec/test_cartesian.py``, ``test_healpix.py``).
+
 LF52, the masks through linear downsamplings (maths.md M-DOWN-MASK-LINEAR), on 1D, 2D and HEALPix
 data with missing values: the S1 means of the scales whose level is reached by two downsamplings or
 more in 2D and on HEALPix data, by one or more in 1D, where τ goes from 0.5 to 0.33 too
@@ -413,7 +425,7 @@ def lowpass_in_vector(
     scale J: those STL's vector does not hold (maths.md M-LOWPASS, M-FLAT; LF6). ``grids`` holds
     the full grid of each of ``families``, in the order of the vector; with ``flatten_complex``,
     the real form, S3 and S4 have two entries per coefficient. The vector without them,
-    ``to_vector(mask_st=~found)``, is compared with STL's whole."""
+    ``spec_flatten(mask_st=~found)``, is compared with STL's whole."""
     found = []
     for family in families:
         grid = np.asarray(grids[family])
@@ -424,6 +436,16 @@ def lowpass_in_vector(
         kept = at_lowpass[~np.isnan(grid)]
         found.append(np.repeat(kept, 2) if flatten_complex and family in ("S3", "S4") else kept)
     return np.concatenate(found)
+
+
+def still_reduced_as_stl(chain: str, ndim: int, L: int) -> str | None:  # noqa: N803
+    """What a chain of reductions of the Cartesian fixtures (``iso``, ``angular``, ``iso_angular``,
+    ``iso_scale``, ``iso_angular_scale``) still shares with STL since LF32 (maths.md
+    M-RED-CONJUGATION): ``"whole"``, the coefficients, on 1D data with L = 1; ``"real"``, their real
+    parts, for the chains without ``angular`` on 2D data; ``None``, nothing."""
+    if ndim == 1:
+        return "whole" if L == 1 else None
+    return "real" if chain in ("iso", "iso_scale") else None
 
 
 def _cross_channels(grid: NDArray[Any]) -> NDArray[np.bool_]:
@@ -453,9 +475,9 @@ def cross_s1_in_vector(
 ) -> NDArray[np.bool_]:
     """Which coefficients of a flat vector are cross-channel S1, which LF28 changed (maths.md
     M-S1-EPS): as :func:`lowpass_in_vector`, from the full grid of each of ``families``, in the
-    order of the vector. A vector is compared with STL's without them, on both sides:
-    ESTEL's as ``to_vector(mask_st=~(lowpass | cross))``, STL's, which has no low-pass term, as
-    ``expected[..., ~cross[~lowpass]]``."""
+    order of the vector. A vector of the form of M-FLAT, the oracle's since LF32, is compared with
+    STL's without them, on both sides: the oracle's as ``spec_flatten(mask_st=~(lowpass | cross))``,
+    STL's, which has no low-pass term, as ``expected[..., ~cross[~lowpass]]``."""
     found = []
     for family in families:
         grid = np.asarray(grids[family])

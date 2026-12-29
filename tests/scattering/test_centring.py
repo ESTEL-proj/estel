@@ -356,7 +356,9 @@ def test_the_means_over_one_pixel_have_a_warning_of_their_own(
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         warnings.simplefilter("error", InternalInconsistencyWarning)  # still an error here
-        STOperator(data, J, 2, compute_PS=False)  # type: ignore[arg-type]
+        # L = 1 on 1D data, where L = 2 has a warning of its own (LF32); the windows are the same.
+        L = 1 if geometry is Data1D else 2  # noqa: N806
+        STOperator(data, J, L, compute_PS=False)  # type: ignore[arg-type]
     messages = [str(w.message) for w in caught]
     assert messages[-1] == (
         f"{listed} They are not computed, and their coefficients are NaN (maths.md M-COV, "

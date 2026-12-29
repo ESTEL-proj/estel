@@ -1007,7 +1007,7 @@ def spec_flatten_canonical(
     batch axis, ``keep_batch_dim``, ``mean_along_batch`` and ``mask_st`` are those of
     ``spec_flatten`` (M-FLAT). The statistics are normalised or not.
 
-    Reduced statistics (M-ISO2 of ``docs/maths_step2.md``, "The vector"), with the sets of
+    Reduced statistics (M-RED-CONJUGATION, "The vector"), with the sets of
     ``spec_canonical_sets_reduced``: the same vector, where a kept entry whose real part is null
     by construction, marked ``"imaginary"`` in its set, gives one real, its imaginary part.
 
@@ -1029,7 +1029,7 @@ def spec_flatten_canonical(
                     "and L of the statistics."
                 )
             kept, real = kept.reshape(-1), real.reshape(-1)
-            # Only a reduced family has entries with a null real part (M-ISO2).
+            # Only a reduced family has entries with a null real part (M-RED-CONJUGATION).
             imaginary = sets[family].get("imaginary", np.zeros_like(kept)).reshape(-1)
         else:
             kept = np.ones(x[0].size, dtype=bool)
@@ -1047,7 +1047,7 @@ def spec_flatten_canonical(
             values = x[b, present[b]]
             parts = np.stack([values.real, values.imag], axis=-1)
             # One real for an entry real by construction, two for any other (M-CANON); the
-            # imaginary part alone where the real part is null by construction (M-ISO2).
+            # imaginary part alone where the real part is null by construction (M-RED-CONJUGATION).
             two = np.stack([~imaginary[present[b]], ~real[present[b]]], axis=-1)
             reals.append(parts[two].astype(np.float64))
         pieces.append(reals)
@@ -1071,11 +1071,11 @@ def spec_flatten_canonical(
 
 # ---------------------------------------------------------------------- reductions and conjugation
 #
-# Written ahead of its engine (docs/agents/value_changes.md): M-ISO2 is an entry of
-# docs/maths_step2.md (LF32). Nothing above calls these functions, and no reference value comes
-# from them yet: ``spec_apply`` and ``spec_apply_healpix`` keep ``spec_iso_lowpass`` and
-# ``spec_angular_fourier_lowpass``. They are for 2D, 1D and HEALPix data, one block; the
-# reductions of tensor products are LF26.
+# M-RED-CONJUGATION (docs/maths.md, §1.20; LF32). ``spec_apply`` and ``spec_apply_healpix`` reduce
+# with these functions, and the references come from them. ``spec_iso_lowpass`` and
+# ``spec_angular_fourier_lowpass``, the definitions of STL, stay: the tests compare them with STL's
+# fixtures, and ``spec_iso_conjugation`` takes its averages from the first. They are for 2D, 1D and
+# HEALPix data, one block; the reductions of tensor products are LF26.
 
 
 def _check_not_rotation(stats: Statistics) -> None:
@@ -1084,13 +1084,13 @@ def _check_not_rotation(stats: Statistics) -> None:
     if n_orient not in (1, 2):
         raise ValueError(
             f"rotation=False with L = {n_orient}: 1D data have L = 1 or 2 (M-WAV-1D). Pass "
-            "rotation=True for 2D and HEALPix data (M-ISO2)."
+            "rotation=True for 2D and HEALPix data (M-RED-CONJUGATION)."
         )
 
 
 def spec_iso_conjugation(stats: Statistics, *, rotation: bool) -> Statistics:
     """The isotropic statistics, consistent with the conjugation of the orientations across π.
-    Implements M-ISO2 ("iso"), with M-RED-ISO and M-LOWPASS ("Reductions": ``iso``).
+    Implements M-RED-CONJUGATION ("iso"), with M-RED-ISO and M-LOWPASS ("Reductions": ``iso``).
 
     ``stats`` holds the full grids with the low-pass filter as their last scale J. ``rotation``
     says what the L orientations are:
@@ -1126,8 +1126,8 @@ def spec_angular_fourier_conjugation(
     rotation: bool,
 ) -> Statistics:
     """The angular Fourier transform of S3 and S4, consistent with the conjugation of the
-    orientations across π. Implements M-ISO2 ("angular_fourier"), with M-RED-ANG and M-LOWPASS
-    ("Reductions": ``angular_fourier``).
+    orientations across π. Implements M-RED-CONJUGATION ("angular_fourier"), with M-RED-ANG and
+    M-LOWPASS ("Reductions": ``angular_fourier``).
 
     Along each orientation axis, an orthonormal discrete Fourier transform over its n
     orientations, ``n^(-1/2) Σ_l x[l] exp(-2πi h l / n)``, the harmonics h < ``harmonics`` kept
@@ -1197,8 +1197,8 @@ def _reduced_partners(
     angular_fourier: bool,
     n_scale_harmonics: int | None,
 ) -> list[tuple[tuple[int, ...], bool, bool]]:
-    """The symmetries of M-ISO2 ("The canonical set of reduced statistics") at one entry of a
-    reduced grid: each ``(other, conjugated, negated)`` says that the entry is the entry
+    """The symmetries of M-RED-CONJUGATION ("The canonical set of reduced statistics") at one entry
+    of a reduced grid: each ``(other, conjugated, negated)`` says that the entry is the entry
     ``other``, conjugated and with the opposite sign as the flags say, whatever the real data.
 
     ``index`` is ``(c1, c2, *scales, *angles)`` without the batch axis; ``n_scale_harmonics`` is
@@ -1274,8 +1274,8 @@ def spec_canonical_sets_reduced(
     dj: int | None = None,
 ) -> dict[str, dict[str, Array]]:
     """The canonical set of the reduced S1 to S4 of 2D, 1D or HEALPix data, entry by entry, on
-    their reduced grids without the batch axis. Implements M-ISO2 ("The canonical set of reduced
-    statistics"), with M-CANON.
+    their reduced grids without the batch axis. Implements M-RED-CONJUGATION ("The canonical set of
+    reduced statistics"), with M-CANON.
 
     The grids are those of ``spec_iso_conjugation``, ``spec_angular_fourier_conjugation`` and
     ``spec_scale_cosine_lowpass``, applied in this order as asked, with ``rotation`` True for 2D
@@ -1318,14 +1318,14 @@ def spec_canonical_sets_reduced(
     if not (iso or angular_fourier):
         raise ValueError(
             "no reduction is asked: pass iso=True or angular_fourier=True, or call "
-            "spec_canonical_sets for statistics that are not reduced (M-ISO2, M-CANON)."
+            "spec_canonical_sets for statistics that are not reduced (M-RED-CONJUGATION, M-CANON)."
         )
     if scale_cosine and not iso:
         raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE); pass iso=True.")
     if angular_harmonics is not None and not angular_fourier:
         raise ValueError(
-            "angular_harmonics acts only with angular_fourier=True (M-ISO2); pass it or leave "
-            "angular_harmonics out."
+            "angular_harmonics acts only with angular_fourier=True (M-RED-CONJUGATION); pass it or "
+            "leave angular_harmonics out."
         )
     if (scale_harmonics is not None or dj is not None) and not scale_cosine:
         raise ValueError(
@@ -1383,7 +1383,8 @@ def spec_canonical_sets_reduced(
                     if not every[family][other]:
                         raise AssertionError(
                             f"{family}{other} is given as equal to {family}{index} and does not "
-                            "exist (M-ISO2): a symmetry of the reduced grids is wrong; report it."
+                            "exist (M-RED-CONJUGATION): a symmetry of the reduced grids is wrong; "
+                            "report it."
                         )
                     way = (conjugated ^ conj, negated ^ neg)
                     if way not in ways.setdefault(other, set()):

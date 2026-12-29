@@ -1,9 +1,9 @@
 """The oracle of the orientation reductions made consistent with the conjugation across π,
-M-ISO2 (``docs/maths_step2.md`` §6.7; register card LF32), written ahead of its engine
+M-RED-CONJUGATION (``docs/maths.md`` §1.20; register card LF32), written ahead of its engine
 (``docs/agents/value_changes.md``), with its independent check.
 
-The independent check is the one the card names in "Done when", and M-ISO2 in "Checked by", on
-seeded data in 2D, in 1D and on HEALPix:
+The independent check is the one the card names in "Done when", and M-RED-CONJUGATION in "Checked
+by", on seeded data in 2D, in 1D and on HEALPix:
 
 - **``iso``** is the average over the 2L orientations of the last filter over [0, 2π), summed
   here entry by entry on the grids extended by conjugation, and it is invariant under the action
@@ -40,7 +40,7 @@ import pytest
 from estel._spec import cartesian, common, healpix
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-ISO2")
+pytestmark = pytest.mark.maths("M-RED-CONJUGATION")
 SCATTERING = ("S1", "S2", "S3", "S4")
 
 
@@ -156,7 +156,7 @@ def _reduce(
     scale_harmonics: int | None = None,
     dj: int | None = None,
 ) -> dict[str, Any]:
-    """The reductions in the order of M-ORDER, with the functions of M-ISO2."""
+    """The reductions in the order of M-ORDER, with the functions of M-RED-CONJUGATION."""
     out = stats
     if iso:
         out = common.spec_iso_conjugation(out, rotation=rotation)
@@ -186,7 +186,7 @@ def _wavelet(x: Any, family: str) -> Any:
 
 def _full_turn(x: Any) -> Any:
     """A grid of wavelet terms with the orientations of its last filter over [0, 2π): the
-    entries of l + L are the conjugates of those of l (M-ISO2, "Band orientation")."""
+    entries of l + L are the conjugates of those of l (M-RED-CONJUGATION, "Band orientation")."""
     return np.concatenate([x, np.conj(x)], axis=-1)
 
 
@@ -466,7 +466,8 @@ class TestAngularFourier:
 
 def _rebuilt(x: Any, entry: dict[str, Any]) -> tuple[Any, Any]:
     """The entries of one reduced family that are not null by construction, as computed and as
-    rebuilt from their kept entries (M-ISO2, "The canonical set of reduced statistics")."""
+    rebuilt from their kept entries (M-RED-CONJUGATION, "The canonical set of reduced
+    statistics")."""
     flat = np.asarray(x).reshape(np.shape(x)[0], -1)
     where = np.flatnonzero(entry["source"].reshape(-1) >= 0)
     kept = flat[:, entry["source"].reshape(-1)[where]]
@@ -558,9 +559,9 @@ class TestSets:
 
     @pytest.mark.parametrize("L", [1, 2, 3, 4])
     def test_iso_keeps_the_entries_of_the_rule(self, L: int) -> None:  # noqa: N803
-        """M-ISO2: at j₁ = j₂, an auto term keeps δ₂ < L / 2 with every δ₃, and at δ₂ = L / 2
-        δ₃ < L / 2, or δ₃ = 0 when the last filter is at J; a cross pair keeps c₁ < c₂ with
-        every (δ₂, δ₃). Everything else is kept."""
+        """M-RED-CONJUGATION: at j₁ = j₂, an auto term keeps δ₂ < L / 2 with every δ₃, and at
+        δ₂ = L / 2 δ₃ < L / 2, or δ₃ = 0 when the last filter is at J; a cross pair keeps c₁ < c₂
+        with every (δ₂, δ₃). Everything else is kept."""
         J = 2  # noqa: N806
         sets = common.spec_canonical_sets_reduced(J, L, True, 2, iso=True)
         for family in ("S1", "S2", "S3"):
@@ -631,8 +632,8 @@ class TestSets:
 
     @pytest.mark.parametrize(("J", "L"), [(2, 4), (3, 3), (4, 4), (3, 2), (2, 1)])
     def test_iso_counts_are_those_of_the_closed_forms(self, J: int, L: int) -> None:  # noqa: N803
-        """M-ISO2, "Counts": per channel, with T = J (J + 1) / 2 and Q = J (J + 1) (J + 2) / 6,
-        every entry one real."""
+        """M-RED-CONJUGATION, "Counts": per channel, with T = J (J + 1) / 2 and
+        Q = J (J + 1) (J + 2) / 6, every entry one real."""
         sets = common.spec_canonical_sets_reduced(J, L, True, 2, iso=True)
         T, Q = J * (J + 1) // 2, J * (J + 1) * (J + 2) // 6  # noqa: N806
         n_s3 = L * T + J + 1
@@ -663,9 +664,9 @@ class TestSets:
     def test_counts_of_the_table(
         self, reduction: str, n_kept: int, n_reals: int, n_null: int, cross: tuple[int, int]
     ) -> None:
-        """The table of M-ISO2, "Counts", for 2D and HEALPix data with J = 4 and L = 4: for one
-        channel, the kept entries of S1 to S4 together, the reals they give to the vector, and
-        the entries null by construction, ``mean`` and ``var`` adding one real each; for one
+        """The table of M-RED-CONJUGATION, "Counts", for 2D and HEALPix data with J = 4 and L = 4:
+        for one channel, the kept entries of S1 to S4 together, the reals they give to the vector,
+        and the entries null by construction, ``mean`` and ``var`` adding one real each; for one
         cross pair, its kept entries and their reals."""
         sets = common.spec_canonical_sets_reduced(4, 4, True, 1, **REDUCTIONS[reduction])
         pair = common.spec_canonical_sets_reduced(
