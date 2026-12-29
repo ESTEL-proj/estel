@@ -461,7 +461,7 @@ class Data:
 
     def _nyquist_filter(self, x: Any) -> Any:
         """The pre-filter of a synthesis (maths.md M-SYN-NYQ; transfer document, Part II, §12.4),
-        applied to the target and to the start: ``x``, an array of this object's backend, ``(Nb, Nc,
+        applied to the running field: ``x``, an array of this object's backend, ``(Nb, Nc,
         *spatial)``, band-limited as the geometry does it, with the shape and the dtype of
         ``x``. Only the syntheses call it (``estel.synthesis``), as STL's ``apply_nyquist_filter``
         and ``apply_bandlimit`` go through the data type. Each geometry the syntheses take
