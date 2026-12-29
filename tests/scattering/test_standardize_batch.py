@@ -79,8 +79,8 @@ def test_statistics_are_those_of_the_maps_standardised_together(
     for found, expected in zip(actual._standardization, (mu, np.sqrt(sigma2)), strict=True):
         np.testing.assert_allclose(backend.to_numpy(found), expected, rtol=1e-13)
     other = build((x - mu[wide]) / np.sqrt(sigma2)[wide])
-    expected = _operator(other, J, False).apply(other, norm="self", ref_batch_mean=True)
-    vector = np.asarray(backend.to_numpy(expected.to_vector()))
+    alone = _operator(other, J, False).apply(other, norm="self", ref_batch_mean=True)
+    vector = np.asarray(backend.to_numpy(alone.to_vector()))
     np.testing.assert_allclose(
         backend.to_numpy(actual.to_vector()), vector, rtol=1e-10, atol=1e-11 * np.abs(vector).max()
     )
