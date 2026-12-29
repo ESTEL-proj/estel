@@ -1031,12 +1031,18 @@ class STPlanTensorProd(STPlan):
 
     @property
     def paired(self) -> tuple[bool, ...]:
-        """For each block, whether its two orientations are a filter and its conjugate: a 1D block
-        with L_a = 2 (maths.md M-WAV-1D; M-CANON, "Conjugate orientations")."""
+        """For each block, whether its orientations hold each filter and its conjugate: a 1D block
+        with L_a = 2 (maths.md M-WAV-1D; M-CANON, "Conjugate orientations"), a 2D block with its
+        orientations over [0, 2π) (M-ORIENT-TENSORPROD, "Canonical set")."""
         return tuple(
-            g._geometry == "1d" and size == 2
-            for g, size in zip(self.block_geometries, self.L, strict=True)
+            block.full_turn or (block.ndim == 1 and block.L == 2) for block in self.wavelets.blocks
         )
+
+    @property
+    def orientations(self) -> tuple[int, ...]:
+        """The length of the orientation axis of each block: L_a, or 2 L_a for a 2D block after the
+        first (maths.md M-ORIENT-TENSORPROD)."""
+        return self.wavelets.orientations
 
     geometry: type[Data]
     """``DataTensorProd``."""
@@ -1049,7 +1055,8 @@ class STPlanTensorProd(STPlan):
     J: tuple[int, ...]
     """J_a, the number of wavelet scales of each block."""
     L: tuple[int, ...]
-    """L_a, the number of orientations of each block."""
+    """L_a, the number of orientations of each block, over [0, π) for a 2D block; the length
+    of its axis is that of :attr:`orientations`."""
     kernel_size: int
     """K, the size of the wavelet kernels, the same in every block (M-W1-TENSORPROD)."""
     spatial_shape: tuple[int, ...]
@@ -1136,7 +1143,7 @@ class STPlanTensorProd(STPlan):
     def orientations_at(self, scale: tuple[int, ...]) -> tuple[int, ...]:
         """The orientation shape of the chunks of S1 and S2 at the multi-index ``scale``
         (``statistics._grid.orientations_at_tensor_prod``)."""
-        return orientations_at_tensor_prod(scale, self.J, self.L)
+        return orientations_at_tensor_prod(scale, self.J, self.orientations)
 
     @property
     def mask(self) -> NDArray[np.bool_] | None:
@@ -1194,7 +1201,7 @@ class STPlanTensorProd(STPlan):
             buffer,
             layout,
             auto_scales_tensor_prod(self),
-            int(np.prod(self.L, dtype=np.int64)),
+            int(np.prod(self.orientations, dtype=np.int64)),
             ref_batch_mean,
             blocks_tensor_prod(self),
         )

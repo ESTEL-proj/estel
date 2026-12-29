@@ -129,6 +129,9 @@ def _oracle(name: str, second_layer: bool) -> dict[str, Any]:
             [AXES[block] for block in case["blocks"]],
             case["pbc"],
             case["J"],
+            # STL's default, 2 in every 1D block, where ESTEL has 1 in the first of 1D blocks
+            # alone (M-ORIENT-TENSORPROD).
+            [spec.ORIENTATIONS[AXES[block]] for block in case["blocks"]],
             norm="none",
             standardize=config.get("standardize", False),
             cross_matrix=config.get("cross_matrix"),
@@ -296,11 +299,11 @@ def test_one_block_equals_the_cartesian_oracle(
     ndim: int, shape: tuple[int, ...], pbc: bool
 ) -> None:
     """A tensor product of one block is its Cartesian geometry (OP-82): same families, same full
-    grids, the low-pass scale of M-LOWPASS included (M-LP), the 1D block with its tensor default
-    L = 2."""
+    grids, the low-pass scale of M-LOWPASS included (M-LP), and the same default L, 1 for a 1D
+    block alone (M-ORIENT-TENSORPROD)."""
     field = np.random.default_rng(12).standard_normal((2, *shape))
     out = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [2], norm="self")
-    assert out["L"] == [4 if ndim == 2 else 2]
+    assert out["L"] == [4 if ndim == 2 else 1]
     expected = cartesian.spec_apply(field, ndim, pbc, None, 2, out["L"][0], norm="self")
     for family in ("mean", "var", *GRIDS):
         assert_parity(out[family], expected[family])

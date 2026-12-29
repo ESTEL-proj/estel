@@ -810,7 +810,7 @@ def _block_wavelets(
     """ψ⁽ᵃ⁾_l ⋆_a y for l = 0 … L_a - 1, a new orientation axis in front of the spatial axes, as
     in ``spec_wavelet_transform_tensor_prod``. A 2D block with ``full_turn[a]`` has its 2 L_a
     orientations over [0, 2π): the kernel of l + L_a, that of l turned by π, is its conjugate
-    (M-ORIENT-TENSORPROD of ``docs/maths_step2.md``, ahead of its engine)."""
+    (M-ORIENT-TENSORPROD)."""
     psi = cartesian._wavelets_cartesian(blocks[a], L[a], cartesian.KERNEL_SIZE_CARTESIAN)
     if full_turn is not None and full_turn[a]:
         if blocks[a] != 2:
@@ -2022,11 +2022,6 @@ def spec_normalize_lowpass_tensor_prod(
 
 
 # ---------------------------------------------------------------------- orientations of the blocks
-#
-# Written ahead of its engine (docs/agents/value_changes.md): M-ORIENT-TENSORPROD is an entry of
-# docs/maths_step2.md (LF63). ``spec_apply_tensor_prod`` follows it with ``covering=True`` only;
-# by default it keeps the orientations of M-W1-TENSORPROD, and no reference value comes from the
-# others yet.
 
 
 def spec_full_turn_blocks_tensor_prod(blocks: Sequence[int]) -> list[bool]:
@@ -2081,7 +2076,7 @@ def spec_apply_tensor_prod(
     standardize: bool = True,
     cross_matrix: Any = None,
     flatten: bool = False,
-    covering: bool = False,
+    covering: bool = True,
 ) -> Statistics:
     """The statistics of a tensor-product field: the whole of ``apply``, in its order (M-ORDER).
     Implements M-DATA-TENSORPROD, M-DEF-TENSORPROD, M-S-TENSORPROD, M-NORM-TENSORPROD, M-COV,
@@ -2116,11 +2111,11 @@ def spec_apply_tensor_prod(
     unchanged, a coefficient with an empty window, or a window of one pixel, being NaN and left
     out of the vector (M-MEAN, OP-3; M-COV). A mask with no missing pixel goes through this path.
 
-    ``covering=True`` takes the orientations of M-ORIENT-TENSORPROD (LF63, ahead of its engine):
-    every 2D block after the first has its 2 L_a orientations over [0, 2π)
-    (``spec_full_turn_blocks_tensor_prod``), and L, or an entry ``None`` of it, defaults to
-    ``spec_default_orientations_tensor_prod``. The result then holds ``"full_turn"``, the flags
-    of the blocks.
+    The orientations are those of M-ORIENT-TENSORPROD (LF63): every 2D block after the first has
+    its 2 L_a orientations over [0, 2π) (``spec_full_turn_blocks_tensor_prod``), and L, or an
+    entry ``None`` of it, defaults to ``spec_default_orientations_tensor_prod``. The result holds
+    ``"full_turn"``, the flags of the blocks. ``covering=False`` takes those of 1.0.0, every 2D
+    block over [0, π) and L = 2 in every 1D block by default, for the comparisons of the tests.
     """
     if norm not in ("self", "ref", "none"):
         raise ValueError(f'norm={norm!r}: pass "self", "ref" or "none" (M-NORM).')

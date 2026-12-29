@@ -1,6 +1,6 @@
 """The oracle of the orientations of the blocks of a tensor product, M-ORIENT-TENSORPROD
-(``docs/maths_step2.md`` §6.18; register card LF63), written ahead of its engine
-(``docs/agents/value_changes.md``), with its independent check.
+(``docs/maths.md`` §3.12; register card LF63), with its independent check. The engine is
+compared with it in ``tests/scattering/test_orientations_tensor_prod.py``.
 
 - **the convention** of 25 November 2026: which 2D blocks have their orientations over [0, 2π),
   the default L, the lengths of the orientation axes (``TestConvention``);
@@ -14,9 +14,9 @@
 - **the canonical set** (M-CANON) with these orientations: each entry left out equals its kept
   entry, the kept entries are distinct, and the closed forms count them (``TestCanonicalSet``).
 
-Nothing in the oracle's defaults uses these orientations: ``spec_apply_tensor_prod`` follows them
-with ``covering=True`` only. Comparisons of two float64 computations use ``[rounding.float64]``
-of ``tests/tolerances.toml``, atol relative to the largest expected value.
+``spec_apply_tensor_prod`` follows these orientations by default; ``covering=False`` gives those
+of 1.0.0, for the comparisons here. Comparisons of two float64 computations use
+``[rounding.float64]`` of ``tests/tolerances.toml``, atol relative to the largest expected value.
 
 A disagreement is a finding about the entry or the oracle: do not change the oracle or a test to
 make them agree; report the case to a maintainer (the card has no issue yet).
@@ -249,8 +249,8 @@ class TestStatistics:
             warnings.simplefilter("ignore", UserWarning)
             x = _field(8, *spatial)[maps, maps]
             arguments: tuple[Any, ...] = (x, (2, 2), [True, False], J, L)
-            old = tensor_prod.spec_apply_tensor_prod(*arguments)
-            new = tensor_prod.spec_apply_tensor_prod(*arguments, covering=True)
+            old = tensor_prod.spec_apply_tensor_prod(*arguments, covering=False)
+            new = tensor_prod.spec_apply_tensor_prod(*arguments)
         for family, n_groups in common.N_ORIENTATION_AXES.items():
             assert new[family].shape[-2 * n_groups :] == (L[0], 2 * L[1]) * n_groups
             _close(new[family][(..., *(slice(L[0]), slice(L[1])) * n_groups)], old[family])
@@ -258,18 +258,18 @@ class TestStatistics:
     def test_one_2d_block_changes_nothing(self) -> None:
         x = _field(9, 8, 8, 8)
         arguments: tuple[Any, ...] = (x, (2, 1), [True, False], [1, 1], None)
-        old = tensor_prod.spec_apply_tensor_prod(*arguments)
-        new = tensor_prod.spec_apply_tensor_prod(*arguments, covering=True)
+        old = tensor_prod.spec_apply_tensor_prod(*arguments, covering=False)
+        new = tensor_prod.spec_apply_tensor_prod(*arguments)
         for family in SCATTERING:
             np.testing.assert_array_equal(new[family], old[family])
 
     def test_products_of_1d_blocks_have_one_orientation_in_the_first(self) -> None:
         """By default; they are the entries l₀ = 0 of 1.0.0, which has both signs there."""
         x = _field(10, 8, 16)
-        old = tensor_prod.spec_apply_tensor_prod(x, (1, 1), [True, False], [1, 2], norm="none")
-        new = tensor_prod.spec_apply_tensor_prod(
-            x, (1, 1), [True, False], [1, 2], norm="none", covering=True
+        old = tensor_prod.spec_apply_tensor_prod(
+            x, (1, 1), [True, False], [1, 2], norm="none", covering=False
         )
+        new = tensor_prod.spec_apply_tensor_prod(x, (1, 1), [True, False], [1, 2], norm="none")
         assert new["L"] == [1, 2]
         for family, n_groups in common.N_ORIENTATION_AXES.items():
             _close(new[family], old[family][(..., *(slice(1), slice(None)) * n_groups)])

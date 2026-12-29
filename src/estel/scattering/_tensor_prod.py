@@ -478,7 +478,9 @@ def build_loop_tensor_prod(
             FirstLayerScale(
                 scale=scale,
                 level=level,
-                orientations=tuple(1 if lp else b.L for b, lp in zip(blocks, lowpass, strict=True)),
+                orientations=tuple(
+                    1 if lp else b.n_orientations for b, lp in zip(blocks, lowpass, strict=True)
+                ),
                 window=None if full or masks is not None else rectangle(level, widths),
                 denominator=found,
                 centred=all(lowpass) and not proved,
@@ -501,7 +503,8 @@ def build_loop_tensor_prod(
         heads = lexicographic(tuple(j + 1 for j in j3))  # j ≤ j3, in the order of the layout
         shapes = {
             j: tuple(
-                1 if low else b.L for b, low in zip(blocks, lowpass_pattern(j, J), strict=True)
+                1 if low else b.n_orientations
+                for b, low in zip(blocks, lowpass_pattern(j, J), strict=True)
             )
             for j in heads
         }
