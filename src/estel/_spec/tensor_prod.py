@@ -2287,8 +2287,7 @@ def _turns(
         raise ValueError(
             f"iso over the blocks {list(averaged)} needs filters that are not computed: the blocks "
             f"{one_sign} each carry one sign of frequency only (M-RED-CONJUGATION, "
-            "M-ORIENT-TENSORPROD). "
-            + advice
+            "M-ORIENT-TENSORPROD). " + advice
         )
     return n_orient, turn
 
