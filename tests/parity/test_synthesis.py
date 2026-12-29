@@ -44,18 +44,19 @@ evaluations where STL makes 20 and 24; on HEALPix, 19 iterations where STL makes
 2D counts were still STL's.
 
 **LF20.** The loss counts each group of equal coefficients once (maths.md M-CANON, "The vector"), so
-the path of L-BFGS changes in the three cases: without the spectrum, ESTEL makes 20 iterations and
-26 evaluations where STL makes 20 and 25, and ``"counts"`` is no longer compared there either. With
-the preconditioning of LF70 too, it makes 17 and 25 with the spectrum; on HEALPix, 19 and 25.
+the path of L-BFGS changes in the three cases, and ``"counts"`` is no longer compared without the
+spectrum either. With the loss and the preconditioning of LF59 and LF70 and the bins of LF49 too,
+ESTEL makes 18 iterations and 25 evaluations without the spectrum, where STL makes 20 and 25, 19 and
+25 with it, and 19 and 25 on HEALPix.
 
 **Convergence.** STL's L-BFGS is PyTorch's, and so are its counts: the comparisons above are those
 of the PyTorch backend. On JAX the L-BFGS is optax's, with another line search (reference, §10.3.3;
 LF1). On every backend the three syntheses are checked to run and to converge, which is all that is
 left of their trajectories since LF20: at most ``max_iter`` iterations, losses that never increase,
-and a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured on LF20
-(Apple M1 Pro, float64, with the preconditioning of LF70), that ratio is 0.023, 0.004 and 0.040 for
-the three cases on JAX, in 20, 20 and 15 iterations, and 0.028, 0.006 and 0.022 on PyTorch, in 20,
-17 and 19. The trajectories themselves are compared with the synthesis references
+and a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured
+with LF20, LF49, LF59 and LF70 together (Apple M1 Pro, float64), that ratio is 0.006, 0.006 and
+0.040 for the three cases on JAX, in 19, 18 and 15 iterations, and 0.008, 0.004 and 0.022 on
+PyTorch, in 18, 19 and 19. The trajectories themselves are compared with the synthesis references
 (``tests/reference/test_synthesis.py``); comparing the syntheses of the two backends with each other
 is the task of cards W2 and W3.
 """

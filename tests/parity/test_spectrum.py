@@ -19,10 +19,10 @@ by default for 2D data), at the J of the configuration, with STL's ``standardize
 with ``norm="self"`` then ``norm="ref"`` (task T2.19). In its open configurations, S3, S4 and the
 vectors, whose values LF57 changed on purpose (maths.md M-CROP), the families LF33 changed (maths.md
 M-COV: var and its reference everywhere, S1, S2 and the s2 reference with a mask or open, S3 and S4
-with a mask, the vectors where one of them moves), and the spectrum and its reference (LF49), are no
-longer compared (``tests/parity/_compare.py``, ``REMOVED``); the other families and references are.
-STL has no low-pass scale: the grids and vectors are compared on the wavelet terms, every entry of
-STL's (LF6).
+with a mask), and the spectrum and its reference (LF49), are no longer compared
+(``tests/parity/_compare.py``, ``REMOVED``), nor is any flat vector, the canonical set since LF20;
+the other families and references are. STL has no low-pass scale: the grids are compared on the
+wavelet terms, every entry of STL's (LF6).
 
 Every array is compared with ``assert_parity`` (same shape, NaN at the same positions, the
 tolerances of transfer document, Part II, §14.3) in the run's dtype: float64, and float32 for the
