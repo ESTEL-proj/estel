@@ -100,7 +100,7 @@ def test_variable_at_the_gaussian_start(backend: Backend) -> None:
     """v₀ = F⁻¹(F(u₀) / A): for the Gaussian start it is the white noise of the seed with the
     spectrum |f|^(-2) / s², of unit expected variance, with no power beyond the disc; and
     F⁻¹(A F(v₀)) is u₀."""
-    setup = _maps_setup(backend, _target(), (2, 1, N, N), True, True, {"J": 2})
+    setup = _maps_setup(_target(), 2, (N, N), True, True, {"J": 2})
     objective = setup.objective
     u0, _ = _first_field(backend, "gaussian", 5, objective, "float64")
     said = _preconditioning(_power_law_2d(backend, objective))
@@ -138,9 +138,9 @@ def test_field_has_no_power_beyond_the_disc_and_its_loss_is_the_loss(backend: Ba
     field = np.asarray(backend.to_numpy(result.field))
     transform = np.fft.fft2(field)
     assert np.abs(transform[..., ~nyquist_mask((N, N))]).max() <= 1e-12 * np.abs(transform).max()
-    setup = _maps_setup(backend, target, (1, 1, N, N), True, True, {"J": 2})
-    mean = backend.to_numpy(setup.standardized.mean).reshape(-1)[0]
-    std = backend.to_numpy(setup.standardized.std).reshape(-1)[0]
+    setup = _maps_setup(target, 1, (N, N), True, True, {"J": 2})
+    assert setup.stats._standardization is not None
+    mean, std = (float(a.reshape(-1)[0]) for a in setup.stats._standardization)
     u = backend.asarray(((field - mean) / std).reshape(1, 1, N, N), "float64")
     loss = float(backend.to_numpy(setup.objective(u)))
     assert loss == pytest.approx(float(result.losses[-1]), rel=1e-9)
@@ -225,9 +225,9 @@ def test_checkpoints_hold_the_field_and_the_variable(
     expected = np.fft.ifft2(np.fft.fft2(stored.variable) * a).real
     np.testing.assert_allclose(stored.field, expected, atol=1e-12 * np.abs(expected).max())
     assert np.abs(stored.field - stored.variable).max() > 1e-3 * np.abs(stored.field).max()
-    setup = _maps_setup(backend, target, (1, 1, N, N), True, True, {"J": 2})
-    mean = backend.to_numpy(setup.standardized.mean).reshape(-1)[0]
-    std = backend.to_numpy(setup.standardized.std).reshape(-1)[0]
+    setup = _maps_setup(target, 1, (N, N), True, True, {"J": 2})
+    assert setup.stats._standardization is not None
+    mean, std = (float(a.reshape(-1)[0]) for a in setup.stats._standardization)
     final = np.asarray(backend.to_numpy(whole.field)).reshape(1, 1, N, N)
     np.testing.assert_allclose(stored.field * std + mean, final, atol=1e-12 * np.abs(final).max())
     resumed = estel.synthesize_from_maps(

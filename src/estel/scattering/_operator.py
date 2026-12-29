@@ -75,11 +75,16 @@ class STOperator:
         The number of orientations; by default 4 in 2D and 1 in 1D. In 1D, L is 1 or 2 (the
         second filter is the conjugate of the first, M-WAV-1D). On HEALPix, the number of gauges,
         4 by default (M-DEF-HEALPIX).
-    standardize : bool
+    standardize : bool or "batch"
         Remove the mean and divide by the standard deviation of each map before the transform
         (M-STD), True by default (OP-120); both values are kept with the statistics. A map of
         zero variance then has NaN statistics. ``standardize=False`` does not divide; the mean,
-        kept as the statistic ``mean``, is still removed first (M-COV).
+        kept as the statistic ``mean``, is still removed first (M-COV). ``standardize="batch"``
+        takes the maps of a batch as draws of one process: one mean and one standard deviation per
+        channel for the whole batch, sigma² being the mean over the batch and the pixels of the
+        squared deviations from that mean, so the maps keep their differences of mean and of
+        amplitude. The statistics of a map then depend on the others. It is what a synthesis from
+        statistics with ``mean_field=True`` needs (:func:`estel.synthesize_from_stats`; LF58).
     cross_matrix : array_like or None
         A boolean ``(Nc, Nc)`` array: the diagonal entry of a channel asks for its auto
         statistics, the entry ``[c1, c2]``, c1 < c2, for the cross statistics of the pair; the
@@ -131,7 +136,7 @@ class STOperator:
         J: int | None = None,  # noqa: N803 (maths.md notation)
         L: int | None = None,  # noqa: N803
         *,
-        standardize: bool = True,
+        standardize: bool | str = True,
         cross_matrix: Any = None,
         compute_PS: bool | None = None,  # noqa: N803 (STL's name)
         n_bins: int | None = None,
@@ -242,9 +247,22 @@ class STOperator:
         return self._plan.L
 
     @property
-    def standardize(self) -> bool:
-        """Whether each map is standardised before the transform."""
+    def standardize(self) -> bool | str:
+        """Whether each map is standardised before the transform: True, False, or ``"batch"``, one
+        mean and one standard deviation per channel for the batch (M-STD)."""
         return self._plan.standardize
+
+    def _not_standardizing(self) -> STOperator:
+        """This operator with ``standardize=False``: the same plan but for that field, and the same
+        filters, which do not depend on it, so that nothing is built again. The syntheses
+        compute the statistics of the target with one and those of the running field with the
+        other (maths.md M-SYN-OPS)."""
+        plan = self._plan._with_standardize(False)
+        new = type(self).__new__(type(self))
+        new._plan, new._filters = plan, self._filters._with_plan_key(plan._key)
+        new._backend, new._dtype, new._device = self._backend, self._dtype, self._device
+        new._engine, new._reference = self._engine, None
+        return new
 
     # ------------------------------------------------------------------ apply
 
@@ -301,7 +319,7 @@ class STOperator:
         plan = _plan_of(self, STPlanSingleDomain)
         return (
             f"STOperator(J={plan.J}, L={plan.L}, compute_PS={plan.spectrum is not None}, "
-            f"standardize={plan.standardize}, "
+            f"standardize={plan.standardize!r}, "
             f"spatial_shape={plan.spatial_shape}, n_channels={plan.n_channels}, "
             f"pbc={plan.pbc}, backend={self._backend!r}, dtype={self._dtype!r})"
         )
@@ -388,7 +406,7 @@ class STOperatorTensorProd(STOperator):
         J: Sequence[int | None] | None = None,  # noqa: N803 (maths.md notation)
         L: Sequence[int | None] | None = None,  # noqa: N803
         *,
-        standardize: bool = True,
+        standardize: bool | str = True,
         cross_matrix: Any = None,
         compute_PS: bool | None = None,  # noqa: N803 (STL's name)
         engine: str = "python",
@@ -430,7 +448,7 @@ class STOperatorTensorProd(STOperator):
         names = ", ".join(g.__name__ for g in plan.block_geometries)
         return (
             f"STOperatorTensorProd(J={list(plan.J)}, L={list(plan.L)}, "
-            f"standardize={plan.standardize}, "
+            f"standardize={plan.standardize!r}, "
             f"blocks=[{names}], spatial_shape={plan.spatial_shape}, "
             f"n_channels={plan.n_channels}, pbc={list(plan.pbc)}, backend={self._backend!r}, "
             f"dtype={self._dtype!r})"

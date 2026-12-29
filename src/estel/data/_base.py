@@ -39,6 +39,10 @@ from ._static import StaticArray
 _FLOAT_DTYPES = ("float32", "float64")
 
 
+LEADING_AXES = ("batch", "channel")
+"""The leading axes of an array of maps, ``(Nb, Nc, *spatial)``."""
+
+
 class Data:
     """Data plus static metadata: the mother class of every geometry.
 
@@ -88,12 +92,16 @@ class Data:
     and 2D data have one (maths.md §1.9, §2.7), with the hook :meth:`_spectrum_grids`; tensor
     products (LF10) and HEALPix data (LF24) come later."""
 
-    __slots__ = ("_array", "_backend", "_mask", "_pbc")
+    __slots__ = ("_array", "_backend", "_leading", "_mask", "_pbc")
 
     _array: Any
     _backend: str
     _mask: NDArray[np.bool_] | None
     _pbc: bool | tuple[bool, ...]
+    _leading: tuple[str, ...]
+    """The leading axes of the array these data were built from, among ``"batch"`` and
+    ``"channel"``: ``()`` for one map of one channel given without them. Static; it changes nothing
+    but the axes of the result of a synthesis (maths.md M-SYN-OUT, LF58)."""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Register every geometry as a pytree on every backend (task T2.9): registration is
@@ -125,11 +133,13 @@ class Data:
             )
         backend_name = _registry.get_backend()
         values = _to_backend(array, backend_name, cls)
+        n_leading = len(values.shape) - cast(int, cls.ndim)
         values = cls._promote_array(values, leading_axis)
         backend = _registry.current_backend()
         nan = np.asarray(backend.to_numpy(backend.xp.isnan(values)), dtype=bool)
         full_mask = _validate_mask(mask, nan, values.shape, backend, cls)
-        self._set(values, full_mask, bool(pbc), backend_name)
+        leading = leading_axes(n_leading, leading_axis or "channel")
+        self._set(values, full_mask, bool(pbc), backend_name, leading=leading)
 
     @classmethod
     def _promote_array(cls, values: Any, leading_axis: str | None) -> Any:
@@ -157,8 +167,10 @@ class Data:
         pbc: bool | tuple[bool, ...],
         backend: str,
         meta: tuple[Any, ...] = (),
+        leading: tuple[str, ...] = LEADING_AXES,
     ) -> None:
         object.__setattr__(self, "_array", array)
+        object.__setattr__(self, "_leading", leading)
         object.__setattr__(self, "_mask", mask)
         object.__setattr__(self, "_pbc", pbc)
         object.__setattr__(self, "_backend", backend)
@@ -172,13 +184,15 @@ class Data:
         pbc: bool | tuple[bool, ...],
         backend: str,
         meta: tuple[Any, ...] = (),
+        leading: tuple[str, ...] = LEADING_AXES,
     ) -> Data:
         """A new object from parts already validated: no conversion, no check of values, so
         that it works inside traced code. ``meta`` is the static metadata of the geometry
         beyond the mask and ``pbc``, :meth:`_meta` of an object of the same class: ``()`` for
-        Cartesian data, ``(depth, cell_ids)`` for ``DataHealpix``."""
+        Cartesian data, ``(depth, cell_ids)`` for ``DataHealpix``. ``leading`` names the leading
+        axes the data were given with, both by default."""
         new = cls.__new__(cls)
-        new._set(array, mask, pbc, backend, meta)
+        new._set(array, mask, pbc, backend, meta, leading)
         return new
 
     def _meta(self) -> tuple[Any, ...]:
@@ -232,7 +246,9 @@ class Data:
     def _like(self, array: Any) -> Data:
         """A new object of this geometry with ``array`` and the static metadata of this one: no
         conversion, no check of values (the functional updates and the slicing use it)."""
-        return self._from_parts(array, self._mask, self._pbc, self._backend, self._meta())
+        return self._from_parts(
+            array, self._mask, self._pbc, self._backend, self._meta(), self._leading
+        )
 
     def _rebuild_advice(self) -> str:
         """The constructor call that builds an object like this one from a NumPy ``array``,
@@ -374,14 +390,15 @@ class Data:
         geometry (:meth:`_meta`) is hashable by contract.
         """
         mask = None if self._mask is None else _StaticMask(self._mask)
-        return (self._array,), (mask, self._pbc, self._backend, self._meta())
+        return (self._array,), (mask, self._pbc, self._backend, self._meta(), self._leading)
 
     @classmethod
     def _tree_unflatten(cls, aux: tuple[Any, ...], children: tuple[Any, ...]) -> Data:
         """Rebuild from :meth:`_tree_flatten`, without looking at the leaf: the backend passes
         tracers, batched arrays and placeholders."""
-        mask, pbc, backend, meta = aux
-        return cls._from_parts(children[0], None if mask is None else mask.mask, pbc, backend, meta)
+        mask, pbc, backend, meta, leading = aux
+        found = None if mask is None else mask.mask
+        return cls._from_parts(children[0], found, pbc, backend, meta, leading)
 
     # ------------------------------------------------------------------ geometry hooks
 
@@ -585,6 +602,12 @@ def _to_backend(array: Any, backend_name: str, cls: type[Data]) -> Any:
             f"{cls.__name__}: cannot read an array of dtype {values.dtype}; pass real numbers."
         )
     return backend.asarray(values.astype(np.float64), default_dtype(), default_device())
+
+
+def leading_axes(count: int, single: str = "channel") -> tuple[str, ...]:
+    """The names of the ``count`` leading axes of an array of maps, 0, 1 or 2: a single one is
+    ``single``, the channels but where ``Data1D(leading_axis="batch")`` says otherwise."""
+    return ((), (single,), LEADING_AXES)[count]
 
 
 def _promote(array: Any, cls: type[Data]) -> Any:

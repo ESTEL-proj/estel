@@ -40,12 +40,14 @@ from numpy.typing import NDArray
 from ..backend._protocol import Backend
 from ..backend._registry import backend_object_of
 from ..data._moments import (
+    Standardization,
     cov_sum_valid,
     crop,
     divide,
     gram_sum,
     remove_mean,
     standardize,
+    standardize_batch,
     sum_valid,
 )
 from ..statistics._arrays import constant
@@ -124,6 +126,9 @@ class FieldMoments(NamedTuple):
     (:func:`field_moments`)."""
 
     x: Any
+    field: Any
+    """The field after its standardisation, not centred where that leaves a mean: that of the
+    power spectrum (maths.md M-COV, "The data mean, first")."""
     sums: list[_Sum]
     mean_pre_std: Any
     std_pre_std: Any
@@ -134,7 +139,7 @@ def field_moments(
     weights: Any,
     denominator: float,
     axes: tuple[int, ...],
-    standardized: bool,
+    standardized: Standardization,
 ) -> FieldMoments:
     """The field standardised when ``standardized`` (STL's ``apply(standardize=True)``, M-MOM,
     M-STD), with the mean and the standard deviation removed, and the sums of its ``mean`` and
@@ -146,20 +151,28 @@ def field_moments(
     says, and twice (maths.md M-COV, "The data mean, first"; reference, §10.7.11, rule 7;
     ``data._moments.remove_mean``): without the standardisation, ``mean`` is μ and ``var`` the
     variance of the field; with it, the standardisation has removed μ already, and both are those
-    of 1.0.0."""
+    of 1.0.0. With ``standardized="batch"`` (LF58) one μ and one sigma per channel serve the whole
+    batch, ``(1, Nc)``; each map keeps a mean of its own, and what follows is what follows
+    without the standardisation."""
     mean_pre_std = std_pre_std = None
-    if standardized:
+    if standardized == "batch":
+        x, mean_pre_std, std_pre_std = standardize_batch(
+            x, weights, denominator, axes, global_sum=_global_sum
+        )
+    if standardized is True:
         x, mean_pre_std, std_pre_std = standardize(
             x, weights, denominator, axes, global_sum=_global_sum
         )
+        field = x
         sum_x = sum_valid(x, weights, axes)
     else:
+        field = x
         x, _, sum_x = remove_mean(x, weights, denominator, axes, _global_sum)
     sums = [
         _Sum("mean", sum_x, denominator),
         _Sum("var", cov_sum_valid(x, x, weights, axes), denominator),
     ]
-    return FieldMoments(x, sums, mean_pre_std, std_pre_std)
+    return FieldMoments(x, field, sums, mean_pre_std, std_pre_std)
 
 
 def first_layer_sums(

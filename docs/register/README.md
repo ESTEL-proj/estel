@@ -96,7 +96,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-24 entries: 5 need a human, 19 can be treated.
+24 entries: 4 need a human, 20 can be treated.
 
 ### Needs a human
 
@@ -104,7 +104,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | --- | --- | --- | --- | --- |
 | [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | the noise floor from which a regression counts, on the pinned node; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
-| [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
 | [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | whether a 2D target is pre-filtered after all, where the filter is defined, given what its corners do to a synthesis of index 0 or 1 | Mathematical choice |
 | [LF11](LF11.md) | Plotting, diagnostics and gaussianise | 2a.X | the generator of `gaussianise`, after the comparison: the default, one function with `method=` or several, the names | New feature |
 
@@ -120,6 +119,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
 | [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | in-progress | — | — |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | ready | — | — |
+| [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | in-progress | W2 | — |
 | [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a.4 | in-progress | W2, LF49 | — |
 | [W2](W2.md) | Synthesis tests | 2a.4 | ready | — | — |
 | [LF36](LF36.md) | Level-wise gradients in the Python engine | 2a.5 | study | LF62 | — |

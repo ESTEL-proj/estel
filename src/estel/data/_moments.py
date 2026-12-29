@@ -28,7 +28,7 @@ the loop fills the missing pixels of the field with 0 before anything else (OP-2
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from ..backend import _registry
 
@@ -172,15 +172,18 @@ def _identity(x: Any) -> Any:
     return x
 
 
+Standardization = bool | Literal["batch"]
+"""What ``standardize`` says of an operator (maths.md M-STD): each map by its own mean and standard
+deviation, no map, or every map of a batch by one mean and one standard deviation per channel."""
+
+
 class Standardized(NamedTuple):
-    """What :func:`standardize` returns, and the standardisation of the target of a synthesis
-    (``synthesis._init.standardize_target``)."""
+    """What :func:`standardize` and :func:`standardize_batch` return."""
 
     x: Any
     """The standardised data, ``(x - mean) / std``."""
     mean: Any
-    """The mean removed, ``(Nb, Nc)``; ``(1, Nc)`` for a batch mean (a synthesis with
-    ``mean_field``)."""
+    """The mean removed, ``(Nb, Nc)``; ``(1, Nc)`` with the batch standardisation."""
     std: Any
     """The standard deviation divided by, of the shape of ``mean``."""
 
@@ -235,4 +238,31 @@ def standardize(
     expand = (Ellipsis, *([None] * len(axes)))
     centered, mean, _ = remove_mean(x, weights, denominator, axes, total)
     std = xp.sqrt(total(cov_sum_valid(centered, centered, weights, axes)) / denominator)
+    return Standardized(x=centered / std[expand], mean=mean, std=std)
+
+
+def standardize_batch(
+    x: Any,
+    weights: Any,
+    denominator: float,
+    axes: Sequence[int],
+    global_sum: Callable[[Any], Any] | None = None,
+) -> Standardized:
+    """The batch standardisation (maths.md M-STD, "Over the batch"; LF58): one μ and one sigma per
+    channel for the whole batch, ``(1, Nc)``. μ is the batch mean of the means of the maps, and
+    sigma² the batch mean of their second moments about μ; the result is (x - μ) / sigma. The
+    arguments are those of :func:`standardize`. With one map it is :func:`standardize`, and as
+    there the mean is removed twice."""
+    xp = _registry.backend_object_of(x).xp
+    total = _identity if global_sum is None else global_sum
+    expand = (Ellipsis, *([None] * len(axes)))
+
+    def batch_mean(y: Any) -> Any:
+        return xp.mean(total(sum_valid(y, weights, axes)) / denominator, axis=0, keepdims=True)
+
+    mean = batch_mean(x)
+    centered = x - mean[expand]
+    centered = centered - batch_mean(centered)[expand]
+    var = total(cov_sum_valid(centered, centered, weights, axes)) / denominator
+    std = xp.sqrt(xp.mean(var, axis=0, keepdims=True))
     return Standardized(x=centered / std[expand], mean=mean, std=std)
