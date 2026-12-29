@@ -39,6 +39,7 @@ from ..spectra._estimators import (
 )
 from ..statistics._layout import (
     ChunkTables,
+    Pack,
     gather_single_domain,
     gather_tensor_prod,
     spectrum_pairs,
@@ -90,6 +91,8 @@ class _FilterFieldsSingleDomain:
     s4_pack: tuple[ChunkTables, ...]
     """The tables of the packing of S4 into its floats, one set per run of chunks of one
     orientation shape (``statistics._layout.pack_runs``)."""
+    s3_pack: tuple[ChunkTables, ...]
+    """The same for S3 (maths.md M-CANON; ``GatherSingleDomain.s3_packs``)."""
     spectrum: SpectrumEstimatorFiltersCartesian | None = None
     """The static arrays of the power spectrum (maths.md §1.9, §2.7; task T4.1), or ``None``
     without it."""
@@ -214,6 +217,7 @@ def build_filters_single_domain(
         s4_offsets={j3: tuple(index(o) for _, o in found) for j3, found in corners.items()},
         s4_denominators={j3: tuple(real(s.denominators) for s in g) for j3, g in gather.s4.items()},
         s4_pack=tuple((index(p.within), index(p.kinds), index(p.starts)) for p in gather.s4_packs),
+        s3_pack=tuple((index(p.within), index(p.kinds), index(p.starts)) for p in gather.s3_packs),
         spectrum=None
         if plan.spectrum is None
         else build_spectrum_filters_cartesian(
@@ -268,6 +272,8 @@ class _FilterFieldsTensorProd:
     s4_pack: tuple[ChunkTables, ...]
     """The tables of the packing of S4 into its floats (``statistics._layout.pack``), one per run
     of segments of one orientation shape (``statistics._layout.pack_runs``)."""
+    s3_pack: tuple[ChunkTables, ...]
+    """The same for S3 (``statistics._layout.GatherTensorProd``)."""
     valid: Any = None
     """With missing values, the valid pixels of the field at full resolution (bool), of the
     spatial shape, which broadcasts over the field ``(Nb, Nc, *spatial)``; ``None`` otherwise."""
@@ -356,10 +362,14 @@ def build_filters_tensor_prod(
     s4_corners = {
         s.j3: tuple(gram_corners(rows, s.arm_shapes, nc) for rows, _ in s4[s.j3]) for s in second
     }
-    pack = gather_tensor_prod(plan)
-    # The runs of S4 with equal tables share one array (``_layout.pack_runs``), and so one array
-    # of the backend.
-    within = {id(p.within): index(p.within) for p in pack}
+    gather = gather_tensor_prod(plan)
+    # The runs of a family with equal tables share one array (``_layout.pack_runs``), and so one
+    # array of the backend.
+    within = {id(p.within): index(p.within) for p in (*gather.s3_packs, *gather.s4_packs)}
+
+    def packing(packs: tuple[Pack, ...]) -> tuple[ChunkTables, ...]:
+        return tuple((within[id(p.within)], index(p.kinds), index(p.starts)) for p in packs)
+
     return STFiltersTensorProd(
         wavelets=build_wavelet_filters_tensor_prod(plan.wavelets, backend_name, dtype, device),
         arm_crops={s.j3: tuple(real(c) for c in s.arm_crops) for s in second},
@@ -380,7 +390,8 @@ def build_filters_tensor_prod(
         s4_corners={j3: tuple(index(c) for c, _ in found) for j3, found in s4_corners.items()},
         s4_offsets={j3: tuple(index(o) for _, o in found) for j3, found in s4_corners.items()},
         s4_denominators={j3: tuple(real(d) for _, d in found) for j3, found in s4.items()},
-        s4_pack=tuple((within[id(p.within)], index(p.kinds), index(p.starts)) for p in pack),
+        s4_pack=packing(gather.s4_packs),
+        s3_pack=packing(gather.s3_packs),
         valid=None if mask is None else boolean(~mask),
         moments=real(loop.moments_weights),
         first_layer={f.scale: real(f.weights) for f in loop.first_layer if f.weights is not None},

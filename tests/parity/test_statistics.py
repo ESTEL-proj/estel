@@ -6,7 +6,9 @@ configuration of their case (``tools/stl_parity/cases/``): STL's statistics with
 ``norm="store_ref"`` on a target field and the reference its operator stored, the statistics of
 a second field with ``norm="load_ref"`` and that reference, the reductions of the ``store_ref``
 statistics (``iso``, ``angular_ft`` with and without ``iso``, ``iso`` then ``scale_ft``, and the
-three in a row), and the flat vectors of ``to_flatten(flatten_complex=True)``. ESTEL computes the
+three in a row), and the flat vectors of ``to_flatten(flatten_complex=True)``, of which the one
+of the reduced statistics is compared: since LF20 the vector of statistics that are not reduced
+is the canonical set (maths.md M-CANON), no longer STL's. ESTEL computes the
 same on the stored inputs with one ``STOperator``, built with STL's ``standardize=False``
 and applied with ``norm="self"`` then ``norm="ref"`` as STL's (task T2.19), and one call
 of ``STStatistics.reduce`` per chain of STL's reductions, and every array is compared with
@@ -21,9 +23,9 @@ non-periodic configurations, their reductions and the vectors that hold them, an
 changed (maths.md M-COV), var and its reference wherever the data mean is not zero, S1, S2 and
 the s2 reference on open or masked data, are no longer compared (``tests/parity/_compare.py``,
 ``REMOVED``); every other family and reference of every configuration, their reductions, the
-vectors where they still match, and the checks of the fixtures stay. STL has no low-pass scale:
-ESTEL's grids and vectors are compared with STL's on the wavelet terms, every entry of STL's (LF6;
-``wavelet_terms``, ``lowpass_in_vector``).
+vectors of the reduced statistics where they still match, and the checks of the fixtures stay.
+STL has no low-pass scale: ESTEL's grids and vectors are compared with STL's on the wavelet
+terms, every entry of STL's (LF6; ``wavelet_terms``, ``lowpass_in_vector``).
 
 Slow: the configuration ``statistics_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
 tier only (``MARKS``).
@@ -219,17 +221,18 @@ def test_reduced_statistics_equal_stl(case: str, name: str, dtype: DType) -> Non
 
 
 @pytest.mark.parametrize(("case", "name"), _configs(vectors=True))
-def test_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
-    """``to_vector`` is STL's ``to_flatten(flatten_complex=True)``, OP-37 included; the
-    coefficients it leaves out (structural, OP-3, OP-30, missing scales of ``scale_cosine``) are
-    decided statically, and are exactly the NaN STL removes. The terms of the low-pass scale, which
-    STL does not compute (LF6), are dropped with ``mask_st``."""
+def test_reduced_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
+    """``to_vector`` of reduced statistics is STL's ``to_flatten(flatten_complex=True)``, OP-37
+    included; the coefficients it leaves out (structural, OP-3, OP-30, missing scales of
+    ``scale_cosine``) are decided statically, and are exactly the NaN STL removes. The terms of the
+    low-pass scale, which STL does not compute (LF6), are dropped with ``mask_st``. The vector of
+    statistics that are not reduced is the canonical set (maths.md M-CANON; LF20), no longer STL's:
+    the oracle checks it (``tests/spec/test_statistics.py``)."""
     run = _run(case, name, dtype)
-    reduced = run.reduced["iso_angular_scale"]
-    for stats, key in ((run.stored, "vector"), (reduced, "vector_reduced")):
-        grids = {family: stats.full_grid(family) for family in FAMILIES}
-        vector = stats.to_vector(mask_st=~lowpass_in_vector(grids, FAMILIES))
-        assert_parity(np.asarray(vector), run.expected(name, key), dtype)
+    stats = run.reduced["iso_angular_scale"]
+    grids = {family: stats.full_grid(family) for family in FAMILIES}
+    vector = stats.to_vector(mask_st=~lowpass_in_vector(grids, FAMILIES))
+    assert_parity(np.asarray(vector), run.expected(name, "vector_reduced"), dtype)
 
 
 @pytest.mark.parametrize(("case", "name"), _configs(without_a_diagonal=True))

@@ -568,7 +568,8 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
     np.testing.assert_array_equal(loop.moments_weights, windows["mean"])
     assert loop.moments_denominator == windows["mean"].sum()
 
-    n_pairs = case.channels * case.channels  # every ordered pair of S3 and S4 (cross_matrix)
+    # Every ordered pair of S3 and S4 (cross_matrix).
+    channels = [(c1, c2) for c1 in range(case.channels) for c2 in range(case.channels)]
 
     def shape_of(*scales: tuple[int, ...]) -> tuple[int, ...]:
         return tuple(n for j in scales for n in plan.orientations_at(j))
@@ -610,18 +611,22 @@ def test_the_windows_equal_the_oracle(name: str) -> None:
         for (j1, j2), expected in zip(pairs, s4, strict=True):
             np.testing.assert_array_equal(arm[j1] * arm[j2], expected, f"S4 {j1, j2, j3}")
         # The denominators of the chunks, in the order of the buffer: per orientation shape, the
-        # largest first, then per channel pair, the windows with two pixels or more.
+        # largest first, then per channel pair, the windows with two pixels or more; the order
+        # c1 > c2 of S4 at j1 = j2 is not computed (maths.md M-CANON).
         shapes_3 = [shape_of(j2, j3) for j2 in heads]
         shapes_4 = [shape_of(j1, j2, j3) for j1, j2 in pairs]
-        for found, kept, shapes in (
-            (second.s3_denominators, s3, shapes_3),
-            (second.s4_denominators, s4, shapes_4),
+        for found, kept, shapes, hermitian in (
+            (second.s3_denominators, s3, shapes_3, [False] * len(s3)),
+            (second.s4_denominators, s4, shapes_4, [j1 == j2 for j1, j2 in pairs]),
         ):
             expected_order: list[float] = []
             for shape in sorted(set(shapes), reverse=True):
-                sums = [float(w.sum()) for w, s in zip(kept, shapes, strict=True) if s == shape]
-                kept_sums = [total for total in sums if total > 1]
-                expected_order += kept_sums * n_pairs
+                expected_order += [
+                    float(w.sum())
+                    for c1, c2 in channels
+                    for w, s, same in zip(kept, shapes, hermitian, strict=True)
+                    if s == shape and w.sum() > 1 and not (same and c1 > c2)
+                ]
             np.testing.assert_array_equal(found, expected_order)
 
 
@@ -670,7 +675,7 @@ def test_the_means_with_no_pixel_are_those_of_the_oracle(name: str) -> None:
     """The means the plan leaves out are exactly those whose oracle window has no pixel (M-MEAN,
     OP-3; M-MASK-TENSORPROD, "Empty windows"): the scales of S1 and S2, the pairs of S3 and the
     triples of S4. The operator warns once, naming each of them, and its vector, which leaves
-    them out, is finite and equals the oracle's flattened vector (M-FLAT); the full grids, NaN
+    them out, is finite and equals the oracle's flattened vector (M-CANON); the full grids, NaN
     there, are compared with the oracle by ``test_the_statistics_equal_the_oracle``. Likewise
     the means over a single pixel, listed apart (M-COV, "The window")."""
     case = EMPTY_CASES[name]

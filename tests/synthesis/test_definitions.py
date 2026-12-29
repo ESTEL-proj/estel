@@ -95,16 +95,23 @@ def _assert_close(actual: Any, expected: np.ndarray) -> None:
     np.testing.assert_allclose(actual, expected, rtol=rtol, atol=atol * scale)
 
 
-def _weighted(stats: Any, mean_field: bool) -> dict[str, np.ndarray]:
+def _weighted(
+    stats: Any, mean_field: bool, weights: dict[str, float] = WEIGHTS
+) -> dict[str, np.ndarray]:
     """The statistics as the loss compares them: each family weighted, without its structural
     NaN, and averaged over the batch with ``mean_field`` (M-SYN-LOSS, "Weights", "Batch"); one
-    row per map otherwise."""
+    row per map otherwise. The loss runs over the canonical set (M-CANON, "The vector"): for one
+    channel of 2D or HEALPix data, every coefficient but those of S4 at j1 = j2 with l1 > l2, each
+    the conjugate of the one with l1 and l2 exchanged."""
     out = {}
-    for family, weight in WEIGHTS.items():
+    for family, weight in weights.items():
         grid = np.asarray(stats.full_grid(family))
         grid = grid.mean(axis=0, keepdims=True) if mean_field else grid
-        finite = np.isfinite(grid[0])  # the structural NaN, the same for every map
-        out[family] = weight * grid[:, finite]
+        kept = np.isfinite(grid[0])  # the structural NaN, the same for every map
+        if family == "S4":  # (c1, c2, j1, j2, j3, l1, l2, l3)
+            _, _, j1, j2, _, l1, l2, _ = np.indices(kept.shape)
+            kept = kept & ~((j1 == j2) & (l1 > l2))
+        out[family] = weight * grid[:, kept]
     return out
 
 
@@ -139,7 +146,10 @@ def test_loss_from_statistics_and_its_division_by_the_target_nb(
     target, start = _weighted(stats, mean_field), _weighted(phi_u, mean_field)
     # J = 2, L = 4: the wavelet terms, then those of the low-pass scale (M-LOWPASS, "Index").
     wavelet, lowpass = 1 + 1 + 8 + 8 + 48 + 256 + 4, 1 + 1 + 9 + 57
-    assert sum(v.shape[1] for v in target.values()) == wavelet + lowpass
+    # Left out of the canonical set: at j1 = j2, the 6 pairs l1 > l2, for the 4 orientations of
+    # each wavelet scale j3 ≥ j1 (three such (j1, j3)) and for the low-pass scale (two j1).
+    left_out = 6 * (3 * 4 + 2)
+    assert sum(v.shape[1] for v in target.values()) == wavelet + lowpass - left_out
     total = sum(float(np.sum(np.abs(start[f] - target[f]) ** 2)) for f in WEIGHTS)
     expected = np.asarray(total / 3 if mean_field else total)  # the target's Nb, not n_batch
     _assert_close(float(fun(x0)), expected)
@@ -164,11 +174,8 @@ def test_var_is_in_the_loss_on_healpix_data_only(backend: Backend, geometry: str
     phi = operator.apply(target, norm="self", ref_batch_mean=True)
     phi_u = operator.apply(field, phi, norm="ref")
     families = {name: w for name, w in WEIGHTS.items() if name != "PS"} | {"var": weight}
-    total = 0.0
-    for family, w in families.items():
-        a, b = (np.asarray(backend.to_numpy(s.full_grid(family))) for s in (phi, phi_u))
-        finite = np.isfinite(a)
-        total += float(np.sum(np.abs(w * (b[finite] - a[finite])) ** 2))
+    a, b = _weighted(phi, True, families), _weighted(phi_u, True, families)
+    total = sum(float(np.sum(np.abs(b[family] - a[family]) ** 2)) for family in families)
     _assert_close(float(setup.objective(field.array)), np.asarray(total))
 
 

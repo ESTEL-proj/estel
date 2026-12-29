@@ -5,7 +5,8 @@ Each case is ``estel.functional.scattering``, the pure function behind ``STOpera
 seen as a real function of the data array: it returns every coefficient that exists, the real
 and the imaginary part of each complex one (``complex_to_real_pairs`` of the full grids, at the
 positions the static layout marks present), and the moments removed by ``standardize``.
-``to_vector`` would hide the imaginary parts of S1 and S2 (M-FLAT).
+The full grids also hold the entries that they rebuild from the canonical set, which
+``to_vector`` leaves out (M-CANON).
 
 The cases are the smallest data that run the whole loop, J = 2. Together they cover 1D, 2D and
 HEALPix (task T5.6: the full sky at ``nside`` 4, and a partial sky of 80 pixels at ``nside`` 8

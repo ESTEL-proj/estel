@@ -6,7 +6,7 @@ Run it with ``make demo``. It writes three files beside it:
   the target, with the running map sliding in front of them, from the noise onto the final
   synthesis; one GIF for a light page, one for a dark page (``THEMES``), each with a transparent
   background;
-- ``check.npz``: the map at iteration 10 and the 10 losses of the same call in float64, and the
+- ``check.npz``: the map at iteration 11 and the 11 losses of the same call in float64, and the
   defaults of ``synthesize_from_maps`` that the demonstration relies on, which the check
   ``tests/synthesis/test_demo.py`` compares with.
 
@@ -17,7 +17,7 @@ start is a Gaussian white noise of fixed seed, which the synthesis pre-filters (
 M-SYN-INIT, M-SYN-NYQ); the panel ``INITIAL NOISE`` shows it after that filter, written here in
 NumPy.
 
-The check runs the same call in float64, for 10 iterations, not the GIF's float32 run: in
+The check runs the same call in float64, for 11 iterations, not the GIF's float32 run: in
 float32, L-BFGS takes another path from its first step on another machine (CI's x86 runner
 against an Apple M1 Pro), so a float32 run cannot be compared across machines.
 
@@ -54,13 +54,13 @@ START_SEED = 0
 """The seed of NumPy's generator that draws the explicit start."""
 MAX_ITER = 100
 """The iterations of the demonstration: the default of ``synthesize_from_maps``."""
-CHECK_ITER = 10
+CHECK_ITER = 11
 """The iterations of the check's run."""
 CHECK_MAX_ITER = 12
 """The ``max_iter`` of the check's run. L-BFGS also stops at ⌊5 x ``max_iter`` / 4⌋ evaluations
-of the loss (M-SYN-LBFGS): in float64, ``max_iter=10`` stops after 8 iterations, and
-``max_iter=12`` (15 evaluations) after exactly 10, bit for bit the first 10 iterations of a run
-of 100."""
+of the loss (M-SYN-LBFGS): in float64, ``max_iter=11`` stops after 9 iterations, and
+``max_iter=12`` (15 evaluations) after 11, bit for bit the first 11 iterations of a longer run.
+Until LF20 changed the loss, ``max_iter=12`` stopped after 10; none stops after 10 now."""
 CHECK_DTYPE = "float64"
 """The dtype of the check's run: in float64, rounding moves the map at iteration 10 by about
 1e-15 and a change of the statistics by 1e-3 or more (measured on PR #403)."""

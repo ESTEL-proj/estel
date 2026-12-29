@@ -32,6 +32,7 @@ from estel import (
     STStatistics,
     _config,
 )
+from estel._spec import cartesian as spec_cartesian
 from estel.backend._protocol import Backend, DType
 from estel.io import _schema
 from estel.scattering._plan import STPlanSingleDomain
@@ -215,10 +216,34 @@ def _vector_from_grids(stats: STStatistics) -> NDArray[Any]:
     return np.concatenate(parts)
 
 
-def test_to_vector_is_stls_flattening(backend: Backend) -> None:
+def _canonical_from_grids(
+    stats: STStatistics, sets: dict[str, dict[str, NDArray[Any]]], j2: int | None = None
+) -> NDArray[Any]:
+    """The vector of the canonical set (maths.md M-CANON, "The vector"), written with NumPy from
+    the full grids and the oracle's sets ``sets``: the kept entries in the order of the grid, one
+    float for an entry real by construction, two for any other; ``j2`` is the position selected
+    along the axis ``j2``, when one is."""
+    parts = []
+    for grid in stats._grids:
+        values = _numpy(stats.full_grid(grid.name))
+        kept = real = np.ones(values.shape[1:], dtype=bool)
+        if grid.name in sets:
+            kept, real = sets[grid.name]["kept"], sets[grid.name]["real"]
+            if j2 is not None:  # after the two channels, and j1 in S4
+                where = (slice(None),) * {"S3": 2, "S4": 3}[grid.name] + (j2,)
+                kept, real = kept[where], real[where]
+        pairs = np.stack([values.real, values.imag], axis=-1)
+        parts.append(pairs[np.stack([kept, kept & ~real], axis=-1) & ~np.isnan(pairs)])
+    return np.concatenate(parts)
+
+
+@pytest.mark.maths("M-CANON")
+def test_to_vector_is_the_canonical_set_or_stls_flattening(backend: Backend) -> None:
+    """``to_vector`` holds the canonical set, also after a selection along the scales; after a
+    reduction it is STL's flattening (M-CANON, "The vector", "Reduced statistics")."""
     data = _masked_2d(nc=2)
     stats = _operator(data, 4).apply(data)
-    reduced_all = stats.reduce(
+    reduced = stats.reduce(
         iso=True,
         angular_fourier=True,
         angular_harmonics=2,
@@ -226,12 +251,18 @@ def test_to_vector_is_stls_flattening(backend: Backend) -> None:
         scale_harmonics=2,
         dj=3,
     )
-    for reduced in (stats, reduced_all, stats.select(j2=1)):
-        vector = _numpy(reduced.to_vector())
-        np.testing.assert_array_equal(vector, _vector_from_grids(reduced))
+    sets = spec_cartesian.spec_canonical_sets_cartesian(2, 4, 4, 2)
+    expected = (
+        (stats, _canonical_from_grids(stats, sets)),
+        (stats.select(j2=1), _canonical_from_grids(stats.select(j2=1), sets, j2=1)),
+        (reduced, _vector_from_grids(reduced)),
+    )
+    for found, vector in expected:
+        np.testing.assert_array_equal(_numpy(found.to_vector()), vector)
         assert np.isfinite(vector).all()
-    # OP-37: the imaginary parts of the cross S1 and S2 are not zero, and are dropped.
+    # LF53: the imaginary parts of the cross S1 and S2 are not zero, and are in the vector.
     assert np.abs(_numpy(stats.full_grid("S2"))[:, 0, 1, :4].imag).max() > 0
+    assert _numpy(stats.to_vector()).shape[0] < _vector_from_grids(stats).shape[0]
 
 
 def test_to_vector_mask_st(backend: Backend) -> None:
