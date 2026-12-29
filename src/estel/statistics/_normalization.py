@@ -25,6 +25,7 @@ spectrum (:attr:`_NormReference.sigma_ps`), and PS[c1, c2, b] is divided by σ�
 from __future__ import annotations
 
 import functools
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -33,6 +34,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend
+from ..spectra._tensor_prod import joint_shape_tensor_prod
 from ._arrays import constant, device_of
 from ._grid import orientations_at_tensor_prod
 from ._layout import (
@@ -54,6 +56,7 @@ from ._layout import (
 if TYPE_CHECKING:
     from ..scattering._plan import ChannelPairs, STPlanSingleDomain, STPlanTensorProd
     from ..spectra._estimators import SpectrumEstimatorPlanCartesian
+    from ..spectra._tensor_prod import SpectrumEstimatorPlanTensorProd
 
 
 NORMS = ("self", "ref", "none")
@@ -64,12 +67,21 @@ class SpectrumParameters(NamedTuple):
     """The parameters of a power spectrum that statistics normalised by a reference must share
     with it (maths.md §1.9, M-NORM; task T4.4), named as ``estel.io`` writes them."""
 
-    n_bins: int
-    """n_b, the number of bins."""
-    J: int
+    n_bins: int | tuple[int, ...]
+    """n_b, the number of bins; in a tensor product, that of each block, its low-pass bin not
+    counted (M-PS-TENSORPROD), as the two others one per block."""
+    J: int | tuple[int, ...]
     """J, the J of the operator."""
-    Jmin: int
+    Jmin: int | tuple[int, ...]
     """J_min."""
+
+    @property
+    def shape(self) -> tuple[int, ...]:
+        """The bin axes of the spectrum: ``(n_b,)``, or the joint bins ``(n'_0, …)`` of a tensor
+        product."""
+        if isinstance(self.n_bins, tuple):
+            return joint_shape_tensor_prod(self.n_bins)
+        return (self.n_bins,)
 
 
 class SpectrumReference(NamedTuple):
@@ -83,17 +95,23 @@ class SpectrumReference(NamedTuple):
     """n_b, J and J_min."""
 
 
+def spectrum_parameters_of(
+    spectrum: SpectrumEstimatorPlanCartesian | SpectrumEstimatorPlanTensorProd,
+) -> SpectrumParameters:
+    """The :class:`SpectrumParameters` of the plan of a spectrum."""
+    return SpectrumParameters(spectrum.n_bins, spectrum.J, spectrum.Jmin)
+
+
 def spectrum_reference_of(
-    spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
+    spectrum: SpectrumEstimatorPlanCartesian | SpectrumEstimatorPlanTensorProd,
+    pairs: ChannelPairs,
 ) -> SpectrumReference:
     """The :class:`SpectrumReference` of the spectrum ``spectrum`` of a plan whose channel pairs
     are ``pairs``: σᴾˢ exists for the channels with an auto spectrum, the True diagonal entries
     of ``cross_matrix``."""
     present = np.isin(np.arange(pairs.n_channels), np.asarray(pairs.auto, dtype=np.int64))
     present.flags.writeable = False
-    return SpectrumReference(
-        present, SpectrumParameters(int(spectrum.n_bins), int(spectrum.J), int(spectrum.Jmin))
-    )
+    return SpectrumReference(present, spectrum_parameters_of(spectrum))
 
 
 class BlocksTensorProd(NamedTuple):
@@ -243,15 +261,17 @@ class _NormReference:
 
     @property
     def ps_sqrt(self) -> Any:
-        """STL's ``PS_ref_sqrt_chan_diag``: ``(Nr, Nc, n_b)``, complex, NaN where σᴾˢ does not
-        exist (a channel without auto spectrum, OP-30); ``None`` without the spectrum. A view,
-        built on demand; the normalisation reads :attr:`sigma_ps`."""
+        """STL's ``PS_ref_sqrt_chan_diag``: ``(Nr, Nc, n_b)``, ``(Nr, Nc, n'_0, …)`` in a tensor
+        product, complex, NaN where σᴾˢ does not exist (a channel without auto spectrum, OP-30);
+        ``None`` without the spectrum. A view, built on demand; the normalisation reads
+        :attr:`sigma_ps`."""
         if self.spectrum is None:
             return None
         backend = _registry.backend_object_of(self.sigma_ps)
         xp = backend.xp
         n_ref = int(self.sigma_ps.shape[0])
-        n_bins = self.spectrum.parameters.n_bins
+        bins = self.spectrum.parameters.shape
+        n_bins = math.prod(bins)
         channels = np.flatnonzero(self.spectrum.present)
         shape = (int(self.spectrum.present.shape[0]),)
         values = xp.reshape(self.sigma_ps, (n_ref, int(channels.shape[0]), n_bins))
@@ -261,7 +281,7 @@ class _NormReference:
             backend.scatter_to_grid(x, index, shape) for x in (carried, xp.zeros_like(carried))
         ]
         placed = xp.permute_dims(xp.stack(parts, axis=-1), (0, 2, 1, 3))  # (Nr, Nc, n_b, 2)
-        return backend.real_pairs_to_complex(placed)
+        return backend.real_pairs_to_complex(xp.reshape(placed, (n_ref, *shape, *bins, 2)))
 
     def static(self) -> tuple[Any, ...]:
         """The static part, hashable: for the pytree of ``STStatistics`` and for ``save``."""
@@ -797,19 +817,21 @@ def check_reference_single_domain(
 
 
 def _check_spectrum(
-    reference: _NormReference, spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
+    reference: _NormReference,
+    spectrum: SpectrumEstimatorPlanCartesian | SpectrumEstimatorPlanTensorProd,
+    pairs: ChannelPairs,
 ) -> None:
     """Raise unless ``reference`` holds σᴾˢ for the power spectrum ``spectrum`` of a plan of
-    ``STOperator`` whose channel pairs are ``pairs`` (maths.md M-NORM, §1.9): the same n_b, J
-    and J_min, and σᴾˢ for every channel with an auto spectrum."""
-    expected = SpectrumParameters(spectrum.n_bins, spectrum.J, spectrum.Jmin)
+    ``STOperator`` or ``STOperatorTensorProd`` whose channel pairs are ``pairs`` (maths.md M-NORM,
+    §1.9, §3.12): the same n_b, J and J_min, and σᴾˢ for every channel with an auto spectrum."""
+    expected = spectrum_parameters_of(spectrum)
     if reference.spectrum is None:
         raise ValueError(
             "the reference holds no power spectrum, and these statistics hold one: normalise "
             "with statistics computed with the power spectrum (compute_PS=True), with the same "
             f"n_bins, J and Jmin, {expected._asdict()}, or build this operator with "
-            "compute_PS=False, as for the statistics of 1D data written before ESTEL computed "
-            "their spectrum (maths.md M-NORM, §1.9)."
+            "compute_PS=False, as for the statistics of 1D data and of tensor products written "
+            "before ESTEL computed their spectrum (maths.md M-NORM, §1.9)."
         )
     found = reference.spectrum.parameters
     mismatches = [
@@ -868,6 +890,8 @@ def check_reference_tensor_prod(
             "periodicity of its blocks may differ (maths.md M-NORM-TENSORPROD, M-LP)."
         )
     _check_channel_scales(reference, plan.pairs)
+    if plan.spectrum is not None:
+        _check_spectrum(reference, plan.spectrum, plan.pairs)
     _check_batch_and_dtype(reference, n_batch, dtype)
 
 

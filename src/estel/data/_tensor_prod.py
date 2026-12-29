@@ -87,6 +87,10 @@ class DataTensorProd(Data):
 
     _geometry: ClassVar[str] = "tensor_prod"
 
+    _has_spectrum: ClassVar[bool] = True
+    """Its blocks give the frequencies of its modes, one hook ``_spectrum_grids`` per block
+    (maths.md §3.12)."""
+
     __slots__ = ("_blocks",)
 
     _blocks: tuple[BlockSpecTensorProd, ...]

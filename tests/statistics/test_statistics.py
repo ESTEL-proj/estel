@@ -621,6 +621,7 @@ def test_reference_of_another_plan_is_refused(
                 DataTensorProd(_field((1, 3, 8, 8, 8)), [Data2D, Data1D], pbc=[True, True]),
                 [1, 1],
                 cross_matrix=m,
+                compute_PS=False,
             ),
             False,
         ),

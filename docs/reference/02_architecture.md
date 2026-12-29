@@ -137,16 +137,17 @@ STFilters [P]
 └── STFiltersTensorProd (i)
 
 Bricks of the spectrum (i): SpectrumEstimatorPlanCartesian, SpectrumEstimatorFiltersCartesian,
-SpectrumBinsCartesian, on 1D and 2D data
+SpectrumBinsCartesian, on 1D and 2D data; SpectrumEstimatorPlanTensorProd,
+SpectrumEstimatorFiltersTensorProd, SpectrumBlockTensorProd, on their tensor products
 ```
 
-The operators are `STOperator` [P], single-domain, and `STOperatorTensorProd` [P], its subclass; `Data` and `STOperator` are bare and single-domain, the documented exceptions of the public names to §2.4.1. The power spectrum is computed by `STOperator` (`compute_PS`), with the bricks of the spectrum (transfer document, Part IV, §22, row of 26 November 2026, "The spectrum within `STOperator`").
+The operators are `STOperator` [P], single-domain, and `STOperatorTensorProd` [P], its subclass; `Data` and `STOperator` are bare and single-domain, the documented exceptions of the public names to §2.4.1. The power spectrum is computed by the operators (`compute_PS`), with the bricks of the spectrum (transfer document, Part IV, §22, row of 26 November 2026, "The spectrum within `STOperator`").
 
 **Planned classes.** Proposals of the register: the card may revise them, and its pull request turns them from planned to existing here.
 
 | Card | Planned |
 | --- | --- |
-| LF10 | the four 2D estimators (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)) in every geometry, generalised directly ([§10.7.5](10_later_developments.md#1075-spectrum-estimators-in-n-dimensions)): the bricks of the spectrum, written once for every Cartesian grid since its engine for 1D data (`SpectrumEstimatorPlanCartesian`, which replaced the `2D` bricks, and the hook `_spectrum_grids` of `Data`), for every Cartesian block; `STPlanTensorProd` gains its spectrum brick |
+| LF10 | the four 2D estimators (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)) in every geometry, generalised directly ([§10.7.5](10_later_developments.md#1075-spectrum-estimators-in-n-dimensions)): the bricks of the spectrum, written once for every Cartesian grid since its engine for 1D data (`SpectrumEstimatorPlanCartesian`, which replaced the `2D` bricks, and the hook `_spectrum_grids` of `Data`), and since its engine for tensor products for every Cartesian block (`SpectrumEstimatorPlanTensorProd`, the spectrum brick of `STPlanTensorProd`) |
 | LF24 | the HEALPix spectra: `SpectrumEstimatorPlanHealpix` |
 | LF6 | the low-pass filter in every geometry: the low-pass fields of `WaveletPlanSingleDomain` read by every leaf; a hook `_lowpass` of `Data`, implemented by every leaf, HEALPix included |
 | LF9 | HEALPix blocks in tensor products: `DataHealpix` gains the block capability and the hooks along a block's axes; the blocks of `WaveletPlanTensorProd` become `WaveletPlanSingleDomain`; names ending with a run (`…_healpix_tensor_prod`, §2.4.1) |

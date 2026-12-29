@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import functools
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -179,24 +180,28 @@ class SpectrumBinsCartesian:
         """``(n_b, *half)``: :meth:`mode_window` of every bin."""
         return np.stack([self.mode_window(b) for b in range(self.n_bins)])
 
-    def hard_mask_sides(self) -> tuple[NDArray[np.bool_], ...]:
+    def hard_mask_sides(
+        self, borders: NDArray[np.int64] | None = None
+    ) -> tuple[NDArray[np.bool_], ...]:
         """The factors of the hard border masks, one per spatial axis: ``(n_b, N_i)``, the pixels
-        β_b ≤ n_i < N_i - β_b of each bin, so that M_b is their product."""
-        borders = self.borders[:, None]
+        β_b ≤ n_i < N_i - β_b of each bin, so that M_b is their product. ``borders``: those of
+        other bins on the same pixels (a block of a tensor product, its low-pass bin included)."""
+        beta = (self.borders if borders is None else borders)[:, None]
         return tuple(
-            (np.arange(n)[None] >= borders) & (np.arange(n)[None] < n - borders)
+            (np.arange(n)[None] >= beta) & (np.arange(n)[None] < n - beta)
             for n in self.spatial_shape
         )
 
-    def hard_masks(self) -> NDArray[np.float64]:
+    def hard_masks(self, borders: NDArray[np.int64] | None = None) -> NDArray[np.float64]:
         """``(n_b, *spatial)``: the hard border mask M_b of each bin, 1 where
         β_b ≤ n_i < N_i - β_b along every axis i, 0 elsewhere (maths.md §1.9; the smooth mask is
-        not transferred)."""
+        not transferred), with the borders of the bins or ``borders``
+        (:meth:`hard_mask_sides`)."""
         ndim = len(self.spatial_shape)
-        found = np.ones((self.n_bins, *self.spatial_shape))
-        for axis, side in enumerate(self.hard_mask_sides()):
+        found = np.ones((1, *self.spatial_shape))
+        for axis, side in enumerate(self.hard_mask_sides(borders)):
             along = (side.shape[1] if i == axis else 1 for i in range(ndim))
-            found = found * side.reshape(self.n_bins, *along)
+            found = found * side.reshape(side.shape[0], *along)
         return found
 
 
@@ -242,10 +247,9 @@ def log_gaussian_bins_cartesian(
     of_bins = [(float(c), float(d)) for c, d in zip(log_centers, widths, strict=True)]
     # One window at a time: the table of every bin at every mode would hold n_b times the data.
     norm = np.array([(weights * _window(log_f, c, d)).sum() for c, d in of_bins])
-    # The borders read the windows at the frequencies k / (2 N_max), k = 0 … N_max.
-    radial = _log(np.arange(n_max + 1) / (2.0 * n_max))
-    windows = np.stack([_window(radial, c, d) for c, d in of_bins])
-    borders = _borders_1d if len(shape) == 1 else _borders_2d
+    borders = borders_cartesian(
+        lambda radial: np.stack([_window(radial, c, d) for c, d in of_bins]), n_max, len(shape)
+    )
 
     return SpectrumBinsCartesian(
         spatial_shape=shape,
@@ -258,8 +262,18 @@ def log_gaussian_bins_cartesian(
         log_centers=read_only(log_centers),
         widths=read_only(widths),
         norm=read_only(norm),
-        borders=read_only(borders(windows, n_max)),
+        borders=read_only(borders),
     )
+
+
+def borders_cartesian(
+    windows_at: Callable[[NDArray[np.float64]], NDArray[np.float64]], n_max: int, ndim: int
+) -> NDArray[np.int64]:
+    """β_b of the bins whose windows at each ln f ``windows_at`` gives, ``(n, …)``, on a grid of
+    ``ndim`` axes, 1 or 2, and of N_max ``n_max``: the rule of the number of axes on the windows
+    read at the frequencies k / (2 N_max), k = 0 … N_max (maths.md §1.19, "The borders")."""
+    windows = windows_at(_log(np.arange(n_max + 1) / (2.0 * n_max)))
+    return (_borders_1d if ndim == 1 else _borders_2d)(windows, n_max)
 
 
 def _borders_2d(windows: NDArray[np.float64], n_max: int) -> NDArray[np.int64]:

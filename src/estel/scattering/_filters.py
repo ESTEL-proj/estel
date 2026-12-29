@@ -37,6 +37,10 @@ from ..spectra._estimators import (
     SpectrumEstimatorFiltersCartesian,
     build_spectrum_filters_cartesian,
 )
+from ..spectra._tensor_prod import (
+    SpectrumEstimatorFiltersTensorProd,
+    build_spectrum_filters_tensor_prod,
+)
 from ..statistics._layout import (
     ChunkTables,
     Pack,
@@ -304,6 +308,8 @@ class _FilterFieldsTensorProd:
     second_phi: dict[Any, tuple[Any, Any]] = field(default_factory=dict)
     """With missing values, the maps of the low-pass filter of the second layer
     (``LoopTensorProd.second_phi``), as :attr:`second_steps`."""
+    spectrum: SpectrumEstimatorFiltersTensorProd | None = None
+    """The static arrays of the power spectrum (maths.md §3.12), or ``None`` without it."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -413,6 +419,11 @@ def build_filters_tensor_prod(
             key: (boolean(stacked(valid)), real(stacked(reweight)))
             for key, (valid, reweight) in loop.second_phi.items()
         },
+        spectrum=None
+        if plan.spectrum is None
+        else build_spectrum_filters_tensor_prod(
+            plan.spectrum, mask, spectrum_pairs(plan._layout()), nc, backend, dtype, device
+        ),
         _plan_key=plan._key,
     )
 

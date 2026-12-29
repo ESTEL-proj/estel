@@ -253,6 +253,7 @@ def test_statistics_of_the_spectrum_alone() -> None:
     reduced = stats.reduce(iso=True, angular_fourier=True, scale_cosine=True)
     np.testing.assert_array_equal(_ps(reduced), grid)
     centers = stats.bin_centers
+    assert isinstance(centers, np.ndarray)
     # c_b / (2 N_max) at J = 3: k_min / (2 N_max) = 1 / (√2 · 2³) cycles per pixel.
     np.testing.assert_allclose(centers[0], np.exp(np.log(1 / (8 * np.sqrt(2))) + np.log(4) / 12))
     assert centers.dtype == np.float64

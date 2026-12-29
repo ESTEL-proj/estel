@@ -128,14 +128,14 @@ class SpectrumEstimatorPlanCartesian:
 
 
 def spectrum_only_cartesian(received: str, advice: str) -> str:
-    """The one message that refuses the power spectrum of data that are neither 1D nor 2D, the same
-    for every geometry without one (``Data._has_spectrum``; transfer document, Part II, §12.6; the
+    """The one message that refuses the power spectrum of data without one, the same for every
+    such geometry (``Data._has_spectrum``; transfer document, Part II, §12.6; the
     amendment to decision 2 on #167): ``received`` is the name of the class of the data, for
     display only, and ``advice`` what to do next (golden rule 8)."""
     return (
         f"the data are a {received}, which has no power spectrum in this version of ESTEL: it "
-        "computes those of 1D and 2D data only; those of tensor products come later (LF10), and "
-        f"those of HEALPix data too (LF24). {advice}"
+        "computes those of 1D and 2D data and of their tensor products only; those of HEALPix "
+        f"data come later (LF24). {advice}"
     )
 
 
@@ -155,7 +155,7 @@ def build_spectrum_plan_cartesian(
     ⌊log₂ N_max⌋ - 1 with N_max half the smallest size, rounded down, when it is ``None``; the
     estimator is ``method``, or with ``"auto"`` the choice of §1.9 from ``pbc`` and the missing
     pixels of ``mask``. The sizes are even or odd, for every estimator (LF61; OP-20, closed).
-    Raises a clear error on data without a spectrum (tensor products, LF10; HEALPix, LF24),
+    Raises a clear error on data without a spectrum (HEALPix, LF24),
     when J_min is not between 0 and J - 2 (OP-93; on an odd size the message says to crop or pad
     to even sizes, since a larger J is then refused by the scattering statistics, OP-8), on a
     number of bins that is not a positive integer (a ``TypeError`` when ``Jmin`` or ``n_bins`` is
@@ -408,13 +408,11 @@ def _bands_cartesian(backend: Backend, x: Any, filters: SpectrumEstimatorFilters
     return xp.fft.irfftn(bands, s=sizes, axes=axes, norm="ortho")
 
 
-def _filled_cartesian(
-    backend: Backend, x: Any, filters: SpectrumEstimatorFiltersCartesian, n_valid: int
-) -> Any:
-    """Each map with its missing pixels set to the mean of its ``n_valid`` valid pixels (maths.md
-    §1.9, ``nan_mask``), with ``where``: the values at the missing pixels are never read."""
+def _filled_cartesian(backend: Backend, x: Any, valid: Any, n_valid: int) -> Any:
+    """Each map with its missing pixels set to the mean of its ``n_valid`` valid pixels, True in
+    ``valid`` (maths.md §1.9, ``nan_mask``), with ``where``: the values at the missing pixels are
+    never read. On every spatial axis, those of a tensor product included."""
     xp = backend.xp
-    valid = filters.valid
     if valid is None:  # no missing pixel: nothing to fill
         return x
     kept = xp.where(valid, x, xp.zeros_like(x))
@@ -434,7 +432,7 @@ def estimate_bands_cartesian(
     of every channel with the band maps, ``(Nc, Nc)``, then the entries of the pairs; no copy of
     the band maps per pair."""
     xp = backend.xp
-    x = _filled_cartesian(backend, x, filters, n_valid)
+    x = _filled_cartesian(backend, x, filters.valid, n_valid)
     n_batch, n_channels = int(x.shape[0]), int(x.shape[1])
     n_bins = int(filters.pixels.shape[0])
     bands = _bands_cartesian(backend, x, filters)  # (Nb, n_b, Nc, *spatial)

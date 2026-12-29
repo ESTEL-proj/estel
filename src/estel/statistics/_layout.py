@@ -568,13 +568,14 @@ def layout_tensor_prod(plan: STPlanTensorProd) -> Layout:
     level, S1 and S2 at the level of their scale (the low-pass scale J_a of a block is at the
     level J_a - 1 of its last wavelet scale), S3 and S4 at the level of j3, at every scale of J'
     (M-LOWPASS, M-S-TENSORPROD): one segment per scale j3 and orientation shape, the largest
-    first, since up to 2^B scales share a level. mean and var at level 0. Every table grows with
-    the number of chunks, never with the full grid."""
+    first, since up to 2^B scales share a level. mean and var at level 0, and the power spectrum
+    too, the last floats of the buffer, when the plan has it (:func:`layout_single_domain`). Every
+    table grows with the number of chunks, never with the full grid."""
     n_blocks = plan.n_blocks
     origin = (0,) * n_blocks
     families: list[FamilyChunks] = []
     for grid in grids_tensor_prod(plan):
-        if grid.name in ("mean", "var"):
+        if grid.name in ("mean", "var", "PS"):
             families.append(FamilyChunks(grid, (origin,), np.zeros(grid.n_chunks, dtype=np.int64)))
             continue
         first = {"S1": 2, "S2": 2, "S3": 2 + n_blocks, "S4": 2 + 2 * n_blocks}[grid.name]

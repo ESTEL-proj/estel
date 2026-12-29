@@ -232,7 +232,9 @@ def _s1_operator(data: Data) -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3: tested elsewhere
         if isinstance(data, DataTensorProd):
-            return STOperatorTensorProd(data, J=(1, 1), L=(2, 2), standardize=False)
+            return STOperatorTensorProd(
+                data, J=(1, 1), L=(2, 2), standardize=False, compute_PS=False
+            )
         more: dict[str, Any] = {"compute_PS": False} if isinstance(data, Data2D) else {}
         return STOperator(data, 2, 2, standardize=False, **more)
 

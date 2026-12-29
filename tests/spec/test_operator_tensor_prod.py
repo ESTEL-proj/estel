@@ -77,7 +77,7 @@ def _run(
     data = DataTensorProd(field, [GEOMETRIES[n] for n in blocks], pbc=pbc)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3: the means the crop leaves empty
-        return STOperatorTensorProd(data, J, **options), data
+        return STOperatorTensorProd(data, J, compute_PS=False, **options), data
 
 
 def test_open_block_two_channels_norm_self() -> None:

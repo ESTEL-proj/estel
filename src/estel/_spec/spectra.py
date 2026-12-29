@@ -34,8 +34,9 @@ the flattened vectors) is in ``cartesian`` (``spec_apply``, which calls
 (``spec_spectrum_bins_1d``, ``spec_borders_1d``, ``spec_spectra_1d``), as it was before LF49; and
 that of tensor products, M-PS-TENSORPROD (``spec_spectrum_bins_tensor_prod``,
 ``spec_lowpass_window_tensor_prod``, ``spec_spectrum_method_tensor_prod``,
-``spec_spectra_tensor_prod``), an entry of ``docs/maths_step2.md`` written ahead of its engine
-(``docs/agents/value_changes.md``): nothing in the reference path calls it.
+``spec_spectra_tensor_prod``), with the frequencies of M-PS-2D and M-PS-1D in the blocks, as LF10
+first defined it: the library never computed it so, and nothing in the reference path calls it but
+``spec_spectrum_method_tensor_prod``.
 
 **The physical frequency of each mode** (LF49), last: M-PS-FREQ (§1.19), the spectrum of 2D and 1D
 data that the library computes (``spec_mode_frequencies_2d``, ``spec_spectrum_bins_frequency_2d``,
@@ -44,8 +45,9 @@ Its frequencies are in cycles per pixel. The 2D functions of M-PS-2D, the rule o
 stay beside them, compared with STL's fixtures, and so do the 1D functions of M-PS-1D, which give
 the same values on an even size. Then its tensor products
 (``spec_lowpass_window_frequency_tensor_prod``, ``spec_spectrum_bins_frequency_tensor_prod``,
-``spec_spectra_frequency_tensor_prod``), an entry of ``docs/maths_step2.md`` ahead of its engine;
-``spec_spectra_frequency_1d`` calls the last one for a product of one block.
+``spec_spectra_frequency_tensor_prod``), those of the library too (M-PS-TENSORPROD, §3.12), which
+``tensor_prod.spec_apply_tensor_prod`` calls; ``spec_spectra_frequency_1d`` calls the last one for a
+product of one block.
 """
 
 from __future__ import annotations
@@ -646,8 +648,9 @@ def spec_spectra_1d(
 
 
 # ====================================================================== tensor products
-# (M-PS-TENSORPROD), written ahead of its engine (LF10; ``docs/agents/value_changes.md``): nothing
-# in the reference path calls the functions below.
+# (M-PS-TENSORPROD, LF10), the blocks read at the frequencies of M-PS-2D and M-PS-1D: nothing in the
+# reference path calls the functions below but ``spec_spectrum_method_tensor_prod`` and the readers
+# of the blocks; the library follows M-PS-FREQ, at the end of the file.
 
 LOWPASS_HALF_MAX_TENSOR_PROD = math.sqrt(2.0 * math.log(2.0))
 """h, with exp(-h² / 2) = 1/2: the low-pass bin of a block is 1/2 where its first bin is 1/2 on
@@ -973,8 +976,7 @@ def spec_spectra_tensor_prod(
 # ====================================================================== the physical frequency
 # of each mode (M-PS-FREQ, LF49): the oracle of the 2D and 1D spectra of the library, which
 # ``spec_apply`` calls. The 2D functions above stay that of 1.0.0, compared with STL's fixtures, and
-# those of M-PS-2D and M-PS-1D give their bins to the blocks of tensor products (M-PS-TENSORPROD)
-# until LF49's task 6 is done on these.
+# those of M-PS-2D and M-PS-1D give their bins to the blocks of ``spec_spectra_tensor_prod``.
 
 CENTRE_FREQUENCY_2D = 1.0 / (2.0 * math.sqrt(2.0))
 """ξ₀ = 1/(2√2) cycles per pixel, the centre of the 2D wavelets of scale 0 (M-WAV-2D), which
@@ -1173,8 +1175,8 @@ def spec_spectra_frequency_2d(
 
 
 # ---------------------------------------------------------------------- the physical frequency:
-# 1D data, the oracle of the library (M-PS-FREQ, "1D data"), and tensor products, ahead of their
-# engine (M-PS-FREQ, "Tensor products", in ``docs/maths_step2.md``); LF49, task 5.
+# 1D data (M-PS-FREQ, "1D data") and tensor products (M-PS-FREQ, "Tensor products";
+# M-PS-TENSORPROD), the oracles of the library; LF49, task 5.
 
 
 def spec_spectrum_bins_frequency_1d(

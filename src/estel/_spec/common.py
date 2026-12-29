@@ -298,7 +298,8 @@ def spec_reference(stats: Statistics, ref_batch_mean: bool = False) -> Statistic
     Nr = 1; otherwise Nr = Nb. A channel without auto statistics has sigma = NaN (OP-30).
 
     With the spectrum (a family ``PS`` in ``stats``), the reference also holds ``sigma_PS``,
-    ``(Nr, Nc, n_b)``, with ``sigma_PS_c(b) = √PS[c, c, b]``, of the batch mean of the auto
+    ``(Nr, Nc, n_b)``, one bin axis per block in a tensor product (M-PS-TENSORPROD), with
+    ``sigma_PS_c(b) = √PS[c, c, b]``, of the batch mean of the auto
     spectra with ``ref_batch_mean`` (M-PS-2D, "In the scattering operator"); a channel without
     auto spectrum has sigma_PS = NaN (OP-30).
     """

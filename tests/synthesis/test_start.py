@@ -30,6 +30,7 @@ from estel import Data2D, DataHealpix, _config
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_filter, nyquist_mask
 from estel.spectra._bins import log_gaussian_bins_cartesian
+from estel.spectra._estimators import SpectrumEstimatorPlanCartesian
 from estel.synthesis import _checkpoints
 from estel.synthesis._api import _first_field, _maps_setup, _running_data, _start
 from estel.synthesis._init import (
@@ -218,7 +219,7 @@ def test_gaussian_start_is_the_white_noise_coloured_by_the_power_law(backend: Ba
     target = Data2D(np.exp(red / red.std())[None, None], pbc=True)  # a red target, index near 3
     setup = _maps_setup(backend, target, (2, 1, 32, 32), True, True, {})
     spectrum = setup.target_op.plan._spectrum_plan
-    assert spectrum is not None
+    assert isinstance(spectrum, SpectrumEstimatorPlanCartesian)
     bins = spectrum.bins()
     start, said = _first_field(backend, "gaussian", 5, setup.objective, "float64")
     assert said["kind"] == "power_law"

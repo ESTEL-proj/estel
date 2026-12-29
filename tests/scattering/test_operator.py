@@ -432,7 +432,7 @@ def test_a_periodic_axis_too_short_for_j_is_refused_when_built(
                 warnings.filterwarnings(
                     "ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning
                 )
-                return data, STOperatorTensorProd(data, J, standardize=False)
+                return data, STOperatorTensorProd(data, J, standardize=False, compute_PS=False)
         single = (Data1D if geometry == "1D" else Data2D)(field, pbc=pbc)
         return single, _operator(single, J)
 
