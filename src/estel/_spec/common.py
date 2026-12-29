@@ -1077,8 +1077,8 @@ def spec_flatten_canonical(
 # Written ahead of its engine (docs/agents/value_changes.md): M-ISO2 is an entry of
 # docs/maths_step2.md (LF32). Nothing above calls these functions, and no reference value comes
 # from them yet: ``spec_apply`` and ``spec_apply_healpix`` keep ``spec_iso_lowpass`` and
-# ``spec_angular_fourier_lowpass``. They are for 2D, 1D and HEALPix data, one block; the
-# reductions of tensor products are LF26.
+# ``spec_angular_fourier_lowpass``. They are for 2D, 1D and HEALPix data, one block;
+# ``iso`` on tensor products is ``tensor_prod.spec_iso_tensor_prod`` (LF26).
 
 
 def _check_not_rotation(stats: Statistics) -> None:
