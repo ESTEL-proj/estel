@@ -19,8 +19,8 @@ by", on seeded data in 2D, in 1D and on HEALPix:
   the statistics before an invertible reduction, and the closed form of ``iso`` (``TestSets``).
 
 The statistics are those of the oracle of each geometry, not reduced: ``spec_apply`` and
-``spec_apply_healpix`` return the full grids. Comparisons of two float64 computations use ``[rounding.float64]`` of
-``tests/tolerances.toml``, atol relative to the largest expected value.
+``spec_apply_healpix`` return the full grids. Comparisons of two float64 computations use
+``[rounding.float64]`` of ``tests/tolerances.toml``, atol relative to the largest expected value.
 
 A disagreement is a finding about the entry or the oracle: do not change the oracle or a test to
 make them agree; report the case to a maintainer (the card has no issue yet).

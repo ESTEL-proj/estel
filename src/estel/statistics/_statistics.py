@@ -985,8 +985,8 @@ def _select_family(
     """The selection of one family as a static map (reference, §10.5.6): which chunk of the family
     each chunk of the result is, then the positions kept along its orientation axes, with the
     new axes and coordinates. ``reduced`` says statistics already reduced, which no reduction
-    reads again: their selection does not record what it dropped (:func:`_fixed`). Computed on the chunks, with tables their size, never the size of
-    the coefficients or of the full grid."""
+    reads again: their selection does not record what it dropped (:func:`_fixed`). Computed on the
+    chunks, with tables their size, never the size of the coefficients or of the full grid."""
     if not index:
         return Copy(name)
     grid = layout.grid(name)
