@@ -8,9 +8,9 @@ The initial field given is used as it is. The Gaussian start is a white noise of
 drawn from an explicit key, coloured on 2D data by the power law fitted on the binned spectrum
 of the target and lifted above it in every bin when the loss holds the spectrum, on its S2 and
 at every scale otherwise, and scaled to the variance of the target on HEALPix data (LF59). Then
-comes the pre-filter, which sets to 0 every mode outside the disc k₁² + k₂² ≤ (min(N₁, N₂)/2)²
-and keeps the others. The statistical thresholds are five standard deviations of the estimator,
-computed from the number of pixels or of modes kept.
+comes the pre-filter, which sets to 0 every mode beyond 1/2 cycle per pixel, where
+(k₁/N₁)² + (k₂/N₂)² > 1/4, and keeps the others (LF64). The statistical thresholds are five
+standard deviations of the estimator, computed from the number of pixels or of modes kept.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import math
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -58,11 +59,10 @@ def _running(shape: tuple[int, ...]) -> Any:
 
 
 def _definition(x: np.ndarray) -> np.ndarray:
-    """M-SYN-NYQ written in NumPy, with the integer frequencies of the DFT."""
+    """M-SYN-NYQ written in NumPy, mode by mode, in exact fractions: (k₁/N₁)² + (k₂/N₂)² ≤ 1/4."""
     n1, n2 = x.shape[-2:]
-    k1 = np.fft.fftfreq(n1) * n1
-    k2 = np.fft.fftfreq(n2) * n2
-    kept = k1[:, None] ** 2 + k2[None, :] ** 2 <= (min(n1, n2) / 2) ** 2
+    modes = [[Fraction(k if 2 * k < n else k - n, n) for k in range(n)] for n in (n1, n2)]
+    kept = [[a**2 + b**2 <= Fraction(1, 4) for b in modes[1]] for a in modes[0]]
     return np.fft.ifft2(np.where(kept, np.fft.fft2(x), 0.0)).real
 
 
@@ -404,11 +404,13 @@ def test_checkpoints_keep_what_the_start_was(backend: Backend, tmp_path: Path) -
     np.testing.assert_array_equal(again.losses, first.losses)
 
 
-@pytest.mark.parametrize("shape", [(16, 16), (32, 32), (16, 24), (24, 16), (15, 15), (15, 20)])
+@pytest.mark.parametrize(
+    "shape", [(16, 16), (32, 32), (20, 20), (16, 24), (24, 16), (15, 15), (15, 20), (12, 40)]
+)
 def test_prefilter_is_its_definition(backend: Backend, shape: tuple[int, int]) -> None:
-    """M-SYN-NYQ against its definition written in NumPy, on square, rectangular and odd
-    fields: modes on the circle kept, corners removed, a projection that leaves the mean
-    unchanged; for a rectangle, the radius of the shorter side on both axes (OP-54)."""
+    """M-SYN-NYQ against its definition written in exact fractions, on square, rectangular and
+    odd fields: modes on the circle kept, corners removed, a projection that leaves the mean
+    unchanged; for a rectangle, 1/2 cycle per pixel on both axes (LF64, OP-54)."""
     x = np.random.default_rng(sum(shape)).standard_normal((2, 3, *shape))
     once = backend.to_numpy(nyquist_filter(backend, backend.asarray(x, "float64")))
     np.testing.assert_allclose(once, _definition(x), rtol=0, atol=1e-13)
@@ -423,5 +425,40 @@ def test_prefilter_is_its_definition(backend: Backend, shape: tuple[int, int]) -
         assert kept[half, 0]  # (N/2, 0), on the circle
         assert kept[0, half]  # (0, N/2), on the circle
         assert not kept[half, half]  # a corner
-    if shape == (16, 24):
-        assert int(np.abs(np.fft.fftfreq(24) * 24)[kept.any(axis=0)].max()) == 8
+    if shape == (16, 24):  # up to the Nyquist mode of each axis, where OP-54 stopped at 8
+        assert kept[8, 0]
+        assert kept[0, 12]
+        assert int(kept.sum()) == 295
+    if shape == (20, 20):  # off the axes, 6² + 8² = 10²: on the circle, kept
+        assert kept[6, 8]
+
+
+def test_prefilter_of_a_square_field_is_that_of_1_0_0() -> None:
+    """On a square grid the physical disc is the disc of mode numbers k₁² + k₂² ≤ (N/2)² of
+    ESTEL 1.0.0, mode for mode, so square syntheses keep their values (LF64), but at the sizes of
+    the next test, the smallest 98."""
+    for n in range(1, 65):
+        k = np.fft.fftfreq(n, d=1.0 / n)
+        before = k[:, None] ** 2 + k[None, :] ** 2 <= (n / 2) ** 2
+        np.testing.assert_array_equal(nyquist_mask((n, n)), before)
+
+
+@pytest.mark.parametrize("n", [98, 196])
+def test_prefilter_keeps_the_modes_on_the_circle_whatever_the_rounding(n: int) -> None:
+    """The cut is computed in integers: at these sizes n x (1/n) is rounded, and the float64 test
+    of 1.0.0 lost the Nyquist modes of the two axes, which M-SYN-NYQ keeps (LF64)."""
+    kept = nyquist_mask((n, n))
+    k = np.rint(np.fft.fftfreq(n) * n).astype(int)
+    np.testing.assert_array_equal(kept, 4 * (k[:, None] ** 2 + k[None, :] ** 2) <= n * n)
+    assert kept[n // 2, 0]
+    assert kept[0, n // 2]
+
+
+@pytest.mark.parametrize("shape", [(16, 16), (16, 32), (32, 12), (15, 20), (20, 15)])
+def test_prefilter_keeps_the_modes_that_the_bins_read(shape: tuple[int, int]) -> None:
+    """The modes kept are those of the bins of the 2D spectrum, with the mean (M-SYN-NYQ,
+    M-PS-FREQ): no bin is partly empty on a rectangle (LF64)."""
+    bins = log_gaussian_bins_cartesian(Data2D, shape, 2, 0, 4)
+    np.testing.assert_array_equal(
+        nyquist_mask(shape)[:, : shape[1] // 2 + 1], bins.mode_weights > 0
+    )

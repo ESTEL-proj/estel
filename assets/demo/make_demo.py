@@ -147,11 +147,11 @@ def to_numpy(field: Any) -> np.ndarray:
 
 
 def nyquist(x: np.ndarray) -> np.ndarray:
-    """The Nyquist pre-filter of the synthesis (maths.md M-SYN-NYQ), in NumPy: the modes outside
-    the disc of radius min(N1, N2) / 2 are set to 0."""
+    """The Nyquist pre-filter of the synthesis (maths.md M-SYN-NYQ), in NumPy: the modes beyond
+    1/2 cycle per pixel are set to 0, those on the circle kept."""
     n1, n2 = x.shape
-    k1, k2 = np.fft.fftfreq(n1) * n1, np.fft.fftfreq(n2) * n2
-    keep = k1[:, None] ** 2 + k2[None, :] ** 2 <= (min(n1, n2) / 2) ** 2
+    k1, k2 = np.rint(np.fft.fftfreq(n1) * n1), np.rint(np.fft.fftfreq(n2) * n2)
+    keep = 4 * ((k1[:, None] * n2) ** 2 + (k2[None, :] * n1) ** 2) <= (n1 * n2) ** 2
     return np.real(np.fft.ifft2(np.fft.fft2(x) * keep))
 
 
