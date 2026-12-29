@@ -67,6 +67,7 @@ from tests.parity._compare import (
     wavelet_terms,
     without_cross_s1,
     without_removed_means,
+    without_spectrum,
 )
 
 pytestmark = pytest.mark.maths(
@@ -165,7 +166,8 @@ def _assert_vector_parity(
 ) -> None:
     """The flat vector of ``stats`` in the ``form`` of ``spec_flatten`` against STL's
     ``expected``: without the terms of the low-pass scale, which STL's vector does not hold (LF6),
-    and, on both sides, without the cross-channel S1, whose ε is no longer STL's (LF28)."""
+    and, on both sides, without the cross-channel S1, whose ε is no longer STL's (LF28), and
+    without the spectrum, the end of the vector, whose bins are no longer STL's (LF49)."""
     grids = {f: np.asarray(stats[f]) for f in families}
     if form.get("mean_along_batch"):
         grids = {f: grid.mean(axis=0, keepdims=True) for f, grid in grids.items()}
@@ -173,7 +175,11 @@ def _assert_vector_parity(
     lowpass = lowpass_in_vector(grids, families, real)
     cross = cross_s1_in_vector(grids, families, real)
     vector = common.spec_flatten(stats, mask_st=~(lowpass | cross), **form)
-    assert_parity(vector, expected[..., ~cross[~lowpass]])
+    expected = expected[..., ~cross[~lowpass]]
+    assert vector.shape == expected.shape
+    if "PS" in families:
+        vector, expected = (without_spectrum(v, grids) for v in (vector, expected))
+    assert_parity(vector, expected)
 
 
 @pytest.mark.parametrize(("case", "name"), _configs(SCATTERING))
@@ -375,7 +381,8 @@ def test_default_statistics_equal_the_fixture(name: str) -> None:
         assert_parity(reference["var"], arrays[f"{name}_var_ref"])
     if compares(DEFAULT, name, "S2"):
         _assert_grid_parity("sigma", reference["sigma"], arrays[f"{name}_s2_ref"])
-    assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
+    if compares(DEFAULT, name, "PS"):
+        assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     reduced = _reductions(store, None, None, None)
     for key, families in REDUCED.items():

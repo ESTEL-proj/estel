@@ -366,7 +366,7 @@ class STPlan(_SharedFields):
     @property
     def _spectrum_plan(self) -> SpectrumEstimatorPlanCartesian | None:
         """The plan of the power spectrum of the statistics, or ``None`` without it (maths.md
-        M-PS-2D)."""
+        M-PS-2D, M-PS-FREQ, M-PS-1D)."""
         raise NotImplementedError
 
     def __hash__(self) -> int:
