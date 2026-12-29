@@ -1,6 +1,6 @@
 """The oracle of the power spectrum of 1D data and of tensor products, each mode binned at its
-physical frequency, written ahead of its engine (LF49, task 5; ``docs/maths_step2.md``, M-PS-FREQ,
-"1D axes and tensor products"; ``docs/agents/value_changes.md``).
+physical frequency (LF49, task 5; M-PS-FREQ: "1D data" in ``docs/maths.md``, §1.19, which the
+library computes; "Tensor products" in ``docs/maths_step2.md``, §6.19, ahead of their engine).
 
 The 2D part of the entry is tested in ``test_spectra_frequency.py``. Here the oracle is checked on
 what is known apart from it:
