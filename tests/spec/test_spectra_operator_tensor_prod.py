@@ -281,6 +281,8 @@ def test_errors_name_the_block_and_what_to_do() -> None:
         STOperatorTensorProd(_data(field), compute_PS=False, Jmin=1)
     with pytest.raises(ValueError, match=r"n_bins=\[None, 3\]: these options act only"):
         STOperatorTensorProd(_data(field), compute_PS=False, n_bins=[None, 3])
+    with pytest.raises(ValueError, match=r"Jmin=\[0\]: pass one entry per block"):
+        STOperatorTensorProd(_data(field), compute_PS=False, Jmin=[0])
     zeros: Any = np.array([0, 0])  # the default of every block, as an array
     _operator(_data(field), compute_PS=False, Jmin=zeros, n_bins=[None, None])
 

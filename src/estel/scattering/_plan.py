@@ -129,6 +129,7 @@ from ..spectra._estimators import (
 from ..spectra._tensor_prod import (
     SpectrumEstimatorPlanTensorProd,
     build_spectrum_plan_tensor_prod,
+    given_or_default_tensor_prod,
 )
 from ..statistics._grid import (
     auto_scales_single_domain,
@@ -964,14 +965,7 @@ def _check_no_spectrum_option(
     geometry: type[Data], n_bins: object, jmin: object, method: object
 ) -> None:
     """Raise unless the options of the power spectrum keep their defaults, for statistics without
-    it (decision on #148), on data of the class ``geometry``. An option given per block, as a list
-    or an array, keeps its default when every entry is the default."""
-
-    def is_default(value: object, default: object) -> bool:
-        entries = value.tolist() if isinstance(value, np.ndarray) else value
-        entries = entries if isinstance(entries, list | tuple) else [entries]
-        return all(entry is default or entry == default for entry in entries)
-
+    it (decision on #148), on data of the class ``geometry``."""
     changed = [
         f"{name}={value!r}"
         for name, value, default in (
@@ -979,7 +973,7 @@ def _check_no_spectrum_option(
             ("Jmin", jmin, 0),
             ("spectrum_method", method, "auto"),
         )
-        if not is_default(value, default)
+        if value is not default and value != default
     ]
     if changed and not geometry._has_spectrum:
         raise ValueError(
@@ -1304,7 +1298,13 @@ def build_statistics_plan_tensor_prod(
             wavelets.mask,
         )
     else:
-        _check_no_spectrum_option(type(data), n_bins, Jmin, spectrum_method)
+        n_blocks = len(wavelets.blocks)
+        _check_no_spectrum_option(
+            type(data),
+            given_or_default_tensor_prod(n_bins, None, n_blocks, "n_bins"),
+            given_or_default_tensor_prod(Jmin, 0, n_blocks, "Jmin"),
+            spectrum_method,
+        )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     pairs = channel_pairs(matrix)
     # The crops come from the data's hook, through the wavelet operator bound to them; since

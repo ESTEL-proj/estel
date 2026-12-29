@@ -249,6 +249,18 @@ def _per_block(value: object, n_blocks: int, name: str) -> list[Any]:
     return list(value)
 
 
+def given_or_default_tensor_prod(
+    value: object, default: object, n_blocks: int, name: str
+) -> object:
+    """The option ``name`` as it was given, an array as a list, or ``default`` when it is that of
+    every block, given one per block: what tells whether statistics without the spectrum were
+    asked for an option of it."""
+    entries = _per_block(value, n_blocks, name)
+    if all(entry is default or entry == default for entry in entries):
+        return default
+    return entries if isinstance(value, np.ndarray) else value
+
+
 def build_spectrum_plan_tensor_prod(
     block_shapes: Sequence[tuple[int, ...]],
     geometries: Sequence[type[Data]],
