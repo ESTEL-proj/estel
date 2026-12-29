@@ -1,5 +1,5 @@
 """Spectra: the bricks of the power spectrum of 1D and 2D data (transfer document, Part II, §12.8;
-maths.md §1.9, §2.7; tasks T4.1, T4.6, LF10).
+maths.md §1.9, §1.19, §2.7; tasks T4.1, T4.6, LF10, LF49).
 
 ``_bins.py`` holds the log-Gaussian bins, their normalisation, the borders of the non-periodic
 estimators and the Bessel function J₀ they need, built once in NumPy with the plan;

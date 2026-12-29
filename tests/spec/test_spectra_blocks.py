@@ -1,7 +1,8 @@
 """The oracle of the power spectrum of 1D data (LF10; maths.md §2.7, M-PS-1D) and of tensor
 products, written ahead of its engine (``docs/maths_step2.md``, M-PS-TENSORPROD;
-``docs/agents/value_changes.md``). The engine of 1D data is compared with it in
-``test_spectra_operator.py``.
+``docs/agents/value_changes.md``). Since LF49 the engine of 1D data is compared with
+``spec_spectra_frequency_1d`` (M-PS-FREQ; ``test_spectra_operator.py``), which equals the oracle of
+M-PS-1D on an even size (``test_spectra_frequency_blocks.py``).
 
 No fixture holds these spectra: STL-Dev ``2D+1D`` predates the estimators of v1.6.0, and no
 behaviour of STL is kept (``docs/register/decisions.md``, rows of 25 November 2026 on LF10). The

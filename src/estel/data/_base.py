@@ -448,8 +448,8 @@ class Data:
     @classmethod
     def _spectrum_grids(cls, spatial_shape: tuple[int, ...]) -> SpectrumGrids:
         """The frequencies of the Fourier modes of data of ``spatial_shape``, from which the
-        power spectrum builds its bins (maths.md §1.9, "Frequencies and bins"; transfer document,
-        Part II, §12.4): static, in NumPy. A class method, since the plan of a spectrum holds the
+        power spectrum builds its bins (maths.md §1.19, M-PS-FREQ; transfer document, Part II,
+        §12.4): static, in NumPy. A class method, since the plan of a spectrum holds the
         class of the data and their shape, not the data. Only the bins of the spectrum call it
         (``estel.spectra``), for a class that declares :attr:`_has_spectrum`, which implements it
         (Cartesian: the half plane of the real FFT)."""
