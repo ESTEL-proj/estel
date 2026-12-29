@@ -328,11 +328,12 @@ def test_second_layer_has_no_window_on_periodic_data_without_missing_values() ->
 @pytest.mark.maths("M-MEAN", "M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_windows_have_a_kind(ndim: int) -> None:
-    """maths.md M-WIN: a window is full on periodic data without missing values, a
-    slice, the rectangle inside the border, on non-periodic data without missing values, and
-    weights where pixels are missing; the rectangle is the one its weights fill. A map keeps
-    no missing pixel at a coarse level where the downsampling validated them all (M-DOWN-MASK):
-    its window is a slice again."""
+    """maths.md M-WIN: a window is full on periodic data without missing values, a slice, the
+    rectangle inside the border, on non-periodic data without missing values, and weights where
+    pixels are missing; the rectangle is the one its weights fill. A map keeps no missing pixel at a
+    coarse level where the downsampling validated them all (M-DOWN-MASK-LINEAR): its window is a
+    slice again. In 2D: in 1D a missing pixel is half of the input of its coarse pixel, more than τ,
+    and never validated at the next level."""
     n = 64 if ndim == 2 else 128
     assert {w.kind for w in _all_means(_plan(_data(ndim, n, pbc=True), 3, L=1))} == {"full"}
     plan = _plan(_data(ndim, n, pbc=False), 3, L=1)
@@ -342,9 +343,10 @@ def test_windows_have_a_kind(ndim: int) -> None:
     masked = _plan(_data(ndim, n, False, _sparse_mask(ndim, n)), 3, L=1)
     assert (masked.moments.kind, masked.first_layer[0].kind) == ("weights", "weights")
     assert masked.first_layer[0].box is None
-    # Level 1 keeps no missing pixel: the slice of the data without missing values, again.
-    assert masked.first_layer[1].kind == "slice"
-    assert masked.first_layer[1].box == plan.first_layer[1].box
+    if ndim == 2:
+        # Level 1 keeps no missing pixel: the slice of the data without missing values, again.
+        assert masked.first_layer[1].kind == "slice"
+        assert masked.first_layer[1].box == plan.first_layer[1].box
     for found in _all_means(masked):  # weights exactly where the valid pixels are no rectangle
         valid = np.argwhere(found.weights > 0)
         rectangle = np.zeros(found.weights.shape)
@@ -359,30 +361,33 @@ def test_windows_have_a_kind(ndim: int) -> None:
 
 
 @pytest.mark.maths("M-MASK")
-def test_s3_uses_the_union_where_the_layer_2_mask_misses_layer_1() -> None:
-    """maths.md M-MASK: a covariance uses the union of its operands' masks. STL takes the
-    layer-2 mask alone, assuming that it contains the layer-1 mask; on this 1D signal it does
-    not, at (j2, j3) = (0, 2), and the union removes more pixels (reported on issue #15)."""
-    rng = np.random.default_rng(112)
-    mask = rng.random(64) < rng.uniform(0.01, 0.15)
+def test_a_covariance_uses_the_union_where_neither_mask_holds_the_other() -> None:
+    """maths.md M-MASK: a covariance uses the union of its operands' masks. STL takes the mask of
+    one operand where it assumes that it contains the other (reported on issue #15). At level 2
+    of this 1D signal the layer-2 masks of the scales 0 and 2 each have a pixel that the other
+    has not, and the window of S4[0, 2; 2] is without both."""
+    mask = np.zeros(64, dtype=bool)
+    mask[[21, 32, 33]] = True
     plan = _plan(_data(1, 64, pbc=True, mask=mask), 3, L=1)
     assert plan.wavelets.masks is not None
-    layer1, layer2 = plan.wavelets.masks.layer1[2], plan.wavelets.masks.layer2[(2, 0)]
-    assert np.any(layer1 & ~layer2)
-    np.testing.assert_array_equal(plan.s3[(0, 2)].weights, np.where(layer1 | layer2, 0.0, 1.0))
-    assert plan.s3[(0, 2)].denominator == float((~layer2).sum() - (layer1 & ~layer2).sum())
+    first, second = (plan.wavelets.masks.layer2[(2, j)] for j in (0, 2))
+    assert np.any(first & ~second)
+    assert np.any(second & ~first)
+    window = plan.s4[(0, 2, 2)]
+    np.testing.assert_array_equal(window.weights, np.where(first | second, 0.0, 1.0))
+    assert window.denominator == float((~(first | second)).sum())
 
 
 def _deep_mask(ndim: int) -> tuple[int, NDArray[np.bool_]]:
     """A mask for which some, not all, S3 and S4 means of an open plan with J = 4 have no valid
     pixel, and none of a periodic one: in 2D the mask of the parity case ``plan_2d``; in 1D a
-    gap of 48 pixels in the middle (that of ``plan_1d`` leaves every S3 a valid pixel with the
-    crop of M-CROP): at j3 = 3 the crop and the grown mask leave some windows nothing."""
+    gap of 40 pixels in the middle: at j3 = 3 the crop and the grown mask leave some windows
+    nothing, and none a single pixel."""
     if ndim == 2:
         mask = np.zeros((64, 64), dtype=bool)
         mask[30:33, 30:34] = True
         return 64, mask
-    return 128, (np.arange(128) >= 40) & (np.arange(128) < 88)
+    return 128, (np.arange(128) >= 42) & (np.arange(128) < 82)
 
 
 @pytest.mark.maths("M-MEAN", "M-MASK", "M-CROP")
@@ -440,38 +445,40 @@ def test_a_whole_empty_family_raises(ndim: int) -> None:
         _plan(_data(ndim, 32, pbc=True, mask=mask), 1, L=1)
 
 
-@pytest.mark.maths("M-DOWN-MASK")
-def test_downsample_maps_are_the_steps_of_stls_downsample() -> None:
+@pytest.mark.maths("M-DOWN-MASK-LINEAR")
+def test_the_chains_of_the_plan_are_those_of_the_masks() -> None:
+    """The start of each chain, its level and its valid pixels, and the reweighting of its
+    numerator at every level above: the field, the modulus of each scale, that of X."""
     mask = _sparse_mask(2, 64)
-    plan = _plan(_data(2, 64, pbc=False, mask=mask), 3)
-    maps = plan.wavelets.masks
+    wavelets = _plan(_data(2, 64, pbc=False, mask=mask), 3).wavelets
+    maps = wavelets.masks
     assert maps is not None
-    step = plan.wavelets.downsample_maps(0)
-    assert step is not None
-    np.testing.assert_array_equal(step[0], ~maps.full_res)
-    np.testing.assert_array_equal(step[1], maps.smooth_reweight[1])
-    step = plan.wavelets.downsample_maps(1)
-    assert step is not None
-    np.testing.assert_array_equal(step[0], ~maps.smooth_invalid[1])
-    np.testing.assert_array_equal(step[1], maps.smooth_reweight[2])
-    step = plan.wavelets.downsample_maps(0, history=(0,))
-    assert step is not None
-    np.testing.assert_array_equal(step[0], ~maps.layer1[0])
-    np.testing.assert_array_equal(step[1], maps.wav_reweight[(1, 0)])
-    step = plan.wavelets.downsample_maps(1, history=(0,))
-    assert step is not None
-    np.testing.assert_array_equal(step[0], ~maps.wav_invalid[(1, 0)])
-    np.testing.assert_array_equal(step[1], maps.wav_reweight[(2, 0)])
-    assert _plan(_data(2, 64, pbc=False), 3).wavelets.downsample_maps(1, history=(1,)) is None
+    assert [wavelets.chain_level(h) for h in ((), (0,), (1,), (2,), (3,))] == [0, 0, 1, 2, 2]
+    valid = wavelets.chain_valid()
+    invalid: dict[tuple[int, ...], NDArray[np.bool_]] = {
+        (): maps.full_res,
+        **{(j,): maps.layer1[j] for j in range(3)},
+        (3,): maps.lowpass_invalid[()],
+    }
+    assert valid.keys() == invalid.keys()
+    for history, expected in invalid.items():
+        np.testing.assert_array_equal(valid[history], ~expected)
+    reweight = wavelets.chain_reweight()
+    assert set(reweight) == {(1, ()), (2, ()), (1, (0,)), (2, (0,)), (2, (1,))}
+    np.testing.assert_array_equal(reweight[2, ()], maps.smooth_reweight[2])
+    np.testing.assert_array_equal(reweight[2, (0,)], maps.wav_reweight[(2, 0)])
+    without = _plan(_data(2, 64, pbc=False), 3).wavelets
+    assert not without.chain_valid()
+    assert not without.chain_reweight()
 
 
-@pytest.mark.maths("M-DOWN-MASK", "M-MASK")
+@pytest.mark.maths("M-DOWN-MASK-LINEAR", "M-MASK")
 @pytest.mark.parametrize(
     ("method", "args", "message"),
     [
-        ("downsample_maps", (2,), "levels 0"),
-        ("downsample_maps", (0, (1,)), "first-layer data convolved at scale j are downsampled"),
-        ("downsample_maps", (1, (0, 1)), r"second-layer data, convolved twice, are never"),
+        ("check_downsample", (2,), "levels 0"),
+        ("check_downsample", (0, (1,)), "first-layer data convolved at scale j are downsampled"),
+        ("check_downsample", (1, (0, 1)), r"second-layer data, convolved twice, are never"),
         ("invalid", ((0, 1), 0), r"read at the level of scale 1, 1, not at level 0"),
     ],
     ids=["level past the last", "first layer before its scale", "second layer", "invalid"],

@@ -17,7 +17,8 @@ reweighting maps once, when it is built (``estel.data._masks``), and the computa
 for missing values again (reference, §3.1, rule 3).
 
 The values of the array at masked pixels are kept as given (NaN, if the mask came from them).
-They are never read: the statistics use the mask as weights (M-DOWN-MASK, M-MEAN; OP-27).
+They are never read: the statistics use the mask as weights (M-DOWN-MASK-LINEAR, M-MEAN;
+OP-27).
 
 Every ``Data`` object is a pytree whose only leaf is the array (reference, §2.3 and §3.1, rule 9;
 task T2.9): each subclass is registered when it is defined, on every backend, so that ``jax.jit``
@@ -71,9 +72,10 @@ class Data:
         ``ndim``."""
         raise NotImplementedError
 
-    _nan_threshold: ClassVar[float]
-    """τ of maths.md M-DOWN-MASK: a downsampled pixel is invalid when its fraction of invalid
-    input exceeds it."""
+    _nan_threshold: ClassVar[float] = 0.33
+    """τ of maths.md M-DOWN-MASK-LINEAR: a downsampled pixel is invalid when its missing fraction
+    exceeds it. One value for 1D, 2D and HEALPix data; the blocks of a tensor product have
+    theirs (``_masks.NAN_THRESHOLDS_TENSOR_PROD``)."""
 
     _geometry: ClassVar[str]
     """The name of the geometry, a capability the class declares: ``"1d"``, ``"2d"``, the
@@ -410,8 +412,8 @@ class Data:
         self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
     ) -> Any:
         """Downsample ``x`` by one step, from resolution ``level`` to ``level + 1`` (maths.md
-        M-DOWN, M-DOWN-MASK), or, with ``decimate=False``, smooth it alone, every pixel of
-        ``level`` kept: the low-pass filter Φ (M-LOWPASS).
+        M-DOWN, M-DOWN-MASK-LINEAR), or, with ``decimate=False``, smooth it alone, every pixel
+        of ``level`` kept: the low-pass filter Φ (M-LOWPASS).
 
         ``x`` is an array of this object's backend, ``(Nb, Nc, *spatial)`` at ``level``, real
         or complex; ``weights`` the static weights of the step (:class:`DownsampleWeights`),
@@ -514,13 +516,15 @@ class DownsampleWeights(NamedTuple):
     kernel of maths.md M-SMOOTH-2D, M-SMOOTH-1D; HEALPix, the decimation tables of the step
     (``DownTablesHealpix``, M-DOWN-HEALPIX)."""
     valid: Any = None
-    """Without missing values, ``None``. Otherwise the valid input pixels, a boolean array of
-    the spatial shape at the input level: invalid pixels are set to 0 before filtering, never
-    read (M-DOWN-MASK, OP-27)."""
+    """The valid input pixels, a boolean array of the spatial shape at the input level: invalid
+    pixels are set to 0 before filtering, never read (OP-27). ``None`` without missing values,
+    and, on 1D, 2D and HEALPix data, at every step of a chain but its first, whose input is a
+    numerator and goes down as it is (M-DOWN-MASK-LINEAR)."""
     reweight: Any = None
-    """Without missing values, ``None``. Otherwise the reweighting 1 / (1 - f) of the output
-    pixels, of the spatial shape at the output level, 0 at invalid outputs (M-DOWN-MASK;
-    ``MaskMaps.smooth_reweight`` and ``wav_reweight`` of ``_masks.py``)."""
+    """The reweighting 1 / (1 - f) of the output pixels, of the spatial shape at the output
+    level, 0 at invalid outputs (``MaskMaps`` of ``_masks.py``). ``None`` without missing
+    values, and at every downsampling of 1D, 2D and HEALPix data, whose output is the numerator
+    of the next step (M-DOWN-MASK-LINEAR)."""
 
 
 # ---------------------------------------------------------------------- pytree metadata

@@ -270,6 +270,21 @@ def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
     return (inside_a * np.conj(inside_b)).mean(axis=-1)
 
 
+def _cross_summand(z1: Any, z2: Any, window: Bool) -> Any:
+    """r1 r2*, the summand of the cross S1 of two maps, written here from the definition
+    (M-S1-EPS): each map divided by the root of its modulus plus 10⁻⁸ times the mean of that
+    modulus over the pixels of ``window``, for each leading index. No map of these cases is null
+    over its window; a pixel outside it may hold NaN, which no mean reads."""
+    count = max(int(window.sum()), 1)
+    ratios = []
+    for z in (z1, z2):
+        modulus = np.abs(z)
+        epsilon = 1e-8 * modulus[..., window].sum(axis=-1) / count
+        with np.errstate(invalid="ignore"):  # NaN at the invalid pixels, outside the window
+            ratios.append(z / np.sqrt(modulus + epsilon[(..., *(None,) * window.ndim)]))
+    return ratios[0] * np.conj(ratios[1])
+
+
 class TestComputedApart:
     """S2[J] on periodic data equals the variance of Φ x⁽ᴶ⁻¹⁾ computed here from the field and
     the smoothing kernel; on periodic 2D data, every low-pass term is computed apart."""
@@ -412,8 +427,10 @@ class TestSmoothing:
 class TestMasks:
     """The masks of the low-pass maps, built here from the steps of 1.0.0 (M-DOWN-MASK, M-MASK
     and their HEALPix forms) and Φ's threshold: m⁽ᴶ⁻¹⁾ for X; for an arm Φ D U_{j₁}, the layer-1
-    mask of j₁ brought to level J - 1 and thresholded; for Φ U_J, the mask of X. The direct check
-    takes the windows of the maps from the oracle, so their masks are checked here."""
+    mask of j₁ brought to level J - 1 and thresholded; for Φ U_J, the mask of X. These are the maps
+    of ``spec_maps_lowpass_*``, the rule of 1.0.0, which tensor products keep; the masks of the
+    statistics since LF52, whose windows the direct check takes from the oracle, are checked in
+    ``tests/spec/test_mask_linear.py`` (M-DOWN-MASK-LINEAR)."""
 
     @pytest.mark.parametrize("name", ["2d-periodic-mask", "2d-open-mask", "1d-open-mask"])
     def test_the_masks_of_cartesian_maps(self, name: str) -> None:
@@ -592,17 +609,19 @@ def _expected_single(name: str) -> dict[str, Any]:
     if case["geometry"] == "cartesian":
         ndim = case["ndim"]
         field, _ = common.spec_centre_data(case["x"], ndim, invalid, False)
-        maps = cartesian.spec_maps_lowpass_cartesian(field, ndim, J, L, case["pbc"], invalid)
+        maps = cartesian.spec_maps_lowpass_linear_cartesian(field, ndim, J, L, case["pbc"], invalid)
         windows = cartesian.spec_windows_lowpass_cartesian(
             case["x"].shape[2:], J, L, case["pbc"], maps
         )["maps"]
         proved = case["pbc"] and invalid is None
 
         def smooth(y: Any, m: Any) -> Any:
-            return cartesian.spec_smooth_masked_cartesian(y, m, ndim, case["pbc"])[0]
+            return cartesian.spec_downsample_linear_cartesian(
+                y, m, ndim, case["pbc"], 0, smooth=True
+            )[0]
     else:
         field, _ = common.spec_centre_data(case["x"], 1, invalid, False)
-        maps = healpix.spec_maps_lowpass_healpix(
+        maps = healpix.spec_maps_lowpass_linear_healpix(
             field, case["nside"], case.get("cell_ids"), J, L, invalid
         )
         windows = healpix.spec_windows_lowpass_healpix(J, maps)["maps"]
@@ -626,13 +645,7 @@ def _expected_single(name: str) -> dict[str, Any]:
     }
     for c1, c2 in itertools.combinations_with_replacement(range(nc), 2):
         z1, z2 = lowpass[:, c1], lowpass[:, c2]
-        if c1 == c2:
-            first = np.abs(z1)
-        else:
-            with np.errstate(invalid="ignore"):
-                r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-            first = r1 * np.conj(r2)
+        first = np.abs(z1) if c1 == c2 else _cross_summand(z1, z2, own)
         # NaN over one pixel or none, as S2 (M-COV, "The window").
         out["S1"][:, c1, c2] = first[..., own].mean(axis=-1) if own.sum() > 1 else np.nan
         out["S2"][:, c1, c2] = _direct_covariance(z1, z2, own)
@@ -711,12 +724,7 @@ def _expected_tensor_prod(name: str) -> dict[str, Any]:
     for c1, c2 in itertools.combinations_with_replacement(range(nc), 2):
         for j in sets["all"]:
             z1, z2 = w[j][:, c1], w[j][:, c2]
-            if c1 == c2:
-                first = np.abs(z1)
-            else:
-                r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-                first = r1 * np.conj(r2)
+            first = np.abs(z1) if c1 == c2 else _cross_summand(z1, z2, own[j])
             if own[j].sum() > 1:  # S1 is left out over one pixel, as S2
                 expected = first[..., own[j]].mean(axis=-1)  # never corrected
             else:
