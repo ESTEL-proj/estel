@@ -279,9 +279,9 @@ vectors of reduced statistics (``vector_reduced``), compared until LF32 (below):
 ``vector_batch_mean`` and ``load_vector`` of ``statistics_default_2d`` and ``statistics_ps_2d``.
 The oracle checks these vectors (``tests/spec/test_statistics.py``, ``tests/spec/test_flatten.py``).
 The losses of the 2D syntheses, already removed, change again: each group of equal coefficients
-counts once. Without the spectrum, L-BFGS then makes 26 evaluations of the loss in its 20
-iterations, where STL makes 25: the ``"counts"`` of ``synthesis_2d`` go, its settings staying
-compared.
+counts once. Without the spectrum, L-BFGS then no longer makes as many iterations and evaluations as
+in STL (with LF59's loss too: 18 and 25, where STL makes 20 and 25): the ``"counts"`` of
+``synthesis_2d`` go, its settings staying compared.
 
 LF20 on tensor products: likewise, no coefficient changes, and the flat vector holds the canonical
 set, which keeps one of two conjugate orientations at the scales whose wavelets are all in 1D

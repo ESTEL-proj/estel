@@ -62,8 +62,8 @@ of the loss (M-SYN-LBFGS): in float64, ``max_iter=11`` stops after 9 iterations,
 ``max_iter=12`` (15 evaluations) after 11, bit for bit the first 11 iterations of a longer run.
 Until LF20 changed the loss, ``max_iter=12`` stopped after 10; none stops after 10 now."""
 CHECK_DTYPE = "float64"
-"""The dtype of the check's run: in float64, rounding moves the map at iteration 10 by about
-1e-15 and a change of the statistics by 1e-3 or more (measured on PR #403)."""
+"""The dtype of the check's run: in float64, rounding moves the map by about 1e-15 and a change of
+the statistics by 1e-3 or more (measured at iteration 10, on PR #403)."""
 NOT_SETTINGS = ("init", "checkpoint_every", "checkpoint_dir", "resume_from")
 """The keywords of ``synthesize_from_maps`` that are not defaults the demonstration relies on:
 ``init``, which the README's lines pass, and those that do not change the run. ``max_iter``
@@ -147,11 +147,11 @@ def to_numpy(field: Any) -> np.ndarray:
 
 
 def nyquist(x: np.ndarray) -> np.ndarray:
-    """The Nyquist pre-filter of the synthesis (maths.md M-SYN-NYQ), in NumPy: the modes outside
-    the disc of radius min(N1, N2) / 2 are set to 0."""
+    """The Nyquist pre-filter of the synthesis (maths.md M-SYN-NYQ), in NumPy: the modes beyond
+    1/2 cycle per pixel are set to 0, those on the circle kept."""
     n1, n2 = x.shape
-    k1, k2 = np.fft.fftfreq(n1) * n1, np.fft.fftfreq(n2) * n2
-    keep = k1[:, None] ** 2 + k2[None, :] ** 2 <= (min(n1, n2) / 2) ** 2
+    k1, k2 = np.rint(np.fft.fftfreq(n1) * n1), np.rint(np.fft.fftfreq(n2) * n2)
+    keep = 4 * ((k1[:, None] * n2) ** 2 + (k2[None, :] * n1) ** 2) <= (n1 * n2) ** 2
     return np.real(np.fft.ifft2(np.fft.fft2(x) * keep))
 
 

@@ -448,8 +448,8 @@ class Data:
     @classmethod
     def _spectrum_grids(cls, spatial_shape: tuple[int, ...]) -> SpectrumGrids:
         """The frequencies of the Fourier modes of data of ``spatial_shape``, from which the
-        power spectrum builds its bins (maths.md §1.9, "Frequencies and bins"; transfer document,
-        Part II, §12.4): static, in NumPy. A class method, since the plan of a spectrum holds the
+        power spectrum builds its bins (maths.md §1.19, M-PS-FREQ; transfer document, Part II,
+        §12.4): static, in NumPy. A class method, since the plan of a spectrum holds the
         class of the data and their shape, not the data. Only the bins of the spectrum call it
         (``estel.spectra``), for a class that declares :attr:`_has_spectrum`, which implements it
         (Cartesian: the half plane of the real FFT)."""
@@ -461,7 +461,7 @@ class Data:
 
     def _nyquist_filter(self, x: Any) -> Any:
         """The pre-filter of a synthesis (maths.md M-SYN-NYQ; transfer document, Part II, §12.4),
-        applied to the target and to the start: ``x``, an array of this object's backend, ``(Nb, Nc,
+        applied to the running field: ``x``, an array of this object's backend, ``(Nb, Nc,
         *spatial)``, band-limited as the geometry does it, with the shape and the dtype of
         ``x``. Only the syntheses call it (``estel.synthesis``), as STL's ``apply_nyquist_filter``
         and ``apply_bandlimit`` go through the data type. Each geometry the syntheses take
@@ -491,13 +491,13 @@ def geometry_class(name: str) -> type[Data]:
 
 
 class SpectrumGrids(NamedTuple):
-    """What the hook ``_spectrum_grids`` gives the bins of the power spectrum (maths.md §1.9, §2.7),
-    in NumPy, on the modes its Fourier transform keeps: for Cartesian data the half plane of the
-    real FFT, ``(N₁, ⌊N₂/2⌋ + 1)`` or ``(⌊N/2⌋ + 1,)``."""
+    """What the hook ``_spectrum_grids`` gives the bins of the power spectrum (maths.md §1.19), in
+    NumPy, on the modes its Fourier transform keeps: for Cartesian data the half plane of the real
+    FFT, ``(N₁, ⌊N₂/2⌋ + 1)`` or ``(⌊N/2⌋ + 1,)``."""
 
     frequency: NDArray[np.float64]
     """The frequency of each mode, in cycles per pixel, with no rounding: √((k₁/N₁)² + (k₂/N₂)²) in
-    2D (maths.md §1.19), |k₁| / (2 ⌊N/2⌋) in 1D (§2.7)."""
+    2D, |k₁| / N in 1D (maths.md §1.19)."""
     kept: NDArray[np.bool_]
     """The modes the bins read: those within 1/2 cycle per pixel, tested in integers, the others
     having no weight in any bin."""

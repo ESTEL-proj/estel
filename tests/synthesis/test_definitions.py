@@ -72,10 +72,8 @@ def _field_of(v: np.ndarray, said: dict[str, Any]) -> np.ndarray:
     if said["kind"] == "none":
         return v
     n1, n2 = v.shape[-2:]
-    k1, k2 = np.fft.fftfreq(n1) * n1, np.fft.fftfreq(n2) * n2
-    kept = k1[:, None] ** 2 + k2[None, :] ** 2 <= (min(n1, n2) / 2) ** 2
-    f = np.hypot(k1[:, None] / n1, k2[None, :] / n2)
-    inside = kept & (f > 0)
+    f = np.hypot(np.fft.fftfreq(n1)[:, None], np.fft.fftfreq(n2)[None, :])
+    inside = (f > 0) & (f <= 0.5)  # at 16 x 16 the modes on the circle are on the axes, exact
     safe = np.where(inside, f, 1.0)
     beta0 = said["standard_index"]
     scale = np.sqrt(np.where(inside, safe**-beta0, 0.0).sum() / (n1 * n2))
@@ -180,20 +178,31 @@ def test_var_is_in_the_loss_on_healpix_data_only(backend: Backend, geometry: str
 
 
 @pytest.mark.maths("M-SYN-TARGET", "M-SYN-NYQ")
-def test_a_target_is_pre_filtered_only_when_it_is_not_square(backend: Backend) -> None:
-    """M-SYN-TARGET, "The target is not pre-filtered": a square target is standardised as given;
-    one of 16 x 32 pixels is filtered first, since the cut of M-SYN-NYQ removes on its longer axis
-    frequencies that the statistics see (OP-54): a wave of 12 cycles over the 32 pixels goes."""
-    square = _targets(1)[:1]
-    setup = _maps_setup(backend, Data2D(square, pbc=True), (1, 1, N, N), True, False, {"J": 2})
-    expected = (square - square.mean()) / square.std()
-    _assert_close(backend.to_numpy(setup.standardized.x), expected)
-    x = np.arange(32) * 2.0 * np.pi / 32
-    kept = np.broadcast_to(np.sqrt(2.0) * np.cos(3.0 * x), (1, 1, 16, 32))
-    removed = np.broadcast_to(np.cos(12.0 * x), (1, 1, 16, 32))
-    target = Data2D(kept + removed, pbc=True)
-    setup = _maps_setup(backend, target, (1, 1, 16, 32), True, False, {"J": 2})
-    _assert_close(backend.to_numpy(setup.standardized.x), np.asarray(kept))
+@pytest.mark.parametrize("shape", [(N, N), (16, 32)])
+def test_the_target_is_not_pre_filtered(backend: Backend, shape: tuple[int, int]) -> None:
+    """M-SYN-TARGET, "The target is not pre-filtered": the target is standardised as given,
+    square or not (LF59, LF64). A white field has power in the corners that M-SYN-NYQ removes."""
+    x = np.random.default_rng(64).standard_normal((1, 1, *shape))
+    target = Data2D(x, pbc=True)
+    setup = _maps_setup(backend, target, (1, 1, *shape), True, False, {"J": 2})
+    _assert_close(backend.to_numpy(setup.standardized.x), (x - x.mean()) / x.std())
+
+
+@pytest.mark.maths("M-SYN-NYQ")
+def test_a_synthesis_of_a_rectangular_target_has_its_variance(backend: Backend) -> None:
+    """On 16 x 32 pixels a synthesis of a white target, given as it is, has the variance of the
+    target inside the physical disc within 15 % (measured: 1.06), and no power beyond it. With
+    the cut of 1.0.0, at the mode number of the shorter side, it had 0.74 of it, and 1.8 times the
+    target's inside that cut: the statistics saw on the longer axis scales that the field could
+    not have (LF64, OP-54)."""
+    x = np.random.default_rng(1).standard_normal((1, 1, 16, 32))
+    result = estel.synthesize_from_maps(Data2D(x, pbc=True), max_iter=30, st_kwargs={"J": 2})
+    f = np.hypot(np.fft.fftfreq(16)[:, None], np.fft.fftfreq(32)[None, :])
+    inside = (f > 0) & (f <= 0.5)
+    field = np.asarray(backend.to_numpy(result.field), dtype=np.float64)
+    power = [np.abs(np.fft.fft2(a.reshape(16, 32))) ** 2 for a in (field, x)]
+    assert power[0][inside].sum() == pytest.approx(power[1][inside].sum(), rel=0.15)
+    assert power[0][f > 0.5].max() <= 1e-20 * power[0].max()
 
 
 @pytest.mark.maths("M-SYN-TARGET")

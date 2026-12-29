@@ -132,26 +132,38 @@ def test_modes_of_one_physical_frequency_have_one_weight() -> None:
     assert np.all(windows[:, 3, 0] > 0)
 
 
-@pytest.mark.maths("M-PS-1D")
+@pytest.mark.maths("M-PS-1D", "M-PS-FREQ")
 @pytest.mark.parametrize(
     ("n", "J", "Jmin", "n_bins"),
-    [(16, 2, 0, 4), (32, 3, 0, 6), (33, 3, 0, 6), (64, 4, 1, 6), (64, 6, 0, 15), (48, 3, 0, 12)],
+    [
+        (16, 2, 0, 4),
+        (17, 2, 0, 4),
+        (32, 3, 0, 6),
+        (33, 3, 0, 6),
+        (64, 4, 1, 6),
+        (64, 6, 0, 15),
+        (48, 3, 0, 12),
+    ],
 )
 def test_bins_of_1d_data_equal_the_oracle(n: int, J: int, Jmin: int, n_bins: int) -> None:  # noqa: N803
-    """The tables of 1D data against the oracle: the weights of the modes, the centres, the
-    windows, Z_b, and the borders β_b, integers that must be equal, on even and odd sizes
-    (maths.md §2.7). The oracle is in mode units: k is k / (2 N_max) cycles per pixel."""
+    """The tables of 1D data, on the half line, against the oracle, on the N modes: the frequency
+    k / N of each mode, exact on even and odd sizes (maths.md §1.19), every mode kept, with its
+    weight, the centres, the windows, Z_b, and the borders β_b, integers that must be equal and
+    are those of maths.md §2.7, their windows read at k / (2 N_max)."""
     bins = log_gaussian_bins_cartesian(Data1D, (n,), J, Jmin, n_bins)
-    oracle = spectra.spec_spectrum_bins_1d((n,), J, Jmin, n_bins)
+    oracle = spectra.spec_spectrum_bins_frequency_1d((n,), J, Jmin, n_bins)
+    former = spectra.spec_spectrum_bins_1d((n,), J, Jmin, n_bins)
     assert bins.n_max == oracle["N_max"]
-    unit = 2 * oracle["N_max"]
-    np.testing.assert_array_equal(bins.mode_weights, oracle["n_modes"])
+    np.testing.assert_array_equal(bins.mode_weights, former["n_modes"])
+    assert bins.mode_weights.sum() == oracle["kept"].sum() == n
     np.testing.assert_array_equal(bins.borders, oracle["borders"])
-    np.testing.assert_allclose(bins.centers, oracle["centers"] / unit, rtol=1e-14)
-    np.testing.assert_allclose(bins.mode_windows(), oracle["windows"], rtol=1e-11, atol=1e-300)
+    np.testing.assert_array_equal(bins.borders, former["borders"])
+    np.testing.assert_allclose(bins.centers, oracle["centers"], rtol=1e-14)
+    np.testing.assert_allclose(
+        bins.mode_windows(), _half_plane(oracle["windows"], n), rtol=1e-11, atol=1e-300
+    )
     np.testing.assert_allclose(bins.norm, oracle["norm"], rtol=1e-13)
-    np.testing.assert_allclose(np.exp(bins.log_frequency), np.arange(n // 2 + 1) / unit, rtol=1e-14)
-    assert bins.mode_weights.sum() == n
+    np.testing.assert_allclose(np.exp(bins.log_frequency), np.arange(n // 2 + 1) / n, rtol=1e-14)
 
 
 @pytest.mark.maths("M-PS-1D")

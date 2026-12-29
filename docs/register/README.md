@@ -96,7 +96,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-24 entries: 7 need a human, 17 can be treated.
+24 entries: 5 need a human, 19 can be treated.
 
 ### Needs a human
 
@@ -104,16 +104,15 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | --- | --- | --- | --- | --- |
 | [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | the noise floor from which a regression counts, on the pinned node; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
-| [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
 | [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | whether a 2D target is pre-filtered after all, where the filter is defined, given what its corners do to a synthesis of index 0 or 1 | Mathematical choice |
-| [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a.4 | — | Mathematical choice |
 | [LF11](LF11.md) | Plotting, diagnostics and gaussianise | 2a.X | the generator of `gaussianise`, after the comparison: the default, one function with `method=` or several, the names | New feature |
 
 ### Can be treated
 
 | ID | Title | Phase | Status | Depends | Issue |
 | --- | --- | --- | --- | --- | --- |
+| [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | ready | LF32, LF63 | — |
 | [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a.2 | ready | — | — |
 | [LF32](LF32.md) | Orientation reductions made complete and correct | 2a.2 | ready | LF20 | — |
 | [LF53](LF53.md) | Complex cross-channel terms kept | 2a.2 | ready | LF20 | — |
@@ -121,6 +120,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
 | [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | in-progress | — | — |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | ready | — | — |
+| [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a.4 | in-progress | W2, LF49 | — |
 | [W2](W2.md) | Synthesis tests | 2a.4 | ready | — | — |
 | [LF36](LF36.md) | Level-wise gradients in the Python engine | 2a.5 | study | LF62 | — |
 | [LF1](LF1.md) | JAX backend | 2a.X | in-progress | LF62 | — |

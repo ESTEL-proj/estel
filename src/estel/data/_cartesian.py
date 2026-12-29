@@ -331,14 +331,13 @@ class DataCartesian(Data):
         are kept, 4 (k₁² N₂² + k₂² N₁²) ≤ N₁² N₂², in integers, so that a mode at 1/2 cycle per
         pixel is; and their weight, 2, or 1 where the last frequency is 0 or, for an even last
         size, N/2: a column that is its own mirror. Sizes even or odd (LF61). On 1D data the
-        frequency is |k₁| / (2 ⌊N/2⌋), the unit of maths.md §2.7, which is |k₁| / N on an even N
-        only: LF49 gives an odd N its exact frequency later (its tasks 5 and 6)."""
-        *leading, last = (int(n) for n in spatial_shape)
+        frequency is |k₁| / N, at most 1/2, so every mode is kept."""
+        sizes = tuple(int(n) for n in spatial_shape)
+        *leading, last = sizes
         half = np.arange(last // 2 + 1)
         ks = [
             np.concatenate([np.arange(0, (n + 1) // 2), np.arange(-(n // 2), 0)]) for n in leading
         ]
-        sizes = (*leading, last) if leading else (2 * (last // 2),)  # the unit of 1D data (§2.7)
         along = np.meshgrid(
             *(k / n for k, n in zip((*ks, half), sizes, strict=True)), indexing="ij"
         )
@@ -363,20 +362,23 @@ class DataCartesian(Data):
 
 
 def nyquist_mask(shape: tuple[int, int]) -> NDArray[np.bool_]:
-    """The modes kept by the pre-filter (M-SYN-NYQ): k₁² + k₂² ≤ (min(N₁, N₂)/2)², with the
-    integer frequencies of the discrete Fourier transform, -Nᵢ/2 included for even Nᵢ."""
-    n1, n2 = shape
-    k1 = np.fft.fftfreq(n1, d=1.0 / n1)
-    k2 = np.fft.fftfreq(n2, d=1.0 / n2)
-    radius = min(n1, n2) / 2
-    kept: NDArray[np.bool_] = k1[:, None] ** 2 + k2[None, :] ** 2 <= radius**2
+    """The modes kept by the pre-filter (M-SYN-NYQ), on the full plane of ``fft2``: those within
+    1/2 cycle per pixel, (k₁/N₁)² + (k₂/N₂)² ≤ 1/4, computed in integers, 4 (k₁² N₂² + k₂² N₁²) ≤
+    N₁² N₂², so that a mode on the circle is kept; kᵢ are the integer frequencies of the discrete
+    Fourier transform, -Nᵢ/2 included for even Nᵢ. They are the modes that the bins of the 2D
+    spectrum read, with the mean (``DataCartesian._spectrum_grids``; M-PS-FREQ)."""
+    n1, n2 = (int(n) for n in shape)
+    k1, k2 = (np.concatenate([np.arange((n + 1) // 2), np.arange(-(n // 2), 0)]) for n in (n1, n2))
+    squares = k1[:, None] ** 2 * n2**2 + k2[None, :] ** 2 * n1**2
+    kept: NDArray[np.bool_] = 4 * squares <= n1**2 * n2**2
     return kept
 
 
 def nyquist_filter(backend: Backend, x: Any) -> Any:
-    """``x`` with its modes above the Nyquist circle set to 0, on the last two axes (M-SYN-NYQ;
-    STL's ``apply_nyquist_filter``): the real part of the inverse transform of the masked
-    transform. The mask is static, built in NumPy from the spatial shape."""
+    """``x`` with its modes beyond 1/2 cycle per pixel set to 0, on the last two axes (M-SYN-NYQ;
+    STL's ``apply_nyquist_filter``, which on a rectangle cuts at the mode number of the shorter
+    side, OP-54): the real part of the inverse transform of the masked transform. The mask is
+    static, built in NumPy from the spatial shape."""
     xp = backend.xp
     axes = (-2, -1)
     shape = (int(x.shape[-2]), int(x.shape[-1]))

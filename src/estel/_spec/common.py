@@ -1075,7 +1075,8 @@ def spec_flatten_canonical(
 # with these functions, and the references come from them. ``spec_iso_lowpass`` and
 # ``spec_angular_fourier_lowpass``, the definitions of STL, stay: the tests compare them with STL's
 # fixtures, and ``spec_iso_conjugation`` takes its averages from the first. They are for 2D, 1D and
-# HEALPix data, one block; the reductions of tensor products are LF26.
+# HEALPix data, one block; ``iso`` on tensor products is
+# ``tensor_prod.spec_iso_tensor_prod``, ahead of its engine (LF26).
 
 
 def _check_not_rotation(stats: Statistics) -> None:
