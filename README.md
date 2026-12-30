@@ -20,10 +20,10 @@ optional masks and several channels, and it synthesises fields whose statistics 
 target maps. The statistics are differentiable with respect to the data. ESTEL runs on PyTorch, on
 CPU and GPU, and on an experimental JAX backend.
 
-**Two syntheses.** From a Gaussian field, whose spectrum is a power law fitted on the target, to a
+**Two syntheses.** From a Gaussian field, whose spectrum is a power law set by the target, to a
 field with the statistics of a 64 × 64 target, a map of turbulence above and six smooth blobs
-below: 100 iterations of L-BFGS each, in float32, a few seconds. The GIF was made on a CPU; the lines under it make the upper synthesis, and the lower one
-is the same call on
+below: 100 iterations of L-BFGS each, in float32, a few seconds. The GIF was made on a CPU; the
+lines under it make the upper synthesis, and the lower one is the same call on
 [the blobs](https://github.com/ESTEL-proj/estel/blob/main/assets/demo/make_demo.py).
 
 <!-- Made by assets/demo/make_demo.py (make demo), which tests/synthesis/test_demo.py checks on the upper row: when the statistics or the synthesis change, make demo writes the GIFs again. As for the banner: <picture> shows the GIF of the reader's theme on GitHub, PyPI keeps the <img>; absolute links, a width and no height, no link around it. The documentation shows the two GIFs by the theme of its own switch (docs/user/conf.py, adapt_files_outside_the_site). -->

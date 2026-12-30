@@ -13,10 +13,11 @@ Run it with ``make demo``. It writes three files beside it:
 
 Each synthesis is the path of a user: ``estel.synthesize_from_maps`` on the target, with its
 defaults (100 iterations, seed 0), on CPU, in float32. It starts from the default start, a
-Gaussian field whose spectrum is a power law fitted on the target, with the target's variance
-(maths.md M-SYN-INIT), which the panel ``GAUSSIAN START`` shows. The result of a
-synthesis does not hold its start: :func:`start` reads it from a second run of one iteration,
-whose step is too small to move the field.
+Gaussian field whose spectrum is a power law, of the target's variance in expectation and of an
+index fitted on its spectrum, at most 4, a bound that the blobs reach (maths.md M-SYN-INIT); the
+panel ``GAUSSIAN START`` shows it. The result of a synthesis does not hold its start:
+:func:`start` reads it from a second run of one iteration, whose step is too small to move the
+field.
 
 The check runs the same call in float64, for 11 iterations, not the GIF's float32 run: in
 float32, L-BFGS takes another path from its first step on another machine (CI's x86 runner
