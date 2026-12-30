@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import REPO, run_tool, write
+import check_workflows
+
+from .conftest import REPO, run_main, run_tool, write
 
 CHECKOUT = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0"
 SETUP_UV = "astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0"
@@ -72,13 +74,18 @@ GOOD = {
 }
 
 
-def check(root: Path) -> tuple[int, str]:
-    result = run_tool("check_workflows.py", "--root", str(root))
+def check(root: Path, *, script: bool = False) -> tuple[int, str]:
+    """The tool on ``root``, called in this process (``run_main``); with ``script``, run as
+    CI runs it, which a case that passes and one that fails do."""
+    args = ("--root", str(root))
+    result = (
+        run_tool("check_workflows.py", *args) if script else run_main(check_workflows.main, *args)
+    )
     return result.returncode, result.stderr
 
 
 def test_repository_passes() -> None:
-    code, err = check(REPO)
+    code, err = check(REPO, script=True)
     assert code == 0, err
 
 
@@ -310,6 +317,6 @@ def test_a_required_job_renamed_fails(tmp_path: Path) -> None:
 
 def test_yaml_extension_is_checked(tmp_path: Path) -> None:
     write(tmp_path, {**GOOD, ".github/workflows/other.yaml": "on: [push]\njobs: {}\n"})
-    code, err = check(tmp_path)
+    code, err = check(tmp_path, script=True)
     assert code == 1
     assert "other.yaml has no top-level `permissions:` block" in err

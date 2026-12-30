@@ -36,7 +36,11 @@ import pytest
 from estel._spec import cartesian, common, tensor_prod
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-ORIENT-TENSORPROD")
+# In one worker: the tests share ``_case``, computed once per process.
+pytestmark = [
+    pytest.mark.maths("M-ORIENT-TENSORPROD"),
+    pytest.mark.xdist_group("spec_orientations_tensor_prod"),
+]
 SCATTERING = ("S1", "S2", "S3", "S4")
 
 

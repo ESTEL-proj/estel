@@ -1074,9 +1074,12 @@ def test_a_mask_without_missing_pixel_gives_the_statistics_without_mask(
 ) -> None:
     """A mask with no missing pixel is a mask: it goes through the masked path, in the order of
     the entry, and gives the statistics of the path without mask to rounding, every family, the
-    reference and the vector."""
+    reference and the vector. Two orientations in the 2D block: the masks do not depend on them,
+    and with the default four the canonical sets of the vector took 1.2 s of CPU."""
     field = np.random.default_rng(16).standard_normal((2, *DATA_SHAPE))
-    options: dict[str, Any] = {"blocks": [2, 1], "pbc": list(pbc), "J": [2, 2], "flatten": True}
+    options: dict[str, Any] = {
+        "blocks": [2, 1], "pbc": list(pbc), "J": [2, 2], "L": [2, 2], "flatten": True,
+    }  # fmt: skip
     plain = spec.spec_apply_tensor_prod(field, **options)
     masked = spec.spec_apply_tensor_prod(field, mask=np.zeros(DATA_SHAPE, dtype=bool), **options)
     for family in (*FAMILIES, "mean_pre_std", "std_pre_std", "vector"):
