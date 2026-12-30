@@ -263,5 +263,5 @@ def test_no_block_and_the_other_reductions() -> None:
     data = Data2D(np.random.default_rng(0).standard_normal((1, 1, 16, 16)), pbc=True)
     with pytest.raises(TypeError, match="blocks of a tensor product"):
         STOperator(data, 2, compute_PS=False).apply(data).reduce(iso=(0,))
-    planar = STOperator(data, 2, compute_PS=False).apply(data)
-    planar.reduce(iso=np.False_, angular_fourier=np.True_)  # type: ignore[arg-type]
+    of_map = STOperator(data, 2, compute_PS=False).apply(data)
+    of_map.reduce(iso=np.False_, angular_fourier=np.True_)  # type: ignore[arg-type]
