@@ -7,9 +7,6 @@ no reference trajectory yet (card W2); without these tests, each definition coul
 every other test green. The expected values are computed here from the text of each entry, not by
 the functions under test. The loss and the settings are read where a synthesis hands them to
 L-BFGS: ``Backend.lbfgs`` is replaced by a spy that records its arguments and stops the run.
-
-On the JAX backend, which has no L-BFGS before step 2 (LF1), the tests that need a synthesis
-return at once: ``tests/synthesis/test_api.py`` checks the error a synthesis raises there.
 """
 
 from __future__ import annotations
@@ -53,10 +50,6 @@ def _spy_lbfgs(monkeypatch: pytest.MonkeyPatch, backend: Backend) -> list[dict[s
 
     monkeypatch.setattr(_registry.backend_named(backend.name), "lbfgs", spy)
     return calls
-
-
-def _no_lbfgs(backend: Backend) -> bool:
-    return "lbfgs" in getattr(backend, "not_provided", frozenset())
 
 
 def _targets(n_channels: int) -> np.ndarray:
@@ -116,8 +109,6 @@ def test_loss_from_statistics_and_its_division_by_the_target_nb(
     ``mean_field=False`` and 3 running fields, the sum also runs over the batch, not divided. The
     statistics are normalised with ``ref_batch_mean=True`` in both cases: their normalisation is
     the caller's choice (M-SYN-TARGET), whatever ``mean_field``."""
-    if _no_lbfgs(backend):
-        return
     data = Data2D(_targets(1), pbc=True)
     stats = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
     calls = _spy_lbfgs(monkeypatch, backend)
@@ -173,10 +164,9 @@ def test_lbfgs_settings_are_those_of_the_table(
     """The settings of M-SYN-LBFGS that a default synthesis, from maps or from statistics, passes
     to L-BFGS: step size 1.0, 100 iterations, a history of 50, the tolerances 10⁻¹² on the
     gradient and 10⁻¹⁵ on the change, and ⌊5 x 100 / 4⌋ = 125 evaluations, PyTorch's default; one
-    parameter, the whole running batch, from a new run. The strong Wolfe line search is the
-    backend's, checked against PyTorch in ``tests/backend/test_torch.py``."""
-    if _no_lbfgs(backend):
-        return
+    parameter, the whole running batch, from a new run. The line search is the backend's: the
+    strong Wolfe search of PyTorch, checked in ``tests/backend/test_torch.py``, and the zoom
+    search of optax on JAX, checked in ``tests/backend/test_jax.py``."""
     data = Data2D(_targets(1), pbc=True)
     synthesize: Callable[..., Any]
     target: Any

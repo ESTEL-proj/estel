@@ -265,8 +265,6 @@ P7_ROWS = ("docs/transfer/part2.md", re.compile(r"^\|\s*T7\.(?:[2-9]|1[0-2])\s*\
 # Modules named by an import contract that do not exist yet, each with its reason.
 RESERVED_MODULES: dict[str, str] = {
     "estel_rust": "the Rust engine's wheel, from step 2 (reference, §2.4 and §10.4)",
-    "optax": "the L-BFGS of the JAX backend, from step 2 (LF1; reference, §1.6): forbidden "
-    "outside estel.backend before it is a dependency (contract backend-purity)",
     "estel.diagnostics": "describe, estimate_memory, frequency_response, littlewood_paley: "
     "planned in the transfer document, Part II, §12.10, not written yet (contract "
     "wavelet-operator-only)",

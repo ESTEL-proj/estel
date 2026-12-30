@@ -122,7 +122,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF85](LF85.md) | Covariances centred on batch means with mean_field | 2a.4 | study | LF6 | — |
 | [W2](W2.md) | Synthesis tests | 2a.4 | ready | — | — |
 | [LF36](LF36.md) | Level-wise gradients in the Python engine | 2a.5 | study | LF62 | — |
-| [LF1](LF1.md) | JAX backend | 2a.X | ready | LF62 | — |
+| [LF1](LF1.md) | JAX backend | 2a.X | in-progress | LF62 | — |
 | [LF13](LF13.md) | xarray export | 2a.X | ready | — | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a.X | ready | — | — |
 | [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | ready | — | — |
