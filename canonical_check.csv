@@ -1,0 +1,129 @@
+case,dtype,family,entries,number,largest_relative_difference
+"2D periodic, 64², J = 4",float64,mean,kept,2,0
+"2D periodic, 64², J = 4",float64,mean,left out,0,
+"2D periodic, 64², J = 4",float64,var,kept,2,0
+"2D periodic, 64², J = 4",float64,var,left out,0,
+"2D periodic, 64², J = 4",float64,S1,kept,51,0
+"2D periodic, 64², J = 4",float64,S1,left out,0,
+"2D periodic, 64², J = 4",float64,S2,kept,51,0
+"2D periodic, 64², J = 4",float64,S2,left out,0,
+"2D periodic, 64², J = 4",float64,S3,kept,708,0
+"2D periodic, 64², J = 4",float64,S3,left out,0,
+"2D periodic, 64², J = 4",float64,S4,kept,4595,0
+"2D periodic, 64², J = 4",float64,S4,left out,1233,4.7e-17
+"2D periodic, 64², J = 4",float64,PS,kept,27,0
+"2D periodic, 64², J = 4",float64,PS,left out,0,
+"2D open, missing pixels, 64², J = 3",float64,mean,kept,2,0
+"2D open, missing pixels, 64², J = 3",float64,mean,left out,0,
+"2D open, missing pixels, 64², J = 3",float64,var,kept,2,0
+"2D open, missing pixels, 64², J = 3",float64,var,left out,0,
+"2D open, missing pixels, 64², J = 3",float64,S1,kept,39,0
+"2D open, missing pixels, 64², J = 3",float64,S1,left out,0,
+"2D open, missing pixels, 64², J = 3",float64,S2,kept,39,0
+"2D open, missing pixels, 64², J = 3",float64,S2,left out,0,
+"2D open, missing pixels, 64², J = 3",float64,S3,kept,436,0
+"2D open, missing pixels, 64², J = 3",float64,S3,left out,0,
+"2D open, missing pixels, 64², J = 3",float64,S4,kept,2239,0
+"2D open, missing pixels, 64², J = 3",float64,S4,left out,757,2.99e-17
+"2D open, missing pixels, 64², J = 3",float64,PS,kept,18,0
+"2D open, missing pixels, 64², J = 3",float64,PS,left out,0,
+"1D, L = 2, 512, J = 6",float64,mean,kept,2,0
+"1D, L = 2, 512, J = 6",float64,mean,left out,0,
+"1D, L = 2, 512, J = 6",float64,var,kept,2,0
+"1D, L = 2, 512, J = 6",float64,var,left out,0,
+"1D, L = 2, 512, J = 6",float64,S1,kept,21,0
+"1D, L = 2, 512, J = 6",float64,S1,left out,18,0
+"1D, L = 2, 512, J = 6",float64,S2,kept,21,0
+"1D, L = 2, 512, J = 6",float64,S2,left out,18,0
+"1D, L = 2, 512, J = 6",float64,S3,kept,112,0
+"1D, L = 2, 512, J = 6",float64,S3,left out,276,0
+"1D, L = 2, 512, J = 6",float64,S4,kept,308,0
+"1D, L = 2, 512, J = 6",float64,S4,left out,1872,6.25e-17
+"HEALPix, nside 16, J = 3",float64,mean,kept,2,0
+"HEALPix, nside 16, J = 3",float64,mean,left out,0,
+"HEALPix, nside 16, J = 3",float64,var,kept,2,0
+"HEALPix, nside 16, J = 3",float64,var,left out,0,
+"HEALPix, nside 16, J = 3",float64,S1,kept,39,0
+"HEALPix, nside 16, J = 3",float64,S1,left out,0,
+"HEALPix, nside 16, J = 3",float64,S2,kept,39,0
+"HEALPix, nside 16, J = 3",float64,S2,left out,0,
+"HEALPix, nside 16, J = 3",float64,S3,kept,436,0
+"HEALPix, nside 16, J = 3",float64,S3,left out,0,
+"HEALPix, nside 16, J = 3",float64,S4,kept,2239,0
+"HEALPix, nside 16, J = 3",float64,S4,left out,757,3.68e-16
+"2D+1D, 16² × 16, J = (2, 2)",float64,mean,kept,2,0
+"2D+1D, 16² × 16, J = (2, 2)",float64,mean,left out,0,
+"2D+1D, 16² × 16, J = (2, 2)",float64,var,kept,2,0
+"2D+1D, 16² × 16, J = (2, 2)",float64,var,left out,0,
+"2D+1D, 16² × 16, J = (2, 2)",float64,S1,kept,129,0
+"2D+1D, 16² × 16, J = (2, 2)",float64,S1,left out,6,0
+"2D+1D, 16² × 16, J = (2, 2)",float64,S2,kept,129,0
+"2D+1D, 16² × 16, J = (2, 2)",float64,S2,left out,6,0
+"2D+1D, 16² × 16, J = (2, 2)",float64,S3,kept,3640,0
+"2D+1D, 16² × 16, J = (2, 2)",float64,S3,left out,236,0
+"2D+1D, 16² × 16, J = (2, 2)",float64,S4,kept,44042,0
+"2D+1D, 16² × 16, J = (2, 2)",float64,S4,left out,17306,7.18e-17
+"2D periodic, 64², J = 4",float32,mean,kept,2,0
+"2D periodic, 64², J = 4",float32,mean,left out,0,
+"2D periodic, 64², J = 4",float32,var,kept,2,0
+"2D periodic, 64², J = 4",float32,var,left out,0,
+"2D periodic, 64², J = 4",float32,S1,kept,51,0
+"2D periodic, 64², J = 4",float32,S1,left out,0,
+"2D periodic, 64², J = 4",float32,S2,kept,51,0
+"2D periodic, 64², J = 4",float32,S2,left out,0,
+"2D periodic, 64², J = 4",float32,S3,kept,708,0
+"2D periodic, 64², J = 4",float32,S3,left out,0,
+"2D periodic, 64², J = 4",float32,S4,kept,4595,0
+"2D periodic, 64², J = 4",float32,S4,left out,1233,2.04e-08
+"2D periodic, 64², J = 4",float32,PS,kept,27,0
+"2D periodic, 64², J = 4",float32,PS,left out,0,
+"2D open, missing pixels, 64², J = 3",float32,mean,kept,2,0
+"2D open, missing pixels, 64², J = 3",float32,mean,left out,0,
+"2D open, missing pixels, 64², J = 3",float32,var,kept,2,0
+"2D open, missing pixels, 64², J = 3",float32,var,left out,0,
+"2D open, missing pixels, 64², J = 3",float32,S1,kept,39,0
+"2D open, missing pixels, 64², J = 3",float32,S1,left out,0,
+"2D open, missing pixels, 64², J = 3",float32,S2,kept,39,0
+"2D open, missing pixels, 64², J = 3",float32,S2,left out,0,
+"2D open, missing pixels, 64², J = 3",float32,S3,kept,436,0
+"2D open, missing pixels, 64², J = 3",float32,S3,left out,0,
+"2D open, missing pixels, 64², J = 3",float32,S4,kept,2239,0
+"2D open, missing pixels, 64², J = 3",float32,S4,left out,757,1.23e-09
+"2D open, missing pixels, 64², J = 3",float32,PS,kept,18,0
+"2D open, missing pixels, 64², J = 3",float32,PS,left out,0,
+"1D, L = 2, 512, J = 6",float32,mean,kept,2,0
+"1D, L = 2, 512, J = 6",float32,mean,left out,0,
+"1D, L = 2, 512, J = 6",float32,var,kept,2,0
+"1D, L = 2, 512, J = 6",float32,var,left out,0,
+"1D, L = 2, 512, J = 6",float32,S1,kept,21,0
+"1D, L = 2, 512, J = 6",float32,S1,left out,18,0
+"1D, L = 2, 512, J = 6",float32,S2,kept,21,0
+"1D, L = 2, 512, J = 6",float32,S2,left out,18,0
+"1D, L = 2, 512, J = 6",float32,S3,kept,112,0
+"1D, L = 2, 512, J = 6",float32,S3,left out,276,0
+"1D, L = 2, 512, J = 6",float32,S4,kept,308,0
+"1D, L = 2, 512, J = 6",float32,S4,left out,1872,6.8e-09
+"HEALPix, nside 16, J = 3",float32,mean,kept,2,0
+"HEALPix, nside 16, J = 3",float32,mean,left out,0,
+"HEALPix, nside 16, J = 3",float32,var,kept,2,0
+"HEALPix, nside 16, J = 3",float32,var,left out,0,
+"HEALPix, nside 16, J = 3",float32,S1,kept,39,0
+"HEALPix, nside 16, J = 3",float32,S1,left out,0,
+"HEALPix, nside 16, J = 3",float32,S2,kept,39,0
+"HEALPix, nside 16, J = 3",float32,S2,left out,0,
+"HEALPix, nside 16, J = 3",float32,S3,kept,436,0
+"HEALPix, nside 16, J = 3",float32,S3,left out,0,
+"HEALPix, nside 16, J = 3",float32,S4,kept,2239,0
+"HEALPix, nside 16, J = 3",float32,S4,left out,757,9.01e-09
+"2D+1D, 16² × 16, J = (2, 2)",float32,mean,kept,2,0
+"2D+1D, 16² × 16, J = (2, 2)",float32,mean,left out,0,
+"2D+1D, 16² × 16, J = (2, 2)",float32,var,kept,2,0
+"2D+1D, 16² × 16, J = (2, 2)",float32,var,left out,0,
+"2D+1D, 16² × 16, J = (2, 2)",float32,S1,kept,129,0
+"2D+1D, 16² × 16, J = (2, 2)",float32,S1,left out,6,0
+"2D+1D, 16² × 16, J = (2, 2)",float32,S2,kept,129,0
+"2D+1D, 16² × 16, J = (2, 2)",float32,S2,left out,6,0
+"2D+1D, 16² × 16, J = (2, 2)",float32,S3,kept,3640,0
+"2D+1D, 16² × 16, J = (2, 2)",float32,S3,left out,236,0
+"2D+1D, 16² × 16, J = (2, 2)",float32,S4,kept,44042,0
+"2D+1D, 16² × 16, J = (2, 2)",float32,S4,left out,17306,4.59e-08
