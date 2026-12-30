@@ -212,6 +212,35 @@ def test_law_from_the_statistics_is_that_from_the_maps(backend: Backend) -> None
     np.testing.assert_allclose(from_stats["log_amplitude"], said["log_amplitude"], rtol=1e-10)
 
 
+def test_index_of_the_power_law_is_the_smaller_of_two_slopes() -> None:
+    """M-SYN-INIT, "The index", on spectra whose slopes from bin to bin are given: the median of
+    the slopes when a bin that stands out steepens the least-squares slope (a peak in the second
+    bin), the least-squares slope when the median is the steeper (a break), the mean of the two
+    middle slopes when their number is even, the one slope of two bins, 0 with a single bin."""
+
+    def index(slopes: list[float]) -> float:
+        n_bins = len(slopes) + 1
+        bins = log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, n_bins)
+        steps = np.array(slopes) * np.diff(bins.log_centers)
+        ps = np.exp(-np.concatenate([[0.0], np.cumsum(steps)]))
+        return float(fit_index_2d(ps[None, None], bins)[0, 0])
+
+    def fitted(slopes: list[float]) -> float:  # the bins are equally spaced in ln f
+        y = np.concatenate([[0.0], np.cumsum(slopes)])
+        return float(np.polyfit(np.arange(y.size), y, 1)[0])
+
+    peak, broken = [-7.0, 12.0, 2.0, 1.0, 2.0], [0.0, 0.0, 3.0, 3.5, 3.9]
+    assert fitted(peak) > 2.2
+    assert index(peak) == pytest.approx(2.0, rel=1e-12)
+    assert fitted(broken) < 2.9
+    assert index(broken) == pytest.approx(fitted(broken), rel=1e-12)
+    even = [-6.0, 14.0, 1.0, 2.0]
+    assert fitted(even) > 1.6
+    assert index(even) == pytest.approx(1.5, rel=1e-12)
+    assert index([2.5]) == pytest.approx(2.5, rel=1e-12)
+    assert index([]) == 0.0
+
+
 def test_index_of_s2_is_white_with_one_scale_and_is_bounded() -> None:
     """With J = 1 no slope exists and the index is 0; an index from -4 to 4 is found exactly,
     blue ones included, and one outside gives the nearer bound."""

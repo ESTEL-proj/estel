@@ -118,14 +118,18 @@ def fit_index_2d(ps: NDArray[np.float64], bins: SpectrumBinsCartesian) -> NDArra
     those of the spectrum of the running fields, whose centres in cycles per pixel are those of
     the target's.
 
-    β is the least-squares slope of ln PS_b on ln f_b over the bins, f_b being their centres in
-    cycles per pixel, and at most :data:`STEEPEST_INDEX`."""
+    β is the smaller of two slopes of -ln PS_b against ln f_b, f_b being the centres of the bins in
+    cycles per pixel, and at most :data:`STEEPEST_INDEX`: the least-squares slope over the bins,
+    and the median of the slopes between neighbouring bins, the mean of the two middle ones when
+    their number is even. One bin has no slope, and gives 0."""
     x = bins.log_centers
-    y = np.log(np.asarray(ps, dtype=np.float64))
+    y = -np.log(np.asarray(ps, dtype=np.float64))
+    if x.size < 2:
+        return np.zeros(y.shape[:-1])
     dx = x - x.mean()
-    found: NDArray[np.float64] = np.minimum(
-        -(y * dx).sum(axis=-1) / (dx * dx).sum(), STEEPEST_INDEX
-    )
+    fitted = (y * dx).sum(axis=-1) / (dx * dx).sum()
+    median = np.median(np.diff(y, axis=-1) / np.diff(x), axis=-1)
+    found: NDArray[np.float64] = np.minimum(np.minimum(fitted, median), STEEPEST_INDEX)
     return found
 
 
