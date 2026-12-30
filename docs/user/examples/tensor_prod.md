@@ -90,7 +90,7 @@ one bin of the frequency in space and one of the frequency in time, on one axis 
 bin of each axis is a low-pass bin, which holds the frequencies below the band of the others: the
 joint bin (3, 0) holds the part of the movie of that size in space that varies slowly in time.
 `bin_centers` gives the centres of the bins of each block, in cycles per pixel
-([M-PS-TENSORPROD](../maths.md#312-power-spectrum--m-ps-tensorprod)). The spectrum needs `J ≥ 2` in
+([M-PS-TENSORPROD](../maths.md#313-power-spectrum--m-ps-tensorprod)). The spectrum needs `J ≥ 2` in
 every block, so at least 16 pixels along each axis at the default `J`: pass `compute_PS=False` on a
 shorter block.
 
