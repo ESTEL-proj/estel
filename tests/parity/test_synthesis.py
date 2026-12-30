@@ -46,12 +46,16 @@ evaluations where STL makes 20 and 24; on HEALPix, 19 iterations where STL makes
 **LF20.** The loss counts each group of equal coefficients once (maths.md M-CANON, "The vector"), so
 the path of L-BFGS changes in the three cases: without the spectrum, ESTEL makes 20 iterations and
 26 evaluations where STL makes 20 and 25, and ``"counts"`` is no longer compared there either. It
-makes 19 and 25 with the spectrum, and 19 and 25 on HEALPix.
+makes 19 and 25 with the spectrum, before and after the bins of LF49, and 19 and 25 on HEALPix.
+
+**LF49.** The spectrum bins each mode at its physical frequency (maths.md M-PS-FREQ): the reference
+of the spectrum, ``ps_ref``, is no longer compared; the other references and the operators are.
 
 **Convergence.** The three syntheses are checked to run and to converge, which is all that is left
 of their trajectories since LF20: at most ``max_iter`` iterations, losses that never increase, and
 a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured on LF20
-(Apple M1 Pro, float64, PyTorch), that ratio is 0.028, 0.026 and 0.023 for the three cases.
+(Apple M1 Pro, float64, PyTorch), that ratio is 0.028, 0.026 and 0.023 for the three cases; with
+the bins of LF49, 0.027 for the second, the one with the spectrum.
 """
 
 from __future__ import annotations
@@ -192,9 +196,9 @@ def test_operators_and_start_with_the_spectrum(
 ) -> None:
     """The case of ``synthesis_ps_2d`` before L-BFGS (T4.5; M-SYN-OPS, M-SYN-LOSS): both
     operators have J = 4, 9 bins and ``fft``; the target's reference is the fixture's
-    ``var_ref``, ``s2_ref`` and ``ps_ref``; and the loss at the pre-filtered start, the first
-    evaluation of L-BFGS, is STL's, unless removed (``"loss"``, LF33). Without L-BFGS, on every
-    backend."""
+    ``var_ref`` and ``s2_ref``, and ``ps_ref`` unless removed (LF49); and the loss at the
+    pre-filtered start, the first evaluation of L-BFGS, is STL's, unless removed (``"loss"``,
+    LF33). Without L-BFGS, on every backend."""
     monkeypatch.setattr(_config, "_dtype", "float64")
     fixture = load_fixture("synthesis_ps_2d")
     J, J_PS, n_bins, compute_ps = (int(n) for n in fixture["settings"])  # noqa: N806
@@ -216,7 +220,8 @@ def test_operators_and_start_with_the_spectrum(
     s2_ref = fixture["s2_ref"]  # at the wavelet scales, those of STL (LF6)
     sigma = wavelet_terms(backend.to_numpy(reference.s2_sqrt), s2_ref, "sigma")
     assert_parity(sigma, s2_ref, "float64")
-    assert_parity(backend.to_numpy(reference.ps_sqrt), fixture["ps_ref"], "float64")
+    if compares("synthesis_ps_2d", SINGLE, "PS"):  # removed since LF49 (M-PS-FREQ)
+        assert_parity(backend.to_numpy(reference.ps_sqrt), fixture["ps_ref"], "float64")
     if not compares("synthesis_ps_2d", SINGLE, "loss"):
         return
     start = nyquist_filter(backend, backend.asarray(fixture["start"], "float64"))

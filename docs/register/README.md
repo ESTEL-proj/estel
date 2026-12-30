@@ -98,7 +98,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-23 entries: 10 need a human, 13 can be treated.
+23 entries: 9 need a human, 14 can be treated.
 
 ### Needs a human
 
@@ -108,7 +108,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
 | [LF32](LF32.md) | Orientation reductions made complete and correct | 2a.2 | — | Mathematical choice |
 | [LF63](LF63.md) | Tensor-product orientations beyond one 2D block | 2a.2 | — | Mathematical choice |
-| [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | — | Mathematical choice |
 | [LF92](LF92.md) | The masks of tensor products through linear downsamplings | 2a.3 | how the low-pass filter of a block enters at a mixed scale; which threshold a product of 2D and 1D blocks takes | Mathematical choice |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
 | [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | — | Mathematical choice |
@@ -121,6 +120,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | --- | --- | --- | --- | --- | --- |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | in-progress | LF6 | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
+| [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | in-progress | — | — |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | in-progress | — | — |
 | [LF85](LF85.md) | Covariances centred on batch means with mean_field | 2a.4 | study | LF6 | — |
 | [W2](W2.md) | Synthesis tests | 2a.4 | ready | — | — |
@@ -183,7 +183,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF45](LF45.md) | Sibling operators | — | — | New feature |
 | [LF66](LF66.md) | The fully low-passed field alone in tensor products | — | when it is needed, and whether it replaces LF6's set in tensor products or is offered beside it | New feature |
 | [LF68](LF68.md) | Angular and scale transforms on tensor products | — | block by block, or another definition if LF27 changes the order of product scales | Mathematical choice |
-| [LF69](LF69.md) | Statistics beyond the Nyquist disk | — | the radial bins and the wavelets that cover the corners, and the sample variance they accept; whether the scale space of the synthesis model then extends beyond the disk (LF59) | New feature |
+| [LF69](LF69.md) | Statistics beyond the Nyquist disk | — | the radial bins and the wavelets that cover the corners, and the sample variance they accept; whether the scale space of the synthesis model then extends beyond the disk (LF59); for the spectrum alone: whether it is binned up to the corners, ahead of the wavelets, as an option or by default | New feature |
 
 ### Can be treated
 

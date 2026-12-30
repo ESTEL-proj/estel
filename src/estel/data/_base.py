@@ -448,8 +448,8 @@ class Data:
     @classmethod
     def _spectrum_grids(cls, spatial_shape: tuple[int, ...]) -> SpectrumGrids:
         """The frequencies of the Fourier modes of data of ``spatial_shape``, from which the
-        power spectrum builds its bins (maths.md §1.9, "Frequencies and bins"; transfer document,
-        Part II, §12.4): static, in NumPy. A class method, since the plan of a spectrum holds the
+        power spectrum builds its bins (maths.md §1.19, M-PS-FREQ; transfer document, Part II,
+        §12.4): static, in NumPy. A class method, since the plan of a spectrum holds the
         class of the data and their shape, not the data. Only the bins of the spectrum call it
         (``estel.spectra``), for a class that declares :attr:`_has_spectrum`, which implements it
         (Cartesian: the half plane of the real FFT)."""
@@ -491,12 +491,16 @@ def geometry_class(name: str) -> type[Data]:
 
 
 class SpectrumGrids(NamedTuple):
-    """What the hook ``_spectrum_grids`` gives the bins of the power spectrum (maths.md §1.9, §2.7),
-    in NumPy, on the modes its Fourier transform keeps: for Cartesian data the half plane of the
-    real FFT, ``(N₁, ⌊N₂/2⌋ + 1)`` or ``(⌊N/2⌋ + 1,)``."""
+    """What the hook ``_spectrum_grids`` gives the bins of the power spectrum (maths.md §1.19), in
+    NumPy, on the modes its Fourier transform keeps: for Cartesian data the half plane of the real
+    FFT, ``(N₁, ⌊N₂/2⌋ + 1)`` or ``(⌊N/2⌋ + 1,)``."""
 
-    radial: NDArray[np.int64]
-    """The radial frequency of each mode, in mode units: round(|(k₁, k₂)|) in 2D, |k₁| in 1D."""
+    frequency: NDArray[np.float64]
+    """The frequency of each mode, in cycles per pixel, with no rounding: √((k₁/N₁)² + (k₂/N₂)²) in
+    2D, |k₁| / N in 1D (maths.md §1.19)."""
+    kept: NDArray[np.bool_]
+    """The modes the bins read: those within 1/2 cycle per pixel, tested in integers, the others
+    having no weight in any bin."""
     weights: NDArray[np.float64]
     """The number of modes of the full transform that each one stands for: 2 for a mode and its
     mirror, 1 for a mode that is its own column's mirror (the zero column and, for an even last
