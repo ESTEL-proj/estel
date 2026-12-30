@@ -174,7 +174,8 @@ calibrated = false
 # ---------------------------------------------------------------- PyTorch against JAX (§5.2)
 #
 # [backends.<dtype>]: the two backends on the same inputs, same dtype and device; rtol and atol
-# alike, on normalised coefficients.
+# alike, on normalised coefficients. Read by tests/differentiation/test_jax.py (card W3), on the
+# statistics and on the gradient of a loss of them, whose atol is relative to its largest value.
 
 [backends.float64]
 rtol = 1e-12

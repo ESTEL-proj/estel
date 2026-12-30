@@ -17,7 +17,7 @@ Summary of the reference, [§5 — Tests, reference values, tolerances](../refer
 | Reserved interfaces | each step-2 interface exercised through its trivial implementation |
 | STL parity | ESTEL vs STL in float64, frozen at 1.0.0: a pull request that changes values removes the parity tests it breaks (`docs/register/decisions.md`, row "Versions" of 20 November 2026). STL's results are fixtures of `tests/parity/fixtures/` (protected), made in the container by `make parity-fixtures`; the tests compare with them through `tests/parity/_compare.py` |
 
-Every test runs in float32 and float64 (the `dtype` fixture, parametrised by `tests/conftest.py`; `ESTEL_TEST_DTYPE` restricts a full run to one), on PyTorch and on the experimental JAX backend (`ESTEL_TEST_BACKEND=torch|jax`, the `backend` fixture; `tests/_backends.py`), one backend per process. `tests/backend/test_torch.py` and `test_jax.py` run only on their own backend.
+Every test runs in float32 and float64 (the `dtype` fixture, parametrised by `tests/conftest.py`; `ESTEL_TEST_DTYPE` restricts a full run to one), on PyTorch and on the experimental JAX backend (`ESTEL_TEST_BACKEND=torch|jax`, the `backend` fixture; `tests/_backends.py`), one backend per process. `tests/backend/test_torch.py` and `test_jax.py` run only on their own backend. One test compares the two backends with each other, in the JAX run of the full tier: `test_statistics_and_gradient_equal_pytorch` (`tests/differentiation/test_jax.py`; card W3), with the rows `[backends.<dtype>]`.
 
 ## Speed and tiers ([§5.4](../reference/05_tests.md#54-test-speed-the-fast-and-the-full-tier))
 

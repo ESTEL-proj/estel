@@ -257,7 +257,16 @@ The noise has the size of that of 23 December, but is put elsewhere: on the vari
 
 ## PyTorch against JAX
 
-The rows `[backends.<dtype>]` (§5.2, "PyTorch vs JAX, same dtype and device") are not calibrated: no test reads them yet (`tests/_tolerances.py`, `BACKENDS`). Each backend is compared with the references instead.
+The rows `[backends.<dtype>]` (§5.2, "PyTorch vs JAX, same dtype and device") hold the starting values, not calibrated (`tests/_tolerances.py`, `BACKENDS`). Since card W3 (30 December 2026), `test_statistics_and_gradient_equal_pytorch` of `tests/differentiation/test_jax.py` reads them, on 17 configurations of the four geometries: the vector of the statistics, and the gradient of the squared distance between it and that of another field, whose `atol` is relative to its largest value, since a gradient is not a normalised coefficient. A coefficient or a component far below the largest is therefore held loosely in float32; float64 holds it. Each backend is also compared with the references.
+
+Measured on an Apple M1 Pro, in one process, the largest shares of these rows, which a calibration would read after a run of CI:
+
+| dtype | statistics | gradient |
+| --- | --- | --- |
+| float64 | 0.001 | 0.021 (`2d+1d-mask`), 0.001 for the others |
+| float32 | 0.055 (`2d-open-cross-ref`) | 0.21 (`2d+1d-mask-ps`), 0.08 for the others but `2d+1d-mask` |
+
+**In float32 the row does not bound the gradient of a low-pass cross S1.** This gradient varies as |z|^(−1/2) (M-S1-EPS), so it is badly conditioned where a map nearly vanishes at a pixel, as a real low-pass map does where it changes sign. On `2d+1d-mask` the two backends differ by 0.88 of the row, PyTorch is 1.6 times and JAX 2.5 times the row's 1e-5 from the float64 gradient, and one cross S1, low-pass in time, carries the gap; moving the input by 6e-8 moves its float64 gradient too, but which map nearly vanishes was not looked for there. The configuration is compared in float64 only. The smallest case, the low-pass cross S1 of 16 periodic pixels in 1D with J = 2: over 300 white fields the relative difference has a median of 3e-7, exceeds 1e-5 on 14 and reaches 1.7e-4, on fields whose low-pass map falls to 5e-4 of its mean modulus; on that field the float64 gradient itself moves by 9e-5 when the input moves by 6e-8, a float32 rounding. At the wavelet scales, on the same fields, the largest difference is 1.3e-6. Neither backend is wrong: in float64 they agree to 4e-13 on the 300 fields, and, on the worst one, the gradient along a random direction equals the central difference of the oracle to 5e-9.
 
 ## The other tests against a float64 computation
 
