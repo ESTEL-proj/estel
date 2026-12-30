@@ -69,7 +69,7 @@ def _hole(shape: tuple[int, ...], pixel: tuple[int, ...]) -> NDArray[np.bool_]:
         # The crop of an open block over [0, 2π), normalised; its widths are those of L_a
         # (test_the_windows_are_those_of_the_orientations_over_half_a_turn).
         pytest.param(
-            (2, 2), (4, 4, 8, 8), [True, False], [1, 2], [1, 2], None, "self", id="2d-2d-open"
+            (2, 2), (4, 4, 8, 8), [True, False], [1, 2], [1, 3], None, "self", id="2d-2d-open"
         ),
         pytest.param(
             (2, 2), (4, 4, 8, 8), [True, False], [1, 1], [2, 1],
@@ -93,8 +93,9 @@ def test_the_statistics_are_those_of_the_oracle(
     norm: str,
 ) -> None:
     """Every family, on its full grid with 2 L_a orientations along a 2D block after the first,
-    NaN at the same places, and the vector of the canonical set. One channel on three blocks: the
-    cross terms are those of the products of two blocks."""
+    NaN at the same places, and the vector of the canonical set. One channel on three blocks:
+    ``test_three_blocks_standardized_cross_matrix`` of ``tests/spec/test_operator_tensor_prod.py``
+    checks their cross terms."""
     field = _field(1, *spatial)[:, : 1 if len(blocks) == 3 else 2]
     data = _data(field, blocks, pbc, mask)
     with warnings.catch_warnings():

@@ -53,9 +53,9 @@ CASES: dict[str, tuple[tuple[int, ...], tuple[int, ...], list[int], list[int] | 
     "2D": ((2,), (16, 16), [2], [3], True),
     "1D": ((1,), (16,), [2], [2], True),
 }
-"""The blocks, the spatial shape, J, L and whether the last block is periodic. Two or three
-orientations in a 2D block, since the cost of the oracle's sets grows with the cube of their
-number, in either order of the blocks."""
+"""The blocks, the spatial shape, J, L and whether the last block is periodic. At most
+three orientations in a 2D block, since the cost of the oracle's sets grows with the cube of
+their number."""
 
 
 @pytest.fixture(autouse=True)
@@ -68,8 +68,6 @@ def _data(name: str) -> DataTensorProd:
     blocks, shape, _, _, periodic = CASES[name]
     x = np.random.default_rng(7).standard_normal((1, 2, *shape)) + 0.3
     x = np.stack([x[:, 0], 0.6 * x[:, 0] + 0.8 * x[:, 1]], axis=1)
-    if len(blocks) == 3:  # one channel: the cross terms are those of the products of two blocks
-        x = x[:, :1]
     pbc = [*[True] * (len(blocks) - 1), periodic]
     return DataTensorProd(x, [GEOMETRIES[b] for b in blocks], pbc=pbc)
 
@@ -125,7 +123,7 @@ def test_iso_equals_the_oracle(name: str, iso: Any) -> None:
     of_plan = {"J": list(plan.J), "L": list(plan.L), "full_turn": full_turn}
     expected = tensor_prod.spec_iso_tensor_prod({**grids, **of_plan}, blocks, iso)
     sets = tensor_prod.spec_canonical_sets_iso_tensor_prod(
-        blocks, plan.J, plan.L, iso, grids["mean"].shape[1], None, full_turn
+        blocks, plan.J, plan.L, iso, 2, None, full_turn
     )
     reduced = _reduce(stats, iso)
     for family in FAMILIES[2:]:
