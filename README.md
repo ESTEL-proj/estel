@@ -6,6 +6,8 @@ Never merged. Shown by the pull request of `main-12-spectra-iso-products`.
 - `films.png`: `iso` on films of expanding rings, on the same films backwards, and turned in space.
 - `numbers.json`: every number behind them (the slope f^-4 too), and the cost of the spectrum.
 - `compute.py`: the numbers; `make_figures.py`: the figures.
+- `exact_bias.py`: the expected spectrum of films open in time over the true one, without drawing a film,
+  for longer and longer parent films (docs/maths.md, 3.13, "Bias"); its output is `exact_bias.txt`.
 
 There is no "before": `main` raises an error for both. From a checkout of the branch, after
 `uv sync --all-extras`:

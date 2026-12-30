@@ -1,0 +1,13 @@
+open in time, space periodic; expected over true, joint bins (space, time)
+   2 times longer, flat below 1/64, beta 3: low in space, highest in time 1.09; the bins low in neither 0.993 to 1.02
+   2 times longer, flat below 1/64, beta 4: low in space, highest in time 1.56; the bins low in neither 0.991 to 1.05
+   2 times longer, flat below 1/64, beta 5: low in space, highest in time 5.24; the bins low in neither 0.99 to 1.1
+   4 times longer, flat below 1/128, beta 3: low in space, highest in time 1.15; the bins low in neither 0.993 to 1.02
+   4 times longer, flat below 1/128, beta 4: low in space, highest in time 2.86; the bins low in neither 0.991 to 1.05
+   4 times longer, flat below 1/128, beta 5: low in space, highest in time 31.4; the bins low in neither 0.99 to 1.1
+   8 times longer, flat below 1/256, beta 3: low in space, highest in time 1.24; the bins low in neither 0.992 to 1.02
+   8 times longer, flat below 1/256, beta 4: low in space, highest in time 6.39; the bins low in neither 0.991 to 1.05
+   8 times longer, flat below 1/256, beta 5: low in space, highest in time 167; the bins low in neither 0.99 to 1.11
+  16 times longer, flat below 1/512, beta 3: low in space, highest in time 1.34; the bins low in neither 0.992 to 1.02
+  16 times longer, flat below 1/512, beta 4: low in space, highest in time 14.4; the bins low in neither 0.991 to 1.05
+  16 times longer, flat below 1/512, beta 5: low in space, highest in time 760; the bins low in neither 0.99 to 1.11
