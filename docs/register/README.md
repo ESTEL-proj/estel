@@ -55,7 +55,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Queue
 
-31 entries: 31 need a human, 0 can be treated.
+32 entries: 32 need a human, 0 can be treated.
 
 ### Needs a human
 
@@ -85,6 +85,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF91](LF91.md) | The loop skips the duplicate coefficients | — | whether the gain justifies the work, and its step | Optimisation |
 | [LF93](LF93.md) | Convolved pixels weighted by their observed support | — | the weighting, or the correction, that has no upward bias, if there is one; whether its gain justifies a change of values, and its step | Mathematical choice |
 | [LF96](LF96.md) | Warning when a synthesis ends far away | — | whether a synthesis warns when its loss per real term is still high at the end; the threshold, about 0.1 proposed | New feature |
+| [LF97](LF97.md) | Spectrum bins up to the Nyquist frequency | — | whether the 2D power spectrum has two more bins, up to ½ cycle per pixel, by default or as an option | Mathematical choice |
 | [W5](W5.md) | Notation of the maths tab harmonised | — | for each remark R-N01 to R-N18 of issue #71 except R-N10: its recommendation, or another choice; the single table of symbols (R-N18) | Work that is not a feature |
 | [W6](W6.md) | Vocabulary of the code harmonised | — | for each remark R-V01 to R-V10 of issue #72: its recommendation, or another choice | Work that is not a feature |
 | [W7](W7.md) | Structure of maths.md and of the specification | — | for each remark R-S03, R-S04, R-S06 and R-S09 of issue #73: its recommendation, or another choice; whether the remarks apply to the transfer document, archived after 1.0.0, or to `docs/maths.md` and the reference document only | Work that is not a feature |
@@ -111,7 +112,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF63](LF63.md) | Tensor-product orientations beyond one 2D block | 2a.2 | — | Mathematical choice |
 | [LF92](LF92.md) | The masks of tensor products through linear downsamplings | 2a.3 | how the low-pass filter of a block enters at a mixed scale; which threshold a product of 2D and 1D blocks takes | Mathematical choice |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
-| [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | whether a 2D target is pre-filtered after all, where the filter is defined, given what its corners do to a synthesis of index 0 or 1 | Mathematical choice |
+| [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | the start: the decision proposed on 24 December 2026 is under test | Mathematical choice |
 | [LF11](LF11.md) | Plotting, diagnostics and gaussianise | 2a.X | the generator of `gaussianise`, after the comparison: the default, one function with `method=` or several, the names | New feature |
 
 ### Can be treated

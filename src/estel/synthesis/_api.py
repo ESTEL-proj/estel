@@ -8,7 +8,7 @@ and the L-BFGS of the backend, PyTorch's with STL's settings (M-SYN-TARGET to M-
 Gaussian start is ESTEL's since LF59: a power law fitted on the target on 2D data, a white noise
 with its variance on HEALPix data (M-SYN-INIT); a start that is given is used as in STL. On 2D
 data since LF59, the Nyquist disc is the scale space of the model: the running field has no
-power beyond it at any evaluation, ``var``, the only statistic that sees it there, is out of the
+power beyond it at any evaluation, ``var``, the only statistic that held it there, is out of the
 loss, and the target is not pre-filtered (M-SYN-LOSS, M-SYN-TARGET). Since LF70 L-BFGS then
 optimises a variable of which the running field is a filtered copy, of spectral index 2 when the
 field follows the power law of the target; the loss and its statistics are those of the running
@@ -225,7 +225,11 @@ def synthesize_from_maps(
     On 2D data the fields have no power beyond the Nyquist disc, the scales the loss
     constrains, 1/2 cycle per pixel in every direction whatever the shape (M-SYN-NYQ):
     ``var`` is out of the loss, and stays in the statistics (M-SYN-LOSS). The target is taken
-    as given, not pre-filtered. Compare statistics the loss does not hold, the distribution of
+    as given, not pre-filtered: the fields then have about 20 % more power than it between 3/8
+    and 1/2 cycle per pixel, and, for a white target, 7 to 10 % more variance inside the disc.
+    Where these scales matter, set the modes of the target beyond 1/2 cycle per pixel to 0
+    first, which needs a periodic map without missing pixels: it removes about two thirds of
+    the excess of variance. Compare statistics the loss does not hold, the distribution of
     the pixels for instance, with those of the target filtered to the disc (M-SYN-TARGET).
     L-BFGS optimises a variable of which the fields are a filtered copy; the filter is such that
     the variable has the spectral index 2 when the fields follow the power law fitted on the
