@@ -48,6 +48,9 @@ the path of L-BFGS changes in the three cases: without the spectrum, ESTEL makes
 26 evaluations where STL makes 20 and 25, and ``"counts"`` is no longer compared there either. It
 makes 19 and 25 with the spectrum, before and after the bins of LF49, and 19 and 25 on HEALPix.
 
+**LF49.** The spectrum bins each mode at its physical frequency (maths.md M-PS-FREQ): the reference
+of the spectrum, ``ps_ref``, is no longer compared; the other references and the operators are.
+
 **Convergence.** The three syntheses are checked to run and to converge, which is all that is left
 of their trajectories since LF20: at most ``max_iter`` iterations, losses that never increase, and
 a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured on LF20

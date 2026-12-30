@@ -249,10 +249,10 @@ LF49 on 2D data (maths.md M-PS-FREQ): the spectrum of every configuration that h
 that reference in ``synthesis_ps_2d``. The flat vector of the reduced statistics of ``turbulence``,
 and the oracle's other vectors there, stay compared without their spectrum, which comes last
 (:func:`without_spectrum`). Of ``spectrum_2d``, which holds the spectrum operator alone, the
-spectra, the windows, their normalisations and the radial index of each mode go; the estimator
-chosen, J, J_min, the number of bins, the band, the centres and the borders stay compared
-(``tests/parity/test_spectrum.py``). The oracle of 1.0.0, ``spec_spectra_2d``, stays compared with
-all of them (``tests/spec/test_spectra.py``).
+spectra, the windows, their normalisations, the radial index and the weight of each mode and the
+number of modes at each radius go; the estimator chosen, J, J_min, the number of bins, the band,
+the centres and the borders stay compared (``tests/parity/test_spectrum.py``). The oracle of 1.0.0,
+``spec_spectra_2d``, stays compared with all of them (``tests/spec/test_spectra.py``).
 
 LF6 on HEALPix data adds the low-pass scale, which STL does not compute there, and changes no
 wavelet term: ``mean`` and the raw S1 stay compared, at the scales of STL (:func:`wavelet_terms`).
