@@ -272,7 +272,10 @@ class STStatistics:
         coefficient selected, and one that selects the order c1 > c2 of a cross S4 at j1 = j2
         stores it, at the orientations that the other order stores, each rebuilt from the
         coefficient it equals or is the conjugate of: ``to_vector`` of such a selection then holds
-        coefficients that the canonical set leaves out.
+        coefficients that the canonical set leaves out. So a selection that takes both orders of
+        a channel pair, even one that takes every channel, such as ``select("S4", c1=[0, 1])``
+        with two channels, holds these coefficients twice, and a loss on it counts them twice:
+        for a loss, leave the channels out, or select one pair with ``channel=(a, b)``.
 
         Parameters
         ----------
