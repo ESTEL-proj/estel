@@ -803,11 +803,13 @@ def test_a_tie_gives_the_same_pixels_in_both_dtypes(
 
 
 TIES = [
-    # The missing pixels of a period of 32, the downsamplings before the last step of the chain, and
-    # whether that step is Φ: on these masks the engine's sum and the oracle's fall on two sides of
-    # 0.5 (Apple M1 Pro, 30 December 2026).
-    pytest.param([2, 3, 4, 5, 6, 7, 8, 10], 2, False, id="second-step"),
-    pytest.param([0, 1, 2, 3, 4, 5, 6, 8], 1, True, id="low-pass-filter"),
+    # The missing pixels of a period of 32, the number of downsamplings, and whether Φ follows them.
+    # Masks where the oracle's sum falls above 0.5, then where the engine's does (Apple M1 Pro, 30
+    # December 2026): without its margin each would call a valid pixel missing.
+    pytest.param([2, 3, 4, 5, 6, 7, 8, 10], 2, False, id="oracle-second-step"),
+    pytest.param([0, 1, 2, 3, 4, 5, 6, 8], 1, True, id="oracle-low-pass-filter"),
+    pytest.param([10, 11, 12, 13, 14, 17, 19, 20], 2, False, id="engine-second-step"),
+    pytest.param([8, 9, 10, 11, 12, 15, 17, 18], 1, True, id="engine-low-pass-filter"),
     # The two edges of a gap, each at the centre of what a coarse pixel reads.
     pytest.param([*range(2, 18)], 2, False, id="gap"),
 ]
