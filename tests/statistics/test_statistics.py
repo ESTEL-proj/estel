@@ -1045,7 +1045,7 @@ def test_statistics_are_immutable_and_not_built_directly() -> None:
 def test_jit_returns_statistics() -> None:
     import jax
 
-    data = Data2D(_field((1, 2, 16, 16)), mask=None, pbc=True)
+    data = Data2D(_field((2, 16, 16)), mask=None, pbc=True)  # without a batch axis
     operator = _operator(data, 2)
     plan, filters = operator.plan, operator.filters
     compiled = jax.jit(lambda d, f: estel.functional.scattering(d, plan, f))
@@ -1060,6 +1060,7 @@ def test_jit_returns_statistics() -> None:
     assert len(leaves) == 1 + 2 + 2
     again = jax.tree_util.tree_unflatten(treedef, leaves)
     assert again._grids == stats._grids
+    assert again._leading == stats._leading == ("channel",)  # static (LF58)
     # norm is a Python value, static under jit as the plan is (task T2.19).
     raw = jax.jit(lambda d, f: estel.functional.scattering(d, plan, f, norm="none"))(data, filters)
     assert (raw._norm, raw._reference) == ("none", None)
@@ -1070,10 +1071,11 @@ def test_jit_returns_statistics() -> None:
 def test_torch_pytree_flattens_statistics() -> None:
     from torch.utils import _pytree
 
-    data = Data1D(_field((1, 1, 32)), pbc=True)
+    data = Data1D(_field((32,)), pbc=True)  # without leading axes
     stats = _operator(data, 2, standardize=True).apply(data)
     leaves, spec = _pytree.tree_flatten(stats)
     assert len(leaves) == 1 + 2 + 2  # the compact buffer, reference, standardisation
     again = _pytree.tree_unflatten(leaves, spec)
     assert isinstance(again, STStatistics)
+    assert again._leading == stats._leading == ()  # static (LF58)
     np.testing.assert_array_equal(_numpy(again.to_vector()), _numpy(stats.to_vector()))

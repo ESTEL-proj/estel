@@ -180,7 +180,9 @@ def compute(
     backend = _registry.backend_named(data.backend)
     found = _loop(backend.name)(data, plan=plan, filters=filters)
     standardization = (found.mean_pre_std, found.std_pre_std) if plan.standardize else None
-    return finish(found.buffer, plan, reference, standardization, norm, ref_batch_mean)
+    return finish(
+        found.buffer, plan, reference, standardization, norm, ref_batch_mean, data._leading
+    )
 
 
 def apply_operator(

@@ -15,6 +15,7 @@ from .conftest import Templates, feature_branch, git, run_main, run_tool, write
 
 COUNTERS_FILE = "src/estel/_reference.py"
 REFERENCE = "tests/reference/"
+SYNTHESIS = "tests/reference/synthesis/"
 
 
 def line(content: str, name: str) -> str:
@@ -54,7 +55,27 @@ def test_a_matching_manifest_passes(tmp_path: Path) -> None:
     )
     result = check(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert "2 reference files match MANIFEST.sha256" in result.stdout
+    assert "2 reference files match tests/reference/MANIFEST.sha256" in result.stdout
+
+
+def test_the_synthesis_references_have_their_own_manifest(tmp_path: Path) -> None:
+    """The files of ``tests/reference/synthesis/`` are listed in the manifest of that directory,
+    not in that of ``tests/reference/`` (card W2); one of them changed fails."""
+    files = {
+        f"{REFERENCE}a.npz": "a",
+        f"{REFERENCE}MANIFEST.sha256": line("a", "a.npz"),
+        f"{SYNTHESIS}s.npz": "s",
+        f"{SYNTHESIS}MANIFEST.sha256": line("s", "s.npz"),
+    }
+    write(tmp_path, files)
+    result = check(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "1 reference files match tests/reference/MANIFEST.sha256" in result.stdout
+    assert "1 reference files match tests/reference/synthesis/MANIFEST.sha256" in result.stdout
+    write(tmp_path, {f"{SYNTHESIS}s.npz": "edited"})
+    result = check(tmp_path)
+    assert result.returncode == 1
+    assert "tests/reference/synthesis/s.npz does not match its checksum" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -102,8 +123,8 @@ def repo(tmp_path: Path, templates: Templates) -> Path:
     return templates.copy("check_reference_manifest", build, tmp_path)
 
 
-def counters(statistics: int) -> str:
-    return f"STATISTICS_REFERENCE = {statistics}\nSYNTHESIS_REFERENCE = 0\n"
+def counters(statistics: int, synthesis: int = 0) -> str:
+    return f"STATISTICS_REFERENCE = {statistics}\nSYNTHESIS_REFERENCE = {synthesis}\n"
 
 
 def pyproject(version: str) -> dict[str, str]:
@@ -148,6 +169,28 @@ def test_a_reference_change_needs_a_bump_whatever_the_version(
     result = check(repo, "--base", "main")
     assert result.returncode == code, result.stdout + result.stderr
     assert message in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("statistics", "synthesis", "code", "message"),
+    [
+        pytest.param(1, 1, 0, "SYNTHESIS_REFERENCE bumped from 0 to 1: this needs", id="bump"),
+        pytest.param(1, 0, 1, "but SYNTHESIS_REFERENCE went from 0 to 0", id="no-bump-fails"),
+        pytest.param(2, 0, 1, "but SYNTHESIS_REFERENCE went from 0 to 0", id="other-counter-fails"),
+    ],
+)
+def test_a_synthesis_reference_change_needs_a_bump_of_its_counter(
+    repo: Path, statistics: int, synthesis: int, code: int, message: str
+) -> None:
+    """A synthesis reference changed bumps ``SYNTHESIS_REFERENCE``, and is no change of the
+    reference files of ``tests/reference/`` (card W2)."""
+    content = "s"
+    files = {f"{SYNTHESIS}s.npz": content, f"{SYNTHESIS}MANIFEST.sha256": line(content, "s.npz")}
+    commit(repo, {COUNTERS_FILE: counters(statistics, synthesis), **files})
+    result = check(repo, "--base", "main")
+    assert result.returncode == code, result.stdout + result.stderr
+    assert message in result.stdout + result.stderr
+    assert "no reference file of tests/reference/ changed" in result.stdout
 
 
 def test_code_beside_the_references_is_no_reference_change(repo: Path) -> None:

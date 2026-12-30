@@ -7,12 +7,13 @@ Step 1 tests the API only (reference, §5.1); the comparisons with STL are in
 ``tests/parity/test_synthesis.py``. The cases are the smallest that run the whole loss: 16 x 16
 pixels (32 x 32 where the number of bins of the spectrum needs it), J = 2 or 3, or a full sky at
 ``nside`` 4 with J = 1 or 2, a few iterations, in float64, and one run of each 2D entry in
-float32. On the JAX backend, which has no L-BFGS before step 2 (LF1), every test checks the
-error a synthesis raises there instead.
+float32. They run on both backends, each with its own L-BFGS (PyTorch's, and optax's on JAX since
+LF1): what they assert holds whatever the trajectory.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -26,9 +27,8 @@ from estel import Data1D, Data2D, DataHealpix, STOperator, _config
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_filter
 from estel.statistics._arrays import device_of
-from estel.synthesis import _checkpoints
+from estel.synthesis import _api, _checkpoints
 from estel.synthesis._api import _maps_setup, _running_data, _start
-from estel.synthesis._init import standardize_target
 from tests._statistics import statistics_of
 
 pytestmark = pytest.mark.maths(
@@ -59,27 +59,19 @@ def _sky(n_batch: int = 1, n_channels: int = 1, seed: int = 0) -> np.ndarray:
     return np.random.default_rng(seed).standard_normal(shape) * 2.0 + 1.0
 
 
-def _unavailable(backend: Backend) -> bool:
-    """On a backend without L-BFGS, check the error of a synthesis and return True."""
-    if "lbfgs" not in getattr(backend, "not_provided", frozenset()):
-        return False
-    with pytest.raises(NotImplementedError, match="torch backend"):
-        estel.synthesize_from_maps(_maps()[0, 0], max_iter=1, **SMALL)
-    return True
-
-
 def test_from_maps_runs_and_reports(backend: Backend) -> None:
-    """The result: the fields with STL's axes (M-SYN-OUT, OP-75), de-standardised with the
+    """The result: the fields with the axes of the target (M-SYN-OUT), de-standardised with the
     target's mean and standard deviation, the losses, the two counts (OP-74), the manifest."""
-    if _unavailable(backend):
-        return
     target = _maps()
     result = estel.synthesize_from_maps(target[0, 0], max_iter=4, **SMALL)
     assert tuple(result.field.shape) == (N, N)  # a 2D array: no batch nor channel axis
     losses = result.losses
     assert result.n_iter == losses.shape[0] >= 1
     assert result.n_iter <= 4
-    assert result.n_evals <= 4 * 5 // 4
+    # The cap, 5, is read between iterations: a run may exceed it by the evaluations of its last
+    # line search (Backend.lbfgs), at most 20 on JAX. On PyTorch this run stays within it.
+    last_search = 0 if backend.name == "torch" else 20 - 1
+    assert result.n_evals <= 4 * 5 // 4 + last_search
     assert np.all(np.isfinite(losses))
     assert np.all(np.diff(losses) <= 0)
     assert result.checkpoints == ()
@@ -95,8 +87,8 @@ def test_from_maps_runs_and_reports(backend: Backend) -> None:
         50,
         1.0,
     )
-    assert manifest["weights"] == {"S3": 3.5, "S4": 12.25}
-    # A Data object keeps its channel axis; two fields keep their batch axis (OP-75).
+    assert manifest["weights"] == {"S3": 3.5, "S4": 12.25, "var": 0.0}  # var is out (LF59)
+    # The target given as (1, 1, N, N): both axes are kept (LF58).
     batch = estel.synthesize_from_maps(Data2D(target, pbc=True), n_batch=2, max_iter=1, **SMALL)
     assert tuple(batch.field.shape) == (2, 1, N, N)
     # The same seed gives the same run.
@@ -104,13 +96,37 @@ def test_from_maps_runs_and_reports(backend: Backend) -> None:
     np.testing.assert_array_equal(again.losses, losses)
 
 
+@pytest.mark.jax_smoke
+@pytest.mark.xdist_group("parity_2d_periodic")
+def test_synthesis_of_the_smoke_configuration(backend: Backend) -> None:
+    """At most three iterations of L-BFGS on the shapes of the parity smoke case of the
+    scattering statistics (``scattering_2d``, ``periodic``: two fields of two channels, 32 x 32,
+    J = 3, periodic), in float64: the one synthesis of the fast tier on JAX, in the worker of that
+    case, which has compiled its operations (decision of 25 November 2026 on LF1, question 2).
+    The budget of ``max_iter=3`` is 3 evaluations of the loss (M-SYN-LBFGS): measured, 2
+    iterations on JAX and 1 on PyTorch, whose first line search takes 3. The loss falls at each
+    iteration and the fields are finite; checkpoints and resumed runs are tested in the full
+    tier."""
+    target = np.random.default_rng(10).standard_normal((2, 2, 32, 32)) * 2.0 + 1.0
+    result = estel.synthesize_from_maps(
+        Data2D(target, pbc=True), n_batch=2, max_iter=3, compute_PS=False, st_kwargs={"J": 3}
+    )
+    assert tuple(result.field.shape) == (2, 2, 32, 32)
+    assert np.all(np.isfinite(backend.to_numpy(result.field)))
+    losses = result.losses
+    assert 1 <= result.n_iter == losses.shape[0] <= 3
+    assert result.n_iter < result.n_evals  # the evaluation at the start, then the line searches
+    assert np.all(np.isfinite(losses))
+    assert np.all(np.diff(losses) < 0)
+    assert not result.converged
+    assert result.manifest["backend"] == backend.name
+
+
 def test_checkpoints_are_written_and_resume_the_same_run(backend: Backend, tmp_path: Path) -> None:
     """Checkpoints every 2 iterations and at the end; a run resumed from one continues the
     same trajectory, bit for bit, with the same evaluation budget (maths.md §5.8; the state
     argument of Backend.lbfgs, decision 4 on #28); a checkpoint at max_iter is the result. With
     the spectrum in the loss, the default."""
-    if _unavailable(backend):
-        return
     target = _maps()[0, 0]
     whole = estel.synthesize_from_maps(target, max_iter=5, **WITH_PS)
     run = estel.synthesize_from_maps(
@@ -134,32 +150,49 @@ def test_checkpoints_are_written_and_resume_the_same_run(backend: Backend, tmp_p
     np.testing.assert_array_equal(backend.to_numpy(final.field), backend.to_numpy(whole.field))
 
 
-def test_from_maps_builds_one_operator_unless_another_shape(backend: Backend) -> None:
+def test_from_maps_builds_one_operator_unless_another_shape(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """When the running data pass the check of the target's plan (the same shape, ``pbc`` and
-    mask), one operator computes the target's statistics (``norm="self"``) and the running ones
-    (``norm="ref"``); with another ``running_shape`` (2D only, OP-101), the running fields have an
-    operator of their own, a plan being static for one shape. Both are
-    built with ``standardize=False`` (M-SYN-OPS; issue #192, decisions, point 5)."""
+    mask), one operator is built: its filters compute the target's statistics (``norm="self"``),
+    standardised over the batch, and the running ones (``norm="ref"``), not standardised, its
+    plan differing by ``standardize`` alone; with another ``running_shape`` (2D only, OP-101), the
+    running fields have an operator of their own, a plan being static for one shape (M-SYN-OPS;
+    issue #192, decisions, point 5; LF58)."""
     data = Data2D(_maps(), pbc=True)
-    same = _maps_setup(backend, data, (1, 1, N, N), True, False, {"J": 2})
-    assert same.running_op is same.target_op
-    assert not same.target_op.standardize
-    other = _maps_setup(backend, data, (1, 1, 2 * N, 2 * N), True, False, {"J": 2})
-    assert other.running_op is not other.target_op
-    assert not other.target_op.standardize
-    assert not other.running_op.standardize
+    built: list[Any] = []
+
+    class Counted(STOperator):
+        def __init__(self, *args: Any, **options: Any) -> None:
+            super().__init__(*args, **options)
+            built.append(self)
+
+    monkeypatch.setattr(_api, "STOperator", Counted)
+    same = _maps_setup(data, 1, (N, N), True, False, {"J": 2})
+    assert len(built) == 1
+    assert same.stats._plan.standardize == "batch"
+    assert same.running_op.standardize is False
+    alone = STOperator(data, 2, standardize=False, compute_PS=False)
+    assert same.running_op.plan == alone.plan
+    assert hash(same.running_op.plan) == hash(alone.plan)
+    np.testing.assert_array_equal(
+        backend.to_numpy(same.running_op.apply(data).to_vector()),
+        backend.to_numpy(alone.apply(data).to_vector()),
+    )
+    other = _maps_setup(data, 1, (2 * N, 2 * N), True, False, {"J": 2})
+    assert len(built) == 3
+    assert other.stats._plan.standardize == "batch"
+    assert other.running_op.standardize is False
 
 
 def test_from_stats_leaves_them_unchanged(backend: Backend) -> None:
-    """From statistics computed with standardize=True: de-standardised with the batch means of
-    the removed means and standard deviations (M-SYN-OUT, OP-72); the channel axis dropped for
-    Nc = 1 (OP-75); the statistics of the caller unchanged (OP-70)."""
-    if _unavailable(backend):
-        return
+    """From statistics standardised over the batch: de-standardised with the mean and the
+    standard deviation removed, and with the axes of the target, (2, 1, N, N) (M-SYN-OUT, LF58);
+    the statistics of the caller unchanged (OP-70)."""
     stats = _stats()
     before = {f: np.asarray(backend.to_numpy(stats.full_grid(f))) for f in ("S3", "S4")}
     result = estel.synthesize_from_stats(stats, n_batch=3, max_iter=2)
-    assert tuple(result.field.shape) == (3, N, N)
+    assert tuple(result.field.shape) == (3, 1, N, N)
     assert result.manifest["entry"] == "stats"
     assert result.manifest["J"] == 2
     for family, values in before.items():
@@ -171,7 +204,7 @@ def test_from_stats_leaves_them_unchanged(backend: Backend) -> None:
 def _stats(
     n_batch: int = 2,
     ref_batch_mean: bool = True,
-    standardize: bool = True,
+    standardize: bool | str = "batch",
     compute_ps: bool = False,
 ) -> Any:
     data = Data2D(_maps(n_batch=n_batch), pbc=True)
@@ -186,8 +219,6 @@ def test_float32_from_maps_resumes(
     in float32, and a resume that continues it bit for bit, with the spectrum in the loss. That a
     run with checkpoints equals the run without is checked in float64 only."""
     monkeypatch.setattr(_config, "_dtype", "float32")
-    if _unavailable(backend):
-        return
     target = _maps()[0, 0]
     run = estel.synthesize_from_maps(
         target, max_iter=4, checkpoint_every=2, checkpoint_dir=tmp_path, **WITH_PS
@@ -208,8 +239,6 @@ def test_float32_from_stats_runs(backend: Backend, monkeypatch: pytest.MonkeyPat
     """From statistics in float32 that hold the spectrum: a short run that ends finite, in
     float32, with the spectrum in the loss."""
     monkeypatch.setattr(_config, "_dtype", "float32")
-    if _unavailable(backend):
-        return
     from_stats = estel.synthesize_from_stats(_stats(compute_ps=True), n_batch=1, max_iter=2)
     assert from_stats.manifest["spectrum"] is not None
     assert np.all(np.isfinite(from_stats.losses))
@@ -222,15 +251,13 @@ def test_converged_run_stops_and_stays_stopped(backend: Backend, tmp_path: Path)
     """A run stopped by a tolerance of L-BFGS reports ``converged`` (M-SYN-LBFGS); resuming
     from its last checkpoint does not iterate, and resuming from an earlier one reaches the same
     end. The start is the standardised target, moved by 5e-8: the loss is near its minimum, and
-    the change of loss falls below 1e-15 in a few iterations."""
-    if _unavailable(backend):
-        return
-    maps = _maps()
-    target = standardize_target(
-        backend, nyquist_filter(backend, backend.asarray(maps, "float64")), True
-    )
+    the change of loss falls below 1e-15 in a few iterations. The target has no power beyond the
+    Nyquist disc, where the running field, which has none, could not follow it (LF59)."""
+    filtered = nyquist_filter(backend, backend.asarray(_maps(), "float64"))
+    maps = np.asarray(backend.to_numpy(filtered))
+    standardized = (maps - maps.mean()) / maps.std()  # one map of one channel
     noise = np.random.default_rng(5).standard_normal(maps.shape)
-    init = np.asarray(backend.to_numpy(target.x)) + 5e-8 * noise
+    init = standardized + 5e-8 * noise
     options: dict[str, Any] = {**SMALL, "init": init, "max_iter": 30}
     run = estel.synthesize_from_maps(maps, checkpoint_every=4, checkpoint_dir=tmp_path, **options)
     assert run.converged
@@ -249,8 +276,6 @@ def test_converged_run_stops_and_stays_stopped(backend: Backend, tmp_path: Path)
 def test_fields_stay_on_the_device_of_the_data(backend: Backend, tmp_path: Path) -> None:
     """The start, a resumed field and the result of both entries are on the device of the
     target or of the statistics (CPU in CI)."""
-    if _unavailable(backend):
-        return
     data = Data2D(_maps(), pbc=True)
     device = device_of(data.array)
     running = _running_data(
@@ -369,8 +394,6 @@ MAPS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
 def test_maps_errors_say_what_to_do(backend: Backend, case: str) -> None:
     """Non-periodic and masked targets (LF47) and settings that do not fit, each with an error
     that says what to do (golden rule 8)."""
-    if _unavailable(backend):
-        return
     error, match, target, options = MAPS_ERRORS[case]
     with pytest.raises(error, match=match):
         estel.synthesize_from_maps(target(), **{"max_iter": 1, **SMALL, **options})
@@ -393,8 +416,6 @@ def test_tensor_prod_data_are_refused_first(function: str, advice: str) -> None:
 
 
 def test_checkpoint_of_another_run_is_refused(backend: Backend, tmp_path: Path) -> None:
-    if _unavailable(backend):
-        return
     run = estel.synthesize_from_maps(
         _maps(), max_iter=1, checkpoint_every=1, checkpoint_dir=tmp_path, **SMALL
     )
@@ -402,6 +423,20 @@ def test_checkpoint_of_another_run_is_refused(backend: Backend, tmp_path: Path) 
         estel.synthesize_from_maps(
             _maps(seed=1), max_iter=2, resume_from=run.checkpoints[-1], **SMALL
         )
+
+
+def test_checkpoint_of_another_loss_is_refused(backend: Backend, tmp_path: Path) -> None:
+    """A 2D checkpoint of a version whose loss held ``var`` (before LF59) is refused, and the
+    error names the weights and says that another version wrote it."""
+    run = estel.synthesize_from_maps(
+        _maps(), max_iter=1, checkpoint_every=1, checkpoint_dir=tmp_path, **SMALL
+    )
+    stored = _checkpoints.load(run.checkpoints[-1])
+    meta = {**stored.meta, "weights": {"S3": 3.5, "S4": 12.25}, "target_sha256": "0"}
+    path = tmp_path / "checkpoint_000002.npz"
+    _checkpoints.save(path, dataclasses.replace(stored, meta=meta))
+    with pytest.raises(ValueError, match=r"another run: weights .*another version of ESTEL"):
+        estel.synthesize_from_maps(_maps(), max_iter=2, resume_from=path, **SMALL)
 
 
 def _raw_stats() -> Any:
@@ -529,8 +564,6 @@ STATS_ERRORS: dict[str, tuple[type[Exception], str, Any, dict[str, Any]]] = {
 def test_stats_errors_say_what_to_do(backend: Backend, case: str) -> None:
     """Statistics a synthesis cannot start from, and an ``n_batch`` that their reference
     cannot normalise (M-NORM), refused up front with the fix."""
-    if _unavailable(backend):
-        return
     error, match, stats, options = STATS_ERRORS[case]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
@@ -542,8 +575,6 @@ def test_stats_errors_say_what_to_do(backend: Backend, case: str) -> None:
 def test_from_stats_with_a_mask_that_drops_no_mean(backend: Backend) -> None:
     """From the statistics of a masked field whose every mean keeps valid pixels (OP-3): the
     statistics hold every coefficient, and the synthesis runs."""
-    if _unavailable(backend):
-        return
     data = Data2D(_masked(), pbc=True)
     stats = STOperator(data, 2, compute_PS=False).apply(data, norm="self")
     result = estel.synthesize_from_stats(stats, n_batch=1, max_iter=1)
@@ -558,15 +589,14 @@ def test_results_are_not_built() -> None:
 
 def test_results_are_immutable_and_summarised(backend: Backend) -> None:
     """A result refuses a new attribute value, and its ``repr`` gives the shape of the field,
-    the two counts, the final loss and whether the run converged."""
-    if _unavailable(backend):
-        return
+    the two counts, the final loss, the same per real term, and whether the run converged."""
     result = estel.synthesize_from_maps(_maps()[0, 0], max_iter=1, **SMALL)
     with pytest.raises(AttributeError, match="immutable"):
         result.field = None  # type: ignore[misc]  # the refused assignment is what is tested
     assert repr(result) == (
         f"SynthesisResult(field shape=({N}, {N}), n_iter=1, n_evals={result.n_evals}, "
-        f"final loss={float(result.losses[-1])}, converged=False)"
+        f"final loss={float(result.losses[-1])} "
+        f"({float(result.intensive_losses[-1]):.3g} per real term), converged=False)"
     )
 
 
@@ -588,8 +618,8 @@ def _other_format(path: Path) -> None:
         ),
         pytest.param(
             _other_format,
-            r"checkpoint format 99; this version of ESTEL reads format 1\. Resume it with the "
-            "version of ESTEL that wrote it",
+            r"checkpoint format 99; this version of ESTEL reads the formats \[1, 2\]\. Resume "
+            "it with the version of ESTEL that wrote it",
             id="other-format",
         ),
     ],
@@ -599,8 +629,6 @@ def test_checkpoint_files_that_do_not_resume(
 ) -> None:
     """``resume_from`` refuses a file that is not a checkpoint, and a checkpoint of another
     format, each saying what to do."""
-    if _unavailable(backend):
-        return
     path = tmp_path / "checkpoint_000001.npz"
     write(path)
     with pytest.raises(ValueError, match=match):
@@ -618,11 +646,7 @@ M-SYN-OPS)."""
 def test_compute_ps_puts_the_spectrum_in_the_loss(backend: Backend) -> None:
     """``compute_PS`` None (the default) and True put the spectrum in the loss, as STL's
     ``synthesize_from_maps``; False leaves it out, as ``optimize_from_maps`` (M-SYN-OPS). The
-    manifest records it, and the spectrum changes the loss. On JAX, the error of T6.1."""
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        with pytest.raises(NotImplementedError, match="torch backend"):
-            estel.synthesize_from_maps(_maps()[0, 0], max_iter=1, st_kwargs={"J": 2})
-        return
+    manifest records it, and the spectrum changes the loss."""
     target = _maps()[0, 0]
     runs = {
         flag: estel.synthesize_from_maps(target, max_iter=2, **{**SMALL, "compute_PS": flag})
@@ -645,8 +669,6 @@ def test_number_of_bins_is_the_smaller_default(
     """The number of bins is the smaller of the defaults of the target and of the synthesised
     fields, each from its own size, whatever J (M-SYN-OPS): a 32 x 32 target with J = 2 takes
     6 bins, the default of 32 x 32 (J = 3), not the 4 of J = 2; with fields of 16 x 32, 4."""
-    if _unavailable(backend):
-        return
     target = np.random.default_rng(2).standard_normal((32, 32))
     result = estel.synthesize_from_maps(
         target, running_shape=running_shape, max_iter=1, st_kwargs={"J": 2}
@@ -671,11 +693,8 @@ def test_default_j_is_the_smaller_default(
     the final review)."""
     target = np.random.default_rng(4).standard_normal((target_side, target_side))
     data = Data2D(target, pbc=True)
-    setup = _maps_setup(backend, data, (1, 1, *running_shape), True, False, {})
-    assert setup.running_op is not setup.target_op
-    assert (setup.target_op.J, setup.running_op.J) == (2, 2)
-    if _unavailable(backend):
-        return
+    setup = _maps_setup(data, 1, running_shape, True, False, {})
+    assert (setup.stats._plan.J, setup.running_op.J) == (2, 2)
     result = estel.synthesize_from_maps(
         target, running_shape=running_shape, max_iter=1, compute_PS=False
     )
@@ -686,10 +705,8 @@ def test_from_stats_with_the_spectrum_takes_its_settings(backend: Backend) -> No
     """From statistics that hold the spectrum, computed with J_min = 1, the running operator
     takes J, the number of bins and J_min of the statistics, and the estimator ``fft`` (OP-76);
     from the same statistics without PS (``select``), the spectrum is not in the loss."""
-    if _unavailable(backend):
-        return
     data = Data2D(_maps(n_batch=2), pbc=True)
-    stats = STOperator(data, 3, standardize=True, n_bins=5, Jmin=1).apply(
+    stats = STOperator(data, 3, standardize="batch", n_bins=5, Jmin=1).apply(
         data, norm="self", ref_batch_mean=True
     )
     result = estel.synthesize_from_stats(stats, n_batch=1, max_iter=2)
@@ -704,8 +721,6 @@ def test_from_stats_with_the_spectrum_takes_its_settings(backend: Backend) -> No
 def test_checkpoint_of_another_compute_ps_is_refused(backend: Backend, tmp_path: Path) -> None:
     """The settings of a run record the spectrum: a checkpoint written with it does not resume
     a run without it, nor the converse; each resumes a run with its own settings."""
-    if _unavailable(backend):
-        return
     target = _maps()[0, 0]
     options = {**SMALL, "compute_PS": True}
     with_ps = estel.synthesize_from_maps(
@@ -735,7 +750,7 @@ def test_checkpoint_of_another_compute_ps_is_refused(backend: Backend, tmp_path:
 @pytest.mark.parametrize(
     ("n_channels", "mean_field", "n_batch", "shape"),
     [
-        pytest.param(1, True, 1, (1, 192), id="one-field"),
+        pytest.param(1, True, 1, (1, 1, 192), id="one-field"),
         pytest.param(1, True, 2, (2, 1, 192), id="two-fields"),
         pytest.param(2, False, 2, (2, 2, 192), id="two-channels-map-by-map"),
     ],
@@ -745,11 +760,8 @@ def test_healpix_from_maps(
 ) -> None:
     """A full sky (issue #169, decisions 1 to 8): the default J is max(1, depth - 1) of
     M-DEF-HEALPIX, 1 at ``nside`` 4, where the rule of 2D data would give 5; no spectrum in the loss
-    with ``compute_PS=None`` and no pre-filter (OP-77); the result de-standardised, its batch
-    axis dropped for one field and its channel axis kept, as for every ``Data`` target
-    (M-SYN-OUT, OP-75)."""
-    if _unavailable(backend):
-        return
+    with ``compute_PS=None`` and no pre-filter (OP-77); the result de-standardised, with
+    both leading axes, as the target (M-SYN-OUT, LF58)."""
     target = _sky(n_batch=2, n_channels=n_channels)
     result = estel.synthesize_from_maps(
         DataHealpix(target), n_batch=n_batch, mean_field=mean_field, max_iter=2, seed=3
@@ -766,8 +778,15 @@ def test_healpix_from_maps(
 @pytest.mark.parametrize(
     ("n_channels", "mean_field", "standardize", "shape"),
     [
-        pytest.param(1, True, True, (192,), id="standardized-mean-field"),
-        pytest.param(1, True, False, (192,), id="not-standardized-mean-field"),
+        pytest.param(1, True, True, (1, 1, 192), id="standardized-mean-field"),
+        pytest.param(
+            1,
+            True,
+            False,
+            (1, 1, 192),
+            id="not-standardized-mean-field",
+            marks=pytest.mark.filterwarnings("ignore:synthesize_from_stats"),
+        ),
         pytest.param(2, False, False, (2, 2, 192), id="not-standardized-two-channels-map-by-map"),
     ],
 )
@@ -780,16 +799,14 @@ def test_healpix_from_stats(
     shape: tuple[int, ...],
 ) -> None:
     """From the statistics of a full sky: the running fields have their depth (``plan.meta``)
-    and every setting of their operator (OP-76); the channel axis dropped for Nc = 1 (OP-75).
-    The result is the running field u of the last checkpoint, u sigma + μ with ``standardize=True``
-    (sigma and μ averaged over the batch with ``mean_field``, M-SYN-OUT, OP-72), u itself
-    otherwise, in the units of the statistics, whatever ``mean_field`` (OP-100)."""
-    if _unavailable(backend):
-        return
+    and every setting of their operator (OP-76), and the axes of the target, (2, Nc, Npix) (LF58).
+    The result is the running field u of the last checkpoint, u sigma + μ with the μ and sigma
+    removed from the target, those of the batch with ``mean_field`` (M-SYN-OUT), u itself with
+    ``standardize=False``, in the units of the statistics, whatever ``mean_field`` (OP-100)."""
     data = DataHealpix(_sky(n_batch=2, n_channels=n_channels))
-    stats = STOperator(data, 2, standardize=standardize).apply(
-        data, norm="self", ref_batch_mean=mean_field
-    )
+    how = "batch" if standardize and mean_field else standardize
+    operator = STOperator(data, 2, standardize=how)
+    stats = operator.apply(data, norm="self", ref_batch_mean=mean_field)
     n_batch = 1 if mean_field else 2
     result = estel.synthesize_from_stats(
         stats,
@@ -806,22 +823,15 @@ def test_healpix_from_stats(
     if standardize:
         assert stats._standardization is not None
         mean, std = (np.asarray(backend.to_numpy(a)) for a in stats._standardization)
-        if mean_field:
-            mean, std = mean.mean(axis=0), std.mean(axis=0)
+        assert mean.shape == std.shape == (1 if mean_field else 2, n_channels)
         expected = expected * std[..., None] + mean[..., None]
     else:
         assert stats._standardization is None
-    if n_channels == 1:
-        expected = expected[:, 0]
-    if n_batch == 1:
-        expected = expected[0]
     np.testing.assert_allclose(backend.to_numpy(result.field), expected, rtol=1e-12, atol=0)
 
 
 def test_healpix_checkpoints_resume_the_same_run(backend: Backend, tmp_path: Path) -> None:
     """A checkpoint written on a full sky resumes the same run, bit for bit (maths.md §5.8)."""
-    if _unavailable(backend):
-        return
     target = DataHealpix(_sky())
     options: dict[str, Any] = {"max_iter": 4, "st_kwargs": {"J": 2}, "seed": 3}
     run = estel.synthesize_from_maps(target, checkpoint_every=2, checkpoint_dir=tmp_path, **options)

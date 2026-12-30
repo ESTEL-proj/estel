@@ -1048,42 +1048,14 @@ def _smooth(backend: Backend, dtype: DType) -> Callable[[Array], Array]:
     return lambda x: xp.sum(xp.sin(xp.matmul(a, x) - b) ** 2) + 0.1 * xp.sum(x**4)
 
 
-# Primitives a backend may declare it does not provide yet (its ``not_provided``), with the
-# error each must raise instead. Maintainer decision on issue #10: only lbfgs, on JAX, until
-# step 2 (LF1). On such a backend every test of the primitive checks that error instead.
-NOT_PROVIDED_ERRORS = {"lbfgs": r"^L-BFGS on the JAX backend arrives in step 2 \(LF1\)"}
-
-
-def test_only_approved_primitives_are_missing(backend: Backend) -> None:
-    missing = set(getattr(backend, "not_provided", frozenset()))
-    assert missing <= set(NOT_PROVIDED_ERRORS), (
-        f"{backend.name} declares {sorted(missing)} not provided; only "
-        f"{sorted(NOT_PROVIDED_ERRORS)} may be, by maintainer decision."
-    )
-    if backend.name == "torch":
-        assert not missing
-
-
-def _lbfgs_not_provided(backend: Backend, dtype: DType) -> bool:
-    """On a backend without lbfgs, check its exact error and return True."""
-    if "lbfgs" not in getattr(backend, "not_provided", frozenset()):
-        return False
-    with pytest.raises(NotImplementedError, match=NOT_PROVIDED_ERRORS["lbfgs"]):
-        backend.lbfgs(
-            _least_squares(backend, dtype),
-            backend.asarray(np.zeros(5), dtype),
-            max_iter=5,
-            history_size=5,
-            tolerance_grad=1e-7,
-            tolerance_change=1e-9,
-        )
-    return True
+def lowest_at_ones(backend: Backend) -> Callable[[Array], Array]:
+    """A loss that is larger everywhere than at ``x = 1``, where its gradient is not zero."""
+    xp = backend.xp
+    return lambda x: xp.sum((x - 2.0) ** 2) + 10.0 * (xp.sum(xp.abs(x - 1.0)) > 0)
 
 
 class TestLbfgs:
     def test_solves_least_squares(self, backend: Backend, dtype: DType) -> None:
-        if _lbfgs_not_provided(backend, dtype):
-            return
         x0_np = np.zeros(5)
         x0 = backend.asarray(x0_np, dtype)
         result = backend.lbfgs(
@@ -1107,8 +1079,6 @@ class TestLbfgs:
         assert np.all(np.diff(losses) <= 0)
 
     def test_losses_follow_the_iterates(self, backend: Backend, dtype: DType) -> None:
-        if _lbfgs_not_provided(backend, dtype):
-            return
         fun = _smooth(backend, dtype)
         result = backend.lbfgs(
             fun,
@@ -1125,8 +1095,6 @@ class TestLbfgs:
         assert_close(backend, fun(result.x), np.asarray(losses[-1], dtype=np.float64), dtype)
 
     def test_resume_continues_the_run(self, backend: Backend, dtype: DType) -> None:
-        if _lbfgs_not_provided(backend, dtype):
-            return
         fun = _smooth(backend, dtype)
         settings: dict[str, Any] = {
             "history_size": 3,
@@ -1151,8 +1119,6 @@ class TestLbfgs:
         """A run stopped by a tolerance is converged; a call that resumes it returns at once,
         without iterating or evaluating, where a single call would have stopped. A run stopped
         by max_iter is not converged."""
-        if _lbfgs_not_provided(backend, dtype):
-            return
         fun = _least_squares(backend, dtype)
         x0 = backend.asarray(np.zeros(5), dtype)
         settings: dict[str, Any] = {"history_size": 10, "tolerance_grad": 1e-5}
@@ -1167,9 +1133,24 @@ class TestLbfgs:
         cut = backend.lbfgs(fun, x0, max_iter=2, tolerance_change=1e-7, **settings)
         assert not cut.converged
 
+    def test_takes_no_step_that_increases_the_loss(self, backend: Backend, dtype: DType) -> None:
+        """When the line search finds no point where the loss is not above the current one, the
+        run stops at the current iterate, converged."""
+        x0_np = np.ones(3)
+        result = backend.lbfgs(
+            lowest_at_ones(backend),
+            backend.asarray(x0_np, dtype),
+            max_iter=5,
+            max_eval=100,
+            history_size=3,
+            tolerance_grad=1e-30,
+            tolerance_change=1e-30,
+        )
+        assert result.converged
+        np.testing.assert_array_equal(backend.to_numpy(result.x), x0_np)
+        assert np.all(backend.to_numpy(result.losses) <= 3.0)  # the loss at x0
+
     def test_stops_at_a_stationary_point(self, backend: Backend, dtype: DType) -> None:
-        if _lbfgs_not_provided(backend, dtype):
-            return
         xp = backend.xp
         result = backend.lbfgs(
             lambda x: xp.sum(x * x),
@@ -1182,8 +1163,6 @@ class TestLbfgs:
         assert backend.to_numpy(result.losses).shape == (0,)
 
     def test_rejects(self, backend: Backend, dtype: DType) -> None:
-        if _lbfgs_not_provided(backend, dtype):
-            return
         fun = _least_squares(backend, dtype)
         x0 = backend.asarray(np.zeros(5), dtype)
         common: dict[str, Any] = {"tolerance_grad": 1e-7, "tolerance_change": 1e-9}

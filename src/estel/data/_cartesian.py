@@ -23,7 +23,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend, PadMode
-from ._base import Data, DownsampleWeights, SpectrumGrids, _promote
+from ._base import LEADING_AXES, Data, DownsampleWeights, SpectrumGrids, _promote
 from ._moments import _is_complex
 
 
@@ -362,20 +362,23 @@ class DataCartesian(Data):
 
 
 def nyquist_mask(shape: tuple[int, int]) -> NDArray[np.bool_]:
-    """The modes kept by the pre-filter (M-SYN-NYQ): k₁² + k₂² ≤ (min(N₁, N₂)/2)², with the
-    integer frequencies of the discrete Fourier transform, -Nᵢ/2 included for even Nᵢ."""
-    n1, n2 = shape
-    k1 = np.fft.fftfreq(n1, d=1.0 / n1)
-    k2 = np.fft.fftfreq(n2, d=1.0 / n2)
-    radius = min(n1, n2) / 2
-    kept: NDArray[np.bool_] = k1[:, None] ** 2 + k2[None, :] ** 2 <= radius**2
+    """The modes kept by the pre-filter (M-SYN-NYQ), on the full plane of ``fft2``: those within
+    1/2 cycle per pixel, (k₁/N₁)² + (k₂/N₂)² ≤ 1/4, computed in integers, 4 (k₁² N₂² + k₂² N₁²) ≤
+    N₁² N₂², so that a mode on the circle is kept; kᵢ are the integer frequencies of the discrete
+    Fourier transform, -Nᵢ/2 included for even Nᵢ. They are the modes that the bins of the 2D
+    spectrum read, with the mean (``DataCartesian._spectrum_grids``; M-PS-FREQ)."""
+    n1, n2 = (int(n) for n in shape)
+    k1, k2 = (np.concatenate([np.arange((n + 1) // 2), np.arange(-(n // 2), 0)]) for n in (n1, n2))
+    squares = k1[:, None] ** 2 * n2**2 + k2[None, :] ** 2 * n1**2
+    kept: NDArray[np.bool_] = 4 * squares <= n1**2 * n2**2
     return kept
 
 
 def nyquist_filter(backend: Backend, x: Any) -> Any:
-    """``x`` with its modes above the Nyquist circle set to 0, on the last two axes (M-SYN-NYQ;
-    STL's ``apply_nyquist_filter``): the real part of the inverse transform of the masked
-    transform. The mask is static, built in NumPy from the spatial shape."""
+    """``x`` with its modes beyond 1/2 cycle per pixel set to 0, on the last two axes (M-SYN-NYQ;
+    STL's ``apply_nyquist_filter``, which on a rectangle cuts at the mode number of the shorter
+    side, OP-54): the real part of the inverse transform of the masked transform. The mask is
+    static, built in NumPy from the spatial shape."""
     xp = backend.xp
     axes = (-2, -1)
     shape = (int(x.shape[-2]), int(x.shape[-1]))
@@ -412,10 +415,6 @@ class Data2D(DataCartesian):
     def _nyquist_filter(self, x: Any) -> Any:
         """The pre-filter of M-SYN-NYQ: :func:`nyquist_filter` on the two spatial axes."""
         return nyquist_filter(_registry.backend_named(self._backend), x)
-
-
-_LEADING_AXES = ("batch", "channel")
-"""The values of ``leading_axis`` (``Data1D``; maths.md M-DATA-1D)."""
 
 
 class Data1D(DataCartesian):
@@ -473,7 +472,7 @@ class Data1D(DataCartesian):
         it, the channels, with a warning (maths.md M-DATA-1D, OP-29). The shape is checked
         first, so that an array ``Data1D`` cannot read raises the error of its shape."""
         promoted = _promote(values, cls)
-        if leading_axis is not None and leading_axis not in _LEADING_AXES:
+        if leading_axis is not None and leading_axis not in LEADING_AXES:
             raise ValueError(
                 f"{cls.__name__}(leading_axis={leading_axis!r}): pass leading_axis='batch', for "
                 "a 2D array of shape (Nb, N), or leading_axis='channel', for one of shape "

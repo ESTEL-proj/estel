@@ -37,7 +37,8 @@ def _same_metadata(a: Data, b: Data) -> bool:
     masks_equal = (a.mask is None and b.mask is None) or (
         a.mask is not None and b.mask is not None and np.array_equal(a.mask, b.mask)
     )
-    return type(a) is type(b) and masks_equal and (a.pbc, a.backend) == (b.pbc, b.backend)
+    static = all(getattr(a, k) == getattr(b, k) for k in ("pbc", "backend", "_leading"))
+    return type(a) is type(b) and masks_equal and static
 
 
 CASES = [

@@ -51,11 +51,20 @@ makes 19 and 25 with the spectrum, before and after the bins of LF49, and 19 and
 **LF49.** The spectrum bins each mode at its physical frequency (maths.md M-PS-FREQ): the reference
 of the spectrum, ``ps_ref``, is no longer compared; the other references and the operators are.
 
+**LF59, LF70.** ``var`` is out of the 2D loss, the target is not pre-filtered, and L-BFGS
+optimises a filtered variable (maths.md M-SYN-LOSS, M-SYN-TARGET, M-SYN-PRECOND): ESTEL makes 18
+iterations and 25 evaluations without the spectrum, 19 and 25 with it, and still 19 and 25 on
+HEALPix, whose start is given here.
+
 **Convergence.** The three syntheses are checked to run and to converge, which is all that is left
 of their trajectories since LF20: at most ``max_iter`` iterations, losses that never increase, and
-a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured on LF20
-(Apple M1 Pro, float64, PyTorch), that ratio is 0.028, 0.026 and 0.023 for the three cases; with
-the bins of LF49, 0.027 for the second, the one with the spectrum.
+a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured with
+LF59 and LF70 (Apple M1 Pro, float64), that ratio is 0.008, 0.004 and 0.022 for the three cases on
+PyTorch, and 0.006, 0.006 and 0.040 on JAX, in 19, 18 and 15 iterations. On JAX the L-BFGS is
+optax's, with another line search (reference, §10.3.3; LF1): its counts are its own, and those of
+STL, whose L-BFGS is PyTorch's, are compared on PyTorch alone. The trajectories themselves are
+compared with the synthesis references (``tests/reference/test_synthesis.py``); comparing the
+syntheses of the two backends with each other is the task of cards W2 and W3.
 """
 
 from __future__ import annotations
@@ -85,8 +94,8 @@ RTOL = PARITY_RTOL["float64"]
 """Relative tolerance on the loss at each iteration: the float64 parity rtol of transfer document,
 Part II, §14.3."""
 LARGEST_FALL = 0.1
-"""The largest ratio of the last loss to the loss after the first iteration: 3.5 times the
-largest measured, 0.028 (module docstring, "Convergence")."""
+"""The largest ratio of the last loss to the loss after the first iteration, on every backend:
+2.5 times the largest measured, 0.040 (module docstring, "Convergence")."""
 
 pytestmark = pytest.mark.maths(
     "M-SYN-TARGET",
@@ -149,10 +158,6 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
         "lr": p["lr"],
         "st_kwargs": {"J": p["J"]},  # L is the default, 4, as in STL (M-SYN-OPS)
     }
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        with pytest.raises(NotImplementedError, match="torch backend"):
-            estel.synthesize_from_maps(target, **settings)
-        return
     result = estel.synthesize_from_maps(target, **settings)
     expected = fixture["losses"]
     n_iter, n_evals = (int(n) for n in fixture["counts"])
@@ -164,7 +169,8 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
         f"first iteration, above {LARGEST_FALL}: its L-BFGS no longer converges as it "
         "did (module docstring, 'Convergence')."
     )
-    if compares(case, SINGLE, "counts"):
+    # STL's L-BFGS is PyTorch's: another backend's takes another path, and its counts are its own.
+    if backend.name == "torch" and compares(case, SINGLE, "counts"):
         assert (result.n_iter, result.n_evals) == (n_iter, n_evals), (
             f"ESTEL made {result.n_iter} iterations and {result.n_evals} evaluations of the loss, "
             f"STL {n_iter} and {n_evals}: the settings of M-SYN-LBFGS differ."
@@ -183,10 +189,6 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
     # default, True, which their manifest entries do not record.
     assert result.manifest["prefilter_nyquist"] == p.get("prefilter_Nyquist", True)
     field = backend.to_numpy(result.field)
-    if healpix:
-        # A DataHealpix target keeps its channel axis, (1, Npix); STL, given an array, returns
-        # (Npix,) (M-SYN-OUT, OP-75; decision 8 on #169).
-        field = field[0]
     if compares(case, SINGLE, "field"):
         assert_parity(field, fixture["field"], "float64")
 
@@ -198,17 +200,19 @@ def test_operators_and_start_with_the_spectrum(
     operators have J = 4, 9 bins and ``fft``; the target's reference is the fixture's
     ``var_ref`` and ``s2_ref``, and ``ps_ref`` unless removed (LF49); and the loss at the
     pre-filtered start, the first evaluation of L-BFGS, is STL's, unless removed (``"loss"``,
-    LF33). Without L-BFGS, on every backend."""
+    LF33). STL pre-filters its target and ESTEL no longer does (LF59): the target given here is
+    the pre-filtered one, so that the same field is compared. Without L-BFGS, on every backend."""
     monkeypatch.setattr(_config, "_dtype", "float64")
     fixture = load_fixture("synthesis_ps_2d")
     J, J_PS, n_bins, compute_ps = (int(n) for n in fixture["settings"])  # noqa: N806
     assert compute_ps == 1
-    target = Data2D(backend.asarray(fixture["target"], "float64"), pbc=True)
-    setup = _maps_setup(backend, target, (1, 1, *target.shape[2:]), True, True, {"J": J})
-    for operator in (setup.target_op, setup.running_op):
-        spectrum = cast(STPlanSingleDomain, operator.plan).spectrum
+    filtered = nyquist_filter(backend, backend.asarray(fixture["target"], "float64"))
+    target = Data2D(filtered, pbc=True)
+    setup = _maps_setup(target, 1, target.shape[2:], True, True, {"J": J})
+    for plan in (setup.stats._plan, setup.running_op.plan):
+        spectrum = cast(STPlanSingleDomain, plan).spectrum
         assert spectrum is not None
-        assert operator.J == J
+        assert plan.J == J
         assert (spectrum.J, spectrum.n_bins, spectrum.Jmin, spectrum.method) == (
             J_PS,
             n_bins,

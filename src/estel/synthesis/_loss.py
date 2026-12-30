@@ -4,9 +4,10 @@ T6.1).
 :class:`Objective` holds what is fixed during a run: the running data's metadata, the plan
 and filters of the running operator, the target's reference and its flattened statistics.
 Called on the running field u, it computes the statistics of u with ``norm="ref"`` and the
-target's reference, the power spectrum last when the plan holds it, weights S3 and S4,
-flattens them as the vector of the loss (``STStatistics._to_loss_vector``: the real vector of
-the canonical set, maths.md M-CANON) and returns the pure loss of ``estel.functional``.
+target's reference, the power spectrum last when the plan holds it, weights S3 and S4 and,
+on 2D data, leaves ``var`` out (weight 0, LF59), flattens them as the vector of the loss
+(``STStatistics._to_loss_vector``: the real vector of the canonical set, maths.md M-CANON) and
+returns the pure loss of ``estel.functional``.
 """
 
 from __future__ import annotations
@@ -26,18 +27,29 @@ WEIGHTS: dict[str, float] = {"S3": 3.5, "S4": 3.5**2}
 """STL's ``adhoc_weights``, the default weights of the loss (M-SYN-LOSS, OP-51)."""
 
 
-def flatten(stats: STStatistics, mean_field: bool, keep_batch_dim: bool) -> Any:
+def weights_of(geometry: type[Data]) -> dict[str, float]:
+    """The weights of the loss for fields of ``geometry``, 1 for the families it does not name
+    (M-SYN-LOSS, "Weights", "Families"). On 2D data ``var`` is out of the loss, with the weight 0
+    (LF59): the running field has no power beyond the Nyquist disc, the only scales that ``var``
+    alone sees. On HEALPix data nothing limits the band of the running field
+    before LF24, and ``var`` stays in the loss."""
+    return {**WEIGHTS, "var": 0.0} if geometry._geometry == "2d" else dict(WEIGHTS)
+
+
+def flatten(stats: STStatistics, mean_field: bool) -> Any:
     """The weighted statistics as the vector that the loss compares
-    (``STStatistics._to_loss_vector``; M-CANON, "The vector"), averaged over the batch with
-    ``mean_field`` (M-SYN-LOSS, "Batch")."""
+    (``STStatistics._to_loss_vector``; M-CANON, "The vector"), with the weights of their geometry
+    (:func:`weights_of`), averaged over the batch with ``mean_field`` (M-SYN-LOSS, "Batch")."""
     return stats._to_loss_vector(
-        keep_batch_dim=keep_batch_dim, mean_along_batch=mean_field, weights=WEIGHTS
+        mean_along_batch=mean_field,
+        weights=weights_of(stats._plan.geometry),
     )
 
 
 @dataclass(frozen=True, eq=False)
 class Objective:
-    """u ↦ Σᵢ |w Φᵢ(u) - w Φᵢ(target)|², divided by ``divisor`` (M-SYN-LOSS)."""
+    """u ↦ Σᵢ |w Φᵢ(u) - w Φᵢ(target)|² (M-SYN-LOSS): one loss for both entries, not divided by
+    the number of target maps (LF58, OP-71)."""
 
     template: Data
     """The running data: ``u`` replaces its array (``Data.with_array``)."""
@@ -50,14 +62,18 @@ class Objective:
     target: Any
     """The target's flattened, weighted statistics, a constant."""
     mean_field: bool
-    keep_batch_dim: bool
-    """STL's ``keep_batch_dim``: False from maps, True from statistics."""
-    divisor: int
-    """1 from maps; from statistics with ``mean_field``, the target's Nb (OP-71)."""
+
+    @property
+    def n_terms(self) -> int:
+        """The number of real terms the loss sums: the length of its vector without the families of
+        weight 0, ``var`` on 2D data, one real per channel, and per map without ``mean_field``.
+        The intensive loss is the loss divided by it (M-SYN-LOSS, "The intensive loss")."""
+        zero = sum(1 for weight in weights_of(type(self.template)).values() if weight == 0)
+        rows = 1 if self.mean_field else self.template.n_batch
+        return int(self.target.shape[0]) - zero * rows * self.template.n_channels
 
     def __call__(self, u: Any) -> Any:
         stats = compute(
             self.template.with_array(u), self.plan, self.filters, self.reference, norm="ref"
         )
-        value = loss(flatten(stats, self.mean_field, self.keep_batch_dim), self.target)
-        return value if self.divisor == 1 else value / self.divisor
+        return loss(flatten(stats, self.mean_field), self.target)

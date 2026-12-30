@@ -32,6 +32,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ._base import (
+    LEADING_AXES,
     Data,
     DownsampleWeights,
     _check_stray_nan,
@@ -143,6 +144,8 @@ class DataTensorProd(Data):
         object.__setattr__(self, "_pbc", tuple(b.pbc for b in blocks))
         object.__setattr__(self, "_backend", backend)
         object.__setattr__(self, "_blocks", blocks)
+        # Syntheses, the only use of the axes given, do not take tensor products.
+        object.__setattr__(self, "_leading", LEADING_AXES)
 
     @classmethod
     def _from_blocks(

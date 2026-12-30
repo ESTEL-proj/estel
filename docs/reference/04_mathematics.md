@@ -47,7 +47,7 @@ After 1.0.0, a point of the mathematics is fixed in four steps, never silently:
 | M-NORM | norm="self", norm="ref", batch mean | 1 |
 | M-RED | iso, angular\_fourier, scale\_cosine | 1 |
 | M-PS | Spectra per geometry: in 1.0.0, the four 2D estimators only (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)); 1D, tensor-product and HEALPix spectra in step 2 ([LF10](../register/LF10.md), formerly LF23; [LF24](../register/LF24.md)) | 1 |
-| M-SYN | Loss, weights, Gaussian start, frozen pixels, Nyquist pre-filter | 1 |
+| M-SYN | Loss, weights, Gaussian start, frozen pixels, Nyquist pre-filter; since LF70, the preconditioning (M-SYN-PRECOND) | 1 |
 | M-CROP (`docs/maths.md` §1.12; LF57) | The border crop of the means of non-periodic data, from the share of the padding in each pixel | 2 |
 | M-WIN (`docs/maths.md` §1.13; LF33) | The windows of the means: one window per pair | 2 |
 | M-COV (`docs/maths.md` §1.14; LF33) | Centred covariances | 2 |
