@@ -313,8 +313,8 @@ Two more facts, which the count does not show:
 The proposals are entries of the register ([§10.1](#101-the-register-of-later-features)): their effect is in the section "Why" of their card, their step in its field `step`. By decreasing leverage:
 
 - **Change what is computed.** The largest effect, and each is first a scientific question, since it changes values: the strided second layer (LF38), the strict scale order (LF35), pruned plans (LF37), the canonical set (LF20), a scale cut-off (LF40).
-- **Compute the same numbers differently.** The Gram form and the other reorganisations of 1.0.0, and those tried without gain, are summed up in [`bench/reports/step1.md`](../../bench/reports/step1.md) (transfer document, Part III, §19.14). What remains is in its sections "Deferred" and "Tried without gain": per-scale convolutions, and the trials on tensor products, measured again on x86 Linux and GPU by the benchmark of step 2 (LF62); a first-order gradient (LF46), which the syntheses were found to take already (23 December 2026, to be confirmed); the gain of the contraction form of the HEALPix convolution beyond CPU (LF82).
-- **Memory.** Level-wise gradients (LF36). The L-BFGS history: the default stays at 50 pairs (`history_size=50`; transfer document, Part II, §15.2, T6.1): a shorter one ends higher, and saves next to nothing in 2D+1D, and 17 % of the allocated memory in 2D with 20 pairs (LF62, question 4; 24 December 2026, to be confirmed).
+- **Compute the same numbers differently.** The Gram form and the other reorganisations of 1.0.0, and those tried without gain, are summed up in [`bench/reports/step1.md`](../../bench/reports/step1.md) (transfer document, Part III, §19.14). What remains is in its sections "Deferred" and "Tried without gain": per-scale convolutions, and the trials on tensor products, measured again on x86 Linux and GPU by the benchmark of step 2 (LF62); a first-order gradient (LF46), which the syntheses were found to take already (23 December 2026, confirmed by the maintainer on 30 December 2026); the gain of the contraction form of the HEALPix convolution beyond CPU (LF82).
+- **Memory.** Level-wise gradients (LF36). The L-BFGS history: the default stays at 50 pairs (`history_size=50`; transfer document, Part II, §15.2, T6.1): a shorter one ends higher, and saves next to nothing in 2D+1D, and 17 % of the allocated memory in 2D with 20 pairs (LF62, question 4; 24 December 2026, confirmed by the maintainer on 30 December 2026).
 - **The HEALPix tables.** 1.0.0 builds them in NumPy with the plan (transfer document, Part II, §15.2, T5.1 and T5.7). What remains: the tables cached on disk, so that a new process does not build them again (LF72), and a cheaper gradient of the HEALPix convolution (LF73).
 - **Scale out.** Partitioned execution (LF34), coarse-to-fine synthesis (LF12), the scope of the Rust engine ([§10.4.6](#1046-the-scope-of-the-rust-engine-re-examined); LF3).
 
@@ -344,7 +344,7 @@ Each item below changes what ESTEL computes, and has its card in the register. A
 
 #### 10.7.2 Positive spectrum estimator for non-periodic data
 
-The estimators of 1.0.0 for non-periodic data return no negative auto bin: an auto bin of `pbc_mask` is a weighted sum of squares (`docs/maths.md`, M-PS-2D, OP-21). LF7 is closed without a new estimator (23 December 2026, to be confirmed). What remains is the leak of the borders and of missing pixels on steep spectra: LF88.
+The estimators of 1.0.0 for non-periodic data return no negative auto bin: an auto bin of `pbc_mask` is a weighted sum of squares (`docs/maths.md`, M-PS-2D, OP-21). LF7 is closed without a new estimator (23 December 2026, confirmed by the maintainer on 30 December 2026). What remains is the leak of the borders and of missing pixels on steep spectra: LF88.
 
 #### 10.7.3 NaN masks in tensor products
 

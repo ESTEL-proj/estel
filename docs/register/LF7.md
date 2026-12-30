@@ -7,7 +7,7 @@ phase = "2a.3"
 status = "done"
 decide = []
 depends = []
-changes_values = "no: closed by its study with `pbc_mask` kept (proposed on 23 December 2026, to be confirmed)"
+changes_values = "no: closed by its study with `pbc_mask` kept (proposed on 23 December 2026, confirmed by the maintainer on 30 December 2026)"
 issue = 0
 +++
 
@@ -17,7 +17,7 @@ Spectra of non-periodic 2D data, with or without missing values, from an estimat
 
 ## Decisions
 
-- 23 December 2026, proposed under the maintainer's mandate of that day, to be confirmed: the card closes by the rule of its question 2 (`docs/register/decisions.md`). No auto bin is negative, for any estimator; `pbc_mask` and `pbc_nan_mask` have no bin beyond the threshold of the consistency test on its fields. They stay the estimators of non-periodic data: no estimator and no name is added (question 1, (b), with the crop of 1.0.0; question 3 has no object), `method="auto"` and every value are unchanged, and tasks 2 to 6 are not done. The "Why" below, "today's estimator gives negative bins", was not observed, and cannot be for `pbc_mask`. The leak of the border on steep spectra, found beside the question, is the new card LF88.
+- 23 December 2026, proposed under the maintainer's mandate of that day, confirmed by the maintainer on 30 December 2026: the card closes by the rule of its question 2 (`docs/register/decisions.md`). No auto bin is negative, for any estimator; `pbc_mask` and `pbc_nan_mask` have no bin beyond the threshold of the consistency test on its fields. They stay the estimators of non-periodic data: no estimator and no name is added (question 1, (b), with the crop of 1.0.0; question 3 has no object), `method="auto"` and every value are unchanged, and tasks 2 to 6 are not done. The "Why" below, "today's estimator gives negative bins", was not observed, and cannot be for `pbc_mask`. The leak of the border on steep spectra, found beside the question, is the new card LF88.
 
 ## Study of 23 December 2026 (task 1)
 
