@@ -2,16 +2,14 @@
 L-BFGS optimises a variable v, of which the running field is a filtered copy,
 u = F⁻¹(A F(v)).
 
-Section 5 of ``docs/maths.md`` has no oracle (transfer document, Part IV, §22, "No oracle for the
-syntheses"): these tests check the filter A, the variable at the start, the field of a run and
-its checkpoints against the definitions of M-SYN-PRECOND written here in NumPy. The loss handed
-to L-BFGS is checked in ``tests/synthesis/test_definitions.py``.
+The filter A, the variable at the start and the field of a checkpoint are compared with their
+oracle, ``estel._spec.synthesis``, which ``tests/spec/test_synthesis.py`` checks. The loss handed to
+L-BFGS is checked in ``tests/synthesis/test_definitions.py``.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import math
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +18,7 @@ import pytest
 
 import estel
 from estel import Data2D, DataHealpix, _config
+from estel._spec import synthesis as spec
 from estel.backend import _registry
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_mask
@@ -34,7 +33,6 @@ from estel.synthesis._api import (
 from estel.synthesis._init import (
     PowerLaw,
     coloured_2d,
-    gaussian_start,
     inverse_amplitude,
     variable_amplitude_2d,
 )
@@ -61,47 +59,29 @@ def _target(seed: int = 0) -> Data2D:
     return Data2D(np.cumsum(np.cumsum(white, axis=0), axis=1)[None, None], pbc=True)
 
 
-def _frequencies(shape: tuple[int, int]) -> np.ndarray:
-    """|f| of each mode, in cycles per pixel."""
-    return np.hypot(np.fft.fftfreq(shape[0])[:, None], np.fft.fftfreq(shape[1])[None, :])
-
-
-def _definition(shape: tuple[int, int], beta: float, log_amplitude: float) -> np.ndarray:
-    """A of M-SYN-PRECOND written in NumPy, with β₀ = 2."""
-    f = _frequencies(shape)
-    inside = nyquist_mask(shape) & (f > 0)
-    scale = math.sqrt(sum(f[inside] ** -2.0) / (shape[0] * shape[1]))
-    a = np.zeros(shape)
-    a[inside] = math.exp(log_amplitude / 2) * scale * f[inside] ** (-(beta - 2.0) / 2)
-    a[0, 0] = 1.0
-    return a
+def _filter_of(said: dict[str, Any], shape: tuple[int, int] = (N, N)) -> np.ndarray:
+    """A of the oracle, ``(Nr, Nc, *shape)``, for the law that a manifest says."""
+    amplitude = np.exp(np.asarray(said["log_amplitude"]))
+    return spec.spec_variable_filter_2d(np.asarray(said["index"]), amplitude, shape)
 
 
 @pytest.mark.parametrize("shape", [(16, 16), (16, 24)])
-def test_filter_is_its_definition(shape: tuple[int, int]) -> None:
-    """A on the modes kept, 1 at the zero mode, 0 on the modes the pre-filter removes; its
-    inverse on the modes kept; and a constant on those modes for a target of index 2."""
+def test_filter_is_that_of_the_oracle(shape: tuple[int, int]) -> None:
+    """A for two channels, one of index 2, and its inverse on the modes kept, 0 on the others."""
     law = PowerLaw(np.array([[3.0, 2.0]]), np.array([[1.2, -0.4]]))
     kept = nyquist_mask(shape)
     actual = variable_amplitude_2d(law, kept, 2.0)
-    assert actual.shape == (1, 2, *shape)
-    np.testing.assert_allclose(actual[0, 0], _definition(shape, 3.0, 1.2), rtol=1e-12)
-    np.testing.assert_allclose(actual[0, 1], _definition(shape, 2.0, -0.4), rtol=1e-12)
-    assert actual[0, 0, 0, 0] == 1.0
-    assert not actual[0, 0][~kept].any()
-    nonzero = kept & (_frequencies(shape) > 0)
-    assert np.ptp(actual[0, 1][nonzero]) <= 1e-12 * actual[0, 1][nonzero].max()
+    expected = spec.spec_variable_filter_2d(law.beta, np.exp(law.log_amplitude), shape)
+    np.testing.assert_allclose(actual, expected, rtol=1e-12)
     inverse = inverse_amplitude(actual)
     np.testing.assert_allclose((actual * inverse)[..., kept], 1.0, rtol=1e-12)
     assert not inverse[..., ~kept].any()
 
 
 def test_variable_at_the_gaussian_start(backend: Backend) -> None:
-    """v₀ = F⁻¹(F(u₀) / A): for the Gaussian start it is the white noise of the seed with the
-    spectrum |f|^(-2) / s², of unit expected variance, with no power beyond the disc; and
-    F⁻¹(A F(v₀)) is u₀."""
-    setup = _maps_setup(backend, _target(), (2, 1, N, N), True, True, {"J": 2})
-    objective = setup.objective
+    """v₀ = F⁻¹(F(u₀) / A), and F⁻¹(A F(v₀)) is u₀. That v₀ is a Gaussian field of index 2 and unit
+    expected variance is checked on the oracle."""
+    objective = _maps_setup(backend, _target(), (2, 1, N, N), True, True, {"J": 2}).objective
     u0, _ = _first_field(backend, "gaussian", 5, objective, "float64")
     said = _preconditioning(_power_law_2d(backend, objective))
     assert said["kind"] == "power_law"
@@ -109,20 +89,12 @@ def test_variable_at_the_gaussian_start(backend: Backend) -> None:
     amplitude = _variable_amplitude_2d(backend, objective, said, "float64")
     assert amplitude is not None
     v0 = coloured_2d(backend, u0, amplitude.inverse)
-    f = _frequencies((N, N))
-    inside = nyquist_mask((N, N)) & (f > 0)
-    colour = np.zeros((N, N))
-    colour[inside] = 1.0 / f[inside]
-    colour = colour / math.sqrt((colour**2).sum() / N**2)
-    assert (colour**2).sum() / N**2 == pytest.approx(1.0)  # the expected variance of v₀
-    noise = backend.to_numpy(gaussian_start(backend, 5, (2, 1, N, N), "float64"))
-    expected = np.fft.fft2(noise) * colour
-    actual = np.fft.fft2(backend.to_numpy(v0))
+    start = backend.to_numpy(u0)
+    expected = spec.spec_variable_from_field_2d(start, _filter_of(said))
     scale = np.abs(expected).max()
-    np.testing.assert_allclose(actual[..., inside], expected[..., inside], atol=1e-11 * scale)
-    assert np.abs(actual[..., ~nyquist_mask((N, N))]).max() <= 1e-12 * scale
+    np.testing.assert_allclose(backend.to_numpy(v0), expected, rtol=0, atol=1e-12 * scale)
     back = backend.to_numpy(coloured_2d(backend, v0, amplitude.forward))
-    np.testing.assert_allclose(back, backend.to_numpy(u0), atol=1e-12 * np.abs(back).max())
+    np.testing.assert_allclose(back, start, rtol=0, atol=1e-12 * np.abs(start).max())
 
 
 def test_field_has_no_power_beyond_the_disc_and_its_loss_is_the_loss(backend: Backend) -> None:
@@ -223,8 +195,7 @@ def test_checkpoints_hold_the_field_and_the_variable(
     said = stored.meta["preconditioning"]
     assert said == whole.manifest["preconditioning"]
     assert stored.variable is not None
-    a = _definition((N, N), said["index"][0][0], said["log_amplitude"][0][0])
-    expected = np.fft.ifft2(np.fft.fft2(stored.variable) * a).real
+    expected = spec.spec_field_from_variable_2d(stored.variable, _filter_of(said))
     np.testing.assert_allclose(stored.field, expected, atol=1e-12 * np.abs(expected).max())
     assert np.abs(stored.field - stored.variable).max() > 1e-3 * np.abs(stored.field).max()
     setup = _maps_setup(backend, target, (1, 1, N, N), True, True, {"J": 2})

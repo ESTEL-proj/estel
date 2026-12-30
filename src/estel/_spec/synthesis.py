@@ -74,7 +74,7 @@ def _sum_of_powers(shape: tuple[int, ...], beta: float, only_kept: bool) -> floa
     total = 0.0
     for mode in np.ndindex(frequency.shape):
         if frequency[mode] > 0.0 and (kept[mode] or not only_kept):
-            total += frequency[mode] ** -beta
+            total += float(frequency[mode]) ** -beta
     return total
 
 
