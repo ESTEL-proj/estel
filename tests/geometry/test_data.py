@@ -266,9 +266,7 @@ def test_masks_per_channel_and_elements_without_a_pixel_are_refused() -> None:
         Data2D(field, masks, pbc=True)
     masks = np.arange(32).reshape(2, 4, 4) % 17 == 0  # pixel 0, then pixel 1
     with pytest.raises(ValueError, match="1 NaN outside the mask"):
-        Data2D(
-            np.where(np.arange(64).reshape(2, 2, 4, 4) == 5, np.nan, field), masks, pbc=True
-        )
+        Data2D(np.where(np.arange(64).reshape(2, 2, 4, 4) == 5, np.nan, field), masks, pbc=True)
 
 
 def test_explicit_mask_without_nan(backend: Backend) -> None:
