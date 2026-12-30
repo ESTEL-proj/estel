@@ -630,6 +630,11 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         ``ValueError`` when the geometry has no bank with ``L`` orientations."""
         return wavelet_bank_cartesian(self.ndim, self.L, self.kernel_size)
 
+    def smoothing_kernel(self) -> NDArray[np.float64]:
+        """The smoothing kernel of one downsampling step, NumPy float64 (M-SMOOTH-2D,
+        M-SMOOTH-1D), for the diagnostics."""
+        return smoothing_kernel_cartesian(self.ndim)
+
     def _build_filters(
         self, backend_name: str, dtype: FloatDType, device: Any, tables: Any = None
     ) -> WaveletFiltersCartesian:

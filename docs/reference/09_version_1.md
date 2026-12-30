@@ -112,9 +112,12 @@ estel/                             # one repository for Python and Rust (transfe
 │   │                              # and load; _files.py: the one writer of the npz archives
 │   │                              # (save and the checkpoints); the JSON formats of the Rust
 │   │                              # code (step 2)
-│   ├── diagnostics/               # (step 2, LF11) describe, estimate_memory,
-│   │                              # frequency_response, littlewood_paley
-│   ├── plot/  utils/              # (step 2, LF11)
+│   ├── diagnostics/               # (step 2, LF11) _describe.py, _filters.py
+│   │                              # (frequency_response, aliasing); to come:
+│   │                              # estimate_memory, littlewood_paley, energy_partition
+│   ├── plot/                      # (step 2, LF11) _coefficients.py, _spectrum.py,
+│   │                              # _figures.py (what they share); to come: nyquist_filter
+│   ├── utils/                     # (step 2, LF11)
 │   └── _spec/                     # PROTECTED: the NumPy float64 oracle: common.py (what every
 │                                  # geometry shares), cartesian.py, healpix.py, tensor_prod.py,
 │                                  # spectra.py (the 2D spectra); AGENTS.md

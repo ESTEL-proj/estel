@@ -1,5 +1,6 @@
-"""Differentiation tests run in float64 (reference, §3.2.2); the tests that name a backend's own
-checker run only in that backend's run.
+"""Differentiation tests run in float64 (reference, §3.2.2), except the comparison of the two
+backends in ``test_jax.py`` (card W3), which sets its dtype itself; the tests that name a backend's
+own checker run only in that backend's run.
 
 ``test_torch.py`` (``torch.autograd.gradcheck`` and ``gradgradcheck``) and ``test_jax.py``
 (``jax.test_util.check_grads``) are collected only when ``ESTEL_TEST_BACKEND`` names their
@@ -27,5 +28,5 @@ if os.environ.get("ESTEL_TEST_DTYPE") == "float32":
 
 @pytest.fixture(autouse=True)
 def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Data and operators in float64, whatever the dtypes of the run."""
+    """Data and operators in float64, whatever the dtypes of the run, unless a test sets another."""
     monkeypatch.setattr(_config, "_dtype", "float64")

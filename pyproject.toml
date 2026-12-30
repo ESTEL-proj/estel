@@ -42,6 +42,12 @@ Issues = "https://github.com/ESTEL-proj/estel/issues"
 # The experimental JAX backend (reference, §1.6 and §2.2.5): opt-in, not covered by the 1.0.0
 # guarantees.
 jax = ["jax>=0.5"]
+# STStatistics.to_xarray (LF13), imported by that method alone. 2024.7.0 is the first release
+# after NumPy 2.0, the minimum of ESTEL.
+xarray = ["xarray>=2024.7"]
+# The figures of estel.plot (LF11), imported when a figure is drawn. 3.9 is the first series built
+# for NumPy 2.0, the minimum of ESTEL.
+plot = ["matplotlib>=3.9"]
 
 [dependency-groups]
 dev = [
@@ -54,6 +60,10 @@ dev = [
     "towncrier>=24.8",
     # Tier 0 runs the whole suite on the experimental JAX backend too (reference, §3.1).
     "jax>=0.5",
+    # STStatistics.to_xarray (LF13).
+    "xarray>=2024.7",
+    # estel.plot (LF11).
+    "matplotlib>=3.9",
     # Test-only (reference, §1.5): the HEALPix tables of T5.1 and the oracle of T5.4 are
     # compared with healpy in the tests, never imported by ESTEL. Pinned: the latest release
     # with wheels for Linux x86-64 and macOS arm64 (T5.3, issue #164).
@@ -213,6 +223,7 @@ source_modules = [
     "estel.functional",
     "estel.spectra",
     "estel.diagnostics",
+    "estel.plot",
     "estel.engines",
     "estel.io",
     "estel.backend",
@@ -231,6 +242,9 @@ name = "Layer order: engines, L2, L1, L0, then estel.io; nothing imports upwards
 type = "layers"
 containers = ["estel"]
 layers = [
+    # The figures and the diagnostics of the public objects (LF11): nothing imports them but
+    # estel/__init__.py.
+    "(plot) : (diagnostics)",
     "(engines)",
     # One layer, L2, whose packages may import one another: the operator returns STStatistics and
     # calls estel.functional, which runs the loop of estel.scattering (T2.5); estel.spectra holds

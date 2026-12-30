@@ -45,7 +45,7 @@ Calibration, written in [`docs/policy/TOLERANCES.md`](../policy/TOLERANCES.md): 
 The calibrated values are those of `tests/tolerances.toml`, and `TOLERANCES.md` gives their measurements. The rows of the reference values are calibrated, the CPU rows on Apple silicon and CI, the GPU rows on an NVIDIA A100 with PyTorch, with a sub-table for each family that needs its own values; each row says whether it is calibrated (`calibrated`). Three kinds of rows are not calibrated, the first two with their starting values:
 
 - `[rounding.<dtype>]`, read by the tests that compare a computation with a float64 one other than the reference values (the conformance of the backends, the hooks, the operators against the oracle on their own inputs): the calibration measured the reference inputs alone;
-- `[backends.<dtype>]`, PyTorch against JAX, which no test reads yet: each backend is compared with the reference values instead;
+- `[backends.<dtype>]`, PyTorch against JAX, read by the test that compares the statistics and the gradient of a loss of them on the two backends, in the full tier (card W3); each backend is also compared with the reference values;
 - `[differentiation.float64]`, read by the tests of differentiation, which compare gradients with finite differences or with the solution of a small implicit problem, in float64 (§3.2.2): the values these tests held in 1.0.0.
 
 ### 5.3 Protection of reference values

@@ -62,7 +62,7 @@ Computing this requires products of the Hessian — the matrix of second derivat
 | Second order (Hessian-vector products, mixed derivatives) | double backward (`create_graph=True`), `torch.func` | `jax.jvp(jax.grad(...))` | `gradgradcheck`, `check_grads(order=2, modes=("fwd", "rev"))` |
 | Implicit differentiation, end to end |  |  | a small argmin problem; implicit gradient vs finite differences |
 
-All differentiation tests run in **float64** on small inputs, one reason the float64 path stays.
+All these tests run in **float64** on small inputs, one reason the float64 path stays; the gradients of PyTorch and JAX are also compared with each other, in float64 and float32 (card W3; §5.2).
 
 #### 3.2.3 Implementation rules
 
