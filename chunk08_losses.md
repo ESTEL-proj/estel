@@ -1,16 +1,16 @@
 | Target | Backend | Loss after 100 iterations: median (smallest to largest of 5) | Iterations | Evaluations | CPU time without compilation, s | Compilation, s | Total, s |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| turbulence map 0, 64 × 64, J = 4 | PyTorch | 0.426 (0.355 to 0.452) | 100 to 100 | 104 to 105 | 2.4 (2.4 to 2.5) | – | 2.4 |
-| turbulence map 0, 64 × 64, J = 4 | JAX | 0.367 (0.289 to 0.538) | 100 to 100 | 102 to 105 | 1.7 (1.7 to 1.8) | 14.2 | 15.9 |
-| turbulence map 1, 64 × 64, J = 4 | PyTorch | 0.5 (0.46 to 0.548) | 100 to 100 | 104 to 105 | 2.2 (2.2 to 2.3) | – | 2.2 |
-| turbulence map 1, 64 × 64, J = 4 | JAX | 0.49 (0.424 to 0.635) | 100 to 100 | 102 to 104 | 1.7 (1.6 to 1.8) | 15.0 | 16.7 |
-| lognormal sky, nside 16, J = 3 | PyTorch | 0.313 (0.273 to 0.495) | 100 to 100 | 108 to 112 | 15.3 (15.0 to 16.0) | – | 15.3 |
-| lognormal sky, nside 16, J = 3 | JAX | 0.233 (0.123 to 0.55) | 100 to 100 | 109 to 114 | 2.3 (2.1 to 2.4) | 13.3 | 15.8 |
+| turbulence map 0, 64 × 64, J = 4 | PyTorch | 0.338 (0.265 to 0.377) | 100 to 100 | 103 to 105 | 1.7 (1.7 to 1.8) | – | 1.7 |
+| turbulence map 0, 64 × 64, J = 4 | JAX | 0.306 (0.202 to 0.388) | 100 to 100 | 102 to 104 | 1.4 (1.3 to 1.5) | 12.5 | 13.8 |
+| turbulence map 1, 64 × 64, J = 4 | PyTorch | 0.433 (0.323 to 0.47) | 100 to 100 | 104 to 107 | 1.8 (1.8 to 1.8) | – | 1.8 |
+| turbulence map 1, 64 × 64, J = 4 | JAX | 0.377 (0.364 to 0.543) | 100 to 100 | 103 to 104 | 1.3 (1.3 to 1.4) | 11.9 | 13.3 |
+| lognormal sky, nside 16, J = 3 | PyTorch | 0.244 (0.173 to 0.448) | 100 to 100 | 107 to 111 | 14.7 (14.6 to 14.8) | – | 14.7 |
+| lognormal sky, nside 16, J = 3 | JAX | 0.196 (0.0759 to 0.494) | 100 to 100 | 108 to 115 | 1.7 (1.7 to 2.0) | 10.9 | 12.8 |
 
 The same starts on both backends (`init=`), float64, 5 starts: smallest to largest.
 
 | Target | Loss, JAX / PyTorch, iteration 1 | Loss, JAX / PyTorch, iteration 10 | Loss, JAX / PyTorch, iteration 30 | Loss, JAX / PyTorch, iteration 100 | Distance of the fields, two backends | two starts, PyTorch |
 | --- | --- | --- | --- | --- | --- | --- |
-| turbulence map 0, 64 × 64 | 1.11 to 1.11 | 0.76 to 1.10 | 0.97 to 1.06 | 0.82 to 1.19 | 0.42 to 0.69 | 1.37 to 1.51 |
-| turbulence map 1, 64 × 64 | 1.09 to 1.10 | 0.97 to 1.20 | 0.92 to 1.04 | 0.64 to 1.00 | 0.26 to 0.77 | 1.38 to 1.53 |
-| lognormal sky, nside 16 | 0.79 to 1.06 | 0.81 to 1.19 | 0.86 to 1.36 | 0.77 to 1.26 | 0.28 to 0.47 | 1.13 to 1.64 |
+| turbulence map 0, 64 × 64 | 1.11 to 1.11 | 0.97 to 1.31 | 0.96 to 1.02 | 0.92 to 1.01 | 0.23 to 0.33 | 1.34 to 1.57 |
+| turbulence map 1, 64 × 64 | 1.09 to 1.10 | 0.99 to 1.10 | 0.93 to 1.07 | 0.90 to 1.05 | 0.22 to 0.44 | 1.37 to 1.53 |
+| lognormal sky, nside 16 | 0.80 to 1.11 | 0.73 to 1.40 | 0.89 to 1.02 | 0.68 to 1.25 | 0.19 to 0.55 | 1.12 to 1.61 |

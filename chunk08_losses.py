@@ -282,7 +282,7 @@ def plot() -> None:
                 f"| {'–' if backend == 'torch' else f'{np.median(compiled):.1f}'} | {totals[backend]:.1f} |")
             if backend == "jax":
                 axes[1, column].text(
-                    0.5, 0.97, f"median total per run\nPyTorch {totals['torch']:.1f} s\n"
+                    0.44, 0.97, f"median total per run\nPyTorch {totals['torch']:.1f} s\n"
                     f"JAX {totals['jax']:.1f} s, of which\n{np.median(compiled):.1f} s compiling",
                     transform=axes[1, column].transAxes, ha="center", va="top", fontsize=9)
         axes[0, column].set_title(title, fontsize=11, loc="left")
