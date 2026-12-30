@@ -98,14 +98,13 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-21 entries: 7 need a human, 14 can be treated.
+20 entries: 6 need a human, 14 can be treated.
 
 ### Needs a human
 
 | ID | Title | Phase | To decide | Category |
 | --- | --- | --- | --- | --- |
 | [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | the noise floor from which a regression counts, on the pinned node; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
-| [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
 | [LF92](LF92.md) | The masks of tensor products through linear downsamplings | 2a.3 | how the low-pass filter of a block enters at a mixed scale; which threshold a product of 2D and 1D blocks takes | Mathematical choice |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
 | [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | — | Mathematical choice |
@@ -117,8 +116,8 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | ID | Title | Phase | Status | Depends | Issue |
 | --- | --- | --- | --- | --- | --- |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | in-progress | LF6 | — |
+| [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | in-progress | LF32, LF63 | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
-| [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | in-progress | — | — |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | in-progress | — | — |
 | [LF85](LF85.md) | Covariances centred on batch means with mean_field | 2a.4 | study | LF6 | — |
 | [W2](W2.md) | Synthesis tests | 2a.4 | ready | — | — |
@@ -196,7 +195,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-10 entries.
+11 entries.
 
 | ID | Title | Step | Phase | Issue |
 | --- | --- | --- | --- | --- |
@@ -208,5 +207,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF53](LF53.md) | Complex cross-channel terms kept | 2a | 2a.2 | — |
 | [LF63](LF63.md) | Tensor-product orientations beyond one 2D block | 2a | 2a.2 | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a | 2a.3 | — |
+| [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a | 2a.3 | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a | 2a.X | — |
 | [LF55](LF55.md) | 1D data given as a 2D array | 2a | 2a.X | — |
