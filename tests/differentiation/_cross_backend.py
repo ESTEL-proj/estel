@@ -8,8 +8,8 @@ arrays. The loss is ``Σᵢ (vᵢ - tᵢ)²``, with ``v`` the vector of the stat
 vector-Jacobian product of ``v`` with ``2 (v - t)``.
 
 ``CONFIGURATIONS`` covers every geometry, 1D, 2D, HEALPix and ``[2D, 1D]``, each with a mask; with
-a mask per batch element where data take one (M-MASK-BATCH: not tensor products); with ``iso`` but
-in 1D; and with the power spectrum where there is one (not on HEALPix).
+a mask per batch element where data take one (M-MASK-BATCH: not tensor products); with ``iso``,
+except in 1D; and with the power spectrum where there is one (not on HEALPix).
 """
 
 from __future__ import annotations
@@ -140,7 +140,7 @@ CONFIGURATIONS: dict[str, Build] = {
     "2d+1d-mask-ps": _tensor_prod((16, 16, 16), [2, 2], masked=True, spectrum=True),
 }
 """``ps-*`` and ``*-ps`` have the power spectrum with the scattering statistics; ``*-masks*`` one
-mask per batch element, ``*-mask*`` one mask, but in ``ps-pbc-mask-cross-none``, where
+mask per batch element, ``*-mask*`` one mask, except in ``ps-pbc-mask-cross-none``, where
 ``pbc-mask`` is the estimator of the spectrum of open data without missing pixels."""
 
 
