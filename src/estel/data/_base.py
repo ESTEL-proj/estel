@@ -74,8 +74,8 @@ class Data:
 
     _nan_threshold: ClassVar[float] = 0.33
     """τ of maths.md M-DOWN-MASK-LINEAR: a downsampled pixel is invalid when its missing fraction
-    exceeds it. One value for 1D, 2D and HEALPix data; the blocks of a tensor product have
-    theirs (``_masks.NAN_THRESHOLDS_TENSOR_PROD``)."""
+    exceeds it. That of 2D and HEALPix data; 1D data have their own (``Data1D``), and so have the
+    blocks of a tensor product (``_masks.NAN_THRESHOLDS_TENSOR_PROD``)."""
 
     _geometry: ClassVar[str]
     """The name of the geometry, a capability the class declares: ``"1d"``, ``"2d"``, the

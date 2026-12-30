@@ -50,7 +50,10 @@ N_ORIENTATION_AXES = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
 N_SCALE_AXES = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
 MASK_THRESHOLD = 0.33
 """τ of M-DOWN-MASK-LINEAR: a pixel of a downsampled level is invalid where its missing fraction is
-above it, on 1D, 2D and HEALPix data."""
+above it, on 2D and HEALPix data."""
+MASK_THRESHOLD_1D = 0.5 + 1e-9
+"""τ of M-DOWN-MASK-LINEAR on 1D data, 0.5, with the margin of its ties: a fraction equal to 0.5 is
+valid, whatever the rounding of the sums that give it ("One τ")."""
 
 
 # ---------------------------------------------------------------------- masks and means

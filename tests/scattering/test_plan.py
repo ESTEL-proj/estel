@@ -328,12 +328,11 @@ def test_second_layer_has_no_window_on_periodic_data_without_missing_values() ->
 @pytest.mark.maths("M-MEAN", "M-CROP")
 @pytest.mark.parametrize("ndim", sorted(GEOMETRIES))
 def test_windows_have_a_kind(ndim: int) -> None:
-    """maths.md M-WIN: a window is full on periodic data without missing values, a slice, the
-    rectangle inside the border, on non-periodic data without missing values, and weights where
-    pixels are missing; the rectangle is the one its weights fill. A map keeps no missing pixel at a
-    coarse level where the downsampling validated them all (M-DOWN-MASK-LINEAR): its window is a
-    slice again. In 2D: in 1D a missing pixel is half of the input of its coarse pixel, more than τ,
-    and never validated at the next level."""
+    """maths.md M-WIN: a window is full on periodic data without missing values, a
+    slice, the rectangle inside the border, on non-periodic data without missing values, and
+    weights where pixels are missing; the rectangle is the one its weights fill. A map keeps
+    no missing pixel at a coarse level where the downsampling validated them all
+    (M-DOWN-MASK-LINEAR): its window is a slice again."""
     n = 64 if ndim == 2 else 128
     assert {w.kind for w in _all_means(_plan(_data(ndim, n, pbc=True), 3, L=1))} == {"full"}
     plan = _plan(_data(ndim, n, pbc=False), 3, L=1)
@@ -343,10 +342,9 @@ def test_windows_have_a_kind(ndim: int) -> None:
     masked = _plan(_data(ndim, n, False, _sparse_mask(ndim, n)), 3, L=1)
     assert (masked.moments.kind, masked.first_layer[0].kind) == ("weights", "weights")
     assert masked.first_layer[0].box is None
-    if ndim == 2:
-        # Level 1 keeps no missing pixel: the slice of the data without missing values, again.
-        assert masked.first_layer[1].kind == "slice"
-        assert masked.first_layer[1].box == plan.first_layer[1].box
+    # Level 1 keeps no missing pixel: the slice of the data without missing values, again.
+    assert masked.first_layer[1].kind == "slice"
+    assert masked.first_layer[1].box == plan.first_layer[1].box
     for found in _all_means(masked):  # weights exactly where the valid pixels are no rectangle
         valid = np.argwhere(found.weights > 0)
         rectangle = np.zeros(found.weights.shape)
@@ -363,17 +361,17 @@ def test_windows_have_a_kind(ndim: int) -> None:
 @pytest.mark.maths("M-MASK")
 def test_a_covariance_uses_the_union_where_neither_mask_holds_the_other() -> None:
     """maths.md M-MASK: a covariance uses the union of its operands' masks. STL takes the mask of
-    one operand where it assumes that it contains the other (reported on issue #15). At level 2
-    of this 1D signal the layer-2 masks of the scales 0 and 2 each have a pixel that the other
-    has not, and the window of S4[0, 2; 2] is without both."""
+    one operand where it assumes that it contains the other (reported on issue #15). At level 1
+    of this 1D signal the layer-2 masks of the scales 0 and 1 each have a pixel that the other
+    has not, and the window of S4[0, 1; 1] is without both."""
     mask = np.zeros(64, dtype=bool)
-    mask[[21, 32, 33]] = True
+    mask[[7, 9, 23, 24, 51]] = True
     plan = _plan(_data(1, 64, pbc=True, mask=mask), 3, L=1)
     assert plan.wavelets.masks is not None
-    first, second = (plan.wavelets.masks.layer2[(2, j)] for j in (0, 2))
+    first, second = (plan.wavelets.masks.layer2[(1, j)] for j in (0, 1))
     assert np.any(first & ~second)
     assert np.any(second & ~first)
-    window = plan.s4[(0, 2, 2)]
+    window = plan.s4[(0, 1, 1)]
     np.testing.assert_array_equal(window.weights, np.where(first | second, 0.0, 1.0))
     assert window.denominator == float((~(first | second)).sum())
 
@@ -381,13 +379,13 @@ def test_a_covariance_uses_the_union_where_neither_mask_holds_the_other() -> Non
 def _deep_mask(ndim: int) -> tuple[int, NDArray[np.bool_]]:
     """A mask for which some, not all, S3 and S4 means of an open plan with J = 4 have no valid
     pixel, and none of a periodic one: in 2D the mask of the parity case ``plan_2d``; in 1D a
-    gap of 40 pixels in the middle: at j3 = 3 the crop and the grown mask leave some windows
-    nothing, and none a single pixel."""
+    gap of 48 pixels in the middle (that of ``plan_1d`` leaves every S3 a valid pixel with the
+    crop of M-CROP): at j3 = 3 the crop and the grown mask leave some windows nothing."""
     if ndim == 2:
         mask = np.zeros((64, 64), dtype=bool)
         mask[30:33, 30:34] = True
         return 64, mask
-    return 128, (np.arange(128) >= 42) & (np.arange(128) < 82)
+    return 128, (np.arange(128) >= 40) & (np.arange(128) < 88)
 
 
 @pytest.mark.maths("M-MEAN", "M-MASK", "M-CROP")

@@ -1,10 +1,10 @@
 """Cartesian data: ``DataCartesian``, ``Data1D`` and ``Data2D`` (reference, §2.3.1; transfer
 document, Part II, §12.4; maths.md M-DATA-1D, M-DATA-2D).
 
-The two classes share everything but the number of spatial axes. STL's 1D class, which inherits from
-its 2D class (STL `2D+1D`, `STL_1D_Kernel_Torch`), has its own threshold of the masked downsampling
-too, 0.5 for 0.33; ESTEL has one since LF52 (maths.md M-DOWN-MASK-LINEAR, OP-12). What they share is
-the internal class ``DataCartesian``: their geometry hooks ``_conv``, ``_downsample`` and
+The two classes share everything but the number of spatial axes and the threshold τ of a missing
+fraction, 0.33 in 2D and 0.5 in 1D (maths.md M-DOWN-MASK-LINEAR, OP-12), as STL's 1D class, which
+inherits from its 2D class (STL `2D+1D`, `STL_1D_Kernel_Torch`). What they share is the internal
+class ``DataCartesian``: their geometry hooks ``_conv``, ``_downsample`` and
 ``_crop_weights``, written for any number of Cartesian axes, the same three along the axes of one
 block of a tensor product, and the capability of being such a block. ``Data2D`` alone has the
 pre-filter of syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
@@ -403,6 +403,11 @@ class Data1D(DataCartesian):
     """The number of spatial axes of the array, 1."""
     _geometry: ClassVar[str] = "1d"
     _block_tensor_prod: ClassVar[bool] = True
+    _nan_threshold: ClassVar[float] = 0.5 + 1e-9
+    """τ of 1D data, 0.5, and the margin of its ties (maths.md M-DOWN-MASK-LINEAR, "One τ"): with the
+    1D smoothing kernel a missing fraction is often exactly 0.5, at the edge of a gap for example,
+    and from the second step of a chain on its float64 value is 0.5 give or take 1e-16, on a side
+    that depends on the order of the additions. The margin makes every such pixel valid."""
 
     def __init__(self, array: Any, mask: Any = None, *, pbc: bool) -> None:
         super().__init__(array, mask, pbc=pbc)

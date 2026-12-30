@@ -105,9 +105,9 @@ MASK2D = _mask((16, 16), [(5, 6), (6, 6), (11, 2)])
 MASK_LARGE_2D = _mask((32, 32), [(5, 6), (6, 6), (21, 12)])
 MASK1D = _mask((64,), [(9,), (40,)])
 # The smoothing kernel has negative taps, so the masks of two arms need not be nested: with this
-# mask, at level 2, the masks of ψ ⋆ D² U_0 and ψ ⋆ U_2 each hold pixels the other lacks, and the
-# window of their pair, without both, keeps 6 of 16 pixels (8 and 7 without either alone).
-MASK_SCATTER_1D = _mask((64,), [(21,), (32,), (33,)])
+# mask, at level 1, the masks of ψ ⋆ D U_0 and ψ ⋆ U_1 each hold pixels the other lacks, and the
+# window of their pair, without both, keeps 9 of 32 pixels (13 and 15 without either alone).
+MASK_SCATTER_1D = _mask((64,), [(7,), (9,), (23,), (24,), (51,)])
 MASKTP = _mask((16, 16, 8), [(3, 4, 2)])
 MASKTP_TWO = _mask((16, 16, 8), [(3, 4, 2), (12, 9, 5)])
 MASKHP = _mask((12 * 64,), [(5,), (6,), (400,)])
@@ -652,8 +652,8 @@ class TestMaskedMaps:
     corrected.
 
     With the masks of 1.0.0 on 1D data (``tests/_mask_rule.py``): since LF52 those of the
-    statistics have one threshold, 0.33, after linear downsamplings, where 1.0.0 has 0.5 at every
-    step in 1D; on the 2D and HEALPix cases, of J = 2, one step with 0.33, the two are the same."""
+    statistics have one threshold after linear downsamplings, where 1.0.0 has one at every step; on
+    the 2D and HEALPix cases, of J = 2, one step, the two are the same."""
 
     @pytest.mark.parametrize("name", MASKED_PERIODIC_CASES)
     def test_s1_is_that_of_1_0_0(self, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -912,11 +912,11 @@ class TestWindows:
             np.testing.assert_array_equal(windows["S4"][key], window)
 
     def test_a_pair_drops_the_invalid_pixels_of_both_maps(self) -> None:
-        """``1d-periodic-scatter``, S4 of the arms j1 = 0 and j2 = 2 at level 2: neither arm's
+        """``1d-periodic-scatter``, S4 of the arms j1 = 0 and j2 = 1 at level 1: neither arm's
         mask contains the other's, so the window of the pair, without the invalid pixels of
         both (M-MASK, OP-35), keeps fewer pixels than either mask alone would leave."""
         maps, windows = _maps_and_windows(CASES["1d-periodic-scatter"])
-        first, second = maps["mask2"][0, 2], maps["mask2"][2, 2]
+        first, second = maps["mask2"][0, 1], maps["mask2"][1, 1]
         nested = (
             "precondition of the case: the masks of the two arms are nested; choose missing "
             "pixels for which each holds pixels the other lacks."
@@ -925,7 +925,7 @@ class TestWindows:
         assert (second & ~first).any(), nested
         expected = ~(first | second)
         assert expected.any()
-        np.testing.assert_array_equal(windows["S4"][0, 2, 2], expected)
+        np.testing.assert_array_equal(windows["S4"][0, 1, 1], expected)
 
     def test_each_pair_takes_the_larger_width_per_block_tensor_prod(self) -> None:
         """``tensor-prod-open``, level (0, 0), 8 pixels per axis: in each block, W_j x crops 2
@@ -1001,14 +1001,14 @@ class TestOnePixel:
         _close(common.spec_first_moment_window(first, np.array(window)), [expected])
 
     def test_a_wavelet_scale_over_one_pixel_is_left_out(self) -> None:
-        """1D, open, 32 pixels, J = 3, pixels 22 and 23 missing: the window of W_2 x keeps one
+        """1D, open, 32 pixels, J = 3, pixels 7 to 9 missing: the window of W_2 x keeps one
         pixel. Its S1 and its S2 are NaN, not 0 for S2, so that what M-NORM divides by that S2 is
         NaN: S1 and S2 at j = 2, S3 with j2 or j3 = 2, S4 with j1 or j2 = 2. Nothing is infinite."""
-        invalid = _mask((32,), [(22,), (23,)])
+        invalid = _mask((32,), [(7,), (8,), (9,)])
         case = {"geometry": "cartesian", "x": X_LARGE_1D[..., :32], "ndim": 1, "J": 3, "L": 2,
                 "pbc": False, "invalid": invalid}  # fmt: skip
         _, windows = _maps_and_windows(case)
-        assert [int(w.sum()) for w in windows["first"]] == [22, 7, 1], "precondition of the case"
+        assert [int(w.sum()) for w in windows["first"]] == [21, 7, 1], "precondition of the case"
         stats = _statistics(case)
         upper = np.triu(np.ones((2, 2), dtype=bool))  # S1 and S2 hold the pairs c1 ≤ c2
         for family in ("S1", "S2"):

@@ -16,12 +16,12 @@ independent check:
   missing pixel gives the kernel as its fraction, and the kernel downsampled once more after two
   steps on a periodic axis;
 - **what the entry states of 1.0.0** (``TestAgainstOneZero``): the first step is M-DOWN-MASK
-  exactly in 2D and on HEALPix, the rules differ from the second step on, and in 1D from the
-  first, through τ; without a mask every map is that of 1.0.0, bit for bit;
+  exactly, and the rules differ from the second step on; without a mask every map is that of
+  1.0.0, bit for bit;
 - **the masks the study of 23 December 2026 measured** (``TestStudyMasks``): under its strips
   at 128², the share of the pixels that the first layer keeps at each scale under each rule.
 
-Then the parts of the entry: one τ and its tie, the fraction that is not a share and stays in
+Then the parts of the entry: τ and its ties, in 1D against integer arithmetic, the fraction that is not a share and stays in
 [0, 1] on HEALPix, the invalid pixels that do not count, the maps and their layer masks built
 here from the chains, the low-pass filter as one more step, and the statistics of the oracle
 against those with the masks of 1.0.0. Comparisons of two float64
@@ -55,7 +55,14 @@ from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-DOWN-MASK-LINEAR")
 TAU = 0.33
-"""τ of M-DOWN-MASK-LINEAR, written here: the tests pin the value of ``common.MASK_THRESHOLD``."""
+TAU_1D = 0.5 + 1e-9
+"""τ of M-DOWN-MASK-LINEAR, on 2D and HEALPix data and on 1D data, with the margin of its ties there,
+written here: the tests pin the values of ``common.MASK_THRESHOLD`` and ``MASK_THRESHOLD_1D``."""
+
+
+def _tau(ndim: int) -> float:
+    """τ of Cartesian data of ``ndim`` spatial axes."""
+    return TAU if ndim == 2 else TAU_1D
 
 
 def _close(actual: Any, expected: Any) -> None:
@@ -103,7 +110,7 @@ def _block_2d() -> Any:
 RNG = np.random.default_rng(52)
 Y1D = RNG.standard_normal((2, 32)) + 1.0
 Y2D = RNG.standard_normal((2, 16, 16)) + 1.0
-MASK1D = _mask((32,), [(3,), (4,), (11,), (20,), (21,), (22,), (30,)])
+MASK1D = _mask((32,), [(3,), (4,), (11,), *((n,) for n in range(18, 25)), (30,)])
 MASK2D = _block_2d()
 
 
@@ -143,7 +150,7 @@ def _chain(y: Any, invalid: Any, pbc: bool, steps: int, smooth: bool) -> tuple[A
         fraction, numerator = _step(fraction, kernel, pbc, 2), _step(numerator, kernel, pbc, 2)
     if smooth:
         fraction, numerator = _step(fraction, kernel, pbc, 1), _step(numerator, kernel, pbc, 1)
-    invalid_out = fraction > TAU
+    invalid_out = fraction > _tau(fraction.ndim)
     value = np.zeros(fraction.shape)
     for n in np.ndindex(*fraction.shape):
         if not invalid_out[n]:
@@ -267,18 +274,23 @@ def _levels_one_zero(invalid: Any, ndim: int, pbc: bool, n_levels: int) -> list[
 
 class TestAgainstOneZero:
     @pytest.mark.parametrize("pbc", [True, False])
-    def test_the_first_step_is_m_down_mask_in_2d(self, pbc: bool) -> None:
+    @pytest.mark.parametrize("ndim", [1, 2])
+    def test_the_first_step_is_m_down_mask(self, ndim: int, pbc: bool) -> None:
         """Same invalid pixels, the same values bit for bit on the valid ones; 0 where 1.0.0 has
-        NaN. Φ alone, one step without the stride, likewise."""
-        new, new_invalid = _linear(Y2D, MASK2D, 2, pbc, 1)
-        old, old_invalid = _masked(Y2D, MASK2D, 2, pbc)
+        NaN. Φ alone, one step without the stride, likewise. In 1D the mask has ties, at the
+        edge of its gap, valid under both rules."""
+        y, mask = (Y2D, MASK2D) if ndim == 2 else (Y1D, MASK1D)
+        if ndim == 1:
+            assert (cartesian.spec_missing_fraction_cartesian(mask, 1, pbc, 1) == 0.5).any()
+        new, new_invalid = _linear(y, mask, ndim, pbc, 1)
+        old, old_invalid = _masked(y, mask, ndim, pbc)
         assert old_invalid.any()
         np.testing.assert_array_equal(new_invalid, old_invalid)
         np.testing.assert_array_equal(new[..., ~old_invalid], old[..., ~old_invalid])
         np.testing.assert_array_equal(new[..., old_invalid], 0.0)
         assert np.all(np.isnan(old[..., old_invalid]))
-        new, new_invalid = _linear(Y2D, MASK2D, 2, pbc, 0, True)
-        smoothed: tuple[Any, Any] = cartesian.spec_smooth_masked_cartesian(Y2D, MASK2D, 2, pbc)
+        new, new_invalid = _linear(y, mask, ndim, pbc, 0, True)
+        smoothed: tuple[Any, Any] = cartesian.spec_smooth_masked_cartesian(y, mask, ndim, pbc)
         old, old_invalid = smoothed
         np.testing.assert_array_equal(new_invalid, old_invalid)
         np.testing.assert_array_equal(new[..., ~old_invalid], old[..., ~old_invalid])
@@ -296,18 +308,30 @@ class TestAgainstOneZero:
         difference = np.abs(new[..., both] - old[..., both]).max()
         assert difference > 1e3 * rtol * np.abs(old[..., both]).max()
 
-    def test_one_missing_pixel_in_1d_and_the_threshold(self) -> None:
-        """A missing pixel under a central tap of the 1D kernel gives f = 0.4924, valid with the
-        τ = 0.5 of 1.0.0 in 1D and invalid with τ = 0.33: the rules differ from the first step.
-        Where both keep a pixel, the first step has the values of 1.0.0, bit for bit."""
+    @pytest.mark.parametrize("pbc", [True, False])
+    def test_every_mask_of_8_pixels_has_the_first_scale_of_1_0_0(self, pbc: bool) -> None:
+        """In 1D, the 255 masks of 8 pixels: the invalid pixels of the first step, and those of Φ
+        alone, are those of M-DOWN-MASK, ties included: the margin of 10⁻⁹ is far below the
+        distance of the other fractions to 0.5 there, 0.0076."""
+        ties = 0
+        for code in range(1, 256):
+            mask = (code >> np.arange(8)) & 1 == 1
+            for steps, smooth in ((1, False), (0, True)):
+                fraction = cartesian.spec_missing_fraction_cartesian(mask, 1, pbc, steps, smooth)
+                expected = fraction > cartesian.NAN_THRESHOLD[1]
+                actual = _linear(np.zeros(8), mask, 1, pbc, steps, smooth)[1]
+                np.testing.assert_array_equal(actual, expected)
+                ties += int((fraction == 0.5).sum())
+                assert np.all(np.abs(fraction[fraction != 0.5] - 0.5) > 0.0075)
+        assert ties > 0
+
+    def test_one_missing_pixel_in_1d_is_valid_at_the_next_level(self) -> None:
+        """A missing pixel under a central tap of the 1D kernel gives f = 0.4924, below τ = 0.5:
+        its coarse pixel is valid, as in 1.0.0, where the τ = 0.33 of 2D would leave it out."""
         invalid = _mask((32,), [(13,)])
         fraction = cartesian.spec_missing_fraction_cartesian(invalid, 1, True, 1)
         assert round(float(fraction.max()), 4) == 0.4924
-        new, new_invalid = _linear(Y1D, invalid, 1, True, 1)
-        old, old_invalid = _masked(Y1D, invalid, 1, True)
-        assert not old_invalid.any()
-        assert new_invalid.sum() == 1  # the coarse pixel that reads it under a central tap
-        np.testing.assert_array_equal(new[..., ~new_invalid], old[..., ~new_invalid])
+        assert not _linear(Y1D, invalid, 1, True, 1)[1].any()
 
     @pytest.mark.parametrize("ndim", [1, 2])
     @pytest.mark.parametrize("smooth", [False, True])
@@ -354,8 +378,8 @@ class TestStudyMasks:
 
 
 class TestRule:
-    def test_one_threshold(self) -> None:
-        assert common.MASK_THRESHOLD == TAU
+    def test_the_thresholds(self) -> None:
+        assert (common.MASK_THRESHOLD, common.MASK_THRESHOLD_1D) == (TAU, TAU_1D)
 
     def test_a_fraction_equal_to_the_threshold_is_valid_on_healpix(self) -> None:
         """One step whose rows give f = 0.33 exactly, then just above: the first pixel is valid,
@@ -369,15 +393,15 @@ class TestRule:
     def test_a_fraction_equal_to_the_threshold_is_valid_on_cartesian_data(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """No mask gives f = 0.33 exactly with the smoothing kernels, so the test moves τ to the
-        largest fraction of one missing pixel: that pixel is then valid, and invalid again with τ
-        one rounding step below."""
-        invalid = _mask((32,), [(13,)])
-        largest = float(cartesian.spec_missing_fraction_cartesian(invalid, 1, True, 1).max())
+        """In 2D, where τ has no margin. No mask gives f = 0.33 exactly with the smoothing kernel,
+        so the test moves τ to the largest fraction of one missing pixel: that pixel is then valid,
+        and invalid again with τ one rounding step below. In 1D: ``TestTies``."""
+        invalid = _mask((16, 16), [(7, 7)])
+        largest = float(cartesian.spec_missing_fraction_cartesian(invalid, 2, True, 1).max())
         monkeypatch.setattr(cartesian, "MASK_THRESHOLD", largest)
-        assert not _linear(Y1D, invalid, 1, True, 1)[1].any()
+        assert not _linear(Y2D, invalid, 2, True, 1)[1].any()
         monkeypatch.setattr(cartesian, "MASK_THRESHOLD", float(np.nextafter(largest, 0.0)))
-        assert _linear(Y1D, invalid, 1, True, 1)[1].sum() == 1
+        assert _linear(Y2D, invalid, 2, True, 1)[1].sum() == 1
 
     def test_the_fraction_is_not_a_share_on_cartesian_data(self) -> None:
         """The smoothing kernels have negative taps: f leaves [0, 1]. At a valid pixel
@@ -389,7 +413,7 @@ class TestRule:
         assert fraction.max() > 1.01
         y = np.random.default_rng(1).standard_normal((1, 16, 16))
         value, invalid = _linear(y, strips, 2, False, 1)
-        np.testing.assert_array_equal(invalid, fraction > TAU)
+        np.testing.assert_array_equal(invalid, fraction > _tau(fraction.ndim))
         assert np.all(1.0 - fraction[~invalid] >= 1.0 - TAU)
         assert np.all(np.isfinite(value))
 
@@ -514,7 +538,7 @@ class TestMaps:
         maps, field = _maps(ndim, True, invalid), _field(ndim, invalid)
         for j in range(3):
             fraction = cartesian.spec_missing_fraction_cartesian(invalid, ndim, True, j)
-            np.testing.assert_array_equal(maps["mask0"][j], fraction > TAU)
+            np.testing.assert_array_equal(maps["mask0"][j], fraction > _tau(fraction.ndim))
             np.testing.assert_array_equal(
                 maps["mask1"][j], cartesian.spec_mask_conv(maps["mask0"][j], ndim, True)
             )
@@ -541,7 +565,7 @@ class TestMaps:
     def test_the_low_pass_filter_is_one_more_step(self, ndim: int) -> None:
         """X is the chain of the field through J - 1 downsamplings and Φ, an arm that of its
         modulus, each with one threshold, after Φ; the mask of Φ U_J is a new chain of one step
-        from the invalid pixels of X, which a hole gives here, and which it widens."""
+        from the invalid pixels of X, which a hole gives here, and which it changes."""
         invalid = HOLE_2D if ndim == 2 else HOLE_1D
         field = _field(ndim, invalid)
         low, maps = _lowpass(ndim, True, invalid), _maps(ndim, True, invalid, False)
@@ -549,7 +573,7 @@ class TestMaps:
         np.testing.assert_array_equal(low["X"], value)
         np.testing.assert_array_equal(low["mask_X"], mask)
         fraction = cartesian.spec_missing_fraction_cartesian(invalid, ndim, False, 2, True)
-        np.testing.assert_array_equal(low["mask_X"], fraction > TAU)
+        np.testing.assert_array_equal(low["mask_X"], fraction > _tau(fraction.ndim))
         assert low["mask_X"].any()
         assert not low["mask_X"].all()
         for j1 in range(3):
@@ -559,8 +583,9 @@ class TestMaps:
             np.testing.assert_array_equal(low["arms"][j1], value)
             np.testing.assert_array_equal(low["mask_arms"][j1], mask)
         fraction = cartesian.spec_smooth_cartesian(low["mask_X"].astype(float), ndim, False)
-        np.testing.assert_array_equal(low["mask_lowpass_arm"], fraction > TAU)
-        assert low["mask_lowpass_arm"].sum() > low["mask_X"].sum()
+        np.testing.assert_array_equal(low["mask_lowpass_arm"], fraction > _tau(fraction.ndim))
+        assert low["mask_lowpass_arm"].any()
+        assert not np.array_equal(low["mask_lowpass_arm"], low["mask_X"])
 
 
 # ---------------------------------------------------------------------- HEALPix
@@ -694,7 +719,7 @@ class TestHealpix:
 
 def _reweighting(fraction: Any) -> Any:
     """1 / (1 - f) on the valid pixels, 0 on the others."""
-    invalid = fraction > TAU
+    invalid = fraction > _tau(fraction.ndim)
     return np.where(invalid, 0.0, 1.0 / np.where(invalid, 1.0, 1.0 - fraction))
 
 
@@ -725,7 +750,7 @@ def test_the_masks_of_the_plan_are_the_oracles(ndim: int, pbc: bool) -> None:
     assert sorted(found.wav_invalid) == [(1, 0), (2, 0), (2, 1)]
     for (d, j), invalid in found.wav_invalid.items():
         f = fraction(maps["mask1"][j], d - j)
-        np.testing.assert_array_equal(invalid, f > TAU)
+        np.testing.assert_array_equal(invalid, f > _tau(f.ndim))
         _close(found.wav_reweight[d, j], _reweighting(f))
     assert {(j2, j3) for j3, j2 in found.layer2} == set(maps["mask2"])
     for (j3, j2), invalid in found.layer2.items():
@@ -771,6 +796,81 @@ def test_a_tie_gives_the_same_pixels_in_both_dtypes(
     reweight = _registry.current_backend().to_numpy(filters.chain_reweight[2, ()])
     assert reweight.dtype == np.dtype(dtype)
     np.testing.assert_array_equal(reweight == 0, found.smooth_invalid[2])
+
+
+# ---------------------------------------------------------------------- the ties of 1D data
+
+
+TIES = [
+    # The missing pixels of a period of 32, the downsamplings before the last step of the chain, and
+    # whether that step is Φ: on these masks the engine's sum and the oracle's fall on two sides of
+    # 0.5 (Apple M1 Pro, 30 December 2026).
+    pytest.param([2, 3, 4, 5, 6, 7, 8, 10], 2, False, id="second-step"),
+    pytest.param([0, 1, 2, 3, 4, 5, 6, 8], 1, True, id="low-pass-filter"),
+    # The two edges of a gap, each at the centre of what a coarse pixel reads.
+    pytest.param([*range(2, 18)], 2, False, id="gap"),
+]
+
+
+def _integers(mask: Any, steps: int, smooth: bool) -> tuple[list[int], int]:
+    """The fraction of a chain on a periodic axis in integers, ``(N, D)`` with f = N / D: the taps
+    of the 1D kernel are the third row of the 2D one over its sum (M-SMOOTH-1D), whose literals
+    have 8 decimals."""
+    taps = [round(v * 1e8) for v in cartesian.spec_smoothing_kernel_2d()[2].tolist()]
+    numerators, denominator = [int(m) for m in mask], 1
+    for stride in (*(2,) * steps, *(1,) * smooth):
+        n = len(numerators)
+        numerators = [
+            sum(tap * numerators[(i - 2 + m) % n] for m, tap in enumerate(taps))
+            for i in range(0, n, stride)
+        ]
+        denominator *= sum(taps)
+    return numerators, denominator
+
+
+class TestTies:
+    """M-DOWN-MASK-LINEAR, "One τ": in 1D a fraction equal to 0.5 is valid, whatever the order of the
+    additions that give it."""
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64"])
+    @pytest.mark.parametrize(("missing", "steps", "smooth"), TIES)
+    def test_engine_oracle_and_integers_agree(
+        self,
+        missing: list[int],
+        steps: int,
+        smooth: bool,
+        dtype: FloatDType,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(_config, "_dtype", dtype)
+        mask = _mask((32,), [(i,) for i in missing])
+        numerators, denominator = _integers(mask, steps, smooth)
+        assert any(2 * n == denominator for n in numerators), "precondition: the mask has a tie"
+        expected = [2 * n > denominator for n in numerators]
+        oracle = _linear(np.zeros(32), mask, 1, True, steps, smooth)[1]
+        np.testing.assert_array_equal(oracle, expected)
+        data = Data1D(np.zeros(32), mask=mask, pbc=True)
+        plan = build_wavelet_plan_single_domain(data, steps + 1)
+        assert plan.masks is not None
+        masks = plan.masks
+        found = masks.lowpass_invalid[()] if smooth else masks.smooth_invalid[steps]
+        np.testing.assert_array_equal(found, expected)
+
+    def test_the_margin_is_what_decides_them(self) -> None:
+        """The float64 value of a tie is 0.5 to 2·10⁻¹⁶, not 0.5: without the margin its side would
+        be that of the rounding. Every other fraction of these chains is farther from 0.5 than 10⁵
+        times the margin."""
+        moved = 0
+        for case in TIES:
+            missing, steps, smooth = case.values
+            mask = _mask((32,), [(i,) for i in missing])  # type: ignore[union-attr]
+            fraction = cartesian.spec_missing_fraction_cartesian(mask, 1, True, steps, smooth)  # type: ignore[arg-type]
+            numerators, denominator = _integers(mask, steps, smooth)  # type: ignore[arg-type]
+            tied = np.array([2 * n == denominator for n in numerators])
+            assert np.abs(fraction[tied] - 0.5).max() < 1e-15
+            assert np.abs(fraction[~tied] - 0.5).min() > 1e-4
+            moved += int((fraction[tied] != 0.5).sum())
+        assert moved > 0
 
 
 # ---------------------------------------------------------------------- the statistics, switched

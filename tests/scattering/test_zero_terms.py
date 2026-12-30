@@ -56,6 +56,12 @@ def _half_a_period_apart() -> NDArray[np.bool_]:
     return mask
 
 
+def _gap_at_the_end() -> NDArray[np.bool_]:
+    """16 pixels, the last 5 missing: at J = 3 X - ⟨X⟩ spans one direction over the pixels that Φ
+    reads on the window of the pair (M-LOWPASS)."""
+    return np.arange(16) >= 11
+
+
 def _first_missing() -> NDArray[np.bool_]:
     """8 pixels, the first missing: at J = 2 the missing fraction differs from pixel to pixel."""
     mask = np.zeros(8, dtype=bool)
@@ -67,11 +73,21 @@ CASES = [
     pytest.param(
         Data1D,
         (1, 1, 16),
+        False,
+        _gap_at_the_end,
+        3,
+        1,
+        (("S3", 3, 3), ("S4", 3, 3, 3)),
+        id="1d-open-gap",
+    ),
+    pytest.param(
+        Data1D,
+        (1, 1, 16),
         True,
         _half_a_period_apart,
         3,
         1,
-        (("S3", 3, 3), ("S4", 2, 3, 3), ("S4", 3, 3, 3)),
+        (("S3", 3, 3), ("S4", 1, 3, 3), ("S4", 2, 3, 3), ("S4", 3, 3, 3)),
         id="1d-periodic-four-pixels-mask",
     ),
     pytest.param(

@@ -82,10 +82,12 @@ def _with_nan(invalid: NDArray[np.bool_], reweight: NDArray[np.float64]) -> NDAr
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_threshold_is_stl_default(case: str) -> None:
-    """That of the blocks of tensor products; 2D data have it too, 1D data have 0.33 (LF52)."""
+    """That of the blocks of tensor products, and of 1D and 2D data; in 1D these add 10⁻⁹ to it, so
+    that a fraction equal to 0.5 is valid whatever its rounding (LF52)."""
     parameters = read_manifest()[f"{case}.npz"]["parameters"]
     assert NAN_THRESHOLDS_TENSOR_PROD[CASES[case].ndim] == parameters["threshold"]
-    assert CASES[case]._nan_threshold == 0.33
+    margin = 1e-9 if CASES[case] is Data1D else 0.0
+    assert CASES[case]._nan_threshold == parameters["threshold"] + margin
 
 
 @pytest.mark.parametrize("case", sorted(CASES))

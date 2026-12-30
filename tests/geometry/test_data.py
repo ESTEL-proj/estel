@@ -73,8 +73,8 @@ def test_empty_axes_are_rejected() -> None:
 
 def test_ndim_of_each_geometry() -> None:
     assert (Data1D.ndim, Data2D.ndim) == (1, 2)
-    # One τ, M-DOWN-MASK-LINEAR (OP-12).
-    assert (Data1D._nan_threshold, Data2D._nan_threshold) == (0.33, 0.33)
+    # M-DOWN-MASK-LINEAR (OP-12): 0.5 in 1D, with the margin of its ties.
+    assert (Data1D._nan_threshold, Data2D._nan_threshold) == (0.5 + 1e-9, 0.33)
 
 
 # ---------------------------------------------------------------------- arrays and dtypes

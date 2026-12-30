@@ -34,6 +34,7 @@ from numpy.typing import NDArray
 from . import spectra
 from .common import (
     MASK_THRESHOLD,
+    MASK_THRESHOLD_1D,
     Array,
     Mask,
     Statistics,
@@ -73,6 +74,11 @@ def _check_ndim(ndim: int) -> None:
         raise ValueError(f"ndim={ndim!r}: Cartesian data have 1 or 2 spatial axes; pass 1 or 2.")
 
 
+def _threshold_linear(ndim: int) -> float:
+    """τ of M-DOWN-MASK-LINEAR: 0.33 in 2D, 0.5 in 1D with the margin of its ties."""
+    return MASK_THRESHOLD if ndim == 2 else MASK_THRESHOLD_1D
+
+
 # ---------------------------------------------------------------------- data and defaults
 
 
@@ -88,7 +94,7 @@ def spec_defaults(spatial_shape: tuple[int, ...]) -> dict[str, Any]:
         "J": math.floor(math.log2(min(spatial_shape))) - 2,
         "L": 4 if ndim == 2 else 1,
         "K": KERNEL_SIZE_CARTESIAN,
-        "nan_threshold": MASK_THRESHOLD,
+        "nan_threshold": _threshold_linear(ndim),
         "norm": "self",
         "ref_batch_mean": False,
         "standardize": True,
@@ -379,8 +385,10 @@ def spec_downsample_linear_cartesian(
     - ``f = D^steps(m)`` (``spec_missing_fraction_cartesian``), and the numerator
       ``D^steps((1 - m) y)``, the map downsampled with its missing pixels set to 0. Both go down
       the levels as they are, one step at a time, with no threshold between the steps.
-    - A pixel of the result is invalid where ``f > τ``, τ = 0.33 (``common.MASK_THRESHOLD``),
-      in 2D as in 1D; a fraction equal to τ is valid.
+    - A pixel of the result is invalid where ``f > τ``, τ = 0.33 in 2D
+      (``common.MASK_THRESHOLD``), 0.5 in 1D, where it is compared with 0.5 + 10⁻⁹
+      (``common.MASK_THRESHOLD_1D``) so that a fraction equal to 0.5 is valid whatever its
+      rounding.
     - The result is ``D^steps((1 - m) y) / (1 - f)`` at a valid pixel, where 1 - f ≥ 1 - τ, and
       0 at an invalid one: no mean reads it.
     - ``smooth``: Φ, M-DOWN without its stride (``spec_smooth_cartesian``; M-LOWPASS), is one
@@ -398,7 +406,7 @@ def spec_downsample_linear_cartesian(
         return y, invalid
     fraction = spec_missing_fraction_cartesian(invalid, ndim, pbc, steps, smooth)
     numerator = _linear_steps(np.where(invalid, 0.0, y), ndim, pbc, steps, smooth)
-    invalid_out: NDArray[np.bool_] = fraction > MASK_THRESHOLD
+    invalid_out: NDArray[np.bool_] = fraction > _threshold_linear(ndim)
     value: Array = np.where(
         invalid_out, 0.0, numerator / np.where(invalid_out, 1.0, 1.0 - fraction)
     )
@@ -1212,7 +1220,7 @@ def spec_maps_lowpass_linear_cartesian(
     mask_lowpass_arm = None
     if mask_lowpass is not None:
         fraction = spec_missing_fraction_cartesian(mask_lowpass, ndim, pbc, 0, smooth=True)
-        mask_lowpass_arm = fraction > MASK_THRESHOLD
+        mask_lowpass_arm = fraction > _threshold_linear(ndim)
     return {
         "X": lowpass,
         "mask_X": mask_lowpass,

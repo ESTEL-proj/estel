@@ -7,11 +7,11 @@ wavelet operator (``estel.wavelets._operator``), which the ``STPlan`` holds, kee
 and casts it to the operator's dtype; nothing else reads this module (reference, §2.3, §2.4).
 
 1D, 2D and HEALPix data (:class:`MaskMaps`; LF52): the missing fraction of a map goes down the
-levels with no threshold between the steps, and one threshold, 0.33 in every geometry, decides
-the invalid pixels of a level (M-DOWN-MASK-LINEAR). STL's
+levels with no threshold between the steps, and one threshold, applied once, 0.33 in 2D and on
+HEALPix data and 0.5 in 1D, decides the invalid pixels of a level (M-DOWN-MASK-LINEAR). STL's
 ``_build_reweighting_maps_and_scattering_layer_masks`` (`master` ``8eaf769`` for 2D, `2D+1D`
 ``8f51143`` for 1D), which 1.0.0 reproduced, thresholds the mask at every step: the two agree at
-level 0 and, in 2D, after one step (``tests/parity/test_masks.py``). ESTEL builds the maps of the
+level 0 and after one step (``tests/parity/test_masks.py``). ESTEL builds the maps of the
 data's ``pbc`` only, where STL builds those of both padding modes; and where STL stores NaN in a
 reweighting map to mark an invalid pixel, ESTEL stores a boolean mask and a reweighting of 0
 there (maths.md OP-27).
@@ -211,7 +211,7 @@ def build_mask_maps_cartesian(
     ``scale_levels`` gives, for each scale ``j``, the level at which it is computed, the
     ``scale_levels`` of the wavelet plan (``(0, 1, …, J-1)`` in 1.0.0), and the maps cover the
     levels 0 … ``max(scale_levels)``; ``s`` the smoothing kernel of the geometry, summing to 1;
-    ``kernel_size`` the wavelet support K; ``threshold`` τ, 0.33 in every geometry
+    ``kernel_size`` the wavelet support K; ``threshold`` τ, that of the geometry
     (``Data._nan_threshold``; M-DOWN-MASK-LINEAR); ``pbc`` the padding mode.
     """
     s = np.asarray(s, dtype=np.float64)
@@ -338,8 +338,9 @@ def build_mask_maps_with(
 
 NAN_THRESHOLDS_TENSOR_PROD = {2: 0.33, 1: 0.5}
 """τ_a of a block of a tensor product, by its number of axes (maths.md M-DOWN-MASK, M-SMOOTH-1D,
-M-MASK-TENSORPROD): the thresholds of 1.0.0, which 1D, 2D and HEALPix data no longer use
-(M-DOWN-MASK-LINEAR)."""
+M-MASK-TENSORPROD): the thresholds of 1.0.0, applied at every step, where 1D, 2D and HEALPix data
+apply theirs once (M-DOWN-MASK-LINEAR). No margin is needed at 0.5: every step starts from a 0/1
+map, on which a tie is exact in every order of the additions."""
 
 HistoryTensorProd = tuple[tuple[str, int], ...]
 """The history of a map of a tensor product: the steps it went through, in order, each

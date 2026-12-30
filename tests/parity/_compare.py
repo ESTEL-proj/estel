@@ -59,17 +59,6 @@ def _s1(*scales: int) -> Removed:
     return frozenset(("S1", j) for j in scales)
 
 
-def _masked_1d(J: int, *equal: tuple[Any, ...]) -> Removed:  # noqa: N803 (maths.md notation)
-    """LF52 on masked 1D data, where τ goes from 0.5 to 0.33: the keys of every mean at the
-    levels 1 … J - 1 of a plan fixture, but those of ``equal``, whose windows are STL's still."""
-    keys: set[tuple[Any, ...]] = set()
-    for j3 in range(1, J):
-        keys.add(("S1", j3))
-        for j2 in range(j3 + 1):
-            keys |= {("S3", j2, j3), *(("S4", j1, j2, j3) for j1 in range(j2 + 1))}
-    return frozenset(keys - set(equal))
-
-
 VAR = frozenset({"var"})
 """LF33 on data whose mean is not zero: ``var`` is the variance, its reference ``var_ref`` too."""
 COV = frozenset({"S2", "var"})
@@ -95,10 +84,10 @@ REMOVED: dict[str, dict[str, Removed]] = {
     "scattering_1d": {
         **dict.fromkeys(("periodic", "cross_matrix"), VAR),
         **dict.fromkeys(("open", "conjugate"), LF57 | COV),
-        "masked_open": LF57 | COV | _s1(1, 2),
-        "deep_open": LF57 | COV | _s1(1, 2, 3),
-        "masked_periodic": COV | {"S3", "S4"} | _s1(1, 2, 3),
-        "standardized": LF57 | {"S2"} | _s1(1, 2, 3),
+        "masked_open": LF57 | COV | _s1(2),
+        "deep_open": LF57 | COV | _s1(2, 3),
+        "masked_periodic": COV | {"S3", "S4"} | _s1(2, 3),
+        "standardized": LF57 | {"S2"} | _s1(2, 3),
     },
     "scattering_l2_2d": {"periodic": VAR, "open": LF57 | COV},
     "scattering_rect_2d": {"periodic": VAR, "masked_open": LF57 | COV | _s1(2)},
@@ -137,12 +126,13 @@ REMOVED: dict[str, dict[str, Removed]] = {
     },
     "plan_1d": {
         "open": LF57 | {("S1", 3)},
-        "masked_open": LF57 | _s1(1, 2),
-        "deep_open": LF57 | _s1(1, 2, 3),
-        "masked_periodic": _masked_1d(3, ("S4", 0, 2, 2)),
-        "deep_periodic": _masked_1d(
-            4, ("S4", 0, 2, 2), ("S3", 0, 3), ("S4", 0, 0, 3), ("S4", 0, 2, 3)
-        ),
+        "masked_open": LF57 | _s1(2),
+        "deep_open": LF57 | _s1(2, 3),
+        "masked_periodic": _s1(2) | {("S3", 2, 2), ("S4", 1, 2, 2), ("S4", 2, 2, 2)},
+        "deep_periodic": _s1(2, 3)
+        | {("S3", 2, 2), ("S3", 2, 3), ("S3", 3, 3)}
+        | {("S4", 1, 2, 2), ("S4", 2, 2, 2), ("S4", 2, 2, 3)}
+        | {("S4", j1, 3, 3) for j1 in range(4)},
     },
     "empty_means_1d": {"deep_open": LF57},
     # Tensor products: S3 and S4 of every configuration with an open block; with J = 3 (G), the
@@ -268,10 +258,8 @@ STL. The auto S1 of every channel, and every other family, stay compared as befo
 
 LF52, the masks through linear downsamplings (maths.md M-DOWN-MASK-LINEAR), on 1D, 2D and HEALPix
 data with missing values: the S1 means of the scales whose level is reached by two downsamplings or
-more in 2D and on HEALPix data, by one or more in 1D, where τ goes from 0.5 to 0.33 too
-(:func:`_s1`), and the windows of the
-plan fixtures that change with them (:func:`_masked_1d`); S2 to S4 of these configurations were
-removed by LF57 and LF33. Each key was found by comparing scale by scale, so that a mean that
+more (:func:`_s1`), and the windows of the plan fixtures that change with them; S2 to S4 of these
+configurations were removed by LF57 and LF33. Each key was found by comparing scale by scale, so that a mean that
 stays STL's stays compared. The masks themselves are compared with STL's where the two rules are
 the same, and at every level through the blocks of tensor products, which keep STL's rule
 (``tests/parity/test_masks.py``); on HEALPix data, those of one decimation

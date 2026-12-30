@@ -405,7 +405,7 @@ class WaveletPlanSingleDomain(WaveletPlan):
     mask: NDArray[np.bool_] | None
     """The missing values of the data (True = missing), read-only, or ``None``."""
     nan_threshold: float
-    """τ, 0.33 in every geometry (M-DOWN-MASK-LINEAR, OP-12). The plan of a block of a tensor
+    """τ, that of the geometry (M-DOWN-MASK-LINEAR, OP-12). The plan of a block of a tensor
     product holds it too, but no mask: the masks of the product have thresholds of their own
     (``_masks.NAN_THRESHOLDS_TENSOR_PROD``)."""
     scale_levels: tuple[int, ...]
