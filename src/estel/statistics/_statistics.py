@@ -725,7 +725,14 @@ class STStatistics:
         _check_lowpass_scale(path, content.get("plan"))
         on_backend = _arrays_on_backend(arrays)
         try:
-            statistics = _from_payload(arrays, on_backend, content)
+            plan = _plan_from_payload(arrays, content["plan"])
+            if "elements" in content:
+                # Imported here: it subclasses STStatistics (one mask per batch element, LF54).
+                from ._batch_statistics import batch_from_payload
+
+                statistics: STStatistics = batch_from_payload(arrays, on_backend, content, plan)
+            else:
+                statistics = _from_payload(arrays, on_backend, content, plan)
         except (
             AttributeError,
             KeyError,
@@ -1472,13 +1479,8 @@ def _check_plan_unchanged(statistics: STStatistics, spec: dict[str, Any]) -> Non
         )
 
 
-def _from_payload(
-    arrays: dict[str, NDArray[Any]], on_backend: dict[str, Any], content: dict[str, Any]
-) -> STStatistics:
-    """Statistics from the arrays and the content of a file, ``on_backend`` holding its floating
-    arrays already on the backend (:func:`_arrays_on_backend`). The plan is rebuilt from the
-    parameters of the file; :func:`_check_plan_unchanged` is left to the caller."""
-    spec = content["plan"]
+def _plan_from_payload(arrays: dict[str, NDArray[Any]], spec: dict[str, Any]) -> Any:
+    """The plan of a file, built again from its parameters, ``spec``, and its arrays."""
     cls = geometry_class(spec["geometry"])
     plan: Any
     if "blocks" in spec:
@@ -1509,6 +1511,18 @@ def _from_payload(
                 compute_PS=spectrum is not None,
                 **({} if spectrum is None else _spectrum_options(spectrum)),
             )
+    return plan
+
+
+def _from_payload(
+    arrays: dict[str, NDArray[Any]],
+    on_backend: dict[str, Any],
+    content: dict[str, Any],
+    plan: Any,
+) -> STStatistics:
+    """Statistics from the arrays and the content of a file, ``on_backend`` holding its floating
+    arrays already on the backend (:func:`_arrays_on_backend`), and its plan, rebuilt by
+    :func:`_plan_from_payload`; :func:`_check_plan_unchanged` is left to the caller."""
     backend_name = _registry.get_backend()
     prefix = "layout__"
     layout = compact.from_payload(

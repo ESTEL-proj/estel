@@ -82,7 +82,8 @@ class DataCartesian(Data):
         ``arrays`` by name, the mask (``"mask"``, when values are missing) and the arrays of
         :meth:`_meta_content`."""
         mask = arrays["mask"].astype(bool) if "mask" in arrays else None
-        return cls(np.zeros((1, n_channels, *spatial_shape)), mask=mask, pbc=pbc)
+        n_batch = 1 if mask is None or mask.ndim == len(spatial_shape) else mask.shape[0]
+        return cls(np.zeros((n_batch, n_channels, *spatial_shape)), mask=mask, pbc=pbc)
 
     def _set_meta(self, meta: tuple[Any, ...]) -> None:
         """Set the metadata of :meth:`_meta` on a new object (from :meth:`_set`)."""

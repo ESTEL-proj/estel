@@ -248,6 +248,24 @@ class SpectrumEstimatorFiltersCartesian(NamedTuple):
     """The band estimators: ``(n_pairs,)`` int32, the entry c₁ Nc + c₂ of each pair in the
     flattened Gram matrix ``(Nc, Nc)`` of :func:`estimate_bands_cartesian`, in the same order;
     ``None`` for ``fft``."""
+    elements: ElementPixelsCartesian | None = None
+    """With one mask per batch element (maths.md M-MASK-BATCH), what depends on the element;
+    :attr:`pixels` then holds the border masks M_b alone, ``(n_b, *spatial)``, or is ``None`` for
+    ``nan_mask``, which has no border, and :attr:`valid` is ``(Nb, 1, *spatial)``."""
+
+
+class ElementPixelsCartesian(NamedTuple):
+    """The part of the weights of the pixels that depends on the batch element, with one mask per
+    element (maths.md M-MASK-BATCH, "The spectrum"): the table M_b O_e N_pix / (Σ M_b O_e · Z_b)
+    of one mask, split, so that it does not grow with the bins times the elements."""
+
+    observed: Any
+    """O_e, ``(Nb, 1, 1, *spatial)``: 1 at the valid pixels of the element, 0 elsewhere."""
+    prefactors: Any
+    """N_pix / (Σ_n M_b O_e · Z_b), ``(Nb, n_b, 1, 1)``."""
+    n_valid: Any
+    """The number of valid pixels of the element, ``(Nb, 1, …)``, one axis per axis of the field:
+    the denominator of its filling mean."""
 
 
 def check_bins_cartesian(
@@ -293,17 +311,24 @@ def check_bins_cartesian(
 
 
 def static_tables_cartesian(
-    estimator: str, bins: SpectrumBinsCartesian, valid: NDArray[np.bool_] | None
+    estimator: str,
+    bins: SpectrumBinsCartesian,
+    valid: NDArray[np.bool_] | None,
+    per_element: bool = False,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64] | None]:
     """The two float tables of :class:`SpectrumEstimatorFiltersCartesian` for ``estimator`` on the
     bins ``bins``, in NumPy float64; ``valid`` is the valid pixels (``None`` without missing
     pixels). The hard masks M_b are built here only, for ``pbc_mask`` and ``pbc_nan_mask``. Every
-    bin has a pixel to average: the plan checked it (:func:`check_bins_cartesian`)."""
+    bin has a pixel to average: the plan checked it (:func:`check_bins_cartesian`). With
+    ``per_element``, one mask per batch element, the second table is the hard masks alone, or
+    ``None`` for ``nan_mask`` (:class:`ElementPixelsCartesian`)."""
     modes = bins.mode_windows()  # W_b at each mode of the half plane
     n_bins = int(modes.shape[0])
     if estimator == "fft":
         found = (bins.mode_weights[None] * modes).reshape(n_bins, -1) / bins.norm[:, None]
         return found, None
+    if per_element:
+        return np.sqrt(modes), bins.hard_masks() if estimator == "pbc_nan_mask" else None
     if estimator in ("pbc_mask", "pbc_nan_mask"):
         weights = bins.hard_masks()
     else:
@@ -315,6 +340,32 @@ def static_tables_cartesian(
     prefactors = n_pix / (totals * bins.norm)
     pixels = weights * prefactors.reshape(-1, *([1] * len(bins.spatial_shape)))
     return np.sqrt(modes), pixels
+
+
+def _element_pixels_cartesian(
+    spectrum: SpectrumEstimatorPlanCartesian,
+    valid: NDArray[np.bool_],
+    borders: NDArray[np.float64] | None,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """The three arrays of :class:`ElementPixelsCartesian`, in NumPy float64, from the valid pixels
+    of each element, ``valid`` ``(Nb, *spatial)``, and the hard masks ``borders``, ``None`` for
+    ``nan_mask``. Every bin of every element has a pixel to average: its own plan checked it."""
+    bins = spectrum.bins()
+    ndim, n_batch = len(spectrum.spatial_shape), int(valid.shape[0])
+    observed = valid.astype(np.float64)
+    flat = observed.reshape(n_batch, -1)
+    counts = flat.sum(axis=1)
+    totals = (
+        np.repeat(counts[:, None], spectrum.n_bins, axis=1)
+        if borders is None
+        else np.matmul(flat, borders.reshape(borders.shape[0], -1).T)
+    )
+    prefactors = float(np.prod(spectrum.spatial_shape)) / (totals * bins.norm)
+    return (
+        observed[:, None, None],
+        prefactors[:, :, None, None],
+        counts.reshape(n_batch, *(1,) * (1 + ndim)),
+    )
 
 
 _COMPLEX: dict[str, DType] = {"float32": "complex64", "float64": "complex128"}
@@ -337,7 +388,10 @@ def build_spectrum_filters_cartesian(
     and 7)."""
     estimator = spectrum.method
     valid = None if mask is None else ~np.asarray(mask, dtype=bool)
-    modes, pixels = static_tables_cartesian(estimator, spectrum.bins(), valid)
+    per_element = valid is not None and valid.ndim > len(spectrum.spatial_shape)
+    # With one mask per batch element, the tables of the border masks, common to the batch.
+    common = None if per_element else valid
+    modes, pixels = static_tables_cartesian(estimator, spectrum.bins(), common, per_element)
     first = np.array([c1 for c1, _ in pairs], dtype=np.int32)
     second = np.array([c2 for _, c2 in pairs], dtype=np.int32)
 
@@ -352,6 +406,17 @@ def build_spectrum_filters_cartesian(
     def index(a: NDArray[np.int32]) -> Any:
         return backend.asarray(a, "int32", device)
 
+    if per_element and valid is not None:
+        elements = _element_pixels_cartesian(spectrum, valid, pixels)
+        return SpectrumEstimatorFiltersCartesian(
+            modes=complex_(modes),
+            pixels=real(pixels),
+            valid=backend.asarray(valid[:, None], "bool", device),
+            first=None,
+            second=None,
+            entries=index(first * n_channels + second),
+            elements=ElementPixelsCartesian(*(real(a) for a in elements)),
+        )
     filling = estimator in ("nan_mask", "pbc_nan_mask") and valid is not None
     if estimator == "fft":
         return SpectrumEstimatorFiltersCartesian(
@@ -430,15 +495,23 @@ def estimate_bands_cartesian(
     filled with the mean of its ``n_valid`` valid pixels. In the Gram form, as the second layer
     (reference, §10.5.3): per batch element and bin, one matrix product of the weighted band maps
     of every channel with the band maps, ``(Nc, Nc)``, then the entries of the pairs; no copy of
-    the band maps per pair."""
+    the band maps per pair. With one mask per batch element (maths.md M-MASK-BATCH), the weights
+    are those of the filters times the observed pixels and the prefactors of each element."""
     xp = backend.xp
-    x = _filled_cartesian(backend, x, filters.valid, n_valid)
+    elements = filters.elements
+    count = n_valid if elements is None else elements.n_valid
+    x = _filled_cartesian(backend, x, filters.valid, count)
     n_batch, n_channels = int(x.shape[0]), int(x.shape[1])
-    n_bins = int(filters.pixels.shape[0])
+    n_bins = int(filters.modes.shape[0])
     bands = _bands_cartesian(backend, x, filters)  # (Nb, n_b, Nc, *spatial)
-    weighted = xp.reshape(bands * filters.pixels[:, None], (n_batch, n_bins, n_channels, -1))
+    kept = bands if filters.pixels is None else bands * filters.pixels[:, None]
+    if elements is not None:
+        kept = kept * elements.observed
+    weighted = xp.reshape(kept, (n_batch, n_bins, n_channels, -1))
     rows = xp.reshape(bands, (n_batch, n_bins, n_channels, -1))
     gram = backend.matmul(weighted, xp.permute_dims(rows, (0, 1, 3, 2)))  # (Nb, n_b, Nc, Nc)
+    if elements is not None:
+        gram = gram * elements.prefactors
     found = xp.take(xp.reshape(gram, (n_batch, n_bins, -1)), filters.entries, axis=2)
     return xp.permute_dims(found, (0, 2, 1))  # (Nb, n_pairs, n_b)
 

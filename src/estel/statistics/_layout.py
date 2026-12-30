@@ -636,7 +636,8 @@ class GramSegmentSingleDomain(NamedTuple):
     ``((arm1 · Nc + c1) · n_arms + arm2) · Nc + c2`` for S4, each arm by its position among the
     arms of j3."""
     denominators: NDArray[np.float64]
-    """Their denominators."""
+    """Their denominators, ``(n,)``; with one mask per batch element (maths.md M-MASK-BATCH),
+    those of each element, ``(Nb, n)``."""
     orientations: tuple[int, ...]
     """The orientation shape of every chunk, (l2, l3) or (l1, l2, l3)."""
 
@@ -724,13 +725,13 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
         for j3 in second
     }
 
-    def s3_row(j3: int, c1: int, c2: int, j2: int) -> tuple[int, float]:
-        return (position[j3][j2] * nc + c1) * nc + c2, plan.s3[(j2, j3)].denominator
+    def s3_row(j3: int, c1: int, c2: int, j2: int) -> tuple[int, Any]:
+        return (position[j3][j2] * nc + c1) * nc + c2, plan.s3[(j2, j3)].divisor
 
-    def s4_row(j3: int, c1: int, c2: int, j1: int, j2: int) -> tuple[int, float]:
+    def s4_row(j3: int, c1: int, c2: int, j1: int, j2: int) -> tuple[int, Any]:
         arms = position[j3]
         row = ((arms[j1] * nc + c1) * len(arms) + arms[j2]) * nc + c2
-        return row, plan.s4[(j1, j2, j3)].denominator
+        return row, plan.s4[(j1, j2, j3)].divisor
 
     s12: list[tuple[int, ...]] = [
         (c1, c2, j) for j in order if j in plan.first_layer for c1, c2 in first_pairs
@@ -759,12 +760,13 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
             )
 
     def table(found: list[Any], dtype: Any) -> NDArray[Any]:
-        out = np.array(found, dtype=dtype).reshape(-1)
+        out = np.array(found, dtype=dtype)
+        out = np.ascontiguousarray(out.T) if out.ndim == 2 else out.reshape(-1)  # (Nb, n)
         out.flags.writeable = False
         return out
 
     def tables(
-        row_of: Callable[..., tuple[int, float]],
+        row_of: Callable[..., tuple[int, Any]],
         chunks: dict[int, list[tuple[tuple[int, ...], list[tuple[int, ...]]]]],
     ) -> dict[int, tuple[GramSegmentSingleDomain, ...]]:
         return {
