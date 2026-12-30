@@ -3,8 +3,8 @@ computes for them: the statistics, and the gradient of a loss of them (card W3, 
 
 A configuration is a function of the data array, built anew on each backend: the data, the plan,
 the filters and the reference are those that the backend computes itself, from the same NumPy
-arrays. The loss is ``Σᵢ (vᵢ - tᵢ)²``, with ``v`` the vector of the statistics of the field and ``t``
-that of another field, computed once, on PyTorch, and given to both: its gradient is the
+arrays. The loss is ``Σᵢ (vᵢ - tᵢ)²``, with ``v`` the vector of the statistics of the field and
+``t`` that of another field, computed once, on PyTorch, and given to both: its gradient is the
 vector-Jacobian product of ``v`` with ``2 (v - t)``.
 
 ``CONFIGURATIONS`` covers every geometry, 1D, 2D, HEALPix and ``[2D, 1D]``: with a mask; with a
@@ -107,8 +107,8 @@ def _tensor_prod(
 
 _CASES = {case.name: case for case in CASES}
 _SPECTRA = {case.name: case for case in SPECTRUM_CASES}
-_HEALPIX_MASKS = Case("healpix-masks", DataHealpix, (2, 1, 192), True, "each", depth=2)
-_2D_MASKS = Case("2d-masks", Data2D, (2, 1, 16, 16), True, "each", options={"L": 2})
+_MASKS_HEALPIX = Case("healpix-masks", DataHealpix, (2, 1, 192), True, "each", depth=2)
+_MASKS_2D = Case("2d-masks", Data2D, (2, 1, 16, 16), True, "each", options={"L": 2})
 
 CONFIGURATIONS: dict[str, Build] = {
     **{
@@ -123,14 +123,14 @@ CONFIGURATIONS: dict[str, Build] = {
             "healpix-partial-mask-self",
         )
     },
-    "healpix-masks": _statistics(_HEALPIX_MASKS),
+    "healpix-masks": _statistics(_MASKS_HEALPIX),
     **{
         name: _spectrum(_SPECTRA[name])
         for name in ("ps-pbc-mask-cross-none", "ps-1d-pbc-nan-masks-batch-mean")
     },
     "ps-masks": _spectrum(SpectrumCase("ps-masks", (2, 1, 16, 16), pbc=True, masked="each")),
-    "2d-masks-iso": _iso(_2D_MASKS),
-    "healpix-masks-iso": _iso(_HEALPIX_MASKS),
+    "2d-masks-iso": _iso(_MASKS_2D),
+    "healpix-masks-iso": _iso(_MASKS_HEALPIX),
     "2d+1d-open-iso": _tensor_prod((8, 8, 4), [2, 1], iso=True),
     "2d+1d-mask": _tensor_prod((16, 16, 4), [2, 1], masked=True),
     "2d+1d-mask-ps": _tensor_prod((16, 16, 16), [2, 2], masked=True, spectrum=True),
@@ -140,7 +140,7 @@ element, ``*-mask*`` one mask."""
 
 
 def statistics_and_gradient(
-    name: str, dtype: str, monkeypatch: pytest.MonkeyPatch
+    name: str, dtype: _config.FloatDType, monkeypatch: pytest.MonkeyPatch
 ) -> dict[str, tuple[NDArray[Any], NDArray[Any]]]:
     """Per backend, the vector of the statistics of configuration ``name`` and the gradient of the
     loss with respect to the data array, computed in ``dtype``."""

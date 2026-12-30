@@ -22,6 +22,7 @@ import numpy as np
 import pytest
 from jax.test_util import check_grads
 
+from estel import _config
 from estel.backend._protocol import Backend
 from tests._tolerances import BACKENDS
 from tests.differentiation._cases import (
@@ -82,7 +83,9 @@ def test_check_grads_of_the_spectrum(case: SpectrumCase, backend: Backend) -> No
 # ---------------------------------------------------------------------- against PyTorch (card W3)
 
 
-def _assert_equal_backends(name: str, dtype: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def _assert_equal_backends(
+    name: str, dtype: _config.FloatDType, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The vector of the statistics and the gradient of the loss of configuration ``name`` within
     ``[backends.<dtype>]`` of ``tests/tolerances.toml`` (reference, §5.2, "PyTorch vs JAX"), with
     ``atol`` relative to the largest value of each array: a gradient has no scale of its own."""
@@ -116,7 +119,7 @@ def _assert_equal_backends(name: str, dtype: str, monkeypatch: pytest.MonkeyPatc
     ],
 )
 def test_statistics_and_gradient_equal_pytorch(
-    name: str, real: str, monkeypatch: pytest.MonkeyPatch
+    name: str, real: _config.FloatDType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The statistics, with and without the spectrum, and the gradient of a loss of them, on every
     geometry, with a mask, a mask per batch element and ``iso``, in both dtypes: the run restricted
