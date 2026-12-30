@@ -39,6 +39,8 @@ case,dtype,family,entries,number,largest_relative_difference
 "1D, L = 2, 512, J = 6",float64,S3,left out,276,0
 "1D, L = 2, 512, J = 6",float64,S4,kept,308,0
 "1D, L = 2, 512, J = 6",float64,S4,left out,1872,6.25e-17
+"1D, L = 2, 512, J = 6",float64,PS,kept,45,0
+"1D, L = 2, 512, J = 6",float64,PS,left out,0,
 "HEALPix, nside 16, J = 3",float64,mean,kept,2,0
 "HEALPix, nside 16, J = 3",float64,mean,left out,0,
 "HEALPix, nside 16, J = 3",float64,var,kept,2,0
@@ -103,6 +105,8 @@ case,dtype,family,entries,number,largest_relative_difference
 "1D, L = 2, 512, J = 6",float32,S3,left out,276,0
 "1D, L = 2, 512, J = 6",float32,S4,kept,308,0
 "1D, L = 2, 512, J = 6",float32,S4,left out,1872,6.8e-09
+"1D, L = 2, 512, J = 6",float32,PS,kept,45,0
+"1D, L = 2, 512, J = 6",float32,PS,left out,0,
 "HEALPix, nside 16, J = 3",float32,mean,kept,2,0
 "HEALPix, nside 16, J = 3",float32,mean,left out,0,
 "HEALPix, nside 16, J = 3",float32,var,kept,2,0

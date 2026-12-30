@@ -4,9 +4,9 @@ its gradient cost, and the check that no coefficient changes, before and after.
     uv run --locked --with matplotlib python canonical_set.py BEFORE AFTER [OUTPUT_DIRECTORY]
 
 from a checkout of ESTEL, for its environment. BEFORE and AFTER are two checkouts of ESTEL, or two
-copies of its `src`: `main` at c78975e and the branch main-04-canonical-set. For example:
+copies of its `src`: `main` at 2b30c59 and the branch main-04-canonical-set. For example:
 
-    git archive --format=tar --output=before.tar c78975e src
+    git archive --format=tar --output=before.tar 2b30c59 src
 
 extracted in an empty directory. Each measure runs in a process of its own that imports ESTEL from
 one of them. About three minutes on a laptop, CPU.
@@ -164,7 +164,7 @@ def worker_grids(path: str) -> dict:
                 for norm in ("none", "self"):
                     stats = op.apply(data, norm=norm)
                     for family in FAMILIES:
-                        if family == "PS" and case[0] != "2d":
+                        if family == "PS" and case[0] not in ("1d", "2d"):
                             continue
                         grid = np.asarray(stats.full_grid(family))
                         arrays[f"{dtype}/{i}/{seed}/{norm}/{family}"] = grid
@@ -298,7 +298,7 @@ def figure_check(before: pathlib.Path, after: pathlib.Path, out: pathlib.Path) -
             ax.set_xscale("log")
             ax.axvline(eps, color=MUTED, lw=0.9, ls=(0, (4, 2)))
             for family in FAMILIES:
-                if family == "PS" and case[0] != "2d":
+                if family == "PS" and case[0] not in ("1d", "2d"):
                     ax.annotate("not computed", (zero, y[family]), fontsize=7.5, color=MUTED, va="center")
                     continue
                 worst = {"kept": 0.0, "left out": None}
