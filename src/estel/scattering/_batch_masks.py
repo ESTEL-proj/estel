@@ -25,7 +25,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..data._base import Data
-from ..spectra._estimators import SpectrumEstimatorPlanCartesian
+from ..spectra._estimators import SpectrumEstimatorPlanCartesian, choose_estimator
 from ..wavelets._operator import MeanWeights, batch_wavelet_plan_single_domain
 from ._loop import means_over_maps
 from ._plan import (
@@ -33,6 +33,7 @@ from ._plan import (
     SecondLayerWindowsSingleDomain,
     STPlanSingleDomain,
     build_plan_with_tables_single_domain,
+    resolve_compute_ps,
 )
 from ._zero_terms import InternalInconsistencyWarning
 
@@ -50,6 +51,9 @@ def build_batch_plan_single_domain(
     An element that has no coefficient of a whole family raises, named, as it does alone (OP-3).
     The elements that lack some coefficients give one warning, with their number for each, placed
     by ``stacklevel`` as for ``warnings.warn``."""
+    if resolve_compute_ps(options["compute_PS"], type(data)) and data._has_spectrum:
+        # An estimator that takes no missing pixel: an error of the options, not of an element.
+        choose_estimator(options["spectrum_method"], cast(bool, data.pbc), True)
     plans, tables = _plans_of_elements(data, J, L, options, stacklevel + 1)
     _warn_left_out(plans, stacklevel + 1)
     return _batch_plan(plans, cast("NDArray[np.bool_]", data.mask)), tables

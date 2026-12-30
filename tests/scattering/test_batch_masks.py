@@ -9,7 +9,9 @@ the gradients, to second order, in ``tests/differentiation/`` (the cases ``*-mas
 from __future__ import annotations
 
 import dataclasses
+import gc
 import warnings
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -189,7 +191,7 @@ def test_reductions_and_selections_are_those_of_each_element(tmp_path: Path) -> 
     with pytest.raises(NotImplementedError, match="LF47"):
         stats._to_loss_vector(keep_batch_dim=True)
     with pytest.raises(ValueError, match="LF47"):
-        estel.synthesize_from_stats(stats, n_batch=3, mean_field=False)
+        estel.synthesize_from_stats(stats, n_batch=1)
 
 
 def test_the_statistics_pass_through_a_transform(backend: Backend) -> None:
@@ -222,6 +224,19 @@ def test_the_statistics_pass_through_a_transform(backend: Backend) -> None:
 
 
 # ---------------------------------------------------------------------- one mask, and the refusals
+
+
+def test_a_plan_goes_with_its_operator() -> None:
+    """No cache keeps the plan of an operator that is deleted: with masks per element it is large,
+    and each batch of masks needs its own operator."""
+    data = Data1D(_batch((32,)), pbc=True)
+    operator = _operator(data)
+    operator.apply(data, ref_batch_mean=True).to_vector()
+    plan = weakref.ref(operator.plan)
+    del operator
+    gc.collect()
+    if estel.get_backend() == "torch":  # JAX keeps the static arguments of its programs
+        assert plan() is None
 
 
 def test_equal_masks_are_one_shared_mask() -> None:
@@ -266,6 +281,9 @@ def test_what_an_element_or_the_batch_cannot_have_is_refused() -> None:
     data = Data2D(x, pbc=True)
     with pytest.raises(ValueError, match="J=9") as raised:
         STOperator(data, 9)
+    assert "batch element" not in str(raised.value)
+    with pytest.raises(ValueError, match="does not accept missing pixels") as raised:
+        STOperator(data, 2, spectrum_method="fft")
     assert "batch element" not in str(raised.value)
     few = x.copy()
     few[1, 0, 2:] = np.nan

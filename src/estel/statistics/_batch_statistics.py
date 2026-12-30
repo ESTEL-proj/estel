@@ -30,7 +30,9 @@ from ._arrays import constant, dtype_name
 from ._layout import Chunked, FloatMap, Layout, apply, chunk_index, flat_positions, make_map
 from ._normalization import _NormReference, as_constant, normalize
 from ._statistics import (
+    _NO_REDUCTION,
     STStatistics,
+    _applied,
     _family_floats,
     _from_payload,
     _mask_positions,
@@ -115,13 +117,12 @@ def _element_map(whole: Layout, own: Layout) -> FloatMap:
 
 
 @functools.lru_cache(maxsize=16)
-def _held_floats(plan: STPlanSingleDomain) -> NDArray[np.bool_]:
-    """``(Nb, n_floats)``, read-only: the floats of the buffer of the batch that each element has,
-    the table h of M-MASK-BATCH before the normalisation."""
-    whole = plan._layout()
+def _held_floats(whole: Layout, owns: tuple[Layout, ...]) -> NDArray[np.bool_]:
+    """``(Nb, n_floats)``, read-only: the floats of the buffer of the batch, in ``whole``, that
+    each element has, in ``owns``: the table h of M-MASK-BATCH before the normalisation. Keyed by
+    the layouts, never by the plan, which the cache would keep alive."""
 
-    def row(element: STPlanSingleDomain) -> NDArray[np.bool_]:
-        own = element._layout()
+    def row(own: Layout) -> NDArray[np.bool_]:
         parts = []
         for of_whole in whole.grids:
             shape = of_whole.chunk_shape
@@ -130,8 +131,8 @@ def _held_floats(plan: STPlanSingleDomain) -> NDArray[np.bool_]:
             parts.append(np.repeat(chunks, of_whole.floats_per_kind[of_whole.kinds]))
         return np.concatenate(parts)
 
-    rows = {element: row(element) for element in dict.fromkeys(plan.elements)}
-    held = np.stack([rows[element] for element in plan.elements])
+    rows = {own: row(own) for own in dict.fromkeys(owns)}
+    held = np.stack([rows[own] for own in owns])
     held.flags.writeable = False
     return held
 
@@ -140,7 +141,7 @@ def _mean_over_elements(backend: Any, buffer: Any, plan: STPlanSingleDomain) -> 
     """``(1, n_floats)``: the mean of each coefficient of the buffer of the batch over the elements
     that have it, with equal weights (maths.md M-MASK-BATCH, "Means over the batch")."""
     xp = backend.xp
-    held = _held_floats(plan)
+    held = _held_floats(plan._layout(), tuple(element._layout() for element in plan.elements))
     where = constant(backend, held, buffer)
     counts = constant(backend, held.sum(axis=0).astype(np.float64), buffer, dtype_name(buffer))
     total = xp.sum(xp.where(where, buffer, xp.zeros_like(buffer)), axis=0, keepdims=True)
@@ -312,8 +313,8 @@ class BatchStatistics(STStatistics):
         weights: dict[str, float] | None = None,
     ) -> Any:
         raise NotImplementedError(
-            "the vector of the synthesis loss is not defined on statistics with one mask per batch "
-            "element: their vectors have different lengths, so they are no rows of one array "
+            "the vector of the synthesis loss is not defined on statistics whose batch elements do "
+            "not all have the same coefficients: their vectors are no rows of one array "
             "(maths.md M-MASK-BATCH). Syntheses with missing data come later (LF47); use "
             "to_vector()."
         )
@@ -354,10 +355,12 @@ class BatchStatistics(STStatistics):
 
     def __repr__(self) -> str:
         lengths = [int(e._buffer.shape[1]) for e in self._elements]
+        state = self._reductions
         return (
-            f"STStatistics({', '.join(self._layout.names)}; norm={self._norm!r}, "
-            f"{len(self._elements)} batch elements with {min(lengths)} to {max(lengths)} real "
-            f"numbers each, one mask per element, backend={self._backend!r})"
+            f"STStatistics({', '.join(self._layout.names)}; norm={self._norm!r}"
+            + (f", reductions={_applied(state)}" if state != _NO_REDUCTION else "")
+            + f", {len(self._elements)} batch elements with {min(lengths)} to {max(lengths)} real "
+            f"numbers each, backend={self._backend!r})"
         )
 
 

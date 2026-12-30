@@ -30,7 +30,7 @@ chunks of ``"PS"``:
   (``pbc_nan_mask``); each weight carries its prefactor N_pix / (Σ_n weight · Z_b).
 
 Only the real part of the cross spectra is computed (OP-19). The missing pixels are static,
-those of the mask of the data, one map shared by every batch element and channel, read when
+those of the mask of the data, one map for the batch or one per element (M-MASK-BATCH), read when
 the operator is built, as for ``STOperator`` (OP-98).
 """
 

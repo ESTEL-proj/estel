@@ -572,8 +572,14 @@ def build_layout(
 # ---------------------------------------------------------------------- the base layout
 
 
-@functools.lru_cache(maxsize=64)
 def layout_single_domain(plan: STPlanSingleDomain) -> Layout:
+    """The layout of :func:`build_layout_single_domain`, built once and kept by ``plan``: a cache
+    keyed by the plan would keep it alive, with its masks and windows, after its operator (one
+    operator per batch of masks is the use of maths.md M-MASK-BATCH)."""
+    return plan._kept_layout
+
+
+def build_layout_single_domain(plan: STPlanSingleDomain) -> Layout:
     """The layout of the statistics the scattering loop computes, from the plan alone
     (``_grid.grids_single_domain``): every chunk is at the level of the scale of its last
     convolution (the level of j, or of j3), in the band of that scale. With the power spectrum
@@ -662,8 +668,13 @@ class GatherSingleDomain(NamedTuple):
     scale are real, and 1D data with L = 2 keep one orientation of two."""
 
 
-@functools.lru_cache(maxsize=64)
 def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
+    """The tables of :func:`build_gather_single_domain`, built once and kept by ``plan``, as its
+    layout (:func:`layout_single_domain`)."""
+    return plan._kept_gather
+
+
+def build_gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
     """The :class:`GatherSingleDomain` of ``plan``: the counterpart of
     :func:`gather_tensor_prod` for single-domain data. The loop writes mean and var, then, scale
     by scale in the order of its levels, the S1 and S2 chunks of the pairs

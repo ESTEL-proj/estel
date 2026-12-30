@@ -427,12 +427,6 @@ def _setup(
     built again (M-SYN-OPS); otherwise, and from statistics, the running fields have an operator
     of their own."""
     plan = cast(STPlanSingleDomain, stats._plan)
-    if plan.elements:
-        raise ValueError(
-            "the statistics of the target have one mask per batch element, and its elements do not "
-            "all have the same coefficients (maths.md M-MASK-BATCH): syntheses with missing data "
-            "come later (LF47). Pass complete maps, or their statistics."
-        )
     backend = _registry.backend_named(stats._backend)
     # norm="self" holds one, of one row or Nb, since the batch has one mask or none.
     reference = cast(_NormReference, held_reference(stats))
@@ -617,6 +611,12 @@ def synthesize_from_stats(
             f"synthesize_from_stats: these statistics are of {plan.geometry.__name__} data; "
             "syntheses of ESTEL 1.0.0 are of 2D data and full-sky HEALPix fields (maths.md "
             "section 5). Pass the statistics of estel.Data2D or estel.DataHealpix maps."
+        )
+    if plan.elements:  # before the reference and the options, whose advice would not help
+        raise ValueError(
+            "synthesize_from_stats: these statistics have one mask per batch element, and the "
+            "elements do not all have the same coefficients (maths.md M-MASK-BATCH): syntheses "
+            "with missing data come later (LF47). Pass the statistics of complete maps."
         )
     if stats._norm != "self" or stats._reference is None:
         raise ValueError(

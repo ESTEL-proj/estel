@@ -110,6 +110,7 @@ of its tables, and the one function of every geometry, ``_check_empty_means``, w
 from __future__ import annotations
 
 import dataclasses
+import functools
 import warnings
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -139,7 +140,13 @@ from ..statistics._grid import (
     orientations_at_single_domain,
     orientations_at_tensor_prod,
 )
-from ..statistics._layout import Layout, layout_single_domain, layout_tensor_prod
+from ..statistics._layout import (
+    GatherSingleDomain,
+    Layout,
+    build_gather_single_domain,
+    build_layout_single_domain,
+    layout_tensor_prod,
+)
 from ..statistics._normalization import (
     _NormReference,
     blocks_tensor_prod,
@@ -690,7 +697,17 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         return values_single_domain(data, self, cast(STFiltersSingleDomain, filters))
 
     def _layout(self) -> Layout:
-        return layout_single_domain(self)
+        return self._kept_layout
+
+    @functools.cached_property
+    def _kept_layout(self) -> Layout:
+        """The layout of the buffer of the loop, built at its first use and kept by this plan."""
+        return build_layout_single_domain(self)
+
+    @functools.cached_property
+    def _kept_gather(self) -> GatherSingleDomain:
+        """How the loop writes that buffer, kept likewise."""
+        return build_gather_single_domain(self)
 
     def _check_reference(self, reference: _NormReference, n_batch: int, dtype: Any) -> None:
         check_reference_single_domain(reference, self, n_batch, dtype)
