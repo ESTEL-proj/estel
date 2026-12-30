@@ -228,11 +228,14 @@ class STStatistics:
     @property
     def bin_centers(self) -> NDArray[np.float64]:
         """The centres of the bins of the power spectrum ``"PS"``, the coordinate of its axis
-        ``bin``, in cycles per pixel: c_b (maths.md §1.16, M-PS-FREQ; §2.7, M-PS-1D). At equal J,
-        J_min and number of bins they do not depend on the size of the map. A read-only NumPy
-        float64 array: one entry per position of the axis ``bin``, those kept by ``select``.
-        Statistics without the spectrum raise, and so do those whose axis ``bin`` an integer
-        dropped (``select(bin=b)``): select ``bin=[b]`` to keep the axis."""
+        ``bin``, in cycles per pixel: c_b (maths.md §1.16, M-PS-FREQ; §2.7, M-PS-1D). c_b is the
+        centre of the window of the bin in ln f, not the mean frequency of its modes, which lies
+        higher: with 3 bins per octave, the default from J = 3, the average of ln f over the
+        window is ln(1.113 c_b) in 2D and ln(1.055 c_b) in 1D. At equal J, J_min and number of
+        bins the centres do not depend on the size of the map. A read-only NumPy float64 array:
+        one entry per position of the axis ``bin``, those kept by ``select``. Statistics without
+        the spectrum raise, and so do those whose axis ``bin`` an integer dropped
+        (``select(bin=b)``): select ``bin=[b]`` to keep the axis."""
         spectrum = self._plan._spectrum_plan
         if spectrum is None or "PS" not in self._layout.names:
             hint = (
