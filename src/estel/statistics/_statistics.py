@@ -1247,8 +1247,9 @@ def _check_plan_unchanged(statistics: STStatistics, spec: dict[str, Any]) -> Non
         if found != plan.orientations:
             raise ValueError(
                 f"the file holds the statistics of a tensor product with {list(found)} "
-                f"orientations in its blocks, where this version computes {list(plan.orientations)}: a 2D block "
-                "after the first now covers [0, 2π) (maths.md M-ORIENT-TENSORPROD). Compute the "
+                f"orientations in its blocks, where this version computes "
+                f"{list(plan.orientations)}: a 2D block after the first now covers [0, 2π) "
+                "(maths.md M-ORIENT-TENSORPROD). Compute the "
                 "statistics again and save them with STStatistics.save."
             )
         return

@@ -152,11 +152,12 @@ def test_the_second_half_of_the_bank_is_the_conjugate_of_the_first() -> None:
 def test_the_windows_are_those_of_the_orientations_over_half_a_turn() -> None:
     """The crop widths of a block over [0, 2π) are those of its L_a kernels, not of the kernels of
     2 L_a orientations, whose angular width differs. J = 3 and L = 4 is the smallest case where
-    the two widths differ, 1 and 2 pixels; no array is computed."""
+    they differ, 1 and 2 pixels for the modulus of the scale 1 at the last level, 2, where the
+    low-pass filter reads it; no array is computed."""
     data = _data(np.zeros((1, 1, 16, 16, 16, 16)), (2, 2), [False, False])
     first, second = build_wavelet_plan_tensor_prod(data, [3, 3], [4, 4]).blocks
     assert (first.full_turn, second.full_turn) == (False, True)
-    histories = [((j,), j) for j in range(3)] + [
+    histories = [((j,), level) for j in range(3) for level in {j, 2}] + [
         ((i, j), j) for j in range(3) for i in range(j + 1)
     ]
     widths = [[block.crop_width(*h) for h in histories] for block in (first, second)]
