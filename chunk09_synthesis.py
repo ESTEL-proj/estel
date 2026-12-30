@@ -4,7 +4,7 @@ One command, from anywhere (about 4 minutes on a laptop, at most 3 processes at 
 
     <python of a checkout of ESTEL, with matplotlib and healpy> chunk09_synthesis.py REPO BEFORE AFTER
 
-REPO is a clone of ESTEL, BEFORE and AFTER two commits: chunk 8, and chunk 9 on top of it. The script
+REPO is a clone of ESTEL, BEFORE and AFTER two commits: `main` with chunk 8, and chunk 9 on top of it. The script
 exports the code of both, runs every synthesis and writes the figures and `chunk09_synthesis.md`.
 
 Every run is the default call of a user, `synthesize_from_maps(target, seed=s)`: PyTorch, float32, 100
@@ -14,6 +14,9 @@ is drawn again for each seed; the turbulence map and the sky are one target with
 Three variants. "before": chunk 8 (white start, pre-filtered target, `var` in the loss, L-BFGS on the
 field, cut at the mode number of the shorter side). "after": chunk 9. "start": chunk 9 with the variable
 of LF70 switched off, to tell what the start brings from what the variable brings.
+
+The last three targets are those that go against chunk 9: a peak at large scale and a plane wave with a
+weak noise, worse than before at 100 iterations, and nothing at small scales, unfinished there. They are the targets of `chunk09_start.py`, same seeds.
 
 The two losses are not the same function: before, the target is pre-filtered and `var` counts. So the
 curves of a panel are read against their own dashed line, the loss of an independent realisation of the
@@ -32,7 +35,7 @@ HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
 SEEDS = range(3)
 MAX_ITER = 100
-VARIANTS = {"before": "before (chunk 8)", "start": "new start only", "after": "after (chunk 9)"}
+VARIANTS = {"before": "before (main)", "start": "without the variable", "after": "after (chunk 9)"}
 TARGETS = {
     "gauss-0": "Gaussian, index 0 (white), 64 × 64",
     "gauss-2": "Gaussian, index 2, 64 × 64",
@@ -42,7 +45,11 @@ TARGETS = {
     "blobs": "six smooth blobs, 64 × 64",
     "rectangle-2": "Gaussian, index 2, 32 × 128",
     "sky": "lognormal sky, nside 16",
+    "peak": "peak at large scale, 64 × 64",
+    "nosmall": "no small scales, 64 × 64",
+    "sinus": "plane wave, weak noise, 64 × 64",
 }
+AGAINST = {"peak": "Worse: ", "nosmall": "Unfinished: ", "sinus": "Worse: "}
 NOT_DRAWN = ("turbulence", "sky")  # one target: no independent realisation
 
 
@@ -66,6 +73,17 @@ def draw(name, rng):
     if kind == "lognormal":
         return np.exp(gaussian((64, 64), float(index), rng))
     y, x = np.indices((64, 64))
+    if name == "sinus":
+        wave = np.sqrt(2.0) * np.sin(2 * np.pi * (5 * y / 64 + 3 * x / 64) + rng.uniform(0, 6.28))
+        return wave + rng.standard_normal((64, 64)) / np.sqrt(70.0)
+    if name in AGAINST:
+        f = np.hypot(*np.meshgrid(np.fft.fftfreq(64), np.fft.fftfreq(64), indexing="ij"))
+        safe = np.where(f > 0, f, 1.0)
+        if name == "peak":
+            power = np.where(f > 0, safe**-2.0, 0.0) * np.where((f * 64 > 3.5) & (f * 64 < 4.5), 100.0, 1.0)
+        else:
+            power = np.where((f > 0) & (f < 0.1), 1.0, 0.0)
+        return np.fft.ifft2(np.fft.fft2(rng.standard_normal((64, 64))) * np.sqrt(power)).real
     out = np.zeros((64, 64))
     for cy, cx in rng.uniform(0, 64, (6, 2)):
         dy, dx = ((d + 32) % 64 - 32 for d in (y - cy, x - cx))
@@ -207,8 +225,8 @@ COLOUR = {"before": "#f47230", "start": "#8f8f8f", "after": "#257de0"}
 def plot_losses(plt, runs):
     import numpy as np
 
-    fig, axes = plt.subplots(2, 4, figsize=(14, 6.8), sharex=True)
-    for ax, (name, title) in zip(axes.flat, TARGETS.items(), strict=True):
+    fig, axes = plt.subplots(3, 4, figsize=(14, 10), sharex=True)
+    for ax, (name, title) in zip(axes.flat[:11], TARGETS.items(), strict=True):
         for variant, label in VARIANTS.items():
             z = runs[variant, name]
             for s in SEEDS:
@@ -221,23 +239,26 @@ def plot_losses(plt, runs):
         ax.set_yscale("log")
         ax.set_xscale("log")
         ax.set_xticks([1, 3, 10, 30, 100], ["1", "3", "10", "30", "100"])
-        ax.set_title(title, fontsize=10.5, loc="left")
-    for ax in axes[1]:
+        ax.set_title(AGAINST.get(name, "") + title, fontsize=10.5, loc="left",
+                     weight="bold" if name in AGAINST else "normal")
+    axes[2, 3].axis("off")
+    axes[1, 3].tick_params(labelbottom=True)
+    for ax in (*axes[2, :3], axes[1, 3]):
         ax.set_xlabel("iteration of L-BFGS")
     for ax in axes[:, 0]:
         ax.set_ylabel("loss (dimensionless)")
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, ncol=5, frameon=False, loc="lower center")
+    axes[2, 3].legend(handles, labels, frameon=False, loc="center left")
     fig.suptitle("Loss of a default synthesis, three seeds per target", x=0.01, ha="left", fontsize=13)
-    fig.tight_layout(rect=(0, 0.05, 1, 1))
+    fig.tight_layout()
     fig.savefig(HERE / "chunk09_losses.png", dpi=140, facecolor="white")
 
 
 def plot_fields(plt, runs, root):
     import numpy as np
 
-    shown = ("gauss-0", "gauss-4", "turbulence", "rectangle-2", "sky")
-    fig = plt.figure(figsize=(15, 9.6))
+    shown = ("gauss-0", "gauss-4", "turbulence", "rectangle-2", "sinus", "sky")
+    fig = plt.figure(figsize=(18, 9.6))
     grid = fig.add_gridspec(4, len(shown), height_ratios=[1, 1, 1, 1.5], hspace=0.32, wspace=0.28)
     for column, name in enumerate(shown):
         target = target_of(name, 0, root)
@@ -255,7 +276,8 @@ def plot_fields(plt, runs, root):
             for side in ax.spines.values():
                 side.set_visible(False)
             if row == 0:
-                ax.set_title(TARGETS[name].replace(", ", "\n", 1), fontsize=10, loc="left")
+                ax.set_title(AGAINST.get(name, "") + TARGETS[name].replace(", ", "\n", 1),
+                             fontsize=10, loc="left", weight="bold" if name in AGAINST else "normal")
             if column == 0:
                 ax.set_ylabel({"target": "target", "before": "before", "after": "after"}[label], fontsize=11)
         ax = fig.add_subplot(grid[3, column])
@@ -312,10 +334,10 @@ def table(runs, root):
     scores = {v: json.loads((DATA / f"score-{v}.json").read_text()) for v in ("before", "after")}
     its = (10, 30, 100)
     lines = ["Median over three seeds (smallest to largest). The two columns \"Final field\" score the field "
-             "after the pre-filter of the version whose loss it is: the power that chunk 8 leaves beyond the "
+             "after the pre-filter of the version whose loss it is: the power that `main` leaves beyond the "
              "disc is not in them.", "",
              "| Target | Variant | " + " | ".join(f"Loss after {i}" for i in its)
-             + " | Another realisation | Final field, loss of chunk 8 | Final field, loss of chunk 9 "
+             + " | Another realisation | Final field, loss of main | Final field, loss of chunk 9 "
              "| Variance inside the disc, over the target's | Variance beyond it, over the field's |",
              "| --- " * 10 + "|"]
 
