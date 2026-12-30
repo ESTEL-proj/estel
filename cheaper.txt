@@ -1,0 +1,4 @@
+scattered 0.016 J=3: 2 sets of coefficients among 100 maps; shared 933 ms 2376 operations; today 1637 ms 103660 operations; groups 1174 ms 3607 operations; table 839 ms 2262 operations; differences 0.0e+00 0.0e+00
+clouds 0.100 J=3: 6 sets of coefficients among 100 maps; shared 842 ms 2442 operations; today 2686 ms 86516 operations; groups 1128 ms 7717 operations; table 2169 ms 2262 operations; differences 0.0e+00 0.0e+00
+clouds 0.100 J=5: 14 sets of coefficients among 100 maps; shared 1916 ms 2688 operations; today 2627 ms 104238 operations; groups 1407 ms 16473 operations; table 1192 ms 2798 operations; differences 0.0e+00 0.0e+00
+clouds 0.300 J=5: 24 sets of coefficients among 100 maps; shared 1252 ms 1982 operations; today 3951 ms 94299 operations; groups 2727 ms 25252 operations; table 1085 ms 2519 operations; differences 0.0e+00 0.0e+00
