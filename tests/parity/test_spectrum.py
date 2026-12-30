@@ -19,10 +19,10 @@ by default for 2D data), at the J of the configuration, with STL's ``standardize
 with ``norm="self"`` then ``norm="ref"`` (task T2.19). In its open configurations, S3, S4 and the
 vectors, whose values LF57 changed on purpose (maths.md M-CROP), the families LF33 changed (maths.md
 M-COV: var and its reference everywhere, S1, S2 and the s2 reference with a mask or open, S3 and S4
-with a mask, the vectors where one of them moves), and the spectrum and its reference (LF49), are no
-longer compared (``tests/parity/_compare.py``, ``REMOVED``); the other families and references are.
-STL has no low-pass scale: the grids and vectors are compared on the wavelet terms, every entry of
-STL's (LF6).
+with a mask), and the spectrum and its reference (LF49), are no longer compared
+(``tests/parity/_compare.py``, ``REMOVED``), nor is any flat vector, the canonical set since LF20;
+the other families and references are. STL has no low-pass scale: the grids are compared on the
+wavelet terms, every entry of STL's (LF6).
 
 Every array is compared with ``assert_parity`` (same shape, NaN at the same positions, the
 tolerances of transfer document, Part II, §14.3) in the run's dtype: float64, and float32 for the
@@ -48,9 +48,9 @@ from tests.parity._compare import (
     assert_parity,
     compares,
     load_fixture,
-    lowpass_in_vector,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
 )
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-NORM", "M-FLAT")
@@ -194,8 +194,8 @@ def _without_a_diagonal(name: str) -> bool:
 )
 def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None:
     """``STOperator`` with the spectrum: the estimator, the positions, ``store`` and ``load`` of
-    every family, the three references and the four vectors (maths.md §1.9, M-NORM, M-FLAT), but
-    the families and vectors whose values changed on purpose (``compares``)."""
+    every family and the three references (maths.md §1.9, M-NORM), but the families whose values
+    changed on purpose (``compares``)."""
     arrays = _arrays(STATISTICS)
     run = _run(name, dtype)
     spectrum = getattr(run.store_op.plan, "spectrum", None)
@@ -208,6 +208,8 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
             actual, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{which}_{family}"]
             if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
                 actual = wavelet_terms(actual, expected, family)
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                actual, expected = (without_cross_s1(g, dtype) for g in (actual, expected))
             assert_parity(actual, expected, dtype)
     reference = run.store._reference
     assert reference is not None
@@ -219,24 +221,8 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
         assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref, dtype)
     if compares(STATISTICS, name, "PS"):
         assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
-    if not compares(STATISTICS, name, "vector"):
-        return
-    # The vectors without the terms of the low-pass scale, which STL does not compute (LF6).
-    grids = {f: _numpy(run.store.full_grid(f)) for f in FAMILIES}
-    averaged = {f: grid.mean(axis=0, keepdims=True) for f, grid in grids.items()}
-    vectors = {
-        "vector": (run.store._to_complex_vector(), grids, False),
-        "vector_real": (run.store.to_vector(), grids, True),
-        "vector_batch_mean": (
-            run.store._to_complex_vector(mean_along_batch=True),
-            averaged,
-            False,
-        ),
-        "load_vector": (run.load._to_complex_vector(), grids, False),
-    }
-    for key, (vector, of_vector, flat) in vectors.items():
-        lowpass = lowpass_in_vector(of_vector, FAMILIES, flatten_complex=flat)
-        assert_parity(_numpy(vector)[~lowpass], arrays[f"{name}_{key}"], dtype)
+    # The vectors of these statistics are the canonical set (maths.md M-CANON; LF20), no longer
+    # STL's: the oracle checks them (tests/spec/test_flatten.py, tests/spec/test_statistics.py).
 
 
 @pytest.mark.parametrize("name", [n for n in _statistics_configs() if _without_a_diagonal(n)])

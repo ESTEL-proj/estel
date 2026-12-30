@@ -1,6 +1,6 @@
 """Spec parity of the power spectrum of 1D and 2D data: ``STOperator`` with the spectrum against
 the oracle ``estel._spec.spectra`` (tasks T4.1, T4.6, issues #24, #191; LF10 for 1D data;
-LF49 for the frequency of each mode; maths.md §1.9, §1.16, §2.7, M-NORM, M-FLAT;
+LF49 for the frequency of each mode; maths.md §1.9, §1.19, §2.7, M-NORM, M-FLAT;
 reference, §4.2, §5.1).
 
 Small seeded cases, 16 x 16, 16 x 24 or 32 x 32 pixels, or 16 to 64 pixels in 1D, two channels,
@@ -148,7 +148,7 @@ ODD_PAIRS = ((0, 0), (0, 1), (1, 1))
 def test_spectrum_on_odd_sizes_equals_the_oracle(
     shape: tuple[int, ...], method: str, dtype: DType
 ) -> None:
-    """On odd sizes every estimator equals the oracle (LF61; maths.md §1.9, "Band maps"; §1.16;
+    """On odd sizes every estimator equals the oracle (LF61; maths.md §1.9, "Band maps"; §1.19;
     OP-20, closed), and a band map has the shape of its data: the inverse FFT is given the sizes.
     Through the bricks of the spectrum (its plan, its filters, ``spectrum_floats_cartesian``), at J
     = 2, and not through ``STOperator``, whose scattering statistics refuse an odd size when J ≥ 2

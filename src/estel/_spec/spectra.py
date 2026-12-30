@@ -1,5 +1,5 @@
 # AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
-"""The oracle of the power spectrum: sections 1.9 (2D, M-PS-2D), 1.16 (2D and 1D, M-PS-FREQ) and
+"""The oracle of the power spectrum: sections 1.9 (2D, M-PS-2D), 1.19 (2D and 1D, M-PS-FREQ) and
 2.7 (1D, M-PS-1D) of ``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather
@@ -33,7 +33,7 @@ the flattened vectors) is in ``cartesian`` (``spec_apply``, which calls
 **1D data** (LF10), after the 2D functions: the spectrum of 1D data, M-PS-1D
 (``spec_spectrum_bins_1d``, ``spec_borders_1d``, ``spec_spectra_1d``), as it was before LF49.
 
-**The physical frequency of each mode** (LF49), last: M-PS-FREQ (§1.16), the spectrum of 2D and 1D
+**The physical frequency of each mode** (LF49), last: M-PS-FREQ (§1.19), the spectrum of 2D and 1D
 data that the library computes (``spec_mode_frequencies_2d``, ``spec_spectrum_bins_frequency_2d``,
 ``spec_spectra_frequency_2d``; ``spec_spectrum_bins_frequency_1d``, ``spec_spectra_frequency_1d``).
 Its frequencies are in cycles per pixel. The 2D functions of M-PS-2D, the rule of 1.0.0 and of STL,

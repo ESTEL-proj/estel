@@ -114,10 +114,10 @@ def test_a_masked_sky_takes_its_means_with_the_windows_of_the_level(
     assert set(plan.centring.second_layer) == {0, 1, 2}
     zero = np.zeros((1, 1, data.shape[-1]))
     wavelet = healpix.spec_windows_centred_healpix(
-        2, healpix.spec_maps_healpix(zero, 4, cell_ids, 2, 2, data.mask)
+        2, healpix.spec_maps_linear_healpix(zero, 4, cell_ids, 2, 2, data.mask)
     )
     lowpass = healpix.spec_windows_lowpass_healpix(
-        2, healpix.spec_maps_lowpass_healpix(zero, 4, cell_ids, 2, 2, data.mask)
+        2, healpix.spec_maps_lowpass_linear_healpix(zero, 4, cell_ids, 2, 2, data.mask)
     )
     oracle = {
         j3: [wavelet["first"][j3], *(wavelet["second"][j2, j3] for j2 in range(j3 + 1))]

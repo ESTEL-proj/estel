@@ -32,8 +32,8 @@ In ``seeded``, open, S3, S4 and the vectors, whose values LF57 changed on purpos
 M-CROP), and S1, S2 and the s2 reference, which LF33 changed (maths.md M-COV), are no longer
 compared (``tests/parity/_compare.py``, ``REMOVED``); its other families, the standardisation and
 the reference of var are. In both, the spectrum and its reference are no longer compared, since
-LF49 bins each mode at its physical frequency (maths.md M-PS-FREQ); the vectors of ``turbulence``
-are, without their spectrum. STL has no low-pass scale: the grids and
+LF49 bins each mode at its physical frequency (maths.md M-PS-FREQ); the vector of the reduced
+statistics of ``turbulence`` is, without its spectrum. STL has no low-pass scale: the grids and
 vectors are compared on the wavelet terms, every entry of STL's (LF6).
 
 The configurations are named here rather than read from the manifest at collection, so that
@@ -209,33 +209,21 @@ def test_default_reductions_equal_stl(name: str, dtype: DType) -> None:
 
 
 @pytest.mark.parametrize(("name", "dtype"), _configs(whole=True))
-def test_default_vectors_equal_stl(name: str, dtype: DType) -> None:
-    """The five flat vectors of the case (M-FLAT), without the terms of the low-pass scale, which
-    STL does not compute (LF6), and without the spectrum, their end, which is no longer STL's
-    (LF49)."""
+def test_default_reduced_vector_equals_stl(name: str, dtype: DType) -> None:
+    """The flat vector of the reduced statistics of the case (M-FLAT), without the terms of the
+    low-pass scale, which STL does not compute (LF6), and without the spectrum, its end, which is
+    no longer STL's (LF49). The four vectors of the statistics that are not reduced are the
+    canonical set (maths.md M-CANON; LF20), no longer STL's: the oracle checks them
+    (``tests/spec/test_flatten.py``)."""
     run = _run(name, dtype)
     reduced = run.reduced["iso_angular_scale"]
-    grids = {f: _numpy(run.store.full_grid(f)) for f in FAMILIES}
-    averaged = {f: grid.mean(axis=0, keepdims=True) for f, grid in grids.items()}
     of_reduced = {f: _numpy(reduced.full_grid(f)) for f in FAMILIES}
-    vectors = {
-        "vector": (run.store._to_complex_vector(), grids, False),
-        "vector_real": (run.store.to_vector(), grids, True),
-        "vector_batch_mean": (
-            run.store._to_complex_vector(mean_along_batch=True),
-            averaged,
-            False,
-        ),
-        "load_vector": (run.load._to_complex_vector(), grids, False),
-        "vector_reduced": (reduced.to_vector(), of_reduced, True),
-    }
-    for key, (vector, of_vector, flat) in vectors.items():
-        lowpass = lowpass_in_vector(of_vector, FAMILIES, flatten_complex=flat)
-        found, expected = _numpy(vector)[~lowpass], run.arrays[f"{name}_{key}"]
-        assert found.shape == expected.shape
-        assert_parity(
-            without_spectrum(found, of_vector), without_spectrum(expected, of_vector), dtype
-        )
+    lowpass = lowpass_in_vector(of_reduced, FAMILIES, flatten_complex=True)
+    found, expected = _numpy(reduced.to_vector())[~lowpass], run.arrays[f"{name}_vector_reduced"]
+    assert found.shape == expected.shape
+    assert_parity(
+        without_spectrum(found, of_reduced), without_spectrum(expected, of_reduced), dtype
+    )
 
 
 def test_fixture_covers_the_default_path() -> None:

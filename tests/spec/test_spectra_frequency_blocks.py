@@ -1,5 +1,5 @@
 """The oracle of the power spectrum of 1D data, each mode binned at its physical frequency (LF49,
-task 5; ``docs/maths.md`` §1.16, M-PS-FREQ, "1D data"). Tensor products come with LF10's task 5.
+task 5; ``docs/maths.md`` §1.19, M-PS-FREQ, "1D data"). Tensor products come with LF10's task 5.
 
 The 2D part of the entry is tested in ``test_spectra_frequency.py``. Here the oracle is checked on
 what is known apart from it:

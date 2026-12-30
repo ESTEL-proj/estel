@@ -1,5 +1,5 @@
 """The oracle of the 2D power spectrum binned at the physical frequency of each mode (LF49;
-``docs/maths.md`` §1.16, M-PS-FREQ).
+``docs/maths.md`` §1.19, M-PS-FREQ).
 
 STL bins the rounded radial frequency (M-PS-2D), so no fixture holds these spectra. The oracle is
 checked on what is known apart from it:

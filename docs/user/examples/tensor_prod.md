@@ -46,7 +46,11 @@ plt.show()
 one boundary condition per block. Missing values go in `mask`, a boolean array of the spatial
 shape or a list with one entry per block, read as their union, for example `mask=[land, None]`
 for a land mask shared by every time step; a mask may vary along every block, a storm in space
-and time. This movie has none:
+and time. The masks of a tensor product go down the scales by another rule than those of
+{py:class}`~estel.Data1D` and {py:class}`~estel.Data2D`, so with missing values a tensor product
+of a single block does not give the statistics of its 1D or 2D data from scale 2 on: with 5 % of
+scattered pixels missing, S2 differs by 1 to 12 %, and by far more under gaps, tens of percent at
+the coarse scales. This movie has no missing value:
 
 ```{code-cell} ipython3
 data = estel.DataTensorProd(movie, [estel.Data2D, estel.Data1D], pbc=[True, True])

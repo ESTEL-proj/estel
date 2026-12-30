@@ -1,5 +1,5 @@
 """The bins of the power spectrum of a Cartesian grid, 1D or 2D, built once in NumPy with the plan
-(maths.md §1.9, "Frequencies and bins" and the border of ``pbc_mask``; §1.16, M-PS-FREQ; §2.7,
+(maths.md §1.9, "Frequencies and bins" and the border of ``pbc_mask``; §1.19, M-PS-FREQ; §2.7,
 M-PS-1D; transfer document, Part II, §12.8; tasks T4.1, LF10 and LF49).
 
 :func:`log_gaussian_bins_cartesian` gives, for data of a geometry and a spatial shape, (N₁, N₂) or
@@ -39,7 +39,7 @@ from ..data._static import read_only
 
 CENTRE_FREQUENCY_CARTESIAN = 1.0 / (2.0 * math.sqrt(2.0))
 """ξ₀ = 1/(2√2) cycles per pixel, the centre of the 2D wavelets of scale 0, which sets the band of
-the spectrum (maths.md §1.9, "Range"; §1.16; §2.7)."""
+the spectrum (maths.md §1.9, "Range"; §1.19; §2.7)."""
 
 ENERGY_FRACTION_CARTESIAN = 0.60
 """The fraction of the energy of the kernel of a bin within its border (maths.md §1.9, §2.7; OP-21:
@@ -132,7 +132,7 @@ def _asymptotic(x: NDArray[np.float64]) -> NDArray[np.float64]:
 
 @dataclass(frozen=True, eq=False)
 class SpectrumBinsCartesian:
-    """The static tables of the spectrum of one Cartesian grid and range (maths.md §1.9, §1.16,
+    """The static tables of the spectrum of one Cartesian grid and range (maths.md §1.9, §1.19,
     §2.7), in cycles per pixel, float64, read-only. Built by :func:`log_gaussian_bins_cartesian`,
     cached. ``*half`` is the shape of the half plane of the real FFT: ``(N₁, ⌊N₂/2⌋ + 1)`` in 2D,
     ``(⌊N/2⌋ + 1,)`` in 1D."""
@@ -224,7 +224,7 @@ def log_gaussian_bins_cartesian(
 ) -> SpectrumBinsCartesian:
     """The :class:`SpectrumBinsCartesian` of data of the class ``geometry`` and of
     ``spatial_shape``, even or odd, with the range ``J`` (the J of the operator) and ``Jmin``
-    (J_min) and ``n_bins`` bins (maths.md §1.9, §1.16, §2.7; STL
+    (J_min) and ``n_bins`` bins (maths.md §1.9, §1.19, §2.7; STL
     ``_build_log_gaussian_bin_masks``, but for the frequency of each mode, which STL rounds, and
     ``estimate_pbc_border_crop``). The arguments were checked by the plan
     (``spectra._estimators.build_spectrum_plan_cartesian``)."""

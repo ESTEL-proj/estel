@@ -1,5 +1,5 @@
 """The bins of the power spectrum and the Bessel function J₀ of the library (task T4.1,
-issue #24; LF10, LF49; maths.md §1.9, §1.16, §2.7; decision on #149).
+issue #24; LF10, LF49; maths.md §1.9, §1.19, §2.7; decision on #149).
 
 The bins of 2D and 1D data are compared with the oracle here, and the band, the centres and the
 borders of 2D data with STL's in ``tests/parity/test_spectrum.py``. Also here: J₀, which the library
@@ -99,7 +99,7 @@ def test_bins_of_2d_data_equal_the_oracle(
     n_bins: int,
 ) -> None:
     """The tables of 2D data, on the half plane, against the oracle, on the full plane (maths.md
-    §1.16): the frequency of each mode, the modes kept, those of the circle of 1/2 cycle per
+    §1.19): the frequency of each mode, the modes kept, those of the circle of 1/2 cycle per
     pixel included ((±6, ±8) and (±8, ±6) at 20 x 20), the centres, the window of each bin at
     each mode, Z_b, and the borders; squares, rectangles and odd sizes."""
     bins = log_gaussian_bins_cartesian(Data2D, shape, J, Jmin, n_bins)
@@ -147,7 +147,7 @@ def test_modes_of_one_physical_frequency_have_one_weight() -> None:
 )
 def test_bins_of_1d_data_equal_the_oracle(n: int, J: int, Jmin: int, n_bins: int) -> None:  # noqa: N803
     """The tables of 1D data, on the half line, against the oracle, on the N modes: the frequency
-    k / N of each mode, exact on even and odd sizes (maths.md §1.16), every mode kept, with its
+    k / N of each mode, exact on even and odd sizes (maths.md §1.19), every mode kept, with its
     weight, the centres, the windows, Z_b, and the borders β_b, integers that must be equal and
     are those of maths.md §2.7, their windows read at k / (2 N_max)."""
     bins = log_gaussian_bins_cartesian(Data1D, (n,), J, Jmin, n_bins)

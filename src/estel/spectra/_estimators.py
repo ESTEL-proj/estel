@@ -1,6 +1,6 @@
 """The bricks of the power spectrum of a Cartesian grid, 1D or 2D: its plan, its filters, the
 four estimators of STL v1.6.0 and the automatic choice (maths.md §1.9, "Estimators", "Choice of
-estimator"; §1.16, M-PS-FREQ; §2.7, M-PS-1D; transfer document, Part II, §12.8; tasks T4.1, T7.9,
+estimator"; §1.19, M-PS-FREQ; §2.7, M-PS-1D; transfer document, Part II, §12.8; tasks T4.1, T7.9,
 LF10 and LF49).
 
 The plan (:class:`SpectrumEstimatorPlanCartesian`, :func:`build_spectrum_plan_cartesian`) is the
@@ -21,7 +21,7 @@ chunks of ``"PS"``:
 
 * :func:`estimate_fft_cartesian`: PS_b = Σ_m w(m) W_b(m) Re(x̂_{c₁}(m) conj(x̂_{c₂}(m))) / Z_b,
   over the modes m of the half plane, W_b(m) the window at the frequency of m in cycles per
-  pixel (maths.md §1.16), w(m) the number of modes of the full plane it stands for;
+  pixel (maths.md §1.19), w(m) the number of modes of the full plane it stands for;
 * :func:`estimate_bands_cartesian`: the band maps f_b = ``irfftn(x̂ √W_b)``, given the sizes of the
   data, even or odd (LF61), and the weighted sums of their products, the weights told apart by
   the estimator: the hard border mask M_b (``pbc_mask``), the observed pixels O, after the

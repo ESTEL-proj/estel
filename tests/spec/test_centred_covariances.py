@@ -39,9 +39,11 @@ import pytest
 from numpy.typing import NDArray
 
 from estel._spec import cartesian, common, healpix, tensor_prod
+from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-COV")
+# In one worker: the tests share ``_statistics_of`` and the like, computed once per process.
+pytestmark = [pytest.mark.maths("M-COV"), pytest.mark.xdist_group("spec_centred_covariances")]
 Bool = NDArray[np.bool_]
 SCATTERING = ("S1", "S2", "S3", "S4")
 
@@ -291,7 +293,7 @@ def _maps_and_windows(case: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
     invalid, x = case.get("invalid"), case["x"]
     if case["geometry"] == "cartesian":
         field, _ = common.spec_centre_data(x, case["ndim"], invalid, False)
-        maps = cartesian.spec_maps_cartesian(
+        maps = cartesian.spec_maps_linear_cartesian(
             field, case["ndim"], case["J"], case["L"], case["pbc"], invalid
         )
         windows = cartesian.spec_windows_centred_cartesian(
@@ -308,7 +310,7 @@ def _maps_and_windows(case: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
         )
         return maps, windows
     field, _ = common.spec_centre_data(x, 1, invalid, False)
-    maps = healpix.spec_maps_healpix(
+    maps = healpix.spec_maps_linear_healpix(
         field, case["nside"], case.get("cell_ids"), case["J"], case["L"], invalid
     )
     return maps, healpix.spec_windows_centred_healpix(case["J"], maps)
@@ -334,18 +336,19 @@ def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
 def _direct_first(z1: Any, z2: Any, window: Bool, auto: bool) -> Any:
     """S1 over the window of its map: the mean of |z| (auto), or of r1 r2* (cross, M-S1), with
     no correction; NaN when the window is empty or has one pixel, as its S2 (M-COV, "The
-    window")."""
+    window"). The cross term is written here from the pixels of the window alone: each map
+    divided by the root of its modulus plus 10⁻⁸ times the mean of that modulus over the window
+    (M-S1-EPS); no map of these cases is null."""
+    inside1, inside2 = z1[..., window], z2[..., window]
+    if inside1.shape[-1] < 2:
+        return np.full(inside1.shape[:-1], np.nan)
     if auto:
-        first = np.abs(z1)
-    else:
-        with np.errstate(invalid="ignore"):  # NaN at the invalid pixels, outside the window
-            first = (z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)) * np.conj(
-                z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-            )
-    inside = first[..., window]
-    if inside.shape[-1] < 2:
-        return np.full(inside.shape[:-1], np.nan)
-    return inside.mean(axis=-1)
+        return np.abs(inside1).mean(axis=-1)
+    ratios = []
+    for inside in (inside1, inside2):
+        modulus = np.abs(inside)
+        ratios.append(inside / np.sqrt(modulus + 1e-8 * modulus.mean(axis=-1, keepdims=True)))
+    return (ratios[0] * np.conj(ratios[1])).mean(axis=-1)
 
 
 def _pair_windows(windows: dict[str, Any]) -> dict[str, Any]:
@@ -495,7 +498,8 @@ class TestShift:
 
 
 class TestPeriodicAsBefore:
-    """Periodic data without mask and without low-pass terms keep S1 to S4 of 1.0.0."""
+    """Periodic data without mask and without low-pass terms keep S1 to S4 of 1.0.0, whose cross
+    S1 takes the ε of M-S1-EPS in the oracle (LF28)."""
 
     @pytest.mark.parametrize(
         ("x", "ndim", "J", "L"),
@@ -647,17 +651,33 @@ class TestMaskedMaps:
     nothing: S1, never corrected, is that of 1.0.0 (on a tensor product the low-pass map centred
     over its valid pixels, as 1.0.0 does); and the second moments G of the second-layer maps,
     taken over the windows of the pairs of 1.0.0, are S3 and S4 of 1.0.0, which are not
-    corrected."""
+    corrected.
+
+    With the masks of 1.0.0 on 1D data (``tests/_mask_rule.py``): since LF52 those of the
+    statistics have one threshold after linear downsamplings, where 1.0.0 has one at every step; on
+    the 2D and HEALPix cases, of J = 2, one step, the two are the same."""
 
     @pytest.mark.parametrize("name", MASKED_PERIODIC_CASES)
-    def test_s1_is_that_of_1_0_0(self, name: str) -> None:
-        _close(_statistics_of(name)["S1"], _statistics_1_0_0(name)["S1"])
+    def test_s1_is_that_of_1_0_0(self, name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        case = CASES[name]
+        if case.get("ndim") == 1:
+            use_the_rule_of_1_0_0(monkeypatch)
+            actual = _statistics(case)["S1"]
+        else:
+            actual = _statistics_of(name)["S1"]
+        _close(actual, _statistics_1_0_0(name)["S1"])
 
     @pytest.mark.parametrize("name", MASKED_PERIODIC_CASES)
     @pytest.mark.parametrize("family", ["S3", "S4"])
-    def test_the_second_layer_is_that_of_1_0_0(self, name: str, family: str) -> None:
+    def test_the_second_layer_is_that_of_1_0_0(
+        self, name: str, family: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         expected = _statistics_1_0_0(name)[family]
-        actual = _raw_second_layer(name)[family]
+        if CASES[name].get("ndim") == 1:
+            use_the_rule_of_1_0_0(monkeypatch)
+            actual = _raw_second_layer.__wrapped__(name)[family]  # not kept: the maps of 1.0.0
+        else:
+            actual = _raw_second_layer(name)[family]
         assert np.isfinite(expected).any()
         _close(actual, expected)
 
@@ -983,14 +1003,14 @@ class TestOnePixel:
         _close(common.spec_first_moment_window(first, np.array(window)), [expected])
 
     def test_a_wavelet_scale_over_one_pixel_is_left_out(self) -> None:
-        """1D, open, 32 pixels, J = 3, pixels 7 and 8 missing: the window of W_2 x keeps one
+        """1D, open, 32 pixels, J = 3, pixels 7 to 9 missing: the window of W_2 x keeps one
         pixel. Its S1 and its S2 are NaN, not 0 for S2, so that what M-NORM divides by that S2 is
         NaN: S1 and S2 at j = 2, S3 with j2 or j3 = 2, S4 with j1 or j2 = 2. Nothing is infinite."""
-        invalid = _mask((32,), [(7,), (8,)])
+        invalid = _mask((32,), [(7,), (8,), (9,)])
         case = {"geometry": "cartesian", "x": X_LARGE_1D[..., :32], "ndim": 1, "J": 3, "L": 2,
                 "pbc": False, "invalid": invalid}  # fmt: skip
         _, windows = _maps_and_windows(case)
-        assert [int(w.sum()) for w in windows["first"]] == [22, 7, 1], "precondition of the case"
+        assert [int(w.sum()) for w in windows["first"]] == [21, 7, 1], "precondition of the case"
         stats = _statistics(case)
         upper = np.triu(np.ones((2, 2), dtype=bool))  # S1 and S2 hold the pairs c1 ≤ c2
         for family in ("S1", "S2"):

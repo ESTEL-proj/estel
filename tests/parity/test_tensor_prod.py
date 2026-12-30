@@ -14,7 +14,8 @@ The fixtures of T3.4 (STL `2D+1D` at ``8f51143``):
   two flat vectors; ESTEL's operators are built with STL's ``standardize=False``.
 
 What ESTEL changed on purpose since (LF57, LF33) is no longer compared (``_compare.REMOVED``): the
-synthesis loss and its gradient (``gradient_tensor_prod``), which hold ``var``, not at all.
+synthesis loss and its gradient (``gradient_tensor_prod``), which hold ``var``, not at all; nor are
+the values of the cross-channel S1 (LF28, ``_compare.without_cross_s1``).
 
 Every comparison is in float64, with the tolerances of transfer document, Part II, §14.3: same
 full-grid shapes, NaN at the same positions, values within rtol 1e-10 and atol 0.1 x rtol x max|STL|
@@ -44,6 +45,7 @@ from tests.parity._compare import (
     read_manifest,
     wavelet_terms_tensor_prod,
     without_changed_s2,
+    without_cross_s1,
     without_removed_means,
 )
 
@@ -116,7 +118,7 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
     are bit for bit those of ``"ST"``, and so are S3 and S4. But what ESTEL changed on purpose
     (``_compare.REMOVED``): on open blocks, S3 and S4, and the S1 and S2 means that the crop of
     M-CROP leaves empty (LF57), which are NaN in ESTEL; ``var``, and the S2 of the scales the
-    plan corrects (LF33, M-COV).
+    plan corrects (LF33, M-COV); the values of the cross-channel S1 (LF28, M-S1-EPS).
 
     Slow: case D, three blocks (2D + 1D + 1D), takes 1.5 s of CPU on one thread; it runs in the
     full tier only."""
@@ -147,6 +149,8 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
             found, grid = (
                 without_changed_s2(g, "scattering_tensor_prod", name) for g in (found, grid)
             )
+        else:  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+            found, grid = without_cross_s1(found), without_cross_s1(grid)
         assert_parity(found, grid)
     for family in ("S3", "S4"):
         if compares("scattering_tensor_prod", name, family):
@@ -203,4 +207,6 @@ def test_normalised_statistics_equal_stl(operator_runs: str) -> None:
                     without_removed_means(g, "statistics_tensor_prod", SINGLE)
                     for g in (found, expected)
                 )
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                found, expected = without_cross_s1(found), without_cross_s1(expected)
             assert_parity(found, expected)
