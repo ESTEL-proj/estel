@@ -153,6 +153,10 @@
       "kind": "method",
       "signature": "(self, mask_st: Any=None) -> Any"
     },
+    "estel.STStatistics.to_xarray": {
+      "kind": "method",
+      "signature": "(self) -> xarray.Dataset"
+    },
     "estel.SYNTHESIS_REFERENCE": {
       "kind": "constant"
     },
@@ -184,6 +188,18 @@
     "estel.__version__": {
       "kind": "constant"
     },
+    "estel.diagnostics.aliasing": {
+      "kind": "function",
+      "signature": "(op: STOperator, N: int) -> float | tuple[float, ...]"
+    },
+    "estel.diagnostics.describe": {
+      "kind": "function",
+      "signature": "(obj: STOperator | STStatistics) -> dict[str, Any]"
+    },
+    "estel.diagnostics.frequency_response": {
+      "kind": "function",
+      "signature": "(op: STOperator, N: int) -> dict[str, NDArray[Any]] | tuple[dict[str, NDArray[Any]], ...]"
+    },
     "estel.functional.scattering": {
       "kind": "function",
       "signature": "(data: Data, plan: STPlan, filters: STFilters, ref: STStatistics | None=None, *, norm: str='self', ref_batch_mean: bool=False) -> STStatistics"
@@ -191,6 +207,14 @@
     "estel.get_backend": {
       "kind": "function",
       "signature": "() -> str"
+    },
+    "estel.plot.coefficients": {
+      "kind": "function",
+      "signature": "(stats: STStatistics | Mapping[str, STStatistics], family: str, *, channel: Sequence[int] | None=None, batch: int | None=None, yscale: str | None=None) -> matplotlib.figure.Figure"
+    },
+    "estel.plot.spectrum": {
+      "kind": "function",
+      "signature": "(stats: STStatistics | Mapping[str, STStatistics], *, channel: Sequence[int] | None=None, batch: int | None=None, yscale: str | None=None) -> matplotlib.figure.Figure"
     },
     "estel.set_backend": {
       "kind": "function",

@@ -33,6 +33,18 @@ Python error: Segmentation fault"). The crash is inside XLA, not in ESTEL. There
 ESTEL does not set this flag itself. The details are in
 [issue #416](https://github.com/ESTEL-proj/estel/issues/416).
 
+The extra `xarray` installs xarray, which {py:meth}`~estel.STStatistics.to_xarray` alone needs:
+
+```bash
+pip install "estel[xarray]"
+```
+
+The extra `plot` installs matplotlib, which the [figures](plots.md) of `estel.plot` alone need:
+
+```bash
+pip install "estel[plot]"
+```
+
 The version of `main`, between releases, installs from the repository:
 
 ```bash

@@ -86,6 +86,10 @@ a loss takes: the canonical set, without the coefficients that equal another one
 tuple(stats.to_vector().shape)
 ```
 
+{py:meth}`~estel.STStatistics.to_xarray` returns the full grids as an xarray `Dataset`, one
+variable per family with named axes, to inspect them with its tools. It needs xarray:
+`pip install "estel[xarray]"`.
+
 ## Synthesis
 
 {py:func}`~estel.synthesize_from_maps` starts from a Gaussian white noise and runs L-BFGS on a
