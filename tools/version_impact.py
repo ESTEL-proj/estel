@@ -28,11 +28,13 @@ Reference counters (reference, §5.3 and §7.2). ``STATISTICS_REFERENCE`` and
 ``SYNTHESIS_REFERENCE`` are integer literals in ``src/estel/_reference.py``; the tool reads them
 on the base branch and on the PR, without importing estel. A PR that changes the references of
 a counter must increase that counter by exactly one, and a PR that changes a counter must change
-its references (the files of ``tests/reference/`` for ``STATISTICS_REFERENCE``, except its code
-and context files, ``*.py`` and ``*.md``: ``is_reference``; ``SYNTHESIS_REFERENCE`` has no
-references yet). A mismatch fails, whatever ``project.version`` the PR declares (decision of the
-maintainer, 5 December 2026); before 1.0.0 it was only reported. No label is involved: the bump
-is in the diff, and CODEOWNERS approves it. Counters absent on the base branch count as 0.
+its references: the files of ``tests/reference/`` for ``STATISTICS_REFERENCE``, and those of its
+subdirectory ``tests/reference/synthesis/`` for ``SYNTHESIS_REFERENCE`` (card W2), which are
+not references of ``STATISTICS_REFERENCE``; in both, except the code and context files, ``*.py``
+and ``*.md`` (``is_reference``). A mismatch fails, whatever ``project.version`` the PR declares
+(decision of the maintainer, 5 December 2026); before 1.0.0 it was only reported. No label is
+involved: the bump is in the diff, and CODEOWNERS approves it. Counters absent on the base
+branch count as 0.
 
 The declared bump is read from the news fragments the branch adds,
 ``changes/<PR>.<major|minor|patch>.md`` (towncrier). The tool fails if there is none, if one
@@ -74,11 +76,12 @@ REPO = Path(__file__).resolve().parents[1]
 LEVELS = ("patch", "minor", "major")
 FRAGMENT_RE = re.compile(r"^changes/(?P<pr>\d+)\.(?P<level>major|minor|patch)\.md$")
 COUNTERS_FILE = "src/estel/_reference.py"
-# Each reference counter and the directory of the references it versions. The synthesis
-# references do not exist yet (after 1.0.0); set their directory in the PR that creates them.
-COUNTERS: dict[str, str | None] = {
+# Each reference counter and the directory of the references it versions. The directory of the
+# synthesis references (card W2) lies in that of the statistics: a file under it is a reference of
+# SYNTHESIS_REFERENCE alone (is_reference).
+COUNTERS: dict[str, str] = {
     "STATISTICS_REFERENCE": "tests/reference/",
-    "SYNTHESIS_REFERENCE": None,
+    "SYNTHESIS_REFERENCE": "tests/reference/synthesis/",
 }
 # The files of a references directory that are not references: the tests of the reference values
 # and their helpers, which live beside their files, and the context files (AGENTS.md, CLAUDE.md).
@@ -125,11 +128,15 @@ class Impact:
 
 def is_reference(path: str, directory: str) -> bool:
     """Whether the repository path ``path`` is a reference file of ``directory``: under it, and
-    neither code nor a context file (``NOT_REFERENCES``), nor Python's bytecode."""
+    neither code nor a context file (``NOT_REFERENCES``), nor Python's bytecode, nor under the
+    directory of another counter that lies in ``directory`` (the synthesis references, in
+    ``tests/reference/synthesis/``, are not references of ``STATISTICS_REFERENCE``)."""
+    nested = (d for d in COUNTERS.values() if d != directory and d.startswith(directory))
     return (
         path.startswith(directory)
         and not path.endswith(NOT_REFERENCES)
         and "/__pycache__/" not in path
+        and not any(path.startswith(d) for d in nested)
     )
 
 
@@ -420,8 +427,8 @@ def check_counters(
         if name not in new:
             continue
         before, after = old.get(name, 0), new[name]
-        references = sorted(p for p in changed if is_reference(p, directory)) if directory else []
-        where = directory or f"the references of {name}"
+        references = sorted(p for p in changed if is_reference(p, directory))
+        where = directory
         values = [f"{where} changed"] if references else []
         values += [f"{name} went from {before} to {after}"] if after != before else []
         if values:
@@ -440,18 +447,11 @@ def check_counters(
                 "and open an issue (AGENTS.md, golden rule 1)."
             )
         elif not references and after != before:
-            if directory is None:
-                mismatch = (
-                    f"{name} changed from {before} to {after}, but {name} has no references "
-                    f"yet. Restore it to {before} in {COUNTERS_FILE}; it is bumped together "
-                    "with the synthesis references, once they exist."
-                )
-            else:
-                mismatch = (
-                    f"{name} changed from {before} to {after}, but {directory} did not change. "
-                    f"A bump of {name} comes with the regenerated references, in the same PR: "
-                    f"restore {name} to {before} in {COUNTERS_FILE}, or add the references."
-                )
+            mismatch = (
+                f"{name} changed from {before} to {after}, but {directory} did not change. "
+                f"A bump of {name} comes with the regenerated references, in the same PR: "
+                f"restore {name} to {before} in {COUNTERS_FILE}, or add the references."
+            )
         if mismatch is not None:  # whatever project.version the PR declares
             impact.errors.append(mismatch)
         elif after != before:

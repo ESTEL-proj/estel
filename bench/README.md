@@ -57,8 +57,9 @@ synthesis only when it exceeds that of the other measures (`synthesis_*`). `--co
 time per evaluation. The losses must be
 finite and the last below the first; the loss after the first iteration must equal that of `main`
 within 1e-3 of it (recorded only with `BENCH_CHECK=oracle`: the oracle has no synthesis); the
-final losses are recorded, since two trajectories of L-BFGS drift apart. On JAX, which has no
-L-BFGS yet (LF1), the run says that the synthesis was not measured.
+final losses are recorded, since two trajectories of L-BFGS drift apart. On JAX, the time of the
+call holds the compilation of the run; a tree older than LF1, where JAX has no L-BFGS, says that the
+synthesis was not measured.
 
 **The default path** (finding P2B-04 of the final review of step 1). A case with
 `defaults = true` runs its operator with its defaults: the standardisation on, applied with
