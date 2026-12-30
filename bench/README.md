@@ -23,14 +23,14 @@ step 1, all but `2d-default-256`, run without power spectrum, without standardis
 | `healpix-masked-64` | HEALPix full sky, `nside` 64, 49,152 pixels, one channel (ESTEL only) | 5, 4 | none (full sky, `pbc = true`) | 10.0 %, five discs of radii 21° to 10° |
 | `2d-default-256` | 256 × 256, one channel, the default path of `STOperator` | 6, 4 | non-periodic | none |
 
-**The cases of step 2** (LF62, task 2): 2D, HEALPix and 2D+1D data at a small and a medium size,
-on the default path of the operator, with one channel and the default J and L of the geometry.
-`2d-default-256` is the small 2D case; the 1D cases come with the spectrum of 1D data (LF10).
-The sizes of the STOC deliverable are those of its script `bench_timings.py`, outside the
-repository.
+**The cases of step 2** (LF62, task 2): each geometry at a small and a medium size, on the
+default path of its operator, with one channel and the default J and L of the geometry.
+`2d-default-256` is the small 2D case. The sizes of the STOC deliverable are those of its script
+`bench_timings.py`, outside the repository.
 
 | Case | Field | J, L | Borders | What it stands for |
 | --- | --- | --- | --- | --- |
+| `1d-default-1024`, `1d-default-4096` | 1D | 8, 1 and 10, 1 | non-periodic | 1D series, with their spectrum |
 | `2d-default-512` | 512 × 512 | 7, 4 | non-periodic | 2D maps, with their spectrum |
 | `healpix-default-32`, `healpix-default-64` | full sky, `nside` 32 and 64 | 4, 4 and 5, 4 | none | HEALPix maps |
 | `tensor-prod-2d1d-default-32` | 32 × 32 × 16 | (3, 2), (4, 2) | non-periodic | space and time, small |
@@ -62,7 +62,7 @@ L-BFGS yet (LF1), the run says that the synthesis was not measured.
 
 **The default path** (finding P2B-04 of the final review of step 1). A case with
 `defaults = true` runs its operator with its defaults: the standardisation on, applied with
-`norm="self"` and, on 2D data, the power spectrum on. On the cases of ESTEL only, the checks also
+`norm="self"` and, on 1D and 2D data, the power spectrum on. On the cases of ESTEL only, the checks also
 compare `var_raw` and `S2_raw`, the variance and S2 before the normalisation: with one channel they
 are 1 once normalised, whatever the field, so that a wrong standardisation or a wrong amplitude of
 the wavelets would not show. The rest
@@ -211,7 +211,8 @@ holds for STL's statistics, where they exist. The largest share of each toleranc
 tolerance) is printed, and recorded with the run (`check_oracle`) with the time of the oracle,
 which runs once per case, in the process of `make bench`, before the measured ones. On an Apple
 M1 Pro, on battery and in Low Power Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on
-`tensor-prod-2d1d-64` and 26.5 s on `healpix-masked-64`.
+`tensor-prod-2d1d-64` and 26.5 s on `healpix-masked-64`. The slowest of step 2 is `1d-default-4096`,
+33 to 57 s, whose spectrum the oracle computes as a direct sum.
 
 **Against STL, where its statistics exist** (reference, §6.3; step 1 only: STL parity retires at
 1.0.0). A container run measures STL beside ESTEL and compares every ESTEL run with it: each

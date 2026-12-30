@@ -19,6 +19,7 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D
 from estel.backend._protocol import Backend, DType
 from estel.data._base import DownsampleWeights
+from estel.data._cartesian import DataCartesian
 from estel.data._masks import build_mask_maps_cartesian
 from estel.wavelets._banks_cartesian import (
     bump_steerable_1d,
@@ -27,7 +28,7 @@ from estel.wavelets._banks_cartesian import (
 )
 from tests._tolerances import COMPLEX, ROUNDING
 
-GEOMETRIES = {2: Data2D, 1: Data1D}
+GEOMETRIES: dict[int, type[DataCartesian]] = {2: Data2D, 1: Data1D}
 
 
 def _assert_close(backend: Backend, actual: Any, expected: NDArray[Any], dtype: str) -> None:
@@ -185,6 +186,8 @@ def test_mother_class_hooks_say_to_override() -> None:
         Data._downsample(None, None, None, 0)  # type: ignore[arg-type]
     with pytest.raises(NotImplementedError, match="overrides"):
         Data._crop_weights(None, 0, 0)  # type: ignore[arg-type]
+    with pytest.raises(NotImplementedError, match="overrides"):
+        Data._spectrum_grids((8,))
 
 
 @pytest.mark.maths("M-SYN-NYQ")

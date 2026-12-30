@@ -122,9 +122,9 @@ from .._config import FloatDType
 from ..backend._protocol import Backend
 from ..data._base import Data
 from ..spectra._estimators import (
-    SpectrumEstimatorPlan2D,
-    build_spectrum_plan_2d,
-    spectrum_only_2d,
+    SpectrumEstimatorPlanCartesian,
+    build_spectrum_plan_cartesian,
+    spectrum_only_cartesian,
 )
 from ..statistics._grid import (
     auto_scales_single_domain,
@@ -364,8 +364,8 @@ class STPlan(_SharedFields):
     M-NORM-TENSORPROD, OP-44; LF26)."""
 
     @property
-    def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
-        """The plan of the 2D power spectrum of the statistics, or ``None`` without it (maths.md
+    def _spectrum_plan(self) -> SpectrumEstimatorPlanCartesian | None:
+        """The plan of the power spectrum of the statistics, or ``None`` without it (maths.md
         M-PS-2D)."""
         raise NotImplementedError
 
@@ -496,9 +496,9 @@ class _PlanFieldsSingleDomain:
     centring: CentringSingleDomain
     """How the plan centres (M-COV, M-WIN; LF33)."""
     _key: tuple[Any, ...] = field(repr=False)
-    spectrum: SpectrumEstimatorPlan2D | None = None
+    spectrum: SpectrumEstimatorPlanCartesian | None = None
     """The power spectrum of the statistics (maths.md §1.9), or ``None`` when they do not hold
-    it (``compute_PS=False``, or data that are not 2D). The loop computes it with the estimators
+    it (``compute_PS=False``, or data without one). The loop computes it with the estimators
     of ``spectra._estimators`` on the field after the standardisation, and
     writes it after the values of the loop, the last floats of the buffer (task T4.1). It reads
     the field as in 1.0.0: not centred when ``standardize=False`` (maths.md M-COV)."""
@@ -604,7 +604,7 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         return self.wavelets.levels
 
     @property
-    def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
+    def _spectrum_plan(self) -> SpectrumEstimatorPlanCartesian | None:
         return self.spectrum
 
     def _check_data(self, data: Data, filters: STFilters) -> None:
@@ -753,11 +753,11 @@ def build_plan_with_tables_single_domain(
     pixel (M-COV, "The window"). ``stacklevel`` places the warnings, as for ``warnings.warn``,
     from the caller of this function: 1 for that caller, 2 for its caller.
 
-    With ``compute_PS``, the statistics also hold the 2D power spectrum (``None``: on 2D data
+    With ``compute_PS``, the statistics also hold the power spectrum (``None``: on 1D and 2D data
     only, the default of ``STOperator``), with ``n_bins`` bins,
     J_min ``Jmin`` and the estimator ``spectrum_method`` (maths.md §1.9;
-    :func:`build_spectrum_plan_2d`); without it, ``n_bins``, ``Jmin`` and ``spectrum_method`` keep
-    their defaults (decision on #148).
+    :func:`build_spectrum_plan_cartesian`); without it, ``n_bins``, ``Jmin`` and ``spectrum_method``
+    keep their defaults (decision on #148).
 
     Beside the plan, the NumPy tables its wavelets were built with
     (:func:`build_wavelet_plan_with_tables_single_domain`), for
@@ -936,18 +936,21 @@ def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) ->
 
 def resolve_compute_ps(compute_ps: object, geometry: type[Data]) -> bool:
     """Whether an operator on data of the class ``geometry`` computes the power spectrum, from
-    its ``compute_PS``: ``None`` (the default) means the spectrum on 2D data and none on other
-    data, where ESTEL 1.0.0 has none (transfer document, Part II, §12.6); True on other data raises
-    :func:`spectrum_only_2d`. The one rule of ``STOperator`` and of the syntheses (M-SYN-OPS)."""
+    its ``compute_PS``: ``None`` (the default) means the spectrum on the data that have one
+    (``Data._has_spectrum``: 1D and 2D data, decision of 25 November 2026 on LF10) and none on
+    others, where True raises :func:`spectrum_only_cartesian`. The one rule of ``STOperator`` and of
+    the syntheses (M-SYN-OPS)."""
     if compute_ps is not None and not isinstance(compute_ps, bool | np.bool_):
         raise TypeError(f"compute_PS={compute_ps!r}: pass True, False or None (the default).")
-    two_d = geometry._geometry == "2d"
-    if compute_ps and not two_d:
+    available = geometry._has_spectrum
+    if compute_ps and not available:
         raise ValueError(
             "compute_PS=True: "
-            + spectrum_only_2d(geometry.__name__, "Pass compute_PS=False, or leave it to None.")
+            + spectrum_only_cartesian(
+                geometry.__name__, "Pass compute_PS=False, or leave it to None."
+            )
         )
-    return two_d if compute_ps is None else bool(compute_ps)
+    return available if compute_ps is None else bool(compute_ps)
 
 
 def _spectrum_single_domain(
@@ -957,13 +960,11 @@ def _spectrum_single_domain(
     n_bins: object,
     jmin: object,
     method: object = "auto",
-) -> SpectrumEstimatorPlan2D | None:
-    """The :class:`SpectrumEstimatorPlan2D` of :func:`build_plan_single_domain`, or ``None`` without
-    ``compute_PS``, whose options must then keep their defaults (decision on #148).
-    ``compute_PS=None`` means the default: the spectrum on 2D data, none on other data, where ESTEL
-    1.0.0 has none (transfer document, Part II, §12.6), and where ``compute_PS=True`` or a spectrum
-    option raises :func:`spectrum_only_2d`."""
-    two_d = wavelets.geometry._geometry == "2d"
+) -> SpectrumEstimatorPlanCartesian | None:
+    """The :class:`SpectrumEstimatorPlanCartesian` of :func:`build_plan_single_domain`, or ``None``
+    without ``compute_PS``, whose options must then keep their defaults (decision on #148).
+    ``compute_PS=None`` means the default: the spectrum on 1D and 2D data, none on data without
+    one, where ``compute_PS=True`` or a spectrum option raises :func:`spectrum_only_cartesian`."""
     if not resolve_compute_ps(compute_ps, wavelets.geometry):
         changed = [
             f"{name}={value!r}"
@@ -974,10 +975,10 @@ def _spectrum_single_domain(
             )
             if value is not default and value != default
         ]
-        if changed and not two_d:
+        if changed and not wavelets.geometry._has_spectrum:
             raise ValueError(
                 f"{', '.join(changed)}: "
-                + spectrum_only_2d(
+                + spectrum_only_cartesian(
                     wavelets.geometry.__name__,
                     "These options act only on the power spectrum, with compute_PS=True; leave "
                     "them to their defaults.",
@@ -989,7 +990,7 @@ def _spectrum_single_domain(
                 "compute_PS=True; leave them to their defaults otherwise (maths.md §1.9)."
             )
         return None
-    return build_spectrum_plan_2d(
+    return build_spectrum_plan_cartesian(
         wavelets.spatial_shape,
         wavelets.geometry,
         J,
@@ -1024,8 +1025,8 @@ class STPlanTensorProd(STPlan):
     _reducible: ClassVar[bool] = False
 
     @property
-    def _spectrum_plan(self) -> SpectrumEstimatorPlan2D | None:
-        return None  # ESTEL 1.0.0 has no spectrum of a tensor product
+    def _spectrum_plan(self) -> SpectrumEstimatorPlanCartesian | None:
+        return None  # tensor products have no spectrum yet (LF10)
 
     @property
     def paired(self) -> tuple[bool, ...]:

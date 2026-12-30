@@ -82,7 +82,7 @@ class STStatistics:
     return.
 
     The families are ``"mean"``, ``"var"``, ``"S1"``, ``"S2"``, ``"S3"`` and ``"S4"`` (maths.md
-    M-MOM, M-S1 to M-S4), and ``"PS"``, the 2D power spectrum, when the operator computes it
+    M-MOM, M-S1 to M-S4), and ``"PS"``, the power spectrum, when the operator computes it
     (maths.md §1.9), each with the batch as its first axis. Read them with
     :meth:`full_grid` and :meth:`select`, flatten them with :meth:`to_vector`, reduce them with
     :meth:`reduce`, and store them with :meth:`save` and :meth:`load`. Every method returns a
@@ -239,7 +239,7 @@ class STStatistics:
         spectrum = self._plan._spectrum_plan
         if spectrum is None or "PS" not in self._layout.names:
             hint = (
-                "compute them with compute_PS=True (2D data)"
+                "compute them with compute_PS=True (1D and 2D data)"
                 if spectrum is None
                 else "select the family PS as well"
             )
