@@ -35,7 +35,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend
-from ..data._base import geometry_class
+from ..data._base import LEADING_AXES, geometry_class
 from ..io import _schema
 from ..scattering._plan import (
     STPlan,
@@ -110,6 +110,7 @@ class STStatistics:
         "_backend",
         "_buffer",
         "_layout",
+        "_leading",
         "_norm",
         "_plan",
         "_reductions",
@@ -129,6 +130,8 @@ class STStatistics:
     _reductions: _Reductions
     _reference: _NormReference | None
     _standardization: tuple[Any, Any] | None
+    _leading: tuple[str, ...]
+    """The leading axes the data were given with (``Data._leading``)."""
 
     def __init__(self) -> None:
         raise TypeError(
@@ -149,6 +152,7 @@ class STStatistics:
         reductions: _Reductions = _NO_REDUCTION,
         reference: _NormReference | None = None,
         standardization: tuple[Any, Any] | None = None,
+        leading: tuple[str, ...] = LEADING_AXES,
     ) -> STStatistics:
         """A new object from parts already validated: no conversion, so that it works inside
         traced code."""
@@ -163,6 +167,7 @@ class STStatistics:
             ("_reductions", reductions),
             ("_reference", reference),
             ("_standardization", standardization),
+            ("_leading", leading),
         ):
             object.__setattr__(new, name, value)
         return new
@@ -174,6 +179,7 @@ class STStatistics:
             "reductions": self._reductions,
             "reference": self._reference,
             "standardization": self._standardization,
+            "leading": self._leading,
         }
         return STStatistics._create(
             buffer, layout, self._plan, self._backend, **{**parts, **changes}
@@ -701,6 +707,7 @@ class STStatistics:
         content = {
             "plan": plan_content,
             "normalization": {"norm": self._norm, "ref_batch_mean": self._ref_batch_mean},
+            "leading_axes": list(self._leading),
             "layout": layout_content,
             "reductions": {
                 "iso": state.iso,
@@ -746,12 +753,13 @@ class STStatistics:
             self._ref_batch_mean,
             self._reductions,
             None if reference is None else reference.static(),
+            self._leading,
         )
         return children, aux
 
     @classmethod
     def _tree_unflatten(cls, aux: tuple[Any, ...], children: tuple[Any, ...]) -> STStatistics:
-        layout, plan, backend, norm, ref_batch_mean, reductions, reference_static = aux
+        layout, plan, backend, norm, ref_batch_mean, reductions, reference_static, leading = aux
         buffer, reference_arrays, standardization = children
         reference = (
             None
@@ -768,6 +776,7 @@ class STStatistics:
             reductions=reductions,
             reference=reference,
             standardization=None if standardization is None else tuple(standardization),
+            leading=leading,
         )
 
     def __repr__(self) -> str:
@@ -1428,7 +1437,20 @@ def _from_payload(
         reductions=reductions,
         reference=reference,
         standardization=standardization,
+        leading=_leading_from_content(content),
     )
+
+
+def _leading_from_content(content: dict[str, Any]) -> tuple[str, ...]:
+    """The leading axes the data of a file were given with (``Data._leading``): both for a file
+    written before LF58, which names none."""
+    names = tuple(content.get("leading_axes", LEADING_AXES))
+    if names not in ((), *((axis,) for axis in LEADING_AXES), LEADING_AXES):
+        raise ValueError(
+            f"this file of statistics names the leading axes {names}, where ESTEL writes some of "
+            f"{LEADING_AXES}, in this order: the file is damaged. Compute the statistics again."
+        )
+    return names
 
 
 # ---------------------------------------------------------------------- after the loop
@@ -1441,6 +1463,7 @@ def finish(
     standardization: tuple[Any, Any] | None,
     norm: str,
     ref_batch_mean: bool,
+    leading: tuple[str, ...] = LEADING_AXES,
 ) -> STStatistics:
     """The one path after the loop, for single-domain data and for tensor products (issue #23,
     "Decisions of the maintainer for T3.2", point 4): the statistics of the raw buffer of the
@@ -1448,7 +1471,8 @@ def finish(
     ``ref_batch_mean``. With ``norm="self"`` the reference is computed from the buffer, averaged
     over the batch with ``ref_batch_mean``, and gradients flow through it; with ``norm="ref"``,
     ``reference``, already checked against the plan (``STPlan._check_reference``), is made a
-    constant. Nothing is checked here: the caller has."""
+    constant. ``leading`` names the leading axes the data were given with. Nothing is checked
+    here: the caller has."""
     backend_name = _registry.backend_of(buffer) or ""
     backend = _registry.backend_named(backend_name)
     layout = plan._layout()
@@ -1469,6 +1493,7 @@ def finish(
         ref_batch_mean=ref_batch_mean,
         reference=reference,
         standardization=standardization,
+        leading=leading,
     )
 
 

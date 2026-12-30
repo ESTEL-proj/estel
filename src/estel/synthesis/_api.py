@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import os
+import warnings
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple, cast
@@ -39,7 +40,6 @@ from .._reference import STATISTICS_REFERENCE, SYNTHESIS_REFERENCE
 from ..backend import _registry
 from ..backend._protocol import Backend, LbfgsState
 from ..data._base import Data, geometry_class
-from ..data._moments import Standardized
 from ..functional._scattering import held_reference
 from ..scattering._filters import STFiltersSingleDomain
 from ..scattering._operator import STOperator
@@ -63,7 +63,6 @@ from ._init import (
     power_law_amplitude_2d,
     scale_gains_2d,
     scaled_to_variance,
-    standardize_target,
     unstandardize,
     variable_amplitude_2d,
 )
@@ -80,7 +79,9 @@ ST_KWARGS = ("J",)
 _SYNTHESIS_TAGS = ("2d", "healpix")
 # The families of the statistics of a synthesis, without the power spectrum (M-SYN-LOSS).
 _FAMILIES = tuple(name for name in FAMILIES if name != "PS")
-# The settings a resumed run must share with the run that wrote its checkpoint.
+# The settings a resumed run must share with the run that wrote its checkpoint. A checkpoint
+# without ``n_terms`` is of a version before LF58, whose loss, from statistics, could be divided by
+# the number of target maps, which nothing else in it says.
 _SAME_RUN = (
     "entry",
     "backend",
@@ -93,6 +94,7 @@ _SAME_RUN = (
     "history_size",
     "spectrum",
     "weights",
+    "n_terms",
     "target_sha256",
 )
 
@@ -100,7 +102,8 @@ _SAME_RUN = (
 class SynthesisResult:
     """The result of ``synthesize_from_maps`` or ``synthesize_from_stats``.
 
-    Read :attr:`field`, the synthesised fields; :attr:`losses`, the loss after each iteration;
+    Read :attr:`field`, the synthesised fields; :attr:`losses`, the loss after each iteration,
+    and :attr:`intensive_losses`, the same per real term of the loss;
     :attr:`n_iter` and :attr:`n_evals`, the iterations and the evaluations of the loss, which
     differ (maths.md M-SYN-LBFGS, OP-74); :attr:`checkpoints`, the files this call wrote; and
     :attr:`manifest`, the settings of the run.
@@ -135,9 +138,12 @@ class SynthesisResult:
     def field(self) -> Any:
         """The synthesised fields, an array of the backend, de-standardised (M-SYN-OUT).
 
-        ``(n_batch, Nc, N1, N2)`` on 2D data, ``(n_batch, Nc, Npix)`` on HEALPix data, without
-        the batch axis if ``n_batch`` is 1, and without the channel axis from maps if the target
-        was a 2D array, from statistics if Nc is 1 (OP-75): a ``DataHealpix`` target keeps it.
+        Its axes are those of the array of the target, with ``n_batch`` in place of the batch
+        axis, from maps as from their statistics, and for an array as for a ``Data`` object built
+        from it (LF58): ``(N1, N2)`` gives ``(N1, N2)``, or ``(n_batch, N1, N2)`` for more than
+        one field; ``(Nc, N1, N2)`` gives ``(Nc, N1, N2)`` or ``(n_batch, Nc, N1, N2)``;
+        ``(Nb, Nc, N1, N2)`` always gives ``(n_batch, Nc, N1, N2)``. HEALPix data are the same with
+        one pixel axis.
         """
         return self._field
 
@@ -146,6 +152,14 @@ class SynthesisResult:
         """The loss after each iteration of the run, a NumPy array of length :attr:`n_iter`,
         those before a checkpoint included when the run was resumed from it."""
         return self._losses.copy()
+
+    @property
+    def intensive_losses(self) -> NDArray[Any]:
+        """:attr:`losses` divided by the number of real terms the loss sums
+        (``manifest["n_terms"]``), so that syntheses with other scales, orientations, channels or
+        families compare (M-SYN-LOSS, "The intensive loss", which gives typical values)."""
+        found: NDArray[Any] = self._losses / self._manifest["n_terms"]
+        return found
 
     @property
     def n_iter(self) -> int:
@@ -177,26 +191,33 @@ class SynthesisResult:
         start (``start``: its ``kind``, ``"power_law"`` with the ``index`` β and the
         ``log_amplitude`` ln A, nested lists of shape ``(Nr, Nc)``, one entry per row of the
         target's reference and per channel, ``"white"``, ``"given"``, or ``"unknown"``
-        for a run resumed from a checkpoint of an earlier version; M-SYN-INIT), the variable
+        for a run resumed from a checkpoint that does not say; M-SYN-INIT), the variable
         that L-BFGS optimised (``preconditioning``: the kind ``"power_law"`` with the
         ``index``, the ``log_amplitude`` and the ``standard_index`` of its filter, or
         ``"none"`` when it optimised the running field itself; M-SYN-PRECOND), the
-        shapes, the operator's J and L, the power spectrum in the loss (``spectrum``: its
-        number of bins, J, J_min and estimator, or ``None`` without it), the settings of
-        L-BFGS, the weights, the versions of ESTEL and of its references, and the checkpoint the
-        run was resumed from."""
+        shapes, the number of real terms the loss sums (``n_terms``), the operator's J and L,
+        the power spectrum in the loss (``spectrum``: its number of bins, J, J_min and
+        estimator, or ``None`` without it), the settings of L-BFGS, the
+        weights, the versions of ESTEL and of its references, and the checkpoint the run was
+        resumed from."""
         return dict(self._manifest)
 
     def __repr__(self) -> str:
         shape = tuple(int(n) for n in self._field.shape)
         return (
             f"SynthesisResult(field shape={shape}, n_iter={self.n_iter}, "
-            f"n_evals={self._n_evals}, final loss={self._final_loss()}, "
+            f"n_evals={self._n_evals}, final loss={self._final_loss()}"
+            f"{self._final_intensive_loss()}, "
             f"converged={self._converged})"
         )
 
     def _final_loss(self) -> float | None:
         return float(self._losses[-1]) if self._losses.shape[0] else None
+
+    def _final_intensive_loss(self) -> str:
+        if not self._losses.shape[0]:
+            return ""
+        return f" ({float(self.intensive_losses[-1]):.3g} per real term)"
 
 
 # ---------------------------------------------------------------------- the two entries
@@ -257,8 +278,11 @@ def synthesize_from_maps(
         manifest of the result says which start was used, and the index and amplitude of the
         power law (``manifest["start"]``).
     mean_field : bool
-        Compare the statistics averaged over the batch (True, the default), so that
-        ``n_batch`` may differ from the target's Nb; or map by map (M-SYN-TARGET, M-SYN-LOSS).
+        Take the target maps as draws of one process (True, the default): they are standardised
+        together, by one mean and one standard deviation per channel, and the statistics are
+        compared averaged over the batch, so that ``n_batch`` may differ from the target's Nb. Or
+        take each map on its own, standardised and compared map by map (M-SYN-TARGET, M-SYN-LOSS).
+        The loss is not divided by the number of maps.
     compute_PS : bool or None
         Whether the 2D power spectrum enters the loss, as the last family of its vector
         (M-SYN-OPS, M-SYN-LOSS), by the rule of ``STOperator``: ``None`` (the default) puts it
@@ -299,8 +323,7 @@ def synthesize_from_maps(
         the counts, the checkpoints written and the manifest of the run (M-SYN-OUT).
     """
     _refuse_tensor_prod(target, "synthesize_from_maps", "target")
-    data, ndim = _target_data(target)
-    backend = _registry.backend_named(data.backend)
+    data = _target_data(target)
     _check_periodic(data, "the target")
     with_ps = resolve_compute_ps(compute_PS, type(data))
     options = _st_options(st_kwargs)
@@ -313,15 +336,154 @@ def synthesize_from_maps(
             f"{data.n_batch}, or mean_field=True."
         )
     shape = _running_shape(running_shape, type(data), data.shape[2:])
-    setup = _maps_setup(
-        backend, data, (n_batch, data.n_channels, *shape), mean_field, with_ps, options
+    setup = _maps_setup(data, n_batch, shape, mean_field, with_ps, options)
+    return _synthesize(
+        "maps",
+        setup,
+        init=init,
+        max_iter=max_iter,
+        history_size=history_size,
+        lr=lr,
+        seed=seed,
+        checkpoint_every=checkpoint_every,
+        checkpoint_dir=checkpoint_dir,
+        resume_from=resume_from,
     )
-    settings = _settings(
-        "maps", backend, setup.objective, setup.running_op, max_iter, history_size, lr
+
+
+class _Setup(NamedTuple):
+    """What a synthesis has before L-BFGS (:func:`_setup`): the loss, which holds the running
+    data (``objective.template``), the statistics of the target, and the operator of the running
+    fields."""
+
+    objective: Objective
+    stats: STStatistics
+    running_op: STOperator
+
+
+def _maps_setup(
+    data: Data,
+    n_batch: int,
+    running_shape: tuple[int, ...],
+    mean_field: bool,
+    with_spectrum: bool,
+    options: Mapping[str, Any],
+) -> _Setup:
+    """A synthesis from maps is a synthesis from the statistics of these maps (LF58; M-SYN-TARGET,
+    M-SYN-OPS): the target as given, not pre-filtered (LF59), its statistics with
+    ``norm="self"``, standardised over the batch with ``mean_field``, map by map without it, and
+    their reference averaged over the batch or not alike; then :func:`_setup`. The spatial
+    ``running_shape`` is that of the synthesised fields.
+
+    The operator takes J and, with the spectrum, the number of bins: the smaller of the two
+    fields' defaults, each from its own size, whatever J (STL: the smaller
+    ``get_CS_op().n_bins``); J_min 0, and the estimator ``fft`` of periodic fields. With the
+    target's shape and no J given, it takes the defaults of the geometry itself (M-DEF,
+    M-DEF-HEALPIX), which are then the smaller of the two."""
+    J = options.get("J")  # noqa: N806 (maths.md notation)
+    running = data
+    if running_shape != data.shape[2:]:  # 2D only (OP-101)
+        zeros = (1, data.n_channels, *running_shape)
+        backend = _registry.backend_named(data.backend)
+        running = _running_data(
+            type(data), data._meta(), zeros, data.array.dtype, data.array.device, backend
+        )
+        if J is None:
+            J = min(default_scales_cartesian(data), default_scales_cartesian(running))  # noqa: N806
+    # The number of bins: the smaller of the two fields' defaults, whatever J (M-SYN-OPS); with
+    # the target's shape and the default J, the operator's own default.
+    spectrum: dict[str, Any] = (
+        {
+            "compute_PS": True,
+            "n_bins": min(_default_n_bins_2d(data), _default_n_bins_2d(running)),
+        }
+        if with_spectrum and J is not None
+        else {"compute_PS": with_spectrum}
     )
+    operator = STOperator(data, J, standardize="batch" if mean_field else True, **spectrum)
+    stats = operator.apply(data, norm="self", ref_batch_mean=mean_field)
+    return _setup(stats, n_batch, running_shape, mean_field, operator)
+
+
+def _setup(
+    stats: STStatistics,
+    n_batch: int,
+    running_shape: tuple[int, ...],
+    mean_field: bool,
+    operator: STOperator | None = None,
+) -> _Setup:
+    """The one path of both entries (LF58): the loss on ``n_batch`` running fields of the spatial
+    ``running_shape``, against ``stats``, the statistics of the target with their reference,
+    weighted and flattened (M-SYN-LOSS). The running fields have the geometry and the static
+    metadata of ``stats``, periodic and without mask, and their operator every option of
+    ``stats``, but the standardisation: a running field is never standardised (M-SYN-INIT).
+
+    ``operator``, from maps, is the one that computed ``stats``: when it takes the running
+    fields (the same shape, ``pbc`` and mask), its plan and its filters serve both and nothing is
+    built again (M-SYN-OPS); otherwise, and from statistics, the running fields have an operator
+    of their own."""
+    plan = cast(STPlanSingleDomain, stats._plan)
+    backend = _registry.backend_named(stats._backend)
+    reference = held_reference(stats)  # norm="self" holds one: never raises here
+    template = _running_data(
+        plan.geometry,
+        plan.meta,
+        (n_batch, plan.n_channels, *running_shape),
+        getattr(backend.xp, default_dtype()),
+        device_of(stats._buffer),
+        backend,
+    )
+    # On a partial HEALPix sky pbc follows cell_ids, and is False.
+    _check_periodic(template, "the data of these statistics")
+    if operator is not None and _fits(operator, template):
+        running_op = operator._not_standardizing()
+    else:
+        # With the spectrum, its number of bins and J_min are those of the statistics (OP-76); its
+        # J is the operator's, and the estimator of the periodic running fields is fft.
+        spectrum: dict[str, Any] = {"compute_PS": False}
+        if plan.spectrum is not None and "PS" in {g.name for g in stats._grids}:
+            bins = plan.spectrum
+            spectrum = {"compute_PS": True, "n_bins": bins.n_bins, "Jmin": bins.Jmin}
+        running_op = STOperator(
+            template,
+            plan.J,
+            plan.L,
+            standardize=False,
+            cross_matrix=plan.cross_matrix,
+            **spectrum,
+        )
+    objective = Objective(
+        template=template,
+        plan=running_op.plan,
+        filters=running_op.filters,
+        reference=reference,
+        target=backend.stop_gradient(flatten(stats, mean_field)),
+        mean_field=mean_field,
+    )
+    return _Setup(objective, stats, running_op)
+
+
+def _synthesize(
+    entry: str,
+    setup: _Setup,
+    *,
+    init: Any,
+    max_iter: int,
+    history_size: int,
+    lr: float,
+    seed: int,
+    checkpoint_every: int | None,
+    checkpoint_dir: str | os.PathLike[str] | None,
+    resume_from: str | os.PathLike[str] | None,
+) -> SynthesisResult:
+    """The run of both entries (LF58): L-BFGS on the loss of ``setup``, the fields
+    de-standardised, then given the axes of the target (M-SYN-OUT)."""
+    objective, stats = setup.objective, setup.stats
+    backend = _registry.backend_named(stats._backend)
+    settings = _settings(entry, backend, objective, setup.running_op, max_iter, history_size, lr)
     run = _optimize(
         backend,
-        setup.objective,
+        objective,
         init,
         seed,
         settings,
@@ -329,83 +491,28 @@ def synthesize_from_maps(
         checkpoint_dir,
         resume_from,
     )
-    field = unstandardize(run.u, setup.standardized.mean, setup.standardized.std)
-    return _result(_drop_axes(field, n_batch, drop_channel=ndim == 2), run, settings, resume_from)
+    field = run.u
+    removed = _removed(backend, stats, objective.mean_field)
+    if removed is not None:
+        field = unstandardize(field, *removed)
+    return _result(_target_axes(field, stats._leading), run, settings, resume_from)
 
 
-class _MapsSetup(NamedTuple):
-    """What ``synthesize_from_maps`` builds before L-BFGS: the loss, which holds the running
-    data (``objective.template``), the operators and the standardisation of the target. With
-    the target's shape, the two operators are one."""
-
-    objective: Objective
-    target_op: STOperator
-    running_op: STOperator
-    standardized: Standardized
-
-
-def _maps_setup(
-    backend: Backend,
-    data: Data,
-    running_shape: tuple[int, ...],
-    mean_field: bool,
-    with_spectrum: bool,
-    options: Mapping[str, Any],
-) -> _MapsSetup:
-    """The target and the operators of a synthesis from maps (M-SYN-TARGET, M-SYN-OPS): the
-    target as given, not pre-filtered (LF59), standardised, then its statistics with
-    ``norm="self"``, reweighted and flattened; the running statistics with ``norm="ref"`` and
-    the target's reference. When the running data pass the check of the
-    target's plan (``STPlan._check_data``: the same shape, ``pbc`` and mask), one operator
-    computes both, as STL's two operators with the same settings would (M-SYN-OPS); otherwise,
-    with another ``running_shape`` (2D only, OP-101), the running fields have an operator of
-    their own, a plan being static for one shape. Both are built with ``standardize=False``: the
-    synthesis standardises the target itself (M-SYN-TARGET), and STL's running operator does not
-    standardise. They take J and, with the spectrum, the number of bins: the smaller of the two
-    fields' defaults, each from its own size, whatever J (STL: the smaller
-    ``get_CS_op().n_bins``); J_min 0, and the estimator ``fft`` of periodic fields. With
-    another running shape, J and the number of bins are resolved before the operators are
-    built, and both receive them; with the target's shape and no J given, the one operator
-    takes the defaults of the geometry itself (M-DEF, M-DEF-HEALPIX), which are then the
-    smaller of the two."""
-    standardized = standardize_target(backend, data.array, mean_field)
-    target_data = data.with_array(standardized.x)
-    running = _running_data(
-        type(data), data._meta(), running_shape, data.array.dtype, data.array.device, backend
-    )
-    J = options.get("J")  # noqa: N806 (maths.md notation)
-    if J is None and running.shape[2:] != target_data.shape[2:]:
-        # Another running shape, on 2D data only (OP-101): the smaller of the two defaults.
-        J = min(default_scales_cartesian(target_data), default_scales_cartesian(running))  # noqa: N806
-    # The number of bins: the smaller of the two fields' defaults, whatever J (M-SYN-OPS); with
-    # the target's shape and the default J, the one operator's own default.
-    spectrum: dict[str, Any] = (
-        {
-            "compute_PS": True,
-            "n_bins": min(_default_n_bins_2d(target_data), _default_n_bins_2d(running)),
-        }
-        if with_spectrum and J is not None
-        else {"compute_PS": with_spectrum}
-    )
-    target_op = STOperator(target_data, J, standardize=False, **spectrum)
-    target_stats = target_op.apply(target_data, norm="self", ref_batch_mean=mean_field)
-    reference = held_reference(target_stats)  # norm="self" holds one: never raises here
-    running_op = (
-        target_op
-        if _fits(target_op, running)
-        else STOperator(running, J, standardize=False, **spectrum)
-    )
-    objective = Objective(
-        template=running,
-        plan=running_op.plan,
-        filters=running_op.filters,
-        reference=reference,
-        target=backend.stop_gradient(flatten(target_stats, mean_field, False)),
-        mean_field=mean_field,
-        keep_batch_dim=False,
-        divisor=1,
-    )
-    return _MapsSetup(objective, target_op, running_op, standardized)
+def _removed(backend: Backend, stats: STStatistics, mean_field: bool) -> tuple[Any, Any] | None:
+    """The μ and sigma that de-standardise the result (M-SYN-OUT), ``(1, Nc)`` or ``(Nb, Nc)``:
+    those removed from the target, one pair for the batch with ``standardize="batch"``, one per
+    map otherwise; ``None`` when nothing was removed. With ``mean_field`` and one pair per map,
+    the batch mean of the μ and the square root of that of the sigma²: the variance of the result
+    is then the mean of those of the targets, each about its own mean, as with the batch
+    standardisation."""
+    if stats._standardization is None:
+        return None
+    mean, std = stats._standardization
+    if mean_field and int(mean.shape[0]) > 1:
+        xp = backend.xp
+        mean = xp.mean(mean, axis=0, keepdims=True)
+        std = xp.sqrt(xp.mean(std * std, axis=0, keepdims=True))
+    return mean, std
 
 
 def synthesize_from_stats(
@@ -437,9 +544,18 @@ def synthesize_from_stats(
     J_min, comes from ``stats`` (OP-76); the estimator of the spectrum is ``fft``.
     ``stats`` are not modified (OP-70).
 
-    If ``stats`` were computed with ``standardize=True``, the fields are de-standardised with the
-    removed means and standard deviations, averaged over the batch with ``mean_field``
-    (M-SYN-OUT, OP-72); otherwise they are left in the units of the statistics.
+    From the statistics that :func:`synthesize_from_maps` computes of its target, the synthesis is
+    the same (LF58): ``STOperator(data, standardize="batch").apply(data, norm="self",
+    ref_batch_mean=True)`` with ``mean_field=True``, and ``STOperator(data).apply(data)`` with
+    ``mean_field=False``. With ``mean_field=True``, statistics of several maps standardised one by
+    one, or of maps not standardised, raise a warning, and the synthesis runs on them as they are.
+    The loss is not divided by the number of target maps (M-SYN-LOSS).
+
+    The fields are de-standardised with the mean and the standard deviation removed from the
+    target (M-SYN-OUT): those of the batch, or, for maps standardised one by one and
+    ``mean_field=True``, the batch mean of the means and the root of the batch mean of the
+    variances. With ``standardize=False`` they are left in the units of the statistics. They have
+    the axes of the array the statistics were computed from, as :attr:`SynthesisResult.field` says.
 
     On 2D data the fields have no power beyond the Nyquist disc, ``var`` is out of the loss
     (M-SYN-LOSS), and L-BFGS optimises a variable of which the fields are a filtered copy, as
@@ -462,8 +578,8 @@ def synthesize_from_stats(
         or on their S2 when they hold none, and on HEALPix data a white noise with the variance
         of their reference (M-SYN-INIT); or an array that broadcasts to ``(n_batch, Nc, *spatial)``.
     mean_field : bool
-        With ``mean_field=True`` (the default) the loss compares the batch means and is divided
-        by the Nb of ``stats`` (OP-71); with ``mean_field=False``, ``n_batch`` must be that Nb.
+        With ``mean_field=True`` (the default) the loss compares the batch means; with
+        ``mean_field=False``, ``n_batch`` must be the Nb of ``stats``.
     max_iter, history_size, lr, seed, checkpoint_every, checkpoint_dir, resume_from
         As for :func:`synthesize_from_maps`.
     """
@@ -478,7 +594,6 @@ def synthesize_from_stats(
         raise _error_tensor_prod(
             "synthesize_from_stats", "these are the statistics of a tensor product"
         )
-    backend = _registry.backend_named(stats._backend)
     if plan.geometry._geometry not in _SYNTHESIS_TAGS:
         raise ValueError(
             f"synthesize_from_stats: these statistics are of {plan.geometry.__name__} data; "
@@ -501,9 +616,6 @@ def synthesize_from_stats(
             'cross_matrix set, STOperator(data, cross_matrix=...).apply(data, norm="self").'
         )
     families = {g.name for g in stats._grids}
-    # Statistics that hold PS hold it with the plan of its spectrum, which the running operator
-    # takes; without PS, the loss leaves the spectrum out.
-    spectrum_plan = plan.spectrum if "PS" in families else None
     if stats._reductions != _NO_REDUCTION or families - {"PS"} != set(_FAMILIES):
         raise ValueError(
             "synthesize_from_stats: these statistics are reduced or selected; a synthesis "
@@ -527,61 +639,38 @@ def synthesize_from_stats(
             f"(ref_batch_mean=False), which cannot normalise n_batch={n_batch} fields (M-NORM). "
             f"Pass n_batch={n_target}, or compute the statistics with ref_batch_mean=True."
         )
+    if mean_field and not _is_batch_standardized(stats, n_target):
+        warnings.warn(
+            "synthesize_from_stats: these statistics were computed with standardize="
+            f"{plan.standardize!r}, and mean_field=True takes the target maps as draws of one "
+            "process, standardised together. Compute them again with STOperator(data, "
+            'standardize="batch").apply(data, norm="self", ref_batch_mean=True), as '
+            "synthesize_from_maps does. The synthesis runs on the statistics as they are "
+            "(maths.md M-SYN-TARGET).",
+            UserWarning,
+            stacklevel=2,
+        )
     shape = _running_shape(running_shape, plan.geometry, plan.spatial_shape)
-    # The running fields: the geometry and the static metadata of the statistics (plan.meta),
-    # periodic and without mask. On a partial HEALPix sky pbc follows cell_ids, and is False.
-    template = _running_data(
-        plan.geometry,
-        plan.meta,
-        (n_batch, plan.n_channels, *shape),
-        getattr(backend.xp, default_dtype()),
-        device_of(stats.full_grid("mean")),
-        backend,
+    return _synthesize(
+        "stats",
+        _setup(stats, n_batch, shape, mean_field),
+        init="gaussian" if init is None else init,
+        max_iter=max_iter,
+        history_size=history_size,
+        lr=lr,
+        seed=seed,
+        checkpoint_every=checkpoint_every,
+        checkpoint_dir=checkpoint_dir,
+        resume_from=resume_from,
     )
-    _check_periodic(template, "the data of these statistics")
-    # With the spectrum, its number of bins and J_min are those of the statistics (OP-76); its J
-    # is the operator's, and the estimator of the periodic running fields is fft.
-    spectrum: dict[str, Any] = {"compute_PS": False}
-    if spectrum_plan is not None:
-        spectrum = {"compute_PS": True, "n_bins": spectrum_plan.n_bins, "Jmin": spectrum_plan.Jmin}
-    running_op = STOperator(
-        template,
-        plan.J,
-        plan.L,
-        standardize=False,
-        cross_matrix=plan.cross_matrix,
-        **spectrum,
-    )
-    objective = Objective(
-        template=template,
-        plan=running_op.plan,
-        filters=running_op.filters,
-        reference=stats._reference,
-        target=backend.stop_gradient(flatten(stats, mean_field, True)),
-        mean_field=mean_field,
-        keep_batch_dim=True,
-        divisor=n_target if mean_field else 1,
-    )
-    settings = _settings("stats", backend, objective, running_op, max_iter, history_size, lr)
-    run = _optimize(
-        backend,
-        objective,
-        "gaussian" if init is None else init,
-        seed,
-        settings,
-        checkpoint_every,
-        checkpoint_dir,
-        resume_from,
-    )
-    u = run.u
-    if stats._standardization is not None:
-        mean, std = stats._standardization
-        if mean_field:
-            mean, std = backend.xp.mean(mean, axis=0), backend.xp.mean(std, axis=0)
-        u = unstandardize(u, mean, std)
-    return _result(
-        _drop_axes(u, n_batch, drop_channel=plan.n_channels == 1), run, settings, resume_from
-    )
+
+
+def _is_batch_standardized(stats: STStatistics, n_target: int) -> bool:
+    """Whether one μ and one sigma per channel standardised the ``n_target`` maps of ``stats``:
+    with ``standardize="batch"``, and with ``standardize=True`` for a single map, where the two
+    are the same (M-STD)."""
+    standardized = stats._plan.standardize
+    return standardized == "batch" or (standardized is True and n_target == 1)
 
 
 # ---------------------------------------------------------------------- the driver
@@ -632,8 +721,8 @@ def _optimize(
         converged = bool(checkpoint.meta["converged"])
         seed = int(checkpoint.meta["seed"])
         start = dict(checkpoint.meta.get("start", {"kind": "unknown"}))
-        # A checkpoint of a version before the preconditioning says nothing of a variable and
-        # holds none: its optimizer state is that of u, and its run goes on as it was.
+        # A checkpoint that says nothing of a variable holds none: its optimizer state is that
+        # of u, and its run goes on as it was.
         variable = dict(checkpoint.meta.get("preconditioning", {"kind": "none"}))
         amplitude = _variable_amplitude_2d(backend, objective, variable, settings["dtype"])
         if (amplitude is None) != (checkpoint.variable is None):
@@ -897,10 +986,10 @@ def _error_tensor_prod(function: str, what: str) -> NotImplementedError:
     )
 
 
-def _target_data(target: Any) -> tuple[Data, int]:
-    """The target as a ``Data`` object, and the number of axes it was given with: an array is
-    taken as periodic 2D data (M-SYN-TARGET, M-DATA-2D), since it does not say its geometry; a
-    HEALPix target is given as a ``DataHealpix``."""
+def _target_data(target: Any) -> Data:
+    """The target as a ``Data`` object: an array is taken as periodic 2D data (M-SYN-TARGET,
+    M-DATA-2D), since it does not say its geometry; a HEALPix target is given as a
+    ``DataHealpix``. The object holds the leading axes the array was given with."""
     if isinstance(target, Data):
         if target._geometry not in _SYNTHESIS_TAGS:
             raise ValueError(
@@ -908,14 +997,13 @@ def _target_data(target: Any) -> tuple[Data, int]:
                 "ESTEL 1.0.0 are of 2D data and full-sky HEALPix fields, estel.Data2D and "
                 "estel.DataHealpix (maths.md section 5)."
             )
-        return target, 4
+        return target
     if isinstance(target, STStatistics):
         raise TypeError(
             "synthesize_from_maps takes maps; to start from statistics, use "
             "estel.synthesize_from_stats."
         )
-    data = geometry_class("2d")(target, pbc=True)
-    return data, len(np.shape(target)) if _registry.backend_of(target) is None else target.ndim
+    return geometry_class("2d")(target, pbc=True)
 
 
 def _check_periodic(data: Data, subject: str) -> None:
@@ -1069,6 +1157,7 @@ def _settings(
         "dtype": default_dtype(),
         "running_shape": list(running.shape),
         "mean_field": bool(objective.mean_field),
+        "n_terms": objective.n_terms,
         "J": operator.J,
         "L": operator.L,
         "spectrum": None if spectrum is None else spectrum.content(),
@@ -1103,18 +1192,21 @@ def _check_same_run(
         raise ValueError(
             f"resume_from={str(path)!r} was written by another run: {'; '.join(differ)}. "
             "Resume with the target and the settings of that run; only max_iter, "
-            "checkpoint_every and checkpoint_dir may change. If target_sha256 alone differs and "
-            "the target is the same, the checkpoint was probably written by another version of "
-            "ESTEL, with another loss, or on another device or machine: resume there, or start a "
-            "new run."
+            "checkpoint_every and checkpoint_dir may change. If the checkpoint gives None for one "
+            "of these, or if target_sha256 alone differs and the target is the same, it was "
+            "probably written by another version of ESTEL, with another loss, or on another device "
+            "or machine: resume there, or start a new run."
         )
 
 
-def _drop_axes(field: Any, n_batch: int, drop_channel: bool) -> Any:
-    """STL's axes of the result (M-SYN-OUT, OP-75)."""
-    if drop_channel:
+def _target_axes(field: Any, leading: tuple[str, ...]) -> Any:
+    """``field``, ``(n_batch, Nc, *spatial)``, with the leading axes of the target, ``leading``
+    (``Data._leading``; M-SYN-OUT, LF58): the batch axis goes when the target was given without
+    one and there is one field, and the channel axis when it was given without one, which only a
+    target of one channel can be."""
+    if "channel" not in leading and int(field.shape[1]) == 1:
         field = field[:, 0]
-    if n_batch == 1:
+    if "batch" not in leading and int(field.shape[0]) == 1:
         field = field[0]
     return field
 
@@ -1122,7 +1214,7 @@ def _drop_axes(field: Any, n_batch: int, drop_channel: bool) -> Any:
 def _result(
     field: Any, run: _Run, settings: dict[str, Any], resume_from: str | os.PathLike[str] | None
 ) -> SynthesisResult:
-    """The result of a run: ``field``, the fields the entry de-standardised and gave STL's axes
+    """The result of a run: ``field``, the fields, de-standardised, with the axes of the target
     (M-SYN-OUT), what L-BFGS returned, and the manifest of the run."""
     manifest = {
         **{k: v for k, v in settings.items() if k != "target_sha256"},

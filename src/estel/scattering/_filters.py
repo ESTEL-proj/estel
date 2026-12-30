@@ -25,8 +25,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field, fields, replace
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 from numpy.typing import NDArray
@@ -120,6 +120,12 @@ class STFilters:
     __slots__ = ()
     _plan_key: tuple[Any, ...]
     """The key of the plan the filters were built from (``STPlan._key``): static, never a leaf."""
+
+    def _with_plan_key(self, key: tuple[Any, ...]) -> Self:
+        """The same arrays, as the filters of the plan of ``key``, which differs from the plan they
+        were built from by its ``standardize`` only (``STOperator._not_standardizing``)."""
+        found: Self = replace(self, _plan_key=key)  # type: ignore[type-var]
+        return found
 
     @property
     def _any_array(self) -> Any:

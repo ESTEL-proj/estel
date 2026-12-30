@@ -123,17 +123,15 @@ def values_single_domain(
     if filters.valid is not None:
         x = xp.where(filters.valid, x, xp.zeros_like(x))
     moments = plan.moments
-    raw = x
-    x, pending, mean_pre_std, std_pre_std = field_moments(
+    # ``field``, that of the spectrum, at full resolution, as in 1.0.0: after the
+    # standardisation, not centred without it (maths.md M-COV, "The data mean, first").
+    x, field, pending, mean_pre_std, std_pre_std = field_moments(
         x,
         window_single_domain(moments, filters.moments),
         moments.denominator,
         axes,
         plan.standardize,
     )
-    # The field of the spectrum, at full resolution, as in 1.0.0: after the standardisation, not
-    # centred without it (maths.md M-COV, "The data mean, first").
-    field = x if plan.standardize else raw
     gather = gather_single_domain(plan)
     families: dict[str, list[Any]] = {"moments": [], "S1": [], "S2": [], "S3": [], "S4": []}
     # What pending holds, in order, and how to correct each piece once divided (M-COV).
