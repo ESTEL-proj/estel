@@ -437,8 +437,8 @@ def test_channel_permutation(case: Case, options: dict[str, Any], custom: bool) 
     "case", _cases(Case(2, False, False, "functional", J=2), lambda c: not c.masked)
 )
 def test_all_valid_mask_equals_no_mask(case: Case, options: dict[str, Any]) -> None:
-    """A mask without missing values takes the masked path (M-DOWN-MASK, M-MEAN) and gives the
-    statistics of no mask."""
+    """A mask without missing values takes the masked path (M-DOWN-MASK-LINEAR, M-MEAN) and gives
+    the statistics of no mask."""
     fields = _fields(case)
     all_valid = np.zeros(fields.shape[2:], dtype=bool)
     _assert_equal(

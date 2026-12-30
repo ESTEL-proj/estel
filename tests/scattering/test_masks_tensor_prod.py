@@ -28,9 +28,11 @@ from numpy.typing import NDArray
 
 import estel
 from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, _config
+from estel._spec import cartesian
 from estel.backend import _registry
 from estel.backend._protocol import Backend
 from estel.scattering._plan import STPlanSingleDomain, STPlanTensorProd
+from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 
 pytestmark = [
@@ -279,26 +281,37 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     L: int,  # noqa: N803
     mask: NDArray[np.bool_],
     pbc: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A tensor product of one block with a mask gives the statistics of ``Data2D`` or
-    ``Data1D`` with the same mask, to rounding, family by family, the low-pass scale of
-    M-LOWPASS included (maths.md OP-82; M-MASK-TENSORPROD, "For B = 1 these are the layers of
-    M-MASK"; M-LP), on open and periodic data; both leave out the same means (M-MEAN, OP-3;
-    M-COV, "The window")."""
-    field = np.where(mask, np.nan, _field(shape))
-    plain = cls(field, mask=mask, pbc=pbc)
+    """A tensor product of one block with a mask gives the statistics of its geometry with the
+    same mask, to rounding, family by family, the low-pass scale of M-LOWPASS included (maths.md
+    OP-82; M-MASK-TENSORPROD, "For B = 1 these are the layers of M-MASK"; M-LP), on open and
+    periodic data; both leave out the same means (M-MEAN, OP-3; M-COV, "The window"). Those of
+    the oracle under the rule of 1.0.0, which tensor products keep (``tests/_mask_rule.py``):
+    ``Data2D`` and ``Data1D`` follow M-DOWN-MASK-LINEAR since LF52, and differ beyond level 0."""
+    values = _field(shape)
+    field = np.where(mask, np.nan, values)
     product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
-        expected = estel.STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)
         found = STOperatorTensorProd(product, [2], [L])
-    stats, reference = found.apply(product, norm="none"), expected.apply(plain, norm="none")
+    stats = found.apply(product, norm="none")
+    use_the_rule_of_1_0_0(monkeypatch)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        reference = cartesian.spec_apply(field, len(shape), pbc, mask, 2, L, norm="none")
     for family in ("mean", "var", "S1", "S2", "S3", "S4"):
-        want = _numpy(reference.full_grid(family))
+        want = np.asarray(reference[family])
         got = _numpy(stats.full_grid(family))
         assert np.array_equal(np.isnan(got), np.isnan(want)), family
-        # [rounding.float64] of tests/tolerances.toml.
-        _close(got[~np.isnan(want)], want[~np.isnan(want)], family)
+        # [rounding.float64] of tests/tolerances.toml; the mean of the standardised field is 0 up
+        # to rounding, compared on the scale of that field, 1.
+        finite = ~np.isnan(want)
+        if family == "mean":
+            _, atol = ROUNDING["float64"]
+            np.testing.assert_allclose(got, want, rtol=0, atol=atol, err_msg=family)
+        else:
+            _close(got[finite], want[finite], family)
 
 
 # ---------------------------------------------------------------------- errors and files

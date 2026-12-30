@@ -118,7 +118,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a.2 | ready | — | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a.3 | study | — | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
-| [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | study | — | — |
+| [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | ready | — | — |
 | [LF85](LF85.md) | Covariances centred on batch means with mean_field | 2a.4 | study | LF6 | — |
 | [W2](W2.md) | Synthesis tests | 2a.4 | ready | — | — |
 | [LF36](LF36.md) | Level-wise gradients in the Python engine | 2a.5 | study | LF62 | — |

@@ -225,10 +225,10 @@ def _cartesian(ndim: int, shape: tuple[int, ...], J: int, L: int, pbc: bool, inv
     def scales(factors: tuple[float, float]) -> list[tuple[str, Any, Any]]:
         x = _scaled(_field(28, 2, 2, *shape), factors)
         field, _ = common.spec_centre_data(x, ndim, invalid, False)
-        maps = cartesian.spec_maps_cartesian(field, ndim, J, L, pbc, invalid)
+        maps = cartesian.spec_maps_linear_cartesian(field, ndim, J, L, pbc, invalid)
         windows = cartesian.spec_windows_centred_cartesian(shape, J, L, pbc, maps)
         out = [(f"j={j}", maps["first"][j], windows["S1"][j]) for j in range(J)]
-        lowpass = cartesian.spec_maps_lowpass_cartesian(field, ndim, J, L, pbc, invalid)
+        lowpass = cartesian.spec_maps_lowpass_linear_cartesian(field, ndim, J, L, pbc, invalid)
         windows = cartesian.spec_windows_lowpass_cartesian(shape, J, L, pbc, lowpass)
         low = lowpass["X"] if windows["proved"] else _centre(lowpass["X"], windows["S1"])
         return [*out, ("low-pass", low, windows["S1"])]
@@ -268,10 +268,10 @@ def _healpix(factors: tuple[float, float]) -> list[tuple[str, Any, Any]]:
     invalid = _mask_healpix()
     x = _scaled(_field(30, 1, 2, 12 * 16), factors)
     field, _ = common.spec_centre_data(x, 1, invalid, False)
-    maps = healpix.spec_maps_healpix(field, 4, None, 2, 2, invalid)
+    maps = healpix.spec_maps_linear_healpix(field, 4, None, 2, 2, invalid)
     windows = healpix.spec_windows_centred_healpix(2, maps)
     out = [(f"j={j}", maps["first"][j], windows["S1"][j]) for j in range(2)]
-    lowpass = healpix.spec_maps_lowpass_healpix(field, 4, None, 2, 2, invalid)
+    lowpass = healpix.spec_maps_lowpass_linear_healpix(field, 4, None, 2, 2, invalid)
     window = healpix.spec_windows_lowpass_healpix(2, lowpass)["S1"]
     # On HEALPix data the plan proves no mean zero: X is always centred (M-COV).
     return [*out, ("low-pass", _centre(lowpass["X"], window), window)]

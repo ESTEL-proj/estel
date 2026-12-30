@@ -1,5 +1,5 @@
 """Consistency of the estimators (reference, §5.1; task T2.16, issue #98, second start; LF57, issue
-#158; maths.md M-CROP, M-MASK, M-DOWN-MASK, M-MEAN, OP-13, OP-61).
+#158; LF52; maths.md M-CROP, M-MASK, M-DOWN-MASK-LINEAR, M-MEAN, OP-13, OP-61).
 
 The statistics of one stationary process, estimated in three ways on the same periodic fields,
 must agree within their statistical error:
@@ -8,7 +8,9 @@ must agree within their statistical error:
 - **non-periodic**: the same field read with ``pbc=False``, no mask: the same pixels, the
   borders cropped (M-CROP since LF57);
 - **masked**: the same field with holes, ``pbc=True``: a fixed, seeded mask of five square holes
-  of different sizes, 10.1 % of the pixels (M-MASK, M-DOWN-MASK).
+  of different sizes, 10.1 % of the pixels (M-MASK, M-DOWN-MASK-LINEAR); and, at N = 128, with
+  the other masks of LF52's study, whose coarse pixels are often partly missing: strips 1 to 3
+  pixels wide, and 20 % and 2 % of scattered pixels.
 
 **The process** is drawn by FFT, so it is periodic by construction: y = exp(g / 2), with g a
 Gaussian field of unit variance and of spectrum 1 / (k0² + k²), k0 = 1/64 cycle per pixel; the
@@ -42,14 +44,21 @@ and the masked estimate keeps its rule.
 
 **Sizes and draws** (J = 5, L = 4, raw statistics, ``norm="none"``; sized on the issue before the
 test was written): N = 64 with 512 draws, where OP-61's gap was; N = 128 and N = 256 with 64
-draws each. The test compares 16 358 real numbers: 2 826 at N = 64, 5 538 at N = 128 and
-7 994 at N = 256, the last two with those of the low-pass scale (408 and 480).
+draws each. The test compares 21 392 real numbers since LF52: 2 826 at N = 64, 10 420 at N = 128,
+4 538 of them under the three other masks, and 8 146 at N = 256, the last two with those of the
+low-pass scale (1 028 and 480). Before LF52, with the five holes alone, it compared 16 358.
 
 **The low-pass scale** (LF6; LF60, "Done when") is compared where J is at most the default J of
 the size, so where the level J - 1 has at least 8 pixels per axis (the maintainer's decision of 17
 December 2026): at N = 128 and N = 256, not at N = 64, where J = 5 is one more than the default.
 The rule of the quarter and the threshold are those of the wavelet terms. At the two sizes every
 term is within it: largest |z| 5.00 non-periodic and 5.12 masked.
+
+**The masks since LF52** (M-DOWN-MASK-LINEAR; seed 0, 24 December 2026): the largest masked |z|, at
+the wavelet scales and at the low-pass scale, is 3.30 and 5.78 at N = 128 and 3.75 and 4.55 at
+N = 256 with the five holes; at N = 128, 2.99 and 4.28 with the strips, 3.74 and 2.72 with 20 % of
+scattered pixels, 5.04 and 2.57 with 2 %. The masked values quoted elsewhere in this docstring were
+measured before LF52.
 
 At N = 64 the 4 x 4 level leaves 2 x 2 pixels, the quarter exactly, to most of its covariances.
 Measured there, 150 of its 180 terms were beyond the threshold: non-periodic, S1 was 7 % below the
@@ -61,15 +70,17 @@ The two other sizes do not show that this bias is gone there. LF60 measured the 
 coarsest arm, j1 = j2 = J - 1, about 30 % low at N = 128 with J = 5, with 2 048 draws: 64 draws do
 not see it at this threshold.
 
-**The threshold** comes from Student's law. With K draws, z follows Student's law with K - 1
-degrees of freedom, not the Gaussian one. The test holds the 16 358 real numbers to the
-threshold, and the smallest number of draws is 64, so 63 degrees of freedom. For a family-wise
-risk of 1e-3 (Bonferroni), each comparison may be beyond the threshold with probability
-1e-3 / 16 358 = 6.1e-8, both tails together, which Student's law with 63 degrees of freedom
-gives at |z| = 6.14; the threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12
-then), and stays: at 6.1 the probability is 7.17e-8 for one comparison with 64 draws and
-2.10e-9 with the 512 draws of N = 64 (1.1e-9 for a Gaussian value), so the risk of the whole
-test is 13 532 x 7.17e-8 + 2 826 x 2.10e-9 = 9.76e-4, within 1e-3.
+**The threshold** comes from Student's law. With K draws, z follows Student's law with K - 1 degrees
+of freedom, not the Gaussian one. The test held 16 358 real numbers to the threshold until LF52, and
+the smallest number of draws is 64, so 63 degrees of freedom. For a family-wise risk of 1e-3
+(Bonferroni), each comparison may be beyond the threshold with probability 1e-3 / 16 358 = 6.1e-8,
+both tails together, which Student's law with 63 degrees of freedom gives at |z| = 6.14; the
+threshold was set at 6.1 for the 14 830 comparisons of 1.0.0 (6.12 then), and stays: at 6.1 the
+probability is 7.17e-8 for one comparison with 64 draws and 2.10e-9 with the 512 draws of N = 64
+(1.1e-9 for a Gaussian value), so the risk of the whole test was 13 532 x 7.17e-8 + 2 826 x 2.10e-9
+= 9.76e-4, within 1e-3. Since LF52 it is 18 566 x 7.17e-8 + 2 826 x 2.10e-9 = 1.34e-3, 1.01e-3
+without the three other masks: the seed is fixed, so the test is not run at that risk again, and the
+threshold is not raised.
 
 **The number of draws** at N = 128 and N = 256 is 64, the smallest of 16, 32 and 64 that keeps
 that risk: at 6.1 one comparison is beyond the threshold with probability 2.0e-5 with 16 draws
@@ -150,6 +161,7 @@ float64, one thread (``conftest.py``).
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -210,7 +222,7 @@ its means are empty (OP-3)."""
 
 pytestmark = [
     pytest.mark.slow,
-    pytest.mark.maths("M-CROP", "M-MASK", "M-DOWN-MASK", "M-MEAN", "M-LOWPASS"),
+    pytest.mark.maths("M-CROP", "M-MASK", "M-DOWN-MASK-LINEAR", "M-MEAN", "M-LOWPASS"),
 ]
 
 
@@ -252,6 +264,32 @@ def _holes(n: int) -> NDArray[np.bool_]:
                 missing[hole] = True
                 break
     return missing
+
+
+def _strips(n: int) -> NDArray[np.bool_]:
+    """Strips 1, 2 and 3 pixels wide in turn, along either axis, at seeded distances (LF52)."""
+    rng = np.random.default_rng((SEED, n, 1))
+    missing = np.zeros((n, n), dtype=bool)
+    position, width = 3, 1
+    while position < n - 3:
+        strip = slice(position, position + width)
+        missing[(strip, slice(None)) if (position // 7) % 2 else (slice(None), strip)] = True
+        position += 20 * width + int(rng.integers(0, 8))
+        width = width % 3 + 1
+    return missing
+
+
+def _scattered(n: int, share: float) -> NDArray[np.bool_]:
+    """Each pixel missing with the probability ``share``, seeded (LF52)."""
+    return np.random.default_rng((SEED, n, 2)).random((n, n)) < share
+
+
+STUDY_MASKS: dict[str, Callable[[int], NDArray[np.bool_]]] = {
+    "strips": _strips,
+    "scattered-20": lambda n: _scattered(n, 0.2),
+    "scattered-2": lambda n: _scattered(n, 0.02),
+}
+"""The masks of LF52's study beside the five holes, by the side of the field."""
 
 
 def _estimate(fields: NDArray[np.float64], mask: NDArray[np.bool_] | None, pbc: bool) -> Estimate:
@@ -405,6 +443,22 @@ def test_the_estimates_agree_within_their_statistical_error(n: int, draws: int) 
     """Every compared coefficient of the non-periodic and masked estimates is within ``Z_MAX``
     standard errors of the periodic estimate: no gap at these sizes."""
     _assert_no_outlier(n, draws, _comparisons(n, draws))
+
+
+@pytest.mark.parametrize("name", list(STUDY_MASKS))
+def test_the_masks_of_the_study_give_consistent_estimates(name: str) -> None:
+    """LF52, "Done when": with masks that leave many coarse pixels partly missing, every compared
+    coefficient of the masked estimate, the low-pass scale included, is within ``Z_MAX`` standard
+    errors of the periodic one (M-DOWN-MASK-LINEAR), at N = 128, where the low-pass scale keeps
+    pixels to compare under each mask.
+
+    Slow: 64 draws at 128 x 128, two estimates of each."""
+    n, draws = SIZES[0]
+    fields = np.stack([_draw(n, draw) for draw in range(draws)])
+    periodic = _estimate(fields, None, pbc=True)
+    masked = _estimate(fields, STUDY_MASKS[name](n), pbc=True)
+    scores = _z_scores(masked, periodic, MIN_KEPT_OF["masked"])
+    _assert_no_outlier(n, draws, {"masked": scores})
 
 
 def test_the_gap_of_op_61_is_gone_at_the_small_size() -> None:
