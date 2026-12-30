@@ -30,6 +30,7 @@
 - [6.11 Strided second layer — M-STRIDE](#611-strided-second-layer--m-stride)
 - 6.12: M-MASK-TENSORPROD, moved to `docs/maths.md`, §3.11, on 11 December 2026
 - 6.13: M-CROP, moved to `docs/maths.md`, §1.12, on 14 December 2026
+- 6.14: M-S1-EPS, moved to `docs/maths.md`, §1.17, on 23 December 2026
 
 ---
 
@@ -126,7 +127,7 @@ Tested: this agrees with STL's loops to 1e-18. No value is mixed with a conjugat
 
 ***Proposal of the review of 16 November 2026: entry LF34 of the register.*** *It would cover LF4 (MPI) and LF19 (memory beyond one device).*
 
-Every statistic is a ratio of two sums over pixels. Split the domain Ω of a level into parts Ω\_p:
+Every statistic is a ratio of two sums over pixels, but the cross S1, whose summand depends on a sum of its own (M-S1-EPS, `docs/maths.md` §1.17). Split the domain Ω of a level into parts Ω\_p:
 
 ```latex
 \langle a \rangle_w = \frac{\sum_p \sum_{n \in \Omega_p \cap w} a[n]}{\lvert w \rvert}

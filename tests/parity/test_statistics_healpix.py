@@ -15,11 +15,11 @@ document, Part II, §14.3).
 
 **LF33.** On HEALPix data every S2, S3 and S4 is a covariance and ``var`` the variance (maths.md
 M-COV), so that STL no longer gives them, nor what they normalise or hold: the raw S1 and ``mean``
-stay compared, and nothing is left of the reductions and of the vectors
-(``tests/parity/_compare.py``, ``REMOVED``). ESTEL is compared with the oracle on all of them
-(``tests/spec/test_scattering_healpix.py``, ``tests/scattering/test_centring_healpix.py``), and the
-oracle's reductions and flattening with STL's, on STL's own statistics
-(``tests/spec/test_healpix.py``).
+stay compared, but for the cross-channel S1 in float64 (LF28, M-S1-EPS), and nothing is left of
+the reductions and of the vectors (``tests/parity/_compare.py``, ``REMOVED``). ESTEL is compared
+with the oracle on all of them (``tests/spec/test_scattering_healpix.py``,
+``tests/scattering/test_centring_healpix.py``), and the oracle's reductions and flattening with
+STL's, on STL's own statistics (``tests/spec/test_healpix.py``).
 
 **LF6.** The low-pass scale J (maths.md M-LOWPASS) adds one entry to every scale axis and
 changes no wavelet term, which STL does not compute on HEALPix data: what LF33 left compared stays
@@ -59,6 +59,7 @@ from tests.parity._compare import (
     load_fixture,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
 )
 
 CASE = "statistics_healpix"
@@ -152,6 +153,8 @@ def test_statistics_equal_stl(name: str, dtype: DType) -> None:
             found = stats.full_grid(family)
             if family in SCALE_AXES:  # at STL's scales, without the low-pass scale J (LF6)
                 found = wavelet_terms(found, expected, family)
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                found, expected = (without_cross_s1(g, dtype) for g in (found, expected))
             assert_parity(np.asarray(found), expected, dtype, scale=scale)
 
 
