@@ -243,13 +243,14 @@ EMPTY_CASES = {
         hole=_square_16(), listed=True,
     ),
     "2d-1d periodic, a disc moving in time, means with no pixel": _case(
-        (2, 1), (16, 16, 16), (True, True), (2, 2), (4, 2), 1, False, "none",
+        (2, 1), (16, 16, 16), (True, True), (2, 2), (2, 2), 1, False, "none",
         mask=_disc_in_time(3),
     ),
 }  # fmt: skip
 """Configurations whose plan leaves out the means with no valid pixel (M-MEAN, OP-3): in both
 orders of the blocks, with the standardisation and ``norm="self"``, the window of X among them,
-and under a mask that varies along every block."""
+and under a mask that varies along every block. With L = (2, 2): the masks and the periodic
+windows do not depend on L, and the cost of the vector's canonical sets grows with its cube."""
 
 CASES = {
     "2d-1d periodic, hole on the edge, list": _hole_case(

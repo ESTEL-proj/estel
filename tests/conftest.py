@@ -37,6 +37,7 @@ has no serial pass: a pytest process of its own costs more than its tests.
 
 from __future__ import annotations
 
+import functools
 import gc
 import importlib.metadata
 import importlib.util
@@ -48,7 +49,7 @@ import sys
 import time
 import warnings
 import zlib
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -366,6 +367,49 @@ def _warm_up(backend: Backend) -> None:
     backend.value_and_grad(lambda a: backend.xp.sum(a * a))(x)
     if backend.name != "jax" and importlib.util.find_spec("jax") is not None:
         importlib.import_module("estel.backend.jax._primitives")
+
+
+def once(function: Callable[..., np.ndarray]) -> Callable[..., np.ndarray]:
+    """``function``, a pure function that returns an array, computed once per process for each
+    value and type of its arguments. Each call returns an array of its own, so that a caller that
+    changes it changes no other's; an error is raised again at each call, never kept."""
+    kept = functools.lru_cache(maxsize=None, typed=True)(function)
+
+    @functools.wraps(function)
+    def call(*args: Any, **kwargs: Any) -> np.ndarray:
+        try:
+            hash((args, *kwargs.values()))
+        except TypeError:
+            return function(*args, **kwargs)  # its own error, for an argument it refuses
+        return kept(*args, **kwargs).copy()
+
+    return call
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _tables_once(pytestconfig: pytest.Config) -> Generator[None, None, None]:
+    """In the fast tier, compute once per process two tables that depend on a few integers and
+    never on the data, and that its tests asked for thousands of times, about a tenth of its CPU
+    time: the 2D wavelet bank that every operator builds, by FFTs of 256 x 256 whatever the
+    data, and the padded fraction of the oracle's crop (M-CROP). ESTEL's and the oracle's own
+    functions compute them (``once``). The full tier computes them at every call, and so does a
+    test that imports ``bump_steerable_2d`` by its name, as those of the bank do: the tests are
+    collected before this replaces the names that ``wavelet_bank_cartesian`` and
+    ``spec_crop_width_cartesian`` read. A test that changes what these functions read (none does)
+    must replace the function too."""
+    if _tier(pytestconfig) != "fast":
+        yield
+        return
+    from estel._spec import cartesian
+    from estel.wavelets import _banks_cartesian
+
+    with pytest.MonkeyPatch.context() as patch:
+        for module, name in (
+            (_banks_cartesian, "bump_steerable_2d"),
+            (cartesian, "spec_padded_fraction_cartesian"),
+        ):
+            patch.setattr(module, name, once(getattr(module, name)))
+        yield
 
 
 def _parametrized_names(metafunc: pytest.Metafunc) -> set[str]:

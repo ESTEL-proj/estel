@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import REPO, run_tool, write
+import api_manifest
+
+from .conftest import REPO, run_main, run_tool, write
 
 EMPTY = json.dumps({"schema": 1, "public": {}})
 
@@ -48,13 +50,13 @@ def test_repository_manifest_matches_the_code() -> None:
 
 def test_matching_manifest_passes(tmp_path: Path) -> None:
     root = make_repo(tmp_path, MANIFEST, {})
-    result = run_tool("api_manifest.py", "--check", "--root", str(root))
+    result = run_main(api_manifest.main, "--check", "--root", str(root))
     assert result.returncode == 0, result.stderr
 
 
 def test_print_reproduces_the_manifest(tmp_path: Path) -> None:
     root = make_repo(tmp_path, MANIFEST, {})
-    result = run_tool("api_manifest.py", "--print", "--root", str(root))
+    result = run_main(api_manifest.main, "--print", "--root", str(root))
     assert json.loads(result.stdout) == {"schema": 1, "public": MANIFEST}
 
 
@@ -113,7 +115,7 @@ def test_crafted_violation_fails(
     tmp_path: Path, extra: dict[str, str], manifest: dict[str, dict[str, str]], message: str
 ) -> None:
     root = make_repo(tmp_path, manifest, extra)
-    result = run_tool("api_manifest.py", "--check", "--root", str(root))
+    result = run_main(api_manifest.main, "--check", "--root", str(root))
     assert result.returncode == 1
     assert message in result.stderr
 
@@ -127,7 +129,7 @@ def test_private_names_are_not_api(tmp_path: Path) -> None:
             "src/estel/data/_masks.py": "def build_masks(x):\n    pass\n",
         },
     )
-    result = run_tool("api_manifest.py", "--check", "--root", str(root))
+    result = run_main(api_manifest.main, "--check", "--root", str(root))
     assert result.returncode == 0, result.stderr
 
 
@@ -140,5 +142,5 @@ def test_malformed_manifest_says_what_to_do(tmp_path: Path) -> None:
 
 def test_empty_package_and_empty_manifest_pass(tmp_path: Path) -> None:
     write(tmp_path, {"src/estel/__init__.py": "", "api/manifest.json": EMPTY})
-    result = run_tool("api_manifest.py", "--check", "--root", str(tmp_path))
+    result = run_main(api_manifest.main, "--check", "--root", str(tmp_path))
     assert result.returncode == 0, result.stderr
