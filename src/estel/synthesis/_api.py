@@ -550,11 +550,16 @@ def synthesize_from_stats(
     From the statistics that :func:`synthesize_from_maps` computes of its target, the synthesis is
     the same (LF58): ``STOperator(data, standardize="batch").apply(data, norm="self",
     ref_batch_mean=True)`` with ``mean_field=True``, and ``STOperator(data).apply(data)`` with
-    ``mean_field=False``. With ``mean_field=True``, statistics of several maps standardised one by
-    one, or normalised by a reference of each map (``ref_batch_mean=False``, the default of
-    ``apply``), and statistics of maps not standardised, raise a warning, and the synthesis runs
-    on them as they are: it is then another one than from the maps. The loss is not divided by the
-    number of target maps (M-SYN-LOSS).
+    ``mean_field=False``. The statistics also bring J and the number of bins of the spectrum, which
+    :func:`synthesize_from_maps` chooses by a rule of its own (M-SYN-OPS): with ``J`` given or
+    another ``running_shape``, pass to ``STOperator`` the ``J`` and the ``n_bins`` that the
+    manifest of the synthesis from the maps gives.
+
+    With ``mean_field=True``, statistics of several maps standardised one by one, or normalised by
+    a reference of each map (``ref_batch_mean=False``, the default of ``apply``), and statistics
+    of maps not standardised, raise a warning, and the synthesis runs on them as they are: it is
+    then another one than from the maps. The loss is not divided by the number of target maps
+    (M-SYN-LOSS).
 
     The fields are de-standardised with the mean and the standard deviation removed from the
     target (M-SYN-OUT): those of the batch, or, for maps standardised one by one and
@@ -642,14 +647,17 @@ def synthesize_from_stats(
         raise ValueError(
             f"these statistics were normalised by a reference of each of their {n_target} maps "
             f"(ref_batch_mean=False), which cannot normalise n_batch={n_batch} fields (M-NORM). "
-            f"Pass n_batch={n_target}, or compute the statistics with ref_batch_mean=True."
+            'Compute the statistics with STOperator(data, standardize="batch").apply(data, '
+            'norm="self", ref_batch_mean=True), as synthesize_from_maps does.'
         )
     if mean_field and not _takes_the_maps_together(stats, n_target):
+        # The reference of a single map is that of its batch, whatever ref_batch_mean.
+        normalised = f" and ref_batch_mean={stats._ref_batch_mean}" if n_target > 1 else ""
         warnings.warn(
             "synthesize_from_stats: these statistics were computed with standardize="
-            f"{plan.standardize!r} and ref_batch_mean={stats._ref_batch_mean}, and mean_field=True "
-            "takes the target maps as draws of one process, standardised together and normalised "
-            "by one reference. Compute them again with STOperator(data, "
+            f"{plan.standardize!r}{normalised}, and mean_field=True takes the target maps as "
+            "draws of one process, standardised together and normalised by one reference. "
+            "Compute them again with STOperator(data, "
             'standardize="batch").apply(data, norm="self", ref_batch_mean=True), as '
             "synthesize_from_maps does. The synthesis runs on the statistics as they are "
             "(maths.md M-SYN-TARGET).",

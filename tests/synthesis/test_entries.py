@@ -191,8 +191,10 @@ def test_statistics_normalised_map_by_map_warn_with_mean_field_only(backend: Bac
     options: dict[str, Any] = {"n_batch": 3, "max_iter": 1}
     with pytest.warns(UserWarning, match=r"ref_batch_mean=False.*ref_batch_mean=True"):
         result = estel.synthesize_from_stats(stats, **options)
+    # One power law per field, that of its map, where the maps give one for all (M-SYN-INIT).
     from_maps = estel.synthesize_from_maps(data, st_kwargs={"J": 2}, **options)
-    assert abs(result.losses[0] / from_maps.losses[0] - 1.0) > 0.1
+    assert np.shape(result.manifest["start"]["index"]) == (3, 1)
+    assert np.shape(from_maps.manifest["start"]["index"]) == (1, 1)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         estel.synthesize_from_stats(stats, mean_field=False, **options)
