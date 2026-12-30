@@ -264,15 +264,15 @@ def test_the_caches_hold_every_layout_of_a_batch(monkeypatch: pytest.MonkeyPatch
     assert len({plan._layout() for plan in operator.plan.elements}) > 4
     caches = _layout_cache._CACHES
 
-    def call() -> int:
+    def call(operator: STOperator) -> int:
         before = sum(cache.cache_info().misses for cache in caches)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)  # the reference replaced
             operator.apply(data).reduce(iso=True).to_vector()
         return sum(cache.cache_info().misses for cache in caches) - before
 
-    assert call() > 0
-    assert call() == 0
+    assert call(operator) > 0
+    assert call(operator) == 0
     room = _layout_cache._room()
     del operator
     gc.collect()
@@ -315,7 +315,7 @@ def test_the_elements_that_lack_coefficients_give_one_warning() -> None:
     assert f"element 2: {nan[2] - nan[0]})" in str(caught[0].message)
 
 
-def test_a_tensor_product_refuses_a_mask_per_element() -> None:
+def test_a_mask_per_element_is_refused_tensor_prod() -> None:
     with pytest.raises(ValueError, match="2D, 1D and HEALPix data take such masks"):
         DataTensorProd(
             np.zeros((2, 1, 8, 8, 8)),

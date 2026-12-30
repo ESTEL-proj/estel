@@ -640,7 +640,7 @@ class STStatistics:
         if iso:
             buffer, layout = _reduced(backend, buffer, reduce_iso(layout, L, J, rotating))
         if angular_fourier:
-            transform = reduce_angular_fourier(layout, n_angular, iso, L, J, rotating)
+            transform = reduce_angular_fourier(layout, n_angular, bool(iso), L, J, rotating)
             buffer, layout = _reduced(backend, buffer, transform)
         if scale_cosine:
             how = Reduction(bool(iso), n_angular if angular_fourier else None, L, rotating)
