@@ -357,6 +357,7 @@ def _built(case: Case) -> tuple[STOperatorTensorProd, DataTensorProd, list[str]]
             list(case.L),
             standardize=case.standardize,
             cross_matrix=cross,
+            compute_PS=False,
         )
     return operator, data, [str(w.message) for w in caught]
 

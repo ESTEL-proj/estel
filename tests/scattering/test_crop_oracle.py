@@ -214,7 +214,7 @@ def test_the_window_of_every_mean_is_the_oracles_tensor_prod(
     data = DataTensorProd(field, [{2: Data2D, 1: Data1D}[n] for n in blocks], pbc=list(pbc))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", UserWarning)
-        operator = STOperatorTensorProd(data, list(J), list(L))
+        operator = STOperatorTensorProd(data, list(J), list(L), compute_PS=False)
     plan = operator.plan
     assert isinstance(plan, STPlanTensorProd)
     loop = plan.loop

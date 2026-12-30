@@ -36,10 +36,12 @@ the scales of S3 by ``(k, a)`` and those of S4 by ``(k, a, b)`` (M-RED-ISO, M-RE
 M-RED-SCALE). The batch axis comes first in every array and is not named.
 
 In a tensor product (:func:`grids_tensor_prod`; task T3.6) each scale and orientation axis is
-one axis per block, ``j[0]``, ``j[1]`` … (maths.md M-S-TENSORPROD); ``select`` takes the channels
-only, naming the blocks being LF44. There ``iso`` drops the axes of the first filter in the blocks
-it averages over and replaces those of the others by ``dl[a]`` in S3, ``dl2[a]`` and ``dl3[a]`` in
-S4 (M-RED-CONJUGATION, "Tensor products").
+one axis per block, ``j[0]``, ``j[1]`` … (maths.md M-S-TENSORPROD), and so does the axis of the
+bins of ``PS``, ``bin[0]``, ``bin[1]`` … (M-PS-TENSORPROD); ``select`` takes the channels only,
+naming the blocks being LF44.
+There ``iso`` drops the axes of the first filter in the blocks it averages over, and replaces
+those of the others by ``dl[a]`` in S3, ``dl2[a]`` and ``dl3[a]`` in S4 (M-RED-CONJUGATION,
+"Tensor products").
 """
 
 from __future__ import annotations
@@ -1008,6 +1010,8 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
     nc, n_blocks = plan.n_channels, plan.n_blocks
     pairs = plan.pairs
     pairs_12 = sorted({(c, c) for c in pairs.auto} | set(pairs.cross))
+    # The spectrum has the channel pairs of S1 and S2, as on single-domain data.
+    first = np.array([[(c1, c2) in pairs_12 for c2 in range(nc)] for c1 in range(nc)], dtype=bool)
     channels = np.ones(nc, dtype=bool)
 
     def moments(name: str) -> FamilyGrid:
@@ -1033,7 +1037,20 @@ def grids_tensor_prod(plan: STPlanTensorProd) -> tuple[FamilyGrid, ...]:
         family("S2", ("j",), rows_12),
         family("S3", ("j2", "j3"), rows_3),
         family("S4", ("j1", "j2", "j3"), rows_4),
+        *(
+            ()
+            if plan.spectrum is None
+            else (spectrum_grid_tensor_prod(plan.spectrum.shape, first),)
+        ),
     )
+
+
+def spectrum_grid_tensor_prod(shape: tuple[int, ...], pairs: NDArray[np.bool_]) -> FamilyGrid:
+    """The family ``"PS"`` of the power spectrum of a tensor product (maths.md M-PS-TENSORPROD,
+    "Shape and pairs"): as :func:`spectrum_grid`, with one bin axis per block, of the numbers of
+    bins ``shape``: a chunk holds the dense array of the joint bins of its channel pair."""
+    axes = ("c1", "c2", *block_axes_tensor_prod("bin", len(shape)))
+    return _family("PS", axes, pairs, shape, True)
 
 
 def auto_scales_tensor_prod(plan: STPlanTensorProd) -> NDArray[np.bool_]:

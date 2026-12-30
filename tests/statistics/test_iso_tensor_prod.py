@@ -72,7 +72,7 @@ def _case(name: str, backend: str) -> STStatistics:
     _, _, J, L, _ = CASES[name]  # noqa: N806
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
-        return STOperatorTensorProd(data, J, L).apply(data, norm="none")
+        return STOperatorTensorProd(data, J, L, compute_PS=False).apply(data, norm="none")
 
 
 def _statistics(name: str) -> STStatistics:
@@ -176,6 +176,21 @@ def test_a_selection_and_a_file_keep_the_reduced_statistics(tmp_path: Path) -> N
     np.testing.assert_array_equal(np.asarray(loaded.full_grid("S4")), whole)
 
 
+def test_the_power_spectrum_passes_unchanged() -> None:
+    """``PS`` and its bins, with the other families or alone (maths.md §1.9, "Reductions")."""
+    array = np.random.default_rng(2).standard_normal((1, 1, 16, 16, 16))
+    data = DataTensorProd(array, [Data2D, Data1D], pbc=[True, True])
+    stats = STOperatorTensorProd(data, [2, 2], [2, 2], compute_PS=True).apply(data)
+    reduced = stats.reduce(iso=True)
+    np.testing.assert_array_equal(
+        np.asarray(reduced.full_grid("PS")), np.asarray(stats.full_grid("PS"))
+    )
+    for found, expected in zip(reduced.bin_centers, stats.bin_centers, strict=True):
+        np.testing.assert_array_equal(found, expected)
+    alone = stats.select("PS")
+    assert alone.reduce(iso=True)._layout == alone._layout
+
+
 def test_a_product_of_three_blocks_holds_no_table_of_its_entries() -> None:
     """The layout of a reduced product of three blocks holds the pattern of each kind of chunk, not
     the source of each of its entries (``FamilyGrid.patterns``), which is derived on demand."""
@@ -207,7 +222,8 @@ def test_an_average_over_filters_that_are_not_computed_raises() -> None:
     """With L = 1 in the 1D block, half of the products of a wavelet of each block are missing: the
     average over the rotations of space needs them."""
     data = _data("2D+1D")
-    stats = STOperatorTensorProd(data, [1, 2], [4, 1]).apply(data, norm="none")
+    operator = STOperatorTensorProd(data, [1, 2], [4, 1], compute_PS=False)
+    stats = operator.apply(data, norm="none")
     with pytest.raises(ValueError, match=r"needs filters .* blocks \[0, 1\] .* L = 2 in every 1D"):
         stats.reduce(iso=True)
 

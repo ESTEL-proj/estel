@@ -89,8 +89,9 @@ class Data:
 
     _has_spectrum: ClassVar[bool] = False
     """Whether ESTEL computes a power spectrum of these data, a capability the class declares: 1D
-    and 2D data have one (maths.md §1.9, §2.7), with the hook :meth:`_spectrum_grids`; tensor
-    products (LF10) and HEALPix data (LF24) come later."""
+    and 2D data have one (maths.md §1.9, §2.7), with the hook :meth:`_spectrum_grids`, and so have
+    their tensor products (§3.13), through the hook of each block; HEALPix data (LF24) come
+    later."""
 
     __slots__ = ("_array", "_backend", "_leading", "_mask", "_pbc")
 

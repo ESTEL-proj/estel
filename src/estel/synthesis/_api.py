@@ -44,7 +44,10 @@ from ..functional._scattering import held_reference
 from ..scattering._filters import STFiltersSingleDomain
 from ..scattering._operator import STOperator
 from ..scattering._plan import STPlanSingleDomain, _label_of_mean, resolve_compute_ps
-from ..spectra._estimators import build_spectrum_plan_cartesian
+from ..spectra._estimators import (
+    SpectrumEstimatorPlanCartesian,
+    build_spectrum_plan_cartesian,
+)
 from ..statistics._arrays import device_of
 from ..statistics._grid import FAMILIES
 from ..statistics._statistics import _NO_REDUCTION, STStatistics
@@ -899,7 +902,7 @@ def _power_law_2d(backend: Backend, objective: Objective) -> PowerLaw | None:
         return None
     kept = kept_modes_2d(backend, objective.template)
     # Squared in float64, whatever the dtype of the run.
-    if spectrum is not None and reference.spectrum is not None:
+    if isinstance(spectrum, SpectrumEstimatorPlanCartesian) and reference.spectrum is not None:
         sigma = np.asarray(backend.to_numpy(reference.ps_sqrt)).real.astype(np.float64)
         ps = sigma * sigma  # (Nr, Nc, n_b)
         return fit_power_law_2d(ps, spectrum.bins(), kept) if _positive(ps) else None

@@ -515,7 +515,8 @@ def case_st_tensor_prod(ctx: Context) -> None:
     from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd
 
     data = DataTensorProd(_field((1, 1, 16, 16, 8)), [Data2D, Data1D], pbc=[True, True])
-    operator = STOperatorTensorProd(data, [2, 2])
+    # Without the spectrum, which the trees before LF10's engine do not compute.
+    operator = STOperatorTensorProd(data, [2, 2], compute_PS=False)
     name = "tensor-prod-ST"
     _record_plan(ctx, name, operator.plan)
     _apply(ctx, name, operator, data)
@@ -653,6 +654,7 @@ def case_files(ctx: Context) -> None:
             lambda: estel.STOperatorTensorProd(
                 d := DataTensorProd(_field((1, 1, 16, 16, 8)), [Data2D, Data1D], pbc=[True, False]),
                 [2, 2],
+                compute_PS=False,
             ).apply(d),
         ),
     }
