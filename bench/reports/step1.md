@@ -109,7 +109,8 @@ release of 1.0.0.
 ## Deferred
 
 - Per-scale convolutions and the measures on x86 and GPU (LF62, issue #91); a first-order
-  gradient (LF46).
+  gradient (LF46), which the syntheses were found to take already (its card, 23 December 2026,
+  to be confirmed).
 - From T3.5 (issue #128), with LF62: one call for the complex intermediate maps of tensor
   products on JAX, `conv3d` for large batches, the order of the downsampling in tensor products.
 - From T5.7 (issue #168): the HEALPix tables cached on disk (LF72); a cheaper gradient of the
