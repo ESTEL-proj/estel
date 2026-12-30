@@ -259,8 +259,9 @@ def make_gif(rows: list[Row], theme: str) -> Path:
     SYNTHESIS``, ``TARGET``, each map in a gray contour. The running map of each row is drawn in
     front, in the same contour, and the rows slide together, by frame, from the place of the
     initial noise onto the place of the final synthesis, one ``ITERATION k`` under the lower one.
-    One colour scale for the maps of a row: its target's 0.5 and 99.5 percentiles; but the rows
-    start from the same noise, which has the colours of the upper row in both. The theme gives the
+    One colour scale for every map, in standard deviations about the mean of the target of its
+    row: the 0.5 and 99.5 percentiles of the upper target, the turbulence map. The noise, the same
+    in both rows, then looks the same, and the tops of the blobs are clipped. The theme gives the
     gray and the background, which is transparent in the GIF (``THEMES``).
     """
     from matplotlib import colormaps
@@ -271,8 +272,12 @@ def make_gif(rows: list[Row], theme: str) -> Path:
     side = rows[0].target.shape[0] * SCALE
     font = title_font(TITLE_SIZE)
 
+    upper = rows[0].target
+    z_lo, z_hi = (np.percentile(upper, [0.5, 99.5]) - upper.mean()) / upper.std()
+
     def tile(x: np.ndarray, row: Row) -> Image.Image:
-        lo, hi = np.percentile(row.target, [0.5, 99.5])
+        mean, std = row.target.mean(), row.target.std()
+        lo, hi = mean + z_lo * std, mean + z_hi * std
         rgb = (colour_map(np.clip((x - lo) / (hi - lo), 0.0, 1.0))[..., :3] * 255).astype(np.uint8)
         return Image.fromarray(np.repeat(np.repeat(rgb, SCALE, axis=0), SCALE, axis=1))
 
@@ -296,11 +301,9 @@ def make_gif(rows: list[Row], theme: str) -> Path:
     for x0, title in columns:
         at = (x0 + side // 2, y_maps[0] - TITLE_GAP)
         draw.text(at, title, fill=gray, font=font, anchor="ms")
-    noise = tile(rows[0].initial, rows[0])
     for row, y0 in zip(rows, y_maps, strict=True):
-        images = (noise, tile(row.final, row), tile(row.target, row))
-        for (x0, _), image in zip(columns, images, strict=True):
-            base.paste(image, (x0, y0))
+        for (x0, _), x in zip(columns, (row.initial, row.final, row.target), strict=True):
+            base.paste(tile(x, row), (x0, y0))
             contour(draw, x0, y0)
 
     frames = [base]  # the static panels alone, under every frame (disposal below)
