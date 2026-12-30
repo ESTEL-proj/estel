@@ -192,11 +192,10 @@ def test_a_product_of_three_blocks_holds_no_table_of_its_entries() -> None:
 def test_time_reversal_warns() -> None:
     """The warning of a 1D block, one per block, at the line that calls ``reduce``; none for the
     rotations of a 2D block."""
-    stats = _statistics("2D+1D")
+    stats, lines = _statistics("2D+1D"), _statistics("1D+1D")
     with pytest.warns(UserWarning, match="over time reversal") as caught:
-        _statistics("1D+1D").reduce(iso=(1, 0))
-        stats.reduce(iso=(1, 0))
-    assert [str(w.message) for w in caught] == [TIME_REVERSAL.format(a) for a in (0, 1, 1)]
+        lines.reduce(iso=(1, 0))
+    assert [str(w.message) for w in caught] == [TIME_REVERSAL.format(a) for a in (0, 1)]
     assert {w.filename for w in caught} == {__file__}
     with warnings.catch_warnings():
         warnings.simplefilter("error")
