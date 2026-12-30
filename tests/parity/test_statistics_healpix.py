@@ -16,10 +16,10 @@ document, Part II, §14.3).
 **LF33.** On HEALPix data every S2, S3 and S4 is a covariance and ``var`` the variance (maths.md
 M-COV), so that STL no longer gives them, nor what they normalise or hold: the raw S1 and ``mean``
 stay compared, but for the cross-channel S1 in float64 (LF28, M-S1-EPS), and nothing is left of
-the reductions and of the vectors (``tests/parity/_compare.py``, ``REMOVED``). ESTEL is compared with the oracle on all of them
-(``tests/spec/test_scattering_healpix.py``, ``tests/scattering/test_centring_healpix.py``), and the
-oracle's reductions and flattening with STL's, on STL's own statistics
-(``tests/spec/test_healpix.py``).
+the reductions and of the vectors (``tests/parity/_compare.py``, ``REMOVED``). ESTEL is compared
+with the oracle on all of them (``tests/spec/test_scattering_healpix.py``,
+``tests/scattering/test_centring_healpix.py``), and the oracle's reductions and flattening with
+STL's, on STL's own statistics (``tests/spec/test_healpix.py``).
 
 **LF6.** The low-pass scale J (maths.md M-LOWPASS) adds one entry to every scale axis and
 changes no wavelet term, which STL does not compute on HEALPix data: what LF33 left compared stays
