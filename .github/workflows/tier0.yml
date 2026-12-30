@@ -69,7 +69,8 @@ env:
 # 15 minutes on 19 December 2026, with no test failing. In five and three, two of its eight JAX
 # jobs still ran over their 15 minutes the same day, with no test failing: they had landed on
 # slower runners, and passed on a second run. In seven and four, cut by a checksum of the IDs, the
-# parts of PR #472 took 445 to 890 s on 30 December 2026, and one was cut at 15 minutes.
+# parts of PR #472 took 445 to 890 s on 30 December 2026, and the longest was cut at its 15
+# minutes, set-up included, just after its tests had ended.
 # Outside the full tier they are skipped. A failing full-tier job shows on the pull request and
 # does not block its merge: read it before merging.
 #

@@ -142,9 +142,8 @@ def _shard() -> tuple[int, int] | None:
 def shard_of(nodeids: Iterable[str], count: int) -> dict[str, int]:
     """The part, from 1 to ``count``, of each test of a run: the tests, sorted by ID, are dealt
     to the parts in turn. The expensive tests are cases of a few functions, neighbours in this
-    order, so each part gets its share of them, where a checksum of the ID leaves it to chance.
-    A new test needs nothing: it takes its place in the order, and may move others to another
-    part."""
+    order, so each part gets its share of them. A new test needs nothing: it takes its place in
+    the order, and may move others to another part."""
     return {nodeid: rank % count + 1 for rank, nodeid in enumerate(sorted(set(nodeids)))}
 
 

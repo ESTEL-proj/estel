@@ -33,11 +33,12 @@ And for the workflows of the jobs the main ruleset requires (reference, §5.3; i
 
 And for the parts of the JAX full tier (reference, §5.4):
 
-* **Every part runs.** In each workflow of ``PARTS``, the rows of the matrix of the job
-  ``full-jax`` name, for each dtype, every part from 1 to n once, with one n, and the job's name
-  says the dtype and the part that its row runs; the two workflows hold the same rows. A part
-  missing would leave its tests out of the full tier without a word. Limit: the rows are read in
-  their one-line form, ``- { name: "float64, part 1 of 11", dtype: float64, shard: "1/11" }``.
+* **Every part runs.** Each workflow of ``PARTS`` exists, and the rows of its matrix name, for
+  each dtype, every part from 1 to n once, with one n, and the job's name says the dtype and the
+  part that its row runs; the two workflows hold the same rows, and pass the dtype and the part
+  of the row to the tests (``PART_LINES``). A part missing would leave its tests out of the full
+  tier without a word. Limit: the rows and these lines are searched in the whole file, the rows
+  in their one-line form, ``- { name: "float64, part 1 of 11", dtype: float64, shard: "1/11" }``.
 
 The workflows are read line by line, without a YAML library: they use the block style, one
 key per line, which is all this check needs.
@@ -78,6 +79,12 @@ REQUIRED: dict[tuple[Path, str], tuple[str, ...]] = {
 PARTS = (TIER0, WORKFLOWS / "full-tier.yml")
 """The workflows that run the JAX full tier in parts."""
 PART_DTYPES = ("float64", "float32")
+PART_LINES = (
+    "DTYPE: ${{ matrix.dtype }}",
+    "SHARD: ${{ matrix.shard }}",
+    'run: make test TEST_BACKENDS=jax TEST_DTYPE="$DTYPE" TEST_SHARD="$SHARD"',
+)
+"""The lines that pass the dtype and the part of a row to its tests."""
 PART_RE = re.compile(
     r"^ *- \{ name: \"(?P<name>[^\"]*)\", dtype: (?P<dtype>\w+), "
     r"shard: \"(?P<index>\d+)/(?P<count>\d+)\" \}$",
@@ -363,14 +370,26 @@ def check_label_trigger(root: Path) -> list[str]:
 
 def check_parts(root: Path) -> list[str]:
     """The parts of the JAX full tier that a workflow of ``PARTS`` leaves out, repeats or
-    misnames, and the workflows whose parts differ."""
+    misnames, or does not pass to the tests, and the workflows whose parts differ."""
     errors = []
     rows: dict[Path, list[tuple[str, ...]]] = {}
     for workflow in PARTS:
         path = root / workflow
         if not path.is_file():
-            continue  # check_required says it of tier0.yml
-        rows[workflow] = PART_RE.findall(path.read_text())
+            errors.append(
+                f"{workflow} is missing: it runs the parts of the JAX full tier. Restore it "
+                "(reference, §5.4)."
+            )
+            continue
+        text = path.read_text()
+        lines = {line.strip() for line in text.splitlines()}
+        errors += [
+            f"{workflow} has no line `{line}`: each job of the JAX full tier passes the dtype and "
+            "the part of its matrix row to the tests. Restore the line (reference, §5.4)."
+            for line in PART_LINES
+            if line not in lines
+        ]
+        rows[workflow] = PART_RE.findall(text)
         for dtype in PART_DTYPES:
             parts = [row for row in rows[workflow] if row[1] == dtype]
             count = len(parts)
