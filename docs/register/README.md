@@ -126,7 +126,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF1](LF1.md) | JAX backend | 2a.X | in-progress | LF62 | — |
 | [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | in-progress | LF8, LF61 | — |
 | [LF13](LF13.md) | xarray export | 2a.X | in-progress | — | — |
-| [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | ready | — | — |
+| [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | in-progress | — | — |
 | [LF55](LF55.md) | 1D data given as a 2D array | 2a.X | in-progress | — | — |
 | [LF60](LF60.md) | Crop of the low-pass terms, non-periodic data | 2a.X | study | LF6, LF33 | — |
 | [LF61](LF61.md) | Spectra on odd sizes | 2a.X | in-progress | — | — |

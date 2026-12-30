@@ -128,6 +128,11 @@ from ..spectra._estimators import (
     build_spectrum_plan_cartesian,
     spectrum_only_cartesian,
 )
+from ..spectra._tensor_prod import (
+    SpectrumEstimatorPlanTensorProd,
+    build_spectrum_plan_tensor_prod,
+    given_or_default_tensor_prod,
+)
 from ..statistics._grid import (
     auto_scales_single_domain,
     auto_scales_tensor_prod,
@@ -367,9 +372,11 @@ class STPlan(_SharedFields):
     M-NORM-TENSORPROD, OP-44; LF26)."""
 
     @property
-    def _spectrum_plan(self) -> SpectrumEstimatorPlanCartesian | None:
+    def _spectrum_plan(
+        self,
+    ) -> SpectrumEstimatorPlanCartesian | SpectrumEstimatorPlanTensorProd | None:
         """The plan of the power spectrum of the statistics, or ``None`` without it (maths.md
-        M-PS-2D, M-PS-FREQ, M-PS-1D)."""
+        M-PS-2D, M-PS-FREQ, M-PS-1D, M-PS-TENSORPROD)."""
         raise NotImplementedError
 
     def __hash__(self) -> int:
@@ -960,9 +967,9 @@ def _zero_terms_tensor_prod(wavelets: WaveletPlanTensorProd, stacklevel: int) ->
 def resolve_compute_ps(compute_ps: object, geometry: type[Data]) -> bool:
     """Whether an operator on data of the class ``geometry`` computes the power spectrum, from
     its ``compute_PS``: ``None`` (the default) means the spectrum on the data that have one
-    (``Data._has_spectrum``: 1D and 2D data, decision of 25 November 2026 on LF10) and none on
-    others, where True raises :func:`spectrum_only_cartesian`. The one rule of ``STOperator`` and of
-    the syntheses (M-SYN-OPS)."""
+    (``Data._has_spectrum``: 1D and 2D data and their tensor products, decision of 25 November
+    2026 on LF10) and none on others, where True raises :func:`spectrum_only_cartesian`. The one
+    rule of ``STOperator``, of ``STOperatorTensorProd`` and of the syntheses (M-SYN-OPS)."""
     if compute_ps is not None and not isinstance(compute_ps, bool | np.bool_):
         raise TypeError(f"compute_PS={compute_ps!r}: pass True, False or None (the default).")
     available = geometry._has_spectrum
@@ -974,6 +981,36 @@ def resolve_compute_ps(compute_ps: object, geometry: type[Data]) -> bool:
             )
         )
     return available if compute_ps is None else bool(compute_ps)
+
+
+def _check_no_spectrum_option(
+    geometry: type[Data], n_bins: object, jmin: object, method: object
+) -> None:
+    """Raise unless the options of the power spectrum keep their defaults, for statistics without
+    it (decision on #148), on data of the class ``geometry``."""
+    changed = [
+        f"{name}={value!r}"
+        for name, value, default in (
+            ("n_bins", n_bins, None),
+            ("Jmin", jmin, 0),
+            ("spectrum_method", method, "auto"),
+        )
+        if value is not default and value != default
+    ]
+    if changed and not geometry._has_spectrum:
+        raise ValueError(
+            f"{', '.join(changed)}: "
+            + spectrum_only_cartesian(
+                geometry.__name__,
+                "These options act only on the power spectrum, with compute_PS=True; leave "
+                "them to their defaults.",
+            )
+        )
+    if changed:
+        raise ValueError(
+            f"{', '.join(changed)}: these options act only on the power spectrum, with "
+            "compute_PS=True; leave them to their defaults otherwise (maths.md §1.9)."
+        )
 
 
 def _spectrum_single_domain(
@@ -989,29 +1026,7 @@ def _spectrum_single_domain(
     ``compute_PS=None`` means the default: the spectrum on 1D and 2D data, none on data without
     one, where ``compute_PS=True`` or a spectrum option raises :func:`spectrum_only_cartesian`."""
     if not resolve_compute_ps(compute_ps, wavelets.geometry):
-        changed = [
-            f"{name}={value!r}"
-            for name, value, default in (
-                ("n_bins", n_bins, None),
-                ("Jmin", jmin, 0),
-                ("spectrum_method", method, "auto"),
-            )
-            if value is not default and value != default
-        ]
-        if changed and not wavelets.geometry._has_spectrum:
-            raise ValueError(
-                f"{', '.join(changed)}: "
-                + spectrum_only_cartesian(
-                    wavelets.geometry.__name__,
-                    "These options act only on the power spectrum, with compute_PS=True; leave "
-                    "them to their defaults.",
-                )
-            )
-        if changed:
-            raise ValueError(
-                f"{', '.join(changed)}: these options act only on the power spectrum, with "
-                "compute_PS=True; leave them to their defaults otherwise (maths.md §1.9)."
-            )
+        _check_no_spectrum_option(wavelets.geometry, n_bins, jmin, method)
         return None
     return build_spectrum_plan_cartesian(
         wavelets.spatial_shape,
@@ -1048,8 +1063,8 @@ class STPlanTensorProd(STPlan):
     _reducible: ClassVar[bool] = False
 
     @property
-    def _spectrum_plan(self) -> SpectrumEstimatorPlanCartesian | None:
-        return None  # tensor products have no spectrum yet (LF10)
+    def _spectrum_plan(self) -> SpectrumEstimatorPlanTensorProd | None:
+        return self.spectrum
 
     @property
     def paired(self) -> tuple[bool, ...]:
@@ -1107,6 +1122,10 @@ class STPlanTensorProd(STPlan):
     """For each block, its triples ``(j1, j2, j3)`` of S4, j1 ≤ j2 ≤ j3 < J'_a, its low-pass
     scale included (M-IDX-TENSORPROD, M-LOWPASS)."""
     _key: tuple[Any, ...] = field(repr=False)
+    spectrum: SpectrumEstimatorPlanTensorProd | None = None
+    """The power spectrum of the statistics (maths.md §3.13), or ``None`` when they do not hold it
+    (``compute_PS=False``): computed after the loop, on the field after the standardisation, the
+    last floats of the buffer, as on single-domain data."""
 
     @property
     def n_blocks(self) -> int:
@@ -1227,6 +1246,7 @@ class STPlanTensorProd(STPlan):
             int(np.prod(self.orientations, dtype=np.int64)),
             ref_batch_mean,
             blocks_tensor_prod(self),
+            None if self.spectrum is None else spectrum_reference_of(self.spectrum, self.pairs),
         )
 
     def _content(self) -> tuple[dict[str, Any], dict[str, NDArray[Any]]]:
@@ -1244,6 +1264,7 @@ class STPlanTensorProd(STPlan):
             "pbc": list(self.pbc),
             "n_channels": self.n_channels,
             "standardize": self.standardize,
+            "spectrum": None if self.spectrum is None else self.spectrum.content(),
         }
         arrays = {} if self.mask is None else {"mask": np.asarray(self.mask)}
         return content, arrays
@@ -1257,6 +1278,10 @@ def build_statistics_plan_tensor_prod(
     kernel_size: int | None = None,
     cross_matrix: Any = None,
     standardize: bool | str = False,
+    compute_PS: bool | None = False,  # noqa: N803 (STL's name)
+    n_bins: Any = None,
+    Jmin: Any = 0,  # noqa: N803 (STL's name)
+    spectrum_method: str = "auto",
     stacklevel: int = 1,
 ) -> STPlanTensorProd:
     """The :class:`STPlanTensorProd` of a ``DataTensorProd``, with one J and one L per block
@@ -1264,6 +1289,11 @@ def build_statistics_plan_tensor_prod(
     block). The values of ``data`` are not read. ``cross_matrix`` and ``standardize`` are those
     of :func:`build_plan_single_domain`. The static description of the loop, its index tables,
     crop widths and mean denominators, is built here too (:attr:`STPlanTensorProd.loop`).
+
+    With ``compute_PS`` (``None``: the default of ``STOperatorTensorProd``, which is True), the
+    statistics also hold the power spectrum (maths.md §3.13), with ``n_bins`` and ``Jmin``, one
+    value for every block or one per block, and the estimator ``spectrum_method``
+    (:func:`build_spectrum_plan_tensor_prod`); without it, these options keep their defaults.
 
     Every block has its low-pass filter, whatever its sizes (maths.md M-LOWPASS, "Tensor
     products": OP-34 removed; M-LP). Warns once when some means have no valid pixel, after the
@@ -1284,6 +1314,27 @@ def build_statistics_plan_tensor_prod(
     standardization = _check_standardize(standardize)
     # The low-pass filter of every block (M-LOWPASS) comes with their plans.
     wavelets = build_wavelet_plan_tensor_prod(cast(Any, data), J, L, kernel_size=kernel_size)
+    # Before the loop, whose tables are long to build: its options are checked first.
+    spectrum = None
+    if resolve_compute_ps(compute_PS, type(data)):
+        spectrum = build_spectrum_plan_tensor_prod(
+            tuple(b.spatial_shape for b in wavelets.blocks),
+            tuple(b.geometry for b in wavelets.blocks),
+            wavelets.J,
+            n_bins,
+            Jmin,
+            spectrum_method,
+            tuple(b.pbc for b in wavelets.blocks),
+            wavelets.mask,
+        )
+    else:
+        n_blocks = len(wavelets.blocks)
+        _check_no_spectrum_option(
+            type(data),
+            given_or_default_tensor_prod(n_bins, None, n_blocks, "n_bins"),
+            given_or_default_tensor_prod(Jmin, 0, n_blocks, "Jmin"),
+            spectrum_method,
+        )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     pairs = channel_pairs(matrix)
     # The crops come from the data's hook, through the wavelet operator bound to them; since
@@ -1326,7 +1377,9 @@ def build_statistics_plan_tensor_prod(
             data.n_channels,
             matrix.tobytes(),
             standardization,
+            spectrum,
         ),
+        spectrum=spectrum,
     )
 
 

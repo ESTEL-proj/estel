@@ -93,8 +93,8 @@ GEOMETRIES: dict[str, Callable[[], tuple[Data, Any]]] = {
     "2D-mask": lambda: (Data2D(_field((1, 1, 32, 32)), _corner(), pbc=False), 2),
     "HEALPix": lambda: (DataHealpix(_field((48,))), 1),
     "tensor-product": lambda: (
-        DataTensorProd(_field((1, 1, 8, 8, 4)), [Data2D, Data1D], pbc=[True, True]),
-        [1, 1],
+        DataTensorProd(_field((1, 1, 16, 16)), [Data1D, Data1D], pbc=[True, True]),
+        [2, 2],
     ),
 }
 """The smallest data of each geometry and their J; the tensor product has two orientation shapes

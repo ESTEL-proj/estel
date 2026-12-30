@@ -32,6 +32,7 @@ the mapping in both directions.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -252,6 +253,239 @@ def spec_standardize(x: Array, ndim: int, invalid: Mask = None) -> tuple[Array, 
     return centred / sigma[expand], mu, sigma
 
 
+# ---------------------------------------------------------------------- a mask per batch element
+#
+# M-MASK-BATCH (docs/maths_step2.md, §6.20; LF54), ahead of its engine: the mask of the data, the
+# batch standardisation and the mean over the batch. The statistics are in ``cartesian`` and
+# ``healpix`` (``spec_apply_batch_cartesian``, ``spec_apply_batch_healpix``).
+
+
+def spec_mask_batch(x: Array, ndim: int, mask: Any = None) -> Mask:
+    """The missing pixels of ``x``, ``(Nb, Nc, *spatial)``: ``None``, one map ``(*spatial)`` shared
+    by the batch, or one map per batch element, ``(Nb, *spatial)``. Implements M-MASK-BATCH
+    ("The mask").
+
+    ``mask`` is one map of the spatial shape or one per batch element; without it, the NaN of
+    ``x`` are the missing pixels, element by element. The channels of an element share its mask:
+    NaN that differ between them, or a mask with a channel axis, raise an error (LF42), and so do
+    NaN outside the mask given. Masks per element that are all equal are the one shared map.
+    """
+    spatial = x.shape[2:]
+    if len(spatial) != ndim:
+        raise ValueError(f"x has shape {x.shape}; pass (Nb, Nc, and {ndim} spatial axes).")
+    nan = np.isnan(x)
+    if mask is None:
+        if not nan.any():
+            return None
+        found = nan[:, 0]
+        differ = [e for e in range(x.shape[0]) if (nan[e] != nan[e, :1]).any()]
+        if differ:
+            raise ValueError(
+                f"the NaN of batch element(s) {differ} differ between their channels: the "
+                "channels of an element share one mask (M-MASK-BATCH); masks per channel are LF42. "
+                "Pass mask=, the union of the missing pixels of the channels."
+            )
+    else:
+        found = np.asarray(mask, dtype=bool)
+        per_element = (x.shape[0], *spatial)
+        if found.ndim == x.ndim or (found.shape == x.shape[1:] and found.shape != per_element):
+            raise ValueError(
+                f"the mask has shape {found.shape}, with a channel axis: masks per channel are "
+                f"LF42 (M-MASK-BATCH). Pass one map per batch element, {per_element}, the union "
+                "over its channels."
+            )
+        if found.shape not in (spatial, per_element):
+            raise ValueError(
+                f"the mask has shape {found.shape}; pass one map {spatial}, shared by the batch, "
+                f"or one per batch element, {per_element} (M-MASK-BATCH)."
+            )
+        covered = found if found.shape == spatial else found[:, None]
+        if (nan & ~covered).any():
+            raise ValueError(
+                "the array has NaN outside the mask given (M-MASK-BATCH): add these pixels to it."
+            )
+        if found.shape == spatial:
+            return found
+    return found[0] if (found == found[0]).all() else found
+
+
+def spec_standardize_batch(x: Array, ndim: int, invalid: Mask = None) -> tuple[Array, Array, Array]:
+    """The field standardised over the batch, with μ and sigma, ``(1, Nc)`` each. Implements
+    M-MASK-BATCH ("Means over the batch"), with M-STD ("Over the batch").
+
+    ``μ_c`` is the mean over the batch of the means of the maps, and ``sigma_c²`` that of
+    ``⟨(x - μ_c)²⟩``, each over the valid pixels of its map: every element has the same weight,
+    whatever the number of its valid pixels. ``invalid`` is a mask of ``spec_mask_batch``.
+    """
+    expand = (..., *(None,) * ndim)
+    masks = [
+        invalid if invalid is None or invalid.ndim == ndim else invalid[e]
+        for e in range(x.shape[0])
+    ]
+
+    def of_batch(y: Array) -> Array:
+        means = [spec_valid_mean(y[e], ndim, own) for e, own in enumerate(masks)]
+        out: Array = np.mean(means, axis=0, keepdims=True)
+        return out
+
+    mu = of_batch(x)
+    centred = x - mu[expand]
+    sigma = np.sqrt(of_batch(centred * centred))
+    return centred / sigma[expand], mu, sigma
+
+
+def spec_mean_batch(values: Array, present: NDArray[np.bool_]) -> Array:
+    """The mean over the batch of a family of statistics, ``(1, *grid)``, each coefficient over the
+    elements that have it. Implements M-MASK-BATCH ("Means over the batch").
+
+    ``values`` and ``present`` are ``(Nb, *grid)``; ``present`` says which elements have the
+    coefficient, whatever the data (``spec_stack_batch``). The elements have the same weight. A
+    coefficient that no element has is NaN; a NaN of a coefficient that is present is kept.
+    """
+    count = present.sum(axis=0, keepdims=True)
+    total = np.where(present, values, 0.0).sum(axis=0, keepdims=True)
+    out: Array = np.where(count > 0, total / np.where(count > 0, count, 1), np.nan)
+    return out
+
+
+PRESENT_SEED = 54
+"""The seed of the random fields that say which coefficients the masks leave in each batch element
+(``spec_stack_batch``)."""
+
+
+def spec_stack_batch(
+    x: Array,
+    element: Callable[..., Statistics],
+    spectrum: dict[str, Any],
+    reductions: dict[str, Any],
+    *,
+    norm: str,
+    ref: Statistics | None,
+    ref_batch_mean: bool,
+    standardize: bool,
+) -> Statistics:
+    """The statistics of the batch ``x``, ``(Nb, Nc, *spatial)``, from those of each element alone.
+    Implements M-MASK-BATCH ("Statistics", "Which elements have a coefficient", "Means over the
+    batch"), for every geometry.
+
+    ``element(e, field, **options)`` gives the statistics of the element ``e`` of ``field`` under
+    its own mask; ``spectrum`` and ``reductions`` are the options of its power spectrum and of its
+    reductions, empty without them.
+
+    A coefficient is ``"present"`` in an element, before the reductions, when two things hold.
+    Its value without normalisation is not NaN for a random field, not standardised: the masks
+    alone decide. And, once normalised, the row of the reference that divides it has the sigma it
+    needs: the row of the element itself with ``norm="self"``, that of the batch with
+    ``ref_batch_mean``, that of ``ref`` with ``norm="ref"``. A sigma of ``ref`` that is NaN counts
+    as missing, also when the data made it NaN (a constant map, standardised): a reference of the
+    oracle does not say which.
+    """
+    n_batch = x.shape[0]
+    if norm not in ("self", "ref", "none"):
+        raise ValueError(f'norm={norm!r}: pass "self", "ref" or "none" (M-NORM).')
+    if norm == "self" and ref is not None:
+        raise ValueError('norm="self" takes no reference (M-NORM).')
+    if norm == "ref" and ref is None:
+        raise ValueError('norm="ref" needs a reference (M-NORM).')
+    ref = ref if norm == "ref" else None  # norm="none" reads none, as spec_apply
+    if ref is not None and ref["var"].shape[0] not in (1, n_batch):
+        raise ValueError(
+            f"the reference has {ref['var'].shape[0]} rows for {n_batch} batch elements; pass one "
+            "row, or one per element (M-NORM)."
+        )
+    if reductions.get("scale_cosine") and not reductions.get("iso"):
+        raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE).")
+    noise = np.random.default_rng(PRESENT_SEED).standard_normal(x.shape)
+    structure = [element(e, noise, norm="none", standardize=False) for e in range(n_batch)]
+    present = {f: np.concatenate([~np.isnan(s[f]) for s in structure]) for f in FAMILIES}
+    for family, found in present.items():
+        without = [e for e in range(n_batch) if not found[e].any()]
+        if without:
+            raise ValueError(
+                f"batch element(s) {without} have no coefficient of {family}: under their masks "
+                "none of its means is computed (M-MASK-BATCH; M-MEAN, OP-3; M-COV, 'The window'). "
+                "Leave these elements out of the batch, or use a smaller J."
+            )
+    reference = ref
+    if norm == "self" and ref_batch_mean:
+        each = [
+            element(e, x, norm="none", standardize=standardize, **spectrum) for e in range(n_batch)
+        ]
+        means = {
+            f: spec_mean_batch(np.concatenate([s[f] for s in each]), present[f])
+            for f in ("var", "S2")
+        }
+        if "PS" in each[0]:  # every bin has an observed pixel in every element, or raised
+            means["PS"] = np.concatenate([s["PS"] for s in each]).mean(axis=0, keepdims=True)
+        reference = spec_reference(means)
+
+    def of_element(e: int) -> Statistics | None:
+        """The reference of the element ``e``: its own row, or the one row of all."""
+        if reference is None:
+            return None
+        return {k: v if v.shape[0] == 1 else v[e : e + 1] for k, v in reference.items()}
+
+    chosen = "ref" if reference is not None else norm
+    found_each = [
+        element(
+            e, x, norm=chosen, ref=of_element(e), standardize=standardize, **spectrum, **reductions
+        )
+        for e in range(n_batch)
+    ]
+    out: Statistics = {
+        k: np.concatenate([s[k] for s in found_each]) for k in found_each[0] if k != "reference"
+    }
+    if norm == "none":
+        out["reference"] = None
+    elif reference is not None:
+        out["reference"] = reference
+    else:
+        out["reference"] = {
+            k: np.concatenate([s["reference"][k] for s in found_each])
+            for k in found_each[0]["reference"]
+        }
+    if norm != "none":
+        # The sigma of each row: from the masks, or, given, those that ref holds.
+        own = np.stack([present["S2"][:, c, c] for c in range(x.shape[1])], axis=1)
+        if ref is not None:
+            has_sigma = ~np.isnan(ref["sigma"])
+        else:
+            has_sigma = own.any(axis=0, keepdims=True) if ref_batch_mean else own
+        # M-NORM on ones, NaN where a coefficient or a sigma does not exist.
+        ones = {f: np.where(found, 1.0, np.nan) for f, found in present.items()}
+        divisors = {"var": np.ones((1, x.shape[1])), "sigma": np.where(has_sigma, 1.0, np.nan)}
+        divided = spec_normalize(ones, divisors)
+        present = {f: ~np.isnan(divided[f]) for f in FAMILIES}
+    return {**out, "present": present}
+
+
+def spec_statistics_mean_batch(stats: Statistics) -> Statistics:
+    """The families of ``stats`` averaged over the batch, one row each, every coefficient over the
+    elements that have it. Implements M-MASK-BATCH ("Means over the batch").
+
+    ``stats`` come from ``spec_apply_batch_cartesian`` or ``spec_apply_batch_healpix``, not
+    reduced. This is the mean that a synthesis with ``mean_field`` compares, then
+    flattened by ``spec_flatten_canonical`` as statistics of one element; the option
+    ``mean_along_batch`` of that function is for a batch that shares its mask. Every element has
+    every bin of the spectrum.
+    """
+    present = stats.get("present")
+    out: Statistics = {}
+    for family in FAMILIES + (("PS",) if "PS" in stats else ()):
+        values = stats[family]
+        if present is None or family == "PS":
+            out[family] = values.mean(axis=0, keepdims=True)
+            continue
+        if present[family].shape != values.shape:
+            raise ValueError(
+                f"{family} has shape {values.shape} and its table of present coefficients "
+                f"{present[family].shape}: average the statistics before their reductions "
+                "(M-MASK-BATCH)."
+            )
+        out[family] = spec_mean_batch(values, present[family])
+    return out
+
+
 # ---------------------------------------------------------------------- channel pairs
 
 
@@ -298,7 +532,8 @@ def spec_reference(stats: Statistics, ref_batch_mean: bool = False) -> Statistic
     Nr = 1; otherwise Nr = Nb. A channel without auto statistics has sigma = NaN (OP-30).
 
     With the spectrum (a family ``PS`` in ``stats``), the reference also holds ``sigma_PS``,
-    ``(Nr, Nc, n_b)``, with ``sigma_PS_c(b) = √PS[c, c, b]``, of the batch mean of the auto
+    ``(Nr, Nc, n_b)``, one bin axis per block in a tensor product (M-PS-TENSORPROD), with
+    ``sigma_PS_c(b) = √PS[c, c, b]``, of the batch mean of the auto
     spectra with ``ref_batch_mean`` (M-PS-2D, "In the scattering operator"); a channel without
     auto spectrum has sigma_PS = NaN (OP-30).
     """

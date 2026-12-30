@@ -54,9 +54,10 @@ standardisation, the reference and the flattening are those of ``common.py``.
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
 the mapping in both directions; the functions of the masked path cite M-MASK-TENSORPROD, an
 entry of ``docs/maths.md``.
-The reductions (OP-44) and the spectrum are not part of tensor products in ESTEL 1.0.0. ``iso``
-is here ahead of its engine (M-RED-CONJUGATION of ``docs/maths_step2.md``; LF26); the others
-are not.
+The spectrum of ``spec_apply_tensor_prod`` (``compute_PS``) is that of ``spectra.py``
+(``spec_spectra_frequency_tensor_prod``; M-PS-TENSORPROD, LF10). The reductions (OP-44) are not part
+of tensor products in ESTEL 1.0.0. ``iso`` is here ahead of its engine (M-RED-CONJUGATION
+of ``docs/maths_step2.md``; LF26); the others are not.
 """
 
 from __future__ import annotations
@@ -71,7 +72,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from . import cartesian, common
+from . import cartesian, common, spectra
 
 Array = NDArray[Any]
 Mask = common.Mask
@@ -2076,12 +2077,17 @@ def spec_apply_tensor_prod(
     ref_batch_mean: bool = False,
     standardize: bool = True,
     cross_matrix: Any = None,
+    compute_PS: bool = False,  # noqa: N803 (STL's name)
+    n_bins: Any = None,
+    Jmin: Any = 0,  # noqa: N803
+    spectrum_method: str = "auto",
     flatten: bool = False,
     covering: bool = True,
 ) -> Statistics:
     """The statistics of a tensor-product field: the whole of ``apply``, in its order (M-ORDER).
     Implements M-DATA-TENSORPROD, M-DEF-TENSORPROD, M-S-TENSORPROD, M-NORM-TENSORPROD, M-COV,
-    and M-MOM, M-STD and M-FLAT over the spatial axes of every block together.
+    M-PS-TENSORPROD ("In the scattering operator"), and M-MOM, M-STD and M-FLAT over the spatial
+    axes of every block together.
 
     1. promotion to ``(Nb, Nc, …)``, J and L per block, and channel pairs (M-DATA-TENSORPROD,
     M-DEF-TENSORPROD,
@@ -2105,6 +2111,14 @@ def spec_apply_tensor_prod(
     ``"mean_pre_std"`` and ``"std_pre_std"``. ``norm`` is ``"self"`` by default and ``standardize``
     is True by default (M-DEF-TENSORPROD, OP-120).
 
+    With ``compute_PS`` (False by default, as in ``cartesian.spec_apply``), the result also holds
+    the power spectrum under ``"PS"``, ``(Nb, Nc, Nc, n'_0, …)``: that of
+    ``spectra.spec_spectra_frequency_tensor_prod`` on the field at full resolution after the
+    standardisation, its missing pixels NaN, with the J of the operator, the pairs of
+    ``cross_matrix``, ``Jmin``, ``n_bins`` and ``spectrum_method``. It is divided by
+    σᴾˢ_{c1}(b) σᴾˢ_{c2}(b), σᴾˢ_c(b) = √PS_ref[c, c, b] at each joint bin b (M-NORM), and comes
+    last in the vector, its joint bins in row-major order (M-CANON, "The vector").
+
     With missing data, ``mask`` or the NaN of a single map (``spec_read_mask_tensor_prod``), the
     statistics are those of M-MASK-TENSORPROD (also implemented): the missing pixels are set to 0
     before anything else, x ← (1 - m⁽⁰⁾) x (OP-27); steps 2 and 3 are taken over Ω_0 minus m⁽⁰⁾,
@@ -2124,7 +2138,12 @@ def spec_apply_tensor_prod(
         raise ValueError('norm="self" takes no reference (M-NORM).')
     if norm == "ref" and ref is None:
         raise ValueError('norm="ref" needs a reference (M-NORM).')
-    common._check_normalization(cross_matrix, norm)
+    common._check_normalization(cross_matrix, norm, bool(compute_PS))
+    if not compute_PS and (n_bins is not None or Jmin != 0 or spectrum_method != "auto"):
+        raise ValueError(
+            "n_bins, Jmin and spectrum_method act only with compute_PS=True (M-PS-2D); pass "
+            "compute_PS=True or leave them at their defaults."
+        )
 
     full_turn = None
     if covering:
@@ -2163,19 +2182,43 @@ def spec_apply_tensor_prod(
     )
     if full_turn is not None:
         out["full_turn"] = full_turn
+    if compute_PS:  # on the field after the standardisation, as cartesian.spec_apply
+        field = common.spec_standardize(x, sum(blocks), invalid)[0] if standardize else x
+        if invalid is not None:
+            field = np.where(invalid, np.nan, field)
+        out["PS"] = spectra.spec_spectra_frequency_tensor_prod(
+            field, blocks, periodic, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
+        )["PS"]
     out["reference"] = None
     if norm != "none":  # 5
         # ref is None exactly with norm="self", checked above (M-NORM).
         reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
-        out = {
-            **spec_normalize_lowpass_tensor_prod(out, reference, n_scales),
-            "reference": reference,
-        }
+        normalized = spec_normalize_lowpass_tensor_prod(out, reference, n_scales)
+        if compute_PS:
+            normalized["PS"] = _normalize_spectrum(out["PS"], reference["sigma_PS"])
+        out = {**normalized, "reference": reference}
     if flatten:  # 6
         sets = spec_canonical_sets_tensor_prod(
             blocks, n_scales, n_orient, x.shape[1], cross_matrix, full_turn
         )
         out["vector"] = common.spec_flatten_canonical(out, sets)
+    return out
+
+
+def _normalize_spectrum(ps: Array, sigma_ps: Array) -> Array:
+    """PS[c1, c2, b] / (σᴾˢ_{c1}(b) σᴾˢ_{c2}(b)) at every joint bin b: the row PS of M-NORM.
+    ``ps`` is ``(Nb, Nc, Nc, n'_0, …)`` and ``sigma_ps`` ``(Nr, Nc, n'_0, …)``, Nr = Nb or 1."""
+    if sigma_ps.shape[1:] != (ps.shape[1], *ps.shape[3:]):
+        raise ValueError(
+            f"the reference's sigma_PS has shape {sigma_ps.shape}, but the statistics have "
+            f"{ps.shape[1]} channel(s) and the joint bins {ps.shape[3:]} (M-NORM, "
+            "M-PS-TENSORPROD); pass the reference of statistics with the same channels and bins."
+        )
+    out = np.array(ps)
+    with np.errstate(invalid="ignore"):  # NaN where no pair or no sigma_PS exists
+        for c1 in range(ps.shape[1]):
+            for c2 in range(ps.shape[1]):
+                out[:, c1, c2] = ps[:, c1, c2] / (sigma_ps[:, c1] * sigma_ps[:, c2])
     return out
 
 

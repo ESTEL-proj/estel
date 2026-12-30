@@ -49,10 +49,13 @@ from .common import (
     spec_first_moment_window,
     spec_flatten_canonical,
     spec_iso_conjugation,
+    spec_mask_batch,
     spec_normalize,
     spec_reference,
     spec_scale_cosine_lowpass,
+    spec_stack_batch,
     spec_standardize,
+    spec_standardize_batch,
     spec_window_mean,
 )
 
@@ -1572,6 +1575,99 @@ def spec_apply(
         sets = spec_canonical_sets_cartesian(ndim, n_scales, n_orient, x.shape[1], cross_matrix)
         out["vector"] = spec_flatten_canonical(out, sets)
     return out
+
+
+# ---------------------------------------------------------------------- a mask per batch element
+
+
+def spec_apply_batch_cartesian(
+    array: Any,
+    ndim: int,
+    pbc: bool,
+    mask: Any = None,
+    J: int | None = None,  # noqa: N803
+    L: int | None = None,  # noqa: N803
+    *,
+    norm: str = "self",
+    ref: Statistics | None = None,
+    ref_batch_mean: bool = False,
+    standardize: bool | str = True,
+    cross_matrix: Any = None,
+    compute_PS: bool = False,  # noqa: N803
+    spectrum_method: str = "auto",
+    n_bins: int | None = None,
+    Jmin: int = 0,  # noqa: N803
+    **reductions: Any,
+) -> Statistics:
+    """The statistics of 1D or 2D data whose batch elements can each have a mask of their own.
+    Implements M-MASK-BATCH, ahead of its engine (LF54).
+
+    The arguments are those of ``spec_apply`` but ``flatten``; ``mask`` is one map, or one per
+    batch element, read from the NaN of the array when it is not given
+    (``common.spec_mask_batch``); ``standardize`` can also be ``"batch"``
+    (``common.spec_standardize_batch``); ``reductions`` are the reductions asked for.
+
+    - Without a mask, or with one that the batch shares: ``spec_apply`` on the whole batch.
+    - With a mask per element, each element's statistics are those ``spec_apply`` gives of that
+      element alone, its power spectrum with the estimator of the batch, that of data with missing
+      pixels. A coefficient that is not computed for an element alone is NaN there, and there only.
+      ``"present"`` says which elements have each coefficient of ``mean``, ``var`` and S1 to S4,
+      after the normalisation and before the reductions (``common.spec_stack_batch``). An element
+      that has no coefficient of a family raises an error.
+    - With ``ref_batch_mean``, the reference is the mean over the elements that have the
+      coefficient (``common.spec_mean_batch``). A coefficient of an element whose own S2 is not
+      computed is then divided by that of the others, and kept.
+    - The mean over the batch of the result is ``common.spec_statistics_mean_batch``.
+    - The vector is ``common.spec_flatten_canonical`` of the result: family by family, each
+      holding every element in turn, with the coefficients that the element has.
+    """
+    _check_ndim(ndim)
+    x = np.asarray(array)
+    x = np.array(x, dtype=np.float64).reshape((1,) * (ndim + 2 - x.ndim) + x.shape)
+    invalid = spec_mask_batch(x, ndim, mask)
+    if not (isinstance(standardize, bool | np.bool_) or standardize == "batch"):
+        raise ValueError(f'standardize={standardize!r}: pass True, "batch" or False (M-STD).')
+    if "flatten" in reductions:
+        raise ValueError(
+            "flatten is not an option here: flatten the result with "
+            "common.spec_flatten_canonical (M-MASK-BATCH)."
+        )
+    if not compute_PS and (n_bins is not None or Jmin != 0 or spectrum_method != "auto"):
+        raise ValueError(
+            "n_bins, Jmin and spectrum_method act only with compute_PS=True (M-PS-2D); pass "
+            "compute_PS=True or leave them at their defaults."
+        )
+    removed: Statistics = {}
+    if standardize == "batch":
+        x, mu, sigma = spec_standardize_batch(x, ndim, invalid)
+        removed = {"mean_pre_std": mu, "std_pre_std": sigma}
+    of_each_map = standardize != "batch" and bool(standardize)
+    if invalid is None or invalid.ndim == ndim:
+        whole = spec_apply(
+            x, ndim, pbc, invalid, J, L, norm=norm, ref=ref, ref_batch_mean=ref_batch_mean,
+            standardize=of_each_map, cross_matrix=cross_matrix, compute_PS=compute_PS,
+            n_bins=n_bins, Jmin=Jmin, spectrum_method=spectrum_method, **reductions,
+        )  # fmt: skip
+        return {**whole, **removed}
+    spectrum = {}
+    if compute_PS:  # one estimator for the batch, which has missing pixels
+        method = spectra.spec_spectrum_method_2d(True, pbc, spectrum_method)
+        spectrum = {"compute_PS": True, "n_bins": n_bins, "Jmin": Jmin, "spectrum_method": method}
+
+    def element(e: int, field: Array, **options: Any) -> Statistics:
+        own = invalid[e] if invalid[e].any() else None
+        try:
+            return spec_apply(
+                field[e : e + 1], ndim, pbc, own, J, L, cross_matrix=cross_matrix, **options
+            )
+        except ValueError as error:
+            raise ValueError(f"batch element {e}: {error}") from error
+
+    out = spec_stack_batch(
+        x, element, spectrum, reductions, norm=norm, ref=ref, ref_batch_mean=ref_batch_mean,
+        standardize=of_each_map,
+    )  # fmt: skip
+    return {**out, **removed}
 
 
 # ---------------------------------------------------------------------- canonical set

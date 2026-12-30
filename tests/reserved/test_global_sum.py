@@ -123,7 +123,9 @@ def test_global_sum_is_called_by_the_loop_of_tensor_prod_data(
     field = np.random.default_rng(2).standard_normal((2, n_channels, 8, 8, 8))
     data = DataTensorProd(field, [Data2D, Data1D], pbc=[True, False])
     extra = extra + 1 if standardize else extra + 2
-    operator = STOperatorTensorProd(data, J=(1, 1), L=(4, 2), standardize=standardize)
+    operator = STOperatorTensorProd(
+        data, J=(1, 1), L=(4, 2), standardize=standardize, compute_PS=False
+    )
     baseline = _vector(data, operator)
     calls: list[tuple[tuple[int, ...], bool]] = []
     unstacked: list[Any] = []

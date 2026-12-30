@@ -87,6 +87,27 @@ def _attributes(statistics: STStatistics, reductions: str) -> dict[str, Any]:
     }
 
 
+def _bin_centers(statistics: STStatistics) -> dict[str, Any]:
+    """The centres of the bins of the power spectrum as second coordinates of its axes, none
+    without them: ``bin_centers`` along ``bin``; on a tensor product those of each block along its
+    own axis, ``bin_centers[0]`` along ``bin[0]``, …"""
+    axes = [
+        axis
+        for grid in statistics._grids
+        if grid.name == "PS"
+        for axis in grid.axes
+        if axis.startswith("bin")
+    ]
+    if not axes:
+        return {}
+    centers = statistics.bin_centers
+    per_axis = centers if isinstance(centers, tuple) else (centers,)
+    return {
+        axis.replace("bin", "bin_centers", 1): (axis, np.array(c), {"units": "cycles per pixel"})
+        for axis, c in zip(axes, per_axis, strict=True)
+    }
+
+
 def to_dataset(statistics: STStatistics, reductions: str) -> xarray.Dataset:
     """The ``Dataset`` of :meth:`~estel.STStatistics.to_xarray`; ``reductions`` names those that
     were applied, empty for none."""
@@ -107,12 +128,7 @@ def to_dataset(statistics: STStatistics, reductions: str) -> xarray.Dataset:
                 for axis, positions in zip(grid.axes, grid.coords, strict=True)
             },
         }
-        if "bin" in grid.axes:
-            centers = np.array(statistics.bin_centers)
-            coordinates = {
-                **coordinates,
-                "bin_centers": ("bin", centers, {"units": "cycles per pixel"}),
-            }
+    coordinates = {**coordinates, **_bin_centers(statistics)}
     dataset: xarray.Dataset = xr.Dataset(
         variables, coords=coordinates, attrs=_attributes(statistics, reductions)
     )

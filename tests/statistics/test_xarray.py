@@ -21,6 +21,7 @@ from estel import Data1D, Data2D, DataHealpix, DataTensorProd, STOperator, STOpe
 from estel.backend import _registry
 from estel.scattering._plan import STPlanTensorProd
 from estel.statistics import _layout
+from tests._statistics import statistics_of
 
 pytestmark = pytest.mark.maths("M-CHAN")
 
@@ -34,15 +35,29 @@ def _field(*spatial: int) -> NDArray[np.float64]:
 
 
 def _tensor_prod() -> Any:
-    data = DataTensorProd(_field(8, 8, 8), [Data2D, Data1D], pbc=[True, True])
-    return STOperatorTensorProd(data, [1, 1], [2, 2]).apply(data)
+    # J = 2 in each block at least, for the spectrum (OP-93), and another J in each, so that
+    # their bins differ.
+    data = DataTensorProd(_field(16, 16, 32), [Data2D, Data1D], pbc=[True, True])
+    return STOperatorTensorProd(data, [2, 3], [1, 2]).apply(data)
 
 
 def _single_domain(data: Any, L: int) -> Any:  # noqa: N803 (maths.md notation)
     return STOperator(data, 2, L).apply(data)
 
 
+def _layout_alone() -> Any:
+    """Random values in the layout of 1D data: the export needs statistics, not their computation,
+    whose compilation took 22 s of CPU on JAX in the fast tier."""
+    data = Data1D(_field(16), pbc=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        plan = STOperator(data, 2, 1)._plan
+    values = np.random.default_rng(1).standard_normal((2, plan._layout().n_floats))
+    return statistics_of(_registry.current_backend().asarray(values, "float32", None), plan)
+
+
 CASES: dict[str, Callable[[], Any]] = {
+    "layout": _layout_alone,
     "2d": lambda: _single_domain(Data2D(_field(16, 16), pbc=True), 2),
     "1d": lambda: _single_domain(Data1D(_field(32), pbc=False), 1),
     "tensor_prod": _tensor_prod,
@@ -77,14 +92,14 @@ AXES = {
 class TestToXarray:
     @pytest.mark.parametrize(
         "case",
-        [pytest.param("2d", marks=pytest.mark.jax_smoke), "1d", "tensor_prod", "healpix"],
+        [pytest.param("layout", marks=pytest.mark.jax_smoke), "2d", "1d", "tensor_prod", "healpix"],
     )
     def test_each_variable_is_the_full_grid_of_its_family(self, case: str) -> None:
         """NaN included, with the axis names of ``select``, one axis per block in a tensor
         product, and the positions along each axis as coordinates."""
         stats = _statistics(case)
         dataset = stats.to_xarray()
-        families = [f for f in AXES if f != "PS" or case in ("1d", "2d")]
+        families = [f for f in AXES if f != "PS" or case != "healpix"]
         assert list(dataset.data_vars) == families
         _assert_is_the_full_grids(dataset, stats)
         for family in families:
@@ -146,6 +161,20 @@ class TestToXarray:
         assert spectrum["bin_centers"].attrs == {"units": "cycles per pixel"}
         assert "bin_centers" not in stats.select(bin=0).to_xarray().coords
 
+    def test_the_bins_of_each_block_have_their_centers(self) -> None:
+        """A real spectrum of a tensor product: the centres of each block along its own axis, the
+        low-pass bin at 0 first; the channels selected keep them."""
+        stats = _statistics("tensor_prod")
+        for dataset in (stats.to_xarray(), stats.select("PS", channel=(0, 1)).to_xarray()):
+            assert "bin_centers" not in dataset.coords
+            for a, centers in enumerate(stats.bin_centers):
+                found = dataset[f"bin_centers[{a}]"]
+                assert found.dims == (f"bin[{a}]",)
+                assert found.attrs == {"units": "cycles per pixel"}
+                np.testing.assert_array_equal(found, centers)
+                assert found[0] == 0.0
+        assert len(stats.bin_centers[0]) != len(stats.bin_centers[1])
+
     def test_the_attributes_say_what_the_statistics_are(self) -> None:
         assert _statistics("2d").to_xarray().attrs == {
             "geometry": "Data2D",
@@ -157,7 +186,7 @@ class TestToXarray:
         }
         attributes = _statistics("tensor_prod").to_xarray().attrs
         assert attributes["blocks"] == "Data2D, Data1D"
-        assert (attributes["J"], attributes["L"]) == ([1, 1], [2, 2])
+        assert (attributes["J"], attributes["L"]) == ([2, 3], [1, 2])
 
     def test_without_xarray_says_how_to_install_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setitem(sys.modules, "xarray", None)
