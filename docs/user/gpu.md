@@ -55,7 +55,7 @@ are indicative: one round, measured on 21 December 2026 on one NVIDIA
 A100-SXM4-80GB of the Datarmor cluster (Ifremer), PyTorch 2.15 and CUDA 13.2, ESTEL at commit
 `1a14986`, by [`bench/gpu_timings.py`](https://github.com/ESTEL-proj/estel/blob/main/bench/gpu_timings.py)
 (`python -m bench.gpu_timings`), which waits for the GPU after every call. The rows are the seven
-cases of [`bench/cases.toml`](https://github.com/ESTEL-proj/estel/blob/main/bench/cases.toml),
+cases of step 1 in [`bench/cases.toml`](https://github.com/ESTEL-proj/estel/blob/main/bench/cases.toml),
 named as the file names them, and three larger 2D ones. Each time is the forward pass and the
 gradient of a loss, as `make bench` times them, the median of 5 runs after one warm-up. The
 results and the report, which gives the other measures (the forward pass alone, the build of the

@@ -3,8 +3,9 @@
 
 A synthesis looks for fields u whose statistics match those of a target, with STL's settings:
 the pre-filter of the geometry, the standardisation of the target, the Gaussian start, the
-weighted loss on the complex form of the flattened statistics, the 2D power spectrum included,
-and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). What ESTEL adds is checkpoints (maths.md §5.8).
+weighted loss on the vector of the canonical set (maths.md M-CANON), the 2D power spectrum
+included, and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). What ESTEL adds is checkpoints
+(maths.md §5.8).
 In 1.0.0 the fields are periodic 2D fields or full HEALPix skies, without missing values (LF47);
 HEALPix fields are synthesised without the pre-filter and without the spectrum (OP-77, LF24).
 Syntheses run on the PyTorch backend only (LF1).
@@ -34,7 +35,7 @@ from ..data._moments import Standardized
 from ..functional._scattering import held_reference
 from ..scattering._operator import STOperator
 from ..scattering._plan import STPlanSingleDomain, _label_of_mean, resolve_compute_ps
-from ..spectra._estimators import build_spectrum_plan_2d
+from ..spectra._estimators import build_spectrum_plan_cartesian
 from ..statistics._arrays import device_of
 from ..statistics._grid import FAMILIES
 from ..statistics._statistics import _NO_REDUCTION, STStatistics
@@ -214,7 +215,7 @@ def synthesize_from_maps(
         Whether the 2D power spectrum enters the loss, as the last family of its vector
         (M-SYN-OPS, M-SYN-LOSS), by the rule of ``STOperator``: ``None`` (the default) puts it
         in on 2D data, whose fields are periodic, and leaves it out on HEALPix data, which have
-        no spectrum in 1.0.0 (OP-77, LF24); True puts it in, on 2D data only; False leaves it
+        no spectrum (OP-77, LF24); True puts it in, on 2D data only; False leaves it
         out. With the spectrum, both operators take J and the number of bins: the smaller of
         the defaults of the target and of the synthesised fields, each from its own size,
         whatever J; J_min is 0 and the estimator ``fft``.
@@ -758,7 +759,7 @@ def _default_n_bins_2d(data: Data) -> int:
     (maths.md §1.9, "Number of bins"): J the default of an operator on these data, ⌊log₂ N_max⌋ - 1,
     and J_min 0. STL's ``get_CS_op().n_bins``, of which a synthesis takes the smaller (M-SYN-OPS),
     whatever the J of the synthesis."""
-    return build_spectrum_plan_2d(data.shape[2:], type(data), None, None, 0).n_bins
+    return build_spectrum_plan_cartesian(data.shape[2:], type(data), None, None, 0).n_bins
 
 
 def _check_flag(name: str, value: object) -> None:
@@ -893,7 +894,10 @@ def _check_same_run(
         raise ValueError(
             f"resume_from={str(path)!r} was written by another run: {'; '.join(differ)}. "
             "Resume with the target and the settings of that run; only max_iter, "
-            "checkpoint_every and checkpoint_dir may change."
+            "checkpoint_every and checkpoint_dir may change. If target_sha256 alone differs and "
+            "the target is the same, the checkpoint was probably written by another version of "
+            "ESTEL, with another loss, or on another device or machine: resume there, or start a "
+            "new run."
         )
 
 

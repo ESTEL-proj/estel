@@ -11,7 +11,7 @@ Summary of the reference, [§5 — Tests, reference values, tolerances](../refer
 | Reference values | seeded inputs and stored outputs in `tests/reference/*.npz`, including normalisation references; every backend and dtype |
 | Invariances | time reversal, scaling, constant shift, batch/channel/block permutations, all-valid mask = no mask, single-block tensor product = the Cartesian geometry of its block; rotations come with the joint design of the filters (reference, §10.7.10) |
 | Differentiation | the table of [differentiation.md](differentiation.md), float64 |
-| Synthesis | the API (runs, checkpoints, resumes), and one comparison with STL over the first iterations (T6.1, full tier) |
+| Synthesis | the API (runs, checkpoints, resumes), and the syntheses of STL's fixtures, run with its settings: at most `max_iter` iterations, losses that never increase and fall to a tenth at most (T6.1, full tier; the losses, the fields and the counts are no longer STL's, since LF33, LF6 and LF20) |
 | maths ↔ spec ↔ tests | every `M-` ID has a `_spec` function and a test, and vice versa (`tools/check_maths_ids.py`); an oracle function written ahead of its engine cites its ID in `docs/maths_step2.md`, and needs a test too ([value_changes.md](value_changes.md)) |
 | API | manifest up to date, public vs internal, actionable error messages |
 | Reserved interfaces | each step-2 interface exercised through its trivial implementation |

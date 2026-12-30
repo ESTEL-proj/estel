@@ -17,9 +17,9 @@ flattening) is in ``common``.
 - Masks and statistics follow the conventions of ``common``.
 
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
-the mapping in both directions. The power spectrum (M-PS-2D) is in ``spectra``; ``spec_apply``
-adds it to the statistics when asked (``compute_PS=True``), as the family ``PS``, ``(Nb, Nc, Nc,
-n_b)``, with its reference in the normalisation and its place, last, in the vectors.
+the mapping in both directions. The power spectrum (M-PS-2D, M-PS-1D) is in ``spectra``;
+``spec_apply`` adds it to the statistics when asked (``compute_PS=True``), as the family ``PS``,
+``(Nb, Nc, Nc, n_b)``, with its reference in the normalisation and its place, last, in the vectors.
 """
 
 from __future__ import annotations
@@ -40,11 +40,13 @@ from .common import (
     _check_normalization,
     _union,
     spec_angular_fourier_lowpass,
+    spec_canonical_sets,
     spec_centre_data,
     spec_covariance_window,
     spec_cross_s1_summand,
     spec_first_moment_window,
     spec_flatten,
+    spec_flatten_canonical,
     spec_iso_lowpass,
     spec_normalize,
     spec_reference,
@@ -1311,7 +1313,7 @@ def spec_apply(
        mean removed first, the standardisation if asked (M-STD), ``mean`` and ``var`` (M-MOM,
        ``var`` the variance), and the scattering statistics S1 to S4 (M-S1 to M-S4), centred where
        the plan cannot prove a zero mean, with the low-pass filter as their last scale J;
-    5. the power spectrum, if asked (``compute_PS``, 2D only; M-PS-2D): ``spectra.spec_spectra_2d``
+    5. the power spectrum, if asked (``compute_PS``; M-PS-2D, M-PS-1D): ``spectra.spec_spectra_2d``
        on the field at full resolution, after the standardisation, with the J of the operator,
        the pairs of ``cross_matrix``, ``Jmin``, ``n_bins`` and ``spectrum_method`` (the
        automatic choice by default, from ``pbc`` and the NaN of the field), under ``"PS"``;
@@ -1320,7 +1322,10 @@ def spec_apply(
     7. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``
        (M-RED-ISO, M-RED-ANG, M-RED-SCALE), with the terms at J as M-LOWPASS says
        (``common.spec_iso_lowpass`` and the two after it);
-    8. the flattening, if asked (M-FLAT), in its real form, under ``"vector"``.
+    8. the flattening, if asked, under ``"vector"``: the canonical set as one real vector
+       (M-CANON, "The vector"; ``common.spec_flatten_canonical`` on the sets of
+       ``spec_canonical_sets_cartesian``), or, for reduced statistics, the real form of M-FLAT
+       (M-CANON, "Reduced statistics").
 
     Returns the families, the ``"reference"`` used (``None`` with ``norm="none"``) and, with
     ``standardize``, ``"mean_pre_std"`` and ``"std_pre_std"``. J and L default to M-DEF and
@@ -1344,8 +1349,6 @@ def spec_apply(
     _check_normalization(cross_matrix, norm, bool(compute_PS))
     if scale_cosine and not iso:
         raise ValueError("scale_cosine is defined after iso only (M-RED-SCALE).")
-    if compute_PS and ndim != 2:
-        raise ValueError("the power spectrum is defined on 2D data only (M-PS-2D); pass ndim=2.")
     if not compute_PS and (n_bins is not None or Jmin != 0 or spectrum_method != "auto"):
         raise ValueError(
             "n_bins, Jmin and spectrum_method act only with compute_PS=True (M-PS-2D); pass "
@@ -1354,7 +1357,7 @@ def spec_apply(
     if compute_PS and n_scales < 2 + Jmin:
         raise ValueError(
             f"J={n_scales} < 2 + Jmin = {2 + Jmin}: the spectrum needs J >= 2 + Jmin (M-PS-2D, "
-            "OP-93); pass compute_PS=False or use a larger image."
+            "M-PS-1D, OP-93); pass compute_PS=False or use larger data."
         )
 
     x, invalid = spec_data(array, ndim, n_scales, mask, pbc)  # 1
@@ -1366,9 +1369,10 @@ def spec_apply(
     )
     if compute_PS:  # 5, on the field after the standardisation, as in 1.0.0 (M-COV)
         field = spec_standardize(x, ndim, invalid)[0] if standardize else x
-        out["PS"] = spectra.spec_spectra_2d(
-            field, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
-        )["PS"]
+        spec_spectra = spectra.spec_spectra_2d if ndim == 2 else spectra.spec_spectra_1d
+        out["PS"] = spec_spectra(field, pbc, n_scales, Jmin, n_bins, spectrum_method, cross_matrix)[
+            "PS"
+        ]
     out["reference"] = None
     if norm != "none":  # 6
         # ref is None exactly with norm="self", checked above (M-NORM).
@@ -1380,6 +1384,31 @@ def spec_apply(
         out = spec_angular_fourier_lowpass(out, angular_harmonics, after_iso=iso)
     if scale_cosine:
         out = spec_scale_cosine_lowpass(out, scale_harmonics, dj)
-    if flatten:  # 8
+    if flatten and (iso or angular_fourier or scale_cosine):  # 8, reduced statistics
         out["vector"] = spec_flatten(out, flatten_complex=True)
+    elif flatten:  # 8, the canonical set
+        sets = spec_canonical_sets_cartesian(ndim, n_scales, n_orient, x.shape[1], cross_matrix)
+        out["vector"] = spec_flatten_canonical(out, sets)
     return out
+
+
+# ---------------------------------------------------------------------- canonical set
+
+
+def spec_canonical_sets_cartesian(
+    ndim: int,
+    J: int,  # noqa: N803
+    L: int,  # noqa: N803
+    n_channels: int = 1,
+    cross_matrix: Any = None,
+) -> dict[str, dict[str, Array]]:
+    """The canonical set of S1 to S4 of 1D or 2D data, on their full grids with J + 1 scales.
+    Implements M-CANON ("2D and HEALPix", "1D").
+
+    ``common.spec_canonical_sets`` for one block. In 2D no orientation is the conjugate of
+    another: the L orientations cover [0, π). In 1D with L = 2, l = 1 is the conjugate filter
+    (M-WAV-1D): only l = 0 is kept, and the set is that of L = 1. ``spec_apply`` returns the full
+    grids of M-CHAN, and flattens this set (M-CANON, "The vector").
+    """
+    _check_ndim(ndim)
+    return spec_canonical_sets([J], [L], [ndim == 1 and L == 2], n_channels, cross_matrix)

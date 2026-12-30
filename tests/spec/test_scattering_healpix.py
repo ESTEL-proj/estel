@@ -1,6 +1,6 @@
 """Spec parity of ``STOperator`` on HEALPix data: ESTEL against the oracle ``spec_apply_healpix``
 (task T5.6, issue #167; maths.md §4 "Scattering loop", M-DATA-HEALPIX, M-MASK-HEALPIX,
-M-DEF-HEALPIX; section 1 from M-MEAN to M-FLAT; reference, §4.2).
+M-DEF-HEALPIX; section 1 from M-MEAN to M-FLAT, and M-CANON; reference, §4.2).
 
 ESTEL's ``STOperator`` and the oracle run on the same inputs, in float64, and every family is
 compared with ``assert_parity``: same full-grid shape, NaN at the same positions, values within
@@ -48,7 +48,7 @@ FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 pytestmark = pytest.mark.maths(
     "M-DATA-HEALPIX", "M-MASK-HEALPIX", "M-DEF-HEALPIX", "M-MEAN", "M-MOM", "M-STD", "M-W1", "M-S1",
     "M-S2", "M-S3", "M-S4", "M-CHAN", "M-ORDER", "M-NORM", "M-RED-ISO", "M-RED-ANG",
-    "M-RED-SCALE", "M-FLAT",
+    "M-RED-SCALE", "M-FLAT", "M-CANON",
 )  # fmt: skip
 
 # Channel 1 has cross statistics but no auto statistics (OP-30).
@@ -142,6 +142,7 @@ def _check(
     scale = float(np.sqrt(np.nanmax(expected["var"])))
     _compare(raw, expected, scale)
     assert_parity(np.asarray(raw.to_vector()), expected["vector"])
+    np.testing.assert_array_equal(np.asarray(raw._to_loss_vector()), np.asarray(raw.to_vector()))
     if cross_matrix is not None and not np.diag(cross_matrix).all():
         _check_refused(operator, data, oracle, target, expected)
         return

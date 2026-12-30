@@ -31,6 +31,15 @@ And for the workflows of the jobs the main ruleset requires (reference, §5.3; i
   and a label event would replace the result of ``make check``. Limits: the ``on:`` key unquoted
   and in the block style (a quoted ``"on":`` or an ``on:`` written on one line is not read).
 
+And for the parts of the JAX full tier (reference, §5.4):
+
+* **Every part runs.** Each workflow of ``PARTS`` exists, and the rows of its matrix name, for
+  each dtype, every part from 1 to n once, with one n, and the job's name says the dtype and the
+  part that its row runs; the two workflows hold the same rows, and pass the dtype and the part
+  of the row to the tests (``PART_LINES``). A part missing would leave its tests out of the full
+  tier without a word. Limit: the rows and these lines are searched in the whole file, the rows
+  in their one-line form, ``- { name: "float64, part 1 of 11", dtype: float64, shard: "1/11" }``.
+
 The workflows are read line by line, without a YAML library: they use the block style, one
 key per line, which is all this check needs.
 """
@@ -67,6 +76,20 @@ REQUIRED: dict[tuple[Path, str], tuple[str, ...]] = {
     (TEST_CHANGES, "Test changes"): ("tools/check_test_changes.py",),
 }
 """The commands each required job must run, by its workflow and the job's ``name:``."""
+PARTS = (TIER0, WORKFLOWS / "full-tier.yml")
+"""The workflows that run the JAX full tier in parts."""
+PART_DTYPES = ("float64", "float32")
+PART_LINES = (
+    "DTYPE: ${{ matrix.dtype }}",
+    "SHARD: ${{ matrix.shard }}",
+    'run: make test TEST_BACKENDS=jax TEST_DTYPE="$DTYPE" TEST_SHARD="$SHARD"',
+)
+"""The lines that pass the dtype and the part of a row to its tests."""
+PART_RE = re.compile(
+    r"^ *- \{ name: \"(?P<name>[^\"]*)\", dtype: (?P<dtype>\w+), "
+    r"shard: \"(?P<index>\d+)/(?P<count>\d+)\" \}$",
+    re.MULTILINE,
+)
 LABEL_TYPES = ("labeled", "unlabeled")
 PULL_REQUEST_TRIGGERS = ("pull_request", "pull_request_target")
 FIX_PIN = (
@@ -345,6 +368,51 @@ def check_label_trigger(root: Path) -> list[str]:
     ]
 
 
+def check_parts(root: Path) -> list[str]:
+    """The parts of the JAX full tier that a workflow of ``PARTS`` leaves out, repeats or
+    misnames, or does not pass to the tests, and the workflows whose parts differ."""
+    errors = []
+    rows: dict[Path, list[tuple[str, ...]]] = {}
+    for workflow in PARTS:
+        path = root / workflow
+        if not path.is_file():
+            errors.append(
+                f"{workflow} is missing: it runs the parts of the JAX full tier. Restore it "
+                "(reference, §5.4)."
+            )
+            continue
+        text = path.read_text()
+        lines = {line.strip() for line in text.splitlines()}
+        errors += [
+            f"{workflow} has no line `{line}`: each job of the JAX full tier passes the dtype and "
+            "the part of its matrix row to the tests. Restore the line (reference, §5.4)."
+            for line in PART_LINES
+            if line not in lines
+        ]
+        rows[workflow] = PART_RE.findall(text)
+        for dtype in PART_DTYPES:
+            parts = [row for row in rows[workflow] if row[1] == dtype]
+            count = len(parts)
+            expected = [
+                (f"{dtype}, part {index} of {count}", dtype, str(index), str(count))
+                for index in range(1, count + 1)
+            ]
+            if not parts or parts != expected:
+                errors.append(
+                    f"{workflow}: the {dtype} parts of the JAX full tier are not every part from 1 "
+                    f"to n, once and in order: {[row[0] for row in parts]}, shards "
+                    f"{['/'.join(row[2:]) for row in parts]}. Write one matrix row per part, "
+                    f'`- {{ name: "{dtype}, part <i> of <n>", dtype: {dtype}, shard: "<i>/<n>" }}`'
+                    "; a part left out leaves its tests out (reference, §5.4)."
+                )
+    if len({tuple(found) for found in rows.values()}) > 1:
+        errors.append(
+            f"{' and '.join(map(str, rows))} split the JAX full tier into different parts. Give "
+            "both the same matrix rows (reference, §5.4)."
+        )
+    return errors
+
+
 def workflows(root: Path) -> list[Path]:
     folder = root / WORKFLOWS
     return sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])
@@ -354,7 +422,7 @@ def check(root: Path) -> list[str]:
     errors = []
     for path in workflows(root):
         errors += check_workflow(path, root)
-    return errors + check_required(root) + check_label_trigger(root)
+    return errors + check_required(root) + check_label_trigger(root) + check_parts(root)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -63,7 +63,7 @@ def _operator(data: Data, J: int | None, **kwargs: Any) -> STOperator:  # noqa: 
     """An operator without standardisation, applied below with ``norm="none"``."""
     options: dict[str, Any] = {
         "standardize": False,
-        "compute_PS": False if data.ndim == 2 else None,
+        "compute_PS": False,
     }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested with the plan
@@ -245,9 +245,9 @@ def test_apply_is_pure_and_batch_elements_are_independent(backend: Backend, dtyp
 @pytest.mark.dtype
 @pytest.mark.parametrize("cls", [Data2D, Data1D])
 def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dtype: str) -> None:
-    """The default path, ``STOperator(data, J)``: ``standardize=True`` (OP-120) and, on 2D data,
-    the power spectrum (task T4.1), against the oracle with the same defaults (M-ORDER, M-STD,
-    M-PS-2D), in both dtypes: every family, ``PS`` included, and the moments removed,
+    """The default path, ``STOperator(data, J)``: ``standardize=True`` (OP-120) and the power
+    spectrum (T4.1; on 1D data, LF10), against the oracle with the same defaults (M-ORDER, M-STD,
+    M-PS-2D, M-PS-1D), in both dtypes: every family, ``PS`` included, and the moments removed,
     ``mean_pre_std`` and ``std_pre_std``. Tolerances of reference, §5.2 (``tests/_tolerances.py``),
     ``atol`` relative to the largest value. ``mean``, zero in theory, is a sum of values that
     cancel: its rounding is relative to the largest standardised value it averages, so its
@@ -258,13 +258,10 @@ def test_the_default_path_equals_the_oracle(cls: type[Data2D] | type[Data1D], dt
     assert operator.standardize
     stats = operator.apply(data, norm="none")
     values = _numpy(stats)
-    ps = cls is Data2D
-    if ps:
-        values["PS"] = np.asarray(stats.full_grid("PS"))
-    assert ("PS" in stats._layout.names) is ps
-    L = 4 if ps else 1  # noqa: N806 (maths.md notation): the default L (M-DEF)
+    values["PS"] = np.asarray(stats.full_grid("PS"))
+    L = 4 if cls is Data2D else 1  # noqa: N806 (maths.md notation): the default L (M-DEF)
     assert operator.L == L
-    oracle = spec.spec_apply(field, cls.ndim, True, None, 2, L, norm="none", compute_PS=ps)
+    oracle = spec.spec_apply(field, cls.ndim, True, None, 2, L, norm="none", compute_PS=True)
     rtol, atol = ROUNDING[dtype]
     axes = tuple(range(2, field.ndim))
     standardised = (field - field.mean(axis=axes, keepdims=True)) / field.std(
@@ -462,17 +459,19 @@ def test_the_normalisation_is_chosen_at_apply(option: dict[str, Any]) -> None:
     assert "norm" not in repr(_operator(data, 2))
 
 
-def test_compute_ps() -> None:
-    """The spectrum is computed by default on 2D data (task T4.1), and refused on 1D data
-    (LF23)."""
-    data = Data2D(_field((16, 16)), pbc=True)
+@pytest.mark.parametrize("cls", [Data2D, Data1D])
+def test_compute_ps(cls: type[Data2D] | type[Data1D]) -> None:
+    """The spectrum is computed by default on 2D data (task T4.1) and on 1D data (LF10; decision
+    of 25 November 2026)."""
+    data = cls(_field((16,) * cls.ndim), pbc=True)
     stats = STOperator(data, 2).apply(data, norm="none")
     assert stats._layout.names[-1] == "PS"
     plain = STOperator(data, 2, compute_PS=False).apply(data, norm="none")
     assert "PS" not in plain._layout.names
-    with pytest.raises(ValueError, match="LF23"):
-        STOperator(Data1D(_field((32,)), pbc=True), 2, compute_PS=True)
-    STOperator(Data1D(_field((32,)), pbc=True), 2, compute_PS=False)
+    assert np.array_equal(
+        np.asarray(stats.select(["mean", "var", *FAMILIES]).to_vector()),
+        np.asarray(plain.to_vector()),
+    )
 
 
 @pytest.mark.parametrize("cls", [Data2D, Data1D])
@@ -484,12 +483,10 @@ def test_compute_ps() -> None:
 def test_the_options_of_the_spectrum_need_the_spectrum(
     cls: type[Data2D] | type[Data1D], option: dict[str, Any]
 ) -> None:
-    """The options of the spectrum act only with it (decisions on #148): refused without it, on
-    2D data with ``compute_PS=False``, on 1D data, which have none, by default."""
+    """The options of the spectrum act only with it (decisions on #148): refused without it."""
     data = cls(_field((16,) * cls.ndim), pbc=True)
-    without: dict[str, Any] = {"compute_PS": False} if cls is Data2D else {}
     with pytest.raises(ValueError, match=r"act only on the power spectrum"):
-        STOperator(data, 2, **without, **option)
+        STOperator(data, 2, compute_PS=False, **option)
 
 
 def test_building_asks_the_backend_for_full_precision(
@@ -521,7 +518,7 @@ def test_defaults_follow_m_def() -> None:
         lambda: Data2D(_field((2, 16, 16)), pbc=False),
         lambda: Data2D(_field((2, 32, 32)), pbc=True),
         lambda: Data2D(_field((2, 16, 16)), mask=_hole(16, 2), pbc=True),
-        lambda: Data1D(_field((2, 16)), pbc=True),
+        lambda: Data1D(_field((2, 16)), pbc=True, leading_axis="channel"),
     ],
     ids=["pbc", "size", "mask", "geometry"],
 )
@@ -531,6 +528,29 @@ def test_apply_refuses_data_of_another_plan(other: Callable[[], Data]) -> None:
     operator = _operator(Data2D(_field((2, 16, 16)), pbc=True), 2)
     with pytest.raises(ValueError, match="build a new STOperator"):
         operator.apply(other(), norm="none")
+
+
+@pytest.mark.maths("M-DATA-1D")
+@pytest.mark.parametrize(
+    ("leading_axis", "full"), [("batch", (4, 1, 32)), ("channel", (1, 4, 32)), (None, (1, 4, 32))]
+)
+def test_a_2d_array_of_1d_data_has_the_statistics_of_the_axis_it_names(
+    leading_axis: str | None, full: tuple[int, ...]
+) -> None:
+    """M-DATA-1D, OP-29 (LF55): a ``(4, 32)`` array read as batch has the statistics of the
+    ``(4, 1, 32)`` array, read as channels those of ``(1, 4, 32)``; without the keyword, those of
+    the channels, as in 1.0.0, with a warning."""
+    field = _field((4, 32))
+    if leading_axis is None:
+        with pytest.warns(UserWarning, match="leading_axis"):
+            data = Data1D(field, pbc=True)
+    else:
+        data = Data1D(field, pbc=True, leading_axis=leading_axis)
+    named = Data1D(field.reshape(full), pbc=True)
+    got = _numpy(_operator(data, 2).apply(data, norm="none"))
+    expected = _numpy(_operator(named, 2).apply(named, norm="none"))
+    for name, values in expected.items():
+        np.testing.assert_array_equal(got[name], values, name)
 
 
 @pytest.mark.parametrize("entry", ["apply", "functional"])
