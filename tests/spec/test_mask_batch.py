@@ -7,15 +7,18 @@ and ``spec_stack_batch``, ``cartesian.spec_apply_batch_cartesian`` and
 ``healpix.spec_apply_batch_healpix``. The checks:
 
 - **each element alone** (``TestEachElementAlone``): the statistics and the spectra of a batch are
-  those of each element computed alone, with its NaN at the same entries;
+  those of each element computed alone, with its NaN at the same entries. The oracle is written
+  element by element, so this checks how it assembles them, and the spectrum of a complete
+  element, which the batch computes with another estimator;
 - **a mask the batch shares** (``TestSharedMask``): the values of ``spec_apply`` and
   ``spec_apply_healpix``, bit for bit, whether the mask is given once, once per element, or read
   from the NaN;
 - **the form of an engine** (``TestWeightsPerElement``): ``mean``, ``var``, S1, S2 and S3 of the
   wavelet scales, and the spectrum ``nan_mask``, written here on the whole batch at once, with the
   masks as 0/1 weights ``(Nb, 1, *spatial)`` and one denominator per element, from the kernels
-  alone: no function of the oracle's statistics is used. An entry with no valid pixel has the
-  denominator 1 and the value 0, and the table of the entries present says so;
+  alone: no function of the oracle's statistics is used. An entry that an element lacks is set to
+  0 by the table of the entries present. It leaves out S4, the low-pass scale, several channels
+  and the normalisation;
 - **which elements have a coefficient, and the means over the batch** (``TestMeansOverTheBatch``);
 - **the mask itself** (``TestMask``): its shapes, its detection, and what is refused.
 
@@ -196,8 +199,9 @@ class TestWeightsPerElement:
         support = np.ones((5,) * ndim)
 
         def mean(a: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-            """The mean over the pixels of weight 1, one denominator per element, and whether
-            the element has one: the denominator is 1 and the mean 0 where it has none."""
+            """The mean over the pixels of weight 1, one denominator per element, 1 where the
+            element has none, and whether the element has the coefficient: over two pixels or
+            more, a window of one being left out (M-COV, "The window")."""
             count = weights.sum(axis=axes)
             return (a * weights).sum(axis=axes) / np.where(count > 0, count, 1.0), count > 1
 
@@ -299,6 +303,61 @@ class TestMeansOverTheBatch:
             _close(found["S2"][:, 0, 0], raw["S2"][:, 0, 0] / sigma[:, 0] ** 2)
         np.testing.assert_array_equal(np.isfinite(found["S2"][:, 0, 0]), present)
 
+    def test_a_coefficient_whose_divisor_an_element_lacks(self) -> None:
+        """Under this mask the element has S3[1, 2] and not S2[1], which divides it (M-COV, "The
+        window"). It has S3[1, 2] without normalisation; not with ``norm="self"``, as alone; and
+        with ``ref_batch_mean``, or a reference that holds sigma(1), it has it, divided by the
+        sigma of the other element."""
+        x = np.random.default_rng(2).standard_normal((2, 1, 16, 16))
+        missing = [2, 3, 18, 19, 34, 35, 68, 70, 84, 86, 100, 102, 116, 132]
+        x[1].reshape(-1)[missing] = np.nan
+        options: dict[str, Any] = {"J": 2, "norm": "none"}
+        raw = cartesian.spec_apply_batch_cartesian(x, 2, False, **options)
+        assert not raw["present"]["S2"][1, 0, 0, 1].any()
+        assert raw["present"]["S3"][1, 0, 0, 1, 2, :, 0].all()
+        own = cartesian.spec_apply_batch_cartesian(x, 2, False, J=2)
+        assert not own["present"]["S3"][1, 0, 0, 1, 2].any()
+        assert own["present"]["S3"][0, 0, 0, 1, 2, :, 0].all()
+        mean = cartesian.spec_apply_batch_cartesian(x, 2, False, J=2, ref_batch_mean=True)
+        given = cartesian.spec_apply_batch_cartesian(
+            x, 2, False, J=2, norm="ref", ref=mean["reference"]
+        )
+        # sigma(1) is that of the first element, the only one with S2[1]; sigma(2) of both.
+        raw = cartesian.spec_apply_batch_cartesian(x, 2, False, J=2, norm="none", standardize=True)
+        s2 = raw["S2"][:, 0, 0]
+        sigma = np.sqrt(s2[0, 1]) * np.sqrt(s2[:, 2, 0].mean())
+        for found in (mean, given):
+            assert found["present"]["S3"][1, 0, 0, 1, 2, :, 0].all()
+            _close(found["S3"][1, 0, 0, 1, 2, :, 0], raw["S3"][1, 0, 0, 1, 2, :, 0] / sigma)
+        for found in (own, mean, given):  # the table is that of the values, finite here
+            for family in FAMILIES:
+                np.testing.assert_array_equal(np.isfinite(found[family]), found["present"][family])
+
+    def test_mean_over_the_batch_then_the_vector(self) -> None:
+        """The mean that a loss takes with ``mean_field``: every coefficient that an element has
+        at least is in its vector, where the plain mean keeps those that every element has."""
+        x = _batch((32,), n_channels=2)
+        sets = cartesian.spec_canonical_sets_cartesian(1, 2, 1, 2)
+        found = cartesian.spec_apply_batch_cartesian(x, 1, True, J=2)
+        mean = common.spec_statistics_mean_batch(found)
+        for family in FAMILIES:
+            values, present = found[family], found["present"][family]
+            for index in np.ndindex(values.shape[1:]):
+                have = [values[(e, *index)] for e in range(4) if present[(e, *index)]]
+                _close(mean[family][(0, *index)], np.mean(have) if have else np.nan)
+        vector = common.spec_flatten_canonical(mean, sets)
+        plain = common.spec_flatten_canonical(found, sets, mean_along_batch=True)
+        assert np.isfinite(vector).all()
+        assert vector.size > plain.size
+        shared = cartesian.spec_apply_batch_cartesian(np.nan_to_num(x), 1, True, J=2)
+        _close(
+            common.spec_flatten_canonical(common.spec_statistics_mean_batch(shared), sets),
+            common.spec_flatten_canonical(shared, sets, mean_along_batch=True),
+        )
+        reduced = cartesian.spec_apply_batch_cartesian(x, 1, True, J=2, iso=True)
+        with pytest.raises(ValueError, match="before their reductions"):
+            common.spec_statistics_mean_batch(reduced)
+
     def test_a_nan_of_the_data_is_not_a_missing_coefficient(self) -> None:
         """A constant element has NaN statistics once standardised (M-STD), at entries that are
         present: the mean over the batch is then NaN, as with one mask."""
@@ -378,8 +437,9 @@ class TestMask:
         x[1, 0, 9, 9] = np.nan
         with pytest.raises(ValueError, match=r"element\(s\) \[1\] differ between .*LF42"):
             common.spec_mask_batch(x, 2)
-        with pytest.raises(ValueError, match="LF42"):
-            common.spec_mask_batch(np.nan_to_num(x), 2, np.isnan(x))
+        for given in (np.isnan(x), np.isnan(x)[:, :1], np.isnan(x)[1]):  # with a channel axis
+            with pytest.raises(ValueError, match="LF42"):
+                common.spec_mask_batch(np.nan_to_num(x), 2, given)
 
     def test_wrong_shapes_and_nan_outside_the_mask_are_refused(self) -> None:
         x = _batch((16, 16))
@@ -394,6 +454,23 @@ class TestMask:
         with pytest.raises(ValueError, match=r"batch element\(s\) \[2\]"):
             cartesian.spec_apply_batch_cartesian(x, 2, True, J=2)
 
-    def test_standardize_takes_three_values(self) -> None:
-        with pytest.raises(ValueError, match='"batch"'):
-            cartesian.spec_apply_batch_cartesian(_batch((16, 16)), 2, True, standardize="map")
+    @pytest.mark.parametrize(
+        ("options", "match"),
+        [
+            ({"standardize": "map"}, '"batch"'),
+            ({"norm": "mean"}, '"self", "ref" or "none"'),
+            ({"norm": "ref"}, "needs a reference"),
+            ({"ref": {"var": np.ones((1, 1))}}, "takes no reference"),
+            ({"norm": "ref", "ref": {"var": np.ones((3, 1))}}, "3 rows for 4 batch elements"),
+            ({"n_bins": 7}, "compute_PS=True"),
+            ({"scale_cosine": True}, "after iso only"),
+            ({"flatten": True}, "spec_flatten_canonical"),
+        ],
+    )
+    def test_options_are_checked_as_with_one_mask(
+        self, options: dict[str, Any], match: str
+    ) -> None:
+        """What ``spec_apply`` refuses is refused with a mask per element, and names no element."""
+        with pytest.raises(ValueError, match=match) as raised:
+            cartesian.spec_apply_batch_cartesian(_batch((16, 16)), 2, True, J=2, **options)
+        assert "batch element 0" not in str(raised.value)

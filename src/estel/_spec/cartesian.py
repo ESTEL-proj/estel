@@ -1610,12 +1610,14 @@ def spec_apply_batch_cartesian(
     - Without a mask, or with one that the batch shares: ``spec_apply`` on the whole batch.
     - With a mask per element, each element's statistics are those ``spec_apply`` gives of that
       element alone, its power spectrum with the estimator of the batch, that of data with missing
-      pixels. A coefficient whose mean has no valid pixel in an element is NaN there, and there
-      only. ``"present"`` says which elements have each coefficient of ``mean``, ``var`` and S1 to
-      S4, before the reductions, from the masks alone (``common.spec_stack_batch``). An element
+      pixels. A coefficient that is not computed for an element alone is NaN there, and there only.
+      ``"present"`` says which elements have each coefficient of ``mean``, ``var`` and S1 to S4,
+      after the normalisation and before the reductions (``common.spec_stack_batch``). An element
       that has no coefficient of a family raises an error.
     - With ``ref_batch_mean``, the reference is the mean over the elements that have the
-      coefficient (``common.spec_mean_batch``).
+      coefficient (``common.spec_mean_batch``). A coefficient of an element whose own S2 is not
+      computed is then divided by that of the others, and kept.
+    - The mean over the batch of the result is ``common.spec_statistics_mean_batch``.
     - The vector is ``common.spec_flatten_canonical`` of the result: family by family, each
       holding every element in turn, with the coefficients that the element has.
     """
@@ -1625,6 +1627,16 @@ def spec_apply_batch_cartesian(
     invalid = spec_mask_batch(x, ndim, mask)
     if not (isinstance(standardize, bool | np.bool_) or standardize == "batch"):
         raise ValueError(f'standardize={standardize!r}: pass True, "batch" or False (M-STD).')
+    if "flatten" in reductions:
+        raise ValueError(
+            "flatten is not an option here: flatten the result with "
+            "common.spec_flatten_canonical (M-MASK-BATCH)."
+        )
+    if not compute_PS and (n_bins is not None or Jmin != 0 or spectrum_method != "auto"):
+        raise ValueError(
+            "n_bins, Jmin and spectrum_method act only with compute_PS=True (M-PS-2D); pass "
+            "compute_PS=True or leave them at their defaults."
+        )
     removed: Statistics = {}
     if standardize == "batch":
         x, mu, sigma = spec_standardize_batch(x, ndim, invalid)

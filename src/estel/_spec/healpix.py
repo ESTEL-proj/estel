@@ -1511,6 +1511,11 @@ def spec_apply_batch_healpix(
     invalid = common.spec_mask_batch(x, 1, mask)
     if not (isinstance(standardize, bool | np.bool_) or standardize == "batch"):
         raise ValueError(f'standardize={standardize!r}: pass True, "batch" or False (M-STD).')
+    if "flatten" in reductions:
+        raise ValueError(
+            "flatten is not an option here: flatten the result with "
+            "common.spec_flatten_canonical (M-MASK-BATCH)."
+        )
     removed: Statistics = {}
     if standardize == "batch":
         x, mu, sigma = common.spec_standardize_batch(x, 1, invalid)
