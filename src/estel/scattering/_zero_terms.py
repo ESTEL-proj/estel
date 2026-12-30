@@ -13,15 +13,15 @@ leaves it out, NaN and not computed, as a window of one pixel (M-COV, "The windo
   HEALPix data, through the hooks of their wavelet plans (``lowpass_static``,
   ``field_static``, ``lowpass_reads``, ``field_reads``).
 - :func:`zero_lowpass_pairs_static_single_domain` checks it, from two patterns, measured on 1,407
-  configurations of 1D and 2D data before LF52, and on 23,593 since: X - ⟨X⟩ spanning a single
+  configurations of 1D and 2D data before LF52, and on 9,500 since: X - ⟨X⟩ spanning a single
   direction over the pixels that Φ reads on the window of the pair, which does not depend on the
   geometry, and a periodic 1D axis of 4 pixels at level J-1 where the reweighting after Φ is the
   same at every pixel (without missing value, or with missing pixels half a period apart), which
-  HEALPix data never have. Since LF52 the first was met on partial HEALPix skies alone, beyond the
-  windows of one pixel. **Temporary**: at the release that ships the group LF57, LF33, LF6, LF60, it
-  leaves the plan for the tests (the maintainer's decision of 17 December 2026). Where the two
-  disagree, the plan keeps the first and warns with :class:`InternalInconsistencyWarning`, an error
-  in the tests.
+  HEALPix data never have. With missing values the first is met in 1D, where the mask leaves X two
+  valid pixels, and on partial HEALPix skies. **Temporary**: at the release that ships the group
+  LF57, LF33, LF6, LF60, it leaves the plan for the tests (the maintainer's decision of 17 December
+  2026). Where the two disagree, the plan keeps the first and warns with
+  :class:`InternalInconsistencyWarning`, an error in the tests.
 """
 
 from __future__ import annotations
