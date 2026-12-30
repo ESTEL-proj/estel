@@ -477,7 +477,8 @@ class STStatistics:
             parts. A sequence of block positions, for example ``(0, 1)``, averages over exactly
             those blocks: a 2D block over its rotations, a 1D block over time reversal, with a
             ``UserWarning``. The first filter loses the orientation axes of the averaged blocks, and
-            the others hold there their difference with it. An average that needs filters which the
+            the others hold there their difference with it. An empty sequence averages over no
+            block. An average that needs filters which the
             operator does not compute raises.
         angular_fourier : bool
             M-RED-ANG: an orthonormal DFT over the orientation axes of S3 and S4, keeping the
@@ -514,20 +515,29 @@ class STStatistics:
         if state != _NO_REDUCTION:
             raise ValueError(
                 f"reduce(): these statistics were already reduced ({_applied(state)}); call "
-                "reduce once, on statistics that were not reduced, with every reduction wanted, "
-                "for example reduce(iso=True, angular_fourier=True, scale_cosine=True)."
+                "reduce once, on statistics that were not reduced, "
+                + (
+                    "with every block to average, for example reduce(iso=(0, 1))."
+                    if product
+                    else "with every reduction wanted, for example reduce(iso=True, "
+                    "angular_fourier=True, scale_cosine=True)."
+                )
             )
         if product and not isinstance(iso, bool | np.bool_):
-            iso = _block_positions(iso, len(cast(STPlanTensorProd, self._plan).block_geometries))
-            if not iso:  # an average over no block
-                return self
+            n_blocks = len(cast(STPlanTensorProd, self._plan).block_geometries)
+            iso = _block_positions_tensor_prod(iso, n_blocks)
         for name, flag in (
             ("iso", iso if not product else bool(iso)),
             ("angular_fourier", angular_fourier),
             ("scale_cosine", scale_cosine),
         ):
             if not isinstance(flag, bool | np.bool_):
-                raise TypeError(f"reduce({name}={flag!r}): pass True or False.")
+                blocks = (
+                    "; a sequence names blocks of a tensor product, which these data are not"
+                    if name == "iso"
+                    else ""
+                )
+                raise TypeError(f"reduce({name}={flag!r}): pass True or False{blocks}.")
         for name, value, reduction, selected in (
             ("angular_harmonics", angular_harmonics, "angular_fourier", angular_fourier),
             ("scale_harmonics", scale_harmonics, "scale_cosine", scale_cosine),
@@ -538,6 +548,8 @@ class STStatistics:
                     f"reduce({name}={value!r}) without {reduction}=True: pass {reduction}=True "
                     f"as well, or leave {name} out."
                 )
+        if iso == ():  # the average over no block of a tensor product
+            return self
         if not (iso or angular_fourier or scale_cosine):
             raise ValueError(
                 "reduce(): no reduction selected; pass iso=True, angular_fourier=True or "
@@ -990,7 +1002,7 @@ def _applied(state: _Reductions) -> str:
     return "+".join(name for name, on in applied if on)
 
 
-def _block_positions(iso: Any, n_blocks: int) -> tuple[int, ...]:
+def _block_positions_tensor_prod(iso: Any, n_blocks: int) -> tuple[int, ...]:
     """The positions of the blocks of a sequence given as ``iso``, in increasing order."""
     if isinstance(iso, str) or not isinstance(iso, Sequence | np.ndarray):
         raise TypeError(f"reduce(iso={iso!r}): pass True, False or a sequence of block positions.")

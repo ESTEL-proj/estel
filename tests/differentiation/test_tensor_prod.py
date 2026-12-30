@@ -190,3 +190,24 @@ def _check_hvp(backend: Backend, x: Any, function: Any) -> None:
         rtol=RTOL,
         atol=ATOL,
     )
+
+
+@pytest.mark.slow
+@pytest.mark.maths("M-RED-CONJUGATION")
+@pytest.mark.parametrize("iso", [True, (0, 1)], ids=["space", "space-and-time"])
+def test_hvp_through_iso_matches_finite_differences(backend: Backend, iso: Any) -> None:
+    """As :func:`test_hvp_matches_finite_differences`, through ``reduce(iso=...)`` of the normalised
+    statistics (LF26): second order through the mean over the turns of the blocks.
+
+    Slow: a Hessian-vector product through the whole loop (reference, §5.4)."""
+    array = np.random.default_rng(5).standard_normal((1, 1, 8, 8, 4))
+    data = DataTensorProd(array, [Data2D, Data1D], pbc=[True, True])
+    operator = STOperatorTensorProd(data, [1, 1], [2, 2])
+
+    def function(x: Any) -> Any:
+        stats = estel.functional.scattering(data.with_array(x), operator.plan, operator.filters)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # time reversal
+            return stats.reduce(iso=iso).to_vector()
+
+    _check_hvp(backend, data.array, function)

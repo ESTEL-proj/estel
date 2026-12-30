@@ -1252,7 +1252,7 @@ class WithConjugates(NamedTuple):
     """The axis, among the orientation axes as they are when the step applies."""
 
 
-class MeanOverTurns(NamedTuple):
+class MeanOverTurnsTensorProd(NamedTuple):
     """The mean of ``iso`` over the turns of the averaged blocks of a tensor product (maths.md
     M-RED-CONJUGATION, "Tensor products"), on all the orientations of a chunk: output entry p is the
     mean over m of the entries ``columns[p, m]``, conjugated where ``conjugated[p, m]``."""
@@ -1265,7 +1265,7 @@ class MeanOverTurns(NamedTuple):
     """``(P, M)``."""
 
 
-Step = Take | OnOrientations | WithConjugates | MeanOverTurns
+Step = Take | OnOrientations | WithConjugates | MeanOverTurnsTensorProd
 
 
 class _Slice(NamedTuple):
@@ -1435,12 +1435,13 @@ def _by_label(
     """The output chunks grouped by ``labels``, which decide the shape of the chunks they read: the
     shape, the output chunks and the steps of each group. The groups are the consecutive runs of
     one label, in the order of the buffer, so that a map reads and writes one scale j3 at a time
-    and never holds the dense chunks of all of them (a tensor product of three blocks), unless the
-    labels alternate within the scales, where each label is one group."""
+    and never holds the dense chunks of all of them (a tensor product of three blocks). Where the
+    labels alternate, so that a run holds fewer than 8 chunks on average, each label is one group:
+    a map of many tiny parts would cost more than the memory it saves, that of a small family."""
     bounds = [0, *(np.flatnonzero(np.diff(labels)) + 1).tolist(), int(labels.shape[0])]
     runs = [np.arange(a, b, dtype=np.int64) for a, b in itertools.pairwise(bounds) if b > a]
     distinct = np.unique(labels).tolist()
-    if len(runs) > 16 * max(len(distinct), 1):
+    if 8 * len(runs) > labels.shape[0]:
         runs = [np.flatnonzero(labels == label).astype(np.int64) for label in distinct]
     return [
         (grid.kind_shape(int(grid.kinds[sources[rows[0]]])), rows, labelled[int(labels[rows[0]])])
@@ -1483,7 +1484,7 @@ def _apply_on_orientations(
     return xp.reshape(a, (n_batch, n, *new, 2))
 
 
-def _apply_mean(backend: Backend, dense: Any, step: MeanOverTurns) -> Any:
+def _apply_mean_tensor_prod(backend: Backend, dense: Any, step: MeanOverTurnsTensorProd) -> Any:
     """``step`` applied to ``dense`` ``(Nb, n, …, 2)``: the real and the imaginary parts apart, the
     second with a weight of the opposite sign where an entry is read as its conjugate."""
     xp = backend.xp
@@ -1634,8 +1635,8 @@ def _apply_steps(
                 x = xp.reshape(x, (n_batch, n, *shape, 2))
             else:
                 shape = (*shape[: step.axis], int(step.positions.shape[0]), *shape[step.axis + 1 :])
-        elif isinstance(step, MeanOverTurns):
-            x = _apply_mean(backend, x, step)
+        elif isinstance(step, MeanOverTurnsTensorProd):
+            x = _apply_mean_tensor_prod(backend, x, step)
             shape = step.shape
         elif isinstance(step, WithConjugates):
             conjugates = xp.stack([x[..., 0], -x[..., 1]], axis=-1)

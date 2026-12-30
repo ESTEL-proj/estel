@@ -37,7 +37,9 @@ M-RED-SCALE). The batch axis comes first in every array and is not named.
 
 In a tensor product (:func:`grids_tensor_prod`; task T3.6) each scale and orientation axis is
 one axis per block, ``j[0]``, ``j[1]`` … (maths.md M-S-TENSORPROD); ``select`` takes the channels
-only, naming the blocks being LF44.
+only, naming the blocks being LF44. There ``iso`` drops the axes of the first filter in the blocks
+it averages over and replaces those of the others by ``dl[a]`` in S3, ``dl2[a]`` and ``dl3[a]`` in
+S4 (M-RED-CONJUGATION, "Tensor products").
 """
 
 from __future__ import annotations
@@ -172,7 +174,8 @@ class FamilyGrid:
     """``(n_kinds,)``: for S4 at j1 = j2, what the Hermitian symmetry leaves out (M-CANON): 1 for an
     auto term, whose entries with l1 after l2 are read with l1 and l2 exchanged; 2 for the order
     c1 > c2 of a cross pair, whose chunks store nothing, every entry read from the chunk with the
-    two channels exchanged; 0 for any other chunk. ``None`` with :attr:`turned`. Read-only.
+    two channels exchanged; 0 for any other chunk. ``None`` with :attr:`turned`, but set with
+    :attr:`turns`. Read-only.
 
     These two tables hold a few numbers per kind; which entry each one is read from, a table the
     size of the orientations, is derived from them on demand (:meth:`reads_in`)."""
@@ -335,7 +338,9 @@ class FamilyGrid:
         :attr:`mirrored` kind, of the chunk of the other channel order. ``None`` when every chunk
         stores every entry it holds. In a family that is not reduced it is derived from
         :attr:`turned`, :attr:`exchanged` and :attr:`shapes` (:func:`_read_row`, cached), never held
-        by the layout; in a reduced one, :attr:`sources` and :attr:`links`."""
+        by the layout; after ``iso`` on a tensor product, likewise from :attr:`turns`,
+        :attr:`patterns` and :attr:`exchanged`; in another reduced family, :attr:`sources` and
+        :attr:`links`."""
         if self.sources is not None and self.links is not None:
             links = self.links[kinds]
             return Reads(

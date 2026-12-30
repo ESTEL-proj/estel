@@ -10,7 +10,8 @@ on the dense orientations of every chunk, ``angular_fourier`` one orientation ax
 ``scale_cosine`` combines chunks, with real weights, at the same orientations. Their tables grow
 with the number of chunks and of orientations, never with the number of coefficients. Each function
 takes a layout and returns the :class:`_layout.FloatMap` to the reduced layout; nothing is
-modified. A step reads at most L entries per output entry (``iso``; ``angular_fourier``, 2 L along
+modified. A step reads at most L entries per output entry (``iso``, or on a tensor product one per
+combination of turns of the averaged blocks; ``angular_fourier``, 2 L along
 the last filter without ``iso``) or J (``scale_cosine``).
 
 The orientations of 2D and HEALPix data cover [0, π), and a filter turned by π gives the conjugate
@@ -43,7 +44,7 @@ from ._layout import (
     FamilyChunks,
     FloatMap,
     Layout,
-    MeanOverTurns,
+    MeanOverTurnsTensorProd,
     OnOrientations,
     Step,
     WithConjugates,
@@ -142,7 +143,7 @@ def _on_orientations(
     family = FamilyChunks(built, levels, level_ids)
     if plain is None:
         return Chunked(family, sources, None, steps)
-    (transformed,) = steps.values()  # one orientation shape: L = 1
+    transformed = next(iter(steps.values()), ())  # one orientation shape, L = 1, or no chunk
     return Chunked(family, sources, None, {}, plain.astype(np.int64), (transformed, ()))
 
 
@@ -226,7 +227,7 @@ def iso_tensor_prod(
     The first filter of a family loses the orientation axes of the averaged blocks, and those of
     the other filters hold there the difference with it: ``dl[a]`` in S3, ``dl2[a]`` and ``dl3[a]``
     in S4. One gather per pattern of a chunk, the blocks that its filters take at a wavelet scale,
-    each output entry reading one entry per combination of turns."""
+    and scale j3, each output entry reading one entry per combination of turns."""
     n_blocks = len(blocks.lengths)
     specs: list[Copy | Chunked] = []
     for grid in layout.grids:
@@ -286,7 +287,8 @@ def iso_tensor_prod(
             patterns=distinct[:, 2:] != 0,
         )
         steps = tuple(
-            (_mean_over_turns(blocks, row.reshape(n_filters, n_blocks)),) for row in labelled
+            (_mean_over_turns_tensor_prod(blocks, row.reshape(n_filters, n_blocks)),)
+            for row in labelled
         )
         levels, level_ids = layout.levels(grid.name)
         family = FamilyChunks(built, levels, level_ids)
@@ -295,9 +297,13 @@ def iso_tensor_prod(
     return make_map(layout, specs)
 
 
-def _mean_over_turns(blocks: IsoBlocksTensorProd, wavelet: NDArray[np.bool_]) -> MeanOverTurns:
+def _mean_over_turns_tensor_prod(
+    blocks: IsoBlocksTensorProd, wavelet: NDArray[np.bool_]
+) -> MeanOverTurnsTensorProd:
     """The step of :func:`iso_tensor_prod` for the chunks of the pattern ``wavelet``."""
-    return MeanOverTurns(blocks.shape(wavelet), *mean_columns_tensor_prod(blocks, wavelet))
+    return MeanOverTurnsTensorProd(
+        blocks.shape(wavelet), *mean_columns_tensor_prod(blocks, wavelet)
+    )
 
 
 # ---------------------------------------------------------------------- angular_fourier
