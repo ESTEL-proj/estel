@@ -13,6 +13,7 @@ LF1): what they assert holds whatever the trajectory.
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -404,6 +405,20 @@ def test_checkpoint_of_another_run_is_refused(backend: Backend, tmp_path: Path) 
         estel.synthesize_from_maps(
             _maps(seed=1), max_iter=2, resume_from=run.checkpoints[-1], **SMALL
         )
+
+
+def test_checkpoint_of_another_loss_is_refused(backend: Backend, tmp_path: Path) -> None:
+    """A 2D checkpoint of a version whose loss held ``var`` (before LF59) is refused, and the
+    error names the weights and says that another version wrote it."""
+    run = estel.synthesize_from_maps(
+        _maps(), max_iter=1, checkpoint_every=1, checkpoint_dir=tmp_path, **SMALL
+    )
+    stored = _checkpoints.load(run.checkpoints[-1])
+    meta = {**stored.meta, "weights": {"S3": 3.5, "S4": 12.25}, "target_sha256": "0"}
+    path = tmp_path / "checkpoint_000002.npz"
+    _checkpoints.save(path, dataclasses.replace(stored, meta=meta))
+    with pytest.raises(ValueError, match=r"another run: weights .*another version of ESTEL"):
+        estel.synthesize_from_maps(_maps(), max_iter=2, resume_from=path, **SMALL)
 
 
 def _raw_stats() -> Any:
