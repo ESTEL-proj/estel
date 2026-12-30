@@ -13,7 +13,8 @@ pixel, no power at f = 0; 1,000 draws per panel.
 - open, in orange: the same open fields given to the estimator of periodic data (fft), to see
   what cropping the borders brings;
 - missing pixels: 10 % of them, one gap of 5 % and 5 % scattered, 10 masks drawn at random, 100 of
-  the draws each.
+  the draws each. The standard error there is that of the 10 means, one per mask, since the
+  draws of one mask are not independent of it; elsewhere it is that of the 1,000 draws.
 
 The estimator is ESTEL's automatic choice, at the default J (7) and number of bins (18), through
 the public API, with standardize=False. The reference of a bin is what the definition of the bin
@@ -113,7 +114,9 @@ def main() -> None:
             mine, law = binned_law(slope, values.shape[1], J)
             np.testing.assert_allclose(mine, centres, rtol=1e-12)
             ratio = values / law
-            mean, error = ratio.mean(axis=0), ratio.std(axis=0, ddof=1) / np.sqrt(DRAWS)
+            mean = ratio.mean(axis=0)
+            groups = ratio.reshape(MASKS, -1, len(mean)).mean(axis=1) if missing else ratio
+            error = groups.std(axis=0, ddof=1) / np.sqrt(len(groups))
             low, high = np.percentile(ratio, [16, 84], axis=0)
             at_centre = law / centres ** -float(slope)
             for b in range(len(mean)):
