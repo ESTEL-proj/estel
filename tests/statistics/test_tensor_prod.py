@@ -457,8 +457,8 @@ def test_three_block_layout_allocates_no_full_grid() -> None:
     (``test_three_block_maps_make_no_constant_as_large_as_the_coefficients``): cut from this
     test, which took 0.5 s of CPU with them.
 
-    The layout at J = (2, 2, 2) and L = (4, 2, 1): 10,124,786 entries in the full grid, 11 times
-    the peak. With two orientations in the last block, 80,809,058 entries, 22 times the peak, the
+    The layout at J = (2, 2, 2) and L = (4, 2, 1): 10,124,786 entries in the full grid, 8 times
+    the peak. With two orientations in the last block, 80,809,058 entries, 11 times the peak, the
     test takes longer: ``tracemalloc`` follows every small object, and a block with two
     orientations doubles its kinds of filters."""
     # A tiny tensor product first, so that the one-time costs of NumPy are not counted.
