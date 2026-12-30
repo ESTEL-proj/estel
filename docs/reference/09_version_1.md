@@ -34,7 +34,7 @@ ESTEL 1.0.0 is the frozen skeleton of [§1.2](01_principles.md#12-a-library-main
 | `DataHealpix(cell_ids=…, partition=…)` | `partition=None` only: the whole sky, or the partial sky of `cell_ids`; any other value raises a clear error (LF34) | MPI in process ([§10.4.3](10_later_developments.md#1043-mpi)) |
 | `_global_sum`, internal: the hook between the weighted pixel sums of the means and their division, called by both loops: for single-domain data once per level, on its stacked sums; for tensor products once per scale of each layer, on its stacked sums, and once on the sum of the field before its centring (issue #17) | identity | MPI in process, as an MPI Allreduce with a sum ([§10.4.3](10_later_developments.md#1043-mpi)) |
 | `estel.io`, with a versioned schema | ESTEL format | the JSON formats of the Rust code ([§10.4.3](10_later_developments.md#1043-mpi)) |
-| `spectrum_method=` of `STOperator` for 1D and HEALPix data | accepted names, raising a clear error that names LF23 or LF24 | LF10 (into which LF23 was merged), LF24 |
+| `spectrum_method=` of `STOperator` for 1D and HEALPix data | accepted names, raising a clear error that names LF23 or LF24 | LF10 (into which LF23 was merged), used for 1D data since its engine; LF24 |
 | `compute_PS=` of `STOperatorTensorProd` | `None` (the default) or `False` only; `True` raises a clear error that names LF23 | LF10 (into which LF23 was merged) |
 
 Each reserved interface has a test in 1.0.0 that exercises its trivial implementation, so it cannot rot before it is used.

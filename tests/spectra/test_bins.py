@@ -1,23 +1,26 @@
-"""The bins of the 2D power spectrum and the Bessel function J₀ of the library (task T4.1,
-issue #24; LF49; maths.md §1.9, §1.16; decision on #149).
+"""The bins of the power spectrum and the Bessel function J₀ of the library (task T4.1,
+issue #24; LF10, LF49; maths.md §1.9, §1.16, §2.7; decision on #149).
 
-The bins are compared with the oracle here, and their band, centres and borders with STL's in
-``tests/parity/test_spectrum.py``. Also here: J₀, which the library implements in NumPy without
-SciPy and without the oracle's code, against its power series summed exactly in ``decimal``, to the
-absolute 1e-12 of §1.9, on [0, 256 π] (images up to 512 pixels), at the boundaries of its three
-regions (8 and 25), the first zeros, the neighbourhood of x = 5, and points spread over the range.
+The bins of 2D and 1D data are compared with the oracle here, and the band, the centres and the
+borders of 2D data with STL's in ``tests/parity/test_spectrum.py``. Also here: J₀, which the library
+implements in NumPy without SciPy and without the oracle's code, against its power series summed
+exactly in ``decimal``, to the absolute 1e-12 of §1.9, on [0, 256 π] (images up to 512 pixels), at
+the boundaries of its three regions (8 and 25), the first zeros, the neighbourhood of x = 5, and
+points spread over the range.
 """
 
 from __future__ import annotations
 
 import math
+import tracemalloc
 from decimal import Decimal, localcontext
 
 import numpy as np
 import pytest
 
+from estel import Data1D, Data2D
 from estel._spec import spectra
-from estel.spectra._bins import bessel_j0, log_gaussian_bins_2d
+from estel.spectra._bins import bessel_j0, log_gaussian_bins_cartesian
 
 pytestmark = pytest.mark.maths("M-PS-2D")
 TOLERANCE = 1e-12
@@ -63,8 +66,8 @@ def test_bessel_j0_equals_its_series() -> None:
 
 def test_bins_are_static_and_read_only() -> None:
     """The bins are built once per spatial shape and range, in float64, read-only: plan data."""
-    bins = log_gaussian_bins_2d((32, 32), 3, 0, 6)
-    assert bins is log_gaussian_bins_2d((32, 32), 3, 0, 6)
+    bins = log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, 6)
+    assert bins is log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, 6)
     tables = (bins.log_centers, bins.widths, bins.norm, bins.log_frequency, bins.mode_weights)
     for array in (*tables, bins.borders):
         assert not array.flags.writeable
@@ -84,8 +87,10 @@ def _half_plane(table: np.ndarray, n2: int) -> np.ndarray:
         ((32, 64), 3, 0, 6),
         ((48, 32), 3, 1, 4),
         ((20, 20), 2, 0, 4),
+        ((15, 17), 2, 0, 4),
+        ((16, 17), 2, 0, 3),
     ],
-    ids=["32x32", "32x64", "48x32", "20x20"],
+    ids=["32x32", "32x64", "48x32", "20x20", "15x17", "16x17"],
 )
 def test_bins_of_2d_data_equal_the_oracle(
     shape: tuple[int, int],
@@ -96,8 +101,8 @@ def test_bins_of_2d_data_equal_the_oracle(
     """The tables of 2D data, on the half plane, against the oracle, on the full plane (maths.md
     §1.16): the frequency of each mode, the modes kept, those of the circle of 1/2 cycle per
     pixel included ((±6, ±8) and (±8, ±6) at 20 x 20), the centres, the window of each bin at
-    each mode, Z_b, and the borders; squares and rectangles."""
-    bins = log_gaussian_bins_2d(shape, J, Jmin, n_bins)
+    each mode, Z_b, and the borders; squares, rectangles and odd sizes."""
+    bins = log_gaussian_bins_cartesian(Data2D, shape, J, Jmin, n_bins)
     oracle = spectra.spec_spectrum_bins_frequency_2d(shape, J, Jmin, n_bins)
     n2 = shape[1]
     assert bins.n_max == oracle["N_max"]
@@ -121,7 +126,52 @@ def test_modes_of_one_physical_frequency_have_one_weight() -> None:
     """On a 32 x 64 image, the modes (3, 0) and (0, 6), both at 3/32 cycle per pixel, and (0, 32),
     at 1/2 on the long axis, as (16, 0) on the short one, have the same weight in every bin (card
     LF49, "Done when"; OP-6)."""
-    windows = log_gaussian_bins_2d((32, 64), 3, 0, 6).mode_windows()
+    windows = log_gaussian_bins_cartesian(Data2D, (32, 64), 3, 0, 6).mode_windows()
     np.testing.assert_array_equal(windows[:, 3, 0], windows[:, 0, 6])
     np.testing.assert_array_equal(windows[:, 16, 0], windows[:, 0, 32])
     assert np.all(windows[:, 3, 0] > 0)
+
+
+@pytest.mark.maths("M-PS-1D", "M-PS-FREQ")
+@pytest.mark.parametrize(
+    ("n", "J", "Jmin", "n_bins"),
+    [
+        (16, 2, 0, 4),
+        (17, 2, 0, 4),
+        (32, 3, 0, 6),
+        (33, 3, 0, 6),
+        (64, 4, 1, 6),
+        (64, 6, 0, 15),
+        (48, 3, 0, 12),
+    ],
+)
+def test_bins_of_1d_data_equal_the_oracle(n: int, J: int, Jmin: int, n_bins: int) -> None:  # noqa: N803
+    """The tables of 1D data, on the half line, against the oracle, on the N modes: the frequency
+    k / N of each mode, exact on even and odd sizes (maths.md §1.16), every mode kept, with its
+    weight, the centres, the windows, Z_b, and the borders β_b, integers that must be equal and
+    are those of maths.md §2.7, their windows read at k / (2 N_max)."""
+    bins = log_gaussian_bins_cartesian(Data1D, (n,), J, Jmin, n_bins)
+    oracle = spectra.spec_spectrum_bins_frequency_1d((n,), J, Jmin, n_bins)
+    former = spectra.spec_spectrum_bins_1d((n,), J, Jmin, n_bins)
+    assert bins.n_max == oracle["N_max"]
+    np.testing.assert_array_equal(bins.mode_weights, former["n_modes"])
+    assert bins.mode_weights.sum() == oracle["kept"].sum() == n
+    np.testing.assert_array_equal(bins.borders, oracle["borders"])
+    np.testing.assert_array_equal(bins.borders, former["borders"])
+    np.testing.assert_allclose(bins.centers, oracle["centers"], rtol=1e-14)
+    np.testing.assert_allclose(
+        bins.mode_windows(), _half_plane(oracle["windows"], n), rtol=1e-11, atol=1e-300
+    )
+    np.testing.assert_allclose(bins.norm, oracle["norm"], rtol=1e-13)
+    np.testing.assert_allclose(np.exp(bins.log_frequency), np.arange(n // 2 + 1) / n, rtol=1e-14)
+
+
+@pytest.mark.maths("M-PS-1D")
+def test_bins_of_a_long_signal_take_memory_in_proportion_to_it() -> None:
+    """Every operator on 1D data builds the bins by default, on signals of any length: their memory
+    grows as the number of pixels times that of bins, not as its square (0.5 GB here)."""
+    tracemalloc.start()
+    bins = log_gaussian_bins_cartesian(Data1D, (16384,), 12, 0, 33)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 20 * bins.n_bins * bins.log_frequency.nbytes  # 43 MB

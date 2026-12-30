@@ -47,9 +47,7 @@ def _field(shape: tuple[int, ...], seed: int = 0) -> NDArray[np.float64]:
 def _statistics(data: Data, J: int, L: int, norm: str = "none") -> STStatistics:  # noqa: N803
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3: tested with the plan
-        operator = STOperator(
-            data, J, L, standardize=False, compute_PS=False if data.ndim == 2 else None
-        )
+        operator = STOperator(data, J, L, standardize=False, compute_PS=False)
     return operator.apply(data, norm=norm)
 
 
@@ -187,7 +185,7 @@ def test_an_arm_of_the_low_pass_map_without_it_is_an_inconsistency() -> None:
     data = Data1D(np.zeros((1, 1, 32)), pbc=False)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        plan = STOperator(data, 1, 1).plan
+        plan = STOperator(data, 1, 1, compute_PS=False).plan
     assert isinstance(plan, STPlanSingleDomain)
     weights: dict[Any, Any] = {("S4", 1, 1, 1): plan.s4[1, 1, 1], ("S1", 1): plan.first_layer[1]}
     _check_lowpass_arm_single_domain(weights, 1)

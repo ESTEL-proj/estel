@@ -82,7 +82,7 @@ class STStatistics:
     return.
 
     The families are ``"mean"``, ``"var"``, ``"S1"``, ``"S2"``, ``"S3"`` and ``"S4"`` (maths.md
-    M-MOM, M-S1 to M-S4), and ``"PS"``, the 2D power spectrum, when the operator computes it
+    M-MOM, M-S1 to M-S4), and ``"PS"``, the power spectrum, when the operator computes it
     (maths.md §1.9), each with the batch as its first axis. Read them with
     :meth:`full_grid` and :meth:`select`, flatten them with :meth:`to_vector`, reduce them with
     :meth:`reduce`, and store them with :meth:`save` and :meth:`load`. Every method returns a
@@ -228,7 +228,7 @@ class STStatistics:
     @property
     def bin_centers(self) -> NDArray[np.float64]:
         """The centres of the bins of the power spectrum ``"PS"``, the coordinate of its axis
-        ``bin``, in cycles per pixel: c_b (maths.md §1.16, M-PS-FREQ). At equal J,
+        ``bin``, in cycles per pixel: c_b (maths.md §1.16, M-PS-FREQ; §2.7, M-PS-1D). At equal J,
         J_min and number of bins they do not depend on the size of the map. A read-only NumPy
         float64 array: one entry per position of the axis ``bin``, those kept by ``select``.
         Statistics without the spectrum raise, and so do those whose axis ``bin`` an integer
@@ -236,7 +236,7 @@ class STStatistics:
         spectrum = self._plan._spectrum_plan
         if spectrum is None or "PS" not in self._layout.names:
             hint = (
-                "compute them with compute_PS=True (2D data)"
+                "compute them with compute_PS=True (1D and 2D data)"
                 if spectrum is None
                 else "select the family PS as well"
             )

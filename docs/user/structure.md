@@ -18,7 +18,7 @@ geometry to those of a single domain, of Cartesian grids, then 1D, 2D, HEALPix a
 ([§2.3.1](reference/02_architecture.md#231-geometries-and-the-hierarchy-of-classes) of the
 reference). {py:class}`~estel.Data` and {py:class}`~estel.STOperator` are the two exceptions the
 reference names: each is both the class of every geometry and the class of a single domain, so
-they sit under "All geometries". The spectrum, in 2D only in 1.0.0, has its own classes.
+they sit under "All geometries". The spectrum, on 1D and 2D data, has its own classes.
 
 Under the name of a row are the families its code uses: those whose classes are named in the code
 of its classes, of their bases, and of the functions of their modules, the scattering loop for
@@ -39,7 +39,7 @@ description.
   builds one.
 - **The scattering operator.** {py:class}`~estel.STOperator` builds, once, the static plan of the
   computation, {py:class}`~estel.STPlan`, from the wavelet plan, and its filters,
-  {py:class}`~estel.STFilters`, with those of the spectrum on 2D data.
+  {py:class}`~estel.STFilters`, with those of the spectrum on 1D and 2D data.
   {py:meth}`~estel.STOperator.apply` then runs the scattering loop on data of the same shape,
   boundary conditions and mask: convolutions, moduli and means, scale by scale.
 - **The statistics.** The loop returns an {py:class}`~estel.STStatistics`, which stores every

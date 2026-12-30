@@ -97,7 +97,7 @@ def test_the_spectrum_is_left_out(options: dict[str, Any]) -> None:
 )
 def test_the_spectrum_is_refused(options: dict[str, Any]) -> None:
     """Asking for the spectrum of HEALPix data, or giving one of its options, raises the one
-    message of data that are not 2D, which names the class received and LF24, the angular
+    message of data without a spectrum, which names the class received and LF24, the angular
     spectrum of HEALPix data (decision 2 on #167, amended)."""
     data = DataHealpix(_field((48,)))
     with pytest.raises(ValueError, match=r"a DataHealpix, which has no power spectrum .* \(LF24\)"):

@@ -92,7 +92,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-27 entries: 12 need a human, 15 can be treated.
+27 entries: 11 need a human, 16 can be treated.
 
 ### Needs a human
 
@@ -108,7 +108,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
 | [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | — | Mathematical choice |
 | [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a.4 | — | Mathematical choice |
-| [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | N_max on blocks of different sizes and dimensions; J_PS on blocks of different sizes and dimensions; the joint bins of a tensor product; the border β_b on 1D and product blocks (its J₀ Hankel transform is 2D); the spectral coverage in every geometry: the band of frequencies, the number and the width of the bins; how the spectra of 1D and tensor-product data ask for their low-pass bins, since no operator has a lowpass parameter (19 December 2026) | New feature |
 | [LF11](LF11.md) | Plotting, diagnostics and gaussianise | 2a.X | the generator of `gaussianise`, after the comparison: the default, one function with `method=` or several, the names | New feature |
 
 ### Can be treated
@@ -123,12 +122,13 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [W2](W2.md) | Synthesis tests | 2a.4 | ready | — | — |
 | [LF36](LF36.md) | Level-wise gradients in the Python engine | 2a.5 | study | LF62 | — |
 | [LF1](LF1.md) | JAX backend | 2a.X | ready | LF62 | — |
+| [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | in-progress | LF8, LF61 | — |
 | [LF13](LF13.md) | xarray export | 2a.X | ready | — | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a.X | ready | — | — |
 | [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | ready | — | — |
-| [LF55](LF55.md) | 1D data given as a 2D array | 2a.X | ready | — | — |
+| [LF55](LF55.md) | 1D data given as a 2D array | 2a.X | in-progress | — | — |
 | [LF60](LF60.md) | Crop of the low-pass terms, non-periodic data | 2a.X | study | LF6, LF33 | — |
-| [LF61](LF61.md) | Spectra on odd sizes | 2a.X | ready | — | — |
+| [LF61](LF61.md) | Spectra on odd sizes | 2a.X | in-progress | — | — |
 | [W3](W3.md) | Cross-backend checks | 2a.X | study | LF1 | — |
 
 ## Step 2b

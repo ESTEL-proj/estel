@@ -116,7 +116,9 @@ def test_two_modes_of_the_same_frequency_weigh_the_same() -> None:
     [
         ((32, 32), 795),
         ((32, 64), 1595),
+        ((33, 33), 861),
         ((16, 16), 195),
+        ((17, 16), 212),
         # Eight modes on the circle off the axes, (±6, ±8) and (±8, ±6): (6/20)² + (8/20)² = 1/4.
         ((20, 20), 315),
     ],
@@ -143,7 +145,7 @@ def test_modes_kept_are_those_within_half_a_cycle_per_pixel(
 
 
 @pytest.mark.parametrize(
-    ("shape", "J", "Jmin"), [((32, 64), 3, 0), ((64, 64), 4, 1), ((16, 16), 2, 0)]
+    ("shape", "J", "Jmin"), [((32, 64), 3, 0), ((33, 17), 2, 0), ((64, 64), 4, 1), ((16, 16), 2, 0)]
 )
 def test_windows_and_normalisation_written_out(shape: tuple[int, int], J: int, Jmin: int) -> None:  # noqa: N803
     """W_b(**k**) and Z_b = Σ_**k** W_b(**k**) against the formula written out in this file."""
@@ -154,7 +156,9 @@ def test_windows_and_normalisation_written_out(shape: tuple[int, int], J: int, J
     assert (bins["f_min"], bins["f_max"]) == (XI0 / 2 ** (J - 1), XI0 / 2**Jmin)
 
 
-@pytest.mark.parametrize("shape", [(16, 16), (32, 32), (64, 64), (32, 64), (48, 32)])
+@pytest.mark.parametrize(
+    "shape", [(16, 16), (32, 32), (64, 64), (33, 33), (32, 64), (17, 16), (48, 32)]
+)
 def test_borders_bins_and_centres_are_those_of_m_ps_2d(shape: tuple[int, int]) -> None:
     """What M-PS-FREQ leaves unchanged: J, the number of bins, the borders β_b, value for value,
     and the centres, which are those of M-PS-2D in cycles per pixel, c_b / (2 N_max)."""
@@ -174,6 +178,7 @@ def test_borders_bins_and_centres_are_those_of_m_ps_2d(shape: tuple[int, int]) -
     ("shape", "mode", "J"),
     [
         pytest.param((32, 64), (3, -10), 3, id="32x64"),
+        pytest.param((33, 17), (-5, 2), 2, id="33x17-odd"),
         # The mode (1, 1), of frequency √2 / 32, which M-PS-2D counts at the radial frequency 1.
         pytest.param((32, 32), (1, 1), 3, id="32x32-diagonal"),
     ],
