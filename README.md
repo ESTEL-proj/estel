@@ -20,9 +20,10 @@ optional masks and several channels, and it synthesises fields whose statistics 
 target maps. The statistics are differentiable with respect to the data. ESTEL runs on PyTorch, on
 CPU and GPU, and on an experimental JAX backend.
 
-**A synthesis.** From a Gaussian noise to a field with the statistics of a 64 × 64 map of
-turbulence: 100 iterations of L-BFGS, in float32, a few seconds. The GIF was made on a CPU, by the
-lines under it.
+**Two syntheses.** From a Gaussian noise to a field with the statistics of a 64 × 64 target, a map
+of turbulence above and six smooth blobs below: 100 iterations of L-BFGS each, in float32, a few
+seconds. The GIF was made on a CPU; the lines under it make the upper synthesis, and the lower one
+is the same call on the blobs.
 
 <!-- Made by assets/demo/make_demo.py (make demo), which tests/synthesis/test_demo.py checks: when the statistics or the synthesis change, make demo writes the GIFs again. As for the banner: <picture> shows the GIF of the reader's theme on GitHub, PyPI keeps the <img>; absolute links, a width and no height, no link around it. The documentation shows the two GIFs by the theme of its own switch (docs/user/conf.py, adapt_files_outside_the_site). -->
 <picture>
