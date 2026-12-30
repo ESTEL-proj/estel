@@ -10,6 +10,21 @@ description runs it again, without a new push.
 
 <!-- What the pull request does, and its issue: `Closes #<issue>`. -->
 
+## Decisions
+
+<!-- When the pull request takes or proposes decisions: one numbered row each, and above the table which
+ones a maintainer has confirmed. Otherwise, remove this section.
+"Decision" starts with the name of its card, if it has one, as a link to the card; write the decision in the
+card too, in its section "Decisions". "Why" gives the reason in a few words if the row needs it, and links to
+the row of the decision log, by its line (`docs/register/decisions.md?plain=1#L<line>`, or
+`docs/reference/decisions.md?plain=1#L<line>` for the reference), and to the entry of `docs/maths.md` it
+changes, if any. Every link is a full URL pinned on the SHA of the head,
+`https://github.com/ESTEL-proj/estel/blob/<full SHA>/...`, so that it still works after the merge: update
+the links after the last push. -->
+
+| # | Decision | Alternative not taken | Why |
+| --- | --- | --- | --- |
+
 ## Version impact
 
 <!-- The news fragment `changes/<PR>.<major|minor|patch>.md` and the level it declares (AGENTS.md, golden rule 5); a pull request that changes only `.github/` needs none (docs/policy/PR_POLICY.md). -->
