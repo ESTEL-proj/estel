@@ -134,15 +134,15 @@ class FieldMoments(NamedTuple):
 def field_moments(
     x: Any,
     weights: Any,
-    denominator: float,
+    denominator: Any,
     axes: tuple[int, ...],
     standardized: bool,
 ) -> FieldMoments:
     """The field standardised when ``standardized`` (STL's ``apply(standardize=True)``, M-MOM,
     M-STD), with the mean and the standard deviation removed, and the sums of its ``mean`` and
     ``var`` over the window ``weights`` (``window_single_domain``), waiting for their division
-    (M-MOM). Shared by the loops of single-domain data and of tensor products; every sum goes
-    through :func:`_global_sum`.
+    (M-MOM). ``denominator`` is that of a :class:`_Sum`. Shared by the loops of single-domain data
+    and of tensor products; every sum goes through :func:`_global_sum`.
 
     The mean μ of each map over its valid pixels is removed first, whatever ``standardized``
     says, and twice (maths.md M-COV, "The data mean, first"; reference, §10.7.11, rule 7;
@@ -165,7 +165,7 @@ def field_moments(
 
 
 def first_layer_sums(
-    w: Any, u: Any, weights: Any, denominator: float, pairs: ChannelPairs, axes: tuple[int, ...]
+    w: Any, u: Any, weights: Any, denominator: Any, pairs: ChannelPairs, axes: tuple[int, ...]
 ) -> list[_Sum]:
     """The sums of the S1 and S2 means of one scale (M-S1, M-S1-EPS, M-S2, M-CHAN), in the order
     :func:`first_layer_floats` reads them: S1 of the auto channels, channel by channel, then of

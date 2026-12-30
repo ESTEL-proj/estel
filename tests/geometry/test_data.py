@@ -261,6 +261,8 @@ def test_masks_per_channel_and_elements_without_a_pixel_are_refused() -> None:
         Data2D(one_channel, pbc=True)
     with pytest.raises(ValueError, match="LF42"):
         Data2D(field, np.zeros((2, 2, 4, 4), dtype=bool), pbc=True)
+    with pytest.raises(ValueError, match=r"2 maps of a batch, give it the shape \(2, 1, 4, 4\)"):
+        Data2D(one_channel[1], pbc=True)
     masks = np.stack([np.zeros((4, 4), dtype=bool), np.ones((4, 4), dtype=bool)])
     with pytest.raises(ValueError, match=r"batch element\(s\) \[1\] is missing.*OP-3"):
         Data2D(field, masks, pbc=True)

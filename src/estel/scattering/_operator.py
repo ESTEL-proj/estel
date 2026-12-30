@@ -270,7 +270,8 @@ class STOperator:
             Data with the geometry, spatial shape, ``pbc``, mask and number of channels of the
             example the operator was built from (on HEALPix, its ``depth`` and ``cell_ids``; for
             a tensor product, its blocks, their sizes and ``pbc``), its backend, and its dtype;
-            the batch size may differ.
+            the batch size may differ, but when the example has one mask per batch element: the
+            data then have the same masks, in the same order.
         ref : STStatistics or None
             Statistics of the same geometry computed with ``norm="self"``, whose reference
             ``norm="ref"`` uses. Taken with ``norm="ref"`` only.

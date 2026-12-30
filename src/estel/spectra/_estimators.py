@@ -106,7 +106,8 @@ class SpectrumEstimatorPlanCartesian:
     """(N₁, N₂) or (N,), even or odd (LF61)."""
     n_valid: int
     """The number of valid pixels of the data, N_pix without missing pixels: the denominator of
-    the mean that fills the missing pixels of each map (``nan_mask``, ``pbc_nan_mask``)."""
+    the mean that fills the missing pixels of each map (``nan_mask``, ``pbc_nan_mask``). With one
+    mask per batch element, that of one element, not read: the filters hold those of all."""
     geometry: type[Data]
     """The class of the data, which gives the frequencies of the modes
     (``Data._spectrum_grids``)."""

@@ -8,7 +8,6 @@ the gradients, to second order, in ``tests/differentiation/`` (the cases ``*-mas
 
 from __future__ import annotations
 
-import dataclasses
 import gc
 import warnings
 import weakref
@@ -113,6 +112,12 @@ def test_a_batch_equals_the_oracle(
         x, len(shape), pbc, J=2, **{"compute_PS": with_ps, **options}, **call
     )
     _check(stats, spec, (*FAMILIES, "PS") if with_ps else FAMILIES)
+    if options.get("standardize", True):  # what each map lost is its own
+        assert stats._standardization is not None
+        for found, name in zip(
+            stats._standardization, ("mean_pre_std", "std_pre_std"), strict=True
+        ):
+            _close(found, spec[name], name)
     present = spec["present"]["S4"].reshape(3, -1)
     assert (present.any(axis=0) != present.all(axis=0)).any()  # the case tests the rule
     if not with_ps:
@@ -159,6 +164,31 @@ def test_a_coefficient_whose_divisor_an_element_lacks() -> None:
     )
 
 
+def test_each_map_takes_its_row_of_a_reference_made_without_a_mask(backend: Backend) -> None:
+    """Three complete maps give one row each, which normalises the map of its position
+    (M-MASK-BATCH); no gradient flows into them (M-NORM; LF21)."""
+    x = _batch((32,))
+    data = Data1D(x, pbc=True)
+    complete = np.random.default_rng(7).standard_normal(x.shape) * np.arange(1, 4)[:, None, None]
+    full = Data1D(complete, pbc=True)
+    operator, of_full = _operator(data, compute_PS=False), _operator(full, compute_PS=False)
+    row = cartesian.spec_apply(complete, 1, True, J=2)["reference"]
+    _check(
+        operator.apply(data, of_full.apply(full), norm="ref"),
+        cartesian.spec_apply_batch_cartesian(x, 1, True, J=2, norm="ref", ref=row),
+        FAMILIES,
+    )
+
+    def loss(array: Any) -> Any:
+        scattering = estel.functional.scattering
+        ref = scattering(full.with_array(array), of_full.plan, of_full.filters)
+        found = scattering(data, operator.plan, operator.filters, ref, norm="ref").to_vector()
+        return backend.xp.sum(found**2) + backend.xp.sum(array)
+
+    gradient = backend.value_and_grad(loss)(full.array)[1]
+    np.testing.assert_array_equal(_numpy(gradient), 1.0)
+
+
 def _values(stats: STStatistics) -> dict[str, Any]:
     return {name: _numpy(stats.full_grid(name)) for name in FAMILIES}
 
@@ -202,7 +232,16 @@ def test_reductions_and_selections_are_those_of_each_element(tmp_path: Path) -> 
     _close(again.to_vector(), vector)
     with pytest.raises(NotImplementedError, match="LF47"):
         stats._to_loss_vector(keep_batch_dim=True)
-    with pytest.raises(ValueError, match="LF47"):
+
+
+def test_a_synthesis_from_a_mask_per_element_is_refused(backend: Backend) -> None:
+    data = Data2D(_batch((16, 16)), pbc=True)
+    stats = _operator(data, compute_PS=False).apply(data)
+    refused: type[Exception] = ValueError
+    match = "LF47"
+    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
+        refused, match = NotImplementedError, "L-BFGS"
+    with pytest.raises(refused, match=match):
         estel.synthesize_from_stats(stats, n_batch=1)
 
 
@@ -348,6 +387,7 @@ def test_what_an_element_or_the_batch_cannot_have_is_refused() -> None:
     two = Data2D(np.nan_to_num(x[:2]), pbc=True)
     with pytest.raises(ValueError, match="batch of 3, with one mask per element"):
         _operator(two).apply(two, stats, norm="ref")
-    plan = operator.plan
-    assert isinstance(plan, STPlanSingleDomain)
-    assert {f.name for f in dataclasses.fields(plan)} >= {"elements"}
+    moved = np.nan_to_num(x)
+    moved[1, 0, 9, 9:12] = np.nan  # as many pixels as in x, elsewhere
+    moved[2] = x[2]
+    assert _operator(Data2D(moved, pbc=True)).plan != operator.plan  # the key holds every mask

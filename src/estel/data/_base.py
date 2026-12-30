@@ -644,7 +644,7 @@ def _validate_mask(
                 "their channels. The channels of an element share one mask of missing values "
                 "(maths.md M-MASK-BATCH); a mask per channel comes later (LF42). Pass the pixels "
                 "missing in one channel at least as mask=<boolean array of shape "
-                f"{(n_batch, *spatial)}>, or compute the channels apart."
+                f"{(n_batch, *spatial)}>, or compute the channels apart." + _batch_advice(shape)
             )
     else:
         found = _mask_array(mask, backend, cls)
@@ -654,7 +654,7 @@ def _validate_mask(
                 f"{n_batch} batch element(s) of spatial shape {spatial}: pass one map "
                 f"{spatial}, shared by the batch, or one per batch element, "
                 f"{(n_batch, *spatial)} (maths.md M-MASK-BATCH). The channels of an element "
-                "share its mask; a mask per channel comes later (LF42)."
+                "share its mask; a mask per channel comes later (LF42)." + _batch_advice(shape)
             )
         per_element = found if found.ndim == len(spatial) else found[:, None]
         _check_stray_nan(nan, per_element, cls)
@@ -668,6 +668,17 @@ def _validate_mask(
         if (found == found[:1]).all():
             found = found[0]
     return _frozen_mask(found, cls)
+
+
+def _batch_advice(shape: tuple[int, ...]) -> str:
+    """What to do when the channels of a single map were meant as the maps of a batch."""
+    n_batch, n_channels, *spatial = (int(n) for n in shape)
+    if n_batch > 1 or n_channels == 1:
+        return ""
+    return (
+        f" The array was read as one map of {n_channels} channels: if these are {n_channels} "
+        f"maps of a batch, give it the shape {(n_channels, 1, *spatial)}."
+    )
 
 
 def _selected_masks(masks: NDArray[np.bool_], elements: slice) -> NDArray[np.bool_] | None:

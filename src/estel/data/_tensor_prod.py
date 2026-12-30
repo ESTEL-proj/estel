@@ -73,10 +73,10 @@ class DataTensorProd(Data):
         ``Data1D`` or ``Data2D``, whose masks follow another rule (maths.md OP-82).
     mask : array_like, list or None
         The missing values, True where a value is missing, one map shared by every batch
-        element and channel (maths.md OP-26): a boolean array of the spatial shape, or a list
-        with one entry per block, each a boolean array of the shape of that block or ``None``,
-        read as their union, for example ``mask=[land, None]`` for ``[Data2D, Data1D]``. With
-        two blocks or more, a bare array of the shape of one block is refused. If it is not
+        element and channel (maths.md M-MASK-TENSORPROD): a boolean array of the spatial shape,
+        or a list with one entry per block, each a boolean array of the shape of that block or
+        ``None``, read as their union, for example ``mask=[land, None]`` for ``[Data2D, Data1D]``.
+        With two blocks or more, a bare array of the shape of one block is refused. If it is not
         given, it is read from the NaN of ``array``, for a single map only (``Nb = Nc = 1``).
         The mask may vary along any block (maths.md M-MASK-TENSORPROD). A mask with no missing
         pixel, a list of ``None`` included, is kept as a mask, with a warning: pass
@@ -329,7 +329,7 @@ def _product_mask(
     shape, or a list of one entry per block, read as their union) or from the NaN of the array
     ``nan``, ``(Nb, Nc, *spatial)``, for a single map: a read-only boolean array of the spatial
     shape, or ``None`` without a mask. A bare array of the shape of one block, with two blocks or
-    more, and NaN in several maps (LF54) are refused, saying what to pass."""
+    more, and NaN in several maps are refused, saying what to pass."""
     spatial = tuple(int(n) for n in nan.shape[2:])
     shapes = tuple(tuple(spatial[i - 2] for i in spec.axes) for spec in specs)
     if mask is None:

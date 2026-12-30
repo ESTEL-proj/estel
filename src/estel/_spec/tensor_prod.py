@@ -260,7 +260,7 @@ def spec_read_mask_tensor_prod(x: Array, blocks: Sequence[int], mask: Any = None
     - With two blocks or more, a bare array of the shape of one block is refused, with a message
       that shows the list form.
     - Without ``mask``: the NaN of ``x`` are the mask for a single map only, Nb = Nc = 1, whatever
-      their pattern; NaN in batched data are refused (LF54). Without NaN: ``None``.
+      their pattern; NaN in batched data are refused. Without NaN: ``None``.
     - NaN outside a given mask are refused.
 
     A mask with no missing pixel is a mask: it is returned, and goes through the masked path.
@@ -275,7 +275,7 @@ def spec_read_mask_tensor_prod(x: Array, blocks: Sequence[int], mask: Any = None
         if x.shape[0] * x.shape[1] != 1:
             raise ValueError(
                 f"the data hold NaN in a batch of {x.shape[0]} x {x.shape[1]} maps: the NaN are "
-                "read as the mask of a single map only (M-MASK-TENSORPROD, OP-26; LF54). Pass "
+                "read as the mask of a single map only (M-MASK-TENSORPROD). Pass "
                 "the mask explicitly, one map of the spatial shape shared by every batch element "
                 "and channel."
             )
