@@ -228,15 +228,47 @@ def test_nan_of_a_single_map_in_full_shape_become_the_mask() -> None:
     np.testing.assert_array_equal(data.mask, expected)
 
 
-def test_nan_in_batched_data_need_an_explicit_mask() -> None:
-    field = _field((2, 4, 4))
-    field_nan = np.where(np.arange(4) == 1, np.nan, field)
-    with pytest.raises(ValueError, match="OP-26"):
-        Data2D(field_nan, pbc=True)
-    mask = np.zeros((4, 4), dtype=bool) | (np.arange(4) == 1)
-    data = Data2D(field_nan, mask=mask, pbc=True)
+@pytest.mark.maths("M-MASK-BATCH")
+def test_nan_of_batched_data_become_the_masks() -> None:
+    """NaN at the same pixels of every element and channel are one shared mask; at different
+    pixels of each element, one mask per element, the same as given; ``data[b]`` keeps those of
+    the elements selected (LF54)."""
+    field = _field((2, 2, 16, 16))
+    shared = np.zeros((16, 16), dtype=bool) | (np.arange(16) == 1)
+    data = Data2D(np.where(shared, np.nan, field), pbc=True)
     assert data.mask is not None
-    np.testing.assert_array_equal(data.mask, mask)
+    np.testing.assert_array_equal(data.mask, shared)
+    masks = np.stack([shared, shared.T])
+    for found in (
+        Data2D(np.where(masks[:, None], np.nan, field), pbc=True),
+        Data2D(field, masks, pbc=True),
+    ):
+        assert found.mask is not None
+        np.testing.assert_array_equal(found.mask, masks)
+        assert not found.mask.flags.writeable
+        one = found[1, 0]
+        assert one.mask is not None
+        np.testing.assert_array_equal(one.mask, shared.T)
+    complete = Data2D(field, np.stack([shared, np.zeros((16, 16), dtype=bool)]), pbc=True)
+    assert complete[1].mask is None
+
+
+def test_masks_per_channel_and_elements_without_a_pixel_are_refused() -> None:
+    field = _field((2, 2, 4, 4))
+    one_channel = field.copy()
+    one_channel[1, 0, 0, 0] = np.nan
+    with pytest.raises(ValueError, match=r"batch element\(s\) \[1\] differ.*LF42"):
+        Data2D(one_channel, pbc=True)
+    with pytest.raises(ValueError, match="LF42"):
+        Data2D(field, np.zeros((2, 2, 4, 4), dtype=bool), pbc=True)
+    with pytest.raises(ValueError, match=r"2 maps of a batch, give it the shape \(2, 1, 4, 4\)"):
+        Data2D(one_channel[1], pbc=True)
+    masks = np.stack([np.zeros((4, 4), dtype=bool), np.ones((4, 4), dtype=bool)])
+    with pytest.raises(ValueError, match=r"batch element\(s\) \[1\] is missing.*OP-3"):
+        Data2D(field, masks, pbc=True)
+    masks = np.arange(32).reshape(2, 4, 4) % 17 == 0  # pixel 0, then pixel 1
+    with pytest.raises(ValueError, match="1 NaN outside the mask"):
+        Data2D(np.where(np.arange(64).reshape(2, 2, 4, 4) == 5, np.nan, field), masks, pbc=True)
 
 
 def test_explicit_mask_without_nan(backend: Backend) -> None:

@@ -23,7 +23,6 @@ the reductions applied are static.
 
 from __future__ import annotations
 
-import functools
 import os
 import warnings
 from collections.abc import Sequence
@@ -48,6 +47,7 @@ from . import _layout as compact
 from ._arrays import constant, device_of, dtype_name
 from ._grid import REAL_PART_ONLY, FamilyGrid
 from ._layout import Chunked, Copy, FamilyChunks, Layout, Pack, Take, Unpack
+from ._layout_cache import LayoutCache
 from ._normalization import (
     NORMS,
     BlocksTensorProd,
@@ -588,7 +588,14 @@ class STStatistics:
         _check_lowpass_scale(path, content.get("plan"))
         on_backend = _arrays_on_backend(arrays)
         try:
-            statistics = _from_payload(arrays, on_backend, content)
+            plan = _plan_from_payload(arrays, content["plan"])
+            if "elements" in content:
+                # Imported here: it subclasses STStatistics (one mask per batch element, LF54).
+                from ._batch_statistics import batch_from_payload
+
+                statistics: STStatistics = batch_from_payload(arrays, on_backend, content, plan)
+            else:
+                statistics = _from_payload(arrays, on_backend, content, plan)
         except (
             AttributeError,
             KeyError,
@@ -777,7 +784,7 @@ def _reduced(backend: Backend, buffer: Any, transform: compact.FloatMap) -> tupl
     return _compiled_map(backend.name, transform)(buffer, tables), transform.layout
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _compiled_map(backend_name: str, transform: compact.FloatMap) -> Any:
     backend = _registry.backend_named(backend_name)
 
@@ -844,7 +851,7 @@ def _canonical_spec(layout: Layout, grid: FamilyGrid) -> VectorSpec:
     return tuple(groups)
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _vector_specs(layout: Layout, canonical: bool = False) -> tuple[VectorSpec, ...]:
     """For each family, how :meth:`STStatistics.to_vector` reads it: its chunks in the order of
     its full grid. In the form of M-FLAT: (re, im) for a complex family (0 for the imaginary part
@@ -895,7 +902,7 @@ def _family_floats(backend: Backend, buffer: Any, spec: VectorSpec, tables: Any)
     return total
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _vector_function(backend_name: str, layout: Layout, canonical: bool = False) -> Any:
     """The flattening of :meth:`STStatistics.to_vector` for ``layout``, a function of the
     buffer and of the tables of the chunks (``_layout.ChunkTables``, one per family), compiled
@@ -1256,13 +1263,8 @@ def _check_plan_unchanged(plan: Any, spec: dict[str, Any]) -> None:
         )
 
 
-def _from_payload(
-    arrays: dict[str, NDArray[Any]], on_backend: dict[str, Any], content: dict[str, Any]
-) -> STStatistics:
-    """Statistics from the arrays and the content of a file, ``on_backend`` holding its floating
-    arrays already on the backend (:func:`_arrays_on_backend`). The plan is rebuilt from the
-    parameters of the file; :func:`_check_plan_unchanged` is left to the caller."""
-    spec = content["plan"]
+def _plan_from_payload(arrays: dict[str, NDArray[Any]], spec: dict[str, Any]) -> Any:
+    """The plan of a file, built again from its parameters, ``spec``, and its arrays."""
     cls = geometry_class(spec["geometry"])
     plan: Any
     if "blocks" in spec:
@@ -1301,6 +1303,18 @@ def _from_payload(
                     }
                 ),
             )
+    return plan
+
+
+def _from_payload(
+    arrays: dict[str, NDArray[Any]],
+    on_backend: dict[str, Any],
+    content: dict[str, Any],
+    plan: Any,
+) -> STStatistics:
+    """Statistics from the arrays and the content of a file, ``on_backend`` holding its floating
+    arrays already on the backend (:func:`_arrays_on_backend`), and its plan, rebuilt by
+    :func:`_plan_from_payload`; :func:`_check_plan_unchanged` is left to the caller."""
     backend_name = _registry.get_backend()
     prefix = "layout__"
     layout = compact.from_payload(

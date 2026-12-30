@@ -63,7 +63,7 @@ import functools
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Hashable, Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal, NamedTuple, Self, TypeVar, cast
 
@@ -81,6 +81,7 @@ from ..data._masks import (
     RealMap,
     build_mask_maps_cartesian,
     downsample_step_cartesian,
+    stack_mask_maps,
 )
 from ..data._static import read_only
 from ..data._tensor_prod import DataTensorProd
@@ -315,6 +316,16 @@ class MeanWeights:
     ``weights`` is 1 inside and 0 outside, and the mean is a sum over a slice, or over the
     whole grid, with no weights (maths.md M-WIN). ``None`` when it is not: data with
     missing values."""
+    counts: NDArray[np.float64] | None = None
+    """With one mask per batch element (maths.md M-MASK-BATCH), ``(Nb,)``: the number of pixels
+    that enter the mean of each element, 1 for an element that does not have it, whose window is
+    empty; :attr:`weights` is then ``(Nb, *level)`` and :attr:`denominator` the largest of
+    them. ``None`` otherwise."""
+
+    @property
+    def divisor(self) -> float | NDArray[np.float64]:
+        """What divides the sum: :attr:`denominator`, or :attr:`counts`, one per element."""
+        return self.denominator if self.counts is None else self.counts
 
     @property
     def kind(self) -> WindowKind:
@@ -403,7 +414,8 @@ class WaveletPlanSingleDomain(WaveletPlan):
     pbc: bool
     """Whether the boundary conditions are periodic."""
     mask: NDArray[np.bool_] | None
-    """The missing values of the data (True = missing), read-only, or ``None``."""
+    """The missing values of the data (True = missing), read-only, or ``None``; ``(Nb, *spatial)``
+    with one mask per batch element (maths.md M-MASK-BATCH), as every map of :attr:`masks`."""
     nan_threshold: float
     """τ, that of the geometry (M-DOWN-MASK-LINEAR, OP-12). The plan of a block of a tensor
     product holds it too, but no mask: the masks of the product have thresholds of their own
@@ -733,6 +745,7 @@ def build_wavelet_plan_with_tables_single_domain(
     wavelet: str | None = None,
     *,
     kernel_size: int | None = None,
+    tables: Any = None,
 ) -> tuple[WaveletPlanSingleDomain, Any]:
     """The :class:`WaveletPlanSingleDomain` of wavelets with ``J`` scales and ``L`` orientations
     on data with the geometry, spatial shape, ``pbc`` and mask of ``data``; its values are not
@@ -758,7 +771,9 @@ def build_wavelet_plan_with_tables_single_domain(
     Beside the plan, the NumPy tables built with it, a value that only its own
     :meth:`WaveletPlanSingleDomain._build_filters` reads (``tables=``), so that the operator
     builds them once (task T5.7): the tables of a HEALPix plan (its low-pass filter, and with
-    missing values those of its masks), ``None`` for 1D and 2D data.
+    missing values those of its masks), ``None`` for 1D and 2D data. ``tables``: those returned
+    for the same data with another mask, read instead of built again (one mask per batch
+    element, maths.md M-MASK-BATCH), or ``None``.
     """
     if not isinstance(data, Data):
         raise TypeError(
@@ -771,7 +786,9 @@ def build_wavelet_plan_with_tables_single_domain(
         from ._operator_healpix import build_wavelet_plan_with_tables_healpix
 
         size = KERNEL_SIZE_HEALPIX if kernel_size is None else kernel_size
-        return build_wavelet_plan_with_tables_healpix(data, J, L, wavelet, kernel_size=size)
+        return build_wavelet_plan_with_tables_healpix(
+            data, J, L, wavelet, kernel_size=size, tables=tables
+        )
     if isinstance(data, DataTensorProd):
         raise TypeError(
             "STOperator takes single-domain data, not a DataTensorProd: the scattering operator of "
@@ -880,6 +897,22 @@ def _wavelet_plan_cartesian(
             levels,
             lowpass_level,
         ),
+    )
+
+
+def batch_wavelet_plan_single_domain(
+    plans: Sequence[WaveletPlanSingleDomain], mask: BoolMap
+) -> WaveletPlanSingleDomain:
+    """The wavelet plan of a batch with one mask per element, ``mask`` ``(Nb, *spatial)``, from
+    that of each element alone, ``plans``, which differ by their mask only (maths.md
+    M-MASK-BATCH): the same rules, with the masks and the reweighting maps of every element, the
+    batch axis first."""
+    static_mask = _StaticMask(mask)
+    return replace(
+        plans[0],
+        mask=read_only(mask),
+        masks=stack_mask_maps([cast(MaskMaps, plan.masks) for plan in plans]),
+        _key=tuple(static_mask if isinstance(k, _StaticMask) else k for k in plans[0]._key),
     )
 
 
@@ -1033,16 +1066,22 @@ def chain_maps_of(
     """The maps of the chains of ``plan`` (maths.md M-DOWN-MASK-LINEAR) on the backend: the valid
     pixels each starts from, the reweighting of its numerator at every level above, and that
     after the low-pass filter, computed in float64 by the plan and cast once to ``dtype``. Empty
-    without missing values. Shared by the filters of every geometry."""
+    without missing values. With one mask per batch element (maths.md M-MASK-BATCH) a map is
+    ``(Nb, 1, *level)``, which broadcasts over the channels. Shared by the filters of every
+    geometry."""
     backend = _registry.backend_named(backend_name)
     after_lowpass = {} if plan.masks is None else plan.masks.lowpass_reweight
 
+    def over_channels(a: NDArray[Any]) -> NDArray[Any]:
+        return a[:, None] if a.ndim > plan.ndim else a
+
     def cast(reweight: RealMap) -> Any:
-        return backend.asarray(np.asarray(reweight, dtype=np.float64), dtype, device)
+        found = over_channels(np.asarray(reweight, dtype=np.float64))
+        return backend.asarray(found, dtype, device)
 
     return ChainMaps(
         valid={
-            history: backend.asarray(np.asarray(valid, dtype=bool), "bool", device)
+            history: backend.asarray(over_channels(np.asarray(valid, dtype=bool)), "bool", device)
             for history, valid in plan.chain_valid().items()
         },
         reweight={key: cast(reweight) for key, reweight in plan.chain_reweight().items()},
@@ -1350,9 +1389,18 @@ class WaveletOperatorSingleDomain(WaveletOperator):
         """The values at ``level`` of the map of ``history`` whose numerator there is ``x``, as
         :meth:`downsample` returns it: ``x`` times 1 / (1 - f), 0 at the invalid pixels (maths.md
         M-DOWN-MASK-LINEAR). ``x`` itself without missing values, and at the level where its chain
-        starts. ``x`` is ``(..., *spatial)``. Pure."""
+        starts. ``x`` is ``(Nb, ..., *spatial)``. Pure."""
         found = self._arrays("reweight").chain_reweight.get((level, history))
-        return x if found is None else x * found
+        if found is None:
+            return x
+        extra = len(x.shape) - len(found.shape)
+        if len(found.shape) > self._plan.ndim and extra:
+            # One mask per batch element, (Nb, 1, *level), over the axes between the batch and
+            # the spatial ones.
+            xp = _registry.backend_named(self._data.backend).xp
+            shape = tuple(int(n) for n in found.shape)
+            found = xp.reshape(found, (shape[0], *(1,) * extra, *shape[1:]))
+        return x * found
 
     def _start_of(self, history: History, level: int) -> Any:
         """The valid pixels of the map of ``history`` at ``level`` if its chain starts there,

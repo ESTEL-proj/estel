@@ -74,7 +74,7 @@ from ..data._base import Data
 from ..data._moments import modulus
 from ..spectra._estimators import spectrum_floats_cartesian
 from ..statistics._layout import GatherSingleDomain, gather_single_domain
-from ..wavelets._operator import WaveletOperatorSingleDomain
+from ..wavelets._operator import MeanWeights, WaveletOperatorSingleDomain
 from . import _loop
 from ._filters import STFiltersSingleDomain, window_single_domain
 from ._loop import (
@@ -124,12 +124,12 @@ def values_single_domain(
     x = data.array
     if filters.valid is not None:
         x = xp.where(filters.valid, x, xp.zeros_like(x))
-    moments = plan.moments
+    window, count = _window(xp, filters, ("moments",), plan.moments, filters.moments, 2)
     raw = x
     x, pending, mean_pre_std, std_pre_std = field_moments(
         x,
-        window_single_domain(moments, filters.moments),
-        moments.denominator,
+        window,
+        count,
         axes,
         plan.standardize,
     )
@@ -157,8 +157,9 @@ def values_single_domain(
             moduli = {**moduli, j3: u}
 
             if j3 in plan.first_layer:
-                weights = window_single_domain(plan.first_layer[j3], filters.first_layer[j3])
-                denominator = plan.first_layer[j3].denominator
+                weights, denominator = _window(
+                    xp, filters, ("S1", j3), plan.first_layer[j3], filters.first_layer[j3], 3
+                )
                 found = first_layer_sums(w, u, weights, denominator, pairs, axes)
                 fix = None
                 if plan.centring.corrects:
@@ -200,6 +201,22 @@ def values_single_domain(
         mean_pre_std=mean_pre_std,
         std_pre_std=std_pre_std,
     )
+
+
+def _window(
+    xp: Any, filters: STFiltersSingleDomain, key: Any, weights: MeanWeights, array: Any, lead: int
+) -> tuple[Any, Any]:
+    """The window of the mean ``key`` as the sums take it (``_filters.window_single_domain``) and
+    its denominator. With one mask per batch element (maths.md M-MASK-BATCH), the window of every
+    element and its number of pixels, with axes of length 1 for the ``lead - 1`` axes that the
+    maps have between the batch and the pixels: ``(Nb, 1, …, *spatial)`` and ``(Nb, 1, …)``."""
+    window = window_single_domain(weights, array)
+    if key not in filters.counts:
+        return window, weights.denominator
+    ones = (1,) * (lead - 1)
+    n_batch, *spatial = (int(n) for n in window.shape)
+    count = xp.reshape(filters.counts[key], (n_batch, *ones))
+    return xp.reshape(window, (n_batch, *ones, *spatial)), count
 
 
 class _Piece(NamedTuple):
@@ -286,7 +303,7 @@ def _second_layer(
     windows = filters.second_layer[j3]
     n_band = plan.orientations_at(j3)
     if plan.has_lowpass and j3 == plan.J:
-        v = _lowpass_arms(backend, wavelets, plan, moduli, windows)
+        v = _lowpass_arms(backend, wavelets, plan, filters, moduli, windows)
     else:
         # The moduli of the scales j2 ≤ j3, stacked (real, 1/(2L) of the second layer), then one
         # convolution: ψ_{l3} ⋆ U_{j2} x, (Nb, L3, j2, L2, Nc, *spatial), l3 leading.
@@ -297,14 +314,19 @@ def _second_layer(
             # Each map is zero outside its own window: a pair is then summed over the
             # intersection of its two windows, STL's window for that pair.
             of_arms = xp.stack([windows[i] for i in maps.arm_windows], axis=0)
-            v = v * of_arms[(slice(None), None, None, *([slice(None)] * plan.ndim))]
+            if plan.elements:  # (j2, Nb, *spatial) -> (Nb, 1, j2, 1, 1, *spatial)
+                order = (1, 0, *range(2, 2 + plan.ndim))
+                v = v * xp.permute_dims(of_arms, order)[:, None, :, None, None]
+            else:
+                v = v * of_arms[(slice(None), None, None, *([slice(None)] * plan.ndim))]
         spatial = tuple(int(n) for n in v.shape[5:])
         v = xp.reshape(v, (int(v.shape[0]), n_band, -1, *spatial))
     band = w  # (Nb, L3, Nc, *spatial)
     with_s3 = any((j2, j3) in plan.s3 for j2 in maps.arms)
     with_s4 = any(key[2] == j3 for key in plan.s4)
     if windows is not None and with_s3 and maps.band_window is not None:
-        band = band * windows[maps.band_window]
+        of_band = windows[maps.band_window]
+        band = band * (of_band[:, None, None] if plan.elements else of_band)
     gather = gather_single_domain(plan)
     rows = GramRows(
         arms=plan.arms_at(j3),
@@ -362,9 +384,10 @@ def _lowpass_map(
     lowpass = wavelets.lowpass(x, plan.wavelets.lowpass_level)
     if plan.centring.corrects and plan.J in plan.first_layer:
         weights = plan.first_layer[plan.J]
-        window = window_single_domain(weights, filters.first_layer[plan.J])
+        array = filters.first_layer[plan.J]
+        window, count = _window(xp, filters, ("S1", plan.J), weights, array, 2)
         axes = tuple(range(-plan.ndim, 0))
-        lowpass = centred_first(backend, lowpass, window, weights.denominator, axes)
+        lowpass = centred_first(backend, lowpass, window, count, axes)
     lowpass = lowpass[:, None, ...]
     return xp.astype(lowpass, xp.result_type(lowpass, xp.complex64)), modulus(lowpass)
 
@@ -373,6 +396,7 @@ def _lowpass_arms(
     backend: Backend,
     wavelets: WaveletOperatorSingleDomain,
     plan: STPlanSingleDomain,
+    filters: STFiltersSingleDomain,
     moduli: dict[int, Any],
     windows: Any,
 ) -> Any:
@@ -390,10 +414,10 @@ def _lowpass_arms(
         arm = wavelets.lowpass(moduli[j2], plan.wavelets.lowpass_level, (j2,))
         own = None if windows is None else windows[maps.arm_windows[i]]
         weights = plan.s4[(j2, j2, plan.J)]
-        window = window_single_domain(weights, own)
-        arm = centred_first(backend, arm, window, weights.denominator, axes)
+        window, count = _window(xp, filters, ("S4", j2, j2, plan.J), weights, own, 3)
+        arm = centred_first(backend, arm, window, count, axes)
         if own is not None:
-            arm = arm * own
+            arm = arm * (window if plan.elements else own)
         rows.append(xp.reshape(arm, (int(arm.shape[0]), 1, -1, *tuple(arm.shape[3:]))))
     v = xp.concat(rows, axis=2)
     return xp.astype(v, xp.result_type(v, xp.complex64))

@@ -37,10 +37,9 @@ from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data
 from ..engines import _registry as _engines
-from ..functional._scattering import apply_operator
+from ..functional._scattering import Reference, apply_operator
 from ..spectra._estimators import spectrum_only_cartesian
 from ..statistics._arrays import dtype_name
-from ..statistics._normalization import _NormReference
 from ..statistics._statistics import STStatistics
 from ._filters import STFilters
 from ._plan import (
@@ -119,7 +118,7 @@ class STOperator:
     _dtype: FloatDType
     _device: Any
     _engine: str
-    _reference: _NormReference | None
+    _reference: Reference | None
     _plan_type: ClassVar[type[STPlan]] = STPlanSingleDomain
     """The plan of the operator's geometry, which :meth:`from_statistics` takes."""
     _other_statistics: ClassVar[str] = (
@@ -193,7 +192,7 @@ class STOperator:
         dtype: FloatDType,
         device: Any,
         engine: str,
-        reference: _NormReference | None,
+        reference: Reference | None,
         tables: Any = None,
     ) -> None:
         """The state of an operator: its plan, its filters built once on ``backend`` in
@@ -271,7 +270,8 @@ class STOperator:
             Data with the geometry, spatial shape, ``pbc``, mask and number of channels of the
             example the operator was built from (on HEALPix, its ``depth`` and ``cell_ids``; for
             a tensor product, its blocks, their sizes and ``pbc``), its backend, and its dtype;
-            the batch size may differ.
+            the batch size may differ, but when the example has one mask per batch element: the
+            data then have the same masks, in the same order.
         ref : STStatistics or None
             Statistics of the same geometry computed with ``norm="self"``, whose reference
             ``norm="ref"`` uses. Taken with ``norm="ref"`` only.

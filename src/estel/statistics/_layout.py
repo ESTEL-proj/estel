@@ -533,8 +533,14 @@ def build_layout(
 # ---------------------------------------------------------------------- the base layout
 
 
-@functools.lru_cache(maxsize=64)
 def layout_single_domain(plan: STPlanSingleDomain) -> Layout:
+    """The layout of :func:`build_layout_single_domain`, built once and kept by ``plan``: a cache
+    keyed by the plan would keep it alive, with its masks and windows, after its operator (one
+    operator per batch of masks is the use of maths.md M-MASK-BATCH)."""
+    return plan._kept_layout
+
+
+def build_layout_single_domain(plan: STPlanSingleDomain) -> Layout:
     """The layout of the statistics the scattering loop computes, from the plan alone
     (``_grid.grids_single_domain``): every chunk is at the level of the scale of its last
     convolution (the level of j, or of j3), in the band of that scale. With the power spectrum
@@ -596,7 +602,8 @@ class GramSegmentSingleDomain(NamedTuple):
     ``((arm1 · Nc + c1) · n_arms + arm2) · Nc + c2`` for S4, each arm by its position among the
     arms of j3."""
     denominators: NDArray[np.float64]
-    """Their denominators."""
+    """Their denominators, ``(n,)``; with one mask per batch element (maths.md M-MASK-BATCH),
+    those of each element, ``(Nb, n)``."""
     orientations: tuple[int, ...]
     """The orientation shape of every chunk, (l2, l3) or (l1, l2, l3)."""
 
@@ -621,8 +628,13 @@ class GatherSingleDomain(NamedTuple):
     scale are real, and 1D data with L = 2 keep one orientation of two."""
 
 
-@functools.lru_cache(maxsize=64)
 def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
+    """The tables of :func:`build_gather_single_domain`, built once and kept by ``plan``, as its
+    layout (:func:`layout_single_domain`)."""
+    return plan._kept_gather
+
+
+def build_gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
     """The :class:`GatherSingleDomain` of ``plan``: the counterpart of
     :func:`gather_tensor_prod` for single-domain data. The loop writes mean and var, then, scale
     by scale in the order of its levels, the S1 and S2 chunks of the pairs
@@ -684,13 +696,13 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
         for j3 in second
     }
 
-    def s3_row(j3: int, c1: int, c2: int, j2: int) -> tuple[int, float]:
-        return (position[j3][j2] * nc + c1) * nc + c2, plan.s3[(j2, j3)].denominator
+    def s3_row(j3: int, c1: int, c2: int, j2: int) -> tuple[int, Any]:
+        return (position[j3][j2] * nc + c1) * nc + c2, plan.s3[(j2, j3)].divisor
 
-    def s4_row(j3: int, c1: int, c2: int, j1: int, j2: int) -> tuple[int, float]:
+    def s4_row(j3: int, c1: int, c2: int, j1: int, j2: int) -> tuple[int, Any]:
         arms = position[j3]
         row = ((arms[j1] * nc + c1) * len(arms) + arms[j2]) * nc + c2
-        return row, plan.s4[(j1, j2, j3)].denominator
+        return row, plan.s4[(j1, j2, j3)].divisor
 
     s12: list[tuple[int, ...]] = [
         (c1, c2, j) for j in order if j in plan.first_layer for c1, c2 in first_pairs
@@ -719,12 +731,13 @@ def gather_single_domain(plan: STPlanSingleDomain) -> GatherSingleDomain:
             )
 
     def table(found: list[Any], dtype: Any) -> NDArray[Any]:
-        out = np.array(found, dtype=dtype).reshape(-1)
+        out = np.array(found, dtype=dtype)
+        out = np.ascontiguousarray(out.T) if out.ndim == 2 else out.reshape(-1)  # (Nb, n)
         out.flags.writeable = False
         return out
 
     def tables(
-        row_of: Callable[..., tuple[int, float]],
+        row_of: Callable[..., tuple[int, Any]],
         chunks: dict[int, list[tuple[tuple[int, ...], list[tuple[int, ...]]]]],
     ) -> dict[int, tuple[GramSegmentSingleDomain, ...]]:
         return {

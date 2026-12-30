@@ -22,7 +22,6 @@ entry takes one float when every entry it reads does, with a real weight.
 
 from __future__ import annotations
 
-import functools
 from collections.abc import Callable
 
 import numpy as np
@@ -40,6 +39,7 @@ from ._layout import (
     group_sizes,
     make_map,
 )
+from ._layout_cache import LayoutCache
 
 ORIENTATION_AXES = {
     "S1": ("l",),
@@ -176,7 +176,7 @@ def _iso_matrix(shape: tuple[int, ...]) -> tuple[tuple[int, ...], NDArray[np.com
     return rest, counts.astype(np.complex128) / n
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def iso(layout: Layout, n_orientations: int) -> FloatMap:
     """Isotropy (M-RED-ISO; STL ``to_iso``): S1 and S2 averaged over l; S3 and S4 averaged over
     the first orientation at fixed differences modulo L, ``(1/L) Σ_{l1} S3[.., l1, l1 + d]`` and
@@ -217,7 +217,7 @@ def _dft(n_orientations: int, harmonics: int) -> NDArray[np.complex128]:
     return dft
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def angular_fourier(layout: Layout, harmonics: int, after_iso: bool) -> tuple[FloatMap, ...]:
     """The angular Fourier transform (M-RED-ANG; STL ``to_angular_ft``): an orthonormal DFT over
     the orientation axes of S3 and S4 (``norm="ortho"``), keeping the first ``harmonics``
@@ -326,7 +326,7 @@ def _key(
     return flat
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def scale_cosine(
     layout: Layout, n_scales: int, harmonics: int, dj: int, lowpass: bool = False
 ) -> FloatMap:
