@@ -44,6 +44,79 @@ html[data-theme="dark"] .estel-hero {
   fill: var(--estel-muted);
 }
 
+/* The figure of the page "1D signals", assets/spectrum/spectrum_1d.svg, inlined. Its text and its
+   lines take the colours of the theme, and each case one colour per mode; its attributes are the
+   light colours, for the file seen on its own. Scrolled sideways on a narrow column. */
+.estel-spectrum {
+  --estel-periodic: #257de0;
+  --estel-open: #f47230;
+  --estel-missing: #00b894;
+  overflow-x: auto;
+  margin: 1.5rem 0 0.5rem;
+}
+
+html[data-theme="dark"] .estel-spectrum {
+  --estel-periodic: #338ced;
+  --estel-open: #e76624;
+  --estel-missing: #00a888;
+}
+
+.estel-spectrum svg {
+  display: block;
+  width: 100%;
+  min-width: 36rem;
+  max-width: 50rem;
+  height: auto;
+  font-family: var(--pst-font-family-base);
+}
+
+.estel-spectrum text {
+  fill: var(--pst-color-text-muted);
+}
+
+.estel-spectrum text.strong {
+  fill: var(--pst-color-text-base);
+  font-weight: 600;
+}
+
+.estel-spectrum svg > path {
+  stroke: var(--pst-color-border);
+}
+
+.estel-spectrum svg > path.axis {
+  stroke: var(--pst-color-text-muted);
+}
+
+.estel-spectrum polyline.periodic {
+  stroke: var(--estel-periodic);
+}
+
+.estel-spectrum polyline.open {
+  stroke: var(--estel-open);
+}
+
+.estel-spectrum polyline.missing {
+  stroke: var(--estel-missing);
+}
+
+.estel-spectrum marker.periodic {
+  fill: var(--estel-periodic);
+}
+
+.estel-spectrum marker.open {
+  fill: var(--estel-open);
+}
+
+.estel-spectrum marker.missing {
+  fill: var(--estel-missing);
+}
+
+p.estel-caption {
+  color: var(--pst-color-text-muted);
+  font-size: 0.9em;
+  margin-bottom: 1.5rem;
+}
+
 /* The diagram of the page "Code structure" (_ext/estel_structure.py): drawn at its own size, and
    scrolled sideways when the column is narrower. Its colours are the theme's, in both modes. */
 .estel-structure-figure {
