@@ -20,8 +20,10 @@ from ._figures import (
     named_statistics,
     of_batch,
     over_batch,
+    positive,
     set_yscale,
     unit,
+    y_scale,
 )
 
 if TYPE_CHECKING:
@@ -76,14 +78,19 @@ def spectrum(
     for label, found in centers.items():
         order = np.argsort(found)
         # Real for every pair (maths.md M-PS-2D).
-        real, _ = over_batch(label, of_batch(values[label].values, batch, "spectrum")[..., order])
+        kept = of_batch(values[label].values, batch, "spectrum")
+        real, _ = over_batch(label, kept[..., order], values[label].exists[order])
         curves.append((found[order], real))
 
     plt = import_pyplot("spectrum")
     figure, axis = plt.subplots(figsize=(6.4, 4), layout="constrained")
-    for rank, (frequency, curve) in enumerate(curves):
-        draw(axis, frequency, curve, rank, 4.5)
-    set_yscale(axis, yscale, [curve for _, curve in curves], log=True)
+    drawn = [curve for _, curve in curves]
+    scale = y_scale(yscale, drawn, log=True)
+    if scale == "log":
+        drawn = positive(drawn)
+    for rank, ((frequency, _), curve) in enumerate(zip(curves, drawn, strict=True)):
+        draw(axis, frequency, curve, rank, 4.5, nested=True)
+    set_yscale(axis, scale, drawn)
     _frequency_axis(axis, curves[0][0])
     axis.set_xlabel("frequency (cycles per pixel)")
     axis.set_ylabel(f"PS [{of_unit}]")

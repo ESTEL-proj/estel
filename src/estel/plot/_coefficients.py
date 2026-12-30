@@ -10,15 +10,15 @@ geometry.
 from __future__ import annotations
 
 import itertools
-import re
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
 
-from ..statistics._statistics import STStatistics
+from ..statistics._statistics import STStatistics, _applied
 from ._figures import (
+    ELL,
     Curve,
     FamilyValues,
     common_title,
@@ -30,8 +30,11 @@ from ._figures import (
     named_statistics,
     of_batch,
     over_batch,
+    positive,
     set_yscale,
+    symbol,
     unit,
+    y_scale,
 )
 
 if TYPE_CHECKING:
@@ -59,7 +62,7 @@ def coefficients(
     parts have a panel each; there is no imaginary panel when that part is 0 everywhere, as for
     the auto S1 and S2. The coefficients that do not exist (j1 > j2, or scales without a valid
     pixel) have no place on the axis; one that some of the statistics compared lack is a gap in
-    their curves.
+    their curves, and so is a NaN, which the legend tells.
 
     With ``norm="self"`` each statistics is normalised by its own S2: the auto S2 is 1. To compare
     a synthesis with its target, give it the reference of the target,
@@ -111,14 +114,17 @@ def coefficients(
         if grids[label] != grids[next(iter(found))]:
             raise ValueError(
                 f"plot.coefficients: {label!r} and {next(iter(found))!r} have different axes for "
-                f"{family} ({_sizes(values, plans[label])}; "
-                f"{_sizes(first, plans[next(iter(found))])}). Compute them with the same J and L, "
+                f"{family} ({_sizes(values, named[label])}; "
+                f"{_sizes(first, named[next(iter(found))])}). Compute them with the same J and L, "
                 "and give them the same selection and reductions."
             )
     of_unit = unit(named, family, "coefficients")
     kept = {label: of_batch(v.values, batch, "coefficients") for label, v in found.items()}
-    groups = _groups(first, list(kept.values()))
-    parts = [over_batch(label, groups.taken(values)) for label, values in kept.items()]
+    groups = _groups(list(found.values()), list(kept.values()))
+    parts = [
+        over_batch(label, groups.taken(values), found[label].exists[groups.positions])
+        for label, values in kept.items()
+    ]
     curves = [list(part) for part in zip(*parts, strict=True)]
     imaginary = any((np.nan_to_num(c.center) != 0).any() for c in curves[1])
     panels = curves if imaginary else curves[:1]
@@ -137,8 +143,9 @@ def coefficients(
     panel_axes = list(axes[:, 0])
     prefixes = ("Re ", "Im ") if imaginary else ("",)
     for axis, part, prefix in zip(panel_axes, panels, prefixes, strict=True):
-        _panel(axis, groups, part)
-        set_yscale(axis, yscale, part, log=family in ("S1", "S2"))
+        scale = y_scale(yscale, part, log=family in ("S1", "S2"))
+        _panel(axis, groups, positive(part) if scale == "log" else part)
+        set_yscale(axis, scale, part)
         axis.set_ylabel(f"{prefix}{family} [{of_unit}]")
     note = _lowpass_note(next(iter(named.values())), first.axes[: first.n_chunk_axes], groups)
     _label_x(panel_axes[-1], groups, first, note, width)
@@ -147,13 +154,18 @@ def coefficients(
     return result
 
 
-def _sizes(values: FamilyValues, plan: Any) -> str:
-    """J, L and the axes with their positions, for a message."""
-    axes = (
-        f"{a} {'none' if not c else c[0] if len(c) == 1 else f'{c[0]}…{c[-1]}'}"
-        for a, c in zip(values.axes, values.coords, strict=True)
-    )
-    return ", ".join([f"J = {plan.J}", f"L = {plan.L}", *axes])
+def _sizes(values: FamilyValues, stats: STStatistics) -> str:
+    """J, L, the reductions and the axes with their positions, for a message."""
+    plan: Any = stats._plan
+
+    def positions(c: tuple[int, ...]) -> str:
+        if len(c) > 2 and c == tuple(range(c[0], c[0] + len(c))):
+            return f"{c[0]}…{c[-1]}"
+        return " ".join(map(str, c)) or "none"
+
+    axes = (f"{a} {positions(c)}" for a, c in zip(values.axes, values.coords, strict=True))
+    reduced = _applied(stats._reductions)
+    return ", ".join([f"J = {plan.J}", f"L = {plan.L}", *([reduced] if reduced else []), *axes])
 
 
 class _Groups(NamedTuple):
@@ -178,15 +190,16 @@ class _Groups(NamedTuple):
         return values.reshape(values.shape[0], -1)[:, self.positions]
 
 
-def _groups(first: FamilyValues, values: list[NDArray[Any]]) -> _Groups:
-    """The groups of the coefficients that one of ``values`` has, arrays ``(Nb, *shape)`` with the
-    axes of ``first``."""
+def _groups(found: list[FamilyValues], values: list[NDArray[Any]]) -> _Groups:
+    """The groups of the coefficients that exist in one of ``found``, whatever their ``values``,
+    arrays ``(Nb, *shape)`` that all have the axes of the first."""
+    first = found[0]
     k = first.n_chunk_axes
     scales = list(itertools.product(*first.coords[:k]))
     orientations = list(itertools.product(*first.coords[k:]))
-    exists = np.any([np.any(~np.isnan(v), axis=0) for v in values], axis=0)
+    exists = np.any([v.exists for v in found], axis=0)
     rows, columns = np.nonzero(exists.reshape(len(scales), len(orientations)))
-    if not rows.size:
+    if all(np.isnan(v).all() for v in values):
         raise ValueError(
             f"plot.coefficients: every coefficient of {first.title} is NaN. Look for a NaN in the "
             "data outside the mask, or for a synthesis that diverged."
@@ -224,7 +237,8 @@ def _panel(axis: Any, groups: _Groups, curves: list[Curve]) -> None:
             np.insert(curve.center, groups.breaks, np.nan),
             None if curve.spread is None else np.insert(curve.spread, groups.breaks, np.nan),
         )
-        draw(axis, np.insert(x, groups.breaks, np.nan), broken, rank, size)
+        many = n_points > FEW_POINTS
+        draw(axis, np.insert(x, groups.breaks, np.nan), broken, rank, size, nested=many)
     leading = [s[0] if len(s) > 1 else None for s in groups.scales]
     shaded = False
     for value, members in itertools.groupby(range(len(leading)), key=lambda i: leading[i]):
@@ -244,7 +258,7 @@ def _label_x(axis: Any, groups: _Groups, values: FamilyValues, note: str, width:
     """The scales under each group, where there is room for them, the orientations under each
     point when they are few, and the names of both."""
     k = values.n_chunk_axes
-    scales, orientations = (tuple(map(_symbol, a)) for a in (values.axes[:k], values.axes[k:]))
+    scales, orientations = (tuple(map(symbol, a)) for a in (values.axes[:k], values.axes[k:]))
     if all(len(c) == 1 for c in values.coords[k:]):  # one orientation: nothing to name
         orientations = ()
     few = groups.x.size <= FEW_POINTS and bool(orientations)
@@ -268,6 +282,8 @@ def _label_x(axis: Any, groups: _Groups, values: FamilyValues, note: str, width:
     )
     if few:
         axis.set_xticks(groups.x, points, minor=True)
+        # The scales are in the middle of their group, where a point may be: keep its label.
+        axis.xaxis.remove_overlapping_locs = False
         axis.tick_params(
             axis="x",
             which="minor",
@@ -284,22 +300,6 @@ def _label_x(axis: Any, groups: _Groups, values: FamilyValues, note: str, width:
         text += f"\n({len(labelled)} of the {len(names)} groups are labelled)"
     axis.set_xlabel((text + (f"\n{note}" if note else "")).strip(), fontsize=9)
     axis.set_xlim(groups.x[0] - 0.75, groups.x[-1] + 0.75)
-
-
-_AXIS = re.compile(r"(h?)(d?)([a-z])(\d?)(\[\d+\])?")
-ELL = "\N{SCRIPT SMALL L}"
-
-
-def _symbol(axis: str) -> str:
-    """The name of an axis of the full grid as the figure writes it, with a script l for the
-    orientations: ``dl2`` is the difference Δ of l2, ``hdl3`` the harmonic of Δ of l3, ``j[0]`` the
-    scale of the block 0."""
-    match = _AXIS.fullmatch(axis)
-    if match is None:
-        return axis
-    harmonic, difference, letter, number, block = match.groups(default="")
-    name = ("Δ" if difference else "") + (ELL if letter == "l" else letter) + number + block
-    return f"harmonic of {name}" if harmonic else name
 
 
 def _named(symbols: tuple[str, ...]) -> str:

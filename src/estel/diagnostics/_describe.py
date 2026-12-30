@@ -20,8 +20,9 @@ def describe(obj: STOperator | STStatistics) -> dict[str, Any]:
     for, its levels, how many coefficients it computes, and the memory they take.
 
     The numbers of coefficients are those stored for one element of the batch, every channel pair
-    included: the canonical set (maths.md M-CANON), without the coefficients that equal another one
-    or its conjugate.
+    included. For statistics as an operator gives them, it is the canonical set (maths.md M-CANON),
+    without the coefficients that equal another one or its conjugate. A selection along the
+    orientations, or a reduction, may store such coefficients too.
 
     The memory is that of the statistics alone, not of their computation, whose arrays are far
     larger: about 250 real numbers per pixel for one loss and its gradient on 2D data with
@@ -41,9 +42,9 @@ def describe(obj: STOperator | STStatistics) -> dict[str, Any]:
         ``levels``, the spatial shape of the data at each level, from full resolution (one list per
         block on a tensor product); ``coefficients`` and ``reals``, the number of coefficients of
         each family and that of the real numbers they take, one or two each, whose sum is the
-        length of ``to_vector`` for one element; ``output_bytes``, the memory of these reals;
-        ``backend`` and ``dtype``; for an operator ``engine``; for statistics ``n_batch``,
-        ``norm`` and ``reductions``.
+        length of ``to_vector`` for one element, unless the statistics are reduced;
+        ``output_bytes``, the memory of these reals; ``backend`` and ``dtype``; for an
+        operator ``engine``; for statistics ``n_batch``, ``norm`` and ``reductions``.
     """
     plan: Any
     dtype: str

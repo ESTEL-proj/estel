@@ -197,7 +197,7 @@ class TestCoefficients:
         assert half is None
         assert [t.get_text() for t in figure.axes[0].get_xticklabels()] == ["1", "2"]
         turned = plot.coefficients(_statistics("2d")["target"].select("S1", l=[1]), "S1")
-        assert turned.get_suptitle() == "S1, channels (0, 0), l = 1"
+        assert turned.get_suptitle() == f"S1, channels (0, 0), {ELL} = 1"
 
     def test_a_missing_value_is_a_gap_not_zero(self) -> None:
         """A synthesis that diverged beside its target: nothing is drawn, and the legend says it;
@@ -213,6 +213,29 @@ class TestCoefficients:
         assert second[0] == "b (every value is NaN)"
         with pytest.raises(ValueError, match=r"every coefficient of S1.*is NaN"):
             plot.coefficients(diverged, "S1")
+
+    @pytest.mark.parametrize("compared", [False, True], ids=["alone", "compared"])
+    def test_one_nan_is_a_gap_that_the_legend_tells(self, compared: bool) -> None:
+        """A coefficient that exists keeps its place, whatever its value."""
+        stats = _statistics("2d")["target"].select("S1", channel=(0, 0))
+        values = _numpy(stats._buffer).copy()
+        values[0, 0] = np.nan
+        buffer = _registry.current_backend().asarray(values, "float32", None)
+        lost = stats._replace(buffer, stats._layout)
+        shown = {"whole": stats, "lost": lost} if compared else lost
+        axis = plot.coefficients(shown, "S1").axes[0]
+        assert [t.get_text() for t in axis.get_xticklabels()] == ["0", "1", "2"]
+        label, _, y, _ = _curves(axis)[-1]
+        assert np.isnan(y).sum() == 1
+        assert label == ("lost (NaN at some points)" if compared else "NaN at some points")
+
+    def test_a_logarithmic_axis_leaves_out_what_is_not_positive(self) -> None:
+        stats = _statistics("2d")["target"].select("S1", channel=(0, 0))
+        full = _numpy(stats.full_grid("S1")).real[0]
+        full = full[~np.isnan(full)]
+        assert (full < 0).any()
+        [(_, _, y, _)] = _curves(plot.coefficients(stats, "S1", yscale="log").axes[0])
+        np.testing.assert_array_equal(y, np.where(full > 0, full, np.nan))
 
     @pytest.mark.parametrize(
         ("arguments", "options", "error", "message"),
@@ -240,7 +263,13 @@ class TestCoefficients:
                 (lambda s: {"a": s.select(l=[0]), "b": s.select(l=[1])}, "S1"),
                 {},
                 ValueError,
-                "different coefficients .*l = 0; b: S1",
+                f"different coefficients .*{ELL} = 0; b: S1",
+            ),
+            (
+                (lambda s: {"a": s, "b": s.select(j=[0, 2])}, "S1"),
+                {},
+                ValueError,
+                r"j 0 2, .*j 0…2",
             ),
             (
                 (lambda s: {"a": s, "b": s.reduce(iso=True)}, "S3"),

@@ -3,6 +3,7 @@ on one figure with their styles and labels, and the average over the batch."""
 
 from __future__ import annotations
 
+import re
 import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
@@ -10,6 +11,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
+from ..statistics._grid import FamilyGrid
 from ..statistics._statistics import STStatistics
 
 STYLES = (
@@ -100,6 +102,33 @@ class FamilyValues(NamedTuple):
     title: str
     """The family, its channel pair and the orientation selected alone: the same for the
     statistics compared."""
+    exists: NDArray[np.bool_]
+    """The coefficients that exist, whatever their value: the full grid flattened."""
+
+
+def _exists(grid: FamilyGrid) -> NDArray[np.bool_]:
+    """The entries of the full grid of ``grid`` that are coefficients, flattened."""
+    shape = grid.chunk_shape
+    found = np.zeros((int(np.prod(shape, dtype=np.int64)), grid.n_orientations), dtype=bool)
+    rows = np.ravel_multi_index(tuple(grid.chunks.T), shape) if shape else np.zeros(1, dtype=int)
+    found[rows] = grid.exists[grid.kinds]
+    return found.reshape(-1)
+
+
+_AXIS = re.compile(r"(h?)(d?)([a-z])(\d?)(\[\d+\])?")
+ELL = "\N{SCRIPT SMALL L}"
+
+
+def symbol(axis: str) -> str:
+    """The name of an axis of the full grid as the figure writes it, with a script l for the
+    orientations: ``dl2`` is the difference Δ of l2, ``hdl3`` the harmonic of Δ of l3, ``j[0]`` the
+    scale of the block 0."""
+    match = _AXIS.fullmatch(axis)
+    if match is None:
+        return axis
+    harmonic, difference, letter, number, block = match.groups(default="")
+    name = ("Δ" if difference else "") + (ELL if letter == "l" else letter) + number + block
+    return f"harmonic of {name}" if harmonic else name
 
 
 def family_values(
@@ -149,15 +178,24 @@ def family_values(
         )
     # An orientation selected alone, l=[1], is on no axis: the title names it.
     k, L = grid.n_chunk_axes, chosen._plan.L  # noqa: N806 (maths.md notation)
-    one = L == 1 or (isinstance(L, tuple) and set(L) == {1})
+
+    def several(axis: str) -> bool:
+        """Whether the data, or the block that ``axis`` names, have several orientations."""
+        return (L[int(axis.split("[")[1][:-1])] if isinstance(L, tuple) else L) > 1
+
     turned = "".join(
-        f", {a} = {c[0]}"
+        f", {symbol(a)} = {c[0]}"
         for a, c in zip(grid.axes[k:], grid.coords[k:], strict=True)
-        if len(c) == 1 and not one
+        if len(c) == 1 and several(a)
     )
     values = np.asarray(chosen._backend_object().to_numpy(chosen.full_grid(family)))
     return FamilyValues(
-        values, grid.axes, grid.coords, grid.n_chunk_axes, f"{family}{pair}{turned}"
+        values,
+        grid.axes,
+        grid.coords,
+        grid.n_chunk_axes,
+        f"{family}{pair}{turned}",
+        _exists(grid),
     )
 
 
@@ -213,23 +251,29 @@ def of_batch(values: NDArray[Any], batch: int | None, function: str) -> NDArray[
     return values[kept : kept + 1]
 
 
-def over_batch(label: str, values: NDArray[Any]) -> tuple[Curve, Curve]:
+def over_batch(label: str, values: NDArray[Any], exists: NDArray[np.bool_]) -> tuple[Curve, Curve]:
     """The real and the imaginary parts of ``values``, ``(Nb, …)``: the mean and the standard
     deviation over the elements that have each coefficient. The label says how many elements
-    there are, and which are missing: an element that is NaN everywhere, or at some points."""
+    there are, and where a coefficient that ``exists`` is NaN: in an element everywhere, or at some
+    points, in some elements or in all of them."""
     n_batch = values.shape[0]
     present = ~np.isnan(values.reshape(n_batch, -1))
+    counts = present.sum(axis=0)
+    lost = bool((exists.reshape(-1) & (counts == 0)).any())
     n_valid = int(present.any(axis=1).sum())
     if not n_valid:
         label = f"{label} (every value is NaN)".strip()
     elif n_batch > 1:
-        counts = present.sum(axis=0)
         how = f"mean ± std of {n_valid}"
         if n_valid < n_batch:
             how += f" ({n_batch - n_valid} of {n_batch} all NaN)"
         if ((counts > 0) & (counts < n_valid)).any():
             how += ", fewer at some points"
+        if lost:
+            how += ", NaN at some points"
         label = f"{label}: {how}" if label else how
+    elif lost:
+        label = f"{label} (NaN at some points)" if label else "NaN at some points"
 
     def curve(x: NDArray[Any]) -> Curve:
         with warnings.catch_warnings():
@@ -241,15 +285,31 @@ def over_batch(label: str, values: NDArray[Any]) -> tuple[Curve, Curve]:
     return curve(np.real(values)), curve(np.imag(values))
 
 
-def set_yscale(axis: Any, yscale: str | None, curves: Sequence[Curve], log: bool) -> None:
-    """``yscale`` along y; for ``None``, logarithmic if ``log`` and the values drawn are positive
-    and span a factor of 10 at least, linear otherwise. Values equal up to rounding, an auto S2
-    normalised by itself for example, are drawn as equal: the axis does not magnify them."""
+def _drawn(curves: Sequence[Curve]) -> NDArray[np.float64]:
     drawn = np.concatenate([np.ravel(c.center) for c in curves])
-    drawn = drawn[~np.isnan(drawn)]
-    if yscale is None:
-        wide = drawn.size and 0 < 10 * drawn.min() <= drawn.max()
-        yscale = "log" if log and wide else "linear"
+    return drawn[~np.isnan(drawn)]
+
+
+def y_scale(yscale: str | None, curves: Sequence[Curve], log: bool) -> str:
+    """``yscale``; for ``None``, logarithmic if ``log`` and the values drawn are positive and span a
+    factor of 10 at least, linear otherwise."""
+    if yscale is not None:
+        return yscale
+    drawn = _drawn(curves)
+    wide = drawn.size and 0 < 10 * float(np.min(drawn)) <= float(np.max(drawn))
+    return "log" if log and wide else "linear"
+
+
+def positive(curves: Sequence[Curve]) -> list[Curve]:
+    """``curves`` without their values that are not positive, which a logarithmic axis would draw
+    at the bottom of the panel, as if they were small."""
+    return [c._replace(center=np.where(c.center > 0, c.center, np.nan)) for c in curves]
+
+
+def set_yscale(axis: Any, yscale: str, curves: Sequence[Curve]) -> None:
+    """``yscale`` along y. Values equal up to rounding, an auto S2 normalised by itself for example,
+    are drawn as equal: the axis does not magnify them."""
+    drawn = _drawn(curves)
     axis.set_yscale(yscale)
     if yscale == "linear" and drawn.size:
         axis.ticklabel_format(axis="y", useOffset=False)
@@ -260,15 +320,16 @@ def set_yscale(axis: Any, yscale: str | None, curves: Sequence[Curve], log: bool
             axis.set_ylim(middle - 0.1 * largest, middle + 0.1 * largest)
 
 
-def draw(axis: Any, x: NDArray[np.float64], curve: Curve, rank: int, size: float) -> None:
+def draw(
+    axis: Any, x: NDArray[np.float64], curve: Curve, rank: int, size: float, nested: bool
+) -> None:
     """``curve`` at ``x``, in the style of the statistics ``rank``: a gap where it is NaN. The
-    first statistics are on top. Where points are many, ``size`` 3 or less, each is thicker than
-    the one above it, up to the fifth, so that curves that agree are all seen."""
+    first statistics are on top. ``nested``, for curves at the same ``x``, each is thicker than the
+    one above it, up to the fifth, so that curves that agree are all seen. The lines are thin where
+    points are many, ``size`` 3 or less."""
     color, marker = STYLES[rank]
     dense = size <= 3
-    wider = min(rank, 4)
-    if dense:
-        size += 1.6 * wider
+    wider = min(rank, 4) if nested else 0
     axis.errorbar(
         x,
         curve.center,
@@ -276,8 +337,8 @@ def draw(axis: Any, x: NDArray[np.float64], curve: Curve, rank: int, size: float
         label=curve.label,
         color=color,
         marker=marker,
-        markersize=size,
-        linewidth=0.7 + 1.1 * wider if dense else 1.2,
+        markersize=size + 1.6 * wider,
+        linewidth=(0.7 if dense else 1.2) + 1.1 * wider,
         elinewidth=0.4 if dense else 0.9,
         capsize=0 if dense else 2,
         zorder=3 - 0.1 * rank,

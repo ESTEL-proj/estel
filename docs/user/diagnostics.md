@@ -33,8 +33,8 @@ estel.diagnostics.describe(operator)
 
 The numbers of coefficients are those of the canonical set
 ([M-CANON](maths.md#116-canonical-coefficient-set--m-canon)), and `reals` sums to the length of
-{py:meth}`~estel.STStatistics.to_vector`. `describe` takes statistics too, after `select` and
-`reduce` for example.
+{py:meth}`~estel.STStatistics.to_vector`. `describe` takes statistics too, after `select` for
+example. After `reduce` it counts what is stored, which is not what `to_vector` holds.
 
 ## The filters in Fourier space
 
