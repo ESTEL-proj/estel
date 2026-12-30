@@ -64,12 +64,13 @@ def masks(rng: np.random.Generator) -> np.ndarray:
     return out
 
 
-def true_bins(slope: int, n_bins: int, J: int) -> tuple[np.ndarray, np.ndarray]:
-    """The centres of the bins, in cycles per pixel, and the law averaged over each bin."""
+def true_bins(slope: int, n_bins: int, n_scales: int) -> tuple[np.ndarray, np.ndarray]:
+    """The centres of the bins, in cycles per pixel, and the law averaged over each bin; the
+    number of scales of the operator, J, sets their band."""
     k = np.arange(1, N // 2 + 1)
     modes = np.where(k == N // 2, 1.0, 2.0)
     top = N / 2 / np.sqrt(2)
-    edges = np.linspace(np.log(top / 2 ** (J - 1)), np.log(top), n_bins + 1)
+    edges = np.linspace(np.log(top / 2 ** (n_scales - 1)), np.log(top), n_bins + 1)
     centre, width = (edges[1:] + edges[:-1]) / 2, np.diff(edges)
     window = np.exp(-((np.log(k) - centre[:, None]) ** 2) / (2 * width[:, None] ** 2))
     law = (window * modes * (k / N) ** -float(slope)).sum(axis=1) / (window * modes).sum(axis=1)
@@ -97,8 +98,8 @@ def rows(slope: int, number: int) -> list[str]:
     else:
         parts = [spectrum(x, periodic, None)]
     values = np.concatenate([part[0] for part in parts])
-    _, centres, J = parts[0]
-    mine, law = true_bins(slope, values.shape[1], J)
+    _, centres, n_scales = parts[0]
+    mine, law = true_bins(slope, values.shape[1], n_scales)
     np.testing.assert_allclose(mine, centres, rtol=1e-12)
     ratio = values / law
     mean = ratio.mean(axis=0)
