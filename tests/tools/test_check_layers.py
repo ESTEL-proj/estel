@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import REPO, run_tool, write
+import check_layers
+
+from .conftest import REPO, run_main, run_tool, write
 
 CLEAN = '''
 """Functional L2 code: compute, collect, assemble."""
@@ -44,13 +46,16 @@ def fake_repo(tmp_path: Path, files: dict[str, str] | None = None) -> Path:
     return tmp_path
 
 
-def check(root: Path) -> tuple[int, str, str]:
-    result = run_tool("check_layers.py", "--root", str(root))
+def check(root: Path, *, script: bool = False) -> tuple[int, str, str]:
+    """The tool on ``root``, called in this process (``run_main``); with ``script``, run as
+    CI runs it, which a case that passes and one that fails do."""
+    args = ("--root", str(root))
+    result = run_tool("check_layers.py", *args) if script else run_main(check_layers.main, *args)
     return result.returncode, result.stdout, result.stderr
 
 
 def test_repository_passes() -> None:
-    code, out, err = check(REPO)
+    code, out, err = check(REPO, script=True)
     assert code == 0, err
     assert "check_layers: OK" in out
 
@@ -341,7 +346,7 @@ def test_contractions_allowed_through_the_primitive_numpy_and_l0(tmp_path: Path)
 
 def test_every_violation_is_reported(tmp_path: Path) -> None:
     source = "x[0] = 1\nx.add_(y)\nf(out=x)\n"
-    code, _, err = check(fake_repo(tmp_path, {"src/estel/data/_base.py": source}))
+    code, _, err = check(fake_repo(tmp_path, {"src/estel/data/_base.py": source}), script=True)
     assert code == 1
     for line in (1, 2, 3):
         assert f"src/estel/data/_base.py:{line}:" in err

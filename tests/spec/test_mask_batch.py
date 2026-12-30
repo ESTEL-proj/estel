@@ -88,8 +88,10 @@ class TestEachElementAlone:
     @pytest.mark.parametrize(
         ("shape", "pbc", "options"),
         [
-            pytest.param((16, 16), True, {"iso": True, "angular_fourier": True}, id="2d-reduced"),
-            pytest.param((16, 16), False, {"standardize": False}, id="2d-open"),
+            pytest.param(
+                (16, 16), True, {"L": 3, "iso": True, "angular_fourier": True}, id="2d-reduced"
+            ),
+            pytest.param((16, 16), False, {"L": 2, "standardize": False}, id="2d-open"),
             pytest.param((32,), True, {"norm": "none"}, id="1d-raw"),
             pytest.param((32,), False, {"L": 2}, id="1d-open"),
         ],
@@ -106,11 +108,11 @@ class TestEachElementAlone:
 
     def test_healpix(self) -> None:
         x = _batch((192,), n_channels=2)
-        found = healpix.spec_apply_batch_healpix(x, J=2)
+        found = healpix.spec_apply_batch_healpix(x, J=2, L=2)
         for e in range(4):
             missing = np.isnan(x[e, 0])
             alone = healpix.spec_apply_healpix(
-                x[e : e + 1], mask=missing if missing.any() else None, J=2
+                x[e : e + 1], mask=missing if missing.any() else None, J=2, L=2
             )
             for family in FAMILIES:
                 _close(found[family][e], alone[family][0])
@@ -120,11 +122,11 @@ class TestEachElementAlone:
     def test_spectra(self, shape: tuple[int, ...], pbc: bool) -> None:
         """The complete element has the estimator of the batch, ``nan_mask`` or ``pbc_nan_mask``,
         which on a complete map gives the values of the one it has alone, ``fft`` or
-        ``pbc_mask`` (Parseval)."""
+        ``pbc_mask`` (Parseval). One orientation: the scattering terms are not compared."""
         x = _batch(shape, n_channels=2)
         # The fourth element with the few missing pixels of the second: every bin has pixels.
         x[3] = np.where(np.isnan(x[1]), np.nan, np.nan_to_num(x[3]))
-        options: dict[str, Any] = {"J": 2, "compute_PS": True}
+        options: dict[str, Any] = {"J": 2, "L": 1, "compute_PS": True}
         found = cartesian.spec_apply_batch_cartesian(x, len(shape), pbc, **options)
         for e in range(4):
             _close(found["PS"][e], _alone(x, e, len(shape), pbc, **options)["PS"][0])
@@ -273,7 +275,7 @@ class TestWeightsPerElement:
         bins = spectra.spec_spectrum_bins_frequency_2d((32, 32), 3)
         transform = np.fft.fft2(filled, norm="ortho")
         found = cartesian.spec_apply_batch_cartesian(
-            x, 2, True, J=3, compute_PS=True, norm="none", standardize=False
+            x, 2, True, J=3, L=1, compute_PS=True, norm="none", standardize=False
         )
         for b in range(bins["n_bins"]):
             band = np.fft.ifft2(transform * np.sqrt(bins["windows"][b]), norm="ortho").real
@@ -289,13 +291,13 @@ class TestMeansOverTheBatch:
         the elements that have it; no element is lost to another, and nothing is NaN but what no
         element has."""
         x = _batch((16, 16))
-        raw = cartesian.spec_apply_batch_cartesian(x, 2, True, J=2, norm="none")
+        raw = cartesian.spec_apply_batch_cartesian(x, 2, True, J=2, L=2, norm="none")
         present = raw["present"]["S2"][:, 0, 0]
         assert present.any(axis=0).sum() > present.all(axis=0).sum()  # the case tests the rule
-        found = cartesian.spec_apply_batch_cartesian(x, 2, True, J=2, ref_batch_mean=True)
+        found = cartesian.spec_apply_batch_cartesian(x, 2, True, J=2, L=2, ref_batch_mean=True)
         sigma = found["reference"]["sigma"]
-        assert sigma.shape == (1, 1, 3, 4)
-        for j, ell in np.ndindex(3, 4):
+        assert sigma.shape == (1, 1, 3, 2)
+        for j, ell in np.ndindex(3, 2):
             values = [raw["S2"][e, 0, 0, j, ell] for e in range(4) if present[e, j, ell]]
             expected = np.sqrt(np.mean(values)) if values else np.nan
             _close(sigma[0, 0, j, ell], expected)
@@ -311,19 +313,20 @@ class TestMeansOverTheBatch:
         x = np.random.default_rng(2).standard_normal((2, 1, 16, 16))
         missing = [2, 3, 18, 19, 34, 35, 68, 70, 84, 86, 100, 102, 116, 132]
         x[1].reshape(-1)[missing] = np.nan
-        options: dict[str, Any] = {"J": 2, "norm": "none"}
-        raw = cartesian.spec_apply_batch_cartesian(x, 2, False, **options)
+        raw = cartesian.spec_apply_batch_cartesian(x, 2, False, J=2, L=2, norm="none")
         assert not raw["present"]["S2"][1, 0, 0, 1].any()
         assert raw["present"]["S3"][1, 0, 0, 1, 2, :, 0].all()
-        own = cartesian.spec_apply_batch_cartesian(x, 2, False, J=2)
+        own = cartesian.spec_apply_batch_cartesian(x, 2, False, J=2, L=2)
         assert not own["present"]["S3"][1, 0, 0, 1, 2].any()
         assert own["present"]["S3"][0, 0, 0, 1, 2, :, 0].all()
-        mean = cartesian.spec_apply_batch_cartesian(x, 2, False, J=2, ref_batch_mean=True)
+        mean = cartesian.spec_apply_batch_cartesian(x, 2, False, J=2, L=2, ref_batch_mean=True)
         given = cartesian.spec_apply_batch_cartesian(
-            x, 2, False, J=2, norm="ref", ref=mean["reference"]
+            x, 2, False, J=2, L=2, norm="ref", ref=mean["reference"]
         )
         # sigma(1) is that of the first element, the only one with S2[1]; sigma(2) of both.
-        raw = cartesian.spec_apply_batch_cartesian(x, 2, False, J=2, norm="none", standardize=True)
+        raw = cartesian.spec_apply_batch_cartesian(
+            x, 2, False, J=2, L=2, norm="none", standardize=True
+        )
         s2 = raw["S2"][:, 0, 0]
         sigma = np.sqrt(s2[0, 1]) * np.sqrt(s2[:, 2, 0].mean())
         for found in (mean, given):

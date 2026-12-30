@@ -39,7 +39,8 @@ import pytest
 from estel._spec import cartesian, common, healpix, tensor_prod
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-CANON")
+# In one worker: the tests share ``_case``, computed once per process.
+pytestmark = [pytest.mark.maths("M-CANON"), pytest.mark.xdist_group("spec_canonical")]
 SCATTERING = ("S1", "S2", "S3", "S4")
 WEIGHTS = {"S3": 3.5, "S4": 3.5**2}
 """The weights of M-SYN-LOSS."""

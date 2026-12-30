@@ -93,8 +93,10 @@ def test_the_statistics_are_those_of_the_oracle(
     norm: str,
 ) -> None:
     """Every family, on its full grid with 2 L_a orientations along a 2D block after the first,
-    NaN at the same places, and the vector of the canonical set."""
-    field = _field(1, *spatial)
+    NaN at the same places, and the vector of the canonical set. One channel on three blocks:
+    ``test_three_blocks_standardized_cross_matrix`` of ``tests/spec/test_operator_tensor_prod.py``
+    checks the cross terms of three blocks, 1D, 2D and 1D."""
+    field = _field(1, *spatial)[:, : 1 if len(blocks) == 3 else 2]
     data = _data(field, blocks, pbc, mask)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the means that the crop leaves empty
