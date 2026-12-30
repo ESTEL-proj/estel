@@ -5,10 +5,10 @@ Section 5 of ``docs/maths.md`` has no oracle (transfer document, Part IV, §22, 
 syntheses"): these tests check the start against the definitions of M-SYN-INIT and M-SYN-NYQ
 directly, written here in NumPy. The start is ``(n_batch, Nc, N1, N2)``, or ``running_shape``.
 The initial field given is used as it is. The Gaussian start is a white noise of unit variance
-drawn from an explicit key, coloured on 2D data by the power law fitted on the binned spectrum
-of the target and lifted above it in every bin when the loss holds the spectrum, on its S2 and
-at every scale otherwise, and scaled to the variance of the target on HEALPix data (LF59). Then
-comes the pre-filter, which sets to 0 every mode beyond 1/2 cycle per pixel, where
+drawn from an explicit key, coloured on 2D data by the power law that has the variance of the
+target and an index fitted on its binned spectrum when the loss holds the spectrum, on its S2
+otherwise, and scaled to the variance of the target on HEALPix data (LF59). Then comes the
+pre-filter, which sets to 0 every mode beyond 1/2 cycle per pixel, where
 (k₁/N₁)² + (k₂/N₂)² > 1/4, and keeps the others (LF64). The statistical thresholds are five
 standard deviations of the estimator, computed from the number of pixels or of modes kept.
 """
@@ -35,10 +35,11 @@ from estel.synthesis._api import _first_field, _maps_setup, _running_data, _star
 from estel.synthesis._init import (
     STEEPEST_INDEX,
     ScaleGains,
-    fit_power_law_2d,
-    fit_power_law_s2_2d,
+    fit_index_2d,
+    fit_index_s2_2d,
     gaussian_start,
     kept_modes_2d,
+    power_law_of_variance_2d,
     scaled_to_variance,
 )
 
@@ -131,110 +132,101 @@ def test_prefilter_zeroes_the_modes_outside_the_disc(backend: Backend) -> None:
     assert abs(np.mean(start**2) - m / n) <= SIGMAS * math.sqrt(2.0 * m) / n
 
 
-def _binned_definition(shape: tuple[int, int], J: int, power: np.ndarray) -> np.ndarray:  # noqa: N803
-    """M-PS-FREQ written in NumPy on the full plane: the binned spectrum of a field whose modes
-    have the power ``power`` (N1, N2), with J_min = 0 and the default number of bins. On the
-    sizes of these tests the only modes at 1/2 cycle per pixel are on the axes, where f is exact."""
-    f = np.hypot(np.fft.fftfreq(shape[0])[:, None], np.fft.fftfreq(shape[1])[None, :])
-    f_max = 1.0 / (2.0 * math.sqrt(2.0))
-    n_bins = max(4, round(3 * (J - 1)))
-    edges = np.linspace(math.log(f_max / 2 ** (J - 1)), math.log(f_max), n_bins + 1)
-    counted = (f > 0) & (f <= 0.5)
-    log_f = np.log(f[counted])
-    found = []
-    for low, high in itertools.pairwise(edges):
-        window = np.exp(-((log_f - (low + high) / 2) ** 2) / (2 * (high - low) ** 2))
-        found.append((window * power[counted]).sum() / window.sum())
-    return np.array(found)
-
-
 def _law_power(shape: tuple[int, int], log_amplitude: float, index: float) -> np.ndarray:
-    """A f^(-β) on the modes the pre-filter keeps, f in cycles per pixel; 0 at the zero mode and
-    beyond the disc (M-SYN-INIT, M-SYN-NYQ)."""
+    """A f^(-β) at every mode but the zero one, where it is 0, f in cycles per pixel
+    (M-SYN-INIT), before the pre-filter."""
     f = np.hypot(np.fft.fftfreq(shape[0])[:, None], np.fft.fftfreq(shape[1])[None, :])
-    kept = nyquist_mask(shape) & (f > 0)
-    return np.where(kept, math.exp(log_amplitude) * np.where(kept, f, 1.0) ** (-index), 0.0)
+    return np.where(f > 0, math.exp(log_amplitude) * np.where(f > 0, f, 1.0) ** (-index), 0.0)
 
 
 @pytest.mark.parametrize(("shape", "J"), [((32, 32), 3), ((16, 24), 2)])
-def test_power_law_is_fitted_and_lifted_above_every_bin(shape: tuple[int, int], J: int) -> None:  # noqa: N803
-    """M-SYN-INIT, "Power law": on bins that follow A f_b^(-β) exactly, the index is β; on any
-    bins, the index is the least-squares slope, and the binned spectrum expected of the start,
-    written here on the full plane, is at least PS_b in every bin and equals it in one."""
+def test_index_of_the_power_law_is_the_slope_of_the_bins(shape: tuple[int, int], J: int) -> None:  # noqa: N803
+    """M-SYN-INIT, "The index": on bins that follow A f_b^(-β) exactly, the index is β; on any
+    bins, the least-squares slope, whatever their amplitude; and at most 4, the slope of a smooth
+    target being steeper."""
     bins = log_gaussian_bins_cartesian(Data2D, shape, J, 0, max(4, round(3 * (J - 1))))
     f_b = bins.centers
-    kept = nyquist_mask(shape)
-    exact = fit_power_law_2d((3.0 * f_b**-2.5)[None, None], bins, kept)
-    np.testing.assert_allclose(exact.beta, 2.5, rtol=1e-12)
+    exact = fit_index_2d((3.0 * f_b**-2.5)[None, None], bins)
+    np.testing.assert_allclose(exact, 2.5, rtol=1e-12)
     ps = 3.0 * f_b**-2.5 * np.exp(0.3 * np.random.default_rng(4).standard_normal(f_b.shape))
-    law = fit_power_law_2d(np.stack([ps, 2.0 * ps])[None], bins, kept)  # two channels
-    slope = np.polyfit(np.log(f_b), np.log(ps), 1)[0]
-    np.testing.assert_allclose(law.beta[0], -slope, rtol=1e-12)
-    np.testing.assert_allclose(law.log_amplitude[0, 1] - law.log_amplitude[0, 0], math.log(2.0))
-    power = _law_power(shape, float(law.log_amplitude[0, 0]), float(law.beta[0, 0]))
-    ratio: np.ndarray = _binned_definition(shape, J, power) / ps
-    assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-12)
-    assert float(np.max(ratio)) > 1.05
-
-
-def test_index_of_the_power_law_is_at_most_the_steepest() -> None:
-    """M-SYN-INIT, "The index": a slope steeper than 4, that of a smooth target, is replaced by
-    4, and the amplitude is still the smallest that puts the law at or above every bin."""
+    index = fit_index_2d(np.stack([ps, 2.0 * ps])[None], bins)  # two channels
+    np.testing.assert_allclose(index[0], -np.polyfit(np.log(f_b), np.log(ps), 1)[0], rtol=1e-12)
     assert STEEPEST_INDEX == 4.0
-    bins = log_gaussian_bins_cartesian(Data2D, (32, 32), 3, 0, 6)
-    ps = (2.0 * bins.centers**-7.0)[None, None]
-    law = fit_power_law_2d(ps, bins, nyquist_mask((32, 32)))
-    assert float(law.beta[0, 0]) == 4.0
-    power = _law_power((32, 32), float(law.log_amplitude[0, 0]), 4.0)
-    ratio: np.ndarray = _binned_definition((32, 32), 3, power) / ps[0, 0]
-    assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-12)
-    assert int(np.argmin(ratio)) == 0  # the law of index 4 meets the steeper bins at the first
+    assert float(fit_index_2d((2.0 * f_b**-7.0)[None, None], bins)[0, 0]) == 4.0
 
 
-def test_power_law_on_another_running_shape_and_per_map(backend: Backend) -> None:
+@pytest.mark.parametrize("shape", [(32, 32), (16, 24), (15, 20)])
+def test_power_law_has_the_variance_asked_for(shape: tuple[int, int]) -> None:
+    """M-SYN-INIT, "The amplitude": the variance expected of the law over every mode but the zero
+    one is that of the target, for each map and channel and any index; of a white target the part
+    inside the disc is the share of the modes there."""
+    beta = np.array([[0.0, 2.0], [4.0, -1.5]])
+    var = np.array([[1.0, 0.3], [2.0, 5.0]])
+    law = power_law_of_variance_2d(beta, var, shape)
+    np.testing.assert_array_equal(law.beta, beta)
+    for b, c in itertools.product(range(2), range(2)):
+        power = _law_power(shape, float(law.log_amplitude[b, c]), float(beta[b, c]))
+        assert power.sum() / math.prod(shape) == pytest.approx(float(var[b, c]), rel=1e-12)
+    white = _law_power(shape, float(law.log_amplitude[0, 0]), 0.0)
+    n = math.prod(shape)
+    share = (int(nyquist_mask(shape).sum()) - 1) / (n - 1)
+    assert white[nyquist_mask(shape)].sum() / n == pytest.approx(share, rel=1e-12)
+
+
+@pytest.mark.parametrize("with_spectrum", [True, False])
+def test_power_law_on_another_running_shape_and_per_map(
+    backend: Backend, with_spectrum: bool
+) -> None:
     """M-SYN-INIT, "The grid" and "Channels and batch": with a reference per map
     (``mean_field=False``), two maps of two channels have one law per map and channel; on
-    running fields of another shape, the law is lifted on their grid, against the binned
-    spectra of the targets, whose bin centres in cycles per pixel are the same."""
+    running fields of another shape, with the spectrum or without it, the law has the variance
+    of the target on their grid."""
     x = np.random.default_rng(9).standard_normal((2, 2, 32, 32)).cumsum(axis=-1).cumsum(axis=-2)
-    setup = _maps_setup(backend, Data2D(x, pbc=True), (2, 2, 16, 16), False, True, {"J": 2})
+    setup = _maps_setup(
+        backend, Data2D(x, pbc=True), (2, 2, 16, 16), False, with_spectrum, {"J": 2}
+    )
     start, said = _first_field(backend, "gaussian", 1, setup.objective, "float64")
     assert tuple(start.shape) == (2, 2, 16, 16)
     assert np.shape(said["index"]) == np.shape(said["log_amplitude"]) == (2, 2)
-    ps = backend.to_numpy(setup.objective.reference.ps_sqrt).real ** 2  # (2, 2, n_b), targets
+    var = backend.to_numpy(setup.objective.reference.var)  # (2, 2), of the standardised targets
     for b, c in itertools.product(range(2), range(2)):
         power = _law_power((16, 16), said["log_amplitude"][b][c], said["index"][b][c])
-        ratio: np.ndarray = _binned_definition((16, 16), 2, power) / ps[b, c]
-        assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-10)
+        assert power.sum() / 16**2 == pytest.approx(float(var[b, c]), rel=1e-12)
 
 
 def test_gaussian_start_is_the_white_noise_coloured_by_the_power_law(backend: Backend) -> None:
     """The Gaussian start of a synthesis whose target's statistics hold a spectrum
     (M-SYN-INIT): the white noise of the seed, each mode multiplied by √A |f|^(-β/2), the zero
-    mode left as it is, then the pre-filter; and A M_b(β) is at least the binned spectrum of the
-    standardised target in every bin, computed here by the operator, and equals it in one."""
+    mode left as it is, then the pre-filter; β is the slope of the binned spectrum of the
+    standardised target, computed here by the operator, and A gives the law the variance of the
+    target, 1; from the statistics of the target the law is the same."""
     white = np.random.default_rng(2).standard_normal((32, 32))
     red = np.fft.ifft2(np.fft.fft2(white) * np.sqrt(_law_power((32, 32), 0.0, 3.0))).real
     target = Data2D(np.exp(red / red.std())[None, None], pbc=True)  # a red target, index near 3
     setup = _maps_setup(backend, target, (2, 1, 32, 32), True, True, {})
     spectrum = setup.target_op.plan._spectrum_plan
     assert spectrum is not None
-    bins = spectrum.bins()
     start, said = _first_field(backend, "gaussian", 5, setup.objective, "float64")
     assert said["kind"] == "power_law"
     index, log_amplitude = said["index"][0][0], said["log_amplitude"][0][0]
+    assert 2.0 < index < 4.0
     noise = backend.to_numpy(gaussian_start(backend, 5, (2, 1, 32, 32), "float64"))
     power = _law_power((32, 32), log_amplitude, index)
-    amplitude = np.sqrt(power)
+    assert power.sum() / 32**2 == pytest.approx(1.0, rel=1e-12)
+    amplitude = np.sqrt(np.where(nyquist_mask((32, 32)), power, 0.0))
     amplitude[0, 0] = 1.0
     expected = np.fft.fft2(noise) * amplitude
     actual = np.fft.fft2(backend.to_numpy(start))
     np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-11 * np.abs(expected).max())
     standardized = target.with_array(setup.standardized.x)
-    ps = backend.to_numpy(setup.target_op.apply(standardized, norm="none").full_grid("PS"))
-    ratio: np.ndarray = _binned_definition((32, 32), bins.J, power) / ps.real.reshape(-1)
-    assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-10)
-    assert 2.0 < index < 4.0
+    stats = setup.target_op.apply(standardized, norm="none")
+    ps = backend.to_numpy(stats.full_grid("PS")).real.reshape(-1)
+    slope = np.polyfit(np.log(spectrum.bins().centers), np.log(ps), 1)[0]
+    assert index == pytest.approx(-slope, rel=1e-10)
+    own = estel.STOperator(target, standardize=True).apply(target, norm="self")
+    from_stats = estel.synthesize_from_stats(own, n_batch=2, max_iter=1).manifest["start"]
+    np.testing.assert_allclose(from_stats["index"], said["index"], rtol=1e-10)
+    np.testing.assert_allclose(from_stats["log_amplitude"], said["log_amplitude"], rtol=1e-10)
 
 
 def _gains_by_mode(
@@ -242,10 +234,10 @@ def _gains_by_mode(
     shape: tuple[int, int],
     J: int,  # noqa: N803
 ) -> tuple[np.ndarray, np.ndarray]:
-    """|f| and G_j of each mode the pre-filter keeps but 0, ``(J + 1, modes)``, measured through
+    """|f| and G_j of each mode the pre-filter keeps but 0, ``(J, modes)``, measured through
     the operator, with no use of its kernels: S2 of √2 cos(2π f·x + φ), a field of unit
     variance, averaged over φ = 0 and π/2, where the aliases of ±k cancel, and over the
-    orientations; the low-pass scale last."""
+    orientations."""
     f1, f2 = (
         f.reshape(-1) for f in np.meshgrid(*(np.fft.fftfreq(n) for n in shape), indexing="ij")
     )
@@ -257,8 +249,8 @@ def _gains_by_mode(
     data = Data2D(waves.reshape(-1, 1, *shape), pbc=True)
     stats = estel.STOperator(data, J, standardize=False, compute_PS=False).apply(data, norm="none")
     s2 = np.asarray(backend.to_numpy(stats.full_grid("S2"))).real[:, 0, 0]
-    per_scale = np.concatenate([s2[:, :-1].mean(axis=-1), s2[:, -1:, 0]], axis=-1)
-    return np.hypot(f1, f2), per_scale.reshape(2, -1, J + 1).mean(axis=0).T
+    per_scale = s2[:, :-1].mean(axis=-1)
+    return np.hypot(f1, f2), per_scale.reshape(2, -1, J).mean(axis=0).T
 
 
 @pytest.mark.parametrize("shape", [(16, 16), (12, 16)])
@@ -266,9 +258,9 @@ def test_without_a_spectrum_the_law_is_read_from_s2(
     backend: Backend, shape: tuple[int, int]
 ) -> None:
     """M-SYN-INIT, "Without a spectrum": the start is the white noise coloured by the law whose
-    expected S2 has the slope of the target's over the wavelet scales, and is at least the
-    target's S2 at every scale, the low-pass scale included, and equal at one. The S2 expected
-    of a spectrum is computed from the gain of each mode, measured through the operator."""
+    expected S2 has the slope of the target's over the wavelet scales, with the variance of the
+    target. The S2 expected of a spectrum is computed from the gain of each mode, measured
+    through the operator."""
     J = 2  # noqa: N806
     x = np.random.default_rng(3).standard_normal((2, 2, *shape)).cumsum(axis=-1)
     setup = _maps_setup(backend, Data2D(x, pbc=True), (2, 2, *shape), False, False, {"J": J})
@@ -281,34 +273,30 @@ def test_without_a_spectrum_the_law_is_read_from_s2(
     actual = np.fft.fft2(backend.to_numpy(start))
     for b, c in itertools.product(range(2), range(2)):
         beta, log_a = said["index"][b][c], said["log_amplitude"][b][c]
-        target = np.append((sigma[b, c, :J] ** 2).mean(axis=-1), sigma[b, c, J, 0] ** 2)
-        ratio = math.exp(log_a) * (gains * f**-beta).sum(axis=-1) / math.prod(shape) / target
-        assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-9)
-        assert beta == 4.0 or np.polyfit(np.arange(J), np.log(ratio[:J]), 1)[0] == pytest.approx(
+        ratio = (gains * f**-beta).sum(axis=-1) / (sigma[b, c, :J] ** 2).mean(axis=-1)
+        assert beta == 4.0 or np.polyfit(np.arange(J), np.log(ratio), 1)[0] == pytest.approx(
             0.0, abs=1e-9
         )
-        amplitude = np.sqrt(_law_power(shape, log_a, beta))
+        power = _law_power(shape, log_a, beta)
+        variance = float(backend.to_numpy(setup.objective.reference.var)[b, c])
+        assert power.sum() / math.prod(shape) == pytest.approx(variance, rel=1e-12)
+        amplitude = np.sqrt(np.where(nyquist_mask(shape), power, 0.0))
         amplitude[0, 0] = 1.0
         expected = noise[b, c] * amplitude
         np.testing.assert_allclose(actual[b, c], expected, atol=1e-11 * np.abs(expected).max())
 
 
-def test_law_of_s2_with_one_scale_is_white_and_the_index_is_bounded() -> None:
+def test_index_of_s2_is_white_with_one_scale_and_is_bounded() -> None:
     """With J = 1 no slope exists and the index is 0; an index from -4 to 4 is found exactly,
-    blue ones included, and one outside gives the nearer bound. The amplitude is still the
-    smallest that puts the law at or above every scale."""
+    blue ones included, and one outside gives the nearer bound."""
     frequencies = np.array([0.05, 0.1, 0.2, 0.4])
-    one = ScaleGains(frequencies, np.array([[0.0, 0.1, 0.5, 1.0], [1.0, 0.5, 0.1, 0.0]]))
-    law = fit_power_law_s2_2d(np.array([[[2.0, 3.0]]]), one)
-    assert float(law.beta[0, 0]) == 0.0
-    assert math.exp(float(law.log_amplitude[0, 0])) == pytest.approx(3.0 / 1.6)
-    two = ScaleGains(frequencies, np.array([[0, 0, 0.5, 1.0], [0, 1.0, 0.5, 0], [1.0, 0.5, 0, 0]]))
+    one = ScaleGains(frequencies, np.array([[0.0, 0.1, 0.5, 1.0]]))
+    assert float(fit_index_s2_2d(np.array([[[2.0]]]), one)[0, 0]) == 0.0
+    two = ScaleGains(frequencies, np.array([[0, 0, 0.5, 1.0], [0, 1.0, 0.5, 0]]))
     for beta, expected in ((7.0, 4.0), (2.5, 2.5), (-3.0, -3.0), (-90.0, -4.0)):
         s2 = np.matmul(two.gains, frequencies**-beta)
-        law = fit_power_law_s2_2d(s2[None, None], two)
-        assert float(law.beta[0, 0]) == pytest.approx(expected, abs=1e-9)
-        ratio = np.exp(law.log_amplitude) * np.matmul(two.gains, frequencies**-expected) / s2
-        assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-8)
+        index = float(fit_index_s2_2d(s2[None, None], two)[0, 0])
+        assert index == pytest.approx(expected, abs=1e-9)
 
 
 @pytest.mark.parametrize("n_batch", [1, 2])

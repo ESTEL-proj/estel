@@ -5,8 +5,8 @@ A synthesis looks for fields u whose statistics match those of a target, with ST
 the pre-filter of the geometry, the standardisation of the target, the
 weighted loss on the vector of the canonical set (maths.md M-CANON), the 2D power spectrum included,
 and the L-BFGS of the backend, PyTorch's with STL's settings (M-SYN-TARGET to M-SYN-OPS). The
-Gaussian start is ESTEL's since LF59: a power law fitted on the target on 2D data, a white noise
-with its variance on HEALPix data (M-SYN-INIT); a start that is given is used as in STL. On 2D
+Gaussian start is ESTEL's since LF59, with the variance of the target: a power law of its index on
+2D data, a white noise on HEALPix data (M-SYN-INIT); a start that is given is used as in STL. On 2D
 data since LF59, the Nyquist disc is the scale space of the model: the running field has no
 power beyond it at any evaluation, ``var``, the only statistic that held it there, is out of the
 loss, and the target is not pre-filtered (M-SYN-LOSS, M-SYN-TARGET). Since LF70 L-BFGS then
@@ -55,12 +55,13 @@ from ._init import (
     STANDARD_INDEX_2D,
     PowerLaw,
     coloured_2d,
-    fit_power_law_2d,
-    fit_power_law_s2_2d,
+    fit_index_2d,
+    fit_index_s2_2d,
     gaussian_start,
     inverse_amplitude,
     kept_modes_2d,
     power_law_amplitude_2d,
+    power_law_of_variance_2d,
     scale_gains_2d,
     scaled_to_variance,
     standardize_target,
@@ -251,11 +252,10 @@ def synthesize_from_maps(
         raises there (OP-101).
     init : str or array_like
         ``"gaussian"`` (the default): a Gaussian field drawn with ``seed``. On 2D data its
-        spectrum is a power law of index at most 4, fitted on the binned spectrum of the target
-        and lifted above it in every bin, or, without the spectrum in the loss, fitted on its S2
-        and lifted above it at every scale; it is then pre-filtered. On HEALPix data it is a
-        white noise scaled to the variance of the target (M-SYN-INIT, M-SYN-NYQ). Or an array
-        that broadcasts to
+        spectrum is a power law whose index, at most 4, is fitted on the binned spectrum of the
+        target, or, without the spectrum in the loss, on its S2, and whose variance is the
+        target's; it is then pre-filtered. On HEALPix data it is a white noise scaled to the
+        variance of the target (M-SYN-INIT, M-SYN-NYQ). Or an array that broadcasts to
         ``(n_batch, Nc, *spatial)``, in the standardised units of the target, used as it is,
         then pre-filtered on 2D data. HEALPix fields have no pre-filter in 1.0.0 (OP-77). The
         manifest of the result says which start was used, and the index and amplitude of the
@@ -775,9 +775,9 @@ def _first_field(
     what the manifest of the run says of it (``start``).
 
     ``init`` given: as it is, then the pre-filter. The Gaussian start: the white noise of
-    ``seed``, coloured by the power law fitted on the binned spectrum of the target and lifted
-    above it in every bin, on 2D data when the loss of ``objective`` holds the spectrum, or on
-    its S2, at every scale, when it does not; on HEALPix data, or when what the law is fitted on
+    ``seed``, coloured on 2D data by the power law of the variance of the target whose index is
+    fitted on its binned spectrum when the loss of ``objective`` holds the spectrum, or on its
+    S2 when it does not; on HEALPix data, or when what the law is fitted on
     is not positive, the white noise, pre-filtered, then scaled so that the variance of the
     batch is the target's."""
     running = objective.template
@@ -800,36 +800,42 @@ def _first_field(
 
 
 def _power_law_2d(backend: Backend, objective: Objective) -> PowerLaw | None:
-    """The power law of the Gaussian start (M-SYN-INIT), fitted on what the reference of the
-    target holds: its binned auto spectra, the squares of σᴾˢ (M-NORM), with the bins of the
-    spectrum of the running fields and the modes their pre-filter keeps; or, when the loss holds
-    no spectrum, its auto S2, the squares of sigma, averaged over the orientations, with the
-    kernels of the running operator. ``None`` when the data are not 2D, or when a value is not
-    positive, where no logarithm exists."""
+    """The power law of the Gaussian start (M-SYN-INIT), from what the reference of the target
+    holds. Its index is fitted on the binned auto spectra, the squares of σᴾˢ (M-NORM), with the
+    bins of the spectrum of the running fields; or, when the loss holds no spectrum, on the auto
+    S2, the squares of sigma, averaged over the orientations, with the kernels of the running
+    operator and the modes that the pre-filter keeps. Its amplitude gives it the variance of the
+    target, ``var_ref``, on the grid of the running fields, whatever the loss holds. ``None``
+    when the data are not 2D, or when a value is not positive, where no logarithm exists."""
     spectrum = objective.plan._spectrum_plan
     reference = objective.reference
     # Tested on the tag, as the spectrum and the pre-filter are (``_settings``): the law is
     # drawn with a 2D FFT; LF24 updates this line when it gives HEALPix data a spectrum.
     if objective.template._geometry != "2d":
         return None
-    kept = kept_modes_2d(backend, objective.template)
-    # Squared in float64, whatever the dtype of the run.
+    # In float64, whatever the dtype of the run.
+    var = np.asarray(backend.to_numpy(reference.var)).real.astype(np.float64)  # (Nr, Nc)
     if spectrum is not None and reference.spectrum is not None:
         sigma = np.asarray(backend.to_numpy(reference.ps_sqrt)).real.astype(np.float64)
         ps = sigma * sigma  # (Nr, Nc, n_b)
-        return fit_power_law_2d(ps, spectrum.bins(), kept) if _positive(ps) else None
-    sigma = np.asarray(backend.to_numpy(reference.s2_sqrt)).real.astype(np.float64)
-    s2 = np.concatenate(  # (Nr, Nc, J + 1): the low-pass scale has one orientation, index 0
-        [(sigma[:, :, :-1] ** 2).mean(axis=-1), sigma[:, :, -1:, 0] ** 2], axis=-1
-    )
-    if not _positive(s2):
-        return None
-    tables = cast(STFiltersSingleDomain, objective.filters).wavelets  # 2D data: a single domain
-    kernels, smoothing = (
-        np.asarray(backend.to_numpy(table))
-        for table in (tables._conv_tables(0), tables._down_tables(0))
-    )
-    return fit_power_law_s2_2d(s2, scale_gains_2d(kernels, smoothing, s2.shape[-1] - 1, kept))
+        if not (_positive(ps) and _positive(var)):
+            return None
+        beta = fit_index_2d(ps, spectrum.bins())
+    else:
+        sigma = np.asarray(backend.to_numpy(reference.s2_sqrt)).real.astype(np.float64)
+        s2 = (sigma[:, :, :-1] ** 2).mean(axis=-1)  # (Nr, Nc, J), without the low-pass scale
+        if not (_positive(s2) and _positive(var)):
+            return None
+        # 2D data: a single domain.
+        tables = cast(STFiltersSingleDomain, objective.filters).wavelets
+        kernels, smoothing = (
+            np.asarray(backend.to_numpy(table))
+            for table in (tables._conv_tables(0), tables._down_tables(0))
+        )
+        kept = kept_modes_2d(backend, objective.template)
+        beta = fit_index_s2_2d(s2, scale_gains_2d(kernels, smoothing, s2.shape[-1], kept))
+    shape = (int(objective.template.shape[-2]), int(objective.template.shape[-1]))
+    return power_law_of_variance_2d(beta, var, shape)
 
 
 def _positive(values: NDArray[np.float64]) -> bool:
