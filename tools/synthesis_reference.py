@@ -29,7 +29,7 @@ that of the synthesised fields; with ``mean_field=False`` they are as many as th
 default operator, so that the result is de-standardised (M-SYN-OUT). Every other setting is the
 default of the synthesis functions, but ``max_iter``, 10: L-BFGS then stops once it has made 12
 evaluations of the loss, a cap it reads between iterations (M-SYN-LBFGS), and a run makes 5 to 8
-iterations on PyTorch.
+iterations on PyTorch, 3 to 8 on JAX.
 
 **Targets** (``target``). Seeded fields built with NumPy's generator alone, of unit order:
 ``a_b exp(0.8 g) + 0.3 c`` for the map b and the channel c, with ``a_b = 1 + b / 2``, so that the
