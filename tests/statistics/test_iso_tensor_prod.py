@@ -232,13 +232,20 @@ def test_no_block_and_the_other_reductions() -> None:
     other reductions keep the error of OP-44."""
     stats = _statistics("2D+1D")
     assert stats.reduce(iso=()) is stats
+    flags: tuple[Any, ...] = (np.True_, True)
+    of_numpy, of_python = (stats.reduce(iso=flag) for flag in flags)
+    assert of_numpy._layout == of_python._layout
     with pytest.raises(ValueError, match="without scale_cosine=True"):
         stats.reduce(iso=(), dj=1)
     for reduction in ("angular_fourier", "scale_cosine"):
         with pytest.raises(ValueError, match=r"OP-44.*LF68"):
             stats.reduce(iso=True, **{reduction: True})
-    with pytest.raises(ValueError, match=re.escape("already reduced (iso)") + r".*iso=\(0, 1\)"):
+    with pytest.raises(
+        ValueError, match=re.escape("already reduced (iso)") + r".*reduce\(iso=True\)\."
+    ):
         stats.reduce(iso=True).reduce(iso=True)
     data = Data2D(np.random.default_rng(0).standard_normal((1, 1, 16, 16)), pbc=True)
     with pytest.raises(TypeError, match="blocks of a tensor product"):
         STOperator(data, 2, compute_PS=False).apply(data).reduce(iso=(0,))
+    planar = STOperator(data, 2, compute_PS=False).apply(data)
+    planar.reduce(iso=np.False_, angular_fourier=np.True_)  # type: ignore[arg-type]

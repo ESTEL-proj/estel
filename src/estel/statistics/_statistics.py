@@ -517,7 +517,7 @@ class STStatistics:
                 f"reduce(): these statistics were already reduced ({_applied(state)}); call "
                 "reduce once, on statistics that were not reduced, "
                 + (
-                    "with every block to average, for example reduce(iso=(0, 1))."
+                    "with every block to average, for example reduce(iso=True)."
                     if product
                     else "with every reduction wanted, for example reduce(iso=True, "
                     "angular_fourier=True, scale_cosine=True)."
@@ -548,7 +548,7 @@ class STStatistics:
                     f"reduce({name}={value!r}) without {reduction}=True: pass {reduction}=True "
                     f"as well, or leave {name} out."
                 )
-        if iso == ():  # the average over no block of a tensor product
+        if isinstance(iso, tuple) and not iso:  # over no block of a tensor product
             return self
         if not (iso or angular_fourier or scale_cosine):
             raise ValueError(
