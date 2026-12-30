@@ -6,6 +6,10 @@ reverse mode (task T2.7, issue #19; reference, §3.2.2).
 ``tests/differentiation/_cases.py``), and those of their own derivatives, with central finite
 differences along random directions, in float64. Collected only on JAX; ``test_torch.py`` is
 the PyTorch counterpart.
+
+``test_statistics_and_gradient_equal_pytorch`` compares the two backends with each other (card W3),
+in one process: ESTEL switches between them, and JAX's 64-bit mode, which this run has, changes
+nothing on PyTorch. It runs here only, since a run on PyTorch would compute the same two results.
 """
 
 from __future__ import annotations
@@ -14,10 +18,13 @@ from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from jax.test_util import check_grads
 
+from estel import _config
 from estel.backend._protocol import Backend
+from tests._tolerances import BACKENDS
 from tests.differentiation._cases import (
     CASES,
     SPECTRUM_CASES,
@@ -26,6 +33,14 @@ from tests.differentiation._cases import (
     scattering_function,
     spectrum_function,
 )
+from tests.differentiation._cross_backend import CONFIGURATIONS, statistics_and_gradient
+
+FLOAT64_ONLY = ("2d+1d-mask",)
+"""The configurations compared in float64 only. Here the gradient of one cross S1, low-pass in time,
+is badly conditioned: in float32 the two backends differ by 0.9 of the tolerance, too little a
+margin for another machine, PyTorch is 1.5 and JAX 2.4 times the tolerance from the float64
+gradient, and in float64 they agree to 0.02 of theirs: neither is wrong
+(``docs/policy/TOLERANCES.md``, "PyTorch against JAX")."""
 
 
 @pytest.mark.slow
@@ -62,3 +77,53 @@ def test_check_grads_of_the_spectrum(case: SpectrumCase, backend: Backend) -> No
         return compiled(jnp.asarray(array))
 
     check_grads(of_any_array, (data.array,), order=2, modes=("fwd", "rev"))  # type: ignore[no-untyped-call]
+
+
+# ---------------------------------------------------------------------- against PyTorch (card W3)
+
+
+def _assert_equal_backends(
+    name: str, dtype: _config.FloatDType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The vector of the statistics and the gradient of the loss of configuration ``name`` within
+    ``[backends.<dtype>]`` of ``tests/tolerances.toml`` (reference, §5.2, "PyTorch vs JAX"). For
+    the gradient, which is no normalised coefficient, ``atol`` is relative to its largest value."""
+    rtol, atol = BACKENDS[dtype]
+    found = statistics_and_gradient(name, dtype, monkeypatch)
+    for what, expected, actual in zip(
+        ("statistics", "gradient"), found["torch"], found["jax"], strict=True
+    ):
+        assert expected.dtype == actual.dtype == np.dtype(dtype)
+        size = float(np.abs(expected).max())
+        assert size > 0.0
+        np.testing.assert_allclose(
+            actual,
+            expected,
+            rtol=rtol,
+            atol=atol * size if what == "gradient" else atol,
+            err_msg=f"{name}, {dtype}: the {what} of JAX (actual) and PyTorch (desired) differ. "
+            "Compare each with the oracle (estel._spec) or, for a gradient, with finite "
+            "differences in float64, and report which one is wrong; do not loosen the tolerance.",
+        )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("name", "real"),
+    [
+        (name, real)
+        for name in CONFIGURATIONS
+        for real in ("float64", "float32")
+        if real == "float64" or name not in FLOAT64_ONLY
+    ],
+)
+def test_statistics_and_gradient_equal_pytorch(
+    name: str, real: _config.FloatDType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The statistics, with and without the spectrum, and the gradient of a loss of them, on every
+    geometry, with a mask, and with ``iso`` where ``CONFIGURATIONS`` says, in both dtypes: the run
+    restricted to float32 (``ESTEL_TEST_DTYPE=float32``) collects no test of this directory.
+
+    Slow: JAX compiles the whole loop and its gradient, 5 s for the smallest case on an empty cache,
+    as in CI, and up to 15 s (reference, §5.4)."""
+    _assert_equal_backends(name, real, monkeypatch)

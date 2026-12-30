@@ -15,7 +15,7 @@ Synthesis needs only gradients. Downstream implicit differentiation (dθ\*/dφ =
 | Second order | double backward, `torch.func` | `jax.jvp(jax.grad(...))` | `gradgradcheck`, `check_grads(order=2, modes=("fwd", "rev"))` |
 | Implicit differentiation, end to end | | | small argmin problem vs finite differences |
 
-All differentiation tests run in float64 on small inputs.
+All these tests run in float64 on small inputs. One more, in the full tier, compares the gradients of PyTorch and JAX with each other, in float64 and float32 (card W3; `tests/differentiation/test_jax.py`).
 
 ## Implementation rules ([§3.2.3](../reference/03_numerical_rules.md#323-implementation-rules))
 
