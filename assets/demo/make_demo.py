@@ -4,30 +4,31 @@ two GIFs.
 Run it with ``make demo``. It writes three files beside it:
 
 - ``synthesis-light.gif`` and ``synthesis-dark.gif``: a row for each target, the turbulence map
-  above and the blobs under it, with the initial noise, the final synthesis and the target; the
-  two running maps slide together in front of them, from the noise onto the final synthesis; one
+  above and the blobs under it, with the start, the final synthesis and the target; the two
+  running maps slide together in front of them, from the start onto the final synthesis; one
   GIF for a light page, one for a dark page (``THEMES``), each with a transparent background;
 - ``check.npz``: the map at iteration 11 and the 11 losses of the same call in float64, on the
   turbulence map alone, and the defaults of ``synthesize_from_maps`` that the demonstration
   relies on, which the check ``tests/synthesis/test_demo.py`` compares with.
 
 Each synthesis is the path of a user: ``estel.synthesize_from_maps`` on the target, with its
-defaults (100 iterations, seed 0), on CPU, in float32, with one argument more, an explicit start
-``init``. The public API does not give back its default start, and the GIF shows the start. The
-start is a Gaussian white noise of fixed seed, which the synthesis pre-filters (maths.md
-M-SYN-INIT, M-SYN-NYQ); the panel ``INITIAL NOISE`` shows it after that filter, written here in
-NumPy.
+defaults (100 iterations, seed 0), on CPU, in float32. It starts from the default start, a
+Gaussian field whose spectrum is a power law fitted on the target, with the target's variance
+(maths.md M-SYN-INIT), which the panel ``STARTING GAUSSIAN SAMPLE`` shows. The result of a
+synthesis does not hold its start: :func:`start` reads it from a second run of one iteration,
+whose step is too small to move the field.
 
 The check runs the same call in float64, for 11 iterations, not the GIF's float32 run: in
 float32, L-BFGS takes another path from its first step on another machine (CI's x86 runner
-against an Apple M1 Pro), so a float32 run cannot be compared across machines. The check does not
+against an Apple M1 Pro), so a float32 run cannot be compared across machines. The seed draws other
+numbers in float64: the check's run starts from another sample than the GIF's. The check does not
 see a change that acts on the blobs alone, such as one of the bound of the index (M-SYN-INIT):
 run ``make demo`` by hand after such a change.
 
 The script uses the public API of ESTEL, NumPy, matplotlib (the colour map, and a font where
 Helvetica Neue is not installed) and Pillow (the GIF). The check imports it, and uses only
-:func:`target_map`, :func:`start`, :func:`synthesize` and :func:`defaults`: matplotlib and Pillow
-are imported by :func:`make_gif` alone, so that the check runs without them.
+:func:`target_map`, :func:`synthesize` and :func:`defaults`: matplotlib and Pillow are imported by
+:func:`make_gif` alone, so that the check runs without them.
 """
 
 from __future__ import annotations
@@ -64,8 +65,9 @@ BLOBS_WIDTH = 3.0
 BLOBS_NOISE = 1e-3
 """The standard deviation of the noise, the height of a bump being 1."""
 
-START_SEED = 0
-"""The seed of NumPy's generator that draws the explicit start, the same for both targets."""
+NO_STEP = 1e-30
+"""The step size ``lr`` of the run that reads the start: positive, as ``synthesize_from_maps`` asks,
+and too small to change a pixel of the field."""
 MAX_ITER = 100
 """The iterations of the demonstration: the default of ``synthesize_from_maps``."""
 CHECK_ITER = 11
@@ -78,10 +80,10 @@ Until LF59 and LF70, ``max_iter=12`` stopped after 10; none stops after 10 now."
 CHECK_DTYPE = "float64"
 """The dtype of the check's run: in float64, rounding moves the map by about 1e-15 and a change of
 the statistics by 1e-3 or more (measured at iteration 10, on PR #403)."""
-NOT_SETTINGS = ("init", "checkpoint_every", "checkpoint_dir", "resume_from")
-"""The keywords of ``synthesize_from_maps`` that are not defaults the demonstration relies on:
-``init``, which the README's lines pass, and those that do not change the run. ``max_iter``
-stays: the script passes 100, but the README's lines rely on its default."""
+NOT_SETTINGS = ("checkpoint_every", "checkpoint_dir", "resume_from")
+"""The keywords of ``synthesize_from_maps`` that are not defaults the demonstration relies on: those
+that do not change the run. ``max_iter`` stays: the script passes 100, but the README's lines rely
+on its default."""
 
 # The frames: iterations 1 to 19 one by one, 20 to 48 two by two, 52 to 100 four by four.
 FRAMES = (*range(1, 20), *range(20, 49, 2), *range(52, 101, 4))
@@ -101,7 +103,10 @@ ROW_SPACE = 28  # between the maps of the two rows
 CONTOUR = 4  # the contour around each map
 TITLE_SIZE = 22
 TITLE_GAP = 12  # from a title's baseline to the map above it, or from a map to the title under it
-TITLE_ROW = 38  # the row of the titles, above the upper maps and under the lower ones
+TITLE_ROW = 38  # a row of titles, above the upper maps and under the lower ones
+TITLE_LINE = 26  # from a line of a title to the next
+TITLES = ("STARTING GAUSSIAN\nSAMPLE", "FINAL SYNTHESIS", "TARGET")
+"""The titles of the columns; the first is wider than its panel on one line."""
 THEMES = {
     "light": {"background": (0xFF, 0xFF, 0xFF), "gray": (0x4A, 0x51, 0x68)},
     "dark": {"background": (0x0D, 0x11, 0x17), "gray": (0xA9, 0xAF, 0xC6)},
@@ -134,13 +139,13 @@ def blobs_map() -> np.ndarray:
     return out + BLOBS_NOISE * rng.standard_normal((n, n))
 
 
-# The README shows the call of start() and synthesize() as a user writes it: change them together.
-def start(shape: tuple[int, int]) -> np.ndarray:
-    """The explicit start: a Gaussian white noise of unit variance, in float32, the dtype of the
-    GIF's run, so that the synthesis starts from exactly these numbers (in float64 too)."""
-    return np.random.default_rng(START_SEED).standard_normal(shape).astype(np.float32)
+def start(target: np.ndarray) -> np.ndarray:
+    """The start of the synthesis of ``target``, in its units: the field of a run of one iteration
+    with the step ``NO_STEP``, equal to the start to rounding."""
+    return to_numpy(estel.synthesize_from_maps(target, max_iter=1, lr=NO_STEP).field)
 
 
+# The README shows the call of synthesize() as a user writes it: change them together.
 def synthesize(
     max_iter: int, checkpoint_dir: Path | None = None, target: np.ndarray | None = None
 ) -> Any:
@@ -152,9 +157,7 @@ def synthesize(
     checkpoints: dict[str, Any] = (
         {} if checkpoint_dir is None else {"checkpoint_every": 1, "checkpoint_dir": checkpoint_dir}
     )
-    return estel.synthesize_from_maps(
-        target, init=start(target.shape), max_iter=max_iter, **checkpoints
-    )
+    return estel.synthesize_from_maps(target, max_iter=max_iter, **checkpoints)
 
 
 def defaults() -> dict[str, Any]:
@@ -176,20 +179,8 @@ def to_numpy(field: Any) -> np.ndarray:
     return np.asarray(field.detach().cpu().numpy() if hasattr(field, "detach") else field)
 
 
-def nyquist(x: np.ndarray) -> np.ndarray:
-    """The Nyquist pre-filter of the synthesis (maths.md M-SYN-NYQ), in NumPy: the modes beyond
-    1/2 cycle per pixel are set to 0, those on the circle kept."""
-    n1, n2 = x.shape
-    k1, k2 = np.rint(np.fft.fftfreq(n1) * n1), np.rint(np.fft.fftfreq(n2) * n2)
-    keep = 4 * ((k1[:, None] * n2) ** 2 + (k2[None, :] * n1) ** 2) <= (n1 * n2) ** 2
-    return np.real(np.fft.ifft2(np.fft.fft2(x) * keep))
-
-
-def running_maps(
-    checkpoint_dir: Path, final: np.ndarray
-) -> tuple[dict[int, np.ndarray], float, float]:
-    """The running maps of the frames, in the target's units, and the standard deviation sigma
-    and the mean mu of the de-standardisation.
+def running_maps(checkpoint_dir: Path, final: np.ndarray) -> dict[int, np.ndarray]:
+    """The running maps of the frames, in the target's units.
 
     A checkpoint holds the running field u in the target's standardised units (M-SYN-INIT); the
     result is it de-standardised, x = u sigma + mu (M-SYN-OUT). A least-squares fit between the
@@ -202,7 +193,7 @@ def running_maps(
     last = running[MAX_ITER].ravel()
     design = np.stack([last, np.ones_like(last)], axis=1)
     (sigma, mu), *_ = np.linalg.lstsq(design, final.ravel(), rcond=None)
-    return {k: u * sigma + mu for k, u in running.items()}, float(sigma), float(mu)
+    return {k: u * sigma + mu for k, u in running.items()}
 
 
 def title_font(size: int) -> Any:
@@ -248,22 +239,21 @@ def make_row(name: str, target: np.ndarray) -> Row:
                 "the stopping rules of the synthesis (maths.md M-SYN-LBFGS)."
             )
         final = to_numpy(result.field).astype(np.float64)
-        running, sigma, mu = running_maps(Path(tmp), final)
-    initial = nyquist(start(target.shape).astype(np.float64)) * sigma + mu
-    return Row(initial, running, final, target)
+        running = running_maps(Path(tmp), final)
+    return Row(start(target).astype(np.float64), running, final, target)
 
 
 def make_gif(rows: list[Row], theme: str) -> Path:
     """Write ``synthesis-<theme>.gif`` and return its path.
 
-    Three columns, 64 pixels apart, titled once, above the upper row: ``INITIAL NOISE``, ``FINAL
-    SYNTHESIS``, ``TARGET``, each map in a gray contour. The running map of each row is drawn in
-    front, in the same contour, and the rows slide together, by frame, from the place of the
-    initial noise onto the place of the final synthesis, one ``ITERATION k`` under the lower one.
-    One colour scale for every map, in standard deviations about the mean of the target of its
-    row: the 0.5 and 99.5 percentiles of the upper target, the turbulence map. The noise, the same
-    in both rows, then looks the same, and the tops of the blobs are clipped. The theme gives the
-    gray and the background, which is transparent in the GIF (``THEMES``).
+    Three columns, 64 pixels apart, titled once, above the upper row (``TITLES``): the start, the
+    final synthesis and the target, each map in a gray contour. The running map of each row is
+    drawn in front, in the same contour, and the rows slide together, by frame, from the place of
+    the start onto the place of the final synthesis, one ``ITERATION k`` under the lower one. One
+    colour scale for every map, in standard deviations about the mean of the target of its row:
+    the 0.5 and 99.5 percentiles of the upper target, the turbulence map. The tops of the blobs are
+    clipped. The theme gives the gray and the background, which is transparent in the GIF
+    (``THEMES``).
     """
     from matplotlib import colormaps
     from PIL import Image, ImageDraw
@@ -292,16 +282,18 @@ def make_gif(rows: list[Row], theme: str) -> Path:
     x_initial = MARGIN
     x_final = x_initial + side + SPACE
     x_target = x_final + side + SPACE
-    y_maps = [TITLE_ROW + i * (side + ROW_SPACE) for i in range(len(rows))]
+    y_upper = TITLE_ROW + TITLE_LINE * max(title.count("\n") for title in TITLES)
+    y_maps = [y_upper + i * (side + ROW_SPACE) for i in range(len(rows))]
     width = x_target + side + MARGIN
     height = y_maps[-1] + side + TITLE_ROW + MARGIN
 
     base = Image.new("RGB", (width, height), background)
     draw = ImageDraw.Draw(base)
-    columns = ((x_initial, "INITIAL NOISE"), (x_final, "FINAL SYNTHESIS"), (x_target, "TARGET"))
+    columns = tuple(zip((x_initial, x_final, x_target), TITLES, strict=True))
     for x0, title in columns:
-        at = (x0 + side // 2, y_maps[0] - TITLE_GAP)
-        draw.text(at, title, fill=gray, font=font, anchor="ms")
+        for i, line in enumerate(reversed(title.split("\n"))):
+            at = (x0 + side // 2, y_maps[0] - TITLE_GAP - i * TITLE_LINE)
+            draw.text(at, line, fill=gray, font=font, anchor="ms")
     for row, y0 in zip(rows, y_maps, strict=True):
         for (x0, _), x in zip(columns, (row.initial, row.final, row.target), strict=True):
             base.paste(tile(x, row), (x0, y0))

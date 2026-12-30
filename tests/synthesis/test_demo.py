@@ -2,7 +2,7 @@
 made again.
 
 The demonstration is a synthesis of the turbulence map and one of smooth blobs, 100 iterations on
-CPU in float32 from an explicit start (``assets/demo/make_demo.py``). The check runs that of the
+CPU in float32 from the default start (``assets/demo/make_demo.py``). The check runs that of the
 turbulence map alone, the same call as the other. It does not replay the float32 run: in
 float32, L-BFGS takes another path from its first step on another machine (the map at iteration
 20 of CI's x86 runner was 0.069 from that of an Apple M1 Pro, as far as a float64 run), so no
