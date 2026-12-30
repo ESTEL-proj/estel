@@ -47,7 +47,11 @@ from tests.parity._compare import (
 from tests.statistics.test_layout import _static_elements
 from tests.statistics.test_tensor_prod import _buffer, _flat
 
-pytestmark = pytest.mark.maths("M-CHAN", "M-NORM", "M-FLAT")
+# In one worker: the tests share ``_runs``, computed once per process.
+pytestmark = [
+    pytest.mark.maths("M-CHAN", "M-NORM", "M-FLAT"),
+    pytest.mark.xdist_group("statistics_spectrum"),
+]
 CASE = "statistics_ps_2d"
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4", "PS")
 SCATTERING = ("mean", "var", "S1", "S2", "S3", "S4")

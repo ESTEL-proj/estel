@@ -265,15 +265,17 @@ def test_the_entries_are_the_canonical_set(
     """The entries that the layout stores, those real by construction, and the entry that each
     entry left out is read from, with its conjugation, are the oracle's
     (``spec_canonical_sets_tensor_prod``; maths.md M-CANON), entry by entry, on two channels, every
-    pair or those of a ``cross_matrix``: on a buffer of distinct values, the full grid of S1 to S4
+    pair or those of a ``cross_matrix``, but one channel on three blocks, whose sets cost 0.25 s
+    of CPU with two: on a buffer of distinct values, the full grid of S1 to S4
     holds at each position the value of its source, exactly. ``to_vector``, with and without
     ``mask_st``, and the vector of the loss are ``spec_flatten_canonical`` of these full grids."""
     shape = tuple(n for b, j in zip(blocks, J, strict=True) for n in (4 * 2**j,) * AXES[b])
     matrix = None if cross_matrix is None else np.array(cross_matrix, dtype=bool)
-    field = np.zeros((1, 2, *shape))
+    channels = 2 if len(blocks) == 2 else 1
+    field = np.zeros((1, channels, *shape))
     plan = _plan(field, blocks, [True] * len(blocks), J, L=L, cross_matrix=matrix)
     layout = _layout.layout_tensor_prod(plan)
-    sets = spec.spec_canonical_sets_tensor_prod([AXES[b] for b in blocks], J, L, 2, matrix)
+    sets = spec.spec_canonical_sets_tensor_prod([AXES[b] for b in blocks], J, L, channels, matrix)
     floats = np.random.default_rng(2).permutation(layout.n_floats) + 1.0
     buffer = _registry.current_backend().asarray(floats[None], "float64", None)
     stats = statistics_of(buffer, plan)
@@ -399,11 +401,14 @@ def test_loss_vector_equals_the_oracle() -> None:
 
 
 @cache
-def _three_blocks(*J: int) -> STPlanTensorProd:  # noqa: N803 (maths.md notation)
-    """2D + 1D + 1D, 16 x 16 x 16 x 16, L = (4, 2, 2), with the low-pass filter of every block.
-    Cached: the plan is frozen, and no test changes it."""
+def _three_blocks(
+    *J: int,  # noqa: N803 (maths.md notation)
+    L: tuple[int, ...] = (4, 2, 2),  # noqa: N803
+) -> STPlanTensorProd:
+    """2D + 1D + 1D, 16 x 16 x 16 x 16, L = (4, 2, 2), the default, with the low-pass filter of
+    every block. Cached: the plan is frozen, and no test changes it."""
     field = np.zeros((1, 1, 16, 16, 16, 16))
-    return _plan(field, ["2D", "1D", "1D"], [True, False, True], list(J))
+    return _plan(field, ["2D", "1D", "1D"], [True, False, True], list(J), L=list(L))
 
 
 def _layout_and_tables(plan: STPlanTensorProd) -> tuple[_layout.Layout, Any]:
@@ -414,8 +419,6 @@ def _layout_and_tables(plan: STPlanTensorProd) -> tuple[_layout.Layout, Any]:
     return layout, tables
 
 
-# The two tests of the layout at J = (2, 2, 2) share its plan in one worker.
-@pytest.mark.xdist_group("three_block_layout")
 def test_three_block_layout_holds_fewer_static_elements_than_coefficients() -> None:
     """The static arrays of the layout of a small three-block tensor product and of the tables
     of its normalisation hold fewer elements than the coefficients the layout stores: one row
@@ -447,7 +450,6 @@ def _canonical_counts(*J: int) -> tuple[int, int]:  # noqa: N803 (maths.md notat
     return kept, floats
 
 
-@pytest.mark.xdist_group("three_block_layout")
 def test_three_block_layout_allocates_no_full_grid() -> None:
     """Building the layout of a small three-block tensor product and the tables of its
     normalisation allocates nothing the size of its full grid, not even a boolean mask (decision
@@ -458,13 +460,16 @@ def test_three_block_layout_allocates_no_full_grid() -> None:
     (``test_three_block_maps_make_no_constant_as_large_as_the_coefficients``): cut from this
     test, which took 0.5 s of CPU with them.
 
-    The layout at J = (2, 2, 2): 80,621,568 entries in the full grid."""
+    The layout at J = (2, 2, 2) and L = (4, 2, 1): 10,124,786 entries in the full grid, 12 times
+    the peak. With two orientations in the last block, 80,809,058 entries, 11 to 15 times the
+    peak, the test took three times as long: ``tracemalloc`` follows every small object, and a
+    block with two orientations doubles its kinds of filters."""
     # A tiny tensor product first, so that the one-time costs of NumPy are not counted.
     _layout_and_tables(_plan(np.zeros((1, 1, 8, 8, 8)), ["2D", "1D"], [True, True], [1, 1]))
-    plan = _three_blocks(2, 2, 2)
+    plan = _three_blocks(2, 2, 2, L=(4, 2, 1))
     _layout.layout_tensor_prod.cache_clear()
     _normalization._norm_tables.cache_clear()
-    # The rows of the corners too: the test before it, in its group, builds this very layout.
+    # The rows of the corners too, which another test may have built.
     _grid._corner_row.cache_clear()
     tracemalloc.start()
     try:
@@ -473,8 +478,8 @@ def test_three_block_layout_allocates_no_full_grid() -> None:
     finally:
         tracemalloc.stop()
     full_grid_entries = sum(int(np.prod(g.shape, dtype=np.int64)) for g in layout.grids)
-    assert full_grid_entries == 2 + 2 * 3**3 * 16 + 3**6 * 16**2 + 3**9 * 16**3
-    # Less than a boolean mask of the full grid, one byte per entry (81 MB here).
+    assert full_grid_entries == 2 + 2 * 3**3 * 8 + 3**6 * 8**2 + 3**9 * 8**3
+    # Less than a boolean mask of the full grid, one byte per entry (10 MB here).
     assert peak < full_grid_entries
 
 

@@ -42,7 +42,8 @@ from estel._spec import cartesian, common, healpix, tensor_prod
 from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-COV")
+# In one worker: the tests share ``_statistics_of`` and the like, computed once per process.
+pytestmark = [pytest.mark.maths("M-COV"), pytest.mark.xdist_group("spec_centred_covariances")]
 Bool = NDArray[np.bool_]
 SCATTERING = ("S1", "S2", "S3", "S4")
 

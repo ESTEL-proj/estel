@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import REPO, run_tool, write
+import check_agent_mirrors
+
+from .conftest import REPO, run_main, run_tool, write
 
 AGENTS = "# AGENTS.md\n\nRule 1.\n"
 CLAUDE = "@AGENTS.md\n\n## Notes for Claude Code\n"
@@ -22,17 +24,24 @@ def good_repo(tmp_path: Path) -> Path:
             "src/estel/backend/CLAUDE.md": "@AGENTS.md\n",
         },
     )
-    assert run_tool("check_agent_mirrors.py", "--root", str(tmp_path), "--fix").returncode == 0
+    assert check(tmp_path, "--fix")[0] == 0
     return tmp_path
 
 
-def check(root: Path, *flags: str) -> tuple[int, str]:
-    result = run_tool("check_agent_mirrors.py", "--root", str(root), *flags)
+def check(root: Path, *flags: str, script: bool = False) -> tuple[int, str]:
+    """The tool on ``root``, called in this process (``run_main``); with ``script``, run as
+    CI runs it, which a case that passes and one that fails do."""
+    args = ("--root", str(root), *flags)
+    result = (
+        run_tool("check_agent_mirrors.py", *args)
+        if script
+        else run_main(check_agent_mirrors.main, *args)
+    )
     return result.returncode, result.stderr
 
 
 def test_repository_passes() -> None:
-    code, err = check(REPO)
+    code, err = check(REPO, script=True)
     assert code == 0, err
 
 
@@ -82,7 +91,7 @@ def test_crafted_violation_fails(tmp_path: Path, change: dict[str, str], message
 def test_missing_mirror_fails(tmp_path: Path) -> None:
     root = good_repo(tmp_path)
     (root / ".github/copilot-instructions.md").unlink()
-    code, err = check(root)
+    code, err = check(root, script=True)
     assert code == 1
     assert "copilot-instructions.md is missing" in err
 

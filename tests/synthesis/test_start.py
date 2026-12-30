@@ -261,7 +261,7 @@ def _gains_by_mode(
     return np.hypot(f1, f2), per_scale.reshape(2, -1, J + 1).mean(axis=0).T
 
 
-@pytest.mark.parametrize("shape", [(16, 16), (16, 24)])
+@pytest.mark.parametrize("shape", [(16, 16), (12, 16)])
 def test_without_a_spectrum_the_law_is_read_from_s2(
     backend: Backend, shape: tuple[int, int]
 ) -> None:

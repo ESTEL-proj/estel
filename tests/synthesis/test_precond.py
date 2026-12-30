@@ -211,13 +211,15 @@ def test_checkpoints_hold_the_field_and_the_variable(
     """A checkpoint holds u under ``field``, for whoever reads the running field, and v under
     ``variable``, with what rebuilds A: u is F⁻¹(A F(v)), and the resumed run follows the same
     trajectory. A checkpoint of format 1, as those written before LF70, holds no variable: its
-    run resumes with u as its variable, on the trajectory of a run without the variable."""
+    run resumes with u as its variable, on the trajectory of a run without the variable. That a
+    run which writes checkpoints is, bit for bit, the run that writes none is checked in
+    ``tests/synthesis/test_api.py``
+    (``test_checkpoints_are_written_and_resume_the_same_run``)."""
     target = _target(2)
-    whole = estel.synthesize_from_maps(target, max_iter=4, **OPTIONS)
-    first = estel.synthesize_from_maps(
+    whole = estel.synthesize_from_maps(
         target, max_iter=4, checkpoint_every=2, checkpoint_dir=tmp_path / "new", **OPTIONS
     )
-    stored = _checkpoints.load(first.checkpoints[-1])
+    stored = _checkpoints.load(whole.checkpoints[-1])
     said = stored.meta["preconditioning"]
     assert said == whole.manifest["preconditioning"]
     assert stored.variable is not None
@@ -231,17 +233,16 @@ def test_checkpoints_hold_the_field_and_the_variable(
     final = np.asarray(backend.to_numpy(whole.field)).reshape(1, 1, N, N)
     np.testing.assert_allclose(stored.field * std + mean, final, atol=1e-12 * np.abs(final).max())
     resumed = estel.synthesize_from_maps(
-        target, max_iter=4, resume_from=first.checkpoints[0], **OPTIONS
+        target, max_iter=4, resume_from=whole.checkpoints[0], **OPTIONS
     )
     np.testing.assert_array_equal(resumed.losses, whole.losses)
 
     with monkeypatch.context() as patch:  # the run of an earlier version: no variable
         patch.setattr(_api, "_preconditioning", lambda law: {"kind": "none"})
-        before = estel.synthesize_from_maps(target, max_iter=4, **OPTIONS)
-        early = estel.synthesize_from_maps(
+        before = estel.synthesize_from_maps(
             target, max_iter=4, checkpoint_every=2, checkpoint_dir=tmp_path / "old", **OPTIONS
         )
-    old = _checkpoints.load(early.checkpoints[0])
+    old = _checkpoints.load(before.checkpoints[0])
     meta = {key: value for key, value in old.meta.items() if key != "preconditioning"}
     path = tmp_path / "old" / "checkpoint_000002.npz"
     with monkeypatch.context() as patch:  # written as format 1, the format before LF70

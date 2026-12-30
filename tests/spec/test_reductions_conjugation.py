@@ -40,7 +40,8 @@ import pytest
 from estel._spec import cartesian, common, healpix
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-ISO2")
+# In one worker: the tests share ``_case`` and ``_reduced``, computed once per process.
+pytestmark = [pytest.mark.maths("M-ISO2"), pytest.mark.xdist_group("spec_reductions_conjugation")]
 SCATTERING = ("S1", "S2", "S3", "S4")
 
 
