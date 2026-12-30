@@ -244,8 +244,8 @@ def make_row(name: str, target: np.ndarray) -> Row:
         if result.n_iter != MAX_ITER:
             sys.exit(
                 f"The synthesis of the {name} stopped after {result.n_iter} iterations, not "
-                f"{MAX_ITER}: the GIF needs every iteration up to 100. Look at what changed in the stopping "
-                "rules of the synthesis (maths.md M-SYN-LBFGS)."
+                f"{MAX_ITER}: the GIF needs every iteration up to 100. Look at what changed in "
+                "the stopping rules of the synthesis (maths.md M-SYN-LBFGS)."
             )
         final = to_numpy(result.field).astype(np.float64)
         running, sigma, mu = running_maps(Path(tmp), final)
