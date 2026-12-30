@@ -15,7 +15,7 @@ environment, one line per measure, the tables, and the summary of the checks, an
 failed (a row may be "not checked"), 1 when CUDA is not available, 2 when a measure or a check
 failed.
 
-**The rows**: the seven cases of ``cases.toml`` exactly as the file defines them, built as
+**The rows**: the seven cases of step 1 in ``cases.toml`` exactly as the file defines them, built as
 ``bench/_cases.py`` and ``bench/_estel.py`` build them (``2d-default-256`` runs the default path),
 then the other rows of the table of ``docs/user/gpu.md``: 2D 1024² (J = 8) and 2048² (J = 9),
 derived from ``planar-periodic`` with J = log2(N) - 2 (the page does not state J), and a batch of
@@ -104,8 +104,10 @@ class Row:
 
 
 def rows(cases: dict[str, Case], quick: bool) -> list[Row]:
-    """The seven cases of the file, in its order, then the other rows of the page's table."""
-    out = [Row(name, name, QUICK[name] if quick else {}) for name in cases]
+    """The seven cases of step 1 (the keys of :data:`QUICK`), in the order of the file, then the
+    other rows of the page's table. The cases of step 2 are not rows: they come to the GPU with
+    the harness (LF62, task 3), so that the results of this script stay comparable."""
+    out = [Row(name, name, QUICK[name] if quick else {}) for name in cases if name in QUICK]
     if quick:
         out += [
             Row("2d-128", "planar-periodic", {"shape": (128, 128), "J": 5},

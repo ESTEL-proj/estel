@@ -53,5 +53,5 @@ After 1.0.0, a point of the mathematics is fixed in four steps, never silently:
 | M-COV (`docs/maths.md` §1.14; LF33) | Centred covariances | 2 |
 | M-LOWPASS (`docs/maths.md` §1.15; LF6, LF60) | The low-pass filter in every geometry and in S3/S4, and the crop of its terms | 2 |
 | M-MASK-TENSORPROD (`docs/maths.md` §3.11; LF8) | NaN masks in tensor products | 2 |
-| none yet (LF7) | Positive spectrum estimator for non-periodic data | 2 |
+| none yet (LF88) | Borders and missing pixels of the spectrum estimators on steep spectra | 2 |
 | M-CANON | The canonical coefficient set, for the compact layout | 2 |

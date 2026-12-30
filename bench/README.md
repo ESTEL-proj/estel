@@ -1,16 +1,17 @@
-# Benchmark of step 1
+# Benchmark of ESTEL
 
 A few clear cases at a realistic size, run **outside CI**, that judge each optimisation of step 1
 (T2.12 to T2.15) before and after (reference, §3.1, rule 8 and
 [§6.3](../docs/reference/06_ci.md#63-benchmarks); transfer document, Part II, §15.2, task T2.11).
 A reorganisation belongs to step 1 only if every value stays within the parity tolerance with STL
-and this benchmark shows its gain.
+and this benchmark shows its gain. The cases of step 2 (card
+[LF62](../docs/register/LF62.md)) judge the changes of step 2 in the same way.
 
 ## Cases
 
-[`cases.toml`](cases.toml) holds them. All are on CPU, in float32, one batch element; all but
-`2d-default-256` run without power spectrum, without standardisation (`standardize=False`, as
-STL), with `norm="none"`. The first four and `2d-default-256` are 2D:
+[`cases.toml`](cases.toml) holds them. All are on CPU, in float32, one batch element. Those of
+step 1, all but `2d-default-256`, run without power spectrum, without standardisation
+(`standardize=False`, as STL), with `norm="none"`. The first four and `2d-default-256` are 2D:
 
 | Case | Field | J, L | Borders | Missing pixels |
 | --- | --- | --- | --- | --- |
@@ -22,9 +23,50 @@ STL), with `norm="none"`. The first four and `2d-default-256` are 2D:
 | `healpix-masked-64` | HEALPix full sky, `nside` 64, 49,152 pixels, one channel (ESTEL only) | 5, 4 | none (full sky, `pbc = true`) | 10.0 %, five discs of radii 21° to 10° |
 | `2d-default-256` | 256 × 256, one channel, the default path of `STOperator` | 6, 4 | non-periodic | none |
 
+**The cases of step 2** (LF62, task 2): each geometry at a small and a medium size, on the
+default path of its operator, with one channel and the default J and L of the geometry.
+`2d-default-256` is the small 2D case. The sizes of the STOC deliverable are those of its script
+`bench_timings.py`, outside the repository.
+
+| Case | Field | J, L | Borders | What it stands for |
+| --- | --- | --- | --- | --- |
+| `1d-default-1024`, `1d-default-4096` | 1D | 8, 1 and 10, 1 | non-periodic | 1D series, with their spectrum |
+| `2d-default-512` | 512 × 512 | 7, 4 | non-periodic | 2D maps, with their spectrum |
+| `healpix-default-32`, `healpix-default-64` | full sky, `nside` 32 and 64 | 4, 4 and 5, 4 | none | HEALPix maps |
+| `tensor-prod-2d1d-default-32` | 32 × 32 × 16 | (3, 2), (4, 2) | non-periodic | space and time, small |
+| `tensor-prod-2d1d-default-64` | 64 × 64 × 32 | (4, 3), (4, 2) | non-periodic | the 2D+1D data that the STOC deliverable times, with half its time steps |
+| `tensor-prod-2d1d-masked-64` | the same, four square holes in space, constant in time, 5.3 % of the pixels | (4, 3), (4, 2) | non-periodic | the cost of a mask in space-time data (LF8) |
+| `tensor-prod-2d1d1d-default-16` | 16 × 16 × 8 × 8 | (2, 1, 1), (4, 2, 2) | non-periodic | its 2D+1D+1D data, with half the points on each axis |
+| `2d-synthesis-64` | 64 × 64, turbulence | 4, 4 | periodic | a synthesis, 100 iterations |
+| `2d-synthesis-256` | 256 × 256 | 6, 4 | periodic | a synthesis, 100 iterations |
+
+**The public fields** (LF62, question 1). The cost of ESTEL does not depend on the values of the
+field, so the fields are seeded, but for one case with `source = "turbulence"`: the small
+synthesis, since the iterations of a synthesis depend on its target (the medium one, of a seeded
+field, is there for its time per iteration). It
+reads the two 64 × 64 turbulence maps already stored with the reference values
+(`tests/reference/statistics_default_2d.npz`; reference, Appendix B.5), whose checksum `make check`
+verifies: nothing is downloaded.
+
+**The syntheses**. A case with `synthesis_iterations` also runs `synthesize_from_maps` from its
+field, with that `max_iter`, the start drawn with its `seed`, the J of the case and every other setting at its
+default, after the other measures. It records the time per iteration and per evaluation of the
+loss (the time of the whole call, the operator and the target's statistics included, over their
+number), the losses, and the peak memory of the process after it, which tells something of the
+synthesis only when it exceeds that of the other measures (`synthesis_*`). `--compare` judges the
+time per evaluation. The losses must be
+finite and the last below the first; the loss after the first iteration must equal that of `main`
+within 1e-3 of it (recorded only with `BENCH_CHECK=oracle`: the oracle has no synthesis); the
+final losses are recorded, since two trajectories of L-BFGS drift apart. On JAX, which has no
+L-BFGS yet (LF1), the run says that the synthesis was not measured.
+
 **The default path** (finding P2B-04 of the final review of step 1). A case with
-`defaults = true` runs `STOperator` with its defaults on 2D data, the power spectrum and the
-standardisation on, applied with `norm="self"`; STL runs the same, with `compute_PS=True`,
+`defaults = true` runs its operator with its defaults: the standardisation on, applied with
+`norm="self"` and, on 1D and 2D data, the power spectrum on. On the cases of ESTEL only, the checks also
+compare `var_raw` and `S2_raw`, the variance and S2 before the normalisation: with one channel they
+are 1 once normalised, whatever the field, so that a wrong standardisation or a wrong amplitude of
+the wavelets would not show. The rest
+of this paragraph is about 2D data. STL runs the same, with `compute_PS=True`,
 `standardize=True` and `norm="store_ref"`. The case names the estimator of its spectrum
 (`spectrum_method`, here `pbc_mask`), and each run stops if its library chooses another, so
 that a change of the automatic choice cannot change silently what is timed. The checks against
@@ -84,6 +126,10 @@ Each case runs in a process of its own ([`worker.py`](worker.py)), which measure
   the field, with t the statistics of a second seeded field;
 - **peak memory**: the peak resident memory of the process (`ru_maxrss`) after both, the backward
   pass included. It counts the interpreter and the imported libraries;
+- **compile time**: the first call of the forward pass and of the gradient, minus the median of
+  their later calls (`forward_compile_seconds`, `gradient_compile_seconds`): on JAX, the
+  compilation, which the report prints; on PyTorch, the cost of a first call;
+- **synthesis**: on the cases that ask for one, its time per iteration (section "Cases");
 - **baseline memory**: the resident memory of the process once the library and the inputs are
   loaded, just before the operator is built. The table shows the peak minus the baseline, the
   memory of the computation itself, which compares between STL and ESTEL.
@@ -152,7 +198,8 @@ against a float64 computation on inputs other than the reference ones
 ([`docs/agents/testing.md`](../docs/agents/testing.md), "Tolerances"; the operators against the
 oracle in `tests/scattering/test_operator.py`): the rows `[reference.*]` are calibrated on the
 reference inputs alone. On the default path the statistics, normalised by ESTEL itself, and
-their flat vector are compared as they are, and `PS_raw` is divided by the oracle's reference;
+their flat vector are compared as they are, `PS_raw` is divided by the oracle's reference, and
+`var_raw` and `S2_raw` are compared with the oracle's as they are;
 the other cases compute no normalisation, and their flat vector, whose coefficients are not
 normalised, is not compared with the oracle. The oracle has no gradient: the gradient of the
 loss must be finite at every pixel, which does not depend on `main`, and fails the run
@@ -164,7 +211,8 @@ holds for STL's statistics, where they exist. The largest share of each toleranc
 tolerance) is printed, and recorded with the run (`check_oracle`) with the time of the oracle,
 which runs once per case, in the process of `make bench`, before the measured ones. On an Apple
 M1 Pro, on battery and in Low Power Mode, it took 0.4 to 0.7 s on each 2D case, 3.0 s on
-`tensor-prod-2d1d-64` and 26.5 s on `healpix-masked-64`.
+`tensor-prod-2d1d-64` and 26.5 s on `healpix-masked-64`. The slowest of step 2 is `1d-default-4096`,
+33 to 57 s, whose spectrum the oracle computes as a direct sum.
 
 **Against STL, where its statistics exist** (reference, §6.3; step 1 only: STL parity retires at
 1.0.0). A container run measures STL beside ESTEL and compares every ESTEL run with it: each
@@ -173,7 +221,7 @@ within the float32 tolerances of transfer document, Part II, §14.3, as against 
 stay in `bench/results/.work/` (ignored by git), and a later native run on inputs with the same
 digest is compared with them too. Without them it is not, and its results say so (`check`): their
 absence is no error. With `BENCH_CHECK=oracle` the comparison is recorded, not enforced (`enforced`,
-`beyond_tolerance`), as against `main`. Tensor products and HEALPix are measured on ESTEL only
+`beyond_tolerance`), as against `main`. Tensor products, HEALPix and 1D data are measured on ESTEL only
 (see the cases).
 
 The gradient of the loss is compared with STL's too. Transfer document, Part II, §14.3 sets no
@@ -249,7 +297,8 @@ python -m bench.gpu_timings --cpu    # and the CPU columns of that machine
 python -m bench.gpu_timings --quick  # small versions of the rows, to try the script
 ```
 
-The rows are the seven cases of `cases.toml` as the file defines them, and three larger 2D rows
+The rows are the seven cases of step 1 in `cases.toml` as the file defines them (those of step 2
+come with the harness on GPU, LF62, task 3), and three larger 2D rows
 of the table of [`docs/user/gpu.md`](../docs/user/gpu.md) (1024² and 2048² periodic, a batch of
 16 fields of 512²), in float32 and float64. Each measure runs in a fresh process and is timed
 as above (build, forward, forward + gradient: one warm-up, the median of 5), with
@@ -273,10 +322,11 @@ measures the two commits A and B natively, each exported like `main` above, in `
 (5): a round measures A then B, the next one B then A, every measure in a fresh process (warm-up,
 then the timed runs, their median). Per round and case it takes the ratios B / A of the time of
 the build, of the forward time, of the time with the gradient, of the memory of the computation
-(peak minus baseline), of the peak memory once the operator is built and of the peak memory, and
+(peak minus baseline), of the peak memory once the operator is built and of the peak memory, and,
+on a case with a synthesis, of its time per evaluation of the loss, and
 it prints their median and their range over the rounds, with the measures whose ratio is below 1
 in every round and those above 1.05 in some round (the times of the forward pass and of the
-gradient, and the memory of the computation: the build is printed, not read by this criterion,
+gradient, the memory of the computation and the time of a synthesis: the build is printed, not read by this criterion,
 since on 2D cases it takes milliseconds and its ratios are noise). B is checked against the
 statistics and the gradient of A, as against `main` above, or, with `BENCH_CHECK=oracle`,
 against the oracle, its differences with A recorded without failing; every run is compared with
@@ -285,6 +335,13 @@ STL's statistics where a container run stored them for the same inputs. The resu
 
 Run it once with A = B to see the noise floor of the comparison on the machine: a ratio inside
 that range shows nothing.
+
+It also names the significant gains (`significant_gain`): the measures whose median ratio is at
+most 1 / the factor of [`thresholds.toml`](thresholds.toml), 2 for the times and 2 for the memory
+of the computation. Such a gain earns a minor version (`docs/policy/VERSIONING.md`), on the
+decision of a maintainer (the label `bench`); a smaller one is still a gain. The file is
+protected: humans choose the factors (reference, §6.3; LF62, question 2). Both commits are
+measured in the same session, so the thresholds hold no absolute time.
 
 `make bench` prints a table and writes `results/<date>-<machine>.json`: the description of each
 environment (CPU model and cores, memory, OS, Python and library versions, image), the ESTEL
@@ -345,6 +402,6 @@ reference document of ESTEL will hold it from 1.0.0. Edit around the block, neve
 ## Tests
 
 `tests/bench/` runs the harness on tiny cases (32 × 32, J = 2; a tensor product; a HEALPix
-sky at `nside` 4) in the fast tier, so that it cannot rot. The real cases never run in CI, and there is no GitHub workflow for the benchmark.
-`bench/thresholds.toml` (protected) does not exist yet: the thresholds are set with the benchmark
-of step 2a (LF62; reference, §6.3).
+sky at `nside` 4; a 1D field; a synthesis) in the fast tier, so that it cannot rot. The real cases never run in CI, and there is no GitHub workflow for the benchmark.
+The fast tier checks that `bench/thresholds.toml` is well formed, and applies no threshold: nothing
+gates a merge on a time (reference, §6.2).
