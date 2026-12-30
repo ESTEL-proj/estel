@@ -161,10 +161,17 @@ def _frame() -> NDArray[np.bool_]:
             lambda: _data_2d(),
             {"J": 3, "Jmin": 2},
             ValueError,
-            r"Jmin=2 with J = 3.*OP-93.*compute_PS=False",
+            r"Jmin=2 with J = 3.*OP-93\)\. Use J ≥ 4,.*or a smaller Jmin, or pass compute_PS=False",
             id="J-Jmin",
         ),
         pytest.param(lambda: _data_2d(), {"J": 1}, ValueError, "OP-93", id="J1"),
+        pytest.param(
+            lambda: _data_2d(),
+            {"Jmin": -1},
+            ValueError,
+            r"OP-93\)\. Use Jmin=0",
+            id="Jmin-negative",
+        ),
         pytest.param(
             lambda: _data_2d(),
             {"spectrum_method": "anafast"},
@@ -223,8 +230,24 @@ def _frame() -> NDArray[np.bool_]:
             lambda: Data1D(_field((1, 1, 8)), pbc=True),
             {},
             ValueError,
-            r"Jmin=0 with J = 1.*OP-93.*compute_PS=False, a smaller Jmin, or use larger data",
+            r"Jmin=0 with J = 1.*OP-93\)\. Use J ≥ 2, on larger data if these do not allow it, or "
+            r"pass compute_PS=False",
             id="1d-short",
+        ),
+        # An odd size of 1D data, as in 2D: the error of OP-8 names compute_PS=False.
+        pytest.param(
+            lambda: Data1D(_field((1, 1, 17)), pbc=True),
+            {},
+            ValueError,
+            r"the default J = 2 .*Use J ≤ 1 with compute_PS=False .*OP-93\), or crop",
+            id="1d-odd-default",
+        ),
+        pytest.param(
+            lambda: Data1D(_field((1, 1, 17)), pbc=True),
+            {"J": 1, "compute_PS": False},
+            None,
+            None,
+            id="1d-odd-without-the-spectrum",
         ),
         pytest.param(
             lambda: Data1D(_field((1, 1, 32)), mask=np.arange(32) > 1, pbc=False),

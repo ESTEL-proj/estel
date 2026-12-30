@@ -185,10 +185,14 @@ def build_spectrum_plan_cartesian(
                 "with the spectrum, STOperator needs even sizes (OP-97). Pass compute_PS=False, or "
                 "crop or pad the data to even sizes, with J ≥ Jmin + 2."
             )
+        if int(Jmin) < 0:
+            advice = "Use Jmin=0, its default, or more"
+        else:
+            smaller = ", or a smaller Jmin" if int(Jmin) > 0 else ""
+            advice = f"Use J ≥ {int(Jmin) + 2}, on larger data if these do not allow it{smaller}"
         raise ValueError(
             f"Jmin={Jmin} with J = {j_ps}: the power spectrum needs 0 ≤ Jmin ≤ J - 2 (maths.md "
-            "§1.9, §2.7, OP-93). Pass compute_PS=False, a smaller Jmin, or use larger data (a "
-            "larger J)."
+            f"§1.9, §2.7, OP-93). {advice}, or pass compute_PS=False."
         )
     bins_advice = (
         "pass a positive integer, None for max(4, round(3 (J - 1 - Jmin))) bins, about three per "
