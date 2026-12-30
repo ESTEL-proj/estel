@@ -7,9 +7,9 @@ arrays. The loss is ``Σᵢ (vᵢ - tᵢ)²``, with ``v`` the vector of the stat
 ``t`` that of another field, computed once, on PyTorch, and given to both: its gradient is the
 vector-Jacobian product of ``v`` with ``2 (v - t)``.
 
-``CONFIGURATIONS`` covers every geometry, 1D, 2D, HEALPix and ``[2D, 1D]``: with a mask; with a
-mask per batch element where data take one (M-MASK-BATCH: not tensor products); with ``iso``; and
-with the power spectrum where there is one (not on HEALPix).
+``CONFIGURATIONS`` covers every geometry, 1D, 2D, HEALPix and ``[2D, 1D]``, each with a mask; with
+a mask per batch element where data take one (M-MASK-BATCH: not tensor products); with ``iso`` but
+in 1D; and with the power spectrum where there is one (not on HEALPix).
 """
 
 from __future__ import annotations
@@ -126,7 +126,11 @@ CONFIGURATIONS: dict[str, Build] = {
     "healpix-masks": _statistics(_MASKS_HEALPIX),
     **{
         name: _spectrum(_SPECTRA[name])
-        for name in ("ps-pbc-mask-cross-none", "ps-1d-pbc-nan-masks-batch-mean")
+        for name in (
+            "ps-pbc-mask-cross-none",
+            "ps-pbc-nan-mask-ref",
+            "ps-1d-pbc-nan-masks-batch-mean",
+        )
     },
     "ps-masks": _spectrum(SpectrumCase("ps-masks", (2, 1, 16, 16), pbc=True, masked="each")),
     "2d-masks-iso": _iso(_MASKS_2D),
@@ -135,8 +139,9 @@ CONFIGURATIONS: dict[str, Build] = {
     "2d+1d-mask": _tensor_prod((16, 16, 4), [2, 1], masked=True),
     "2d+1d-mask-ps": _tensor_prod((16, 16, 16), [2, 2], masked=True, spectrum=True),
 }
-"""``ps-*`` has the power spectrum with the scattering statistics; ``*-masks*`` one mask per batch
-element, ``*-mask*`` one mask."""
+"""``ps-*`` and ``*-ps`` have the power spectrum with the scattering statistics; ``*-masks*`` one
+mask per batch element, ``*-mask*`` one mask, but in ``ps-pbc-mask-cross-none``, where
+``pbc-mask`` is the estimator of the spectrum of open data without missing pixels."""
 
 
 def statistics_and_gradient(

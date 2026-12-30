@@ -36,12 +36,12 @@ from tests.differentiation._cases import (
 from tests.differentiation._cross_backend import CONFIGURATIONS, statistics_and_gradient
 
 FLOAT64_ONLY = ("2d+1d-mask",)
-"""The configurations compared in float64 only. The gradient of the cross S1 varies as |z|^(-1/2)
-(maths.md M-S1-EPS), so where a map nearly vanishes at a pixel it is badly conditioned, and float32
-rounding, on either backend, comes to the tolerance. On this configuration the two backends differ
-by 0.9 of it in float32, PyTorch is 1.6 and JAX 2.5 times the tolerance from the float64 gradient,
-and in float64 they agree to 0.02 of theirs: neither is wrong (measured, card W3). In float32,
-tensor products with a mask are compared by ``2d+1d-mask-ps``."""
+"""The configurations compared in float64 only. Here the gradient of one cross S1, low-pass in time,
+is badly conditioned: in float32 the two backends differ by 0.9 of the tolerance, too little a
+margin for another machine, PyTorch is 1.6 and JAX 2.5 times the tolerance from the float64
+gradient, and in float64 they agree to 0.02 of theirs: neither is wrong
+(``docs/policy/TOLERANCES.md``, "PyTorch against JAX"). In float32, tensor products with a mask are
+compared by ``2d+1d-mask-ps``."""
 
 
 @pytest.mark.slow
@@ -87,8 +87,8 @@ def _assert_equal_backends(
     name: str, dtype: _config.FloatDType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The vector of the statistics and the gradient of the loss of configuration ``name`` within
-    ``[backends.<dtype>]`` of ``tests/tolerances.toml`` (reference, §5.2, "PyTorch vs JAX"), with
-    ``atol`` relative to the largest value of each array: a gradient has no scale of its own."""
+    ``[backends.<dtype>]`` of ``tests/tolerances.toml`` (reference, §5.2, "PyTorch vs JAX"). For
+    the gradient, which is no normalised coefficient, ``atol`` is relative to its largest value."""
     rtol, atol = BACKENDS[dtype]
     found = statistics_and_gradient(name, dtype, monkeypatch)
     for what, expected, actual in zip(
@@ -101,7 +101,7 @@ def _assert_equal_backends(
             actual,
             expected,
             rtol=rtol,
-            atol=atol * size,
+            atol=atol * size if what == "gradient" else atol,
             err_msg=f"{name}, {dtype}: the {what} of JAX (actual) and PyTorch (desired) differ. "
             "Compare each with the oracle (estel._spec) or, for a gradient, with finite "
             "differences in float64, and report which one is wrong; do not loosen the tolerance.",
@@ -122,8 +122,9 @@ def test_statistics_and_gradient_equal_pytorch(
     name: str, real: _config.FloatDType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The statistics, with and without the spectrum, and the gradient of a loss of them, on every
-    geometry, with a mask, a mask per batch element and ``iso``, in both dtypes: the run restricted
-    to float32 (``ESTEL_TEST_DTYPE=float32``) collects no test of this directory.
+    geometry, with a mask, and with a mask per batch element and ``iso`` where
+    ``CONFIGURATIONS`` says, in both dtypes: the run restricted to float32
+    (``ESTEL_TEST_DTYPE=float32``) collects no test of this directory.
 
     Slow: JAX compiles the whole loop and its gradient, 5 s for the smallest case on an empty cache,
     as in CI, and up to 15 s (reference, §5.4)."""
