@@ -15,10 +15,11 @@ Masks: 8 random masks of each kind, each with 8 fields of its own, so 64 draws (
 Error of a coefficient: masked minus complete, for the same field, over the root of the S2 of the
 two maps it multiplies (the normalisation of ESTEL, M-NORM), S2 being the mean over the complete
 fields. A point is the root mean square over the draws, the orientations and the scales of the
-arms, on the coefficients that every rule drawn computes under a mask.
+arms, on the coefficients that both rules compute under a mask.
 The new rule has the threshold 0.33 in 2D and on HEALPix, and 0.5 in 1D (the maintainer's decision
 of 30 December 2026). Variant, 1D only: the option not taken, 0.33 in 1D too (the class attribute
-Data1D._nan_threshold of the new version).
+Data1D._nan_threshold of the new version); its points rest on those of these coefficients that it
+computes too.
 """
 
 import argparse
@@ -194,7 +195,7 @@ def normalised(values, geometry, family, found):
 
 
 def errors_of(before, after, variant, geometry, kind, family):
-    """Per scale of the mean, on the coefficients every rule drawn computes: the RMS over all
+    """Per scale of the mean, on the coefficients both rules compute under a mask: the RMS over all
     draws and its 68 % bootstrap interval over the masks, for each rule; then the RMS of the
     coefficients that the new rule alone computes, and the counts."""
     _, J, _ = SETTINGS[geometry]
@@ -208,12 +209,12 @@ def errors_of(before, after, variant, geometry, kind, family):
     for j in range(J + 1):
         a, b = old[:, :, j], new[:, :, j]
         both = np.isfinite(a) & np.isfinite(b)
-        for v in other:
-            both &= np.isfinite(v[:, :, j])
         only_new, only_old = np.isfinite(b) & ~np.isfinite(a), np.isfinite(a) & ~np.isfinite(b)
         row = {"both": int(both[:, 0].sum()), "only after": int(only_new[:, 0].sum()), "only before": int(only_old[:, 0].sum())}
         named = [("before", a), ("after", b)] + [("variant", v[:, :, j]) for v in other]
+        shared = both
         for name, v in named:
+            both = shared & np.isfinite(v) if name == "variant" else shared
             if both.any():
                 assert np.isfinite(v[both]).all(), (kind, family, j, name)
                 square = np.where(both, np.abs(np.where(both, v, 0)) ** 2, 0).sum((1, 2))
@@ -225,7 +226,7 @@ def errors_of(before, after, variant, geometry, kind, family):
                     total_of = np.where(both, np.real(np.where(both, v, 0)), 0).sum((1, 2))
                     boot = total_of[picks].sum(1)[total > 0] / total[total > 0]
                     row[f"{name} bias"] = [float(total_of.sum() / count.sum()), *np.percentile(boot, [16, 84]).tolist()]
-                    row["draws"] = int(both.any(-1).sum())
+                    row[f"{name} draws"] = int(both.any(-1).sum())
         if only_new.any():
             row["after, alone"] = float(np.sqrt((np.abs(b[only_new]) ** 2).mean()))
         if only_old.any():
@@ -360,7 +361,7 @@ def draw_figures(numbers):
     from matplotlib.lines import Line2D
 
     marks = [
-        Line2D([], [], ls="", marker="s", color=ORANGE, mec="white", ms=8, label="before, on the coefficients every rule drawn computes"),
+        Line2D([], [], ls="", marker="s", color=ORANGE, mec="white", ms=8, label="before, on the coefficients both rules compute"),
         Line2D([], [], ls="", marker="o", color=BLUE, mec="white", ms=8, label="after, on the same coefficients"),
         Line2D([], [], ls="", marker="^", color=AQUA, mec="white", ms=8, label="1D, after with threshold 0.33 (not taken)"),
         Line2D([], [], ls="", marker="s", mfc="white", mec=ORANGE, ms=7, label="computed before only"),
@@ -368,7 +369,7 @@ def draw_figures(numbers):
     ]
     figure.legend(handles=marks, loc="lower left", ncols=5, bbox_to_anchor=(0.03, 0.03), fontsize=10)
     figure.text(0.035, 0.008, "Error: statistics of the masked field minus those of the same field without mask, 64 draws (8 random masks, 8 fields "
-                "each). Bars: 68 % interval of a bootstrap over the masks.\nx: the last scale of the coefficient. Where a rule keeps no window of two pixels under some of the masks, the filled points rest on the other masks (1D gaps, scale 4: 40 of the 64 draws).", color=SOFT, fontsize=9)
+                "each). Bars: 68 % interval of a bootstrap over the masks.\nx: the last scale of the coefficient. Where a rule keeps no window of two pixels under some of the masks, its points rest on the others: at scale 4 of the 1D gaps, squares and circles on 56 of the 64 draws, triangles on 40.", color=SOFT, fontsize=9)
     figure.tight_layout(rect=(0, 0.06, 1, 1))
     figure.savefig(HERE / "errors.png", dpi=110)
 
