@@ -92,7 +92,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-27 entries: 13 need a human, 14 can be treated.
+27 entries: 12 need a human, 15 can be treated.
 
 ### Needs a human
 
@@ -101,7 +101,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | public datasets of the cases; thresholds; default length of the L-BFGS history; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
 | [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
-| [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a.2 | — | Mathematical choice |
 | [LF32](LF32.md) | Orientation reductions made complete and correct | 2a.2 | — | Mathematical choice |
 | [LF53](LF53.md) | Complex cross-channel terms kept | 2a.2 | — | Mathematical choice |
 | [LF63](LF63.md) | Tensor-product orientations beyond one 2D block | 2a.2 | — | Mathematical choice |
@@ -116,6 +115,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 | ID | Title | Phase | Status | Depends | Issue |
 | --- | --- | --- | --- | --- | --- |
+| [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a.2 | ready | — | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a.3 | study | — | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | study | — | — |

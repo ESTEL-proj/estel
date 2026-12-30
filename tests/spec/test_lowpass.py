@@ -270,6 +270,21 @@ def _direct_covariance(a: Any, b: Any, window: Bool) -> Any:
     return (inside_a * np.conj(inside_b)).mean(axis=-1)
 
 
+def _cross_summand(z1: Any, z2: Any, window: Bool) -> Any:
+    """r1 r2*, the summand of the cross S1 of two maps, written here from the definition
+    (M-S1-EPS): each map divided by the root of its modulus plus 10⁻⁸ times the mean of that
+    modulus over the pixels of ``window``, for each leading index. No map of these cases is null
+    over its window; a pixel outside it may hold NaN, which no mean reads."""
+    count = max(int(window.sum()), 1)
+    ratios = []
+    for z in (z1, z2):
+        modulus = np.abs(z)
+        epsilon = 1e-8 * modulus[..., window].sum(axis=-1) / count
+        with np.errstate(invalid="ignore"):  # NaN at the invalid pixels, outside the window
+            ratios.append(z / np.sqrt(modulus + epsilon[(..., *(None,) * window.ndim)]))
+    return ratios[0] * np.conj(ratios[1])
+
+
 class TestComputedApart:
     """S2[J] on periodic data equals the variance of Φ x⁽ᴶ⁻¹⁾ computed here from the field and
     the smoothing kernel; on periodic 2D data, every low-pass term is computed apart."""
@@ -626,13 +641,7 @@ def _expected_single(name: str) -> dict[str, Any]:
     }
     for c1, c2 in itertools.combinations_with_replacement(range(nc), 2):
         z1, z2 = lowpass[:, c1], lowpass[:, c2]
-        if c1 == c2:
-            first = np.abs(z1)
-        else:
-            with np.errstate(invalid="ignore"):
-                r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-            first = r1 * np.conj(r2)
+        first = np.abs(z1) if c1 == c2 else _cross_summand(z1, z2, own)
         # NaN over one pixel or none, as S2 (M-COV, "The window").
         out["S1"][:, c1, c2] = first[..., own].mean(axis=-1) if own.sum() > 1 else np.nan
         out["S2"][:, c1, c2] = _direct_covariance(z1, z2, own)
@@ -711,12 +720,7 @@ def _expected_tensor_prod(name: str) -> dict[str, Any]:
     for c1, c2 in itertools.combinations_with_replacement(range(nc), 2):
         for j in sets["all"]:
             z1, z2 = w[j][:, c1], w[j][:, c2]
-            if c1 == c2:
-                first = np.abs(z1)
-            else:
-                r1 = z1 / np.sqrt(np.abs(z1) + common.S1_EPSILON)
-                r2 = z2 / np.sqrt(np.abs(z2) + common.S1_EPSILON)
-                first = r1 * np.conj(r2)
+            first = np.abs(z1) if c1 == c2 else _cross_summand(z1, z2, own[j])
             if own[j].sum() > 1:  # S1 is left out over one pixel, as S2
                 expected = first[..., own[j]].mean(axis=-1)  # never corrected
             else:
