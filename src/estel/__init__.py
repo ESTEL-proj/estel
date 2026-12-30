@@ -2,7 +2,7 @@
 
 from importlib import metadata as _metadata
 
-from . import _reference, functional, plot
+from . import _reference, diagnostics, functional, plot
 from ._config import set_default_device, set_default_dtype
 from .backend._registry import get_backend, set_backend
 from .data._base import Data
@@ -49,6 +49,7 @@ __all__ = [
     "STStatistics",
     "SynthesisResult",
     "__version__",
+    "diagnostics",
     "functional",
     "get_backend",
     "plot",

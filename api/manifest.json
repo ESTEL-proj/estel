@@ -191,6 +191,18 @@
     "estel.__version__": {
       "kind": "constant"
     },
+    "estel.diagnostics.aliasing": {
+      "kind": "function",
+      "signature": "(op: STOperator, N: int) -> float | tuple[float, ...]"
+    },
+    "estel.diagnostics.describe": {
+      "kind": "function",
+      "signature": "(obj: STOperator | STStatistics) -> dict[str, Any]"
+    },
+    "estel.diagnostics.frequency_response": {
+      "kind": "function",
+      "signature": "(op: STOperator, N: int) -> dict[str, NDArray[Any]] | tuple[dict[str, NDArray[Any]], ...]"
+    },
     "estel.functional.scattering": {
       "kind": "function",
       "signature": "(data: Data, plan: STPlan, filters: STFilters, ref: STStatistics | None=None, *, norm: str='self', ref_batch_mean: bool=False) -> STStatistics"
