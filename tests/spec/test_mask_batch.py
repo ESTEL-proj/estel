@@ -1,6 +1,6 @@
-"""The oracle of a mask per batch element, M-MASK-BATCH (``docs/maths_step2.md`` §6.20; register
-card LF54), written ahead of its engine (``docs/agents/value_changes.md``), on 2D, 1D and HEALPix
-data, with its independent check. Tensor products keep one mask for the batch (M-MASK-TENSORPROD).
+"""The oracle of a mask per batch element, M-MASK-BATCH (``docs/maths.md`` §1.21; register card
+LF54), on 2D, 1D and HEALPix data, with its independent check. Tensor products keep one mask for
+the batch (M-MASK-TENSORPROD). ``tests/scattering/test_batch_masks.py`` compares ESTEL with it.
 
 The functions tested: ``common.spec_mask_batch``, ``spec_standardize_batch``, ``spec_mean_batch``
 and ``spec_stack_batch``, ``cartesian.spec_apply_batch_cartesian`` and
@@ -22,9 +22,9 @@ and ``spec_stack_batch``, ``cartesian.spec_apply_batch_cartesian`` and
 - **which elements have a coefficient, and the means over the batch** (``TestMeansOverTheBatch``);
 - **the mask itself** (``TestMask``): its shapes, its detection, and what is refused.
 
-``standardize="batch"`` of ESTEL (LF58) is compared with this oracle on masks the batch shares,
-which is what ESTEL computes today. A disagreement is a finding about the entry or the oracle: do
-not change the oracle or a test to make them agree; report the case to a maintainer.
+``standardize="batch"`` of ESTEL (LF58) is compared with this oracle here on masks the batch
+shares. A disagreement is a finding about the entry or the oracle: do not change the oracle or a
+test to make them agree; report the case to a maintainer.
 """
 
 from __future__ import annotations

@@ -1600,7 +1600,7 @@ def spec_apply_batch_cartesian(
     **reductions: Any,
 ) -> Statistics:
     """The statistics of 1D or 2D data whose batch elements can each have a mask of their own.
-    Implements M-MASK-BATCH, ahead of its engine (LF54).
+    Implements M-MASK-BATCH (LF54).
 
     The arguments are those of ``spec_apply`` but ``flatten``; ``mask`` is one map, or one per
     batch element, read from the NaN of the array when it is not given

@@ -1499,7 +1499,7 @@ def spec_apply_batch_healpix(
     **reductions: Any,
 ) -> Statistics:
     """The statistics of HEALPix data whose batch elements can each have a mask of their own.
-    Implements M-MASK-BATCH, ahead of its engine (LF54).
+    Implements M-MASK-BATCH (LF54).
 
     As ``cartesian.spec_apply_batch_cartesian``, on ``spec_apply_healpix`` and without a spectrum:
     ``mask`` is one map ``(Npix,)``, or one per batch element, ``(Nb, Npix)``, read from the NaN of

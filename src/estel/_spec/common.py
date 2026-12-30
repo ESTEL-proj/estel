@@ -255,9 +255,9 @@ def spec_standardize(x: Array, ndim: int, invalid: Mask = None) -> tuple[Array, 
 
 # ---------------------------------------------------------------------- a mask per batch element
 #
-# M-MASK-BATCH (docs/maths_step2.md, §6.20; LF54), ahead of its engine: the mask of the data, the
-# batch standardisation and the mean over the batch. The statistics are in ``cartesian`` and
-# ``healpix`` (``spec_apply_batch_cartesian``, ``spec_apply_batch_healpix``).
+# M-MASK-BATCH (docs/maths.md, §1.21; LF54): the mask of the data, the batch standardisation and
+# the mean over the batch. The statistics are in ``cartesian`` and ``healpix``
+# (``spec_apply_batch_cartesian``, ``spec_apply_batch_healpix``).
 
 
 def spec_mask_batch(x: Array, ndim: int, mask: Any = None) -> Mask:
