@@ -182,7 +182,7 @@ def test_vmap_takes_a_dataclass_and_returns_one(
 def test_jax_tree_util_sees_the_array_as_the_only_leaf() -> None:
     import jax
 
-    data = Data1D(_field((2, 8)), mask=_mask((8,), (3,)), pbc=False)
+    data = Data1D(_field((2, 8)), mask=_mask((8,), (3,)), pbc=False, leading_axis="channel")
     leaves, treedef = jax.tree_util.tree_flatten(data)
     assert len(leaves) == 1
     assert leaves[0] is data.array

@@ -136,7 +136,8 @@ STFilters [P]
 ├── STFiltersSingleDomain (i)
 └── STFiltersTensorProd (i)
 
-Bricks of the spectrum (i): SpectrumEstimatorPlan2D, SpectrumEstimatorFilters2D, SpectrumBins2D
+Bricks of the spectrum (i): SpectrumEstimatorPlanCartesian, SpectrumEstimatorFiltersCartesian,
+SpectrumBinsCartesian, on 1D and 2D data
 ```
 
 The operators are `STOperator` [P], single-domain, and `STOperatorTensorProd` [P], its subclass; `Data` and `STOperator` are bare and single-domain, the documented exceptions of the public names to §2.4.1. The power spectrum is computed by `STOperator` (`compute_PS`), with the bricks of the spectrum (transfer document, Part IV, §22, row of 26 November 2026, "The spectrum within `STOperator`").
@@ -145,12 +146,12 @@ The operators are `STOperator` [P], single-domain, and `STOperatorTensorProd` [P
 
 | Card | Planned |
 | --- | --- |
-| LF10 | the four 2D estimators (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)) in every geometry, generalised directly ([§10.7.5](10_later_developments.md#1075-spectrum-estimators-in-n-dimensions)): bricks of the spectrum written once for every Cartesian grid and every Cartesian block (`SpectrumEstimatorPlanCartesian`, replacing the `2D` bricks), reached through the hook `_spectrum_grids` of `Data`; `STPlanTensorProd` gains its spectrum brick; the spectral coverage (range and bins) rethought |
+| LF10 | the four 2D estimators (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)) in every geometry, generalised directly ([§10.7.5](10_later_developments.md#1075-spectrum-estimators-in-n-dimensions)): the bricks of the spectrum, written once for every Cartesian grid since its engine for 1D data (`SpectrumEstimatorPlanCartesian`, which replaced the `2D` bricks, and the hook `_spectrum_grids` of `Data`), for every Cartesian block; `STPlanTensorProd` gains its spectrum brick |
 | LF24 | the HEALPix spectra: `SpectrumEstimatorPlanHealpix` |
 | LF6 | the low-pass filter in every geometry: the low-pass fields of `WaveletPlanSingleDomain` read by every leaf; a hook `_lowpass` of `Data`, implemented by every leaf, HEALPix included |
 | LF9 | HEALPix blocks in tensor products: `DataHealpix` gains the block capability and the hooks along a block's axes; the blocks of `WaveletPlanTensorProd` become `WaveletPlanSingleDomain`; names ending with a run (`…_healpix_tensor_prod`, §2.4.1) |
-| LF7, LF61 | an estimator for non-periodic data, spectra on odd sizes: values and options of the Cartesian estimators; no class |
-| LF8 | masks in tensor products: built in #378, the static maps of the product grid per history, `MaskMapsTensorProd` with the rules of each block, `BlockMaskRulesCartesianTensorProd`, in `estel.data._masks` beside `MaskMaps`; no class of the hierarchy; the cost on the benchmark of step 2 is task 4 of the card |
+| LF88, LF61 | the borders and the missing pixels of the spectrum estimators, spectra on odd sizes: values and options of the Cartesian estimators; no class |
+| LF8 | masks in tensor products: built in #378, the static maps of the product grid per history, `MaskMapsTensorProd` with the rules of each block, `BlockMaskRulesCartesianTensorProd`, in `estel.data._masks` beside `MaskMaps`; no class of the hierarchy; their cost, measured on the benchmark of step 2, is in the card (24 December 2026) |
 | LF42 | masks per channel: a channel axis in the masks of every geometry; no class |
 | LF34 | partitioned execution, every geometry (`DataHealpix(partition=…)` reserved today); no class |
 | LF22 | optimised wavelets: new banks, in the module of banks of their geometry |

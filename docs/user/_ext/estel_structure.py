@@ -45,9 +45,9 @@ FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Spectrum",
         (
-            "estel.spectra._bins.SpectrumBins2D",
-            "estel.spectra._estimators.SpectrumEstimatorPlan2D",
-            "estel.spectra._estimators.SpectrumEstimatorFilters2D",
+            "estel.spectra._bins.SpectrumBinsCartesian",
+            "estel.spectra._estimators.SpectrumEstimatorPlanCartesian",
+            "estel.spectra._estimators.SpectrumEstimatorFiltersCartesian",
         ),
     ),
     ("Scattering operator", ("estel.scattering._operator.STOperator",)),

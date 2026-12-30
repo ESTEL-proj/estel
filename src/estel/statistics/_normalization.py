@@ -48,11 +48,12 @@ from ._layout import (
     make_map,
     map_tables,
     pad_nan,
+    within_chunk,
 )
 
 if TYPE_CHECKING:
     from ..scattering._plan import ChannelPairs, STPlanSingleDomain, STPlanTensorProd
-    from ..spectra._estimators import SpectrumEstimatorPlan2D
+    from ..spectra._estimators import SpectrumEstimatorPlanCartesian
 
 
 NORMS = ("self", "ref", "none")
@@ -83,7 +84,7 @@ class SpectrumReference(NamedTuple):
 
 
 def spectrum_reference_of(
-    spectrum: SpectrumEstimatorPlan2D, pairs: ChannelPairs
+    spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
 ) -> SpectrumReference:
     """The :class:`SpectrumReference` of the spectrum ``spectrum`` of a plan whose channel pairs
     are ``pairs``: σᴾˢ exists for the channels with an auto spectrum, the True diagonal entries
@@ -364,16 +365,33 @@ def _reference_tables(
             "J, L and cross_matrix. The reference reads a real auto S2 at every sigma it holds."
         )
     starts = layout.chunk_starts("S2")[s2]
-    sizes = [int(np.prod(s, dtype=np.int64)) for s in shapes]
-    if [int(grid.floats_per_kind[k]) for k in grid.kinds[s2]] != sizes:
+    # The float of each orientation of a row within its chunk: its own, or, for an orientation
+    # that the canonical set leaves out, that of the orientation it copies (M-CANON).
+    within: dict[tuple[int, tuple[int, ...]], NDArray[np.int64]] = {}
+    for kind, shape in {(int(k), s) for k, s in zip(grid.kinds[s2].tolist(), shapes, strict=True)}:
+        if shape != grid.kind_shape(kind):
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the blocks and "
+                "shape of the data, J, L and cross_matrix. The reference reads a whole auto S2 "
+                "chunk at every sigma it holds."
+            )
+        of_kind = np.array([kind], dtype=np.int64)
+        real, stored = grid.real_in(shape)[of_kind], grid.stored_in(shape, of_kind)
+        own = within_chunk(real, stored)[0][:, 0]
+        reads = grid.reads_in(shape, of_kind)
+        within = {**within, (kind, shape): own if reads is None else own[reads[0][0]]}
+    if any((found < 0).any() for found in within.values()):
         raise ValueError(
-            "an internal inconsistency of ESTEL: report it as a bug, with the blocks and "
-            "shape of the data, J, L and cross_matrix. The reference reads a whole auto S2 "
-            "chunk at every sigma it holds."
+            "an internal inconsistency of ESTEL: report it as a bug, with the blocks and shape of "
+            "the data, J, L and cross_matrix. The reference reads a stored auto S2 at every sigma "
+            "it holds."
         )
     s2_floats = np.concatenate(
         [np.zeros(0, dtype=np.int64)]
-        + [start + np.arange(size) for start, size in zip(starts.tolist(), sizes, strict=True)]
+        + [
+            start + within[(int(kind), shape)]
+            for start, kind, shape in zip(starts.tolist(), grid.kinds[s2], shapes, strict=True)
+        ]
     )
     return layout.chunk_starts("var")[var], s2_floats.astype(np.int64)
 
@@ -779,7 +797,7 @@ def check_reference_single_domain(
 
 
 def _check_spectrum(
-    reference: _NormReference, spectrum: SpectrumEstimatorPlan2D, pairs: ChannelPairs
+    reference: _NormReference, spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
 ) -> None:
     """Raise unless ``reference`` holds σᴾˢ for the power spectrum ``spectrum`` of a plan of
     ``STOperator`` whose channel pairs are ``pairs`` (maths.md M-NORM, §1.9): the same n_b, J
@@ -789,7 +807,9 @@ def _check_spectrum(
         raise ValueError(
             "the reference holds no power spectrum, and these statistics hold one: normalise "
             "with statistics computed with the power spectrum (compute_PS=True), with the same "
-            f"n_bins, J and Jmin, {expected._asdict()} (maths.md M-NORM, §1.9)."
+            f"n_bins, J and Jmin, {expected._asdict()}, or build this operator with "
+            "compute_PS=False, as for the statistics of 1D data written before ESTEL computed "
+            "their spectrum (maths.md M-NORM, §1.9)."
         )
     found = reference.spectrum.parameters
     mismatches = [

@@ -50,7 +50,9 @@ way of those of the other scales, S3 and S4 being one Gram product of J L + 1 ro
 
 **Sums, then division.** Every mean is a weighted sum over the pixels divided by a denominator
 of the plan (M-MEAN). The loop takes the sums of a level, stacks them, passes them once to the
-hook ``_loop._global_sum``, read from its module at each call, then divides (``_loop``).
+hook ``_loop._global_sum``, read from its module at each call, then divides (``_loop``). A scale
+with cross pairs of channels passes the sums of its moduli first, for the ε of the cross S1
+(M-S1-EPS).
 
 Missing values are weights (reference, §3.1.1; maths.md OP-27): the field is set to 0 at its
 missing pixels before anything else, so that every intermediate array is finite, and every mean
@@ -70,7 +72,7 @@ from ..backend import _registry
 from ..backend._protocol import Backend
 from ..data._base import Data
 from ..data._moments import modulus
-from ..spectra._estimators import spectrum_floats_2d
+from ..spectra._estimators import spectrum_floats_cartesian
 from ..statistics._layout import GatherSingleDomain, gather_single_domain
 from ..wavelets._operator import WaveletOperatorSingleDomain
 from . import _loop
@@ -163,7 +165,11 @@ def values_single_domain(
                     found, fix = first_layer_centring(
                         backend, w, weights, denominator, pairs, axes, found
                     )
-                piece = _Piece("first", len(found), fix, plan.orientations_at(j3))
+                # In the canonical set (M-CANON): the filter of the low-pass scale is real, and
+                # 1D data with L = 2 keep the first of their two conjugate orientations.
+                lowpass = plan.has_lowpass and j3 == plan.J
+                kept = (0,) if plan.paired and not lowpass else None
+                piece = _Piece("first", len(found), fix, plan.orientations_at(j3), lowpass, kept)
                 pending, pieces = [*pending, *found], [*pieces, piece]
 
             if j3 in plan.second_layer:
@@ -181,11 +187,13 @@ def values_single_domain(
     # The families concatenated in the order of the buffer (reference, §10.5.3, §10.5.9), the S4
     # chunks packed with their real diagonal: no full-grid tensor inside the computation (review
     # rule X5).
-    buffer = compact_buffer(backend, families, gather.s4_packs, filters.s4_pack)
+    buffer = compact_buffer(
+        backend, families, gather.s4_packs, filters.s4_pack, gather.s3_packs, filters.s3_pack
+    )
     if plan.spectrum is not None and filters.spectrum is not None:
         # The power spectrum, the last floats of the buffer (maths.md §1.9, M-FLAT; task T4.1),
         # with the estimators of spectra._estimators, on the field after the standardisation.
-        floats = spectrum_floats_2d(backend, field, plan.spectrum, filters.spectrum)
+        floats = spectrum_floats_cartesian(backend, field, plan.spectrum, filters.spectrum)
         buffer = xp.concat([buffer, floats], axis=1)
     return ScatteringValues(
         buffer=buffer,
@@ -206,6 +214,12 @@ class _Piece(NamedTuple):
     """What corrects them once they are divided (M-COV)."""
     orientations: int = 0
     """For S1 and S2, the orientations of the scale (``STPlanSingleDomain.orientations_at``)."""
+    real: bool = False
+    """For S1 and S2, whether the filter of the scale is real, a cross chunk then giving its real
+    part alone (maths.md M-CANON, "Real filters")."""
+    kept: tuple[int, ...] | None = None
+    """For S1 and S2, the orientations stored, when the scale keeps one of two conjugate
+    orientations (M-CANON); ``None`` for all."""
 
 
 def _collect(
@@ -224,7 +238,7 @@ def _collect(
     others (M-COV) and returns them, in their order."""
     divided = _divide_level(backend, pending, total)
     offset = 0
-    for kind, n, fix, n_orient in pieces:
+    for kind, n, fix, n_orient, real, kept in pieces:
         part, items = divided[offset : offset + n], pending[offset : offset + n]
         offset += n
         if fix is not None:
@@ -233,7 +247,9 @@ def _collect(
         if kind == "moments":
             families = {**families, "moments": [*families["moments"], *part]}
         elif kind == "first":
-            floats = first_layer_floats(backend, part, plan.pairs, gather.first_pairs, (n_orient,))
+            floats = first_layer_floats(
+                backend, part, plan.pairs, gather.first_pairs, (n_orient,), real, kept
+            )
             families = {
                 name: [*v, floats[name]] if name in floats else v for name, v in families.items()
             }

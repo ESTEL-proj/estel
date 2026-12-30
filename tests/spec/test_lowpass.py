@@ -42,7 +42,8 @@ from numpy.typing import NDArray
 from estel._spec import cartesian, common, healpix, tensor_prod
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-LOWPASS")
+# In one worker: the tests share ``_statistics_of``, computed once per process.
+pytestmark = [pytest.mark.maths("M-LOWPASS"), pytest.mark.xdist_group("spec_lowpass")]
 Bool = NDArray[np.bool_]
 SCATTERING = ("S1", "S2", "S3", "S4")
 
