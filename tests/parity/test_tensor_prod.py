@@ -92,8 +92,10 @@ def _operator(data: DataTensorProd, J: Any, **options: Any) -> STOperatorTensorP
     with warnings.catch_warnings():
         # OP-3, tested in tests/scattering: the means that the crop leaves without pixels.
         warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
-        # STL's standardize=False (OP-120), unless the case standardises.
-        return STOperatorTensorProd(data, J, **{"standardize": False, **options})
+        # STL's standardize=False (OP-120), unless the case standardises; without the
+        # spectrum, which the fixtures do not hold (LF10).
+        fixed = {"standardize": False, "compute_PS": False}
+        return STOperatorTensorProd(data, J, **{**fixed, **options})
 
 
 def _scattering_runs() -> list[Any]:

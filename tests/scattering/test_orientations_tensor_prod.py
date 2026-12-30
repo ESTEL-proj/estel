@@ -100,7 +100,7 @@ def test_the_statistics_are_those_of_the_oracle(
     data = _data(field, blocks, pbc, mask)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the means that the crop leaves empty
-        stats = STOperatorTensorProd(data, J, L).apply(data, norm=norm)
+        stats = STOperatorTensorProd(data, J, L, compute_PS=False).apply(data, norm=norm)
     expected = spec.spec_apply_tensor_prod(
         field if mask is None else np.where(mask, 0.0, field),
         blocks, pbc, J, L, mask=mask, norm=norm, flatten=True,
@@ -176,7 +176,7 @@ def test_a_file_with_other_orientations_is_refused(
     selection of var. The rule is changed here for the loading, which computes no statistics and
     leaves nothing in a cache."""
     data = _data(_field(4, 4, 4, 4, 4), (2, 2), [True, True])
-    stats = STOperatorTensorProd(data, [1, 1], [1, 1]).apply(data, norm=norm)
+    stats = STOperatorTensorProd(data, [1, 1], [1, 1], compute_PS=False).apply(data, norm=norm)
     path = tmp_path / "statistics.npz"
     (stats if family is None else stats.select(family=family)).save(path)
     monkeypatch.setattr(
@@ -195,7 +195,8 @@ def test_a_selection_without_s1_is_saved_and_loaded(
     data = _data(_field(5, *(4,) * sum(blocks)), blocks, [True, True])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # terms 0 whatever the data, 4 pixels
-        stats = STOperatorTensorProd(data, [1, 1], [1, 1]).apply(data).select(family=family)
+        operator = STOperatorTensorProd(data, [1, 1], [1, 1], compute_PS=False)
+        stats = operator.apply(data).select(family=family)
     path = tmp_path / "statistics.npz"
     stats.save(path)
     loaded = STStatistics.load(path)
@@ -208,7 +209,7 @@ def test_a_reference_and_a_file_of_two_2d_blocks(tmp_path: Any) -> None:
     blocks, pbc, J, L = (2, 2), [True, True], [1, 1], [1, 2]  # noqa: N806
     target, field = _field(2, 4, 4, 4, 4), _field(3, 4, 4, 4, 4)
     data = _data(target, blocks, pbc)
-    operator = STOperatorTensorProd(data, J, L)
+    operator = STOperatorTensorProd(data, J, L, compute_PS=False)
     first = operator.apply(data, norm="self")
     stored = spec.spec_apply_tensor_prod(target, blocks, pbc, J, L)
     assert first._reference is not None

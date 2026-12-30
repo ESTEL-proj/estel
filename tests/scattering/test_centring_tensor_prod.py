@@ -67,7 +67,8 @@ def _operator(
 ) -> STOperatorTensorProd:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, M-COV: tested below
-        return STOperatorTensorProd(data, J, L, **{"standardize": False, **options})
+        fixed = {"standardize": False, "compute_PS": False}
+        return STOperatorTensorProd(data, J, L, **{**fixed, **options})
 
 
 def _plan(operator: STOperatorTensorProd) -> STPlanTensorProd:
@@ -333,7 +334,7 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
     data = _data(shape, (1, 1), pbc, _missing(shape[2:], *missing) if missing else None)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", UserWarning)
-        operator = STOperatorTensorProd(data, J, [2, 2], standardize=False)
+        operator = STOperatorTensorProd(data, J, [2, 2], standardize=False, compute_PS=False)
     plan = _plan(operator)
     assert plan.one_pixel == one_pixel
     assert len(plan.loop.empty) == n_empty

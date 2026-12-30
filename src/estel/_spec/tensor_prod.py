@@ -54,8 +54,10 @@ standardisation, the reference and the flattening are those of ``common.py``.
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
 the mapping in both directions; the functions of the masked path cite M-MASK-TENSORPROD, an
 entry of ``docs/maths.md``.
-The reductions (OP-44) and the spectrum are not part of tensor products in ESTEL 1.0.0, and are
-not here.
+The spectrum of ``spec_apply_tensor_prod`` (``compute_PS``) is that of ``spectra.py``
+(``spec_spectra_frequency_tensor_prod``; M-PS-TENSORPROD, LF10). The reductions (OP-44) are not part
+of tensor products in ESTEL 1.0.0. ``iso`` is, since LF26 (M-RED-CONJUGATION); the others are
+not.
 """
 
 from __future__ import annotations
@@ -63,18 +65,22 @@ from __future__ import annotations
 import functools
 import itertools
 import math
+import operator
 from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from . import cartesian, common
+from . import cartesian, common, spectra
 
 Array = NDArray[Any]
 Mask = common.Mask
 Statistics = dict[str, Any]
 Scale = tuple[int, ...]
+Entry = tuple[int, int, tuple[Scale, ...]]
+"""An entry of a reduced family at given scales: its two channels, and the orientation of each
+of its filters."""
 
 ORIENTATIONS = {2: 4, 1: 2}
 """The default L of a block in 1.0.0, per number of spatial axes (M-DATA-TENSORPROD,
@@ -2076,12 +2082,17 @@ def spec_apply_tensor_prod(
     ref_batch_mean: bool = False,
     standardize: bool = True,
     cross_matrix: Any = None,
+    compute_PS: bool = False,  # noqa: N803 (STL's name)
+    n_bins: Any = None,
+    Jmin: Any = 0,  # noqa: N803
+    spectrum_method: str = "auto",
     flatten: bool = False,
     covering: bool = True,
 ) -> Statistics:
     """The statistics of a tensor-product field: the whole of ``apply``, in its order (M-ORDER).
     Implements M-DATA-TENSORPROD, M-DEF-TENSORPROD, M-S-TENSORPROD, M-NORM-TENSORPROD, M-COV,
-    and M-MOM, M-STD and M-FLAT over the spatial axes of every block together.
+    M-PS-TENSORPROD ("In the scattering operator"), and M-MOM, M-STD and M-FLAT over the spatial
+    axes of every block together.
 
     1. promotion to ``(Nb, Nc, …)``, J and L per block, and channel pairs (M-DATA-TENSORPROD,
     M-DEF-TENSORPROD,
@@ -2105,6 +2116,14 @@ def spec_apply_tensor_prod(
     ``"mean_pre_std"`` and ``"std_pre_std"``. ``norm`` is ``"self"`` by default and ``standardize``
     is True by default (M-DEF-TENSORPROD, OP-120).
 
+    With ``compute_PS`` (False by default, as in ``cartesian.spec_apply``), the result also holds
+    the power spectrum under ``"PS"``, ``(Nb, Nc, Nc, n'_0, …)``: that of
+    ``spectra.spec_spectra_frequency_tensor_prod`` on the field at full resolution after the
+    standardisation, its missing pixels NaN, with the J of the operator, the pairs of
+    ``cross_matrix``, ``Jmin``, ``n_bins`` and ``spectrum_method``. It is divided by
+    σᴾˢ_{c1}(b) σᴾˢ_{c2}(b), σᴾˢ_c(b) = √PS_ref[c, c, b] at each joint bin b (M-NORM), and comes
+    last in the vector, its joint bins in row-major order (M-CANON, "The vector").
+
     With missing data, ``mask`` or the NaN of a single map (``spec_read_mask_tensor_prod``), the
     statistics are those of M-MASK-TENSORPROD (also implemented): the missing pixels are set to 0
     before anything else, x ← (1 - m⁽⁰⁾) x (OP-27); steps 2 and 3 are taken over Ω_0 minus m⁽⁰⁾,
@@ -2124,7 +2143,12 @@ def spec_apply_tensor_prod(
         raise ValueError('norm="self" takes no reference (M-NORM).')
     if norm == "ref" and ref is None:
         raise ValueError('norm="ref" needs a reference (M-NORM).')
-    common._check_normalization(cross_matrix, norm)
+    common._check_normalization(cross_matrix, norm, bool(compute_PS))
+    if not compute_PS and (n_bins is not None or Jmin != 0 or spectrum_method != "auto"):
+        raise ValueError(
+            "n_bins, Jmin and spectrum_method act only with compute_PS=True (M-PS-2D); pass "
+            "compute_PS=True or leave them at their defaults."
+        )
 
     full_turn = None
     if covering:
@@ -2163,19 +2187,43 @@ def spec_apply_tensor_prod(
     )
     if full_turn is not None:
         out["full_turn"] = full_turn
+    if compute_PS:  # on the field after the standardisation, as cartesian.spec_apply
+        field = common.spec_standardize(x, sum(blocks), invalid)[0] if standardize else x
+        if invalid is not None:
+            field = np.where(invalid, np.nan, field)
+        out["PS"] = spectra.spec_spectra_frequency_tensor_prod(
+            field, blocks, periodic, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
+        )["PS"]
     out["reference"] = None
     if norm != "none":  # 5
         # ref is None exactly with norm="self", checked above (M-NORM).
         reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
-        out = {
-            **spec_normalize_lowpass_tensor_prod(out, reference, n_scales),
-            "reference": reference,
-        }
+        normalized = spec_normalize_lowpass_tensor_prod(out, reference, n_scales)
+        if compute_PS:
+            normalized["PS"] = _normalize_spectrum(out["PS"], reference["sigma_PS"])
+        out = {**normalized, "reference": reference}
     if flatten:  # 6
         sets = spec_canonical_sets_tensor_prod(
             blocks, n_scales, n_orient, x.shape[1], cross_matrix, full_turn
         )
         out["vector"] = common.spec_flatten_canonical(out, sets)
+    return out
+
+
+def _normalize_spectrum(ps: Array, sigma_ps: Array) -> Array:
+    """PS[c1, c2, b] / (σᴾˢ_{c1}(b) σᴾˢ_{c2}(b)) at every joint bin b: the row PS of M-NORM.
+    ``ps`` is ``(Nb, Nc, Nc, n'_0, …)`` and ``sigma_ps`` ``(Nr, Nc, n'_0, …)``, Nr = Nb or 1."""
+    if sigma_ps.shape[1:] != (ps.shape[1], *ps.shape[3:]):
+        raise ValueError(
+            f"the reference's sigma_PS has shape {sigma_ps.shape}, but the statistics have "
+            f"{ps.shape[1]} channel(s) and the joint bins {ps.shape[3:]} (M-NORM, "
+            "M-PS-TENSORPROD); pass the reference of statistics with the same channels and bins."
+        )
+    out = np.array(ps)
+    with np.errstate(invalid="ignore"):  # NaN where no pair or no sigma_PS exists
+        for c1 in range(ps.shape[1]):
+            for c2 in range(ps.shape[1]):
+                out[:, c1, c2] = ps[:, c1, c2] / (sigma_ps[:, c1] * sigma_ps[:, c2])
     return out
 
 
@@ -2216,3 +2264,429 @@ def spec_canonical_sets_tensor_prod(
     """
     conjugate = spec_conjugate_blocks_tensor_prod(blocks, L)
     return common.spec_canonical_sets(J, L, conjugate, n_channels, cross_matrix, full_turn)
+
+
+# ---------------------------------------------------------------------- iso
+#
+# M-RED-CONJUGATION, "Tensor products (LF26)" (docs/maths.md, §1.20). Nothing above calls these
+# functions, ``spec_apply_tensor_prod`` having no reductions, and
+# no reference value comes from them.
+
+
+def spec_iso_blocks_tensor_prod(blocks: Sequence[int], iso: bool | Sequence[int]) -> list[int]:
+    """The blocks that ``iso`` averages over, in increasing order. Implements M-RED-CONJUGATION
+    ("Tensor products", "The blocks averaged").
+
+    ``True`` names every 2D block and no 1D block, ``False`` none, and a sequence the blocks at
+    these positions, in any order: a 2D block is averaged over its rotations, a 1D block over
+    time reversal.
+    """
+    blocks = _check_blocks(blocks)
+    if isinstance(iso, (bool, np.bool_)):
+        return [a for a, n_axes in enumerate(blocks) if n_axes == 2] if iso else []
+    if any(isinstance(a, (bool, np.bool_)) for a in iso):
+        raise ValueError(
+            f"iso={iso!r} holds a boolean: a sequence names the positions of the blocks to "
+            "average, for example (0, 1), not one flag per block (M-RED-CONJUGATION)."
+        )
+    named = [operator.index(a) for a in iso]
+    if len(set(named)) != len(named) or not all(0 <= a < len(blocks) for a in named):
+        raise ValueError(
+            f"iso={iso!r}: pass True, False, or the positions of the blocks to average, each once "
+            f"and between 0 and {len(blocks) - 1} (M-RED-CONJUGATION)."
+        )
+    return sorted(named)
+
+
+def _of_one_block(blocks: tuple[int, ...], iso: bool | Sequence[int]) -> bool:
+    """Whether ``iso`` is that of one 2D or 1D block alone (``common.spec_iso_conjugation``): a 2D
+    block averaged, or a 1D block with ``iso=True``. Time reversal, asked by the position of a 1D
+    block, is not the ``iso`` of 1D data."""
+    if blocks == (2,):
+        return bool(spec_iso_blocks_tensor_prod(blocks, iso))
+    return blocks == (1,) and isinstance(iso, (bool, np.bool_)) and bool(iso)
+
+
+def _turns(
+    blocks: Sequence[int],
+    L: Sequence[int],  # noqa: N803
+    full_turn: Sequence[bool] | None,
+    averaged: Sequence[int],
+) -> tuple[list[int], list[int]]:
+    """For each block, n_a, the length of its orientation axis, and N_a, the number of its
+    orientations with both signs of frequency: 2 L_a rotations over [0, 2π) for a 2D block, 2 for
+    a 1D block (M-RED-CONJUGATION, "Orientations over the full turn"). A block with
+    n_a = N_a / 2 carries one sign. Raises when the average over ``averaged`` needs filters that are
+    not computed."""
+    n_orient = spec_orientation_axes_tensor_prod(L, full_turn)
+    turn = [2 * int(n) if n_axes == 2 else 2 for n_axes, n in zip(blocks, L, strict=True)]
+    one_sign = [a for a in range(len(turn)) if n_orient[a] < turn[a]]
+    if len(one_sign) > 1 and set(one_sign) & set(averaged):
+        advice = (
+            "Pass L = 2 in every 1D block, and compute the statistics with covering=True."
+            if 2 in blocks
+            else "Pass L = 2 in every 1D block but one."
+        )
+        raise ValueError(
+            f"iso over the blocks {list(averaged)} needs filters that are not computed: the blocks "
+            f"{one_sign} each carry one sign of frequency only (M-RED-CONJUGATION, "
+            "M-ORIENT-TENSORPROD). " + advice
+        )
+    return n_orient, turn
+
+
+def _conjugate_filter(
+    j: Scale,
+    m: Scale,
+    J: Sequence[int],  # noqa: N803
+    turn: Sequence[int],
+) -> Scale:
+    """The orientation of the conjugate of the filter (j, m): half a turn in every block that j
+    takes at a wavelet scale (M-RED-CONJUGATION, "Orientations over the full turn")."""
+    return tuple(
+        (m_a + n // 2) % n if j_a < J_a else m_a
+        for j_a, m_a, J_a, n in zip(j, m, J, turn, strict=True)
+    )
+
+
+def _computed_filter(
+    j: Scale,
+    m: Scale,
+    J: Sequence[int],  # noqa: N803
+    n_orient: Sequence[int],
+    turn: Sequence[int],
+) -> tuple[Scale, bool]:
+    """The orientation, on the axes of the full grids, of the filter (j, m) or of its conjugate,
+    whichever is computed, and whether it is the conjugate."""
+    if all(m_a < n for m_a, n in zip(m, n_orient, strict=True)):
+        return m, False
+    other = _conjugate_filter(j, m, J, turn)
+    if not all(m_a < n for m_a, n in zip(other, n_orient, strict=True)):
+        raise AssertionError(f"neither the filter {m} of the scale {j} nor its conjugate exists.")
+    return other, True
+
+
+def _scale_groups(family: str, J: Sequence[int]) -> list[tuple[Scale, ...]]:  # noqa: N803
+    """The scales of the filters of each entry of a family, the last filter last: every scale up
+    to J_a in each block, j₂ ≤ j₃ and j₁ ≤ j₂ ≤ j₃ (M-IDX-TENSORPROD, M-LOWPASS)."""
+    scales = list(np.ndindex(*(n + 1 for n in J)))
+    groups: list[tuple[Scale, ...]] = [(j,) for j in scales]
+    for _ in range(common.N_SCALE_AXES[family] - 1):  # one coarser filter at a time
+        groups = [
+            (*group, j)
+            for group in groups
+            for j in scales
+            if spec_precedes_tensor_prod(group[-1], j)
+        ]
+    return groups
+
+
+def _reduced_orientations(
+    group: tuple[Scale, ...],
+    J: Sequence[int],  # noqa: N803
+    n_orient: Sequence[int],
+    averaged: Sequence[int],
+) -> list[tuple[tuple[int, ...], tuple[Scale, ...]]]:
+    """The orientation entries of a reduced family at one group of scales: each its index on the
+    reduced axes, and one orientation of each filter that it stands for, that of the first filter
+    being 0 in the averaged blocks (M-RED-CONJUGATION, "Layout"). A block at its low-pass scale
+    has the index 0 alone."""
+    # Every axis of every filter: those of the first filter in the averaged blocks are dropped.
+    sizes = [
+        1 if (i == 0 and a in averaged) or j[a] == J[a] else n_orient[a]
+        for i, j in enumerate(group)
+        for a in range(len(J))
+    ]
+    n_blocks = len(J)
+    entries = []
+    for m in np.ndindex(*sizes):
+        filters = tuple(m[start : start + n_blocks] for start in range(0, len(m), n_blocks))
+        first = tuple(m[a] for a in range(n_blocks) if a not in averaged)
+        entries.append(((*first, *m[n_blocks:]), filters))
+    return entries
+
+
+def _iso_average(stats: Statistics, blocks: Sequence[int], averaged: Sequence[int]) -> Statistics:
+    """``iso`` over the blocks ``averaged``, whatever their number: the sum of M-RED-CONJUGATION
+    ("Tensor products", "The average"), term by term."""
+    J, L = stats["J"], stats["L"]  # noqa: N806
+    n_orient, turn = _turns(blocks, L, stats.get("full_turn"), averaged)
+    n_blocks = len(blocks)
+    kept_axes = [n_orient[a] for a in range(n_blocks) if a not in averaged]
+    out = dict(stats)
+    for family, n_filters in common.N_SCALE_AXES.items():
+        x = np.asarray(stats[family])
+        scale_shape = x.shape[3 : 3 + n_filters * n_blocks]
+        shape = (*x.shape[:3], *scale_shape, *kept_axes, *n_orient * (n_filters - 1))
+        reduced = np.full(shape, np.nan, dtype=complex)
+        for group in _scale_groups(family, J):
+            at: tuple[Any, ...] = (*(slice(None),) * 3, *itertools.chain(*group))
+            # One element per combination of turns of the averaged blocks; none in a block where
+            # no filter is a wavelet, that is where the first filter is at its low-pass scale.
+            turns = [
+                range(turn[a]) if a in averaged and group[0][a] < J[a] else range(1)
+                for a in range(n_blocks)
+            ]
+            n_terms = math.prod(len(steps) for steps in turns)
+            for index, filters in _reduced_orientations(group, J, n_orient, averaged):
+                total = np.zeros(x.shape[:3], dtype=complex)
+                for step in itertools.product(*turns):
+                    orientations: list[int] = []
+                    conjugated = False
+                    for j, m in zip(group, filters, strict=True):
+                        turned = tuple(
+                            (m[a] + step[a]) % turn[a] if j[a] < J[a] else m[a]
+                            for a in range(n_blocks)
+                        )
+                        # A first filter enters through its modulus, that of its conjugate; the
+                        # flag of the last filter is the one that remains.
+                        ell, conjugated = _computed_filter(j, turned, J, n_orient, turn)
+                        orientations.extend(ell)
+                    term = x[(*at, *orientations)]
+                    total += np.conj(term) if conjugated else term
+                reduced[(*at, *index)] = total / n_terms
+        # With every block averaged, each term comes with its conjugate.
+        out[family] = reduced.real if len(averaged) == n_blocks else reduced
+    return out
+
+
+def spec_iso_tensor_prod(
+    stats: Statistics, blocks: Sequence[int], iso: bool | Sequence[int] = True
+) -> Statistics:
+    """The statistics of a tensor product averaged over the rotations of its 2D blocks, and over
+    time reversal in its 1D blocks where asked. Implements M-RED-CONJUGATION ("Tensor products").
+
+    ``stats`` is the result of ``spec_apply_tensor_prod``, normalised or not, with its ``"J"``,
+    ``"L"`` and, with ``covering=True``, ``"full_turn"``; ``iso`` is read by
+    ``spec_iso_blocks_tensor_prod``.
+
+    Write the orientation of each filter over the full turn: m_a in 0 … 2 L_a - 1 for a 2D
+    block, 0 or 1 for a 1D block. Half a turn in every block at a wavelet scale gives the
+    conjugate filter: the conjugate coefficient for the last filter, the same one for a first
+    filter. So every orientation over the full turn is read on the full grids, though one block
+    holds only half of its own. The reduced value is the mean over every combination of turns of
+    the averaged blocks, a turn acting on all the filters of the coefficient at once.
+
+    The averaged blocks lose the orientation axis of the first filter; the axes of the other
+    filters hold there their difference with it. S1 and S2 have the axes of the other blocks
+    alone; S3 is ``[c1, c2, *j2, *j3, *l2, *l3]`` and S4
+    ``[c1, c2, *j1, *j2, *j3, *l1, *l2, *l3]``, with l2 of S3 and l1 of S4 in the other blocks
+    alone. A filter at the low-pass scale of a block has the index 0 there. The arrays are real
+    when every block is averaged, complex otherwise.
+
+    A product of one block has the ``iso`` of its geometry (``common.spec_iso_conjugation``): the
+    real parts in 2D, the statistics of L = 1 in 1D.
+    """
+    blocks = _check_blocks(blocks)
+    averaged = spec_iso_blocks_tensor_prod(blocks, iso)
+    if _of_one_block(blocks, iso):
+        return common.spec_iso_conjugation(stats, rotation=blocks == (2,))
+    if not averaged:
+        return dict(stats)
+    return _iso_average(stats, blocks, averaged)
+
+
+def spec_canonical_sets_iso_tensor_prod(
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    iso: bool | Sequence[int] = True,
+    n_channels: int = 1,
+    cross_matrix: Any = None,
+    full_turn: Sequence[bool] | None = None,
+) -> dict[str, dict[str, Array]]:
+    """The canonical set of the statistics that ``spec_iso_tensor_prod`` returns, entry by entry,
+    without the batch axis. Implements M-RED-CONJUGATION ("Tensor products", "Canonical set").
+
+    For each family, the arrays ``"exists"``, ``"kept"``, ``"source"``, ``"conjugated"`` and
+    ``"real"`` of ``common.spec_canonical_sets``, on the reduced grid. Two entries are in one
+    group when a chain of these identities links them:
+
+    1. half a turn of one filter in every block where it is a wavelet: a copy for a first
+       filter, a conjugate for the last one;
+    2. S4 at j₁ = j₂ is Hermitian: its two channels and its two first filters exchanged give the
+       conjugate;
+    3. a last filter with no wavelet is real: the entry is its own conjugate; so is an auto S1
+       or S2.
+
+    After each, the averaged blocks are turned back so that the first filter is at 0, which
+    changes no reduced value. A group keeps its first entry in the row-major order; an entry that
+    is its own conjugate is real. A product of one block has the set of its geometry
+    (``common.spec_canonical_sets_reduced``), with its two more arrays, ``"negated"`` and
+    ``"imaginary"``, False everywhere after ``iso``.
+    """
+    blocks = _check_blocks(blocks)
+    averaged = spec_iso_blocks_tensor_prod(blocks, iso)
+    if _of_one_block(blocks, iso):
+        return common.spec_canonical_sets_reduced(
+            int(J[0]), int(L[0]), blocks == (2,), n_channels, cross_matrix, iso=True
+        )
+    return _iso_sets(blocks, J, L, averaged, n_channels, cross_matrix, full_turn)
+
+
+def _iso_sets(
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    averaged: Sequence[int],
+    n_channels: int,
+    cross_matrix: Any,
+    full_turn: Sequence[bool] | None,
+) -> dict[str, dict[str, Array]]:
+    """``spec_canonical_sets_iso_tensor_prod`` for the blocks ``averaged``, whatever their
+    number."""
+    n_orient, turn = _turns(blocks, L, full_turn, averaged)
+    n_blocks = len(blocks)
+    pairs = common._channel_pairs(cross_matrix, n_channels)
+    kept_axes = [n_orient[a] for a in range(n_blocks) if a not in averaged]
+
+    def turned_back(
+        group: tuple[Scale, ...], filters: list[Scale], conjugated: bool
+    ) -> tuple[tuple[Scale, ...], bool]:
+        # The entry of the reduced grid that equals the one of these orientations, and whether it
+        # is its conjugate.
+        m = list(filters)
+        others = [0 if a in averaged else m[0][a] for a in range(n_blocks)]
+        if not all(m_a < n for m_a, n in zip(others, n_orient, strict=True)):
+            m[0] = _conjugate_filter(group[0], m[0], J, turn)
+            conjugated ^= len(m) == 1
+        origin = [m[0][a] if a in averaged else 0 for a in range(n_blocks)]
+        for i, j in enumerate(group):
+            m[i] = tuple(
+                (m[i][a] - origin[a]) % turn[a] if j[a] < J[a] else m[i][a] for a in range(n_blocks)
+            )
+            if i > 0:
+                m[i], other = _computed_filter(j, m[i], J, n_orient, turn)
+                conjugated ^= other and i == len(m) - 1
+        return tuple(m), conjugated
+
+    def partners(family: str, group: tuple[Scale, ...], entry: Entry) -> list[tuple[Entry, bool]]:
+        c1, c2, filters = entry
+        last = len(filters) - 1
+        found = []
+        for i, j in enumerate(group):
+            m = list(filters)
+            m[i] = _conjugate_filter(j, m[i], J, turn)
+            back, conjugated = turned_back(group, m, i == last)
+            found.append(((c1, c2, back), conjugated))
+        if family == "S4" and group[0] == group[1]:
+            back, conjugated = turned_back(group, [filters[1], filters[0], filters[2]], True)
+            found.append(((c2, c1, back), conjugated))
+        # A last filter with no wavelet is its own conjugate: the loop above gives it.
+        if last == 0 and c1 == c2:
+            found.append((entry, True))
+        return found
+
+    sets: dict[str, dict[str, Array]] = {}
+    for family, n_filters in common.N_SCALE_AXES.items():
+        shape = (
+            *(n_channels,) * 2,
+            *[n + 1 for n in J] * n_filters,
+            *kept_axes,
+            *n_orient * (n_filters - 1),
+        )
+        out = {key: np.zeros(shape, dtype=bool) for key in ("exists", "kept", "conjugated", "real")}
+        out["source"] = np.full(shape, -1, dtype=np.int64)
+        channels = [
+            (c1, c2)
+            for c1, c2 in np.ndindex(n_channels, n_channels)
+            if pairs[min(c1, c2), max(c1, c2)] and (c1 <= c2 or n_filters > 1)  # M-CHAN
+        ]
+        for group in _scale_groups(family, J):
+            position = {
+                (c1, c2, filters): (c1, c2, *itertools.chain(*group), *index)
+                for c1, c2 in channels
+                for index, filters in _reduced_orientations(group, J, n_orient, averaged)
+            }
+            seen: set[Entry] = set()
+            for start in position:  # the row-major order of the reduced grid
+                if start in seen:
+                    continue
+                # For each entry of the group, whether it is a copy of ``start``, its conjugate,
+                # or both.
+                ways: dict[Entry, set[bool]] = {start: {False}}
+                queue = [(start, False)]
+                while queue:
+                    entry, conjugated = queue.pop()
+                    for other, conj in partners(family, group, entry):
+                        if conjugated ^ conj not in ways.setdefault(other, set()):
+                            ways[other].add(conjugated ^ conj)
+                            queue.append((other, conjugated ^ conj))
+                seen.update(ways)
+                for entry, how in ways.items():
+                    at = position[entry]
+                    out["exists"][at] = True
+                    out["kept"][at] = entry == start
+                    out["source"][at] = np.ravel_multi_index(position[start], shape)
+                    out["real"][at] = len(how) == 2
+                    out["conjugated"][at] = how == {True}
+        sets[family] = out
+    return sets
+
+
+def spec_canonical_counts_iso_tensor_prod(
+    blocks: Sequence[int],
+    J: Sequence[int],  # noqa: N803
+    L: Sequence[int],  # noqa: N803
+    iso: bool | Sequence[int] = True,
+    full_turn: Sequence[bool] | None = None,
+) -> dict[str, dict[str, dict[str, int]]]:
+    """The numbers of canonical entries of S1 to S4 after ``iso``, and of the reals they give to
+    the vector, from the closed forms, without building a grid. Implements M-RED-CONJUGATION
+    ("Tensor products", "Counts").
+
+    ``counts[pair][family]`` with ``"kept"`` and ``"floats"``, for ``pair`` ``"auto"`` (one
+    channel) or ``"cross"`` (one pair c₁ < c₂, both channel orders together), as
+    ``common.spec_canonical_counts``. ``mean`` and ``var`` add one real each per channel.
+    """
+    blocks = _check_blocks(blocks)
+    averaged = set(spec_iso_blocks_tensor_prod(blocks, iso))
+    n_orient, turn = _turns(blocks, L, full_turn, sorted(averaged))
+    counts = {
+        pair: {family: {"kept": 0, "floats": 0} for family in common.SCATTERING}
+        for pair in ("auto", "cross")
+    }
+
+    def wavelets(j: Scale) -> set[int]:
+        return {a for a in range(len(blocks)) if j[a] < J[a]}
+
+    def r(j: Scale) -> int:  # the filters of the scale j, a filter and its conjugate being one
+        blocks_j = wavelets(j)
+        paired = bool(blocks_j) and all(n_orient[a] == turn[a] for a in blocks_j)
+        return math.prod(n_orient[a] for a in blocks_j) // (2 if paired else 1)
+
+    def add(pair: str, family: str, kept: int, floats: int) -> None:
+        counts[pair][family]["kept"] += kept
+        counts[pair][family]["floats"] += floats
+
+    for family in common.SCATTERING:
+        for group in _scale_groups(family, J):
+            first, last = wavelets(group[0]), wavelets(group[-1])
+            n_turns = math.prod(turn[a] for a in averaged & first)
+            all_averaged = first <= averaged
+            real = all_averaged or not last
+            product = math.prod(r(j) for j in group)
+            # Half a turn in every block changes no entry when all the wavelets are averaged.
+            n = product * (2 if all_averaged and first else 1) // n_turns
+            floats = n if real else 2 * n
+            if family in ("S1", "S2"):
+                add("auto", family, n, n)
+                add("cross", family, n, floats)
+            elif family == "S3" or group[0] != group[1]:
+                add("auto", family, n, floats)
+                add("cross", family, 2 * n, 2 * floats)
+            else:
+                add("cross", family, n, floats)
+                # The turns g for which exchanging the first filters, then turning by g, leaves
+                # some entries unchanged: r(j₁) r(j₃) of them for each.
+                half = 2 ** len((averaged & first) - last)  # 0 or half a turn in each block
+                conjugating = half if last and last <= averaged else 0
+                n_fixing = half + conjugating
+                if first and not last and all_averaged and all(turn[a] % 4 == 0 for a in first):
+                    n_fixing += 2 ** len(first)  # a quarter of a turn, or three, in each block
+                fixed = r(group[0]) * r(group[-1])
+                kept = (n + fixed * n_fixing // n_turns) // 2
+                if not real:
+                    floats = (product + fixed * conjugating) // n_turns
+                add("auto", family, kept, kept if real else floats)
+    return counts

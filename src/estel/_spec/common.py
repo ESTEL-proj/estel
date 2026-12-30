@@ -301,7 +301,8 @@ def spec_reference(stats: Statistics, ref_batch_mean: bool = False) -> Statistic
     Nr = 1; otherwise Nr = Nb. A channel without auto statistics has sigma = NaN (OP-30).
 
     With the spectrum (a family ``PS`` in ``stats``), the reference also holds ``sigma_PS``,
-    ``(Nr, Nc, n_b)``, with ``sigma_PS_c(b) = √PS[c, c, b]``, of the batch mean of the auto
+    ``(Nr, Nc, n_b)``, one bin axis per block in a tensor product (M-PS-TENSORPROD), with
+    ``sigma_PS_c(b) = √PS[c, c, b]``, of the batch mean of the auto
     spectra with ``ref_batch_mean`` (M-PS-2D, "In the scattering operator"); a channel without
     auto spectrum has sigma_PS = NaN (OP-30).
     """
@@ -1078,7 +1079,8 @@ def spec_flatten_canonical(
 # with these functions, and the references come from them. ``spec_iso_lowpass`` and
 # ``spec_angular_fourier_lowpass``, the definitions of STL, stay: the tests compare them with STL's
 # fixtures, and ``spec_iso_conjugation`` takes its averages from the first. They are for 2D, 1D and
-# HEALPix data, one block; ``iso`` on tensor products is LF26.
+# HEALPix data, one block; ``iso`` on tensor products is
+# ``tensor_prod.spec_iso_tensor_prod`` (LF26).
 
 
 def _check_not_rotation(stats: Statistics) -> None:

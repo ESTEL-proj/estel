@@ -69,11 +69,15 @@ class Run:
             J, L = cast(Any, case.J), cast(Any, case.L)  # noqa: N806 (maths.md notation)
             start = time.perf_counter()
             if case.tensor_prod and case.defaults:
-                # The default path of a tensor product (LF62): the standardisation on.
-                self.operator = estel.STOperatorTensorProd(self.data, list(J), list(L))
+                # The default path of a tensor product (LF62): the standardisation on. Without
+                # the spectrum, on by default since LF10: the oracle of the benchmark, that
+                # of tools/make_reference.py, does not compute it for tensor products.
+                self.operator = estel.STOperatorTensorProd(
+                    self.data, list(J), list(L), compute_PS=False
+                )
             elif case.tensor_prod:
                 self.operator = estel.STOperatorTensorProd(
-                    self.data, list(J), list(L), standardize=False
+                    self.data, list(J), list(L), standardize=False, compute_PS=False
                 )
             elif case.defaults:
                 # The default path (P2B-04): the standardisation on and, on 1D and 2D data, the

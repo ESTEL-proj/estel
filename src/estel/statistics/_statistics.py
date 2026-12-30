@@ -44,10 +44,18 @@ from ..scattering._plan import (
     build_plan_single_domain,
     build_statistics_plan_tensor_prod,
 )
+from ..spectra._tensor_prod import SpectrumEstimatorPlanTensorProd
 from ..wavelets._checks import _is_int
 from . import _layout as compact
 from ._arrays import constant, device_of, dtype_name
-from ._grid import CONJUGATED, N_FILTERS, NEGATED, OTHER_ORDER, FamilyGrid
+from ._grid import (
+    CONJUGATED,
+    N_FILTERS,
+    NEGATED,
+    OTHER_ORDER,
+    FamilyGrid,
+)
+from ._iso_tensor_prod import IsoBlocksTensorProd
 from ._layout import Chunked, Copy, FamilyChunks, Layout, Pack, Take, Unpack
 from ._normalization import (
     NORMS,
@@ -62,14 +70,15 @@ from ._reduced_set import Reduction
 from ._reductions import ORIENTATION_AXES, SCALE_AXES, SCALES
 from ._reductions import angular_fourier as reduce_angular_fourier
 from ._reductions import iso as reduce_iso
+from ._reductions import iso_tensor_prod as reduce_iso_tensor_prod
 from ._reductions import scale_cosine as reduce_scale_cosine
 
 
 class _Reductions(NamedTuple):
     """The reductions applied by ``reduce``, in the order of M-NORM ("Order of operations")."""
 
-    iso: bool = False
-    """Whether ``iso`` was applied."""
+    iso: bool | tuple[int, ...] = False
+    """Whether ``iso`` was applied; on a tensor product, True or the blocks it was given."""
     angular_fourier: int | None = None
     """The harmonics kept by ``angular_fourier``, or ``None``."""
     scale_cosine: tuple[int, int] | None = None
@@ -236,20 +245,23 @@ class STStatistics:
         return compact.full_grid(self._backend_object(), self._buffer, self._layout, grid.name)
 
     @property
-    def bin_centers(self) -> NDArray[np.float64]:
+    def bin_centers(self) -> NDArray[np.float64] | tuple[NDArray[np.float64], ...]:
         """The centres of the bins of the power spectrum ``"PS"``, the coordinate of its axis
         ``bin``, in cycles per pixel: c_b (maths.md §1.19, M-PS-FREQ; §2.7, M-PS-1D). c_b is the
         centre of the window of the bin in ln f, not the mean frequency of its modes, which lies
         higher: with 3 bins per octave, the default from J = 3, the average of ln f over the
         window is ln(1.113 c_b) in 2D and ln(1.055 c_b) in 1D. At equal J, J_min and number of
         bins the centres do not depend on the size of the map. A read-only NumPy float64 array:
-        one entry per position of the axis ``bin``, those kept by ``select``. Statistics without
+        one entry per position of the axis ``bin``, those kept by ``select``. On a tensor product, a
+        tuple of such arrays, one per block, the coordinates of its axes ``bin[0]``, ``bin[1]`` …;
+        with two blocks or more, the first centre of each is 0, that of the low-pass bin (maths.md
+        §3.13, M-PS-TENSORPROD). Statistics without
         the spectrum raise, and so do those whose axis ``bin`` an integer dropped
         (``select(bin=b)``): select ``bin=[b]`` to keep the axis."""
         spectrum = self._plan._spectrum_plan
         if spectrum is None or "PS" not in self._layout.names:
             hint = (
-                "compute them with compute_PS=True (1D and 2D data)"
+                "compute them with compute_PS=True (1D and 2D data and their tensor products)"
                 if spectrum is None
                 else "select the family PS as well"
             )
@@ -257,6 +269,9 @@ class STStatistics:
                 f"bin_centers: these statistics hold no power spectrum (PS); {hint} "
                 "(maths.md §1.9)."
             )
+        if isinstance(spectrum, SpectrumEstimatorPlanTensorProd):
+            # ``select`` takes the channels of a tensor product only, never its bins (LF44).
+            return tuple(block.centers for block in spectrum.blocks())
         grid = self._grid("PS")
         if "bin" not in grid.axes:
             raise ValueError(
@@ -435,7 +450,7 @@ class STStatistics:
     def reduce(
         self,
         *,
-        iso: bool = False,
+        iso: bool | Sequence[int] = False,
         angular_fourier: bool = False,
         angular_harmonics: int | None = None,
         scale_cosine: bool = False,
@@ -448,7 +463,8 @@ class STStatistics:
         The power spectrum passes through every reduction unchanged (maths.md §1.9,
         "Reductions"): statistics that hold it alone come back as they are. Reduce once, with
         every reduction wanted: reduced statistics are not reduced again.
-        The reductions are not defined on the statistics of a tensor product: they raise.
+        On the statistics of a tensor product, ``iso`` alone is defined (M-RED-CONJUGATION,
+        "Tensor products"); ``angular_fourier`` and ``scale_cosine`` raise (OP-44).
 
         The orientations of 2D data and the gauges of HEALPix data cover [0, π), and a filter
         turned by π gives the conjugate coefficient; ``iso`` and ``angular_fourier`` count it
@@ -462,7 +478,7 @@ class STStatistics:
 
         Parameters
         ----------
-        iso : bool
+        iso : bool or sequence of int
             M-RED-ISO, on 2D and HEALPix data: S1 and S2 averaged over the orientations, S3 and S4
             averaged over the first orientation at fixed orientation differences modulo L, and the
             real part taken:
@@ -470,6 +486,15 @@ class STStatistics:
             when every orientation turns by π / L. A filter at the low-pass
             scale J has one orientation: a term is averaged over those of its
             wavelets only, its difference along the axis of that filter being 0 (M-LOWPASS).
+            On a tensor product, ``True`` averages over the rotations of every 2D block, over
+            [0, 2π), each block turned independently of the others, and over nothing in the 1D
+            blocks: space-time statistics keep the direction of propagation, in their imaginary
+            parts. A sequence of block positions, for example ``(0, 1)``, averages over exactly
+            those blocks: a 2D block over its rotations, a 1D block over time reversal, with a
+            ``UserWarning``. The first filter loses the orientation axes of the averaged blocks, and
+            the others hold there their difference with it. An empty sequence averages over no
+            block. An average that needs filters which the
+            operator does not compute raises.
         angular_fourier : bool
             M-RED-ANG: an orthonormal DFT over the orientation axes of S3 and S4, keeping the
             first ``angular_harmonics`` harmonics. After ``iso`` it is over the L orientation
@@ -492,28 +517,42 @@ class STStatistics:
         scale_harmonics, dj : int or None
             Between 1 and J, and J by default.
         """
-        if not self._plan._reducible:
+        product = isinstance(self._plan, STPlanTensorProd)
+        if product and (angular_fourier or scale_cosine):
             raise ValueError(
-                "reduce(): the reductions iso, angular_fourier and scale_cosine are written for "
-                "one scale and one orientation axis per layer, and are not defined on the "
-                "statistics of a tensor product in ESTEL 1.0.0 (maths.md M-NORM-TENSORPROD, "
-                "OP-44); their definition on products is LF26. Use the statistics as they are, "
-                "with to_vector or select."
+                "reduce(): angular_fourier and scale_cosine are written for one scale and one "
+                "orientation axis per layer, and are not defined on the statistics of a tensor "
+                "product (maths.md M-NORM-TENSORPROD, OP-44); their definition on products is "
+                "LF68. Use reduce(iso=True), or the statistics as they are, with to_vector or "
+                "select."
             )
         state = self._reductions
         if state != _NO_REDUCTION:
             raise ValueError(
-                f"reduce(): these statistics were already reduced ({_applied(state)}); call "
-                "reduce once, on statistics that were not reduced, with every reduction wanted, "
-                "for example reduce(iso=True, angular_fourier=True, scale_cosine=True)."
+                f"reduce(): these statistics were already reduced ({_applied(state, self._plan)}); "
+                "call reduce once, on statistics that were not reduced, "
+                + (
+                    "with every block to average, for example reduce(iso=True)."
+                    if product
+                    else "with every reduction wanted, for example reduce(iso=True, "
+                    "angular_fourier=True, scale_cosine=True)."
+                )
             )
+        if product and not isinstance(iso, bool | np.bool_):
+            n_blocks = len(cast(STPlanTensorProd, self._plan).block_geometries)
+            iso = _block_positions_tensor_prod(iso, n_blocks)
         for name, flag in (
-            ("iso", iso),
+            ("iso", iso if not product else bool(iso)),
             ("angular_fourier", angular_fourier),
             ("scale_cosine", scale_cosine),
         ):
             if not isinstance(flag, bool | np.bool_):
-                raise TypeError(f"reduce({name}={flag!r}): pass True or False.")
+                blocks = (
+                    "; a sequence names blocks of a tensor product, which these data are not"
+                    if name == "iso"
+                    else ""
+                )
+                raise TypeError(f"reduce({name}={flag!r}): pass True or False{blocks}.")
         for name, value, reduction, selected in (
             ("angular_harmonics", angular_harmonics, "angular_fourier", angular_fourier),
             ("scale_harmonics", scale_harmonics, "scale_cosine", scale_cosine),
@@ -524,6 +563,8 @@ class STStatistics:
                     f"reduce({name}={value!r}) without {reduction}=True: pass {reduction}=True "
                     f"as well, or leave {name} out."
                 )
+        if isinstance(iso, tuple) and not iso:  # over no block of a tensor product
+            return self
         if not (iso or angular_fourier or scale_cosine):
             raise ValueError(
                 "reduce(): no reduction selected; pass iso=True, angular_fourier=True or "
@@ -538,7 +579,8 @@ class STStatistics:
             # The power spectrum alone (select("PS")): every reduction
             # leaves it unchanged (maths.md §1.9, "Reductions").
             return self
-        # Single-domain: a tensor product raised above.
+        if product:
+            return self._iso_tensor_prod(iso if isinstance(iso, tuple) else True)
         plan = cast(STPlanSingleDomain, self._plan)
         L, J = plan.L, plan.J  # noqa: N806
         n_scales = len(plan.scales)  # the wavelet scales, and the low-pass scale (M-LOWPASS)
@@ -576,14 +618,52 @@ class STStatistics:
             transform = reduce_angular_fourier(layout, n_angular, iso, L, J, rotating)
             buffer, layout = _reduced(backend, buffer, transform)
         if scale_cosine:
-            how = Reduction(iso, n_angular if angular_fourier else None, L, rotating)
+            how = Reduction(bool(iso), n_angular if angular_fourier else None, L, rotating)
             transform = reduce_scale_cosine(layout, J, n_scale, width, how, plan.has_lowpass)
             buffer, layout = _reduced(backend, buffer, transform)
         reductions = _Reductions(
-            iso=iso,
+            iso=bool(iso),
             angular_fourier=n_angular if angular_fourier else None,
             scale_cosine=(n_scale, width) if scale_cosine else None,
         )
+        return self._replace(buffer, layout, reductions=reductions)
+
+    def _iso_tensor_prod(self, iso: bool | tuple[int, ...]) -> STStatistics:
+        """:meth:`reduce` with ``iso`` alone, True or the positions of the blocks averaged, on the
+        statistics of a tensor product (maths.md M-RED-CONJUGATION, "Tensor products"; LF26)."""
+        plan = cast(STPlanTensorProd, self._plan)
+        flat = tuple(g._geometry == "2d" for g in plan.block_geometries)
+        averaged = _averaged_blocks_tensor_prod(iso, plan)
+        lengths = tuple(int(n) for n in plan.orientations)
+        periods = tuple(2 * n if two else 2 for n, two in zip(plan.L, flat, strict=True))
+        one_sign = [a for a, (n, N) in enumerate(zip(lengths, periods, strict=True)) if n < N]
+        if len(flat) > 1 and len(one_sign) > 1 and set(one_sign) & set(averaged):
+            raise ValueError(
+                f"reduce(iso={iso!r}): the average over the blocks {list(averaged)} needs filters "
+                f"that are not computed, since the blocks {one_sign} each carry one sign of "
+                "frequency only (maths.md M-RED-CONJUGATION, M-ORIENT-TENSORPROD). Build the "
+                "operator with L = 2 in every 1D block"
+                + (", its default" if any(flat) else " but one")
+                + ", or average over other blocks."
+            )
+        for a in averaged:
+            if not flat[a]:
+                warnings.warn(
+                    f"averaging block {a} over time reversal drops the direction of propagation; "
+                    "its imaginary parts are lost.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+        reductions = _Reductions(iso=iso)
+        if len(flat) == 1 and (flat[0] or iso is True):
+            # One block has the iso of its geometry; the time reversal of a 1D block is not it.
+            transform = reduce_iso(self._layout, plan.L[0], plan.J[0], flat[0], "[0]")
+        elif averaged:
+            blocks = IsoBlocksTensorProd(averaged, lengths, periods)
+            transform = reduce_iso_tensor_prod(self._layout, blocks, tuple(plan.J))
+        else:  # 1D blocks alone, with iso=True: nothing to average over
+            return self._replace(self._buffer, self._layout, reductions=reductions)
+        buffer, layout = _reduced(self._backend_object(), self._buffer, transform)
         return self._replace(buffer, layout, reductions=reductions)
 
     # ------------------------------------------------------------------ storage
@@ -711,7 +791,7 @@ class STStatistics:
             "normalization": {"norm": self._norm, "ref_batch_mean": self._ref_batch_mean},
             "layout": layout_content,
             "reductions": {
-                "iso": state.iso,
+                "iso": list(state.iso) if isinstance(state.iso, tuple) else state.iso,
                 "angular_fourier": state.angular_fourier,
                 "scale_cosine": None if state.scale_cosine is None else list(state.scale_cosine),
             },
@@ -784,7 +864,7 @@ class STStatistics:
         state = self._reductions
         return (
             f"STStatistics({shapes}; norm={self._norm!r}"
-            + (f", reductions={_applied(state)}" if state != _NO_REDUCTION else "")
+            + (f", reductions={_applied(state, self._plan)}" if state != _NO_REDUCTION else "")
             + f", backend={self._backend!r})"
         )
 
@@ -924,14 +1004,57 @@ def _vector_function(backend_name: str, layout: Layout) -> Any:
 # ---------------------------------------------------------------------- helpers
 
 
-def _applied(state: _Reductions) -> str:
-    """The reductions of ``state``, joined by ``+``, for messages and ``repr``."""
+def _averaged_blocks_tensor_prod(
+    iso: bool | tuple[int, ...], plan: STPlanTensorProd
+) -> tuple[int, ...]:
+    """The positions of the blocks that ``iso`` averages over on a tensor product: those it was
+    given, or with ``True`` every 2D block (M-RED-CONJUGATION, "Tensor products")."""
+    if isinstance(iso, tuple):
+        return iso
+    return tuple(a for a, g in enumerate(plan.block_geometries) if g._geometry == "2d")
+
+
+def _iso_name(iso: bool | tuple[int, ...], plan: STPlan) -> str:
+    """The name of ``iso`` as it was applied: on a tensor product, with the blocks averaged, but
+    for ``iso=True`` on a product of one block, which is the ``iso`` of its geometry."""
+    if not isinstance(plan, STPlanTensorProd):
+        return "iso"
+    if len(plan.block_geometries) == 1 and not isinstance(iso, tuple):
+        return "iso"
+    averaged = _averaged_blocks_tensor_prod(iso, plan)
+    if not averaged:
+        return "iso over no block"
+    return f"iso over block{'s' if len(averaged) > 1 else ''} {', '.join(map(str, averaged))}"
+
+
+def _applied(state: _Reductions, plan: STPlan) -> str:
+    """The reductions of ``state``, applied to statistics of ``plan``, joined by ``+``, for
+    messages and ``repr``."""
     applied = (
-        ("iso", state.iso),
+        (_iso_name(state.iso, plan), state.iso),
         ("angular_fourier", state.angular_fourier is not None),
         ("scale_cosine", state.scale_cosine is not None),
     )
     return "+".join(name for name, on in applied if on)
+
+
+def _block_positions_tensor_prod(iso: Any, n_blocks: int) -> tuple[int, ...]:
+    """The positions of the blocks of a sequence given as ``iso``, in increasing order."""
+    if isinstance(iso, str) or not isinstance(iso, Sequence | np.ndarray):
+        raise TypeError(f"reduce(iso={iso!r}): pass True, False or a sequence of block positions.")
+    positions = list(iso)
+    if not all(_is_int(a) for a in positions):
+        raise TypeError(
+            f"reduce(iso={iso!r}): a sequence names the positions of the blocks to average, for "
+            "example (0, 1), not one flag per block."
+        )
+    found = sorted(int(a) for a in positions)
+    if len(set(found)) != len(found) or not all(0 <= a < n_blocks for a in found):
+        raise ValueError(
+            f"reduce(iso={iso!r}): pass the positions of the blocks to average, each once and "
+            f"between 0 and {n_blocks - 1}."
+        )
+    return tuple(found)
 
 
 def _check_count(name: str, value: object, largest: int, symbol: str) -> int:
@@ -1213,6 +1336,8 @@ def _plan_tensor_prod(
         # OP-3, the terms 0 whatever the data, and a mask with no missing pixel, were shown
         # when computed.
         warnings.simplefilter("ignore", UserWarning)
+        # A file written before the spectrum of tensor products (LF10) records none.
+        spectrum = spec.get("spectrum")
         example = cast(Any, cls)(
             np.zeros((1, spec["n_channels"], *spec["spatial_shape"])),
             blocks,
@@ -1226,8 +1351,19 @@ def _plan_tensor_prod(
             kernel_size=spec["kernel_size"],
             cross_matrix=cross_matrix,
             standardize=spec["standardize"],
+            compute_PS=spectrum is not None,
+            **({} if spectrum is None else _spectrum_options(spectrum)),
         )
     return plan
+
+
+def _spectrum_options(spectrum: dict[str, Any]) -> dict[str, Any]:
+    """The options of the power spectrum of the plan of a file, for the builders of the plans."""
+    return {
+        "n_bins": spectrum["n_bins"],
+        "Jmin": spectrum["Jmin"],
+        "spectrum_method": spectrum["method"],
+    }
 
 
 _SAVED_DTYPES = ("float32", "float64", "complex64", "complex128")
@@ -1306,12 +1442,14 @@ def _check_plan_unchanged(statistics: STStatistics, spec: dict[str, Any]) -> Non
     if "blocks" in spec:
         # The orientation axes of the first filter of each family of S1 to S4 that the file holds,
         # whole since ``select`` takes the channels only; none in a selection of mean or var, whose
-        # reference still has the orientations of sigma.
+        # reference still has the orientations of sigma. After ``iso``, the first filter has lost
+        # some of its axes: the layout records those of the blocks; a product of one block, whose
+        # orientations never changed, does not.
         expected, reference = plan.orientations, statistics._reference
         axes = {
-            grid.orientations[: len(expected)]
+            grid.orientations[: len(expected)] if grid.turns is None else grid.turns.lengths
             for grid in statistics._layout.grids
-            if grid.name in N_FILTERS
+            if grid.name in N_FILTERS and len(expected) > 1
         }
         if axes - {expected} or (
             reference is not None and reference.n_orientations != math.prod(expected)
@@ -1366,15 +1504,7 @@ def _from_payload(
                 cross_matrix=arrays["plan__cross_matrix"].astype(bool),
                 standardize=spec["standardize"],
                 compute_PS=spectrum is not None,
-                **(
-                    {}
-                    if spectrum is None
-                    else {
-                        "n_bins": spectrum["n_bins"],
-                        "Jmin": spectrum["Jmin"],
-                        "spectrum_method": spectrum["method"],
-                    }
-                ),
+                **({} if spectrum is None else _spectrum_options(spectrum)),
             )
     backend_name = _registry.get_backend()
     prefix = "layout__"
@@ -1393,7 +1523,13 @@ def _from_payload(
         if stored is not None:
             channels = arrays["reference__sigma_ps_present"].astype(bool)
             channels.flags.writeable = False
-            parameters = SpectrumParameters(**{k: int(v) for k, v in stored["parameters"].items()})
+            # One number each, or, for a tensor product, one per block.
+            parameters = SpectrumParameters(
+                **{
+                    k: tuple(int(n) for n in v) if isinstance(v, list) else int(v)
+                    for k, v in stored["parameters"].items()
+                }
+            )
             spectrum = SpectrumReference(channels, parameters)
         reference = _NormReference(
             var=on_backend["reference__var"],
@@ -1421,7 +1557,9 @@ def _from_payload(
         )
     state = content["reductions"]
     reductions = _Reductions(
-        iso=bool(state["iso"]),
+        iso=tuple(int(a) for a in state["iso"])
+        if isinstance(state["iso"], list)
+        else bool(state["iso"]),
         angular_fourier=state["angular_fourier"],
         scale_cosine=None if state["scale_cosine"] is None else tuple(state["scale_cosine"]),
     )

@@ -46,12 +46,14 @@ def _function(backend: Backend) -> tuple[Any, Any]:
     return _differentiated(data, [2, 1])
 
 
-def _differentiated(data: DataTensorProd, scales: list[int]) -> tuple[Any, Any]:
+def _differentiated(
+    data: DataTensorProd, scales: list[int], compute_ps: bool = False
+) -> tuple[Any, Any]:
     """The array of ``data`` and ``to_vector`` of its statistics, ``norm="self"``, as a
-    function of that array."""
+    function of that array; with ``compute_ps``, the power spectrum included."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
-        operator = STOperatorTensorProd(data, scales, standardize=False)
+        operator = STOperatorTensorProd(data, scales, standardize=False, compute_PS=compute_ps)
 
     def function(array: Any) -> Any:
         return estel.functional.scattering(
@@ -166,6 +168,45 @@ def test_hvp_through_the_means_matches_finite_differences(backend: Backend, mask
     _check_hvp(backend, *_through_the_means(masked))
 
 
+def _with_the_spectrum(masked: bool) -> tuple[Any, Any]:
+    """Two 1D blocks of 16 pixels with J = (2, 2), one map of two channels, the power spectrum in
+    the vector: ``fft`` on periodic blocks, or ``pbc_nan_mask`` with one block open and two missing
+    pixels, filled with the mean of the others."""
+    field = np.random.default_rng(0).standard_normal((1, 2, 16, 16)) + 0.2
+    mask = None
+    if masked:
+        mask = np.zeros((16, 16), dtype=bool)
+        mask[5, 3:5] = True
+    data = DataTensorProd(field, [Data1D, Data1D], mask, pbc=[True, not masked])
+    return _differentiated(data, [2, 2], compute_ps=True)
+
+
+@pytest.mark.maths("M-PS-TENSORPROD")
+@pytest.mark.parametrize("masked", [False, True], ids=["fft", "open-mask"])
+def test_jvp_with_the_spectrum_matches_finite_differences(backend: Backend, masked: bool) -> None:
+    """``Backend.jvp`` against central differences with the power spectrum in the vector,
+    normalised by itself (maths.md M-PS-TENSORPROD)."""
+    x, function = _with_the_spectrum(masked)
+    v = _direction(backend, x, 1)
+    _, tangent = backend.jvp(function, (x,), (v,))
+    np.testing.assert_allclose(
+        backend.to_numpy(tangent),
+        _central_difference(backend, function, x, v),
+        rtol=RTOL,
+        atol=ATOL,
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.maths("M-PS-TENSORPROD")
+@pytest.mark.parametrize("masked", [False, True], ids=["fft", "open-mask"])
+def test_hvp_with_the_spectrum_matches_finite_differences(backend: Backend, masked: bool) -> None:
+    """As :func:`test_jvp_with_the_spectrum_matches_finite_differences`, at second order.
+
+    Slow: second order through the whole loop, in the full tier as the tests above."""
+    _check_hvp(backend, *_with_the_spectrum(masked))
+
+
 def _check_hvp(backend: Backend, x: Any, function: Any) -> None:
     """``Backend.hvp`` of a random linear combination of the coefficients of ``function`` at
     ``x``, against central differences of its gradient."""
@@ -190,3 +231,24 @@ def _check_hvp(backend: Backend, x: Any, function: Any) -> None:
         rtol=RTOL,
         atol=ATOL,
     )
+
+
+@pytest.mark.slow
+@pytest.mark.maths("M-RED-CONJUGATION")
+@pytest.mark.parametrize("iso", [True, (0, 1)], ids=["space", "space-and-time"])
+def test_hvp_through_iso_matches_finite_differences(backend: Backend, iso: Any) -> None:
+    """As :func:`test_hvp_matches_finite_differences`, through ``reduce(iso=...)`` of the normalised
+    statistics (LF26): second order through the mean over the turns of the blocks.
+
+    Slow: a Hessian-vector product through the whole loop (reference, §5.4)."""
+    array = np.random.default_rng(5).standard_normal((1, 1, 8, 8, 4))
+    data = DataTensorProd(array, [Data2D, Data1D], pbc=[True, True])
+    operator = STOperatorTensorProd(data, [1, 1], [2, 2], compute_PS=False)
+
+    def function(x: Any) -> Any:
+        stats = estel.functional.scattering(data.with_array(x), operator.plan, operator.filters)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # time reversal
+            return stats.reduce(iso=iso).to_vector()
+
+    _check_hvp(backend, data.array, function)

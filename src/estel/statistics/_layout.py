@@ -67,6 +67,7 @@ from ..io._schema import SCHEMA_VERSION
 from ..wavelets._operator import Level
 from ._arrays import constant, device_of, dtype_name
 from ._grid import OTHER_ORDER, FamilyGrid, Reads, grids_single_domain, grids_tensor_prod
+from ._iso_tensor_prod import IsoBlocksTensorProd
 
 if TYPE_CHECKING:
     from ..scattering._plan import STPlanSingleDomain, STPlanTensorProd
@@ -413,19 +414,18 @@ class Layout:
             shapes = [grid.kind_shape(k) for k in range(grid.real.shape[0])]
             held = [grid.stored_in(s, np.array([k]))[0] for k, s in enumerate(shapes)]
             tails = [
-                np.stack(
-                    [g.reshape(-1) for g in np.meshgrid(*grid.positions_in(s), indexing="ij")],
-                    axis=1,
-                )
-                .astype(np.int64)
-                .reshape(-1, len(grid.orientations))[held[k]]
+                np.array(list(itertools.product(*grid.positions_in(s))), dtype=np.int64).reshape(
+                    -1, len(s)
+                )[held[k]]
+                if s
+                else np.zeros((1, 0), dtype=np.int64)[held[k]]
                 for k, s in enumerate(shapes)
             ]
             sizes = np.array([tails[k].shape[0] for k in kinds], dtype=np.int64)
             positions = np.concatenate(
                 [
                     np.repeat(grid.chunks.astype(np.int64), sizes, axis=0),
-                    np.concatenate([tails[k] for k in kinds]).reshape(-1, len(grid.orientations)),
+                    np.concatenate([tails[k] for k in kinds]),
                 ],
                 axis=1,
             )
@@ -444,7 +444,16 @@ class Layout:
         return FamilyEntries(grid, positions, is_complex, firsts, imaginary, start, stop)
 
 
-KIND_TABLES = ("real", "shapes", "turned", "exchanged", "sources", "links", "imaginary")
+KIND_TABLES = (
+    "real",
+    "shapes",
+    "turned",
+    "exchanged",
+    "patterns",
+    "sources",
+    "links",
+    "imaginary",
+)
 """The fields of a ``FamilyGrid`` with one row per kind of chunk."""
 
 
@@ -598,13 +607,14 @@ def layout_tensor_prod(plan: STPlanTensorProd) -> Layout:
     level, S1 and S2 at the level of their scale (the low-pass scale J_a of a block is at the
     level J_a - 1 of its last wavelet scale), S3 and S4 at the level of j3, at every scale of J'
     (M-LOWPASS, M-S-TENSORPROD): one segment per scale j3 and orientation shape, the largest
-    first, since up to 2^B scales share a level. mean and var at level 0. Every table grows with
-    the number of chunks, never with the full grid."""
+    first, since up to 2^B scales share a level. mean and var at level 0, and the power spectrum
+    too, the last floats of the buffer, when the plan has it (:func:`layout_single_domain`). Every
+    table grows with the number of chunks, never with the full grid."""
     n_blocks = plan.n_blocks
     origin = (0,) * n_blocks
     families: list[FamilyChunks] = []
     for grid in grids_tensor_prod(plan):
-        if grid.name in ("mean", "var"):
+        if grid.name in ("mean", "var", "PS"):
             families.append(FamilyChunks(grid, (origin,), np.zeros(grid.n_chunks, dtype=np.int64)))
             continue
         first = {"S1": 2, "S2": 2, "S3": 2 + n_blocks, "S4": 2 + 2 * n_blocks}[grid.name]
@@ -1243,7 +1253,20 @@ class WithConjugates(NamedTuple):
     """The axis, among the orientation axes as they are when the step applies."""
 
 
-Step = Take | OnOrientations | WithConjugates
+class MeanOverTurnsTensorProd(NamedTuple):
+    """The mean of ``iso`` over the turns of the averaged blocks of a tensor product (maths.md
+    M-RED-CONJUGATION, "Tensor products"), on all the orientations of a chunk: output entry p is the
+    mean over m of the entries ``columns[p, m]``, conjugated where ``conjugated[p, m]``."""
+
+    shape: tuple[int, ...]
+    """The orientation shape of the output."""
+    columns: NDArray[np.int64]
+    """``(P, M)``: positions among the orientations of the chunk, in C order."""
+    conjugated: NDArray[np.bool_]
+    """``(P, M)``."""
+
+
+Step = Take | OnOrientations | WithConjugates | MeanOverTurnsTensorProd
 
 
 class _Slice(NamedTuple):
@@ -1317,10 +1340,12 @@ class Chunked(NamedTuple):
     steps: Mapping[tuple[int, ...], tuple[Step, ...]] = MappingProxyType({})
     """The steps, for each orientation shape of the input chunks; none for a shape without an
     entry."""
-    plain: NDArray[np.bool_] | None = None
-    """``(n,)``: the output chunks on which ``steps`` do not act, whatever their shape; ``None``
-    when they act on every one. Only where the shape does not say it: with L = 1, a chunk of the
-    low-pass scale has the orientation shape of the others."""
+    labels: NDArray[np.int64] | None = None
+    """``(n,)``: where the orientation shape does not say which steps a chunk takes, the position of
+    its steps in ``labelled``, in place of ``steps``: with one orientation along an axis, a chunk
+    of the low-pass scale has the orientation shape of the others."""
+    labelled: tuple[tuple[Step, ...], ...] = ()
+    """The steps of each label."""
 
 
 def make_map(layout: Layout, specs: Sequence[Copy | Chunked]) -> FloatMap:
@@ -1339,10 +1364,10 @@ def make_map(layout: Layout, specs: Sequence[Copy | Chunked]) -> FloatMap:
             continue
         name = spec.chunks.grid.name
         sources = spec.sources[order]
-        if layout.grid(name).shapes is not None or spec.plain is not None:
+        if layout.grid(name).shapes is not None or spec.labels is not None:
             weights = None if spec.weights is None else spec.weights[order]
-            plain = None if spec.plain is None else spec.plain[order]
-            parts.append(_grouped(layout, out_layout, name, spec, sources, weights, plain))
+            labels = None if spec.labels is None else spec.labels[order]
+            parts.append(_grouped(layout, out_layout, name, spec, sources, weights, labels))
             continue
         if spec.weights is None:
             read = unpack_spec(layout, name, sources[:, 0])
@@ -1363,22 +1388,17 @@ def _grouped(
     spec: Chunked,
     sources: NDArray[np.int64],
     weights: NDArray[np.float64] | None,
-    plain: NDArray[np.bool_] | None = None,
+    labels: NDArray[np.int64] | None = None,
 ) -> _Grouped:
     """The :class:`_Grouped` part of a family with several orientation shapes, its output chunks
-    grouped by the shape of the chunks they read, and by ``plain`` when it is given: ``sources``,
-    ``weights`` and ``plain`` are those of ``spec`` in the order of the output."""
+    grouped by the shape of the chunks they read, and by ``labels`` when they are given:
+    ``sources``, ``weights`` and ``labels`` are those of ``spec`` in the order of the output."""
     by_shape = [
         (shape, rows, spec.steps.get(shape, ()))
         for shape, rows in layout.grid(name).shape_groups(sources[:, 0])
     ]
-    if plain is not None:
-        split = [
-            (shape, rows[plain[rows] == alone], () if alone else steps)
-            for shape, rows, steps in by_shape
-            for alone in (False, True)
-        ]
-        by_shape = sorted((g for g in split if g[1].shape[0]), key=lambda g: int(g[1][0]))
+    if labels is not None:
+        by_shape = _by_label(layout.grid(name), sources[:, 0], labels, spec.labelled)
     rows_in_order = np.concatenate([np.zeros(0, dtype=np.int64), *(g[1] for g in by_shape)])
     runs = np.array_equal(rows_in_order, np.arange(sources.shape[0]))
     groups: list[_Part] = []
@@ -1405,6 +1425,29 @@ def _grouped(
             )
         )
     return _Grouped(name, tuple(groups), runs)
+
+
+def _by_label(
+    grid: FamilyGrid,
+    sources: NDArray[np.int64],
+    labels: NDArray[np.int64],
+    labelled: Sequence[tuple[Step, ...]],
+) -> list[tuple[tuple[int, ...], NDArray[np.int64], tuple[Step, ...]]]:
+    """The output chunks grouped by ``labels``, which decide the shape of the chunks they read: the
+    shape, the output chunks and the steps of each group. The groups are the consecutive runs of
+    one label, in the order of the buffer, so that a map reads and writes one scale j3 at a time
+    and never holds the dense chunks of all of them (a tensor product of three blocks). Where the
+    labels alternate, so that a run holds fewer than 8 chunks on average, each label is one group:
+    a map of many tiny parts would cost more than the memory it saves, that of a small family."""
+    bounds = [0, *(np.flatnonzero(np.diff(labels)) + 1).tolist(), int(labels.shape[0])]
+    runs = [np.arange(a, b, dtype=np.int64) for a, b in itertools.pairwise(bounds) if b > a]
+    distinct = np.unique(labels).tolist()
+    if 8 * len(runs) > labels.shape[0]:
+        runs = [np.flatnonzero(labels == label).astype(np.int64) for label in distinct]
+    return [
+        (grid.kind_shape(int(grid.kinds[sources[rows[0]]])), rows, labelled[int(labels[rows[0]])])
+        for rows in runs
+    ]
 
 
 def group_sizes(shape: tuple[int, ...], axis: int, n_axes: int) -> tuple[int, int, int]:
@@ -1440,6 +1483,23 @@ def _apply_on_orientations(
         a = xp.stack([a[..., 0] - b[..., 1], b[..., 0] + a[..., 1]], axis=-1)
     new = (*shape[: step.axis], *step.shape, *shape[step.axis + step.n_axes :])
     return xp.reshape(a, (n_batch, n, *new, 2))
+
+
+def _apply_mean_tensor_prod(backend: Backend, dense: Any, step: MeanOverTurnsTensorProd) -> Any:
+    """``step`` applied to ``dense`` ``(Nb, n, …, 2)``: the real and the imaginary parts apart, the
+    second with a weight of the opposite sign where an entry is read as its conjugate."""
+    xp = backend.xp
+    n_batch, n = int(dense.shape[0]), int(dense.shape[1])
+    rows, width = step.columns.shape
+    x = xp.reshape(dense, (n_batch, n, -1, 1, 2))
+    index = constant(backend, step.columns.reshape(rows, 1, width), dense, "int32")
+    parts = []
+    for part, weights in enumerate(
+        (np.full(step.columns.shape, 1.0 / width), np.where(step.conjugated, -1.0, 1.0) / width)
+    ):
+        weight = constant(backend, weights.reshape(rows, 1, width), dense, dtype_name(dense))
+        parts.append(backend.gather_weighted(x[..., part], 2, index, weight))
+    return xp.reshape(xp.stack(parts, axis=-1), (n_batch, n, *step.shape, 2))
 
 
 MapTables = tuple[Any, ...]
@@ -1576,6 +1636,9 @@ def _apply_steps(
                 x = xp.reshape(x, (n_batch, n, *shape, 2))
             else:
                 shape = (*shape[: step.axis], int(step.positions.shape[0]), *shape[step.axis + 1 :])
+        elif isinstance(step, MeanOverTurnsTensorProd):
+            x = _apply_mean_tensor_prod(backend, x, step)
+            shape = step.shape
         elif isinstance(step, WithConjugates):
             conjugates = xp.stack([x[..., 0], -x[..., 1]], axis=-1)
             x = xp.concat([x, conjugates], axis=2 + step.axis)
@@ -1714,6 +1777,11 @@ def payload(layout: Layout) -> tuple[dict[str, NDArray[Any]], dict[str, Any]]:
                 "n_chunk_axes": g.n_chunk_axes,
                 **({} if g.partial is None else {"partial": [list(p) for p in g.partial]}),
                 **({"fixed": [list(f) for f in g.fixed]} if g.fixed else {}),
+                **(
+                    {}
+                    if g.turns is None
+                    else {"turns": {k: list(v) for k, v in g.turns._asdict().items()}}
+                ),
             }
             for g in layout.grids
         ],
@@ -1757,6 +1825,12 @@ def from_payload(arrays: dict[str, NDArray[Any]], content: dict[str, Any]) -> La
             links=arrays.get(f"family__{i}__links"),
             imaginary=arrays.get(f"family__{i}__imaginary"),
             fixed=tuple((str(axis), int(at)) for axis, at in family.get("fixed", [])),
+            patterns=arrays.get(f"family__{i}__patterns"),
+            turns=IsoBlocksTensorProd(
+                **{k: tuple(int(n) for n in v) for k, v in family["turns"].items()}
+            )
+            if "turns" in family
+            else None,
         )
         for i, family in enumerate(content["families"])
     )

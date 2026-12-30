@@ -350,7 +350,7 @@ def test_two_orientations_on_1d_data_warn() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         STOperator(line, 2, compute_PS=False)
-        STOperatorTensorProd(product, [1, 1], [4, 2])
+        STOperatorTensorProd(product, [1, 1], [4, 2], compute_PS=False)
         STOperator.from_statistics(operator.apply(line))
 
 
