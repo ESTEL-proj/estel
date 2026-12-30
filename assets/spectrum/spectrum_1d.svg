@@ -38,10 +38,10 @@
 <path class="axis" stroke="#48566b" d="M419.3 254v4"/>
 <text x="419.3" y="271" text-anchor="middle" fill="#48566b">0.1</text>
 <polyline class="missing" stroke="#00b894" stroke-width="1.8" marker-start="url(#spectrum-1d-missing)" marker-mid="url(#spectrum-1d-missing)" marker-end="url(#spectrum-1d-missing)" points="297.4,238.6 307.6,237.5 317.7,236.6 327.8,235.7 337.9,234.8 348.0,233.9 358.2,233.3 368.3,233.2 378.4,233.0 388.5,231.7 398.7,229.0 408.8,225.6 418.9,221.6 429.0,216.8 439.2,211.8 449.3,206.5 459.4,200.9 469.5,193.4"/>
-<text x="483" y="197.4" text-anchor="start" class="strong" fill="#222832">4.7×</text>
 <polyline class="open" stroke="#f47230" stroke-width="1.8" marker-start="url(#spectrum-1d-open)" marker-mid="url(#spectrum-1d-open)" marker-end="url(#spectrum-1d-open)" points="297.4,230.4 307.6,230.7 317.7,230.8 327.8,231.1 337.9,231.5 348.0,231.5 358.2,231.2 368.3,231.2 378.4,231.3 388.5,231.3 398.7,231.4 408.8,231.8 418.9,231.8 429.0,231.5 439.2,231.3 449.3,231.1 459.4,230.5 469.5,230.2"/>
-<text x="483" y="234.2" text-anchor="start" class="strong" fill="#222832">1.2×</text>
 <polyline class="periodic" stroke="#257de0" stroke-width="1.8" marker-start="url(#spectrum-1d-periodic)" marker-mid="url(#spectrum-1d-periodic)" marker-end="url(#spectrum-1d-periodic)" points="297.4,235.8 307.6,235.6 317.7,235.4 327.8,235.6 337.9,235.9 348.0,235.8 358.2,235.6 368.3,235.5 378.4,235.4 388.5,235.0 398.7,234.8 408.8,234.8 418.9,235.0 429.0,235.2 439.2,235.2 449.3,235.2 459.4,235.2 469.5,235.2"/>
+<text x="483" y="197.4" text-anchor="start" class="strong" fill="#222832">4.7×</text>
+<text x="483" y="234.2" text-anchor="start" class="strong" fill="#222832">1.2×</text>
 <text x="524" y="52" text-anchor="start" class="strong" fill="#222832">true slope −3</text>
 <path class="axis" stroke="#48566b" d="M524 235.2H716"/>
 <path stroke="#d1d5da" d="M524 172.9H716"/>
@@ -52,9 +52,9 @@
 <path class="axis" stroke="#48566b" d="M655.3 254v4"/>
 <text x="655.3" y="271" text-anchor="middle" fill="#48566b">0.1</text>
 <polyline class="missing" stroke="#00b894" stroke-width="1.8" marker-start="url(#spectrum-1d-missing)" marker-mid="url(#spectrum-1d-missing)" marker-end="url(#spectrum-1d-missing)" points="533.4,236.6 543.6,233.9 553.7,230.2 563.8,225.5 573.9,220.2 584.0,213.9 594.2,208.5 604.3,204.6 614.4,198.9 624.5,189.4 634.7,175.9 644.8,160.0 654.9,145.1 665.0,131.6 675.2,118.2 685.3,104.0 695.4,89.5 705.5,73.0"/>
-<text x="719" y="77" text-anchor="start" class="strong" fill="#222832">400×</text>
 <polyline class="open" stroke="#f47230" stroke-width="1.8" marker-start="url(#spectrum-1d-open)" marker-mid="url(#spectrum-1d-open)" marker-end="url(#spectrum-1d-open)" points="533.4,197.0 543.6,192.5 553.7,189.2 563.8,185.2 573.9,180.7 584.0,175.8 594.2,170.6 604.3,165.4 614.4,159.9 624.5,154.0 634.7,148.6 644.8,142.6 654.9,136.3 665.0,129.8 675.2,123.5 685.3,116.8 695.4,105.8 705.5,97.8"/>
-<text x="719" y="101.8" text-anchor="start" class="strong" fill="#222832">160×</text>
 <polyline class="periodic" stroke="#257de0" stroke-width="1.8" marker-start="url(#spectrum-1d-periodic)" marker-mid="url(#spectrum-1d-periodic)" marker-end="url(#spectrum-1d-periodic)" points="533.4,235.2 543.6,235.1 553.7,235.0 563.8,235.2 573.9,235.5 584.0,235.5 594.2,235.4 604.3,235.4 614.4,235.5 624.5,235.6 634.7,235.5 644.8,235.2 654.9,235.0 665.0,235.0 675.2,235.2 685.3,235.3 695.4,235.3 705.5,235.3"/>
+<text x="719" y="77" text-anchor="start" class="strong" fill="#222832">400×</text>
+<text x="719" y="101.8" text-anchor="start" class="strong" fill="#222832">160×</text>
 <text x="384" y="298" text-anchor="middle" fill="#48566b">frequency (cycles per pixel)</text>
 </svg>
