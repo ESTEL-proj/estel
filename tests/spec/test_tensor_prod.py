@@ -217,9 +217,10 @@ def _normalised_options() -> dict[str, Any]:
 @cache
 def _store() -> dict[str, Any]:
     """The run ``store`` of ``statistics_tensor_prod``, computed once: the run ``load`` takes its
-    reference. The tests read it and never change it."""
+    reference. The tests read it and never change it. Without the vector, which they do not
+    compare."""
     field = _arrays("statistics_tensor_prod")["field"]
-    return spec.spec_apply_tensor_prod(field, norm="self", flatten=True, **_normalised_options())
+    return spec.spec_apply_tensor_prod(field, norm="self", **_normalised_options())
 
 
 def _normalised_run(run: str) -> dict[str, Any]:

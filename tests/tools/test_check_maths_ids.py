@@ -8,7 +8,9 @@ from typing import Any
 
 import pytest
 
-from .conftest import TOOLS, run_tool, write
+import check_maths_ids
+
+from .conftest import TOOLS, run_main, run_tool, write
 
 MATHS = """# maths
 ## 1. 2D
@@ -84,8 +86,13 @@ AHEAD = {
 }
 
 
-def check(root: Path) -> tuple[int, str]:
-    result = run_tool("check_maths_ids.py", "--root", str(root))
+def check(root: Path, *, script: bool = False) -> tuple[int, str]:
+    """The tool on ``root``, called in this process (``run_main``); with ``script``, run as
+    CI runs it, which a case that passes and one that fails do."""
+    args = ("--root", str(root))
+    result = (
+        run_tool("check_maths_ids.py", *args) if script else run_main(check_maths_ids.main, *args)
+    )
     return result.returncode, result.stderr
 
 
@@ -244,7 +251,7 @@ def test_unlisted_id_of_a_covered_section_is_not_accepted(
 def test_unlisted_section_is_not_accepted(tmp_path: Path) -> None:
     """A section that the lists do not name needs its oracle and its tests."""
     write(tmp_path, {**COMPLETE, "docs/maths.md": COMPLETE["docs/maths.md"] + PENDING_SECTIONS})
-    code, err = check(tmp_path)
+    code, err = check(tmp_path, script=True)
     assert code == 1
     assert "M-DATA-HEALPIX has no oracle function" in err
 
