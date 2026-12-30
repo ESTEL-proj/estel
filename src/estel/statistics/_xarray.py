@@ -81,6 +81,7 @@ def _attributes(statistics: STStatistics, reductions: str) -> dict[str, Any]:
         **({} if blocks is None else {"blocks": ", ".join(block.__name__ for block in blocks)}),
         "J": per_block(plan.J),
         "L": per_block(plan.L),
+        "standardize": str(plan.standardize),  # a string: NetCDF has no boolean attribute
         "norm": statistics._norm,
         "reductions": reductions or "none",
         "statistics_reference": STATISTICS_REFERENCE,
@@ -110,7 +111,7 @@ def _bin_centers(statistics: STStatistics) -> dict[str, Any]:
 
 def to_dataset(statistics: STStatistics, reductions: str) -> xarray.Dataset:
     """The ``Dataset`` of :meth:`~estel.STStatistics.to_xarray`; ``reductions`` names those that
-    were applied, empty for none."""
+    were applied, on a tensor product with the blocks averaged, empty for none."""
     xr = _import_xarray()
     _check_size(statistics)
     backend = _registry.backend_named(statistics._backend)
