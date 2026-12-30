@@ -1397,12 +1397,7 @@ def _grouped(
         for shape, rows in layout.grid(name).shape_groups(sources[:, 0])
     ]
     if labels is not None:
-        split = [
-            (shape, rows[labels[rows] == label], spec.labelled[label])
-            for shape, rows, _ in by_shape
-            for label in np.unique(labels[rows]).tolist()
-        ]
-        by_shape = sorted(split, key=lambda g: int(g[1][0]))
+        by_shape = _by_label(layout.grid(name), sources[:, 0], labels, spec.labelled)
     rows_in_order = np.concatenate([np.zeros(0, dtype=np.int64), *(g[1] for g in by_shape)])
     runs = np.array_equal(rows_in_order, np.arange(sources.shape[0]))
     groups: list[_Part] = []
@@ -1429,6 +1424,28 @@ def _grouped(
             )
         )
     return _Grouped(name, tuple(groups), runs)
+
+
+def _by_label(
+    grid: FamilyGrid,
+    sources: NDArray[np.int64],
+    labels: NDArray[np.int64],
+    labelled: Sequence[tuple[Step, ...]],
+) -> list[tuple[tuple[int, ...], NDArray[np.int64], tuple[Step, ...]]]:
+    """The output chunks grouped by ``labels``, which decide the shape of the chunks they read: the
+    shape, the output chunks and the steps of each group. The groups are the consecutive runs of
+    one label, in the order of the buffer, so that a map reads and writes one scale j3 at a time
+    and never holds the dense chunks of all of them (a tensor product of three blocks), unless the
+    labels alternate within the scales, where each label is one group."""
+    bounds = [0, *(np.flatnonzero(np.diff(labels)) + 1).tolist(), int(labels.shape[0])]
+    runs = [np.arange(a, b, dtype=np.int64) for a, b in itertools.pairwise(bounds) if b > a]
+    distinct = np.unique(labels).tolist()
+    if len(runs) > 16 * max(len(distinct), 1):
+        runs = [np.flatnonzero(labels == label).astype(np.int64) for label in distinct]
+    return [
+        (grid.kind_shape(int(grid.kinds[sources[rows[0]]])), rows, labelled[int(labels[rows[0]])])
+        for rows in runs
+    ]
 
 
 def group_sizes(shape: tuple[int, ...], axis: int, n_axes: int) -> tuple[int, int, int]:

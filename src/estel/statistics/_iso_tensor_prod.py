@@ -134,9 +134,9 @@ def read_row(
     ``FamilyGrid``: 1 for an auto S4 at j1 = j2, 2 for the second channel order of a cross one, read
     from the first. The identities are those of M-RED-CONJUGATION ("Canonical set"): half a turn of
     one filter, a copy for a first filter and a conjugate for the last; the exchange of the two
-    first filters of S4, a conjugate. They generate a group of at most 16 elements, the exchange or not,
-    then half a turn or not of each filter: every image of every entry is computed, and the first
-    one in the order of the grid is kept."""
+    first filters of S4, a conjugate. They generate a group of at most 16 elements, the exchange or
+    not, then half a turn or not of each filter: every image of every entry is computed, and the
+    first one in the order of the grid is kept."""
     n_blocks = len(blocks.lengths)
     n_filters = len(pattern) // n_blocks
     wavelet = np.array(pattern, dtype=bool).reshape(n_filters, n_blocks)

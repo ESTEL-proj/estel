@@ -506,8 +506,8 @@ class STStatistics:
             raise ValueError(
                 "reduce(): angular_fourier and scale_cosine are written for one scale and one "
                 "orientation axis per layer, and are not defined on the statistics of a tensor "
-                "product (maths.md M-NORM-TENSORPROD, OP-44); their definition on products is LF68. "
-                "Use reduce(iso=True), or the statistics as they are, with to_vector or select."
+                "product (maths.md M-NORM-TENSORPROD, OP-44); their definition on products is "
+                "LF68. Use reduce(iso=True), or the statistics as they are, with to_vector or select."
             )
         state = self._reductions
         if state != _NO_REDUCTION:
