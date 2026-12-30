@@ -73,6 +73,7 @@ def test_leading_axis_names_the_first_axis_of_a_2d_array_of_1d_data(
         warnings.simplefilter("error", UserWarning)
         data = Data1D(field, pbc=True, leading_axis=leading_axis)
     assert data.shape == promoted
+    assert data._leading == (leading_axis,)  # the axis of the array, for M-SYN-OUT (LF58)
     np.testing.assert_allclose(
         _np(backend, data.array), field.reshape(promoted), rtol=1e-6, atol=1e-6
     )

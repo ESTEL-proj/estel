@@ -555,8 +555,9 @@ def synthesize_from_stats(
     With ``mean_field=True``, statistics of several maps standardised one by one, or normalised by
     a reference of each map (``ref_batch_mean=False``, the default of ``apply``), and statistics
     of maps not standardised, raise a warning, and the synthesis runs on them as they are: it is
-    then another one than from the maps. The loss is not divided by the number of target maps
-    (M-SYN-LOSS).
+    then another one than from the maps. A reference of each map normalises as many fields as
+    maps: with another ``n_batch`` it is an error. The loss is not divided by the number of
+    target maps (M-SYN-LOSS).
 
     The fields are de-standardised with the mean and the standard deviation removed from the
     target (M-SYN-OUT): those of the batch, or, for maps standardised one by one and
@@ -1207,10 +1208,10 @@ def _check_same_run(
         raise ValueError(
             f"resume_from={str(path)!r} was written by another run: {'; '.join(differ)}. "
             "Resume with the target and the settings of that run; only max_iter, "
-            "checkpoint_every and checkpoint_dir may change. If the checkpoint gives None for one "
-            "of these, or if only weights or target_sha256 differ and the target is the same, it "
-            "was probably written by another version of ESTEL, with another loss, or on another "
-            "device or machine: resume there, or start a new run."
+            "checkpoint_every and checkpoint_dir may change. If the checkpoint does not say the "
+            "number of terms of its loss, or if only weights or target_sha256 differ and the "
+            "target is the same, it was probably written by another version of ESTEL, with "
+            "another loss, or on another device or machine: resume there, or start a new run."
         )
 
 

@@ -107,9 +107,10 @@ def values_single_domain(
 
     ``data`` has the static metadata ``plan`` was built from (geometry, spatial shape, ``pbc``,
     mask, number of channels); ``filters`` are those of the plan, on the data's backend and
-    dtype. With ``plan.standardize``, each map is first standardised (STL's
-    ``apply(standardize=True)``, M-MOM), and the mean and standard deviation removed are
-    returned with the statistics. Pure: nothing is modified, nothing depends on array values.
+    dtype. With ``plan.standardize``, the maps are first standardised, each on its own (True, STL's
+    ``apply(standardize=True)``, M-MOM) or over the batch (``"batch"``, M-STD), and the mean and
+    standard deviation removed are returned with the statistics. Pure: nothing is modified, nothing
+    depends on array values.
     """
     backend = _registry.backend_named(data.backend)
     xp = backend.xp

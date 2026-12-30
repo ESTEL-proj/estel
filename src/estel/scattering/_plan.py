@@ -516,7 +516,8 @@ class _PlanFieldsSingleDomain:
     it (``compute_PS=False``, or data without one). The loop computes it with the estimators
     of ``spectra._estimators`` on the field after the standardisation, and
     writes it after the values of the loop, the last floats of the buffer (task T4.1). It reads
-    the field as in 1.0.0: not centred when ``standardize=False`` (maths.md M-COV)."""
+    the field as in 1.0.0: not centred when ``standardize=False``, and centred by the mean of the
+    batch with ``"batch"`` (maths.md M-COV)."""
     one_pixel: tuple[tuple[Any, ...], ...] = ()
     """The means whose window has one pixel: ``("S1", j)``, S1 and S2, ``("S3", j2, j3)`` and
     ``("S4", j1, j2, j3)``. They are left out as the empty ones are: NaN coefficients, not
