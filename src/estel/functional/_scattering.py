@@ -28,8 +28,13 @@ from ..data._base import Data
 from ..scattering._filters import STFilters
 from ..scattering._loop import ScatteringValues
 from ..scattering._plan import STPlan
+from ..statistics._batch_statistics import BatchReference, check_batch_reference, finish_batch
 from ..statistics._normalization import _NormReference
 from ..statistics._statistics import STStatistics, check_normalization, finish
+
+Reference = _NormReference | BatchReference
+"""The reference of ``norm="self"``: of a batch with one mask, or none, or of one with a mask per
+element (maths.md M-MASK-BATCH)."""
 
 
 @functools.cache
@@ -99,7 +104,7 @@ def _parts(plan: STPlan, filters: STFilters) -> tuple[STPlan, STFilters]:
     return plan, filters
 
 
-def reference_of(ref: object, norm: str) -> _NormReference | None:
+def reference_of(ref: object, norm: str) -> Reference | None:
     """The reference held by ``ref``, ``None`` without it, checked against ``norm``, already
     checked by ``check_normalization``; its J, L and channels are checked against the plan by
     :func:`compute`, before the loop."""
@@ -112,7 +117,7 @@ def reference_of(ref: object, norm: str) -> _NormReference | None:
     return held_reference(ref)
 
 
-def held_reference(ref: object) -> _NormReference:
+def held_reference(ref: object) -> Reference:
     """The reference held by ``ref``, statistics computed with ``norm="self"``, narrowed from
     the optional reference of ``STStatistics``: for statistics a user passes as a reference, and
     for those the syntheses compute with ``norm="self"``."""
@@ -159,7 +164,7 @@ def compute(
     data: Data,
     plan: STPlan,
     filters: STFilters,
-    reference: _NormReference | None,
+    reference: Reference | None,
     norm: str,
     ref_batch_mean: bool = False,
 ) -> STStatistics:
@@ -176,10 +181,19 @@ def compute(
                 'norm="ref" needs a reference: pass ref=, statistics computed with '
                 'norm="self" (maths.md M-NORM).'
             )
-        plan._check_reference(reference, int(data.shape[0]), filters._any_array.dtype)
+        n_batch, dtype = int(data.shape[0]), filters._any_array.dtype
+        if isinstance(reference, BatchReference):
+            check_batch_reference(reference, plan, n_batch, dtype)
+        else:
+            plan._check_reference(reference, n_batch, dtype)
     backend = _registry.backend_named(data.backend)
     found = _loop(backend.name)(data, plan=plan, filters=filters)
     standardization = (found.mean_pre_std, found.std_pre_std) if plan.standardize else None
+    if plan.elements or isinstance(reference, BatchReference):
+        # The elements do not all have the same coefficients (maths.md M-MASK-BATCH).
+        return finish_batch(
+            found.buffer, plan, reference, standardization, norm, ref_batch_mean, data._leading
+        )
     return finish(
         found.buffer, plan, reference, standardization, norm, ref_batch_mean, data._leading
     )
@@ -191,10 +205,10 @@ def apply_operator(
     plan: STPlan,
     filters: STFilters,
     ref: STStatistics | None,
-    held: _NormReference | None,
+    held: Reference | None,
     norm: str,
     ref_batch_mean: bool,
-) -> tuple[STStatistics, _NormReference | None]:
+) -> tuple[STStatistics, Reference | None]:
     """The ``apply`` of every operator (``STOperator``, ``STOperatorTensorProd``; maths.md
     M-NORM): the statistics of ``data`` normalised by ``norm`` and ``ref_batch_mean``, chosen at
     this call, and the reference the operator holds afterwards. ``ref`` is the reference passed

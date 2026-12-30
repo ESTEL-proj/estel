@@ -56,6 +56,7 @@ from numpy.typing import NDArray
 
 from estel import DataHealpix, STOperator, _config
 from estel.backend._protocol import DType
+from estel.statistics._normalization import _NormReference
 from tests.parity._compare import (
     SCALE_AXES,
     assert_parity,
@@ -137,7 +138,7 @@ def test_statistics_equal_stl(name: str, dtype: DType) -> None:
     (``compares``), the normalised S1 apart from the raw one (``"S1_norm"``)."""
     run = _Run(name)
     reference = run.operator._reference
-    assert reference is not None
+    assert isinstance(reference, _NormReference)
     # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
     var_ref = run.expected(name, "var_ref")
     if compares(CASE, name, "var"):

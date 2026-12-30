@@ -104,6 +104,13 @@ class _FilterFieldsSingleDomain:
     """Per scale j3 of ``plan.centring.second_layer`` (maths.md M-COV; LF33), the tables of the
     means of its maps over the windows of their pairs (:func:`centring_tables`). Empty when
     nothing is corrected."""
+    counts: Mapping[Any, Any] = field(default_factory=dict)
+    """With one mask per batch element (maths.md M-MASK-BATCH; LF54), the denominators of the
+    means that the loop divides by itself, ``(Nb,)``, by key: ``("moments",)``, ``("S1", j)`` and,
+    for the arms of the low-pass scale, ``("S4", j2, j2, J)``. The windows above then have the
+    axis of the elements: ``(Nb, 1, *spatial)`` for :attr:`valid`, ``(Nb, *spatial)`` for
+    :attr:`moments` and :attr:`first_layer`, ``(D, Nb, *spatial)`` for :attr:`second_layer`.
+    Empty with one mask for the batch, or none: the plan holds the denominators."""
 
 
 class STFilters:
@@ -180,10 +187,16 @@ def centring_tables(
     arm. The window of each row, ``(P,)``
     int32; the number of pixels each row shares with each window of the level, ``(P, D)``, 1
     where it is 0 (no pair the loop reads); and the same for the band map, ``(D,)``, or ``None``
-    when S3 takes no correction. Shared by the two geometries."""
+    when S3 takes no correction. With one mask per batch element (maths.md M-MASK-BATCH), whose
+    counts are ``(Nb, D, D)``, the last two are ``(Nb, 1, P, D)`` and ``(Nb, 1, 1, D)``. Shared by
+    the two geometries."""
     counts = np.where(means.counts > 0, means.counts, 1.0)
     own = np.repeat(np.asarray(means.arm_windows, dtype=np.int64), rows_per_arm)
-    of_band = None if means.band_window is None else real(counts[means.band_window])
+    band = means.band_window
+    if counts.ndim == 3:
+        of_elements = None if band is None else real(counts[:, None, None, band])
+        return index(own), real(counts[:, None, own]), of_elements
+    of_band = None if band is None else real(counts[band])
     return index(own), real(counts[own]), of_band
 
 
@@ -207,6 +220,23 @@ def build_filters_single_domain(
     def index(a: NDArray[Any]) -> Any:
         return backend.asarray(np.asarray(a).astype(np.int32), "int32", device)
 
+    def valid() -> Any:
+        if plan.mask is None:
+            return None
+        # One map per batch element broadcasts over the channels.
+        return boolean(~(plan.mask[:, None] if plan.elements else plan.mask))
+
+    def counts() -> dict[Any, Any]:
+        if not plan.elements:
+            return {}
+        lowpass = [key for key in plan.s4 if key[0] == key[1] and key[2] == plan.J]
+        found: dict[Any, MeanWeights] = {
+            ("moments",): plan.moments,
+            **{("S1", j): w for j, w in plan.first_layer.items()},
+            **{("S4", *key): plan.s4[key] for key in lowpass},
+        }
+        return {key: real(np.asarray(w.divisor)) for key, w in found.items()}
+
     gather = gather_single_domain(plan)
     corners = {
         j3: tuple(gram_corners(s.rows, plan.arms_at(j3), plan.n_channels) for s in segments)
@@ -215,7 +245,7 @@ def build_filters_single_domain(
 
     return STFiltersSingleDomain(
         wavelets=plan.wavelets._build_filters(backend_name, dtype, device, tables),
-        valid=None if plan.mask is None else boolean(~plan.mask),
+        valid=valid(),
         moments=weights(plan.moments),
         first_layer={j: weights(w) for j, w in plan.first_layer.items()},
         second_layer={
@@ -245,6 +275,7 @@ def build_filters_single_domain(
             )
             for j3, means in plan.centring.second_layer.items()
         },
+        counts=counts(),
         _plan_key=plan._key,
     )
 

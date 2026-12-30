@@ -236,12 +236,15 @@ def build_wavelet_plan_with_tables_healpix(
     wavelet: str | None = None,
     *,
     kernel_size: int,
+    tables: PlanTablesHealpix | None = None,
 ) -> tuple[WaveletPlanHealpix, PlanTablesHealpix]:
     """The :class:`WaveletPlanHealpix` of ``data`` with ``J`` scales and ``L`` gauges: J by
     default max(1, depth - 1), L = 4, K = 5 (maths.md M-DEF-HEALPIX); its values are not read.
     Also the tables it was built with (:class:`PlanTablesHealpix`), for the plan's checks and the
     filters of the same operator: the table of the low-pass filter Φ, at the level of the last
     scale (maths.md M-LOWPASS), and with missing values those its masks were built from.
+    ``tables``: those returned for the same sky, J, L and K with another mask, read instead of
+    built again (one mask per batch element, maths.md M-MASK-BATCH), or ``None``.
 
     Raises when J is not an integer in 1 … depth + 1 (each scale one level coarser, down to
     ``nside`` 1: the bound STL accepts), when L is not an integer ≥ 1, when K is not odd and
@@ -265,14 +268,19 @@ def build_wavelet_plan_with_tables_healpix(
     # The low-pass filter Φ acts at the level of the last scale, without a decimation (maths.md
     # M-LOWPASS, "HEALPix"): its table, built once, serves the masks, the plan and the filters.
     last = scale_levels[-1]
-    smoothing = decimation_healpix(
-        None if static_ids is None else static_ids.at_level(last), depth - last, decimate=False
+    known = tables
+    smoothing = (
+        decimation_healpix(
+            None if static_ids is None else static_ids.at_level(last), depth - last, decimate=False
+        )
+        if known is None
+        else known.smoothing
     )
     masks = None
     tables = PlanTablesHealpix(stencils={}, decimation={}, smoothing=smoothing)
     if data.mask is not None:
         masks, tables = _masks_healpix(
-            data.mask, depth, static_ids, scale_levels, n_gauges, size, data.pbc, smoothing
+            data.mask, depth, static_ids, scale_levels, n_gauges, size, data.pbc, smoothing, known
         )
     static_mask = None if data.mask is None else _StaticMask(data.mask)
     plan = WaveletPlanHealpix(
@@ -325,22 +333,28 @@ def _masks_healpix(
     size: int,
     pbc: bool,
     smoothing: DecimationHealpix,
+    known: PlanTablesHealpix | None = None,
 ) -> tuple[MaskMaps, PlanTablesHealpix]:
     """The masks and reweighting maps of M-MASK-HEALPIX, from the tables of each level, each built
     once, and those tables, for the filters of the operator (module docstring); with the maps of
     the low-pass filter, from its table ``smoothing``, at the level of the last scale (maths.md
     M-DOWN-MASK-LINEAR, "HEALPix": the last step of the chain of the field and of that of the
-    modulus of each scale, and the one step of that of the modulus of X; τ = 0.33)."""
+    modulus of each scale, and the one step of that of the modulus of X; τ = 0.33). The tables
+    that ``known`` holds are read there instead of built."""
 
     def ids(level: int) -> NDArray[np.int64] | None:
         return None if static_ids is None else static_ids.at_level(level)
 
     @functools.cache
     def built_stencils(level: int) -> StencilsHealpix:
+        if known is not None and level in known.stencils:
+            return known.stencils[level]
         return stencils_healpix(ids(level), depth - level, L=n_gauges, kernel_size=size)
 
     @functools.cache
     def decimation(level: int) -> DecimationHealpix:
+        if known is not None and level in known.decimation:
+            return known.decimation[level]
         return decimation_healpix(ids(level), depth - level)
 
     def stencils(level: int) -> tuple[NDArray[np.int32], NDArray[np.float64]]:
