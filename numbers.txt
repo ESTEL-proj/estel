@@ -1,0 +1,42 @@
+before 78cc7a4b3e8267fec2d880a6a1cadf9b0d06ea18
+after  74c77fe7d65ca277175901091d3f98a8ce150ed8
+64 draws
+
+S3 and S4 that are not reduced: equal bit for bit before and after
+iso      isotropic       turned by π/2  before n= 1252 change / scatter: median 0.011, 90 % 1.5, largest 1.9; share above 0.1: 0.452, above 1: 0.446
+iso      isotropic       turned by π/2  after  n=  692 change / scatter: median 0.0043, 90 % 0.011, largest 0.36; share above 0.1: 0.009, above 1: 0.000
+iso      isotropic       turned by π    before n= 1252 change / scatter: median 1e-06, 90 % 2, largest 2.2; share above 0.1: 0.452, above 1: 0.447
+iso      isotropic       turned by π    after  n=  692 change / scatter: median 1e-06, 90 % 1e-06, largest 0.41; share above 0.1: 0.009, above 1: 0.000
+iso      directional     turned by π/2  before n= 1252 change / scatter: median 0.021, 90 % 5, largest 41; share above 0.1: 0.457, above 1: 0.438
+iso      directional     turned by π/2  after  n=  692 change / scatter: median 0.0076, 90 % 0.02, largest 0.64; share above 0.1: 0.017, above 1: 0.000
+iso      directional     turned by π    before n= 1252 change / scatter: median 1e-06, 90 % 6.5, largest 41; share above 0.1: 0.452, above 1: 0.447
+iso      directional     turned by π    after  n=  692 change / scatter: median 1e-06, 90 % 1e-06, largest 0.75; share above 0.1: 0.009, above 1: 0.000
+iso      isotropic, f^-1 turned by π/2  before n= 1252 change / scatter: median 0.012, 90 % 1.5, largest 1.8; share above 0.1: 0.452, above 1: 0.447
+iso      isotropic, f^-1 turned by π/2  after  n=  692 change / scatter: median 0.0066, 90 % 0.012, largest 0.65; share above 0.1: 0.009, above 1: 0.000
+iso      isotropic, f^-1 turned by π    before n= 1252 change / scatter: median 1e-06, 90 % 2, largest 2.2; share above 0.1: 0.452, above 1: 0.447
+iso      isotropic, f^-1 turned by π    after  n=  692 change / scatter: median 1e-06, 90 % 1e-06, largest 0.92; share above 0.1: 0.009, above 1: 0.000
+angular  isotropic       turned by π/2  before n= 2762 change / scatter: median 1, 90 % 1.3, largest 1.8; share above 0.1: 0.808, above 1: 0.522
+angular  isotropic       turned by π/2  after  n= 5002 change / scatter: median 0.015, 90 % 0.023, largest 1.2; share above 0.1: 0.007, above 1: 0.000
+angular  isotropic       turned by π    before n= 2762 change / scatter: median 1.1, 90 % 1.4, largest 1.9; share above 0.1: 0.717, above 1: 0.659
+angular  isotropic       turned by π    after  n= 5002 change / scatter: median 1e-06, 90 % 1e-06, largest 1.3; share above 0.1: 0.004, above 1: 0.002
+angular  directional     turned by π/2  before n= 2762 change / scatter: median 1.1, 90 % 1.9, largest 20; share above 0.1: 0.817, above 1: 0.595
+angular  directional     turned by π/2  after  n= 5002 change / scatter: median 0.016, 90 % 0.041, largest 1.1; share above 0.1: 0.025, above 1: 0.001
+angular  directional     turned by π    before n= 2762 change / scatter: median 1.2, 90 % 3.4, largest 31; share above 0.1: 0.717, above 1: 0.638
+angular  directional     turned by π    after  n= 5002 change / scatter: median 1e-06, 90 % 1e-06, largest 1.6; share above 0.1: 0.004, above 1: 0.003
+angular  isotropic, f^-1 turned by π/2  before n= 2762 change / scatter: median 1.1, 90 % 1.4, largest 1.7; share above 0.1: 0.815, above 1: 0.621
+angular  isotropic, f^-1 turned by π/2  after  n= 5002 change / scatter: median 0.017, 90 % 0.027, largest 1.2; share above 0.1: 0.025, above 1: 0.000
+angular  isotropic, f^-1 turned by π    before n= 2762 change / scatter: median 1.3, 90 % 1.5, largest 1.9; share above 0.1: 0.717, above 1: 0.691
+angular  isotropic, f^-1 turned by π    after  n= 5002 change / scatter: median 1e-06, 90 % 1e-06, largest 1.6; share above 0.1: 0.004, above 1: 0.002
+
+iso isotropic       turned by π/2  before S3 real: largest change / scatter 0.014 (S3[J; J], S4[j1, J; J]: 0.27), rms over that of the real parts 1; S3 imag: largest change / scatter 1.8, rms over that of the real parts 0.06; S4 real: largest change / scatter 0.023 (S3[J; J], S4[j1, J; J]: 0.36), rms over that of the real parts 1; S4 imag: largest change / scatter 1.9, rms over that of the real parts 0.02
+iso isotropic       turned by π/2  after  S3 real: largest change / scatter 0.014 (S3[J; J], S4[j1, J; J]: 0.27), rms over that of the real parts 1; S4 real: largest change / scatter 0.023 (S3[J; J], S4[j1, J; J]: 0.36), rms over that of the real parts 1
+iso isotropic       turned by π    before S3 real: largest change / scatter 2.2e-15 (S3[J; J], S4[j1, J; J]: 0.21), rms over that of the real parts 1; S3 imag: largest change / scatter 2.1, rms over that of the real parts 0.06; S4 real: largest change / scatter 5.7e-14 (S3[J; J], S4[j1, J; J]: 0.41), rms over that of the real parts 1; S4 imag: largest change / scatter 2.2, rms over that of the real parts 0.02
+iso isotropic       turned by π    after  S3 real: largest change / scatter 2.2e-15 (S3[J; J], S4[j1, J; J]: 0.21), rms over that of the real parts 1; S4 real: largest change / scatter 5.7e-14 (S3[J; J], S4[j1, J; J]: 0.41), rms over that of the real parts 1
+iso directional     turned by π/2  before S3 real: largest change / scatter 0.097 (S3[J; J], S4[j1, J; J]: 0.41), rms over that of the real parts 1; S3 imag: largest change / scatter 41, rms over that of the real parts 0.19; S4 real: largest change / scatter 0.18 (S3[J; J], S4[j1, J; J]: 0.64), rms over that of the real parts 1; S4 imag: largest change / scatter 23, rms over that of the real parts 0.097
+iso directional     turned by π/2  after  S3 real: largest change / scatter 0.097 (S3[J; J], S4[j1, J; J]: 0.41), rms over that of the real parts 1; S4 real: largest change / scatter 0.18 (S3[J; J], S4[j1, J; J]: 0.64), rms over that of the real parts 1
+iso directional     turned by π    before S3 real: largest change / scatter 9.7e-15 (S3[J; J], S4[j1, J; J]: 0.29), rms over that of the real parts 1; S3 imag: largest change / scatter 41, rms over that of the real parts 0.19; S4 real: largest change / scatter 1e-13 (S3[J; J], S4[j1, J; J]: 0.75), rms over that of the real parts 1; S4 imag: largest change / scatter 28, rms over that of the real parts 0.097
+iso directional     turned by π    after  S3 real: largest change / scatter 9.7e-15 (S3[J; J], S4[j1, J; J]: 0.29), rms over that of the real parts 1; S4 real: largest change / scatter 1e-13 (S3[J; J], S4[j1, J; J]: 0.75), rms over that of the real parts 1
+iso isotropic, f^-1 turned by π/2  before S3 real: largest change / scatter 0.016 (S3[J; J], S4[j1, J; J]: 0.32), rms over that of the real parts 1; S3 imag: largest change / scatter 1.7, rms over that of the real parts 0.088; S4 real: largest change / scatter 0.023 (S3[J; J], S4[j1, J; J]: 0.65), rms over that of the real parts 1; S4 imag: largest change / scatter 1.8, rms over that of the real parts 0.051
+iso isotropic, f^-1 turned by π/2  after  S3 real: largest change / scatter 0.016 (S3[J; J], S4[j1, J; J]: 0.32), rms over that of the real parts 1; S4 real: largest change / scatter 0.023 (S3[J; J], S4[j1, J; J]: 0.65), rms over that of the real parts 1
+iso isotropic, f^-1 turned by π    before S3 real: largest change / scatter 7.1e-15 (S3[J; J], S4[j1, J; J]: 0.33), rms over that of the real parts 1; S3 imag: largest change / scatter 2.1, rms over that of the real parts 0.088; S4 real: largest change / scatter 8.9e-14 (S3[J; J], S4[j1, J; J]: 0.92), rms over that of the real parts 1; S4 imag: largest change / scatter 2.2, rms over that of the real parts 0.051
+iso isotropic, f^-1 turned by π    after  S3 real: largest change / scatter 7.1e-15 (S3[J; J], S4[j1, J; J]: 0.33), rms over that of the real parts 1; S4 real: largest change / scatter 8.9e-14 (S3[J; J], S4[j1, J; J]: 0.92), rms over that of the real parts 1

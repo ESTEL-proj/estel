@@ -1,0 +1,10 @@
+time_reduce.py, 30 December 2026, a laptop that other programs were using: read the differences under 30 % as noise.
+
+before  apply: 329 ms
+before  iso: first 25 ms, then 7.1 ms, 50136 reals
+before  iso + angular_fourier + scale_cosine: first 34 ms, then 11.7 ms, 50136 reals
+before  angular_fourier: first 65 ms, then 38.0 ms, 199896 reals
+after   apply: 259 ms
+after   iso: first 36 ms, then 6.6 ms, 20952 reals
+after   iso + angular_fourier + scale_cosine: first 43 ms, then 13.3 ms, 20952 reals
+after   angular_fourier: first 120 ms, then 47.7 ms, 154332 reals
