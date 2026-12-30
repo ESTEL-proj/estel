@@ -44,7 +44,7 @@ TIME_REVERSAL = (
 )
 """The warning decided on 25 November 2026 (LF26)."""
 CASES: dict[str, tuple[tuple[int, ...], tuple[int, ...], list[int], list[int] | None, bool]] = {
-    "2D+1D": ((2, 1), (8, 8, 8), [1, 2], [2, 2], True),
+    "2D+1D": ((2, 1), (8, 8, 8), [2, 1], [2, 2], True),
     "2D+1D-open-L3": ((2, 1), (8, 8, 16), [1, 1], [3, 2], False),
     "1D+2D": ((1, 2), (8, 8, 8), [2, 1], [2, 3], True),
     "2D+1D+1D": ((2, 1, 1), (8, 8, 4, 4), [1, 1, 1], [1, 2, 2], True),
