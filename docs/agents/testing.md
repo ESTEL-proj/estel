@@ -41,7 +41,7 @@ The tests run in parallel, in `pytest-xdist` workers (`make test`; `PYTEST_WORKE
 
 ## Reference values
 
-- Produced by `tools/make_reference.py` from `_spec` in float64, **never from ESTEL**, and only by a human. The exception: the synthesis references of card W2, which come from ESTEL, per backend, since syntheses have no oracle (reference, §5.1). They live in `tests/reference/synthesis/`, with a manifest of their own, and are written only when their cases are named (`tools/make_reference.py synthesis_2d synthesis_healpix`; the cases are in `tools/synthesis_reference.py`); a change of one of them needs a `SYNTHESIS_REFERENCE` bump, not a `STATISTICS_REFERENCE` one.
+- Produced by `tools/make_reference.py` from `_spec` in float64, **never from ESTEL**, and only by a human. The exception: the synthesis references of card W2, which come from ESTEL, per backend, since a whole synthesis has no oracle (reference, §5.1). They live in `tests/reference/synthesis/`, with a manifest of their own, and are written only when their cases are named (`tools/make_reference.py synthesis_2d synthesis_healpix`; the cases are in `tools/synthesis_reference.py`); a change of one of them needs a `SYNTHESIS_REFERENCE` bump, not a `STATISTICS_REFERENCE` one.
 - If a reference test fails: do not regenerate, do not loosen tolerances. Report the failing coefficients in an issue.
 - A change that alters a reference value needs a `STATISTICS_REFERENCE` bump and a human decision.
 - The exception: a task of a register card that changes values follows [value_changes.md](value_changes.md). Its pull requests per geometry list the coefficients they change and leave those reference tests red, and a maintainer regenerates the references once, in the card's final pull request.

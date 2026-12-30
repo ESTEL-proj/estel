@@ -51,7 +51,8 @@ GOOD = {
 
 
 # Section 5 has no oracle by decision (transfer document, Part IV, §22, "No oracle for the
-# syntheses"): its IDs need a test and no _spec function. The tool lists no single ID since M-PS-2D
+# syntheses"): its IDs need a test and no _spec function, but for those of IDS_WITH_ORACLE, which
+# need both (decision of 30 December 2026). The tool lists no single ID since M-PS-2D
 # got its oracle (issue #149), and no section since section 4 got its own (issue #165): the tests of
 # these lists give them one entry each, PENDING_ID and PENDING_SECTION, in the tool's own process.
 PENDING = """### 1.9 Power spectrum — M-PS-2D
@@ -63,11 +64,19 @@ PENDING_SECTIONS = """## 4. HEALPix
 """
 NO_ORACLE = """## 5. Syntheses
 ### 5.1 Target — M-SYN-TARGET
+### 5.2 Running field — M-SYN-INIT
+### 5.3 Nyquist pre-filter — M-SYN-NYQ
+### 5.10 Preconditioning — M-SYN-PRECOND
 """
+SPEC_START = '''def spec_start(x):
+    """Implements M-SYN-INIT, M-SYN-NYQ and M-SYN-PRECOND."""
+'''
 MARKED = 'import pytest\npytestmark = pytest.mark.maths("{}")\n'
 COMPLETE = {
     **GOOD,
     "docs/maths.md": MATHS + NO_ORACLE,
+    "src/estel/_spec/synthesis.py": SPEC_START,
+    "tests/spec/test_synthesis.py": MARKED.format('M-SYN-INIT", "M-SYN-NYQ", "M-SYN-PRECOND'),
     "tests/synthesis/test_target.py": MARKED.format("M-SYN-TARGET"),
 }
 
@@ -273,12 +282,23 @@ def test_oracle_function_of_a_section_without_oracle_fails(tmp_path: Path) -> No
     assert "cites M-SYN-TARGET, whose section has no oracle by decision" in err
 
 
+def test_id_with_an_oracle_in_a_section_without_needs_its_function(tmp_path: Path) -> None:
+    """The IDs of ``IDS_WITH_ORACLE`` need a ``_spec`` function, like those of other sections."""
+    spec = SPEC_START.replace("M-SYN-NYQ and ", "")
+    write(tmp_path, {**COMPLETE, "src/estel/_spec/synthesis.py": spec})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert "M-SYN-NYQ has no oracle function" in err
+
+
 def test_section_without_oracle_and_without_id_fails(tmp_path: Path) -> None:
-    """An entry of ``SECTIONS_WITHOUT_ORACLE`` whose section defines no ID must be removed."""
+    """An entry of ``SECTIONS_WITHOUT_ORACLE`` whose section defines no ID must be removed, and
+    one of ``IDS_WITH_ORACLE`` that no such section defines."""
     write(tmp_path, {**COMPLETE, "docs/maths.md": MATHS + PENDING_SECTIONS})
     code, err = check(tmp_path)
     assert code == 1
     assert "SECTIONS_WITHOUT_ORACLE lists section 5" in err
+    assert "IDS_WITH_ORACLE lists M-SYN-INIT" in err
 
 
 @pytest.mark.parametrize(

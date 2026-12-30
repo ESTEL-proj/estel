@@ -2,9 +2,9 @@
 5 (issue #363): the loss from statistics (M-SYN-LOSS, OP-71), the standardisation of several
 targets (M-SYN-TARGET) and the settings of L-BFGS (M-SYN-LBFGS).
 
-The syntheses have no oracle (transfer document, Part IV, §22, "No oracle for the syntheses"), and
-their reference runs (card W2) come from ESTEL itself: they see a change, not whether a definition
-is that of the text, which these tests check. The expected values are computed here from the text
+The loss, the target and L-BFGS have no oracle (reference, §5.1), and the reference runs of
+the syntheses (card W2) come from ESTEL itself: they see a change, not whether a definition is that
+of the text, which these tests check. The expected values are computed here from the text
 of each entry, not by the functions under test. The loss and the settings are read where a
 synthesis hands them to L-BFGS: ``Backend.lbfgs`` is replaced by a spy that records its arguments
 and stops the run.
@@ -20,6 +20,7 @@ import pytest
 
 import estel
 from estel import Data2D, DataHealpix, STOperator, _config
+from estel._spec import synthesis as spec
 from estel.backend import _registry
 from estel.backend._protocol import Backend
 from estel.synthesis._api import _maps_setup
@@ -66,22 +67,11 @@ def _targets(n_channels: int) -> np.ndarray:
 
 
 def _field_of(v: np.ndarray, said: dict[str, Any]) -> np.ndarray:
-    """M-SYN-PRECOND written in NumPy: u = F⁻¹(A F(v)) for the variable v that L-BFGS optimises,
-    ``said`` being what the manifest of the run says of it. On the modes the pre-filter keeps,
-    A = √A_law s |f|^(-(β - β₀)/2), with f in cycles per pixel and s² the mean over the grid of
-    |f|^(-β₀) on those modes; 1 at the zero mode; 0 on the other modes."""
-    if said["kind"] == "none":
-        return v
-    n1, n2 = v.shape[-2:]
-    f = np.hypot(np.fft.fftfreq(n1)[:, None], np.fft.fftfreq(n2)[None, :])
-    inside = (f > 0) & (f <= 0.5)  # at 16 x 16 the modes on the circle are on the axes, exact
-    safe = np.where(inside, f, 1.0)
-    beta0 = said["standard_index"]
-    scale = np.sqrt(np.where(inside, safe**-beta0, 0.0).sum() / (n1 * n2))
-    beta = np.asarray(said["index"])[..., None, None]
-    amplitude = np.exp(np.asarray(said["log_amplitude"])[..., None, None] / 2) * scale
-    a = np.where(inside, amplitude * safe ** (-(beta - beta0) / 2), np.where(f > 0, 0.0, 1.0))
-    return np.asarray(np.fft.ifft2(np.fft.fft2(v) * a).real)
+    """The field u of the variable v that L-BFGS optimises, by the oracle of M-SYN-PRECOND,
+    ``said`` being what the manifest of the run says of the filter."""
+    amplitude = np.exp(np.asarray(said["log_amplitude"]))
+    a = spec.spec_variable_filter_2d(np.asarray(said["index"]), amplitude, (N, N))
+    return spec.spec_field_from_variable_2d(v, a)
 
 
 def _assert_close(actual: Any, expected: np.ndarray) -> None:
