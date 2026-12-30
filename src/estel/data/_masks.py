@@ -22,7 +22,7 @@ of the kernel size K on every spatial axis.
 
 A tensor product (:class:`MaskMapsTensorProd`; maths.md M-MASK-TENSORPROD) keeps the rule of
 1.0.0, a threshold at every step (M-DOWN-MASK) with τ = 0.33 for a 2D block and 0.5 for a 1D block
-(:data:`NAN_THRESHOLDS_TENSOR_PROD`), until LF52 settles its own (its task 5). Its steps act
+(:data:`NAN_THRESHOLDS_TENSOR_PROD`), until LF92 settles its own. Its steps act
 along the axes of one block at a time, on the product grid: the mask of a map depends on the
 whole sequence of downsamplings and convolutions it went through, block after block, so its maps
 are built per history, on demand, by the plan of the loop.

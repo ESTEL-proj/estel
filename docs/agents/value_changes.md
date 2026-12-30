@@ -122,7 +122,7 @@ For a card of syntheses (LF58, LF59), the references and the counter are those o
 
 ## 7. The cards and their tasks
 
-The 13 cards of step 2a that change values and have a section "Tasks", LF6, LF20, LF26, LF28, LF32, LF33, LF49, LF52, LF53, LF57, LF58, LF59 and LF60, open that section with one sentence:
+The 14 cards of step 2a that change values and have a section "Tasks", LF6, LF20, LF26, LF28, LF32, LF33, LF49, LF52, LF53, LF57, LF58, LF59, LF60 and LF92, open that section with one sentence:
 
 > Its tasks run as `docs/agents/value_changes.md` says: its `_spec` task is the oracle PR, its engine tasks are the PRs per geometry into its integration branch, and where a task below says the references are regenerated, that happens once, in the final PR [human].
 

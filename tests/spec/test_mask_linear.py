@@ -1,6 +1,6 @@
 """The oracle of the masks through linear downsamplings, M-DOWN-MASK-LINEAR (``docs/maths.md``
 §1.18; register card LF52), on 2D, 1D and HEALPix data, with its independent check; and the masks
-of the plan against it. Tensor products are left to the card's task 5.
+of the plan against it. Tensor products are left to LF92.
 
 The functions tested: the chain of a map, ``spec_downsample_linear_cartesian`` and
 ``spec_downsample_linear_healpix``, with its missing fraction; and the maps the statistics take
