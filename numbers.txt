@@ -1,4 +1,4 @@
-before c78975e, after 148d916
+before c78975e, after 98150bd
 periodic_3 64x64 J=4 before (main): 0.886±0.012 0.950±0.010 0.988±0.008 0.970±0.006 0.975±0.005 0.992±0.004 0.991±0.003 0.991±0.003 0.988±0.002  (mean ± standard error of the mean)
 periodic_3 64x64 J=4 after (this branch): 1.013±0.014 0.993±0.010 0.996±0.008 1.001±0.006 1.004±0.005 1.004±0.004 1.002±0.003 0.999±0.003 0.997±0.002  (mean ± standard error of the mean)
 periodic_3 64x128 J=4 before (main): 2.738±0.047 2.860±0.037 2.988±0.030 2.968±0.024 2.996±0.020 3.058±0.016 3.056±0.013 3.056±0.011 3.049±0.008  (mean ± standard error of the mean)

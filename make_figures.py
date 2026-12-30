@@ -8,7 +8,8 @@ each with the same seeds, and writes rectangles.png, squares.png and numbers.txt
 
 The true value of a bin is the average of the true spectral density over the window of the bin in
 the continuum, integral of W_b(f) P(f) f df over integral of W_b(f) f df, f up to 1/2 cycle per
-pixel: it knows nothing of a grid, and is computed here, not by ESTEL.
+pixel: it knows nothing of a grid, and is computed here, not by ESTEL. It is what the new
+estimator tends to on a map without end, not P at the centre of the bin.
 """
 
 import argparse
@@ -26,7 +27,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 BEFORE = "c78975e"
-AFTER = "148d916"
+AFTER = "98150bd"
 BLUE, ORANGE = "#257de0", "#f47230"
 INK, MUTED, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 GRIDS = ("64x64", "64x128", "32x64")
@@ -119,7 +120,8 @@ def rectangles(before, after, plt, report):
     )
     fig.text(
         0.01, 0.958,
-        f"Mean of {draws} Gaussian maps, at the default J; bars: ±1 standard deviation from map to map.",
+        f"Mean of {draws} Gaussian maps, at the default J; bars: ±1 standard deviation from map to map. "
+        "True: the density averaged over the window of the bin.",
         color=MUTED, fontsize=10,
     )
     fig.tight_layout(rect=(0, 0, 1, 0.95))
@@ -164,8 +166,8 @@ def squares(before, after, plt, report):
     axes[0][0].legend(frameon=False, fontsize=9.5, loc="lower right", labelcolor=INK)
     fig.text(0.01, 0.965, "Square maps: the bias of each bin, before and after",
              color=INK, fontsize=13)
-    fig.text(0.01, 0.93, "Expected spectrum over the true one, without noise: each Fourier mode has "
-             "exactly the power P(f).", color=MUTED, fontsize=10)
+    fig.text(0.01, 0.93, "Without noise: each Fourier mode has exactly the power P(f). "
+             "True: P averaged over the window of the bin.", color=MUTED, fontsize=10)
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     fig.savefig(HERE / "squares.png", dpi=150, facecolor="white")
 
