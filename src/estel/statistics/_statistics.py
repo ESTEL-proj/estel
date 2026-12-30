@@ -472,10 +472,12 @@ class STStatistics:
             M-RED-ANG: an orthonormal DFT over the orientation axes of S3 and S4, keeping the
             first ``angular_harmonics`` harmonics. After ``iso`` it is over the L orientation
             differences. Without it, it is over the L orientations of each first filter and the
-            2 L orientations of the last one over [0, 2π), whose even harmonics carry the real
-            parts of the coefficients and whose odd harmonics their imaginary parts: turning every
-            orientation by π / L multiplies each harmonic by a phase. Along the axis of a filter
-            at J, only the harmonic 0 exists, equal to the term.
+            2 L orientations of the last one over [0, 2π), there with a factor √2 smaller than the
+            orthonormal one. The even harmonics of the last filter are the harmonics of the real
+            parts of the coefficients, as in ESTEL 1.0.0, and the odd ones carry their imaginary
+            parts at the same scale; the squared moduli of all the harmonics sum to those of the
+            coefficients. Turning every orientation by π / L multiplies each harmonic by a phase.
+            Along the axis of a filter at J, only the harmonic 0 exists, equal to the term.
         angular_harmonics : int or None
             The harmonics ``angular_fourier`` keeps along each axis, those of an axis that has
             fewer being all kept: between 1 and L, or 2 L without ``iso`` on 2D and HEALPix data;

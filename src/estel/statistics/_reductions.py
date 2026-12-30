@@ -224,15 +224,17 @@ def _harmonic_steps(
     first, keeping at most ``sizes`` harmonics along each axis. An axis of size 1 is left as it is:
     that of a filter at the low-pass scale, whose harmonic 0 is the term (M-LOWPASS), or of
     L = 1. With ``over_full_turn`` the last axis is first extended by the conjugates of its
-    entries, to the 2 L orientations of [0, 2π), before any other axis is transformed."""
+    entries, to the 2 L orientations of [0, 2π), before any other axis is transformed, and its
+    transform takes a factor √2 smaller, each entry being there twice: the squared moduli of all
+    the harmonics sum to those of the entries."""
     steps: tuple[Step, ...] = ()
     for axis in reversed(range(len(shape))):
-        n = shape[axis]
+        n, factor = shape[axis], 1.0
         if over_full_turn and axis == len(shape) - 1:
             steps = (*steps, WithConjugates(axis))
-            n = 2 * n
+            n, factor = 2 * n, 1.0 / np.sqrt(2.0)
         if n > 1:
-            matrix = _dft(n, min(n, sizes[axis]))
+            matrix = factor * _dft(n, min(n, sizes[axis]))
             steps = (*steps, OnOrientations(axis, 1, (matrix.shape[0],), *_padded(matrix)))
     return steps
 
@@ -252,7 +254,8 @@ def angular_fourier(
     has fewer. After ``iso`` it acts on the L differences of orientations. Without it, with
     ``rotating`` (2D and HEALPix data), it acts on the L orientations of each first filter, and on
     the 2 L orientations of the last one over [0, 2π), the second half being the conjugates of the
-    first: an even harmonic carries the real parts, an odd one the imaginary parts. On 1D data
+    first, with a factor √2 smaller: an even harmonic 2k is the harmonic k of the real parts over
+    L orientations, and an odd one carries the imaginary parts at the same scale. On 1D data
     nothing is transformed: the orientation 0 of every family is kept (OP-40). Each axis name gets
     the prefix ``h``. Along the axis of a filter at the low-pass scale, its harmonic 0, which equals
     the term (M-LOWPASS, "Reductions").

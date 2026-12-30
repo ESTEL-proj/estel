@@ -1112,8 +1112,10 @@ def spec_angular_fourier_conjugation(
     - without ``iso``, with ``rotation`` (2D and HEALPix data): over the L orientations of a
       first filter (l₂ of S3; l₁, l₂ of S4), n = L, a modulus being unchanged by a turn of π;
       over the 2L orientations of [0, 2π) of the last filter (l₃), n = 2L, the entries of
-      l₃ + L being the conjugates of those of l₃. Its even harmonics carry the real parts of the
-      coefficients and its odd harmonics their imaginary parts;
+      l₃ + L being the conjugates of those of l₃, with a factor √2 smaller, ``(2n)^(-1/2)``. Its
+      even harmonics are the harmonics over L orientations of the real parts of the
+      coefficients, and its odd harmonics carry their imaginary parts; the squared moduli over
+      the full grids sum to those of the coefficients;
     - without ``iso`` nor ``rotation`` (1D data): nothing is transformed. The result is the
       statistics of l = 0, those of L = 1, S1 and S2 included (M-CANON, "1D").
 
@@ -1155,6 +1157,8 @@ def spec_angular_fourier_conjugation(
                 n = sizes[position]
                 h, ell = np.arange(kept[position]), np.arange(n)
                 basis = np.exp(-2j * np.pi * np.outer(h, ell) / n) / math.sqrt(n)  # [h, l]
+                if not after_iso and position == n_axes - 1:  # over [0, 2π), each entry twice
+                    basis = basis / math.sqrt(2.0)
                 term = np.moveaxis(np.tensordot(term, basis, axes=([axis], [1])), -1, axis)
             transformed[(slice(None),) * 3 + scales] = term
         out[family] = transformed

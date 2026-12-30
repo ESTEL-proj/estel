@@ -10,9 +10,10 @@ by", on seeded data in 2D, in 1D and on HEALPix:
   of a rotation by π/L on the coefficients, where the average of 1.0.0 is not (``TestIso``);
 - **in 1D**, ``iso`` and ``angular_fourier`` with L = 2 give the statistics of L = 1 on the same
   data (``TestOneDimension``);
-- **``angular_fourier`` without ``iso``** is NumPy's FFT of the grids extended by conjugation;
-  its even harmonics carry the real parts and its odd harmonics the imaginary parts; a rotation
-  by π/L multiplies each harmonic by a phase (``TestAngularFourier``);
+- **``angular_fourier`` without ``iso``** is NumPy's FFT of the grids extended by conjugation,
+  over √2; its even harmonics are those of the real parts and its odd harmonics carry the
+  imaginary parts; the squares of the harmonics sum to those of the coefficients; a rotation by
+  π/L multiplies each harmonic by a phase (``TestAngularFourier``);
 - **the canonical set of the reduced families**: each entry left out is its kept entry,
   conjugated or with the opposite sign as the sets say; the kept entries have distinct values
   and no part that is null; the vector rebuilds the reduced statistics; its length is that of
@@ -345,15 +346,34 @@ class TestAngularFourier:
     @pytest.mark.parametrize("name", ROTATIONS)
     def test_without_iso_is_the_transform_over_the_full_turn(self, name: str) -> None:
         """The wavelet terms: NumPy's orthonormal FFT of the grid extended by conjugation, over
-        the L orientations of each first filter and the 2L of the last one."""
+        the L orientations of each first filter and the 2L of the last one, over √2. The even
+        harmonics of the last filter are those of 1.0.0 of the real parts: NumPy's orthonormal
+        FFT over the L orientations of every filter."""
         stats, *_ = _case(name)
         angular = common.spec_angular_fourier_conjugation(stats, rotation=True)
         for family, n_axes in (("S3", 2), ("S4", 3)):
-            extended = _full_turn(_wavelet(stats[family], family))
-            expected = np.fft.fftn(extended, axes=tuple(range(-n_axes, 0)), norm="ortho")
-            _close(_wavelet(angular[family], family), expected)
+            x, axes = _wavelet(stats[family], family), tuple(range(-n_axes, 0))
+            found = _wavelet(angular[family], family)
+            _close(found, np.fft.fftn(_full_turn(x), axes=axes, norm="ortho") / np.sqrt(2))
+            _close(found[..., 0::2], np.fft.fftn(x.real, axes=axes, norm="ortho"))
         for family in ("S1", "S2"):  # not transformed (M-RED-ANG)
             np.testing.assert_array_equal(angular[family], stats[family])
+
+    @pytest.mark.parametrize("name", ROTATIONS)
+    def test_the_squares_of_the_harmonics_sum_to_those_of_the_coefficients(self, name: str) -> None:
+        """On the full grids, without ``iso``, for each group of scales: the terms whose last
+        filter is a wavelet and those whose last filter is at J keep one weight (M-RED-CONJUGATION,
+        "The squares")."""
+        stats, *_ = _case(name)
+        angular = common.spec_angular_fourier_conjugation(stats, rotation=True)
+        for family, n_axes in (("S3", 2), ("S4", 3)):
+            of_harmonics, of_terms = (
+                np.nansum(np.abs(s[family]) ** 2, axis=tuple(range(-n_axes, 0)))
+                for s in (angular, stats)
+            )
+            _close(of_harmonics, of_terms)
+            assert (of_terms[..., -1] > 0).any()  # the last filter at J
+            assert (of_terms[..., :-1] > 0).any()
 
     @pytest.mark.parametrize("after_iso", [False, True])
     @pytest.mark.parametrize("name", ROTATIONS)
