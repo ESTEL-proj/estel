@@ -655,6 +655,11 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
         half = wavelet_bank_cartesian(self.ndim, self.L, self.kernel_size)
         return np.concatenate([half, np.conj(half)]) if self.full_turn else half
 
+    def smoothing_kernel(self) -> NDArray[np.float64]:
+        """The smoothing kernel of one downsampling step, NumPy float64 (M-SMOOTH-2D,
+        M-SMOOTH-1D), for the diagnostics."""
+        return smoothing_kernel_cartesian(self.ndim)
+
     def _build_filters(
         self, backend_name: str, dtype: FloatDType, device: Any, tables: Any = None
     ) -> WaveletFiltersCartesian:
