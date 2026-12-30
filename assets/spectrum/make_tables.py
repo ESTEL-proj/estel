@@ -25,8 +25,9 @@ share a few masks, and the standard error is that of the means of the masks.
 
 On steep spectra the error of data that are not periodic grows with the length they are cut from: in
 2D at the slope -4, the largest is 26 times here, 15 from maps 4 times wider and 33 from maps 16
-times wider, and 1.17 if the spectrum is flat below 1/64 cycle per pixel. The expectation, computed
-once without draws, on 30 December 2026, is 24, 15, 33 and 1.17.
+times wider, and 1.17 if the spectrum is (k0^2 + f^2)^-2, k0 = 1/64 cycle per pixel, which flattens
+below k0. The expectation, computed once without draws, on 30 December 2026, is 24, 15, 33 and 1.17,
+and 1.33 for a spectrum strictly flat below k0.
 
 **The spectrum** is that of ``STOperator`` at its defaults, but ``standardize=False``, which keeps
 the units of the true one, and ``L=1`` in 2D, which does not enter it. The true value of a bin is
