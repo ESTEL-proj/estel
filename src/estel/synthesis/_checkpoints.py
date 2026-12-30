@@ -12,8 +12,8 @@ a filtered copy (M-SYN-PRECOND): the file then also holds v, under ``variable``,
 resumed run takes up with the optimizer state, and its manifest what rebuilds the filter
 (``preconditioning``). ``field`` stays u, for whoever reads the running field of a
 checkpoint. A file that holds no ``variable``, as those written before LF70, resumes on u, if
-its loss is that of the new run: those written before LF20 are refused, since the vector of the
-loss changed, and on 2D data its weights too (LF59).
+its loss is that of the new run: those written before LF58 are refused, since they do not say the
+number of terms of their loss, which could be divided by the number of target maps.
 """
 
 from __future__ import annotations

@@ -8,6 +8,7 @@ A synthesis from maps is a synthesis from the statistics of these maps, computed
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,8 @@ import pytest
 import estel
 from estel import Data2D, DataHealpix, STOperator, STStatistics, _config
 from estel.backend._protocol import Backend
+from estel.synthesis import _checkpoints
+from estel.synthesis._api import _maps_setup, _target_axes
 
 pytestmark = pytest.mark.maths("M-SYN-TARGET", "M-SYN-LOSS", "M-SYN-OUT")
 
@@ -72,18 +75,72 @@ def test_maps_and_their_statistics_give_the_same_synthesis(
 def test_the_result_has_the_axes_of_the_target(
     backend: Backend, tmp_path: Path, shape: tuple[int, ...], one: tuple[int, ...], two: Any
 ) -> None:
-    """The leading axes of the target, ``n_batch`` in place of the batch axis (M-SYN-OUT): one
-    field and two, from maps and from their statistics, also once written to a file and read."""
+    """The leading axes of the target, ``n_batch`` in place of the batch axis (M-SYN-OUT), for one
+    field and two: as the statistics of the target record them, also once written to a file and
+    read. The syntheses of this file check that both entries use them."""
     x = np.random.default_rng(3).standard_normal(shape)
     data = DataHealpix(x) if shape[-1] == 192 else Data2D(x, pbc=True)
-    options: dict[str, Any] = {"max_iter": 1}
-    result = estel.synthesize_from_maps(data, st_kwargs={"J": 2}, **options)
-    assert tuple(result.field.shape) == one
     stats = STOperator(data, 2, standardize="batch").apply(data)
     stats.save(tmp_path / "stats.npz")
     for found in (stats, STStatistics.load(tmp_path / "stats.npz")):
-        result = estel.synthesize_from_stats(found, n_batch=2, **options)
-        assert tuple(result.field.shape) == two
+        for n_batch, expected in ((1, one), (2, two)):
+            field = np.zeros((n_batch, *data.shape[1:]))
+            assert _target_axes(field, found._leading).shape == expected
+
+
+def test_a_healpix_target_without_leading_axes_gives_none(backend: Backend) -> None:
+    """One sky given as ``(Npix,)`` gives ``(Npix,)``, from maps and from its statistics."""
+    data = DataHealpix(np.random.default_rng(3).standard_normal(192))
+    from_maps = estel.synthesize_from_maps(data, max_iter=1)
+    from_stats = estel.synthesize_from_stats(STOperator(data).apply(data), n_batch=1, max_iter=1)
+    assert tuple(from_maps.field.shape) == tuple(from_stats.field.shape) == (192,)
+
+
+@pytest.mark.parametrize(
+    ("geometry", "n_channels", "mean_field", "spectrum"),
+    [
+        ("2d", 1, True, True),
+        ("2d", 2, False, True),
+        ("2d", 2, True, False),
+        ("healpix", 1, True, False),
+        ("healpix", 2, False, False),
+    ],
+)
+def test_number_of_terms_is_that_of_the_families_compared(
+    backend: Backend, geometry: str, n_channels: int, mean_field: bool, spectrum: bool
+) -> None:
+    """``n_terms`` is the number of real terms the loss sums, counted here family by family with
+    ``to_vector`` on one map: every family but ``var`` on 2D data, whose weight is 0; times the
+    number of maps with ``mean_field=False`` (M-SYN-LOSS, "The intensive loss")."""
+    shape = (3, n_channels, 192) if geometry == "healpix" else (3, n_channels, 16, 16)
+    x = np.random.default_rng(6).standard_normal(shape)
+    data = DataHealpix(x) if geometry == "healpix" else Data2D(x, pbc=True)
+    options: dict[str, Any] = {"J": 2}
+    setup = _maps_setup(data, 3, data.shape[2:], mean_field, spectrum, options)
+    one = STOperator(data[0], 2, compute_PS=spectrum).apply(data[0])
+    families = ["mean", "S1", "S2", "S3", "S4"] + ["PS"] * spectrum
+    families += ["var"] * (geometry == "healpix")
+    counted = sum(int(one.select(f).to_vector().shape[0]) for f in families)
+    assert setup.objective.n_terms == counted * (1 if mean_field else 3)
+
+
+def test_intensive_losses_and_a_checkpoint_of_a_divided_loss(
+    backend: Backend, tmp_path: Path
+) -> None:
+    """At 32 x 32, J = 3 and with the spectrum the loss sums 1,225 real terms, and
+    ``intensive_losses`` are the losses divided by them. A checkpoint that does not say its number
+    of terms, written before LF58, whose loss could be divided by the number of target maps, is
+    refused."""
+    x = np.random.default_rng(7).standard_normal((32, 32))
+    run = estel.synthesize_from_maps(x, max_iter=1, checkpoint_every=1, checkpoint_dir=tmp_path)
+    assert run.manifest["n_terms"] == 1225
+    np.testing.assert_allclose(run.intensive_losses, run.losses / 1225, rtol=1e-15)
+    stored = _checkpoints.load(run.checkpoints[0])
+    meta = {key: value for key, value in stored.meta.items() if key != "n_terms"}
+    old = tmp_path / "old.npz"
+    _checkpoints.save(old, dataclasses.replace(stored, meta=meta))
+    with pytest.raises(ValueError, match="n_terms"):
+        estel.synthesize_from_maps(x, max_iter=2, resume_from=old)
 
 
 def test_an_array_and_its_data_object_give_the_same_axes(backend: Backend) -> None:

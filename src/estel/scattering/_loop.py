@@ -105,10 +105,11 @@ class ScatteringValues(NamedTuple):
     buffer: Any
     """``(Nb, n_floats)``, real."""
     mean_pre_std: Any = None
-    """With ``standardize``, the mean removed from each map, ``(Nb, Nc)``; otherwise ``None``."""
+    """With ``standardize``, the mean removed from each map, ``(Nb, Nc)``, or from the maps of the
+    batch, ``(1, Nc)`` with ``"batch"``; otherwise ``None``."""
     std_pre_std: Any = None
-    """With ``standardize``, the standard deviation each map was divided by, ``(Nb, Nc)``;
-    otherwise ``None``."""
+    """With ``standardize``, the standard deviation the maps were divided by, of the shape of
+    ``mean_pre_std``; otherwise ``None``."""
 
 
 class _Sum(NamedTuple):

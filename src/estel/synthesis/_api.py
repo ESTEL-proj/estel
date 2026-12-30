@@ -79,7 +79,9 @@ ST_KWARGS = ("J",)
 _SYNTHESIS_TAGS = ("2d", "healpix")
 # The families of the statistics of a synthesis, without the power spectrum (M-SYN-LOSS).
 _FAMILIES = tuple(name for name in FAMILIES if name != "PS")
-# The settings a resumed run must share with the run that wrote its checkpoint.
+# The settings a resumed run must share with the run that wrote its checkpoint. A checkpoint
+# without ``n_terms`` is of a version before LF58, whose loss, from statistics, could be divided by
+# the number of target maps, which nothing else in it says.
 _SAME_RUN = (
     "entry",
     "backend",
@@ -92,6 +94,7 @@ _SAME_RUN = (
     "history_size",
     "spectrum",
     "weights",
+    "n_terms",
     "target_sha256",
 )
 

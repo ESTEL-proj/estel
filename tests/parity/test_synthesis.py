@@ -183,10 +183,6 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
     # default, True, which their manifest entries do not record.
     assert result.manifest["prefilter_nyquist"] == p.get("prefilter_Nyquist", True)
     field = backend.to_numpy(result.field)
-    if healpix:
-        # A DataHealpix target keeps its channel axis, (1, Npix); STL, given an array, returns
-        # (Npix,) (M-SYN-OUT, OP-75; decision 8 on #169).
-        field = field[0]
     if compares(case, SINGLE, "field"):
         assert_parity(field, fixture["field"], "float64")
 

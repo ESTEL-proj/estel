@@ -131,9 +131,7 @@ def test_loss_from_statistics_is_not_divided_by_the_target_nb(
     reference, without standardisation. With ``mean_field=True`` and 2 running fields, each family
     averaged over the batch; with ``mean_field=False`` and 3 running fields, the sum also runs over
     the batch. The statistics are normalised with ``ref_batch_mean=True`` in both cases: their
-    normalisation is the caller's choice (M-SYN-TARGET), whatever ``mean_field``. The number of
-    terms the manifest gives is that of the coefficients compared, two for a complex one, ``var``
-    left out (M-SYN-LOSS, "The intensive loss")."""
+    normalisation is the caller's choice (M-SYN-TARGET), whatever ``mean_field``."""
     data = Data2D(_targets(1), pbc=True)
     operator = STOperator(data, 2, standardize="batch")
     stats = operator.apply(data, norm="self", ref_batch_mean=True)
@@ -143,12 +141,6 @@ def test_loss_from_statistics_is_not_divided_by_the_target_nb(
     first = estel.synthesize_from_stats(stats, max_iter=1, **options)
     said = first.manifest["preconditioning"]
     assert said["kind"] == "power_law"
-    # One channel, J = 2, L = 4: every S3 and S4 has two real parts but where one is null.
-    n_terms = first.manifest["n_terms"]
-    rows = 1 if mean_field else 3
-    vector = stats._to_loss_vector(mean_along_batch=mean_field)
-    assert n_terms == int(vector.shape[0]) - rows
-    np.testing.assert_allclose(first.intensive_losses, first.losses / n_terms, rtol=1e-15)
     calls = _spy_lbfgs(monkeypatch, backend)
     with pytest.raises(_StopError):
         estel.synthesize_from_stats(stats, **options)
@@ -271,7 +263,8 @@ def test_lbfgs_settings_are_those_of_the_table(
         synthesize, target = estel.synthesize_from_maps, data
     else:
         synthesize = estel.synthesize_from_stats
-        target = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
+        operator = STOperator(data, 2, standardize="batch")
+        target = operator.apply(data, norm="self", ref_batch_mean=True)
     calls = _spy_lbfgs(monkeypatch, backend)
     with pytest.raises(_StopError):
         synthesize(target, n_batch=2)

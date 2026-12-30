@@ -1364,9 +1364,20 @@ def _from_payload(
         reductions=reductions,
         reference=reference,
         standardization=standardization,
-        # A file written before LF58 names none: both, as an array of every axis.
-        leading=tuple(content.get("leading_axes", LEADING_AXES)),
+        leading=_leading_from_content(content),
     )
+
+
+def _leading_from_content(content: dict[str, Any]) -> tuple[str, ...]:
+    """The leading axes the data of a file were given with (``Data._leading``): both for a file
+    written before LF58, which names none."""
+    names = tuple(content.get("leading_axes", LEADING_AXES))
+    if names not in ((), *((axis,) for axis in LEADING_AXES), LEADING_AXES):
+        raise ValueError(
+            f"this file of statistics names the leading axes {names}, where ESTEL writes some of "
+            f"{LEADING_AXES}, in this order: the file is damaged. Compute the statistics again."
+        )
+    return names
 
 
 # ---------------------------------------------------------------------- after the loop

@@ -19,7 +19,9 @@ second order (reference, §3.2.3):
 * :func:`gram_sum`: the sums over the pixels of every product of two maps of a set, as one
   matrix product (maths_step2.md M-GRAM): the second-layer sums of a level;
 * :func:`remove_mean`: the mean of each map of the data removed, twice (M-COV);
-* :func:`standardize`: STL's ``standardize`` with ``mean_field=False`` (M-MOM).
+* :func:`standardize`: STL's ``standardize`` with ``mean_field=False`` (M-MOM);
+* :func:`standardize_batch`: the same with one mean and one standard deviation per channel for the
+  whole batch (M-STD, "Over the batch").
 
 The weights are 0 wherever a pixel does not enter the mean, so the values there must be finite:
 the loop fills the missing pixels of the field with 0 before anything else (OP-27).

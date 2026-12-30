@@ -100,8 +100,9 @@ class Data:
     _pbc: bool | tuple[bool, ...]
     _leading: tuple[str, ...]
     """The leading axes of the array these data were built from, among ``"batch"`` and
-    ``"channel"``: ``()`` for one map of one channel given without them. Static; it changes nothing
-    but the axes of the result of a synthesis (maths.md M-SYN-OUT, LF58)."""
+    ``"channel"``: ``()`` for one map of one channel given without them. It changes no value, only
+    the axes of the result of a synthesis (maths.md M-SYN-OUT, LF58). It is static, like the mask:
+    two objects given with different axes are pytrees of different structures."""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Register every geometry as a pytree on every backend (task T2.9): registration is

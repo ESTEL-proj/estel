@@ -319,7 +319,8 @@ class _SharedFields:
     pairs: ChannelPairs
     """The channel pairs of each family (M-CHAN)."""
     standardize: Standardization
-    """Whether each map is standardised before the transform (M-STD)."""
+    """Whether the maps are standardised before the transform, each by its own mean and standard
+    deviation, True, or by one of each per channel for the batch, ``"batch"`` (M-STD)."""
 
 
 class STPlan(_SharedFields):
@@ -466,7 +467,8 @@ class _PlanFieldsSingleDomain:
     pairs: ChannelPairs
     """The channel pairs of each family (M-CHAN)."""
     standardize: Standardization
-    """Whether each map is standardised before the transform (M-STD)."""
+    """Whether the maps are standardised before the transform, each by its own mean and standard
+    deviation, True, or by one of each per channel for the batch, ``"batch"`` (M-STD)."""
     wavelets: WaveletPlanSingleDomain
     """The static part of the wavelet operator (reference, §2.3): the levels and their shapes, the
     low-pass filter and how it is realised, the masks and reweighting maps, and the rules of
@@ -1074,7 +1076,8 @@ class STPlanTensorProd(STPlan):
     pairs: ChannelPairs
     """The channel pairs of each family (M-CHAN)."""
     standardize: Standardization
-    """Whether each map is standardised before the transform (M-MOM, M-STD)."""
+    """Whether the maps are standardised before the transform, each by its own mean and standard
+    deviation, True, or by one of each per channel for the batch, ``"batch"`` (M-STD)."""
     loop: LoopTensorProd
     """The static description of the loop (``_tensor_prod``; task T3.2): per scale, the
     windows and denominators of S1 and S2; per scale j3 of J', the arms, the crops of the
