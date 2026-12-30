@@ -94,6 +94,11 @@ This session is an orchestrator for ESTEL: it sees the whole project, answers th
 
   Texts change with the code they describe, in the same PR.
 - **A delicate task** gets a "Decisions of the maintainer" comment on its issue, approved by the user before it is posted: the scope and what is out of it, the tests expected, what to do in case of disagreement. A new version says which comment it replaces.
+- **Watch how full each session is, and act before it blocks.** A session whose context is full can no longer save anything. Read its share with `get_usage` (its `session_id`) before each message that gives it work, and each time it reports; an idle session whose process has stopped gives no number until its next message, so read it right after that message. Read your own share too.
+  - **From 60 %:** give it a new task only if the task is short; each finished piece is committed locally, its notes and drafts included.
+  - **From 70 %:** no new task. Ask it to commit everything, and to write a state file (the heads, what is done, what is left, where the decisions stand, what it must not do); then give the user the exact `/compact` text that names this file, and wait for the compaction before you send more work.
+  - **From 85 %, or when it no longer answers:** send it nothing more. Check its worktree (`git status`), write the state file yourself from its commits and reports, and tell the user to compact it at once.
+  - Its brief says the same: commit after each step, and never keep results only in the conversation or in a scratchpad.
 - **A task that went wrong:** close its PR unmerged, post "second start" decisions that keep what was established, remove its worktree and branch, and start a new author.
 
 ## Checks
