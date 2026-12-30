@@ -7,26 +7,14 @@ alone. The page, ``docs/user/examples/1d.md``, puts the SVG in its HTML, so that
 lines take the colours of the theme (``docs/user/_static/estel.css``, ``.estel-spectrum``); the
 colours written in the file are those of the light theme, for the file seen on its own.
 
-**The table.** It is not computed here, nor at each build of the documentation: it takes 12,000
-signals. Each row is one bin of the spectrum, of centre ``frequency`` in cycles per pixel, for one
-true spectrum f^-``slope`` and one kind of signal, ``case``. ``mean`` is the mean over 1,000 signals
-of the spectrum ESTEL gives divided by the true one, averaged over the bin as maths.md M-PS-1D says;
-``standard_error`` is that of this mean; ``p16`` and ``p84`` are the percentiles of the same ratio
-over the signals, that is how far one signal alone falls.
+``make_tables.py`` computes the table, and says what its columns are and how the signals are drawn.
+It is not run at each build of the documentation: it draws 12,000 signals.
 
-- The signals are Gaussian, of 512 pixels. Those that are not periodic are cut from a periodic axis
-  16 times longer, and given with ``pbc=False``.
-- The missing pixels are 10 % of the signal, one gap of 5 % and 5 % scattered, at 10 random places
-  for 100 signals each; the standard error is then that of the 10 means.
-- The spectrum is that of ``STOperator`` at its defaults, but ``standardize=False``.
-
-The script that computed it on 30 December 2026, with its seeds (about 20 s on a laptop), is
-https://github.com/ESTEL-proj/estel/blob/0d0c7200a803066666faaf5f4af1536838a509c7/spectrum_1d.py
-Compute it again when the estimators of the spectrum change.
-
-**What the figure leaves out.** The signals that are neither periodic nor complete, which are worse
-than both: the caption of the page gives their numbers. The standard errors, at most 8 % of the
-mean, less than the height of a marker.
+**What the figure leaves out of the table.** The signals that are not periodic and have missing
+pixels too, worse than the other cases in most bins at the slopes -2 and -3: the caption of the page
+gives their largest errors. How far one signal alone falls from the mean: in the caption too, for
+the periodic signals. The standard errors, at most 8 % of the mean on the curves drawn, less than
+the height of a marker.
 """
 
 from __future__ import annotations
@@ -149,7 +137,7 @@ def main() -> None:
         x += 32 + 7.2 * len(words) + 24  # about the width of a letter
     for ratio in (1, 10, 100):
         out.append(text(LEFT - 8, round(height(ratio) + 4, 1), f"{ratio}", "end"))
-    out.append(text(LEFT + 4, round(height(1) - 10, 1), "1: exact (all overlap)"))
+    out.append(text(LEFT + 4, round(height(1) - 10, 1), "1: exact"))
     middle = (TOP + BOTTOM) / 2
     out.append(
         f'<text transform="translate(14 {middle:g})rotate(-90)" text-anchor="middle" '

@@ -14,7 +14,7 @@
 <text x="44" y="239.2" text-anchor="end" fill="#48566b">1</text>
 <text x="44" y="176.9" text-anchor="end" fill="#48566b">10</text>
 <text x="44" y="114.5" text-anchor="end" fill="#48566b">100</text>
-<text x="56" y="225.2" text-anchor="start" fill="#48566b">1: exact (all overlap)</text>
+<text x="56" y="225.2" text-anchor="start" fill="#48566b">1: exact</text>
 <text transform="translate(14 158)rotate(-90)" text-anchor="middle" fill="#48566b">spectrum / true spectrum</text>
 <text x="52" y="52" text-anchor="start" class="strong" fill="#222832">true slope −1</text>
 <path class="axis" stroke="#48566b" d="M52 235.2H244"/>

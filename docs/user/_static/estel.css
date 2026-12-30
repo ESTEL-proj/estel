@@ -44,10 +44,9 @@ html[data-theme="dark"] .estel-hero {
   fill: var(--estel-muted);
 }
 
-/* The figures that say when the power spectrum is right, assets/spectrum/ (the page "1D signals"),
-   inlined. Their text and their lines take the colours of the theme, and each case one colour per
-   mode; the attributes of the files are the light colours, for a file seen on its own. Scrolled
-   sideways on a narrow column. */
+/* The figure of the page "1D signals", assets/spectrum/spectrum_1d.svg, inlined. Its text and its
+   lines take the colours of the theme, and each case one colour per mode; its attributes are the
+   light colours, for the file seen on its own. Scrolled sideways on a narrow column. */
 .estel-spectrum {
   --estel-periodic: #257de0;
   --estel-open: #f47230;
