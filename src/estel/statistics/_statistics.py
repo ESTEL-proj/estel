@@ -44,6 +44,7 @@ from ..scattering._plan import (
     build_plan_single_domain,
     build_statistics_plan_tensor_prod,
 )
+from ..spectra._tensor_prod import SpectrumEstimatorPlanTensorProd
 from ..wavelets._checks import _is_int
 from . import _layout as compact
 from ._arrays import constant, device_of, dtype_name
@@ -245,17 +246,20 @@ class STStatistics:
         return compact.full_grid(self._backend_object(), self._buffer, self._layout, grid.name)
 
     @property
-    def bin_centers(self) -> NDArray[np.float64]:
+    def bin_centers(self) -> NDArray[np.float64] | tuple[NDArray[np.float64], ...]:
         """The centres of the bins of the power spectrum ``"PS"``, the coordinate of its axis
         ``bin``, in cycles per pixel: c_b (maths.md §1.19, M-PS-FREQ; §2.7, M-PS-1D). At equal J,
         J_min and number of bins they do not depend on the size of the map. A read-only NumPy
         float64 array: one entry per position of the axis ``bin``, those kept by ``select``.
+        On a tensor product, a tuple of such arrays, one per block, the coordinates of its axes
+        ``bin[0]``, ``bin[1]`` …; with two blocks or more, the first centre of each is 0, that of
+        the low-pass bin (maths.md §3.13, M-PS-TENSORPROD).
         Statistics without the spectrum raise, and so do those whose axis ``bin`` an integer
         dropped (``select(bin=b)``): select ``bin=[b]`` to keep the axis."""
         spectrum = self._plan._spectrum_plan
         if spectrum is None or "PS" not in self._layout.names:
             hint = (
-                "compute them with compute_PS=True (1D and 2D data)"
+                "compute them with compute_PS=True (1D and 2D data and their tensor products)"
                 if spectrum is None
                 else "select the family PS as well"
             )
@@ -263,6 +267,9 @@ class STStatistics:
                 f"bin_centers: these statistics hold no power spectrum (PS); {hint} "
                 "(maths.md §1.9)."
             )
+        if isinstance(spectrum, SpectrumEstimatorPlanTensorProd):
+            # ``select`` takes the channels of a tensor product only, never its bins (LF44).
+            return tuple(block.centers for block in spectrum.blocks())
         grid = self._grid("PS")
         if "bin" not in grid.axes:
             raise ValueError(
@@ -1214,6 +1221,8 @@ def _plan_tensor_prod(
         # OP-3, the terms 0 whatever the data, and a mask with no missing pixel, were shown
         # when computed.
         warnings.simplefilter("ignore", UserWarning)
+        # A file written before the spectrum of tensor products (LF10) records none.
+        spectrum = spec.get("spectrum")
         example = cast(Any, cls)(
             np.zeros((1, spec["n_channels"], *spec["spatial_shape"])),
             blocks,
@@ -1227,8 +1236,19 @@ def _plan_tensor_prod(
             kernel_size=spec["kernel_size"],
             cross_matrix=cross_matrix,
             standardize=spec["standardize"],
+            compute_PS=spectrum is not None,
+            **({} if spectrum is None else _spectrum_options(spectrum)),
         )
     return plan
+
+
+def _spectrum_options(spectrum: dict[str, Any]) -> dict[str, Any]:
+    """The options of the power spectrum of the plan of a file, for the builders of the plans."""
+    return {
+        "n_bins": spectrum["n_bins"],
+        "Jmin": spectrum["Jmin"],
+        "spectrum_method": spectrum["method"],
+    }
 
 
 _SAVED_DTYPES = ("float32", "float64", "complex64", "complex128")
@@ -1367,15 +1387,7 @@ def _from_payload(
                 cross_matrix=arrays["plan__cross_matrix"].astype(bool),
                 standardize=spec["standardize"],
                 compute_PS=spectrum is not None,
-                **(
-                    {}
-                    if spectrum is None
-                    else {
-                        "n_bins": spectrum["n_bins"],
-                        "Jmin": spectrum["Jmin"],
-                        "spectrum_method": spectrum["method"],
-                    }
-                ),
+                **({} if spectrum is None else _spectrum_options(spectrum)),
             )
     backend_name = _registry.get_backend()
     prefix = "layout__"
@@ -1394,7 +1406,13 @@ def _from_payload(
         if stored is not None:
             channels = arrays["reference__sigma_ps_present"].astype(bool)
             channels.flags.writeable = False
-            parameters = SpectrumParameters(**{k: int(v) for k, v in stored["parameters"].items()})
+            # One number each, or, for a tensor product, one per block.
+            parameters = SpectrumParameters(
+                **{
+                    k: tuple(int(n) for n in v) if isinstance(v, list) else int(v)
+                    for k, v in stored["parameters"].items()
+                }
+            )
             spectrum = SpectrumReference(channels, parameters)
         reference = _NormReference(
             var=on_backend["reference__var"],
