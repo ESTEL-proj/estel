@@ -344,7 +344,7 @@ Each item below changes what ESTEL computes, and has its card in the register. A
 
 #### 10.7.2 Positive spectrum estimator for non-periodic data
 
-Whether the current estimator for non-periodic data returns negative bins is an open question of LF7 (`docs/maths.md`, OP-21). A tapered periodogram is positive by construction. To be fixed in `maths.md`: the taper, its parameter, and the normalisation of the bins (LF7).
+The estimators of 1.0.0 for non-periodic data return no negative auto bin: an auto bin of `pbc_mask` is a weighted sum of squares (`docs/maths.md`, M-PS-2D, OP-21). LF7 is closed without a new estimator (23 December 2026, to be confirmed). What remains is the leak of the borders and of missing pixels on steep spectra: LF88.
 
 #### 10.7.3 NaN masks in tensor products
 
