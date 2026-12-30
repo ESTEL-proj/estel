@@ -38,8 +38,8 @@ longer compared with STL (``tests/parity/_compare.py``, ``REMOVED``); their iter
 settings and, in 2D, their operators and references are.
 
 **LF6.** The loss of the two 2D cases and of HEALPix holds the terms of the low-pass scale, which
-STL does not compute (maths.md M-LOWPASS): with the spectrum, ESTEL makes 18 iterations and 26
-evaluations where STL makes 20 and 24; on HEALPix, 19 iterations where STL makes 20, with the same
+STL does not compute (maths.md M-LOWPASS): with the spectrum, ESTEL makes 19 iterations and 25
+evaluations (18 and 26 before the bins of LF49) where STL makes 20 and 24; on HEALPix, 19 iterations where STL makes 20, with the same
 25 evaluations. In these two cases ``"counts"`` is no longer compared; without the spectrum, the
 2D counts are still STL's.
 """
