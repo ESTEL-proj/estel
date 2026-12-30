@@ -118,7 +118,8 @@ class Run:
 
     @staticmethod
     def _vector(statistics: Any) -> Any:
-        # ESTEL's to_vector is STL's to_flatten(flatten_complex=True) (maths.md M-FLAT).
+        # STL's own vector (maths.md M-FLAT); ESTEL's to_vector is that of the canonical set since
+        # LF20 (M-CANON): the two losses are not the same sum.
         return statistics.to_flatten(flatten_complex=True)
 
     def forward(self) -> Any:

@@ -30,7 +30,6 @@ from __future__ import annotations
 import functools
 import itertools
 import math
-import warnings
 from collections.abc import Callable
 from typing import Any
 
@@ -38,11 +37,9 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from estel import Data1D, Data2D
 from estel._spec import cartesian
 from estel._spec import tensor_prod as spec
-from estel.scattering._plan import build_plan_single_domain
-from tests._crop_tensor_prod import lowpass_windows_tensor_prod
+from tests._mask_rule import use_the_rule_of_1_0_0
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-MASK-TENSORPROD")
@@ -731,12 +728,15 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
     J: int,  # noqa: N803
     L: int,  # noqa: N803
     pbc: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Check C: a tensor product of one block with a mask is its Cartesian geometry with that mask
-    (OP-82): the masks of the layers, by the functions of the Cartesian oracle (the entry: "For
-    B = 1 these are the layers of M-MASK"), at the wavelet scales (``flags=[False]``), and the
-    statistics of ``cartesian.spec_apply``, the low-pass scale of M-LOWPASS included (M-LP). On
-    the open 1D block two means have one pixel, left out by both (M-COV, "The window")."""
+    (OP-82), under the rule of 1.0.0, which tensor products keep and 1D and 2D data do not since
+    LF52 (``tests/_mask_rule.py``): the masks of the layers, by the functions of the Cartesian
+    oracle (the entry: "For B = 1 these are the layers of M-MASK"), at the wavelet scales
+    (``flags=[False]``), and the statistics of ``cartesian.spec_apply``, the low-pass scale of
+    M-LOWPASS included (M-LP). On the open 1D block two means have one pixel, left out by both
+    (M-COV, "The window")."""
     mask = _one_block_mask(shape)
     out = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], flags=[False])
     expected = _masks_cartesian(mask, ndim, pbc, J)
@@ -750,6 +750,7 @@ def test_one_block_equals_the_cartesian_oracle_with_its_mask(
 
     field = np.random.default_rng(14).standard_normal((2, *shape))
     tensor = spec.spec_apply_tensor_prod(field, [ndim], [pbc], [J], [L], mask=mask)
+    use_the_rule_of_1_0_0(monkeypatch)
     flat = cartesian.spec_apply(field, ndim, pbc, mask, J, L)
     for family in FAMILIES:
         _close(tensor[family], flat[family])
@@ -1073,9 +1074,12 @@ def test_a_mask_without_missing_pixel_gives_the_statistics_without_mask(
 ) -> None:
     """A mask with no missing pixel is a mask: it goes through the masked path, in the order of
     the entry, and gives the statistics of the path without mask to rounding, every family, the
-    reference and the vector."""
+    reference and the vector. Two orientations in the 2D block: the masks do not depend on them,
+    and with the default four the canonical sets of the vector took 1.2 s of CPU."""
     field = np.random.default_rng(16).standard_normal((2, *DATA_SHAPE))
-    options: dict[str, Any] = {"blocks": [2, 1], "pbc": list(pbc), "J": [2, 2], "flatten": True}
+    options: dict[str, Any] = {
+        "blocks": [2, 1], "pbc": list(pbc), "J": [2, 2], "L": [2, 2], "flatten": True,
+    }  # fmt: skip
     plain = spec.spec_apply_tensor_prod(field, **options)
     masked = spec.spec_apply_tensor_prod(field, mask=np.zeros(DATA_SHAPE, dtype=bool), **options)
     for family in (*FAMILIES, "mean_pre_std", "std_pre_std", "vector"):
@@ -1114,7 +1118,7 @@ def test_the_nan_of_a_single_map_are_its_mask() -> None:
     assert np.isfinite(read["S2"]).any()
 
 
-@pytest.mark.maths("M-MASK-TENSORPROD", "M-MEAN", "M-FLAT")
+@pytest.mark.maths("M-MASK-TENSORPROD", "M-MEAN", "M-CANON")
 def test_an_empty_window_gives_nan_left_out_of_the_vector() -> None:
     """A mean whose window is empty is NaN in the full grid (M-MEAN, OP-3), and the vector leaves
     it out: in the hand case of check A, m₂((0, 0), (0, 0)) covers the grid, so S3 and S4 at the
@@ -1132,12 +1136,13 @@ def test_an_empty_window_gives_nan_left_out_of_the_vector() -> None:
     assert np.isnan(out["S3"][:, :, :, :1, :1, :1, :1]).all()
     assert np.isnan(out["S4"][:, :, :, :1, :1, :1, :1, :1, :1]).all()
     assert np.isfinite(out["S1"][0, 0, 0, 0, 1, :, 0]).all()
-    finite = {family: int(np.isfinite(out[family]).sum()) for family in FAMILIES}
-    # One float per entry of mean, var, S1 and S2, two per entry of S3 and S4 (M-FLAT, OP-37).
-    expected = (
-        finite["mean"] + finite["var"] + finite["S1"] + finite["S2"]
-        + 2 * (finite["S3"] + finite["S4"])
-    )  # fmt: skip
+    # The entries of the canonical set that have a value: one float for an entry real by
+    # construction, two for any other (M-CANON, "The vector").
+    expected = 2  # mean and var
+    for family, held in spec.spec_canonical_sets_tensor_prod([1, 1], [1, 1], [2, 2]).items():
+        kept = held["kept"] & np.isfinite(out[family][0])
+        assert 0 < kept.sum() < np.isfinite(out[family]).sum()
+        expected += int(np.where(held["real"], 1, 2)[kept].sum())
     assert out["vector"].shape == (expected,)
     assert np.isfinite(out["vector"]).all()
 
@@ -1207,97 +1212,3 @@ def test_refused_masks_and_nan_raise(array: NDArray[Any], mask: Any, match: str)
         spec.spec_read_mask_tensor_prod(x, [2, 1], mask)
     with pytest.raises(ValueError, match=match):
         spec.spec_data_tensor_prod(array, [2, 1], [True, True], mask=mask)
-
-
-# ---------------------------------------------------------------------- the engine of 1.0.0
-
-ENGINE = [
-    pytest.param(2, (16, 16), Data2D, 4, id="2d"),
-    pytest.param(1, (32,), Data1D, 2, id="1d"),
-]
-
-
-@pytest.mark.maths("M-MASK-TENSORPROD", "M-MASK", "M-DOWN-MASK", "M-MEAN", "M-CROP")
-@pytest.mark.parametrize("pbc", OPEN_AND_PERIODIC)
-@pytest.mark.parametrize(("ndim", "shape", "geometry", "L"), ENGINE)
-def test_the_engine_masks_of_one_block_equal_the_oracle(
-    ndim: int,
-    shape: tuple[int, ...],
-    geometry: Callable[..., Any],
-    L: int,  # noqa: N803
-    pbc: bool,
-) -> None:
-    """The masks, reweighting maps and windows that the plan of ESTEL 1.0.0 holds for ``Data2D``
-    and ``Data1D`` with a mask equal those of ``spec_masks_tensor_prod`` for a product of one
-    block (issue #357, item 2): the field at every level, layer 1 and layer 2 exactly; the layer
-    1 masks brought down a level and the reweighting maps from the oracle's steps,
-    ``spec_mask_down_tensor_prod`` (the maps to rounding); the window of every mean exactly, with
-    the widths of M-CROP (``tests/_crop_tensor_prod.py``), the empty ones listed as empty, and
-    those of one pixel as such (M-COV, "The window")."""
-    J = 3  # noqa: N806
-    mask = _one_block_mask(shape)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # OP-3: the empty means, checked below
-        plan = build_plan_single_domain(geometry(np.zeros(shape), mask=mask, pbc=pbc), J, L)
-    maps = plan.wavelets.masks
-    assert maps is not None
-    oracle = spec.spec_masks_tensor_prod(mask, [ndim], [pbc], [J], flags=[False])
-    blocks, periodic = [ndim], [pbc]
-
-    def step(m: Bool) -> tuple[Bool, NDArray[np.float64]]:
-        down, fraction = spec.spec_mask_down_tensor_prod(m, blocks, 0, periodic)
-        with np.errstate(divide="ignore"):
-            return down, np.where(down, 0.0, 1.0 / (1.0 - fraction))
-
-    np.testing.assert_array_equal(maps.full_res, oracle["field"][(0,)])
-    assert set(maps.smooth_invalid) == set(range(1, J))
-    for d in range(1, J):
-        np.testing.assert_array_equal(maps.smooth_invalid[d], oracle["field"][(d,)])
-        _close(maps.smooth_reweight[d], step(oracle["field"][(d - 1,)])[1])
-    assert set(maps.layer1) == set(range(J))
-    for j in range(J):
-        np.testing.assert_array_equal(maps.layer1[j], oracle["layer1"][(j,)])
-    expected_down = {}
-    for j in range(J):
-        m = oracle["layer1"][(j,)]
-        for d in range(j + 1, J):
-            m, reweight = step(m)
-            expected_down[d, j] = m
-            _close(maps.wav_reweight[d, j], reweight)
-    assert set(maps.wav_invalid) == set(expected_down)
-    for key, m in expected_down.items():
-        np.testing.assert_array_equal(maps.wav_invalid[key], m, str(key))
-    assert {(j2, j3) for j3, j2 in maps.layer2} == {(j2, j3) for (j2,), (j3,) in oracle["layer2"]}
-    for (j3, j2), m in maps.layer2.items():
-        np.testing.assert_array_equal(m, oracle["layer2"][(j2,), (j3,)], str((j2, j3)))
-
-    windows = lowpass_windows_tensor_prod(
-        oracle["field"][(0,)], blocks, [J], [L], periodic, oracle["lowpass"]
-    )
-    np.testing.assert_array_equal(plan.moments.weights, windows["mean"])
-    expected_weights: dict[tuple[Any, ...], NDArray[Any]] = {
-        **{("S1", j): w for (j,), w in windows["S1"].items()},
-        **{("S3", j2, j3): w for ((j2,), (j3,)), w in windows["S3"].items()},
-        **{("S4", j1, j2, j3): w for ((j1,), (j2,), (j3,)), w in windows["S4"].items()},
-    }
-    engine_weights: dict[tuple[Any, ...], NDArray[Any]] = {
-        **{("S1", j): w.weights for j, w in plan.first_layer.items()},
-        **{("S3", *k): w.weights for k, w in plan.s3.items()},
-        **{("S4", *k): w.weights for k, w in plan.s4.items()},
-    }
-    empty = {key for key, w in expected_weights.items() if not w.any()}
-    # Since LF33, the means over one pixel are left out too, and listed apart (M-COV).
-    one_pixel = {key for key, w in expected_weights.items() if w.sum() == 1}
-    # The low-pass scale J, the last of a key, is not in the windows of the oracle's masks at the
-    # wavelet scales alone (flags=[False]), which it is given here (M-LOWPASS).
-    engine_weights = {key: w for key, w in engine_weights.items() if key[-1] < J}
-    assert {key for key in plan.one_pixel if key[-1] < J} == one_pixel
-    assert set(engine_weights) == set(expected_weights) - empty - one_pixel
-    engine_empty: set[tuple[Any, ...]] = {
-        *(("S1", j) for j in plan.empty_scales),
-        *(("S3", *p) for p in plan.empty_s3_pairs),
-        *(("S4", *t) for t in plan.empty_s4_triples),
-    }
-    assert empty == {key for key in engine_empty if key[-1] < J}
-    for key, weights in engine_weights.items():
-        np.testing.assert_array_equal(weights, expected_weights[key], str(key))

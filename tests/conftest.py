@@ -37,6 +37,7 @@ has no serial pass: a pytest process of its own costs more than its tests.
 
 from __future__ import annotations
 
+import functools
 import gc
 import importlib.metadata
 import importlib.util
@@ -47,8 +48,7 @@ import subprocess
 import sys
 import time
 import warnings
-import zlib
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -123,10 +123,10 @@ def _run_dtypes() -> tuple[str, ...]:
 
 def _shard() -> tuple[int, int] | None:
     """``ESTEL_TEST_SHARD=i/n``: this run is part ``i`` of ``n`` of the full tier (task T2.17).
-    CI splits the JAX run of the full tier this way, float64 into seven jobs and float32 into
-    four, each under its time limit. The parts are disjoint and together hold every test: a
-    test belongs to one part by a checksum of its ID (``in_shard``), the same in every process and
-    on every machine. The tests marked ``serial`` are few and run in every part."""
+    CI splits the JAX run of the full tier this way, float64 into eleven jobs and float32 into
+    seven, each under its time limit. The parts are disjoint and together hold every test, when
+    they collect the same tests, as the jobs of one commit do (``shard_of``). The tests marked
+    ``serial`` are few and run in every part."""
     value = os.environ.get("ESTEL_TEST_SHARD")
     if not value:
         return None
@@ -139,9 +139,12 @@ def _shard() -> tuple[int, int] | None:
     return int(index), int(count)
 
 
-def in_shard(nodeid: str, index: int, count: int) -> bool:
-    """Whether the test ``nodeid`` belongs to part ``index`` (from 1) of ``count``."""
-    return zlib.crc32(nodeid.encode()) % count == index - 1
+def shard_of(nodeids: Iterable[str], count: int) -> dict[str, int]:
+    """The part, from 1 to ``count``, of each test of a run: the tests, sorted by ID, are dealt
+    to the parts in turn. The expensive tests are cases of a few functions, neighbours in this
+    order, so each part gets its share of them. A new test needs nothing: it takes its place in
+    the order, and may move others to another part."""
+    return {nodeid: rank % count + 1 for rank, nodeid in enumerate(sorted(set(nodeids)))}
 
 
 def _is_worker_or_alone(config: pytest.Config) -> bool:
@@ -368,6 +371,48 @@ def _warm_up(backend: Backend) -> None:
         importlib.import_module("estel.backend.jax._primitives")
 
 
+def once(function: Callable[..., np.ndarray]) -> Callable[..., np.ndarray]:
+    """``function``, a pure function that returns an array, computed once per process for each
+    value of its arguments. Each call returns an array of its own, so that a caller that changes it
+    changes no other's; an error is raised again at each call, never kept. A call with an argument
+    that cannot be hashed, such as a list, is computed each time."""
+    kept = functools.lru_cache(maxsize=None, typed=True)(function)
+
+    @functools.wraps(function)
+    def call(*args: Any, **kwargs: Any) -> np.ndarray:
+        try:
+            hash((args, *kwargs.values()))
+        except TypeError:
+            return function(*args, **kwargs)
+        return kept(*args, **kwargs).copy()
+
+    return call
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _tables_once(pytestconfig: pytest.Config) -> Generator[None, None, None]:
+    """In the fast tier, compute once per process two tables that depend on a few integers and
+    never on the data, and that its tests asked for thousands of times, about a tenth of its CPU
+    time: the 2D wavelet bank that every operator builds, by FFTs of 256 x 256 whatever the
+    data, and the padded fraction of the oracle's crop (M-CROP). ESTEL's and the oracle's own
+    functions compute them (``once``), so a fault in either is seen as before. The full tier
+    computes them at every call. A test that changes what these functions read (none does) must
+    replace the function too."""
+    if _tier(pytestconfig) != "fast":
+        yield
+        return
+    from estel._spec import cartesian
+    from estel.wavelets import _banks_cartesian
+
+    with pytest.MonkeyPatch.context() as patch:
+        for module, name in (
+            (_banks_cartesian, "bump_steerable_2d"),
+            (cartesian, "spec_padded_fraction_cartesian"),
+        ):
+            patch.setattr(module, name, once(getattr(module, name)))
+        yield
+
+
 def _parametrized_names(metafunc: pytest.Metafunc) -> set[str]:
     names: set[str] = set()
     for mark in metafunc.definition.iter_markers("parametrize"):
@@ -450,14 +495,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if _tier(config) != "fast":
         shard = _shard()
         if shard is not None:
-            away = [
-                item
-                for item in items
-                if not item.get_closest_marker("serial") and not in_shard(item.nodeid, *shard)
-            ]
+            index, count = shard
+            part = shard_of(
+                (item.nodeid for item in items if not item.get_closest_marker("serial")), count
+            )
+            away = [item for item in items if part.get(item.nodeid, index) != index]
             if away:
                 config.hook.pytest_deselected(items=away)
-                items[:] = [item for item in items if item not in away]
+                items[:] = [item for item in items if part.get(item.nodeid, index) == index]
         return
     jax = backend_name() == "jax"
     tools = _tools_changed()

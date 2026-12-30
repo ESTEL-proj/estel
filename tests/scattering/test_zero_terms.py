@@ -47,15 +47,23 @@ def _numpy(x: Any) -> NDArray[Any]:
     return np.asarray(_registry.current_backend().to_numpy(x))
 
 
-def _open_two() -> NDArray[np.bool_]:
-    """20 pixels, 8 to 14 valid: at J = 3, level 2 keeps two valid pixels."""
-    mask = np.ones(20, dtype=bool)
-    mask[8:15] = False
+def _half_a_period_apart() -> NDArray[np.bool_]:
+    """16 pixels, 2 and 10 missing: at J = 3, level 2 has 4 pixels and the same missing fraction
+    at every pixel after Φ, so that X is a single frequency as without a mask
+    (M-DOWN-MASK-LINEAR)."""
+    mask = np.zeros(16, dtype=bool)
+    mask[[2, 10]] = True
     return mask
 
 
+def _gap_at_the_end() -> NDArray[np.bool_]:
+    """16 pixels, the last 5 missing: at J = 3 X - ⟨X⟩ spans one direction over the pixels that Φ
+    reads on the window of the pair (M-LOWPASS)."""
+    return np.arange(16) >= 11
+
+
 def _first_missing() -> NDArray[np.bool_]:
-    """8 pixels, the first missing: level 1 keeps its 4 pixels, all valid."""
+    """8 pixels, the first missing: at J = 2 the missing fraction differs from pixel to pixel."""
     mask = np.zeros(8, dtype=bool)
     mask[0] = True
     return mask
@@ -64,13 +72,23 @@ def _first_missing() -> NDArray[np.bool_]:
 CASES = [
     pytest.param(
         Data1D,
-        (1, 1, 20),
+        (1, 1, 16),
         False,
-        _open_two,
+        _gap_at_the_end,
         3,
         1,
-        (("S3", 3, 3), ("S4", 0, 3, 3)),
-        id="1d-open-two-pixels",
+        (("S3", 3, 3), ("S4", 3, 3, 3)),
+        id="1d-open-gap",
+    ),
+    pytest.param(
+        Data1D,
+        (1, 1, 16),
+        True,
+        _half_a_period_apart,
+        3,
+        1,
+        (("S3", 3, 3), ("S4", 1, 3, 3), ("S4", 2, 3, 3), ("S4", 3, 3, 3)),
+        id="1d-periodic-four-pixels-mask",
     ),
     pytest.param(
         Data1D,
@@ -89,8 +107,8 @@ CASES = [
         _first_missing,
         2,
         1,
-        (("S3", 2, 2), ("S4", 0, 2, 2), ("S4", 1, 2, 2), ("S4", 2, 2, 2)),
-        id="1d-periodic-four-pixels-mask",
+        (),
+        id="1d-periodic-four-pixels-mask-none",
     ),
     pytest.param(Data2D, (1, 1, 8, 8), True, None, 2, 2, (), id="2d-every-term"),
 ]
@@ -107,9 +125,7 @@ def _data(geometry: type[Data], shape: tuple[int, ...], pbc: bool, mask: Any) ->
 def _operator(data: Data, J: int, L: int) -> STOperator:  # noqa: N803
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, M-COV and these terms
-        return STOperator(
-            data, J, L, standardize=False, compute_PS=False if data.ndim == 2 else None
-        )
+        return STOperator(data, J, L, standardize=False, compute_PS=False)
 
 
 def _plan_of(data: Data, J: int, L: int) -> STPlanSingleDomain:  # noqa: N803

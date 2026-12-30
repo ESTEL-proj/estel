@@ -423,4 +423,5 @@ row = [
   # Later renames, each in its own pull request.
     { old = "M-BORDER2", new = "M-CROP", kind = "rename", task = "LF57", done = true, note = "rule 9: no digit in a maths ID once it enters docs/maths.md; renamed before its move (decision of 11 December 2026)" },
     { old = "M-LP2", new = "M-LOWPASS", kind = "rename", task = "LF6", done = true, note = "rule 9: no digit in a maths ID once it enters docs/maths.md; renamed before its move (decision of 17 December 2026)" },
+    { old = "M-DOWN-MASK2", new = "M-DOWN-MASK-LINEAR", kind = "rename", task = "LF52", done = true, note = "rule 9: no digit in a maths ID once it enters docs/maths.md; renamed as it moves there (proposed on 24 December 2026)" },
 ]

@@ -4,7 +4,7 @@
 The plan's weights of each mean are compared, exactly, with the window of the oracle:
 ``spec_crop_window_cartesian`` of the level, with the widths of ``spec_crop_width_cartesian`` of
 the maps of the mean (one for S1 and S2, two for S3 and S4) and the union of their masks, built
-with the oracle's functions of M-DOWN-MASK and M-MASK in the order of its loop; at the low-pass
+with the oracle's maps of M-DOWN-MASK-LINEAR and M-MASK (LF52); at the low-pass
 scale J, with ``spec_windows_lowpass_cartesian`` (M-LOWPASS). A window with no
 pixel is an empty mean, listed by the plan and without weights (OP-3). The configurations are the
 smallest that reach every case: a level where the crop leaves nothing (4 pixels at level 3 of a
@@ -67,26 +67,12 @@ def _oracle_masks(
     pbc: bool,
 ) -> tuple[list[Mask], dict[tuple[int, int], Mask]]:
     """The invalid pixels of W_j x at level j and of ψ ⋆ D_{j2→j3} U_{j2} x at level j3, by the
-    oracle (M-DOWN-MASK, M-MASK), as ``spec_scattering`` builds them."""
+    oracle (M-DOWN-MASK-LINEAR, M-MASK)."""
     if mask is None:
         return [None] * J, {(j2, j3): None for j3 in range(J) for j2 in range(j3 + 1)}
-
-    def down(invalid: NDArray[np.bool_]) -> NDArray[np.bool_]:
-        return cartesian.spec_downsample_masked(np.zeros(invalid.shape), invalid, ndim, pbc)[1]
-
-    field = [mask]
-    for _ in range(1, J):
-        field.append(down(field[-1]))
-    layer1 = [cartesian.spec_mask_conv(field[j], ndim, pbc) for j in range(J)]
-    layer2: dict[tuple[int, int], Mask] = {}
-    for j2 in range(J):
-        modulus = layer1[j2]
-        for j3 in range(j2, J):
-            if j3 > j2:
-                assert modulus is not None
-                modulus = down(modulus)
-            layer2[j2, j3] = cartesian.spec_mask_conv(modulus, ndim, pbc)
-    return layer1, layer2
+    zeros = np.zeros((1, 1, *mask.shape))
+    maps = cartesian.spec_maps_linear_cartesian(zeros, ndim, J, 1, pbc, mask)
+    return maps["mask1"], maps["mask2"]
 
 
 def _plan(data: Data, J: int, L: int) -> STPlanSingleDomain:  # noqa: N803
@@ -149,7 +135,8 @@ def test_the_window_of_every_mean_is_the_oracles(
                 invalid = _union(layer2[j1, j3], layer2[j2, j3])
                 window = cartesian.spec_crop_window_cartesian(level_shape(j3), widths, invalid)
                 expected["S4", j1, j2, j3] = (window, (max(widths),) * 2)
-    maps = cartesian.spec_maps_lowpass_cartesian(np.zeros((1, 1, *shape)), ndim, J, L, pbc, mask)
+    zeros = np.zeros((1, 1, *shape))
+    maps = cartesian.spec_maps_lowpass_linear_cartesian(zeros, ndim, J, L, pbc, mask)
     lowpass = cartesian.spec_windows_lowpass_cartesian(shape, J, L, pbc, maps)
     sides = {
         key: cartesian.spec_lowpass_sides_cartesian(shape, history, L, pbc)[0]

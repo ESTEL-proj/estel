@@ -1,17 +1,20 @@
 """Cartesian data: ``DataCartesian``, ``Data1D`` and ``Data2D`` (reference, §2.3.1; transfer
 document, Part II, §12.4; maths.md M-DATA-1D, M-DATA-2D).
 
-The two classes share everything but the number of spatial axes and the threshold τ of the
-masked downsampling (maths.md M-DOWN-MASK, OP-12): STL's 1D class inherits from its 2D class
-and differs only there (STL `2D+1D`, `STL_1D_Kernel_Torch`). What they share is the internal
-class ``DataCartesian``: their geometry hooks ``_conv``, ``_downsample`` and ``_crop_weights``,
-written for any number of Cartesian axes, the same three along the axes of one block of a
-tensor product, and the capability of being such a block. ``Data2D`` alone has the pre-filter of
-syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
+The two classes share everything but the number of spatial axes and the threshold τ of a missing
+fraction, 0.33 in 2D and 0.5 in 1D (maths.md M-DOWN-MASK-LINEAR, OP-12), as STL's 1D class, which
+inherits from its 2D class (STL `2D+1D`, `STL_1D_Kernel_Torch`). What they share is the internal
+class ``DataCartesian``: their geometry hooks ``_conv``, ``_downsample``, ``_crop_weights`` and
+``_spectrum_grids``, written for any number of Cartesian axes, the same three along the axes of one
+block of a tensor product, and the capability of being such a block. ``Data2D`` alone has the
+pre-filter of syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
 """
 
 from __future__ import annotations
 
+import functools
+import math
+import warnings
 from numbers import Integral
 from typing import Any, ClassVar, cast
 
@@ -20,7 +23,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend, PadMode
-from ._base import Data, DownsampleWeights
+from ._base import Data, DownsampleWeights, SpectrumGrids, _promote
 from ._moments import _is_complex
 
 
@@ -29,7 +32,7 @@ class DataCartesian(Data):
     §2.3.1): internal, never built itself. It holds what the two share, the construction from an
     array of the grid, the geometry hooks of filtering, downsampling and border crop, and their
     forms along the axes of one block of a tensor product (``DataTensorProd``, maths.md
-    M-NOT-TENSORPROD); a subclass sets ``ndim`` and the threshold of M-DOWN-MASK."""
+    M-NOT-TENSORPROD); a subclass sets ``ndim``."""
 
     ndim: ClassVar[int]
     """The number of spatial axes, a class constant that each subclass sets."""
@@ -39,6 +42,8 @@ class DataCartesian(Data):
     capability each class declares in its own body: ``DataTensorProd`` reads it there, never
     inherited, so that ``Data1D`` and ``Data2D`` are the blocks of ESTEL 1.0.0, and neither
     ``DataCartesian`` nor a subclass of them. HEALPix blocks come later (LF9)."""
+
+    _has_spectrum: ClassVar[bool] = True
 
     # ------------------------------------------------------------------ construction
 
@@ -193,9 +198,9 @@ class DataCartesian(Data):
     def _downsample(
         self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
     ) -> Any:
-        """Cartesian ``_downsample``: one step of maths.md M-DOWN, normalised as in M-DOWN-MASK when
-        the data have missing values; :meth:`_downsample_along`, on the spatial axes. ``level``
-        does not matter: the smoothing kernel is the same at every level. With
+        """Cartesian ``_downsample``: one step of maths.md M-DOWN, with the maps of ``weights`` when
+        the data have missing values (M-DOWN-MASK-LINEAR); :meth:`_downsample_along`, on the spatial
+        axes. ``level`` does not matter: the smoothing kernel is the same at every level. With
         ``decimate=False``, the low-pass filter Φ of M-LOWPASS: the same step without its stride.
         """
         self._check_array(x, "_downsample")
@@ -222,8 +227,8 @@ class DataCartesian(Data):
         decimate: bool = True,
     ) -> Any:
         """One Cartesian downsampling step along ``axes`` of ``x``, contiguous and increasing, the
-        axes of the geometry or of one block of a tensor product (maths.md M-DOWN, M-DOWN-MASK;
-        M-NOT-TENSORPROD): every other axis is carried through, none moved. With
+        axes of the geometry or of one block of a tensor product (maths.md M-DOWN,
+        M-DOWN-MASK-LINEAR; M-NOT-TENSORPROD): every other axis is carried through, none moved. With
         ``decimate=False``, the same step at stride 1, whose output keeps the size of ``x``
         (M-LOWPASS, "Realisation"); it takes axes of any size.
 
@@ -232,7 +237,10 @@ class DataCartesian(Data):
         after each of ``axes`` (2 and 3 for the smoothing kernel, OP-2), circular if ``pbc``,
         replicate otherwise; correlated with the smoothing kernel at stride 2; then multiplied by
         the reweighting map. ``valid`` and ``reweight`` are maps of the spatial shape at the
-        input and output levels, broadcast over the leading axes; a tensor product passes none,
+        input and output levels, broadcast over the leading axes, each ``None`` where its part of
+        the step is not done: without ``reweight`` the result is the numerator of
+        M-DOWN-MASK-LINEAR, and without ``valid`` ``x`` is read as it is, a numerator; a tensor
+        product passes none,
         its wavelet operator applies the maps of the product grid around this step. Complex arrays
         are downsampled part by part.
         """
@@ -244,11 +252,6 @@ class DataCartesian(Data):
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{owner}: the kernel has shape {tuple(kernel.shape)}; pass the smoothing kernel "
                 f"of the geometry, smoothing_kernel_cartesian({len(axes)})."
-            )
-        if (valid is None) != (reweight is None):
-            raise ValueError(
-                f"{owner}: pass both the valid input pixels and the reweighting map (data with "
-                "missing values), or neither."
             )
         sizes = tuple(int(x.shape[a]) for a in axes)
         if decimate and any(n % 2 for n in sizes):
@@ -320,6 +323,33 @@ class DataCartesian(Data):
         inner = np.ones(tuple(n - before - after for n in grid), dtype=np.float64)
         return np.pad(inner, (before, after))
 
+    @classmethod
+    def _spectrum_grids(cls, spatial_shape: tuple[int, ...]) -> SpectrumGrids:
+        """Cartesian ``_spectrum_grids``: the modes of the half plane of the real FFT over the
+        spatial axes, k_i in the order of the FFT along every axis but the last, 0 … ⌊N/2⌋ along the
+        last one; their frequency in cycles per pixel, exact (maths.md §1.19, LF49); whether they
+        are kept, 4 (k₁² N₂² + k₂² N₁²) ≤ N₁² N₂², in integers, so that a mode at 1/2 cycle per
+        pixel is; and their weight, 2, or 1 where the last frequency is 0 or, for an even last
+        size, N/2: a column that is its own mirror. Sizes even or odd (LF61). On 1D data the
+        frequency is |k₁| / N, at most 1/2, so every mode is kept."""
+        sizes = tuple(int(n) for n in spatial_shape)
+        *leading, last = sizes
+        half = np.arange(last // 2 + 1)
+        ks = [
+            np.concatenate([np.arange(0, (n + 1) // 2), np.arange(-(n // 2), 0)]) for n in leading
+        ]
+        along = np.meshgrid(
+            *(k / n for k, n in zip((*ks, half), sizes, strict=True)), indexing="ij"
+        )
+        frequency = functools.reduce(np.hypot, along)
+        # Σ_i (k_i / N_i)² ≤ 1/4, multiplied by 4 Π_i N_i².
+        product = math.prod(n**2 for n in sizes)
+        terms = (k**2 * (product // n**2) for k, n in zip((*ks, half), sizes, strict=True))
+        squares = np.meshgrid(*terms, indexing="ij")
+        kept = np.less_equal(4 * sum(squares[1:], squares[0]), product)
+        columns = np.where((half == 0) | ((last % 2 == 0) & (half == last // 2)), 1.0, 2.0)
+        return SpectrumGrids(frequency, kept, np.broadcast_to(columns, frequency.shape))
+
     def __repr__(self) -> str:
         n_missing = 0 if self._mask is None else int(self._mask.sum())
         return (
@@ -373,7 +403,6 @@ class Data2D(DataCartesian):
 
     ndim: ClassVar[int] = 2
     """The number of spatial axes of the array, 2."""
-    _nan_threshold: ClassVar[float] = 0.33
     _geometry: ClassVar[str] = "2d"
     _block_tensor_prod: ClassVar[bool] = True
 
@@ -385,28 +414,92 @@ class Data2D(DataCartesian):
         return nyquist_filter(_registry.backend_named(self._backend), x)
 
 
+_LEADING_AXES = ("batch", "channel")
+"""The values of ``leading_axis`` (``Data1D``; maths.md M-DATA-1D)."""
+
+
 class Data1D(DataCartesian):
     """1D data, shape ``(Nb, Nc, N)``.
 
-    ``Data1D(array, mask=None, *, pbc)``.
+    ``Data1D(array, mask=None, *, pbc, leading_axis=None)``.
 
     Parameters
     ----------
     array : array_like
-        As for :class:`estel.Data`. A 1D array is promoted to ``(1, 1, N)``; a 2D array to
-        ``(1, Nc, N)``, its first axis read as channels, not as a batch (maths.md M-DATA-1D,
-        OP-29).
+        As for :class:`estel.Data`. A 1D array is promoted to ``(1, 1, N)``; a 2D array is read
+        as ``leading_axis`` says (maths.md M-DATA-1D, OP-29).
     mask : array_like or None
         As for :class:`estel.Data`.
     pbc : bool
         As for :class:`estel.Data`.
+    leading_axis : {"batch", "channel"} or None
+        What the first axis of a 2D array is: ``"batch"`` reads ``(Nb, N)``, Nb maps of one
+        channel, promoted to ``(Nb, 1, N)``; ``"channel"`` reads ``(Nc, N)``, the Nc channels of
+        one map, promoted to ``(1, Nc, N)``. With ``None``, the default, a 2D array is read as
+        ``"channel"``, as in ESTEL 1.0.0, with a ``UserWarning`` that names this keyword. It
+        applies to a 2D array only: given with a 1D or a 3D array, whose axes need no name, it
+        raises.
     """
 
     ndim: ClassVar[int] = 1
     """The number of spatial axes of the array, 1."""
-    _nan_threshold: ClassVar[float] = 0.5
     _geometry: ClassVar[str] = "1d"
     _block_tensor_prod: ClassVar[bool] = True
+    _nan_threshold: ClassVar[float] = 0.5 + 1e-9
+    """τ of 1D data, 0.5, and the margin of its ties (maths.md M-DOWN-MASK-LINEAR, "The margin"):
+    with the 1D smoothing kernel a missing fraction is often exactly 0.5, at the edge of a gap for
+    example, and from the second step of a chain on its float64 value is 0.5 give or take 1e-16,
+    on a side that depends on the order of the additions. The margin makes every such pixel
+    valid."""
 
-    def __init__(self, array: Any, mask: Any = None, *, pbc: bool) -> None:
-        super().__init__(array, mask, pbc=pbc)
+    def __init__(
+        self, array: Any, mask: Any = None, *, pbc: bool, leading_axis: str | None = None
+    ) -> None:
+        self._build(array, mask, pbc, leading_axis)
+
+    @classmethod
+    def _accepted_shapes(cls) -> str:
+        """The shapes the constructor accepts, for error messages: a 2D array with the keyword
+        that names its first axis."""
+        return (
+            "(N), (Nb, Nc, N), and a 2D array with the keyword that names its first axis: "
+            "(Nb, N) with leading_axis='batch', (Nc, N) with leading_axis='channel'"
+        )
+
+    @classmethod
+    def _promote_array(cls, values: Any, leading_axis: str | None) -> Any:
+        """``values`` promoted to ``(Nb, Nc, N)``, the first axis of a 2D array read as
+        ``leading_axis`` says: the batch, ``(Nb, 1, N)``, or the channels, ``(1, Nc, N)``; without
+        it, the channels, with a warning (maths.md M-DATA-1D, OP-29). The shape is checked
+        first, so that an array ``Data1D`` cannot read raises the error of its shape."""
+        promoted = _promote(values, cls)
+        if leading_axis is not None and leading_axis not in _LEADING_AXES:
+            raise ValueError(
+                f"{cls.__name__}(leading_axis={leading_axis!r}): pass leading_axis='batch', for "
+                "a 2D array of shape (Nb, N), or leading_axis='channel', for one of shape "
+                "(Nc, N)."
+            )
+        shape = tuple(int(n) for n in values.shape)
+        if len(shape) != 2:
+            if leading_axis is not None:
+                raise ValueError(
+                    f"{cls.__name__}(leading_axis={leading_axis!r}): the array has shape "
+                    f"{shape}, and leading_axis names the first axis of a 2D array only. A 1D "
+                    "array is one map of one channel and a 3D array is (Nb, Nc, N): pass it "
+                    "without leading_axis."
+                )
+            return promoted
+        if leading_axis is None:
+            n, size = shape
+            warnings.warn(
+                f"{cls.__name__}: the array has shape {shape}, and its first axis is read as "
+                f"the {n} channel(s) of one map, (1, {n}, {size}), as in ESTEL 1.0.0 (maths.md "
+                "OP-29). Say how to read it: leading_axis='channel' for the channels of one "
+                f"map, or leading_axis='batch' for {n} map(s) of one channel, ({n}, 1, {size}).",
+                UserWarning,
+                stacklevel=4,  # the caller of Data1D(...): _promote_array, _build, __init__
+            )
+        if leading_axis != "batch":
+            return promoted
+        xp = _registry.current_backend().xp
+        return xp.reshape(promoted, (shape[0], 1, shape[1]))

@@ -42,11 +42,16 @@ from tests.parity._compare import (
     load_fixture,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
 )
 from tests.statistics.test_layout import _static_elements
 from tests.statistics.test_tensor_prod import _buffer, _flat
 
-pytestmark = pytest.mark.maths("M-CHAN", "M-NORM", "M-FLAT")
+# In one worker: the tests share ``_runs``, computed once per process.
+pytestmark = [
+    pytest.mark.maths("M-CHAN", "M-NORM", "M-FLAT"),
+    pytest.mark.xdist_group("statistics_spectrum"),
+]
 CASE = "statistics_ps_2d"
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4", "PS")
 SCATTERING = ("mean", "var", "S1", "S2", "S3", "S4")
@@ -173,7 +178,9 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
     (``var_ref``, ``S2_ref_sqrt_chan_diag``, ``PS_ref_sqrt_chan_diag``) and the four flat
     vectors equal STL's (maths.md M-NORM, M-FLAT, OP-30, OP-37): PS divided by
     σᴾˢ_{c1}(b) σᴾˢ_{c2}(b), last in every vector, its real part only in the real one; but the
-    families and vectors whose values changed on purpose (``compares``). The tables run from a
+    families and vectors whose values changed on purpose (``compares``). The spectrum stays
+    compared: it is the fixture's own, placed in the buffer, and only its normalisation is ESTEL's,
+    whatever the bins (LF49). The tables run from a
     buffer made outside the loop (``statistics_of``); a configuration with a channel without its
     diagonal entry, whose normalised pairs are NaN in STL, is refused by ``apply`` (OP-30)."""
     arrays = _arrays()
@@ -181,10 +188,12 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
     for run, stats in runs.items():
         scale = float(np.sqrt(np.max(arrays[f"{name}_{run}_var"] * arrays[f"{name}_var_ref"])))
         assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{name}_{run}_mean"], scale=scale)
-        for family in (f for f in FAMILIES[1:] if compares(CASE, name, f)):
+        for family in (f for f in FAMILIES[1:] if f == "PS" or compares(CASE, name, f)):
             found, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{run}_{family}"]
             if family in SCALE_AXES:  # at the wavelet scales, those of STL (LF6)
                 found = wavelet_terms(found, expected, family)
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                found, expected = without_cross_s1(found), without_cross_s1(expected)
             assert_parity(found, expected)
     reference = runs["store"]._reference
     assert reference is not None
@@ -195,15 +204,8 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
         s2_ref = arrays[f"{name}_s2_ref"]
         assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref)
     assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"])
-    store = runs["store"]
-    if compares(CASE, name, "vector"):
-        assert_parity(_numpy(store._to_complex_vector()), arrays[f"{name}_vector"])
-        assert_parity(_numpy(store.to_vector()), arrays[f"{name}_vector_real"])
-        assert_parity(
-            _numpy(store._to_complex_vector(mean_along_batch=True)),
-            arrays[f"{name}_vector_batch_mean"],
-        )
-        assert_parity(_numpy(runs["load"]._to_complex_vector()), arrays[f"{name}_load_vector"])
+    # The vectors of these statistics are the canonical set (maths.md M-CANON; LF20), no longer
+    # STL's: the oracle checks them (tests/spec/test_flatten.py, tests/spec/test_statistics.py).
     matrix = _matrix(_configs()[name])
     if matrix is not None and not np.diag(matrix).all():
         config = _configs()[name]
@@ -231,10 +233,20 @@ def test_select_by_channel_pair_returns_the_spectrum_too() -> None:
     assert [g.name for g in pair._grids] == ["S1", "S2", "S3", "S4", "PS"]
     for family in ("S1", "S2", "S3", "S4", "PS"):
         np.testing.assert_array_equal(_numpy(pair.full_grid(family)), grids[family][:, 0, 1])
-    expected = np.concatenate(
-        [_flat(grids[f][:, 0, 1], real_part=f in ("S1", "S2", "PS")) for f in pair._layout.names]
-    )
-    np.testing.assert_array_equal(_numpy(pair.to_vector()), expected)
+    # The vector of the pair (M-CANON, "The vector"): one float for an entry real by construction,
+    # PS and the terms whose last filter is the low-pass filter, the last position of the last
+    # scale axis; two for any other, the cross S1 and S2 included.
+    last_scale = {"S1": 0, "S2": 0, "S3": 1, "S4": 2}
+    parts = []
+    for family in pair._layout.names:
+        grid = grids[family][:, 0, 1]
+        real = np.ones(grid.shape[1:], dtype=bool)
+        if family in last_scale:
+            axis = last_scale[family]
+            real = np.indices(grid.shape[1:])[axis] == grid.shape[1 + axis] - 1
+        values = np.stack([grid.real, grid.imag], axis=-1)
+        parts.append(values[np.stack([np.ones_like(real), ~real], axis=-1) & ~np.isnan(values)])
+    np.testing.assert_array_equal(_numpy(pair.to_vector()), np.concatenate(parts))
 
     bins = stats.select(bin=[3, 1])
     assert [g.name for g in bins._grids] == ["PS"]
@@ -257,7 +269,7 @@ def test_reduce_keeps_the_spectrum() -> None:
     ps = _numpy(stats.full_grid("PS"))
     np.testing.assert_array_equal(_numpy(reduced.full_grid("PS")), ps)
     vector = _numpy(reduced.to_vector())
-    tail = _flat(ps, real_part=True)
+    tail = _flat(ps, np.isfinite(ps[0]), np.ones(ps.shape[1:], dtype=bool))
     np.testing.assert_array_equal(vector[-tail.shape[0] :], tail)
 
 
@@ -361,11 +373,11 @@ def test_an_operator_rebuilt_from_statistics_computes_the_spectrum(
 ) -> None:
     """Since the spectrum operator (T4.1), an operator rebuilt from statistics with the spectrum
     computes them again, the spectrum included (``STOperator.from_statistics``): on the target of
-    ``periodic``, the same statistics as the fixture's ``store`` run."""
+    ``periodic``, the same statistics as the operator that gave them."""
     monkeypatch.setattr(_config, "_dtype", "float64")  # the dtype of the statistics
-    stats = _periodic()
-    operator = STOperator.from_statistics(stats)
     data = Data2D(_arrays()["periodic_field"], pbc=True)
+    stats = STOperator(data, _configs()["periodic"]["J"], 4, standardize=False).apply(data)
+    operator = STOperator.from_statistics(stats)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the reference held is replaced
         again = operator.apply(data)
@@ -379,8 +391,6 @@ def test_an_operator_rebuilt_from_statistics_computes_the_spectrum(
         pytest.param(
             (32, 32), {"Jmin": 2}, ValueError, r"0 ≤ Jmin ≤ J - 2.*compute_PS=False", id="Jmin"
         ),
-        # J = 1, so that the scattering statistics take the odd size (M-DATA-2D).
-        pytest.param((32, 31), {"J": 1}, ValueError, r"even sizes.*OP-20", id="odd"),
         pytest.param(
             (32, 32),
             {"n_bins": 0},
@@ -403,9 +413,10 @@ def test_an_operator_rebuilt_from_statistics_computes_the_spectrum(
 def test_plan_refuses_a_spectrum_it_cannot_compute(
     shape: tuple[int, int], options: dict[str, Any], error: type[Exception], match: str
 ) -> None:
-    """The plan refuses the spectrum with J_min outside 0 … J - 2 (OP-93), on an odd size
-    (OP-20) and with a number of bins that is not positive, with what to do (maths.md §1.9): a
-    ``TypeError`` when ``n_bins`` or ``Jmin`` is not an integer, a ``ValueError`` otherwise."""
+    """The plan refuses the spectrum with J_min outside 0 … J - 2 (OP-93) and with a number of
+    bins that is not positive, with what to do (maths.md §1.9): a ``TypeError`` when ``n_bins`` or
+    ``Jmin`` is not an integer, a ``ValueError`` otherwise. What an odd size meets, since the
+    spectrum itself takes it (LF61), is in ``tests/spectra/test_stoperator.py``."""
     data = Data2D(np.zeros((1, 1, *shape)), pbc=True)
     with pytest.raises(error, match=match):
         build_plan_single_domain(data, L=4, compute_PS=True, **options)
@@ -451,6 +462,6 @@ def test_spectrum_tables_grow_with_the_chunks(monkeypatch: pytest.MonkeyPatch) -
     stats.select("PS").to_vector()
     stats.select("PS", bin=[5, 2], c1=[2, 0]).to_vector()
     stats.select(channel=(0, 1)).to_vector()
-    stats.reduce(iso=True).select("PS")._to_complex_vector()
+    stats.reduce(iso=True).select("PS")._to_loss_vector()
     assert sizes
     assert max(sizes) < n_coefficients

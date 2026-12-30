@@ -9,7 +9,8 @@
   ``var`` and S1 to S4, 2D and 1D, periodic and open, with and without a mask, one channel and
   a cross pair, with and without ``standardize``, on the smallest data that reach every regime.
 - **Periodic data without mask** keep S1 to S4 of 1.0.0, those of the uncentred oracle
-  (``cartesian.spec_scattering``), and ``var`` is the variance.
+  (``cartesian.spec_scattering``, whose cross S1 takes the ε of M-S1-EPS since LF28), and ``var``
+  is the variance.
 - **Windows of one pixel** (M-COV, "The window"): the means left out, as in the oracle, with a
   warning of their own.
 - **Single precision**: the corrections in float32 against float64, on a white noise of
@@ -63,9 +64,7 @@ def _hole(spatial: tuple[int, ...]) -> NDArray[np.bool_]:
 def _operator(data: Data, J: int, L: int, standardize: bool = False) -> STOperator:  # noqa: N803
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, a mask with no missing pixel
-        return STOperator(
-            data, J, L, standardize=standardize, compute_PS=False if data.ndim == 2 else None
-        )
+        return STOperator(data, J, L, standardize=standardize, compute_PS=False)
 
 
 def _plan(operator: STOperator) -> STPlanSingleDomain:
@@ -200,10 +199,10 @@ def test_periodic_data_without_mask_keep_the_statistics_of_1_0_0(
     J: int,  # noqa: N803
     L: int,  # noqa: N803
 ) -> None:
-    """Periodic, no mask: S1 to S4 at the wavelet scales are those of 1.0.0, the uncentred oracle
-    (``cartesian.spec_scattering``) on the field as given, its mean not removed: the wavelets
-    sum to zero (M-COV, "Zero sums"), and no mean is corrected. ``var`` is the variance, no
-    longer the second moment (OP-11)."""
+    """Periodic, no mask: S1 to S4 at the wavelet scales are those of 1.0.0 (the ε of the cross S1
+    apart: M-S1-EPS), the uncentred oracle (``cartesian.spec_scattering``) on the field as given,
+    its mean not removed: the wavelets sum to zero (M-COV, "Zero sums"), and no mean is corrected.
+    ``var`` is the variance, no longer the second moment (OP-11)."""
     field = np.random.default_rng(1).standard_normal(shape) + 0.7
     data = geometry(field, pbc=True)
     stats = _operator(data, J, L).apply(data, norm="none")
@@ -227,7 +226,7 @@ ONE_PIXEL = [
     pytest.param(
         Data1D,
         (1, 2, 32),
-        ((7,), (8,)),
+        ((7,), (8,), (9,)),
         3,
         (
             ("S1", 2),
@@ -247,16 +246,15 @@ ONE_PIXEL = [
         (),
         id="2d-pair",
     ),
-    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[0; J] alone, whose sigma(0) is left
-    # out, so S3 is empty once normalised.
+    # Scale 1 keeps no pixel and S1 at 0 one: S3 keeps S3[J; J] alone, and no wavelet term.
     pytest.param(
         Data1D,
         (1, 1, 8),
-        ((1,), (2,)),
+        ((2,),),
         2,
-        (("S1", 0), ("S3", 2, 2), ("S4", 0, 2, 2)),
+        (("S1", 0), ("S3", 0, 2), ("S4", 0, 0, 2)),
         (1,),
-        id="1d-empty-family",
+        id="1d-no-wavelet-term",
     ),
 ]
 
@@ -286,8 +284,8 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
 ) -> None:
     """Over a window of one pixel (M-COV, "The window"), S1 and S2 together, S3 and S4 are not
     computed: named by the plan, absent from the vector, NaN in the full grid exactly where the
-    oracle has NaN, raw and normalised, even where a whole family is left with no coefficient;
-    the other coefficients equal the oracle's, and the gradient of the statistics is finite."""
+    oracle has NaN, raw and normalised, even where no wavelet term of a family is left; the
+    other coefficients equal the oracle's, and the gradient of the statistics is finite."""
     data = _with_missing(geometry, shape, missing)
     operator = _operator(data, J, 2)
     assert _plan(operator).one_pixel == one_pixel
@@ -309,8 +307,9 @@ def test_the_means_over_one_pixel_are_left_out_as_in_the_oracle(
         np.testing.assert_allclose(
             got[finite], want[finite], rtol=rtol, atol=atol * scale, err_msg=family
         )
-    if empty_scales:  # S3 holds no coefficient once normalised: M-COV, "The window"
-        assert np.isnan(_numpy(stats.full_grid("S3"))).all() == (norm == "self")
+    if empty_scales:  # of S3, the term of the low-pass filter alone, raw and normalised
+        kept = np.argwhere(~np.isnan(_numpy(stats.full_grid("S3"))))
+        np.testing.assert_array_equal(np.unique(kept[:, 3:5], axis=0), [[J, J]])
     for name, *scales in one_pixel:
         for family in ("S1", "S2") if name == "S1" else (name,):
             grid = _numpy(stats.full_grid(family))
@@ -389,7 +388,7 @@ def test_a_family_with_at_most_one_pixel_everywhere_is_an_error() -> None:
         _check_empty_means(means, {*empty, ("S3", 0, 0)}, 1, (("S1", 1),))
     # Three pixels: the mean of S3[J; J], which loses (0, 2), keeps one, the others none.
     with pytest.raises(ValueError, match=r"no S3 .* leave at most one pixel for any of them"):
-        STOperator(Data1D(np.zeros((1, 1, 3)), pbc=False), 1, 1)
+        STOperator(Data1D(np.zeros((1, 1, 3)), pbc=False), 1, 1, compute_PS=False)
 
 
 # ---------------------------------------------------------------------- single precision

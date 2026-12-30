@@ -17,5 +17,5 @@ must increase ``STATISTICS_REFERENCE`` by exactly one, and a PR that changes
 ``STATISTICS_REFERENCE``. Keep each value a plain integer literal.
 """
 
-STATISTICS_REFERENCE = 1
+STATISTICS_REFERENCE = 5
 SYNTHESIS_REFERENCE = 0

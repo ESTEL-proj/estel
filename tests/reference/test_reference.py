@@ -231,9 +231,13 @@ def _operator(
             cross_matrix=pairs,
         )  # fmt: skip
     options: dict[str, Any] = {}
-    if p["geometry"] == "2d":
-        options["compute_PS"] = p["compute_PS"]
-        if p["compute_PS"]:
+    if p["geometry"] in GEOMETRIES:
+        # The cases of 1D data were made before their spectrum (LF10), on by default since: those
+        # that do not record compute_PS have none. A 2D case must record it.
+        options["compute_PS"] = (
+            p.get("compute_PS", False) if p["geometry"] == "1d" else p["compute_PS"]
+        )
+        if options["compute_PS"]:
             spectrum = p["spectrum"]
             options.update(
                 Jmin=spectrum["Jmin"],

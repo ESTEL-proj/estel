@@ -29,7 +29,7 @@ from estel.statistics._layout import layout_single_domain
 from estel.wavelets._tables_healpix import decimation_healpix
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-LOWPASS", "M-DOWN-HEALPIX", "M-DEF-HEALPIX")
+pytestmark = pytest.mark.maths("M-LOWPASS", "M-CANON", "M-DOWN-HEALPIX", "M-DEF-HEALPIX")
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 
 
@@ -77,18 +77,33 @@ def test_the_table_of_the_lowpass_filter_is_the_oracles(
 # ---------------------------------------------------------------------- the coefficients
 
 
-@pytest.mark.parametrize(("depth", "J", "count"), [(3, 2, 390), (6, 5, 2806)])
-def test_the_counts_read_from_the_layout(depth: int, J: int, count: int) -> None:  # noqa: N803
+@pytest.mark.parametrize(
+    ("depth", "J", "count", "kept"),
+    [(3, 2, 390, 306), (6, 5, 2806, 2416)],
+    ids=["3-2-390", "6-5-2806"],
+)
+def test_the_counts_read_from_the_layout(
+    depth: int,
+    J: int,  # noqa: N803 (maths.md notation)
+    count: int,
+    kept: int,
+) -> None:
     """One channel, L = 4, ``mean`` and ``var`` included: those of M-LOWPASS, "Which
     combinations", J L + 1 per S1 and S2, L² J(J+1)/2 + J L + 1 for S3, L³ J(J+1)(J+2)/6 +
-    L² J(J+1)/2 + J L + 1 for S4. Read from the layout of the plan, without applying it."""
+    L² J(J+1)/2 + J L + 1 for S4, of which the canonical set leaves out, in S4, L(L-1)/2 (L
+    J(J+1)/2 + J) (M-CANON, "2D and HEALPix"). Read from the layout of the plan, without applying
+    it: the entries that the chunks hold, and those they store."""
     data = DataHealpix(np.zeros(12 * 4**depth))
     layout = layout_single_domain(build_plan_single_domain(data, J, 4))
-    counts = {f: layout.entries(f).n_entries for f in FAMILIES}
+    grids = {f: layout.grid(f) for f in FAMILIES}
+    counts = {f: int(np.count_nonzero(g.exists[g.kinds])) for f, g in grids.items()}
     s3 = 16 * J * (J + 1) // 2 + 4 * J + 1
     s4 = 64 * J * (J + 1) * (J + 2) // 6 + 16 * J * (J + 1) // 2 + 4 * J + 1
     assert counts == {"mean": 1, "var": 1, "S1": 4 * J + 1, "S2": 4 * J + 1, "S3": s3, "S4": s4}
     assert sum(counts.values()) == count
+    stored = {f: layout.entries(f).n_entries for f in FAMILIES}
+    assert stored == {**counts, "S4": s4 - 6 * (4 * J * (J + 1) // 2 + J)}
+    assert sum(stored.values()) == kept
 
 
 def _assert_equal(stats: Any, expected: dict[str, Any], spread: float, floor: float = 0.0) -> None:

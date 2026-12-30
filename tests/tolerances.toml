@@ -123,8 +123,8 @@ atol = 8e-9
 # W2): the loss after each of the first iterations and the fields after them, each backend against
 # its own stored run, in float64 only, since a float32 run leaves the float64 trajectory
 # (TOLERANCES.md, "The synthesis references"). One row serves PyTorch and JAX: it is calibrated on
-# PyTorch, on the syntheses of 23 December 2026, before LF20 and LF49 change the loss
-# (TOLERANCES.md, "The rows predate LF20 and LF49"); JAX was measured on Apple silicon alone, on
+# PyTorch, on the syntheses of 23 December 2026, before LF20, LF28 and LF49 changed the loss
+# (TOLERANCES.md, "The rows predate LF20, LF28 and LF49"); JAX was measured on Apple silicon alone, on
 # the later syntheses of step 2, where it uses at most 0.01 of it; the first full tier of CI that
 # compares a JAX run says what it uses on x86-64 (TOLERANCES.md, "JAX").
 # The families are losses and field. The references come from ESTEL itself, on Apple silicon,
@@ -134,14 +134,14 @@ atol = 8e-9
 # its value is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12), of
 # which CI's errors use 0.53. It is set by the rule at once, where the rule above keeps the
 # starting value until a maintainer decides: proposed under the maintainer's mandate of
-# 23 December 2026, to be confirmed. The GPU rows keep the CPU values, not measured.
+# 23 December 2026, confirmed by the maintainer on 30 December 2026. The GPU rows keep the CPU values, not measured.
 
 [synthesis.float64.cpu]  # the losses (TOLERANCES.md)
 rtol = 5e-12
 atol = 5e-14
 calibrated = true
 
-[synthesis.float64.cpu.field]  # looser than §5.2: proposed, to be confirmed (TOLERANCES.md)
+[synthesis.float64.cpu.field]  # looser than §5.2: confirmed by the maintainer on 30 December 2026
 rtol = 6e-10
 atol = 6e-12
 calibrated = true

@@ -69,7 +69,8 @@ class DataTensorProd(Data):
     blocks : sequence of type
         The geometries of the blocks, in axis order: a list of ``estel.Data2D`` and
         ``estel.Data1D``, in any order, for example ``[Data2D, Data1D]`` for space and time.
-        A single block is accepted (maths.md OP-82).
+        A single block is accepted; with missing values its statistics are not those of
+        ``Data1D`` or ``Data2D``, whose masks follow another rule (maths.md OP-82).
     mask : array_like, list or None
         The missing values, True where a value is missing, one map shared by every batch
         element and channel (maths.md OP-26): a boolean array of the spatial shape, or a list

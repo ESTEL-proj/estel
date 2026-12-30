@@ -249,7 +249,8 @@ def smoothing_kernel_cartesian(ndim: int) -> NDArray[np.float64]:
         return _SMOOTHING_KERNEL_2D.copy()
     # Divided by the correctly rounded sum (0.49241182), as torch's sum gives in STL; NumPy's
     # sequential sum is one unit in the last place lower, and that bit decides the masked
-    # downsampling where a fraction of invalid input equals τ = 0.5 exactly (M-DOWN-MASK).
+    # downsampling of a 1D block of a tensor product where a fraction of invalid input equals its
+    # τ = 0.5 exactly (M-DOWN-MASK).
     row = _SMOOTHING_KERNEL_2D[2]
     s: NDArray[np.float64] = row / math.fsum(row)
     return s

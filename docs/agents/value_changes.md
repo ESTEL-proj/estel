@@ -8,7 +8,7 @@ In step 2 the oracle `estel._spec` is the only truth: the parity tests against S
 
 ## 1. When it applies
 
-To a task of a register card whose field `changes_values` says yes (`changes_values = "yes"`, or "yes, …"): the 14 cards of §7, and any other such card once it has a section "Tasks". It is the exception that golden rules 1, 9 and 14 name: its pull requests per geometry change reference values, list them and leave their reference tests red (golden rule 1); they pass `make check` but for those tests (golden rule 9); and they branch from the card's integration branch, not from `origin/main` (golden rule 14). Every other rule of `AGENTS.md` holds. Any other change that alters a reference value stops and opens an issue (golden rule 1).
+To a task of a register card whose field `changes_values` says yes (`changes_values = "yes"`, or "yes, …"): the 13 cards of §7, and any other such card once it has a section "Tasks". It is the exception that golden rules 1, 9 and 14 name: its pull requests per geometry change reference values, list them and leave their reference tests red (golden rule 1); they pass `make check` but for those tests (golden rule 9); and they branch from the card's integration branch, not from `origin/main` (golden rule 14). Every other rule of `AGENTS.md` holds. Any other change that alters a reference value stops and opens an issue (golden rule 1).
 
 Three roles:
 
@@ -122,7 +122,7 @@ For a card of syntheses (LF58, LF59), the references and the counter are those o
 
 ## 7. The cards and their tasks
 
-The 14 cards of step 2a that change values and have a section "Tasks", LF6, LF7, LF20, LF26, LF28, LF32, LF33, LF49, LF52, LF53, LF57, LF58, LF59 and LF60, open that section with one sentence:
+The 14 cards of step 2a that change values and have a section "Tasks", LF6, LF20, LF26, LF28, LF32, LF33, LF49, LF52, LF53, LF57, LF58, LF59, LF60 and LF92, open that section with one sentence:
 
 > Its tasks run as `docs/agents/value_changes.md` says: its `_spec` task is the oracle PR, its engine tasks are the PRs per geometry into its integration branch, and where a task below says the references are regenerated, that happens once, in the final PR [human].
 

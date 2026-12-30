@@ -17,7 +17,8 @@ reweighting maps once, when it is built (``estel.data._masks``), and the computa
 for missing values again (reference, §3.1, rule 3).
 
 The values of the array at masked pixels are kept as given (NaN, if the mask came from them).
-They are never read: the statistics use the mask as weights (M-DOWN-MASK, M-MEAN; OP-27).
+They are never read: the statistics use the mask as weights (M-DOWN-MASK-LINEAR, M-MEAN;
+OP-27).
 
 Every ``Data`` object is a pytree whose only leaf is the array (reference, §2.3 and §3.1, rule 9;
 task T2.9): each subclass is registered when it is defined, on every backend, so that ``jax.jit``
@@ -71,15 +72,21 @@ class Data:
         ``ndim``."""
         raise NotImplementedError
 
-    _nan_threshold: ClassVar[float]
-    """τ of maths.md M-DOWN-MASK: a downsampled pixel is invalid when its fraction of invalid
-    input exceeds it."""
+    _nan_threshold: ClassVar[float] = 0.33
+    """τ of maths.md M-DOWN-MASK-LINEAR: a downsampled pixel is invalid when its missing fraction
+    exceeds it. That of 2D and HEALPix data; 1D data have their own (``Data1D``), and so have the
+    blocks of a tensor product (``_masks.NAN_THRESHOLDS_TENSOR_PROD``)."""
 
     _geometry: ClassVar[str]
     """The name of the geometry, a capability the class declares: ``"1d"``, ``"2d"``, the
     geometries of the engine capabilities (``estel.engines._protocol.GEOMETRIES``). It also
     names the geometry in saved files (``estel.io``), and :func:`geometry_class` maps it back to
     the class."""
+
+    _has_spectrum: ClassVar[bool] = False
+    """Whether ESTEL computes a power spectrum of these data, a capability the class declares: 1D
+    and 2D data have one (maths.md §1.9, §2.7), with the hook :meth:`_spectrum_grids`; tensor
+    products (LF10) and HEALPix data (LF24) come later."""
 
     __slots__ = ("_array", "_backend", "_mask", "_pbc")
 
@@ -97,6 +104,13 @@ class Data:
             _GEOMETRIES.update({cls._geometry: cls})
 
     def __init__(self, array: Any, mask: Any = None, *, pbc: bool) -> None:
+        self._build(array, mask, pbc)
+
+    def _build(self, array: Any, mask: Any, pbc: bool, leading_axis: str | None = None) -> None:
+        """What the constructor of a geometry built from an array, a mask and ``pbc`` does, the
+        Cartesian ones (``DataHealpix`` and ``DataTensorProd`` have constructors of their own):
+        the validation, once (review rule B1). ``leading_axis`` is the keyword of ``Data1D``
+        (maths.md M-DATA-1D), given to :meth:`_promote_array`; ``Data2D`` has none."""
         cls = type(self)
         if not hasattr(cls, "_geometry"):
             raise TypeError(
@@ -111,11 +125,19 @@ class Data:
             )
         backend_name = _registry.get_backend()
         values = _to_backend(array, backend_name, cls)
-        values = _promote(values, cls)
+        values = cls._promote_array(values, leading_axis)
         backend = _registry.current_backend()
         nan = np.asarray(backend.to_numpy(backend.xp.isnan(values)), dtype=bool)
         full_mask = _validate_mask(mask, nan, values.shape, backend, cls)
         self._set(values, full_mask, bool(pbc), backend_name)
+
+    @classmethod
+    def _promote_array(cls, values: Any, leading_axis: str | None) -> Any:
+        """``values``, an array of the backend, promoted to ``(Nb, Nc, *spatial)``: one leading
+        axis is the channels (maths.md M-DATA-2D). Called by :meth:`_build` only. ``Data1D``,
+        whose constructor has the keyword ``leading_axis``, overrides it; ``Data2D`` has no
+        such keyword, and :meth:`_build` gives ``None``."""
+        return _promote(values, cls)
 
     @classmethod
     def _accepted_shapes(cls) -> str:
@@ -390,8 +412,8 @@ class Data:
         self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
     ) -> Any:
         """Downsample ``x`` by one step, from resolution ``level`` to ``level + 1`` (maths.md
-        M-DOWN, M-DOWN-MASK), or, with ``decimate=False``, smooth it alone, every pixel of
-        ``level`` kept: the low-pass filter Φ (M-LOWPASS).
+        M-DOWN, M-DOWN-MASK-LINEAR), or, with ``decimate=False``, smooth it alone, every pixel
+        of ``level`` kept: the low-pass filter Φ (M-LOWPASS).
 
         ``x`` is an array of this object's backend, ``(Nb, Nc, *spatial)`` at ``level``, real
         or complex; ``weights`` the static weights of the step (:class:`DownsampleWeights`),
@@ -421,6 +443,20 @@ class Data:
             "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
             f"{type(self).__name__} does not implement the geometry hook _crop_weights: every "
             "geometry overrides it (transfer document, Part II, §12.4)."
+        )
+
+    @classmethod
+    def _spectrum_grids(cls, spatial_shape: tuple[int, ...]) -> SpectrumGrids:
+        """The frequencies of the Fourier modes of data of ``spatial_shape``, from which the
+        power spectrum builds its bins (maths.md §1.19, M-PS-FREQ; transfer document, Part II,
+        §12.4): static, in NumPy. A class method, since the plan of a spectrum holds the
+        class of the data and their shape, not the data. Only the bins of the spectrum call it
+        (``estel.spectra``), for a class that declares :attr:`_has_spectrum`, which implements it
+        (Cartesian: the half plane of the real FFT)."""
+        raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            f"{cls.__name__} does not implement the geometry hook _spectrum_grids: every geometry "
+            "with a power spectrum overrides it (transfer document, Part II, §12.4)."
         )
 
     def _nyquist_filter(self, x: Any) -> Any:
@@ -454,6 +490,23 @@ def geometry_class(name: str) -> type[Data]:
     return _GEOMETRIES[name]
 
 
+class SpectrumGrids(NamedTuple):
+    """What the hook ``_spectrum_grids`` gives the bins of the power spectrum (maths.md §1.19), in
+    NumPy, on the modes its Fourier transform keeps: for Cartesian data the half plane of the real
+    FFT, ``(N₁, ⌊N₂/2⌋ + 1)`` or ``(⌊N/2⌋ + 1,)``."""
+
+    frequency: NDArray[np.float64]
+    """The frequency of each mode, in cycles per pixel, with no rounding: √((k₁/N₁)² + (k₂/N₂)²) in
+    2D, |k₁| / N in 1D (maths.md §1.19)."""
+    kept: NDArray[np.bool_]
+    """The modes the bins read: those within 1/2 cycle per pixel, tested in integers, the others
+    having no weight in any bin."""
+    weights: NDArray[np.float64]
+    """The number of modes of the full transform that each one stands for: 2 for a mode and its
+    mirror, 1 for a mode that is its own column's mirror (the zero column and, for an even last
+    size, the Nyquist column)."""
+
+
 class DownsampleWeights(NamedTuple):
     """The static weights of one downsampling step (:meth:`Data._downsample`), as arrays
     of the data's backend, built from the plan.
@@ -467,13 +520,15 @@ class DownsampleWeights(NamedTuple):
     kernel of maths.md M-SMOOTH-2D, M-SMOOTH-1D; HEALPix, the decimation tables of the step
     (``DownTablesHealpix``, M-DOWN-HEALPIX)."""
     valid: Any = None
-    """Without missing values, ``None``. Otherwise the valid input pixels, a boolean array of
-    the spatial shape at the input level: invalid pixels are set to 0 before filtering, never
-    read (M-DOWN-MASK, OP-27)."""
+    """The valid input pixels, a boolean array of the spatial shape at the input level: invalid
+    pixels are set to 0 before filtering, never read (OP-27). ``None`` without missing values,
+    and, on 1D, 2D and HEALPix data, at every step of a chain but its first, whose input is a
+    numerator and goes down as it is (M-DOWN-MASK-LINEAR)."""
     reweight: Any = None
-    """Without missing values, ``None``. Otherwise the reweighting 1 / (1 - f) of the output
-    pixels, of the spatial shape at the output level, 0 at invalid outputs (M-DOWN-MASK;
-    ``MaskMaps.smooth_reweight`` and ``wav_reweight`` of ``_masks.py``)."""
+    """The reweighting 1 / (1 - f) of the output pixels, of the spatial shape at the output
+    level, 0 at invalid outputs (``MaskMaps`` of ``_masks.py``). ``None`` without missing
+    values, and at every downsampling of 1D, 2D and HEALPix data, whose output is the numerator
+    of the next step (M-DOWN-MASK-LINEAR)."""
 
 
 # ---------------------------------------------------------------------- pytree metadata

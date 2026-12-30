@@ -2,15 +2,15 @@
 task T2.5).
 
 The arrays of the wavelet operator (``wavelets``, a ``WaveletFilters``; reference, §2.3): the
-wavelet bank, the smoothing kernel and the maps of each downsampling (maths.md M-WAV-2D,
-M-WAV-1D, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN-MASK); and everything derived from the plan to apply
-them: the valid pixels, the weights of the means of the field and of the first layer and the
-windows of the second-layer maps, with their border crops, where the data have missing values
-(M-MEAN, M-CROP, M-MASK, M-WIN; maths_step2.md M-GRAM), the tables of the means of the
+wavelet bank, the smoothing kernel and the maps of the missing values at each level (maths.md
+M-WAV-2D, M-WAV-1D, M-SMOOTH-2D, M-SMOOTH-1D, M-DOWN-MASK-LINEAR); and everything derived from the
+plan to apply them: the valid pixels, the weights of the means of the field and of the first layer
+and the windows of the second-layer maps, with their border crops, where the data have missing
+values (M-MEAN, M-CROP, M-MASK, M-WIN; maths_step2.md M-GRAM), the tables of the means of the
 centring (M-COV), and the gather from the sums of the loop to the compact buffer (reference,
-§10.5.9). They are backend arrays in the operator's dtype,
-built once from the plan (:func:`build_filters_single_domain`) and passed to the computation as an
-argument rather than baked in (reference, §3.1, rules 4 and 7).
+§10.5.9). They are backend arrays in the operator's dtype, built once from the plan
+(:func:`build_filters_single_domain`) and passed to the computation as an argument rather than baked
+in (reference, §3.1, rules 4 and 7).
 
 ``STFilters`` is public as a name only (transfer document, Part II, §12.6): users get it from an
 operator's ``filters`` and pass it to ``estel.functional.scattering``. It is the base class of the
@@ -33,9 +33,13 @@ from numpy.typing import NDArray
 
 from .._config import FloatDType
 from ..backend import _registry
-from ..spectra._estimators import SpectrumEstimatorFilters2D, build_spectrum_filters_2d
+from ..spectra._estimators import (
+    SpectrumEstimatorFiltersCartesian,
+    build_spectrum_filters_cartesian,
+)
 from ..statistics._layout import (
     ChunkTables,
+    Pack,
     gather_single_domain,
     gather_tensor_prod,
     spectrum_pairs,
@@ -87,8 +91,10 @@ class _FilterFieldsSingleDomain:
     s4_pack: tuple[ChunkTables, ...]
     """The tables of the packing of S4 into its floats, one set per run of chunks of one
     orientation shape (``statistics._layout.pack_runs``)."""
-    spectrum: SpectrumEstimatorFilters2D | None = None
-    """The static arrays of the 2D power spectrum (maths.md §1.9; task T4.1), or ``None``
+    s3_pack: tuple[ChunkTables, ...]
+    """The same for S3 (maths.md M-CANON; ``GatherSingleDomain.s3_packs``)."""
+    spectrum: SpectrumEstimatorFiltersCartesian | None = None
+    """The static arrays of the power spectrum (maths.md §1.9, §2.7; task T4.1), or ``None``
     without it."""
     centring: Mapping[int, tuple[Any, Any, Any]] = field(default_factory=dict)
     """Per scale j3 of ``plan.centring.second_layer`` (maths.md M-COV; LF33), the tables of the
@@ -211,9 +217,10 @@ def build_filters_single_domain(
         s4_offsets={j3: tuple(index(o) for _, o in found) for j3, found in corners.items()},
         s4_denominators={j3: tuple(real(s.denominators) for s in g) for j3, g in gather.s4.items()},
         s4_pack=tuple((index(p.within), index(p.kinds), index(p.starts)) for p in gather.s4_packs),
+        s3_pack=tuple((index(p.within), index(p.kinds), index(p.starts)) for p in gather.s3_packs),
         spectrum=None
         if plan.spectrum is None
-        else build_spectrum_filters_2d(
+        else build_spectrum_filters_cartesian(
             plan.spectrum,
             plan.mask,
             spectrum_pairs(plan._layout()),
@@ -265,6 +272,8 @@ class _FilterFieldsTensorProd:
     s4_pack: tuple[ChunkTables, ...]
     """The tables of the packing of S4 into its floats (``statistics._layout.pack``), one per run
     of segments of one orientation shape (``statistics._layout.pack_runs``)."""
+    s3_pack: tuple[ChunkTables, ...]
+    """The same for S3 (``statistics._layout.GatherTensorProd``)."""
     valid: Any = None
     """With missing values, the valid pixels of the field at full resolution (bool), of the
     spatial shape, which broadcasts over the field ``(Nb, Nc, *spatial)``; ``None`` otherwise."""
@@ -353,10 +362,14 @@ def build_filters_tensor_prod(
     s4_corners = {
         s.j3: tuple(gram_corners(rows, s.arm_shapes, nc) for rows, _ in s4[s.j3]) for s in second
     }
-    pack = gather_tensor_prod(plan)
-    # The runs of S4 with equal tables share one array (``_layout.pack_runs``), and so one array
-    # of the backend.
-    within = {id(p.within): index(p.within) for p in pack}
+    gather = gather_tensor_prod(plan)
+    # The runs of a family with equal tables share one array (``_layout.pack_runs``), and so one
+    # array of the backend.
+    within = {id(p.within): index(p.within) for p in (*gather.s3_packs, *gather.s4_packs)}
+
+    def packing(packs: tuple[Pack, ...]) -> tuple[ChunkTables, ...]:
+        return tuple((within[id(p.within)], index(p.kinds), index(p.starts)) for p in packs)
+
     return STFiltersTensorProd(
         wavelets=build_wavelet_filters_tensor_prod(plan.wavelets, backend_name, dtype, device),
         arm_crops={s.j3: tuple(real(c) for c in s.arm_crops) for s in second},
@@ -377,7 +390,8 @@ def build_filters_tensor_prod(
         s4_corners={j3: tuple(index(c) for c, _ in found) for j3, found in s4_corners.items()},
         s4_offsets={j3: tuple(index(o) for _, o in found) for j3, found in s4_corners.items()},
         s4_denominators={j3: tuple(real(d) for _, d in found) for j3, found in s4.items()},
-        s4_pack=tuple((within[id(p.within)], index(p.kinds), index(p.starts)) for p in pack),
+        s4_pack=packing(gather.s4_packs),
+        s3_pack=packing(gather.s3_packs),
         valid=None if mask is None else boolean(~mask),
         moments=real(loop.moments_weights),
         first_layer={f.scale: real(f.weights) for f in loop.first_layer if f.weights is not None},

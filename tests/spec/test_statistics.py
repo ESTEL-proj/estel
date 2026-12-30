@@ -147,7 +147,7 @@ def _check_case(
     cls = GEOMETRIES[ndim]
     data, second = cls(target, mask=mask, pbc=pbc), cls(other, mask=mask, pbc=pbc)
     options: dict[str, Any] = {"cross_matrix": cross_matrix, "standardize": standardize}
-    estel_options = {**options, "compute_PS": False if ndim == 2 else None}
+    estel_options = {**options, "compute_PS": False}
 
     def oracle(array: NDArray[np.float64], **more: Any) -> dict[str, Any]:
         return spec.spec_apply(array, ndim, pbc, mask, J, L, **options, **more)
@@ -160,12 +160,14 @@ def _check_case(
     expected = oracle(target, norm="none", flatten=True)
     scale = float(np.sqrt(np.max(expected["var"])))
     _compare(raw, expected, scale)
+    # The vector of statistics that are not reduced: the canonical set (M-CANON, "The vector").
     assert_parity(np.asarray(raw.to_vector()), expected["vector"])
     # mask_st (M-FLAT): a fixed boolean array over the vector, every third coefficient kept.
     mask_st = np.arange(expected["vector"].size) % 3 == 0
+    sets = spec.spec_canonical_sets_cartesian(ndim, J, L, nc, cross_matrix)
     assert_parity(
         np.asarray(raw.to_vector(mask_st)),
-        common.spec_flatten(expected, flatten_complex=True, mask_st=mask_st),
+        common.spec_flatten_canonical(expected, sets, mask_st=mask_st),
     )
     if standardize:
         assert raw._standardization is not None
@@ -309,7 +311,7 @@ def test_matrix_equals_the_oracle(ndim: int, L: int, pbc: bool, masked: bool, co
 def test_defaults_equal_the_oracle(ndim: int) -> None:
     target, _ = _fields(ndim, 1, 2)
     data = GEOMETRIES[ndim](target, pbc=True)
-    operator = STOperator(data, compute_PS=False if ndim == 2 else None)
+    operator = STOperator(data, compute_PS=False)
     plan = operator.plan
     assert isinstance(plan, STPlanSingleDomain)
     defaults = spec.spec_defaults(target.shape[2:])
@@ -341,9 +343,11 @@ def test_the_oracle_applies_its_own_defaults() -> None:
 
 @pytest.mark.parametrize("lead", [(), (3,), (2, 3)], ids=["map", "Nb", "Nb-Nc"])
 @pytest.mark.parametrize("ndim", [2, 1], ids=["2d", "1d"])
+@pytest.mark.filterwarnings("ignore:Data1D. the array has shape:UserWarning")  # OP-29, LF55
 def test_data_are_promoted_as_in_the_oracle(ndim: int, lead: tuple[int, ...]) -> None:
     """M-DATA-2D, M-DATA-1D: the promotion to ``(Nb, Nc, *spatial)`` (OP-29) of a single map,
-    of a batch of maps and of a batch of multi-channel maps."""
+    of an array with one leading axis, read as the channels of one map (the case ``Nb``), and
+    of a batch of multi-channel maps."""
     cls, n = GEOMETRIES[ndim], SIZES[ndim]
     array = np.random.default_rng(0).normal(size=(*lead, *(n,) * ndim))
     promoted, mask = spec.spec_data(array, ndim, 2, pbc=True)

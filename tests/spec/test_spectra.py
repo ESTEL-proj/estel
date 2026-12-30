@@ -15,11 +15,19 @@ Python's ``decimal``, not against ``torch.special.bessel_j0``, which is off by u
 float64 (decision of the maintainer on #149); the borders that depend on it are compared with
 STL's in ``spectrum_2d``.
 
+On odd sizes (LF61; OP-20, closed), where the fixtures hold nothing, the oracle is checked on a
+field whose spectrum is known, a cosine, and on its count of modes.
+
 Every test runs in the fast tier. In the open configurations of ``statistics_ps_2d``, S3, S4 and
 the vectors, whose values LF57 changed on purpose (M-CROP), and the families LF33 changed
 (M-COV: var and its reference everywhere, S1, S2 and the s2 reference open or masked, S3 and S4
 masked, the vectors where one of them moves), are no longer compared with STL
-(``tests/parity/_compare.py``, ``REMOVED``); the other families, PS included, are.
+(``tests/parity/_compare.py``, ``REMOVED``); the other families are.
+
+``spec_spectra_2d`` is the oracle of 1.0.0, which bins each mode at a rounded radial frequency, as
+STL: it stays compared with STL here, whole. Since LF49 the statistics (``spec_apply``) hold the
+spectrum of ``spec_spectra_frequency_2d`` instead (M-PS-FREQ; ``test_spectra_frequency.py``), so
+their spectrum, its reference and the vectors are no longer STL's.
 
 A disagreement is a finding about ``docs/maths.md`` or about the oracle: do not change the
 oracle, a fixture or a tolerance to make a test pass; report the configuration and the
@@ -47,6 +55,7 @@ from tests.parity._compare import (
     lowpass_in_vector,
     read_manifest,
     wavelet_terms,
+    without_cross_s1,
 )
 
 pytestmark = pytest.mark.maths("M-PS-2D", "M-CHAN", "M-NORM", "M-FLAT")
@@ -137,10 +146,10 @@ def test_spectra_equal_the_fixture(name: str) -> None:
 @pytest.mark.parametrize("name", list(_configs("statistics_ps_2d")))
 def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     """For each configuration of ``statistics_ps_2d``: the estimator, the spectrum without
-    normalisation, every family of ``norm="self"`` (STL's ``store_ref``) and of ``norm="ref"``
-    on the second field (``load_ref``), PS included, the reference (σᴾˢ included), and the four
-    flat vectors, PS last (M-FLAT; its real part only in the real form, OP-37); but the families
-    and vectors whose values changed on purpose (``compares``)."""
+    normalisation of the oracle of 1.0.0 (``spec_spectra_2d``), every family of ``norm="self"``
+    (STL's ``store_ref``) and of ``norm="ref"`` on the second field (``load_ref``), the reference,
+    and the four flat vectors (M-FLAT); but the families and vectors whose values changed on
+    purpose (``compares``), the normalised spectrum among them (LF49)."""
     config, arrays = _configs("statistics_ps_2d")[name], _arrays("statistics_ps_2d")
     J, J_PS, Jmin, n_bins = (int(v) for v in arrays[f"{name}_ps_bins"])  # noqa: N806
     assert J == J_PS
@@ -194,6 +203,8 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
             actual, expected = out[family], arrays[f"{name}_{prefix}_{family}"]
             if family in SCALE_AXES:  # STL has no low-pass scale (LF6)
                 actual = wavelet_terms(actual, expected, family)
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                actual, expected = without_cross_s1(actual), without_cross_s1(expected)
             assert_parity(actual, expected, scale=scale)
     # The references carry the names of their families: var_ref var's, s2_ref (sigma) S2's.
     if compares("statistics_ps_2d", name, "var"):
@@ -201,7 +212,8 @@ def test_statistics_with_the_spectrum_equal_the_fixture(name: str) -> None:
     if compares("statistics_ps_2d", name, "S2"):
         s2_ref = arrays[f"{name}_s2_ref"]
         assert_parity(wavelet_terms(reference["sigma"], s2_ref, "sigma"), s2_ref)
-    assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
+    if compares("statistics_ps_2d", name, "PS"):
+        assert_parity(reference["sigma_PS"], arrays[f"{name}_ps_ref"])
 
     if not compares("statistics_ps_2d", name, "vector"):
         return
@@ -252,7 +264,7 @@ def test_spectrum_is_computed_after_the_standardisation(masked: bool) -> None:
     )
     x, invalid = cartesian.spec_data(field, 2, 3, mask, pbc)
     standardized, _, _ = common.spec_standardize(x, 2, invalid)
-    assert_parity(out["PS"], spec.spec_spectra_2d(standardized, pbc)["PS"])
+    assert_parity(out["PS"], spec.spec_spectra_frequency_2d(standardized, pbc)["PS"])
 
 
 # ---------------------------------------------------------------------- the Bessel function J₀
@@ -290,6 +302,51 @@ def test_bessel_j0_equals_its_series() -> None:
     np.testing.assert_allclose(spec.spec_bessel_j0(x), expected, rtol=0, atol=BESSEL_TOLERANCE)
 
 
+# ---------------------------------------------------------------------- odd sizes (LF61)
+
+
+@pytest.mark.parametrize("method", ["fft", "nan_mask"])
+@pytest.mark.parametrize(
+    ("shape", "mode"),
+    [
+        pytest.param((15, 17), (3, -4), id="15x17"),
+        # k₂ = 8 is the last column of the half plane of 17 columns, and not a Nyquist column:
+        # the full plane holds its mirror, k₂ = -8.
+        pytest.param((16, 17), (0, 8), id="16x17-last-column"),
+    ],
+)
+def test_spectrum_of_a_cosine_on_an_odd_size(
+    shape: tuple[int, int], mode: tuple[int, int], method: str
+) -> None:
+    """On an odd size (LF61; OP-20, closed), the spectrum of a cos(2π (k₁ n₁/N₁ + k₂ n₂/N₂)), which
+    holds the two modes ±(k₁, k₂) with the power N_pix / 4 each, is PS_b = N_pix W_b(k) / (2 Z_b)
+    with k = round(|(k₁, k₂)|): for ``fft``, and for ``nan_mask`` without a missing pixel, whose
+    band maps are the cosine times √W_b(k), of the shape of the data. N_k counts both modes."""
+    n1, n2 = shape
+    k1, k2 = mode
+    rows, cols = np.meshgrid(np.arange(n1), np.arange(n2), indexing="ij")
+    field = np.cos(2 * np.pi * (k1 * rows / n1 + k2 * cols / n2))
+    bins = spec.spec_spectrum_bins_2d(shape, J=2)
+    k = round(math.hypot(k1, k2))
+    assert k <= bins["N_max"]
+    expected = n1 * n2 * bins["windows"][:, k] / (2 * bins["norm"])
+    found = spec.spec_spectra_2d(field, True, J=2, method=method)["PS"]
+    assert_parity(found[0, 0, 0].real, expected)
+
+
+def test_modes_of_an_odd_size_are_those_of_the_full_plane() -> None:
+    """N_k on an odd size: 17 x 17 holds every mode with round(|**k**|) ≤ N_max = 8, as 33 x 33
+    does, where 16 x 16, with the same N_max, lacks those of k₁ = 8 and of k₂ = 8 (it holds the
+    Nyquist modes -8 only), all of the radial frequency 8."""
+    odd = spec.spec_spectrum_bins_2d((17, 17), J=2)["n_modes"]
+    larger = spec.spec_spectrum_bins_2d((33, 33), J=2)["n_modes"]
+    even = spec.spec_spectrum_bins_2d((16, 16), J=2)["n_modes"]
+    assert np.array_equal(odd, larger[:9])
+    assert np.array_equal(odd[:8], even[:8])
+    assert even[8] < odd[8]
+    assert odd[1] == 8  # (±1, 0), (0, ±1), (±1, ±1)
+
+
 # ---------------------------------------------------------------------- errors
 
 
@@ -313,9 +370,6 @@ def _observed_on_the_edge() -> NDArray[np.float64]:
 @pytest.mark.parametrize(
     ("call", "message"),
     [
-        pytest.param(
-            lambda: spec.spec_spectra_2d(np.zeros((2, 32, 31)), True), "not even", id="odd-size"
-        ),
         pytest.param(
             lambda: spec.spec_spectrum_bins_2d((32, 32), J=3, Jmin=2), "J_min", id="Jmin-too-large"
         ),
@@ -349,9 +403,9 @@ def _observed_on_the_edge() -> NDArray[np.float64]:
             id="J-too-small",
         ),
         pytest.param(
-            lambda: cartesian.spec_apply(np.zeros(64), 1, True, norm="none", compute_PS=True),
-            "2D data only",
-            id="spectrum-of-1d-data",
+            lambda: cartesian.spec_apply(np.zeros(8), 1, True, norm="none", compute_PS=True),
+            r"J=1 < 2 \+ Jmin = 2.*compute_PS=False",
+            id="spectrum-of-short-1d-data",
         ),
         pytest.param(
             lambda: spec.spec_spectra_2d(_disjoint_maps(), True),

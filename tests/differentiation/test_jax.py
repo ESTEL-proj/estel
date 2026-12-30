@@ -50,7 +50,7 @@ def test_check_grads_to_second_order(case: Case, backend: Backend) -> None:
 @pytest.mark.slow
 @pytest.mark.parametrize("case", SPECTRUM_CASES, ids=lambda case: case.name)
 def test_check_grads_of_the_spectrum(case: SpectrumCase, backend: Backend) -> None:
-    """The 2D power spectrum (maths.md §1.9; tasks T4.1, T4.6), through ``STOperator`` with the
+    """The power spectrum (maths.md §1.9, §2.7; T4.1, T4.6, LF10), through ``STOperator`` with the
     spectrum, J = 2, to second order in both modes.
 
     Slow: second-order derivatives on a backend that compiles each operation on first use

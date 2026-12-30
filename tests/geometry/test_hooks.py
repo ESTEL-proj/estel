@@ -19,6 +19,7 @@ from numpy.typing import NDArray
 from estel import Data, Data1D, Data2D
 from estel.backend._protocol import Backend, DType
 from estel.data._base import DownsampleWeights
+from estel.data._cartesian import DataCartesian
 from estel.data._masks import build_mask_maps_cartesian
 from estel.wavelets._banks_cartesian import (
     bump_steerable_1d,
@@ -27,7 +28,7 @@ from estel.wavelets._banks_cartesian import (
 )
 from tests._tolerances import COMPLEX, ROUNDING
 
-GEOMETRIES = {2: Data2D, 1: Data1D}
+GEOMETRIES: dict[int, type[DataCartesian]] = {2: Data2D, 1: Data1D}
 
 
 def _assert_close(backend: Backend, actual: Any, expected: NDArray[Any], dtype: str) -> None:
@@ -147,8 +148,11 @@ def test_masked_downsample_zeroes_invalid_inputs_and_reweights(
         backend.asarray(maps.smooth_reweight[1], dtype),
     )
     out = data._downsample(backend.asarray(x, dtype), weights, 0)
-    expected = _correlate(np.where(mask, 0.0, field), s, 2, 3, pbc, 2) * maps.smooth_reweight[1]
-    _assert_close(backend, out, expected, dtype)
+    numerator = _correlate(np.where(mask, 0.0, field), s, 2, 3, pbc, 2)
+    _assert_close(backend, out, numerator * maps.smooth_reweight[1], dtype)
+    # Without the reweighting, the first step of a chain of M-DOWN-MASK-LINEAR: the numerator.
+    start = data._downsample(backend.asarray(x, dtype), weights._replace(reweight=None), 0)
+    _assert_close(backend, start, numerator, dtype)
 
     xp = backend.xp
     _, grad = backend.value_and_grad(lambda a: xp.sum(data._downsample(a, weights, 0)))(
@@ -167,10 +171,6 @@ def test_downsample_rejects_bad_inputs(backend: Backend, dtype: DType) -> None:
         data._downsample(
             x, DownsampleWeights(backend.asarray(smoothing_kernel_cartesian(1), dtype)), 0
         )
-    with pytest.raises(ValueError, match="or neither"):
-        data._downsample(
-            x, DownsampleWeights(s, valid=backend.asarray(np.ones((8, 8), bool), "bool")), 0
-        )
     odd = _geometry(2, 6, True)
     with pytest.raises(ValueError, match="divisible by 2"):
         odd._downsample(
@@ -185,6 +185,8 @@ def test_mother_class_hooks_say_to_override() -> None:
         Data._downsample(None, None, None, 0)  # type: ignore[arg-type]
     with pytest.raises(NotImplementedError, match="overrides"):
         Data._crop_weights(None, 0, 0)  # type: ignore[arg-type]
+    with pytest.raises(NotImplementedError, match="overrides"):
+        Data._spectrum_grids((8,))
 
 
 @pytest.mark.maths("M-SYN-NYQ")
