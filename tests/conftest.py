@@ -48,8 +48,7 @@ import subprocess
 import sys
 import time
 import warnings
-import zlib
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -124,10 +123,10 @@ def _run_dtypes() -> tuple[str, ...]:
 
 def _shard() -> tuple[int, int] | None:
     """``ESTEL_TEST_SHARD=i/n``: this run is part ``i`` of ``n`` of the full tier (task T2.17).
-    CI splits the JAX run of the full tier this way, float64 into seven jobs and float32 into
-    four, each under its time limit. The parts are disjoint and together hold every test: a
-    test belongs to one part by a checksum of its ID (``in_shard``), the same in every process and
-    on every machine. The tests marked ``serial`` are few and run in every part."""
+    CI splits the JAX run of the full tier this way, float64 into eleven jobs and float32 into
+    seven, each under its time limit. The parts are disjoint and together hold every test, when
+    they collect the same tests, as the jobs of one commit do (``shard_of``). The tests marked
+    ``serial`` are few and run in every part."""
     value = os.environ.get("ESTEL_TEST_SHARD")
     if not value:
         return None
@@ -140,9 +139,12 @@ def _shard() -> tuple[int, int] | None:
     return int(index), int(count)
 
 
-def in_shard(nodeid: str, index: int, count: int) -> bool:
-    """Whether the test ``nodeid`` belongs to part ``index`` (from 1) of ``count``."""
-    return zlib.crc32(nodeid.encode()) % count == index - 1
+def shard_of(nodeids: Iterable[str], count: int) -> dict[str, int]:
+    """The part, from 1 to ``count``, of each test of a run: the tests, sorted by ID, are dealt
+    to the parts in turn. The expensive tests are cases of a few functions, neighbours in this
+    order, so each part gets its share of them. A new test needs nothing: it takes its place in
+    the order, and may move others to another part."""
+    return {nodeid: rank % count + 1 for rank, nodeid in enumerate(sorted(set(nodeids)))}
 
 
 def _is_worker_or_alone(config: pytest.Config) -> bool:
@@ -493,14 +495,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if _tier(config) != "fast":
         shard = _shard()
         if shard is not None:
-            away = [
-                item
-                for item in items
-                if not item.get_closest_marker("serial") and not in_shard(item.nodeid, *shard)
-            ]
+            index, count = shard
+            part = shard_of(
+                (item.nodeid for item in items if not item.get_closest_marker("serial")), count
+            )
+            away = [item for item in items if part.get(item.nodeid, index) != index]
             if away:
                 config.hook.pytest_deselected(items=away)
-                items[:] = [item for item in items if item not in away]
+                items[:] = [item for item in items if part.get(item.nodeid, index) == index]
         return
     jax = backend_name() == "jax"
     tools = _tools_changed()

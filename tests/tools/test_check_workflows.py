@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -64,7 +65,8 @@ CHECKOUT_WITH = "          fetch-depth: 0\n          persist-credentials: false\
 TIER0 = ".github/workflows/tier0.yml"
 APPROVALS = ".github/workflows/pr-approvals.yml"
 TEST_CHANGES = ".github/workflows/test-changes.yml"
-TEXTS = {path: (REPO / path).read_text() for path in (TIER0, APPROVALS, TEST_CHANGES)}
+FULL_TIER = ".github/workflows/full-tier.yml"
+TEXTS = {path: (REPO / path).read_text() for path in (TIER0, APPROVALS, TEST_CHANGES, FULL_TIER)}
 TIER0_TEXT = TEXTS[TIER0]
 
 GOOD = {
@@ -313,6 +315,48 @@ def test_a_required_job_renamed_fails(tmp_path: Path) -> None:
     code, err = check(tmp_path)
     assert code == 1
     assert "has no job named `make check (jax)`" in err
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(r'          - \{ name: "float64, part 2 .*\n', "", id="missing"),
+        pytest.param(r'          - \{ name: "float32, part .*\n', "", id="no-float32"),
+        pytest.param(r'shard: "2/(\d+)"', r'shard: "1/\1"', id="twice"),
+        pytest.param(r'name: "float64, part 2 ', 'name: "float64, part 3 ', id="misnamed"),
+    ],
+)
+@pytest.mark.parametrize("workflow", [TIER0, FULL_TIER])
+def test_a_part_of_the_jax_full_tier_left_out_fails(
+    tmp_path: Path, workflow: str, old: str, new: str
+) -> None:
+    """A part missing, repeated or misnamed fails, in either workflow, and so do two workflows
+    whose parts differ."""
+    text, count = re.subn(old, new, TEXTS[workflow])
+    assert count
+    write(tmp_path, {**GOOD, workflow: text})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert f"{workflow}: the float" in err
+    assert "split the JAX full tier into different parts" in err
+
+
+@pytest.mark.parametrize("workflow", [TIER0, FULL_TIER])
+def test_a_part_not_passed_to_the_tests_fails(tmp_path: Path, workflow: str) -> None:
+    """A job that runs one part whatever its matrix row fails."""
+    old = "SHARD: ${{ matrix.shard }}"
+    assert TEXTS[workflow].count(old) == 1
+    write(tmp_path, {**GOOD, workflow: TEXTS[workflow].replace(old, 'SHARD: "1/11"')})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert f"{workflow} has no line `{old}`" in err
+
+
+def test_the_full_tier_workflow_removed_fails(tmp_path: Path) -> None:
+    write(tmp_path, {path: text for path, text in GOOD.items() if path != FULL_TIER})
+    code, err = check(tmp_path)
+    assert code == 1
+    assert f"{FULL_TIER} is missing: it runs the parts of the JAX full tier" in err
 
 
 def test_yaml_extension_is_checked(tmp_path: Path) -> None:
