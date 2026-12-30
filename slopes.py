@@ -49,6 +49,7 @@ for slope in (0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0):
         ("open, 8 N", 8, False, False),
         ("open, 16 N", 16, False, False),
         ("open, 64 N", 64, False, False),
+        ("open 16 N, read with pbc=True", 16, True, False),
         ("periodic, 10 % missing", 1, True, True),
         ("open 16 N, 10 % missing", 16, False, True),
     ):
