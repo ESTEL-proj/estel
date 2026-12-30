@@ -100,7 +100,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-22 entries: 7 need a human, 15 can be treated.
+23 entries: 7 need a human, 16 can be treated.
 
 ### Needs a human
 
@@ -123,6 +123,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | in-progress | — | — |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | in-progress | — | — |
 | [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | in-progress | W2, LF6 | — |
+| [LF70](LF70.md) | Preconditioned syntheses | 2a.4 | in-progress | LF59, LF62 | — |
 | [LF85](LF85.md) | Covariances centred on batch means with mean_field | 2a.4 | study | LF6 | — |
 | [W2](W2.md) | Synthesis tests | 2a.4 | in-progress | — | — |
 | [LF36](LF36.md) | Level-wise gradients in the Python engine | 2a.5 | study | LF62 | — |
@@ -136,7 +137,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2b
 
-18 entries: 10 need a human, 8 can be treated.
+17 entries: 9 need a human, 8 can be treated.
 
 ### Needs a human
 
@@ -151,7 +152,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF47](LF47.md) | Non-periodic and masked syntheses | — | — | New feature |
 | [LF50](LF50.md) | Robust width factor of the 2D wavelets | — | — | Mathematical choice |
 | [LF56](LF56.md) | Weights of the synthesis loss | — | — | Mathematical choice |
-| [LF70](LF70.md) | Preconditioned syntheses | — | its step: 2a, phase 2a.4, proposed in place of 2b | Optimisation |
 
 ### Can be treated
 
