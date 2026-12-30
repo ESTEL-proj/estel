@@ -560,6 +560,13 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         orientations")."""
         return self.geometry._geometry == "1d" and self.L == 2
 
+    @property
+    def rotating(self) -> bool:
+        """Whether the orientations are rotations of one filter that cover [0, π), the filter
+        turned by π being the conjugate: those of 2D data and the gauges of HEALPix data. On 1D
+        data a second orientation is the conjugate filter (maths.md M-RED-CONJUGATION)."""
+        return self.geometry._geometry != "1d"
+
     def arms_at(self, j3: int) -> tuple[tuple[int], ...]:
         """The orientations of each arm of the scale ``j3`` of :attr:`second_layer`, as the rows
         of its Gram products hold them (``_loop.GramRows.arms``)."""

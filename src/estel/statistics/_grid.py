@@ -47,7 +47,7 @@ import functools
 import itertools
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -61,13 +61,27 @@ FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4", "PS")
 """The families of ESTEL 1.0.0, in STL's order (``to_flatten``, M-FLAT): PS last, held only when
 the plan has the power spectrum (maths.md §1.9; task T4.4)."""
 
-REAL_PART_ONLY = ("S1", "S2", "PS")
-"""The families whose imaginary part ``to_vector`` drops in the form of M-FLAT, as STL's
-``to_flatten`` (OP-37): that of reduced statistics (M-CANON, "Reduced statistics")."""
-
 N_FILTERS = {"S1": 1, "S2": 1, "S3": 2, "S4": 3}
 """The number of filters of a coefficient of each family of scattering statistics, each with its
 scale and its orientation, the last filter last (maths.md M-S1 to M-S4)."""
+
+CONJUGATED, NEGATED, OTHER_ORDER = 1, 2, 4
+"""The bits of ``FamilyGrid.links``: how an entry of a reduced family is read from its source."""
+
+
+class Reads(NamedTuple):
+    """Where the value of each entry of some kinds of chunks is held, each table ``(n, m)`` for n
+    kinds and m orientations (:meth:`FamilyGrid.reads_in`)."""
+
+    source: NDArray[np.int64]
+    """The entry, among the orientations in C order, whose floats hold the value: itself for an
+    entry that the chunk stores, and for one that is 0 whatever the data."""
+    conjugate: NDArray[np.bool_]
+    """Whether the entry is the conjugate of its source."""
+    negated: NDArray[np.bool_]
+    """Whether the entry has the opposite sign."""
+    other: NDArray[np.bool_]
+    """Whether the source is in the chunk with the two channels exchanged."""
 
 
 def orientations_at_single_domain(j: int, J: int, L: int) -> int:  # noqa: N803 (maths.md notation)
@@ -161,6 +175,24 @@ class FamilyGrid:
 
     These two tables hold a few numbers per kind; which entry each one is read from, a table the
     size of the orientations, is derived from them on demand (:meth:`reads_in`)."""
+    sources: NDArray[np.int32] | None = None
+    """``(n_kinds, n_orientations)``: in a reduced family, the entry each entry is read from
+    (maths.md M-RED-CONJUGATION, "The canonical set of reduced statistics"): the table that
+    :attr:`turned` and :attr:`exchanged` stand for in a family that is not reduced, held as it is,
+    a reduced family having few kinds and few orientations. ``None``, with :attr:`links`, when every
+    entry is its own source. Read-only."""
+    links: NDArray[np.uint8] | None = None
+    """``(n_kinds, n_orientations)``: how each entry is read from its source, a sum of
+    :data:`CONJUGATED`, :data:`NEGATED` and :data:`OTHER_ORDER`. Read-only."""
+    imaginary: NDArray[np.bool_] | None = None
+    """``(n_kinds, n_orientations)``: the entries of a reduced family whose real part is null by
+    construction: they take one float, their imaginary part. An entry marked here and in
+    :attr:`real` is 0 whatever the data, and takes none. ``None`` when there is no such entry.
+    Read-only."""
+    fixed: tuple[tuple[str, int], ...] = ()
+    """The channels and the scales that ``select`` dropped with an integer, each with the original
+    index taken, once both channels are dropped (0, 0) for an auto pair and (0, 1) for a cross
+    pair: what a reduction needs to know of them (:meth:`original`)."""
 
     def __post_init__(self) -> None:
         if len(self.axes) != len(self.coords):
@@ -199,6 +231,40 @@ class FamilyGrid:
         if shapes is None:
             object.__setattr__(self, "partial", None)
         self._set_sources(real.shape[0])
+        self._set_reduced(real.shape[0])
+
+    def _set_reduced(self, n_kinds: int) -> None:
+        """:attr:`sources`, :attr:`links` and :attr:`imaginary`, checked and read-only, each
+        ``None`` when it says nothing."""
+        size = self.n_orientations
+        own = np.arange(size, dtype=np.int32)
+        exists = self.exists
+        if (self.sources is None) != (self.links is None):
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the calls of select "
+                f"and reduce, J and L. {self.name}: sources is given without links, or the reverse."
+            )
+        if self.sources is not None and self.links is not None:
+            sources = np.asarray(self.sources, dtype=np.int32).reshape(n_kinds, size)
+            links = np.asarray(self.links, dtype=np.uint8).reshape(n_kinds, size)
+            sources, links = np.where(exists, sources, own), np.where(exists, links, 0)
+            if (
+                self.turned is not None
+                or not np.take_along_axis(exists, sources, axis=1)[exists].all()
+            ):
+                raise ValueError(
+                    "an internal inconsistency of ESTEL: report it as a bug, with the calls of "
+                    f"select and reduce, J and L. {self.name}: an entry left out of the canonical "
+                    "set of the reduced statistics is read from an entry that its chunk does not "
+                    "hold."
+                )
+            plain = bool((sources == own).all()) and not links.any()
+            object.__setattr__(self, "sources", None if plain else read_only(sources, np.int32))
+            object.__setattr__(self, "links", None if plain else read_only(links, np.uint8))
+        if self.imaginary is not None:
+            imaginary = np.asarray(self.imaginary, dtype=bool).reshape(n_kinds, size) & exists
+            found = read_only(imaginary, bool) if imaginary.any() else None
+            object.__setattr__(self, "imaginary", found)
 
     def _set_sources(self, n_kinds: int) -> None:
         """:attr:`turned` and :attr:`exchanged`, checked and read-only: both or none, ``None``
@@ -246,20 +312,26 @@ class FamilyGrid:
 
     @property
     def leaves_out(self) -> bool:
-        """Whether a chunk leaves out an entry it holds, read from another one (M-CANON)."""
-        return self.exchanged is not None
+        """Whether a chunk leaves out an entry it holds, read from another one (M-CANON), or holds
+        one whose real part is null (:attr:`imaginary`)."""
+        return not (self.exchanged is None and self.sources is None and self.imaginary is None)
 
-    def _reads(
-        self, kinds: NDArray[np.int64]
-    ) -> tuple[NDArray[np.int32], NDArray[np.bool_]] | None:
-        """For the kinds ``kinds`` and each of their entries, each ``(len(kinds),
-        n_orientations)``: the source, the entry (among the orientations flattened in C order)
-        whose floats hold its value, itself for an entry that the chunk stores, another one for an
-        entry that the canonical set leaves out (maths.md M-CANON, "Rebuilding an entry left out"),
-        of its own chunk or, for a :attr:`mirrored` kind, of the chunk of the other channel order;
-        and whether the entry is the conjugate of its source, and not its copy. ``None`` when
-        every chunk stores every entry it holds. Derived from :attr:`turned`, :attr:`exchanged`
-        and :attr:`shapes` (:func:`_read_row`, cached), never held by the layout."""
+    def _reads(self, kinds: NDArray[np.int64]) -> Reads | None:
+        """The :class:`Reads` of the kinds ``kinds``, on all the orientations of the family: the
+        source of an entry is itself where the chunk stores it, another one where the canonical set
+        leaves it out (maths.md M-CANON, "Rebuilding an entry left out"), of its own chunk or, for a
+        :attr:`mirrored` kind, of the chunk of the other channel order. ``None`` when every chunk
+        stores every entry it holds. In a family that is not reduced it is derived from
+        :attr:`turned`, :attr:`exchanged` and :attr:`shapes` (:func:`_read_row`, cached), never held
+        by the layout; in a reduced one, :attr:`sources` and :attr:`links`."""
+        if self.sources is not None and self.links is not None:
+            links = self.links[kinds]
+            return Reads(
+                self.sources[kinds].astype(np.int64),
+                (links & CONJUGATED) != 0,
+                (links & NEGATED) != 0,
+                (links & OTHER_ORDER) != 0,
+            )
         if self.turned is None or self.exchanged is None:
             return None
         n_kinds = int(kinds.shape[0])
@@ -275,9 +347,10 @@ class FamilyGrid:
             for kind in kinds.tolist()
         ]
         size = self.n_orientations
-        source = np.array([row[0] for row in rows], dtype=np.int32).reshape(n_kinds, size)
+        source = np.array([row[0] for row in rows], dtype=np.int64).reshape(n_kinds, size)
         conjugate = np.array([row[1] for row in rows], dtype=bool).reshape(n_kinds, size)
-        return source, conjugate & ~self.real[kinds]
+        other = np.broadcast_to((self.exchanged[kinds] == 2)[:, None], source.shape)
+        return Reads(source, conjugate & ~self.real[kinds], np.zeros(source.shape, bool), other)
 
     @property
     def mirrored(self) -> NDArray[np.bool_] | None:
@@ -318,9 +391,11 @@ class FamilyGrid:
             counts: NDArray[np.int64] = self.n_orientations + np.count_nonzero(~self.real, axis=1)
             return counts.astype(np.int64)
         stored = self.stored
+        two = stored & ~self.real
+        if self.imaginary is not None:
+            two = two & ~self.imaginary
         found: NDArray[np.int64] = np.asarray(
-            np.count_nonzero(stored, axis=1) + np.count_nonzero(stored & ~self.real, axis=1),
-            dtype=np.int64,
+            np.count_nonzero(stored, axis=1) + np.count_nonzero(two, axis=1), dtype=np.int64
         )
         return found
 
@@ -328,7 +403,7 @@ class FamilyGrid:
     def stored(self) -> NDArray[np.bool_]:
         """``(n_kinds, n_orientations)``: the entries whose floats the chunks of each kind hold:
         those of :attr:`exists`, but the entries read from another one (:meth:`reads_in`;
-        maths.md M-CANON)."""
+        maths.md M-CANON) and those that are 0 whatever the data (:attr:`imaginary`)."""
         return self._stored(np.arange(self.real.shape[0], dtype=np.int64))
 
     def _stored(self, kinds: NDArray[np.int64]) -> NDArray[np.bool_]:
@@ -337,11 +412,13 @@ class FamilyGrid:
             exists = np.ones((kinds.shape[0], self.n_orientations), dtype=bool)
         else:
             exists = _corners(self.shapes[kinds], self.orientations, self.partial)
-        reads, mirrored = self._reads(kinds), self.mirrored
-        if reads is None or mirrored is None:
+        if self.imaginary is not None:
+            exists = exists & ~(self.real[kinds] & self.imaginary[kinds])
+        reads = self._reads(kinds)
+        if reads is None:
             return exists
-        own = np.arange(self.n_orientations, dtype=np.int32)
-        found: NDArray[np.bool_] = exists & (reads[0] == own) & ~mirrored[kinds][:, None]
+        own = np.arange(self.n_orientations, dtype=np.int64)
+        found: NDArray[np.bool_] = exists & (reads.source == own) & ~reads.other
         return found
 
     def stored_in(self, shape: tuple[int, ...], kinds: NDArray[np.int64]) -> NDArray[np.bool_]:
@@ -353,22 +430,39 @@ class FamilyGrid:
         found: NDArray[np.bool_] = stored[:, corner(shape, self.orientations, self.partial)]
         return found
 
-    def reads_in(
-        self, shape: tuple[int, ...], kinds: NDArray[np.int64]
-    ) -> tuple[NDArray[np.int64], NDArray[np.bool_]] | None:
-        """The sources and the conjugations of :meth:`_reads` for the kinds ``kinds``, at the
-        orientations of the corner ``shape``, which these kinds hold, each ``(len(kinds),
-        prod(shape))``, the sources as positions in the C order of the corner; ``None`` when every
-        chunk stores every entry it holds."""
+    def reads_in(self, shape: tuple[int, ...], kinds: NDArray[np.int64]) -> Reads | None:
+        """The :class:`Reads` of the kinds ``kinds``, at the orientations of the corner ``shape``,
+        which these kinds hold, each table ``(len(kinds), prod(shape))``, the sources as positions
+        in the C order of the corner; ``None`` when every chunk stores every entry it holds."""
         found = self._reads(kinds)
         if found is None:
             return None
-        source, conjugate = found
         at = corner(shape, self.orientations, self.partial)
         # The position in the corner of each source, which is in it.
         order = np.argsort(at, kind="stable")
-        position = order[np.searchsorted(at[order], source[:, at])].astype(np.int64)
-        return position, conjugate[:, at]
+        position = order[np.searchsorted(at[order], found.source[:, at])].astype(np.int64)
+        return Reads(position, found.conjugate[:, at], found.negated[:, at], found.other[:, at])
+
+    def imaginary_in(
+        self, shape: tuple[int, ...], kinds: NDArray[np.int64]
+    ) -> NDArray[np.bool_] | None:
+        """``(len(kinds), prod(shape))``: :attr:`imaginary` for the kinds ``kinds``, at the
+        orientations of the corner ``shape``, in its C order; ``None`` when there is none."""
+        if self.imaginary is None:
+            return None
+        found: NDArray[np.bool_] = self.imaginary[kinds]
+        if shape == self.orientations:
+            return found
+        return found[:, corner(shape, self.orientations, self.partial)]
+
+    def original(self, name: str) -> NDArray[np.int64]:
+        """``(n_chunks,)``: the original index of each chunk along the channel or scale axis
+        ``name``, also when ``select`` restricted that axis or dropped it (:attr:`fixed`)."""
+        if name in self.axes:
+            at = self.axis(name)
+            coords = np.asarray(self.coords[at], dtype=np.int64)
+            return coords[self.chunks[:, at]]
+        return np.full(self.n_chunks, dict(self.fixed)[name], dtype=np.int64)
 
     @property
     def exists(self) -> NDArray[np.bool_]:
@@ -434,6 +528,10 @@ class FamilyGrid:
             self.partial,
             None if self.turned is None else digest(self.turned),
             None if self.exchanged is None else digest(self.exchanged),
+            None if self.sources is None else digest(self.sources),
+            None if self.links is None else digest(self.links),
+            None if self.imaginary is None else digest(self.imaginary),
+            self.fixed,
         )
 
     def __hash__(self) -> int:

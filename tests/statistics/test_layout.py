@@ -87,6 +87,7 @@ CASES: dict[str, Callable[[STStatistics], STStatistics]] = {
     "select-S4": lambda stats_2d: stats_2d.select("S4", channel=(0, 2), l1=1),
     "iso": lambda stats_2d: stats_2d.reduce(iso=True),
     "angular": lambda stats_2d: stats_2d.reduce(angular_fourier=True, angular_harmonics=2),
+    "angular-odd-L": lambda stats_2d: _two_channels(L=3).reduce(angular_fourier=True),
     "all-reductions": lambda stats_2d: stats_2d.reduce(
         iso=True, angular_fourier=True, scale_cosine=True, dj=2
     ),
@@ -102,7 +103,8 @@ def _case(name: str, dtype: str) -> STStatistics:
 
 def _buffer_from_grids(stats: STStatistics) -> NDArray[Any]:
     """The buffer read back from the full-grid views, with NumPy: each entry of the layout at
-    its position, its real part, then its imaginary part if it has one."""
+    its position, its real part, then its imaginary part if it has one, or its imaginary part
+    alone where its real part is null by construction."""
     layout = stats._layout
     floats = np.zeros((int(stats._buffer.shape[0]), layout.n_floats + 1))
     columns: list[NDArray[Any]] = []
@@ -113,8 +115,10 @@ def _buffer_from_grids(stats: STStatistics) -> NDArray[Any]:
             :, _layout.flat_positions(entries.positions, grid.shape)
         ]
         pairs = np.stack([values.real, values.imag], axis=-1)
+        assert not (entries.imaginary & entries.is_complex).any()
         columns.extend(
-            pairs[:, i, : 1 + int(entries.is_complex[i])] for i in range(entries.n_entries)
+            pairs[:, i, int(entries.imaginary[i]) :][:, : 1 + int(entries.is_complex[i])]
+            for i in range(entries.n_entries)
         )
     return np.concatenate([c for c in columns], axis=1) if columns else floats[:, :0]
 
@@ -154,8 +158,8 @@ and S2, the diagonal of S4 and every entry whose last filter is the low-pass fil
 (maths.md M-CANON, "Real entries")."""
 
 
-def _two_channels() -> STStatistics:
-    return _apply(Data2D(_field((1, 2, 16, 16)), pbc=True), J_TWO_CHANNELS, norm="none")
+def _two_channels(L: int = 4) -> STStatistics:  # noqa: N803 (maths.md notation)
+    return _apply(Data2D(_field((1, 2, 16, 16)), pbc=True), J_TWO_CHANNELS, norm="none", L=L)
 
 
 @pytest.mark.maths("M-CANON")
@@ -304,24 +308,22 @@ def test_select_repeats_and_reorders_positions(dtype: str) -> None:
 
 
 def test_angular_fourier_is_applied_one_axis_at_a_time(dtype: str) -> None:
-    """Reference, §10.5.6: one map per orientation axis of S4, each output float reading at most
-    L complex entries (2 L floats), rather than one map over the Kronecker product of the
-    axes, which grows as L to the power of twice their number."""
+    """Reference, §10.5.6: one step per orientation axis of S4, each output entry reading at most
+    L complex entries, or, along the last filter, the 2 L of [0, 2π) (M-RED-CONJUGATION), rather
+    than one step over the Kronecker product of the axes, which grows as L to the power of twice
+    their number."""
     stats_2d = _statistics_2d(dtype, _registry.get_backend())
-    maps = reductions.angular_fourier(stats_2d._layout, 3, False)
-    assert len(maps) == 3
-    widths = [
-        step.columns.shape[1]
-        for m in maps
-        for p in m.parts
-        for part in getattr(p, "groups", (p,))  # one per orientation shape
-        for step in getattr(part, "steps", ())
-        if isinstance(step, _layout.OnOrientations)
-    ]
-    assert widths
     plan = stats_2d._plan
     assert isinstance(plan, STPlanSingleDomain)
-    assert max(widths) <= 2 * plan.L
+    found = reductions.angular_fourier(stats_2d._layout, 3, False, plan.L, plan.J, True)
+    steps = [
+        [step for step in part.steps if isinstance(step, _layout.OnOrientations)]
+        for p in found.parts
+        for part in getattr(p, "groups", ())  # one per orientation shape
+    ]
+    assert max(len(of_part) for of_part in steps) == 3
+    assert all(step.n_axes == 1 for of_part in steps for step in of_part)
+    assert max(step.columns.shape[1] for of_part in steps for step in of_part) <= 2 * plan.L
 
 
 def _static_elements(found: Any, seen: set[int] | None = None) -> int:
