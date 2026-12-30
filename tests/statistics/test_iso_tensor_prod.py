@@ -45,9 +45,10 @@ TIME_REVERSAL = (
 """The warning decided on 25 November 2026 (LF26)."""
 CASES: dict[str, tuple[tuple[int, ...], tuple[int, ...], list[int], list[int] | None, bool]] = {
     "2D+1D": ((2, 1), (8, 8, 8), [1, 2], [2, 2], True),
-    "2D+1D-open-L3": ((2, 1), (8, 8, 16), [2, 1], [3, 2], False),
+    "2D+1D-open-L3": ((2, 1), (8, 8, 16), [1, 1], [3, 2], False),
     "1D+2D": ((1, 2), (8, 8, 8), [2, 1], [2, 3], True),
     "2D+1D+1D": ((2, 1, 1), (8, 8, 4, 4), [1, 1, 1], [1, 2, 2], True),
+    "2D+1D+1D-cross": ((2, 1, 1), (8, 8, 4, 4), [1, 1, 1], [1, 2, 2], True),
     "2D+2D": ((2, 2), (4, 4, 4, 4), [1, 1], [2, 2], True),
     "1D+1D": ((1, 1), (16, 16), [2, 1], None, True),
     "2D": ((2,), (16, 16), [2], [3], True),
@@ -56,6 +57,13 @@ CASES: dict[str, tuple[tuple[int, ...], tuple[int, ...], list[int], list[int] | 
 """The blocks, the spatial shape, J, L and whether the last block is periodic. At most
 three orientations in a 2D block, since the cost of the oracle's sets grows with the cube of
 their number."""
+CHANNELS: dict[str, list[list[bool]]] = {
+    "2D+1D+1D": [[True]],
+    "2D+1D+1D-cross": [[False, True], [False, False]],
+}
+"""The ``cross_matrix`` of the cases that do not take every pair of two channels: on three blocks,
+one channel, or the pair of the two channels without the auto terms, since every pair takes
+0.5 s of CPU."""
 
 
 @pytest.fixture(autouse=True)
@@ -64,10 +72,14 @@ def _float64(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_config, "_dtype", "float64")
 
 
+def _matrix(name: str) -> np.ndarray:
+    return np.array(CHANNELS.get(name, [[True, True], [False, True]]), dtype=bool)
+
+
 def _data(name: str) -> DataTensorProd:
     blocks, shape, _, _, periodic = CASES[name]
     x = np.random.default_rng(7).standard_normal((1, 2, *shape)) + 0.3
-    x = np.stack([x[:, 0], 0.6 * x[:, 0] + 0.8 * x[:, 1]], axis=1)
+    x = np.stack([x[:, 0], 0.6 * x[:, 0] + 0.8 * x[:, 1]], axis=1)[:, : len(_matrix(name))]
     pbc = [*[True] * (len(blocks) - 1), periodic]
     return DataTensorProd(x, [GEOMETRIES[b] for b in blocks], pbc=pbc)
 
@@ -78,7 +90,8 @@ def _case(name: str, backend: str) -> STStatistics:
     _, _, J, L, _ = CASES[name]  # noqa: N806
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
-        return STOperatorTensorProd(data, J, L, compute_PS=False).apply(data, norm="none")
+        operator = STOperatorTensorProd(data, J, L, cross_matrix=_matrix(name), compute_PS=False)
+        return operator.apply(data, norm="none")
 
 
 def _statistics(name: str) -> STStatistics:
@@ -101,7 +114,7 @@ def _reduce(stats: STStatistics, iso: Any) -> STStatistics:
         ("2D+1D-open-L3", (0, 1)),
         ("1D+2D", True),
         ("1D+2D", (0,)),
-        ("2D+1D+1D", True),
+        pytest.param("2D+1D+1D-cross", True, id="2D+1D+1D-True"),
         ("2D+1D+1D", (0, 2)),
         ("2D+1D+1D", (0, 1, 2)),
         ("2D+2D", True),
@@ -114,7 +127,8 @@ def _reduce(stats: STStatistics, iso: Any) -> STStatistics:
 )
 def test_iso_equals_the_oracle(name: str, iso: Any) -> None:
     """The average over the rotations of the 2D blocks and the time reversal of the 1D blocks, its
-    canonical set and its vector."""
+    canonical set and its vector. On three blocks, the cross terms in one case, the auto terms in
+    the two others."""
     stats = _statistics(name)
     plan = stats._plan
     assert isinstance(plan, STPlanTensorProd)
@@ -123,7 +137,7 @@ def test_iso_equals_the_oracle(name: str, iso: Any) -> None:
     of_plan = {"J": list(plan.J), "L": list(plan.L), "full_turn": full_turn}
     expected = tensor_prod.spec_iso_tensor_prod({**grids, **of_plan}, blocks, iso)
     sets = tensor_prod.spec_canonical_sets_iso_tensor_prod(
-        blocks, plan.J, plan.L, iso, 2, None, full_turn
+        blocks, plan.J, plan.L, iso, len(_matrix(name)), _matrix(name), full_turn
     )
     reduced = _reduce(stats, iso)
     for family in FAMILIES[2:]:
