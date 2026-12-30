@@ -6,4 +6,5 @@ This branch is never merged. It holds what the pull request of chunk 9 shows.
 - `chunk09_corners.py`: the target as given against the target pre-filtered (the question of LF59), six seeds, `python chunk09_corners.py gauss-0 gauss-1 gauss-2 exp-0 exp-1 exp-2`, then `python chunk09_corners.py table`.
 - `chunk09_limits.py`, `chunk09_limits.md`: targets whose spectrum is not a power law (a peak, a break, a ring, no small scales, a plane wave), white and blue ones; three seeds, at 30, 100 or 1,000 iterations. Its docstring gives the commands.
 - `chunk09_residual.py`: what leaves an excess of power on a white target pre-filtered by the caller, chunk 9 with one piece undone at a time, six seeds.
+- `chunk09_variance.py`, `chunk09_variance.md`: the variance of a synthesis over its target's at 10, 30 and 100 iterations, by kind of target, and field by field with several maps.
 - `data/`: the runs as saved, PyTorch 2.15.0, float32, Apple M1 Pro, 30 December 2026.
