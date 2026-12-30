@@ -5,10 +5,11 @@ padding modes, the two builders of ``estel.data._masks`` (maths.md M-DOWN-MASK, 
 ``MaskMapsTensorProd`` on one block, which keeps STL's rule, a threshold at every step with the
 thresholds of 1.0.0, at every level; and ``build_mask_maps_cartesian``, whose missing fraction goes
 down the levels with no threshold between the steps since LF52 (M-DOWN-MASK-LINEAR), where the two
-rules are the same: up to one downsampling, with STL's threshold given (0.5 in 1D, where ESTEL's is
-0.33). The masks must be equal; the reweighting maps equal within the float64 parity tolerances of
-transfer document, Part II, §14.3, with NaN where STL marks a pixel invalid. ESTEL stores a boolean
-mask and a reweighting of 0 there instead (OP-27), turned back into NaN here for the comparison.
+rules are the same: up to one downsampling, with STL's threshold given (in 1D ESTEL adds
+10⁻⁹ to it). The masks must be equal; the reweighting maps equal within the float64 parity
+tolerances of transfer document, Part II, §14.3, with NaN where STL marks a pixel invalid. ESTEL
+stores a boolean mask and a reweighting of 0 there instead (OP-27), turned back into NaN here for
+the comparison.
 
 The maps are built with ESTEL's own smoothing kernel, ``smoothing_kernel_cartesian(ndim)`` (maths.md
 M-SMOOTH-2D, M-SMOOTH-1D; task T2.2, issue #14), not with the kernel STL used, stored in the

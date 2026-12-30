@@ -259,10 +259,10 @@ STL. The auto S1 of every channel, and every other family, stay compared as befo
 LF52, the masks through linear downsamplings (maths.md M-DOWN-MASK-LINEAR), on 1D, 2D and HEALPix
 data with missing values: the S1 means of the scales whose level is reached by two downsamplings or
 more (:func:`_s1`), and the windows of the plan fixtures that change with them; S2 to S4 of these
-configurations were removed by LF57 and LF33. Each key was found by comparing scale by scale, so that a mean that
-stays STL's stays compared. The masks themselves are compared with STL's where the two rules are
-the same, and at every level through the blocks of tensor products, which keep STL's rule
-(``tests/parity/test_masks.py``); on HEALPix data, those of one decimation
+configurations were removed by LF57 and LF33. Each key was found by comparing scale by scale, so
+that a mean that stays STL's stays compared. The masks themselves are compared with STL's where
+the two rules are the same, and at every level through the blocks of tensor products, which keep
+STL's rule (``tests/parity/test_masks.py``); on HEALPix data, those of one decimation
 (``tests/parity/test_operator_healpix.py``)."""
 
 

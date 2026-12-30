@@ -21,10 +21,10 @@ independent check:
 - **the masks the study of 23 December 2026 measured** (``TestStudyMasks``): under its strips
   at 128², the share of the pixels that the first layer keeps at each scale under each rule.
 
-Then the parts of the entry: τ and its ties, in 1D against integer arithmetic, the fraction that is not a share and stays in
-[0, 1] on HEALPix, the invalid pixels that do not count, the maps and their layer masks built
-here from the chains, the low-pass filter as one more step, and the statistics of the oracle
-against those with the masks of 1.0.0. Comparisons of two float64
+Then the parts of the entry: τ and its ties, in 1D against integer arithmetic, the fraction that
+is not a share and stays in [0, 1] on HEALPix, the invalid pixels that do not count, the maps and
+their layer masks built here from the chains, the low-pass filter as one more step, and the
+statistics of the oracle against those with the masks of 1.0.0. Comparisons of two float64
 computations use ``[rounding.float64]`` of ``tests/tolerances.toml``, atol relative to the
 largest expected value.
 
@@ -56,8 +56,9 @@ from tests._tolerances import ROUNDING
 pytestmark = pytest.mark.maths("M-DOWN-MASK-LINEAR")
 TAU = 0.33
 TAU_1D = 0.5 + 1e-9
-"""τ of M-DOWN-MASK-LINEAR, on 2D and HEALPix data and on 1D data, with the margin of its ties there,
-written here: the tests pin the values of ``common.MASK_THRESHOLD`` and ``MASK_THRESHOLD_1D``."""
+"""τ of M-DOWN-MASK-LINEAR, on 2D and HEALPix data and on 1D data, with the margin of its ties
+there, written here: the tests pin the values of ``common.MASK_THRESHOLD`` and
+``MASK_THRESHOLD_1D``."""
 
 
 def _tau(ndim: int) -> float:
@@ -829,8 +830,8 @@ def _integers(mask: Any, steps: int, smooth: bool) -> tuple[list[int], int]:
 
 
 class TestTies:
-    """M-DOWN-MASK-LINEAR, "One τ": in 1D a fraction equal to 0.5 is valid, whatever the order of the
-    additions that give it."""
+    """M-DOWN-MASK-LINEAR, "The margin": in 1D a fraction equal to 0.5 is valid, whatever the
+    order of the additions that give it."""
 
     @pytest.mark.parametrize("dtype", ["float32", "float64"])
     @pytest.mark.parametrize(("missing", "steps", "smooth"), TIES)

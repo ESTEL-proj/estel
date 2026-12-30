@@ -53,7 +53,7 @@ MASK_THRESHOLD = 0.33
 above it, on 2D and HEALPix data."""
 MASK_THRESHOLD_1D = 0.5 + 1e-9
 """τ of M-DOWN-MASK-LINEAR on 1D data, 0.5, with the margin of its ties: a fraction equal to 0.5 is
-valid, whatever the rounding of the sums that give it ("One τ")."""
+valid, whatever the rounding of the sums that give it ("The margin")."""
 
 
 # ---------------------------------------------------------------------- masks and means

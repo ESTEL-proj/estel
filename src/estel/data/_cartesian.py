@@ -404,10 +404,11 @@ class Data1D(DataCartesian):
     _geometry: ClassVar[str] = "1d"
     _block_tensor_prod: ClassVar[bool] = True
     _nan_threshold: ClassVar[float] = 0.5 + 1e-9
-    """τ of 1D data, 0.5, and the margin of its ties (maths.md M-DOWN-MASK-LINEAR, "One τ"): with the
-    1D smoothing kernel a missing fraction is often exactly 0.5, at the edge of a gap for example,
-    and from the second step of a chain on its float64 value is 0.5 give or take 1e-16, on a side
-    that depends on the order of the additions. The margin makes every such pixel valid."""
+    """τ of 1D data, 0.5, and the margin of its ties (maths.md M-DOWN-MASK-LINEAR, "The margin"):
+    with the 1D smoothing kernel a missing fraction is often exactly 0.5, at the edge of a gap for
+    example, and from the second step of a chain on its float64 value is 0.5 give or take 1e-16,
+    on a side that depends on the order of the additions. The margin makes every such pixel
+    valid."""
 
     def __init__(self, array: Any, mask: Any = None, *, pbc: bool) -> None:
         super().__init__(array, mask, pbc=pbc)
