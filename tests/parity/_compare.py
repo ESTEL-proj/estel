@@ -246,8 +246,9 @@ LF20 on HEALPix data removes no comparison: LF33 had removed those of the vector
 losses.
 
 LF28, the ε of the cross S1 relative to each map (maths.md M-S1-EPS), changes the cross-channel
-S1, c1 ≠ c2, of every configuration that has a cross pair, in every geometry, by 10⁻⁸ to 10⁻⁷ of
-its value on these fields: beyond the float64 tolerance, below the float32 one. It has no key
+S1, c1 ≠ c2, of every configuration that has a cross pair, in every geometry, by 10⁻⁸ to
+2·10⁻⁷ of the largest coefficient on these fields: beyond the float64 tolerance, below the
+float32 one. It has no key
 here, since it does not depend on the configuration: every float64 test that compares an S1 grid
 with STL's, raw, normalised or reduced, leaves the values of its cross-channel entries out on both
 sides (:func:`without_cross_s1`), and every float64 test that compares a flat vector drops them

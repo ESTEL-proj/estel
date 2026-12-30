@@ -247,8 +247,9 @@ def _first_layer_means(
     weights: Any = None,
 ) -> dict[str, Any]:
     """The divided S1 and S2 means of the scale ``info`` of a tensor product, as the floats of
-    their segments (``_loop.first_layer_sums``, one ``_loop._global_sum``, then
-    ``_loop.first_layer_floats``), S2 corrected for the mean of its map where the plan says so
+    their segments (``_loop.first_layer_sums``, one ``_loop._global_sum``, and one more before it
+    with cross pairs, for their ε, then ``_loop.first_layer_floats``), S2 corrected for the mean
+    of its map where the plan says so
     (``_loop.first_layer_centring``; M-COV). ``w`` and ``u`` are W_j x and its modulus, ``(Nb,
     *orientations reversed, Nc, *spatial)``, one orientation axis per block in reverse block
     order (``info.orientations`` in C order); the window of the means is ``info.window``, a

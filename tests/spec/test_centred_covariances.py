@@ -497,7 +497,8 @@ class TestShift:
 
 
 class TestPeriodicAsBefore:
-    """Periodic data without mask and without low-pass terms keep S1 to S4 of 1.0.0."""
+    """Periodic data without mask and without low-pass terms keep S1 to S4 of 1.0.0, whose cross
+    S1 takes the ε of M-S1-EPS in the oracle (LF28)."""
 
     @pytest.mark.parametrize(
         ("x", "ndim", "J", "L"),

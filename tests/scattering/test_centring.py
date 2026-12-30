@@ -9,7 +9,8 @@
   ``var`` and S1 to S4, 2D and 1D, periodic and open, with and without a mask, one channel and
   a cross pair, with and without ``standardize``, on the smallest data that reach every regime.
 - **Periodic data without mask** keep S1 to S4 of 1.0.0, those of the uncentred oracle
-  (``cartesian.spec_scattering``), and ``var`` is the variance.
+  (``cartesian.spec_scattering``, whose cross S1 takes the ε of M-S1-EPS since LF28), and ``var``
+  is the variance.
 - **Windows of one pixel** (M-COV, "The window"): the means left out, as in the oracle, with a
   warning of their own.
 - **Single precision**: the corrections in float32 against float64, on a white noise of
@@ -198,10 +199,10 @@ def test_periodic_data_without_mask_keep_the_statistics_of_1_0_0(
     J: int,  # noqa: N803
     L: int,  # noqa: N803
 ) -> None:
-    """Periodic, no mask: S1 to S4 at the wavelet scales are those of 1.0.0, the uncentred oracle
-    (``cartesian.spec_scattering``) on the field as given, its mean not removed: the wavelets
-    sum to zero (M-COV, "Zero sums"), and no mean is corrected. ``var`` is the variance, no
-    longer the second moment (OP-11)."""
+    """Periodic, no mask: S1 to S4 at the wavelet scales are those of 1.0.0 (the ε of the cross S1
+    apart: M-S1-EPS), the uncentred oracle (``cartesian.spec_scattering``) on the field as given,
+    its mean not removed: the wavelets sum to zero (M-COV, "Zero sums"), and no mean is corrected.
+    ``var`` is the variance, no longer the second moment (OP-11)."""
     field = np.random.default_rng(1).standard_normal(shape) + 0.7
     data = geometry(field, pbc=True)
     stats = _operator(data, J, L).apply(data, norm="none")

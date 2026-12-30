@@ -50,7 +50,9 @@ way of those of the other scales, S3 and S4 being one Gram product of J L + 1 ro
 
 **Sums, then division.** Every mean is a weighted sum over the pixels divided by a denominator
 of the plan (M-MEAN). The loop takes the sums of a level, stacks them, passes them once to the
-hook ``_loop._global_sum``, read from its module at each call, then divides (``_loop``).
+hook ``_loop._global_sum``, read from its module at each call, then divides (``_loop``). A scale
+with cross pairs of channels passes the sums of its moduli first, for the ε of the cross S1
+(M-S1-EPS).
 
 Missing values are weights (reference, §3.1.1; maths.md OP-27): the field is set to 0 at its
 missing pixels before anything else, so that every intermediate array is finite, and every mean
