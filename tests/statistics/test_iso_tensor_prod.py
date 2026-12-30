@@ -40,16 +40,18 @@ TIME_REVERSAL = (
 )
 """The warning decided on 25 November 2026 (LF26)."""
 CASES: dict[str, tuple[tuple[int, ...], tuple[int, ...], list[int], list[int] | None, bool]] = {
-    "2D+1D": ((2, 1), (8, 8, 8), [1, 2], None, True),
+    "2D+1D": ((2, 1), (8, 8, 8), [1, 2], [2, 2], True),
     "2D+1D-open-L3": ((2, 1), (8, 8, 16), [2, 1], [3, 2], False),
-    "1D+2D": ((1, 2), (8, 8, 8), [2, 1], None, True),
+    "1D+2D": ((1, 2), (8, 8, 8), [2, 1], [2, 3], True),
     "2D+1D+1D": ((2, 1, 1), (8, 8, 4, 4), [1, 1, 1], [1, 2, 2], True),
     "2D+2D": ((2, 2), (4, 4, 4, 4), [1, 1], [2, 2], True),
     "1D+1D": ((1, 1), (16, 16), [2, 1], None, True),
     "2D": ((2,), (16, 16), [2], [3], True),
     "1D": ((1,), (16,), [2], [2], True),
 }
-"""The blocks, the spatial shape, J, L and whether the last block is periodic."""
+"""The blocks, the spatial shape, J, L and whether the last block is periodic. Two or three
+orientations in a 2D block, since the cost of the oracle's sets grows with the cube of their
+number, in either order of the blocks."""
 
 
 @pytest.fixture(autouse=True)
@@ -62,6 +64,8 @@ def _data(name: str) -> DataTensorProd:
     blocks, shape, _, _, periodic = CASES[name]
     x = np.random.default_rng(7).standard_normal((1, 2, *shape)) + 0.3
     x = np.stack([x[:, 0], 0.6 * x[:, 0] + 0.8 * x[:, 1]], axis=1)
+    if len(blocks) == 3:  # one channel: the cross terms are those of the products of two blocks
+        x = x[:, :1]
     pbc = [*[True] * (len(blocks) - 1), periodic]
     return DataTensorProd(x, [GEOMETRIES[b] for b in blocks], pbc=pbc)
 
@@ -117,7 +121,7 @@ def test_iso_equals_the_oracle(name: str, iso: Any) -> None:
     of_plan = {"J": list(plan.J), "L": list(plan.L), "full_turn": full_turn}
     expected = tensor_prod.spec_iso_tensor_prod({**grids, **of_plan}, blocks, iso)
     sets = tensor_prod.spec_canonical_sets_iso_tensor_prod(
-        blocks, plan.J, plan.L, iso, 2, None, full_turn
+        blocks, plan.J, plan.L, iso, grids["mean"].shape[1], None, full_turn
     )
     reduced = _reduce(stats, iso)
     for family in FAMILIES[2:]:
