@@ -394,9 +394,9 @@ def _observed_on_the_edge() -> NDArray[np.float64]:
             id="J-too-small",
         ),
         pytest.param(
-            lambda: cartesian.spec_apply(np.zeros(64), 1, True, norm="none", compute_PS=True),
-            "2D data only",
-            id="spectrum-of-1d-data",
+            lambda: cartesian.spec_apply(np.zeros(8), 1, True, norm="none", compute_PS=True),
+            r"J=1 < 2 \+ Jmin = 2.*compute_PS=False",
+            id="spectrum-of-short-1d-data",
         ),
         pytest.param(
             lambda: spec.spec_spectra_2d(_disjoint_maps(), True),
