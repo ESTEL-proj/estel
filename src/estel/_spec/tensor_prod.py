@@ -77,7 +77,9 @@ Statistics = dict[str, Any]
 Scale = tuple[int, ...]
 
 ORIENTATIONS = {2: 4, 1: 2}
-"""The default L of a block, per number of spatial axes (M-DATA-TENSORPROD, M-DEF-TENSORPROD)."""
+"""The default L of a block in 1.0.0, per number of spatial axes (M-DATA-TENSORPROD,
+M-DEF-TENSORPROD); since LF63 the first block has L = 1 when every block is 1D
+(``spec_default_orientations_tensor_prod``)."""
 THRESHOLDS = {2: 0.33, 1: 0.5}
 """τ_a, the threshold of a masked downsampling along a block, per number of its spatial axes: 0.33
 for a 2D block (M-DOWN-MASK), 0.5 for a 1D block (M-SMOOTH-1D) (M-MASK-TENSORPROD, "Notation")."""
@@ -149,7 +151,10 @@ def spec_defaults_tensor_prod(
 
     J_a = ⌊log₂ min N⁽ᵃ⁾⌋ - 2 and L_a = 4 for a 2D block, 2 for a 1D block; K = 5 in every
     block; the other parameters as in M-DEF. Every block has its low-pass filter, which no
-    parameter turns off (M-LP).
+    parameter turns off (M-LP). These L are those of 1.0.0, the defaults of ``covering=False``;
+    ``spec_apply_tensor_prod`` takes those of M-ORIENT-TENSORPROD
+    (``spec_default_orientations_tensor_prod``), L_a = 1 in the first block when every block is
+    1D.
     """
     blocks = _check_blocks(blocks)
     sizes = _block_sizes(spatial_shape, blocks)

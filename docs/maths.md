@@ -809,7 +809,7 @@ S_4[j_1,\ell_1,j_2,\ell_2; J] = \mathrm{Cov}\big(\Phi\, D\, U_{j_1,\ell_1} x,\ \
 n_{S_1} = n_{S_2} = JL + 1, \quad n_{S_3} = L^2 \tfrac{J(J+1)}{2} + JL + 1, \quad n_{S_4} = L^3 \tfrac{J(J+1)(J+2)}{6} + L^2 \tfrac{J(J+1)}{2} + JL + 1
 ```
 
-  and a tensor product the product over its blocks of these numbers, each with its J\_a and L\_a. Plain 2D with J = 4 and L = 4: 17, 17, 177 and 1,457, with `mean` and `var` 1,670 (1,474 in 1.0.0); the 2D+1D and 2D+1D+1D cases of the STOC deliverable (§5) count 38.2 % and 111.8 % more coefficients than their wavelet scales alone (811,678 against 587,266, and 39,203,270 against 18,512,898: the counts of §3.9 with λ\_a = 1 and with λ\_a = 0, `mean` and `var` included). The fully low-passed field alone in tensor products is LF66.
+  and a tensor product the product over its blocks of these numbers, each with its J\_a and L\_a, 2 L\_a for a 2D block over \[0, 2π) (M-ORIENT-TENSORPROD, §3.12). Plain 2D with J = 4 and L = 4: 17, 17, 177 and 1,457, with `mean` and `var` 1,670 (1,474 in 1.0.0); the 2D+1D and 2D+1D+1D cases of the STOC deliverable (§5) count 38.2 % and 111.8 % more coefficients than their wavelet scales alone (811,678 against 587,266, and 39,203,270 against 18,512,898: the counts of §3.9 with λ\_a = 1 and with λ\_a = 0, `mean` and `var` included). The fully low-passed field alone in tensor products is LF66.
 - **Storage.** The full-grid tensors gain the scale J on each scale axis: S1 and S2 `(Nb, Nc, Nc, J+1, L)`, S3 `(…, J+1, J+1, L, L)`, S4 `(…, J+1, J+1, J+1, L, L, L)`; in a tensor product, J′\_a = J\_a + 1 on every scale axis of block a. `STStatistics` keeps its interface (transfer document, Part III, §19.12, point 6); `to_vector` keeps the low-pass terms.
 - **Windows** (decided for now, 17 December 2026; LF60). A periodic axis has no border. On a non-periodic axis, Φ spoils mostly the last pixel of its output: there the second of the two central taps of s falls on a padded pixel. So the window of a map whose last filter along the axis is Φ loses β pixels at the start and max(β, q) at the end, with q the number of times Φ was applied along the axis, and β the width of M-CROP of the map without its Φ, 0 for a map that no wavelet has filtered along the axis:
   - X = Φ x⁽ᴶ⁻¹⁾: 0 at the start, 1 at the end; this is the window of S1\[J\] and S2\[J\], and that over which U\_J is centred;
@@ -838,7 +838,7 @@ Among the coefficients that ESTEL computes since LF6 (M-S1 to M-S4, M-CHAN, M-LO
   2. *Conjugate orientations.* A 1D block with L\_a = 2 holds a filter and its conjugate, ψ₁ = conj(ψ₀) (M-WAV-1D). A scale j is *paired* when it has at least one block at a wavelet scale and each of them is such a block. For a paired scale, let σℓ be ℓ with ℓ\_a replaced by 1 − ℓ\_a in every block at a wavelet scale: the filter of (j, σℓ) is the conjugate of that of (j, ℓ), the other blocks holding the real Φ. On real data W\_{j,σℓ} x = conj(W\_{j,ℓ} x) and U\_{j,σℓ} x = U\_{j,ℓ} x, and the filter of (j, σℓ) applied to a real map gives the conjugate of what that of (j, ℓ) gives. So, in every family, σ on the orientation of the last filter (ℓ of S1 and S2, ℓ₃ of S3 and S4) gives the conjugate entry, and σ on the orientation of a first filter (ℓ₂ of S3, ℓ₁ and ℓ₂ of S4) gives the same entry. With the orientations of 1.0.0, no other filter has its conjugate among the filters: the orientations of a 2D block and the gauges of HEALPix data cover \[0, π) (M-RED-ISO, "Conjugation"), and a 1D block with L\_a = 1 has one filter; M-ORIENT-TENSORPROD (§3.12) adds the 2D blocks over \[0, 2π).
   3. *Real filters.* When the last filter is real, both arguments of the statistic are real, and so is the entry: S1 and S2 at the scale with the low-pass filter in every block, cross-channel terms included, and every S3 and S4 whose j₃ is that scale. For such an S4, symmetry 1 is an equality.
 - **The set.** An entry that ESTEL computes is canonical when it meets the rule of the orientations and that of its family:
-  - *orientations, every family:* at a paired scale, the orientation of each filter has ℓ\_a = 0 in the first block at a wavelet scale; at any other scale, every orientation is kept;
+  - *orientations, every family:* at a paired scale, the orientation of each filter has ℓ\_a = 0 in the first block at a wavelet scale, or ℓ\_a < L\_a if it is a 2D block over \[0, 2π) (M-ORIENT-TENSORPROD, §3.12); at any other scale, every orientation is kept;
   - *`mean`, `var`, PS:* every entry; PS at c₁ ≤ c₂, as in M-CHAN;
   - *S1, S2:* c₁ ≤ c₂, as in M-CHAN;
   - *S3:* both channel orders;
@@ -859,7 +859,7 @@ n_{S_4}^{\text{canon}} = L^3 \tfrac{J(J+1)(J+2)}{6} + L^2\, T + JL + 1 - \tfrac{
 
   and a cross pair leaves out L³ T + J L² + 1 of the S4 entries of its two orders. S1, S2 and S3 keep the counts of M-LOWPASS.
 - **1D.** With L = 1, as above with L = 1: only the order (c₂, c₁) of a cross S4 at j₁ = j₂ is left out. With L = 2 every wavelet scale is paired: only ℓ = 0 is kept, in every family, and the canonical set is that of L = 1, with its values (LF32, question 2; OP-40).
-- **Counts.** Scale by scale, with n(j) the number of orientations of the scale j, the product of L\_a over its blocks at a wavelet scale, and r(j) the number kept, n(j) / 2 at a paired scale and n(j) at any other:
+- **Counts.** Scale by scale, with n(j) the number of orientations of the scale j, the product of L\_a over its blocks at a wavelet scale, 2 L\_a for a 2D block over \[0, 2π) (M-ORIENT-TENSORPROD, §3.12), and r(j) the number kept, n(j) / 2 at a paired scale and n(j) at any other:
   - S1 and S2 at j: r(j) of n(j);
   - S3 at j₂ ≤ j₃: r(j₂) r(j₃) of n(j₂) n(j₃), in each channel order;
   - S4 at j₁ ≤ j₂ ≤ j₃, j₁ ≠ j₂: r(j₁) r(j₂) r(j₃) of n(j₁) n(j₂) n(j₃), in each channel order;
@@ -1458,17 +1458,17 @@ y' = \psi^{(a)}_{\ell_a} \star_a y, \qquad m' = \Delta_a m = \mathbb 1\big[(E_a 
   - the entries of 1.0.0 keep their values in 2D+2D, normalised by their own statistics and with a non-periodic block, to rounding, and every value is the same bit for bit in 2D+1D;
   - each entry that the canonical set leaves out equals its kept entry, the kept entries are distinct, and the closed forms count them, in 2D+2D (periodic; not periodic with a mask), 2D+2D+1D and 1D+2D+2D; the table above.
 - **The engine** equals the oracle (`tests/scattering/test_orientations_tensor_prod.py`) in 2D+2D (periodic; with an open block; with a mask), 1D+2D+2D, 1D+1D and 1D, on every family and the vector; and on periodic 2D+2D data, normalised by the reference of another field, and saved then loaded.
-- **Cost in the engine,** with these orientations over that with those of 1.0.0, default L, one map of one channel, periodic, `norm="self"` and `to_vector`; CPU time on one thread, the smaller of two runs after a first one, and peak memory above that of the operator (PyTorch 2.15 on an Apple M1 Pro, float32, on a loaded machine: ratios, whose last row, which computes the same, gives the noise):
+- **Cost in the engine,** with these orientations over that with those of 1.0.0, default L, one map of one channel, periodic, `norm="self"` and `to_vector`: CPU time on one thread, and the most memory that PyTorch holds at once (PyTorch 2.15 on an Apple M1 Pro, float32; medians of three rounds, the two versions side by side on a busy machine; the first row, which computes the same, gives the noise):
 
 | Data | J | reals | forward: time, memory | with the gradient: time, memory |
 | --- | --- | --- | --- | --- |
-| 2D+2D, 8 × 8 × 8 × 8 | (1, 1) | 8,514 → 46,730, × 5.5 | × 2.5, × 3.6 | × 2.3, × 3.0 |
-| 2D+2D, 8 × 8 × 8 × 8 | (2, 2) | 149,230 → 949,262, × 6.4 | × 3.5 (0.14 → 0.48 s), × 5.7 (56 → 318 MiB) | × 2.8 (0.42 → 1.15 s), × 3.1 (239 → 730 MiB) |
-| 2D+2D, 8 × 8 × 16 × 16 | (1, 2) | 36,532 → 217,860, × 6.0 | × 3.4, × 3.8 | × 3.2, × 3.5 |
-| 1D+1D, 64 × 256 | (4, 6) | 28,692, unchanged | × 0.54, × 0.43 | × 0.44, × 0.45 |
-| 2D+1D, 16 × 16 × 32, unchanged by this entry | (2, 3) | 53,358, unchanged | × 0.89, × 0.79 | × 0.92, × 1.13 |
+| 2D+1D, 16 × 16 × 32, unchanged by this entry | (2, 3) | 53,358, unchanged | × 0.99 (0.10 → 0.10 s), × 1.00 (23 → 23 MiB) | × 0.99 (0.23 → 0.23 s), × 1.00 (110 → 110 MiB) |
+| 1D+1D, 64 × 256 | (4, 6) | 28,692, unchanged | × 0.41 (0.16 → 0.07 s), × 0.32 (14 → 4 MiB) | × 0.42 (0.37 → 0.16 s), × 0.29 (147 → 43 MiB) |
+| 2D+2D, 8 × 8 × 8 × 8 | (1, 1) | 8,514 → 46,730, × 5.5 | × 2.60 (0.07 → 0.18 s), × 3.38 (34 → 116 MiB) | × 2.31 (0.22 → 0.51 s), × 3.26 (67 → 219 MiB) |
+| 2D+2D, 8 × 8 × 16 × 16 | (1, 2) | 36,532 → 217,860, × 6.0 | × 3.20 (0.39 → 1.25 s), × 3.45 (132 → 455 MiB) | × 2.78 (0.92 → 2.56 s), × 3.30 (308 → 1018 MiB) |
+| 2D+2D, 8 × 8 × 8 × 8 | (2, 2) | 149,230 → 949,262, × 6.4 | × 3.63 (0.17 → 0.62 s), × 3.39 (34 → 117 MiB) | × 2.67 (0.55 → 1.47 s), × 3.52 (124 → 434 MiB) |
 
-  The growth is that of two 2D blocks, alone or with 1D blocks. With three, whose S4 can have 64 times more orientations, `to_vector` goes from 708,716 to 26,233,508 reals at J = (1, 1, 1), 37 times, and from 50,142,226 to 2,301,919,858 at J = (2, 2, 2), 46 times (closed forms, not run).
+  The growth is that of two 2D blocks, alone or with 1D blocks. With three, whose S4 can have 64 times more orientations, `to_vector` goes from 708,716 to 26,233,508 reals at J = (1, 1, 1), 37 times, and from 50,142,226 to 2,301,919,858 at J = (2, 2, 2), 46 times (closed forms, not run). The layout also holds a table of booleans over the orientations of S4, one for each pattern of wavelet and low-pass scales: by count, about 1 GiB with three 2D blocks at the default L (64 patterns of 256³ orientations at J = (1, 1, 1)), before any data. So with three 2D blocks, pass a smaller L.
 
   The operator still convolves both filters of a pair at a paired scale and keeps one, as with 1D blocks (M-CANON): it computes them all, and stores the canonical set.
 - **Source:** none in STL; the card LF63 and its decisions (`docs/register/decisions.md`). **Oracle:** `spec_apply_tensor_prod`, `spec_full_turn_blocks_tensor_prod`, `spec_default_orientations_tensor_prod`, `spec_orientation_axes_tensor_prod`, and the argument `full_turn` of the canonical sets.

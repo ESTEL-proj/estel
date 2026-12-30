@@ -203,8 +203,11 @@ class STStatistics:
         an imaginary part 0.
 
         On the statistics of a tensor product, each scale and orientation axis is one axis per
-        block (maths.md M-S-TENSORPROD), and a view over 2 GiB, batch included, is refused: read the
-        statistics with ``to_vector``, or ``select`` a family and channels first.
+        block (maths.md M-S-TENSORPROD). The orientation axis of a 2D block after the first has
+        2 L_a entries, over [0, 2π), the second half for the conjugates of the filters of the first;
+        that of any other block has L_a, over [0, π) for the first 2D block (M-ORIENT-TENSORPROD).
+        A view over 2 GiB, batch included, is refused: read the statistics with ``to_vector``, or
+        ``select`` a family and channels first.
 
         Parameters
         ----------

@@ -165,15 +165,18 @@ def test_the_windows_are_those_of_the_orientations_over_half_a_turn() -> None:
     assert widths[0] == widths[1]
 
 
-@pytest.mark.parametrize("family", [None, "var"], ids=str)
+@pytest.mark.parametrize(
+    ("family", "norm"), [(None, "self"), (None, "none"), ("var", "self")], ids=str
+)
 def test_a_file_with_other_orientations_is_refused(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, family: str | None
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, family: str | None, norm: str
 ) -> None:
     """A file records L_a alone: the length of its orientation axes tells that a 2D block after
-    the first did not cover the same turn, and that of sigma in a selection of var. The rule is
-    changed here for the loading, which computes no statistics and leaves nothing in a cache."""
+    the first did not cover the same turn, without a reference too, and that of sigma in a
+    selection of var. The rule is changed here for the loading, which computes no statistics and
+    leaves nothing in a cache."""
     data = _data(_field(4, 4, 4, 4, 4), (2, 2), [True, True])
-    stats = STOperatorTensorProd(data, [1, 1], [1, 1]).apply(data)
+    stats = STOperatorTensorProd(data, [1, 1], [1, 1]).apply(data, norm=norm)
     path = tmp_path / "statistics.npz"
     (stats if family is None else stats.select(family=family)).save(path)
     monkeypatch.setattr(
