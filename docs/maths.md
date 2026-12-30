@@ -910,7 +910,7 @@ The rule of §1.11 applies. OP-2, OP-8, OP-10, OP-12, OP-24, OP-25 and OP-26 als
 
 ### 2.7 Power spectrum — M-PS-1D
 
-**Status:** defined by ESTEL (LF10), so this entry has no STL source; ESTEL computes it since LF10's engine for 1D data. Tensor products come later (LF10, task 5). Decided on 25 November 2026: the four estimators of M-PS-2D generalised directly, `compute_PS` True by default. Proposed in rows of `docs/register/decisions.md` of 23 December 2026, under the maintainer's mandate of that day, to be confirmed: N\_max, the band and the bins read on the one axis; the border from the 1D kernel of the bin; no low-pass bin. No value of 1.0.0 changes: 1D data had no spectrum there.
+**Status:** defined by ESTEL (LF10), so this entry has no STL source; ESTEL computes it since LF10's engine for 1D data. Tensor products come later (LF10, task 5). Decided on 25 November 2026: the four estimators of M-PS-2D generalised directly, `compute_PS` True by default. Proposed in rows of `docs/register/decisions.md` of 23 December 2026, under the maintainer's mandate of that day, and confirmed by the maintainer on 30 December 2026: N\_max, the band and the bins read on the one axis; the border from the 1D kernel of the bin; no low-pass bin. No value of 1.0.0 changes: 1D data had no spectrum there.
 
 **Definition.** M-PS-2D (§1.9) with one axis. Every sentence of M-PS-2D that this entry does not restate holds as written, with the axis of size N in place of the two axes.
 
