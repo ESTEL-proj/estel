@@ -8,7 +8,8 @@ with a J_min and a number of bins given, through ``STOperator`` at its default J
 band of the spectrum as the oracle's default does, L = 1 (on which the spectrum does not depend)
 and ``norm="none"``; the non-periodic cases with missing pixels at 32 x 32, J = 3 (decisions on
 #191, second version); and the spectrum within the scattering statistics, after the
-standardisation, normalised by itself (M-NORM), last in the vector (M-FLAT). Compared with
+standardisation, normalised by itself (M-NORM), last in the vector (M-FLAT); and the bricks of the
+spectrum on odd sizes, 15 x 17 and 16 x 17, every estimator (LF61). Compared with
 ``assert_parity`` in the run's dtype: float64, and float32 to the float32 tolerance of transfer
 document, Part II, §14.3.
 
@@ -31,6 +32,12 @@ from estel._spec import spectra
 from estel.backend import _registry
 from estel.backend._protocol import DType
 from estel.scattering._plan import STPlanSingleDomain
+from estel.spectra._estimators import (
+    _bands_2d,
+    build_spectrum_filters_2d,
+    build_spectrum_plan_2d,
+    spectrum_floats_2d,
+)
 from tests.parity._compare import assert_parity
 
 pytestmark = [pytest.mark.maths("M-PS-2D", "M-NORM", "M-FLAT"), pytest.mark.dtype]
@@ -101,6 +108,39 @@ def test_spectrum_equals_the_oracle(name: str, dtype: DType) -> None:
     assert plan.spectrum.method == expected["method"]
     stats = operator.apply(data, norm="none")
     assert_parity(_numpy(stats.full_grid("PS")), expected["PS"], dtype)
+
+
+ODD_PAIRS = ((0, 0), (0, 1), (1, 1))
+"""The pairs c₁ ≤ c₂ of two channels, in the order of the chunks of ``"PS"``."""
+
+
+@pytest.mark.parametrize("method", spectra.METHODS_2D)
+@pytest.mark.parametrize("shape", [(15, 17), (16, 17)], ids=["15x17", "16x17"])
+def test_spectrum_on_odd_sizes_equals_the_oracle(
+    shape: tuple[int, int], method: str, dtype: DType
+) -> None:
+    """On odd sizes every estimator equals ``spec_spectra_2d`` (LF61; maths.md §1.9, "Band maps";
+    OP-20, closed), and a band map has the shape of its data: the inverse FFT is given the sizes.
+    Through the bricks of the spectrum (its plan, its filters, ``spectrum_floats_2d``), at J = 2,
+    and not through ``STOperator``, whose scattering statistics refuse an odd size when J ≥ 2
+    (OP-8, OP-97). Two maps of two channels; the estimators with missing data on maps with a hole,
+    the estimators with a border on non-periodic data."""
+    backend = _registry.current_backend()
+    pbc = method in ("fft", "nan_mask")
+    mask = _hole(shape) if method in ("nan_mask", "pbc_nan_mask") else None
+    field = _field((2, 2, *shape))
+    plan = build_spectrum_plan_2d(shape, Data2D, 2, None, 0, method, pbc, mask)
+    filters = build_spectrum_filters_2d(
+        plan, mask, ODD_PAIRS, 2, backend, _config.default_dtype(), None
+    )
+    x = backend.asarray(field, dtype, None)
+    found = _numpy(spectrum_floats_2d(backend, x, plan, filters)).reshape(2, 3, plan.n_bins)
+    oracle_field = field if mask is None else np.where(mask, np.nan, field)
+    oracle = spectra.spec_spectra_2d(oracle_field, pbc, J=2, method=method)["PS"]
+    expected = np.stack([oracle[:, c1, c2].real for c1, c2 in ODD_PAIRS], axis=1)
+    assert_parity(found, expected, dtype)
+    if method != "fft":
+        assert tuple(_bands_2d(backend, x, filters, shape).shape) == (2, plan.n_bins, 2, *shape)
 
 
 def test_statistics_with_the_spectrum_equal_the_oracle(dtype: DType) -> None:

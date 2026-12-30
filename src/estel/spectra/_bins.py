@@ -2,10 +2,11 @@
 "Frequencies and bins" and the border of ``pbc_mask``; transfer document, Part II, §12.8; task
 T4.1).
 
-:func:`log_gaussian_bins_2d` gives, for data of an even spatial shape (N₁, N₂) and the range J,
-J_min of the spectrum (J the J of the operator), everything static the estimators need: in mode
-units, the radial frequency round(|(k₁, k₂)|) of every Fourier mode (k₁, k₂) of the half plane of
-the real FFT and its weight w(k₁, k₂) (2, or 1 on the zero and Nyquist columns), the number N_k of
+:func:`log_gaussian_bins_2d` gives, for data of a spatial shape (N₁, N₂), even or odd (LF61), and
+the range J, J_min of the spectrum (J the J of the operator), everything static the estimators
+need: in mode units, the radial frequency round(|(k₁, k₂)|) of every Fourier mode (k₁, k₂) of the
+half plane of the real FFT and its weight w(k₁, k₂) (2, or 1 on the zero column and, for an even
+N₂, on the Nyquist column; an odd N₂ has no Nyquist column), the number N_k of
 modes of each radial frequency k = 0 … N_max, the log-Gaussian windows W_b(k), their normalisations
 Z_b = Σ_k N_k W_b(k), the centres c_b, and the border β_b of each bin in pixels (the Hankel
 transform of W_b, 60 % of its energy within rho ≤ N_max; OP-21, OP-96). Every array is float64 and
@@ -128,7 +129,7 @@ class SpectrumBins2D:
     units, float64, read-only. Built by :func:`log_gaussian_bins_2d`, cached."""
 
     spatial_shape: tuple[int, int]
-    """(N₁, N₂), even."""
+    """(N₁, N₂), even or odd (LF61)."""
     J: int
     """J, the J of the operator."""
     Jmin: int
@@ -140,10 +141,11 @@ class SpectrumBins2D:
     k_min: float
     k_max: float
     radial: NDArray[np.int64]
-    """``(N₁, N₂/2 + 1)``: round(|(k₁, k₂)|) of each mode of the half plane of ``rfft2``, -1 beyond
-    N_max."""
+    """``(N₁, ⌊N₂/2⌋ + 1)``: round(|(k₁, k₂)|) of each mode of the half plane of ``rfft2``, -1
+    beyond N_max."""
     mode_weights: NDArray[np.float64]
-    """``(N₁, N₂/2 + 1)``: w(k₁, k₂), 2, or 1 on the zero and Nyquist columns, 0 beyond N_max."""
+    """``(N₁, ⌊N₂/2⌋ + 1)``: w(k₁, k₂), 2, or 1 on the zero column and, for an even N₂, on the
+    Nyquist column, 0 beyond N_max."""
     n_modes: NDArray[np.float64]
     """``(N_max + 1,)``: N_k, the number of modes of the full plane with round(|(k₁, k₂)|) = k."""
     centers: NDArray[np.float64]
@@ -162,8 +164,8 @@ class SpectrumBins2D:
         return found
 
     def mode_windows(self) -> NDArray[np.float64]:
-        """``(n_b, N₁, N₂/2 + 1)``: W_b(round(|(k₁, k₂)|)) at each mode of the half plane, 0 beyond
-        N_max."""
+        """``(n_b, N₁, ⌊N₂/2⌋ + 1)``: W_b(round(|(k₁, k₂)|)) at each mode of the half plane, 0
+        beyond N_max."""
         inside = self.radial >= 0
         index = np.where(inside, self.radial, 0)
         found: NDArray[np.float64] = np.where(inside[None], self.windows[:, index], 0.0)
@@ -193,7 +195,7 @@ def log_gaussian_bins_2d(
     Jmin: int,  # noqa: N803
     n_bins: int,
 ) -> SpectrumBins2D:
-    """The :class:`SpectrumBins2D` of data of the even ``spatial_shape`` with the range ``J``
+    """The :class:`SpectrumBins2D` of data of ``spatial_shape``, even or odd, with the range ``J``
     (the J of the operator) and ``Jmin`` (J_min) and ``n_bins`` bins (maths.md §1.9; STL
     ``_build_log_gaussian_bin_masks``, ``estimate_pbc_border_crop``). The arguments were checked
     by the plan (``spectra._estimators.build_spectrum_plan_2d``)."""
@@ -202,7 +204,7 @@ def log_gaussian_bins_2d(
     k_min = n_max / (math.sqrt(2.0) * 2.0 ** (J - 1))
     k_max = n_max / (math.sqrt(2.0) * 2.0**Jmin)
 
-    # The half plane of rfft2: k₁ in the order of the FFT, k₂ = 0 … N₂/2.
+    # The half plane of rfft2: k₁ in the order of the FFT, k₂ = 0 … ⌊N₂/2⌋.
     k1 = np.concatenate([np.arange(0, (n1 + 1) // 2), np.arange(-(n1 // 2), 0)]).astype(float)
     k2 = np.arange(n2 // 2 + 1, dtype=float)
     rounded = np.rint(np.sqrt(k1[:, None] ** 2 + k2[None, :] ** 2)).astype(np.int64)

@@ -12,6 +12,7 @@ syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
 
 from __future__ import annotations
 
+import warnings
 from numbers import Integral
 from typing import Any, ClassVar, cast
 
@@ -20,7 +21,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend, PadMode
-from ._base import Data, DownsampleWeights
+from ._base import Data, DownsampleWeights, _promote
 from ._moments import _is_complex
 
 
@@ -385,21 +386,31 @@ class Data2D(DataCartesian):
         return nyquist_filter(_registry.backend_named(self._backend), x)
 
 
+_LEADING_AXES = ("batch", "channel")
+"""The values of ``leading_axis`` (``Data1D``; maths.md M-DATA-1D)."""
+
+
 class Data1D(DataCartesian):
     """1D data, shape ``(Nb, Nc, N)``.
 
-    ``Data1D(array, mask=None, *, pbc)``.
+    ``Data1D(array, mask=None, *, pbc, leading_axis=None)``.
 
     Parameters
     ----------
     array : array_like
-        As for :class:`estel.Data`. A 1D array is promoted to ``(1, 1, N)``; a 2D array to
-        ``(1, Nc, N)``, its first axis read as channels, not as a batch (maths.md M-DATA-1D,
-        OP-29).
+        As for :class:`estel.Data`. A 1D array is promoted to ``(1, 1, N)``; a 2D array is read
+        as ``leading_axis`` says (maths.md M-DATA-1D, OP-29).
     mask : array_like or None
         As for :class:`estel.Data`.
     pbc : bool
         As for :class:`estel.Data`.
+    leading_axis : {"batch", "channel"} or None
+        What the first axis of a 2D array is: ``"batch"`` reads ``(Nb, N)``, Nb maps of one
+        channel, promoted to ``(Nb, 1, N)``; ``"channel"`` reads ``(Nc, N)``, the Nc channels of
+        one map, promoted to ``(1, Nc, N)``. With ``None``, the default, a 2D array is read as
+        ``"channel"``, as in ESTEL 1.0.0, with a ``UserWarning`` that names this keyword. It
+        applies to a 2D array only: given with a 1D or a 3D array, whose axes need no name, it
+        raises.
     """
 
     ndim: ClassVar[int] = 1
@@ -408,5 +419,54 @@ class Data1D(DataCartesian):
     _geometry: ClassVar[str] = "1d"
     _block_tensor_prod: ClassVar[bool] = True
 
-    def __init__(self, array: Any, mask: Any = None, *, pbc: bool) -> None:
-        super().__init__(array, mask, pbc=pbc)
+    def __init__(
+        self, array: Any, mask: Any = None, *, pbc: bool, leading_axis: str | None = None
+    ) -> None:
+        self._build(array, mask, pbc, leading_axis)
+
+    @classmethod
+    def _accepted_shapes(cls) -> str:
+        """The shapes the constructor accepts, for error messages: a 2D array with the keyword
+        that names its first axis."""
+        return (
+            "(N), (Nb, Nc, N), and a 2D array with the keyword that names its first axis: "
+            "(Nb, N) with leading_axis='batch', (Nc, N) with leading_axis='channel'"
+        )
+
+    @classmethod
+    def _promote_array(cls, values: Any, leading_axis: str | None) -> Any:
+        """``values`` promoted to ``(Nb, Nc, N)``, the first axis of a 2D array read as
+        ``leading_axis`` says: the batch, ``(Nb, 1, N)``, or the channels, ``(1, Nc, N)``; without
+        it, the channels, with a warning (maths.md M-DATA-1D, OP-29). The shape is checked
+        first, so that an array ``Data1D`` cannot read raises the error of its shape."""
+        promoted = _promote(values, cls)
+        if leading_axis is not None and leading_axis not in _LEADING_AXES:
+            raise ValueError(
+                f"{cls.__name__}(leading_axis={leading_axis!r}): pass leading_axis='batch', for "
+                "a 2D array of shape (Nb, N), or leading_axis='channel', for one of shape "
+                "(Nc, N)."
+            )
+        shape = tuple(int(n) for n in values.shape)
+        if len(shape) != 2:
+            if leading_axis is not None:
+                raise ValueError(
+                    f"{cls.__name__}(leading_axis={leading_axis!r}): the array has shape "
+                    f"{shape}, and leading_axis names the first axis of a 2D array only. A 1D "
+                    "array is one map of one channel and a 3D array is (Nb, Nc, N): pass it "
+                    "without leading_axis."
+                )
+            return promoted
+        if leading_axis is None:
+            n, size = shape
+            warnings.warn(
+                f"{cls.__name__}: the array has shape {shape}, and its first axis is read as "
+                f"the {n} channel(s) of one map, (1, {n}, {size}), as in ESTEL 1.0.0 (maths.md "
+                "OP-29). Say how to read it: leading_axis='channel' for the channels of one "
+                f"map, or leading_axis='batch' for {n} map(s) of one channel, ({n}, 1, {size}).",
+                UserWarning,
+                stacklevel=4,  # the caller of Data1D(...): _promote_array, _build, __init__
+            )
+        if leading_axis != "batch":
+            return promoted
+        xp = _registry.current_backend().xp
+        return xp.reshape(promoted, (shape[0], 1, shape[1]))
