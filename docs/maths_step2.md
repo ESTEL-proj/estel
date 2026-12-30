@@ -32,6 +32,7 @@
 - 6.13: M-CROP, moved to `docs/maths.md`, §1.12, on 14 December 2026
 - 6.14: M-S1-EPS, moved to `docs/maths.md`, §1.17, on 23 December 2026
 - 6.15: M-DOWN-MASK-LINEAR, moved to `docs/maths.md`, §1.18, on 24 December 2026
+- 6.20: M-MASK-BATCH, moved to `docs/maths.md`, §1.21, on 30 December 2026
 
 ---
 
