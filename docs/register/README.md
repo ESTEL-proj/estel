@@ -98,7 +98,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-23 entries: 9 need a human, 14 can be treated.
+22 entries: 8 need a human, 14 can be treated.
 
 ### Needs a human
 
@@ -106,7 +106,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | --- | --- | --- | --- | --- |
 | [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | the noise floor from which a regression counts, on the pinned node; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
-| [LF32](LF32.md) | Orientation reductions made complete and correct | 2a.2 | — | Mathematical choice |
 | [LF63](LF63.md) | Tensor-product orientations beyond one 2D block | 2a.2 | — | Mathematical choice |
 | [LF92](LF92.md) | The masks of tensor products through linear downsamplings | 2a.3 | how the low-pass filter of a block enters at a mixed scale; which threshold a product of 2D and 1D blocks takes | Mathematical choice |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
@@ -198,7 +197,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-8 entries.
+9 entries.
 
 | ID | Title | Step | Phase | Issue |
 | --- | --- | --- | --- | --- |
@@ -206,6 +205,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF33](LF33.md) | Centred covariances | 2a | 2a.1 | — |
 | [LF57](LF57.md) | A less conservative border crop | 2a | 2a.1 | #158 |
 | [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a | 2a.2 | — |
+| [LF32](LF32.md) | Orientation reductions made complete and correct | 2a | 2a.2 | — |
 | [LF53](LF53.md) | Complex cross-channel terms kept | 2a | 2a.2 | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a | 2a.3 | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a | 2a.X | — |

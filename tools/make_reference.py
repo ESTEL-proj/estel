@@ -660,16 +660,19 @@ def families(stats: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(f for f in (*FAMILIES, "PS", *STANDARDIZATION) if f in stats)
 
 
-def reduce(stats: Statistics, reductions: Mapping[str, Any]) -> dict[str, Statistics]:
-    """The five chains of reductions of ``stats`` (M-RED-ISO, M-RED-ANG, M-RED-SCALE), with the
-    low-pass filter as the last scale J (M-LOWPASS, "Reductions"), as ``STStatistics.reduce``
-    applies them, in the order of M-ORDER."""
+def reduce(
+    stats: Statistics, reductions: Mapping[str, Any], rotation: bool
+) -> dict[str, Statistics]:
+    """The five chains of reductions of ``stats`` (M-RED-ISO, M-RED-ANG, M-RED-SCALE), consistent
+    with the conjugation of the orientations across π (M-RED-CONJUGATION, LF32; ``rotation`` is True
+    for 2D and HEALPix data), with the low-pass filter as the last scale J (M-LOWPASS,
+    "Reductions"), as ``STStatistics.reduce`` applies them, in the order of M-ORDER."""
     h, k, dj = reductions["angular_harmonics"], reductions["scale_harmonics"], reductions["dj"]
-    iso = common.spec_iso_lowpass(stats)
-    iso_angular = common.spec_angular_fourier_lowpass(iso, h, after_iso=True)
+    iso = common.spec_iso_conjugation(stats, rotation=rotation)
+    iso_angular = common.spec_angular_fourier_conjugation(iso, h, True, rotation=rotation)
     return {
         "iso": iso,
-        "angular": common.spec_angular_fourier_lowpass(stats, h),
+        "angular": common.spec_angular_fourier_conjugation(stats, h, rotation=rotation),
         "iso_angular": iso_angular,
         "iso_scale": common.spec_scale_cosine_lowpass(iso, k, dj),
         "iso_angular_scale": common.spec_scale_cosine_lowpass(iso_angular, k, dj),
@@ -702,6 +705,21 @@ def vector_of(stats: Mapping[str, Any], parameters: Mapping[str, Any]) -> Array:
         NDIM[p["geometry"]], n_scales - 1, n_orientations, n_channels, p.get("cross_matrix")
     )
     return common.spec_flatten_canonical(dict(stats), sets)
+
+
+def reduced_vector_of(
+    stats: Statistics, target: Statistics, parameters: Mapping[str, Any]
+) -> Array:
+    """The flat vector of ``stats``, the statistics ``target`` after the last chain of reductions
+    (``iso``, ``angular_fourier`` and ``scale_cosine``), as ``STStatistics.to_vector`` gives it: the
+    canonical set of reduced statistics (M-RED-CONJUGATION, "The vector")."""
+    p = parameters
+    _, n_channels, _, n_scales, n_orientations = np.asarray(target["S1"]).shape
+    sets = common.spec_canonical_sets_reduced(
+        n_scales - 1, n_orientations, p["geometry"] != "1d", n_channels, p.get("cross_matrix"),
+        iso=True, angular_fourier=True, scale_cosine=True, **p["reductions"],
+    )  # fmt: skip
+    return common.spec_flatten_canonical(stats, sets)
 
 
 def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Array]]:
@@ -746,14 +764,16 @@ def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Ar
     out: dict[str, Array] = {}
     for run, stats in runs.items():
         out.update({f"{run}.{f}": np.asarray(stats[f]) for f in families(stats)})
-    chains = reduce(runs["self"], p["reductions"]) if "self" in runs and "reductions" in p else {}
+    chains: dict[str, Statistics] = {}
+    if "self" in runs and "reductions" in p:
+        chains = reduce(runs["self"], p["reductions"], rotation=p["geometry"] != "1d")
     for chain, stats in chains.items():
         out.update({f"{chain}.{f}": np.asarray(stats[f]) for f in REDUCED[chain]})
     if "vector" in names:
         out["self.vector"] = vector_of(runs["self"], p)
         if chains:
             last = chains["iso_angular_scale"]
-            out["iso_angular_scale.vector"] = common.spec_flatten(last, flatten_complex=True)
+            out["iso_angular_scale.vector"] = reduced_vector_of(last, runs["self"], p)
     return out, {k: np.asarray(v) for k, v in reference.items()}
 
 

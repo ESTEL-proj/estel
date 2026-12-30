@@ -28,6 +28,7 @@ capabilities of the engine in the engine registry, which in 1.0.0 holds only ``"
 from __future__ import annotations
 
 import inspect
+import warnings
 from collections.abc import Sequence
 from typing import Any, ClassVar, Self, TypeVar
 
@@ -73,7 +74,8 @@ class STOperator:
         max(1, depth - 1), with 1 ≤ J ≤ depth + 1 (M-DEF-HEALPIX).
     L : int or None
         The number of orientations; by default 4 in 2D and 1 in 1D. In 1D, L is 1 or 2 (the
-        second filter is the conjugate of the first, M-WAV-1D). On HEALPix, the number of gauges,
+        second filter is the conjugate of the first, M-WAV-1D): L = 2 gives the statistics of
+        L = 1, and warns (OP-40). On HEALPix, the number of gauges,
         4 by default (M-DEF-HEALPIX).
     standardize : bool
         Remove the mean and divide by the standard deviation of each map before the transform
@@ -158,6 +160,8 @@ class STOperator:
             stacklevel=2,  # OP-3 at the line that builds the operator
         )
         plan.wavelets.bank()  # validates L for the geometry (M-WAV-1D)
+        if plan.paired:
+            warnings.warn(_TWO_ORIENTATIONS_1D, UserWarning, stacklevel=2)
         self._setup(plan, data.backend, default_dtype(), default_device(), engine, None, tables)
 
     @classmethod
@@ -308,6 +312,14 @@ class STOperator:
             f"pbc={plan.pbc}, backend={self._backend!r}, dtype={self._dtype!r})"
         )
 
+
+_TWO_ORIENTATIONS_1D = (
+    "L = 2 on real 1D data gives the statistics of L = 1 (\N{SCRIPT SMALL L} = 1 is the "
+    "conjugate filter); use "
+    "L = 1. L = 2 is for the 1D blocks of tensor products."
+)
+"""The warning of an operator built on 1D data with L = 2 (maths.md M-RED-CONJUGATION; LF32,
+question 2)."""
 
 _NO_LOWPASS = (
     "STOperatorTensorProd takes no lowpass since 19 December 2026: every block of a tensor "

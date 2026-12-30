@@ -71,8 +71,9 @@ by that of the statistics passed as `ref` ([M-NORM](maths.md#m-norm)).
 ## Reductions and vectors
 
 {py:meth}`~estel.STStatistics.reduce` returns new statistics. With `iso=True`, S3 and S4 are averaged over the first
-orientation at fixed orientation differences, so S3 has one orientation axis, `dl`
-([M-RED-ISO](maths.md#m-red-iso--isotropy)):
+orientation at fixed orientation differences, so S3 has one orientation axis, `dl`, and every reduced
+coefficient is real ([M-RED-ISO](maths.md#m-red-iso--isotropy),
+[M-RED-CONJUGATION](maths.md#120-reductions-and-the-conjugation-across-π--m-red-conjugation)):
 
 ```{code-cell} ipython3
 tuple(stats.reduce(iso=True).full_grid("S3").shape)
