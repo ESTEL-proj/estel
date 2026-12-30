@@ -23,7 +23,7 @@
 - 6.4: M-LOWPASS, moved to `docs/maths.md`, §1.15, on 17 December 2026
 - 6.5: M-CANON, moved to `docs/maths.md`, §1.16, §2.4, §3.7 and §3.9, on 23 and 24 December 2026
 - [6.6 Strict scale order — M-STRICT](#66-strict-scale-order--m-strict)
-- [6.7 Isotropic reduction and conjugation — M-ISO2](#67-isotropic-reduction-and-conjugation--m-iso2)
+- [6.7 `iso` on tensor products — M-RED-CONJUGATION](#67-iso-on-tensor-products--m-red-conjugation); its part on 2D, 1D and HEALPix data moved to `docs/maths.md`, §1.20, on 30 December 2026
 - [6.8 Partitioned sums — M-PART](#68-partitioned-sums--m-part)
 - [6.9 Level-wise gradients — M-GRAD](#69-level-wise-gradients--m-grad)
 - [6.10 Requirements on the filters — M-FB](#610-requirements-on-the-filters--m-fb)
@@ -33,9 +33,9 @@
 - 6.14: M-S1-EPS, moved to `docs/maths.md`, §1.17, on 23 December 2026
 - 6.15: M-DOWN-MASK-LINEAR, moved to `docs/maths.md`, §1.18, on 24 December 2026
 - 6.16: M-PS-1D, moved to `docs/maths.md`, §2.7, on 24 December 2026
-- 6.17: M-PS-TENSORPROD, moved to `docs/maths.md`, §3.12, on 30 December 2026
-- [6.18 Orientations of the blocks of a tensor product — M-ORIENT-TENSORPROD](#618-orientations-of-the-blocks-of-a-tensor-product--m-orient-tensorprod)
-- 6.19: M-PS-FREQ, moved to `docs/maths.md`, §1.19 (2D and 1D data, on 24 and 29 December 2026) and §3.12 (tensor products, on 30 December 2026)
+- 6.17: M-PS-TENSORPROD, moved to `docs/maths.md`, §3.13, on 30 December 2026
+- 6.18: M-ORIENT-TENSORPROD, moved to `docs/maths.md`, §3.12, on 30 December 2026
+- 6.19: M-PS-FREQ, moved to `docs/maths.md`, §1.19 (2D and 1D data, on 24 and 29 December 2026) and §3.13 (tensor products, on 30 December 2026)
 
 ---
 
@@ -102,92 +102,9 @@ STL computes the second layer for j₁ ≤ j₂ ≤ j, **equality with the band 
 - **Position.** A trade-off, not a candidate default. M-STRIDE gives the same gain and drops nothing. The two combine, to a factor of about 6, for the cases that need it, after a validation on syntheses.
 - **Changes values?** It removes coefficients; those kept are unchanged.
 
-## 6.7 Isotropic reduction and conjugation — M-ISO2
+## 6.7 `iso` on tensor products — M-RED-CONJUGATION
 
-*In the register as LF32 (OP-5, OP-40). A test shows that STL's definition needs no change; its imaginary part is dropped, decided on 25 November 2026 (LF32), with `iso` in 1D and `angular_fourier` without `iso`. Completed on 23 December 2026 (LF32, task 1), under the maintainer's mandate of that day: those two decisions written, the cross S1 and S2, the low-pass terms of LF6, and the canonical set of the reduced statistics with its vector. Its choices are proposed rows of `docs/register/decisions.md`, to be confirmed. Its oracle is written ahead of its engine: `spec_iso_conjugation`, `spec_angular_fourier_conjugation` and `spec_canonical_sets_reduced` of `estel._spec.common`. It is for 2D, 1D and HEALPix data; `iso` on tensor products is at the end of the entry, "Tensor products (LF26)".*
-
-The orientations ℓ = 0 … L−1 cover \[0, π). For a real field, extend them to ℓ ∈ ℤ: a filter turned by π gives the conjugate response.
-
-- **Band orientation:** W\_{j,ℓ+L} x = conj(W\_{j,ℓ} x), and ψ\_{ℓ+L} ⋆ u = conj(ψ\_ℓ ⋆ u) for a real u.
-- **Arm orientation:** U\_{j₁,ℓ₁+L} = U\_{j₁,ℓ₁}: the modulus removes the conjugation, so an arm orientation is defined modulo L, with no conjugate.
-
-**What STL computes.** M-RED-ISO sums the coefficients whose orientation differences are equal modulo L. Each band orientation ℓ = 0 … L−1 appears once in such a sum, and only arm orientations wrap. It is therefore the average over the band orientation, with arm orientations relative to the band:
-
-```latex
-S_3^{\text{iso}}[\delta] = \frac{1}{L} \sum_{\ell=0}^{L-1} S_3[j_1, \ell - \delta; j, \ell], \qquad
-S_4^{\text{iso}}[\delta_2, \delta_3] = \frac{1}{L} \sum_{\ell=0}^{L-1} S_4[j_1, \ell - \delta_3, j_2, \ell - \delta_3 + \delta_2; j, \ell]
-```
-
-Tested: this agrees with STL's loops to 1e-18. No value is mixed with a conjugate of another.
-
-**What is and is not invariant.** A rotation of the field by π/L shifts every orientation by one, and the band orientation that passes L comes back conjugated: one term of the sum is replaced by its conjugate.
-
-- The **real part** of the average is invariant under rotations by multiples of π/L.
-- The **imaginary part** is not: it depends on which half-plane of orientations is called \[0, π). For a field whose statistics are invariant under a rotation by π, its expectation is zero.
-- **Measured** on a lognormal field turned by 90 degrees (128², J = 3): the real parts change by 3e-3, which is the defect of the kernels themselves (transfer document, Part IV, R-N19), and the imaginary parts by more than their own size. The imaginary parts are about a tenth of the real parts.
-
-**Decided on 25 November 2026 (LF32, question 1).** `iso` returns the real parts only, of the reduced S3 and S4 and of the reduced cross S1 and S2: the average over the 2L band orientations of \[0, 2π), invariant under rotations by π/L. It halves the reduced S3 and S4, and removes from a loss a term that is noise for isotropic fields and is not invariant in any case. It is a change of values.
-
-**The reductions since LF32.** They come after the normalisation, in the order `iso`, `angular_fourier`, `scale_cosine` (M-ORDER). Below, Ŝ is a coefficient with the orientation of its last filter taken over the 2L orientations of \[0, 2π): Ŝ\[…, ℓ₃ + L\] = conj(S\[…, ℓ₃\]) for 0 ≤ ℓ₃ < L, the orientations of the first filters staying modulo L.
-
-- **`iso`, 2D and HEALPix data.** The average over the 2L orientations of the last filter, the first filters at fixed differences of orientations: the real part of the average of M-RED-ISO.
-
-```latex
-S_3^{\text{iso}}[\delta] = \frac{1}{2L} \sum_{\ell=0}^{2L-1} \hat S_3[j_2, \ell - \delta; j_3, \ell] = \mathrm{Re}\, \frac{1}{L} \sum_{\ell=0}^{L-1} S_3[j_2, \ell - \delta; j_3, \ell]
-```
-```latex
-S_4^{\text{iso}}[\delta_2, \delta_3] = \mathrm{Re}\, \frac{1}{L} \sum_{\ell=0}^{L-1} S_4[j_1, \ell - \delta_3, j_2, \ell - \delta_3 + \delta_2; j_3, \ell], \qquad S_{1,2}^{\text{iso}}[c_1, c_2, j] = \mathrm{Re}\, \frac{1}{L} \sum_{\ell=0}^{L-1} S_{1,2}[c_1, c_2, j, \ell]
-```
-
-  δ, δ₂ and δ₃ run over 0 … L − 1: a first filter turned by π has the same modulus, so a difference of orientations is defined modulo L. The cross-channel S1 and S2 are conjugated when their filter turns by π, as a last filter is (M-S1, M-S2): they give their real parts; the auto S1 and S2 are real already. Every reduced entry is real, and the layout is that of M-RED-ISO. On HEALPix data the L orientations are gauges that cover \[0, π) (M-CONV-HEALPIX, "Orientations are gauges"): the same sums, and "a rotation by π/L" means its action on the coefficients, every orientation shifted by one and the orientation of the last filter that passes L conjugated, not a rotation of the sphere.
-- **The low-pass terms** (M-LOWPASS, "Reductions"). A filter at J has no orientation, and a term whose last filter is at J is real (M-CANON, "Real filters"): no orientation of a last filter to average over. Such a term is averaged over the orientations of its first filters, at fixed differences between them, the reduced value stored at the difference 0, as M-LOWPASS says: S1\[J\] and S2\[J\] unchanged, S3\[j₂; J\] the mean over ℓ₂, S4\[j₁, j₂; J\] the mean over ℓ₁ at fixed δ₂ = ℓ₂ − ℓ₁.
-- **1D data** (LF32, question 2; OP-40). There is no rotation. With L = 1, `iso` and `angular_fourier` change no value, and the statistics stay complex (M-WAV-1D). With L = 2, ℓ = 1 is the conjugate filter: its entries are conjugates or copies of those of ℓ = 0, which the canonical set leaves out (M-CANON, "1D"). So `iso` gives the statistics of ℓ = 0, those of L = 1, in the layout of `iso` with one orientation; `angular_fourier`, with or without `iso`, gives them too, S1 and S2 included: nothing is averaged and nothing is transformed. An operator built on 1D data with L = 2, never on the 1D blocks of a tensor product, emits a UserWarning: "L = 2 on real 1D data gives the statistics of L = 1 (ℓ = 1 is the conjugate filter); use L = 1. L = 2 is for the 1D blocks of tensor products." An average over the time reversal of a 1D block, which would give real parts, is a choice of `iso` on tensor products ("Tensor products (LF26)", below), not the `iso` of 1D data.
-- **`angular_fourier` after `iso`.** The orthonormal discrete Fourier transform of M-RED-ANG over the L differences of orientations, δ for S3, δ₂ and δ₃ for S4. The reduced values are real: the harmonics h and −h, taken along every axis at once, are conjugates, so that S3 keeps h ≤ L / 2.
-- **`angular_fourier` without `iso`, 2D and HEALPix data** (LF32, question 3). Along the orientation of a first filter, the transform of M-RED-ANG over its L orientations. Along the orientation of the last filter, the same transform over the 2L orientations of \[0, 2π), orthonormal over 2L:
-
-```latex
-S_3^{\text{ang}}[h_2, h_3] = \frac{1}{\sqrt{L \cdot 2L}} \sum_{\ell_2=0}^{L-1} \sum_{\ell_3=0}^{2L-1} \hat S_3[\ell_2, \ell_3]\ e^{-2\pi i\, (h_2 \ell_2 / L\ +\ h_3 \ell_3 / 2L)}, \qquad 0 \le h_2 < L,\ 0 \le h_3 < 2L
-```
-
-  and S4 the same with ℓ₁, ℓ₂ and ℓ₃. Since Ŝ\[ℓ₃ + L\] is the conjugate of Ŝ\[ℓ₃\], the sum over ℓ₃ is that of S + (−1)^h₃ conj(S) over the L orientations: an even harmonic h₃ = 2k is √2 times the harmonic k of M-RED-ANG of the real parts of the coefficients, and an odd harmonic carries their imaginary parts alone. A rotation by π/L shifts every orientation by one in Ŝ, with no other change: it multiplies the harmonic (h₂, h₃) by exp(−2πi (h₂ / L + h₃ / 2L)), and that of S4 by the same phase with h₁ and h₂. S1 and S2 are not transformed, as in M-RED-ANG. A filter at J keeps its harmonic 0, which equals the term (M-LOWPASS).
-- **Harmonics kept.** `angular_harmonics` keeps the harmonics h < `angular_harmonics` along each transformed axis; by default all of them, L along the axis of a first filter or of a difference of orientations, 2L along that of the last filter without `iso` (OP-17).
-- **`scale_cosine`** is that of M-RED-SCALE and M-LOWPASS, unchanged: it acts along the first scale, after `iso`, on real values in 2D and on HEALPix data.
-- **The canonical set of reduced statistics.** A reduced family is a canonical set as M-CANON defines it for the statistics that are not reduced: among its entries, some equal another one, its conjugate or its opposite, whatever the real data, and one entry of each group is kept. The groups are those that these identities link, alone or in a chain:
-  1. *Real parts.* `iso` on 2D and HEALPix data gives real entries.
-  2. *A real sequence.* After `iso` and `angular_fourier`, the harmonics h and −h, along every axis at once, are conjugates.
-  3. *The conjugation across π.* With `angular_fourier` alone, the harmonics (h₂, h₃) and (−h₂, −h₃) of S3 are conjugates, with the opposite sign when h₃ is odd; (h₁, h₂, h₃) and (−h₁, −h₂, −h₃) of S4 likewise. −h is taken modulo L for a first filter and modulo 2L for the last one.
-  4. *The Hermitian symmetry of S4 at j₁ = j₂* (M-CANON, "Three symmetries") exchanges the two channels and the two first filters. After `iso`, the entries (δ₂, δ₃) of (c₁, c₂) and (−δ₂, δ₃ − δ₂) of (c₂, c₁) are equal. After `iso` and `angular_fourier`, so are the harmonics (h₂, h₃) and (−h₂ − h₃, h₃). With `angular_fourier` alone, (h₁, h₂, h₃) of (c₁, c₂) is (h₂, h₁, h₃) of (c₂, c₁), with the opposite sign when h₃ is odd. `scale_cosine` transforms along j₁ at fixed j₂ − j₁ and keeps these identities: j₁ = j₂ is a = 0 of its layout.
-  5. *S1, S2 and 1D data.* As in M-CANON: the auto S1 and S2, and the S1 and S2 of the scale J, are real; on 1D data, every entry whose last filter is at J is real, and S4 at j₁ = j₂ is the conjugate of the entry with the two channels exchanged.
-
-  Along the axis of a filter at J, the only entry is 0 and −0 = 0. An entry that a chain links to itself with a conjugation is real; with a conjugation and the opposite sign, its real part is null; with the opposite sign alone, it is null whatever the data, and it is left out. The last two occur with `angular_fourier` alone: an auto S4 at j₁ = j₂ is null at h₁ = h₂ with h₃ odd, the imaginary part of S4 being antisymmetric in (ℓ₁, ℓ₂); and for an odd L the entry with h₃ = L and the harmonic 0 of each first filter is its own conjugate with the opposite sign, so its real part is null. A group keeps its first entry in the row-major order of the reduced grid, among those that `angular_harmonics` leaves. For `iso`, that is: at j₁ = j₂, for an auto term, δ₂ < L / 2 with every δ₃, and for δ₂ = L / 2 (an even L), δ₃ < L / 2; for a cross pair, c₁ < c₂ with every (δ₂, δ₃).
-- **Rebuilding an entry left out.** Each entry left out has one kept entry, its source, and is that entry, conjugated, with the opposite sign, or both; an entry null by construction is 0. `full_grid` of reduced statistics does this.
-- **The vector.** That of M-CANON, "The vector", on the reduced grids: `mean`, `var`, then S1 to S4 and PS, each in the row-major order of its reduced grid, the kept entries only, without the entries that are not computed; two reals for a kept entry, its real part then its imaginary part, and one where a part is null by construction: the real part of a real entry, the imaginary part of an entry whose real part is null. After `iso` on 2D and HEALPix data every entry gives one real. With every harmonic kept, a Fourier transform loses nothing: the vector after `angular_fourier` alone has the length of the vector of the statistics that are not reduced, and the vector after `iso` and `angular_fourier` that of the vector after `iso`.
-- **Counts.** After `iso` on 2D and HEALPix data, per channel, with T = J (J + 1) / 2 and Q = J (J + 1) (J + 2) / 6: S1 and S2 keep J + 1 entries each, S3 keeps L T + J + 1, and S4
-
-```latex
-n_{S_4}^{\text{iso}} = L^2\, Q + L\, T + J + 1 - \tfrac{L(L-1)}{2}\, T - \big(L - \lfloor L/2 \rfloor - 1\big)\, J
-```
-
-  the last two terms being what the symmetry at j₁ = j₂ leaves out: L (L − 1) / 2 of the L² pairs (δ₂, δ₃) for a wavelet as the last filter, and L − ⌊L / 2⌋ − 1 of the L differences δ₂ for a last filter at J. A cross pair leaves out L² T + J L + 1 of the S4 entries of its two orders. For 2D and HEALPix data with J = 4 and L = 4, `mean` and `var` included, for one channel and for one cross pair, its two orders together:
-
-| Reductions | canonical entries | reals of `to_vector` | a cross pair: canonical, reals |
-| --- | --- | --- | --- |
-| none (M-CANON) | 1,406 | 2,446 | 2,597, 4,869 |
-| `iso` | 358 | 358 | 653, 653 |
-| `iso`, `angular_fourier` | 252 | 358 | 437, 653 |
-| `iso`, `scale_cosine` | 358 | 358 | 653, 653 |
-| `iso`, `angular_fourier`, `scale_cosine` | 252 | 358 | 437, 653 |
-| `angular_fourier` | 1,370 | 2,446 | 2,645, 4,869 |
-
-  The vector of `iso` goes from the 832 reals of 1.0.0's form (two for each of the 45 entries of S3 and of the 365 of S4, one for the others) to 358. With `angular_fourier` alone the reduced grids hold 3,110 entries per channel, the last filter having 2L harmonics, of which 160 are null by construction. On 1D data the counts are those of M-CANON for L = 1, whatever the reductions, with every harmonic kept and the default `dj`: 62 entries and 82 reals for J = 4.
-- **Changes values?** Yes. `iso`: the reduced S3 and S4 and the reduced cross S1 and S2 lose their imaginary parts, their real parts keeping their values. `angular_fourier` after `iso` transforms real values where 1.0.0 transforms complex ones; without `iso`, the axis of the last filter has 2L harmonics, the even ones √2 times those of the real parts. On 1D data with L = 2, both give the statistics of L = 1. `scale_cosine` changes through `iso` alone. The vectors of the reduced statistics change, in length and in entries. The statistics that are not reduced do not change.
-- **Checked by** the tests of the oracle (`tests/spec/test_reductions_conjugation.py`), on seeded data in 2D with L = 4 and L = 3 (periodic and not, with a mask and `norm="ref"`, a cross pair alone), in 1D with L = 1 and L = 2 and on HEALPix with a mask, two channels:
-  - `iso` equals the average over the 2L orientations of the last filter, summed entry by entry on the grids extended by conjugation, to rounding (`[rounding.float64]` of `tests/tolerances.toml`); it is unchanged, to rounding, by the action of a rotation by π/L on the coefficients, where the imaginary parts of the average of 1.0.0 change by more than a tenth of their size; its low-pass terms equal the averages over the first filters, summed entry by entry;
-  - on 1D data, `iso` and `angular_fourier` with L = 2 equal those with L = 1 on the same data, to rounding, and their sets are the same;
-  - `angular_fourier` without `iso` equals NumPy's orthonormal FFT of the grids extended by conjugation; the transform of the real parts alone has null odd harmonics of the last filter and the even ones of the whole, and that of the imaginary parts the reverse; a rotation by π/L multiplies each harmonic by the phase above; the terms whose last filter is at J, with and without `iso`, equal the FFT over the axes of their wavelets alone;
-  - for each reduction and each case, each entry left out equals its source, conjugated or with the opposite sign as the set says, with its NaN at the same places, the kept entry of a group is its first in the row-major order, by the rule above for `iso`, and the parts null by construction are null, to rounding (found: at most 1.3e-15 of the largest coefficient of the family);
-  - the kept entries of a family have distinct values, up to a conjugation and a sign, and no part of a kept entry is null unless the set says so, beyond the same tolerance (found: the closest two differ by 7e-8 of the largest kept entry of the family, and the smallest part is 2e-6 of it): nothing kept repeats another entry, and nothing more could be left out. After `scale_cosine` this is checked on the cases with no missing entry: M-RED-SCALE sets a missing entry to 0 for its transform, and a harmonic can then be null by its weights alone (found in 1D, non-periodic with a mask, J = 3: S3\[0; 1\] is missing and S3\[1; 2\] has the weight cos(π/2) in the harmonic 1), which is no symmetry of the family;
-  - the vector rebuilds every entry of the reduced grids; the counts of `iso` equal the closed forms above, the table above is that of the sets built entry by entry, and the vectors have the lengths that an invertible transform keeps.
+*The entry on 2D, 1D and HEALPix data moved to `docs/maths.md`, §1.20, on 30 December 2026 (LF32), with its notations, its definitions and "What is and is not invariant"; what `iso` becomes on tensor products (LF26) stays here until its engine.*
 
 ### Tensor products (LF26)
 
@@ -213,7 +130,7 @@ S_4^{\text{iso}}[j_1,j_2,j_3;\ m_1, m_2, m_3] = \frac{1}{|G|} \sum_{g \in G} \ha
 - **Layout.** The orientation axes of the first filter (ℓ of S1 and S2, ℓ₂ of S3, ℓ₁ of S4) lose the blocks of A. Those of the other filters keep every block, with their lengths n\_a: in a block of A they hold the difference of orientation with the first filter, elsewhere the orientation. With one 2D block this is the layout of M-RED-ISO. In 2D+1D with `iso=True`, S1 and S2 end with the axis (ℓ₁ᴅ), S3 with (ℓ₂,₁ᴅ, δ₂ᴅ, ℓ₃,₁ᴅ) and S4 with (ℓ₁,₁ᴅ, δ₂,₂ᴅ, ℓ₂,₁ᴅ, δ₃,₂ᴅ, ℓ₃,₁ᴅ). In the block with one sign, a difference runs over 0 … N\_a / 2 − 1 only: the others are given by πm₂ or πm₃. A filter at the low-pass scale of a block has the index 0 there, as in M-LOWPASS, "Reductions".
 - **Where the direction of propagation is.** With `iso=True` and one 1D block, time reversal conjugates every reduced coefficient: a rotation by π in space gives every filter its conjugate but for the direction in time. So the real parts do not know the direction of propagation, and the imaginary parts carry it. After time reversal is averaged too, `iso=(0, 1)`, every coefficient is real, which is what the warning says.
 - **Real entries.** Half a turn in every block of A conjugates an entry whose wavelets are all in blocks of A. So, when A holds every block, every reduced entry is real and the arrays are real. Otherwise, real are: the entries whose first filter has all its wavelets in blocks of A, those whose last filter is real (M-CANON), the auto S1 and S2, and the entries of an auto S4 at j₁ = j₂ that the symmetries below link to themselves with a conjugation.
-- **One block.** A product of one 2D block has the `iso` of 2D data, above, bit for bit, since it applies the same reduction. A product of one 1D block with `iso=True` has the statistics of L = 1, as 1D data; its time reversal, `iso=(0,)`, gives their real parts. On two 1D blocks or more, `iso=True` averages over nothing and changes nothing: its canonical set is that of M-CANON, which already leaves out the duplicates.
+- **One block.** A product of one 2D block has the `iso` of 2D data (`docs/maths.md`, §1.20), bit for bit, since it applies the same reduction. A product of one 1D block with `iso=True` has the statistics of L = 1, as 1D data; its time reversal, `iso=(0,)`, gives their real parts. On two 1D blocks or more, `iso=True` averages over nothing and changes nothing: its canonical set is that of M-CANON, which already leaves out the duplicates.
 - **The filters needed.** When two blocks or more carry one sign only (L\_a = 1 in a 1D block beside a 2D block, L\_a = 1 in two 1D blocks, or two 2D blocks with the orientations of 1.0.0), some filters are not computed: with n such blocks at a wavelet scale, only one product in 2^(n−1) is. An average over one of these blocks needs the others: it raises an error that says to use the orientations of M-ORIENT-TENSORPROD and L\_a = 2 in every 1D block, or, with 1D blocks alone, in every one but one. An average over the other blocks alone does not need them, and is allowed.
 - **Canonical set.** The rule of M-CANON on the reduced grids: one entry of each group is kept, the first in the row-major order. The groups are those that these identities link, each followed by the turn that brings the first filter back to 0 in the blocks of A:
   1. m to πm for one filter: a copy for a first filter, a conjugate for the last;
@@ -332,38 +249,3 @@ and the same for S3. The convolution ψ\_ℓ ⋆ is computed at the positions of
 - **Limits.** The values change. A target and a running field must use the same setting. The test fields are stationary with power-law spectra: **[to verify]** on fields with strong small-scale structure, and on syntheses.
 - **Open.** Whether it is an option or the default of step 2; whether the stride applies to S3 as to S4; its interplay with the windows (Γ ∩ w with a mask).
 
-## 6.18 Orientations of the blocks of a tensor product — M-ORIENT-TENSORPROD
-
-*In the register as LF63; decided on 24 and 25 November 2026 (LF63). Written on 23 December 2026, under the maintainer's mandate of that day; what the decisions leave open is a proposed row of `docs/register/decisions.md`, to be confirmed. Its oracle is written ahead of its engine: `spec_apply_tensor_prod(..., covering=True)`, `spec_full_turn_blocks_tensor_prod`, `spec_default_orientations_tensor_prod` and `spec_orientation_axes_tensor_prod` of `estel._spec.tensor_prod`, and the argument `full_turn` of the canonical sets (M-CANON).*
-
-**Why.** On a real field, a filter and its conjugate give conjugate responses, with the same modulus: they are one filter for the statistics. Each block wavelet covers one sign of the frequencies of its block, so with one wavelet ψ⁽ᵃ⁾ per block there are 2^(B−1) distinct products, one per choice of ψ⁽ᵃ⁾ or conj ψ⁽ᵃ⁾ in each block, up to a conjugation of the whole product. In 1.0.0 a 2D block has its orientations over \[0, π), one of the two signs, and a 1D block has both with L\_a = 2 (M-W1-TENSORPROD, "Why L = 2 in 1D blocks"). With one 2D block, each distinct product is computed once. With n₂ ≥ 2 of them, only one in 2^(n₂−1) is: ψ⁽⁰⁾ ⊗ ψ⁽¹⁾ is computed and ψ⁽⁰⁾ ⊗ conj ψ⁽¹⁾ never. With 1D blocks alone, each is computed twice.
-
-- **The convention** (decided, 25 November 2026). Exactly one block carries one sign of frequency, and every other block carries both:
-  - the first 2D block has its L\_a orientations over \[0, π), as in M-WAV-2D;
-  - every other 2D block has 2 L\_a orientations over \[0, 2π);
-  - a 1D block has L\_a = 2;
-  - when every block is 1D, the first has L\_a = 1 and the others L\_a = 2.
-- **L stays a number per half turn.** L\_a is the number of orientations of a 2D block over \[0, π), whether they cover it or \[0, 2π): the kernels keep the angular width of M-WAV-2D for L\_a, and the default stays L\_a = 4.
-- **The kernels over \[0, 2π).** For 0 ≤ ℓ < L\_a, ψ\_ℓ is that of M-WAV-2D, and ψ\_{ℓ+L\_a} = conj(ψ\_ℓ): the kernel turned by π (M-RED-ISO, "Conjugation"). The two definitions agree, ψ\_ℓ\[−n\] = conj(ψ\_ℓ\[n\]), to 5e-17 of the largest value of the kernel for L\_a = 1 to 4. The windows are those of L\_a, a kernel and its conjugate having the same moduli (M-CROP), and the masks do not depend on the orientations.
-- **Orientation axes.** In the full grids, the axis of block a has 2 L\_a entries for a block over \[0, 2π) and L\_a for any other, for each filter: ℓ of S1 and S2, ℓ₂ and ℓ₃ of S3, ℓ₁, ℓ₂ and ℓ₃ of S4. The entries ℓ\_a < L\_a of a block over \[0, 2π) are those of 1.0.0, with their values. A block at its low-pass scale has one orientation, at index 0, as before (M-LOWPASS, "Index").
-- **A given L.** The convention is that of the defaults for the 1D blocks, whose L a user may give as before, 1 or 2 (M-DATA-TENSORPROD); an entry `None` gives the default. Each distinct product is computed once when exactly one block carries one sign. With a 2D block, L\_a = 1 in a 1D block misses products. With 1D blocks alone, L\_a = 1 in more than one of them misses some, L\_a = 1 in any single one covers each once, and L\_a = 2 in all of them computes each twice, which the canonical set removes. For the 2D blocks it is not an option: a second 2D block always covers \[0, 2π).
-- **Statistics, normalisation, masks:** M-S-TENSORPROD, M-LOWPASS, M-COV, M-NORM-TENSORPROD and M-MASK-TENSORPROD unchanged, with these orientations.
-- **Canonical set** (M-CANON). A block over \[0, 2π) holds each filter and its conjugate, as a 1D block with L\_a = 2 does. With n\_a the length of its axis, σ takes ℓ\_a to ℓ\_a + n\_a / 2 modulo n\_a, which for a 1D block is 1 − ℓ\_a. A scale is paired when each of its blocks at a wavelet scale is such a block, and keeps the orientations with ℓ\_a < n\_a / 2 in the first of them. So nothing is paired at a scale that takes the first 2D block at a wavelet scale; the scales that take it at its low-pass scale are paired, but the real one, with every block at its low-pass scale, and those that take a 1D block with L\_a = 1 at a wavelet scale. The counts are those of M-CANON, "Counts", with n\_a in place of L\_a.
-- **Counts.** With the default L\_a, for one channel, `mean` and `var` included:
-
-| Blocks | J | Orientation axes, 1.0.0 → here | computed, 1.0.0 → here | canonical, 1.0.0 → here | reals of `to_vector`, 1.0.0 → here |
-| --- | --- | --- | --- | --- | --- |
-| 2D+1D | (4, 6) | (4, 2), unchanged | 811,678, unchanged | 711,528, unchanged | 1,390,464, unchanged |
-| 2D+2D | (2, 2) | (4, 4) → (4, 8) | 101,382 → 718,662 | 77,694 → 484,766 | 149,230 → 949,262 |
-| 2D+2D | (3, 3) | (4, 4) → (4, 8) | 573,222 → 4,186,454 | 485,418 → 3,237,298 | 947,850 → 6,394,514 |
-| 1D+1D | (4, 6) | (2, 2) → (1, 2) | 118,894 → 20,662 | 15,612, unchanged | 28,692, unchanged |
-| 1D+1D+1D | (2, 2, 2) | (2, 2, 2) → (1, 2, 2) | 122,814 → 25,896 | 15,078, unchanged | 27,568, unchanged |
-
-  "1.0.0" is here its orientations, with the low-pass terms of LF6. With two 2D blocks the first layer doubles at the scales that take the second at a wavelet scale, and the canonical set grows by 6.2 to 6.7 times, S4 having up to 8 times more orientations. With 1D blocks alone, 4.7 to 5.8 times fewer coefficients are computed for the same canonical set.
-- **Changes values?** For tensor products with two or more 2D blocks: new coefficients, those of 1.0.0 keeping their values. With 1D blocks alone: the default L of the first block, hence the shape of the full grids, no value of the canonical set. No change for one 2D block with 1D blocks, nor for one block, but the default L of a product of one 1D block, 1 in place of 2, as for 1D data alone.
-- **Checked by** the tests of the oracle (`tests/spec/test_orientations_tensor_prod.py`):
-  - the filters that the oracle applies, read from its response to an impulse, hold every product of a wavelet of each block, or its conjugate, exactly once up to a conjugation of the whole, on eleven cases, among them 2D+2D, 2D+2D+1D, 1D+2D+2D, 2D+2D+2D, 1D+1D and 1D+1D+1D; with the orientations of 1.0.0, half of those of 2D+2D are missing and each of those of 1D+1D is there twice;
-  - on a periodic 2D+2D field of two channels, S1 (auto), S2, S3 and S4 at the wavelet scale equal means of maps filtered with 4D product kernels in Fourier space;
-  - the entries of 1.0.0 keep their values in 2D+2D, normalised by their own statistics and with a non-periodic block, to rounding, and every value is the same bit for bit in 2D+1D;
-  - each entry that the canonical set leaves out equals its kept entry, the kept entries are distinct, and the closed forms count them, in 2D+2D (periodic; not periodic with a mask), 2D+2D+1D and 1D+2D+2D; the table above.
-- **Not measured:** the time and the memory of the engine with these orientations.

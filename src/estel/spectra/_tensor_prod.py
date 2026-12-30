@@ -1,5 +1,5 @@
 """The bricks of the power spectrum of a tensor product of Cartesian blocks: its plan, the bins of
-its blocks, its filters and the four estimators (maths.md §3.12, M-PS-TENSORPROD; §1.19, M-PS-FREQ;
+its blocks, its filters and the four estimators (maths.md §3.13, M-PS-TENSORPROD; §1.19, M-PS-FREQ;
 task LF10).
 
 **The bins** are read per block: block a has those of its own geometry on its own sizes
@@ -52,7 +52,7 @@ from ._estimators import (
 
 LOWPASS_HALF_MAX_TENSOR_PROD = math.sqrt(2.0 * math.log(2.0))
 """h, with exp(-h²/2) = 1/2: the low-pass bin of a block is 1/2 where its first bin is 1/2 on its
-low-frequency side (maths.md §3.12, "The low-pass bin of a block")."""
+low-frequency side (maths.md §3.13, "The low-pass bin of a block")."""
 
 _CROPPING = ("pbc_mask", "pbc_nan_mask")
 """The estimators that crop the borders of the blocks."""
@@ -64,7 +64,7 @@ _CROPPING = ("pbc_mask", "pbc_nan_mask")
 @dataclass(frozen=True, eq=False)
 class SpectrumBlockTensorProd:
     """The bins of one block of a tensor product, its low-pass bin first where it has one
-    (maths.md §3.12, "Bins of a block", "The low-pass bin of a block"): n'_a bins, n_b + 1 or n_b.
+    (maths.md §3.13, "Bins of a block", "The low-pass bin of a block"): n'_a bins, n_b + 1 or n_b.
     Built by :func:`block_bins_tensor_prod`, cached; float64, read-only."""
 
     bins: SpectrumBinsCartesian
@@ -118,7 +118,7 @@ class SpectrumBlockTensorProd:
 
 
 def _lowpass_window(log_f: NDArray[np.float64], log_sigma: float) -> NDArray[np.float64]:
-    """W_φ(f) = exp(-f² / (2 sigma²)) at each ln f, 1 at f = 0, where ln f = -inf (§3.12)."""
+    """W_φ(f) = exp(-f² / (2 sigma²)) at each ln f, 1 at f = 0, where ln f = -inf (§3.13)."""
     found: NDArray[np.float64] = np.exp(-0.5 * np.exp(2.0 * (log_f - log_sigma)))
     return found
 
@@ -134,7 +134,7 @@ def block_bins_tensor_prod(
 ) -> SpectrumBlockTensorProd:
     """The :class:`SpectrumBlockTensorProd` of a block of the class ``geometry`` and of the sizes
     ``spatial_shape``: the bins of its geometry, after its low-pass bin with ``lowpass`` (maths.md
-    §3.12). With c_0 the centre of its first bin and Δ the width of its bins in ln f, W_φ is the
+    §3.13). With c_0 the centre of its first bin and Δ the width of its bins in ln f, W_φ is the
     Gaussian of sigma = c_0 e^(-hΔ) / h; its border is the rule of the block on W_φ read at the
     frequencies k / (2 N_max), as those of the other bins."""
     # A class is hashable; mypy reads the __hash__ of its instances.
@@ -168,7 +168,7 @@ def block_bins_tensor_prod(
 
 @dataclass(frozen=True)
 class SpectrumEstimatorPlanTensorProd:
-    """The static description of the power spectrum of a tensor product (maths.md §3.12): per
+    """The static description of the power spectrum of a tensor product (maths.md §3.13): per
     block, its number of bins, its J and its J_min, and the one estimator of the product. The
     counterpart of ``SpectrumEstimatorPlanCartesian``, held by the plan of
     ``STOperatorTensorProd``. Hashable."""
@@ -190,7 +190,7 @@ class SpectrumEstimatorPlanTensorProd:
     cropped: tuple[int, ...]
     """The blocks whose borders the estimator crops: the non-periodic ones, every block when all
     are periodic and the estimator was asked for by name; none for ``fft`` and ``nan_mask``
-    (maths.md §3.12, "Estimators")."""
+    (maths.md §3.13, "Estimators")."""
 
     @property
     def lowpass(self) -> bool:
@@ -230,7 +230,7 @@ class SpectrumEstimatorPlanTensorProd:
 
 def joint_shape_tensor_prod(n_bins: Sequence[int]) -> tuple[int, ...]:
     """The number of bins of each block, its low-pass bin included, from its n_b: n_b + 1 in a
-    product of two blocks or more, n_b in a product of one (maths.md §3.12, "One block")."""
+    product of two blocks or more, n_b in a product of one (maths.md §3.13, "One block")."""
     return tuple(int(n) + int(len(n_bins) >= 2) for n in n_bins)
 
 
@@ -244,7 +244,7 @@ def _per_block(value: object, n_blocks: int, name: str) -> list[Any]:
     if len(value) != n_blocks:
         raise ValueError(
             f"{name}={value!r}: pass one entry per block ({n_blocks}), or one value for every "
-            "block (maths.md §3.12)."
+            "block (maths.md §3.13)."
         )
     return list(value)
 
@@ -272,7 +272,7 @@ def build_spectrum_plan_tensor_prod(
     mask: NDArray[np.bool_] | None = None,
 ) -> SpectrumEstimatorPlanTensorProd:
     """The :class:`SpectrumEstimatorPlanTensorProd` of a product of blocks of the classes
-    ``geometries`` and the sizes ``block_shapes`` (maths.md §3.12): ``J`` holds the J of each block
+    ``geometries`` and the sizes ``block_shapes`` (maths.md §3.13): ``J`` holds the J of each block
     of the operator; ``n_bins`` and ``Jmin`` are one value for every block or one entry per block
     (``None`` for the default number of bins); ``method`` is one estimator for the product, or
     ``"auto"``, the choice of §1.9 with the data periodic when every block is, from ``pbc``, one
@@ -322,7 +322,7 @@ def build_spectrum_plan_tensor_prod(
 def _check_borders_tensor_prod(
     plan: SpectrumEstimatorPlanTensorProd, valid: NDArray[np.bool_] | None
 ) -> None:
-    """Raise, at construction, when a joint bin has no pixel to average (maths.md §3.12,
+    """Raise, at construction, when a joint bin has no pixel to average (maths.md §3.13,
     "Errors"): a border that covers a cropped block, 2 β ≥ its smallest size, or, with missing
     pixels, no observed pixel inside the borders. Each message says how to leave the spectrum
     out."""
@@ -337,7 +337,7 @@ def _check_borders_tensor_prod(
             raise ValueError(
                 f"spectrum estimator {plan.method!r}: the border of bin(s) {covered.tolist()} of "
                 f"block {a}, of sizes {plan.block_shapes[a]}, covers the whole block, so they have "
-                "no pixel to average (maths.md §3.12): use a larger block, fewer bins (n_bins), "
+                "no pixel to average (maths.md §3.13): use a larger block, fewer bins (n_bins), "
                 f"{other}or pass compute_PS=False."
             )
     if missing:
@@ -346,7 +346,7 @@ def _check_borders_tensor_prod(
             raise ValueError(
                 f"spectrum estimator {plan.method!r}: {empty.shape[0]} joint bin(s), the first "
                 f"{tuple(int(b) for b in empty[0])}, have no observed pixel inside their borders, "
-                "so there is nothing to average (maths.md §3.12): use larger data, fewer missing "
+                "so there is nothing to average (maths.md §3.13): use larger data, fewer missing "
                 f"pixels, {other}or pass compute_PS=False."
             )
 
@@ -378,7 +378,7 @@ def _pixels_per_bin(
 
 def _norms_tensor_prod(plan: SpectrumEstimatorPlanTensorProd) -> NDArray[np.float64]:
     """``plan.shape``: Z_b of each joint bin, the sum of its window over the modes: ∏_a Z⁽ᵃ⁾_{b_a},
-    and ∏_a Z⁽ᵃ⁾_φ - 1 for b = (0, …, 0), which leaves the mean out (maths.md §3.12), written
+    and ∏_a Z⁽ᵃ⁾_φ - 1 for b = (0, …, 0), which leaves the mean out (maths.md §3.13), written
     exp(Σ_a ln(1 + (Z⁽ᵃ⁾_φ - 1))) - 1 so that it loses nothing where every Z_φ is close to 1."""
     blocks = plan.blocks()
     norms = functools.reduce(np.multiply.outer, (block.norm for block in blocks))
@@ -458,7 +458,7 @@ def build_spectrum_filters_tensor_prod(
         if not fft:
             return backend.asarray(np.sqrt(table), _COMPLEX[dtype], device)
         # The number of modes that each one of the half plane stands for is that of the last
-        # axis of the product, applied once (maths.md §3.12, "On the half plane").
+        # axis of the product, applied once (maths.md §3.13, "On the half plane").
         table = table * block.bins.mode_weights if a == last else table
         return real(table.reshape(block.n_bins, -1))
 
@@ -536,7 +536,7 @@ def estimate_bands_tensor_prod(
     """``pbc_mask``, ``nan_mask`` and ``pbc_nan_mask``: ``(Nb, n_pairs, n_joint)``, PS_b =
     N_pix / Σ_n w[n] · (1/Z_b) Σ_n w[n] f_{b,c₁}[n] f_{b,c₂}[n], w the hard masks of the cropped
     blocks times the observed pixels, f_b = FFT⁻¹(x̂ √W_b) of each map, its missing pixels filled
-    with the mean of its valid ones (maths.md §3.12, "Estimators").
+    with the mean of its valid ones (maths.md §3.13, "Estimators").
 
     Depth first over the bins of the blocks but the last, whose bins are computed together: the
     map filtered along the blocks 0 … a serves every joint bin that starts with the same bins. One

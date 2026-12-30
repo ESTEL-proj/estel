@@ -128,14 +128,10 @@ def values_tensor_prod(
     x = data.array
     if filters.valid is not None:
         x = xp.where(filters.valid, x, xp.zeros_like(x))
-    raw = x
-    x, sums, mean_pre_std, std_pre_std = field_moments(
+    x, field, sums, mean_pre_std, std_pre_std = field_moments(
         x, filters.moments, loop.moments_denominator, axes, plan.standardize
     )
     moments = _divide_level(backend, sums, _loop._global_sum)
-    # The field of the spectrum, as on single-domain data: after the standardisation, not centred
-    # without it (maths.md M-COV, "The data mean, first").
-    field = x if plan.standardize else raw
 
     # The first layer, every scale of S1 and S2 in lexicographic order: W_j x, (Nb, L'_{B-1},
     # …, L'_0, Nc, *spatial at level j), the orientations in reverse block order.

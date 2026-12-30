@@ -45,7 +45,7 @@ Its frequencies are in cycles per pixel. The 2D functions of M-PS-2D, the rule o
 stay beside them, compared with STL's fixtures, and so do the 1D functions of M-PS-1D, which give
 the same values on an even size. Then its tensor products
 (``spec_lowpass_window_frequency_tensor_prod``, ``spec_spectrum_bins_frequency_tensor_prod``,
-``spec_spectra_frequency_tensor_prod``), those of the library too (M-PS-TENSORPROD, §3.12), which
+``spec_spectra_frequency_tensor_prod``), those of the library too (M-PS-TENSORPROD, §3.13), which
 ``tensor_prod.spec_apply_tensor_prod`` calls; ``spec_spectra_frequency_1d`` calls the last one for a
 product of one block.
 """

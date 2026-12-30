@@ -110,7 +110,9 @@ def test_jvp_and_hvp_through_reduce_and_to_vector(backend: Backend) -> None:
             data.with_array(array), operator.plan, operator.filters, norm="self"
         )
         reduced = stats.reduce(iso=True, angular_fourier=True, scale_cosine=True)
-        return backend.xp.concat([reduced.to_vector(), stats.select(c1=1).to_vector()])
+        angular = stats.reduce(angular_fourier=True)  # over [0, 2π) (M-RED-CONJUGATION)
+        parts = (reduced, angular, stats.select(c1=1))
+        return backend.xp.concat([found.to_vector() for found in parts])
 
     x = data.array
     v = direction_like(backend, x, seed=1)

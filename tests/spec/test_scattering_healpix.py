@@ -48,7 +48,7 @@ FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 pytestmark = pytest.mark.maths(
     "M-DATA-HEALPIX", "M-MASK-HEALPIX", "M-DEF-HEALPIX", "M-MEAN", "M-MOM", "M-STD", "M-W1", "M-S1",
     "M-S2", "M-S3", "M-S4", "M-CHAN", "M-ORDER", "M-NORM", "M-RED-ISO", "M-RED-ANG",
-    "M-RED-SCALE", "M-FLAT", "M-CANON",
+    "M-RED-SCALE", "M-RED-CONJUGATION", "M-FLAT", "M-CANON",
 )  # fmt: skip
 
 # Channel 1 has cross statistics but no auto statistics (OP-30).
@@ -91,18 +91,20 @@ def _compare(actual: STStatistics, expected: dict[str, Any], scale: float) -> No
 
 def _reduced(normalized: dict[str, Any], chain: dict[str, Any]) -> dict[str, Any]:
     """The oracle's reductions of ``chain``, in the order of M-ORDER, with the terms at the
-    low-pass scale J as M-LOWPASS says, and their vector."""
+    low-pass scale J as M-LOWPASS says, and their vector, the canonical set of the reduced
+    statistics (M-RED-CONJUGATION). Every pair of channels."""
     out = normalized
     iso = bool(chain.get("iso"))
     if iso:
-        out = common.spec_iso_lowpass(out)
+        out = common.spec_iso_conjugation(out, rotation=True)
     if chain.get("angular_fourier"):
-        out = common.spec_angular_fourier_lowpass(
-            out, chain.get("angular_harmonics"), after_iso=iso
-        )
+        harmonics = chain.get("angular_harmonics")
+        out = common.spec_angular_fourier_conjugation(out, harmonics, iso, rotation=True)
     if chain.get("scale_cosine"):
         out = common.spec_scale_cosine_lowpass(out, chain.get("scale_harmonics"), chain.get("dj"))
-    return {**out, "vector": common.spec_flatten(out, flatten_complex=True)}
+    _, nc, _, n_scales, n_gauges = normalized["S1"].shape
+    sets = common.spec_canonical_sets_reduced(n_scales - 1, n_gauges, True, nc, **chain)
+    return {**out, "vector": common.spec_flatten_canonical(out, sets)}
 
 
 def _check(

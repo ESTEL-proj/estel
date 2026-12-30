@@ -109,11 +109,12 @@ of its tables, and the one function of every geometry, ``_check_empty_means``, w
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -121,6 +122,7 @@ from numpy.typing import NDArray
 from .._config import FloatDType
 from ..backend._protocol import Backend
 from ..data._base import Data
+from ..data._moments import Standardization
 from ..spectra._estimators import (
     SpectrumEstimatorPlanCartesian,
     build_spectrum_plan_cartesian,
@@ -321,8 +323,9 @@ class _SharedFields:
     """``cross_matrix``, read-only, ``(Nc, Nc)``, upper triangle (M-CHAN)."""
     pairs: ChannelPairs
     """The channel pairs of each family (M-CHAN)."""
-    standardize: bool
-    """Whether each map is standardised before the transform (M-STD)."""
+    standardize: Standardization
+    """Whether the maps are standardised before the transform, each by its own mean and standard
+    deviation, True, or by one of each per channel for the batch, ``"batch"`` (M-STD)."""
 
 
 class STPlan(_SharedFields):
@@ -383,6 +386,17 @@ class STPlan(_SharedFields):
         if not isinstance(other, STPlan):
             return NotImplemented
         return type(self) is type(other) and self._key == other._key
+
+    def _with_standardize(self, standardize: Standardization) -> Self:
+        """This plan with another ``standardize``, the only field that depends on it with the
+        fourth entry of the key (LF58)."""
+        key = (*self._key[:3], standardize, *self._key[4:])
+        found: Self = dataclasses.replace(
+            self,  # type: ignore[type-var]  # both plans are dataclasses
+            standardize=standardize,
+            _key=key,
+        )
+        return found
 
     def _check_normalization(self, norm: str) -> None:
         """Raise unless the statistics of this plan can be normalised by ``norm``: ``"self"``
@@ -459,8 +473,9 @@ class _PlanFieldsSingleDomain:
     """``cross_matrix``, read-only, ``(Nc, Nc)``, upper triangle (M-CHAN)."""
     pairs: ChannelPairs
     """The channel pairs of each family (M-CHAN)."""
-    standardize: bool
-    """Whether each map is standardised before the transform (M-STD)."""
+    standardize: Standardization
+    """Whether the maps are standardised before the transform, each by its own mean and standard
+    deviation, True, or by one of each per channel for the batch, ``"batch"`` (M-STD)."""
     wavelets: WaveletPlanSingleDomain
     """The static part of the wavelet operator (reference, §2.3): the levels and their shapes, the
     low-pass filter and how it is realised, the masks and reweighting maps, and the rules of
@@ -566,6 +581,13 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         keeps the first: 1D data with L = 2 (maths.md M-WAV-1D; M-CANON, "Conjugate
         orientations")."""
         return self.geometry._geometry == "1d" and self.L == 2
+
+    @property
+    def rotating(self) -> bool:
+        """Whether the orientations are rotations of one filter that cover [0, π), the filter
+        turned by π being the conjugate: those of 2D data and the gauges of HEALPix data. On 1D
+        data a second orientation is the conjugate filter (maths.md M-RED-CONJUGATION)."""
+        return self.geometry._geometry != "1d"
 
     def arms_at(self, j3: int) -> tuple[tuple[int], ...]:
         """The orientations of each arm of the scale ``j3`` of :attr:`second_layer`, as the rows
@@ -706,7 +728,7 @@ def build_plan_single_domain(
     *,
     kernel_size: int | None = None,
     cross_matrix: Any = None,
-    standardize: bool = False,
+    standardize: bool | str = False,
     compute_PS: bool | None = False,  # noqa: N803 (STL's name)
     n_bins: int | None = None,
     Jmin: int = 0,  # noqa: N803 (STL's name)
@@ -737,7 +759,7 @@ def build_plan_with_tables_single_domain(
     *,
     kernel_size: int | None = None,
     cross_matrix: Any = None,
-    standardize: bool = False,
+    standardize: bool | str = False,
     compute_PS: bool | None = False,  # noqa: N803 (STL's name)
     n_bins: int | None = None,
     Jmin: int = 0,  # noqa: N803 (STL's name)
@@ -781,7 +803,7 @@ def build_plan_with_tables_single_domain(
         data, J, L, kernel_size=kernel_size
     )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
-    _check_standardize(standardize)
+    standardization = _check_standardize(standardize)
     pairs = channel_pairs(matrix)
     spectrum = _spectrum_single_domain(wavelets, J, compute_PS, n_bins, Jmin, spectrum_method)
     # The wavelet scales, then the low-pass scale J (M-LOWPASS).
@@ -829,7 +851,7 @@ def build_plan_with_tables_single_domain(
         n_channels=data.n_channels,
         cross_matrix=matrix,
         pairs=pairs,
-        standardize=bool(standardize),
+        standardize=standardization,
         wavelets=wavelets,
         scales=scales,
         s3_pairs=s3_pairs,
@@ -850,7 +872,7 @@ def build_plan_with_tables_single_domain(
             wavelets,
             data.n_channels,
             matrix.tobytes(),
-            bool(standardize),
+            standardization,
             spectrum,
         ),
         spectrum=spectrum,
@@ -1046,12 +1068,18 @@ class STPlanTensorProd(STPlan):
 
     @property
     def paired(self) -> tuple[bool, ...]:
-        """For each block, whether its two orientations are a filter and its conjugate: a 1D block
-        with L_a = 2 (maths.md M-WAV-1D; M-CANON, "Conjugate orientations")."""
+        """For each block, whether its orientations hold each filter and its conjugate: a 1D block
+        with L_a = 2 (maths.md M-WAV-1D; M-CANON, "Conjugate orientations"), a 2D block with its
+        orientations over [0, 2π) (M-ORIENT-TENSORPROD, "Canonical set")."""
         return tuple(
-            g._geometry == "1d" and size == 2
-            for g, size in zip(self.block_geometries, self.L, strict=True)
+            block.full_turn or (block.ndim == 1 and block.L == 2) for block in self.wavelets.blocks
         )
+
+    @property
+    def orientations(self) -> tuple[int, ...]:
+        """The length of the orientation axis of each block: L_a, or 2 L_a for a 2D block after the
+        first (maths.md M-ORIENT-TENSORPROD)."""
+        return self.wavelets.orientations
 
     geometry: type[Data]
     """``DataTensorProd``."""
@@ -1064,7 +1092,8 @@ class STPlanTensorProd(STPlan):
     J: tuple[int, ...]
     """J_a, the number of wavelet scales of each block."""
     L: tuple[int, ...]
-    """L_a, the number of orientations of each block."""
+    """L_a, the number of orientations of each block, over [0, π) for a 2D block; the length
+    of its axis is that of :attr:`orientations`."""
     kernel_size: int
     """K, the size of the wavelet kernels, the same in every block (M-W1-TENSORPROD)."""
     spatial_shape: tuple[int, ...]
@@ -1075,8 +1104,9 @@ class STPlanTensorProd(STPlan):
     """``cross_matrix``, read-only, ``(Nc, Nc)``, upper triangle (M-CHAN)."""
     pairs: ChannelPairs
     """The channel pairs of each family (M-CHAN)."""
-    standardize: bool
-    """Whether each map is standardised before the transform (M-MOM, M-STD)."""
+    standardize: Standardization
+    """Whether the maps are standardised before the transform, each by its own mean and standard
+    deviation, True, or by one of each per channel for the batch, ``"batch"`` (M-STD)."""
     loop: LoopTensorProd
     """The static description of the loop (``_tensor_prod``; task T3.2): per scale, the
     windows and denominators of S1 and S2; per scale j3 of J', the arms, the crops of the
@@ -1093,7 +1123,7 @@ class STPlanTensorProd(STPlan):
     scale included (M-IDX-TENSORPROD, M-LOWPASS)."""
     _key: tuple[Any, ...] = field(repr=False)
     spectrum: SpectrumEstimatorPlanTensorProd | None = None
-    """The power spectrum of the statistics (maths.md §3.12), or ``None`` when they do not hold it
+    """The power spectrum of the statistics (maths.md §3.13), or ``None`` when they do not hold it
     (``compute_PS=False``): computed after the loop, on the field after the standardisation, the
     last floats of the buffer, as on single-domain data."""
 
@@ -1155,7 +1185,7 @@ class STPlanTensorProd(STPlan):
     def orientations_at(self, scale: tuple[int, ...]) -> tuple[int, ...]:
         """The orientation shape of the chunks of S1 and S2 at the multi-index ``scale``
         (``statistics._grid.orientations_at_tensor_prod``)."""
-        return orientations_at_tensor_prod(scale, self.J, self.L)
+        return orientations_at_tensor_prod(scale, self.J, self.orientations)
 
     @property
     def mask(self) -> NDArray[np.bool_] | None:
@@ -1213,7 +1243,7 @@ class STPlanTensorProd(STPlan):
             buffer,
             layout,
             auto_scales_tensor_prod(self),
-            int(np.prod(self.L, dtype=np.int64)),
+            int(np.prod(self.orientations, dtype=np.int64)),
             ref_batch_mean,
             blocks_tensor_prod(self),
             None if self.spectrum is None else spectrum_reference_of(self.spectrum, self.pairs),
@@ -1247,7 +1277,7 @@ def build_statistics_plan_tensor_prod(
     *,
     kernel_size: int | None = None,
     cross_matrix: Any = None,
-    standardize: bool = False,
+    standardize: bool | str = False,
     compute_PS: bool | None = False,  # noqa: N803 (STL's name)
     n_bins: Any = None,
     Jmin: Any = 0,  # noqa: N803 (STL's name)
@@ -1261,7 +1291,7 @@ def build_statistics_plan_tensor_prod(
     crop widths and mean denominators, is built here too (:attr:`STPlanTensorProd.loop`).
 
     With ``compute_PS`` (``None``: the default of ``STOperatorTensorProd``, which is True), the
-    statistics also hold the power spectrum (maths.md §3.12), with ``n_bins`` and ``Jmin``, one
+    statistics also hold the power spectrum (maths.md §3.13), with ``n_bins`` and ``Jmin``, one
     value for every block or one per block, and the estimator ``spectrum_method``
     (:func:`build_spectrum_plan_tensor_prod`); without it, these options keep their defaults.
 
@@ -1281,7 +1311,7 @@ def build_statistics_plan_tensor_prod(
             f"the statistics of a tensor product take a DataTensorProd, got "
             f"{type(data).__name__}; for 1D, 2D and HEALPix data, use build_plan_single_domain."
         )
-    _check_standardize(standardize)
+    standardization = _check_standardize(standardize)
     # The low-pass filter of every block (M-LOWPASS) comes with their plans.
     wavelets = build_wavelet_plan_tensor_prod(cast(Any, data), J, L, kernel_size=kernel_size)
     # Before the loop, whose tables are long to build: its options are checked first.
@@ -1334,7 +1364,7 @@ def build_statistics_plan_tensor_prod(
         n_channels=data.n_channels,
         cross_matrix=matrix,
         pairs=pairs,
-        standardize=bool(standardize),
+        standardize=standardization,
         loop=loop,
         first_layer=tuple(tuple(js) for js in scales),
         s3=tuple(tuple((j2, j3) for j3 in js for j2 in range(j3 + 1)) for js in scales),
@@ -1346,7 +1376,7 @@ def build_statistics_plan_tensor_prod(
             wavelets,
             data.n_channels,
             matrix.tobytes(),
-            bool(standardize),
+            standardization,
             spectrum,
         ),
         spectrum=spectrum,
@@ -1518,9 +1548,16 @@ def _cross_matrix(matrix: Any, n_channels: int) -> NDArray[np.bool_]:
     return upper
 
 
-def _check_standardize(standardize: object) -> None:
-    if not isinstance(standardize, bool | np.bool_):
-        raise TypeError(f"standardize={standardize!r}: pass True or False.")
+def _check_standardize(standardize: object) -> Standardization:
+    """``standardize`` as the plan holds it: True, False or ``"batch"`` (M-STD)."""
+    if isinstance(standardize, bool | np.bool_):
+        return bool(standardize)
+    if isinstance(standardize, str) and standardize == "batch":
+        return "batch"
+    raise TypeError(
+        f"standardize={standardize!r}: pass True, each map by its own mean and standard "
+        'deviation, "batch", one of each per channel for the whole batch, or False.'
+    )
 
 
 _MEAN_FAMILIES = {"moments": "mean and var", "S1": "S1 and S2", "S3": "S3", "S4": "S4"}

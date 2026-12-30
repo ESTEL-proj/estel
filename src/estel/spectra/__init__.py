@@ -1,5 +1,5 @@
 """Spectra: the bricks of the power spectrum of 1D and 2D data and of their tensor products
-(transfer document, Part II, §12.8; maths.md §1.9, §1.19, §2.7, §3.12; tasks T4.1, T4.6, LF10
+(transfer document, Part II, §12.8; maths.md §1.9, §1.19, §2.7, §3.13; tasks T4.1, T4.6, LF10
 and LF49).
 
 ``_bins.py`` holds the log-Gaussian bins, their normalisation, the borders of the non-periodic

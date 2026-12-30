@@ -1,4 +1,4 @@
-"""Spec parity of the power spectrum of tensor products (LF10; maths.md §3.12, M-PS-TENSORPROD;
+"""Spec parity of the power spectrum of tensor products (LF10; maths.md §3.13, M-PS-TENSORPROD;
 §1.19, M-PS-FREQ): the bricks of ``spectra._tensor_prod`` against the oracle
 ``spec_spectra_frequency_tensor_prod``, and ``STOperatorTensorProd`` with the spectrum against
 ``spec_apply_tensor_prod``: the normalisation, the vector, the files, the errors.
@@ -220,6 +220,61 @@ def test_reference_of_another_field_and_selected_pairs() -> None:
     )
     assert np.isnan(full["PS"][:, 0, 0]).all()
     assert_parity(grid, full["PS"])
+
+
+@pytest.mark.maths("M-ORIENT-TENSORPROD", "M-CANON")
+def test_the_spectrum_beside_the_orientations_of_two_2d_blocks() -> None:
+    """On 2D + 2D, whose second block has 2 L orientations (LF63), the statistics with the spectrum
+    equal the oracle, the vector included, and the spectrum is that of its own oracle, which
+    knows no orientation."""
+    field = _field((1, 2, 8, 8, 8, 8), 4)
+    data = DataTensorProd(field, [Data2D, Data2D], pbc=[True, True])
+    stats = _operator(data, [2, 2], [1, 1]).apply(data)
+    oracle = spec.spec_apply_tensor_prod(
+        field, (2, 2), [True, True], [2, 2], [1, 1], compute_PS=True, flatten=True
+    )
+    assert stats.full_grid("S1").shape[-2:] == (1, 2)
+    for family in ("S1", "S2", "PS"):
+        assert_parity(_numpy(stats.full_grid(family)), oracle[family])
+    assert_parity(_numpy(stats.to_vector()), oracle["vector"])
+    raw = _operator(data, [2, 2], [1, 1], standardize=False).apply(data, norm="none")
+    alone = spectra.spec_spectra_frequency_tensor_prod(field, (2, 2), (True, True), [2, 2])
+    assert_parity(_numpy(raw.full_grid("PS")), alone["PS"])
+
+
+@pytest.mark.maths("M-STD", "M-NORM")
+@pytest.mark.parametrize("batch_mean", [False, True], ids=["per-map", "batch-mean"])
+def test_the_spectrum_of_maps_standardised_together(batch_mean: bool) -> None:
+    """With ``standardize="batch"`` (LF58) the spectrum is that of the maps standardised by one mean
+    and one deviation per channel, not of each map standardised on its own: it, its reference
+    sigma_PS and the vector equal the oracle on the batch standardised here by the definition of
+    M-STD ("Over the batch"), with missing pixels and one block open, on three maps of different
+    means and amplitudes."""
+    scale = np.array([1.0, 2.0, 5.0]).reshape(3, 1, 1, 1)
+    field, mask = scale * (_field((3, 2, 16, 16), 6) + 1.0), _hole((16, 16))
+    seen = field[:, :, ~mask]  # (Nb, Nc, valid pixels)
+    mean = seen.mean(axis=2).mean(axis=0)[:, None, None]
+    deviation = np.sqrt(((seen - mean[..., 0]) ** 2).mean(axis=2).mean(axis=0))[:, None, None]
+    data = _data(field, (False, True), mask)
+    stats = _operator(data, standardize="batch").apply(data, ref_batch_mean=batch_mean)
+    oracle = spec.spec_apply_tensor_prod(
+        (field - mean) / deviation,
+        (1, 1),
+        [False, True],
+        mask=mask,
+        standardize=False,
+        ref_batch_mean=batch_mean,
+        compute_PS=True,
+        flatten=True,
+    )
+    assert_parity(_numpy(stats.full_grid("PS")), oracle["PS"])
+    assert_parity(_numpy(stats.to_vector()), oracle["vector"])
+    assert stats._reference is not None
+    assert_parity(_numpy(stats._reference.ps_sqrt), oracle["reference"]["sigma_PS"])
+    per_map = _operator(data).apply(data, ref_batch_mean=batch_mean)
+    assert per_map._reference is not None
+    far = np.abs(_numpy(per_map._reference.ps_sqrt) - oracle["reference"]["sigma_PS"])
+    assert np.nanmax(far) > 0.1  # the maps differ: the two standardisations are not the same
 
 
 def test_files_centres_and_statistics_without_the_spectrum(tmp_path: Path) -> None:

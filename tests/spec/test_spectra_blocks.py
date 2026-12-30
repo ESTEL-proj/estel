@@ -1,5 +1,5 @@
 """The oracle of the power spectrum of 1D data (LF10; maths.md §2.7, M-PS-1D) and of tensor
-products (§3.12, M-PS-TENSORPROD), with the frequencies of M-PS-2D and M-PS-1D in the blocks: the
+products (§3.13, M-PS-TENSORPROD), with the frequencies of M-PS-2D and M-PS-1D in the blocks: the
 library follows M-PS-FREQ on products (``test_spectra_operator_tensor_prod.py``). Since LF49 the
 engine of 1D data is compared with ``spec_spectra_frequency_1d`` (M-PS-FREQ;
 ``test_spectra_operator.py``), which equals the oracle of M-PS-1D on an even size

@@ -625,10 +625,23 @@ class WaveletPlanCartesian(WaveletPlanSingleDomain):
     bump-steerable bank, the border rule of a regular grid and its filters,
     :class:`WaveletFiltersCartesian`. Built by :func:`build_wavelet_plan_single_domain`."""
 
+    full_turn: bool = False
+    """Whether the orientations cover [0, 2π) instead of [0, π): the 2D blocks of a tensor product
+    after the first (maths.md M-ORIENT-TENSORPROD), never 1D or 2D data. ``L`` stays the number of
+    orientations over [0, π), which sets the kernels and their windows."""
+
+    @property
+    def n_orientations(self) -> int:
+        """The length of the orientation axis: L, or 2 L with :attr:`full_turn`."""
+        return 2 * self.L if self.full_turn else self.L
+
     def bank(self) -> NDArray[np.complex128]:
-        """The wavelet bank, ``(L, *kernel)``, NumPy complex128 (M-WAV-2D, M-WAV-1D). Raises a
-        ``ValueError`` when the geometry has no bank with ``L`` orientations."""
-        return wavelet_bank_cartesian(self.ndim, self.L, self.kernel_size)
+        """The wavelet bank, ``(n_orientations, *kernel)``, NumPy complex128 (M-WAV-2D, M-WAV-1D);
+        with :attr:`full_turn`, the L kernels, then their conjugates, the kernels turned by π
+        (M-ORIENT-TENSORPROD). Raises a ``ValueError`` when the geometry has no bank with ``L``
+        orientations."""
+        half = wavelet_bank_cartesian(self.ndim, self.L, self.kernel_size)
+        return np.concatenate([half, np.conj(half)]) if self.full_turn else half
 
     def _build_filters(
         self, backend_name: str, dtype: FloatDType, device: Any, tables: Any = None
@@ -817,6 +830,7 @@ def _wavelet_plan_cartesian(
     size: int,
     *,
     lowpass: bool,
+    full_turn: bool = False,
 ) -> WaveletPlanCartesian:
     """The :class:`WaveletPlanCartesian` of a Cartesian ``geometry`` with the static metadata
     given, and J, L and K already validated: of data (:func:`build_wavelet_plan_single_domain`),
@@ -826,7 +840,8 @@ def _wavelet_plan_cartesian(
     (maths.md M-LOWPASS): True for 1D and 2D data and for every block of a tensor product
     (M-LP), as every caller of ESTEL passes it. False is kept for the tests that need the index
     sets without the low-pass scale; there is no default, so that no caller drops the filter
-    by omission."""
+    by omission. ``full_turn`` is :attr:`WaveletPlanCartesian.full_turn`, for the blocks of a
+    tensor product."""
     ndim = cast(int, geometry.ndim)  # the class constant of a Cartesian geometry
     scale_levels, lowpass_level, levels = _levels_cartesian(n_scales, lowpass)
     # The blocks of a tensor product hold no mask: the masks of the product grid are those of
@@ -873,7 +888,9 @@ def _wavelet_plan_cartesian(
             scale_levels,
             levels,
             lowpass_level,
+            full_turn,
         ),
+        full_turn=full_turn,
     )
 
 

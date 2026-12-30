@@ -42,6 +42,7 @@ from ._base import (
     _promote,
     _to_backend,
     _validate_mask,
+    leading_axes,
 )
 from ._moments import _is_complex
 from ._static import StaticArray
@@ -177,7 +178,8 @@ class DataHealpix(Data):
         if partition is not None:
             raise ValueError(f"DataHealpix(partition={partition!r}): {_PARTITION_ADVICE}")
         backend_name = _registry.get_backend()
-        values = _promote(_to_backend(array, backend_name, cls), cls)
+        given = _to_backend(array, backend_name, cls)
+        values = _promote(given, cls)
         n_pix = int(values.shape[-1])
         if cell_ids is None:
             found_depth = _full_sky_depth(n_pix, depth)
@@ -188,7 +190,9 @@ class DataHealpix(Data):
         backend = _registry.current_backend()
         nan = np.asarray(backend.to_numpy(backend.xp.isnan(values)), dtype=bool)
         full_mask = _validate_mask(mask, nan, values.shape, backend, cls)
-        self._set(values, full_mask, static_ids is None, backend_name, (found_depth, static_ids))
+        meta = (found_depth, static_ids)
+        leading = leading_axes(len(given.shape) - 1)
+        self._set(values, full_mask, static_ids is None, backend_name, meta, leading)
 
     @classmethod
     def _accepted_shapes(cls) -> str:

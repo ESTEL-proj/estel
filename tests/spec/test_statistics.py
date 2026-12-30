@@ -67,6 +67,7 @@ pytestmark = pytest.mark.maths(
     "M-RED-ISO",
     "M-RED-ANG",
     "M-RED-SCALE",
+    "M-RED-CONJUGATION",
     "M-FLAT",
     "M-LOWPASS",
 )
@@ -197,7 +198,7 @@ def _check_case(
     # norm="ref": a second field, normalised by the reference of the first.
     _compare(loaded, oracle(other, norm="ref", ref=reference), scale)
 
-    # The reductions and the vector of the reduced statistics (M-FLAT): through the whole of
+    # The reductions and the vector of the reduced statistics: through the whole of
     # apply (M-ORDER), or derived from the first oracle result, function by function.
     for chain in reductions:
         reduced = stored.reduce(**chain)
@@ -206,24 +207,33 @@ def _check_case(
                 target, norm="self", ref_batch_mean=ref_batch_mean, flatten=True, **chain
             )
         else:
-            expected = _reduced(normalized, chain)
+            expected = _reduced(normalized, chain, ndim == 2, cross_matrix)
         _compare(reduced, expected, scale)
         assert_parity(np.asarray(reduced.to_vector()), expected["vector"])
 
 
-def _reduced(normalized: dict[str, Any], chain: dict[str, Any]) -> dict[str, Any]:
+def _reduced(
+    normalized: dict[str, Any],
+    chain: dict[str, Any],
+    rotation: bool,
+    cross_matrix: NDArray[np.bool_] | None,
+) -> dict[str, Any]:
     """The oracle's reductions of ``chain`` applied to normalised statistics, in the order of
-    M-ORDER, and the vector of the result."""
+    M-ORDER, and the vector of the result, its canonical set (M-RED-CONJUGATION)."""
     out = normalized
     iso = bool(chain.get("iso"))
     if iso:
-        out = common.spec_iso_lowpass(out)
+        out = common.spec_iso_conjugation(out, rotation=rotation)
     if chain.get("angular_fourier"):
         harmonics = chain.get("angular_harmonics")
-        out = common.spec_angular_fourier_lowpass(out, harmonics, after_iso=iso)
+        out = common.spec_angular_fourier_conjugation(out, harmonics, iso, rotation=rotation)
     if chain.get("scale_cosine"):
         out = common.spec_scale_cosine_lowpass(out, chain.get("scale_harmonics"), chain.get("dj"))
-    return {**out, "vector": common.spec_flatten(out, flatten_complex=True)}
+    _, nc, _, n_scales, n_orient = normalized["S1"].shape
+    sets = common.spec_canonical_sets_reduced(
+        n_scales - 1, n_orient, rotation, nc, cross_matrix, **chain
+    )
+    return {**out, "vector": common.spec_flatten_canonical(out, sets)}
 
 
 @pytest.mark.parametrize("pbc", [True, False], ids=["periodic", "open"])

@@ -183,10 +183,6 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
     # default, True, which their manifest entries do not record.
     assert result.manifest["prefilter_nyquist"] == p.get("prefilter_Nyquist", True)
     field = backend.to_numpy(result.field)
-    if healpix:
-        # A DataHealpix target keeps its channel axis, (1, Npix); STL, given an array, returns
-        # (Npix,) (M-SYN-OUT, OP-75; decision 8 on #169).
-        field = field[0]
     if compares(case, SINGLE, "field"):
         assert_parity(field, fixture["field"], "float64")
 
@@ -206,11 +202,11 @@ def test_operators_and_start_with_the_spectrum(
     assert compute_ps == 1
     filtered = nyquist_filter(backend, backend.asarray(fixture["target"], "float64"))
     target = Data2D(filtered, pbc=True)
-    setup = _maps_setup(backend, target, (1, 1, *target.shape[2:]), True, True, {"J": J})
-    for operator in (setup.target_op, setup.running_op):
-        spectrum = cast(STPlanSingleDomain, operator.plan).spectrum
+    setup = _maps_setup(target, 1, target.shape[2:], True, True, {"J": J})
+    for plan in (setup.stats._plan, setup.running_op.plan):
+        spectrum = cast(STPlanSingleDomain, plan).spectrum
         assert spectrum is not None
-        assert operator.J == J
+        assert plan.J == J
         assert (spectrum.J, spectrum.n_bins, spectrum.Jmin, spectrum.method) == (
             J_PS,
             n_bins,
