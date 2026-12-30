@@ -1,7 +1,7 @@
 Median over three seeds (smallest to largest). The two columns "Final field" score the field after the pre-filter of the version whose loss it is: the power that chunk 8 leaves beyond the disc is not in them.
 
 | Target | Variant | Loss after 10 | Loss after 30 | Loss after 100 | Another realisation | Final field, loss of chunk 8 | Final field, loss of chunk 9 | Variance inside the disc, over the target's | Variance beyond it, over the field's |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Gaussian, index 0 (white), 64 × 64 | before (chunk 8) | 4.49 (3.77 to 4.81) | 1.36 (1.06 to 1.44) | 0.387 (0.297 to 0.424) | 24.4 | 0.388 (0.297 to 0.425) | 0.396 (0.316 to 0.438) | 0.989 (0.982 to 1) | 0.000728 (0.00069 to 0.00131) |
 | Gaussian, index 0 (white), 64 × 64 | new start only | 4.28 (4.12 to 4.33) | 1.31 (1.06 to 1.41) | 0.362 (0.283 to 0.418) | 24.4 | 0.384 (0.302 to 0.438) | 0.362 (0.283 to 0.418) | 1.03 (1.01 to 1.06) | 1.79e-14 (1.78e-14 to 1.96e-14) |
 | Gaussian, index 0 (white), 64 × 64 | after (chunk 9) | 2.36 (2.28 to 2.46) | 0.653 (0.581 to 0.749) | 0.246 (0.194 to 0.257) | 24.4 | 0.269 (0.22 to 0.285) | 0.246 (0.194 to 0.257) | 1.08 (1.06 to 1.08) | 1.41e-15 (1.39e-15 to 1.43e-15) |

@@ -317,7 +317,7 @@ def table(runs, root):
              "| Target | Variant | " + " | ".join(f"Loss after {i}" for i in its)
              + " | Another realisation | Final field, loss of chunk 8 | Final field, loss of chunk 9 "
              "| Variance inside the disc, over the target's | Variance beyond it, over the field's |",
-             "| --- " * 9 + "|"]
+             "| --- " * 10 + "|"]
 
     def cell(values):
         a = np.array(values, dtype=float)
