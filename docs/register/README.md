@@ -183,7 +183,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF45](LF45.md) | Sibling operators | — | — | New feature |
 | [LF66](LF66.md) | The fully low-passed field alone in tensor products | — | when it is needed, and whether it replaces LF6's set in tensor products or is offered beside it | New feature |
 | [LF68](LF68.md) | Angular and scale transforms on tensor products | — | block by block, or another definition if LF27 changes the order of product scales | Mathematical choice |
-| [LF69](LF69.md) | Statistics beyond the Nyquist disk | — | the radial bins and the wavelets that cover the corners, and the sample variance they accept; whether the scale space of the synthesis model then extends beyond the disk (LF59) | New feature |
+| [LF69](LF69.md) | Statistics beyond the Nyquist disk | — | the radial bins and the wavelets that cover the corners, and the sample variance they accept; whether the scale space of the synthesis model then extends beyond the disk (LF59); for the spectrum alone: whether it is binned up to the corners, ahead of the wavelets, as an option or by default | New feature |
 
 ### Can be treated
 
