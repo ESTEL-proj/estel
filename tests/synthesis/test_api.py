@@ -27,9 +27,8 @@ from estel import Data1D, Data2D, DataHealpix, STOperator, _config
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_filter
 from estel.statistics._arrays import device_of
-from estel.synthesis import _checkpoints
+from estel.synthesis import _api, _checkpoints
 from estel.synthesis._api import _maps_setup, _running_data, _start
-from estel.synthesis._init import standardize_target
 from tests._statistics import statistics_of
 
 pytestmark = pytest.mark.maths(
@@ -61,7 +60,7 @@ def _sky(n_batch: int = 1, n_channels: int = 1, seed: int = 0) -> np.ndarray:
 
 
 def test_from_maps_runs_and_reports(backend: Backend) -> None:
-    """The result: the fields with STL's axes (M-SYN-OUT, OP-75), de-standardised with the
+    """The result: the fields with the axes of the target (M-SYN-OUT), de-standardised with the
     target's mean and standard deviation, the losses, the two counts (OP-74), the manifest."""
     target = _maps()
     result = estel.synthesize_from_maps(target[0, 0], max_iter=4, **SMALL)
@@ -89,7 +88,7 @@ def test_from_maps_runs_and_reports(backend: Backend) -> None:
         1.0,
     )
     assert manifest["weights"] == {"S3": 3.5, "S4": 12.25, "var": 0.0}  # var is out (LF59)
-    # A Data object keeps its channel axis; two fields keep their batch axis (OP-75).
+    # The target given as (1, 1, N, N): both axes are kept (LF58).
     batch = estel.synthesize_from_maps(Data2D(target, pbc=True), n_batch=2, max_iter=1, **SMALL)
     assert tuple(batch.field.shape) == (2, 1, N, N)
     # The same seed gives the same run.
@@ -151,30 +150,49 @@ def test_checkpoints_are_written_and_resume_the_same_run(backend: Backend, tmp_p
     np.testing.assert_array_equal(backend.to_numpy(final.field), backend.to_numpy(whole.field))
 
 
-def test_from_maps_builds_one_operator_unless_another_shape(backend: Backend) -> None:
+def test_from_maps_builds_one_operator_unless_another_shape(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """When the running data pass the check of the target's plan (the same shape, ``pbc`` and
-    mask), one operator computes the target's statistics (``norm="self"``) and the running ones
-    (``norm="ref"``); with another ``running_shape`` (2D only, OP-101), the running fields have an
-    operator of their own, a plan being static for one shape. Both are
-    built with ``standardize=False`` (M-SYN-OPS; issue #192, decisions, point 5)."""
+    mask), one operator is built: its filters compute the target's statistics (``norm="self"``),
+    standardised over the batch, and the running ones (``norm="ref"``), not standardised, its
+    plan differing by ``standardize`` alone; with another ``running_shape`` (2D only, OP-101), the
+    running fields have an operator of their own, a plan being static for one shape (M-SYN-OPS;
+    issue #192, decisions, point 5; LF58)."""
     data = Data2D(_maps(), pbc=True)
-    same = _maps_setup(backend, data, (1, 1, N, N), True, False, {"J": 2})
-    assert same.running_op is same.target_op
-    assert not same.target_op.standardize
-    other = _maps_setup(backend, data, (1, 1, 2 * N, 2 * N), True, False, {"J": 2})
-    assert other.running_op is not other.target_op
-    assert not other.target_op.standardize
-    assert not other.running_op.standardize
+    built: list[Any] = []
+
+    class Counted(STOperator):
+        def __init__(self, *args: Any, **options: Any) -> None:
+            super().__init__(*args, **options)
+            built.append(self)
+
+    monkeypatch.setattr(_api, "STOperator", Counted)
+    same = _maps_setup(data, 1, (N, N), True, False, {"J": 2})
+    assert len(built) == 1
+    assert same.stats._plan.standardize == "batch"
+    assert same.running_op.standardize is False
+    alone = STOperator(data, 2, standardize=False, compute_PS=False)
+    assert same.running_op.plan == alone.plan
+    assert hash(same.running_op.plan) == hash(alone.plan)
+    np.testing.assert_array_equal(
+        backend.to_numpy(same.running_op.apply(data).to_vector()),
+        backend.to_numpy(alone.apply(data).to_vector()),
+    )
+    other = _maps_setup(data, 1, (2 * N, 2 * N), True, False, {"J": 2})
+    assert len(built) == 3
+    assert other.stats._plan.standardize == "batch"
+    assert other.running_op.standardize is False
 
 
 def test_from_stats_leaves_them_unchanged(backend: Backend) -> None:
-    """From statistics computed with standardize=True: de-standardised with the batch means of
-    the removed means and standard deviations (M-SYN-OUT, OP-72); the channel axis dropped for
-    Nc = 1 (OP-75); the statistics of the caller unchanged (OP-70)."""
+    """From statistics standardised over the batch: de-standardised with the mean and the
+    standard deviation removed, and with the axes of the target, (2, 1, N, N) (M-SYN-OUT, LF58);
+    the statistics of the caller unchanged (OP-70)."""
     stats = _stats()
     before = {f: np.asarray(backend.to_numpy(stats.full_grid(f))) for f in ("S3", "S4")}
     result = estel.synthesize_from_stats(stats, n_batch=3, max_iter=2)
-    assert tuple(result.field.shape) == (3, N, N)
+    assert tuple(result.field.shape) == (3, 1, N, N)
     assert result.manifest["entry"] == "stats"
     assert result.manifest["J"] == 2
     for family, values in before.items():
@@ -186,7 +204,7 @@ def test_from_stats_leaves_them_unchanged(backend: Backend) -> None:
 def _stats(
     n_batch: int = 2,
     ref_batch_mean: bool = True,
-    standardize: bool = True,
+    standardize: bool | str = "batch",
     compute_ps: bool = False,
 ) -> Any:
     data = Data2D(_maps(n_batch=n_batch), pbc=True)
@@ -237,9 +255,9 @@ def test_converged_run_stops_and_stays_stopped(backend: Backend, tmp_path: Path)
     Nyquist disc, where the running field, which has none, could not follow it (LF59)."""
     filtered = nyquist_filter(backend, backend.asarray(_maps(), "float64"))
     maps = np.asarray(backend.to_numpy(filtered))
-    target = standardize_target(backend, filtered, True)
+    standardized = (maps - maps.mean()) / maps.std()  # one map of one channel
     noise = np.random.default_rng(5).standard_normal(maps.shape)
-    init = np.asarray(backend.to_numpy(target.x)) + 5e-8 * noise
+    init = standardized + 5e-8 * noise
     options: dict[str, Any] = {**SMALL, "init": init, "max_iter": 30}
     run = estel.synthesize_from_maps(maps, checkpoint_every=4, checkpoint_dir=tmp_path, **options)
     assert run.converged
@@ -571,13 +589,14 @@ def test_results_are_not_built() -> None:
 
 def test_results_are_immutable_and_summarised(backend: Backend) -> None:
     """A result refuses a new attribute value, and its ``repr`` gives the shape of the field,
-    the two counts, the final loss and whether the run converged."""
+    the two counts, the final loss, the same per real term, and whether the run converged."""
     result = estel.synthesize_from_maps(_maps()[0, 0], max_iter=1, **SMALL)
     with pytest.raises(AttributeError, match="immutable"):
         result.field = None  # type: ignore[misc]  # the refused assignment is what is tested
     assert repr(result) == (
         f"SynthesisResult(field shape=({N}, {N}), n_iter=1, n_evals={result.n_evals}, "
-        f"final loss={float(result.losses[-1])}, converged=False)"
+        f"final loss={float(result.losses[-1])} "
+        f"({float(result.intensive_losses[-1]):.3g} per real term), converged=False)"
     )
 
 
@@ -674,9 +693,8 @@ def test_default_j_is_the_smaller_default(
     the final review)."""
     target = np.random.default_rng(4).standard_normal((target_side, target_side))
     data = Data2D(target, pbc=True)
-    setup = _maps_setup(backend, data, (1, 1, *running_shape), True, False, {})
-    assert setup.running_op is not setup.target_op
-    assert (setup.target_op.J, setup.running_op.J) == (2, 2)
+    setup = _maps_setup(data, 1, running_shape, True, False, {})
+    assert (setup.stats._plan.J, setup.running_op.J) == (2, 2)
     result = estel.synthesize_from_maps(
         target, running_shape=running_shape, max_iter=1, compute_PS=False
     )
@@ -688,7 +706,7 @@ def test_from_stats_with_the_spectrum_takes_its_settings(backend: Backend) -> No
     takes J, the number of bins and J_min of the statistics, and the estimator ``fft`` (OP-76);
     from the same statistics without PS (``select``), the spectrum is not in the loss."""
     data = Data2D(_maps(n_batch=2), pbc=True)
-    stats = STOperator(data, 3, standardize=True, n_bins=5, Jmin=1).apply(
+    stats = STOperator(data, 3, standardize="batch", n_bins=5, Jmin=1).apply(
         data, norm="self", ref_batch_mean=True
     )
     result = estel.synthesize_from_stats(stats, n_batch=1, max_iter=2)
@@ -732,7 +750,7 @@ def test_checkpoint_of_another_compute_ps_is_refused(backend: Backend, tmp_path:
 @pytest.mark.parametrize(
     ("n_channels", "mean_field", "n_batch", "shape"),
     [
-        pytest.param(1, True, 1, (1, 192), id="one-field"),
+        pytest.param(1, True, 1, (1, 1, 192), id="one-field"),
         pytest.param(1, True, 2, (2, 1, 192), id="two-fields"),
         pytest.param(2, False, 2, (2, 2, 192), id="two-channels-map-by-map"),
     ],
@@ -742,9 +760,8 @@ def test_healpix_from_maps(
 ) -> None:
     """A full sky (issue #169, decisions 1 to 8): the default J is max(1, depth - 1) of
     M-DEF-HEALPIX, 1 at ``nside`` 4, where the rule of 2D data would give 5; no spectrum in the loss
-    with ``compute_PS=None`` and no pre-filter (OP-77); the result de-standardised, its batch
-    axis dropped for one field and its channel axis kept, as for every ``Data`` target
-    (M-SYN-OUT, OP-75)."""
+    with ``compute_PS=None`` and no pre-filter (OP-77); the result de-standardised, with
+    both leading axes, as the target (M-SYN-OUT, LF58)."""
     target = _sky(n_batch=2, n_channels=n_channels)
     result = estel.synthesize_from_maps(
         DataHealpix(target), n_batch=n_batch, mean_field=mean_field, max_iter=2, seed=3
@@ -761,8 +778,15 @@ def test_healpix_from_maps(
 @pytest.mark.parametrize(
     ("n_channels", "mean_field", "standardize", "shape"),
     [
-        pytest.param(1, True, True, (192,), id="standardized-mean-field"),
-        pytest.param(1, True, False, (192,), id="not-standardized-mean-field"),
+        pytest.param(1, True, True, (1, 1, 192), id="standardized-mean-field"),
+        pytest.param(
+            1,
+            True,
+            False,
+            (1, 1, 192),
+            id="not-standardized-mean-field",
+            marks=pytest.mark.filterwarnings("ignore:synthesize_from_stats"),
+        ),
         pytest.param(2, False, False, (2, 2, 192), id="not-standardized-two-channels-map-by-map"),
     ],
 )
@@ -775,14 +799,14 @@ def test_healpix_from_stats(
     shape: tuple[int, ...],
 ) -> None:
     """From the statistics of a full sky: the running fields have their depth (``plan.meta``)
-    and every setting of their operator (OP-76); the channel axis dropped for Nc = 1 (OP-75).
-    The result is the running field u of the last checkpoint, u sigma + μ with ``standardize=True``
-    (sigma and μ averaged over the batch with ``mean_field``, M-SYN-OUT, OP-72), u itself
-    otherwise, in the units of the statistics, whatever ``mean_field`` (OP-100)."""
+    and every setting of their operator (OP-76), and the axes of the target, (2, Nc, Npix) (LF58).
+    The result is the running field u of the last checkpoint, u sigma + μ with the μ and sigma
+    removed from the target, those of the batch with ``mean_field`` (M-SYN-OUT), u itself with
+    ``standardize=False``, in the units of the statistics, whatever ``mean_field`` (OP-100)."""
     data = DataHealpix(_sky(n_batch=2, n_channels=n_channels))
-    stats = STOperator(data, 2, standardize=standardize).apply(
-        data, norm="self", ref_batch_mean=mean_field
-    )
+    how = "batch" if standardize and mean_field else standardize
+    operator = STOperator(data, 2, standardize=how)
+    stats = operator.apply(data, norm="self", ref_batch_mean=mean_field)
     n_batch = 1 if mean_field else 2
     result = estel.synthesize_from_stats(
         stats,
@@ -799,15 +823,10 @@ def test_healpix_from_stats(
     if standardize:
         assert stats._standardization is not None
         mean, std = (np.asarray(backend.to_numpy(a)) for a in stats._standardization)
-        if mean_field:
-            mean, std = mean.mean(axis=0), std.mean(axis=0)
+        assert mean.shape == std.shape == (1 if mean_field else 2, n_channels)
         expected = expected * std[..., None] + mean[..., None]
     else:
         assert stats._standardization is None
-    if n_channels == 1:
-        expected = expected[:, 0]
-    if n_batch == 1:
-        expected = expected[0]
     np.testing.assert_allclose(backend.to_numpy(result.field), expected, rtol=1e-12, atol=0)
 
 

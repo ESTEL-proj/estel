@@ -109,11 +109,12 @@ of its tables, and the one function of every geometry, ``_check_empty_means``, w
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -121,6 +122,7 @@ from numpy.typing import NDArray
 from .._config import FloatDType
 from ..backend._protocol import Backend
 from ..data._base import Data
+from ..data._moments import Standardization
 from ..spectra._estimators import (
     SpectrumEstimatorPlanCartesian,
     build_spectrum_plan_cartesian,
@@ -316,8 +318,9 @@ class _SharedFields:
     """``cross_matrix``, read-only, ``(Nc, Nc)``, upper triangle (M-CHAN)."""
     pairs: ChannelPairs
     """The channel pairs of each family (M-CHAN)."""
-    standardize: bool
-    """Whether each map is standardised before the transform (M-STD)."""
+    standardize: Standardization
+    """Whether the maps are standardised before the transform, each by its own mean and standard
+    deviation, True, or by one of each per channel for the batch, ``"batch"`` (M-STD)."""
 
 
 class STPlan(_SharedFields):
@@ -376,6 +379,17 @@ class STPlan(_SharedFields):
         if not isinstance(other, STPlan):
             return NotImplemented
         return type(self) is type(other) and self._key == other._key
+
+    def _with_standardize(self, standardize: Standardization) -> Self:
+        """This plan with another ``standardize``, the only field that depends on it with the
+        fourth entry of the key (LF58)."""
+        key = (*self._key[:3], standardize, *self._key[4:])
+        found: Self = dataclasses.replace(
+            self,  # type: ignore[type-var]  # both plans are dataclasses
+            standardize=standardize,
+            _key=key,
+        )
+        return found
 
     def _check_normalization(self, norm: str) -> None:
         """Raise unless the statistics of this plan can be normalised by ``norm``: ``"self"``
@@ -452,8 +466,9 @@ class _PlanFieldsSingleDomain:
     """``cross_matrix``, read-only, ``(Nc, Nc)``, upper triangle (M-CHAN)."""
     pairs: ChannelPairs
     """The channel pairs of each family (M-CHAN)."""
-    standardize: bool
-    """Whether each map is standardised before the transform (M-STD)."""
+    standardize: Standardization
+    """Whether the maps are standardised before the transform, each by its own mean and standard
+    deviation, True, or by one of each per channel for the batch, ``"batch"`` (M-STD)."""
     wavelets: WaveletPlanSingleDomain
     """The static part of the wavelet operator (reference, §2.3): the levels and their shapes, the
     low-pass filter and how it is realised, the masks and reweighting maps, and the rules of
@@ -699,7 +714,7 @@ def build_plan_single_domain(
     *,
     kernel_size: int | None = None,
     cross_matrix: Any = None,
-    standardize: bool = False,
+    standardize: bool | str = False,
     compute_PS: bool | None = False,  # noqa: N803 (STL's name)
     n_bins: int | None = None,
     Jmin: int = 0,  # noqa: N803 (STL's name)
@@ -730,7 +745,7 @@ def build_plan_with_tables_single_domain(
     *,
     kernel_size: int | None = None,
     cross_matrix: Any = None,
-    standardize: bool = False,
+    standardize: bool | str = False,
     compute_PS: bool | None = False,  # noqa: N803 (STL's name)
     n_bins: int | None = None,
     Jmin: int = 0,  # noqa: N803 (STL's name)
@@ -774,7 +789,7 @@ def build_plan_with_tables_single_domain(
         data, J, L, kernel_size=kernel_size
     )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
-    _check_standardize(standardize)
+    standardization = _check_standardize(standardize)
     pairs = channel_pairs(matrix)
     spectrum = _spectrum_single_domain(wavelets, J, compute_PS, n_bins, Jmin, spectrum_method)
     # The wavelet scales, then the low-pass scale J (M-LOWPASS).
@@ -822,7 +837,7 @@ def build_plan_with_tables_single_domain(
         n_channels=data.n_channels,
         cross_matrix=matrix,
         pairs=pairs,
-        standardize=bool(standardize),
+        standardize=standardization,
         wavelets=wavelets,
         scales=scales,
         s3_pairs=s3_pairs,
@@ -843,7 +858,7 @@ def build_plan_with_tables_single_domain(
             wavelets,
             data.n_channels,
             matrix.tobytes(),
-            bool(standardize),
+            standardization,
             spectrum,
         ),
         spectrum=spectrum,
@@ -1060,8 +1075,9 @@ class STPlanTensorProd(STPlan):
     """``cross_matrix``, read-only, ``(Nc, Nc)``, upper triangle (M-CHAN)."""
     pairs: ChannelPairs
     """The channel pairs of each family (M-CHAN)."""
-    standardize: bool
-    """Whether each map is standardised before the transform (M-MOM, M-STD)."""
+    standardize: Standardization
+    """Whether the maps are standardised before the transform, each by its own mean and standard
+    deviation, True, or by one of each per channel for the batch, ``"batch"`` (M-STD)."""
     loop: LoopTensorProd
     """The static description of the loop (``_tensor_prod``; task T3.2): per scale, the
     windows and denominators of S1 and S2; per scale j3 of J', the arms, the crops of the
@@ -1226,7 +1242,7 @@ def build_statistics_plan_tensor_prod(
     *,
     kernel_size: int | None = None,
     cross_matrix: Any = None,
-    standardize: bool = False,
+    standardize: bool | str = False,
     stacklevel: int = 1,
 ) -> STPlanTensorProd:
     """The :class:`STPlanTensorProd` of a ``DataTensorProd``, with one J and one L per block
@@ -1251,7 +1267,7 @@ def build_statistics_plan_tensor_prod(
             f"the statistics of a tensor product take a DataTensorProd, got "
             f"{type(data).__name__}; for 1D, 2D and HEALPix data, use build_plan_single_domain."
         )
-    _check_standardize(standardize)
+    standardization = _check_standardize(standardize)
     # The low-pass filter of every block (M-LOWPASS) comes with their plans.
     wavelets = build_wavelet_plan_tensor_prod(cast(Any, data), J, L, kernel_size=kernel_size)
     matrix = _cross_matrix(cross_matrix, data.n_channels)
@@ -1283,7 +1299,7 @@ def build_statistics_plan_tensor_prod(
         n_channels=data.n_channels,
         cross_matrix=matrix,
         pairs=pairs,
-        standardize=bool(standardize),
+        standardize=standardization,
         loop=loop,
         first_layer=tuple(tuple(js) for js in scales),
         s3=tuple(tuple((j2, j3) for j3 in js for j2 in range(j3 + 1)) for js in scales),
@@ -1295,7 +1311,7 @@ def build_statistics_plan_tensor_prod(
             wavelets,
             data.n_channels,
             matrix.tobytes(),
-            bool(standardize),
+            standardization,
         ),
     )
 
@@ -1465,9 +1481,16 @@ def _cross_matrix(matrix: Any, n_channels: int) -> NDArray[np.bool_]:
     return upper
 
 
-def _check_standardize(standardize: object) -> None:
-    if not isinstance(standardize, bool | np.bool_):
-        raise TypeError(f"standardize={standardize!r}: pass True or False.")
+def _check_standardize(standardize: object) -> Standardization:
+    """``standardize`` as the plan holds it: True, False or ``"batch"`` (M-STD)."""
+    if isinstance(standardize, bool | np.bool_):
+        return bool(standardize)
+    if isinstance(standardize, str) and standardize == "batch":
+        return "batch"
+    raise TypeError(
+        f"standardize={standardize!r}: pass True, each map by its own mean and standard "
+        'deviation, "batch", one of each per channel for the whole batch, or False.'
+    )
 
 
 _MEAN_FAMILIES = {"moments": "mean and var", "S1": "S1 and S2", "S3": "S3", "S4": "S4"}

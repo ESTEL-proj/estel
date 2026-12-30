@@ -1,5 +1,5 @@
 """Definitions of the syntheses, each checked against the text of ``docs/maths.md``, section
-5 (issue #363): the loss from statistics (M-SYN-LOSS, OP-71), the standardisation of several
+5 (issue #363): the loss from statistics (M-SYN-LOSS, OP-71, LF58), the standardisation of several
 targets (M-SYN-TARGET) and the settings of L-BFGS (M-SYN-LBFGS).
 
 The syntheses have no oracle (transfer document, Part IV, §22, "No oracle for the syntheses"), and
@@ -84,6 +84,12 @@ def _field_of(v: np.ndarray, said: dict[str, Any]) -> np.ndarray:
     return np.asarray(np.fft.ifft2(np.fft.fft2(v) * a).real)
 
 
+def _standardized(data: Any, stats: Any) -> Any:
+    """The array of ``data`` with the μ and sigma that ``stats`` hold removed (M-STD)."""
+    mean, std = (a.reshape(*a.shape, *(1,) * data.ndim) for a in stats._standardization)
+    return (data.array - mean) / std
+
+
 def _assert_close(actual: Any, expected: np.ndarray) -> None:
     """Within ``[rounding.float64]`` of ``tests/tolerances.toml``, ``atol`` relative to the
     largest expected value (``tests/_tolerances.py``)."""
@@ -116,24 +122,25 @@ def _weighted(
 
 @pytest.mark.maths("M-SYN-LOSS")
 @pytest.mark.parametrize(("mean_field", "n_batch"), [(True, 2), (False, 3)])
-def test_loss_from_statistics_and_its_division_by_the_target_nb(
+def test_loss_from_statistics_is_not_divided_by_the_target_nb(
     backend: Backend, monkeypatch: pytest.MonkeyPatch, mean_field: bool, n_batch: int
 ) -> None:
     """The loss a synthesis from statistics hands to L-BFGS, at its start, is the formula of
-    M-SYN-LOSS computed from the statistics, divided by the target's Nb if ``mean_field=True``
-    (OP-71): 3 targets, the spectrum in the loss. The formula: Σᵢ |wᵢ Φᵢ(u) - wᵢ Φᵢ(target)|²,
-    Φ(u) computed with ``norm="ref"`` and the target's reference, without standardisation. With
-    ``mean_field=True`` and 2 running fields, each family averaged over the batch and the sum
-    divided by 3: dividing by ``n_batch`` or not at all would give 1.5 or 3 times the value. With
-    ``mean_field=False`` and 3 running fields, the sum also runs over the batch, not divided. The
-    statistics are normalised with ``ref_batch_mean=True`` in both cases: their normalisation is
-    the caller's choice (M-SYN-TARGET), whatever ``mean_field``."""
+    M-SYN-LOSS computed from the statistics, not divided by the target's Nb (LF58; 1.0.0 divided
+    it with ``mean_field=True``, OP-71): 3 targets, the spectrum in the loss. The formula:
+    Σᵢ |wᵢ Φᵢ(u) - wᵢ Φᵢ(target)|², Φ(u) computed with ``norm="ref"`` and the target's
+    reference, without standardisation. With ``mean_field=True`` and 2 running fields, each family
+    averaged over the batch; with ``mean_field=False`` and 3 running fields, the sum also runs over
+    the batch. The statistics are normalised with ``ref_batch_mean=True`` in both cases: their
+    normalisation is the caller's choice (M-SYN-TARGET), whatever ``mean_field``."""
     data = Data2D(_targets(1), pbc=True)
-    stats = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
+    operator = STOperator(data, 2, standardize="batch")
+    stats = operator.apply(data, norm="self", ref_batch_mean=True)
     options: dict[str, Any] = {"n_batch": n_batch, "mean_field": mean_field, "seed": 4}
     # The variable L-BFGS optimises is v, with u = F⁻¹(A F(v)) (M-SYN-PRECOND): what a run of
     # one iteration says of A gives the field u at which the formula is computed.
-    said = estel.synthesize_from_stats(stats, max_iter=1, **options).manifest["preconditioning"]
+    first = estel.synthesize_from_stats(stats, max_iter=1, **options)
+    said = first.manifest["preconditioning"]
     assert said["kind"] == "power_law"
     calls = _spy_lbfgs(monkeypatch, backend)
     with pytest.raises(_StopError):
@@ -150,8 +157,7 @@ def test_loss_from_statistics_and_its_division_by_the_target_nb(
     left_out = 6 * (3 * 4 + 2)
     assert sum(v.shape[1] for v in target.values()) == wavelet + lowpass - left_out
     total = sum(float(np.sum(np.abs(start[f] - target[f]) ** 2)) for f in WEIGHTS)
-    expected = np.asarray(total / 3 if mean_field else total)  # the target's Nb, not n_batch
-    _assert_close(float(fun(x0)), expected)
+    _assert_close(float(fun(x0)), np.asarray(total))
 
 
 @pytest.mark.maths("M-SYN-LOSS")
@@ -166,9 +172,9 @@ def test_var_is_in_the_loss_on_healpix_data_only(backend: Backend, geometry: str
         data, weight = DataHealpix(rng.standard_normal((1, 1, 192)), depth=2), 1.0
     else:
         data, weight = Data2D(rng.standard_normal((1, 1, N, N)), pbc=True), 0.0
-    setup = _maps_setup(backend, data, tuple(data.shape), True, False, {"J": 2})
-    target = data.with_array(setup.standardized.x)
-    field = data.with_array(3.0 * setup.standardized.x)
+    setup = _maps_setup(data, 1, tuple(data.shape[2:]), True, False, {"J": 2})
+    x = _standardized(data, setup.stats)
+    target, field = data.with_array(x), data.with_array(3.0 * x)
     operator = STOperator(target, 2, standardize=False, compute_PS=False)
     phi = operator.apply(target, norm="self", ref_batch_mean=True)
     phi_u = operator.apply(field, phi, norm="ref")
@@ -185,8 +191,11 @@ def test_the_target_is_not_pre_filtered(backend: Backend, shape: tuple[int, int]
     square or not (LF59, LF64). A white field has power in the corners that M-SYN-NYQ removes."""
     x = np.random.default_rng(64).standard_normal((1, 1, *shape))
     target = Data2D(x, pbc=True)
-    setup = _maps_setup(backend, target, (1, 1, *shape), True, False, {"J": 2})
-    _assert_close(backend.to_numpy(setup.standardized.x), (x - x.mean()) / x.std())
+    setup = _maps_setup(target, 1, shape, True, False, {"J": 2})
+    assert setup.stats._standardization is not None
+    mean, std = (np.asarray(backend.to_numpy(a)) for a in setup.stats._standardization)
+    _assert_close(mean, np.array([[x.mean()]]))
+    _assert_close(std, np.array([[x.std()]]))
 
 
 @pytest.mark.maths("M-SYN-NYQ")
@@ -226,12 +235,15 @@ def test_standardisation_of_several_targets(backend: Backend, mean_field: bool) 
     else:
         mu = means
         sigma = np.sqrt(((maps - mu[..., None, None]) ** 2).mean(axis=(-2, -1)))
-    setup = _maps_setup(backend, Data2D(maps, pbc=True), (3, 2, N, N), mean_field, False, {"J": 2})
-    actual = setup.standardized
-    _assert_close(backend.to_numpy(actual.mean), mu)
-    _assert_close(backend.to_numpy(actual.std), sigma)
-    expected_x = (maps - mu[..., None, None]) / sigma[..., None, None]
-    _assert_close(backend.to_numpy(actual.x), expected_x)
+    setup = _maps_setup(Data2D(maps, pbc=True), 3, (N, N), mean_field, False, {"J": 2})
+    assert setup.stats._standardization is not None
+    mean, std = (np.asarray(backend.to_numpy(a)) for a in setup.stats._standardization)
+    _assert_close(mean, mu)
+    _assert_close(std, sigma)
+    # The statistics are those of (x - μ) / sigma: its mean over each map, not normalised (M-NORM).
+    expected = ((maps - mu[..., None, None]) / sigma[..., None, None]).mean(axis=(-2, -1))
+    actual = np.asarray(setup.stats.full_grid("mean")).reshape(expected.shape)
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12 * np.abs(maps).max())
 
 
 @pytest.mark.maths("M-SYN-LBFGS")
@@ -252,7 +264,8 @@ def test_lbfgs_settings_are_those_of_the_table(
         synthesize, target = estel.synthesize_from_maps, data
     else:
         synthesize = estel.synthesize_from_stats
-        target = STOperator(data, 2).apply(data, norm="self", ref_batch_mean=True)
+        operator = STOperator(data, 2, standardize="batch")
+        target = operator.apply(data, norm="self", ref_batch_mean=True)
     calls = _spy_lbfgs(monkeypatch, backend)
     with pytest.raises(_StopError):
         synthesize(target, n_batch=2)

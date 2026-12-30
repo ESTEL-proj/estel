@@ -100,8 +100,12 @@ result = estel.synthesize_from_maps(field, max_iter=20, st_kwargs={"J": 3})
 result.n_iter, float(result.losses[0]), float(result.losses[-1])
 ```
 
-{py:attr}`result.field <estel.SynthesisResult.field>` is the synthesised field. Its S2, without
-standardisation or normalisation, against that of the target:
+{py:attr}`result.field <estel.SynthesisResult.field>` is the synthesised field, with the axes of the
+target. {py:attr}`result.intensive_losses <estel.SynthesisResult.intensive_losses>` is the loss per real
+term after each iteration: above about 10⁻² the synthesis has likely not converged, and below about
+10⁻³ it likely fits the sample noise of the target itself
+([M-SYN-LOSS](maths.md#54-loss--m-syn-loss)). The S2 of the field, without standardisation or
+normalisation, against that of the target:
 
 ```{code-cell} ipython3
 raw = estel.STOperator(data, J=3, L=4, standardize=False)
