@@ -47,7 +47,7 @@ from ..scattering._plan import (
 from ..wavelets._checks import _is_int
 from . import _layout as compact
 from ._arrays import constant, device_of, dtype_name
-from ._grid import REAL_PART_ONLY, FamilyGrid
+from ._grid import N_FILTERS, REAL_PART_ONLY, FamilyGrid
 from ._layout import Chunked, Copy, FamilyChunks, Layout, Pack, Take, Unpack
 from ._normalization import (
     NORMS,
@@ -1251,7 +1251,7 @@ def _check_plan_unchanged(statistics: STStatistics, spec: dict[str, Any]) -> Non
         axes = {
             grid.orientations[: len(expected)]
             for grid in statistics._layout.grids
-            if grid.is_complex
+            if grid.name in N_FILTERS
         }
         if axes - {expected} or (
             reference is not None and reference.n_orientations != math.prod(expected)
