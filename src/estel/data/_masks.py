@@ -33,6 +33,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -48,7 +49,8 @@ class MaskMaps:
     Named as in maths.md M-NOT: ``d`` is a resolution level (the field downsampled ``d``
     times), ``j`` the scale of a first convolution, ``j2 ≤ j3`` the scales of the two
     convolutions of the second layer. The convolution at scale ``j`` happens at the level of
-    that scale, ``scale_levels[j]`` (d = j in 1.0.0). Invalid pixels are True.
+    that scale, ``scale_levels[j]`` (d = j in 1.0.0). Invalid pixels are True. With one mask per
+    batch element, every map has the batch axis first (:func:`stack_mask_maps`).
     """
 
     pbc: bool
@@ -331,6 +333,31 @@ def build_mask_maps_with(
         layer2=layer2,
         lowpass_invalid={history: value[0] for history, value in lowpass.items()},
         lowpass_reweight={history: value[1] for history, value in lowpass.items()},
+    )
+
+
+def stack_mask_maps(maps: Sequence[MaskMaps]) -> MaskMaps:
+    """The maps of a batch with one mask per element (maths.md M-MASK-BATCH) from those of each
+    element, which are for the same levels, scales and padding: each map ``(Nb, *level)``, the
+    batch axis first."""
+    first = maps[0]
+
+    def stacked(name: str) -> dict[Any, NDArray[Any]]:
+        return {
+            key: np.stack([getattr(m, name)[key] for m in maps]) for key in getattr(first, name)
+        }
+
+    return MaskMaps(
+        pbc=first.pbc,
+        full_res=np.stack([m.full_res for m in maps]),
+        smooth_invalid=stacked("smooth_invalid"),
+        smooth_reweight=stacked("smooth_reweight"),
+        wav_invalid=stacked("wav_invalid"),
+        wav_reweight=stacked("wav_reweight"),
+        layer1=stacked("layer1"),
+        layer2=stacked("layer2"),
+        lowpass_invalid=stacked("lowpass_invalid"),
+        lowpass_reweight=stacked("lowpass_reweight"),
     )
 
 

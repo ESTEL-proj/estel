@@ -36,6 +36,7 @@ from estel._spec import cartesian as spec_cartesian
 from estel.backend._protocol import Backend, DType
 from estel.io import _schema
 from estel.scattering._plan import STPlanSingleDomain
+from estel.statistics._normalization import _NormReference
 from tests._backends import backend_name
 from tests._statistics import present, statistics_of
 
@@ -443,7 +444,7 @@ def test_one_operator_serves_every_normalisation(dtype: str) -> None:
     raw = operator.apply(other, norm="none")
     assert raw._reference is None
     assert operator._reference is stored
-    assert stored is not None
+    assert isinstance(stored, _NormReference)
     expected = _numpy(raw.full_grid("var")) / _numpy(stored.var)
     np.testing.assert_allclose(_numpy(second.full_grid("var")), expected, rtol=_tol(dtype))
 

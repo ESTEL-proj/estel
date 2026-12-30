@@ -21,7 +21,7 @@ import importlib.metadata
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -38,6 +38,7 @@ from ..scattering._plan import STPlanSingleDomain, _label_of_mean, resolve_compu
 from ..spectra._estimators import build_spectrum_plan_cartesian
 from ..statistics._arrays import device_of
 from ..statistics._grid import FAMILIES
+from ..statistics._normalization import _NormReference
 from ..statistics._statistics import _NO_REDUCTION, STStatistics
 from ..wavelets._checks import _is_int
 from ..wavelets._operator import default_scales_cartesian
@@ -342,7 +343,8 @@ def _maps_setup(
     )
     target_op = STOperator(target_data, J, standardize=False, **spectrum)
     target_stats = target_op.apply(target_data, norm="self", ref_batch_mean=mean_field)
-    reference = held_reference(target_stats)  # norm="self" holds one: never raises here
+    # norm="self" holds one, of one row or Nb, since the batch has one mask or none.
+    reference = cast(_NormReference, held_reference(target_stats))
     running_op = (
         target_op
         if _fits(target_op, running)
@@ -431,6 +433,12 @@ def synthesize_from_stats(
             f"synthesize_from_stats: these statistics are of {plan.geometry.__name__} data; "
             "syntheses of ESTEL 1.0.0 are of 2D data and full-sky HEALPix fields (maths.md "
             "section 5). Pass the statistics of estel.Data2D or estel.DataHealpix maps."
+        )
+    if plan.elements:  # before the reference and the options, whose advice would not help
+        raise ValueError(
+            "synthesize_from_stats: these statistics have one mask per batch element, and the "
+            "elements do not all have the same coefficients (maths.md M-MASK-BATCH): syntheses "
+            "with missing data come later (LF47). Pass the statistics of complete maps."
         )
     if stats._norm != "self" or stats._reference is None:
         raise ValueError(

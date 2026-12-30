@@ -37,10 +37,9 @@ from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data
 from ..engines import _registry as _engines
-from ..functional._scattering import apply_operator
+from ..functional._scattering import Reference, apply_operator
 from ..spectra._estimators import spectrum_only_cartesian
 from ..statistics._arrays import dtype_name
-from ..statistics._normalization import _NormReference
 from ..statistics._statistics import STStatistics
 from ._filters import STFilters
 from ._plan import (
@@ -119,7 +118,7 @@ class STOperator:
     _dtype: FloatDType
     _device: Any
     _engine: str
-    _reference: _NormReference | None
+    _reference: Reference | None
     _plan_type: ClassVar[type[STPlan]] = STPlanSingleDomain
     """The plan of the operator's geometry, which :meth:`from_statistics` takes."""
     _other_statistics: ClassVar[str] = (
@@ -193,7 +192,7 @@ class STOperator:
         dtype: FloatDType,
         device: Any,
         engine: str,
-        reference: _NormReference | None,
+        reference: Reference | None,
         tables: Any = None,
     ) -> None:
         """The state of an operator: its plan, its filters built once on ``backend`` in

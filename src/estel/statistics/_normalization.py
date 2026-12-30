@@ -50,6 +50,7 @@ from ._layout import (
     pad_nan,
     within_chunk,
 )
+from ._layout_cache import LayoutCache
 
 if TYPE_CHECKING:
     from ..scattering._plan import ChannelPairs, STPlanSingleDomain, STPlanTensorProd
@@ -344,7 +345,7 @@ def _chunks_at(layout: Layout, name: str, rows: NDArray[np.int64]) -> NDArray[np
     return chunk_index(grid).find(np.asarray(flat, dtype=np.int64))
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _reference_tables(
     layout: Layout, shape: tuple[int, ...], data: bytes, row_shapes: RowShapes
 ) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
@@ -454,7 +455,7 @@ def _sigma_ps(
     return xp.sqrt(auto_ps)
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _spectrum_tables(layout: Layout, data: bytes) -> NDArray[np.int64]:
     """The floats of the auto spectrum PS[c, c, :] of every channel of the ``present`` given by
     ``data``, in a buffer of ``layout``, a layout of the loop: one real chunk of n_b floats per
@@ -516,7 +517,7 @@ class _NormTables(NamedTuple):
     of each chunk, twice (its divisor is ``var_ref``)."""
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _norm_tables(
     layout: Layout, shape: tuple[int, ...], data: bytes, spectrum: bytes | None = None
 ) -> _NormTables:
@@ -685,7 +686,7 @@ def _divisor_tables(
     return found
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _compiled_division(
     backend_name: str,
     layout: Layout,

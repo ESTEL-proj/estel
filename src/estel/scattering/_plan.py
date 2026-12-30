@@ -109,6 +109,7 @@ of its tables, and the one function of every geometry, ``_check_empty_means``, w
 
 from __future__ import annotations
 
+import functools
 import warnings
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -132,7 +133,13 @@ from ..statistics._grid import (
     orientations_at_single_domain,
     orientations_at_tensor_prod,
 )
-from ..statistics._layout import Layout, layout_single_domain, layout_tensor_prod
+from ..statistics._layout import (
+    GatherSingleDomain,
+    Layout,
+    build_gather_single_domain,
+    build_layout_single_domain,
+    layout_tensor_prod,
+)
 from ..statistics._normalization import (
     _NormReference,
     blocks_tensor_prod,
@@ -309,6 +316,12 @@ class _SharedFields:
         def L(self) -> int | tuple[int, ...]:  # noqa: N802
             """The number of orientations: an int for single-domain data, one per block for
             a tensor product."""
+
+        @property
+        def elements(self) -> tuple[STPlanSingleDomain, ...]:
+            """With one mask per batch element (maths.md M-MASK-BATCH), the plan of each
+            element alone, which says what coefficients it has; empty with one mask for the
+            batch, or none, and always on a tensor product."""
 
     n_channels: int
     """Nc, fixed when the plan is built."""
@@ -512,6 +525,11 @@ class _PlanFieldsSingleDomain:
     J)`` and ``("S4", j1, J, J)``, apart from those of :attr:`one_pixel`: left out as those are
     (maths.md M-LOWPASS, "Terms that are 0 whatever the data"; ``_zero_terms``). In 1D only, in
     the configurations measured."""
+    elements: tuple[STPlanSingleDomain, ...] = ()
+    """With one mask per batch element (maths.md M-MASK-BATCH; LF54), the plan of each element
+    alone, equal masks sharing one plan; empty otherwise. The other fields are then those of the
+    batch, built by ``_batch_masks.build_batch_plan_single_domain``: the means that one element
+    has at least, with the weights of every element."""
 
 
 class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
@@ -624,8 +642,9 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
                 f"the data ({type(data).__name__}, spatial shape {tuple(data.shape[2:])}, "
                 f"pbc={data.pbc}) differ from those the plan was built for "
                 f"({self.geometry.__name__}, spatial shape {self.spatial_shape}, pbc={self.pbc}, "
-                "and the same mask of missing values). The plan is static: build a new "
-                "STOperator for these data."
+                "and the same mask of missing values"
+                f"{', one per batch element' if self.elements else ''}). The plan is static: build "
+                "a new STOperator for these data."
             )
         if data._meta() != self.meta:
             content, arrays = type(data)._meta_content(data._meta())
@@ -646,7 +665,17 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
         return values_single_domain(data, self, cast(STFiltersSingleDomain, filters))
 
     def _layout(self) -> Layout:
-        return layout_single_domain(self)
+        return self._kept_layout
+
+    @functools.cached_property
+    def _kept_layout(self) -> Layout:
+        """The layout of the buffer of the loop, built at its first use and kept by this plan."""
+        return build_layout_single_domain(self)
+
+    @functools.cached_property
+    def _kept_gather(self) -> GatherSingleDomain:
+        """How the loop writes that buffer, kept likewise."""
+        return build_gather_single_domain(self)
 
     def _check_reference(self, reference: _NormReference, n_batch: int, dtype: Any) -> None:
         check_reference_single_domain(reference, self, n_batch, dtype)
@@ -736,6 +765,7 @@ def build_plan_with_tables_single_domain(
     Jmin: int = 0,  # noqa: N803 (STL's name)
     spectrum_method: str = "auto",
     stacklevel: int = 1,
+    known: Any = None,
 ) -> tuple[STPlanSingleDomain, Any]:
     """The :class:`STPlanSingleDomain` of a scattering transform with ``J`` scales and ``L``
     orientations on data with the geometry, spatial shape, ``pbc``, mask and number of channels
@@ -762,7 +792,11 @@ def build_plan_with_tables_single_domain(
     Beside the plan, the NumPy tables its wavelets were built with
     (:func:`build_wavelet_plan_with_tables_single_domain`), for
     :meth:`STPlanSingleDomain._build_filters` of the same operator (``tables=``; task T5.7): a
-    value, not part of the plan.
+    value, not part of the plan. ``known``: those returned for the same data with another mask,
+    read instead of built again, or ``None``.
+
+    Data with one mask per batch element get the plan of the batch
+    (``_batch_masks.build_batch_plan_single_domain``; maths.md M-MASK-BATCH).
     """
     if not isinstance(data, Data):
         raise TypeError(
@@ -770,8 +804,22 @@ def build_plan_with_tables_single_domain(
             "build_plan_single_domain takes a Data object, such as estel.Data2D, "
             f"got {type(data).__name__}."
         )
+    if data._masks_per_element:
+        # Imported here: it builds the plan of each element with this function.
+        from ._batch_masks import build_batch_plan_single_domain
+
+        options = {
+            "kernel_size": kernel_size,
+            "cross_matrix": cross_matrix,
+            "standardize": standardize,
+            "compute_PS": compute_PS,
+            "n_bins": n_bins,
+            "Jmin": Jmin,
+            "spectrum_method": spectrum_method,
+        }
+        return build_batch_plan_single_domain(data, J, L, options, stacklevel + 1)
     wavelets, tables = build_wavelet_plan_with_tables_single_domain(
-        data, J, L, kernel_size=kernel_size
+        data, J, L, kernel_size=kernel_size, tables=known
     )
     matrix = _cross_matrix(cross_matrix, data.n_channels)
     _check_standardize(standardize)
@@ -1024,6 +1072,11 @@ class STPlanTensorProd(STPlan):
     _full_grid_limit: ClassVar[int | None] = 2 * 1024**3
     _select_axes: ClassVar[tuple[str, ...] | None] = ("c", "c1", "c2")
     _reducible: ClassVar[bool] = False
+
+    @property
+    def elements(self) -> tuple[STPlanSingleDomain, ...]:
+        """Empty: a tensor product has one mask for the batch (maths.md M-MASK-TENSORPROD)."""
+        return ()
 
     @property
     def _spectrum_plan(self) -> SpectrumEstimatorPlanCartesian | None:
