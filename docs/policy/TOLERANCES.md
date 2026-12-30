@@ -276,10 +276,10 @@ The noise has the size of that of 23 December, but is put elsewhere: on the vari
 
 | Loss after iteration | 1 | 2 | 3 | 4 |
 | --- | --- | --- | --- | --- |
-| Reference (Apple silicon) | 515.55682129 | 426.41611702 | 306.54655161 | 201.39674728 |
+| Reference of then, from the seed 26 (Apple silicon) | 515.55682129 | 426.41611702 | 306.54655161 | 201.39674728 |
 | CI (x86-64) | 515.55966515 | 426.42677336 | 306.50922401 | 201.39326413 |
 
-The largest error is 6.1e6 times the tolerance. The 15 others passed; their fields use at most 0.0344 of the tolerance (`stats_mean_field_nc1_nb2`), and the share of their losses is only known to be below 1, since the line `REFERENCE_ERRORS` gives the largest alone, that of the failure.
+The largest error is 6.1e6 times the tolerance. The 15 others passed; their fields use at most 0.0344 of the tolerance (`stats_mean_field_nc1_nb2`), and the share of their losses is only known to be below 1, since the line `REFERENCE_ERRORS` gives the largest alone, that of the failure. The next full tier, from the new seed, read both ("The rows predate LF59 and LF70").
 
 **The cause.** The strong Wolfe line search of PyTorch fits a cubic through two trials (`torch.optim.lbfgs._cubic_interpolate`). Where the cubic has a minimum, d₂² ≥ 0 in its code, the next step is that minimum, or the bound it exceeds; where it has none, d₂² < 0, the next step is the middle of the interval allowed. At the second interpolation of the first iteration of this synthesis, that interval goes from just above the last trial, 0.000917, to ten times it, and d₂² / d₁² is −5.05e-11: it is zero to within rounding, and rounding chooses between the middle, 0.00504, and the upper bound, 0.00917. The two runs then differ for good. Both are correct runs of the algorithm; the case is ill-conditioned, and no tolerance covers it.
 
@@ -294,13 +294,24 @@ The largest error is 6.1e6 times the tolerance. The 15 others passed; their fiel
 
 **The rule.** Before each regeneration of the synthesis references, a maintainer puts this noise on the new syntheses on PyTorch, on the generating machine; a configuration with a share above 1, or whose counts change, takes another seed of the start, the noise being measured again from it. A passing noise is no proof: 8 draws can miss a branch that rounding takes rarely, and the full tier of CI stays the check. For JAX, where the noise is made otherwise ("JAX, 30 December 2026"), that check is the only one asked. A follow-up: the script of the noise, to be put in `tools/`.
 
-The seed and the rule are proposed, to be confirmed by the maintainer (`docs/register/decisions.md`, row of 30 December 2026, W2). **On JAX** this noise was not measured on these syntheses: its 16 runs passed on CI from the seed 26, and its run of the configuration above changes with the seed, which the two backends share.
+The maintainer confirmed the seed and the rule on 30 December 2026 (`docs/register/decisions.md`, row of 30 December 2026, W2), and regenerated the references: the runs of the configuration above changed on both backends, which share the seed, and no other. **On JAX** this noise was not measured on these syntheses; its 16 runs passed on CI, with the new seed too.
 
 ### The rows predate LF59 and LF70
 
-The rows are calibrated on the first references, which hold LF20, LF28 and LF49: LF20 counts each group of equal coefficients once, LF28 changes the ε of the cross S1, and LF49 the bins of the 2D spectrum. LF59 then changed the start and the 2D loss, and LF70 the variable that L-BFGS optimises in 2D. From `SYNTHESIS_REFERENCE` 2 the references are generated with them: the rows compare syntheses on which they were not calibrated. The first full tier on these (run 52821008343) read the fields: 0.0344 of their value on PyTorch, over the 15 configurations that passed, within the 0.1 of the rule. The losses are to be read on the full tier after the next regeneration ("A synthesis whose path rounding chooses"). LF52 changes the masks, which these syntheses do not have.
+The rows are calibrated on the first references, which hold LF20, LF28 and LF49: LF20 counts each group of equal coefficients once, LF28 changes the ε of the cross S1, and LF49 the bins of the 2D spectrum. LF59 then changed the start and the 2D loss, and LF70 the variable that L-BFGS optimises in 2D. From `SYNTHESIS_REFERENCE` 2 the references are generated with them: the rows compare syntheses on which they were not calibrated. LF52 changes the masks, which these syntheses do not have.
 
-**The configuration that rounding moves most, apart from the one above.** On `step2-values`, before the decisions of 30 December 2026 on the power law of the start, the same noise on PyTorch, 20 draws per configuration, moves `synthesis_2d` `stats_mean_field_nc1_nb2` by 0.144 (losses) and 9.2 (fields) of the pair rtol 1e-10, atol 1e-12, which is 0.72 and 0.46 of the rows (2.9 and 1.5 times those of 23 December); the 15 others stay within 0.02 and 0.06 of them. On 23 December a noise of the same size, put on the running field, overstated CI's errors 6 and 3.6 times: such ratios would have put CI at about 0.12 of the rows on this configuration, where the rule asks for 0.1. On the syntheses of `SYNTHESIS_REFERENCE` 2 it is still the largest of the 15 from the seed 26, 0.080 and 0.072 of the rows under the noise (8 draws), and CI uses 0.0344 of that of the fields on it. The lines `REFERENCE_ERRORS torch synthesis.float64.cpu` of the first full tier after each regeneration are read before the merge, and say whether the rule must be applied again.
+**CI's errors on these syntheses are within the rows.** Run 52846032795 of the full tier (x86-64) on pull request #490 at commit cdbaa9f, 30 December 2026, the first where the 16 configurations pass. JAX: the largest shares over its 18 parts, float64 and float32.
+
+| Backend | Family | In force | Largest share | Where |
+| --- | --- | --- | --- | --- |
+| PyTorch | `losses` | 2e-11, 2e-13 | 0.0428 | `synthesis_2d` `stats_mean_field_nc1_nb2` `torch.losses` (3,); \|error\| 1.46e-11, \|reference\| 17.1 |
+| PyTorch | `field` | 2e-9, 2e-11 | 0.0386 | `synthesis_2d` `stats_mean_field_nc1_nb2` `torch.field` (1, 22, 3); \|error\| 2.41e-12, \|reference\| 0.0212 |
+| JAX | `losses` | 2e-11, 2e-13 | 0.000642 | `synthesis_2d` `maps_per_map_nc1_nb2` `jax.losses` (4,) |
+| JAX | `field` | 2e-9, 2e-11 | 0.000551 | `synthesis_2d` `maps_mean_field_nc2_nb2` `jax.field` (0, 0, 31, 24), the configuration of the new seed |
+
+All are below the 0.1 of the rule: the rows stay.
+
+**The configuration that rounding moves most, apart from the one above.** On `step2-values`, before the decisions of 30 December 2026 on the power law of the start, the same noise on PyTorch, 20 draws per configuration, moves `synthesis_2d` `stats_mean_field_nc1_nb2` by 0.144 (losses) and 9.2 (fields) of the pair rtol 1e-10, atol 1e-12, which is 0.72 and 0.46 of the rows (2.9 and 1.5 times those of 23 December); the 15 others stay within 0.02 and 0.06 of them. On 23 December a noise of the same size, put on the running field, overstated CI's errors 6 and 3.6 times: such ratios would have put CI at about 0.12 of the rows on this configuration, where the rule asks for 0.1. On the syntheses of `SYNTHESIS_REFERENCE` 2 it is still the largest of the 15 from the seed 26, 0.080 and 0.072 of the rows under the noise (8 draws), and CI's largest errors are on it, 0.0428 and 0.0386 of the rows. The lines `REFERENCE_ERRORS torch synthesis.float64.cpu` of the first full tier after each regeneration are read before the merge, and say whether the rule must be applied again.
 
 ## PyTorch against JAX
 
