@@ -787,6 +787,9 @@ jax = [
     { name = "jax", version = "0.12.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "optax" },
 ]
+plot = [
+    { name = "matplotlib" },
+]
 xarray = [
     { name = "xarray", version = "2026.9.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "xarray", version = "2026.12.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -798,6 +801,7 @@ dev = [
     { name = "import-linter" },
     { name = "jax", version = "0.10.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "jax", version = "0.12.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "matplotlib" },
     { name = "mypy" },
     { name = "optax" },
     { name = "pytest" },
@@ -823,19 +827,21 @@ docs = [
 requires-dist = [
     { name = "array-api-compat", specifier = ">=1.12" },
     { name = "jax", marker = "extra == 'jax'", specifier = ">=0.5" },
+    { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.9" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "optax", marker = "extra == 'jax'", specifier = ">=0.2.5,!=0.2.7" },
     { name = "torch", marker = "sys_platform != 'linux'", specifier = ">=2.6,<3" },
     { name = "torch", marker = "sys_platform == 'linux'", specifier = ">=2.6,<3", index = "https://download.pytorch.org/whl/cpu" },
     { name = "xarray", marker = "extra == 'xarray'", specifier = ">=2024.7" },
 ]
-provides-extras = ["jax", "xarray"]
+provides-extras = ["jax", "xarray", "plot"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "healpy", specifier = "==1.20.1" },
     { name = "import-linter", specifier = ">=2.1" },
     { name = "jax", specifier = ">=0.5" },
+    { name = "matplotlib", specifier = ">=3.9" },
     { name = "mypy", specifier = ">=1.13" },
     { name = "optax", specifier = ">=0.2.5,!=0.2.7" },
     { name = "pytest", specifier = ">=8" },

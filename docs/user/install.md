@@ -40,6 +40,12 @@ The extra `xarray` installs xarray, which {py:meth}`~estel.STStatistics.to_xarra
 pip install "estel[xarray]"
 ```
 
+The extra `plot` installs matplotlib, which the [figures](plots.md) of `estel.plot` alone need:
+
+```bash
+pip install "estel[plot]"
+```
+
 The version of `main`, between releases, installs from the repository:
 
 ```bash
