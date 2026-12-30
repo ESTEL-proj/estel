@@ -541,19 +541,26 @@ def test_statistics_equal_the_fixture(name: str) -> None:
         flatten=True,
         **self_options,
     )
-    # With the terms at the low-pass scale J, as M-LOWPASS reduces them (LF6).
+    # Consistent with the conjugation across π, unlike STL's reductions compared above
+    # (M-RED-CONJUGATION; LF32), with the terms at the low-pass scale J, as M-LOWPASS reduces them.
     reduced = common.spec_scale_cosine_lowpass(
-        common.spec_angular_fourier_lowpass(
-            common.spec_iso_lowpass(stored), config["harmonics_angle"], after_iso=True
+        common.spec_angular_fourier_conjugation(
+            common.spec_iso_conjugation(stored, rotation=True),
+            config["harmonics_angle"],
+            after_iso=True,
+            rotation=True,
         ),
         config["harmonics_scale"],
         config["dj"],
     )
     for family in ("S3", "S4"):
         np.testing.assert_array_equal(applied[family], reduced[family])
-    np.testing.assert_array_equal(
-        applied["vector"], common.spec_flatten(reduced, flatten_complex=True)
-    )
+    sets = common.spec_canonical_sets_reduced(
+        n_scales - 1, n_gauges, True, n_channels, self_options.get("cross_matrix"),
+        iso=True, angular_fourier=True, angular_harmonics=config["harmonics_angle"],
+        scale_cosine=True, scale_harmonics=config["harmonics_scale"], dj=config["dj"],
+    )  # fmt: skip
+    np.testing.assert_array_equal(applied["vector"], common.spec_flatten_canonical(reduced, sets))
 
 
 # ---------------------------------------------------------------------- data and defaults

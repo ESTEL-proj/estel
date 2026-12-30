@@ -1,6 +1,6 @@
-"""The oracle of ``iso`` on tensor products, M-ISO2, "Tensor products" (``docs/maths_step2.md``
-§6.7; register card LF26), written ahead of its engine (``docs/agents/value_changes.md``), with
-its independent check.
+"""The oracle of ``iso`` on tensor products, M-RED-CONJUGATION, "Tensor products"
+(``docs/maths_step2.md`` §6.7; register card LF26), written ahead of its engine
+(``docs/agents/value_changes.md``), with its independent check.
 
 The independent check is the one the card names in "Done when", and more, on seeded data:
 
@@ -35,7 +35,7 @@ import pytest
 from estel._spec import cartesian, common, tensor_prod
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-ISO2")
+pytestmark = pytest.mark.maths("M-RED-CONJUGATION")
 SCATTERING = ("S1", "S2", "S3", "S4")
 
 
