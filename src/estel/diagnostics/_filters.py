@@ -73,8 +73,9 @@ def aliasing(op: STOperator, N: int) -> float | tuple[float, ...]:  # noqa: N803
     op : STOperator
         An operator of 1D or 2D data or of a tensor product.
     N : int
-        The number of frequencies along each axis, on which the integrals are computed. Take a
-        multiple of 4, which has frequencies on the edge, 1/4: at 256 the error is below 1e-4.
+        The number of frequencies along each axis, on which the integrals are computed: a multiple
+        of 4, 64 or more, so that the edge, 1/4, is one of them. The error is below 1e-3 at 64 and
+        below 1e-4 at 256.
 
     Returns
     -------
@@ -83,6 +84,11 @@ def aliasing(op: STOperator, N: int) -> float | tuple[float, ...]:  # noqa: N803
     """
     blocks, product = _blocks(op, "aliasing")
     f = _frequencies(N, "aliasing")
+    if f.size < 64 or f.size % 4:
+        raise ValueError(
+            f"diagnostics.aliasing(N={N}): pass a multiple of 4, 64 or more, for example 256; on "
+            "another grid the integrals are not accurate."
+        )
     # The trapezoidal rule: a frequency on the edge counts for one half.
     held = np.where(np.abs(f) < 0.25, 1.0, np.where(np.abs(f) == 0.25, 0.5, 0.0))
     found = []
@@ -148,7 +154,7 @@ def _response(block: WaveletPlanCartesian, f: NDArray[np.float64]) -> dict[str, 
         for level in block.scale_levels[: block.J]
     ]
     return {
-        "frequency": f,
+        "frequency": f.copy(),
         "wavelets": np.stack(wavelets),
         # The smoothing of one more step, without its stride (maths.md M-LOWPASS).
         "lowpass": smoothed(block.lowpass_level + 1),

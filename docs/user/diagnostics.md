@@ -58,9 +58,12 @@ ax.legend(fontsize=8)
 plt.show()
 ```
 
-The kernel is analytic, with a response to one sign of the frequency. The small bumps of the coarser
-wavelets on the other side are frequencies that the downsamplings before them fold back, because the
-smoothing that comes first does not remove them entirely.
+The wavelet is designed to respond to one sign of the frequency; cut to 5 taps, the kernel keeps a
+small response to the other one, near the edge. The bumps of the coarser wavelets on that side are
+mostly frequencies that the downsamplings before them fold back, because the smoothing that comes
+first does not remove them entirely. ESTEL filters by correlation
+([M-CONV](maths.md#m-conv--convolution-is-a-correlation)): the mode f of a map is multiplied by the
+response at −f.
 
 ## What a downsampling folds back
 

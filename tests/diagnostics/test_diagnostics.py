@@ -144,7 +144,7 @@ class TestFrequencyResponse:
         np.testing.assert_array_equal(response["frequency"], np.fft.fftfreq(n))
 
     @pytest.mark.maths("M-ORIENT-TENSORPROD")
-    def test_a_tensor_product_has_the_response_of_each_block(self) -> None:
+    def test_the_response_of_each_block_tensor_prod(self) -> None:
         """That of its geometry; the second 2D block has each kernel, then its conjugate, whose
         transform is the conjugate at the opposite frequency."""
         operator = _operator(_tensor_prod(Data2D, Data2D), [1, 2], [2, 2])
@@ -193,8 +193,9 @@ class TestAliasing:
         (lambda op, _: diagnostics.describe(op.plan), TypeError, "pass an STOperator"),
         (lambda op, _: diagnostics.aliasing(op.plan, 8), TypeError, "from_statistics"),
         (lambda op, _: diagnostics.frequency_response(op, 1), ValueError, "2 or more"),
+        (lambda op, _: diagnostics.aliasing(op, 65), ValueError, "a multiple of 4"),
         (lambda _, sky: diagnostics.frequency_response(sky, 8), ValueError, "spherical harmonics"),
-        (lambda _, sky: diagnostics.aliasing(sky, 8), ValueError, "spherical harmonics"),
+        (lambda _, sky: diagnostics.aliasing(sky, 64), ValueError, "spherical harmonics"),
     ],
 )
 def test_errors_say_what_to_do(
