@@ -23,7 +23,6 @@ the reductions applied are static.
 
 from __future__ import annotations
 
-import functools
 import math
 import os
 import warnings
@@ -57,6 +56,7 @@ from ._grid import (
 )
 from ._iso_tensor_prod import IsoBlocksTensorProd
 from ._layout import Chunked, Copy, FamilyChunks, Layout, Pack, Take, Unpack
+from ._layout_cache import LayoutCache
 from ._normalization import (
     NORMS,
     BlocksTensorProd,
@@ -640,7 +640,7 @@ class STStatistics:
         if iso:
             buffer, layout = _reduced(backend, buffer, reduce_iso(layout, L, J, rotating))
         if angular_fourier:
-            transform = reduce_angular_fourier(layout, n_angular, iso, L, J, rotating)
+            transform = reduce_angular_fourier(layout, n_angular, bool(iso), L, J, rotating)
             buffer, layout = _reduced(backend, buffer, transform)
         if scale_cosine:
             how = Reduction(bool(iso), n_angular if angular_fourier else None, L, rotating)
@@ -925,7 +925,7 @@ def _reduced(backend: Backend, buffer: Any, transform: compact.FloatMap) -> tupl
     return _compiled_map(backend.name, transform)(buffer, tables), transform.layout
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _compiled_map(backend_name: str, transform: compact.FloatMap) -> Any:
     backend = _registry.backend_named(backend_name)
 
@@ -968,7 +968,7 @@ def _canonical_spec(layout: Layout, grid: FamilyGrid) -> VectorSpec:
     return tuple(groups)
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _vector_specs(layout: Layout) -> tuple[VectorSpec, ...]:
     """For each family, how :meth:`STStatistics.to_vector` reads it: the canonical set (M-CANON,
     "The vector"; :func:`_canonical_spec`), in the order of its full grid; mean and var, whose
@@ -1015,7 +1015,7 @@ def _family_floats(backend: Backend, buffer: Any, spec: VectorSpec, tables: Any)
     return total
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def _vector_function(backend_name: str, layout: Layout) -> Any:
     """The flattening of :meth:`STStatistics.to_vector` for ``layout``, a function of the
     buffer and of the tables of the chunks (``_layout.ChunkTables``, one per family), compiled

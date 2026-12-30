@@ -28,6 +28,7 @@ from ..data._base import LEADING_AXES
 from ..scattering._plan import STPlan, STPlanSingleDomain
 from ._arrays import constant, dtype_name
 from ._layout import Chunked, FloatMap, Layout, apply, chunk_index, flat_positions, make_map
+from ._layout_cache import LayoutCache, keep_room
 from ._normalization import _NormReference, as_constant, normalize
 from ._statistics import (
     _NO_REDUCTION,
@@ -91,7 +92,7 @@ def check_batch_reference(
 # ---------------------------------------------------------------------- one element
 
 
-@functools.lru_cache(maxsize=256)
+@LayoutCache
 def _element_map(whole: Layout, own: Layout) -> FloatMap:
     """The gather, from a buffer of ``whole``, the layout of the batch, of the coefficients that an
     element has, in ``own``, the layout of its statistics alone."""
@@ -168,6 +169,7 @@ def finish_batch(
     backend_name = _registry.backend_of(buffer) or ""
     backend = _registry.backend_named(backend_name)
     n_batch = int(buffer.shape[0])
+    keep_room(plan, n_batch)
     whole = plan._layout()
     plans: tuple[STPlan, ...] = plan.elements or (plan,) * n_batch
     batch_mean = None
@@ -229,6 +231,7 @@ class BatchStatistics(STStatistics):
         the plan of the batch. Reads no array, so that it works inside traced code."""
         new = cls.__new__(cls)
         one = elements[0]
+        keep_room(plan, len(elements))
         for name, value in (
             ("_elements", elements),
             ("_plan", plan),

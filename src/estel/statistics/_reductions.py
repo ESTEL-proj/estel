@@ -52,6 +52,7 @@ from ._layout import (
     make_map,
     mirror_chunks,
 )
+from ._layout_cache import LayoutCache
 from ._reduced_set import Reduction, reduced_family
 
 ORIENTATION_AXES = {
@@ -182,7 +183,7 @@ def _iso_matrix(shape: tuple[int, ...]) -> tuple[tuple[int, ...], NDArray[np.com
     return rest, counts.astype(np.complex128) / n
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def iso(
     layout: Layout, n_orientations: int, n_scales: int, rotating: bool, block: str = ""
 ) -> FloatMap:
@@ -342,7 +343,7 @@ def _harmonic_steps(
     return steps
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def angular_fourier(
     layout: Layout,
     harmonics: int,
@@ -462,7 +463,7 @@ def _key(
     return flat
 
 
-@functools.lru_cache(maxsize=64)
+@LayoutCache
 def scale_cosine(
     layout: Layout, n_scales: int, harmonics: int, dj: int, how: Reduction, lowpass: bool = False
 ) -> FloatMap:
