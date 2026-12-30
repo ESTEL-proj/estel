@@ -139,7 +139,7 @@
     },
     "estel.STStatistics.reduce": {
       "kind": "method",
-      "signature": "(self, *, iso: bool=False, angular_fourier: bool=False, angular_harmonics: int | None=None, scale_cosine: bool=False, scale_harmonics: int | None=None, dj: int | None=None) -> STStatistics"
+      "signature": "(self, *, iso: bool | Sequence[int]=False, angular_fourier: bool=False, angular_harmonics: int | None=None, scale_cosine: bool=False, scale_harmonics: int | None=None, dj: int | None=None) -> STStatistics"
     },
     "estel.STStatistics.save": {
       "kind": "method",

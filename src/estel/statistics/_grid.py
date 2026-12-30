@@ -53,6 +53,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..data._static import digest, read_only
+from ._iso_tensor_prod import IsoBlocks, read_row
 
 if TYPE_CHECKING:
     from ..scattering._plan import STPlanSingleDomain, STPlanTensorProd
@@ -189,6 +190,13 @@ class FamilyGrid:
     construction: they take one float, their imaginary part. An entry marked here and in
     :attr:`real` is 0 whatever the data, and takes none. ``None`` when there is no such entry.
     Read-only."""
+    turns: IsoBlocks | None = None
+    """In a family of a tensor product after ``iso``, the blocks and those averaged
+    (``_iso_tensor_prod.IsoBlocks``): with :attr:`patterns` and :attr:`exchanged`, the rule from
+    which the source of each entry is derived on demand, in place of :attr:`turned`."""
+    patterns: NDArray[np.bool_] | None = None
+    """``(n_kinds, n_filters · B)``, with :attr:`turns`: the blocks that each filter takes at a
+    wavelet scale, filter by filter. Read-only."""
     fixed: tuple[tuple[str, int], ...] = ()
     """The channels and the scales that ``select`` dropped with an integer, each with the original
     index taken, once both channels are dropped (0, 0) for an auto pair and (0, 1) for a cross
@@ -267,6 +275,13 @@ class FamilyGrid:
         """:attr:`turned` and :attr:`exchanged`, checked and read-only: both or none, ``None``
         when every chunk stores every entry it holds."""
         n_axes = len(self.orientations)
+        if self.turns is not None and self.patterns is not None:
+            n_of_filters = N_FILTERS[self.name] * len(self.turns.lengths)
+            patterns = np.asarray(self.patterns, dtype=bool).reshape(n_kinds, n_of_filters)
+            exchanged = np.asarray(self.exchanged, dtype=np.int32).reshape(n_kinds)
+            object.__setattr__(self, "patterns", read_only(patterns, bool))
+            object.__setattr__(self, "exchanged", read_only(exchanged, np.int32))
+            return
         turned = np.zeros((n_kinds, n_axes), dtype=bool)
         if self.turned is not None:
             turned = np.asarray(self.turned, dtype=bool).reshape(n_kinds, n_axes)
@@ -329,6 +344,18 @@ class FamilyGrid:
                 (links & NEGATED) != 0,
                 (links & OTHER_ORDER) != 0,
             )
+        if self.turns is not None and self.patterns is not None and self.exchanged is not None:
+            found = [
+                read_row(self.turns, tuple(pattern), kind)
+                for pattern, kind in zip(
+                    self.patterns[kinds].tolist(), self.exchanged[kinds].tolist(), strict=True
+                )
+            ]
+            shape = (kinds.shape[0], self.n_orientations)
+            source = np.array([row[0] for row in found], dtype=np.int64).reshape(shape)
+            conjugate = np.array([row[1] for row in found], dtype=bool).reshape(shape)
+            other = np.broadcast_to((self.exchanged[kinds] == 2)[:, None], shape)
+            return Reads(source, conjugate & ~self.real[kinds], np.zeros(shape, dtype=bool), other)
         if self.turned is None or self.exchanged is None:
             return None
         n_kinds = int(kinds.shape[0])
@@ -528,6 +555,8 @@ class FamilyGrid:
             None if self.sources is None else digest(self.sources),
             None if self.links is None else digest(self.links),
             None if self.imaginary is None else digest(self.imaginary),
+            self.turns,
+            None if self.patterns is None else digest(self.patterns),
             self.fixed,
         )
 

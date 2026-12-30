@@ -36,17 +36,20 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._grid import FamilyGrid
+from ._iso_tensor_prod import IsoBlocks, mean_columns, read_row
 from ._layout import (
     Chunked,
     Copy,
     FamilyChunks,
     FloatMap,
     Layout,
+    MeanOverTurns,
     OnOrientations,
     Step,
     WithConjugates,
     entry_index,
     make_map,
+    mirror_chunks,
 )
 from ._reduced_set import Reduction, reduced_family
 
@@ -98,10 +101,11 @@ def _padded(
     return columns, weights.real.astype(np.float64), imaginary if imaginary.any() else None
 
 
-def _at_lowpass(grid: FamilyGrid, n_scales: int) -> NDArray[np.bool_]:
+def _at_lowpass(grid: FamilyGrid, n_scales: int, block: str = "") -> NDArray[np.bool_]:
     """``(n_chunks, n_filters)``: which filters of each chunk of ``grid`` are at the low-pass scale
-    J = ``n_scales`` (M-LOWPASS), before ``scale_cosine``."""
-    scales = [grid.original(name) for name in FILTER_SCALES[grid.name]]
+    J = ``n_scales`` (M-LOWPASS), before ``scale_cosine``; ``block`` ends the names of the scale
+    axes of one block of a tensor product, ``"[0]"``."""
+    scales = [grid.original(name + block) for name in FILTER_SCALES[grid.name]]
     found: NDArray[np.bool_] = np.stack(scales, axis=1) == n_scales
     return found
 
@@ -114,26 +118,32 @@ def _on_orientations(
     n_scales: int,
     steps: dict[tuple[int, ...], tuple[Step, ...]],
     plain: NDArray[np.bool_] | None = None,
+    block: str = "",
 ) -> Chunked:
     """The family ``grid`` of ``layout`` reduced by ``how`` on its orientations, chunk by chunk:
-    ``steps`` for each orientation shape of the chunks (``_layout.Chunked``, with ``plain``), and
+    ``steps`` for each orientation shape of the chunks (``_layout.Chunked``), but for the chunks of
+    ``plain``, left as they are, when it is given; ``block`` as for :func:`_at_lowpass`; and
     ``names`` the orientation axes of the result."""
     levels, level_ids = layout.levels(grid.name)
     k = grid.n_chunk_axes
     same = np.zeros(grid.n_chunks, dtype=bool)
     if grid.name == "S4":
-        same = grid.original("j1") == grid.original("j2")
+        same = grid.original("j1" + block) == grid.original("j2" + block)
     built = reduced_family(
         grid,
         how,
-        _at_lowpass(grid, n_scales),
+        _at_lowpass(grid, n_scales, block),
         same,
         axes=grid.axes[:k] + names,
         coords=grid.coords[:k] + tuple(tuple(range(n)) for n in how.sizes(grid.name)),
         chunks=grid.chunks,
     )
     sources = np.arange(grid.n_chunks, dtype=np.int64)[:, None]
-    return Chunked(FamilyChunks(built, levels, level_ids), sources, None, steps, plain)
+    family = FamilyChunks(built, levels, level_ids)
+    if plain is None:
+        return Chunked(family, sources, None, steps)
+    (transformed,) = steps.values()  # one orientation shape: L = 1
+    return Chunked(family, sources, None, {}, plain.astype(np.int64), (transformed, ()))
 
 
 def _shapes_of(grid: FamilyGrid) -> list[tuple[int, ...]]:
@@ -172,7 +182,9 @@ def _iso_matrix(shape: tuple[int, ...]) -> tuple[tuple[int, ...], NDArray[np.com
 
 
 @functools.lru_cache(maxsize=64)
-def iso(layout: Layout, n_orientations: int, n_scales: int, rotating: bool) -> FloatMap:
+def iso(
+    layout: Layout, n_orientations: int, n_scales: int, rotating: bool, block: str = ""
+) -> FloatMap:
     """Isotropy (M-RED-ISO, M-RED-CONJUGATION; STL ``to_iso``), for ``n_orientations`` L and
     ``n_scales`` J. With ``rotating``, 2D and HEALPix data: S1 and S2 averaged over l; S3 and S4
     averaged over the first orientation at fixed differences modulo L, ``(1/L) Σ_{l1} S3[.., l1,
@@ -180,15 +192,16 @@ def iso(layout: Layout, n_orientations: int, n_scales: int, rotating: bool) -> F
     the average over the 2 L orientations of the last filter over [0, 2π) (OP-5). A filter at the
     low-pass scale has no orientation to average: a term is averaged over those of its wavelets, at
     the difference 0 along its own (M-LOWPASS, "Reductions"). Otherwise, 1D data: the
-    orientation 0, whatever L (OP-40)."""
+    orientation 0, whatever L (OP-40). ``block`` ends the names of the axes of the one block of a
+    tensor product of one block, ``"[0]"``, which has the ``iso`` of its geometry."""
     how = Reduction(True, None, n_orientations, rotating)
     specs: list[Copy | Chunked] = []
     for grid in layout.grids:
         if grid.name not in ORIENTATION_AXES:
             specs.append(Copy(grid.name))
             continue
-        _check_orientation_axes(grid, ORIENTATION_AXES[grid.name])
-        names = ISO_AXES.get(grid.name, ())
+        _check_orientation_axes(grid, tuple(n + block for n in ORIENTATION_AXES[grid.name]))
+        names = tuple(n + block for n in ISO_AXES.get(grid.name, ()))
         steps: dict[tuple[int, ...], tuple[Step, ...]] = {}
         for shape in _shapes_of(grid):
             if rotating:
@@ -197,8 +210,91 @@ def iso(layout: Layout, n_orientations: int, n_scales: int, rotating: bool) -> F
             else:
                 found = _first_orientation_1d(shape, len(names))
             steps = {**steps, shape: found}
-        specs.append(_on_orientations(layout, grid, names, how, n_scales, steps))
+        specs.append(_on_orientations(layout, grid, names, how, n_scales, steps, block=block))
     return make_map(layout, specs)
+
+
+@functools.lru_cache(maxsize=16)
+def iso_tensor_prod(layout: Layout, blocks: IsoBlocks, n_scales: tuple[int, ...]) -> FloatMap:
+    """``iso`` on the statistics of a tensor product (M-RED-CONJUGATION, "Tensor products"; LF26):
+    the mean of S1 to S4 over every combination of turns of the blocks ``blocks.averaged``, the
+    rotations of a 2D block over [0, 2π), the two directions of a 1D block, a turn acting on all the
+    filters of a coefficient at once. ``n_scales`` holds J_a for each block.
+
+    The first filter of a family loses the orientation axes of the averaged blocks, and those of
+    the other filters hold there the difference with it: ``dl[a]`` in S3, ``dl2[a]`` and ``dl3[a]``
+    in S4. One gather per pattern of a chunk, the blocks that its filters take at a wavelet scale,
+    each output entry reading one entry per combination of turns."""
+    n_blocks = len(blocks.lengths)
+    specs: list[Copy | Chunked] = []
+    for grid in layout.grids:
+        if grid.name not in ORIENTATION_AXES:
+            specs.append(Copy(grid.name))
+            continue
+        per_filter = ORIENTATION_AXES[grid.name]
+        every = tuple(f"{name}[{a}]" for name in per_filter for a in range(n_blocks))
+        _check_orientation_axes(grid, every)
+        names = tuple(f"{per_filter[0]}[{a}]" for a in blocks.others) + tuple(
+            f"{difference if a in blocks.averaged else name}[{a}]"
+            for name, difference in zip(per_filter[1:], ISO_AXES.get(grid.name, ()), strict=True)
+            for a in range(n_blocks)
+        )
+        scales = np.stack(
+            [grid.original(f"{j}[{a}]") for j in FILTER_SCALES[grid.name] for a in range(n_blocks)],
+            axis=1,
+        )
+        n_filters = len(per_filter)
+        wavelet = scales < np.tile(np.array(n_scales), n_filters)
+        # What the Hermitian symmetry leaves out, as in the statistics (``FamilyGrid.exchanged``).
+        auto = grid.original("c1") == grid.original("c2")
+        exchanged = np.zeros(grid.n_chunks, dtype=np.int64)
+        if n_filters == 3:
+            same = (scales[:, :n_blocks] == scales[:, n_blocks : 2 * n_blocks]).all(axis=1)
+            exchanged = (auto & same).astype(np.int64)
+            if grid.axes[:2] == ("c1", "c2") and grid.coords[0] == grid.coords[1]:
+                both = mirror_chunks(grid, np.arange(grid.n_chunks, dtype=np.int64)) >= 0
+                second = grid.chunks[:, 0] > grid.chunks[:, 1]
+                exchanged = np.where(both & same & ~auto & second, 2, exchanged)
+        real_first = auto & (n_filters == 1)
+        keys = np.concatenate([np.stack([exchanged, real_first], axis=1), wavelet], axis=1)
+        distinct, kinds = np.zeros((0, keys.shape[1]), np.int64), np.zeros(0, np.int64)
+        labels, labelled = np.zeros(0, np.int64), np.zeros((0, wavelet.shape[1]), dtype=bool)
+        if grid.n_chunks:
+            distinct, kinds = np.unique(keys.astype(np.int64), axis=0, return_inverse=True)
+            labelled, labels = np.unique(wavelet, axis=0, return_inverse=True)
+        n = int(np.prod(blocks.sizes(n_filters), dtype=np.int64))
+        real = [
+            read_row(blocks, tuple(bool(v) for v in key[2:]), int(key[0]))[2] | bool(key[1])
+            for key in distinct
+        ]
+        built = grid.replace(
+            axes=grid.axes[: grid.n_chunk_axes] + names,
+            coords=grid.coords[: grid.n_chunk_axes]
+            + tuple(tuple(range(size)) for size in blocks.sizes(n_filters)),
+            kinds=kinds.reshape(-1).astype(np.int32),
+            real=np.array(real, dtype=bool).reshape(len(real), n),
+            shapes=np.array(
+                [blocks.shape(key[2:].reshape(n_filters, n_blocks) != 0) for key in distinct],
+                dtype=np.int32,
+            ).reshape(len(real), len(names)),
+            turned=None,
+            exchanged=distinct[:, 0].astype(np.int32),
+            turns=blocks,
+            patterns=distinct[:, 2:] != 0,
+        )
+        steps = tuple(
+            (_mean_over_turns(blocks, row.reshape(n_filters, n_blocks)),) for row in labelled
+        )
+        levels, level_ids = layout.levels(grid.name)
+        family = FamilyChunks(built, levels, level_ids)
+        sources = np.arange(grid.n_chunks, dtype=np.int64)[:, None]
+        specs.append(Chunked(family, sources, None, {}, labels.reshape(-1).astype(np.int64), steps))
+    return make_map(layout, specs)
+
+
+def _mean_over_turns(blocks: IsoBlocks, wavelet: NDArray[np.bool_]) -> MeanOverTurns:
+    """The step of :func:`iso_tensor_prod` for the chunks of the pattern ``wavelet``."""
+    return MeanOverTurns(blocks.shape(wavelet), *mean_columns(blocks, wavelet))
 
 
 # ---------------------------------------------------------------------- angular_fourier
