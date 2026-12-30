@@ -18,11 +18,11 @@ With x̂ = ``rfft2(x, norm="ortho")`` and the pairs (c₁, c₂), c₁ ≤ c₂,
   over the modes m = (k₁, k₂) of the half plane, which is Σ_k N_k W_b(k) P(k) / Z_b with the
   radial average P(k) of §1.9, the sum over the modes of each radial frequency taken once;
 * :func:`estimate_bands_2d`: the band maps f_b = ``irfft2(x̂ √W_b)``, given the sizes of the data,
-  even or odd (LF61), and the weighted sums of
-  their products, the weights told apart by the estimator: the hard border mask M_b
-  (``pbc_mask``), the observed pixels O, after the missing pixels of each map are filled with
-  the mean of its valid pixels (``nan_mask``), and M_b O, after the same filling
-  (``pbc_nan_mask``); each weight carries its prefactor N_pix / (Σ_n weight · Z_b).
+  even or odd (LF61), and the weighted sums of their products, the weights told apart by the
+  estimator: the hard border mask M_b (``pbc_mask``), the observed pixels O, after the missing
+  pixels of each map are filled with the mean of its valid pixels (``nan_mask``), and M_b O,
+  after the same filling (``pbc_nan_mask``); each weight carries its prefactor
+  N_pix / (Σ_n weight · Z_b).
 
 Only the real part of the cross spectra is computed (OP-19). The missing pixels are static,
 those of the mask of the data, one map shared by every batch element and channel, read when
@@ -167,7 +167,7 @@ def build_spectrum_plan_2d(
                 f"(maths.md §1.9, OP-93), and the data have an odd size, {tuple(spatial_shape)}, "
                 "on which the scattering statistics take J = 1 only (M-DATA-2D, OP-8): with the "
                 "spectrum, STOperator needs even sizes (OP-97). Pass compute_PS=False, or crop or "
-                "pad the data to even sizes."
+                "pad the data to even sizes, with J ≥ Jmin + 2."
             )
         raise ValueError(
             f"Jmin={Jmin} with J = {j_ps}: the power spectrum needs 0 ≤ Jmin ≤ J - 2 (maths.md "

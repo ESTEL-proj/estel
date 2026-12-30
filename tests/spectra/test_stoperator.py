@@ -118,14 +118,14 @@ def _frame() -> NDArray[np.bool_]:
     ("data", "options", "error", "match"),
     [
         # An odd size: the spectrum takes it (LF61), but the scattering statistics take it at
-        # J = 1 only (M-DATA-2D, OP-8), where the spectrum has no band (OP-93, OP-97). Each of
-        # the two errors says to crop or pad, and neither sends to the other.
+        # J = 1 only (M-DATA-2D, OP-8), where the spectrum has no band (OP-93, OP-97). The
+        # error at J = 1 says to leave the spectrum out, or to crop or pad to even sizes.
         pytest.param(
             lambda: Data2D(_field((1, 1, 32, 31)), pbc=True),
             {"J": 1},
             ValueError,
             r"Jmin=0 with J = 1.*OP-93.*odd size, \(32, 31\).*OP-97.*compute_PS=False, or crop "
-            r"or pad the data to even sizes",
+            r"or pad the data to even sizes, with J ≥ Jmin \+ 2",
             id="odd-J1",
         ),
         pytest.param(
