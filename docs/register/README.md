@@ -55,7 +55,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Queue
 
-30 entries: 30 need a human, 0 can be treated.
+32 entries: 32 need a human, 0 can be treated.
 
 ### Needs a human
 
@@ -84,6 +84,8 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF90](LF90.md) | When a synthesis stops | — | the criterion: a target loss, a fraction of the loss between two independent realisations; or the relative decrease of the loss over a window of iterations; or both; where the loss between two realisations comes from when the target is one map; whether the criterion is on by default, and the default max_iter | New feature |
 | [LF91](LF91.md) | The loop skips the duplicate coefficients | — | whether the gain justifies the work, and its step | Optimisation |
 | [LF93](LF93.md) | Convolved pixels weighted by their observed support | — | the weighting, or the correction, that has no upward bias, if there is one; whether its gain justifies a change of values, and its step | Mathematical choice |
+| [LF96](LF96.md) | Warning when a synthesis ends far away | — | whether a synthesis warns when its loss per real term is still high at the end; the threshold, about 0.1 proposed; whether a 2D target with no power inside the Nyquist disk is refused, and one mostly beyond it warned of | New feature |
+| [LF97](LF97.md) | Spectrum bins up to the Nyquist frequency | — | whether the 2D power spectrum has two more bins, up to ½ cycle per pixel, by default or as an option | Mathematical choice |
 | [W5](W5.md) | Notation of the maths tab harmonised | — | for each remark R-N01 to R-N18 of issue #71 except R-N10: its recommendation, or another choice; the single table of symbols (R-N18) | Work that is not a feature |
 | [W6](W6.md) | Vocabulary of the code harmonised | — | for each remark R-V01 to R-V10 of issue #72: its recommendation, or another choice | Work that is not a feature |
 | [W7](W7.md) | Structure of maths.md and of the specification | — | for each remark R-S03, R-S04, R-S06 and R-S09 of issue #73: its recommendation, or another choice; whether the remarks apply to the transfer document, archived after 1.0.0, or to `docs/maths.md` and the reference document only | Work that is not a feature |
@@ -98,7 +100,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-23 entries: 9 need a human, 14 can be treated.
+23 entries: 7 need a human, 16 can be treated.
 
 ### Needs a human
 
@@ -110,8 +112,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF63](LF63.md) | Tensor-product orientations beyond one 2D block | 2a.2 | — | Mathematical choice |
 | [LF92](LF92.md) | The masks of tensor products through linear downsamplings | 2a.3 | how the low-pass filter of a block enters at a mixed scale; which threshold a product of 2D and 1D blocks takes | Mathematical choice |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
-| [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | — | Mathematical choice |
-| [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a.4 | — | Mathematical choice |
 | [LF11](LF11.md) | Plotting, diagnostics and gaussianise | 2a.X | the generator of `gaussianise`, after the comparison: the default, one function with `method=` or several, the names | New feature |
 
 ### Can be treated
@@ -122,6 +122,8 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
 | [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | in-progress | — | — |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | in-progress | — | — |
+| [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | in-progress | W2, LF6 | — |
+| [LF70](LF70.md) | Preconditioned syntheses | 2a.4 | in-progress | LF59, LF62 | — |
 | [LF85](LF85.md) | Covariances centred on batch means with mean_field | 2a.4 | study | LF6 | — |
 | [W2](W2.md) | Synthesis tests | 2a.4 | in-progress | — | — |
 | [LF36](LF36.md) | Level-wise gradients in the Python engine | 2a.5 | study | LF62 | — |
@@ -135,7 +137,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2b
 
-18 entries: 10 need a human, 8 can be treated.
+17 entries: 9 need a human, 8 can be treated.
 
 ### Needs a human
 
@@ -150,7 +152,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF47](LF47.md) | Non-periodic and masked syntheses | — | — | New feature |
 | [LF50](LF50.md) | Robust width factor of the 2D wavelets | — | — | Mathematical choice |
 | [LF56](LF56.md) | Weights of the synthesis loss | — | — | Mathematical choice |
-| [LF70](LF70.md) | Preconditioned syntheses | — | the default or an option, from the benchmark; A from the binned spectrum or from S2 when the statistics hold no spectrum | Optimisation |
 
 ### Can be treated
 
@@ -198,7 +199,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-8 entries.
+9 entries.
 
 | ID | Title | Step | Phase | Issue |
 | --- | --- | --- | --- | --- |
@@ -208,5 +209,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a | 2a.2 | — |
 | [LF53](LF53.md) | Complex cross-channel terms kept | 2a | 2a.2 | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a | 2a.3 | — |
+| [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a | 2a.4 | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a | 2a.X | — |
 | [LF55](LF55.md) | 1D data given as a 2D array | 2a | 2a.X | — |

@@ -30,7 +30,11 @@ syntheses (transfer document, Part IV, §22, row of 21 November 2026, "No oracle
 syntheses"; task T6.1): the decision stays in the archived log, and the reference, §5.1, cites
 it there.
 Each of their IDs needs at least one test; a ``_spec`` function that cites one is an error, and
-so is an entry whose section defines no ID.
+so is an entry whose section defines no ID. ``IDS_WITH_ORACLE`` lists the IDs of these sections
+that a later decision gives an oracle: the start, the frequency cut and the filtered variable of the
+syntheses (decision of 30 December 2026, ``docs/register/decisions.md``, "An oracle for the start,
+the filtered variable and the cut"). They need a ``_spec`` function and a test, like the IDs of any
+other section; an entry that no section without an oracle defines is an error.
 
 **Not yet implemented.** The oracle covers sections 1 (2D) and 2 (1D) of
 ``docs/maths.md`` (task T2.6, issue #18), section 3 (tensor products; task T3.3, issue #126),
@@ -66,6 +70,16 @@ SECTIONS_WITHOUT_ORACLE = {
     "5": (  # syntheses
         'transfer document, Part IV, §22, row of 21 November 2026, "No oracle for the syntheses"'
     ),
+}
+# The IDs of these sections that have an oracle all the same, with the decision.
+_ORACLE_OF_THE_START = (
+    'docs/register/decisions.md, row of 30 December 2026, "An oracle for the start, the filtered '
+    'variable and the cut"'
+)
+IDS_WITH_ORACLE = {
+    "M-SYN-INIT": _ORACLE_OF_THE_START,
+    "M-SYN-NYQ": _ORACLE_OF_THE_START,
+    "M-SYN-PRECOND": _ORACLE_OF_THE_START,
 }
 NOT_YET_IMPLEMENTED_IDS: dict[str, str] = {}
 SECTION_RE = re.compile(r"^##\s+(\d+)\.")
@@ -157,8 +171,9 @@ def not_yet_implemented(
 
 
 def without_oracle(sections: dict[str, str]) -> tuple[dict[str, str], list[str]]:
-    """``{id: decision}`` for the IDs of the sections without an oracle by decision, and the
-    errors of the list itself: an entry whose section defines no ID."""
+    """``{id: decision}`` for the IDs of the sections without an oracle by decision, less those
+    of ``IDS_WITH_ORACLE``, and the errors of the two lists: a section that defines no ID, and an
+    ID that none of these sections defines."""
     found: dict[str, str] = {}
     errors = []
     for section, decision in SECTIONS_WITHOUT_ORACLE.items():
@@ -169,6 +184,12 @@ def without_oracle(sections: dict[str, str]) -> tuple[dict[str, str], list[str]]
                 f"{MATHS} is defined there. Remove the entry from tools/check_maths_ids.py."
             )
         found.update(dict.fromkeys(members, decision))
+    for mid, decision in IDS_WITH_ORACLE.items():
+        if found.pop(mid, None) is None:
+            errors.append(
+                f"IDS_WITH_ORACLE lists {mid} ({decision}), which no section without an oracle of "
+                f"{MATHS} defines. Remove the entry from tools/check_maths_ids.py."
+            )
     return found, errors
 
 
@@ -284,7 +305,7 @@ def check(root: Path) -> list[str]:
             errors.append(
                 f"{where} cites {mid}, whose section has no oracle by decision "
                 f"({no_oracle[mid]}). Remove the function, or ask the maintainers to change "
-                "the decision."
+                "the decision and list the ID in IDS_WITH_ORACLE."
             )
     for mid in sorted(defined - spec.keys() - pending.keys() - no_oracle.keys()):
         errors.append(
