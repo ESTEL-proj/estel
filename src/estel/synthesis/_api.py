@@ -252,10 +252,12 @@ def synthesize_from_maps(
         raises there (OP-101).
     init : str or array_like
         ``"gaussian"`` (the default): a Gaussian field drawn with ``seed``. On 2D data its
-        spectrum is a power law whose index, at most 4, is fitted on the binned spectrum of the
-        target, or, without the spectrum in the loss, on its S2, and whose variance is the
-        target's; it is then pre-filtered. On HEALPix data it is a white noise scaled to the
-        variance of the target (M-SYN-INIT, M-SYN-NYQ). Or an array that broadcasts to
+        spectrum is a power law with the variance of the target. Its index, at most 4, is the
+        smaller of two slopes of the target's binned spectrum, the least-squares one and the
+        median of those between neighbouring bins, or, without the spectrum in the loss, is
+        fitted on its S2; the field is then pre-filtered. On HEALPix data it is a white noise
+        scaled to the variance of the target (M-SYN-INIT, M-SYN-NYQ). Or an array that
+        broadcasts to
         ``(n_batch, Nc, *spatial)``, in the standardised units of the target, used as it is,
         then pre-filtered on 2D data. HEALPix fields have no pre-filter in 1.0.0 (OP-77). The
         manifest of the result says which start was used, and the index and amplitude of the
