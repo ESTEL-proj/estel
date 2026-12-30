@@ -20,7 +20,9 @@ NumPy.
 
 The check runs the same call in float64, for 11 iterations, not the GIF's float32 run: in
 float32, L-BFGS takes another path from its first step on another machine (CI's x86 runner
-against an Apple M1 Pro), so a float32 run cannot be compared across machines.
+against an Apple M1 Pro), so a float32 run cannot be compared across machines. The check does not
+see a change that acts on the blobs alone, such as one of the bound of the index (M-SYN-INIT):
+run ``make demo`` by hand after such a change.
 
 The script uses the public API of ESTEL, NumPy, matplotlib (the colour map, and a font where
 Helvetica Neue is not installed) and Pillow (the GIF). The check imports it, and uses only
@@ -47,11 +49,11 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 CHECK = HERE / "check.npz"
 
-# The target: turbulence map 0, 64 x 64, of the reference inputs (reference, Appendix B.5).
+# The first target: turbulence map 0, 64 x 64, of the reference inputs (reference, Appendix B.5).
 TARGET_FILE = REPO / "tests" / "reference" / "statistics_default_2d.npz"
 TARGET_KEY = "turbulence.input.field"
 
-# The other target: smooth Gaussian bumps on a periodic 64 x 64 map, and a weak white noise.
+# The second target: smooth Gaussian bumps on a periodic 64 x 64 map, and a weak white noise.
 BLOBS_SEED = 1767
 """The seed of NumPy's generator that draws the centres of the blobs, then their noise, chosen
 among the first 3000: its centres are 16 pixels or more from one another and 8 or more from the
@@ -114,7 +116,7 @@ HELVETICA = Path("/System/Library/Fonts/HelveticaNeue.ttc")
 
 
 def target_map() -> np.ndarray:
-    """The target: turbulence map 0, a ``(64, 64)`` float64 array."""
+    """The first target: turbulence map 0, a ``(64, 64)`` float64 array."""
     with np.load(TARGET_FILE) as stored:
         return np.asarray(stored[TARGET_KEY][0, 0], dtype=np.float64)
 
@@ -142,11 +144,10 @@ def start(shape: tuple[int, int]) -> np.ndarray:
 def synthesize(
     max_iter: int, checkpoint_dir: Path | None = None, target: np.ndarray | None = None
 ) -> Any:
-    """The demonstration's call, ``max_iter`` iterations, on ``target``, by default the
-    turbulence map, the one the check runs: on the default device and in the
-    default dtype, which the caller sets (CPU; float32 for the GIF, float64 for the check). With
-    ``checkpoint_dir``, the running map of every iteration is written there; checkpoints do not
-    change the run."""
+    """The demonstration's call, ``max_iter`` iterations on ``target`` (by default the turbulence
+    map, which the check runs), on the default device and in the default dtype, which the caller
+    sets (CPU; float32 for the GIF, float64 for the check). With ``checkpoint_dir``, the running
+    map of every iteration is written there; checkpoints do not change the run."""
     target = target_map() if target is None else target
     checkpoints: dict[str, Any] = (
         {} if checkpoint_dir is None else {"checkpoint_every": 1, "checkpoint_dir": checkpoint_dir}
@@ -236,14 +237,14 @@ class Row(NamedTuple):
     target: np.ndarray
 
 
-def make_row(target: np.ndarray) -> Row:
-    """Run the synthesis of ``target`` and return its row."""
+def make_row(name: str, target: np.ndarray) -> Row:
+    """Run the synthesis of ``target``, called ``name`` in the error, and return its row."""
     with tempfile.TemporaryDirectory() as tmp:
         result = synthesize(MAX_ITER, Path(tmp), target)
         if result.n_iter != MAX_ITER:
             sys.exit(
-                f"A demonstration stopped after {result.n_iter} iterations, not {MAX_ITER}: "
-                "its GIF needs every iteration up to 100. Look at what changed in the stopping "
+                f"The synthesis of the {name} stopped after {result.n_iter} iterations, not "
+                f"{MAX_ITER}: the GIF needs every iteration up to 100. Look at what changed in the stopping "
                 "rules of the synthesis (maths.md M-SYN-LBFGS)."
             )
         final = to_numpy(result.field).astype(np.float64)
@@ -427,7 +428,7 @@ def _image_data(gif: bytes) -> bytes:
 def main() -> None:
     estel.set_default_device("cpu")
     estel.set_default_dtype("float32")
-    rows = [make_row(target) for target in (target_map(), blobs_map())]
+    rows = [make_row("turbulence map", target_map()), make_row("blobs", blobs_map())]
     estel.set_default_dtype(CHECK_DTYPE)
     check = synthesize(CHECK_MAX_ITER)
     if check.n_iter != CHECK_ITER:
