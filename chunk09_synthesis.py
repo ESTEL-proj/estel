@@ -15,8 +15,8 @@ Three variants. "before": chunk 8 (white start, pre-filtered target, `var` in th
 field, cut at the mode number of the shorter side). "after": chunk 9. "start": chunk 9 with the variable
 of LF70 switched off, to tell what the start brings from what the variable brings.
 
-The last three targets are those that go against chunk 9: a peak at large scale and a plane wave with a
-weak noise, worse than before at 100 iterations, and nothing at small scales, unfinished there. They are the targets of `chunk09_start.py`, same seeds.
+The last three targets are no power law. Two go against chunk 9: a plane wave with a weak noise, worse
+than before at 100 iterations, and nothing at small scales, unfinished there. They are the targets of `chunk09_start.py`, same seeds.
 
 The two losses are not the same function: before, the target is pre-filtered and `var` counts. So the
 curves of a panel are read against their own dashed line, the loss of an independent realisation of the
@@ -49,7 +49,8 @@ TARGETS = {
     "nosmall": "no small scales, 64 × 64",
     "sinus": "plane wave, weak noise, 64 × 64",
 }
-AGAINST = {"peak": "Worse: ", "nosmall": "Unfinished: ", "sinus": "Worse: "}
+AGAINST = {"nosmall": "Unfinished: ", "sinus": "Worse: "}
+NOT_POWER_LAWS = ("peak", "nosmall")
 NOT_DRAWN = ("turbulence", "sky")  # one target: no independent realisation
 
 
@@ -76,7 +77,7 @@ def draw(name, rng):
     if name == "sinus":
         wave = np.sqrt(2.0) * np.sin(2 * np.pi * (5 * y / 64 + 3 * x / 64) + rng.uniform(0, 6.28))
         return wave + rng.standard_normal((64, 64)) / np.sqrt(70.0)
-    if name in AGAINST:
+    if name in NOT_POWER_LAWS:
         f = np.hypot(*np.meshgrid(np.fft.fftfreq(64), np.fft.fftfreq(64), indexing="ij"))
         safe = np.where(f > 0, f, 1.0)
         if name == "peak":
