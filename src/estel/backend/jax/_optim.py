@@ -177,8 +177,9 @@ def lbfgs(
         used += int(evals)
         new_loss = float(new_value)
         if not new_loss <= loss or not float(step_max) > 0.0:
-            # A loss above the current one, or not finite, or a step of 0 or NaN (0 times a
-            # direction that is not finite): the step is not taken.
+            # A loss above the current one, +∞ included, or NaN, or a step of 0 or NaN (0 times
+            # a direction that is not finite): the step is not taken. A loss of -∞ is below the
+            # current one: its step is taken.
             converged = True
             break
         change = abs(new_loss - loss)
