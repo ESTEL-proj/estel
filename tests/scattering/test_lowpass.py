@@ -65,15 +65,25 @@ def _at_lowpass(stats: STStatistics, family: str) -> NDArray[Any]:
 
 def test_the_count_of_the_card() -> None:
     """LF6: 1,670 coefficients per channel for 2D data with J = 4 and L = 4: mean and var, 1,472 at
-    the wavelet scales and 196 at the low-pass scale."""
+    the wavelet scales and 196 at the low-pass scale. LF20: the canonical set stores 1,406 of
+    them, without the 264 entries of S4 at j1 = j2 with l1 > l2 (M-CANON, "Counts")."""
     stats = _statistics(Data2D(_field((1, 1, 32, 32)), pbc=True), 4, 4)
     layout = stats._layout
-    counts = {family: layout.entries(family).n_entries for family in ("mean", "var", *SCALE_AXES)}
+    counts = {
+        family: int(np.count_nonzero(~np.isnan(_numpy(stats.full_grid(family))[0])))
+        for family in ("mean", "var", *SCALE_AXES)
+    }
     wavelets = {"S1": 4 * 4, "S2": 4 * 4, "S3": 10 * 4**2, "S4": 20 * 4**3}
     # S3 at J: the arms of the 4 wavelet scales and of J; S4 at J: the pairs of those arms.
     lowpass = {"S1": 1, "S2": 1, "S3": 4 * 4 + 1, "S4": 10 * 4**2 + 4 * 4 + 1}
     assert counts == {"mean": 1, "var": 1, **{f: wavelets[f] + lowpass[f] for f in SCALE_AXES}}
     assert sum(counts.values()) == 1670
+    stored = {family: layout.entries(family).n_entries for family in counts}
+    # At j1 = j2, the 6 pairs l1 > l2: with the 4 orientations of each of the 10 wavelet scales
+    # j3 ≥ j1, and with the low-pass scale for the 4 wavelet scales j1.
+    left_out = 6 * 4 * 10 + 6 * 4
+    assert stored == {**counts, "S4": counts["S4"] - left_out}
+    assert sum(stored.values()) == 1406
 
 
 @pytest.mark.parametrize("ndim", [2, 1])
@@ -145,18 +155,27 @@ def test_a_selection_along_the_orientations_is_that_of_the_full_grid(
 ) -> None:
     """``select`` along the orientations, where a low-pass filter has the index 0 alone, gives the
     full grid indexed the same way: with the index 0 moved, repeated, left out or dropped, and
-    with the scale J itself moved. The selection goes through a file and back."""
+    with the scale J itself moved. The selection stores every entry selected, those that the
+    canonical set leaves out too (M-CANON: l1 > l2 of S4 at j1 = j2), one float for an entry real
+    by construction, two for any other. The selection goes through a file and back."""
     stats = _statistics(Data2D(_field((1, 1, 16, 16)), pbc=True), 2, 4)
     family, chosen = SELECTIONS[case]
     selected = stats.select(family, **chosen)
     expected = _numpy(stats.full_grid(family))
     grid = next(g for g in stats._grids if g.name == family)
+    # Real by construction: the last filter at the low-pass scale J = 2, and the diagonal of S4.
+    at = dict(zip(grid.axes, np.indices(expected.shape)[1:], strict=True))
+    real = at["j3"] == 2
+    if family == "S4":
+        real = real | ((at["j1"] == at["j2"]) & (at["l1"] == at["l2"]))
     # From the last axis to the first, so that an integer does not move the axes left.
     for axis, positions in sorted(chosen.items(), key=lambda item: -grid.axes.index(item[0])):
-        expected = expected[(slice(None),) * (1 + grid.axes.index(axis)) + (positions,)]
+        where = (slice(None),) * (1 + grid.axes.index(axis)) + (positions,)
+        expected, real = expected[where], real[where]
     np.testing.assert_array_equal(_numpy(selected.full_grid(family)), expected)
     vector = _numpy(selected.to_vector())
-    assert vector.shape == (2 * np.count_nonzero(~np.isnan(expected)),)
+    held = ~np.isnan(expected)
+    assert vector.shape == (np.count_nonzero(held) + np.count_nonzero(held & ~real),)
     selected.save(tmp_path / "selected.npz")
     loaded = STStatistics.load(tmp_path / "selected.npz")
     assert loaded._grids == selected._grids

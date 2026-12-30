@@ -41,7 +41,17 @@ settings and, in 2D, their operators and references are.
 STL does not compute (maths.md M-LOWPASS): with the spectrum, ESTEL makes 18 iterations and 26
 evaluations where STL makes 20 and 24; on HEALPix, 19 iterations where STL makes 20, with the same
 25 evaluations. In these two cases ``"counts"`` is no longer compared; without the spectrum, the
-2D counts are still STL's.
+2D counts were still STL's.
+
+**LF20.** The loss counts each group of equal coefficients once (maths.md M-CANON, "The vector"), so
+the path of L-BFGS changes in the three cases: without the spectrum, ESTEL makes 20 iterations and
+26 evaluations where STL makes 20 and 25, and ``"counts"`` is no longer compared there either. It
+makes 19 and 25 with the spectrum, and 19 and 25 on HEALPix.
+
+**Convergence.** The three syntheses are checked to run and to converge, which is all that is left
+of their trajectories since LF20: at most ``max_iter`` iterations, losses that never increase, and
+a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured on LF20
+(Apple M1 Pro, float64, PyTorch), that ratio is 0.028, 0.026 and 0.023 for the three cases.
 """
 
 from __future__ import annotations
@@ -70,6 +80,9 @@ from tests.parity._compare import (
 RTOL = PARITY_RTOL["float64"]
 """Relative tolerance on the loss at each iteration: the float64 parity rtol of transfer document,
 Part II, §14.3."""
+LARGEST_FALL = 0.1
+"""The largest ratio of the last loss to the loss after the first iteration: 3.5 times the
+largest measured, 0.028 (module docstring, "Convergence")."""
 
 pytestmark = pytest.mark.maths(
     "M-SYN-TARGET",
@@ -139,6 +152,14 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
     result = estel.synthesize_from_maps(target, **settings)
     expected = fixture["losses"]
     n_iter, n_evals = (int(n) for n in fixture["counts"])
+    assert 1 <= result.n_iter <= p["max_iter"]
+    assert np.all(np.diff(result.losses) <= 0)
+    fall = result.losses[-1] / result.losses[0]
+    assert fall <= LARGEST_FALL, (
+        f"On {backend.name} the loss of {case} ends at {fall:.3g} of its value after the "
+        f"first iteration, above {LARGEST_FALL}: its L-BFGS no longer converges as it "
+        "did (module docstring, 'Convergence')."
+    )
     if compares(case, SINGLE, "counts"):
         assert (result.n_iter, result.n_evals) == (n_iter, n_evals), (
             f"ESTEL made {result.n_iter} iterations and {result.n_evals} evaluations of the loss, "

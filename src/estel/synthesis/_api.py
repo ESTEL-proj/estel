@@ -3,8 +3,9 @@
 
 A synthesis looks for fields u whose statistics match those of a target, with STL's settings:
 the pre-filter of the geometry, the standardisation of the target, the Gaussian start, the
-weighted loss on the complex form of the flattened statistics, the 2D power spectrum included,
-and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). What ESTEL adds is checkpoints (maths.md §5.8).
+weighted loss on the vector of the canonical set (maths.md M-CANON), the 2D power spectrum
+included, and PyTorch's L-BFGS (M-SYN-TARGET to M-SYN-OPS). What ESTEL adds is checkpoints
+(maths.md §5.8).
 In 1.0.0 the fields are periodic 2D fields or full HEALPix skies, without missing values (LF47);
 HEALPix fields are synthesised without the pre-filter and without the spectrum (OP-77, LF24).
 Syntheses run on the PyTorch backend only (LF1).
@@ -893,7 +894,10 @@ def _check_same_run(
         raise ValueError(
             f"resume_from={str(path)!r} was written by another run: {'; '.join(differ)}. "
             "Resume with the target and the settings of that run; only max_iter, "
-            "checkpoint_every and checkpoint_dir may change."
+            "checkpoint_every and checkpoint_dir may change. If target_sha256 alone differs and "
+            "the target is the same, the checkpoint was probably written by another version of "
+            "ESTEL, with another loss, or on another device or machine: resume there, or start a "
+            "new run."
         )
 
 

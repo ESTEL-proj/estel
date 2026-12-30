@@ -53,9 +53,10 @@ means, small arrays, are put in the C order of the blocks before they are gather
 **Into the layout.** The step from the Gram products to the chunks of the buffer is shared
 with the loop of single-domain data (``_loop.gram_chunk_sums``): the sums of S3 and S4 of j3
 are read from the products, those of the chunks of their segment (``SecondLayerScale.s3_rows``,
-``s4_rows``), divided by their per-chunk denominators, and the S4 chunks are packed with their
-real diagonal (``_loop.compact_buffer``, ``statistics._layout.pack``); every table grows with
-the chunks, never with the coefficients.
+``s4_rows``), divided by their per-chunk denominators, and packed into the floats of the
+canonical set (maths.md M-CANON; ``_loop.compact_buffer``, ``statistics._layout.pack``): one float
+for a real entry, none for an entry left out. S1 and S2 keep one of two conjugate orientations at a
+paired scale. Every table grows with the chunks, never with the coefficients.
 A mean with no valid pixel (M-MEAN, OP-3; ``LoopTensorProd.empty``) or with a single one (M-COV,
 "The window"; ``LoopTensorProd.one_pixel``) is not computed: a scale without S1 and S2 is
 skipped, but for the maps the second layer reads, and the rows of the second layer hold only the
@@ -73,6 +74,7 @@ from ..backend import _registry
 from ..backend._protocol import Backend
 from ..data._base import Data
 from ..data._moments import modulus
+from ..statistics._grid import kept_orientations, turned_blocks
 from ..statistics._layout import gather_tensor_prod
 from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
 from . import _loop
@@ -100,7 +102,7 @@ _Groups = dict[tuple[ScaleTensorProd, tuple[bool, ...]], Any]
 blocks after it and the low-pass pattern of their heads, the stacked arms."""
 
 if TYPE_CHECKING:
-    from ._plan import ChannelPairs, STPlanTensorProd
+    from ._plan import STPlanTensorProd
 
 # ---------------------------------------------------------------------- the loop
 
@@ -155,7 +157,7 @@ def values_tensor_prod(
             w = xp.astype(w, xp.result_type(w, xp.complex64))
         u = modulus(w)
         if info is not None:
-            floats = _first_layer_means(backend, w, u, info, plan.pairs, loop.pairs, axes, weights)
+            floats = _first_layer_means(backend, w, u, info, plan, axes, weights)
             s12 = {name: [*s12[name], floats[name]] for name in s12}
         band = {**band, scale: w}
         moduli = {**moduli, scale: u}
@@ -171,11 +173,14 @@ def values_tensor_prod(
         for item, value in zip(sums[: len(divided)], divided, strict=True):
             s34 = {**s34, item.family: [*s34[item.family], value]}
 
+    gather = gather_tensor_prod(plan)
     buffer = compact_buffer(
         backend,
         {"moments": moments, **s12, **s34},
-        gather_tensor_prod(plan),
+        gather.s4_packs,
         filters.s4_pack,
+        gather.s3_packs,
+        filters.s3_pack,
     )
     return ScatteringValues(buffer=buffer, mean_pre_std=mean_pre_std, std_pre_std=std_pre_std)
 
@@ -237,8 +242,7 @@ def _first_layer_means(
     w: Any,
     u: Any,
     info: FirstLayerScale,
-    channels: ChannelPairs,
-    pairs: tuple[tuple[int, int], ...],
+    plan: STPlanTensorProd,
     axes: tuple[int, ...],
     weights: Any = None,
 ) -> dict[str, Any]:
@@ -252,7 +256,14 @@ def _first_layer_means(
     means as a 0/1 map of the product grid (``STFiltersTensorProd.first_layer``): the maps are set
     to zero outside it and summed over every pixel. As the weights are 0 or 1, the sums of the
     products of windowed maps are those of the products with the weights, bit for bit; only the
-    modulus is windowed when neither a cross term nor the correction reads W_j x itself."""
+    modulus is windowed when neither a cross term nor the correction reads W_j x itself.
+
+    The floats are those of the canonical set (M-CANON): of two conjugate orientations of a paired
+    scale, the first; at the scale with the low-pass filter in every block, whose map is real, the
+    real part alone of a cross chunk."""
+    channels = plan.pairs
+    wavelet = tuple(j < J for j, J in zip(info.scale, plan.J, strict=True))
+    kept = kept_orientations(info.orientations, turned_blocks(wavelet, plan.paired))
     n_o = math.prod(info.orientations)
     spatial = tuple(int(n) for n in w.shape[len(w.shape) - len(axes) :])
     shape = (int(w.shape[0]), n_o, channels.n_channels, *spatial)
@@ -272,7 +283,9 @@ def _first_layer_means(
     divided = _divide_level(backend, pending, _loop._global_sum)
     if fix is not None:
         divided = fix(divided)
-    return first_layer_floats(backend, divided, channels, pairs, info.orientations)
+    return first_layer_floats(
+        backend, divided, channels, plan.loop.pairs, info.orientations, not any(wavelet), kept
+    )
 
 
 # ---------------------------------------------------------------------- second layer
