@@ -22,7 +22,7 @@ from estel.backend import _registry
 from estel.scattering._plan import STPlanTensorProd
 from estel.statistics import _layout
 
-pytestmark = pytest.mark.maths("M-CHAN", "M-FLAT")
+pytestmark = pytest.mark.maths("M-CHAN")
 
 
 def _numpy(x: Any) -> NDArray[Any]:
@@ -97,6 +97,7 @@ class TestToXarray:
             for axis in names:
                 np.testing.assert_array_equal(dataset[axis], np.arange(dataset.sizes[axis]))
         assert np.isnan(dataset["S4"]).any()
+        assert "batch" not in dataset.coords
 
     @pytest.mark.parametrize(
         ("reductions", "s3", "s4"),
@@ -142,6 +143,7 @@ class TestToXarray:
         spectrum = stats.select(bin=[3, 1]).to_xarray()
         np.testing.assert_array_equal(spectrum["bin"], [3, 1])
         np.testing.assert_array_equal(spectrum["bin_centers"], stats.bin_centers[[3, 1]])
+        assert spectrum["bin_centers"].attrs == {"units": "cycles per pixel"}
         assert "bin_centers" not in stats.select(bin=0).to_xarray().coords
 
     def test_the_attributes_say_what_the_statistics_are(self) -> None:
@@ -154,7 +156,7 @@ class TestToXarray:
             "statistics_reference": estel.STATISTICS_REFERENCE,
         }
         attributes = _statistics("tensor_prod").to_xarray().attrs
-        assert attributes["blocks"] == ["Data2D", "Data1D"]
+        assert attributes["blocks"] == "Data2D, Data1D"
         assert (attributes["J"], attributes["L"]) == ([1, 1], [2, 2])
 
     def test_without_xarray_says_how_to_install_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -162,7 +164,7 @@ class TestToXarray:
         with pytest.raises(ImportError, match=r"pip install 'estel\[xarray\]'"):
             _statistics("1d").to_xarray()
 
-    def test_large_tensor_products_are_refused_before_any_grid_is_built(
+    def test_large_statistics_are_refused_before_any_grid_is_built(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The families together: each of them alone is within the limit of ``full_grid``."""

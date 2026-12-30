@@ -68,8 +68,8 @@ def _check_size(statistics: STStatistics) -> None:
 
 
 def _attributes(statistics: STStatistics, reductions: str) -> dict[str, Any]:
-    """What identifies the statistics, as strings, integers and lists of them, which every format
-    xarray writes accepts."""
+    """What the statistics are, as strings, integers and lists of integers, which NetCDF 3 too
+    accepts (it refuses a list of strings), and the counter of the ESTEL that exports them."""
     plan: Any = statistics._plan
     blocks = getattr(plan, "block_geometries", None)
 
@@ -78,7 +78,7 @@ def _attributes(statistics: STStatistics, reductions: str) -> dict[str, Any]:
 
     return {
         "geometry": plan.geometry.__name__,
-        **({} if blocks is None else {"blocks": [block.__name__ for block in blocks]}),
+        **({} if blocks is None else {"blocks": ", ".join(block.__name__ for block in blocks)}),
         "J": per_block(plan.J),
         "L": per_block(plan.L),
         "norm": statistics._norm,

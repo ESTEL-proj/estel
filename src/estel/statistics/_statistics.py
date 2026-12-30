@@ -407,13 +407,16 @@ class STStatistics:
         Each named axis has its original positions as coordinate, so that a selection keeps its
         indices: the last scale is the low-pass scale J, and c1 = 1, c2 = 0 is a channel pair. The
         power spectrum has a second coordinate along ``bin``, :attr:`bin_centers`, in cycles per
-        pixel. The attributes give the geometry, J, L, ``norm``, the reductions and
-        ``STATISTICS_REFERENCE``. The normalisation reference and the moments removed by
+        pixel. The attributes give the geometry, the operator's J and L, ``norm``, the reductions
+        and the ``STATISTICS_REFERENCE`` of the ESTEL that exports, not that of a file the
+        statistics were loaded from. L is over [0, π) for a 2D block, whose axis is twice as long
+        after the first one. The normalisation reference and the moments removed by
         ``standardize`` are not exported: :meth:`save` keeps them.
 
         The values are copied to the memory of the host, without gradient. The full grids are
         dense: on a tensor product, families that would take together over 2 GiB are refused;
-        :meth:`select` some of them, or a channel pair, first.
+        :meth:`select` some of them, or a channel pair, first. NetCDF files take no complex
+        variable: write the real and the imaginary parts, or use :meth:`save`.
 
         It needs xarray, an optional dependency: ``pip install 'estel[xarray]'``.
         """
