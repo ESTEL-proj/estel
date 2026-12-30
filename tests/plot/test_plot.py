@@ -37,7 +37,7 @@ from estel import (
     plot,
 )
 from estel.backend import _registry
-from tests._statistics import present
+from tests._statistics import present, statistics_of
 
 ELL = "\N{SCRIPT SMALL L}"
 
@@ -57,11 +57,15 @@ def _field(n_batch: int, *spatial: int) -> NDArray[np.float64]:
 
 
 def _pair(data: Callable[[int], Any], operator: Callable[[Any], Any]) -> dict[str, Any]:
-    """A target of one map and three maps under its reference."""
-    target, others = data(1), data(3)
-    op = operator(target)
-    stats = op.apply(target)
-    return {"target": stats, "synthesis": op.apply(others, stats, norm="ref")}
+    """Statistics of one map and of three, random values in the layout of the operator: a figure
+    needs statistics, not their computation, whose compilation is slow on JAX."""
+    plan = operator(data(1))._plan
+
+    def of(n_batch: int) -> Any:
+        values = np.random.default_rng(n_batch).standard_normal((n_batch, plan._layout().n_floats))
+        return statistics_of(_registry.current_backend().asarray(values, "float32", None), plan)
+
+    return {"target": of(1), "synthesis": of(3)}
 
 
 CASES: dict[str, Callable[[], dict[str, Any]]] = {
@@ -84,6 +88,12 @@ def _statistics(case: str) -> dict[str, Any]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # means without pixels, terms 0 (OP-3)
         return CASES[case]()
+
+
+def _cosine(stats: Any, harmonics: int) -> Any:
+    """k = 1 is the low-pass entry with one harmonic, a harmonic with two."""
+    reduced = stats.reduce(iso=True, scale_cosine=True, scale_harmonics=harmonics)
+    return reduced.select("S3", k=[0, 1])
 
 
 def _curves(axis: Any) -> list[tuple[str, NDArray[Any], NDArray[Any], Any]]:
@@ -146,8 +156,8 @@ class TestCoefficients:
         stats = _statistics("2d")
         figure = plot.coefficients(stats, "S3", channel=(0, 1))
         real, imaginary = figure.axes
-        assert real.get_ylabel() == "Re S3 [normalised]"
-        assert imaginary.get_ylabel() == "Im S3 [normalised]"
+        assert real.get_ylabel() == "Re S3 [standardised data²]"
+        assert imaginary.get_ylabel() == "Im S3 [standardised data²]"
         assert figure.get_suptitle() == "S3, channels (0, 1)"
         below = imaginary.get_xlabel()
         assert "scales j2, j3" in below
@@ -178,6 +188,8 @@ class TestCoefficients:
         np.testing.assert_array_equal(y, full[~np.isnan(full)])
         assert half is None
         assert [t.get_text() for t in figure.axes[0].get_xticklabels()] == ["1", "2"]
+        turned = plot.coefficients(_statistics("2d")["target"].select("S1", l=[1]), "S1")
+        assert turned.get_suptitle() == "S1, channels (0, 0), l = 1"
 
     def test_a_missing_value_is_a_gap_not_zero(self) -> None:
         """A synthesis that diverged beside its target: nothing is drawn, and the legend says it;
@@ -206,6 +218,14 @@ class TestCoefficients:
             ((lambda s: s.select(c1=0), "S1"), {}, ValueError, "dropped by select"),
             ((lambda s: s, "S1"), {"channel": (1, 0)}, ValueError, r"Pass channel=\(0, 1\)"),
             ((lambda s: s, "S1"), {"channel": (0, 0.5)}, TypeError, "pass an integer"),
+            ((lambda s: s, "S1"), {"channel": 0}, ValueError, "pass a pair"),
+            ((lambda s: {1: s, "1": s}, "S1"), {}, ValueError, "read the same"),
+            (
+                (lambda s: {str(n): _cosine(s, n) for n in (1, 2)}, "S3"),
+                {},
+                ValueError,
+                "different axes for S3",
+            ),
             ((lambda s: s.select("S3", j2=2, j3=0), "S3"), {}, ValueError, "hold no coefficient"),
             ((lambda s: {"_a": s}, "S1"), {}, ValueError, "does not start with '_'"),
             (
@@ -287,7 +307,7 @@ class TestSpectrum:
         expected = _numpy(stats["synthesis"].full_grid("PS"))[:, 0, 1].real.astype(np.float64)
         np.testing.assert_allclose(synthesis[2], expected.mean(axis=0), atol=1e-7)
         assert axis.get_xlabel() == "frequency (cycles per pixel)"
-        assert axis.get_ylabel() == "PS [normalised]"
+        assert axis.get_ylabel() == "PS [standardised data²]"
         assert axis.get_xscale() == "log"
 
     @pytest.mark.parametrize("block", [0, 1])

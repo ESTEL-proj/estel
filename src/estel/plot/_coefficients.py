@@ -72,7 +72,9 @@ def coefficients(
     ----------
     stats : STStatistics or dict of str to STStatistics
         The statistics, or up to 8 of them by label, with the same axes: the same J, L, selection
-        and reductions.
+        and reductions. Select one orientation or one channel pair by a list, ``l=[1]``, or by
+        ``channel`` below: an integer given to ``select`` drops the axis, and the figure cannot say
+        which one it was.
     family : str
         ``"mean"``, ``"var"``, ``"S1"``, ``"S2"``, ``"S3"`` or ``"S4"``; the power spectrum has
         its own figure, ``estel.plot.spectrum``.
@@ -98,9 +100,12 @@ def coefficients(
     found = {label: family_values(s, family, channel, "coefficients") for label, s in named.items()}
     first = next(iter(found.values()))
     title = common_title(found, "coefficients")
-    # J too: the same position is a wavelet for one J and the low-pass filter for another.
+    # J, L and the reductions too: the same position is a wavelet for one J and the low-pass filter
+    # for another, one angle for one L and another for the other. The moments depend on neither.
     plans: dict[str, Any] = {label: s._plan for label, s in named.items()}
-    grids = {k: (v.axes, v.coords, plans[k].J, plans[k].L) for k, v in found.items()}
+    grids: dict[str, Any] = {k: (v.axes, v.coords) for k, v in found.items()}
+    if family not in ("mean", "var"):
+        grids = {k: (*g, plans[k].J, plans[k].L, named[k]._reductions) for k, g in grids.items()}
     for label, values in found.items():
         if grids[label] != grids[next(iter(found))]:
             raise ValueError(

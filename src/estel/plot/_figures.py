@@ -62,7 +62,10 @@ def named_statistics(stats: Any, function: str) -> dict[str, STStatistics]:
             f"plot.{function}: the labels {list(found)} are written in the legend; give each a "
             "name that does not start with '_', which matplotlib leaves out."
         )
-    return {str(label): s for label, s in found.items()}
+    named = {str(label): s for label, s in found.items()}
+    if len(named) < len(found):
+        raise ValueError(f"plot.{function}: two labels of {list(found)} read the same; rename one.")
+    return named
 
 
 def position(name: str, value: Any, size: int, function: str) -> int:
@@ -108,13 +111,14 @@ def family_values(
         )
     pair = ""
     if "c1" in grid.axes and "c2" in grid.axes:
-        both = (0, 0) if channel is None else tuple(channel)
-        if len(both) != 2:
+        both: Any = (0, 0) if channel is None else channel
+        if not isinstance(both, Sequence) or isinstance(both, str) or len(both) != 2:
             raise ValueError(f"plot.{function}(channel={channel!r}): pass a pair, channel=(a, b).")
         labels = [grid.coords[grid.axis(name)] for name in ("c1", "c2")]
         c1, c2 = (
             position("channel", c, len(x), function) for c, x in zip(both, labels, strict=True)
         )
+        conjugate = bool((grid.chunks[:, :2] == (c2, c1)).all(axis=1).any())
         chosen = chosen.select(channel=(c1, c2))
         grid = chosen._grid(family)
         pair = f", channels ({labels[0][c1]}, {labels[1][c2]})"
@@ -123,7 +127,7 @@ def family_values(
                 f"plot.{function}: {family} of the{pair[1:]} is not computed. "
                 + (
                     f"Pass channel=({c2}, {c1}): it is its conjugate (maths.md M-CHAN)."
-                    if c1 > c2
+                    if conjugate
                     else "Pass another pair, or compute it with the cross_matrix of the operator."
                 )
             )
@@ -141,9 +145,17 @@ def family_values(
     if not pair and "c1" in fixed and "c2" in fixed:  # which channels, select does not keep
         pair = f", one {'auto' if fixed['c1'] == fixed['c2'] else 'cross'} pair of channels"
     scales = "".join(f", {a} = {j}" for a, j in fixed.items() if a not in ("c1", "c2"))
+    # An orientation selected alone, l=[1], is on no axis: the title names it.
+    k, L = grid.n_chunk_axes, chosen._plan.L  # noqa: N806 (maths.md notation)
+    one = L == 1 or (isinstance(L, tuple) and set(L) == {1})
+    turned = "".join(
+        f", {a} = {c[0]}"
+        for a, c in zip(grid.axes[k:], grid.coords[k:], strict=True)
+        if len(c) == 1 and not one
+    )
     values = np.asarray(chosen._backend_object().to_numpy(chosen.full_grid(family)))
     return FamilyValues(
-        values, grid.axes, grid.coords, grid.n_chunk_axes, f"{family}{pair}{scales}"
+        values, grid.axes, grid.coords, grid.n_chunk_axes, f"{family}{pair}{scales}{turned}"
     )
 
 
@@ -248,12 +260,13 @@ def set_yscale(axis: Any, yscale: str | None, curves: Sequence[Curve], log: bool
 
 def draw(axis: Any, x: NDArray[np.float64], curve: Curve, rank: int, size: float) -> None:
     """``curve`` at ``x``, in the style of the statistics ``rank``: a gap where it is NaN. The
-    first statistics are on top. Where points are many, ``size`` 3 or less, the others are
-    thicker, so that two curves that agree are both seen."""
+    first statistics are on top. Where points are many, ``size`` 3 or less, each is thicker than
+    the one above it, up to the fifth, so that curves that agree are all seen."""
     color, marker = STYLES[rank]
     dense = size <= 3
-    if dense and rank:
-        size *= 1.8
+    wider = min(rank, 4)
+    if dense:
+        size += 1.6 * wider
     axis.errorbar(
         x,
         curve.center,
@@ -262,7 +275,7 @@ def draw(axis: Any, x: NDArray[np.float64], curve: Curve, rank: int, size: float
         color=color,
         marker=marker,
         markersize=size,
-        linewidth=1.2 if not dense else 1.8 if rank else 0.7,
+        linewidth=0.7 + 1.1 * wider if dense else 1.2,
         elinewidth=0.4 if dense else 0.9,
         capsize=0 if dense else 2,
         zorder=3 - 0.1 * rank,
