@@ -7,11 +7,11 @@ takes at a wavelet scale gives the conjugate filter: the same coefficient for a 
 modulus is the same, the conjugate for the last one. The grids hold the axis of block a over
 n_a entries, N_a or N_a / 2, so every orientation is read on them, itself or through its conjugate.
 
-Everything here is a function of the blocks (:class:`IsoBlocks`) and of the pattern of a chunk, the
-blocks that each of its filters takes at a wavelet scale. A family of a product of three blocks has
-up to 90 kinds of chunks of 1,024 orientations after ``iso`` (2D+1D+1D, L = (4, 2, 2)): a layout
+Everything here is a function of the blocks (:class:`IsoBlocksTensorProd`) and of the pattern of a
+chunk, the blocks that each of its filters takes at a wavelet scale. A family of a product of three
+blocks has up to 90 kinds of chunks of 1,024 orientations after ``iso`` (2D+1D+1D, L = (4, 2, 2)): a layout
 holds the pattern of each kind, a few booleans, and the entry that each entry is read from is
-derived on demand (:func:`read_row`, cached), as for the statistics that are not reduced
+derived on demand (:func:`read_row_tensor_prod`, cached), as for the statistics that are not reduced
 (``_grid._read_row``). NumPy only; it knows neither the layout nor the backend.
 """
 
@@ -28,7 +28,7 @@ Ints = NDArray[np.int64]
 Bools = NDArray[np.bool_]
 
 
-class IsoBlocks(NamedTuple):
+class IsoBlocksTensorProd(NamedTuple):
     """The blocks of a tensor product, and those that ``iso`` averages over."""
 
     averaged: tuple[int, ...]
@@ -58,7 +58,7 @@ class IsoBlocks(NamedTuple):
         return (*kept, *(int(n) for n in full[1:].reshape(-1)))
 
 
-def _filters(blocks: IsoBlocks, angles: Ints, n_filters: int) -> Ints:
+def _filters(blocks: IsoBlocksTensorProd, angles: Ints, n_filters: int) -> Ints:
     """``(n_filters, B, m)``: the orientation of each filter of the entries at ``angles``
     ``(n_axes, m)`` of a reduced family, that of the first filter being 0 in the averaged blocks."""
     n_blocks, m = len(blocks.lengths), int(angles.shape[1])
@@ -72,7 +72,7 @@ def _filters(blocks: IsoBlocks, angles: Ints, n_filters: int) -> Ints:
     return np.concatenate([np.stack(first)[None], rest])
 
 
-def _conjugate(blocks: IsoBlocks, ell: Ints, wavelet: Bools) -> Ints:
+def _conjugate(blocks: IsoBlocksTensorProd, ell: Ints, wavelet: Bools) -> Ints:
     """The orientation ``(B, m)`` of the conjugate of the filters ``ell``: half a turn in the blocks
     at a wavelet scale."""
     periods = np.array(blocks.periods, dtype=np.int64)[:, None]
@@ -80,14 +80,14 @@ def _conjugate(blocks: IsoBlocks, ell: Ints, wavelet: Bools) -> Ints:
     return found
 
 
-def _computed(blocks: IsoBlocks, ell: Ints, wavelet: Bools) -> tuple[Ints, Bools]:
+def _computed(blocks: IsoBlocksTensorProd, ell: Ints, wavelet: Bools) -> tuple[Ints, Bools]:
     """The orientation of the filters ``ell`` or of their conjugates, whichever the grids hold, and
     whether it is that of the conjugate."""
     held = (ell < np.array(blocks.lengths, dtype=np.int64)[:, None]).all(axis=0)
     return np.where(held, ell, _conjugate(blocks, ell, wavelet)), ~held
 
 
-def _turned_back(blocks: IsoBlocks, filters: Ints, wavelet: Bools) -> tuple[Ints, Bools]:
+def _turned_back(blocks: IsoBlocksTensorProd, filters: Ints, wavelet: Bools) -> tuple[Ints, Bools]:
     """The orientations ``filters`` ``(n_filters, B, m)`` turned, in the averaged blocks, until the
     first filter is at 0, which changes no reduced coefficient, each filter then replaced by its
     conjugate where the grids hold that one; and whether the coefficient is conjugated by it."""
@@ -109,7 +109,7 @@ def _turned_back(blocks: IsoBlocks, filters: Ints, wavelet: Bools) -> tuple[Ints
     return np.stack(found), conjugated
 
 
-def _position(blocks: IsoBlocks, filters: Ints) -> Ints:
+def _position(blocks: IsoBlocksTensorProd, filters: Ints) -> Ints:
     """The position, in the C order of the reduced family, of entries whose first filter is at 0 in
     the averaged blocks."""
     n_filters, n_blocks, m = filters.shape
@@ -123,8 +123,8 @@ def _position(blocks: IsoBlocks, filters: Ints) -> Ints:
 
 
 @functools.lru_cache(maxsize=512)
-def read_row(
-    blocks: IsoBlocks, pattern: tuple[bool, ...], exchanged: int
+def read_row_tensor_prod(
+    blocks: IsoBlocksTensorProd, pattern: tuple[bool, ...], exchanged: int
 ) -> tuple[NDArray[np.int32], Bools, Bools]:
     """For one kind of chunk of a reduced family, over its orientations in C order: the entry each
     entry is read from, whether it is the conjugate of it, and whether it is real by construction,
@@ -174,7 +174,7 @@ def read_row(
     return source, conjugate, real
 
 
-def mean_columns(blocks: IsoBlocks, wavelet: Bools) -> tuple[Ints, Bools]:
+def mean_columns_tensor_prod(blocks: IsoBlocksTensorProd, wavelet: Bools) -> tuple[Ints, Bools]:
     """The average of M-RED-CONJUGATION ("The average") for the chunks of the pattern ``wavelet``
     ``(n_filters, B)``: for each entry of a reduced chunk, in C order, the M entries of the chunk of
     the statistics that it is the mean of, ``(P, M)``, each among the orientations of that chunk in

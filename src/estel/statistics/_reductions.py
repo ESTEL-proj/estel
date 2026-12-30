@@ -36,7 +36,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._grid import FamilyGrid
-from ._iso_tensor_prod import IsoBlocks, mean_columns, read_row
+from ._iso_tensor_prod import IsoBlocksTensorProd, mean_columns_tensor_prod, read_row_tensor_prod
 from ._layout import (
     Chunked,
     Copy,
@@ -215,7 +215,9 @@ def iso(
 
 
 @functools.lru_cache(maxsize=16)
-def iso_tensor_prod(layout: Layout, blocks: IsoBlocks, n_scales: tuple[int, ...]) -> FloatMap:
+def iso_tensor_prod(
+    layout: Layout, blocks: IsoBlocksTensorProd, n_scales: tuple[int, ...]
+) -> FloatMap:
     """``iso`` on the statistics of a tensor product (M-RED-CONJUGATION, "Tensor products"; LF26):
     the mean of S1 to S4 over every combination of turns of the blocks ``blocks.averaged``, the
     rotations of a 2D block over [0, 2π), the two directions of a 1D block, a turn acting on all the
@@ -264,7 +266,8 @@ def iso_tensor_prod(layout: Layout, blocks: IsoBlocks, n_scales: tuple[int, ...]
             labelled, labels = np.unique(wavelet, axis=0, return_inverse=True)
         n = int(np.prod(blocks.sizes(n_filters), dtype=np.int64))
         real = [
-            read_row(blocks, tuple(bool(v) for v in key[2:]), int(key[0]))[2] | bool(key[1])
+            read_row_tensor_prod(blocks, tuple(bool(v) for v in key[2:]), int(key[0]))[2]
+            | bool(key[1])
             for key in distinct
         ]
         built = grid.replace(
@@ -292,9 +295,9 @@ def iso_tensor_prod(layout: Layout, blocks: IsoBlocks, n_scales: tuple[int, ...]
     return make_map(layout, specs)
 
 
-def _mean_over_turns(blocks: IsoBlocks, wavelet: NDArray[np.bool_]) -> MeanOverTurns:
+def _mean_over_turns(blocks: IsoBlocksTensorProd, wavelet: NDArray[np.bool_]) -> MeanOverTurns:
     """The step of :func:`iso_tensor_prod` for the chunks of the pattern ``wavelet``."""
-    return MeanOverTurns(blocks.shape(wavelet), *mean_columns(blocks, wavelet))
+    return MeanOverTurns(blocks.shape(wavelet), *mean_columns_tensor_prod(blocks, wavelet))
 
 
 # ---------------------------------------------------------------------- angular_fourier

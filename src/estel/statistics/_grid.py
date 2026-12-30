@@ -53,7 +53,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..data._static import digest, read_only
-from ._iso_tensor_prod import IsoBlocks, read_row
+from ._iso_tensor_prod import IsoBlocksTensorProd, read_row_tensor_prod
 
 if TYPE_CHECKING:
     from ..scattering._plan import STPlanSingleDomain, STPlanTensorProd
@@ -190,10 +190,10 @@ class FamilyGrid:
     construction: they take one float, their imaginary part. An entry marked here and in
     :attr:`real` is 0 whatever the data, and takes none. ``None`` when there is no such entry.
     Read-only."""
-    turns: IsoBlocks | None = None
+    turns: IsoBlocksTensorProd | None = None
     """In a family of a tensor product after ``iso``, the blocks and those averaged
-    (``_iso_tensor_prod.IsoBlocks``): with :attr:`patterns` and :attr:`exchanged`, the rule from
-    which the source of each entry is derived on demand, in place of :attr:`turned`."""
+    (``_iso_tensor_prod.IsoBlocksTensorProd``): with :attr:`patterns` and :attr:`exchanged`, the
+    rule from which the source of each entry is derived on demand, in place of :attr:`turned`."""
     patterns: NDArray[np.bool_] | None = None
     """``(n_kinds, n_filters · B)``, with :attr:`turns`: the blocks that each filter takes at a
     wavelet scale, filter by filter. Read-only."""
@@ -346,7 +346,7 @@ class FamilyGrid:
             )
         if self.turns is not None and self.patterns is not None and self.exchanged is not None:
             found = [
-                read_row(self.turns, tuple(pattern), kind)
+                read_row_tensor_prod(self.turns, tuple(pattern), kind)
                 for pattern, kind in zip(
                     self.patterns[kinds].tolist(), self.exchanged[kinds].tolist(), strict=True
                 )

@@ -67,7 +67,7 @@ from ..io._schema import SCHEMA_VERSION
 from ..wavelets._operator import Level
 from ._arrays import constant, device_of, dtype_name
 from ._grid import OTHER_ORDER, FamilyGrid, Reads, grids_single_domain, grids_tensor_prod
-from ._iso_tensor_prod import IsoBlocks
+from ._iso_tensor_prod import IsoBlocksTensorProd
 
 if TYPE_CHECKING:
     from ..scattering._plan import STPlanSingleDomain, STPlanTensorProd
@@ -1824,7 +1824,9 @@ def from_payload(arrays: dict[str, NDArray[Any]], content: dict[str, Any]) -> La
             imaginary=arrays.get(f"family__{i}__imaginary"),
             fixed=tuple((str(axis), int(at)) for axis, at in family.get("fixed", [])),
             patterns=arrays.get(f"family__{i}__patterns"),
-            turns=IsoBlocks(**{k: tuple(int(n) for n in v) for k, v in family["turns"].items()})
+            turns=IsoBlocksTensorProd(
+                **{k: tuple(int(n) for n in v) for k, v in family["turns"].items()}
+            )
             if "turns" in family
             else None,
         )

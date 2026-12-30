@@ -627,8 +627,8 @@ def _flat(grid: NDArray[Any], kept: NDArray[Any], real: NDArray[Any]) -> NDArray
 @pytest.mark.parametrize("reduction", ["angular_fourier", "scale_cosine"])
 def test_reduce_raises_before_computing(reduction: str) -> None:
     """But for ``iso`` (LF26), the reductions are not defined on tensor products (maths.md
-    M-NORM-TENSORPROD, OP-44): a clear error, raised before any computation, even with arguments that single-domain statistics
-    refuse (``scale_cosine`` without ``iso``)."""
+    M-NORM-TENSORPROD, OP-44): a clear error, raised before any computation, even with arguments
+    that single-domain statistics refuse (``scale_cosine`` without ``iso``)."""
     with pytest.raises(ValueError, match=r"OP-44.*LF68"):
         _two_channels().reduce(**{reduction: True})
 

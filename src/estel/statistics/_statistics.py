@@ -54,7 +54,7 @@ from ._grid import (
     OTHER_ORDER,
     FamilyGrid,
 )
-from ._iso_tensor_prod import IsoBlocks
+from ._iso_tensor_prod import IsoBlocksTensorProd
 from ._layout import Chunked, Copy, FamilyChunks, Layout, Pack, Take, Unpack
 from ._normalization import (
     NORMS,
@@ -507,7 +507,8 @@ class STStatistics:
                 "reduce(): angular_fourier and scale_cosine are written for one scale and one "
                 "orientation axis per layer, and are not defined on the statistics of a tensor "
                 "product (maths.md M-NORM-TENSORPROD, OP-44); their definition on products is "
-                "LF68. Use reduce(iso=True), or the statistics as they are, with to_vector or select."
+                "LF68. Use reduce(iso=True), or the statistics as they are, with to_vector or "
+                "select."
             )
         state = self._reductions
         if state != _NO_REDUCTION:
@@ -631,7 +632,7 @@ class STStatistics:
             # One block has the iso of its geometry; the time reversal of a 1D block is not it.
             transform = reduce_iso(self._layout, plan.L[0], plan.J[0], flat[0], "[0]")
         elif averaged:
-            blocks = IsoBlocks(averaged, lengths, periods)
+            blocks = IsoBlocksTensorProd(averaged, lengths, periods)
             transform = reduce_iso_tensor_prod(self._layout, blocks, tuple(plan.J))
         else:  # 1D blocks alone, with iso=True: nothing to average over
             return self._replace(self._buffer, self._layout, reductions=reductions)

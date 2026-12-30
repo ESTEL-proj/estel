@@ -145,7 +145,7 @@ def test_one_block_has_the_iso_of_its_geometry_bit_for_bit(name: str) -> None:
     alone = GEOMETRIES[CASES[name][0][0]](np.asarray(data.array), pbc=True)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # L = 2 on 1D data
-        operator = STOperator(alone, J[0], L and L[0], compute_PS=False)
+        operator = STOperator(alone, J[0], L[0] if L else None, compute_PS=False)
         expected = operator.apply(alone, norm="none")
     np.testing.assert_array_equal(
         np.asarray(expected.to_vector()), np.asarray(_statistics(name).to_vector())
