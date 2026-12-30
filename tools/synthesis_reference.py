@@ -8,9 +8,12 @@ an agent (``tests/reference/AGENTS.md``)::
     uv run python tools/make_reference.py synthesis_2d synthesis_healpix
 
 **Values.** Syntheses have no oracle (reference, §5.1, the row "maths ↔ spec ↔ tests"), so these
-references come from ESTEL itself, per backend: the PyTorch backend on CPU in float64, with the
-versions of the dependencies the lock file pins (reference, §1.6), which the file records. A
-change of them needs a bump of ``SYNTHESIS_REFERENCE``.
+references come from ESTEL itself, one run per backend of ``BACKENDS``, each on CPU in float64,
+with the versions of its dependencies the lock file pins (reference, §1.6), which the file
+records. One command writes the runs of every backend. A backend is compared with its own run
+only: the optimisers of PyTorch and JAX take other paths (reference, §10.3.1), and a seed draws
+other numbers on each, so the two runs of a configuration are not close. A change of them needs
+a bump of ``SYNTHESIS_REFERENCE``.
 
 **Cases.** One case per geometry with syntheses (maths.md section 5): ``synthesis_2d``, periodic
 2D fields of 32 x 32 pixels, J = 3, the default, with the power spectrum in the loss; and
@@ -25,8 +28,8 @@ that of the synthesised fields; with ``mean_field=False`` they are as many as th
 ``standardize=True``, ``norm="self"`` and ``ref_batch_mean`` equal to ``mean_field``, with the
 default operator, so that the result is de-standardised (M-SYN-OUT). Every other setting is the
 default of the synthesis functions, but ``max_iter``, 10: L-BFGS then stops once it has made 12
-evaluations of the loss, a cap it reads between iterations (M-SYN-LBFGS), and a run makes 5 to 8
-iterations and 12 or 13 evaluations.
+evaluations of the loss, a cap it reads between iterations (M-SYN-LBFGS), and a run makes 3 to 9
+iterations.
 
 **Targets** (``target``). Seeded fields built with NumPy's generator alone, of unit order:
 ``a_b exp(0.8 g) + 0.3 c`` for the map b and the channel c, with ``a_b = 1 + b / 2``, so that the
@@ -38,10 +41,10 @@ moved its synthesised fields about 40 times further in 2D and about 500 times fu
 HEALPix (``docs/policy/TOLERANCES.md``, "The synthesis references").
 
 **Format.** As the reference values (``make_reference.write_npz``, ``read``, ``parameters_of``):
-``parameters``, the JSON of the case, of the backend that generated it (its dtype, device,
+``parameters``, the JSON of the case, of each backend that generated it (its dtype, device,
 platform and versions) and, per configuration, what the synthesis is given and the settings its
-manifest reports; ``<config>.input.target``, the target maps ``(Nb, Nc, *spatial)``; and per
-backend ``<config>.<backend>.losses``, the loss after each iteration,
+manifest reports, the same on every backend; ``<config>.input.target``, the target maps
+``(Nb, Nc, *spatial)``; and per backend ``<config>.<backend>.losses``, the loss after each iteration,
 ``<config>.<backend>.field``, the fields after them, and ``<config>.<backend>.counts``, the
 iterations and the evaluations of the loss (int64). ``tests/reference/test_synthesis.py`` runs
 each configuration again, with ``synthesize``, and compares.
@@ -54,6 +57,8 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import platform
+import re
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -65,14 +70,17 @@ SUBDIRECTORY = "synthesis"
 """The directory of the synthesis references in that of the reference values: the files of
 ``SYNTHESIS_REFERENCE`` (``version_impact.COUNTERS``)."""
 FORMAT = 1
-BACKEND = "torch"
+BACKENDS: dict[str, tuple[str, ...]] = {
+    "torch": ("numpy", "torch", "array-api-compat"),
+    "jax": ("numpy", "jax", "jaxlib", "optax", "array-api-compat"),
+}
+"""The backends whose runs a reference file stores, every backend of ESTEL, and for each the
+dependencies whose versions the file records (reference, §1.6)."""
 DTYPE: Literal["float64"] = "float64"
 DEVICE = "cpu"
 MAX_ITER = 10
 SEED = 26
 """The seed of the Gaussian start of every configuration."""
-PACKAGES = ("numpy", "torch", "array-api-compat")
-"""The dependencies whose versions a reference file records (reference, §1.6)."""
 SETTINGS = (
     "entry",
     "running_shape",
@@ -221,9 +229,9 @@ def settings_of(result: Any) -> dict[str, Any]:
     return settings
 
 
-def _generator() -> dict[str, Any]:
-    """The backend that generates the references, its dtype, device and platform, and the
-    versions of Python, of ESTEL, of its references of statistics and of the dependencies."""
+def _generator(backend: str) -> dict[str, Any]:
+    """What generates the runs of ``backend``: its dtype, device and platform, and the versions
+    of Python, of ESTEL, of its references of statistics and of the backend's dependencies."""
     import estel
 
     return {
@@ -233,46 +241,67 @@ def _generator() -> dict[str, Any]:
         "python": platform.python_version(),
         "estel": importlib.metadata.version("estel"),
         "statistics_reference": estel.STATISTICS_REFERENCE,
-        "versions": {name: importlib.metadata.version(name) for name in PACKAGES},
+        "versions": {name: importlib.metadata.version(name) for name in BACKENDS[backend]},
     }
 
 
+def _run(label: str, p: Mapping[str, Any], maps: Array) -> tuple[dict[str, Array], dict[str, Any]]:
+    """The run of a configuration on the current backend, as a reference stores it, and its
+    settings; ``label`` names it in the error of a run that is not finite."""
+    from estel.backend import _registry
+
+    result = synthesize(p, maps)
+    found = values_of(result, np.asarray(_registry.current_backend().to_numpy(result.field)))
+    if not np.isfinite(found["losses"]).all() or not np.isfinite(found["field"]).all():
+        raise ValueError(
+            f"{label}: the synthesis is not finite; nothing written. Report it in an issue."
+        )
+    return found, settings_of(result)
+
+
 def arrays_of(name: str) -> dict[str, Array]:
-    """The arrays of the reference file of case ``name``: each configuration run on the PyTorch
-    backend, on CPU, in float64, whatever the backend, the dtype and the device of the caller,
-    which are set back afterwards; a backend's own float64 mode, once switched on, stays on."""
+    """The arrays of the reference file of case ``name``: each configuration run on every
+    backend of ``BACKENDS``, on CPU, in float64, whatever the backend, the dtype and the device of
+    the caller, which are set back afterwards; a backend's own float64 mode, once switched on,
+    stays on."""
     import estel
     from estel import _config
     from estel.backend import _registry
 
     before = (estel.get_backend(), _config._dtype, _registry._device)
-    estel.set_backend(BACKEND)
-    estel.set_default_dtype(DTYPE)
-    estel.set_default_device(DEVICE)
-    try:
-        backend = _registry.current_backend()
-        configs: dict[str, Any] = {}
-        out: dict[str, Array] = {}
-        for config in CASES[name].configs:
-            p = parameters(name, config)
-            maps = target(p)
-            result = synthesize(p, maps)
-            found = values_of(result, np.asarray(backend.to_numpy(result.field)))
-            if not np.isfinite(found["losses"]).all() or not np.isfinite(found["field"]).all():
-                raise ValueError(f"{name} {config}: the synthesis is not finite; nothing written.")
-            configs[config] = {**p, "settings": settings_of(result)}
-            out[f"{config}.input.target"] = maps
-            out.update({f"{config}.{BACKEND}.{key}": value for key, value in found.items()})
-    finally:
-        estel.set_backend(before[0])
-        _config._dtype = before[1]
-        _registry._device = before[2]
+    configs: dict[str, Any] = {}
+    out: dict[str, Array] = {}
+    with warnings.catch_warnings():
+        # Selecting the JAX backend warns, at each call, that it is experimental.
+        warnings.filterwarnings("ignore", message=re.escape(_registry.JAX_WARNING))
+        try:
+            for backend_name in BACKENDS:
+                estel.set_backend(backend_name)
+                estel.set_default_dtype(DTYPE)
+                estel.set_default_device(DEVICE)
+                for config in CASES[name].configs:
+                    p = parameters(name, config)
+                    maps = target(p)
+                    found, settings = _run(f"{name} {config} {backend_name}", p, maps)
+                    stored = configs.setdefault(config, {**p, "settings": settings})
+                    if stored["settings"] != settings:
+                        raise ValueError(
+                            f"{name} {config}: the {backend_name} run has the settings {settings}, "
+                            f"another backend {stored['settings']}, and a file stores one set per "
+                            "configuration; nothing written. Give the backends the same defaults."
+                        )
+                    out[f"{config}.input.target"] = maps
+                    out.update({f"{config}.{backend_name}.{k}": v for k, v in found.items()})
+        finally:
+            estel.set_backend(before[0])
+            _config._dtype = before[1]
+            _registry._device = before[2]
     document = {
         "format": FORMAT,
         "case": name,
         "source": "tools/synthesis_reference.py",
         "generated": "ESTEL itself, per backend: syntheses have no oracle (reference, §5.1)",
-        "backends": {BACKEND: _generator()},
+        "backends": {backend_name: _generator(backend_name) for backend_name in BACKENDS},
         "configs": configs,
     }
     out["parameters"] = np.frombuffer(json.dumps(document, indent=1).encode(), dtype=np.uint8)
