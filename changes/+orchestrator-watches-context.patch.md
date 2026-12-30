@@ -1,0 +1,1 @@
+The skill `estel-master` says how the orchestrator watches how full the context of each author session is, and has its work saved before the session blocks. No code, no value and no public name changes.
