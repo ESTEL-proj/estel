@@ -1480,6 +1480,70 @@ def spec_apply_healpix(
     return out
 
 
+# ---------------------------------------------------------------------- a mask per batch element
+
+
+def spec_apply_batch_healpix(
+    array: Any,
+    nside: int | None = None,
+    cell_ids: Any = None,
+    mask: Any = None,
+    J: int | None = None,  # noqa: N803
+    L: int | None = None,  # noqa: N803
+    *,
+    norm: str = "self",
+    ref: Statistics | None = None,
+    ref_batch_mean: bool = False,
+    standardize: bool | str = True,
+    cross_matrix: Any = None,
+    **reductions: Any,
+) -> Statistics:
+    """The statistics of HEALPix data whose batch elements can each have a mask of their own.
+    Implements M-MASK-BATCH, ahead of its engine (LF54).
+
+    As ``cartesian.spec_apply_batch_cartesian``, on ``spec_apply_healpix`` and without a spectrum:
+    ``mask`` is one map ``(Npix,)``, or one per batch element, ``(Nb, Npix)``, read from the NaN of
+    the array when it is not given; each element's statistics are those of that element alone;
+    ``"present"`` says which elements have each coefficient.
+    """
+    x = np.asarray(array)
+    x = np.array(x, dtype=np.float64).reshape((1,) * (3 - x.ndim) + x.shape)
+    invalid = common.spec_mask_batch(x, 1, mask)
+    if not (isinstance(standardize, bool | np.bool_) or standardize == "batch"):
+        raise ValueError(f'standardize={standardize!r}: pass True, "batch" or False (M-STD).')
+    if "flatten" in reductions:
+        raise ValueError(
+            "flatten is not an option here: flatten the result with "
+            "common.spec_flatten_canonical (M-MASK-BATCH)."
+        )
+    removed: Statistics = {}
+    if standardize == "batch":
+        x, mu, sigma = common.spec_standardize_batch(x, 1, invalid)
+        removed = {"mean_pre_std": mu, "std_pre_std": sigma}
+    of_each_map = standardize != "batch" and bool(standardize)
+    if invalid is None or invalid.ndim == 1:
+        whole = spec_apply_healpix(
+            x, nside, cell_ids, invalid, J, L, norm=norm, ref=ref, ref_batch_mean=ref_batch_mean,
+            standardize=of_each_map, cross_matrix=cross_matrix, **reductions,
+        )  # fmt: skip
+        return {**whole, **removed}
+
+    def element(e: int, field: Array, **options: Any) -> Statistics:
+        own = invalid[e] if invalid[e].any() else None
+        try:
+            return spec_apply_healpix(
+                field[e : e + 1], nside, cell_ids, own, J, L, cross_matrix=cross_matrix, **options
+            )
+        except ValueError as error:
+            raise ValueError(f"batch element {e}: {error}") from error
+
+    out = common.spec_stack_batch(
+        x, element, {}, reductions, norm=norm, ref=ref, ref_batch_mean=ref_batch_mean,
+        standardize=of_each_map,
+    )  # fmt: skip
+    return {**out, **removed}
+
+
 # ---------------------------------------------------------------------- canonical set
 
 
