@@ -99,7 +99,7 @@ every block, so at least 16 pixels along each axis at the default `J`: pass `com
 shorter block. On a movie that is not periodic or has missing pixels, and whose spectrum falls
 fast, some bins can be wrong by large factors, which grow with the range of the spectrum: when
 time is not periodic, the low-pass bin of space at the high frequencies in time, 1.1 to 1.3 times
-too high for a law in f⁻³ and hundreds of times for a law in f⁻⁵
+too high for a law in f⁻³ and 5 to several hundred times for a law in f⁻⁵
 ([Bias](../maths.md#313-power-spectrum--m-ps-tensorprod)).
 
 ```{code-cell} ipython3

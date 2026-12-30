@@ -694,8 +694,9 @@ def _per_block_tensor_prod(value: Any, n_blocks: int, name: str) -> list[Any]:
 
 def spec_lowpass_window_tensor_prod(bins: dict[str, Any]) -> Array:
     """W_φ(k), ``(N_max + 1,)``: the low-pass bin of a block whose bins are ``bins`` (the result
-    of ``spec_spectrum_bins_2d`` or ``spec_spectrum_bins_1d``). Implements M-PS-TENSORPROD ("The
-    low-pass bin of a block").
+    of ``spec_spectrum_bins_2d`` or ``spec_spectrum_bins_1d``). In the form first written
+    for M-PS-TENSORPROD, with the rounded frequencies, which the library never computed
+    (``spec_spectra_tensor_prod``).
 
     W_φ(k) = exp(-k² / (2 sigma²)) for k = 0 … N_max, with sigma = c_0 exp(-hΔ) / h,
     h = √(2 ln 2), c_0 the centre of the first bin and Δ the width of the bins in ln k: a Gaussian
@@ -723,8 +724,9 @@ def spec_spectrum_bins_tensor_prod(
     n_bins: Any = None,
 ) -> dict[str, Any]:
     """The bins of the spectrum of a tensor product of ``blocks`` (2 for a 2D block, 1 for a 1D
-    block) and ``spatial_shape``, the sizes of every block in block order. Implements
-    M-PS-TENSORPROD ("Bins of a block", "The low-pass bin of a block").
+    block) and ``spatial_shape``, the sizes of every block in block order. In the form first written
+    for M-PS-TENSORPROD, with the rounded frequencies, which the library never computed
+    (``spec_spectra_tensor_prod``).
 
     ``J``, ``Jmin`` and ``n_bins`` have one entry per block, or one value for every block (an
     entry ``None`` of ``J`` or ``n_bins`` is the default of the block). Block a has the bins of
