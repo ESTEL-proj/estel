@@ -169,7 +169,7 @@ def test_reductions_and_selections_are_those_of_each_element(tmp_path: Path) -> 
             _close(found.full_grid(grid.name), expected, grid.name, scale=1.0)
 
     reduced = {"iso": True, "angular_fourier": True, "scale_cosine": True}
-    same(stats.reduce(**reduced), [s.reduce(**reduced) for s in alone])  # type: ignore[arg-type]
+    same(stats.reduce(**reduced), [s.reduce(**reduced) for s in alone])
     same(
         stats.select("S4", j3=[1, 2], channel=(0, 1)),
         [s.select("S4", j3=[1, 2], channel=(0, 1)) for s in alone],
@@ -214,14 +214,14 @@ def test_the_statistics_pass_through_a_transform(backend: Backend) -> None:
         np.where(np.arange(3)[:, None, None] == 2, 2.0, 1.0) * np.nan_to_num(x), "float64"
     )
     first = backend.asarray(np.nan_to_num(x), "float64")
-    values = [
+    before, after = [
         _numpy(operator.apply(data.with_array(a), norm="none").full_grid("S4"))[:2]
         for a in (first, moved)
     ]
-    np.testing.assert_array_equal(*values)
+    np.testing.assert_array_equal(before, after)
 
 
-# ---------------------------------------------------------------------- one mask, and what is refused
+# ---------------------------------------------------------------------- one mask, and the refusals
 
 
 def test_equal_masks_are_one_shared_mask() -> None:
@@ -254,7 +254,8 @@ def test_the_elements_that_lack_coefficients_give_one_warning() -> None:
     assert isinstance(plan, STPlanSingleDomain)
     # The number is that of the NaN of the full grids, those of the low-pass scale apart.
     stats = operator.apply(data, norm="none")
-    nan = sum(np.isnan(_numpy(stats.full_grid(f))).reshape(3, -1).sum(axis=1) for f in FAMILIES)
+    grids = [_numpy(stats.full_grid(f)).reshape(3, -1) for f in FAMILIES]
+    nan = np.isnan(np.concatenate(grids, axis=1)).sum(axis=1)
     assert f"element 2: {nan[2] - nan[0]})" in str(caught[0].message)
 
 

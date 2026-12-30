@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from ._statistics import STStatistics
 
-BATCH = "batch"
+BATCH_AXIS = "batch"
 """The name of the batch axis, first in every variable; it has no coordinate, as ``select`` does
 not act on it."""
 
@@ -118,7 +118,7 @@ def to_dataset(statistics: STStatistics, reductions: str) -> xarray.Dataset:
     coordinates: dict[str, Any] = {}
     for grid in statistics._grids:
         values = np.asarray(backend.to_numpy(statistics.full_grid(grid.name)))
-        variables = {**variables, grid.name: ((BATCH, *grid.axes), values)}
+        variables = {**variables, grid.name: ((BATCH_AXIS, *grid.axes), values)}
         # The original positions along each axis, which ``select`` changes: the same in every
         # family that has the axis, since a selection along it leaves the others out.
         coordinates = {
