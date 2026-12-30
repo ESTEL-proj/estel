@@ -422,7 +422,7 @@ def test_three_block_layout_holds_fewer_static_elements_than_coefficients() -> N
     T3.6). Cut from ``test_three_block_layout_allocates_no_full_grid``.
 
     The layout at J = (2, 2, 2): 594,300 coefficients of the canonical set (maths.md M-CANON), of
-    the 751,513 of M-LOWPASS. Which entry each one is read from is derived on demand, never held
+    the 768,438 of M-LOWPASS. Which entry each one is read from is derived on demand, never held
     (``FamilyGrid.reads_in``). Since LF6 a family has up to 2^(3B)
     orientation shapes, each a kind: at J = (2, 1, 1), 82 kinds of S4 hold 82 x 4,096
     orientations, more than its coefficients."""
