@@ -106,7 +106,7 @@ class _FilterFieldsSingleDomain:
     nothing is corrected."""
     counts: Mapping[Any, Any] = field(default_factory=dict)
     """With one mask per batch element (maths.md M-MASK-BATCH; LF54), the denominators of the
-    means that the loop divides by itself, ``(Nb,)``, by key: ``"moments"``, ``("S1", j)`` and,
+    means that the loop divides by itself, ``(Nb,)``, by key: ``("moments",)``, ``("S1", j)`` and,
     for the arms of the low-pass scale, ``("S4", j2, j2, J)``. The windows above then have the
     axis of the elements: ``(Nb, 1, *spatial)`` for :attr:`valid`, ``(Nb, *spatial)`` for
     :attr:`moments` and :attr:`first_layer`, ``(D, Nb, *spatial)`` for :attr:`second_layer`.
@@ -230,8 +230,8 @@ def build_filters_single_domain(
         if not plan.elements:
             return {}
         lowpass = [key for key in plan.s4 if key[0] == key[1] and key[2] == plan.J]
-        found = {
-            "moments": plan.moments,
+        found: dict[Any, MeanWeights] = {
+            ("moments",): plan.moments,
             **{("S1", j): w for j, w in plan.first_layer.items()},
             **{("S4", *key): plan.s4[key] for key in lowpass},
         }

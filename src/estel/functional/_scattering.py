@@ -32,7 +32,6 @@ from ..statistics._batch_statistics import BatchReference, check_batch_reference
 from ..statistics._normalization import _NormReference
 from ..statistics._statistics import STStatistics, check_normalization, finish
 
-
 Reference = _NormReference | BatchReference
 """The reference of ``norm="self"``: of a batch with one mask, or none, or of one with a mask per
 element (maths.md M-MASK-BATCH)."""

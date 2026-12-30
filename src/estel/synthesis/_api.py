@@ -50,6 +50,7 @@ from ..spectra._estimators import (
 )
 from ..statistics._arrays import device_of
 from ..statistics._grid import FAMILIES
+from ..statistics._normalization import _NormReference
 from ..statistics._statistics import _NO_REDUCTION, STStatistics
 from ..wavelets._checks import _is_int
 from ..wavelets._operator import default_scales_cartesian
@@ -426,8 +427,15 @@ def _setup(
     built again (M-SYN-OPS); otherwise, and from statistics, the running fields have an operator
     of their own."""
     plan = cast(STPlanSingleDomain, stats._plan)
+    if plan.elements:
+        raise ValueError(
+            "the statistics of the target have one mask per batch element, and its elements do not "
+            "all have the same coefficients (maths.md M-MASK-BATCH): syntheses with missing data "
+            "come later (LF47). Pass complete maps, or their statistics."
+        )
     backend = _registry.backend_named(stats._backend)
-    reference = held_reference(stats)  # norm="self" holds one: never raises here
+    # norm="self" holds one, of one row or Nb, since the batch has one mask or none.
+    reference = cast(_NormReference, held_reference(stats))
     template = _running_data(
         plan.geometry,
         plan.meta,

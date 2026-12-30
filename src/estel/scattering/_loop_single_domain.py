@@ -122,7 +122,7 @@ def values_single_domain(
     x = data.array
     if filters.valid is not None:
         x = xp.where(filters.valid, x, xp.zeros_like(x))
-    window, count = _window(xp, filters, "moments", plan.moments, filters.moments, 2)
+    window, count = _window(xp, filters, ("moments",), plan.moments, filters.moments, 2)
     # ``field``, that of the spectrum, at full resolution, as in 1.0.0: after the
     # standardisation, not centred without it (maths.md M-COV, "The data mean, first").
     x, field, pending, mean_pre_std, std_pre_std = field_moments(

@@ -78,15 +78,15 @@ def check_batch_reference(
     if reference.n_batch not in (1, n_batch):
         raise ValueError(
             f"the reference was computed for a batch of {reference.n_batch}, with one mask per "
-            f"element, and the data have {n_batch} batch element(s): pass a reference of one map, of "
-            "the same batch, or averaged over its batch, ref_batch_mean=True (maths.md M-NORM, "
+            f"element, and the data have {n_batch} batch element(s): pass a reference of one map, "
+            "of the same batch, or averaged over its batch, ref_batch_mean=True (maths.md M-NORM, "
             "M-MASK-BATCH)."
         )
     for row in reference.rows:
         plan._check_reference(row, 1, dtype)
 
 
-# ---------------------------------------------------------------------- the coefficients of an element
+# ---------------------------------------------------------------------- one element
 
 
 @functools.lru_cache(maxsize=256)
@@ -107,9 +107,9 @@ def _element_map(whole: Layout, own: Layout) -> FloatMap:
     found = make_map(whole, specs)
     if found.layout != own:
         raise RuntimeError(
-            "an internal inconsistency of ESTEL: report it as a bug, with the masks and the shape of "
-            "the data, J and L. The coefficients taken from the batch are not in the layout of the "
-            "element alone (maths.md M-MASK-BATCH)."
+            "an internal inconsistency of ESTEL: report it as a bug, with the masks and the shape "
+            "of the data, J and L. The coefficients taken from the batch are not in the layout of "
+            "the element alone (maths.md M-MASK-BATCH)."
         )
     return found
 
@@ -119,21 +119,19 @@ def _held_floats(plan: STPlanSingleDomain) -> NDArray[np.bool_]:
     """``(Nb, n_floats)``, read-only: the floats of the buffer of the batch that each element has,
     the table h of M-MASK-BATCH before the normalisation."""
     whole = plan._layout()
-    held = np.zeros((len(plan.elements), whole.n_floats), dtype=bool)
-    rows: dict[STPlan, NDArray[np.bool_]] = {}
-    for e, element in enumerate(plan.elements):
-        if element not in rows:
-            row = np.zeros(whole.n_floats, dtype=bool)
-            own = element._layout()
-            for grid in own.grids:
-                of_whole = whole.grid(grid.name)
-                flat = flat_positions(grid.chunks.astype(np.int64), grid.chunk_shape)
-                chunks = np.zeros(of_whole.n_chunks, dtype=bool)
-                chunks[chunk_index(of_whole).find(flat)] = True
-                start, stop = whole.span(grid.name)
-                row[start:stop] = np.repeat(chunks, of_whole.floats_per_kind[of_whole.kinds])
-            rows = {**rows, element: row}
-        held[e] = rows[element]
+
+    def row(element: STPlanSingleDomain) -> NDArray[np.bool_]:
+        own = element._layout()
+        parts = []
+        for of_whole in whole.grids:
+            shape = of_whole.chunk_shape
+            flat = flat_positions(of_whole.chunks.astype(np.int64), shape)
+            chunks = chunk_index(own.grid(of_whole.name)).find(flat) >= 0
+            parts.append(np.repeat(chunks, of_whole.floats_per_kind[of_whole.kinds]))
+        return np.concatenate(parts)
+
+    rows = {element: row(element) for element in dict.fromkeys(plan.elements)}
+    held = np.stack([rows[element] for element in plan.elements])
     held.flags.writeable = False
     return held
 
@@ -182,7 +180,7 @@ def finish_batch(
         if layout != whole:
             own = apply(backend, own, _element_map(whole, layout))
         removed = None
-        if standardization is not None:  # one μ and one σ per map, or per channel for the batch
+        if standardization is not None:  # per map, or (1, Nc) for the batch
             removed = tuple(a if int(a.shape[0]) == 1 else a[e : e + 1] for a in standardization)
         if batch_mean is None and norm != "ref":
             found.append(finish(own, own_plan, None, removed, norm, False, leading))
@@ -216,9 +214,9 @@ def finish_batch(
 
 
 class BatchStatistics(STStatistics):
-    """The ``STStatistics`` of a batch whose elements do not all have the same coefficients (maths.md
-    M-MASK-BATCH): the statistics of each element alone, ``_elements``. Internal: its public type is
-    ``STStatistics``, whose methods it has."""
+    """The ``STStatistics`` of a batch whose elements do not all have the same coefficients
+    (maths.md M-MASK-BATCH): the statistics of each element alone, ``_elements``. Internal: its
+    public type is ``STStatistics``, whose methods it has."""
 
     __slots__ = ("_elements",)
 
@@ -316,7 +314,8 @@ class BatchStatistics(STStatistics):
         raise NotImplementedError(
             "the vector of the synthesis loss is not defined on statistics with one mask per batch "
             "element: their vectors have different lengths, so they are no rows of one array "
-            "(maths.md M-MASK-BATCH). Syntheses with missing data come later (LF47); use to_vector()."
+            "(maths.md M-MASK-BATCH). Syntheses with missing data come later (LF47); use "
+            "to_vector()."
         )
 
     # ------------------------------------------------------------------ storage and pytree
