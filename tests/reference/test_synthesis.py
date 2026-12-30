@@ -31,8 +31,8 @@ The largest errors of each comparison are recorded as those of the reference val
 (``test_reference._record_errors``, with the table ``synthesis``): a run of the full tier ends
 with their lines ``REFERENCE_ERRORS``, from which the tolerances are calibrated on CI.
 
-One test runs in the fast tier and runs no synthesis: the files of the directory are those of
-the cases, with their configurations and parameters.
+Two tests run in the fast tier and run no synthesis: the files of the directory are those of the
+cases, with their configurations and parameters, and they hold a run of every backend.
 
 Slow: each other test runs a synthesis of about 12 evaluations of the loss and its gradient, on
 32 x 32 pixels with J = 3 or on 768 HEALPix pixels with J = 2, 0.2 to 1 s on PyTorch and 5 to 20 s
@@ -106,6 +106,26 @@ def test_the_files_are_those_of_the_cases() -> None:
                 f"{case} {config}: the stored parameters are not those of "
                 f"tools/synthesis_reference.py. {REPORT}"
             )
+
+
+def test_the_files_hold_a_run_of_every_backend() -> None:
+    """Each configuration of each file has a run of every backend of
+    ``synthesis_reference.BACKENDS``. In the fast tier, on PyTorch: without it, a file generated
+    without JAX is seen by the slow tests on JAX alone, in the full tier."""
+    directory = _directory() / synthesis_reference.SUBDIRECTORY
+    missing = [
+        f"{case} {config} {name}"
+        for case, entry in synthesis_reference.CASES.items()
+        for config in entry.configs
+        for name in synthesis_reference.BACKENDS
+        if sorted(synthesis_reference.stored_values(_load(directory, case), config, name))
+        != ["counts", "field", "losses"]
+    ]
+    assert not missing, (
+        f"{len(missing)} runs are missing from the synthesis references, first {missing[:3]}. A "
+        "maintainer generates them with python tools/make_reference.py "
+        f"{' '.join(synthesis_reference.CASES)} (card W2); an agent never does."
+    )
 
 
 @pytest.mark.slow

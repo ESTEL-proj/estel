@@ -169,7 +169,7 @@ def test_the_synthesis_references_hold_a_run_of_every_backend(
             assert document["configs"][config]["settings"] == {"lr": 1.0}
 
     settings["jax"] = {"lr": 0.5}
-    with pytest.raises(ValueError, match="Give the backends the same defaults"):
+    with pytest.raises(ValueError, match="Give the backends the same"):
         synthesis_reference.arrays_of("synthesis_healpix")
     assert _registry.get_backend() == "jax"
 

@@ -124,9 +124,9 @@ atol = 8e-9
 # its own stored run, in float64 only, since a float32 run leaves the float64 trajectory
 # (TOLERANCES.md, "The synthesis references"). One row serves PyTorch and JAX: it is calibrated on
 # PyTorch, and JAX, measured on Apple silicon alone, uses at most 0.01 of it there; the first full
-# tier of CI that compares a JAX run says whether JAX gets a tighter row of its own (TOLERANCES.md,
-# "JAX"). The families are losses and field. The references
-# come from ESTEL itself, on Apple silicon, where a second run gives the same bits: the CPU rows
+# tier of CI that compares a JAX run says what it uses on x86-64 (TOLERANCES.md, "JAX").
+# The families are losses and field. The references come from ESTEL itself, on Apple silicon,
+# where a second run gives the same bits: the CPU rows
 # are calibrated on the errors of CI's full tier (x86-64 Linux, 23 December 2026), ten times the
 # largest share, by the rule above. The row is the pair of the losses. The field has a sub-table:
 # its value is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12), of

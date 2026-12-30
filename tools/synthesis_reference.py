@@ -255,7 +255,8 @@ def _run(label: str, p: Mapping[str, Any], maps: Array) -> tuple[dict[str, Array
     found = values_of(result, np.asarray(_registry.current_backend().to_numpy(result.field)))
     if not np.isfinite(found["losses"]).all() or not np.isfinite(found["field"]).all():
         raise ValueError(
-            f"{label}: the synthesis is not finite; nothing written. Report it in an issue."
+            f"{label}: the synthesis is not finite; its file is not written. Report it in an "
+            "issue, and restore the files already written."
         )
     return found, settings_of(result)
 
@@ -289,7 +290,8 @@ def arrays_of(name: str) -> dict[str, Array]:
                         raise ValueError(
                             f"{name} {config}: the {backend_name} run has the settings {settings}, "
                             f"another backend {stored['settings']}, and a file stores one set per "
-                            "configuration; nothing written. Give the backends the same defaults."
+                            "configuration; its file is not written. Give the backends the same "
+                            "defaults, and restore the files already written."
                         )
                     out[f"{config}.input.target"] = maps
                     out.update({f"{config}.{backend_name}.{k}": v for k, v in found.items()})
