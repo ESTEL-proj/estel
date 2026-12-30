@@ -11,7 +11,7 @@ import numpy as np
 from ..backend import _registry
 from ..data._cartesian import Data2D
 from ..synthesis._init import kept_modes_2d
-from ._figures import import_pyplot
+from ._figures import import_pyplot, of_batch, position
 
 if TYPE_CHECKING:
     import matplotlib.figure
@@ -24,9 +24,10 @@ def nyquist_filter(
     each Fourier mode before and after it, against the two frequencies, in cycles per pixel.
 
     The filter keeps the modes within 1/2 cycle per pixel, the circle drawn, and removes the
-    others, left blank on the right. The title gives the part of the variance that it removes. A
-    synthesis filters its running fields, not its target: this figure says how much of a map lies
-    where no synthesis has power.
+    others, left blank on the right. A mode without power, up to rounding, is blank on both sides.
+    The title gives the part of the variance that the filter removes. A synthesis filters its
+    running fields, not its target: this figure says how much of a map lies where no synthesis has
+    power.
 
     It needs matplotlib, an optional dependency: ``pip install 'estel[plot]'``.
 
@@ -54,16 +55,10 @@ def nyquist_filter(
             "plot.nyquist_filter: these data have missing pixels, and a Fourier transform needs "
             "every pixel. Fill them, or pass a part of the map without any."
         )
-    chosen = (("channel", channel, data.n_channels), ("batch", batch, data.n_batch))
-    for name, value, size in chosen:
-        if value is not None and not 0 <= value < size:
-            raise IndexError(
-                f"plot.nyquist_filter({name}={value}): the data have {size}; pass a position "
-                f"between 0 and {size - 1}."
-            )
+    channel = position("channel", channel, data.n_channels, "nyquist_filter")
     backend = _registry.backend_named(data.backend)
-    maps = np.asarray(backend.to_numpy(data.array), dtype=np.float64)[:, channel]
-    maps = maps if batch is None else maps[batch : batch + 1]
+    array = np.asarray(backend.to_numpy(data.array))
+    maps = of_batch(array[:, channel], batch, "nyquist_filter").astype(np.float64)
     n1, n2 = maps.shape[-2:]
     kept = np.fft.fftshift(kept_modes_2d(backend, data))
     power = np.mean(np.abs(np.fft.fftshift(np.fft.fft2(maps), axes=(-2, -1))) ** 2, axis=0)
@@ -72,8 +67,10 @@ def nyquist_filter(
     mean = (f1[:, None] == 0) & (f2[None, :] == 0)
     variance = float(power[~mean].sum())
     removed = float(power[~kept].sum()) / variance if variance > 0 else 0.0
-    # A mode without power, as the mean of centred data can be, has no colour on this scale.
-    before = np.where(power > 0, power, np.nan)
+    # A mode without power has no colour on this scale, nor one that holds only the rounding of the
+    # pixels: about eps² times their mean square.
+    rounding = 100 * float(np.finfo(array.dtype).eps) ** 2 * float(np.mean(maps**2))
+    before = np.where(power > rounding, power, np.nan)
     after = np.where(kept, before, np.nan)
 
     plt = import_pyplot("nyquist_filter")
@@ -93,6 +90,9 @@ def nyquist_filter(
         axis.add_patch(Circle((0, 0), 0.5, fill=False, color="0.25", linewidth=1))
         axis.set_title(f"{title} the pre-filter", fontsize=10)
         axis.set_xlabel("frequency along the axis 2 (cycles per pixel)")
+    # The whole circle, on even sizes too, whose modes stop before +1/2.
+    axes[0].set_xlim(-0.5 - half2, 0.5 + half2)
+    axes[0].set_ylim(-0.5 - half1, 0.5 + half1)
     axes[0].set_ylabel("frequency along the axis 1 (cycles per pixel)")
     figure.colorbar(drawn, ax=axes, label="power per mode [data²]")
     figure.suptitle(

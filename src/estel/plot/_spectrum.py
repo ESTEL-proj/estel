@@ -13,11 +13,13 @@ from numpy.typing import NDArray
 from ..statistics._statistics import STStatistics
 from ._figures import (
     Curve,
+    common_title,
     draw,
     family_values,
     finish,
     import_pyplot,
     named_statistics,
+    of_batch,
     over_batch,
     set_yscale,
     unit,
@@ -44,8 +46,9 @@ def spectrum(
 
     With ``norm="self"`` a spectrum is divided by itself, and the auto spectra are 1 in every bin:
     compute the statistics with ``norm="none"`` to see them, or those of a synthesis with
-    ``norm="ref"`` to see its ratio to the target. The spectrum of HEALPix data is not in ESTEL
-    yet.
+    ``norm="ref"`` to see its ratio to the target. By default the operator divides each map by its
+    standard deviation: a difference of amplitude shows only with ``standardize=False`` as well.
+    The spectrum of HEALPix data is not in ESTEL yet.
 
     It needs matplotlib, an optional dependency: ``pip install 'estel[plot]'``.
 
@@ -65,7 +68,8 @@ def spectrum(
     yscale : str or None
         A scale of matplotlib, ``"linear"``, ``"log"`` or ``"symlog"``. By default, logarithmic
         when the values are positive and span a factor of 10, and linear otherwise: a cross
-        spectrum may be negative.
+        spectrum may be negative. ``"log"`` leaves out the values that are not positive;
+        ``"symlog"`` keeps them.
 
     Returns
     -------
@@ -95,6 +99,7 @@ def spectrum(
             )
     of_unit = unit(named, "PS", "spectrum")
     values = {label: family_values(s, "PS", channel, "spectrum") for label, s in named.items()}
+    title = common_title(values, "spectrum")
     # One row of ``joint`` per panel; along x, the bins in the order of their frequency.
     joint = list(itertools.product(*(range(c.size) for c in others)))
     curves: list[tuple[NDArray[np.float64], Curve]] = []
@@ -102,12 +107,8 @@ def spectrum(
         order = np.argsort(found[block])
         moved = np.moveaxis(values[label].values, 1 + block, -1)
         # Real for every pair (maths.md M-PS-2D).
-        real, _ = over_batch(
-            label,
-            moved.reshape(moved.shape[0], len(joint), -1)[..., order],
-            batch,
-            "spectrum",
-        )
+        kept = of_batch(moved, batch, "spectrum")
+        real, _ = over_batch(label, kept.reshape(kept.shape[0], len(joint), -1)[..., order])
         curves.append((found[block][order], real))
 
     plt = import_pyplot("spectrum")
@@ -140,7 +141,7 @@ def spectrum(
             fontsize=9,
         )
     set_yscale(axes[0], yscale, [curve for _, curve in curves], log=True)
-    _frequency_axis(axes, zero)
+    _frequency_axis(axes, curves[0][0], zero)
     for axis in axes[-columns:]:  # the last panel of each column, under which nothing is drawn
         axis.tick_params(axis="x", labelbottom=True)
     for axis in axes:
@@ -155,7 +156,7 @@ def spectrum(
             f"{'s' if len(others) > 1 else ''}",
             fontsize=10,
         )
-    finish(figure, axes, next(iter(values.values())).title)
+    finish(figure, axes, title)
     result: matplotlib.figure.Figure = figure
     return result
 
@@ -207,15 +208,20 @@ def _curve(
     )
 
 
-def _frequency_axis(axes: list[Any], zero: float | None) -> None:
+def _frequency_axis(axes: list[Any], centers: NDArray[np.float64], zero: float | None) -> None:
     """The logarithmic axis of the frequencies that the panels share, with a tick per octave from
-    1/2 cycle per pixel down, and one for the frequency 0."""
+    1/2 cycle per pixel down, or at the ``centers`` of the bins when these are less than three, and
+    one for the frequency 0."""
     axis = axes[0]
     axis.set_xscale("log")
     low, high = axis.get_xlim()
     ticks = [t for t in (0.5 / 2**n for n in range(40)) if low <= t <= high]
     if zero is not None:
         ticks = [t for t in ticks if t > 1.3 * zero]
+    if len(ticks) < 3:
+        positive = centers[centers > 0]
+        # All of them have no room in a small panel: its first and its last.
+        ticks = [float(c) for c in (positive if len(axes) == 1 else positive[[0, -1]])]
     ticks = ticks[:: max(1, -(-len(ticks) // 6))]
     labels = [f"{t:.3g}" for t in ticks]
     for panel in axes:

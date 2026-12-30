@@ -21,11 +21,13 @@ from ..statistics._statistics import STStatistics
 from ._figures import (
     Curve,
     FamilyValues,
+    common_title,
     draw,
     family_values,
     finish,
     import_pyplot,
     named_statistics,
+    of_batch,
     over_batch,
     set_yscale,
     unit,
@@ -58,10 +60,11 @@ def coefficients(
     (j1 > j2, or scales without a valid pixel) have no place on the axis; one that some of the
     statistics compared lack is a gap in their curves.
 
-    With ``norm="self"`` each statistics is normalised by its own S2: the auto S2 is 1, and a
-    difference of amplitude does not show. To compare a synthesis with its target, give it the
-    reference of the target, ``operator.apply(data, target_stats, norm="ref")``, or compute both
-    with ``norm="none"``.
+    With ``norm="self"`` each statistics is normalised by its own S2: the auto S2 is 1. To compare
+    a synthesis with its target, give it the reference of the target,
+    ``operator.apply(data, target_stats, norm="ref")``, or compute both with ``norm="none"``. By
+    default the operator also divides each map by its standard deviation: a difference of
+    amplitude shows only with ``standardize=False`` as well.
 
     It needs matplotlib, an optional dependency: ``pip install 'estel[plot]'``.
 
@@ -81,7 +84,8 @@ def coefficients(
         deviation of its elements as error bars when it has several.
     yscale : str or None
         A scale of matplotlib, ``"linear"``, ``"log"`` or ``"symlog"``. By default, logarithmic
-        for S1 and S2 when their values are positive and span a factor of 10, and linear otherwise.
+        for S1 and S2 when their values are positive and span a factor of 10, and linear
+        otherwise. ``"log"`` leaves out the values that are not positive; ``"symlog"`` keeps them.
 
     Returns
     -------
@@ -93,19 +97,22 @@ def coefficients(
     named = named_statistics(stats, "coefficients")
     found = {label: family_values(s, family, channel, "coefficients") for label, s in named.items()}
     first = next(iter(found.values()))
+    title = common_title(found, "coefficients")
+    # J too: the same position is a wavelet for one J and the low-pass filter for another.
+    plans: dict[str, Any] = {label: s._plan for label, s in named.items()}
+    grids = {k: (v.axes, v.coords, plans[k].J, plans[k].L) for k, v in found.items()}
     for label, values in found.items():
-        if (values.axes, values.coords) != (first.axes, first.coords):
+        if grids[label] != grids[next(iter(found))]:
             raise ValueError(
                 f"plot.coefficients: {label!r} and {next(iter(found))!r} have different axes for "
-                f"{family} ({_sizes(values)}; {_sizes(first)}). Compute them with the same J and "
-                "L, and give them the same selection and reductions."
+                f"{family} ({_sizes(values, plans[label])}; "
+                f"{_sizes(first, plans[next(iter(found))])}). Compute them with the same J and L, "
+                "and give them the same selection and reductions."
             )
     of_unit = unit(named, family, "coefficients")
-    groups = _groups(list(found.values()))
-    parts = [
-        over_batch(label, groups.taken(v.values), batch, "coefficients")
-        for label, v in found.items()
-    ]
+    kept = {label: of_batch(v.values, batch, "coefficients") for label, v in found.items()}
+    groups = _groups(first, list(kept.values()))
+    parts = [over_batch(label, groups.taken(values)) for label, values in kept.items()]
     curves = [list(part) for part in zip(*parts, strict=True)]
     imaginary = any((np.nan_to_num(c.center) != 0).any() for c in curves[1])
     panels = curves if imaginary else curves[:1]
@@ -127,18 +134,20 @@ def coefficients(
         _panel(axis, groups, part)
         set_yscale(axis, yscale, part, log=family in ("S1", "S2"))
         axis.set_ylabel(f"{prefix}{family} [{of_unit}]")
-    _label_x(panel_axes[-1], groups, first, _lowpass_note(next(iter(named.values())), first), width)
-    finish(figure, panel_axes, first.title)
+    note = _lowpass_note(next(iter(named.values())), first.axes[: first.n_chunk_axes], groups)
+    _label_x(panel_axes[-1], groups, first, note, width)
+    finish(figure, panel_axes, title)
     result: matplotlib.figure.Figure = figure
     return result
 
 
-def _sizes(values: FamilyValues) -> str:
-    """The axes with their positions, for a message."""
-    return ", ".join(
+def _sizes(values: FamilyValues, plan: Any) -> str:
+    """J, L and the axes with their positions, for a message."""
+    axes = (
         f"{a} {'none' if not c else c[0] if len(c) == 1 else f'{c[0]}…{c[-1]}'}"
         for a, c in zip(values.axes, values.coords, strict=True)
     )
+    return ", ".join([f"J = {plan.J}", f"L = {plan.L}", *axes])
 
 
 class _Groups(NamedTuple):
@@ -163,12 +172,13 @@ class _Groups(NamedTuple):
         return values.reshape(values.shape[0], -1)[:, self.positions]
 
 
-def _groups(found: list[FamilyValues]) -> _Groups:
-    first = found[0]
+def _groups(first: FamilyValues, values: list[NDArray[Any]]) -> _Groups:
+    """The groups of the coefficients that one of ``values`` has, arrays ``(Nb, *shape)`` with the
+    axes of ``first``."""
     k = first.n_chunk_axes
     scales = list(itertools.product(*first.coords[:k]))
     orientations = list(itertools.product(*first.coords[k:]))
-    exists = np.any([np.any(~np.isnan(v.values), axis=0) for v in found], axis=0)
+    exists = np.any([np.any(~np.isnan(v), axis=0) for v in values], axis=0)
     rows, columns = np.nonzero(exists.reshape(len(scales), len(orientations)))
     if not rows.size:
         raise ValueError(
@@ -266,7 +276,7 @@ def _label_x(axis: Any, groups: _Groups, values: FamilyValues, note: str, width:
         text += f"\n{_named(orientations)} {where}"
     if len(labelled) < len(names):
         text += f"\n({len(labelled)} of the {len(names)} groups are labelled)"
-    axis.set_xlabel(text + (f"\n{note}" if note else ""), fontsize=9)
+    axis.set_xlabel((text + (f"\n{note}" if note else "")).strip(), fontsize=9)
     axis.set_xlim(groups.x[0] - 0.75, groups.x[-1] + 0.75)
 
 
@@ -306,19 +316,30 @@ def _tuple(values: tuple[int, ...]) -> str:
     return ",".join(map(str, values))
 
 
-def _lowpass_note(stats: STStatistics, values: FamilyValues) -> str:
-    """Which position of the scale axes is the low-pass filter, when one is drawn."""
-    scales = values.axes[: values.n_chunk_axes]
+def _lowpass_note(stats: STStatistics, scales: tuple[str, ...], groups: _Groups) -> str:
+    """Which position of the axes ``scales`` is the low-pass filter, when one is drawn."""
     J: Any = getattr(stats._plan, "J", None)  # noqa: N806 (maths.md notation)
     lowpass: Any = getattr(stats._plan, "lowpass_blocks", None)
     if lowpass is None:
         lowpass = getattr(stats._plan, "has_lowpass", False)
     if any(a.startswith("j") for a in scales):
         if isinstance(J, tuple):
-            held = [f"j[{a}] = {n}" for a, n in enumerate(J) if lowpass[a]]
+            held = [
+                f"j[{a}] = {n}"
+                for a, n in enumerate(J)
+                if lowpass[a] and _drawn(groups, [s.endswith(f"[{a}]") for s in scales], n)
+            ]
             return f"{', '.join(held)}: the low-pass filter of the block" if held else ""
-        return f"j = {J}: the low-pass filter" if lowpass else ""
-    if "k" in scales and lowpass:
-        last = values.coords[scales.index("k")][-1]
-        return f"k = {last}: the terms whose last filter is the low-pass filter"
+        if lowpass and _drawn(groups, [True] * len(scales), J):
+            return f"j = {J}: the low-pass filter"
+        return ""
+    cosine = stats._reductions.scale_cosine
+    if cosine and lowpass and _drawn(groups, [s == "k" for s in scales], cosine[0]):
+        # The entry of k after the harmonics (maths.md M-LOWPASS).
+        return f"k = {cosine[0]}: the terms whose last filter is the low-pass filter"
     return ""
+
+
+def _drawn(groups: _Groups, axes: list[bool], scale: int) -> bool:
+    """Whether a group has ``scale`` along one of the scale axes marked in ``axes``."""
+    return any(j == scale and on for s in groups.scales for j, on in zip(s, axes, strict=True))

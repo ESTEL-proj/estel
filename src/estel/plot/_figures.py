@@ -57,7 +57,24 @@ def named_statistics(stats: Any, function: str) -> dict[str, STStatistics]:
         raise ValueError(
             f"plot.{function}: a figure compares 1 to {len(STYLES)} statistics, got {len(found)}."
         )
+    if found is stats and any(not str(label) or str(label)[0] == "_" for label in found):
+        raise ValueError(
+            f"plot.{function}: the labels {list(found)} are written in the legend; give each a "
+            "name that does not start with '_', which matplotlib leaves out."
+        )
     return {str(label): s for label, s in found.items()}
+
+
+def position(name: str, value: Any, size: int, function: str) -> int:
+    """``value``, an integer between 0 and ``size - 1``, or an error that says so."""
+    if isinstance(value, bool) or not isinstance(value, int | np.integer):
+        raise TypeError(f"plot.{function}({name}={value!r}): pass an integer.")
+    if not 0 <= value < size:
+        raise IndexError(
+            f"plot.{function}({name}={value}): there {'is' if size == 1 else 'are'} {size}; pass a "
+            f"position between 0 and {size - 1}."
+        )
+    return int(value)
 
 
 class FamilyValues(NamedTuple):
@@ -72,7 +89,8 @@ class FamilyValues(NamedTuple):
     n_chunk_axes: int
     """How many of :attr:`axes`, the first ones, are scales; the others are orientations."""
     title: str
-    """The family and its channel pair."""
+    """The family, its channel pair and the scales that ``select`` fixed: the same for the
+    statistics compared."""
 
 
 def family_values(
@@ -81,14 +99,35 @@ def family_values(
     """The values of ``family`` for ``channel``, (0, 0) for ``None``, read by the public
     ``select`` and ``full_grid``, whose messages name what to change."""
     chosen = stats.select(family)
-    axes = chosen._grid(family).axes
-    title = family
-    if "c1" in axes and "c2" in axes:
-        c1, c2 = (chosen._grid(family).coords[axes.index(a)] for a in ("c1", "c2"))
-        pair = (0, 0) if channel is None else channel
-        chosen = chosen.select(channel=pair)
-        title = f"{family}, channels ({c1[int(pair[0])]}, {c2[int(pair[1])]})"
-    elif "c1" in axes or "c2" in axes:
+    grid = chosen._grid(family)
+    if not grid.n_chunks:
+        raise ValueError(
+            f"plot.{function}: these statistics hold no coefficient of {family}. Look at the "
+            "scales and the channels that select kept: the scales of a coefficient are in "
+            "increasing order, j1 ≤ j2 ≤ j3."
+        )
+    pair = ""
+    if "c1" in grid.axes and "c2" in grid.axes:
+        both = (0, 0) if channel is None else tuple(channel)
+        if len(both) != 2:
+            raise ValueError(f"plot.{function}(channel={channel!r}): pass a pair, channel=(a, b).")
+        labels = [grid.coords[grid.axis(name)] for name in ("c1", "c2")]
+        c1, c2 = (
+            position("channel", c, len(x), function) for c, x in zip(both, labels, strict=True)
+        )
+        chosen = chosen.select(channel=(c1, c2))
+        grid = chosen._grid(family)
+        pair = f", channels ({labels[0][c1]}, {labels[1][c2]})"
+        if not grid.n_chunks:
+            raise ValueError(
+                f"plot.{function}: {family} of the{pair[1:]} is not computed. "
+                + (
+                    f"Pass channel=({c2}, {c1}): it is its conjugate (maths.md M-CHAN)."
+                    if c1 > c2
+                    else "Pass another pair, or compute it with the cross_matrix of the operator."
+                )
+            )
+    elif "c1" in grid.axes or "c2" in grid.axes:
         raise ValueError(
             f"plot.{function}: one channel of these statistics was dropped by select; select a "
             "pair, select(channel=(a, b)), or none, and pass channel=(a, b) here."
@@ -98,16 +137,33 @@ def family_values(
             f"plot.{function}(channel={channel!r}): {family} of these statistics has no channel "
             "pair to choose; leave channel out."
         )
-    grid = chosen._grid(family)
+    fixed = dict(grid.fixed)
+    if not pair and "c1" in fixed and "c2" in fixed:  # which channels, select does not keep
+        pair = f", one {'auto' if fixed['c1'] == fixed['c2'] else 'cross'} pair of channels"
+    scales = "".join(f", {a} = {j}" for a, j in fixed.items() if a not in ("c1", "c2"))
     values = np.asarray(chosen._backend_object().to_numpy(chosen.full_grid(family)))
-    return FamilyValues(values, grid.axes, grid.coords, grid.n_chunk_axes, title)
+    return FamilyValues(
+        values, grid.axes, grid.coords, grid.n_chunk_axes, f"{family}{pair}{scales}"
+    )
+
+
+def common_title(found: Mapping[str, FamilyValues], function: str) -> str:
+    """The title of the values compared, or an error when they are not the same coefficients."""
+    titles = {label: v.title for label, v in found.items()}
+    if len(set(titles.values())) > 1:
+        raise ValueError(
+            f"plot.{function}: these statistics hold different coefficients ("
+            + "; ".join(f"{label}: {title}" for label, title in titles.items())
+            + "). Give them the same selection."
+        )
+    return next(iter(titles.values()))
 
 
 def unit(stats: Mapping[str, STStatistics], family: str, function: str) -> str:
     """The unit of ``family``, the same for all the statistics compared, or an error."""
 
     def one(s: STStatistics) -> str:
-        if s._norm != "none":
+        if s._norm != "none" and family != "mean":  # M-NORM leaves the mean as it is
             return "normalised"
         data = "standardised data" if s._plan.standardize else "data"
         return f"{data}²" if family in QUADRATIC else data
@@ -135,32 +191,37 @@ class Curve(NamedTuple):
     coefficient; ``None`` for one element."""
 
 
-def over_batch(
-    label: str, values: NDArray[Any], batch: int | None, function: str
-) -> tuple[Curve, Curve]:
-    """The real and the imaginary parts of ``values``, ``(Nb, …)``, over the batch: the mean and
-    the standard deviation of the elements that have the coefficient, or the element ``batch``."""
+def of_batch(values: NDArray[Any], batch: int | None, function: str) -> NDArray[Any]:
+    """The element ``batch`` of ``values``, ``(1, …)``, or all of them for ``None``."""
+    if batch is None:
+        return values
+    kept = position("batch", batch, values.shape[0], function)
+    return values[kept : kept + 1]
+
+
+def over_batch(label: str, values: NDArray[Any]) -> tuple[Curve, Curve]:
+    """The real and the imaginary parts of ``values``, ``(Nb, …)``: the mean and the standard
+    deviation over the elements that have each coefficient. The label says how many elements
+    there are, and which are missing: an element that is NaN everywhere, or at some points."""
     n_batch = values.shape[0]
-    if batch is not None:
-        if isinstance(batch, bool) or not isinstance(batch, int | np.integer):
-            raise TypeError(f"plot.{function}(batch={batch!r}): pass an integer or None.")
-        if not 0 <= batch < n_batch:
-            name = f" of {label!r}" if label else ""
-            raise IndexError(
-                f"plot.{function}(batch={batch}): the batch{name} has {n_batch} element(s); pass "
-                "one of them, or None for the mean over the batch."
-            )
-        values = values[batch : batch + 1]
-    elif n_batch > 1:
-        label = f"{label}: mean ± std of {n_batch}" if label else f"mean ± std of {n_batch}"
-    if np.isnan(values).all():
+    present = ~np.isnan(values.reshape(n_batch, -1))
+    n_valid = int(present.any(axis=1).sum())
+    if not n_valid:
         label = f"{label} (every value is NaN)".strip()
+    elif n_batch > 1:
+        counts = present.sum(axis=0)
+        how = f"mean ± std of {n_valid}"
+        if n_valid < n_batch:
+            how += f" ({n_batch - n_valid} of {n_batch} all NaN)"
+        if ((counts > 0) & (counts < n_valid)).any():
+            how += ", fewer at some points"
+        label = f"{label}: {how}" if label else how
 
     def curve(x: NDArray[Any]) -> Curve:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # no element: NaN, not drawn
             center = np.nanmean(x, axis=0)
-            spread = np.nanstd(x, axis=0, ddof=1) if x.shape[0] > 1 else None
+            spread = np.nanstd(x, axis=0, ddof=1) if n_batch > 1 else None
         return Curve(label, center, spread)
 
     return curve(np.real(values)), curve(np.imag(values))
@@ -168,18 +229,31 @@ def over_batch(
 
 def set_yscale(axis: Any, yscale: str | None, curves: Sequence[Curve], log: bool) -> None:
     """``yscale`` along y; for ``None``, logarithmic if ``log`` and the values drawn are positive
-    and span a factor of 10 at least, linear otherwise."""
+    and span a factor of 10 at least, linear otherwise. Values equal up to rounding, an auto S2
+    normalised by itself for example, are drawn as equal: the axis does not magnify them."""
+    drawn = np.concatenate([np.ravel(c.center) for c in curves])
+    drawn = drawn[~np.isnan(drawn)]
     if yscale is None:
-        drawn = np.concatenate([np.ravel(c.center) for c in curves])
-        drawn = drawn[~np.isnan(drawn)]
         wide = drawn.size and 0 < 10 * drawn.min() <= drawn.max()
         yscale = "log" if log and wide else "linear"
     axis.set_yscale(yscale)
+    if yscale == "linear" and drawn.size:
+        axis.ticklabel_format(axis="y", useOffset=False)
+        middle, largest = float(drawn.mean()), float(np.abs(drawn).max())
+        if np.ptp(drawn) < 1e-5 * largest and all(
+            c.spread is None or not (c.spread > 1e-5 * largest).any() for c in curves
+        ):
+            axis.set_ylim(middle - 0.1 * largest, middle + 0.1 * largest)
 
 
 def draw(axis: Any, x: NDArray[np.float64], curve: Curve, rank: int, size: float) -> None:
-    """``curve`` at ``x``, in the style of the statistics ``rank``: a gap where it is NaN."""
+    """``curve`` at ``x``, in the style of the statistics ``rank``: a gap where it is NaN. The
+    first statistics are on top. Where points are many, ``size`` 3 or less, the others are
+    thicker, so that two curves that agree are both seen."""
     color, marker = STYLES[rank]
+    dense = size <= 3
+    if dense and rank:
+        size *= 1.8
     axis.errorbar(
         x,
         curve.center,
@@ -188,9 +262,10 @@ def draw(axis: Any, x: NDArray[np.float64], curve: Curve, rank: int, size: float
         color=color,
         marker=marker,
         markersize=size,
-        linewidth=1.2 if size > 3 else 0.7,
-        elinewidth=0.9 if size > 3 else 0.4,
-        capsize=2 if size > 3 else 0,
+        linewidth=1.2 if not dense else 1.8 if rank else 0.7,
+        elinewidth=0.4 if dense else 0.9,
+        capsize=0 if dense else 2,
+        zorder=3 - 0.1 * rank,
     )
 
 
@@ -208,11 +283,14 @@ def finish(figure: Any, axes: Sequence[Any], title: str) -> None:
         # In inches, about: a character is 0.08 wide, the line of an entry 0.6.
         entry = 0.6 + 0.08 * max(len(label) for _, label in shown)
         room = figure.get_size_inches()[0] - 0.1 * len(title)
+        columns = int(np.clip(room / entry, 1, len(shown)))
+        rows = -(-len(shown) // columns)
+        figure.set_figheight(figure.get_size_inches()[1] + 0.2 * (rows - 1))
         figure.legend(
             [h for h, _ in shown],
             [label for _, label in shown],
             loc="outside upper right",
-            ncols=int(np.clip(room / entry, 1, len(shown))),
+            ncols=columns,
             frameon=False,
             fontsize=9,
         )

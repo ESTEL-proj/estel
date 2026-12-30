@@ -51,7 +51,8 @@ plt.show()
 There is one group of points per pair of scales, j2 and j3, and the orientations inside it. The
 real and the imaginary parts have a panel each. A batch is drawn by its mean, with the standard
 deviation of its elements as error bars; `batch=0` draws its first element instead. A coefficient
-that does not exist has no place on the axis: it is never drawn as 0.
+that does not exist has no place on the axis: it is never drawn as 0. When elements of the batch are
+NaN, everywhere or at some points, the legend says it.
 
 Reduced statistics have fewer points, and the axis names what is left, here the differences of
 orientation:
@@ -74,7 +75,8 @@ plt.show()
 ## The power spectrum
 
 With the default `norm="self"`, a spectrum is divided by itself, and is 1 in every bin. The
-statistics to draw are those without normalisation:
+statistics to draw are those without normalisation, and without standardisation if the amplitude
+matters:
 
 ```{code-cell} ipython3
 raw = estel.STOperator(data, J=3, standardize=False)

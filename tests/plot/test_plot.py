@@ -202,8 +202,18 @@ class TestCoefficients:
             ((lambda s: s, "PS"), {}, ValueError, r"plot\.spectrum"),
             ((lambda s: s, "S5"), {}, ValueError, "these statistics hold"),
             ((lambda s: s, "var"), {"channel": (0, 1)}, ValueError, "leave channel out"),
-            ((lambda s: s, "S1"), {"batch": 1}, IndexError, r"1 element\(s\)"),
+            ((lambda s: s, "S1"), {"batch": 1}, IndexError, "there is 1; pass"),
             ((lambda s: s.select(c1=0), "S1"), {}, ValueError, "dropped by select"),
+            ((lambda s: s, "S1"), {"channel": (1, 0)}, ValueError, r"Pass channel=\(0, 1\)"),
+            ((lambda s: s, "S1"), {"channel": (0, 0.5)}, TypeError, "pass an integer"),
+            ((lambda s: s.select("S3", j2=2, j3=0), "S3"), {}, ValueError, "hold no coefficient"),
+            ((lambda s: {"_a": s}, "S1"), {}, ValueError, "does not start with '_'"),
+            (
+                (lambda s: {"a": s.select(j=0), "b": s.select(j=1)}, "S1"),
+                {},
+                ValueError,
+                "different coefficients .*j = 0; b: S1",
+            ),
             (
                 (lambda s: {"a": s, "b": s.reduce(iso=True)}, "S3"),
                 {},
@@ -232,6 +242,35 @@ class TestCoefficients:
         assert plot.coefficients(both["none"], "S1").axes[0].get_ylabel() == (
             "S1 [standardised data]"
         )
+        # The mean is never normalised (M-NORM).
+        assert plot.coefficients(both, "mean").axes[0].get_ylabel() == "mean [standardised data]"
+
+    def test_the_same_position_under_another_j_is_refused(self) -> None:
+        """j = 1 is a wavelet for J = 2 and the low-pass filter for J = 1."""
+        data = Data2D(_field(1, 16, 16), pbc=True)
+        both = {
+            f"J{J}": STOperator(data, J, 1, compute_PS=False).apply(data).select("S1", j=[1])
+            for J in (2, 1)
+        }
+        with pytest.raises(ValueError, match=r"different axes for S1 \(J = 1, L = 1.*; J = 2"):
+            plot.coefficients(both, "S1")
+
+    @pytest.mark.parametrize(
+        ("every", "label"),
+        [
+            (1, "mean ± std of 2 (1 of 3 all NaN)"),
+            (2, "mean ± std of 3, fewer at some points"),
+        ],
+        ids=["everywhere", "at some points"],
+    )
+    def test_the_legend_counts_the_elements_that_are_nan(self, every: int, label: str) -> None:
+        stats = _statistics("2d")["synthesis"]
+        values = _numpy(stats._buffer)
+        element, column = np.indices(values.shape)
+        lost = np.where((element == 1) & (column % every == 0), np.nan, values)
+        buffer = _registry.current_backend().asarray(lost, "float32", None)
+        figure = plot.coefficients(stats._replace(buffer, stats._layout), "S3")
+        assert _curves(figure.axes[0])[0][0] == label
 
 
 class TestSpectrum:
@@ -306,7 +345,7 @@ class TestNyquistFilter:
             plot.nyquist_filter(Data1D(x[0, 0, 0], pbc=True))  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="have missing pixels"):
             plot.nyquist_filter(Data2D(x, x[0, 0] > 1, pbc=True))
-        with pytest.raises(IndexError, match="the data have 2"):
+        with pytest.raises(IndexError, match="there are 2; pass"):
             plot.nyquist_filter(Data2D(x, pbc=True), channel=2)
 
 

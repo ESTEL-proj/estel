@@ -242,7 +242,7 @@ broken_contract_guidance = "Go through estel.wavelets._operator: WaveletOperator
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layer order: plot, engines, L2, L1, L0, then estel.io; nothing imports upwards"
+name = "Layer order: engines, L2, L1, L0, then estel.io; nothing imports upwards"
 type = "layers"
 containers = ["estel"]
 layers = [
