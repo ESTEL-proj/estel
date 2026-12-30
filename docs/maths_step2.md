@@ -36,6 +36,7 @@
 - [6.17 Power spectrum of tensor products — M-PS-TENSORPROD](#617-power-spectrum-of-tensor-products--m-ps-tensorprod)
 - 6.18: M-ORIENT-TENSORPROD, moved to `docs/maths.md`, §3.12, on 30 December 2026
 - [6.19 Bins at the physical frequency of each mode, tensor products — M-PS-FREQ](#619-bins-at-the-physical-frequency-of-each-mode-tensor-products--m-ps-freq); its parts on 2D and on 1D data moved to `docs/maths.md`, §1.19, on 24 and 29 December 2026
+- [6.20 A mask per batch element — M-MASK-BATCH](#620-a-mask-per-batch-element--m-mask-batch)
 
 ---
 
@@ -296,3 +297,54 @@ W_b(\mathbf{k}) = \prod_a W^{(a)}_{b_a}(k_a), \qquad Z_b = \sum_{\mathbf{k}} W_b
 - **Changes values?** Only where LF10's engine for tensor products has landed first: the spectra of tensor products with a 2D block or an odd 1D axis.
 - **Measured on these geometries,** on 24 December 2026, on the power law f⁻³ of the entry for 2D data, with the default bins; in a product f is there the total frequency of the mode, √(Σ\_a f\_a²). **An odd 1D axis:** `docs/maths.md`, §1.19. **A rectangular 2D block:** the joint bins of 32 × 64 × 32 against those of 32 × 32 × 32, at J = (3, 3), agree within 0.1 % in the 48 bins that are not low-pass in both blocks, where M-PS-TENSORPROD is off by a factor 1.05 to 2.8. The bin that is low-pass in both blocks keeps a factor 1.49 (2.4 before): the longer side brings modes of lower frequency into it, (0, ±1) at 1/64 cycle per pixel, which this spectrum weighs most. It is a property of the data, not of the binning, and how far it reaches depends on the spectrum: with a law that is a product over the blocks, f₀⁻³ f₁⁻³, null where one of them is 0, the 6 bins that are low-pass in the 2D block only keep a factor 2.2 as well. **A square 2D block:** on 32 × 32 × 32 the rule moves the joint bins by +0.3 to +11.5 %, the rounding removed.
 - **Open.** Whether this part lands with the engine of LF10, so that their spectra change once, or after it.
+
+## 6.20 A mask per batch element — M-MASK-BATCH
+
+*New; in the register as LF54. It closes OP-26 on 2D, 1D and HEALPix data once its engine is written. What the card leaves open is proposed in the row of `docs/register/decisions.md` of 30 December 2026, under the maintainer's mandate of 23 December 2026, to be confirmed. Its oracle, `spec_apply_batch_cartesian` and `spec_apply_batch_healpix` (`src/estel/_spec/`), is written ahead of its engine.*
+
+- **The mask.** The missing pixels m\_e of the batch element e = 1 … Nb, one map of the spatial shape per element, shared by its channels. `mask` is one map `(*spatial)`, shared by the batch as in 1.0.0, or one per element, `(Nb, *spatial)`. Without `mask`, the NaN of the data are the missing pixels, element by element, whatever Nb and Nc: a batch and several channels no longer need `mask`. NaN that differ between the channels of one element, and a mask with a channel axis, raise an error that names LF42; NaN outside the mask given raise one too, as before. Masks per element that are all equal are the one shared map, and a shared map gives the values of today, bit for bit. Tensor products keep one mask for the batch (M-MASK-TENSORPROD).
+- **Statistics.** Each element's statistics are those of that element alone, under m\_e. Every definition with a mask is read element by element: the valid pixels of M-MEAN; the standardisation of each map (M-STD); the fraction, the numerator, the threshold and the layer masks of M-DOWN-MASK-LINEAR and M-MASK, one chain per element, with the same τ; the window of a pair (M-WIN), over which G and the two means of M-COV run, and the ε of the cross S1 (M-S1-EPS); the terms that are 0 whatever the data (M-LOWPASS). The border widths (M-CROP) do not depend on the mask and stay common to the batch. The batch independence of the statistics (reference, §5.1) therefore holds with masks per element.
+- **What the plan proves** (M-COV) is said once for the batch: the mean of a wavelet map is proved zero only on a periodic domain where no element has a missing pixel. In a batch with masks a complete element takes the correction too, which for it is 0 to rounding.
+- **Which elements have a coefficient.** Let w\_{e,k} be the window of the mean of the coefficient k in the element e. The element *has* k when M-MEAN, M-COV ("The window") and M-LOWPASS ("Terms that are 0 whatever the data") compute it for that element alone: h\_{e,k} = 1, and 0 otherwise. h depends on the masks only: it is static, known when the operator is built.
+  - A coefficient that an element does not have is NaN for that element in the full grid, and there only. A coefficient that no element has is left out, as in 1.0.0.
+  - `to_vector` holds, family by family, every element in turn, the coefficients that the element has. Its length is Σ\_e n\_e, with n\_e that of the element alone, and it holds no NaN. The vectors of two elements can have different lengths, so nothing gives them as the rows of one array: `keep_batch_dim` raises, as the oracle's does.
+  - An element that has no coefficient of a whole family raises an error that names it, when the operator is built, as that element alone does (OP-3): it is then left out of the batch by the user. ESTEL warns once for the others, with the number of coefficients that each element lacks.
+- **Means over the batch,** `ref_batch_mean` (M-NORM), `mean_field` (M-SYN-LOSS) and every other: over the elements that have the coefficient, with equal weights,
+
+```latex
+\overline{C}_k = \frac{\sum_e h_{e,k}\, C_{e,k}}{\sum_e h_{e,k}}
+```
+
+  and `standardize="batch"` (M-STD, "Over the batch") likewise, every element having a mean: μ\_c = (1/Nb) Σ\_e ⟨x\_{e,c}⟩ and σ\_c² = (1/Nb) Σ\_e ⟨(x\_{e,c} − μ\_c)²⟩, each ⟨·⟩ over the valid pixels of its element. The weights are not the numbers of valid pixels: each element is one draw of the process, as with one mask, and the number of pixels behind a mean changes with the scale, so there is no one weight per element.
+- **The spectrum** (M-PS-2D, M-PS-1D, M-PS-FREQ). The observed pixels are those of the element, O\_e = 1 − m\_e, in place of those "valid in every batch element and channel"; N\_obs and the prefactor of `pbc_nan_mask`, N\_pix / Σ\_n M\_b\[n\] O\_e\[n\], are per element, and each map is filled with its own mean, as today. The estimator is one for the batch: `nan_mask` or `pbc_nan_mask` as soon as one element has a missing pixel. A complete element then has the values it has alone, with `fft` or `pbc_mask`, to rounding: over all the pixels, Σ\_n f\_{b,c₁}\[n\] f\_{b,c₂}\[n\] is the sum of `fft` over the modes (Parseval). A bin without an observed pixel in one element raises, as for that element alone, and names it.
+- **Changes values?** No: data with one mask, or none, keep theirs. New data are accepted.
+
+**The rule for a coefficient that some elements lack.** The other rule is to keep only what every element has: one rectangular vector per batch, and no table h. Measured on 30 December 2026 on batches of 8 random masks, the missing pixels being the lowest values of a field of spectrum f⁻³, with ESTEL on each element alone (default J and L, 3 draws; the entries of the full grids, 1,670 at 64 × 64 and 128 on 256 pixels without a mask):
+
+| data | masks | an element alone | in every element | in one at least |
+| --- | --- | --- | --- | --- |
+| 64 × 64, periodic | 8 of 10 % | 927 | 713 | 1,019 |
+| | 8 of 30 % | 536 | 363 | 750 |
+| | 7 of 10 %, 1 of 70 % | 816 | 75 | 1,019 |
+| 64 × 64, open | 8 of 10 % | 786 | 505 | 1,067 |
+| | 7 of 10 %, 1 of 70 % | 677 | 67 | 1,067 |
+| 256, open | 8 of 10 % | 95 | 79 | 117 |
+| | 7 of 10 %, 1 of 70 % | 88 | 38 | 117 |
+
+  Keeping what every element has would lose, in this table, 17 to 36 % of what an element has alone under eight masks of 10 %, and 57 to 91 % when one element of the eight is mostly missing. The statistics of an element would then depend on the others, against the batch independence and against the card's "Done when". What the rule taken costs: the table h, a vector whose length depends on the masks, and means over the batch that run over 1 to Nb elements from one coefficient to the next, so with uneven noise.
+
+**Equal weights.** For white fields of N₁ and N₂ valid pixels, the variance of the mean with equal weights over that of the mean over the pooled pixels is (N₁ + N₂)² / (4 N₁ N₂): a standard deviation larger by 1, 6 and 25 % when the second element has ¾, ½ and ¼ of the pixels of the first (measured on 4,000 draws: 1, 6 and 25 %).
+
+**What the engine needs.**
+
+- **Static, in the plan and its key:** Nb; the masks of every level and layer, `(Nb, *level)`; the windows; h, `(Nb, n)`, and the counts Σ\_e h\_{e,k}. An operator built with masks per element applies to batches of the same Nb and the same masks only; with a shared mask, the batch size stays free, and nothing changes.
+- **The shapes of the weights.** A mask broadcasts over the channels and the orientations: the valid pixels of the field and of the reweighting maps 1/(1 − f), `(Nb, 1, *level)` against `(Nb, Nc, *level)`, with one more axis of length 1 per orientation axis; the distinct windows of a scale, `(D, Nb, *level)`, two windows being the same when they are in every element; the denominators, one per element and chunk, `(Nb, n)` for `(n,)`, and the counts of the pairs of windows of the centring, with the same leading axis Nb. A window of an element is no rectangle as soon as one element has a missing pixel: the slices of the plan without mask are not used.
+- **No division by zero.** The compact layout holds the coefficients that one element has at least. Where h\_{e,k} = 0 the denominator is 1, the window is empty, so the stored value is 0 and its gradient too; the σ of the normalisation is replaced by 1 there. The NaN are written by `full_grid` alone, from h; `to_vector`, the means over the batch and the reductions read h.
+- **The reductions** of an element follow its own h, as for that element alone.
+- **The spectrum:** O, `(Nb, 1, *spatial)`; N\_obs, `(Nb,)`; the weights of each bin with a border, `(Nb, n_b)`.
+- **`norm="ref"`:** a reference holds one row, or Nb, and says for each row which scales it has: the table of the σ present, one for the reference today, gains the axis of the rows. A coefficient whose σ the reference lacks is not stored today, NaN in the full grid and out of `to_vector` (OP-3); element by element, h becomes 0 there for the elements that this row normalises.
+- **`Data`:** `data.mask` is `(*spatial)` or `(Nb, *spatial)`; `data[b]` selects the masks with the maps; the files of statistics hold the mask as it is.
+- **Memory.** The arrays grow with Nb. Measured in float32, on what the filters hold with a mask of 10 % more than without: 30 maps per element at 256 × 256 (J = 6, periodic), 7 at `nside` 32, 9 on 4,096 pixels in 1D (open: the windows of the borders are there without a mask). At 256 × 256 a batch of 32 elements then holds 250 MB of weights for 8 MB of data, beside the 250 numbers per pixel that a loss and its gradient take (LF62): 12 % more. The plan keeps float64 copies of the windows and reweighting maps, twice that.
+
+- **Checked by** the oracle's own tests (`tests/spec/test_mask_batch.py`): each element against the element alone, on 2D, 1D and HEALPix data, periodic and open, with two channels, reduced or not, spectra included; a shared mask bit for bit; and, as an independent check, `mean`, `var`, S1, S2, S3 and the `nan_mask` spectrum of a periodic batch written at once with the weights above, from the kernels alone.
+- **Open.** Masks per channel (LF42) and tensor products. Syntheses with missing data (LF47) will need the loss over h: the target's coefficients are averaged over the elements that have them, and compared where the running fields have them too.
