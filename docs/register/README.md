@@ -96,7 +96,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-25 entries: 13 need a human, 12 can be treated.
+24 entries: 13 need a human, 11 can be treated.
 
 ### Needs a human
 
@@ -128,7 +128,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF1](LF1.md) | JAX backend | 2a.X | ready | LF62 | — |
 | [LF13](LF13.md) | xarray export | 2a.X | ready | — | — |
 | [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | ready | — | — |
-| [LF55](LF55.md) | 1D data given as a 2D array | 2a.X | in-progress | — | — |
 | [LF60](LF60.md) | Crop of the low-pass terms, non-periodic data | 2a.X | study | LF6, LF33 | — |
 | [LF61](LF61.md) | Spectra on odd sizes | 2a.X | in-progress | — | — |
 | [W3](W3.md) | Cross-backend checks | 2a.X | study | LF1 | — |
@@ -198,7 +197,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-5 entries.
+6 entries.
 
 | ID | Title | Step | Phase | Issue |
 | --- | --- | --- | --- | --- |
@@ -207,3 +206,4 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF57](LF57.md) | A less conservative border crop | 2a | 2a.1 | #158 |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a | 2a.3 | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a | 2a.X | — |
+| [LF55](LF55.md) | 1D data given as a 2D array | 2a | 2a.X | — |
