@@ -15,9 +15,10 @@ Masks: 8 random masks of each kind, each with 8 fields of its own, so 64 draws (
 Error of a coefficient: masked minus complete, for the same field, over the root of the S2 of the
 two maps it multiplies (the normalisation of ESTEL, M-NORM), S2 being the mean over the complete
 fields. A point is the root mean square over the draws, the orientations and the scales of the
-arms, on the coefficients that both rules compute under a mask.
-Variant, 1D only: the new rule with the threshold that 1.0.0 has in 1D, 0.5 in place of 0.33 (the
-class attribute Data1D._nan_threshold of the new version): option "(d) with 0.5" of LF52's study.
+arms, on the coefficients that every rule drawn computes under a mask.
+The new rule has the threshold 0.33 in 2D and on HEALPix, and 0.5 in 1D (the maintainer's decision
+of 30 December 2026). Variant, 1D only: the option not taken, 0.33 in 1D too (the class attribute
+Data1D._nan_threshold of the new version).
 """
 
 import argparse
@@ -33,8 +34,8 @@ from pathlib import Path
 
 import numpy as np
 
-BEFORE = "5f207e5f2140dc5f21fd9bd8bd8c219b15499599"  # main-05-relative-epsilon: main with chunk 5, which this change follows
-AFTER = "8b0e8de587ccd42f0862f97eb457b6667c6b09f7"  # main-06-masks-linear
+BEFORE = "8893c7a297bb06f5dc017f3c99edf5c8d7173cce"  # main-05-relative-epsilon: main with chunk 5, which this change follows
+AFTER = "f35d5ee9fc884ea1b280fe3471fbe6014ff15305"  # main-06-masks-linear
 HERE = Path(__file__).resolve().parent
 MASKS, FIELDS = 8, 8
 FAMILIES = ("S1", "S2", "S3", "S4")
@@ -96,8 +97,8 @@ def worker(output, variant):
     estel.set_default_dtype("float64")
     warnings.simplefilter("ignore")
     if variant:
-        assert estel.Data1D._nan_threshold == 0.33
-        estel.Data1D._nan_threshold = 0.5
+        assert abs(estel.Data1D._nan_threshold - 0.5) < 1e-6
+        estel.Data1D._nan_threshold = 0.33
     out = {}
 
     def operator_of(geometry, x, mask):
@@ -193,7 +194,7 @@ def normalised(values, geometry, family, found):
 
 
 def errors_of(before, after, variant, geometry, kind, family):
-    """Per scale of the mean, on the coefficients both rules compute under a mask: the RMS over all
+    """Per scale of the mean, on the coefficients every rule drawn computes: the RMS over all
     draws and its 68 % bootstrap interval over the masks, for each rule; then the RMS of the
     coefficients that the new rule alone computes, and the counts."""
     _, J, _ = SETTINGS[geometry]
@@ -207,6 +208,8 @@ def errors_of(before, after, variant, geometry, kind, family):
     for j in range(J + 1):
         a, b = old[:, :, j], new[:, :, j]
         both = np.isfinite(a) & np.isfinite(b)
+        for v in other:
+            both &= np.isfinite(v[:, :, j])
         only_new, only_old = np.isfinite(b) & ~np.isfinite(a), np.isfinite(a) & ~np.isfinite(b)
         row = {"both": int(both[:, 0].sum()), "only after": int(only_new[:, 0].sum()), "only before": int(only_old[:, 0].sum())}
         named = [("before", a), ("after", b)] + [("variant", v[:, :, j]) for v in other]
@@ -305,7 +308,7 @@ def draw_figures(numbers):
             v = 100 * np.array(found[version])
             mean = v.mean(0)
             panel.errorbar(x + shift, mean, yerr=[mean - v.min(0), v.max(0) - mean], color=colour, marker=marker,
-                           ms=6, mec="white", lw=2, elinewidth=1.2, label={"variant": "after, with 0.5 in 1D (not proposed)"}.get(version, version))
+                           ms=6, mec="white", lw=2, elinewidth=1.2, label={"variant": "after, with 0.33 in 1D (not taken)"}.get(version, version))
         panel.set_ylim(-4, 105)
         scales_axis(panel, J)
         panel.set_title(f"{names[geometry]}: " + (KINDS[geometry][kind] if geometry != "2d" else f"{100 * found['missing']:.0f} % missing"))
@@ -315,8 +318,8 @@ def draw_figures(numbers):
     axes[1, 0].legend(loc="lower left")
     axes[2, 1].legend(*[x[2:] for x in axes[2, 1].get_legend_handles_labels()], loc="lower left")
     axes[0, 0].set_ylabel("one of the 8 masks,\n128 × 128 pixels, black: missing", color=SOFT)
-    figure.text(0.008, 0.008, "Before: a threshold at every downsampling, 0.33 (1D: 0.5). After: one threshold, 0.33, on the missing "
-                "fraction carried down the levels. Points: mean over 8 random masks; bars: the smallest and the largest.\nA scale left with a single pixel, or none, is not computed and counts as 0.",
+    figure.text(0.008, 0.008, "Before: a threshold at every downsampling, 0.33 (1D: 0.5). After: the same number, applied once, on the missing "
+                "fraction carried down the levels.\nPoints: mean over 8 random masks; bars: the smallest and the largest. A scale left with a single pixel, or none, is not computed and counts as 0.",
                 color=SOFT, fontsize=8.5)
     figure.tight_layout(rect=(0, 0.035, 1, 1))
     figure.savefig(HERE / "valid_pixels.png", dpi=130)
@@ -357,15 +360,15 @@ def draw_figures(numbers):
     from matplotlib.lines import Line2D
 
     marks = [
-        Line2D([], [], ls="", marker="s", color=ORANGE, mec="white", ms=8, label="before, on the coefficients both rules compute"),
+        Line2D([], [], ls="", marker="s", color=ORANGE, mec="white", ms=8, label="before, on the coefficients every rule drawn computes"),
         Line2D([], [], ls="", marker="o", color=BLUE, mec="white", ms=8, label="after, on the same coefficients"),
-        Line2D([], [], ls="", marker="^", color=AQUA, mec="white", ms=8, label="1D, after with threshold 0.5 (not proposed)"),
+        Line2D([], [], ls="", marker="^", color=AQUA, mec="white", ms=8, label="1D, after with threshold 0.33 (not taken)"),
         Line2D([], [], ls="", marker="s", mfc="white", mec=ORANGE, ms=7, label="computed before only"),
         Line2D([], [], ls="", marker="o", mfc="white", mec=BLUE, ms=7, label="computed after only"),
     ]
     figure.legend(handles=marks, loc="lower left", ncols=5, bbox_to_anchor=(0.03, 0.03), fontsize=10)
     figure.text(0.035, 0.008, "Error: statistics of the masked field minus those of the same field without mask, 64 draws (8 random masks, 8 fields "
-                "each). Bars: 68 % interval of a bootstrap over the masks.\nx: the last scale of the coefficient. Where one rule keeps no window of two pixels under some of the masks, the filled points rest on the other masks (1D gaps, scale 4: 40 of the 64 draws).", color=SOFT, fontsize=9)
+                "each). Bars: 68 % interval of a bootstrap over the masks.\nx: the last scale of the coefficient. Where a rule keeps no window of two pixels under some of the masks, the filled points rest on the other masks (1D gaps, scale 4: 40 of the 64 draws).", color=SOFT, fontsize=9)
     figure.tight_layout(rect=(0, 0.06, 1, 1))
     figure.savefig(HERE / "errors.png", dpi=110)
 
