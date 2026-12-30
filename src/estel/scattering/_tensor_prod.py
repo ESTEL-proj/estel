@@ -168,7 +168,8 @@ class SecondLayerScale:
     s3_denominators: NDArray[np.float64]
     """The number of pixels of each of these chunks."""
     s4_rows: NDArray[np.int64]
-    """The chunks of the segments of S4 at j3, as rows of ``(arm1, c1, arm2, c2)`` flattened."""
+    """The chunks of the segments of S4 at j3 that store floats, as rows of ``(arm1, c1, arm2,
+    c2)`` flattened: not the order c1 > c2 of a cross pair at j1 = j2 (maths.md M-CANON)."""
     s4_denominators: NDArray[np.float64]
     s3_segments: tuple[int, ...] = ()
     """The number of chunks of each segment of S3 at j3, in the order of :attr:`s3_rows`: one per
@@ -674,7 +675,10 @@ def build_loop_tensor_prod(
                 for j2 in later[j1]:
                     s4_key = ("S4", j1, j2, j3)
                     found = denominator(s4_key, s4_count(j1, j2))
-                    if found > 1.0 and s4_key not in zero:
+                    # The order c1 > c2 of a cross S4 at j1 = j2 is the conjugate of the
+                    # other one: not read from the Gram product (maths.md M-CANON).
+                    left_out = c1 > c2 and j1 == j2
+                    if found > 1.0 and s4_key not in zero and not left_out:
                         row = ((position[j1] * nc + c1) * n_arms + position[j2]) * nc + c2
                         s4_found.append(((*shapes[j1], *shapes[j2], *shapes[j3]), row, found))
 

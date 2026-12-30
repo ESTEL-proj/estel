@@ -55,7 +55,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Queue
 
-28 entries: 28 need a human, 0 can be treated.
+29 entries: 29 need a human, 0 can be treated.
 
 ### Needs a human
 
@@ -82,6 +82,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF88](LF88.md) | Leak of borders and holes on steep spectra | — | whether the leak of `pbc_mask`, `nan_mask` and `pbc_nan_mask` on steep spectra calls for a change, given the spectra of the fields ESTEL is used on; the fraction of the kernel's energy that sets the border β_b, 0.60 today (OP-21, OP-96): 0.90, or another value from a scan; whether the pixels within β_b of a missing pixel leave the mean of bin b, the holes cropped like the border; what a bin with no pixel left becomes: an error when the operator is built, as today, or a bin left out; whether open data without missing pixels take a taper, which the study did not cover in 1D | Mathematical choice |
 | [LF89](LF89.md) | A smaller default J on non-periodic data | — | whether the default J of non-periodic data is one less than that of periodic data, in 2D, 1D and each non-periodic block of a tensor product; or whether each low-pass covariance is divided by its bias on white noise, calibrated by the plan, the default J kept; what follows J: the band of the spectrum (M-PS-2D, "Range"), the defaults of tensor products, and data with a mask | Mathematical choice |
 | [LF90](LF90.md) | When a synthesis stops | — | the criterion: a target loss, a fraction of the loss between two independent realisations; or the relative decrease of the loss over a window of iterations; or both; where the loss between two realisations comes from when the target is one map; whether the criterion is on by default, and the default max_iter | New feature |
+| [LF91](LF91.md) | The loop skips the duplicate coefficients | — | whether the gain justifies the work, and its step | Optimisation |
 | [W5](W5.md) | Notation of the maths tab harmonised | — | for each remark R-N01 to R-N18 of issue #71 except R-N10: its recommendation, or another choice; the single table of symbols (R-N18) | Work that is not a feature |
 | [W6](W6.md) | Vocabulary of the code harmonised | — | for each remark R-V01 to R-V10 of issue #72: its recommendation, or another choice | Work that is not a feature |
 | [W7](W7.md) | Structure of maths.md and of the specification | — | for each remark R-S03, R-S04, R-S06 and R-S09 of issue #73: its recommendation, or another choice; whether the remarks apply to the transfer document, archived after 1.0.0, or to `docs/maths.md` and the reference document only | Work that is not a feature |
@@ -96,18 +97,16 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-24 entries: 12 need a human, 12 can be treated.
+23 entries: 10 need a human, 13 can be treated.
 
 ### Needs a human
 
 | ID | Title | Phase | To decide | Category |
 | --- | --- | --- | --- | --- |
 | [LF62](LF62.md) | The benchmark of step 2 | 2a.0 | the noise floor from which a regression counts, on the pinned node; GPU access: MesoPSL for development (a lease) and benchmarks (an exclusive node), and how tier 1 runs | Optimisation |
-| [LF20](LF20.md) | Canonical coefficient set | 2a.2 | — | Mathematical choice |
 | [LF26](LF26.md) | Reductions on tensor products redefined | 2a.2 | — | New feature |
 | [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a.2 | — | Mathematical choice |
 | [LF32](LF32.md) | Orientation reductions made complete and correct | 2a.2 | — | Mathematical choice |
-| [LF53](LF53.md) | Complex cross-channel terms kept | 2a.2 | — | Mathematical choice |
 | [LF63](LF63.md) | Tensor-product orientations beyond one 2D block | 2a.2 | — | Mathematical choice |
 | [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | — | Mathematical choice |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
@@ -119,6 +118,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 | ID | Title | Phase | Status | Depends | Issue |
 | --- | --- | --- | --- | --- | --- |
+| [LF20](LF20.md) | Canonical coefficient set | 2a.2 | in-progress | LF6 | — |
 | [LF8](LF8.md) | NaN masks in tensor products | 2a.3 | in-progress | — | #357 |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | study | — | — |
 | [LF85](LF85.md) | Covariances centred on batch means with mean_field | 2a.4 | study | LF6 | — |
@@ -197,13 +197,14 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-6 entries.
+7 entries.
 
 | ID | Title | Step | Phase | Issue |
 | --- | --- | --- | --- | --- |
 | [LF6](LF6.md) | Low-pass filters in every geometry and S3/S4 | 2a | 2a.1 | — |
 | [LF33](LF33.md) | Centred covariances | 2a | 2a.1 | — |
 | [LF57](LF57.md) | A less conservative border crop | 2a | 2a.1 | #158 |
+| [LF53](LF53.md) | Complex cross-channel terms kept | 2a | 2a.2 | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a | 2a.3 | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a | 2a.X | — |
 | [LF55](LF55.md) | 1D data given as a 2D array | 2a | 2a.X | — |

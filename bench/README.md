@@ -224,6 +224,11 @@ absence is no error. With `BENCH_CHECK=oracle` the comparison is recorded, not e
 `beyond_tolerance`), as against `main`. Tensor products, HEALPix and 1D data are measured on ESTEL only
 (see the cases).
 
+Since LF20 the flat vector is that of the canonical set (`docs/maths.md`, M-CANON), not STL's
+flattening: STL's vector has another length and its loss is another sum, so a comparison with STL
+needs `BENCH_CHECK=oracle`, under which these differences are recorded and not enforced, and the
+difference of the gradients below is no longer an error of ESTEL.
+
 The gradient of the loss is compared with STL's too. Transfer document, Part II, §14.3 sets no
 float32 tolerance for it, so the largest difference, relative to STL's largest gradient, is
 recorded with each run (`gradient_relative_error`) and not enforced. STL's operator is built with
