@@ -18,6 +18,7 @@ import make_reference
 import synthesis_reference
 from check_reference_manifest import DIRECTORY, MANIFEST, check_files
 from estel import _config
+from estel.backend import _registry
 from estel.backend._protocol import Backend
 from make_reference import (
     CASES,
@@ -101,9 +102,12 @@ def test_a_synthesis_reference_is_written_to_its_own_directory(
 ) -> None:
     """A synthesis case (card W2), written when named, goes to ``synthesis/`` with a manifest of
     its own, and reads back: the target, the run of the PyTorch backend and what generated it.
-    On a small case, 16 x 16 pixels and two iterations; the caller's defaults are restored."""
-    if backend.name != synthesis_reference.BACKEND:
-        return  # the synthesis references are generated on the PyTorch backend
+    On a small case, 16 x 16 pixels and two iterations; the caller's defaults are restored. The
+    run of JAX, which compiles for seconds, is left to the next test."""
+    if backend.name != "torch":
+        return  # test_the_synthesis_references_hold_a_run_of_every_backend
+    packages = synthesis_reference.BACKENDS["torch"]
+    monkeypatch.setattr(synthesis_reference, "BACKENDS", {"torch": packages})
     config = "stats_per_map_nc1_nb1"
     small = synthesis_reference.Case("2d", {"N": 16}, levels=2, target_seed=3, configs=(config,))
     monkeypatch.setitem(synthesis_reference.CASES, "synthesis_2d", small)
@@ -131,6 +135,43 @@ def test_a_synthesis_reference_is_written_to_its_own_directory(
     assert values["losses"].dtype == values["field"].dtype == np.float64
     assert values["field"].shape == (1, 1, 16, 16)  # the axes of the target (M-SYN-OUT, LF58)
     assert synthesis_reference.stored_values(arrays, config, "jax") == {}
+
+
+def test_the_synthesis_references_hold_a_run_of_every_backend(
+    monkeypatch: pytest.MonkeyPatch, backend: Backend
+) -> None:
+    """``BACKENDS`` names every backend of ESTEL: one without a stored run would leave
+    ``tests/reference/test_synthesis.py`` red on it after every regeneration. On JAX, in the
+    full tier, one call of ``arrays_of`` runs each configuration on both backends, in float64 on
+    CPU, stores each run under its backend with the versions of its dependencies, and leaves the
+    caller's backend; it refuses backends whose settings differ, which a file stores once. The
+    syntheses are replaced: ``tests/reference/test_synthesis.py`` runs them."""
+    assert tuple(synthesis_reference.BACKENDS) == _registry.BACKENDS
+    if backend.name != "jax":
+        return  # selecting JAX in float64 sets its 64-bit mode for the whole process
+    settings = {"torch": {"lr": 1.0}, "jax": {"lr": 1.0}}
+
+    def run(*_: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        name = _registry.get_backend()
+        assert (_config._dtype, _registry.default_device()) == ("float64", "cpu")
+        return {"losses": np.full(1, float(_registry.BACKENDS.index(name)))}, settings[name]
+
+    monkeypatch.setattr(synthesis_reference, "_run", run)
+    arrays = synthesis_reference.arrays_of("synthesis_healpix")
+    assert _registry.get_backend() == "jax"
+    document = make_reference.parameters_of(arrays)
+    for name, optimizer in (("torch", {"torch"}), ("jax", {"jax", "jaxlib", "optax"})):
+        versions = document["backends"][name]["versions"]
+        assert set(versions) == {"array-api-compat", "numpy"} | optimizer
+        for config in synthesis_reference.CONFIGS:
+            values = synthesis_reference.stored_values(arrays, config, name)
+            assert values["losses"].tolist() == [_registry.BACKENDS.index(name)]
+            assert document["configs"][config]["settings"] == {"lr": 1.0}
+
+    settings["jax"] = {"lr": 0.5}
+    with pytest.raises(ValueError, match="Give the backends the same"):
+        synthesis_reference.arrays_of("synthesis_healpix")
+    assert _registry.get_backend() == "jax"
 
 
 def test_the_synthesis_targets_follow_their_parameters() -> None:

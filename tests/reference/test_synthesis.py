@@ -4,8 +4,8 @@
 
 ``tools/make_reference.py``, which a maintainer runs, writes one file per case of
 ``tools/synthesis_reference.py``: per configuration, the target maps, what the synthesis is
-given, the settings its manifest reports, and, from the PyTorch backend on CPU in float64, the
-loss after each of its first iterations, the fields after them and its two counts. Syntheses
+given, the settings its manifest reports, and, from each backend on CPU in float64, the loss
+after each of its first iterations, the fields after them and its two counts. Syntheses
 have no oracle (reference, §5.1), so these references come from ESTEL itself, per backend;
 ``SYNTHESIS_REFERENCE`` versions them. Each test runs one configuration again, on its stored
 target and with its stored parameters (``synthesis_reference.synthesize``), and compares:
@@ -21,20 +21,23 @@ within a few iterations (measured from the same start: the loss by up to 18 %), 
 separates rounding from a real change (``docs/policy/TOLERANCES.md``, "The synthesis
 references"), as for the demonstration of the README (``tests/synthesis/test_demo.py``).
 
-**Per backend.** The run is compared with the stored run of its own backend. A file that holds no
-run of a backend fails there, and says that a maintainer generates it (card W2, task 4).
+**Per backend.** The run is compared with the stored run of its own backend, never with that of
+the other: their optimisers take other paths and their seeds draw other starts (reference,
+§10.3.1). A file that holds no run of a backend fails there, and says that a maintainer
+generates it: one command writes the runs of every backend
+(``synthesis_reference.BACKENDS``).
 
 The largest errors of each comparison are recorded as those of the reference values
 (``test_reference._record_errors``, with the table ``synthesis``): a run of the full tier ends
 with their lines ``REFERENCE_ERRORS``, from which the tolerances are calibrated on CI.
 
-One test runs in the fast tier and runs no synthesis: the files of the directory are those of
-the cases, with their configurations and parameters.
+Two tests run in the fast tier and run no synthesis: the files of the directory are those of the
+cases, with their configurations and parameters, and they hold a run of every backend.
 
-Slow: each other test runs a synthesis of up to 13 evaluations of the loss and its gradient, on
-32 x 32 pixels with J = 3 or on 768 HEALPix pixels with J = 2, 0.2 to 1 s; these are the cases of
-card W2, which a smaller size would not be, and the reference outputs run in the full tier
-(reference, §5.1, the row "Synthesis").
+Slow: each other test runs a synthesis of about 12 evaluations of the loss and its gradient, on
+32 x 32 pixels with J = 3 or on 768 HEALPix pixels with J = 2, 0.2 to 1 s on PyTorch and 5 to 20 s
+on JAX, nearly all of it compilation; these are the cases of card W2, which a smaller size would
+not be, and the reference outputs run in the full tier (reference, §5.1, the row "Synthesis").
 
 If a test fails, stop: report the configuration and the values its message names in an issue;
 never regenerate a reference file or loosen ``tests/tolerances.toml``. A card that changes the
@@ -103,6 +106,26 @@ def test_the_files_are_those_of_the_cases() -> None:
                 f"{case} {config}: the stored parameters are not those of "
                 f"tools/synthesis_reference.py. {REPORT}"
             )
+
+
+def test_the_files_hold_a_run_of_every_backend() -> None:
+    """Each configuration of each file has a run of every backend of
+    ``synthesis_reference.BACKENDS``. In the fast tier, on PyTorch: without it, a file generated
+    without JAX is seen by the slow tests on JAX alone, in the full tier."""
+    directory = _directory() / synthesis_reference.SUBDIRECTORY
+    missing = [
+        f"{case} {config} {name}"
+        for case, entry in synthesis_reference.CASES.items()
+        for config in entry.configs
+        for name in synthesis_reference.BACKENDS
+        if sorted(synthesis_reference.stored_values(_load(directory, case), config, name))
+        != ["counts", "field", "losses"]
+    ]
+    assert not missing, (
+        f"{len(missing)} runs are missing from the synthesis references, first {missing[:3]}. A "
+        "maintainer generates them with python tools/make_reference.py "
+        f"{' '.join(synthesis_reference.CASES)} (card W2); an agent never does."
+    )
 
 
 @pytest.mark.slow
