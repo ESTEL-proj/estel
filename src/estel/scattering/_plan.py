@@ -349,7 +349,7 @@ class STPlan(_SharedFields):
     # call where they would branch on the class of the plan: _operator_name, a constant of the
     # class; _check_data, _build_filters and _values, for the computation; _layout,
     # _check_reference and _self_reference, for the normalisation; _content, for the files;
-    # _spectrum_plan and the constants _full_grid_limit, _select_axes and _reducible, for the
+    # _spectrum_plan and the constants _full_grid_limit and _select_axes, for the
     # accessors of STStatistics. Each implementation calls the function of its geometry.
 
     __slots__ = ()
@@ -367,9 +367,6 @@ class STPlan(_SharedFields):
     """The axes ``STStatistics.select`` takes, with ``family`` and the shorthand ``channel``, or
     ``None`` for every axis of each family. On a tensor product, the channels only: naming the
     scale and orientation axes of the blocks is LF44."""
-    _reducible: ClassVar[bool]
-    """Whether ``STStatistics.reduce`` is defined: not on a tensor product (maths.md
-    M-NORM-TENSORPROD, OP-44; LF26)."""
 
     @property
     def _spectrum_plan(
@@ -544,7 +541,6 @@ class STPlanSingleDomain(_PlanFieldsSingleDomain, STPlan):
     _operator_name: ClassVar[str] = "STOperator"
     _full_grid_limit: ClassVar[int | None] = None
     _select_axes: ClassVar[tuple[str, ...] | None] = None
-    _reducible: ClassVar[bool] = True
 
     # What the code reads of the wavelet plan through this plan, read there: the plan holds no
     # copy of the fields of its ``wavelets``.
@@ -1060,7 +1056,6 @@ class STPlanTensorProd(STPlan):
     _operator_name: ClassVar[str] = "STOperatorTensorProd"
     _full_grid_limit: ClassVar[int | None] = 2 * 1024**3
     _select_axes: ClassVar[tuple[str, ...] | None] = ("c", "c1", "c2")
-    _reducible: ClassVar[bool] = False
 
     @property
     def _spectrum_plan(self) -> SpectrumEstimatorPlanTensorProd | None:

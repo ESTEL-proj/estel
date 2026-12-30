@@ -56,8 +56,8 @@ the mapping in both directions; the functions of the masked path cite M-MASK-TEN
 entry of ``docs/maths.md``.
 The spectrum of ``spec_apply_tensor_prod`` (``compute_PS``) is that of ``spectra.py``
 (``spec_spectra_frequency_tensor_prod``; M-PS-TENSORPROD, LF10). The reductions (OP-44) are not part
-of tensor products in ESTEL 1.0.0. ``iso`` is here ahead of its engine (M-RED-CONJUGATION
-of ``docs/maths_step2.md``; LF26); the others are not.
+of tensor products in ESTEL 1.0.0. ``iso`` is, since LF26 (M-RED-CONJUGATION); the others are
+not.
 """
 
 from __future__ import annotations
@@ -2263,8 +2263,8 @@ def spec_canonical_sets_tensor_prod(
 
 # ---------------------------------------------------------------------- iso
 #
-# Written ahead of its engine (docs/agents/value_changes.md): M-RED-CONJUGATION, "Tensor
-# products", is an entry of docs/maths_step2.md (LF26). Nothing above calls these functions, and
+# M-RED-CONJUGATION, "Tensor products (LF26)" (docs/maths.md, §1.20). Nothing above calls these
+# functions, ``spec_apply_tensor_prod`` having no reductions, and
 # no reference value comes from them.
 
 

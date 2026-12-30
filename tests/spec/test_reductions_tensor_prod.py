@@ -1,6 +1,6 @@
 """The oracle of ``iso`` on tensor products, M-RED-CONJUGATION, "Tensor products"
-(``docs/maths_step2.md`` §6.7; register card LF26), written ahead of its engine
-(``docs/agents/value_changes.md``), with its independent check.
+(``docs/maths.md`` §1.20; register card LF26), with its independent check. The engine is compared
+with it by ``tests/statistics/test_iso_tensor_prod.py``.
 
 The independent check is the one the card names in "Done when", and more, on seeded data:
 

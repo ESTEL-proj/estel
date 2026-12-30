@@ -216,6 +216,17 @@ def test_selections_of_two_pairs_of_one_kind_have_one_layout() -> None:
         assert auto[0] != cross[0]
 
 
+@pytest.mark.parametrize("L", [1, 4])
+def test_a_pair_that_is_not_computed_reduces_to_nothing(L: int) -> None:  # noqa: N803
+    """A pair of channels that ``cross_matrix`` leaves out, selected: families without a chunk,
+    whose reductions have none either (found with L = 1 by the review of LF26)."""
+    data = Data2D(_field(16, 16), pbc=True)
+    operator = STOperator(data, 2, L, cross_matrix=np.eye(2, dtype=bool), compute_PS=False)
+    empty = operator.apply(data).select(channel=(0, 1))
+    for chain in CHAINS.values():
+        assert tuple(empty.reduce(**chain).to_vector().shape) == (0,)
+
+
 def test_a_selection_of_harmonics_stores_each_of_them(tmp_path: Path) -> None:
     """A selection along the angles of a reduced family stores every entry selected, an entry whose
     real part is null still as its imaginary part alone; it goes through a file and back."""

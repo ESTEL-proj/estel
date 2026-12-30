@@ -624,12 +624,12 @@ def _flat(grid: NDArray[Any], kept: NDArray[Any], real: NDArray[Any]) -> NDArray
     return np.stack([rows.real, rows.imag], axis=-1)[:, two].reshape(-1)
 
 
-@pytest.mark.parametrize("reduction", ["iso", "angular_fourier", "scale_cosine"])
+@pytest.mark.parametrize("reduction", ["angular_fourier", "scale_cosine"])
 def test_reduce_raises_before_computing(reduction: str) -> None:
-    """The reductions are not defined on tensor products (maths.md M-NORM-TENSORPROD, OP-44): a
-    clear error, raised before any computation, even with arguments that single-domain statistics
-    refuse (``scale_cosine`` without ``iso``)."""
-    with pytest.raises(ValueError, match=r"OP-44.*LF26"):
+    """But for ``iso`` (LF26), the reductions are not defined on tensor products (maths.md
+    M-NORM-TENSORPROD, OP-44): a clear error, raised before any computation, even with arguments
+    that single-domain statistics refuse (``scale_cosine`` without ``iso``)."""
+    with pytest.raises(ValueError, match=r"OP-44.*LF68"):
         _two_channels().reduce(**{reduction: True})
 
 

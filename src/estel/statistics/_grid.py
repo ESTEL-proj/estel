@@ -39,6 +39,9 @@ In a tensor product (:func:`grids_tensor_prod`; task T3.6) each scale and orient
 one axis per block, ``j[0]``, ``j[1]`` … (maths.md M-S-TENSORPROD), and so does the axis of the
 bins of ``PS``, ``bin[0]``, ``bin[1]`` … (M-PS-TENSORPROD); ``select`` takes the channels only,
 naming the blocks being LF44.
+There ``iso`` drops the axes of the first filter in the blocks it averages over, and replaces
+those of the others by ``dl[a]`` in S3, ``dl2[a]`` and ``dl3[a]`` in S4 (M-RED-CONJUGATION,
+"Tensor products").
 """
 
 from __future__ import annotations
@@ -54,6 +57,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..data._static import digest, read_only
+from ._iso_tensor_prod import IsoBlocksTensorProd, read_row_tensor_prod
 
 if TYPE_CHECKING:
     from ..scattering._plan import STPlanSingleDomain, STPlanTensorProd
@@ -172,7 +176,8 @@ class FamilyGrid:
     """``(n_kinds,)``: for S4 at j1 = j2, what the Hermitian symmetry leaves out (M-CANON): 1 for an
     auto term, whose entries with l1 after l2 are read with l1 and l2 exchanged; 2 for the order
     c1 > c2 of a cross pair, whose chunks store nothing, every entry read from the chunk with the
-    two channels exchanged; 0 for any other chunk. ``None`` with :attr:`turned`. Read-only.
+    two channels exchanged; 0 for any other chunk. ``None`` with :attr:`turned`, but set with
+    :attr:`turns`. Read-only.
 
     These two tables hold a few numbers per kind; which entry each one is read from, a table the
     size of the orientations, is derived from them on demand (:meth:`reads_in`)."""
@@ -190,6 +195,13 @@ class FamilyGrid:
     construction: they take one float, their imaginary part. An entry marked here and in
     :attr:`real` is 0 whatever the data, and takes none. ``None`` when there is no such entry.
     Read-only."""
+    turns: IsoBlocksTensorProd | None = None
+    """In a family of a tensor product after ``iso``, the blocks and those averaged
+    (``_iso_tensor_prod.IsoBlocksTensorProd``): with :attr:`patterns` and :attr:`exchanged`, the
+    rule from which the source of each entry is derived on demand, in place of :attr:`turned`."""
+    patterns: NDArray[np.bool_] | None = None
+    """``(n_kinds, n_filters · B)``, with :attr:`turns`: the blocks that each filter takes at a
+    wavelet scale, filter by filter. Read-only."""
     fixed: tuple[tuple[str, int], ...] = ()
     """The channels and the scales that ``select`` dropped with an integer, each with the original
     index taken, once both channels are dropped (0, 0) for an auto pair and (0, 1) for a cross
@@ -268,6 +280,13 @@ class FamilyGrid:
         """:attr:`turned` and :attr:`exchanged`, checked and read-only: both or none, ``None``
         when every chunk stores every entry it holds."""
         n_axes = len(self.orientations)
+        if self.turns is not None and self.patterns is not None:
+            n_of_filters = N_FILTERS[self.name] * len(self.turns.lengths)
+            patterns = np.asarray(self.patterns, dtype=bool).reshape(n_kinds, n_of_filters)
+            exchanged = np.asarray(self.exchanged, dtype=np.int32).reshape(n_kinds)
+            object.__setattr__(self, "patterns", read_only(patterns, bool))
+            object.__setattr__(self, "exchanged", read_only(exchanged, np.int32))
+            return
         turned = np.zeros((n_kinds, n_axes), dtype=bool)
         if self.turned is not None:
             turned = np.asarray(self.turned, dtype=bool).reshape(n_kinds, n_axes)
@@ -321,7 +340,9 @@ class FamilyGrid:
         :attr:`mirrored` kind, of the chunk of the other channel order. ``None`` when every chunk
         stores every entry it holds. In a family that is not reduced it is derived from
         :attr:`turned`, :attr:`exchanged` and :attr:`shapes` (:func:`_read_row`, cached), never held
-        by the layout; in a reduced one, :attr:`sources` and :attr:`links`."""
+        by the layout; after ``iso`` on a tensor product, likewise from :attr:`turns`,
+        :attr:`patterns` and :attr:`exchanged`; in another reduced family, :attr:`sources` and
+        :attr:`links`."""
         if self.sources is not None and self.links is not None:
             links = self.links[kinds]
             return Reads(
@@ -330,6 +351,18 @@ class FamilyGrid:
                 (links & NEGATED) != 0,
                 (links & OTHER_ORDER) != 0,
             )
+        if self.turns is not None and self.patterns is not None and self.exchanged is not None:
+            found = [
+                read_row_tensor_prod(self.turns, tuple(pattern), kind)
+                for pattern, kind in zip(
+                    self.patterns[kinds].tolist(), self.exchanged[kinds].tolist(), strict=True
+                )
+            ]
+            shape = (kinds.shape[0], self.n_orientations)
+            source = np.array([row[0] for row in found], dtype=np.int64).reshape(shape)
+            conjugate = np.array([row[1] for row in found], dtype=bool).reshape(shape)
+            other = np.broadcast_to((self.exchanged[kinds] == 2)[:, None], shape)
+            return Reads(source, conjugate & ~self.real[kinds], np.zeros(shape, dtype=bool), other)
         if self.turned is None or self.exchanged is None:
             return None
         n_kinds = int(kinds.shape[0])
@@ -529,6 +562,8 @@ class FamilyGrid:
             None if self.sources is None else digest(self.sources),
             None if self.links is None else digest(self.links),
             None if self.imaginary is None else digest(self.imaginary),
+            self.turns,
+            None if self.patterns is None else digest(self.patterns),
             self.fixed,
         )
 
