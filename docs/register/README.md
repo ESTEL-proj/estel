@@ -123,9 +123,9 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF49](LF49.md) | Isotropic radial binning on rectangular images | 2a.3 | in-progress | — | — |
 | [LF52](LF52.md) | Masks downsampled as continuous weights | 2a.3 | in-progress | — | — |
 | [LF85](LF85.md) | Covariances centred on batch means with mean_field | 2a.4 | study | LF6 | — |
-| [W2](W2.md) | Synthesis tests | 2a.4 | ready | — | — |
+| [W2](W2.md) | Synthesis tests | 2a.4 | in-progress | — | — |
 | [LF36](LF36.md) | Level-wise gradients in the Python engine | 2a.5 | study | LF62 | — |
-| [LF1](LF1.md) | JAX backend | 2a.X | ready | LF62 | — |
+| [LF1](LF1.md) | JAX backend | 2a.X | in-progress | LF62 | — |
 | [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | in-progress | LF8, LF61 | — |
 | [LF13](LF13.md) | xarray export | 2a.X | ready | — | — |
 | [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | ready | — | — |

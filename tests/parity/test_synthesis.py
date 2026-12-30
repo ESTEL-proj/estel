@@ -53,9 +53,13 @@ of the spectrum, ``ps_ref``, is no longer compared; the other references and the
 
 **Convergence.** The three syntheses are checked to run and to converge, which is all that is left
 of their trajectories since LF20: at most ``max_iter`` iterations, losses that never increase, and
-a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured on LF20
-(Apple M1 Pro, float64, PyTorch), that ratio is 0.028, 0.026 and 0.023 for the three cases; with
-the bins of LF49, 0.027 for the second, the one with the spectrum.
+a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured with the
+bins of LF49 (Apple M1 Pro, float64), that ratio is 0.028, 0.027 and 0.023 for the three cases on
+PyTorch, and 0.023, 0.024 and 0.040 on JAX, in 20, 20 and 15 iterations. On JAX the L-BFGS is
+optax's, with another line search (reference, §10.3.3; LF1): its counts are its own, and those of
+STL, whose L-BFGS is PyTorch's, are compared on PyTorch alone. The trajectories themselves are
+compared with the synthesis references (``tests/reference/test_synthesis.py``); comparing the
+syntheses of the two backends with each other is the task of cards W2 and W3.
 """
 
 from __future__ import annotations
@@ -85,8 +89,8 @@ RTOL = PARITY_RTOL["float64"]
 """Relative tolerance on the loss at each iteration: the float64 parity rtol of transfer document,
 Part II, §14.3."""
 LARGEST_FALL = 0.1
-"""The largest ratio of the last loss to the loss after the first iteration: 3.5 times the
-largest measured, 0.028 (module docstring, "Convergence")."""
+"""The largest ratio of the last loss to the loss after the first iteration, on every backend:
+2.5 times the largest measured, 0.040 (module docstring, "Convergence")."""
 
 pytestmark = pytest.mark.maths(
     "M-SYN-TARGET",
@@ -149,10 +153,6 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
         "lr": p["lr"],
         "st_kwargs": {"J": p["J"]},  # L is the default, 4, as in STL (M-SYN-OPS)
     }
-    if "lbfgs" in getattr(backend, "not_provided", frozenset()):
-        with pytest.raises(NotImplementedError, match="torch backend"):
-            estel.synthesize_from_maps(target, **settings)
-        return
     result = estel.synthesize_from_maps(target, **settings)
     expected = fixture["losses"]
     n_iter, n_evals = (int(n) for n in fixture["counts"])
@@ -164,7 +164,8 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
         f"first iteration, above {LARGEST_FALL}: its L-BFGS no longer converges as it "
         "did (module docstring, 'Convergence')."
     )
-    if compares(case, SINGLE, "counts"):
+    # STL's L-BFGS is PyTorch's: another backend's takes another path, and its counts are its own.
+    if backend.name == "torch" and compares(case, SINGLE, "counts"):
         assert (result.n_iter, result.n_evals) == (n_iter, n_evals), (
             f"ESTEL made {result.n_iter} iterations and {result.n_evals} evaluations of the loss, "
             f"STL {n_iter} and {n_evals}: the settings of M-SYN-LBFGS differ."
