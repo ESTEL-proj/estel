@@ -15,8 +15,8 @@ geometry calls these functions: ``cartesian`` (1D and 2D grids), ``healpix`` and
   function acts on them whatever the leading axes are.
 - A mask is a boolean array of the spatial shape, True where a pixel is invalid (M-NOT), or
   ``None`` when no value is missing. Invalid pixels hold NaN (STL's ``replace_nan_value``,
-  M-DOWN-MASK): no mean ever reads them, so a NaN in a result is a mean with no valid pixel
-  (M-MEAN) or a coefficient that is not computed (M-CHAN).
+  M-DOWN-MASK), or 0 in the chains of M-DOWN-MASK-LINEAR: no mean ever reads them, so a NaN in a
+  result is a mean with no valid pixel (M-MEAN) or a coefficient that is not computed (M-CHAN).
 - The statistics are STL's full grids (M-CHAN, §2.4): ``mean`` and ``var`` are ``(Nb, Nc)``,
   real; S1 and S2 ``(Nb, Nc, Nc, J, L)``, S3 ``(Nb, Nc, Nc, J, J, L, L)`` indexed
   ``[c1, c2, j2, j3, l2, l3]`` and S4 ``(Nb, Nc, Nc, J, J, J, L, L, L)`` indexed

@@ -598,7 +598,7 @@ Not transferred: the legacy windows (`binning_type="legacy"`), `largest_crop`, t
 | K (kernel size) | 5 |
 | Wavelet type | bump-steerable |
 | Low-pass scale | none in STL; in ESTEL the scale J, always, since LF6 (M-LOWPASS) |
-| τ (NaN threshold) | 0.33 |
+| τ (NaN threshold) | 0.33; since LF52 applied once (M-DOWN-MASK-LINEAR), and at every step in a 2D block of a tensor product (M-MASK-TENSORPROD) |
 | Border method | fully flexible |
 | `norm` | `"self"` (STL's `store_ref`), with `ref_batch_mean=False` (STL's `norm_batch_mean`); in ESTEL, arguments of `apply`, not of the constructor (M-NORM) |
 | `compute_PS` | True |
