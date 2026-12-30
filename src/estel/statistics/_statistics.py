@@ -417,11 +417,12 @@ class STStatistics:
         indices: the last scale is the low-pass scale J, and c1 = 1, c2 = 0 is a channel pair. The
         power spectrum has a second coordinate along ``bin``, :attr:`bin_centers` (on a tensor
         product one per block, ``bin_centers[0]`` along ``bin[0]``, …), in cycles per
-        pixel. The attributes give the geometry, the operator's J and L, ``norm``, the reductions
-        and the ``STATISTICS_REFERENCE`` of the ESTEL that exports, not that of a file the
-        statistics were loaded from. L is over [0, π) for a 2D block, whose axis is twice as long
-        after the first one. The normalisation reference and the moments removed by
-        ``standardize`` are not exported: :meth:`save` keeps them.
+        pixel. The attributes give the geometry, the operator's J, L and ``standardize`` (as a
+        string, ``"True"``, ``"False"`` or ``"batch"``), ``norm``, the reductions (on a tensor
+        product with the blocks averaged) and the ``STATISTICS_REFERENCE`` of the ESTEL that
+        exports, not that of a file the statistics were loaded from. L is over [0, π) for a 2D
+        block, whose axis is twice as long after the first one. The normalisation reference and
+        the moments removed by ``standardize`` are not exported: :meth:`save` keeps them.
 
         The values are copied to the memory of the host, without gradient. The full grids are
         dense: on a tensor product, families that would take together over 2 GiB are refused;
@@ -430,7 +431,7 @@ class STStatistics:
 
         It needs xarray, an optional dependency: ``pip install 'estel[xarray]'``.
         """
-        return to_dataset(self, _applied(self._reductions))
+        return to_dataset(self, _applied(self._reductions, self._plan))
 
     def _to_loss_vector(
         self,
@@ -553,8 +554,8 @@ class STStatistics:
         state = self._reductions
         if state != _NO_REDUCTION:
             raise ValueError(
-                f"reduce(): these statistics were already reduced ({_applied(state)}); call "
-                "reduce once, on statistics that were not reduced, "
+                f"reduce(): these statistics were already reduced ({_applied(state, self._plan)}); "
+                "call reduce once, on statistics that were not reduced, "
                 + (
                     "with every block to average, for example reduce(iso=True)."
                     if product
@@ -657,7 +658,7 @@ class STStatistics:
         statistics of a tensor product (maths.md M-RED-CONJUGATION, "Tensor products"; LF26)."""
         plan = cast(STPlanTensorProd, self._plan)
         flat = tuple(g._geometry == "2d" for g in plan.block_geometries)
-        averaged = iso if isinstance(iso, tuple) else tuple(np.flatnonzero(flat).tolist())
+        averaged = _averaged_blocks_tensor_prod(iso, plan)
         lengths = tuple(int(n) for n in plan.orientations)
         periods = tuple(2 * n if two else 2 for n, two in zip(plan.L, flat, strict=True))
         one_sign = [a for a, (n, N) in enumerate(zip(lengths, periods, strict=True)) if n < N]
@@ -891,7 +892,7 @@ class STStatistics:
         state = self._reductions
         return (
             f"STStatistics({shapes}; norm={self._norm!r}"
-            + (f", reductions={_applied(state)}" if state != _NO_REDUCTION else "")
+            + (f", reductions={_applied(state, self._plan)}" if state != _NO_REDUCTION else "")
             + f", backend={self._backend!r})"
         )
 
@@ -1031,10 +1032,34 @@ def _vector_function(backend_name: str, layout: Layout) -> Any:
 # ---------------------------------------------------------------------- helpers
 
 
-def _applied(state: _Reductions) -> str:
-    """The reductions of ``state``, joined by ``+``, for messages and ``repr``."""
+def _averaged_blocks_tensor_prod(
+    iso: bool | tuple[int, ...], plan: STPlanTensorProd
+) -> tuple[int, ...]:
+    """The positions of the blocks that ``iso`` averages over on a tensor product: those it was
+    given, or with ``True`` every 2D block (M-RED-CONJUGATION, "Tensor products")."""
+    if isinstance(iso, tuple):
+        return iso
+    return tuple(a for a, g in enumerate(plan.block_geometries) if g._geometry == "2d")
+
+
+def _iso_name(iso: bool | tuple[int, ...], plan: STPlan) -> str:
+    """The name of ``iso`` as it was applied: on a tensor product, with the blocks averaged, but
+    for ``iso=True`` on a product of one block, which is the ``iso`` of its geometry."""
+    if not isinstance(plan, STPlanTensorProd):
+        return "iso"
+    if len(plan.block_geometries) == 1 and not isinstance(iso, tuple):
+        return "iso"
+    averaged = _averaged_blocks_tensor_prod(iso, plan)
+    if not averaged:
+        return "iso over no block"
+    return f"iso over block{'s' if len(averaged) > 1 else ''} {', '.join(map(str, averaged))}"
+
+
+def _applied(state: _Reductions, plan: STPlan) -> str:
+    """The reductions of ``state``, applied to statistics of ``plan``, joined by ``+``, for
+    messages, ``repr`` and the attributes of the export."""
     applied = (
-        ("iso", state.iso),
+        (_iso_name(state.iso, plan), state.iso),
         ("angular_fourier", state.angular_fourier is not None),
         ("scale_cosine", state.scale_cosine is not None),
     )

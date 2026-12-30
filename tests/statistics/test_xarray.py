@@ -180,10 +180,14 @@ class TestToXarray:
             "geometry": "Data2D",
             "J": 2,
             "L": 2,
+            "standardize": "True",
             "norm": "self",
             "reductions": "none",
             "statistics_reference": estel.STATISTICS_REFERENCE,
         }
+        data = Data1D(_field(16), pbc=True)
+        of_batch = STOperator(data, 1, 1, standardize="batch", compute_PS=False).apply(data)
+        assert of_batch.to_xarray().attrs["standardize"] == "batch"
         attributes = _statistics("tensor_prod").to_xarray().attrs
         assert attributes["blocks"] == "Data2D, Data1D"
         assert (attributes["J"], attributes["L"]) == ([2, 3], [1, 2])

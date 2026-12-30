@@ -181,6 +181,25 @@ def test_statistics_not_standardised_over_the_batch_warn(
         assert float(np.sum((a - b) ** 2)) == pytest.approx(float(result.losses[-1]), rel=1e-9)
 
 
+def test_statistics_normalised_map_by_map_warn_with_mean_field_only(backend: Backend) -> None:
+    """``ref_batch_mean=False``, the default of ``apply``: with ``mean_field=True`` and several
+    maps standardised over the batch, the field i would be normalised by the reference of the map
+    i, which is another synthesis than from the maps: a warning says so, and the synthesis runs.
+    With ``mean_field=False``, where each field has its own map, nothing warns."""
+    data = Data2D(_targets(3, 1), pbc=True)
+    stats = STOperator(data, 2, standardize="batch").apply(data)
+    options: dict[str, Any] = {"n_batch": 3, "max_iter": 1}
+    with pytest.warns(UserWarning, match=r"ref_batch_mean=False.*ref_batch_mean=True"):
+        result = estel.synthesize_from_stats(stats, **options)
+    # One power law per field, that of its map, where the maps give one for all (M-SYN-INIT).
+    from_maps = estel.synthesize_from_maps(data, st_kwargs={"J": 2}, **options)
+    assert np.shape(result.manifest["start"]["index"]) == (3, 1)
+    assert np.shape(from_maps.manifest["start"]["index"]) == (1, 1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        estel.synthesize_from_stats(stats, mean_field=False, **options)
+
+
 def test_statistics_of_one_map_do_not_warn(backend: Backend) -> None:
     """One map standardised on its own is standardised over its batch: the default of
     ``STOperator`` gives no warning, and the same synthesis as ``standardize="batch"``."""
