@@ -228,7 +228,8 @@ def _operator(
     if p["geometry"] == "tensor_prod":
         return STOperatorTensorProd(
             data, p["J"], p["L"], standardize=p["standardize"],
-            cross_matrix=pairs,
+            # Their stored values were made before their spectrum (LF10), on by default since.
+            cross_matrix=pairs, compute_PS=p.get("compute_PS", False),
         )  # fmt: skip
     options: dict[str, Any] = {}
     if p["geometry"] in GEOMETRIES:

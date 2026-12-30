@@ -56,7 +56,7 @@ def _operator(
     data = DataTensorProd(values, [GEOMETRIES[n] for n in blocks], mask, pbc=list(pbc))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, M-COV and these terms
-        operator = STOperatorTensorProd(data, list(J), list(L), standardize=False)
+        operator = STOperatorTensorProd(data, list(J), list(L), standardize=False, compute_PS=False)
     return operator, data
 
 

@@ -32,6 +32,7 @@ from numpy.typing import NDArray
 import estel
 from estel import Data, Data1D, Data2D, DataHealpix, STOperator, STStatistics
 from estel.backend._protocol import Backend
+from estel.statistics._batch_statistics import BatchStatistics
 from tests._statistics import present
 
 Function = Callable[[Any], Any]
@@ -61,7 +62,9 @@ class Case:
     cls: type[Data2D] | type[Data1D] | type[DataHealpix]
     shape: tuple[int, ...]
     pbc: bool
-    masked: bool = False
+    masked: bool | str = False
+    """Whether pixels are missing: the same in every batch element, True, or others in each,
+    ``"each"`` (maths.md M-MASK-BATCH)."""
     options: dict[str, Any] = field(default_factory=dict)
     depth: int | None = None
     cell_ids: tuple[int, ...] | None = None
@@ -124,6 +127,23 @@ CASES = (
         cell_ids=tuple(range(80)),  # base face 0 and part of face 1, nside 8
         options={"norm": "self"},
     ),
+    # One mask per batch element: the second lacks coefficients that the first has.
+    Case(
+        "1d-masks-cross-self",
+        Data1D,
+        (2, 2, 24),
+        pbc=False,
+        masked="each",
+        options={"norm": "self"},
+    ),
+    Case(
+        "2d-masks-standardize-batch-mean",
+        Data2D,
+        (2, 1, 16, 16),
+        pbc=True,
+        masked="each",
+        options={"norm": "self", "ref_batch_mean": True, "standardize": True, "L": 1},
+    ),
 )
 J = 2
 
@@ -140,6 +160,11 @@ def data_of(case: Case, seed: int = 0) -> Data:
     if case.masked:
         mask = np.zeros(case.shape[2:], dtype=bool)
         mask[(slice(3, 5),) * case.cls.ndim] = True
+    if case.masked == "each":
+        # The first element as above; the second misses the start of its first axis too.
+        more = np.zeros(case.shape[2:], dtype=bool)
+        more[: case.shape[2] // 3] = True
+        mask = np.stack([np.asarray(mask), more])
     if issubclass(case.cls, DataHealpix):
         values = field_of(case, seed)
         return DataHealpix(values, mask=mask, depth=case.depth, cell_ids=case.cell_ids)
@@ -162,8 +187,11 @@ def normalisation_of(case: Case) -> dict[str, Any]:
 def coefficients(backend: Backend, stats: STStatistics) -> Any:
     """Every coefficient that exists, as one real vector: for each family the present
     positions of the full grid, complex values as (real, imaginary) pairs; then the mean and
-    the standard deviation removed by ``standardize``, when there are some."""
+    the standard deviation removed by ``standardize``, when there are some. With one mask per
+    batch element, those of each element in turn."""
     xp = backend.xp
+    if isinstance(stats, BatchStatistics):
+        return xp.concat([coefficients(backend, element) for element in stats._elements])
     parts = []
     for grid in stats._grids:
         full = stats.full_grid(grid.name)
@@ -218,7 +246,7 @@ class SpectrumCase:
     name: str
     shape: tuple[int, ...]
     pbc: bool
-    masked: bool = False
+    masked: bool | str = False
     J: int = 2
     L: int = 1
     options: dict[str, Any] = field(default_factory=dict)
@@ -250,6 +278,14 @@ SPECTRUM_CASES = (
         options={"norm": "self", "standardize": True},
     ),
     SpectrumCase("ps-1d-fft-self", (1, 2, 16), pbc=True),
+    # One mask per batch element.
+    SpectrumCase(
+        "ps-1d-pbc-nan-masks-batch-mean",
+        (2, 1, 32),
+        pbc=False,
+        masked="each",
+        options={"ref_batch_mean": True},
+    ),
     SpectrumCase(
         "ps-1d-pbc-nan-mask-self", (1, 1, 32), pbc=False, masked=True, options={"norm": "self"}
     ),
@@ -262,6 +298,8 @@ def spectrum_data_of(case: SpectrumCase, seed: int = 0) -> Data1D | Data2D:
     if case.masked:
         mask = np.zeros(case.shape[2:], dtype=bool)
         mask[(slice(6, 8), slice(5, 7))[:ndim]] = True
+        if case.masked == "each":
+            mask = np.stack([mask, np.roll(mask, 9, axis=0)])
     values = np.random.default_rng(seed).standard_normal(case.shape) + 0.2
     return (Data1D if ndim == 1 else Data2D)(values, mask=mask, pbc=case.pbc)
 

@@ -25,7 +25,8 @@ once; the other half would double the files and the time of their tests and exer
 code. With ``mean_field=True`` the targets are three maps, so that their number differs from
 that of the synthesised fields; with ``mean_field=False`` they are as many as those fields
 (M-SYN-TARGET, M-SYN-LOSS). From statistics, the targets' statistics are computed with
-``standardize=True``, ``norm="self"`` and ``ref_batch_mean`` equal to ``mean_field``, with the
+``standardize="batch"`` with ``mean_field``, True without it (LF58), ``norm="self"`` and
+``ref_batch_mean`` equal to ``mean_field``, with the
 default operator, so that the result is de-standardised (M-SYN-OUT). Every other setting is the
 default of the synthesis functions, but ``max_iter``, 10: L-BFGS then stops once it has made 12
 evaluations of the loss, a cap it reads between iterations (M-SYN-LBFGS), and a run makes 3 to 9
@@ -207,7 +208,7 @@ def synthesize(p: Mapping[str, Any], maps: Array) -> Any:
     }
     if p["entry"] == "maps":
         return estel.synthesize_from_maps(data, **common)
-    operator = estel.STOperator(data, standardize=True)
+    operator = estel.STOperator(data, standardize="batch" if p["mean_field"] else True)
     stats = operator.apply(data, norm="self", ref_batch_mean=p["mean_field"])
     return estel.synthesize_from_stats(stats, **common)
 

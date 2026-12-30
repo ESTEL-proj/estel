@@ -133,7 +133,7 @@ def test_a_synthesis_reference_is_written_to_its_own_directory(
     assert 1 <= n_iter <= 2 <= n_evals
     assert values["losses"].shape == (n_iter,)
     assert values["losses"].dtype == values["field"].dtype == np.float64
-    assert values["field"].shape == (16, 16)  # one field of one channel, from statistics (OP-75)
+    assert values["field"].shape == (1, 1, 16, 16)  # the axes of the target (M-SYN-OUT, LF58)
     assert synthesis_reference.stored_values(arrays, config, "jax") == {}
 
 

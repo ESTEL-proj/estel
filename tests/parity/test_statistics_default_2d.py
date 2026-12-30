@@ -32,9 +32,10 @@ In ``seeded``, open, S3, S4 and the vectors, whose values LF57 changed on purpos
 M-CROP), and S1, S2 and the s2 reference, which LF33 changed (maths.md M-COV), are no longer
 compared (``tests/parity/_compare.py``, ``REMOVED``); its other families, the standardisation and
 the reference of var are. In both, the spectrum and its reference are no longer compared, since
-LF49 bins each mode at its physical frequency (maths.md M-PS-FREQ); the vector of the reduced
-statistics of ``turbulence`` is, without its spectrum. STL has no low-pass scale: the grids and
-vectors are compared on the wavelet terms, every entry of STL's (LF6).
+LF49 bins each mode at its physical frequency (maths.md M-PS-FREQ). Of the reductions, the real
+parts of ``iso`` and of ``iso`` then ``scale_ft`` are compared, those that ESTEL keeps since LF32
+(maths.md M-RED-CONJUGATION). The flat vectors, which hold the canonical set, are not. STL has no
+low-pass scale: the grids are compared on the wavelet terms, every entry of STL's (LF6).
 
 The configurations are named here rather than read from the manifest at collection, so that
 before the fixture exists each test fails on ``load_fixture``'s message, which says to ask a
@@ -62,10 +63,9 @@ from tests.parity._compare import (
     assert_parity,
     compares,
     load_fixture,
-    lowpass_in_vector,
     read_manifest,
+    still_reduced_as_stl,
     wavelet_terms,
-    without_spectrum,
 )
 
 pytestmark = pytest.mark.maths(
@@ -109,18 +109,16 @@ def _numpy(x: Any) -> NDArray[Any]:
     return np.asarray(_registry.current_backend().to_numpy(x))
 
 
-def _configs(*, whole: bool = False) -> list[Any]:
+def _configs() -> list[Any]:
     """``(name, dtype)``: each configuration in the dtypes of the run (both, unless
     ``ESTEL_TEST_DTYPE`` names one, as in ``tests/conftest.py``), float64 only for those of
-    ``FLOAT64_ONLY``; with ``whole``, only those whose flat vectors are still compared with STL,
-    for a test of quantities that mix the families."""
+    ``FLOAT64_ONLY``."""
     only = os.environ.get("ESTEL_TEST_DTYPE")
     return [
         pytest.param(name, dtype, marks=MARKS.get(name, ()), id=f"{name}-{dtype}")
         for name in CONFIGS
         for dtype in (DTYPES if only is None else (only,))
-        if (dtype == "float64" or name not in FLOAT64_ONLY)
-        and (not whole or compares(CASE, name, "vector"))
+        if dtype == "float64" or name not in FLOAT64_ONLY
     ]
 
 
@@ -199,31 +197,16 @@ def test_default_statistics_equal_stl(name: str, dtype: DType) -> None:
 @pytest.mark.parametrize(("name", "dtype"), _configs())
 def test_default_reductions_equal_stl(name: str, dtype: DType) -> None:
     """``reduce`` with its default harmonics, one call per chain of STL's reductions; the reduced
-    families whose values changed on purpose (``compares``) are not compared."""
+    families whose values changed on purpose (``compares``) are not compared, and of the others the
+    real parts, for the chains without ``angular`` (LF32; ``still_reduced_as_stl``)."""
     run = _run(name, dtype)
     for key, families in REDUCED.items():
+        if still_reduced_as_stl(key, 2, 4) is None:
+            continue
         for family in (f for f in families if compares(CASE, name, f)):
             expected = run.arrays[f"{name}_{key}_{family}"]
             actual = wavelet_terms(_numpy(run.reduced[key].full_grid(family)), expected, family)
-            assert_parity(actual, expected, dtype)
-
-
-@pytest.mark.parametrize(("name", "dtype"), _configs(whole=True))
-def test_default_reduced_vector_equals_stl(name: str, dtype: DType) -> None:
-    """The flat vector of the reduced statistics of the case (M-FLAT), without the terms of the
-    low-pass scale, which STL does not compute (LF6), and without the spectrum, its end, which is
-    no longer STL's (LF49). The four vectors of the statistics that are not reduced are the
-    canonical set (maths.md M-CANON; LF20), no longer STL's: the oracle checks them
-    (``tests/spec/test_flatten.py``)."""
-    run = _run(name, dtype)
-    reduced = run.reduced["iso_angular_scale"]
-    of_reduced = {f: _numpy(reduced.full_grid(f)) for f in FAMILIES}
-    lowpass = lowpass_in_vector(of_reduced, FAMILIES, flatten_complex=True)
-    found, expected = _numpy(reduced.to_vector())[~lowpass], run.arrays[f"{name}_vector_reduced"]
-    assert found.shape == expected.shape
-    assert_parity(
-        without_spectrum(found, of_reduced), without_spectrum(expected, of_reduced), dtype
-    )
+            assert_parity(np.real(actual), np.real(expected), dtype)
 
 
 def test_fixture_covers_the_default_path() -> None:

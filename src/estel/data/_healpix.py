@@ -5,7 +5,7 @@ One pixel axis, NESTED ordering, on the full sky or on the partial sky of ``cell
 resolution is ``depth`` = log₂ ``nside`` (rule A4): inferred from the number of pixels on a full
 sky, required with ``cell_ids`` (maths.md OP-91); ``cell_ids`` strictly increasing (OP-90).
 ``pbc`` is not an argument: it is True on a full sky and False with ``cell_ids`` (M-DATA-HEALPIX).
-The mask of missing values is read or checked as for the Cartesian classes (OP-26).
+The mask of missing values is read or checked as for the Cartesian classes (M-MASK-BATCH).
 
 The geometry hooks apply the static tables of each level that the wavelet operator gives them
 (``estel.wavelets._operator_healpix``), built in NumPy with the plan from the tables of
@@ -42,6 +42,7 @@ from ._base import (
     _promote,
     _to_backend,
     _validate_mask,
+    leading_axes,
 )
 from ._moments import _is_complex
 from ._static import StaticArray
@@ -137,9 +138,9 @@ class DataHealpix(Data):
         The data, real: as for :class:`estel.Data`. ``(Npix,)`` is promoted to ``(1, 1, Npix)``
         and ``(Nc, Npix)`` to ``(1, Nc, Npix)``. The pixels are in the NESTED ordering.
     mask : array_like or None
-        Optional boolean array ``(Npix,)``, True where a value is missing, shared by every batch
-        element and channel. If it is not given, it is read from the NaN of ``array``, which must
-        then hold a single map (maths.md M-DATA-HEALPIX, OP-26).
+        Optional boolean array, True where a value is missing: ``(Npix,)``, shared by the batch,
+        or ``(Nb, Npix)``, one map per batch element; read from the NaN of ``array`` if it is not
+        given, as for :class:`estel.Data` (maths.md M-DATA-HEALPIX, M-MASK-BATCH).
     depth : int or None
         log₂ ``nside`` of the map. On a full sky it is read from Npix = 12 · 4^depth, and may be
         given to check it; with ``cell_ids`` it is required (OP-91).
@@ -177,7 +178,8 @@ class DataHealpix(Data):
         if partition is not None:
             raise ValueError(f"DataHealpix(partition={partition!r}): {_PARTITION_ADVICE}")
         backend_name = _registry.get_backend()
-        values = _promote(_to_backend(array, backend_name, cls), cls)
+        given = _to_backend(array, backend_name, cls)
+        values = _promote(given, cls)
         n_pix = int(values.shape[-1])
         if cell_ids is None:
             found_depth = _full_sky_depth(n_pix, depth)
@@ -188,7 +190,9 @@ class DataHealpix(Data):
         backend = _registry.current_backend()
         nan = np.asarray(backend.to_numpy(backend.xp.isnan(values)), dtype=bool)
         full_mask = _validate_mask(mask, nan, values.shape, backend, cls)
-        self._set(values, full_mask, static_ids is None, backend_name, (found_depth, static_ids))
+        meta = (found_depth, static_ids)
+        leading = leading_axes(len(given.shape) - 1)
+        self._set(values, full_mask, static_ids is None, backend_name, meta, leading)
 
     @classmethod
     def _accepted_shapes(cls) -> str:
@@ -235,9 +239,11 @@ class DataHealpix(Data):
     ) -> Data:
         """The example of the file built by the constructor, from its ``depth`` and its
         ``cell_ids``, which it checks; ``pbc`` must follow them (M-DATA-HEALPIX)."""
+        mask = arrays["mask"].astype(bool) if "mask" in arrays else None
+        n_batch = 1 if mask is None or mask.ndim == len(spatial_shape) else mask.shape[0]
         example = cls(
-            np.zeros((1, n_channels, *spatial_shape)),
-            mask=arrays["mask"].astype(bool) if "mask" in arrays else None,
+            np.zeros((n_batch, n_channels, *spatial_shape)),
+            mask=mask,
             depth=content["depth"],
             cell_ids=arrays.get("cell_ids"),
         )

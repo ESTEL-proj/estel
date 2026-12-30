@@ -32,6 +32,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ._base import (
+    LEADING_AXES,
     Data,
     DownsampleWeights,
     _check_stray_nan,
@@ -86,6 +87,10 @@ class DataTensorProd(Data):
     """
 
     _geometry: ClassVar[str] = "tensor_prod"
+
+    _has_spectrum: ClassVar[bool] = True
+    """Its blocks give the frequencies of its modes, one hook ``_spectrum_grids`` per block
+    (maths.md §3.13)."""
 
     __slots__ = ("_blocks",)
 
@@ -142,6 +147,8 @@ class DataTensorProd(Data):
         object.__setattr__(self, "_pbc", tuple(b.pbc for b in blocks))
         object.__setattr__(self, "_backend", backend)
         object.__setattr__(self, "_blocks", blocks)
+        # Syntheses, the only use of the axes given, do not take tensor products.
+        object.__setattr__(self, "_leading", LEADING_AXES)
 
     @classmethod
     def _from_blocks(
@@ -337,8 +344,9 @@ def _product_mask(
         if nan.shape[0] * nan.shape[1] > 1:
             raise ValueError(
                 f"{cls.__name__}: the array has NaN and {nan.shape[0]} batch element(s) x "
-                f"{nan.shape[1]} channel(s). The mask of missing values is one map shared by "
-                "every batch element and channel (maths.md OP-26), so it is read from the NaN "
+                f"{nan.shape[1]} channel(s). The mask of a tensor product is one map shared by "
+                "every batch element and channel (maths.md M-MASK-TENSORPROD); only 2D, 1D and "
+                "HEALPix data take one mask per batch element. So it is read from the NaN "
                 f"only for a single map. Pass it explicitly: mask=<boolean array of shape "
                 f"{spatial}>, or a list with one entry per block, {_list_form(specs, shapes)}."
             )
@@ -346,6 +354,13 @@ def _product_mask(
     if isinstance(mask, list | tuple):
         return _from_entries(mask, nan, specs, shapes, backend, cls)
     found = _mask_array(mask, backend, cls)
+    if found.shape[1:] == spatial:
+        raise ValueError(
+            f"{cls.__name__}: the mask has shape {found.shape}, one map per batch element. 2D, "
+            "1D and HEALPix data take such masks (maths.md M-MASK-BATCH); a tensor product takes "
+            "one map for the batch (M-MASK-TENSORPROD). Pass an array of shape "
+            f"{spatial}, for example the union of the masks, or compute the elements apart."
+        )
     if found.shape != spatial:
         hint = (
             " It has the shape of one block: with two blocks or more, give a mask of one block "

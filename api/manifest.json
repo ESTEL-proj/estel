@@ -89,7 +89,7 @@
     },
     "estel.STOperator": {
       "kind": "class",
-      "signature": "(self, data: Data, J: int | None=None, L: int | None=None, *, standardize: bool=True, cross_matrix: Any=None, compute_PS: bool | None=None, n_bins: int | None=None, Jmin: int=0, spectrum_method: str='auto', engine: str='python') -> None"
+      "signature": "(self, data: Data, J: int | None=None, L: int | None=None, *, standardize: bool | str=True, cross_matrix: Any=None, compute_PS: bool | None=None, n_bins: int | None=None, Jmin: int=0, spectrum_method: str='auto', engine: str='python') -> None"
     },
     "estel.STOperator.J": {
       "kind": "property"
@@ -116,7 +116,7 @@
     },
     "estel.STOperatorTensorProd": {
       "kind": "class",
-      "signature": "(self, data: Data, J: Sequence[int | None] | None=None, L: Sequence[int | None] | None=None, *, standardize: bool=True, cross_matrix: Any=None, compute_PS: bool | None=None, engine: str='python') -> None"
+      "signature": "(self, data: Data, J: Sequence[int | None] | None=None, L: Sequence[int | None] | None=None, *, standardize: bool | str=True, cross_matrix: Any=None, compute_PS: bool | None=None, n_bins: int | Sequence[int | None] | None=None, Jmin: int | Sequence[int]=0, spectrum_method: str='auto', engine: str='python') -> None"
     },
     "estel.STPlan": {
       "kind": "class",
@@ -139,7 +139,7 @@
     },
     "estel.STStatistics.reduce": {
       "kind": "method",
-      "signature": "(self, *, iso: bool=False, angular_fourier: bool=False, angular_harmonics: int | None=None, scale_cosine: bool=False, scale_harmonics: int | None=None, dj: int | None=None) -> STStatistics"
+      "signature": "(self, *, iso: bool | Sequence[int]=False, angular_fourier: bool=False, angular_harmonics: int | None=None, scale_cosine: bool=False, scale_harmonics: int | None=None, dj: int | None=None) -> STStatistics"
     },
     "estel.STStatistics.save": {
       "kind": "method",
@@ -152,6 +152,10 @@
     "estel.STStatistics.to_vector": {
       "kind": "method",
       "signature": "(self, mask_st: Any=None) -> Any"
+    },
+    "estel.STStatistics.to_xarray": {
+      "kind": "method",
+      "signature": "(self) -> xarray.Dataset"
     },
     "estel.SYNTHESIS_REFERENCE": {
       "kind": "constant"
@@ -167,6 +171,9 @@
       "kind": "property"
     },
     "estel.SynthesisResult.field": {
+      "kind": "property"
+    },
+    "estel.SynthesisResult.intensive_losses": {
       "kind": "property"
     },
     "estel.SynthesisResult.losses": {

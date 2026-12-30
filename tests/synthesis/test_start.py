@@ -30,6 +30,7 @@ from estel import Data2D, DataHealpix, _config
 from estel.backend._protocol import Backend
 from estel.data._cartesian import nyquist_filter, nyquist_mask
 from estel.spectra._bins import log_gaussian_bins_cartesian
+from estel.spectra._estimators import SpectrumEstimatorPlanCartesian
 from estel.synthesis import _checkpoints
 from estel.synthesis._api import _first_field, _maps_setup, _running_data, _start
 from estel.synthesis._init import (
@@ -197,7 +198,7 @@ def test_power_law_on_another_running_shape_and_per_map(backend: Backend) -> Non
     running fields of another shape, the law is lifted on their grid, against the binned
     spectra of the targets, whose bin centres in cycles per pixel are the same."""
     x = np.random.default_rng(9).standard_normal((2, 2, 32, 32)).cumsum(axis=-1).cumsum(axis=-2)
-    setup = _maps_setup(backend, Data2D(x, pbc=True), (2, 2, 16, 16), False, True, {"J": 2})
+    setup = _maps_setup(Data2D(x, pbc=True), 2, (16, 16), False, True, {"J": 2})
     start, said = _first_field(backend, "gaussian", 1, setup.objective, "float64")
     assert tuple(start.shape) == (2, 2, 16, 16)
     assert np.shape(said["index"]) == np.shape(said["log_amplitude"]) == (2, 2)
@@ -216,9 +217,9 @@ def test_gaussian_start_is_the_white_noise_coloured_by_the_power_law(backend: Ba
     white = np.random.default_rng(2).standard_normal((32, 32))
     red = np.fft.ifft2(np.fft.fft2(white) * np.sqrt(_law_power((32, 32), 0.0, 3.0))).real
     target = Data2D(np.exp(red / red.std())[None, None], pbc=True)  # a red target, index near 3
-    setup = _maps_setup(backend, target, (2, 1, 32, 32), True, True, {})
-    spectrum = setup.target_op.plan._spectrum_plan
-    assert spectrum is not None
+    setup = _maps_setup(target, 2, (32, 32), True, True, {})
+    spectrum = setup.running_op.plan._spectrum_plan
+    assert isinstance(spectrum, SpectrumEstimatorPlanCartesian)
     bins = spectrum.bins()
     start, said = _first_field(backend, "gaussian", 5, setup.objective, "float64")
     assert said["kind"] == "power_law"
@@ -230,8 +231,8 @@ def test_gaussian_start_is_the_white_noise_coloured_by_the_power_law(backend: Ba
     expected = np.fft.fft2(noise) * amplitude
     actual = np.fft.fft2(backend.to_numpy(start))
     np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-11 * np.abs(expected).max())
-    standardized = target.with_array(setup.standardized.x)
-    ps = backend.to_numpy(setup.target_op.apply(standardized, norm="none").full_grid("PS"))
+    raw = estel.STOperator(target).apply(target, norm="none")  # one map: its own mean and sigma
+    ps = backend.to_numpy(raw.full_grid("PS"))
     ratio: np.ndarray = _binned_definition((32, 32), bins.J, power) / ps.real.reshape(-1)
     assert float(np.min(ratio)) == pytest.approx(1.0, abs=1e-10)
     assert 2.0 < index < 4.0
@@ -271,7 +272,7 @@ def test_without_a_spectrum_the_law_is_read_from_s2(
     of a spectrum is computed from the gain of each mode, measured through the operator."""
     J = 2  # noqa: N806
     x = np.random.default_rng(3).standard_normal((2, 2, *shape)).cumsum(axis=-1)
-    setup = _maps_setup(backend, Data2D(x, pbc=True), (2, 2, *shape), False, False, {"J": J})
+    setup = _maps_setup(Data2D(x, pbc=True), 2, shape, False, False, {"J": J})
     start, said = _first_field(backend, "gaussian", 7, setup.objective, "float64")
     assert said["kind"] == "power_law"
     assert np.shape(said["index"]) == (2, 2)  # one law per map and channel
@@ -319,7 +320,7 @@ def test_start_on_healpix_data_has_the_variance_of_the_target(
     of the seed, the batch scaled together so that its variance, about its mean, is the target's
     to 1e-12: 1 for a single standardised target."""
     target = DataHealpix(np.random.default_rng(3).standard_normal((1, 1, 192)) * 3.0, depth=2)
-    setup = _maps_setup(backend, target, (n_batch, 1, 192), True, False, {"J": 2})
+    setup = _maps_setup(target, n_batch, (192,), True, False, {"J": 2})
     start, said = _first_field(backend, "gaussian", 7, setup.objective, "float64")
     assert said == {"kind": "white"}
     actual = backend.to_numpy(start)
@@ -335,7 +336,7 @@ def test_start_on_healpix_data_takes_the_batch_mean_of_the_reference_variance(
     is below 1 (M-SYN-TARGET, item 4), and the start has that variance, not 1."""
     x = np.random.default_rng(4).standard_normal((3, 1, 192))
     target = DataHealpix(x + np.array([0.0, 2.0, 5.0])[:, None, None], depth=2)
-    setup = _maps_setup(backend, target, (2, 1, 192), True, False, {"J": 2})
+    setup = _maps_setup(target, 2, (192,), True, False, {"J": 2})
     expected = float(np.mean(backend.to_numpy(setup.objective.reference.var)[:, 0]))
     assert expected < 0.5
     start, _ = _first_field(backend, "gaussian", 7, setup.objective, "float64")
@@ -387,7 +388,7 @@ def test_manifest_says_what_the_start_was(backend: Backend) -> None:
 
 def test_checkpoints_keep_what_the_start_was(backend: Backend, tmp_path: Path) -> None:
     """A checkpoint holds what the start was, and a resumed run repeats it; a checkpoint that
-    holds none, written before LF59, resumes the same run and says ``unknown``."""
+    holds none resumes the same run and says ``unknown``."""
     target = Data2D(np.random.default_rng(8).standard_normal((1, 1, 16, 16)), pbc=True)
     options: dict[str, Any] = {"max_iter": 3, "st_kwargs": {"J": 2}}
     first = estel.synthesize_from_maps(

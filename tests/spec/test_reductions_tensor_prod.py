@@ -1,6 +1,6 @@
-"""The oracle of ``iso`` on tensor products, M-ISO2, "Tensor products" (``docs/maths_step2.md``
-§6.7; register card LF26), written ahead of its engine (``docs/agents/value_changes.md``), with
-its independent check.
+"""The oracle of ``iso`` on tensor products, M-RED-CONJUGATION, "Tensor products"
+(``docs/maths.md`` §1.20; register card LF26), with its independent check. The engine is compared
+with it by ``tests/statistics/test_iso_tensor_prod.py``.
 
 The independent check is the one the card names in "Done when", and more, on seeded data:
 
@@ -36,7 +36,10 @@ from estel._spec import cartesian, common, tensor_prod
 from tests._tolerances import ROUNDING
 
 # In one worker: the tests share ``_case``, ``_iso`` and ``_sets``, computed once per process.
-pytestmark = [pytest.mark.maths("M-ISO2"), pytest.mark.xdist_group("spec_reductions_tensor_prod")]
+pytestmark = [
+    pytest.mark.maths("M-RED-CONJUGATION"),
+    pytest.mark.xdist_group("spec_reductions_tensor_prod"),
+]
 SCATTERING = ("S1", "S2", "S3", "S4")
 
 
@@ -114,10 +117,10 @@ def _case(name: str) -> dict[str, Any]:
         ref = None
         if norm == "ref":  # that of another field: its own would make each auto S2 equal to 1
             ref = tensor_prod.spec_apply_tensor_prod(
-                _field(5, *spatial), blocks, pbc, J, L, mask=mask, covering=True
+                _field(5, *spatial), blocks, pbc, J, L, mask=mask
             )["reference"]
         return tensor_prod.spec_apply_tensor_prod(
-            _field(17, *spatial), blocks, pbc, J, L, mask=mask, norm=norm, ref=ref, covering=True
+            _field(17, *spatial), blocks, pbc, J, L, mask=mask, norm=norm, ref=ref
         )
 
 
@@ -251,7 +254,7 @@ class TestData:
         the two. The action on the coefficients (``TestAction``) has no such exception."""
         blocks, spatial, pbc, J, L, _, _ = CASES["2d+1d"]  # noqa: N806
         flipped = tensor_prod.spec_apply_tensor_prod(
-            np.flip(_field(17, *spatial), axes), blocks, pbc, J, L, norm="none", covering=True
+            np.flip(_field(17, *spatial), axes), blocks, pbc, J, L, norm="none"
         )
         actual, expected = (
             tensor_prod.spec_iso_tensor_prod(flipped, blocks, iso),
@@ -299,7 +302,7 @@ class TestData:
         w = w.reshape(2, 2, n_space, n_time, 4, 4, 8)
         v = v.reshape(2, 2, n_space, n_time, n_space, n_time, 4, 4, 8)  # (…, m1, s1, m3, s3)
         stats = tensor_prod.spec_apply_tensor_prod(
-            x, (2, 1), [True, True], [1, 1], [3, 2], norm="none", standardize=False, covering=True
+            x, (2, 1), [True, True], [1, 1], [3, 2], norm="none", standardize=False
         )
         reduced = tensor_prod.spec_iso_tensor_prod(stats, (2, 1), iso)
         flips = (0,) if iso is True else (0, 1)
@@ -333,7 +336,7 @@ class TestOneBlock:
         """LF26, "Done when": LF32's reductions of the 2D statistics, bit for bit on the same
         full grids; and the sum of the products, taken for one block, gives them to rounding."""
         stats = tensor_prod.spec_apply_tensor_prod(
-            _field(3, 8, 8), (2,), [True], [2], [L], norm="none", covering=True
+            _field(3, 8, 8), (2,), [True], [2], [L], norm="none"
         )
         expected = common.spec_iso_conjugation(stats, rotation=True)
         general = tensor_prod._iso_average(stats, (2,), [0])
@@ -354,9 +357,7 @@ class TestOneBlock:
         """``True`` averages nothing and gives the statistics of L = 1; its time reversal, asked
         by position, gives their real parts."""
         x = _field(4, 16)
-        stats = tensor_prod.spec_apply_tensor_prod(
-            x, (1,), [True], [2], [L], norm="none", covering=True
-        )
+        stats = tensor_prod.spec_apply_tensor_prod(x, (1,), [True], [2], [L], norm="none")
         expected = common.spec_iso_conjugation(
             cartesian.spec_apply(x, 1, True, None, 2, 1, norm="none"), rotation=False
         )

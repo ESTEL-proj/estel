@@ -125,10 +125,10 @@ ERRORS: list[Any] = [
         {"array": _field(3), "depth": 1, "cell_ids": [3, 4]}, ValueError, "one NESTED", id="size"
     ),
     pytest.param(
-        {"array": np.where(np.arange(48) == 5, np.nan, _field(48, (2, 1)))},
+        {"array": np.where(np.arange(96).reshape(1, 2, 48) == 5, np.nan, _field(48, (1, 2)))},
         ValueError,
-        "single map",
-        id="nan-of-a-batch",
+        "differ between their channels.*LF42",
+        id="nan-of-a-channel",
     ),
     pytest.param({"array": _field(48, (2, 2, 1))}, ValueError, "accepted shapes", id="shape"),
 ]

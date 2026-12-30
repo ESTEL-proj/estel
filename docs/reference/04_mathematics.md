@@ -46,7 +46,7 @@ After 1.0.0, a point of the mathematics is fixed in four steps, never silently:
 | `M-…-TENSORPROD` (`docs/maths.md` §3) | Tensor products: multi-index scales, the componentwise partial order, product orientations, low-pass φ and box term per block | 1 |
 | M-NORM | norm="self", norm="ref", batch mean | 1 |
 | M-RED | iso, angular\_fourier, scale\_cosine | 1 |
-| M-PS | Spectra per geometry: in 1.0.0, the four 2D estimators only (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)); 1D, tensor-product and HEALPix spectra in step 2 ([LF10](../register/LF10.md), formerly LF23; [LF24](../register/LF24.md)) | 1 |
+| M-PS | Spectra per geometry: in 1.0.0, the four 2D estimators only (their origin: [Appendix B.1](appendix_b_provenance.md#b1-sources-and-frozen-commits)); 1D and tensor-product spectra (M-PS-1D, M-PS-TENSORPROD) and HEALPix spectra in step 2 ([LF10](../register/LF10.md), formerly LF23; [LF24](../register/LF24.md)) | 1 |
 | M-SYN | Loss, weights, Gaussian start, frozen pixels, Nyquist pre-filter | 1 |
 | M-CROP (`docs/maths.md` §1.12; LF57) | The border crop of the means of non-periodic data, from the share of the padding in each pixel | 2 |
 | M-WIN (`docs/maths.md` §1.13; LF33) | The windows of the means: one window per pair | 2 |
@@ -56,5 +56,7 @@ After 1.0.0, a point of the mathematics is fixed in four steps, never silently:
 | M-S1-EPS (`docs/maths.md` §1.17; LF28) | The ε of the cross S1, relative to each map | 2 |
 | M-DOWN-MASK-LINEAR (`docs/maths.md` §1.18; LF52) | Masks through linear downsamplings, with one threshold, on 1D, 2D and HEALPix data | 2 |
 | M-PS-FREQ (`docs/maths.md` §1.19; LF49) | The bins of the 2D and 1D spectra at the physical frequency of each mode | 2 |
+| M-RED-CONJUGATION (`docs/maths.md` §1.20; LF32, LF26) | iso and angular\_fourier consistent with the conjugation of the orientations across π, and the canonical set of reduced statistics, on 1D, 2D and HEALPix data; iso on tensor products | 2 |
 | M-MASK-TENSORPROD (`docs/maths.md` §3.11; LF8) | NaN masks in tensor products | 2 |
+| M-ORIENT-TENSORPROD (`docs/maths.md` §3.12; LF63) | The orientations of the blocks of a tensor product, each distinct product filter computed once | 2 |
 | none yet (LF7) | Positive spectrum estimator for non-periodic data | 2 |

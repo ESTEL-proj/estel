@@ -1427,11 +1427,13 @@ def spec_apply_healpix(
     5. normalisation (M-NORM): ``"self"``, ``"ref"`` with ``ref``, the ``"reference"`` of other
        statistics, or ``"none"``;
     6. the reductions asked for, in the order ``iso``, ``angular_fourier``, ``scale_cosine``,
-       with the terms at J as M-LOWPASS says (``common.spec_iso_lowpass`` and the two after it);
+       consistent with the conjugation of the gauges across π (M-RED-CONJUGATION;
+       ``common.spec_iso_conjugation`` and ``common.spec_angular_fourier_conjugation``; since
+       LF32), with the terms at J as M-LOWPASS says;
     7. the flattening, if asked, under ``"vector"``: the canonical set as one real vector
        (M-CANON, "The vector"; ``common.spec_flatten_canonical`` on the sets of
-       ``spec_canonical_sets_healpix``), or, for reduced statistics, the real form of M-FLAT
-       (M-CANON, "Reduced statistics").
+       ``spec_canonical_sets_healpix``, or, for reduced statistics, on those of
+       ``common.spec_canonical_sets_reduced``, M-RED-CONJUGATION).
 
     J and L default to M-DEF-HEALPIX; ``standardize`` is True by default (M-DEF-HEALPIX, OP-120).
     There is no spectrum (LF24).
@@ -1461,17 +1463,85 @@ def spec_apply_healpix(
         reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
         out = {**common.spec_normalize(out, reference), "reference": reference}
     if iso:  # 6
-        out = common.spec_iso_lowpass(out)
+        out = common.spec_iso_conjugation(out, rotation=True)
     if angular_fourier:
-        out = common.spec_angular_fourier_lowpass(out, angular_harmonics, after_iso=iso)
+        out = common.spec_angular_fourier_conjugation(out, angular_harmonics, iso, rotation=True)
     if scale_cosine:
         out = common.spec_scale_cosine_lowpass(out, scale_harmonics, dj)
-    if flatten and (iso or angular_fourier or scale_cosine):  # 7, reduced statistics
-        out["vector"] = common.spec_flatten(out, flatten_complex=True)
+    if flatten and (iso or angular_fourier):  # 7, the canonical set of reduced statistics
+        sets = common.spec_canonical_sets_reduced(
+            n_scales, n_gauges, True, x.shape[1], cross_matrix, iso, angular_fourier,
+            angular_harmonics, scale_cosine, scale_harmonics, dj,
+        )  # fmt: skip
+        out["vector"] = common.spec_flatten_canonical(out, sets)
     elif flatten:  # 7, the canonical set
         sets = spec_canonical_sets_healpix(n_scales, n_gauges, x.shape[1], cross_matrix)
         out["vector"] = common.spec_flatten_canonical(out, sets)
     return out
+
+
+# ---------------------------------------------------------------------- a mask per batch element
+
+
+def spec_apply_batch_healpix(
+    array: Any,
+    nside: int | None = None,
+    cell_ids: Any = None,
+    mask: Any = None,
+    J: int | None = None,  # noqa: N803
+    L: int | None = None,  # noqa: N803
+    *,
+    norm: str = "self",
+    ref: Statistics | None = None,
+    ref_batch_mean: bool = False,
+    standardize: bool | str = True,
+    cross_matrix: Any = None,
+    **reductions: Any,
+) -> Statistics:
+    """The statistics of HEALPix data whose batch elements can each have a mask of their own.
+    Implements M-MASK-BATCH (LF54).
+
+    As ``cartesian.spec_apply_batch_cartesian``, on ``spec_apply_healpix`` and without a spectrum:
+    ``mask`` is one map ``(Npix,)``, or one per batch element, ``(Nb, Npix)``, read from the NaN of
+    the array when it is not given; each element's statistics are those of that element alone;
+    ``"present"`` says which elements have each coefficient.
+    """
+    x = np.asarray(array)
+    x = np.array(x, dtype=np.float64).reshape((1,) * (3 - x.ndim) + x.shape)
+    invalid = common.spec_mask_batch(x, 1, mask)
+    if not (isinstance(standardize, bool | np.bool_) or standardize == "batch"):
+        raise ValueError(f'standardize={standardize!r}: pass True, "batch" or False (M-STD).')
+    if "flatten" in reductions:
+        raise ValueError(
+            "flatten is not an option here: flatten the result with "
+            "common.spec_flatten_canonical (M-MASK-BATCH)."
+        )
+    removed: Statistics = {}
+    if standardize == "batch":
+        x, mu, sigma = common.spec_standardize_batch(x, 1, invalid)
+        removed = {"mean_pre_std": mu, "std_pre_std": sigma}
+    of_each_map = standardize != "batch" and bool(standardize)
+    if invalid is None or invalid.ndim == 1:
+        whole = spec_apply_healpix(
+            x, nside, cell_ids, invalid, J, L, norm=norm, ref=ref, ref_batch_mean=ref_batch_mean,
+            standardize=of_each_map, cross_matrix=cross_matrix, **reductions,
+        )  # fmt: skip
+        return {**whole, **removed}
+
+    def element(e: int, field: Array, **options: Any) -> Statistics:
+        own = invalid[e] if invalid[e].any() else None
+        try:
+            return spec_apply_healpix(
+                field[e : e + 1], nside, cell_ids, own, J, L, cross_matrix=cross_matrix, **options
+            )
+        except ValueError as error:
+            raise ValueError(f"batch element {e}: {error}") from error
+
+    out = common.spec_stack_batch(
+        x, element, {}, reductions, norm=norm, ref=ref, ref_batch_mean=ref_batch_mean,
+        standardize=of_each_map,
+    )  # fmt: skip
+    return {**out, **removed}
 
 
 # ---------------------------------------------------------------------- canonical set

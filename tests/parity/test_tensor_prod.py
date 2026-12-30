@@ -91,8 +91,10 @@ def _operator(data: DataTensorProd, J: Any, **options: Any) -> STOperatorTensorP
     with warnings.catch_warnings():
         # OP-3, tested in tests/scattering: the means that the crop leaves without pixels.
         warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
-        # STL's standardize=False (OP-120), unless the case standardises.
-        return STOperatorTensorProd(data, J, **{"standardize": False, **options})
+        # STL's standardize=False (OP-120), unless the case standardises; without the
+        # spectrum, which the fixtures do not hold (LF10).
+        fixed = {"standardize": False, "compute_PS": False}
+        return STOperatorTensorProd(data, J, **{**fixed, **options})
 
 
 def _scattering_runs() -> list[Any]:
@@ -101,11 +103,36 @@ def _scattering_runs() -> list[Any]:
             name,
             lowpass,
             id=f"{name}-{MODES[lowpass]}",
-            marks=(pytest.mark.slow,) if name in SLOW else (),
+            # The runs of one configuration in one worker: they share _run.
+            marks=(
+                pytest.mark.xdist_group(f"parity_tensor_prod_{name}"),
+                *((pytest.mark.slow,) if name in SLOW else ()),
+            ),
         )
         for name, config in _parameters("scattering_tensor_prod")["configs"].items()
         for lowpass in config["lowpass"]
     ]
+
+
+@cache
+def _run(name: str) -> STStatistics:
+    """ESTEL's statistics of a configuration of ``scattering_tensor_prod``, computed once for both
+    of STL's settings. The tests read them and never change them."""
+    parameters = _parameters("scattering_tensor_prod")
+    config = parameters["configs"][name]
+    case = parameters["cases"][config["case"]]
+    matrix = config.get("cross_matrix")
+    field = _arrays("scattering_tensor_prod")[f"{name}_field"]
+    data = _data(field, case["blocks"], case["pbc"])
+    return _operator(
+        data,
+        case["J"],
+        # STL's default, 2 in every 1D block, where ESTEL has 1 in the first of 1D blocks alone
+        # (M-ORIENT-TENSORPROD).
+        L=[4 if b == "2D" else 2 for b in case["blocks"]],
+        standardize=config.get("standardize", False),
+        cross_matrix=None if matrix is None else np.array(matrix, dtype=bool),
+    ).apply(data, norm="none")
 
 
 @pytest.mark.parametrize(("name", "lowpass"), _scattering_runs())
@@ -121,18 +148,9 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
 
     Slow: case D, three blocks (2D + 1D + 1D), takes 1.5 s of CPU on one thread; it runs in the
     full tier only."""
-    parameters = _parameters("scattering_tensor_prod")
-    config = parameters["configs"][name]
-    case = parameters["cases"][config["case"]]
+    config = _parameters("scattering_tensor_prod")["configs"][name]
     arrays = _arrays("scattering_tensor_prod")
-    matrix = config.get("cross_matrix")
-    data = _data(arrays[f"{name}_field"], case["blocks"], case["pbc"])
-    stats = _operator(
-        data,
-        case["J"],
-        standardize=config.get("standardize", False),
-        cross_matrix=None if matrix is None else np.array(matrix, dtype=bool),
-    ).apply(data, norm="none")
+    stats = _run(name)
     prefix = f"{name}_{MODES[lowpass]}"
     scale = float(np.sqrt(np.max(arrays[f"{prefix}_var"])))
     assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{prefix}_mean"], scale=scale)

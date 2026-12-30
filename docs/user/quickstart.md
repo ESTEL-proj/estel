@@ -47,7 +47,7 @@ stats = operator.apply(data)
 ```
 
 The statistics come in families: `mean` and `var`, the scattering statistics `S1` to `S4`, and
-`PS`, the power spectrum, which the operator computes on 1D and 2D data by default.
+`PS`, the power spectrum, which the operator computes by default on 1D and 2D data and their tensor products.
 {py:meth}`~estel.STStatistics.full_grid` returns one family as an array of the backend, with the
 batch axis first; after it come the channel axes, `(c,)` for mean and var and `(c1, c2)` for the others, then the scales and orientations:
 `(j, l)` for S1 and S2, `(j2, j3, l2, l3)` for S3, `(j1, j2, j3, l1, l2, l3)` for S4. A scale
@@ -71,8 +71,9 @@ by that of the statistics passed as `ref` ([M-NORM](maths.md#m-norm)).
 ## Reductions and vectors
 
 {py:meth}`~estel.STStatistics.reduce` returns new statistics. With `iso=True`, S3 and S4 are averaged over the first
-orientation at fixed orientation differences, so S3 has one orientation axis, `dl`
-([M-RED-ISO](maths.md#m-red-iso--isotropy)):
+orientation at fixed orientation differences, so S3 has one orientation axis, `dl`, and every reduced
+coefficient is real ([M-RED-ISO](maths.md#m-red-iso--isotropy),
+[M-RED-CONJUGATION](maths.md#120-reductions-and-the-conjugation-across-π--m-red-conjugation)):
 
 ```{code-cell} ipython3
 tuple(stats.reduce(iso=True).full_grid("S3").shape)
@@ -85,6 +86,10 @@ a loss takes: the canonical set, without the coefficients that equal another one
 ```{code-cell} ipython3
 tuple(stats.to_vector().shape)
 ```
+
+{py:meth}`~estel.STStatistics.to_xarray` returns the full grids as an xarray `Dataset`, one
+variable per family with named axes, to inspect them with its tools. It needs xarray:
+`pip install "estel[xarray]"`.
 
 ## Synthesis
 
@@ -100,8 +105,12 @@ result = estel.synthesize_from_maps(field, max_iter=20, st_kwargs={"J": 3})
 result.n_iter, float(result.losses[0]), float(result.losses[-1])
 ```
 
-{py:attr}`result.field <estel.SynthesisResult.field>` is the synthesised field. Its S2, without
-standardisation or normalisation, against that of the target:
+{py:attr}`result.field <estel.SynthesisResult.field>` is the synthesised field, with the axes of the
+target. {py:attr}`result.intensive_losses <estel.SynthesisResult.intensive_losses>` is the loss per real
+term after each iteration: above about 10⁻² the synthesis has likely not converged, and below about
+10⁻³ it likely fits the sample noise of the target itself
+([M-SYN-LOSS](maths.md#54-loss--m-syn-loss)). The S2 of the field, without standardisation or
+normalisation, against that of the target:
 
 ```{code-cell} ipython3
 raw = estel.STOperator(data, J=3, L=4, standardize=False)

@@ -100,7 +100,7 @@ def test_variable_at_the_gaussian_start(backend: Backend) -> None:
     """v₀ = F⁻¹(F(u₀) / A): for the Gaussian start it is the white noise of the seed with the
     spectrum |f|^(-2) / s², of unit expected variance, with no power beyond the disc; and
     F⁻¹(A F(v₀)) is u₀."""
-    setup = _maps_setup(backend, _target(), (2, 1, N, N), True, True, {"J": 2})
+    setup = _maps_setup(_target(), 2, (N, N), True, True, {"J": 2})
     objective = setup.objective
     u0, _ = _first_field(backend, "gaussian", 5, objective, "float64")
     said = _preconditioning(_power_law_2d(backend, objective))
@@ -138,9 +138,9 @@ def test_field_has_no_power_beyond_the_disc_and_its_loss_is_the_loss(backend: Ba
     field = np.asarray(backend.to_numpy(result.field))
     transform = np.fft.fft2(field)
     assert np.abs(transform[..., ~nyquist_mask((N, N))]).max() <= 1e-12 * np.abs(transform).max()
-    setup = _maps_setup(backend, target, (1, 1, N, N), True, True, {"J": 2})
-    mean = backend.to_numpy(setup.standardized.mean).reshape(-1)[0]
-    std = backend.to_numpy(setup.standardized.std).reshape(-1)[0]
+    setup = _maps_setup(target, 1, (N, N), True, True, {"J": 2})
+    assert setup.stats._standardization is not None
+    mean, std = (float(a.reshape(-1)[0]) for a in setup.stats._standardization)
     u = backend.asarray(((field - mean) / std).reshape(1, 1, N, N), "float64")
     loss = float(backend.to_numpy(setup.objective(u)))
     assert loss == pytest.approx(float(result.losses[-1]), rel=1e-9)
@@ -210,10 +210,9 @@ def test_checkpoints_hold_the_field_and_the_variable(
 ) -> None:
     """A checkpoint holds u under ``field``, for whoever reads the running field, and v under
     ``variable``, with what rebuilds A: u is F⁻¹(A F(v)), and the resumed run follows the same
-    trajectory. A checkpoint of format 1, as those written before LF70, holds no variable: its
-    run resumes with u as its variable, on the trajectory of a run without the variable. That a
-    run which writes checkpoints is, bit for bit, the run that writes none is checked in
-    ``tests/synthesis/test_api.py``
+    trajectory. A checkpoint that holds no variable resumes with u as its variable, on the
+    trajectory of a run without the variable. That a run which writes checkpoints is, bit for
+    bit, the run that writes none is checked in ``tests/synthesis/test_api.py``
     (``test_checkpoints_are_written_and_resume_the_same_run``)."""
     target = _target(2)
     whole = estel.synthesize_from_maps(
@@ -227,9 +226,9 @@ def test_checkpoints_hold_the_field_and_the_variable(
     expected = np.fft.ifft2(np.fft.fft2(stored.variable) * a).real
     np.testing.assert_allclose(stored.field, expected, atol=1e-12 * np.abs(expected).max())
     assert np.abs(stored.field - stored.variable).max() > 1e-3 * np.abs(stored.field).max()
-    setup = _maps_setup(backend, target, (1, 1, N, N), True, True, {"J": 2})
-    mean = backend.to_numpy(setup.standardized.mean).reshape(-1)[0]
-    std = backend.to_numpy(setup.standardized.std).reshape(-1)[0]
+    setup = _maps_setup(target, 1, (N, N), True, True, {"J": 2})
+    assert setup.stats._standardization is not None
+    mean, std = (float(a.reshape(-1)[0]) for a in setup.stats._standardization)
     final = np.asarray(backend.to_numpy(whole.field)).reshape(1, 1, N, N)
     np.testing.assert_allclose(stored.field * std + mean, final, atol=1e-12 * np.abs(final).max())
     resumed = estel.synthesize_from_maps(
@@ -245,10 +244,7 @@ def test_checkpoints_hold_the_field_and_the_variable(
     old = _checkpoints.load(before.checkpoints[0])
     meta = {key: value for key, value in old.meta.items() if key != "preconditioning"}
     path = tmp_path / "old" / "checkpoint_000002.npz"
-    with monkeypatch.context() as patch:  # written as format 1, the format before LF70
-        patch.setattr(_checkpoints, "FORMAT", 1)
-        _checkpoints.save(path, _checkpoints.Checkpoint(old.field, old.losses, old.state, meta))
-    assert _checkpoints.FORMAT == 2
+    _checkpoints.save(path, _checkpoints.Checkpoint(old.field, old.losses, old.state, meta))
     again = estel.synthesize_from_maps(target, max_iter=4, resume_from=path, **OPTIONS)
     assert again.manifest["preconditioning"] == {"kind": "none"}
     np.testing.assert_array_equal(again.losses, before.losses)

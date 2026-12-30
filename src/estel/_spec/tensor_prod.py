@@ -54,8 +54,10 @@ standardisation, the reference and the flattening are those of ``common.py``.
 Every public function lists the ``M-`` IDs it implements; ``tools/check_maths_ids.py`` checks
 the mapping in both directions; the functions of the masked path cite M-MASK-TENSORPROD, an
 entry of ``docs/maths.md``.
-The reductions (OP-44) and the spectrum are not part of tensor products in ESTEL 1.0.0. ``iso``
-is here ahead of its engine (M-ISO2 of ``docs/maths_step2.md``; LF26); the others are not.
+The spectrum of ``spec_apply_tensor_prod`` (``compute_PS``) is that of ``spectra.py``
+(``spec_spectra_frequency_tensor_prod``; M-PS-TENSORPROD, LF10). The reductions (OP-44) are not part
+of tensor products in ESTEL 1.0.0. ``iso`` is, since LF26 (M-RED-CONJUGATION); the others are
+not.
 """
 
 from __future__ import annotations
@@ -70,7 +72,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from . import cartesian, common
+from . import cartesian, common, spectra
 
 Array = NDArray[Any]
 Mask = common.Mask
@@ -810,7 +812,7 @@ def _block_wavelets(
     """ψ⁽ᵃ⁾_l ⋆_a y for l = 0 … L_a - 1, a new orientation axis in front of the spatial axes, as
     in ``spec_wavelet_transform_tensor_prod``. A 2D block with ``full_turn[a]`` has its 2 L_a
     orientations over [0, 2π): the kernel of l + L_a, that of l turned by π, is its conjugate
-    (M-ORIENT-TENSORPROD of ``docs/maths_step2.md``, ahead of its engine)."""
+    (M-ORIENT-TENSORPROD)."""
     psi = cartesian._wavelets_cartesian(blocks[a], L[a], cartesian.KERNEL_SIZE_CARTESIAN)
     if full_turn is not None and full_turn[a]:
         if blocks[a] != 2:
@@ -2022,11 +2024,6 @@ def spec_normalize_lowpass_tensor_prod(
 
 
 # ---------------------------------------------------------------------- orientations of the blocks
-#
-# Written ahead of its engine (docs/agents/value_changes.md): M-ORIENT-TENSORPROD is an entry of
-# docs/maths_step2.md (LF63). ``spec_apply_tensor_prod`` follows it with ``covering=True`` only;
-# by default it keeps the orientations of M-W1-TENSORPROD, and no reference value comes from the
-# others yet.
 
 
 def spec_full_turn_blocks_tensor_prod(blocks: Sequence[int]) -> list[bool]:
@@ -2080,12 +2077,17 @@ def spec_apply_tensor_prod(
     ref_batch_mean: bool = False,
     standardize: bool = True,
     cross_matrix: Any = None,
+    compute_PS: bool = False,  # noqa: N803 (STL's name)
+    n_bins: Any = None,
+    Jmin: Any = 0,  # noqa: N803
+    spectrum_method: str = "auto",
     flatten: bool = False,
-    covering: bool = False,
+    covering: bool = True,
 ) -> Statistics:
     """The statistics of a tensor-product field: the whole of ``apply``, in its order (M-ORDER).
     Implements M-DATA-TENSORPROD, M-DEF-TENSORPROD, M-S-TENSORPROD, M-NORM-TENSORPROD, M-COV,
-    and M-MOM, M-STD and M-FLAT over the spatial axes of every block together.
+    M-PS-TENSORPROD ("In the scattering operator"), and M-MOM, M-STD and M-FLAT over the spatial
+    axes of every block together.
 
     1. promotion to ``(Nb, Nc, …)``, J and L per block, and channel pairs (M-DATA-TENSORPROD,
     M-DEF-TENSORPROD,
@@ -2109,6 +2111,14 @@ def spec_apply_tensor_prod(
     ``"mean_pre_std"`` and ``"std_pre_std"``. ``norm`` is ``"self"`` by default and ``standardize``
     is True by default (M-DEF-TENSORPROD, OP-120).
 
+    With ``compute_PS`` (False by default, as in ``cartesian.spec_apply``), the result also holds
+    the power spectrum under ``"PS"``, ``(Nb, Nc, Nc, n'_0, …)``: that of
+    ``spectra.spec_spectra_frequency_tensor_prod`` on the field at full resolution after the
+    standardisation, its missing pixels NaN, with the J of the operator, the pairs of
+    ``cross_matrix``, ``Jmin``, ``n_bins`` and ``spectrum_method``. It is divided by
+    σᴾˢ_{c1}(b) σᴾˢ_{c2}(b), σᴾˢ_c(b) = √PS_ref[c, c, b] at each joint bin b (M-NORM), and comes
+    last in the vector, its joint bins in row-major order (M-CANON, "The vector").
+
     With missing data, ``mask`` or the NaN of a single map (``spec_read_mask_tensor_prod``), the
     statistics are those of M-MASK-TENSORPROD (also implemented): the missing pixels are set to 0
     before anything else, x ← (1 - m⁽⁰⁾) x (OP-27); steps 2 and 3 are taken over Ω_0 minus m⁽⁰⁾,
@@ -2116,11 +2126,11 @@ def spec_apply_tensor_prod(
     unchanged, a coefficient with an empty window, or a window of one pixel, being NaN and left
     out of the vector (M-MEAN, OP-3; M-COV). A mask with no missing pixel goes through this path.
 
-    ``covering=True`` takes the orientations of M-ORIENT-TENSORPROD (LF63, ahead of its engine):
-    every 2D block after the first has its 2 L_a orientations over [0, 2π)
-    (``spec_full_turn_blocks_tensor_prod``), and L, or an entry ``None`` of it, defaults to
-    ``spec_default_orientations_tensor_prod``. The result then holds ``"full_turn"``, the flags
-    of the blocks.
+    The orientations are those of M-ORIENT-TENSORPROD (LF63): every 2D block after the first has
+    its 2 L_a orientations over [0, 2π) (``spec_full_turn_blocks_tensor_prod``), and L, or an
+    entry ``None`` of it, defaults to ``spec_default_orientations_tensor_prod``. The result holds
+    ``"full_turn"``, the flags of the blocks. ``covering=False`` takes those of 1.0.0, every 2D
+    block over [0, π) and L = 2 in every 1D block by default, for the comparisons of the tests.
     """
     if norm not in ("self", "ref", "none"):
         raise ValueError(f'norm={norm!r}: pass "self", "ref" or "none" (M-NORM).')
@@ -2128,7 +2138,12 @@ def spec_apply_tensor_prod(
         raise ValueError('norm="self" takes no reference (M-NORM).')
     if norm == "ref" and ref is None:
         raise ValueError('norm="ref" needs a reference (M-NORM).')
-    common._check_normalization(cross_matrix, norm)
+    common._check_normalization(cross_matrix, norm, bool(compute_PS))
+    if not compute_PS and (n_bins is not None or Jmin != 0 or spectrum_method != "auto"):
+        raise ValueError(
+            "n_bins, Jmin and spectrum_method act only with compute_PS=True (M-PS-2D); pass "
+            "compute_PS=True or leave them at their defaults."
+        )
 
     full_turn = None
     if covering:
@@ -2167,19 +2182,43 @@ def spec_apply_tensor_prod(
     )
     if full_turn is not None:
         out["full_turn"] = full_turn
+    if compute_PS:  # on the field after the standardisation, as cartesian.spec_apply
+        field = common.spec_standardize(x, sum(blocks), invalid)[0] if standardize else x
+        if invalid is not None:
+            field = np.where(invalid, np.nan, field)
+        out["PS"] = spectra.spec_spectra_frequency_tensor_prod(
+            field, blocks, periodic, n_scales, Jmin, n_bins, spectrum_method, cross_matrix
+        )["PS"]
     out["reference"] = None
     if norm != "none":  # 5
         # ref is None exactly with norm="self", checked above (M-NORM).
         reference = common.spec_reference(out, ref_batch_mean) if ref is None else ref
-        out = {
-            **spec_normalize_lowpass_tensor_prod(out, reference, n_scales),
-            "reference": reference,
-        }
+        normalized = spec_normalize_lowpass_tensor_prod(out, reference, n_scales)
+        if compute_PS:
+            normalized["PS"] = _normalize_spectrum(out["PS"], reference["sigma_PS"])
+        out = {**normalized, "reference": reference}
     if flatten:  # 6
         sets = spec_canonical_sets_tensor_prod(
             blocks, n_scales, n_orient, x.shape[1], cross_matrix, full_turn
         )
         out["vector"] = common.spec_flatten_canonical(out, sets)
+    return out
+
+
+def _normalize_spectrum(ps: Array, sigma_ps: Array) -> Array:
+    """PS[c1, c2, b] / (σᴾˢ_{c1}(b) σᴾˢ_{c2}(b)) at every joint bin b: the row PS of M-NORM.
+    ``ps`` is ``(Nb, Nc, Nc, n'_0, …)`` and ``sigma_ps`` ``(Nr, Nc, n'_0, …)``, Nr = Nb or 1."""
+    if sigma_ps.shape[1:] != (ps.shape[1], *ps.shape[3:]):
+        raise ValueError(
+            f"the reference's sigma_PS has shape {sigma_ps.shape}, but the statistics have "
+            f"{ps.shape[1]} channel(s) and the joint bins {ps.shape[3:]} (M-NORM, "
+            "M-PS-TENSORPROD); pass the reference of statistics with the same channels and bins."
+        )
+    out = np.array(ps)
+    with np.errstate(invalid="ignore"):  # NaN where no pair or no sigma_PS exists
+        for c1 in range(ps.shape[1]):
+            for c2 in range(ps.shape[1]):
+                out[:, c1, c2] = ps[:, c1, c2] / (sigma_ps[:, c1] * sigma_ps[:, c2])
     return out
 
 
@@ -2224,14 +2263,14 @@ def spec_canonical_sets_tensor_prod(
 
 # ---------------------------------------------------------------------- iso
 #
-# Written ahead of its engine (docs/agents/value_changes.md): M-ISO2, "Tensor products", is an
-# entry of docs/maths_step2.md (LF26). Nothing above calls these functions, and no reference value
-# comes from them.
+# M-RED-CONJUGATION, "Tensor products (LF26)" (docs/maths.md, §1.20). Nothing above calls these
+# functions, ``spec_apply_tensor_prod`` having no reductions, and
+# no reference value comes from them.
 
 
 def spec_iso_blocks_tensor_prod(blocks: Sequence[int], iso: bool | Sequence[int]) -> list[int]:
-    """The blocks that ``iso`` averages over, in increasing order. Implements M-ISO2 ("Tensor
-    products", "The blocks averaged").
+    """The blocks that ``iso`` averages over, in increasing order. Implements M-RED-CONJUGATION
+    ("Tensor products", "The blocks averaged").
 
     ``True`` names every 2D block and no 1D block, ``False`` none, and a sequence the blocks at
     these positions, in any order: a 2D block is averaged over its rotations, a 1D block over
@@ -2243,13 +2282,13 @@ def spec_iso_blocks_tensor_prod(blocks: Sequence[int], iso: bool | Sequence[int]
     if any(isinstance(a, (bool, np.bool_)) for a in iso):
         raise ValueError(
             f"iso={iso!r} holds a boolean: a sequence names the positions of the blocks to "
-            "average, for example (0, 1), not one flag per block (M-ISO2)."
+            "average, for example (0, 1), not one flag per block (M-RED-CONJUGATION)."
         )
     named = [operator.index(a) for a in iso]
     if len(set(named)) != len(named) or not all(0 <= a < len(blocks) for a in named):
         raise ValueError(
             f"iso={iso!r}: pass True, False, or the positions of the blocks to average, each once "
-            f"and between 0 and {len(blocks) - 1} (M-ISO2)."
+            f"and between 0 and {len(blocks) - 1} (M-RED-CONJUGATION)."
         )
     return sorted(named)
 
@@ -2271,8 +2310,9 @@ def _turns(
 ) -> tuple[list[int], list[int]]:
     """For each block, n_a, the length of its orientation axis, and N_a, the number of its
     orientations with both signs of frequency: 2 L_a rotations over [0, 2π) for a 2D block, 2 for
-    a 1D block (M-ISO2, "Orientations over the full turn"). A block with n_a = N_a / 2 carries one
-    sign. Raises when the average over ``averaged`` needs filters that are not computed."""
+    a 1D block (M-RED-CONJUGATION, "Orientations over the full turn"). A block with
+    n_a = N_a / 2 carries one sign. Raises when the average over ``averaged`` needs filters that are
+    not computed."""
     n_orient = spec_orientation_axes_tensor_prod(L, full_turn)
     turn = [2 * int(n) if n_axes == 2 else 2 for n_axes, n in zip(blocks, L, strict=True)]
     one_sign = [a for a in range(len(turn)) if n_orient[a] < turn[a]]
@@ -2284,8 +2324,8 @@ def _turns(
         )
         raise ValueError(
             f"iso over the blocks {list(averaged)} needs filters that are not computed: the blocks "
-            f"{one_sign} each carry one sign of frequency only (M-ISO2, M-ORIENT-TENSORPROD). "
-            + advice
+            f"{one_sign} each carry one sign of frequency only (M-RED-CONJUGATION, "
+            "M-ORIENT-TENSORPROD). " + advice
         )
     return n_orient, turn
 
@@ -2297,7 +2337,7 @@ def _conjugate_filter(
     turn: Sequence[int],
 ) -> Scale:
     """The orientation of the conjugate of the filter (j, m): half a turn in every block that j
-    takes at a wavelet scale (M-ISO2, "Orientations over the full turn")."""
+    takes at a wavelet scale (M-RED-CONJUGATION, "Orientations over the full turn")."""
     return tuple(
         (m_a + n // 2) % n if j_a < J_a else m_a
         for j_a, m_a, J_a, n in zip(j, m, J, turn, strict=True)
@@ -2344,8 +2384,8 @@ def _reduced_orientations(
 ) -> list[tuple[tuple[int, ...], tuple[Scale, ...]]]:
     """The orientation entries of a reduced family at one group of scales: each its index on the
     reduced axes, and one orientation of each filter that it stands for, that of the first filter
-    being 0 in the averaged blocks (M-ISO2, "Layout"). A block at its low-pass scale has the
-    index 0 alone."""
+    being 0 in the averaged blocks (M-RED-CONJUGATION, "Layout"). A block at its low-pass scale
+    has the index 0 alone."""
     # Every axis of every filter: those of the first filter in the averaged blocks are dropped.
     sizes = [
         1 if (i == 0 and a in averaged) or j[a] == J[a] else n_orient[a]
@@ -2362,8 +2402,8 @@ def _reduced_orientations(
 
 
 def _iso_average(stats: Statistics, blocks: Sequence[int], averaged: Sequence[int]) -> Statistics:
-    """``iso`` over the blocks ``averaged``, whatever their number: the sum of M-ISO2 ("Tensor
-    products", "The average"), term by term."""
+    """``iso`` over the blocks ``averaged``, whatever their number: the sum of M-RED-CONJUGATION
+    ("Tensor products", "The average"), term by term."""
     J, L = stats["J"], stats["L"]  # noqa: N806
     n_orient, turn = _turns(blocks, L, stats.get("full_turn"), averaged)
     n_blocks = len(blocks)
@@ -2409,7 +2449,7 @@ def spec_iso_tensor_prod(
     stats: Statistics, blocks: Sequence[int], iso: bool | Sequence[int] = True
 ) -> Statistics:
     """The statistics of a tensor product averaged over the rotations of its 2D blocks, and over
-    time reversal in its 1D blocks where asked. Implements M-ISO2 ("Tensor products").
+    time reversal in its 1D blocks where asked. Implements M-RED-CONJUGATION ("Tensor products").
 
     ``stats`` is the result of ``spec_apply_tensor_prod``, normalised or not, with its ``"J"``,
     ``"L"`` and, with ``covering=True``, ``"full_turn"``; ``iso`` is read by
@@ -2451,7 +2491,7 @@ def spec_canonical_sets_iso_tensor_prod(
     full_turn: Sequence[bool] | None = None,
 ) -> dict[str, dict[str, Array]]:
     """The canonical set of the statistics that ``spec_iso_tensor_prod`` returns, entry by entry,
-    without the batch axis. Implements M-ISO2 ("Tensor products", "Canonical set").
+    without the batch axis. Implements M-RED-CONJUGATION ("Tensor products", "Canonical set").
 
     For each family, the arrays ``"exists"``, ``"kept"``, ``"source"``, ``"conjugated"`` and
     ``"real"`` of ``common.spec_canonical_sets``, on the reduced grid. Two entries are in one
@@ -2587,8 +2627,8 @@ def spec_canonical_counts_iso_tensor_prod(
     full_turn: Sequence[bool] | None = None,
 ) -> dict[str, dict[str, dict[str, int]]]:
     """The numbers of canonical entries of S1 to S4 after ``iso``, and of the reals they give to
-    the vector, from the closed forms, without building a grid. Implements M-ISO2 ("Tensor
-    products", "Counts").
+    the vector, from the closed forms, without building a grid. Implements M-RED-CONJUGATION
+    ("Tensor products", "Counts").
 
     ``counts[pair][family]`` with ``"kept"`` and ``"floats"``, for ``pair`` ``"auto"`` (one
     channel) or ``"cross"`` (one pair c₁ < c₂, both channel orders together), as

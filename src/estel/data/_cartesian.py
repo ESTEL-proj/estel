@@ -23,7 +23,7 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend, PadMode
-from ._base import Data, DownsampleWeights, SpectrumGrids, _promote
+from ._base import LEADING_AXES, Data, DownsampleWeights, SpectrumGrids, _promote
 from ._moments import _is_complex
 
 
@@ -82,7 +82,8 @@ class DataCartesian(Data):
         ``arrays`` by name, the mask (``"mask"``, when values are missing) and the arrays of
         :meth:`_meta_content`."""
         mask = arrays["mask"].astype(bool) if "mask" in arrays else None
-        return cls(np.zeros((1, n_channels, *spatial_shape)), mask=mask, pbc=pbc)
+        n_batch = 1 if mask is None or mask.ndim == len(spatial_shape) else mask.shape[0]
+        return cls(np.zeros((n_batch, n_channels, *spatial_shape)), mask=mask, pbc=pbc)
 
     def _set_meta(self, meta: tuple[Any, ...]) -> None:
         """Set the metadata of :meth:`_meta` on a new object (from :meth:`_set`)."""
@@ -417,10 +418,6 @@ class Data2D(DataCartesian):
         return nyquist_filter(_registry.backend_named(self._backend), x)
 
 
-_LEADING_AXES = ("batch", "channel")
-"""The values of ``leading_axis`` (``Data1D``; maths.md M-DATA-1D)."""
-
-
 class Data1D(DataCartesian):
     """1D data, shape ``(Nb, Nc, N)``.
 
@@ -470,7 +467,7 @@ class Data1D(DataCartesian):
         it, the channels, with a warning (maths.md M-DATA-1D, OP-29). The shape is checked
         first, so that an array ``Data1D`` cannot read raises the error of its shape."""
         promoted = _promote(values, cls)
-        if leading_axis is not None and leading_axis not in _LEADING_AXES:
+        if leading_axis is not None and leading_axis not in LEADING_AXES:
             raise ValueError(
                 f"{cls.__name__}(leading_axis={leading_axis!r}): pass leading_axis='batch', for "
                 "a 2D array of shape (Nb, N), or leading_axis='channel', for one of shape "

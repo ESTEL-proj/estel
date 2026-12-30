@@ -45,7 +45,9 @@ low-pass scale J, which their plan declares, ``"lowpass"`` (LF6: a file without 
 ``STStatistics.load``). Version 3: the statistics hold the canonical set (maths.md M-CANON;
 LF20), and a family that leaves entries out says, per kind of chunk, which ones, and so which
 entry each is read from (``family__<i>__turned``, ``__exchanged``; ``statistics._grid.FamilyGrid``).
-Files of versions 1 and 2 are refused."""
+Files of versions 1 and 2 are refused. In the same version, before any release: the leading axes
+the data were given with, ``leading_axes``, both when a file names none, and the plan's
+``standardize``, which can be ``"batch"`` (LF58)."""
 
 META = "__meta__"
 """The name of the member holding the JSON document."""

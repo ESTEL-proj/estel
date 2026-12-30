@@ -97,8 +97,8 @@ class Case:
     @property
     def spectrum(self) -> bool:
         """Whether the case computes the power spectrum: the default path on 1D and 2D data, the
-        data with a spectrum (``compute_PS=None``; tensor products come with LF10, HEALPix with
-        LF24)."""
+        data with a spectrum (``compute_PS=None``; HEALPix comes with LF24). Not on tensor
+        products, which have one since LF10: the oracle of the benchmark does not compute it."""
         return self.defaults and not (self.tensor_prod or self.healpix)
 
     @property

@@ -11,10 +11,11 @@ the geometry hooks (tag G of transfer document, Part II, §12.4);
 
 Validation happens once, here, when the object is built (review rule B1): the array is converted
 to the backend, promoted to ``(Nb, Nc, *spatial)``, and its NaN become the mask. The mask is a
-NumPy boolean array over the spatial axes (True = missing), shared by every batch element and
-every channel (maths.md OP-26). It is static: the operator turns it into weights and
-reweighting maps once, when it is built (``estel.data._masks``), and the computation never looks
-for missing values again (reference, §3.1, rule 3).
+NumPy boolean array over the spatial axes (True = missing), shared by the batch, or with a leading
+axis of one map per batch element (maths.md M-MASK-BATCH); the channels of an element share its
+map. It is static: the operator turns it into weights and reweighting maps once, when it is built
+(``estel.data._masks``), and the computation never looks for missing values again (reference,
+§3.1, rule 3).
 
 The values of the array at masked pixels are kept as given (NaN, if the mask came from them).
 They are never read: the statistics use the mask as weights (M-DOWN-MASK-LINEAR, M-MEAN;
@@ -39,6 +40,10 @@ from ._static import StaticArray
 _FLOAT_DTYPES = ("float32", "float64")
 
 
+LEADING_AXES = ("batch", "channel")
+"""The leading axes of an array of maps, ``(Nb, Nc, *spatial)``."""
+
+
 class Data:
     """Data plus static metadata: the mother class of every geometry.
 
@@ -55,9 +60,11 @@ class Data:
         shapes are those of the geometry (``Data2D``: ``(N1, N2)``, ``(Nc, N1, N2)`` or
         ``(Nb, Nc, N1, N2)``); the array is promoted to ``(Nb, Nc, *spatial)``.
     mask : array_like or None
-        Optional boolean array of the spatial shape, True where a value is missing, shared by
-        every batch element and every channel. If it is not given, it is read from the NaN of
-        ``array``, which must then hold a single map (``Nb = Nc = 1``).
+        Optional boolean array, True where a value is missing: one map of the spatial shape,
+        shared by the batch, or one per batch element, ``(Nb, *spatial)``. The channels of an
+        element share its map. If it is not given, it is read from the NaN of ``array``,
+        element by element; the NaN of the channels of one element must then be at the same
+        pixels (masks per channel: LF42). Maps that are all equal are one shared map.
     pbc : bool
         Periodic boundary conditions, ``True`` or ``False``: required, with no default.
     """
@@ -85,15 +92,21 @@ class Data:
 
     _has_spectrum: ClassVar[bool] = False
     """Whether ESTEL computes a power spectrum of these data, a capability the class declares: 1D
-    and 2D data have one (maths.md §1.9, §2.7), with the hook :meth:`_spectrum_grids`; tensor
-    products (LF10) and HEALPix data (LF24) come later."""
+    and 2D data have one (maths.md §1.9, §2.7), with the hook :meth:`_spectrum_grids`, and so have
+    their tensor products (§3.13), through the hook of each block; HEALPix data (LF24) come
+    later."""
 
-    __slots__ = ("_array", "_backend", "_mask", "_pbc")
+    __slots__ = ("_array", "_backend", "_leading", "_mask", "_pbc")
 
     _array: Any
     _backend: str
     _mask: NDArray[np.bool_] | None
     _pbc: bool | tuple[bool, ...]
+    _leading: tuple[str, ...]
+    """The leading axes of the array these data were built from, among ``"batch"`` and
+    ``"channel"``: ``()`` for one map of one channel given without them. It changes no value, only
+    the axes of the result of a synthesis (maths.md M-SYN-OUT, LF58). It is static, like the mask:
+    two objects given with different axes are pytrees of different structures."""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Register every geometry as a pytree on every backend (task T2.9): registration is
@@ -125,11 +138,13 @@ class Data:
             )
         backend_name = _registry.get_backend()
         values = _to_backend(array, backend_name, cls)
+        n_leading = len(values.shape) - cast(int, cls.ndim)
         values = cls._promote_array(values, leading_axis)
         backend = _registry.current_backend()
         nan = np.asarray(backend.to_numpy(backend.xp.isnan(values)), dtype=bool)
         full_mask = _validate_mask(mask, nan, values.shape, backend, cls)
-        self._set(values, full_mask, bool(pbc), backend_name)
+        leading = leading_axes(n_leading, leading_axis or "channel")
+        self._set(values, full_mask, bool(pbc), backend_name, leading=leading)
 
     @classmethod
     def _promote_array(cls, values: Any, leading_axis: str | None) -> Any:
@@ -157,8 +172,10 @@ class Data:
         pbc: bool | tuple[bool, ...],
         backend: str,
         meta: tuple[Any, ...] = (),
+        leading: tuple[str, ...] = LEADING_AXES,
     ) -> None:
         object.__setattr__(self, "_array", array)
+        object.__setattr__(self, "_leading", leading)
         object.__setattr__(self, "_mask", mask)
         object.__setattr__(self, "_pbc", pbc)
         object.__setattr__(self, "_backend", backend)
@@ -172,13 +189,15 @@ class Data:
         pbc: bool | tuple[bool, ...],
         backend: str,
         meta: tuple[Any, ...] = (),
+        leading: tuple[str, ...] = LEADING_AXES,
     ) -> Data:
         """A new object from parts already validated: no conversion, no check of values, so
         that it works inside traced code. ``meta`` is the static metadata of the geometry
         beyond the mask and ``pbc``, :meth:`_meta` of an object of the same class: ``()`` for
-        Cartesian data, ``(depth, cell_ids)`` for ``DataHealpix``."""
+        Cartesian data, ``(depth, cell_ids)`` for ``DataHealpix``. ``leading`` names the leading
+        axes the data were given with, both by default."""
         new = cls.__new__(cls)
-        new._set(array, mask, pbc, backend, meta)
+        new._set(array, mask, pbc, backend, meta, leading)
         return new
 
     def _meta(self) -> tuple[Any, ...]:
@@ -232,7 +251,9 @@ class Data:
     def _like(self, array: Any) -> Data:
         """A new object of this geometry with ``array`` and the static metadata of this one: no
         conversion, no check of values (the functional updates and the slicing use it)."""
-        return self._from_parts(array, self._mask, self._pbc, self._backend, self._meta())
+        return self._from_parts(
+            array, self._mask, self._pbc, self._backend, self._meta(), self._leading
+        )
 
     def _rebuild_advice(self) -> str:
         """The constructor call that builds an object like this one from a NumPy ``array``,
@@ -261,8 +282,10 @@ class Data:
 
     @property
     def mask(self) -> NDArray[np.bool_] | None:
-        """The missing values, a read-only NumPy boolean array of the spatial shape (True =
-        missing), or ``None`` for data without a mask."""
+        """The missing values, a read-only NumPy boolean array (True = missing): one map of the
+        spatial shape, shared by the batch, or, when the masks of the batch elements differ, one
+        per element, ``(Nb, *spatial)`` (maths.md M-MASK-BATCH). ``None`` for data without a
+        mask."""
         return self._mask
 
     @property
@@ -343,8 +366,9 @@ class Data:
         ``c`` ints or slices.
 
         The result keeps the axes ``(Nb, Nc)``: an int selects one element and keeps its axis
-        (``data[0].shape == (1, Nc, *spatial)``). The spatial axes cannot be indexed, since the
-        mask belongs to the whole spatial grid.
+        (``data[0].shape == (1, Nc, *spatial)``). With one mask per batch element, the masks of
+        the elements are selected with them. The spatial axes cannot be indexed, since a mask
+        belongs to the whole spatial grid.
         """
         keys = key if isinstance(key, tuple) else (key,)
         if len(keys) > 2:
@@ -362,7 +386,15 @@ class Data:
                 f"{type(self).__name__}[{key!r}] selects no element: the data have "
                 f"{self.n_batch} batch element(s) and {self.n_channels} channel(s)."
             )
-        return self._like(array)
+        if not self._masks_per_element:
+            return self._like(array)
+        mask = _selected_masks(cast("NDArray[np.bool_]", self._mask), slices[0])
+        return self._from_parts(array, mask, self._pbc, self._backend, self._meta(), self._leading)
+
+    @property
+    def _masks_per_element(self) -> bool:
+        """Whether :attr:`mask` holds one map per batch element (maths.md M-MASK-BATCH)."""
+        return self._mask is not None and self._mask.ndim > self.ndim
 
     # ------------------------------------------------------------------ pytree
 
@@ -374,14 +406,15 @@ class Data:
         geometry (:meth:`_meta`) is hashable by contract.
         """
         mask = None if self._mask is None else _StaticMask(self._mask)
-        return (self._array,), (mask, self._pbc, self._backend, self._meta())
+        return (self._array,), (mask, self._pbc, self._backend, self._meta(), self._leading)
 
     @classmethod
     def _tree_unflatten(cls, aux: tuple[Any, ...], children: tuple[Any, ...]) -> Data:
         """Rebuild from :meth:`_tree_flatten`, without looking at the leaf: the backend passes
         tracers, batched arrays and placeholders."""
-        mask, pbc, backend, meta = aux
-        return cls._from_parts(children[0], None if mask is None else mask.mask, pbc, backend, meta)
+        mask, pbc, backend, meta, leading = aux
+        found = None if mask is None else mask.mask
+        return cls._from_parts(children[0], found, pbc, backend, meta, leading)
 
     # ------------------------------------------------------------------ geometry hooks
 
@@ -587,6 +620,12 @@ def _to_backend(array: Any, backend_name: str, cls: type[Data]) -> Any:
     return backend.asarray(values.astype(np.float64), default_dtype(), default_device())
 
 
+def leading_axes(count: int, single: str = "channel") -> tuple[str, ...]:
+    """The names of the ``count`` leading axes of an array of maps, 0, 1 or 2: a single one is
+    ``single``, the channels but where ``Data1D(leading_axis="batch")`` says otherwise."""
+    return ((), (single,), LEADING_AXES)[count]
+
+
 def _promote(array: Any, cls: type[Data]) -> Any:
     """Promote ``array`` to ``(Nb, Nc, *spatial)`` (maths.md M-DATA-2D, M-DATA-1D, OP-29)."""
     ndim = cast(int, cls.ndim)  # the class constant of a single-domain geometry
@@ -615,29 +654,57 @@ def _validate_mask(
     backend: Any,
     cls: type[Data],
 ) -> NDArray[np.bool_] | None:
-    """The mask of missing values, from ``mask`` or from the NaN of the array (OP-26)."""
-    spatial = tuple(int(n) for n in shape[2:])
+    """The mask of missing values, from ``mask`` or from the NaN of the array: one map shared by
+    the batch, ``(*spatial)``, or one per batch element, ``(Nb, *spatial)``, when they differ
+    (maths.md M-MASK-BATCH; OP-26, closed)."""
+    n_batch, spatial = int(shape[0]), tuple(int(n) for n in shape[2:])
     if mask is None:
         if not nan.any():
             return None
-        if shape[0] * shape[1] > 1:
+        found = nan[:, 0]
+        differ = np.flatnonzero((nan != nan[:, :1]).reshape(n_batch, -1).any(axis=1))
+        if differ.size:
             raise ValueError(
-                f"{cls.__name__}: the array has NaN and {shape[0]} batch element(s) x "
-                f"{shape[1]} channel(s). The mask of missing values is one map shared by every "
-                "batch element and channel (maths.md OP-26), so it is read from the NaN only "
-                f"for a single map. Pass it explicitly: mask=<boolean array of shape {spatial}>."
+                f"{cls.__name__}: the NaN of batch element(s) {differ.tolist()} differ between "
+                "their channels. The channels of an element share one mask of missing values "
+                "(maths.md M-MASK-BATCH); a mask per channel comes later (LF42). Pass the pixels "
+                "missing in one channel at least as mask=<boolean array of shape "
+                f"{(n_batch, *spatial)}>, or compute the channels apart."
             )
-        found = nan.reshape(spatial)
     else:
         found = _mask_array(mask, backend, cls)
-        if found.shape != spatial:
+        if found.shape not in (spatial, (n_batch, *spatial)):
             raise ValueError(
-                f"{cls.__name__}: the mask has shape {found.shape}, but the spatial shape of "
-                f"the array is {spatial}. The mask is one map shared by every batch element "
-                "and channel (maths.md OP-26)."
+                f"{cls.__name__}: the mask has shape {found.shape}, but the array has "
+                f"{n_batch} batch element(s) of spatial shape {spatial}: pass one map "
+                f"{spatial}, shared by the batch, or one per batch element, "
+                f"{(n_batch, *spatial)} (maths.md M-MASK-BATCH). The channels of an element "
+                "share its mask; a mask per channel comes later (LF42)."
             )
-        _check_stray_nan(nan, found, cls)
+        per_element = found if found.ndim == len(spatial) else found[:, None]
+        _check_stray_nan(nan, per_element, cls)
+    if found.ndim > len(spatial):
+        empty = np.flatnonzero(found.reshape(n_batch, -1).all(axis=1))
+        if empty.size and n_batch > 1:
+            raise ValueError(
+                f"{cls.__name__}: every pixel of batch element(s) {empty.tolist()} is missing, so "
+                "they have no statistic (maths.md OP-3). Leave them out of the batch."
+            )
+        if (found == found[:1]).all():
+            found = found[0]
     return _frozen_mask(found, cls)
+
+
+def _selected_masks(masks: NDArray[np.bool_], elements: slice) -> NDArray[np.bool_] | None:
+    """The mask of the batch elements ``elements`` of data with one map per element, ``masks``
+    ``(Nb, *spatial)``: one map when theirs are equal, ``None`` when none of them has a missing
+    pixel (maths.md M-MASK-BATCH)."""
+    found = masks[elements]
+    if not found.any():
+        return None
+    kept = np.array(found[0] if (found == found[:1]).all() else found, dtype=bool, copy=True)
+    kept.setflags(write=False)
+    return kept
 
 
 def _mask_array(mask: Any, backend: Any, cls: type[Data]) -> NDArray[np.bool_]:

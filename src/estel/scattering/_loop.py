@@ -40,12 +40,14 @@ from numpy.typing import NDArray
 from ..backend._protocol import Backend
 from ..backend._registry import backend_object_of
 from ..data._moments import (
+    Standardization,
     cov_sum_valid,
     crop,
     divide,
     gram_sum,
     remove_mean,
     standardize,
+    standardize_batch,
     sum_valid,
 )
 from ..statistics._arrays import constant
@@ -103,10 +105,11 @@ class ScatteringValues(NamedTuple):
     buffer: Any
     """``(Nb, n_floats)``, real."""
     mean_pre_std: Any = None
-    """With ``standardize``, the mean removed from each map, ``(Nb, Nc)``; otherwise ``None``."""
+    """With ``standardize``, the mean removed from each map, ``(Nb, Nc)``, or from the maps of the
+    batch, ``(1, Nc)`` with ``"batch"``; otherwise ``None``."""
     std_pre_std: Any = None
-    """With ``standardize``, the standard deviation each map was divided by, ``(Nb, Nc)``;
-    otherwise ``None``."""
+    """With ``standardize``, the standard deviation the maps were divided by, of the shape of
+    ``mean_pre_std``; otherwise ``None``."""
 
 
 class _Sum(NamedTuple):
@@ -116,7 +119,9 @@ class _Sum(NamedTuple):
     value: Any
     denominator: Any
     """A float, or the denominators of the chunks of ``value``, ``(Nb, n, …)``: an array
-    ``(n,)`` in the operator's dtype (:func:`gram_chunk_sums`)."""
+    ``(n,)`` in the operator's dtype (:func:`gram_chunk_sums`). With one mask per batch element
+    (maths.md M-MASK-BATCH), an array of the backend with the axis of the elements first: one per
+    element, ``(Nb, 1)`` or ``(Nb, 1, 1)``, or one per element and chunk, ``(Nb, n)``."""
 
 
 class FieldMoments(NamedTuple):
@@ -124,6 +129,9 @@ class FieldMoments(NamedTuple):
     (:func:`field_moments`)."""
 
     x: Any
+    field: Any
+    """The field after its standardisation, not centred where that leaves a mean: that of the
+    power spectrum (maths.md M-COV, "The data mean, first")."""
     sums: list[_Sum]
     mean_pre_std: Any
     std_pre_std: Any
@@ -134,7 +142,7 @@ def field_moments(
     weights: Any,
     denominator: float,
     axes: tuple[int, ...],
-    standardized: bool,
+    standardized: Standardization,
 ) -> FieldMoments:
     """The field standardised when ``standardized`` (STL's ``apply(standardize=True)``, M-MOM,
     M-STD), with the mean and the standard deviation removed, and the sums of its ``mean`` and
@@ -146,20 +154,28 @@ def field_moments(
     says, and twice (maths.md M-COV, "The data mean, first"; reference, §10.7.11, rule 7;
     ``data._moments.remove_mean``): without the standardisation, ``mean`` is μ and ``var`` the
     variance of the field; with it, the standardisation has removed μ already, and both are those
-    of 1.0.0."""
+    of 1.0.0. With ``standardized="batch"`` (LF58) one μ and one sigma per channel serve the whole
+    batch, ``(1, Nc)``; each map keeps a mean of its own, and what follows is what follows
+    without the standardisation."""
     mean_pre_std = std_pre_std = None
-    if standardized:
+    if standardized == "batch":
+        x, mean_pre_std, std_pre_std = standardize_batch(
+            x, weights, denominator, axes, global_sum=_global_sum
+        )
+    if standardized is True:
         x, mean_pre_std, std_pre_std = standardize(
             x, weights, denominator, axes, global_sum=_global_sum
         )
+        field = x
         sum_x = sum_valid(x, weights, axes)
     else:
+        field = x
         x, _, sum_x = remove_mean(x, weights, denominator, axes, _global_sum)
     sums = [
         _Sum("mean", sum_x, denominator),
         _Sum("var", cov_sum_valid(x, x, weights, axes), denominator),
     ]
-    return FieldMoments(x, sums, mean_pre_std, std_pre_std)
+    return FieldMoments(x, field, sums, mean_pre_std, std_pre_std)
 
 
 def first_layer_sums(
@@ -182,6 +198,7 @@ def first_layer_sums(
     auto_s1 = sum_valid(u, weights, axes)  # (Nb, L, Nc)
     auto_s2 = cov_sum_valid(u, u, weights, axes)
     sums = [_Sum("S1", auto_s1[:, :, c], denominator) for c in pairs.auto]
+    of_pair = _without_channels(weights, axes)
     if pairs.cross:
         xp = backend_object_of(w).xp
         epsilon = S1_ETA * (_global_sum(auto_s1) / denominator)  # (Nb, L, Nc), M-S1-EPS
@@ -189,16 +206,25 @@ def first_layer_sums(
         rooted = divide(w, u, epsilon, 0.5)  # z / (|z| + ε_c)^(1/2), 0 for a null map
         sums.extend(
             _Sum(
-                "S1", cov_sum_valid(rooted[:, :, c1], rooted[:, :, c2], weights, axes), denominator
+                "S1", cov_sum_valid(rooted[:, :, c1], rooted[:, :, c2], of_pair, axes), denominator
             )
             for c1, c2 in pairs.cross
         )
     sums.extend(_Sum("S2", auto_s2[:, :, c], denominator) for c in pairs.auto)
     sums.extend(
-        _Sum("S2", cov_sum_valid(w[:, :, c1], w[:, :, c2], weights, axes), denominator)
+        _Sum("S2", cov_sum_valid(w[:, :, c1], w[:, :, c2], of_pair, axes), denominator)
         for c1, c2 in pairs.cross
     )
     return sums
+
+
+def _without_channels(weights: Any, axes: tuple[int, ...]) -> Any:
+    """The window ``weights`` of the maps ``(Nb, L, Nc, *spatial)`` for those of one channel,
+    ``(Nb, L, *spatial)``: the same, but for one mask per batch element (maths.md M-MASK-BATCH),
+    whose window, ``(Nb, 1, 1, *spatial)``, loses its channel axis."""
+    if weights is None or isinstance(weights, tuple) or len(weights.shape) == len(axes):
+        return weights
+    return weights[:, :, 0]
 
 
 def gram_sums(v: Any, band: Any, with_s3: bool, with_s4: bool) -> tuple[Any, Any]:
@@ -244,9 +270,9 @@ def _divide_level(backend: Backend, pending: Sequence[_Sum], total: Any) -> list
             out.append(found / item.denominator)
         else:
             n = int(item.value.shape[1])
-            per_chunk = xp.reshape(found, (n_batch, n, -1)) / xp.reshape(
-                item.denominator, (1, -1, 1)
-            )
+            # One row for the batch, or one per element (M-MASK-BATCH).
+            shape = (1, -1, 1) if len(item.denominator.shape) == 1 else (n_batch, -1, 1)
+            per_chunk = xp.reshape(found, (n_batch, n, -1)) / xp.reshape(item.denominator, shape)
             out.append(xp.reshape(per_chunk, (n_batch, size)))
         offset += size
     return out
@@ -553,7 +579,8 @@ class SecondLayerMeans:
     periodic data without mask (maths.md M-LOWPASS), whose S4 is corrected."""
     counts: NDArray[np.float64]
     """``(D, D)``, read-only: the number of pixels of the intersection of the windows ``a`` and
-    ``b``, the denominator of the mean over a pair's window."""
+    ``b``, the denominator of the mean over a pair's window; ``(Nb, D, D)`` with one mask per
+    batch element (maths.md M-MASK-BATCH)."""
 
 
 def means_over_boxes(arms: Sequence[Box], band: Box | None) -> SecondLayerMeans:
@@ -577,12 +604,19 @@ def means_over_boxes(arms: Sequence[Box], band: Box | None) -> SecondLayerMeans:
 
 
 def means_over_maps(
-    windows: Sequence[NDArray[np.float64]], arm_windows: tuple[int, ...], band_window: int | None
+    windows: Sequence[NDArray[np.float64]],
+    arm_windows: tuple[int, ...],
+    band_window: int | None,
+    per_element: bool = False,
 ) -> SecondLayerMeans:
     """The :class:`SecondLayerMeans` of maps whose windows are the 0/1 maps ``windows`` of the
-    level: ``arm_windows`` and ``band_window`` are their positions."""
-    flat = np.stack([np.reshape(w, -1) for w in windows])
-    counts = np.matmul(flat, flat.T)
+    level: ``arm_windows`` and ``band_window`` are their positions. With one mask per batch
+    element (maths.md M-MASK-BATCH), given as ``per_element``, a window is ``(Nb, *spatial)``."""
+    if per_element:
+        flat = np.stack([np.reshape(w, (w.shape[0], -1)) for w in windows], axis=1)
+    else:
+        flat = np.stack([np.reshape(w, -1) for w in windows])
+    counts = np.matmul(flat, np.swapaxes(flat, -1, -2))
     counts.flags.writeable = False
     return SecondLayerMeans(
         boxes=(), arm_windows=arm_windows, band_window=band_window, counts=counts
@@ -712,7 +746,8 @@ def window_sums(
     each window of the level (maths.md M-COV, "Cost"), ``(..., D)``: over slices, without
     weights, for rectangles (data without mask); with a mask, one real product of
     the real and the imaginary parts of the maps, as rows, with the 0/1 windows ``windows``,
-    ``(D, *spatial)`` (``data._moments.gram_sum``): half the work of a complex product, whose
+    ``(D, *spatial)``, or ``(D, Nb, *spatial)`` with one mask per batch element (maths.md
+    M-MASK-BATCH) (``data._moments.gram_sum``): half the work of a complex product, whose
     windows would have a zero imaginary part."""
     xp = backend.xp
     spatial = tuple(range(-ndim, 0))
@@ -727,7 +762,10 @@ def window_sums(
     lead = tuple(int(n) for n in maps.shape[: len(maps.shape) - ndim])
     flat = xp.reshape(maps, (*lead, -1))
     parts = xp.concat([xp.real(flat), xp.imag(flat)], axis=-2)  # (..., 2P, n)
-    sums = gram_sum(parts, xp.reshape(windows, (int(windows.shape[0]), -1)))  # (..., 2P, D)
+    rows = xp.reshape(windows, (*tuple(windows.shape[: len(windows.shape) - ndim]), -1))
+    if len(rows.shape) == 3:  # one mask per batch element: (D, Nb, n) -> (Nb, 1, D, n)
+        rows = xp.permute_dims(rows, (1, 0, 2))[:, None]
+    sums = gram_sum(parts, rows)  # (..., 2P, D)
     re, im = sums[..., : lead[-1], :], sums[..., lead[-1] :, :]
     return backend.real_pairs_to_complex(xp.stack([re, im], axis=-1))
 
