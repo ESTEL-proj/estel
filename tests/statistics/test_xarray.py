@@ -47,7 +47,7 @@ def _single_domain(data: Any, L: int) -> Any:  # noqa: N803 (maths.md notation)
 
 def _layout_alone() -> Any:
     """Random values in the layout of 1D data: the export needs statistics, not their computation,
-    whose compilation took 22 s of CPU on JAX in the fast tier."""
+    whose compilation is slow on JAX."""
     data = Data1D(_field(16), pbc=True)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)

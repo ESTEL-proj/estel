@@ -423,7 +423,7 @@ class STStatistics:
 
         The values are copied to the memory of the host, without gradient. The full grids are
         dense: on a tensor product, families that would take together over 2 GiB are refused;
-        :meth:`select` some of them, or a channel pair, first. NetCDF files take no complex
+        :meth:`select` some of them, or a channel pair, first. NetCDF 3 files take no complex
         variable: write the real and the imaginary parts, or use :meth:`save`.
 
         It needs xarray, an optional dependency: ``pip install 'estel[xarray]'``.
