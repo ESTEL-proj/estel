@@ -95,7 +95,9 @@ class STOperator:
         "Range"). It needs J ≥ 2 + Jmin (OP-93), so at least 16 pixels along each axis at the
         default J: pass ``compute_PS=False`` on smaller data or with ``J=1``. The spectrum itself
         takes even and odd sizes (LF61), but the scattering statistics computed with it need sizes
-        divisible by 2^(J-1) (OP-8), so even sizes here, since J ≥ 2 (OP-97).
+        divisible by 2^(J-1) (OP-8), so even sizes here, since J ≥ 2 (OP-97). On 1D data the
+        spectrum can be wrong by large factors: too high, and too flat, where it falls faster than
+        f⁻² with ``pbc=False``, or faster than f⁻¹ with missing pixels (maths.md §2.7, "Bias").
     n_bins : int or None
         The number of bins of the spectrum: by default max(4, round(3 (J - 1 - Jmin))).
     Jmin : int

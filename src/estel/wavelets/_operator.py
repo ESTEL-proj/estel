@@ -735,7 +735,13 @@ def build_wavelet_plan_with_tables_single_domain(
     _check_wavelet_cartesian(wavelet)
     size = _check_size_cartesian(KERNEL_SIZE_CARTESIAN if kernel_size is None else kernel_size)
     pbc = cast(bool, data.pbc)  # one boolean: a tensor product raised above
-    n_scales = _check_scales_cartesian(J, data.shape[2:], pbc=pbc, kernel_size=size)
+    n_scales = _check_scales_cartesian(
+        J,
+        data.shape[2:],
+        pbc=pbc,
+        kernel_size=size,
+        has_spectrum=data._has_spectrum,
+    )
     n_orientations = _check_n_orientations(default_orientations_cartesian(data) if L is None else L)
     plan = _wavelet_plan_cartesian(
         type(data),
@@ -1462,6 +1468,7 @@ def _check_scales_cartesian(
     pbc: bool = False,
     kernel_size: int = KERNEL_SIZE_CARTESIAN,
     pbc_label: str = "pbc",
+    has_spectrum: bool = False,
 ) -> int:
     """J as an int, :func:`default_scales_of_cartesian` if ``value`` is None: at least 1, every
     size of the grid of full-resolution shape ``spatial`` divisible by 2^(J-1), and, with ``pbc``,
@@ -1472,8 +1479,10 @@ def _check_scales_cartesian(
     ``what`` the grid; ``tensor_prod`` makes the messages cite the rules of tensor products
     (M-DEF-TENSORPROD, M-DATA-TENSORPROD) instead of those of Cartesian data. ``kernel_size`` is
     K, already validated; ``pbc_label`` the argument that makes the grid periodic, as the caller
-    wrote it, pbc or pbc[a]. The grid has its low-pass filter: 1D and 2D data and every block of
-    a tensor product always have it (maths.md M-LOWPASS, M-LP)."""
+    wrote it, pbc or pbc[a]; ``has_spectrum`` whether ESTEL computes a power spectrum of these
+    data, by default, which J = 1 leaves without a band (OP-93): the message then names
+    ``compute_PS=False`` with it. The grid has its low-pass filter: 1D and 2D data and every
+    block of a tensor product always have it (maths.md M-LOWPASS, M-LP)."""
     default_rule, size_rule = _rules_cartesian(tensor_prod)
     if value is None:
         n = default_scales_of_cartesian(spatial, name, what, tensor_prod=tensor_prod)
@@ -1490,11 +1499,16 @@ def _check_scales_cartesian(
         source = f"{label}={n}"
     if any(size % 2 ** (n - 1) for size in spatial):
         largest = min((size & -size).bit_length() for size in spatial)
+        without = (
+            " with compute_PS=False (the power spectrum needs J ≥ 2, OP-93)"
+            if has_spectrum and largest == 1
+            else ""
+        )
         raise ValueError(
             f"{source} needs every size of {what} divisible by 2^({name}-1) = {2 ** (n - 1)}, "
             f"since it is downsampled {name}-1 times, but its shape is {tuple(spatial)} "
-            f"(maths.md {size_rule}, OP-8). Use {name} ≤ {largest}, or crop or pad the data "
-            "first."
+            f"(maths.md {size_rule}, OP-8). Use {name} ≤ {largest}{without}, or crop or pad "
+            "the data first."
         )
     if pbc:
         _check_periodic_cartesian(
