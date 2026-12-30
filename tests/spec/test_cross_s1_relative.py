@@ -1,6 +1,5 @@
 """The oracle of the cross S1 with an ε relative to each map, M-S1-EPS (``docs/maths.md``
-§1.17; register card LF28), written ahead of its engine (``docs/agents/value_changes.md``), with
-its independent check.
+§1.17; register card LF28), with its independent check.
 
 The function tested is ``common.spec_cross_s1_summand``, the summand ``r_1 conj(r_2)`` of the
 cross S1; the cross S1 is its mean over the window of the S1 of its scale
