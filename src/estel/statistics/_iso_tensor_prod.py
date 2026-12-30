@@ -9,10 +9,10 @@ n_a entries, N_a or N_a / 2, so every orientation is read on them, itself or thr
 
 Everything here is a function of the blocks (:class:`IsoBlocksTensorProd`) and of the pattern of a
 chunk, the blocks that each of its filters takes at a wavelet scale. A family of a product of three
-blocks has up to 90 kinds of chunks of 1,024 orientations after ``iso`` (2D+1D+1D, L = (4, 2, 2)): a layout
-holds the pattern of each kind, a few booleans, and the entry that each entry is read from is
-derived on demand (:func:`read_row_tensor_prod`, cached), as for the statistics that are not reduced
-(``_grid._read_row``). NumPy only; it knows neither the layout nor the backend.
+blocks has up to 90 kinds of chunks of 1,024 orientations after ``iso`` (2D+1D+1D, L = (4, 2, 2)):
+a layout holds the pattern of each kind, a few booleans, and the entry that each entry is read
+from is derived on demand (:func:`read_row_tensor_prod`, cached), as for the statistics that are
+not reduced (``_grid._read_row``). NumPy only; it knows neither the layout nor the backend.
 """
 
 from __future__ import annotations
