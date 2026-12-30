@@ -1481,8 +1481,8 @@ def _check_scales_cartesian(
     K, already validated; ``pbc_label`` the argument that makes the grid periodic, as the caller
     wrote it, pbc or pbc[a]; ``has_spectrum`` whether ESTEL computes a power spectrum of these
     data, by default, which J = 1 leaves without a band (OP-93): the message then names
-    ``compute_PS=False`` with it. The grid has its low-pass filter: 1D and 2D data and every block of
-    a tensor product always have it (maths.md M-LOWPASS, M-LP)."""
+    ``compute_PS=False`` with it. The grid has its low-pass filter: 1D and 2D data and every
+    block of a tensor product always have it (maths.md M-LOWPASS, M-LP)."""
     default_rule, size_rule = _rules_cartesian(tensor_prod)
     if value is None:
         n = default_scales_of_cartesian(spatial, name, what, tensor_prod=tensor_prod)
