@@ -172,6 +172,8 @@ def test_reductions_and_selections_are_those_of_each_element(tmp_path: Path) -> 
 
     reduced = {"iso": True, "angular_fourier": True, "scale_cosine": True}
     same(stats.reduce(**reduced), [s.reduce(**reduced) for s in alone])
+    assert "3 batch elements" in repr(stats)
+    assert "reductions=iso" in repr(stats.reduce(iso=True))
     same(
         stats.select("S4", j3=[1, 2], channel=(0, 1)),
         [s.select("S4", j3=[1, 2], channel=(0, 1)) for s in alone],

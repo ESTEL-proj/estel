@@ -358,7 +358,7 @@ class BatchStatistics(STStatistics):
         state = self._reductions
         return (
             f"STStatistics({', '.join(self._layout.names)}; norm={self._norm!r}"
-            + (f", reductions={_applied(state)}" if state != _NO_REDUCTION else "")
+            + (f", reductions={_applied(state, self._plan)}" if state != _NO_REDUCTION else "")
             + f", {len(self._elements)} batch elements with {min(lengths)} to {max(lengths)} real "
             f"numbers each, backend={self._backend!r})"
         )
