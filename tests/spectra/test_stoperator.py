@@ -120,8 +120,8 @@ def _frame() -> NDArray[np.bool_]:
     ("data", "options", "error", "match"),
     [
         # An odd size: the spectrum takes it (LF61), but the scattering statistics take it at
-        # J = 1 only (M-DATA-2D, OP-8), where the spectrum has no band (OP-93, OP-97). The
-        # error at J = 1 says to leave the spectrum out, or to crop or pad to even sizes.
+        # J = 1 only (M-DATA-2D, OP-8), where the spectrum has no band (OP-93, OP-97). Both
+        # errors say to leave the spectrum out, or to crop or pad.
         pytest.param(
             lambda: Data2D(_field((1, 1, 32, 31)), pbc=True),
             {"J": 1},
@@ -134,8 +134,24 @@ def _frame() -> NDArray[np.bool_]:
             lambda: Data2D(_field((1, 1, 32, 31)), pbc=True),
             {"J": 2},
             ValueError,
-            r"divisible by 2\^\(J-1\).*OP-8.*crop or pad",
+            r"divisible by 2\^\(J-1\).*OP-8.*Use J ≤ 1 with compute_PS=False .*OP-93\), or crop",
             id="odd-J2",
+        ),
+        # The default call: the default J of 17 x 17 is 2.
+        pytest.param(
+            lambda: Data2D(_field((1, 1, 17, 17)), pbc=True),
+            {},
+            ValueError,
+            r"the default J = 2 .*Use J ≤ 1 with compute_PS=False .*OP-93\), or crop",
+            id="odd-default",
+        ),
+        # What the two errors advise.
+        pytest.param(
+            lambda: Data2D(_field((1, 1, 17, 17)), pbc=True),
+            {"J": 1, "compute_PS": False},
+            None,
+            None,
+            id="odd-without-the-spectrum",
         ),
         # The default J of 34 x 34, 3, is refused (OP-8): J = 2, the spectrum at J = 2.
         pytest.param(
