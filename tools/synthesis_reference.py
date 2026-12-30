@@ -44,10 +44,11 @@ HEALPix (``docs/policy/TOLERANCES.md``, "The synthesis references").
 ``parameters``, the JSON of the case, of each backend that generated it (its dtype, device,
 platform and versions) and, per configuration, what the synthesis is given and the settings its
 manifest reports, the same on every backend; ``<config>.input.target``, the target maps
-``(Nb, Nc, *spatial)``; and per backend ``<config>.<backend>.losses``, the loss after each iteration,
-``<config>.<backend>.field``, the fields after them, and ``<config>.<backend>.counts``, the
-iterations and the evaluations of the loss (int64). ``tests/reference/test_synthesis.py`` runs
-each configuration again, with ``synthesize``, and compares.
+``(Nb, Nc, *spatial)``; and per backend ``<config>.<backend>.losses``, the loss after each
+iteration, ``<config>.<backend>.field``, the fields after them, and
+``<config>.<backend>.counts``, the iterations and the evaluations of the loss (int64).
+``tests/reference/test_synthesis.py`` runs each configuration again, with ``synthesize``, and
+compares.
 
 NumPy and the standard library at import; ``estel`` is imported when a synthesis runs.
 """
