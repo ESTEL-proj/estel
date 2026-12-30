@@ -70,7 +70,7 @@ def parameters(case: Case) -> dict[str, Any]:
     """What ``make_reference.raw_statistics`` is given for ``case``: the operator of
     ``bench/_estel.py``, every pair of channels (``cross_matrix=None``). A tensor product has
     the low-pass filter of every block, as ESTEL (maths.md M-LP); the default path
-    (``defaults``) standardises and, on 2D data,
+    (``defaults``) standardises and, on 1D and 2D data,
     computes the spectrum with its defaults, the estimator chosen by the oracle as ESTEL
     chooses it."""
     if case.healpix:

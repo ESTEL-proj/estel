@@ -51,7 +51,7 @@ def replace_global_sum(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[An
 def _operator(data: Data, J: int, **kwargs: Any) -> STOperator:  # noqa: N803
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        options = {"standardize": False, "compute_PS": False if data.ndim == 2 else None}
+        options = {"standardize": False, "compute_PS": False}
         return STOperator(data, J, **{**options, **kwargs})
 
 

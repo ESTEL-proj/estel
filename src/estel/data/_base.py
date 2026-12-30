@@ -81,6 +81,11 @@ class Data:
     names the geometry in saved files (``estel.io``), and :func:`geometry_class` maps it back to
     the class."""
 
+    _has_spectrum: ClassVar[bool] = False
+    """Whether ESTEL computes a power spectrum of these data, a capability the class declares: 1D
+    and 2D data have one (maths.md §1.9, §2.7), with the hook :meth:`_spectrum_grids`; tensor
+    products (LF10) and HEALPix data (LF24) come later."""
+
     __slots__ = ("_array", "_backend", "_mask", "_pbc")
 
     _array: Any
@@ -438,6 +443,20 @@ class Data:
             "geometry overrides it (transfer document, Part II, §12.4)."
         )
 
+    @classmethod
+    def _spectrum_grids(cls, spatial_shape: tuple[int, ...]) -> SpectrumGrids:
+        """The frequencies of the Fourier modes of data of ``spatial_shape``, from which the
+        power spectrum builds its bins (maths.md §1.9, "Frequencies and bins"; transfer document,
+        Part II, §12.4): static, in NumPy. A class method, since the plan of a spectrum holds the
+        class of the data and their shape, not the data. Only the bins of the spectrum call it
+        (``estel.spectra``), for a class that declares :attr:`_has_spectrum`, which implements it
+        (Cartesian: the half plane of the real FFT)."""
+        raise NotImplementedError(
+            "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
+            f"{cls.__name__} does not implement the geometry hook _spectrum_grids: every geometry "
+            "with a power spectrum overrides it (transfer document, Part II, §12.4)."
+        )
+
     def _nyquist_filter(self, x: Any) -> Any:
         """The pre-filter of a synthesis (maths.md M-SYN-NYQ; transfer document, Part II, §12.4),
         applied to the target and to the start: ``x``, an array of this object's backend, ``(Nb, Nc,
@@ -467,6 +486,19 @@ def geometry_class(name: str) -> type[Data]:
             f"no Data subclass declares the geometry {name!r}; known geometries: {known}."
         )
     return _GEOMETRIES[name]
+
+
+class SpectrumGrids(NamedTuple):
+    """What the hook ``_spectrum_grids`` gives the bins of the power spectrum (maths.md §1.9, §2.7),
+    in NumPy, on the modes its Fourier transform keeps: for Cartesian data the half plane of the
+    real FFT, ``(N₁, ⌊N₂/2⌋ + 1)`` or ``(⌊N/2⌋ + 1,)``."""
+
+    radial: NDArray[np.int64]
+    """The radial frequency of each mode, in mode units: round(|(k₁, k₂)|) in 2D, |k₁| in 1D."""
+    weights: NDArray[np.float64]
+    """The number of modes of the full transform that each one stands for: 2 for a mode and its
+    mirror, 1 for a mode that is its own column's mirror (the zero column and, for an even last
+    size, the Nyquist column)."""
 
 
 class DownsampleWeights(NamedTuple):

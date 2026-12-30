@@ -740,7 +740,7 @@ def build_wavelet_plan_with_tables_single_domain(
         data.shape[2:],
         pbc=pbc,
         kernel_size=size,
-        has_spectrum=data._geometry == "2d",
+        has_spectrum=data._has_spectrum,
     )
     n_orientations = _check_n_orientations(default_orientations_cartesian(data) if L is None else L)
     plan = _wavelet_plan_cartesian(

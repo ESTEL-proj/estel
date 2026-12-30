@@ -147,7 +147,7 @@ def _check_case(
     cls = GEOMETRIES[ndim]
     data, second = cls(target, mask=mask, pbc=pbc), cls(other, mask=mask, pbc=pbc)
     options: dict[str, Any] = {"cross_matrix": cross_matrix, "standardize": standardize}
-    estel_options = {**options, "compute_PS": False if ndim == 2 else None}
+    estel_options = {**options, "compute_PS": False}
 
     def oracle(array: NDArray[np.float64], **more: Any) -> dict[str, Any]:
         return spec.spec_apply(array, ndim, pbc, mask, J, L, **options, **more)
@@ -309,7 +309,7 @@ def test_matrix_equals_the_oracle(ndim: int, L: int, pbc: bool, masked: bool, co
 def test_defaults_equal_the_oracle(ndim: int) -> None:
     target, _ = _fields(ndim, 1, 2)
     data = GEOMETRIES[ndim](target, pbc=True)
-    operator = STOperator(data, compute_PS=False if ndim == 2 else None)
+    operator = STOperator(data, compute_PS=False)
     plan = operator.plan
     assert isinstance(plan, STPlanSingleDomain)
     defaults = spec.spec_defaults(target.shape[2:])

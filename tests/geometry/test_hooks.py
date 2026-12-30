@@ -186,6 +186,8 @@ def test_mother_class_hooks_say_to_override() -> None:
         Data._downsample(None, None, None, 0)  # type: ignore[arg-type]
     with pytest.raises(NotImplementedError, match="overrides"):
         Data._crop_weights(None, 0, 0)  # type: ignore[arg-type]
+    with pytest.raises(NotImplementedError, match="overrides"):
+        Data._spectrum_grids((8,))
 
 
 @pytest.mark.maths("M-SYN-NYQ")

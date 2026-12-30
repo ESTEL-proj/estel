@@ -830,7 +830,11 @@ def _can_run(source: Path, case: Case) -> bool:
     """Whether the ESTEL exported at ``source`` can run ``case``: a tensor product needs
     ``STOperatorTensorProd`` (task T3.2) and, masked, the masks of LF8, a HEALPix case
     ``STOperator`` on HEALPix data (task T5.6), a synthesis ``synthesize_from_maps`` (task T6.1,
-    after both); the earlier commits cannot run them."""
+    after both), the default path on 1D data its power spectrum (LF10, #481); the earlier
+    commits cannot run them."""
+    if case.one_d and case.defaults:
+        data = source / "estel" / "data" / "_cartesian.py"
+        return data.is_file() and "_has_spectrum" in data.read_text()
     if case.synthesis_iterations:
         init = source / "estel" / "__init__.py"
         return init.is_file() and "synthesize_from_maps" in init.read_text()
@@ -1013,6 +1017,8 @@ def run_comparison(args: argparse.Namespace) -> Path:
                 if case.tensor_prod
                 else "STOperator on HEALPix data (task T5.6)"
                 if case.healpix
+                else "the power spectrum of 1D data (LF10, #481)"
+                if case.one_d
                 else "synthesize_from_maps (task T6.1)"
             )
             raise BenchError(

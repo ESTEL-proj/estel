@@ -56,7 +56,7 @@ def _field(shape: tuple[int, ...], seed: int = 0) -> NDArray[np.float64]:
 
 
 def _operator(data: Data, J: int, **kwargs: Any) -> STOperator:  # noqa: N803
-    options: dict[str, Any] = {"compute_PS": False if data.ndim == 2 else None}
+    options: dict[str, Any] = {"compute_PS": False}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13
         return STOperator(data, J, **{**options, **kwargs})
