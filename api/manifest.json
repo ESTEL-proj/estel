@@ -199,6 +199,18 @@
       "kind": "function",
       "signature": "() -> str"
     },
+    "estel.plot.coefficients": {
+      "kind": "function",
+      "signature": "(stats: STStatistics | Mapping[str, STStatistics], family: str, *, channel: Sequence[int] | None=None, batch: int | None=None, yscale: str | None=None) -> matplotlib.figure.Figure"
+    },
+    "estel.plot.nyquist_filter": {
+      "kind": "function",
+      "signature": "(data: Data2D, *, channel: int=0, batch: int | None=None) -> matplotlib.figure.Figure"
+    },
+    "estel.plot.spectrum": {
+      "kind": "function",
+      "signature": "(stats: STStatistics | Mapping[str, STStatistics], *, channel: Sequence[int] | None=None, block: int=0, batch: int | None=None, yscale: str | None=None) -> matplotlib.figure.Figure"
+    },
     "estel.set_backend": {
       "kind": "function",
       "signature": "(name: str) -> None"

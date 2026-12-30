@@ -114,7 +114,9 @@ estel/                             # one repository for Python and Rust (transfe
 │   │                              # code (step 2)
 │   ├── diagnostics/               # (step 2, LF11) describe, estimate_memory,
 │   │                              # frequency_response, littlewood_paley
-│   ├── plot/  utils/              # (step 2, LF11)
+│   ├── plot/                      # (step 2, LF11) _coefficients.py, _spectrum.py,
+│   │                              # _nyquist_filter.py, _figures.py (what they share)
+│   ├── utils/                     # (step 2, LF11)
 │   └── _spec/                     # PROTECTED: the NumPy float64 oracle: common.py (what every
 │                                  # geometry shares), cartesian.py, healpix.py, tensor_prod.py,
 │                                  # spectra.py (the 2D spectra); AGENTS.md
