@@ -81,7 +81,12 @@ DTYPE: Literal["float64"] = "float64"
 DEVICE = "cpu"
 MAX_ITER = 10
 SEED = 26
-"""The seed of the Gaussian start of every configuration."""
+"""The seed of the Gaussian start of every configuration but those of ``SEEDS``."""
+SEEDS = {("synthesis_2d", "maps_mean_field_nc2_nb2"): 27}
+"""The seed of the start, by case and configuration, where ``SEED`` gives a synthesis that
+cannot serve as a reference: on PyTorch the rounding of the machine chooses a step of its
+line search, and with it the whole run (``docs/policy/TOLERANCES.md``, "The synthesis
+references", which says how a maintainer checks it before a regeneration)."""
 SETTINGS = (
     "entry",
     "running_shape",
@@ -150,7 +155,7 @@ def parameters(name: str, config: str) -> dict[str, Any]:
         "n_targets": N_TARGETS_MEAN_FIELD if mean_field else n_batch,
         "levels": case.levels,
         "target_seed": case.target_seed,
-        "seed": SEED,
+        "seed": SEEDS.get((name, config), SEED),
         "max_iter": MAX_ITER,
     }
 
