@@ -90,8 +90,19 @@ def test_a_cosine_has_its_closed_form_at_its_physical_frequency(
     assert moved > 1e-3 if n % 2 else moved < RTOL
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({}, id="default"),
+        pytest.param({"J": 5, "Jmin": 1}, id="jmin"),
+        pytest.param({"J": 4, "Jmin": 1, "n_bins": 5}, id="n-bins"),
+        pytest.param({"cross_matrix": np.eye(2, dtype=bool)}, id="auto-spectra"),
+    ],
+)
 @pytest.mark.parametrize(("method", "pbc", "masked"), ESTIMATORS)
-def test_an_even_axis_keeps_the_spectrum_of_m_ps_1d(method: str, pbc: bool, masked: bool) -> None:
+def test_an_even_axis_keeps_the_spectrum_of_m_ps_1d(
+    method: str, pbc: bool, masked: bool, options: dict[str, Any]
+) -> None:
     """On an even N, |k₁| / N is the frequency M-PS-1D reads: the four estimators are unchanged,
     for two maps of two channels, with J_min = 1, its default number of bins and one given, and for
     the pairs of a ``cross_matrix``."""
@@ -99,17 +110,10 @@ def test_an_even_axis_keeps_the_spectrum_of_m_ps_1d(method: str, pbc: bool, mask
     if masked:
         field[:, :, 9:11] = np.nan
         field[1, 0, 20] = np.nan  # missing in one map alone: not observed
-    choices: tuple[dict[str, Any], ...] = (
-        {},
-        {"J": 5, "Jmin": 1},
-        {"J": 4, "Jmin": 1, "n_bins": 5},
-        {"cross_matrix": np.eye(2, dtype=bool)},
-    )
-    for options in choices:
-        found = spec.spec_spectra_frequency_1d(field, pbc, **options)
-        old = spec.spec_spectra_1d(field, pbc, **options)
-        assert found["method"] == old["method"] == method
-        _assert_close(found["PS"].real, old["PS"].real)
+    found = spec.spec_spectra_frequency_1d(field, pbc, **options)
+    old = spec.spec_spectra_1d(field, pbc, **options)
+    assert found["method"] == old["method"] == method
+    _assert_close(found["PS"].real, old["PS"].real)
 
 
 @pytest.mark.parametrize(("n", "J"), [(16, None), (32, None), (33, None), (17, None), (32, 4)])
