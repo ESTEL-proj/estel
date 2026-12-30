@@ -11,7 +11,7 @@ prints each file it writes, its size and the total, and rewrites the manifest fr
 reference files of the directory (``check_reference_manifest.manifest_text``).
 
 **The synthesis references** (card W2; reference, §5.1) are the exception to the oracle:
-syntheses have none, so their references come from ESTEL itself, on the PyTorch backend, on CPU,
+syntheses have none, so their references come from ESTEL itself, one run on each backend, on CPU,
 in float64. Their cases are those of ``tools/synthesis_reference.py`` (``SYNTHESIS_CASES``
 here), which says what each stores; a case is written only when it is named, to the subdirectory
 ``synthesis/`` of the directory, with a manifest of its own, since their counter is
