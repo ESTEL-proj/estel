@@ -79,7 +79,8 @@ tuple(stats.reduce(iso=True).full_grid("S3").shape)
 ```
 
 {py:meth}`~estel.STStatistics.to_vector` flattens the statistics into one real vector, the form
-a loss takes ([M-FLAT](maths.md#m-flat--flattening)):
+a loss takes: the canonical set, without the coefficients that equal another one or its conjugate
+([M-CANON](maths.md#116-canonical-coefficient-set--m-canon)):
 
 ```{code-cell} ipython3
 tuple(stats.to_vector().shape)

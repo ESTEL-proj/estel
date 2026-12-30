@@ -3,13 +3,13 @@
 
 A synthesis looks for fields u whose statistics match those of a target, with STL's settings:
 the pre-filter of the geometry, the standardisation of the target, the
-weighted loss on the complex form of the flattened statistics, the 2D power spectrum included,
+weighted loss on the vector of the canonical set (maths.md M-CANON), the 2D power spectrum included,
 and the L-BFGS of the backend, PyTorch's with STL's settings (M-SYN-TARGET to M-SYN-OPS). The
 Gaussian start is ESTEL's since LF59: a power law fitted on the target on 2D data, a white noise
 with its variance on HEALPix data (M-SYN-INIT); a start that is given is used as in STL. On 2D
 data since LF59, the Nyquist disc is the scale space of the model: the running field has no
 power beyond it at any evaluation, ``var``, the only statistic that sees it there, is out of the
-loss, and a square target is not pre-filtered (M-SYN-LOSS, M-SYN-TARGET). Since LF70 L-BFGS then
+loss, and the target is not pre-filtered (M-SYN-LOSS, M-SYN-TARGET). Since LF70 L-BFGS then
 optimises a variable of which the running field is a filtered copy, of spectral index 2 when the
 field follows the power law of the target; the loss and its statistics are those of the running
 field (M-SYN-PRECOND). What ESTEL adds besides is checkpoints (maths.md §5.8).
@@ -223,14 +223,14 @@ def synthesize_from_maps(
     section 5).
 
     On 2D data the fields have no power beyond the Nyquist disc, the scales the loss
-    constrains: ``var`` is out of the loss, and stays in the statistics (M-SYN-LOSS). A square
-    target is taken as given, not pre-filtered; another is pre-filtered, until LF64. Compare
-    statistics the loss does not hold, the distribution of the pixels for instance, with those
-    of the target filtered to the disc (M-SYN-TARGET). L-BFGS optimises a variable of which the
-    fields are a filtered copy; the filter is such
-    that the variable has the spectral index 2 when the fields follow the power law fitted on
-    the target. The loss and its statistics are those of the fields (M-SYN-PRECOND). The
-    manifest of the result says so (``manifest["preconditioning"]``).
+    constrains, 1/2 cycle per pixel in every direction whatever the shape (M-SYN-NYQ):
+    ``var`` is out of the loss, and stays in the statistics (M-SYN-LOSS). The target is taken
+    as given, not pre-filtered. Compare statistics the loss does not hold, the distribution of
+    the pixels for instance, with those of the target filtered to the disc (M-SYN-TARGET).
+    L-BFGS optimises a variable of which the fields are a filtered copy; the filter is such that
+    the variable has the spectral index 2 when the fields follow the power law fitted on the
+    target. The loss and its statistics are those of the fields (M-SYN-PRECOND). The manifest
+    of the result says so (``manifest["preconditioning"]``).
 
     Parameters
     ----------
@@ -353,10 +353,9 @@ def _maps_setup(
     options: Mapping[str, Any],
 ) -> _MapsSetup:
     """The target and the operators of a synthesis from maps (M-SYN-TARGET, M-SYN-OPS): the
-    target as given, pre-filtered only when it is not square (:func:`_target_array`; LF59),
-    standardised, then its
-    statistics with ``norm="self"``, reweighted and flattened; the running statistics with
-    ``norm="ref"`` and the target's reference. When the running data pass the check of the
+    target as given, not pre-filtered (LF59), standardised, then its statistics with
+    ``norm="self"``, reweighted and flattened; the running statistics with ``norm="ref"`` and
+    the target's reference. When the running data pass the check of the
     target's plan (``STPlan._check_data``: the same shape, ``pbc`` and mask), one operator
     computes both, as STL's two operators with the same settings would (M-SYN-OPS); otherwise,
     with another ``running_shape`` (2D only, OP-101), the running fields have an operator of
@@ -369,7 +368,7 @@ def _maps_setup(
     built, and both receive them; with the target's shape and no J given, the one operator
     takes the defaults of the geometry itself (M-DEF, M-DEF-HEALPIX), which are then the
     smaller of the two."""
-    standardized = standardize_target(backend, _target_array(data), mean_field)
+    standardized = standardize_target(backend, data.array, mean_field)
     target_data = data.with_array(standardized.x)
     running = _running_data(
         type(data), data._meta(), running_shape, data.array.dtype, data.array.device, backend
@@ -409,16 +408,6 @@ def _maps_setup(
     return _MapsSetup(objective, target_op, running_op, standardized)
 
 
-def _target_array(data: Data) -> Any:
-    """The target maps whose statistics the synthesis takes (M-SYN-TARGET, "The target is not
-    pre-filtered"): as given; but on a 2D grid that is not square, pre-filtered. There the
-    pre-filter cuts at the mode number of the shorter side on both axes (OP-54): on the longer
-    axis it removes frequencies that every statistic sees, which the running field cannot have.
-    LF64, which makes the cut the physical disc, removes this case."""
-    square = len(set(data.shape[2:])) == 1
-    return data.array if square else data._nyquist_filter(data.array)
-
-
 def synthesize_from_stats(
     stats: STStatistics,
     *,
@@ -454,9 +443,7 @@ def synthesize_from_stats(
 
     On 2D data the fields have no power beyond the Nyquist disc, ``var`` is out of the loss
     (M-SYN-LOSS), and L-BFGS optimises a variable of which the fields are a filtered copy, as
-    for :func:`synthesize_from_maps` (M-SYN-PRECOND). For maps that are not square, give the
-    statistics of maps filtered to that disc, as :func:`synthesize_from_maps` does: the fields
-    cannot have the power the filter removes on the longer axis (OP-54, LF64).
+    for :func:`synthesize_from_maps` (M-SYN-PRECOND).
 
     Parameters
     ----------
@@ -1092,7 +1079,7 @@ def _settings(
         "tolerance_change": TOLERANCE_CHANGE,
         "weights": weights_of(type(running)),
         # Whether the running field is limited to the Nyquist disc, at its start and at every
-        # evaluation; since LF59 this says nothing of the target (:func:`_target_array`).
+        # evaluation; since LF59 this says nothing of the target, which is not filtered.
         # The pre-filter of M-SYN-NYQ, on 2D data only, tested on the tag as the spectrum: no
         # band-limit on HEALPix in 1.0.0 (OP-77); LF24 updates this line when it brings one.
         "prefilter_nyquist": running._geometry == "2d",
@@ -1116,7 +1103,10 @@ def _check_same_run(
         raise ValueError(
             f"resume_from={str(path)!r} was written by another run: {'; '.join(differ)}. "
             "Resume with the target and the settings of that run; only max_iter, "
-            "checkpoint_every and checkpoint_dir may change."
+            "checkpoint_every and checkpoint_dir may change. If target_sha256 alone differs and "
+            "the target is the same, the checkpoint was probably written by another version of "
+            "ESTEL, with another loss, or on another device or machine: resume there, or start a "
+            "new run."
         )
 
 

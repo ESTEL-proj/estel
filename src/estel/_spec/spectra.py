@@ -1,6 +1,6 @@
 # AGENTS: DO NOT EDIT. Changing this file needs CODEOWNER approval.
-"""The oracle of the power spectrum: sections 1.9 (2D, M-PS-2D) and 2.7 (1D, M-PS-1D) of
-``docs/maths.md``.
+"""The oracle of the power spectrum: sections 1.9 (2D, M-PS-2D), 1.19 (2D and 1D, M-PS-FREQ) and
+2.7 (1D, M-PS-1D) of ``docs/maths.md``.
 
 A second implementation of the mathematics, written to be read against ``docs/maths.md`` rather
 than to be fast (reference, §4.2): float64, NumPy and the standard library only, nothing from the
@@ -26,23 +26,26 @@ over pixels and Fourier modes are NumPy operations.
   data. ``pbc`` is a boolean (OP-4).
 
 The spectrum within the scattering statistics (its reference, its normalisation and its place in
-the flattened vectors) is in ``cartesian`` (``spec_apply``, which calls ``spec_spectra_2d``) and
+the flattened vectors) is in ``cartesian`` (``spec_apply``, which calls
+``spec_spectra_frequency_2d`` on 2D data and ``spec_spectra_frequency_1d`` on 1D data) and
 ``common`` (``spec_reference``, ``spec_normalize``, ``spec_flatten``).
 
 **1D data and tensor products** (LF10), after the 2D functions: the spectrum of 1D data, M-PS-1D
-(``spec_spectrum_bins_1d``, ``spec_borders_1d``, ``spec_spectra_1d``), which ``spec_apply`` calls
-too; and that of tensor products, M-PS-TENSORPROD (``spec_spectrum_bins_tensor_prod``,
+(``spec_spectrum_bins_1d``, ``spec_borders_1d``, ``spec_spectra_1d``), as it was before LF49; and
+that of tensor products, M-PS-TENSORPROD (``spec_spectrum_bins_tensor_prod``,
 ``spec_lowpass_window_tensor_prod``, ``spec_spectrum_method_tensor_prod``,
 ``spec_spectra_tensor_prod``), an entry of ``docs/maths_step2.md`` written ahead of its engine
 (``docs/agents/value_changes.md``): nothing in the reference path calls it.
 
-**The physical frequency of each mode** (LF49), last: M-PS-FREQ, also an entry of
-``docs/maths_step2.md``, ahead of its engine, beside the 2D functions it will replace
-(``spec_mode_frequencies_2d``, ``spec_spectrum_bins_frequency_2d``, ``spec_spectra_frequency_2d``);
-then its 1D axes and its tensor products (``spec_spectrum_bins_frequency_1d``,
-``spec_spectra_frequency_1d``, ``spec_lowpass_window_frequency_tensor_prod``,
-``spec_spectrum_bins_frequency_tensor_prod``, ``spec_spectra_frequency_tensor_prod``), beside the
-functions of LF10. Its frequencies are in cycles per pixel.
+**The physical frequency of each mode** (LF49), last: M-PS-FREQ (§1.19), the spectrum of 2D and 1D
+data that the library computes (``spec_mode_frequencies_2d``, ``spec_spectrum_bins_frequency_2d``,
+``spec_spectra_frequency_2d``; ``spec_spectrum_bins_frequency_1d``, ``spec_spectra_frequency_1d``).
+Its frequencies are in cycles per pixel. The 2D functions of M-PS-2D, the rule of 1.0.0 and of STL,
+stay beside them, compared with STL's fixtures, and so do the 1D functions of M-PS-1D, which give
+the same values on an even size. Then its tensor products
+(``spec_lowpass_window_frequency_tensor_prod``, ``spec_spectrum_bins_frequency_tensor_prod``,
+``spec_spectra_frequency_tensor_prod``), an entry of ``docs/maths_step2.md`` ahead of its engine;
+``spec_spectra_frequency_1d`` calls the last one for a product of one block.
 """
 
 from __future__ import annotations
@@ -968,8 +971,10 @@ def spec_spectra_tensor_prod(
 
 
 # ====================================================================== the physical frequency
-# of each mode (M-PS-FREQ, LF49), ahead of its engine: the 2D functions above stay the oracle of
-# the library until the engine of LF49 lands (``docs/agents/value_changes.md``).
+# of each mode (M-PS-FREQ, LF49): the oracle of the 2D and 1D spectra of the library, which
+# ``spec_apply`` calls. The 2D functions above stay that of 1.0.0, compared with STL's fixtures, and
+# those of M-PS-2D and M-PS-1D give their bins to the blocks of tensor products (M-PS-TENSORPROD)
+# until LF49's task 6 is done on these.
 
 CENTRE_FREQUENCY_2D = 1.0 / (2.0 * math.sqrt(2.0))
 """ξ₀ = 1/(2√2) cycles per pixel, the centre of the 2D wavelets of scale 0 (M-WAV-2D), which
@@ -1168,8 +1173,8 @@ def spec_spectra_frequency_2d(
 
 
 # ---------------------------------------------------------------------- the physical frequency:
-# 1D axes and tensor products (M-PS-FREQ, "1D axes and tensor products"; LF49, task 5), ahead of
-# their engine too.
+# 1D data, the oracle of the library (M-PS-FREQ, "1D data"), and tensor products, ahead of their
+# engine (M-PS-FREQ, "Tensor products", in ``docs/maths_step2.md``); LF49, task 5.
 
 
 def spec_spectrum_bins_frequency_1d(
@@ -1179,7 +1184,7 @@ def spec_spectrum_bins_frequency_1d(
     n_bins: int | None = None,
 ) -> dict[str, Any]:
     """The bins of the spectrum of 1D data of ``spatial_shape`` = (N,), each mode at its physical
-    frequency. Implements M-PS-FREQ ("1D axes and tensor products").
+    frequency. Implements M-PS-FREQ ("1D data").
 
     A mode is the integer k₁, in the layout of ``np.fft.fft``, and its frequency f = |k₁| / N
     cycles per pixel, at most 1/2: every mode is kept. J, J_min, the number of bins, the edges, the
@@ -1248,7 +1253,7 @@ def spec_spectrum_bins_frequency_1d(
 def spec_lowpass_window_frequency_tensor_prod(bins: dict[str, Any], frequency: Array) -> Array:
     """W_φ(f) at each ``frequency``, in cycles per pixel, for a block whose bins are ``bins`` (the
     result of ``spec_spectrum_bins_frequency_2d`` or ``spec_spectrum_bins_frequency_1d``).
-    Implements M-PS-FREQ ("1D axes and tensor products": the low-pass bin of M-PS-TENSORPROD).
+    Implements M-PS-FREQ ("Tensor products": the low-pass bin of M-PS-TENSORPROD).
 
     W_φ(f) = exp(-f² / (2 sigma²)), with sigma = c_0 exp(-hΔ) / h cycles per pixel, h = √(2 ln 2),
     c_0 the centre of the first of the n_b bins of the block and Δ the width of its bins in ln f.
@@ -1269,7 +1274,7 @@ def spec_spectrum_bins_frequency_tensor_prod(
     n_bins: Any = None,
 ) -> dict[str, Any]:
     """The bins of the spectrum of a tensor product, each mode at the physical frequency of its
-    part in each block. Implements M-PS-FREQ ("1D axes and tensor products").
+    part in each block. Implements M-PS-FREQ ("Tensor products").
 
     The arguments are those of ``spec_spectrum_bins_tensor_prod``. Block a has the bins of
     ``spec_spectrum_bins_frequency_2d`` or ``spec_spectrum_bins_frequency_1d`` on its own sizes.
@@ -1332,7 +1337,7 @@ def spec_spectra_frequency_tensor_prod(
     cross_matrix: Any = None,
 ) -> dict[str, Any]:
     """The power spectrum of a tensor product, ``(Nb, Nc, Nc, n'_0, …, n'_{B-1})``, each mode
-    binned at its physical frequency in each block. Implements M-PS-FREQ ("1D axes and tensor
+    binned at its physical frequency in each block. Implements M-PS-FREQ ("Tensor
     products").
 
     The arguments, the choice of estimator, the pairs, the filling, the hard masks, the cropped
@@ -1464,7 +1469,7 @@ def spec_spectra_frequency_1d(
     cross_matrix: Any = None,
 ) -> dict[str, Any]:
     """The power spectrum of 1D data, ``(Nb, Nc, Nc, n_b)``, each mode binned at its physical
-    frequency |k₁| / N. Implements M-PS-FREQ ("1D axes and tensor products").
+    frequency |k₁| / N. Implements M-PS-FREQ ("1D data").
 
     ``array`` is ``(N,)``, ``(Nc, N)`` or ``(Nb, Nc, N)``; the arguments are those of
     ``spec_spectra_1d`` (M-PS-1D), and it raises in the same cases, those of the estimators with

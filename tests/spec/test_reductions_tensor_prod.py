@@ -35,7 +35,8 @@ import pytest
 from estel._spec import cartesian, common, tensor_prod
 from tests._tolerances import ROUNDING
 
-pytestmark = pytest.mark.maths("M-ISO2")
+# In one worker: the tests share ``_case``, ``_iso`` and ``_sets``, computed once per process.
+pytestmark = [pytest.mark.maths("M-ISO2"), pytest.mark.xdist_group("spec_reductions_tensor_prod")]
 SCATTERING = ("S1", "S2", "S3", "S4")
 
 

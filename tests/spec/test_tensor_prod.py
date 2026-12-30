@@ -42,6 +42,7 @@ from tests.parity._compare import (
     read_manifest,
     wavelet_terms_tensor_prod,
     without_changed_s2,
+    without_cross_s1,
     without_removed_means,
 )
 
@@ -198,6 +199,8 @@ def test_scattering_equals_the_fixture(name: str, lowpass: str | None) -> None:
                 found, grid = (
                     without_changed_s2(g, "scattering_tensor_prod", name) for g in (found, grid)
                 )
+            if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+                found, grid = without_cross_s1(found), without_cross_s1(grid)
             assert_parity(found, grid)
     if config.get("standardize", False):
         for key in ("mean_pre_std", "std_pre_std"):
@@ -217,9 +220,10 @@ def _normalised_options() -> dict[str, Any]:
 @cache
 def _store() -> dict[str, Any]:
     """The run ``store`` of ``statistics_tensor_prod``, computed once: the run ``load`` takes its
-    reference. The tests read it and never change it."""
+    reference. The tests read it and never change it. Without the vector, which they do not
+    compare."""
     field = _arrays("statistics_tensor_prod")["field"]
-    return spec.spec_apply_tensor_prod(field, norm="self", flatten=True, **_normalised_options())
+    return spec.spec_apply_tensor_prod(field, norm="self", **_normalised_options())
 
 
 def _normalised_run(run: str) -> dict[str, Any]:
@@ -264,6 +268,8 @@ def test_normalised_statistics_equal_the_fixture(run: str) -> None:
                 without_removed_means(g, "statistics_tensor_prod", SINGLE)
                 for g in (found, expected)
             )
+        if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
+            found, expected = without_cross_s1(found), without_cross_s1(expected)
         assert_parity(found, expected)
 
 

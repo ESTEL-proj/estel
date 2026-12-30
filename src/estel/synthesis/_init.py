@@ -91,12 +91,11 @@ class PowerLaw(NamedTuple):
     """ln A, ``(Nr, Nc)``."""
 
 
-def _frequencies_2d(shape: tuple[int, int], half: bool) -> NDArray[np.float64]:
-    """|f| of each Fourier mode of a 2D field of ``shape``, in cycles per pixel: the full plane
-    of ``fft2``, or the half plane of ``rfft2``."""
+def _frequencies_2d(shape: tuple[int, int]) -> NDArray[np.float64]:
+    """|f| of each Fourier mode of a 2D field of ``shape``, in cycles per pixel, on the full plane
+    of ``fft2``."""
     n1, n2 = shape
-    f2 = np.fft.rfftfreq(n2) if half else np.fft.fftfreq(n2)
-    found: NDArray[np.float64] = np.hypot(np.fft.fftfreq(n1)[:, None], f2[None, :])
+    found: NDArray[np.float64] = np.hypot(np.fft.fftfreq(n1)[:, None], np.fft.fftfreq(n2)[None, :])
     return found
 
 
@@ -116,24 +115,20 @@ def kept_modes_2d(backend: Backend, data: Data) -> NDArray[np.bool_]:
 def binned_unit_law_2d(
     bins: SpectrumBinsCartesian, beta: NDArray[np.float64], kept: NDArray[np.bool_]
 ) -> NDArray[np.float64]:
-    """M_b(β), ``(..., n_b)`` for β of shape ``(...)``: the binned spectrum (M-PS-2D, the ``fft``
+    """M_b(β), ``(..., n_b)`` for β of shape ``(...)``: the binned spectrum (M-PS-FREQ, the ``fft``
     estimator) expected of a Gaussian field of spectrum f^(-β) on the modes ``kept`` by the
     pre-filter (:func:`kept_modes_2d`), the zero mode left out, on the grid of ``bins``.
 
-    The power of the modes is first summed per radial frequency, on which alone the windows
-    depend, so that no array of one window per mode is built."""
-    n1, n2 = bins.spatial_shape
-    f = _frequencies_2d((n1, n2), half=True)
-    inside = kept[:, : n2 // 2 + 1] & (f > 0) & (bins.radial >= 0)
-    radial, weights, log_f = bins.radial[inside], bins.mode_weights[inside], np.log(f[inside])
-    per_radial = np.stack(
-        [
-            np.bincount(radial, weights=weights * np.exp(-b * log_f), minlength=bins.n_max + 1)
-            for b in np.reshape(beta, (-1,))  # one sum per channel and row of the reference
-        ]
-    )
+    One window at a time, so that no array of every window at every mode is built."""
+    n2 = bins.spatial_shape[1]
+    read = np.isfinite(bins.log_frequency) & (bins.mode_weights > 0)  # but the zero mode
+    inside = kept[:, : n2 // 2 + 1] & read
+    log_f = bins.log_frequency[inside]
+    # One row per channel and row of the reference: (n, n_modes).
+    power = bins.mode_weights[inside] * np.exp(-np.reshape(beta, (-1, 1)) * log_f)
+    sums = [np.matmul(power, bins.mode_window(b)[inside]) for b in range(bins.n_bins)]
     found: NDArray[np.float64] = np.reshape(
-        np.matmul(per_radial, bins.windows.T) / bins.norm, (*np.shape(beta), bins.n_bins)
+        np.stack(sums, axis=-1) / bins.norm, (*np.shape(beta), bins.n_bins)
     )
     return found
 
@@ -150,7 +145,7 @@ def fit_power_law_2d(
     cycles per pixel, and at most :data:`STEEPEST_INDEX`; A is the smallest amplitude for which
     the binned spectrum expected of the start, A M_b(β) (:func:`binned_unit_law_2d`), is at
     least PS_b in every bin: it equals PS_b in one bin and exceeds it in the others."""
-    x = np.log(bins.centers_cycles)
+    x = bins.log_centers
     y = np.log(np.asarray(ps, dtype=np.float64))
     dx = x - x.mean()
     beta = np.minimum(-(y * dx).sum(axis=-1) / (dx * dx).sum(), STEEPEST_INDEX)
@@ -196,7 +191,7 @@ def scale_gains_2d(
     smooth = [power(smoothing, 2**i) for i in range(n_scales)]
     before = [np.prod(smooth[:j], axis=0) if j else np.ones(shape) for j in range(n_scales + 1)]
     wavelets = [before[j] * power(kernels, 2**j).mean(axis=0) for j in range(n_scales)]
-    f = _frequencies_2d(shape, half=False)
+    f = _frequencies_2d(shape)
     inside = kept & (f > 0)
     frequencies, index = np.unique(f[inside], return_inverse=True)
     gains = [
@@ -231,8 +226,8 @@ def fit_power_law_s2_2d(s2: NDArray[np.float64], gains: ScaleGains) -> PowerLaw:
     beta = np.zeros(y.shape[:-1])
     if n_scales > 1:
         # ln M_j(β) tilts towards the large scales as β grows, so the slope of the excess falls;
-        # near the bounds this can fail on long grids, where another index is then found, and
-        # the lift below holds all the same (M-SYN-INIT).
+        # near the lower bound this can fail at a large J, where another index is then found,
+        # and the lift below holds all the same (M-SYN-INIT).
         low, high = np.full(beta.shape, BLUEST_INDEX_S2), np.full(beta.shape, STEEPEST_INDEX)
         for _ in range(50):  # an interval of 8, halved to less than 1e-14
             middle = (low + high) / 2
@@ -245,7 +240,7 @@ def fit_power_law_s2_2d(s2: NDArray[np.float64], gains: ScaleGains) -> PowerLaw:
 def power_law_amplitude_2d(law: PowerLaw, shape: tuple[int, int]) -> NDArray[np.float64]:
     """√P at each Fourier mode of a 2D field of ``shape``, ``(Nr, Nc, N1, N2)`` (M-SYN-INIT):
     √A |f|^(-β/2), and 1 at the zero mode, which stays that of the white noise."""
-    f = _frequencies_2d(shape, half=False)
+    f = _frequencies_2d(shape)
     safe = np.where(f > 0, f, 1.0)
     amplitude = np.exp(law.log_amplitude[..., None, None] / 2) * safe ** (
         -law.beta[..., None, None] / 2
@@ -270,7 +265,7 @@ def variable_amplitude_2d(
     that v has a unit expected variance when u is the Gaussian start; 1 at the zero mode; 0 on
     the modes not kept, where u therefore has no power."""
     n1, n2 = kept.shape
-    f = _frequencies_2d((n1, n2), half=False)
+    f = _frequencies_2d((n1, n2))
     inside = kept & (f > 0)
     safe = np.where(inside, f, 1.0)
     scale = np.sqrt(np.where(inside, safe**-standard_index, 0.0).sum() / (n1 * n2))

@@ -1,17 +1,19 @@
 """Cartesian data: ``DataCartesian``, ``Data1D`` and ``Data2D`` (reference, §2.3.1; transfer
 document, Part II, §12.4; maths.md M-DATA-1D, M-DATA-2D).
 
-The two classes share everything but the number of spatial axes and the threshold τ of the
-masked downsampling (maths.md M-DOWN-MASK, OP-12): STL's 1D class inherits from its 2D class
-and differs only there (STL `2D+1D`, `STL_1D_Kernel_Torch`). What they share is the internal
-class ``DataCartesian``: their geometry hooks ``_conv``, ``_downsample``, ``_crop_weights`` and
-``_spectrum_grids``, written for any number of Cartesian axes, the same three along the axes of one
-block of a tensor product, and the capability of being such a block. ``Data2D`` alone has the
-pre-filter of syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
+The two classes share everything but the number of spatial axes. STL's 1D class, which inherits from
+its 2D class (STL `2D+1D`, `STL_1D_Kernel_Torch`), has its own threshold of the masked downsampling
+too, 0.5 for 0.33; ESTEL has one since LF52 (maths.md M-DOWN-MASK-LINEAR, OP-12). What they share is
+the internal class ``DataCartesian``: their geometry hooks ``_conv``, ``_downsample``,
+``_crop_weights`` and ``_spectrum_grids``, written for any number of Cartesian axes, the same three
+along the axes of one block of a tensor product, and the capability of being such a block.
+``Data2D`` alone has the pre-filter of syntheses, ``nyquist_filter`` (maths.md M-SYN-NYQ).
 """
 
 from __future__ import annotations
 
+import functools
+import math
 import warnings
 from numbers import Integral
 from typing import Any, ClassVar, cast
@@ -30,7 +32,7 @@ class DataCartesian(Data):
     §2.3.1): internal, never built itself. It holds what the two share, the construction from an
     array of the grid, the geometry hooks of filtering, downsampling and border crop, and their
     forms along the axes of one block of a tensor product (``DataTensorProd``, maths.md
-    M-NOT-TENSORPROD); a subclass sets ``ndim`` and the threshold of M-DOWN-MASK."""
+    M-NOT-TENSORPROD); a subclass sets ``ndim``."""
 
     ndim: ClassVar[int]
     """The number of spatial axes, a class constant that each subclass sets."""
@@ -196,9 +198,9 @@ class DataCartesian(Data):
     def _downsample(
         self, x: Any, weights: DownsampleWeights, level: int, *, decimate: bool = True
     ) -> Any:
-        """Cartesian ``_downsample``: one step of maths.md M-DOWN, normalised as in M-DOWN-MASK when
-        the data have missing values; :meth:`_downsample_along`, on the spatial axes. ``level``
-        does not matter: the smoothing kernel is the same at every level. With
+        """Cartesian ``_downsample``: one step of maths.md M-DOWN, with the maps of ``weights`` when
+        the data have missing values (M-DOWN-MASK-LINEAR); :meth:`_downsample_along`, on the spatial
+        axes. ``level`` does not matter: the smoothing kernel is the same at every level. With
         ``decimate=False``, the low-pass filter Φ of M-LOWPASS: the same step without its stride.
         """
         self._check_array(x, "_downsample")
@@ -225,8 +227,8 @@ class DataCartesian(Data):
         decimate: bool = True,
     ) -> Any:
         """One Cartesian downsampling step along ``axes`` of ``x``, contiguous and increasing, the
-        axes of the geometry or of one block of a tensor product (maths.md M-DOWN, M-DOWN-MASK;
-        M-NOT-TENSORPROD): every other axis is carried through, none moved. With
+        axes of the geometry or of one block of a tensor product (maths.md M-DOWN,
+        M-DOWN-MASK-LINEAR; M-NOT-TENSORPROD): every other axis is carried through, none moved. With
         ``decimate=False``, the same step at stride 1, whose output keeps the size of ``x``
         (M-LOWPASS, "Realisation"); it takes axes of any size.
 
@@ -235,7 +237,10 @@ class DataCartesian(Data):
         after each of ``axes`` (2 and 3 for the smoothing kernel, OP-2), circular if ``pbc``,
         replicate otherwise; correlated with the smoothing kernel at stride 2; then multiplied by
         the reweighting map. ``valid`` and ``reweight`` are maps of the spatial shape at the
-        input and output levels, broadcast over the leading axes; a tensor product passes none,
+        input and output levels, broadcast over the leading axes, each ``None`` where its part of
+        the step is not done: without ``reweight`` the result is the numerator of
+        M-DOWN-MASK-LINEAR, and without ``valid`` ``x`` is read as it is, a numerator; a tensor
+        product passes none,
         its wavelet operator applies the maps of the product grid around this step. Complex arrays
         are downsampled part by part.
         """
@@ -247,11 +252,6 @@ class DataCartesian(Data):
                 "an internal inconsistency of ESTEL: report it as a bug, with the traceback. "
                 f"{owner}: the kernel has shape {tuple(kernel.shape)}; pass the smoothing kernel "
                 f"of the geometry, smoothing_kernel_cartesian({len(axes)})."
-            )
-        if (valid is None) != (reweight is None):
-            raise ValueError(
-                f"{owner}: pass both the valid input pixels and the reweighting map (data with "
-                "missing values), or neither."
             )
         sizes = tuple(int(x.shape[a]) for a in axes)
         if decimate and any(n % 2 for n in sizes):
@@ -327,19 +327,28 @@ class DataCartesian(Data):
     def _spectrum_grids(cls, spatial_shape: tuple[int, ...]) -> SpectrumGrids:
         """Cartesian ``_spectrum_grids``: the modes of the half plane of the real FFT over the
         spatial axes, k_i in the order of the FFT along every axis but the last, 0 … ⌊N/2⌋ along the
-        last one; their radial frequency round(|k|), which in 1D is |k₁| (maths.md §1.9, §2.7);
-        and their weight, 2, or 1 where the last frequency is 0 or, for an even last size, N/2:
-        a column that is its own mirror. Sizes even or odd (LF61)."""
-        *leading, last = (int(n) for n in spatial_shape)
+        last one; their frequency in cycles per pixel, exact (maths.md §1.19, LF49); whether they
+        are kept, 4 (k₁² N₂² + k₂² N₁²) ≤ N₁² N₂², in integers, so that a mode at 1/2 cycle per
+        pixel is; and their weight, 2, or 1 where the last frequency is 0 or, for an even last
+        size, N/2: a column that is its own mirror. Sizes even or odd (LF61). On 1D data the
+        frequency is |k₁| / N, at most 1/2, so every mode is kept."""
+        sizes = tuple(int(n) for n in spatial_shape)
+        *leading, last = sizes
+        half = np.arange(last // 2 + 1)
         ks = [
-            np.concatenate([np.arange(0, (n + 1) // 2), np.arange(-(n // 2), 0)]).astype(float)
-            for n in leading
+            np.concatenate([np.arange(0, (n + 1) // 2), np.arange(-(n // 2), 0)]) for n in leading
         ]
-        half = np.arange(last // 2 + 1, dtype=float)
-        squares = np.meshgrid(*(k**2 for k in (*ks, half)), indexing="ij")
-        radial = np.rint(np.sqrt(sum(squares[1:], squares[0]))).astype(np.int64)
+        along = np.meshgrid(
+            *(k / n for k, n in zip((*ks, half), sizes, strict=True)), indexing="ij"
+        )
+        frequency = functools.reduce(np.hypot, along)
+        # Σ_i (k_i / N_i)² ≤ 1/4, multiplied by 4 Π_i N_i².
+        product = math.prod(n**2 for n in sizes)
+        terms = (k**2 * (product // n**2) for k, n in zip((*ks, half), sizes, strict=True))
+        squares = np.meshgrid(*terms, indexing="ij")
+        kept = np.less_equal(4 * sum(squares[1:], squares[0]), product)
         columns = np.where((half == 0) | ((last % 2 == 0) & (half == last // 2)), 1.0, 2.0)
-        return SpectrumGrids(radial, np.broadcast_to(columns, radial.shape))
+        return SpectrumGrids(frequency, kept, np.broadcast_to(columns, frequency.shape))
 
     def __repr__(self) -> str:
         n_missing = 0 if self._mask is None else int(self._mask.sum())
@@ -353,20 +362,23 @@ class DataCartesian(Data):
 
 
 def nyquist_mask(shape: tuple[int, int]) -> NDArray[np.bool_]:
-    """The modes kept by the pre-filter (M-SYN-NYQ): k₁² + k₂² ≤ (min(N₁, N₂)/2)², with the
-    integer frequencies of the discrete Fourier transform, -Nᵢ/2 included for even Nᵢ."""
-    n1, n2 = shape
-    k1 = np.fft.fftfreq(n1, d=1.0 / n1)
-    k2 = np.fft.fftfreq(n2, d=1.0 / n2)
-    radius = min(n1, n2) / 2
-    kept: NDArray[np.bool_] = k1[:, None] ** 2 + k2[None, :] ** 2 <= radius**2
+    """The modes kept by the pre-filter (M-SYN-NYQ), on the full plane of ``fft2``: those within
+    1/2 cycle per pixel, (k₁/N₁)² + (k₂/N₂)² ≤ 1/4, computed in integers, 4 (k₁² N₂² + k₂² N₁²) ≤
+    N₁² N₂², so that a mode on the circle is kept; kᵢ are the integer frequencies of the discrete
+    Fourier transform, -Nᵢ/2 included for even Nᵢ. They are the modes that the bins of the 2D
+    spectrum read, with the mean (``DataCartesian._spectrum_grids``; M-PS-FREQ)."""
+    n1, n2 = (int(n) for n in shape)
+    k1, k2 = (np.concatenate([np.arange((n + 1) // 2), np.arange(-(n // 2), 0)]) for n in (n1, n2))
+    squares = k1[:, None] ** 2 * n2**2 + k2[None, :] ** 2 * n1**2
+    kept: NDArray[np.bool_] = 4 * squares <= n1**2 * n2**2
     return kept
 
 
 def nyquist_filter(backend: Backend, x: Any) -> Any:
-    """``x`` with its modes above the Nyquist circle set to 0, on the last two axes (M-SYN-NYQ;
-    STL's ``apply_nyquist_filter``): the real part of the inverse transform of the masked
-    transform. The mask is static, built in NumPy from the spatial shape."""
+    """``x`` with its modes beyond 1/2 cycle per pixel set to 0, on the last two axes (M-SYN-NYQ;
+    STL's ``apply_nyquist_filter``, which on a rectangle cuts at the mode number of the shorter
+    side, OP-54): the real part of the inverse transform of the masked transform. The mask is
+    static, built in NumPy from the spatial shape."""
     xp = backend.xp
     axes = (-2, -1)
     shape = (int(x.shape[-2]), int(x.shape[-1]))
@@ -394,7 +406,6 @@ class Data2D(DataCartesian):
 
     ndim: ClassVar[int] = 2
     """The number of spatial axes of the array, 2."""
-    _nan_threshold: ClassVar[float] = 0.33
     _geometry: ClassVar[str] = "2d"
     _block_tensor_prod: ClassVar[bool] = True
 
@@ -435,7 +446,6 @@ class Data1D(DataCartesian):
 
     ndim: ClassVar[int] = 1
     """The number of spatial axes of the array, 1."""
-    _nan_threshold: ClassVar[float] = 0.5
     _geometry: ClassVar[str] = "1d"
     _block_tensor_prod: ClassVar[bool] = True
 

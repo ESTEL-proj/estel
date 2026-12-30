@@ -11,7 +11,7 @@ prints each file it writes, its size and the total, and rewrites the manifest fr
 reference files of the directory (``check_reference_manifest.manifest_text``).
 
 **The synthesis references** (card W2; reference, §5.1) are the exception to the oracle:
-syntheses have none, so their references come from ESTEL itself, on the PyTorch backend, on CPU,
+syntheses have none, so their references come from ESTEL itself, one run on each backend, on CPU,
 in float64. Their cases are those of ``tools/synthesis_reference.py`` (``SYNTHESIS_CASES``
 here), which says what each stores; a case is written only when it is named, to the subdirectory
 ``synthesis/`` of the directory, with a manifest of its own, since their counter is
@@ -698,6 +698,34 @@ def reduce(stats: Statistics, reductions: Mapping[str, Any]) -> dict[str, Statis
     }
 
 
+def vector_of(stats: Mapping[str, Any], parameters: Mapping[str, Any]) -> Array:
+    """The flat vector of statistics that are not reduced, as ``STStatistics.to_vector`` gives
+    it: the canonical set (M-CANON, "The vector"), for the channel pairs of the configuration. The
+    benchmark flattens the oracle's statistics through it too
+    (``bench/_oracle.py``)."""
+    p = parameters
+    if p["geometry"] == "tensor_prod":
+        # S1 is (Nb, Nc, Nc, *J', *L), J'_a = J_a + 1, each group with one axis per block.
+        blocks = [BLOCK_AXES[b] for b in p["blocks"]]
+        _, n_channels, _, *sizes = np.asarray(stats["S1"]).shape
+        extended, n_orientations = sizes[: len(blocks)], sizes[len(blocks) :]
+        sets = tensor_prod.spec_canonical_sets_tensor_prod(
+            blocks, [n - 1 for n in extended], n_orientations, n_channels, p.get("cross_matrix")
+        )
+        return common.spec_flatten_canonical(dict(stats), sets)
+    # S1 is (Nb, Nc, Nc, J + 1, L): J and L as the statistics hold them, defaults included.
+    _, n_channels, _, n_scales, n_orientations = np.asarray(stats["S1"]).shape
+    if p["geometry"] == "healpix":
+        sets = healpix.spec_canonical_sets_healpix(
+            n_scales - 1, n_orientations, n_channels, p.get("cross_matrix")
+        )
+        return common.spec_flatten_canonical(dict(stats), sets)
+    sets = cartesian.spec_canonical_sets_cartesian(
+        NDIM[p["geometry"]], n_scales - 1, n_orientations, n_channels, p.get("cross_matrix")
+    )
+    return common.spec_flatten_canonical(dict(stats), sets)
+
+
 def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Array]]:
     """The oracle's values of ``configuration``, normalised, keyed ``<run>.<family>``, and its
     reference: the families of each run, those each chain of reductions of ``self`` changes
@@ -711,7 +739,7 @@ def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Ar
         for run in names:
             method = run.removeprefix("spectrum_")
             pairs = np.eye(inputs["field"].shape[1], dtype=bool) if method == "auto" else None
-            spectrum = spectra.spec_spectra_2d(
+            spectrum = spectra.spec_spectra_frequency_2d(  # M-PS-FREQ, as spec_apply (LF49)
                 inputs["field"], p["pbc"], p["J"], p["spectrum"]["Jmin"],
                 p["spectrum"]["n_bins"], method, pairs,
             )  # fmt: skip
@@ -744,7 +772,7 @@ def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Ar
     for chain, stats in chains.items():
         out.update({f"{chain}.{f}": np.asarray(stats[f]) for f in REDUCED[chain]})
     if "vector" in names:
-        out["self.vector"] = common.spec_flatten(runs["self"], flatten_complex=True)
+        out["self.vector"] = vector_of(runs["self"], p)
         if chains:
             last = chains["iso_angular_scale"]
             out["iso_angular_scale.vector"] = common.spec_flatten(last, flatten_complex=True)

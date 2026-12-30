@@ -41,17 +41,24 @@ settings and, in 2D, their operators and references are.
 STL does not compute (maths.md M-LOWPASS): with the spectrum, ESTEL makes 18 iterations and 26
 evaluations where STL makes 20 and 24; on HEALPix, 19 iterations where STL makes 20, with the same
 25 evaluations. In these two cases ``"counts"`` is no longer compared; without the spectrum, the
-2D counts are still STL's.
+2D counts were still STL's.
 
-**Other backends.** STL's L-BFGS is PyTorch's, and so are its counts: the comparisons above are
-those of the PyTorch backend. On JAX the L-BFGS is optax's, with another line search (reference,
-§10.3.3; LF1), and the same three syntheses are checked to run and to converge: at most
-``max_iter`` iterations, losses that never increase, and a last loss at most
-:data:`OTHER_BACKEND_FALL` of the loss after the first iteration. Measured on LF1 (Apple M1 Pro,
-float64, with the preconditioning of LF70), that ratio is 0.030, 0.005 and 0.035 for the three
-cases on JAX, in 20, 20 and 16 iterations, and 0.033, 0.007 and 0.025 on PyTorch, in 20, 18 and
-19. Comparing the syntheses of
-the two backends with each other is the task of cards W2 and W3.
+**LF20.** The loss counts each group of equal coefficients once (maths.md M-CANON, "The vector"), so
+the path of L-BFGS changes in the three cases, and ``"counts"`` is no longer compared without the
+spectrum either. With the loss and the preconditioning of LF59 and LF70 and the bins of LF49 too,
+ESTEL makes 18 iterations and 25 evaluations without the spectrum, where STL makes 20 and 25, 19 and
+25 with it, and 19 and 25 on HEALPix.
+
+**Convergence.** STL's L-BFGS is PyTorch's, and so are its counts: the comparisons above are those
+of the PyTorch backend. On JAX the L-BFGS is optax's, with another line search (reference, §10.3.3;
+LF1). On every backend the three syntheses are checked to run and to converge, which is all that is
+left of their trajectories since LF20: at most ``max_iter`` iterations, losses that never increase,
+and a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured
+with LF20, LF49, LF59 and LF70 together (Apple M1 Pro, float64), that ratio is 0.006, 0.006 and
+0.040 for the three cases on JAX, in 19, 18 and 15 iterations, and 0.008, 0.004 and 0.022 on
+PyTorch, in 18, 19 and 19. The trajectories themselves are compared with the synthesis references
+(``tests/reference/test_synthesis.py``); comparing the syntheses of the two backends with each other
+is the task of cards W2 and W3.
 """
 
 from __future__ import annotations
@@ -80,9 +87,9 @@ from tests.parity._compare import (
 RTOL = PARITY_RTOL["float64"]
 """Relative tolerance on the loss at each iteration: the float64 parity rtol of transfer document,
 Part II, §14.3."""
-OTHER_BACKEND_FALL = 0.1
-"""On another backend than PyTorch, the largest ratio of the last loss to the loss after the
-first iteration: three times the largest measured, 0.035 (module docstring, "Other backends")."""
+LARGEST_FALL = 0.1
+"""The largest ratio of the last loss to the loss after the first iteration, on every backend:
+2.5 times the largest measured, 0.040 (module docstring, "Convergence")."""
 
 pytestmark = pytest.mark.maths(
     "M-SYN-TARGET",
@@ -148,18 +155,16 @@ def _follows_stl(backend: Backend, monkeypatch: pytest.MonkeyPatch, case: str, i
     result = estel.synthesize_from_maps(target, **settings)
     expected = fixture["losses"]
     n_iter, n_evals = (int(n) for n in fixture["counts"])
-    if backend.name != "torch":
-        # STL's L-BFGS is PyTorch's: another backend's takes another path (module docstring,
-        # "Other backends"), and its counts are its own.
-        assert 1 <= result.n_iter <= p["max_iter"]
-        assert np.all(np.diff(result.losses) <= 0)
-        fall = result.losses[-1] / result.losses[0]
-        assert fall <= OTHER_BACKEND_FALL, (
-            f"On {backend.name} the loss of {case} ends at {fall:.3g} of its value after the "
-            f"first iteration, above {OTHER_BACKEND_FALL}: its L-BFGS no longer converges as it "
-            "did (module docstring, 'Other backends')."
-        )
-    elif compares(case, SINGLE, "counts"):
+    assert 1 <= result.n_iter <= p["max_iter"]
+    assert np.all(np.diff(result.losses) <= 0)
+    fall = result.losses[-1] / result.losses[0]
+    assert fall <= LARGEST_FALL, (
+        f"On {backend.name} the loss of {case} ends at {fall:.3g} of its value after the "
+        f"first iteration, above {LARGEST_FALL}: its L-BFGS no longer converges as it "
+        "did (module docstring, 'Convergence')."
+    )
+    # STL's L-BFGS is PyTorch's: another backend's takes another path, and its counts are its own.
+    if backend.name == "torch" and compares(case, SINGLE, "counts"):
         assert (result.n_iter, result.n_evals) == (n_iter, n_evals), (
             f"ESTEL made {result.n_iter} iterations and {result.n_evals} evaluations of the loss, "
             f"STL {n_iter} and {n_evals}: the settings of M-SYN-LBFGS differ."
@@ -191,10 +196,10 @@ def test_operators_and_start_with_the_spectrum(
 ) -> None:
     """The case of ``synthesis_ps_2d`` before L-BFGS (T4.5; M-SYN-OPS, M-SYN-LOSS): both
     operators have J = 4, 9 bins and ``fft``; the target's reference is the fixture's
-    ``var_ref``, ``s2_ref`` and ``ps_ref``; and the loss at the pre-filtered start, the first
-    evaluation of L-BFGS, is STL's, unless removed (``"loss"``, LF33). STL pre-filters its
-    target and ESTEL no longer does (LF59): the target given here is the pre-filtered one, so that
-    the same field is compared. Without L-BFGS, on every backend."""
+    ``var_ref`` and ``s2_ref``, and ``ps_ref`` unless removed (LF49); and the loss at the
+    pre-filtered start, the first evaluation of L-BFGS, is STL's, unless removed (``"loss"``,
+    LF33). STL pre-filters its target and ESTEL no longer does (LF59): the target given here is
+    the pre-filtered one, so that the same field is compared. Without L-BFGS, on every backend."""
     monkeypatch.setattr(_config, "_dtype", "float64")
     fixture = load_fixture("synthesis_ps_2d")
     J, J_PS, n_bins, compute_ps = (int(n) for n in fixture["settings"])  # noqa: N806
@@ -217,7 +222,8 @@ def test_operators_and_start_with_the_spectrum(
     s2_ref = fixture["s2_ref"]  # at the wavelet scales, those of STL (LF6)
     sigma = wavelet_terms(backend.to_numpy(reference.s2_sqrt), s2_ref, "sigma")
     assert_parity(sigma, s2_ref, "float64")
-    assert_parity(backend.to_numpy(reference.ps_sqrt), fixture["ps_ref"], "float64")
+    if compares("synthesis_ps_2d", SINGLE, "PS"):  # removed since LF49 (M-PS-FREQ)
+        assert_parity(backend.to_numpy(reference.ps_sqrt), fixture["ps_ref"], "float64")
     if not compares("synthesis_ps_2d", SINGLE, "loss"):
         return
     start = nyquist_filter(backend, backend.asarray(fixture["start"], "float64"))

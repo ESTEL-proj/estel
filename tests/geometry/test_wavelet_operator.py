@@ -97,8 +97,10 @@ def test_downsample_is_the_hook_step_with_the_maps_of_its_level(
     backend: Backend, ndim: int, masked: bool
 ) -> None:
     """``downsample(x, level)`` is ``_downsample`` with the smoothing kernel and, with missing
-    values, the valid pixels and the reweighting of that step: those of the field, or those of
-    first-layer data, with the ``history`` of the map."""
+    values, the valid pixels where the chain of the map starts, then nothing: numerators
+    (M-DOWN-MASK-LINEAR). ``reweight`` multiplies the numerator of a level by 1 / (1 - f) there, and
+    returns the map itself where its chain starts. For the field, and for first-layer data, with
+    the ``history`` of the map."""
     data = _data(ndim, pbc=False, masked=masked)
     operator = WaveletOperatorSingleDomain(data, 3, 1)
     x = data.array
@@ -115,31 +117,30 @@ def test_downsample_is_the_hook_step_with_the_maps_of_its_level(
             pbc=False,
         )
 
-    def weights(invalid: NDArray[np.bool_] | None, reweight: Any) -> DownsampleWeights:
-        if invalid is None:
-            return DownsampleWeights(s)
-        return DownsampleWeights(
-            s, backend.asarray(~invalid, "bool"), backend.asarray(reweight, dtype)
-        )
+    def start(invalid: NDArray[np.bool_] | None) -> DownsampleWeights:
+        return DownsampleWeights(s, None if invalid is None else backend.asarray(~invalid, "bool"))
 
-    def step(invalid: str, reweight: str, at: Any, key: Any) -> DownsampleWeights:
-        if maps is None:
-            return weights(None, None)
-        found = getattr(maps, invalid)
-        return weights(found if at is None else found[at], getattr(maps, reweight)[key])
+    def values(numerator: Any, reweight: NDArray[np.float64] | None) -> Any:
+        return numerator if reweight is None else numerator * backend.asarray(reweight, dtype)
 
     x1 = operator.downsample(x, 0)
-    _equal(backend, x1, data._downsample(x, step("full_res", "smooth_reweight", None, 1), 0))
+    _equal(backend, x1, data._downsample(x, start(None if maps is None else maps.full_res), 0))
     x2 = operator.downsample(x1, 1)
-    _equal(backend, x2, data._downsample(x1, step("smooth_invalid", "smooth_reweight", 1, 2), 1))
+    _equal(backend, x2, data._downsample(x1, start(None), 1))
     assert tuple(x2.shape) == (2, 3, *(N // 4,) * ndim)
+    assert operator.reweight(x, 0) is x
+    for level, numerator in ((1, x1), (2, x2)):
+        expected = values(numerator, None if maps is None else maps.smooth_reweight[level])
+        _equal(backend, operator.reweight(numerator, level), expected)
 
     u = modulus(operator.apply(x, 0))[:, 0]
     u1 = operator.downsample(u, 0, history=(0,))
-    _equal(backend, u1, data._downsample(u, step("layer1", "wav_reweight", 0, (1, 0)), 0))
+    _equal(backend, u1, data._downsample(u, start(None if maps is None else maps.layer1[0]), 0))
     u2 = operator.downsample(u1, 1, history=(0,))
-    expected = data._downsample(u1, step("wav_invalid", "wav_reweight", (1, 0), (2, 0)), 1)
-    _equal(backend, u2, expected)
+    _equal(backend, u2, data._downsample(u1, start(None), 1))
+    assert operator.reweight(u, 0, history=(0,)) is u
+    expected = values(u2, None if maps is None else maps.wav_reweight[(2, 0)])
+    _equal(backend, operator.reweight(u2, 2, history=(0,)), expected)
 
 
 @pytest.mark.maths("M-CROP", "M-MASK", "M-MEAN")
@@ -262,4 +263,6 @@ def test_wavelet_operator_rejects_bad_arguments(backend: Backend) -> None:
         assert isinstance(plan, WaveletPlanCartesian)  # the plan of 1D and 2D data
         filters = build_wavelet_filters_cartesian(plan, data.backend, "float64", None)
     assert tuple(filters.kernels.shape) == (1, 5)
-    assert not filters.field_down
+    assert not filters.chain_valid
+    assert not filters.chain_reweight
+    assert not filters.lowpass_reweight
