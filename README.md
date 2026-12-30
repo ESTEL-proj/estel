@@ -6,7 +6,9 @@ From the root of a clone of ESTEL, with this branch's files in `<folder>`:
 
     uv run --locked --group docs python <folder>/make_figures.py
 
-It takes ESTEL before (`78cc7a4`, whose tree is `main` with chunk 7) and after (`74c77fe`, the first commit of the branch; no commit since changes a value) from git, runs `worker.py` on each with the same seeds, and writes `turned.png`, `scatter.png` and `numbers.txt`. About one minute on a laptop CPU.
+It takes ESTEL before (`78cc7a4`, whose tree is `main` with chunk 7) and after (`74c77fe`, the first commit of the branch) from git, runs `worker.py` on each with the same seeds, and writes `turned.png`, `scatter.png` and `numbers.txt`. About one minute on a laptop CPU.
+
+Since `74c77fe`, one commit changes values, `bf7a2d6`: the harmonics of `angular_fourier` without `iso` whose last filter is a wavelet are √2 smaller. The figures and `numbers.txt` hold ratios, which do not depend on it: run again on `bf7a2d6`, `numbers.txt` differs by the line that names the commit, `turned.png` is the same file, and 121 of the 1.4 million pixels of `scatter.png` change shade, by rounding.
 
 The fields, periodic, 128 × 128 pixels, J = 5, L = 4, normalised by their own statistics, 64 draws each:
 
