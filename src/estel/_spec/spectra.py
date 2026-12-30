@@ -20,7 +20,9 @@ over pixels and Fourier modes are NumPy operations.
 - Arrays are ``(Nb, Nc, N1, N2)``, real, NaN at the missing pixels; the spectrum is
   ``(Nb, Nc, Nc, n_b)``, complex with a null imaginary part, NaN where no pair is computed
   (c₁ > c₂, or a pair that ``cross_matrix`` leaves out; M-CHAN).
-- Sizes are even (OP-20), ``pbc`` a boolean (OP-4).
+- Sizes are even or odd (OP-20, closed by LF61): on the full plane an odd size needs nothing of
+  its own, since N_k counts the modes of the full plane and the band maps have the shape of the
+  data. ``pbc`` is a boolean (OP-4).
 
 The spectrum within the scattering statistics (its reference, its normalisation and its place in
 the flattened vectors) is in ``cartesian`` (``spec_apply``, which calls ``spec_spectra_2d``) and
@@ -82,18 +84,14 @@ def _check_shape_2d(spatial_shape: tuple[int, ...]) -> tuple[int, int]:
             "data only (M-PS-2D); pass (N1, N2)."
         )
     n1, n2 = (int(n) for n in spatial_shape)
-    if n1 % 2 or n2 % 2:
-        raise ValueError(
-            f"the sizes ({n1}, {n2}) are not even: the power spectrum requires even sizes "
-            "(M-PS-2D, OP-20); crop or pad the data to even sizes."
-        )
     return n1, n2
 
 
 def _radial_index_2d(n1: int, n2: int) -> NDArray[np.int64]:
     """``(N1, N2)``: the radial frequency k = round(|**k**|) of each mode of the full plane, in the
-    layout of ``np.fft.fft2`` (k₁ = 0, 1, …, N₁/2 - 1, -N₁/2, …, -1, and likewise k₂). No tie
-    occurs: a sum of two squares of integers is never the square of a half-integer."""
+    layout of ``np.fft.fft2`` (k₁ = 0, 1, …, ⌈N₁/2⌉ - 1, -⌊N₁/2⌋, …, -1, and likewise k₂; an odd
+    size has no Nyquist mode). No tie occurs: a sum of two squares of integers is never the square
+    of a half-integer."""
     k1 = np.rint(np.fft.fftfreq(n1) * n1)
     k2 = np.rint(np.fft.fftfreq(n2) * n2)
     out: NDArray[np.int64] = np.rint(np.hypot(k1[:, None], k2[None, :])).astype(np.int64)
@@ -106,8 +104,8 @@ def spec_spectrum_bins_2d(
     Jmin: int = 0,  # noqa: N803
     n_bins: int | None = None,
 ) -> dict[str, Any]:
-    """The bins of the spectrum of data of ``spatial_shape`` = (N1, N2). Implements M-PS-2D
-    ("Frequencies and bins", and the border β_b of ``pbc_mask``).
+    """The bins of the spectrum of data of ``spatial_shape`` = (N1, N2), even or odd. Implements
+    M-PS-2D ("Frequencies and bins", and the border β_b of ``pbc_mask``).
 
     ``J`` is the J of the operator, by default ⌊log₂ N_max⌋ - 1; ``Jmin`` is J_min, with
     0 ≤ J_min ≤ J - 2; ``n_bins`` is n_b, by default max(4, round(3 (J - 1 - J_min))). In mode
@@ -268,8 +266,9 @@ def spec_spectra_2d(
 
     - ``fft``: P(k) = (1/N_k) Σ_{round(|**k**|)=k} Re(x̂_{c1}(**k**) conj(x̂_{c2}(**k**))), then
       PS_b = Σ_k N_k W_b(k) P(k) / Z_b;
-    - the band maps f_b = IFFT2(x̂ √W_b(round(|**k**|))), √W_b = 0 beyond N_max, orthonormal; their
-      real part (the imaginary part is rounding);
+    - the band maps f_b = IFFT2(x̂ √W_b(round(|**k**|))), √W_b = 0 beyond N_max, orthonormal, of
+      the shape (N1, N2) of the data, even or odd; their real part (the imaginary part is
+      rounding);
     - ``pbc_mask``: PS_b = N_pix / Σ_n M_b[n] · (1/Z_b) Σ_n M_b[n] f_{b,c1}[n] f_{b,c2}[n], M_b
       the hard mask of border β_b;
     - ``nan_mask``: each map has its missing pixels filled with the mean of its valid pixels,

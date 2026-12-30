@@ -92,7 +92,9 @@ class STOperator:
         1.0.0, where ``None`` (the default) leaves it out and True raises. It is computed
         on the field after the standardisation, with the channel pairs of ``cross_matrix``,
         over the band of the operator's J, given or by default: the centres of its scales 0 to
-        J - 1 (maths.md §1.9, "Range"); it needs even sizes (OP-20) and J ≥ 2 + Jmin (OP-93).
+        J - 1 (maths.md §1.9, "Range"); it needs J ≥ 2 + Jmin (OP-93). The spectrum itself takes
+        even and odd sizes (LF61), but the scattering statistics computed with it need sizes
+        divisible by 2^(J-1) (OP-8), so even sizes here, since J ≥ 2 (OP-97).
     n_bins : int or None
         The number of bins of the spectrum: by default max(4, round(3 (J - 1 - Jmin))).
     Jmin : int
