@@ -60,7 +60,7 @@ CHECK_MAX_ITER = 12
 """The ``max_iter`` of the check's run. L-BFGS also stops at ⌊5 x ``max_iter`` / 4⌋ evaluations
 of the loss (M-SYN-LBFGS): in float64, ``max_iter=11`` stops after 9 iterations, and
 ``max_iter=12`` (15 evaluations) after 11, bit for bit the first 11 iterations of a longer run.
-Until LF20 changed the loss, ``max_iter=12`` stopped after 10; none stops after 10 now."""
+Until LF59 and LF70, ``max_iter=12`` stopped after 10; none stops after 10 now."""
 CHECK_DTYPE = "float64"
 """The dtype of the check's run: in float64, rounding moves the map by about 1e-15 and a change of
 the statistics by 1e-3 or more (measured at iteration 10, on PR #403)."""

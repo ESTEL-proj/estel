@@ -12,7 +12,7 @@ iterations, the map at iteration 11 and the 11 losses with ``assets/demo/check.n
 ``make demo`` writes with the GIFs. The run takes ``max_iter=12``: L-BFGS also stops at
 ⌊5 x ``max_iter`` / 4⌋ evaluations of the loss (M-SYN-LBFGS), and in float64 ``max_iter=11``
 stops after 9 iterations, ``max_iter=12`` (15 evaluations) after 11, those of a longer run (10
-until LF20 changed the loss).
+until LF59 and LF70).
 
 Eleven iterations see no change of a default that acts later, such as ``history_size`` (50): the
 check also compares the defaults of ``synthesize_from_maps`` that the demonstration relies on
