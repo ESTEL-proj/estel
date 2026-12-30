@@ -180,6 +180,7 @@ class TestToXarray:
             "geometry": "Data2D",
             "J": 2,
             "L": 2,
+            "standardize": "True",
             "norm": "self",
             "reductions": "none",
             "statistics_reference": estel.STATISTICS_REFERENCE,

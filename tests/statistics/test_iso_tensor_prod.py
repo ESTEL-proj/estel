@@ -243,6 +243,26 @@ def test_the_blocks_are_checked(iso: Any, error: type[Exception], message: str) 
         _statistics("2D+1D").reduce(iso=iso)
 
 
+@pytest.mark.parametrize(
+    ("case", "iso", "name"),
+    [
+        ("2D+1D", True, "iso over block 0"),
+        ("2D+1D", (0,), "iso over block 0"),
+        ("2D+1D", (1,), "iso over block 1"),
+        ("2D+1D", (1, 0), "iso over blocks 0, 1"),
+        ("1D+1D", True, "iso over no block"),
+    ],
+)
+def test_the_reduction_is_named_with_the_blocks_averaged(case: str, iso: Any, name: str) -> None:
+    """In the ``repr`` and in the attributes of the export: the statistics of two averages over
+    other blocks do not read alike, and ``True`` says which blocks it takes."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # time reversal
+        reduced = _statistics(case).reduce(iso=iso)
+    assert f", reductions={name}, backend=" in repr(reduced)
+    assert reduced.select("S1").to_xarray().attrs["reductions"] == name
+
+
 def test_no_block_and_the_other_reductions() -> None:
     """An empty sequence averages over no block; a sequence is for tensor products alone; the two
     other reductions keep the error of OP-44."""
@@ -257,7 +277,8 @@ def test_no_block_and_the_other_reductions() -> None:
         with pytest.raises(ValueError, match=r"OP-44.*LF68"):
             stats.reduce(iso=True, **{reduction: True})
     with pytest.raises(
-        ValueError, match=re.escape("already reduced (iso)") + r".*reduce\(iso=True\)\."
+        ValueError,
+        match=re.escape("already reduced (iso over block 0)") + r".*reduce\(iso=True\)\.",
     ):
         stats.reduce(iso=True).reduce(iso=True)
     data = Data2D(np.random.default_rng(0).standard_normal((1, 1, 16, 16)), pbc=True)
