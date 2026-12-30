@@ -115,7 +115,11 @@ def test_crafted_violation_fails(
     tmp_path: Path, extra: dict[str, str], manifest: dict[str, dict[str, str]], message: str
 ) -> None:
     root = make_repo(tmp_path, manifest, extra)
-    result = run_main(api_manifest.main, "--check", "--root", str(root))
+    args = ("--check", "--root", str(root))
+    if extra:
+        result = run_main(api_manifest.main, *args)
+    else:  # the name removed, run as CI runs the tool: its exit status reaches the process
+        result = run_tool("api_manifest.py", *args)
     assert result.returncode == 1
     assert message in result.stderr
 

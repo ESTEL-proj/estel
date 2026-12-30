@@ -371,8 +371,9 @@ def _warm_up(backend: Backend) -> None:
 
 def once(function: Callable[..., np.ndarray]) -> Callable[..., np.ndarray]:
     """``function``, a pure function that returns an array, computed once per process for each
-    value and type of its arguments. Each call returns an array of its own, so that a caller that
-    changes it changes no other's; an error is raised again at each call, never kept."""
+    value of its arguments. Each call returns an array of its own, so that a caller that changes it
+    changes no other's; an error is raised again at each call, never kept. A call with an argument
+    that cannot be hashed, such as a list, is computed each time."""
     kept = functools.lru_cache(maxsize=None, typed=True)(function)
 
     @functools.wraps(function)
@@ -380,7 +381,7 @@ def once(function: Callable[..., np.ndarray]) -> Callable[..., np.ndarray]:
         try:
             hash((args, *kwargs.values()))
         except TypeError:
-            return function(*args, **kwargs)  # its own error, for an argument it refuses
+            return function(*args, **kwargs)
         return kept(*args, **kwargs).copy()
 
     return call
@@ -392,11 +393,9 @@ def _tables_once(pytestconfig: pytest.Config) -> Generator[None, None, None]:
     never on the data, and that its tests asked for thousands of times, about a tenth of its CPU
     time: the 2D wavelet bank that every operator builds, by FFTs of 256 x 256 whatever the
     data, and the padded fraction of the oracle's crop (M-CROP). ESTEL's and the oracle's own
-    functions compute them (``once``). The full tier computes them at every call, and so does a
-    test that imports ``bump_steerable_2d`` by its name, as those of the bank do: the tests are
-    collected before this replaces the names that ``wavelet_bank_cartesian`` and
-    ``spec_crop_width_cartesian`` read. A test that changes what these functions read (none does)
-    must replace the function too."""
+    functions compute them (``once``), so a fault in either is seen as before. The full tier
+    computes them at every call. A test that changes what these functions read (none does) must
+    replace the function too."""
     if _tier(pytestconfig) != "fast":
         yield
         return

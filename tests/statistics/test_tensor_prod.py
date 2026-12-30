@@ -419,7 +419,6 @@ def _layout_and_tables(plan: STPlanTensorProd) -> tuple[_layout.Layout, Any]:
     return layout, tables
 
 
-@pytest.mark.xdist_group("three_block_layout")
 def test_three_block_layout_holds_fewer_static_elements_than_coefficients() -> None:
     """The static arrays of the layout of a small three-block tensor product and of the tables
     of its normalisation hold fewer elements than the coefficients the layout stores: one row
@@ -451,7 +450,6 @@ def _canonical_counts(*J: int) -> tuple[int, int]:  # noqa: N803 (maths.md notat
     return kept, floats
 
 
-@pytest.mark.xdist_group("three_block_layout")
 def test_three_block_layout_allocates_no_full_grid() -> None:
     """Building the layout of a small three-block tensor product and the tables of its
     normalisation allocates nothing the size of its full grid, not even a boolean mask (decision
