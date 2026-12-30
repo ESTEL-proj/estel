@@ -162,7 +162,7 @@ def squares(before, after, plt, report):
     for ax in axes[-1]:
         ax.set_xlabel("frequency of the bin (cycles per pixel)", color=MUTED, fontsize=10)
     axes[0][0].legend(frameon=False, fontsize=9.5, loc="lower right", labelcolor=INK)
-    fig.text(0.01, 0.965, "Square maps: what the rounding of the frequencies did to each bin",
+    fig.text(0.01, 0.965, "Square maps: the bias of each bin, before and after",
              color=INK, fontsize=13)
     fig.text(0.01, 0.93, "Expected spectrum over the true one, without noise: each Fourier mode has "
              "exactly the power P(f).", color=MUTED, fontsize=10)
