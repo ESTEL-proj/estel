@@ -153,6 +153,10 @@
       "kind": "method",
       "signature": "(self, mask_st: Any=None) -> Any"
     },
+    "estel.STStatistics.to_xarray": {
+      "kind": "method",
+      "signature": "(self) -> xarray.Dataset"
+    },
     "estel.SYNTHESIS_REFERENCE": {
       "kind": "constant"
     },

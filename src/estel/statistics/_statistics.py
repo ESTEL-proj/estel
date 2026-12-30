@@ -28,7 +28,7 @@ import math
 import os
 import warnings
 from collections.abc import Sequence
-from typing import Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -69,6 +69,10 @@ from ._reductions import ORIENTATION_AXES, SCALE_AXES, SCALES
 from ._reductions import angular_fourier as reduce_angular_fourier
 from ._reductions import iso as reduce_iso
 from ._reductions import scale_cosine as reduce_scale_cosine
+from ._xarray import to_dataset
+
+if TYPE_CHECKING:
+    import xarray
 
 
 class _Reductions(NamedTuple):
@@ -390,6 +394,30 @@ class STStatistics:
             return vector
         keep = _mask_positions(mask_st, int(vector.shape[0]))
         return xp.take(vector, constant(backend, keep, vector, "int32"), axis=0)
+
+    def to_xarray(self) -> xarray.Dataset:
+        """The statistics as an xarray ``Dataset``, to inspect them with its tools.
+
+        One variable per family, named as it: its :meth:`full_grid` in NumPy, NaN where no
+        coefficient exists, complex for S1 to S4 and PS. The first axis is ``batch``; the others
+        have the names of :meth:`select`, those of the reduced statistics after :meth:`reduce`.
+        On a tensor product each scale and orientation axis is one axis per block, ``j[0]``,
+        ``j[1]``, … (their names are not final: LF44).
+
+        Each named axis has its original positions as coordinate, so that a selection keeps its
+        indices: the last scale is the low-pass scale J, and c1 = 1, c2 = 0 is a channel pair. The
+        power spectrum has a second coordinate along ``bin``, :attr:`bin_centers`, in cycles per
+        pixel. The attributes give the geometry, J, L, ``norm``, the reductions and
+        ``STATISTICS_REFERENCE``. The normalisation reference and the moments removed by
+        ``standardize`` are not exported: :meth:`save` keeps them.
+
+        The values are copied to the memory of the host, without gradient. The full grids are
+        dense: on a tensor product, families that would take together over 2 GiB are refused;
+        :meth:`select` some of them, or a channel pair, first.
+
+        It needs xarray, an optional dependency: ``pip install 'estel[xarray]'``.
+        """
+        return to_dataset(self, _applied(self._reductions))
 
     def _to_loss_vector(
         self,

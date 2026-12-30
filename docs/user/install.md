@@ -18,6 +18,12 @@ The experimental JAX backend needs JAX and, for syntheses, optax, whose L-BFGS i
 pip install "estel[jax]"
 ```
 
+The extra `xarray` installs xarray, which {py:meth}`~estel.STStatistics.to_xarray` alone needs:
+
+```bash
+pip install "estel[xarray]"
+```
+
 With jaxlib 0.10.2, on some x86-64 CPUs without AVX-512 (seen on the AMD EPYC 7763), a float32
 computation on the JAX backend can crash the Python process with a segmentation fault ("Fatal
 Python error: Segmentation fault"). The crash is inside XLA, not in ESTEL. There are two ways out:
