@@ -1,16 +1,17 @@
-"""The demonstration of the README: a 2D synthesis of the turbulence map, as two GIFs.
+"""The demonstration of the README: 2D syntheses of the turbulence map and of smooth blobs, as
+two GIFs.
 
 Run it with ``make demo``. It writes three files beside it:
 
-- ``synthesis-light.gif`` and ``synthesis-dark.gif``: the initial noise, the final synthesis and
-  the target, with the running map sliding in front of them, from the noise onto the final
-  synthesis; one GIF for a light page, one for a dark page (``THEMES``), each with a transparent
-  background;
-- ``check.npz``: the map at iteration 11 and the 11 losses of the same call in float64, and the
-  defaults of ``synthesize_from_maps`` that the demonstration relies on, which the check
-  ``tests/synthesis/test_demo.py`` compares with.
+- ``synthesis-light.gif`` and ``synthesis-dark.gif``: a row for each target, the turbulence map
+  above and the blobs under it, with the initial noise, the final synthesis and the target; the
+  two running maps slide together in front of them, from the noise onto the final synthesis; one
+  GIF for a light page, one for a dark page (``THEMES``), each with a transparent background;
+- ``check.npz``: the map at iteration 11 and the 11 losses of the same call in float64, on the
+  turbulence map alone, and the defaults of ``synthesize_from_maps`` that the demonstration
+  relies on, which the check ``tests/synthesis/test_demo.py`` compares with.
 
-The synthesis is the path of a user: ``estel.synthesize_from_maps`` on the target, with its
+Each synthesis is the path of a user: ``estel.synthesize_from_maps`` on the target, with its
 defaults (100 iterations, seed 0), on CPU, in float32, with one argument more, an explicit start
 ``init``. The public API does not give back its default start, and the GIF shows the start. The
 start is a Gaussian white noise of fixed seed, which the synthesis pre-filters (maths.md
@@ -36,7 +37,7 @@ import sys
 import tempfile
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -50,8 +51,19 @@ CHECK = HERE / "check.npz"
 TARGET_FILE = REPO / "tests" / "reference" / "statistics_default_2d.npz"
 TARGET_KEY = "turbulence.input.field"
 
+# The other target: smooth Gaussian bumps on a periodic 64 x 64 map, and a weak white noise.
+BLOBS_SEED = 1767
+"""The seed of NumPy's generator that draws the centres of the blobs, then their noise, chosen
+among the first 3000: its centres are 16 pixels or more from one another and 8 or more from the
+edges of the map."""
+N_BLOBS = 6
+BLOBS_WIDTH = 3.0
+"""The standard deviation of each bump, in pixels."""
+BLOBS_NOISE = 1e-3
+"""The standard deviation of the noise, the height of a bump being 1."""
+
 START_SEED = 0
-"""The seed of NumPy's generator that draws the explicit start."""
+"""The seed of NumPy's generator that draws the explicit start, the same for both targets."""
 MAX_ITER = 100
 """The iterations of the demonstration: the default of ``synthesize_from_maps``."""
 CHECK_ITER = 11
@@ -83,10 +95,11 @@ FIRST_MS = 40
 SCALE = 4  # a pixel of the map is drawn as SCALE x SCALE pixels: 256 for 64
 MARGIN = 8
 SPACE = 64  # between two panels
+ROW_SPACE = 28  # between the maps of the two rows
 CONTOUR = 4  # the contour around each map
 TITLE_SIZE = 22
 TITLE_GAP = 12  # from a title's baseline to the map above it, or from a map to the title under it
-TITLE_ROW = 38  # the row of the titles, above the maps and under them
+TITLE_ROW = 38  # the row of the titles, above the upper maps and under the lower ones
 THEMES = {
     "light": {"background": (0xFF, 0xFF, 0xFF), "gray": (0x4A, 0x51, 0x68)},
     "dark": {"background": (0x0D, 0x11, 0x17), "gray": (0xA9, 0xAF, 0xC6)},
@@ -106,6 +119,19 @@ def target_map() -> np.ndarray:
         return np.asarray(stored[TARGET_KEY][0, 0], dtype=np.float64)
 
 
+def blobs_map() -> np.ndarray:
+    """The second target: ``N_BLOBS`` Gaussian bumps of height 1 at random places of a periodic
+    map, and a weak white noise, a ``(64, 64)`` float64 array."""
+    rng = np.random.default_rng(BLOBS_SEED)
+    n = 64
+    y, x = np.indices((n, n))
+    out = np.zeros((n, n))
+    for cy, cx in rng.uniform(0, n, (N_BLOBS, 2)):
+        dy, dx = (y - cy + n / 2) % n - n / 2, (x - cx + n / 2) % n - n / 2
+        out += np.exp(-(dy**2 + dx**2) / (2 * BLOBS_WIDTH**2))
+    return out + BLOBS_NOISE * rng.standard_normal((n, n))
+
+
 # The README shows the call of start() and synthesize() as a user writes it: change them together.
 def start(shape: tuple[int, int]) -> np.ndarray:
     """The explicit start: a Gaussian white noise of unit variance, in float32, the dtype of the
@@ -113,12 +139,15 @@ def start(shape: tuple[int, int]) -> np.ndarray:
     return np.random.default_rng(START_SEED).standard_normal(shape).astype(np.float32)
 
 
-def synthesize(max_iter: int, checkpoint_dir: Path | None = None) -> Any:
-    """The demonstration's call, ``max_iter`` iterations: on the default device and in the
+def synthesize(
+    max_iter: int, checkpoint_dir: Path | None = None, target: np.ndarray | None = None
+) -> Any:
+    """The demonstration's call, ``max_iter`` iterations, on ``target``, by default the
+    turbulence map, the one the check runs: on the default device and in the
     default dtype, which the caller sets (CPU; float32 for the GIF, float64 for the check). With
     ``checkpoint_dir``, the running map of every iteration is written there; checkpoints do not
     change the run."""
-    target = target_map()
+    target = target_map() if target is None else target
     checkpoints: dict[str, Any] = (
         {} if checkpoint_dir is None else {"checkpoint_every": 1, "checkpoint_dir": checkpoint_dir}
     )
@@ -198,40 +227,58 @@ def title_font(size: int) -> Any:
     return ImageFont.truetype(str(dejavu), size)
 
 
-def make_gif(
-    initial: np.ndarray,
-    running: dict[int, np.ndarray],
-    final: np.ndarray,
-    target: np.ndarray,
-    theme: str,
-) -> Path:
+class Row(NamedTuple):
+    """The maps of one target, in its units: a row of the GIF."""
+
+    initial: np.ndarray
+    running: dict[int, np.ndarray]
+    final: np.ndarray
+    target: np.ndarray
+
+
+def make_row(target: np.ndarray) -> Row:
+    """Run the synthesis of ``target`` and return its row."""
+    with tempfile.TemporaryDirectory() as tmp:
+        result = synthesize(MAX_ITER, Path(tmp), target)
+        if result.n_iter != MAX_ITER:
+            sys.exit(
+                f"A demonstration stopped after {result.n_iter} iterations, not {MAX_ITER}: "
+                "its GIF needs every iteration up to 100. Look at what changed in the stopping "
+                "rules of the synthesis (maths.md M-SYN-LBFGS)."
+            )
+        final = to_numpy(result.field).astype(np.float64)
+        running, sigma, mu = running_maps(Path(tmp), final)
+    initial = nyquist(start(target.shape).astype(np.float64)) * sigma + mu
+    return Row(initial, running, final, target)
+
+
+def make_gif(rows: list[Row], theme: str) -> Path:
     """Write ``synthesis-<theme>.gif`` and return its path.
 
-    Three panels, 64 pixels apart: ``INITIAL NOISE``, ``FINAL SYNTHESIS``, ``TARGET``, each map
-    in a gray contour. The running map is drawn in front, in the same contour, ``ITERATION k``
-    under it; it slides by frame from the place of the initial noise onto the place of the final
-    synthesis. One colour scale for every map: the target's 0.5 and 99.5 percentiles. The theme
-    gives the gray and the background, which is transparent in the GIF (``THEMES``).
+    Three columns, 64 pixels apart, titled once, above the upper row: ``INITIAL NOISE``, ``FINAL
+    SYNTHESIS``, ``TARGET``, each map in a gray contour. The running map of each row is drawn in
+    front, in the same contour, and the rows slide together, by frame, from the place of the
+    initial noise onto the place of the final synthesis, one ``ITERATION k`` under the lower one.
+    One colour scale for the maps of a row: its target's 0.5 and 99.5 percentiles; but the rows
+    start from the same noise, which has the colours of the upper row in both. The theme gives the
+    gray and the background, which is transparent in the GIF (``THEMES``).
     """
     from matplotlib import colormaps
     from PIL import Image, ImageDraw
 
     background, gray = THEMES[theme]["background"], THEMES[theme]["gray"]
     colour_map = colormaps[COLOUR_MAP]
-    lo, hi = np.percentile(target, [0.5, 99.5])
-    side = target.shape[0] * SCALE
+    side = rows[0].target.shape[0] * SCALE
     font = title_font(TITLE_SIZE)
 
-    def tile(x: np.ndarray) -> Image.Image:
+    def tile(x: np.ndarray, row: Row) -> Image.Image:
+        lo, hi = np.percentile(row.target, [0.5, 99.5])
         rgb = (colour_map(np.clip((x - lo) / (hi - lo), 0.0, 1.0))[..., :3] * 255).astype(np.uint8)
         return Image.fromarray(np.repeat(np.repeat(rgb, SCALE, axis=0), SCALE, axis=1))
 
-    def contour(draw: ImageDraw.ImageDraw, x0: int) -> None:
+    def contour(draw: ImageDraw.ImageDraw, x0: int, y0: int) -> None:
         draw.rectangle(
-            [
-                (x0 - CONTOUR, y_map - CONTOUR),
-                (x0 + side + CONTOUR - 1, y_map + side + CONTOUR - 1),
-            ],
+            [(x0 - CONTOUR, y0 - CONTOUR), (x0 + side + CONTOUR - 1, y0 + side + CONTOUR - 1)],
             outline=gray,
             width=CONTOUR,
         )
@@ -239,30 +286,33 @@ def make_gif(
     x_initial = MARGIN
     x_final = x_initial + side + SPACE
     x_target = x_final + side + SPACE
-    y_map = TITLE_ROW
+    y_maps = [TITLE_ROW + i * (side + ROW_SPACE) for i in range(len(rows))]
     width = x_target + side + MARGIN
-    height = y_map + side + TITLE_ROW + MARGIN
+    height = y_maps[-1] + side + TITLE_ROW + MARGIN
 
     base = Image.new("RGB", (width, height), background)
     draw = ImageDraw.Draw(base)
-    for x0, title, x in (
-        (x_initial, "INITIAL NOISE", initial),
-        (x_final, "FINAL SYNTHESIS", final),
-        (x_target, "TARGET", target),
-    ):
-        base.paste(tile(x), (x0, y_map))
-        contour(draw, x0)
-        draw.text((x0 + side // 2, y_map - TITLE_GAP), title, fill=gray, font=font, anchor="ms")
+    columns = ((x_initial, "INITIAL NOISE"), (x_final, "FINAL SYNTHESIS"), (x_target, "TARGET"))
+    for x0, title in columns:
+        at = (x0 + side // 2, y_maps[0] - TITLE_GAP)
+        draw.text(at, title, fill=gray, font=font, anchor="ms")
+    noise = tile(rows[0].initial, rows[0])
+    for row, y0 in zip(rows, y_maps, strict=True):
+        images = (noise, tile(row.final, row), tile(row.target, row))
+        for (x0, _), image in zip(columns, images, strict=True):
+            base.paste(image, (x0, y0))
+            contour(draw, x0, y0)
 
     frames = [base]  # the static panels alone, under every frame (disposal below)
     for i, k in enumerate(FRAMES):
         frame = base.copy()
         draw = ImageDraw.Draw(frame)
         x0 = round(x_initial + (x_final - x_initial) * i / (len(FRAMES) - 1))
-        frame.paste(tile(running[k]), (x0, y_map))
-        contour(draw, x0)
+        for row, y0 in zip(rows, y_maps, strict=True):
+            frame.paste(tile(row.running[k], row), (x0, y0))
+            contour(draw, x0, y0)
         draw.text(
-            (x0 + side // 2, y_map + side + TITLE_GAP),
+            (x0 + side // 2, y_maps[-1] + side + TITLE_GAP),
             f"ITERATION {k}",
             fill=gray,
             font=font,
@@ -374,17 +424,7 @@ def _image_data(gif: bytes) -> bytes:
 def main() -> None:
     estel.set_default_device("cpu")
     estel.set_default_dtype("float32")
-    target = target_map()
-    with tempfile.TemporaryDirectory() as tmp:
-        result = synthesize(MAX_ITER, Path(tmp))
-        if result.n_iter != MAX_ITER:
-            sys.exit(
-                f"The demonstration stopped after {result.n_iter} iterations, not {MAX_ITER}: "
-                "its GIF needs every iteration up to 100. Look at what changed in the stopping "
-                "rules of the synthesis (maths.md M-SYN-LBFGS)."
-            )
-        final = to_numpy(result.field).astype(np.float64)
-        running, sigma, mu = running_maps(Path(tmp), final)
+    rows = [make_row(target) for target in (target_map(), blobs_map())]
     estel.set_default_dtype(CHECK_DTYPE)
     check = synthesize(CHECK_MAX_ITER)
     if check.n_iter != CHECK_ITER:
@@ -399,8 +439,7 @@ def main() -> None:
         losses=check.losses,
         settings=np.array(json.dumps(defaults(), sort_keys=True)),
     )
-    initial = nyquist(start(target.shape).astype(np.float64)) * sigma + mu
-    gifs = [make_gif(initial, running, final, target, theme) for theme in THEMES]
+    gifs = [make_gif(rows, theme) for theme in THEMES]
     for path in (*gifs, CHECK):
         print(f"{path.relative_to(REPO)}: {path.stat().st_size:,} bytes")
 

@@ -27,7 +27,7 @@ lines under it.
 <!-- Made by assets/demo/make_demo.py (make demo), which tests/synthesis/test_demo.py checks: when the statistics or the synthesis change, make demo writes the GIFs again. As for the banner: <picture> shows the GIF of the reader's theme on GitHub, PyPI keeps the <img>; absolute links, a width and no height, no link around it. The documentation shows the two GIFs by the theme of its own switch (docs/user/conf.py, adapt_files_outside_the_site). -->
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/demo/synthesis-dark.gif">
-<img alt="A synthesis by ESTEL: the initial noise, the running field from iteration 1 to 100, the final synthesis and the target map of turbulence" width="912" src="https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/demo/synthesis-light.gif">
+<img alt="Two syntheses by ESTEL, of a map of turbulence above and of six smooth blobs below: for each, the initial noise, the running field from iteration 1 to 100, the final synthesis and the target" width="912" src="https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/demo/synthesis-light.gif">
 </picture>
 
 ```python
