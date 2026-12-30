@@ -83,13 +83,27 @@ def spec_index_spectrum_2d(spectrum: Array, centers: Array) -> Array:
     ("Power law", "The index").
 
     ``spectrum`` is ``(..., n_b)``, the binned auto spectrum of the standardised target, and
-    ``centers`` the centres of its bins: β is the opposite of the least-squares slope of ln PS_b on
-    ln c_b over the bins, at most 4.
+    ``centers`` the centres c_b of its bins. β = min(β_ls, β_med, 4), with β_ls the opposite of the
+    least-squares slope of ln PS_b on ln c_b over the bins, and β_med the median of the n_b - 1
+    opposite slopes between neighbouring bins, -(ln PS_{b+1} - ln PS_b) / (ln c_{b+1} - ln c_b): the
+    middle one, or the mean of the two middle ones when their number is even. With a single bin
+    there is no slope, and β = 0.
     """
     _check_positive(spectrum, "the spectrum")
+    n_bins = spectrum.shape[-1]
     beta = np.zeros(spectrum.shape[:-1])
+    if n_bins == 1:
+        return beta
+    x = np.log(centers)
     for row in np.ndindex(beta.shape):
-        beta[row] = min(-_slope(np.log(centers), np.log(spectrum[row])), LARGEST_INDEX_2D)
+        y = np.log(spectrum[row])
+        slopes = sorted(-(y[b + 1] - y[b]) / (x[b + 1] - x[b]) for b in range(n_bins - 1))
+        middle = len(slopes) // 2
+        if len(slopes) % 2 == 1:
+            median = slopes[middle]
+        else:
+            median = (slopes[middle - 1] + slopes[middle]) / 2.0
+        beta[row] = min(-_slope(x, y), median, LARGEST_INDEX_2D)
     return beta
 
 

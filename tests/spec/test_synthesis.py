@@ -71,16 +71,34 @@ class TestIndex:
     """β, from the spectrum and from S2."""
 
     def test_spectrum(self) -> None:
-        """Exact power laws give their index, a steeper one than 4 gives 4, and any bins the slope
-        of ``np.polyfit``."""
+        """Exact power laws give their index, and a steeper one than 4 gives 4."""
         centers = np.geomspace(0.05, 0.35, 6)
         laws = np.array([-5.0, 0.0, 2.5, 4.0, 7.0])
         spectra = 3.0 * centers ** -laws[:, None]
         actual = spec.spec_index_spectrum_2d(spectra, centers)
         np.testing.assert_allclose(actual, [-5.0, 0.0, 2.5, 4.0, 4.0], rtol=0, atol=RTOL)
-        bins = np.random.default_rng(2).uniform(0.5, 2.0, 6)
-        expected = -np.polyfit(np.log(centers), np.log(bins), 1)[0]
-        assert spec.spec_index_spectrum_2d(bins, centers) == pytest.approx(expected, abs=RTOL)
+
+    @pytest.mark.parametrize(
+        ("slopes", "expected"),
+        [
+            pytest.param([0.0, 3.0, 3.0], 2.1, id="least-squares-below-median-3"),
+            pytest.param([9.0, 1.0, 1.0], 1.0, id="median-below-least-squares-3.4"),
+            pytest.param([5.0, 6.0, 7.0], 4.0, id="bound-below-both-6"),
+            pytest.param([9.0, 1.0, 2.0, 1.0], 1.5, id="even-number-below-least-squares-2.9"),
+            pytest.param([2.5], 2.5, id="two-bins"),
+            pytest.param([], 0.0, id="one-bin"),
+        ],
+    )
+    def test_spectrum_made_by_hand(self, slopes: list[float], expected: float) -> None:
+        """The smallest of the two slopes and of the bound, on n bins evenly spaced in ln f, with
+        the index ``slopes[i]`` from each bin to the next. The least-squares slope is then their
+        mean with the weights i (n - i), i = 1 … n - 1: 3, 4, 3 for four bins, 4, 6, 6, 4 for
+        five."""
+        step = 0.4
+        log_f = np.log(0.05) + step * np.arange(len(slopes) + 1)
+        log_ps = 1.0 - step * np.cumsum([0.0, *slopes])
+        actual = spec.spec_index_spectrum_2d(np.exp(log_ps), np.exp(log_f))
+        assert actual == pytest.approx(expected, abs=RTOL)
 
     def test_gains_are_the_s2_of_cosines(self) -> None:
         """The S2 of cos(2π **k**·n/N + φ), convolved and downsampled in pixel space and averaged
