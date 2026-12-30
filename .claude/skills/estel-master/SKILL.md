@@ -77,6 +77,7 @@ This session is an orchestrator for ESTEL: it sees the whole project, answers th
   - the PR: whether it pushes and opens it (once the user has approved the brief); it never switches on auto-merge and never merges; if it thinks a further review matters, it says so in its report and in the PR;
   - when to stop: an ambiguous specification, or a decision that does not hold: comment on the issue with the numbers, and stop;
   - notes for later tasks: in the PR description or on the issue, never in a local file;
+  - its context: commit after each step; read your own share then (`get_usage`, `self`); from 70 %, commit, write the state file ("Watch how full", below), report and stop;
   - what to return, in at most 20 lines: the changes, the `make check` summary with the head SHA, the review's findings and what was done with each, open questions.
 - **Cards that change values** (`changes_values = "yes"`), by `docs/agents/value_changes.md`:
   1. **The oracle first, apart.** A first author writes the new `_spec` function beside the old one, citing its ID in `docs/maths_step2.md`, with the independent check the card's "Done when" names (a closed form, a brute-force sum or a published value). Its PR goes to `main` and changes no value; the user reviews the check before it merges.
@@ -94,6 +95,11 @@ This session is an orchestrator for ESTEL: it sees the whole project, answers th
 
   Texts change with the code they describe, in the same PR.
 - **A delicate task** gets a "Decisions of the maintainer" comment on its issue, approved by the user before it is posted: the scope and what is out of it, the tests expected, what to do in case of disagreement. A new version says which comment it replaces.
+- **Watch how full the context of each author session is, and act before it blocks.** Read its share with `get_usage` (its `session_id`) before each message that gives it work, each time it reports, and, during a long task, each time you answer the user. An idle session may give no number: send it a short message without work first, then read it.
+  - **From 60 %:** a new task only if it is short.
+  - **From 70 %:** no new task. The session commits its work and writes its state file, in a folder that git ignores and that you can both read: its branches and their head SHAs, what is done, what is left, where the decisions stand, what it must not do. Give the user the exact `/compact` text that names this file, and send no more work before the compaction.
+  - **From 85 %, or when its context blocks it:** send it nothing more. Read its worktree (`git status`), write the state file yourself from its commits and reports, with the list of the files it has not committed (do not commit them yourself), and tell the user to compact it at once.
+  - **Your own share:** from 70 %, write the handover (below) and propose a compaction to the user.
 - **A task that went wrong:** close its PR unmerged, post "second start" decisions that keep what was established, remove its worktree and branch, and start a new author.
 
 ## Checks
