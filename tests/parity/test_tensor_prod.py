@@ -92,8 +92,10 @@ def _operator(data: DataTensorProd, J: Any, **options: Any) -> STOperatorTensorP
     with warnings.catch_warnings():
         # OP-3, tested in tests/scattering: the means that the crop leaves without pixels.
         warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
-        # STL's standardize=False (OP-120), unless the case standardises.
-        return STOperatorTensorProd(data, J, **{"standardize": False, **options})
+        # STL's standardize=False (OP-120), unless the case standardises; without the
+        # spectrum, which the fixtures do not hold (LF10).
+        fixed = {"standardize": False, "compute_PS": False}
+        return STOperatorTensorProd(data, J, **{**fixed, **options})
 
 
 def _scattering_runs() -> list[Any]:
@@ -131,6 +133,9 @@ def test_statistics_equal_stl(name: str, lowpass: str | None) -> None:
     stats = _operator(
         data,
         case["J"],
+        # STL's default, 2 in every 1D block, where ESTEL has 1 in the first of 1D blocks alone
+        # (M-ORIENT-TENSORPROD).
+        L=[4 if b == "2D" else 2 for b in case["blocks"]],
         standardize=config.get("standardize", False),
         cross_matrix=None if matrix is None else np.array(matrix, dtype=bool),
     ).apply(data, norm="none")

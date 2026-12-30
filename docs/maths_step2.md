@@ -23,7 +23,7 @@
 - 6.4: M-LOWPASS, moved to `docs/maths.md`, §1.15, on 17 December 2026
 - 6.5: M-CANON, moved to `docs/maths.md`, §1.16, §2.4, §3.7 and §3.9, on 23 and 24 December 2026
 - [6.6 Strict scale order — M-STRICT](#66-strict-scale-order--m-strict)
-- [6.7 Isotropic reduction and conjugation — M-ISO2](#67-isotropic-reduction-and-conjugation--m-iso2)
+- 6.7: M-RED-CONJUGATION, moved to `docs/maths.md`, §1.20, on 30 December 2026
 - [6.8 Partitioned sums — M-PART](#68-partitioned-sums--m-part)
 - [6.9 Level-wise gradients — M-GRAD](#69-level-wise-gradients--m-grad)
 - [6.10 Requirements on the filters — M-FB](#610-requirements-on-the-filters--m-fb)
@@ -97,32 +97,6 @@ STL computes the second layer for j₁ ≤ j₂ ≤ j, **equality with the band 
   The dropped S3 terms and the dropped S4 terms with one arm at the band scale are about a third of the kept ones, and ten times their Gaussian level: they carry non-Gaussian information. Their magnitude does not depend on the orientation difference, so keeping one orientation is not a middle way.
 - **Position.** A trade-off, not a candidate default. M-STRIDE gives the same gain and drops nothing. The two combine, to a factor of about 6, for the cases that need it, after a validation on syntheses.
 - **Changes values?** It removes coefficients; those kept are unchanged.
-
-## 6.7 Isotropic reduction and conjugation — M-ISO2
-
-*In the register as LF32 (OP-5). A test shows that STL's definition needs no change; its imaginary part is dropped, decided on 25 November 2026 (LF32).*
-
-The orientations ℓ = 0 … L−1 cover \[0, π). For a real field, extend them to ℓ ∈ ℤ: a filter turned by π gives the conjugate response.
-
-- **Band orientation:** W\_{j,ℓ+L} x = conj(W\_{j,ℓ} x), and ψ\_{ℓ+L} ⋆ u = conj(ψ\_ℓ ⋆ u) for a real u.
-- **Arm orientation:** U\_{j₁,ℓ₁+L} = U\_{j₁,ℓ₁}: the modulus removes the conjugation, so an arm orientation is defined modulo L, with no conjugate.
-
-**What STL computes.** M-RED-ISO sums the coefficients whose orientation differences are equal modulo L. Each band orientation ℓ = 0 … L−1 appears once in such a sum, and only arm orientations wrap. It is therefore the average over the band orientation, with arm orientations relative to the band:
-
-```latex
-S_3^{\text{iso}}[\delta] = \frac{1}{L} \sum_{\ell=0}^{L-1} S_3[j_1, \ell - \delta; j, \ell], \qquad
-S_4^{\text{iso}}[\delta_2, \delta_3] = \frac{1}{L} \sum_{\ell=0}^{L-1} S_4[j_1, \ell - \delta_3, j_2, \ell - \delta_3 + \delta_2; j, \ell]
-```
-
-Tested: this agrees with STL's loops to 1e-18. No value is mixed with a conjugate of another.
-
-**What is and is not invariant.** A rotation of the field by π/L shifts every orientation by one, and the band orientation that passes L comes back conjugated: one term of the sum is replaced by its conjugate.
-
-- The **real part** of the average is invariant under rotations by multiples of π/L.
-- The **imaginary part** is not: it depends on which half-plane of orientations is called \[0, π). For a field whose statistics are invariant under a rotation by π, its expectation is zero.
-- **Measured** on a lognormal field turned by 90 degrees (128², J = 3): the real parts change by 3e-3, which is the defect of the kernels themselves (transfer document, Part IV, R-N19), and the imaginary parts by more than their own size. The imaginary parts are about a tenth of the real parts.
-
-**Decided on 25 November 2026 (LF32, question 1).** `iso` returns the real parts only, of the reduced S3 and S4 and of the reduced cross S1 and S2: the average over the 2L band orientations of \[0, 2π), invariant under rotations by π/L. It halves the reduced S3 and S4, and removes from a loss a term that is noise for isotropic fields and is not invariant in any case. It is a change of values. LF32's questions 2 and 3 (1D with L = 2; `angular_fourier` without `iso`) are decided in its card, and are still to write here (LF32, task 1).
 
 ## 6.8 Partitioned sums — M-PART
 

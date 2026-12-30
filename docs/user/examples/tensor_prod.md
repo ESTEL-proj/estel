@@ -86,3 +86,36 @@ ax.set_ylabel("scale of the image")
 fig.colorbar(shown)
 plt.show()
 ```
+
+## The power spectrum
+
+The operator computes the power spectrum too, the family `PS`, by default. Its bins are joint bins,
+one bin of the frequency in space and one of the frequency in time, on one axis per block. The first
+bin of each axis is a low-pass bin, which holds the frequencies below the band of the others: the
+joint bin (3, 0) holds the part of the movie of that size in space that varies slowly in time.
+`bin_centers` gives the centres of the bins of each block, in cycles per pixel
+([M-PS-TENSORPROD](../maths.md#313-power-spectrum--m-ps-tensorprod)). The spectrum needs `J ≥ 2` in
+every block, so at least 16 pixels along each axis at the default `J`: pass `compute_PS=False` on a
+shorter block. On a movie that is not periodic or has missing pixels, and whose spectrum falls
+fast, some bins can be wrong by large factors, which grow with the range of the spectrum: when
+time is not periodic, the low-pass bin of space at the high frequencies in time, 1.1 to 1.3 times
+too high for a law in f⁻³ and 5 to several hundred times for a law in f⁻⁵
+([Bias](../maths.md#313-power-spectrum--m-ps-tensorprod)).
+
+```{code-cell} ipython3
+spectrum = np.asarray(stats.full_grid("PS")[0, 0, 0].real)
+in_space, in_time = stats.bin_centers
+
+fig, ax = plt.subplots(figsize=(5, 3.4))
+shown = ax.imshow(np.log10(spectrum), cmap="viridis", origin="lower")
+ax.set_xticks(range(in_time.size), [f"{f:.2f}" for f in in_time])
+ax.set_yticks(range(in_space.size), [f"{f:.2f}" for f in in_space])
+ax.set_xlabel("frequency in time (cycles per step)")
+ax.set_ylabel("frequency in space\n(cycles per pixel)")
+fig.colorbar(shown, label="log10 PS")
+plt.show()
+```
+
+The image drifts, so the finer a pattern is in space, the faster it varies in time: the low
+frequencies in space (the bottom rows) have their power at low frequencies in time, and the
+highest ones do not.

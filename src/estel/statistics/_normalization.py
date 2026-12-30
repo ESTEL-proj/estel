@@ -25,6 +25,7 @@ spectrum (:attr:`_NormReference.sigma_ps`), and PS[c1, c2, b] is divided by σ�
 from __future__ import annotations
 
 import functools
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -33,6 +34,8 @@ from numpy.typing import NDArray
 
 from ..backend import _registry
 from ..backend._protocol import Backend
+from ..spectra._tensor_prod import joint_shape_tensor_prod
+from ..wavelets._operator_tensor_prod import full_turn_blocks_tensor_prod
 from ._arrays import constant, device_of
 from ._grid import orientations_at_tensor_prod
 from ._layout import (
@@ -54,6 +57,7 @@ from ._layout import (
 if TYPE_CHECKING:
     from ..scattering._plan import ChannelPairs, STPlanSingleDomain, STPlanTensorProd
     from ..spectra._estimators import SpectrumEstimatorPlanCartesian
+    from ..spectra._tensor_prod import SpectrumEstimatorPlanTensorProd
 
 
 NORMS = ("self", "ref", "none")
@@ -64,12 +68,21 @@ class SpectrumParameters(NamedTuple):
     """The parameters of a power spectrum that statistics normalised by a reference must share
     with it (maths.md §1.9, M-NORM; task T4.4), named as ``estel.io`` writes them."""
 
-    n_bins: int
-    """n_b, the number of bins."""
-    J: int
+    n_bins: int | tuple[int, ...]
+    """n_b, the number of bins; in a tensor product, that of each block, its low-pass bin not
+    counted (M-PS-TENSORPROD), as the two others one per block."""
+    J: int | tuple[int, ...]
     """J, the J of the operator."""
-    Jmin: int
+    Jmin: int | tuple[int, ...]
     """J_min."""
+
+    @property
+    def shape(self) -> tuple[int, ...]:
+        """The bin axes of the spectrum: ``(n_b,)``, or the joint bins ``(n'_0, …)`` of a tensor
+        product."""
+        if isinstance(self.n_bins, tuple):
+            return joint_shape_tensor_prod(self.n_bins)
+        return (self.n_bins,)
 
 
 class SpectrumReference(NamedTuple):
@@ -83,17 +96,23 @@ class SpectrumReference(NamedTuple):
     """n_b, J and J_min."""
 
 
+def spectrum_parameters_of(
+    spectrum: SpectrumEstimatorPlanCartesian | SpectrumEstimatorPlanTensorProd,
+) -> SpectrumParameters:
+    """The :class:`SpectrumParameters` of the plan of a spectrum."""
+    return SpectrumParameters(spectrum.n_bins, spectrum.J, spectrum.Jmin)
+
+
 def spectrum_reference_of(
-    spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
+    spectrum: SpectrumEstimatorPlanCartesian | SpectrumEstimatorPlanTensorProd,
+    pairs: ChannelPairs,
 ) -> SpectrumReference:
     """The :class:`SpectrumReference` of the spectrum ``spectrum`` of a plan whose channel pairs
     are ``pairs``: σᴾˢ exists for the channels with an auto spectrum, the True diagonal entries
     of ``cross_matrix``."""
     present = np.isin(np.arange(pairs.n_channels), np.asarray(pairs.auto, dtype=np.int64))
     present.flags.writeable = False
-    return SpectrumReference(
-        present, SpectrumParameters(int(spectrum.n_bins), int(spectrum.J), int(spectrum.Jmin))
-    )
+    return SpectrumReference(present, spectrum_parameters_of(spectrum))
 
 
 class BlocksTensorProd(NamedTuple):
@@ -105,13 +124,24 @@ class BlocksTensorProd(NamedTuple):
     """The geometry of each block, by class name (``"Data2D"``, ``"Data1D"``)."""
     J: tuple[int, ...]
     L: tuple[int, ...]
+    """L_a, over [0, π) for a 2D block (``STPlanTensorProd.L``)."""
     lowpass: tuple[bool, ...]
     """Whether each block has a low-pass filter (M-LP)."""
 
+    @property
+    def orientations(self) -> tuple[int, ...]:
+        """The orientations of sigma at a wavelet scale, the lengths of the orientation axes:
+        2 L_a for a 2D block after the first, L_a for any other (M-ORIENT-TENSORPROD). They follow
+        from the geometries, so that the files need not record them."""
+        turns = full_turn_blocks_tensor_prod(
+            [2 if name == "Data2D" else 1 for name in self.geometries]
+        )
+        return tuple(2 * n if turn else n for n, turn in zip(self.L, turns, strict=True))
+
     def row_shape(self, scale: tuple[int, ...]) -> tuple[int, ...]:
-        """The orientations of sigma at the multi-index ``scale``: L_a, or 1 along a block at
-        its low-pass scale (M-LP)."""
-        return orientations_at_tensor_prod(scale, self.J, self.L)
+        """The orientations of sigma at the multi-index ``scale``: those of each block, or 1 along
+        a block at its low-pass scale (M-LP)."""
+        return orientations_at_tensor_prod(scale, self.J, self.orientations)
 
 
 def blocks_tensor_prod(plan: STPlanTensorProd) -> BlocksTensorProd:
@@ -133,14 +163,19 @@ class RowsSingleDomain(NamedTuple):
     lowpass: int | None
     """The low-pass scale J, or ``None`` when the statistics have none."""
 
+    @property
+    def orientations(self) -> tuple[int, ...]:
+        """The orientations of sigma at a wavelet scale, ``(L,)``."""
+        return self.L
+
     def row_shape(self, scale: tuple[int, ...]) -> tuple[int, ...]:
         """The orientations of sigma at the scale ``(j,)``: L, or 1 at the low-pass scale."""
         return (1,) if scale[0] == self.lowpass else self.L
 
 
 RowShapes = BlocksTensorProd | RowsSingleDomain
-"""What gives the orientations of each row of sigma: ``row_shape(scale)``, and ``L``, those of a
-wavelet scale."""
+"""What gives the orientations of each row of sigma: ``row_shape(scale)``, and ``orientations``,
+those of a wavelet scale."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -166,7 +201,7 @@ class _NormReference:
     (``_grid.auto_scales_single_domain``);
     ``(Nc, J'_0, …)`` in a tensor product (``_grid.auto_scales_tensor_prod``)."""
     n_orientations: int
-    """L; in a tensor product, the product of the L_a."""
+    """L; in a tensor product, the product of the lengths of the orientation axes."""
     ref_batch_mean: bool
     """Whether the reference was averaged over the batch."""
     blocks: BlocksTensorProd | None = None
@@ -205,7 +240,7 @@ class _NormReference:
         scale and placed in the grid of the channels and the scales."""
         backend = _registry.backend_object_of(self.sigma)
         xp = backend.xp
-        full = self.row_shapes.L
+        full = self.row_shapes.orientations
         positions, shapes, starts = self.rows()
         n_ref = int(self.sigma.shape[0])
         grid_shape = tuple(int(n) for n in self.present.shape)
@@ -243,15 +278,17 @@ class _NormReference:
 
     @property
     def ps_sqrt(self) -> Any:
-        """STL's ``PS_ref_sqrt_chan_diag``: ``(Nr, Nc, n_b)``, complex, NaN where σᴾˢ does not
-        exist (a channel without auto spectrum, OP-30); ``None`` without the spectrum. A view,
-        built on demand; the normalisation reads :attr:`sigma_ps`."""
+        """STL's ``PS_ref_sqrt_chan_diag``: ``(Nr, Nc, n_b)``, ``(Nr, Nc, n'_0, …)`` in a tensor
+        product, complex, NaN where σᴾˢ does not exist (a channel without auto spectrum, OP-30);
+        ``None`` without the spectrum. A view, built on demand; the normalisation reads
+        :attr:`sigma_ps`."""
         if self.spectrum is None:
             return None
         backend = _registry.backend_object_of(self.sigma_ps)
         xp = backend.xp
         n_ref = int(self.sigma_ps.shape[0])
-        n_bins = self.spectrum.parameters.n_bins
+        bins = self.spectrum.parameters.shape
+        n_bins = math.prod(bins)
         channels = np.flatnonzero(self.spectrum.present)
         shape = (int(self.spectrum.present.shape[0]),)
         values = xp.reshape(self.sigma_ps, (n_ref, int(channels.shape[0]), n_bins))
@@ -261,7 +298,7 @@ class _NormReference:
             backend.scatter_to_grid(x, index, shape) for x in (carried, xp.zeros_like(carried))
         ]
         placed = xp.permute_dims(xp.stack(parts, axis=-1), (0, 2, 1, 3))  # (Nr, Nc, n_b, 2)
-        return backend.real_pairs_to_complex(placed)
+        return backend.real_pairs_to_complex(xp.reshape(placed, (n_ref, *shape, *bins, 2)))
 
     def static(self) -> tuple[Any, ...]:
         """The static part, hashable: for the pytree of ``STStatistics`` and for ``save``."""
@@ -379,7 +416,7 @@ def _reference_tables(
         real, stored = grid.real_in(shape)[of_kind], grid.stored_in(shape, of_kind)
         own = within_chunk(real, stored)[0][:, 0]
         reads = grid.reads_in(shape, of_kind)
-        within = {**within, (kind, shape): own if reads is None else own[reads[0][0]]}
+        within = {**within, (kind, shape): own if reads is None else own[reads.source[0]]}
     if any((found < 0).any() for found in within.values()):
         raise ValueError(
             "an internal inconsistency of ESTEL: report it as a bug, with the blocks and shape of "
@@ -607,7 +644,7 @@ def normalize(
         spectrum = reference.spectrum.present.tobytes()
     key = (layout, present.shape, present.tobytes(), spectrum)
     tables = _norm_tables(*key)
-    divide = _compiled_division(backend.name, *key, n_axes=len(reference.row_shapes.L))
+    divide = _compiled_division(backend.name, *key, n_axes=len(reference.row_shapes.orientations))
     chunks = map_tables(backend, tables.transform, buffer)
     factors = _divisor_tables(backend, tables, reference, buffer)
     sigma_ps = reference.sigma_ps if spectrum is not None else None
@@ -797,19 +834,21 @@ def check_reference_single_domain(
 
 
 def _check_spectrum(
-    reference: _NormReference, spectrum: SpectrumEstimatorPlanCartesian, pairs: ChannelPairs
+    reference: _NormReference,
+    spectrum: SpectrumEstimatorPlanCartesian | SpectrumEstimatorPlanTensorProd,
+    pairs: ChannelPairs,
 ) -> None:
     """Raise unless ``reference`` holds σᴾˢ for the power spectrum ``spectrum`` of a plan of
-    ``STOperator`` whose channel pairs are ``pairs`` (maths.md M-NORM, §1.9): the same n_b, J
-    and J_min, and σᴾˢ for every channel with an auto spectrum."""
-    expected = SpectrumParameters(spectrum.n_bins, spectrum.J, spectrum.Jmin)
+    ``STOperator`` or ``STOperatorTensorProd`` whose channel pairs are ``pairs`` (maths.md M-NORM,
+    §1.9, §3.13): the same n_b, J and J_min, and σᴾˢ for every channel with an auto spectrum."""
+    expected = spectrum_parameters_of(spectrum)
     if reference.spectrum is None:
         raise ValueError(
             "the reference holds no power spectrum, and these statistics hold one: normalise "
             "with statistics computed with the power spectrum (compute_PS=True), with the same "
             f"n_bins, J and Jmin, {expected._asdict()}, or build this operator with "
-            "compute_PS=False, as for the statistics of 1D data written before ESTEL computed "
-            "their spectrum (maths.md M-NORM, §1.9)."
+            "compute_PS=False, as for the statistics of 1D data and of tensor products written "
+            "before ESTEL computed their spectrum (maths.md M-NORM, §1.9)."
         )
     found = reference.spectrum.parameters
     mismatches = [
@@ -868,6 +907,8 @@ def check_reference_tensor_prod(
             "periodicity of its blocks may differ (maths.md M-NORM-TENSORPROD, M-LP)."
         )
     _check_channel_scales(reference, plan.pairs)
+    if plan.spectrum is not None:
+        _check_spectrum(reference, plan.spectrum, plan.pairs)
     _check_batch_and_dtype(reference, n_batch, dtype)
 
 

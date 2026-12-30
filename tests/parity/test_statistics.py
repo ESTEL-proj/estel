@@ -6,9 +6,9 @@ configuration of their case (``tools/stl_parity/cases/``): STL's statistics with
 ``norm="store_ref"`` on a target field and the reference its operator stored, the statistics of
 a second field with ``norm="load_ref"`` and that reference, the reductions of the ``store_ref``
 statistics (``iso``, ``angular_ft`` with and without ``iso``, ``iso`` then ``scale_ft``, and the
-three in a row), and the flat vectors of ``to_flatten(flatten_complex=True)``, of which the one
-of the reduced statistics is compared: since LF20 the vector of statistics that are not reduced
-is the canonical set (maths.md M-CANON), no longer STL's. ESTEL computes the
+three in a row), and the flat vectors of ``to_flatten(flatten_complex=True)``, which are no longer
+compared: since LF20 and LF32 ESTEL's hold the canonical set (maths.md M-CANON,
+M-RED-CONJUGATION). ESTEL computes the
 same on the stored inputs with one ``STOperator``, built with STL's ``standardize=False``
 and applied with ``norm="self"`` then ``norm="ref"`` as STL's (task T2.19), and one call
 of ``STStatistics.reduce`` per chain of STL's reductions, and every array is compared with
@@ -22,13 +22,13 @@ The families whose values LF57 changed on purpose (maths.md M-CROP), S3 and S4 o
 non-periodic configurations, their reductions and the vectors that hold them, and those LF33
 changed (maths.md M-COV), var and its reference wherever the data mean is not zero, S1, S2 and
 the s2 reference on open or masked data, are no longer compared (``tests/parity/_compare.py``,
-``REMOVED``); every other family and reference of every configuration, their reductions, the
-vectors of the reduced statistics where they still match, and the checks of the fixtures stay.
-STL has no low-pass scale: ESTEL's grids and vectors are compared with STL's on the wavelet
-terms, every entry of STL's (LF6; ``wavelet_terms``, ``lowpass_in_vector``). The cross-channel S1,
+``REMOVED``); every other family and reference of every configuration, their reductions where
+they are still STL's (LF32; ``still_reduced_as_stl``), and the checks of the fixtures stay.
+STL has no low-pass scale: ESTEL's grids are compared with STL's on the wavelet
+terms, every entry of STL's (LF6; ``wavelet_terms``). The cross-channel S1,
 whose ε is relative to each map since LF28 (maths.md M-S1-EPS), is left out of the float64
-comparisons of the grids and of the vectors, on both sides (``without_cross_s1``,
-``cross_s1_in_vector``); it stays in float32, and the auto S1 in both.
+comparisons of the grids, on both sides (``without_cross_s1``); it stays in float32, and the auto
+S1 in both.
 
 Slow: the configuration ``statistics_2d`` ``deep_open`` (64 x 64 pixels, J = 4) runs in the full
 tier only (``MARKS``).
@@ -51,10 +51,9 @@ from tests.parity._compare import (
     SCALE_AXES,
     assert_parity,
     compares,
-    cross_s1_in_vector,
     load_fixture,
-    lowpass_in_vector,
     read_manifest,
+    still_reduced_as_stl,
     wavelet_terms,
     without_cross_s1,
 )
@@ -102,15 +101,27 @@ def _without_a_diagonal(case: str, name: str) -> bool:
     return matrix is not None and not np.diag(np.array(matrix, dtype=bool)).all()
 
 
-def _configs(without_a_diagonal: bool | None = None, *, vectors: bool = False) -> list[Any]:
+def _orientations(case: str, name: str) -> int:
+    """L of the configuration."""
+    parameters = _parameters(case)
+    return int(parameters["configs"][name].get("L", parameters["L"]))
+
+
+def _configs(without_a_diagonal: bool | None = None, *, reductions: bool = False) -> list[Any]:
     """Every configuration; with ``without_a_diagonal``, only those whose ``cross_matrix`` leaves
-    a channel without its diagonal entry (True), or the others; with ``vectors``, only those
-    whose flat vectors, which mix the families, are still compared with STL (``compares``)."""
+    a channel without its diagonal entry (True), or the others; with ``reductions``, only those
+    with a reduction still compared with STL (``still_reduced_as_stl``)."""
     return [
         pytest.param(case, name, marks=MARKS.get((case, name), ()))
         for case in sorted(CASES)
         for name in _parameters(case)["configs"]
-        if (not vectors or compares(case, name, "vector"))
+        if (
+            not reductions
+            or any(
+                still_reduced_as_stl(chain, CASES[case].ndim, _orientations(case, name))
+                for chain in REDUCED
+            )
+        )
         and (without_a_diagonal is None or _without_a_diagonal(case, name) == without_a_diagonal)
     ]
 
@@ -215,40 +226,25 @@ def test_normalized_statistics_equal_stl(case: str, name: str, dtype: DType) -> 
             assert_parity(actual, expected, dtype, scale=scale)
 
 
-@pytest.mark.parametrize(("case", "name"), _configs())
+@pytest.mark.parametrize(("case", "name"), _configs(reductions=True))
 def test_reduced_statistics_equal_stl(case: str, name: str, dtype: DType) -> None:
     """Each reduced family, but those of a family whose values changed on purpose
-    (``compares``): a reduction of S3 or S4 reads that family only."""
+    (``compares``): a reduction of S3 or S4 reads that family only. On 2D data the real parts of
+    the chains without ``angular``, those that ``iso`` keeps since LF32; on 1D data with L = 1, the
+    coefficients of every chain (``still_reduced_as_stl``; maths.md M-RED-CONJUGATION)."""
     run = _run(case, name, dtype)
     for key, families in REDUCED.items():
+        shared = still_reduced_as_stl(key, CASES[case].ndim, _orientations(case, name))
+        if shared is None:
+            continue
         for family in (f for f in families if compares(case, name, f)):
             expected = run.expected(name, f"{key}_{family}")
             actual = wavelet_terms(run.reduced[key].full_grid(family), expected, family)
             if family == "S1":  # the cross S1 is no longer STL's (LF28; M-S1-EPS)
                 actual, expected = (without_cross_s1(g, dtype) for g in (actual, expected))
+            if shared == "real":
+                actual, expected = np.real(actual), np.real(expected)
             assert_parity(actual, expected, dtype)
-
-
-@pytest.mark.parametrize(("case", "name"), _configs(vectors=True))
-def test_reduced_vectors_equal_stl(case: str, name: str, dtype: DType) -> None:
-    """``to_vector`` of reduced statistics is STL's ``to_flatten(flatten_complex=True)``, OP-37
-    included; the coefficients it leaves out (structural, OP-3, OP-30, missing scales of
-    ``scale_cosine``) are decided statically, and are exactly the NaN STL removes. The terms of the
-    low-pass scale, which STL does not compute (LF6), are dropped with ``mask_st``; so is the cross
-    S1, whose ε is no longer STL's (LF28; M-S1-EPS), from both vectors, in float64. The vector of
-    statistics that are not reduced is the canonical set (maths.md M-CANON; LF20), no longer STL's:
-    the oracle checks it (``tests/spec/test_statistics.py``)."""
-    run = _run(case, name, dtype)
-    stats = run.reduced["iso_angular_scale"]
-    grids = {family: stats.full_grid(family) for family in FAMILIES}
-    lowpass = lowpass_in_vector(grids, FAMILIES)
-    cross = cross_s1_in_vector(grids, FAMILIES)
-    assert cross.any()  # every configuration has a cross pair
-    if dtype == "float32":  # the change of the cross S1 is below the float32 tolerance
-        cross = np.zeros_like(cross)
-    vector = stats.to_vector(mask_st=~(lowpass | cross))
-    expected = run.expected(name, "vector_reduced")[..., ~cross[~lowpass]]
-    assert_parity(np.asarray(vector), expected, dtype)
 
 
 @pytest.mark.parametrize(("case", "name"), _configs(without_a_diagonal=True))

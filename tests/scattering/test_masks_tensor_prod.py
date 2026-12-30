@@ -75,6 +75,7 @@ def _data(field: NDArray[np.float64], mask: Any) -> DataTensorProd:
 def _operator(data: DataTensorProd, orientations: Any = L, **options: Any) -> STOperatorTensorProd:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
+        options = {"compute_PS": False, **options}
         return STOperatorTensorProd(data, J, orientations, standardize=False, **options)
 
 
@@ -105,7 +106,7 @@ def _with_empty_means() -> tuple[DataTensorProd, STOperatorTensorProd]:
     data = DataTensorProd(_field((16, 16, 4)), [Data2D, Data1D], [_frame(), None], pbc=[True, True])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3, tested below
-        operator = STOperatorTensorProd(data, [3, 1], [2, 2], standardize=False)
+        operator = STOperatorTensorProd(data, [3, 1], [2, 2], standardize=False, compute_PS=False)
     return data, operator
 
 
@@ -245,10 +246,12 @@ def test_the_blocks_exchanged_give_the_same_statistics() -> None:
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
-        stats = STOperatorTensorProd(first, scales, L, standardize=False).apply(first, norm="none")
-        other = STOperatorTensorProd(second, scales[::-1], L[::-1], standardize=False).apply(
-            second, norm="none"
+        stats = STOperatorTensorProd(first, scales, L, standardize=False, compute_PS=False).apply(
+            first, norm="none"
         )
+        other = STOperatorTensorProd(
+            second, scales[::-1], L[::-1], standardize=False, compute_PS=False
+        ).apply(second, norm="none")
     rtol, atol = ROUNDING["float64"]
     for family, groups in (("mean", 0), ("var", 0), ("S1", 2), ("S2", 2), ("S3", 4), ("S4", 6)):
         want, got = _numpy(stats.full_grid(family)), _numpy(other.full_grid(family))
@@ -294,7 +297,7 @@ def test_one_block_with_a_mask_gives_the_statistics_of_its_geometry(
     product = DataTensorProd(field, [cls], mask=mask, pbc=[pbc])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
-        found = STOperatorTensorProd(product, [2], [L])
+        found = STOperatorTensorProd(product, [2], [L], compute_PS=False)
     stats = found.apply(product, norm="none")
     use_the_rule_of_1_0_0(monkeypatch)
     with warnings.catch_warnings():
@@ -449,8 +452,8 @@ def test_every_mask_of_the_definition_is_computed(
     as_array = DataTensorProd(field, list(data.blocks), data.mask.copy(), pbc=list(data.pbc))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
-        operator = STOperatorTensorProd(data, *scales, standardize=False)
-        other = STOperatorTensorProd(as_array, *scales, standardize=False)
+        operator = STOperatorTensorProd(data, *scales, standardize=False, compute_PS=False)
+        other = STOperatorTensorProd(as_array, *scales, standardize=False, compute_PS=False)
     vector = _vector(operator, data)
     assert np.isfinite(vector).all()
     np.testing.assert_array_equal(_vector(other, as_array), vector)
@@ -520,6 +523,7 @@ def test_every_mask_of_the_definition_is_computed(
                 ),
                 [3, 1],
                 [2, 2],
+                compute_PS=False,
             ),
             ValueError,
             r"no S3 coefficient can be computed.*\(maths.md M-MEAN, OP-3\)\. Use a smaller J",
@@ -559,7 +563,7 @@ def test_an_empty_mean_is_left_out_as_on_single_domain_data() -> None:
     data = _data(_field((N, N, T)), [mask, None])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        operator = STOperatorTensorProd(data, J, L, standardize=False)
+        operator = STOperatorTensorProd(data, J, L, standardize=False, compute_PS=False)
     found = [str(w.message) for w in caught if "have no pixel left" in str(w.message)]
     assert len(found) == 1
     # Since LF6, 8 more means are empty, with the 1D block at its low-pass scale, 1, in S3 and

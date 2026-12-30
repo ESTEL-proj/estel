@@ -135,6 +135,8 @@ def test_positions_equal_the_fixture(name: str) -> None:
         case["blocks"],
         case["pbc"],
         case["J"],
+        # STL's default, 2 in every 1D block (M-ORIENT-TENSORPROD), as in ``_oracle_positions``.
+        L=[4 if b == "2D" else 2 for b in case["blocks"]],
         cross_matrix=None if matrix is None else np.array(matrix),
     )
     prefix = f"{name}_st"
@@ -254,6 +256,8 @@ def _plan_of(key: str) -> STPlanTensorProd:
         pytest.param(["1D", "1D"], [2, 2], [2, 2], [[1, 1], [0, 0]], id="1D-1D-cross-matrix"),
         pytest.param(["1D", "1D"], [2, 2], [1, 2], None, id="1D-1D-L-1-2"),
         pytest.param(["1D", "1D", "1D"], [1, 1, 1], [2, 2, 2], None, id="1D-1D-1D"),
+        pytest.param(["2D", "2D"], [1, 2], [2, 1], None, id="2D-2D"),
+        pytest.param(["1D", "2D", "2D"], [1, 1, 1], [2, 1, 1], None, id="1D-2D-2D"),
     ],
 )
 def test_the_entries_are_the_canonical_set(
@@ -275,7 +279,9 @@ def test_the_entries_are_the_canonical_set(
     field = np.zeros((1, channels, *shape))
     plan = _plan(field, blocks, [True] * len(blocks), J, L=L, cross_matrix=matrix)
     layout = _layout.layout_tensor_prod(plan)
-    sets = spec.spec_canonical_sets_tensor_prod([AXES[b] for b in blocks], J, L, channels, matrix)
+    axes = [AXES[b] for b in blocks]
+    full_turn = spec.spec_full_turn_blocks_tensor_prod(axes)
+    sets = spec.spec_canonical_sets_tensor_prod(axes, J, L, channels, matrix, full_turn)
     floats = np.random.default_rng(2).permutation(layout.n_floats) + 1.0
     buffer = _registry.current_backend().asarray(floats[None], "float64", None)
     stats = statistics_of(buffer, plan)
@@ -623,12 +629,12 @@ def _flat(grid: NDArray[Any], kept: NDArray[Any], real: NDArray[Any]) -> NDArray
     return np.stack([rows.real, rows.imag], axis=-1)[:, two].reshape(-1)
 
 
-@pytest.mark.parametrize("reduction", ["iso", "angular_fourier", "scale_cosine"])
+@pytest.mark.parametrize("reduction", ["angular_fourier", "scale_cosine"])
 def test_reduce_raises_before_computing(reduction: str) -> None:
-    """The reductions are not defined on tensor products (maths.md M-NORM-TENSORPROD, OP-44): a
-    clear error, raised before any computation, even with arguments that single-domain statistics
-    refuse (``scale_cosine`` without ``iso``)."""
-    with pytest.raises(ValueError, match=r"OP-44.*LF26"):
+    """But for ``iso`` (LF26), the reductions are not defined on tensor products (maths.md
+    M-NORM-TENSORPROD, OP-44): a clear error, raised before any computation, even with arguments
+    that single-domain statistics refuse (``scale_cosine`` without ``iso``)."""
+    with pytest.raises(ValueError, match=r"OP-44.*LF68"):
         _two_channels().reduce(**{reduction: True})
 
 

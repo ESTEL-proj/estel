@@ -47,7 +47,7 @@ stats = operator.apply(data)
 ```
 
 The statistics come in families: `mean` and `var`, the scattering statistics `S1` to `S4`, and
-`PS`, the power spectrum, which the operator computes on 1D and 2D data by default.
+`PS`, the power spectrum, which the operator computes by default on 1D and 2D data and their tensor products.
 {py:meth}`~estel.STStatistics.full_grid` returns one family as an array of the backend, with the
 batch axis first; after it come the channel axes, `(c,)` for mean and var and `(c1, c2)` for the others, then the scales and orientations:
 `(j, l)` for S1 and S2, `(j2, j3, l2, l3)` for S3, `(j1, j2, j3, l1, l2, l3)` for S4. A scale
@@ -71,12 +71,16 @@ by that of the statistics passed as `ref` ([M-NORM](maths.md#m-norm)).
 ## Reductions and vectors
 
 {py:meth}`~estel.STStatistics.reduce` returns new statistics. With `iso=True`, S3 and S4 are averaged over the first
-orientation at fixed orientation differences, so S3 has one orientation axis, `dl`
-([M-RED-ISO](maths.md#m-red-iso--isotropy)):
+orientation at fixed orientation differences, so S3 has one orientation axis, `dl`, and every reduced
+coefficient is real ([M-RED-ISO](maths.md#m-red-iso--isotropy),
+[M-RED-CONJUGATION](maths.md#120-reductions-and-the-conjugation-across-π--m-red-conjugation)):
 
 ```{code-cell} ipython3
 tuple(stats.reduce(iso=True).full_grid("S3").shape)
 ```
+
+So `iso=True` forgets which way a pattern points, for example plumes in a wind. The statistics that are
+not reduced keep it, and so do the odd harmonics of `reduce(angular_fourier=True)` without `iso`.
 
 {py:meth}`~estel.STStatistics.to_vector` flattens the statistics into one real vector, the form
 a loss takes: the canonical set, without the coefficients that equal another one or its conjugate

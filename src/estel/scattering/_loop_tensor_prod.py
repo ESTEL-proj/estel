@@ -60,7 +60,8 @@ paired scale. Every table grows with the chunks, never with the coefficients.
 A mean with no valid pixel (M-MEAN, OP-3; ``LoopTensorProd.empty``) or with a single one (M-COV,
 "The window"; ``LoopTensorProd.one_pixel``) is not computed: a scale without S1 and S2 is
 skipped, but for the maps the second layer reads, and the rows of the second layer hold only the
-chunks that are computed, so that no division by 0 is built.
+chunks that are computed, so that no division by 0 is built. The power spectrum, when the plan has
+it, comes last in the buffer (``spectra._tensor_prod``; M-PS-TENSORPROD).
 Nothing is written in place, and nothing depends on array values.
 """
 
@@ -74,6 +75,7 @@ from ..backend import _registry
 from ..backend._protocol import Backend
 from ..data._base import Data
 from ..data._moments import modulus
+from ..spectra._tensor_prod import spectrum_floats_tensor_prod
 from ..statistics._grid import kept_orientations, turned_blocks
 from ..statistics._layout import gather_tensor_prod
 from ..wavelets._operator_tensor_prod import WaveletOperatorTensorProd
@@ -111,8 +113,9 @@ def values_tensor_prod(
     data: Data, plan: STPlanTensorProd, filters: STFiltersTensorProd
 ) -> ScatteringValues:
     """The statistics of ``data``, a ``DataTensorProd``, without normalisation (maths.md
-    M-MOM, M-S-TENSORPROD), STL's ``ST_Operator_TensorProd`` with ``norm="vanilla"`` and no
-    spectrum, in the compact buffer of ``layout_tensor_prod(plan)``. Pure."""
+    M-MOM, M-S-TENSORPROD, and M-PS-TENSORPROD when the plan holds the power spectrum), STL's
+    ``ST_Operator_TensorProd`` with ``norm="vanilla"``, in the compact buffer of
+    ``layout_tensor_prod(plan)``. Pure."""
     backend = _registry.backend_named(data.backend)
     xp = backend.xp
     loop = plan.loop
@@ -125,9 +128,13 @@ def values_tensor_prod(
     x = data.array
     if filters.valid is not None:
         x = xp.where(filters.valid, x, xp.zeros_like(x))
+    raw = x
     x, sums, mean_pre_std, std_pre_std = field_moments(
         x, filters.moments, loop.moments_denominator, axes, plan.standardize
     )
+    # The field of the spectrum, as in the loop of single-domain data: after the standardisation,
+    # not centred without it.
+    field = x if plan.standardize else raw
     moments = _divide_level(backend, sums, _loop._global_sum)
 
     # The first layer, every scale of S1 and S2 in lexicographic order: W_j x, (Nb, L'_{B-1},
@@ -182,6 +189,9 @@ def values_tensor_prod(
         gather.s3_packs,
         filters.s3_pack,
     )
+    if plan.spectrum is not None and filters.spectrum is not None:
+        floats = spectrum_floats_tensor_prod(backend, field, plan.spectrum, filters.spectrum)
+        buffer = xp.concat([buffer, floats], axis=1)
     return ScatteringValues(buffer=buffer, mean_pre_std=mean_pre_std, std_pre_std=std_pre_std)
 
 

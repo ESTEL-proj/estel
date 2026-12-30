@@ -33,6 +33,7 @@ from estel import (
     _config,
 )
 from estel._spec import cartesian as spec_cartesian
+from estel._spec import common as spec_common
 from estel.backend._protocol import Backend, DType
 from estel.io import _schema
 from estel.scattering._plan import STPlanSingleDomain
@@ -203,26 +204,13 @@ def test_select_errors() -> None:
 # ---------------------------------------------------------------------- to_vector
 
 
-def _vector_from_grids(stats: STStatistics) -> NDArray[Any]:
-    """STL's ``to_flatten(flatten_complex=True)``, written with NumPy and ``isnan``."""
-    parts = []
-    for grid in stats._grids:
-        values = _numpy(stats.full_grid(grid.name))
-        if np.iscomplexobj(values):
-            pairs = np.stack([values.real, values.imag], axis=-1)
-            values = pairs[..., 0] if grid.name in ("S1", "S2") else pairs
-        flat = values.reshape(-1)
-        parts.append(flat[~np.isnan(flat)])
-    return np.concatenate(parts)
-
-
 def _canonical_from_grids(
     stats: STStatistics, sets: dict[str, dict[str, NDArray[Any]]], j2: int | None = None
 ) -> NDArray[Any]:
     """The vector of the canonical set (maths.md M-CANON, "The vector"), written with NumPy from
     the full grids and the oracle's sets ``sets``: the kept entries in the order of the grid, one
-    float for an entry real by construction, two for any other; ``j2`` is the position selected
-    along the axis ``j2``, when one is."""
+    float for an entry real by construction, two for any other, none of the kept entries having
+    here a null real part; ``j2`` is the position selected along the axis ``j2``, when one is."""
     parts = []
     for grid in stats._grids:
         values = _numpy(stats.full_grid(grid.name))
@@ -238,31 +226,34 @@ def _canonical_from_grids(
 
 
 @pytest.mark.maths("M-CANON")
-def test_to_vector_is_the_canonical_set_or_stls_flattening(backend: Backend) -> None:
+def test_to_vector_is_the_canonical_set(backend: Backend) -> None:
     """``to_vector`` holds the canonical set, also after a selection along the scales; after a
-    reduction it is STL's flattening (M-CANON, "The vector", "Reduced statistics")."""
+    reduction, that of the reduced statistics (M-CANON, "The vector"; M-RED-CONJUGATION)."""
     data = _masked_2d(nc=2)
     stats = _operator(data, 4).apply(data)
-    reduced = stats.reduce(
-        iso=True,
-        angular_fourier=True,
-        angular_harmonics=2,
-        scale_cosine=True,
-        scale_harmonics=2,
-        dj=3,
-    )
+    chain: dict[str, Any] = {
+        "iso": True,
+        "angular_fourier": True,
+        "angular_harmonics": 2,
+        "scale_cosine": True,
+        "scale_harmonics": 2,
+        "dj": 3,
+    }
+    reduced = stats.reduce(**chain)
     sets = spec_cartesian.spec_canonical_sets_cartesian(2, 4, 4, 2)
+    reduced_sets = spec_common.spec_canonical_sets_reduced(4, 4, True, 2, **chain)
     expected = (
         (stats, _canonical_from_grids(stats, sets)),
         (stats.select(j2=1), _canonical_from_grids(stats.select(j2=1), sets, j2=1)),
-        (reduced, _vector_from_grids(reduced)),
+        (reduced, _canonical_from_grids(reduced, reduced_sets)),
     )
     for found, vector in expected:
         np.testing.assert_array_equal(_numpy(found.to_vector()), vector)
         assert np.isfinite(vector).all()
     # LF53: the imaginary parts of the cross S1 and S2 are not zero, and are in the vector.
     assert np.abs(_numpy(stats.full_grid("S2"))[:, 0, 1, :4].imag).max() > 0
-    assert _numpy(stats.to_vector()).shape[0] < _vector_from_grids(stats).shape[0]
+    n_entries = sum(int(np.isfinite(_numpy(stats.full_grid(f))).sum()) for f in FAMILIES)
+    assert _numpy(stats.to_vector()).shape[0] < 2 * n_entries
 
 
 def test_to_vector_mask_st(backend: Backend) -> None:
@@ -301,7 +292,7 @@ def test_reduce_errors_and_axis_names() -> None:
     with pytest.raises(ValueError, match=r"already reduced \(iso\); call reduce once"):
         stats.reduce(iso=True).reduce(angular_fourier=True)
     with pytest.raises(ValueError, match="between 1 and L = 4"):
-        stats.reduce(angular_fourier=True, angular_harmonics=5)
+        stats.reduce(iso=True, angular_fourier=True, angular_harmonics=5)
     with pytest.raises(ValueError, match="between 1 and J = 2"):
         stats.reduce(iso=True, scale_cosine=True, dj=0)
     with pytest.raises(TypeError, match="True or False"):
@@ -338,8 +329,9 @@ def test_reduce_after_select_along_its_axes(
 
 def test_iso_is_the_sum_of_m_red_iso(dtype: str) -> None:
     """iso S1 is the mean over l; iso S3 at d is (1/L) Σ_{l2} S3[.., l2, l2 + d mod L]
-    (M-RED-ISO), written here with NumPy; at the low-pass scale J = 3, iso S1 is S1 at the
-    orientation 0, and iso S3 the mean over the orientations of the arm, at d = 0 (M-LOWPASS)."""
+    (M-RED-ISO), of which the real part is kept (M-RED-CONJUGATION), written here with NumPy; at
+    the low-pass scale J = 3, iso S1 is S1 at the orientation 0, and iso S3 the mean over the
+    orientations of the arm, at d = 0 (M-LOWPASS)."""
     data = Data2D(_field((1, 1, 32, 32)), pbc=True)
     stats = _operator(data, 3).apply(data)
     iso = stats.reduce(iso=True)
@@ -354,8 +346,11 @@ def test_iso_is_the_sum_of_m_red_iso(dtype: str) -> None:
     )
     expected[..., :3, 3, 0] = s3[..., :3, 3, :, 0].mean(axis=-1)
     expected[..., 3, 3, 0] = s3[..., 3, 3, 0, 0]
+    assert np.nanmax(np.abs(expected.imag)) > 1e-3  # what iso leaves out
+    found = _numpy(iso.full_grid("S3"))
+    assert (found.imag[~np.isnan(found)] == 0).all()
     np.testing.assert_allclose(
-        _numpy(iso.full_grid("S3")), expected, rtol=_tol(dtype), atol=_tol(dtype)
+        np.real(found), np.real(expected), rtol=_tol(dtype), atol=_tol(dtype)
     )
 
 
@@ -621,6 +616,7 @@ def test_reference_of_another_plan_is_refused(
                 DataTensorProd(_field((1, 3, 8, 8, 8)), [Data2D, Data1D], pbc=[True, True]),
                 [1, 1],
                 cross_matrix=m,
+                compute_PS=False,
             ),
             False,
         ),

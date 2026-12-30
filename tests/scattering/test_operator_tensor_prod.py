@@ -72,16 +72,17 @@ def test_one_block_is_the_cartesian_geometry(
     """A tensor product of one block gives the statistics of its Cartesian geometry (maths.md
     OP-82, M-IDX-TENSORPROD, "One block"), open and periodic, with cross channels,
     ``norm="self"`` and the standardisation: on every coefficient, the low-pass terms of
-    M-LOWPASS included and the terms 0 whatever the data left out alike, since LF6."""
+    M-LOWPASS included and the terms 0 whatever the data left out alike, since LF6, and on the
+    power spectrum, which has no low-pass bin then (M-PS-TENSORPROD, "One block")."""
     field = _field(shape)
     plain = cls(field, pbc=pbc)
     product = DataTensorProd(field, [cls], pbc=[pbc])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3
-        expected = STOperator(plain, 2, L, compute_PS=False if cls is Data2D else None)
+        expected = STOperator(plain, 2, L)
         operator = STOperatorTensorProd(product, [2], [L])
     reference, stats = expected.apply(plain), operator.apply(product)
-    for family in ("mean", "var", "S1", "S2", "S3", "S4"):
+    for family in ("mean", "var", "S1", "S2", "S3", "S4", "PS"):
         expected_grid = _numpy(reference.full_grid(family))
         assert_parity(_numpy(stats.full_grid(family)), expected_grid)
 
@@ -90,7 +91,7 @@ def test_functional_scattering_is_apply() -> None:
     """``estel.functional.scattering`` takes the plan and the filters of a tensor product: one
     pure function for both geometries, equal to ``apply``."""
     data = _space_time((2, 2, 8, 8, 8))
-    operator = STOperatorTensorProd(data)
+    operator = STOperatorTensorProd(data, compute_PS=False)
     stats = operator.apply(data)
     found = estel.functional.scattering(data, operator.plan, operator.filters)
     np.testing.assert_array_equal(_numpy(found.to_vector()), _numpy(stats.to_vector()))
@@ -100,7 +101,7 @@ def test_from_statistics_rebuilds_the_operator(tmp_path: Any) -> None:
     """``from_statistics`` gives the operator of statistics computed, saved and loaded, with
     the reference they were normalised with; ``STOperator.from_statistics`` points to it."""
     data = _space_time((1, 1, 8, 8, 8))
-    stats = STOperatorTensorProd(data, [2, 1]).apply(data)
+    stats = STOperatorTensorProd(data, [2, 1], compute_PS=False).apply(data)
     path = tmp_path / "stats.npz"
     stats.save(path)
     loaded = estel.STStatistics.load(path)
@@ -117,15 +118,16 @@ def test_from_statistics_rebuilds_the_operator(tmp_path: Any) -> None:
         STOperatorTensorProd.from_statistics(
             single_domain.apply(Data2D(_field((1, 1, 16, 16)), pbc=True))
         )
-    assert "STOperatorTensorProd(J=[2, 1], L=[4, 2], standardize=True" in repr(rebuilt)
+    expected = "STOperatorTensorProd(J=[2, 1], L=[4, 2], compute_PS=False, standardize=True"
+    assert expected in repr(rebuilt)
 
 
 def test_a_wrong_reference_is_refused_before_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     """With ``norm="ref"``, a reference of other blocks, J or low-pass flags, or of single-domain
     statistics, is refused before the loop runs (issue #23, decisions, point 4)."""
     data = _space_time()
-    operator = STOperatorTensorProd(data, [2, 1])
-    other = STOperatorTensorProd(data, [1, 1]).apply(data)
+    operator = STOperatorTensorProd(data, [2, 1], compute_PS=False)
+    other = STOperatorTensorProd(data, [1, 1], compute_PS=False).apply(data)
     single_domain = STOperator(Data2D(_field((1, 1, 16, 16)), pbc=True), 2, compute_PS=False)
     stats_single_domain = single_domain.apply(Data2D(_field((1, 1, 16, 16)), pbc=True))
 
@@ -158,7 +160,7 @@ def test_parts_of_another_geometry_are_refused(case: str) -> None:
     with warnings.catch_warnings():
         # OP-3: the means that the crop leaves without pixels on these small blocks.
         warnings.filterwarnings("ignore", r".*mean\(s\) have (no|a single) pixel left", UserWarning)
-        of_product = STOperatorTensorProd(product, [1, 1])
+        of_product = STOperatorTensorProd(product, [1, 1], compute_PS=False)
     of_single_domain = STOperator(single_domain, 1, compute_PS=False)
     if case == "wavelets":
         plan = of_product.plan
@@ -177,16 +179,14 @@ def test_parts_of_another_geometry_are_refused(case: str) -> None:
 
 def test_arguments_are_checked_at_construction() -> None:
     """The errors of maths.md §3.1 and §3.10, at construction, saying what to do: single-domain
-    data, every pixel missing (OP-3), the spectrum (LF10), J and L per block (OP-83), the
+    data, every pixel missing (OP-3), J and L per block (OP-83), the
     sizes (OP-8), and data that differ from the plan when applied."""
     data = _space_time()
     with pytest.raises(TypeError, match=r"for 1D and 2D data, use STOperator"):
         STOperatorTensorProd(Data2D(_field((1, 1, 16, 16)), pbc=True))
     with pytest.raises(ValueError, match=r"every pixel is missing"):
         DataTensorProd(np.full((8, 8, 8), np.nan), [Data2D, Data1D], pbc=[True, True])
-    with pytest.raises(ValueError, match=r"no power spectrum in this version of ESTEL.*LF10"):
-        STOperatorTensorProd(data, compute_PS=True)
-    with pytest.raises(TypeError, match=r"compute_PS=1: pass None \(the default\) or False"):
+    with pytest.raises(TypeError, match=r"compute_PS=1: pass True, False or None"):
         STOperatorTensorProd(data, compute_PS=1)  # type: ignore[arg-type]
     with pytest.raises(TypeError, match=r"one J per block"):
         STOperatorTensorProd(data, 2)  # type: ignore[arg-type]
@@ -197,9 +197,9 @@ def test_arguments_are_checked_at_construction() -> None:
     with pytest.raises(ValueError, match=r"L = 1 or L = 2"):
         STOperatorTensorProd(data, None, [4, 3])
     J = [2, None]  # noqa: N806
-    assert STOperatorTensorProd(data, J).J == (2, 1)
+    assert STOperatorTensorProd(data, J, compute_PS=False).J == (2, 1)
     assert J == [2, None]  # the caller's list is not completed in place (OP-83)
-    operator = STOperatorTensorProd(data)
+    operator = STOperatorTensorProd(data, compute_PS=False)
     with pytest.raises(ValueError, match=r"build a new STOperatorTensorProd"):
         operator.apply(DataTensorProd(_field((1, 1, 8, 8, 8)), [Data2D, Data1D], pbc=[True, True]))
     with pytest.raises(ValueError, match=r"Build a new\s+STOperatorTensorProd"):
@@ -216,8 +216,7 @@ def test_lowpass_is_refused_with_the_decision(value: object) -> None:
     with pytest.raises(TypeError, match=r"no lowpass since 19 December 2026.*Remove the argument"):
         STOperatorTensorProd(data, lowpass=value)  # type: ignore[call-arg]
     parameters = inspect.signature(STOperatorTensorProd).parameters
-    expected = ["data", "J", "L", "standardize", "cross_matrix", "compute_PS", "engine"]
-    assert list(parameters) == expected
+    assert list(parameters) == list(inspect.signature(STOperator).parameters)
 
 
 def test_every_block_has_its_lowpass_filter_and_empty_means_warn() -> None:
@@ -228,7 +227,7 @@ def test_every_block_has_its_lowpass_filter_and_empty_means_warn() -> None:
     data = DataTensorProd(_field((1, 1, 8, 8, 12)), [Data2D, Data1D], pbc=[True, True])
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        operator = STOperatorTensorProd(data, [2, 3])
+        operator = STOperatorTensorProd(data, [2, 3], compute_PS=False)
     plan = operator.plan
     assert isinstance(plan, STPlanTensorProd)
     assert plan.lowpass_blocks == (True, True)
@@ -236,7 +235,7 @@ def test_every_block_has_its_lowpass_filter_and_empty_means_warn() -> None:
     open_data = DataTensorProd(_field((1, 1, 8, 8, 8)), [Data2D, Data1D], pbc=[False, False])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        open_operator = STOperatorTensorProd(open_data, [2, 2])
+        open_operator = STOperatorTensorProd(open_data, [2, 2], compute_PS=False)
     assert not [w for w in caught if "too small for a border crop" in str(w.message)]
     empty = [w for w in caught if "have no pixel left" in str(w.message)]
     assert len(empty) == 1
@@ -259,7 +258,7 @@ def test_tables_of_the_loop_grow_with_the_chunks() -> None:
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        operator = STOperatorTensorProd(data, [2, 2, 2])
+        operator = STOperatorTensorProd(data, [2, 2, 2], compute_PS=False)
     plan = operator.plan
     assert isinstance(plan, STPlanTensorProd)
     loop = plan.loop

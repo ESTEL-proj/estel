@@ -28,17 +28,15 @@ capabilities of the engine in the engine registry, which in 1.0.0 holds only ``"
 from __future__ import annotations
 
 import inspect
+import warnings
 from collections.abc import Sequence
 from typing import Any, ClassVar, Self, TypeVar
-
-import numpy as np
 
 from .._config import FloatDType, default_device, default_dtype
 from ..backend import _registry
 from ..data._base import Data
 from ..engines import _registry as _engines
 from ..functional._scattering import apply_operator
-from ..spectra._estimators import spectrum_only_cartesian
 from ..statistics._arrays import dtype_name
 from ..statistics._normalization import _NormReference
 from ..statistics._statistics import STStatistics
@@ -73,7 +71,8 @@ class STOperator:
         max(1, depth - 1), with 1 ≤ J ≤ depth + 1 (M-DEF-HEALPIX).
     L : int or None
         The number of orientations; by default 4 in 2D and 1 in 1D. In 1D, L is 1 or 2 (the
-        second filter is the conjugate of the first, M-WAV-1D). On HEALPix, the number of gauges,
+        second filter is the conjugate of the first, M-WAV-1D): L = 2 gives the statistics of
+        L = 1, and warns (OP-40). On HEALPix, the number of gauges,
         4 by default (M-DEF-HEALPIX).
     standardize : bool
         Remove the mean and divide by the standard deviation of each map before the transform
@@ -158,6 +157,8 @@ class STOperator:
             stacklevel=2,  # OP-3 at the line that builds the operator
         )
         plan.wavelets.bank()  # validates L for the geometry (M-WAV-1D)
+        if plan.paired:
+            warnings.warn(_TWO_ORIENTATIONS_1D, UserWarning, stacklevel=2)
         self._setup(plan, data.backend, default_dtype(), default_device(), engine, None, tables)
 
     @classmethod
@@ -240,7 +241,8 @@ class STOperator:
     @property
     def L(self) -> int | tuple[int, ...]:  # noqa: N802
         """The number of orientations: an int for single-domain data, one per block for a
-        tensor product."""
+        tensor product, over [0, π) for a 2D block: a 2D block after the first has twice as
+        many, over [0, 2π), along its orientation axes (maths.md M-ORIENT-TENSORPROD)."""
         return self._plan.L
 
     @property
@@ -309,6 +311,14 @@ class STOperator:
         )
 
 
+_TWO_ORIENTATIONS_1D = (
+    "L = 2 on real 1D data gives the statistics of L = 1 (\N{SCRIPT SMALL L} = 1 is the "
+    "conjugate filter); use "
+    "L = 1. L = 2 is for the 1D blocks of tensor products."
+)
+"""The warning of an operator built on 1D data with L = 2 (maths.md M-RED-CONJUGATION; LF32,
+question 2)."""
+
 _NO_LOWPASS = (
     "STOperatorTensorProd takes no lowpass since 19 December 2026: every block of a tensor "
     "product always has its low-pass filter, as 1D, 2D and HEALPix data with STOperator, and "
@@ -351,13 +361,43 @@ class STOperatorTensorProd(STOperator):
         one orientation, enters S1 to S4, so each scale axis of a family has J_a + 1 entries
         (maths.md M-LOWPASS, "Tensor products"; M-LP).
     L : sequence or None
-        One number of orientations per block, as a list; by default 4 for a 2D block and 2
-        for a 1D block, which takes 1 or 2 (M-DATA-TENSORPROD).
+        One number of orientations per block, as a list, an entry ``None`` giving the default
+        of the block (M-DATA-TENSORPROD). By default exactly one block carries one sign of
+        frequency and every other block both, so that each distinct product filter of a real
+        field is computed once (M-ORIENT-TENSORPROD):
+
+        - the first 2D block has L_a orientations over [0, π), 4 by default;
+        - every other 2D block has 2 L_a orientations over [0, 2π), L_a being 4 by default: the
+          second half are the conjugates of the first, and its orientation axes have 2 L_a
+          entries;
+        - a 1D block takes 1 or 2, the analytic wavelet and its conjugate, 2 by default; but when
+          every block is 1D, the first has 1 by default.
+
+        For example, 2D + 1D has by default 4 and 2 orientations, 2D + 2D 4 and 8, and
+        1D + 1D 1 and 2: these are the lengths of the orientation axes of ``full_grid``. A given
+        L = 1 in a 1D block beside a 2D block, or in two 1D blocks, leaves product filters out:
+        with 1D blocks alone, pass 1 in one block at most (``[2, 1]``, not ``[None, 1]``, whose
+        first entry is 1 too).
     standardize, cross_matrix
         As for :class:`STOperator` (M-STD, M-CHAN): ``standardize`` True by default (OP-120).
     compute_PS : bool or None
-        ``None`` (the default) or ``False``: tensor products have no power spectrum yet
-        (LF10).
+        Whether the statistics hold the power spectrum, the family ``"PS"`` (maths.md §3.13): True
+        by default (``None``), as on 1D and 2D data. Its bins are joint bins, one bin of each
+        block, on one axis per block; with two blocks or more, the bin 0 of each block is its
+        low-pass bin, which holds the frequencies below its band. It needs J_a ≥ 2 + Jmin in every
+        block (OP-93), so blocks of at least 16 pixels along each axis at the default J: pass
+        ``compute_PS=False`` with a shorter block or with ``J_a = 1``. Where the spectrum falls
+        fast, it can be too high by large factors, which grow with the range of the spectrum: with a
+        block that is not periodic, in the low-pass bin of one block at the high frequencies of the
+        other; with missing pixels, at the high frequencies (maths.md §3.13, "Bias").
+    n_bins, Jmin : int, sequence or None
+        As for :class:`STOperator`, one value for every block or a list with one entry per block:
+        the number of bins of each block, its low-pass bin not counted, by default
+        max(4, round(3 (J_a - 1 - Jmin))), and its J_min, 0 by default.
+    spectrum_method : str
+        The estimator of the spectrum, one for the product: ``"auto"``, the default, chooses it as
+        :class:`STOperator` does, the data periodic when every block is; or one of its four names.
+        The borders are cropped along the non-periodic blocks only.
     engine : str
         The engine that runs the computation: ``"python"``, the only engine of 1.0.0; the
         argument is reserved for the engines of later versions.
@@ -393,6 +433,9 @@ class STOperatorTensorProd(STOperator):
         standardize: bool = True,
         cross_matrix: Any = None,
         compute_PS: bool | None = None,  # noqa: N803 (STL's name)
+        n_bins: int | Sequence[int | None] | None = None,
+        Jmin: int | Sequence[int] = 0,  # noqa: N803 (STL's name)
+        spectrum_method: str = "auto",
         engine: str = "python",
     ) -> None:
         if not isinstance(data, Data) or data._geometry != "tensor_prod":
@@ -400,21 +443,16 @@ class STOperatorTensorProd(STOperator):
                 f"STOperatorTensorProd takes an estel.DataTensorProd, got {type(data).__name__}; "
                 "for 1D and 2D data, use STOperator."
             )
-        if compute_PS is not None and not isinstance(compute_PS, bool | np.bool_):
-            raise TypeError(f"compute_PS={compute_PS!r}: pass None (the default) or False.")
-        if compute_PS:
-            raise ValueError(
-                "compute_PS=True: "
-                + spectrum_only_cartesian(
-                    type(data).__name__, "Pass compute_PS=False, or leave it to None."
-                )
-            )
         plan = build_statistics_plan_tensor_prod(
             data,
             J,
             L,
             cross_matrix=_as_numpy(cross_matrix),
             standardize=standardize,
+            compute_PS=compute_PS,  # None: the default of the geometry, resolved by the plan
+            n_bins=n_bins,
+            Jmin=Jmin,
+            spectrum_method=spectrum_method,
             stacklevel=2,  # OP-3 at the line that builds the operator
         )
         for block in plan.wavelets.blocks:
@@ -432,7 +470,7 @@ class STOperatorTensorProd(STOperator):
         names = ", ".join(g.__name__ for g in plan.block_geometries)
         return (
             f"STOperatorTensorProd(J={list(plan.J)}, L={list(plan.L)}, "
-            f"standardize={plan.standardize}, "
+            f"compute_PS={plan.spectrum is not None}, standardize={plan.standardize}, "
             f"blocks=[{names}], spatial_shape={plan.spatial_shape}, "
             f"n_channels={plan.n_channels}, pbc={list(plan.pbc)}, backend={self._backend!r}, "
             f"dtype={self._dtype!r})"

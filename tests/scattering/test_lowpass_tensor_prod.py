@@ -46,7 +46,7 @@ def _numpy(x: Any) -> NDArray[Any]:
 def _statistics(data: DataTensorProd, J: list[int], L: list[int]) -> STStatistics:  # noqa: N803
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # OP-3: tested with the plan
-        operator = STOperatorTensorProd(data, J, L, standardize=False)
+        operator = STOperatorTensorProd(data, J, L, standardize=False, compute_PS=False)
     return operator.apply(data, norm="none")
 
 

@@ -263,9 +263,9 @@ def test_construction_errors_say_what_to_do(
     data: Any, options: dict[str, Any], error: type[Exception] | None, match: str | None
 ) -> None:
     """Every refusal of the spectrum is at construction, with what to do next (golden rule 8).
-    The errors of data without a spectrum (tensor products, HEALPix: LF10, LF24), of
-    ``cross_matrix``, ``norm`` and ``n_bins`` are in ``tests/scattering/`` and
-    ``tests/statistics/``."""
+    The errors of data without a spectrum (HEALPix: LF24), of ``cross_matrix``, ``norm`` and
+    ``n_bins`` are in ``tests/scattering/`` and ``tests/statistics/``, those of tensor products
+    in ``tests/spec/test_spectra_operator_tensor_prod.py``."""
     example = data()
     with warnings.catch_warnings():
         # The scattering warnings of the 8 x 8 cases, OP-3 and OP-13: tested with the plan.
@@ -292,6 +292,7 @@ def test_statistics_of_the_spectrum_alone() -> None:
     reduced = stats.reduce(iso=True, angular_fourier=True, scale_cosine=True)
     np.testing.assert_array_equal(_ps(reduced), grid)
     centers = stats.bin_centers
+    assert isinstance(centers, np.ndarray)
     # c_b / (2 N_max) at J = 3: k_min / (2 N_max) = 1 / (√2 · 2³) cycles per pixel.
     np.testing.assert_allclose(centers[0], np.exp(np.log(1 / (8 * np.sqrt(2))) + np.log(4) / 12))
     assert centers.dtype == np.float64

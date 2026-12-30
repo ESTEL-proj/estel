@@ -54,8 +54,8 @@ def test_permuting_the_blocks_permutes_the_statistics(norm: str) -> None:
     time_space = DataTensorProd(np.moveaxis(field, -1, 2), [Data1D, Data2D], pbc=[True, False])
     # Without standardisation, so that mean is not zero up to rounding.
     operators = (
-        STOperatorTensorProd(space_time, [2, 2], standardize=False),
-        STOperatorTensorProd(time_space, [2, 2], standardize=False),
+        STOperatorTensorProd(space_time, [2, 2], standardize=False, compute_PS=False),
+        STOperatorTensorProd(time_space, [2, 2], standardize=False, compute_PS=False),
     )
     first = operators[0].apply(space_time, norm=norm)
     second = operators[1].apply(time_space, norm=norm)

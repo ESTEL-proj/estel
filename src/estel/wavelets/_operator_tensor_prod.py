@@ -44,7 +44,8 @@ the maps of their step as an argument, cast by the filters of the loop, and appl
 plain step of the block (M-DOWN-MASK): the invalid inputs set to 0, the output reweighted.
 
 **Defaults** (M-DEF-TENSORPROD): J_a = ⌊log₂ min N⁽ᵃ⁾⌋ - 2, the rule of Cartesian data, shared with
-``_operator.py``, and L_a = 4 for a 2D block, 2 for a 1D block. **Arguments** (OP-83,
+``_operator.py``, and L_a = 4 for a 2D block, 2 for a 1D block, but 1 for the first block when
+every block is 1D (M-ORIENT-TENSORPROD). **Arguments** (OP-83,
 OP-8): J and L are lists with one entry per block, an entry ``None`` giving the default of the
 block; they are validated when the operator is built, with the sizes of each block divisible
 by 2^(J_a - 1) and, along a periodic block, more than 2^J_a pixels with a low-pass filter, at
@@ -92,10 +93,21 @@ from ._operator import (
 # ---------------------------------------------------------------------- defaults
 
 
-def default_block_orientations(geometry: type[Data]) -> int:
-    """L_a = 4 for a 2D block, 2 for a 1D block, not 1 as for 1D data alone (maths.md
-    M-DATA-TENSORPROD, M-DEF-TENSORPROD, M-W1-TENSORPROD)."""
-    return 2 if geometry._geometry == "1d" else 4
+def default_orientations_tensor_prod(ndims: Sequence[int]) -> tuple[int, ...]:
+    """The default L of each block, from the number of spatial axes of each (maths.md
+    M-DEF-TENSORPROD, M-ORIENT-TENSORPROD): 4 for a 2D block, 2 for a 1D block, not 1 as for 1D
+    data alone (M-W1-TENSORPROD), but for the first block when every block is 1D, which carries
+    the single sign of frequency."""
+    only_1d = 2 not in ndims
+    return tuple(4 if n == 2 else 1 if only_1d and a == 0 else 2 for a, n in enumerate(ndims))
+
+
+def full_turn_blocks_tensor_prod(ndims: Sequence[int]) -> tuple[bool, ...]:
+    """For each block, from the number of spatial axes of each, whether its orientations cover
+    [0, 2π), 2 L_a of them: every 2D block after the first (maths.md M-ORIENT-TENSORPROD). The
+    first 2D block covers [0, π), one sign of its frequencies; a 1D block has both signs with
+    L_a = 2."""
+    return tuple(n == 2 and 2 in ndims[:a] for a, n in enumerate(ndims))
 
 
 # ---------------------------------------------------------------------- the static part
@@ -149,8 +161,14 @@ class WaveletPlanTensorProd(WaveletPlan):
 
     @property
     def L(self) -> tuple[int, ...]:  # noqa: N802
-        """The number of orientations of each block."""
+        """L_a, the number of orientations of each block, over [0, π) for a 2D block."""
         return tuple(b.L for b in self.blocks)
+
+    @property
+    def orientations(self) -> tuple[int, ...]:
+        """The length of the orientation axis of each block: L_a, or 2 L_a for a 2D block after
+        the first, whose orientations cover [0, 2π) (maths.md M-ORIENT-TENSORPROD)."""
+        return tuple(b.n_orientations for b in self.blocks)
 
     @property
     def spatial_shape(self) -> tuple[int, ...]:
@@ -273,9 +291,10 @@ def build_wavelet_plan_tensor_prod(
     shapes = tuple(tuple(data.shape[a] for a in spec.axes) for spec in specs)
     n_blocks = len(specs)
     scales = _per_block(J, "J", n_blocks, ", ".join("2" for _ in specs))
-    orientations = _per_block(
-        L, "L", n_blocks, ", ".join(str(default_block_orientations(s.geometry)) for s in specs)
-    )
+    ndims = tuple(len(spec.axes) for spec in specs)
+    defaults = default_orientations_tensor_prod(ndims)
+    full_turn = full_turn_blocks_tensor_prod(ndims)
+    orientations = _per_block(L, "L", n_blocks, ", ".join(str(n) for n in defaults))
     # The blocks are Cartesian in 1.0.0 (LF9): K of the Cartesian banks by default.
     size = _check_size_cartesian(KERNEL_SIZE_CARTESIAN if kernel_size is None else kernel_size)
     plans = []
@@ -294,7 +313,7 @@ def build_wavelet_plan_tensor_prod(
             kernel_size=size,
             pbc_label=f"pbc[{a}]",
         )
-        n_orientations = _check_block_orientations(l_value, spec.geometry, what, a)
+        n_orientations = _check_block_orientations(l_value, spec.geometry, what, a, defaults[a])
         # Every block has its low-pass filter, whatever its sizes: Φ⁽ᵃ⁾ at the level of its last
         # wavelet scale, without the stride (maths.md M-LOWPASS, "Tensor products": OP-34
         # removed; M-LP).
@@ -309,6 +328,7 @@ def build_wavelet_plan_tensor_prod(
                 wavelet,
                 size,
                 lowpass=True,
+                full_turn=full_turn[a],
             )
         )
     axes = tuple(spec.axes for spec in specs)
@@ -342,11 +362,13 @@ def _per_block(value: object, name: str, n_blocks: int, example: str) -> tuple[o
     return tuple(value)
 
 
-def _check_block_orientations(value: object, geometry: type[Data], what: str, a: int) -> int:
-    """L_a as an int: the default of the block if ``value`` is None, at least 1, and 1 or 2 for
-    a 1D block (maths.md M-DATA-TENSORPROD, M-WAV-1D)."""
+def _check_block_orientations(
+    value: object, geometry: type[Data], what: str, a: int, default: int
+) -> int:
+    """L_a as an int: the default of the block, ``default``, if ``value`` is None, at least 1,
+    and 1 or 2 for a 1D block (maths.md M-DATA-TENSORPROD, M-WAV-1D)."""
     if value is None:
-        return default_block_orientations(geometry)
+        return default
     if not _is_int(value):
         raise TypeError(
             f"L[{a}]={value!r}: the number of orientations of {what} is an integer ≥ 1, or None "
@@ -355,8 +377,9 @@ def _check_block_orientations(value: object, geometry: type[Data], what: str, a:
     n = int(value)
     if geometry._geometry == "1d" and n not in (1, 2):
         raise ValueError(
-            f"L[{a}]={n}: {what} has L = 1 or L = 2 (the default), the analytic wavelet and its "
-            "conjugate (maths.md M-DATA-TENSORPROD, M-WAV-1D)."
+            f"L[{a}]={n}: {what} has L = 1 or L = 2, the analytic wavelet alone or with its "
+            f"conjugate; None gives its default, {default} (maths.md M-DATA-TENSORPROD, "
+            "M-ORIENT-TENSORPROD)."
         )
     if n < 1:
         raise ValueError(f"L[{a}]={n}: the number of orientations of {what} is at least 1.")
@@ -393,8 +416,9 @@ class WaveletOperatorTensorProd(WaveletOperator):
         One number of scales per block, as a list; an entry ``None``, or ``J=None``, gives the
         default of the block, ⌊log₂ min N⁽ᵃ⁾⌋ - 2 (M-DEF-TENSORPROD).
     L:
-        One number of orientations per block, as a list; by default 4 for a 2D block and 2 for
-        a 1D block.
+        One number of orientations per block, as a list; by default 4 for a 2D block, over
+        [0, π), and 2 for a 1D block, but 1 for the first block when every block is 1D. A 2D
+        block after the first has 2 L_a orientations, over [0, 2π) (M-ORIENT-TENSORPROD).
     wavelet:
         ``"bump_steerable"``, the only wavelets of 1.0.0.
 
@@ -484,7 +508,8 @@ class WaveletOperatorTensorProd(WaveletOperator):
 
     def apply(self, x: Any, j: int, *, block: int, level: Level) -> Any:
         """ψ⁽ᵃ⁾_{j} ⋆_a x, the block convolution of maths.md M-W1-TENSORPROD along block a =
-        ``block`` at its scale ``j``: complex, L_a orientations.
+        ``block`` at its scale ``j``: complex, L_a orientations, or 2 L_a over [0, 2π)
+        (``WaveletPlanTensorProd.orientations``, L_a in the shapes below).
 
         ``x`` is ``(Nb, Nc, *O, *spatial)`` at the multi-index ``level``, whose entry for block
         a is the level of scale j in that block (d_a = j_a in 1.0.0) and whose other entries
@@ -504,7 +529,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         n_spatial = len(spatial)
         out = xp.reshape(out, (lead[0], int(out.shape[1]), -1, *spatial))
         out = xp.permute_dims(out, (0, 2, 1, *range(3, 3 + n_spatial)))
-        return xp.reshape(out, (*lead, self._plan.blocks[block].L, *spatial))
+        return xp.reshape(out, (*lead, self._plan.blocks[block].n_orientations, *spatial))
 
     def convolve(self, x: Any, j: int, *, block: int, level: Level) -> Any:
         """ψ⁽ᵃ⁾_{j} ⋆_a x as :meth:`apply`, with the orientation of this convolution right after
@@ -535,7 +560,7 @@ class WaveletOperatorTensorProd(WaveletOperator):
         xp = _registry.backend_named(self._data.backend).xp
         flat = xp.reshape(x, (lead[0], -1, *spatial))
         out = self._data._conv(flat, filters[a]._conv_tables(level[a]), level[a], block=a)
-        return xp.reshape(out, (lead[0], block_plan.L, *lead[1:], *spatial))
+        return xp.reshape(out, (lead[0], block_plan.n_orientations, *lead[1:], *spatial))
 
     def lowpass(
         self, x: Any, level: Level, *, block: int, maps: tuple[Any, Any] | None = None
