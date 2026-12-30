@@ -14,7 +14,7 @@ Run it with ``make demo``. It writes three files beside it:
 Each synthesis is the path of a user: ``estel.synthesize_from_maps`` on the target, with its
 defaults (100 iterations, seed 0), on CPU, in float32. It starts from the default start, a
 Gaussian field whose spectrum is a power law fitted on the target, with the target's variance
-(maths.md M-SYN-INIT), which the panel ``STARTING GAUSSIAN SAMPLE`` shows. The result of a
+(maths.md M-SYN-INIT), which the panel ``GAUSSIAN START`` shows. The result of a
 synthesis does not hold its start: :func:`start` reads it from a second run of one iteration,
 whose step is too small to move the field.
 
@@ -103,10 +103,7 @@ ROW_SPACE = 28  # between the maps of the two rows
 CONTOUR = 4  # the contour around each map
 TITLE_SIZE = 22
 TITLE_GAP = 12  # from a title's baseline to the map above it, or from a map to the title under it
-TITLE_ROW = 38  # a row of titles, above the upper maps and under the lower ones
-TITLE_LINE = 26  # from a line of a title to the next
-TITLES = ("STARTING GAUSSIAN\nSAMPLE", "FINAL SYNTHESIS", "TARGET")
-"""The titles of the columns; the first is wider than its panel on one line."""
+TITLE_ROW = 38  # the row of the titles, above the upper maps and under the lower ones
 THEMES = {
     "light": {"background": (0xFF, 0xFF, 0xFF), "gray": (0x4A, 0x51, 0x68)},
     "dark": {"background": (0x0D, 0x11, 0x17), "gray": (0xA9, 0xAF, 0xC6)},
@@ -246,12 +243,12 @@ def make_row(name: str, target: np.ndarray) -> Row:
 def make_gif(rows: list[Row], theme: str) -> Path:
     """Write ``synthesis-<theme>.gif`` and return its path.
 
-    Three columns, 64 pixels apart, titled once, above the upper row (``TITLES``): the start, the
-    final synthesis and the target, each map in a gray contour. The running map of each row is
-    drawn in front, in the same contour, and the rows slide together, by frame, from the place of
-    the start onto the place of the final synthesis, one ``ITERATION k`` under the lower one. One
-    colour scale for every map, in standard deviations about the mean of the target of its row:
-    the 0.5 and 99.5 percentiles of the upper target, the turbulence map. The tops of the blobs are
+    Three columns, 64 pixels apart, titled once, above the upper row: ``GAUSSIAN START``, ``FINAL
+    SYNTHESIS``, ``TARGET``, each map in a gray contour. The running map of each row is drawn in
+    front, in the same contour, and the rows slide together, by frame, from the place of the start
+    onto the place of the final synthesis, one ``ITERATION k`` under the lower one. One colour
+    scale for every map, in standard deviations about the mean of the target of its row: the 0.5
+    and 99.5 percentiles of the upper target, the turbulence map. The tops of the blobs are
     clipped. The theme gives the gray and the background, which is transparent in the GIF
     (``THEMES``).
     """
@@ -282,18 +279,16 @@ def make_gif(rows: list[Row], theme: str) -> Path:
     x_initial = MARGIN
     x_final = x_initial + side + SPACE
     x_target = x_final + side + SPACE
-    y_upper = TITLE_ROW + TITLE_LINE * max(title.count("\n") for title in TITLES)
-    y_maps = [y_upper + i * (side + ROW_SPACE) for i in range(len(rows))]
+    y_maps = [TITLE_ROW + i * (side + ROW_SPACE) for i in range(len(rows))]
     width = x_target + side + MARGIN
     height = y_maps[-1] + side + TITLE_ROW + MARGIN
 
     base = Image.new("RGB", (width, height), background)
     draw = ImageDraw.Draw(base)
-    columns = tuple(zip((x_initial, x_final, x_target), TITLES, strict=True))
+    columns = ((x_initial, "GAUSSIAN START"), (x_final, "FINAL SYNTHESIS"), (x_target, "TARGET"))
     for x0, title in columns:
-        for i, line in enumerate(reversed(title.split("\n"))):
-            at = (x0 + side // 2, y_maps[0] - TITLE_GAP - i * TITLE_LINE)
-            draw.text(at, line, fill=gray, font=font, anchor="ms")
+        at = (x0 + side // 2, y_maps[0] - TITLE_GAP)
+        draw.text(at, title, fill=gray, font=font, anchor="ms")
     for row, y0 in zip(rows, y_maps, strict=True):
         for (x0, _), x in zip(columns, (row.initial, row.final, row.target), strict=True):
             base.paste(tile(x, row), (x0, y0))
