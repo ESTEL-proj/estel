@@ -15,5 +15,5 @@ exactly one, and a PR that changes ``STATISTICS_REFERENCE`` must change ``tests/
 Keep each value a plain integer literal.
 """
 
-STATISTICS_REFERENCE = 3
+STATISTICS_REFERENCE = 4
 SYNTHESIS_REFERENCE = 0
