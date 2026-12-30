@@ -11,9 +11,10 @@ Since LF70, where the preconditioning applies, L-BFGS optimises a variable v, of
 a filtered copy (M-SYN-PRECOND): the file then also holds v, under ``variable``, which a
 resumed run takes up with the optimizer state, and its manifest what rebuilds the filter
 (``preconditioning``). ``field`` stays u, for whoever reads the running field of a
-checkpoint. A file that holds no ``variable``, as those written before LF70, resumes on u, if
-its loss is that of the new run: those written before LF58 are refused, since they do not say the
-number of terms of their loss, which could be divided by the number of target maps.
+checkpoint. A file that holds no ``variable``, as those of HEALPix data, resumes on u. The files
+written before LF58, those of format 1 among them, are refused by the settings a run must share
+with its checkpoint: they do not say the number of terms of their loss, which could be divided by
+the number of target maps.
 """
 
 from __future__ import annotations

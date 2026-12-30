@@ -191,7 +191,7 @@ class SynthesisResult:
         start (``start``: its ``kind``, ``"power_law"`` with the ``index`` β and the
         ``log_amplitude`` ln A, nested lists of shape ``(Nr, Nc)``, one entry per row of the
         target's reference and per channel, ``"white"``, ``"given"``, or ``"unknown"``
-        for a run resumed from a checkpoint of an earlier version; M-SYN-INIT), the variable
+        for a run resumed from a checkpoint that does not say; M-SYN-INIT), the variable
         that L-BFGS optimised (``preconditioning``: the kind ``"power_law"`` with the
         ``index``, the ``log_amplitude`` and the ``standard_index`` of its filter, or
         ``"none"`` when it optimised the running field itself; M-SYN-PRECOND), the
@@ -721,8 +721,8 @@ def _optimize(
         converged = bool(checkpoint.meta["converged"])
         seed = int(checkpoint.meta["seed"])
         start = dict(checkpoint.meta.get("start", {"kind": "unknown"}))
-        # A checkpoint of a version before the preconditioning says nothing of a variable and
-        # holds none: its optimizer state is that of u, and its run goes on as it was.
+        # A checkpoint that says nothing of a variable holds none: its optimizer state is that
+        # of u, and its run goes on as it was.
         variable = dict(checkpoint.meta.get("preconditioning", {"kind": "none"}))
         amplitude = _variable_amplitude_2d(backend, objective, variable, settings["dtype"])
         if (amplitude is None) != (checkpoint.variable is None):
@@ -1192,8 +1192,8 @@ def _check_same_run(
         raise ValueError(
             f"resume_from={str(path)!r} was written by another run: {'; '.join(differ)}. "
             "Resume with the target and the settings of that run; only max_iter, "
-            "checkpoint_every and checkpoint_dir may change. If target_sha256 alone differs and "
-            "the target is the same, the checkpoint was probably written by another version of "
+            "checkpoint_every and checkpoint_dir may change. If n_terms is None, or if target_sha256 "
+            "alone differs and the target is the same, the checkpoint was probably written by another version of "
             "ESTEL, with another loss, or on another device or machine: resume there, or start a "
             "new run."
         )

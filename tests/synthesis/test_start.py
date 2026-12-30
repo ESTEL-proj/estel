@@ -387,7 +387,7 @@ def test_manifest_says_what_the_start_was(backend: Backend) -> None:
 
 def test_checkpoints_keep_what_the_start_was(backend: Backend, tmp_path: Path) -> None:
     """A checkpoint holds what the start was, and a resumed run repeats it; a checkpoint that
-    holds none, written before LF59, resumes the same run and says ``unknown``."""
+    holds none resumes the same run and says ``unknown``."""
     target = Data2D(np.random.default_rng(8).standard_normal((1, 1, 16, 16)), pbc=True)
     options: dict[str, Any] = {"max_iter": 3, "st_kwargs": {"J": 2}}
     first = estel.synthesize_from_maps(

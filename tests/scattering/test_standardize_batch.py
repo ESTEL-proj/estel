@@ -26,6 +26,7 @@ from estel import (
     _config,
 )
 from estel.backend._protocol import Backend
+from estel.statistics._statistics import _leading_from_content
 
 pytestmark = pytest.mark.maths("M-STD")
 
@@ -115,3 +116,14 @@ def test_the_choice_is_kept_and_checked(backend: Backend, tmp_path: Path) -> Non
     assert tuple(loaded._standardization[0].shape) == (1, 2)
     with pytest.raises(TypeError, match=r'True.*"batch".*False'):
         STOperator(data, 2, standardize="map")
+
+
+def test_the_leading_axes_of_a_file_are_checked() -> None:
+    """The axes a file of statistics names (M-SYN-OUT, LF58): both when it names none, as a file
+    written before; others than those ESTEL writes are refused."""
+    assert _leading_from_content({}) == ("batch", "channel")
+    assert _leading_from_content({"leading_axes": []}) == ()
+    assert _leading_from_content({"leading_axes": ["channel"]}) == ("channel",)
+    for damaged in (["channel", "batch"], ["pixel"]):
+        with pytest.raises(ValueError, match="damaged"):
+            _leading_from_content({"leading_axes": damaged})

@@ -210,8 +210,8 @@ def test_checkpoints_hold_the_field_and_the_variable(
 ) -> None:
     """A checkpoint holds u under ``field``, for whoever reads the running field, and v under
     ``variable``, with what rebuilds A: u is F⁻¹(A F(v)), and the resumed run follows the same
-    trajectory. A checkpoint of format 1, as those written before LF70, holds no variable: its
-    run resumes with u as its variable, on the trajectory of a run without the variable."""
+    trajectory. A checkpoint that holds no variable resumes with u as its variable, on the
+    trajectory of a run without the variable."""
     target = _target(2)
     whole = estel.synthesize_from_maps(target, max_iter=4, **OPTIONS)
     first = estel.synthesize_from_maps(
@@ -244,10 +244,7 @@ def test_checkpoints_hold_the_field_and_the_variable(
     old = _checkpoints.load(early.checkpoints[0])
     meta = {key: value for key, value in old.meta.items() if key != "preconditioning"}
     path = tmp_path / "old" / "checkpoint_000002.npz"
-    with monkeypatch.context() as patch:  # written as format 1, the format before LF70
-        patch.setattr(_checkpoints, "FORMAT", 1)
-        _checkpoints.save(path, _checkpoints.Checkpoint(old.field, old.losses, old.state, meta))
-    assert _checkpoints.FORMAT == 2
+    _checkpoints.save(path, _checkpoints.Checkpoint(old.field, old.losses, old.state, meta))
     again = estel.synthesize_from_maps(target, max_iter=4, resume_from=path, **OPTIONS)
     assert again.manifest["preconditioning"] == {"kind": "none"}
     np.testing.assert_array_equal(again.losses, before.losses)
