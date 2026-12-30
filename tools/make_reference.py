@@ -19,10 +19,12 @@ here), which says what each stores; a case is written only when it is named, to 
 
     uv run python tools/make_reference.py synthesis_2d synthesis_healpix
 
-They are not written by default: their last bits depend on the machine and on the versions of
-the dependencies, so a file written again elsewhere differs, within the tolerances of its tests,
-and a changed file needs a bump of its counter. The rest of this docstring is about the
-reference values of the oracle.
+Before it, a maintainer puts noise on the new syntheses, and a configuration that it moves beyond
+its tolerance takes another seed (``docs/policy/TOLERANCES.md``, "A synthesis whose path rounding
+chooses"). The synthesis references are not written by default: their last bits depend on the
+machine and on the versions of the dependencies, so a file written again elsewhere differs,
+within the tolerances of its tests, and a changed file needs a bump of its counter. The rest of
+this docstring is about the reference values of the oracle.
 
 **Inputs.** The cases are the STL parity cases that produce statistics (``tools/stl_parity/
 cases/``), listed in ``CASES``. The inputs of each are rebuilt from its definition, with its own

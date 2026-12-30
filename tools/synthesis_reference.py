@@ -27,9 +27,9 @@ that of the synthesised fields; with ``mean_field=False`` they are as many as th
 (M-SYN-TARGET, M-SYN-LOSS). From statistics, the targets' statistics are computed with
 ``standardize=True``, ``norm="self"`` and ``ref_batch_mean`` equal to ``mean_field``, with the
 default operator, so that the result is de-standardised (M-SYN-OUT). Every other setting is the
-default of the synthesis functions, but ``max_iter``, 10: L-BFGS then stops once it has made 12
-evaluations of the loss, a cap it reads between iterations (M-SYN-LBFGS), and a run makes a
-few iterations, at most 10.
+default of the synthesis functions, but the seed of the start (``SEED``, ``SEEDS``) and
+``max_iter``, 10: L-BFGS then stops once it has made 12 evaluations of the loss, a cap it reads
+between iterations (M-SYN-LBFGS), and a run makes a few iterations, at most 10.
 
 **Targets** (``target``). Seeded fields built with NumPy's generator alone, of unit order:
 ``a_b exp(0.8 g) + 0.3 c`` for the map b and the channel c, with ``a_b = 1 + b / 2``, so that the
@@ -85,8 +85,8 @@ SEED = 26
 SEEDS = {("synthesis_2d", "maps_mean_field_nc2_nb2"): 27}
 """The seed of the start, by case and configuration, where ``SEED`` gives a synthesis that
 cannot serve as a reference: on PyTorch the rounding of the machine chooses a step of its
-line search, and with it the whole run (``docs/policy/TOLERANCES.md``, "The synthesis
-references", which says how a maintainer checks it before a regeneration)."""
+line search, and with it the whole run (``docs/policy/TOLERANCES.md``, "A synthesis whose path
+rounding chooses", with the noise to run before a regeneration)."""
 SETTINGS = (
     "entry",
     "running_shape",
