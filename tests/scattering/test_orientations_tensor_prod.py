@@ -20,7 +20,9 @@ from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, STStatis
 from estel._spec import tensor_prod as spec
 from estel.backend import _registry
 from estel.scattering._plan import build_statistics_plan_tensor_prod
+from estel.statistics import _normalization
 from estel.statistics._grid import grids_tensor_prod
+from estel.wavelets import _operator_tensor_prod
 from estel.wavelets._operator_tensor_prod import build_wavelet_plan_tensor_prod
 from tests._tolerances import ROUNDING
 
@@ -65,8 +67,8 @@ def _hole(shape: tuple[int, ...], pixel: tuple[int, ...]) -> NDArray[np.bool_]:
         pytest.param(
             (2, 2), (4, 4, 4, 4), [True, True], [1, 1], [2, 2], None, "none", id="2d-2d"
         ),
-        # The smallest open block whose windows differ between L_a and 2 L_a orientations has
-        # J_a = 3; here the crop of the block, normalised.
+        # The crop of an open block over [0, 2π), normalised; its widths are those of L_a
+        # (test_the_windows_are_those_of_the_orientations_over_half_a_turn).
         pytest.param(
             (2, 2), (4, 4, 8, 8), [True, False], [1, 2], [1, 3], None, "self", id="2d-2d-open"
         ),
@@ -145,6 +147,37 @@ def test_the_second_half_of_the_bank_is_the_conjugate_of_the_first() -> None:
     assert half.shape[0] == 3
     np.testing.assert_array_equal(second.bank(), np.concatenate([half, np.conj(half)]))
     assert first != second  # one more parameter in the identity of the plan
+
+
+def test_the_windows_are_those_of_the_orientations_over_half_a_turn() -> None:
+    """The crop widths of a block over [0, 2π) are those of its L_a kernels, not of the kernels of
+    2 L_a orientations, whose angular width differs. J = 3 and L = 4 is the smallest case where
+    the two widths differ, 1 and 2 pixels; no array is computed."""
+    data = _data(np.zeros((1, 1, 16, 16, 16, 16)), (2, 2), [False, False])
+    first, second = build_wavelet_plan_tensor_prod(data, [3, 3], [4, 4]).blocks
+    assert (first.full_turn, second.full_turn) == (False, True)
+    histories = [((j,), j) for j in range(3)] + [
+        ((i, j), j) for j in range(3) for i in range(j + 1)
+    ]
+    widths = [[block.crop_width(*h) for h in histories] for block in (first, second)]
+    assert widths[0] == widths[1]
+
+
+def test_a_file_with_the_former_orientations_is_refused(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Statistics of two 2D blocks saved when each covered [0, π): the file records L_a alone, so
+    the length of its orientation axes tells them."""
+    path = tmp_path / "statistics.npz"
+    with monkeypatch.context() as former:
+        for module in (_operator_tensor_prod, _normalization):
+            former.setattr(module, "full_turn_blocks_tensor_prod", lambda n: (False,) * len(n))
+        data = _data(_field(4, 4, 4, 4, 4), (2, 2), [True, True])
+        STOperatorTensorProd(data, [1, 1], [1, 1]).apply(data).save(path)
+    with pytest.raises(
+        ValueError, match=r"\[1, 1\] orientations.*\[1, 2\].*Compute the statistics"
+    ):
+        STStatistics.load(path)
 
 
 def test_a_reference_and_a_file_of_two_2d_blocks(tmp_path: Any) -> None:

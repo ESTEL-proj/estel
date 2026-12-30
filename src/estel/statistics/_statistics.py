@@ -343,7 +343,8 @@ class STStatistics:
         without those that equal another one or its conjugate (in S4 at j1 = j2, l1 > l2 of an
         auto term and the order c1 > c2 of a cross pair; on 1D data with L = 2, the orientation 1;
         in a tensor product, one of two conjugate orientations at the scales whose blocks at a
-        wavelet scale are all 1D blocks with L = 2). A coefficient real by construction gives one
+        wavelet scale are all 1D blocks with L = 2 or 2D blocks after the first, whose
+        orientations cover [0, 2π)). A coefficient real by construction gives one
         value: mean, var, the auto S1 and S2, PS, the diagonal of S4, and every term whose last
         filter is the low-pass filter (in every block of a tensor product). Any other gives two,
         its real part then its imaginary part, the cross-channel S1 and S2 included. The squared
@@ -595,7 +596,7 @@ class STStatistics:
                 f"the file {path} is damaged or was not written by ESTEL: compute the statistics "
                 "again and save them with STStatistics.save."
             ) from error
-        _check_plan_unchanged(statistics._plan, content["plan"])
+        _check_plan_unchanged(statistics, content["plan"])
         return statistics
 
     # ------------------------------------------------------------------ internals
@@ -1235,12 +1236,21 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
         )
 
 
-def _check_plan_unchanged(plan: Any, spec: dict[str, Any]) -> None:
+def _check_plan_unchanged(statistics: STStatistics, spec: dict[str, Any]) -> None:
     """The plan rebuilt from the parameters of a file gives what the file records: the NaN
-    threshold of single-domain data. Checked once the file has been read, so that statistics of
-    another version of ESTEL are recomputed rather than reported as damaged. A tensor product
-    records nothing of the kind since LF6 (:func:`_check_lowpass_scale`)."""
+    threshold of single-domain data, the orientations of the blocks of a tensor product. Checked
+    once the file has been read, so that statistics of another version of ESTEL are recomputed
+    rather than reported as damaged."""
+    plan: Any = statistics._plan
     if "blocks" in spec:
+        found = statistics._layout.grid("S1").orientations
+        if found != plan.orientations:
+            raise ValueError(
+                f"the file holds the statistics of a tensor product with {list(found)} "
+                f"orientations in its blocks, where this version computes {list(plan.orientations)}: a 2D block "
+                "after the first now covers [0, 2π) (maths.md M-ORIENT-TENSORPROD). Compute the "
+                "statistics again and save them with STStatistics.save."
+            )
         return
     if plan.nan_threshold != spec.get("nan_threshold"):
         raise ValueError(

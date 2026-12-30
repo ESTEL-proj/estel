@@ -262,7 +262,6 @@ class WaveletPlanTensorProd(WaveletPlan):
             "bump_steerable",
             block.kernel_size,
             lowpass=block.has_lowpass,
-            full_turn=block.full_turn,
         )
 
 

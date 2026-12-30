@@ -205,7 +205,7 @@ class TestStatistics:
         w = np.stack([correlate(x, kernel) for kernel in kernels], axis=2)  # (Nb, Nc, n, *space)
         v = np.stack([correlate(np.abs(w), kernel) for kernel in kernels], axis=3)  # (…, l2, l3)
         stats = tensor_prod.spec_apply_tensor_prod(
-            x, (2, 2), [True, True], [1, 1], L, norm="none", standardize=False, covering=True
+            x, (2, 2), [True, True], [1, 1], L, norm="none", standardize=False
         )
         assert stats["full_turn"] == [False, True]
         n = len(kernels)
@@ -283,7 +283,7 @@ class TestStatistics:
         expected: list[int],
     ) -> None:
         stats = tensor_prod.spec_apply_tensor_prod(
-            _field(12, 8, 8), (1, 1), [True, True], [1, 1], L, norm="none", covering=True
+            _field(12, 8, 8), (1, 1), [True, True], [1, 1], L, norm="none"
         )
         assert stats["L"] == expected
         assert stats["S1"].shape[-2:] == tuple(expected)
@@ -304,7 +304,7 @@ def _covered(
     x = _field(23 + len(spatial), *spatial)
     ones = [1] * len(blocks)
     stats = tensor_prod.spec_apply_tensor_prod(
-        x, blocks, pbc, ones, L, mask=mask, norm="none", covering=True, flatten=True
+        x, blocks, pbc, ones, L, mask=mask, norm="none", flatten=True
     )
     full_turn = stats["full_turn"]
     sets = tensor_prod.spec_canonical_sets_tensor_prod(blocks, ones, L, 2, None, full_turn)
@@ -383,7 +383,7 @@ class TestCanonicalSet:
 
     @pytest.mark.parametrize("name", list(CASES))
     def test_vector_is_that_of_the_set(self, name: str) -> None:
-        """``flatten=True`` with ``covering=True`` flattens the set of the grids over [0, 2π)."""
+        """``flatten=True`` flattens the set of the grids over [0, 2π)."""
         stats, sets, *_ = _case(name)
         np.testing.assert_array_equal(
             stats["vector"], common.spec_flatten_canonical(stats, sets), strict=True

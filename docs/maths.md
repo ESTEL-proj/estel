@@ -1314,7 +1314,7 @@ Checked against the finite entries of STL's tensors (M-IDX-TENSORPROD). For 16 �
 | 2D+1D+1D | (4, 6, 2) | (4, 2, 2) | 39,203,270 | 34,843,340 | 69,135,262 | 78,404,326, 69,406,549, 138,269,445 |
 | 1D+1D | (4, 6) | (2, 2) | 118,894 | 15,612 | 28,692 | 237,550, 29,884, 57,319 |
 
-In 2D+1D with J = (4, 6), the Hermitian symmetry alone leaves 752,230 entries, and the paired scales, those with the 2D block at its low-pass scale, remove 40,702 more.
+The row 1D+1D has the L of 1.0.0; with the default L of LF63, (1, 2), and for two 2D blocks, the counts are in §3.12. In 2D+1D with J = (4, 6), the Hermitian symmetry alone leaves 752,230 entries, and the paired scales, those with the 2D block at its low-pass scale, remove 40,702 more.
 
 **Non-redundant coefficients.** For reference, the number of non-redundant coefficients of the STOC deliverable (Table 1): 2D, 1,474; 2D+1D space and time, 587,324; 2D+1D+1D, 18,513,572. S4 holds nearly all of them. The full-grid tensors allocate 3.9, 13 and 26 times more (reference, §10.5.1). These numbers are quoted, not derived here.
 
@@ -1443,7 +1443,7 @@ y' = \psi^{(a)}_{\ell_a} \star_a y, \qquad m' = \Delta_a m = \mathbb 1\big[(E_a 
   - on a periodic 2D+2D field of two channels, S1 (auto), S2, S3 and S4 at the wavelet scale equal means of maps filtered with 4D product kernels in Fourier space;
   - the entries of 1.0.0 keep their values in 2D+2D, normalised by their own statistics and with a non-periodic block, to rounding, and every value is the same bit for bit in 2D+1D;
   - each entry that the canonical set leaves out equals its kept entry, the kept entries are distinct, and the closed forms count them, in 2D+2D (periodic; not periodic with a mask), 2D+2D+1D and 1D+2D+2D; the table above.
-  - the engine equals the oracle (`tests/scattering/test_orientations_tensor_prod.py`) in 2D+2D (periodic; with an open block; with a mask), 1D+2D+2D, 1D+1D and 1D, on every family, the vector, a reference of another field and a saved file.
+- **The engine** equals the oracle (`tests/scattering/test_orientations_tensor_prod.py`) in 2D+2D (periodic; with an open block; with a mask), 1D+2D+2D, 1D+1D and 1D, on every family and the vector; and on periodic 2D+2D data, normalised by the reference of another field, and saved then loaded.
 - **Cost in the engine,** with these orientations over that with those of 1.0.0, default L, one map of one channel, periodic, `norm="self"` and `to_vector`; CPU time on one thread, the smaller of two runs after a first one, and peak memory above that of the operator (PyTorch 2.15 on an Apple M1 Pro, float32, on a loaded machine: ratios, whose last row, which computes the same, gives the noise):
 
 | Data | J | reals | forward: time, memory | with the gradient: time, memory |
@@ -1453,6 +1453,8 @@ y' = \psi^{(a)}_{\ell_a} \star_a y, \qquad m' = \Delta_a m = \mathbb 1\big[(E_a 
 | 2D+2D, 8 × 8 × 16 × 16 | (1, 2) | 36,532 → 217,860, × 6.0 | × 3.4, × 3.8 | × 3.2, × 3.5 |
 | 1D+1D, 64 × 256 | (4, 6) | 28,692, unchanged | × 0.54, × 0.43 | × 0.44, × 0.45 |
 | 2D+1D, 16 × 16 × 32, unchanged by this entry | (2, 3) | 53,358, unchanged | × 0.89, × 0.79 | × 0.92, × 1.13 |
+
+  The growth is that of two 2D blocks, alone or with 1D blocks. With three, whose S4 can have 64 times more orientations, `to_vector` goes from 708,716 to 26,233,508 reals at J = (1, 1, 1), 37 times, and from 50,142,226 to 2,301,919,858 at J = (2, 2, 2), 46 times (closed forms, not run).
 
   The operator still convolves both filters of a pair at a paired scale and keeps one, as with 1D blocks (M-CANON): it computes them all, and stores the canonical set.
 - **Source:** none in STL; the card LF63 and its decisions (`docs/register/decisions.md`). **Oracle:** `spec_apply_tensor_prod`, `spec_full_turn_blocks_tensor_prod`, `spec_default_orientations_tensor_prod`, `spec_orientation_axes_tensor_prod`, and the argument `full_turn` of the canonical sets.

@@ -238,7 +238,8 @@ class STOperator:
     @property
     def L(self) -> int | tuple[int, ...]:  # noqa: N802
         """The number of orientations: an int for single-domain data, one per block for a
-        tensor product."""
+        tensor product, over [0, π) for a 2D block: a 2D block after the first has twice as
+        many, over [0, 2π), along its orientation axes (maths.md M-ORIENT-TENSORPROD)."""
         return self._plan.L
 
     @property
@@ -350,9 +351,9 @@ class STOperatorTensorProd(STOperator):
         (maths.md M-LOWPASS, "Tensor products"; M-LP).
     L : sequence or None
         One number of orientations per block, as a list, an entry ``None`` giving the default
-        of the block (M-DATA-TENSORPROD). Exactly one block carries one sign of frequency and
-        every other block both, so that each distinct product filter of a real field is computed
-        once (M-ORIENT-TENSORPROD):
+        of the block (M-DATA-TENSORPROD). By default exactly one block carries one sign of
+        frequency and every other block both, so that each distinct product filter of a real
+        field is computed once (M-ORIENT-TENSORPROD):
 
         - the first 2D block has L_a orientations over [0, π), 4 by default;
         - every other 2D block has 2 L_a orientations over [0, 2π), L_a being 4 by default: the
@@ -362,7 +363,10 @@ class STOperatorTensorProd(STOperator):
           every block is 1D, the first has 1 by default.
 
         For example, 2D + 1D has by default 4 and 2 orientations, 2D + 2D 4 and 8, and
-        1D + 1D 1 and 2: these are the lengths of the orientation axes of ``full_grid``.
+        1D + 1D 1 and 2: these are the lengths of the orientation axes of ``full_grid``. A given
+        L = 1 in a 1D block beside a 2D block, or in two 1D blocks, leaves product filters out:
+        with 1D blocks alone, pass 1 in one block at most (``[2, 1]``, not ``[None, 1]``, whose
+        first entry is 1 too).
     standardize, cross_matrix
         As for :class:`STOperator` (M-STD, M-CHAN): ``standardize`` True by default (OP-120).
     compute_PS : bool or None

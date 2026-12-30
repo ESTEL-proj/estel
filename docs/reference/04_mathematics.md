@@ -57,4 +57,5 @@ After 1.0.0, a point of the mathematics is fixed in four steps, never silently:
 | M-DOWN-MASK-LINEAR (`docs/maths.md` §1.18; LF52) | Masks through linear downsamplings, with one threshold, on 1D, 2D and HEALPix data | 2 |
 | M-PS-FREQ (`docs/maths.md` §1.19; LF49) | The bins of the 2D and 1D spectra at the physical frequency of each mode | 2 |
 | M-MASK-TENSORPROD (`docs/maths.md` §3.11; LF8) | NaN masks in tensor products | 2 |
+| M-ORIENT-TENSORPROD (`docs/maths.md` §3.12; LF63) | The orientations of the blocks of a tensor product, each distinct product filter computed once | 2 |
 | none yet (LF7) | Positive spectrum estimator for non-periodic data | 2 |
