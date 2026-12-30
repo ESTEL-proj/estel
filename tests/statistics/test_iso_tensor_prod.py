@@ -31,7 +31,11 @@ from estel._spec import common, tensor_prod
 from estel.backend import _registry
 from estel.scattering._plan import STPlanTensorProd
 
-pytestmark = pytest.mark.maths("M-RED-CONJUGATION", "M-CANON")
+# In one worker: the tests share ``_case``, computed once per process.
+pytestmark = [
+    pytest.mark.maths("M-RED-CONJUGATION", "M-CANON"),
+    pytest.mark.xdist_group("statistics_iso_tensor_prod"),
+]
 GEOMETRIES = {2: Data2D, 1: Data1D}
 FAMILIES = ("mean", "var", "S1", "S2", "S3", "S4")
 TIME_REVERSAL = (

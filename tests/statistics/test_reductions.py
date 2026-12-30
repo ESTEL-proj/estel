@@ -38,7 +38,11 @@ from estel.scattering._plan import STPlanSingleDomain
 from estel.statistics import _layout
 from tests._statistics import statistics_of
 
-pytestmark = pytest.mark.maths("M-RED-CONJUGATION", "M-RED-ISO", "M-RED-ANG", "M-CANON")
+# In one worker: the tests share ``_case``, computed once per process.
+pytestmark = [
+    pytest.mark.maths("M-RED-CONJUGATION", "M-RED-ISO", "M-RED-ANG", "M-CANON"),
+    pytest.mark.xdist_group("statistics_reductions"),
+]
 FAMILIES = ("S1", "S2", "S3", "S4")
 TWO_ORIENTATIONS = (
     r"L = 2 on real 1D data gives the statistics of L = 1 \(\N{SCRIPT SMALL L} = 1 is the "
