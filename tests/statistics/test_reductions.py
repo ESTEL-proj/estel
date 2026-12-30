@@ -34,6 +34,7 @@ from estel import (
 )
 from estel._spec import common
 from estel.backend import _registry
+from estel.io import _schema
 from estel.scattering._plan import STPlanSingleDomain
 from estel.statistics import _layout
 from tests._statistics import statistics_of
@@ -251,6 +252,27 @@ def test_a_selection_of_harmonics_stores_each_of_them(tmp_path: Path) -> None:
         np.testing.assert_array_equal(
             np.asarray(loaded.full_grid("S4")), np.asarray(original.full_grid("S4"))
         )
+
+
+@pytest.mark.parametrize("chain", ["iso", "angular"])
+def test_load_refuses_statistics_reduced_before_the_canonical_set(
+    tmp_path: Path, chain: str
+) -> None:
+    """A reduced file without ``canonical_set``, as ESTEL wrote them before LF32, holds other
+    values and every entry: it is refused, with what to do. A file of statistics that are not
+    reduced never says it, and loads."""
+    stats = _statistics("1d-L1")
+    path = tmp_path / "old.npz"
+    stats.reduce(**CHAINS[chain]).save(path)
+    arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
+    assert content["reductions"].pop("canonical_set") is True
+    _schema.write(path, _schema.STATISTICS_FORMAT, arrays, content)
+    with pytest.raises(ValueError, match="Reduce again the statistics they come from") as raised:
+        STStatistics.load(path)
+    assert raised.value.__cause__ is None  # not reported as damaged
+    stats.save(path)
+    assert "canonical_set" not in _schema.read(path, _schema.STATISTICS_FORMAT)[1]["reductions"]
+    assert STStatistics.load(path)._layout == stats._layout
 
 
 # ---------------------------------------------------------------------- rotations

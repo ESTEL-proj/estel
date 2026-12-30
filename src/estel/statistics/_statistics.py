@@ -465,6 +465,9 @@ class STStatistics:
             when every orientation turns by π / L. A filter at the low-pass
             scale J has one orientation: a term is averaged over those of its
             wavelets only, its difference along the axis of that filter being 0 (M-LOWPASS).
+            It forgets which way a pattern points, for example that of plumes in a wind: the
+            statistics that are not reduced hold it, and so do the odd harmonics of
+            ``angular_fourier`` without ``iso``.
         angular_fourier : bool
             M-RED-ANG: an orthonormal DFT over the orientation axes of S3 and S4, keeping the
             first ``angular_harmonics`` harmonics. After ``iso`` it is over the L orientation
@@ -614,6 +617,7 @@ class STStatistics:
         """
         arrays, content = _schema.read(path, _schema.STATISTICS_FORMAT)
         _check_lowpass_scale(path, content.get("plan"))
+        _check_reductions(path, content.get("reductions"))
         on_backend = _arrays_on_backend(arrays)
         try:
             statistics = _from_payload(arrays, on_backend, content)
@@ -709,6 +713,8 @@ class STStatistics:
                 "iso": state.iso,
                 "angular_fourier": state.angular_fourier,
                 "scale_cosine": None if state.scale_cosine is None else list(state.scale_cosine),
+                # Read by _check_reductions: the reductions of M-RED-CONJUGATION, not those before.
+                **({} if state == _NO_REDUCTION else {"canonical_set": True}),
             },
             "reference": None
             if self._reference is None
@@ -1289,6 +1295,24 @@ def _check_lowpass_scale(path: str | os.PathLike[str], spec: Any) -> None:
             "without their low-pass scale J, written by a version of ESTEL that did not compute it "
             "(maths.md §1.15): they have fewer coefficients than those of this version. Compute "
             "the statistics again and save them with STStatistics.save."
+        )
+
+
+def _check_reductions(path: str | os.PathLike[str], state: Any) -> None:
+    """Raise when the file at ``path``, whose reductions are ``state``, holds statistics reduced
+    before LF32: ``iso`` kept imaginary parts, ``angular_fourier`` covered [0, π), and the file has
+    every entry, equal ones included (maths.md M-RED-CONJUGATION). Such a file has the schema
+    version of this one, and would load as statistics that no version computes. The files written
+    since say ``canonical_set``; the tables of the layout do not tell, since a family that leaves
+    nothing out has none. Statistics that are not reduced did not change."""
+    if not isinstance(state, dict) or state.get("canonical_set"):
+        return
+    if any(state.get(name) for name in ("iso", "angular_fourier", "scale_cosine")):
+        raise ValueError(
+            f"the file {os.fspath(path)} holds statistics reduced by a version of ESTEL whose "
+            "reductions differ from those of this one (maths.md M-RED-CONJUGATION). Reduce again "
+            "the statistics they come from, loaded from their own file or computed again, with "
+            "STStatistics.reduce, and save the result with STStatistics.save."
         )
 
 

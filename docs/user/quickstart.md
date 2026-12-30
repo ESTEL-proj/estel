@@ -79,6 +79,9 @@ coefficient is real ([M-RED-ISO](maths.md#m-red-iso--isotropy),
 tuple(stats.reduce(iso=True).full_grid("S3").shape)
 ```
 
+So `iso=True` forgets which way a pattern points, for example plumes in a wind. The statistics that are
+not reduced keep it, and so do the odd harmonics of `reduce(angular_fourier=True)` without `iso`.
+
 {py:meth}`~estel.STStatistics.to_vector` flattens the statistics into one real vector, the form
 a loss takes: the canonical set, without the coefficients that equal another one or its conjugate
 ([M-CANON](maths.md#116-canonical-coefficient-set--m-canon)):
