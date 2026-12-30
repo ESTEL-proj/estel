@@ -451,11 +451,16 @@ class STStatistics:
         filter is the conjugate of the first, and both reductions give the statistics of L = 1;
         with L = 1 they change no value.
 
+        To keep some channels, reduce first, then :meth:`select`, or the reverse: the coefficients
+        are the same. When the selection takes both orders of a channel pair, :meth:`to_vector` may
+        be longer after the first than after the second, some coefficients being there twice.
+
         Parameters
         ----------
         iso : bool
-            M-RED-ISO: S1 and S2 averaged over the orientations, S3 and S4 averaged over the
-            first orientation at fixed orientation differences modulo L, and the real part taken:
+            M-RED-ISO, on 2D and HEALPix data: S1 and S2 averaged over the orientations, S3 and S4
+            averaged over the first orientation at fixed orientation differences modulo L, and the
+            real part taken:
             the average over the 2 L orientations of the last filter over [0, 2π), unchanged
             when every orientation turns by π / L. A filter at the low-pass
             scale J has one orientation: a term is averaged over those of its

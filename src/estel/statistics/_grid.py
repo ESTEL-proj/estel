@@ -237,7 +237,10 @@ class FamilyGrid:
         own = np.arange(size, dtype=np.int32)
         exists = self.exists
         if (self.sources is None) != (self.links is None):
-            raise ValueError(f"{self.name}: sources and links go together.")
+            raise ValueError(
+                "an internal inconsistency of ESTEL: report it as a bug, with the calls of select "
+                f"and reduce, J and L. {self.name}: sources is given without links, or the reverse."
+            )
         if self.sources is not None and self.links is not None:
             sources = np.asarray(self.sources, dtype=np.int32).reshape(n_kinds, size)
             links = np.asarray(self.links, dtype=np.uint8).reshape(n_kinds, size)

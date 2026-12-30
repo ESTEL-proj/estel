@@ -79,13 +79,15 @@ CASES: dict[str, tuple[Any, int, int]] = {
     "2d": (lambda: Data2D(_field(16, 16), pbc=True), 2, 4),
     "2d-open-mask": (lambda: Data2D(_field(16, 16), mask=_mask(16, 16), pbc=False), 2, 4),
     "2d-L3": (lambda: Data2D(_field(16, 16), pbc=True), 2, 3),
+    "2d-L2": (lambda: Data2D(_field(16, 16), pbc=True), 2, 2),
     "2d-L1": (lambda: Data2D(_field(16, 16), pbc=True), 2, 1),
     "healpix": (lambda: DataHealpix(_field(192), mask=_mask(192), depth=2), 2, 4),
     "1d-L1": (lambda: Data1D(_field(32), pbc=True), 3, 1),
     "1d-L2-mask": (lambda: Data1D(_field(32), mask=_mask(32), pbc=False), 3, 2),
 }
 """The statistics, J and L of each case. L = 1 on 2D data: the shape of a chunk no longer says
-whether its last filter is the low-pass filter, which has no harmonics."""
+whether its last filter is the low-pass filter, which has no harmonics. L = 2: every harmonic of a
+first filter is its own opposite."""
 CHAINS: dict[str, dict[str, Any]] = {
     "iso": {"iso": True},
     "iso+scale": {"iso": True, "scale_cosine": True},
@@ -163,7 +165,7 @@ def test_reductions_equal_the_oracle(name: str, chain: str) -> None:
 
 
 @pytest.mark.parametrize("harmonics", [1, 2, 3])
-@pytest.mark.parametrize("name", ["2d", "2d-L3"])
+@pytest.mark.parametrize("name", ["2d", "2d-L3", "healpix"])
 def test_harmonics_left_out_equal_the_oracle(name: str, harmonics: int) -> None:
     """``angular_harmonics`` below the number of orientations: it leaves out some entries that
     others are read from, for a cross S4 at j1 = j2 in the chunk of the other channel order, so
