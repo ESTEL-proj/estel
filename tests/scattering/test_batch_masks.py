@@ -20,7 +20,16 @@ import pytest
 from numpy.typing import NDArray
 
 import estel
-from estel import Data, Data1D, Data2D, DataHealpix, STOperator, STStatistics, _config
+from estel import (
+    Data,
+    Data1D,
+    Data2D,
+    DataHealpix,
+    DataTensorProd,
+    STOperator,
+    STStatistics,
+    _config,
+)
 from estel._spec import cartesian, common, healpix
 from estel.backend import _registry
 from estel.backend._protocol import Backend
@@ -264,12 +273,11 @@ def test_the_caches_hold_every_layout_of_a_batch(monkeypatch: pytest.MonkeyPatch
 
     assert call() > 0
     assert call() == 0
+    room = _layout_cache._room()
     del operator
     gc.collect()
     if estel.get_backend() == "torch":  # JAX keeps the static arguments of its programs
-        assert (
-            max(cache.cache_info().currsize for cache in caches) <= caches[0].cache_info().maxsize
-        )
+        assert _layout_cache._room() == room - 12 * _layout_cache.PER_ELEMENT
 
 
 def test_equal_masks_are_one_shared_mask() -> None:
@@ -305,6 +313,16 @@ def test_the_elements_that_lack_coefficients_give_one_warning() -> None:
     grids = [_numpy(stats.full_grid(f)).reshape(3, -1) for f in FAMILIES]
     nan = np.isnan(np.concatenate(grids, axis=1)).sum(axis=1)
     assert f"element 2: {nan[2] - nan[0]})" in str(caught[0].message)
+
+
+def test_a_tensor_product_refuses_a_mask_per_element() -> None:
+    with pytest.raises(ValueError, match="2D, 1D and HEALPix data take such masks"):
+        DataTensorProd(
+            np.zeros((2, 1, 8, 8, 8)),
+            [Data2D, Data1D],
+            mask=np.zeros((2, 8, 8, 8), dtype=bool),
+            pbc=[True, True],
+        )
 
 
 def test_what_an_element_or_the_batch_cannot_have_is_refused() -> None:

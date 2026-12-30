@@ -7,20 +7,24 @@ the elements in turn: a cache with fewer entries than layouts drops each entry b
 again, and nothing is ever found there; on JAX every call then compiles again. The room of these
 caches is therefore :data:`ROOM` entries, as before, plus :data:`PER_ELEMENT` per element of every
 batch plan in use (:func:`keep_room`). It falls back when that plan is freed with its operator, and
-the oldest entries go with it: no entry holds a plan, and none outlives its use.
+the oldest entries go with it: no entry holds a plan. On JAX the compiled loop keeps every plan as
+a static argument (``functional._scattering._loop``), and so its room, until
+``jax.clear_caches()``.
 """
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import threading
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable
-from typing import Any, Generic, NamedTuple, ParamSpec, TypeVar
+from typing import Any, Generic, NamedTuple, ParamSpec, TypeVar, cast
 
 P = ParamSpec("P")
 R = TypeVar("R")
+_MISSING = object()
 
 ROOM = 64
 """The entries that each cache keeps in any case."""
@@ -45,23 +49,26 @@ class LayoutCache(Generic[P, R]):
     def __init__(self, function: Callable[P, R]) -> None:
         functools.update_wrapper(self, function)
         self._function = function
-        self._found: OrderedDict[Any, R] = OrderedDict()
+        self._found: OrderedDict[Any, Any] = OrderedDict()
         self._hits = self._misses = 0
         _CACHES.append(self)
 
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R:
         key = (args, tuple(sorted(kwargs.items())))
         with _LOCK:
-            if key in self._found:
-                self._found.move_to_end(key)
+            result = self._found.get(key, _MISSING)
+            if result is not _MISSING:
                 self._hits += 1
-                return self._found[key]
+                # A plan freed since the line above may have dropped the entry (_release).
+                with contextlib.suppress(KeyError):
+                    self._found.move_to_end(key)
+                return cast(R, result)
             self._misses += 1
-        result = self._function(*args, **kwargs)
+        made = self._function(*args, **kwargs)
         with _LOCK:
-            self._found.update({key: result})
+            self._found.update({key: made})
             self.trim()
-        return result
+        return made
 
     def trim(self) -> None:
         """Drop the oldest entries beyond the room."""

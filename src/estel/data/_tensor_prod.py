@@ -356,10 +356,10 @@ def _product_mask(
     found = _mask_array(mask, backend, cls)
     if found.shape[1:] == spatial:
         raise ValueError(
-            f"{cls.__name__}: the mask has shape {found.shape}, one map per batch element. 2D, 1D and "
-            "HEALPix data take such masks (maths.md M-MASK-BATCH); a tensor product takes one map for "
-            f"the batch (M-MASK-TENSORPROD). Pass an array of shape {spatial}, for example the union "
-            "of the masks, or compute the elements apart."
+            f"{cls.__name__}: the mask has shape {found.shape}, one map per batch element. 2D, "
+            "1D and HEALPix data take such masks (maths.md M-MASK-BATCH); a tensor product takes "
+            "one map for the batch (M-MASK-TENSORPROD). Pass an array of shape "
+            f"{spatial}, for example the union of the masks, or compute the elements apart."
         )
     if found.shape != spatial:
         hint = (
