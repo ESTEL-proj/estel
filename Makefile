@@ -171,7 +171,8 @@ changelog:
 # passes, saying so, before the first references exist. A maintainer writes both with
 # tools/make_reference.py. On a pull request, CI also compares the reference files with the base
 # branch (--base): a change needs a bump of STATISTICS_REFERENCE by one, whatever project.version
-# the branch declares.
+# the branch declares. The synthesis references (card W2) likewise, with their own manifest,
+# tests/reference/synthesis/MANIFEST.sha256, and their own counter, SYNTHESIS_REFERENCE.
 reference-manifest:
 	$(RUN) python tools/check_reference_manifest.py
 

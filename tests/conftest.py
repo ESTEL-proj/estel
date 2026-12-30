@@ -598,10 +598,11 @@ _TOTALS = _Totals()
 
 
 class _ReferenceErrors:
-    """The largest errors of the reference tests (``tests/reference/test_reference.py``), per
-    backend, row of ``tests/tolerances.toml`` and family, which the full tier prints for the
-    calibration of the tolerances (``docs/policy/TOLERANCES.md``): a CI run's maxima are read in
-    its log, on the lines starting with ``REFERENCE_ERRORS``."""
+    """The largest errors of the reference tests (``tests/reference/test_reference.py``, and
+    ``test_synthesis.py`` for the synthesis references), per backend, row of
+    ``tests/tolerances.toml`` (of its table ``reference`` or ``synthesis``) and family, which
+    the full tier prints for the calibration of the tolerances (``docs/policy/TOLERANCES.md``):
+    a CI run's maxima are read in its log, on the lines starting with ``REFERENCE_ERRORS``."""
 
     MEASURES = ("used", "max_abs", "max_rel")
 
@@ -615,7 +616,8 @@ class _ReferenceErrors:
             if key != "reference_errors" or not isinstance(value, list):
                 continue
             for found in value:
-                row = (found["backend"], found["dtype"], found["device"], found["family"])
+                table = f"{found.get('table', 'reference')}.{found['dtype']}"
+                row = (found["backend"], table, found["device"], found["family"])
                 slot = self.worst.setdefault(row, {})
                 for measure in self.MEASURES:
                     if measure not in slot or found[measure] > slot[measure][measure]:
@@ -626,10 +628,10 @@ class _ReferenceErrors:
         ``|error| / (atol + rtol |reference|)``, and the largest absolute and relative errors,
         each with the comparison and the index where it occurs."""
         out = []
-        for (backend, dtype, device, family), slot in sorted(self.worst.items()):
+        for (backend, table, device, family), slot in sorted(self.worst.items()):
             used, absolute, relative = (slot[m] for m in self.MEASURES)
             out.append(
-                f"REFERENCE_ERRORS {backend} reference.{dtype}.{device} {family}: "
+                f"REFERENCE_ERRORS {backend} {table}.{device} {family}: "
                 f"used {used['used']:.3g} of rtol {used['rtol']:g}, atol {used['atol']:g} "
                 f"({used['comparison']} {tuple(used['used_at'])}, |error| "
                 f"{used['used_error']:.3g}, |reference| {used['used_reference']:.3g}); "

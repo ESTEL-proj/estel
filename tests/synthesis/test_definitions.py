@@ -2,9 +2,9 @@
 5 (issue #363): the loss from statistics (M-SYN-LOSS, OP-71), the standardisation of several
 targets (M-SYN-TARGET) and the settings of L-BFGS (M-SYN-LBFGS).
 
-The syntheses have no oracle (transfer document, Part IV, §22, "No oracle for the syntheses") and
-no reference trajectory yet (card W2); without these tests, each definition could change with
-every other test green. The expected values are computed here from the text of each entry, not by
+The syntheses have no oracle (transfer document, Part IV, §22, "No oracle for the syntheses"), and
+their reference runs (card W2) come from ESTEL itself: they see a change, not whether a definition
+is that of the text, which these tests check. The expected values are computed here from the text of each entry, not by
 the functions under test. The loss and the settings are read where a synthesis hands them to
 L-BFGS: ``Backend.lbfgs`` is replaced by a spy that records its arguments and stops the run.
 """
