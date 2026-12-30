@@ -1192,10 +1192,10 @@ def _check_same_run(
         raise ValueError(
             f"resume_from={str(path)!r} was written by another run: {'; '.join(differ)}. "
             "Resume with the target and the settings of that run; only max_iter, "
-            "checkpoint_every and checkpoint_dir may change. If n_terms is None, or if target_sha256 "
-            "alone differs and the target is the same, the checkpoint was probably written by another version of "
-            "ESTEL, with another loss, or on another device or machine: resume there, or start a "
-            "new run."
+            "checkpoint_every and checkpoint_dir may change. If n_terms is None, or if "
+            "target_sha256 alone differs and the target is the same, the checkpoint was probably "
+            "written by another version of ESTEL, with another loss, or on another device or "
+            "machine: resume there, or start a new run."
         )
 
 
