@@ -31,6 +31,7 @@
 - 6.12: M-MASK-TENSORPROD, moved to `docs/maths.md`, §3.11, on 11 December 2026
 - 6.13: M-CROP, moved to `docs/maths.md`, §1.12, on 14 December 2026
 - 6.14: M-S1-EPS, moved to `docs/maths.md`, §1.17, on 23 December 2026
+- 6.15: M-DOWN-MASK-LINEAR, moved to `docs/maths.md`, §1.18, on 24 December 2026
 
 ---
 

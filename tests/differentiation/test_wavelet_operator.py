@@ -60,7 +60,7 @@ def _central_difference(
     return difference
 
 
-@pytest.mark.maths("M-W1", "M-DOWN", "M-DOWN-MASK")
+@pytest.mark.maths("M-W1", "M-DOWN", "M-DOWN-MASK-LINEAR")
 @pytest.mark.parametrize("cls", [Data1D, pytest.param(Data2D, marks=pytest.mark.slow)])
 def test_jvp_and_hvp_of_apply_and_downsample_match_finite_differences(
     backend: Backend, cls: type[Data2D] | type[Data1D]
