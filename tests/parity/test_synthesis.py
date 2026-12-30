@@ -51,11 +51,16 @@ makes 19 and 25 with the spectrum, before and after the bins of LF49, and 19 and
 **LF49.** The spectrum bins each mode at its physical frequency (maths.md M-PS-FREQ): the reference
 of the spectrum, ``ps_ref``, is no longer compared; the other references and the operators are.
 
+**LF59, LF70.** ``var`` is out of the 2D loss, the target is not pre-filtered, and L-BFGS
+optimises a filtered variable (maths.md M-SYN-LOSS, M-SYN-TARGET, M-SYN-PRECOND): ESTEL makes 18
+iterations and 25 evaluations without the spectrum, 19 and 25 with it, and still 19 and 25 on
+HEALPix, whose start is given here.
+
 **Convergence.** The three syntheses are checked to run and to converge, which is all that is left
 of their trajectories since LF20: at most ``max_iter`` iterations, losses that never increase, and
-a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured with the
-bins of LF49 (Apple M1 Pro, float64), that ratio is 0.028, 0.027 and 0.023 for the three cases on
-PyTorch, and 0.023, 0.024 and 0.040 on JAX, in 20, 20 and 15 iterations. On JAX the L-BFGS is
+a last loss at most :data:`LARGEST_FALL` of the loss after the first iteration. Measured with
+LF59 and LF70 (Apple M1 Pro, float64), that ratio is 0.008, 0.004 and 0.022 for the three cases on
+PyTorch, and 0.006, 0.006 and 0.040 on JAX, in 19, 18 and 15 iterations. On JAX the L-BFGS is
 optax's, with another line search (reference, §10.3.3; LF1): its counts are its own, and those of
 STL, whose L-BFGS is PyTorch's, are compared on PyTorch alone. The trajectories themselves are
 compared with the synthesis references (``tests/reference/test_synthesis.py``); comparing the
@@ -199,12 +204,14 @@ def test_operators_and_start_with_the_spectrum(
     operators have J = 4, 9 bins and ``fft``; the target's reference is the fixture's
     ``var_ref`` and ``s2_ref``, and ``ps_ref`` unless removed (LF49); and the loss at the
     pre-filtered start, the first evaluation of L-BFGS, is STL's, unless removed (``"loss"``,
-    LF33). Without L-BFGS, on every backend."""
+    LF33). STL pre-filters its target and ESTEL no longer does (LF59): the target given here is
+    the pre-filtered one, so that the same field is compared. Without L-BFGS, on every backend."""
     monkeypatch.setattr(_config, "_dtype", "float64")
     fixture = load_fixture("synthesis_ps_2d")
     J, J_PS, n_bins, compute_ps = (int(n) for n in fixture["settings"])  # noqa: N806
     assert compute_ps == 1
-    target = Data2D(backend.asarray(fixture["target"], "float64"), pbc=True)
+    filtered = nyquist_filter(backend, backend.asarray(fixture["target"], "float64"))
+    target = Data2D(filtered, pbc=True)
     setup = _maps_setup(backend, target, (1, 1, *target.shape[2:]), True, True, {"J": J})
     for operator in (setup.target_op, setup.running_op):
         spectrum = cast(STPlanSingleDomain, operator.plan).spectrum

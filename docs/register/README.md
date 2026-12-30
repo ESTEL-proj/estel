@@ -98,7 +98,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-23 entries: 9 need a human, 14 can be treated.
+22 entries: 8 need a human, 14 can be treated.
 
 ### Needs a human
 
@@ -110,8 +110,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF63](LF63.md) | Tensor-product orientations beyond one 2D block | 2a.2 | — | Mathematical choice |
 | [LF92](LF92.md) | The masks of tensor products through linear downsamplings | 2a.3 | how the low-pass filter of a block enters at a mixed scale; which threshold a product of 2D and 1D blocks takes | Mathematical choice |
 | [LF58](LF58.md) | One loss function for both synthesis entries | 2a.4 | — | Mathematical choice |
-| [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | — | Mathematical choice |
-| [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a.4 | — | Mathematical choice |
+| [LF59](LF59.md) | Running field of a synthesis standardised | 2a.4 | whether a 2D target is pre-filtered after all, where the filter is defined, given what its corners do to a synthesis of index 0 or 1 | Mathematical choice |
 | [LF11](LF11.md) | Plotting, diagnostics and gaussianise | 2a.X | the generator of `gaussianise`, after the comparison: the default, one function with `method=` or several, the names | New feature |
 
 ### Can be treated
@@ -150,7 +149,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF47](LF47.md) | Non-periodic and masked syntheses | — | — | New feature |
 | [LF50](LF50.md) | Robust width factor of the 2D wavelets | — | — | Mathematical choice |
 | [LF56](LF56.md) | Weights of the synthesis loss | — | — | Mathematical choice |
-| [LF70](LF70.md) | Preconditioned syntheses | — | the default or an option, from the benchmark; A from the binned spectrum or from S2 when the statistics hold no spectrum | Optimisation |
+| [LF70](LF70.md) | Preconditioned syntheses | — | the maintainer's confirmation of the decisions proposed on 24 December 2026; its step: 2a, phase 2a.4, proposed in place of 2b | Optimisation |
 
 ### Can be treated
 
@@ -198,7 +197,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-8 entries.
+9 entries.
 
 | ID | Title | Step | Phase | Issue |
 | --- | --- | --- | --- | --- |
@@ -208,5 +207,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF28](LF28.md) | Better regularisation of the cross S1 terms | 2a | 2a.2 | — |
 | [LF53](LF53.md) | Complex cross-channel terms kept | 2a | 2a.2 | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a | 2a.3 | — |
+| [LF64](LF64.md) | Nyquist pre-filter on rectangular fields | 2a | 2a.4 | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a | 2a.X | — |
 | [LF55](LF55.md) | 1D data given as a 2D array | 2a | 2a.X | — |
