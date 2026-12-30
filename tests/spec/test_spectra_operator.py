@@ -1,19 +1,19 @@
 """Spec parity of the 2D power spectrum: ``STOperator`` with the spectrum against the oracle
-``estel._spec.spectra`` (tasks T4.1, T4.6, issues #24, #191; maths.md §1.9, M-NORM, M-FLAT;
-reference, §4.2, §5.1).
+``estel._spec.spectra`` (tasks T4.1, T4.6, issues #24, #191; LF49 for the frequency of each mode;
+maths.md §1.9, §1.16, M-NORM, M-FLAT; reference, §4.2, §5.1).
 
-Small seeded cases, 16 x 16, 16 x 24 or 32 x 32 pixels, two channels, every pair c₁ ≤ c₂: each
-estimator forced, and the automatic choice, with and without missing pixels, periodic or not,
-with a J_min and a number of bins given, through ``STOperator`` at its default J, which sets the
-band of the spectrum as the oracle's default does, L = 1 (on which the spectrum does not depend)
-and ``norm="none"``; the non-periodic cases with missing pixels at 32 x 32, J = 3 (decisions on
-#191, second version); and the spectrum within the scattering statistics, after the
-standardisation, normalised by itself (M-NORM), last in the vector (M-FLAT). Compared with
-``assert_parity`` in the run's dtype: float64, and float32 to the float32 tolerance of transfer
-document, Part II, §14.3.
+Small seeded cases, 16 x 16, 16 x 24 or 32 x 32 pixels, two channels, every pair c₁ ≤ c₂ but where
+a case selects some: each estimator forced, and the automatic choice, with and without missing
+pixels, periodic or not, with a J_min, a number of bins or a selection of pairs given, through
+``STOperator`` at its default J, which sets the band of the spectrum as the oracle's default does,
+L = 1 (on which the spectrum does not depend) and ``norm="none"``; the non-periodic cases with
+missing pixels at 32 x 32, J = 3 (decisions on #191, second version); and the spectrum within the
+scattering statistics, after the standardisation, normalised by itself (M-NORM), last in the
+vector (M-FLAT). Compared with ``assert_parity`` in the run's dtype: float64, and float32 to the
+float32 tolerance of transfer document, Part II, §14.3.
 
-A disagreement is a finding about ``docs/maths.md`` or about the oracle, since ESTEL matches
-STL's fixtures: report the coefficients on an issue, change nothing to make a test pass.
+A disagreement is a finding about ``docs/maths.md``, about the oracle or about ESTEL: report the
+coefficients on an issue, change nothing to make a test pass.
 """
 
 from __future__ import annotations
@@ -33,7 +33,10 @@ from estel.backend._protocol import DType
 from estel.scattering._plan import STPlanSingleDomain
 from tests.parity._compare import assert_parity
 
-pytestmark = [pytest.mark.maths("M-PS-2D", "M-NORM", "M-FLAT"), pytest.mark.dtype]
+pytestmark = [
+    pytest.mark.maths("M-PS-2D", "M-PS-FREQ", "M-NORM", "M-FLAT"),
+    pytest.mark.dtype,
+]
 
 
 @pytest.fixture(autouse=True)
@@ -57,8 +60,10 @@ def _hole(shape: tuple[int, int]) -> NDArray[np.bool_]:
     return mask
 
 
+WITHOUT_00 = np.array([[False, True], [False, True]])
+"""The pairs (0, 1) and (1, 1) of two channels."""
 CASES: dict[str, tuple[tuple[int, int], bool, bool, dict[str, Any]]] = {
-    # name: (spatial shape, pbc, masked, options of the oracle's spec_spectra_2d)
+    # name: (spatial shape, pbc, masked, options of the oracle's spec_spectra_frequency_2d)
     "periodic-auto": ((16, 16), True, False, {}),
     "open-auto-rect": ((16, 24), False, False, {}),
     "periodic-mask-auto": ((16, 16), True, True, {}),
@@ -67,19 +72,26 @@ CASES: dict[str, tuple[tuple[int, int], bool, bool, dict[str, Any]]] = {
     "periodic-pbc-mask": ((16, 16), True, False, {"method": "pbc_mask", "n_bins": 3}),
     "open-nan-mask": ((32, 32), False, True, {"method": "nan_mask"}),
     "periodic-pbc-nan-mask-jmin": ((32, 32), True, True, {"method": "pbc_nan_mask", "Jmin": 1}),
+    # Some pairs only: the auto spectra, and a pair without the diagonal entry of channel 0.
+    "periodic-fft-auto-spectra": ((16, 16), True, False, {"cross_matrix": np.eye(2, dtype=bool)}),
+    "open-pbc-mask-pairs": ((16, 24), False, False, {"cross_matrix": WITHOUT_00}),
 }
 
 
-NAMES = {"method": "spectrum_method", "Jmin": "Jmin", "n_bins": "n_bins"}
-"""The options of ``STOperator`` named by those of ``spec_spectra_2d``."""
+NAMES = {
+    "method": "spectrum_method",
+    "Jmin": "Jmin",
+    "n_bins": "n_bins",
+    "cross_matrix": "cross_matrix",
+}
+"""The options of ``STOperator`` named by those of the oracle."""
 
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_spectrum_equals_the_oracle(name: str, dtype: DType) -> None:
     """``STOperator`` at its default J, with L = 1, without standardisation and with
-    ``norm="none"``, equals ``spec_spectra_2d``
-    at its default J: the estimator chosen and the spectrum of every pair c₁ ≤ c₂, NaN below the
-    diagonal."""
+    ``norm="none"``, equals ``spec_spectra_frequency_2d`` at its default J: the estimator chosen and
+    the spectrum of every pair c₁ ≤ c₂, NaN below the diagonal."""
     shape, pbc, masked, options = CASES[name]
     field = _field((2, 2, *shape))
     mask = _hole(shape) if masked else None
@@ -90,11 +102,11 @@ def test_spectrum_equals_the_oracle(name: str, dtype: DType) -> None:
             data,
             None,
             1,
-            standardize=False,  # spec_spectra_2d takes the field as it is
+            standardize=False,  # the oracle takes the field as it is
             **{NAMES[key]: value for key, value in options.items()},
         )
     oracle_field = field if mask is None else np.where(mask, np.nan, field)
-    expected = spectra.spec_spectra_2d(oracle_field, pbc, **options)
+    expected = spectra.spec_spectra_frequency_2d(oracle_field, pbc, **options)
     plan = operator.plan
     assert isinstance(plan, STPlanSingleDomain)
     assert plan.spectrum is not None

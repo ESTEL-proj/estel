@@ -61,6 +61,9 @@ COV = frozenset({"S2", "var"})
 COV_NORM = frozenset({"S1", "S2", "var"})
 """LF33 on open or masked data, normalised statistics: S1 and S2 are divided by the s2 reference,
 the square root of S2 (sigma, ``s2_ref``), which changed."""
+PS = frozenset({"PS"})
+"""LF49 on 2D data: the spectrum bins each mode at its physical frequency, STL at a rounded one
+(maths.md M-PS-FREQ); PS and its reference ``ps_ref`` go."""
 COV_HEALPIX = frozenset({"S2", "S3", "S4", "var", "vector", "S1_norm"})
 """LF33 on HEALPix data, where every S2, S3 and S4 is corrected, full skies included. The fixture
 holds raw and normalised statistics: ``"S1_norm"`` removes the normalised S1 alone (``store``,
@@ -94,14 +97,15 @@ REMOVED: dict[str, dict[str, Removed]] = {
     },
     "statistics_ps_2d": {
         **dict.fromkeys(
-            ("periodic", "periodic_J2", "spectrum_options", "cross_matrix"), VAR | {"vector"}
+            ("periodic", "periodic_J2", "spectrum_options", "cross_matrix"),
+            VAR | {"vector"} | PS,
         ),
-        **dict.fromkeys(("open", "open_masked"), LF57 | COV_NORM),
-        "periodic_masked": COV_NORM | {"S3", "S4", "vector"},
+        **dict.fromkeys(("open", "open_masked"), LF57 | COV_NORM | PS),
+        "periodic_masked": COV_NORM | {"S3", "S4", "vector"} | PS,
     },
-    "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"}},
+    "statistics_default_2d": {"seeded": LF57 | {"S1", "S2"} | PS, "turbulence": PS},
     "synthesis_2d": {SINGLE: frozenset({"loss", "field"})},
-    "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field", "counts"})},
+    "synthesis_ps_2d": {SINGLE: frozenset({"loss", "field", "counts"}) | PS},
     "statistics_healpix": dict.fromkeys(("full_8", "full_16_cross", "nan_16"), COV_HEALPIX),
     "synthesis_healpix": {SINGLE: frozenset({"loss", "field", "counts"})},
     # At 32 pixels with J = 4 the level of scale 3 has 4: OP-13 reduced the border of its S1 and
@@ -213,6 +217,16 @@ the masks and the tables of ``operators_healpix``, and the raw S1 to S4 of the o
 (``tests/spec/test_healpix.py``). The loss and the final field of
 ``synthesis_healpix`` are removed as those of the 2D syntheses, its iteration counts and settings
 staying compared.
+
+LF49 on 2D data (maths.md M-PS-FREQ): the spectrum of every configuration that has one,
+``statistics_ps_2d`` and ``statistics_default_2d``, with its reference ``ps_ref`` (:data:`PS`),
+and that reference in ``synthesis_ps_2d``. The
+flat vectors of ``turbulence``, the last ones compared, stay compared without their spectrum, which
+comes last (:func:`without_spectrum`). Of ``spectrum_2d``, which holds the spectrum operator alone,
+the spectra, the windows, their normalisations and the radial index of each mode go; the estimator
+chosen, J, J_min, the number of bins, the band, the centres and the borders stay compared
+(``tests/parity/test_spectrum.py``). The oracle of 1.0.0, ``spec_spectra_2d``, stays compared with
+all of them (``tests/spec/test_spectra.py``).
 
 LF6 on HEALPix data adds the low-pass scale, which STL does not compute there, and changes no
 wavelet term: ``mean`` and the raw S1 stay compared, at the scales of STL (:func:`wavelet_terms`).
@@ -331,6 +345,15 @@ def lowpass_in_vector(
         kept = at_lowpass[~np.isnan(grid)]
         found.append(np.repeat(kept, 2) if flatten_complex and family in ("S3", "S4") else kept)
     return np.concatenate(found)
+
+
+def without_spectrum(vector: NDArray[Any], grids: Mapping[str, Any]) -> NDArray[Any]:
+    """The flat vector ``vector`` of the statistics of one map, ESTEL's or STL's, without its
+    spectrum, whose finite entries come last, one number each in the real form as in the complex one
+    (maths.md M-FLAT); ``grids["PS"]`` is the full grid of the spectrum, ``(1, Nc, Nc, n_b)``."""
+    grid = np.asarray(grids["PS"])
+    assert grid.shape[0] == 1, "one map: with several, the spectra are not the end of the array"
+    return vector[: -int(np.isfinite(grid).sum())]
 
 
 def kept(case: str, config: str) -> bool:

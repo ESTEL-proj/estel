@@ -689,7 +689,7 @@ def values(configuration: Configuration) -> tuple[dict[str, Array], dict[str, Ar
         for run in names:
             method = run.removeprefix("spectrum_")
             pairs = np.eye(inputs["field"].shape[1], dtype=bool) if method == "auto" else None
-            spectrum = spectra.spec_spectra_2d(
+            spectrum = spectra.spec_spectra_frequency_2d(  # M-PS-FREQ, as spec_apply (LF49)
                 inputs["field"], p["pbc"], p["J"], p["spectrum"]["Jmin"],
                 p["spectrum"]["n_bins"], method, pairs,
             )  # fmt: skip

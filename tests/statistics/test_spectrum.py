@@ -173,7 +173,9 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
     (``var_ref``, ``S2_ref_sqrt_chan_diag``, ``PS_ref_sqrt_chan_diag``) and the four flat
     vectors equal STL's (maths.md M-NORM, M-FLAT, OP-30, OP-37): PS divided by
     σᴾˢ_{c1}(b) σᴾˢ_{c2}(b), last in every vector, its real part only in the real one; but the
-    families and vectors whose values changed on purpose (``compares``). The tables run from a
+    families and vectors whose values changed on purpose (``compares``). The spectrum stays
+    compared: it is the fixture's own, placed in the buffer, and only its normalisation is ESTEL's,
+    whatever the bins (LF49). The tables run from a
     buffer made outside the loop (``statistics_of``); a configuration with a channel without its
     diagonal entry, whose normalised pairs are NaN in STL, is refused by ``apply`` (OP-30)."""
     arrays = _arrays()
@@ -181,7 +183,7 @@ def test_normalisation_equals_the_fixture(name: str) -> None:
     for run, stats in runs.items():
         scale = float(np.sqrt(np.max(arrays[f"{name}_{run}_var"] * arrays[f"{name}_var_ref"])))
         assert_parity(_numpy(stats.full_grid("mean")), arrays[f"{name}_{run}_mean"], scale=scale)
-        for family in (f for f in FAMILIES[1:] if compares(CASE, name, f)):
+        for family in (f for f in FAMILIES[1:] if f == "PS" or compares(CASE, name, f)):
             found, expected = _numpy(stats.full_grid(family)), arrays[f"{name}_{run}_{family}"]
             if family in SCALE_AXES:  # at the wavelet scales, those of STL (LF6)
                 found = wavelet_terms(found, expected, family)
@@ -361,11 +363,11 @@ def test_an_operator_rebuilt_from_statistics_computes_the_spectrum(
 ) -> None:
     """Since the spectrum operator (T4.1), an operator rebuilt from statistics with the spectrum
     computes them again, the spectrum included (``STOperator.from_statistics``): on the target of
-    ``periodic``, the same statistics as the fixture's ``store`` run."""
+    ``periodic``, the same statistics as the operator that gave them."""
     monkeypatch.setattr(_config, "_dtype", "float64")  # the dtype of the statistics
-    stats = _periodic()
-    operator = STOperator.from_statistics(stats)
     data = Data2D(_arrays()["periodic_field"], pbc=True)
+    stats = STOperator(data, _configs()["periodic"]["J"], 4, standardize=False).apply(data)
+    operator = STOperator.from_statistics(stats)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the reference held is replaced
         again = operator.apply(data)

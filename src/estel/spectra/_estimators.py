@@ -1,6 +1,6 @@
 """The bricks of the 2D power spectrum: its plan, its filters, the four estimators of STL v1.6.0
-and the automatic choice (maths.md §1.9, "Estimators", "Choice of estimator"; transfer document,
-Part II, §12.8; tasks T4.1, T7.9).
+and the automatic choice (maths.md §1.9, "Estimators", "Choice of estimator"; §1.16, M-PS-FREQ;
+transfer document, Part II, §12.8; tasks T4.1, T7.9 and LF49).
 
 The plan (:class:`SpectrumEstimatorPlan2D`, :func:`build_spectrum_plan_2d`) is the static
 description of the spectrum that the plan of ``STOperator`` holds; it moved here from
@@ -14,9 +14,9 @@ is static, built in NumPy with the plan (``_bins.py``) and passed in the filters
 
 With x̂ = ``rfft2(x, norm="ortho")`` and the pairs (c₁, c₂), c₁ ≤ c₂, of the chunks of ``"PS"``:
 
-* :func:`estimate_fft_2d`: PS_b = Σ_m w(m) W_b(round(|m|)) Re(x̂_{c₁}(m) conj(x̂_{c₂}(m))) / Z_b,
-  over the modes m = (k₁, k₂) of the half plane, which is Σ_k N_k W_b(k) P(k) / Z_b with the
-  radial average P(k) of §1.9, the sum over the modes of each radial frequency taken once;
+* :func:`estimate_fft_2d`: PS_b = Σ_m w(m) W_b(m) Re(x̂_{c₁}(m) conj(x̂_{c₂}(m))) / Z_b, over the
+  modes m = (k₁, k₂) of the half plane, W_b(m) the window at the frequency of m in cycles per
+  pixel (maths.md §1.16), w(m) the number of modes of the full plane it stands for;
 * :func:`estimate_bands_2d`: the band maps f_b = ``irfft2(x̂ √W_b)`` and the weighted sums of
   their products, the weights told apart by the estimator: the hard border mask M_b
   (``pbc_mask``), the observed pixels O, after the missing pixels of each map are filled with
@@ -202,9 +202,10 @@ class SpectrumEstimatorFilters2D(NamedTuple):
     the arrays."""
 
     modes: Any
-    """``fft``: ``(n_b, N₁ · (N₂/2 + 1))``, w(m) W_b(round(|m|)) / Z_b at each mode m = (k₁, k₂).
-    Otherwise: ``(n_b, N₁, N₂/2 + 1)``, √W_b(round(|m|)), 0 beyond N_max, complex (zero imaginary
-    part), so that its product with the Fourier modes of the field casts nothing at each call."""
+    """``fft``: ``(n_b, N₁ · (N₂/2 + 1))``, w(m) W_b(m) / Z_b at each mode m = (k₁, k₂).
+    Otherwise: ``(n_b, N₁, N₂/2 + 1)``, √W_b(m), 0 beyond 1/2 cycle per pixel, complex (zero
+    imaginary part), so that its product with the Fourier modes of the field casts nothing at each
+    call."""
     pixels: Any
     """The band estimators: ``(n_b, N₁, N₂)``, the weight of each pixel with its prefactor,
     M_b N_pix / (Σ_n M_b · Z_b), or with O in place of (or times) M_b; ``None`` for ``fft``."""

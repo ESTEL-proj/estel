@@ -1,27 +1,28 @@
-"""Parity of the 2D power spectrum with STL (tasks T4.1, T4.6, issues #24, #191; maths.md §1.9,
-M-NORM, M-FLAT; transfer document, Part II, §12.8, §14.3).
+"""Parity of the statistics with the 2D power spectrum with STL (tasks T4.1, T4.6, issues #24,
+#191; maths.md §1.9, M-NORM, M-FLAT; transfer document, Part II, §12.8, §14.3).
 
-``spectrum_2d`` (T4.3): STL's spectrum operator on each configuration, the automatic choice with
-its default pairs (the auto spectra, passed here explicitly: OP-94) and each estimator forced
-with every pair c₁ ≤ c₂, and its bins. ESTEL computes them with ``STOperator`` at the J the
-configuration gave STL's spectrum (its fixture's J, 2 for ``periodic_J2``, the default
-elsewhere), which sets the band of the spectrum, L = 1, on which the spectrum does not depend,
-``standardize=False`` and ``norm="none"``, STL's operator standardising and normalising nothing
-(decisions on #191, second version; OP-120). The
-configuration ``nan_per_map``, whose missing pixels differ per map, is left out: ESTEL's mask is
-one map shared by every batch element and channel (OP-98, LF54), and the comment on #24 gives
-the numbers.
+**The spectra themselves are no longer STL's.** Since LF49 ESTEL bins each Fourier mode at its
+physical frequency (maths.md M-PS-FREQ), STL at a rounded one: every 2D spectrum differs, and its
+oracle is ``spec_spectra_frequency_2d`` (``tests/spec/test_spectra_operator.py``). What LF49 left as
+it was stays compared here.
 
-``statistics_ps_2d`` (T4.3): STL's scattering operator with the spectrum, ``store_ref`` on a
-target and ``load_ref`` on a second field. ESTEL computes them with one ``STOperator`` (the
-spectrum is on by default for 2D data), at the J of the configuration, with STL's
-``standardize=False``, applied with ``norm="self"`` then ``norm="ref"`` (task T2.19). In its open
-configurations, S3, S4 and the vectors, whose values LF57 changed on purpose (maths.md M-CROP),
-and the families LF33 changed (maths.md M-COV: var and its reference everywhere, S1, S2 and the
-s2 reference with a mask or open, S3 and S4 with a mask, the vectors where one of them moves),
-are no longer compared (``tests/parity/_compare.py``, ``REMOVED``); the other families, PS
-included, and the other references are. STL has no low-pass scale: the grids and vectors are
-compared on the wavelet terms, every entry of STL's (LF6).
+``spectrum_2d`` (T4.3): of STL's spectrum operator on each configuration, the estimator chosen, J,
+J_min, the number of bins, the band, the centres in cycles per pixel and the borders. ESTEL's are
+those of ``STOperator`` at the J the configuration gave STL's spectrum (its fixture's J, 2 for
+``periodic_J2``, the default elsewhere), which sets the band of the spectrum. The configuration
+``nan_per_map``, whose missing pixels differ per map, is left out: ESTEL's mask is one map shared by
+every batch element and channel (OP-98, LF54), and the comment on #24 gives the numbers.
+
+``statistics_ps_2d`` (T4.3): STL's scattering operator with the spectrum, ``store_ref`` on a target
+and ``load_ref`` on a second field. ESTEL computes them with one ``STOperator`` (the spectrum is on
+by default for 2D data), at the J of the configuration, with STL's ``standardize=False``, applied
+with ``norm="self"`` then ``norm="ref"`` (task T2.19). In its open configurations, S3, S4 and the
+vectors, whose values LF57 changed on purpose (maths.md M-CROP), the families LF33 changed (maths.md
+M-COV: var and its reference everywhere, S1, S2 and the s2 reference with a mask or open, S3 and S4
+with a mask, the vectors where one of them moves), and the spectrum and its reference (LF49), are no
+longer compared (``tests/parity/_compare.py``, ``REMOVED``); the other families and references are.
+STL has no low-pass scale: the grids and vectors are compared on the wavelet terms, every entry of
+STL's (LF6).
 
 Every array is compared with ``assert_parity`` (same shape, NaN at the same positions, the
 tolerances of transfer document, Part II, §14.3) in the run's dtype: float64, and float32 for the
@@ -95,59 +96,37 @@ def _data(field: NDArray[Any], pbc: bool, mask: NDArray[np.bool_] | None = None)
 # ---------------------------------------------------------------------- spectrum_2d
 
 
-def _spectrum_configs() -> list[Any]:
-    names = sorted({k.split("_bin_scalars")[0] for k in _arrays(SPECTRUM) if "_bin_scalars" in k})
-    assert set(names) == {*PBC, PER_MAP}
-    marks = {"periodic": (pytest.mark.dtype,)}
-    return [pytest.param(name, marks=marks.get(name, ())) for name in sorted(PBC)]
+def test_every_configuration_of_the_spectrum_is_named() -> None:
+    names = {k.split("_bin_scalars")[0] for k in _arrays(SPECTRUM) if "_bin_scalars" in k}
+    assert names == {*PBC, PER_MAP}
 
 
-@pytest.mark.parametrize("name", _spectrum_configs())
-def test_spectrum_equals_stl(name: str, dtype: DType) -> None:
-    """Through ``STOperator`` at the J of STL's spectrum, L = 1: every estimator that accepts the
-    field, forced, with every pair c₁ ≤ c₂, and the automatic choice with STL's default pairs
-    (the auto spectra, passed explicitly; OP-94); and the bins:
-    the estimator chosen, the centres in cycles per pixel (``bin_centers``), the windows, Z_b,
-    N_k, the radial index and weight of each mode, and the borders."""
+@pytest.mark.maths("M-PS-FREQ")
+@pytest.mark.parametrize("name", sorted(PBC))
+def test_bins_and_borders_equal_stl(name: str) -> None:
+    """What LF49 left as it was, in the plan of ``STOperator`` at the J of STL's spectrum: the
+    estimator chosen, J, J_min, the number of bins, N_max, the band and the centres in cycles
+    per pixel, and the borders, integers that must be equal."""
     arrays = _arrays(SPECTRUM)
-    field = arrays[f"{name}_field"]
-    j_ps, j_min, n_bins = (int(v) for v in arrays[f"{name}_bin_scalars"][:3])
-    data = _data(field, PBC[name])
-    # STL's spectrum operator normalises and standardises nothing (OP-120).
-    options: dict[str, Any] = {"Jmin": j_min, "n_bins": n_bins, "standardize": False}
-    n_channels = int(field.shape[1])
-    runs = [("auto", np.eye(n_channels, dtype=bool), f"{name}_auto")] + [
-        (m, None, f"{name}_method_{m}") for m in ESTIMATORS if f"{name}_method_{m}" in arrays
-    ]
-    for method, pairs, key in runs:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested elsewhere
-            operator = STOperator(
-                data, j_ps, 1, spectrum_method=method, cross_matrix=pairs, **options
-            )
-        stats = operator.apply(data, norm="none")
-        assert_parity(_numpy(stats.full_grid("PS")), arrays[key], dtype)
-        plan = operator.plan
-        assert isinstance(plan, STPlanSingleDomain)
-        assert plan.spectrum is not None
-        if method == "auto":
-            chosen = plan.spectrum.method
-            assert ESTIMATORS.index(chosen) == int(arrays[f"{name}_auto_method"][0])
-            assert_parity(stats.bin_centers, arrays[f"{name}_bin_centers"])
+    scalars = arrays[f"{name}_bin_scalars"]
+    j_ps, j_min, n_bins = (int(v) for v in scalars[:3])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # OP-3, OP-13: tested elsewhere
+        plan = STOperator(
+            _data(arrays[f"{name}_field"], PBC[name]), j_ps, 1, Jmin=j_min, n_bins=n_bins
+        ).plan
     assert isinstance(plan, STPlanSingleDomain)
     assert plan.spectrum is not None
+    assert ESTIMATORS.index(plan.spectrum.method) == int(arrays[f"{name}_auto_method"][0])
     bins = plan.spectrum.bins()
-    assert_parity(bins.windows, arrays[f"{name}_bin_windows"])
-    assert_parity(bins.norm, arrays[f"{name}_bin_norm"])
-    np.testing.assert_array_equal(bins.n_modes, arrays[f"{name}_n_modes_radial"])
-    np.testing.assert_array_equal(bins.radial, arrays[f"{name}_radial_bin_of_k"])
-    np.testing.assert_array_equal(bins.mode_weights, arrays[f"{name}_weight_of_k"])
-    np.testing.assert_array_equal(bins.borders, arrays[f"{name}_crop_borders"])
-    scalars = arrays[f"{name}_bin_scalars"]
     assert (bins.J, bins.Jmin, bins.n_bins, bins.n_max) == tuple(
         int(scalars[i]) for i in (0, 1, 2, 5)
     )
-    assert_parity(np.array([bins.k_min, bins.k_max]) / (2 * bins.n_max), scalars[3:5])
+    assert_parity(bins.centers, arrays[f"{name}_bin_centers"])
+    # The band, from the centres and the common width of the bins.
+    edges = bins.log_centers[[0, -1]] + np.array([-0.5, 0.5]) * bins.widths[[0, -1]]
+    assert_parity(np.exp(edges), scalars[3:5])
+    np.testing.assert_array_equal(bins.borders, arrays[f"{name}_crop_borders"])
 
 
 # ---------------------------------------------------------------------- statistics_ps_2d
@@ -238,7 +217,8 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
     if compares(STATISTICS, name, "S2"):
         s2_ref = arrays[f"{name}_s2_ref"]
         assert_parity(wavelet_terms(_numpy(reference.s2_sqrt), s2_ref, "sigma"), s2_ref, dtype)
-    assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
+    if compares(STATISTICS, name, "PS"):
+        assert_parity(_numpy(reference.ps_sqrt), arrays[f"{name}_ps_ref"], dtype)
     if not compares(STATISTICS, name, "vector"):
         return
     # The vectors without the terms of the low-pass scale, which STL does not compute (LF6).
@@ -260,11 +240,10 @@ def test_statistics_with_the_spectrum_equal_stl(name: str, dtype: DType) -> None
 
 
 @pytest.mark.parametrize("name", [n for n in _statistics_configs() if _without_a_diagonal(n)])
-def test_normalisation_without_a_diagonal_raises(name: str, dtype: DType) -> None:
+def test_normalisation_without_a_diagonal_raises(name: str) -> None:
     """A ``cross_matrix`` that leaves channel 0 without its diagonal entry: STL's normalised
     spectrum of the pair (0, 1) is NaN (the fixture), ESTEL raises before computing, with
-    ``norm="self"`` and ``norm="ref"`` (a deliberate difference, OP-30); with ``norm="none"`` its
-    estimator and raw spectrum are STL's."""
+    ``norm="self"`` and ``norm="ref"`` (a deliberate difference, OP-30); its estimator is STL's."""
     config = _statistics_configs()[name]
     arrays = _arrays(STATISTICS)
     target = _data(arrays[f"{name}_field"], config["pbc"], None)
@@ -282,5 +261,3 @@ def test_normalisation_without_a_diagonal_raises(name: str, dtype: DType) -> Non
     spectrum = operator.plan._spectrum_plan
     assert spectrum is not None
     assert ESTIMATORS.index(spectrum.method) == int(arrays[f"{name}_ps_method"][0])
-    raw = operator.apply(target, norm="none").full_grid("PS")
-    assert_parity(_numpy(raw), arrays[f"{name}_raw_PS"], dtype)
