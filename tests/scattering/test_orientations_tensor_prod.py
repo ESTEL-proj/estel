@@ -20,7 +20,6 @@ from estel import Data1D, Data2D, DataTensorProd, STOperatorTensorProd, STStatis
 from estel._spec import tensor_prod as spec
 from estel.backend import _registry
 from estel.scattering._plan import build_statistics_plan_tensor_prod
-from estel.statistics import _normalization
 from estel.statistics._grid import grids_tensor_prod
 from estel.wavelets import _operator_tensor_prod
 from estel.wavelets._operator_tensor_prod import build_wavelet_plan_tensor_prod
@@ -164,21 +163,38 @@ def test_the_windows_are_those_of_the_orientations_over_half_a_turn() -> None:
     assert widths[0] == widths[1]
 
 
-def test_a_file_with_the_former_orientations_is_refused(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("family", [None, "var"], ids=str)
+def test_a_file_with_other_orientations_is_refused(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, family: str | None
 ) -> None:
-    """Statistics of two 2D blocks saved when each covered [0, π): the file records L_a alone, so
-    the length of its orientation axes tells them."""
+    """A file records L_a alone: the length of its orientation axes tells that a 2D block after
+    the first did not cover the same turn, and that of sigma in a selection of var. The rule is
+    changed here for the loading, which computes no statistics and leaves nothing in a cache."""
+    data = _data(_field(4, 4, 4, 4, 4), (2, 2), [True, True])
+    stats = STOperatorTensorProd(data, [1, 1], [1, 1]).apply(data)
     path = tmp_path / "statistics.npz"
-    with monkeypatch.context() as former:
-        for module in (_operator_tensor_prod, _normalization):
-            former.setattr(module, "full_turn_blocks_tensor_prod", lambda n: (False,) * len(n))
-        data = _data(_field(4, 4, 4, 4, 4), (2, 2), [True, True])
-        STOperatorTensorProd(data, [1, 1], [1, 1]).apply(data).save(path)
-    with pytest.raises(
-        ValueError, match=r"\[1, 1\] orientations.*\[1, 2\].*Compute the statistics"
-    ):
+    (stats if family is None else stats.select(family=family)).save(path)
+    monkeypatch.setattr(
+        _operator_tensor_prod, "full_turn_blocks_tensor_prod", lambda n: (False,) * len(n)
+    )
+    with pytest.raises(ValueError, match=r"other orientations.*\[1, 1\].*Compute the statistics"):
         STStatistics.load(path)
+
+
+@pytest.mark.parametrize("family", ["S4", ["S2", "S3"], "var"], ids=str)
+@pytest.mark.parametrize("blocks", [(2, 1), (2, 2)], ids=str)
+def test_a_selection_without_s1_is_saved_and_loaded(
+    tmp_path: Any, blocks: tuple[int, ...], family: Any
+) -> None:
+    """The check of the orientations of a file reads the families that it holds."""
+    data = _data(_field(5, *(4,) * sum(blocks)), blocks, [True, True])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # terms 0 whatever the data, 4 pixels
+        stats = STOperatorTensorProd(data, [1, 1], [1, 1]).apply(data).select(family=family)
+    path = tmp_path / "statistics.npz"
+    stats.save(path)
+    loaded = STStatistics.load(path)
+    np.testing.assert_array_equal(_numpy(loaded.to_vector()), _numpy(stats.to_vector()))
 
 
 def test_a_reference_and_a_file_of_two_2d_blocks(tmp_path: Any) -> None:

@@ -24,6 +24,7 @@ the reductions applied are static.
 from __future__ import annotations
 
 import functools
+import math
 import os
 import warnings
 from collections.abc import Sequence
@@ -1243,14 +1244,23 @@ def _check_plan_unchanged(statistics: STStatistics, spec: dict[str, Any]) -> Non
     rather than reported as damaged."""
     plan: Any = statistics._plan
     if "blocks" in spec:
-        found = statistics._layout.grid("S1").orientations
-        if found != plan.orientations:
+        # The orientation axes of the first filter of each family of S1 to S4 that the file holds,
+        # whole since ``select`` takes the channels only; none in a selection of mean or var, whose
+        # reference still has the orientations of sigma.
+        expected, reference = plan.orientations, statistics._reference
+        axes = {
+            grid.orientations[: len(expected)]
+            for grid in statistics._layout.grids
+            if grid.is_complex
+        }
+        if axes - {expected} or (
+            reference is not None and reference.n_orientations != math.prod(expected)
+        ):
             raise ValueError(
-                f"the file holds the statistics of a tensor product with {list(found)} "
-                f"orientations in its blocks, where this version computes "
-                f"{list(plan.orientations)}: a 2D block after the first now covers [0, 2π) "
-                "(maths.md M-ORIENT-TENSORPROD). Compute the "
-                "statistics again and save them with STStatistics.save."
+                "the file holds the statistics of a tensor product with other orientations than "
+                f"those of this version, {list(expected)} in its blocks: a 2D block after the "
+                "first now covers [0, 2π) (maths.md M-ORIENT-TENSORPROD). Compute the statistics "
+                "again and save them with STStatistics.save."
             )
         return
     if plan.nan_threshold != spec.get("nan_threshold"):
