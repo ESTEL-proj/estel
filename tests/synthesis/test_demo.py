@@ -1,8 +1,9 @@
 """The check of the demonstration of the README (``assets/demo/``): it says when its GIFs must be
 made again.
 
-The demonstration is a synthesis of the turbulence map, 100 iterations on CPU in float32 from an
-explicit start (``assets/demo/make_demo.py``). The check does not replay that float32 run: in
+The demonstration is a synthesis of the turbulence map and one of smooth blobs, 100 iterations on
+CPU in float32 from the default start (``assets/demo/make_demo.py``). The check runs that of the
+turbulence map alone, the same call as the other. It does not replay the float32 run: in
 float32, L-BFGS takes another path from its first step on another machine (the map at iteration
 20 of CI's x86 runner was 0.069 from that of an Apple M1 Pro, as far as a float64 run), so no
 tolerance separates rounding from a real change. It runs the same call in float64 for 11
@@ -16,7 +17,9 @@ until LF59 and LF70).
 
 Eleven iterations see no change of a default that acts later, such as ``history_size`` (50): the
 check also compares the defaults of ``synthesize_from_maps`` that the demonstration relies on
-with those stored by ``make demo``.
+with those stored by ``make demo``. It does not see a change that acts on the blobs alone, such as
+one of the bound of the index (M-SYN-INIT), which the turbulence map does not reach: run
+``make demo`` by hand after such a change.
 
 It runs in the fast tier, so that a pull request that changes the statistics or the synthesis
 fails before it merges, and its author runs ``make demo``. It runs on PyTorch in float64,

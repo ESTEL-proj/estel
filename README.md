@@ -20,14 +20,16 @@ optional masks and several channels, and it synthesises fields whose statistics 
 target maps. The statistics are differentiable with respect to the data. ESTEL runs on PyTorch, on
 CPU and GPU, and on an experimental JAX backend.
 
-**A synthesis.** From a Gaussian noise to a field with the statistics of a 64 × 64 map of
-turbulence: 100 iterations of L-BFGS, in float32, a few seconds. The GIF was made on a CPU, by the
-lines under it.
+**Two syntheses.** From a Gaussian field, whose spectrum is a power law set by the target, to a
+field with the statistics of a 64 × 64 target, a map of turbulence above and six smooth blobs
+below: 100 iterations of L-BFGS each, in float32, a few seconds. The GIF was made on a CPU; the
+lines under it make the upper synthesis, and the lower one is the same call on
+[the blobs](https://github.com/ESTEL-proj/estel/blob/main/assets/demo/make_demo.py).
 
-<!-- Made by assets/demo/make_demo.py (make demo), which tests/synthesis/test_demo.py checks: when the statistics or the synthesis change, make demo writes the GIFs again. As for the banner: <picture> shows the GIF of the reader's theme on GitHub, PyPI keeps the <img>; absolute links, a width and no height, no link around it. The documentation shows the two GIFs by the theme of its own switch (docs/user/conf.py, adapt_files_outside_the_site). -->
+<!-- Made by assets/demo/make_demo.py (make demo), which tests/synthesis/test_demo.py checks on the upper row: when the statistics or the synthesis change, make demo writes the GIFs again. As for the banner: <picture> shows the GIF of the reader's theme on GitHub, PyPI keeps the <img>; absolute links, a width and no height, no link around it. The documentation shows the two GIFs by the theme of its own switch (docs/user/conf.py, adapt_files_outside_the_site). -->
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/demo/synthesis-dark.gif">
-<img alt="A synthesis by ESTEL: the initial noise, the running field from iteration 1 to 100, the final synthesis and the target map of turbulence" width="912" src="https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/demo/synthesis-light.gif">
+<img alt="Two syntheses by ESTEL, of a map of turbulence above and of six smooth blobs below: for each, the Gaussian field it starts from, the running field from iteration 1 to 100, the final synthesis and the target" width="912" src="https://raw.githubusercontent.com/ESTEL-proj/estel/main/assets/demo/synthesis-light.gif">
 </picture>
 
 ```python
@@ -40,8 +42,7 @@ import estel
 # Turbulence map 0 of ESTEL's reference inputs, 64 x 64
 url = "https://raw.githubusercontent.com/ESTEL-proj/estel/main/tests/reference/statistics_default_2d.npz"
 target = np.load(io.BytesIO(urllib.request.urlopen(url).read()))["turbulence.input.field"][0, 0]
-init = np.random.default_rng(0).standard_normal(target.shape).astype(np.float32)
-result = estel.synthesize_from_maps(target, init=init)
+result = estel.synthesize_from_maps(target)
 field = result.field  # the final synthesis, 64 x 64
 ```
 
