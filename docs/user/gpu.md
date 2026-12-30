@@ -93,6 +93,15 @@ What they say:
 - **Batches cost little on a GPU, in float32.** One field of 512² takes 0.111 s, and 16 of them
   take 0.143 s: the time of these rows hardly depends on the size of the field or on the batch. In float64, 16 fields take
   0.431 s, 4.3 times one. Compute the statistics of many fields at once, along the batch axis.
+- **Not when every map of the batch has its own missing pixels.** The statistics are right, but part
+  of the work is then done map by map, and a GPU gains nothing from the batch there: on a V100,
+  100 maps of 64² with one mask each took 0.96 s where the same maps with one shared mask took
+  0.03 s, and 2.3 s against 0.11 s with the gradient (30 December 2026; `J = 3`, float32). With 16
+  maps, 0.11 s against 0.03 s. It is the number of maps that counts, not that of different masks: if
+  several maps have the same mask, make one batch per mask, each with its shared mask. Cutting the
+  batch into smaller ones does not help otherwise, and one operator per map is slower still. Making
+  such batches faster is a proposal of the register (card
+  [LF94](https://github.com/ESTEL-proj/estel/blob/main/docs/register/LF94.md)).
 - **On an A100, float64 is as fast as float32 for one field, and slower in batches.** For one
   field, float64 takes 2 to 26 % less time than float32 on every row (26 % at 2048², 21 % at
   1024²), and half the time on the forward pass alone at 1024² and 2048² (the report). In

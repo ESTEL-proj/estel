@@ -55,7 +55,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Queue
 
-30 entries: 30 need a human, 0 can be treated.
+31 entries: 31 need a human, 0 can be treated.
 
 ### Needs a human
 
@@ -84,6 +84,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF90](LF90.md) | When a synthesis stops | — | the criterion: a target loss, a fraction of the loss between two independent realisations; or the relative decrease of the loss over a window of iterations; or both; where the loss between two realisations comes from when the target is one map; whether the criterion is on by default, and the default max_iter | New feature |
 | [LF91](LF91.md) | The loop skips the duplicate coefficients | — | whether the gain justifies the work, and its step | Optimisation |
 | [LF93](LF93.md) | Convolved pixels weighted by their observed support | — | the weighting, or the correction, that has no upward bias, if there is one; whether its gain justifies a change of values, and its step | Mathematical choice |
+| [LF94](LF94.md) | Cheaper batches with a mask per map | — | which way: groups of maps, or one table for the batch; its step, and whether a benchmark case with distinct masks comes with it | Optimisation |
 | [W5](W5.md) | Notation of the maths tab harmonised | — | for each remark R-N01 to R-N18 of issue #71 except R-N10: its recommendation, or another choice; the single table of symbols (R-N18) | Work that is not a feature |
 | [W6](W6.md) | Vocabulary of the code harmonised | — | for each remark R-V01 to R-V10 of issue #72: its recommendation, or another choice | Work that is not a feature |
 | [W7](W7.md) | Structure of maths.md and of the specification | — | for each remark R-S03, R-S04, R-S06 and R-S09 of issue #73: its recommendation, or another choice; whether the remarks apply to the transfer document, archived after 1.0.0, or to `docs/maths.md` and the reference document only | Work that is not a feature |
@@ -98,7 +99,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Step 2a
 
-23 entries: 9 need a human, 14 can be treated.
+22 entries: 9 need a human, 13 can be treated.
 
 ### Needs a human
 
@@ -128,7 +129,6 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF1](LF1.md) | JAX backend | 2a.X | ready | LF62 | — |
 | [LF10](LF10.md) | v1.6.0 spectrum estimators in every geometry | 2a.X | in-progress | LF8, LF61 | — |
 | [LF13](LF13.md) | xarray export | 2a.X | ready | — | — |
-| [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a.X | ready | — | — |
 | [LF60](LF60.md) | Crop of the low-pass terms, non-periodic data | 2a.X | study | LF6, LF33 | — |
 | [LF61](LF61.md) | Spectra on odd sizes | 2a.X | in-progress | — | — |
 | [W3](W3.md) | Cross-backend checks | 2a.X | study | LF1 | — |
@@ -198,7 +198,7 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 
 ## Done
 
-8 entries.
+9 entries.
 
 | ID | Title | Step | Phase | Issue |
 | --- | --- | --- | --- | --- |
@@ -209,4 +209,5 @@ Something found during work that belongs to a later step (2a, 2b or 3) becomes a
 | [LF53](LF53.md) | Complex cross-channel terms kept | 2a | 2a.2 | — |
 | [LF7](LF7.md) | Positive spectrum estimator for non-periodic data | 2a | 2a.3 | — |
 | [LF46](LF46.md) | First-order gradient for a loss ending the computation | 2a | 2a.X | — |
+| [LF54](LF54.md) | Masks per batch element, detected on batched data | 2a | 2a.X | — |
 | [LF55](LF55.md) | 1D data given as a 2D array | 2a | 2a.X | — |
