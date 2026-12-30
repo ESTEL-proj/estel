@@ -25,6 +25,7 @@ from estel._spec import cartesian, common, healpix
 from estel.backend import _registry
 from estel.backend._protocol import Backend
 from estel.scattering._plan import STPlanSingleDomain
+from estel.statistics import _layout_cache
 from tests._tolerances import ROUNDING
 
 pytestmark = pytest.mark.maths("M-MASK-BATCH")
@@ -239,6 +240,36 @@ def test_a_plan_goes_with_its_operator() -> None:
     gc.collect()
     if estel.get_backend() == "torch":  # JAX keeps the static arguments of its programs
         assert plan() is None
+
+
+def test_the_caches_hold_every_layout_of_a_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With more distinct sets of coefficients than the entries that a cache keeps in any case, a
+    second call finds every static table and compiled function of the first; the room goes with
+    the operator (counted, not timed; on JAX a miss is a compilation)."""
+    monkeypatch.setattr(_layout_cache, "ROOM", 2)
+    rng = np.random.default_rng(3)
+    x = rng.standard_normal((12, 1, 32))
+    x[(rng.random((12, 32)) < 0.12)[:, None]] = np.nan
+    data = Data1D(x, pbc=False)
+    operator = _operator(data)
+    assert len({plan._layout() for plan in operator.plan.elements}) > 4
+    caches = _layout_cache._CACHES
+
+    def call() -> int:
+        before = sum(cache.cache_info().misses for cache in caches)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # the reference replaced
+            operator.apply(data).reduce(iso=True).to_vector()
+        return sum(cache.cache_info().misses for cache in caches) - before
+
+    assert call() > 0
+    assert call() == 0
+    del operator
+    gc.collect()
+    if estel.get_backend() == "torch":  # JAX keeps the static arguments of its programs
+        assert (
+            max(cache.cache_info().currsize for cache in caches) <= caches[0].cache_info().maxsize
+        )
 
 
 def test_equal_masks_are_one_shared_mask() -> None:
