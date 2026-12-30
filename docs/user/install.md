@@ -11,7 +11,8 @@ pip installs PyTorch from PyPI if it is missing. For a CPU-only build or a build
 version, install PyTorch first, as [its instructions](https://pytorch.org/get-started/locally/)
 say; pip then keeps it.
 
-The experimental JAX backend needs JAX, which the extra `jax` installs:
+The experimental JAX backend needs JAX and, for syntheses, optax, whose L-BFGS it runs. The extra
+`jax` installs both:
 
 ```bash
 pip install "estel[jax]"

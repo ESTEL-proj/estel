@@ -7,9 +7,9 @@
 # coefficients, divided by the reference S2 scale (M-NORM), so that atol means the same for every
 # family; the reference scale itself (var_ref, sigma, sigma_PS) is compared with its own entry.
 #
-# Every value but those of [differentiation] (below) is a starting value of §5.2 until its
-# calibration (docs/policy/TOLERANCES.md: every backend, device and dtype on every reference input,
-# the largest error observed times 10, with
+# Every value but those of [differentiation] and [synthesis] (below) is a starting value of §5.2
+# until its calibration (docs/policy/TOLERANCES.md: every backend, device and dtype on every
+# reference input, the largest error observed times 10, with
 # the hardware and the date), which sets `calibrated = true` on the rows it measured. A pair keeps
 # the ratio atol / rtol of its starting value and is scaled to ten times the largest share of it
 # that an element uses, |actual - expected| / (atol + rtol |expected|), rounded up to one
@@ -116,6 +116,42 @@ atol = 6e-8
 [reference.float32.gpu.standardization]
 rtol = 8e-7
 atol = 8e-9
+
+# ---------------------------------------------------------------- synthesis references (§5.1)
+#
+# [synthesis.float64.<device>]: ESTEL's syntheses against tests/reference/synthesis/*.npz (card
+# W2): the loss after each of the first iterations and the fields after them, each backend against
+# its own stored run, in float64 only, since a float32 run leaves the float64 trajectory
+# (TOLERANCES.md, "The synthesis references"). One row serves PyTorch and JAX: it is calibrated on
+# PyTorch, on the first references (SYNTHESIS_REFERENCE 1), before LF59 and LF70 changed the
+# syntheses: the errors of CI are read again on theirs (TOLERANCES.md, "The rows predate LF59 and
+# LF70"). JAX uses at most 0.005 of the pairs of 23 December on x86-64 (TOLERANCES.md, "JAX").
+# The families are losses and field. The references come from ESTEL itself, on Apple silicon,
+# where a second run gives the same bits: the CPU rows
+# are calibrated on the errors of CI's full tier (x86-64 Linux, 30 December 2026), ten times the
+# largest share, by the rule above. The row is the pair of the losses. The field has a sub-table:
+# its value is looser than the starting value of §5.2 for float64 on a CPU (1e-10, 1e-12). Both
+# were loosened by decision of the maintainer on 30 December 2026, from 5e-12 and 6e-10, of which
+# CI used 0.373 and 0.215. The GPU rows keep the CPU values, not measured.
+
+[synthesis.float64.cpu]  # the losses (TOLERANCES.md)
+rtol = 2e-11
+atol = 2e-13
+calibrated = true
+
+[synthesis.float64.cpu.field]  # looser than §5.2: decided by the maintainer, 30 December 2026
+rtol = 2e-9
+atol = 2e-11
+calibrated = true
+
+[synthesis.float64.gpu]  # the CPU values: no GPU measured
+rtol = 2e-11
+atol = 2e-13
+calibrated = false
+
+[synthesis.float64.gpu.field]
+rtol = 2e-9
+atol = 2e-11
 
 # ---------------------------------------------------------------- rounding (§5.2)
 #
